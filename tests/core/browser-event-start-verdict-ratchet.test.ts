@@ -22,10 +22,18 @@
  * different ends) or `judgeUnder`; and the reasons those fill end the test (endWithoutConclusion)
  * or are handed to the caller. Anything else is red, unless ALLOWED says why.
  *
- * What it does not see: a limit inside a function that gets the times as a parameter
- * (typing-round-judge.ts; the counts it returns go to `unconcluded` in typing-holds-list.spec.ts),
- * frames picked by the start and something else too, two ends that are different words for the
- * same reading, and page code given as text.
+ * A second scan, over every file of tests/e2e/browser, whether it imports event-start.ts or not: a
+ * clock read (`performance.now()`, `Date.now()`) in the listener of an input event is a start of the
+ * listener's own, in every engine, and nothing above sees it. Three specs judged 300 ms and 1 s limits
+ * from one until review r3 (2026-12-23). Each such read is red unless CLOCK_IN_LISTENER names it, one
+ * place each, with what it is for. A read later than the listener's own run (in a frame or a timer it
+ * asks for) is a time, not a start. `.timeStamp` is browser-event-start-ratchet.test.ts's.
+ *
+ * What they do not see: a limit inside a function that gets the times as a parameter
+ * (typing-round-judge.ts; the counts it returns go to `unconcluded` in typing-holds-list.spec.ts), a
+ * limit under expect.poll, in an `if (...) throw` or in a helper that returns whether it held (none
+ * on an input's time as of 2026-12-23, by review), frames picked by the start and something else too,
+ * two ends that are different words for the same reading, and a listener imported from another file.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -39,6 +47,20 @@ const GUARD = 'tests/e2e/browser/event-start.ts'
 /** Places that judge a time from an input outside the verdict, and why its wait cannot hide there. `file: text of the place`. */
 const ALLOWED: Record<string, string> = {
   'tests/e2e/browser/thread-close-motion.spec.ts: r.frames.filter((f) => since(r, f) > 20)': 'only its last frame is judged, the end state, long after the handler ran',
+}
+
+/** The clock reads in an input event's listener that start nothing a limit is judged from: one place each, `file: text of the read`. */
+const CLOCK_IN_LISTENER: Record<string, string> = {
+  'tests/e2e/browser/click-draws-page.ts: at: performance.now()': 'which draws came after the click; the click\'s times start at the guard\'s t0, read above it',
+  'tests/e2e/browser/forced-layout-count.ts: start()': 'from which moment layouts are counted; the times from it are printed',
+  'tests/e2e/browser/fullscreen-reading-place.ts: t0 = performance.now()': 'when each card was seen, printed; what is judged is the count of frames',
+  'tests/e2e/browser/home-task-push-reads.ts: [performance.now(), type, what(e.target)]': 'puts the folds in order beside other events; no limit',
+  'tests/e2e/browser/keyboard-triage.spec.ts: w.__keysAt.push(Date.now())': 'the limit is the time a toast had left at that key: read late it is lower, so the check is stricter',
+  'tests/e2e/browser/notes-cc-session.spec.ts: clickedAt = performance.now()': 'attached to the report; only that the click was a real one is judged',
+  'tests/e2e/browser/page-switch-working-draws.ts: at: performance.now()': 'which draws came between the click and the mount; the click\'s times are click-draws-page.ts\'s',
+  'tests/e2e/browser/session-usage-limit.spec.ts: start = performance.now()': 'how long the frames are watched, at most',
+  'tests/e2e/browser/thread-close-motion.spec.ts: rec.t0 = performance.now()': 'only which of two later times came first is judged, both from this one start',
+  'tests/e2e/browser/thread-leaves-at-once.spec.ts: rec.handler = performance.now()': 'how long the event waited, printed; the times start at the guard\'s t0, read above it',
 }
 
 type Sources = Map<string, string>
@@ -77,7 +99,7 @@ const says = (n: ts.Node) => n.getText().replace(/\s+/g, ' ')
 /** The same without what changes no value (`!`), to compare what expect judges with what the verdict is given. */
 const plain = (n: ts.Node) => says(n).replace(/!(?!=)/g, '')
 
-/** The files that import event-start.ts, through others too, each with the relative imports it has among them. */
+/** The files that import event-start.ts, through others too, and it: each with the relative imports it has among them. */
 function importers(sources: Sources): Map<string, string[]> {
   const deps = new Map<string, string[]>()
   for (const [file, src] of sources) {
@@ -93,7 +115,6 @@ function importers(sources: Sources): Map<string, string[]> {
     grew = false
     for (const [file, d] of deps) if (!on.has(file) && d.some((x) => on.has(x))) { on.add(file); grew = true }
   }
-  on.delete(GUARD)
   return new Map([...on].map((f) => [f, deps.get(f)!.filter((d) => on.has(d))]))
 }
 
@@ -288,6 +309,7 @@ function places(sources: Sources): Place[] {
   findPickFns(all)
   const out: Place[] = []
   for (const [file, f] of all) {
+    if (file === GUARD) continue
     const r = reader(f, all)
     const isCeiling = (n: ts.Node): boolean => ts.isBinaryExpression(n)
       && ((LESS.has(n.operatorToken.kind) && r.isTime(n.left) && !r.isTime(n.right)) || (MORE.has(n.operatorToken.kind) && r.isTime(n.right) && !r.isTime(n.left)))
@@ -322,7 +344,7 @@ function places(sources: Sources): Place[] {
       const visit = (n: ts.Node): void => {
         if (ts.isCallExpression(n) && ts.isIdentifier(n.expression)) {
           const [, , a, b] = n.arguments
-          if (n.expression.text === 'judgeUnder' && a) text.push(plain(a))
+          if (n.expression.text === 'judgeUnder' && a) text.push(b ? `${plain(a)} < ${plain(b)}` : plain(a))
           // The same at both ends is no second end.
           if (n.expression.text === 'unconcluded' && a && b && plain(a) !== plain(b)) text.push(plain(a), plain(b))
         }
@@ -331,8 +353,9 @@ function places(sources: Sources): Place[] {
       visit(fn)
       return text.join('\n')
     }
-    const push = (n: ts.Node, kind: Place['kind'], judged: string[]) => {
-      const given = verdicts(around(n))
+    /** `limit`: a raw limit's own; a verdict on the same reading under another limit is not this one's. */
+    const push = (n: ts.Node, kind: Place['kind'], judged: string[], limit = '') => {
+      const given = verdicts(around(n)).split('\n').filter((line) => line.includes(limit)).join('\n')
       out.push({ file, line: f.sf.getLineAndCharacterOfPosition(n.getStart()).line + 1, kind, text: says(n).slice(0, 160), judged, ok: judged.some((j) => new RegExp(`(?<![\\w$])${j.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w$])`).test(given)) })
     }
     const visit = (n: ts.Node): void => {
@@ -347,9 +370,9 @@ function places(sources: Sources): Place[] {
           const x = e.arguments[0], limit = n.arguments[0]
           const raw = matcher && limit && (matcher[1] === 'Less' ? r.isTime(x) && !r.isTime(limit) : r.isTime(limit) && !r.isTime(x))
           const counted = [...counts].filter((c) => new RegExp(`\\b${c}\\b`).test(says(x)))
-          if (raw) push(n, 'limit', [plain(matcher[1] === 'Less' ? x : limit!)])
+          if (raw) push(n, 'limit', [plain(matcher[1] === 'Less' ? x : limit!)], plain(matcher[1] === 'Less' ? limit! : x))
           else if (holdsCeiling(x)) push(n, 'limit', [plain(x)])
-          else if (counted.length) push(n, 'limit', counted)
+          else if (counted.length) push(n, 'limit', counted, limit ? plain(limit) : '')
         }
       }
       if (picks(n)) {
@@ -398,12 +421,74 @@ function openReasons(file: string, src: string): string[] {
   return [...filled].filter(([d]) => !ended.has(d) && !ts.isParameter(d.parent)).map(([, at]) => at)
 }
 
+/** The events that carry an input: a time read in their listener stands for when he pressed, typed or moved. */
+const INPUT_EVENT = /^(click|dblclick|auxclick|contextmenu|key\w+|pointer\w+|mouse\w+|touch\w+|(before)?input|change|submit|wheel|paste|copy|cut|drag\w*|drop|composition\w+)$/
+const CLOCK = /^(?:(?:window|globalThis|self)\.)?(?:performance|Date)\.now$/
+
+interface ClockRead { file: string; line: number; text: string }
+
+/** Each clock read made while the listener of an input event runs, in a file's own code or in page code it holds as text. */
+function clockReads(file: string, src: string): ClockRead[] {
+  if (!/\.now\b/.test(src) || !/addEventListener|\.on[a-z]+\s*=/.test(src)) return []
+  const sf = parse(file, src)
+  const at = new Map<ts.Node, ClockRead>()
+  const add = (n: ts.Node, text: ts.Node) => at.set(n, { file, line: sf.getLineAndCharacterOfPosition(n.getStart()).line + 1, text: says(text).slice(0, 160) })
+  /** The functions a name can hold: its declaration's, and what is assigned to it. */
+  const functionsOf = (e: ts.Expression): ts.Node[] => {
+    const x = strip(e)
+    if (ts.isFunctionLike(x)) return [x]
+    if (!ts.isIdentifier(x)) return []
+    const d = declared(x)
+    if (!d) return []
+    if (ts.isFunctionDeclaration(d.parent)) return [d.parent]
+    const out: ts.Node[] = []
+    const visit = (n: ts.Node): void => {
+      if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(n.left) && declared(n.left) === d && ts.isFunctionLike(strip(n.right))) out.push(strip(n.right))
+      ts.forEachChild(n, visit)
+    }
+    if (ts.isVariableDeclaration(d.parent) && d.parent.initializer && ts.isFunctionLike(strip(d.parent.initializer))) out.push(strip(d.parent.initializer))
+    visit(sf)
+    return out
+  }
+  /** The reads as `fn` itself runs (not what it hands to a frame, a timer or a promise), its own helpers' with them. */
+  const during = (fn: ts.Node, via: ts.Node | null, seen: ReadonlySet<ts.Node>): void => {
+    const visit = (n: ts.Node): void => {
+      if (n !== fn && ts.isFunctionLike(n)) return
+      if (ts.isCallExpression(n)) {
+        // The read with what it is given to: `at: performance.now()`, `x.start = performance.now()`.
+        if (CLOCK.test(says(n.expression))) add(via ?? n, (via ?? n).parent)
+        else for (const f of functionsOf(n.expression)) if (!seen.has(f)) during(f, via ?? n, new Set([...seen, f]))
+      }
+      ts.forEachChild(n, visit)
+    }
+    visit(fn)
+  }
+  const visit = (n: ts.Node): void => {
+    if (ts.isCallExpression(n) && /(^|\.)addEventListener$/.test(says(n.expression)) && n.arguments[1]) {
+      const type = strip(n.arguments[0]!)
+      // A type held in a name can be any event: read as an input's.
+      if (!ts.isStringLiteralLike(type) || INPUT_EVENT.test(type.text)) for (const f of functionsOf(n.arguments[1])) during(f, null, new Set([f]))
+    }
+    if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(n.left) && /^on[a-z]/.test(n.left.name.text) && INPUT_EVENT.test(n.left.name.text.slice(2))) for (const f of functionsOf(n.right)) during(f, null, new Set([f]))
+    // Page code given as text (a page's own scripts too), read the same way.
+    if (ts.isStringLiteralLike(n) || ts.isTemplateExpression(n)) {
+      const text = ts.isTemplateExpression(n) ? n.head.text + n.templateSpans.map((t) => `0${t.literal.text}`).join('') : n.text
+      const scripts = [...text.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]!)
+      const line = sf.getLineAndCharacterOfPosition(n.getStart()).line + 1
+      for (const code of /<script/i.test(text) ? scripts : [text]) for (const x of clockReads(`${file}#text`, code)) at.set(n, { file, line, text: x.text })
+    }
+    ts.forEachChild(n, visit)
+  }
+  visit(sf)
+  return [...at.values()]
+}
+
 const sources: Sources = new Map(fs.readdirSync(BROWSER, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts')).map((f) => [`tests/e2e/browser/${f.split(path.sep).join('/')}`, fs.readFileSync(path.join(BROWSER, f), 'utf8')]))
 const inTree = places(sources)
 const raw = (from: Sources) => places(from).filter((p) => !p.ok)
 /** A file with all it imports, through others too: what the scan of that file reads. */
 function withImports(file: string): Sources {
-  const out: Sources = new Map([[GUARD, '']])
+  const out: Sources = new Map([[GUARD, sources.get(GUARD)!]])
   const take = (f: string): void => {
     const src = sources.get(f)
     if (src === undefined || out.has(f)) return
@@ -425,14 +510,14 @@ const found = (spec: string) => raw(small(spec)).map((p) => p.kind)
 
 describe('a time limit from an input\'s start is judged by event-start.ts\'s verdict', () => {
   it('the scan finds a limit on a time from the start, however the time is carried', () => {
-    expect(found('expect(f.at - r.t0).toBeLessThan(200)')).toEqual(['limit'])
+    expect(found('expect(f.at - r.t0).toBeLessThan(200)')).toEqual(['limit']) // wall-clock-ok: text the scan is given, no clock is read
     expect(found('expect(since(r, f), "soon").toBeLessThanOrEqual(200)')).toEqual(['limit'])
     expect(found('const gone = Math.round(goneAt(r)); expect.soft(gone).toBeLessThan(LIMIT + 250)')).toEqual(['limit'])
     expect(found('expect(200).toBeGreaterThan(goneAt(r))')).toEqual(['limit'])
     expect(found('expect(goneAt(r) < 200).toBe(true)')).toEqual(['limit'])
     expect(found('const s = { shown: f.at - r.t0 }; const within = v.filter((x) => x.shown <= x.budget).length; expect(within * 2).toBeGreaterThan(v.length)')).toEqual(['limit'])
     expect(found('const out = {}; out[key] = since(r, f); expect(out.ack).toBeLessThan(DELAY)')).toEqual(['limit'])
-    expect(found('let pressed = 0; pressed = r.t0; const t0 = () => pressed || armed; expect(now - t0()).toBeLessThan(200)')).toEqual(['limit'])
+    expect(found('let pressed = 0; pressed = r.t0; const t0 = () => pressed || armed; expect(now - t0()).toBeLessThan(200)')).toEqual(['limit']) // wall-clock-ok: text the scan is given, no clock is read
   })
 
   it('the scan finds the first frame after the start, picked here or by a function', () => {
@@ -456,6 +541,8 @@ describe('a time limit from an input\'s start is judged by event-start.ts\'s ver
     expect(found('const gone = goneAt(r); expect(gone).toBeLessThan(200); judgeUnder(reasons, "other", bounds, 200)')).toEqual(['limit'])
     // `gone` is not `goneBounds`: its own raw limit stands beside another one's verdict.
     expect(found('const gone = goneAt(r); expect(gone).toBeLessThan(200); judgeUnder(reasons, "rest", goneBounds(r), 900)')).toEqual(['limit'])
+    // The same reading under another limit is another verdict.
+    expect(found('const gone = goneAt(r); expect(gone).toBeLessThan(200); unconcluded(reasons, "gone", gone < 900, upper < 900, "")')).toEqual(['limit'])
     expect(found('const one = () => { expect(goneAt(r)).toBeLessThan(200) }; const two = () => { judgeUnder(reasons, "gone", { lower: goneAt(r), upper }, 200) }')).toEqual(['limit'])
   })
 
@@ -467,26 +554,59 @@ describe('a time limit from an input\'s start is judged by event-start.ts\'s ver
     expect(Object.keys(ALLOWED).filter((k) => !open.some((p) => key(p) === k)), 'ALLOWED names a place that is no longer there').toEqual([])
   })
 
-  it('a limit put back raw in a real spec is found, whichever of them it is', () => {
+  it('a limit put back raw in a real spec is found, whichever of them it is and in either form it had', () => {
     let tried = 0
     for (const [file, src] of sources) {
-      if (file === GUARD) continue
-      // Each judgeUnder(reasons, what, bounds, limit...) of the specs, turned into expect(<its lower bound>).toBeLessThan(limit).
+      if (file === GUARD || !src.includes('judgeUnder(')) continue
       const calls: ts.CallExpression[] = []
       const visit = (n: ts.Node): void => { if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'judgeUnder') calls.push(n); ts.forEachChild(n, visit) }
-      if (!src.includes('judgeUnder(')) continue
       visit(parse(file, src))
       for (const c of calls) {
-        const bounds = c.arguments[2]!, limit = c.arguments[3]!
+        const bounds = c.arguments[2]!, limit = c.arguments[3]!.getText()
         // A count of frames: its place is the pick of the frames, judged in the same function.
         if (ts.isObjectLiteralExpression(bounds)) continue
-        const mutant = `${src.slice(0, c.getStart())}expect(at - r.t0, ${c.arguments[1]!.getText()}).toBeLessThan(${limit.getText()})${src.slice(c.getEnd())}`
-        const open = raw(new Map([...withImports(file), [file, mutant]])).filter((p) => p.file === file && p.kind === 'limit')
-        expect(open.map((p) => p.judged[0]), `${file}: ${c.getText().slice(0, 80)}`).toEqual(['at - r.t0'])
-        tried++
+        // Its lower bound as the spec has it, through the real helpers; and the start taken off by hand.
+        for (const reading of [`${bounds.getText()}.lower`, 'at - r.t0']) {
+          const mutant = `${src.slice(0, c.getStart())}expect(${reading}, ${c.arguments[1]!.getText()}).toBeLessThan(${limit})${src.slice(c.getEnd())}`
+          const open = raw(new Map([...withImports(file), [file, mutant]])).filter((p) => p.file === file && p.kind === 'limit')
+          expect(open.map((p) => p.judged[0]), `${file}: ${c.getText().slice(0, 80)}`).toEqual([reading.replace(/\s+/g, ' ').replace(/!(?!=)/g, '')])
+          tried++
+        }
       }
     }
-    expect(tried, 'limits put back raw').toBeGreaterThanOrEqual(5)
+    expect(tried, 'limits put back raw').toBeGreaterThanOrEqual(18)
+  })
+
+  it('a clock read in an input\'s listener is found, inline, by a name or through a helper; one in a frame, or in another event\'s listener, is not', () => {
+    const reads = (src: string) => clockReads('x.spec.ts', src).map((r) => r.text)
+    // The easiest way to write a start, and what review r3 found in three specs.
+    expect(reads("document.addEventListener('click', () => { w.sentAt = performance.now() }, true)")).toEqual(['w.sentAt = performance.now()'])
+    expect(reads("const onKey = (e) => { if (e.key === 'Enter') r.sent ??= Date.now() }; el.addEventListener('keydown', onKey)")).toEqual(['r.sent ??= Date.now()'])
+    expect(reads("function down() { t = window.performance.now() }; el.addEventListener('pointerdown', down)")).toEqual(['t = window.performance.now()'])
+    expect(reads("let h; h = () => { t = performance.now() }; el.addEventListener('touchstart', h)")).toEqual(['t = performance.now()'])
+    expect(reads("const now = () => performance.now(); el.addEventListener('input', () => { t = now() })")).toEqual(['t = now()'])
+    expect(reads("for (const type of ['click', 'keydown']) el.addEventListener(type, () => { t = performance.now() })")).toEqual(['t = performance.now()'])
+    expect(reads('button.onclick = () => { t = performance.now() }')).toEqual(['t = performance.now()'])
+    expect(reads('page.addInitScript("document.addEventListener(\'click\', () => { t = performance.now() })")')).toHaveLength(1)
+    expect(reads("el.addEventListener('click', () => { requestAnimationFrame(() => { t = performance.now() }) })")).toEqual([])
+    expect(reads("ws.addEventListener('message', () => { t = performance.now() })")).toEqual([])
+    expect(reads("const t0 = performance.now(); el.addEventListener('click', () => { n++ })")).toEqual([])
+  })
+
+  it('no input\'s listener under tests/e2e/browser reads a clock, but for the listed ones', () => {
+    const all = [...sources].filter(([file]) => file !== GUARD).flatMap(([file, src]) => clockReads(file, src))
+    const name = (x: ClockRead) => `${x.file}: ${x.text}`
+    expect(all.filter((x) => !(name(x) in CLOCK_IN_LISTENER)).map((x) => `${x.file}:${x.line}: ${x.text}`), 'a start read off the clock in the listener leaves out the wait before the handler, in every engine: a limit judged from it passes whatever the wait was. Read it with the page\'s __walnutEventStart(e) and judge it with judgeUnder (tests/e2e/browser/event-start.ts); a read that starts nothing a limit is judged from goes in CLOCK_IN_LISTENER with what it is for').toEqual([])
+    // One place for each entry: a second read written the same way in the file is a new one.
+    for (const entry of Object.keys(CLOCK_IN_LISTENER)) expect(all.filter((x) => name(x) === entry).map((x) => x.line), `${entry}: the one place it names`).toHaveLength(1)
+  })
+
+  it('a new start of that kind is found in a real spec that has none, and in one that judges by the guard', () => {
+    const start = "\nasync function watch(page: Page) { await page.evaluate(() => { document.addEventListener('click', () => { (window as unknown as { __at: number }).__at = performance.now() }, true) }) }\n"
+    for (const file of ['tests/e2e/browser/phone-session.spec.ts', 'tests/e2e/browser/thread-box-input.spec.ts', 'tests/e2e/browser/chat-thread-card-grey-now.spec.ts', 'tests/e2e/browser/page-switch-budget.spec.ts']) {
+      expect(clockReads(file, sources.get(file)!), file).toEqual([])
+      expect(clockReads(file, sources.get(file)! + start).map((x) => x.text), file).toEqual(['(window as unknown as { __at: number }).__at = performance.now()'])
+    }
   })
 
   it('the reasons a test gathers end it', () => {
@@ -496,7 +616,7 @@ describe('a time limit from an input\'s start is judged by event-start.ts\'s ver
     expect(open('const reasons = []; judgeUnder(reasons, "x", b, 200); endWithoutConclusion(test, reasons)')).toEqual([])
     expect(open('const f = (reasons) => { judgeUnder(reasons, "x", b, 200) }')).toEqual([])
     expect(open('const f = () => { const reasons = []; unconcluded(reasons, "x", a, b, ""); return reasons }')).toEqual([])
-    const left = [...importers(sources).keys()].flatMap((file) => openReasons(file, sources.get(file)!))
+    const left = [...importers(sources).keys()].filter((file) => file !== GUARD).flatMap((file) => openReasons(file, sources.get(file)!))
     expect(left, 'reasons gathered and never ended with: the test passes with no conclusion. Call endWithoutConclusion(test, reasons) after its last assertion').toEqual([])
   })
 })

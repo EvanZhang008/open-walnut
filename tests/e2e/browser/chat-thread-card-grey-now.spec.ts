@@ -19,6 +19,7 @@
  * (tests/providers/mock-claude.mjs), so his Reply is filed by the server and answered by that session.
  */
 import fs from 'node:fs'
+import { anchorSend, boundsFrom, endWithoutConclusion, installEventStart, judgeUnder, type EventStartFrom, type EventStartPage } from './event-start'
 import { beforeAnySend, sentRowTimeFrom } from './sent-row-time'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, injectEvent, mockSession, open, waitForWs } from './mock-session-harness'
@@ -164,15 +165,23 @@ interface Frame { t: number; top: number; height: number; foot: number | null; r
 
 /**
  * Reads every frame of `card` (and the card `next` under it) from now until `stop()` in the page.
- * `enter`: the time of his Enter in its field (performance.now()), read in the page.
+ * `enter`: the time of his Enter in its field, on the page's clock, and `from`, where it was read
+ * (event-start.ts: from the listener, what is measured from it is a lower bound).
  */
-async function sampleFrames(card: Locator, nextId: string): Promise<{ stop: () => Promise<{ frames: Frame[]; enter: number }> }> {
+async function sampleFrames(card: Locator, nextId: string): Promise<{ stop: () => Promise<{ frames: Frame[]; enter: number; from: EventStartFrom }> }> {
+  await installEventStart(card.page())
   await card.evaluate((el, id) => {
-    const w = window as unknown as { __gnFrames: Frame[]; __gnStop: boolean; __gnEnter: number }
+    const w = window as unknown as EventStartPage & { __gnFrames: Frame[]; __gnStop: boolean; __gnEnter: number; __gnFrom: EventStartFrom }
     w.__gnFrames = []
     w.__gnStop = false
     w.__gnEnter = Number.NaN
-    el.addEventListener('keydown', (e) => { if ((e as KeyboardEvent).key === 'Enter' && Number.isNaN(w.__gnEnter)) w.__gnEnter = performance.now() }, { capture: true })
+    w.__gnFrom = 'event'
+    el.addEventListener('keydown', (e) => {
+      if ((e as KeyboardEvent).key !== 'Enter' || !Number.isNaN(w.__gnEnter)) return
+      const s = w.__walnutEventStart(e)
+      w.__gnEnter = s.t0
+      w.__gnFrom = s.from
+    }, { capture: true })
     const h = (x: Element | null) => (x ? x.getBoundingClientRect().height : null)
     const step = () => {
       const r = el.getBoundingClientRect()
@@ -197,9 +206,9 @@ async function sampleFrames(card: Locator, nextId: string): Promise<{ stop: () =
   }, nextId)
   return {
     stop: () => card.evaluate(() => {
-      const w = window as unknown as { __gnFrames: Frame[]; __gnStop: boolean; __gnEnter: number }
+      const w = window as unknown as { __gnFrames: Frame[]; __gnStop: boolean; __gnEnter: number; __gnFrom: EventStartFrom }
       w.__gnStop = true
-      return { frames: w.__gnFrames, enter: w.__gnEnter }
+      return { frames: w.__gnFrames, enter: w.__gnEnter, from: w.__gnFrom }
     }),
   }
 }
@@ -221,6 +230,7 @@ test('a send the page refuses: grey at his Enter, then white again with its Ackn
   await fieldOf(bean).fill('GN_FAIL is the hose long enough?')
   await page.evaluate((ms) => { (window as unknown as { __gnHold: { ms: number; refuse: string } }).__gnHold = { ms, refuse: 'Not sent: the garden gate is shut.', left: Number.NaN } as never }, 1_500)
   const s = await sampleFrames(bean, T.fern)
+  const sentAt = await anchorSend(page)
   await fieldOf(bean).press('Enter')
   // Grey at once, while the send is on its way.
   await expect(bean).toHaveAttribute('data-ack-stay-box', '', { timeout: 300 })
@@ -231,12 +241,14 @@ test('a send the page refuses: grey at his Enter, then white again with its Ackn
   await expect(bean).not.toHaveAttribute('data-ack-stay-box', '')
   await expect(bean.getByTestId('chat-thread-card-ack')).toBeVisible()
   await expect(bean.getByTestId('chat-thread-card-sent')).toHaveCount(0)
-  const { frames, enter } = await s.stop()
+  const { frames, enter, from } = await s.stop()
   const greyAt = frames.find((f) => f.t >= enter && f.greyed)?.t ?? Number.NaN
   test.info().annotations.push({ type: 'refused', description: `grey ${round(greyAt - enter)} ms after Enter` })
-  expect(greyAt - enter).toBeLessThan(300)
+  const reasons: string[] = []
+  judgeUnder(reasons, 'greyed within 300 ms of Enter', boundsFrom({ t0: enter, from }, greyAt, sentAt), 300)
   await shot(page, hist, bean, 'refused-1280')
   expect(errors).toEqual([])
+  endWithoutConclusion(test, reasons)
 })
 
 test('his Reply greys the card at his Enter; nothing moves at the server\'s accept; the old card stays put when the answer arrives', async ({ page, request }) => {
@@ -256,6 +268,7 @@ test('his Reply greys the card at his Enter; nothing moves at the server\'s acce
   await page.evaluate((ms) => { (window as unknown as { __gnHold: { ms: number } }).__gnHold.ms = ms }, HOLD_MS)
   await page.waitForTimeout(300)
   const s = await sampleFrames(drip, T.bean)
+  const sentAt = await anchorSend(page)
   await fieldOf(drip).press('Enter')
   // Grey with the list's word and no Acknowledge, while the send is still held in the page.
   await expect(drip).toHaveAttribute('data-ack-stay-box', '', { timeout: 300 })
@@ -268,7 +281,7 @@ test('his Reply greys the card at his Enter; nothing moves at the server\'s acce
   await expect(drip.getByTestId('chat-thread-card-waits')).toHaveText(WAITING_WORDS, { timeout: 30_000 })
   await expect(drip.getByTestId('chat-thread-card-reply-row')).toHaveCount(0, { timeout: 10_000 })
   await page.waitForTimeout(1_500)
-  const { frames, enter } = await s.stop()
+  const { frames, enter, from } = await s.stop()
   await shot(page, hist, drip, 'accepted-1280')
   const left = await page.evaluate(() => (window as unknown as { __gnHold: { left: number } }).__gnHold.left)
   const after = frames.filter((f) => f.t >= enter)
@@ -286,7 +299,8 @@ test('his Reply greys the card at his Enter; nothing moves at the server\'s acce
   }
   test.info().annotations.push({ type: 'send', description: JSON.stringify(report) })
   console.log(`[grey-now] send ${JSON.stringify(report)}`)
-  expect(greyAt - enter, 'greyed within 300 ms of Enter').toBeLessThan(300)
+  const reasons: string[] = []
+  judgeUnder(reasons, 'greyed within 300 ms of Enter', boundsFrom({ t0: enter, from }, greyAt, sentAt), 300)
   expect(acceptAt - enter, 'the accept came after the hold').toBeGreaterThan(HOLD_MS - 200)
   // Until the accept, never white again.
   expect(after.filter((f) => f.t >= greyAt && f.t <= acceptAt + 1_000).every((f) => f.greyed)).toBe(true)
@@ -330,4 +344,5 @@ test('his Reply greys the card at his Enter; nothing moves at the server\'s acce
   for (const asks of ['chat-thread-card-ack', 'chat-thread-card-reply']) await expect(drip.getByTestId(asks), asks).toHaveCount(0)
   await expect(hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${T.drip}"]`).last()).not.toHaveAttribute('data-folded', /.+/)
   expect(errors).toEqual([])
+  endWithoutConclusion(test, reasons)
 })

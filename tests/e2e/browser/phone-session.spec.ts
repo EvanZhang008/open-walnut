@@ -9,6 +9,7 @@
  * The first load is a goto (a deep link is one); everything after is taps.
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
+import { boundsFrom, clickAt, endWithoutConclusion, installEventStart, unconcluded, type EventStartFrom, type EventStartPage } from './event-start'
 import { beforeAnySend } from './sent-row-time'
 import { expect, test, type Page, type Route } from '@playwright/test'
 import { isolateUiPrefs } from './todo-panel-helpers'
@@ -443,12 +444,16 @@ test('send: Return is a newline, the 44 px send button sends, the line says how 
   const sb = (await send.boundingBox())!
   expect(sb.width).toBeGreaterThanOrEqual(44)
   expect(sb.height).toBeGreaterThanOrEqual(44)
-  // Measured in the page: from the tap's click to the row in the timeline (C32).
+  // Measured in the page: from the tap's click (event-start.ts) to the row in the timeline (C32).
+  await installEventStart(page)
   await page.evaluate(() => {
-    const w = window as unknown as { __sentAt: number; __rowAt: number }
+    const w = window as unknown as EventStartPage & { __sentAt: number; __sentFrom: EventStartFrom; __rowAt: number }
     w.__sentAt = 0; w.__rowAt = 0
     document.addEventListener('click', (e) => {
-      if ((e.target as HTMLElement).closest('.chat-send-btn-icon') && !w.__sentAt) w.__sentAt = performance.now()
+      if (!(e.target as HTMLElement).closest('.chat-send-btn-icon') || w.__sentAt) return
+      const s = w.__walnutEventStart(e)
+      w.__sentAt = s.t0
+      w.__sentFrom = s.from
     }, true)
     const mo = new MutationObserver(() => {
       if (!w.__sentAt || w.__rowAt) return
@@ -458,12 +463,18 @@ test('send: Return is a newline, the 44 px send button sends, the line says how 
     })
     mo.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] })
   })
-  await send.click()
+  await expect(send).toBeEnabled()
+  const tapped = await clickAt(page, send)
   const row = overlay(page).locator('.session-msg-queued, .session-msg-received, .session-msg-delivered', { hasText: 'second line' })
   await expect(row).toBeVisible({ timeout: 2000 })
   expect(await input.inputValue()).toBe('')
-  const appearedMs = await page.evaluate(() => { const w = window as unknown as { __sentAt: number; __rowAt: number }; return w.__rowAt - w.__sentAt })
-  expect(appearedMs, `appeared after ${Math.round(appearedMs)} ms`).toBeLessThanOrEqual(300)
+  const seen = await page.evaluate(() => { const w = window as unknown as { __sentAt: number; __sentFrom: EventStartFrom; __rowAt: number }; return { t0: w.__sentAt, from: w.__sentFrom, rowAt: w.__rowAt } })
+  expect(seen.t0, 'the tap reached the page').toBeGreaterThan(0)
+  expect(seen.rowAt, 'the row was seen coming').toBeGreaterThan(0)
+  const appeared = boundsFrom(seen, seen.rowAt, tapped)
+  const reasons: string[] = []
+  expect(appeared.lower, `appeared after ${Math.round(appeared.lower)} ms`).toBeLessThanOrEqual(300)
+  unconcluded(reasons, 'the row within 300 ms of the tap', appeared.lower <= 300, appeared.upper <= 300, JSON.stringify(appeared))
   await expect(row.locator('.session-delivery-meta')).toHaveText(/^Sending\u2026/)
   await expect.poll(() => tap.sends.length).toBe(1)
   tap.push('session:messages-delivered', { sessionId: SID, count: 1, messageIds: ['qm-phone-1'] })
@@ -483,6 +494,7 @@ test('send: Return is a newline, the 44 px send button sends, the line says how 
   await expect.poll(() => tap.sends.length).toBe(3)
   await page.screenshot({ path: `${SHOTS}/c71-delivery-${test.info().project.name}.png` })
   expect(errors).toEqual([])
+  endWithoutConclusion(test, reasons)
 })
 
 const homeScroller = (page: Page) => page.locator('.main-page-todo .home-navigation-scroll').first()

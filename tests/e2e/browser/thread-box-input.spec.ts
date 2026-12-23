@@ -31,6 +31,7 @@ import fs from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
+import { anchorSend, boundsFrom, endWithoutConclusion, installEventStart, judgeUnder, type EventStartFrom, type EventStartPage } from './event-start'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
@@ -426,10 +427,16 @@ test('his words filed under the card\'s last unread box: that box "Followed up",
   const before = await topsAbove(view, f)
   const top = await head()
   // Page side, every frame from his Enter: when his question's box is drawn and when the card's field has the focus.
+  await installEventStart(page)
   await page.evaluate((id) => {
-    const w = window as unknown as { __r5?: { sent?: number; box?: number; focus?: number } }
-    const r: { sent?: number; box?: number; focus?: number } = (w.__r5 = {})
-    document.addEventListener('keydown', (e) => { if (e.key === 'Enter') r.sent ??= performance.now() }, { capture: true, once: true })
+    const w = window as unknown as EventStartPage & { __r5?: { sent?: number; from?: EventStartFrom; box?: number; focus?: number } }
+    const r: { sent?: number; from?: EventStartFrom; box?: number; focus?: number } = (w.__r5 = {})
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || r.sent !== undefined) return
+      const s = w.__walnutEventStart(e)
+      r.sent = s.t0
+      r.from = s.from
+    }, { capture: true, once: true })
     const tick = () => {
       const card = document.querySelector(`[data-testid="threads-only-view"] [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
       const boxes = card ? Array.from(card.querySelectorAll('[data-testid="org-thread-boxes"] > ol:not(.is-earlier) > [data-testid="org-thread-entry"]')) : []
@@ -440,6 +447,7 @@ test('his words filed under the card\'s last unread box: that box "Followed up",
     }
     requestAnimationFrame(tick)
   }, T.f)
+  const sentAt = await anchorSend(page)
   await page.keyboard.press('Enter')
   // The box he typed in greys with "Followed up"; the card is not greyed whole and says no "Acknowledged".
   await expect(last).toHaveAttribute('data-ack-stay-box', '')
@@ -451,10 +459,14 @@ test('his words filed under the card\'s last unread box: that box "Followed up",
   const asked = boxesOf(f).nth(1)
   await expect(asked.getByTestId('org-thread-bubble')).toHaveText('Can it bake on a stone?', { timeout: 1_000 })
   await expect(fieldOf(f)).toBeFocused({ timeout: 1_000 })
-  const took = await page.evaluate(() => { const r = (window as unknown as { __r5: { sent: number; box: number; focus: number } }).__r5; return { box: Math.round(r.box - r.sent), focus: Math.round(r.focus - r.sent) } })
+  const r5 = await page.evaluate(() => (window as unknown as { __r5: { sent: number; from: EventStartFrom; box: number; focus: number } }).__r5)
+  // In whole ms at both ends (event-start.ts).
+  const from = (at: number) => { const b = boundsFrom({ t0: r5.sent, from: r5.from }, at, sentAt); return { lower: Math.round(b.lower), upper: Math.round(b.upper) } }
+  const took = { box: from(r5.box), focus: from(r5.focus) }
   console.log('boxlast from his Enter (ms)', JSON.stringify(took))
-  expect(took.box, 'his question\'s box drawn within a second').toBeLessThan(1_000)
-  expect(took.focus, 'the focus in the field within a second').toBeLessThan(1_000)
+  const reasons: string[] = []
+  judgeUnder(reasons, 'his question\'s box drawn within a second', took.box, 1_000)
+  judgeUnder(reasons, 'the focus in the field within a second', took.focus, 1_000)
   // Nothing above it moved, nor its own top; it stays in its group.
   expect(await head(), 'the card\'s top').toBe(top)
   const now = await topsAbove(view, f)
@@ -480,4 +492,5 @@ test('his words filed under the card\'s last unread box: that box "Followed up",
   await expect(moved).not.toHaveAttribute('data-ack-stay', '')
   await expect(moved.getByTestId('thread-ack-stay-label')).toHaveCount(0)
   await still(moved, 'r5-last-released-1440-light')
+  endWithoutConclusion(test, reasons)
 })
