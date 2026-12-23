@@ -119,32 +119,21 @@ final class OrgKeysBelowTests: XCTestCase {
         XCTAssertEqual(OrgKeysBelow.headStatus(served: "wait", boxes: boxes([box("tm-aaaa01")]), closed: false, snoozed: false, cardKey: false, whole: true), .wait)
     }
 
-    func testAcknowledgeNRepliesReadsOnlyWhatHeReadToItsEnd() {
+    func testAcknowledgeNRepliesReadsWhatAsksHimToRead() {
         let three = boxes([box("tm-aaaa01"), box("tm-aaaa02"), box("tm-aaaa03"), box("tm-aaaa04", .waiting, ack: false)])
-        func all(_ b: OrgThreadBoxes.Boxes?, greyed: Set<String> = [], read: Set<String>, closed: Bool = false) -> OrgKeysBelow.AckAll? {
-            OrgKeysBelow.ackAll(b, closed: closed, greyed: greyed) { read.contains($0.id) }
+        func all(_ b: OrgThreadBoxes.Boxes?, greyed: Set<String> = [], served: [String: String]? = nil, closed: Bool = false) -> OrgKeysBelow.AckAll? {
+            OrgKeysBelow.ackAll(b, closed: closed, greyed: greyed, served: served)
         }
-        XCTAssertNil(all(three, read: []), "nothing read yet: no key")
-        XCTAssertEqual(all(three, read: ["tm-aaaa01", "tm-aaaa03"]), .reads([seen("tm-aaaa01"), seen("tm-aaaa03")]))
-        XCTAssertEqual(all(three, greyed: ["tm-aaaa01"], read: ["tm-aaaa01", "tm-aaaa03"]), .reads([seen("tm-aaaa03")]))
-        XCTAssertEqual(all(three, greyed: ["tm-aaaa01", "tm-aaaa02", "tm-aaaa03"], read: []), .done, "the key stays in its place, off")
-        XCTAssertNil(all(boxes([box("tm-aaaa01")]), read: ["tm-aaaa01"]), "one conversation has its own key")
-        XCTAssertNil(all(three, read: ["tm-aaaa01"], closed: true))
-        XCTAssertNil(all(nil, read: []))
+        XCTAssertEqual(all(three), .reads([seen("tm-aaaa01"), seen("tm-aaaa02"), seen("tm-aaaa03")]))
+        XCTAssertEqual(all(three, greyed: ["tm-aaaa01"]), .reads([seen("tm-aaaa02"), seen("tm-aaaa03")]))
+        XCTAssertEqual(all(three, served: ["tm-aaaa02": "wait"]), .reads([seen("tm-aaaa01"), seen("tm-aaaa03")]), "put aside: a line with no key")
+        XCTAssertEqual(OrgKeysBelow.ackAll(three, closed: false, greyed: [], writing: "tm-aaaa03"), .reads([seen("tm-aaaa01"), seen("tm-aaaa02")]), "its words are covered by the ones being written")
+        XCTAssertEqual(all(three, greyed: ["tm-aaaa01", "tm-aaaa02", "tm-aaaa03"]), .done, "the key stays in its place, off")
+        XCTAssertNil(all(boxes([box("tm-aaaa01")])), "one conversation has its own key")
+        XCTAssertNil(all(three, closed: true))
+        XCTAssertNil(all(nil))
         XCTAssertEqual(OrgKeysBelow.ackAllLabel(1), "Acknowledge 1 reply")
         XCTAssertEqual(OrgKeysBelow.ackAllLabel(4), "Acknowledge 4 replies")
-    }
-
-    func testAnAnswerIsReadOnceItsStartAndItsEndWereOnScreen() {
-        let r = OrgReadToEnd()
-        let a = seen("tm-aaaa01")
-        r.saw("th-1", a, .last)
-        r.saw("th-1", a, .last)
-        XCTAssertFalse(r.isRead("th-1", a), "its end alone")
-        r.saw("th-1", a, .first)
-        XCTAssertTrue(r.isRead("th-1", a))
-        XCTAssertFalse(r.isRead("th-2", a), "another thread")
-        XCTAssertFalse(r.isRead("th-1", OrgThreadAckSeen(id: a.id, at: "2026-12-04T10:00:00.000Z")), "the answer written again")
     }
 
     func testACardWithEverythingReadStillShowsItsNewestConversation() {

@@ -54,6 +54,8 @@ final class OrgThreadFeedHold {
     private var view: ClosedRange<CGFloat>?
     private var offset: CGFloat = 0
     weak var scroll: UIScrollView?
+    /// Where the pinned rows of a tall card stand (`OrgCardPins`).
+    let pins = OrgPinBand()
     /// The field of a card he last typed in (`OrgThreadFeedScrollProbe` tells it).
     weak var field: UIView?
     /// The order drawn is not the list's true one (a card kept its place this visit).
@@ -455,6 +457,8 @@ struct OrgThreadFeedScrollProbe: UIViewRepresentable {
             var v = superview
             while let s = v, !(s is UIScrollView) { v = s.superview }
             MainActor.assumeIsolated { hold?.scroll = v as? UIScrollView }
+            // Read once it is laid out, never inside the draw that placed it.
+            if OrgPins.on, let hold { Task { @MainActor in hold.pins.read(hold.scroll) } }
         }
     }
 }

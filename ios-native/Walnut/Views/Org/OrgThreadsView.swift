@@ -383,6 +383,7 @@ struct OrgThreadsView: View {
                 OrgThreadFeedView(offset: g.contentOffset.y, top: g.contentOffset.y + g.contentInsets.top,
                                   bottom: g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom)
             } action: { _, v in
+                if OrgPins.on { feed.pins.read(feed.scroll) }
                 // Kept also before the switch is read: the first draw with it on knows where he is.
                 // Drawn again after this layout pass, never inside it (ScrollBottomTracking.swift).
                 if feed.scrolled(offset: v.offset, view: v.top...max(v.top, v.bottom)), feedOn { Task { @MainActor in feedTick += 1 } }
@@ -492,6 +493,7 @@ struct OrgThreadsView: View {
             .environment(\.orgAckFocusCard, ackFocusCard)
             .environment(\.orgAckRestoreFocus, ackRestoreFocus)
             .environment(\.orgFeedHold, feedOn ? feed : nil)
+            .environment(\.orgPinBand, feedOn && OrgPins.on ? feed.pins : nil)
             // His presses meet the list's reads: a press it shows greys its card; news on a greyed card
             // draws it as the list holds it (`OrgAckStay.Stays.settle`).
             .onChange(of: ackStaysOn ? store.threads ?? [] : []) { _, threads in
@@ -1773,31 +1775,13 @@ struct OrgThreadCard: View {
             // Greyed after his Acknowledge (`OrgAckStay`): its controls hidden with their room kept,
             // "Acknowledged" at the start of its last row instead.
             if !keysBelow { keys.modifier(OrgAckStayHidden()) }
-            // Each live box has its own field instead (threads_box_input): the card draws none of its own.
-            // A card waiting on his decision: this field is the decision's, inert while his choice holds.
-            if canFollowUp, !closed, !boxFieldsOn {
-                followUpBox.modifier(OrgAckStayInert()).environment(\.orgAckStayed, ackStayed || choiceHeld)
-                    .background {
-                        if keysBelow {
-                            OrgDraftWatch(key: followUpKey, onChange: fieldHolds)
-                        }
-                    }
-                if keysBelow, let line = fieldLine {
-                    Text(line).font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("org.thread.fieldLine")
-                }
+            if keysBelow {
+                // Its own field and keys stay in sight while the card runs past the screen (OrgCardPins.swift).
+                VStack(alignment: .leading, spacing: 10) { fieldAndKeys }
+                    .orgPinned(.foot, edge: 10) { OrgKeysBelowLook.card }
+            } else {
+                fieldAndKeys
             }
-            Group { if keysBelow { lastRow } else { tools } }
-                .modifier(OrgAckStayHidden())
-                .overlay(alignment: .leading) {
-                    // His choice says its word where the choices were; with none drawn, here.
-                    if choseWhereChoices == nil, let w = ackChoseWord ?? ackChoseBoxWord { OrgAckStayPill(word: w) }
-                    else if ackStayed && choseWhereChoices == nil {
-                        HStack(spacing: 8) {
-                            OrgAckStayPill()
-                            if ackUndoCard { OrgAckUndoKey { onAckUndo(nil) } }
-                        }
-                    }
-                }
         }
         .environment(\.orgAckStayed, ackStayed)
         // A greyed box's Undo key (OrgAckStayKeyRoom reads these).
@@ -1852,11 +1836,42 @@ struct OrgThreadCard: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("org.thread.\(t.id)")
+        .orgPinnedCard()
+    }
+
+    /// The card's own field, then its last row.
+    @ViewBuilder
+    private var fieldAndKeys: some View {
+        // Each live box has its own field instead (threads_box_input): the card draws none of its own.
+        // A card waiting on his decision: this field is the decision's, inert while his choice holds.
+        if canFollowUp, !closed, !boxFieldsOn {
+            followUpBox.modifier(OrgAckStayInert()).environment(\.orgAckStayed, ackStayed || choiceHeld)
+                .background {
+                    if keysBelow {
+                        OrgDraftWatch(key: followUpKey, onChange: fieldHolds)
+                    }
+                }
+            if keysBelow, let line = fieldLine {
+                Text(line).font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("org.thread.fieldLine")
+            }
+        }
+        Group { if keysBelow { lastRow } else { tools } }
+            .modifier(OrgAckStayHidden())
+            .overlay(alignment: .leading) {
+                // His choice says its word where the choices were; with none drawn, here.
+                if choseWhereChoices == nil, let w = ackChoseWord ?? ackChoseBoxWord { OrgAckStayPill(word: w) }
+                else if ackStayed && choseWhereChoices == nil {
+                    HStack(spacing: 8) {
+                        OrgAckStayPill()
+                        if ackUndoCard { OrgAckUndoKey { onAckUndo(nil) } }
+                    }
+                }
+            }
     }
 
     @ViewBuilder
     private var header: some View {
-        if keysBelow { nameHeader } else { stateHeader }
+        if keysBelow { nameHeader.orgPinned(.head, edge: 10) { OrgKeysBelowLook.card } } else { stateHeader }
     }
 
     /// The keys at the bottom: its name with its status at the right, its one line under them.
@@ -2288,7 +2303,7 @@ struct OrgThreadCard: View {
     @ViewBuilder
     private func cardKeys(wide: Bool) -> some View {
         keys
-        OrgAckAllKey(threadId: t.id, boxes: boxes, closed: closed, greyed: ackStayedBoxes, busy: busy, fullWidth: wide) { seen in
+        OrgAckAllKey(boxes: boxes, served: t.status5?.boxes, writing: live.flatMap { l in boxes.flatMap { OrgCardStream.liveBox(open: $0.open, his: l.his)?.key } }, closed: closed, greyed: ackStayedBoxes, busy: busy, fullWidth: wide) { seen in
             // Beside an open decision they grey each in its place, never the card whole.
             (waitsOnHim ? onEdit : onCardAck ?? onEdit)(.ackAnswers(seen))
         }

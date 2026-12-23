@@ -164,9 +164,9 @@ struct OrgThreadBoxStack: View {
     }
 
     /// A conversation he has read: behind Earlier, or the newest of a card with nothing open.
-    private func readRow(_ b: OrgThreadBoxes.Box, slot: OrgCardStream.Slot?) -> some View {
+    private func readRow(_ b: OrgThreadBoxes.Box, slot: OrgCardStream.Slot?, starts: Bool = false) -> some View {
         OrgThreadBoxRow(thread: thread, box: b, name: name, now: now, busy: busy, earlier: true, taskOf: taskOf, onEdit: onEdit,
-                        live: liveIn(b, slot), below: below, carried: carriedAck(b))
+                        live: liveIn(b, slot), below: below, carried: carriedAck(b), starts: starts)
     }
 
     /// The Acknowledge that reads the carried earlier note: the newest summary's, which reads both (web readsWithOf).
@@ -218,7 +218,7 @@ struct OrgThreadBoxStack: View {
             // the Earlier row never comes up under a grey box and moves what is below.
             let newest = newestRead
             let earlierShown = boxes.earlier.filter { !leaving.contains($0.id) && $0.id != newest?.id }
-            if let newest { readRow(newest, slot: slot).id(newest.key) }
+            if let newest { readRow(newest, slot: slot, starts: true).id(newest.key) }
             // What Earlier holds that he has not read (the carried earlier note while its summary is unread).
             let fresh = boxes.earlierNew
             if !earlierShown.isEmpty {
@@ -335,6 +335,8 @@ struct OrgThreadBoxRow: View {
     /// Behind Earlier: the Acknowledge of another box that reads this one too.
     var carried: OrgThreadAckSeen? = nil
     var onReplySend: (OrgThreadBoxSend) -> Void = { _ in }
+    /// Whole till he folds it: the card has no other conversation to show.
+    var starts = false
 
     /// The field under it is open; its focus requests; a send of it was taken (it closes once its words are gone).
     @State private var replyOpen = false
@@ -343,8 +345,10 @@ struct OrgThreadBoxRow: View {
     @State private var replyHolds = false
     @State private var shownAt: Date?
     @State private var visible = false
-    /// He opened its one line; the one he just acknowledged is its line already (`OrgThreadFeedHold.fold`).
-    @State private var opened = false
+    /// He opened its one line, or folded it (nil: as it `starts`); the one he just acknowledged is its
+    /// line already (`OrgThreadFeedHold.fold`).
+    @State private var wantsOpen: Bool?
+    private var opened: Bool { wantsOpen ?? starts }
     @State private var foldedAtAck = false
     @Environment(\.orgFeedHold) private var feedHold
 
@@ -387,7 +391,7 @@ struct OrgThreadBoxRow: View {
         guard below != nil, boxStayed, !foldedAtAck, box.kind != .decision, live == nil, !replyOpen, !replyHolds else { return }
         guard feedHold?.fold(frameKey) ?? true else { return }
         foldedAtAck = true
-        opened = false
+        wantsOpen = false
     }
     private var frameKey: String { "\(thread.id)\n\(box.key)" }
 
@@ -411,6 +415,7 @@ struct OrgThreadBoxRow: View {
         .padding(.horizontal, below == nil ? 10 : 12)
         .padding(.vertical, below == nil ? 10 : line ? 0 : 12)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .coordinateSpace(.named(OrgPins.boxSpace))
         // Greyed card (`OrgAckStay`): the box transparent, only its faint line left; with its keys at
         // the bottom it keeps its ground, greyed, so it still stands off the card.
         .background {
@@ -501,14 +506,11 @@ struct OrgThreadBoxRow: View {
     /// What its Acknowledge reads now: its own, or the one that reads it too. None once greyed.
     private var readable: OrgThreadAckSeen? { stayed || boxStayed ? nil : earlier ? carried : box.ack }
 
-    /// The answer his eyes read here, for "Acknowledge n replies": its own words, whole.
-    private var marked: OrgThreadAckSeen? { live == nil && !box.cut && !earlier ? readable : nil }
-
     /// Its first words and its status on one line, with its Undo while he can take his Acknowledge back.
     private func lineBody(_ k: OrgBoxBelow) -> some View {
         let words = String(MarkdownParser.inline(OrgKeysBelow.firstWords(box.messages.first?.text ?? box.text ?? "", 40)).characters)
         return OrgFoldedConversation(words: words.isEmpty ? label ?? "A picture" : words) {
-            withAnimation(.snappy) { opened = true }
+            withAnimation(.snappy) { wantsOpen = true }
         } status: {
             belowStatus(k, timed: false)
             if boxStayed, !boxFollowed, let id = box.ack?.id, let undo, undoBoxes.contains(id) { OrgAckUndoKey { undo(id) } }
@@ -532,7 +534,7 @@ struct OrgThreadBoxRow: View {
     @ViewBuilder
     private func belowBody(_ k: OrgBoxBelow) -> some View {
         if opened, foldedAtAck || couldBeLine(k) {
-            Button { withAnimation(.snappy) { opened = false } } label: {
+            Button { withAnimation(.snappy) { wantsOpen = false } } label: {
                 Label("Show less", systemImage: "chevron.down").font(.footnote).foregroundStyle(Theme.secondaryOnCard).walnutTouchTarget()
             }
             .buttonStyle(.plain)
@@ -555,8 +557,6 @@ struct OrgThreadBoxRow: View {
             }
             words
         }
-        .background(alignment: .top) { if let a = marked { OrgReadMark(thread: thread.id, ack: a, edge: .first) } }
-        .background(alignment: .bottom) { if let a = marked { OrgReadMark(thread: thread.id, ack: a, edge: .last) } }
         if box.shared {
             Text("One reply to this and another thread").font(.caption).foregroundStyle(Theme.secondaryOnCard)
         }
@@ -582,11 +582,18 @@ struct OrgThreadBoxRow: View {
                     .modifier(OrgAckFocus(focus: focus, key: box.key))
             }
         }
+        // Never over the choices of a decision: they are pressed one by one.
+        .orgPinned(.conversation, edge: 12, when: box.kind != .decision) {
+            OrgKeysBelowLook.box.overlay { if stayed { Color.primary.opacity(OrgAckStayLook.ground(colorScheme)) } }
+        }
+        .orgPinReplying(box.key, k.canReply && replyOpen)
         if k.canReply, replyOpen {
             k.field(box, readable == nil, replyFocus) { phase in
                 if case .taken = phase { replyTaken = true }
                 onReplySend(phase)
             }
+            // Its `@` list floats up over the row above it.
+            .zIndex(2)
         }
     }
 

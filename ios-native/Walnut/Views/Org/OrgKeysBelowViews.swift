@@ -1,8 +1,7 @@
 import SwiftUI
 
 /// The parts a thread card draws with its keys at the bottom (`OrgKeysBelow`): the two grounds, a
-/// conversation's status, the marks that say he read an answer to its end, the card's
-/// "Acknowledge n replies" and its last row.
+/// conversation's status, the card's "Acknowledge n replies" and its last row.
 enum OrgKeysBelowLook {
     /// The card: one grey ground under its white conversations (a step off the page's own grey).
     static let card = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .secondarySystemGroupedBackground : .systemGray5 })
@@ -67,22 +66,6 @@ struct OrgChoiceAnswered: ViewModifier {
     }
 }
 
-/// A line of an answer (its first, or its end) for `OrgReadToEnd`: noted once it is on screen.
-struct OrgReadMark: View {
-    let thread: String
-    let ack: OrgThreadAckSeen
-    let edge: OrgReadToEnd.Edge
-
-    var body: some View {
-        Color.clear
-            .frame(height: 1)
-            .onScrollVisibilityChange(threshold: 0.5) { if $0 { OrgReadToEnd.shared.saw(thread, ack, edge) } }
-            .accessibilityHidden(true)
-            // An answer written again is another one, judged from where it stands now.
-            .id(OrgReadToEnd.key(thread, ack))
-    }
-}
-
 /// Follows whether a draft holds words or pictures, so the card itself is not drawn at each key he types.
 struct OrgDraftWatch: View {
     let key: String
@@ -99,11 +82,12 @@ struct OrgDraftWatch: View {
     }
 }
 
-/// "Acknowledge n replies" (`OrgKeysBelow.ackAll`), a view of its own: an answer read to its end
-/// redraws this key, never the card.
+/// "Acknowledge n replies" (`OrgKeysBelow.ackAll`), a view of its own.
 struct OrgAckAllKey: View {
-    let threadId: String
     let boxes: OrgThreadBoxes.Boxes?
+    let served: [String: String]?
+    /// The conversation being written now, by its box key.
+    let writing: String?
     let closed: Bool
     let greyed: Set<String>
     let busy: Bool
@@ -111,7 +95,7 @@ struct OrgAckAllKey: View {
     let onAck: ([OrgThreadAckSeen]) -> Void
 
     var body: some View {
-        switch OrgKeysBelow.ackAll(boxes, closed: closed, greyed: greyed, isRead: { OrgReadToEnd.shared.isRead(threadId, $0) }) {
+        switch OrgKeysBelow.ackAll(boxes, closed: closed, greyed: greyed, served: served, writing: writing) {
         case .reads(let seen)?:
             Button { OrgThreadsPerf.tapped(); onAck(seen) } label: { label(OrgKeysBelow.ackAllLabel(seen.count)) }
                 .buttonStyle(.walnut(.ink, size: .small, fullWidth: fullWidth))

@@ -16,6 +16,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
     private static let hose = "th-7e0000f1"
     private static let fence = "th-7e0000f2"
     private static let shed = "th-7e0000f3"
+    private static let garden = "th-7e0000f4"
     private static let options: [[String: Any]] = [["id": "o1", "label": "Sage green", "recommended": true], ["id": "o2", "label": "Slate grey"]]
 
     private static func iso(_ minutesAgo: Double) -> String {
@@ -69,7 +70,13 @@ final class ThreadKeysBelowUITests: XCTestCase {
             // Everything on it read, and it waits on the shop.
             ["id": Self.shed, "title": "Shed roof", "state": "pending", "messages": shed, "status5": ["thread": "wait"],
              "createdAt": Self.times["q1"]!, "updatedAt": Self.times["a1"]!, "shown": false, "counted": false],
-        ]
+        ] + (long ? [
+            // One answer that runs past the screen.
+            ["id": Self.garden, "title": "Garden plan", "state": "answered", "status5": ["thread": "read"],
+             "messages": [Self.message("tm-f40101", "q1", "Which beds first?",
+                                       answer: ("a1", (1...40).map { "Bed \($0): dig it over, feed it and leave it a week before planting anything in it." }.joined(separator: "\n\n")))],
+             "createdAt": Self.times["q1"]!, "updatedAt": Self.times["a1"]!, "shown": true, "counted": true],
+        ] : [])
     }
 
     private static func taskRow() -> [String: Any] {
@@ -127,11 +134,13 @@ final class ThreadKeysBelowUITests: XCTestCase {
         fixture = server
     }
 
-    private func launch(at thread: String) throws -> XCUIApplication {
+    private var long = false
+
+    private func launch(at thread: String, _ more: [String] = []) throws -> XCUIApplication {
         try startFixture()
         let token = "chat-place-fixture"
         let app = UITestLaunch.launch(["-walnut.serverUrl", try XCTUnwrap(fixture).url, "-walnut.deviceToken", token,
-                                       "-walnut.debugThreadPush", "\(Self.taskID) \(thread)"])
+                                       "-walnut.debugThreadPush", "\(Self.taskID) \(thread)"] + more)
         let tokenField = app.secureTextFields["setup.token"]
         if tokenField.waitForExistence(timeout: 5) {
             tokenField.tap()
@@ -214,7 +223,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertEqual(labels(app, Self.hose, "org.thread.box.ack").count, 2)
         shot(app, "1-three-conversations")
 
-        // Both answers read to their end: one key for the two.
+        // One key for the two answers.
         let all = element(app, "org.thread.ackAll")
         XCTAssertTrue(all.waitForExistence(timeout: 8), "no key for the replies he has read")
         XCTAssertTrue(bringIntoSight(app, all), "the key is not in sight")
@@ -322,11 +331,47 @@ final class ThreadKeysBelowUITests: XCTestCase {
         let app = try launch(at: Self.shed)
         XCTAssertTrue(poll { self.labels(app, Self.shed, "org.thread.box.status") == ["Acknowledged"] },
                       "the card shows \(labels(app, Self.shed, "org.thread.box.status"))")
-        XCTAssertEqual(labels(app, Self.shed, "org.thread.box.line"), ["Is the felt for the roof in?"], "read already: one line")
-        try openLine(app, Self.shed, "Is the felt")
-        XCTAssertTrue(poll { self.labels(app, Self.shed, "org.thread.box.reply").count == 1 }, "its conversation takes a Reply")
+        XCTAssertEqual(labels(app, Self.shed, "org.thread.box.line"), [], "the only one the card shows is whole")
+        XCTAssertEqual(labels(app, Self.shed, "org.thread.box.reply").count, 1, "its conversation takes a Reply")
         XCTAssertEqual(labels(app, Self.shed, "org.thread.boxes.earlier"), [], "nothing older is left to fold")
         shot(app, "1-newest-of-a-read-card")
+    }
+
+    /// Amid a long answer its card's name, its last row and the card's field are all in sight, and they work.
+    func testTheRowsOfALongCardStayInSight() throws {
+        long = true
+        let app = try launch(at: Self.garden, ["-walnut.debugPins", "YES"])
+        let card = element(app, "org.thread.\(Self.garden)")
+        let title = card.descendants(matching: .any)["org.thread.title"].firstMatch
+        let ack = card.buttons["org.thread.box.ack"].firstMatch
+        let field = element(app, "org.thread.followUp.\(Self.garden).input")
+        let answer = card.descendants(matching: .any)["org.thread.box.text"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        // What the list shows: under the bar, over the chat's box.
+        let bar = app.navigationBars.firstMatch.frame.maxY
+        let end = element(app, "chat.composer").exists ? element(app, "chat.composer").frame.minY : app.frame.maxY
+        func further(_ n: Int) {
+            app.swipeUp(velocity: .slow)
+            shot(app, "\(n)-amid-a-long-answer")
+            XCTAssertTrue(poll { title.frame.minY > bar - 4 && title.frame.maxY < bar + 60 }, "the name is at \(title.frame), the bar ends at \(bar)")
+            XCTAssertTrue(field.frame.maxY < end && field.frame.minY > end - 180, "the field is at \(field.frame), the list ends at \(end)")
+            XCTAssertTrue(ack.frame.maxY < field.frame.minY && ack.frame.minY > field.frame.minY - 90, "Acknowledge is at \(ack.frame), the field at \(field.frame)")
+        }
+        further(1)
+        further(2)
+        further(3)
+        // Typed there, amid the answer: the list does not run off, and the field stands on the keyboard.
+        let words = answer.frame.minY
+        field.tap()
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 8), "the pinned field took no tap")
+        field.typeText("Start with bed two")
+        XCTAssertTrue(waitForValue(field, "Start with bed two"))
+        shot(app, "4-typing-in-the-pinned-field")
+        XCTAssertTrue(poll { field.frame.maxY < (keyboardTop(app) ?? 0) + 1 }, "the field is under the keyboard")
+        XCTAssertLessThan(abs(answer.frame.minY - words), app.keyboards.element.frame.height + 60, "the list ran off as he types")
+        ack.tap()
+        XCTAssertTrue(poll { self.state.allAcked == ["tm-f40101"] }, "the pinned Acknowledge took no tap")
+        shot(app, "5-acknowledged-from-the-pinned-row")
     }
 
     /// He looks at the chat and comes back: the list is where he left it.

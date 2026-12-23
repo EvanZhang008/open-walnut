@@ -84,17 +84,19 @@ enum OrgKeysBelow {
         case done
     }
 
-    /// The card's "Acknowledge n replies": the conversations with their own Acknowledge he has not
-    /// greyed (`greyed`) and has had on screen to their end (`isRead`). Nil: no key (fewer than two,
-    /// a closed card, or none read yet). Pure.
-    static func ackAll(_ boxes: OrgThreadBoxes.Boxes?, closed: Bool, greyed: Set<String>, isRead: (OrgThreadAckSeen) -> Bool) -> AckAll? {
+    /// The card's "Acknowledge n replies": the conversations that ask him to read, less those he greyed
+    /// (`greyed`); one drawn as a line, or being
+    /// written now (`writing`), has no key of its own and is not counted (web CardAckAll). Nil: no
+    /// key (fewer than two, or a closed card). Pure.
+    static func ackAll(_ boxes: OrgThreadBoxes.Boxes?, closed: Bool, greyed: Set<String>, served: [String: String]? = nil, writing: String? = nil) -> AckAll? {
         guard !closed, let boxes else { return nil }
-        let all = boxes.open.compactMap(\.ack)
+        let all = boxes.open.filter { b in
+            guard b.key != writing else { return false }
+            return b.ack.map { greyed.contains($0.id) } == true || !quiet(b, status: status(b, earlier: false, closed: false, served: served))
+        }.compactMap(\.ack)
         guard all.count >= ackAllMin else { return nil }
         let left = all.filter { !greyed.contains($0.id) }
-        if left.isEmpty { return .done }
-        let ready = left.filter(isRead)
-        return ready.isEmpty ? nil : .reads(ready)
+        return left.isEmpty ? .done : .reads(left)
     }
 
     static func ackAllLabel(_ n: Int) -> String { "Acknowledge \(n) \(n == 1 ? "reply" : "replies")" }
@@ -167,31 +169,5 @@ enum OrgKeysBelow {
     static func firstWords(_ text: String, _ n: Int = 6) -> String {
         let words = text.split(whereSeparator: \.isWhitespace)
         return words.prefix(n).joined(separator: " ") + (words.count > n ? "\u{2026}" : "")
-    }
-}
-
-/// Which answers he has had on screen to their end: both the first line and the end of the words,
-/// together or one after the other (web useReadToEnd). Kept for the app's life, by thread and answer.
-@MainActor
-@Observable
-final class OrgReadToEnd {
-    static let shared = OrgReadToEnd()
-    enum Edge { case first, last }
-
-    private(set) var read: Set<String> = []
-    @ObservationIgnored private var seen: [String: Set<Bool>] = [:]
-
-    nonisolated static func key(_ thread: String, _ a: OrgThreadAckSeen) -> String { "\(thread)\n\(a.id)\n\(a.at)" }
-
-    func isRead(_ thread: String, _ a: OrgThreadAckSeen) -> Bool { read.contains(Self.key(thread, a)) }
-
-    func saw(_ thread: String, _ a: OrgThreadAckSeen, _ edge: Edge) {
-        let k = Self.key(thread, a)
-        guard !read.contains(k) else { return }
-        seen[k, default: []].insert(edge == .first)
-        if seen[k]?.count == 2 {
-            seen[k] = nil
-            read.insert(k)
-        }
     }
 }
