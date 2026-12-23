@@ -4,7 +4,7 @@
  * to be on it already.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ACK_CAP_MS, parseVoiceAck, saysTooMuch, setVoiceAckModel, voiceAckAvailable, voiceAckInput, voiceAckSystem, writeVoiceAck } from '../../../src/core/sessions/voice-ack'
+import { ACK_CAP_MS, ACK_SHAPES, parseVoiceAck, saysTooMuch, setVoiceAckModel, voiceAckAvailable, voiceAckInput, voiceAckSystem, writeVoiceAck } from '../../../src/core/sessions/voice-ack'
 import type { Config } from '../../../src/core/types'
 
 const config = {} as Config
@@ -87,6 +87,35 @@ describe('voice ack', () => {
     expect(input).toContain('- Two.')
     expect(voiceAckSystem({ session: { reply_language: 'Talk to me in Chinese.' } } as Config)).toContain('Talk to me in Chinese.')
     expect(voiceAckSystem(config)).toContain('the language they spoke')
+  })
+
+  it('asks for another build of the sentence each time, one that fits where the session stands', () => {
+    const shapes = (busy: boolean) => new Set(Array.from({ length: 200 }, () => /Shape of say: (.*)/.exec(voiceAckInput({ words: 'check it', busy }))![1]))
+    for (const [busy, all] of [[false, ACK_SHAPES.start], [true, ACK_SHAPES.busy]] as const) {
+      const used = shapes(busy)
+      expect(used.size).toBeGreaterThan(1)
+      for (const shape of used) expect(all).toContain(shape)
+    }
+  })
+
+  it('every shape says that the thing is looked at or thought over, never only agrees to it', () => {
+    for (const shape of [...ACK_SHAPES.start, ...ACK_SHAPES.busy]) expect(shape, shape).toMatch(/look|think|see|go through/)
+  })
+
+  it('asking why something is over is no claim that it is, and "now" stays where it is part of the matter', () => {
+    // "Why the logs were deleted, let me see" and "The test that runs now, let me see".
+    for (const say of ['\u4e3a\u4ec0\u4e48\u65e5\u5fd7\u88ab\u5220\u4e86\uff0c\u6211\u770b\u770b', '\u73b0\u5728\u8dd1\u7684\u90a3\u4e2a\u6d4b\u8bd5\uff0c\u6211\u770b\u770b']) {
+      expect(parseVoiceAck(JSON.stringify({ kind: 'work', say })).say?.text).toContain(say.slice(0, 6))
+    }
+  })
+
+  it('a word taken out never hides what it claimed', () => {
+    // "I'll help you delete it right now": without "right now" the claim would read as an offer.
+    expect(parseVoiceAck(JSON.stringify({ kind: 'work', say: '\u6211\u8fd9\u5c31\u5e2e\u4f60\u5220' })).say).toBeNull()
+    // "Not live yet, I'll run the tests again right away" and "I'll go and run it": a promise to do it.
+    for (const say of ['\u5148\u522b\u4e0a\u7ebf\uff0c\u6211\u9a6c\u4e0a\u518d\u8dd1\u4e00\u904d\u6d4b\u8bd5', '\u6211\u53bb\u8dd1\u4e00\u4e0b']) expect(parseVoiceAck(JSON.stringify({ kind: 'work', say })).say, say).toBeNull()
+    // "The logs, I'm off to look right now" keeps its sense without the promise.
+    expect(parseVoiceAck(JSON.stringify({ kind: 'work', say: '\u65e5\u5fd7\uff0c\u6211\u8fd9\u5c31\u53bb\u770b' })).say?.text).toContain('\u6211\u53bb\u770b')
   })
 
   it('a test run has no model; a model that fails says nothing and never throws', async () => {

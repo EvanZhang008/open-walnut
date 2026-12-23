@@ -8,8 +8,9 @@
  *   - the session has the message (`delivered`, by the send's own message id): what it says about
  *     the work is true, also when the send waits for a host or fails;
  *   - nothing of the answer was read yet (the machine takes the `ack` event only then);
- *   - a question that needs no work, asked of a session with nothing else to do, waits ANSWER_GRACE_MS first and gives way as soon as the
- *     answer's text begins: an answer that comes at once has nothing said in front of it;
+ *   - a question that needs no work, asked of a session with nothing else to do, waits ANSWER_GRACE_MS first
+ *     (ANSWER_BY_MS after their pause at the latest) and gives way as soon as the answer's text begins: an
+ *     answer that comes at once has nothing said in front of it;
  *   - it is not later than ACK_LATE_MS after the person's words went out.
  *
  * The live words (voice/live-words.ts) usually hold the whole sentence before the take's own
@@ -23,7 +24,9 @@ import { voiceAck, type SpokenReply, type VoiceAckAnswer } from '../api/voice';
 import { log } from '../utils/log';
 
 /** How long an answer that needs no work gets to come by itself. */
-export const ANSWER_GRACE_MS = 2_000;
+export const ANSWER_GRACE_MS = 1_500;
+/** The same, counted from when the pause that ended their words was told: a slow transcription is not waited out twice. */
+export const ANSWER_BY_MS = 2_500;
 /** Later than this after the words went out, an acknowledgement is no use any more. */
 export const ACK_LATE_MS = 8_000;
 const MISSES_MAX = 2;
@@ -62,6 +65,8 @@ interface Round {
   messageId: string | null;
   deliveredIds: Set<string>;
   deliveredAt: number | null;
+  /** When the pause that ended their words was told (a little over a second after the last one). */
+  stoppedAt: number;
   /** Some of the answer's text came. */
   text: boolean;
   timer: ReturnType<typeof setTimeout> | null;
@@ -99,14 +104,14 @@ export class QuickAck {
     });
   }
 
-  /** The person's words go out now. `busy`: the session is in the middle of a turn. */
-  begin(words: string, before: string | null, busy: boolean): AckedSend | null {
+  /** The person's words go out now. `busy`: the session is in the middle of a turn. `stoppedAt`: when the pause that ended them was told. */
+  begin(words: string, before: string | null, busy: boolean, stoppedAt = performance.now()): AckedSend | null {
     this.drop('a newer message');
     const early = this.early;
     this.early = null;
     if (!this.on) return null;
     const round: Round = {
-      busy, answer: null, messageId: null, deliveredIds: new Set(), deliveredAt: null, text: false, timer: null,
+      busy, answer: null, messageId: null, deliveredIds: new Set(), deliveredAt: null, stoppedAt, text: false, timer: null,
       late: setTimeout(() => { if (this.round === round) this.drop('late'); }, ACK_LATE_MS),
     };
     this.round = round;
@@ -170,7 +175,7 @@ export class QuickAck {
     if (!round || !reply || round.deliveredAt === null) return;
     if (round.answer!.kind === 'answer' && !round.busy) {
       if (round.text) { this.drop('the answer came first'); return; }
-      const left = round.deliveredAt + ANSWER_GRACE_MS - performance.now();
+      const left = Math.min(round.deliveredAt + ANSWER_GRACE_MS, round.stoppedAt + ANSWER_BY_MS) - performance.now();
       if (left > 0) {
         round.timer ??= setTimeout(() => { round.timer = null; if (this.round === round) this.trySay(); }, left);
         return;

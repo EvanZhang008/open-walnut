@@ -354,7 +354,7 @@ export function useVoiceConversation(
         const opts: VoiceSendOptions = { acked: !!ack?.on, onAccepted: (id) => acked?.accepted(id) };
         const sendNow = () => sendRef.current(effect.text, opts);
         // Beside the send, not before it: the work does not wait for the sentence.
-        const acked = ack?.begin(effect.text, answer().last()?.text ?? null, busyRef.current);
+        const acked = ack?.begin(effect.text, answer().last()?.text ?? null, busyRef.current, roundRef.current?.at);
         // Words over a held answer cut it in this same step: the cut is with the server before the message is.
         const cut = cutReportRef.current;
         const sending = cut

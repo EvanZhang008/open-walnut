@@ -9,7 +9,7 @@ let reply: () => Promise<unknown>
 vi.mock('../../../web/src/api/voice', () => ({ voiceAck: (ask: never) => { asked.push(ask); return reply() } }))
 vi.mock('../../../web/src/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 
-import { ACK_LATE_MS, ANSWER_GRACE_MS, QuickAck, sameWords, type AckedSend } from '../../../web/src/voice/quick-ack'
+import { ACK_LATE_MS, ANSWER_BY_MS, ANSWER_GRACE_MS, QuickAck, sameWords, type AckedSend } from '../../../web/src/voice/quick-ack'
 
 const SID = 's-1'
 const say = (text: string) => ({ text, language: 'en-US', truncated: false, chunks: [text] })
@@ -72,6 +72,18 @@ describe('QuickAck', () => {
     begin('which do you like')
     sent!.accepted('qm-2'); ack.onDelivered(delivered('qm-2'))
     await vi.advanceTimersByTimeAsync(ANSWER_GRACE_MS + 50)
+    expect(spoken).toEqual(['Thinking about which one.'])
+  })
+
+  it('counts that time from their pause too: a slow transcription is not waited out twice', async () => {
+    answers('answer', 'Thinking about which one.')
+    const stoppedAt = performance.now()
+    await vi.advanceTimersByTimeAsync(ANSWER_BY_MS - 100)
+    sent = ack.begin('which do you like', null, false, stoppedAt)
+    sent!.accepted('qm-1'); ack.onDelivered(delivered('qm-1'))
+    await tick()
+    expect(spoken).toEqual([])
+    await vi.advanceTimersByTimeAsync(110)
     expect(spoken).toEqual(['Thinking about which one.'])
   })
 

@@ -69,6 +69,33 @@ export async function voiceAckAvailable(config: Config): Promise<boolean> {
   return !(await directUnconfigured())
 }
 
+/**
+ * How the sentence is built, another way each time: told only to word it differently, the model
+ * wrote 14 of 20 in one mould ("<topic>, I'm off to look", 2026-12-23). Each shape says that the thing
+ * is looked at or thought over: an "okay" with only the thing after it agrees to do it.
+ */
+export const ACK_SHAPES = {
+  start: [
+    'begin with a short "okay", then that you look at the thing',
+    'begin with "let me" and what you look at, the thing at the end; no comma',
+    'only a few words: the thing, then "let me see"',
+    'begin with "I", then think it over or go through it, the thing at the end; no comma',
+    'begin with "hm" or its like, then that you think about the thing',
+    'say back what they want to know, as "whether ..." or "why ...", then that you take a look',
+  ],
+  busy: [
+    'begin with a short "okay", then that you look at the thing next',
+    'begin with "after this step", then that you look at the thing',
+    'the thing first, then that you look at it next',
+    'begin with "first the step I am on", then that you look at the thing',
+  ],
+} as const
+
+function shapeFor(busy: boolean): string {
+  const shapes = ACK_SHAPES[busy ? 'busy' : 'start']
+  return shapes[Math.floor(Math.random() * shapes.length)]!
+}
+
 /** One text for every call, so a Claude Code login keeps one booted child for it. */
 export function voiceAckSystem(config: Config): string {
   const language = replyLanguageText(config)
@@ -79,6 +106,7 @@ export function voiceAckSystem(config: Config): string {
     'say: one sentence, the way a colleague would say it out loud, at most 20 Chinese characters or 12 English words. Name the thing they talked about, in their own words, so they know they were heard. Address them informally.',
     'The message says where you stand. "starting now": say you are looking at it or thinking about it ("The deploy from yesterday, let me look."). "busy": you finish the step you are on first, so say that this comes after it ("The font size, right after this step."), never that you are on it now.',
     'You know nothing yet: never give a result, a guess, an opinion, or that anything is done, found, sent, noted or saved. Never say how soon: no "right away", "immediately", "in a moment", nor their like in any language. When they ask for an action (send, delete, publish, deploy, change) or say yes to one, never say you do it, only that you look at it ("The mail to Tom, let me look at it."). Never ask a question.',
+    'The message gives a shape for the sentence: build it that way, in the natural words of your language, not translated word for word.',
     'No markdown, no emoji, no quotes inside say.',
     language
       ? `Language of say: follow this setting of theirs, whatever language they spoke: ${language}`
@@ -86,20 +114,21 @@ export function voiceAckSystem(config: Config): string {
   ].join('\n')
 }
 
-export function voiceAckInput(ask: VoiceAckAsk): string {
+export function voiceAckInput(ask: VoiceAckAsk, shape = shapeFor(!!ask.busy)): string {
   const before = ask.before?.trim().slice(-MAX_BEFORE_CHARS)
   const said = (ask.said ?? []).map((s) => s.trim().slice(0, MAX_SAY_CHARS)).filter(Boolean).slice(-MAX_SAID)
   return [
     ...(before ? [`What they heard last, for context only:\n${before}`] : []),
     ...(said.length ? [`Said lately; open and word this one differently:\n${said.map((s) => `- ${s}`).join('\n')}`] : []),
     `Where you stand: ${ask.busy ? 'busy, this comes after the step you are on' : 'starting now'}`,
+    `Shape of say: ${shape}`,
     `They just said:\n${ask.words.trim().slice(0, MAX_WORDS_CHARS)}`,
   ].join('\n\n')
 }
 
 /** One clause of the sentence: a claim is excused only by a question in its own clause. */
 const CLAUSE = /[\uff0c\u3002\uff01\uff1f\uff1b\u3001,.!?;:\u2014]+/
-const ASKED = /\u662f\u4e0d\u662f|\u6709\u6ca1\u6709|\u662f\u5426|\u6ca1\u6709?$|\b(?:whether|if)\b/i
+const ASKED = /\u662f\u4e0d\u662f|\u6709\u6ca1\u6709|\u662f\u5426|\u6ca1\u6709?$|\u4e3a\u4ec0\u4e48|\b(?:whether|if|why)\b/i
 /** "already ...ed", "fixed it", "sent": something is over, and nothing has begun. */
 const DONE = new RegExp([
   '\\u5df2\\u7ecf?(?:[^\\u7684]*\\u4e86(?!\\u7684)|\\u4fee\\u597d|\\u641e\\u5b9a|\\u53d1\\u9001|\\u53d1\\u51fa|\\u5b8c\\u6210|\\u4fee\\u590d|\\u5904\\u7406|\\u5220\\u9664|\\u66f4\\u65b0|\\u90e8\\u7f72|\\u4fdd\\u5b58|\\u8bb0\\u5f55|\\u63d0\\u4ea4)',
@@ -110,7 +139,7 @@ const DONE = new RegExp([
 ].join('|'), 'i')
 /** The action itself under way ("sending it"): only the session knows whether it does that at all. Looking at it is true. */
 const DOING = new RegExp([
-  '(?:\\u6b63\\u5728|\\u8fd9\\u5c31|\\u6211\\u6765|\\u6211\\u53bb|\\u6211\\u5c31|\\u9a6c\\u4e0a\\u5c31?|\\u73b0\\u5728\\u5c31)(?:\\u7ed9[^\\uff0c]{0,8}?|\\u5e2e\\u4f60|\\u628a[^\\uff0c]{0,16}?)?(?:\\u53d1|\\u5220|\\u63d0\\u4ea4|\\u90e8\\u7f72|\\u5408\\u5e76|\\u63a8\\u9001)',
+  '(?:\\u6b63\\u5728|\\u8fd9\\u5c31|\\u6211\\u6765|\\u6211\\u53bb|\\u6211\\u5c31|\\u9a6c\\u4e0a\\u5c31?|\\u73b0\\u5728\\u5c31)(?:\\u7ed9[^\\uff0c]{0,8}?|\\u5e2e\\u4f60|\\u628a[^\\uff0c]{0,16}?)?(?:\\u518d|\\u91cd\\u65b0)?(?:\\u8dd1|\\u53d1|\\u5220|\\u63d0\\u4ea4|\\u90e8\\u7f72|\\u5408\\u5e76|\\u63a8\\u9001)',
   "(?:\\bi'm|\\bi am|^)\\s*(?:now\\s+)?(?:sending|deleting|publishing|deploying|merging|submitting|pushing|removing)\\b",
 ].join('|'), 'i')
 /** Under way now: false for a session that finishes another step first. */
@@ -125,7 +154,7 @@ export function saysTooMuch(say: string, busy = false): boolean {
  * Words that promise how soon are taken out where they only do that: before what "I" do next, or at
  * the sentence's ends. In the matter itself they stay ("the certificate that is about to expire").
  */
-const SOON_ZH = /(?:\u9a6c\u4e0a|\u7acb\u523b|\u7acb\u5373|\u73b0\u5728)\u5c31?(?=\u53bb|\u6765|\u5f00\u59cb|\u770b|\u67e5|\u5904\u7406|\u529e|\u6309|\u7167|\u5f04|\u7ed9\u4f60|\u5e2e\u4f60)/g
+const SOON_ZH = /(?:(?:\u9a6c\u4e0a|\u7acb\u523b|\u7acb\u5373|\u73b0\u5728)\u5c31?|\u8fd9\u5c31)(?=\u53bb|\u6765|\u5f00\u59cb|\u770b|\u67e5|\u5904\u7406|\u529e|\u6309|\u7167|\u5f04|\u7ed9\u4f60|\u5e2e\u4f60)/g
 const SOON_EN = /^(?:right away|immediately|at once)\s*,\s*|\s*,?\s*\b(?:right away|immediately|at once|in a (?:moment|second|minute))(?=[.!]?$)/gi
 export function withoutSoon(say: string): string {
   return say.trim().replace(SOON_ZH, '').replace(SOON_EN, '').trim()
@@ -141,8 +170,10 @@ export function parseVoiceAck(raw: string, busy = false): VoiceAck & { failed?: 
   if (row.kind === 'none') return { kind: 'none', say: null }
   if ((row.kind !== 'work' && row.kind !== 'answer') || typeof row.say !== 'string') return failed
   const kind = row.kind
-  const say = withoutSoon(row.say.replace(/\s+/g, ' '))
-  if (!say || say.length > MAX_SAY_CHARS || saysTooMuch(say, busy)) return { kind, say: null }
+  const wrote = row.say.replace(/\s+/g, ' ')
+  const say = withoutSoon(wrote)
+  // As written too: a word taken out may be the one that shows an action is claimed.
+  if (!say || say.length > MAX_SAY_CHARS || saysTooMuch(wrote, busy) || saysTooMuch(say, busy)) return { kind, say: null }
   return { kind, say: prepareSpokenPiece(say) }
 }
 
