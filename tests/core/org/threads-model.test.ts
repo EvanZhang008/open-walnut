@@ -7,6 +7,7 @@ import {
   CLOSED_KEEP_MS, CLOSED_KEPT, emptyThreads, fallbackTitle, fileMessage, mergeThreads, normalizeThreads, openThread,
   setAnswers, sortedThreads, splitThreadMessage, sweepClosed, THREAD_WAS_MAX, ThreadError, threadIdNow, updateThread, type ThreadAnswer, type ThreadsFile,
 } from '../../../src/core/org/threads-model.js'
+import { hasThreadNews } from '../../../src/core/org/thread-view.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 10, 1, 0, min)).toISOString()
 
@@ -456,8 +457,39 @@ describe('the node\'s answers, and what he already knows', () => {
     // `second` joined from the chat: it says nothing about the first answer, so that one waits for him.
     const joined = { ...f, threads: f.threads.map((x) => (x.id === t.id ? { ...x, messages: x.messages.map((m) => (m.id === m2.id ? { ...m, joined: 'recent' as const } : m)) } : x)) }
     const close = (g: ThreadsFile) => updateThread(g, t.id, { close: 'acked' }, 'task:lead-1', at(21)).thread.closed?.how
-    expect(() => close(joined)).toThrow(/not_reacted|not known/)
+    expect(() => close(joined)).toThrow(new RegExp(`${m1.id}.*still his to read`))
     expect(close(f)).toBe('acked')
+    // His words go on from the first answer too: the node says so, and closes in the same call.
+    expect(updateThread(joined, t.id, { known: m1.id, close: 'acked' }, 'task:lead-1', at(21)).thread.closed?.how).toBe('acked')
+  })
+
+  it('the node\'s mark of one answer never becomes a mark of an earlier one: taken out with its message, and refused where he had no time to read', () => {
+    let f = file('first')
+    const t = f.threads[0]
+    f = fileMessage(f, { text: 'second', via: 'follow-up', threadId: t.id, at: at(10) }).file
+    const [m1, m2] = f.threads[0].messages
+    f = setAnswers(f, new Map([[m1.id, { ...answer(5), part: true }], [m2.id, { ...answer(12), part: true }]])).file
+    f = fileMessage(f, { text: 'and the third?', via: 'chat', at: at(20) }).file
+    f = { ...f, threads: f.threads.map((x) => (x.id === t.id ? { ...x, messages: x.messages.map((m) => ({ ...m, joined: 'recent' as const })) } : x)) }
+    const marked = updateThread(f, t.id, { known: 'all' }, 'task:lead-1', at(21))
+    const from = splitThreadMessage(marked.file, t.id, m2.id, 'task:lead-1', at(22)).from
+    expect(from.known).toBeUndefined()
+    expect(hasThreadNews(from)).toBe(true)
+    // The second answer came a second before his next words: he read neither it nor, by that, the first.
+    const late = { ...f, threads: f.threads.map((x) => (x.id === t.id ? { ...x, messages: x.messages.map((m) => (m.id === m2.id ? { ...m, answer: { ...m.answer!, at: new Date(Date.parse(at(20)) - 1_000).toISOString() } } : m)) } : x)) }
+    expect(() => updateThread(late, t.id, { known: 'all' }, 'task:lead-1', at(21))).toThrow(/not known/)
+  })
+
+  it('a mark from before each answer kept its receipt still reads all it read, once a new one is made', () => {
+    let f = file('first')
+    const t = f.threads[0]
+    f = fileMessage(f, { text: 'second', via: 'follow-up', threadId: t.id, at: at(10) }).file
+    f = fileMessage(f, { text: 'third', via: 'follow-up', threadId: t.id, at: at(15) }).file
+    const [m1, m2, m3] = f.threads[0].messages
+    f = setAnswers(f, new Map([[m1.id, answer(5)], [m2.id, answer(12)], [m3.id, answer(17)]])).file
+    f = fileMessage(f, { text: 'and then?', via: 'chat', at: at(30) }).file
+    f = { ...f, threads: f.threads.map((x) => (x.id === t.id ? { ...x, known: { through: m2.id, by: 'task:lead-1' as const, at: at(14) } } : x)) }
+    expect(updateThread(f, t.id, { known: 'all' }, 'task:lead-1', at(31)).thread.messages.map((m) => !!m.readAt)).toEqual([true, true, true])
   })
 })
 
