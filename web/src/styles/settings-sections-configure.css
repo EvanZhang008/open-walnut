@@ -166,7 +166,8 @@
   color: inherit;
   font: inherit;
   cursor: pointer;
-  border-radius: var(--radius-xs); /* shape: a hook row's disclosure, a row not a key */
+  /* No corner of its own: the band under the pointer is the row's, edge to edge, as every Settings
+     row that opens its details draws it (.settings-disclosure-row); the group's card clips it. */
 }
 
 .hook-row-disclose:hover {
