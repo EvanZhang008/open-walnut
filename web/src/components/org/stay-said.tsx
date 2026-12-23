@@ -51,8 +51,10 @@ interface FieldAtPress { left: number; top: number; width: number; height: numbe
 
 /** The live field's textarea read now, while it holds his words (none when empty or not drawn). `live`: the field's holder. */
 function fieldAtPress(live: HTMLElement | null): FieldAtPress | null {
-  const root = live?.firstElementChild?.firstElementChild;
   const ta = live?.querySelector('textarea');
+  // The composer's own box, never the holder around it: that one may be laid out as nothing (display: contents), whose
+  // corner reads as the page's, and his words were then drawn far outside the held box (2026-12-23, a decision on its own).
+  const root = ta?.closest('.reply-composer') ?? live?.firstElementChild?.firstElementChild;
   if (!(root instanceof HTMLElement) || !ta || !ta.value.trim()) return null;
   const f = root.getBoundingClientRect();
   const r = ta.getBoundingClientRect();

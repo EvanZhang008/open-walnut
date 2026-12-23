@@ -14,11 +14,13 @@ import { send } from './thread-reply-card-helpers'
 import { FLAGS, T, barBottom, cleanLook, scroller, seedLook, setScroll, shot, type Look } from './thread-look-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+/** The one decision of the lead's own, with choices. */
+const PATH = 'th-0ff500000000'
 let look: Look | undefined
 test.setTimeout(240_000)
 let release: RestoreServerFlags | undefined
 test.beforeAll(async ({ request }) => {
-  look = await seedLook(request, 'Time view', STAMP)
+  look = await seedLook(request, 'Time view', STAMP, ({ q, thread }) => [{ ...thread(PATH, 'Greenhouse path', [q(150, 'Gravel path or brick path?', 'Both fit. My pick is brick.')], 60), state: 'needs', needsAt: new Date(Date.now() - 60 * 60_000).toISOString(), ask: 'Gravel path or brick path?', options: [{ id: 'o1', label: 'Brick path', recommended: true }, { id: 'o2', label: 'Gravel path' }] }])
   // The server keeps what an Acknowledge changed, so his Undo can name it.
   release = await holdServerFlags(request, (await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))).walnutHome, { threads_ack_stays: true })
 })
@@ -30,6 +32,34 @@ const items = (page: Page) => at(page, 'thread-time-item')
 const inView = (page: Page, words: string) => at(page, 'org-threads').getByText(words, { exact: true }).first().evaluate((el) => {
   const box = el.closest('.org-rail-body')!, bar = box.querySelector('[data-thread-list-bar]')?.getBoundingClientRect().bottom ?? box.getBoundingClientRect().top
   const r = el.getBoundingClientRect(); return r.top >= bar - 1 && r.bottom <= box.getBoundingClientRect().bottom + 1
+})
+
+test('a decision answered in his own words: greyed where it stands, his words in it', async ({ page }) => {
+  await preparePage(page, { width: 1440, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
+  await openLead(page, look!.project, T.pond)
+  await at(page, 'org-threads-view-time').click()
+  await at(page, 'org-threads-time-conversation').click()
+  const path = items(page).and(page.locator(`[data-thread-id="${PATH}"]`)).first()
+  await path.scrollIntoViewIfNeeded({ timeout: 20_000 })
+  await path.locator('textarea').first().click()
+  await page.keyboard.type('Take the brick, with a gravel edge')
+  await framesDrawn(page, 6)
+  await shot(page, at(page, 'org-threads').first(), 'decision-typing')
+  const was = (await path.boundingBox())!
+  await page.keyboard.press('Enter')
+  const held = path.getByTestId('thread-stay-box')
+  const said = held.getByTestId('thread-stay-said-words')
+  for (const when of ['sent', 'later']) {
+    await expect(said).toHaveText('Take the brick, with a gravel edge')
+    await page.waitForTimeout(when === 'sent' ? 500 : 5_000)
+    await shot(page, at(page, 'org-threads').first(), `decision-${when}`)
+    const box = (await held.boundingBox())!, words = (await said.boundingBox())!, sent = (await held.getByTestId('thread-stay-sent').boundingBox())!, now = (await path.boundingBox())!
+    for (const [part, r] of [['his words', words], ['"Sent"', sent]] as const) {
+      expect(r.x >= box.x && r.x + r.width <= box.x + box.width + 1 && r.y >= box.y - 1 && r.y + r.height <= box.y + box.height + 1, `${part} inside the held box (${when})`).toBe(true)
+    }
+    expect(await held.locator('.thread-stay-foot').evaluate((el) => el.clientWidth), '"Sent" has its room').toBeGreaterThan(20)
+    expect(Math.abs(now.y - was.y) + Math.abs(now.height - was.height), 'the item stands where it was').toBeLessThan(2)
+  }
 })
 
 for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900, theme: 'light' as const }, false], ['a phone', { width: 390, height: 780, theme: 'light' as const }, true]] as const) {
@@ -48,6 +78,19 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
     await expect(at(page, 'org-thread-group')).toHaveCount(0)
     await framesDrawn(page, 8)
     await shot(page, at(page, 'org-threads').first(), `${tag}-by-thread`)
+
+    // At the very top too, a card that comes in and its reply move nothing he looks at.
+    const card = at(page, 'org-thread').filter({ hasText: 'Greenhouse path' }).first()
+    await setScroll(page, 0)
+    await framesDrawn(page, 6)
+    const stands = (await card.boundingBox())!.y
+    const { thread: gate } = await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${look!.lead}/threads`, { text: `Is the shed locked, ${tag}?` })
+    await page.waitForTimeout(3_000)
+    expect(Math.abs((await card.boundingBox())!.y - stands), 'by thread, a new card came in: his card stands still').toBeLessThan(2)
+    await send(request, 'patch', `/api/v1/tasks/${look!.lead}/threads/${gate.id}`, { reply: 'The shed is locked.', state: 'answered' })
+    await page.waitForTimeout(3_000)
+    await shot(page, at(page, 'org-threads').first(), `${tag}-by-thread-new`)
+    expect(Math.abs((await card.boundingBox())!.y - stands), 'by thread, its reply came: his card stands still').toBeLessThan(2)
 
     // By conversation: each question with its reply is one item, a thread's two are two, the read one a line.
     await at(page, 'org-threads-time-conversation').click()
@@ -72,7 +115,18 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
       await framesDrawn(page, 10)
       expect(Math.abs((await held.boundingBox())!.y - y), `its reply came (${n}): his card stands still`).toBeLessThan(2)
       if (away) await shot(page, at(page, 'org-threads').first(), `${tag}-new-above`)
-      expect((await at(page, 'thread-feed-top-dot').boundingBox())!.y, 'the dot is under the bar row').toBeGreaterThanOrEqual(await barBottom(page) - 13)
+      // Only its foot in view: he has not had it, the dot stays.
+      if (away && !phone) {
+        const fresh = items(page).and(page.locator(`[data-thread-id="${thread.id}"]`)).first()
+        const foot = (await fresh.boundingBox())!
+        const up = await barBottom(page) + 45 - (foot.y + foot.height)
+        await scroller(page).evaluate((el, by) => { el.scrollTop -= by }, up)
+        await framesDrawn(page, 6)
+        await shot(page, at(page, 'org-threads').first(), `${tag}-foot-only`)
+        await expect(at(page, 'thread-feed-top-dot'), 'its foot alone is not seen').toBeVisible()
+      }
+      // In a phone's short pane the bar row scrolls away with the list: nothing to stand under.
+      if (!phone) expect((await at(page, 'thread-feed-top-dot').boundingBox())!.y, 'the dot is under the bar row').toBeGreaterThanOrEqual(await barBottom(page) - 13)
       await at(page, 'thread-feed-top-dot').click()
       await expect(top).toHaveAttribute('data-thread-id', thread.id)
       await framesDrawn(page, 6)

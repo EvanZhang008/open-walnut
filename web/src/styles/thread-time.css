@@ -17,7 +17,8 @@
 .thread-time-item.is-read { color: var(--fg-muted); }
 /* Greyed at his press: the whole item, never a grey block inside a white one. */
 .thread-time-item.is-greyed { background: var(--ack-stay-ground); border-color: transparent; color: var(--ack-stay-words); }
-.thread-time-item.is-focused { background: var(--bg-secondary); }
+/* The mark a jump leaves a moment, as a card has it (org-threads.css .org-thread.is-focused): grey is what he read. */
+.thread-time-item.is-focused { box-shadow: 0 0 0 2px var(--accent); }
 
 .thread-time-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 6px; }
 .thread-time-head > .task-unread-dot { flex: none; align-self: center; margin-right: -4px; }

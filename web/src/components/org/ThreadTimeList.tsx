@@ -52,11 +52,16 @@ const STEP = 20;
 const NEAR = 800;
 /** For this long after he sent words, they are brought into sight as they show (ms). */
 const JUST_SENT = 5_000;
-/** This much of it in the view: he has had it there (px). */
-const IN_VIEW = 40;
+/** Less of its top than this in the view is not its head yet (px). */
+const HEAD = 40;
 /** More words than any line holds: the line cuts them itself. */
 const WORDS = 40;
 const ITEM = '[data-testid="thread-time-item"]';
+
+/** He has had it in view: its head, or half of it (of the view, for a longer one). Its foot alone under the bar row says nothing of it. */
+const hadIn = (r: DOMRect, view: { top: number; bottom: number }): boolean =>
+  (r.top >= view.top - 1 && r.top < view.bottom - HEAD)
+  || Math.min(r.bottom, view.bottom) - Math.max(r.top, view.top) >= Math.min(r.height, view.bottom - view.top) / 2;
 
 interface ItemProps {
   c: Conversation; open: boolean; onOpen: (id: string, open: boolean) => void;
@@ -190,7 +195,7 @@ export function ConversationList({ threads, root, handle, ...item }: Omit<ItemPr
       if (!box.clientHeight || !root.current) return;
       const view = viewOf(root.current);
       setUnseen((s) => {
-        const left = [...s].filter((id) => { const r = itemOf(id)?.getBoundingClientRect(); return byId.has(id) && !(r && r.bottom > view.top + IN_VIEW && r.top < view.bottom - IN_VIEW); });
+        const left = [...s].filter((id) => { const r = itemOf(id)?.getBoundingClientRect(); return byId.has(id) && !(r && hadIn(r, view)); });
         return left.length === s.size ? s : new Set(left);
       });
       if (box.scrollHeight - box.clientHeight - box.scrollTop < NEAR) setCount((n) => (n < total ? n + STEP : n));
