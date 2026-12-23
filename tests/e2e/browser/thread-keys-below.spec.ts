@@ -759,6 +759,8 @@ for (const width of WIDTHS) {
         while (!(/(auto|scroll)/.test(getComputedStyle(s).overflowY) && s.scrollHeight > s.clientHeight)) s = s.parentElement!
         s.scrollTop += 60
       })
+      // On a phone's width the key stands only at the card's end: he scrolls there himself, before his press.
+      if (press === 'key') await card.getByTestId('org-thread-ack-all').scrollIntoViewIfNeeded()
       await afterRest(page)
       await page.screenshot({ path: `${STILLS}/card-${press}-${n}-${width}-before.png` })
       const moved = await movedBy(page, async () => {
