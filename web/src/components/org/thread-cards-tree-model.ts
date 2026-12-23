@@ -161,8 +161,30 @@ export function firstShown<T extends { top: number; bottom: number }>(rows: read
 /** The places kept for one node's list, one per view, each saved when he leaves that view. */
 export interface ViewPlaces { node: string; list?: ViewPlace; tree?: ViewPlace }
 
-/** The places kept for this node (another node's list starts fresh). Pure. */
-export const placesOf = (places: ViewPlaces | null, node: string): ViewPlaces => (places && places.node === node ? places : { node });
+/** How many nodes' places are kept: the ones he left last. */
+export const PLACES_MAX = 64;
+
+/**
+ * The places kept, by node, for as long as the page lives (a reload starts fresh). Kept here and not
+ * in the list: the list leaves the page whenever he looks at another tab of the rail or at another
+ * node, and comes back at the card he read (2026-12-23: a look at Tasks and back put the list at its
+ * top, its place was the list's own and went with it).
+ */
+const kept = new Map<string, ViewPlaces>();
+
+/** The places kept for this node (none kept: its list starts fresh). Pure read. */
+export const placesOf = (node: string): ViewPlaces => kept.get(node) ?? { node };
+
+/** Keeps `place` as the node's place in `view`: the node he left last is the last one dropped. */
+export function keepPlace(node: string, view: 'list' | 'tree', place: ViewPlace): void {
+  const next = { ...placesOf(node), [view]: place };
+  kept.delete(node);
+  kept.set(node, next);
+  if (kept.size > PLACES_MAX) kept.delete(kept.keys().next().value!);
+}
+
+/** Every place forgotten (a test starts fresh). */
+export const forgetPlaces = (): void => kept.clear();
 
 /** The box as it stands now: its scroll position, the list's top from the box's top, and the saved row's (null: not drawn). */
 export interface BoxNow { top: number; root: number; row: number | null }

@@ -16,7 +16,7 @@ import { describe, it, expect } from 'vitest'
 import { parseHTML } from 'linkedom'
 import { createElement } from '../../web/node_modules/react/index.js'
 import { renderToStaticMarkup } from '../../web/node_modules/react-dom/server.node.js'
-import { cameFrom, cardsTreeRows, firstShown, placesOf, restoredTop, type ViewPlaces } from '../../web/src/components/org/thread-cards-tree-model'
+import { PLACES_MAX, cameFrom, cardsTreeRows, firstShown, forgetPlaces, keepPlace, placesOf, restoredTop } from '../../web/src/components/org/thread-cards-tree-model'
 import { TreeBody } from '../../web/src/components/org/thread-cards-tree'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
@@ -92,11 +92,41 @@ describe('each view keeps its own place', () => {
     expect(restoredTop(place, { top: 0, root: 0, row: null })).toBe(5200)
   })
 
-  it('the places are one node\'s: another node\'s list starts fresh', () => {
-    const kept: ViewPlaces = { node: 'task-lead', list: { root: -1500 }, tree: { root: -240 } }
-    expect(placesOf(kept, 'task-lead')).toBe(kept)
-    expect(placesOf(kept, 'task-other')).toEqual({ node: 'task-other' })
-    expect(placesOf(null, 'task-lead')).toEqual({ node: 'task-lead' })
+  it('the places are kept by node and view, outside the list: a list that left the page finds its own again', () => {
+    forgetPlaces()
+    expect(placesOf('task-lead')).toEqual({ node: 'task-lead' })
+    keepPlace('task-lead', 'list', { root: -5000, row: { id: 'th-aaaaaa000002', offset: 52 } })
+    keepPlace('task-lead', 'tree', { root: -240 })
+    keepPlace('task-other', 'list', { root: -90 })
+    // Another node's list, and the other view, never move it.
+    expect(placesOf('task-lead')).toEqual({ node: 'task-lead', list: { root: -5000, row: { id: 'th-aaaaaa000002', offset: 52 } }, tree: { root: -240 } })
+    expect(placesOf('task-other')).toEqual({ node: 'task-other', list: { root: -90 } })
+    // The newest place of a view replaces the one before.
+    keepPlace('task-lead', 'list', { root: 0 })
+    expect(placesOf('task-lead').list).toEqual({ root: 0 })
+    expect(placesOf('task-lead').tree).toEqual({ root: -240 })
+  })
+
+  it('keeps the nodes he left last, PLACES_MAX at most', () => {
+    forgetPlaces()
+    keepPlace('first', 'list', { root: -1 })
+    for (let i = 0; i < PLACES_MAX - 1; i++) keepPlace(`n${i}`, 'list', { root: -i })
+    // Left again: no longer the oldest.
+    keepPlace('first', 'tree', { root: -2 })
+    keepPlace('one-more', 'list', { root: -3 })
+    expect(placesOf('first')).toEqual({ node: 'first', list: { root: -1 }, tree: { root: -2 } })
+    expect(placesOf('n0')).toEqual({ node: 'n0' })
+    expect(placesOf('one-more').list).toEqual({ root: -3 })
+  })
+
+  it('the list keeps no place of its own, saves it as it leaves the page, and takes it as it comes', () => {
+    const file = readFileSync(join(process.cwd(), 'web/src/components/org/thread-cards-tree.tsx'), 'utf8')
+    const hook = file.slice(file.indexOf('export function useCardsTree'))
+    // A place in a ref of the list goes with the list (a look at another tab put it back at its top).
+    expect(hook).not.toMatch(/useRef<ViewPlaces/)
+    expect(hook).toMatch(/keepPlace\(node, shown,/)
+    expect(hook).toMatch(/return \(\) => keep\(\);/)
+    expect(hook).toMatch(/if \(back\(\)\) entering\.current = \{ view: shown, restore: true \};/)
   })
 })
 
