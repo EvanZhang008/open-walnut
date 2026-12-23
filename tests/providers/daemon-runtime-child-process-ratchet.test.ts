@@ -156,6 +156,11 @@ const ALLOWED: Record<string, Entry> = {
       { file: `${P}host-exec-core.ts`, call: 'makeFifo', has: /,\s*deps\.childProcess\s*$/ },
     ],
   },
+  [`${P}kill-guard-core.ts`]: {
+    reason: 'the runtime starts nothing here: the require is a line of the text written to kill-guard/node.cjs, which an AGENT\'s own Node or Bun program loads, so that child belongs to that program and has its env and umask',
+    injection: 'none: the one use is inside the text killGuardNodePreload returns',
+    checks: [{ file: `${P}kill-guard-core.ts`, re: /^(?:(?!child_process)[\s\S])*\nexport function killGuardNodePreload\([^\n]*\n  return `'use strict'(?:(?!child_process|\n`\n)[\s\S])*child_process(?:(?!child_process)[\s\S])*$/ }],
+  },
   [`${P}host-exec-watch.ts`]: {
     reason: 'ps and log for a macOS dialog a run waits on',
     injection: 'createHostExec({ childProcess }) -> macPromptProbe(now, deps.childProcess?.execFile)',

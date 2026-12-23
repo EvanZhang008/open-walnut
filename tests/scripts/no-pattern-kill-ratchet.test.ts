@@ -85,6 +85,42 @@ const ALLOWLIST: Array<{ file: string; rule: KillRule; text: string; reason: str
     reason: 'the provider process is started by the ephemeral server\'s daemon, so the test has no pid of its own; a pgrep hit is signalled only when `lsof -p <pid> | grep -c <journal basename>` finds this session\'s ACP journal file name among its open files, or `lsof -a -p <pid> -d cwd -Fn | grep -c <cwd>` finds this test\'s mkdtemp dir as a substring of its cwd',
     text: "const pids = execSync(`pgrep -f '${processPattern}'`, { encoding: 'utf8' }).trim().split('\\n').filter(Boolean)",
   },
+  {
+    file: 'src/providers/kill-guard-core.ts',
+    rule: 'pkill',
+    reason: "the kill guard's own text: the sh it writes answers an agent's pkill, checks every process the name finds against what that agent's task started, and refuses them all when one is not its own; the server that writes the file runs none of it",
+    text: 'return `#!/bin/sh',
+  },
+  {
+    file: 'src/providers/kill-guard-core.ts',
+    rule: 'killall',
+    reason: "the kill guard's own text: the sh it writes answers an agent's killall, checks every process the name finds against what that agent's task started, and refuses them all when one is not its own; the server that writes the file runs none of it",
+    text: 'return `#!/bin/sh',
+  },
+  {
+    file: 'src/providers/pattern-kill-guard-hook.ts',
+    rule: 'pkill',
+    reason: "the Bash hook's own awk, which recognises an agent's pkill in a command line in order to refuse it; it runs no kill",
+    text: 'const KILL_AWK = TMP_PATH_AWK + String.raw`',
+  },
+  {
+    file: 'src/providers/pattern-kill-guard-hook.ts',
+    rule: 'killall',
+    reason: "the Bash hook's own awk, which recognises an agent's killall in a command line in order to refuse it; it runs no kill",
+    text: 'const KILL_AWK = TMP_PATH_AWK + String.raw`',
+  },
+  {
+    file: 'tests/providers/kill-guard-core.test.ts',
+    rule: 'pkill',
+    reason: "the guard under test on a made-up pgrep answer: `run` hands the word to the guard script, whose pids are above 90,000,000 and whose send is `echo SENT`; no pkill program is started",
+    text: "const named = run('pkill', `${P(22)} node`, '-l', 'test.js')",
+  },
+  {
+    file: 'tests/providers/kill-guard-core.test.ts',
+    rule: 'killall',
+    reason: "the guard under test on a made-up pgrep answer: `run` hands the word to the guard script, whose pids are above 90,000,000 and whose send is `echo SENT`; no killall program is started",
+    text: "expect(run('killall', '', '-s').status).toBe(2)",
+  },
 ]
 
 // ── files ──────────────────────────────────────────────────────────────────

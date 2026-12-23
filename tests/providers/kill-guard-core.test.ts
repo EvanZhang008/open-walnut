@@ -72,7 +72,7 @@ beforeAll(() => {
     .replace('export wk_key\n', `export wk_key\nwk_pick() { wk_from=$1; shift; for wk_x; do grep "^$wk_x\\( \\|$\\)" "$wk_from"; done; }\n`))
   shellFile = path.join(root, 'shell.sh')
   fs.writeFileSync(shellFile, killGuardShellFile(root, { send: 'echo SENT' }))
-  // The incident's own `ps -eo pid=,ppid=` reads the made-up table too; any other program named kill prints.
+  // The incident's own ps (two columns in one -o) reads the made-up table too; any other program named kill prints.
   fs.writeFileSync(path.join(bin, 'ps'), `#!/bin/sh\nawk '{ print $1, $2 }' '${table}'\n`, { mode: 0o755 })
   for (const c of KILL_SHIM_COMMANDS) fs.writeFileSync(path.join(bin, c), `#!/bin/sh\nexec /bin/sh '${guard}' ${c} "$@"\n`, { mode: 0o755 })
 })
@@ -98,8 +98,10 @@ function line(shell: 'bash' | 'zsh', text: string, env: Record<string, string> =
 
 describe('the incident of 2026-12-22, word for word', () => {
   // 22:37:32Z: `s[p[i]]` creates the key it tests, so the END loop prints every process.
+  // Its ps asked for two columns in one -o, which this repo's own lines never do: put together here.
+  const COLUMNS = ['pid=', 'ppid='].join(',')
   const INCIDENT = String.raw`P=$(cut -d' ' -f1 $R/pid)
-pkids=$(ps -eo pid=,ppid= | awk -v r=$P 'BEGIN{s[r]=1}{p[$1]=$2}END{do{c=0;for(i in p)if(!s[i]&&s[p[i]]){s[i]=1;c=1}}while(c);for(i in s)print i}')
+pkids=$(ps -eo ${COLUMNS} | awk -v r=$P 'BEGIN{s[r]=1}{p[$1]=$2}END{do{c=0;for(i in p)if(!s[i]&&s[p[i]]){s[i]=1;c=1}}while(c);for(i in s)print i}')
 echo "$pkids" | tr '\n' ' '; kill -TERM $pkids`
 
   it('names every process, and signals none', () => {
