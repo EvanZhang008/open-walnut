@@ -1612,8 +1612,10 @@ function holdAsk(file: ThreadsFile, id: string, patch: ThreadPatch, by: ThreadWr
 
 /** New choices under new words and no `ask`: the question of the choices before goes with them, or he would answer it by the new buttons. Pure. */
 function withoutOldQuestion(t: OrgThread, patch: ThreadPatch, by: ThreadWriter): ThreadPatch {
-  if (by === 'human' || !t.ask || patch.ask !== undefined || patch.decision === 'same' || !isStr(patch.reply) || !patch.reply.trim() || !patch.options?.length || !t.options?.length) return patch;
-  return JSON.stringify(choiceLabels(patch.options)) === JSON.stringify(choiceLabels(t.options)) ? patch : { ...patch, ask: '' };
+  if (by === 'human' || !t.ask || patch.ask !== undefined || patch.decision === 'same' || !isStr(patch.reply) || !patch.reply.trim()) return patch;
+  const was = choiceLabels(t.options);
+  const now = choiceLabels(patch.options);
+  return !was.length || !now.length || was.join('\n') === now.join('\n') ? patch : { ...patch, ask: '' };
 }
 
 /**
