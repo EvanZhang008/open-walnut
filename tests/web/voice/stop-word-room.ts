@@ -1,0 +1,94 @@
+/**
+ * A room made of numbers, for the tests of the stop word's sound path: a seeded noise shaped
+ * like speech, played through a delay and a short room response into the mic, and run through
+ * ClipCutter (stop-word.ts: what the worker runs) in the chunks the worker gets.
+ */
+import { SUBTRACT_RATE } from '../../../web/src/voice/echo-subtract.js';
+import { ClipCutter } from '../../../web/src/voice/stop-word.js';
+
+export const RATE = SUBTRACT_RATE;
+
+export function rng(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+}
+export const gauss = (r: () => number) => Math.sqrt(-2 * Math.log(r() + 1e-12)) * Math.cos(2 * Math.PI * r());
+export const rms = (x: Float32Array, from = 0, to = x.length) => {
+  let s = 0;
+  for (let i = from; i < to; i++) s += x[i]! * x[i]!;
+  return Math.sqrt(s / Math.max(1, to - from));
+};
+
+/** Noise shaped like speech: low-passed, in syllables of about a fifth of a second with gaps. */
+export function speechLike(r: () => number, seconds: number, level: number): Float32Array {
+  const x = new Float32Array(Math.round(seconds * RATE));
+  let low = 0;
+  for (let i = 0; i < x.length; i++) {
+    low += 0.25 * (gauss(r) - low);
+    const syllable = Math.max(0, Math.sin(2 * Math.PI * 2.5 * i / RATE)) ** 2;
+    x[i] = low * syllable;
+  }
+  const g = level / rms(x);
+  for (let i = 0; i < x.length; i++) x[i]! *= g;
+  return x;
+}
+
+/** What the mic hears of `played`: after `delayMs`, through a short room, with the mic's own hiss. */
+export function throughRoom(r: () => number, played: Float32Array, delayMs: number): Float32Array {
+  const delay = Math.round(delayMs / 1000 * RATE);
+  const h = new Float32Array(200);
+  h[0] = 0.8;
+  for (let k = 1; k < h.length; k++) h[k] = gauss(r) * 0.08 * Math.exp(-k / 50);
+  const mic = new Float32Array(played.length);
+  for (let n = 0; n < played.length; n++) {
+    const x = played[n]!;
+    if (x === 0) continue;
+    for (let k = 0; k < h.length && n + delay + k < mic.length; k++) mic[n + delay + k] += x * h[k]!;
+  }
+  for (let i = 0; i < mic.length; i++) mic[i] += gauss(r) * 0.0005;
+  return mic;
+}
+
+/** One stretch through the whole path, in the chunks the worker gets; what was left, and the clips with the time (ms) each came. */
+export function listen(played: Float32Array, mic: Float32Array, cutter = new ClipCutter(RATE)) {
+  const CHUNK = 683; // 2048 frames at 48 kHz, brought down
+  const left = new Float32Array(mic.length);
+  const clips: { atMs: number; clip: Float32Array }[] = [];
+  let readyAtMs: number | null = null;
+  let lostReady = false;
+  for (let i = 0; i + CHUNK <= mic.length; i += CHUNK) {
+    const clip = cutter.push(mic.subarray(i, i + CHUNK), played.subarray(i, i + CHUNK));
+    left.set(cutter.lastLeft, i);
+    if (cutter.ready) readyAtMs ??= Math.round((i + CHUNK) / RATE * 1000);
+    else if (readyAtMs !== null) lostReady = true;
+    if (clip) clips.push({ atMs: Math.round((i + CHUNK) / RATE * 1000), clip });
+  }
+  return { left, clips, cutter, readyAtMs, lostReady };
+}
+
+/** How closely the clip's best stretch follows `word` (a correlation, 0..1). */
+export function follows(clip: Float32Array, word: Float32Array): number {
+  let best = 0;
+  for (let at = 0; at + word.length <= clip.length; at++) {
+    let dot = 0;
+    for (let i = 0; i < word.length; i += 2) dot += clip[at + i]! * word[i]!;
+    best = Math.max(best, dot / (word.length / 2) / (rms(word) * rms(clip, at, at + word.length)));
+  }
+  return best;
+}
+
+/** A sound of `ms` (speech-like, `level` rms) added to the mic at `atS` seconds. */
+export function addSound(r: () => number, mic: Float32Array, atS: number, ms: number, level: number): Float32Array {
+  const n = Math.round(ms / 1000 * RATE);
+  const sound = new Float32Array(n);
+  let low = 0;
+  for (let i = 0; i < n; i++) {
+    low += 0.3 * (gauss(r) - low);
+    sound[i] = low * Math.sin(Math.PI * i / n);
+  }
+  const g = level / rms(sound);
+  const at = Math.round(atS * RATE);
+  for (let i = 0; i < n; i++) { sound[i]! *= g; mic[at + i] += sound[i]!; }
+  return sound;
+}
+
