@@ -105,6 +105,8 @@ class Model:
         yield Result([[2.0, -2.0], [0.25]])
 
 def load_model(model_id):
+    with open(os.environ["FAKE_TTS_CALLS"] + ".loads", "a") as f:
+        f.write("x")
     return Model()
 `;
 
@@ -125,9 +127,9 @@ async function freePort(): Promise<number> {
   });
 }
 
-async function startDaemon(env: Record<string, string> = {}): Promise<{ port: number; proc: ChildProcess; output: () => string }> {
+async function startDaemon(env: Record<string, string> = {}, idleS = 60): Promise<{ port: number; proc: ChildProcess; output: () => string }> {
   const port = await freePort();
-  const proc = spawn(python!, ['-', 'fake/qwen3-tts', String(port), '60', 'test-rev', 'Uncle_Fu'], {
+  const proc = spawn(python!, ['-', 'fake/qwen3-tts', String(port), String(idleS), 'test-rev', 'Uncle_Fu'], {
     stdio: ['pipe', 'pipe', 'pipe'],
     env: { ...process.env, PYTHONPATH: join(workDir, 'site'), FAKE_TTS_CALLS: callsPath, ...env },
   });
@@ -176,6 +178,30 @@ afterEach(async () => {
 });
 
 describe('local voice daemon script', () => {
+  it('after its idle time the model leaves memory and the process stays; a wake or a piece loads it again', async (ctx) => {
+    if (!python) ctx.skip();
+    const { port, proc, output } = await startDaemon({ FAKE_TTS_TYPE: 'base' }, 1);
+    const loads = async () => (await readFile(`${callsPath}.loads`, 'utf8')).length;
+    const asleep = (times: number) => vi.waitFor(() => expect(output().split('asleep').length - 1).toBe(times), { timeout: 15_000, interval: 50 });
+    expect(await loads()).toBe(1);
+    await asleep(1);
+    expect(proc.exitCode).toBeNull();
+    expect((await fetch(`http://127.0.0.1:${port}/`)).ok).toBe(true);
+    expect(await loads()).toBe(1);
+    const wake = await fetch(`http://127.0.0.1:${port}/wake`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    expect(wake.status).toBe(200);
+    expect(await loads()).toBe(2);
+    await asleep(2);
+    // Asked with no wake: loaded for the piece, after the same reference as before.
+    expect((await speak(port, { text: '\u4eca\u5929\u3002', lang_code: 'zh' })).status).toBe(200);
+    expect(await loads()).toBe(3);
+    const all = await calls();
+    expect(all.at(-1)!.ref_steps).toBe(all[0].ref_steps);
+    expect(all.at(-1)!.ref_steps).not.toBeNull();
+    // A web page cannot wake it.
+    expect((await fetch(`http://127.0.0.1:${port}/wake`, { method: 'POST', body: '{}' })).status).toBe(403);
+  }, 60_000);
+
   it('warms up with the configured voice before it binds, and says who it is', async (ctx) => {
     if (!python) ctx.skip();
     const { port, output } = await startDaemon();

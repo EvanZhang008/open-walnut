@@ -146,6 +146,11 @@ export function ensureQwenTtsSetup(model: string, opts: QwenTtsSetupOptions = {}
   return getQwenTtsSetupStatus();
 }
 
+/** Resolves once the setup check (and install) running now is over, whatever came of it; at once when none runs. */
+export function qwenTtsSetupSettled(): Promise<void> {
+  return running ?? Promise.resolve();
+}
+
 /** Test hooks. */
 export function _resetQwenTtsSetupForTest(): void {
   status = { state: 'idle' };

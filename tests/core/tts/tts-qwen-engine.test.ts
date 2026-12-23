@@ -35,6 +35,8 @@ interface Control {
   speakMs?: number;
   /** /speak answers 500. */
   fail?: boolean;
+  /** POST /wake answers after this long (the model loads again). */
+  wakeMs?: number;
   /** The daemon binds its port this long after it starts (a model load). */
   startDelayMs?: number;
   /** A streamed piece: its chunks (4 bytes each), the wait before its answer (a piece ahead), before its first chunk, between chunks, and a cut after N chunks. */
@@ -88,6 +90,7 @@ async function makeFakePython(): Promise<string> {
     "      if (req.method === 'GET') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ status: 'ok', model, rev, role: 'tts' })); return; }",
     "      if (req.url === '/shutdown') { res.end('{}'); setTimeout(() => process.exit(0), 100); return; }",
     "      if (req.url === '/cancel') { res.end('{}'); return; }",
+    "      if (req.url === '/wake') { setTimeout(() => { note('AWAKE'); res.end('{}'); }, control().wakeMs ?? 0); return; }",
     '      const c = control();',
     "      if (c.fail) { res.statusCode = 500; res.setHeader('Content-Type', 'application/json'); res.end('{\"error\":\"model broke\"}'); return; }",
     "      const { text, stream } = JSON.parse(body);",
@@ -277,6 +280,30 @@ describe('local voice daemon client', () => {
     expect(qwenLangCode('42%', 'zh-CN')).toBe('zh');
     expect(qwenLangCode('42%', 'en-US')).toBe('en');
   });
+
+  it('a model that may sleep is woken first, outside the piece\'s own time; one used lately is not asked', async () => {
+    const pythonPath = await makeFakePython();
+    const e = engine({ pythonPath, port: await freePort(), idleTtlMs: 1_200 });
+    const steps = async () => (await requestLog()).map((l) => l.replace(/^\d+ /, '')).filter((l) => /^(AWAKE|POST \/speak)/.test(l)).map((l) => l.slice(0, 11));
+    await e.warmup();
+    expect(await text((await e.synthesize({ text: 'one', language: 'zh' })).body)).toBe('RIFF:one:Uncle_Fu');
+    expect(await text((await e.synthesize({ text: 'two', language: 'zh' })).body)).toBe('RIFF:two:Uncle_Fu');
+    expect(await steps()).toEqual(['AWAKE', 'POST /speak', 'POST /speak']);
+    // Quiet for longer than half the idle time: its model may be out of memory.
+    await setControl({ wakeMs: 500 });
+    await new Promise((r) => setTimeout(r, 700));
+    const held: Array<Promise<unknown>> = [];
+    expect(await text((await e.synthesize({ text: 'three', language: 'zh', deadlineMs: 300, queuedBehind: (p) => { held.push(p); } })).body)).toBe('RIFF:three:Uncle_Fu');
+    expect(held).toHaveLength(1);
+    expect((await steps()).slice(3)).toEqual(['AWAKE', 'POST /speak']);
+    // Asked ahead (voice mode opened, the person began to speak): answered before the model is up, and the piece waits for the rest of that one wake.
+    await new Promise((r) => setTimeout(r, 700));
+    const t0 = Date.now();
+    expect(await e.readySoon(1_000)).toBe(true);
+    expect(Date.now() - t0).toBeLessThan(450);
+    expect(await text((await e.synthesize({ text: 'four', language: 'zh' })).body)).toBe('RIFF:four:Uncle_Fu');
+    expect((await steps()).slice(5)).toEqual(['AWAKE', 'POST /speak']);
+  }, 30_000);
 
   it('another voice rides the same engine and daemon', async () => {
     const pythonPath = await makeFakePython();

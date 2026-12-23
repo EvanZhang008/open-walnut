@@ -7,7 +7,9 @@
  *
  * The daemon (qwen-daemon-script.ts) is the speech recognizer's kind
  * (src/core/stt/python-daemon.ts): a fixed port, adopted warm by the next
- * server, its own idle timer. A piece asked for while the model loads waits for
+ * server, its own idle timer. After that timer the model leaves memory and the
+ * process stays: `readySoon` (voice mode opened, or the person began to speak)
+ * wakes it, and a piece asked first waits for that as for a load. A piece asked for while the model loads waits for
  * it, up to QWEN_LOAD_WAIT_MS and outside the caller's budget (`queuedBehind`):
  * a few seconds' wait at the first sentence is better than an answer another
  * voice begins. A start that fails, or is not done by then, fails the piece.
@@ -45,7 +47,7 @@ export const QWEN_TTS_SPEAKERS_MODEL = 'mlx-community/Qwen3-TTS-12Hz-0.6B-Custom
 export const QWEN_TTS_DEFAULT_VOICE = QWEN_REFERENCE_VOICE;
 /** Next to the speech recognizer's 7893 and the cleanup daemon's 7894. */
 export const QWEN_TTS_DEFAULT_PORT = 7895;
-// About 2 GB held while it runs: it leaves after 10 idle minutes like the other daemons.
+// About 2 GB held while the model is loaded: it leaves memory after 10 idle minutes, and the process keeps about 270 MB.
 const IDLE_TTL_MS = 10 * 60 * 1000;
 // Load plus warm-up is about 30 s; the weights are downloaded beforehand (qwen-setup.ts).
 const STARTUP_TIMEOUT_MS = 180_000;
@@ -159,6 +161,9 @@ export function createQwenTtsEngine(cfg: QwenTtsConfig, deps: { daemon?: PythonD
   let lastStartError: string | null = null;
   // A request found the daemon gone: not ready until a start or an answer says otherwise.
   let lost = false;
+  // When the daemon last did something for this engine: its model may sleep once that is a while ago (0: not known, an adopted one).
+  let usedAt = 0;
+  let waking: Promise<void> | null = null;
 
   /** Start (or join) the daemon in the background; the error is kept for the status line. */
   function startInBackground(): Promise<number> {
@@ -170,12 +175,26 @@ export function createQwenTtsEngine(cfg: QwenTtsConfig, deps: { daemon?: PythonD
     return p;
   }
 
+  /**
+   * The model is in memory again: at once when it was used lately (well inside
+   * the daemon's idle time), else after POST /wake. Never rejects: what is wrong
+   * with the daemon shows on the piece itself.
+   */
+  function awake(port: number): Promise<void> {
+    if (Date.now() - usedAt < idleTtlMs / 2) return Promise.resolve();
+    waking ??= fetch(`http://127.0.0.1:${port}/wake`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(cfg.loadWaitMs ?? QWEN_LOAD_WAIT_MS),
+    }).then((res) => { if (res.ok) usedAt = Date.now(); void res.body?.cancel(); }, () => {}).finally(() => { waking = null; });
+    return waking;
+  }
+
   /** The daemon's port once it is up, waiting out a model load for at most `waitMs`; null when it is not up by then. */
   async function portLoaded(waitMs: number, signal?: AbortSignal): Promise<number | null> {
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<null>((r) => { timer = setTimeout(() => r(null), waitMs); });
     try {
-      const up = Promise.race([startInBackground().catch(() => null), late]);
+      const loaded = startInBackground().then(async (port) => { await awake(port); return port; });
+      const up = Promise.race([loaded.catch(() => null), late]);
       if (signal) await untilAborted(up, signal);
       return await up;
     } finally {
@@ -274,6 +293,7 @@ export function createQwenTtsEngine(cfg: QwenTtsConfig, deps: { daemon?: PythonD
       if (!res.ok) throw await refusal(res);
       bytes = await res.arrayBuffer();
       lost = false;
+      usedAt = Date.now();
     } catch (err) {
       throw brokeOff(err, req, port);
     } finally {
@@ -352,6 +372,7 @@ export function createQwenTtsEngine(cfg: QwenTtsConfig, deps: { daemon?: PythonD
         clearTimeout(late);
       }
       lost = false;
+      usedAt = Date.now();
       if (req.signal?.aborted) throw new TtsError('The voice request was cancelled', 499, 'tts_failed');
       req.signal?.addEventListener('abort', gone, { once: true });
       const head = first;
@@ -416,7 +437,10 @@ export function createQwenTtsEngine(cfg: QwenTtsConfig, deps: { daemon?: PythonD
 
     async readySoon(waitMs: number) {
       if (voiceOffHere()) return false;
-      return (await portSoon(waitMs)) !== null;
+      const port = await portSoon(waitMs);
+      // A sleeping model wakes behind the answer: the first piece waits for what is left of it.
+      if (port !== null) void awake(port);
+      return port !== null;
     },
 
     setVoice(next: string) {

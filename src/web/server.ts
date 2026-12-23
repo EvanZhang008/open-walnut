@@ -4544,10 +4544,14 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     void (async () => {
       const { startQwenAutoSetup, isIsolatedServer } = await import('../core/stt/auto-setup.js')
       await startQwenAutoSetup({ isolated: await isIsolatedServer() })
-      // The local Chinese voice (experimental): set up in the background when it is chosen.
+      // The local voice (experimental): set up in the background when it is chosen, and started ahead of the
+      // first answer. A daemon that runs is adopted; the model of one nobody uses leaves memory after ten minutes.
       const { kickLocalVoice } = await import('../core/tts/local-voice.js')
       const { getConfig } = await import('../core/config-manager.js')
-      void kickLocalVoice(await getConfig())
+      const { qwenTtsSetupSettled } = await import('../core/tts/qwen-setup.js')
+      await kickLocalVoice(await getConfig())
+      await qwenTtsSetupSettled()
+      await kickLocalVoice(await getConfig(), { start: true })
     })().catch((err) => {
       log.web.warn('STT auto-setup failed to start', { error: err instanceof Error ? err.message : String(err) })
     })

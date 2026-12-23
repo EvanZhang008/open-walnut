@@ -184,19 +184,22 @@ const WARM_ANSWER_WAIT_MS = 1_500;
 
 /**
  * Get the local voice going when it is chosen: set it up when it is not yet,
- * and with `warm`, load the model. The setup and a model load run in the
+ * and with `warm`, load the model (`start`: only have the daemon running, a sleeping
+ * model stays asleep). The setup and a model load run in the
  * background; with `warm` the promise waits a moment for a warm daemon to be
  * adopted, so the status that follows can name the voice. Never rejects.
  * Not chosen any more: the running daemon retires.
  */
-export async function kickLocalVoice(config: Config, opts: { warm?: boolean; waitMs?: number } = {}): Promise<void> {
+export async function kickLocalVoice(config: Config, opts: { warm?: boolean; start?: boolean; waitMs?: number } = {}): Promise<void> {
   const appleSilicon = isAppleSiliconHost();
   retireLocalVoiceUnlessChosen(config, appleSilicon);
   if (zhEngineChoice(config, appleSilicon) !== 'qwen') return;
   if (qwenTtsSetupRefusal({ appleSilicon })) return;
   const model = qwenModel(config);
   const setup = ensureQwenTtsSetup(model);
-  if (opts.warm && setup.state === 'ready' && setup.model === model) {
+  if (setup.state !== 'ready' || setup.model !== model) return;
+  if (opts.start) void qwenEngineFor(config).warmup().catch(() => {});
+  if (opts.warm) {
     // Starts the load when nothing answers; a failure is logged by the engine and shown in the status.
     await qwenEngineFor(config).readySoon(opts.waitMs ?? WARM_ANSWER_WAIT_MS).catch(() => false);
   }

@@ -32,6 +32,11 @@
  * under speech, 4 to 9 a minute before) is silenced as it is made (`Hush`, 90 ms behind
  * the model). Only for the reference voice, whose loudness is known.
  *
+ * Asleep, not gone: after its idle minutes the model leaves memory (2 GB) and the process
+ * stays, with its libraries loaded (about 270 MB). The next piece, or POST /wake sent ahead
+ * of it, loads the model again in about 1.5 s, where a new process takes 10 to 20 s. A
+ * process nobody used for EXIT_AFTER_S leaves.
+ *
  * Bounded: a piece gets as many codec steps as its words can need (`max_steps`), so
  * one that never ends is cut after seconds, not after 11 minutes of audio and 17 GB
  * (2026-12-22); the cache MLX keeps is capped and given back after each piece, and a
@@ -51,7 +56,7 @@ import { QWEN_REFERENCE_CODEBOOKS, QWEN_REFERENCE_CODES, QWEN_REFERENCE_TEXT } f
 const pyEscape = (t: string): string => t.replace(/[^\x20-\x21\x23-\x5b\x5d-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 export const QWEN_TTS_PY = `
-import array, base64, io, json, os, sys, threading, time, wave
+import array, base64, gc, io, json, os, sys, threading, time, wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MODEL_ID = sys.argv[1]
@@ -64,16 +69,25 @@ MAX_CHARS = 2000
 TEMPERATURE = 0.6
 CACHE_MAX = 256 << 20
 MEMORY_MAX = 3 << 29
+EXIT_AFTER_S = max(IDLE_TTL_S, 24 * 3600.0)
 # The model knows its languages by name; a code it does not know leaves it to guess.
 LANGUAGES = {"zh": "chinese", "en": "english"}
 
 import mlx.core as mx
 from mlx_audio.tts.utils import load_model
 mx.set_cache_limit(CACHE_MAX)
-model = load_model(MODEL_ID)
-SAMPLE_RATE = int(getattr(model, "sample_rate", 0) or 24000)
 
-def _reference():
+def _on_disk(model_id):
+    """The model's folder, so a load asks the network nothing; its id when it is not downloaded."""
+    try:
+        from huggingface_hub import snapshot_download
+        return snapshot_download(model_id, local_files_only=True)
+    except Exception:  # noqa: BLE001 - load_model finds it, or says what is wrong
+        return model_id
+
+MODEL_PATH = _on_disk(MODEL_ID)
+
+def _reference(model):
     """What every piece of a Base model is made after: the recording and its words. None for a model with named speakers."""
     if getattr(getattr(model, "config", None), "tts_model_type", "") != "base":
         return None
@@ -88,10 +102,36 @@ def _reference():
     mx.eval(audio)
     return {"ref_audio": audio, "ref_text": "${pyEscape(QWEN_REFERENCE_TEXT)}"}
 
-REFERENCE = _reference()
-MEMORY_LOADED = mx.get_active_memory()
 gen_lock = threading.Lock()
 last_activity = time.time()
+# The model, its reference and the memory they hold: None while it sleeps. Changed only under gen_lock.
+model = REFERENCE = None
+MEMORY_LOADED = 0
+
+def _load():
+    global model, REFERENCE, MEMORY_LOADED
+    loaded = load_model(MODEL_PATH)
+    REFERENCE = _reference(loaded)
+    model = loaded
+    MEMORY_LOADED = mx.get_active_memory()
+
+def _wake():
+    """Load the model again when it sleeps (gen_lock held)."""
+    if model is None:
+        t = time.time()
+        _load()
+        print("woke in %.1fs" % (time.time() - t), flush=True)
+
+def _sleep():
+    """The model leaves memory (gen_lock held)."""
+    global model, REFERENCE
+    model = REFERENCE = None
+    gc.collect()
+    mx.clear_cache()
+    print("asleep", flush=True)
+
+_load()
+SAMPLE_RATE = int(getattr(model, "sample_rate", 0) or 24000)
 # Request ids a client stopped waiting for, with when (pruned after a minute).
 cancelled = {}
 cancel_lock = threading.Lock()
@@ -271,12 +311,22 @@ except Exception as e:  # noqa: BLE001 - a failed warm-up is reported by the fir
     print("warm-up failed: " + repr(e)[:300], flush=True)
 
 # Like the speech daemon, this one OUTLIVES the server that spawned it, so the
-# next deploy adopts it warm; this timer bounds an orphan's life.
+# next deploy adopts it warm; this timer bounds what an orphan holds, and its life.
 def _watch_idle():
     while True:
-        time.sleep(15)
-        if not gen_lock.locked() and time.time() - last_activity > IDLE_TTL_S:
-            os._exit(0)
+        time.sleep(min(15.0, max(0.1, IDLE_TTL_S / 4)))
+        if not gen_lock.acquire(blocking=False):
+            continue
+        try:
+            quiet = time.time() - last_activity
+            if quiet > EXIT_AFTER_S:
+                os._exit(0)
+            if model is not None and quiet > IDLE_TTL_S:
+                _sleep()
+        except Exception as e:  # noqa: BLE001 - the next look tries again
+            print("idle check failed: " + repr(e)[:300], flush=True)
+        finally:
+            gen_lock.release()
 
 threading.Thread(target=_watch_idle, daemon=True).start()
 print("READY", flush=True)
@@ -329,6 +379,16 @@ class Handler(BaseHTTPRequestHandler):
                     cancelled[req_id] = now
             self._reply(200, {"ok": True})
             return
+        if self.path == "/wake":
+            last_activity = time.time()
+            try:
+                with gen_lock:
+                    _wake()
+                last_activity = time.time()
+                self._reply(200, {"ok": True})
+            except Exception as e:  # noqa: BLE001 - the daemon must answer, not die
+                self._reply(500, {"error": str(e)[:500]})
+            return
         if self.path != "/speak":
             self._reply(404, {"error": "unknown path"})
             return
@@ -346,6 +406,7 @@ class Handler(BaseHTTPRequestHandler):
             t0 = time.time()
             streamed = False
             with gen_lock:
+                _wake()
                 if _is_cancelled(req_id) or time.time() > deadline:
                     wav, why = None, "cancelled before it started"
                 elif stream:
