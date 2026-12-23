@@ -16,13 +16,15 @@ export async function pinHiddenLines(page: Page, on: boolean | undefined, instal
       await route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' })
       return
     }
-    const res = await route.fetch()
-    const body = await res.json() as { config: { ui?: Record<string, unknown> }; installDir?: string | null }
+    // A read still out when the test ends: the page is gone, nothing to answer (as page-flags.ts).
+    const res = await route.fetch().catch(() => null)
+    if (!res) return
+    const body = await res.json().catch(() => ({ config: {} })) as { config: { ui?: Record<string, unknown> }; installDir?: string | null }
     const ui = { ...(body.config.ui ?? {}) }
     if (on === undefined) delete ui.show_hidden_lines; else ui.show_hidden_lines = on
     body.config.ui = ui
     if (installDir !== undefined) body.installDir = installDir
-    await route.fulfill({ response: res, json: body })
+    await route.fulfill({ response: res, json: body }).catch(() => {})
   })
 }
 

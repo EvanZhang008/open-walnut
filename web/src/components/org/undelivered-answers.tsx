@@ -92,7 +92,7 @@ export function UndeliveredNotice({ answers }: { answers: readonly UndeliveredAn
     <div ref={ref} className="top-undelivered" role="alert" data-testid="top-undelivered">
       {answers.map((u) => (
         <div key={u.queueId} className="top-undelivered-answer" {...(u.sending ? { 'data-sending': '' } : {})}>
-          <p><span className="top-undelivered-said">{`Your answer: ${u.text}`}</span><span className="session-msg-failed-badge">{u.words}</span></p>
+          <p><span className="top-undelivered-said">{`Your answer: ${u.text}`}</span><span className="top-undelivered-why">{u.words}</span></p>
           {!u.sending && <div className="session-msg-queued-actions">
             {u.retry && <button type="button" className="btn btn-sm btn-primary" data-testid="top-undelivered-retry" onClick={u.retry}>Retry</button>}
             <button type="button" className="btn btn-sm btn-ghost btn-danger" data-testid="top-undelivered-discard" onClick={u.discard}>Discard</button>
