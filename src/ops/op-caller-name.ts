@@ -25,7 +25,8 @@ export function opCallerHeaders(op: string, args: unknown, options: OpCallerName
   const a = args && typeof args === 'object' ? args as Record<string, unknown> : {}
   const hookEvent = typeof a.hook === 'string' ? a.hook : undefined
   const fromHook = hookEvent !== undefined || (a.hook_input !== undefined && a.hook_input !== null)
-  const surface = isCallerKind(options.forAgent) ? options.forAgent : undefined
+  const printed = options.forAgent
+  const surface = isCallerKind(printed) ? printed : undefined
   const kind: CallerKind | undefined = (pluginId ? 'plugin' : undefined)
     ?? (fromHook ? 'hook' : undefined)
     ?? options.callerName

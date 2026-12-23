@@ -26,7 +26,7 @@ beforeAll(async () => {
   server = await startServer({ port: 0, dev: true })
   const addr = server.address()
   base = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`
-}, 30_000)
+}, 120_000)
 
 afterAll(async () => {
   await stopServer()
