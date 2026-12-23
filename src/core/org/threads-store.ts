@@ -480,7 +480,7 @@ type WrittenFor = { kind: 'opened' | 'updated' | 'merged' | typeof THREADS_MARKE
  * thread that holds a decision letter): `mutate` under the lock, then one change event when it says
  * which thread changed.
  */
-export async function writeThreadsFor<R>(taskId: string, mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R; changed?: WrittenFor }, opts: { marksOnly?: true; keepsChatOnly?: true; items?: ItemStamps } = {}): Promise<R> {
+export async function writeThreadsFor<R>(taskId: string, mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R; changed?: WrittenFor }, opts: { marksOnly?: true; keepsChatOnly?: true; items?: ItemStamps; /** The write only moves what the threads hold (a merge taken back): the requests layer files no reply for it. */ move?: true } = {}): Promise<R> {
   let changed: WrittenFor | undefined;
   // `marksOnly`: told quietly (THREADS_MARKED) when the write changed nothing but marks, as any update when it changed more (WriteOpts.marksOnly).
   const marks = opts.marksOnly ? { moved: false } : undefined;
@@ -488,7 +488,7 @@ export async function writeThreadsFor<R>(taskId: string, mutate: (cur: ThreadsFi
     const r = mutate(cur);
     changed = r.changed;
     return r;
-  }, { ...(marks ? { marksOnly: marks } : {}), ...(opts.keepsChatOnly ? { keepsChatOnly: true as const } : {}), ...(opts.items ? { items: opts.items } : {}), identityTold: () => changed?.kind === 'merged' });
+  }, { ...(marks ? { marksOnly: marks } : {}), ...(opts.keepsChatOnly ? { keepsChatOnly: true as const } : {}), ...(opts.items ? { items: opts.items } : {}), ...(opts.move ? { move: {} } : {}), identityTold: () => changed?.kind === 'merged' });
   if (changed) emit({ taskId, ...(changed.kind === THREADS_MARKED && (!marks || marks.moved) ? { ...changed, kind: 'updated' as const } : changed) });
   return out;
 }

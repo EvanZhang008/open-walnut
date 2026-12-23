@@ -30,6 +30,7 @@ import { waitsOnHim } from '../thread-settle.js';
 import { waitsOnHisDecision } from '../thread-one-matter.js';
 import { cardMessages, cardView, exchangesOf, inOneRead, sharedAnswers, unreadReplyOf } from '../thread-view.js';
 import { withoutEarlier } from '../reply-earlier-of.js';
+import { EARLIER_HEADS } from '../thread-reply-view.js';
 import type { OrgThread, ThreadsFile } from '../threads-model.js';
 import { clause } from '../../../utils/format.js';
 import type { GuardContext } from '../thread-settle-types.js';
@@ -88,7 +89,12 @@ export function decisionHold(t: OrgThread, file: File, ctx: GuardContext): strin
 }
 
 /** One piece of words on a card he has not seen, as its Acknowledge names it, with the words its box draws. */
-export interface UnseenWords { id: string; at: string; words: string; /** The entry's own words and its earlier note, apart. */ parts?: string[] }
+export interface UnseenWords { id: string; at: string; words: string; /** The entry's own words and its earlier note, paragraph by paragraph (a note may hold two cards' words, joined by a merge). */ parts?: string[] }
+
+/** The paragraphs of a box's words, each on one line: an earlier note's head and the mark of a cut are no words of a card. */
+function paragraphs(text: string | undefined): string[] {
+  return (text ?? '').replace(EARLIER_HEADS, '\n\n').split(/\n\s*\n/).map((p) => oneLine(p).replace(/\u2026$/, '').trimEnd()).filter(Boolean);
+}
 
 const NODE_WORDS: ReadonlySet<string> = new Set(['opener', 'description']);
 
@@ -107,7 +113,7 @@ export function unseenWordsOf(t: OrgThread, now: number, shared: ReadonlySet<str
     const entries = cardView(live === open.messages ? open : { ...open, messages: live }, shared, { reply: true }).entries ?? [];
     return named.map((u) => {
       const e = entries.find((x) => (x.ackId ?? x.kind) === u.id && x.at === u.at);
-      if (e) return { id: u.id, at: u.at, words: oneLine(`${e.text} ${e.earlier ?? ''}`), parts: [oneLine(e.text), oneLine(e.earlier)].filter(Boolean) };
+      if (e) return { id: u.id, at: u.at, words: oneLine(`${e.text} ${e.earlier ?? ''}`), parts: [...paragraphs(e.text), ...paragraphs(e.earlier)] };
       const under = u.id === 'description' ? entries.find((x) => x.previous?.at === u.at) : undefined;
       return { id: u.id, at: u.at, words: oneLine(under?.previous?.text) };
     });
@@ -154,6 +160,15 @@ const mergedNow = (before: OrgThread | undefined, after: OrgThread): boolean => 
  */
 export function guardWrite(before: File, after: File, ctx: GuardContext): void {
   if (before === after) return;
+  if (ctx.taken?.size) {
+    const taken = ctx.taken;
+    // Never gone: each is the first post of a thread this write reshapes.
+    const posts = new Set(after.threads.filter((t) => ctx.reshaped?.has(t.id) && !t.closed).map((t) => t.opener?.id));
+    for (const id of taken) if (!posts.has(id)) throw new OrganizeGuardError('seen', 'Not written: a first post would be gone from the node\'s threads. Organize removes no message.', {});
+    type Held = { replies?: Array<{ id?: string }> };
+    before = { ...before, threads: before.threads.map((t) => (t.messages.some((m) => (m as Held).replies?.some((r) => r.id && taken.has(r.id)))
+      ? { ...t, messages: t.messages.map((m) => ((m as Held).replies ? { ...m, replies: (m as Held).replies!.filter((r) => !(r.id && taken.has(r.id))) } as typeof m : m)) } : t)) };
+  }
   const was = new Map(before.threads.map((t) => [t.id, t] as const));
   const shared = sharedAnswers(before.threads);
   /** The cards this write took away as cards on purpose: each merged into another. */
@@ -237,7 +252,7 @@ function unseenWordsKept(before: File, after: File, ctx: GuardContext, gone: Rea
       }
       const own = oneLine(withoutEarlier(u.words));
       if (!own) continue;
-      if (dest && ctx.reshaped?.has(b.id) ? !keptAmong(u, b, dest, [...ctx.reshaped].map((id) => now.get(id)), namedOn) : !dest || !namedOn(dest).some((a) => a.words.includes(own))) {
+      if (dest && ctx.reshaped?.has(b.id) ? !keptAmong(u, b, dest, after.threads, namedOn) : !dest || !namedOn(dest).some((a) => a.words.includes(own))) {
         throw new OrganizeGuardError('seen', `Not written: words of the thread ${titleSaid(b)} you have not seen would read as seen, or be gone. Organize marks nothing as seen.`, { thread: b.id });
       }
     }
@@ -251,17 +266,19 @@ const ownMarks = (t: OrgThread): string => JSON.stringify([t.entriesRead ?? null
  * Rule 1 for the node's words on a card this write reshapes on purpose (GuardContext.reshaped: a
  * split back out of a merge). The merge put two cards' words in one box, so the box read as unseen
  * whole while one card's words in it were unseen; the split back puts each card's words back on its
- * own card. Each part of the box (its own words, its earlier note) must then be either still named
- * as unseen on one of the reshaped cards, or still held by this card as its own words with none of
+ * own card. Each paragraph of the box (its own words, its earlier note, which may hold two cards'
+ * words joined) must then be either still named
+ * as unseen on a card of the node, or still held by this card as its own words with none of
  * its read marks changed: words he had read before the merge read as read again, by the marks he
  * left himself, and no part is gone.
  */
-function keptAmong(u: UnseenWords, before: OrgThread, dest: OrgThread, reshaped: ReadonlyArray<OrgThread | undefined>, namedOn: (t: OrgThread) => UnseenWords[]): boolean {
-  const homes = reshaped.filter((t): t is OrgThread => !!t && !t.closed && !t.movedTo && !t.mergedInto);
+function keptAmong(u: UnseenWords, before: OrgThread, dest: OrgThread, cards: readonly OrgThread[], namedOn: (t: OrgThread) => UnseenWords[]): boolean {
+  // Any card of the node: after an earlier split back the box may still hold, as its note, words whose own card is back already.
+  const homes = cards.filter((t) => !t.closed && !t.movedTo && !t.mergedInto);
   const named = homes.flatMap((t) => namedOn(t).flatMap((a) => a.parts ?? [a.words]));
-  const held = [dest.reply, dest.replyWhole, dest.replyEarlier, dest.opener?.text].map(oneLine).filter(Boolean);
+  const held = [dest.reply, dest.replyWhole, dest.replyEarlier, dest.opener?.text].flatMap(paragraphs);
   const untouched = ownMarks(before) === ownMarks(dest);
-  return (u.parts ?? [oneLine(withoutEarlier(u.words))]).filter(Boolean)
+  return (u.parts ?? paragraphs(withoutEarlier(u.words)))
     .every((p) => named.some((w) => w.includes(p)) || (untouched && held.some((w) => w.includes(p))));
 }
 

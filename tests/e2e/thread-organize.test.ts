@@ -401,6 +401,15 @@ describe('with the switch on', () => {
     const record = await stored(M_FROM)
     expect(record.mergedInto).toMatchObject({ id: M_INTO, by: `task:${lead}` })
     expect(record.messages).toEqual([])
+    // What the record keeps for a split back (the merged thread's own words) is the store's: no read serves it.
+    expect(record.mergeKept?.from).toMatchObject({ id: M_FROM, reply: from.reply })
+    for (const p of [`/api/v1/tasks/${lead}/threads`, `/api/v1/tasks/${lead}/threads?closed=1`, `/api/v1/tasks/${lead}/threads/${M_FROM}`, `/api/v1/tasks/${lead}/threads/${M_INTO}`]) {
+      const read = await api('GET', p)
+      expect(read.status, p).toBe(200)
+      expect(JSON.stringify(read.json), p).not.toContain('mergeKept')
+    }
+    expect((await api<{ threads: OrgThread[] }>('GET', `/api/v1/tasks/${lead}/threads?closed=1`)).json.threads.find((t) => t.id === M_FROM)?.mergedInto?.id).toBe(M_INTO)
+    expect(JSON.stringify(applied.json)).not.toContain('mergeKept')
     // The applied proposal is gone from the list, and the merge is listed with what a split back needs.
     const listed = (await api('GET', `/api/v1/org/organize/merges?node=${lead}`)).json
     expect((listed.proposals as typeof proposals).some((p) => p.from.id === M_FROM)).toBe(false)

@@ -468,7 +468,8 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
     // `changedAt`: when its content last changed for him (thread-view.ts changedForHimAt), the key every list orders by, newest first. Additive.
     const fields = { ...(groupOf ? groupOf(t, listedSet!.has(t), shared) : {}), changedAt: changedForHimAt(t), ...(t.mergedInto ? { mergedInto: mergedEnd(t, byId) } : {}) }
     // The lists' records (enteredOn) stay on the server. Off: a stamp stored while it was on is not sent either.
-    const kept = 'enteredOn' in t ? { enteredOn: undefined } : {}
+    // Nor what a merged record keeps for a split back (thread-merged-record.ts MergeKept: the merged thread's own words).
+    const kept = { ...('enteredOn' in t ? { enteredOn: undefined } : {}), ...('mergeKept' in t ? { mergeKept: undefined } : {}) }
     if (!entries) return 'entered' in t ? { ...fields, ...kept, entered: undefined } : { ...fields, ...kept }
     return { ...fields, ...kept, entered: isBelow ? entries.other(t, listedSet!.has(t)) : entries.own(t.id) ?? entries.other(t, listedSet!.has(t)) }
   }

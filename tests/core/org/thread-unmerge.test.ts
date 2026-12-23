@@ -12,6 +12,8 @@
  *   - a merge made before the record kept anything gives back id, title, state and messages;
  *   - two merges into one thread are taken back independently, in either order;
  *   - message numbers: what comes home takes its own number back (the write layer);
+ *   - the thread that came back is marked split out; the kept thread's fields go back in groups (a
+ *     summary whole, the state only with it); a kept thread that moved away is refused;
  *   - Organize's rule 1 on the write (guards.ts guardWrite, the two threads reshaped on purpose):
  *     it goes through; it is refused when unseen words would be gone, when a read mark of the kept
  *     thread moved, and when the threads are not named as reshaped;
@@ -26,6 +28,7 @@ import { unmergeThread } from '../../../src/core/org/thread-unmerge.js'
 import { FIRST_MARKS, withRequests } from '../../../src/core/org/thread-requests-write.js'
 import { guardWrite, unseenWordsOf } from '../../../src/core/org/organize/guards.js'
 import { sharedAnswers } from '../../../src/core/org/thread-view.js'
+import { cardRefusal, pairRefusal } from '../../../src/core/org/thread-audit-merge.js'
 import { releaseModule } from '../../helpers/release-threads-reader.js'
 
 const NODE = 'node-garden-unmerge'
@@ -70,8 +73,8 @@ const roundTrip = (f: ThreadsFile): ThreadsFile => normalizeThreads(JSON.parse(J
 const merge = (f: ThreadsFile, from: string, into: string, min: number, undo = true): ThreadsFile =>
   roundTrip(mergeThreads(f, from, into, 'human', at(min), { carry: true, ...(undo ? { undo: true } : {}) }).file)
 const of = (f: ThreadsFile, id: string): OrgThread => f.threads.find((t) => t.id === id)!
-/** A thread without the two fields every write sets. */
-const still = (t: OrgThread) => { const { updatedAt: _u, by: _b, ...rest } = t; return rest }
+/** A thread without the two fields every write sets, and the mark of a thread someone took out. */
+const still = (t: OrgThread) => { const { updatedAt: _u, by: _b, splitOut: _s, ...rest } = t; return rest }
 const SUMMARY = ['reply', 'replyAt', 'reply_by', 'latest', 'latest_at', 'replyIs', 'replyWhole', 'replyEarlier', 'replyKey', 'seenNote'] as const
 const summaryOf = (t: OrgThread) => Object.fromEntries(SUMMARY.map((k) => [k, (t as unknown as Record<string, unknown>)[k]]))
 
@@ -189,6 +192,45 @@ describe('a merge taken back: the merged thread is a thread again under its own 
     })
   }
 
+  it('the thread that came back is marked split out, so no check proposes or joins the pair again', () => {
+    const merged = merge(roundTrip(file(heaterAgain(), heaterNight())), A, B, 100)
+    const back = roundTrip(unmergeThread(merged, B, A, 'human', at(110))!.file)
+    expect(of(back, A).splitOut).toBe(at(110))
+    expect(cardRefusal(of(back, A), T0 + 111 * 60_000)).toBe('split_out')
+    expect(pairRefusal(of(back, A), of(back, B), T0 + 111 * 60_000)).toBe('split_out')
+    // The merge it undoes was allowed.
+    const before = roundTrip(file(heaterAgain(), heaterNight()))
+    expect(pairRefusal(of(before, A), of(before, B), T0 + 99 * 60_000)).not.toBe('split_out')
+  })
+
+  it('the kept thread\'s fields go back in the groups that belong together: never a summary written since under the state before the merge', () => {
+    // The kept thread was still at work; the merge put the moving card's unread result on top and raised it into his sight.
+    const before = roundTrip(file(heaterAgain(), { ...heaterNight(), state: 'working' } as OrgThread))
+    const merged = merge(before, A, B, 100)
+    expect(of(merged, A).mergeKept!.into.state).toMatchObject({ was: 'working' })
+    expect(of(merged, B).state).toBe('answered')
+    // Nothing written since: summary and state go back together.
+    const plain = roundTrip(unmergeThread(merged, B, A, 'human', at(110))!.file)
+    expect([of(plain, B).state, of(plain, B).reply]).toEqual(['working', of(before, B).reply])
+    // The node wrote its result since, in the state the merge left: neither the summary nor the state goes back.
+    const written = roundTrip({ ...merged, threads: merged.threads.map((t) => (t.id !== B ? t : { ...t, reply: 'The heater held all week on the bigger breaker.', replyAt: at(106), updatedAt: at(106) } as OrgThread)) })
+    const back = roundTrip(unmergeThread(written, B, A, 'human', at(110))!.file)
+    expect([of(back, B).state, of(back, B).reply, of(back, B).replyAt]).toEqual(['answered', 'The heater held all week on the bigger breaker.', at(106)])
+    // One field of the summary changed since (its latest line): none of the summary goes back, never old words under a new line.
+    const line = roundTrip({ ...merged, threads: merged.threads.map((t) => (t.id !== B ? t : { ...t, latest: 'Holding on the bigger breaker', latest_at: at(107) } as OrgThread)) })
+    const lined = roundTrip(unmergeThread(line, B, A, 'human', at(110))!.file)
+    if (of(merged, A).mergeKept!.into.latest) expect([of(lined, B).reply, of(lined, B).latest, of(lined, B).state]).toEqual([of(merged, B).reply, 'Holding on the bigger breaker', 'answered'])
+    // His new message on it since: the state stays as it is now.
+    const asked = roundTrip({ ...merged, threads: merged.threads.map((t) => (t.id !== B ? t : { ...t, messages: [...t.messages, { id: B_NEW, at: at(105), text: 'Did it hold this week?', via: 'chat', readsNothing: true }] } as OrgThread)) })
+    expect(of(roundTrip(unmergeThread(asked, B, A, 'human', at(110))!.file), B).state).toBe('answered')
+  })
+
+  it('a kept thread that moved to another node since is refused in words, nothing made', () => {
+    const merged = merge(roundTrip(file(heaterAgain(), heaterNight())), A, B, 100)
+    const moved = { ...merged, threads: merged.threads.map((t) => (t.id === B ? { ...t, closed: { how: 'dropped', at: at(105), by: 'human', told: true }, movedTo: { task: 'node-orchard', title: 'Orchard', at: at(105), by: 'human', kind: 'work' } } as OrgThread : t)) }
+    expect(() => unmergeThread(moved, B, A, 'human', at(110))).toThrow(/no longer on this node/)
+  })
+
   it('a kept thread that holds nothing but the merge\'s messages is refused whole', () => {
     const merged = merge(roundTrip(file(heaterAgain(), heaterNight())), A, B, 100)
     const only = { ...merged, threads: merged.threads.map((t) => (t.id === B ? { ...t, messages: t.messages.filter((m) => m.mergedFrom === A) } : t)) }
@@ -235,6 +277,28 @@ describe('Organize\'s rule 1 holds the write: nothing he has not seen reads as s
     expect(unseen(back, B)).toEqual(unseen(before, B))
     // Only for the threads named as reshaped: the same write with none named is refused.
     expect(() => guardWrite(merged, back, { now: NOW })).toThrow(/Organize marks nothing as seen/)
+  })
+
+  for (const order of [[A, A2], [A2, A]] as const) {
+    it(`two merges into one thread pass the rule in either order (the box's note holds two cards' words): ${order.join(' then ')}`, () => {
+      const before = roundTrip(file(heaterAgain(), heaterFan(), heaterNight()))
+      const twice = merge(merge(before, A, B, 100), A2, B, 101)
+      const first = unmergeThread(twice, B, order[0], 'human', at(110))!
+      expect(() => guardWrite(twice, first.file, ctx(order[0], B))).not.toThrow()
+      const one = roundTrip(first.file)
+      const second = unmergeThread(one, B, order[1], 'human', at(111))!
+      expect(() => guardWrite(one, second.file, ctx(order[1], B))).not.toThrow()
+      for (const id of [A, A2, B]) expect(unseen(roundTrip(second.file), id), id).toEqual(unseen(before, id))
+    })
+  }
+
+  it('a card that already carried an earlier note passes the rule too', () => {
+    const noted = { ...heaterAgain(), reply: `${heaterAgain().reply}\n\n**Earlier on this card:** The heater tripped twice in November.` } as OrgThread
+    const before = roundTrip(file(noted, heaterNight()))
+    const merged = merge(before, A, B, 100)
+    const back = unmergeThread(merged, B, A, 'human', at(110))!.file
+    expect(() => guardWrite(merged, back, ctx(A, B))).not.toThrow()
+    expect(of(roundTrip(back), A).reply).toBe(noted.reply)
   })
 
   it('refused when the merged thread\'s unseen summary would be gone', () => {

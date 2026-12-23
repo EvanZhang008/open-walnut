@@ -2349,14 +2349,26 @@ record stayed in Closed, two cards of one title):
   summary, a state or a watch written since stays; its `was` no longer holds the merged thread's
   ids, and the turn marks it took from the merged thread go back with it. A message of his or a
   reply of the node written on the kept thread since the merge stays there.
+- The kept thread's fields go back in the groups that belong together: the summary's fields all
+  or none, and the state only with its summary and only when nothing was said on the thread since
+  the merge, so a summary the node wrote since never stands under the state from before.
+- The write only moves what the threads hold (`move`): the requests layer files no reply for a
+  summary given back. A first post of the merged thread that the merge filed on the kept thread as
+  a reply comes off it, with his act on it: it is that thread's first post again, once.
+- The thread that came back is marked split out (`splitOut`), as every thread someone took out is,
+  so the pair is not proposed, applied or joined again by a check.
+- `mergeKept` is the store's: no read serves it (`node-view.ts`, the list's `fieldsOf`).
+- A kept thread that moved to another node since is refused in words; nothing is written.
 - A message that comes home takes the number it had there back (`thread-message-numbers.ts`).
 - Two merges into one thread are taken back in either order. A merge applied before the record
   kept this gives back the id, title, state and messages; the summary stays in the kept thread's
   words and the node's next write gives the thread one again. With no record left (swept after
   its week) the thread is made under the same id from its messages.
-- Rule 1 reads the two threads as reshaped on purpose (`guards.ts` `keptAmong`): each part of a box
-  he has not seen is still unseen on one of the two, or is still that card's own words with none
-  of its read marks moved.
+- Rule 1 reads the two threads as reshaped on purpose (`guards.ts` `keptAmong`): each paragraph of
+  a box he has not seen (a note may hold two cards' words, joined by a merge) is still unseen on a
+  card of the node, or is still that card's own words with none of its read marks moved. Until a
+  later merge into the same thread is split back too, the kept thread's box still holds, as its
+  note, the summary of the thread that already came back.
 
 Only pairs on the node's
 own threads are proposed: a pair across two nodes moves a thread before the merge, under two locks.

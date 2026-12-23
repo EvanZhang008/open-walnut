@@ -361,9 +361,10 @@ export async function splitBack(node: string, intoRaw: string, fromRaw: string, 
     const r = splitBackFile(cur, intoRaw, fromRaw, by, at, lang, title);
     if (!r) return { file: cur, out: { thread: null, messages: [] } };
     intoId = r.into;
-    guardWrite(cur, r.file, { now, reshaped: new Set([r.into, r.thread.id]) });
+    guardWrite(cur, r.file, { now, reshaped: new Set([r.into, r.thread.id]), ...(r.taken.length ? { taken: new Set(r.taken) } : {}) });
     return { file: r.file, out: { thread: r.thread, messages: r.messages }, changed: { kind: 'opened', threadId: r.thread.id } };
-  });
+  // It only moves what the threads hold: a summary given back is no new reply (thread-requests-write.ts).
+  }, { move: true });
   if (!out.thread) return out;
   await updateMerges(node, (m) => withoutApplied(m, fromRaw, intoId));
   log.task.info('organize: an applied merge split back', { taskId: node, by, into: intoId, from: fromRaw, messages: out.messages.length });

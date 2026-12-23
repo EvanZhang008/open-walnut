@@ -152,3 +152,69 @@ describe('a merge taken back: Organize\'s split back and the store\'s own split 
     expect(await readNumberMarks(BY_ORGANIZE)).toEqual(await readNumberMarks(BY_STORE))
   }, 60_000)
 })
+
+describe('a merge Organize applied, taken back with the requests layer on', () => {
+  type Reply = { id?: string; name?: string; kind?: string; text?: string; from?: string; was?: { thread?: string } }
+  const repliesOf = (t: OrgThread) => t.messages.map((m) => [m.id, ((m as unknown as { replies?: Reply[] }).replies ?? []).map((r) => [r.id, r.kind, r.from, r.text])])
+  const NEW = 'tm-0000000e0209'
+
+  it('a summary given back is no new reply: nothing is filed on the kept thread, least of all under a question he asked since', async () => {
+    const node = 'node-split-back-summary'
+    const dir = path.join(WALNUT_HOME, 'org', 'threads')
+    await fsp.mkdir(dir, { recursive: true })
+    const [from, into] = seedOf(node)
+    const own = 'The heater trips at night because the breaker is too small.'
+    await fsp.writeFile(path.join(dir, `${node}.json`), JSON.stringify({ version: 1, taskId: node, threads: [
+      { ...from, reply: 'The heater tripped once more on Tuesday night; the bigger breaker went in on Thursday.', replyAt: at(31) },
+      { ...into, reply: own, replyAt: at(21) },
+    ] }))
+    await store.writeThreadsFor(node, (cur) => ({ file: cur, out: null }))
+    await store.mergeThread(node, FROM, INTO, 'human', { carry: true, undo: true })
+    const merged = (await threads(node)).find((t) => t.id === INTO)!
+    expect(merged.reply).not.toBe(own)
+    // He asks again on the kept card, and presses Split back before the node writes anything.
+    await store.writeThreadsFor(node, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === INTO ? { ...t, messages: [...t.messages, { id: NEW, at: new Date().toISOString(), text: 'Did it hold this week?', via: 'chat', readsNothing: true }] } as OrgThread : t)) }, out: null }))
+    const before = (await threads(node)).find((t) => t.id === INTO)!
+    const back = await splitBack(node, INTO, FROM, 'human')
+    expect(back.thread!.id).toBe(FROM)
+    const kept = (await threads(node)).find((t) => t.id === INTO)!
+    // Its own summary is back, and no reply was filed for it: each message holds the replies it held.
+    expect(kept.reply).toBe(own)
+    const held = new Map(repliesOf(before).map(([id, r]) => [id, r]))
+    for (const [id, replies] of repliesOf(kept)) expect(replies, String(id)).toEqual(held.get(id))
+    expect(repliesOf(kept).find(([id]) => id === NEW)![1]).toEqual([])
+  }, 60_000)
+
+  it('a first post of the merged thread is on its own thread again, once: the reply the merge filed for it on the kept thread is gone', async () => {
+    const node = 'node-split-back-first-post'
+    const dir = path.join(WALNUT_HOME, 'org', 'threads')
+    await fsp.mkdir(dir, { recursive: true })
+    const [from, into] = seedOf(node)
+    const post = (text: string, min: number) => ({ text, at: at(min), from: 'task', by: `task:${node}` })
+    await fsp.writeFile(path.join(dir, `${node}.json`), JSON.stringify({ version: 1, taskId: node, threads: [
+      { ...from, opener: post('The greenhouse heater tripped again last night.', 5) },
+      { ...into, opener: post('The greenhouse heater trips at night.', 4) },
+    ] }))
+    await store.writeThreadsFor(node, (cur) => ({ file: cur, out: null }))
+    const first = (await threads(node)).find((t) => t.id === FROM)!.opener as { id?: string; text: string }
+    expect(first.id).toEqual(expect.any(String))
+    await store.mergeThread(node, FROM, INTO, `task:${node}`, { carry: true, undo: true })
+    const everyItem = (all: OrgThread[]) => all.flatMap((t) => [
+      ...(t.opener ? [[t.id, 'opener', (t.opener as { id?: string }).id]] : []),
+      ...t.messages.flatMap((m) => ((m as unknown as { replies?: Reply[] }).replies ?? []).map((r) => [t.id, 'reply', r.id])),
+    ])
+    // The merge filed the first post on the kept thread as a reply with the first post's own id.
+    expect(everyItem(await threads(node)).filter(([, , id]) => id === first.id)).toEqual([[INTO, 'reply', first.id]])
+    const back = await splitBack(node, INTO, FROM, `task:${node}`)
+    expect(back.thread!.id).toBe(FROM)
+    const after = await threads(node)
+    expect(everyItem(after).filter(([, , id]) => id === first.id)).toEqual([[FROM, 'opener', first.id]])
+    expect((after.find((t) => t.id === FROM)!.opener as { text: string }).text).toBe(first.text)
+    // Its words are on no reply of the node, under any id (the numbering gives a second holder of an id a new one).
+    const words = after.flatMap((t) => t.messages.flatMap((m) => ((m as unknown as { replies?: Reply[] }).replies ?? []).map((r) => r.text)))
+    expect(words).not.toContain(first.text)
+    // No item of the node holds an id twice.
+    const ids = everyItem(after).map(([, , id]) => id)
+    expect(new Set(ids).size).toBe(ids.length)
+  }, 60_000)
+})

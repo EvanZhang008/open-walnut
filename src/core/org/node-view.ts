@@ -158,7 +158,8 @@ export function _forgetNodeViewsForTesting(): void { kept.clear(); computing.cle
 const sorted = new WeakMap<readonly OrgThread[], OrgThread[]>();
 function sortedOnce(threads: readonly OrgThread[]): OrgThread[] {
   let s = sorted.get(threads);
-  if (!s) sorted.set(threads, s = sortedThreads(threads));
+  // What a merged record keeps for a split back (thread-merged-record.ts MergeKept: the merged thread's own words) is the store's, never served.
+  if (!s) sorted.set(threads, s = sortedThreads(threads).map((t) => { if (!t.mergeKept) return t; const { mergeKept: _kept, ...rest } = t; return rest; }));
   return s;
 }
 

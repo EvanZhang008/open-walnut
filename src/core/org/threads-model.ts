@@ -2194,8 +2194,10 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   let threads = branchesAfterMerge(threadsAfterMerge(file.threads, from, next, by, at, opts.record !== false), fromId, intoId);
   const kept = threads.find((t) => t.id === intoId) ?? next;
   if (opts.undo && opts.record !== false) {
-    // Both as the file held them (his reading that a later message of his shows, made a mark: preserveReaction), before this merge changed either.
-    const mergeKept = mergeKeptOf(from, preserveReaction(intoFound), kept, file.threads.filter((t) => t.branchOf?.id === fromId).map((t) => t.id));
+    // The merged thread with his reading made marks (preserveReaction: its messages carry them on), and the kept
+    // thread as the file held it: a reaction this merge writes on it, read off messages another merge brought in,
+    // goes back with the merge (a summary of its own he had not read stays unread).
+    const mergeKept = mergeKeptOf(from, intoFound, kept, file.threads.filter((t) => t.branchOf?.id === fromId).map((t) => t.id));
     threads = threads.map((t) => (t.id === fromId && t.mergedInto ? { ...t, mergeKept } : t));
   }
   return { file: { ...file, threads }, thread: kept };

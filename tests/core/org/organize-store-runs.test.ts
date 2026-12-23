@@ -351,6 +351,42 @@ describe('merge', () => {
       expect(await splitBack(NODE, into.id, from.id, 'human')).toEqual({ thread: null, messages: [] })
     }, 60_000)
 
+    it('the pair he split back is not proposed again, and Apply refuses it: the thread that came back is its own matter by his word', async () => {
+      const { from, into } = await merged()
+      await splitBack(NODE, into.id, from.id, 'human')
+      expect((await propose()).filter((p) => [p.from.id, p.into.id].sort().join() === [from.id, into.id].sort().join())).toEqual([])
+      expect((await listMerges(NODE)).proposals).toEqual([])
+      await expect(applyMerge(NODE, from.id, into.id, 'human')).rejects.toThrow(/Not merged/)
+      expect((await stored(from.id)).mergedInto).toBeUndefined()
+    }, 60_000)
+
+    for (const first of ['older', 'newer'] as const) {
+      it(`two merges into one thread are split back through the guards in either order: the ${first} merge first`, async () => {
+        const [moving, kept] = pair()
+        const from = { ...moving, reply: 'The heater tripped once more on Tuesday, and not since the fuse was changed.', replyAt: ago(189) } as OrgThread
+        const into = { ...kept, reply: 'The heater trips at night because the breaker is too small; a bigger one comes on Monday.', replyAt: ago(309) } as OrgThread
+        const fan = thread('Greenhouse heater fan rattles', [q(170, 'Does the heater fan still rattle?', 'The fan was oiled on Friday.', false)], { reply: 'The heater fan was oiled on Friday and runs quietly.', replyAt: ago(168) }, 70)
+        await seed([from, fan, into])
+        await applyMerge(NODE, from.id, into.id, 'human')
+        await applyMerge(NODE, fan.id, into.id, 'human')
+        // The kept card's box holds all three summaries now, two of them in its note.
+        const box = (await stored(into.id)).reply!
+        for (const t of [from, fan, into]) expect(box).toContain(t.reply!.slice(0, 30))
+        for (const t of first === 'older' ? [from, fan] : [fan, from]) {
+          const back = await splitBack(NODE, into.id, t.id, 'human')
+          expect(back.thread!.id).toBe(t.id)
+        }
+        const after = await store.readThreads(NODE)
+        expect(after.threads.filter((t) => t.mergedInto).map((t) => t.id)).toEqual([])
+        for (const t of [from, fan, into]) {
+          const now = after.threads.find((x) => x.id === t.id)!
+          expect([now.reply, now.replyAt, now.messages.map((m) => m.id)], t.title).toEqual([t.reply, t.replyAt, t.messages.map((m) => m.id)])
+          expect(threadIdNow(after, t.id)).toBe(t.id)
+        }
+        expect((await listMerges(NODE)).merged).toEqual([])
+      }, 60_000)
+    }
+
     it('a failure in the middle writes nothing: no half split', async () => {
       const { from, into, file } = await merged()
       hook.failUnmerge = true
