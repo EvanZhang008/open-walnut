@@ -31,10 +31,6 @@
  *    line still wrong: its state written, its reply filed by today's rule, told once (reply-card-told.ts refusal.said). A
  *    decision line is not held for it: its ask stays under his newest request whatever it names, and
  *    it is written here as before, its refused place handed to the turn's end (holdCards `said`);
- *  - a decision line whose words are alike the task's own open ask with no certain id joining them
- *    (ask-alike.ts alikeOpenAsk; the owner, 2026-12-15: the server brakes it, not a prompt): once
- *    (ALIKE_NUDGES), asking it to say whether it is that decision (its line again naming its id, decision="ask-...")
- *    or write nothing. The line is written all the same: until the session says so, both show;
  *  - with threads_done_has_result on, an answered or done line whose summary a small model reads as
  *    holding nothing new for him (done-has-result.ts; one read for all such lines, begun before the
  *    other checks so it runs beside them). The line stays held as written: if the session gives none
@@ -84,22 +80,16 @@ import { saidLinesNow } from './reply-said.js';
 import { threadsRequestsNow } from './thread-requests-switch.js';
 import { doneInTime, sentAtStop, startDoneRead, stopCheckEnded, stopCheckHeard } from './done-read.js';
 import { turnBound } from './reply-card-op.js';
-import { alikeOpenAsk, alikeStopKey, noteAlikeSentBack, type AlikeAsk } from './ask-alike.js';
-import { cutEnd } from '../text-cut.js';
 import { lastTurnEnd, recordedEndBefore } from '../sessions/turn-ends.js';
 
 export const MAX_CARD_NUDGES = 2;
 /** A place a line names (threads_reply_said) holds once per value written; a turn's own next stop is never checked (stop_hook_active), so a turn is held once: after that the turn end's brake tells it. */
 export const SAID_NUDGES = 1;
-/** A line alike the task's open ask is asked once which it is: its answer, or none, stands (ask-alike.ts). */
-export const ALIKE_NUDGES = 1;
-/** How much of the task's ask the `alike` line quotes. */
-const ALIKE_ASK_MAX = 160;
 /** A message of his older than this is not this turn's: its thread is the status question's to ask. */
 const OWED_MS = 6 * 3600_000;
 /** The hook waits five seconds for all its checks: this one gives up well before. */
 const CHECK_MS = 3000;
-/** Send-backs per task and thing, in memory: a restart may send one again, once per process (ask-alike.ts header). */
+/** Send-backs per task and thing, in memory: a restart may send one again, once per process. */
 const nudged = new Map<string, number>();
 /** How many of the reply's last lines the Stop hook's shape holds (providers/stop-unanswered-hook.ts LAST_LINES_AWK). */
 const SHAPE_LINES = 16;
@@ -177,7 +167,6 @@ function turnLinesSoFar(sid: string, win: TurnWindow, file: ThreadsFile, replyIs
 const endOf = (ms: number | undefined) => (ms === undefined ? undefined : new Date(ms).toISOString());
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').trim();
 const period = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
-const quoteAsk = (ask: string) => { const w = ask.replace(/\s+/g, ' ').trim(); return w.slice(0, cutEnd(w, ALIKE_ASK_MAX)); };
 
 /** The attributes a returned decision lacks, as the session writes them. */
 const RETURN_ATTRIBUTES: Record<CardLack, string> = {
@@ -212,8 +201,6 @@ export const CARD_STOP_LINES = {
   /** An answered or done line whose summary would show him nothing new (done-has-result.ts): asked once, never judged on its next line. */
   /** A line's continues or replaces the turn end's write would refuse (thread-requests-said.ts validateSaid): `why` names the thread's numbers, or where the request is now. */
   said: (r: Pick<SaidRefusal, 'thread' | 'what' | 'attr' | 'why'>) => `the line for ${r.thread} names a place for its reply that Walnut cannot take: ${r.attr} (${r.why}). Its line again with ${r.what}="..." naming one that holds, or without ${r.what} for Walnut to place the reply itself.`,
-  /** A decision line alike the task's own open ask, no certain id joining them (ask-alike.ts): it says which, or nothing. */
-  alike: (thread: string, a: AlikeAsk) => `the decision on ${thread} looks like the open "${quoteAsk(a.ask)}" ${a.on ? `on ${a.on}` : 'the task asks'}: if it is that one, its line again with decision="${a.id}"; else write nothing.`,
   nothing: (thread: string, kind: DoneKind) => `the line for ${thread} would put a Done card before him that ${DONE_SAYS[kind]}. If nothing is in for him yet, its line with state="waiting" (a team or something outside has it) or state="working"; ${underNow() ? `if it serves the work of another open thread, ${joinWords(thread)}; if a separate question of it, add under="th-..."` : `if it is the same matter as another open thread, ${joinWords(thread)}`}; if it asks him, its decision line (state="needs" with ask and options); if the result is in, ${replyIsCardNow() ? 'say it in the reply above the same line, with its proof\'s path or link' : 'the same line again with summary="<the result, with its proof\'s path or link>"'}.`,
 } as const;
 export type CardStopKind = keyof typeof CARD_STOP_LINES;
@@ -221,27 +208,19 @@ export type CardStopKind = keyof typeof CARD_STOP_LINES;
 /** The kinds with nothing to write in their place: named beside another thing, never holding a turn by themselves. */
 export const CARD_STOP_NO_HOLD: readonly CardStopKind[] = ['gone', 'unnamed'];
 
-/** The kinds whose answer may be no line at all (`alike`: another decision needs nothing): their reason ends as a call's does. */
-export const CARD_STOP_MAYBE: readonly CardStopKind[] = ['alike'];
-
-/** A thing that asks for no line to write (CARD_STOP_MAYBE): the reason's end says so (cardStopEnd `calls`). */
-export const asksNoLine = (kind: CardStopKind): boolean => CARD_STOP_MAYBE.includes(kind);
-
 /**
  * How every reason ends: the lines and nothing else, since anything else the session adds is a chat
- * message to him. `calls`: how many of the `count` things ask for a call instead of a line.
+ * message to him.
  */
-export function cardStopEnd(count: number, calls = 0): string {
-  if (calls >= count) return 'Do that now and write no words about it: anything you add is shown to him as chat.';
-  if (calls) return 'Write only the lines asked for now, each on a line of its own, do what the rest name, and no other words about them: anything else you add is shown to him as chat.';
+export function cardStopEnd(count: number): string {
   return count === 1
     ? 'Write only this line now, and no other words about it: anything else you add is shown to him as chat.'
     : 'Write only these lines now, each on a line of its own, and no other words about them: anything else you add is shown to him as chat.';
 }
 
 /** The block reason for these things, one plain line each, ending with what to write. Pure. */
-export function cardStopReason(lines: readonly string[], calls = 0): string {
-  const end = cardStopEnd(lines.length, calls);
+export function cardStopReason(lines: readonly string[]): string {
+  const end = cardStopEnd(lines.length);
   return lines.length === 1 ? `Walnut: ${lines[0]} ${end}` : `Walnut, on the card lines of your reply:\n${lines.map((l) => `- ${l}`).join('\n')}\n${end}`;
 }
 
@@ -414,14 +393,6 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
     }
     good.push(c);
   }
-  // A decision line alike the task's own open ask with no certain id joining them: asked once which it is (ask-alike.ts).
-  const openAsk = (await import('./card-decision.js')).openTaskAsk(task.status_report);
-  for (const c of openAsk ? good : []) {
-    if (c.state !== 'needs' || c.merge || c.rides) continue;
-    const a = alikeOpenAsk(file.threads, c, openAsk);
-    const key = a && alikeStopKey(c.thread, a.id);
-    if (a && key && (nudged.get(`${taskId}:${key}`) ?? 0) < ALIKE_NUDGES) things.push({ key, kind: 'alike', thread: c.thread, line: CARD_STOP_LINES.alike(c.thread, a) });
-  }
   // A held line never carries the shape's stand-in for its part: the turn's end has the words, or none.
   holdCards(sid, good.map(({ part: _p, ...c }) => c), asked, nowMs, turn, refusedNeeds, saidOut);
   // threads_reply_is_card: a line may stand anywhere, and the shape holds only the reply's last lines,
@@ -452,7 +423,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   const open = things.filter((x) => (nudged.get(`${taskId}:${x.key}`) ?? 0) < MAX_CARD_NUDGES).slice(0, 8);
   // A line for no open thread, or for no thread at all, has nothing to write in its place: it holds no turn by itself.
   const due = open.some((x) => !CARD_STOP_NO_HOLD.includes(x.kind)) ? open : [];
-  for (const x of due) { nudged.set(`${taskId}:${x.key}`, (nudged.get(`${taskId}:${x.key}`) ?? 0) + 1); if (x.kind === 'alike') noteAlikeSentBack(taskId, x.key); }
+  for (const x of due) { nudged.set(`${taskId}:${x.key}`, (nudged.get(`${taskId}:${x.key}`) ?? 0) + 1); }
   // Only a verdict that goes back now counts as sent; the turn's end tells the rest (past its sends, or nothing held the turn).
   sentAtStop(done, due.flatMap((x) => (x.kind === 'nothing' && x.thread ? [x.thread] : [])));
   // What else goes back now marks nothing said: its hook may time out at the CLI, so the turn's end tells it too
@@ -460,7 +431,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   // A long-running server: forget the oldest names.
   while (nudged.size > 2000) nudged.delete(nudged.keys().next().value as string);
   const waiting = waits.filter((c) => !things.some((x) => x.thread === c.thread)).map(({ part: _p, ...c }) => c);
-  return { reason: due.length ? cardStopReason(due.map((x) => x.line), due.filter((x) => asksNoLine(x.kind)).length) : null, threads: [...new Set(due.flatMap((x) => (x.thread ? [x.thread] : [])))], ...(waiting.length ? { waits: { taskId, cards: waiting, ...(prevEnd ? { prevEndedAt: prevEnd } : {}) } } : {}) };
+  return { reason: due.length ? cardStopReason(due.map((x) => x.line)) : null, threads: [...new Set(due.flatMap((x) => (x.thread ? [x.thread] : [])))], ...(waiting.length ? { waits: { taskId, cards: waiting, ...(prevEnd ? { prevEndedAt: prevEnd } : {}) } } : {}) };
 }
 
 /**

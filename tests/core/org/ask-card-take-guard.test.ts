@@ -10,8 +10,8 @@
  *
  * The rule (card-decision.ts needsThreadOf, the one-decision rule): a card is the report's decision
  * only when it holds the decision's id for certain, or asks the report's own question with its
- * choices word for word, whatever the status shows; a card whose words are only alike joins nothing,
- * and its session is told once (ask-alike.ts tellAlikeCard). The take runs at every door:
+ * choices word for word, whatever the status shows; a card whose words are only alike joins nothing.
+ * The take runs at every door:
  *  - Every way a card that asks is written goes through the one write of a threads file
  *    (threads-store.ts mutateThreads; no other writer: tests/core/org/thread-needs-push-guard.test.ts),
  *    which emits the change event the status sync re-derives the task on; that derive's
@@ -31,7 +31,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-ask-card-
 
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { askNotHisNow, ownCardAsks, placeAsk, reportAskOf, taskAskWords, type TaskAsk } from '../../../src/core/org/thread-report-ask.js'
-import { alikeNeedsThread, needsThreadOf, putUpByTask, reportWords } from '../../../src/core/org/card-decision.js'
+import { needsThreadOf, putUpByTask, reportWords } from '../../../src/core/org/card-decision.js'
 import { emptyThreads, enteredNeeds, fileMessage, openThread, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import type { StatusReport } from '../../../src/core/user-status.js'
 
@@ -90,11 +90,10 @@ describe('a card is judged against the decision as the report asks it', () => {
 
   it('words only alike join nothing: in other words, other buttons, another subject, another crop', () => {
     const words = (r: StatusReport) => taskAskWords({ id: 'ask:1hash', ask: r.ask!, asked: reportAskOf(r)!.asked })
-    // The same decision in other words with the same choices: alike, never joined (it is told once instead).
+    // The same decision in other words with the same choices: alike, never joined.
     const reworded = card({ reply: REWORDED })
     expect(ownCardAsks(TASK, [reworded], report)).toBe(false)
     expect(needsThreadOf([reworded], words(report))).toBeNull()
-    expect(alikeNeedsThread([reworded], reportWords(report, report.ask_id))?.id).toBe('th-sq4card1')
     // The same buttons Yes and No on an unrelated question: another decision, both ways.
     const yesNo = [{ label: 'Yes' }, { label: 'No' }]
     const compost: StatusReport = { state: 'needs', ask: 'Shall I order more compost for the beds?', ask_id: 'ask-compost1', ask_kind: 'single', ask_options: [{ id: 'o1', label: 'Yes' }, { id: 'o2', label: 'No' }], at: T(0) }
@@ -172,9 +171,6 @@ describe('every way a card that asks is written reaches the take', () => {
     const take = keep.indexOf('ownCardAsks(task.id, await read(), task.status_report) && await askNowOnThread(task.id, (t) => putUpByTask(t, task.id))')
     expect(take).toBeGreaterThan(0)
     expect(take).toBeLessThan(keep.indexOf("'status_behind'"))
-    // And a card only alike is told, before the same gate.
-    expect(keep.indexOf('tellOwnCardAlike(')).toBeGreaterThan(take)
-    expect(keep.indexOf('tellOwnCardAlike(')).toBeLessThan(keep.indexOf("'status_behind'"))
   })
 })
 
@@ -193,7 +189,6 @@ const COMPARES: Record<string, Array<{ what: string; re: RegExp }>> = {
     { what: 'a taken ask carried where the card went', re: /needsThreadOf\(there, takenWords\(taken\)\)/ },
   ],
   'src/core/org/card-decision.ts': [
-    { what: 'alikeNeedsThread: alike only when nothing certain joins, by the words it is given', re: /needsThreadOf\(threads, ask\)\) return null;/ },
   ],
 }
 

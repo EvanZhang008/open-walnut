@@ -35,10 +35,10 @@ const NOT_CARD: Readonly<Record<string, string>> = {
 
 /**
  * Words that decide by likeness: a function using one of them and writing an id is judged here. Kept
- * current (review 2026-12-15): lineAlike, asksItsOwnAgain, alikeOpenAsk, alikeNeedsThread and
+ * current (review 2026-12-15): lineAlike, asksItsOwnAgain and
  * cardDecision (its words branch) are likeness; needsThreadOf is not since it matches only an id or the same words exactly.
  */
-const LIKENESS = /\b(sameOwnDecision|sameTaskDecision|sameAsThread|sameDecisionWords|sameAskText|oneDecision|sameThreadDecision|lineAlike|asksItsOwnAgain|alikeOpenAsk|alikeNeedsThread|cardDecision)\(/
+const LIKENESS = /\b(sameOwnDecision|sameTaskDecision|sameAsThread|sameDecisionWords|sameAskText|oneDecision|sameThreadDecision|lineAlike|asksItsOwnAgain|cardDecision)\(/
 const WRITE = /[{,(]\s*(askId|askIdByWords|askOwner)\s*:(?!\s*(string|ThreadAskOwner)\b)|\.(askId|askIdByWords|askOwner)\s*=(?!=)|\b(markThreadDecision|withAskId)\(/
 /** The writes of a card's decision id in one file's source, each with its enclosing declaration. Pure. */
 export function writersIn(rel: string, source: string): Site[] {
@@ -101,7 +101,7 @@ describe('the scanner, on planted writers', () => {
 
   it('a call deciding by likeness that stores the id as certain fails, and the same call with words passes', () => {
     const registry = { ...ASK_ID_WRITERS, 'planted.ts#plantedGive': { how: 'carries' as const, why: 'planted' } }
-    for (const how of ['lineAlike(mem, c)', 'asksItsOwnAgain(t, c)', 'alikeOpenAsk(threads, c, open)', 'sameOwnDecision(a, b)', 'cardDecision(before, c, report).id']) {
+    for (const how of ['lineAlike(mem, c)', 'asksItsOwnAgain(t, c)', 'sameOwnDecision(a, b)', 'cardDecision(before, c, report).id']) {
       const bad = planted(`  if (${how}) await markThreadDecision(task, t.id, id, 'certain');`)
       expect(problems(bad, registry, NOT_CARD).join('\n'), how).toMatch(/decides by likeness and stores the id as certain/)
       const good = planted(`  if (${how}) await markThreadDecision(task, t.id, id, 'words');`)

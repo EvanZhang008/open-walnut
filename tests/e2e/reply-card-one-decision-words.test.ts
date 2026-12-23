@@ -4,9 +4,8 @@
  * FOR_USER_ASK_ID. Since 2026-12-15 (the owner, review askdisp round 1, H2) two places are one
  * decision only by an id or the same words exactly (src/core/org/ask-alike.ts):
  *  - word for word (case and spaces aside), with the same choices: one card, nothing told;
- *  - reworded: stored as said, so both show, and the session is told once (its next message, or the
- *    next status question's row of that card, whichever comes first); once it names the card's id
- *    (FOR_USER_ASK_ID, as the question lists it) one card; while it declares nothing, two, told no more.
+ *  - reworded: stored as said, so both show; once it names the card's id (FOR_USER_ASK_ID, as the
+ *    question lists it) one card.
  * Real turn ends and status questions (tests/helpers/reply-card-flow.ts). Invented garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -17,7 +16,6 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-card-o
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { getTask } from '../../src/core/task-manager.js'
-import { readThreads } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'
 import { ridingLine } from '../../src/core/sessions/status-riding.js'
@@ -64,7 +62,7 @@ describe('a decision a card asks, asked again in the status answer with no id', 
     await vi.waitFor(async () => { expect(ownAsk(await task())).toEqual([]) }, { timeout: 10_000, interval: 200 })
   }, 60_000)
 
-  it('reworded: both show and the session is told once; naming the card\'s id then makes one card', async () => {
+  it('reworded: both show; naming the card\'s id then makes one card', async () => {
     // A subject of its own first: his next messages go there, never onto the card they are about.
     await say('When should the shed be painted?')
     let rows = await cliTakes()
@@ -82,49 +80,20 @@ describe('a decision a card asks, asked again in the status answer with no id', 
     expect((await task()).status_report?.ask).toBe('Which wood should the orchard fence posts be: larch or oak?')
     expect((await waitingOnHim()).some((t) => t.id === fence)).toBe(true)
     await vi.waitFor(async () => { expect(ownAsk(await task())).toHaveLength(1) }, { timeout: 10_000, interval: 200 })
-    // Told once: on its next message, or the card's row of the next question.
-    expect(ridingLine(SID, `alike-answer:${fence}`)).toMatch(/Your report's ask looks like the decision th-[0-9a-f]+'s card asks \("Larch or oak for the orchard fence posts\?"\): if it is that one, its card line with decision="ask-[a-z0-9]+" makes them one, or leave it out of FOR_USER_ASK, the card asks him; if another, nothing\./)
-
-    // The next turn: his next message carries the told line (it came first, so the card's row of the
-    // question says it no more); the question lists the card with its id, and the session names that id.
+    // The next turn: the question lists the card with its id, and the session names that id.
     await say('Thanks, I will think.', shed)
     rows = await cliTakes()
-    expect(rows[0].message).toContain(`- Your report's ask looks like the decision ${fence}'s card asks`)
-    expect(ridingLine(SID, `alike-answer:${fence}`)).toBeUndefined()
     let listed = ''
     flow.statusAnswer = (prompt: string) => {
       listed = /"Larch or oak for the orchard fence posts\?" \((ask-[a-z0-9]+)\)/.exec(prompt)?.[1] ?? ''
       return asking('Which wood should the orchard fence posts be: larch or oak?', 'Larch (recommended) | Oak', `\nFOR_USER_ASK_ID: ${listed}`)
     }
-    const q = await questionAfter(await turnEnds(rows, 'Take your time.'))
+    await questionAfter(await turnEnds(rows, 'Take your time.'))
     expect(listed).toMatch(/^ask-/)
-    expect(q.prompt).not.toContain('Your report\'s ask looks like the decision')
     expect((await task()).status_report?.ask).toBeUndefined()
     await vi.waitFor(async () => {
       expect(ownAsk(await task())).toEqual([])
       expect((await waitingOnHim()).filter((t) => t.id === fence)).toHaveLength(1)
     }, { timeout: 10_000, interval: 200 })
-  }, 90_000)
-
-  it('reworded and never declared: two stay, and it is told no second time', async () => {
-    await say('Rubber or clay liner for the pond? Put it to me as a decision.')
-    let rows = await cliTakes()
-    const pond = await cardOf(rows[0])
-    const OWN = 'Which liner should the pond get: rubber or clay?'
-    flow.statusAnswer = asking(OWN, 'Rubber (recommended) | Clay')
-    await questionAfter(await turnEnds(rows, `Rubber is cheaper.\n\n${line(pond, 'Rubber or clay liner for the pond?', 'Rubber (recommended); Clay')}`))
-    expect(ridingLine(SID, `alike-answer:${pond}`)).toBeTruthy()
-    // The session's next message takes the told line; it says the same again with no id.
-    await say('Hmm.', shed)
-    rows = await cliTakes()
-    flow.statusAnswer = asking(OWN, 'Rubber (recommended) | Clay')
-    await questionAfter(await turnEnds(rows, 'Noted.'))
-    expect((await task()).status_report?.ask).toBe(OWN)
-    expect(ridingLine(SID, `alike-answer:${pond}`)).toBeUndefined()
-    await vi.waitFor(async () => {
-      expect(ownAsk(await task())).toHaveLength(1)
-      expect((await waitingOnHim()).some((t) => t.id === pond)).toBe(true)
-    }, { timeout: 10_000, interval: 200 })
-    expect((await readThreads(taskId)).threads.filter((t) => t.reportAsk).length).toBeLessThanOrEqual(1)
   }, 90_000)
 })

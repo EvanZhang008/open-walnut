@@ -11,13 +11,12 @@
  *
  * The one-decision rule (card-decision.ts needsThreadOf): a card is the report's decision only when
  * it holds the decision's id for certain or asks the same question with the same choices word for
- * word; a card whose words are only alike joins nothing, and the session is told once how to make the
- * two one (ask-alike.ts). Held here through the real routes (only the Claude CLI faked):
+ * word; a card whose words are only alike joins nothing. Held here through the real routes (only the Claude CLI faked):
  *   a. the task's own card asks the report's question and choices word for word (thread_create and
  *      thread_update into needs): one place, the card;
  *   b. the same with a question longer than the status's summary: one place, the card;
- *   c. a card asking it in other words with the same choices: two places until the session says it
- *      is that decision; it is told once, naming the card line that joins them, which makes one;
+ *   c. a card asking it in other words with the same choices: two places until the session's card
+ *      line names the task's decision id, which makes one;
  *   d. a card about another subject with the same buttons: never joined;
  *   and only the task's own session's card takes it; a restart between the write and the take
  *   leaves it to the next derive.
@@ -45,7 +44,6 @@ import { replyTagNow, setReplyTag } from '../../src/core/org/reply-card-switch.j
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { openThread, type OrgThread, type ThreadWriter } from '../../src/core/org/threads-model.js'
 import { askNowOnThread, askOnNeedsThread, declareTaskDecision, keepAskOnThread } from '../../src/core/org/thread-report-ask.js'
-import { pendingRiding } from '../../src/core/sessions/status-riding.js'
 import type { Task } from '../../src/core/types.js'
 
 let base = ''
@@ -242,7 +240,7 @@ describe("a card that asks the task's own decision while the status reads it as 
     await expectCardAlone(id, request, card, askId, 'long question')
   })
 
-  it('c. in other words with the same choices: alike, joins nothing, the session is told once how to make it one, and that call makes it one', async () => {
+  it('c. in other words with the same choices: joins nothing, and the card line naming the task\'s id makes it one', async () => {
     const sid = 'standing-take-4'
     const id = await taskWithSession('Squash beds 4', sid)
     const { request, askId } = await standingQuestion('4', id, sid, 'squash')
@@ -250,16 +248,10 @@ describe("a card that asks the task's own decision while the status reads it as 
     await expectNotJoined(id, card, askId, question('4', 'squash'), 'reworded')
     // Two places he sees until the session says it is that decision: the card and his request card.
     expect(await waiting(id)).toEqual([card, request].sort())
-    // Told once, on the session's next message, naming the card line that joins them.
-    await vi.waitFor(() => expect(pendingRiding(sid)?.text ?? '').toContain(`decision="${askId}"`), { timeout: 5000 })
-    const told = pendingRiding(sid)?.text ?? ''
-    expect(told, told).toContain(card)
-    expect(told, told).toContain(`decision="${askId}"`)
-    expect(told.split(`decision="${askId}"`).length - 1, 'told once').toBe(1)
     await deriveSettled(id)
     await takeRan(id)
-    expect((pendingRiding(sid)?.text ?? '').split(`decision="${askId}"`).length - 1, 'still told once after more derives').toBe(1)
-    // The call it names: the card line again with decision="<the task's id>" (declareTaskDecision).
+    expect(await waiting(id)).toEqual([card, request].sort())
+    // The card line again with decision="<the task's id>" (declareTaskDecision).
     expect(await declareTaskDecision(id, { thread: card, ask: reworded('4', 'squash'), options: BEDS, decisionId: askId })).toBe(true)
     await expectCardAlone(id, request, card, askId, 'after the declared line')
   })
@@ -271,12 +263,8 @@ describe("a card that asks the task's own decision while the status reads it as 
     const card = await WAYS['thread_create into needs'](id, sid, '5', 'squash', otherSubject('5'))
     await expectNotJoined(id, card, askId, question('5', 'squash'), 'other subject')
     expect(await waiting(id)).toEqual([card, request].sort())
-    // The words look alike (ask-decision.ts sameOwnDecision: the same choices, a shared subject), so
-    // the session is told once; the line only asks ("if another, nothing"), so the two stay two.
-    await vi.waitFor(() => expect(pendingRiding(sid)?.text ?? '').toContain(`decision="${askId}"`), { timeout: 5000 })
-    const told = pendingRiding(sid)?.text ?? ''
-    expect(told, told).toContain(card)
-    expect(told, told).toContain('if another, nothing')
+    await deriveSettled(id)
+    await takeRan(id)
     await expectNotJoined(id, card, askId, question('5', 'squash'), 'other subject, after more derives')
   })
 

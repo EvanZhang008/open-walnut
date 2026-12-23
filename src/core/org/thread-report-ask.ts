@@ -36,8 +36,8 @@ import type { Task } from '../types.js';
 import { openNotWaiting, snoozedNow, type ThreadHeldAsk } from './thread-view.js';
 import type { OrgThread, ThreadReportAsk, ThreadsFile } from './threads-model.js';
 import { isDecisionId, readDeclared, sameOwnDecision, stampSaidDecision, type DecisionWords } from '../ask-decision.js';
-import { declaresTaskDecision, sameDecisionExactly, tellAlikeCard, threadWords, type DecisionLine } from './ask-alike.js';
-import { alikeNeedsThread, asksHim, asksOwn, needsThreadOf, openTaskAsk, putUpByTask, reportWords } from './card-decision.js';
+import { declaresTaskDecision, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
+import { asksHim, asksOwn, needsThreadOf, openTaskAsk, putUpByTask, reportWords } from './card-decision.js';
 import { ownItemOf } from '../action-needed.js';
 import { answerContextOf, answerFor, answersOf } from '../same-ask.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
@@ -452,8 +452,6 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
     // holds the same rule for every door, on the task as it is at the write).
     const join = !!reported && !askNotHisNow(task, task.status_report);
     if (join && ownCardAsks(task.id, await read(), task.status_report) && await askNowOnThread(task.id, (t) => putUpByTask(t, task.id))) return true;
-    // A card of its own only alike it joins nothing; the session is told once how to make the two one.
-    if (join && task.session_id) tellOwnCardAlike(task.id, task.session_id, await read(), task.status_report);
     if (ask === undefined) { if (now) askNotPlaced(task.id, 'status_behind'); return false; }
     // One a thread in needs already carries keeps no place (needsThreadOf): it clears like none.
     const carried = ask ? needsThreadOf(await read(), taskAskWords(ask)) : null;
@@ -527,8 +525,7 @@ export async function askOnNeedsThread(taskId: string, report: StatusReport): Pr
     const threads = (await readThreads(taskId)).threads;
     const words = reportWords(report, declared.id);
     const held = needsThreadOf(threads, words);
-    // Said in other words with no id: stored as said (both show); the session is told once only after
-    // the answer is stored (ask-alike.ts tellAlikeAfterAnswer), never about one kept out.
+    // Said in other words with no id: stored as said, and both show.
     if (!held) return report;
     log.session.info('status answer: its ask is the decision a thread already carries, kept there only', { taskId, threadId: held.id });
     // Remembered as stamped against the report before it (as the caller stamps it), so it is asked
@@ -605,18 +602,6 @@ export async function askNowOnThread(taskId: string, only?: (t: OrgThread) => bo
  */
 export function ownCardAsks(taskId: string, threads: readonly OrgThread[], report: StatusReport | null | undefined): boolean {
   return asksOwn(report) && !!needsThreadOf(threads.filter((t) => putUpByTask(t, taskId)), reportWords(report, report.ask_id));
-}
-
-/**
- * A card the task's own session put in needs whose words are only alike the decision its report asks
- * (card-decision.ts alikeNeedsThread) joins nothing: the session is told once, on its next message,
- * that its card line with decision="<the report's id>" makes them one (ask-alike.ts tellAlikeCard).
- * Never throws, never waits.
- */
-function tellOwnCardAlike(taskId: string, sessionId: string, threads: readonly OrgThread[], report: StatusReport | null | undefined): void {
-  if (!asksOwn(report) || !isDecisionId(report.ask_id)) return;
-  const alike = alikeNeedsThread(threads.filter((t) => putUpByTask(t, taskId)), reportWords(report, report.ask_id));
-  if (alike) void tellAlikeCard(taskId, sessionId, alike, report.ask_id).catch(() => {});
 }
 
 /** Why a task that asks has no report ask to place (keepAskOnThread): a close's hold, another task's decision, or none. */

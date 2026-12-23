@@ -17,8 +17,8 @@
  *
  * Since 2026-12-15 two places are one decision only by an id (ask-id-words.ts holdsDecisionId), never
  * by likeness of words: a status answer asking again a decision a card asks names the card's id
- * (FOR_USER_ASK_ID, as the question lists it); a line alike the task's open ask is sent back once by
- * the Stop check (ask-alike.ts), and its answer naming the ask's id (decision="ask-...") makes them one.
+ * (FOR_USER_ASK_ID, as the question lists it); a line in other words than the task's open ask
+ * joins nothing: both show until a line naming the ask's id (decision="ask-...") makes them one.
  * Until the session says so, both show: the gardening case (the apple trees and the hedge, both Monday
  * or Tuesday) stays two. The original premise of cases 1 and 2 (no id written) is
  * tests/e2e/reply-card-one-decision-words.test.ts.
@@ -36,10 +36,7 @@ import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
-import { cardOf, cliTakes, flow, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, stopHookContinues, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
-import { CARD_STOP_LINES, cardStopReason } from '../../src/core/org/reply-card-stop.js'
-import { keepAskOnThread } from '../../src/core/org/thread-report-ask.js'
-import { pendingRiding } from '../../src/core/sessions/status-riding.js'
+import { cardOf, cliTakes, flow, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
 import { holdsDecisionId } from '../../src/core/org/ask-id-words.js'
 import { HELD_BY_THREAD } from '../../src/core/org/thread-holds.js'
 import { choiceOptions, withAfterPick } from '../helpers/choice-card.js'
@@ -175,7 +172,7 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     }, { timeout: 10_000, interval: 200 })
   }, 40_000)
 
-  it('the status ask first, a later line for the same decision in other words: sent back once, and its line naming the ask\'s id moves the ask to the line\'s thread at the turn\'s end, before any status answer', async () => {
+  it('the status ask first, a later line for the same decision in other words: both show, and its line naming the ask\'s id moves the ask to the line\'s thread at the turn\'s end, before any status answer', async () => {
     // He settles the soil; the task asks nothing of its own again.
     await say('40 bags.', compost)
     let rows = await cliTakes()
@@ -206,19 +203,13 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     const reply = `Not yet.\n\n<walnut-card thread="${compost}" state="answered" summary="A cubic metre with a lid; not warm yet."/>\n${fenceLine()}`
     const askId = (await task()).status_report?.ask_id
     expect(askId).toMatch(/^ask-/)
-    // The Stop check: the line's words are alike the task's open ask and no id joins them, so the turn goes back once, asking which.
-    const held = await stopHook(reply)
-    expect(held.decision).toBe('block')
-    expect(held.reason).toBe(cardStopReason([CARD_STOP_LINES.alike(fence, { id: askId!, ask: 'Larch or oak for the orchard fence posts?' })], 1))
+    // The Stop check sends nothing back for likeness of words (the owner, 2026-12-23): the reply is let through.
+    expect((await stopHook(reply)).decision).toBeUndefined()
     // Until it says, both show: the line is up on its card, and the task still asks its own.
     expect(of((await readThreads(taskId)).threads, fence)).toMatchObject({ state: 'needs', ask: 'Which wood for the orchard fence posts: larch or oak?' })
     expect((await task()).status_report?.ask).toBe('Larch or oak for the orchard fence posts?')
-    // Once: the same reply at a stop again goes on.
-    expect((await stopHook(reply)).decision).toBeUndefined()
-    // The session says it is that one, with that line alone as the turn's next message (the hook asks nothing on a stop it caused).
     await streamMessage(reply, rows)
-    await stopHookContinues(held.reason!)
-    // Its answer names the ask's id (decision="same" alone is thread-return.ts's: this card's own decision again, H1).
+    // The session names the ask's id (decision="same" alone is thread-return.ts's: this card's own decision again, H1).
     await streamMessage(fenceLine(` decision="${askId}"`))
     endedAt = await resultEnds(rows, fenceLine(` decision="${askId}"`))
     const q = await questionAfter(endedAt)
@@ -260,7 +251,7 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     expect(held[0]).not.toBe(pond)
   }, 40_000)
 
-  it('the gardening case: the task asks about the apple trees, a card line about the hedge, both Monday or Tuesday: sent back once; with no answer both are counted, both cards show, and the task still asks', async () => {
+  it('the gardening case: the task asks about the apple trees, a card line about the hedge, both Monday or Tuesday: both are counted, both cards show, and the task still asks', async () => {
     const APPLES = 'Which day should the apple trees be pruned?'
     // After the switch-off case: on again; the apple trees are the task's next ask.
     await setTag(true, SWITCHES)
@@ -279,11 +270,6 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     const hedge = await cardOf(rows[0])
     expect(hedge).not.toBe(apples)
     const reply = `The hedge can go the same week.\n\n<walnut-card thread="${hedge}" state="needs" title="Hedge trim" ask="Which day should the hedge be trimmed?" summary="${withAfterPick('Both days are dry; Monday leaves Tuesday for clearing.')}" options="Monday (recommended); Tuesday" kind="spending" why="a hired trimmer costs twice the budget on Tuesday"/>`
-    const askedBefore = flow.asked.length
-    const held = await stopHook(reply)
-    expect(held.decision).toBe('block')
-    expect(held.reason).toBe(cardStopReason([CARD_STOP_LINES.alike(hedge, { id: appleId, ask: APPLES, on: apples })], 1))
-    // The session writes nothing more: the hook's next stop goes on, and the turn ends on its reply.
     expect((await stopHook(reply)).decision).toBeUndefined()
     endedAt = await turnEnds(rows, reply)
     await questionAfter(endedAt)
@@ -305,16 +291,5 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     const t = await task()
     expect(ownAsk(t).map((i) => i.id)).toEqual([appleId])
     expect((await waitingOnHim()).filter((c) => !ownAsk(t).some((i) => HELD_BY_THREAD.ask!(i, c))).map((c) => c.id)).toContain(hedge)
-
-    // Asked once which decision the hedge card is (review 2026-12-16): the Stop check's send-back is
-    // the only one that reaches the session. The alike reminder the derive after the card's write would
-    // ride (thread-report-ask.ts tellOwnCardAlike, the one a stored answer would ride too, ask-alike.ts
-    // alikeRide) counts that send-back as its tell (ask-alike.ts noteAlikeSentBack), whether the
-    // derive runs before or after the turn's take-back (status-thread-asked.ts forgetRefusedRows): it
-    // is on no status question's row and rides no message.
-    await keepAskOnThread(await task())
-    const heard = [...flow.asked.slice(askedBefore).map((q) => q.prompt), pendingRiding(SID)?.text ?? ''].join('\n')
-    expect(heard).not.toContain(`its card line with decision="${appleId}" makes them one`)
-    expect(heard).not.toContain(`Your report's ask looks like the decision ${hedge}'s card asks`)
   }, 90_000)
 })

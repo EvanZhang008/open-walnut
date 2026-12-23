@@ -18,7 +18,7 @@ import { askWaitsOn, splitDecision, wantsChoices } from '../../../src/core/org/t
 import { releaseHeldAsks } from '../../../src/core/org/thread-held-ask-release.js'
 import { owedQuestions, owedRefusal } from '../../../src/core/org/thread-owed.js'
 import { waitsOnHisDecision } from '../../../src/core/org/thread-one-matter.js'
-import { alikeNeedsThread, askedOnThreads, asideOnThreads, needsThreadOf } from '../../../src/core/org/card-decision.js'
+import { askedOnThreads, asideOnThreads, needsThreadOf } from '../../../src/core/org/card-decision.js'
 import { ackOutcome } from '../../../src/core/org/thread-ack-outcome.js'
 import { closeReplaced, otherAsksRefusal, ownNeedsThreads } from '../../../src/core/org/thread-supersede.js'
 import { namedVerdict } from '../../../src/core/org/thread-named-verdict.js'
@@ -220,9 +220,8 @@ describe('threads_answer_before_ask on', () => {
       const { file, id } = asked()
       const f = write(file, id, { ...againPatch, ask: 'Raised bed or planting straight in the ground for the tomatoes?', reply: `${againPatch.reply} Once you pick, I order the boards or dig the bed.`, options: [{ label: 'Raised bed' }, { label: 'In the ground' }] }, at(18, 37))
       expect(needsThreadOf(f.threads, { ask: 'Raised bed or planting straight in the ground, for the tomatoes?', options: ['Raised bed', 'In the ground'] })?.id).toBe(id)
-      // Reworded only, or another matter with the same choices: never taken for it (its session is told once).
+      // Reworded only, or another matter with the same choices: never taken for it.
       expect(needsThreadOf(f.threads, { ask: 'Where should the beans go?', options: ['Raised bed', 'In the ground'] })).toBeNull()
-      expect(alikeNeedsThread(f.threads, { ask: 'Pick where the tomatoes go: in a raised bed, or planted straight in the ground?', options: ['Raised bed', 'In the ground'] })?.id).toBe(id)
       expect(needsThreadOf(f.threads, { ask: 'Buy the bigger water tank this month?' })).toBeNull()
       // The turn-end status question names it as set aside, never as one that asks him.
       expect(asideOnThreads({ threads_on: true }, f.threads)).toMatchObject([{ thread: id }])

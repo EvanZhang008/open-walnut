@@ -23,14 +23,13 @@
  * decisions one (2026-12-15: "Which day should the apple trees be pruned?" asked by the task and
  * "Which day should the hedge be trimmed?" by a card line, both Monday or Tuesday, read as one and
  * Needs you counted one). A session that asks again a decision a card holds names the card's id (the
- * status question lists it, askedOnThreads), and the two are one; one that does not is told once
- * (ask-alike.ts). A miss shows a decision twice; a guess hid one. A teammate's fold reads the certain
+ * status question lists it, askedOnThreads), and the two are one. A miss shows a decision twice; a guess hid one. A teammate's fold reads the certain
  * id (thread-held-decision.ts, through threadDecisionsOf). Pure.
  */
 import type { StatusReport } from '../user-status.js';
 import type { Task } from '../types.js';
 import type { OrgThread } from './threads-model.js';
-import { ASK_MEMORY_MS, isDecisionId, memoryOf, mintAskId, oneDecision, sameOwnDecision, type AskMemory, type DecisionWords } from '../ask-decision.js';
+import { ASK_MEMORY_MS, isDecisionId, memoryOf, mintAskId, oneDecision, type AskMemory, type DecisionWords } from '../ask-decision.js';
 import { asItAsks, asksHim, asksItsOwnAgain, declaresTaskDecision, lineAlike, lineExactly, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
 import { askThreadsServed } from './ask-threads.js';
@@ -76,17 +75,6 @@ export function needsThreadOf(threads: readonly OrgThread[], ask: DecisionWords 
 }
 
 /**
- * The open needs card whose decision the ask looks like with nothing certain joining them (ask-alike.ts),
- * or null; never one an agent put aside, which carries no decision (needsThreadOf). Pure.
- */
-export function alikeNeedsThread(threads: readonly OrgThread[], ask: DecisionWords): OrgThread | null {
-  if (!replyTagNow() || !ask.ask?.trim() || needsThreadOf(threads, ask)) return null;
-  const now = Date.now();
-  return threads.find((t) => asksHim(t) && !asideNotByHim(t, now) && !!threadAskText(t)?.trim() && sameOwnDecision(threadWords(t), ask))
-    ?? threads.find((t) => !!t.askAfterAnswer && !t.closed && !t.movedTo && sameOwnDecision(heldWords(t), ask)) ?? null;
-}
-
-/**
  * The decision id a card line's needs write gives its thread (reply-card-decision.ts applyNeedsCard): the
  * task's own decision when the line asks it (its report's ask, or one it stopped asking within
  * ASK_MEMORY_MS), else the one the thread already waits on him for when the line asks that again,
@@ -100,7 +88,7 @@ export function cardDecisionId(
 
 /**
  * cardDecisionId with how it was given (ask-id-words.ts): the task's id for certain when the line names
- * it (decision="ask-...", ask-alike.ts declaresTaskDecision: the Stop check asks it once) or asks it word
+ * it (decision="ask-...", ask-alike.ts declaresTaskDecision) or asks it word
  * for word (sameDecisionExactly); the card's own id for certain when it asks its own decision again;
  * the task's id by likeness of words (no certain match anywhere: two show); the card's own as it was
  * given; or minted. decision="same" alone is thread-return.ts's (this card's own decision again) and
@@ -114,7 +102,6 @@ export function cardDecision(
   const mem = own ?? last;
   if (own && declaresTaskDecision(card, own)) return { id: own.id, how: 'certain' };
   if (mem && isDecisionId(mem.id) && lineExactly(mem, card)) return { id: mem.id, how: 'certain' };
-  // The same test the Stop check's brake skips a line by (ask-alike.ts alikeOpenAsk).
   const again = before && isDecisionId(before.askId) && asksItsOwnAgain(before, card) ? before.askId : undefined;
   // A card asking its own decision again keeps it when it holds it for certain: likeness never takes it away.
   if (again && before && !askIdByWords(before)) return { id: again, how: 'certain' };
