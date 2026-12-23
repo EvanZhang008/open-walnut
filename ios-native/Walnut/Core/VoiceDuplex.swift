@@ -256,9 +256,11 @@ final class VoiceDuplex {
 /// When the sound the microphone hears over the voice is the person. With the phone's own
 /// voice taken out, what is left of it is quiet and steady; the person close to the phone
 /// is louder, and keeps going. So: louder than the usual level heard while the voice plays
-/// by `marginDB`, never below `minDB`, held for `holdSeconds`, so a clatter or a word's
-/// echo does not stop it. The usual level follows only the quieter readings, so the
-/// person's own voice does not raise it.
+/// by `marginDB`, never below `minDB`, for `holdSeconds`, so a clatter or a word's
+/// echo does not stop it. A gap between two syllables (`dipSeconds`) pauses that count and does
+/// not start it again: with every reading asked to be loud, one that fell in a gap let a whole
+/// sentence go by, more often the softer he spoke and the busier the phone. The usual level
+/// follows only the quieter readings, so the person's own voice does not raise it.
 ///
 /// Someone who talks as the voice begins must not pass for that usual level either (nothing
 /// they said then stopped the voice, and none of it was recorded). So the room is listened to
@@ -268,6 +270,8 @@ struct BargeIn {
     var minDB: Float = -38
     var marginDB: Float = 12
     var holdSeconds: TimeInterval = 0.25
+    /// The longest a quiet reading may come after a loud one and not start the count again.
+    var dipSeconds: TimeInterval = 0.15
     /// The start of each stretch of the voice only learns what is usual (the echo canceller
     /// settles, a loud room is measured): nothing new cuts in then.
     var calibrateSeconds: TimeInterval = 0.3
@@ -280,7 +284,10 @@ struct BargeIn {
     private(set) var roomDB: Float?
     private var soundingSince: Date?
     private(set) var loudestDB: Float = -160
-    private var loudSince: Date?
+    /// How long it was loud, dips left out, and the last loud reading.
+    private var loudFor: TimeInterval = 0
+    private var loudUntil: Date?
+    private var lastWasLoud = false
     private var wasPlaying = false
     /// The stretch of talking heard last: from its first loud reading to its last.
     private var talkFrom: Date?
@@ -315,7 +322,7 @@ struct BargeIn {
             // Talking already when it began: goes on being the person. A single loud reading
             // is not: the voice's own first echo would go on from it.
             if talkingSeconds(at: now) != nil, reading >= roomThresholdDB { return held(reading, over: roomThresholdDB, at: now) }
-            loudSince = nil
+            forgetLoud()
             let cap = max(usualCapDB, roomDB ?? usualCapDB)
             usualDB = min(usualDB.map { $0 + (reading - $0) * 0.3 } ?? reading, cap)
             return false
@@ -331,23 +338,34 @@ struct BargeIn {
         return now.timeIntervalSince(talkFrom)
     }
 
-    /// `reading` was over `threshold` for `holdSeconds`, once per stretch.
+    /// `reading` made it `holdSeconds` over `threshold`, once per stretch.
     private mutating func held(_ reading: Float, over threshold: Float, at now: Date) -> Bool {
         guard reading >= threshold else {
-            loudSince = nil
+            lastWasLoud = false
+            // Asked of the quiet readings only: with a late one the next loud reading is further off
+            // than the gap it closes.
+            if let loudUntil, now.timeIntervalSince(loudUntil) > dipSeconds { forgetLoud() }
             return false
         }
         if talkFrom == nil || talkUntil.map({ now.timeIntervalSince($0) > gapSeconds }) == true {
+            if !lastWasLoud { forgetLoud() }
             talkFrom = now
             talkHeld = false
         }
         talkUntil = now
-        let loud = loudSince ?? now
-        loudSince = loud
-        guard now.timeIntervalSince(loud) >= holdSeconds else { return false }
-        loudSince = nil
+        if lastWasLoud, let loudUntil { loudFor += now.timeIntervalSince(loudUntil) }
+        loudUntil = now
+        lastWasLoud = true
+        guard loudFor >= holdSeconds else { return false }
+        forgetLoud()
         talkHeld = true
         return true
+    }
+
+    private mutating func forgetLoud() {
+        loudFor = 0
+        loudUntil = nil
+        lastWasLoud = false
     }
 
     private mutating func noteRoom(_ reading: Float) {

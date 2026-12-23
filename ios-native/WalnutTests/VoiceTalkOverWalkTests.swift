@@ -274,10 +274,14 @@ final class VoiceTalkOverWalkTests: XCTestCase {
     func testAShortSoundTheReadingsMissHasTheWholeTakeHeard() async {
         for _ in 0..<4 {
             let w = await walk()
-            w.hears = { _ in "without the short sound" }
-            await say(SilentRoom.words(seconds: 1.5) + Self.silence(0.7) + SilentRoom.words(seconds: 0.04, db: -50.5), w)
+            // The words are how many seconds of the take they came from: a reading that falls on the
+            // sound has the pause heard again with it, which is right too.
+            w.hears = { String(format: "%.2f", $0) }
+            await say(SilentRoom.words(seconds: 1.5) + Self.silence(0.85) + SilentRoom.words(seconds: 0.04, db: -50.5), w)
             XCTAssertFalse(w.heardAhead.isEmpty, "nothing was heard ahead: this proves nothing")
-            XCTAssertEqual(w.acked.map(\.words), ["look at the deploy"], "sent without the short sound")
+            let words = w.acked.first?.words ?? ""
+            // 0.8 s of breath, 1.5 of words, 0.85 still, then the sound.
+            XCTAssertTrue(words == "look at the deploy" || (Double(words) ?? 0) >= 3.19, "sent without the short sound: \(words)")
             w.end()
         }
     }
@@ -308,8 +312,10 @@ final class VoiceTalkOverWalkTests: XCTestCase {
         let w = await walk()
         defer { w.end() }
         w.hears = { _ in nil }
+        // Said over the acknowledgement once it is under way: words as loud as this in its first
+        // 0.3 s pass for its echo (`BargeIn.calibrateSeconds`).
+        w.room.talksOver = (0.9, SilentRoom.words(seconds: 1.5))
         await toTheAcknowledgement(w)
-        w.room.talk(SilentRoom.words(seconds: 1.5))
         await waitUntil("his next words sent") { w.acked.count == 2 }
         XCTAssertEqual(w.heardAhead.count, 1)
         XCTAssertEqual(w.takes.count, 2, "every take is heard whole")

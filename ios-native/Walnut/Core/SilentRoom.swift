@@ -14,6 +14,7 @@ import AVFoundation
 @MainActor
 final class SilentRoom: DuplexStandIn {
     nonisolated static let rate = 48_000.0
+    nonisolated static let piece = 1_024
     /// The voice, a steady tone unlike the person's.
     nonisolated static let voiceHz = 880.0
     nonisolated static let voiceDB: Float = -12
@@ -39,6 +40,9 @@ final class SilentRoom: DuplexStandIn {
 
     private var person: [Float] = []
     private var at = 0
+    /// The voice on the room's own clock (`now`), which a held-up run slows down.
+    private var heardFrom: Date?
+    private var heardUntil: Date?
     private var pump: Task<Void, Never>?
     private var writing = false
     private(set) var now = Date()
@@ -63,18 +67,20 @@ final class SilentRoom: DuplexStandIn {
         pump?.cancel()
         pump = Task { @MainActor [weak self, weak engine] in
             var last = Date()
+            // Whole pieces only, as a microphone gives them: the level of a piece a few samples
+            // long says nothing.
+            var frames = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(10))
                 guard !Task.isCancelled, let self, let engine, engine.isRunning else { return }
                 let now = Date()
                 // A held-up run slows the room down, never skips what was said.
-                var frames = Int(min(now.timeIntervalSince(last), 0.1) * Self.rate)
-                self.now += Double(frames) / Self.rate
+                frames += Int(min(now.timeIntervalSince(last), 0.1) * Self.rate)
                 last = now
-                while frames > 0 {
-                    let count = min(frames, 1_024)
-                    guard self.step(engine, count, into: input) else { return }
-                    frames -= count
+                while frames >= Self.piece {
+                    self.now += Double(Self.piece) / Self.rate
+                    guard self.step(engine, Self.piece, into: input) else { return }
+                    frames -= Self.piece
                 }
             }
         }
@@ -137,12 +143,14 @@ final class SilentRoom: DuplexStandIn {
 
     private func noteVoice(_ sounds: Bool, at now: Date) {
         guard sounds else { return }
-        if voiceUntil.map({ now.timeIntervalSince($0) > 0.3 }) ?? true {
+        if heardUntil.map({ self.now.timeIntervalSince($0) > 0.3 }) ?? true {
             voiceFrom = now
+            heardFrom = self.now
             voices += 1
         }
         voiceUntil = now
-        if let over = talksOver, let from = voiceFrom, now.timeIntervalSince(from) >= over.after {
+        heardUntil = self.now
+        if let over = talksOver, let from = heardFrom, self.now.timeIntervalSince(from) >= over.after {
             talksOver = nil
             talk(over.sound)
         }

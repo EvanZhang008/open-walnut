@@ -37,6 +37,40 @@ final class VoiceDuplexTests: XCTestCase {
         XCTAssertFalse(feed(&b, -15, at: 1.3), "the hold starts again after a quiet reading")
     }
 
+    /// A reading that falls between two syllables once started the count again: at a normal
+    /// rhythm nothing he said stopped the voice.
+    func testTheGapsBetweenSyllablesDoNotKeepThemFromCuttingIn() {
+        // Readings that come late on a busy phone too.
+        for (loud, quiet, tick) in [(4, 1, 0.05), (3, 1, 0.08), (3, 1, 0.1), (2, 1, 0.08), (4, 2, 0.055)] {
+            var b = BargeIn()
+            for i in 0..<20 { _ = feed(&b, -55, at: Double(i) * 0.05) }
+            let firedAt = (0..<40).first { feed(&b, $0 % (loud + quiet) < loud ? -25 : -50, at: 1 + Double($0) * tick) }
+            XCTAssertLessThan(Double(firedAt ?? 99) * tick, 0.9, "\(loud) loud, \(quiet) quiet, every \(tick) s")
+        }
+    }
+
+    /// Short sounds with real quiet between them are not one stretch of talking.
+    func testPairsOfKnocksOverTheVoiceAreNoTalk() {
+        var b = BargeIn()
+        for i in 0..<20 { _ = feed(&b, -55, at: Double(i) * 0.05) }
+        for i in 0..<60 { XCTAssertFalse(feed(&b, i % 6 < 2 ? -15 : -55, at: 1 + Double(i) * 0.05), "reading \(i)") }
+    }
+
+    /// A sound that ended just before the voice is not the start of its first echo's count.
+    func testASoundBeforeTheVoiceIsNotCountedWithItsEcho() {
+        var b = BargeIn()
+        for i in 0..<40 { _ = feed(&b, i >= 36 ? -30 : -60, at: Double(i) * 0.05, playing: false) }
+        var fired = 0
+        for i in 0..<9 where feed(&b, i < 6 ? -60 : -15, at: 2 + Double(i) * 0.05) { fired += 1 }
+        XCTAssertEqual(fired, 0, "0.15 s of talk before the voice and 0.1 s over it are not 0.25 s of it")
+    }
+
+    func testQuickKnocksOverTheVoiceAreNoTalk() {
+        var b = BargeIn()
+        for i in 0..<20 { _ = feed(&b, -55, at: Double(i) * 0.05) }
+        for i in 0..<40 { XCTAssertFalse(feed(&b, i % 2 == 0 ? -15 : -55, at: 1 + Double(i) * 0.05), "knock \(i / 2)") }
+    }
+
     func testTheUsualLevelDoesNotClimbWithTheirVoice() {
         var b = BargeIn()
         for i in 0..<20 { _ = feed(&b, -55, at: Double(i) * 0.05) }
