@@ -78,5 +78,6 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     await expect(notice).toHaveCount(0)
     await expect(top).toHaveAttribute('data-thread-id', NEXT)
     await expect(top).toHaveAttribute('data-count', '1')
+    await expect.poll(async () => { const l = await left(); return l.left < 12 && l.scroll <= l.client + 1 ? 'filled' : JSON.stringify(l) }).toBe('filled')
   })
 }

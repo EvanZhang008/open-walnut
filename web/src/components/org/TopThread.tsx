@@ -232,7 +232,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, undel
         <TopThreadRow t={t} pager={pager} counts={n - i - 1 > 0 ? counts : null}
           fit={`${i}/${n}/${elsewhereWords ?? ''}`} {...(elsewhereWords !== null ? { elsewhere: elsewhereKey } : {})}
           {...(said ? { note: { key: onward, word: note.word, refused: !!note.refused } } : {})} onShowAll={showAll} open={popoverOpen} onOpen={setPopoverOpen}
-          card={<>{notDelivered}<ul className="org-thread-list top-row-float-list" {...COVER_LIST_PROPS} data-testid="top-thread-float-list">{card(true)}</ul></>} />
+          card={<>{/* Always there, so the card is fitted again when the notice comes or goes (land-on-decision.ts watches it). */}<div>{notDelivered}</div><ul className="org-thread-list top-row-float-list" {...COVER_LIST_PROPS} data-testid="top-thread-float-list">{card(true)}</ul></>} />
       </div>
     );
   }
