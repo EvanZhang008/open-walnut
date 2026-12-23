@@ -72,32 +72,32 @@ describe('threads_answer_before_ask on', () => {
     expect(owedRefusal(t, 'closed')?.message).toContain('waits on his decision')
   })
 
-  it('the decision asked again is accepted and set aside, before and after his question has its answer, and time never brings it back', () => {
+  it('the decision asked again before his question has its answer is accepted and set aside, time never brings it back, and with his answer it is before him', () => {
     const { file, id, msg } = asked()
     let f = write(file, id, againPatch, at(18, 37, 29))
     expect(get(f, id)).toMatchObject({ state: 'working', title: 'Send the planting drafts for review (four left)?' })
     expect(get(f, id).options).toBeUndefined()
     expect(owedQuestions(get(f, id)).map((q) => q.id)).toEqual([msg])
     f = answer(f, msg, at(18, 54, 34))
-    expect(get(f, id).state).not.toBe('needs')
     f = write(f, id, { state: 'answered', reply: ANSWER }, at(18, 54, 40))
-    // Asked again with the answer in: set aside all the same.
-    f = write(f, id, { ...againPatch, reply: `${DECISION} Still all five.` }, at(18, 55))
-    expect(get(f, id).state).toBe('answered')
-    expect(get(f, id).askAfterAnswer?.patch.reply).toBe(`${DECISION} Still all five.`)
     f = releaseHeldAsks(f, new Date(Date.UTC(2027, 1, 22)).toISOString())
     expect(get(f, id).state).toBe('answered')
     expect(get(f, id).askAfterAnswer).toBeDefined()
+    // 2026-12-23: he read "please decide" under a full answer, and no buttons.
+    f = write(f, id, { ...againPatch, reply: `${DECISION} Still all five.` }, at(18, 55))
+    expect(get(f, id).state).toBe('needs')
+    expect(get(f, id).options?.map((o) => o.label)).toEqual(OPTIONS.map((o) => o.label))
+    expect(get(f, id).askAfterAnswer).toBeUndefined()
   })
 
-  it('the answer that says it still waits on him is written, and a thanks brings nothing back', () => {
+  it('the answer that says it still waits on him is written, and a thanks alone brings nothing back', () => {
     const { file, id, msg } = asked()
     let f = write(answer(file, msg, at(18, 54)), id, { state: 'answered', reply: `${ANSWER} Do you want to send them? It still waits on your decision.` }, at(18, 54, 10))
     expect(get(f, id).state).toBe('answered')
     f = says(f, id, 'ok thanks', at(18, 56)).file
-    f = write(f, id, againPatch, at(18, 57))
     expect(get(f, id).state).not.toBe('needs')
     expect(get(f, id).askAfterAnswer).toBeDefined()
+    expect(get(write(f, id, againPatch, at(18, 57)), id).state).toBe('needs')
   })
 
   it('he asks for the choices: Walnut puts the decision back, buttons and all, once that message has its answer', () => {
@@ -146,13 +146,12 @@ describe('threads_answer_before_ask on', () => {
     expect(get(write(f, id, againPatch, at(18, 55)), id).state).toBe('needs')
   })
 
-  it('a card line with his answer above it shows the answer, and sets its decision aside', () => {
+  it('a card line with his answer above it shows the answer, and its decision with its buttons', () => {
     const { file, id } = asked()
     const { since_you_wrote: _s, ...bare } = againPatch
-    const t = get(write(file, id, { ...bare, reply: ANSWER, reply_is: 'reply' }, at(18, 54), { author: true, answered: true }), id)
-    expect(t).toMatchObject({ state: 'answered', reply: ANSWER })
-    // Its description stays the decision's, never his answer.
-    expect(t.askAfterAnswer?.patch.reply).toBe(DECISION)
+    const t = get(write(file, id, { ...bare, ask: 'Send the planting drafts?', reply: ANSWER, reply_is: 'reply' }, at(18, 54), { author: true, answered: true }), id)
+    expect(t).toMatchObject({ state: 'needs', ask: 'Send the planting drafts?', reply: ANSWER })
+    expect(t.options?.map((o) => o.label)).toEqual(OPTIONS.map((o) => o.label))
   })
 
   it('he types one of its choices: decided, and the node acts on it', () => {

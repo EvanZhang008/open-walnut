@@ -46,7 +46,7 @@ describe('a decision asked again on its own card', () => {
     const first = t.askId
     await later(); await says(t.id, OPTIONS[0]!.label)
     expect((await card(t.id)).state).not.toBe('needs')
-    await later(); await patchThread(NODE, t.id, AGAIN, BY)
+    await later(); await patchThread(NODE, t.id, AGAIN, BY, undefined, { author: true, withAnswer: true })
     const now = await card(t.id)
     expect(now.state).toBe('needs')
     expect(now.options?.map((o) => o.label)).toEqual(OPTIONS.map((o) => o.label))
@@ -74,13 +74,13 @@ describe('a decision asked again on its own card', () => {
     const now = await card(t.id)
     expect(now.state).not.toBe('needs')
     expect(now.askAfterAnswer?.patch.options).toBeDefined()
-    expect(heldAskWords(t.id, 'tm-bbbbbbbbbbbb')).toContain('Answer him in your chat reply')
+    expect(heldAskWords(t.id, 'tm-bbbbbbbbbbbb')).toContain('answer him in your chat reply')
   })
 
   it('another question while one waits takes its place: one set of buttons, an id of its own', async () => {
     const t = await open('Publish the watering change?', 'Publish the watering change? I recommend it: it runs in the simulator only.')
     const first = t.askId
-    await later(); await patchThread(NODE, t.id, { ...AGAIN, ask: 'Which bed gets the new hose first?', reply: '**Which bed gets the new hose first?** I recommend the roses: they dry out first.', options: [{ label: 'Roses', recommended: true }, { label: 'Herbs' }] }, BY)
+    await later(); await patchThread(NODE, t.id, { ...AGAIN, ask: 'Which bed gets the new hose first?', reply: '**Which bed gets the new hose first?** I recommend the roses: they dry out first. Once you pick, I fit the hose there today.', options: [{ label: 'Roses', recommended: true }, { label: 'Herbs' }] }, BY)
     const now = await card(t.id)
     expect(now.options?.map((o) => o.label)).toEqual(['Roses', 'Herbs'])
     // His press on the first, still on a stale view, is never read as an answer to the second.
@@ -91,7 +91,7 @@ describe('a decision asked again on its own card', () => {
   it('new choices with no question of their own never stand under the old question', async () => {
     const t = await open('Publish the watering change?', 'Publish the watering change? I recommend it: it runs in the simulator only.')
     await later(); await patchThread(NODE, t.id, AGAIN, BY)
-    await later(); await patchThread(NODE, t.id, { state: 'needs', reply: '**Which bed gets the new hose first?** I recommend the roses: they dry out first.', options: [{ label: 'Roses', recommended: true }, { label: 'Herbs' }], ...KIND }, BY)
+    await later(); await patchThread(NODE, t.id, { state: 'needs', reply: '**Which bed gets the new hose first?** I recommend the roses: they dry out first. Once you pick, I fit the hose there today.', options: [{ label: 'Roses', recommended: true }, { label: 'Herbs' }], ...KIND }, BY)
     expect(await card(t.id)).toMatchObject({ state: 'needs', options: [{ label: 'Roses' }, { label: 'Herbs' }] })
     expect((await card(t.id)).ask ?? '').not.toContain('watering')
   })
@@ -114,7 +114,7 @@ describe('a decision asked again on its own card', () => {
     const t = await open('Publish the watering change?', 'Publish the watering change? I recommend it: it runs in the simulator only.')
     await later(); await patchThread(NODE, t.id, AGAIN, BY)
     await later(); await says(t.id, 'What does watering through the pipe mean? Is it the real pipe?')
-    await later(); await patchThread(NODE, t.id, { state: 'needs', reply: '**Which bed gets the new hose first?** I recommend the roses: they dry out first.', options: [{ label: 'Roses', recommended: true }, { label: 'Herbs' }], since_you_wrote: 'Looking into what the pipe means now', ...KIND }, BY)
+    await later(); await patchThread(NODE, t.id, { state: 'needs', reply: '**Which bed gets the new hose first?** I recommend the roses: they dry out first. Once you pick, I fit the hose there today.', options: [{ label: 'Roses', recommended: true }, { label: 'Herbs' }], since_you_wrote: 'Looking into what the pipe means now', ...KIND }, BY)
     const held = (await card(t.id)).askAfterAnswer
     expect(held?.patch.options).toMatchObject([{ label: 'Roses' }, { label: 'Herbs' }])
     expect(held?.patch.ask ?? '').not.toContain('watering')
@@ -129,7 +129,7 @@ describe('a decision asked again on its own card', () => {
 
   it('a question given only in its words has an id of its own once its choices are others', async () => {
     const t = await open('Publish the watering change?', 'Publish the watering change? I recommend it: it runs in the simulator only.')
-    await later(); await patchThread(NODE, t.id, { state: 'needs', reply: '**Which bed gets the new hose first?** I recommend the roses: they dry out first.', options: [{ label: 'Roses', recommended: true }, { label: 'Herbs' }], ...KIND }, BY)
+    await later(); await patchThread(NODE, t.id, { state: 'needs', reply: '**Which bed gets the new hose first?** I recommend the roses: they dry out first. Once you pick, I fit the hose there today.', options: [{ label: 'Roses', recommended: true }, { label: 'Herbs' }], ...KIND }, BY)
     expect((await card(t.id)).askId).not.toBe(t.askId)
   })
 

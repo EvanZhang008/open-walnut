@@ -125,9 +125,6 @@ describe('the switch case, replayed', () => {
       reply: PANEL_REPLY,
       options: choiceOptions('Open it from the panel (recommended)', 'Leave the sprinkler off'),
     }
-    const unnamed = await op('thread_create', draft)
-    expect(unnamed.ok).toBe(false)
-    expect((unnamed as { message: string }).message).toMatch(/your task still asks them this too: .*th-.*One matter is asked in one place/)
     const made = await op('thread_create', { ...draft, supersedes: [held] })
     expect(made.ok).toBe(true)
     const fresh = (made as { result: { thread: { id: string } } }).result.thread.id
@@ -176,8 +173,9 @@ describe('his request in needs, then a card of the node\'s own for the same task
       reply: 'Order larch posts for the orchard fence? I recommend it: a third cheaper than oak and it lasts as long.',
       options: choiceOptions('Larch (recommended)', 'Oak'),
     }
-    // Before this change his card was no ask of the node's own, so only the sprinkler card was named.
-    const unnamed = await op('thread_create', draft)
+    // Before 2026-11-24 his card was no ask of the node's own, so only the sprinkler card was named. The same question
+    // with the same choices is refused; one in other words is the node's to see (2026-12-23: shared words took two reviews for one).
+    const unnamed = await op('thread_create', { ...draft, reply: 'Order oak or larch posts for the orchard fence? I recommend larch: it lasts as long and costs a third less.' })
     expect(unnamed.ok).toBe(false)
     expect((unnamed as { message: string }).message).toContain(his)
   })

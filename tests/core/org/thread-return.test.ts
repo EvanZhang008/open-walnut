@@ -146,6 +146,7 @@ describe('one matter is asked in one place', () => {
     const others = ownNeedsThreads(file, 'triage-1', 'th-new000001')
     expect(others.map((o) => o.id)).toEqual([id])
     const asks = others[0]!.asks!
+    expect(asks.ask).toBeTruthy()
     expect(otherAsksRefusal(others, {}, asks)).toMatch(/your task still asks them this too: th-.* One matter is asked in one place\. Pass supersedes/)
     expect(otherAsksRefusal(others, { supersedes: [id] }, asks)).toBeNull()
     expect(supersededAsks(others, [id, 'th-notmine01'])).toEqual(others)

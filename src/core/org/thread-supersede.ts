@@ -40,7 +40,7 @@ export const SEPARATE_REASON_MIN = 10;
 
 /** A card's question and choices, and its words (what they point at). */
 export interface AskedOn extends DecisionWords { about?: string }
-const askedOn = (t: OrgThread): AskedOn => ({ ...threadWords(t), about: [t.title, t.ask, t.reply].filter(Boolean).join('\n') });
+const askedOn = (t: OrgThread): AskedOn => ({ ...threadWords(t), ask: threadWords(t).ask ?? t.title, about: [t.title, t.ask, t.reply].filter(Boolean).join('\n') });
 
 export interface OpenAsk { id: string; kind: 'thread' | 'letter'; title: string; /** Its question and choices, to tell one decision from another. */ asks?: AskedOn; /** Set aside while he asks about it (thread-held-ask.ts). */ aside?: true }
 

@@ -148,7 +148,7 @@ describe('an answered card a session wrote, the switch on', () => {
     expect(note).toContain(`its own words ask him: ${WHAT}.`)
     // (1) his own kind of decision: before him as one, with what, the options, the kind and why; (2) else decide and say.
     expect(note).toContain(`user_kind ${USER_KINDS.join(', ')}`)
-    expect(note).toContain(`thread_update {"id":"${t.id}","state":"needs","ask":"...","options":[...],"user_kind":"...","user_kind_why":"..."}: what he decides, the options, the kind and why`)
+    expect(note).toContain(`thread_update {"id":"${t.id}","state":"needs","ask":"...","options":[...],"user_kind":"...","user_kind_why":"..."} with no reply, for its words are on his card: what he decides, the options, the kind and why`)
     expect(note).toContain('If it is not, decide it yourself and say on the card what you chose')
     expect(note).not.toMatch(/\bmust\b|\bshould\b|Hand it to him/)
     // The card is the reply itself: its decision line, and the next reply.

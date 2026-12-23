@@ -8,7 +8,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { THREADS_RULE_VARIANTS_REPLY, THREADS_RULE_VARIANTS_STREAM } from '../../../src/core/sessions/session-context.js'
-import { ONE_MATTER_TAG_RULE } from '../../../src/core/org/thread-rules.js'
+import { ONE_MATTER_TAG_RULE, SAY_ONCE } from '../../../src/core/org/thread-rules.js'
 import { CARD_OPEN_FORM } from '../../../src/lib/card-tag.js'
 import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
@@ -42,7 +42,7 @@ describe('the opening line in the Threads block', () => {
       expect(text, name).not.toContain('(one thread: the reply, then its line)')
       // His own words: the joining rule, whole.
       expect(text, name).toContain(ONE_MATTER_TAG_RULE)
-      for (const kept of ['the reply is its thread\'s card, whole, read alone', '<walnut-card thread="th-..." state="answered" latest="..."/>', 'Write each line bare.', 'state="done" words="<his words, exactly>"']) expect(text, name).toContain(kept)
+      for (const kept of [SAY_ONCE, '<walnut-card thread="th-..." state="answered" latest="..."/>', 'Write each line bare.', 'state="done" words="<his words, exactly>"']) expect(text, name).toContain(kept)
     }
   })
 

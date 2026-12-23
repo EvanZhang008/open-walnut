@@ -2818,4 +2818,4 @@ A trial on the model sessions run on, invented garden transcripts, 10 runs each,
 | A progress step on a card told whole each time | the whole card told again | 10 | 0 |
 | He picked, and nothing changed | asked again | 0 | 0 |
 | He picked, then its price rose | asked again, as it should be | 7 | 10 |
-| His question in the chat | a whole answer, once | 10 | 10 |
+| His question in the chat | a whole answer, once | 9 | 10 |

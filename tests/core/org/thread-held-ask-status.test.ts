@@ -66,7 +66,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     return q.thread.id
   }
 
-  it('undecided is never "Need you to decide", at any step', async () => {
+  it('undecided is "Need you to decide" only once his question has its answer, never over it', async () => {
     const id = await decision()
     const q = await says(id, 'Why does the big one dry out more slowly?')
     expect((await read(id)).askAfterAnswer?.own).toBe(true)
@@ -77,8 +77,8 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await answers(q, 'It holds nine litres, so a hot day takes a third of its water.')
     await write(id, { state: 'answered', reply: 'Answered: it holds more water.' })
     await write(id, { ...ASK, decision: 'same' })
-    expect(await reads(id), 'asked again after the answer').toMatchObject({ head: 'read' })
-    expect((await reads(id)).requests).not.toContain('needs')
+    // 2026-12-23: with his answer in, the decision asked again is his to make, with its buttons.
+    expect((await reads(id)).head, 'asked again after the answer').toBe('decide')
 
     const more = await says(id, 'show me the options again')
     await answers(more, 'Here are the two choices again.')

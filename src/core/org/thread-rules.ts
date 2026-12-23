@@ -186,7 +186,7 @@ const cardRest = (decision: string): string => CARD_ID + CARD_SEEN
   + `A decision he must make: state="needs" ask="<what he decides>"${decision} options="Larch; Oak" (1 to 5, your pick first) kind="<its user_kind>" why="<what makes it that kind>". `
   // 2026-12-23: asked and answered, he was asked again. Said with its why, never enforced by a refusal. "Never ask again"
   // alone let the trial's session buy at a price he had not agreed to (10 of 10), so changed terms go back to him.
-  + 'It replaces the last one there. Ask again what he picked only when its terms changed: else his answer looks lost. '
+  + 'It replaces the last one. Ask again what he picked only when its terms changed: else his answer looks lost. '
   + 'When he asks to close a thread or says it is done: state="done" words="<his words, exactly>". '
   + 'Never tell him what you did to a thread. '
   + 'Write each line bare. '
