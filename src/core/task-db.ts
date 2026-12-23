@@ -21,6 +21,7 @@ import { log } from '../logging/index.js';
 import { guardCopyHandle, openApplyConnection } from '../replica/copy-guard.js';
 import { isHostReplica } from './server-role.js';
 import { reopenIfWiped } from '../lib/sqlite-wiped.js';
+import { addRowPadColumn } from '../lib/sqlite-row-pad.js';
 import { readOffThread } from '../lib/sqlite-read-worker.js';
 import type { Task } from './types.js';
 import { migratePhase } from './phase.js';
@@ -278,6 +279,8 @@ function openShared(): DatabaseType {
     handle.exec(SCHEMA_SQL);
     // Self-gated on user_version: a copy file this code already knows is left as it is.
     runOneTimeMigrations(handle);
+    // After any migration that rebuilds the table; a host replica's file stays the shape of its copy.
+    if (!isHostReplica()) addRowPadColumn(handle, 'tasks');
     // The task rows' change log (ensureTaskChangeLog), after any migration that rebuilds the table.
     // Not on a host replica: its file is a copy, written only by the follower's apply connection.
     if (!isHostReplica()) ensureTaskChangeLog(handle);

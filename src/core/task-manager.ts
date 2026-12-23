@@ -48,6 +48,7 @@ import {
 import { registry } from './integration-registry.js';
 import { _resetRowRepairsForTesting, dbGeneration, getDb, CHANGE_LOG_TRIGGERS_SQL, changeLogTriggersOf, taskChangeLogEnabled, inCopyApply, repairOwedRows, rowRepairsLeft, openOffLoop, openOffLoopArmed, truncateWalBeforeOpen, rowToTask, taskToFullRow, taskToRow, TASK_COLUMNS, transaction as dbTransaction, TASK_DB_PATH } from './task-db.js';
 import { readOffThread } from '../lib/sqlite-read-worker.js';
+import { rowChanges, setClauseOf } from '../lib/sqlite-row-pad.js';
 import { runMigrationIfNeeded } from './task-db-migration.js';
 import { runSessionMigrationIfNeeded } from './session-db-migration.js';
 import { areaMarked, assertTaskHistoryRowReadable, assertTaskHistoryWrite, sessionDbHandle, taskHistoryWriteNeedsCheck } from './router/history-write.js';
@@ -2507,10 +2508,17 @@ async function writeStore(store: TaskStore): Promise<void> {
     const storedRows: Map<string, Record<string, any>> | null = storedAll
       ?? (!canSkipUnchanged && !taskReplicaApply.getStore() ? readStoredRows() : null);
     const oneRow = handle.prepare('SELECT * FROM tasks WHERE id = ?');
+    const statement = statementsOn(handle);
+    const readRows = new Map<string, Record<string, any> | undefined>();
+    /** The row as this write found it (each task is written once). */
+    const storedRow = (id: string): Record<string, any> | undefined => {
+      if (!readRows.has(id)) readRows.set(id, storedRows ? storedRows.get(id) : oneRow.get(id) as Record<string, any> | undefined);
+      return readRows.get(id);
+    };
     const decodedRows = new Map<string, Task | undefined>();
     const storedTask = (id: string): Task | undefined => {
       if (decodedRows.has(id)) return decodedRows.get(id);
-      const row = storedRows ? storedRows.get(id) : oneRow.get(id) as Record<string, any> | undefined;
+      const row = storedRow(id);
       if (row && !taskReplicaApply.getStore()) assertTaskHistoryRowReadable(row);
       const task = row ? rowToTask(row) : undefined;
       decodedRows.set(id, task);
@@ -2555,7 +2563,17 @@ async function writeStore(store: TaskStore): Promise<void> {
       if (upsertStmt) {
         // A positional rewrite (a reorder) REPLACEs every row in order. In place, a clash on
         // another unique key (a plugin's external id index) is resolved as REPLACE always did.
-        try { upsertStmt.run(bound); } catch (err) {
+        // A stored row is written in the columns that differ, at its size (sqlite-row-pad.ts): the upsert
+        // names every column, which writes every index and moves a long row to new pages.
+        const stored = storedRow(task.id);
+        try {
+          if (!stored) upsertStmt.run(bound);
+          else {
+            const changes = rowChanges(stored, bound);
+            if (changes) statement(`UPDATE tasks SET ${setClauseOf(changes)} WHERE id = @id`).run({ ...changes, id: task.id });
+            readRows.set(task.id, { ...stored, ...changes });
+          }
+        } catch (err) {
           if (!/constraint/i.test(String((err as { code?: unknown })?.code ?? (err as Error)?.message))) throw err;
           // REPLACE deletes the other row holding that key, as every write here always did.
           log.task.warn('writeStore: a row clashed on another unique key; written with REPLACE', {
@@ -2626,49 +2644,43 @@ function writeRegistryTables(
   // mutations (ensureProject/renameProject/setProjectMetadata) use targeted
   // SQL instead of routing through here.
   if (reg.projects !== undefined) {
-    handle.prepare('DELETE FROM task_projects').run();
-    const projInsert = handle.prepare(
-      'INSERT INTO task_projects (name, source, order_index, metadata) VALUES (@name, @source, @order_index, @metadata)'
-    );
-    let idx = 0;
-    for (const [name, rec] of Object.entries(reg.projects)) {
-      if (!name.trim()) continue; // Inbox never gets a row
-      projInsert.run({
-        name,
-        source: rec?.source ?? 'local',
-        order_index: rec?.order_index ?? idx,
-        metadata: rec?.metadata && Object.keys(rec.metadata).length > 0
-          ? JSON.stringify(rec.metadata)
-          : null,
-      });
-      idx += 1;
-    }
+    writeRegistryRows(handle, 'task_projects', ['name', 'source', 'order_index', 'metadata'], Object.entries(reg.projects)
+      .filter(([name]) => name.trim()) // Inbox never gets a row
+      .map(([name, rec], idx) => [
+        name, rec?.source ?? 'local', rec?.order_index ?? idx,
+        rec?.metadata && Object.keys(rec.metadata).length > 0 ? JSON.stringify(rec.metadata) : null,
+      ]));
   }
 
   // Full-snapshot rewrite of the folder registry (mirrors task_projects).
   // Membership lives on tasks.group_id; this table holds the folder records.
-  handle.prepare('DELETE FROM task_groups').run();
-  const groupInsert = handle.prepare(
-    'INSERT INTO task_groups (id, label, hidden, project, parent_id) VALUES (@id, @label, @hidden, @project, @parent_id)'
-  );
-  for (const [id, rec] of Object.entries(reg.task_groups ?? {})) {
-    if (rec?.label) {
-      groupInsert.run({
-        id, label: rec.label, hidden: rec.hidden ? 1 : 0,
-        project: projectOrInbox(rec.project), parent_id: rec.parent_id ?? null,
-      });
-    }
-  }
+  writeRegistryRows(handle, 'task_groups', ['id', 'label', 'hidden', 'project', 'parent_id'], Object.entries(reg.task_groups ?? {})
+    .filter(([, rec]) => rec?.label)
+    .map(([id, rec]) => [id, rec.label, rec.hidden ? 1 : 0, projectOrInbox(rec.project), rec.parent_id ?? null]));
 
   // Full-snapshot rewrite of the custom-tier registry (mirrors task_groups).
   // Array index is the persisted order.
-  handle.prepare('DELETE FROM custom_tiers').run();
-  const tierInsert = handle.prepare(
-    'INSERT INTO custom_tiers (id, label, order_index) VALUES (@id, @label, @order_index)'
-  );
-  (reg.custom_tiers ?? []).forEach((tier, i) => {
-    if (tier?.id && tier?.label) tierInsert.run({ id: tier.id, label: tier.label, order_index: i });
-  });
+  writeRegistryRows(handle, 'custom_tiers', ['id', 'label', 'order_index'], (reg.custom_tiers ?? [])
+    .map((tier, i) => [tier?.id, tier?.label, i])
+    .filter(([id, label]) => id && label));
+}
+
+/**
+ * Make `table` hold exactly `rows`, in that order. A table that does already is not written: every
+ * edit of one task came here, and deleting and inserting the same rows wrote every page of the three
+ * tables and of their keys each time (2026-12-22: at least 6 of the 25 pages such an edit wrote).
+ */
+function writeRegistryRows(
+  handle: Parameters<Parameters<typeof dbTransaction>[0]>[0],
+  table: 'task_projects' | 'task_groups' | 'custom_tiers',
+  columns: readonly string[],
+  rows: ReadonlyArray<readonly unknown[]>,
+): void {
+  const stored = handle.prepare(`SELECT ${columns.join(', ')} FROM ${table} ORDER BY rowid`).all() as Record<string, unknown>[];
+  if (stored.length === rows.length && stored.every((row, i) => columns.every((c, k) => row[c] === rows[i][k]))) return;
+  handle.prepare(`DELETE FROM ${table}`).run();
+  const insert = handle.prepare(`INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`);
+  for (const row of rows) insert.run(...row);
 }
 
 export interface AddTaskInput {
@@ -8781,9 +8793,9 @@ function fileTasksLocked(
     // group_id rides the payload column: rebuild it from the merged task so the
     // other payload fields survive (see updateTasksBulk).
     if ('payload' in patchRow) patchRow.payload = taskToRow({ ...task, ...prepared }).payload ?? null;
-    const cols = Object.keys(patchRow);
+    const changes = rowChanges(row, patchRow);
     // history-write exempt: a filing patch sets only project, folder, sync hold and pin fields.
-    statement(`UPDATE tasks SET ${cols.map((c) => `${c} = @${c}`).join(', ')} WHERE id = @id`).run({ ...patchRow, id: task.id });
+    if (changes) statement(`UPDATE tasks SET ${setClauseOf(changes)} WHERE id = @id`).run({ ...changes, id: task.id });
     Object.assign(task, prepared);
     normalizeNullClears(task);
     filed.push(task);
@@ -10129,16 +10141,17 @@ function writeReplicaRows(
   removeIds: readonly string[],
   out: { written: number; removed: number; skipped: string[] },
 ): void {
-  const cols = INSERT_COLS.filter((c) => c !== 'id');
-  const exists = handle.prepare('SELECT 1 FROM tasks WHERE id = ?').pluck();
-  const update = handle.prepare(`UPDATE tasks SET ${cols.map((c) => `${c} = @${c}`).join(', ')} WHERE id = @id`);
+  const select = handle.prepare('SELECT * FROM tasks WHERE id = ?');
+  const statement = statementsOn(handle);
   const insert = handle.prepare(`INSERT INTO tasks (${INSERT_COLS.join(', ')}) VALUES (${INSERT_COLS.map((c) => `@${c}`).join(', ')})`);
   const del = handle.prepare('DELETE FROM tasks WHERE id = ?');
   for (const row of rows) {
     try {
       const bound = boundRow(rowFingerprint(row));
-      if (exists.get(row.id)) update.run(bound);
-      else insert.run(bound);
+      const stored = select.get(row.id) as Record<string, unknown> | undefined;
+      const changes = stored ? rowChanges(stored, bound) : null;
+      if (changes) statement(`UPDATE tasks SET ${setClauseOf(changes)} WHERE id = @id`).run({ ...changes, id: row.id });
+      else if (!stored) insert.run(bound);
       out.written++;
     } catch (err) {
       out.skipped.push(row.id);
@@ -11054,7 +11067,7 @@ export async function updateTaskRaw(
       if (!currentRow) throw new Error(`Task ${id} disappeared before its update.`);
       assertTaskHistoryRowReadable(currentRow);
       const current = rowToTask(currentRow);
-      judged.write((sql) => handle.prepare(sql), current);
+      judged.write((sql) => handle.prepare(sql), currentRow, current);
       Object.assign(task, current);
     });
     patchStoreCacheRows([id]); // targeted write on our own connection — see patchStoreCacheRows
@@ -11102,9 +11115,10 @@ interface JudgedRawRow {
   prepared: Partial<Task>;
   /** The fields the write sets, named on its event. */
   written: string[];
-  /** The UPDATE, inside the caller's transaction, on `current` (the row as stored there). `at.updating`
-   *  turns true just before the statement runs: a throw after it is the statement's, never the row's checks. */
-  write: (statement: (sql: string) => { run(params: Record<string, unknown>): unknown }, current: Task, at?: { updating: boolean }) => void;
+  /** The UPDATE, inside the caller's transaction, on `stored` (the row as read there) and `current`
+   *  (the task it holds). `at.updating` turns true just before the statement runs: a throw after it is
+   *  the statement's, never the row's checks. */
+  write: (statement: (sql: string) => { run(params: Record<string, unknown>): unknown }, stored: Record<string, unknown>, current: Task, at?: { updating: boolean }) => void;
 }
 
 /**
@@ -11145,19 +11159,17 @@ function judgeRawRow(
   // so taskToRow().payload is only ever a JSON string (has spill fields) or
   // undefined (none) — never an explicit-clear null we'd be collapsing.
   if ('payload' in patchRow) patchRow.payload = null;
-  const cols = Object.keys(patchRow);
-  if (cols.length === 0) return null;
-  const setClause = cols.map((c) => `${c} = @${c}`).join(', ');
+  if (Object.keys(patchRow).length === 0) return null;
   return {
     oldPhase: task.phase, prepared, written,
-    write: (statement, current, at) => {
+    write: (statement, stored, current, at) => {
       const merged = { ...current, ...prepared } as Task;
       if (taskHistoryWriteNeedsCheck(current, merged)) assertTaskHistoryWrite(current, merged, historySessionDb());
-      const bound: Record<string, unknown> = { ...patchRow, id: current.id };
-      if ('payload' in patchRow) bound.payload = taskToRow(merged).payload ?? null;
-      const update = statement(`UPDATE tasks SET ${setClause} WHERE id = @id`);
+      const next: Record<string, unknown> = { ...patchRow };
+      if ('payload' in patchRow) next.payload = taskToRow(merged).payload ?? null;
       if (at) at.updating = true;
-      update.run(bound);
+      const changes = rowChanges(stored, next);
+      if (changes) statement(`UPDATE tasks SET ${setClauseOf(changes)} WHERE id = @id`).run({ ...changes, id: current.id });
     },
   };
 }
@@ -11246,7 +11258,7 @@ export async function updateTasksRaw(
             const judged = judgeRawRow(task, row.patch, { ...opts, shouldUpdate: row.shouldUpdate });
             if (!judged) return;
             assertTaskHistoryRowReadable(stored);
-            judged.write(statement, task, at);
+            judged.write(statement, stored, task, at);
             Object.assign(task, judged.prepared);
             normalizeNullClears(task);
             wrote.push({ index, task, oldPhase: judged.oldPhase, written: judged.written });
@@ -11430,12 +11442,11 @@ export async function updateTasksBulk(
         if ('payload' in patchRow) {
           patchRow.payload = taskToRow({ ...task, ...prepared }).payload ?? null;
         }
-        const cols = Object.keys(patchRow);
-        if (cols.length === 0) continue;
+        if (Object.keys(patchRow).length === 0) continue;
         const merged = { ...task, ...prepared } as Task;
         if (taskHistoryWriteNeedsCheck(task, merged)) assertTaskHistoryWrite(task, merged, historySessionDb());
-        const setClause = cols.map((c) => `${c} = @${c}`).join(', ');
-        statement(`UPDATE tasks SET ${setClause} WHERE id = @id`).run({ ...patchRow, id });
+        const changes = rowChanges(row, patchRow);
+        if (changes) statement(`UPDATE tasks SET ${setClauseOf(changes)} WHERE id = @id`).run({ ...changes, id });
         // Apply the patch to the in-memory task object so callers see the
         // post-update view in the returned array.
         Object.assign(task, prepared);
