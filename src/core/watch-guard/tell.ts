@@ -135,7 +135,7 @@ export function liveTellDeps(): TellDeps {
 
 /** A session stopped by an error its next turn meets again reads nothing (sessions/stopped-target.ts). */
 async function hearsNow(task: Task, awayHost?: string, host?: string): Promise<'live' | 'wakes' | 'no'> {
-  const [{ getSessionsForTask }, { cliHostOf }, { isLiveSessionStatus, pickDeliverySession }, { livePlanDeps, stopLasts, stoppedSession }] = await Promise.all([
+  const [{ getSessionsForTask }, { cliHostOf }, { isLiveSessionStatus, pickDeliverySession }, { isOver, livePlanDeps, stopLasts, stoppedSession }] = await Promise.all([
     import('../session-tracker.js'), import('../sessions/session-row-owner.js'), import('../routines/session-target.js'), import('../sessions/stopped-target.js'),
   ]);
   const rec = pickDeliverySession((await getSessionsForTask(task.id).catch(() => [])).filter((s) => !awayHost || cliHostOf(s) !== awayHost), host ? { reachableHost: host } : {});
@@ -144,6 +144,6 @@ async function hearsNow(task: Task, awayHost?: string, host?: string): Promise<'
   const [run, fault] = await Promise.all([deps.turnOf(rec).catch(() => ({ waits: [], stops: [] })), deps.faultOf(rec).catch(() => null)]);
   if (fault) return 'no';
   const stop = stoppedSession(rec, task.id);
-  if (stop && await stopLasts(stop, { run, fault: false, now: Date.now() })) return 'no';
+  if (stop && await stopLasts(stop, { run, fault: false, over: await isOver(rec, stop, deps), now: Date.now() })) return 'no';
   return isLiveSessionStatus(rec.process_status) ? 'live' : 'wakes';
 }

@@ -177,7 +177,7 @@ export async function stopLasts(stop: Pick<StoppedSession, 'cause' | 'reason' | 
 }
 
 /** Whether what stopped this session is past, from what its machine ran since (never for a session on no error). */
-async function isOver(rec: SessionRecord, stop: StoppedSession, deps: PlanDeps): Promise<boolean> {
+export async function isOver(rec: SessionRecord, stop: StoppedSession, deps: PlanDeps): Promise<boolean> {
   if (isContextFullText(stop.reason)) return false;
   if (stop.cause !== 'endpoint' && switchedModel(rec)) return true;
   if (await deps.ownStop(rec, stop).catch(() => true)) return false;
