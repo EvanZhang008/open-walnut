@@ -102,9 +102,9 @@
 /* Words to read are ink, a decision is red; every status that asks nothing of him is grey (his words, 2026-12-14). */
 .org-thread.is-keys-below .org-thread-entry-meta .org-conversation-status[data-status='read'] .wn-notice-status { color: var(--fg); }
 .org-thread.is-keys-below .org-thread-entry-meta .org-conversation-status[data-status='read'] .wn-dot { background: var(--fg); }
-.org-thread.is-keys-below .org-thread-box-reply { margin: -6px 0 12px; }
+.org-thread.is-keys-below :is(.org-thread-box-reply, .org-thread-box-sent) { margin: -6px 0 12px; }
 /* What he sent, greyed where he wrote it, at the field's height (thread-box-reply.tsx). */
-.org-thread.is-keys-below .org-thread-box-reply.is-sent { box-sizing: border-box; padding: 7px 11px; border: 1px solid var(--border); border-radius: 18px; background: color-mix(in srgb, var(--fg) 5%, transparent); color: var(--fg-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.org-thread.is-keys-below .org-thread-box-sent { box-sizing: border-box; padding: 8px 12px; border-radius: var(--radius-lg); background: color-mix(in srgb, var(--fg) 5%, transparent); color: var(--fg-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Greyed in place: one ground from edge to edge, and "Acknowledged" at its keys instead of the status it had. */
 /* The pinned rows keep a ground of their own, the stay's: the words scroll under them, never through them. */

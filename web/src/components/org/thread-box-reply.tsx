@@ -181,7 +181,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
         {gone && <span className="org-answer-note">{GONE}</span>}
       </div>
     ) : sent ? (
-      <div className="org-thread-box-reply is-sent" data-testid="org-thread-box-reply-sent" style={{ minHeight: sent.height }}>{sent.words}</div>
+      <div className="org-thread-box-sent" data-testid="org-thread-box-reply-sent" style={{ minHeight: sent.height }}>{sent.words}</div>
     ) : null,
   };
 }
