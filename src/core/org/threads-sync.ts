@@ -32,7 +32,7 @@ import { BOOT_DECODE_SLICE_MS, yieldLoopTurn, yieldPastTimersAndIo } from '../ta
 import { disarmThreadsBootRead, threadsBootHoldGivenUp, threadsBootReadArmed, threadsBootReadGate } from './threads-boot-arm.js'
 import { mergeThreadsConflict } from './threads-merge.js'
 import { CLOSED_KEEP_MS, closedSinceMs, normalizeThreads, ThreadError, type OrgThread, type ThreadsFile } from './threads-model.js'
-import { registerMemoryHolder, OBJECT_BYTES, jsonCellCount } from '../observability/memory-ledger.js'
+import { copyCallerCounter, registerMemoryHolder, OBJECT_BYTES, jsonCellCount } from '../observability/memory-ledger.js'
 import { freezeReadForTests } from './frozen-read.js'
 import { forgetLooks, lookIsRecent, noteListed, noteLook, recentListing, recentLook } from './threads-file-looks.js'
 import { inReadScope, onceInRead } from '../read-scope.js'
@@ -260,6 +260,7 @@ export async function syncFromJson(node: string, opts: { recentOk?: true; read?:
   }
   if (merge) log.task.warn('org threads: a threads file changed outside while changes here waited for it; merged by thread', { node, fromDatabase: fromDb, saved: merge.saved })
   dropCache(node)
+  noteFileTakenIn()
   noteLook(node, lookedAt)
   if (fromDb) changed(node)
   else changes.set(node, (changes.get(node) ?? 0) + 1)
@@ -1099,6 +1100,16 @@ export async function dbMutateThreads(node: string, step: (cur: ThreadsFile) => 
   try { return await write.done } finally { inflight.delete(write) }
 }
 
+/**
+ * Who changes threads, on each memory sample (`threadsWritesBy`, docs/reference/logs-and-debugging.md):
+ * a write that changed something (here, and on the JSON files threads-store.ts mutateThreads), the
+ * sweep's delete, a file changed outside and read back in. Each gives the node's readers a new list, so
+ * its views are computed again.
+ */
+export const noteThreadsWrite = copyCallerCounter('threadsWrites', 1, 6)
+/** Of its own, so the line begins with syncFromJson: the counter leaves out the function that calls it. */
+function noteFileTakenIn(): void { noteThreadsWrite() }
+
 /** false: the experiment went off before the write began; nothing was written (the caller writes the file). */
 async function mutateNow(node: string, step: (cur: ThreadsFile) => ThreadsFile, stillOn: () => boolean): Promise<boolean> {
   // The node's turn in a boot read under way first: the step then gets the node from the cache, whole
@@ -1138,6 +1149,7 @@ async function mutateNow(node: string, step: (cur: ThreadsFile) => ThreadsFile, 
   }
   const { wrote, stored } = done
   if (wrote) {
+    noteThreadsWrite()
     // Before the caller gets its answer, which may hold some of these objects. A write leaves every
     // thread it holds at its index (writeNode).
     keepCache(node, stored.file, stored.file.threads.map((_, i) => i), stored.texts)
@@ -1164,7 +1176,7 @@ export async function dbThreadNodes(): Promise<string[]> {
 export async function dbDropExpired(node: string, now: number): Promise<number> {
   await syncFromJson(node)
   const n = dropExpired(node, now)
-  if (n) { dropCache(node); markDirty(node); changed(node) }
+  if (n) { noteThreadsWrite(); dropCache(node); markDirty(node); changed(node) }
   return n
 }
 

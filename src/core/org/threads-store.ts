@@ -53,7 +53,7 @@ import { ackAnswersOn, ackClosesCard, ackPatchNow, ackSeenOf, cardCloseNow, card
 import { cardView, sharedAnswers } from './thread-view.js';
 import { experimentalEnabled } from '../experimental.js';
 import { recordPress, recordsShown, recordsShownUntil, undoLine, undoPress, withoutStaleRecords, type AckUndoTarget } from './thread-ack-undo.js';
-import { dbDropExpired, dbMutateThreads, dbPrefetchFileChecks, dbReadThreads, dbThreadNodes, dbThreadsVersion, flushNodeExport, jsonNodes, threadsJsonFile as threadsFile, VIEW_KEEP_MS } from './threads-sync.js';
+import { dbDropExpired, dbMutateThreads, dbPrefetchFileChecks, dbReadThreads, dbThreadNodes, dbThreadsVersion, flushNodeExport, jsonNodes, noteThreadsWrite, threadsJsonFile as threadsFile, VIEW_KEEP_MS } from './threads-sync.js';
 import { freezeReadForTests } from './frozen-read.js';
 import { askOwnerKept, askOwnerOf, askOwnerTask } from './thread-task-ask.js';
 import { forgetPointerThreads } from './node-view-compute.js';
@@ -383,6 +383,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     let same = false;
     try {
       await updateJsonFile<unknown>(file, null, (raw) => step(normalizeThreads(raw, taskId, titleLang)), { onUnchanged: () => { same = true; } });
+      if (!same) noteThreadsWrite();
     } finally {
       // The shared read goes now, not at the next stamp check. A write that changed no byte left the
       // file as it was, so readers keep their one object, and every view of it stands (the sweep writes every node).

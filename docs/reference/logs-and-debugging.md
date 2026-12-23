@@ -318,6 +318,17 @@ say `threads-above` for all four, and count `thread-states` (the Board's cards) 
 
 Beside the line, the sample's `nodeViewAround` says why views were computed (`miss=`, `aroundWhy=`).
 
+`miss=threads:N` is a node whose list of threads was replaced. The sample's `threadsWritesBy` says who
+replaces them: the five callers that changed threads most, each with the functions above it
+(`dbMutateThreads<mutateThreads<...` a write, `sweepClosedThreads` the delete of threads closed for a
+week, `syncFromJson<...` a threads file changed outside and read back in, whoever read it then).
+
+- **It counts since the server started**, as every `...By` of the sample does, while `miss=` counts since
+  the sample before. To hold one against the other, subtract two samples of the same server run.
+- **One write can cost several misses**: each kept view of that node is computed again.
+- **Not counted**: a write that changed nothing, the first import of the files into the database, a commit
+  by another process, and, with the database off, a file changed outside.
+
 ## How much the server writes to disk
 
 A file written over with the text it already holds takes no space, so no disk alarm rings; it wears
