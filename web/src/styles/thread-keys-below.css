@@ -39,6 +39,7 @@
 .org-thread.is-keys-below > .org-thread-head > .org-thread-title { grid-column: 1; grid-row: 1; }
 .org-thread.is-keys-below .org-thread-title { font-size: var(--font-size-xl); line-height: 1.35; font-weight: 650; }
 .org-thread.is-keys-below > .org-thread-head > .org-thread-meta { grid-column: 2; grid-row: 1; max-width: 260px; padding-right: 0; }
+.org-thread.is-keys-below > .org-thread-head > .org-thread-meta:has(> .org-thread-writer) { max-width: 400px; }
 .org-thread.is-keys-below > .org-thread-head > .org-thread-state { grid-column: 3; grid-row: 1; font-size: var(--font-size-sm); font-weight: 600; }
 .org-thread.is-keys-below > .org-thread-head > .org-thread-tldr { grid-row: 2; color: var(--fg-secondary); }
 .org-thread.is-keys-below > .org-thread-close { grid-column: 1; grid-row: 1; justify-self: end; align-self: start; position: sticky; top: calc(var(--head-top, 0px) + 9px); right: auto; margin: 8px -4px 0 0; z-index: var(--over-name); }

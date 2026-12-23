@@ -59,6 +59,18 @@ export function useOpenerFrom(o: OpenerLike | undefined | null): string | null {
   return o ? labels.read(() => openerFromStore(o, words)) : null;
 }
 
+/**
+ * The task whose write a card shows, by its name, when it is not the card's own (`own`: the task that keeps
+ * the thread, or the task below a popped card is of): "another task" while nobody can read its name. Null
+ * for him, for Walnut, for the card's own task and for a write with no writer kept. Render path.
+ */
+export function useOtherWriter(by: string | undefined, own: string | undefined): string | null {
+  const labels = useLabelReader();
+  const id = by?.startsWith('task:') ? by.slice('task:'.length) : '';
+  if (!id || id === own) return null;
+  return labels.read(() => resolveTaskToken(id)?.label.title)?.trim() || 'another task';
+}
+
 /** The opener's words with its task's name as the store knows it now (the list, else the server's answer). Render path. */
 export function openerFromStore(o: OpenerLike, words?: (text: string) => string): string {
   const id = openerTaskId(o);

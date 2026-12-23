@@ -145,7 +145,7 @@ import { useOpenAtNewest } from '@/utils/open-at-newest';
 import { ThreadLatest, ThreadYouAsked } from './thread-reply-card';
 import { ThreadReplyBody } from './thread-reply-body';
 import { firstAsk, latestLine, openCardLatest } from './thread-reply-card-model';
-import { useOpenerFrom } from './thread-opener-from';
+import { useOpenerFrom, useOtherWriter } from './thread-opener-from';
 import { pressProps, ThreadTitle } from './thread-words-edit';
 import { heldRows, holdWritten, useHeldRows } from './thread-words-held';
 import { CardIdWordsOf, useRowWords, messageRowsOf, saysToHim } from './card-id-words';
@@ -441,6 +441,9 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const acked = drawn ? exchanges.filter((x) => !x.opener && x.messages.some((m) => m.readAt)).length : 0;
   // A thread a task opened names that task, never its id (thread-opener-from.ts).
   const from = useOpenerFrom(t.opener);
+  // Its last change was another task's (its title, its line, its state): the meta line names it.
+  const writer = useOtherWriter(t.by, owner?.id);
+  const lastAt = writer ? t.updatedAt : last?.at ?? t.updatedAt;
   // Its × (a Watching copy's folds it back to its line): one line here; a chat's thread link (focused) opens it.
   // threads_fold_by_state: it starts folded by its word, never while its answer is on its way (thread-fold.tsx).
   const fold = useThreadFold(t, badge, foldable && !copy, { focused, place: foldPlace, live: !!liveNow, sid: liveSid, latest: latest?.from === 'latest', inList });
@@ -491,9 +494,10 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           <span className="org-thread-from" data-testid="org-thread-from" data-origin={origin.from} title={origin.hover}>{origin.words}</span>{' \u00b7 '}
           {undecided(t) && <span className="org-thread-undecided" data-testid="org-thread-undecided" title={UNDECIDED_TITLE}>Not decided yet{' \u00b7 '}</span>}
           {back && <span className="org-thread-back" data-testid="org-thread-back-from-known" title="You acknowledged it while its work ran; it came back with something new">New since you acknowledged{' \u00b7 '}</span>}
+          {writer && <span className="org-thread-writer" data-testid="org-thread-writer" title={`${writer} wrote on this thread last`}>Updated by {writer}</span>}{writer && ' \u00b7 '}
           {known
             ? <span className="org-thread-time" data-testid="org-thread-time" title={fullTime(t.ackedAt)}>You acknowledged {'\u00b7'} {timeAgo(t.ackedAt!, { now })}</span>
-            : <span className="org-thread-time" data-testid="org-thread-time" title={fullTime(last?.at ?? t.updatedAt)}>{timeAgo(last?.at ?? t.updatedAt, { now })}</span>}
+            : <span className="org-thread-time" data-testid="org-thread-time" title={fullTime(lastAt)}>{timeAgo(lastAt, { now })}</span>}
         </span>
         {/* A press renames an open card; folded in Watching, or read whole elsewhere, a press opens it. */}
         <ThreadTitle t={t} {...(folded || onReadWhole ? {} : { state })} />

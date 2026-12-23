@@ -60,7 +60,7 @@ import type { OrgThreadsState } from './useOrgThreads';
 import { bubblesOf, CardEarlierOpen, clock } from './thread-card-text';
 import { Bubble } from './thread-bubble';
 import { sourceOf } from './thread-reply-entries';
-import { useOpenerFrom } from './thread-opener-from';
+import { useOpenerFrom, useOtherWriter } from './thread-opener-from';
 import { DECISION_HEAD, EARLIER_UPDATE_HEAD, UPDATE_HEAD, openerHeadOf } from './thread-box-head';
 import { HandedTo } from './thread-handed-to';
 import { threadAnswerSource, threadOpenerSource, threadSummarySource } from './thread-text-source';
@@ -116,10 +116,11 @@ function sourceOfBox(b: Box, t: OrgThread) {
 }
 
 /** The quiet head of a box of the node's own words, never the card's own source again (thread-box-head.ts). */
-function labelOf(b: Box, t: OrgThread, from: string | null, cardTask: string | undefined): string | null {
+function labelOf(b: Box, t: OrgThread, from: string | null, cardTask: string | undefined, writer: string | null): string | null {
   // A summary a newer one replaced (thread-card-boxes-model.ts historyOf); its time line says when it was.
   if (b.history) return EARLIER_UPDATE_HEAD;
-  if (b.kind === 'update') return UPDATE_HEAD;
+  // Another task wrote it: named, as a first post from another task is (thread-box-head.ts).
+  if (b.kind === 'update') return writer ? `${UPDATE_HEAD} from ${writer}` : UPDATE_HEAD;
   if (b.kind === 'opener') return openerHeadOf(t.opener, from, cardTask);
   return null;
 }
@@ -160,7 +161,7 @@ function DecisionRow({ b, t, parts, onShow, status, reply, now }: Pick<BoxProps,
 function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, cardTask, reply: to, readsWith, fold }: BoxProps & { /** Its way back to one line (thread-box-line.tsx). */ fold?: ReactNode; /** threads_keys_below: the earlier update the newest one carries is read with it, by the same Acknowledge. */ readsWith?: Box['ack'] }) {
   const ref = useRef<HTMLLIElement>(null);
   const reply = useBoxReply(t, b, to);
-  const label = labelOf(b, t, useOpenerFrom(t.opener), cardTask);
+  const label = labelOf(b, t, useOpenerFrom(t.opener), cardTask, useOtherWriter(t.reply_by, cardTask));
   const ack = (!earlier ? b.ack : null) ?? readsWith ?? null;
   // Its answer is the one being written (card-live-thread.ts): the stream's words, the room of its Acknowledge.
   const live = !!b.live;

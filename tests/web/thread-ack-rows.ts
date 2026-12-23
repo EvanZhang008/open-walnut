@@ -51,6 +51,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-thread-undecided': card('in the head: a decision set aside while he asks about it (threads_answer_before_ask), before and after his acknowledge alike'),
     'org-thread-back-from-known': card('in the head: news since he acknowledged'),
     'org-thread-time': card('in the head: when, or when he acknowledged'),
+    'org-thread-writer': card('in the head: the other task that wrote last'),
     ThreadLatest: card('in the head: the latest line'),
     SnoozedUntil: card('when it comes back from a snooze'),
     'p.org-thread-follows': card('"Asks again about"'),

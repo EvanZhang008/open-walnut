@@ -82,8 +82,8 @@
   grid-column: 2; grid-row: 1; min-width: 0; display: flex; justify-content: flex-end; align-items: baseline;
   font-size: var(--font-size-xs); color: var(--fg-muted); font-variant-numeric: tabular-nums; white-space: pre; overflow: hidden;
 }
-.org-thread-from, .org-thread-meta .org-thread-watch { min-width: 0; flex: 0 1 auto; }
-.org-thread-from, .org-thread-watch-who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.org-thread-from, .org-thread-writer, .org-thread-meta .org-thread-watch { min-width: 0; flex: 0 1 auto; }
+.org-thread-from, .org-thread-writer, .org-thread-watch-who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .org-thread-watch-who { min-width: 0; }
 .org-thread-time { flex: none; }
 /* Its id with the developer switch on (ThreadIdMark): on a line of its own under the head, at the
