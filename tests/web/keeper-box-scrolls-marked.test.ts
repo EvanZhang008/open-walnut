@@ -34,19 +34,17 @@ const DRAWN = ['web/src/components/tasks', 'web/src/apps/mail/MailAccountsPane.t
 /** A file elsewhere in web/src that names one of those boxes. */
 const NAMES_A_BOX = /home-navigation-scroll|todo-panel-list|todo-pinned-list-scroll|homeListScroller|homeScroller|mail-accounts-pane|findPageScroller/
 /** A file that looks up the box it scrolls from an element: by its overflow or its clipping boxes, itself or through keepAt (scroll-jump.ts). */
-const FINDS_A_SCROLLER = /overflowY|overflow-y|clippingAncestors|clipAncestors|scrollerOf\(|\b(keepAt|shiftBy)\(|scrollParent|closestScroller/
+const FINDS_A_SCROLLER = /overflowY|overflow-y|clippingAncestors|clipAncestors|scrollerOf\(|\bkeepAt\(|scrollParent|closestScroller/
 /** The hooks that keep, land or jump those boxes: their writes are theirs. */
 const THEIRS = ['web/src/hooks/useScrollAnchor.ts', 'web/src/hooks/useFoldAnchor.ts', 'web/src/utils/scroll-land.ts', 'web/src/hooks/scroll-jump.ts']
-const WRITE = /scrollIntoView(IfNeeded)?\??\.?\(|\.scrollTo\??\.?\(|\.scrollBy\??\.?\(|\.scroll\(|\.scrollTop\s*(\+|-)?=([^=]|$)|landOnRow\(|\bjumpTo\(|\b(keepAt|shiftBy)\(/
+const WRITE = /scrollIntoView(IfNeeded)?\??\.?\(|\.scrollTo\??\.?\(|\.scrollBy\??\.?\(|\.scroll\(|\.scrollTop\s*(\+|-)?=([^=]|$)|landOnRow\(|\bjumpTo\(|\bkeepAt\(/
 const MARK = /markProgrammaticScroll\(/
-const TELL = /\bjumpTo\(|\b(keepAt|shiftBy)\(|\btellKeepers\(|\btellKeeperOf\(/
+const TELL = /\bjumpTo\(|\bkeepAt\(|\btellKeepers\(|\btellKeeperOf\(/
 
 type Role = 'marked' | 'told' | 'held' | 'kept still' | 'own box'
 /** `file: the line as written (trimmed)` → what it is; `n`: how many times the file writes that very line (1 when left out);
  *  `within`: how many code lines before it its notice may be (1 when left out: the line before). */
 const WRITES: Record<string, { role: Role; why: string; n?: number; within?: number }> = {
-  'web/src/components/org/keep-past-clear.ts: if (row?.isConnected && top !== undefined) keepAt(row, top);': { role: 'told', why: 'his Clear all: the first row in view it leaves stays where it stood' },
-  'web/src/hooks/useHeldInWindow.ts: if (by) shiftBy(box, by);': { role: 'told', why: 'a notice came or went above the box: what it shows stays where it stands in the window' },
   'web/src/components/org/thread-card-boxes.tsx: if (k?.el?.isConnected) keepAt(k.el, k.top);': { role: 'told', why: 'a formal thread\'s Load earlier: the earlier conversations open above the open ones, the list kept still by what they pushed the first open one' },
   'web/src/components/org/thread-fold.tsx: if (el) keepAt(el, k.top);': { role: 'told', why: 'his fold or Show of a card: its line, or its head, stays where the one he pressed on stood' },
   'web/src/components/tasks/FilterBar.tsx: if (el && el.scrollTop > 0) { markProgrammaticScroll(el); el.scrollTop += delta; }': { role: 'marked', why: 'the list kept still as the filter row changes height' },
@@ -176,9 +174,9 @@ describe('a scroll of a box the scroll keeper holds is one it is told of', () =>
     expect(unnamed, 'a mark with no element: pass the box it scrolls, or the element every box it may scroll is around').toEqual([])
   })
 
-  it('shiftBy (keepAt scrolls through it), a notice of its own as jumpTo is, tells the keepers of the box and marks the write before it scrolls', () => {
+  it('keepAt, a notice of its own as jumpTo is, tells the keepers of the box and marks the write before it scrolls', () => {
     const src = fs.readFileSync(path.join(ROOT, 'web/src/hooks/scroll-jump.ts'), 'utf8')
-    const body = /export function shiftBy\(.*\{\n([\s\S]*?)\n\}/.exec(src)?.[1]?.split('\n').map((l) => l.trim()) ?? []
+    const body = /export function keepAt\(.*\{\n([\s\S]*?)\n\}/.exec(src)?.[1]?.split('\n').map((l) => l.trim()) ?? []
     expect(body.slice(-3)).toEqual(['tellKeepers(box);', 'markProgrammaticScroll(box);', 'box.scrollTop += drift;'])
   })
 

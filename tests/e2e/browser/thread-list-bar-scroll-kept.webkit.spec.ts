@@ -6,8 +6,8 @@
  * is inside the list's scroller. WebKit was measured bringing a scroller that holds a size container
  * back at its top after an ancestor went `display: none` (2026-11-24, Mail:
  * tests/web/scroller-size-container.test.ts). Measured here on the real list (2026-12-22), the list
- * keeps its place; this spec holds that, so a change that makes WebKit lose it fails here. If it ever
- * does, the row must stop being a container (one mark of its width, written by an observer).
+ * kept its place, then lost it once the list itself was one too (2026-12-23). The list's hook brings it back
+ * now, whatever holds a container (web/src/hooks/useHeldInWindow.ts); this spec holds that.
  *
  * What is done: the Org page's side pane with a list long enough to scroll, scrolled down; then each
  * ancestor of the scroller up to the page's detail is hidden for two frames and shown again, as a
@@ -113,32 +113,35 @@ const hideAndShow = (page: Page) => page.evaluate(async (rail) => {
   return out
 }, RAIL)
 
-async function open(page: Page): Promise<void> {
-  await preparePage(page, { width: 1256, height: 775, theme: 'light' }, ON)
+async function open(page: Page, more: readonly string[]): Promise<void> {
+  await preparePage(page, { width: 1256, height: 775, theme: 'light' }, [...ON, ...more])
   await openLead(page, PROJECT, PLAIN[0]!)
   await expect(page.locator(`${RAIL} [data-testid="thread-sweep-older"]`)).toBeVisible({ timeout: 30_000 })
   await expect(page.locator(`${RAIL} [data-testid="thread-organize-key"]`)).toBeVisible({ timeout: 30_000 })
 }
 
-test('the list stands where it stood after an ancestor was hidden and shown, and its row keeps the layout of its width', async ({ page }) => {
-  const errors: string[] = []
-  page.on('pageerror', (err) => errors.push(err.message))
-  await open(page)
-  const rest = await read(page)
-  // The row is the size container, and its layout is its width's.
-  expect(await page.evaluate((rail) => getComputedStyle(document.querySelector(`${rail} .thread-list-bar`)!).containerType, RAIL), 'the row is a size container, inside the scroller').toBe('inline-size')
-  expect(OLDER_BESIDE, 'the older line\'s threshold is read').toBeGreaterThan(0)
-  expect(rest.keysOnCountLine, `a row ${rest.inner} px wide inside: the keys stand on the count's line exactly from the keys' threshold up`).toBe(rest.inner >= KEYS_BESIDE)
-  const at = await scrollTo(page, 600)
-  expect(at, 'the list is long enough to scroll (px)').toBeGreaterThanOrEqual(300)
-  const walked = await hideAndShow(page)
-  console.log(`[thread-list-bar-scroll-kept] WebKit, the row a size container: ${JSON.stringify(walked)}`)
-  expect(walked.length, 'ancestors hidden').toBeGreaterThanOrEqual(2)
-  for (const w of walked) {
-    expect(w.hiddenBox, `${w.hidden} hidden: the scroller has no box`).toBe(0)
-    expect(w.back, `${w.hidden} hidden and shown: the list stands where it stood (px)`).toBe(w.was)
-  }
-  const after = await read(page)
-  expect({ row: after.row, keysOnCountLine: after.keysOnCountLine }, 'the row is laid out as before').toEqual({ row: rest.row, keysOnCountLine: rest.keysOnCountLine })
-  expect(errors).toEqual([])
-})
+// The list holds more size containers with each look (org-threads.css thread-list, thread-keys-below.css thread-cards and card-line).
+for (const [look, more] of [['cards as they were', []], ['keys below each message', ['threads_keys_below']]] as const) {
+  test(`${look}: the list stands where it stood after an ancestor was hidden and shown, and its row keeps the layout of its width`, async ({ page }) => {
+    const errors: string[] = []
+    page.on('pageerror', (err) => errors.push(err.message))
+    await open(page, more)
+    const rest = await read(page)
+    // The row is the size container, and its layout is its width's.
+    expect(await page.evaluate((rail) => getComputedStyle(document.querySelector(`${rail} .thread-list-bar`)!).containerType, RAIL), 'the row is a size container, inside the scroller').toBe('inline-size')
+    expect(OLDER_BESIDE, 'the older line\'s threshold is read').toBeGreaterThan(0)
+    expect(rest.keysOnCountLine, `a row ${rest.inner} px wide inside: the keys stand on the count's line exactly from the keys' threshold up`).toBe(rest.inner >= KEYS_BESIDE)
+    const at = await scrollTo(page, 600)
+    expect(at, 'the list is long enough to scroll (px)').toBeGreaterThanOrEqual(300)
+    const walked = await hideAndShow(page)
+    console.log(`[thread-list-bar-scroll-kept] WebKit, the row a size container: ${JSON.stringify(walked)}`)
+    expect(walked.length, 'ancestors hidden').toBeGreaterThanOrEqual(2)
+    for (const w of walked) {
+      expect(w.hiddenBox, `${w.hidden} hidden: the scroller has no box`).toBe(0)
+      expect(w.back, `${w.hidden} hidden and shown: the list stands where it stood (px)`).toBe(w.was)
+    }
+    const after = await read(page)
+    expect({ row: after.row, keysOnCountLine: after.keysOnCountLine }, 'the row is laid out as before').toEqual({ row: rest.row, keysOnCountLine: rest.keysOnCountLine })
+    expect(errors).toEqual([])
+  })
+}

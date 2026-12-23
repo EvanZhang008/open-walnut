@@ -24,7 +24,7 @@
  */
 import { useContext, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
-import { ANCHOR_SLOP_PX, anchoredScrollTop, carriedTop, roomAfterLetIn, cutReadTop, endClamp, enginePull, heldPlace, quietSinceRender, hisSince, moreRoom, putBackByHim, putBackPull, releaseScrollTop, roomBelow, shrunkCopyTop, slackStep, standInStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_JUMP_EVENT, SCROLL_PUTBACK_EVENT, SCROLL_RELAID_EVENT, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, SCROLL_STAY_ATTR, stepJump, stepScrollInput, type JumpHold, type ReadSession, type ScrollInput } from './scroll-anchor';
+import { ANCHOR_SLOP_PX, anchoredScrollTop, carriedTop, roomAfterLetIn, cutReadTop, endClamp, enginePull, heldPlace, quietSinceRender, hisSince, moreRoom, putBackByHim, putBackPull, releaseScrollTop, roomBelow, shrunkCopyTop, slackStep, standInStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_HOLD_EVENT, SCROLL_JUMP_EVENT, SCROLL_PUTBACK_EVENT, SCROLL_RELAID_EVENT, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, SCROLL_STAY_ATTR, stepJump, stepScrollInput, type JumpHold, type ReadSession, type ScrollInput, type HoldAsked } from './scroll-anchor';
 import { isTypingField } from '@/utils/focus-unless-typing';
 import { markProgrammaticScroll, programmaticScrollCount, programmaticScrollsIn } from '@/utils/programmatic-scroll';
 import { atRest, endGlides, glideOn, rowsTop } from './room-glide';
@@ -460,6 +460,28 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       const held = standsDown(box) ? null : anchor.current;
       if (held) atRest(glides.current, () => remark(box, held));
     };
+    // Told what to hold (scroll-jump.ts holdInBox): taken (preventDefault) when a place is held after it. While
+    // another keeper holds the box, nothing here moves it.
+    const onHold = (e: Event) => {
+      if (away()) return;
+      if (standsDown(box)) { e.preventDefault(); return; }
+      const what = (e as CustomEvent<HoldAsked>).detail;
+      if ('by' in what) {
+        const held = anchor.current;
+        if (!held) return;
+        held.top -= what.by;
+        if (held.prevTop !== undefined) held.prevTop -= what.by;
+        if (held.nextTop !== undefined) held.nextTop -= what.by;
+        e.preventDefault();
+        keep(box, 'mark');
+        return;
+      }
+      const row = what.el.closest(rowsRef.current);
+      if (!row || !box.contains(row)) return;
+      if (partsRef.current) pressed.current = pressedParts(what.el, partsRef.current);
+      atRest(glides.current, () => { anchor.current = stampEnd(box, readAnchor(box, rowsRef.current, row, look())); });
+      if (anchor.current) e.preventDefault();
+    };
     const onInput = (e: Event) => {
       jumped.current = stepJump(jumped.current, jumpInput(e));
       if ((e.type === 'pointerdown' || e.type === 'keydown') && partsRef.current) pressed.current = pressedParts(e.target instanceof Element ? e.target : null, partsRef.current);
@@ -481,6 +503,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     box.addEventListener(SCROLL_PUTBACK_EVENT, onPutBack);
     box.addEventListener(SCROLL_JUMP_EVENT, onJump);
     box.addEventListener(SCROLL_RELAID_EVENT, onRelaid);
+    box.addEventListener(SCROLL_HOLD_EVENT, onHold);
     // Fires after layout and before paint, so a correction from here is never drawn as a jump. A
     // scroll changes no size, so the correction cannot feed this observer back.
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => keep(box, 'mark'));
@@ -543,6 +566,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
         box.removeEventListener(SCROLL_PUTBACK_EVENT, onPutBack);
         box.removeEventListener(SCROLL_JUMP_EVENT, onJump);
         box.removeEventListener(SCROLL_RELAID_EVENT, onRelaid);
+        box.removeEventListener(SCROLL_HOLD_EVENT, onHold);
         jumped.current = null;
         for (const t of SCROLL_INPUT_EVENTS) window.removeEventListener(t, onInput, true);
         acts.current?.stop();

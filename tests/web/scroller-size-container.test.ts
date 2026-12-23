@@ -9,7 +9,9 @@
  * Two checks over the source:
  *   - every rule that scrolls and declares a size container is one of the few listed below (their
  *     count only falls); a new one fails, so its author puts the container on an ancestor;
- *   - in Mail, every size container is listed with why it sits outside the drill panes' scrollers.
+ *   - in Mail, every size container is listed with why it sits outside the drill panes' scrollers;
+ *   - a Threads list holds several inside its scroller (each card lays itself out by its width), so the
+ *     list's own hook brings it back to its place (hooks/useHeldInWindow.ts), in every list.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -65,5 +67,13 @@ describe('a scroller is never a size container (WebKit drops its scroll across d
     }
     const found = rules().filter((r) => r.file.startsWith('apps/mail/') && SIZE_CONTAINER.test(r.body)).map((r) => `${r.file} :: ${r.selector}`).sort()
     expect(found).toEqual(Object.keys(OUTSIDE).sort())
+  })
+
+  it('a Threads list, whose cards are size containers in its scroller, is brought back to its place by its hook', () => {
+    const inList = rules().filter((r) => /\borg-thread/.test(r.selector) && SIZE_CONTAINER.test(r.body))
+    expect(inList.length, 'containers inside the list').toBeGreaterThan(0)
+    const read = (f: string) => fs.readFileSync(path.join(WEB, f), 'utf8')
+    expect(read('components/org/useThreadsHold.ts')).toMatch(/^ {2}useHeldInWindow\(boxRef, /m)
+    expect(read('hooks/useHeldInWindow.ts')).toMatch(/if \(back && [^\n]*\) scrollTo\(place\);/)
   })
 })

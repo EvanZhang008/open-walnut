@@ -384,6 +384,10 @@ export const SCROLL_JUMP_EVENT = 'walnut-scroll-jump';
  */
 export const SCROLL_RELAID_EVENT = 'walnut-scroll-relaid';
 
+/** The keeper of a box is told what to hold (scroll-jump.ts holdInBox): `el` where it stands, or the place it holds `by` px higher in the box. */
+export const SCROLL_HOLD_EVENT = 'walnut-scroll-hold';
+export type HoldAsked = { el: Element } | { by: number };
+
 /** Moving the pointer by more than this (px) is his move; a move the engine sends after a scroll or a layout change comes where the pointer already was. */
 const JUMP_MOVE_PX = 2;
 

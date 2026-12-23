@@ -10,7 +10,7 @@
  * after he moved onto another card put the hold back on the card he left).
  */
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
-import { SCROLL_INPUT_EVENTS, SCROLL_JUMP_EVENT, SCROLL_RELAID_EVENT, stepJump, type JumpHold } from './scroll-anchor';
+import { SCROLL_HOLD_EVENT, SCROLL_INPUT_EVENTS, SCROLL_JUMP_EVENT, SCROLL_RELAID_EVENT, stepJump, type HoldAsked, type JumpHold } from './scroll-anchor';
 
 /**
  * Scroll `el` into view as `how` says, the keepers above it told first. A jump that scrolls nothing
@@ -59,6 +59,16 @@ export function tellKeeperOf(box: Element): void {
 export function tellKeepersMoved(box: Element): void {
   const Ev = box.ownerDocument?.defaultView?.Event ?? Event;
   box.dispatchEvent(new Ev(SCROLL_RELAID_EVENT));
+}
+
+/**
+ * Asks `box`'s own keeper to hold `el` where it stands now (what is drawn next leaves it there), or the place
+ * it holds `by` px higher in the box (the box's top came down that much in the window). The keeper does it: it
+ * alone knows the room it made and what the engine's clamp took. False: it holds nothing now, or there is none.
+ */
+export function holdInBox(box: Element, what: HoldAsked): boolean {
+  const Ev = box.ownerDocument?.defaultView?.CustomEvent ?? CustomEvent;
+  return !box.dispatchEvent(new Ev(SCROLL_HOLD_EVENT, { cancelable: true, detail: what }));
 }
 
 /** The nearest box above `el` with a vertical range to scroll, or null. */
@@ -124,11 +134,7 @@ export function untilHisInput(end: () => void): { restart: () => void; stop: () 
 export function keepAt(el: Element, top: number): void {
   const box = scrollerOf(el);
   const drift = box ? el.getBoundingClientRect().top - top : 0;
-  if (box && Math.abs(drift) >= 0.5) shiftBy(box, drift);
-}
-
-/** Scroll `box` by `drift`, its keepers told first: what is drawn moved by that much, not he. */
-export function shiftBy(box: HTMLElement, drift: number): void {
+  if (!box || Math.abs(drift) < 0.5) return;
   tellKeepers(box);
   markProgrammaticScroll(box);
   box.scrollTop += drift;

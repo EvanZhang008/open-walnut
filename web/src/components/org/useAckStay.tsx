@@ -33,7 +33,7 @@ import { clearPast, dropStay, drawStays, greyedCount, letPlacesGo, placedIds, re
 import { cardsWriting, useWritingHold } from './stay-writing';
 import { useLetGoOnInput } from './let-go-input';
 import { noteReleased, type StayClear } from './ack-stay-release';
-import { clearInPlace } from './keep-past-clear';
+import { holdPastClear } from './keep-past-clear';
 import { sentAccepted, withSent } from './stay-sent';
 import { useStayRows } from './stay-row-read';
 import { AckStaysStoreContext, stayAttrsOf, useAckStaysOf, useAckStaysStore, type StayAttrs } from './ack-stay-store';
@@ -231,7 +231,8 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     const c = clearPast(seen, new Set(out.current.keys()));
     focusPastClear(from, new Set(c.ids));
     noteReleased(c.ids, c.boxes);
-    clearInPlace(from, new Set(c.ids), () => setHeld((h) => ({ key: h.key, m: clearPast(h.m, new Set([...h.m.stays].filter(([id, s]) => seen.stays.get(id) !== s || c.next.stays.has(id)).map(([id]) => id))).next })));
+    holdPastClear(from, new Set(c.ids));
+    setHeld((h) => ({ key: h.key, m: clearPast(h.m, new Set([...h.m.stays].filter(([id, s]) => seen.stays.get(id) !== s || c.next.stays.has(id)).map(([id]) => id))).next }));
   }, []);
   const clearCount = on && clearOn ? greyedCount(m) : 0;
   const clear = useMemo(() => clearOf(clearCount, clearNow), [clearCount, clearNow]);

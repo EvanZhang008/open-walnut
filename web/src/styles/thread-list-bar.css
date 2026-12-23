@@ -13,7 +13,7 @@
 /* The row is its own query container and one grid of two columns: what is said takes the room, the
    keys keep theirs at the right. (A size container inside a scroller can lose the scroller's place in
    WebKit when an ancestor is hidden and shown again, tests/web/scroller-size-container.test.ts: this
-   list keeps its place, measured and held by
+   list is brought back to its place, web/src/hooks/useHeldInWindow.ts, held by
    tests/e2e/browser/thread-list-bar-scroll-kept.webkit.spec.ts.)
    One line at least, one key's line tall. The sweep's own box draws nothing (thread-sweep.css): its
    lines and the keys are lines of this grid, 4 px apart. */
