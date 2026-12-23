@@ -197,6 +197,17 @@ describe('compaction', () => {
     expect(out[3].data).toEqual({ patch: { process_status: 'running', messageCount: 3 } })
   })
 
+  it('a whole row again (`resync`) stays one in the merged row, without what it no longer has', () => {
+    const out = compactRecords([
+      rec(1, 's1', 'row', { patch: { errorMessage: 'gone since', messageCount: 1 } }),
+      rec(2, 's1', 'row', { resync: true, patch: { claudeSessionId: 's1', messageCount: 2 } }),
+      rec(3, 's1', 'row', { patch: { messageCount: 3 } }),
+      rec(4, 's1', 'session:result', {}, 5),
+    ])
+    // The leader clears a host field a whole row leaves out; as a plain patch errorMessage would stay.
+    expect(out.find((r) => r.name === 'row')!.data).toEqual({ resync: true, patch: { claudeSessionId: 's1', messageCount: 3 } })
+  })
+
   it('only the newest live state of each session stays', () => {
     const out = compactRecords([
       rec(1, 's1', 'live', { state: { turnGen: 1 } }), rec(2, 's2', 'live', { state: { turnGen: 1 } }),

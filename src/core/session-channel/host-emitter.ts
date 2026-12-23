@@ -10,8 +10,9 @@
  *                         leader's hand of the start in flight for its task, host-port.ts handFor), then {patch} with
  *                         the fields that changed since the last row kept (null: cleared); a
  *                         leader field never rides a patch (the host does not write them)
- *   start, resync ask  -> `row` {resync:true, patch: whole row} for each own row (each at start,
- *                         the ones the leader names on its `resync` frame): applied whole, never a start
+ *   start, resync ask  -> `row` {resync:true, patch: whole row} for own rows (at start, each one the
+ *                         leader does not have as it is, said-rows.ts; the ones the leader names on
+ *                         its `resync` frame): applied whole, never a start
  *   rename / drop      -> `rename` {from, to} (the new id continues the old id's sseq), `drop` {sid}
  *   any event or row   -> `live` {state}: the mirrored state (host-live.ts), at most every
  *                         `liveMs` per session, and only when it changed; `{gone: true}` once the
@@ -47,6 +48,7 @@ import { noteDroppedRecords } from './dropped-records.js'
 import type { SessionRecord } from '../types.js'
 import type { BusEvent, SubscribeOptions, SubscriberHandler } from '../event-bus.js'
 import { startLoopBudget } from './start-budget.js'
+import type { SaidRows } from './said-rows.js'
 
 export const HOST_EMITTER_SUBSCRIBER = 'host-session-channel'
 const CHANNEL_SOURCE = 'host-channel'
@@ -54,6 +56,8 @@ const CHANNEL_SOURCE = 'host-channel'
 const RESTLESS: ReadonlySet<string> = new Set(['consumedOffset', 'timestamps'])
 const RESTLESS_EVERY_MS = 1_000
 const PENDING_MAX = 500
+/** How often what the leader has of each row is written down (said-rows.ts), beside a clean stop. */
+const SAID_SAVE_MS = 60_000
 
 export interface EmitterBus {
   subscribe(name: string, handler: SubscriberHandler, opts?: SubscribeOptions): void
@@ -103,6 +107,8 @@ export interface HostEmitterOptions {
   onOwnRow?(sid: string): void
   /** The leader's hand of the start in flight for this row's task (host-port.ts StartBundles.handFor). */
   handOf?(row: SessionRecord): string | undefined
+  /** What the leader already has of each own row (said-rows.ts): the start leaves those out. Absent: every row goes. */
+  said?: SaidRows
   liveMs?: number
   pendingMs?: number
   now?: () => number
@@ -142,6 +148,8 @@ export interface HostEmitter {
   disown(sids: Iterable<string>): void
   /** This host's own session of `taskId` (the newest row seen), or null. */
   ownSessionOfTask(taskId: string): string | null
+  /** Write down what the leader has of each own row (a stop, once the emitter is stopped: said-rows.ts). */
+  saveSaid(): Promise<void>
   /** Write every pending `live` record now (tests, a stop). */
   flushLive(): void
   /** The leader asked for these rows whole (channel `resync`): each own one gets a `resync` record. */
@@ -196,6 +204,9 @@ export function createHostEmitter(o: HostEmitterOptions): HostEmitter {
   /** Per session, how many detail facts of already-said lines were not kept (one log line per read). */
   const skipped = new Map<string, number>()
   let started = false
+  let saidTimer: ReturnType<typeof setInterval> | null = null
+  /** The start's rows left out: the leader has them as they are. */
+  let leftOut = 0
   let busRef: EmitterBus | null = null
   let rowListener: ((fn: ((row: SessionRecord) => void) | null) => void) | null = null
   let liveListener: ((fn: ((sid: string) => void) | null) => void) | null = null
@@ -244,7 +255,8 @@ export function createHostEmitter(o: HostEmitterOptions): HostEmitter {
         row = newer
       }
       if (!take(row)) continue
-      appendWhole(row)
+      if (held) startRow(row)
+      else appendWhole(row)
       // The start's: the events of this session that came while the rows went, after its record.
       if (held) takeOwn(sid)
     }
@@ -271,11 +283,46 @@ export function createHostEmitter(o: HostEmitterOptions): HostEmitter {
    * The whole row again (a boot, the leader's ask): `resync`, which a leader applies whole and never
    * says as a start; an older leader reads it as a patch of every field (no `born`: no start either).
    */
-  function appendWhole(row: SessionRecord): void {
+  function appendWhole(row: SessionRecord, copy = JSON.parse(JSON.stringify(row)) as SessionRecord): void {
     const sid = row.claudeSessionId
-    const copy = JSON.parse(JSON.stringify(row)) as SessionRecord
-    if (append(sid, 'row', { resync: true, patch: copy })) lastRows.set(sid, copy)
+    if (append(sid, 'row', { resync: true, patch: copy })) keep(sid, copy, true)
     own.add(sid)
+  }
+
+  /** One of the start's rows: whole, or left out when the leader has it as it is (said-rows.ts). */
+  function startRow(row: SessionRecord): void {
+    const sid = row.claudeSessionId
+    if (!o.said) return appendWhole(row)
+    const copy = JSON.parse(JSON.stringify(row)) as SessionRecord
+    if (!o.said.has(copy, countOf(sid))) return appendWhole(row, copy)
+    lastRows.set(sid, copy)
+    own.add(sid)
+    leftOut++
+  }
+
+  /** The session's records so far. */
+  function countOf(sid: string): number {
+    return o.log.nextSseq(sid) - 1
+  }
+
+  /** The row the leader has once the last kept record reaches it. */
+  function keep(sid: string, row: SessionRecord, whole = false): void {
+    lastRows.set(sid, row)
+    o.said?.note(sid, whole)
+  }
+
+  function forgetRow(sid: string): void {
+    lastRows.delete(sid)
+    o.said?.forget(sid)
+  }
+
+  async function saveSaid(): Promise<void> {
+    try {
+      await o.said?.save({ rowOf: (sid) => (own.has(sid) ? lastRows.get(sid) : undefined), countOf, head: () => o.log.keptHead, flush: () => o.log.flush() })
+    } catch (err) {
+      // The file before it stands: what moved since goes whole at the next start.
+      warn('session channel: what the leader has of the own rows was not written down', { error: err instanceof Error ? err.message : String(err) })
+    }
   }
 
   /** The line this fact is read from, or `said`: a detail fact of a line an earlier read said (see the header). */
@@ -345,6 +392,7 @@ export function createHostEmitter(o: HostEmitterOptions): HostEmitter {
     const row = lastRows.get(from)
     lastRows.delete(from)
     if (row) lastRows.set(to, row)
+    o.said?.rename(from, to)
     skipped.delete(from)
     const l = lastLive.get(from)
     lastLive.delete(from)
@@ -368,12 +416,12 @@ export function createHostEmitter(o: HostEmitterOptions): HostEmitter {
     if (!before) {
       let hand: string | undefined
       try { hand = o.handOf?.(row) } catch { /* no echo: the leader waits for the start's answer */ }
-      if (append(sid, 'row', { born: true, ...(hand ? { hand } : {}), patch: copy })) lastRows.set(sid, copy)
+      if (append(sid, 'row', { born: true, ...(hand ? { hand } : {}), patch: copy })) keep(sid, copy, true)
       takeOwn(sid)
     } else {
       own.add(sid)
       const patch = rowPatch(before, copy)
-      if (Object.keys(patch).length === 0 || append(sid, 'row', { patch })) lastRows.set(sid, copy)
+      if (Object.keys(patch).length === 0 || append(sid, 'row', { patch })) keep(sid, copy)
     }
     scheduleLive(sid)
   }
@@ -437,10 +485,11 @@ export function createHostEmitter(o: HostEmitterOptions): HostEmitter {
       if (started) return
       started = true
       // The listeners first, then the rows as they are: a write between the two is seen by the
-      // listener, and each own row goes whole once (a `resync` record, applied idempotently), so a
-      // write made before this start (boot, a record lost in the last flush window of a killed
-      // process) reaches the leader too. An event of a row not gone whole yet waits for it (hold),
-      // and goes right after its record (takeOwn), as an event that beats a new row's record does.
+      // listener, and each own row the leader does not have as it is (said-rows.ts) goes whole once
+      // (a `resync` record, applied idempotently), so a write made before this start (boot, a record
+      // lost in the last flush window of a killed process) reaches the leader too. An event of a row
+      // not taken yet waits for it (hold), and goes right after its record (takeOwn), as an event
+      // that beats a new row's record does.
       rowListener = o.rowListener ?? setOwnRowListener
       rowListener(onRow)
       // A live change no row write or event shows (an ACP attach): its live record goes again.
@@ -452,17 +501,28 @@ export function createHostEmitter(o: HostEmitterOptions): HostEmitter {
       const readAt = rowWrites
       startReadAt = readAt
       startRowsGoing = true
+      leftOut = 0
       try {
-        await wholeRows(await o.ownRows(), readAt, (row) => rowOwnedHere(row, o.hostKey) && !lastRows.has(row.claudeSessionId), true)
+        const rows = await o.ownRows()
+        o.said?.begin(new Set(rows.map((r) => r.claudeSessionId)))
+        await wholeRows(rows, readAt, (row) => rowOwnedHere(row, o.hostKey) && !lastRows.has(row.claudeSessionId), true)
       } finally {
         startRowsGoing = false
         startRows.clear()
         for (const [sid, p] of [...pending]) if (p.due) dropHeld(sid)
       }
+      if (!o.said || !started) return
+      o.onLog?.('info', 'session channel: the start sent the own rows the leader does not have', { hostId: o.hostKey, rows: lastRows.size, leftOut })
+      saidTimer = setInterval(() => { void saveSaid() }, SAID_SAVE_MS)
+      saidTimer.unref?.()
+      void saveSaid()
     },
+    saveSaid,
     stop() {
       if (!started) return
       started = false
+      if (saidTimer) clearInterval(saidTimer)
+      saidTimer = null
       busRef?.unsubscribe(HOST_EMITTER_SUBSCRIBER)
       rowListener?.(null)
       liveListener?.(null)
@@ -500,7 +560,7 @@ export function createHostEmitter(o: HostEmitterOptions): HostEmitter {
         changed(sid)
         startRows.delete(sid)
         own.delete(sid)
-        lastRows.delete(sid)
+        forgetRow(sid)
         lastLive.delete(sid)
         skipped.delete(sid)
         const t = liveTimers.get(sid)
@@ -514,7 +574,7 @@ export function createHostEmitter(o: HostEmitterOptions): HostEmitter {
         if (!own.has(sid) && !opts?.answer) continue
         append(sid, 'drop', { sid })
         own.delete(sid)
-        lastRows.delete(sid)
+        forgetRow(sid)
         lastLive.delete(sid)
         skipped.delete(sid)
         const t = liveTimers.get(sid)

@@ -12,7 +12,8 @@
  * these among its samples. The store's own read at that start (session-tracker.ts) is not judged here.
  *
  * Here: the own rows as host-boot.ts ownRows reads them, a real FactLog in a directory of its own,
- * the real emitter; then the log closed and opened again, as a restart finds it, and compacted. A
+ * the real emitter; then the log closed and opened again, as a restart finds it, compacted, and the
+ * emitter started over it, which sends only the rows the leader does not have (said-rows.ts). A
  * probe timer reads the loop thread's CPU clock (tests/helpers/thread-cpu.ts) at each turn; the
  * longest turn of each step is held to the loop budget (src/core/sqlite-loop-budget.ts, 25 ms).
  *
@@ -88,14 +89,17 @@ describe.skipIf(process.platform !== 'linux')('a host replica\'s session side at
     expect(own.length).toBe(HOST_JUDGED_ROWS)
     const { FactLog } = await import('../../../src/core/session-channel/fact-log.js')
     const { createHostEmitter } = await import('../../../src/core/session-channel/host-emitter.js')
+    const { HEAL_ROWS, SaidRows } = await import('../../../src/core/session-channel/said-rows.js')
     const walnutId = '0f1e2d3c4b5a69788796a5b4c3d2e1f0'
     const bus = { subscribe: () => {}, unsubscribe: () => {} }
 
     // The first start: every own row whole, then written out.
     const log = await FactLog.open({ dir, walnutId, durable: false })
-    const emitter = createHostEmitter({ log, channel: null, hostKey: REPLICA_HOST, ownRows: async () => own, bus, rowListener: () => {}, liveListener: () => {} })
+    const side = { channel: null, hostKey: REPLICA_HOST, ownRows: async () => own, bus, rowListener: () => {}, liveListener: () => {} }
+    const emitter = createHostEmitter({ ...side, log, said: await SaidRows.open({ dir, walnutId, logId: log.logId, head: log.head }) })
     const start = await longestTurn(async () => { await emitter.start(); await log.flush() })
     emitter.stop()
+    const save = await longestTurn(() => emitter.saveSaid())
     const head = log.head
     await log.close()
 
@@ -104,15 +108,24 @@ describe.skipIf(process.platform !== 'linux')('a host replica\'s session side at
     const again = reopen.value
     const compact = await longestTurn(() => again.compact())
     const kept = await again.read(0)
+    const second = createHostEmitter({ ...side, log: again, said: await SaidRows.open({ dir, walnutId, logId: again.logId, head: again.head }) })
+    const restart = await longestTurn(async () => { await second.start(); await again.flush() })
+    second.stop()
+    await second.saveSaid()
+    const sentAgain = again.head - head
     await again.close()
 
-    const report = `[host start] whole rows: ${start.turnMs.toFixed(1)} ms longest of ${start.turns} turns; open: ${reopen.turnMs.toFixed(1)} ms of ${reopen.turns}; compaction: ${compact.turnMs.toFixed(1)} ms of ${compact.turns} (${own.length} own rows, ${head} records, ${kept.length} kept)`
+    const report = `[host start] whole rows: ${start.turnMs.toFixed(1)} ms longest of ${start.turns} turns; open: ${reopen.turnMs.toFixed(1)} ms of ${reopen.turns}; compaction: ${compact.turnMs.toFixed(1)} ms of ${compact.turns}; what was said: ${save.turnMs.toFixed(1)} ms of ${save.turns}; restart: ${restart.turnMs.toFixed(1)} ms of ${restart.turns}, ${sentAgain} rows (${own.length} own rows, ${head} records, ${kept.length} kept)`
     console.info(report)
     // What the start wrote: each own row whole once, and the compaction kept them.
     expect(head).toBe(own.length)
     expect(kept.length).toBe(own.length)
+    // The restart, with nothing changed: the few rows each start sends again, and no other.
+    expect(sentAgain).toBe(HEAL_ROWS)
     expect(start.turnMs, `${report}: the emitter's whole rows`).toBeLessThanOrEqual(LOOP_SQLITE_BUDGET_MS)
     expect(reopen.turnMs, `${report}: the log's open`).toBeLessThanOrEqual(LOOP_SQLITE_BUDGET_MS)
     expect(compact.turnMs, `${report}: the log's compaction`).toBeLessThanOrEqual(LOOP_SQLITE_BUDGET_MS)
+    expect(save.turnMs, `${report}: writing down what was said`).toBeLessThanOrEqual(LOOP_SQLITE_BUDGET_MS)
+    expect(restart.turnMs, `${report}: the restart's rows`).toBeLessThanOrEqual(LOOP_SQLITE_BUDGET_MS)
   })
 })

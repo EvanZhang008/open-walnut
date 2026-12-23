@@ -607,11 +607,17 @@ export function compactRecords(records: readonly FactRecord[]): FactRecord[] {
       }
       const rows = turn.filter((x) => x.name === 'row')
       if (rows.length > 1) {
-        const merged: Record<string, unknown> = {}
+        let merged: Record<string, unknown> = {}
+        let resync = false
         // A field an older log cut stays named as cut, until a later patch of the turn sets it again.
         const refs: Record<string, FactRef> = {}
         for (const x of rows) {
-          const patch = (x.data as { patch?: Record<string, unknown> })?.patch ?? {}
+          const d = x.data as { patch?: Record<string, unknown>; born?: boolean; resync?: boolean } | undefined
+          const patch = d?.patch ?? {}
+          // A whole row stands for every record before it, the fields it leaves out included: a host's
+          // start no longer sends every row again, so what a merge got wrong here would stay.
+          if (d?.born || d?.resync) { merged = {}; for (const path of Object.keys(refs)) delete refs[path] }
+          resync ||= d?.resync === true
           Object.assign(merged, patch)
           for (const path of Object.keys(refs)) if (rowFieldOf(path)! in patch) delete refs[path]
           for (const [path, ref] of Object.entries(x.refs ?? {})) if (rowFieldOf(path)) refs[path] = ref
@@ -620,7 +626,7 @@ export function compactRecords(records: readonly FactRecord[]): FactRecord[] {
         const born = rows.some((x) => (x.data as { born?: boolean })?.born)
         // A born row's echo of its start's hand (host-emitter.ts) stays with the merged row.
         const hand = rows.map((x) => (x.data as { hand?: unknown })?.hand).find((h): h is string => typeof h === 'string')
-        replace.set(last.seq, { ...last, refs: Object.keys(refs).length ? refs : undefined, data: { ...(born ? { born: true } : {}), ...(hand ? { hand } : {}), patch: merged } })
+        replace.set(last.seq, { ...last, refs: Object.keys(refs).length ? refs : undefined, data: { ...(born ? { born: true } : {}), ...(resync ? { resync: true } : {}), ...(hand ? { hand } : {}), patch: merged } })
         for (const x of rows.slice(0, -1)) replace.set(x.seq, null)
       }
       turn = []

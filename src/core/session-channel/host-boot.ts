@@ -30,6 +30,7 @@
  */
 import path from 'node:path'
 import { FactLog } from './fact-log.js'
+import { SaidRows } from './said-rows.js'
 import { GoneRows } from './gone-rows.js'
 import { HostChannel, READS_HELD_TURN_ENDS } from './channel.js'
 import { noteRowsCap } from './rows-cap-health.js'
@@ -166,6 +167,8 @@ export async function startHostSessions(o: StartHostSessionsOptions): Promise<Ho
   const log = await FactLog.open({ dir, walnutId: o.walnutId, log: say })
   // The own rows this host removed, kept on disk next to the log (gone-rows.ts).
   const gone = await GoneRows.open(dir, o.walnutId)
+  // What the leader has of each own row, so the emitter's start sends only what changed (said-rows.ts).
+  const said = await SaidRows.open({ dir, walnutId: o.walnutId, logId: log.logId, head: log.head })
   // The copy's store is read only here: rows of this host's own sessions go through the own-row writer.
   const { allowOwnRowWrites, noteOwnRowGone, setOwnRowsGoneStore, claimStartingRow, releaseStartingRow, setLeaderDisownNotice, ownRowsTheLeaderDisowns } = await import('../session-db.js')
   // Since when this side runs: the own attach waits for a copy round heard after it.
@@ -212,6 +215,7 @@ export async function startHostSessions(o: StartHostSessionsOptions): Promise<Ho
     lineOf: (sid) => lineBeingRead(sid),
     onOwnRow: (sid) => gone.forget(sid),
     handOf: (row) => bundles.handFor(row.taskId, row.claudeSessionId),
+    said,
     onLog: say,
   })
   emitterRef = emitter
@@ -427,6 +431,7 @@ export async function stopHostSessions(): Promise<void> {
   allowOwnRowWrites(null)
   setOwnRowsGoneStore(null)
   await c.gone.flush()
+  await c.emitter.saveSaid()
   await c.log.close()
 }
 

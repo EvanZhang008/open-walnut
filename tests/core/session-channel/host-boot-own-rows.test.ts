@@ -13,10 +13,13 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-host-boot-own-rows'))
 
 import { _resetServerRoleForTesting } from '../../../src/core/server-role.js'
-import { createSessionRecord } from '../../../src/core/session-tracker.js'
+import { createSessionRecord, updateSessionRecord } from '../../../src/core/session-tracker.js'
 import { allowOwnRowWrites } from '../../../src/core/session-db.js'
 import { startLoopBudget } from '../../../src/core/session-channel/start-budget.js'
 import { ownSessionRows } from '../../../src/core/session-channel/host-boot.js'
+import { setOwnRowListener } from '../../../src/core/session-channel/row-hook.js'
+import { rowDigest } from '../../../src/core/session-channel/said-rows.js'
+import type { SessionRecord } from '../../../src/core/types.js'
 import { wholeRecordStats } from '../../../src/core/session-whole-records.js'
 
 const HOST = 'devbox'
@@ -68,6 +71,23 @@ describe('a host\'s own rows read whole', () => {
     expect(reads() - mid, 'whole reads for an ask of one').toBe(1)
     const none = await ownSessionRows(HOST, new Set(['not-here']))
     expect(none).toEqual([])
+  })
+
+  // A start leaves out the rows whose digest is the one taken from the hook's row (said-rows.ts): a
+  // difference between the two reads would send every row again, with nothing to show for it.
+  it('are, by their digest, the rows the row hook announced when they were written', async () => {
+    const announced = new Map<string, SessionRecord>()
+    setOwnRowListener((row) => { announced.set(row.claudeSessionId, row) })
+    try {
+      await updateSessionRecord('own-2', { process_status: 'idle', messageCount: 4, title: 'Marina plan' })
+      await updateSessionRecord('own-4', { errorMessage: 'cut', pid: 4242 })
+      await updateSessionRecord('own-4', { errorMessage: undefined, pid: undefined })
+    } finally { setOwnRowListener(null) }
+    expect([...announced.keys()].sort()).toEqual(['own-2', 'own-4'])
+    for (const [sid, row] of announced) {
+      const [read] = await ownSessionRows(HOST, new Set([sid]))
+      expect(rowDigest(JSON.parse(JSON.stringify(read)))).toBe(rowDigest(JSON.parse(JSON.stringify(row))))
+    }
   })
 
   it('hand out rows of their own: a change to one is not the store\'s', async () => {
