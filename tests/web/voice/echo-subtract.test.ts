@@ -69,7 +69,10 @@ describe('the answer is taken out of the unprocessed mic', () => {
     const { left, cutter, lostReady } = listen(played, mic);
     expect(lostReady).toBe(false);
     expect(Math.abs((cutter.lagMs ?? 0) - 45)).toBeLessThanOrEqual(3);
-    expect(rms(left, 11 * RATE)).toBeLessThan(0.15 * rms(mic, 11 * RATE));
+    // Five seconds after the whole room changed under it. The filter relearns a changed room
+    // more slowly since it learns from the pre-emphasised sound (0.105 of the mic left before
+    // that, 0.150 with it): the price of a word said over the answer bending it less.
+    expect(rms(left, 11 * RATE)).toBeLessThan(0.17 * rms(mic, 11 * RATE));
   });
 
   it('a delay that jumps (another speaker) is learned again, once it was found there twice', () => {

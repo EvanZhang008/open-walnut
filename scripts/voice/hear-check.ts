@@ -1,5 +1,5 @@
 /**
- * bun scripts/voice/hear-check.ts --audio <folder> --walnut <url> [--seeds 3] > runs.json
+ * bun scripts/voice/hear-check.ts --audio <folder> --walnut <url> [--seeds 3] [--level 1] > runs.json
  *
  * The silent self-test of the stop word (web/src/voice/echo-subtract.ts and stop-word.ts): a lone
  * "Stop." said over an answer, in rooms made of numbers. Nothing is played and no microphone is
@@ -10,7 +10,11 @@
  *
  * Per room: the answer is played once with nobody talking, then again with the word in it, as
  * the page's worker hears it (ClipCutter) and its reader reads it (SOUND_VIEWS). Prints the
- * runs in the form record-heard.ts keeps. The progress goes to stderr.
+ * runs in the form record-heard.ts keeps. The progress goes to stderr. `--level` is how loud the
+ * word is against the answer at the microphone: 1 is someone near it, a third someone a metre off
+ * with the speaker beside the microphone. `stop.wav` is put through the simulated room unless
+ * `--dry` says it is already the word as a room gives it. A run with a level under 1 also says
+ * (`tested`) that a quieter word is no longer untested, for record-heard.ts to drop that line.
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -21,13 +25,18 @@ import type { HeardRun } from './hearing-rules.js';
 
 const arg = (name: string): string | undefined => {
   const at = process.argv.indexOf(`--${name}`);
-  return at < 0 ? undefined : process.argv[at + 1];
+  if (at < 0) return undefined;
+  const value = process.argv[at + 1];
+  // A switch with nothing after it is a mistake, not its default.
+  return value === undefined || value.startsWith('--') ? '' : value;
 };
 const AUDIO = arg('audio');
 const WALNUT = arg('walnut')?.replace(/\/$/, '');
 const SEEDS = Number(arg('seeds') ?? 3);
-if (!AUDIO || !WALNUT) {
-  console.error('usage: hear-check.ts --audio <folder with answer.wav and stop.wav> --walnut <url> [--seeds 3]');
+const LEVEL = Number(arg('level') || (arg('level') === undefined ? 1 : NaN));
+const DRY = process.argv.includes('--dry');
+if (!AUDIO || !WALNUT || !(LEVEL > 0) || !(SEEDS > 0)) {
+  console.error('usage: hear-check.ts --audio <folder with answer.wav and stop.wav> --walnut <url> [--seeds 3] [--level 1] [--dry]');
   process.exit(2);
 }
 
@@ -139,14 +148,15 @@ for (const drr of [15, 20]) {
     const r = rng(seed * 7919 + drr);
     // The devices' own delay between playing and hearing, on top of the room's: 20 to 80 ms.
     const echo = through(speaker(answer), room(r, 20 + r() * 60, 0.35 + r() * 0.2, drr));
-    const voice = through(stop, room(r, 3 + r() * 6, 0.35 + r() * 0.2, 6));
+    const voiceRoom = room(r, 3 + r() * 6, 0.35 + r() * 0.2, 6);
+    const voice = DRY ? stop : through(stop, voiceRoom);
     const take = (withVoice: boolean) => {
       const mic = new Float32Array(LEAD + answer.length);
       for (let i = 0; i < echo.length; i++) mic[LEAD + i] = echo[i]! * 1.5;
-      // The word, as loud as the answer is at the microphone, 3 to 12 s into it.
+      // The word, `LEVEL` times as loud as the answer is at the microphone, 3 to 12 s into it.
       const at = LEAD + Math.round((3 + r() * 9) * RATE);
       if (withVoice) {
-        const gain = rms(echo) * 1.5 / rms(voice);
+        const gain = rms(echo) * 1.5 / rms(voice) * LEVEL;
         for (let i = 0; i < voice.length && at + i < mic.length; i++) mic[at + i] = mic[at + i]! + voice[i]! * gain;
       }
       for (let i = 0; i < mic.length; i++) mic[i] = mic[i]! + gauss(r) * 0.002;
@@ -179,12 +189,14 @@ const commit = execFileSync('git', ['rev-parse', '--short=10', 'HEAD'], { encodi
 const date = new Date().toISOString().slice(0, 10);
 const covers = ['echo-subtract', 'stop-word'];
 const runs: HeardRun[] = [
-  { what: 'a lone "Stop." as loud as the answer, over it', how: 'simulated-room', covers, said: true, takes: tally.takes, heard: tally.heard, date, commit },
+  { what: `a lone "Stop." ${LEVEL === 1 ? 'as loud as the answer' : `${LEVEL} times as loud as the answer`}${DRY ? ', already as a room gives it' : ''}, over it`, how: 'simulated-room', covers, said: true, takes: tally.takes, heard: tally.heard, date, commit },
   { what: `the answer with nobody talking (${tally.clips} clips read in all)`, how: 'simulated-room', covers, said: false, takes: tally.quietTakes, heard: tally.quietStopped, date, commit },
 ];
+const QUIETER = 'a "Stop." quieter than the answer is at the microphone';
 const notTested = [
   'a real room and a real speaker (the rooms here are made of numbers)',
-  'a "Stop." quieter than the answer is at the microphone',
+  LEVEL < 1 ? `a "Stop." under ${LEVEL} times as loud as the answer at the microphone` : QUIETER,
   'the talk-over rules (voice-activity.ts, answer-duck.ts): they hear the browser\'s echo-cancelled microphone, which this simulation does not make',
 ];
-console.log(JSON.stringify({ runs, notTested }, null, 2));
+// `tested` takes a line out of what another file of the same record lists as not tested.
+console.log(JSON.stringify({ runs, notTested, ...(LEVEL < 1 ? { tested: [QUIETER] } : {}) }, null, 2));

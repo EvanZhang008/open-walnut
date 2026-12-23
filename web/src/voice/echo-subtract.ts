@@ -17,6 +17,10 @@
  * stops learning while something louder than the echo sounds, and a learner whose copy
  * subtracts. Both left more of the answer than the mic held.)
  *
+ * Both signals are pre-emphasised before the filter (PRE_EMPHASIS) and what is left is put back:
+ * speech is mostly low notes, and a filter that learns from it as it is learns those and little
+ * else, so a word said over the answer bent it and came out blurred by the answer.
+ *
  * Pure numbers, 16 kHz mono in and out: it runs in a worker (stop-word.worker.ts), off the
  * page's thread and off the audio thread (finding the delay takes a few million products), and
  * in tests on recorded and simulated rooms alike.
@@ -70,15 +74,43 @@ const LAG_GUARD = 32;
 const MU_START = 0.2;
 const MU = 0.1;
 /**
- * Added to the played sound's power (per sample) where the step is divided by it. Without it a
- * word said in a gap of the answer, where almost nothing is played, moves the filter as far as a
- * whole loud second does: seen on a simulated room, where a "stop" in a gap left the answer after
- * it nine tenths as loud as before the subtraction.
+ * Added to the power in the filter's window (per sample) where the step is divided by it. Without
+ * it a word said in a gap of the answer, where almost nothing is played, moves the filter as far
+ * as a whole loud second does: seen on a simulated room, where a "stop" in a gap left the answer
+ * after it nine tenths as loud as before the subtraction.
  */
 const STEADY_POWER = 1e-3;
+/**
+ * And never more than this many times the played sound's usual power, as the filter gets it
+ * (STEADY_SECONDS): against a quiet answer the fixed number is so large that the filter hardly
+ * learns. Measured 2026-12-23 on 12 takes in simulated rooms, a "Stop." a third as loud as the
+ * answer, by how far the word stands over what is left beside it in its own window (median dB),
+ * with the answer at its usual level, a quarter and a twelfth of it: the fixed number alone gave
+ * 11.5, 7.1 and -2.8; with this limit 11.5, 9.2 and 2.2 (at a twelfth the room's own noise is as
+ * loud as the word). Limits of 2.5 and 10 gave the same within a dB.
+ * (Tried and dropped the same day: the share alone, with no fixed number. The word stood 3 dB
+ * further out over a loud answer, but the filter learned so slowly that three times as much of
+ * the answer was left with nobody talking, and a word right over a syllable was no longer cut.)
+ */
+const STEADY_SHARE = 5;
+/** The played sound's usual power is its mean over this long, while something is played. */
+const STEADY_SECONDS = 2;
 /** The filter learns fast for this long on a new delay; after it, what is left is worth listening to. */
 const SETTLE_SAMPLES = SUBTRACT_RATE * 1.5;
-/** The played sound's power per sample under which nothing is being played: nothing is learned. */
+/**
+ * Each sample less this much of the one before it, on the played sound and the mic alike, before
+ * the filter; what is left gets it back, so the room the filter is after is the same one and what
+ * comes out is a sound again, not its emphasised form. It evens out speech's notes, so the filter
+ * follows the room and not the answer's sound of the moment. Measured 2026-12-23 with a local
+ * speech engine on a lone "Stop." a third as loud as the answer (a metre from the mic), 16 takes
+ * each way: in two simulated rooms with reverberation read as a stop phrase in 7 without it and 13
+ * with it, said slowly 9 and 14, and on a plain delay (a sound card that loops) 7 and 10. Part of
+ * that came from the step: the emphasised sound is weaker, so what is added to its power
+ * (STEADY_POWER) counts for more. With that addition made as much larger and no emphasis the word
+ * stood 9 dB over what was left beside it, with the emphasis 11.5 (6.7 before either).
+ */
+const PRE_EMPHASIS = 0.9;
+/** The power per sample, of the played sound as the filter gets it, under which nothing is being played: nothing is learned. */
 const SILENT_POWER = 1e-6;
 
 export class EchoSubtractor {
@@ -89,6 +121,10 @@ export class EchoSubtractor {
   private readonly hist: Float32Array;
   private readonly size: number;
   private pos = 0;
+  /** The sample before this one of the played sound, of the mic and of what was left (see PRE_EMPHASIS). */
+  private lastRef = 0;
+  private lastMic = 0;
+  private lastLeft = 0;
   /** The last LAG_WINDOW samples of both, for the delay. */
   private readonly refRing = new Float32Array(LAG_WINDOW);
   private readonly micRing = new Float32Array(LAG_WINDOW);
@@ -107,8 +143,11 @@ export class EchoSubtractor {
   private candidate: number | null = null;
   /** Samples run on this delay with something played. */
   private settled = 0;
-  /** The power of the played sound over the filter's window (a running sum). */
+  /** The power of the played sound, as the filter gets it, over the filter's window (a running sum). */
   private power = 0;
+  /** Its usual power per sample (a running mean over STEADY_SECONDS of what was played) and the samples in it. */
+  private usual = 0;
+  private usualOf = 0;
 
   constructor(options: EchoSubtractOptions = ECHO_SUBTRACT_OPTIONS) {
     this.taps = options.taps;
@@ -140,18 +179,25 @@ export class EchoSubtractor {
   process(ref: Float32Array, mic: Float32Array, left: Float32Array, echo: Float32Array): void {
     const { taps, w, hist, size } = this;
     for (let n = 0; n < mic.length; n++) {
-      const x = ref[n]!;
-      const m = mic[n]!;
+      // The delay is looked for in the sounds as they are; the filter gets them pre-emphasised.
+      // (Both read first: `left` may be the very array `mic` is.)
+      const played = ref[n]!;
+      const heard = mic[n]!;
+      this.refRing[this.ringPos] = played;
+      this.micRing[this.ringPos] = heard;
+      const x = played - PRE_EMPHASIS * this.lastRef;
+      const m = heard - PRE_EMPHASIS * this.lastMic;
+      this.lastRef = played;
+      this.lastMic = heard;
       hist[this.pos] = x;
       hist[this.pos + size] = x;
-      this.refRing[this.ringPos] = x;
-      this.micRing[this.ringPos] = m;
       this.ringPos = (this.ringPos + 1) % LAG_WINDOW;
       if (this.ringFilled < LAG_WINDOW) this.ringFilled++;
 
       if (this.back === null) {
-        left[n] = m;
+        left[n] = heard;
         echo[n] = 0;
+        this.lastLeft = heard;
       } else {
         // The newest sample the filter reads is `back` samples old; its taps go further back from there.
         const top = this.pos + size - this.back;
@@ -162,11 +208,16 @@ export class EchoSubtractor {
         let y = 0;
         for (let k = 0, at = top; k < taps; k++, at--) y += w[k]! * hist[at]!;
         const e = m - y;
-        left[n] = e;
-        echo[n] = y;
+        // The emphasis is taken back off what is left; the echo is what that took out of the mic.
+        const out = e + PRE_EMPHASIS * this.lastLeft;
+        this.lastLeft = out;
+        left[n] = out;
+        echo[n] = heard - out;
         // Nothing is played: nothing to learn.
         if (this.power > taps * SILENT_POWER) {
-          const mu = (this.settled < SETTLE_SAMPLES ? MU_START : MU) * e / (this.power + taps * STEADY_POWER);
+          if (this.usualOf < SUBTRACT_RATE * STEADY_SECONDS) this.usualOf++;
+          this.usual += (xin * xin - this.usual) / this.usualOf;
+          const mu = (this.settled < SETTLE_SAMPLES ? MU_START : MU) * e / (this.power + taps * Math.min(STEADY_POWER, STEADY_SHARE * this.usual));
           for (let k = 0, at = top; k < taps; k++, at--) w[k] = w[k]! + mu * hist[at]!;
           this.settled++;
         }

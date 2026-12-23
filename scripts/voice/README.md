@@ -59,7 +59,10 @@ Steps:
    `ffmpeg -f lavfi -i "flite=text='Stop.':voice=rms" -ar 16000 -ac 1 stop.wav`.
 2. The stop word: `bun scripts/voice/hear-check.ts --audio <folder> --walnut <url> > stop.json`, where
    `<url>` is a Walnut with a speech engine of its own (an isolated one, or a running one: the route
-   it uses keeps nothing). It plays nothing and takes a few minutes.
+   it uses keeps nothing). It plays nothing and takes a few minutes. `--level 0.33` makes the word a
+   third as loud as the answer at the microphone (someone a metre off); `--dry` takes `stop.wav` as
+   it is, for a file that is already the word as a room gives it from that distance. One file per
+   distance; step 4 takes them all.
 3. The talk-over rules, when they changed: the real page on a virtual sound card, with a voice file
    played into it over an answer and, as controls, the answer alone and a short noise:
    `scripts/voice/real-page/` (its own `README.md` has the steps). It writes its counts as runs in
