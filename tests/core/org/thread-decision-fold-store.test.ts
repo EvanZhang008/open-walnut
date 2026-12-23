@@ -23,6 +23,7 @@ import * as store from '../../../src/core/org/threads-store.js'
 import { applyNeedsCard } from '../../../src/core/org/reply-card-decision.js'
 import { threadIdNow, type OrgThread } from '../../../src/core/org/threads-model.js'
 import { shownToHim } from '../../../src/core/org/thread-view.js'
+import { _forgetAnswerBeforeAskForTesting, setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
 import { forgetDecisionOneCard, setDecisionOneCard, setJoinLater } from '../../../src/core/org/thread-one-matter.js'
 import type { CardTag } from '../../../src/lib/card-tag.js'
 
@@ -45,14 +46,14 @@ const openIds = async () => (await threads()).filter((t) => !t.closed).map((t) =
 const clockPast = (iso: string) => vi.waitFor(() => expect(Date.now()).toBeGreaterThan(Date.parse(iso)), { interval: 1 })
 
 /** The node's card asked him the pot decision; he wrote in it since. */
-async function asked(): Promise<string> {
+async function asked(his = HIS): Promise<string> {
   const old = await store.openNodeThread(NODE, { title: 'Basil pots', text: POT, reply: 'Both pots were priced this week: the big one costs less. Once you pick, I order the pots today.', from: 'node', state: 'needs', ask: POT, options: [{ label: 'One big pot', recommended: true }, { label: 'Three small pots' }], ...KIND }, BY())
   // Each step in a later millisecond than the one before, as in real use: a word of his in the ask's
   // own millisecond is not "since" it (thread-return.ts wroteSinceNeeds), and an answer in his word's
   // millisecond is not news after it (thread-view.ts hasThreadNews).
   await clockPast(old.needsAt!)
   const at = new Date().toISOString()
-  await store.fileThreadMessage(NODE, { text: HIS, via: 'follow-up', threadId: old.id, at })
+  await store.fileThreadMessage(NODE, { text: his, via: 'follow-up', threadId: old.id, at })
   await clockPast(at)
   expect((await one(old.id)).state).not.toBe('needs')
   return old.id
@@ -179,5 +180,19 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a n
     const third = await store.openNodeThread(NODE, { title: 'Basil feed', text: 'Liquid feed or slow pellets?', reply: SUMMARY, from: 'node', state: 'needs', ask: 'Liquid feed or slow pellets?', options: [{ label: 'Liquid feed', recommended: true }, { label: 'Slow pellets' }], ...KIND, supersedes: [other.id], separate_reason: 'the feed is its own decision, apart from the spot' }, BY())
     expect((await one(third.id)).reply).toBe(SUMMARY)
     expect((await one(other.id)).foldedUnder).toBeUndefined()
+  })
+})
+
+describe('he asks about a decision set aside (threads_answer_before_ask)', () => {
+  beforeEach(() => setAnswerBeforeAsk(true))
+  afterEach(() => _forgetAnswerBeforeAskForTesting())
+
+  it('the same decision is not opened as another card, a different one is', async () => {
+    const old = await asked('How much more do the small ones cost?')
+    const again = { title: 'Basil pots, once more', text: POT, reply: 'Both pots were priced this week: the big one costs less. Once you pick, I order the pots today.', from: 'node', state: 'needs' as const, ask: POT, options: [{ label: 'One big pot', recommended: true }, { label: 'Three small pots' }], ...KIND }
+    await expect(store.openNodeThread(NODE, again, BY())).rejects.toMatchObject({ code: 'other_open_asks', message: expect.stringContaining(old) })
+    expect(await openIds()).toEqual([old])
+    const other = await store.openNodeThread(NODE, { ...again, separate_reason: 'These pots are for the porch, not the kitchen' }, BY())
+    expect((await openIds()).sort()).toEqual([old, other.id].sort())
   })
 })
