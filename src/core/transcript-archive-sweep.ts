@@ -1,7 +1,10 @@
 /**
- * The session history archive's clock (2026-11-10, the user: keep 60 days of
- * session history plain, compress what is older, decompress on open). Every
- * SWEEP_EVERY_MS the primary asks each connected host's daemon to compress the
+ * The session history archive's clock. The user's words, 2026-11-10 (translated):
+ * "can we make a feature in Walnut: we pick 60 days, say, but what is past that gets
+ * compressed, and is decompressed each time it is opened; after more days it could go
+ * to S3 or the like". So 60 was an example, and both ages are settings.
+ *
+ * Every SWEEP_EVERY_MS the primary asks each connected host's daemon to compress the
  * Claude Code sessions there that nobody touched for `session.history_compress_days`
  * (default 60, 0 = off); the daemon does the work next to the files and
  * restores a session the moment anything opens it (src/providers/transcript-archive.ts).
