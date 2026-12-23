@@ -19,9 +19,8 @@
  * artifacts/node-memory.ts), is named with the task everywhere, and is read and written through
  * agent_memory_read / agent_memory_write.
  *
- * Length: the limit is what a compaction reads back, so the whole file always comes back. Past
- * AGENT_MEMORY_SOFT_CHARS every turn-end ask tells the agent to rewrite it shorter; a write past
- * AGENT_MEMORY_MAX_CHARS is refused whole and says what to do, never cut (fitAgentMemory). A file
+ * Length: the limit is what a compaction reads back, so the whole file always comes back. A
+ * write past AGENT_MEMORY_MAX_CHARS is refused whole and says what to do, never cut (fitAgentMemory). A file
  * an older Walnut let grow past the limit still reads; its readback says it must be rewritten, and
  * every rewrite that leaves it shorter lands, so it comes under step by step and never sticks
  * (2026-12-11 review: a lead's 19,464-character file held 6,185 of lines Walnut keeps, so no rewrite
@@ -36,9 +35,9 @@
 import type { Task } from '../types.js';
 import { cutEnd } from '../text-cut.js';
 import { orgDisplayTitle } from '../org/org-tree.js';
-import { capped, codeLines, guardOf, keepGuarded, KEPT_HEADING, shownItem, writerName } from './agent-memory-keep.js';
+import { capped, codeLines, isAnothersLine, keepGuarded, KEPT_HEADING, shownItem, writerName } from './agent-memory-keep.js';
 import {
-  AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_ROOM as ROOM, AGENT_MEMORY_SOFT_CHARS, FROM_THE_USER_FILE, LEFT_OUT_FILE,
+  AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_ROOM as ROOM, FROM_THE_USER_FILE, LEFT_OUT_FILE,
   LEFT_OUT_POINTER, MOVED_POINTER, isWalnutMemoryLine as isPointer, withoutWalnutLines, withWalnutLines,
 } from './agent-memory-limits.js';
 
@@ -111,7 +110,7 @@ export function agentMemoryWriterNote(memory: Pick<AgentMemory, 'at' | 'by' | 'b
 }
 
 export {
-  AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_SOFT_CHARS, FROM_THE_USER_FILE, LEFT_OUT_FILE, LEFT_OUT_POINTER, MOVED_POINTER,
+  AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, FROM_THE_USER_FILE, LEFT_OUT_FILE, LEFT_OUT_POINTER, MOVED_POINTER,
 } from './agent-memory-limits.js';
 
 /** Main, every lead, and every task leading open subtasks keeps one; a plain worker uses its task note. */
@@ -154,13 +153,13 @@ export function agentMemoryEntry(content: string, nowIso: string, tag?: string):
 const KEPT_ROOM = ROOM.KEPT_ROOM;
 
 /**
- * For each line, whether Walnut keeps it (agent-memory-keep.ts guardOf). None is a heading (the Kept
+ * For each line, whether Walnut keeps it (agent-memory-keep.ts isAnothersLine). None is a heading (the Kept
  * heading names the user), a line of a code fence or a table row (keepGuarded weighs no code either):
  * moved out, it would break what it is part of, so it counts as the writer's own.
  */
 function keptMask(lines: readonly string[]): boolean[] {
   const code = codeLines(lines);
-  return lines.map((l, i) => !isPointer(l) && !code[i] && !/^\s*(?:#|\|)/.test(l) && !!guardOf(l));
+  return lines.map((l, i) => !isPointer(l) && !code[i] && !/^\s*(?:#|\|)/.test(l) && isAnothersLine(l));
 }
 
 /** Characters of the file that are not kept lines (nor a pointer): the writer's own share. Its last `pinned` lines count as its own. */
@@ -426,12 +425,6 @@ export function agentMemoryRoomWords(own: number, kept: number): string {
 }
 
 /** The turn-end ask's MEMORY.md section: the file as it stands, and the rule for what goes in. Always the LAST field. */
-/**
- * How the ask tells a node to write the user's words, the shape agent-memory-keep.ts guardOf knows for his words
- * (2026-12-17 audit: a VP's undated quotes read as its own lines and a rewrite let 13 of them go).
- */
-export const HIS_WORDS_FORM = 'Write the user\'s words as `- <topic> (MM-DD): "<his words>"`, so every rewrite keeps them.';
-
 export function agentMemoryPrompt(memory: AgentMemory | undefined, taskTitle: string): string {
   const text = memory?.text.trim() ?? '';
   // Measured as the limit is (agentMemorySizes: Walnut's own lines count in no size).
@@ -451,20 +444,19 @@ export function agentMemoryPrompt(memory: AgentMemory | undefined, taskTitle: st
   const moved = memory?.moved && memory.moved.at === memory.at ? `\n${movedNote(memory.moved)} A standing rule among them belongs in ORG rules (org_rule_write).` : '';
   const left = droppedNote(memory?.dropped);
   // Said only to a file that holds such lines: the ask is read at every turn end.
-  const guards = text.split('\n').some((l) => guardOf(l))
-    ? ` A rewrite keeps lines marked "(by ...)" and lines with the user's words: one left out is kept under "${KEPT_HEADING}" (agent_memory_write confirm_drop drops one no longer valid).`
+  const guards = text.split('\n').some(isAnothersLine)
+    ? ` A rewrite keeps lines marked "(by ...)": one left out is kept under "${KEPT_HEADING}" (agent_memory_write confirm_drop drops one no longer valid).`
     : '';
-  const form = ` ${HIS_WORDS_FORM}`;
   return `
 Last, YOUR OWN MEMORY.md (of "${taskTitle.replace(/"/g, "'")}", for you only; not Walnut's global MEMORY.md): ${AGENT_MEMORY_IS}; ${AGENT_MEMORY_ELSEWHERE}.
 ${text ? `<own_memory chars="${size}" limit="${AGENT_MEMORY_MAX_CHARS}">\n${text}\n</own_memory>${writer ? `\n${writer}` : ''}` : 'It is empty.'}${overNote(text)}${room}
-A file past ${AGENT_MEMORY_MAX_CHARS} characters is not written at all.${form}${guards}${refused}${left}${moved}
+A file past ${AGENT_MEMORY_MAX_CHARS} characters is not written at all.${guards}${refused}${left}${moved}
 Answer with exactly one of: "AGENT_MEMORY: unchanged", "AGENT_MEMORY: append: <one new entry>", or "AGENT_MEMORY: replace:" followed by the whole file on the next lines. Write nothing after it.
 AGENT_MEMORY:`;
 }
 
 /**
- * What the ask says of a file past its soft point or past the limit (one an older Walnut let grow): '' under both.
+ * What the ask says of a file past the limit (one an older Walnut let grow): '' under it.
  * A file over the limit only by the lines Walnut keeps (its own text fits its room) is not asked to shrink:
  * no answer of the agent's could bring it under, and asking every turn end was the loop (2026-12-11 review).
  * Both name the sizes (agent-memory-room.ts sizeWords), as every screen that says the file is over does.
@@ -477,9 +469,7 @@ function overNote(text: string): string {
   if (size > AGENT_MEMORY_MAX_CHARS) {
     return `\nIt is over the ${AGENT_MEMORY_MAX_CHARS}-character limit (an older Walnut allowed more), so no entry can be added: ${ROOM.sizeWords(own, kept)}. Answer with replace and the whole file rewritten as the overview; a replace shorter than now always lands, so a step toward it counts.`;
   }
-  return size > AGENT_MEMORY_SOFT_CHARS
-    ? `\nIt is over ${AGENT_MEMORY_SOFT_CHARS} characters: answer with replace and the whole file rewritten shorter, to about ${AGENT_MEMORY_SOFT_CHARS}, keeping what is still true (merge entries, drop what is done, move progress out).`
-    : '';
+  return '';
 }
 
 /** What the last rewrite left out, said once: '' when nothing. */
@@ -493,7 +483,7 @@ export function droppedNote(d: AgentMemory['dropped']): string {
     ? `\nYour last rewrite (${d.at}) left out these sentences. Any still valid (a rule someone gave you, a correction, his words) goes back now, with append:\n${d.items.map((x) => `- ${x}`).join('\n')}`
     : '';
   const kept = d.kept
-    ? `\nIt also dropped ${d.kept} line${d.kept === 1 ? '' : 's'} another session or the user wrote, or holding his own words: they were kept, under "${KEPT_HEADING}". A rule the user gave belongs in ORG rules (org_rule_write); one no longer valid goes only through agent_memory_write mode replace with confirm_drop.`
+    ? `\nIt also dropped ${d.kept} line${d.kept === 1 ? '' : 's'} another session or the user wrote: they were kept, under "${KEPT_HEADING}". A rule the user gave belongs in ORG rules (org_rule_write); one no longer valid goes only through agent_memory_write mode replace with confirm_drop.`
     : '';
   // Said once: the file's pointer line names it from then on.
   const left = d.left

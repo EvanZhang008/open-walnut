@@ -35,7 +35,7 @@ import { runTriage, __resetTriageRateLimiter } from '../../../src/core/session-h
 import type { OnTurnCompletePayload } from '../../../src/core/session-hooks/types.js'
 import type { Task } from '../../../src/core/types.js'
 import {
-  AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_SOFT_CHARS, AgentMemoryTooLongError, agentMemoryAfterCompaction,
+  AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AgentMemoryTooLongError, agentMemoryAfterCompaction,
   agentMemoryPrompt, agentMemorySizes, agentMemoryWriterName, agentMemoryWriterNote, applyAgentMemoryAnswer, fitAgentMemory, keepsAgentMemory,
   LEFT_OUT_FILE, LEFT_OUT_POINTER, readAgentMemoryField, splitAgentMemory, TRIM_MAX_CHARS,
 } from '../../../src/core/sessions/agent-memory.js'
@@ -77,7 +77,6 @@ describe('the MEMORY.md rules', () => {
   // 2026-12-11: the limit is what a compaction reads back (a lead's 17,575-character file came back as its first 6,000).
   it('the limit is the read-back length, the soft point below it, and the refusal says what to do', () => {
     expect(AGENT_MEMORY_MAX_CHARS).toBe(6_000)
-    expect(AGENT_MEMORY_SOFT_CHARS).toBeLessThan(AGENT_MEMORY_MAX_CHARS)
     const whole = 'w'.repeat(AGENT_MEMORY_MAX_CHARS)
     expect(agentMemoryAfterCompaction({ title: 'x' }, { text: whole, at: NOW }).endsWith(`\n${whole}`)).toBe(true)
     const err = new AgentMemoryTooLongError(AGENT_MEMORY_MAX_CHARS + 1)
@@ -87,7 +86,7 @@ describe('the MEMORY.md rules', () => {
     const kept = new AgentMemoryTooLongError(3_500, 4_000)
     expect(kept.kept).toBe(AGENT_MEMORY_MAX_CHARS / 2)
     expect(kept.chars).toBe(3_500 + AGENT_MEMORY_MAX_CHARS / 2)
-    expect(kept.message).toContain(`your own text has 3500 characters, the lines Walnut keeps (another's, the user's words) take ${AGENT_MEMORY_MAX_CHARS / 2}; keep your own under ${AGENT_MEMORY_MAX_CHARS / 2}`)
+    expect(kept.message).toContain(`your own text has 3500 characters, the lines Walnut keeps (another's) take ${AGENT_MEMORY_MAX_CHARS / 2}; keep your own under ${AGENT_MEMORY_MAX_CHARS / 2}`)
   })
 
   it('a file an older Walnut let grow past the limit takes no entry; a rewrite under the limit lands', () => {
@@ -176,15 +175,15 @@ describe('the MEMORY.md rules', () => {
     expect(small).toContain('"AGENT_MEMORY: replace:" followed by the whole file')
     expect(small).toMatch(/\nAGENT_MEMORY:$/)
     expect(agentMemoryPrompt(undefined, 'x')).toContain('It is empty.')
-    const over = agentMemoryPrompt({ text: 'z'.repeat(AGENT_MEMORY_SOFT_CHARS + 1), at: NOW }, 'x')
-    expect(over).toContain('answer with replace and the whole file rewritten shorter')
-    expect(over).not.toContain('no entry can be added')
+    // Under the limit, however near: nothing asks for a rewrite (2026-12-23: the ask at every turn end is gone).
+    const near = agentMemoryPrompt({ text: 'z'.repeat(AGENT_MEMORY_MAX_CHARS - 1), at: NOW }, 'x')
+    expect(near).not.toMatch(/rewritten shorter|no entry can be added/)
     // Past the limit (a file an older Walnut let grow): only a rewrite under it lands.
     const past = agentMemoryPrompt({ text: 'z'.repeat(AGENT_MEMORY_MAX_CHARS + 1), at: NOW }, 'x')
     expect(past).toContain(`It is over the ${AGENT_MEMORY_MAX_CHARS}-character limit (an older Walnut allowed more), so no entry can be added: your own text has ${AGENT_MEMORY_MAX_CHARS + 1} characters; keep your own under ${AGENT_MEMORY_MAX_CHARS}. Answer with replace`)
     const refused = agentMemoryPrompt({ text: '- a', at: NOW, refused: { at: NOW, chars: 6_500, kept: 1_000 } }, 'x')
-    expect(refused).toContain('Your last answer (6500 characters) was NOT written: your own text has 5500 characters, the lines Walnut keeps (another\'s, the user\'s words) take 1000; keep your own under 5000.')
-    expect(over).toContain(`past ${AGENT_MEMORY_MAX_CHARS} characters is not written at all`)
+    expect(refused).toContain('Your last answer (6500 characters) was NOT written: your own text has 5500 characters, the lines Walnut keeps (another\'s) take 1000; keep your own under 5000.')
+    expect(near).toContain(`past ${AGENT_MEMORY_MAX_CHARS} characters is not written at all`)
   })
 
   // 2026-12-13: a lead whose kept lines held 2,734 of its 6,000 saw only chars="5409" limit="6000" and had 6 rewrites refused.
@@ -196,7 +195,7 @@ describe('the MEMORY.md rules', () => {
     expect(s.kept).toBeGreaterThan(0)
     const room = AGENT_MEMORY_MAX_CHARS - s.kept
     const ask = agentMemoryPrompt({ text, at: NOW }, 'Garden lead')
-    expect(ask).toContain(`</own_memory>\nIts room: your own text has ${s.own} characters, the lines Walnut keeps (another's, the user's words) take ${s.kept}; keep your own under ${room}.\nA file past`)
+    expect(ask).toContain(`</own_memory>\nIts room: your own text has ${s.own} characters, the lines Walnut keeps (another's) take ${s.kept}; keep your own under ${room}.\nA file past`)
     // The number it says is the one the write is judged by: own text at the room lands, one character more does not.
     const grow = (n: number) => `${ownLines}\n- ${'w'.repeat(n - s.own - 3)}\n${kept}`
     expect(agentMemorySizes(grow(room)).own).toBe(room)
@@ -382,8 +381,8 @@ describe('the MEMORY.md route and the task lists', () => {
   it('reads it with its size and limits', async () => {
     const res = await request(createApp()).get(`/api/v1/tasks/${lead.id}/agent-memory`)
     expect(res.status).toBe(200)
-    // soft_limit is what a client shows the size against (the shipped phone app): the limit itself; tighten_at the soft point.
-    expect(res.body).toMatchObject({ task_id: lead.id, title: 'Garden lead', soft_limit: AGENT_MEMORY_MAX_CHARS, limit: AGENT_MEMORY_MAX_CHARS, tighten_at: AGENT_MEMORY_SOFT_CHARS })
+    // soft_limit is what a client shows the size against (the shipped phone app): the limit itself.
+    expect(res.body).toMatchObject({ task_id: lead.id, title: 'Garden lead', soft_limit: AGENT_MEMORY_MAX_CHARS, limit: AGENT_MEMORY_MAX_CHARS })
     expect(res.body.chars).toBe(agentMemorySizes(res.body.memory.text).chars)
   })
 
@@ -589,12 +588,12 @@ describe('the MEMORY.md route and the task lists', () => {
   })
 
   // 2026-11-29, the org reflection: compacting MEMORY.md dropped rules other agents had given the VP, silently.
-  it('a rewrite keeps another\'s line and his words unless confirmed, and says back every sentence it left out', async () => {
+  it('a rewrite keeps another\'s line and the user\'s unless confirmed, and says back every sentence it left out', async () => {
     ownCallers.set('worker-own-sid', worker.id)
     ownCallers.set('lead-own-sid', lead.id)
     const app = createApp()
     const own = (body: Record<string, unknown>) => request(app).put(`/api/v1/tasks/${lead.id}/agent-memory`).set('x-walnut-caller-sid', 'lead-own-sid').send(body)
-    const start = '# Garden\n- Reports that ask nothing of him get a plain acknowledgement, never a chat line.\n- His words: "never water the roses at noon".\n- The fence supplier answers by Friday.'
+    const start = '# Garden\n- Reports that ask nothing of him get a plain acknowledgement, never a chat line.\n- 2026-11-20 (by the user): "never water the roses at noon".\n- The fence supplier answers by Friday.'
     await own({ mode: 'replace', content: start, confirm_drop: true })
     await request(app).put(`/api/v1/tasks/${lead.id}/agent-memory`).set('x-walnut-caller-sid', 'worker-own-sid').send({ content: 'One audit is one message: the final report.' })
     const shorter = '# Garden\n- The fence supplier answers by Friday.'
@@ -603,7 +602,7 @@ describe('the MEMORY.md route and the task lists', () => {
     // Written, with the two guarded lines kept at its end.
     const kept = (await readNodeMemory(lead.id))!
     expect(kept.text.startsWith(`${shorter}\n\n${KEPT_HEADING}\n`)).toBe(true)
-    expect(kept.text).toContain('- His words: "never water the roses at noon".')
+    expect(kept.text).toContain('- 2026-11-20 (by the user): "never water the roses at noon".')
     expect(kept.text).toMatch(/- \d{4}-\d{2}-\d{2} \(by the task "Fix the fence"\): One audit is one message: the final report\.\n- Walnut keeps every line[^\n]+$/)
     expect(res.body.kept).toHaveLength(2)
     expect(res.body.dropped).toEqual(['Reports that ask nothing of him get a plain acknowledgement, never a chat line.'])

@@ -4,7 +4,7 @@
  * them, silently, and repeated the mistakes the rules were for.
  */
 import { describe, it, expect } from 'vitest'
-import { guardOf, keepGuarded, KEPT_HEADING, rewriteLeft, stillLeft, writerTag } from '../../../src/core/sessions/agent-memory-keep.js'
+import { isAnothersLine, keepGuarded, KEPT_HEADING, rewriteLeft, stillLeft, writerTag } from '../../../src/core/sessions/agent-memory-keep.js'
 
 const RULE = '  - Housekeeping alarms get agent-ack. So do reports that ask nothing of him: a subtask result I handled, an audit he already read.'
 const SO_DO = 'So do reports that ask nothing of him: a subtask result I handled, an audit he already read.'
@@ -85,74 +85,33 @@ describe('a rewrite of MEMORY.md', () => {
     expect(left.join('\n')).not.toMatch(/fence supplier|watering timer|weekly digest/)
   })
 
-  it('guards a line another writer or the user wrote, and one holding his words; never one of the owner\'s own', () => {
+  it('guards a line another writer or the user appended, by its tag; never a line for its words', () => {
     const other = `- 2026-11-29 ${writerTag({ by: 'task:x', by_name: 'the Walnut VP' })}: One audit is one message.`
     expect(other).toContain('(by the Walnut VP)')
-    expect(guardOf(other)).toBe('another')
-    expect(guardOf(`- 2026-11-29 ${writerTag({ by: 'human' })}: Keep the blue paint.`)).toBe('another')
+    expect(isAnothersLine(other)).toBe(true)
+    expect(isAnothersLine(`- 2026-11-29 ${writerTag({ by: 'human' })}: Keep the blue paint.`)).toBe(true)
     // A writer name with brackets cannot break the mark.
-    expect(guardOf(`- 2026-11-29 ${writerTag({ by: 'task:y', by_name: 'the task "Fix (north) fence"' })}: x y z`)).toBe('another')
-    expect(guardOf('- His words: "never water the roses at noon".')).toBe('his_words')
-    expect(guardOf('- The user said the fence can wait until spring.')).toBe('his_words')
-    expect(guardOf('- \u4ed6\u7684\u539f\u8bdd\uff1a\u4e0d\u8981\u95ee\u6211')).toBe('his_words')
-    expect(guardOf('- The user (2026-11-20): "one audit, one message".')).toBe('his_words')
-    expect(guardOf("- In user's own words, the fence waits.")).toBe('his_words')
+    expect(isAnothersLine(`- 2026-11-29 ${writerTag({ by: 'task:y', by_name: 'the task "Fix (north) fence"' })}: x y z`)).toBe(true)
     // Only right after the date: "(by the way)" later in a line is no writer.
-    expect(guardOf('- 2026-11-29: the gate sticks (by the way) in the rain.')).toBeNull()
-    expect(guardOf(RULE)).toBeNull()
-    expect(rewriteLeft(`${other}\n${RULE}`, '# empty').guarded).toEqual([other])
+    expect(isAnothersLine('- 2026-11-29: the gate sticks (by the way) in the rain.')).toBe(false)
+    expect(isAnothersLine('- The user said the fence can wait until spring.')).toBe(false)
+    expect(rewriteLeft(`${other}\n${RULE}\n- His words: "never water the roses at noon".`, '# empty').guarded).toEqual([other])
   })
 
-  // 2026-12-17 audit: a VP's rewrite let 13 lines of the user's words go, each written as a quote with no
-  // "he said". Every way a node writes a quote down is his words; a quoted word inside a sentence is not.
-  it.each([
-    ['a label, a date and a colon before it', '- Paint (03-12): "keep the blue paint on the north gate"'],
-    ['a date and a colon', '- 04-16: "why are the beans not in yet"'],
-    ['curly quotes', '- Compost (04-12): \u201cturn the bins every third day\u201d'],
-    ['corner brackets and a full-width colon', '- \u8bf4\u660e (03-12)\uff1a\u300c\u4e0d\u8981\u95ee\u6211\u4e86\u300d'],
-    ['a line that opens with a quote', '- "the south bed gets the beans this year"'],
-    ['a quote in brackets after its words', '- Shed: the old mower is idle ("lend it to the neighbours"); sent on'],
-    ['a full date', '- Shed (2026-04-12): "lend the mower to the neighbours"'],
-  ])('a quote written as %s is his words', (_how, line) => {
-    expect(guardOf(line)).toBe('his_words')
-  })
-
-  it.each([
-    ['a quoted word in a sentence', '  - Queues: an HTTP 200 with a "Rate exceeded" body is a throttled read.'],
-    ['a short quoted token after a dated label', '- Error (04-12): "x"'],
-    ['an undated label before a quote, often the writer\'s own', '- Status: "waiting on review"'],
-    ['an unclosed quote', '- Paint (03-12): "keep the blue'],
-    ['a quoted command a sentence goes on about', '- "make land" runs the guards first'],
-    ['a call\'s quoted argument', '- call log.info("readback stated") once'],
-    ['no quote at all', '- The south bed is planted; beans since April.'],
-  ])('%s is not his words', (_how, line) => {
-    expect(guardOf(line)).toBeNull()
-  })
-
-  // 2026-12-17 fuzz: a dropped quote of his counted as kept by another quote of his that shared most of its words.
-  it('a line quoting him is kept only while each of its quotes stays word for word', () => {
+  // The team guidance's reader (org/reflection/guidance-lost.ts) asks for `whole`: there a line quoting him is guarded too.
+  it('with `whole`, a line quoting him is kept only while each of its quotes stays word for word', () => {
     const a = '- Paint (03-12): "keep the blue paint on the north gate fence"'
     const b = '- Gate (03-14): "paint the north gate fence blue again in spring"'
-    expect(rewriteLeft(`${a}\n${b}`, b).guarded).toEqual([a])
-    // Merged into one line of his with both quotes word for word: kept; a merged line that no longer reads as his is not.
-    expect(rewriteLeft(`${a}\n${b}`, '- Paint (03-12): "keep the blue paint on the north gate fence"; gate (03-14): "paint the north gate fence blue again in spring"').guarded).toEqual([])
-    expect(rewriteLeft(`${a}\n${b}`, '- Paint and gate (03-12, 03-14): "keep the blue paint on the north gate fence"; "paint the north gate fence blue again in spring"').guarded).toEqual([a, b])
-    // A short quote first never makes the gap after it a quote: the long one must stay.
-    const short = '- He said "no" to "talk to the subtasks first"'
-    expect(rewriteLeft(short, '- The gate is done; we talk to the supplier.').guarded).toEqual([short])
-    // A quote's words in a line that is no quote of his, or in code, keep nothing.
-    expect(rewriteLeft(a, '- We will not keep the blue paint on the north gate fence shut.').guarded).toEqual([a])
-    expect(rewriteLeft(a, '```\n"keep the blue paint on the north gate fence"\n```').guarded).toEqual([a])
-    // The same quote said again in a line of his: kept, never put back twice.
-    expect(keepGuarded(a, '* again Paint (03-12): "keep the blue paint on the north gate fence"').kept).toEqual([])
-    // His own append is his words: kept word for word, its bullet and end mark aside.
+    expect(rewriteLeft(`${a}\n${b}`, b, true).guarded).toEqual([a])
+    expect(rewriteLeft(a, '- We will not keep the blue paint on the north gate fence shut.', true).guarded).toEqual([a])
+    expect(rewriteLeft('- The user said the fence waits.', '* The user said the fence waits', true).guarded).toEqual([])
+    expect(rewriteLeft('- Status: "waiting on review"', '', true).guarded).toEqual([])
+  })
+
+  it('a line the user appended is kept word for word, its bullet and end mark aside', () => {
     const own = '- 2026-11-29 (by the user): Keep the blue paint on the gate.'
     expect(rewriteLeft(own, '- 2026-11-29 (by the user): keep the blue paint, gate too.').guarded).toEqual([own])
     expect(rewriteLeft(own, '* 2026-11-29 (by the user): Keep the blue paint on the gate').guarded).toEqual([])
-    // His words told without a quote stay as the line was: said shorter, the line is kept too; a new bullet or end mark is the same line.
-    expect(rewriteLeft('- The user said the fence waits.', '* The user said the fence waits').guarded).toEqual([])
-    expect(rewriteLeft('- The user said the fence can wait until spring.', '- The user said the fence waits until spring.').guarded).toEqual(['- The user said the fence can wait until spring.'])
-    expect(rewriteLeft('- The user said the fence can wait until spring.', '# Rules\n- The user said the fence can wait until spring.').guarded).toEqual([])
   })
 
   it('a guarded line rewritten without its mark is still guarded; one kept with its mark is not', () => {

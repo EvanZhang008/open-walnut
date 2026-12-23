@@ -192,7 +192,7 @@ describe('offline agent_memory_write: the host decides an entry as the Mac does'
     const h = await hostSays(text, entries)
     expect(h.out).toEqual(onMac)
     expect(h.records).toHaveLength(2)
-    expect((onMac[2] as { message: string }).message).toMatch(/your own text has \d+ characters, the lines Walnut keeps \(another's, the user's words\) take \d+; keep your own under \d+/)
+    expect((onMac[2] as { message: string }).message).toMatch(/your own text has \d+ characters, the lines Walnut keeps \(another's\) take \d+; keep your own under \d+/)
   })
 
   it('the real shape (19,464, its own text far past its room): refused on both, in the same words, nothing saved', async () => {

@@ -29,7 +29,7 @@ import request from 'supertest'
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { changeNodeMemory, readNodeMemory } from '../../../src/core/artifacts/node-memory.js'
 import { notesDirOf } from '../../../src/core/artifacts/paths.js'
-import { guardOf, KEPT_HEADING } from '../../../src/core/sessions/agent-memory-keep.js'
+import { isAnothersLine, KEPT_HEADING } from '../../../src/core/sessions/agent-memory-keep.js'
 import {
   AGENT_MEMORY_MAX_CHARS, AgentMemoryTooLongError, FROM_THE_USER_FILE, MOVED_POINTER, agentMemoryAfterCompaction, agentMemoryPrompt,
   agentMemorySizes, applyAgentMemoryAnswer, fitAgentMemory, ownChars,
@@ -61,13 +61,13 @@ function linesOf(total: number, make: (i: number) => string): string[] {
   }
 }
 
-const keptChars = (text: string) => text.split('\n').filter((l) => l !== MOVED_POINTER && !l.startsWith('#') && guardOf(l)).reduce((n, l) => n + l.length + 1, 0)
-const keptLines = (text: string) => text.split('\n').filter((l) => l !== MOVED_POINTER && !l.startsWith('#') && guardOf(l))
+const keptChars = (text: string) => text.split('\n').filter((l) => l !== MOVED_POINTER && !l.startsWith('#') && isAnothersLine(l)).reduce((n, l) => n + l.length + 1, 0)
+const keptLines = (text: string) => text.split('\n').filter((l) => l !== MOVED_POINTER && !l.startsWith('#') && isAnothersLine(l))
 
 /** The real shape: 19,464 characters, 6,185 of them kept lines (another's entries and the user's words). */
 function realShape(): { text: string; kept: string[] } {
   const kept = linesOf(6_185, (i) => (i % 3 === 2
-    ? `- The user said: "keep release notes in the doc, number ${i}, and ask before any change to the plan"`
+    ? `- 2026-11-20 (by the user): "keep release notes in the doc, number ${i}, and ask before any change to the plan"`
     : `- 2026-11-${String(1 + (i % 28)).padStart(2, '0')} (by the Garden VP): part ${i} of the lagoon work is owned by the acme team`))
   const own = linesOf(19_464 - 6_185 + 1, (i) => `- step ${i}: the lagoon build ran its checks and moved on to the next stage`)
   const text = [...own, ...kept].join('\n')
@@ -90,14 +90,14 @@ describe('a file whose kept lines alone pass the limit', () => {
     // Its own characters, what the kept lines hold (half the limit, the rest would move out) and the room left.
     const own = ownChars(shape) + 1 + '- 2026-12-11: one more'.length
     expect((err as AgentMemoryTooLongError).kept).toBe(HALF)
-    expect((err as Error).message).toContain(`would be ${own + HALF} characters, over its ${AGENT_MEMORY_MAX_CHARS}-character limit (an older Walnut allowed more): your own text has ${own} characters, the lines Walnut keeps (another's, the user's words) take ${HALF}; keep your own under ${HALF}.`)
+    expect((err as Error).message).toContain(`would be ${own + HALF} characters, over its ${AGENT_MEMORY_MAX_CHARS}-character limit (an older Walnut allowed more): your own text has ${own} characters, the lines Walnut keeps (another's) take ${HALF}; keep your own under ${HALF}.`)
     expect((err as Error).message).toContain('A replace that leaves it shorter than now always lands.')
     // The turn-end answer refused the same way: the next ask names the same sizes, and that a shorter replace lands.
     const refused = applyAgentMemoryAnswer({ text: shape, at: NOW }, { mode: 'append', content: 'one more' }, undefined, NOW)
     expect(refused.outcome).toBe('refused')
     expect(refused.memory!.refused).toMatchObject({ chars: own + HALF, kept: HALF })
     const ask = agentMemoryPrompt(refused.memory!, 'Garden lead')
-    expect(ask).toContain(`Your last answer (${own + HALF} characters) was NOT written: your own text has ${own} characters, the lines Walnut keeps (another's, the user's words) take ${HALF}; keep your own under ${HALF}. A replace that leaves the file shorter than now always lands.`)
+    expect(ask).toContain(`Your last answer (${own + HALF} characters) was NOT written: your own text has ${own} characters, the lines Walnut keeps (another's) take ${HALF}; keep your own under ${HALF}. A replace that leaves the file shorter than now always lands.`)
     expect(ask).not.toContain('Give it again, shorter')
   })
 
@@ -118,7 +118,7 @@ describe('a file whose kept lines alone pass the limit', () => {
     expect(same.text.length).toBeGreaterThan(AGENT_MEMORY_MAX_CHARS)
     expect([...keptLines(same.text), ...same.moved]).toEqual(kept)
     // Its own text is still long, so the next ask asks to shrink it.
-    expect(agentMemoryPrompt({ text: same.text, at: NOW }, 'Garden lead')).toMatch(/so no entry can be added: your own text has \d+ characters, the lines Walnut keeps \(another's, the user's words\) take \d+; keep your own under \d+\. Answer with replace/)
+    expect(agentMemoryPrompt({ text: same.text, at: NOW }, 'Garden lead')).toMatch(/so no entry can be added: your own text has \d+ characters, the lines Walnut keeps \(another's\) take \d+; keep your own under \d+\. Answer with replace/)
     // Writing the same again moves nothing more and is not shorter: refused, the file kept.
     expect(() => fitAgentMemory(same.text, same.text, 'replace', NOW)).toThrow(AgentMemoryTooLongError)
     // A step shorter, still over: lands.

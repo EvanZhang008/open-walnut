@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 import '../../src/ops/index.js'
 import { getOp } from '../../src/ops/registry.js'
 import {
-  AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_ROOM, AGENT_MEMORY_SOFT_CHARS, FROM_THE_USER_FILE,
+  AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_ROOM, FROM_THE_USER_FILE,
 } from '../../src/core/sessions/agent-memory-limits.js'
 
 /** The two over-limit lines (agent-memory-room.ts overShort), picked by the writer's own size; the web panel says the same. */
@@ -17,10 +17,10 @@ const OVER_KEPT = AGENT_MEMORY_ROOM.overShort(2_000, 7_000)
 
 const op = (name: string) => getOp(name)!
 
-/** The route's sizes: since 2026-12-11 soft_limit is the limit (what a client shows the size against), tighten_at the soft point. */
-const SIZES = { soft_limit: AGENT_MEMORY_MAX_CHARS, limit: AGENT_MEMORY_MAX_CHARS, tighten_at: AGENT_MEMORY_SOFT_CHARS }
-/** What a server before it answered: the soft point as soft_limit, no tighten_at. */
-const OLD_SIZES = { soft_limit: AGENT_MEMORY_SOFT_CHARS, limit: AGENT_MEMORY_MAX_CHARS }
+/** The route's sizes: since 2026-12-11 soft_limit is the limit (what a client shows the size against). */
+const SIZES = { soft_limit: AGENT_MEMORY_MAX_CHARS, limit: AGENT_MEMORY_MAX_CHARS }
+/** What an older server answers: a point to tighten at, which nothing reads any more. */
+const OLD_SIZES = { soft_limit: 4_500, limit: AGENT_MEMORY_MAX_CHARS, tighten_at: 4_500 }
 
 /** The route's GET answer for a file of `chars` characters. */
 function reader(chars: number, sizes: Record<string, number | undefined> = SIZES) {
@@ -54,13 +54,13 @@ describe('agent_memory_read and agent_memory_write', () => {
     expect(op('agent_memory_write').description).toContain(`Past ${AGENT_MEMORY_MAX_CHARS} characters, all a compaction reads back, the write is refused whole`)
   })
 
-  it('a read under the soft point asks nothing; past it, a rewrite; past the limit, a rewrite under it before any entry', async () => {
+  it('a read under the limit asks nothing; past it, a rewrite under it before any entry', async () => {
     expect(await readNext(100)).toBe('No further action is required.')
-    expect(await readNext(AGENT_MEMORY_SOFT_CHARS + 1)).toMatch(/^It is over its size: rewrite it shorter/)
+    expect(await readNext(AGENT_MEMORY_MAX_CHARS)).toBe('No further action is required.')
     const past = await read(AGENT_MEMORY_MAX_CHARS + 1)
     expect(past.next).toContain(`Rewrite it as the overview with agent_memory_write (mode replace), under ${AGENT_MEMORY_MAX_CHARS}; a replace shorter than now always lands.`)
     // An older server's answer reads the same.
-    expect(await readNext(AGENT_MEMORY_SOFT_CHARS + 1, OLD_SIZES)).toMatch(/^It is over its size: rewrite it shorter/)
+    expect(await readNext(4_501, OLD_SIZES)).toBe('No further action is required.')
   })
 
   it('show the size as "N of 6k", and one line over the limit, picked by its own size', async () => {
@@ -91,7 +91,7 @@ describe('agent_memory_read and agent_memory_write', () => {
   // 2026-12-13: kept lines took 2,734 of a lead's 6,000 and it learned its own room only from refusals.
   it('a read under the limit names the room its own text has once kept lines take some', async () => {
     const withKept = await read(5_409, { ...SIZES, own_chars: 2_675, kept_chars: 2_734 } as never)
-    expect(withKept.outcome).toContain('5,409 of 6k characters, written 2026-12-11T00:00:00Z. Its room: your own text has 2675 characters, the lines Walnut keeps (another\'s, the user\'s words) take 2734; keep your own under 3266.')
+    expect(withKept.outcome).toContain('5,409 of 6k characters, written 2026-12-11T00:00:00Z. Its room: your own text has 2675 characters, the lines Walnut keeps (another\'s) take 2734; keep your own under 3266.')
     expect((await read(5_409)).outcome).not.toContain('Its room:')
   })
 })

@@ -7,7 +7,8 @@
  *
  * Two kinds of what leaves:
  *  - a guarded line: an entry another session or the user appended (it carries "(by <writer>)" after
- *    its date), or a line holding the user's own words. A rewrite never drops one silently: every
+ *    its date). No line is guarded for its words (the owner, 2026-12-23; until then any line with "he
+ *    said" or a quote was); left-out.md keeps what a rewrite leaves out. A rewrite never drops one silently: every
  *    rewrite (agent_memory_write, the turn-end answer, a replay of one made while away) keeps it under
  *    KEPT_HEADING, and only a replace with confirm_drop lets it go;
  *  - every other sentence that left: said back to the writer once (the write's answer, the next
@@ -38,7 +39,7 @@ const TAG_RE = /^(?:[-*]\s+)?\d{4}-\d{2}-\d{2} \(by [^()\n]{1,90}\):/;
 const TAG_PREFIX_RE = /^(?:[-*]\s+)?\d{4}-\d{2}-\d{2} \(by [^()\n]{1,90}\):\s*/;
 // An entry the user appended himself: his words, though its mark is a writer's.
 const USER_TAG_RE = /^(?:[-*]\s+)?\d{4}-\d{2}-\d{2} \(by the user\):/;
-// A line that holds the user's own words: says so, or quotes what he said or asked; Chinese "original
+// For the team guidance alone (org/reflection/guidance-lost.ts, `whole`): a line that says it holds the user's own words, or quotes what he said or asked; Chinese "original
 // words", "he said", "he asked".
 const HIS_WORDS_RE = /\b(?:his|her|their|(?:the )?user's) (?:own |exact )?words\b|\bin his words\b|\b(?:the user|he|she) (?:said|says|wrote|asked|told)\b|\b(?:the user|he|she)\b[^"\u201c\n]{0,24}:\s*["\u201c\u300c]|\u539f\u8bdd|\u4ed6\u8bf4|\u4ed6\u95ee/i;
 
@@ -46,8 +47,7 @@ const HIS_WORDS_RE = /\b(?:his|her|their|(?:the )?user's) (?:own |exact )?words\
 // (2026-12-17 audit: a VP's rewrite let 13 such lines go, shaped like `- Paint (03-12): "keep the blue
 // gate"` or `- "talk to the subtasks"`): a dated label and a colon before a closed quote (`- Paint (03-12):`,
 // `- 03-16:`), a line that opens with one, or a closed quote in brackets after its words. Without a date a
-// label's quote is often the writer's own (`- Status: "waiting on review"`), so it is not his words; the ask
-// tells a node to write his words with their date (agent-memory.ts HIS_WORDS_FORM).
+// label's quote is often the writer's own (`- Status: "waiting on review"`), so it is not his words.
 const QUOTE_OPEN = '"\u201c\u300c'
 const QUOTE_CLOSE = '"\u201d\u300d'
 const QUOTED = `[${QUOTE_OPEN}][^${QUOTE_CLOSE}\n]{4,}[${QUOTE_CLOSE}]`
@@ -70,12 +70,9 @@ const quotesOf = (line: string): string[] => [...line.matchAll(QUOTE_PAIR_RE)].m
 const hisLineKey = (line: string): string => line.trim().replace(/^[-*]\s+/, '').replace(/^\d{4}-\d{2}-\d{2}(?: \(by [^()\n]*\))?:\s*/, '')
   .replace(/[\s.;,\u3002\uff1b\uff0c]+$/, '').replace(/\s+/g, ' ').toLowerCase()
 
-/** Why a line never leaves silently: another writer's, or the user's own words; null for any other. */
-export function guardOf(line: string): 'another' | 'his_words' | null {
-  if (TAG_RE.test(line.trim())) return 'another';
-  if (HIS_WORDS_RE.test(line) || QUOTE_LINE_RE.test(line)) return 'his_words';
-  return null;
-}
+/** A line another writer appended (its tag says so): it never leaves silently. */
+export const isAnothersLine = (line: string): boolean => TAG_RE.test(line.trim());
+const holdsHisWords = (line: string): boolean => HIS_WORDS_RE.test(line) || QUOTE_LINE_RE.test(line);
 
 /** A text's tokens: its words, and each character of Chinese or Japanese script. */
 function tokens(s: string): string[] {
@@ -143,7 +140,7 @@ export interface RewriteLeft {
 
 /**
  * What a rewrite of `before` into `after` leaves out, the sentences listed at most DROPPED_LISTED_MAX. `whole`: every
- * one, uncut, for a caller that keeps them (org/reflection/guidance-lost.ts).
+ * one, uncut, and a line holding the user's words guarded too, for a caller that keeps them (org/reflection/guidance-lost.ts).
  */
 export function rewriteLeft(before: string, after: string, whole = false): RewriteLeft {
   const all = leftAll(before, after, whole);
@@ -152,26 +149,26 @@ export function rewriteLeft(before: string, after: string, whole = false): Rewri
 }
 
 function leftAll(before: string, after: string, whole = false): RewriteLeft {
+  const isGuarded = (line: string) => isAnothersLine(line) || (whole && holdsHisWords(line));
   const now = linesOf(after).map((l) => ({ line: l.line, w: weigh(l.line) }));
   // Another writer's line is kept only by a line that still says whose it is, or that it holds his words.
-  const marked = now.filter((l) => guardOf(l.line)).map((l) => l.w);
+  const marked = now.filter((l) => isGuarded(l.line)).map((l) => l.w);
   // His words are kept only word for word, by a line that still reads as his (or another writer's), never code or a
   // heading (linesOf): each quote of his a whole quote there, a line telling them unquoted that line. A quote in a line
   // that no longer reads as his would leave silently on the next rewrite.
-  const markedLines = now.filter((l) => guardOf(l.line)).map((l) => l.line);
+  const markedLines = now.filter((l) => isGuarded(l.line)).map((l) => l.line);
   const quotesNow = new Set(markedLines.flatMap(quotesOf));
   const hisNow = new Set(markedLines.map(hisLineKey));
   const all = now.map((l) => l.w);
   const guarded: string[] = [];
   const dropped: string[] = [];
   for (const { line, sentences } of linesOf(before)) {
-    const guard = guardOf(line);
-    if (guard) {
+    if (isGuarded(line)) {
       // The user's words stay word for word (2026-12-17 fuzz: a dropped line of his counted as kept by another of
       // his that shared most of its words, and over many rewrites his words drifted away): a line quoting him is
       // kept while each of its quotes is, one telling them unquoted (his own append too) while the line is, its
       // bullet, date and end mark aside. Another writer's line may be kept in other words.
-      const hisLine = guard === 'his_words' || USER_TAG_RE.test(line);
+      const hisLine = !isAnothersLine(line) || USER_TAG_RE.test(line);
       const quotes = hisLine ? quotesOf(line) : [];
       const held = !hisLine ? heldBy(line.replace(TAG_PREFIX_RE, ''), marked)
         : quotes.length ? quotes.every((q) => quotesNow.has(q)) : hisNow.has(hisLineKey(line));

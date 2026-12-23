@@ -14,8 +14,6 @@ export interface AgentMemory {
   soft_limit: number;
   /** A write past it is refused. */
   limit: number;
-  /** Where Walnut asks the agent to tighten it (absent from an older server). */
-  tighten_at?: number;
 }
 
 /** Read only: the agent writes its own MEMORY.md (PUT is its session's, or a person's). */

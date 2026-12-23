@@ -58,7 +58,7 @@ function lineOf(r: () => number, i: number, keptHeavy: boolean): string[] {
   const k = keptHeavy && r() < 0.5 ? 0.45 + r() * 0.17 : r()
   if (k < 0.45) return [`- ${pick(r, VERBS)} the ${t}, rule ${i}.`]
   if (k < 0.55) return [`- 2026-11-${String(1 + (i % 28)).padStart(2, '0')} (by the Garden VP): the ${t} part ${i} is owned by the acme team.`]
-  if (k < 0.62) return [`- The user said: "keep the ${t} notes in the doc, number ${i}".`]
+  if (k < 0.62) return [`- 2026-11-20 (by the user): "keep the ${t} notes in the doc, number ${i}".`]
   if (k < 0.7) return [`## ${t} ${i}`]
   if (k < 0.76) return ['```', `walnut check --part ${i} --topic "${t}"`, '```']
   if (k < 0.82) return ['| part | owner |', '|---|---|', `| ${t} ${i} | acme |`]
@@ -101,7 +101,7 @@ function realShapes(): Array<{ name: string; text: string }> {
   const rules = Array.from({ length: 190 }, (_, i) => `- ${VERBS[i % VERBS.length]} the ${TOPICS[i % TOPICS.length]}, rule ${i}.`)
   const kept = Array.from({ length: 40 }, (_, i) => (i % 2
     ? `- 2026-11-${String(1 + (i % 28)).padStart(2, '0')} (by the Garden VP): part ${i} of the lagoon work is owned by the acme team`
-    : `- The user said: "ask before any change to the plan, number ${i}"`))
+    : `- 2026-11-20 (by the user): "ask before any change to the plan, number ${i}"`))
   const fence = ['```', 'walnut check --all', '```']
   const table = ['| part | owner |', '|---|---|', '| lagoon | acme |']
   return [

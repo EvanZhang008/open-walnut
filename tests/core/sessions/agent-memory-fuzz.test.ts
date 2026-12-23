@@ -16,7 +16,7 @@ import {
   AgentMemoryTooLongError, agentMemorySizes, fitAgentMemory, TRIM_MAX_CHARS,
 } from '../../../src/core/sessions/agent-memory.js'
 import { AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_ROOM } from '../../../src/core/sessions/agent-memory-limits.js'
-import { guardOf } from '../../../src/core/sessions/agent-memory-keep.js'
+import { isAnothersLine } from '../../../src/core/sessions/agent-memory-keep.js'
 
 /** mulberry32: the same runs on every machine. */
 function rng(seed: number) {
@@ -42,23 +42,12 @@ function words(r: Rand, n: number): string {
 }
 const date = (r: Rand) => `${String(int(r, 1, 12)).padStart(2, '0')}-${String(int(r, 1, 28)).padStart(2, '0')}`
 
-/** Every shape a node writes the user's words in (the 12-17 audit's shapes and the older ones). */
+/** A line the user appended himself: his words, by its writer's tag. */
 function hisWords(r: Rand, id: number): string {
   const q = `${words(r, int(r, 4, 12))} w${id}`
-  return pick(r, [
-    () => `- ${pick(r, WORDS)} (${date(r)}): "${q}"`,
-    () => `- ${date(r)}: "${q}"`,
-    () => `- ${pick(r, WORDS)} (2026-${date(r)}): \u201c${q}\u201d`,
-    () => `- \u8bf4\u660e (${date(r)})\uff1a\u300c${q}\u300d`,
-    () => `- "${q}"; sent on`,
-    () => `- ${words(r, 5)} ("${q}"); done`,
-    () => `- His words: "${q}".`,
-    () => `- The user said ${q}.`,
-    // A short quote first: the gap after it is no quote of his.
-    () => `- He said "no" to "${q}"`,
-  ])()
+  return `- 2026-${date(r)} (by the user): ${pick(r, [() => q, () => `"${q}"`, () => `he said "no" to "${q}"`])()}`
 }
-/** An agent's own line: a status, a fact, a table row, sometimes a quoted token that is not his words. */
+/** An agent's own line: a status, a fact, a table row, sometimes a quoted token. */
 function ownLine(r: Rand, id: number): string {
   return pick(r, [
     () => `- ${words(r, int(r, 6, 24))} o${id}.`,
@@ -86,17 +75,17 @@ function rewrite(r: Rand, before: string, target: number, share: number, ids: { 
   for (const l of lines) {
     const x = r()
     if (x < 0.08) continue
-    if (x < 0.14 && !guardOf(l)) { out.push(`${l} (${pick(r, WORDS)})`); continue }
-    // A line of his said again with its quotes word for word, or its bullet and end mark changed: kept, never doubled.
-    if (x < 0.2 && guardOf(l) === 'his_words') { out.push(QUOTE_RE().test(l) ? l.replace(/^- /, '* again ') : l.replace(/^- /, '* ').replace(/\.$/, '')); continue }
+    if (x < 0.14 && !isAnothersLine(l)) { out.push(`${l} (${pick(r, WORDS)})`); continue }
+    // A line of his with its bullet changed: kept, never doubled.
+    if (x < 0.2 && HIS_RE.test(l)) { out.push(l.replace(/^- /, '* ')); continue }
     out.push(l)
   }
   while (out.join('\n').length < target) out.push(r() < share ? hisWords(r, ids.n++) : ownLine(r, ids.n++))
   return out.join('\n')
 }
 
-// A heading is no line of his (the Kept heading says "his own words"): the file's rule never weighs one either.
-const his = (text: string) => text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#') && guardOf(l) === 'his_words')
+const his = (text: string) => text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#') && HIS_RE.test(l))
+const HIS_RE = /^[-*] \d{4}-\d{2}-\d{2} \(by the user\):/
 const QUOTE_RE = () => /["\u201c\u300c]([^"\u201d\u300d\n]*)["\u201d\u300d]/g
 /** A line's quotes, paired left to right, of 4 characters or more. */
 const quotesIn = (l: string) => [...l.matchAll(QUOTE_RE())].map((m) => m[1]!.trim()).filter((q) => q.length >= 4)
@@ -163,7 +152,7 @@ function run(s: Scenario, steps: number) {
     const all = new Set([...held, ...disk].map(bare))
     // A quote of his stays a whole quote in a line of his (a merge may join it to another), on disk or in the file;
     // a line telling his words stays as it was, its bullet and end mark aside.
-    const hisNow = [...his(fit.text), ...[...disk].filter((d) => guardOf(d))]
+    const hisNow = [...his(fit.text), ...[...disk].filter((d) => isAnothersLine(d))]
     const quotesNow = new Set(hisNow.flatMap(quotesIn))
     const keysNow = new Set(hisNow.map(key))
     for (const w of said) {
@@ -182,7 +171,7 @@ function run(s: Scenario, steps: number) {
     expect(after <= AGENT_MEMORY_MAX_CHARS || after < agentMemorySizes(text).chars, `step ${i}: ${after} characters`).toBe(true)
     // A trimmed line is never one of his words, and each is kept in left-out.md unless the file still holds it.
     for (const t of fit.trimmed ?? []) {
-      expect(guardOf(t), `step ${i}: trimmed his words: ${t}`).toBeNull()
+      expect(isAnothersLine(t), `step ${i}: trimmed his words: ${t}`).toBe(false)
       expect(held.has(t.trim()) || fit.leftOut.some((l) => l.trim() === t.trim()), `step ${i}: trimmed with no copy: ${t}`).toBe(true)
     }
     if (fit.trimmed?.length) trimmed++
@@ -196,7 +185,7 @@ const SCENARIOS: Scenario[] = [
   { name: 'a little past its room', seed: 1217, share: 0.15, over: (r) => int(r, -200, 900) },
   { name: 'far past its room', seed: 2026, share: 0.15, over: (r) => int(r, 1_500, 4_000) },
   { name: 'all his words', seed: 77, share: 1, over: (r) => int(r, -300, 1_200) },
-  { name: 'his words in every shape, mixed', seed: 4242, share: 0.5, over: (r) => int(r, -300, 1_200) },
+  { name: 'his words mixed', seed: 4242, share: 0.5, over: (r) => int(r, -300, 1_200) },
 ]
 
 describe('fuzz: chained writes of a real-size MEMORY.md', () => {

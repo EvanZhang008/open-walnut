@@ -8,7 +8,7 @@
  * there and taken at the Mac).
  *
  * The rule: a file has the writer's own text (`own`) and the lines Walnut keeps (`kept`: another
- * writer's entries, the user's words, agent-memory-keep.ts). Walnut's own pointer lines count in neither. Kept
+ * writer's entries, agent-memory-keep.ts). Walnut's own pointer lines count in neither. Kept
  * lines hold at most half the limit in the file; past it they move, word for word, to FROM_THE_USER_FILE.
  * So the writer's own text has the limit less what the kept lines hold, and a write lands when its own
  * text fits that room. A replace that leaves the file shorter than it was lands too (agent-memory.ts).
@@ -20,8 +20,6 @@
 export type AgentMemoryRoom = ReturnType<typeof createAgentMemoryRoom>
 
 export function createAgentMemoryRoom() {
-  /** Past this every turn-end ask asks for a shorter rewrite: three quarters of the limit (agent-memory-limits.ts). */
-  const SOFT = 4_500
   /** A write past this is refused whole: the length a compaction reads back (agent-memory-limits.ts). */
   const MAX = 6_000
   /** The most the kept lines hold in the file; past it they move out. */
@@ -44,7 +42,7 @@ export function createAgentMemoryRoom() {
   /** The sizes in words: what the writer's own text has, what the kept lines take, and the room. */
   function sizeWords(own: number, kept: number): string {
     const k = keptHeld(kept)
-    return 'your own text has ' + own + ' characters' + (k ? ', the lines Walnut keeps (another\'s, the user\'s words) take ' + k : '')
+    return 'your own text has ' + own + ' characters' + (k ? ', the lines Walnut keeps (another\'s) take ' + k : '')
       + '; keep your own under ' + ownRoom(kept)
   }
 
@@ -66,5 +64,5 @@ export function createAgentMemoryRoom() {
       : 'Over the limit: new entries are refused until it is rewritten shorter.'
   }
 
-  return { SOFT, MAX, KEPT_ROOM, IS, ELSEWHERE, FILE, keptHeld, ownRoom, fits, sizeAfter, entryChars, sizeWords, tooLong, overShort }
+  return { MAX, KEPT_ROOM, IS, ELSEWHERE, FILE, keptHeld, ownRoom, fits, sizeAfter, entryChars, sizeWords, tooLong, overShort }
 }

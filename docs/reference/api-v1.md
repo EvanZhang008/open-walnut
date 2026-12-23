@@ -1620,10 +1620,9 @@ shows it. Since 2026-11-20 it is a file in Walnut's artifacts folder
 
 - `GET /api/v1/tasks/:id/agent-memory` → `200 { "task_id", "title", "memory": { "text", "at",
   "refused"?, "by"?, "by_name"?, "by_at"?, "moved"? } | null, "chars", "own_chars", "kept_chars", "soft_limit": 6000,
-  "limit": 6000, "tighten_at": 4500 }` (`soft_limit` 12000 and `limit` 20000 before 2026-12-11; a file written then may
+  "limit": 6000 }` (`soft_limit` 12000 and `limit` 20000 before 2026-12-11; a file written then may
   be longer than `limit` and still reads). `soft_limit` is the size a client shows `chars` against, so
-  since 2026-12-11 it equals `limit` (the shipped phone app shows "chars of soft_limit");
-  `tighten_at` (additive) is where Walnut starts asking the agent to rewrite it shorter. `own_chars` and
+  since 2026-12-11 it equals `limit` (the shipped phone app shows "chars of soft_limit"). `own_chars` and
   `kept_chars` (additive, 2026-12-11) split `chars` into the agent's own text and the lines Walnut keeps
   (below, and the line naming moved ones): a write lands when `own_chars` fits the limit less what the kept
   lines hold (at most half of it; `src/core/sessions/agent-memory-room.ts`), so a file over `limit` only by

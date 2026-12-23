@@ -10,12 +10,6 @@ import { NOTE_LEFT_OUT_FILE } from '../note-sections.js';
 export const AGENT_MEMORY_ROOM = createAgentMemoryRoom();
 
 /**
- * Past this the agent is asked, at every turn end, to rewrite it shorter: three quarters of the
- * limit, so a few turn-end entries (a few hundred characters each) still land while it tightens,
- * and the rewrite has room for the lines Walnut keeps (agent-memory-keep.ts).
- */
-export const AGENT_MEMORY_SOFT_CHARS = AGENT_MEMORY_ROOM.SOFT;
-/**
  * A write past this is refused whole (about 1,500 tokens). It is the length a compaction reads
  * back, so the file always comes back whole (2026-12-11: a lead with 17,575 characters had only
  * its first 6,000 read back and answered against its own subtask's design).
@@ -33,7 +27,7 @@ export const AGENT_MEMORY_ELSEWHERE = AGENT_MEMORY_ROOM.ELSEWHERE;
 
 /**
  * The file in the task's memory folder (memory-folder.ts) that takes, word for word and in order,
- * the kept lines (another writer's, or the user's words: agent-memory-keep.ts) MEMORY.md has no room
+ * the kept lines (another writer's: agent-memory-keep.ts) MEMORY.md has no room
  * for. Walnut only appends to it; a node never writes or removes it.
  */
 export const FROM_THE_USER_FILE = AGENT_MEMORY_ROOM.FILE;
