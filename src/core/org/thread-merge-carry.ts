@@ -24,13 +24,14 @@
  * The card on top keeps its own words, writer and time, so a kept result stays unread exactly as it
  * was; the earlier note it held stays in its note, with the other card's words added. A moving card
  * the node opened (its first post, `opener`) with no summary of its own brings that post as its
- * words; one with a summary brings its first post too while he has not read it and the summary does
- * not say it (it has no other place once the card is gone). A status line's words above a held result
+ * words; one with a summary brings its first post too while he has not read it, or when he wrote it
+ * himself (read from the start, yet his request), and the summary does not say it (it has no other
+ * place once the card is gone). A status line's words above a held result
  * are progress about it: the result is the card's words, the line's are left to the node's chat
  * (review r1 of threads_line_words_current). Pure.
  */
 import { THREAD_REPLY_MAX, type OrgThread } from './threads-model.js';
-import { exchangesOf, summaryUnread } from './thread-view.js';
+import { exchangesOf, hisOpener, summaryUnread } from './thread-view.js';
 import { heldResult } from './thread-words-over.js';
 import { cardSummaryOf, withEarlierCut, withEarlierWhole } from './thread-one-matter.js';
 import { descriptionOf, earlierNoteOf, flat, splitEarlier } from './thread-reply-view.js';
@@ -111,15 +112,17 @@ export function mergeCarryOf(from: Card, into: Card): MergeCarry | null {
   const fromSays = !!cardSummaryOf(from).trim();
   if (!fromSays && !from.opener) return null;
   const word = fromSays ? 'summary' : 'opener';
-  // Its first post its summary does not say, while unread: nowhere else once the card is gone.
-  const post = fromSays && from.opener && openerUnread(from) && !flat(from.reply ?? '').includes(flat(from.opener.text)) ? from.opener.text : undefined;
+  // Its first post its summary does not say, while unread: nowhere else once the card is gone. His own
+  // first post (hisOpener) is read from the start and is carried all the same: it is his request, and
+  // only his messages move with a merge, never a first post.
+  const post = fromSays && from.opener && (openerUnread(from) || hisOpener(from.opener)) && !flat(from.reply ?? '').includes(flat(from.opener.text)) ? from.opener.text : undefined;
   const fromWords = fromSays ? joined(carriedWordsOf(from), post) : from.opener!.text;
   const intoWords = carriedWordsOf(into);
   const sizes = { from: fromWords.length, into: intoWords.length };
   const fromTop: MergeCarry['top'] = fromSays ? 'from' : 'opener';
   const movingUnread = unreadResult(from, word);
   // Its unread first post is a result only on a card in his sight; on a hidden one it is progress.
-  const postUnread = !!post && !progressState(from.state);
+  const postUnread = !!post && openerUnread(from) && !progressState(from.state);
   if (!cardSummaryOf(into).trim()) return { top: fromTop, under: fromSays ? post ?? '' : '', raises: movingUnread, underUnread: postUnread, sizes };
   const fromAt = fromSays ? from.replyAt ?? from.updatedAt : from.opener!.at;
   const intoAt = into.replyAt ?? into.updatedAt;
