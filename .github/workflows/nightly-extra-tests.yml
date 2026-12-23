@@ -108,6 +108,9 @@ jobs:
         run: bun x playwright test -c tests/e2e/browser/warm-session.config.ts --project=chromium --output=test-results/warm-session
       - name: References in agent text (the built SPA and its own triage record)
         if: ${{ !cancelled() }}
+        # 26 minutes when green. On 2026-12-23, 35 red cases tried three times each took the job's whole
+        # limit: the five steps below never ran and no trace was kept.
+        timeout-minutes: 60
         env: { PW_WORKERS: '1' }
         run: bun x playwright test -c tests/e2e/browser/agent-text.config.ts --project=chromium --output=test-results/agent-text
       - name: Changed tab compare (PW_COMPARE_FIXTURE)
@@ -143,7 +146,8 @@ jobs:
   desktop-windows:
     name: Mac app windows (update, pop-out)
     if: github.event.schedule != '17 8 * * 0'
-    runs-on: macos-26
+    # Intel: GitHub often has no Apple silicon Mac to give, and the job is then cancelled with nothing run.
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
