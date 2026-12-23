@@ -112,6 +112,8 @@ vi.mock('../../src/core/sessions/session-lifecycle.js', async (importOriginal) =
 
 import { CLAUDE_HOME } from '../../src/constants.js';
 import { encodeProjectPath } from '../../src/core/session-history.js';
+import { parseSessionMessages } from '../../src/core/history-parse.js';
+import { bus, EventNames } from '../../src/core/event-bus.js';
 import { previewSessionRewind, rewindSessionToMessage } from '../../src/core/sessions/session-rewind.js';
 import { sessionRunner } from '../../src/providers/claude-code-session.js';
 import { updateSessionRecord } from '../../src/core/session-tracker.js';
@@ -673,13 +675,41 @@ describe('fork mode rewinds to the same point as in-place', () => {
     expect(result.sessionId).not.toBe(sid);
     expect(result.restoredPrompt).toBe('the ask being taken back');
     expect(created).toHaveLength(1);
-    expect(created[0]).toMatchObject({ forkedFromSessionId: sid, rewoundAtMessageUuid: U1 });
+    expect(created[0]).toMatchObject({ forkedFromSessionId: sid, rewoundAtMessageUuid: U1, rewoundAtRowId: U1 });
     // One session per task: the copy is a new conversation, so it lives in a new task.
     expect(result.taskId).toBeTruthy();
     expect(result.taskId).not.toBe(source.id);
     expect(created[0].taskId).toBe(result.taskId);
     // A fork records no in-place cut: its own transcript starts truncated.
     expect(patches.some((p) => 'inPlaceRewinds' in p.patch)).toBe(false);
+  });
+
+  it('after an answer, the copy records the row its inherited history ends at beside the line it resumes at', async () => {
+    // The line before the ask is the answer's; the row of that answer is named by its API message
+    // id (history-parse.ts). The copy's history is cut by the row, its CLI resumes at the line.
+    const sid = 'rw-fork-after-answer';
+    const A1 = '0199aa02-0000-4000-8000-0000000000a1';
+    const A2 = '0199aa02-0000-4000-8000-0000000000a2';
+    const { task: source } = await addTask({ title: 'Answered task', project: 'Demo' });
+    records.set(sid, { sessionId: sid, cwd: CWD, engine: 'claude', taskId: source.id, title: 'Answered' });
+    const t = transcript();
+    t.user(U1, 'first').assistant(A1, 'answer one', { msgId: 'msg_answer_one' })
+      .user(U2, 'the ask being taken back').assistant(A2, 'answer two', { msgId: 'msg_answer_two' });
+    await writeFixture(sid, t);
+    // The rows as the reader names them, not by hand.
+    historyMessages = parseSessionMessages(t.text()) as typeof historyMessages;
+    const started: Array<Record<string, unknown>> = [];
+    // A listener of its own, beside whoever the start is for.
+    bus.subscribe('rewind-start-probe', (event) => { if (event.name === EventNames.SESSION_START) started.push(event.data as Record<string, unknown>); }, { global: true });
+    try {
+      await rewindSessionToMessage(sid, { messageUuid: U2, mode: 'fork' });
+      expect(created[0]).toMatchObject({ forkedFromSessionId: sid, rewoundAtMessageUuid: A1, rewoundAtRowId: 'msg_answer_one' });
+      // The server that runs the copy keeps both on its own row: they ride the start.
+      await vi.waitFor(() => expect(started).toHaveLength(1));
+      expect(started[0]).toMatchObject({ forkedFromSessionId: sid, resumeSessionAtMessageUuid: A1, rewoundAtRowId: 'msg_answer_one' });
+    } finally {
+      bus.unsubscribe('rewind-start-probe');
+    }
   });
 
   it('keepSource leaves the source conversation on the board (what "into a copy" promises)', async () => {

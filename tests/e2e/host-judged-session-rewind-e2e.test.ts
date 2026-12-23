@@ -16,10 +16,10 @@
  *   R2 goes on    the next turn is answered after turn two, on the transcript too; the cut turn stays
  *                 gone on a read that asks the host again
  *   R3 a copy     a rewind into a copy, to the second ask: the copy is a session of the host's, whose
- *                 own row says where it went back to (`rewoundAtMessageUuid`, a host field too); once
- *                 it ran a turn its history ends before the ask, and that turn hangs off the row
- *                 before it; the source keeps its own. (What the copy shows before its first turn is
- *                 read from its source and is not held here: see the test.)
+ *                 own row says where it went back to (the line its CLI resumes at and the row its
+ *                 inherited history ends at: `rewoundAtMessageUuid`, `rewoundAtRowId`, host fields
+ *                 too); its history ends before the ask, before its first turn (read from its
+ *                 source, cut at that row) and after it; the source keeps its own
  *   R5 local      the same in-place rewind on a session of the Mac's own machine (the Mac runs and
  *                 judges it): the same history, step by step, as R1 and R2 read
  *   R4 legacy     the same in-place rewind on a session the Mac runs on the host's daemon (the switch
@@ -195,13 +195,15 @@ describe.skipIf(!RUN)('a rewind of a host-judged session is carried out by its h
     const copy = r.json.sessionId as string
     expect(copy).not.toBe(s.sid)
     await waitFor(async () => (await h.mac(`/judge?sid=${copy}`)).judge === 'host', 150_000, 'the copy to be the host\'s').catch(failAbout(copy, s.sid, r.json.taskId as string))
-    // The host's own row of the copy says where it went back to, and so does the Mac's once that row is here (its pid is the host's word).
-    await waitFor(async () => (await hostRow(copy))?.rewoundAtMessageUuid === anchor, 60_000, 'the rewind point on the host\'s row of the copy').catch(failAbout(copy))
-    await waitFor(async () => { const row = await steps.macRow(copy); return !!row?.pid && row.rewoundAtMessageUuid === anchor }, 60_000, 'the rewind point on the Mac\'s row of the copy, with the host\'s row here').catch(failAbout(copy))
-    // Before its first turn the copy has no transcript of its own, and its history is read from its
-    // source's. Where that read ends is not held here: on every kind of session it finds the rewind
-    // point only when that row is a message of his (an answer's row is named by its API id, the
-    // point by its line), and shows the source whole until the copy's first turn.
+    // The host's own row of the copy says where it went back to, and so does the Mac's once that row is here (its pid is the host's word):
+    // the line its CLI resumes at, and the row of the source's history that line belongs to (the first answer's, named by its API id).
+    const answerOne = (await history(s.sid)).rows.find((row) => row.role === 'assistant' && row.text?.includes('ROUND one'))
+    expect(answerOne?.msgId, 'the row of the first answer').toMatch(/^msg_/)
+    const wentBackTo = (row: Record<string, any> | null | undefined) => row?.rewoundAtMessageUuid === anchor && row?.rewoundAtRowId === answerOne!.msgId
+    await waitFor(async () => wentBackTo(await hostRow(copy)), 60_000, 'the rewind point on the host\'s row of the copy').catch(failAbout(copy))
+    await waitFor(async () => { const row = await steps.macRow(copy); return !!row?.pid && wentBackTo(row) }, 60_000, 'the rewind point on the Mac\'s row of the copy, with the host\'s row here').catch(failAbout(copy))
+    // Before its first turn the copy has no transcript of its own: its history is its source's, up to the row before the ask.
+    expect((await history(copy)).words, steps.say('the copy\'s history before its first turn')).toEqual(turn('one'))
     await steps.send(copy, 'ROUND four')
     await answered(copy, 'ROUND four')
     expect((await history(copy)).words, steps.say('the copy\'s history')).toEqual([...turn('one'), ...turn('four')])

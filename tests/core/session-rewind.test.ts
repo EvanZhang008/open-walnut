@@ -19,7 +19,11 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   isRewindableMessageId,
   cutAncestorHistoryAtRewindPoint,
+  lastRowKeptByRewind,
+  rewindCutRowOf,
+  REWIND_KEEPS_NO_ROW,
 } from '../../src/core/sessions/session-rewind.js';
+import { parseSessionMessages } from '../../src/core/history-parse.js';
 import { normalizePinnedMessages } from '../../src/core/sessions/session-lifecycle.js';
 import { computeRewindDeadSet } from '../../src/core/transcript-chain.js';
 import { transcript, survivingUuids, cutHere } from '../helpers/transcript-fixtures.js';
@@ -82,6 +86,103 @@ describe('cutAncestorHistoryAtRewindPoint', () => {
     expect(cut.found).toBe(true);
     expect(cut.dropped).toBe(0);
     expect(cut.messages.map((m) => m.msgId)).toEqual(['a', 'b']);
+  });
+});
+
+describe('where a rewind\'s copy ends, among the rows of its parent\'s history', () => {
+  // 2026-12-23: the copy recorded only the transcript line its CLI resumes at. The rows are what
+  // is cut, and an answer's row is named by its API message id, so the cut found the place only
+  // when the row before the message was one of the human's own. After an answer (the usual case)
+  // it found nothing, and the copy showed its parent whole until its first turn. The rows here
+  // come from the reader itself, never named by hand: a fixture of his messages alone hid this.
+  const U = (n: number) => `0199cc01-0000-4000-8000-00000000000${n}`;
+  const A = (n: number) => `0199cc02-0000-4000-8000-00000000000${n}`;
+  const rowsOf = (t: ReturnType<typeof transcript>) => parseSessionMessages(t.text());
+  const words = (rows: ReadonlyArray<{ text: string }>) => rows.map((r) => r.text);
+  /** The cut a copy's history read makes, from what its row holds. */
+  const keptBy = (rows: ReturnType<typeof rowsOf>, row: { rewoundAtMessageUuid: string; rewoundAtRowId?: string }) =>
+    cutAncestorHistoryAtRewindPoint(rows, rewindCutRowOf(row));
+
+  it('after an answer, the copy ends at the answer\'s row, which the line it resumes at does not name', () => {
+    const t = transcript();
+    t.user(U(1), 'first').assistant(A(1), 'answer one').user(U(2), 'second').assistant(A(2), 'answer two').user(U(3), 'third').assistant(A(3), 'answer three');
+    const rows = rowsOf(t);
+    const target = rows.find((r) => r.msgId === U(2))!;
+    const row = lastRowKeptByRewind(rows, target);
+    // The line before the ask is the answer's, A(1): no row carries a line's uuid for an answer.
+    expect(row).toBe(`msg_${A(1)}`);
+    expect(keptBy(rows, { rewoundAtMessageUuid: A(1) }).found).toBe(false);
+    const cut = keptBy(rows, { rewoundAtMessageUuid: A(1), rewoundAtRowId: row });
+    expect(cut.found).toBe(true);
+    expect(words(cut.messages)).toEqual(['first', 'answer one']);
+    expect(cut.dropped).toBe(4);
+  });
+
+  it('an answer written as several lines is one row, and the copy ends at the last answer before the ask', () => {
+    const t = transcript();
+    t.user(U(1), 'first')
+      .toolUse(A(1), 'toolu_one', { msgId: 'msg_tool' })
+      .toolResult(U(8), 'toolu_one', 'ran')
+      .assistant(A(2), 'done', { msgId: 'msg_done' })
+      .user(U(2), 'second').assistant(A(3), 'answer two');
+    const rows = rowsOf(t);
+    const row = lastRowKeptByRewind(rows, rows.find((r) => r.msgId === U(2))!);
+    expect(row).toBe('msg_done');
+    const cut = keptBy(rows, { rewoundAtMessageUuid: A(2), rewoundAtRowId: row });
+    expect(cut.messages.at(-1)!.msgId).toBe('msg_done');
+    expect(cut.messages.some((r) => r.msgId === U(2))).toBe(false);
+  });
+
+  it('after a message of his own, the row is that message: the same id the line carries', () => {
+    const t = transcript();
+    t.user(U(1), 'first').user(U(2), 'second').user(U(3), 'third');
+    const rows = rowsOf(t);
+    expect(lastRowKeptByRewind(rows, rows.find((r) => r.msgId === U(3))!)).toBe(U(2));
+    // A copy made before the row was recorded: the line's uuid is looked for, as before.
+    expect(words(keptBy(rows, { rewoundAtMessageUuid: U(2) }).messages)).toEqual(['first', 'second']);
+  });
+
+  it('a notice shown before the ask stays, as it does in place, and a row still queued is never the one', () => {
+    // The line before the ask is the one the CLI resumes at, a notice's too; in place its row stays.
+    const rows = [
+      { msgId: U(1), role: 'user' as const },
+      { msgId: 'msg_one', role: 'assistant' as const },
+      { msgId: U(7), role: 'system' as const },
+      { msgId: 'queue-2026-12-23T00:00:00.000Z', role: 'user' as const, queued: true },
+      { msgId: U(2), role: 'user' as const },
+    ];
+    expect(lastRowKeptByRewind(rows, rows[4])).toBe(U(7));
+    expect(lastRowKeptByRewind([rows[0], rows[1], rows[3], rows[4]], rows[4])).toBe('msg_one');
+  });
+
+  it('messages he sent together are one line: all of it goes, whichever of them he went back to', () => {
+    // history-parse.ts `lineUuid`: the earlier sends of a joined line name the line they were written on.
+    const rows = [
+      { msgId: U(1), role: 'user' as const },
+      { msgId: 'msg_one', role: 'assistant' as const },
+      { msgId: U(4), role: 'user' as const, lineUuid: U(5) },
+      { msgId: U(5), role: 'user' as const },
+    ];
+    expect(lastRowKeptByRewind(rows, rows[3])).toBe('msg_one');
+    expect(lastRowKeptByRewind(rows, rows[2])).toBe('msg_one');
+  });
+
+  it('back to before the first row, the copy keeps none of them: said as such, never left to the line\'s uuid', () => {
+    // The line it resumes at draws no row (a hook's, at the start of the transcript). Looked for
+    // among the rows it was found nowhere, and the copy showed its source whole, for good.
+    const t = transcript();
+    t.user(U(1), 'first').assistant(A(1), 'answer one');
+    const rows = rowsOf(t);
+    const row = lastRowKeptByRewind(rows, rows[0]);
+    expect(row).toBe(REWIND_KEEPS_NO_ROW);
+    const cut = keptBy(rows, { rewoundAtMessageUuid: '0199cc03-0000-4000-8000-000000000001', rewoundAtRowId: row });
+    expect(cut).toEqual({ messages: [], found: true, dropped: 2 });
+    // A window of a long history begins in its middle: what lies before it is not known, and nothing is claimed.
+    expect(lastRowKeptByRewind(rows, rows[0], false)).toBeUndefined();
+    // A message that is not among the rows names no row either.
+    expect(lastRowKeptByRewind(rows, { msgId: U(9) })).toBeUndefined();
+    // A copy from before the row was recorded: the line's uuid, as before.
+    expect(rewindCutRowOf({ rewoundAtMessageUuid: A(1) })).toBe(A(1));
   });
 });
 

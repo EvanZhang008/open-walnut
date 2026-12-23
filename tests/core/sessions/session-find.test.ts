@@ -290,4 +290,21 @@ describe('readFindableHistory', () => {
     expect(r.rows.map((m) => m.msgId)).toEqual(['m1', 'm10']);
     expect(findInHistoryRows(r.rows, 'otter').matches.map((m) => m.id)).toEqual(['m1', 'm10']);
   });
+
+  it('cuts a rewind\'s copy at the row it recorded, which the line it resumes at does not name', async () => {
+    // After an answer the resume point is a line of that answer, and no row carries a line's uuid
+    // for an answer: the copy's row names the row itself (rewoundAtRowId).
+    const parent = record({ claudeSessionId: 'p1' });
+    const deps: FindHistoryDeps = {
+      readHistory: async (id) => id === 'p1'
+        ? { messages: [row(1, 'user', 'kept otter'), row(2, 'assistant', 'kept answer'), row(3, 'user', 'rewound otter')], windowed: false }
+        : { messages: [row(10, 'user', 'own otter')], windowed: false },
+      readBefore: async () => null,
+      getSession: async (id) => (id === 'p1' ? parent : null),
+    };
+    const copy = { forkedFromSessionId: 'p1', rewoundAtMessageUuid: '0199dd01-0000-4000-8000-000000000001' };
+    const r = await readFindableHistory('s1', record({ ...copy, rewoundAtRowId: 'm2' }), deps);
+    expect(r.rows.map((m) => m.msgId)).toEqual(['m1', 'm2', 'm10']);
+    expect(findInHistoryRows(r.rows, 'otter').matches.map((m) => m.id)).toEqual(['m1', 'm10']);
+  });
 });

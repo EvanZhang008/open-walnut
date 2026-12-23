@@ -4245,9 +4245,20 @@ export interface SessionRecord {
    *  - the history route, which truncates the prepended ANCESTOR transcript here
    *    (without the cut, the messages the human just rewound away come straight
    *    back from the parent's JSONL and the rewind looks like it did nothing);
+   *    it finds the place by `rewoundAtRowId`;
    *  - the UI, which labels the boundary as a rewind rather than a plain fork.
    */
   rewoundAtMessageUuid?: string;
+  /**
+   * With `rewoundAtMessageUuid`: the id, among the parent's HISTORY ROWS, of the
+   * last row this session keeps (`msgId`). The resume point names a line of the
+   * transcript, and a row is not named by its line: an answer's row carries its
+   * API message id, so a cut that looked for the line's uuid among the rows found
+   * it only when the row before the message was one of the human's own. `none`
+   * when it keeps none of them (it went back to before the first row). Absent
+   * on a session rewound before this field (the uuid is looked for, as before).
+   */
+  rewoundAtRowId?: string;
   /**
    * IN-PLACE rewinds this session has committed, in commit order. The CLI keeps
    * both branches in ONE transcript (`--resume-session-at` without

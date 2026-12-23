@@ -181,23 +181,30 @@ export interface RewindResult {
  * deliberately never edited). The CLI's own copy is already truncated by
  * `--resume-session-at`, so this is where the two views are reconciled.
  *
- * Cuts at the LAST occurrence of the uuid: the immediate parent's slice is the
- * tail of the concatenated array, and a re-forked chain can carry the same uuid
- * once per ancestor. `found: false` means the anchor is gone (the parent compacted
+ * The place is a ROW of that history, named by its id (`rewindCutRowOf`): the
+ * rows are what is cut, and a row is not named by the transcript line the CLI
+ * resumed at (an answer's row carries its API message id).
+ *
+ * Cuts at the LAST occurrence of the id: the immediate parent's slice is the
+ * tail of the concatenated array, and a re-forked chain can carry the same id
+ * once per ancestor. `found: false` means the row is gone (the parent compacted
  * its transcript, or the ancestor read was windowed past it) — callers report that
  * rather than silently serving the un-trimmed parent, because the visible symptom
  * ("the messages I rewound away are back") looks like the rewind never ran.
  */
 export function cutAncestorHistoryAtRewindPoint<T extends { msgId?: string }>(
   ancestorMessages: T[],
-  rewoundAtMessageUuid: string | undefined,
+  lastKeptRowId: string | undefined,
 ): { messages: T[]; found: boolean; dropped: number } {
-  if (!rewoundAtMessageUuid) {
+  if (!lastKeptRowId) {
     return { messages: ancestorMessages, found: false, dropped: 0 };
+  }
+  if (lastKeptRowId === REWIND_KEEPS_NO_ROW) {
+    return { messages: [], found: true, dropped: ancestorMessages.length };
   }
   let cutAt = -1;
   for (let i = 0; i < ancestorMessages.length; i++) {
-    if (ancestorMessages[i].msgId === rewoundAtMessageUuid) cutAt = i;
+    if (ancestorMessages[i].msgId === lastKeptRowId) cutAt = i;
   }
   if (cutAt < 0) return { messages: ancestorMessages, found: false, dropped: 0 };
   return {
@@ -205,6 +212,53 @@ export function cutAncestorHistoryAtRewindPoint<T extends { msgId?: string }>(
     found: true,
     dropped: ancestorMessages.length - (cutAt + 1),
   };
+}
+
+/**
+ * The row of its parent's history that a rewind's copy ends at: the one the
+ * rewind recorded (`rewoundAtRowId`), else the resume point's own uuid, which
+ * names a row only when that row is a message of the human's (a copy made
+ * before the row was recorded).
+ */
+export function rewindCutRowOf(
+  record: Pick<import('../types.js').SessionRecord, 'rewoundAtRowId' | 'rewoundAtMessageUuid'>,
+): string | undefined {
+  return record.rewoundAtRowId ?? record.rewoundAtMessageUuid;
+}
+
+/**
+ * `rewoundAtRowId` of a copy that keeps none of its parent's rows: it went back
+ * to before the first of them. (The line it resumes at is one that draws no
+ * row, a hook's at the start of the transcript.) No row is named so.
+ */
+export const REWIND_KEEPS_NO_ROW = 'none';
+
+/**
+ * The last row a rewind to `target` keeps, by its id among the rows the rewind
+ * was resolved with: the row before the line `target` was written on (messages
+ * sent together are one line, and all of it goes). Any row counts, a notice
+ * too: the line before the target is the one the CLI resumes at whatever it
+ * is, and in place its row stays as well. A row still queued has no id that
+ * lasts (`queue-…`), so it is never the one.
+ *
+ * Nothing before the target: REWIND_KEEPS_NO_ROW when `whole` (the rows are the
+ * whole history), undefined when they are a window of a long one, whose earlier
+ * rows are not known here (the read then looks for the line's uuid, as before).
+ */
+export function lastRowKeptByRewind(
+  messages: ReadonlyArray<Pick<SessionHistoryMessage, 'msgId' | 'lineUuid' | 'queued'>>,
+  target: Pick<SessionHistoryMessage, 'msgId' | 'lineUuid'>,
+  whole = true,
+): string | undefined {
+  const line = target.lineUuid ?? target.msgId;
+  if (!line) return undefined;
+  const first = messages.findIndex((m) => (m.lineUuid ?? m.msgId) === line);
+  if (first < 0) return undefined;
+  for (let i = first - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.msgId && !m.queued) return m.msgId;
+  }
+  return whole ? REWIND_KEEPS_NO_ROW : undefined;
 }
 
 /** The CLI's own message uuids are v4 UUIDs. Walnut's parser also mints SYNTHETIC
@@ -243,6 +297,8 @@ function labelOf(message: SessionHistoryMessage | undefined): string | undefined
 interface ResolvedTarget {
   record: import('../types.js').SessionRecord;
   messages: SessionHistoryMessage[];
+  /** `messages` are a window of a long history, not all of it. */
+  windowed: boolean;
   index: number;
   target: SessionHistoryMessage;
   /** The uuid handed to `--resume-session-at`: the chain message just BEFORE the
@@ -405,7 +461,7 @@ async function resolveRewindTarget(sessionId: string, messageUuid: string): Prom
     throw new SessionControlError('Session has no working directory — cannot rewind', 400);
   }
 
-  const { messages } = await readProviderSessionHistory(sessionId, record, record.host);
+  const { messages, windowed } = await readProviderSessionHistory(sessionId, record, record.host);
   const index = messages.findIndex((m) => m.msgId === messageUuid);
   if (index < 0) {
     throw new SessionControlError('That message is not part of this session\'s transcript', 404);
@@ -457,7 +513,7 @@ async function resolveRewindTarget(sessionId: string, messageUuid: string): Prom
   }
   if (!resumeAnchorUuid) throw new SessionControlError(NO_ANCHOR, 409);
 
-  return { record, messages, index, target, resumeAnchorUuid };
+  return { record, messages, windowed: windowed === true, index, target, resumeAnchorUuid };
 }
 
 /** Live CLI handle, or null when nothing is attached/attachable. */
@@ -552,7 +608,7 @@ async function rewindNow(
   input: RewindInput,
   source: string,
 ): Promise<RewindResult> {
-  const { record, messages, index, target, resumeAnchorUuid } = await resolveRewindTarget(
+  const { record, messages, windowed, index, target, resumeAnchorUuid } = await resolveRewindTarget(
     sessionId, input.messageUuid,
   );
   const droppedMessages = Math.max(0, messages.length - index);
@@ -623,16 +679,20 @@ async function rewindNow(
     rewoundTaskId = sibling.id;
   }
   const { createSessionRecord } = await import('../session-tracker.js');
+  // Where the copy's inherited history ends, as a row of the history it was read with.
+  const rewoundAtRowId = lastRowKeptByRewind(messages, target, !windowed);
   try {
     await createSessionRecord(rewoundId, rewoundTaskId, record.project ?? '', record.cwd, {
       title,
       ...(record.mode && record.mode !== 'default' ? { mode: record.mode } : {}),
       ...(record.host ? { host: record.host } : {}),
       forkedFromSessionId: sessionId,
-      // The ANCHOR, not the target: the history route cuts the inherited
-      // ancestor transcript at this uuid inclusive, which is exactly "everything
-      // up to just before the rewound message".
+      // The ANCHOR, not the target: the line the copy's CLI resumes at. The
+      // history route cuts the inherited ancestor rows at the row that holds it
+      // (rewoundAtRowId), inclusive, which is exactly "everything up to just
+      // before the rewound message".
       rewoundAtMessageUuid: resumeAnchorUuid,
+      ...(rewoundAtRowId ? { rewoundAtRowId } : {}),
       ...(record.cliModel ? { cliModel: record.cliModel } : {}),
       ...(record.effort ? { effort: record.effort } : {}),
       ...(record.subagentModel ? { subagentModel: record.subagentModel } : {}),
@@ -670,6 +730,7 @@ async function rewindNow(
     ...(record.lane ? { lane: record.lane } : {}),
     forkedFromSessionId: sessionId,
     resumeSessionAtMessageUuid: resumeAnchorUuid,
+    ...(rewoundAtRowId ? { rewoundAtRowId } : {}),
   }, ['session-runner'], { source });
   // The copy keeps his words up to the message it went back to, and that one as he sends it now.
   if (rewoundTaskId) {

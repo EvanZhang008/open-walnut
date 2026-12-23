@@ -2526,6 +2526,8 @@ export async function createSessionRecord(
     forkedFromSessionId?: string;
     /** Rewind bookkeeping: the parent message uuid this session resumed at. */
     rewoundAtMessageUuid?: string;
+    /** With it: the parent's history row this session's inherited history ends at (types.ts). */
+    rewoundAtRowId?: string;
     cliModel?: string;
     effort?: import('./types.js').SessionEffort;
     /** The model every Agent-tool subagent runs on (the engine split's `subagent_model`). */
@@ -2600,6 +2602,7 @@ export async function createSessionRecord(
         if (extra?.fromPlanSessionId && existing.fromPlanSessionId !== extra.fromPlanSessionId) materialChange = true;
         if (extra?.forkedFromSessionId && existing.forkedFromSessionId !== extra.forkedFromSessionId) materialChange = true;
         if (extra?.rewoundAtMessageUuid && existing.rewoundAtMessageUuid !== extra.rewoundAtMessageUuid) materialChange = true;
+        if (extra?.rewoundAtRowId && existing.rewoundAtRowId !== extra.rewoundAtRowId) materialChange = true;
         if (extra?.cliModel && existing.cliModel !== extra.cliModel) materialChange = true;
         if (extra?.effort && existing.effort !== extra.effort) materialChange = true;
         if (extra?.subagentModel && existing.subagentModel !== extra.subagentModel) materialChange = true;
@@ -2662,6 +2665,7 @@ export async function createSessionRecord(
         if (extra?.fromPlanSessionId) existing.fromPlanSessionId = extra.fromPlanSessionId;
         if (extra?.forkedFromSessionId) existing.forkedFromSessionId = extra.forkedFromSessionId;
         if (extra?.rewoundAtMessageUuid) existing.rewoundAtMessageUuid = extra.rewoundAtMessageUuid;
+        if (extra?.rewoundAtRowId) existing.rewoundAtRowId = extra.rewoundAtRowId;
         if (extra?.cliModel) existing.cliModel = extra.cliModel;
         if (extra?.effort) existing.effort = extra.effort;
         if (extra?.subagentModel) existing.subagentModel = extra.subagentModel;
@@ -2708,6 +2712,7 @@ export async function createSessionRecord(
         ...(extra?.fromPlanSessionId ? { fromPlanSessionId: extra.fromPlanSessionId } : {}),
         ...(extra?.forkedFromSessionId ? { forkedFromSessionId: extra.forkedFromSessionId } : {}),
         ...(extra?.rewoundAtMessageUuid ? { rewoundAtMessageUuid: extra.rewoundAtMessageUuid } : {}),
+        ...(extra?.rewoundAtRowId ? { rewoundAtRowId: extra.rewoundAtRowId } : {}),
         ...(extra?.cliModel ? { cliModel: extra.cliModel } : {}),
         ...(extra?.modeChosen ? { modeChosen: true } : {}),
         ...(extra?.effort ? { effort: extra.effort } : {}),

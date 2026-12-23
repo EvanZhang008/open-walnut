@@ -2036,6 +2036,8 @@ export class ClaudeCodeSession {
    *  the row this object persists, so the server that runs the copy says where its ancestors'
    *  history ends (sessions/fork-prefix.ts), a host that runs and judges it included. */
   rewoundAtMessageUuid?: string
+  /** With it: the parent's history row that history ends at (SessionRecord.rewoundAtRowId). */
+  rewoundAtRowId?: string
   /** A transfer's attempt id: announced once, after the first init's whole
    *  persist/rename/migrate chain (TRANSFER_FORK_INIT), then cleared. */
   transferAttemptId?: string
@@ -13872,6 +13874,7 @@ export class ClaudeCodeSession {
         fromPlanSessionId: this.fromPlanSessionId,
         forkedFromSessionId: this.forkedFromSessionId,
         rewoundAtMessageUuid: this.rewoundAtMessageUuid,
+        rewoundAtRowId: this.rewoundAtRowId,
         cliModel: this._cliModel,
         effort: this._effort,
         subagentModel: this._subagentModel,
@@ -16837,6 +16840,8 @@ export class SessionRunner {
      *  only up to this message uuid. Rides the fork spawn as
      *  `--resume-session-at`; ignored without forkedFromSessionId. */
     resumeSessionAtMessageUuid?: string
+    /** With it: the parent's history row the copy's inherited history ends at. */
+    rewoundAtRowId?: string
     /** The human's own words, when `message` carries a Walnut-built prefix in
      *  front of them (an ACP ask's persona, the attached-image context block).
      *  Every NAME derives from this and never from `message`: a title reading
@@ -16973,7 +16978,10 @@ export class SessionRunner {
     session._testDaemonUrl = this._testDaemonUrl
     if (data.fromPlanSessionId) session.fromPlanSessionId = data.fromPlanSessionId
     if (data.forkedFromSessionId) session.forkedFromSessionId = data.forkedFromSessionId
-    if (data.forkedFromSessionId && data.resumeSessionAtMessageUuid) session.rewoundAtMessageUuid = data.resumeSessionAtMessageUuid
+    if (data.forkedFromSessionId && data.resumeSessionAtMessageUuid) {
+      session.rewoundAtMessageUuid = data.resumeSessionAtMessageUuid
+      if (data.rewoundAtRowId) session.rewoundAtRowId = data.rewoundAtRowId
+    }
     if (data.transferAttemptId) session.transferAttemptId = data.transferAttemptId
     this.sessions.set(mapKey, session)
 

@@ -63,12 +63,12 @@ export async function readForkPrefix(record: SessionRecord, sessionId: string): 
   // A rewound session IS a fork, so its parent's FULL transcript came in above, including the
   // turns the human rewound away (the parent's JSONL is never edited). Cut them here.
   if (record.rewoundAtMessageUuid) {
-    const { cutAncestorHistoryAtRewindPoint } = await import('./session-rewind.js')
-    const cut = cutAncestorHistoryAtRewindPoint(messages, record.rewoundAtMessageUuid)
+    const { cutAncestorHistoryAtRewindPoint, rewindCutRowOf } = await import('./session-rewind.js')
+    const cut = cutAncestorHistoryAtRewindPoint(messages, rewindCutRowOf(record))
     messages = cut.messages
     if (!cut.found) {
       log.session.warn('rewind: rewind point not found in the ancestor transcript — history may show rewound turns', {
-        sessionId, rewoundAt: record.rewoundAtMessageUuid, ancestorMessages: messages.length,
+        sessionId, rewoundAt: record.rewoundAtMessageUuid, row: record.rewoundAtRowId, ancestorMessages: messages.length,
       })
     } else if (cut.dropped > 0) {
       log.session.debug('rewind: trimmed ancestor transcript at the rewind point', {

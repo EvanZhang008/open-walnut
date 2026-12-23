@@ -307,8 +307,8 @@ async function readAncestors(
     const fetched = await Promise.all(chain.reverse().map((r) => deps.readHistory(r.claudeSessionId, r, r.host)))
     let rows = fetched.flatMap((f) => f.messages)
     if (record.rewoundAtMessageUuid) {
-      const { cutAncestorHistoryAtRewindPoint } = await import('./session-rewind.js')
-      rows = cutAncestorHistoryAtRewindPoint(rows, record.rewoundAtMessageUuid).messages
+      const { cutAncestorHistoryAtRewindPoint, rewindCutRowOf } = await import('./session-rewind.js')
+      rows = cutAncestorHistoryAtRewindPoint(rows, rewindCutRowOf(record)).messages
     }
     return { rows, partial: fetched.some((f) => f.windowed) }
   } catch (err) {

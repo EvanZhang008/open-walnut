@@ -150,6 +150,8 @@ export interface SessionStartEvent {
    * transcript, never appended under the turns it discarded.
    */
   resumeSessionAtMessageUuid?: string;
+  /** With it: the parent's history row the copy's inherited history ends at (SessionRecord.rewoundAtRowId). */
+  rewoundAtRowId?: string;
   /**
    * TRANSFER (the native fork of the retired new-task transfer; no caller sets it now): resume from this absolute transcript file
    * (`--resume <file> --fork-session`) instead of the parent's id. Only honored
