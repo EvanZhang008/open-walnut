@@ -105,8 +105,8 @@ describe('every reader of a live reply is placed for a sent-back reply (guard)',
     expect(read('web/src/cache/session-cache.ts')).toMatch(/onSessionEvent\('session:reply-sent-back', noteSentBack\)/)
     expect(read('src/web/routes/quick-main-follow.ts')).toMatch(/case EventNames\.SESSION_REPLY_SENT_BACK/)
     // Both holds of the Stop route (the first and the `again` one) take the reply out.
-    // Each takes only the reply the Stop call was about (read before its checks ran).
-    expect(read('src/web/routes/api-v1.ts').match(/if \(language && sid\) await sendReplyBackLive\(sid, candidate\)/g)).toHaveLength(2)
+    // Each takes only the reply the Stop call was about (read before its checks ran), and never one a chat drew (`kept`).
+    expect(read('src/web/routes/api-v1.ts').match(/if \(language && !language\.kept && sid\) await sendReplyBackLive\(sid, candidate\?\.msgId\)/g)).toHaveLength(2)
     expect(read('src/web/routes/api-v1.ts')).toContain('const candidate = await heldReplyCandidate(sid)')
     // The views that cannot take a word back hold the reply and drop it when it is sent back.
     for (const f of ['src/web/session-event-sse.ts', 'src/web/routes/lane-turn-sse.ts', 'src/web/routes/chat.ts', 'src/web/routes/quick-main-follow.ts', 'web/src/voice/voice-answer.ts']) {

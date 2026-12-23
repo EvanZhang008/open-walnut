@@ -14,7 +14,7 @@ import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
 import { HOOK_SHELLS, asSh } from '../helpers/hook-shells.js'
 import { READBACK_GUARD_COMMAND, READBACK_CHECK_COMMAND, READBACK_PRE_COMMAND, READBACK_PROMPT_COMMAND, HELD_NOTE, QUIET_NOTE, readbackGuardHooks } from '../../src/providers/readback-guard-hook.js'
-import { HIDDEN_FROM_CHAT_MARK, hiddenFromChat, sentBackForReadback, sentBackReply } from '../../src/lib/hidden-from-chat.js'
+import { HIDDEN_FROM_CHAT_MARK, heldForReadback, hiddenFromChat, sentBackReply } from '../../src/lib/hidden-from-chat.js'
 
 export const SHELLS = HOOK_SHELLS
 /** Every session's state folder is under it; a test file removes it when it ends (`afterAll(removeReadbackRoot)`). */
@@ -104,21 +104,18 @@ export function session(shell = SHELLS[0], opts: { warm?: boolean; name?: string
 /** The line Claude Code writes into the session when a Stop hook holds a reply (read from the CLI's own stream). */
 export const feedback = (reason: string | undefined) => `Stop hook feedback:\n${reason ?? ''}`
 export function heldIsHidden(reason: string | undefined): void {
-  // (The hold of one more update before the looking is done opens with the shorter note: its answer is less, or nothing.)
+  // (The hold of one more update before the looking is done opens with the shorter note: nothing more is asked for.)
   const note = [HELD_NOTE, QUIET_NOTE].find((x) => reason?.startsWith(x))
   expect(note, reason).toBeDefined()
   expect(reason?.slice(note!.length), reason).toMatch(/^Walnut readback: /)
-  expect(hiddenFromChat(feedback(reason)) && sentBackForReadback(feedback(reason)) && sentBackReply(feedback(reason)), reason).toBe(true)
+  expect(hiddenFromChat(feedback(reason)) && heldForReadback(feedback(reason)), reason).toBe(true)
+  // The reply stays in the chat, and the note never asks for it again (2026-12-23).
+  expect(sentBackReply(feedback(reason), new Date().toISOString()), reason).toBe(false)
+  expect(reason!.slice(note!.length), reason).not.toMatch(/write (it|your reply|that one) again|again, whole|does not see|never saw|is not shown/i)
 }
 
-/**
- * The cause hold lets this reply go. As the held reply is shown in no chat (2026-12-14), a reply less than half as
- * long as it is first asked, once, to be whole; then it goes as it is.
- */
+/** The cause hold lets this reply go, however short it is: the reply before it stays in the chat. */
 export function settles(s: { stop: (text: string, opts?: { active?: boolean }) => { reason?: string } | null }, text: string): void {
-  const r = s.stop(text, { active: true })
-  if (!r) return
-  expect(r.reason, text).toMatch(/less than half as long as the reply held before it/)
   expect(s.stop(text, { active: true }), text).toBeNull()
 }
 

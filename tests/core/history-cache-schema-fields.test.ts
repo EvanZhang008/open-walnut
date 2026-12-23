@@ -22,7 +22,7 @@ const RECORDED = {
   fields: [
     'role', 'text', 'timestamp', 'systemVariant', 'systemDetail', 'cliError', 'tools', 'thinking', 'hidden',
     'model', 'effort', 'usage', 'msgId', 'walnutMessageId', 'sourceUuid', 'mergedUuids', 'lineUuid', 'unsettled',
-    'queued', 'injected', 'agentOrigin', 'hints', 'rawText', 'about', 'aboutTagged', 'opensTurn', 'sentBack', 'sentBackFor', 'rawTail', 'asides',
+    'queued', 'injected', 'agentOrigin', 'hints', 'rawText', 'about', 'aboutTagged', 'opensTurn', 'afterStop', 'sentBack', 'sentBackFor', 'rawTail', 'asides',
   ],
 }
 

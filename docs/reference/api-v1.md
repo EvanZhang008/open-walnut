@@ -3398,7 +3398,10 @@ directory on that host.
   (additive, 2026-11-19) rides the first row of a turn the CLI began on a line no row shows (a
   background agent's notification): a client starts a turn there, as at a sent user row, so a
   session its background agents wake reads as one short turn per wake-up; an older client
-  ignores it. The history route's rows carry it too. `thread` (additive, 2026-11-20, experiment
+  ignores it. The history route's rows carry it too. `afterStop: true` (additive, 2026-12-23)
+  rides the first row written after a Stop hook's note sent the turn on past the reply it had
+  ended on; on this route it comes with `opensTurn: true`, so an older client too draws that
+  reply as an answer and the added words below it. `thread` (additive, 2026-11-20, experiment
   `reply_thread_line`) rides a user text row the person sent into a chat that keeps Threads, and
   the assistant text row that answers it: `{ id, title?, node?, closed?, gone? }`, the thread
   Walnut filed his message under (the one its `threads` hint named, followed through a merge, a

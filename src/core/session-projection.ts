@@ -592,6 +592,10 @@ export interface ProjectedTranscriptMessage {
    *  at a sent user row, so a session its background agents wake reads as one short turn
    *  per wake-up, never one long turn. Absent otherwise. */
   opensTurn?: true
+  /** With `opensTurn` (additive, 2026-12-23): the turn is the one of the reply above, which a Stop
+   *  hook's note sent on. A client draws it as its own turn, so that reply stays the answer it was
+   *  read as; a reader of what answered whom takes both as one turn. Absent otherwise. */
+  afterStop?: true
   /** Any row, only on a read that asked for `ids`: the id of the history message the row is
    *  drawn from, which a reader passes back as `beforeId` to page back from this row's place. */
   msgId?: string
@@ -995,9 +999,12 @@ async function buildSessionTranscriptNow(
   const injected = new InjectedLines(opts?.full ? null : (opts?.live || wantRich ? 'live' : 'tail'))
   // A turn the CLI began on a hidden line (history-parse.ts `opensTurn`) opens on the first row
   // drawn from there on: a row left out here (a notice, a line riding the row before) passes it on.
+  // One that goes on after a Stop hook's note (`afterStop`) is told both ways: a phone from before the
+  // second name draws by the first.
   let opensTurn = false
+  let afterStop = false
   for (const row of tail) {
-    if (row.opensTurn) opensTurn = true
+    if (row.opensTurn || row.afterStop) { opensTurn = true; afterStop = !row.opensTurn }
     // Claude Code's own error reply ("Prompt is too long") is how its turn ended: it stays the
     // turn's last words here, as the CLI wrote it (a notice says it answered nothing: noticeText).
     const m = row.role === 'system' && row.cliError ? { ...row, role: 'assistant' as const } : row
@@ -1134,6 +1141,7 @@ async function buildSessionTranscriptNow(
     }
     if (opensTurn && messages.length > firstRow) {
       messages[firstRow].opensTurn = true
+      if (afterStop) messages[firstRow].afterStop = true
       opensTurn = false
     }
     if (opts?.ids && m.msgId) for (let i = firstRow; i < messages.length; i++) messages[i].msgId = m.msgId

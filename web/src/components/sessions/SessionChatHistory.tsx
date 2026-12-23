@@ -4529,7 +4529,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       if (item.block.type === 'text' && !item.block.parentToolUseId && !groupedByIndex.has(item.index)) {
         const text = streamReplyText(item.block.content);
         if (!text.trim()) return 'silent';
-        return isNarration(text) ? 'words' : 'other';
+        // A reply the turn had ended on is an answer he has read, however short (`stays`).
+        return isNarration(text) && !item.block.stays ? 'words' : 'other';
       }
     }
     return 'other';
@@ -6251,6 +6252,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   /** A question's own row in Conversation Mode: it carries the question's label. */
   const isLabelledRow = (part: HistoryPart) => convMode && part.kind === 'msg' && part.m.role === 'user'
     && (rowThreadInfo(part.m.msgId ?? part.m.walnutMessageId)?.depth ?? 0) >= 1;
+  // The replies the live turn had ended on once (`stays`): their saved rows are answers too, whatever the
+  // stream goes on with.
+  const stays = new Set(blocks.flatMap((b) => (b.type === 'text' && b.stays && b.msgId ? [b.msgId] : [])));
   const place = (item: Item) => {
     const g = headOf(item.part).globalIndex;
     const t = turnOfIndex.get(g);
@@ -6259,7 +6263,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       role: rowRoleOf(item),
       opening: isOpeningPart(item.part),
       labelled: isLabelledRow(item.part),
-      narration: isWordsPart(item.part) && isNarration((item.part as Extract<HistoryPart, { kind: 'msg' }>).m.text ?? ''),
+      narration: isWordsPart(item.part) && !stays.has(rowsOf(item.part)[0]?.msgId?.split('~')[0] ?? '') && isNarration((item.part as Extract<HistoryPart, { kind: 'msg' }>).m.text ?? ''),
       forcedOpen: !!t && (askedTurns.has(t) || answerGoesOn(t)),
       personAt: t ? personAt.get(t) : undefined,
       // Only the turn running now has words on the way; a finished turn's last words show.

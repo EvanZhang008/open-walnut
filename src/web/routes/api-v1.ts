@@ -3897,8 +3897,8 @@ apiV1Router.get('/me/open', async (req: Request, res: Response, next: NextFuncti
       // other check holds a turn twice; `again` in
       // the answer tells the hook this server knew the field.
       if (req.query.again === 'true') {
-        const language = await replyLanguageAtStop(sid, req.query.reply_lang, { again: true })
-        if (language && sid) await sendReplyBackLive(sid, candidate)
+        const language = await replyLanguageAtStop(sid, req.query.reply_lang, { again: true, live: candidate?.text })
+        if (language && !language.kept && sid) await sendReplyBackLive(sid, candidate?.msgId)
         res.json({ stop: language ? { reason: language.reason, again: true } : null })
         return
       }
@@ -3914,10 +3914,10 @@ apiV1Router.get('/me/open', async (req: Request, res: Response, next: NextFuncti
         // Never asked of a session that writes card lines: its lines are its summaries.
         summaries: () => staleSummariesAtStop(sid),
         cards: () => cardLinesAtStop(sid, req.query.last_lines),
-        language: () => replyLanguageAtStop(sid, req.query.reply_lang),
+        language: () => replyLanguageAtStop(sid, req.query.reply_lang, { live: candidate?.text }),
         ack: () => ackOnPersonAtStop(sid),
       }, STOP_CHECKS_MS)
-      if (language && sid) await sendReplyBackLive(sid, candidate)
+      if (language && !language.kept && sid) await sendReplyBackLive(sid, candidate?.msgId)
       // The hidden note goes first: its mark keeps the whole line out of every chat.
       const reason = [language?.reason, ack?.reason, requests?.reason, asks?.reason, owed?.reason, summaries?.reason, cards?.reason].filter(Boolean).join('\n\n')
       const threads = [...(summaries?.threads ?? []), ...(cards?.reason ? cards.threads : [])]

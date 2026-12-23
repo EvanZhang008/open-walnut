@@ -13,7 +13,7 @@ import type { SessionHistoryMessage } from './session-history.js';
 /** How far past a window's end its parse may read for a note: a note and a rewrite's first line. */
 export const SENT_BACK_LOOKAHEAD_BYTES = 256 * 1024;
 
-type Line = { type?: string; message?: { id?: string; role?: string; content?: unknown } };
+type Line = { type?: string; timestamp?: unknown; message?: { id?: string; role?: string; content?: unknown } };
 
 function parse(line: string): Line | null {
   try { return JSON.parse(line) as Line; } catch { return null; }
@@ -59,7 +59,7 @@ export function sentBackLookahead(ahead: string | readonly string[]): { lines: s
     if (o.type === 'user') {
       // The rewrite may call a tool before its words: its results are user lines of tool_result blocks.
       if (note && toolResultsOnly(o.message?.content)) continue;
-      if (note || !sentBackReply(o.message?.content)) return null;
+      if (note || !sentBackReply(o.message?.content, o.timestamp)) return null;
       note = true;
       continue;
     }

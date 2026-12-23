@@ -75,11 +75,10 @@ function release(key: string, sid: string, next = false): void {
 }
 
 /**
- * A turn-end check sent the replies `ids` back: the words of them this stream still holds are dropped
- * and late ones stay out. Words of the reply the phone already drew (a reply in his language, held for a
- * cause nothing read backs: providers/readback-guard-hook.ts) go out once more in a `reply-sent-back`
- * frame, and the app takes them out of its live turn; an app older than the frame ignores it and shows
- * them until the turn ends and it reads the history, which leaves that reply out. Once per reply.
+ * The reply-language check sent the replies `ids` back: the words of them this stream still holds are dropped
+ * and late ones stay out. It never takes back a reply that was shown (sessions/reply-sent-back.ts), so words
+ * the phone already drew are at most an edge the two reads of one reply disagree on: they go out once more in
+ * a `reply-sent-back` frame, and the app takes them out of its live turn. Once per reply.
  * The words are the reply as this stream gave it, its beginning in an attach snapshot included
  * (withoutHeldWords reads it); with no phone attached nothing reads them and no frame is owed.
  */
@@ -116,12 +115,6 @@ export async function emitSessionEventSse(sid: string, name: string, d: Record<s
     }
     case 'session:reply-sent-back': {
       takeBack(key, sid, Array.isArray(d.msgIds) ? d.msgIds : [])
-      return
-    }
-    case 'session:reply-held': {
-      // The readback check's hold, where it comes as the session said it (a replica's stream of a host's
-      // session): words of that reply still held, and late ones, stay out.
-      if (typeof d.msgId === 'string' && d.msgId) takeBack(key, sid, [d.msgId])
       return
     }
     case 'session:thinking-delta': {

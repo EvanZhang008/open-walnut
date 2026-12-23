@@ -28,7 +28,7 @@ import {
   findToolCall,
   backfillToolResult,
   appendSystemBlock,
-  appendUserLineBlock,
+  appendUserLineBlock, markReplyStays,
   appendPermissionBlock,
   resolvePermissionBlock,
   flushMainTextBuffer,
@@ -480,6 +480,15 @@ function registerGlobalListeners(): void {
     const state = settledState(sid);
     interruptText(state);
     state.blocks = appendUserLineBlock(state.blocks, uuid, rowIds);
+  });
+
+  // ── reply-held (a Stop hook's note sent the turn on past this reply: it stays an answer) ──
+  onSessionEvent('session:reply-held', (data: unknown) => {
+    const { sessionId: sid, msgId } = data as { sessionId: string; msgId: string };
+    if (!sid || !msgId || !trackedSessions.has(sid)) return;
+    const state = settledState(sid);
+    interruptText(state);
+    state.blocks = markReplyStays(state.blocks, msgId);
   });
 
   // ── system-event ──

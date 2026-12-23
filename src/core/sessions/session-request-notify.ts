@@ -26,7 +26,7 @@ import { isContextFullText } from './context-full.js';
 import { buildWalnutMessage, escapeBody, isWalnutFrame, parseWalnutMessage } from '../peers/walnut-message-tag.js';
 import type { EnvelopeHandedOn } from '../peers/envelope-kit.js';
 import { clause } from '../../utils/format.js';
-import { opensTurnRow, saidRow, turnEndTranscript } from './turn-end-transcript.js';
+import { opensTurnRow, saidAtEnd, saidRow, turnEndTranscript } from './turn-end-transcript.js';
 import {
   stillReached,
   buildRequestNotification,
@@ -169,7 +169,7 @@ function lastWordsOfTurn(
     });
   if (lastSaid >= 0) {
     // '' when its last message was only the no-action line.
-    const words = noticeWordsOf(turn[lastSaid].text) ?? { text: '' };
+    const words = noticeWordsOf(saidAtEnd(turn).join('\n\n')) ?? { text: '' };
     return actions.length ? { ...words, actions } : words;
   }
   if (actions.length) return { text: '', actions };

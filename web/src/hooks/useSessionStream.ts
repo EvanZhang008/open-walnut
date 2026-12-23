@@ -27,7 +27,7 @@ import {
   backfillToolResult,
   findToolCall,
   appendSystemBlock,
-  appendUserLineBlock,
+  appendUserLineBlock, markReplyStays,
   appendPermissionBlock,
   resolvePermissionBlock,
   isPendingPermissionBlock,
@@ -872,6 +872,14 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
     interruptPendingText();
     flushPendingThinking();
     setBlocks((prev) => appendUserLineBlock(prev, uuid, rowIds));
+  });
+
+  // A Stop hook's note sent the turn on past the reply it had ended on: that reply stays an answer.
+  useEvent('session:reply-held', (data) => {
+    const { sessionId: sid, msgId } = data as { sessionId: string; msgId: string };
+    if (!sessionId || sid !== sessionId || pageRests() || !msgId) return;
+    interruptPendingText();
+    setBlocks((prev) => markReplyStays(prev, msgId));
   });
 
   // Handle permission request events (control_request from Claude Code)

@@ -14,12 +14,14 @@ import { describe, expect, it } from 'vitest'
 import * as hidden from '../../src/lib/hidden-from-chat.js'
 import { SENT_BACK_WORDS, sentBackKind, sentBackReply, type SentBackKind } from '../../src/lib/hidden-from-chat.js'
 import { replyLanguageStopReason } from '../../src/core/sessions/reply-language-stop.js'
-import { HELD_NOTE, QUIET_NOTE } from '../../src/providers/readback-guard-hook.js'
 import { parseSessionMessages } from '../../src/core/session-history.js'
 import { sentBackAbout, sentBackAfter } from '../../web/src/components/sessions/hidden-line-words.js'
 
 const ROOT = path.resolve(__dirname, '../..')
 const stop = (reason: string) => `Stop hook feedback:\n${reason}`
+
+/** When these notes were written. */
+const AT = '2026-12-16T19:00:02.000Z'
 
 /** Every note each kind's check writes, as Claude Code files it. */
 const NOTES: Record<SentBackKind, string[]> = {
@@ -30,7 +32,8 @@ const NOTES: Record<SentBackKind, string[]> = {
     `${hidden.HIDDEN_FROM_CHAT_MARK} Your reply ${hidden.SENT_BACK_FOR_THREAD_LIST}, lines of thread ids and states. Write the reply again whole.`,
     `${hidden.HIDDEN_FROM_CHAT_MARK} Your reply ${hidden.SENT_BACK_FOR_THREAD_LIST}: that list is only thread ids and states.`,
   ],
-  readback: [`${HELD_NOTE}Walnut readback: Your reply gives a cause ("because of a lease timeout"), and nothing was read.`, `${QUIET_NOTE}Walnut readback: one more update before the looking is done.`],
+  // The words of the readback check's note until 2026-12-23: it takes no reply out any more (shown-reply-stays-guard.test.ts).
+  readback: [`${hidden.HIDDEN_FROM_CHAT_MARK} The reply you just wrote ${hidden.SENT_BACK_FOR_READBACK}, so the user does not see it: they read only the reply you write next. Walnut readback: Your reply gives a cause ("because of a lease timeout"), and nothing was read.`],
 }
 
 function walk(dir: string, out: string[] = []): string[] {
@@ -58,15 +61,15 @@ describe('every kind of sent-back note is named (guard)', () => {
 
   it.each(Object.keys(NOTES) as SentBackKind[])('the %s check\'s notes read as that kind, and send the reply back', (kind) => {
     for (const note of NOTES[kind]) {
-      expect(sentBackKind(stop(note))).toBe(kind)
-      expect(sentBackKind([{ type: 'text', text: stop(note) }])).toBe(kind)
-      expect(sentBackReply(stop(note))).toBe(true)
+      expect(sentBackKind(stop(note), AT)).toBe(kind)
+      expect(sentBackKind([{ type: 'text', text: stop(note) }], AT)).toBe(kind)
+      expect(sentBackReply(stop(note), AT)).toBe(true)
     }
   })
 
   it('a note without the mark, or another hook\'s reason, is no kind', () => {
-    expect(sentBackKind(stop(`The reply you just wrote ${SENT_BACK_WORDS.readback}.`))).toBeNull()
-    expect(sentBackKind(stop('Walnut: you hold a request.'))).toBeNull()
+    expect(sentBackKind(stop(`The reply you just wrote ${SENT_BACK_WORDS.readback}.`), AT)).toBeNull()
+    expect(sentBackKind(stop('Walnut: you hold a request.'), AT)).toBeNull()
   })
 
   it.each(Object.keys(NOTES) as SentBackKind[])('the %s fold has its own words; only the language one speaks of language', (kind) => {

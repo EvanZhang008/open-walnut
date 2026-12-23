@@ -69,8 +69,10 @@ export const PRESENT_STATE_EN = ['still', 'yet', 'currently', 'at the moment', '
 export const PRESENT_STATE_ZH = ['\u8fd8\u662f ?[0-9]', '\u8fd8\u662f\u6ca1', '\u8fd8\u662f\u5728', '\u8fd8\u662f\u4e0d', '\u8fd8\u5728', '\u8fd8\u6ca1', '\u8fd8\u672a', '\u4ecd', '\u76ee\u524d', '\u73b0\u5728', '\u5f53\u524d', '\u6682\u65f6', '\u81f3\u4eca', '\u5c1a\u672a', '\u4f9d\u7136', '\u4f9d\u65e7'] as const
 export const PRESENT_STATE = `((^|[^a-z])(${PRESENT_STATE_EN.join('|')})([^a-z]|$)|${PRESENT_STATE_ZH.join('|')})`
 
-/** What the hold asks for; the site's own words follow it ("answer from what you read"). */
+/** What the hold asks for; the site's own words follow it ("write below your reply what you read"). */
 export const OLD_REPORT_ASK = 'What it reported then may no longer hold: ask that task to read it again now (task_send, then wait for its answer), or read the source yourself (the log, the service\'s own state), and'
 
 /** And what to tell the reader meanwhile. */
+export const OLD_REPORT_BELOW = 'Until then write below your reply only that it is not known yet whether that still holds, and who is reading it.'
+/** The same for a refused message, which nobody has read. */
 export const OLD_REPORT_UNTIL = 'Until then say of it only that it is not known yet and who is reading it, and write the rest of your reply again as it was.'

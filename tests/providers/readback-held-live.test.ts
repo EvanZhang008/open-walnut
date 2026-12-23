@@ -1,13 +1,12 @@
 /**
- * A reply the readback check holds leaves the live chat when its note comes down the session's stream.
+ * The session names the reply the readback check sent its turn on past.
  *
  * The check is a hook on the session's own host: it calls no server, so the first the Walnut server hears
  * of a hold is the line Claude Code writes after the held reply (a synthetic user line, "Stop hook
- * feedback:" and the reason). The session says `session:reply-held` then, naming the reply, and the server
- * takes it out of its stream buffer and every open chat (tests/e2e/readback-held-live.test.ts).
+ * feedback:" and the reason). The session says `session:reply-held` then, naming the reply; the server logs
+ * the hold, and the reply stays in every chat (tests/e2e/readback-held-live.test.ts).
  * The line shapes are those of a real `claude -p --output-format stream-json` run with a holding Stop hook
- * (CLI 2.1.322, a made-up one-word prompt). 2026-12-14, Walnut VP for the user: the held first draft stayed
- * in his chat and he read it before the rewrite.
+ * (CLI 2.1.322, a made-up one-word prompt).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -20,6 +19,7 @@ import { bus, EventNames } from '../../src/core/event-bus.js'
 import { WALNUT_HOME, SESSION_STREAMS_DIR } from '../../src/constants.js'
 import { HELD_NOTE, QUIET_NOTE } from '../../src/providers/readback-guard-hook.js'
 import { replyLanguageStopReason } from '../../src/core/sessions/reply-language-stop.js'
+import { HIDDEN_FROM_CHAT_MARK, SENT_BACK_FOR_READBACK } from '../../src/lib/hidden-from-chat.js'
 import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const SID = '94876682-adb2-4c98-88aa-6e42d497901b'
@@ -98,14 +98,23 @@ describe('a session says which reply the readback check held', () => {
     expect(held).toEqual([{ sessionId: SID, msgId: MSG, heldFor: 'one more update before the looking is done' }])
   })
 
-  it('another hook\'s hold, a note with no hold of the check, and a line that is not the CLI\'s own say nothing', () => {
+  // A session started before 2026-12-23 still asks for the whole reply: its thread cards take that one alone.
+  it('says when the note asked for the whole reply again', () => {
+    const { session, held } = start('task-held-5')
+    reply(session, MSG, 'The gate fails because the hinge is rusted.')
+    feed(session, feedback(`${HIDDEN_FROM_CHAT_MARK} The reply you just wrote ${SENT_BACK_FOR_READBACK}, so the user does not see it. Walnut readback: your reply gives a cause.`))
+    expect(held).toEqual([{ sessionId: SID, msgId: MSG, heldFor: 'your reply gives a cause', wholeAgain: true }])
+  })
+
+  it('another Stop hook\'s note names the reply it sent on, with no reason of the check; a rewrite taken back and a message with the same words say nothing', () => {
     const { session, held } = start('task-held-2')
     reply(session, MSG, 'The gate fails because the hinge is rusted.')
     // The reply-language rewrite is taken out where its check runs (the server's Stop route).
     feed(session, feedback(replyLanguageStopReason('Talk to the user in Chinese.')))
-    feed(session, feedback('Walnut: before this turn ends, you hold a request that waits for your reply.'))
     // The same words in a message someone sent (no synthetic flag) are a message.
     feed(session, feedback(`${HELD_NOTE}Walnut readback: your reply gives a cause.`, false))
     expect(held).toEqual([])
+    feed(session, feedback('Walnut: before this turn ends, you hold a request that waits for your reply.'))
+    expect(held).toEqual([{ sessionId: SID, msgId: MSG }])
   })
 })

@@ -27,7 +27,7 @@ import { TOPIC_NEWS_OUTCOME } from './topic-text.js';
 import { sessionTurnLive, TOPIC_TURN_SETTLE_MS, topicWakeQueued } from './topic-turn-live.js';
 
 /** A transcript row as the projection gives it (thread-answers.ts AnswerRow). */
-export interface ReplyRow { role: string; text: string; timestamp: string; kind?: string; textWithoutContext?: string; opensTurn?: true; cliError?: boolean }
+export interface ReplyRow { role: string; text: string; timestamp: string; kind?: string; textWithoutContext?: string; opensTurn?: true; afterStop?: true; cliError?: boolean }
 export type ReadRows = (sessionId: string, since: string) => Promise<ReplyRow[]>;
 
 let rowsOverride: ReadRows | null = null;
@@ -122,10 +122,13 @@ export function replyFromRows(rows: readonly ReplyRow[], since: string, topicId:
   if (before?.kind === 'tool' && before.timestamp >= since) return { text: '', spoke: true, busy: true };
   // The turn's final text: every text row after its last tool call (a tool call starts it over).
   let final: string[] = [];
+  const said: string[] = [];
   let spoke = false;
   for (let i = at + 1; i < rows.length; i++) {
     const r = rows[i];
-    if (isInput(r) || r.opensTurn) {
+    // A Stop hook's note sent the turn on past a reply that stays: what follows adds to it.
+    if (r.afterStop) { said.push(...final); final = []; }
+    else if (isInput(r) || r.opensTurn) {
       const prev = rows[i - 1];
       // After the turn's words: the next turn's input. Before them, or after a tool call: it reached this turn.
       if (spoke && prev.role === 'assistant' && prev.kind !== 'tool') break;
@@ -139,7 +142,7 @@ export function replyFromRows(rows: readonly ReplyRow[], since: string, topicId:
     const words = stripAboutTag(withoutWalnutControl(r.text)).trim();
     if (words) final.push(words);
   }
-  const text = final.join('\n\n');
+  const text = [...said, ...final].join('\n\n');
   return { text: text ? [...text].slice(0, TOPIC_TEXT_MAX).join('') : '', spoke };
 }
 

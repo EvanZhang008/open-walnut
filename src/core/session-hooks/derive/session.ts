@@ -300,6 +300,12 @@ export function deriveSessionHookPoints(
       break;
     }
 
+    case EventNames.SESSION_REPLY_HELD: {
+      // An older hook asked for the whole reply again: the card takes that one, never both (the chat keeps both).
+      if (data.wholeAgain === true) dropSentBack(states.get(sessionId), [data.msgId]);
+      break;
+    }
+
     case EventNames.SESSION_TEXT_DELTA:
     case EventNames.SESSION_TOOL_USE: {
       const state = getOrCreateSessionState(states, sessionId);

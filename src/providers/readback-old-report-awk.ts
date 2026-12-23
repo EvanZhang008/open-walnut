@@ -3,7 +3,7 @@
  * report read by its id was made, and how old a report is in words (src/lib/readback-old-report.ts says what
  * counts). Its functions and its variables go into the hook's one program, as its own text.
  */
-import { OLD_REPORT_HOURS, REPORT_LATEST, REPORT_LIVE, REPORT_ROW, REPORT_ROW_ROLE, REPORT_ROW_TIME, REPORT_TIME_SLACK_SECS, PRESENT_STATE, OLD_REPORT_ASK, OLD_REPORT_UNTIL } from '../lib/readback-old-report.js'
+import { OLD_REPORT_HOURS, REPORT_LATEST, REPORT_LIVE, REPORT_ROW, REPORT_ROW_ROLE, REPORT_ROW_TIME, REPORT_TIME_SLACK_SECS, PRESENT_STATE, OLD_REPORT_ASK, OLD_REPORT_BELOW, OLD_REPORT_UNTIL } from '../lib/readback-old-report.js'
 import { awkString } from './readback-his-rule-awk.js'
 
 const str = awkString
@@ -56,4 +56,5 @@ export const OLD_REPORT_VARS = String.raw`
   ORLIVERE = ${str(REPORT_LIVE)}
   ORASK = ${str(OLD_REPORT_ASK)}
   ORUNTIL = ${str(OLD_REPORT_UNTIL)}
+  ORBELOW = ${str(OLD_REPORT_BELOW)}
 `.trim()

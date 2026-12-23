@@ -55,7 +55,7 @@ import { readUserSettingsEnv, slimChildSettingsArg } from './inline-subagent.js'
 import { isRouterAreaSession, routerAreaProfile, routerLaunchTools } from '../core/router/session-policy.js'
 import { idRefErrorStatus } from '../lib/id-ref.js'
 import { hasCardLine } from '../lib/card-tag.js'
-import { sentBackForReadback, readbackHoldKind } from '../lib/hidden-from-chat.js'
+import { asksWholeAgain, heldForReadback, readbackHoldKind, sentBackKind, stopHookNote } from '../lib/hidden-from-chat.js'
 import { dropSentBackReplies, noteTurnReply } from '../core/session-hooks/derive/session.js'
 import { requestTagOn, requestTagValue, withRequestTagHeaders } from '../core/sessions/request-tag.js'
 import { requestTagProject } from '../core/sessions/request-tag-project.js'
@@ -10166,14 +10166,12 @@ export class ClaudeCodeSession {
 
       case 'user': {
         const msg = event as StreamMessageEvent
-        // A hold of the readback check: its hook runs on the session's own host and calls no server, so
-        // its note in the stream, right after the reply it sent back, is the first this process hears of
-        // it. That reply leaves the live chat now, as every history read leaves it out
-        // (lib/hidden-from-chat.ts sentBackForReadback; the server takes it out: web/server.ts).
-        // A turn whose reply has no message id names none: nothing is taken out (it fails toward showing).
+        // A Stop hook's note (the readback check's runs on the session's own host and calls no server), so
+        // its note in the stream, right after the reply, is the first this process hears of it. The reply
+        // stays in every chat (lib/hidden-from-chat.ts KEPT_AFTER_READBACK); the server logs the hold.
         if ((msg as unknown as { isSynthetic?: unknown }).isSynthetic === true && this.claudeSessionId && this._lastReplyId
-            && !this._isHistoryLine() && sentBackForReadback(msg.message?.content)) {
-          bus.emit(EventNames.SESSION_REPLY_HELD, { sessionId: this.claudeSessionId, msgId: this._lastReplyId, heldFor: readbackHoldKind(msg.message?.content) },
+            && !this._isHistoryLine() && stopHookNote(msg.message?.content) && !sentBackKind(msg.message?.content, new Date().toISOString())) {
+          bus.emit(EventNames.SESSION_REPLY_HELD, { sessionId: this.claudeSessionId, msgId: this._lastReplyId, ...(heldForReadback(msg.message?.content) ? { heldFor: readbackHoldKind(msg.message?.content) } : {}), ...(asksWholeAgain(msg.message?.content) ? { wholeAgain: true as const } : {}) },
             ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
         }
         // Skip synthetic walnut-injected user events (content is a plain string).

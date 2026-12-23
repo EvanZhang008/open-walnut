@@ -1,8 +1,8 @@
 /**
  * Replies the turn-end reply-language check sent back to be written again
- * (src/core/sessions/reply-sent-back.ts), per session, by message id. The reply
- * streamed while it was written; once `session:reply-sent-back` names it, no
- * chat draws it again: the render filter hides its text blocks
+ * (src/core/sessions/reply-sent-back.ts), per session, by message id: replies no
+ * chat drew (heldReplies below keeps one out until it reads in his language). Once
+ * `session:reply-sent-back` names it, no chat draws it: the render filter hides its text blocks
  * (render-filter.ts `sentBackMsgIds`), the rewrite streams as a new message, and
  * the saved history has no row for it (its words sit only in the developer's
  * fold of the rewrite). 2026-12-02, CEO for the user: when the reply is held, he
@@ -71,12 +71,13 @@ export function sentBackBlockIndices(blocks: readonly StreamingBlock[], msgIds: 
 /** Test seam: forget every held reply. */
 export function resetSentBack(): void {
   bySession.clear();
+  verdicts.clear();
   for (const fn of listeners) fn();
 }
 
 /** Whether a history row is a progress line in another language: its message goes on to tool calls, its words miss `script`. */
-function offLanguageStepRow(r: { role: string; text?: string; tools?: readonly unknown[] }, script: Script | null | undefined): boolean {
-  return r.role === 'assistant' && !!r.tools?.length && !!r.text && stepMissesScript(r.text, script);
+function offLanguageStepRow(r: { role: string; msgId?: string; text?: string; tools?: readonly unknown[] }, script: Script | null | undefined): boolean {
+  return r.role === 'assistant' && !!r.tools?.length && !!r.text && !drawn(r.msgId) && stepMissesScript(r.text, script);
 }
 
 /**
@@ -100,15 +101,20 @@ export function withoutSentBackRows<T extends { role: string; msgId?: string; te
 
 /** The last verdicts by message id, so a long reply is not counted again on every increment. */
 const verdicts = new Map<string, { len: number; verdict: LiveVerdict }>();
+const MAX_VERDICTS = 500;
+
+/** The message was drawn here once: it stays drawn, whatever its later words or the step after it read as. */
+const drawn = (msgId: string | undefined): boolean => !!msgId && verdicts.get(msgId)?.verdict === 'show';
 
 function verdictOf(msgId: string | undefined, content: string, script: Script): LiveVerdict {
   const seen = msgId ? verdicts.get(msgId) : undefined;
+  if (seen?.verdict === 'show') return 'show';
   if (seen && seen.verdict !== 'wait' && content.length < judgeAgainAt(seen.len)) return seen.verdict;
   const verdict = liveReplyVerdict(content, script);
   if (msgId) {
     verdicts.delete(msgId);
     verdicts.set(msgId, { len: content.length, verdict });
-    while (verdicts.size > MAX_IDS) verdicts.delete(verdicts.keys().next().value as string);
+    while (verdicts.size > MAX_VERDICTS) verdicts.delete(verdicts.keys().next().value as string);
   }
   return verdict;
 }
@@ -162,7 +168,7 @@ export function heldReplies(blocks: readonly StreamingBlock[], isStreaming: bool
         ? isStreaming && verdictOf(b.msgId, b.content, script) !== 'show'
         // A progress line (a tool follows it) in another language: never drawn (stepMissesScript).
         : (step === 'tool_call' || step === 'permission')
-          ? stepMisses(b.msgId, b.content, script)
+          ? !drawn(b.msgId) && stepMisses(b.msgId, b.content, script)
           : next!.type === 'text' && next!.msgId !== b.msgId && verdictOf(b.msgId, b.content, script) === 'hold';
       if (held) out.unshift({ index: main[k]!, ...(b.msgId ? { msgId: b.msgId } : {}) });
     }

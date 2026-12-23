@@ -900,15 +900,17 @@ export interface SessionReplySentBackEvent {
 }
 
 /**
- * The readback check held the reply a turn ended on (providers/readback-guard-hook.ts): its note came down
- * the session's stream right after that reply. The server takes the reply out of the live chat
- * (core/sessions/reply-sent-back.ts). `msgId`: the held reply's message.
+ * A Stop hook (the readback check's, providers/readback-guard-hook.ts, or any other) sent the turn on past the
+ * reply it had ended on: its note came down the session's stream right after that reply. The reply stays in every chat; the server logs
+ * the hold. `msgId`: the held reply's message.
  */
 export interface SessionReplyHeldEvent {
   sessionId: string;
   msgId: string;
-  /** What the hold was for, as its note says it (lib/hidden-from-chat.ts readbackHoldKind): the log's label. */
+  /** The readback check's only: what the hold was for, as its note says it (lib/hidden-from-chat.ts readbackHoldKind): the log's label. */
   heldFor?: string;
+  /** The note asked for the whole reply again (a hook from before 2026-12-23): the turn's cards take the rewrite alone. */
+  wholeAgain?: true;
 }
 
 /** The turn-complete self-report wrote a new recap tip (overview and/or recap)

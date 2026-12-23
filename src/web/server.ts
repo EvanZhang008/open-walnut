@@ -6616,14 +6616,14 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         sendStreamEvent(sessionId, event.name, event.data)
       }
     } else if (event.name === 'session:reply-held') {
-      // The readback check held the reply the turn ended on (its note came down the session's stream):
-      // it leaves the buffer and every open chat, as a reply sent back for its language does.
+      // A Stop hook's note sent the turn on past the reply it ended on. The person has read that reply: it
+      // stays, and what the session writes next comes below it (2026-12-23; sessions/reply-sent-back.ts).
       const { sessionId, msgId, heldFor } = eventData<'session:reply-held'>(event)
       if (sessionId && msgId) {
-        // The log's record of each hold, by what it was for: how a kind of hold is counted and read back.
-        log.session.info('readback: a reply was held at its turn end', { sessionId, msgId, heldFor: heldFor ?? '' })
-        const { takeHeldReplyLive } = await import('../core/sessions/reply-sent-back.js')
-        await takeHeldReplyLive(sessionId, msgId)
+        sessionStreamBuffer.keepReply(sessionId, msgId)
+        sendStreamEvent(sessionId, event.name, { sessionId, msgId })
+        // The log's record of each readback hold, by what it was for: how a kind of hold is counted and read back.
+        if (heldFor !== undefined) log.session.info('readback: a reply was held at its turn end', { sessionId, msgId, heldFor, kept: true })
       }
     } else if (event.name === 'session:user-line') {
       const { sessionId, uuid, rowIds } = eventData<'session:user-line'>(event)

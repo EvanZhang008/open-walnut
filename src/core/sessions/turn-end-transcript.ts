@@ -41,11 +41,29 @@ export const EDGE_ROWS = 4;
 /** A message the CLI writes when he stops a turn: no message of his, it opens no turn. */
 export const INTERRUPT_MARKER = /^\[Request interrupted/;
 
-type Row = { role: string; text: string; kind?: string };
+type Row = { role: string; text: string; kind?: string; opensTurn?: true; afterStop?: true };
 /** His message that opens a turn (not an interrupt marker). */
 export const opensTurnRow = (m: Row): boolean => m.role === 'user' && !INTERRUPT_MARKER.test(m.text.trim());
 /** A reply that said words (no tool or thinking row). */
 export const saidRow = (m: Row): boolean => m.role === 'assistant' && !m.kind && !!m.text.trim();
+
+/**
+ * What a turn's rows said at its end: its last message, after each reply it had ended on before a Stop hook's
+ * note sent it on (`afterStop`): that reply stays the answer, and the last message only adds to it.
+ */
+export function saidAtEnd(rows: readonly Row[]): string[] {
+  const out: string[] = [];
+  let last = '';
+  for (const m of rows) {
+    if (m.opensTurn) {
+      if (m.afterStop && last) out.push(last);
+      else if (!m.afterStop) out.length = 0;
+      last = '';
+    }
+    if (saidRow(m)) last = m.text;
+  }
+  return last ? [...out, last] : out;
+}
 
 /**
  * Whether rows read from a short tail hold everything the last-words readers read: the message that

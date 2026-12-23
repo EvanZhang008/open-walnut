@@ -29,6 +29,9 @@ export interface StreamingTextBlock {
    *  when the parent Agent tool_call is gone (background agent after turn end). */
   subagentType?: string
   taskDescription?: string
+  /** The turn had ended on this reply, and a Stop hook's note sent it on (`session:reply-held`): an answer the
+   *  person has read, never a step of what comes after it. */
+  stays?: true
 }
 
 export interface StreamingToolCallBlock {
@@ -555,6 +558,14 @@ class SessionStreamBuffer {
       return { msgIds: [], dropped: 0 }
     }
     return this.dropReplyAt(entry, sessionId, last, msgId)
+  }
+
+  /** The turn went on past the reply `msgId` it had ended on: its text blocks say so (`stays`). */
+  keepReply(sessionId: string, msgId: string): void {
+    const entry = this.buffers.get(sessionId)
+    if (!entry) return
+    entry.blocks = entry.blocks.map((b) => (b.type === 'text' && !b.parentToolUseId && b.msgId === msgId ? { ...b, stays: true as const } : b))
+    this.touch(entry)
   }
 
   /** The msgId of the turn's last main-lane text reply (dropSentBackReply's), or undefined. */

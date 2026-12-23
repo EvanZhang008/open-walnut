@@ -56,10 +56,11 @@ import { hookContextText, walnutAddedOf, type WalnutAddedItem } from '../../lib/
 import { settingChangeNotice, walnutCommandNotice } from './walnut-commands.js'
 import { cliErrorRowText } from './cli-error-reply.js'
 import { queuedCommandText, transformInjectedUserText } from '../history-parse.js'
-import { sentBackReply } from '../../lib/hidden-from-chat.js'
+import { sentBackReply, stopHookNote } from '../../lib/hidden-from-chat.js'
 import { sentFromOfHints, type SentFrom } from './sent-from.js'
 import { drainedSendIsAgent, joinedRun, mergedSendUuidsOf } from '../drained-sends.js'
 import { replyAsRead } from './reply-as-read.js'
+import { endsInWords } from '../../lib/turn-end-marker.js'
 import { replyMessagesOf, writtenTextOf, type ReplyBlock, type ReplyMessage } from './reply-messages.js'
 
 export const TRANSCRIPT_TAIL_ROWS = 200
@@ -76,6 +77,8 @@ export type TranscriptRow = InjectedCarrier & {
   walnutMessageId?: string
   /** The first row of a turn the CLI began on a hidden line (the primary's projection says the same). */
   opensTurn?: true
+  /** With `opensTurn`: a Stop hook's note sent the turn on past the reply above (session-projection.ts). */
+  afterStop?: true
   /** A reply's row: the tasks its about line named (the line is off `text`), as the primary's row carries them. */
   about?: string[]
   aboutTagged?: true
@@ -215,6 +218,8 @@ export function transcriptRowsFromJsonl(main: string, o: { cut?: boolean } = {})
   // A background agent's notification the CLI began a turn on: hidden, so the next row the
   // turn writes says the turn opens there (history-parse.ts `opensTurn`).
   let hiddenTurnStart = -1
+  // The same for a turn a Stop hook's note sent on past a reply that stays (history-parse.ts `afterStop`).
+  let wentOn = -1
   // The assistant's lines as API messages (reply-messages.ts): a message's words are one row, at its first line of them.
   const replies = replyMessagesOf(lines, replyBlocks)
   // The API message of the assistant's last line, and each message's text row (a reply-language note drops it).
@@ -235,11 +240,18 @@ export function transcriptRowsFromJsonl(main: string, o: { cut?: boolean } = {})
     messages[hiddenTurnStart].opensTurn = true
     hiddenTurnStart = -1
   }
+  const stampWentOn = () => {
+    if (wentOn < 0 || messages.length <= wentOn) return
+    const row = messages[wentOn]!
+    if (row.role === 'assistant' && !row.opensTurn) { row.opensTurn = true; row.afterStop = true }
+    wentOn = -1
+  }
   // The texts queued so far and not yet run, in queue order: a line Claude Code drained from
   // several of them is split back into one row per send (drained-sends.ts), as the primary does.
   const queued: string[] = []
   for (const [i, parsed] of lines.entries()) {
     stampTurnStart()
+    stampWentOn()
     if (parsed.type === 'queue-operation') {
       const text = typeof parsed.content === 'string' ? parsed.content : ''
       if (parsed.operation === 'enqueue' && text) queued.push(text)
@@ -288,11 +300,15 @@ export function transcriptRowsFromJsonl(main: string, o: { cut?: boolean } = {})
         }) : []
       // A note that sent the reply before it back (its language, its threads, a claim nothing read backs): that
       // reply is no row (the primary's parse says the same), unless its turn ended with no rewrite (unsend).
-      if (sentBackReply(body) && lastReply) {
+      if (sentBackReply(body, parsed.timestamp) && lastReply) {
         const said = textRow.get(lastReply)
         const at = said ? messages.indexOf(said) : -1
         if (said && at >= 0) { messages.splice(at, 1); sentBack = { row: said, at } }
         lastReply = undefined
+      } else if (stopHookNote(body) && lastReply) {
+        const said = textRow.get(lastReply)
+        const last = messages[messages.length - 1]
+        if (said && said === last && endsInWords(writtenTextOf(lastReply))) wentOn = messages.length
       }
       for (const text of texts) {
         if (injected.take(text, messages) === 'message') messages.push(userRow(text.trim(), times.of(i), nonHumanLine(parsed)))

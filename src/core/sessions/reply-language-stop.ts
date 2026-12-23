@@ -24,6 +24,7 @@
 import { log } from '../../logging/index.js'
 import { HIDDEN_FROM_CHAT_MARK, SENT_BACK_FOR_LANGUAGE } from '../../lib/hidden-from-chat.js'
 import type { Script } from '../../lib/reply-language.js'
+import { replyWasShown } from '../../lib/reply-language-live.js'
 
 export { STOP_MIN_WORDS, replyMissesScript, type ReplyCounts } from './reply-language-count.js'
 import { replyMissesScript, STOP_MIN_WORDS, type ReplyCounts } from './reply-language-count.js'
@@ -32,6 +33,13 @@ import { replyMissesScript, STOP_MIN_WORDS, type ReplyCounts } from './reply-lan
 export function replyCountsOf(raw: unknown): ReplyCounts | null {
   const m = typeof raw === 'string' ? /^(\d{1,7}):(\d{1,7})$/.exec(raw.trim()) : null
   return m ? { han: Number(m[1]), latin: Number(m[2]) } : null
+}
+
+/** The note for a reply the user has read part of: it stays in the chat, and what he could not read is said below it. */
+export function replyLanguageKeptReason(rule: string): string {
+  return `${HIDDEN_FROM_CHAT_MARK} The reply you just wrote stays in the user's chat, and much of it is in another language than his `
+    + `Reply language setting names ("${rule}"). Write below it now, in that language, only what it said in the other one. Code, commands, `
+    + 'paths and identifiers stay as they are, and so do words asked for in another language. Write no word about this note or the setting.'
 }
 
 /** The note the session gets; the user never sees it. `again`: its rewrite still missed. */
@@ -111,9 +119,10 @@ async function countsToJudge(sid: string, raw: unknown, script: Script): Promise
 /**
  * The Stop hook's reason for `callerSid`'s reply with these counts, or null to let the turn end.
  * `raw` absent: the counts are read from the transcript (an older hook). `again`: the call of a stop
- * that follows a hold, held while this turn's language holds are under STOP_MAX_HOLDS.
+ * that follows a hold, held while this turn's language holds are under STOP_MAX_HOLDS. `live`: the reply as
+ * the live chat holds it; one that was drawn is `kept` (replyWasShown).
  */
-export async function replyLanguageAtStop(callerSid: string | undefined, raw: unknown, opts: { again?: boolean; now?: number } = {}): Promise<{ reason: string } | null> {
+export async function replyLanguageAtStop(callerSid: string | undefined, raw: unknown, opts: { again?: boolean; now?: number; live?: string } = {}): Promise<{ reason: string; kept?: true } | null> {
   const sid = (callerSid ?? '').trim()
   if (!sid || process.env.WALNUT_REPLY_LANGUAGE_GATE === '0') return null
   const now = opts.now ?? Date.now()
@@ -141,6 +150,8 @@ export async function replyLanguageAtStop(callerSid: string | undefined, raw: un
       sessionId: sid, taskId: caller.record.taskId ?? null, han: counts.han, latin: counts.latin, script: gate.script,
       ...(read ? { read } : {}), ...(opts.again ? { hold: before + 1 } : {}),
     })
+    // Its beginning read in his language, so his chat drew it: it stays, and the rest is translated below it.
+    if (opts.live && replyWasShown(opts.live, gate.script)) return { reason: replyLanguageKeptReason(gate.rule), kept: true }
     return { reason: replyLanguageStopReason(gate.rule, before > 0) }
   } catch (err) {
     log.session.warn('reply language: the turn-end check failed, the turn ends', { sessionId: sid, error: err instanceof Error ? err.message : String(err) })

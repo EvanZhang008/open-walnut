@@ -52,6 +52,9 @@ export interface StreamingTextBlock {
    *  tool_call is gone (background subagent continuing after turn end). */
   subagentType?: string;
   taskDescription?: string;
+  /** The turn had ended on this reply, and a Stop hook's note sent it on (`session:reply-held`): an answer the
+   *  person has read, never a step of what comes after it. */
+  stays?: true;
 }
 
 /**
@@ -629,6 +632,12 @@ export function appendSystemBlock(
     return updated;
   }
   return [...blocks, row];
+}
+
+/** The turn went on past the reply `msgId` it had ended on: that reply stays an answer (`stays`). */
+export function markReplyStays(blocks: readonly StreamingBlock[], msgId: string): StreamingBlock[] {
+  if (!blocks.some((b) => b.type === 'text' && !b.parentToolUseId && b.msgId === msgId && !b.stays)) return blocks as StreamingBlock[];
+  return blocks.map((b) => (b.type === 'text' && !b.parentToolUseId && b.msgId === msgId ? noteBornAt({ ...b, stays: true as const }, bornAtOf(b)) : b));
 }
 
 // ── Taken user lines ────────────────────────────────────────────────────────

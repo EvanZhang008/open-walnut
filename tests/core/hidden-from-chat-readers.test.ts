@@ -20,7 +20,6 @@ import { HIDDEN_FROM_CHAT_MARK, readbackHoldKind } from '../../src/lib/hidden-fr
 import { withWholeAssistantRawText, withoutAssistantRawText } from '../../src/lib/raw-reply.js'
 import { replyLanguageStopReason } from '../../src/core/sessions/reply-language-stop.js'
 import { HELD_NOTE, QUIET_NOTE } from '../../src/providers/readback-guard-hook.js'
-import { NO_ACTION_TAG } from '../../src/lib/turn-end-marker.js'
 
 const ROOT = path.resolve(__dirname, '../..')
 
@@ -64,9 +63,7 @@ describe('a note for the model alone is in no chat', () => {
   // 2026-12-02, CEO for the user: he sees no line of a reply sent back for its language.
   it('the reply a reply-language note sent back is no reply in any chat; another hook\'s hold keeps it', () => {
     const held = 'It went out at ten and the check passed.'
-    // 2026-12-14: the readback check's hold is the same class (a cause or a number with nothing read, a write not read back).
-    const reasons = [replyLanguageStopReason('Talk to the user in Chinese.', false), replyLanguageStopReason('Talk to the user in Chinese.', true),
-      `${HELD_NOTE}Walnut readback: your reply gives a cause ("because the server is down"), and nothing was read at the source.`]
+    const reasons = [replyLanguageStopReason('Talk to the user in Chinese.', false), replyLanguageStopReason('Talk to the user in Chinese.', true)]
     for (const reason of reasons) {
       const rows = parseSessionMessages(transcript(reason))
       const rewrite = rows.at(-1)!
@@ -113,17 +110,8 @@ describe('a note for the model alone is in no chat', () => {
     expect(cliAddedOf(`Base directory for this skill: /x\nThe mark ${HIDDEN_FROM_CHAT_MARK} is hidden.`)).not.toBeNull()
   })
 
-  // 2026-12-15: one more update before the looking is done is held with a shorter note, and the turn may then end
-  // on the quiet line alone: the held reply stays out of every chat, as after a rewrite.
-  it('a reply held as one more update before the looking is done stays out when the turn ends on the quiet line', () => {
-    const held = 'It went out at ten and the check passed.'
+  it('what a readback hold was for is read off its note', () => {
     const reason = `${QUIET_NOTE}Walnut readback: one more update before the looking is done ("still checking the deploy"), after 1 in a row in turns the person did not start.`
-    const lines = transcript(reason).split('\n')
-    lines[3] = JSON.stringify({ type: 'assistant', uuid: 'a2', parentUuid: 'f1', timestamp: '2026-11-30T10:00:03.000Z', message: { role: 'assistant', content: [{ type: 'text', text: NO_ACTION_TAG }] } })
-    const rows = parseSessionMessages(lines.join('\n'))
-    expect(rows.some((r) => r.role === 'assistant' && r.text?.includes(held))).toBe(false)
-    const phone = transcriptFromJsonl('s1', lines.join('\n')) as { messages: Array<{ text: string }> }
-    expect(phone.messages.some((m) => m.text.includes(held))).toBe(false)
     // What the hold was for, as the server's log names it: the note's words before any word of the reply.
     expect(readbackHoldKind(`Stop hook feedback:\n${reason}`)).toBe('one more update before the looking is done')
     expect(readbackHoldKind([{ type: 'text', text: `Stop hook feedback:\n${HELD_NOTE}Walnut readback: Your reply gives a cause ("because the server is down"), and nothing was read.` }])).toBe('Your reply gives a cause')

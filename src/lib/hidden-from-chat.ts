@@ -19,12 +19,16 @@ export const HIDDEN_FROM_CHAT_MARK = '[Walnut note for you only: the user never 
  * mark. Only that shape: a compaction summary or a skill's text that quotes the mark stays drawn.
  */
 export function hiddenFromChat(content: unknown): boolean {
-  const texts = typeof content === 'string' ? [content]
+  return textsOf(content).some((t) => HIDDEN_LINE.test(t))
+}
+
+/** The texts of a line's content (a string or its text blocks). */
+function textsOf(content: unknown): string[] {
+  return typeof content === 'string' ? [content]
     : Array.isArray(content) ? content.flatMap((b) => {
       const block = b as { type?: unknown; text?: unknown }
       return block?.type === 'text' && typeof block.text === 'string' ? [block.text] : []
     }) : []
-  return texts.some((t) => HIDDEN_LINE.test(t))
 }
 
 /**
@@ -52,17 +56,42 @@ export function sentBackForThreads(content: unknown): boolean {
 }
 
 /**
- * Words every note of the readback check's turn-end hold carries (providers/readback-guard-hook.ts, HELDNOTE):
- * the reply before such a note told a cause, a number or a finished write with nothing read at its source,
- * and it is written again, whole, after the read. Walnut VP for the user, 2026-12-14: the held draft stayed
- * in his chat, so he read the unchecked reply and then the rewrite (38 times in one night over 12 tasks).
- * The live chat drops it when the note comes down the session's stream (providers/claude-code-session.ts).
+ * Words every note of the readback check's turn-end hold carries (providers/readback-guard-hook.ts, HELD_NOTE):
+ * the reply before such a note told a cause, a number or a finished write with nothing read at its source. It
+ * stays in the chat, and the session writes below it only what the read adds or corrects.
+ * 2026-12-23, the user, "see so many times": his answer was drawn, then gone, then ten seconds of tool calls,
+ * then nearly the same answer again. From 2026-12-14 the note took the reply out of every chat and had it
+ * written again whole (381 times in the four and a half days before this change), so that he read no answer
+ * twice; now he reads it once, and nothing he has read is ever taken back.
+ */
+export const KEPT_AFTER_READBACK = "stays in the chat after Walnut's readback check"
+
+/**
+ * The words of that note before 2026-12-23, which asked for the reply again, whole. A session started before keeps
+ * its hook until its CLI starts again, and old transcripts hold them. A reply so held is out of the chat only
+ * when the note was written before READBACK_KEPT_SINCE (nobody's open chat changes under him); after it the
+ * reply stays, as every other.
  */
 export const SENT_BACK_FOR_READBACK = "was held by Walnut's readback check"
+export const READBACK_KEPT_SINCE = Date.parse('2026-12-23T08:00:00Z')
 
-/** Whether a CLI-injected line is a hidden note of the readback check that sent the reply before it back. */
-export function sentBackForReadback(content: unknown): boolean {
+/** Whether a CLI-injected line is a hidden note of the readback check, the old words or the new. */
+export function heldForReadback(content: unknown): boolean {
+  return sentBackWith(content, KEPT_AFTER_READBACK) || sentBackWith(content, SENT_BACK_FOR_READBACK)
+}
+
+/** Whether it is one that asked for the whole reply again (the old words): a card takes the rewrite alone. */
+export function asksWholeAgain(content: unknown): boolean {
   return sentBackWith(content, SENT_BACK_FOR_READBACK)
+}
+
+/**
+ * Whether a CLI-injected line is a Stop hook's note, hidden or not: the session's turn went on after a reply it had
+ * ended on. That reply is an answer the person may have read, so what follows is drawn as a turn of its own
+ * below it (`afterStop`, history-parse.ts), and the reply never folds into its steps.
+ */
+export function stopHookNote(content: unknown): boolean {
+  return textsOf(content).some((t) => /^\s*Stop hook feedback:/.test(t))
 }
 
 /**
@@ -71,7 +100,7 @@ export function sentBackForReadback(content: unknown): boolean {
  * Empty when the line is no readback note.
  */
 export function readbackHoldKind(content: unknown): string {
-  if (!sentBackForReadback(content)) return ''
+  if (!heldForReadback(content)) return ''
   const text = typeof content === 'string' ? content : JSON.stringify(content)
   const at = text.indexOf(READBACK_REASON_START)
   if (at < 0) return ''
@@ -94,19 +123,20 @@ export function sentBackForThreadList(content: unknown): boolean {
 }
 
 /**
- * Whether a CLI-injected line is a hidden note that took the reply before it out of every chat: for
- * its language, for its threads, for its own thread list, or for a claim nothing read backs. The one question
- * every chat reader asks (history-parse.ts, transcript-from-jsonl.ts, history-window-sent-back.ts).
+ * Whether a CLI-injected line, written at `at` (its ISO time), is a hidden note that took the reply before it out
+ * of every chat: for its language, for its threads, for its own thread list, or, before READBACK_KEPT_SINCE, for a
+ * claim nothing read backs. The one question every chat reader asks (history-parse.ts, transcript-from-jsonl.ts,
+ * history-window-sent-back.ts).
  */
-export function sentBackReply(content: unknown): boolean {
-  return sentBackKind(content) !== null
+export function sentBackReply(content: unknown, at: unknown): boolean {
+  return sentBackKind(content, at) !== null
 }
 
 /**
  * Why a hidden note took the reply before it out of every chat, by the words each kind's note carries. A
  * chat that draws hidden parts names the kind on the sent-back reply's fold (2026-12-16, the user asked
  * "what is this" about a reply the readback check held, labelled "not in your language"). A new kind of
- * note joins here, or no chat drops the reply it holds; tests/core/hidden-from-chat-kinds.test.ts fails
+ * note that takes a reply back joins here (never for a reply the person has read: sessions/reply-sent-back.ts); tests/core/hidden-from-chat-kinds.test.ts fails
  * on a SENT_BACK_FOR_ export missing from this table, and the chat's words for each kind are a Record
  * over this type (web/src/components/sessions/hidden-line-words.ts).
  */
@@ -119,10 +149,12 @@ export const SENT_BACK_WORDS = {
 
 export type SentBackKind = keyof typeof SENT_BACK_WORDS
 
-/** The kind of hidden note a CLI-injected line is that sent the reply before it back, or null. */
-export function sentBackKind(content: unknown): SentBackKind | null {
+/** The kind of hidden note a CLI-injected line of `at` is that sent the reply before it back, or null. */
+export function sentBackKind(content: unknown, at: unknown): SentBackKind | null {
   for (const kind of Object.keys(SENT_BACK_WORDS) as SentBackKind[]) {
-    if (sentBackWith(content, SENT_BACK_WORDS[kind])) return kind
+    if (!sentBackWith(content, SENT_BACK_WORDS[kind])) continue
+    if (kind === 'readback' && typeof at === 'string' && Date.parse(at) >= READBACK_KEPT_SINCE) return null
+    return kind
   }
   return null
 }

@@ -49,6 +49,23 @@ export function liveReplyVerdict(text: string, script: Script | null | undefined
   return 'wait'
 }
 
+/** How far apart the lengths are at which replyWasShown reads a reply's beginning. */
+const SHOWN_STEP = 8
+const SHOWN_CLOSE = 2_000
+
+/**
+ * Whether a live view drew this reply while it was written: it read in his language at some length, though the
+ * whole of it may not (a beginning in his language, then pages in another). A reply he has read is never taken
+ * out of the chat (sessions/reply-sent-back.ts), and a view that drew one keeps drawing it. Pure.
+ */
+export function replyWasShown(text: string, script: Script | null | undefined): boolean {
+  if (liveReplyVerdict(text, script) === 'show') return true
+  for (let n = SHOWN_STEP; n < text.length; n = n < SHOWN_CLOSE ? n + SHOWN_STEP : judgeAgainAt(n)) {
+    if (liveReplyVerdict(text.slice(0, n), script) === 'show') return true
+  }
+  return false
+}
+
 /**
  * A progress line (words a tool call follows) this many words long, none of them in the user's
  * script, is held too: the turn-end check never judges it, so no rewrite follows. 2026-12-02, Walnut's

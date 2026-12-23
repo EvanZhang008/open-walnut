@@ -416,4 +416,7 @@ export interface SessionHistoryMessage {
   /** The CLI began a turn on this row from a line the chat does not show (a background
    *  agent's notification): a turn starts here (turnStartsOf, src/lib/turn-end-marker.ts). */
   opensTurn?: true;
+  /** A Stop hook's note sent the turn on past the reply above: drawn as a turn of its own below it
+   *  (shownTurnStartsOf, src/lib/turn-end-marker.ts). */
+  afterStop?: true;
 }

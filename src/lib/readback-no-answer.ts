@@ -215,7 +215,7 @@ export const ASKED_AGAIN_SHARE_NUM = 2
 export const ASKED_AGAIN_SHARE_DEN = 3
 
 /** The hold of a reply that does not answer, after "the first paragraph of your reply says only <what>". */
-export const NO_ANSWER_ASK = 'That does not answer him, and he asks again. Write your reply again, whole, with the answer in its first sentence, from what you read at the source in this turn; if nothing read so far answers it, read the source now (the log, the code, the setting, the service state itself). If it cannot be read now, the first sentence says what is known and what is not, then what you tried and how it failed, and who finds it out.'
+export const NO_ANSWER_ASK = 'That does not answer him, and he asks again. Write the answer below your reply now, in its first sentence, from what you read at the source in this turn; if nothing read so far answers it, read the source now (the log, the code, the setting, the service state itself). If it cannot be read now, the first sentence says what is known and what is not, then what you tried and how it failed, and who finds it out.'
 /** The hold of a cause with a bare "did not check", after the cause's words. */
 export const CAUSE_NOT_CHECKED_ASK = 'A cause told with "not checked" beside it is still read as the cause. Read its source now (the code, the log, the service state itself: one read of what the report named) and tell it from what you read; or leave the cause out and say it is not known yet and who finds it out; or say in that sentence why it cannot be checked now, naming what you tried.'
 /** The line added to a prompt that asks an earlier question again, after "Walnut readback: the person asked this before (<when>)". */

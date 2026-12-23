@@ -17,7 +17,8 @@
  *    components/sessions/fold-rows.ts (a failure counts in the fold's header).
  * A person's own message always shows. Turns split at every row sent into the
  * session and at every row the CLI began a turn on from a line the chat hides
- * (`opensTurn`: a background agent's notification, turnStartsOf); a delivery
+ * (`opensTurn`: a background agent's notification) or went on after a Stop hook's note
+ * (`afterStop`), shownTurnStartsOf; a delivery
  * that came in while the session was still working (the rows before it end in a
  * tool call, not an answer) belongs to the turn it interrupted.
  * The live turn is the caller's to leave `open`. Pure: tests/web/turn-shape.test.ts.
@@ -32,7 +33,7 @@
  * turns as its own page shows them, so a person's message is answered by the
  * last words filed under its own question.
  */
-import { lastWordRow, readTurnMarker, spanEndsInAnswer, turnStartsOf, type MarkerTurnMessage } from './turn-end-marker';
+import { lastWordRow, readTurnMarker, shownTurnStartsOf, spanEndsInAnswer, type MarkerTurnMessage } from './turn-end-marker';
 import { cliAddedOf } from '@open-walnut/walnut-added';
 
 export type TurnKind = 'hidden' | 'answered' | 'open';
@@ -95,7 +96,7 @@ export function shapeTurns(messages: readonly MarkerTurnMessage[], opts: TurnSha
   // whole transcript: a hidden start right after another page's sent row is still one.
   const sentAt = messages.map(() => false);
   const openerAt = new Set<number>();
-  for (const b of turnStartsOf(messages, opts.isSent)) {
+  for (const b of shownTurnStartsOf(messages, opts.isSent)) {
     sentAt[b.at] = true;
     if (!b.sent) openerAt.add(b.at);
   }
@@ -161,7 +162,11 @@ function shapeRun(
   // from a line the chat hides (`opensTurn`: the row is the turn's first, and its start), or
   // a row a send filed elsewhere came right before (`cut`: the turn has no opening row of its
   // own here, start -1).
-  const startAt = new Map(turnStartsOf(messages, opts.isSent, openerAt).map((b) => [b.at, b]));
+  // `openerAt` names the hidden starts of rows filed apart from their neighbours (a question's page), which
+  // the whole transcript already read.
+  const startAt = new Map((openerAt
+    ? messages.flatMap((m, i) => (m.role === 'user' && opts.isSent(m, i) ? [{ at: i, sent: true }] : openerAt(i) ? [{ at: i, sent: false }] : []))
+    : shownTurnStartsOf(messages, opts.isSent)).map((b) => [b.at, b]));
   // `opener`: a hidden start, where the CLI began a turn, so the turn before it was over.
   type Seg = { from: number; lead: number; to: number; start: number; opener: boolean };
   const bounds: { at: number; sent: boolean; start: number; opener: boolean }[] = [];

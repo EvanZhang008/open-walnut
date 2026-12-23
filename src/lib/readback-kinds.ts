@@ -712,14 +712,6 @@ export const CAUSE_HOLD_MAX = 3
 /** Bytes of a reply beyond its Walnut tags that make it a reply written again, not a card line. */
 export const REPLY_AGAIN_MIN_BYTES = 20
 /**
- * A reply the check holds at a turn end is shown in no chat (lib/hidden-from-chat.ts SENT_BACK_FOR_READBACK), so the
- * reply after it is all the person reads. When the held one had at least this many bytes beside Walnut's tags and
- * spaces and the next is less than half as long, the next is asked once to be written whole: a short "I read it back,
- * it is as I said" would leave them without the answer (review 2026-12-14: a 300-byte reply with a price, held for
- * the number, then "Checked, it is right."). Below it a reply is a line or two, and a short rewrite is whole.
- */
-export const HELD_REPLY_MIN_BYTES = 80
-/**
  * With nothing read, a reply written again settles a cause that was sent back when it gives no cause of its own and
  * either is a whole reply (this many bytes beside Walnut's tags and spaces), or takes the cause back in words, or says
  * next to a word for the cause that it is not known. A thread line with a short note about something else settles nothing.

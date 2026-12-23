@@ -141,7 +141,7 @@ describe('every turn splitter reads the one start rule', () => {
   it('every turn splitter finds its starts through the one rule', () => {
     // A turn splitter is code that chains a turn's segments by whether the one before ended
     // in an answer (`endsInAnswer`, the rule every splitter shares). Each one found in the
-    // sources must take its starts from turnStartsOf (web, src) or turnStarts (phone), or it
+    // sources must take its starts from turnStartsOf or shownTurnStartsOf over it (web, src) or turnStarts (phone), or it
     // misses the rows a hidden notification began and reads the hour as one turn again.
     const splitters = [
       ...files(path.join(ROOT, 'web/src'), /\.tsx?$/),
@@ -154,7 +154,7 @@ describe('every turn splitter reads the one start rule', () => {
       'web/src/utils/turn-shape.ts',
     ])
     for (const p of splitters) {
-      expect(readFileSync(p, 'utf8'), path.relative(ROOT, p)).toMatch(/turnStartsOf\(|= turnStarts\(messages\)/)
+      expect(readFileSync(p, 'utf8'), path.relative(ROOT, p)).toMatch(/[tT]urnStartsOf\(|= turnStarts\(messages\)/)
     }
   })
   it('the phone shapes its turns through turnStarts, which reads opensTurn', () => {

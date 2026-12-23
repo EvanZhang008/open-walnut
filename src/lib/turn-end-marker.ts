@@ -152,6 +152,14 @@ export interface MarkerTurnMessage {
   /** The CLI started a turn here on a line the chat does not show (a background agent's
    *  `<task-notification>`, history-parse.ts): the turn opens on this row. */
   opensTurn?: boolean;
+  /** A Stop hook's note sent the turn on past the reply above it (history-parse.ts). */
+  afterStop?: boolean;
+}
+
+/** Whether a message that ends a turn told the person something: words that are more than the agent-ack line. */
+export function endsInWords(text: string | undefined): boolean {
+  const read = readTurnMarker(text);
+  return !read.noAction && read.text.trim() !== '';
 }
 
 /**
@@ -171,21 +179,35 @@ export type TurnStart = {
   from: number;
 };
 
-/** `openerAt` replaces the `opensTurn` rule for rows filed apart from their neighbours (a
- *  question's page, turn-shape.ts), which the whole transcript already read. */
 export function turnStartsOf<M extends MarkerTurnMessage>(
   messages: readonly M[],
   isSent: (m: M, i: number) => boolean,
-  openerAt?: (i: number) => boolean,
 ): TurnStart[] {
   const out: TurnStart[] = [];
   messages.forEach((m, i) => {
     const prev = out[out.length - 1];
     if (m.role === 'user' && isSent(m, i)) out.push({ at: i, sent: true, from: i });
     // Right after a sent row, the turn that row opened is the one the CLI began.
-    else if (openerAt ? openerAt(i) : !!m.opensTurn && !(prev?.sent && prev.at === i - 1)) out.push({ at: i, sent: false, from: i - 1 });
+    else if (m.opensTurn && !(prev?.sent && prev.at === i - 1)) out.push({ at: i, sent: false, from: i - 1 });
   });
   return out;
+}
+
+/**
+ * Where a chat draws turns starting: turnStartsOf, and every row after a Stop hook's note (`afterStop`). The
+ * reply before such a note was drawn as the turn's answer, and stays one: read as one turn, it folded into the
+ * steps of what came after it, so an answer the person was reading went away (2026-12-23). The readers of what
+ * answered whom (core/org) read turnStartsOf: to them it is one turn.
+ */
+export function shownTurnStartsOf<M extends MarkerTurnMessage>(
+  messages: readonly M[],
+  isSent: (m: M, i: number) => boolean,
+): TurnStart[] {
+  const began = new Map(turnStartsOf(messages, isSent).map((b) => [b.at, b]));
+  return messages.flatMap((m, i) => {
+    const b = began.get(i);
+    return b ? [b] : m.afterStop ? [{ at: i, sent: false, from: i - 1 }] : [];
+  });
 }
 
 /** A row as the turn rule reads it; `view` maps another row shape onto it. */
@@ -255,7 +277,7 @@ export function noActionRows(
   isPerson: (m: MarkerTurnMessage) => boolean = () => false,
 ): Set<number> {
   const out = new Set<number>();
-  const bounds = turnStartsOf(messages, (m) => isSent(m));
+  const bounds = shownTurnStartsOf(messages, (m) => isSent(m));
   const starts = bounds.map((b) => b.at);
   const fromOf = (k: number) => bounds[k].from;
   const lastRowOf = (from: number, to: number): number => lastWordRow(messages, from, to);

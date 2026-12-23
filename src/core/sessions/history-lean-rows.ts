@@ -17,7 +17,7 @@
  * so a lean answer never stands for a whole one.
  *
  * Kept, as the transcript projection reads them for a row's words: role, text, timestamp, ids, marks
- * of the turn (opensTurn, injected, cliError, systemVariant), hidden lines, hints, about. A tool keeps
+ * of the turn (opensTurn, afterStop, injected, cliError, systemVariant), hidden lines, hints, about. A tool keeps
  * its id, its name, its failure, whether it finished in the background, and whether it has a result
  * (`result: ''` stands for one), so a row's settled state reads the same; thinking keeps its head
  * (tool-summary.ts thinkingLine reads 160 characters of it, after folding whitespace).

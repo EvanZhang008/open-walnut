@@ -20,7 +20,7 @@ import { guardedPath } from '../setup/exec-guard.js'
 import { timeBase } from '../helpers/wall-clock-cures.js'
 import { READBACK_GUARD_COMMAND, READBACK_CHECK_COMMAND, READBACK_PRE_COMMAND, READBACK_PROMPT_COMMAND, REPORT_OPS, HELD_NOTE, readbackGuardHooks } from '../../src/providers/readback-guard-hook.js'
 import { SHELLS, ROOT, removeReadbackRoot, session, feedback, heldIsHidden, settles } from './readback-session.js'
-import { OUTWARD_KINDS, CAUSE_WORDS, CAUSE_HOLD_MAX, HELD_REPLY_MIN_BYTES, WALNUT_READ_ACTIONS, PERSON_PICTURE_INLINE } from '../../src/lib/readback-kinds.js'
+import { OUTWARD_KINDS, CAUSE_WORDS, CAUSE_HOLD_MAX, WALNUT_READ_ACTIONS, PERSON_PICTURE_INLINE } from '../../src/lib/readback-kinds.js'
 import { HIDDEN_FROM_CHAT_MARK, hiddenFromChat, sentBackForReadback, sentBackReply } from '../../src/lib/hidden-from-chat.js'
 import { IMAGES_ATTACHED_LINE, FILES_ATTACHED_LINE } from '../../src/lib/attachment-headers.js'
 import { userLineContent } from '../../src/providers/user-line-images-core.js'
@@ -768,8 +768,6 @@ describe('readback check: a cause told with nothing read stays on the turn until
     const s = session()
     s.ask('why can it not connect?')
     for (let i = 1; i <= CAUSE_HOLD_MAX; i++) expect(s.stop(i === 1 ? ZH_1211 : CARD_LINE, { active: i > 1 })?.reason).toMatch(i === 1 ? /gives a cause/ : new RegExp(`Held ${i} of ${CAUSE_HOLD_MAX}`))
-    // The held replies are in no chat, so a thread line is all the person would read: asked once to be whole, then let go.
-    expect(s.stop(CARD_LINE, { active: true })?.reason).toMatch(/less than half as long as the reply held before it.*Asked once\./)
     expect(s.stop(CARD_LINE, { active: true })).toBeNull()
     expect(s.stop(CARD_LINE, { active: true })).toBeNull()
   })
@@ -1085,11 +1083,10 @@ describe('readback check: a cause told with nothing read stays on the turn until
   })
 })
 
-describe('readback check: a reply it holds is shown in no chat, so the next one is whole (2026-12-14)', () => {
+describe('readback check: a reply it holds stays in the chat, and only what is new is asked for below it (2026-12-23)', () => {
   const LONG = `Here is where the release stands. ${'The build finished and the notes are written, part by part, as planned. '.repeat(10)}The root cause is the expired certificate.`
-  const WHOLE = `Here is where the release stands. ${'The build finished and the notes are written, part by part, as planned. '.repeat(10)}Why it failed is not checked yet.`
 
-  it('every kind of hold is a hidden note that marks the reply sent back (the stop helper checks each hold of this file)', () => {
+  it('every kind of hold is a hidden note that keeps the reply and never asks for it again (the stop helper checks each hold of this file)', () => {
     const seen: string[] = []
     const hold = (r: { reason?: string } | null) => { expect(r?.reason).toBeTruthy(); seen.push(r!.reason!.slice(HELD_NOTE.length, HELD_NOTE.length + 60)) }
     const a = session(); a.bash('git push origin wt/x'); hold(a.stop('Done: it is pushed and published.'))
@@ -1108,52 +1105,28 @@ describe('readback check: a reply it holds is shown in no chat, so the next one 
     const blocks = src.split('\n').filter((l) => l.includes('\\"decision\\":\\"block\\"'))
     expect(blocks.length).toBe(1)
     expect(blocks[0]).toContain('jesc(NOTE r)')
-    // The note is the whole-reply one, or the shorter one of the one hold that asks for less.
+    // The note that asks for what is new, or the shorter one of the one hold that asks for less.
     expect(src.match(/\bNOTE = [A-Z]+/g)).toEqual(['NOTE = HELDNOTE', 'NOTE = QUIETNOTE'])
   })
 
-  it('a reply much shorter than the held one is asked once to be whole; a whole one passes', () => {
-    expect(LONG.length).toBeGreaterThan(HELD_REPLY_MIN_BYTES)
+  it('a line or two below the held reply settles it, once the source was read', () => {
     const s = session()
     s.ask('where does the release stand?')
-    expect(s.stop(LONG)?.reason).toMatch(/gives a cause/)
+    expect(s.stop(LONG)?.reason).toMatch(/gives a cause.*write below your reply whether that cause holds/)
     s.post('Read', { file_path: '/tmp/open-walnut/app.log' })
-    // The draft is hidden: a one-line correction would be all he reads.
-    const short = s.stop('Correction: the cause is not checked yet.', { active: true })
-    expect(short?.reason).toMatch(/less than half as long as the reply held before it\. The person never saw that reply.*Asked once\./)
     expect(s.stop('Correction: the cause is not checked yet.', { active: true })).toBeNull()
-    // Written whole, it is never asked.
     const t = session()
-    t.ask('where does the release stand?')
-    expect(t.stop(LONG)?.decision).toBe('block')
-    t.post('Read', { file_path: '/tmp/open-walnut/app.log' })
-    expect(t.stop(WHOLE, { active: true })).toBeNull()
+    t.ask('which plan?')
+    expect(t.stop('The hosted plan is forty-five dollars a month, billed yearly, with the backup add-on included.')?.reason).toMatch(/gives a number.*write below your reply what you read/)
+    t.post('WebFetch', { url: 'https://example.com/pricing' })
+    expect(t.stop('Checked, it is right.', { active: true })).toBeNull()
   })
 
-  // Review 2026-12-14: with the ask only past 600 bytes, a held reply of a few lines lost its answer.
-  it('a held reply of a few lines counts too: the price it told is not left out by "checked, it is right"', () => {
-    const PRICE = 'The hosted plan is forty-five dollars a month, billed yearly, with the backup add-on and the audit log included; the self-run one needs a second machine.'
-    expect(PRICE.length).toBeLessThan(300)
-    const s = session()
-    s.ask('which plan?')
-    expect(s.stop(PRICE)?.reason).toMatch(/gives a number/)
-    s.post('WebFetch', { url: 'https://example.com/pricing' })
-    expect(s.stop('Checked, it is right.', { active: true })?.reason).toMatch(/less than half as long/)
-    expect(s.stop(`I read the pricing page. ${PRICE}`, { active: true })).toBeNull()
-  })
-
-  it('a short held reply needs no such ask, tags and spaces are no length, and the next turn starts clean', () => {
-    const s = session()
-    s.ask('why?')
-    expect(s.stop('The root cause is the expired certificate.')?.decision).toBe('block')
-    s.post('Read', { file_path: '/tmp/open-walnut/app.log' })
-    expect(s.stop('I read the log: why it failed is not known yet.', { active: true })).toBeNull()
-    // A long held reply, then card lines only: its tags count for nothing.
+  it('a write told as done is asked about once; the next turn starts clean', () => {
     const t = session()
     t.bash('git push origin wt/x')
-    expect(t.stop(`${LONG.replace('The root cause is the expired certificate.', '')} Done: it is pushed.`)?.reason).toMatch(/wrote outside|not read back|read it back/i)
-    expect(t.stop(`${CARD_LINE}\n${CARD_LINE}\n${CARD_LINE}\n${CARD_LINE}\n${CARD_LINE}\n${CARD_LINE}`, { active: true })?.reason).toMatch(/less than half as long/)
-    // The length of a held reply does not reach the next turn.
+    expect(t.stop('Done: it is pushed.')?.reason).toMatch(/not read back/)
+    expect(t.stop(CARD_LINE, { active: true })).toBeNull()
     t.ask('thanks')
     expect(t.stop('Sure.')).toBeNull()
   })
