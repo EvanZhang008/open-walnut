@@ -5,13 +5,19 @@
  * server. What it does not have yet, and where that will come from: desktop/electron/README.md.
  */
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, powerMonitor, screen, session, shell, systemPreferences, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import { createRequire } from 'node:module'
 import path from 'node:path'
 import { CONSOLE_PERMISSIONS } from '../../../desktop-windows/src/model'
+import { acceptsLink, LINK_SCHEME, LinkQueue } from './app-link'
+import { sendToDemo } from './demo'
+import { REPLACES_INSTALLED_APP } from './flavor'
+import { dressPage, setGlass } from './glass'
 import { installMenuBar, showContextMenu } from './menus'
 import { answerNotice } from './notices'
+import { careForPage, reloadsItself } from './page-care'
 import { isAgentReference, isAppOrigin, isLoopback, isOwnPage, isSameWindowTarget, linkVerdict, reloadDelay, usableBounds, windowColor, zoomStep } from './policy'
+import { QuickBar } from './quickbar'
 import { BACKGROUND, log, PORTS, readState, saveState } from './shell-state'
+import { nativeWindow } from './titlebar'
 
 const NAME = 'Walnut Preview'
 const BUNDLE_ID = 'dev.openwalnut.walnut-preview'
@@ -44,7 +50,23 @@ const deaths = new WeakMap<WebContents, number[]>()
 
 const home = (): string => `http://localhost:${port}/`
 const windowOf = (wc: WebContents): BrowserWindow | null => BrowserWindow.fromWebContents(wc)
-const front = (): BrowserWindow | null => BrowserWindow.getFocusedWindow() ?? main
+/** The menu acts on the console's window in front, never on the quick bar's panel. */
+const front = (): BrowserWindow | null => { const w = BrowserWindow.getFocusedWindow(); return w && !quickBar.owns(w) ? w : main }
+/** The port a console answers on; null while the window still waits for one. */
+const livePort = (): number | null => (waiting ? null : port)
+
+const quickBar = new QuickBar({
+  port: livePort,
+  isMain: (wc) => wc === main?.webContents,
+  openLink: (link) => openAppLink(link),
+  leaving: () => quitting || shutdown,
+})
+const links = new LinkQueue((script) => main ? main.webContents.executeJavaScript(script) : Promise.reject(new Error('no window')), log)
+
+/** An `open-walnut://` link: Walnut's window comes up, and the console takes it from there. */
+function openAppLink(url: string): void {
+  if (links.add(url) && app.isReady()) showMain()
+}
 
 function bringForward(win: BrowserWindow): void {
   if (BACKGROUND) return
@@ -53,21 +75,16 @@ function bringForward(win: BrowserWindow): void {
   app.focus({ steal: true })
 }
 
-type Titlebar = { blend(handle: Buffer, red: number, green: number, blue: number): void }
-const titlebar = ((): Titlebar | null => {
-  if (process.platform !== 'darwin' || !app.isPackaged) return null
-  try { return createRequire(__filename)(path.join(process.resourcesPath, 'titlebar.node')) as Titlebar }
-  catch (err) { log('titlebar_plain', { error: (err as Error).message }); return null }
-})()
-
 /** The window and its title bar in one colour. */
 function paint(win: BrowserWindow, [red, green, blue]: [number, number, number]): void {
   win.setBackgroundColor(`#${[red, green, blue].map((n) => n.toString(16).padStart(2, '0')).join('')}`)
-  titlebar?.blend(win.getNativeWindowHandle(), red, green, blue)
+  nativeWindow?.blend(win.getNativeWindowHandle(), red, green, blue)
 }
 
 /** Hands a link to macOS: the default browser, or the app of its scheme. */
 function openOutside(url: string): void {
+  // A link of ours on one of our own pages: this window is Walnut already.
+  if (acceptsLink(url)) return openAppLink(url)
   log('link_opened_outside', { scheme: url.split(':')[0] })
   void shell.openExternal(url).catch((err: Error) => log('link_not_opened', { error: err.message }))
 }
@@ -92,16 +109,27 @@ function openWindow(from: WebContents, url: string): void {
   void win.loadURL(url).catch(() => {})
 }
 
+/** A page that is gone, or not the console, holds nothing; one too busy to answer might. */
+async function holdsUnsaved(wc: WebContents, scope: 'reload' | 'leave'): Promise<boolean | 'stuck'> {
+  return Promise.race([
+    wc.isCrashed() ? false : wc.executeJavaScript(`window.__walnutDesktop?.hasUnsavedWork(${JSON.stringify(scope)}) === true`).then((v) => v === true, () => false),
+    new Promise<'stuck'>((r) => setTimeout(() => r('stuck'), 3000)),
+  ])
+}
+
+/** The page again, in a new process: render-process-gone loads it. */
+function restartPage(win: BrowserWindow): void {
+  log('page_process_restarted')
+  deaths.delete(win.webContents)
+  win.webContents.forcefullyCrashRenderer()
+}
+
 /**
  * `keep`: the person wants the window as it is. `go`: nothing typed would be lost, or they said to
  * discard it. `stuck`: the same, for a page that did not answer and will not answer a close either.
  */
 async function mayDiscard(win: BrowserWindow, message: string, go: string, scope: 'reload' | 'leave' = 'leave'): Promise<'keep' | 'go' | 'stuck'> {
-  // A page that is gone, or not the console, holds nothing; one too busy to answer might.
-  const unsaved: unknown = await Promise.race([
-    win.webContents.isCrashed() ? false : win.webContents.executeJavaScript(`window.__walnutDesktop?.hasUnsavedWork(${JSON.stringify(scope)}) === true`).catch(() => false),
-    new Promise((r) => setTimeout(() => r('stuck'), 3000)),
-  ])
+  const unsaved = await holdsUnsaved(win.webContents, scope)
   if (!unsaved || win.isDestroyed()) return 'go'
   bringForward(win)
   const r = await dialog.showMessageBox(win, { type: 'warning', message, buttons: ['Keep Open', go], defaultId: 0, cancelId: 0 })
@@ -119,6 +147,8 @@ function makeWindow(place: Electron.BrowserWindowConstructorOptions): BrowserWin
   })
   // Until the page reports its own.
   paint(win, nativeTheme.shouldUseDarkColors ? [0, 0, 0] : [255, 255, 255])
+  nativeWindow?.quiet(win.getNativeWindowHandle())
+  careForPage(win, { port: livePort, showsConsole: (w) => isOwnPage(w.webContents.getURL(), true, port), unsaved: holdsUnsaved, restart: restartPage })
   win.once('ready-to-show', () => { shown.add(win); if (BACKGROUND) win.showInactive(); else win.show() })
   win.on('close', (e) => {
     if (quitting || shutdown || closing.has(win)) return
@@ -151,12 +181,13 @@ function makeWindow(place: Electron.BrowserWindowConstructorOptions): BrowserWin
   // Chromium keeps a page that asks to be kept, and says nothing: ask the person.
   wc.on('will-prevent-unload', (e) => {
     if (shutdown || discarded.has(win)) return e.preventDefault()
+    if (reloadsItself.delete(win)) return
     const go = dialog.showMessageBoxSync(win, { type: 'warning', message: 'Leave this page and discard unsaved work?', buttons: ['Stay', 'Discard'], defaultId: 0, cancelId: 0 })
     if (go === 1) return e.preventDefault()
     quitting = false
     closing.delete(win)
   })
-  wc.on('did-navigate', () => wc.setZoomFactor(readState().zoom ?? 1))
+  wc.on('did-navigate', () => { wc.setZoomFactor(readState().zoom ?? 1); dressPage(wc) })
   wc.on('did-fail-load', (_e, code, description, url, isMainFrame) => {
     if (!isMainFrame || code === -3 || !isOwnPage(url, true, port)) return
     log('console_load_failed', { code, description })
@@ -208,6 +239,7 @@ async function showConsole(at?: string): Promise<void> {
     if (found === null || !main) return
     port = found
     log('console_opened', { port })
+    main.setTitle(`${NAME} \u2014 localhost:${port}`)
   } finally { waiting = false }
   const page = wanted && isOwnPage(wanted, true, port) ? wanted : home()
   wanted = undefined
@@ -221,7 +253,11 @@ function createMain(): void {
   const keep = (): void => { if (main && !main.isFullScreen() && !main.isMinimized() && !BACKGROUND) saveState({ bounds: main.getBounds() }) }
   main.on('resized', keep)
   main.on('moved', keep)
-  main.on('closed', () => { main = null })
+  main.on('closed', () => { main = null; links.pageLeft() })
+  const wc = main.webContents
+  wc.on('did-navigate', () => links.pageLeft())
+  wc.on('render-process-gone', () => links.pageLeft())
+  wc.on('did-finish-load', () => { if (isOwnPage(wc.getURL(), true, port)) links.pageLoaded() })
   void showConsole()
 }
 
@@ -250,6 +286,9 @@ ipcMain.handle('walnutNotify', (e, body: unknown) => {
   if (!fromConsole(e)) throw new Error('notifications are posted only from the Walnut console page')
   return answerNotice({ windowOf, bringForward, fallback: () => main, bundleId: BUNDLE_ID }, e.sender, body)
 })
+
+ipcMain.on('walnutQuickBar', (e, body: unknown) => { if (fromConsole(e)) quickBar.received(e.sender, body) })
+ipcMain.on('walnutQuickBarChooser', (e, open: unknown) => { if (fromConsole(e)) quickBar.chooser(e.sender, open === true) })
 
 /** A site on this machine shown inside the console (an editor, a session's web service) may copy, paste and fill the screen. */
 const FRAME_PERMISSIONS = new Set(['clipboard-read', 'clipboard-sanitized-write', 'fullscreen'])
@@ -287,6 +326,7 @@ function menu(): void {
       }
     },
     closeColumn: page((wc, win) => {
+      if (quickBar.closeIfFocused()) return
       void wc.executeJavaScript(`window.__walnutDesktop?.menuChord?.('Cmd+W') === true`).catch(() => false)
         .then((used) => { if (used !== true && win !== main && !win.isDestroyed()) win.close() })
     }),
@@ -295,14 +335,11 @@ function menu(): void {
       // Asked first even when nothing would be lost: the page saves the last words typed as it answers.
       else void mayDiscard(win, 'Reload and discard unsaved work?', 'Reload', 'reload').then((answer) => { if (answer !== 'keep' && !win.isDestroyed()) wc.reload() })
     }),
-    restartPage: page((wc, win) => {
+    restartPage: page((_wc, win) => {
       void mayDiscard(win, 'Restart the page and discard unsaved work?', 'Restart', 'reload').then((answer) => {
         if (answer === 'keep' || win.isDestroyed()) return
         discarded.delete(win)
-        log('page_process_restarted')
-        deaths.delete(wc)
-        // render-process-gone loads the page again, in a new process.
-        wc.forcefullyCrashRenderer()
+        restartPage(win)
       })
     }),
     openInBrowser: () => openOutside(home()),
@@ -312,6 +349,16 @@ function menu(): void {
       const zoom = step === 'reset' ? 1 : zoomStep(wc.getZoomFactor(), step)
       wc.setZoomFactor(zoom)
       saveState({ zoom })
+    },
+    reducesGlass: () => readState().reduceGlass === true,
+    reduceGlass: (on) => {
+      saveState({ reduceGlass: on })
+      for (const w of BrowserWindow.getAllWindows()) if (!quickBar.owns(w)) setGlass(w.webContents, on)
+    },
+    demo: (what) => {
+      void sendToDemo(what, path.resolve(process.execPath, '../../..')).then((failed) => {
+        if (failed && main) void dialog.showMessageBox(main, { type: 'warning', message: 'Walnut Demo could not open', detail: failed })
+      })
     },
   })
 }
@@ -326,8 +373,11 @@ function logMemory(): void {
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on('second-instance', showMain)
+  // Comes only once macOS knows this app for the scheme (flavor.ts).
+  app.on('open-url', (e, url) => { e.preventDefault(); openAppLink(url) })
   // The Dock icon: with a window in view, macOS brings that one forward by itself.
-  app.on('activate', (_e, visible) => { if (!main || !visible) showMain() })
+  // The quick bar's receipts are no such window.
+  app.on('activate', () => { if (!main || !BrowserWindow.getAllWindows().some((w) => !quickBar.owns(w) && w.isVisible())) showMain() })
   app.on('before-quit', (e) => {
     if (quitting || shutdown) return
     e.preventDefault()
@@ -348,6 +398,7 @@ else {
   void app.whenReady().then(() => {
     log('app_launched', { version: app.getVersion(), chrome: process.versions.chrome, pid: process.pid })
     if (BACKGROUND && process.platform === 'darwin') app.setActivationPolicy('accessory')
+    if (REPLACES_INSTALLED_APP && app.isPackaged && !BACKGROUND) app.setAsDefaultProtocolClient(LINK_SCHEME)
     permissions()
     menu()
     createMain()

@@ -20,7 +20,7 @@ export function log(event: string, fields: Record<string, unknown> = {}): void {
   } catch { /* a log is never worth a failure */ }
 }
 
-export interface ShellState { bounds?: unknown; zoom?: number }
+export interface ShellState { bounds?: unknown; zoom?: number; reduceGlass?: boolean }
 
 const stateFile = (): string => path.join(app.getPath('userData'), 'window.json')
 

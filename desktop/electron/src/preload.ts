@@ -2,7 +2,7 @@
  * What the console finds in this window. The page talks to the Mac app through
  * `window.webkit.messageHandlers.<name>.postMessage(...)` (web/src/utils/mac-app.ts), so this app
  * gives it the same names and the page needs no second set of calls. A handler that is not here
- * (dictation, the app's update, the quick bar's own panel) reads as an app without that part, and
+ * (dictation, the app's update) reads as an app without that part, and
  * the page falls back as it does in a browser. Runs in the main frame only, never a frame inside it.
  */
 import { contextBridge, ipcRenderer } from 'electron'
@@ -17,9 +17,15 @@ if (location.protocol === 'http:' && self.origin === location.origin) {
       walnutClipboard: send('walnutClipboard'),
       walnutChrome: send('walnutChrome'),
       walnutNotify: ask('walnutNotify'),
+      walnutQuickBar: send('walnutQuickBar'),
       // Its presence says: beside the installed Walnut.app, never in its place.
       walnutPreview: send('walnutPreview'),
     },
+  })
+
+  // page-care.ts asks how much memory this page holds and whether anyone can see it.
+  ipcRenderer.on('walnutProbe', () => {
+    void process.getProcessMemoryInfo().then((m) => ipcRenderer.send('walnutProbe', { kb: m.private, hidden: document.hidden }))
   })
 
   // The title bar takes the page's background colour, on load and at every theme change.

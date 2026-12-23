@@ -1,25 +1,17 @@
-import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { expect, test, type ElectronApplication } from '@playwright/test'
 import fs from 'node:fs'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { createRequire } from 'node:module'
-import os from 'node:os'
 import path from 'node:path'
+import { clickMenu, consolePage, electronBinary, launchElectron, opened, windows } from './electron-helpers'
 
 /**
  * The Mac app on Chromium (desktop/electron): the real program, in a window nobody sees, on the
  * fixture server's console. What a page cannot check from a browser: the names the page finds, where
  * links and new windows go, a page process that dies, a server that is not there yet.
  * Needs Electron's own binary: `bun install && bun x install-electron && bun run build` there.
+ * The quick bar's panel, links, and the page's own care: electron-parts.spec.ts.
  */
-
-const APP = path.join(import.meta.dirname, '../../../desktop/electron')
-const electronBinary = (): string | null => {
-  try {
-    const file = createRequire(path.join(APP, 'package.json'))('electron') as string
-    return fs.existsSync(file) && fs.existsSync(path.join(APP, 'out/main.js')) ? file : null
-  } catch { return null }
-}
 
 test.skip(process.platform !== 'linux' || !electronBinary(), 'Electron is not installed in desktop/electron')
 test.setTimeout(120_000)
@@ -28,31 +20,8 @@ let app: ElectronApplication | null = null
 let data = ''
 
 async function launch(ports: string): Promise<ElectronApplication> {
-  data = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-electron-'))
-  app = await _electron.launch({
-    executablePath: electronBinary()!,
-    args: ['--no-sandbox', '--ozone-platform=headless', APP],
-    env: { ...process.env as Record<string, string>, WALNUT_DESKTOP_PORTS: ports, WALNUT_DESKTOP_USER_DATA: data, WALNUT_DESKTOP_E2E_BACKGROUND: '1' },
-  })
-  await app.evaluate(({ shell }) => {
-    const opened: string[] = []
-    Object.assign(globalThis, { opened })
-    shell.openExternal = async (url: string) => { opened.push(url) }
-  })
+  ({ app, data } = await launchElectron(ports))
   return app
-}
-const opened = (a: ElectronApplication): Promise<string[]> => a.evaluate(() => (globalThis as unknown as { opened: string[] }).opened)
-const windows = (a: ElectronApplication): Promise<string[]> => a.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.webContents.getURL()))
-const clickMenu = (a: ElectronApplication, menu: string, item: string): Promise<void> => a.evaluate(({ Menu }, [m, i]) => {
-  Menu.getApplicationMenu()!.items.find((x) => x.label === m)!.submenu!.items.find((x) => x.label === i)!.click()
-}, [menu, item])
-
-async function consolePage(a: ElectronApplication): Promise<Page> {
-  const page = await a.firstWindow()
-  // With no screen the window opens at its smallest, where the console has its phone layout.
-  await a.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].setContentSize(1200, 800) })
-  await expect(page.getByTestId('sidebar-core-app-notes')).toBeVisible({ timeout: 60_000 })
-  return page
 }
 
 test.afterEach(async () => {
@@ -70,7 +39,7 @@ test('the console runs in the app: its handlers, its windows and its links', asy
 
   await test.step('the page finds the Mac app, and only the parts this one has', async () => {
     expect(await page.evaluate(() => Object.keys((window as unknown as { webkit: { messageHandlers: object } }).webkit.messageHandlers).sort()))
-      .toEqual(['walnutChrome', 'walnutClipboard', 'walnutNotify', 'walnutPreview'])
+      .toEqual(['walnutChrome', 'walnutClipboard', 'walnutNotify', 'walnutPreview', 'walnutQuickBar'])
     expect(await page.evaluate(() => (window as unknown as { webkit: { messageHandlers: { walnutNotify: { postMessage(b: unknown): Promise<unknown> } } } }).webkit.messageHandlers.walnutNotify.postMessage({ op: 'take' }))).toEqual({})
   })
 

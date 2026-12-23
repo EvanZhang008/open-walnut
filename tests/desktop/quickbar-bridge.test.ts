@@ -15,6 +15,7 @@ const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
 const bridge = read('web/src/components/quickbar/quickbar-native.ts')
 const panel = read('desktop/QuickBarPanel.swift')
 const main = read('desktop/main.swift')
+const electron = read('desktop/electron/src/quickbar.ts')
 
 const posted = [...bridge.slice(bridge.indexOf('export type NativeQuickBarMessage'), bridge.indexOf('interface Handler')).matchAll(/type: '(\w+)'/g)].map((m) => m[1]!)
 const pageApi = (() => {
@@ -44,6 +45,14 @@ describe('the quick bar bridge between the page and the Mac app', () => {
     for (const fn of new Set(calls)) expect(pageApi, `the app calls ${fn}() but QuickBarPageApi has none`).toContain(fn)
     const page = read('web/src/components/quickbar/QuickBarPanelPage.tsx')
     for (const fn of pageApi) expect(page, `QuickBarPanelPage.tsx exposes no ${fn}`).toMatch(new RegExp(`\\b${fn}(:|,|\\s*\\()`))
+  })
+
+  it('the app on Chromium answers the same messages and calls the same functions', () => {
+    for (const type of posted) expect(electron, `quickbar.ts does not answer "${type}"`).toContain(`msg.type === '${type}'`)
+    const calls = [...electron.matchAll(/['`](\w+)\((?:\)|\$\{)/g)].map((m) => m[1]!).filter((fn) => fn !== 'require')
+    expect(new Set(calls)).toEqual(new Set([...panel.matchAll(/call\((?:mode == "bar" \? )?"(\w+)\(|: "(\w+)\(\)"\)/g)].flatMap((m) => [m[1], m[2]]).filter(Boolean)))
+    for (const preload of ['preload.ts', 'quickbar-preload.ts']) expect(read(`desktop/electron/src/${preload}`)).toMatch(/walnutQuickBar: /)
+    expect(electron).toContain("['-i', '-x', file]")
   })
 
   it('both app builds compile the panel, and the capture makes no sound', () => {

@@ -8,6 +8,7 @@ import path from 'node:path'
 const here = import.meta.dirname
 const arch = process.argv[2] ?? 'arm64'
 const png = fs.readFileSync(path.join(here, '..', 'assets', 'walnut-preview-icon.png'))
+const { replacesInstalledApp } = JSON.parse(fs.readFileSync(path.join(here, 'src', 'flavor.json'), 'utf8'))
 // An .icns file: a header, then the 1024 px PNG as one entry (macOS makes the small sizes from it).
 const entry = (type, data) => Buffer.concat([Buffer.from(type, 'latin1'), Buffer.from(Uint32Array.of(data.length + 8).buffer).swap32(), data])
 const icns = path.join(here, 'dist', 'icon.icns')
@@ -27,6 +28,8 @@ const [out] = await packager({
   icon: icns,
   asar: true,
   prune: false,
+  // Only the build that takes the installed app's place opens its links (src/flavor.ts).
+  ...(replacesInstalledApp ? { protocols: [{ name: 'Walnut link', schemes: ['open-walnut'] }] } : {}),
   // The app is its bundle and one page; nothing of node_modules or the sources goes in.
   ignore: (file) => file !== '' && !/^\/(out|ui|package\.json)(\/|$)/.test(file),
   extendInfo: {

@@ -9,6 +9,9 @@ export interface MenuActions {
   restartPage(): void
   openInBrowser(): void
   zoom(step: number | 'reset'): void
+  reducesGlass(): boolean
+  reduceGlass(on: boolean): void
+  demo(what: 'open' | 'reset'): void
 }
 
 export function installMenuBar(name: string, act: MenuActions): void {
@@ -16,7 +19,9 @@ export function installMenuBar(name: string, act: MenuActions): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: name, submenu: [
       { role: 'about' }, separator,
-      { label: 'Settings…', accelerator: 'Cmd+,', click: act.settings }, separator,
+      { label: 'Settings…', accelerator: 'Cmd+,', click: act.settings },
+      { label: 'Open Demo', click: () => act.demo('open') },
+      { label: 'Reset Demo', click: () => act.demo('reset') }, separator,
       { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, separator,
       { role: 'quit' },
     ] },
@@ -32,6 +37,7 @@ export function installMenuBar(name: string, act: MenuActions): void {
     { label: 'View', submenu: [
       { label: 'Reload', accelerator: 'Cmd+R', click: act.reload },
       { label: 'Restart Page Process', accelerator: 'Cmd+Shift+R', click: act.restartPage },
+      { label: 'Reduce Transparency', type: 'checkbox', checked: act.reducesGlass(), click: (item) => act.reduceGlass(item.checked) },
       { label: 'Open in Browser', accelerator: 'Cmd+B', click: act.openInBrowser }, separator,
       { label: 'Zoom In', accelerator: 'Cmd+=', click: () => act.zoom(1) },
       { label: 'Zoom Out', accelerator: 'Cmd+-', click: () => act.zoom(-1) },
