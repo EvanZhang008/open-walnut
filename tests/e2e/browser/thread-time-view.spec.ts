@@ -103,6 +103,70 @@ test('what he acknowledged keeps its place and its height past the stay, both wa
   }
 })
 
+test('two conversations of one thread acknowledged: each has its own Undo, whichever came last', async ({ page }) => {
+  await preparePage(page, { width: 1440, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
+  await openLead(page, look!.project, T.pond)
+  await at(page, 'org-threads-view-time').click()
+  await at(page, 'org-threads-time-conversation').click()
+  const two = items(page).and(page.locator(`[data-thread-id="${T.barrel}"]`))
+  await setScroll(page, 1e6)
+  await expect(async () => { await setScroll(page, 1e6); await expect(two).toHaveCount(2, { timeout: 500 }) }).toPass({ timeout: 20_000 })
+  const key = (n: number, name: string) => two.nth(n).getByRole('button', { name, exact: true })
+  for (const [first, last] of [[0, 1], [1, 0]] as const) {
+    await two.first().scrollIntoViewIfNeeded()
+    for (const n of [first, last]) { await key(n, 'Acknowledge').click(); await expect(key(n, 'Undo')).toBeVisible() }
+    await shot(page, at(page, 'org-threads').first(), `two-acknowledged-${first}`)
+    // The first press taken back: that one is live, the other as it was, and it can still be undone.
+    await key(first, 'Undo').click()
+    await expect(key(first, 'Acknowledge')).toBeVisible()
+    await expect(key(last, 'Undo')).toBeVisible()
+    await expect(two.nth(last)).toHaveClass(/is-greyed/)
+    await shot(page, at(page, 'org-threads').first(), `first-undone-${first}`)
+    await key(last, 'Undo').click()
+    await expect(key(last, 'Acknowledge')).toBeVisible()
+  }
+})
+
+for (const [name, width] of [['the side pane', 1440], ['a phone', 390]] as const) {
+  test(`${name}: each way of Time comes back at what he read`, async ({ page }) => {
+    await preparePage(page, width === 390 ? { width: 1256, height: 775, theme: 'light' } : { width, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
+    await openLead(page, look!.project, T.pond)
+    if (width === 390) await page.setViewportSize({ width, height: 780 })
+    await at(page, 'org-threads-view-time').click()
+    const read = (sel: string, id: string) => scroller(page).evaluate((box, [sel, id]) => {
+      const edge = Math.max(box.getBoundingClientRect().top, box.querySelector('[data-thread-list-bar]')?.getBoundingClientRect().bottom ?? 0)
+      const el = [...box.querySelectorAll<HTMLElement>(sel!)].find((e) => e.getBoundingClientRect().bottom > edge + 1)!
+      return { id: el.getAttribute(id!)!, y: Math.round(el.getBoundingClientRect().top) }
+    }, [sel, id])
+    const ways = [['conversation', '.thread-time-item[data-group]', 'data-group'], ['thread', 'li.org-thread[data-thread-id]', 'data-thread-id']] as const
+    const back = async (n: number, was: { id: string; y: number }) => {
+      const [way, sel, id] = ways[n]!
+      await expect.poll(() => read(sel, id), { message: `by ${way}: the one he read, where it stood` }).toEqual(was)
+      await framesDrawn(page, 20)
+      expect(await read(sel, id), `by ${way}: it stays there`).toEqual(was)
+    }
+    const left: Array<{ id: string; y: number }> = []
+    for (const [n, [way, sel, id]] of ways.entries()) {
+      await at(page, `org-threads-time-${way}`).click()
+      for (let i = 0; i < 3; i++) { await scroller(page).hover(); await page.mouse.wheel(0, 2_600); await framesDrawn(page, 8) }
+      left.push(await read(sel, id))
+      // A look at another tab of the pane and back.
+      await page.locator(RAIL).getByRole('tab', { name: /^Tasks/ }).click()
+      await framesDrawn(page, 8)
+      await page.locator(RAIL).getByRole('tab', { name: /^Threads/ }).click()
+      await back(n, left[n]!)
+    }
+    // A phone's bar row scrolls away with the list: its switch is pressed at the top, so that is the place he leaves.
+    if (width === 390) return
+    await at(page, 'org-threads-view-list').click()
+    await framesDrawn(page, 8)
+    await at(page, 'org-threads-view-time').click()
+    await back(1, left[1]!)
+    await at(page, 'org-threads-time-conversation').click()
+    await back(0, left[0]!)
+  })
+}
+
 for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900, theme: 'light' as const }, false], ['a phone', { width: 390, height: 780, theme: 'light' as const }, true]] as const) {
   test(`Time in ${name}: by thread, by conversation, his words at once, read ones folded`, async ({ page, request }) => {
     const errors: string[] = []

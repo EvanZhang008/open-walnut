@@ -156,14 +156,13 @@ export interface TimeListHandle { /** Brings a thread's newest conversation for 
 /** What the model asks of a card here. */
 const factsOf = (a: Parameters<typeof decisionOf>[1], everyAck: boolean): CardFacts => ({ everyAck, decision: (t) => { const d = decisionOf(t, a); return { stored: d.stored, decides: decidesAs(d.kind) }; } });
 
-export function ConversationList({ threads, root, handle, ...item }: Omit<ItemProps, 'c' | 'open' | 'kept' | 'onOpen' | 'onWrote'> & {
-  threads: readonly OrgThread[]; root: RefObject<HTMLElement | null>; handle: Ref<TimeListHandle>; whole: (t: OrgThread) => ReactNode;
+export function ConversationList({ threads, root, handle, from, ...item }: Omit<ItemProps, 'c' | 'open' | 'kept' | 'onOpen' | 'onWrote'> & {
+  threads: readonly OrgThread[]; root: RefObject<HTMLElement | null>; handle: Ref<TimeListHandle>; /** The conversation he read as he left this view: drawn to at once when he is back. */ from?: string; whole: (t: OrgThread) => ReactNode;
 }) {
   const { shared, now, owner } = item;
   const listRef = useRef<HTMLUListElement>(null);
   // The read ones he opened, this visit only.
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
-  const [count, countNow, setCount] = useHeldState(STEP);
   const [, setTurn] = useState(0);
   // Each thread's conversations, made again only for a thread that changed (new facts start them afresh).
   const oneCard = useExperimental('threads_one_card');
@@ -182,6 +181,7 @@ export function ConversationList({ threads, root, handle, ...item }: Omit<ItemPr
   }, []);
   const was = useRef<Placed | null>(null);
   const place = placed(was.current, list, sent.current);
+  const [count, countNow, setCount] = useHeldState(() => STEP + Math.max(0, from ? place.order.indexOf(from) : 0));
   const byId = useMemo(() => new Map(list.map((c) => [c.id, c])), [list]);
   const drawn = place.order.slice(0, count + place.added).map((id) => byId.get(id)!);
   const more = place.order.length > drawn.length;

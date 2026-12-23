@@ -47,12 +47,11 @@ export function useBoxStay(threadId: string, ackId: string | undefined, at?: str
   const undo = useContext(AckUndoContext);
   const can = on && !!undo && !!undoOf(m, threadId, ackId);
   if (alone && cardGreyed(m, threadId)) {
-    // The card's Undo takes back the last press: only the box that press was on (or a press on the whole card) offers it.
-    const last = undoOf(m, threadId);
-    const card = !!undo && !!last && (!last.boxes.length || last.boxes.includes(ackId!));
+    // Each box its own Undo: the press that greyed it, whichever came last on the thread.
+    const card = !!undo && !!undoOf(m, threadId, ackId, true);
     return {
       attrs: { ...STAY_GREYED, 'data-ack-until': String(m.deadline) }, on: true, followed,
-      label: <BoxStayLabel scope={ENTRY_ROWS} word={stayWordOf(m, threadId)} {...(card ? { undo: () => undo!(threadId) } : {})} />,
+      label: <BoxStayLabel scope={ENTRY_ROWS} word={stayWordOf(m, threadId)} {...(card ? { undo: () => undo!(threadId, ackId) } : {})} />,
     };
   }
   if (!!ackId && cardLabelBox(m, threadId) === ackId) {

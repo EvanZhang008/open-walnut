@@ -45,7 +45,7 @@ import { REQUEST_VIEW_PAGE } from './request-view-model';
 import { isTimeWay, type TimeWay } from './thread-time-model';
 import { PLACED_ATTR } from './leave-scroll';
 import { afterScrollOf } from './scrolled-at-rest';
-import { firstShown, inFamilies, keepPlace, parentsHere, placesOf, restoredTop, rowCard, type Families, type RowCard, type ViewPlace } from './thread-cards-tree-model';
+import { firstShown, inFamilies, keepPlace, parentsHere, placesOf, restoredTop, rowCard, type Families, type PlacedView, type RowCard, type ViewPlace } from './thread-cards-tree-model';
 import { CARD_HEAD, askThreadFocus, listBarOf, threadFocusAsk, whileSettling } from './thread-focus';
 import { STAND_IN, cardKey, useSoon } from './cards-soon';
 import { TREE_FRAME_CLASS, TreeRowContext, treeRowStore, type TreeRowsNow } from './thread-tree-row';
@@ -138,10 +138,19 @@ const CARD_ROWS = 'li.org-thread[data-thread-id]:not([data-copy]):not(.is-merged
 const ownerOfRow = (el: Element): string | undefined => el.getAttribute('data-owner') ?? undefined;
 const cardRowsOf = (root: Element): HTMLElement[] => Array.from(root.querySelectorAll<HTMLElement>(CARD_ROWS)).filter((el) => el.closest('[data-testid="org-threads"]') === root);
 
-/** The card he reads in the list `root`: the first that shows below its bar row, with how far its top stands from `edge` (the box's top). */
-function cardRead(root: Element, edge: number): { id: string; offset: number; owner?: string } | null {
+/** The items of Time by conversation (ThreadTimeList.tsx), in the order drawn: each named by its own id. */
+const itemRowsOf = (root: Element): HTMLElement[] => Array.from(root.querySelectorAll<HTMLElement>('.thread-time-item[data-group]'));
+/** What he reads by in `view`: its cards, or its conversations; null: the Tree, whose row is the one he pressed. */
+const READ_BY: Record<PlacedView, { rows: (root: Element) => HTMLElement[]; id: string } | null> = {
+  list: { rows: cardRowsOf, id: 'data-thread-id' }, tree: null, 'time-thread': { rows: cardRowsOf, id: 'data-thread-id' }, 'time-conversation': { rows: itemRowsOf, id: 'data-group' },
+};
+
+/** The row he reads in `view` of the list `root`: the first that shows below its bar row, with how far its top stands from `edge` (the box's top). */
+function rowRead(view: PlacedView, root: Element, edge: number): { id: string; offset: number; owner?: string } | null {
+  const by = READ_BY[view];
+  if (!by) return null;
   const below = listBarOf(root)?.getBoundingClientRect().bottom ?? edge;
-  const row = firstShown(cardRowsOf(root).map((el) => { const r = el.getBoundingClientRect(); return { id: el.getAttribute('data-thread-id')!, owner: ownerOfRow(el), top: r.top, bottom: r.bottom }; }), below);
+  const row = firstShown(by.rows(root).map((el) => { const r = el.getBoundingClientRect(); return { id: el.getAttribute(by.id)!, owner: ownerOfRow(el), top: r.top, bottom: r.bottom }; }), below);
   return row ? { id: row.id, offset: row.top - edge, ...(row.owner ? { owner: row.owner } : {}) } : null;
 }
 
@@ -240,6 +249,8 @@ export interface CardsTree {
   tree: boolean;
   /** Time is picked (experiment threads_time_view): what one item of it is; null in the List and the Tree. */
   time: TimeWay | null;
+  /** The conversation he read as he left Time by conversation: it draws to there at once when he is back. */
+  readAt: string | undefined;
   /** Its By thread / By conversation switch, a line of the bar row under the keys; null outside Time. */
   wayKey: ReactNode;
   /** The Tree's own element (TreeFrame), by which a saved row is found again. */
@@ -301,12 +312,14 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
   // Each sub-thread's parent, as the cards' "Parent:" line reads it; read only while the Tree shows.
   const parents = useMemo(() => parentsHere(tree && all ? all : [], walnutOn), [tree, all, walnutOn]);
   const families = useMemo(() => familiesFor(parents), [parents]);
-  const shown: CardsView = tree ? 'tree' : time ? 'time' : 'list';
+  const shown: PlacedView = tree ? 'tree' : time ? `time-${way}` : 'list';
+  // The views drawn as cards, a few a frame (cards-soon.tsx): each comes back at the card he read.
+  const asCards = (v: PlacedView): boolean => v === 'list' || v === 'time-thread';
   // The view he is on his way to; each view's place in the one box both are drawn in is kept by node (model: placesOf).
-  const entering = useRef<{ view: CardsView; restore: boolean } | null>(null);
+  const entering = useRef<{ view: PlacedView; restore: boolean } | null>(null);
   // A saved place the box could not reach (the restore below), with where that left the list in the
   // box: still the view's place while the list stands there.
-  const unreached = useRef<{ node: string; view: CardsView; place: ViewPlace; at: number } | null>(null);
+  const unreached = useRef<{ node: string; view: PlacedView; place: ViewPlace; at: number } | null>(null);
   // The last row he went to a card from: the Tree's mark.
   const [picked, setPicked] = useState<{ node: string; id: string; owner?: string } | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
@@ -324,17 +337,17 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     // left it: the short scroll written meanwhile never replaces it. Once he moved the list, what he sees is.
     const short = unreached.current;
     const held = short && short.node === node && short.view === shown && Math.abs(seen - short.at) < 1 ? short.place : null;
-    // The row the place is read by: the Tree's, the row he pressed; the List's, the card he reads.
+    // The row the place is read by: the Tree's, the row he pressed; any other's, the card or conversation he reads.
     // Not a List at its very start (what lands above its first card while he is away shows when he
     // is back), nor one that stands where a restore fell short (the place kept is the one he left).
     const by = row?.key ? { id: row.id, offset: row.key.getBoundingClientRect().top - edge, ...(row.owner ? { owner: row.owner } : {}) }
-      : shown === 'list' && !held && box.scrollTop > 0.5 && root.current ? cardRead(root.current, edge) : null;
+      : !held && box.scrollTop > 0.5 && root.current ? rowRead(shown, root.current, edge) : null;
     return { ...(held ?? { root: seen }), ...(by ? { row: by } : {}) };
   }, [shown, node]);
   // The place read last while the page was at rest, with the node and view it is of: what the list
   // stores as it goes off the page. Read after each scroll of its box (his, or the restore's below),
   // the only thing that moves a place.
-  const atRest = useRef<{ node: string; view: CardsView; place: ViewPlace } | null>(null);
+  const atRest = useRef<{ node: string; view: PlacedView; place: ViewPlace } | null>(null);
   const note = useLeanCallback(() => {
     const place = readPlace();
     if (place) atRest.current = { node, view: shown, place };
@@ -348,8 +361,7 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
   }, [shown, node]);
   // Every way out of a view by his press goes through here: the place of the view he leaves is kept,
   // read in the press itself (the page is laid out there, and it needs the row he pressed).
-  const go = useLeanCallback<Go>((to, row, forCard = false) => {
-    if (to === shown) return;
+  const leaveFor = useLeanCallback((to: PlacedView, row?: RowLeft, forCard = false) => {
     const place = readPlace(row);
     if (place) keepPlace(node, shown, place);
     // What is kept now is this read: an older one at rest never replaces it.
@@ -357,20 +369,30 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     unreached.current = null;
     // A view he comes to for a card is placed by that card's own jump, never by the place saved.
     entering.current = { view: to, restore: !forCard };
-    // The List comes back at a card (cards-soon.tsx reopen): the one asked for (its ask names it), or
+    // The List, or Time by thread, comes back at a card (cards-soon.tsx reopen): the one asked for (its ask names it), or
     // by the switch the card he left at.
     // With no card saved (he left it at its start, or the card is not known) it comes back as a new list.
-    const left = forCard ? null : placesOf(node).list;
-    if (to === 'list' && (forCard || left)) cards?.reopen(left?.row ? cardKey(left.row.id) : undefined, !!left && !left.row);
+    const left = forCard ? null : placesOf(node)[to];
+    if (asCards(to) && (forCard || left)) cards?.reopen(left?.row ? cardKey(left.row.id) : undefined, !!left && !left.row);
     if (row) setPicked({ node, id: row.id, ...(row.owner ? { owner: row.owner } : {}) });
+  }, [shown, node, cards, readPlace]);
+  const go = useLeanCallback<Go>((to, row, forCard) => {
+    const at = to === 'time' ? `time-${way}` as const : to;
+    if (at === shown) return;
+    leaveFor(at, row, forCard);
     setView(to);
-  }, [shown, node, setView, cards, readPlace]);
+  }, [shown, way, leaveFor, setView]);
+  const goWay = useLeanCallback((to: TimeWay) => {
+    if (to === way) return;
+    leaveFor(`time-${to}`);
+    setWay(to);
+  }, [way, leaveFor, setWay]);
   // The list comes on the page (the rail's tab picked again, his node picked again) in the view it
   // was left in, at the place kept for it: the same way back as by the switch. Not when a card was
   // asked for meanwhile (a chat's thread line): that card's own jump places the list.
   const back = (): ViewPlace | undefined => (threadFocusAsk(owner) ? undefined : placesOf(node)[shown]);
   // Before its first cards take their places: the List comes back AT the card he read (cards-soon.tsx reopen).
-  useState(() => { const at = shown === 'list' ? back()?.row : undefined; if (at) cards?.reopen(cardKey(at.id)); });
+  useState(() => { const at = asCards(shown) ? back()?.row : undefined; if (at) cards?.reopen(cardKey(at.id)); });
   useLayoutEffect(() => {
     if (back()) entering.current = { view: shown, restore: true };
     const stop = afterScrollOf(() => root.current, note);
@@ -399,7 +421,7 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
       if (!place?.row) return null;
       const line = shown === 'tree'
         ? treeRowIn(treeRef.current, place.row.id, place.row.owner)
-        : root.current ? cardRowsOf(root.current).find((el) => el.getAttribute('data-thread-id') === place.row!.id && ownerOfRow(el) === place.row!.owner) : null;
+        : root.current ? READ_BY[shown]?.rows(root.current).find((el) => el.getAttribute(READ_BY[shown]!.id) === place.row!.id && ownerOfRow(el) === place.row!.owner) : null;
       return line ? line.getBoundingClientRect().top - box.getBoundingClientRect().top : null;
     };
     // Where the place saved is from where the box stands, in px. The list's place in the box is what
@@ -423,7 +445,7 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     };
     // The List back at a card still draws the cards above it (cards-soon.tsx): the card is held at
     // its place until they are in.
-    const filling = (): boolean => shown === 'list' && !!place?.row && !!root.current?.querySelector(STAND_IN);
+    const filling = (): boolean => asCards(shown) && !!place?.row && !!root.current?.querySelector(STAND_IN);
     const reached = take();
     if ((reached && !filling()) || !place || !root.current) { unreached.current = null; return; }
     // The box cannot reach the place yet (the card he left is gone and the list's cards are drawn after
@@ -441,8 +463,8 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
   }, [shown, ready, node, cards]);
   // Drawn again only when what they show changed, never with every draw of the list around them.
   const key = useMemo(() => (on || timeOn ? (
-    <SegmentedControl<CardsView> key="cards-view" size="sm" aria-label="Show threads as" value={shown} onChange={(v) => go(v)} options={OPTIONS.filter((o) => (o.value === 'tree' ? on : o.value === 'time' ? timeOn : true))} />
-  ) : null), [on, timeOn, shown, go]);
-  const wayKey = useMemo(() => (time ? <SegmentedControl<TimeWay> size="sm" aria-label="Order by time" value={way} onChange={setWay} options={WAYS} /> : null), [time, way, setWay]);
-  return { key, tree, time: time ? way : null, wayKey, treeRef, nav, families, toList };
+    <SegmentedControl<CardsView> key="cards-view" size="sm" aria-label="Show threads as" value={time ? 'time' : tree ? 'tree' : 'list'} onChange={(v) => go(v)} options={OPTIONS.filter((o) => (o.value === 'tree' ? on : o.value === 'time' ? timeOn : true))} />
+  ) : null), [on, timeOn, time, tree, go]);
+  const wayKey = useMemo(() => (time ? <SegmentedControl<TimeWay> size="sm" aria-label="Order by time" value={way} onChange={goWay} options={WAYS} /> : null), [time, way, goWay]);
+  return { key, tree, time: time ? way : null, readAt: placesOf(node)['time-conversation']?.row?.id, wayKey, treeRef, nav, families, toList };
 }

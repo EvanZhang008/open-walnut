@@ -134,7 +134,9 @@ export function firstShown<T extends { top: number; bottom: number }>(rows: read
 }
 
 /** The places kept for one node's list, one per view, each saved when he leaves that view. */
-export interface ViewPlaces { node: string; list?: ViewPlace; tree?: ViewPlace; time?: ViewPlace }
+export interface ViewPlaces { node: string; list?: ViewPlace; tree?: ViewPlace; 'time-thread'?: ViewPlace; 'time-conversation'?: ViewPlace }
+/** A view with a place of its own: each way of Time is one. */
+export type PlacedView = Exclude<keyof ViewPlaces, 'node'>;
 
 /** How many nodes' places are kept: the ones he left last. */
 export const PLACES_MAX = 64;
@@ -151,7 +153,7 @@ const kept = new Map<string, ViewPlaces>();
 export const placesOf = (node: string): ViewPlaces => kept.get(node) ?? { node };
 
 /** Keeps `place` as the node's place in `view`: the node he left last is the last one dropped. */
-export function keepPlace(node: string, view: 'list' | 'tree' | 'time', place: ViewPlace): void {
+export function keepPlace(node: string, view: PlacedView, place: ViewPlace): void {
   const next = { ...placesOf(node), [view]: place };
   kept.delete(node);
   kept.set(node, next);

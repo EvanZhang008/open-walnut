@@ -61,6 +61,7 @@ const KINDS: Record<string, { stays: () => AckStays; live?: OrgThread; line: boo
   refusePress: { stays: () => model.refusePress(model.stayAcked(S, PRESSED, now), ID), line: false, why: 'his write refused: the card is live again, nothing moves at the release' },
   pressFiled: { stays: () => model.pressFiled(model.stayAcked(S, PRESSED, now), ID, { at: iso(0), boxes: [] }), line: false, why: 'the server filed his Acknowledge: still greyed whole' },
   undoStay: { stays: () => model.undoStay(model.pressFiled(model.stayAcked(S, PRESSED, now), ID, { at: iso(0), boxes: [] }), ID, { at: iso(0), boxes: [] }), line: false, why: 'his Undo puts the card back live: nothing moves at the release' },
+  undoWaits: { stays: () => model.undoWaits(model.stayAcked(S, PRESSED, now), ID, { at: iso(0), boxes: ['tm-1'] }, true), line: false, why: 'his Undo of one box is out: still greyed whole' },
   pressGone: { stays: () => model.pressGone(model.pressFiled(model.stayAcked(S, PRESSED, now), ID, { at: iso(0), boxes: [] }), ID, { at: iso(0), boxes: [] }), line: false, why: 'its Undo refused: still greyed whole' },
   refuseChoice: { stays: () => model.refuseChoice(model.stayChose(S, PRESSED, now, 'Chose Wire', false), ID, undefined, false), line: false, why: 'his choice refused: the card is live again' },
   stayGone: { stays: () => close.stayGone(S, [[PRESSED, CLOSED]], now), live: CLOSED, line: true, why: 'another task closed it, no press of his: its "Moved to" line stays' },

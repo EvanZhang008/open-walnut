@@ -6,7 +6,8 @@
  * takes back that box only. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, boxGreyed, boxPressMoved, cardGreyed, choseWordOf, headWordOf, localPress, pressFiled, pressGone, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, boxPressAnswered, undoOf, undoStay } from '../../web/src/components/org/ack-stay'
+import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, boxGreyed, boxPressMoved, cardGreyed, choseWordOf, headWordOf, localPress, pressFiled, pressGone, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, boxPressAnswered, undoOf, undoStay, undoWaits } from '../../web/src/components/org/ack-stay'
+import { settleStays } from '../../web/src/components/org/ack-stay-draw'
 import { filedPress } from '../../web/src/components/org/useAckStay'
 import { undoGone } from '../../web/src/components/org/thread-write-failure'
 import { ApiError } from '../../web/src/api/api-error'
@@ -96,6 +97,34 @@ describe('taken back', () => {
     expect(cardGreyed(back, ID)).toBe(false)
     expect(boxGreyed(back, ID, B)).toBe(false)
     expect(boxGreyed(back, ID, A)).toBe(true)
+  })
+
+  it('boxes drawn on their own: each names its own press on a card greyed whole, the first undone leaves the last greyed', () => {
+    let m = pressFiled(stayBoxes(NO_STAYS, CARD, [A], T0), ID, { at: iso(1), boxes: [A] })
+    m = boxPressAnswered(stayLastBox(m, CARD, B, T0 + 1000), ID, true, T0 + 1500)
+    m = pressFiled(m, ID, { at: iso(2), boxes: [B] })
+    expect(undoOf(m, ID, A, true)).toEqual({ at: iso(1), boxes: [A] })
+    expect(undoOf(m, ID, B, true)).toEqual({ at: iso(2), boxes: [B] })
+    const back = undoStay(m, ID, undoOf(m, ID, A, true)!)
+    expect(cardGreyed(back, ID)).toBe(false)
+    expect(boxGreyed(back, ID, A)).toBe(false)
+    expect(boxGreyed(back, ID, B)).toBe(true)
+    // The list read it closed, then open again by his Undo: that is no news, B stays greyed with its Undo.
+    const closed = { ...CARD, closed: { how: 'acked', at: iso(2), by: 'user' }, ackedAt: iso(2) } as unknown as OrgThread
+    const read = settleStays(undoStay(settleStays(m, [closed], new Set(), true), ID, { at: iso(1), boxes: [A] }), [CARD], new Set([ID]), true)
+    expect(boxGreyed(read, ID, B)).toBe(true)
+    expect(undoOf(read, ID, B, true)).toEqual({ at: iso(2), boxes: [B] })
+    // The same when the list reads it open before the Undo's own answer comes; refused, the card is held no longer.
+    const first = { at: iso(1), boxes: [A] }
+    const out = settleStays(undoWaits(settleStays(m, [closed], new Set(), true), ID, first, true), [CARD], new Set([ID]), true)
+    const after = undoWaits(undoStay(out, ID, first), ID, first, false)
+    expect(boxGreyed(after, ID, B)).toBe(true)
+    expect(boxGreyed(after, ID, A)).toBe(false)
+    expect(after.stays.get(ID)?.undoing).toBeUndefined()
+    expect(undoWaits(out, ID, first, false).stays.get(ID)?.undoing).toBeUndefined()
+    // The card's own Acknowledge greyed both: either box takes it back.
+    const card = pressFiled(stayAcked(NO_STAYS, CARD, T0), ID, { at: iso(3), boxes: [] })
+    expect(undoOf(card, ID, A, true)).toEqual({ at: iso(3), boxes: [] })
   })
 })
 

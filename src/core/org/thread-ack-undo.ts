@@ -9,7 +9,9 @@
  * the press left it: a field anyone wrote since (the node's new words, its state, Walnut's own close
  * after the stay) keeps that write. So a second Undo finds no record and changes nothing, an Undo of a
  * press the server never filed finds none either, and a box read by an earlier press stays read (its
- * own record, never touched by this one).
+ * own record, never touched by this one). One part of a newer press goes with an older one's Undo: the
+ * card's end. A box he unreads leaves the card not read whole, so the close (or Acknowledged) that a
+ * newer press on its last box brought goes back, and the boxes that press read stay read.
  *
  * A press that sent the thread to Acknowledged (ack_means_known), while it is still Acknowledged at
  * that press (no news, no newer press since), also takes back what hangs on it since: Walnut's mark
@@ -39,6 +41,8 @@
  */
 import type { OrgThread } from './threads-model.js';
 import { mergedAway } from './thread-merged-record.js';
+import { ackAnswersOn } from './thread-answer-ack.js';
+import { cardView } from './thread-view.js';
 import type { AckUndoTarget, AckUndo, AckUndoField } from './thread-mark-types.js';
 export type { AckUndoTarget, AckUndo, AckUndoField } from './thread-mark-types.js';
 
@@ -185,9 +189,19 @@ function repliesBack(cur: unknown, was: unknown, left: unknown): unknown {
   });
 }
 
+/** The read marks a press set in one field with others: each it moved goes back where it still stands, a field left empty is gone. */
+function marksBack(cur: unknown, was: unknown, left: unknown): unknown {
+  const out = { ...(cur as Record<string, unknown> | undefined) };
+  const before = (was ?? {}) as Record<string, unknown>;
+  for (const [k, v] of Object.entries((left ?? {}) as Record<string, unknown>)) if (json(before[k]) !== json(v) && json(out[k]) === json(v)) { if (before[k] === undefined) delete out[k]; else out[k] = before[k]; }
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** A field the press changed and something else changed since: the parts the press alone changed, back by name (a request's replies). */
 function partBack(k: string, cur: unknown, f: AckUndoField): unknown {
   if (k === 'replies') return repliesBack(cur, f.was, f.now);
+  // The opening post's read mark and the update's: each back by itself, whatever the other was read by since.
+  if (k === 'entriesRead') return marksBack(cur, f.was, f.now);
   if (k === 'opener' && cur && typeof cur === 'object' && f.now && typeof f.now === 'object') {
     const o = cur as Record<string, unknown>;
     const replies = repliesBack(o.replies, (f.was as Record<string, unknown> | undefined)?.replies, (f.now as Record<string, unknown>).replies);
@@ -216,7 +230,71 @@ export function asPressLeft<M extends object>(m: M, d: Record<string, AckUndoFie
 
 /** Set `k` of `o` to `f.was`, or take it off when it was absent. */
 function put(o: Record<string, unknown>, k: string, f: AckUndoField | undefined): void {
-  if (f && has(f, 'was')) o[k] = f.was; else delete o[k];
+  if (f?.was !== undefined) o[k] = f.was; else delete o[k];
+}
+
+/** The press `r` closed the card or sent it to Acknowledged, and it still stands so. */
+const endHeld = (t: OrgThread, r: AckUndo): boolean => ['closed', 'ackedAt'].some((k) => { const f = r.fields[k]; return !!f && has(f, 'now') && same(k, (t as unknown as Record<string, unknown>)[k], f.now); });
+
+/** The boxes `t` holds unread for him, each with the time it shows. */
+const unreadBoxes = (t: OrgThread): Array<{ id: string; at: string }> => (cardView(t, new Set(), { reply: true }).entries ?? []).map((e) => ({ id: e.ackId ?? e.kind, at: e.at }));
+
+/** `cur` with each recorded change of `d` made again, where the value stands as it was before the press. */
+function again<T extends object>(cur: T, d: Record<string, AckUndoField> | undefined): T {
+  const out = { ...cur } as Record<string, unknown>;
+  for (const [k, f] of Object.entries(d ?? {})) if (same(k, out[k], f.was)) { if (has(f, 'now')) out[k] = f.now; else delete out[k]; }
+  return out as T;
+}
+
+/**
+ * The press `r` made again on `t`, a card it does not end now: the marks it left on the boxes it named,
+ * and each of them still unread (the card's close had read it) read on its own. Recorded anew. Pure.
+ */
+function pressAgain(t: OrgThread, r: AckUndo): OrgThread {
+  const named = new Set(r.boxes);
+  const { closed: _c, ackedAt: _a, ...fields } = r.fields;
+  // A press that ended the card changed the card itself too: of that press only its boxes are made again.
+  const marked = endless(r) ? again(t, fields) : named.has('opener') ? again(t, { ...(fields.opener ? { opener: fields.opener } : {}) }) : t;
+  const done = { ...marked, messages: marked.messages.map((m) => (named.has(m.id) ? again(m, r.messages?.[m.id]) : m)) };
+  // Never words written since: a new update has the box name of the one he read.
+  const left = unreadBoxes(done).filter((b) => named.has(b.id) && b.at <= r.at);
+  const read = left.length ? ackAnswersOn(done, left, r.at) : null;
+  return recordPress(t, read?.ok ? { ...done, messages: read.messages, ...(read.entriesRead ? { entriesRead: read.entriesRead } : {}) } : done, r.at, r.boxes);
+}
+/** The press left the card open and not Acknowledged. */
+const endless = (r: AckUndo): boolean => !['closed', 'ackedAt'].some((k) => r.fields[k] && has(r.fields[k]!, 'now'));
+
+/**
+ * The press `rec` on a box taken back on a card that a newer press on another box ended (closed or
+ * Acknowledged) as read whole: with that box unread again it is not, so the end goes back too. The newer
+ * presses are taken back newest first, then `rec`, then each newer one is made again on the open card, so
+ * what they read stays read with an Undo of its own. Null when that does not leave a box of `rec` unread
+ * (answered and read again since, say): the card then stays as it ended. Pure.
+ */
+function backUnderEnd(t: OrgThread, rec: AckUndo): Undone | null {
+  const all = t.ackUndo!;
+  const newer = all.slice(all.indexOf(rec) + 1);
+  if (!rec.boxes.length || !newer.some((r) => endHeld(t, r)) || newer.some((r) => !r.boxes.length)) return null;
+  let told = false;
+  let cur = t;
+  for (const r of [...newer].reverse().concat(rec)) { const b = pressBack(cur, r); cur = b.thread; told ||= b.told; }
+  for (const r of newer) cur = pressAgain(cur, r);
+  if (cur.closed || cur.ackedAt || !unreadBoxes(cur).some((b) => rec.boxes.includes(b.id))) return null;
+  return { thread: cur, undone: true, reopened: !!t.closed, told };
+}
+
+/**
+ * Acknowledged by the press `r` and still Acknowledged at it (no news cleared it, no newer press set it
+ * again): what Walnut or the node hung on it since goes with it in `out`, its close by placement too.
+ * Answers whether it was.
+ */
+function ackBack(t: OrgThread, r: AckUndo, out: Record<string, unknown>): boolean {
+  const ack = r.fields.ackedAt;
+  if (!ack || !has(ack, 'now') || !same('ackedAt', t.ackedAt, ack.now)) return false;
+  const placedClosed = t.ackPlaced?.to === 'closed' && !!t.closed && !(r.fields.closed && has(r.fields.closed, 'now'));
+  for (const k of HANGS_ON_ACK) put(out, k, r.fields[k]);
+  if (placedClosed) put(out, 'closed', r.fields.closed);
+  return true;
 }
 
 /**
@@ -225,21 +303,21 @@ function put(o: Record<string, unknown>, k: string, f: AckUndoField | undefined)
  * already, never filed, or out of reach), and `t` is returned as it is. `reopened`: the press's close is
  * gone; `told`: the node had been told of what the press did (its close, or Acknowledged). Pure.
  */
-export function undoPress(t: OrgThread, target: AckUndoTarget, now: number = Date.now()): { thread: OrgThread; undone: boolean; reopened: boolean; told: boolean } {
+export function undoPress(t: OrgThread, target: AckUndoTarget, now: number = Date.now()): Undone {
   const rec = goneAway(t) ? undefined : pressRecord(t, target, now);
   if (!rec) return { thread: t, undone: false, reopened: false, told: false };
+  return backUnderEnd(t, rec) ?? pressBack(t, rec);
+}
+
+/** What an Undo made of the thread (undoPress). */
+interface Undone { thread: OrgThread; undone: boolean; reopened: boolean; told: boolean }
+
+/** `t` with the press `rec` alone taken back (undoPress). */
+function pressBack(t: OrgThread, rec: AckUndo): Undone {
   const out = { ...t } as unknown as Record<string, unknown>;
   const cur = t as unknown as Record<string, unknown>;
-  for (const [k, f] of Object.entries(rec.fields)) if (same(k, cur[k], f.now)) put(out, k, f); else if (has(f, 'now') && (k === 'opener' || k === 'replies')) out[k] = partBack(k, cur[k], f);
-  // Acknowledged by this press and still Acknowledged at it (no news cleared it, no newer press set
-  // it again): what Walnut or the node hung on it since goes with it, its close by placement too.
-  const ack = rec.fields.ackedAt;
-  const ackHeld = !!ack && has(ack, 'now') && same('ackedAt', cur.ackedAt, ack.now);
-  if (ackHeld) {
-    const placedClosed = t.ackPlaced?.to === 'closed' && !!t.closed && !(rec.fields.closed && has(rec.fields.closed, 'now'));
-    for (const k of HANGS_ON_ACK) put(out, k, rec.fields[k]);
-    if (placedClosed) put(out, 'closed', rec.fields.closed);
-  }
+  for (const [k, f] of Object.entries(rec.fields)) if (same(k, cur[k], f.now)) put(out, k, f); else if (has(f, 'now') && (k === 'opener' || k === 'replies' || k === 'entriesRead')) put(out, k, { was: partBack(k, cur[k], f) });
+  const ackHeld = ackBack(t, rec, out);
   if (rec.messages) {
     out.messages = t.messages.map((m) => {
       const d = rec.messages![m.id];

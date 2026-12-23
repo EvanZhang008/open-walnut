@@ -32,7 +32,8 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
   for (const [id, s] of m.stays) {
     // His press on its last box is out: the server's answer decides it (boxPressAnswered). So does his
     // Undo still out (`undoOut`): the card stays drawn as before his press, whatever is read meanwhile.
-    if (s.pending || s.undoOut) continue;
+    // His Undo of one box of a card greyed whole (`undoing`) waits the same way.
+    if (s.pending || s.undoOut || s.undoing) continue;
     const row = rowOf(live, s.row);
     // Its row gone (a closed thread of a task below, off a lead's list): a card drawn as at his press
     // stays so, and one held for its place stays drawn as it was last read till it lets go (heldRowOf),

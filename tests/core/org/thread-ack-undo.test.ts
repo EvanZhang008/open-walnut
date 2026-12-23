@@ -72,11 +72,14 @@ const NODE_BY = `task:${NODE}` as const
 /** Refused as gone: no record left in reach, or nothing left to take back. */
 const GONE = /Too late to undo/
 
-beforeEach(async () => {
+const newHome = async (flags: Record<string, boolean> = {}) => {
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
-  await switches()
+  await switches(flags)
+}
+beforeEach(async () => {
+  await newHome()
   inForce(true)
   buzzed.ids.length = 0
 })
@@ -207,6 +210,65 @@ describe('his Undo of the press that closed the thread', () => {
     const back = await store.patchThread(NODE, ID, { unack: { at: pressAt(last), boxes: [M2] } }, 'human')
     expect(back.closed).toBeUndefined()
     expect(boxes(back)).toEqual([M2])
+  })
+
+  // Every order of the presses, every order of their Undos: each Undo makes its own box unread, whichever
+  // came last, the others stay read, and all of them taken back is the card as it was.
+  const orders = <T>(l: readonly T[]): T[][] => (l.length < 2 ? [[...l]] : l.flatMap((x, i) => orders([...l.slice(0, i), ...l.slice(i + 1)]).map((r) => [x, ...r])))
+  const KINDS = {
+    'three answers': () => card(3),
+    'the opening post, the update and an answer': () => ({ ...card(0), by: NODE_BY, updatedAt: at(6), opener: { text: 'The vents need a look before the frost.', at: at(0), from: 'node', by: NODE_BY }, reply: 'Oiled on Tuesday.', replyAt: at(6),
+      messages: [{ ...ask(M1, 1, 'Is the oil in the shed?', 'On its shelf.'), readsNothing: true, answer: { text: 'On its shelf.', at: at(2), part: true } }] }),
+  }
+  for (const flags of [{}, { ack_means_known: true, threads_requests: true }] as Array<Record<string, boolean>>) {
+    for (const [name, made] of Object.entries(KINDS)) {
+      it(`${name}, one press each, taken back in any order (${Object.keys(flags).join(', ') || 'no switch'})`, async () => {
+        await switches(flags)
+        await seed([made()])
+        const seen = (cardView(await read(), new Set(), { reply: true }).entries ?? []).map((e) => ({ id: e.ackId ?? e.kind, at: e.at }))
+        expect(seen, 'its boxes').toHaveLength(3)
+        for (const presses of orders(seen)) for (const undos of orders(seen)) {
+          const say = `pressed ${presses.map((b) => b.id)}, undone ${undos.map((b) => b.id)}`
+          await newHome(flags)
+          await seed([made()])
+          const before = await read()
+          const times = new Map<string, string>()
+          for (const b of presses) times.set(b.id, pressAt(await store.patchThread(NODE, ID, { ack_answers: [b], ack_skip_stale: true }, 'human')))
+          const ended = await read()
+          expect(!!ended.closed || !!ended.ackedAt, `${say}: read whole`).toBe(true)
+          const open: string[] = []
+          for (const b of undos) {
+            const back = await store.patchThread(NODE, ID, { unack: { at: times.get(b.id)!, boxes: [b.id] } }, 'human')
+            open.push(b.id)
+            expect(boxes(back).sort(), say).toEqual([...open].sort())
+            expect([back.closed, back.ackedAt], say).toEqual([undefined, undefined])
+          }
+          const { updatedAt: _u, ...now } = face(await read()), { updatedAt: _v, ...then } = face(before)
+          expect(now, say).toEqual(then)
+        }
+      })
+    }
+  }
+
+  it('an update the node wrote since his last press stays unread when the first press is taken back', async () => {
+    await switches({ ack_means_known: true })
+    await seed([KINDS['the opening post, the update and an answer']()])
+    const seen = (cardView(await read(), new Set(), { reply: true }).entries ?? []).map((e) => ({ id: e.ackId ?? e.kind, at: e.at })).sort((a, b) => Number(a.id === 'description') - Number(b.id === 'description'))
+    const times: string[] = []
+    for (const b of seen) times.push(pressAt(await store.patchThread(NODE, ID, { ack_answers: [b], ack_skip_stale: true }, 'human')))
+    await store.patchThread(NODE, ID, { reply: 'The hinge broke; a new one is ordered.' }, NODE_BY)
+    const back = await store.patchThread(NODE, ID, { unack: { at: times[0]!, boxes: [seen[0]!.id] } }, 'human')
+    expect(boxes(back).sort()).toEqual(['description', seen[0]!.id].sort())
+  })
+
+  it('an old press on a box answered and read again since: the card stays closed', async () => {
+    const m = (t: OrgThread, id: string, patch: object) => ({ ...t, messages: t.messages.map((x) => (x.id === id ? { ...x, ...patch } : x)) }) as OrgThread
+    const t0 = normalizeThreads({ version: 1, taskId: NODE, threads: [card()] } as never, NODE).threads[0]!
+    const first = recordPress(t0, m(t0, M1, { readAt: at(20) }), at(20), [M1])
+    const again = m(m(first, M1, { readAt: undefined }), M1, { answer: { text: 'One is shut now.', at: at(21) } })
+    const second = recordPress(again, m(again, M1, { readAt: at(22) }), at(22), [M1])
+    const ended = recordPress(second, { ...m(second, M2, { readAt: at(23) }), closed: { how: 'acked', at: at(23), by: 'user' } } as OrgThread, at(23), [M2])
+    expect(undoPress(ended, { at: at(20), boxes: [M1] }, Date.parse(at(24))).thread.closed).toBeDefined()
   })
 
   it('a close the node was told of still goes back', async () => {

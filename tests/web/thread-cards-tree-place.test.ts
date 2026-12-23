@@ -130,9 +130,9 @@ describe('each view keeps its own place', () => {
     expect(hook).toMatch(/return \(\) => \{ stop\(\); leave\(\); \};/)
     // As it leaves it stores the place read at rest and reads no box: the page is dirty in that commit,
     // and each read there laid the new page out (home-to-org-commit-reads.ts, Org > Home).
-    const leave = hook.slice(hook.indexOf('const leave = useLeanCallback('), hook.indexOf('const go = useLeanCallback'))
+    const leave = hook.slice(hook.indexOf('const leave = useLeanCallback('), hook.indexOf('const leaveFor = useLeanCallback'))
     expect(leave).toMatch(/keepPlace\(node, shown, at\.place\)/)
-    for (const read of ['readPlace(', 'scrollBoxOf(', 'getBoundingClientRect', 'getComputedStyle', 'clientHeight', 'scrollTop', 'cardRead(', 'listTopIn(', 'root.current']) expect(leave.includes(read), `${read} as the list leaves`).toBe(false)
+    for (const read of ['readPlace(', 'scrollBoxOf(', 'getBoundingClientRect', 'getComputedStyle', 'clientHeight', 'scrollTop', 'rowRead(', 'listTopIn(', 'root.current']) expect(leave.includes(read), `${read} as the list leaves`).toBe(false)
     expect(hook).toMatch(/afterScrollOf\(\(\) => root\.current, note\)/)
     expect(hook).toMatch(/if \(back\(\)\) entering\.current = \{ view: shown, restore: true \};/)
   })

@@ -90,8 +90,10 @@ export const ACK_STAY_MS = 300_000;
  * `undone`: that place is held after his Undo (placeAfterUndo): a screen reader hears "Undone" (stay-label.tsx).
  * `undoOut`: that Undo's write is still out (the grey ended at once, useAckStay undo): the card is drawn
  * as before his press (`row`), whatever the list reads meanwhile, till the server answers (undoAnswered).
+ * `undoing`: his Undo of one box of a card greyed whole is out (undoWaits): the list may read the thread open
+ * again before the answer comes, and that is his Undo, no news.
  */
-export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean; box: string }; lastBox?: string; word?: string; said?: true; taken?: readonly FiledPress[]; snoozed?: { was: string }; folded?: true; place?: true; answered?: ReadonlyMap<string, string>; gone?: OrgThread; sent?: StaySent; pressWords?: readonly string[]; ownClose?: true; undone?: true; undoOut?: true }
+export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean; box: string }; lastBox?: string; word?: string; said?: true; taken?: readonly FiledPress[]; snoozed?: { was: string }; folded?: true; place?: true; answered?: ReadonlyMap<string, string>; gone?: OrgThread; sent?: StaySent; pressWords?: readonly string[]; ownClose?: true; undone?: true; undoOut?: true; undoing?: true }
 
 /**
  * One press of his as the server filed it (OrgThread.ackUndo): its time and the boxes it named.
@@ -474,12 +476,14 @@ export function pressFiled(m: AckStays, id: string, press: FiledPress): AckStays
  * reading of "this greyed box can be undone": its key (stay-label.tsx useBoxStay), its press and the
  * header after it (headWordOf, over the boxes undoStay leaves greyed) all go by it. None for his choice
  * on a decision (stayChose), his words from a box's field (stayFollowed), a press still out
- * (stayLastBox) or one the server refused. Pure.
+ * (stayLastBox) or one the server refused. `alone`: the box is drawn with no card around it (stay-label.tsx
+ * BoxAloneContext), so on a card greyed whole it still names its own press, else the card's. Pure.
  */
-export function undoOf(m: AckStays, id: string, ackId?: string): FiledPress | undefined {
+export function undoOf(m: AckStays, id: string, ackId?: string, alone = false): FiledPress | undefined {
   const s = m.stays.get(id);
   if (!s?.taken?.length || s.pending) return undefined;
   if (ackId === undefined) return s.whole && !s.word ? s.taken.at(-1) : undefined;
+  if (alone && s.whole) return s.word ? undefined : [...s.taken].reverse().find((p) => !p.boxes.length || p.boxes.includes(ackId));
   if (s.whole || !s.boxes.has(ackId) || ackId === DECISION_BOX || s.followed?.has(ackId)) return undefined;
   return [...s.taken].reverse().find((p) => p.boxes.includes(ackId));
 }
@@ -494,7 +498,20 @@ export function undoStay(m: AckStays, id: string, press: FiledPress): AckStays {
   if (!s) return m;
   const rest = pressGone(m, id, press);
   const card = s.whole ? refusePress(rest, id) : rest;
-  return press.boxes.length && card.stays.has(id) ? refusePress(card, id, press.boxes) : card;
+  const back = press.boxes.length && card.stays.has(id) ? refusePress(card, id, press.boxes) : card;
+  const left = back.stays.get(id);
+  if (!s.whole || !left || left.whole) return back;
+  // The card is back in the list by his Undo: no news that would end the grey of the boxes left, as when they were pressed.
+  const { undoing: _u, ...boxesOnly } = left;
+  return { ...back, stays: new Map(back.stays).set(id, { ...boxesOnly, filed: false, done: false }) };
+}
+
+/** His Undo of `press`, one of boxes on the card `id` greyed whole, is out (`on`) or answered: what the list reads meanwhile ends no grey (settleStays). Pure. */
+export function undoWaits(m: AckStays, id: string, press: FiledPress | undefined, on: boolean): AckStays {
+  const s = m.stays.get(id);
+  if (!s || !!s.undoing === on || (on && !(s.whole && press?.boxes.length))) return m;
+  const { undoing: _u, ...rest } = s;
+  return { ...m, stays: new Map(m.stays).set(id, on ? { ...rest, undoing: true } : rest) };
 }
 
 /**
