@@ -1,0 +1,185 @@
+/**
+ * What the user said in a task, read back to its session after a compaction: his own words, whole.
+ * Pure (user-asks.ts reads the record, open-items.ts and hints/hint-send.ts deliver it).
+ *
+ * 2026-12-23: he pasted a design of about 2,050 characters into a worker's chat. Fifty minutes later the
+ * session compacted. Its summary said "content as in section 1" where the paste belonged, and Walnut's
+ * readback quoted the paste's first 160 characters and "...": the two sentences the summary had dropped
+ * stood at characters 361 and 1,111. The session then proposed what those sentences ruled out, twice, and
+ * he had to explain his own design again ("did u missi context?"). A cut that does not say what it left
+ * out reads as the whole message, so nothing sent the session to the original.
+ *
+ * So:
+ *   - his words have compaction hooks of their own (WORDS_HOOK_PARTS, compact-open-items-hook.ts), beside
+ *     the main one, as the changed instructions do: Claude Code's limit holds per hook;
+ *   - a message is given whole, line breaks and picture paths kept. One too long for the room keeps its
+ *     start and its end and says between them how many characters are missing and the call that reads it
+ *     whole (cutWords). Nothing here, and no other text a session reads about his messages, shortens his
+ *     words without that note (tests/core/sessions/user-words-never-cut-silently.test.ts);
+ *   - what the hooks did not deliver is still due: the next message carries it (the `user-words` hint), for
+ *     a session spawned before these hooks, a server that was away, and an engine with no such hook.
+ */
+import { withoutCredentials } from '../credential-text.js';
+import type { UserAsk, UserAsksFile } from './user-asks-model.js';
+
+/** How many compaction hooks carry his words: about 27 KB, past the longest day seen (48 messages, about 10 KB). */
+export const WORDS_HOOK_PARTS = 3;
+/** The most a hook may name (the op's and the route's bound). */
+export const WORDS_HOOK_PARTS_MAX = 8;
+/** One part, inside HOOK_CONTEXT_MAX (open-items.ts, 9,500). */
+export const WORDS_PART_MAX = 9_300;
+/** One message's room in a part: a longer one is given as its start and its end. */
+export const ONE_MESSAGE_MAX = 7_500;
+/** The most one answer of `open_items {"words":...}` holds, unless it is one message read whole. */
+export const WORDS_PAGE_MAX = 18_000;
+/** The length records were cut to before 2026-12-23, with nothing saying so. */
+const OLD_TEXT_MAX = 2_000;
+
+/** The call that reads one message of his whole. */
+export const readWholeCall = (id: string) => `walnut tools call open_items '{"words":"${id}"}'`;
+
+/**
+ * His words within `max`: whole when they fit, else their start and their end (what a message asks for
+ * often stands last), with what is missing and the call that reads it between them.
+ */
+export function cutWords(text: string, max: number, id: string): string {
+  if (text.length <= max) return text;
+  const note = (n: number) => ` [Walnut cut ${n} characters here: read the message whole before you act on it: ${readWholeCall(id)}] `;
+  const room = Math.max(40, max - note(text.length).length);
+  const tail = Math.floor(room / 3);
+  const head = room - tail;
+  return `${text.slice(0, head).trimEnd()}${note(text.length - head - tail)}${text.slice(text.length - tail).trimStart()}`;
+}
+
+/** His words with codes and passwords hidden, and what the record itself does not hold. */
+function wordsOf(a: UserAsk): { text: string; notes: string } {
+  const cleaned = withoutCredentials(a.text).trim();
+  const notes = [
+    ...(cleaned !== a.text.trim() ? ['a secret value is left out here; the original is in task_history'] : []),
+    ...(a.cut ? [`the record holds this message without its last ${a.cut} characters; task_history has it whole`]
+      : a.text.length === OLD_TEXT_MAX ? ['the record may end before this message does; task_history has it whole'] : []),
+  ];
+  return { text: cleaned, notes: notes.map((n) => ` (${n})`).join('') };
+}
+
+const stamp = (iso: string) => `${iso.slice(0, 16).replace('T', ' ')} UTC`;
+
+/** One message of his as the session reads it, at most about `max` characters of his words. */
+export function wordsBlock(a: UserAsk, max = ONE_MESSAGE_MAX): string {
+  const { text, notes } = wordsOf(a);
+  const kind = [a.via === 'letter' ? `, answering your letter${a.about ? ` "${a.about}"` : ''}` : '',
+    a.via === 'question' ? ', answering a question you asked in a prompt' : '', a.state === 'open' ? ', not answered yet' : ''].join('');
+  const pics = a.images?.length ? `\n[his ${a.images.length === 1 ? 'picture' : 'pictures'}: ${a.images.join(', ')}]` : '';
+  return `--- ${a.id}, ${stamp(a.at)}${kind}:${notes}\n${cutWords(text, max, a.id) || '(pictures only)'}${pics}`;
+}
+
+const WORDS_LEAD = 'in his own words, whole, answered ones too, oldest first. This is Walnut\'s record, not your summary, which '
+  + 'keeps less of his words at each compaction: where the two differ, these win. Check them before you change something he '
+  + 'set or when he corrects you.';
+
+export interface WordsReadback {
+  /** The texts, the newest messages in the first. Empty when he wrote nothing here. */
+  parts: string[];
+  /** The messages in them. */
+  count: number;
+  /** Older ones no part had room for, named in the last part with the call that reads them. */
+  left: number;
+}
+
+/**
+ * His messages of the task in at most `maxParts` texts of `partMax` characters: the newest first, so a
+ * long record gives way at its old end, and inside a part oldest first. `upTo`: only what he wrote by
+ * then (a message carries it after a compaction, and what he wrote since is in the context already).
+ */
+export function wordsReadback(
+  file: UserAsksFile, opts: { maxParts?: number; partMax?: number; oneMax?: number; upTo?: number; before?: string } = {},
+): WordsReadback {
+  const maxParts = opts.maxParts ?? WORDS_HOOK_PARTS;
+  const partMax = opts.partMax ?? WORDS_PART_MAX;
+  const newestFirst = [...file.asks].sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
+  const from = opts.before ? newestFirst.findIndex((a) => a.id === opts.before) + 1 : 0;
+  const asks = newestFirst.slice(from).filter((a) => opts.upTo === undefined || Date.parse(a.at) <= opts.upTo);
+  if (!asks.length || (opts.before && !from)) return { parts: [], count: 0, left: 0 };
+  // The head and the line on older ones, at their longest.
+  const room = partMax - headOf(maxParts, maxParts).length - leftLine(asks.length, asks[0].id).length - 4;
+  const oneMax = Math.min(opts.oneMax ?? ONE_MESSAGE_MAX, room - 400);
+  const bins: string[][] = [[]];
+  let used = 0;
+  let count = 0;
+  for (const a of asks) {
+    const block = wordsBlock(a, oneMax);
+    // A block's frame (a long letter subject, many picture paths) may still pass the room: its own part, never dropped silently.
+    if (used && used + block.length + 2 > room) {
+      if (bins.length === maxParts) break;
+      bins.push([]);
+      used = 0;
+    }
+    bins[bins.length - 1].push(block);
+    used += block.length + 2;
+    count++;
+  }
+  const left = asks.length - count;
+  const parts = bins.map((blocks, i) => [
+    headOf(i + 1, bins.length),
+    ...(left && i === bins.length - 1 ? [leftLine(left, asks[count - 1].id)] : []),
+    ...blocks.reverse(),
+  ].join('\n\n'));
+  return { parts, count, left };
+}
+
+function headOf(part: number, of: number): string {
+  if (of === 1) return `What the user said in this task, ${WORDS_LEAD}`;
+  return `What the user said in this task, part ${part} of ${of} (part 1 holds his newest messages), ${WORDS_LEAD}`;
+}
+
+function leftLine(n: number, id: string): string {
+  return `(${n} older ${n === 1 ? 'message' : 'messages'} of his did not fit here: walnut tools call open_items '{"words":"before:${id}"}')`;
+}
+
+/** All of it as one text, oldest first, for a message (the `user-words` hint) and `open_items full`. '' when none. */
+export function wordsReadbackText(file: UserAsksFile, opts: { upTo?: number } = {}): string {
+  return wordsReadback(file, { ...opts, maxParts: 1, partMax: WORDS_HOOK_PARTS * WORDS_PART_MAX }).parts[0] ?? '';
+}
+
+/**
+ * What the main compaction hook gives a session that has no hooks of his words' own (spawned before
+ * them): the newest whole within `max`. `whole`: it held every message uncut, so nothing is left due.
+ */
+export function wordsForMainHook(file: UserAsksFile, max: number): { text: string; whole: boolean } {
+  const r = wordsReadback(file, { maxParts: 1, partMax: max, oneMax: 2_600 });
+  const text = r.parts[0] ?? '';
+  return { text, whole: r.left === 0 && !file.asks.some((a) => text.includes(readWholeCall(a.id))) };
+}
+
+/** The main hook's line in place of his words, when hooks of their own carry them. */
+export function wordsInPartsLine(count: number): string {
+  return `Walnut reads what the user said in this task back to you right beside this, in his own words, in ${count} part${count === 1 ? '' : 's'} of `
+    + 'their own: where your summary says less, his words win.';
+}
+
+/** `open_items {"words": q}`: one message whole (its id), the newest page (`all`), or the page before one (`before:<id>`). */
+export function readWords(file: UserAsksFile, q: string): string {
+  const query = q.trim().toLowerCase();
+  if (query === 'all' || query.startsWith('before:')) {
+    const before = query.startsWith('before:') ? query.slice('before:'.length) : undefined;
+    const r = wordsReadback(file, { maxParts: 1, partMax: WORDS_PAGE_MAX, ...(before ? { before } : {}) });
+    return r.parts[0] ?? (before ? 'No older message of his is on record here: task_history with before reads the conversation itself.' : 'He wrote nothing in this task\'s chat that Walnut still keeps.');
+  }
+  const a = file.asks.find((x) => x.id === query);
+  if (!a) return `No message ${q} of his is on record in this task: open_items {"words":"all"} lists them, task_history with before reads the conversation itself.`;
+  return wordsBlock(a, Infinity);
+}
+
+const roundsServed = new Map<string, { parts: Set<number>; at: number }>();
+const ROUND_MS = 60_000;
+
+/** Part `part` of `count` reached the session. True once per round of hooks: when this part completes the set. */
+export function noteWordsPartServed(sessionId: string, part: number, count: number, now = Date.now()): boolean {
+  for (const [k, v] of roundsServed) if (now - v.at > ROUND_MS) roundsServed.delete(k);
+  const key = `${sessionId}:${count}`;
+  const entry = roundsServed.get(key) ?? { parts: new Set<number>(), at: now };
+  entry.parts.add(part);
+  if (entry.parts.size < count) { roundsServed.set(key, entry); return false; }
+  roundsServed.delete(key);
+  return true;
+}

@@ -930,6 +930,7 @@ import { newPageTally, outsideCallerReads, runWithPageTally, type PageTally } fr
 import { keepProbeFresh } from '../../core/sessions/host-history-probe-keep.js'
 import { readHostOf } from '../../core/sessions/session-row-owner.js'
 import { callerSidHeader, callerSidOrOutside, changedBy } from './changed-by.js'
+import { isPersonCaller } from './person-caller.js'
 
 /** A full history read this slow logs its steps ('history read slow'). */
 const SLOW_HISTORY_READ_MS = 2_000
@@ -2817,7 +2818,7 @@ sessionsRouter.post('/:sessionId/permission', async (req: Request, res: Response
       imageRefs?: unknown
     }
     try {
-      res.json(await respondSessionPermission(sessionId, requestId, allow, denyMessage, optionId, answers, { images, imageRefs }))
+      res.json(await respondSessionPermission(sessionId, requestId, allow, denyMessage, optionId, answers, { images, imageRefs, person: isPersonCaller(req) }))
     } catch (err) {
       if (err instanceof SessionControlError) {
         res.status(err.statusCode).json({ error: err.message })

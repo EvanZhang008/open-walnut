@@ -35,7 +35,7 @@ import { ASK_THREAD_RE, askHintText, askNameOf } from '../sessions/ask-thread.js
 import { briefHintText, type BriefHintState } from '../sessions/brief-hint.js';
 import { threadHintText, threadsTidyText, type ThreadHintState, type ThreadsTidyState } from '../org/thread-capture.js';
 import { heldIdentity, threadsHeldText, type ThreadsHeldState } from '../org/threads-held.js';
-import { WALNUT_ONLY_KINDS } from './hint-origin.js';
+import { USER_WORDS_HINT, WALNUT_ONLY_KINDS } from './hint-origin.js';
 import { threadsOnNow } from '../org/keeps-threads.js';
 import { ORG_HAND_ON_HINT } from '../org/core-instructions.js';
 import { teamGuidanceChangeText, teamGuidanceIdentity, teamGuidanceText, type TeamGuidanceState } from '../org/reflection/team-guidance-hint.js';
@@ -86,6 +86,8 @@ export interface HintContentInput {
   teamGuidance?: TeamGuidanceState | null;
   /** The ORG rules and memory of the nodes above the session's task (org/org-rules-hint.ts). */
   orgRules?: OrgRulesState | null;
+  /** His words in the task, when a compaction's readback of them is still due (hint-send.ts userWordsDue). */
+  userWords?: string | null;
   /** The reading of this session's last spoken answer was cut, and it was not told yet (sessions/voice-cut.ts). */
   voiceCut?: Pick<VoiceCut, 'id' | 'heard'> | null;
 }
@@ -321,6 +323,16 @@ const BUILT_IN: readonly HintSpec[] = [
     // A change says the whole again: they change seldom, and a session's record keeps only their digest.
     render: (i) => { const text = i.orgRules ? orgRulesText(i.orgRules, i.toldHash) : null; return text ? { text } : null; },
   },
+  {
+    kind: USER_WORDS_HINT,
+    label: 'Your words after a compaction',
+    description: 'What you wrote in this task, in your own words, read back to a session whose conversation was compacted. Claude Code sessions read it right after the compaction; this carries it with the next message for what did not arrive then (another engine, a session started before that, a Walnut that was away).',
+    allowed: ['after_compaction'],
+    // 2026-12-23, the user: "did u missi context?" (his pasted design came back as its first 160 characters).
+    defaults: { enabled: true, triggers: ['after_compaction'], placement: 'before' },
+    identity: (i) => (i.userWords ? 'words' : null),
+    render: (i) => (i.userWords ? { text: i.userWords } : null),
+  },
 ];
 
 /** What a node hears while the user is away from its chat (org/user-away.ts); the rules are in its prompt (AWAY_INBOX_LINE). */
@@ -468,7 +480,7 @@ export function hintApplies(hint: EffectiveHint, target: HintTarget): boolean {
 /** Does any enabled hint restrict by role or agent (so the send must read the task)? */
 export function needsTaskForAudience(hints: readonly EffectiveHint[]): boolean {
   // user-away reads the task to know it is Main or a lead (org/user-away.ts).
-  return hints.some((h) => h.enabled && (h.audience.roles.length > 0 || h.audience.agents.length > 0 || h.kind === 'user-away' || h.kind === 'user-focus' || h.kind === 'brief' || h.kind === 'threads' || h.kind === 'threads-tidy' || h.kind === 'threads-held' || h.kind === 'hand-on' || h.kind === 'team-guidance' || h.kind === 'org-rules'));
+  return hints.some((h) => h.enabled && (h.audience.roles.length > 0 || h.audience.agents.length > 0 || h.kind === USER_WORDS_HINT || h.kind === 'user-away' || h.kind === 'user-focus' || h.kind === 'brief' || h.kind === 'threads' || h.kind === 'threads-tidy' || h.kind === 'threads-held' || h.kind === 'hand-on' || h.kind === 'team-guidance' || h.kind === 'org-rules'));
 }
 
 export class HintSettingsError extends Error {

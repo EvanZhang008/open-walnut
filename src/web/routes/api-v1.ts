@@ -19,6 +19,7 @@
 
 import { projectOrInbox } from '../../core/inbox-project.js'
 import { INSTRUCTION_HOOK_PARTS_MAX } from '../../core/sessions/instruction-hook-parts.js'
+import { WORDS_HOOK_PARTS_MAX } from '../../core/sessions/user-words-readback.js'
 import { offLanguageStepTexts, stepMissesScript, withoutOffLanguageStepRows } from '../../lib/reply-language-live.js'
 import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
 import { translatedStep, translateSteps, STEP_TRANSLATE_WAIT_MS } from '../../core/sessions/step-translate.js'
@@ -3925,16 +3926,21 @@ apiV1Router.get('/me/open', async (req: Request, res: Response, next: NextFuncti
       } : null })
       return
     }
-    const { collectOpenItems } = await import('../../core/sessions/open-items.js')
+    const { collectOpenItems, readWordsForCaller } = await import('../../core/sessions/open-items.js')
+    if (typeof req.query.words === 'string') {
+      res.json({ text: await readWordsForCaller(Array.isArray(rawSid) ? rawSid[0] : rawSid, req.query.words) })
+      return
+    }
     // `parts`: the session has compaction hooks of the instructions' own; `part`/`of`: one of them asks.
-    const count = (v: unknown) => { const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= INSTRUCTION_HOOK_PARTS_MAX ? n : undefined }
+    const count = (v: unknown, max = INSTRUCTION_HOOK_PARTS_MAX) => { const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= max ? n : undefined }
     const afterCompaction = req.query.hook === 'compact'
     const { checksWithin } = await import('../../core/sessions/hook-checks-within.js')
     const { values: { open } } = await checksWithin('open items', {
       open: () => collectOpenItems(Array.isArray(rawSid) ? rawSid[0] : rawSid, Date.now(), {
         afterCompaction: afterCompaction || req.query.full === 'true',
         full: req.query.full === 'true',
-        ...(afterCompaction ? { parts: count(req.query.parts), part: count(req.query.part), of: count(req.query.of) } : {}),
+        ...(afterCompaction ? { parts: count(req.query.parts), part: count(req.query.part), of: count(req.query.of),
+          wordsParts: count(req.query.words_parts, WORDS_HOOK_PARTS_MAX), wordsPart: count(req.query.words_part, WORDS_HOOK_PARTS_MAX), wordsOf: count(req.query.words_of, WORDS_HOOK_PARTS_MAX) } : {}),
       }),
     }, OPEN_ITEMS_MS)
     // Late: an answer the caller can use before its own 10 s timeout, saying where the whole one is.

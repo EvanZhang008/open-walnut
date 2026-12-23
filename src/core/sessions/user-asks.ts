@@ -14,13 +14,13 @@ import { WALNUT_HOME } from '../../constants.js';
 import { log } from '../../logging/index.js';
 import { readJsonFile, updateJsonFile } from '../../utils/fs.js';
 import type { Task } from '../types.js';
-import { keepsThreads } from '../org/keeps-threads.js';
+import { keepsThreads, threadsOnNow } from '../org/keeps-threads.js';
 import { chatFirstInForce } from '../org/thread-one-matter.js';
 import { orgEnabledCached } from '../org/org-enabled.js';
 import { requeueTaskSearch } from '../search/task-requeue.js';
 import {
   addAsk, applyOwed, asksToJudge, closeAll, dueToWake, MAX_ASK_STOP_NUDGES, normalizeUserAsks, openAsks, owedQuestionBlock, personWordsText,
-  owedReadback, owedStopReason, owedWakeBody, prune, UNANSWERED_WAKE_ATTRS, readOwedLine, recentWordsReadback, staleOwed, type UserAsk, type UserAsksFile,
+  owedReadback, owedStopReason, owedWakeBody, prune, UNANSWERED_WAKE_ATTRS, readOwedLine, staleOwed, type UserAsk, type UserAsksFile,
 } from './user-asks-model.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { threadWordsFor } from './user-asks-threads.js';
@@ -96,7 +96,8 @@ async function mutate(taskId: string, fn: (cur: UserAsksFile) => UserAsksFile): 
 /** A task whose chat Walnut files the user's messages for: Main and a lead only where threads_chat_first acts (see the header; thread-one-matter.ts chatFirstInForce). */
 export function filesUserAsks(task: Pick<Task, 'org_role' | 'plugin_only'> | null | undefined): boolean {
   if (!task || task.plugin_only) return false;
-  return (task.org_role !== 'main' && task.org_role !== 'lead') || chatFirstInForce();
+  // Threads off as a whole: nothing else keeps his words to Main or a lead.
+  return (task.org_role !== 'main' && task.org_role !== 'lead') || chatFirstInForce() || !threadsOnNow();
 }
 
 export interface UserAskCapture {
@@ -136,6 +137,36 @@ export async function prepareUserAskCapture(input: {
       }
     },
   };
+}
+
+/** His answers to a prompt's questions as one text: each question, then what he picked or typed. Pure. */
+export function promptAnswerText(answers: Record<string, string>): string {
+  return Object.entries(answers).filter(([, a]) => a.trim()).map(([q, a]) => `Asked: ${q.trim()}\nHe answered: ${a.trim()}`).join('\n\n');
+}
+
+/** What the clients send when he only closes a prompt's questions: no words of his. */
+const DISMISSED = 'User dismissed the questions';
+
+/**
+ * Keep what he picked or typed in a session's prompt (a question's answers, a refusal's reason). It is a
+ * decision of his that no chat message holds, and a compaction's summary may drop it as it drops any
+ * other words of his. Never throws.
+ */
+export async function filePromptAnswer(input: { taskId?: string; sid: string; requestId: string; text: string; now?: number }): Promise<void> {
+  const text = input.text.trim();
+  if (!input.taskId || !text || text === DISMISSED) return;
+  try {
+    const { getTask } = await import('../task-manager.js');
+    const task = await getTask(input.taskId).catch(() => null);
+    if (!task || !filesUserAsks(task)) return;
+    await mutate(task.id, (cur) => addAsk(cur, {
+      id: `ua-${randomBytes(4).toString('hex')}`, at: new Date(input.now ?? Date.now()).toISOString(), text, via: 'question',
+      sid: input.sid, key: `prompt:${input.requestId}`,
+    }).file);
+    requeueTaskSearch(task.id);
+  } catch (err) {
+    log.session.warn('user asks: prompt answer not filed', { taskId: input.taskId, error: err instanceof Error ? err.message : String(err) });
+  }
 }
 
 /**
@@ -178,24 +209,28 @@ export async function closeUserAsks(taskId: string): Promise<void> {
   await mutate(taskId, (f) => prune(closeAll(f, 'complete', new Date().toISOString()), Date.now())).catch(() => null);
 }
 
-/** The readback after a compaction (open-items.ts). '' when nothing is owed. Never throws. */
-export async function owedReadbackFor(task: Pick<Task, 'id' | 'org_role' | 'plugin_only' | 'phase'>, nowMs = Date.now()): Promise<string> {
+/**
+ * The readback after a compaction (open-items.ts). '' when nothing is owed. `short`: his words come
+ * whole beside it (user-words-readback.ts), so this only names the owed ones. Never throws.
+ */
+export async function owedReadbackFor(task: Pick<Task, 'id' | 'org_role' | 'plugin_only' | 'phase'>, nowMs = Date.now(), short = false): Promise<string> {
   if (!filesUserAsks(task) || task.phase === 'COMPLETE') return '';
   try {
-    return owedReadback(openAsks(await readUserAsks(task.id)), nowMs);
+    return owedReadback(openAsks(await readUserAsks(task.id)), nowMs, ...(short ? [2_000, 200] as const : []));
   } catch {
     return '';
   }
 }
 
-/** The readback after a compaction of his recent words, answered ones too (user-asks-model.ts). '' when none. Never throws. */
-export async function recentWordsReadbackFor(task: Pick<Task, 'id' | 'org_role' | 'plugin_only' | 'phase'>, nowMs = Date.now()): Promise<string> {
-  if (!filesUserAsks(task) || task.phase === 'COMPLETE') return '';
-  try {
-    return recentWordsReadback(await readUserAsks(task.id), nowMs);
-  } catch {
-    return '';
-  }
+/**
+ * The record a session's readback of his words is made from (user-words-readback.ts); null when the
+ * task keeps none or is complete. A record that cannot be read throws: the caller then leaves the
+ * readback due, never told.
+ */
+export async function wordsRecordFor(task: Pick<Task, 'id' | 'org_role' | 'plugin_only' | 'phase'>): Promise<UserAsksFile | null> {
+  if (!filesUserAsks(task) || task.phase === 'COMPLETE') return null;
+  const file = await readUserAsks(task.id);
+  return file.asks.length ? file : null;
 }
 
 /** Stale owed asks of these tasks, for a lead's team note. Never throws. */

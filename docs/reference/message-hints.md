@@ -287,6 +287,11 @@ compaction `open_items` says it instead (`LEAD_AFTER_COMPACTION`). Its other hal
 of its own in a turn, once per turn, and never refuses one (2026-11-04, the user: "remove this
 shodln;'t do this at all"; an older `org.block_own_commands` in config.yaml is ignored).
 
+`user-words` (every task whose messages Walnut keeps; after a compaction only, before the message) is
+what the user wrote in the task up to that compaction, whole. The compaction hooks of a Claude Code
+session deliver it at once and record it as told, so the hint carries it only when they did not
+(`sessions/user-words-readback.ts`).
+
 After a compaction the CLI's SessionStart hook (`open_items`) states every hint
 with `after_compaction` right away and records it, so the rest of an interrupted
 turn holds it; the boundary the server reads later counts those as told.

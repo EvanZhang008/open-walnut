@@ -22,9 +22,12 @@ import { WALNUT_HOME } from '../../../src/constants.js';
 import { startServer, stopServer } from '../../../src/web/server.js';
 import { sessionRunner } from '../../../src/providers/claude-code-session.js';
 import { createSessionRecord } from '../../../src/core/session-tracker.js';
+import { addTask } from '../../../src/core/task-manager.js';
+import { readUserAsks } from '../../../src/core/sessions/user-asks.js';
 
 let server: HttpServer;
 let port: number;
+let taskId = '';
 const SID = 'perm-answers-sid';
 
 function apiUrl(p: string): string {
@@ -70,7 +73,8 @@ beforeAll(async () => {
   server = await startServer({ port: 0, dev: true });
   const addr = server.address();
   port = typeof addr === 'object' && addr ? addr.port : 0;
-  await createSessionRecord(SID, undefined, 'proj');
+  taskId = (await addTask({ title: 'Plan the trip', project: 'proj' } as never)).task.id;
+  await createSessionRecord(SID, taskId, 'proj');
 });
 
 afterAll(async () => {
@@ -126,6 +130,22 @@ describe('POST /api/sessions/:sid/permission with answers', () => {
     expect(args[1]).toBe(false);
     expect(args[2]).toBe('User dismissed the questions');
     expect(args[3]).toBeUndefined();
+  });
+
+  // 2026-12-23: a decision made in a prompt stood in no record, so a compaction's summary was its only copy.
+  it('keeps what he picked and why he refused as his words in the task, never owed; a bare dismiss and an agent are not his words', async () => {
+    registerFakeSession();
+    const before = (await readUserAsks(taskId)).asks.length;
+    await post({ requestId: 'req-5', allow: true, answers: { 'Which store?': 'Only the first one, never both' } });
+    await post({ requestId: 'req-6', allow: false, message: 'Not before the review' });
+    await post({ requestId: 'req-7', allow: false, message: 'User dismissed the questions' });
+    await fetch(apiUrl(`/api/sessions/${SID}/permission`), {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': 'an-agent' },
+      body: JSON.stringify({ requestId: 'req-8', allow: true, answers: { 'Which store?': 'an agent said both' } }),
+    });
+    const kept = (await readUserAsks(taskId)).asks.slice(before);
+    expect(kept.map((a) => a.text)).toEqual(['Asked: Which store?\nHe answered: Only the first one, never both', 'Not before the review']);
+    expect(kept.every((a) => a.via === 'question' && a.state === 'closed')).toBe(true);
   });
 
   it('does not return HTTP success until the actual permission delivery is confirmed', async () => {

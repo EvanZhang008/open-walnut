@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { HIDDEN_FROM_CHAT_MARK } from '../lib/hidden-from-chat.js';
 import { INSTRUCTION_HOOK_PARTS_MAX } from '../core/sessions/instruction-hook-parts.js';
+import { WORDS_HOOK_PARTS_MAX } from '../core/sessions/user-words-readback.js';
 import { REVIEW_SCORE_INPUT } from './review-score-input.js';
 // Type-only: erased at compile time, so work.ts never depends on core.ts at load
 // time (the ops modules are imported in a fixed order by ./index.ts).
@@ -652,8 +653,11 @@ defineOp({
     'the user\'s messages in your chat you have not answered yet, ' +
     'and where your task stands now (project, folder, leader). Walnut also puts this into your context after every compaction.',
   // A hook's call prints what a harness reads as it is: never shaped or cut.
-  answer: { ...OPEN_ITEMS_ANSWER, whole_for: (args) => args.hook !== undefined },
+  answer: { ...OPEN_ITEMS_ANSWER, whole_for: (args) => args.hook !== undefined || args.words !== undefined },
   input: {
+    words: z.string().regex(/^(?:all|(?:before:)?ua-[a-z0-9]{4,16})$/i).optional().describe(
+      'What the user said in this task, in his own words (Walnut\'s record, which no compaction shortens): a message\'s id (ua-...) reads it whole, '
+      + '"all" the newest ones, "before:ua-..." the ones before it. Read a message Walnut shows cut before you act on it'),
     hook: z.enum(['compact', 'stop']).optional().describe(
       'Set by Walnut\'s own hooks: compact = after a compaction, in the JSON shape a Claude Code SessionStart hook prints; '
       + 'stop = at a turn end, only whether a request to you or an Ask here question is still unanswered, as a Stop hook\'s block answer'),
@@ -668,6 +672,9 @@ defineOp({
     part: z.number().int().min(1).max(INSTRUCTION_HOOK_PARTS_MAX).optional().describe(
       'Set by one of Walnut\'s compaction hooks: only that part of your changed default instructions (with `of`, how many hooks there are)'),
     of: z.number().int().min(1).max(INSTRUCTION_HOOK_PARTS_MAX).optional().describe('With part: how many such hooks there are'),
+    words_parts: z.number().int().min(1).max(WORDS_HOOK_PARTS_MAX).optional().describe('Set by Walnut\'s compaction hook: the user\'s words come in that many hooks of their own'),
+    words_part: z.number().int().min(1).max(WORDS_HOOK_PARTS_MAX).optional().describe('Set by one of Walnut\'s compaction hooks: only that part of the user\'s words (with `words_of`)'),
+    words_of: z.number().int().min(1).max(WORDS_HOOK_PARTS_MAX).optional().describe('With words_part: how many such hooks there are'),
     full: z.boolean().optional().describe(
       'Everything Walnut restates after a compaction, uncut (your core instructions, what is open, changed instructions, '
       + 'hints, teams, MEMORY.md), as `text`: read it when the restatement says it was cut'),
@@ -696,7 +703,11 @@ defineOp({
       // A part hook prints only a part the server says it is: an older server answers with the whole readback.
       const piece = open.instructionPart as { part?: unknown } | undefined;
       if (args.part !== undefined && piece?.part !== args.part) return {};
+      if (args.words_part !== undefined && (open.wordsPart as { part?: unknown } | undefined)?.part !== args.words_part) return {};
       return text ? { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text } } : {};
+    }
+    if (args.words !== undefined) {
+      return withOutcome({ text }, 'What the user said in this task, from Walnut\'s record.', 'Act on his words, not on a summary of them.');
     }
     return withOutcome(
       { ...open },

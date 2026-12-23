@@ -144,9 +144,10 @@ const HINT_SAMPLES: Record<string, Record<string, unknown>> = {
   'hand-on': {},
   'team-guidance': {},
   'org-rules': {},
+  'user-words': {},
 }
 /** Kinds whose words are the user's, a page's or a list of threads: Walnut writes no rule there. */
-const HINTS_OF_DATA = new Set(['object-context', 'threads-held', 'org-rules'])
+const HINTS_OF_DATA = new Set(['object-context', 'threads-held', 'org-rules', 'user-words'])
 
 function hintTexts(role: Role): Array<[string, string]> {
   return effectiveHints({ session: {} }).filter((h) => h.kind in HINT_SAMPLES && !HINTS_OF_DATA.has(h.kind)).flatMap((h) => {

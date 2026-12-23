@@ -1543,7 +1543,8 @@ export async function respondSessionPermission(
   denyMessage?: unknown,
   optionId?: unknown,
   answers?: unknown,
-  pictures?: { images?: unknown; imageRefs?: unknown },
+  /** `person`: the user answered it himself, so his words are kept (user-asks.ts filePromptAnswer). */
+  pictures?: { images?: unknown; imageRefs?: unknown; person?: boolean },
 ): Promise<PermissionResult> {
   if (typeof requestId !== 'string' || !requestId || typeof allow !== 'boolean') {
     throw new SessionControlError('requestId (string) and allow (boolean) are required', 400);
@@ -1576,6 +1577,12 @@ export async function respondSessionPermission(
   // 404'd every approve clicked in that window (2026-08-10 incident).
   const { getSessionByClaudeId } = await import('../session-tracker.js');
   const record = await getSessionByClaudeId(sessionId);
+  const keepHisWords = async (): Promise<void> => {
+    if (!pictures?.person) return;
+    const { filePromptAnswer, promptAnswerText } = await import('./user-asks.js');
+    const text = allow ? promptAnswerText((answers ?? {}) as Record<string, string>) : (denyMessage as string | undefined) ?? '';
+    await filePromptAnswer({ taskId: record?.taskId, sid: sessionId, requestId, text });
+  };
   const acpSession = isAcpEngine(record?.engine)
     ? await sessionRunner.findOrAttachAcpSession(sessionId)
     : sessionRunner.findAcpSession(sessionId);
@@ -1584,6 +1591,7 @@ export async function respondSessionPermission(
     // AskUserQuestion tool, so there is no updatedInput to patch.
     const ok = await acpSession.resolvePermissionRequest(requestId, allow, optionId as string | undefined);
     if (!ok) throw new SessionControlError('Permission request not found or already resolved', 404);
+    await keepHisWords();
     return { status: 'resolved', requestId, allow };
   }
   const session = sessionRunner.findByClaudeId(sessionId);
@@ -1621,6 +1629,7 @@ export async function respondSessionPermission(
     return false;
   });
   if (!resolved) throw new SessionControlError('Permission answer was not confirmed by the session host; retry the same request', 503);
+  await keepHisWords();
   return { status: 'resolved', requestId, allow, ...(pictureCount > 0 ? { pictures: pictureCount } : {}) };
 }
 

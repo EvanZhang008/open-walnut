@@ -29,6 +29,7 @@ import { trailingVoiceBlockAt, voiceReplyBlocks } from '../sessions/voice-reply.
 import { effectiveHints, hintApplies, needsTaskForAudience, type EffectiveHint, type HintTarget } from './hint-registry.js';
 import { dueReasons } from './hint-schedule.js';
 import { hookStatementVoid } from '../sessions/hook-statement.js';
+import { USER_WORDS_HINT } from './hint-origin.js';
 import { withAskSent } from '../sessions/ask-unanswered.js';
 import type { AwayState } from '../org/user-away.js';
 import type { BriefHintState } from '../sessions/brief-hint.js';
@@ -141,6 +142,8 @@ export function planHints(input: {
   teamGuidance?: TeamGuidanceState | null;
   /** The ORG rules and memory above this task (org/org-rules-hint.ts). */
   orgRules?: OrgRulesState | null;
+  /** His words in the task, when a compaction's readback of them is still due (userWordsDue). */
+  userWords?: string | null;
   /** The cut of this session's last spoken answer it was not told yet (sessions/voice-cut.ts). */
   voiceCut?: Pick<VoiceCut, 'id' | 'heard'> | null;
 }): HintPlan {
@@ -163,6 +166,7 @@ export function planHints(input: {
       ...(input.threadsHeld ? { threadsHeld: input.threadsHeld } : {}), ...(told ? { sinceTold: send - told.send, toldAt: told.at } : {}),
       ...(input.teamGuidance ? { teamGuidance: input.teamGuidance } : {}),
       ...(input.orgRules ? { orgRules: input.orgRules } : {}),
+      ...(input.userWords ? { userWords: input.userWords } : {}),
       ...(input.voiceCut ? { voiceCut: input.voiceCut } : {}),
       ...(input.target.role ? { role: input.target.role } : {}),
       ...(input.target.pureLeader ? { pureLeader: true } : {}),
@@ -247,7 +251,7 @@ export async function writeHintState(
   }
 }
 
-async function targetFor(sessionId: string, record: HintRecord | null | undefined, hints: readonly EffectiveHint[], clock?: import('../../lib/step-clock.js').StepClock): Promise<{ target: HintTarget; away: AwayState | null; focus?: { name: string; until?: number } | null; brief?: BriefHintState | null; threadsTidy?: ThreadsTidyState | null; threadsHeld?: ThreadsHeldState | null; teamGuidance?: TeamGuidanceState | null; orgRules?: OrgRulesState | null; task?: Task }> {
+async function targetFor(sessionId: string, record: HintRecord | null | undefined, hints: readonly EffectiveHint[], clock?: import('../../lib/step-clock.js').StepClock): Promise<{ target: HintTarget; away: AwayState | null; focus?: { name: string; until?: number } | null; brief?: BriefHintState | null; threadsTidy?: ThreadsTidyState | null; threadsHeld?: ThreadsHeldState | null; teamGuidance?: TeamGuidanceState | null; orgRules?: OrgRulesState | null; userWords?: string | null; task?: Task }> {
   if (!record?.taskId || !needsTaskForAudience(hints)) return { target: { sessionId }, away: null };
   try {
     const { listTasksByIds } = await import('../task-manager.js');
@@ -258,7 +262,7 @@ async function targetFor(sessionId: string, record: HintRecord | null | undefine
     // Brief, threads tidy); a person's message is still filed under its thread.
     if (target.role === 'main' || target.role === 'lead') {
       const { isOrgEnabled } = await import('../org/org-enabled.js');
-      if (!(await isOrgEnabled())) return { target, away: null, brief: null, threadsTidy: null, ...(task ? { task } : {}) };
+      if (!(await isOrgEnabled())) return { target, away: null, brief: null, threadsTidy: null, userWords: await userWordsDue(task, record, hints), ...(task ? { task } : {}) };
     }
     // Only a task that keeps Threads (Main, a lead, one with Threads on) hears whether the user is in its chat (hint user-away).
     const wantsAway = hearsAway(task) && hints.some((h) => h.kind === 'user-away' && h.enabled);
@@ -275,7 +279,8 @@ async function targetFor(sessionId: string, record: HintRecord | null | undefine
     const teamGuidance = await teamGuidanceOf(task, hints);
     clock?.mark('hints.guidance');
     const orgRules = await orgRulesOf(task, hints);
-    return { target, away, ...(focus !== undefined ? { focus } : {}), brief, threadsTidy, threadsHeld, teamGuidance, orgRules, ...(task ? { task } : {}) };
+    const userWords = await userWordsDue(task, record, hints);
+    return { target, away, ...(focus !== undefined ? { focus } : {}), brief, threadsTidy, threadsHeld, teamGuidance, orgRules, userWords, ...(task ? { task } : {}) };
   } catch {
     return { target: { sessionId }, away: null };
   }
@@ -367,6 +372,32 @@ async function briefFor(task: Task | undefined | null, target: HintTarget, hints
   } catch {
     return null;
   }
+}
+
+/**
+ * His words in the task, when the session's last compaction was not followed by them yet: the
+ * compaction's own hooks tell them (open-items.ts), and what they did not deliver rides the next
+ * message (sessions/user-words-readback.ts). The record is read only then. null otherwise. Never throws.
+ */
+async function userWordsDue(task: Task | undefined | null, record: HintRecord | null | undefined, hints: readonly EffectiveHint[]): Promise<string | null> {
+  const boundary = record?.lastCompactUuid;
+  if (!task || !record || !boundary || !hints.some((h) => h.kind === USER_WORDS_HINT && h.enabled)) return null;
+  const told = record.hintState?.told[USER_WORDS_HINT];
+  if (told?.compact === boundary && !hookStatementVoid(told.byHookAt, record)) return null;
+  try {
+    const file = await (await import('../sessions/user-asks.js')).wordsRecordFor(task);
+    if (!file) return null;
+    const { wordsReadbackText } = await import('../sessions/user-words-readback.js');
+    const at = Date.parse(record.lastCompactAt ?? '');
+    return wordsReadbackText(file, Number.isFinite(at) ? { upTo: at } : {}) || null;
+  } catch {
+    return null;
+  }
+}
+
+/** A hint the compaction hooks stated outside stateHintsAfterCompaction, recorded as told. Never throws. */
+export async function noteHintStatedByHook(sessionId: string, kind: string, now = Date.now()): Promise<void> {
+  await writeHintState(sessionId, (cur) => ({ hintState: advanceHintState(cur.hintState, cur, { [kind]: 'words' }, { now, byHook: true, count: false }) }));
 }
 
 /** The ORG rules and memory above the task, for the `org-rules` hint; null when off or none. Never throws. */
@@ -571,7 +602,7 @@ async function hintedSendInScope(
     const config = opts.config !== undefined ? opts.config : await import('../config-kept.js').then((m) => m.getConfigKept()).catch(() => null);
     const hints = effectiveHints(config);
     opts.clock?.mark('hints.config')
-    const { target, away, focus, brief, threadsTidy, threadsHeld, teamGuidance, orgRules, task } = await targetFor(sessionId, record, hints, opts.clock);
+    const { target, away, focus, brief, threadsTidy, threadsHeld, teamGuidance, orgRules, userWords, task } = await targetFor(sessionId, record, hints, opts.clock);
     // What is left after the last of targetFor's own marks: the ORG rules read.
     opts.clock?.mark('hints.orgRules')
     // A message composed upstream (the companion's voice hint) keeps those blocks.
@@ -598,7 +629,7 @@ async function hintedSendInScope(
     const voiceCut = voiceCutOf(sessionId, record, now());
     const plan = planHints({
       // His words just turned this task's Threads off (org/threads-word-switch.ts): no cleanup line rides with them.
-      hints, target, record, config, away, brief, threadsTidy: thread?.hint.switched === 'off' ? null : threadsTidy, threadsHeld, teamGuidance, orgRules, inChat: opts.inChat ?? opts.sentBy === 'person', message: words,
+      hints, target, record, config, away, brief, threadsTidy: thread?.hint.switched === 'off' ? null : threadsTidy, threadsHeld, teamGuidance, orgRules, userWords, inChat: opts.inChat ?? opts.sentBy === 'person', message: words,
       ...(focus !== undefined ? { focus } : {}),
       ...(requested ? { requested } : {}),
       ...(upstream ? { skip: new Set(upstream.kinds) } : {}),

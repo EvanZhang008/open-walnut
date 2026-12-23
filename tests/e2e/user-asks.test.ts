@@ -186,10 +186,48 @@ describe('the user asks a task owes', () => {
     const res = await fetch(`${base}/api/v1/me/open?hook=compact`, { headers: { 'x-walnut-caller-sid': WORKER_SID } })
     const text = (await res.json() as { text: string }).text
     expect(text.startsWith('The user\'s messages in this task that you have not answered yet')).toBe(true)
-    const recent = text.indexOf('What the user said in this task over the last two days')
+    const recent = text.indexOf('What the user said in this task, in his own words, whole')
     expect(recent).toBeGreaterThan(text.indexOf('Can\'t scan it'))
     expect(text.indexOf('which version of the agent should the report name?')).toBeGreaterThan(recent)
-    expect(text).toContain(`"id":"${workerId}","before"`)
+  })
+
+  // 2026-12-23: a pasted design came back as its first 160 characters and "...", the two sentences the
+  // summary had dropped stood further in, and the session proposed what they ruled out.
+  const PASTE = ['Goal: move the reading path to the new store.', 'filler line of the plan. '.repeat(14),
+    'The old store is read by three other parts: the api, the console, the refresher.', 'more of the plan, step by step. '.repeat(22),
+    'The api reads only the first version, for this item and every other one.', 'the rest of the plan. '.repeat(30), 'Last line: ask me before you delete.'].join('\n')
+  const KEY_LINES = ['The old store is read by three other parts: the api, the console, the refresher.',
+    'The api reads only the first version, for this item and every other one.', 'Last line: ask me before you delete.']
+  const hook = async (q: string) => await (await fetch(`${base}/api/v1/me/open?hook=compact${q}`, { headers: { 'x-walnut-caller-sid': WORKER_SID } })).json() as { text: string; wordsPart?: { part: number; of: number } }
+
+  it('a long paste comes back whole in hooks of its own, and then the next message carries nothing of it', async () => {
+    await typeIntoChat(WORKER_SID, PASTE, { threadKey: 'qm-paste' })
+    await vi.waitFor(async () => { expect((await readUserAsks(workerId)).asks.some((a) => a.text.includes(KEY_LINES[2]))).toBe(true) }, { timeout: 5_000, interval: 50 })
+    await updateSessionRecord(WORKER_SID, { lastCompactUuid: 'c-1', lastCompactAt: new Date().toISOString() } as never)
+    const main = await hook('&parts=4&words_parts=3')
+    expect(main.text).toContain('right beside this, in his own words')
+    const parts = await Promise.all([1, 2, 3].map((i) => hook(`&words_part=${i}&words_of=3`)))
+    expect(parts[0].wordsPart).toEqual({ part: 1, of: 1 })
+    expect(parts[1].text || parts[2].text).toBeFalsy()
+    for (const line of KEY_LINES) expect(parts[0].text).toContain(line)
+    const next = await prepareHintedSend(WORKER_SID, await getSessionByClaudeId(WORKER_SID), 'go on', { sentBy: 'person' })
+    expect(next.enqueueText).not.toContain(KEY_LINES[0])
+  })
+
+  it('no hook delivered it (an engine with none, a server that was away): the next message carries it whole, once', async () => {
+    await updateSessionRecord(WORKER_SID, { lastCompactUuid: 'c-2', lastCompactAt: new Date().toISOString() } as never)
+    const next = await prepareHintedSend(WORKER_SID, await getSessionByClaudeId(WORKER_SID), 'go on', { sentBy: 'person' })
+    for (const line of KEY_LINES) expect(next.enqueueText).toContain(line)
+    await next.commit()
+    const after = await prepareHintedSend(WORKER_SID, await getSessionByClaudeId(WORKER_SID), 'and then?', { sentBy: 'person' })
+    expect(after.enqueueText).not.toContain(KEY_LINES[0])
+  })
+
+  it('open_items words reads one message whole by its id', async () => {
+    const id = (await readUserAsks(workerId)).asks.find((a) => a.text.includes(KEY_LINES[2]))!.id
+    const res = await fetch(`${base}/api/v1/me/open?words=${id}`, { headers: { 'x-walnut-caller-sid': WORKER_SID } })
+    expect((await res.json() as { text: string }).text).toContain(PASTE)
+    await setAsks(workerId, (f) => ({ ...f, asks: f.asks.filter((a) => a.id !== id && !a.text.startsWith('go on') && !a.text.startsWith('and then')) }))
   })
 
   it('a letter answer is kept too; the task\'s completion closes them all', { timeout: 60_000 }, async () => {

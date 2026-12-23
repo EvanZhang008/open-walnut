@@ -46,7 +46,8 @@ export function dueReasons(i: HintDueInput): MessageHintTrigger[] {
         if (!told) out.push(t);
         break;
       case 'after_compaction':
-        if (told && i.compactUuid && told.compact !== i.compactUuid) out.push(t);
+        // Never told and compacted since: due too (a hint with this trigger alone would else never start).
+        if (i.compactUuid && told?.compact !== i.compactUuid) out.push(t);
         break;
       case 'on_change':
         if (told && told.hash !== i.identity) out.push(t);

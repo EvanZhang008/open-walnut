@@ -21,6 +21,8 @@ import type { SessionRequest } from '../session-requests.js';
 import { createOpenItemsText, type OpenAsk, type OpenItemsInput, type OpenSubtask } from './open-items-text.js';
 import type { SessionRecord, Task } from '../types.js';
 import { INSTRUCTION_HOOK_PARTS, instructionsInPartsLine, notePartServed } from './instruction-hook-parts.js';
+import { cutWords, noteWordsPartServed, readWords, WORDS_HOOK_PARTS, wordsForMainHook, wordsInPartsLine, wordsReadback, wordsReadbackText } from './user-words-readback.js';
+import { USER_WORDS_HINT } from '../hints/hint-origin.js';
 
 export type { OpenAsk, OpenBoard, OpenSubtask, OpenWait } from './open-items-text.js';
 
@@ -35,6 +37,12 @@ const MAX_REQUESTS = 10;
  * recorded every changed instruction as told. Kept under it with room to spare.
  */
 export const HOOK_CONTEXT_MAX = 9_500;
+/** The room of his words in the main hook, for a session with no hooks of their own: with the owed ones, or the least. */
+const WORDS_MAIN_MAX = 4_500;
+const WORDS_MAIN_MIN = 2_000;
+const WORDS_MAIN_WITH_OWED = 6_500;
+/** The most of one owed message in the plain answer's rows. */
+const OWED_ROW_MAX = 2_000;
 /** How a session reads the whole restatement when the hook's copy was cut. */
 export const READ_ALL_AFTER_COMPACTION = `walnut tools call open_items '{"full":true}'`;
 const INSTRUCTIONS_LATER = 'Walnut changed some of your default instructions since this session started. They are too long to '
@@ -50,6 +58,8 @@ export function fitHookContext(text: string): string {
 }
 
 export interface OpenItems extends OpenItemsInput {
+  /** The answer to one hook of his words' own: which part, of how many there are (user-words-readback.ts). */
+  wordsPart?: { part: number; of: number };
   /** The block the session reads; '' when nothing is open and there is no place to state. */
   text: string;
   /** The user's messages in this task's chat it has not answered yet (user-asks.ts), oldest first. */
@@ -73,6 +83,19 @@ async function instructionPart(record: SessionRecord, task: Task, sid: string, p
   if (!split || part > Math.min(count, of)) return { ...EMPTY, instructionPart: { part, of: count } };
   if (!preview && count <= of && notePartServed(sid, split.key, part, count)) await noteInstructionNoticeStatedByHook(record, task);
   return { ...EMPTY, text: split.parts[part - 1], instructionPart: { part, of: count } };
+}
+
+/** One compaction hook of his words' own: its part (user-words-readback.ts). Told only once every part was served. */
+async function wordsPartAnswer(record: SessionRecord, task: Task, sid: string, part: number, of: number, preview = false): Promise<OpenItems> {
+  const { wordsRecordFor } = await import('./user-asks.js');
+  const file = await wordsRecordFor(task);
+  const parts = file ? wordsReadback(file, { maxParts: of }).parts : [];
+  if (part > parts.length) return { ...EMPTY, wordsPart: { part, of: parts.length } };
+  if (!preview && noteWordsPartServed(sid, part, parts.length)) {
+    const { noteHintStatedByHook } = await import('../hints/hint-send.js');
+    await noteHintStatedByHook(record.claudeSessionId, USER_WORDS_HINT);
+  }
+  return { ...EMPTY, text: parts[part - 1], wordsPart: { part, of: parts.length } };
 }
 
 /** One wording for the server and for a host answering from its copy. */
@@ -154,7 +177,7 @@ export async function overdueFor(sid: string, taskId: string, now = Date.now()):
 export async function collectOpenItems(
   callerSid: string | undefined,
   now = Date.now(),
-  opts: { afterCompaction?: boolean; full?: boolean; parts?: number; part?: number; of?: number; preview?: boolean } = {},
+  opts: { afterCompaction?: boolean; full?: boolean; parts?: number; part?: number; of?: number; wordsParts?: number; wordsPart?: number; wordsOf?: number; preview?: boolean } = {},
 ): Promise<OpenItems> {
   const sid = (callerSid ?? '').trim();
   if (!sid) return EMPTY;
@@ -167,7 +190,8 @@ export async function collectOpenItems(
     const tm = await import('../task-manager.js');
     const task = await tm.getTask(caller.record.taskId).catch(() => undefined);
     if (!task) return EMPTY;
-    // One compaction hook of the instructions' own: only its part (instruction-hook-parts.ts).
+    // One compaction hook of his words' own, or of the instructions': only its part.
+    if (opts.wordsPart) return await wordsPartAnswer(caller.record, task, sid, opts.wordsPart, opts.wordsOf ?? WORDS_HOOK_PARTS, !!opts.preview);
     if (opts.part) return await instructionPart(caller.record, task, sid, opts.part, opts.of ?? INSTRUCTION_HOOK_PARTS, !!opts.preview);
 
     const { subtasks, more: moreSubtasks } = await listOpenSubtasks(task.id);
@@ -223,10 +247,11 @@ export async function collectOpenItems(
     items.text = formatOpenItems(items, now);
     // The user's unanswered messages lead, always: they are what a summary dropped before (user-asks-model.ts).
     const { owedReadbackFor, readUserAsks } = await import('./user-asks.js');
-    const owed = await owedReadbackFor(task, now);
+    // Every message whole beside it (his words' own hooks, or the full read): then this one only names the owed.
+    const owed = await owedReadbackFor(task, now, !!opts.wordsParts || !!opts.full);
     if (owed) {
       const { openAsks } = await import('./user-asks-model.js');
-      items.owedUser = openAsks(await readUserAsks(task.id)).map((a) => ({ id: a.id, at: a.at, text: a.text }));
+      items.owedUser = openAsks(await readUserAsks(task.id)).map((a) => ({ id: a.id, at: a.at, text: cutWords(a.text, OWED_ROW_MAX, a.id) }));
       // Outside a compaction's restatement it leads here; that one puts it ahead of everything (head below).
       if (!opts.afterCompaction) items.text = [owed, items.text].filter(Boolean).join('\n\n');
     }
@@ -271,9 +296,18 @@ export async function collectOpenItems(
       const leads = task.phase !== 'COMPLETE' && (task.org_role === 'main' || task.org_role === 'lead' || isPureLeader(task));
       const role = leads ? (await import('../org/source-check.js')).LEAD_AFTER_COMPACTION : '';
       const lead = [core ? `Restated after the compaction, first because they are your role's first rules.\n${core}` : '', role].filter(Boolean).join('\n');
-      // His recent words, answered ones too, right after: the summary of a summary keeps less of
-      // them each time (user-asks-model.ts recentWordsReadback).
-      const recent = await (await import('./user-asks.js')).recentWordsReadbackFor(task, now);
+      // His words, answered ones too: the summary of a summary keeps less of them each time
+      // (user-words-readback.ts). Whole in hooks of their own; a session spawned before those gets the
+      // newest here, and what did not fit whole comes with its next message (the `user-words` hint).
+      const words = await (await import('./user-asks.js')).wordsRecordFor(task).catch(() => null);
+      let recent = '';
+      if (words && opts.full) recent = wordsReadbackText(words);
+      else if (words && opts.wordsParts) recent = wordsInPartsLine(wordsReadback(words, { maxParts: opts.wordsParts }).parts.length);
+      else if (words) {
+        const main = wordsForMainHook(words, Math.max(WORDS_MAIN_MIN, Math.min(WORDS_MAIN_MAX, WORDS_MAIN_WITH_OWED - owed.length)));
+        recent = main.text;
+        if (main.whole && !opts.preview) await (await import('../hints/hint-send.js')).noteHintStatedByHook(sid, USER_WORDS_HINT);
+      }
       // What the task was set to do, word for word: a summary that narrowed the goal never stands alone
       // (scope-kept.ts). Only in the room the head leaves, so the rest of the restatement keeps its place.
       const sk = await import('../scope-kept.js');
@@ -312,6 +346,15 @@ export async function collectOpenItems(
     if (opts.preview) throw error;
     return EMPTY;
   }
+}
+
+/** `open_items {"words": q}`: what the user said in the caller's task (user-words-readback.ts readWords). */
+export async function readWordsForCaller(callerSid: string | undefined, q: string): Promise<string> {
+  const { resolveCaller } = await import('./session-send-core.js');
+  const caller = await resolveCaller((callerSid ?? '').trim()).catch(() => null);
+  if (caller?.kind !== 'session' || !caller.record.taskId) return 'Only a task\'s own session reads the user\'s words to it here.';
+  const { readUserAsks } = await import('./user-asks.js');
+  return readWords(await readUserAsks(caller.record.taskId), q);
 }
 
 /** The block the session reads. '' when nothing is open, so nothing is injected. */

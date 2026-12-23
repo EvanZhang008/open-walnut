@@ -20,6 +20,7 @@
  */
 
 import { INSTRUCTION_HOOK_PARTS } from '../core/sessions/instruction-hook-parts.js'
+import { WORDS_HOOK_PARTS } from '../core/sessions/user-words-readback.js'
 
 export const OPEN_ITEMS_HOOK_COMMAND = 'walnut tools call open_items \'{"hook":"compact"}\' 2>/dev/null || true'
 
@@ -32,8 +33,12 @@ export const OPEN_ITEMS_HOOK_COMMAND = 'walnut tools call open_items \'{"hook":"
  * as argv): when the server fails it once and then answers, the old call may restate instructions the
  * part hooks restate too, a rare duplicate and never a loss.
  */
-const mainCommand = `walnut tools call open_items '{"hook":"compact","parts":${INSTRUCTION_HOOK_PARTS}}' 2>/dev/null || ${OPEN_ITEMS_HOOK_COMMAND}`
+const mainCommand = `walnut tools call open_items '{"hook":"compact","parts":${INSTRUCTION_HOOK_PARTS},"words_parts":${WORDS_HOOK_PARTS}}' 2>/dev/null `
+  + `|| walnut tools call open_items '{"hook":"compact","parts":${INSTRUCTION_HOOK_PARTS}}' 2>/dev/null || ${OPEN_ITEMS_HOOK_COMMAND}`
 const partCommand = (i: number) => `walnut tools call open_items '{"hook":"compact","part":${i},"of":${INSTRUCTION_HOOK_PARTS}}' 2>/dev/null || true`
+
+/** The user's own words, whole, in hooks of theirs (core/sessions/user-words-readback.ts); one that prints nothing leaves them due with the next message. */
+const wordsCommand = (i: number) => `walnut tools call open_items '{"hook":"compact","words_part":${i},"words_of":${WORDS_HOOK_PARTS}}' 2>/dev/null || true`
 
 /** Seconds the CLI waits for the hook before it gives up on it. */
 const HOOK_TIMEOUT_SECS = 20
@@ -46,6 +51,7 @@ export function compactOpenItemsHooks(env: NodeJS.ProcessEnv = process.env): Rec
       hooks: [
         { type: 'command', command: mainCommand, timeout: HOOK_TIMEOUT_SECS },
         ...Array.from({ length: INSTRUCTION_HOOK_PARTS }, (_, i) => ({ type: 'command', command: partCommand(i + 1), timeout: HOOK_TIMEOUT_SECS })),
+        ...Array.from({ length: WORDS_HOOK_PARTS }, (_, i) => ({ type: 'command', command: wordsCommand(i + 1), timeout: HOOK_TIMEOUT_SECS })),
       ],
     }],
   }

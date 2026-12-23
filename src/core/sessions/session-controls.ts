@@ -1345,7 +1345,7 @@ export async function handleSessionControlRelay(
         // `answers` = AskUserQuestion decision relayed from the cloud replica /
         // phone; validated (plain object of strings) inside respondSessionPermission.
         result = await respondSessionPermission(sessionId, p.requestId, p.allow, p.message, p.optionId, p.answers,
-          { images: p.images, imageRefs: p.imageRefs }) as unknown as Record<string, unknown>;
+          { images: p.images, imageRefs: p.imageRefs, person: true }) as unknown as Record<string, unknown>;
         break;
       }
       case 'execute-continue': {

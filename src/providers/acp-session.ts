@@ -55,6 +55,7 @@ import { getLocalDaemonConnection } from './local-daemon-dial.js'
 import { AcpJournalProjector } from './acp-journal-projector.js'
 import { AcpStreamNormalizer } from './acp-stream-normalizer.js'
 import { AcpTurnSpeedMeter } from '../core/sessions/acp-turn-speed.js'
+import { contextFell, isCompactionUpdate } from './acp-compaction.js'
 import { walnutApiEnvForSession } from '../lib/self-api-root.js'
 import { requestTagOn, requestTagValue, withRequestTagHeaders } from '../core/sessions/request-tag.js'
 import { requestTagProject } from '../core/sessions/request-tag-project.js'
@@ -871,6 +872,8 @@ export class AcpSession {
   private _speedEmitAt = 0
   /** Latest usage_update, written to the record at turn end (one write per turn). */
   private _lastContext: { used: number; size: number } | null = null
+  /** The engine named its compaction itself: the fall in its context use that follows is that one. */
+  private _compactionNamed = false
   /** The adapter `mode` preset this session chose (its record's acpConfig.mode, or a
    *  pick through the control): an asking one stands over the Walnut mode. */
   private _chosenMode: string | undefined
@@ -1317,6 +1320,18 @@ export class AcpSession {
     }
   }
 
+  /**
+   * This engine compacted its conversation: recorded as Claude Code's boundary is, so everything a
+   * compaction drops is due again with the next message, the user's own words first
+   * (core/sessions/user-words-readback.ts). These engines run no hook of Walnut's after one.
+   */
+  private noteCompaction(id: string, at: number): void {
+    const sid = this._providerSessionId
+    if (!sid) return
+    log.session.info('acp: the engine compacted its conversation', { sessionId: sid, id })
+    void keepStoreWork(import('../core/sessions/place-notice.js').then((m) => m.notePlaceCompaction(sid, `acp-${id}`, at))).catch(() => {})
+  }
+
   /** Feed one journal record to the turn speed meter; emit its readout. */
   private meterTurnSpeed(record: JournalRecord): void {
     if (record.kind === 'meta') {
@@ -1362,11 +1377,16 @@ export class AcpSession {
       case 'tool_call_update':
         if (typeof update.toolCallId === 'string' && (update.status === 'completed' || update.status === 'failed')) {
           this._speed.toolDone(record.ts, update.toolCallId)
+          if (isCompactionUpdate(update)) { this._compactionNamed = true; this.noteCompaction(update.toolCallId, record.ts) }
         }
         return
       case 'usage_update':
         this._speed.usage()
         if (typeof update.used === 'number' && typeof update.size === 'number') {
+          if (contextFell(this._lastContext, { used: update.used, size: update.size })) {
+            if (!this._compactionNamed) this.noteCompaction(`fall-${record.ts}`, record.ts)
+            this._compactionNamed = false
+          }
           this._lastContext = { used: update.used, size: update.size }
         }
         return

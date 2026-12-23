@@ -42,6 +42,7 @@ import { markHandledFailure } from '../middleware/handled-failure.js'
 import { handsToAppErrorHandler } from '../middleware/link-failure-answer.js'
 import { callerUnprovenOf } from '../../lib/caller-unproven.js'
 import { callerSidHeader, callerSidOrOutside, changedBy } from './changed-by.js'
+import { isPersonCaller } from './person-caller.js'
 
 export const sessionLifecycleV1Router = Router()
 
@@ -544,7 +545,7 @@ sessionLifecycleV1Router.post('/sessions/:id/permission', async (req: Request, r
     const { respondSessionPermission } = await import('../../core/sessions/session-lifecycle.js')
     await runLocal(res, next, 200, () => respondSessionPermission(
       sessionId, body.requestId, body.allow, body.message, body.optionId, body.answers,
-      { images: body.images, imageRefs: body.imageRefs },
+      { images: body.images, imageRefs: body.imageRefs, person: isPersonCaller(req) },
     ))
   } catch (err) {
     // A picture that cannot go (answer-pictures.ts): the prompt stays open, the reason is said.

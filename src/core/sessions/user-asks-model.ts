@@ -28,15 +28,19 @@
  */
 import type { UserStatus } from '../user-status.js';
 import { withoutCredentials } from '../credential-text.js';
+import { cutWords } from './user-words-readback.js';
 
-export type UserAskVia = 'chat' | 'letter';
+/** `question`: his answer to a question the session asked in a prompt; the session has it at once, so it is never owed. */
+export type UserAskVia = 'chat' | 'letter' | 'question';
 export type UserAskClosedBy = 'report' | 'complete' | 'expired';
 
 export interface UserAsk {
   id: string;
   at: string;
-  /** His words, cut at ASK_TEXT_MAX. */
+  /** His words, the first ASK_TEXT_MAX characters. */
   text: string;
+  /** How many characters of the message `text` leaves out; absent: none. */
+  cut?: number;
   images?: string[];
   via: UserAskVia;
   /** A letter answer: the letter's subject. */
@@ -66,10 +70,14 @@ export interface UserAsksFile {
 
 /** How many messages of his were ever filed: the counter, else the asks a file from before it holds. */
 export function filedCount(file: UserAsksFile): number {
-  return Math.max(file.filed ?? 0, file.asks.length);
+  return Math.max(file.filed ?? 0, file.asks.filter((a) => a.via !== 'question').length);
 }
 
-export const ASK_TEXT_MAX = 2000;
+/**
+ * A pasted design or log is his words too: the record keeps it whole. It was 2,000, with nothing saying a
+ * message was cut (2026-12-23: a pasted design of 2,050 lost its last line here; user-words-readback.ts).
+ */
+export const ASK_TEXT_MAX = 20_000;
 /** Open asks kept; the oldest past this is closed as expired. */
 export const OPEN_MAX = 15;
 /** An open ask this old is closed as expired: the work moved on long ago. */
@@ -88,6 +96,8 @@ const SAME_WORDS_MS = 2 * 60_000;
 /** Asks the status question lists. */
 export const JUDGE_MAX = 8;
 const PREVIEW_CHARS = 300;
+/** Room for the note of a cut (cutWords), beside the words shown. */
+const CUT_NOTE_ROOM = 160;
 /** Owed this long after he wrote: the lead hears of it, the Stop hook names it. */
 export const OWED_STALE_MS = 30 * 60_000;
 /** Owed this long with no turn running: the session is woken once. */
@@ -130,14 +140,18 @@ export function addAsk(file: UserAsksFile, input: AddAskInput): { file: UserAsks
   const dup = file.asks.some((a) => (input.key && a.key === input.key)
     || (flat(a.text) === words && Math.abs(Date.parse(a.at) - at) < SAME_WORDS_MS && (a.images ?? []).join() === (input.images ?? []).join()));
   if (dup) return { file, added: false };
+  const told = input.via === 'question';
   const ask: UserAsk = {
-    id: input.id, at: input.at, text: input.text.slice(0, ASK_TEXT_MAX), via: input.via, state: 'open',
+    id: input.id, at: input.at, text: input.text.slice(0, ASK_TEXT_MAX), via: input.via, state: told ? 'closed' : 'open',
+    ...(told ? { closedAt: input.at } : {}),
+    ...(input.text.length > ASK_TEXT_MAX ? { cut: input.text.length - ASK_TEXT_MAX } : {}),
     ...(input.images?.length ? { images: input.images.slice(0, 8) } : {}),
     ...(input.about ? { about: input.about.slice(0, 200) } : {}),
     ...(input.sid ? { sid: input.sid } : {}),
     ...(input.key ? { key: input.key } : {}),
   };
-  return { file: prune({ ...file, asks: [...file.asks, ask], filed: filedCount(file) + 1 }, at), added: true };
+  // An answer to the session's own question is no request, so the rework count leaves it out.
+  return { file: prune({ ...file, asks: [...file.asks, ask], filed: filedCount(file) + (told ? 0 : 1) }, at), added: true };
 }
 
 function close(a: UserAsk, by: UserAskClosedBy, at: string): UserAsk {
@@ -199,7 +213,8 @@ function preview(a: UserAsk, max = PREVIEW_CHARS): string {
   const hid = cleaned !== a.text ? ' (a code or password hidden here; the original is in task_history)' : '';
   const words = flat(cleaned);
   const pics = a.images?.length ? ` [${a.images.length} picture${a.images.length > 1 ? 's' : ''}]` : '';
-  const cut = words.length > max ? `${words.slice(0, max)}...` : words;
+  // Never a bare "...": the reader is told what is missing and how to read it (user-words-readback.ts).
+  const cut = words.length > max ? cutWords(words, max + CUT_NOTE_ROOM, a.id) : words;
   return `${cut || '(a picture only)'}${hid}${pics}`;
 }
 
@@ -241,7 +256,7 @@ export function readOwedLine(answer: string): Set<string> | null {
 }
 
 /** The readback after a compaction: his words, whole, oldest first. '' when none. */
-export function owedReadback(asks: readonly UserAsk[], nowMs: number, max = 4_000): string {
+export function owedReadback(asks: readonly UserAsk[], nowMs: number, max = 4_000, each = 1_200): string {
   if (!asks.length) return '';
   const head = 'The user\'s messages in this task that you have not answered yet, in his own words (Walnut\'s record, '
     + 'not your summary; it closes each one when your turn-end status says it is answered). Answer each one in your chat, '
@@ -250,12 +265,12 @@ export function owedReadback(asks: readonly UserAsk[], nowMs: number, max = 4_00
   let used = head.length;
   let left = 0;
   for (const a of [...asks].sort((x, y) => x.at.localeCompare(y.at))) {
-    const line = `- ${ago(a.at, nowMs)} (${a.at.slice(0, 16).replace('T', ' ')} UTC)${a.via === 'letter' ? `, answering your letter${a.about ? ` "${flat(a.about)}"` : ''}` : ''}: "${preview(a, 1200)}"`;
+    const line = `- ${ago(a.at, nowMs)} (${a.at.slice(0, 16).replace('T', ' ')} UTC)${a.via === 'letter' ? `, answering your letter${a.about ? ` "${flat(a.about)}"` : ''}` : ''}: "${preview(a, each)}"`;
     if (used + line.length + 1 > max) { left++; continue; }
     out.push(line);
     used += line.length + 1;
   }
-  if (left) out.push(`- and ${left} more: open_items lists them.`);
+  if (left) out.push(`- and ${left} more: walnut tools call open_items '{"words":"all"}' reads them.`);
   return out.join('\n');
 }
 
@@ -370,6 +385,8 @@ export function owedWakeBody(asks: readonly UserAsk[], nowMs: number): string {
 
 /** The most of his words a task's search document holds (about 25 messages). */
 export const PERSON_WORDS_SEARCH_MAX = 8_000;
+/** The most of one message there, so one long paste never leaves the others out. */
+const PERSON_WORDS_EACH_MAX = 2_000;
 
 /**
  * Everything he typed into this task's chat that Walnut still keeps, for the task's search document:
@@ -381,50 +398,11 @@ export function personWordsText(file: UserAsksFile, max = PERSON_WORDS_SEARCH_MA
   const kept: string[] = [];
   let used = 0;
   for (const a of [...file.asks].sort((x, y) => y.at.localeCompare(x.at))) {
-    const text = a.text.trim();
+    const text = a.text.trim().slice(0, PERSON_WORDS_EACH_MAX);
     if (!text) continue;
     if (used + text.length + 1 > max) break;
     kept.push(text);
     used += text.length + 1;
   }
   return kept.reverse().join('\n');
-}
-
-/** How far back the readback after a compaction quotes his words, answered ones too. */
-export const RECENT_WORDS_MS = 48 * 3600_000;
-/** The most that readback adds: the hook's whole text has HOOK_CONTEXT_MAX (open-items.ts). */
-export const RECENT_WORDS_MAX = 1_600;
-const RECENT_PREVIEW_CHARS = 160;
-
-/**
- * The readback after a compaction of what he said in this task lately, answered ones too: his own
- * words, newest kept first when they do not all fit, listed oldest first. The open ones are left out
- * (owedReadback quotes them whole). '' when there are none.
- *
- * 2026-11-03: a worker and the user talked for twelve hours (48 messages of his: a risk review, a
- * report, a team post); three compactions later its summary kept one line of that thread, and when
- * he came back it had moved on to other work and could not say where his thread stood. Every one of
- * those messages had been answered, so the owed readback had nothing to say. Each compaction keeps
- * the user's messages since the last one and only a summary of the summary before, so his words
- * thin out one compaction at a time; Walnut's record does not.
- */
-export function recentWordsReadback(file: UserAsksFile, nowMs: number, max = RECENT_WORDS_MAX): string {
-  const recent = file.asks
-    .filter((a) => a.state === 'closed' && nowMs - Date.parse(a.at) <= RECENT_WORDS_MS)
-    .sort((a, b) => b.at.localeCompare(a.at));
-  if (!recent.length) return '';
-  const head = 'What the user said in this task over the last two days, answered ones too, in his own words (Walnut\'s '
-    + 'record; your summary keeps less of them each compaction). It is the thread of work he follows. The exchange around '
-    + `one: walnut tools call task_history '{"id":"${file.taskId}","before":"<a minute after it>"}'`;
-  const lines: string[] = [];
-  let used = head.length;
-  let left = 0;
-  for (const a of recent) {
-    const line = `- ${a.at.slice(0, 16).replace('T', ' ')} UTC${a.via === 'letter' ? ', answering your letter' : ''}: "${preview(a, RECENT_PREVIEW_CHARS)}"`;
-    if (left || used + line.length + 1 > max) { left++; continue; }
-    lines.push(line);
-    used += line.length + 1;
-  }
-  if (!lines.length) return '';
-  return [head, ...lines.reverse(), ...(left ? [`- and ${left} earlier: task_history with before reads them.`] : [])].join('\n');
 }

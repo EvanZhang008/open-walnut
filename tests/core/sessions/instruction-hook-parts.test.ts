@@ -19,6 +19,7 @@ import { enqueueMessage, markProcessing, removeProcessed, resetCache } from '../
 import { HOOK_CONTEXT_MAX, collectOpenItems } from '../../../src/core/sessions/open-items.js';
 import { notePlaceCompaction } from '../../../src/core/sessions/place-notice.js';
 import { INSTRUCTION_HOOK_PARTS, _resetPartsServed, notePartServed, splitAtLines } from '../../../src/core/sessions/instruction-hook-parts.js';
+import { WORDS_HOOK_PARTS } from '../../../src/core/sessions/user-words-readback.js';
 import { compactOpenItemsHooks } from '../../../src/providers/compact-open-items-hook.js';
 import { renderDue, type Due } from '../../../src/core/sessions/instruction-diff.js';
 import { getOp } from '../../../src/ops/index.js';
@@ -278,10 +279,11 @@ describe('the hooks and the op agree', () => {
   it('every compaction hook\'s arguments are ones open_items takes, and the main hook falls back to the old call', () => {
     const groups = (compactOpenItemsHooks({})!.SessionStart as Array<{ matcher: string; hooks: Array<{ command: string }> }>);
     const commands = groups.flatMap((g) => g.hooks.map((h) => h.command));
-    expect(commands).toHaveLength(1 + INSTRUCTION_HOOK_PARTS);
+    expect(commands).toHaveLength(1 + INSTRUCTION_HOOK_PARTS + WORDS_HOOK_PARTS);
     for (const c of commands) expect(z.object(op.input).strict().safeParse(args(c)).success, c).toBe(true);
     expect(commands[0]).toMatch(/"parts":4\}' 2>\/dev\/null \|\| walnut tools call open_items '\{"hook":"compact"\}' 2>\/dev\/null \|\| true$/);
-    expect(commands.slice(1).map((c) => args(c).part)).toEqual(Array.from({ length: INSTRUCTION_HOOK_PARTS }, (_, i) => i + 1));
+    expect(commands.slice(1, 1 + INSTRUCTION_HOOK_PARTS).map((c) => args(c).part)).toEqual(Array.from({ length: INSTRUCTION_HOOK_PARTS }, (_, i) => i + 1));
+    expect(commands.slice(1 + INSTRUCTION_HOOK_PARTS).map((c) => args(c).words_part)).toEqual(Array.from({ length: WORDS_HOOK_PARTS }, (_, i) => i + 1));
   });
 
   it('a part hook prints only the part the server names: an older server\'s whole readback prints nothing', () => {
@@ -289,6 +291,10 @@ describe('the hooks and the op agree', () => {
     expect(map({ text: 'the whole readback' }, { hook: 'compact', part: 2, of: 4 })).toEqual({});
     expect(map({ text: 'part two', instructionPart: { part: 2, of: 3 } }, { hook: 'compact', part: 2, of: 4 }))
       .toEqual({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'part two' } });
+    // So does a hook of the user's words, on a server from before them.
+    expect(map({ text: 'the whole readback' }, { hook: 'compact', words_part: 1, words_of: 3 })).toEqual({});
+    expect(map({ text: 'his words', wordsPart: { part: 1, of: 1 } }, { hook: 'compact', words_part: 1, words_of: 3 }))
+      .toEqual({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'his words' } });
     expect(map({ text: '', instructionPart: { part: 4, of: 3 } }, { hook: 'compact', part: 4, of: 4 })).toEqual({});
   });
 });
