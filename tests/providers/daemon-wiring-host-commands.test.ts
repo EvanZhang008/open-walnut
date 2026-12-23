@@ -416,7 +416,8 @@ describe('session cost day split (session-cost-day-v1)', () => {
     const calls = [...core.matchAll(/execSync\(`ps [\s\S]*?\}\) as string/g)].map((m) => m[0])
     expect(calls.length).toBeGreaterThan(0)
     for (const call of calls) expect(call).toContain("stdio: ['ignore', 'pipe', 'ignore']")
-    // The runtime's own text (standalone and its modules): its one synchronous ps (the exit ladder's) too.
+    // The runtime's own text (standalone and its modules): its one synchronous ps (the exit ladder's) too,
+    // named by its word or by the path the runtime found for it (psProgram).
     const runtime = daemonRuntimeText()
     const sync = [...runtime.matchAll(/execFileSync\((?:'ps'|psProgram\(\)),[\s\S]*?\)\)?[;\n]/g)].map((m) => m[0])
     expect(sync.length).toBeGreaterThan(0)
