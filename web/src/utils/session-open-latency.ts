@@ -249,6 +249,17 @@ export function noteSessionRowsSettled(sessionId: string, view: object, settled:
 
 /** The page's full reads of a chat, as the browser timed them (Resource Timing): kept a few per chat. */
 const fetches = new Map<string, Array<{ start: number; request: number; end: number }>>();
+/** When a full read of a chat was cut to ask again (api/client.ts FetchLane.borrows), the last few. */
+const cuts = new Map<string, number[]>();
+export function noteFullReadCut(sessionId: string): void {
+  cuts.set(sessionId, [...(cuts.get(sessionId) ?? []), performance.now()].slice(-4));
+  while (cuts.size > 50) cuts.delete(cuts.keys().next().value!);
+}
+/** Whether that fetch was still out at a cut: the browser times an aborted fetch like any other. */
+const wasCut = (sessionId: string, start: number, end: number): boolean =>
+  (cuts.get(sessionId) ?? []).some((at) => start <= at && end >= at - CUT_SLACK_MS);
+/** The browser's own clock for the fetch's end may read a moment before the cut that ended it. */
+const CUT_SLACK_MS = 5;
 let watchingFetches = false;
 /** A history read that is an open's full read: no first screen, delta, raw read or older page. */
 const FULL_READ = /\/api\/sessions\/([^/?#]+)\/history\?([^#]*)$/;
@@ -264,6 +275,8 @@ function watchFullReads(): void {
         const r = e as PerformanceResourceTiming;
         let sid = m[1]!;
         try { sid = decodeURIComponent(sid); } catch { /* as it is */ }
+        // A cut fetch brought nothing: the read he waited for is the one that asked again.
+        if (wasCut(sid, r.startTime, r.responseEnd)) continue;
         const kept = fetches.get(sid) ?? [];
         kept.push({ start: r.startTime, request: r.requestStart, end: r.responseEnd });
         fetches.set(sid, kept.slice(-6));

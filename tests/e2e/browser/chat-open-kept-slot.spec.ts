@@ -86,3 +86,59 @@ test('a chat opened while every shared connection is busy reads its first screen
   expect(firstScreenWaiting, `reads of this chat waiting in the shared queue as its rows show (all of this chat's: ${JSON.stringify(waiting.filter((l) => l.includes(SID)))})`).toEqual([])
   await expect.poll(() => fullReads, { message: 'the full read went out while the slow reads hang', timeout: 10_000 }).toBeGreaterThan(0)
 })
+
+test('a full read cut for a first screen asks again, is drawn, and is timed from the ask that was answered', async ({ page }) => {
+  test.setTimeout(90_000)
+  await page.addInitScript(() => {
+    const w = window as unknown as { __rows: unknown[]; __asks: number[] }
+    w.__rows = []; w.__asks = []
+    const log = console.log
+    console.log = (...a: unknown[]) => { if (typeof a[0] === 'string' && a[0].startsWith('[session-open] current')) w.__rows.push(JSON.parse(JSON.stringify(a[1]))); log(...a) }
+    const real = window.fetch
+    window.fetch = (input, init) => { if (/\/history\?.*loadingOk=1/.test(String(input))) w.__asks.push(performance.now()); return real(input, init) }
+  })
+  await page.route('**/api/held-read/**', () => never())
+  // The read that takes the kept connection back holds it for a while, so the two asks are apart.
+  await page.route('**/api/owner-read', async (route) => { await new Promise((r) => setTimeout(r, 600)); await route.fulfill({ json: {} }) })
+  let fullReads = 0
+  let counting = false
+  await page.route(`**/api/sessions/${SID}/history**`, async (route) => {
+    const streams = new URL(route.request().url()).searchParams.get('source') === 'streams'
+    // The first ask is never answered: only its cut ends it.
+    if (!streams && counting && ++fullReads === 1) return never()
+    const messages = [
+      { role: 'user', text: 'Which build broke the tests?', timestamp: '2026-11-16T08:00:00Z', msgId: 'ks-u-0' },
+      { role: 'assistant', text: 'The kept slot answer is here.', timestamp: '2026-11-16T08:00:05Z', msgId: 'ks-a-0' },
+      ...(streams ? [] : [{ role: 'assistant', text: 'And the full read brought this.', timestamp: '2026-11-16T08:00:09Z', msgId: 'ks-a-1' }]),
+    ]
+    await route.fulfill({ json: { messages, total: messages.length, ...(streams ? { firstPaintSource: 'snapshot' } : { cursor: messages.length }) } })
+  })
+  await loadHome(page)
+  await page.getByTestId('sidebar-org').click()
+  await expect(page.getByTestId('org-page')).toBeVisible({ timeout: 30_000 })
+  await page.evaluate(`(async () => {
+    const client = await window.__walnutPageModules['/src/api/client.ts']()
+    for (let i = 0; i < 40; i++) client.apiGet('/api/held-read/' + i).catch(() => undefined)
+    window.__asks.length = 0; window.__rows.length = 0
+  })()`)
+  counting = true
+  await openBeside(page, `task:${TASK}`)
+  await expect.poll(() => fullReads, { message: 'the full read went out on loan', timeout: 15_000 }).toBe(1)
+  await page.evaluate(`(async () => {
+    const client = await window.__walnutPageModules['/src/api/client.ts']()
+    await client.apiGet('/api/owner-read', undefined, { priority: 'interactive' })
+  })()`)
+  await expect(page.getByTestId('org-side').getByText('And the full read brought this.').first()).toBeVisible({ timeout: 15_000 })
+  const seen = async () => await page.evaluate(() => {
+    const w = window as unknown as { __rows: Array<Record<string, unknown>>; __asks: number[] }
+    return { row: w.__rows[0] ?? null, asks: w.__asks, kept: (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter((e) => /\/history\?.*loadingOk=1/.test(e.name)).map((e) => [Math.round(e.startTime), Math.round(e.responseEnd)]) }
+  })
+  await expect.poll(async () => (await seen()).row, { message: 'the open is current', timeout: 20_000 }).not.toBeNull()
+  const { row, asks, kept } = await seen()
+  const facts = JSON.stringify({ row, asks, kept })
+  console.log('CUT-READ ' + facts)
+  expect(asks, facts).toHaveLength(2)
+  // Sent at the first ask; the fetch the person waited on is the second.
+  expect(Number(row!.fetchStartMs) - Number(row!.sentMs), facts).toBeGreaterThanOrEqual(Math.floor(asks[1]! - asks[0]!) - 2)
+  expect(row!.fetches, facts).toBe(1)
+})

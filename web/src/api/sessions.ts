@@ -7,6 +7,7 @@ import type { ImageAttachment } from './chat';
 import type { SessionHistoryMessage } from '@/types/session';
 import type { RowLine } from '../../../src/core/org/row-lines';
 import { log } from '@/utils/log';
+import { noteFullReadCut } from '@/utils/session-open-latency';
 import type { HostStatus } from './hosts';
 import { serverRoleNow } from './server-role';
 import { getAllHostStatus } from '@/hooks/useHostStatus';
@@ -458,7 +459,7 @@ async function fetchSessionHistoryRaw(
     initialUserText?: string;
     total?: number;
   }>(
-    `/api/sessions/${sessionId}/history`, params, { signal, timeoutMs, atOnce: true, ...(lane ? { lane } : {}) },
+    `/api/sessions/${sessionId}/history`, params, { signal, timeoutMs, atOnce: true, onCut: () => noteFullReadCut(sessionId), ...(lane ? { lane } : {}) },
   );
   if (res.historyUnavailable) {
     throw new Error(`HISTORY_UNAVAILABLE:${res.historyUnavailable}`);

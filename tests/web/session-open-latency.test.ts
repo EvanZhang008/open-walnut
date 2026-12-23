@@ -20,7 +20,7 @@ const lastWords = vi.hoisted(() => [] as Array<() => void>);
 vi.mock('../../web/src/utils/client-budgets', async (orig) => ({ ...(await orig<Record<string, unknown>>()), beforeLastReport: (then: () => void) => { lastWords.push(then); },
   clientBudgets: () => ({ record: budgetRecord,
     afterPaint: (then: (at: number) => void) => { const run = () => then(performance.now()); if (paints.queue) paints.queue.push(run); else run(); } }) }));
-import { beginSessionOpen, noteSessionOpenSource, noteSessionReadHeld, observeSessionOpen, hasVisibleSessionContent, hasReadableOpenRows, sessionOpenStageRecorder, sessionOpenCurrentRecorder, rowsChange, noteSessionRowsSettled } from '../../web/src/utils/session-open-latency';
+import { beginSessionOpen, noteSessionOpenSource, noteSessionReadHeld, observeSessionOpen, hasVisibleSessionContent, hasReadableOpenRows, sessionOpenStageRecorder, noteFullReadCut, sessionOpenCurrentRecorder, rowsChange, noteSessionRowsSettled } from '../../web/src/utils/session-open-latency';
 
 const stops: Array<() => void> = [];
 // A panel's cleanup ends its open in a microtask (a left row): it runs before the globals go.
@@ -705,6 +705,39 @@ describe('the chat-current budgets', () => {
     ]);
     h.paint(790); read(change);
     expect(rows('current')).toEqual([expect.objectContaining({ sentMs: 20, fetchStartMs: 420, requestStartMs: 470, responseEndMs: 760, fetches: 1, ms: 790 })]);
+  });
+
+  it('a read cut for a first screen is timed from the ask that was answered, not from the one that was cut', () => {
+    const h = harness();
+    beginSessionOpen('cur-cut', 'home-column');
+    stops.push(observeSessionOpen(h.panel, 'cur-cut', () => 'claude'));
+    h.paint(20);
+    const read = sessionOpenCurrentRecorder('cur-cut');
+    h.show(); h.paint(100); h.paint(116);
+    const name = 'http://localhost/api/sessions/cur-cut/history?tail=400&turns=10&loadingOk=1';
+    // The first ask is answered "still loading"; the second is cut at 300; the third brings the rows.
+    h.paint(300); noteFullReadCut('cur-cut');
+    timing.deliver([
+      { name, startTime: 21, requestStart: 22, responseEnd: 150 },
+      { name, startTime: 160, requestStart: 161, responseEnd: 300 },
+      { name, startTime: 640, requestStart: 641, responseEnd: 760 },
+    ]);
+    h.paint(790); read(change);
+    expect(rows('current')).toEqual([expect.objectContaining({ sentMs: 20, fetchStartMs: 21, responseEndMs: 760, fetches: 2 })]);
+  });
+
+  it('a read cut before any answer is timed from the ask that followed the cut', () => {
+    const h = harness();
+    beginSessionOpen('cur-cut-first', 'home-column');
+    stops.push(observeSessionOpen(h.panel, 'cur-cut-first', () => 'claude'));
+    h.paint(20);
+    const read = sessionOpenCurrentRecorder('cur-cut-first');
+    h.show(); h.paint(100); h.paint(116);
+    const name = 'http://localhost/api/sessions/cur-cut-first/history?tail=400&turns=10&loadingOk=1';
+    h.paint(300); noteFullReadCut('cur-cut-first');
+    timing.deliver([{ name, startTime: 21, requestStart: 22, responseEnd: 299 }, { name, startTime: 640, requestStart: 641, responseEnd: 760 }]);
+    h.paint(790); read(change);
+    expect(rows('current')).toEqual([expect.objectContaining({ sentMs: 20, fetchStartMs: 640, requestStartMs: 641, fetches: 1 })]);
   });
 
   it('another tab taken during the wait: left at that moment; back, the chat waits again as a restore', () => {

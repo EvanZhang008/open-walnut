@@ -401,6 +401,8 @@ interface RequestExtra {
    *  the default: reads that join one not sent yet (same-read-turn.ts) are asked for in one commit,
    *  and the first of them would be gone before the second asks. */
   atOnce?: boolean;
+  /** Called as the read is cut for the kept slot's owner (FetchLane.borrows): it asks again. */
+  onCut?: () => void;
   /** Called the moment the request leaves the admission queue for the network —
    *  the earliest the server can see it. A caller reasoning about "is this
    *  response newer than X" needs this, not the time it CALLED the API: a call
@@ -497,6 +499,7 @@ async function sendOnce<T>(method: string, path: string, body?: unknown, extra?:
     const free = acquireFetchSlot(priority, `${method} ${path}`, extra?.signal, outlives, read, admission, lane);
     const slot = extra?.atOnce && !(free instanceof Promise) ? free : await free;
     const loan = slot.loan?.signal;
+    if (extra?.onCut) loan?.addEventListener('abort', extra.onCut, { once: true });
     try {
       // Release a granted slot before rejoining the queue with the same deadline.
       if (read && readsSuspended()) { admission.suspended = true; continue; }
@@ -761,7 +764,7 @@ async function attemptRequest<T>(method: string, path: string, body?: unknown, e
   return data;
 }
 
-export function apiGet<T>(path: string, params?: Record<string, string>, opts?: { signal?: AbortSignal; timeoutMs?: number; quietStatuses?: number[]; priority?: 'low' | 'interactive'; lane?: FetchLane; atOnce?: boolean; onDispatch?: () => void; headers?: Record<string, string> }): Promise<T> {
+export function apiGet<T>(path: string, params?: Record<string, string>, opts?: { signal?: AbortSignal; timeoutMs?: number; quietStatuses?: number[]; priority?: 'low' | 'interactive'; lane?: FetchLane; atOnce?: boolean; onCut?: () => void; onDispatch?: () => void; headers?: Record<string, string> }): Promise<T> {
   const url = params ? `${path}?${new URLSearchParams(params)}` : path;
   return request<T>('GET', url, undefined, opts);
 }
