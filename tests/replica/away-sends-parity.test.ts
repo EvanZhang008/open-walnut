@@ -228,7 +228,7 @@ describe('a message from this host: the follower writes what the daemon writes (
     s.tasks = s.tasks.map((t) => (t.id === TASK_A ? { ...t, phase: 'COMPLETE' } : t.id === TASK_D ? { ...t, phase: 'COMPLETE' } : t))
     const b = daemon(s)
     const f = follower(b, s)
-    expect((await f.post(SID_B, { to: TASK_A, text: 'report' })).body.error).toMatchObject({ code: 'parent_complete' })
+    expect((await f.post(SID_B, { to: TASK_A, text: 'report' })).body.error).toMatchObject({ code: 'target_complete' })
     expect((await f.post(SID_A, { to: TASK_A, text: 'me' })).body.error).toMatchObject({ code: 'self_send' })
     expect((await f.post(SID_B, { to: TASK_D, text: 'again' })).body.error).toMatchObject({ code: 'target_complete' })
     expect(b.delivered).toEqual([])

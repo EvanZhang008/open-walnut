@@ -12,7 +12,7 @@
  * carries exactly one request with no answer yet (awaitsAnswer), and that request has no other carrier
  * (two workers each doing half of it, one answered already or not, means the lead combines).
  * A task answering the carried request itself settles the ask that handed it on the same way
- * (`directCarriers`). A worker whose lead's task is complete is refused (refuseSendToCompleteParent)
+ * (`directCarriers`). A worker whose lead's task is complete is refused (admitCompleteTarget, unless forced)
  * unless its answer goes up past that lead to an asker still there. The same
  * holds up a chain (Main to a lead to a worker to a helper), at most MAX_CHAIN steps. When the
  * outermost asker is gone, or its task is complete, the answer goes to the outermost asker that

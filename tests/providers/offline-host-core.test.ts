@@ -493,11 +493,11 @@ describe('offline host: messages between sessions on this host', () => {
     expect((await call(h, A, 'task_complete', { id: 'mtaskaaa-0001' })).ok).toBe(true)
 
     const send = await call(h, B, 'task_send', { to: 'mtaskaaa-0001', text: 'done' })
-    expect(!send.ok && send.error.code).toBe('parent_complete')
+    expect(!send.ok && send.error.code).toBe('target_complete')
     const bySid = await call(h, B, 'task_send', { to: A, text: 'done' })
-    expect(!bySid.ok && bySid.error.code).toBe('parent_complete')
+    expect(!bySid.ok && bySid.error.code).toBe('target_complete')
     const reply = await call(h, B, 'task_send', { in_reply_to: requestId, text: 'Done: page built.' })
-    expect(!reply.ok && reply.error.code).toBe('parent_complete')
+    expect(!reply.ok && reply.error.code).toBe('target_complete')
     expect(h.delivered).toHaveLength(1)
 
     // The child's turn ends without a reply: nothing goes into the closed parent.

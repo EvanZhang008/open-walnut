@@ -127,7 +127,7 @@ describe('a peer message the leader routes here', () => {
         { id: 'msub0000-0009', title: 'Sub', phase: 'IN_PROGRESS', parent_task_id: 'mworker0-0002' }],
     }))
     const closed = await h.host.deliverFromLeader(HOME, { kind: 'peer', from: { ...FROM, taskId: 'msub0000-0009' }, to: 'mworker0-0002', text: 'done' })
-    expect(closed).toMatchObject({ ok: false, error: { code: 'parent_complete' } })
+    expect(closed).toMatchObject({ ok: false, error: { code: 'target_complete' } })
     expect(h.delivered).toHaveLength(0)
   })
 

@@ -57,7 +57,6 @@ export interface ReplyContext {
   b: Record<string, unknown>
   timeoutMs: number
   admitComplete(taskId: string | undefined, b: Record<string, unknown>, text: string, mode: 'send' | 'reply'): Promise<{ text: string } | { error: PortAnswer }>
-  parentComplete(ownTaskId: string | undefined, targetTaskId: string | undefined): Promise<PortAnswer | null>
   peerAnswer(r: Awaited<ReturnType<ReplicaWrite['call']>>): { ok: true; reply: Record<string, unknown> } | { ok: false; answer: PortAnswer }
   /** Held for the Mac, as the daemon holds a call nothing here can answer (away only). */
   hold(why: string): Promise<PortAnswer>
@@ -117,8 +116,6 @@ async function replyOne(ctx: ReplyContext, find: ReturnType<typeof requestLookup
   const askerHere = ctx.view.sessions.find((s) => s.sid === asker)
   if (online && asker === sid) return serverDelivers('the asker is the calling session')
   const askerTask = askerHere?.taskId ?? (await deps.session(asker))?.taskId
-  const closed = await ctx.parentComplete(me.taskId, askerTask)
-  if (closed) return online ? serverDelivers('a complete parent is the Mac\'s to refuse') : closed
   if (online && askerTask && (await deps.task(askerTask))?.phase === 'COMPLETE') return serverDelivers('Your Mac decides an answer to a complete task.')
   const admitted = await ctx.admitComplete(askerTask, b, words, 'reply')
   if ('error' in admitted) return admitted.error

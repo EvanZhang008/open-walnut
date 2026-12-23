@@ -129,11 +129,11 @@ describe('a completed parent hears nothing from its subtasks (2026-10-04)', () =
     const caller = { 'x-walnut-caller-sid': CHILD_SID }
     const send = await post('/api/v1/messages', { to: parent.id, text: 'today is done' }, caller)
     expect(send.status).toBe(409)
-    expect(send.json.error.code).toBe('parent_complete')
-    expect(send.json.parentTaskId).toBe(parent.id)
+    expect(send.json.error.code).toBe('target_complete')
+    expect(send.json.taskId).toBe(parent.id)
     const reply = await post('/api/v1/messages', { in_reply_to: ask.id, text: 'built' }, caller)
-    expect(reply.status).toBe(409)
-    expect(reply.json.error.code).toBe('parent_complete')
+    // The asking session is archived, so there is nothing to answer into, as for any asker.
+    expect(reply.status).toBe(410)
     const still = await (await fetch(api(`/api/v1/tasks/${parent.id}`))).json()
     expect(still.task.phase).toBe('COMPLETE')
     expect((await (await fetch(api(`/api/v1/tasks/${child.id}`))).json()).task.phase).toBe('TODO')

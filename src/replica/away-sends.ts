@@ -46,13 +46,12 @@ import type { ReplicaWrite } from './dispatch.js'
 import { needsLeaderAnswer, refusalAnswer, type PortAnswer, type TaskRow, type WriteActor, type WritePort } from './write-port.js'
 import { escapeSenderWords } from '../providers/offline-host-core.js'
 import { messageIdOfCall, requestIdOfMessage, writeOpId } from '../lib/op-call-id.js'
-import { refNamesId } from '../lib/id-ref.js'
 import { kit, replyTo, serverDelivers, type ReplyContext } from './away-replies.js'
 import { frameAsCaller, taskSessions } from './away-starts.js'
 import { replicaStartCaller, vouchedActorJob } from './start-ceiling.js'
 import type { VouchedJob } from '../core/plugin-jobs/job-caller.js'
 import { leaderAnswers } from '../core/server-role.js'
-import { admitRetiredLeadRule, directionDecides, handOffOf, holdsQuietly, opensRequest, parentCompleteRefusal, replyKindOf, ruleInputOf, wakeFalseConflict, type RetiredLeadFacts } from '../core/sessions/send-rules.js'
+import { admitRetiredLeadRule, directionDecides, handOffOf, holdsQuietly, opensRequest, replyKindOf, ruleInputOf, wakeFalseConflict, type RetiredLeadFacts } from '../core/sessions/send-rules.js'
 import { clampReplyTimeoutSecs } from '../core/session-requests.js'
 import type { Overlay } from './overlay.js'
 import { log } from '../logging/index.js'
@@ -170,17 +169,6 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
     return { title: str(task?.title) || str(rec.title), ...(rec.taskId ? { taskId: rec.taskId } : {}) }
   }
 
-  /** The server's rule: a subtask never messages its COMPLETE parent (a legacy parent ref may be a prefix). */
-  async function parentComplete(ownTaskId: string | undefined, targetTaskId: string | undefined): Promise<PortAnswer | null> {
-    if (!ownTaskId || !targetTaskId) return null
-    const parentRef = str((await deps.task(ownTaskId))?.parent_task_id)
-    if (!parentRef || !refNamesId(parentRef, targetTaskId, (await deps.task(parentRef)) != null, ownTaskId)) return null
-    const parent = await deps.task(targetTaskId)
-    if (parent?.phase !== 'COMPLETE') return null
-    const r = parentCompleteRefusal({ id: parent.id, title: str(parent.title) })
-    return refusalAnswer(r.code, r.message)
-  }
-
   /** The server's rule for a COMPLETE target (envelope-kit.ts checkCompleteTarget): the text to deliver, or the refusal. */
   async function admitComplete(taskId: string | undefined, b: Record<string, unknown>, text: string, mode: 'send' | 'reply'): Promise<{ text: string } | { error: PortAnswer }> {
     const task = taskId ? await deps.task(taskId) : null
@@ -287,27 +275,26 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
     const me = await callerOf(sid, view)
     if (!me) return serverDelivers('This session is not one this host knows; your Mac delivers its message.')
     const mid = sendMessageIdOf(b.messageId, w.opId)
-    const ctx: ReplyContext = { deps, w, sid, me, view, online, mid, b, admitComplete, parentComplete, peerAnswer, timeoutMs: PEER_TIMEOUT_MS, hold: (why) => hold(w, sid, b, mid, why) }
+    const ctx: ReplyContext = { deps, w, sid, me, view, online, mid, b, admitComplete, peerAnswer, timeoutMs: PEER_TIMEOUT_MS, hold: (why) => hold(w, sid, b, mid, why) }
     if (b.in_reply_to !== undefined) return replyTo(ctx, text)
     if (!text) return refusalAnswer('bad_request', 'text must be a non-empty string')
     const to = str(b.to)
     if (!to) return refusalAnswer('bad_request', '`to` is required (or pass in_reply_to)')
     // This host holds nothing of a task the Mac keeps local (kept-local-calls.ts): its message waits for the Mac, by id.
     if (!online && await deps.keptLocal?.(to).catch(() => false)) return hold(w, sid, b, mid, 'its target is kept local on your Mac', true)
-    // Before the session lookup: a completed parent usually has nothing running.
     const named = online ? undefined : (await deps.findTask(to)).task?.id
-    const early = await parentComplete(me.taskId, named)
-    if (early) return early
     const earlyLead = named ? await retired(me.taskId, named, b, text) : { text }
     if ('error' in earlyLead) return earlyLead.error
     // A quiet note starts nothing (it waits for its target's next message on the Mac): held as before.
     const mayStart = startsStopped(deps, online, b)
     const target = await resolveTarget(to, view, online, mayStart)
-    if ('error' in target) return target.error
+    if ('error' in target) {
+      // A complete task usually has nothing running: it says it is complete, never "start it".
+      const complete = await admitComplete(named, b, text, 'send')
+      return 'error' in complete ? complete.error : target.error
+    }
     if ('elsewhere' in target) return online ? serverDelivers(`${target.elsewhere}; your Mac delivers it.`) : hold(w, sid, b, mid, target.elsewhere)
     if (online && target.sid === sid) return serverDelivers('the target is the calling session')
-    const closed = await parentComplete(me.taskId, target.taskId)
-    if (closed) return online ? serverDelivers('a complete parent is the Mac\'s to refuse') : closed
     // A COMPLETE target (and a forced reopen of one), and a lead that handed over, are the Mac's to decide online.
     if (online && target.taskId && ((await deps.task(target.taskId))?.phase === 'COMPLETE' || await deps.retiredLead(undefined, target.taskId))) {
       return serverDelivers('Your Mac decides a message to that task.')

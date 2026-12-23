@@ -1998,25 +1998,6 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   }
 
   /**
-   * The server's rule (session-send-core.ts), said here too: a subtask never
-   * messages its COMPLETE parent, as this copy (with queued completions) sees it.
-   */
-  function parentCompleteRefusal(home: string, callerSid: string, targetTaskId: string | undefined): GatewayResult | undefined {
-    return parentCompleteRefusalOf(home, callerIdentity(home, callerSid).taskId, targetTaskId)
-  }
-
-  function parentCompleteRefusalOf(home: string, ownId: string | undefined, targetTaskId: string | undefined): GatewayResult | undefined {
-    if (!ownId || !targetTaskId) return undefined
-    const tasks = tasksWithOverlay(home)
-    const parentRef = tasks.find((t) => t.id === ownId)?.parent_task_id
-    if (!refNamesId(parentRef, targetTaskId, tasks.some((t) => t.id === parentRef))) return undefined
-    const parent = tasks.find((t) => t.id === targetTaskId)
-    if (parent?.phase !== 'COMPLETE') return undefined
-    const no = rules.parentCompleteRefusal(parent)
-    return fail(no.code, no.message, { detail: no.detail })
-  }
-
-  /**
    * The server's rule (send-rules.ts admitRetiredLeadRule): a session's new message to a lead that
    * handed its project over is refused with the lead that took it, unless the caller is that lead or
    * it forces with a reason (which then leads the text). The text to deliver, or the refusal.
@@ -2053,6 +2034,12 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     if (!check.ok) return { error: fail(check.code, check.message, { detail: { taskId: task.id, phase: 'COMPLETE' } }) }
     deps.log('info', 'offline host: a complete task is reopened by a forced message', { home, taskId: task.id, mode, reason: check.reason })
     return { text: check.text(text) }
+  }
+
+  /** A target with no session here: a COMPLETE task (usually nothing running) says it is complete, else `error`. */
+  function completeOr(home: string, taskId: string | undefined, args: Record<string, unknown>, text: string, error: GatewayResult): GatewayResult {
+    const complete = admitCompleteTarget(home, taskId, args, text, 'send')
+    return 'error' in complete ? complete.error : error
   }
 
   /**
@@ -2522,8 +2509,6 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     // Its asker is being started right now: once that ended, everything above is asked again (it may have an answer by then).
     const busy = startUnderWay(home, row.fromSessionId)
     if (busy) { await busy; return opReply(home, callerSid, args, text) }
-    const closed = parentCompleteRefusal(home, callerSid, sessionOf(home, row.fromSessionId)?.taskId)
-    if (closed) return closed
     const admitted = admitCompleteTarget(home, sessionOf(home, row.fromSessionId)?.taskId, args, text, 'reply')
     if ('error' in admitted) return admitted.error
     // The asker runs elsewhere: only a leader can carry the answer there.
@@ -2634,13 +2619,10 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       return ids.length === 1 ? opReply(home, callerSid, { ...args, in_reply_to: ids[0] }, text) : opReplies(home, callerSid, args, text, ids as string[])
     }
     if (typeof args.to !== 'string' || !args.to.trim()) return fail('bad_request', '`to` is required (or pass in_reply_to)')
-    // Before the session lookup: a completed parent usually has nothing running.
     // wake=false is a note that asks nothing: it cannot also ask (send-rules.ts).
     const conflict = rules.wakeFalseConflict(rules.ruleInputOf(args))
     if (conflict) return fail(conflict.code, conflict.message)
     const named = resolveTask(home, args.to).task?.id
-    const closed = parentCompleteRefusal(home, callerSid, named)
-    if (closed) return closed
     const early = admitRetiredLead(home, callerSid, named, args, text)
     if ('error' in early) return early.error
     let target = resolveSendTarget(home, args.to)
@@ -2653,9 +2635,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       target = resolveSendTarget(home, args.to)
     }
     const { error: notHere, stopped } = target
-    if (notHere && !(stopped && mayStart)) return notHere
-    const closedTarget = parentCompleteRefusal(home, callerSid, target.taskId)
-    if (closedTarget) return closedTarget
+    if (notHere && !(stopped && mayStart)) return completeOr(home, named, args, text, notHere)
     const lead = admitRetiredLead(home, callerSid, target.taskId, args, text)
     if ('error' in lead) return lead.error
     if (target.sid === callerSid) return fail('self_send', 'target resolves to the calling session itself')
@@ -2796,7 +2776,6 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     const target = localTarget(home, args.to)
     if (!target || target.sid === callerSid) return null
     if (deps.pendingPrompt!(target.sid)) return null
-    if (parentCompleteRefusal(home, callerSid, target.taskId)) return null
     // A complete target (and a forced reopen of one) is the server's to decide, as is a lead that handed over.
     if (completeTask(home, target.taskId)) return null
     if (target.taskId && tasksWithOverlay(home).some((t) => t.id === target.taskId && t.handed_over_to)) return null
@@ -2835,7 +2814,6 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     if (asker === callerSid || !liveHere(home, asker) || deps.pendingPrompt!(asker)) return null
     const askerRow = sessionOf(home, asker)
     if (!askerRow || askerRow.aside) return null
-    if (parentCompleteRefusal(home, callerSid, askerRow?.taskId)) return null
     if (completeTask(home, askerRow?.taskId)) return null
     const denied = roomFor(home)
     if (denied) return denied
@@ -4961,10 +4939,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       if (!text) return fail('bad_request', 'text must be a non-empty string')
       if (typeof d.to !== 'string' || !d.to.trim()) return fail('bad_request', '`to` is required')
       const fromTaskId = typeof from.taskId === 'string' ? from.taskId : undefined
-      const closed = parentCompleteRefusalOf(home, fromTaskId, resolveTask(home, d.to).task?.id)
-      if (closed) return closed
       const target = resolveSendTarget(home, d.to)
-      if (target.error) return target.error
+      if (target.error) return completeOr(home, resolveTask(home, d.to).task?.id, { force: d.force, reason: d.reason }, text, target.error)
       const targetSid = target.sid!
       if (targetSid === from.sid) return fail('self_send', 'target resolves to the calling session itself')
       const admitted = admitCompleteTarget(home, target.taskId, { force: d.force, reason: d.reason }, text, 'send')

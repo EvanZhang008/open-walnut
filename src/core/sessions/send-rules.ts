@@ -130,18 +130,6 @@ export function createSendRules() {
     return Math.min(MAX_REPLY_TIMEOUT_SECS, Math.max(MIN_REPLY_TIMEOUT_SECS, Math.floor(secs)))
   }
 
-  /** A subtask never messages its COMPLETE parent (session-send-core.ts refuseSendToCompleteParent). */
-  function parentCompleteRefusal(parent: { id: string; title?: unknown }): SendRuleRefusal {
-    return {
-      code: 'parent_complete',
-      message: `"${typeof parent.title === 'string' ? parent.title : ''}" (${parent.id}) is your task's parent and it is complete: it no longer takes messages `
-        + 'from its subtasks. Keep your result in your own task, where the user reads it; if that task should hear '
-        + 'from you again, the user reopens it.',
-      status: 409,
-      detail: { parentTaskId: parent.id },
-    }
-  }
-
   /**
    * A message to a lead that handed its project over: refused with the lead that took it, unless the
    * old lead itself must act (force with a reason of 10 or more characters, which then leads the
@@ -191,7 +179,7 @@ export function createSendRules() {
     HANDOFF_TEXT_MAX, handOffOf,
     DEFAULT_REPLY_TIMEOUT_SECS, IMPLICIT_REPLY_TIMEOUT_SECS, MIN_REPLY_TIMEOUT_SECS, MAX_REPLY_TIMEOUT_SECS, REPLY_TIMEOUT_BY_KIND,
     ruleInputOf, wakeFalseConflict, holdsQuietly, directionDecides, asksReply, opensRequest, replyKindOf,
-    clampReplyTimeoutSecs, parentCompleteRefusal, admitRetiredLeadRule,
+    clampReplyTimeoutSecs, admitRetiredLeadRule,
   }
 }
 
@@ -202,5 +190,5 @@ export const {
   HANDOFF_TEXT_MAX, handOffOf,
   DEFAULT_REPLY_TIMEOUT_SECS, IMPLICIT_REPLY_TIMEOUT_SECS, MIN_REPLY_TIMEOUT_SECS, MAX_REPLY_TIMEOUT_SECS, REPLY_TIMEOUT_BY_KIND,
   ruleInputOf, wakeFalseConflict, holdsQuietly, directionDecides, asksReply, opensRequest, replyKindOf,
-  clampReplyTimeoutSecs, parentCompleteRefusal, admitRetiredLeadRule,
+  clampReplyTimeoutSecs, admitRetiredLeadRule,
 } = rules

@@ -40,7 +40,6 @@ import {
   getSessionRequest,
   settleReplied,
   clearReplyOutbox,
-  withdrawRequest,
   listAllSessionRequests,
   answerDigest,
   noteAnswerDelivered,
@@ -59,7 +58,7 @@ import { isPersonSource } from './send-sent-by.js';
 import { noteRequestDelivering } from './undelivered-requests.js';
 import { isSupersededSession } from './engine-switch-marker.js';
 import { OWNER_SEND_MAX_PER_WINDOW, ownerOf, ownerThrottleKey, type ProgramCaller } from '../program-owner.js';
-import { admitRetiredLeadRule, asksReply, directionDecides, holdsQuietly, parentCompleteRefusal, replyKindOf, wakeFalseConflict, type SendRuleRefusal } from './send-rules.js';
+import { admitRetiredLeadRule, asksReply, directionDecides, holdsQuietly, replyKindOf, wakeFalseConflict, type SendRuleRefusal } from './send-rules.js';
 
 const kit = createEnvelopeKit();
 
@@ -75,7 +74,7 @@ export class SendError extends Error {
       | 'bad_request' | 'unknown_target' | 'ambiguous_target' | 'task_has_no_session'
       | 'target_archived' | 'task_starting' | 'self_send' | 'queue_full' | 'throttled' | 'delivery_failed'
       | 'unknown_request' | 'request_already_settled' | 'not_request_target' | 'origin_session_gone'
-      | 'parent_complete' | 'target_complete' | 'lead_handed_over' | 'org_off' | 'not_above' | 'no_open_ask' | 'user_words' | 'user_spoke_since' | 'area_forbidden' | 'cross_area'
+      | 'target_complete' | 'lead_handed_over' | 'org_off' | 'not_above' | 'no_open_ask' | 'user_words' | 'user_spoke_since' | 'area_forbidden' | 'cross_area'
       | 'human_approval' | 'not_confirmed' | 'delivery_unconfirmed' | 'flag_off',
     message: string,
     public statusCode = 400,
@@ -725,28 +724,6 @@ export async function noteResultReport(
   }
 }
 
-/**
- * A subtask never messages its COMPLETE parent (2026-10-04, user call: "once I
- * close it, the subtask must not keep messaging it"). A parent may now complete
- * while its subtasks run, and a peer message reopens a completed task, so
- * without this a worker's report or reply would pull a closed leader back to
- * IN_PROGRESS. Refused with a pointer instead; anyone else's message to a
- * completed task still reopens it, and reopening the parent lifts this.
- */
-async function refuseSendToCompleteParent(caller: CallerIdentity, targetTaskId: string | undefined): Promise<void> {
-  if (caller.kind !== 'session' || !caller.record.taskId || !targetTaskId) return;
-  const { getTask } = await import('../task-manager.js');
-  const own = await getTask(caller.record.taskId).catch(() => undefined);
-  // A stored parent id may be a legacy short prefix of the parent's id.
-  const parentRef = own?.parent_task_id;
-  if (!parentRef) return;
-  const exact = await isTaskId(parentRef);
-  if (!refNamesId(parentRef, targetTaskId, exact, own?.id)) return;
-  const target = await getTask(targetTaskId).catch(() => undefined);
-  if (!target || !refNamesId(parentRef, target.id, exact, own?.id) || target.phase !== 'COMPLETE') return;
-  throw sendErrorOf(parentCompleteRefusal(target));
-}
-
 /** A shared rule's refusal (send-rules.ts) as the leader's SendError. */
 function sendErrorOf(r: SendRuleRefusal): SendError {
   return new SendError(r.code as SendError['code'], r.message, r.status, r.detail);
@@ -1096,10 +1073,8 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
   try {
     target = await resolveSendTarget(input.to);
   } catch (err) {
-    // A completed parent usually has no live session: say why, never "use task_start".
     if (err instanceof SendError && err.code === 'task_has_no_session') {
       const noSessionTask = typeof err.detail?.taskId === 'string' ? err.detail.taskId : undefined;
-      await refuseSendToCompleteParent(caller, noSessionTask);
       await admitRetiredLead(caller, noSessionTask, input, text);
       // A complete task says so, not "not started"; forced, task_start is the way on.
       await admitCompleteTarget(caller, noSessionTask, input, text, 'send');
@@ -1122,7 +1097,6 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
   if (caller.kind === 'session' && caller.record.claudeSessionId === targetSid) {
     throw new SendError('self_send', 'target resolves to the calling session itself');
   }
-  await refuseSendToCompleteParent(caller, target.taskId ?? target.session.taskId);
   await refuseOrgNodeWhileOff(caller, input.source, target.taskId ?? target.session.taskId);
   const admitted = await admitRetiredLead(caller, target.taskId ?? target.session.taskId, input, text);
   const body = await admitCompleteTarget(caller, target.taskId ?? target.session.taskId, input, admitted, 'send');
@@ -1460,7 +1434,8 @@ async function stoppedTargetPlan(
 /** The send's own gates, for a task it would hand a request up to: each refusal counts it out. */
 async function admitsAsTarget(caller: CallerIdentity, input: SessionSendInput, text: string, taskId: string): Promise<boolean> {
   try {
-    await refuseSendToCompleteParent(caller, taskId);
+    // A complete task takes nothing by itself: a force is for the task it names.
+    await admitCompleteTarget(caller, taskId, { ...input, force: undefined }, text, 'send');
     await refuseOrgNodeWhileOff(caller, input.source, taskId);
     await admitRetiredLead(caller, taskId, input, text);
     if (caller.kind === 'session' && caller.record.taskId) {
@@ -1659,21 +1634,6 @@ async function replyOnce(
   // goes straight there, and the asker in between reads one line (reply-handoff.ts).
   const { onwardAnswer, wentPastLine } = await import('./reply-handoff.js');
   const onward = await onwardAnswer(request, caller.record.claudeSessionId);
-  // Asked by the parent, which has completed since: refused before anything
-  // else (its session is usually stopped by then), and the ask is withdrawn.
-  // Not when the answer goes up past it to an asker still there: the closed
-  // parent hears nothing but a line riding its next message (reply-handoff.ts).
-  if (!onward) {
-    try {
-      const { getSessionByClaudeId } = await import('../session-tracker.js');
-      const asker = await getSessionByClaudeId(request.fromSessionId).catch(() => undefined);
-      await refuseSendToCompleteParent(caller, asker?.taskId);
-    } catch (err) {
-      if (request.status === 'pending') await withdrawRequest(id, 'asker_closed').catch(() => null);
-      throw err;
-    }
-  }
-
   // Resolve the asker BEFORE settling: a gone asker means there is nowhere to
   // deliver, and settling first would burn the request (status → replied) with
   // the answer lost forever. Left pending, the sweeper closes it honestly.

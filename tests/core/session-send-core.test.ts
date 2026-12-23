@@ -1804,14 +1804,14 @@ describe('performSessionSend — a subtask never messages its COMPLETE parent', 
     ];
   });
 
-  it('refuses the subtask send with parent_complete, delivers nothing and registers no request', async () => {
+  it('refuses the subtask send like any session, delivers nothing and registers no request', async () => {
     const err = await expectSendError(
       performSessionSend({ to: PARENT, text: 'today\'s digest is out', callerSid: CHILD }),
-      'parent_complete', 409,
+      'target_complete', 409,
     );
     expect(err.message).toContain('"Leader" (task-parent)');
     expect(err.message).toContain('is complete');
-    expect(err.detail).toEqual({ parentTaskId: 'task-parent' });
+    expect(err.detail).toEqual({ taskId: 'task-parent', phase: 'COMPLETE' });
     expect(sendMessageToSession).not.toHaveBeenCalled();
     expect(enqueueMessage).not.toHaveBeenCalled();
     expect(fs.existsSync(REQUESTS_FILE) ? JSON.parse(fs.readFileSync(REQUESTS_FILE, 'utf8')).requests : []).toEqual([]);
@@ -1824,7 +1824,7 @@ describe('performSessionSend — a subtask never messages its COMPLETE parent', 
     expect(sendMessageToSession).toHaveBeenCalledTimes(1);
   });
 
-  it('a non-subtask peer reaches a completed task only forced with a reason; the human always does', async () => {
+  it('a subtask or a peer reaches a completed task only forced with a reason; the human always does', async () => {
     await expectSendError(
       performSessionSend({ to: PARENT, text: 'from a peer', callerSid: 'sess-peer-1', expectReply: false }),
       'target_complete', 409,
@@ -1833,13 +1833,17 @@ describe('performSessionSend — a subtask never messages its COMPLETE parent', 
       to: PARENT, text: 'from a peer, forced', callerSid: 'sess-peer-1', expectReply: false,
       force: true, reason: 'the release it shipped broke checkout',
     });
+    await performSessionSend({
+      to: PARENT, text: 'from the subtask, forced', callerSid: CHILD, expectReply: false,
+      force: true, reason: 'the digest it signed off is wrong',
+    });
     await performSessionSend({ to: PARENT, text: 'from the human' });
-    expect(sendMessageToSession).toHaveBeenCalledTimes(2);
+    expect(sendMessageToSession).toHaveBeenCalledTimes(3);
   });
 
-  it('says parent_complete, never "use task_start", when the completed parent has no live session', async () => {
+  it('says it is complete, never "use task_start", when the completed parent has no live session', async () => {
     sessions = sessions.map((x) => x.claudeSessionId === PARENT ? rec(PARENT, { title: 'Leader', taskId: 'task-parent', archived: true }) : x);
-    const err = await expectSendError(performSessionSend({ to: 'task-parent', text: 'done', callerSid: CHILD }), 'parent_complete', 409);
+    const err = await expectSendError(performSessionSend({ to: 'task-parent', text: 'done', callerSid: CHILD }), 'target_complete', 409);
     expect(err.message).not.toContain('task_start');
     // Anyone else learns it is complete; forced, that it has nothing running.
     await expectSendError(performSessionSend({ to: 'task-parent', text: 'hi', callerSid: 'sess-peer-1' }), 'target_complete', 409);
@@ -1848,29 +1852,23 @@ describe('performSessionSend — a subtask never messages its COMPLETE parent', 
     }), 'task_has_no_session', 409);
   });
 
-  it('a legacy short-prefix parent link still counts as the parent', async () => {
-    tasks[1].parent_task_id = 'task-par';
-    await expectSendError(performSessionSend({ to: PARENT, text: 'done', callerSid: CHILD }), 'parent_complete', 409);
-  });
-
   it('a subtask may still message its siblings while the parent is complete', async () => {
     tasks[2].parent_task_id = 'task-parent';
     await performSessionSend({ to: 'sess-peer-1', text: 'sibling note', callerSid: CHILD, expectReply: false });
     expect(sendMessageToSession).toHaveBeenCalledTimes(1);
   });
 
-  it('refuses the subtask reply to a request its COMPLETE parent made, and withdraws the request', async () => {
+  it('refuses the subtask reply to a request its COMPLETE parent made, unless forced', async () => {
     const { createSessionRequest } = await import('../../src/core/session-requests.js');
     const rq = await createSessionRequest({ fromSessionId: PARENT, toSessionId: CHILD, toTaskId: 'task-child', text: 'reply when done' });
 
     await expectSendError(
       performSessionSend({ text: 'here is the result', inReplyTo: rq.id, callerSid: CHILD }),
-      'parent_complete', 409,
+      'target_complete', 409,
     );
     expect(sendMessageToSession).not.toHaveBeenCalled();
-    expect(await getSessionRequest(rq.id)).toMatchObject({ status: 'withdrawn' });
 
-    // Reopened: the same reply goes through (late, the row is settled).
+    // Reopened: the same reply goes through.
     tasks[0].phase = 'IN_PROGRESS';
     const ok = await performSessionSend({ text: 'here is the result', inReplyTo: rq.id, callerSid: CHILD });
     expect(ok.repliedTo).toBe(rq.id);

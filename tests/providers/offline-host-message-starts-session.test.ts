@@ -317,14 +317,12 @@ function tasks(c: Record<string, unknown>): Partial<HostSlice> {
 
 describe('what the leader would refuse is refused before anything starts (the daemon\'s own away answer)', () => {
   const daemon = WAYS[0]!
-  it('a complete target without force, a complete parent, a lead that handed over', async () => {
+  it('a complete target without force, a lead that handed over', async () => {
     const done = world({ slice: tasks({ phase: 'COMPLETE' }) })
     expect(await daemon.send(done, { to: TASK_C, text: 'x' })).toMatchObject({ ok: false, code: 'target_complete' })
-    const parent = world({ slice: { ...tasks({ phase: 'COMPLETE' }), tasks: [...tasks({ phase: 'COMPLETE' }).tasks!.map((t) => (t.id === TASK_B ? { ...t, parent_task_id: TASK_C } : t))] } })
-    expect((await daemon.send(parent, { to: TASK_C, text: 'x', force: true, reason: 'the review found a broken link' })).ok).toBe(false)
     const lead = world({ slice: tasks({ handed_over_to: { id: TASK_A, title: 'Leader work' } }) })
     expect((await daemon.send(lead, { to: TASK_C, text: 'x' })).ok).toBe(false)
-    for (const w of [done, parent, lead]) expect([w.started, w.kinds()]).toEqual([[], []])
+    for (const w of [done, lead]) expect([w.started, w.kinds()]).toEqual([[], []])
   })
 
   it('answers_ask stays held; a daemon that starts nothing (no resume) holds as before', async () => {

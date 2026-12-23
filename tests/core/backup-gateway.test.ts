@@ -219,10 +219,10 @@ describe('backup gateway', () => {
     }
     // Any other refusal is the target host's own answer, passed through.
     const h = harness()
-    h.setDeliverAnswer({ ok: false, error: 'parent is complete', errorKind: 'parent_complete', detail: { parentTaskId: 'p' } })
+    h.setDeliverAnswer({ ok: false, error: 'parent is complete', errorKind: 'target_complete', detail: { taskId: 'p' } })
     await h.gw.handle('devbox', h.frame({ name: 'task_send', args: { to: 'mtaskbbb-0002', text: 'x' } }))
     expect(h.lost).toEqual([])
-    expect(h.answer()).toMatchObject({ errorCode: 'parent_complete', error: 'parent is complete', detail: { parentTaskId: 'p' } })
+    expect(h.answer()).toMatchObject({ errorCode: 'target_complete', error: 'parent is complete', detail: { taskId: 'p' } })
   })
 
   it('leader.deliverText goes to the asker\'s host as text', async () => {

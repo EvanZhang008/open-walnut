@@ -127,7 +127,6 @@ All v1 errors use one shape (plus optional endpoint-specific extras):
 | `target_archived` \| `self_send` | 409 / 400 | `POST /messages` target is archived, or resolved to the calling session itself |
 | `throttled` \| `queue_full` | 429 | Peer send rate budget (`retryAfterMs`) or the target's queue cap; do not retry in a loop |
 | `unknown_request` \| `not_request_target` \| `origin_session_gone` | 404 / 403 / 410 | `in_reply_to` names no request, names one addressed to another session, or the asking session is gone |
-| `parent_complete` | 409 | `POST /messages` (a send or an `in_reply_to`) from a subtask's session to its parent task, which is COMPLETE: a completed parent takes no messages from its subtasks (`parentTaskId`). Reopening the parent lifts it |
 | `target_complete` | 409 | `POST /messages` (a send or an `in_reply_to`) from a session to a task that is COMPLETE (`taskId`): a message would reopen it. Resend with `force: true` and a `reason` (10 characters or more) to reopen it on purpose; the reason leads the delivered text. A `force` without a usable reason is `400 bad_request`. The human's own sends are never refused |
 | `too_large` | 413 | Note content exceeds 2 MB (or an attachment upload exceeds its cap, or a `POST /health/sync` call exceeds 500 items or 192 KB: split it) |
 | `bad_audio` | 422 | `POST /stt/transcribe`: this recording is undecodable (an m4a cut off before it was finalized), so re-uploading the same bytes cannot help. Additive: an older server answers `503 stt_unavailable` for the same case, and a client that treats 4xx as a verdict about the audio simply retires the recording sooner |
@@ -2460,8 +2459,7 @@ prefix → `400 bad_request`, unknown → `404 not_found`.
   before that it answered `409 conflict` + `active_children`): they are not
   touched and keep running, and the body adds `open_subtasks`, up to 20
   `{ id, title, phase }` rows (`more_open_subtasks` counts the rest), only when
-  there are any. A COMPLETE parent hears nothing more from them, and a
-  subtask's own `POST /messages` to it answers `409 parent_complete`. Added
+  there are any. A COMPLETE parent hears nothing more from them. Added
   for the CLI's `open-walnut done`, which has always had these semantics.
 - `POST /api/v1/tasks/:id/start` (additive, 2026-08) body
   `{ "message"?, "cwd"?, "host"?, "model"?, "mode"?, "engine"?,
