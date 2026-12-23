@@ -46,6 +46,7 @@ import { questionSaysTitle } from './thread-tldr';
 import { ThreadLetterAnswer } from './ThreadLetterAnswer';
 import { ThreadChoiceAnswer } from './ThreadChoiceAnswer';
 import { threadSummarySource } from './thread-text-source';
+import { AnswerFieldsContext, useAnswerFields } from './answer-fields';
 import { CardFieldSlotContext, type CardFieldSlot } from './card-field-slot';
 
 /** The decision body kinds of a boxed card (the guard enumerates them: tests/web/thread-decision-body-guard.test.ts). */
@@ -75,6 +76,7 @@ export function CardDecisionBoxes({ kind, t, owner, boxes, heldItem, heldWords, 
   /** Its slot (card-field-slot.ts): the open decision's words come from that field. None: each kind draws its own field. */
   slot?: CardFieldSlot | null;
 }) {
+  const fields = useAnswerFields(true);
   const source = threadSummarySource(t);
   const words = (text: string) => <AgentText compact inline {...source} text={text} shortLinks testId="org-thread-decision-ask" />;
   // The held decision's description (the node's reply, whole), once: drawn as a box's answer is.
@@ -101,11 +103,13 @@ export function CardDecisionBoxes({ kind, t, owner, boxes, heldItem, heldWords, 
   const draw = (drawn?: DecisionParts, foot?: ReactNode) => {
     const parts = drawn && trimmed(drawn);
     return (
+      <AnswerFieldsContext.Provider value={fields}>
       <CardFieldSlotContext.Provider value={slot}>
         <ThreadCardBoxes {...box} boxes={parts ? boxesWithDecision(boxes, parts, said) : boxes} {...(parts ? { decision: parts } : {})} />
         {field}
         {foot}
       </CardFieldSlotContext.Provider>
+      </AnswerFieldsContext.Provider>
     );
   };
   const choices = <DecisionChoices t={t} onFollowUp={onFollowUp} state={state} field={{ owner }} />;

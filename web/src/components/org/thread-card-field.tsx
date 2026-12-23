@@ -134,6 +134,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
       {...(open ? { placeholder: slot.placeholder ?? DECISION_FIELD } : {})}
       filesUnder={filesUnderOf(target)}
       quietFailure={() => said.current}
+      answers={() => sendTargetOf(now.current.lock, now.current.open, drawnOr()).to === 'decision'}
       note={reply.text && reply.mark && !showing ? { text: reply.text, mark: reply.mark } : line ? { text: line } : kept && staying ? { text: kept, hidden: true } : null}
       onWords={(value) => {
         // Any way words come (his keys, dictation, another window, the server's copy): review r3 finding 1.

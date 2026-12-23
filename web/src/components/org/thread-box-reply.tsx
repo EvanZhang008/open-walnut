@@ -29,7 +29,8 @@ import { typingOutside } from '@/utils/focus-unless-typing';
 import { insideAwayHome } from '@/utils/home-away';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { namesBoxOf, takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
-import { CardFieldSlotContext, type WordsSend } from './card-field-slot';
+import type { WordsSend } from './answer-fields';
+import { CardFieldSlotContext } from './card-field-slot';
 import { decisionOf, firstWords, lockOf, parsedLock, sameLock } from './card-field-target';
 import { cardDraftKey, cardTargetKey } from './thread-box-draft';
 import { DECISION_FIELD } from './thread-decision-words';
@@ -129,13 +130,14 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
     if (!was) writeDraftJson(begunKey(draft), now);
     setGone(!!was && !sameLock(was, now));
   };
+  // They answer it while the question they were begun for is the one asked.
+  const answersIt = () => { const was = begun(); return !was || sameLock(was, lockOf(decisionOf(t))); };
   const send = async (text: string, images?: ImageAttachment[]): Promise<boolean> => {
     keyRef.current?.focus({ preventScroll: true });
     // Not taken: his words are in the field again, and so is the focus, unless he went on to type elsewhere.
     const back = () => { if (!typingOutside(root.current)) fieldIn(root.current)?.focus({ preventScroll: true }); };
     const answer = decides ? slot?.decision()?.send ?? to.answer : undefined;
-    const for_ = begun();
-    const answers = !!answer && (!for_ || sameLock(for_, lockOf(decisionOf(t))));
+    const answers = !!answer && answersIt();
     if (answers) answering.add(t.id);
     const ok = await (answers ? answer(text, images) : to.send(b, text, images)).catch((e: unknown) => { back(); throw e; }).finally(() => answering.delete(t.id));
     if (ok && decides) clearDraft(begunKey(draft));
@@ -149,7 +151,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
       <div ref={root} className="org-thread-box-reply" data-testid="org-thread-box-reply-field" {...STAY_LIVE}
         onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented && !holds()) { e.preventDefault(); e.stopPropagation(); close(); } }}>
         <FollowUp threadId={t.id} title={t.title} owner={to.owner} cardOwner={t.owner} placeholder={decides && (to.answer || slot?.decision()) ? DECISION_FIELD : 'Reply\u2026'} box={{ key: b.key, name: firstWords(b.messages[0]?.text ?? b.text ?? '') }} draft={draft} stayLive onSend={send}
-          {...(decides ? { quietFailure: () => !!slot?.decision()?.saysFailure, onWords } : {})} />
+          {...(decides ? { answers: answersIt, quietFailure: () => !!slot?.decision()?.saysFailure, onWords } : {})} />
         {gone && <span className="org-answer-note">{GONE}</span>}
       </div>
     ) : null,

@@ -10,6 +10,7 @@
  * cards, a thread's Follow up and a letter's reply.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useAnswerField } from '@/components/org/answer-fields';
 import type { ImageAttachment } from '@/api/chat';
 import { ChatInput } from './ChatInput';
 import { useSlashCommands } from '@/hooks/useSlashCommands';
@@ -46,16 +47,19 @@ export interface ReplyComposerProps {
   holdOnSend?: boolean;
   /** A thread card's one reply place: usable while its card stays greyed in place (utils/stay-live.ts STAY_LIVE, styles/thread-ack-stay.css). */
   stayLive?: boolean;
+  /** Its words answer an open decision now (org/answer-fields.tsx): an option pressed beside it goes with them. None: never. */
+  answers?: () => boolean;
   /** The words the box shows, whenever they change: typed, dictated, restored, come from another window, emptied by a send (ChatInput onValueChange). */
   onValueChange?: (text: string) => void;
 }
 
-export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId, testId = 'org-answer-input', sendTestId = 'org-answer-send', sendTitle = 'Send', label, holdHeight = false, holdOnSend = false, stayLive = false, onValueChange }: ReplyComposerProps) {
+export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId, testId = 'org-answer-input', sendTestId = 'org-answer-send', sendTitle = 'Send', label, holdHeight = false, holdOnSend = false, stayLive = false, onValueChange, answers }: ReplyComposerProps) {
   // The session's commands are read once the box is used, never for every card on a page.
   const [used, setUsed] = useState(false);
   const commands = useSlashCommands(undefined, undefined, sessionId ?? undefined, !!sessionId && used);
   // Its height as he pressed send (read at the Enter key or pointer press, before the send empties it), held while `holdHeight`; used once.
   const box = useRef<HTMLDivElement>(null);
+  const answerField = useAnswerField(box, sendTestId, answers);
   const pressed = useRef(0);
   const holding = useRef(holdHeight);
   holding.current = holdHeight;
@@ -112,9 +116,10 @@ export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId
   const focused = () => { if (!used) setUsed(true); };
   return (
     <div ref={box} className="org-answer-words reply-composer" data-testid="reply-composer" {...(stayLive ? STAY_LIVE : {})} style={styled ? { minHeight: styled } : undefined}
-      onKeyDownCapture={(e) => { if (e.key === 'Enter') pin(); }}
+      onKeyDownCapture={(e) => { if (e.key === 'Enter') { answerField.sends(); pin(); } }}
+      onInputCapture={answerField.typed}
       onClickCapture={(e) => { if (e.target instanceof Element && e.target.closest(`[data-testid="${sendTestId}"]`)) pin(); }}
-      onPointerDownCapture={notePress} onFocusCapture={focused}>
+      onPointerDownCapture={() => { answerField.sends(); notePress(); }} onFocusCapture={focused}>
       <ChatInput
         light
         placeholder={placeholder}

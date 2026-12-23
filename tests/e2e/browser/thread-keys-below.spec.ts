@@ -188,6 +188,7 @@ const batch = (card: Locator) => card.getByTestId('org-thread-ack-all')
 const counts = async (card: Locator) => ((await batch(card).count()) ? Number(await batch(card).getAttribute('data-n')) : 0)
 /** The card's one field at its end: the node's own card's, or a task below's. */
 const cardField = (card: Locator) => card.locator('.org-thread-follow.is-card-field textarea, .ask-card > .ask-card-answer textarea')
+const option = (card: Locator, n: number) => decisionBox(card).getByTestId('org-answer-option').filter({ hasText: CHOICES[n]! })
 const nameOf = (card: Locator) => card.getByTestId('org-thread-title').first()
 
 async function showEarlier(card: Locator): Promise<void> {
@@ -303,13 +304,19 @@ async function opensThere(page: Page, box: Locator, what: string): Promise<void>
   await expect(replyKey(box), what).toBeFocused()
 }
 /** His words in the decision's own Reply answer it: it is stored as answered, never as a reply beside an open question. */
-async function answersThere(page: Page, request: APIRequestContext, card: Locator, task: string, id: string): Promise<void> {
+/** The answer stored on a decided thread: one message, never filed as a reply under another. */
+async function answered(request: APIRequestContext, task: string, id: string, text: string): Promise<void> {
+  await expect.poll(async () => { const t = await stored(request, task, id); const m = t.messages.filter((x) => x.text.includes(text.split('\n').pop()!)); return [t.state === 'needs', m.map((x) => x.text), !!m[0]?.re] }, { timeout: 30_000 }).toEqual([false, [text], false])
+}
+/** Words in the decision's own Reply answer it: sent as they are, or with the option he presses. */
+async function answersThere(page: Page, request: APIRequestContext, card: Locator, task: string, id: string, by: 'send' | 'option'): Promise<void> {
   const words = 'Sunday, once the ground is dry.'
   await bring(decisionBox(card), 'end')
   await replyKey(decisionBox(card)).click()
   await replyField(decisionBox(card)).pressSequentially(words)
-  await page.keyboard.press('Enter')
-  await expect.poll(async () => { const t = await stored(request, task, id); return [t.state === 'needs', t.messages.some((m) => m.text === words), !!t.messages.find((m) => m.text === words)?.re] }, { timeout: 30_000 }).toEqual([false, true, false])
+  if (by === 'send') await page.keyboard.press('Enter')
+  else await option(card, 1).click()
+  await answered(request, task, id, by === 'send' ? words : `${CHOICES[1]}\n\n${words}`)
 }
 /** Types `words` in the box's Reply and sends them: stored under that message, on the card, the decision open. */
 async function repliesUnder(page: Page, request: APIRequestContext, card: Locator, task: string, id: string, re: string, words: string): Promise<void> {
@@ -482,6 +489,14 @@ for (const width of WIDTHS) {
     await bring(boxOf(card, msg(width, WALK, 'short')))
     expect(await messageFaults(boxOf(card, msg(width, WALK, 'short'))), 'the greyed message').toEqual([])
     await still(page, card, '5-acknowledged', width)
+    // An option goes with what he typed in the card's field, as one answer (2026-12-23: only the option went), and the field is empty after it.
+    const words = 'Only if the ground is not frozen.'
+    await cardField(card).pressSequentially(words)
+    await bring(decisionBox(card), 'end')
+    await option(card, 2).click()
+    await answered(request, lead.task, id, `${CHOICES[2]}\n\n${words}`)
+    await expect(cardField(card)).toHaveValue('')
+    await still(page, card, '5b-picked-with-words', width)
   })
 
   test(`${width}: Reply on every status opens there, keeps his words through another Acknowledge, and is filed under that message`, async ({ page, request }) => {
@@ -523,7 +538,7 @@ for (const width of WIDTHS) {
     await bring(long)
     await expect.poll(() => greyedRowFaults(long), 'greyed by its own key, from the middle of it').toEqual([])
     await still(page, card, '7-greyed-middle', width)
-    await answersThere(page, request, card, lead.task, id)
+    await answersThere(page, request, card, lead.task, id, width === 1280 ? 'send' : 'option')
   })
 
   test(`${width}: a card he put aside: its tools stand beside the field, with only its start in the list and whole`, async ({ page }) => {
@@ -570,6 +585,6 @@ for (const width of WIDTHS) {
     await repliesUnder(page, request, card, lead.below, id, re, words)
     await still(page, card, '10-below-replied', width)
     // Under the decision itself his words are its answer.
-    await answersThere(page, request, card, lead.below, id)
+    await answersThere(page, request, card, lead.below, id, width === 1280 ? 'option' : 'send')
   })
 }

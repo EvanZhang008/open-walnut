@@ -10,12 +10,9 @@
  * Outside a card with that slot (every other surface) each one draws its own field as before.
  */
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ImageAttachment } from '@/api/chat';
 import type { OrgThreadMessage } from '@/api/org-threads';
+import type { WordsSend } from './answer-fields';
 import type { CardBox } from './thread-card-boxes-model';
-
-/** Sends words from a field: true once taken, false keeps them (and their pictures) in it. */
-export type WordsSend = (text: string, images?: ImageAttachment[]) => Promise<boolean>;
 
 /** What an open decision takes from the card's one field. */
 export interface DecisionSend {

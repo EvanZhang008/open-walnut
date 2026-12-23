@@ -27,6 +27,7 @@ import { respondToPermission, retrySession } from '@/api/sessions';
 import { Checkbox } from '@/components/controls';
 import { KanbanCardPrompt } from '@/components/board/kanban/KanbanCardPrompt';
 import { ReplyComposer } from '@/components/chat/ReplyComposer';
+import { AnswerFieldsContext, pressOption, useAnswerFields, withOption, type WordsSend } from './answer-fields';
 import { useDecisionSend } from './card-field-slot';
 import { buildImageRefsPayload } from '@/api/image-upload';
 import type { ImageAttachment } from '@/api/chat';
@@ -62,10 +63,13 @@ export type AnswerSettle = (failure?: AnswerFailure) => void;
  * the answer. With threads_one_card off (core/org/one-card.ts) the buttons read as before it: in
  * their own order, the recommended one only highlighted.
  */
-export function AskOptions({ options, recommended, onPick, testId, disabled, chosen }: {
+export function AskOptions({ options, recommended, onPick, testId, disabled, chosen, alone }: {
   options: ReadonlyArray<{ value: string; label: string; title?: string }>;
   recommended?: string;
-  onPick: (value: string) => void;
+  /** The pick, with the words and pictures he left for this decision (answer-fields.tsx). */
+  onPick: (value: string, words: string, images?: ImageAttachment[]) => Promise<boolean>;
+  /** It is no answer (Retry): his words stay in their field. */
+  alone?: boolean;
   testId: string;
   /** Its answer is on its way, or went: no second one. */
   disabled?: boolean;
@@ -73,6 +77,7 @@ export function AskOptions({ options, recommended, onPick, testId, disabled, cho
   chosen?: string;
 }) {
   const oneCard = useExperimental('threads_one_card');
+  const fields = useContext(AnswerFieldsContext);
   // A label that carries its own "(Recommended)" shows without it and is the recommended one,
   // unless the caller named another (option-label.ts; its value, the answer, stays as it is).
   const shown = options.map((o) => { const words = shownOptionLabel(o.label); return { ...o, text: words.text, marked: words.recommended }; });
@@ -96,16 +101,15 @@ export function AskOptions({ options, recommended, onPick, testId, disabled, cho
           {...(oneCard && o.title ? { title: o.title, 'data-detail': o.title } : {})}
           {...(disabled ? { disabled: true } : {})}
           {...(chosen !== undefined ? { 'aria-pressed': o.value === chosen, ...(o.value === chosen ? { 'data-chosen': 'true' } : {}) } : {})}
-          onClick={() => onPick(o.value)}
+          onClick={() => pressOption(alone ? null : fields, (words, images) => onPick(o.value, words, images))}
         >{sweep && <span className="org-answer-option-n" aria-hidden="true" />}{oneCard ? o.text : o.label}</button>
       ))}
     </div>
   );
 }
 
-/** Sends words from a box: true once taken, false keeps them (and their pictures) in it. */
-type WordsSend = (text: string, images?: ImageAttachment[]) => Promise<boolean>;
 const kept = Promise.resolve(false);
+const ALWAYS = () => true;
 
 /**
  * A thread's own choices (OrgThread.options, core/org/thread-options.ts), on its card and on the card
@@ -115,7 +119,8 @@ const kept = Promise.resolve(false);
  */
 export function ThreadOptions({ thread, onAnswer }: {
   thread: { id: string; state: string; options?: ReadonlyArray<AskOption>; above?: Parameters<typeof decidesHere>[0]['above'] };
-  onAnswer: (label: string) => Promise<boolean>;
+  /** His pick's label, and the words and pictures that go with it. */
+  onAnswer: (label: string, words: string, images?: ImageAttachment[]) => Promise<boolean>;
 }) {
   // Buttons only with threads_one_card on (core/org/one-card.ts): off, a card as before it.
   const oneCard = useExperimental('threads_one_card');
@@ -136,11 +141,13 @@ export function ThreadOptions({ thread, onAnswer }: {
       {...(recommended ? { recommended } : {})}
       disabled={busy === sig}
       {...(picked !== undefined ? { chosen: picked } : {})}
-      onPick={(id) => {
+      onPick={async (id, words, images) => {
         const o = options.find((x) => x.id === id);
-        if (!o || busy === sig) return;
+        if (!o || busy === sig) return false;
         setBusy(sig);
-        void onAnswer(o.label).catch(() => false).then((ok) => { if (!ok) setBusy(null); });
+        const ok = await onAnswer(o.label, words, images).catch(() => false);
+        if (!ok) setBusy(null);
+        return ok;
       }}
     />
   );
@@ -161,7 +168,7 @@ export const AnswerHoldHeight = createContext(false);
 /** A line in the user's own words: the chat's own composer (ReplyComposer), so @, / and pictures
  *  work as in the chat. Kept under `draftKey`, this box's own, until the answer is taken. On a thread
  *  card that draws its one field (card-field-slot.ts) his words come from there: this draws none. */
-function WordsField({ placeholder, draftKey, onSend, sessionId, taskId }: {
+function WordsField({ placeholder, draftKey, onSend: sendWords, sessionId, taskId }: {
   placeholder: string;
   draftKey: string;
   onSend: WordsSend;
@@ -171,11 +178,12 @@ function WordsField({ placeholder, draftKey, onSend, sessionId, taskId }: {
   const decision = useContext(AnswerPlaceholder);
   const hold = useContext(AnswerHoldHeight);
   const mayHold = useHoldsPresses();
+  const onSend = withOption(useContext(AnswerFieldsContext), sendWords);
   const shown = decision && placeholder === 'Reply\u2026' ? decision : placeholder;
   // Its own "Not sent" is said where it is (Failed beside it), never a second time on the card's field.
   const carded = useDecisionSend({ send: onSend, placeholder: shown, saysFailure: true, id: draftKey });
   if (carded) return null;
-  return <ReplyComposer placeholder={shown} draftKey={draftKey} onSend={onSend} sessionId={sessionId ?? null} {...(taskId ? { taskId } : {})} holdHeight={hold} holdOnSend={mayHold} />;
+  return <ReplyComposer placeholder={shown} draftKey={draftKey} onSend={onSend} answers={ALWAYS} sessionId={sessionId ?? null} {...(taskId ? { taskId } : {})} holdHeight={hold} holdOnSend={mayHold} />;
 }
 
 /** Runs an answer that settles its row, and tells the box whether it was taken. */
@@ -225,9 +233,7 @@ function LetterAnswer({ alert, failure, onSend, onWords }: FormProps & { onWords
       settle({ message: 'Not sent. Try again.' });
     }), onSend(text));
   };
-  const pick = (actionId: string) => {
-    const settle = onSend(letter.actions?.find((a) => a.id === actionId)?.label);
-    answerLetter(letter.id, actionId).then((result) => {
+  const pick = (actionId: string, words: string, images?: ImageAttachment[]) => settled((settle) => { answerLetter(letter.id, actionId, words.trim() || undefined, images).then((result) => {
       if (result.letter) patchLetter(letter.id, { answered: result.letter.answered, read: true });
       log.info('org-page', 'org alert answered', { taskId: alert.taskId, shape: 'letter', letterId: letter.id, actionId, delivery: result.delivery });
       settle();
@@ -237,8 +243,7 @@ function LetterAnswer({ alert, failure, onSend, onWords }: FormProps & { onWords
       // Answered somewhere else: nothing is left to answer here.
       if (status === 409) settle();
       else settle({ message: 'Not sent. Try again.' });
-    });
-  };
+    }); }, onSend(letter.actions?.find((a) => a.id === actionId)?.label));
   return (
     <>
       <AskOptions
@@ -324,7 +329,7 @@ function ChoiceAnswer({ alert, failure, onSend, onWords, known }: FormProps & { 
       // A replica answers 501 to every Board write.
       const message = (err as { status?: number }).status === 501 ? 'Boards are read only here. Answer it from the main Walnut.' : 'Not saved. Try again.';
       settle({ message });
-    }), onSend(body.text ?? found.options.find((o) => o.value === body.option)?.label));
+    }), onSend(found.options.find((o) => o.value === body.option)?.label ?? body.text));
   };
   const words = (
     <WordsField placeholder="Reply…" draftKey={`draft:choice-reply:${found.owner}:${found.id}`} onSend={(t, images) => answer({ text: t }, images)} taskId={alert.taskId} />
@@ -332,7 +337,7 @@ function ChoiceAnswer({ alert, failure, onSend, onWords, known }: FormProps & { 
   return (
     <>
       {found.options.length > 0 && (
-        <AskOptions testId="org-answer-choice" options={found.options} {...(found.recommended ? { recommended: found.recommended } : {})} onPick={(v) => answer({ option: v })} />
+        <AskOptions testId="org-answer-choice" options={found.options} {...(found.recommended ? { recommended: found.recommended } : {})} onPick={(v, words, images) => answer({ option: v, ...(words.trim() ? { text: words.trim() } : {}) }, images)} />
       )}
       {/* A choice with no options is answered in words, on its Board all the same. */}
       {words}
@@ -348,6 +353,7 @@ function SessionAnswer({ alert, failure, onSend, sessionId, summary, shape, thre
   threadId?: string;
 }) {
   const { send } = useSessionSend(sessionId);
+  const fields = useContext(AnswerFieldsContext);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   // A failed session: its probe says so, or the task's status names the failure as its ask.
   const failed = alert.kind === 'error' || alert.source === 'error';
@@ -387,9 +393,9 @@ function SessionAnswer({ alert, failure, onSend, sessionId, summary, shape, thre
   );
   return (
     <>
-      {failed && <AskOptions testId="org-answer-retry" options={[{ value: 'retry', label: 'Retry', title: 'Start the failed session again' }]} onPick={retry} />}
+      {failed && <AskOptions testId="org-answer-retry" options={[{ value: 'retry', label: 'Retry', title: 'Start the failed session again' }]} alone onPick={async () => { retry(); return true; }} />}
       {(shape === 'yes_no' || shape === 'single') && options.length > 0 && (
-        <AskOptions testId="org-answer-form" options={options.map((o) => ({ value: o.id, label: o.label, ...(o.detail ? { title: o.detail } : {}) }))} {...(recommended ? { recommended } : {})} onPick={(id) => reply(answerMessage(alert.form, summary, { picked: [id] }), undefined, options.find((o) => o.id === id)?.label)} />
+        <AskOptions testId="org-answer-form" options={options.map((o) => ({ value: o.id, label: o.label, ...(o.detail ? { title: o.detail } : {}) }))} {...(recommended ? { recommended } : {})} onPick={(id, words, images) => reply(answerMessage(alert.form, summary, { picked: [id], words }), images, options.find((o) => o.id === id)?.label)} />
       )}
       {shape === 'multi' && options.length > 0 && (
         <div className="org-answer-multi" data-testid="org-answer-multi">
@@ -406,7 +412,7 @@ function SessionAnswer({ alert, failure, onSend, sessionId, summary, shape, thre
             className="btn btn-sm btn-primary"
             data-testid="org-answer-send-picked"
             disabled={!picked.size}
-            onClick={() => reply(answerMessage(alert.form, summary, { picked: options.filter((o) => picked.has(o.id)).map((o) => o.id) }), undefined, options.filter((o) => picked.has(o.id)).map((o) => o.label).join(', '))}
+            onClick={() => pressOption(fields, (words, images) => reply(answerMessage(alert.form, summary, { picked: options.filter((o) => picked.has(o.id)).map((o) => o.id), words }), images, options.filter((o) => picked.has(o.id)).map((o) => o.label).join(', ')))}
           >Send{picked.size ? ` ${picked.size}` : ''}</button>
         </div>
       )}
@@ -434,12 +440,14 @@ export function OrgInlineAnswer({ alert, task, summary, onAnswer, failure, sessi
   // A letter or a choice this browser cannot find takes the words form instead.
   const [wordsOnly, setWordsOnly] = useState(false);
   const toWords = useMemo(() => () => setWordsOnly(true), []);
+  const fields = useAnswerFields();
   const sessionId = askingSession ?? (task ? resolveTaskSessionId(task) : null);
   const shape = wordsOnly ? 'text' : inlineShape(alert);
   const send = (said?: string): AnswerSettle => onAnswer(alert.taskId, said);
   // A live prompt answers through its own card, which says when it was taken.
   const promptDone = () => { onAnswer(alert.taskId)(); };
   return (
+    <AnswerFieldsContext.Provider value={fields}>
     <div className="org-answer-inline" data-testid="org-answer-inline" data-shape={shape} data-answer-task={alert.taskId}>
       {shape === 'prompt' && sessionId ? (<>
         <KanbanCardPrompt
@@ -464,5 +472,6 @@ export function OrgInlineAnswer({ alert, task, summary, onAnswer, failure, sessi
         <SessionAnswer alert={alert} failure={failure} onSend={send} sessionId={sessionId} summary={summary} shape={shape === 'prompt' ? 'text' : shape} {...(threadId ? { threadId } : {})} />
       )}
     </div>
+    </AnswerFieldsContext.Provider>
   );
 }

@@ -74,6 +74,9 @@ const holdsLabel = (t: string, label: string): boolean => {
  * count ("approve. When does it land?"): a yes further on may be about something he asked. Pure.
  */
 export function decidesInWords(text: string, options?: ReadonlyArray<{ label: string }>): boolean {
+  // An option he pressed with words of his own under it (web answer-fields.tsx optionWithWords): decided, whatever the words ask.
+  const first = text.trim().split('\n', 1)[0]!.trim();
+  if ((options ?? []).some((o) => o.label.trim() === first)) return true;
   if (asksForChoices(text)) return false;
   const t = clean(text).toLowerCase();
   const labels = (options ?? []).map((o) => clean(o.label).toLowerCase()).filter((l) => l.length >= 2);

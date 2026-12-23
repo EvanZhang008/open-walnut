@@ -86,10 +86,13 @@ import { STAY_LIVE } from '@/utils/stay-live';
 import { messageRowsOf, saysToHim, useRowWords } from './card-id-words';
 import { FollowUpRefused, replyBelow, type ThreadBox } from './thread-follow-up-send';
 import { replyFromBox, useDecisionWordsBack, type BoxReplyTo } from './thread-box-reply';
+import { AnswerFieldsContext, optionWithWords, useAnswerFields, withOption } from './answer-fields';
 import { CardFieldSlotContext, useCardFieldSlot } from './card-field-slot';
 
 /** A thread of a task below shares no reply with this node's threads (thread-view.ts sharedAnswers). */
 const NO_SHARED: ReadonlySet<string> = new Set();
+
+const ALWAYS = () => true;
 
 export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, snoozed, listed, foldable = true, approvals, foldPlace, focused = false, readWhole }: {
   node: string;
@@ -195,7 +198,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
     if (back.message) setSent(back.message);
     return back.thread;
   };
-  const reply = (how: 'reply' | 'choice' | 'follow-up') => (text: string, images?: ImageAttachment[]): Promise<boolean> => { const seen = seenNow(); return leave.words(how, text, async () => {
+  const reply = (how: 'reply' | 'choice' | 'follow-up', text: string, images?: ImageAttachment[], pick?: string): Promise<boolean> => { const seen = seenNow(); return leave.words(how, pick ?? text, async () => {
     setFailed(null);
     try {
       return { ok: true, saved: await post(text, images, { seen }) };
@@ -205,6 +208,9 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
       return { ok: false, why };
     }
   }, images?.length ?? 0); };
+  const answers = useAnswerFields(true);
+  const pickSend = (label: string, words: string, images?: ImageAttachment[]) => reply('choice', optionWithWords(label, words), images, label);
+  const decisionSend = withOption(answers, (text, images) => reply('reply', text, images));
   // His Reply from any of its boxes. A server that does not know a box here would read his words as the decision's answer: nothing is sent to it.
   const boxReply: BoxReplyTo | null = useExperimental('threads_box_input') && boxed ? {
     owner: undefined,
@@ -213,7 +219,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
       return true;
     }),
     // The Reply under its open decision answers it, as its field at the card's end does; a letter's own words send is in the slot below.
-    ...(letter ? {} : { answer: reply('reply') }),
+    ...(letter ? {} : { answer: decisionSend }),
   } : null;
   const { slot } = useCardFieldSlot();
   const decisionSlot = useMemo(() => ({ ...slot, own: true as const }), [slot]);
@@ -236,7 +242,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // decision's held field, never in it: the field keeps only its own room (stay-said.tsx HeldField).
   const goesTo = <GoesTo to={{ task_id: owner.task_id, title: below.title }} />;
   // The card's one field, in its decision box when it waits on his decision: the same words and send.
-  const field = <ReplyComposer placeholder={DECISION_FIELD} draftKey={draftKey('thread-follow', t.id)} sessionId={null} taskId={owner.task_id} testId="org-thread-popped-input" sendTestId="org-thread-popped-send" holdHeight={choiceHeld || cardHeld} holdOnSend={mayHold} onSend={reply('reply')} />;
+  const field = <ReplyComposer placeholder={DECISION_FIELD} draftKey={draftKey('thread-follow', t.id)} sessionId={null} taskId={owner.task_id} testId="org-thread-popped-input" sendTestId="org-thread-popped-send" holdHeight={choiceHeld || cardHeld} holdOnSend={mayHold} answers={ALWAYS} onSend={decisionSend} />;
   // Every whole text the card draws besides its title (its question row only while it decides nothing): its line says none again whole (thread-tldr.ts).
   // Its body drawn without boxes is its entries (thread-reply-body.tsx), each its own row, its detail not drawn then.
   const replyBody = !boxed && replyCard && !!card && ((card.entries?.length ?? 0) > 0 || card.waiting.some(isInterim) || card.summary.whole);
@@ -259,7 +265,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const decision: DecisionParts | undefined = decides ? {
     ...(names && questionSaysTitle(question, t.title) ? {} : { question: <AgentText compact inline {...threadSummarySource(t)} text={question} shortLinks testId="org-thread-popped-ask" /> }),
     ...(heldWords?.detail?.trim() ? { description: heldWords.detail } : {}),
-    controls: letter ? <ThreadLetterAnswer t={t} leave={leave} /> : <><ThreadOptions thread={t} onAnswer={reply('choice')} />{!keysBelow && <><HeldField threadId={t.id} field={field} />{goesTo}</>}</>,
+    controls: letter ? <ThreadLetterAnswer t={t} leave={leave} /> : <><ThreadOptions thread={t} onAnswer={pickSend} />{!keysBelow && <><HeldField threadId={t.id} field={field} />{goesTo}</>}</>,
     // His choice held greyed: what he sent and the stay's word stand where the field was (stay-said.tsx), not over the options.
     ...(letter ? {} : { stayInField: true as const }),
   } : undefined;
@@ -267,6 +273,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} desc={desc} description={description?.text} {...(boxed ? { boxWords: everyBoxText(boxes) } : {})} {...(fold.byState ? { latest: replyCard ? latestLine(t, desc)?.text : null, unread: hasUnreadReply(t, {}, now), byDefault: fold.byDefault } : {})} />;
   // Its head's line, handed to every reply and answer drawn in it (CardHeadLine), around the card so its rows stay its own children.
   return (
+    <AnswerFieldsContext.Provider value={answers}>
     <CardFieldSlotContext.Provider value={decisionSlot}>
     <CardHeadLine.Provider value={headLine}>
     <CardEarlierOpen.Provider value={earlier}>
@@ -319,7 +326,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
             {goesTo}
             <CardAckAll t={t} boxes={boxes} onAck={(p) => ackEachBox(leave, p)} />
           </>)) : letter ? <ThreadLetterAnswer t={t} leave={leave} /> : (<>
-          <ThreadOptions thread={t} onAnswer={reply('choice')} />
+          <ThreadOptions thread={t} onAnswer={pickSend} />
           {/* A result it holds for his thread here (core/org/thread-subject-pairs.ts): Acknowledge, as on his own cards, closes it on its task.
               Boxed, it stays while no box carries an Acknowledge of its own (review round 1, M2): never beside one,
               and it is the box's Acknowledge after the box (CardBoxFootAck). */}
@@ -338,7 +345,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
             // His one reply place on the card, usable in its stay too (the task owner, 2026-12-18).
             stayLive
             // Its words answer the card while it waits on him; else they are a Follow up, as the field says, and its stay says so ("Followed up", never "Replied").
-            onSend={reply(group === 'needs' ? 'reply' : 'follow-up')}
+            {...(group === 'needs' ? { answers: ALWAYS } : {})}
+            onSend={group === 'needs' ? decisionSend : (text, images) => reply('follow-up', text, images)}
           />
           {/* His words go to that task's session, not this node's: said before he sends (his words after, ThreadSentWords). */}
           {goesTo}
@@ -351,5 +359,6 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
     </CardEarlierOpen.Provider>
     </CardHeadLine.Provider>
     </CardFieldSlotContext.Provider>
+    </AnswerFieldsContext.Provider>
   );
 }
