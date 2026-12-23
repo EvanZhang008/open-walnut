@@ -7,6 +7,7 @@
         "AtPressDrawn": 8,
         "AtPressRoot": 8,
         "BoxesGround": 4,
+        "BoxStayLabel": 4,
         "Bubble": 4,
         "CardAckAll": 4,
         "CardBoxMenu": 4,
@@ -22,7 +23,7 @@
         "ChatInput": 4,
         "ChatInputBody": 4,
         "ClassicDrawingPad": 4,
-        "ClearKey": 1,
+        "ClearKey": 4,
         "ComposerAttachmentStrip": 4,
         "ComposerCamera": 4,
         "CopyableId": 4,
@@ -42,6 +43,7 @@
         "ReplyComposer": 4,
         "RowWords": 4,
         "StayLabel": 8,
+        "StayWord": 4,
         "ThreadApprovals": 4,
         "ThreadCard": 4,
         "ThreadCardBoxes": 4,
@@ -98,6 +100,7 @@
         "AtPressDrawn": 8,
         "AtPressRoot": 8,
         "BoxesGround": 4,
+        "BoxStayLabel": 4,
         "Bubble": 4,
         "CardAckAll": 4,
         "CardBoxMenu": 4,
@@ -113,7 +116,7 @@
         "ChatInput": 4,
         "ChatInputBody": 4,
         "ClassicDrawingPad": 4,
-        "ClearKey": 1,
+        "ClearKey": 4,
         "ComposerAttachmentStrip": 4,
         "ComposerCamera": 4,
         "CopyableId": 4,
@@ -133,6 +136,7 @@
         "ReplyComposer": 4,
         "RowWords": 4,
         "StayLabel": 8,
+        "StayWord": 4,
         "ThreadApprovals": 4,
         "ThreadCard": 4,
         "ThreadCardBoxes": 4,
@@ -155,6 +159,7 @@
         "AtPressDrawn": 75,
         "AtPressRoot": 75,
         "BoxesGround": 20,
+        "BoxStayLabel": 20,
         "Bubble": 60,
         "CardAckAll": 20,
         "CardBoxMenu": 60,
@@ -170,6 +175,7 @@
         "ChatInput": 15,
         "ChatInputBody": 15,
         "ClassicDrawingPad": 15,
+        "ClearKey": 20,
         "ComposerAttachmentStrip": 15,
         "ComposerCamera": 15,
         "CopyableId": 15,
@@ -188,7 +194,8 @@
         "RegionErrorBoundary": 15,
         "ReplyComposer": 15,
         "RowWords": 60,
-        "StayLabel": 134,
+        "StayLabel": 94,
+        "StayWord": 20,
         "ThreadApprovals": 20,
         "ThreadCard": 15,
         "ThreadCardBoxes": 15,
@@ -272,7 +279,7 @@
         "RegionErrorBoundary": 4,
         "ReplyComposer": 4,
         "RowWords": 15,
-        "StayLabel": 21,
+        "StayLabel": 6,
         "StayWord": 5,
         "ThreadApprovals": 5,
         "ThreadCard": 4,
@@ -388,7 +395,7 @@
         "RegionErrorBoundary": 1,
         "ReplyComposer": 1,
         "RowWords": 1,
-        "StayLabel": 2,
+        "StayLabel": 1,
         "ThreadApprovals": 1,
         "ThreadCard": 1,
         "ThreadCardBoxes": 1,
@@ -560,6 +567,60 @@
       "from": 0,
       "to": 1,
       "why": "the card's title, drawn with its own internal id out (threads_one_card), and pressed to rename it"
+    },
+    {
+      "at": "acknowledge a card's last box > card > BoxStayLabel",
+      "from": 0,
+      "to": 4,
+      "why": "a greyed box's label reads the list's Clear all itself, so a box not greyed draws nothing for it"
+    },
+    {
+      "at": "acknowledge a card's last box > card > ClearKey",
+      "from": 1,
+      "to": 4,
+      "why": "a greyed box offers Clear all in its own label, not only a card greyed whole"
+    },
+    {
+      "at": "acknowledge a card's last box > card > StayWord",
+      "from": 0,
+      "to": 4,
+      "why": "a greyed box's word is its own part beside its Clear all key"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > BoxStayLabel",
+      "from": 0,
+      "to": 4,
+      "why": "a greyed box's label reads the list's Clear all itself, so a box not greyed draws nothing for it"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > ClearKey",
+      "from": 1,
+      "to": 4,
+      "why": "a greyed box offers Clear all in its own label, not only a card greyed whole"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > StayWord",
+      "from": 0,
+      "to": 4,
+      "why": "a greyed box's word is its own part beside its Clear all key"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > others > BoxStayLabel",
+      "from": 0,
+      "to": 20,
+      "why": "a greyed box's label reads the list's Clear all itself, so a box not greyed draws nothing for it"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > others > ClearKey",
+      "from": 0,
+      "to": 20,
+      "why": "a greyed box offers Clear all in its own label, not only a card greyed whole"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > others > StayWord",
+      "from": 0,
+      "to": 20,
+      "why": "a greyed box's word is its own part beside its Clear all key"
     }
   ]
 }

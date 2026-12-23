@@ -30,7 +30,6 @@ import { focusLabel, ownLabelIn } from './ack-stay-focus';
  */
 export function useBoxStay(threadId: string, ackId: string | undefined, at?: string): { attrs: Partial<typeof STAY_GREYED> & { 'data-ack-until'?: string }; label: ReactNode; on: boolean } {
   const m = useAckStaysFor(threadId);
-  const clear = useStayClear();
   const on = boxGreyed(m, threadId, ackId, at);
   // Read by his Follow up from its own field, not its Acknowledge: it says so.
   const word = choseWordOf(m, threadId, ackId) ?? (boxFollowed(m, threadId, ackId) ? FOLLOWED_WORD : ACK_WORD);
@@ -38,13 +37,18 @@ export function useBoxStay(threadId: string, ackId: string | undefined, at?: str
   const can = on && !!undo && !!undoOf(m, threadId, ackId);
   if (!!ackId && cardLabelBox(m, threadId) === ackId) {
     const card = !!undo && !!undoOf(m, threadId);
-    return { attrs: {}, label: <StayLabel on scope={CARD_ROWS} place="end" clear={clear} {...(card ? { undo: () => undo!(threadId) } : {})} />, on: false };
+    return { attrs: {}, label: <BoxStayLabel scope={CARD_ROWS} {...(card ? { undo: () => undo!(threadId) } : {})} />, on: false };
   }
   return {
     attrs: on ? { ...STAY_GREYED, 'data-ack-until': String(m.deadline) } : {},
-    label: <StayLabel on={on} scope={ENTRY_ROWS} place="end" word={word} clear={clear} final={!can && ackId !== undefined && pressFinal(m, threadId, ackId)} {...(can ? { undo: () => undo!(threadId, ackId) } : {})} />,
+    label: on ? <BoxStayLabel scope={ENTRY_ROWS} word={word} final={!can && ackId !== undefined && pressFinal(m, threadId, ackId)} {...(can ? { undo: () => undo!(threadId, ackId) } : {})} /> : null,
     on,
   };
+}
+
+/** A greyed box's label. It alone reads the list's Clear all, which changes at each of his presses: a box not greyed draws nothing for it. */
+function BoxStayLabel(props: { scope: string; word?: string; final?: boolean; undo?: () => void }) {
+  return <StayLabel on place="end" clear={useStayClear()} {...props} />;
 }
 
 /** What he could act on in a card: what he could DO on it is gone while the card is greyed. */
