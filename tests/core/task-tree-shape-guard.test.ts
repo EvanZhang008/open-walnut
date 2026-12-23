@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
-import { TREE_SHAPE_FIELDS, tasksByIdOf, tasksByParentOf, treeAround, treeShapeBuilds, _forgetTreeShapesForTesting } from '../../src/core/task-tree-index.js'
+import { TREE_SHAPE_FIELDS, tasksByIdOf, tasksByParentOf, treeAround, treeShapeBuilds, treeShapeIdOf, _forgetTreeShapesForTesting } from '../../src/core/task-tree-index.js'
 import type { Task } from '../../src/core/types.js'
 
 const t = (id: string, over: Partial<Task> = {}): Task => ({
@@ -97,7 +97,7 @@ describe('a list whose rows changed after it was indexed never writes into the s
 
   it('the children index too', () => {
     const l1 = freshBoard()
-    tasksByIdOf(l1) // indexes l1: the shape is built, its children index is not
+    treeShapeIdOf(l1) // indexes l1: the shape is built, its children index is not
     const side = l1.find((x) => x.id === 'side')!
     side.parent_task_id = 'node'
     expect(treeAround('node', l1).map((r) => `${r.task.id}:${r.relation}`)).toContain('side:descendant')

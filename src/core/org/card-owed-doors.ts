@@ -10,6 +10,7 @@
  *   letter  a decision letter from a task's session (user-kind-letter.ts): LetterRecord.askRead.
  *   choice  a Board choice (board-v1.ts): BoardFile.choice_read; its writer is the Board's task.
  */
+import { tasksByIdOf } from '../task-tree-index.js';
 import type { Task } from '../types.js';
 import type { LetterRecord } from '../human-inbox/types.js';
 import type { BoardFile } from '../boards/board-store.js';
@@ -107,7 +108,7 @@ const thread: OwedDoor = {
   },
   async standing(all, pass) {
     const [{ nodesWalnutReads }, { readThreads, askReadSig }, { waitingCards }] = await Promise.all([import('./thread-read-nodes.js'), import('./threads-store.js'), import('./thread-audit-whole.js')]);
-    const byId = new Map(all.map((t) => [t.id, t] as const));
+    const byId = tasksByIdOf(all);
     // Only nodes whose status says something of theirs waits on him: no thread file is read for the rest.
     const nodes = nodesWalnutReads(all).filter((id) => { const s = byId.get(id)?.user_status; return (s?.threads?.needs ?? 0) > 0 || s?.state === 'needs'; });
     if (!nodes.length) return [];

@@ -23,6 +23,7 @@
  * began is no news, nor is a turn that only started. The first status seen after a start, and every
  * move in the first BOOT_QUIET_MS (a restart's sessions coming back), is the baseline. Primary only.
  */
+import { tasksByIdOf } from '../task-tree-index.js';
 import { log } from '../../logging/index.js';
 import { bus, EventNames, type BusEvent } from '../event-bus.js';
 import { isProgramRunTask, type SessionRecord, type Task } from '../types.js';
@@ -207,14 +208,14 @@ const openTask = (t: Task | undefined): t is Task => !!t && t.phase !== 'COMPLET
 
 /** Who leads what, for statusFollowersOf: the tasks by id, each project's open VP, the open Main. */
 export async function followContext(all: readonly Task[]): Promise<{
-  byId: Map<string, Task>; vpOf: (task: Task) => Task | undefined; main: Task | undefined;
+  byId: ReadonlyMap<string, Task>; vpOf: (task: Task) => Task | undefined; main: Task | undefined;
 }> {
   // The org is off (org/org-enabled.ts): no VP and no Main follows anyone; a worker's own leader still does.
   const { isOrgEnabled, isOrgNode } = await import('../org/org-enabled.js');
   if (!(await isOrgEnabled())) {
     return { byId: new Map(all.filter((t) => !isOrgNode(t)).map((t) => [t.id, t] as const)), vpOf: () => undefined, main: undefined };
   }
-  const byId = new Map(all.map((t) => [t.id, t] as const));
+  const byId = tasksByIdOf(all);
   const main = all.find((t) => t.org_role === 'main' && openTask(t));
   const { projectKey } = await import('../org/org-tree.js');
   const vpOf = (task: Task): Task | undefined => all.find((t) => t.org_role === 'lead' && openTask(t) && t.id !== task.id

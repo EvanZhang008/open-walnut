@@ -23,6 +23,8 @@
  * (2026-11-24 review: "mark the margins live + revert the status icon" paired with "status icon:
  * reverted" would have hidden the margins). Pure.
  */
+import { isFrozenList } from '../../lib/frozen-list.js';
+import { tasksByIdOf } from '../task-tree-index.js';
 import { sameTaskArea, type AreaScoped } from '../router/same-area.js';
 import { threadReactionAt, type ThreadAskedIn } from './thread-view.js';
 import { hisLastAt } from './thread-reply-standing.js';
@@ -94,12 +96,13 @@ function ownThreadTasks(t: Pick<OrgThread, 'tasks'>, node: AreaScoped, byId: Rea
 }
 
 /** One id map per task list, so every read of the same list shares one OwnIndex (ownThreadTaskIds, askPointerView). */
-const byIdOf = new WeakMap<readonly AskTask[], { length: number; byId: Map<string, AskTask> }>();
-export function askTasksById(tasks: readonly AskTask[]): ReadonlyMap<string, AskTask> {
+const byIdOf = new WeakMap<readonly AskTask[], { length: number; byId: ReadonlyMap<string, AskTask> }>();
+export function askTasksById<T extends AskTask>(tasks: readonly T[]): ReadonlyMap<string, T> {
+  if (isFrozenList(tasks)) return tasksByIdOf(tasks);
   const hit = byIdOf.get(tasks);
-  // A list grown in place (a test's push) is indexed again.
-  if (hit && hit.length === tasks.length) return hit.byId;
-  const byId = new Map(tasks.map((x) => [x.id, x] as const));
+  // A list grown in place (a test's push) is indexed again. Kept under the list itself: its own rows.
+  if (hit && hit.length === tasks.length) return hit.byId as ReadonlyMap<string, T>;
+  const byId = tasksByIdOf(tasks);
   byIdOf.set(tasks, { length: tasks.length, byId });
   return byId;
 }
@@ -161,7 +164,7 @@ const RESULT_PLACES = 2;
  * standing in RESULT_PLACES places of the title (the area's name alone is one place). Pure.
  */
 export function nearestCard<T extends OrgThread>(index: SubjectIndex, title: string, mine: ReadonlyMap<string, T>): T | undefined {
-  const [best, next] = candidatesIn(index, title).filter((c) => mine.has(c.id));
+  const [best, next] = candidatesIn(index, title, { only: mine });
   const t = best ? mine.get(best.id) : undefined;
   if (!best || !t || best.shared < RESULT_SHARED || next?.shared === best.shared) return undefined;
   return sharedPlaces(title, t.title) >= RESULT_PLACES ? t : undefined;

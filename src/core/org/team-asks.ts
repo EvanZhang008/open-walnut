@@ -21,6 +21,7 @@
  * WALNUT_HOME/org/team-asks.json, at most MAX_PER_LEAD per lead (the newest).
  */
 
+import { tasksByIdOf } from '../task-tree-index.js';
 import { withoutCredentials } from '../credential-text.js';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -112,7 +113,7 @@ function walk(nodes: readonly OrgTaskNode[], out: string[] = []): string[] {
 
 /** The lead whose team holds `task`, and the ids of that team (the lead included); null when none. */
 export function teamOf(tasks: readonly Task[], task: Task): { lead: Task; team: Set<string> } | null {
-  const byId = new Map(tasks.map((t) => [t.id, t] as const));
+  const byId = tasksByIdOf(tasks);
   const tree = buildOrgTree(tasks);
   for (const p of tree.projects) {
     if (!p.lead) continue;

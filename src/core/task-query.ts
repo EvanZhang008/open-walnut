@@ -1,4 +1,5 @@
 import type { Task, TaskPhase, TaskPriority } from './types.js';
+import { tasksByIdOf } from './tasks-by-id.js';
 import type { DeepReadonly } from './deep-readonly.js';
 import { PIN_TIER_POLICY, VALID_PRIORITIES, migrateFocusTier } from './types.js';
 import { effectiveTags, namesDerivedTag, normalizeTag } from './tag-model.js';
@@ -390,7 +391,7 @@ export function focusTierMatches(
  * non-COMPLETE phase on a resolvable dependency does.
  */
 export function computeBlockedIds(tasks: readonly DeepReadonly<Task>[]): Set<string> {
-  const byId = new Map(tasks.map((task) => [task.id, task]));
+  const byId = tasksByIdOf(tasks);
   const blocked = new Set<string>();
   for (const task of tasks) {
     if (!task.depends_on?.length) continue;

@@ -18,6 +18,8 @@ import { briefTeam } from './user-status.js';
 import { sameTaskArea } from './router/same-area.js';
 import { isFrozenList } from '../lib/frozen-list.js';
 
+export { tasksByIdOf } from './tasks-by-id.js';
+
 /** How far a leader chain is walked (subtask-limits.ts caps sessions at 3 levels below a top-level task). */
 const MAX_HOPS = 12;
 
@@ -137,7 +139,6 @@ interface TreeShape {
 /** One list's index: the shape it has, and what is read on its own rows. */
 interface TreeIndex {
   shape: TreeShape;
-  byId?: Map<string, Task>;
   childrenOf?: Map<string, Task[]>;
   /** The answers around each node read on this list, by task id and allOpen (aroundRead). */
   around: Map<string, AroundRead>;
@@ -274,17 +275,6 @@ function rowsById(pos: ReadonlyMap<string, number>, rows: readonly Task[]): Task
   return { get: (id) => { const i = pos.get(id); return i === undefined ? undefined : rows[i]; } };
 }
 
-/** The list's tasks by id, shared with the tree reads of the same list. Never edit it. */
-export function tasksByIdOf(everything: readonly Task[]): ReadonlyMap<string, Task> {
-  const index = treeIndexOf(everything);
-  if (!index.byId) {
-    const byId = new Map<string, Task>();
-    for (const t of everything) byId.set(t.id, t);
-    index.byId = byId;
-  }
-  return index.byId;
-}
-
 /** One task of the list by id, read through the list's tree index (no id map of its own). */
 export function taskByIdIn(everything: readonly Task[], id: string): Task | undefined {
   const i = treeIndexOf(everything).shape.pos.get(id);
@@ -342,11 +332,17 @@ function hasAncestor(task: Task, id: string, byId: TasksById): boolean {
  * members it is given (the ones that ask the user), the first made first. Pure.
  */
 export function teammatesIndex(everything: readonly Task[], only: (t: Task) => boolean = () => true, opts: TreeOptions = {}): (task: Task) => Task[] {
-  const pos = new Map<string, number>();
-  everything.forEach((t, i) => pos.set(t.id, i));
+  // The store's list: the places its tree shape holds already (the status pass asks this of every new list).
+  const pos = isFrozenList(everything) ? treeIndexOf(everything).shape.pos : placesOf(everything);
   const of = buildTeammates(everything, only, opts.allOpen ? everyOpen : taskIsOpen, pos);
   return (task) => of(task, everything).map((i) => everything[i]!);
 }
+
+const placesOf = (rows: readonly Task[]): Map<string, number> => {
+  const pos = new Map<string, number>();
+  rows.forEach((t, i) => pos.set(t.id, i));
+  return pos;
+};
 
 /**
  * Built on `rows`, asked on any list of the same shape (its positions are the same rows there).

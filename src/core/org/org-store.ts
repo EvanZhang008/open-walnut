@@ -67,7 +67,7 @@ export async function orgTasks(): Promise<readonly Task[]> {
   // A test run's own request: its tasks unmarked, a list of its own (rare, never cached).
   if (ambientTestRun() !== undefined) return Object.freeze(all.map(unmarkForTestViewer));
   let view = orgViews.get(all);
-  if (!view) orgViews.set(all, view = Object.freeze(all.filter((t) => !isTestRunTask(t))));
+  if (!view) orgViews.set(all, view = all.some(isTestRunTask) ? Object.freeze(all.filter((t) => !isTestRunTask(t))) : all);
   return view;
 }
 

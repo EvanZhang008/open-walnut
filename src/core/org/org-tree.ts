@@ -353,9 +353,10 @@ function bestLead<T extends OrgTaskLike>(leads: readonly T[]): T | undefined {
 
 /** Does this lead lead `project` for another project (its `org_leads`)? */
 export function leadsAlso(task: OrgTaskLike, project: string): boolean {
+  // Its own fields first: a key is two new strings, and pickLead asks this of every task of the board.
+  if (task.org_role !== 'lead' || !task.org_leads?.length) return false;
   const key = projectKey(project);
-  return task.org_role === 'lead' && projectKey(task.project) !== key
-    && (task.org_leads ?? []).some((p) => projectKey(p) === key);
+  return projectKey(task.project) !== key && task.org_leads.some((p) => projectKey(p) === key);
 }
 
 /** A project's OWN lead (its project is this one), whoever leads it now. */

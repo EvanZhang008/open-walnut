@@ -21,6 +21,7 @@
  * task is shown his words there, and one he wrote after the ask appeared refuses the answer until
  * it passes them back in user_words (user-spoke.ts).
  */
+import { tasksByIdOf } from '../task-tree-index.js';
 import { log } from '../../logging/index.js';
 import { needsUsersWords } from '../approval-kinds.js';
 import { settlerFor, SettleError, type SettledVia } from './ask-settle.js';
@@ -122,7 +123,7 @@ async function askPutAt(target: Task, where: AskWhere): Promise<string | null> {
 export function standsAbove(caller: Task, target: Task, everything: readonly Task[]): boolean {
   if (caller.id === target.id) return false;
   if (caller.org_role === 'main') return true;
-  const byId = new Map(everything.map((t) => [t.id, t] as const));
+  const byId = tasksByIdOf(everything);
   let cur = target.parent_task_id ? byId.get(target.parent_task_id) : undefined;
   for (let hops = 0; cur && hops < 12 && cur.id !== target.id; hops++) {
     if (cur.id === caller.id) return true;

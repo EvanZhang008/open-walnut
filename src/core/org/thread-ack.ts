@@ -16,6 +16,7 @@
  *
  * The pure parts take the file or the thread; the async ones read the store and the task list.
  */
+import { tasksByIdOf } from '../task-tree-index.js';
 import { log } from '../../logging/index.js';
 import { experimentalEnabled } from '../experimental.js';
 import { ThreadError, updateThread, type OrgThread, type ThreadPatch, type ThreadsFile, type ThreadWriter } from './threads-model.js';
@@ -177,7 +178,7 @@ export async function ackOpenTasks(taskId: string, threadId: string): Promise<Ma
  */
 export function withAwaits<T extends OrgThread>(threads: readonly T[], tasks: readonly AckTask[]): Array<T & { awaits?: AckWaits }> {
   if (!threads.some(isKnown)) return [...threads];
-  const byId = new Map(tasks.map((t) => [t.id, t] as const));
+  const byId = tasksByIdOf(tasks);
   const open = openTasksOf(tasks);
   return threads.map((t) => {
     if (!isKnown(t)) return t;

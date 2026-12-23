@@ -20,6 +20,7 @@
  * threads) or threw sets `keep` false: such a view is never kept.
  * Only node-view.ts calls computeNodeView (tests/core/org/node-view-callers-ratchet.test.ts).
  */
+import { tasksByIdOf } from '../task-tree-index.js';
 import type { SessionRecord, Task } from '../types.js';
 import { rethrowFrozenWrite } from './frozen-read.js';
 import { memoryOf } from '../ask-decision.js';
@@ -175,7 +176,7 @@ export async function computeNodeView<T extends OrgThread>(taskId: string, threa
       }
     }
     const view = askPointerView(node, threads, around, { clock, personAt: (id) => personAt.at.get(id), threadsOf: (id) => own.get(id), carry });
-    const byId = new Map(around.map((t) => [t.id, t] as const));
+    const byId = tasksByIdOf(around);
     const carried = view.carried.flatMap((c) => {
       const task = byId.get(c.task.id);
       return task ? [{ thread: c.thread as OrgThread, task, carries: c.carries }] : [];
@@ -259,7 +260,14 @@ export function forgetPointerThreads(taskId: string): void {
  * about 195 of them for one read of Main (2026-12-14). Null when no generation tells (a host
  * replica's rows), or the store moved while it was read: personWroteAt reads the store itself.
  */
-interface WroteIndex { gen: number; byTask: Map<string, Array<Readonly<SessionRecord>>>; bySid: Map<string, Readonly<SessionRecord>> }
+type WroteRow = Readonly<SessionRecord>;
+interface WroteIndex {
+  gen: number;
+  /** The store's rows it was made of, in their order: a write puts a new object in its row's place. */
+  rows: readonly WroteRow[];
+  byTask: Map<string, WroteRow[]>;
+  bySid: Map<string, WroteRow>;
+}
 let wroteIndex: WroteIndex | null = null;
 let wroteIndexBuilds = 0;
 /** Tests and the bench: passes over the session store made for personWroteAt so far. */
@@ -272,15 +280,42 @@ async function wroteIndexNow(): Promise<WroteIndex | null> {
   if (wroteIndex?.gen === gen) return wroteIndex;
   const view = await st.sessionStoreView();
   if (st.sessionStoreGeneration() !== gen) return null;
+  if (wroteIndex && fileChangedAgain(wroteIndex, view)) return (wroteIndex = { ...wroteIndex, gen, rows: [...view] });
   wroteIndexBuilds++;
-  const byTask = new Map<string, Array<Readonly<SessionRecord>>>();
-  const bySid = new Map<string, Readonly<SessionRecord>>();
+  const byTask = new Map<string, WroteRow[]>();
+  const bySid = new Map<string, WroteRow>();
   for (const rec of view) {
-    if (!rec.humanInputAt && !rec.chatInputAt) continue;
+    if (!personWrote(rec)) continue;
     bySid.set(rec.claudeSessionId, rec);
     if (rec.taskId) (byTask.get(rec.taskId) ?? byTask.set(rec.taskId, []).get(rec.taskId)!).push(rec);
   }
-  return (wroteIndex = { gen, byTask, bySid });
+  return (wroteIndex = { gen, rows: [...view], byTask, bySid });
+}
+
+const personWrote = (rec: WroteRow): boolean => !!(rec.humanInputAt || rec.chatInputAt);
+/** More changed rows than this, and the whole store is filed again. */
+const FILED_AGAIN_MAX = 64;
+/**
+ * Bring the index's maps to `view` when it holds the same sessions in the same places, each on the
+ * task it was on: only the rows that are new objects are filed again. False (nothing touched) when
+ * a session was added, removed or moved to another task, or too many changed.
+ */
+function fileChangedAgain(index: WroteIndex, view: readonly WroteRow[]): boolean {
+  if (view.length !== index.rows.length) return false;
+  const changed: Array<{ was: WroteRow; now: WroteRow }> = [];
+  for (let i = 0; i < view.length; i++) {
+    const was = index.rows[i]!, now = view[i]!;
+    if (was === now) continue;
+    if (was.claudeSessionId !== now.claudeSessionId || was.taskId !== now.taskId || changed.length === FILED_AGAIN_MAX) return false;
+    changed.push({ was, now });
+  }
+  for (const { was, now } of changed) {
+    if (personWrote(now)) index.bySid.set(now.claudeSessionId, now); else index.bySid.delete(now.claudeSessionId);
+    if (!now.taskId) continue;
+    const others = (index.byTask.get(now.taskId) ?? []).filter((r) => r !== was);
+    index.byTask.set(now.taskId, personWrote(now) ? [...others, now] : others);
+  }
+  return true;
 }
 
 /** When a person last wrote to each task's sessions (SessionRecord.humanInputAt, chatInputAt); `ok` false on a failed read. */

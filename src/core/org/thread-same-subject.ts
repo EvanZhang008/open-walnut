@@ -189,7 +189,7 @@ function sameHead(mine: readonly string[], theirs: readonly string[], myWords: R
 }
 
 /** sameSubjectCandidates over an index. `head: false` for a text that is no title (his message: a colon there names no subject). Pure. */
-export function candidatesIn(index: SubjectIndex, title: string, opts: { head?: boolean } = {}): SubjectCandidate[] {
+export function candidatesIn(index: SubjectIndex, title: string, opts: { head?: boolean; only?: { has(id: string): boolean } } = {}): SubjectCandidate[] {
   const { rows, seenIn, everywhere } = index;
   const places = subjectPlaces(title);
   const all = new Set(places.flat());
@@ -198,6 +198,7 @@ export function candidatesIn(index: SubjectIndex, title: string, opts: { head?: 
   const head = opts.head === false ? [] : headWords(title).filter((w) => mine.has(w));
   const out: SubjectCandidate[] = [];
   for (const r of rows) {
+    if (opts.only && !opts.only.has(r.t.id)) continue;
     if (otherItems(all, r.words) || otherHead(head, r.words) || otherHead(r.head, all)) continue;
     const shared = sharedCount(mine, r.words);
     if (!shared) continue;

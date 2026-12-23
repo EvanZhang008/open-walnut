@@ -26,6 +26,7 @@
 import { loopFailed, watchLoop, type WatchLoop } from './watch-guard/loops.js';
 import path from 'node:path';
 import fsp from 'node:fs/promises';
+import { tasksByIdOf } from './task-tree-index.js';
 import { WALNUT_HOME } from '../constants.js';
 import { log } from '../logging/index.js';
 import type { Task } from './types.js';
@@ -65,7 +66,7 @@ export async function findStatusMismatches(
   settleMs = SETTLING_MS,
 ): Promise<StatusMismatch[]> {
   const out: StatusMismatch[] = [];
-  const byId = new Map(tasks.map((t) => [t.id, t] as const));
+  const byId = tasksByIdOf(tasks);
   // A team stopped or quieted in one step (team-stop.ts) is not woken until it is resumed, as the
   // re-checks skip it: its triggers are paused on purpose, so its parks are no news.
   const quieted = new Set(tasks.flatMap((t) => (t.team_stop?.members ?? []).map((m) => m.id)));

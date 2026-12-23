@@ -12,6 +12,7 @@
  * write; one with something is written once under its lock, the rule judged again on the file as it
  * is then. At most COMPLETE_CLOSES_MAX closes a pass, a yield between nodes. Never a model call.
  */
+import { tasksByIdOf } from '../task-tree-index.js';
 import { log } from '../../logging/index.js';
 import { IS_EPHEMERAL } from '../../constants.js';
 import { experimentCache } from '../experimental-cache.js';
@@ -38,7 +39,7 @@ export function closeCompletedTaskThreads(all: readonly Task[], now: number = Da
       const { isFollower } = await import('../server-role.js');
       const { isOrgEnabled } = await import('./org-enabled.js');
       if (isFollower() || (IS_EPHEMERAL && process.env.WALNUT_EPHEMERAL_COMPLETE_CLOSES !== '1') || !(await isOrgEnabled())) return 0;
-      const byId = new Map(all.map((t) => [t.id, t] as const));
+      const byId = tasksByIdOf(all);
       const store = await import('./threads-store.js');
       let left = COMPLETE_CLOSES_MAX;
       for (const id of await store.threadTaskIds()) {

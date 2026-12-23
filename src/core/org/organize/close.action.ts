@@ -45,6 +45,7 @@
  * The existing closers do not fit: the settled close marks answers seen (thread-settle.ts
  * settledThread), and a person's `close: 'acked'` skips every check (it is his Acknowledge).
  */
+import { tasksByIdOf } from '../../task-tree-index.js';
 import { homeWritesStopped } from '../../../lib/leader-clocks.js';
 import { log } from '../../../logging/index.js';
 import { auditRead, newMarker } from '../thread-audit-call.js';
@@ -265,7 +266,7 @@ export function closeIds(eligible: readonly OrgThread[], read: Pick<CloseRead, '
 /** The tasks by id, and what the node's view adds to its threads: what the rules read beside the file. */
 export async function closeContext(node: string, now: number): Promise<GuardContext> {
   const [{ taskStoreSnapshot }, { extrasOf }] = await Promise.all([import('../../task-manager.js'), import('../thread-settle-run.js')]);
-  const byId = new Map((await taskStoreSnapshot()).map((t) => [t.id, t] as const));
+  const byId = tasksByIdOf(await taskStoreSnapshot());
   // Read before the lock, as every close Walnut makes reads it (thread-settle-run.ts extrasOf: the node's shared view).
   const extras = await extrasOf(node).catch(() => new Map());
   return { now, tasks: byId, extras };

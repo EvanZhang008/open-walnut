@@ -23,6 +23,7 @@
  * only he settles what waits on him; a lead settles its team's items itself (owed-to-user.ts).
  * Guard tests: tests/core/owed-waits.test.ts and tests/e2e/owed-close.test.ts (every source).
  */
+import { tasksByIdOf } from '../task-tree-index.js';
 import type { Task } from '../types.js';
 import { asksToDecide } from './stale-note.js';
 import { namesUser } from './owed-to-user.js';
@@ -178,7 +179,7 @@ export async function threadWaitItems(task: Pick<Task, 'id' | 'parent_task_id'>,
     const { threadTaskIds, readThreads } = await import('../org/threads-store.js');
     const { nodeThreadsView } = await import('../org/node-view.js');
     const { threadAskText } = await import('../org/thread-task-ask.js');
-    const byId = new Map((all ?? []).map((t) => [t.id, t] as const));
+    const byId = tasksByIdOf(all ?? []);
     const chain = await leadChain(task, async (id) => byId.get(id) ?? null);
     const { keepsThreads, threadsOnNow } = await import('../org/keeps-threads.js');
     const { listTasksByIds } = await import('../task-manager.js');

@@ -13,6 +13,7 @@
  *   nearly all in such a request's words is refused (refuseHandedAsk, 409 same_ask), with
  *   same_ask_reason for an ask the node said is the task's own to put (no words can tell that).
  */
+import { tasksByIdOf } from './task-tree-index.js';
 import type { Task } from './types.js';
 import type { StatusReport } from './user-status.js';
 import type { SessionRequest } from './session-requests.js';
@@ -79,7 +80,7 @@ export async function handedAsksOf(taskId: string, everything?: readonly Task[],
     const { getSessionsForTask } = await import('./session-tracker.js');
     // The store's own rows, read only: every turn end's status question copied the whole board here (2026-12-15).
     const tasks = everything ?? await (await import('./task-manager.js')).taskStoreSnapshot();
-    const byId = new Map(tasks.map((t) => [t.id, t] as const));
+    const byId = tasksByIdOf(tasks);
     const task = byId.get(taskId);
     if (!task || task.org_role) return [];
     const sessionIds = new Set((await getSessionsForTask(taskId)).map((s) => s.claudeSessionId).filter(Boolean) as string[]);

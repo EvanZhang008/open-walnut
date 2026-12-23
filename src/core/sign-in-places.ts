@@ -13,6 +13,7 @@
  *
  * same-ask-tree.ts refuseSignInAsk is the only caller; the pure part is exported for tests.
  */
+import { tasksByIdOf } from './task-tree-index.js';
 import type { Task } from './types.js';
 import type { AskOutlet } from './same-ask.js';
 import { hostWords } from './own-machine.js';
@@ -86,7 +87,7 @@ export async function readSignInPlaces(everything: readonly Task[]): Promise<Sig
     return (await credentialAskOf({ subject: '', markdown: text }, ctx).catch(() => undefined))?.host ?? null;
   };
   const open = (t: Task) => t.phase !== 'COMPLETE' && t.status !== 'done';
-  const byId = new Map(everything.map((t) => [t.id, t] as const));
+  const byId = tasksByIdOf(everything);
   const out: SignInPlace[] = [];
 
   // Letters: open and unanswered, that ask to sign in (their credential scope, or their words).

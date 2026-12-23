@@ -97,6 +97,7 @@ import { cutEnd } from './text-cut.js'
 import { EDGE_ROWS } from './sessions/turn-end-transcript.js'
 import { archiveHeadOf, noteTailWritten, saveTranscriptExportMemo, sourceUnchanged, tailDigest, tailSourcesOf, tailUnchanged, UNCHANGED_TAIL_REWRITE_MS, withConfirmedAge, type ArchiveHead } from './transcript-export-memo.js'
 import type { ReplyThread } from './org/reply-thread.js'
+import { tasksByIdOf } from './tasks-by-id.js'
 import { handOverMarks } from './session-channel/handover-marks.js'
 
 /** LEGACY git-synced paths — dual-written while `sync.legacy_projection_files`
@@ -347,7 +348,7 @@ export async function buildSessionProjection(from: {
     // The stores' own rows, read only: projectSession builds new rows from them.
     from.sessions ?? sessionStoreView(), taskStoreSnapshot(), listFolderLabels(), from.hostLabels ?? configuredHostLabels(), ownRowsOfConfig(),
   ])
-  const taskById = new Map(allTasks.map((t) => [t.id, t]))
+  const taskById = tasksByIdOf(allTasks)
   const cutoff = Date.now() - STOPPED_RETENTION_DAYS * 24 * 60 * 60 * 1000
 
   // ISO-8601 timestamps are byte-ordered, so relational compare is the same

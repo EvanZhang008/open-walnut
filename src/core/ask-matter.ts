@@ -12,6 +12,8 @@
  * tracks every ticket) has no matter of its own: only the keys its ask names count for it. Pure.
  */
 import type { Task } from './types.js';
+import { tasksByIdOf, treeShapeIdOf } from './task-tree-index.js';
+import { isFrozenList } from '../lib/frozen-list.js';
 
 /** Link tag kinds whose id names one matter. */
 const MATTER_KINDS: ReadonlySet<string> = new Set(['ticket', 'ticket-id', 'issue', 'cr', 'pr', 'mr', 'sim', 'incident']);
@@ -59,8 +61,11 @@ export function matterKeysOfTask(task: Pick<Task, 'tags'>): string[] {
   return keys.length <= MAX_OWN_MATTERS ? keys : [];
 }
 
+/** Keys as they are asked for: whether there is any (`size` may count a key twice), and whether one is among them. */
+export interface KeySet { readonly size: number; has(key: string): boolean }
+
 /** The keys of `known` that `text` names as a whole token. */
-export function matterKeysInText(text: string | undefined | null, known: ReadonlySet<string>): string[] {
+export function matterKeysInText(text: string | undefined | null, known: KeySet): string[] {
   if (!text || !known.size) return [];
   const out = new Set<string>();
   for (const tok of text.toLowerCase().split(/[^a-z0-9_.#-]+/)) {
@@ -73,30 +78,61 @@ export function matterKeysInText(text: string | undefined | null, known: Readonl
 /** What the matter check reads of the store once: every open task's keys, and its own. */
 export interface MatterIndex {
   /** Keys any task holds (the words an ask may name), but a wide one. */
-  known: ReadonlySet<string>;
+  known: KeySet;
   own: (taskId: string) => string[];
   /** Whether a key is a task's id (a pointer at that task's ask, never a matter to fold on). */
   isTaskId: (key: string) => boolean;
 }
 
+const NO_KEYS: readonly string[] = Object.freeze([]);
+const keysOfRow = new WeakMap<Task, readonly string[]>();
+/** allMatterKeysOfTask, kept with a frozen row (most rows have no tag). */
+function rowKeys(t: Task): readonly string[] {
+  if (!t.tags?.length) return NO_KEYS;
+  const kept = keysOfRow.get(t);
+  if (kept) return kept;
+  const keys = allMatterKeysOfTask(t);
+  if (Object.isFrozen(t)) keysOfRow.set(t, keys);
+  return keys;
+}
+/** matterKeysOfTask, from the kept keys. */
+const ownRowKeys = (t: Task): readonly string[] => { const keys = rowKeys(t); return keys.length <= MAX_OWN_MATTERS ? keys : NO_KEYS; };
+
+let keptIdKeys: { shape: number; ids: ReadonlySet<string> } | null = null;
+/** The task ids that can be a key, kept while the board has one tree shape (the same ids: treeShapeIdOf). */
+function idKeysOf(everything: readonly Task[]): ReadonlySet<string> {
+  const shape = isFrozenList(everything) ? treeShapeIdOf(everything) : null;
+  if (shape !== null && keptIdKeys?.shape === shape) return keptIdKeys.ids;
+  const ids = new Set<string>();
+  for (const t of everything) {
+    const id = t.id.toLowerCase();
+    if (KEY_RE.test(id)) ids.add(id);
+  }
+  if (shape !== null) keptIdKeys = { shape, ids };
+  return ids;
+}
+
 export function matterIndex(everything: readonly Task[]): MatterIndex {
   const holders = new Map<string, number>();
   const isOpen = (t: Task) => t.phase !== 'COMPLETE' && t.status !== 'done';
-  for (const t of everything) if (isOpen(t)) for (const k of matterKeysOfTask(t)) holders.set(k, (holders.get(k) ?? 0) + 1);
+  for (const t of everything) if (isOpen(t)) for (const k of ownRowKeys(t)) holders.set(k, (holders.get(k) ?? 0) + 1);
   const wide = (k: string) => (holders.get(k) ?? 0) > MAX_KEY_HOLDERS;
-  const known = new Set<string>();
-  const own = new Map<string, string[]>();
-  const ids = new Set<string>();
-  for (const t of everything) {
-    // A task's id is a key too: an ask that names the task asking it points at that ask.
-    const id = t.id.toLowerCase();
-    if (KEY_RE.test(id)) ids.add(id);
-    own.set(t.id, [...matterKeysOfTask(t).filter((k) => !wide(k)), ...(KEY_RE.test(id) ? [id] : [])]);
-    // A finished task's ticket is still a word to look for: its result is news for an open ask.
-    for (const k of allMatterKeysOfTask(t)) if (!wide(k)) known.add(k);
-    if (KEY_RE.test(id)) known.add(id);
-  }
-  return { known, own: (id) => own.get(id) ?? [], isTaskId: (k) => ids.has(k) };
+  // A finished task's ticket is still a word to look for: its result is news for an open ask.
+  const tagged = new Set<string>();
+  for (const t of everything) for (const k of rowKeys(t)) if (!wide(k)) tagged.add(k);
+  // A task's id is a key too: an ask that names the task asking it points at that ask.
+  const ids = idKeysOf(everything);
+  const byId = tasksByIdOf(everything);
+  return {
+    known: { size: tagged.size + ids.size, has: (k) => tagged.has(k) || ids.has(k) },
+    own: (taskId) => {
+      const t = byId.get(taskId);
+      if (!t) return [];
+      const id = taskId.toLowerCase();
+      return [...ownRowKeys(t).filter((k) => !wide(k)), ...(ids.has(id) ? [id] : [])];
+    },
+    isTaskId: (k) => ids.has(k),
+  };
 }
 
 /** The matter of an ask from `taskId`: the task's own keys and the keys its words name (a digest names none). */

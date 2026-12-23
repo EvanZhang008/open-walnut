@@ -34,6 +34,7 @@
  * only among the tasks the caller hands in (threads-store.ts withTaskAsks: the node's tree, in its
  * incoming-item area). Pure.
  */
+import { tasksByIdOf } from '../task-tree-index.js';
 import type { Task } from '../types.js';
 import { sameTaskArea, type AreaScoped } from '../router/same-area.js';
 import { answersOf, askWords, FOLDABLE_SOURCES, sameAskReworded, sameAskText, withdrawnAtOf } from '../same-ask.js';
@@ -235,7 +236,7 @@ export function askPointerSignature(threads: readonly OrgThread[], tasks: readon
   // With `carry`, a result below may answer any open thread of the node that names a task.
   if (facts.carry) for (const t of threads) if (!t.closed && t.state !== 'needs') for (const id of t.tasks ?? []) ids.add(id);
   if (!ids.size) return '';
-  const byId = new Map(tasks.map((x) => [x.id, x] as const));
+  const byId = tasksByIdOf(tasks);
   // A task under a linked one that asks him on a thread of its own now may hold a result too (ownThreadTasks).
   const below = results.length || facts.carry ? tasks.filter(asksOnThread).map((x) => `${x.id}:${x.parent_task_id ?? ''}/${x.user_status?.ask ?? ''}`).sort().join('\n+') : '';
   return [...ids].sort().map((id) => {
@@ -272,7 +273,7 @@ export function askOwnerKept(before: Pick<OrgThread, 'ask' | 'title'>, next: Pic
 export function askOwnerTask<T extends Pick<Task, 'id' | 'parent_task_id'>>(ref: string, node: Pick<Task, 'id' | 'org_role'>, around: readonly T[], all: readonly T[]): T | undefined {
   const pool = new Map(around.map((t) => [t.id, t] as const));
   if (!node.org_role) {
-    const byId = new Map(all.map((t) => [t.id, t] as const));
+    const byId = tasksByIdOf(all);
     for (const t of all) {
       const seen = new Set<string>();
       for (let up = t.parent_task_id; up && !seen.has(up); up = byId.get(up)?.parent_task_id) {

@@ -15,10 +15,11 @@ import type { Task } from './types.js';
 import { matterIndex, type MatterIndex } from './ask-matter.js';
 import { relativeAsksTeammates } from './same-ask-tree.js';
 import { isFrozenList } from '../lib/frozen-list.js';
+import { tasksByIdOf } from './task-tree-index.js';
 
 export interface BoardFacts {
   /** Task id -> title. */
-  titles: ReadonlyMap<string, string>;
+  titles: Pick<ReadonlyMap<string, string>, 'get'>;
   matter: MatterIndex;
   /** Open tasks showing their own ask (a session's question, a Board choice), no org node and no plugin's own. */
   shownAsks: readonly Task[];
@@ -42,7 +43,7 @@ const closed = (t: Task): boolean => t.phase === 'COMPLETE' || t.status === 'don
 
 /** The board's facts worked out from `everything`, `orgOn`: the org is enabled (org/org-enabled.ts). */
 export function buildBoardFacts(everything: readonly Task[], orgOn: boolean): BoardFacts {
-  const titles = new Map(everything.map((t) => [t.id, t.title] as const));
+  const byId = tasksByIdOf(everything);
   const openWorkers = new Map<string, number>();
   const workersAtWork = new Map<string, string[]>();
   for (const t of everything) {
@@ -73,7 +74,7 @@ export function buildBoardFacts(everything: readonly Task[], orgOn: boolean): Bo
   }
   const teammatesOf = new Map<boolean, (task: Task) => Task[]>();
   return {
-    titles,
+    titles: { get: (id) => byId.get(id)?.title },
     matter: matterIndex(everything),
     shownAsks: everything.filter((t) => !closed(t) && !t.plugin_only && !t.org_role
       && t.user_status?.state === 'needs' && !!t.user_status.ask && (t.user_status.source === 'session' || t.user_status.source === 'choice')),

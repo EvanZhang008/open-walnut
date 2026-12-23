@@ -20,6 +20,7 @@
  * Follow up (through the node's chat) and its snooze reach the owner's record all the same
  * (thread-capture.ts, the PATCH route), so its list, its count and its buttons agree.
  */
+import { tasksByIdOf } from '../task-tree-index.js';
 import type { SessionRecord, Task } from '../types.js';
 import { log } from '../../logging/index.js';
 import { keepsThreads } from './keeps-threads.js';
@@ -85,7 +86,7 @@ export function ownersBelow(viewerId: string, all: readonly Task[], places: OrgP
 
 /** The tasks that keep Threads whose threads `viewerId` reads, the completed ones too (readForAbove picks which are read). Pure. */
 export function keepersBelow(viewerId: string, all: readonly Task[], places: OrgPlaces | null, among?: ReadonlySet<string>, known?: ReadonlyMap<string, Task>): Task[] {
-  const byId = known ?? new Map(all.map((t) => [t.id, t] as const));
+  const byId = known ?? tasksByIdOf(all);
   const pool = among ? [...among].map((id) => byId.get(id)).filter((t): t is Task => !!t) : all;
   return pool.filter((t) => t.id !== viewerId && keepsThreads(t) && viewersOf(t, byId, places).has(viewerId));
 }
@@ -111,7 +112,7 @@ export async function threadTreeOf(taskId: string, among?: ReadonlySet<string>):
  * each built both for the whole board again (2026-12-14).
  */
 interface Context {
-  org: boolean; length: number; byId: Map<string, Task>; places: OrgPlaces | null;
+  org: boolean; length: number; byId: ReadonlyMap<string, Task>; places: OrgPlaces | null;
   /** keepersByViewer's map, for the threads holders and the switches it was built with. */
   below?: { held: string; epoch: number; byViewer: ReadonlyMap<string, readonly Task[]> };
 }
@@ -123,7 +124,7 @@ async function context(all?: readonly Task[]): Promise<{ all: readonly Task[]; b
   let c = contexts.get(tasks);
   // A list grown in place (a test's push) is read again.
   if (!c || c.org !== org || c.length !== tasks.length) {
-    c = { org, length: tasks.length, byId: new Map(tasks.map((t) => [t.id, t] as const)), places: org ? orgPlaces(tasks) : null };
+    c = { org, length: tasks.length, byId: tasksByIdOf(tasks), places: org ? orgPlaces(tasks) : null };
     contexts.set(tasks, c);
   }
   return { all: tasks, byId: c.byId, places: c.places, kept: c };

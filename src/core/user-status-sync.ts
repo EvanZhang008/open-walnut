@@ -187,7 +187,7 @@ export interface StatusFacts {
   /** Task id -> title, for naming the tasks a reply is awaited from (the pass's own tasks; boardTitles has the rest). */
   titles: Map<string, string>;
   /** Every task's title (completeStatusFacts), for a task named that is not in this pass. */
-  boardTitles?: ReadonlyMap<string, string>;
+  boardTitles?: Pick<ReadonlyMap<string, string>, 'get'>;
   /** Task id -> the ids of the sessions linked to it (its slot, its history, records naming it). */
   sessionsOf: Map<string, string[]>;
   /** Task id -> how many of its direct subtasks are open (filled by syncUserStatuses). */
@@ -1458,11 +1458,11 @@ function signInHeld(status: UserStatus, facts: StatusFacts): UserStatus {
 
 /** `ids` and every ancestor of each, stopping at a cycle. */
 function withAncestors(ids: ReadonlySet<string>, tasks: readonly Task[]): Set<string> {
-  const parentOf = new Map(tasks.map((t) => [t.id, t.parent_task_id] as const));
+  const byId = tasksByIdOf(tasks);
   const out = new Set(ids);
   for (const id of ids) {
-    let parent = parentOf.get(id);
-    while (parent && !out.has(parent)) { out.add(parent); parent = parentOf.get(parent); }
+    let parent = byId.get(id)?.parent_task_id;
+    while (parent && !out.has(parent)) { out.add(parent); parent = byId.get(parent)?.parent_task_id; }
   }
   return out;
 }

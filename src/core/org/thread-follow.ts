@@ -23,6 +23,7 @@
  * does not hand the thread on, or a hand-off that moves one.
  */
 import { loopFailed, watchLoop } from '../watch-guard/loops.js';
+import { tasksByIdOf } from '../task-tree-index.js';
 import { log } from '../../logging/index.js';
 import { withReadScope } from '../read-scope.js';
 import { isRowId } from '../session-queue-store.js';
@@ -49,7 +50,7 @@ export interface OrgPlaces {
 }
 
 export function orgPlaces(all: readonly FollowTask[]): OrgPlaces {
-  const byId = new Map(all.map((t) => [t.id, t] as const));
+  const byId = tasksByIdOf(all);
   const openLeads = all.filter((t) => t.org_role === 'lead' && openTask(t));
   const main = pickMain(all.filter((t) => t.org_role === 'main' && openTask(t)) as Task[]);
   // '' is the Inbox, whose lead is found like any project's (pickLead compares by projectKey).

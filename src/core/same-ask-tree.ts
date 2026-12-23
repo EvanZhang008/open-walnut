@@ -13,6 +13,7 @@
  * area sees only tasks of that area, a task in none sees only tasks in none, so a status question,
  * a fold or a refusal never carries another area's ask or title.
  */
+import { tasksByIdOf } from './task-tree-index.js';
 import { log } from '../logging/index.js';
 import type { Task } from './types.js';
 import { sameTaskArea } from './router/same-area.js';
@@ -425,7 +426,7 @@ async function refuseSignInAsk(
   }
   const { findSignInPlace, readSignInPlaces, signInPlaceMessage } = await import('./sign-in-places.js');
   const self = everything.find((t) => t.id === taskId) ?? { id: taskId };
-  const byId = new Map(everything.map((t) => [t.id, t] as const));
+  const byId = tasksByIdOf(everything);
   // Another area's work (a personal task, a work task) is another person's sign-in: same-area only.
   const places = (await readSignInPlaces(everything)).filter((p) => !p.taskId || !byId.has(p.taskId) || sameTaskArea(self, byId.get(p.taskId)!));
   // Only a letter sent with its machine (letter-ops: the store folds it by machine) skips that

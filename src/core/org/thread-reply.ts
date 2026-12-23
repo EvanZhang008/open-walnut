@@ -19,6 +19,7 @@
  * stay pending and go when a session of the task starts (SESSION_STARTED) or at the sweep.
  */
 import crypto from 'node:crypto';
+import { tasksByIdOf } from '../task-tree-index.js';
 import { log } from '../../logging/index.js';
 import { withReadScope } from '../read-scope.js';
 import type { SessionRecord } from '../types.js';
@@ -537,7 +538,7 @@ async function tellAbove(owner: string): Promise<void> {
     const all = await orgTasks();
     const ownerTask = all.find((t) => t.id === owner);
     if (!ownerTask) return;
-    const byId = new Map(all.map((t) => [t.id, t] as const));
+    const byId = tasksByIdOf(all);
     const name = orgDisplayTitle(ownerTask);
     for (const id of await viewerIdsOf(owner, all)) {
       const v = byId.get(id);

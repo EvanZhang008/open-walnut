@@ -30,6 +30,7 @@ import { applyPhase, deriveStatusFromPhase, phaseFromStatus, VALID_PHASES, TERMI
 import { isMainAgentTask } from './org/main-stays-active.js';
 import { reportAfterReopen } from './org/ask-taken-report.js';
 import { parkOnUserAsk, writerOf } from './user-ask-park.js';
+import { tasksByIdOf } from './tasks-by-id.js';
 import { applyDirector, directorRefusal, type DirectorInput } from './task-director.js';
 import { returningWaitUntil } from './task-wait-resume.js';
 import { TaskSyncError, TASK_SYNC_PUSH_FAILED_LOG, taskSyncPushRecoveryKey } from './task-sync-error.js';
@@ -257,11 +258,7 @@ let taskStoreCache: TaskStore | null = null;
 // other process created (2026-08-04 task-loss incident — a stray second server
 // on :3467 silently deleted every task created via :3456).
 let taskStoreCacheDataVersion: string | null = null;
-/** id → task of the cached snapshot, built on first use and dropped whenever the
- *  snapshot changes. getTask() is called from ~40 files; without this each call
- *  cloned and scanned the whole board to return one row. */
-let taskStoreIndex: Map<string, Task> | null = null;
-/** Moves on every change of the cached snapshot (each place that drops taskStoreIndex). */
+/** Moves on every change of the cached snapshot. */
 let taskStoreGen = 0;
 /** A number that changes whenever the canonical task rows may have changed: a key for a memo over
  *  taskStoreForReplica's rows (they are patched in place, so their array alone is no key). */
@@ -317,7 +314,7 @@ function invalidateTaskStoreCache(): void {
   cacheLog = null;
   taskStoreCache = null;
   taskStoreCacheDataVersion = null;
-  taskStoreIndex = null; taskStoreGen += 1;
+  taskStoreGen += 1;
 }
 
 /** Store-shape counters for tests and the daily loop check (`scripts/walnut-logs.sh loop`). */
@@ -410,7 +407,7 @@ function applyLoadedStore(db: NonNullable<ReturnType<typeof getDb>>, decoded: De
   if (STORE_CACHE_ENABLED) {
     taskStoreCache = store;
     taskStoreCacheDataVersion = version ?? readDataVersion(db);
-    taskStoreIndex = null; taskStoreGen += 1;
+    taskStoreGen += 1;
     if (decoded.shadow && taskStoreCacheDataVersion !== null) {
       rowShadow = decoded.shadow;
       rowShadowDataVersion = taskStoreCacheDataVersion;
@@ -1515,8 +1512,14 @@ function patchStoreCacheRows(
     rowShadow = null;
     rowShadowDataVersion = null;
   }
-  const unique = [...new Set(ids)];
-  const at = new Map(taskStoreCache.tasks.map((t, i) => [t.id, i]));
+  const wanted = new Set(ids);
+  const unique = [...wanted];
+  // The places of the written rows alone: a map of the whole board was most of what a write left as garbage.
+  const at = new Map<string, number>();
+  for (let i = 0; i < taskStoreCache.tasks.length; i++) {
+    const { id } = taskStoreCache.tasks[i]!;
+    if (wanted.has(id)) at.set(id, i);
+  }
   const removed = new Set<string>();
   for (let i = 0; i < unique.length; i += 500) {
     const chunk = unique.slice(i, i + 500);
@@ -1568,7 +1571,7 @@ function patchStoreCacheRows(
     delete taskStoreCache.projects; delete taskStoreCache.task_groups; delete taskStoreCache.custom_tiers;
     Object.assign(taskStoreCache, registry);
   }
-  taskStoreIndex = null; taskStoreGen += 1;
+  taskStoreGen += 1;
   // The lock's finally keeps a snapshot its section re-seeded; this counts as one.
   taskStoreCacheSeeded += 1;
 }
@@ -1632,7 +1635,7 @@ export function _resetForTesting(): void {
   initialized = false;
   taskStoreCache = null;
   taskStoreCacheDataVersion = null;
-  taskStoreIndex = null; taskStoreGen += 1;
+  taskStoreGen += 1;
   for (const key of Object.keys(storeStats) as (keyof typeof storeStats)[]) storeStats[key] = 0;
   rowShadow = null;
   rowShadowDataVersion = null;
@@ -2155,12 +2158,15 @@ function cloneTask(task: FrozenTask): Task {
   return { ...task } as Task;
 }
 
-/** The cached snapshot's id index (exact ids only; prefixes still scan): the frozen cached objects themselves. */
+/**
+ * The cached snapshot's id index (exact ids only; prefixes still scan): the frozen cached objects
+ * themselves. getTask() is called from ~40 files, so most task writes are followed by a read of it:
+ * it is the one id map every reader of the snapshot shares, never one of its own.
+ */
 async function taskIndex(): Promise<ReadonlyMap<string, FrozenTask>> {
   const store = await loadStore();
   if (!STORE_CACHE_ENABLED) return new Map(store.tasks.map((t) => [t.id, t]));
-  if (taskStoreIndex === null) taskStoreIndex = new Map(store.tasks.map((t) => [t.id, t]));
-  return taskStoreIndex;
+  return tasksByIdOf(snapshotOf(store.tasks as readonly Task[]));
 }
 
 /**
@@ -2174,7 +2180,7 @@ function peekStoreView(): TaskStore | null {
   if (!db) return null;
   const current = readDataVersion(db);
   if (current === null || current !== taskStoreCacheDataVersion) return null;
-  if (cacheUnstoredGen !== unstoredGeneration()) { taskStoreCache = withUnstored(taskStoreCache); taskStoreIndex = null; taskStoreGen += 1; }
+  if (cacheUnstoredGen !== unstoredGeneration()) { taskStoreCache = withUnstored(taskStoreCache); taskStoreGen += 1; }
   return taskStoreCache;
 }
 
@@ -2230,7 +2236,7 @@ async function loadStore(): Promise<TaskStore> {
     // filled (same trust boundary as rowShadowIfCurrent — see the cache decl).
     const current = readDataVersion(getDb()!);
     if (current !== null && current === taskStoreCacheDataVersion) {
-      if (cacheUnstoredGen !== unstoredGeneration()) { taskStoreCache = withUnstored(taskStoreCache); taskStoreIndex = null; taskStoreGen += 1; }
+      if (cacheUnstoredGen !== unstoredGeneration()) { taskStoreCache = withUnstored(taskStoreCache); taskStoreGen += 1; }
       return taskStoreCache;
     }
     // A server's reload says so in its own line, below. The load in place drops the stale cache.
@@ -2626,7 +2632,7 @@ async function writeStore(store: TaskStore): Promise<void> {
       ? { ...cloneTaskStore({ ...store, tasks: [] }), tasks: frozenReseedTasks(store.tasks, judged ? known : null, rowShadow) }
       : cloneTaskStore(store, keptRowsOf(unchangedRows));
     taskStoreCacheDataVersion = readDataVersion(db);
-    taskStoreIndex = null; taskStoreGen += 1;
+    taskStoreGen += 1;
     taskStoreCacheSeeded += 1;
     droppedTasks = null;
     droppedLog = null;
@@ -5723,7 +5729,7 @@ async function runTaskQuery(
     // computed over the FULL task list. Only paid for when blocked is queried.
     // computeBlockedIds builds ONE id map — the per-task isTaskBlocked() would
     // rebuild it for every row (quadratic at a few thousand tasks).
-    ctx.blockedIds = computeBlockedIds((await readStoreView()).tasks);
+    ctx.blockedIds = computeBlockedIds(await taskStoreSnapshot());
   }
 
   // The sentinel exclusion is already in SQL; re-check in JS so a shape SQLite's
@@ -10035,6 +10041,10 @@ export interface TaskReplicaRegistry {
  * replica hashes only the rows that changed.
  */
 let storeSnapshot: { gen: number; tasks: readonly Task[] } | null = null;
+function snapshotOf(tasks: readonly Task[]): readonly Task[] {
+  if (storeSnapshot?.gen !== taskStoreGen) storeSnapshot = { gen: taskStoreGen, tasks: Object.freeze([...tasks]) };
+  return storeSnapshot.tasks;
+}
 
 /**
  * The canonical rows as a list that is never edited: the same frozen list until the store changes,
@@ -10044,8 +10054,7 @@ let storeSnapshot: { gen: number; tasks: readonly Task[] } | null = null;
  */
 export async function taskStoreSnapshot(): Promise<readonly Task[]> {
   const { tasks } = await readStoreView();
-  if (storeSnapshot?.gen !== taskStoreGen) storeSnapshot = { gen: taskStoreGen, tasks: Object.freeze([...tasks as readonly Task[]]) };
-  return handed(storeSnapshot.tasks);
+  return handed(snapshotOf(tasks as readonly Task[]));
 }
 
 /**

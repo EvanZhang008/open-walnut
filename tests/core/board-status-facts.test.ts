@@ -81,7 +81,10 @@ describe('the facts of a board list', () => {
     expect([...shared.projectLeads!]).toEqual([...fresh.projectLeads!]);
     expect(shared.hasMain).toBe(fresh.hasMain);
     expect(shared.shownAsks!.map((t) => t.id)).toEqual(fresh.shownAsks!.map((t) => t.id));
-    expect([...shared.matter!.known].sort()).toEqual([...fresh.matter!.known].sort());
+    const keys = [...BOARD.map((t) => t.id), 'garden-12', 'garden-13'];
+    const knownIn = (f: StatusFacts) => keys.filter((k) => f.matter!.known.has(k));
+    expect(knownIn(shared)).toEqual(knownIn(fresh));
+    expect(knownIn(shared)).toContain('garden-12');
     for (const t of BOARD) expect(shared.matter!.own(t.id)).toEqual(fresh.matter!.own(t.id));
     expect(shared.shownAsks!.length).toBe(2);
     expect(shared.openWorkers!.get('a')).toBe(2);

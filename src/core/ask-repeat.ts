@@ -84,6 +84,7 @@
  * of the last 7 days shares a content word with the new ask. Once-only counts live in memory (a restart may refuse
  * one more time: bounded, and the same write again still goes through).
  */
+import { tasksByIdOf } from './task-tree-index.js';
 import { log } from '../logging/index.js';
 import type { ProjectRecord, Task } from './types.js';
 import type { OrgThread } from './org/threads-model.js';
@@ -356,7 +357,7 @@ const atWorkIn = (byId: ReadonlyMap<string, Task>) => (id: string): boolean => {
 async function lookup(writerId: string, opts: { everything?: readonly Task[] }): Promise<Lookup | null> {
   const { taskStoreSnapshot, getStoreProjects } = await import('./task-manager.js');
   const everything = opts.everything ?? await taskStoreSnapshot();
-  const byId = new Map(everything.map((t) => [t.id, t] as const));
+  const byId = tasksByIdOf(everything);
   const writer = byId.get(writerId);
   if (!writer) return null;
   const projects = await getStoreProjects();
@@ -385,7 +386,7 @@ export async function openAsksNow(nowMs = Date.now()): Promise<OpenNow | null> {
   if (!(await asksOnceOn())) return null;
   const { taskStoreSnapshot, getStoreProjects } = await import('./task-manager.js');
   const everything = await taskStoreSnapshot();
-  const byId = new Map(everything.map((t) => [t.id, t] as const));
+  const byId = tasksByIdOf(everything);
   const atWork = atWorkIn(byId);
   const open = (await readPlaces(everything)).filter((a) => a.open && inWindow(a, nowMs, true) && atWork(a.node));
   return { open, byId, projects: await getStoreProjects(), everything };

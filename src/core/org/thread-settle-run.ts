@@ -9,6 +9,7 @@
  *     so the cards that already stand go without his doing anything.
  * Each close is logged with its node and count. Nothing runs on a replica, which keeps no Threads.
  */
+import { tasksByIdOf } from '../task-tree-index.js';
 import { log } from '../../logging/index.js';
 import { beforeHisOpenWord, doneDayFile, OPEN_WORD_MS, settleFile, settleOn, settleSeenOwnOn, setSettle, type SettleOpts, type SettleTask, type ThreadExtras } from './thread-settle.js';
 import { actMarked, type OrgThread, type ThreadsFile } from './threads-model.js';
@@ -23,7 +24,7 @@ export interface TasksNow { byId: ReadonlyMap<string, SettleTask>; all: readonly
 async function tasksNow(): Promise<TasksNow> {
   const { taskStoreSnapshot } = await import('../task-manager.js');
   const all = await taskStoreSnapshot();
-  return { byId: new Map(all.map((t) => [t.id, t] as const)), all };
+  return { byId: tasksByIdOf(all), all };
 }
 
 /**

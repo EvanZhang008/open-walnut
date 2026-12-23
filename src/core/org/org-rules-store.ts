@@ -11,6 +11,7 @@
 import { createHash } from 'node:crypto';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { tasksByIdOf } from '../task-tree-index.js';
 import type { Task } from '../types.js';
 import { nodeArtifactsDir } from '../artifacts/paths.js';
 import { withFileLock } from '../../utils/file-lock.js';
@@ -63,12 +64,12 @@ export async function readOrgRules(nodeId: string): Promise<OrgRulesDoc> {
  * (isOrgMember). Kept per list: orgTaskView answers the same frozen list until the store changes, so a
  * session's every send (the hint's identity) costs no walk of the whole board.
  */
-interface TaskIndex { byId: Map<string, Task>; workers: Map<string, number> }
+interface TaskIndex { byId: ReadonlyMap<string, Task>; workers: Map<string, number> }
 const indexes = new WeakMap<readonly Task[], TaskIndex>();
 function indexOf(all: readonly Task[]): TaskIndex {
   let ix = indexes.get(all);
   if (ix) return ix;
-  const byId = new Map(all.map((t) => [t.id, t]));
+  const byId = tasksByIdOf(all);
   const workers = new Map<string, number>();
   for (const t of all) if (t.parent_task_id && t.parent_task_id !== t.id && isOrgMember(t)) workers.set(t.parent_task_id, (workers.get(t.parent_task_id) ?? 0) + 1);
   ix = { byId, workers };
