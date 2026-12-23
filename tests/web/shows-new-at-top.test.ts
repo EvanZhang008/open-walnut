@@ -137,7 +137,8 @@ describe('both walls of the Threads list read the one rule', () => {
     expect(feed).toContain('atTop: () => boolean = () => showsNewAtTopIn(root)')
     expect(hold).toContain('const top = useShowsNewAtTop(stable, rootRef);')
     expect(hold).toContain('useKeptOrder(stable, lists, rootRef, top)')
-    expect(hold).toMatch(/useFeedHold\(stable, rootRef, sections, [^\n]*, top\.free\);/)
+    // `feedOn`: the feed's hold runs on the List's cards only (feedHoldOn), and still reads the one rule.
+    expect(hold).toMatch(/useFeedHold\(feedOn, rootRef, sections, [^\n]*, top\.free\);/)
     expect(hold).toContain('const topFree = top.free;')
     expect(hold).toMatch(/useScrollAnchor\([^\n]*\(\) => readCard\(rootRef\.current, pointer\.current\)[^\n]*, topFree\);/)
     for (const src of [feed, hold]) expect(src).not.toMatch(/scrollTop\s*(<=|===|<)\s*[01]\b/)
