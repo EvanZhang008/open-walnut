@@ -124,11 +124,11 @@ const GC_PID_STALE_MS = 12 * 60 * 60_000;
  * refused (which counts as a failed gc, a day's backoff). A pid file of another host name counts, a
  * dead pid or one 12 hours old does not, so it holds nothing up for ever.
  */
-export function liveGc(gitDir: string, now = Date.now()): string | null {
+export async function liveGc(gitDir: string, now = Date.now()): Promise<string | null> {
   try {
     const file = path.join(gitDir, 'gc.pid');
-    const [pid, host] = fs.readFileSync(file, 'utf-8').trim().split(/\s+/);
-    if (!host || now - fs.statSync(file).mtimeMs > GC_PID_STALE_MS) return null;
+    const [pid, host] = (await fsp.readFile(file, 'utf-8')).trim().split(/\s+/);
+    if (!host || now - (await fsp.stat(file)).mtimeMs > GC_PID_STALE_MS) return null;
     return host !== os.hostname() || pidAlive(Number(pid)) ? `another gc is running (pid ${pid} on ${host})` : null;
   } catch {
     return null;
@@ -136,13 +136,13 @@ export function liveGc(gitDir: string, now = Date.now()): string | null {
 }
 
 /** The temp packs written to in the last two minutes, each with its state. */
-function freshTmpPacks(packDir: string): Map<string, string> {
+async function freshTmpPacks(packDir: string): Promise<Map<string, string>> {
   const fresh = new Map<string, string>();
   let names: string[] = [];
-  try { names = fs.readdirSync(packDir).filter((n) => n.startsWith('tmp_pack_')); } catch { /* no pack yet */ }
+  try { names = (await fsp.readdir(packDir)).filter((n) => n.startsWith('tmp_pack_')); } catch { /* no pack yet */ }
   for (const n of names) {
     try {
-      const st = fs.statSync(path.join(packDir, n));
+      const st = await fsp.stat(path.join(packDir, n));
       if (Math.abs(Date.now() - st.mtimeMs) < PACK_WRITE_QUIET_MS) fresh.set(n, `${st.size} ${st.mtimeMs}`);
     } catch { /* done meanwhile */ }
   }
@@ -162,9 +162,9 @@ function freshTmpPacks(packDir: string): Map<string, string> {
  */
 export async function packWriterAt(gitDir: string): Promise<string | null> {
   const packDir = path.join(gitDir, 'objects', 'pack');
-  const seen = freshTmpPacks(packDir);
-  for (let now = seen; ; now = freshTmpPacks(packDir)) {
-    const gc = liveGc(gitDir);
+  const seen = await freshTmpPacks(packDir);
+  for (let now = seen; ; now = await freshTmpPacks(packDir)) {
+    const gc = await liveGc(gitDir);
     if (gc) return gc;
     for (const [n, state] of now) if (seen.get(n) !== state) return `another git is writing a pack (${n})`;
     if (now.size === 0) return null;

@@ -630,7 +630,7 @@ export async function maintainRepo(
   result.sweptFiles = sweepGitDebris(gitDir, Date.now(), { scanLoose: due !== 'loose' && !last.waiting });
 
   // Before a measurement that can take minutes; the whole question is asked right before the repack.
-  const gc = liveGc(gitDir);
+  const gc = await liveGc(gitDir);
   if (gc) {
     waitForWriter(repoDir, gitDir, due, gc, result);
     result.packBytesAfter = packDirBytes(gitDir);

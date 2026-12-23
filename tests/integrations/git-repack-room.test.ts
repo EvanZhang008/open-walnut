@@ -391,7 +391,7 @@ describe('one repack at a time, and none twice', () => {
   it('a gc whose process lives is waited for, as git itself reads gc.pid', async () => {
     const pidFile = path.join(gitDir, 'gc.pid')
     fs.writeFileSync(pidFile, `${process.pid} ${os.hostname()}`)
-    expect(liveGc(gitDir)).toMatch(/another gc is running/)
+    expect(await liveGc(gitDir)).toMatch(/another gc is running/)
     const before = packs()
     expect(await maintainRepo(repo, { readDisk: ROOMY })).toMatchObject({ ran: false, waiting: expect.stringMatching(/another gc is running/) })
     expect(packs()).toEqual(before)
@@ -399,11 +399,11 @@ describe('one repack at a time, and none twice', () => {
     expect(readLastRun(gitDir)).toMatchObject({ failedAt: undefined, waiting: { reason: 'interval' } })
     const stale = new Date(Date.now() - 13 * HOUR)
     fs.utimesSync(pidFile, stale, stale)
-    expect(liveGc(gitDir)).toBeNull()
+    expect(await liveGc(gitDir)).toBeNull()
     fs.writeFileSync(pidFile, `999999999 some-other-machine`)
-    expect(liveGc(gitDir)).toMatch(/some-other-machine/)
+    expect(await liveGc(gitDir)).toMatch(/some-other-machine/)
     fs.writeFileSync(pidFile, `999999999 ${os.hostname()}`)
-    expect(liveGc(gitDir)).toBeNull()
+    expect(await liveGc(gitDir)).toBeNull()
   })
 
   it('a gc that outlived its server counts as run: the next server does not start it over', async () => {
