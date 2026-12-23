@@ -299,11 +299,14 @@ describe('every decision is one box: its question, description, choices and own 
       [CARD]: 'the node\'s own cards: CardDecisionBoxes, with a decision or without one (one tree, 2026-12-17)',
       [POPPED]: 'a thread of a task below: ThreadCardBoxes with its decision\'s parts when it waits on him',
       [`${ORG_DIR}/ThreadDecisionOnly.tsx`]: 'the decision alone in a chat card: CardDecisionBoxes given the decision\'s box and no other',
+      [`${ORG_DIR}/ThreadTimeList.tsx`]: 'one conversation of the Time view: ThreadCardBoxes given that one box, never a decision; a decision is drawn by ThreadDecisionOnly',
       [DECISION]: 'the decision body kinds of the node\'s card, each through draw()',
     }
     const drawers = webFiles().filter((f) => /<(ThreadCardBoxes|CardDecisionBoxes)\b/.test(codeAlone(read(f))))
     expect(drawers.sort()).toEqual(Object.keys(SURFACES).sort())
     expect(read(POPPED)).toMatch(/<ThreadCardBoxes [^>]*\{\.\.\.\(decision \? \{ decision \} : \{\}\)\}/)
+    // The Time view hands a decision to the decision's own surface, and its other boxes ask none.
+    expect(read(`${ORG_DIR}/ThreadTimeList.tsx`)).toMatch(/\{decision\s*\? \(<>[\s\S]*?<ThreadDecisionOnly [^\n]*[\s\S]*?: <ThreadCardBoxes [^>]*decides=\{false\}/)
     // A decision asked in this list (thread-view.ts decidesHere: needs, and a row that may be listed for `his`).
     expect(read(POPPED)).toMatch(/const decides = boxed && decidesHere\(t\);/)
     // Nothing but the decision box draws a box of the decision kind.

@@ -16,16 +16,17 @@
 .thread-time-item.is-line + .thread-time-item.is-line { margin-top: -8px; }
 .thread-time-item.is-read { color: var(--fg-muted); }
 /* Greyed at his press: the whole item, never a grey block inside a white one. */
+/* Its time is in its head: beside the label's keys it was cut to a digit, and at 320 px they ran out of the list. */
+.thread-time-item.is-greyed .org-thread-entry-by { display: none; }
 .thread-time-item.is-greyed { background: var(--ack-stay-ground); border-color: transparent; color: var(--ack-stay-words); }
 /* The mark a jump leaves a moment, as a card has it (org-threads.css .org-thread.is-focused): grey is what he read. */
 .thread-time-item.is-focused { box-shadow: 0 0 0 2px var(--accent); }
 
 .thread-time-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 6px; }
 .thread-time-head > .task-unread-dot { flex: none; align-self: center; margin-right: -4px; }
-.thread-time-name { flex: 1 1 0; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: var(--font-size-lg); font-weight: 600; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.thread-time-name { flex: 1 1 0; min-width: 0; font-size: var(--font-size-lg); font-weight: 600; }
 .thread-time-fold { flex: none; align-self: center; margin: 0 -10px 0 -8px; }
-.thread-time-item:not(.is-read) .thread-time-name { color: var(--fg); }
-.thread-time-name:hover { text-decoration: underline; text-underline-offset: 2px; }
+.thread-time-item:not(.is-read, .is-greyed) .thread-time-name { color: var(--fg); }
 .thread-time-when { flex: none; color: var(--fg-muted); font-size: var(--font-size-xs); white-space: nowrap; }
 
 .thread-time-item .org-thread-boxes-ground, .thread-time-item .org-thread-boxes { margin: 0; padding: 0; border: 0; background: none; }

@@ -17,12 +17,12 @@ import { FLAGS as LOOK_FLAGS, T, barBottom, cleanLook, scroller, seedLook, setSc
 const FLAGS = [...LOOK_FLAGS, 'threads_keys_below', 'threads_ack_every_card', 'threads_holding_ack', 'ask_threads', 'threads_card_reasons', 'threads_reply_said', 'threads_compact_ask', 'threads_explicit_open', 'threads_followup_joins', 'threads_apart_own_card']
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 /** The one decision of the lead's own, with choices. */
-const PATH = 'th-0ff500000000'
+const PATH_THREAD = 'th-0ff500000000'
 let look: Look | undefined
 test.setTimeout(240_000)
 let release: RestoreServerFlags | undefined
 test.beforeAll(async ({ request }) => {
-  look = await seedLook(request, 'Time view', STAMP, ({ q, thread }) => [{ ...thread(PATH, 'Greenhouse path', [q(150, 'Gravel path or brick path?', 'Both fit. My pick is brick.')], 60), state: 'needs', needsAt: new Date(Date.now() - 60 * 60_000).toISOString(), ask: 'Gravel path or brick path?', options: [{ id: 'o1', label: 'Brick path', recommended: true }, { id: 'o2', label: 'Gravel path' }] }])
+  look = await seedLook(request, 'Time view', STAMP, ({ q, thread }) => [{ ...thread(PATH_THREAD, 'Greenhouse path', [q(150, 'Gravel path or brick path?', 'Both fit. My pick is brick.')], 60), state: 'needs', needsAt: new Date(Date.now() - 60 * 60_000).toISOString(), ask: 'Gravel path or brick path?', options: [{ id: 'o1', label: 'Brick path', recommended: true }, { id: 'o2', label: 'Gravel path' }] }])
   // The server keeps what an Acknowledge changed, so his Undo can name it.
   release = await holdServerFlags(request, (await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))).walnutHome, { threads_ack_stays: true })
 })
@@ -41,7 +41,7 @@ test('a decision answered in his own words: greyed where it stands, his words in
   await openLead(page, look!.project, T.pond)
   await at(page, 'org-threads-view-time').click()
   await at(page, 'org-threads-time-conversation').click()
-  const path = items(page).and(page.locator(`[data-thread-id="${PATH}"]`)).first()
+  const path = items(page).and(page.locator(`[data-thread-id="${PATH_THREAD}"]`)).first()
   await path.scrollIntoViewIfNeeded({ timeout: 20_000 })
   await path.locator('textarea').first().click()
   await page.keyboard.type('Take the brick, with a gravel edge')
@@ -61,6 +61,41 @@ test('a decision answered in his own words: greyed where it stands, his words in
     }
     expect(await held.locator('.thread-stay-foot').evaluate((el) => el.clientWidth), '"Sent" has its room').toBeGreaterThan(20)
     expect(Math.abs(now.y - was.y) + Math.abs(now.height - was.height), 'the item stands where it was').toBeLessThan(2)
+  }
+})
+
+test('what he acknowledged keeps its place and its height past the stay, both ways, and is a line when he comes back', async ({ page }) => {
+  await page.clock.install({ time: new Date() })
+  await preparePage(page, { width: 1440, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
+  await openLead(page, look!.project, T.pond)
+  await at(page, 'org-threads-view-time').click()
+  for (const way of ['conversation', 'thread'] as const) {
+    await at(page, `org-threads-time-${way}`).click()
+    const rowOf = (n: number) => (way === 'conversation' ? items(page) : at(page, 'org-thread')).and(page.locator(`[data-thread-id="${T.beds[n]!}"]`)).first()
+    const rows = (way === 'conversation' ? [30, 29, 28] : [26, 25, 24]).map(rowOf)
+    await rows[1]!.scrollIntoViewIfNeeded()
+    await framesDrawn(page, 8)
+    const places = async () => Promise.all(rows.map(async (r) => { const b = (await r.boundingBox())!; return [Math.round(b.y), Math.round(b.height)] }))
+    const was = await places()
+    for (const r of rows.slice(0, 2)) await r.getByRole('button', { name: 'Acknowledge', exact: true }).first().click()
+    await framesDrawn(page, 10)
+    await page.waitForTimeout(900)
+    const pressed = await places()
+    await shot(page, at(page, 'org-threads').first(), `stay-${way}-pressed`)
+    await page.mouse.move(4, 4)
+    await page.clock.fastForward(310_000)
+    await page.waitForTimeout(1_500)
+    await framesDrawn(page, 10)
+    const past = await places()
+    await shot(page, at(page, 'org-threads').first(), `stay-${way}-past`)
+    console.log('PLACES', way, JSON.stringify({ was, pressed, past }))
+    if (way === 'conversation') {
+      expect(await Promise.all(rows.slice(0, 2).map((r) => r.evaluate((el) => el.classList.contains('is-line'))))).toEqual([false, false])
+      for (const [a, b] of [[was, pressed], [was, past]] as const) a.forEach((v, i) => { expect(Math.abs(v[0]! - b[i]![0]!), `row ${i} stands still: ${JSON.stringify({ was, pressed, past })}`).toBeLessThan(2) })
+      await at(page, 'org-threads-view-list').click()
+      await at(page, 'org-threads-view-time').click()
+      await expect(rows[0]!).toHaveClass(/is-line/)
+    }
   }
 })
 

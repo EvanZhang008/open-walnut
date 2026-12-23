@@ -34,6 +34,7 @@ import { ThreadDecisionOnly, decidesAs, decisionOf } from './ThreadDecisionOnly'
 import { boxGreyed, cardGreyed } from './ack-stay';
 import { useAckStaysOf } from './ack-stay-store';
 import { BoxAloneContext } from './stay-label';
+import { releasedAt, releasedBoxAt } from './ack-stay-release';
 import { AckStayDrawnContext } from './useAckStay';
 import { replyFromBox, type BoxReplyTo } from './thread-box-reply';
 import { firstWords } from './card-field-target';
@@ -64,7 +65,8 @@ const hadIn = (r: DOMRect, view: { top: number; bottom: number }): boolean =>
   || Math.min(r.bottom, view.bottom) - Math.max(r.top, view.top) >= Math.min(r.height, view.bottom - view.top) / 2;
 
 interface ItemProps {
-  c: Conversation; open: boolean; onOpen: (id: string, open: boolean) => void;
+  /** `kept`: read since it was drawn whole, so it stays whole, greyed (useKept). */
+  c: Conversation; open: boolean; kept: boolean; onOpen: (id: string, open: boolean) => void;
   owner: Task | undefined; shared: ReadonlySet<string>; state: OrgThreadsState; onFollowUp: OnFollowUp | undefined;
   tasks: readonly Task[]; now: number; toCard: (t: OrgThread) => void;
   /** Words of his went from this conversation. */
@@ -84,7 +86,7 @@ function ReadLine({ c, onOpen, now }: Pick<ItemProps, 'c' | 'onOpen' | 'now'>) {
   );
 }
 
-function OpenItem({ c, onOpen, owner, shared, state, onFollowUp: send, tasks, now, toCard, onWrote, greyed }: ItemProps & { greyed: boolean }) {
+function OpenItem({ c, onOpen, owner, shared, state, onFollowUp: send, tasks, now, toCard, onWrote, kept, greyed }: ItemProps & { greyed: boolean }) {
   const { t } = c;
   const b = c.b!;
   const leave = useLeaveCard(state, t.id);
@@ -97,8 +99,8 @@ function OpenItem({ c, onOpen, owner, shared, state, onFollowUp: send, tasks, no
   return (<>
     <div className="thread-time-head">
       {!c.read && !c.his && !greyed && <i className="task-unread-dot" aria-hidden="true" title="Not read yet" data-testid="thread-time-unread" />}
-      {c.read && <DisclosureButton expanded className="thread-time-fold" data-testid="thread-time-fold" aria-label="Show less" title="Show less" onClick={() => onOpen(c.id, false)} />}
-      <button type="button" className="thread-time-name" data-testid="thread-time-card" title="Go to its card in the list" onClick={() => toCard(t)}>{t.title}</button>
+      {c.read && !kept && <DisclosureButton expanded className="thread-time-fold" data-testid="thread-time-fold" aria-label="Show less" title="Show less" onClick={() => onOpen(c.id, false)} />}
+      <span className="thread-time-name"><button type="button" className="btn btn-link btn-link-title" data-testid="thread-time-card" title="Go to its card in the list" onClick={() => toCard(t)}>{t.title}</button></span>
       <span className="thread-time-when" title={fullTime(c.at)}>{timeAgo(c.at, { now })}</span>
     </div>
     {decision
@@ -116,20 +118,38 @@ const Item = memo(function Item(p: ItemProps & { whole: (t: OrgThread) => ReactN
   const greyed = useAckStaysOf((m) => !!c.b && (cardGreyed(m, c.t.id) || boxGreyed(m, c.t.id, c.b.ack?.id, c.b.ack?.at)));
   // A thread of a task below is its one card, as in the List.
   if (!c.b) return <>{p.whole(c.t)}</>;
-  const line = c.read && !open;
+  const line = c.read && !open && !p.kept;
   return (
-    <li className={`thread-time-item${c.read ? ' is-read' : ''}${line ? ' is-line' : greyed ? ' is-greyed' : ''}`} data-testid="thread-time-item" data-thread-id={c.t.id} data-group={c.id} data-kind={c.b.kind}>
+    <li className={`thread-time-item${c.read ? ' is-read' : ''}${line ? ' is-line' : greyed || p.kept ? ' is-greyed' : ''}`} data-testid="thread-time-item" data-thread-id={c.t.id} data-group={c.id} data-kind={c.b.kind}>
       {line ? <ReadLine c={c} onOpen={p.onOpen} now={p.now} /> : <BoxAloneContext.Provider value={true}><AckStayDrawnContext.Provider value={null}><OpenItem {...p} greyed={greyed} /></AckStayDrawnContext.Provider></BoxAloneContext.Provider>}
     </li>
   );
 });
+
+/**
+ * What was drawn whole (`whole`) stays whole while he is here, whoever read it and however long ago (a
+ * card's own rule: drawn-open.ts): folded under his eyes it moved what he reads. It is a line at his
+ * Clear all, or the next time he comes. Says whether `c` is one such, read since.
+ */
+function useKept(whole: RefObject<Set<string>>): (c: Conversation) => boolean {
+  // The end of the stay as last set: a release before it is his Clear all, never the timer's.
+  const ends = useAckStaysOf((m) => m.deadline);
+  const until = useRef(0);
+  if (ends !== null) until.current = ends;
+  return (c) => {
+    if (!c.read || !whole.current.has(c.id)) return false;
+    const letGo = releasedAt([c.t.id]) !== null || (!!c.b?.ack && releasedBoxAt(c.t.id, c.b.ack.id) !== null);
+    if (letGo && Date.now() < until.current - 1_000) whole.current.delete(c.id);
+    return whole.current.has(c.id);
+  };
+}
 
 export interface TimeListHandle { /** Brings a thread's newest conversation for him into view; false: it has none here. */ show: (threadId: string) => boolean }
 
 /** What the model asks of a card here. */
 const factsOf = (a: Parameters<typeof decisionOf>[1], everyAck: boolean): CardFacts => ({ everyAck, decision: (t) => { const d = decisionOf(t, a); return { stored: d.stored, decides: decidesAs(d.kind) }; } });
 
-export function ConversationList({ threads, root, handle, ...item }: Omit<ItemProps, 'c' | 'open' | 'onOpen' | 'onWrote'> & {
+export function ConversationList({ threads, root, handle, ...item }: Omit<ItemProps, 'c' | 'open' | 'kept' | 'onOpen' | 'onWrote'> & {
   threads: readonly OrgThread[]; root: RefObject<HTMLElement | null>; handle: Ref<TimeListHandle>; whole: (t: OrgThread) => ReactNode;
 }) {
   const { shared, now, owner } = item;
@@ -167,10 +187,13 @@ export function ConversationList({ threads, root, handle, ...item }: Omit<ItemPr
     const news = before ? list.filter((c) => !c.read && !c.his && before.get(c.id) !== false).map((c) => c.id) : [];
     if (news.length) setUnseen((s) => new Set([...s, ...news]));
   }, [list]);
+  const whole = useRef(new Set<string>());
+  const kept = useKept(whole);
   const itemOf = (id: string) => listRef.current?.querySelector<HTMLElement>(`${ITEM}[data-group="${CSS.escape(id)}"]`) ?? null;
 
   useLayoutEffect(() => {
     was.current = place;
+    for (const c of drawn) if (!c.read) whole.current.add(c.id);
     if (!sent.current.length) return;
     // His own words, just sent: in sight (the list's keeper holds what is above them). Words a card's stay kept back come later: he reads on.
     const fresh = place.shown.find((id, i) => id && !sent.current[i]!.id && Date.now() - sent.current[i]!.at < JUST_SENT);
@@ -182,6 +205,7 @@ export function ConversationList({ threads, root, handle, ...item }: Omit<ItemPr
   const shown = useContext(RouteShownSignalContext);
   useEffect(() => shown?.watch((on) => {
     if (on) return;
+    whole.current.clear();
     setOpened(new Set());
     // Left at the top: by the time again when he is back.
     if (listTopOf(root.current).atTop) { was.current = null; setUnseen(new Set()); }
@@ -211,6 +235,7 @@ export function ConversationList({ threads, root, handle, ...item }: Omit<ItemPr
   // The dot pressed: every conversation by its time again, from the top.
   const toTop = () => {
     was.current = null;
+    whole.current.clear();
     sent.current = [];
     setUnseen(new Set());
     setTurn((n) => n + 1);
@@ -247,7 +272,7 @@ export function ConversationList({ threads, root, handle, ...item }: Omit<ItemPr
   return (<>
     {unseen.size > 0 && <div className="thread-feed-layer" data-feed-layer=""><TopDot root={root} id={[...unseen][0]!} onGo={toTop} /></div>}
     <ul ref={listRef} className="org-thread-list thread-time-list" data-testid="thread-time-list">
-      {drawn.map((c) => <Item key={c.id} c={c} open={opened.has(c.id)} onOpen={onOpen} onWrote={onWrote} {...item} />)}
+      {drawn.map((c) => <Item key={c.id} c={c} open={opened.has(c.id)} kept={!opened.has(c.id) && kept(c)} onOpen={onOpen} onWrote={onWrote} {...item} />)}
     </ul>
     {more && <p className="thread-time-end" aria-hidden="true">Loading earlier</p>}
   </>);

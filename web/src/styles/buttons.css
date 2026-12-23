@@ -258,6 +258,20 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+/* A title that goes somewhere (.btn-link.btn-link-title: a conversation's name in the Threads list's Time
+   view goes to its card): the heading's own words, colour, size and weight, wrapping whole, underlined
+   on hover alone, since every row of the list has one. */
+.btn-link.btn-link-title,
+.btn-link.btn-link-title:hover:not(:disabled):not([aria-disabled='true']) {
+  max-width: 100%;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+  text-underline-offset: 2px;
+}
 /* A quiet link (.btn-link.btn-link-quiet): a link that sits among quiet words and must not stand out
    from them, a light chat card's title and its Latest reply (chat-thread-card-light.tsx). It rests at
    the quiet key's grey (--fg-secondary, never the off grey: standard.md, the off key), one colour for
