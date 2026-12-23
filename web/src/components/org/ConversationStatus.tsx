@@ -14,6 +14,7 @@ import { useAckStaysOf } from './ack-stay-store';
 import type { ThreadBadge } from './thread-badge';
 import { boxesOfCard, type CardBoxes } from './thread-card-boxes-model';
 import { everyBoxAck } from './thread-card-ack';
+import { showsAcknowledge } from './thread-card-actions';
 import { cardView } from '@open-walnut/thread-view';
 import { headTldrOf, heldTldrOf, type CardDrawn, type HeldTldr } from './thread-tldr';
 import '@/styles/thread-card-boxes.css';
@@ -87,7 +88,7 @@ export function useNamedStatus(t: OrgThread | undefined, shared: ReadonlySet<str
     const made = boxesOfCard(t, cardView(t, shared, { reply: true }), shared, t.state === 'needs' && !t.closed, now);
     return every ? everyBoxAck(made) : made;
   }, [below, every, t, shared, now]);
-  return useHeadStatus(t, boxes, !t?.closed);
+  return useHeadStatus(t, boxes, !!t && !t.closed && showsAcknowledge(t));
 }
 
 /**

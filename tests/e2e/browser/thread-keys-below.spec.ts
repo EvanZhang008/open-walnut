@@ -335,6 +335,16 @@ test('he types in one card, then presses in the one above it: the message under 
   await replyKey(under).click()
   await expect(replyField(under)).toBeFocused()
   for (let i = 0; i < 12; i++) { expect(await y(under), `${i * 100} ms after his press`).toBe(was); await page.waitForTimeout(100) }
+
+  // By the keyboard, his pointer away from the list: the card he tabs through stays when the one above it grows.
+  await cardField(lower).focus()
+  await page.keyboard.type(' more')
+  await page.mouse.move(2, 2)
+  const field = await y(cardField(lower))
+  await page.keyboard.press('Tab')
+  await expect(lower.locator(':focus')).toHaveCount(1)
+  await upper.evaluate((el) => { el.style.paddingBottom = '120px' })
+  for (let i = 0; i < 6; i++) { await page.waitForTimeout(100); expect(Math.abs(await y(cardField(lower)) - field), `${i * 100} ms after the card above grew`).toBeLessThanOrEqual(1) }
 })
 
 for (const width of WIDTHS) {

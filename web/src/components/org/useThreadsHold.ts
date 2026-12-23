@@ -270,10 +270,16 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
     },
     onPointerLeave: (e) => { pointer.current = null; over.current = null; hit.current = null; hold.onPointerLeave(e); repick(); },
     onFocus: (e) => { if (!focusReads(e.target instanceof Element ? e.target : null)) return; hold.onFocus(); repick(); },
-    // The focus went to a part of the list that says nothing of where he reads (a key he clicked): the card
-    // he typed in is let go for the one under his hand, or what grew under his press moved that one
-    // (2026-12-23: he typed in one card, pressed Reply in the card above it, and it went up by the field's height).
-    onBlur: (e) => { hold.onBlur(e); if (!(e.relatedTarget instanceof Element && e.currentTarget.contains(e.relatedTarget) && focusReads(e.relatedTarget))) repick(); },
+    // The focus went to a key of the list he clicked, which says nothing of where he reads: the card he
+    // typed in is let go for the one under his pointer, or what grew under his press moved that one
+    // (2026-12-23: he typed in one card, pressed Reply in the card above it, and it went up by the field's
+    // height). By the keyboard, with no pointer in the list, the hold stays: a key he tabs to is no
+    // :focus-visible yet as this comes, and onFocus picks its card next.
+    onBlur: (e) => {
+      hold.onBlur(e);
+      const to = e.relatedTarget instanceof Element && e.currentTarget.contains(e.relatedTarget) ? e.relatedTarget : null;
+      if (!to || (pointer.current && !focusReads(to))) repick();
+    },
   };
   return { ...held, rest: flat ?? null, feed: stable ? feed : null, sections, handlers, reading: hold.holding };
 }

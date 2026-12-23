@@ -129,12 +129,13 @@ export function cardBoxStatus(c: ThreadConversations, boxes: Pick<CardBoxes, 'de
  * served status goes by acts per reply, the keys by the old read marks, and the two differ on a thread
  * closed over words he never opened, on a reply a newer one replaced and on a note filed under no
  * request: the head asked him to read with nothing to press, or said Done over a message with its key.
- * A decision and a snooze stand. Pure.
+ * A decision, and a snooze of the whole thread, stand. Pure.
  */
 export function cardHeadStatus(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open' | 'earlier'>, { closed, cardKey }: { closed: boolean; cardKey: boolean }): HeadStatus {
   const says = (earlier: boolean) => (b: CardBoxes['open'][number]) => cardBoxStatus(c, boxes, b, { earlier, below: true })?.status;
   const said = new Set([...(boxes.decision ? [boxes.decision] : []), ...boxes.open].map(says(false)).concat(boxes.earlier.map(says(true))));
-  if (said.has('read')) return c.status === 'wip' || c.status === 'done' ? 'read' : c.status;
+  // The thread put aside whole waits; one snoozed message of it is less urgent than one to read.
+  if (said.has('read')) return c.status === 'decide' || (c.status === 'wait' && !!c.of?.snoozed) ? c.status : 'read';
   if (c.status !== 'read' || cardKey) return c.status;
   return !closed ? 'wip' : said.has('wait') ? 'wait' : 'done';
 }

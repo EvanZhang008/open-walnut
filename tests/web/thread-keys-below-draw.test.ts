@@ -147,7 +147,9 @@ const headAgrees = () => {
   const head = headWord()
   const asks = boxes().some((b) => statusOf(b) === 'read') || (head === 'Need you to read' && !!host.querySelector('[data-testid="org-thread-ack"]'))
   expect(head, host.innerHTML).toBeTruthy()
-  if (head === 'Need you to decide' || head === 'Wait') return
+  if (head === 'Need you to decide') return
+  // Put aside whole, it waits whatever its messages say; one snoozed message never hides one to read.
+  if (head === 'Wait' && host.querySelector('[data-snoozed="true"]')) return
   expect(head === 'Need you to read', `head "${head}" over [${boxes().map(statusOf).join(', ')}]`).toBe(asks)
 }
 const openEarlier = async () => {
