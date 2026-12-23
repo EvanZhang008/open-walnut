@@ -129,19 +129,19 @@ describe('a card is judged against the decision as the report asks it', () => {
 const WAYS: Record<string, () => { before: ThreadsFile; after: ThreadsFile; id: string }> = {
   'thread_create into needs (openThread)': () => {
     const before = emptyThreads(TASK)
-    const r = openThread(before, { title: 'Squash bed', text: 'The squash of row 4 are ready to go out.', from: 'node', state: 'needs', reply: ASK, options: BEDS.map((label) => ({ label })), ...KIND }, OWN, T(5))
+    const r = openThread(before, { title: 'Squash bed', text: 'The squash of row 4 are ready to go out.', from: 'node', state: 'needs', reply: ASK, options: BEDS.map((label) => ({ label, detail: `I plant them in the ${label.toLowerCase()} today` })), ...KIND }, OWN, T(5))
     return { before, after: r.file, id: r.thread.id }
   },
   'thread_update into needs (updateThread)': () => {
     const before = fileMessage(emptyThreads(TASK), { text: 'How are the squash doing?', via: 'chat', at: T(1) }).file
     const id = before.threads[0].id
-    return { before, after: updateThread(before, id, { state: 'needs', reply: ASK, options: BEDS.map((label) => ({ label })), ...KIND }, OWN, T(5)).file, id }
+    return { before, after: updateThread(before, id, { state: 'needs', reply: ASK, options: BEDS.map((label) => ({ label, detail: `I plant them in the ${label.toLowerCase()} today` })), ...KIND }, OWN, T(5)).file, id }
   },
   'a reopen into needs (updateThread reopen)': () => {
     const asked = fileMessage(emptyThreads(TASK), { text: 'How are the squash doing?', via: 'chat', at: T(1) }).file
     const id = asked.threads[0].id
     const before = { ...asked, threads: asked.threads.map((t) => ({ ...t, closed: { how: 'dropped' as const, at: T(2), by: OWN } })) }
-    return { before, after: updateThread(before, id, { reopen: true, state: 'needs', reply: ASK, options: BEDS.map((label) => ({ label })), ...KIND }, OWN, T(5)).file, id }
+    return { before, after: updateThread(before, id, { reopen: true, state: 'needs', reply: ASK, options: BEDS.map((label) => ({ label, detail: `I plant them in the ${label.toLowerCase()} today` })), ...KIND }, OWN, T(5)).file, id }
   },
 }
 
