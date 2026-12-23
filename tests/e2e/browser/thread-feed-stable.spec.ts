@@ -233,6 +233,11 @@ async function runCell(page: Page, request: APIRequestContext, surface: 'only' |
     const at = shown ? await page.evaluate(({ b, s }) => { const el = document.querySelector(s); const v = document.querySelector<HTMLElement>(b)!; const r = el?.getBoundingClientRect(); const vr = v.getBoundingClientRect(); return { inView: !!r && r.top >= vr.top - 1 && r.top < vr.bottom, scrollTop: v.scrollTop } }, { b: box, s: sel(box, shown) }) : null
     cell.exempt = 'shows-at-top'
     if (!at?.inView || at.scrollTop > 1 || cell.held) cell.note = `error: the new card is not drawn in view at the very top (${JSON.stringify(at)}${cell.held ? ', a dot holds it' : ''})`
+  } else if (ch.enters && pos === 'top' && presence !== 'focus') {
+    // The same rule for a card entering anywhere in the list: drawn at once, no dot (what it pushed is the rule's).
+    const drawn = run.shown ? await page.locator(sel(box, run.shown)).count() : 0
+    cell.exempt = 'shows-at-top'
+    if (drawn !== 1 || cell.held) cell.note = `error: the entering card is not drawn at once at the very top (drawn ${drawn}${cell.held ? ', a dot holds it' : ''})`
   }
   cell.judged = STABLE && !cell.exempt
   if (run.note) cell.changedBy = run.note()

@@ -19,6 +19,12 @@
  *    and the top dot shows; at the very top with the pointer on the second card, the first card
  *    growing as it is written moves nothing (only a card entering or placed again above is let in),
  *    and a new card is then drawn at the top;
+ *  - the one rule again: at the very top, typing in no field, EVERY entering card is drawn at once, a
+ *    second Needs you card under its group's head too (no dot); so the cases where a card waits
+ *    (R1, R5, the move from another screen) have him scrolled down or typing in a card's field;
+ *  - leaving a field: the list takes its true order only once the press that left the field has
+ *    ended, never between his press and his click, not while he presses in the card he wrote in,
+ *    and not on his return to the window while he types;
  *  - R5: his return to the window lands what waits;
  *  - two cards waiting in two sections (the snoozed list and the in-progress list): two dots;
  *  - a waiting card closed from another screen before it lands: its dot goes, nothing moves;
@@ -132,6 +138,16 @@ async function toOpenEnd(page: Page, box: string): Promise<void> {
   })
   await page.waitForTimeout(300)
 }
+/** He types in the reply field of card `id`, the caret left in it: nothing is drawn at once then, wherever the list stands. */
+async function typeIn(page: Page, box: string, id: string, words: string) {
+  const field = page.locator(`${sel(box, id)} [data-testid="reply-composer"] textarea`).first()
+  await field.click()
+  await page.keyboard.type(words)
+  await expect(field).toBeFocused()
+  await page.mouse.move(5, 5)
+  await settled(page, box)
+  return field
+}
 async function still(page: Page, box: string, name: string): Promise<void> {
   if (!STILLS) return
   fs.mkdirSync(STILLS, { recursive: true })
@@ -171,6 +187,8 @@ test('R1, the review\'s list: a new card waits behind one dot at its place, the 
   // The end of his open cards mid-view: the in-progress list starts in view, with its cards below.
   await toOpenEnd(page, box)
   await page.mouse.move(5, 5)
+  // He scrolled down to it: at the very top of a list an entering card is drawn at once (the R3 cases).
+  expect(await page.locator(box).evaluate((el) => el.scrollTop)).toBeGreaterThan(1)
   const open = await cardIds(page, `${box} [data-show="open"] > [data-testid="org-thread"]`)
   const inProgress = await cardIds(page, `${box} [data-show="hidden"] > [data-testid="org-thread"]`)
   expect(open).toHaveLength(3)
@@ -284,7 +302,10 @@ test('R5, two sections, a close elsewhere, a jump: what waits lands on his retur
   if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click()
   await expect(page.locator(`${box} [data-testid="org-thread-list-snoozed"]`)).toBeVisible()
   await settled(page, box)
-  await page.mouse.move(5, 5)
+  // He types in the other open card's field (the list stands at its very top in this tall window:
+  // typing in no field, both cards would be drawn at once).
+  const openNow = await cardIds(page, `${box} [data-show="open"] > [data-testid="org-thread"]`)
+  await typeIn(page, box, openNow.find((id) => id !== a)!, 'Check the stakes after the wind')
   // Two sections: an open card put aside from another screen (the snoozed list) and a new one in progress.
   await call(request, 'patch', `/api/v1/tasks/${node.task}/threads/${a}`, { snooze: new Date(Date.now() + 5 * 86_400_000).toISOString() })
   const b = await pending(request, node)
@@ -362,10 +383,12 @@ test('his own move: a card he pressed Unsnooze on lands at once among the cards 
   await settled(page, box)
   await expect(page.locator(`${box} ${HELD_DOT}`)).toHaveCount(0)
   // The same move made from another screen (never this page's write) waits behind its dot: the list
-  // at its top, so that card's place is among the cards he sees.
+  // at its top, so that card's place is among the cards he sees, and he types in a card's field
+  // (typing in none, at the very top, it would be drawn at once as every entering card is).
   await page.mouse.move(5, 5)
   await page.locator(box).evaluate((el) => { el.scrollTop = 0 })
   await settled(page, box)
+  await typeIn(page, box, mine, 'Water it in the morning')
   await call(request, 'patch', `/api/v1/tasks/${node.task}/threads/${theirs}`, { snooze: '' })
   await expect(page.locator(`${box} ${HELD_DOT}[data-ids*="${theirs}"]`)).toHaveCount(1, { timeout: 15_000 })
   expect(await page.locator(`${openCards}[data-thread-id="${theirs}"]`).count()).toBe(0)
@@ -407,6 +430,27 @@ test('R3, at the very top, typing in no field: a new card above what he sees is 
   await expect(page.locator(`${box} ${TOP_DOT}`)).toHaveCount(0)
   await expect(page.locator(`${box} ${HELD_DOT}`)).toHaveCount(0)
   await still(page, box, 'r3-drawn-at-top')
+  // The Needs you group now stands at the top with that card: the next one's place is under the
+  // group's head, among the rows he sees (R1's place). At the very top, typing in no field, it is
+  // drawn at once all the same: first of its group, in view, with no dot at its place or at the top.
+  await page.mouse.move(5, 5)
+  await settled(page, box)
+  expect(await page.locator(box).evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(1)
+  await expect(page.locator(`${box} [data-testid="org-thread-group"][data-group="needs"]`)).toHaveCount(1)
+  const second = await nodeThread(request, lead, 'needs')
+  needsMade.push(second)
+  await expect(page.locator(sel(box, second))).toHaveCount(1, { timeout: 15_000 })
+  await expect(page.locator(`${box} ${HELD_DOT}`)).toHaveCount(0)
+  await expect(page.locator(`${box} ${TOP_DOT}`)).toHaveCount(0)
+  await settled(page, box)
+  expect(await page.locator(box).evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(1)
+  const group = await cardIds(page, `${box} [data-testid="org-thread-group"][data-group="needs"] [data-testid="org-thread"]:not([data-copy])`)
+  expect(group.slice(0, 2)).toEqual([second, fresh])
+  const tops = await topsOf(page, box, [second, fresh])
+  expect(tops[0]!).toBeLessThan(tops[1]!)
+  expect(await inView(page, box)).toContain(second)
+  await expect(page.locator(`${box} ${HELD_DOT}`)).toHaveCount(0)
+  await still(page, box, 'top-second-card-in-group-drawn-at-once')
 })
 
 test('R3, scrolled down: a new card above what he sees moves nothing, the top dot shows, its click goes to the card, the dot goes', async ({ page, request }) => {
@@ -475,6 +519,54 @@ test('R3, at the very top while he types in a card\'s field: a new card above mo
   await expect(field).toBeFocused()
   await expect(field).toHaveValue('Net the upper rows first')
   await still(page, box, 'r3-typing-dot-at-top')
+})
+
+test('leaving a field: the list takes its true order only once the press that left it has ended, never under his pointer, nor on his return while he types', async ({ page, request }) => {
+  for (const id of needsMade.splice(0)) await ackHim(request, lead, id)
+  const box = await openOnly(page, request)
+  await page.locator(box).evaluate((el) => { el.scrollTop = 0 })
+  await settled(page, box)
+  const cards = `${box} [data-testid="org-thread"]:not([data-copy])`
+  const shown = await inView(page, box)
+  expect(shown.length).toBeGreaterThan(2)
+  const [mine, other, late] = shown as [string, string, string]
+  await typeIn(page, box, mine, 'Stake the young trees')
+  const field = page.locator(`${sel(box, mine)} [data-testid="reply-composer"] textarea`).first()
+  expect(await page.locator(box).evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(1)
+  const order = await cardIds(page, cards)
+  // Nothing he sees moves and the order is the one drawn, read every frame for `ms`.
+  const stays = async (ms: number, why: string) => {
+    expect(await worstMove(page, box, [mine, other], ms), why).toBeLessThanOrEqual(TOLERANCE)
+    expect(await cardIds(page, cards), why).toEqual(order)
+  }
+  // A card below gets new content from another screen: the true order puts it first, above his field.
+  const h0 = (await page.locator(sel(box, late)).boundingBox())!.height
+  await call(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${late}`, { reply: longReply(71, 12), state: 'answered' }, lead.sid)
+  await expect.poll(async () => (await page.locator(sel(box, late)).boundingBox())!.height, { timeout: 15_000 }).toBeGreaterThan(h0 + 30)
+  await stays(600, 'while he types nothing is placed again')
+  // His return to the window while the caret is in his field: still nothing.
+  await page.evaluate(() => { window.dispatchEvent(new Event('focus')); document.dispatchEvent(new Event('visibilitychange')) })
+  await stays(800, 'his return while he types places nothing again')
+  await expect(field).toBeFocused()
+  // He presses on the card he wrote in, beside the field: the focus leaves it at the press's start.
+  const edge = async (id: string) => { const r = (await page.locator(sel(box, id)).boundingBox())!; return { x: r.x + 3, y: r.y + Math.min(40, r.height / 2) } }
+  const own = await edge(mine)
+  await page.mouse.move(own.x, own.y, { steps: 3 })
+  await page.mouse.down()
+  await expect(field).not.toBeFocused()
+  await stays(600, 'between his press and its end nothing moves under the pointer')
+  await page.mouse.up()
+  await stays(800, 'a press in the card he was writing in leaves the list as it is')
+  // He presses on another card: nothing moves while the button is down; once it is up the list takes its true order.
+  const next = await edge(other)
+  await page.mouse.move(next.x, next.y, { steps: 3 })
+  await page.mouse.down()
+  await stays(600, 'between his press on another card and its end nothing moves under the pointer')
+  await still(page, box, 'left-field-press-held')
+  await page.mouse.up()
+  await expect.poll(async () => { const now = await cardIds(page, cards); return now.indexOf(late) < now.indexOf(mine) }, { timeout: 10_000 }).toBe(true)
+  await still(page, box, 'left-field-press-ended-true-order')
+  await page.mouse.move(5, 5)
 })
 
 test('R3, at the very top with the pointer on the second card: the first card growing as it is written moves nothing; a new card is then drawn at the top', async ({ page, request }) => {

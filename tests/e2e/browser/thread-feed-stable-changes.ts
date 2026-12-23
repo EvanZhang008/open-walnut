@@ -35,6 +35,13 @@ export interface Change {
    * the cell is judged as every other: nothing moves.
    */
   entersAbove?: true
+  /**
+   * It brings a card into the list (wherever its place is). At the very top, typing in no field, EVERY
+   * entering card is drawn at once and nothing waits behind a dot (useFeedHold.ts waitingIn, the same
+   * rule): that cell checks the card is drawn and no dot holds it, and what it pushed is the rule's
+   * (not judged). Scrolled down, or typing, the cell is judged as every other.
+   */
+  enters?: true
   prepare?: (c: FeedCtx) => Promise<void>
   run: (c: FeedCtx, p: Pick, surface: string) => Promise<Run | null>
 }
@@ -144,32 +151,32 @@ let lastSplit = { from: '', message: '' }
 let lastMove = ''
 export const CHANGES: Change[] = [
   {
-    name: 'a new thread arrives', drives: ['opened'], on: ['only', 'pane', 'org'], who: 'any',
-    run: async (c) => { const id = await nodeThread(c.request, c.node, 'needs'); return { done: arrived(c, id), cleanup: () => ackHim(c, id) } },
+    name: 'a new thread arrives', drives: ['opened'], on: ['only', 'pane', 'org'], who: 'any', enters: true,
+    run: async (c) => { const id = await nodeThread(c.request, c.node, 'needs'); return { done: arrived(c, id), shown: id, cleanup: () => ackHim(c, id) } },
   },
   {
     name: 'the end of one list and the start of the next in view, then a new thread arrives', drives: ['opened'], on: ['only', 'pane', 'org'], who: 'any', at: 'boundary',
     run: async (c, _p, surface) => { const id = await nodeThread(c.request, c.node, surface === 'pane' ? 'answered' : 'needs'); return { done: arrived(c, id), cleanup: () => ackHim(c, id) } },
   },
   {
-    name: 'his chat message is filed as a thread of its own', drives: ['filed'], on: ['only', 'pane', 'org'], who: 'any',
-    run: async (c) => { const id = await fileHis(c, `Should the ${STAMP} hedge be cut before the frost?`); return { done: listed(c, id), cleanup: () => ackHim(c, id) } },
+    name: 'his chat message is filed as a thread of its own', drives: ['filed'], on: ['only', 'pane', 'org'], who: 'any', enters: true,
+    run: async (c) => { const id = await fileHis(c, `Should the ${STAMP} hedge be cut before the frost?`); return { done: listed(c, id), shown: id, cleanup: () => ackHim(c, id) } },
   },
   {
-    name: 'a message is split out of a thread into a thread of its own', drives: ['split', 'opened'], on: ['only', 'pane', 'org'], who: 'any',
+    name: 'a message is split out of a thread into a thread of its own', drives: ['split', 'opened'], on: ['only', 'pane', 'org'], who: 'any', enters: true,
     prepare: async (c) => {
       const from = await nodeThread(c.request, c.node, 'answered')
       lastSplit = { from, message: await hisMessageOn(c, from, `And the ${STAMP} compost, turn it this week?`) }
     },
     run: async (c) => {
       const id = await splitOut(c, lastSplit.from, lastSplit.message)
-      return { done: listed(c, id), cleanup: async () => { await ackHim(c, id).catch(() => undefined); await ackHim(c, lastSplit.from).catch(() => undefined) } }
+      return { done: listed(c, id), shown: id, cleanup: async () => { await ackHim(c, id).catch(() => undefined); await ackHim(c, lastSplit.from).catch(() => undefined) } }
     },
   },
   {
-    name: 'a thread arrives from another node (a move)', drives: ['moved', 'opened'], on: ['only', 'pane', 'org'], who: 'any',
+    name: 'a thread arrives from another node (a move)', drives: ['moved', 'opened'], on: ['only', 'pane', 'org'], who: 'any', enters: true,
     prepare: async (c) => { lastMove = await nodeThread(c.request, c.other, 'answered') },
-    run: async (c) => { await moveIn(c, lastMove); return { done: arrived(c, lastMove), cleanup: () => ackHim(c, lastMove) } },
+    run: async (c) => { await moveIn(c, lastMove); return { done: arrived(c, lastMove), shown: lastMove, cleanup: () => ackHim(c, lastMove) } },
   },
   {
     // An agent cannot close a thread he has not written to: the server closes it as his Acknowledge from another screen.
