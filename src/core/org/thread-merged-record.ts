@@ -126,6 +126,30 @@ export function normalizeMergedRecord(x: Partial<OrgThread>, messageCount: numbe
   } as OrgThread;
 }
 
+/**
+ * Where a merged record's thread lives NOW, in the shape of its `mergedInto`: the record's own
+ * target followed through every target that was itself merged on since (A into B, then B into C:
+ * C, under C's title of today), so the link he presses opens the thread that still holds the words
+ * in one step (2026-12-23, a walk on his data: an archived card said "Merged into" a card that was
+ * merged away too, two presses to the live one). When and by whom stay the record's own. `byId`:
+ * the records the read holds; a target on another task (`task`), one the read does not hold, or a
+ * loop ends the walk at the last one found. The record's own `mergedInto` when nothing moved. Pure.
+ */
+export function mergedEnd(t: Pick<OrgThread, 'id' | 'mergedInto'>, byId: ReadonlyMap<string, Pick<OrgThread, 'id' | 'title' | 'closed' | 'mergedInto'>>): ThreadMerged | undefined {
+  const own = t.mergedInto;
+  if (!own || own.task) return own;
+  const seen = new Set([t.id]);
+  let end = own;
+  for (let at = byId.get(own.id); at && !seen.has(at.id); at = byId.get(end.id)) {
+    seen.add(at.id);
+    if (!mergedAway(at)) { end = { ...end, title: at.title }; break; }
+    const next = at.mergedInto!;
+    end = { ...own, id: next.id, title: next.title, ...(next.task ? { task: next.task, ...(next.taskTitle ? { taskTitle: next.taskTitle } : {}) } : {}) };
+    if (next.task) break;
+  }
+  return end.id === own.id && end.title === own.title ? own : end;
+}
+
 /** What happened to a merged thread, in one line for an agent: "merged into th-... "<title>" by <who>, <when>". Pure. */
 export function mergedWords(t: Pick<OrgThread, 'id' | 'mergedInto'>): string {
   const m = t.mergedInto!;

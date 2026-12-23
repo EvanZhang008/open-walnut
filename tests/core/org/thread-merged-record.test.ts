@@ -20,7 +20,7 @@ import {
   type ThreadsFile,
 } from '../../../src/core/org/threads-model.js'
 import { releaseThreadsReader } from '../../helpers/release-threads-reader.js'
-import { mergedAway, mergedRecord, mergedWords, normalizeMergedRecord, validMerged } from '../../../src/core/org/thread-merged-record.js'
+import { mergedAway, mergedEnd, mergedRecord, mergedWords, normalizeMergedRecord, validMerged } from '../../../src/core/org/thread-merged-record.js'
 
 const TASK = 'orchard-merged-record'
 const NODE = `task:${TASK}` as const
@@ -183,5 +183,31 @@ describe('back and forth with the last release', () => {
     expect(rec.messages).toEqual([])
     expect(rec.opener).toBeUndefined()
     expect(rec.movedTo).toBeUndefined()
+  })
+})
+
+describe('a merged record links to where its thread lives now (mergedEnd)', () => {
+  const live = (id: string, title: string) => ({ id, title })
+  const gone = (id: string, title: string, into: { id: string; title: string; task?: string }) => ({ id, title, closed: { at: at(5), how: 'dropped' as const, by: 'agent' as const }, mergedInto: { ...into, at: at(5), by: 'agent' as const } })
+  const map = (...ts: Array<{ id: string }>) => new Map(ts.map((t) => [t.id, t] as const)) as never
+
+  it('follows every merge since to the thread still there, under its title of today', () => {
+    const a = gone('th-a', 'Fence', { id: 'th-b', title: 'Gate' })
+    const b = gone('th-b', 'Gate', { id: 'th-c', title: 'Hedge' })
+    const c = live('th-c', 'Hedge and gate')
+    expect(mergedEnd(a, map(a, b, c))).toEqual({ id: 'th-c', title: 'Hedge and gate', at: at(5), by: 'agent' })
+    // One step: the record's own target, with the title it has now.
+    expect(mergedEnd(b, map(a, b, c))).toEqual({ id: 'th-c', title: 'Hedge and gate', at: at(5), by: 'agent' })
+  })
+
+  it('stops at the last record the read holds, at another task, and at a loop', () => {
+    const a = gone('th-a', 'Fence', { id: 'th-b', title: 'Gate' })
+    const b = gone('th-b', 'Gate', { id: 'th-c', title: 'Hedge' })
+    expect(mergedEnd(a, map(a, b))!.id).toBe('th-c')
+    expect(mergedEnd(a, map(a))).toBe(a.mergedInto)
+    const away = gone('th-b', 'Gate', { id: 'th-z', title: 'Shed', task: 'orchard-two' })
+    expect(mergedEnd(a, map(a, away))).toMatchObject({ id: 'th-z', title: 'Shed', task: 'orchard-two' })
+    const loop = gone('th-b', 'Gate', { id: 'th-a', title: 'Fence' })
+    expect(mergedEnd(a, map(a, loop))!.id).toBe('th-a')
   })
 })

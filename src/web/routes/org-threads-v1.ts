@@ -71,7 +71,7 @@ import { resolveThreadCaller, type ThreadCaller } from '../../core/org/thread-ca
 import { heldAsChat } from '../../core/org/thread-agent-files-switch.js'
 import { movedAway, replyUnread, ThreadError, THREAD_ID_RE, THREAD_MESSAGE_ID_RE, sortedThreads, type OpenThreadInput, type OrgThread, type ThreadPatch, type ThreadSource, type ThreadState, type ThreadWriter } from '../../core/org/threads-model.js'
 import { boxRefOf } from '../../core/org/box-ref.js'
-import { mergedAway, mergedWords } from '../../core/org/thread-merged-record.js'
+import { mergedAway, mergedEnd, mergedWords } from '../../core/org/thread-merged-record.js'
 import { isLineThreadId, lineThreads } from '../../core/org/line-threads.js'
 import { fileThreadMessage, mergeThread, nodeView, openNodeThread, patchThread, readThreads, threadHolder, type AckSkipped, splitThread } from '../../core/org/threads-store.js'
 import { keepWent, lastWentFor, wentWordsFor, wordlessRecord, type WentWords } from '../../core/org/thread-went-words.js'
@@ -456,9 +456,11 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   // a read that draws no threads below (closed only, ask only) leaves those records alone.
   const belowRead = poppedRead ? { rows: below, listed: (t: unknown) => listedSet!.has(t), owners: poppedRead.owners } : undefined
   const entries = feed ? await readEntries(task.id, now, { below: belowRead }) : null
+  // A merged record's link goes to where its thread lives now, through every merge since (thread-merged-record.ts mergedEnd).
+  const byId = new Map([...all, ...below].map((t) => [t.id, t] as const))
   const fieldsOf = (t: OrgThread, isBelow = false) => {
     // `changedAt`: when its content last changed for him (thread-view.ts changedForHimAt), the key every list orders by, newest first. Additive.
-    const fields = { ...(groupOf ? groupOf(t, listedSet!.has(t), shared) : {}), changedAt: changedForHimAt(t) }
+    const fields = { ...(groupOf ? groupOf(t, listedSet!.has(t), shared) : {}), changedAt: changedForHimAt(t), ...(t.mergedInto ? { mergedInto: mergedEnd(t, byId) } : {}) }
     // The lists' records (enteredOn) stay on the server. Off: a stamp stored while it was on is not sent either.
     const kept = 'enteredOn' in t ? { enteredOn: undefined } : {}
     if (!entries) return 'entered' in t ? { ...fields, ...kept, entered: undefined } : { ...fields, ...kept }
