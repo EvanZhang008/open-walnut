@@ -2,6 +2,7 @@
 import { ROUTER_OWNER_NOTE } from './decision-rules.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { WALNUT_HOME } from '../../constants.js';
+import { log } from '../../logging/index.js';
 import type { CronJob } from '../cron/types.js';
 import type { ExecutorDefinition, ExecutorRunResult } from '../routines/types.js';
 import { parseTemplateRun, registerTriggerTemplate, templateRun } from '../routines/trigger-templates.js';
@@ -12,7 +13,7 @@ import type { SessionRecord, Task } from '../types.js';
 import { activeRouter, allAreaItems, readRouterAreas, taskArea, type RouterArea, type RouterAreasFile } from './areas.js';
 import { isRouterAreaSession } from './session-policy.js';
 import { routerAreaId, routerKey } from './store.js';
-import { retryOwed, type RouterRoute, type RouterSource } from './types.js';
+import type { RouterRoute, RouterSource } from './types.js';
 import { ROUTER_RUNTIME_SOURCE, takeRouterWakeGrant } from './delivery-scope.js';
 import { currentRouterSources } from './source-registry.js';
 import { queuedEventRow, wakeKey } from '../sessions/event-rows.js';
@@ -23,8 +24,6 @@ export const ROUTER_WAKE_EXECUTOR = 'router';
 export const ROUTER_WAKE_INPUT = 'Confirmed incoming items await this area router.';
 // Stored verbatim in every router's wake job, whose executor refuses any other text: never reword it.
 export const ROUTER_WAKE_INSTRUCTIONS = 'Read each listed item with router_context and record its route with router_route.';
-/** Rides each wake message beside the fixed instructions: a refused delivery is listed for its one retry. */
-export const ROUTER_WAKE_RETRY_NOTE = 'An item whose route shows failed (its delivery was refused) is routed once more: router_route with retry: true and its brief.';
 /**
  * Rides each wake message: a router session started by an older build still holds its old prompt,
  * which told it to create tasks (2026-11-14: the router is the triage and creates none).
@@ -61,8 +60,10 @@ export interface RouterWakeDeps {
   currentSources?(sources: readonly RouterSource[]): Promise<RouterSource[]>;
   /** Moves the area's unsettled open arrivals to their mail's current copy (account-intake.ts); absent = none. */
   followOpen?(areaId: string): Promise<number>;
-  /** After a wake listed these items: the refused deliveries among them have had their one retry offered. */
-  offerRetries?(areaId: string, sources: readonly RouterSource[]): Promise<void>;
+  /** Sends again, or hands to a lead, every hand-off with no outcome (redeliver.ts), in the background; absent = none. */
+  redeliver?(areaId: string): Promise<void>;
+  /** Counts how long these items have waited for a decision and tells Main about the late ones (redeliver.ts); absent = none. */
+  noteUndecided?(areaId: string, pending: readonly RouterSource[]): Promise<void>;
   /** The hourly missed-arrival check (reconcile.ts), started in the background; absent = none. */
   reconcile?(areaId: string): Promise<void>;
   /** The id of the router's wake still waiting in its queue under `key` (event-rows.ts queuedEventRow); absent = none. */
@@ -126,11 +127,13 @@ function defaultDeps(): RouterWakeDeps {
       const { routeNamedOwners } = await import('./run-owner-pass.js');
       return await routeNamedOwners(areaId, routerTaskId, sources);
     },
-    async offerRetries(areaId, sources) {
-      const { routerStore } = await import('./runtime.js');
-      const store = routerStore(areaId);
-      const routes = await store.getSources(sources);
-      await store.offerRetry([...new Set([...routes.values()].filter((route) => retryOwed(route)).map((route) => route.key))]);
+    async redeliver(areaId) {
+      const { redeliverOwed } = await import('./redeliver.js');
+      await redeliverOwed(areaId);
+    },
+    async noteUndecided(areaId, pending) {
+      const { noteUndecided } = await import('./redeliver.js');
+      await noteUndecided(areaId, pending);
     },
   };
 }
@@ -166,10 +169,7 @@ export async function routerWakeGate(areaId: string, deps: RouterWakeDeps, targe
   return { ready: true, area, task, file };
 }
 
-// A refused delivery is handed back to its router once (types.ts); an uncertain one (unknown) never is.
-export { retryOwed };
-
-/** This area's confirmed items still current in the cache with no ledger row, or a refused delivery owed its one retry, in file order; unknown rows are not pending. */
+/** This area's confirmed items still current in the cache with no ledger row, in file order. A decided one is never handed back: Walnut itself sends what did not arrive (redeliver.ts). */
 export async function pendingSources(file: RouterAreasFile, area: RouterArea, deps: Pick<RouterWakeDeps, 'routesFor' | 'currentSources'>,
   opts: { first?: boolean } = {}): Promise<RouterSource[]> {
   const allowed = new Set(area.sources.map((source) => JSON.stringify([source.kind, source.account])));
@@ -181,10 +181,7 @@ export async function pendingSources(file: RouterAreasFile, area: RouterArea, de
   for (let at = 0; at < mine.length; at += LOOKUP_BATCH) {
     const batch = mine.slice(at, at + LOOKUP_BATCH).map((item) => ({ ...item.source }));
     const routes = await deps.routesFor(area.id, batch);
-    const ledgerless = batch.filter((source) => {
-      const route = routes.get(routerKey(source));
-      return !route || retryOwed(route);
-    });
+    const ledgerless = batch.filter((source) => !routes.has(routerKey(source)));
     // A confirmed snapshot a later delivery replaced never gets a ledger row, so it must not wake forever.
     const open = ledgerless.length ? await (deps.currentSources ? deps.currentSources(ledgerless) : currentRouterSources(ledgerless)) : [];
     for (const source of open) {
@@ -220,7 +217,7 @@ export function wakeWindow<T>(pending: readonly T[], cursor: number, size = ROUT
 
 export function routerWakeMessage(areaId: string, items: readonly RouterSource[], more: number): string {
   return JSON.stringify({
-    instructions: ROUTER_WAKE_INSTRUCTIONS, owners: ROUTER_WAKE_OWNER_NOTE, retry: ROUTER_WAKE_RETRY_NOTE, areaId,
+    instructions: ROUTER_WAKE_INSTRUCTIONS, owners: ROUTER_WAKE_OWNER_NOTE, areaId,
     items: items.map((source) => ({ ...source })), more,
   });
 }
@@ -249,10 +246,14 @@ export async function checkRouterPending(params: Record<string, string>, deps: R
   await deps.followOpen?.(areaId).catch(() => 0);
   // Never awaited: a slow source must not hold this check; what it enters wakes the router itself.
   void deps.reconcile?.(areaId).catch(() => undefined);
+  // Before the gate: a decision it made reaches its owner also while it cannot run (a paused router's
+  // trigger is off, so what it still owes goes once it is resumed).
+  void deps.redeliver?.(areaId).catch((error: unknown) => log.web.warn('router: hand-offs with no outcome were not looked at', { areaId, error: String(error) }));
   const gate = await routerWakeGate(areaId, deps);
   if (!gate.ready) return { fire: false };
   // No items: the daemon's seen set never swallows a source whose routing is unfinished.
-  const pending = await pendingSources(gate.file, gate.area, deps, { first: true });
+  const pending = await pendingSources(gate.file, gate.area, deps);
+  void deps.noteUndecided?.(areaId, pending).catch((error: unknown) => log.web.warn('router: undecided items were not counted', { areaId, error: String(error) }));
   return pending.length > 0 ? { fire: true, input: ROUTER_WAKE_INPUT } : { fire: false };
 }
 
@@ -374,8 +375,6 @@ async function wake(gate: Extract<RouterWakeGate, { ready: true }>, target: stri
   await withRouterWake(sid, () => deps.send(sid, message, messageId, target));
   if (queued) return { status: 'ok', delivered: { sessionId: sid }, summary: 'Its earlier wake is still queued for the router.' };
   cursors.set(fresh.area.id, window.next);
-  // Sent: a refused delivery it listed had its one retry offered, whatever the router does with it.
-  await deps.offerRetries?.(fresh.area.id, window.items).catch(() => undefined);
   return {
     status: 'ok', delivered: { sessionId: sid },
     summary: `${started ? 'Started the router and sent' : 'Sent'} ${window.items.length} pending items to it.${handed}`,
@@ -428,7 +427,6 @@ export function routerWakeRegistered(): boolean {
 
 /** At boot: every configured router's wake matches its task; reads no item content, starts no process. */
 export async function reconcileRouterWakes(opts: { attempts?: number; gapMs?: number; isLive?: () => boolean } = {}): Promise<{ failed: string[] }> {
-  const { log } = await import('../../logging/index.js');
   const { getTask } = await import('../task-manager.js');
   const attempts = opts.attempts ?? 3;
   let todo = (await readRouterAreas(WALNUT_HOME)).routers.map((router) => router.taskId);

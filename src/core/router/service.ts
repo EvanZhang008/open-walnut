@@ -19,7 +19,7 @@ import { routerLetterOpKey } from './letter-receipts.js';
  */
 export { RETRY_FAILED_PREFIX };
 
-export const SEND_REFUSED: readonly string[] = ['task_complete', 'target_complete', 'unknown_target', 'target_archived', 'org_off', 'queue_full', 'throttled', 'area_forbidden', 'cross_area'];
+export const SEND_REFUSED: readonly string[] = ['task_complete', 'target_complete', 'unknown_target', 'target_archived', 'org_off', 'queue_full', 'throttled', 'area_forbidden', 'cross_area', 'delivery_failed'];
 
 export class RouterError extends Error {
   constructor(readonly code: string, message: string, readonly status = 400) { super(message); }
@@ -144,14 +144,24 @@ async function assertRouteTarget(areas: RouterAreasFile, targetId: string, deps:
  * from the Router, never as the person's words. A task with no conversation yet starts with it.
  */
 export async function sendRoute(route: RouterRoute, text: string): Promise<unknown> {
-  const taskId = route.taskId!;
+  return await sendAsRouter({
+    taskId: route.taskId!, messageId: route.messageId, text,
+    title: `Incoming ${route.source.kind} for you: ${route.subject || '(no subject)'}`.slice(0, 200),
+  });
+}
+
+/**
+ * A message from the Router into a task's conversation, starting one when it has none. `messageId`
+ * is taken once (session-message-queue.ts `onceById`, a day long): sent again after a lost answer
+ * (redeliver.ts), it arrives once.
+ */
+export async function sendAsRouter({ taskId, messageId, text, title }: { taskId: string; messageId?: string; text: string; title: string }): Promise<unknown> {
   const [{ performSessionSend, SendError }, { startSessionForTask }] = await Promise.all([
     import('../sessions/session-send-core.js'), import('../sessions/task-start.js'),
   ]);
-  const title = `Incoming ${route.source.kind} for you: ${route.subject || '(no subject)'}`.slice(0, 200);
   try {
     return await performSessionSend({
-      to: taskId, text, title, expectReply: false, messageId: route.messageId,
+      to: taskId, text, title, expectReply: false, messageId, ...(messageId ? { onceById: true as const } : {}),
       callerSid: 'external', source: 'api-agent', callerLabel: 'Router',
     });
   } catch (error) {
@@ -161,10 +171,17 @@ export async function sendRoute(route: RouterRoute, text: string): Promise<unkno
     await reopenFinishedOwner(taskId);
     // Framed here so its first turn reads "from Walnut (Router)" like every later delivery, never as a person's words.
     const { frameAsWalnut } = await import('../sessions/send-frame.js');
-    return await startSessionForTask({
+    const start = await startSessionForTask({
       taskIdPrefix: taskId, message: frameAsWalnut(text, ROUTER_START_SOURCE, 'Router'), source: ROUTER_START_SOURCE,
       expectReply: false, awaitStart: true, callerSid: 'external',
     });
+    // A start whose host never answered comes back as not started, with no error: nobody has the message yet.
+    if (!(start.started || start.starting || start.preparing || start.queued || start.continued)) {
+      throw Object.assign(new Error('Its session was asked to start and never confirmed that it did.'), { code: 'start_unconfirmed' });
+    }
+    // A start keeps no queue row: its id is recorded as taken, so a lost settle never sends it twice.
+    if (messageId) await (await import('../session-message-queue.js')).noteTakenOnce(messageId).catch(() => undefined);
+    return start;
   }
 }
 
@@ -240,7 +257,7 @@ export function routedText(item: RouterItem, route: RouterRoute, brief: string, 
   ].filter((line, index, all) => line !== '' || (all[index - 1] ?? '') !== '').join('\n').trimEnd();
 }
 
-async function announce(route: RouterRoute, deps: RouterDeliveryDeps): Promise<void> {
+export async function announce(route: RouterRoute, deps: RouterDeliveryDeps): Promise<void> {
   const getTask = deps.getTask ?? (await import('../task-manager.js')).getTask;
   const [task, router] = await Promise.all([route.taskId, route.byTaskId].map((id) => id ? getTask(id).catch(() => undefined) : undefined));
   // The same shape routeViews gives, so a live line and a reloaded one read alike.

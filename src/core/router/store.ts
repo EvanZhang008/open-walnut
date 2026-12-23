@@ -15,8 +15,8 @@
  *   so a retry, or another process, names the same message and the queue can drop a repeat, while
  *   the same source key routed in two Areas never collides in the queue.
  *   `not_routed` carries none.
- * - Nothing here sends anything again by itself. A row left in `routing` stays there until a
- *   caller settles it; the caller shows an old one as uncertain.
+ * - Nothing here sends anything by itself. A hand-off with no outcome (`owedDeliveries`) is sent
+ *   again, and in the end handed to a lead, by redeliver.ts.
  * - `settle` writes only the row with that key, that `messageId` and a status it may leave.
  *   `retry` moves only `failed` back to `routing`.
  * - Each source names one row for good (`router_delivery_aliases`), so a moved mail finds its receipt.
@@ -40,8 +40,8 @@ import {
   type RouterSettleResult,
   type RouterSource,
   type RouterSourceKind,
-  RETRY_FAILED_PREFIX,
-  RETRY_OFFERED_PREFIX,
+  RETRY_WINDOW_MS,
+  ROUTE_STATUS_SETTLED,
 } from './types.js'
 
 export const ROUTER_HISTORY_MAX = 500
@@ -141,6 +141,14 @@ ALTER TABLE router_items ADD COLUMN receipt_origin TEXT NOT NULL DEFAULT 'router
     // A letter to the person: its inbox id; 'pending' = being sent; '' = none; NULL = not known (an older build's row).
     version: 5,
     sql: `ALTER TABLE router_items ADD COLUMN letter_id TEXT;`,
+  },
+  {
+    // A hand-off's tries (redeliver.ts); NULL = a build that sent without the once-ever id made it. lead_task_id: who got it instead.
+    version: 6,
+    sql: `
+ALTER TABLE router_items ADD COLUMN attempts INTEGER;
+ALTER TABLE router_items ADD COLUMN lead_task_id TEXT;
+`,
   },
 ]
 
@@ -298,8 +306,11 @@ function rowToRoute(row: RouterRow, areaId: string): RouterRoute {
 }
 
 /** The insert both `claim` and `recordLegacy` use: a row only when its source names no other key, never over an existing row. */
-const INSERT_ITEM = `INSERT INTO router_items (${COLUMNS}, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?`
+const INSERT_ITEM = `INSERT INTO router_items (${COLUMNS}, created_at, attempts) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?`
   + ` WHERE COALESCE(${RESOLVE_SOURCE}, ?) = ? ON CONFLICT(key) DO NOTHING`
+
+/** A hand-off with no outcome yet, and how often it was sent (absent: an older build's row). */
+export interface OwedDelivery { route: RouterRoute; attempts?: number; /** When the router decided it. */ createdAt: number }
 
 export class RouterStore {
   readonly areaId: string
@@ -484,7 +495,7 @@ export class RouterStore {
       {
         sql: INSERT_ITEM,
         params: [key, item.source.kind, item.source.account, item.source.message, versionOf(item.source), threadKey, sender, subject,
-          decision.status, taskId, reason, ruleId, byTaskId, messageId, null, at, null, 'router', letterId, at, ...resolveParams(item.source), key, key],
+          decision.status, taskId, reason, ruleId, byTaskId, messageId, null, at, null, 'router', letterId, at, decision.status === 'routing' ? 1 : null, ...resolveParams(item.source), key, key],
       },
       { sql: BIND_SOURCE, params: bindParams(item.source, key, at) },
     ])
@@ -510,7 +521,7 @@ export class RouterStore {
       {
         sql: INSERT_ITEM,
         params: [key, item.source.kind, item.source.account, item.source.message, versionOf(item.source), threadKey, sender, subject,
-          'routed', taskId, reason, null, byTaskId, null, null, at, evidence, 'legacy', null, at, ...resolveParams(item.source), key, key],
+          'routed', taskId, reason, null, byTaskId, null, null, at, evidence, 'legacy', null, at, null, ...resolveParams(item.source), key, key],
       },
       { sql: BIND_SOURCE, params: bindParams(item.source, key, at) },
     ])
@@ -596,18 +607,64 @@ export class RouterStore {
   }
 
   /**
-   * Marks these refused deliveries as offered their one retry (the wake handed them to the router),
-   * so no later wake hands them again, whatever the router does. Only `failed` rows not marked yet.
+   * The hand-offs with no outcome yet, oldest first: every status but the settled ones (types.ts
+   * ROUTE_STATUS_SETTLED), until a lead took the item over. One an older build left uncertain is
+   * not among them: its message id was not kept, so nothing can tell whether it arrived.
    */
-  async offerRetry(keys: readonly string[]): Promise<number> {
-    if (keys.length === 0) return 0
+  async owedDeliveries(limit = 500): Promise<OwedDelivery[]> {
+    const client = await this.open()
+    const settled = ROUTE_STATUSES.filter((one) => ROUTE_STATUS_SETTLED[one])
+    const rows = await client.all<RouterRow & { attempts: number | null; created_at: number }>(
+      `SELECT ${COLUMNS}, attempts, created_at FROM router_items WHERE status NOT IN (SELECT value FROM json_each(?)) AND message_id IS NOT NULL AND lead_task_id IS NULL`
+      + " AND (attempts IS NOT NULL OR (status = 'failed' AND at >= ?)) ORDER BY at, key LIMIT ?",
+      [JSON.stringify(settled), Date.now() - RETRY_WINDOW_MS, limit],
+    )
+    return rows.map((row) => ({ route: rowToRoute(row, this.areaId), createdAt: Number(row.created_at), ...(row.attempts === null ? {} : { attempts: Number(row.attempts) }) }))
+  }
+
+  /** Takes a hand-off for one more try: true for the one caller that found it as it was read (`at`). */
+  async redeliver(key: string, readAt: number, now?: number): Promise<boolean> {
     const client = await this.open()
     const updated = await client.run(
-      "UPDATE router_items SET error = substr(? || COALESCE(error, ''), 1, 500) WHERE status = 'failed' AND message_id IS NOT NULL"
-      + " AND key IN (SELECT value FROM json_each(?)) AND instr(COALESCE(error, ''), ?) <> 1 AND instr(COALESCE(error, ''), ?) <> 1",
-      [RETRY_OFFERED_PREFIX, JSON.stringify(keys), RETRY_OFFERED_PREFIX, RETRY_FAILED_PREFIX],
+      "UPDATE router_items SET status = 'routing', error = NULL, attempts = COALESCE(attempts, 1) + 1, at = MAX(at + 1, ?) WHERE key = ? AND at = ? AND message_id IS NOT NULL AND lead_task_id IS NULL",
+      [stamp(now), nonEmpty('key', key), readAt],
     )
-    return updated.changes
+    return updated.changes === 1
+  }
+
+  /** Gives a try back that never left (the sender's own rate limit): owed as before, and not counted. */
+  async notTried(key: string, messageId: string, status: 'failed' | 'unknown', error: string, now?: number): Promise<void> {
+    const client = await this.open()
+    await client.run(
+      "UPDATE router_items SET status = ?, error = ?, attempts = attempts - 1, at = MAX(at + 1, ?) WHERE key = ? AND message_id = ? AND status = 'routing'",
+      [status, text('error', error), stamp(now), nonEmpty('key', key), nonEmpty('messageId', messageId)],
+    )
+  }
+
+  /** When the router last decided anything here (a claim, not a delivery); undefined when never. */
+  async lastDecisionAt(): Promise<number | undefined> {
+    const row = await (await this.open()).get<{ at: number | null }>("SELECT MAX(created_at) AS at FROM router_items WHERE receipt_origin IS NOT 'legacy'")
+    return row?.at === null || row?.at === undefined ? undefined : Number(row.at)
+  }
+
+  /** The receiver's queue took this message: routed, from any unsettled status. */
+  async settleArrived(key: string, messageId: string, now?: number): Promise<RouterRoute | undefined> {
+    const client = await this.open()
+    const updated = await client.run(
+      "UPDATE router_items SET status = 'routed', error = NULL, at = MAX(at + 1, ?) WHERE key = ? AND message_id = ? AND status IN ('routing', 'failed', 'unknown')",
+      [stamp(now), nonEmpty('key', key), nonEmpty('messageId', messageId)],
+    )
+    return updated.changes === 1 ? await this.get(key) : undefined
+  }
+
+  /** The lead got the item its owner could not: the row keeps its target and says who has it, and is never sent again. */
+  async handedToLead(key: string, readAt: number, leadTaskId: string, error: string, now?: number): Promise<RouterRoute | undefined> {
+    const client = await this.open()
+    const updated = await client.run(
+      "UPDATE router_items SET status = 'failed', lead_task_id = ?, error = ?, at = MAX(at + 1, ?) WHERE key = ? AND at = ?",
+      [nonEmpty('lead task id', leadTaskId), text('error', error), stamp(now), nonEmpty('key', key), readAt],
+    )
+    return updated.changes === 1 ? await this.get(key) : undefined
   }
 
   /**
@@ -658,7 +715,7 @@ export class RouterStore {
     const at = stamp(now)
     const client = await this.open()
     const updated = await client.run(
-      "UPDATE router_items SET status = 'routing', error = NULL, at = MAX(at + 1, ?) WHERE key = ? AND status = 'failed' AND message_id IS NOT NULL",
+      "UPDATE router_items SET status = 'routing', error = NULL, attempts = COALESCE(attempts, 1) + 1, at = MAX(at + 1, ?) WHERE key = ? AND status = 'failed' AND message_id IS NOT NULL AND lead_task_id IS NULL",
       [at, key],
     )
     const row = await client.get<RouterRow>(`SELECT ${COLUMNS} FROM router_items WHERE key = ?`, [key])

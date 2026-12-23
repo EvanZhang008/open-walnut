@@ -123,6 +123,8 @@ export interface SessionSendInput {
   reason?: string;
   /** Idempotency id (qm-…) forwarded to the durable queue. */
   messageId?: string;
+  /** With `messageId`: the queue takes that id once, ever (session-message-queue.ts enqueueMessage), so a send repeated after a lost answer arrives once. */
+  onceById?: true;
   /** The companion's relay of a person's words that this send answers for (sessions/relayed-row.ts): with `messageId`, its row takes the relay's fate. */
   relayed?: RelayedAs;
   /** The plugin the call was made through (`x-walnut-plugin-id`, ops/executor.ts CALLER_PLUGIN_HEADER):
@@ -557,7 +559,7 @@ export async function resolveCaller(callerSid: string | undefined): Promise<Call
 export async function deliverToSession(
   target: SessionRecord,
   opts: {
-    busText: string; enqueueText: string; source: string; taskId?: string; messageId?: string; fromLeader?: boolean; endsWait?: boolean;
+    busText: string; enqueueText: string; source: string; taskId?: string; messageId?: string; onceById?: true; fromLeader?: boolean; endsWait?: boolean;
     liveOnly?: import('./ask-answer.js').LiveDelivery;
     /** A relayed person's message this row stands for (sessions/relayed-row.ts). */
     relayed?: RelayedAs;
@@ -599,7 +601,7 @@ export async function deliverToSession(
     // No deadline: a raw enqueue starts its store at once, and a store under way is answered by
     // its own outcome, never "timed out, retry" (lib/send-deadline.ts); the store bounds itself.
     // Escaped like every queued send (hints/hint-format.ts); no hint rides a parked row.
-    const parked = await enqueueMessage(sid, frameForSource(escapeHintTags(opts.enqueueText), opts.source), { recentText: opts.busText, ...(opts.messageId ? { id: opts.messageId } : {}), ...(sentBy ? { sentBy } : {}), ...relayedRowOpts(opts.relayed, sid), ...(guard ? { stopFence: guard.stopFence } : {}) });
+    const parked = await enqueueMessage(sid, frameForSource(escapeHintTags(opts.enqueueText), opts.source), { recentText: opts.busText, ...(opts.messageId ? { id: opts.messageId } : {}), ...(sentBy ? { sentBy } : {}), ...(opts.onceById ? { onceById: true } : {}), ...relayedRowOpts(opts.relayed, sid), ...(guard ? { stopFence: guard.stopFence } : {}) });
     // Parked behind a prompt is still sent: an ask from outside the team is its leader's to know
     // now, as sendMessageToSession's own rows are (org/team-asks.ts, org/direction-notice.ts).
     void import('../org/team-asks.js').then((m) => m.noteTeamAsk(sid, opts.busText, opts.enqueueText, opts.source, parked.id)).catch(() => {});
@@ -614,6 +616,7 @@ export async function deliverToSession(
     enqueueMessage: opts.enqueueText === opts.busText ? undefined : opts.enqueueText,
     ...(opts.taskId ? { taskId: opts.taskId } : {}),
     ...(opts.messageId ? { messageId: opts.messageId } : {}),
+    ...(opts.onceById ? { onceById: true } : {}),
     ...(leaderAnswersQuestion ? { closesPrompt: true } : {}),
     ...(opts.endsWait ? { endsWait: true } : {}),
     ...(opts.wakeReason ? { wakeReason: opts.wakeReason } : {}),
@@ -1353,6 +1356,7 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
       busText: body, enqueueText, source, taskId, messageId: rowId, fromLeader,
       ...(input.liveOnly ? { liveOnly: input.liveOnly } : {}),
       ...(input.relayed ? { relayed: input.relayed } : {}),
+      ...(input.onceById && input.messageId ? { onceById: true as const } : {}),
       ...(wakeReason ? { wakeReason } : {}),
       ...(input.deadline ? { deadline: true as const } : {}),
     });

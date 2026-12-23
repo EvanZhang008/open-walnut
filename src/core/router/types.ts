@@ -130,18 +130,13 @@ export interface RouterSettleResult {
 }
 
 /**
- * A refused delivery gets one retry, offered by the wake: the row's error then starts with
- * RETRY_OFFERED_PREFIX (handed to the router once, whatever it does with it), or with
- * RETRY_FAILED_PREFIX after the retry was refused too. Either way it is never handed again.
+ * Whether a status is an outcome. Every other one is owed: redeliver.ts sends the item again, and
+ * after the last try wakes a lead. A new status is decided here, so none is ever left waiting.
  */
-export const RETRY_OFFERED_PREFIX = 'Retry offered: ';
+export const ROUTE_STATUS_SETTLED: Record<RouterRouteStatus, boolean> = {
+  routed: true, not_routed: true, routing: false, failed: false, unknown: false,
+};
+/** A retry the router asked for (router_route retry) that was refused again. */
 export const RETRY_FAILED_PREFIX = 'Retry failed: ';
-/** Only a recent refusal is offered: an old one (from before an upgrade, say) is never redelivered. */
+/** A refusal an older build recorded is sent again only this long after it. */
 export const RETRY_WINDOW_MS = 24 * 60 * 60_000;
-
-/** Whether the wake still owes this route its one retry: refused, recent, and not offered yet. */
-export function retryOwed(route: Pick<RouterRoute, 'status' | 'messageId' | 'error' | 'at'>, now = Date.now()): boolean {
-  const error = route.error ?? '';
-  return route.status === 'failed' && !!route.messageId && now - route.at <= RETRY_WINDOW_MS
-    && !error.startsWith(RETRY_OFFERED_PREFIX) && !error.startsWith(RETRY_FAILED_PREFIX);
-}

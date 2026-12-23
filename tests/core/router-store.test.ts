@@ -866,7 +866,7 @@ describe('source versions', () => {
       { key: KEY_A, source_version: '' },
       { key: KEY_B, source_version: 'vb' },
     ])
-    expect((await raw.get<{ version: number }>('SELECT MAX(version) AS version FROM _walnut_plugin_migrations'))!.version).toBe(5)
+    expect((await raw.get<{ version: number }>('SELECT MAX(version) AS version FROM _walnut_plugin_migrations'))!.version).toBe(6)
   })
 
   it('reads an alias an older Walnut wrote into the v2 table after the migration, for unversioned sources only', async () => {
@@ -1038,7 +1038,7 @@ describe('legacy receipts', () => {
     expect(await ledger.recordLegacy(item(source), HANDLED)).toEqual({ fresh: false, route: expected })
     const raw = rawClient()
     expect(await raw.get('SELECT receipt_origin, evidence FROM router_items')).toEqual({ receipt_origin: 'router', evidence: null })
-    expect((await raw.get<{ version: number }>('SELECT MAX(version) AS version FROM _walnut_plugin_migrations'))!.version).toBe(5)
+    expect((await raw.get<{ version: number }>('SELECT MAX(version) AS version FROM _walnut_plugin_migrations'))!.version).toBe(6)
   })
 })
 

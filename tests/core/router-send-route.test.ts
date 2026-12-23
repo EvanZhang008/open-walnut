@@ -58,10 +58,16 @@ describe('sendRoute', () => {
     expect(m.startSessionForTask).not.toHaveBeenCalled()
     expect(m.performSessionSend).toHaveBeenCalledTimes(1)
     expect(m.performSessionSend.mock.calls[0][0]).toMatchObject({
-      to: 't-work', text: 'the routed text', messageId: MID, expectReply: false,
+      to: 't-work', text: 'the routed text', messageId: MID, onceById: true, expectReply: false,
       callerSid: 'external', source: 'api-agent', callerLabel: 'Router',
     })
     expect(m.performSessionSend.mock.calls[0][0].title).toContain('Dock slot')
+  })
+
+  it('a start that never confirmed is no delivery: the item stays owed', async () => {
+    m.performSessionSend.mockRejectedValueOnce(new SendError('task_has_no_session', 'no session', 409))
+    m.startSessionForTask.mockResolvedValueOnce({ started: false, sessionId: 's-1' })
+    expect(await code(sendRoute(route, 'the routed text'))).toBe('start_unconfirmed')
   })
 
   it('starts a task with no conversation yet with the routed text as its first message', async () => {

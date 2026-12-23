@@ -665,22 +665,8 @@ describe('noise the router decides', () => {
   })
 })
 
-describe('the one automatic retry of a refused delivery', () => {
-  it('an offered retry is marked once in the ledger, and the router may still take it', async () => {
-    const f = fakes()
-    const d = deps(f)
-    f.send.mockRejectedValueOnce(Object.assign(new Error('queue is full'), { code: 'queue_full' }))
-    const failed = await routeItem(input(), d)
-    const ledger = store()
-    expect(await ledger.offerRetry([failed.route.key, 'no-such-key'])).toBe(1)
-    expect(await ledger.offerRetry([failed.route.key])).toBe(0)
-    expect(await ledger.get(failed.route.key)).toMatchObject({ status: 'failed', error: 'Retry offered: queue is full' })
-    const retried = await routeItem(input({ retry: true }), d)
-    expect(retried.route).toMatchObject({ status: 'routed' })
-    expect(await ledger.offerRetry([failed.route.key])).toBe(0)
-  })
-
-  it('a retry the receiver refuses again is final, and its error says so', async () => {
+describe('a retry the router asks for', () => {
+  it('a retry the receiver refuses again says so in its error', async () => {
     const f = fakes()
     const d = deps(f)
     f.send.mockRejectedValue(Object.assign(new Error('The target queue is full.'), { code: 'queue_full' }))
