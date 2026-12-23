@@ -140,8 +140,10 @@ jobs:
   stable-build:
     name: Build stable (${{ github.ref_name }})
     if: startsWith(github.ref, 'refs/tags/v')
-    # macOS: it signs the darwin files and builds the SQLite they carry.
-    runs-on: macos-26
+    # macOS: it signs the darwin files and builds the SQLite they carry. Intel: every target is
+    # cross-compiled, and GitHub often has no Apple silicon runner to give; each file still runs
+    # on its own architecture (binary-matrix.yml) before anything is published.
+    runs-on: macos-26-intel
     timeout-minutes: 60
     permissions:
       contents: read
@@ -386,8 +388,10 @@ jobs:
     name: Build the nightly from main
     needs: nightly-pick
     if: needs.nightly-pick.outputs.publish == 'true'
-    # macOS: it signs the darwin files and builds the SQLite they carry.
-    runs-on: macos-26
+    # macOS: it signs the darwin files and builds the SQLite they carry. Intel: every target is
+    # cross-compiled, and GitHub often has no Apple silicon runner to give; each file still runs
+    # on its own architecture (binary-matrix.yml) before anything is published.
+    runs-on: macos-26-intel
     timeout-minutes: 60
     permissions:
       contents: read
@@ -602,8 +606,10 @@ jobs:
     name: Build ${{ needs.promote-plan.outputs.version }} from ${{ needs.promote-plan.outputs.nightly }}
     needs: promote-plan
     if: needs.promote-plan.outputs.publish == 'true'
-    # macOS: it signs the darwin files and builds the SQLite they carry.
-    runs-on: macos-26
+    # macOS: it signs the darwin files and builds the SQLite they carry. Intel: every target is
+    # cross-compiled, and GitHub often has no Apple silicon runner to give; each file still runs
+    # on its own architecture (binary-matrix.yml) before anything is published.
+    runs-on: macos-26-intel
     timeout-minutes: 60
     permissions:
       contents: read

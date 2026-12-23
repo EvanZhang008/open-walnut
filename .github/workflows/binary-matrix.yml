@@ -78,8 +78,10 @@ jobs:
   build:
     name: Build the files
     if: inputs.files == ''
-    # macOS: it signs the darwin files and builds the SQLite they carry.
-    runs-on: macos-26
+    # macOS: it signs the darwin files and builds the SQLite they carry. Intel: every target is
+    # cross-compiled, and GitHub often has no Apple silicon runner to give; each file still runs
+    # on its own architecture (binary-matrix.yml) before anything is published.
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
