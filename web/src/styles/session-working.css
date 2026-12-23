@@ -102,6 +102,12 @@
   list-style: none;
   font-size: var(--font-size-sm);
 }
+/* A row is a menu row's height (overlay-family.css), 30 px and a finger's 44 on a phone, as in the Leader pill's menu. */
+.session-workers-list .leader-sub-row {
+  box-sizing: border-box;
+  min-height: var(--overlay-row-height);
+  padding-block: var(--overlay-row-pad-y);
+}
 .session-workers-list .wn-dir-mark { height: 18px; color: var(--fg-muted); }
 /* On a phone the toggle and each row are a finger tall, one under the other, so no target covers
    another; the unlink icon's 44 px target (buttons.css) round its drawn 24 keeps clear of the row
@@ -110,6 +116,6 @@
   :is(.app-shell-navigation, .is-phone-layer) .session-workers > .wn-disclosure { min-height: 44px; }
   :is(.app-shell-navigation, .is-phone-layer) .session-workers-list { margin-top: 0; }
   :is(.app-shell-navigation, .is-phone-layer) .session-workers-list > .leader-sub-item { gap: 10px; padding-right: 10px; }
-  :is(.app-shell-navigation, .is-phone-layer) .session-workers-list .leader-sub-row { min-height: 44px; padding-block: 12px; }
+  :is(.app-shell-navigation, .is-phone-layer) .session-workers-list .leader-sub-row { padding-block: 12px; }
   :is(.app-shell-navigation, .is-phone-layer) .session-workers-list .team-unlink { margin-top: 10px; }
 }
