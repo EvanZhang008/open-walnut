@@ -218,7 +218,7 @@ describe('threads_answer_before_ask on', () => {
     setReplyTag(true)
     try {
       const { file, id } = asked()
-      const f = write(file, id, { ...againPatch, ask: 'Raised bed or planting straight in the ground for the tomatoes?', options: [{ label: 'Raised bed' }, { label: 'In the ground' }] }, at(18, 37))
+      const f = write(file, id, { ...againPatch, ask: 'Raised bed or planting straight in the ground for the tomatoes?', reply: `${againPatch.reply} Once you pick, I order the boards or dig the bed.`, options: [{ label: 'Raised bed' }, { label: 'In the ground' }] }, at(18, 37))
       expect(needsThreadOf(f.threads, { ask: 'Raised bed or planting straight in the ground, for the tomatoes?', options: ['Raised bed', 'In the ground'] })?.id).toBe(id)
       // Reworded only, or another matter with the same choices: never taken for it (its session is told once).
       expect(needsThreadOf(f.threads, { ask: 'Where should the beans go?', options: ['Raised bed', 'In the ground'] })).toBeNull()
