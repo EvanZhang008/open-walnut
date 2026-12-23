@@ -68,4 +68,19 @@ describe('ratchet: who sets when a host trigger runs next', () => {
   it('every arm says whether it keeps the slot', () => {
     for (const s of sites().filter((x) => x.includes('newArmedTrigger('))) expect(s).toMatch(/keepSlot/)
   })
+
+  // 2026-12-23: a failed run was reported at its end and recorded a few ms later, so keptSlotMs did not know its
+  // check as the last run and a restart lost the next run it had set.
+  it('a run is recorded at the time its check is reported at', () => {
+    const text = fs.readFileSync(path.join(DIR, 'daemon-trigger-runs.ts'), 'utf8')
+    const marks = [...text.matchAll(/apply(?:MachineFault|CheckError)\(entry\.state, (\w+)\)|applyCheckOutcome\(entry\.state, output, decision, (\w+),|type: 'trigger\.checked', id: entry\.def\.id, atMs: (\w+)/g)]
+    let recorded: string | undefined
+    const pairs: Array<[string | undefined, string]> = []
+    for (const m of marks) {
+      if (m[3] === undefined) recorded = m[1] ?? m[2]
+      else pairs.push([recorded, m[3]])
+    }
+    expect(pairs.length, 'the scan finds the runs').toBeGreaterThanOrEqual(4)
+    expect(pairs.filter(([kept, told]) => kept !== told), 'record the run and report its check with one time').toEqual([])
+  })
 })

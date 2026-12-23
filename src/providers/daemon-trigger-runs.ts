@@ -454,8 +454,9 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
         // One excuse for a sleep or a wake per run of failures, as on the server: the next one is a strike
         // here too (the backoff after five), still reported with its wake for the notice.
         const excused = strain !== null && !entry.strainExcused
-        if (callFault || shellBroken || excused) applyMachineFault(entry.state, now)
-        else applyCheckError(entry.state, now)
+        // The state holds the time the check is reported at: a restart finds this next run only by that match (keptSlotMs).
+        if (callFault || shellBroken || excused) applyMachineFault(entry.state, endedAt)
+        else applyCheckError(entry.state, endedAt)
         if (excused) entry.strainExcused = true
         // A run the machine failed by sleeping runs again once the wake's window is over (strainRecheckMs).
         // Counted from the run's end, the time the check is reported at: the probes above are no part of its interval.
