@@ -94,7 +94,8 @@ const SPAWNS: Array<{ what: string; test: (l: string) => boolean }> = [
   { what: 'an Instruments trace', test: (l) => /(["'`])(\S*\/)?(xcrun\s+)?xctrace\b/.test(l) && /\brecord\b/.test(l) },
   { what: 'a simulator video', test: (l) => /simctl/.test(l) && /recordVideo/.test(l) },
   { what: 'a Maestro flow', test: (l) => /(["'`])(\S*\/)?maestro(\s|["'`])/.test(l) && /(["'`\s])(test|record|run)(["'`\s])/.test(l) },
-  { what: 'a screen capture (a frame loop takes one a frame)', test: (l) => /(["'`])(\S*\/)?screencapture(\s|["'`])/.test(l) },
+  // Not with -i: the person drags out each picture, so no loop takes them.
+  { what: 'a screen capture (a frame loop takes one a frame)', test: (l) => /(["'`])(\S*\/)?screencapture(\s|["'`])/.test(l) && !/["'`\s]-i(["'`\s])/.test(l) },
   { what: 'an ffmpeg capture', test: (l) => /avfoundation/.test(l) },
   { what: 'a log archive', test: (l) => /(["'`])(\S*\/)?log(\s+|["'`]\s*,\s*["'`])collect\b/.test(l) },
 ]
@@ -158,6 +159,7 @@ describe('every recording and heavy test runs under the disk floor', () => {
       "const DEFAULT_CLI = path.join(os.homedir(), '.claude', 'skills', 'maestro-as-cli', 'scripts', 'maestro');",
       "spawn('/usr/bin/xcrun', ['simctl', 'io', udid, 'screenshot', png])",
       "main: 'screencapturekit-audio-capture',",
+      "execFile('/usr/sbin/screencapture', ['-i', '-x', file], done)",
       '// spawn("xctrace", ["record"]) would fill the disk',
     ]) expect(spawnsHeavy(s), s).toBeNull()
   })

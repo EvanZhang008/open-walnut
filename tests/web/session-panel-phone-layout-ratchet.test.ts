@@ -24,6 +24,8 @@ const READS: Record<string, string> = {
     'a file opened from a path (openLocatedFile), or the Web view opened on a service (openWebView): the phoneWidth effect enters full screen when the window widens',
   'if (!isPhoneLayout() && fullscreenPlace() !== sheetAt) enterFullscreen();':
     'a view asked for while it is kept open but not on screen (showView): the phoneWidth effect enters full screen when the window widens',
+  'const fromColumn = !inset && !isPhoneLayout() && fullscreenPlace() !== sheetAt;':
+    'Show all pressed in the chat (showOwnThreads): only whether its Close takes the panel back to its column. On a phone it stood in none, so widened later it stays full screen (the phoneWidth effect), as a view opened by its tab',
   'if (isFullscreen || !splitOpen || isPhoneLayout() || fullscreenPlace() === sheetAt) return;':
   'a view closes outside full screen except on a phone: the phoneWidth effect keeps a widened view full screen',
 }

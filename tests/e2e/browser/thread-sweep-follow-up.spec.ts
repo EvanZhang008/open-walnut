@@ -90,7 +90,7 @@ test('his Follow up reads the box it was typed under; the node\'s first post bes
   await field.click()
   await page.keyboard.type(WORDS)
   await expect(field).toHaveValue(WORDS)
-  await page.keyboard.press('Enter')
+  await field.press('Enter')
   await expect.poll(async () => (await stored(request)).messages.some((x) => x.text === WORDS), { timeout: 30_000 }).toBe(true)
   // The update it was typed under is read: one reply is left for the card's key, the node's first
   // post, which keeps its own Acknowledge; the card is not greyed and the bar still counts it.

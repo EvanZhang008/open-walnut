@@ -70,8 +70,8 @@ const ALLOWLIST: Array<{ file: string; rule: KillRule; text: string; reason: str
   {
     file: 'scripts/desktop-update-e2e.mjs',
     rule: 'search-kill',
-    reason: 'the relaunched app is picked by exact equality of its executable path (comm) with this run\'s own copy of the app in its private temp dir, never a substring of a command line, and never this process',
-    text: "const rows = execFileSync('/bin/ps', ['-axww', '-o', 'pid=', '-o', 'comm='], { encoding: 'utf8' }).split('\\n')",
+    reason: 'the relaunched app is picked by exact equality of its whole command, the executable path with no argument, with this run\'s own copy of the app in its private temp dir, never a substring of a command line, and never this process',
+    text: "const rows = execFileSync('/bin/ps', ['-axww', '-o', 'pid=', '-o', 'command='], { encoding: 'utf8', maxBuffer: 64 << 20 }).split('\\n')",
   },
   {
     file: 'scripts/desktop-smoke.mjs',

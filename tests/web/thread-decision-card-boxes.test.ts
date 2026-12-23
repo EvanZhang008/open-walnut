@@ -219,18 +219,24 @@ describe('words that only repeat the title or the question are no box (review P8
   // the decision that asks the same.
   const TITLE = 'Net the cherries now or in May?'
   const opened: T = { state: 'needs', messages: [], opener: { text: TITLE, at: at(10), from: 'node' } } as T
+  /** The same boxes, each read: a row with its Acknowledge is never dropped ('one he has not read stays', below). */
+  const read = (b: CardBoxes<M>): CardBoxes<M> => ({ ...b, open: b.open.map((x) => ({ ...x, ack: null })) })
   it('an opener of the title, in another case, spacing or end mark, is not drawn; the decision keeps its box', () => {
     for (const text of [TITLE, '  net the CHERRIES now  or in may ', 'Net the cherries now or in May.']) {
       const b = boxesOf({ ...opened, opener: { text, at: at(10), from: 'node' } } as T, 'after')
       expect(drawn(b).open.map((x) => x.kind), text).toEqual(['opener'])
-      const shown = boxesWithDecision(b, {}, { title: TITLE })
+      const shown = boxesWithDecision(read(b), {}, { title: TITLE })
       expect(drawn(shown).open, text).toEqual([])
       expect(drawn(shown).decision?.kind).toBe('decision')
     }
   })
+  it('one he has not read stays, with its Acknowledge: a card that waits on his decision has no other key for it', () => {
+    const b = boxesOf(opened, 'after')
+    expect(drawn(boxesWithDecision(b, {}, { title: TITLE })).open).toEqual([{ kind: 'opener', ackId: 'opener', text: TITLE, ack: true }])
+  })
   it('the same for the decision\'s question, and for the decision box\'s own words', () => {
     const b = boxesOf(opened, 'after')
-    expect(drawn(boxesWithDecision(b, {}, { title: 'Cherry nets', question: TITLE })).open).toEqual([])
+    expect(drawn(boxesWithDecision(read(b), {}, { title: 'Cherry nets', question: TITLE })).open).toEqual([])
     const own = boxesOf({ state: 'needs', reply: TITLE, replyAt: at(5), replyIs: 'reply', needsAt: at(5), messages: [] } as T, true)
     expect(drawn(own).decision?.text).toBe(TITLE)
     expect(drawn(boxesWithDecision(own, {}, { title: TITLE })).decision).toEqual({ kind: 'decision', text: null })

@@ -85,7 +85,9 @@ describe('a letter that only informs, from a task that keeps Threads', () => {
     expect(letterEvents).toEqual([])
     const [thread] = await threadsOf(trays)
     expect(thread).toMatchObject({ id: out.threadId, title: 'Seed trays ordered', state: 'answered', reply: 'Two flats ordered' })
-    expect(thread.opener).toMatchObject({ text: 'Two flats of **72 cells**, arriving Friday.', from: 'node' })
+    // One message says it (thread-one-body.ts): the first post is the summary, and what only the letter's body says is the Description.
+    expect(thread.opener).toMatchObject({ text: 'Two flats ordered', from: 'node' })
+    expect(thread.description).toBe('Two flats of **72 cells**, arriving Friday.')
   })
 
   it('a later update with a subject like the thread\'s updates that thread; one naming it does too', async () => {

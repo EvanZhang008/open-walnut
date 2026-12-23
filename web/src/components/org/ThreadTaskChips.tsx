@@ -8,6 +8,7 @@ import { userStateOf } from '@open-walnut/org-tree';
 import { shownState } from '@open-walnut/user-status';
 import type { OrgThread } from '@/api/org-threads';
 import { ICON_PLUS } from '@/components/common/Icons';
+import { MenuCaret } from '@/components/controls';
 import { TaskPickFlyout } from '@/components/tasks/AdoptWorkerFlyout';
 import { attachPicks } from '@/components/tasks/adopt-candidates';
 import { useStoreTask } from '@/contexts/TasksContext';
@@ -79,7 +80,7 @@ function AttachTask({ t, state, node }: { t: OrgThread; state: Pick<OrgThreadsSt
   const keyRef = useRef<HTMLButtonElement>(null);
   return (<>
     <button ref={keyRef} type="button" className="btn btn-sm btn-ghost btn-dense btn-tight org-thread-attach" data-testid="org-thread-attach" {...STAY_LIVE}
-      aria-haspopup="dialog" aria-expanded={open} title="Attach a task to this thread, or drop one" onClick={() => setOpen(!open)}>{ICON_PLUS}Task</button>
+      aria-haspopup="dialog" aria-expanded={open} title="Attach a task to this thread, or drop one" onClick={() => setOpen(!open)}>{ICON_PLUS}Task <MenuCaret /></button>
     {open && <AttachPicker t={t} state={state} node={node} anchorRef={keyRef} onClose={(why) => { setOpen(false); if (why === 'escape') keyRef.current?.focus({ preventScroll: true }); }} />}
   </>);
 }

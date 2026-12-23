@@ -46,6 +46,7 @@ const NOT_ROW_STATE: Record<string, string> = {
   // Popovers and menus: closed by any rebuild, as a menu is.
   'components/sessions/PassageCommentMarks.tsx:open': 'a passage comment popover',
   'components/sessions/QuotePinPopover.tsx:open': 'a quote-pin popover',
+  'components/org/ThreadTaskChips.tsx:open': "the task picker over a thread's card (+ Task)",
   'components/sessions/QuotePinSelectionBar.tsx:commentOpen': 'the selection bar comment box',
   'components/sessions/SessionPinnedToc.tsx:open': 'the pinned-messages menu',
   'components/sessions/ThreadCommentCard.tsx:expanded': 'a comment card in the side thread, not a chat row',

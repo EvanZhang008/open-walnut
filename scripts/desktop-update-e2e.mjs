@@ -318,7 +318,7 @@ export async function runUpdateE2E({ old, next, source, work: made, keep = false
       // program with some is a helper of the app (`--app-core`, `--session-host`).
       const exe = path.join(target, 'Contents', 'MacOS', 'Walnut')
       try {
-        const rows = execFileSync('/bin/ps', ['-axww', '-o', 'pid=', '-o', 'command='], { encoding: 'utf8' }).split('\n')
+        const rows = execFileSync('/bin/ps', ['-axww', '-o', 'pid=', '-o', 'command='], { encoding: 'utf8', maxBuffer: 64 << 20 }).split('\n')
         for (const row of rows) {
           const m = row.match(/^\s*(\d+)\s+(.*\S)\s*$/)
           if (m && m[2] === exe && Number(m[1]) !== process.pid) return Number(m[1])
