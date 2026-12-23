@@ -4,7 +4,7 @@
  * 2026-12-23: the main compaction hook was one text cut at what a hook may add (open-items.ts
  * HOOK_CONTEXT_MAX), and the ORG rules stood at its end: a session got "CEO, rules:" and then
  * "(Cut here ...)", none of the rules, while the hints behind the cut were already recorded as told, so
- * no later message brought them either. So:
+ * the messages of the next hour brought none. So:
  *   - the restatement is a list of sections, the rules ahead of the background;
  *   - a session with hooks for it (MORE_HOOK_PARTS, compact-open-items-hook.ts) gets the sections over
  *     several hooks, each section whole in one of them unless it alone is longer than a hook;

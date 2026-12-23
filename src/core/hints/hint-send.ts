@@ -902,7 +902,7 @@ export async function prepareQueuedHintedSend(
  * this session is stated, whatever it was told before, so the rest of an interrupted turn
  * holds them too, the rules first. Nothing is recorded here: `told` records the kinds the
  * hooks really gave, whole (2026-12-23: the ORG rules were recorded as told and then cut off,
- * so no later message brought them). Never throws.
+ * so the next messages did not bring them). Never throws.
  */
 export async function stateHintsAfterCompaction(
   record: SessionRecord,

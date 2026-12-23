@@ -1,7 +1,7 @@
 /**
  * What Walnut restates after a compaction reaches the session whole, or says what is missing.
  * 2026-12-23: the main hook's text was cut at its end, where the ORG rules stood, and the cut rules
- * were already recorded as told: a session went on with "CEO, rules:" and none of them.
+ * were already recorded as told: the hook gave "CEO, rules:" and no rule, and the next hour's messages none.
  */
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
