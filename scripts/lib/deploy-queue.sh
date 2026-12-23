@@ -9,10 +9,10 @@
 #
 # Now a caller files a request (its commit) and waits; ONE runner, detached from
 # every caller so a caller's timeout never cuts a deploy, does the deploys:
-#   - nothing goes out sooner than WALNUT_DEPLOY_MIN_GAP_SECS (1800) after the last
+#   - nothing goes out sooner than WALNUT_DEPLOY_MIN_GAP_SECS (600) after the last
 #     restart (this queue's own record, dev-prod.sh's success stamp, the served
 #     build's time, whichever is latest) or 125 s after a deploy attempt;
-#   - the build starts WALNUT_DEPLOY_PREBUILD_SECS (420) before the gap ends, and the
+#   - the build starts WALNUT_DEPLOY_PREBUILD_SECS (475) before the gap ends, and the
 #     stop of the old server waits for the gap's end (dq_hold_gap, dev-prod.sh right
 #     before the stop): the gap still holds restarts apart, and no longer adds a build
 #     on top of it (2026-11-23: a commit waited the gap's 10 minutes, then 8 more for
@@ -66,16 +66,18 @@ DQ_ATTEMPT_GAP="${WALNUT_DEPLOY_ATTEMPT_GAP_SECS:-125}"
 [[ "$DQ_ATTEMPT_GAP" =~ ^[0-9]+$ ]] || DQ_ATTEMPT_GAP=125
 # How long before the gap's end the build may start (its stop still waits for the end). At most the
 # gap less the attempt gap: a build never starts inside dev-prod.sh's cooldown after the last
-# restart, where it would be skipped and tried again at once.
-DQ_PREBUILD="${WALNUT_DEPLOY_PREBUILD_SECS:-420}"
-[[ "$DQ_PREBUILD" =~ ^[0-9]+$ ]] || DQ_PREBUILD=420
+# restart, where it would be skipped and tried again at once. That most is the default: a build with its
+# checks takes about 10 minutes (5 of them the build), so each second it begins later is one the commits wait after the gap
+# (420 until 2026-12-23 evening).
+DQ_PREBUILD="${WALNUT_DEPLOY_PREBUILD_SECS:-475}"
+[[ "$DQ_PREBUILD" =~ ^[0-9]+$ ]] || DQ_PREBUILD=475
 (( DQ_PREBUILD <= DQ_GAP - DQ_ATTEMPT_GAP )) || DQ_PREBUILD=$(( DQ_GAP > DQ_ATTEMPT_GAP ? DQ_GAP - DQ_ATTEMPT_GAP : 0 ))
 # A busy Mac stretches the gap (2026-11-09: four deploys an hour, each a full build of the web app
 # and five compiled files, took this Mac's load to 200 to 400 with an iOS build and a test run, and
 # messages to sessions waited on the server's queue lock): once a build may begin (DQ_PREBUILD before
-# the gap's end, 180 s after the restart), it waits while the Mac's 1-minute load stays over
-# WALNUT_DEPLOY_BUSY_LOAD per CPU (4), until WALNUT_DEPLOY_BUSY_GAP_SECS (300) after the last restart, or
-# 120 s after the oldest commit waiting, whichever is later; then it goes whatever the load, so the
+# the gap's end, 125 s after the restart), it waits while the Mac's 1-minute load stays over
+# WALNUT_DEPLOY_BUSY_LOAD per CPU (4) with little of its CPU idle (dq_busy_load), until
+# WALNUT_DEPLOY_BUSY_GAP_SECS (180) after the last restart, or 55 s after the oldest commit waiting, whichever is later; then it goes whatever the load, so the
 # commits waiting go out together in one build. It counts from the restart, so it must stay past
 # DQ_GAP - DQ_PREBUILD or it holds nothing (2026-11-26 to 11-30 the gap had outgrown it, unseen:
 # tests/scripts/deploy-queue-gaps.test.ts).
@@ -83,9 +85,9 @@ DQ_PREBUILD="${WALNUT_DEPLOY_PREBUILD_SECS:-420}"
 # 12-23 (166 minutes), most of them to the end with the load no lower. The build runs under the server's
 # priority (build-priority.sh) and takes its web app and type check from another machine, and the
 # restart itself still keeps the whole gap. 360 until that evening: a build takes about 5 minutes, so one
-# begun at 6 was not ready when the gap ended.
-DQ_BUSY_GAP="${WALNUT_DEPLOY_BUSY_GAP_SECS:-300}"
-[[ "$DQ_BUSY_GAP" =~ ^[0-9]+$ ]] || DQ_BUSY_GAP=300
+# begun at 6 was not ready when the gap ended. 300 for a few hours: the load never fell in those two minutes.
+DQ_BUSY_GAP="${WALNUT_DEPLOY_BUSY_GAP_SECS:-180}"
+[[ "$DQ_BUSY_GAP" =~ ^[0-9]+$ ]] || DQ_BUSY_GAP=180
 # Tight memory (critical pressure, dq_busy_mem) waits up to WALNUT_DEPLOY_MEM_GAP_SECS (720) after the
 # restart, two minutes past the gap, or two minutes past a later commit: a build then costs the user's
 # own apps. Why warn and a full swap hold nothing: dq_busy_mem.
@@ -102,16 +104,34 @@ else
 fi
 DQ_BUSY_LOAD="${WALNUT_DEPLOY_BUSY_LOAD:-4}"
 [[ "$DQ_BUSY_LOAD" =~ ^[0-9]+(\.[0-9]+)?$ ]] || DQ_BUSY_LOAD=4
-# The 1-minute load when it is over the busy line, else nothing. WALNUT_DEPLOY_LOAD_TEST stands in
+# A Mac with this much of its CPU idle (percent, read over a second) is not busy, whatever its load.
+DQ_BUSY_IDLE="${WALNUT_DEPLOY_BUSY_IDLE:-20}"
+[[ "$DQ_BUSY_IDLE" =~ ^[0-9]+$ ]] || DQ_BUSY_IDLE=20
+# macOS counts every runnable thread as load, and one booted simulator holds over a hundred of them
+# (2026-12-23: load 405 with 40% of the CPU idle, 147 with 35%). Nothing when it cannot be read.
+# WALNUT_DEPLOY_IDLE_TEST stands in for it; a test's own load has no idle of the machine beside it.
+dq_cpu_idle() {
+  local i="${WALNUT_DEPLOY_IDLE_TEST:-}"
+  if [[ -z "$i" && -z "${WALNUT_DEPLOY_LOAD_TEST:-}" && "$(uname -s)" == Darwin ]]; then
+    i="$(iostat -n0 -c 2 -w 1 2>/dev/null | awk 'END { print $3 }')"
+  fi
+  [[ "$i" =~ ^[0-9]+$ ]] && (( 10#$i <= 100 )) && printf '%s' "$(( 10#$i ))"
+  return 0
+}
+# The 1-minute load when it is over the busy line and the CPU has little idle, else nothing. WALNUT_DEPLOY_LOAD_TEST stands in
 # for the machine's load in tests (a path: the load written in that file, read each time).
 dq_busy_load() {
-  local l c line="${1:-$DQ_BUSY_LOAD}"
+  local l c i line="${1:-$DQ_BUSY_LOAD}"
   l="${WALNUT_DEPLOY_LOAD_TEST:-}"
   [[ "$l" != /* ]] || l="$(cat "$l" 2>/dev/null)"
   [[ -n "$l" ]] || l="$(sysctl -n vm.loadavg 2>/dev/null | awk '{print $2}')"
   [[ -n "$l" ]] || l="$(awk '{print $1}' /proc/loadavg 2>/dev/null)"
   c="$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 1)"
-  awk -v l="$l" -v c="$c" -v m="$line" 'BEGIN { if (c < 1) c = 1; if (l != "" && l / c > m) print l }'
+  l="$(awk -v l="$l" -v c="$c" -v m="$line" 'BEGIN { if (c < 1) c = 1; if (l != "" && l / c > m) print l }')"
+  [[ -n "$l" ]] || return 0
+  i="$(dq_cpu_idle)"
+  if [[ -n "$i" ]] && (( i >= DQ_BUSY_IDLE )); then return 0; fi
+  printf '%s\n' "$l"
 }
 
 # Right before production is stopped (dev-prod.sh, after the build and the smoke boot): the stop

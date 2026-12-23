@@ -95,4 +95,14 @@ describe('dev-prod.sh holds the stop while the Mac is busy', () => {
     // A hold that waited reads the move and freeze holds again.
     expect(script.slice(at, at + 300)).toMatch(/if \[\[ "\$\{DQ_BUSY_HELD:-0\}" == "1" \]\]; then\n    dq_hold_moves\n    if declare -F dq_hold_freeze >\/dev\/null; then dq_hold_freeze; fi\n  fi/)
   })
+
+  // macOS counts a booted simulator's threads as load: 405 with 40% of the CPU idle held builds for nothing.
+  it('a high load with enough of the CPU idle is not a busy Mac', async () => {
+    const read = (idle: string) => bash('echo "[$(dq_busy_load 3)]"', { WALNUT_DEPLOY_LOAD_TEST: '9999', WALNUT_DEPLOY_IDLE_TEST: idle })
+    expect((await read('40')).out).toContain('[]')
+    expect((await read('20')).out).toContain('[]')
+    expect((await read('19')).out).toContain('[9999]')
+    expect((await read('')).out).toContain('[9999]') // not known: the load alone decides
+    expect((await read('junk')).out).toContain('[9999]')
+  })
 })
