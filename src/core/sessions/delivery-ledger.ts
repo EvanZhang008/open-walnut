@@ -40,6 +40,7 @@ import { eventData } from '../event-types.js';
 import { observeDeliveryStep, startUndeliveredTell } from './undelivered-tell.js';
 import { TURN_ENDS_KEPT, TurnReads, turnCutShort, type TurnEnd, type TurnFailure } from './delivery-turns.js';
 import { isQuietTurn, quietTurnKind } from './quiet-turn.js';
+import { noteStartHasIt } from './voice-ack-hold.js';
 
 export const DELIVERY_LEDGER_DIR = (): string => path.join(WALNUT_HOME, 'cache', 'delivery-ledger');
 export const DELIVERY_KEEP_DAYS = 14;
@@ -520,21 +521,23 @@ export async function readDeliveryLines(days = 3, nowMs = Date.now()): Promise<D
  * a native start, a host's start), recorded once the start has its session id (recordStartLine).
  * Wraps the start's commit (hints/hint-send.ts prepareStartHints), which every branch of both start
  * entries calls with that id (claude-code-session.ts). `queued`: its first line is a queue row
- * (an ACP start), recorded where the queue stores it.
+ * (an ACP start), recorded where the queue stores it. `confirmed` false: a host that may have taken the
+ * start did not say it did, so nobody is told the session has the message.
  */
 export function withStartLine<T extends { commit(sessionId: string): Promise<void> }>(
   started: T,
   data: { message?: string; taskId?: string; firstLineUuid?: string; attributionSource?: string },
   source: string | undefined,
   queued: boolean,
-): T {
+): Omit<T, 'commit'> & { commit(sessionId: string, confirmed?: boolean): Promise<void> } {
   if (queued || !data.message?.trim()) return started;
   const at = new Date().toISOString();
   const by = data.attributionSource ?? source;
   return {
     ...started,
-    commit: (sessionId: string) => {
+    commit: (sessionId: string, confirmed = true) => {
       if (sessionId) {
+        if (confirmed) noteStartHasIt(sessionId);
         void import('./send-sent-by.js').then(({ queueSentBy }) => recordStartLine({
           at, sessionId, ...(data.taskId ? { taskId: data.taskId } : {}), ...(by ? { source: by } : {}),
           ...(queueSentBy(by) === 'person' ? { from: 'person' } : {}), ...(data.firstLineUuid ? { lineUuid: data.firstLineUuid } : {}),

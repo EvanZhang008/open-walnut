@@ -323,7 +323,7 @@ describe('start, send, interrupt', () => {
     await post('/host-api/sessions/start', { taskId: 'task-1', message: 'hi' })
     expect(seenAtStart!.data.waitForSpawn).toBe(true)
     const up = '50000000-0000-4000-8000-0000000000b1'
-    expect((await post('/host-api/sessions/start', { taskId: 'task-1', message: 'up-then-throw', preassignedSessionId: up })).body).toEqual({ ok: true, sessionId: up, title: '' })
+    expect((await post('/host-api/sessions/start', { taskId: 'task-1', message: 'up-then-throw', preassignedSessionId: up })).body).toEqual({ ok: true, sessionId: up, title: '', unconfirmed: true })
     // With no session up, it is a refusal as before.
     expect((await post('/host-api/sessions/start', { taskId: 'task-1', message: 'up-then-throw', preassignedSessionId: '50000000-0000-4000-8000-0000000000b2' })).body).toMatchObject({ ok: false })
   })

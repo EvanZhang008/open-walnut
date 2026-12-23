@@ -14643,7 +14643,7 @@ export class SessionRunner {
             const { withStartLine } = await import('../core/sessions/delivery-ledger.js')
             const started = withStartLine(await prepareStartHints(startData), startData, event.source, !startGoesToHost(startData.host) && isAcpEngine(startData.engine))
             if (startGoesToHost(started.data.host)) {
-              await startOnJudgingHost(started.data, (sid) => started.commit(sid), event.source, (err) => this.failUnspawnedStart(startData, err))
+              await startOnJudgingHost(started.data, (sid, confirmed) => started.commit(sid, confirmed), event.source, (err) => this.failUnspawnedStart(startData, err))
             } else if (isAcpEngine(startData.engine)) {
               log.session.info('session routing', { taskId: startData.taskId, type: 'acp' })
               void started.commit((await this.handleAcpStart(started.data)).claudeSessionId)
@@ -15691,7 +15691,7 @@ export class SessionRunner {
     const started = withStartLine(await prepareStartHints(data), data, framedBy, !startGoesToHost(data.host) && isAcpEngine(data.engine))
     data = started.data
     assertDemoAdmission() // a stopping Demo starts no session (core/sessions/demo-admission.ts)
-    if (startGoesToHost(data.host)) return startOnJudgingHost(data, (sid) => started.commit(sid), framedBy, (err) => this.failUnspawnedStart(data, err))
+    if (startGoesToHost(data.host)) return startOnJudgingHost(data, (sid, confirmed) => started.commit(sid, confirmed), framedBy, (err) => this.failUnspawnedStart(data, err))
     if (isAcpEngine(data.engine)) {
       const r = await this.handleAcpStart(data)
       void started.commit(r.claudeSessionId)

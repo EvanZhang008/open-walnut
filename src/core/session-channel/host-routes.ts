@@ -282,7 +282,8 @@ export function createHostSessionRoutes(o: HostRoutesOptions): HostSessionRoutes
       // leader never runs it itself (its row and facts tell the rest).
       if (pre && runner && (runner.findSessionByClaudeId(pre) || runner.findAcpSession(pre))) {
         o.log?.('warn', 'host sessions: a start threw after its session came up; answered as taken', { taskId: body.taskId, sessionId: pre, error: errText(err) })
-        return { status: 200, body: { ok: true, sessionId: pre, title: '' } }
+        // `unconfirmed`: it may never have got its first line.
+        return { status: 200, body: { ok: true, sessionId: pre, title: '', unconfirmed: true } }
       }
       if (pre) {
         try { o.claim?.release(pre) } catch (e) { o.log?.('warn', 'host sessions: a failed start\'s claim was not released', { sessionId: pre, error: errText(e) }) }

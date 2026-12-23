@@ -5,7 +5,9 @@
  * The web hears `session:messages-delivered` itself. The phone's session stream does not carry it, so
  * `POST /api/v1/voice/ack` with a `sessionId` answers only once the session has the message:
  *   - `messageId`: that queued message was written to the session (or the session read it);
- *   - none: the session's own first line, for a message that started the session.
+ *   - none: the message that started the session. The start carries it and no queue row does, so neither
+ *     event above names it (in two weeks of real starts, 0 of 659 did): the start's own commit tells
+ *     (`noteStartHasIt`), which runs once the process is up with that message in its input.
  *
  * A message whose own text still asks the session for a first sentence is never one of them: an
  * older companion takes the phone's send itself and does not know `voiceAcked`, so the person would
@@ -42,6 +44,11 @@ function note(key: string): void {
     reached.delete(old)
   }
   for (const tell of waiting.get(key) ?? []) tell(now)
+}
+
+/** The session started, its first message in its input (withStartLine, delivery-ledger.ts). */
+export function noteStartHasIt(sessionId: string): void {
+  note(sessionKey(sessionId))
 }
 
 function noteOwn(id: string): void {

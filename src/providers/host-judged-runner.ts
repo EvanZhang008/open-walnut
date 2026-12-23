@@ -204,7 +204,7 @@ export function startGoesToHost(host: string | undefined): boolean {
  * source of the start, which frames its first message on the host as it would here.
  */
 export async function startOnJudgingHost<T extends StartData>(
-  data: T, commit: (sid: string) => Promise<void>, source?: string,
+  data: T, commit: (sid: string, confirmed?: boolean) => Promise<void>, source?: string,
   /** A start whose answer was lost and whose born row never came: fail it as a start that never ran. */
   onLost?: (err: Error) => Promise<void>,
 ): Promise<{ claudeSessionId: string; title: string }> {
@@ -280,7 +280,7 @@ export async function startOnJudgingHost<T extends StartData>(
     if (typeof seeded === 'string' && seeded) {
       armLostStartCheck(seeded, host, handed, why, startLostHooks(seeded, host, onLost))
       log.session.warn('host start: no answer from the host; the session stays the host\'s and its channel tells what became of it', { sessionId: seeded, host, error: why })
-      detach(commit(seeded))
+      detach(commit(seeded, false))
       return { claudeSessionId: seeded, title: '' }
     }
     throw new HostStartOutcomeUnknown(`the host ${host} did not answer the start (${why}); if it took it, its channel brings the session`)
@@ -317,7 +317,7 @@ export async function startOnJudgingHost<T extends StartData>(
   }
   if (typeof seeded === 'string' && seeded) handOverAnswered(seeded)
   kinds.set(a.sessionId, isAcpEngine(data.engine) ? 'acp' : 'native')
-  detach(commit(a.sessionId))
+  detach(commit(a.sessionId, a.unconfirmed !== true))
   // The start is this leader's, so its session:started is too, as the runner says it for a start
   // it runs (handleStart), now with the id the host named; unless the channel said it first (the
   // host's born row of it, or its own fact, beat this answer): one per session (claimHostStarted).

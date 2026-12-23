@@ -9,6 +9,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
+import path from 'node:path'
 import type { Server as HttpServer } from 'node:http'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
@@ -22,6 +23,7 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { parseHinted, renderHintBlock } from '../../src/core/hints/hint-format.js'
 import { setVoiceAckModel } from '../../src/core/sessions/voice-ack.js'
 import { whenSessionHasIt } from '../../src/core/sessions/voice-ack-hold.js'
+import { withStartLine } from '../../src/core/sessions/delivery-ledger.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 
@@ -30,6 +32,7 @@ let daemon: MockDaemon
 let server: HttpServer
 let port: number
 
+const MOCK_CLI = path.resolve(import.meta.dirname, '../providers/mock-claude.mjs')
 const KIND = 'voice-interrupted'
 const url = (p: string) => `http://localhost:${port}${p}`
 const post = (p: string, body: unknown) => fetch(url(p), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -54,6 +57,7 @@ beforeAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 })
   await fs.mkdir(WALNUT_HOME, { recursive: true })
   daemon = await createMockDaemon()
+  sessionRunner.setCliCommand(MOCK_CLI)
   sessionRunner.setTestDaemonUrl(`ws://127.0.0.1:${daemon.port}`)
   server = await startServer({ port: 0, dev: true })
   const addr = server.address()
@@ -174,10 +178,26 @@ describe('POST /api/v1/voice/ack held until the session has the message', () => 
     expect(await ack({ sessionId: sid, messageId: 'qm-ack-older' })).toMatchObject({ say: null, unreached: true })
   })
 
-  it('a start: the sentence comes with the first line the new session reads', async () => {
-    const held = ack({ sessionId: 'voice-ack-start' })
-    bus.emit(EventNames.SESSION_USER_LINE, { sessionId: 'voice-ack-start', uuid: 'u-1' } as never, ['main-ai'], { source: 'test' })
-    expect((await held).say).toMatchObject(say)
+  // Started for real, never by an event the test makes up: nothing but the start itself names the
+  // message a start carries, and a made-up event once hid that no real start ever told.
+  it.each([
+    ['an ask', { walnutAgent: true }],
+    ['a session in a folder', { cwd: '/tmp' }],
+  ])('a start (%s): the sentence comes once the new session is up with the words', async (_what, where) => {
+    const res = await post('/api/v1/sessions', { message: 'look at the deploy', voice: true, voiceAcked: true, ...where })
+    const launched = (await res.json()) as { sessionId: string }
+    expect(res.status, JSON.stringify(launched)).toBe(201)
+    const answer = await ack({ sessionId: launched.sessionId })
+    expect(answer).toMatchObject({ kind: 'work', say })
+    expect(answer.reachedMsAgo).toBeGreaterThanOrEqual(0)
+  })
+
+  it('a start its host did not confirm is never said to be worked on', async () => {
+    const start = (): ReturnType<typeof withStartLine> => withStartLine({ commit: async () => {} }, { message: 'look at the deploy' }, 'test', false)
+    await start().commit('voice-ack-unsure', false)
+    expect(await whenSessionHasIt({ sessionId: 'voice-ack-unsure' }, 50)).toBeNull()
+    await start().commit('voice-ack-unsure')
+    expect(await whenSessionHasIt({ sessionId: 'voice-ack-unsure' }, 50)).toBeGreaterThan(0)
   })
 
   it('a message the session never got is never said to be worked on', async () => {
