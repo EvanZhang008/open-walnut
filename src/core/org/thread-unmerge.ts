@@ -34,7 +34,6 @@
 import { keptSig, mergedAway, type KeptField, type MergeKept } from './thread-merged-record.js';
 import { branchesAfterUnmerge } from './thread-layers.js';
 import { fallbackTitle, ThreadError, threadIdNow, withoutMessages, type OrgThread, type ThreadMessage, type ThreadsFile, type ThreadWriter } from './threads-model.js';
-import { turnWriteKey, type TurnWrite } from './turn-write-mark.js';
 
 /** `taken`: ids of replies this step took off on purpose (the merged thread's first post, filed on the kept thread by the merge). */
 export interface Unmerged { file: ThreadsFile; thread: OrgThread; messages: string[]; into: string; taken: string[] }
@@ -58,17 +57,27 @@ const SUMMARY_FIELDS: ReadonlySet<string> = new Set([
  * reads as the merge left it, and in the groups that belong together: the summary's fields go back
  * only when every one of them still reads so (never old words under a new time or writer), and the
  * state goes back only with its summary, on a thread nothing was said on since the merge (`mergedAt`):
- * a summary the node wrote since keeps the state it wrote it in. Pure.
+ * a summary the node wrote since keeps the state it wrote it in. A list field (its tasks, the marks
+ * of the turns that wrote it) that changed since gives back only the items the merge added. Pure.
  */
-function withFieldsBack(t: OrgThread, kept: Record<string, KeptField>, mergedAt: string): OrgThread {
+function withFieldsBack(t: OrgThread, kept: Record<string, KeptField>, from: Fields, mergedAt: string): OrgThread {
   const next = { ...t } as unknown as Fields;
   const stands = (k: string): boolean => keptSig(next[k]) === kept[k]!.left;
-  const keys = Object.keys(kept).filter((k) => k !== 'turnWrites' && k !== 'state');
+  const keys = Object.keys(kept).filter((k) => k !== 'state');
   const summaryBack = keys.filter((k) => SUMMARY_FIELDS.has(k)).every(stands) && !(t.replyAt && t.replyAt > mergedAt);
   const since = t.messages.some((m) => m.at > mergedAt || (m.answer?.at ?? '') > mergedAt);
   const back = keys.filter((k) => (SUMMARY_FIELDS.has(k) ? summaryBack : stands(k)));
   if (kept.state && stands('state') && summaryBack && !since) back.push('state');
   for (const k of back) { const f = kept[k]!; if (f.was === undefined) delete next[k]; else next[k] = f.was; }
+  // A list the merge added the merged thread's items to, and something else was added to since (a
+  // task linked, a turn's mark): only what the merge added goes, each item the thread held before stays.
+  for (const k of keys) {
+    const [now, theirs, was] = [next[k], from[k], kept[k]!.was];
+    if (back.includes(k) || SUMMARY_FIELDS.has(k) || !Array.isArray(now) || !Array.isArray(theirs) || (was !== undefined && !Array.isArray(was))) continue;
+    const [had, added] = [new Set((was as unknown[] | undefined ?? []).map(keptSig)), new Set(theirs.map(keptSig))];
+    const left = now.filter((x) => had.has(keptSig(x)) || !added.has(keptSig(x)));
+    if (left.length) next[k] = left; else delete next[k];
+  }
   return next as unknown as OrgThread;
 }
 
@@ -103,7 +112,8 @@ function withoutFirstPost<M extends ThreadMessage>(messages: readonly M[], id: s
 /**
  * `cur` with the merge of `fromId` into `intoRaw` taken back (the header). Null: the kept thread holds
  * no message of that merge. Throws ThreadError for a kept thread that is not on the file, or one the
- * merge's messages are all it holds: then nothing of it stands. Pure.
+ * merge's messages are all it holds, or when another thread holds the merged thread's id: then
+ * nothing of it stands. Pure.
  */
 export function unmergeThread(cur: ThreadsFile, intoRaw: string, fromId: string, by: ThreadWriter, at: string, opts: UnmergeOptions = {}): Unmerged | null {
   const intoId = threadIdNow(cur, intoRaw);
@@ -112,11 +122,12 @@ export function unmergeThread(cur: ThreadsFile, intoRaw: string, fromId: string,
   // A thread that lives on another node now is not this node's to change: its messages are there.
   if (into.movedTo || mergedAway(into)) throw new ThreadError('thread_closed', 409, 'The thread it was merged into is no longer on this node, so the merge cannot be split back here.');
   const going = into.messages.filter((m) => m.mergedFrom === fromId);
-  if (!going.length) return null;
   const record = cur.threads.find((t) => t.id === fromId && mergedAway(t) && !t.mergedInto!.task);
-  // A thread that lives here under that id again (never written by Walnut): the messages join it.
-  const live = cur.threads.find((t) => t.id === fromId && !t.closed && !t.mergedInto && !t.movedTo);
-  const kept: MergeKept | undefined = live ? undefined : record?.mergeKept;
+  const kept: MergeKept | undefined = record?.mergeKept;
+  // A merged thread that held only its first post (the node opened it) comes back from what its record kept.
+  if (!going.length && !kept?.from.opener) return null;
+  // Anything else under that id (a thread open or closed here, a pointer) is not this merge's record: nothing is made over it.
+  if (cur.threads.some((t) => t.id === fromId && t !== record)) throw new ThreadError('bad_input', 409, 'A thread with the merged thread\'s id is on this node already, so the merge cannot be split back.');
   const mergedAt = record?.mergedInto?.at;
 
   // Its first post, filed on the kept thread by the merge, comes off wherever it hangs: it is on its own thread again.
@@ -127,13 +138,13 @@ export function unmergeThread(cur: ThreadsFile, intoRaw: string, fromId: string,
     // The arrival time the merge gave it goes; one it had before, or got since, stays.
     return { ...rest, ...(arrivedAt && arrivedAt !== mergedAt ? { arrivedAt } : {}), ...(kept?.marks?.[m.id] ?? {}) };
   });
+  // Read only where there is no kept thread to come back: then the merge's messages are all there is of it.
   const first = back[0]!;
   // The ids merged into it before go back with it: the ones it held, or those whose record still names it.
   const pointsHere = (id: string) => cur.threads.some((t) => t.id === id && mergedAway(t) && t.mergedInto!.id === fromId);
   const own = new Set(kept ? kept.from.was ?? [] : (into.was ?? []).filter(pointsHere));
-  const base: OrgThread = live
-    ?? (kept ? { ...kept.from, messages: [] }
-      : record ? {
+  const base: OrgThread = kept ? { ...kept.from, messages: [] }
+    : record ? {
         id: fromId, title: record.title, state: record.state, messages: [], createdAt: record.createdAt, updatedAt: at, by,
         // A title its first message does not give was given to it: it stays when messages come and go.
         ...(record.title !== fallbackTitle(first.text, opts.lang) ? { titled: true } : {}),
@@ -142,7 +153,7 @@ export function unmergeThread(cur: ThreadsFile, intoRaw: string, fromId: string,
       } : {
         id: fromId, title: opts.title || fallbackTitle(first.text, opts.lang), state: 'new', messages: [], createdAt: first.at, updatedAt: at, by,
         ...(opts.title ? { titled: true } : {}),
-      });
+      };
   // The marks of the turns that wrote it, as its record holds them now.
   const marks = record?.turnWrites ?? base.turnWrites;
   let next = withoutMessages(into, new Set(going.map((m) => m.id)), by, at);
@@ -166,20 +177,11 @@ export function unmergeThread(cur: ThreadsFile, intoRaw: string, fromId: string,
   const wasBy = Object.fromEntries(Object.entries(next.wasBy ?? {}).filter(([id]) => was.includes(id)));
   const { was: _w, wasBy: _b, ...rest } = next;
   next = { ...rest, ...(was.length ? { was } : {}), ...(Object.keys(wasBy).length ? { wasBy } : {}) };
-  if (kept) {
-    next = withFieldsBack(next, kept.into, mergedAt ?? at);
-    // The turns that wrote the merged thread wrote this one only through the merge: the marks it did not hold before go.
-    const before = kept.into.turnWrites;
-    if (before && next.turnWrites?.length) {
-      const [had, theirs] = [new Set((Array.isArray(before.was) ? before.was as TurnWrite[] : []).map(turnWriteKey)), new Set((marks ?? []).map(turnWriteKey))];
-      const left = next.turnWrites.filter((w) => had.has(turnWriteKey(w)) || !theirs.has(turnWriteKey(w)));
-      const { turnWrites: _t, ...others } = next;
-      next = { ...others, ...(left.length ? { turnWrites: left } : {}) };
-    }
-  }
+  // The turns that wrote the merged thread wrote this one only through the merge: the marks it did not hold before go (the list rule).
+  if (kept) next = withFieldsBack(next, kept.into, { ...kept.from, turnWrites: marks } as Fields, mergedAt ?? at);
   const placed = cur.threads.flatMap((t): OrgThread[] => {
     if (t.id === intoId) return [next];
-    if (t.id === fromId) return t === (live ?? record) ? [thread] : [];
+    if (t.id === fromId) return [thread];
     // A later merge into the same thread that remembers this merge's value as its "before": the value before this one.
     if (kept && t.mergeKept && mergedAway(t) && t.mergedInto!.id === intoId) {
       let changed = false;
@@ -194,7 +196,7 @@ export function unmergeThread(cur: ThreadsFile, intoRaw: string, fromId: string,
     }
     return [t];
   });
-  if (!record && !live) placed.push(thread);
+  if (!record) placed.push(thread);
   // What hung under the merged thread hangs under it again (thread-layers.ts), one level deep.
   const threads = branchesAfterUnmerge(placed, fromId, intoId, new Set(kept?.branches ?? []));
   return { file: { ...cur, threads }, thread: threads.find((t) => t.id === fromId) ?? thread, messages: going.map((m) => m.id), into: intoId, taken };

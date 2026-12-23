@@ -14,6 +14,8 @@
  *   - message numbers: what comes home takes its own number back (the write layer);
  *   - the thread that came back is marked split out; the kept thread's fields go back in groups (a
  *     summary whole, the state only with it); a kept thread that moved away is refused;
+ *   - a list the merge added to (tasks, turn marks) gives back only what the merge added; a merged
+ *     thread that held only its first post comes back; another thread under its id is never written over;
  *   - Organize's rule 1 on the write (guards.ts guardWrite, the two threads reshaped on purpose):
  *     it goes through; it is refused when unseen words would be gone, when a read mark of the kept
  *     thread moved, and when the threads are not named as reshaped;
@@ -225,6 +227,50 @@ describe('a merge taken back: the merged thread is a thread again under its own 
     expect(of(roundTrip(unmergeThread(asked, B, A, 'human', at(110))!.file), B).state).toBe('answered')
   })
 
+  it('a task linked to the kept thread since the merge stays on it; the merged thread\'s tasks go home, on one card each', () => {
+    const before = roundTrip(file(heaterAgain(), { ...heaterNight(), tasks: ['task-night'] } as OrgThread))
+    const merged = merge(before, A, B, 100)
+    expect(of(merged, B).tasks).toEqual(['task-night', 'task-breaker'])
+    const linked = roundTrip({ ...merged, threads: merged.threads.map((t) => (t.id === B ? { ...t, tasks: [...t.tasks!, 'task-new'] } : t)) })
+    const back = roundTrip(unmergeThread(linked, B, A, 'human', at(110))!.file)
+    expect(of(back, B).tasks).toEqual(['task-night', 'task-new'])
+    expect(of(back, A).tasks).toEqual(['task-breaker'])
+    // A turn that wrote the kept thread since: its mark stays, the merged thread's go home.
+    const wrote = roundTrip({ ...merged, threads: merged.threads.map((t) => (t.id === B ? { ...t, turnWrites: [...t.turnWrites!, { sid: 'sid-later', at: at(105) }] } : t)) })
+    const home = roundTrip(unmergeThread(wrote, B, A, 'human', at(110))!.file)
+    expect(of(home, B).turnWrites!.map((w) => w.sid)).toEqual(['sid-night', 'sid-later'])
+    expect(of(home, A).turnWrites!.map((w) => w.sid)).toEqual(['sid-again'])
+  })
+
+  it('a merged thread that held only its first post comes back from its record: the first post, its line and its state', () => {
+    const post = (text: string, min: number) => ({ text, at: at(min), from: 'task', by: BY })
+    const first = { id: A, title: 'Greenhouse heater tripped again', titled: true, state: 'answered', createdAt: at(5), updatedAt: at(5), by: BY, messages: [], opener: post('The greenhouse heater tripped again last night.', 5), latest: 'Tripped again last night', latest_at: at(5) } as unknown as OrgThread
+    const night = { ...heaterNight(), opener: post('The greenhouse heater trips at night.', 4) } as OrgThread
+    const before = roundTrip(file(first, night))
+    const merged = roundTrip(mergeThreads(before, A, B, BY, at(100), { carry: true, undo: true }).file)
+    expect(mergedAway(of(merged, A))).toBe(true)
+    expect(of(merged, B).messages.some((m) => m.mergedFrom === A)).toBe(false)
+    const r = unmergeThread(merged, B, A, 'human', at(110))!
+    expect(r.messages).toEqual([])
+    const back = roundTrip(r.file)
+    expect(still(of(back, A))).toEqual(still(of(before, A)))
+    expect(of(back, A).opener?.text).toBe('The greenhouse heater tripped again last night.')
+    expect(still(of(back, B))).toEqual(still(of(before, B)))
+    expect(back.threads.some((t) => t.mergedInto)).toBe(false)
+    expect(threadIdNow(back, A)).toBe(A)
+    // Taken back once: nothing left.
+    expect(unmergeThread(back, B, A, 'human', at(120))).toBeNull()
+  })
+
+  it('another thread under the merged thread\'s id (open or closed, no record of this merge) is never written over: refused', () => {
+    const merged = merge(roundTrip(file(heaterAgain(), heaterNight())), A, B, 100)
+    const closedTwin = { ...heaterFan(), id: A, closed: { how: 'acked', at: at(104), by: 'human' } } as OrgThread
+    for (const twin of [{ ...heaterFan(), id: A } as OrgThread, closedTwin]) {
+      const held = { ...merged, threads: [...merged.threads.filter((t) => t.id !== A), twin] }
+      expect(() => unmergeThread(held, B, A, 'human', at(110))).toThrow(/on this node already/)
+    }
+  })
+
   it('a kept thread that moved to another node since is refused in words, nothing made', () => {
     const merged = merge(roundTrip(file(heaterAgain(), heaterNight())), A, B, 100)
     const moved = { ...merged, threads: merged.threads.map((t) => (t.id === B ? { ...t, closed: { how: 'dropped', at: at(105), by: 'human', told: true }, movedTo: { task: 'node-orchard', title: 'Orchard', at: at(105), by: 'human', kind: 'work' } } as OrgThread : t)) }
@@ -259,6 +305,16 @@ describe('message numbers: what comes home takes its own number back', () => {
     // The kept thread's mark never goes back: a number is never given twice.
     expect(of(back, B).nextN).toBe(of(merged, B).nextN)
   })
+
+  it('a merge of a merge: each split back gives the numbers of that hop, the innermost thread its first ones', () => {
+    const seeded = numbered(file(), roundTrip(file(heaterAgain(), heaterFan(), heaterNight())), 60)
+    const inner = numbered(seeded, mergeThreads(seeded, A, A2, 'human', at(100), { carry: true, undo: true }).file, 100)
+    const outer = numbered(inner, mergeThreads(inner, A2, B, 'human', at(101), { carry: true, undo: true }).file, 101)
+    const one = numbered(outer, unmergeThread(outer, B, A2, 'human', at(110))!.file, 110)
+    expect(ns(of(one, A2))).toEqual(ns(of(inner, A2)))
+    const both = numbered(one, unmergeThread(one, A2, A, 'human', at(111))!.file, 111)
+    for (const id of [A, A2, B]) expect(ns(of(both, id)), id).toEqual(ns(of(seeded, id)))
+  })
 })
 
 describe('Organize\'s rule 1 holds the write: nothing he has not seen reads as seen, or is gone', () => {
@@ -291,6 +347,36 @@ describe('Organize\'s rule 1 holds the write: nothing he has not seen reads as s
       for (const id of [A, A2, B]) expect(unseen(roundTrip(second.file), id), id).toEqual(unseen(before, id))
     })
   }
+
+  it('a merge of a merge: the middle thread is taken out of the last one through the rule, then the first out of the middle', () => {
+    const before = roundTrip(file(heaterAgain(), heaterFan(), heaterNight()))
+    const chained = merge(merge(before, A, A2, 100), A2, B, 101)
+    const first = unmergeThread(chained, B, A2, 'human', at(110))!
+    expect(() => guardWrite(chained, first.file, ctx(A2, B))).not.toThrow()
+    const one = roundTrip(first.file)
+    expect(threadIdNow(one, A)).toBe(A2)
+    const second = unmergeThread(one, A2, A, 'human', at(111))!
+    expect(() => guardWrite(one, second.file, ctx(A, A2))).not.toThrow()
+    const both = roundTrip(second.file)
+    for (const id of [A, A2, B]) {
+      expect(of(both, id).messages.map((m) => m.id), id).toEqual(of(before, id).messages.map((m) => m.id))
+      expect(of(both, id).reply, id).toBe(of(before, id).reply)
+      // Each summary he had not read is unread on its own card again. (His later message on the middle
+      // thread read the first thread's answer while they were one: the merge's own rule, which Organize's
+      // Apply holds to its guard; these merges are made by the model alone.)
+      expect(unseen(both, id).includes('description'), id).toBe(unseen(before, id).includes('description'))
+      expect(threadIdNow(both, id)).toBe(id)
+    }
+  })
+
+  it('a kept card that already carried an earlier note passes the rule', () => {
+    const noted = { ...heaterNight(), reply: `${heaterNight().reply}\n\n**Earlier on this card:** The breaker was checked in October.` } as OrgThread
+    const before = roundTrip(file(heaterAgain(), noted))
+    const merged = merge(before, A, B, 100)
+    const back = unmergeThread(merged, B, A, 'human', at(110))!.file
+    expect(() => guardWrite(merged, back, ctx(A, B))).not.toThrow()
+    expect(of(roundTrip(back), B).reply).toBe(noted.reply)
+  })
 
   it('a card that already carried an earlier note passes the rule too', () => {
     const noted = { ...heaterAgain(), reply: `${heaterAgain().reply}\n\n**Earlier on this card:** The heater tripped twice in November.` } as OrgThread

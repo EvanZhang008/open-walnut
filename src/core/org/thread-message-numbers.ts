@@ -16,7 +16,7 @@
  * - an item a merge or split of this write brought from another thread of the node takes the next
  *   number here and keeps where it was (`was: {thread, n}`); one that comes home to a merged thread
  *   this write made a thread again (thread-unmerge.ts) takes the number it had there back, its
- *   `was` gone; a thread that came from another node
+ *   `was` the hop before (a merge keeps the hop it wrote over: `was.was`), or gone; a thread that came from another node
  *   came whole, its numbers and its mark with it; two items holding one number: the oldest keeps
  *   it, the other takes the next and keeps the one it gave up (`was`);
  * - an item new in this write says who wrote it (`by`); a reply it filed, or one whose words a write
@@ -219,6 +219,14 @@ function carryFirstPosts(edits: readonly Edit[], curThreads: ReadonlyMap<string,
   }
 }
 
+/** How many hops back a message keeps where it was. */
+const WAS_HOPS = 8;
+/** The hop a message keeps under a new one: where it was, whole and well-formed only, at most WAS_HOPS deep. */
+function hopBefore(was: ItemWas | undefined, depth = 1): { was?: ItemWas } {
+  if (!was || depth >= WAS_HOPS || typeof was.thread !== 'string' || !validN(was.n)) return {};
+  return { was: { thread: was.thread, n: was.n, ...hopBefore(was.was, depth + 1) } };
+}
+
 function numberThread(w: Work, was: OrgThread | undefined, seenIds: Set<string>, repoint: Map<string, ItemRef | null>, newId: (seed: string) => string, o: NumberItemsOpts): void {
   const e = w.e;
   const tid = e.t.id;
@@ -236,9 +244,10 @@ function numberThread(w: Work, was: OrgThread | undefined, seenIds: Set<string>,
     const prev = prevOf(it);
     if (prev !== undefined && prev !== tid && validN(n)) {
       const home = cameBack ? it.get().was : undefined;
-      if (home?.thread !== tid || !validN(home.n)) { due.push(it); from.set(it, { thread: prev, n }); continue; }
+      if (home?.thread !== tid || !validN(home.n)) { due.push(it); from.set(it, { thread: prev, n, ...hopBefore(it.get().was) }); continue; }
       n = home.n;
-      set(it, { n, was: undefined });
+      // Where it was before it came to this thread, when a merge of a merge brought it (the hop it kept).
+      set(it, { n, was: hopBefore(home.was).was });
       const id = it.kind === 'msg' ? it.get().id : idOf(it);
       if (id) repoint.set(id, { thread: tid, id });
     }

@@ -11,7 +11,8 @@ import type { ThreadReply } from './thread-requests.js';
 /** A message by its internal id (tm- his, rp- the node's or its first post) and the thread that held it when it was named. */
 export interface ItemRef { thread: string; id: string }
 /** Where a message was before it moved, or before it gave way to an older one holding its number: that thread and its number there. */
-export interface ItemWas { thread: string; n: number }
+/** `was`: where it was before that, hop by hop (a merge of a merge), so each split back gives it the number it had there. */
+export interface ItemWas { thread: string; n: number; was?: ItemWas }
 /** A message of the node put aside until a time (stored only: the status rule that reads it is stage 2). */
 export interface ReplySnooze { until: string; at: string; by: ThreadWriter }
 export const ARTIFACT_KINDS = ['link', 'file', 'cr'] as const;

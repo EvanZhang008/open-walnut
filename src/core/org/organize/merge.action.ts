@@ -236,12 +236,14 @@ export interface MergedPair { from: string; into: string; title: string; intoTit
 /** How many applied merges a list answers. */
 export const MERGED_LIST_MAX = 20;
 
-/** The applied merges of the record that a split back still undoes on `file`: the kept thread is open here and holds a message the merge brought in. Newest first. Pure. */
+/** The applied merges of the record that a split back still undoes on `file`: the kept thread is open here and holds a message the merge brought in, or the merged thread's record kept its first post. Newest first. Pure. */
 export function mergedPairs(merges: OrganizeMerges | undefined, file: Pick<ThreadsFile, 'threads'>): MergedPair[] {
   const out: MergedPair[] = [];
   for (const a of [...(merges?.applied ?? [])].sort((x, y) => y.at.localeCompare(x.at))) {
     const into = file.threads.find((t) => t.id === a.into);
-    if (!into || into.closed || into.movedTo || !into.messages.some((m) => m.mergedFrom === a.from)) continue;
+    // What a split back gives back: a message the merge brought in, or the first post its record kept (a thread that held nothing else).
+    const firstPost = file.threads.some((t) => t.id === a.from && t.mergedInto?.id === a.into && !!t.mergeKept?.from.opener);
+    if (!into || into.closed || into.movedTo || !(firstPost || into.messages.some((m) => m.mergedFrom === a.from))) continue;
     out.push({ from: a.from, into: a.into, title: a.title, intoTitle: into.title, at: a.at });
     if (out.length >= MERGED_LIST_MAX) break;
   }

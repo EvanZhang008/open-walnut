@@ -2358,7 +2358,13 @@ record stayed in Closed, two cards of one title):
 - The thread that came back is marked split out (`splitOut`), as every thread someone took out is,
   so the pair is not proposed, applied or joined again by a check.
 - `mergeKept` is the store's: no read serves it (`node-view.ts`, the list's `fieldsOf`).
-- A kept thread that moved to another node since is refused in words; nothing is written.
+- A list the merge added to (the kept thread's tasks, its turn marks) and that grew since gives
+  back only the items the merge added. A merged thread that held only its first post comes back
+  from its record and is listed for a split back.
+- A kept thread that moved to another node since, or another thread under the merged thread's id,
+  is refused in words; nothing is written.
+- A merge of a merge keeps each hop of where a message was (`was.was`), so each split back gives
+  it the number it had on that thread.
 - A message that comes home takes the number it had there back (`thread-message-numbers.ts`).
 - Two merges into one thread are taken back in either order. A merge applied before the record
   kept this gives back the id, title, state and messages; the summary stays in the kept thread's

@@ -387,6 +387,52 @@ describe('merge', () => {
       }, 60_000)
     }
 
+    it('a merged thread that held only its first post is listed for a split back and comes back whole', async () => {
+      const post = (text: string, min: number) => ({ text, at: ago(min), from: 'task', by: `task:${NODE}` })
+      const [, kept] = pair()
+      const from = { id: `th-${hex(++seq)}`, title: 'Greenhouse heater tripped again', titled: true, state: 'answered', createdAt: ago(300), updatedAt: ago(300), by: `task:${NODE}`, messages: [], opener: post('The greenhouse heater tripped again last night.', 300), latest: 'Tripped again last night', latest_at: ago(300) } as unknown as OrgThread
+      const into = { ...kept, opener: post('The greenhouse heater trips at night.', 400) } as OrgThread
+      await seed([from, into])
+      await applyMerge(NODE, from.id, into.id, 'human')
+      expect((await stored(from.id)).mergedInto?.id).toBe(into.id)
+      expect((await stored(into.id)).messages.some((m) => m.mergedFrom === from.id)).toBe(false)
+      expect((await listMerges(NODE)).merged.map((m) => [m.from, m.into])).toEqual([[from.id, into.id]])
+      const back = await splitBack(NODE, into.id, from.id, 'human')
+      expect([back.thread!.id, back.messages]).toEqual([from.id, []])
+      const restored = await stored(from.id)
+      expect([restored.opener?.text, restored.latest, restored.state, restored.closed, restored.mergedInto]).toEqual(['The greenhouse heater tripped again last night.', 'Tripped again last night', 'answered', undefined, undefined])
+      expect((await stored(into.id)).opener?.text).toBe('The greenhouse heater trips at night.')
+      expect((await listMerges(NODE)).merged).toEqual([])
+    }, 60_000)
+
+    it('a task he attached to the kept thread after the merge stays on it; one attached to the merged thread before the merge goes home with it', async () => {
+      const [from, into] = pair()
+      await seed([from, into])
+      // The card's own door (thread_update / the card's task chips): these beside the ones it has.
+      await store.patchThread(NODE, from.id, { add_tasks: ['task-fuse'] }, 'human')
+      await store.patchThread(NODE, into.id, { add_tasks: ['task-breaker'] }, 'human')
+      await applyMerge(NODE, from.id, into.id, 'human')
+      expect((await stored(into.id)).tasks).toEqual(['task-breaker', 'task-fuse'])
+      await store.patchThread(NODE, into.id, { add_tasks: ['task-electrician'] }, 'human')
+      const back = await splitBack(NODE, into.id, from.id, 'human')
+      expect(back.thread!.id).toBe(from.id)
+      expect((await stored(from.id)).tasks).toEqual(['task-fuse'])
+      expect((await stored(into.id)).tasks).toEqual(['task-breaker', 'task-electrician'])
+      // One he dropped from the kept thread since stays dropped, and the merged thread's still goes home.
+      await applyMergeAgain()
+      async function applyMergeAgain(): Promise<void> {
+        const [a, b] = pair()
+        await seed([a, b])
+        await store.patchThread(NODE, a.id, { add_tasks: ['task-fuse'] }, 'human')
+        await store.patchThread(NODE, b.id, { add_tasks: ['task-breaker'] }, 'human')
+        await applyMerge(NODE, a.id, b.id, 'human')
+        await store.patchThread(NODE, b.id, { tasks: ['task-fuse'] }, 'human')
+        await splitBack(NODE, b.id, a.id, 'human')
+        expect((await stored(a.id)).tasks).toEqual(['task-fuse'])
+        expect((await stored(b.id)).tasks).toBeUndefined()
+      }
+    }, 60_000)
+
     it('a failure in the middle writes nothing: no half split', async () => {
       const { from, into, file } = await merged()
       hook.failUnmerge = true
