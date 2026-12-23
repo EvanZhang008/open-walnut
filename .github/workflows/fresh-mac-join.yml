@@ -17,11 +17,14 @@ name: Fresh Mac join
 # The Mac it joins is a throwaway Walnut in this job (tests/e2e/host-network-outside-join
 # .e2e.test.ts: temp data, its own daemon, public relays). Its ticket is masked in the
 # logs, and it works once. Two installs:
-#   this-commit (pushes)  the file built from this commit, laid out as a release that
-#                         install.sh reads, so a change is checked before it ships;
+#   this-commit (pushes, the nightly run)  the file built from this commit, laid out as a
+#                         release that install.sh reads, so a change is checked before it ships;
 #   published             exactly the command Settings shows, with what is published today.
 # 2026-11-02: every join test ran with a daemon already up, so none saw that the login
 # service install had no daemon to run and stopped every new machine at step 2.
+# A push that touches the join runs the fresh and existing Macs; the nightly run tests all three,
+# existing-swept only there. GitHub gives an account five macOS runners at once, and every
+# job here held one for up to 50 minutes while the iOS runs waited (2026-12-23).
 
 on:
   push:
@@ -36,6 +39,9 @@ on:
       - 'src/lib/daemon-dir.ts'
       - 'tests/e2e/host-network-outside-join.e2e.test.ts'
       - '.github/workflows/fresh-mac-join.yml'
+  # 02:23 in California, away from the other nightly macOS jobs (05:17, 06:41).
+  schedule:
+    - cron: '23 10 * * *'
   workflow_dispatch:
     inputs:
       walnut:
@@ -89,7 +95,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mac: ${{ fromJSON(inputs.macs || '["fresh","existing","existing-swept"]') }}
+        mac: ${{ fromJSON(inputs.macs || (github.event_name == 'push' && '["fresh","existing"]' || '["fresh","existing","existing-swept"]')) }}
         copy: ${{ fromJSON(inputs.copies || '[1]') }}
     env:
       WALNUT_FROM: ${{ inputs.walnut || 'this-commit' }}

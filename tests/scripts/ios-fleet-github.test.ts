@@ -435,10 +435,12 @@ describe('ios-fleet.yml', () => {
     expect(Object.keys(wf.on)).toEqual(['workflow_dispatch'])
     expect(wf.permissions).toEqual({ contents: 'read' })
     expect(Object.keys(wf.jobs)).toHaveLength(1)
-    // A macOS runner: Apple silicon unless the dispatch names Intel (both standard, free on a public repo).
+    // A macOS runner: Apple silicon unless the dispatch names Intel or the Xcode 27 image, from a fixed
+    // list (all standard, free on a public repo), and the same three in the script and the check.
     expect(job['runs-on']).toBe("${{ inputs.runner || 'macos-26' }}")
-    expect(wf.on.workflow_dispatch.inputs.runner).toMatchObject({ type: 'choice', options: ['macos-26', 'macos-26-intel'], default: 'macos-26' })
-    expect(script).toContain('DEFAULT_RUNNER=macos-26; INTEL_RUNNER=macos-26-intel')
+    expect(wf.on.workflow_dispatch.inputs.runner).toMatchObject({ type: 'choice', options: ['macos-26', 'macos-26-intel', 'xcode-27'], default: 'macos-26' })
+    expect(script).toContain('DEFAULT_RUNNER=macos-26; INTEL_RUNNER=macos-26-intel; XCODE_RUNNER=xcode-27')
+    expect(steps[0]!.run).toContain(`case "$FLEET_RUNNER" in ''|macos-26|macos-26-intel|xcode-27) ;;`)
     const dispatched = [...script.matchAll(/-f (\w+)=/g)].map((m) => m[1]).sort()
     expect(Object.keys(wf.on.workflow_dispatch.inputs).sort()).toEqual(dispatched)
     // github-run.sh finds its run by this name.

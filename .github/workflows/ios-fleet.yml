@@ -43,12 +43,13 @@ on:
       name:
         description: 'The run name github-run.sh finds the run by'
         required: true
-      # Intel only when GitHub has no Apple silicon runner for the run (2026-12-23: "The job was not
-      # acquired by Runner of type hosted"); both are standard runners, free on a public repo.
+      # Intel only when asked for (2026-12-23: it ran the tests 4 to 7 times slower); xcode-27 is
+      # GitHub's Xcode 27 image on Apple silicon (macOS 27), a line of its own when macos-26 has a
+      # long wait. All three are standard runners, free on a public repo; only these, never any label.
       runner:
-        description: 'The macOS runner: macos-26 (Apple silicon) or macos-26-intel'
+        description: 'The macOS runner: macos-26 (Apple silicon), macos-26-intel or xcode-27 (Xcode 27, Apple silicon)'
         type: choice
-        options: [macos-26, macos-26-intel]
+        options: [macos-26, macos-26-intel, xcode-27]
         default: macos-26
 
 permissions:
@@ -84,7 +85,7 @@ jobs:
           [[ "$FLEET_NAME" =~ ^[A-Za-z0-9._-]{1,100}$ ]] || { echo "::error::name must be letters, digits, dot, dash or underscore"; exit 1; }
           [[ "$FLEET_SERVER" =~ ^[a-z-]*$ ]] || { echo "::error::server must be a fixture name"; exit 1; }
           [ -z "$FLEET_SERVER" ] || [ "$FLEET_MODE" = ui ] || { echo "::error::a server fixture pairs a ui run"; exit 1; }
-          case "$FLEET_RUNNER" in ''|macos-26|macos-26-intel) ;; *) echo "::error::runner must be macos-26 or macos-26-intel"; exit 1 ;; esac
+          case "$FLEET_RUNNER" in ''|macos-26|macos-26-intel|xcode-27) ;; *) echo "::error::runner must be macos-26, macos-26-intel or xcode-27"; exit 1 ;; esac
           echo "runner: ${FLEET_RUNNER:-macos-26} ($(uname -m))"
           python3 -c 'import json, os, sys
           a = json.loads(os.environ["FLEET_ARGS"] or "[]")
