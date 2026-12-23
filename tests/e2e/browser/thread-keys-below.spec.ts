@@ -293,6 +293,15 @@ async function opensThere(page: Page, box: Locator, what: string): Promise<void>
   await expect(replyField(box), what).toHaveCount(0)
   await expect(replyKey(box), what).toBeFocused()
 }
+/** His words in the decision's own Reply answer it: it is stored as answered, never as a reply beside an open question. */
+async function answersThere(page: Page, request: APIRequestContext, card: Locator, task: string, id: string): Promise<void> {
+  const words = 'Sunday, once the ground is dry.'
+  await bring(decisionBox(card), 'end')
+  await replyKey(decisionBox(card)).click()
+  await replyField(decisionBox(card)).pressSequentially(words)
+  await page.keyboard.press('Enter')
+  await expect.poll(async () => { const t = await stored(request, task, id); return [t.state === 'needs', t.messages.some((m) => m.text === words), !!t.messages.find((m) => m.text === words)?.re] }, { timeout: 30_000 }).toEqual([false, true, false])
+}
 /** Types `words` in the box's Reply and sends them: stored under that message, on the card, the decision open. */
 async function repliesUnder(page: Page, request: APIRequestContext, card: Locator, task: string, id: string, re: string, words: string): Promise<void> {
   await replyField(boxOf(card, re)).focus()
@@ -442,9 +451,7 @@ for (const width of WIDTHS) {
     for (const part of PARTS) await opensThere(page, boxOf(card, msg(width, REPLY, part)), part)
     // The decision's words have the card's one field already: its Reply goes there, and opens no second.
     await bring(decisionBox(card), 'end')
-    await replyKey(decisionBox(card)).click()
-    await expect(cardField(card)).toBeFocused()
-    await expect(decisionBox(card).locator('textarea')).toHaveCount(0)
+    await opensThere(page, decisionBox(card), 'decision')
 
     const snoozed = msg(width, REPLY, 'snoozed'), acknowledged = msg(width, REPLY, 'old')
     const words = 'Bone meal, or the compost we have?'
@@ -472,6 +479,7 @@ for (const width of WIDTHS) {
     await expect(long).toHaveAttribute('data-ack-stay-box', /.*/)
     await expect.poll(() => greyedRowFaults(long), 'greyed by its own key, from the middle of it').toEqual([])
     await still(page, card, '7-greyed-middle', width)
+    await answersThere(page, request, card, lead.task, id)
   })
 
   test(`${width}: a card he put aside: its tools stand beside the field, with only its start in the list and whole`, async ({ page }) => {
@@ -508,9 +516,7 @@ for (const width of WIDTHS) {
     await still(page, card, '8-below-decision', width)
     await endsWithFieldThenBatch(card, width)
     await still(page, card, '9-below-end', width)
-    await replyKey(decisionBox(card)).click()
-    await expect(cardField(card)).toBeFocused()
-    await expect(decisionBox(card).locator('textarea')).toHaveCount(0)
+    await opensThere(page, decisionBox(card), 'decision')
 
     const re = msg(width, BELOW, 'old'), words = 'Then we leave the small one this year.'
     await opensThere(page, boxOf(card, msg(width, BELOW, 'short')), 'read')
@@ -519,5 +525,7 @@ for (const width of WIDTHS) {
     await replyField(boxOf(card, re)).pressSequentially(words)
     await repliesUnder(page, request, card, lead.below, id, re, words)
     await still(page, card, '10-below-replied', width)
+    // Under the decision itself his words are its answer.
+    await answersThere(page, request, card, lead.below, id)
   })
 }

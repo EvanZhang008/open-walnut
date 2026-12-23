@@ -36,6 +36,10 @@ interface Entry { get: () => DecisionSend | null }
 export interface CardFieldSlot {
   set: (e: Entry, placeholder: string | null, id: string) => void;
   clear: (e: Entry) => void;
+  /** The decision registered now, read at a send: the Reply opened under the decision's own message answers by it (thread-box-reply.tsx). */
+  decision: () => DecisionSend | null;
+  /** The card draws each decision's own field too (a card of a task below): the send is registered, its field stays. */
+  own?: true;
   /** The card's open boxes as drawn now (thread-card-boxes.tsx, after holdAbove): a send's reply goes under the box he sees. */
   drawn: { current: CardBox<OrgThreadMessage>[] | null };
 }
@@ -61,7 +65,7 @@ export function useDecisionSend(s: DecisionSend | null): boolean {
     slot.set(me, placeholder, id);
     return () => slot.clear(me);
   }, [slot, on, placeholder, id]);
-  return !!slot;
+  return !!slot && !slot.own;
 }
 
 type Said = { open: boolean; placeholder: string | null; id: string | null };
@@ -82,6 +86,7 @@ function makeSlot(entry: { current: Entry | null }, setSaid: (f: (p: Said) => Sa
       entry.current = null;
       setSaid((p) => (p.open ? { open: false, placeholder: null, id: null } : p));
     },
+    decision: () => entry.current?.get() ?? null,
     drawn: { current: null },
   };
 }
@@ -91,5 +96,5 @@ export function useCardFieldSlot(): { slot: CardFieldSlot; decision: () => Decis
   const entry = useRef<Entry | null>(null);
   const [said, setSaid] = useState<Said>({ open: false, placeholder: null, id: null });
   const slot = useMemo(() => makeSlot(entry, setSaid), []);
-  return { slot, decision: () => entry.current?.get() ?? null, ...said };
+  return { slot, decision: slot.decision, ...said };
 }

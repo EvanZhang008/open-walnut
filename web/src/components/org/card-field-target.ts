@@ -14,7 +14,7 @@
  * - A reply lock stays a reply when a question opens meanwhile.
  */
 import type { ViewMessage } from '@open-walnut/thread-view';
-import { drawsBoxField, replyBoxOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { replyBoxOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
 /**
  * The decision open in the card now (its slot holds an entry, not held by his choice): decisionOf names it.
@@ -60,32 +60,23 @@ export function sameLock(a: FieldLock | null, b: FieldLock | null): boolean {
   return a.to === 'reply' ? b.to === 'reply' : b.to === 'decision' && a.id === b.id && a.ask === b.ask && a.question === b.question;
 }
 
-/**
- * The message he pressed Reply on while the card's one field stood for it (thread-box-reply.tsx): by thread,
- * until those words are sent or taken out. A newer message that comes while he types never takes them.
- */
-const pinned = new Map<string, string>();
-export const pinReply = (threadId: string, boxKey: string | null): void => { if (boxKey) pinned.set(threadId, boxKey); else pinned.delete(threadId); };
-export const pinnedReply = (threadId: string): string | undefined => pinned.get(threadId);
-
 export type SendTarget<M extends ViewMessage> =
   | { to: 'decision' }
   /** `gone`: his words were begun for a decision that is no longer open. */
-  | { to: 'box'; box: CardBox<M>; gone: boolean; older?: true }
+  | { to: 'box'; box: CardBox<M>; gone: boolean }
   | { to: 'card'; gone: boolean };
 
 /**
  * Where a send goes: the locked decision while it is still the open one, else a reply to the newest
  * message (the newest box that takes words, replyBoxOf over the boxes as drawn; none: the card's own
- * Follow up); `pin`: the message he pressed Reply on, while it is there. No lock (words that came with no keystroke, dictation): as his keystroke would lock now.
+ * Follow up). No lock (words that came with no keystroke, dictation): as his keystroke would lock now.
  */
-export function sendTargetOf<M extends ViewMessage>(lock: FieldLock | null, open: OpenDecision | null, b: Pick<CardBoxes<M>, 'open'>, pin?: string): SendTarget<M> {
+export function sendTargetOf<M extends ViewMessage>(lock: FieldLock | null, open: OpenDecision | null, b: Pick<CardBoxes<M>, 'open'>): SendTarget<M> {
   const at = lock ?? lockOf(open);
   if (at.to === 'decision' && open && open.id === at.id && open.ask === at.ask) return { to: 'decision' };
   const gone = at.to === 'decision';
-  const newest = replyBoxOf(b);
-  const box = b.open.find((x) => x.key === pin && drawsBoxField(x)) ?? newest;
-  return box ? { to: 'box', box, gone, ...(box !== newest ? { older: true as const } : {}) } : { to: 'card', gone };
+  const box = replyBoxOf(b);
+  return box ? { to: 'box', box, gone } : { to: 'card', gone };
 }
 
 /** The target as the field marks it (FollowUp `data-files-under`): 'decision', a box's key, or 'card'. */
@@ -106,6 +97,5 @@ export const GONE_LINE = 'That question is no longer open: this goes as a reply 
 export function targetLineOf<M extends ViewMessage>(words: boolean, lock: FieldLock | null, open: OpenDecision | null, s: SendTarget<M>): string | null {
   if (!words) return null;
   if (s.to === 'decision') return `Answers: ${firstWords(lock?.to === 'decision' ? lock.question : open?.question ?? '')}`;
-  if (s.to === 'box' && s.older) return `Reply to: ${firstWords(s.box.messages[0]?.text ?? s.box.text ?? '')}`;
   return s.gone ? GONE_LINE : REPLY_LINE;
 }

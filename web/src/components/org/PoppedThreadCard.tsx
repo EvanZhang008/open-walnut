@@ -85,7 +85,8 @@ import { CardWriteFailure } from './thread-write-failure';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { messageRowsOf, saysToHim, useRowWords } from './card-id-words';
 import { FollowUpRefused, replyBelow, type ThreadBox } from './thread-follow-up-send';
-import { replyFromBox, type BoxReplyTo } from './thread-box-reply';
+import { replyFromBox, useDecisionWordsBack, type BoxReplyTo } from './thread-box-reply';
+import { CardFieldSlotContext, useCardFieldSlot } from './card-field-slot';
 
 /** A thread of a task below shares no reply with this node's threads (thread-view.ts sharedAnswers). */
 const NO_SHARED: ReadonlySet<string> = new Set();
@@ -211,7 +212,12 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
       await post(text, images, box ? { box } : {});
       return true;
     }),
+    // The Reply under its open decision answers it, as its field at the card's end does; a letter's own words send is in the slot below.
+    ...(letter ? {} : { answer: reply('reply') }),
   } : null;
+  const { slot } = useCardFieldSlot();
+  const decisionSlot = useMemo(() => ({ ...slot, own: true as const }), [slot]);
+  useDecisionWordsBack(t.id, boxes.decision);
   // A box's own refusal is said in that box (thread-write-failure.tsx); every other one here, on the card.
   const shownFailure = failed ?? (leave.failure && !leave.failure.box ? leave.failure.why : null);
   // A Compact call from its menu that did not go (threads_compact, useThreadCompact.ts): said as the node's own card says it.
@@ -261,6 +267,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} desc={desc} description={description?.text} {...(boxed ? { boxWords: everyBoxText(boxes) } : {})} {...(fold.byState ? { latest: replyCard ? latestLine(t, desc)?.text : null, unread: hasUnreadReply(t, {}, now), byDefault: fold.byDefault } : {})} />;
   // Its head's line, handed to every reply and answer drawn in it (CardHeadLine), around the card so its rows stay its own children.
   return (
+    <CardFieldSlotContext.Provider value={decisionSlot}>
     <CardHeadLine.Provider value={headLine}>
     <CardEarlierOpen.Provider value={earlier}>
     <li className={`org-thread is-popped${focused ? ' is-focused' : ''}${keysBelow ? ` ${KEYS_BELOW_CARD}${ids ? ' has-id' : ''}` : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={t.state} data-group={group} data-owner={owner.task_id} data-snoozed={until ? 'true' : undefined} {...ackStayAttrs(stays, t.id)} {...sweepFrameAttrs(sweepOn)}>
@@ -343,5 +350,6 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
     </li>
     </CardEarlierOpen.Provider>
     </CardHeadLine.Provider>
+    </CardFieldSlotContext.Provider>
   );
 }
