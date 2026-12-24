@@ -12,7 +12,6 @@
  * the answer as it came is held here for a chat's reader only, HOLD_MS at most, for the
  * HELD_SESSIONS newest sessions. Nothing here is stored.
  */
-import { useSyncExternalStore } from 'react';
 import { withoutAssistantRawText } from '@open-walnut/raw-reply';
 import { experimentalOn } from '@/hooks/useExperimental';
 import type { SessionHistoryMessage } from '@/types/session';
@@ -23,23 +22,27 @@ export const HOLD_MS = 30_000;
 export const HELD_SESSIONS = 4;
 
 /**
- * One answer of an open, with its rows' raw fields. `askedAt`: lines written since are not in it.
- * `saved`: a first screen, maybe saved before the lines after its last row were written: it is read by
- * only for a row nothing else was read for.
+ * One answer of an open, with its rows' raw fields. `asked`: its place in the order of what this page
+ * asked (askOrder): lines written since are not in it. 0: a first screen, which may have been saved
+ * any time before.
  */
-export interface WrittenAnswer { rows: readonly SessionHistoryMessage[]; askedAt: number; saved: boolean }
-/** What a chat's reader sees: the answers held, the best one last (a saved first screen before any whole read, whichever came first), and whether one is on its way. */
+export interface WrittenAnswer { rows: readonly SessionHistoryMessage[]; asked: number }
+let order = 0;
+/** The next number: a later ask has a higher one (a clock may stand still or go back). */
+export const askOrder = (): number => ++order;
+/** What a chat's reader sees: the answers held, the one asked last at the end, and whether one is on its way. */
 export interface WrittenAnswers { list: readonly WrittenAnswer[]; waiting: boolean }
 
 interface Entry { seen: WrittenAnswers; sent: number; timer?: ReturnType<typeof setTimeout> }
 const NONE: WrittenAnswers = { list: [], waiting: false };
 const entries = new Map<string, Entry>();
-const listeners = new Set<() => void>();
+const listeners = new Map<string, Set<() => void>>();
+const tell = (sessionId: string) => { for (const listener of [...(listeners.get(sessionId) ?? [])]) listener(); };
 
 function put(sessionId: string, entry: Entry, list: readonly WrittenAnswer[]): void {
   entry.seen = { list, waiting: entry.sent > 0 };
   if (list.length === 0 && entry.sent === 0) { clearTimeout(entry.timer); if (entries.get(sessionId) === entry) entries.delete(sessionId); }
-  for (const listener of listeners) listener();
+  tell(sessionId);
 }
 
 /** Sessions whose chat drew its replies as thread cards when it was last on this page. */
@@ -76,7 +79,7 @@ export function writtenReadSent(sessionId: string): (rows: readonly SessionHisto
   entries.delete(sessionId);
   entries.set(sessionId, entry);
   entry.sent++;
-  const askedAt = Date.now();
+  const asked = askOrder();
   put(sessionId, entry, entry.seen.list);
   return (rows, what) => {
     entry.sent--;
@@ -87,7 +90,7 @@ export function writtenReadSent(sessionId: string): (rows: readonly SessionHisto
         clearTimeout(entry.timer);
         entry.timer = setTimeout(() => put(sessionId, entry, []), HOLD_MS);
       }
-      put(sessionId, entry, usable ? [...entry.seen.list, { rows, askedAt, saved: what === 'screen' }].sort((a, b) => Number(b.saved) - Number(a.saved)).slice(-2) : entry.seen.list);
+      put(sessionId, entry, usable ? [...entry.seen.list, { rows, asked: what === 'screen' ? 0 : asked }].sort((a, b) => a.asked - b.asked).slice(-2) : entry.seen.list);
       for (const [sid, old] of entries) {
         if (entries.size <= HELD_SESSIONS) break;
         if (old !== entry && old.sent === 0) put(sid, old, []);
@@ -98,17 +101,19 @@ export function writtenReadSent(sessionId: string): (rows: readonly SessionHisto
 }
 
 /** The session's answers as they stand now. */
-export function writtenAnswersOf(sessionId: string | null | undefined): WrittenAnswers {
-  return (sessionId ? entries.get(sessionId)?.seen : undefined) ?? NONE;
+export function writtenAnswersOf(sessionId: string): WrittenAnswers {
+  return entries.get(sessionId)?.seen ?? NONE;
 }
 
-/** The session's answers, for its chat's reader (null: it reads none). */
-export function useWrittenAnswers(sessionId: string | null | undefined): WrittenAnswers {
-  return useSyncExternalStore(subscribe, () => writtenAnswersOf(sessionId), () => NONE);
-}
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
+/**
+ * Told when the session's answers change: one went out, came in, or its time was up. A listener, not a
+ * store its chat draws from: most of these change nothing the chat shows, and each would draw it whole.
+ */
+export function onWrittenAnswers(sessionId: string, listener: () => void): () => void {
+  const mine = listeners.get(sessionId) ?? new Set();
+  listeners.set(sessionId, mine);
+  mine.add(listener);
+  return () => { mine.delete(listener); if (mine.size === 0 && listeners.get(sessionId) === mine) listeners.delete(sessionId); };
 }
 
 /** The session's transcript was rewritten in place: what it holds goes, and what is on its way is not held. Every session's with none named. */
@@ -118,6 +123,6 @@ export function forgetWrittenAnswers(sessionId?: string): void {
     if (!entry) continue;
     clearTimeout(entry.timer);
     entries.delete(sid);
+    tell(sid);
   }
-  for (const listener of listeners) listener();
 }

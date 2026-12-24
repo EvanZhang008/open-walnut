@@ -235,7 +235,7 @@ export function pageHop(want: WrittenRead, answer: { messages: readonly { msgId?
 }
 
 /** The read marks after an answer settled `ids`: the rows it settled as they stood when asked, the others as they were; rows the chat no longer holds are dropped. Pure. */
-export function marksAfter(prev: ReadonlyMap<string, string>, want: WrittenRead, ids: readonly string[]): Map<string, string> {
+export function marksAfter(prev: ReadonlyMap<string, string>, want: Pick<WrittenRead, 'marks'>, ids: readonly string[]): Map<string, string> {
   const next = new Map<string, string>();
   for (const [id, mark] of prev) if (want.marks.has(id)) next.set(id, mark);
   for (const id of ids) {

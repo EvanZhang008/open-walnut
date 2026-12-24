@@ -306,6 +306,54 @@ describe("what the chat's own open brings (cache/written-answers.ts)", () => {
     expect(out!.asides.get('msg_4')).toEqual([DURATION])
   })
 
+  it("a turn that ends while the whole read is on its way: its closing lines, read since, stay when the next message comes", async () => {
+    let rows = chat(0, 5)
+    tailRead.mockImplementationOnce(async () => ({ messages: closed(rows) })).mockImplementation(() => never())
+    await draw('s-garden', rows, null, false)
+    const whole = writtenReadSent('s-garden')
+    await advance(250)
+    await draw('s-garden', rows, null, true)
+    // Asked before the turn ended: it says nothing of what follows the last row, which the reader reads.
+    await act(async () => { whole(brought(rows), 'current') })
+    await advance(300)
+    expect(out!.asides.get('msg_4')).toEqual([DURATION])
+    rows = [...rows, { role: 'user', msgId: 'ask_5', text: 'and bed 5?', timestamp: at(5) }]
+    await draw('s-garden', rows, null, false)
+    expect(out!.asides.get('msg_4')).toEqual([DURATION])
+  })
+
+  it('a chat left and come back to within the time its answer is held: what was read since that answer stays, also with the host away', async () => {
+    const rows = chat(0, 5)
+    tailRead.mockImplementationOnce(async () => ({ messages: closed(rows) })).mockImplementation(() => never())
+    await draw('s-garden', rows, null, false)
+    writtenReadSent('s-garden')(brought(rows), 'current')
+    await act(async () => {})
+    await advance(500)
+    await draw('s-garden', rows, null, true)
+    await advance(300)
+    expect(out!.asides.get('msg_4')).toEqual([DURATION])
+    await act(async () => { root!.unmount() })
+    root = createRoot(document.createElement('div'))
+    const back = writtenReadSent('s-garden')
+    await draw('s-garden', rows)
+    expect(out!.asides.get('msg_4'), 'in the first draw').toEqual([DURATION])
+    // The host is away: only the copy held of it comes.
+    await act(async () => { back(brought(rows), 'stopgap') })
+    expect(out!.asides.get('msg_4')).toEqual([DURATION])
+    expect(unread.current, 'the last row is asked for again, as at any open').toBe(true)
+  })
+
+  it('a saved first screen that comes after the reader read the rows itself takes nothing away either', async () => {
+    const rows = chat(0, 5)
+    tailRead.mockImplementation(async () => ({ messages: closed(rows) }))
+    await draw('s-garden', rows)
+    await advance(300)
+    expect(out!.asides.get('msg_4')).toEqual([DURATION])
+    writtenReadSent('s-garden')(brought(rows), 'screen')
+    await act(async () => {})
+    expect(out!.asides.get('msg_4')).toEqual([DURATION])
+  })
+
   it("a copy shown while its host is asked: the reader still asks for its rows once, and the open is done when the whole read is in", async () => {
     const rows = chat(0, 40)
     // The one read left: between the copy's answer and the page's next ask nothing is on its way. It is slow as the host is.
