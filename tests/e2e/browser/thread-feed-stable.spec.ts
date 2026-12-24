@@ -38,7 +38,10 @@ const STABLE = process.env.FEED_STABLE !== '0'
 const PROJECT = `Orchard feed ${STAMP}`
 const FLAGS = ['threads_card_boxes', 'threads_reply_is_card', 'threads_card_full', 'threads_close_motion', 'threads_fold_by_state', 'threads_close_settled', 'threads_done_group', 'threads_card_stream',
   'threads_layers', 'threads_one_matter', 'threads_modes', 'task_threads', 'threads_pop_up', 'letters_as_threads', 'top_thread', 'reply_thread_line', 'ack_means_known', 'threads_one_card', 'brief_off',
-  'org_leaders', 'quiet_rail', 'topics', ...(STABLE ? ['threads_feed_stable'] : [])]
+  'org_leaders', 'quiet_rail', 'topics', ...(STABLE ? ['threads_feed_stable'] : []),
+  // The page stays still by every rule of it: with the Clear all key no clock takes a "Moved to" line away under his eyes
+  // (OrgThreadsByState.tsx MoveNote `kept`). Without it the line a step before left goes 6 s later, 38 px, in any cell.
+  'threads_ack_clear']
 // threads_feed_stable on the server too: it stamps when each thread entered its group and serves it (core/org/thread-entry-read.ts).
 const SERVER_FLAGS = ['task_threads', 'letters_as_threads', 'reply_thread_line', 'org_leaders', 'threads_modes', 'threads_one_matter', ...(STABLE ? ['threads_feed_stable'] : [])]
 let releaseServer: RestoreServerFlags | null = null
@@ -120,9 +123,18 @@ const stopSampling = (page: Page) => page.evaluate(() => {
   return { ys: st.ys, frames: st.frames }
 })
 
-/** The page settles: no close plays, no move line shows. */
+/** No close plays: what a change took away has gone. */
+async function played(page: Page, box: string) {
+  await expect.poll(() => page.locator(`${box} [data-leaving]`).count(), { timeout: 20_000 }).toBe(0)
+}
+/** The page settles between two cells: no close plays, and each "Moved to" line is taken away by its own key (no clock does it: FLAGS). */
 async function quiet(page: Page, box: string) {
-  await expect.poll(() => page.locator(`${box} [data-testid="org-thread-move-note"], ${box} [data-leaving]`).count(), { timeout: 20_000 }).toBe(0)
+  const lines = page.locator(`${box} [data-testid="org-thread-move-close"]`)
+  await expect.poll(async () => {
+    await lines.evaluateAll((els) => els.forEach((el) => (el as HTMLElement).click()))
+    return page.locator(`${box} [data-testid="org-thread-move-note"]`).count()
+  }, { timeout: 20_000 }).toBe(0)
+  await played(page, box)
 }
 
 interface Cell {
@@ -212,7 +224,7 @@ async function runCell(page: Page, request: APIRequestContext, surface: 'only' |
   await expect.poll(run.done, { timeout: 30_000, message: `${surface} ${pos} ${presence}: ${ch.name}` }).toBe(true)
   // A close plays to its end before the frames are read (its hold, its fade, the cards closing up).
   await page.waitForTimeout(700)
-  await quiet(page, box).catch(() => undefined)
+  await played(page, box).catch(() => undefined)
   await page.waitForTimeout(300)
   phase('read')
   const s = await stopSampling(page)
