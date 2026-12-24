@@ -3,13 +3,40 @@
  * note a card or address fill gives when the item lacks a value the form asks for (wallet-detect.ts).
  */
 import { describe, expect, it } from 'vitest'
-import { menuSpot, type Rect, type Spot } from '../../../packages/browser-extension/src/content-place'
+import { browserButtonRoom, iconSpot, menuSpot, type Rect, type Spot } from '../../../packages/browser-extension/src/content-place'
 import { fillNote } from '../../../packages/browser-extension/src/wallet-detect'
 import { distinctName } from '../../../packages/browser-extension/src/savebar-name'
 
 const rect = (left: number, top: number, width: number, height: number): Rect => ({ left, top, right: left + width, bottom: top + height })
 const VIEW = { w: 1280, h: 860 }
 const W = 320
+
+describe('where the icon goes', () => {
+  const field = rect(560, 296, 458, 42)
+  it('inside the end of the field', () => {
+    expect(iconSpot(field)).toEqual({ top: 306, left: 1018 - 26 })
+  })
+  // Safari 27.3, 2026-12-24: its own key button took 14 to 36 px from the end of an email field with
+  // 10 px of padding and a 1 px border, under Walnut's icon. A password field with an eye keeps 44 px.
+  it.each([[11], [1], [45]])('before Safari\'s own button, wherever the end padding puts it (%s px)', (endInset) => {
+    for (const role of ['username', 'password', 'new-password', 'card', 'identity']) {
+      const { left } = iconSpot(field, { room: browserButtonRoom({ safari: true, role, endInset }) })
+      expect(left + 22).toBeLessThanOrEqual(field.right - endInset - 25)
+      expect(left).toBeGreaterThan(field.left)
+    }
+  })
+  it('the usual place in a one-time code\'s field, a field Walnut has nothing for, and every other browser', () => {
+    expect(browserButtonRoom({ safari: true, role: 'totp', endInset: 11 })).toBe(0)
+    expect(browserButtonRoom({ safari: true, role: undefined, endInset: 11 })).toBe(0)
+    expect(browserButtonRoom({ safari: false, role: 'password', endInset: 11 })).toBe(0)
+  })
+  it('after a field too narrow for it, and after the last box of a code', () => {
+    expect(iconSpot(rect(10, 10, 70, 30)).left).toBe(86)
+    expect(iconSpot(rect(10, 10, 100, 30), { room: 37 }).left).toBe(116)
+    expect(iconSpot(rect(10, 10, 100, 30)).left).toBe(84)
+    expect(iconSpot(rect(10, 10, 40, 40), { last: rect(210, 10, 40, 40) })).toEqual({ top: 19, left: 256 })
+  })
+})
 
 describe('where the menu goes: under the field, above it only without room, never past the frame', () => {
   it('under the field, on every page alike, with no send button in the way', () => {

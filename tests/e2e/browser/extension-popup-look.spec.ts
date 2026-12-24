@@ -472,6 +472,12 @@ test('the connect page wears the extension\'s colour and key; disconnected, the 
   await expect(found).toHaveText(`Found Walnut at ${new URL(base).host}`, { timeout: 10_000 })
   await expect(p.locator('#server')).toHaveValue(base)
   await shot(p, '15-connect-found')
+  // The line is about the address in the field: gone while another one is typed, back with it.
+  await p.locator('#server').fill('http://localhost:9')
+  await expect(found).toBeHidden()
+  await shot(p, '15b-connect-other-address')
+  await p.locator('#server').fill(`${new URL(base).host}/`)
+  await expect(found).toBeVisible()
 
   // Nothing remembered and nothing on this computer's default port: it asks for the address.
   await sw().evaluate(() => chrome.storage.local.set({ lastServer: 'http://localhost:9' }))

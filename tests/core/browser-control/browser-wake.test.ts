@@ -219,6 +219,13 @@ describe('browser wake', () => {
     expect(w2).toEqual([10_000, 25_000])
   })
 
+  // Walnut opens only Chrome-family browsers (candidate): the words said it opens Safari.
+  it.each(['Safari', 'Firefox'])('with %s gone quiet, the words name the browser Walnut opens, never that one', (name) => {
+    const words = (label: string) => { const g: GoneBrowser = { label, at: '2026-01-01T00:00:00Z', why: 'quiet' }; return [quietError(true, g), noBrowserLine(g, true), noBrowserNext(g, true)] }
+    for (const w of words(`Walnut extension (${name} on Mac)`)) expect(w).toMatch(/Walnut itself opens the Chrome-family browser that had agents on/)
+    for (const w of words('Walnut extension (Chrome on Mac)')) expect(w).toMatch(/Walnut opens (it|the browser) by itself/)
+  })
+
   // Safari 27.3, 2026-12-22, a Mac at load 239: open all the time, its extension got no CPU to reach
   // Walnut, and the words told the agent to tell the user it was closed.
   it.each([[true], [false]])('a Safari that went quiet a moment ago may be open on a very busy Mac: try again first, and only then; never for another browser or one gone for long (wakes %s)', (wakes) => {

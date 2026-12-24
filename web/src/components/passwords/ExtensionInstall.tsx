@@ -120,6 +120,7 @@ export function ExtensionInstallSteps({ browser }: { browser: ExtBrowser }) {
         <li>In Safari, open <b>Safari</b>, <b>Settings</b> (<b>Preferences</b> in an older Safari), <b>Extensions</b> and tick <b>Walnut</b>.</li>
         <li>Click <b>Always Allow on Every Website</b> when Safari asks, so Walnut can fill your logins on any site.</li>
         <li>Click the Walnut icon in Safari&apos;s toolbar, then <b>Connect</b>.</li>
+        <li className="pw-ext-note" data-testid="ext-safari-limits">Passwords work in Safari as in Chrome. Agents work best while Safari is the front window: behind other windows, on a locked screen or on a very busy Mac, Safari can pause the extension and an agent's step may fail. For long agent work use Chrome.</li>
         <li className="pw-ext-note">Safari has no side panel: the Walnut icon opens the same page in its popup. Updates come with the Walnut app. It needs Safari 16.4 or later. A Walnut app you built yourself is not signed for Safari: there, turn on <b>Allow unsigned extensions</b> in Safari&apos;s Develop menu first (Safari turns it off each time it quits).</li>
       </ol>
     );

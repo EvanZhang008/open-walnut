@@ -13,13 +13,13 @@
  * the person picks), above it only when it does not; always inside this frame's own viewport, so a
  * frame never cuts it (content-place.ts).
  */
-import { ask } from './ext'
+import { ask, isSafari } from './ext'
 import { groupOfField } from './form-detect'
 import { readRules } from './field-rules'
 import { walletGroupOf } from './wallet-detect'
 import { cs, overlay } from './content-state'
 import { dropHost, extFrame, hostStyle, makeHost, type Host } from './content-host'
-import { menuSpot } from './content-place'
+import { browserButtonRoom, iconSpot, menuSpot } from './content-place'
 
 const ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8a5a2b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M10.85 12.15 19 4"/><path d="m18 5 2 2"/><path d="m15 8 2 2"/></svg>'
 const MENU_WIDTH = 320
@@ -49,13 +49,12 @@ const menuWidth = () => Math.min(MENU_WIDTH, Math.max(100, innerWidth - 8))
 function place(h: Host, field: HTMLInputElement, where: 'icon' | 'menu', height = 0): void {
   const r = field.getBoundingClientRect()
   if (where === 'icon') {
-    // A code asked one digit per box, or any field too narrow to hold it: the icon goes after the
-    // field (after the last box), never over what the person types in or clicks.
     const boxes = cs.active?.group?.totpBoxes
     const last = boxes?.includes(field) ? boxes[boxes.length - 1].getBoundingClientRect() : null
-    const at = last ?? r
-    const outside = !!last || r.width < 80
-    hostStyle(h, `z-index: 2147483646 !important; top: ${px(at.top + (at.height - 22) / 2)} !important; left: ${px(outside ? at.right + 6 : at.right - 26)} !important;`)
+    const s = getComputedStyle(field)
+    const endInset = (parseFloat(s.paddingRight) || 0) + (parseFloat(s.borderRightWidth) || 0)
+    const spot = iconSpot(r, { last, room: browserButtonRoom({ safari: isSafari, role: roleOf(field)?.role, endInset }) })
+    hostStyle(h, `z-index: 2147483646 !important; top: ${px(spot.top)} !important; left: ${px(spot.left)} !important;`)
     return
   }
   const width = menuWidth()

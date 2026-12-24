@@ -15,6 +15,7 @@ import { findWalnut, rememberServer } from './popup-connect'
 import { startClipboardPage } from './clipboard-page'
 import { pageFillOn } from './settings'
 import { currentView, followStorage, isCurrent, nextView, paint } from './popup-view'
+import { cleanServerUrl } from './walnut-api'
 import { siteForUnlock, unlockWords } from './unlock-words'
 import { sendUnlock, unlockRefusal } from './unlock-send'
 import { followTheme } from './panel-theme'
@@ -92,14 +93,23 @@ function connectView(st: State): HTMLElement {
   const server = h('input', { class: 'input', id: 'server', value: st.serverUrl ?? 'http://localhost:3456', 'aria-label': 'Walnut address', spellcheck: 'false', autocomplete: 'url' }) as HTMLInputElement
   // Walnut is looked for at once; what the person types is never replaced.
   let typed = false
-  server.addEventListener('input', () => { typed = true })
   const found = h('p', { class: 'found', 'data-testid': 'popup-found', role: 'status' }, 'Looking for Walnut on this computer…')
+  // "Found Walnut at A" is about A: it shows only while A is the address in the field.
+  let foundAt: string | null = null
+  const matchFound = (): void => {
+    let same = true
+    if (foundAt) { try { same = cleanServerUrl(server.value) === new URL(foundAt).origin } catch { same = false } }
+    found.style.visibility = same ? '' : 'hidden'
+  }
+  server.addEventListener('input', () => { typed = true; matchFound() })
   void findWalnut().then((at) => {
     if (!found.isConnected) return
     if (at) {
       if (!typed) server.value = at
       found.className = 'found ok'
       found.replaceChildren(popupIcon('check'), h('span', {}, `Found Walnut at ${new URL(at).host}`))
+      foundAt = at
+      matchFound()
     } else {
       found.className = 'found miss'
       found.textContent = 'No Walnut answered on this computer. Type the address you open Walnut at, such as https://walnut.example.com.'
