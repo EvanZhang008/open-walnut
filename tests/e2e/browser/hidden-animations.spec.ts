@@ -307,6 +307,8 @@ test('no animation without end runs in Home while it is hidden behind /org', asy
 
 /** Farther out than the view's observer looks (hidden-motion.ts VIEW_MARGIN_PX), px: what runs past this runs where nobody can see it. */
 const WELL_OUT = 700
+/** Nearer than the observer looks, px: what is this close past the edge plays on, so it moves when it comes in. */
+const JUST_OUT = 500
 const DOT = '[data-pw-dot] .task-working-pulse'
 
 /**
@@ -371,7 +373,7 @@ test('no animation without end runs scrolled out of view, and none he can see st
   }
   const settled = async (where: string) => {
     await expect.poll(async () => far(await dots()).filter((d) => d.state === 'running').length, { timeout: 15_000, message: `${where}: Working dots running more than ${WELL_OUT} px out of view` }).toBe(0)
-    expect((await dots()).filter((d) => d.past === 0 && d.state !== 'running'), `${where}: dots on show that stand still`).toEqual([])
+    expect((await dots()).filter((d) => d.past < JUST_OUT && d.state !== 'running'), `${where}: dots on show, or just past the edge, that stand still`).toEqual([])
     await noHiddenRunning(page, where)
   }
   await settled('the chat at its end')
@@ -383,21 +385,60 @@ test('no animation without end runs scrolled out of view, and none he can see st
     await page.waitForTimeout(300)
   }
   await settled('after the wheel')
-  // Jumps farther in one frame than the observer looks: to the first dot, to the end, half way.
-  for (const where of ['the first dot', 'its end', 'half way'] as const) {
+  // Jumps farther in one frame than the observer looks: to the first dot, to where it is just past the edge, to the end, half way.
+  for (const where of ['the first dot', 'just past the first dot', 'its end', 'half way'] as const) {
     await page.evaluate(({ sel, where }) => {
       const chat = document.querySelector<HTMLElement>(sel)!
-      if (where === 'the first dot') chat.scrollTop += chat.querySelector('[data-pw-dot]')!.getBoundingClientRect().top - chat.getBoundingClientRect().top - 100
+      if (where === 'just past the first dot') chat.scrollTop += chat.querySelector('[data-pw-dot]')!.getBoundingClientRect().bottom - chat.getBoundingClientRect().top + 200
+      else if (where === 'the first dot') chat.scrollTop += chat.querySelector('[data-pw-dot]')!.getBoundingClientRect().top - chat.getBoundingClientRect().top - 100
       else chat.scrollTop = where === 'its end' ? chat.scrollHeight : chat.scrollHeight / 2
     }, { sel: CHAT, where })
     await threeFrames(page)
     await settled(`after a jump to ${where}`)
+    // A member of the margin: out of view, and playing.
+    if (where === 'just past the first dot') expect((await dots()).filter((d) => d.past > 0 && d.past < JUST_OUT).map((d) => d.state), 'dots just past the edge').toContain('running')
   }
   const { frames, stopped } = await framesSeen(page)
   console.log(`HIDDEN-MOTION-VIEW ${JSON.stringify({ frames, stopped: stopped.slice(0, 20) })}`)
   expect(frames, 'frames looked at').toBeGreaterThan(20)
   expect(stopped, `dots on show that stood still, in ${frames} frames`).toEqual([])
   expect(await animationWrites(page), 'writes script made to a CSS animation').toEqual([])
+})
+
+/**
+ * The lines between two stages of a workflow, as WorkflowStageGraph.tsx draws them, in the last message:
+ * an SVG path each, and the one between two cards is flat, a box with no height. An observer that did
+ * not see such a shape would hold it for good, in full view.
+ */
+test('the flowing lines between two stages of a workflow move while he can see them, and stand still once scrolled away', async ({ page }) => {
+  await serveProductionBundle(page)
+  await openWorkingHome(page)
+  const holds = await page.evaluate(() => 'scrollMargin' in IntersectionObserver.prototype)
+  await page.evaluate((sel) => {
+    const chat = document.querySelector<HTMLElement>(sel)!
+    const lines = document.createElement('div')
+    lines.dataset.pwLines = ''
+    lines.innerHTML = '<div class="wf-stage-link wf-stage-link--v wf-stage-link--stream"><svg class="wf-stage-link-lines" viewBox="0 0 100 28" preserveAspectRatio="none"><path d="M33,0 C33,14 50,14 50,28" vector-effect="non-scaling-stroke"></path></svg></div>'
+      + '<div class="wf-stage-link wf-stage-link--h wf-stage-link--stream"><svg class="wf-stage-link-arrow" viewBox="0 0 100 10" preserveAspectRatio="none"><path d="M2,5 L94,5" vector-effect="non-scaling-stroke"></path></svg></div>'
+    ;[...chat.querySelectorAll('.session-msg .markdown-body')].at(-1)!.append(lines)
+    chat.scrollTop = chat.scrollHeight
+  }, CHAT)
+  const lines = async () => (await infiniteAnimations(page, '[data-pw-lines] path')).map(({ state, past, mark }) => ({ state, past, mark }))
+  const moving = [{ state: 'running', past: 0, mark: null }, { state: 'running', past: 0, mark: null }]
+  await expect.poll(async () => (await lines()).map((l) => l.past), { message: 'both lines on show' }).toEqual([0, 0])
+  // Long enough for an observer that takes them for out of view to have said so.
+  await page.waitForTimeout(1_000)
+  expect(await lines(), 'on show').toEqual(moving)
+  const box = (await page.locator(CHAT).boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  const wheelTo = async (dy: number, there: () => Promise<boolean>) => { for (let i = 0; i < 60 && !await there(); i++) { await page.mouse.wheel(0, dy); await threeFrames(page) } }
+  await wheelTo(-250, async () => (await lines()).every((l) => l.past > WELL_OUT))
+  expect((await lines()).map((l) => l.past > WELL_OUT), 'both lines scrolled well out of view').toEqual([true, true])
+  await expect.poll(async () => (await lines()).map((l) => l.state), { message: 'scrolled well out of view' }).toEqual(holds ? ['paused', 'paused'] : ['running', 'running'])
+  await wheelTo(250, async () => (await lines()).every((l) => l.past === 0))
+  expect(await lines(), 'on show again').toEqual(moving)
+  await page.waitForTimeout(1_000)
+  expect(await lines(), 'on show again, a second later').toEqual(moving)
 })
 
 /** Lets a case play a pushed event on the page's own socket, as the server pushes a session's status. */
