@@ -116,9 +116,9 @@
       "StopWordReader": "b554aa303b3d",
       "stop-word-listener:added": "5cee52b9d955",
       "stop-word-listener:addTap": "436db7e1c0ce",
-      "stop-word-listener:StopWordListener": "c0de25800b12",
-      "stop-word.worker:scope": "db8c36a3551f",
-      "stop-word.worker:statement c6abe090f070": "c6abe090f070",
+      "stop-word-listener:StopWordListener": "535b70d18bee",
+      "stop-word.worker:scope": "23e2c1c4ed42",
+      "stop-word.worker:statement d1044b12c364": "d1044b12c364",
       "stop-word.worklet:AudioWorkletProcessor": "748dce855420",
       "stop-word.worklet:registerProcessor": "ba6922d607e7",
       "stop-word.worklet:CHUNK": "24088357096e",
@@ -330,6 +330,116 @@
       "heard": 3,
       "date": "2026-12-23",
       "commit": "4c1115eab"
+    },
+    {
+      "what": "a quick lone \"Stop.\" near the microphone, 6 s into the answer, right over a loud syllable of it (voice_answer_dip on, voice_stop_word on, on a Linux sound loop; the clips were kept and read afterwards: the page of that run sent \"stop, wait\" as the speech engine's context with each clip, and they were read again without it, as the page sends them now)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 11,
+      "heard": 10,
+      "date": "2026-12-24",
+      "commit": "1fdd0eb71"
+    },
+    {
+      "what": "a slow lone \"Stop.\" near the microphone, 6 s into the answer (voice_answer_dip on, voice_stop_word on, on a Linux sound loop; the clips were kept and read afterwards: the page of that run sent \"stop, wait\" as the speech engine's context with each clip, and they were read again without it, as the page sends them now)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 10,
+      "heard": 10,
+      "date": "2026-12-24",
+      "commit": "1fdd0eb71"
+    },
+    {
+      "what": "a quick lone \"Stop.\" near the microphone, 3 s into the answer (voice_answer_dip on, voice_stop_word on, on a Linux sound loop; the clips were kept and read afterwards: the page of that run sent \"stop, wait\" as the speech engine's context with each clip, and they were read again without it, as the page sends them now)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 10,
+      "heard": 6,
+      "date": "2026-12-24",
+      "commit": "1fdd0eb71"
+    },
+    {
+      "what": "a lone \"Stop.\" over a later answer, at the end of one whole round of voice mode (voice_answer_dip on, voice_stop_word on, on a Linux sound loop; the clips were kept and read afterwards: the page of that run sent \"stop, wait\" as the speech engine's context with each clip, and they were read again without it, as the page sends them now)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 10,
+      "heard": 10,
+      "date": "2026-12-24",
+      "commit": "1fdd0eb71"
+    },
+    {
+      "what": "the answer with nobody talking (voice_answer_dip on, voice_stop_word on, on a Linux sound loop; the clips were kept and read afterwards: the page of that run sent \"stop, wait\" as the speech engine's context with each clip, and they were read again without it, as the page sends them now)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck",
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 6,
+      "heard": 0,
+      "date": "2026-12-24",
+      "commit": "1fdd0eb71"
+    },
+    {
+      "what": "a cough near the microphone, over the answer, 3, 10 or 16 s into it (voice_answer_dip on, voice_stop_word on, on a Linux sound loop; the clips were kept and read afterwards: the page of that run sent \"stop, wait\" as the speech engine's context with each clip, and they were read again without it, as the page sends them now)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck",
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 9,
+      "heard": 0,
+      "date": "2026-12-24",
+      "commit": "1fdd0eb71"
+    },
+    {
+      "what": "keys typed near the microphone, over the answer, 3, 10 or 16 s into it (voice_answer_dip on, voice_stop_word on, on a Linux sound loop; the clips were kept and read afterwards: the page of that run sent \"stop, wait\" as the speech engine's context with each clip, and they were read again without it, as the page sends them now)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck",
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 9,
+      "heard": 0,
+      "date": "2026-12-24",
+      "commit": "1fdd0eb71"
+    },
+    {
+      "what": "a sentence said over the answer in one whole round of voice mode: the reading stopped and the words were sent (voice_answer_dip on, voice_stop_word on, on a Linux sound loop)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck"
+      ],
+      "said": true,
+      "takes": 10,
+      "heard": 10,
+      "date": "2026-12-24",
+      "commit": "1fdd0eb71"
     }
   ],
   "notTested": [
@@ -341,7 +451,9 @@
     "a microphone that gives exact zeros while nobody talks (a noise gate): the stop word's listener waits for sound from it and may miss a first lone \"Stop.\" with headphones; seen on the silent loop device, which is why the headphones takes have the room's noise under them",
     "a lone \"Stop.\" an eighth as loud as the answer at the microphone (three metres off, the speaker beside the microphone): read in 0 of 16 takes in simulated rooms and 0 of 3 on the real page; what is left of the answer after the subtraction is about as loud as the word",
     "the real page on macOS with the subtraction and the delay search as they are now: the real-page runs here were made on 2026-12-23 at commit 4c1115eab, before both changed; the simulated-room runs are on the new ones",
-    "a lone \"Stop.\" over the speaker on the real page on a Linux sound loop (Chromium 145, a loop whose own delay never moves, commit 291a76a487): heard in 12 of 24 takes, and the answer stopped in none of 6 with nobody talking. Heard in 10 of 13 takes where the listener worked on a delay of 117 ms or less, in 2 of 10 where it was 138 ms or more or moved during the take; why its delay falls in two groups there is not known",
-    "a lone \"Stop.\" from a metre off on the real page with the new subtraction (with the old one, as a made-up room gives it over the speaker: heard in 3 of 6 takes)"
+    "a lone \"Stop.\" from a metre off on the real page with the new subtraction (with the old one, as a made-up room gives it over the speaker: heard in 3 of 6 takes)",
+    "the page stopping the answer for a stop word on the Linux loop: no speech engine is reached from that host, so the page got no words for its clips; each clip was kept and read afterwards, and a take counts as heard when a clip cut within 3.5 s of the word reads as a stop phrase",
+    "a machine whose audio falls behind the clock under the answer: with 8 and 16 busy loops on a host of 4 processors a lone \"Stop.\" was read in 3 of 5 takes whose audio kept up and in 0 of 2 whose audio had fallen 52 and 68 ms behind",
+    "the stop words given to the speech engine as its context (\"stop, wait\"), tried and not shipped: read with it, a lone \"Stop.\" right over a loud syllable was heard in 11 of 11 takes against 10 of 11, and clips with no word in them came back as a stop phrase in 9 of 99 takes with nobody talking (13 of 542 clips, six answers, audio that kept up) against 1 of 99 without it (the answer saying \"Stop.\" itself)"
   ]
 }

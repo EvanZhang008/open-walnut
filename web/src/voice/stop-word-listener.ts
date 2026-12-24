@@ -63,6 +63,8 @@ export class StopWordListener {
     private readonly worker: Worker,
     private readonly reader: StopWordReader,
     private readonly sessionId: () => string,
+    /** How often the worker told that the audio fell behind the clock while this listened, and the most it was behind when it told (ms). */
+    private readonly fell: { times: number; mostMs: number },
   ) {}
 
   /**
@@ -94,6 +96,9 @@ export class StopWordListener {
       throw err;
     }
     let lagMs: number | null = null;
+    // How far the audio had fallen behind the clock when the last clip (or fall) came from the worker.
+    let behindMs = 0;
+    const fell = { times: 0, mostMs: 0 };
     let listener: StopWordListener | null = null;
     const off = (why: string, detail: Record<string, unknown>) => {
       if (!listener || listener.closed) return;
@@ -111,6 +116,10 @@ export class StopWordListener {
       read: async (clip) => {
         const signal = deadlineSignal(READ_DEADLINE_MS);
         try {
+          // The clip goes with no words for the engine to expect. Given "stop, wait" as its context the
+          // engine wrote "Stop." for sounds that held no word (2026-12-24, an idle machine whose audio kept
+          // up: 9 of 99 takes with nobody saying it, against 1 without, and that one was the answer's own
+          // "Stop.", which the reader leaves alone), so a lone word is read as it sounds.
           return await ownEngineTranscribe(await blobToBase64(clipToWav(clip), 'stop word audio'), 'wav', signal);
         } catch (err) {
           // Only the server's own answer is a refusal (no engine of the user's own). Out of time, or a
@@ -121,16 +130,23 @@ export class StopWordListener {
         }
       },
       onStop: (heard) => {
-        log.info('voice', 'a stop word was heard over the answer', { sessionId: listening.sessionId(), ...heard, lagMs });
+        log.info('voice', 'a stop word was heard over the answer', { sessionId: listening.sessionId(), ...heard, lagMs, behindMs });
         listening.onStop();
       },
       // The engine refused three clips in a row: nothing more is asked of it, so nothing more is listened for.
       onOff: () => off('the stop word is not listened for any more: the speech engine does not read its clips', { ...reader.counts }),
     });
-    listener = new StopWordListener(source, played, tap, worker, reader, listening.sessionId);
-    worker.onmessage = (event: MessageEvent<{ clip: Float32Array; lagMs: number | null }>) => {
+    listener = new StopWordListener(source, played, tap, worker, reader, listening.sessionId, fell);
+    worker.onmessage = (event: MessageEvent<{ clip?: Float32Array; lagMs: number | null; behindMs: number }>) => {
       lagMs = event.data.lagMs;
-      reader.onClip(event.data.clip);
+      behindMs = event.data.behindMs;
+      if (event.data.clip) { reader.onClip(event.data.clip); return; }
+      // No clip: the worker tells a fall (once per fall). Only the number is kept, for the log real
+      // use is read by: it says whether this machine's audio falls behind when it is busy (then the
+      // answer is no longer taken out of the mic cleanly, and a lone stop word is heard less often).
+      fell.times++;
+      fell.mostMs = Math.max(fell.mostMs, behindMs);
+      log.info('voice', 'the audio fell behind the clock', { sessionId: listening.sessionId(), behindMs, armed: listening.armed() });
     };
     worker.onerror = (event) => off('the stop word\'s worker failed', { error: event.message });
     return listener;
@@ -141,7 +157,7 @@ export class StopWordListener {
     this.closed = true;
     this.reader.close();
     // How much it cost and did, for the log line real use is read by.
-    if (this.reader.counts.clips) log.info('voice', 'stop word listening ended', { sessionId: this.sessionId(), ...this.reader.counts, off: this.reader.off });
+    if (this.reader.counts.clips || this.fell.times) log.info('voice', 'stop word listening ended', { sessionId: this.sessionId(), ...this.reader.counts, off: this.reader.off, audioFell: this.fell.times, audioFellMostMs: this.fell.mostMs });
     this.worker.onmessage = null;
     this.worker.onerror = null;
     this.worker.terminate();
