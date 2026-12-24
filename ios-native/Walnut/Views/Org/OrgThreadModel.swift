@@ -223,17 +223,10 @@ enum OrgThreadModel {
     /// `doneKinds`: the finished kind's switches (`OrgThreadDoneKind`); off, as before.
     static func inView(_ t: OrgThread, shared: Set<String>, now: Date, doneKinds: OrgThreadDoneKind.Switches = .off) -> Bool {
         if t.closed != nil { return false }
-        // A result its agent marked done (server thread-done-kind.ts): listed under Done though it
-        // counts for nothing, so `shown` is false; the web draws it inside Done (drawnGroups), or in
-        // its own Done fold with threads_done_group on. The server's `group` says so only while
-        // threads_working_by_task is on: the phone reads the kind off the thread too.
-        if t.group == "finished" { return true }
-        if OrgThreadDoneKind.finished(t, doneKinds) {
-            // The server's word when it sent one: listed it reads finished (or read, its own switch
-            // off), else it waits or works. Without it, the server's rule for an answered thread.
-            if let g = t.group { return g == "read" }
-            return OrgThreadDoneKind.listed(t, shared: shared, now: now)
-        }
+        // The three groups drawn as cards of his: to decide, to read, and what is over (its own fold, or inside Done).
+        if let g = servedGroup(t, now: now) { return [.needs, .read, .finished].contains(g) }
+        // A result its agent marked done counts for nothing, so `shown` is false: the server's rule for an answered one.
+        if OrgThreadDoneKind.finished(t, doneKinds) { return OrgThreadDoneKind.listed(t, shared: shared, now: now) }
         // A snooze that ran out since the read: the server judged it while it was put aside.
         if let s = t.snoozed, let until = WalnutTask.parseISO(s.until), until <= now {
             return shownToHim(t, shared: shared, now: now)
@@ -304,16 +297,16 @@ enum OrgThreadModel {
         let shared = shared ?? sharedAnswers(threads)
         let threads = OrgThreadFeed.newestFirst(threads)
         var s = Sections(oneForHim: doneKinds.groupShown)
-        // On his cards unless the server drew it in Working or Waiting (a thread of a task below
-        // whose reply is on its way is sent shown, yet waits): those fold with the rest.
         let shown = threads.filter { t in
-            if let g = statusGroup(t, now: now, doneKinds: doneKinds) { return !snoozedNow(t, now: now) && (g == .needs || g == .read || g == .finished) }
-            return inView(t, shared: shared, now: now, doneKinds: doneKinds) && !servedAway(t, now: now)
+            if servedGroup(t, now: now) == nil, let g = statusGroup(t, now: now, doneKinds: doneKinds) { return !snoozedNow(t, now: now) && (g == .needs || g == .read || g == .finished) }
+            return inView(t, shared: shared, now: now, doneKinds: doneKinds)
         }
         s.watching = watching(threads)
         s.open = shown
         if doneKinds.groupShown {
-            s.finished = shown.filter { group($0, inView: true, now: now, doneKinds: doneKinds) == .finished }
+            // One closed as finished stands here for its day too, where the server's group puts it.
+            let shownIds = Set(shown.map(\.id))
+            s.finished = threads.filter { ($0.closed != nil || shownIds.contains($0.id)) && group($0, inView: true, now: now, doneKinds: doneKinds) == .finished }
             s.open = shown.filter { group($0, inView: true, now: now, doneKinds: doneKinds) != .finished }
         }
         let shownIds = Set(shown.map(\.id))
@@ -324,9 +317,9 @@ enum OrgThreadModel {
         let rest = threads.filter { $0.closed == nil && !snoozedNow($0, now: now) && !shownIds.contains($0.id) && !triageIds.contains($0.id) }
         s.working = rest.filter { group($0, inView: false, now: now) == .working }
         s.known = rest.filter { group($0, inView: false, now: now) == .known }
-        // A card the server keeps for him (`read`) that a stale `shown` left out folds nowhere: the next read lists it.
-        s.waiting = rest.filter { let g = group($0, inView: false, now: now); return g != .working && g != .known && g != .read }
-        let closed = threads.filter { $0.closed != nil && !triageIds.contains($0.id) }
+        s.waiting = rest.filter { let g = group($0, inView: false, now: now); return g != .working && g != .known }
+        let finishedIds = Set(s.finished.map(\.id))
+        let closed = threads.filter { $0.closed != nil && !triageIds.contains($0.id) && !finishedIds.contains($0.id) }
         s.closed = closed.filter { !archivedNow($0, now: now) }
         s.archived = closed.filter { archivedNow($0, now: now) }
         return s
@@ -394,34 +387,19 @@ enum OrgThreadModel {
         }
     }
 
-    /// The group of one thread (server thread-groups.ts threadGroupOf); `inView`: his view lists it.
-    static func group(_ t: OrgThread, inView: Bool, now: Date, doneKinds: OrgThreadDoneKind.Switches = .off) -> Group {
-        if let g = statusGroup(t, now: now, doneKinds: doneKinds) { return g }
-        let own = ownGroup(t, inView: inView, now: now, doneKinds: doneKinds)
-        // Working or Waiting turns on whether its task is at work now, which only the server sees
-        // (threads_working_by_task, 2026-12-03, the user: "thread also has satsu fo working or
-        // inprogress right? it is acutally working"). His own moves (Acknowledge, a reply, Close)
-        // still read here at once: the server's word is taken only into those two groups, and only
-        // over Working, Waiting or Needs you (a thread of a task below, or one whose decision a task
-        // asks, waits here though its own state reads needs: server WAIT_REASONS below_needs, asked_in_task).
-        // A snooze that ran out since the read: the server drew it while it was put aside.
-        if let sn = t.snoozed, let until = WalnutTask.parseISO(sn.until), until <= now { return own }
-        guard let word = t.group, let drawn = Group(rawValue: word) else { return own }
-        if own == .working || own == .waiting || own == .needs, drawn == .working || drawn == .waiting { return drawn }
-        // A reply to words he typed that he has not read keeps a working or waiting card for him,
-        // one he acknowledged before it came too (threads_reply_is_card, server hasUnreadReply):
-        // `read`, its card reading `stands`.
-        if drawn == .read, own == .working || own == .waiting || own == .known { return .read }
-        // The server read the node's done on it (its switch on here too): its own kind.
-        if drawn == .finished, own == .read, doneKinds.counts { return .finished }
-        return own
+    /// The group the server put it in, taken as it is: its group and its word are one rule there (2026-12-24),
+    /// and only the server sees which tasks work now. Nil: it sent none, his own act dropped it until the next
+    /// read (`optimistic`), or the snooze it was judged under has run out since. Pure.
+    static func servedGroup(_ t: OrgThread, now: Date) -> Group? {
+        if let sn = t.snoozed, let until = WalnutTask.parseISO(sn.until), until <= now { return nil }
+        return t.group.flatMap(Group.init(rawValue:))
     }
 
-    /// In his view by `shown`, but the server's group puts it in Working or Waiting.
-    static func servedAway(_ t: OrgThread, now: Date) -> Bool {
-        guard t.group == "working" || t.group == "waiting" else { return false }
-        let g = group(t, inView: true, now: now)
-        return g == .working || g == .waiting
+    /// The group of one thread (server thread-groups.ts threadGroupOf): the server's when it sent one, else its
+    /// status's, else the phone's port of the older rule. `inView`: his view lists it. A closed one is Archived by the clock.
+    static func group(_ t: OrgThread, inView: Bool, now: Date, doneKinds: OrgThreadDoneKind.Switches = .off) -> Group {
+        if archivedNow(t, now: now) { return .archived }
+        return servedGroup(t, now: now) ?? statusGroup(t, now: now, doneKinds: doneKinds) ?? ownGroup(t, inView: inView, now: now, doneKinds: doneKinds)
     }
 
     private static func ownGroup(_ t: OrgThread, inView: Bool, now: Date, doneKinds: OrgThreadDoneKind.Switches) -> Group {

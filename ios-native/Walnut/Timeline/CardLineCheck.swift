@@ -3,7 +3,8 @@ import Foundation
 /// Whether a closed end tag is a card line the server reads, the half of the server's
 /// `parseCardLine` (`src/lib/card-tag.ts`) the live card needs (threads_card_stream): which thread
 /// it names and its state, for the turn's pieces (`CardPairs.pieces`). Read as the live card reads
-/// a turn (`readCardTurn(msgs, CARD_STREAM_READ)`, `src/lib/card-stream.ts`): every attribute a switch
+/// a turn (`readCardTurn(msgs, CARD_STREAM_READ)`, `src/lib/card-stream.ts`): the state in the words he sees or the
+/// older ones (`olderState`, the server's `src/lib/card-line-words.ts`), and every attribute a switch
 /// may allow (`latest`, `under`, and the line's word on its reply: state="update", `continues`,
 /// `replaces`, `same`; stage 3d, 2026-12-10). A line the server refuses is no card, so it adds no words and
 /// counts for no thread.
@@ -14,7 +15,7 @@ enum CardLineCheck {
     private static let threadID = InternalLines.js(#"^th-[0-9a-f]{6,32}\z"#)
     private static let spaces = InternalLines.js(#"\s+"#)
     /// The server's `ATTRIBUTES`, every switched one read as the live card reads them.
-    private static let known: Set<String> = ["thread", "state", "title", "summary", "merge", "seen", "ask", "options",
+    private static let known: Set<String> = ["thread", "state", "needs", "until", "title", "summary", "merge", "seen", "ask", "options",
                                              "kind", "why", "since", "decision", "words", "apart", "under", "latest",
                                              "continues", "replaces", "same", "follows", "asks"]
     private static let aliases = ["since_you_wrote": "since", "user_kind": "kind", "user_kind_why": "why", "user_words": "words"]
@@ -22,6 +23,8 @@ enum CardLineCheck {
     /// The server's `CARD_STATES` and its `SAID_STATE` ("update", read as working).
     private static let states: Set<String> = ["working", "waiting", "answered", "done", "needs", "update"]
     private static let decisions: Set<String> = ["same", "new"]
+    /// A task's decision by its id (the server's `DECISION_ID`).
+    private static let decisionID = InternalLines.js(#"^[aA][sS][kK]-[a-zA-Z0-9]{4,12}\z"#)
     /// A request's number as a line names it, "#57" (the server's `REQUEST_NO`).
     private static let requestNo = InternalLines.js(#"^#([1-9][0-9]{0,8})\z"#)
     /// A reply's name as a line names it, "A2" (the server's `REPLY_NAME`).
@@ -48,7 +51,13 @@ enum CardLineCheck {
             got[name] = oneLine(ns.substring(with: m.range(at: 2)))
             at = m.range.location + m.range.length
         }
-        guard InternalLines.trimmed(ns.substring(from: at)).isEmpty else { return nil }
+        guard InternalLines.trimmed(ns.substring(from: at)).isEmpty,
+              let older = olderState(got["state"] ?? "", needs: got["needs"], asks: got["ask"] != nil || got["options"] != nil, ends: got["words"] != nil)
+        else { return nil }
+        if !older.isEmpty { got["state"] = older }
+        // How long it is put aside changes nothing the live card draws.
+        got["needs"] = nil
+        got["until"] = nil
         let thread = got["thread"] ?? ""
         guard InternalLines.test(threadID, thread) else { return nil }
         if let merge = got["merge"] {
@@ -66,13 +75,28 @@ enum CardLineCheck {
         let needs = state == "needs"
         if got["words"] != nil, state != "done" { return nil }
         if !needs, needsOnly.contains(where: { got[$0] != nil }) { return nil }
-        if needs, (got["ask"] ?? "").isEmpty { return nil }
-        if let decision = got["decision"], !decisions.contains(decision) { return nil }
+        // With no question of its own its one line of what is newest is the question.
+        if needs, ["ask", "latest", "title"].allSatisfy({ (got[$0] ?? "").isEmpty }) { return nil }
+        if let decision = got["decision"], !decisions.contains(decision), !InternalLines.test(decisionID, decision) { return nil }
         if let under = got["under"] {
             guard InternalLines.test(threadID, under), under != thread, got["apart"] == nil else { return nil }
         }
         guard placesRead(said: said, continues: got["continues"], replaces: got["replaces"]) else { return nil }
         return CardPairs.Line(thread: thread, state: state)
+    }
+
+    /// The older word a line's two facts are read as, where the thread stands (wip, snoozed, done) and whether it
+    /// needs him (you, nothing); an older word as it is; nil when the server refuses them. `asks`: it carries a
+    /// question or choices. `ends`: his own words that it is over. The server's `olderState`, rule for rule. Pure.
+    static func olderState(_ state: String, needs: String?, asks: Bool, ends: Bool) -> String? {
+        if let needs, needs != "you", needs != "nothing" { return nil }
+        if asks, needs == "nothing" { return nil }
+        let word = ["wip", "snoozed", "done"].contains(state)
+        // A decision stands on him whatever the work does, so its state may be left out.
+        if asks, needs != nil || word { return "needs" }
+        if state == "done" { return needs == "nothing" || (ends && needs == nil) ? "done" : "answered" }
+        if word { return needs == "you" ? "update" : state == "wip" ? "working" : "waiting" }
+        return needs != nil && state.isEmpty ? nil : state
     }
 
     /// A line's `continues` and `replaces` in the server's form (`saidPlaces`): their form only; whether

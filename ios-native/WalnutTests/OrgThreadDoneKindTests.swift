@@ -198,6 +198,17 @@ final class OrgThreadDoneKindTests: XCTestCase {
         XCTAssertEqual(OrgThreadModel.counts([after], now: Self.now, doneKinds: Self.off).shown, 1, "off, it counts as before")
     }
 
+    /// One closed as finished is Done for its day, where the server's group puts it, and Archived after it.
+    func testAThreadClosedAsFinishedStandsInDone() throws {
+        func closed(_ at: String) throws -> OrgThread {
+            try thread("th-f", messages: once, extra: #","shown":false,"group":"finished","closed":{"how":"acked","at":"\#(at)","by":"agent"}"#)
+        }
+        let s = OrgThreadModel.sections([try closed("2026-12-04T09:30:00Z")], now: Self.now, doneKinds: Self.both)
+        XCTAssertEqual(s.finished.map(\.id), ["th-f"])
+        XCTAssertTrue(s.closed.isEmpty)
+        XCTAssertEqual(OrgThreadModel.sections([try closed("2026-12-01T09:30:00Z")], now: Self.now, doneKinds: Self.both).archived.map(\.id), ["th-f"])
+    }
+
     /// The server's word for it (`group` "finished", threads_working_by_task) puts it in the fold too.
     func testTheServersFinishedWordIsTaken() throws {
         let worded = try thread("th-w", messages: once, extra: #","shown":false,"group":"finished""#)

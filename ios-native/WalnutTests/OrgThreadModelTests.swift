@@ -449,10 +449,9 @@ final class OrgThreadModelTests: XCTestCase {
         XCTAssertEqual(s.archived.map(\.id), ["i"])
     }
 
-    /// threads_working_by_task: the server's `group` decides Working against Waiting (only it sees
-    /// which tasks work now); every other group stays the phone's own reading, so his Acknowledge,
-    /// a Needs you, or a close read at once whatever a stale `group` says.
-    func testTheServersGroupDecidesWorkingAgainstWaitingAndNothingElse() throws {
+    /// The server's `group` is taken as it is (2026-12-24: one rule there for the group and the word); his own act
+    /// drops it, so an Acknowledge or a close reads at once, and one it did not send is the phone's own reading.
+    func testTheServersGroupIsTakenAsItIs() throws {
         let g = { (s: String) in #","group":"\#(s)""# }
         let cases: [(OrgThread, OrgThreadModel.Group)] = [
             (try t("a", state: "pending", extra: g("working")), .working),
@@ -460,9 +459,10 @@ final class OrgThreadModelTests: XCTestCase {
             (try t("c", state: "answered", extra: g("working")), .working),
             (try t("d", state: "pending"), .waiting),
             (try t("e", state: "needs", extra: g("waiting")), .waiting),
-            (try t("e2", state: "needs", extra: g("read")), .needs),
-            (try t("f", state: "pending", extra: #","ackedAt":"2026-11-04T09:30:00Z""# + g("working")), .known),
-            (try t("g", state: "pending", extra: g("finished")), .waiting),
+            (try t("e2", state: "needs", extra: g("read")), .read),
+            (try t("e3", state: "answered", extra: g("waiting")), .waiting),
+            (try t("f", state: "pending", extra: #","ackedAt":"2026-11-04T09:30:00Z""# + g("working")), .working),
+            (try t("g", state: "pending", extra: g("finished")), .finished),
             (try t("h", state: "pending", extra: g("bogus")), .waiting),
         ]
         for (th, want) in cases {

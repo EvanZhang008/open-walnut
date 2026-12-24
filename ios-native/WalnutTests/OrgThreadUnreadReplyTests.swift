@@ -158,10 +158,11 @@ final class OrgThreadUnreadReplyTests: XCTestCase {
     }
 
     func testACardTheServerKeepsForHimNeverFoldsUnderWaiting() throws {
-        // `shown` stale (false) beside `read`: in no folded group until the next read lists it.
+        // `shown` stale (false) beside `read`: the group is the server's word for where it stands.
         let t = try working(answer: #"{"text":"r","at":"2026-12-04T01:21:30Z","part":true}"#, state: "pending",
                             extra: #","shown":false,"group":"read","stands":"working""#)
         let s = OrgThreadModel.sections([t], now: Self.now)
+        XCTAssertEqual(s.open.map(\.id), ["th-1"])
         XCTAssertFalse(s.waiting.contains { $0.id == "th-1" })
         XCTAssertFalse(s.working.contains { $0.id == "th-1" })
     }

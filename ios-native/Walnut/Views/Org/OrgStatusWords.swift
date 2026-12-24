@@ -3,11 +3,11 @@ import Foundation
 /// THE words of a thread's status on the phone, one table every view reads (the user's final words,
 /// 2026-12-24; the server's are STATUS5_WORDS in src/core/org/thread-status5.ts):
 ///
-///   a message                 Needs you, Acknowledged, Replied (or Chose <option>), Snoozed
-///   a request, and a thread   Needs you, WIP, Snoozed, Done; the heads of his list's groups say the same
+///   a message, and his question with its answer   Needs you, Acknowledged, Replied (or Chose <option>), Snoozed
+///   a thread, and the heads of his list's groups  Needs you, WIP, Snoozed, Done
 ///
 /// The server still says whether he reads or decides (`OrgKeysBelow.Status`): that chooses the keys,
-/// never the word. A message alone is never WIP nor Done (`OrgKeysBelow.status`).
+/// never the word. Nothing inside a card says WIP: a message still at work says nothing (`belowStatus`).
 enum OrgStatusWords {
     static let needsYou = "Needs you"
     static let wip = "WIP"

@@ -660,16 +660,14 @@ struct OrgThreadBoxRow: View {
             }
         } else {
             let writing = live?.writing == true, s = status(k)
-            OrgConversationStatus(status: s, word: statusWord(s, writing: writing, line: !timed),
-                                  time: writing ? (box.messages.isEmpty ? nil : "Writing\u{2026}") : s == .wait && box.snoozedUntil != nil ? nil : time)
+            OrgConversationStatus(status: s, word: writing ? "Writing\u{2026}" : statusWord(s, line: !timed),
+                                  time: writing || (s == .wait && box.snoozedUntil != nil) ? nil : time)
                 .accessibilityIdentifier(writing ? "org.thread.box.writing" : "org.thread.box.status")
         }
     }
 
-    /// Where its status says more than its own word: what he did on it, when it comes back, or that the
-    /// node writes it now (a message alone is never WIP).
-    private func statusWord(_ s: OrgKeysBelow.Status, writing: Bool, line: Bool) -> String? {
-        if writing { return box.messages.isEmpty ? "Writing\u{2026}" : nil }
+    /// Where its status says more than its own word: what he did on it, or when it comes back.
+    private func statusWord(_ s: OrgKeysBelow.Status, line: Bool) -> String? {
         switch s {
         case .acknowledged: return box.did?.word(short: line)
         case .wait: return box.snoozedUntil.map { OrgStatusWords.snoozedUntil($0, now: now) }
