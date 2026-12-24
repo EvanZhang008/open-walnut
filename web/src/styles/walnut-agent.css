@@ -253,7 +253,7 @@
   flex-direction: column;
   background: var(--card-bg);
   border-right: 1px solid var(--border-strong);
-  box-shadow: 8px 0 28px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--sheet-shadow-right);
   outline: none;
 }
 /* The drawer and its scrim are whole in their first frame, like every popover (see globals.css). */

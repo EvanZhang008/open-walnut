@@ -14692,12 +14692,12 @@ html .sps-section-label.wn-menu-heading {
 @media (hover: hover) {
   .model-picker-rail:hover {
     width: var(--model-picker-rail-wide);
-    box-shadow: 8px 0 24px rgba(0, 0, 0, 0.18);
+    box-shadow: var(--sheet-shadow-right);
   }
 }
 .model-picker-rail:has(:focus-visible) {
   width: var(--model-picker-rail-wide);
-  box-shadow: 8px 0 24px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--sheet-shadow-right);
 }
 
 /* Each engine is a shared Tab (TabList aria-orientation="vertical", choice-controls.css draws the

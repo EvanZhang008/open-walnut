@@ -57,6 +57,14 @@
   /* Light enough to lift a menu off the page, not to cover the work under it (2026-11-22 final audit:
      the Display menu and the Rhythm card read as heavy panels over the list). */
   --overlay-shadow: 0 6px 20px rgba(0, 0, 0, 0.1), 0 1px 3px rgba(0, 0, 0, 0.06);
+  /* A pane laid over the page from one of its sides (a drawer, a side sheet, a bottom sheet) casts
+     one shadow, toward the page it covers: -left from a pane at the right edge, -right from one at
+     the left, -up from one at the bottom. One size and strength (2026-12-24, the UI audit: ten
+     rules wrote it six ways, 8 to 10 px off, 24 to 36 px wide, 10% to 18% strong).
+     tests/web/side-sheet-shadow-guard.test.ts. */
+  --sheet-shadow-left: -8px 0 24px rgba(0, 0, 0, 0.18);
+  --sheet-shadow-right: 8px 0 24px rgba(0, 0, 0, 0.18);
+  --sheet-shadow-up: 0 -8px 24px rgba(0, 0, 0, 0.18);
   /* A tooltip is dark in both themes (one step lighter than the page in dark). */
   --tip-bg: #1d1d1f;
   --tip-fg: #fff;

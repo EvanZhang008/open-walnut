@@ -289,7 +289,7 @@
     z-index: 6;
     width: min(320px, 88vw);
     background: var(--bg);
-    box-shadow: 10px 0 36px rgb(0 0 0 / 12%);
+    box-shadow: var(--sheet-shadow-right);
   }
 
   /* On a phone the open column is already the whole screen and the only one in
@@ -634,7 +634,7 @@
   border-radius: 14px 14px 0 0;
   background: var(--bg);
   color: var(--fg);
-  box-shadow: 0 -8px 32px rgb(0 0 0 / 18%);
+  box-shadow: var(--sheet-shadow-up);
 }
 
 .phone-confirm-sheet-title {

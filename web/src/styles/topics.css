@@ -187,7 +187,7 @@
 .topic-side.is-sheet {
   position: absolute; top: 0; right: 0; bottom: 0; z-index: 3;
   width: min(300px, calc(100% - 40px)); box-sizing: border-box; /* a strip of the scrim stays, to click back */
-  background: var(--bg); box-shadow: -8px 0 24px rgba(0, 0, 0, 0.18);
+  background: var(--bg); box-shadow: var(--sheet-shadow-left);
 }
 .topic-sheet-scrim { position: absolute; inset: 0; z-index: 2; background: rgba(0, 0, 0, 0.22); }
 .topic-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }

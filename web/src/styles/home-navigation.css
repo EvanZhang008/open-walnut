@@ -445,7 +445,7 @@
 /* A narrow window overlays the column from the task panel's right edge (the panel's width
    rides in as --home-companion-left, a % of .main-page like the panel's own width). */
 @media (max-width: 1100px) {
-  .home-companion { position: absolute; top: 0; left: var(--home-companion-left, 0); bottom: 0; z-index: var(--z-page-overlay); box-shadow: 10px 0 36px rgb(0 0 0 / 10%); max-width: calc(100% - var(--home-companion-left, 0px)); }
+  .home-companion { position: absolute; top: 0; left: var(--home-companion-left, 0); bottom: 0; z-index: var(--z-page-overlay); box-shadow: var(--sheet-shadow-right); max-width: calc(100% - var(--home-companion-left, 0px)); }
   /* Two side bars over a narrow window share what is left of it rather than run past its edge. */
   .home-companion .side-bar-pane { flex-shrink: 1; }
   /* Its z-index makes it a layer of its own: a side bar full screen inside it would stay under the

@@ -381,7 +381,7 @@
     bottom: 0;
     z-index: 6;
     max-width: 92%;
-    box-shadow: -10px 0 28px rgba(0, 0, 0, 0.14);
+    box-shadow: var(--sheet-shadow-left);
     background: var(--bg);
   }
   .org-page:not(.is-phone) .org-side { width: min(480px, 92vw); }

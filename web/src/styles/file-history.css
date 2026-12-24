@@ -208,7 +208,7 @@
   bottom: 0;
   height: min(60%, 440px);
   z-index: 6;
-  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--sheet-shadow-up);
 }
 .fv-history-flyout > .fh-panel {
   border-left: 0;
@@ -220,7 +220,7 @@
   left: auto;
   height: auto;
   width: min(480px, 45%);
-  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--sheet-shadow-left);
 }
 .file-content-view.fv-fullscreen > .fv-history-flyout > .fh-panel {
   border-left: 1px solid var(--border);
