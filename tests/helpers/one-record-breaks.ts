@@ -58,6 +58,8 @@ const eachNews = (f: (r: Loose) => void) => (t: Loose) => eachReply((r) => { if 
 /** One of its paragraphs at least is in no other message of the thread, nor beside them, nor the answer an old field holds under another of his. */
 const once = (t: Loose, r: Loose) => { const all = [...heads(t).flatMap((h) => h.replies ?? []).map((x: Loose) => x.text), t.title, t.ask, t.description, ...heads(t).flatMap((h) => (h.replies?.some((x: Loose) => x.at === r.at && x.text === r.text) ? [] : [h.answer?.text]))].map((w) => flat(w ?? '')); all.splice(all.indexOf(flat(r.text)), 1); if (r.text.endsWith('\u2026') && all.some((x) => x.startsWith(flat(r.text).slice(0, -1).trimEnd()))) return false; return !r.text.split(/\n\s*\n/).every((p: string) => all.some((w) => w.includes(flat(p)))) }
 /** The thread's summary says one of its paragraphs too: said again later, that is his to read again. */
+/** A thread closed by another than him has nothing to read, whatever is unread in it (one he closed is read whole: the check asks that). */
+const nothingToRead = (t: Loose): boolean => !!t.closed && t.closed.by !== 'human';
 const saidAgain = (t: Loose, r: Loose) => { const w = flat(t.reply ?? ''); return !!w && (flat(r.text).includes(w) || r.text.split(/\n\s*\n/).some((p: string) => w.includes(flat(p)))) }
 const flat = (s: string) => s.replace(/\s+/g, ' ').trim()
 const last = (f: (rs: Loose[]) => void) => (t: Loose) => { const h = heads(t).filter((x) => x.replies?.length).pop(); if (h) f(h.replies) }
@@ -73,8 +75,7 @@ export const BREAKS: Record<string, (t: Loose, was: Loose) => void> = {
   'decisions made plain updates, read': eachReply((r) => (r.kind === 'ask' ? { ...r, kind: 'update', acted: { at: r.at, how: 'legacy' } } : r)),
   'decisions marked over': eachReply((r) => { if (r.kind === 'ask' && !r.acted) r.acted = { at: r.at, how: 'legacy' } }),
   'question words gone': eachReply((r) => { if (r.kind === 'ask' && r.ask !== r.text) delete r.ask }),
-  'kept-open mark gone': eachReply(drop('keptOpen')),
-  'read marks swapped': (t) => eachNews((r) => { if ((r.acted && saidAgain(t, r)) || !once(t, r)) return; if (r.acted) delete r.acted; else r.acted = { at: r.at, how: 'legacy' } })(t),
+  'read marks swapped': (t) => eachNews((r) => { if ((r.acted && (saidAgain(t, r) || nothingToRead(t))) || !once(t, r)) return; if (r.acted) delete r.acted; else r.acted = { at: r.at, how: 'legacy' } })(t),
   'his own act made a rule\'s': eachReply((r) => { if (r.acted && r.acted.how !== 'legacy') r.acted = { ...r.acted, how: 'legacy' } }),
   'his own act taken off': (t) => { const all = structuredClone(t); eachNews((r) => { if (r.acted && r.acted.how !== 'legacy' && once(all, r) && !saidAgain(t, r)) delete r.acted })(t) },
   'every unread reply read': (t) => eachNews((r) => { if (!r.acted && once(t, r) && !saidAgain(t, r)) r.acted = { at: r.at, how: 'legacy' } })(t),

@@ -563,7 +563,7 @@ describe('shapes the look found', () => {
     expect(listAfter(t).made.messages.flatMap((m) => m.replies ?? []).filter((r) => !r.acted)).toEqual([])
   })
 
-  it('a decision he answered in his own words, in its box, is over once the thread went on; one he wrote about elsewhere stands', () => {
+  it('any reply of his ends a decision; one he wrote from a message\'s own box, the thread still in needs, does not', () => {
     const asked = { ask: 'Which bed?', options: ['North', 'South'], askId: 'ask-1' }
     const t = (his2: object, state = 'working') => ({ ...base, id: 'th-00000000000e', title: 'The bed', state, ask: 'Which bed?', askId: 'ask-1', needsAt: ago(50), messages: [
       his('01', 60, 'Where do they go?', { req: 1, round: 'A', answer: { text: PICK, at: ago(50) }, answerFiled: 'x', replies: [rp('A1', 50, PICK, { ...asked, askId: 'ak-2', kind: 'ask', acted: { at: ago(50), how: 'legacy' } }), rp('A2', 50, PICK, { ...asked, kind: 'ask', from: 'ask', keptOpen: ago(5) })] }),
@@ -571,10 +571,83 @@ describe('shapes the look found', () => {
     ] }) as unknown as OrgThread
     const decides = (x: OrgThread) => threadItems(listAfter(x).made as never).filter((i) => itemStatus(i, NOW) === 'decide').length
     expect(decides(t({ inBox: true, re: 'tm-000000000001' }))).toBe(0)
-    expect(decides(t({}))).toBe(1)
+    expect(decides(t({}))).toBe(0)
     expect(decides(t({ inBox: true, re: 'tm-000000000001' }, 'needs'))).toBe(1)
     // One decision filed twice by one write is one message.
     expect(texts(t({})).filter((w) => w === PICK)).toHaveLength(1)
+  })
+
+  it('a question he answered stays over when it is made one with an answer of the same words he acknowledged, one on three messages', () => {
+    const W = 'The long plan for the barrel, the gutter and the tap, step by step, with what each part costs.'
+    const ask = (name: string, min: number, text: string, how: string, acted: number, more: object = {}) => rp(name, min, text, { kind: 'ask', from: 'ask', ask: 'Which barrel?', options: ['Oak', 'Zinc'], choices: [{ id: 'o1', label: 'Oak' }, { id: 'o2', label: 'Zinc' }], acted: { at: ago(acted), how }, ...more })
+    const answered = { readAt: ago(75), answer: { text: W, at: ago(82) }, answerFiled: 'x' }
+    const t = { ...base, id: 'th-00000000000d', title: 'The barrel', state: 'working', ask: 'Which barrel?', askId: 'ak-3', needsAt: ago(15), updatedAt: ago(1), messages: [
+      his('01', 110, 'And the gutter?', { req: 1, round: 'A', ...answered, replies: [rp('A1', 82, W, { acted: { at: ago(75), how: 'ack' } }), ask('A2', 82, W, 'legacy', 82), ask('A3', 14, W, 'legacy', 14)] }),
+      his('02', 109, 'And the tap?', { req: 1, ...answered }),
+      his('03', 108, 'And the bricks?', { req: 1, ...answered }),
+      his('04', 75, 'Go on so', { req: 2, round: 'A', replies: [ask('A4', 15, 'Which of the three barrels do we take? Oak lasts, zinc is cheap.', 'choice', 1, { askId: 'ak-3' })] }),
+      his('05', 1, 'Oak', { req: 3, round: 'A', chose: true, readsNothing: true }),
+    ] } as unknown as OrgThread
+    const row = [...lookAtNode({ version: 1, taskId: NODE, threads: [t] } as ThreadsFile, { req: 4, thread: 1 }, ago(0))].find((r) => typeof r === 'object' && !!r) as LookRow
+    expect(row).toMatchObject({ decisions: [0, 0], back: 0, gone: 0, lost: 0 })
+    expect([row.moved, row.faults]).toEqual([undefined, undefined])
+    // The time he acknowledged those words stands on the question.
+    expect(listAfter(t).made.messages[0]!.replies!.find((r) => r.name === 'A1')).toMatchObject({ kind: 'ask', acted: { at: ago(75) } })
+  })
+
+  it('the look counts a question his reply ended, an older note left with no whole message, and no note\'s head stays in a text', () => {
+    const NOTE = '| Bed | Depth | |---|---| | North | 20 cm | \u2026'
+    const t = { ...base, id: 'th-00000000000d', title: 'The beds', state: 'working', updatedAt: ago(5), messages: [
+      his('01', 60, 'How deep are the beds?', { req: 1, round: 'A', readAt: ago(40), answer: { text: `Both beds are dug now.\n\n**Earlier on this card:** ${NOTE}`, at: ago(50) }, answerFiled: 'x', replies: [rp('A1', 50, `Both beds are dug now.\n\n**Earlier on this card:** ${NOTE}`, { acted: { at: ago(40), how: 'ack' } }), rp('A2', 30, 'Do we dig the third bed as well?', { kind: 'ask', ask: 'Dig it?', options: ['Yes', 'No'], keptOpen: ago(5) })] }),
+      his('02', 5, 'How long would that take?', { req: 2, round: 'A' }),
+    ] } as unknown as OrgThread
+    const row = [...lookAtNode({ version: 1, taskId: NODE, threads: [t] } as ThreadsFile, { req: 3, thread: 1 }, ago(0))].find((r) => typeof r === 'object' && !!r) as LookRow
+    expect(row).toMatchObject({ endedByReply: 1, decisions: [0, 0], flat: { state: 'open', notes: 1, cut: 1, bars: 1, unread: 0 } })
+    expect([row.label, row.faults]).toEqual([undefined, undefined])
+  })
+
+  describe('a reply only his Reply on another message marked read', () => {
+    const NEWER = 'The north bed is dug, and its soil is turned to a spade deep.'
+    const at = ago(20)
+    const act = { acted: { at, how: 'reply' } }
+    interface Shape { update?: object; thread?: object; mine?: object; other?: object; summary?: number }
+    /** He replied on the first answer; beside it stand an older update, a newer one that is the summary, and an answer under another message of his. */
+    const sent = (o: Shape = {}) => ({ ...base, id: 'th-00000000000e', title: 'The gate', state: 'answered', updatedAt: ago(20), reply: LATCH, replyAt: ago(o.summary ?? 30), entriesRead: { description: ago(50) }, messages: [
+      his('01', 60, 'Is the gate mended?', { req: 1, round: 'A', readAt: at, answer: { text: HINGE, at: ago(40) }, answerFiled: 'x', replies: [rp('A1', 40, HINGE, act), rp('A2', 45, NEWER, { kind: 'update', from: 'summary', ...act }), rp('A3', o.summary ?? 30, LATCH, { kind: 'update', from: 'summary', ...act, ...o.update })] }),
+      his('02', 55, 'And the post beside it?', { req: 1, answer: { text: POST, at: ago(41) }, answerFiled: 'x', ...o.other, replies: [rp('A4', 41, POST, act)] }),
+      his('03', 20, 'Which hinge is it?', { req: 2, round: 'A', re: 'tm-000000000001', inBox: true, ...o.mine }),
+    ], ...o.thread }) as unknown as OrgThread
+    const POST = 'The post stands straight again on a new foot of stone.'
+    const open = (t: OrgThread) => threadItems(listAfter(t).made as never).filter((i) => itemStatus(i, NOW) === 'read').map((i) => i.reply!.text)
+    const row = (t: OrgThread) => [...lookAtNode({ version: 1, taskId: NODE, threads: [t] } as ThreadsFile, { req: 3, thread: 1 }, ago(0))].find((r) => typeof r === 'object' && !!r) as LookRow
+    it('is his to read: a newer summary, and an answer under another message; never the answer he replied to, nor an older update no mark tells of', () => {
+      expect(open(sent()).sort()).toEqual([LATCH, POST].sort())
+      expect(row(sent())).toMatchObject({ byReply: ['rp-0000000000a3', 'rp-0000000000a4'], back: 0, gone: 0, lost: 0 })
+      expect(row(sent()).faults).toBeUndefined()
+      // Read once: in the new form the marks are his own.
+      const once = oneRecord({ version: 1, taskId: NODE, threads: [sent()] } as ThreadsFile, { req: 3, thread: 1 })
+      expect(oneRecord(once, { req: 3, thread: 1 })).toEqual(once)
+    })
+    it.each<[string, Shape, string[]]>([
+      ['he acknowledged the summary later', { update: { acted: { at: ago(10), how: 'ack' } } }, [POST]],
+      ['the summary has no mark', { thread: { entriesRead: undefined } }, [POST]],
+      ['the summary was read by its mark', { thread: { entriesRead: { description: ago(30) } } }, [POST]],
+      ['the summary is as old as the answer', { summary: 40 }, [POST]],
+      ['the other message was read', { other: { readAt: ago(35) } }, [LATCH]],
+      ['he named the replies he answered', { mine: { reReplies: ['A1'] } }, []],
+      ['he replied on the first post', { mine: { re: 'opener' } }, []],
+      ['he replied on the description', { mine: { re: 'description' } }, []],
+      ['he closed the thread', { thread: { closed: { how: 'acked', by: 'human', at: ago(5) } } }, []],
+    ])('stays as it was when %s', (_what, o, left) => { expect(open(sent(o))).toEqual(left); expect(row(sent(o))?.faults).toBeUndefined() })
+  })
+
+  it('a thread a task closed keeps what he has not read unread: done while closed, his to read when it opens again', () => {
+    const t = { ...base, id: 'th-00000000000e', title: 'The gate', state: 'answered', closed: { how: 'acked', by: 'task:t1', at: ago(30) }, messages: [his('01', 60, 'Is the gate mended?', { req: 1, round: 'A', answer: { text: HINGE, at: ago(40) }, answerFiled: 'x', replies: [rp('A1', 40, HINGE)] })] } as unknown as OrgThread
+    const { made } = listAfter(t)
+    expect(made.messages[0]!.replies![0]!.acted).toBeUndefined()
+    expect(threadItems({ ...made, closed: undefined } as never).filter((i) => itemStatus(i, NOW) === 'read')).toHaveLength(1)
+    const row = [...lookAtNode({ version: 1, taskId: NODE, threads: [t] } as ThreadsFile, { req: 2, thread: 1 }, ago(0))].find((r) => typeof r === 'object' && !!r) as LookRow
+    expect(row).toMatchObject({ closedUnread: 1, unread: [0, 0], back: 0, gone: 0 })
   })
 
   describe('an answer only his choice on a decision marked read', () => {

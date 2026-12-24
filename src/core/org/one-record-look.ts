@@ -115,8 +115,8 @@ const rowOfNode = (node: string): LookRow => ({ thread: '', node, messages: [0, 
 /** The threads of a node still as an older release stored them. */
 export const oldThreads = (file: ThreadsFile): number => file.threads.filter((t) => !listed(t)).length;
 
-/** What of a row keeps the reading from going live: a text gone, words read he never read or back that he had read, one thing twice, a decision lost, or a fault of the check's own reader. Pure. */
-export const bad = (r: LookRow): boolean => !!r.lost || !!r.gone || !!r.back || !!r.twice[1] || r.decisions[0] !== r.decisions[1] || !!r.faults;
+/** What of a row keeps the reading from going live: a text gone, an older note's head still in one, words read he never read or back that he had read, one thing twice, a decision lost, or a fault of the check's own reader. Pure. */
+export const bad = (r: LookRow): boolean => !!r.label || !!r.lost || !!r.gone || !!r.back || !!r.twice[1] || r.decisions[0] !== r.decisions[1] || !!r.faults;
 /** What of a row is worth a look. Pure. */
 export const notable = (r: LookRow): boolean => bad(r) || rowNotable(r);
 

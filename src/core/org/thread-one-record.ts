@@ -98,6 +98,40 @@ export function unchosen(t: OrgThread): OrgThread {
   const ids = readByChoice(t);
   return ids.size ? { ...t, messages: t.messages.map((m) => { if (!ids.has(m.id)) return m; const { readAt: _by, ...rest } = m; return rest as typeof m; }) } : t;
 }
+/** Until then no message of his said which box he replied from (`re`) as the rule below needs it. */
+const REPLIES_NAME_A_BOX = '2026-12-11T09:45:14.000Z';
+/**
+ * The replies of an open thread that only his Reply on another message marked read: a release before
+ * stamped all its request held with his words' own time (thread-requests-write.ts saidIn says what a box
+ * reads now). Its words are not in the answer he replied to, and an old mark of its own still has it unread:
+ * a newer summary than that answer, by the summary's mark; or an answer under another message of his, by
+ * that message's. What no old mark tells of (none kept, a summary older than that answer) stays read. Pure.
+ */
+export function readByReply(t: OrgThread, shared: ReadonlySet<string>): Set<string> {
+  const none = new Set<string>();
+  if (t.closed || t.listed !== undefined) return none;
+  const boxes = t.messages.flatMap((m) => { const own = m.re && !m.reReplies?.length && m.at >= REPLIES_NAME_A_BOX ? t.messages.find((x) => x.id === m.re) : undefined; return own?.answer ? [{ at: m.at, id: own.id, answer: own.answer }] : []; });
+  if (!boxes.length) return none;
+  const summary = t.entriesRead?.description;
+  const unreadUnder = (h: Head): boolean => { const m = h as OrgThread['messages'][number]; return !m.readAt && !exchangesOf(t).some((x) => x.known && x.messages.some((y) => y.id === m.id)); };
+  const may = headsOf(t).flatMap((h, i) => validReplies(h?.replies).filter((r) => r.acted?.how === 'reply' && boxes.some((b) => b.at === r.acted!.at && !standsIn(r.text, b.answer.text)
+    && (r.from === 'summary' ? r.at > b.answer.at && !!summary && summary < r.at : r.from === 'answer' && i > 0 && (h as { id?: string }).id !== b.id && unreadUnder(h as Head)))));
+  if (!may.length) return none;
+  const bare = withoutActs(t, new Set(may.map(actedAs)));
+  const unread = unreadNow(bare, cardView(bare, shared, { reply: true }) as Card);
+  return new Set(may.filter((r) => unread.some((u) => sameWords(u.text, newWords(r.text).head) && (u.at === r.at || r.from === 'summary'))).map(actedAs));
+}
+const actedAs = (r: ThreadReply): string => `${r.id ?? r.name} ${r.at}`;
+function withoutActs(t: OrgThread, of: ReadonlySet<string>): OrgThread {
+  const bare = (h: { replies?: ThreadReply[] } | undefined) => (h?.replies?.some((r) => r.acted && of.has(actedAs(r))) ? { replies: h.replies.map((r) => { if (!r.acted || !of.has(actedAs(r))) return r; const { acted: _by, ...rest } = r; return rest as ThreadReply; }) } : {});
+  return { ...t, ...(t.opener ? { opener: { ...t.opener, ...bare(t.opener as never) } } : {}), messages: t.messages.map((m) => ({ ...m, ...bare(m as never) })) } as OrgThread;
+}
+/** `t` with the read marks he made himself alone: none a choice (readByChoice) or a Reply (readByReply) left on another message. Pure. */
+export function readByHim(t: OrgThread, shared: ReadonlySet<string>): OrgThread {
+  const own = unchosen(t);
+  const of = readByReply(own, shared);
+  return of.size ? withoutActs(own, of) : own;
+}
 /** What a text the store cut short holds before its mark; '' for one that is whole, or too short to tell by. */
 const cutHead = (part: string): string => { const cut = lineOf(part); const head = cut.endsWith(CUT_MARK) ? cut.slice(0, -1).trimEnd() : ''; return head.length >= SAME_WORDS_MIN ? head : ''; };
 /** `part` is `text` cut short: `text` starts with all before the store's cut mark, word for word. */
@@ -148,17 +182,16 @@ export const readByPress = (x: Pick<Entry, 'pressed'>, u: Unread): boolean => x.
  * marked filed: a slot no message says is filed here (`converted`), never over the reply before it. Pure.
  */
 function prepared(t: OrgThread): OrgThread {
-  // His words typed in the box of the message a question is under took the thread on: they were his answer to it.
-  const answered = (r: ThreadReply, box: string | undefined) => t.state !== 'needs' && !!box && t.messages.some((m) => m.inBox && m.re === box && m.at >= r.at);
-  const mark = (rs: ThreadReply[] | undefined, box?: string) => rs?.map((r, i) => {
+  const mark = (rs: ThreadReply[] | undefined) => rs?.map(({ keptOpen, ...r }, i) => {
     if (r.kind !== 'ask' || actSettlesDecision(r.acted?.how)) return r;
-    // One taken up before (OrgThread.listed) has its questions marked by today's rule.
-    const over = t.listed === undefined && (!!t.closed || !(t.state === 'needs' || r.keptOpen) || answered(r, box) || (!!r.askId && !!t.askId && r.askId !== t.askId) || rs.slice(i + 1).some((x) => x.kind === 'ask' || x.kind === 'answer'));
+    // His reply ended it, whatever it says: the thread left needs (a release before kept it open with a mark, `keptOpen`).
+    // One taken up before (OrgThread.listed) has its questions marked by today's rule, but for one that release wrote on since.
+    const over = (!!keptOpen && t.state !== 'needs') || t.listed === undefined && (!!t.closed || t.state !== 'needs' || (!!r.askId && !!t.askId && r.askId !== t.askId) || rs.slice(i + 1).some((x) => x.kind === 'ask' || x.kind === 'answer'));
     if (over) return keep(r, r.acted?.at ?? t.updatedAt);
     return !('choices' in r) && t.options?.length ? { ...r, choices: t.options } : r;
   });
   const opener = t.opener as Opener | undefined;
-  return { ...t, messages: t.messages.map((m) => ({ ...m, ...(m.replies?.some((r) => r.kind === 'ask') ? { replies: mark(m.replies, m.id) } : {}), ...(m.answer?.text?.trim() ? { answerFiled: answerMark(m.answer) } : {}) })), ...(opener?.replies ? { opener: { ...opener, replies: mark(opener.replies) } } : {}) } as OrgThread;
+  return { ...t, messages: t.messages.map((m) => ({ ...m, ...(m.replies?.some((r) => r.kind === 'ask') ? { replies: mark(m.replies) } : {}), ...(m.answer?.text?.trim() ? { answerFiled: answerMark(m.answer) } : {}) })), ...(opener?.replies ? { opener: { ...opener, replies: mark(opener.replies) } } : {}) } as OrgThread;
 }
 
 /** A thread after the conversion (`thread`), as it was once numbered (`numbered`), and what was joined, moved to its Description and added between them. */
@@ -357,11 +390,11 @@ function* converted(t: OrgThread, was: OrgThread, card: Card): Generator<undefin
     const press = [a.acted, b.acted].filter((x) => x && x.how !== 'legacy').sort((x, y) => x!.at.localeCompare(y!.at)).pop();
     const handedTo = [...new Set([...(a.handedTo ?? []), ...(b.handedTo ?? [])])];
     if (handedTo.length > (base.handedTo?.length ?? 0)) handedKept++;
-    // Of a question, his answer stands; else his last press on either, once it has one or is history: one that waits is never read by the other's.
+    // Of a question, his answer stands; one that is over stays over, whatever he pressed on the other; one that waits is never read by the other's.
     // What stood keeps his act, unless the release before wrote more of it.
     const same = stood.has(into) && !longer;
     if (!same) stood.delete(into);
-    const act = same ? a.acted : base.kind === 'ask' ? (base.acted && (base.acted.how === 'legacy' || !actSettlesDecision(base.acted.how)) && press) || base.acted : press ?? (a.acted && b.acted ? a.acted : undefined);
+    const act = same ? a.acted : base.kind === 'ask' ? (actSettlesDecision(base.acted?.how) ? (base.acted!.how === 'legacy' && press ? { at: press.at, how: actSettlesDecision(press.how) ? press.how : 'legacy' } : base.acted) : (base.acted && press) || base.acted) : press ?? (a.acted && b.acted ? a.acted : undefined);
     into.r = { ...more, ...(snoozed && base.kind !== 'ask' ? { snoozed } : {}), ...rest, name: a.name, ...(a.id ? { id: a.id } : {}), at: base.kind === 'ask' ? base.at : a.at, filedAt: base.kind === 'ask' ? base.filedAt : a.filedAt, text: longer ? b.text : a.text, kind: base.kind === 'ask' ? 'ask' : onlyOnIt(a, b) ? 'working' : higherKind(a.kind, b.kind), ...(answers.length ? { for: answers } : {}), ...(replaces && replaces !== a.name && replaces !== b.name ? { replaces } : {}), ...(handedTo.length ? { handedTo } : {}), ...(act ? { acted: act } : {}) };
     if (base === b && base.kind === 'ask') into.ms = from.ms;
     into.texts.push(...from.texts);
@@ -556,7 +589,7 @@ function* inParts<T>(steps: Generator<undefined, T>): Generator<undefined, T> {
 }
 /** `converting` in parts, so a thread of hundreds of messages gives way between them. Pure. */
 function* convertingSteps(stored: OrgThread, { shared, ...opts }: OneRecordOpts): Generator<undefined, Converted & { marks: NumberMarks }> {
-  const t = unchosen(stored);
+  const t = readByHim(stored, shared);
   const o = { ...opts, at: t.updatedAt };
   const file = (x: OrgThread): ThreadsFile => ({ version: 1, taskId: o.node, threads: [x] } as ThreadsFile);
   // Words alone become the first post, as the write that opens a thread stores them (thread-one-body.ts).

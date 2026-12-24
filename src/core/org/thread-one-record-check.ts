@@ -128,6 +128,14 @@ export function checkThread(a: Raw, b: Raw): Checked {
   if (a.opener) for (const k of changed('opener', a.opener as Raw, (b.opener ?? {}) as Raw)) fault(`first post changed: ${k}`);
   for (const [k, v] of Object.entries((a.entriesRead ?? {}) as Raw)) if (!((b.entriesRead ?? {}) as Raw)[k] || (k !== 'opener' && !same(v, ((b.entriesRead ?? {}) as Raw)[k]))) fault('a read mark of his is gone');
 
+  // A Reply sent from one message's box is no read of another beside it, whose words that one does not say.
+  const sent = a.closed || typeof a.listed === 'string' ? [] : mine.filter((m) => typeof m.re === 'string' && !(m.reReplies as unknown[] | undefined)?.length);
+  const byReply = (r: Reply, on: number, head: string): boolean => r.acted?.how === 'reply' && sent.some((m) => {
+    const box = mine.findIndex((x) => x.id === m.re), ans = mine[box]?.answer as Raw | undefined;
+    if (m.at !== r.acted!.at || !ans || stands(String(ans.text), head)) return false;
+    const mark = (a.entriesRead as Raw | undefined)?.description;
+    return r.from === 'summary' ? r.at > String(ans.at) && typeof mark === 'string' && mark < r.at : r.from === 'answer' && on > 0 && on !== box + 1 && !mine[on - 1]?.readAt;
+  });
   // The node's messages, before and after.
   // The first post's copy among them goes by the first post's id.
   const [had, has] = [heads(a), heads(b)].map((hs) => hs.flatMap((h, on) => repliesOf(h).map((r) => ({ on, r: !on && !r.id && r.from === 'opener' && typeof h.id === 'string' ? { ...r, id: h.id } : r, w: r.text })))) as [Array<{ on: number; r: Reply; w: string }>, Array<{ on: number; r: Reply; w: string }>];
@@ -171,14 +179,17 @@ export function checkThread(a: Raw, b: Raw): Checked {
     const there = !it && r.from === 'opener' && !!(a.opener as Raw | undefined)?.at && (b.entriesRead as Raw | undefined)?.opener === (a.opener as Raw).at;
     if (!near.length && !said && !there && r.snoozed && !all.some((x) => same(x.snoozed, r.snoozed))) fault('a field of a message changed: snoozed');
     for (const k of Object.keys(r)) if (near.length && !OWN.has(k) && !near.some((x) => same(x.r[k], r[k]))) {
+      // The mark that he wrote after the question was asked goes: what he wrote ended it.
+      if (k === 'keptOpen') continue;
       // Put aside, and one with a decision: that is never put aside by it.
       if (k === 'snoozed' && (said || there || near.some((x) => x.r.kind === 'ask'))) continue;
       // The one it was made one with said another thing of it.
       if (!others.some((y) => y.r[k] !== undefined && near.some((x) => same(x.r[k], y.r[k])))) fault(`a field of a message changed: ${k}`);
     }
-    // A press of his stands, unless its message is unread now because fuller words stand in its place, those words or a part of them were said again after it, or the message is the decision that waits. (A first post that went to the Description with its write's reply is read there.)
-    const stood = !HIS(r) || near.some((x) => same(x.r.acted, r.acted) || (HIS(x.r) && x.r.acted!.at >= r.acted!.at) || (x.r.kind === 'ask' && !x.r.acted));
-    if (near.length && !stood && !said && !there && !(near.some((x) => !x.r.acted) && [...texts, { text: typeof a.replyEarlier === 'string' ? a.replyEarlier : '', at: '' }].some((x) => ((stands(x.text, head) || cutOf(x.text, head)) && (x.at > r.acted!.at || line(x.text) !== line(head))) || (x.at > r.acted!.at && (stands(head, x.text) || cutOf(head, x.text)))))) {
+    if (r.kind === 'ask' && r.keptOpen && a.state !== 'needs' && near.some((x) => x.r.kind === 'ask' && !ended(x.r))) fault('a question his reply ended still waits');
+    // A press of his stands, unless its message is unread now because fuller words stand in its place, those words or a part of them were said again after it, or the message is the decision that waits. On a question that is over it is the time that stands. (A first post that went to the Description with its write's reply is read there.)
+    const stood = !HIS(r) || near.some((x) => same(x.r.acted, r.acted) || (HIS(x.r) && x.r.acted!.at >= r.acted!.at) || (x.r.kind === 'ask' && (!x.r.acted || (x.r.acted.how === 'legacy' && x.r.acted.at === r.acted!.at))));
+    if (near.length && !stood && !said && !there && !(byReply(r, on, head) && near.some((x) => !x.r.acted)) && !(near.some((x) => !x.r.acted) && [...texts, { text: typeof a.replyEarlier === 'string' ? a.replyEarlier : '', at: '' }].some((x) => ((stands(x.text, head) || cutOf(x.text, head)) && (x.at > r.acted!.at || line(x.text) !== line(head))) || (x.at > r.acted!.at && (stands(head, x.text) || cutOf(head, x.text)))))) {
       fault('a press of his is gone');
       because(`press gone: ${told(r)}, ${a.closed ? 'closed' : 'open'}, ${it ? 'it is' : 'one with'} ${near.map((x) => `${told(x.r)}${line(x.w) === line(head) ? '' : ', other words'}`).join(' and ')}; ${beside(head, near.map((x) => [told(x.r), x.w]))}`);
     }

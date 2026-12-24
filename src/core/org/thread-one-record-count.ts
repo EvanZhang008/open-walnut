@@ -7,7 +7,9 @@ import { isOpenerCopy } from './thread-message-fields.js';
 import { cardView } from './thread-view.js';
 import { standsIn } from './thread-text-stands.js';
 import { itemStatus, lineOf, paragraphsOf, saysDecision, threadItems, validReplies, type OrgThread, type ThreadReply } from './one-record-look-parts.js';
-import { entriesOf, headsOf, holdsWords, notSaid, keptIn, oneThing, placeOf, readByPress, readNow, SAME_WORDS_MIN, sameWords, signalsIn, unchosen, unreadNow, type Card, type Converted, type Entry, type OneRecordOpts, type Unread } from './thread-one-record.js';
+import { EARLIER_LABEL } from './thread-reply-view.js';
+import { actSettlesDecision } from './thread-requests.js';
+import { entriesOf, headsOf, holdsWords, notSaid, keptIn, oneThing, placeOf, readByHim, readByPress, readByReply, readNow, SAME_WORDS_MIN, sameWords, signalsIn, unchosen, unreadNow, type Card, type Converted, type Entry, type OneRecordOpts, type Unread } from './thread-one-record.js';
 
 /** One thread's numbers, before and after. */
 export interface OneRecordRow {
@@ -54,6 +56,16 @@ export interface OneRecordRow {
   lost: number;
   /** Messages after whose words nobody said before: must be none. */
   extra: number;
+  /** A question today's card still asks though he wrote after it, which his reply has ended now: how many of an open thread. */
+  endedByReply?: number;
+  /** Replies his Reply on another message marked read, and his to read after. */
+  byReply?: string[];
+  /** Replies left unread under a close that is not his: the thread is done and asks nothing, and opened again it shows them. */
+  closedUnread?: number;
+  /** Messages after whose words still hold the head of an older note: must be none. */
+  label?: number;
+  /** Older notes no whole message was found for, each a message of its own: `cut` ends with the store's cut mark, `bars` holds a table run into one line, `unread` is to read. */
+  flat?: { state: 'open' | 'closed'; notes: number; cut: number; bars: number; unread: number };
   /** For each of those, what it is and what stands nearest to it (`reason`), and how many: field names, kinds and sizes alone. */
   why?: Record<string, number>;
 }
@@ -86,6 +98,8 @@ export function wordsLostAndExtra<T extends { text: string; parts?: readonly str
   };
 }
 
+/** The head the store wrote above an older note, at a line's start; the same words inside a sentence are the node's own. */
+const HEAD = new RegExp(`(?:^|\\n)[^\\S\\n]*(?:${Object.values(EARLIER_LABEL).map((w) => w.replace(/[*]/g, '\\$&')).join('|')})`);
 const SIZES = [40, 200, 1000, 2000, 8000, 16_000];
 const size = (w: string): string => { const i = SIZES.findIndex((n) => w.length < n); return i < 0 ? 'over' : `<${SIZES[i]}`; };
 /** `x` beside the text of `others` nearest to it (one that holds it or that it holds, one that starts the same, else the nearest in time), in fixed words and sizes alone. */
@@ -109,8 +123,8 @@ function movedIn(before: readonly string[], after: readonly string[]): string {
 /** One thread's numbers, before and after `c`, what the conversion made of it. Pure. */
 export function rowOf(as: OrgThread, c: Converted, o: Pick<OneRecordOpts, 'node' | 'shared'> & { /** Now. */ at: string }): OneRecordRow {
   const now = Date.parse(o.at);
-  // What only a choice marked read was not read: the counts below ask of it as of any unread answer.
-  const t = unchosen(as);
+  // What only a choice, or a Reply on another message, marked read was not read: the counts below ask of it as of any unread answer.
+  const t = readByHim(as, o.shared);
   const list = threadItems(c.thread);
   const card = cardView(t, o.shared, { reply: true }) as Card;
   const his = list.flatMap((x): Told[] => (x.message ? [{ what: 'message', text: x.message.text, at: x.at }] : []));
@@ -156,9 +170,16 @@ export function rowOf(as: OrgThread, c: Converted, o: Pick<OneRecordOpts, 'node'
   const gone = missing.filter((u) => !onIt(u));
   // One that has a message of its own is no reason for another to be to read.
   const mine = (u: Unread, x: Entry) => lineOf(x.r.text) !== lineOf(u.text) && node.some((y) => y !== x && y.r.at === u.at && lineOf(y.r.text) === lineOf(u.text));
-  const back = [...unread.filter((x) => !was.some((u) => !mine(u, x) && (holdsWords(u.text, x.r.text) || textsOf(x).some((w) => holdsWords(w, u.text) || paragraphsOf(u.text).some((p) => holdsWords(w, p)))))), ...(hisClose ? node.filter((x) => !x.r.acted && x.r.kind !== 'ask' && !x.his) : [])];
+  // A closed thread has nothing to read, whatever is unread in it.
+  const back = [...(t.closed ? [] : unread).filter((x) => !was.some((u) => !mine(u, x) && (holdsWords(u.text, x.r.text) || textsOf(x).some((w) => holdsWords(w, u.text) || paragraphsOf(u.text).some((p) => holdsWords(w, p)))))), ...(hisClose ? node.filter((x) => !x.r.acted && x.r.kind !== 'ask' && !x.his) : [])];
   const fresh = t.closed ? 0 : unread.filter((x) => !counted.some((u) => !u.missed && textsOf(x).some((w) => holdsWords(w, u.text) || paragraphsOf(u.text).some((p) => holdsWords(w, p))))).length;
   const readAtClose = hisClose ? unreadNow(t, card).length : 0;
+  const endedByReply = as.closed || as.state === 'needs' ? 0 : entriesOf(as).filter((x) => x.r.kind === 'ask' && !!x.r.keptOpen && !actSettlesDecision(x.r.acted?.how)).length;
+  const byReply = [...readByReply(unchosen(as), o.shared)].map((x) => x.split(' ')[0]!);
+  const closedUnread = t.closed && !hisClose ? node.filter((x) => !x.r.acted && x.r.kind !== 'ask' && x.r.kind !== 'working' && !x.his).length : 0;
+  const label = [...node.map((x) => x.r.text), c.thread.description ?? ''].filter((w) => HEAD.test(w)).length;
+  const older = keptIn(t, () => null, null, null).filter((k) => k.field === 'earlier').map((k) => k.text);
+  const flat = node.filter((x) => x.r.from === 'summary' && !stored.has(x.r.id ?? placeOf(x)) && older.some((w) => holdsWords(w, x.r.text)));
   const pairs = (xs: readonly Entry[], f: (a: Entry, b: Entry) => boolean) => xs.flatMap((b, i) => { const a = xs.slice(0, i).find((x) => f(x, b)); return a ? [[a, b] as const] : []; });
   const again = pairs(node, (a, b) => a.r.text.length >= SAME_WORDS_MIN && (sameWords(a.r.text, b.r.text) || holdsWords(a.r.text, b.r.text) || holdsWords(b.r.text, a.r.text)) && !oneThing(a, b));
   const twice = pairs(node, oneThing);
@@ -190,12 +211,14 @@ export function rowOf(as: OrgThread, c: Converted, o: Pick<OneRecordOpts, 'node'
     twice: [pairs(entriesOf(c.numbered), oneThing).length, twice.length], again: again.length,
     joined: c.joined, joinedUnread: c.joinedUnread, added: c.added, readAtClose, marked, postMarks, handedKept: c.handedKept, inTwo: c.inTwo, fresh, under: c.moved, unnamed: c.unnamed,
     ...(summaryOnly ? { summaryOnly: t.closed ? 'closed' as const : 'open' as const } : {}),
+    ...(endedByReply ? { endedByReply } : {}), ...(byReply.length ? { byReply } : {}), ...(closedUnread ? { closedUnread } : {}), ...(label ? { label } : {}),
+    ...(flat.length ? { flat: { state: t.closed ? 'closed' as const : 'open' as const, notes: flat.length, cut: flat.filter((x) => /\u2026$/.test(x.r.text.trim())).length, bars: flat.filter((x) => /\|[^\n]*\|\s*:?-{3,}|\|[^|\n]+\|[^|\n]+\|\s+\|/.test(x.r.text)).length, unread: t.closed ? 0 : flat.filter((x) => waits.has(named(x.r))).length } } : {}),
     lost: words.lost.length, extra: words.extra.length, ...(Object.keys(why).length ? { why } : {}),
   };
 }
 
 /** What of a row does not add up, or is worth a look: words gone or new, a thing drawn twice after, a count that moved by more than what was joined and added. Pure. */
-export const notable = (r: OneRecordRow): boolean => !!r.lost || !!r.extra || !!r.twice[1] || r.messages[0] + r.added - r.joined !== r.messages[1] || !!r.gone || !!r.back || r.decisions[0] !== r.decisions[1];
+export const notable = (r: OneRecordRow): boolean => !!r.lost || !!r.extra || !!r.label || !!r.twice[1] || r.messages[0] + r.added - r.joined !== r.messages[1] || !!r.gone || !!r.back || r.decisions[0] !== r.decisions[1];
 
 /** The sums of `rows`. Pure. */
 export function totalsOf(rows: readonly OneRecordRow[]): Record<string, unknown> {
@@ -204,5 +227,8 @@ export function totalsOf(rows: readonly OneRecordRow[]): Record<string, unknown>
   const why: Record<string, number> = {};
   for (const x of rows) for (const [k, n] of Object.entries(x.why ?? {})) why[k] = (why[k] ?? 0) + n;
   const chosen = rows.filter((r) => r.byChoice);
-  return { threads: rows.length, byChoice: { replies: chosen.reduce((n, r) => n + r.byChoice!.replies, 0), threads: chosen.length, newUnder: chosen.filter((r) => r.byChoice!.newUnder).length }, messages: pair('messages'), unread: pair('unread'), decisions: pair('decisions'), twice: pair('twice'), again: sum('again'), gone: sum('gone'), holding: sum('holding'), back: sum('back'), joined: sum('joined'), joinedUnread: sum('joinedUnread'), added: sum('added'), readAtClose: sum('readAtClose'), marked: sum('marked'), postMarks: sum('postMarks'), handedKept: sum('handedKept'), inTwo: sum('inTwo'), fresh: sum('fresh'), summaryOnly: { open: rows.filter((x) => x.summaryOnly === 'open').length, closed: rows.filter((x) => x.summaryOnly === 'closed').length }, under: sum('under'), unnamed: sum('unnamed'), lost: sum('lost'), extra: sum('extra'), notable: rows.filter(notable).length, why: Object.fromEntries(Object.entries(why).sort((a, b) => b[1] - a[1])) };
+  const ended = rows.filter((r) => r.endedByReply);
+  const byReply = rows.filter((r) => r.byReply), closedUnread = rows.filter((r) => r.closedUnread);
+  const flat = (state: 'open' | 'closed') => { const of = rows.flatMap((r) => (r.flat?.state === state ? [r.flat] : [])); const n = (k: 'notes' | 'cut' | 'bars' | 'unread') => of.reduce((s, f) => s + f[k], 0); return { threads: of.length, ids: state === 'open' ? rows.filter((r) => r.flat?.state === state).map((r) => r.thread) : [], notes: n('notes'), cut: n('cut'), bars: n('bars'), unread: n('unread') }; };
+  return { threads: rows.length, endedByReply: { questions: ended.reduce((n, r) => n + r.endedByReply!, 0), threads: ended.length }, byReply: { replies: byReply.reduce((n, r) => n + r.byReply!.length, 0), threads: byReply.length, ids: byReply.map((r) => `${r.thread} ${r.byReply!.join(' ')}`) }, closedUnread: { replies: closedUnread.reduce((n, r) => n + r.closedUnread!, 0), threads: closedUnread.length }, label: rows.reduce((n, r) => n + (r.label ?? 0), 0), flat: { open: flat('open'), closed: flat('closed') }, byChoice: { replies: chosen.reduce((n, r) => n + r.byChoice!.replies, 0), threads: chosen.length, newUnder: chosen.filter((r) => r.byChoice!.newUnder).length }, messages: pair('messages'), unread: pair('unread'), decisions: pair('decisions'), twice: pair('twice'), again: sum('again'), gone: sum('gone'), holding: sum('holding'), back: sum('back'), joined: sum('joined'), joinedUnread: sum('joinedUnread'), added: sum('added'), readAtClose: sum('readAtClose'), marked: sum('marked'), postMarks: sum('postMarks'), handedKept: sum('handedKept'), inTwo: sum('inTwo'), fresh: sum('fresh'), summaryOnly: { open: rows.filter((x) => x.summaryOnly === 'open').length, closed: rows.filter((x) => x.summaryOnly === 'closed').length }, under: sum('under'), unnamed: sum('unnamed'), lost: sum('lost'), extra: sum('extra'), notable: rows.filter(notable).length, why: Object.fromEntries(Object.entries(why).sort((a, b) => b[1] - a[1])) };
 }

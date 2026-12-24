@@ -1546,7 +1546,7 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   `"yes"` or `"no"` on an org node (Main, a VP, a router) is `400 org_node_director` and
   changes nothing. `POST /api/v1/tasks` takes `director: "yes" | "no"` too. A task row carries
   `director` only when it is `"yes"` or `"no"`. The web route `PATCH /api/tasks/:id` and
-  `POST /api/tasks` take the same field, and agents set it with `task_update` and `task_create`.
+  `POST /api/tasks` take the same field, and agents set it with `task_update` and `task_create`. `byReply` is the same for a Reply of his on another message (`ids`: each thread and its replies), `endedByReply` the questions his reply has ended, `closedUnread` what stays unread under a close that is not his, `label` the messages that still hold the head of an older note (none), and `flat` the older notes with no whole message, each a message of its own.
 
 ### Private tasks (additive, 2026-11-01): local tasks in a project that syncs
 
