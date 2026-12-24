@@ -221,6 +221,8 @@ async function watchAnimationWrites(page: Page): Promise<void> {
 const animationWrites = (page: Page) => page.evaluate(() => (window as unknown as { __animationWrites?: string[] }).__animationWrites?.splice(0) ?? ['not watched'])
 
 const threeFrames = (page: Page) => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => r())))))
+/** Long enough for an observer to have said where each element stands: it tells after the frame it looked at. */
+const observersTold = async (page: Page) => { for (let i = 0; i < 5; i++) await threeFrames(page) }
 
 /**
  * The rule: no hidden one running, and no shown one left stopped, with the full list in the message.
@@ -367,7 +369,7 @@ test('no animation without end runs scrolled out of view, and none he can see st
   // Members: dots well out of view, and dots he can see.
   await expect.poll(async () => { const all = await dots(); return [far(all).length > 10, all.filter((d) => d.past === 0).length > 0] }, { message: 'dots well out of view, and dots on show' }).toEqual([true, true])
   if (!holds) {
-    await page.waitForTimeout(1_000)
+    await observersTold(page)
     expect((await dots()).filter((d) => d.state !== 'running'), 'an engine that cannot tell in time holds nothing').toEqual([])
     return
   }
@@ -426,8 +428,7 @@ test('the flowing lines between two stages of a workflow move while he can see t
   const lines = async () => (await infiniteAnimations(page, '[data-pw-lines] path')).map(({ state, past, mark }) => ({ state, past, mark }))
   const moving = [{ state: 'running', past: 0, mark: null }, { state: 'running', past: 0, mark: null }]
   await expect.poll(async () => (await lines()).map((l) => l.past), { message: 'both lines on show' }).toEqual([0, 0])
-  // Long enough for an observer that takes them for out of view to have said so.
-  await page.waitForTimeout(1_000)
+  await observersTold(page)
   expect(await lines(), 'on show').toEqual(moving)
   const box = (await page.locator(CHAT).boundingBox())!
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
@@ -437,8 +438,8 @@ test('the flowing lines between two stages of a workflow move while he can see t
   await expect.poll(async () => (await lines()).map((l) => l.state), { message: 'scrolled well out of view' }).toEqual(holds ? ['paused', 'paused'] : ['running', 'running'])
   await wheelTo(250, async () => (await lines()).every((l) => l.past === 0))
   expect(await lines(), 'on show again').toEqual(moving)
-  await page.waitForTimeout(1_000)
-  expect(await lines(), 'on show again, a second later').toEqual(moving)
+  await observersTold(page)
+  expect(await lines(), 'on show again, once the observer told').toEqual(moving)
 })
 
 /** Lets a case play a pushed event on the page's own socket, as the server pushes a session's status. */
