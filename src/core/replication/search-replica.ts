@@ -228,7 +228,7 @@ function toWire(doc: ReturnType<SearchIndex['replica']['exportDocs']>[number], k
     k: key, h: value, title: doc.title, summary: doc.summary, note: doc.note, meta: doc.meta,
     updatedAt: doc.updatedAt, hash: doc.hash, idents: doc.idents,
     ...(doc.names?.length ? { names: doc.names } : {}),
-    vectors: doc.vectors.map((v) => ({ s: v.seq, b: v.vec.toString('base64') })),
+    vectors: doc.vectors.map((v) => ({ s: v.seq, b: v.vec.toString('base64'), ...(v.pkey ? { p: v.pkey } : {}) })),
   }
 }
 
@@ -236,7 +236,7 @@ function wireBytes(doc: WireDoc): number {
   let n = 200 + doc.title.length + doc.summary.length + doc.note.length + doc.meta.length + doc.k.length
   for (const t of doc.idents) n += t.length + 3
   for (const t of doc.names ?? []) n += t.length + 3
-  for (const v of doc.vectors) n += v.b.length + 12
+  for (const v of doc.vectors) n += v.b.length + 12 + (v.p ? v.p.length + 7 : 0)
   return n
 }
 

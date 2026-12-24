@@ -76,7 +76,7 @@ let dir = ''
 let index: SearchIndex
 
 /** What the export reads (replica.ts exportReplicaDocs), and nothing else. */
-const EXPORT_SQL = /FROM ident\b|SELECT seq, vec FROM doc_vec|SELECT id, kind, ref, title, summary, note, meta/
+const EXPORT_SQL = /FROM ident\b|SELECT seq, vec, pkey FROM doc_vec|SELECT id, kind, ref, title, summary, note, meta/
 
 const shas = (d: number): string[] => Array.from({ length: 100 }, (_, i) => `${d}-${i}`.padStart(40, 'c'))
 const vec1k = (d: number, s: number): Int8Array => Int8Array.from({ length: 1024 }, (_, i) => ((d * 31 + s * 7 + i) % 120) + 1)

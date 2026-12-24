@@ -51,7 +51,7 @@ export interface ReplicaDoc {
   /** Exact-only names (writer.ts Doc.names), lowercased; absent from an older source. */
   names?: string[];
   /** The source's vectors, by seq; empty when it has none yet. */
-  vectors: Array<{ seq: number; vec: Buffer }>;
+  vectors: Array<{ seq: number; vec: Buffer; /** The key of the passage it embeds (doc_vec.pkey); absent from an older source. */ pkey?: string }>;
 }
 
 export interface ReplicaTagRow {
@@ -115,7 +115,7 @@ export function exportReplicaDocs(db: SearchDb, keys: Array<{ kind: string; ref:
       // for its token order, each field was a lookup in the key, a random page a token.
       idents: db.prepare(`SELECT token FROM ident${hint} WHERE doc_id = ? AND field <> '${NAME_FIELD}' ORDER BY token`),
       names: db.prepare(`SELECT token FROM ident${hint} WHERE doc_id = ? AND field = '${NAME_FIELD}' ORDER BY token`),
-      vecs: db.prepare(`SELECT seq, vec FROM doc_vec WHERE doc_id = ? ORDER BY seq`),
+      vecs: db.prepare(`SELECT seq, vec, pkey FROM doc_vec WHERE doc_id = ? ORDER BY seq`),
       hint,
     };
     exportStmts.set(db, stmts);
@@ -138,7 +138,7 @@ export function exportReplicaDocs(db: SearchDb, keys: Array<{ kind: string; ref:
       hash: row.hash,
       idents: (selectIdents.all(row.id) as Array<{ token: string }>).map((r) => r.token),
       names: (selectNames.all(row.id) as Array<{ token: string }>).map((r) => r.token),
-      vectors: (selectVecs.all(row.id) as Array<{ seq: number; vec: Buffer }>).map((r) => ({ seq: r.seq, vec: r.vec })),
+      vectors: (selectVecs.all(row.id) as Array<{ seq: number; vec: Buffer; pkey: string | null }>).map((r) => ({ seq: r.seq, vec: r.vec, ...(r.pkey ? { pkey: r.pkey } : {}) })),
     });
   }
   return out;
@@ -154,7 +154,7 @@ export function replicaDocsFromWorker(docs: readonly ReplicaDoc[]): ReplicaDoc[]
     ...d,
     vectors: d.vectors.map((v) => {
       const b = v.vec as Uint8Array;
-      return { seq: v.seq, vec: Buffer.isBuffer(b) ? b : Buffer.from(b.buffer, b.byteOffset, b.byteLength) };
+      return { ...v, vec: Buffer.isBuffer(b) ? b : Buffer.from(b.buffer, b.byteOffset, b.byteLength) };
     }),
   }));
 }
@@ -251,8 +251,10 @@ export function createReplicaWriter(db: SearchDb, onChange: DocChangeListener = 
         insertFts.run(docId, ...buildFtsColumns(doc));
         syncIdentRows(db, docId, doc.idents, doc.names ?? []);
       }
-      // The source's vectors, as the copy holds them (no key); a row that stays as it is is not written.
-      if (replaceVectors) writeVecRows(db, docId, readVecRows(db, docId), doc.vectors.map((v) => ({ seq: v.seq, vec: v.vec, pkey: null })));
+      // The source's vectors at the source's seqs, each with the key it sent: a row of another splitter
+      // than this build's, or a slot row, is nothing without one (vector-slots.ts). A row that stays as
+      // it is is not written.
+      if (replaceVectors) writeVecRows(db, docId, readVecRows(db, docId), doc.vectors.map((v) => ({ seq: v.seq, vec: v.vec, pkey: v.pkey ?? null })));
       setTag.run(docId, doc.tag);
       onChange(docId);
       stored++;

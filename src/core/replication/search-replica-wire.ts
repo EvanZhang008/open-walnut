@@ -56,8 +56,9 @@ export interface WireDoc {
   idents: string[]
   /** Exact-only names (the files a session touched); absent from an older primary. */
   names?: string[]
-  /** seq and base64 bytes of each stored vector. */
-  vectors: Array<{ s: number; b: string }>
+  /** seq and base64 bytes of each stored vector, and the key of the passage it embeds (absent from an
+   *  older primary, or for a row that has none; an older companion ignores it). */
+  vectors: Array<{ s: number; b: string; p?: string }>
 }
 
 export const MANIFEST_VALUE_RE = /^[0-9a-f]{16}[nzv]$/
@@ -85,6 +86,7 @@ export function wireDocOf(raw: unknown): WireDoc | null {
   if (!Array.isArray(d.vectors)) return null
   for (const v of d.vectors) {
     if (!v || typeof v !== 'object' || !Number.isInteger(v.s) || v.s < 0 || v.s > 10_000 || !str(v.b, 64 * 1024)) return null
+    if (v.p !== undefined && (!str(v.p, 64) || !/^[0-9a-f]{40}$/.test(v.p))) return null
   }
   return d as WireDoc
 }
