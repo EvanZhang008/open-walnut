@@ -22,9 +22,15 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-ask-standing-give-way-e2e'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 const sent: Array<{ sid: string; text: string }> = []
+/** The next send into this session fails once. */
+const failFor = { sid: '' }
 vi.mock('../../src/core/session-message-queue.js', async (orig) => ({
   ...(await orig() as object),
-  sendMessageToSession: vi.fn(async (sid: string, text: string) => { sent.push({ sid, text }); return { queued: true } }),
+  sendMessageToSession: vi.fn(async (sid: string, text: string) => {
+    if (sid === failFor.sid) { failFor.sid = ''; throw new Error('store busy') }
+    sent.push({ sid, text })
+    return { queued: true }
+  }),
 }))
 
 import { WALNUT_HOME } from '../../src/constants.js'
@@ -33,13 +39,14 @@ import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
-import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { replyOnThread } from '../../src/core/org/thread-reply.js'
+import { mergeThreads, moveThreadIn, moveThreadOut, type OrgThread } from '../../src/core/org/threads-model.js'
 import { asksOnceOn, openAsksNow } from '../../src/core/ask-repeat.js'
 import { askKey } from '../../src/core/same-ask.js'
 import { threadsPopUpNow } from '../../src/core/org/thread-popup.js'
 import { readStatusReport } from '../../src/core/session-hooks/builtins.js'
 import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
-import { __resetStandingAsks, runStandingAsks, runStandingEnded, standingTellOn } from '../../src/core/sessions/standing-asks.js'
+import { __resetStandingAsks, followed, runStandingAsks, runStandingEnded, standingTellOn } from '../../src/core/sessions/standing-asks.js'
 import { runCardAnswers } from '../../src/core/sessions/card-answered.js'
 import { recheckDue } from '../../src/core/sessions/needs-recheck.js'
 import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
@@ -382,5 +389,141 @@ describe('the place turned private since it was told', () => {
     expect(copied).not.toContain('Cedar plan')
     expect(copied).not.toContain('village carpenter')
     expect(t.user_status?.waitingOn).toContain(keeper.id)
+  })
+})
+
+/** Told, and given way at its turn end. */
+async function givenWay(cardId: string, ask: string, title: string): Promise<{ keeper: Worker; follower: Worker }> {
+  const pair = await told(cardId, ask, title)
+  await turnEnd(pair.follower, ask, pair.keeper.id)
+  await gaveWay(pair.follower, pair.keeper)
+  return pair
+}
+
+/** The card goes from one task's Threads to another's, as a hand-over of work takes it. */
+async function moveCard(from: Worker, to: Worker, id: string): Promise<void> {
+  const at = new Date().toISOString()
+  let moved: OrgThread | undefined
+  await writeThreadsFor(from.id, (cur) => {
+    const r = moveThreadOut(cur, id, { task: to.id, title: 'New keeper' }, `task:${from.id}`, at)
+    moved = r.thread
+    return { file: r.file, out: null }
+  })
+  await writeThreadsFor(to.id, (cur) => ({ file: moveThreadIn(cur, moved!, { task: from.id, title: 'Old keeper' }, `task:${from.id}`, at).file, out: null }))
+}
+
+/** Every clock, twice: a pass tells a few tasks only, so ends left by earlier tests are told first. */
+async function twice(): Promise<void> {
+  await clocks()
+  await clocks()
+}
+
+describe('the keeper\'s card went somewhere else', () => {
+  it('moved to another task and answered there: one note with his choice', async () => {
+    const ASK = 'Plant the beech hedge along the lower fence this week, or wait for March?'
+    const { keeper, follower } = await givenWay('th-30fe0001', ASK, 'Beech hedge')
+    const next = await worker('Beech hedge new keeper', 'Orchard', orchardLead)
+    await moveCard(keeper, next, 'th-30fe0001')
+    await twice()
+    expect(sentTo(follower)).toEqual([])
+    await reply('th-30fe0001', 'Do it this week', 'ak-30fe0001')
+    await changeCard(next.id, 'th-30fe0001', { state: 'answered' })
+    await twice()
+    expect(sentTo(follower)).toHaveLength(1)
+    expect(sentTo(follower)[0]).toContain('He answered it there')
+    expect(sentTo(follower)[0]).toContain('Do it this week')
+    expect(sentTo(follower)[0]).toContain(next.id)
+    expect((await getTask(follower.id)).user_status).toMatchObject({ state: 'waiting', sameAsk: { answered: true } })
+  })
+
+  it('merged into another card and answered there: one note with his choice', async () => {
+    const ASK = 'Clip the holly arch before the guests come, or leave it until spring?'
+    const { keeper, follower } = await givenWay('th-30fe0002', ASK, 'Holly arch')
+    await putCard(keeper.id, { ...card(keeper.id, 'th-30fe0003', ASK), askId: 'ak-30fe0002', createdAt: ago(5000), needsAt: ago(4990) })
+    await writeThreadsFor(keeper.id, (cur) => ({ file: mergeThreads(cur, 'th-30fe0002', 'th-30fe0003', `task:${keeper.id}`, new Date().toISOString(), { sameDecision: true }).file, out: null }))
+    await twice()
+    expect(sentTo(follower)).toEqual([])
+    await reply('th-30fe0003', 'Do it this week', 'ak-30fe0002')
+    await changeCard(keeper.id, 'th-30fe0003', { state: 'answered' })
+    await twice()
+    expect(sentTo(follower)).toHaveLength(1)
+    expect(sentTo(follower)[0]).toContain('He answered it there')
+  })
+
+  it('moved and then gone from there: the mark ends, its own ask is back, told once', async () => {
+    const ASK = 'Stake the young plum before the wind, or trust the shelter of the wall?'
+    const { keeper, follower } = await givenWay('th-30fe0004', ASK, 'Plum stake')
+    const next = await worker('Plum stake new keeper', 'Orchard', orchardLead)
+    await putCard(next.id, card(next.id, 'th-30fe0005', 'Shall the water butt stand by the shed door?'))
+    await moveCard(keeper, next, 'th-30fe0004')
+    await writeThreadsFor(next.id, (cur) => ({ file: { ...cur, threads: cur.threads.filter((t) => t.id !== 'th-30fe0004') }, out: null }))
+    await twice()
+    expect(sentTo(follower)).toHaveLength(1)
+    expect(sentTo(follower)[0]).toContain('no longer waits on him there')
+    expect((await getTask(follower.id)).user_status).toMatchObject({ state: 'needs', ask: ASK })
+  })
+})
+
+describe('the end note fails to send', () => {
+  it('the mark stays open and the next pass sends it, once', async () => {
+    const ASK = 'Sow the hazel nuts in pots this autumn, or buy whips in the spring?'
+    const { keeper, follower } = await givenWay('th-fa110001', ASK, 'Hazel pots')
+    await twice()
+    await reply('th-fa110001', 'Do it this week', 'ak-fa110001')
+    await changeCard(keeper.id, 'th-fa110001', { state: 'answered' })
+    failFor.sid = follower.sid
+    await runStandingEnded()
+    expect(failFor.sid).toBe('')
+    expect(sentTo(follower)).toEqual([])
+    expect((await getTask(follower.id)).standing_asks?.filter((m) => m.ended || m.how)).toEqual([])
+    await twice()
+    expect(sentTo(follower)).toHaveLength(1)
+    expect(sentTo(follower)[0]).toContain('He answered it there')
+  })
+})
+
+describe('the keeper\'s card only points back at the follower\'s own ask', () => {
+  const pointBack = (keeper: Worker, id: string, follower: Worker) =>
+    changeCard(keeper.id, id, { askOwner: { task: follower.id, at: new Date().toISOString() } })
+
+  it('it is no place to give way to: the ask stays on him', async () => {
+    const ASK = 'Grease the mower blades before storing it, or take it to the smith?'
+    const { keeper, follower } = await told('th-a5c00001', ASK, 'Mower blades')
+    await pointBack(keeper, 'th-a5c00001', follower)
+    await turnEnd(follower, ASK, keeper.id)
+    await stillAsks(follower, ASK)
+    expect((await openAsksNow())!.open.filter((a) => a.node === follower.id)).toHaveLength(1)
+  })
+
+  it('one that had given way gets its ask back, with one note', async () => {
+    const ASK = 'Lift the dahlia tubers now, or mulch them where they stand?'
+    const { keeper, follower } = await givenWay('th-a5c00002', ASK, 'Dahlia tubers')
+    await pointBack(keeper, 'th-a5c00002', follower)
+    await twice()
+    expect(sentTo(follower)).toHaveLength(1)
+    expect(sentTo(follower)[0]).toContain('no longer waits on him there')
+    expect((await getTask(follower.id)).user_status).toMatchObject({ state: 'needs', ask: ASK })
+    expect((await openAsksNow())!.open.filter((a) => a.node === follower.id)).toHaveLength(1)
+  })
+})
+
+describe('it points at a card of its own team that the write check also had it follow', () => {
+  it('one answer, one note: the card pointer\'s', async () => {
+    const ASK = 'Cut the yew back hard this winter, or only trim the sides?'
+    const follower = await worker('Yew steps follower', 'Orchard', orchardLead)
+    await putCard(orchardLead, card(orchardLead, 'th-0e110001', ASK))
+    await followed(follower.id, (await openAsksNow())!.open.find((a) => a.threadId === 'th-0e110001')!)
+    const r = await report(follower, 'The yew steps cannot start until you have said how.', { same_as: 'th-0e110001' })
+    expect(r.status, r.text).toBe(200)
+    await settle()
+    expect((await getTask(follower.id)).status_report?.decision_owner).toMatchObject({ thread: 'th-0e110001' })
+    sent.length = 0
+    // Answered on the lead's own card, where `reply` (a press from the lead's view of a subtask's card) does not reach.
+    await replyOnThread({ viewer: orchardLead, node: orchardLead, threadId: 'th-0e110001', text: 'Do it this week', askId: 'ak-0e110001', by: 'human', at: new Date().toISOString() })
+    await changeCard(orchardLead, 'th-0e110001', { state: 'answered' })
+    await settle()
+    await twice()
+    expect(sentTo(follower)).toHaveLength(1)
+    expect(sentTo(follower)[0]).toContain('He replied on card th-0e110001')
   })
 })

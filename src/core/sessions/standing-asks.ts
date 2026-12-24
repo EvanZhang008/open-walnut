@@ -28,13 +28,14 @@
  * open).
  *
  * An end is only what the place's own record SHOWS (endedHow): his answer filed there, the card
- * closed or settled by its task, another decision id there, the task complete. A place that could
- * not be read, whose session runs a turn, that he snoozed or asked a question back on, or that says
- * the same decision in other words, has not ended: the mark stays. A card missing from a Threads
- * list that came back empty is not known either (a failed read can come back empty). While the same
- * decision waits on him at any other place (the card moved, a new card, a status that became a
- * card), nothing is told and the mark stays as it is: no other place's words are ever copied onto a
- * mark. His own words on the card since the mark, with no decision named, are never "no answer": the
+ * closed or settled by its task, another decision id there, a card that only points at a task's ask,
+ * the task complete. A card that moved or was merged is read where it is now (standing-follow.ts),
+ * and an end note whose send fails opens the mark again. A place that could not be read, whose
+ * session runs a turn, that he snoozed or asked a question back on, or that says the same decision
+ * in other words, has not ended: the mark stays. A card missing from a Threads list that came back
+ * empty is not known either (a failed read can come back empty). While the same decision waits on
+ * him at any other place (a new card, a status that became a card), nothing is told and the mark
+ * stays as it is: no other place's words are ever copied onto a mark. His own words on the card since the mark, with no decision named, are never "no answer": the
  * follower is told to read them first. A follower that asks the decision itself at another place
  * than the one it was told to give way at follows nothing: its mark is closed without a note.
  *
@@ -56,6 +57,7 @@ import { staysAside } from '../org/thread-held-ask.js';
 import { threadAskText } from '../org/thread-view.js';
 import { holdsDecisionId, shownAskId } from '../org/ask-id-words.js';
 import { askTakenOf } from '../org/ask-taken-report.js';
+import { followedPlace } from './standing-follow.js';
 import type { StandingAsk } from './task-record-types.js';
 export type { StandingAsk } from './task-record-types.js';
 
@@ -380,6 +382,8 @@ export function endedHow(m: StandingAsk, place: PlaceNow, open: readonly HisAnsw
     // follower reads them before anything (its own card may be the other place).
     const ends = (e: Ended): Ended | null => answered() ?? (spoke ? { how: 'spoke', at: spoke } : over(e));
     if (card.movedTo || card.mergedInto) return null;
+    // A card that only points at a task's own ask (askOwner) asks him nothing: the decision shows there.
+    if (!card.closed && card.askOwner) return ends({ how: 'gone' });
     if (!card.closed && (card.state === 'needs' || staysAside(card))) {
       const asked = threadAskText(card)?.trim() || card.title;
       // The same decision by its id, in whatever words; with no id on either side, by the words.
@@ -483,24 +487,31 @@ async function endedPass(nowMs: number): Promise<string[]> {
         // It asks the decision itself by now, at another place than the one it was told to give way
         // at (it said how its own differs, or asked again): it follows nothing. Its ask that the note
         // was about, still open, is a task that has not acted on the note yet: it keeps following.
-        if (now.open.some((a) => a.node === task.id && placeKey(a) !== m.ask && sameWords(m, a.ask))) {
+        // One whose pointer is this very card follows it no more either: the card pointer's note is its
+        // one note (card-answered.ts).
+        const pointed = task.status_report?.decision_owner;
+        const onCard = !!m.threadId && pointed?.thread === m.threadId && pointed.taskId === m.node;
+        if (onCard || now.open.some((a) => a.node === task.id && placeKey(a) !== m.ask && sameWords(m, a.ask))) {
           await write(task.id, (list) => list.map((k) => (samePlace(k, m) ? { ...k, ended: at } : k)));
           continue;
         }
-        const keeper = now.byId.get(m.node);
-        const place: PlaceNow = { task: keeper, ...(m.threadId ? { threads: await threadsOf(m.node) } : {}) };
-        let ended = endedHow(m, place, now.open);
+        // A card moved or merged since the mark is followed to where it is now.
+        const { mark: there, threads } = await followedPlace(m, threadsOf);
+        const node = there.node!;
+        const keeper = now.byId.get(node);
+        const place: PlaceNow = { task: keeper, ...(threads ? { threads } : {}) };
+        let ended = endedHow(there, place, now.open);
         // Before "no answer of his is there", and for a task's own question its report no longer asks:
         // whether he wrote in that task's chat since (read only then).
         const lookChat = !!keeper && (ended ? ended.how === 'gone' || ended.how === 'changed' : !m.threadId && keeper.status_report?.state !== 'needs');
-        if (lookChat) ended = endedHow(m, { ...place, personAt: await personInputAtOf(keeper!) }, now.open);
+        if (lookChat) ended = endedHow(there, { ...place, personAt: await personInputAtOf(keeper!) }, now.open);
         if (!ended) continue;
         if (!tell) {
           // Telling is off: the end is written down once, ids alone, and the mark stays open.
           const key = `${task.id}|${m.with}`;
           if (!endedOff.has(key) && endedOff.size < JUDGED_MAX) {
             endedOff.add(key);
-            log.task.info('standing asks: the place a task left its decision to ended, found and not told (telling is off)', { taskId: task.id, node: m.node, keeperThread: m.threadId ?? null, how: ended.how });
+            log.task.info('standing asks: the place a task left its decision to ended, found and not told (telling is off)', { taskId: task.id, node, keeperThread: there.threadId ?? null, how: ended.how });
           }
           break;
         }
@@ -509,8 +520,8 @@ async function endedPass(nowMs: number): Promise<string[]> {
         if (!target) break;
         // Every mark on that place is closed with it: one note for a place, however many of the task's asks followed it.
         // Recorded first, and sent only once recorded: a failed wake never repeats, and a failed write never sends every pass.
-        const card = m.threadId ? (await threadsOf(m.node))?.find((x) => x.id === m.threadId) : undefined;
-        const words = privacyAllows(task, { tasks: [...new Set([m.node, ...(card?.tasks ?? [])])] }, now.byId, now.projects);
+        const card = threads?.find((x) => x.id === there.threadId);
+        const words = privacyAllows(task, { tasks: [...new Set([m.node, node, ...(card?.tasks ?? [])])] }, now.byId, now.projects);
         // How it ended stays on the mark when his words are there: the task asking it again is refused once (endedMarkFor).
         const how = ended.how === 'answered' || ended.how === 'spoke'
           ? { how: ended.how, ...(ended.how === 'answered' && words ? { chose: flat(ended.chose, 80) } : {}), ...(words ? {} : { quiet: true as const }) }
@@ -523,12 +534,18 @@ async function endedPass(nowMs: number): Promise<string[]> {
           await sendMessageToSession(target.claudeSessionId, buildWalnutMessage({
             kind: 'trigger',
             attrs: { from: 'Walnut: the ask you left a decision to has ended', note: ended.how === 'answered' ? 'it was answered there' : ended.how === 'spoke' ? 'he wrote there' : 'it no longer asks the user that' },
-            body: endedBody(m, ended, now.byId.get(m.node)?.title ?? m.node, words),
+            body: endedBody(there, ended, keeper?.title ?? node, words),
           }), { source: WAIT_UNTIL_SEND_SOURCE, taskId: task.id });
           woken.push(task.id);
-          log.task.info('standing asks: the place a task left its decision to ended, the task told', { taskId: task.id, node: m.node, keeperThread: m.threadId ?? null, how: ended.how });
+          log.task.info('standing asks: the place a task left its decision to ended, the task told', { taskId: task.id, node, keeperThread: there.threadId ?? null, how: ended.how });
         } catch (err) {
           log.task.warn('standing asks: ended note not delivered', { taskId: task.id, error: err instanceof Error ? err.message : String(err) });
+          // Not sent: what this write closed opens again, so the next pass sends it.
+          await write(task.id, (list) => list.map((k) => {
+            if (k.ended !== at || k.node !== m.node || (k.threadId ?? '') !== (m.threadId ?? '')) return k;
+            const { ended: _ended, how: _how, chose: _chose, quiet: _quiet, ...open } = k;
+            return open;
+          }));
         }
         // One note per task per pass.
         break;

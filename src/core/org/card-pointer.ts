@@ -59,18 +59,31 @@ function sameAsPointed(card: OrgThread, ref: DecisionPointer): boolean {
 }
 
 /**
+ * Whether the card asks another question than the pointed one by now: it holds another decision id or
+ * an `ask` of its own, or it was put before him again since the pointer was set. A summary alone that
+ * reads otherwise (a settle's "Bark it is.") is no new question.
+ */
+const goneOn = (card: OrgThread, ref: DecisionPointer): boolean => !sameAsPointed(card, ref)
+  && (!!card.ask?.trim() || (card.needsAt ?? '') > (ref.at ?? '') || (!!ref.decisionId && !!cardDecisionIdOf(card)));
+
+/**
  * His words on the card since the pointer was set, to the pointed decision, oldest first: a choice,
  * an answer in words, a question back or a "later" alike, since any reply of his ends that decision
  * (the pointing task reads them and judges what they decide); never ones that name another decision
  * the card asked. A pointer with no decision id cannot be named by one, so a decision id counts only
  * while the card still asks the pointed words.
+ * A reply that names no decision (a Follow up filed from a chat) is one to what the card asked then:
+ * once the card has gone on, only one older than the moment it was last put before him (`needsAt`;
+ * a reword in place leaves that older than the reply, which then does not count either).
  */
 export function hisAnswersSince(card: OrgThread, ref: DecisionPointer): string[] {
   const same = sameAsPointed(card, ref);
-  const names = (id: string | undefined): boolean => !id
-    || (ref.decisionId ? id.toLowerCase() === ref.decisionId.toLowerCase() : same || !isDecisionId(id));
+  const wentOn = goneOn(card, ref);
+  const names = (id: string | undefined, at: string): boolean => (!id
+    ? !wentOn || at < (card.needsAt ?? '')
+    : ref.decisionId ? id.toLowerCase() === ref.decisionId.toLowerCase() : same || !isDecisionId(id));
   return card.messages
-    .filter((m) => decisionReply(m) && (!ref.at || m.at >= ref.at) && names(m.answers?.ask_id))
+    .filter((m) => decisionReply(m) && (!ref.at || m.at >= ref.at) && names(m.answers?.ask_id, m.at))
     .map((m) => m.text.replace(/\s+/g, ' ').trim());
 }
 

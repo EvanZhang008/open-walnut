@@ -6,10 +6,12 @@
  * word of that place's question is copied onto the task, and its title only where it may be told.
  */
 import { asksOnceOn, privacyAllows } from '../ask-repeat.js';
+import { asksHim } from '../org/ask-alike.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { askKey } from '../same-ask.js';
 import type { Task } from '../types.js';
 import { endedHow, standingTellOn, standingPassKnownOff } from './standing-asks.js';
+import { followedPlace } from './standing-follow.js';
 import type { StandingAsk } from './task-record-types.js';
 
 /** A mark of the pass the task still follows, whose place `named` (lower case) says: its task or node id, or its card's. */
@@ -25,7 +27,7 @@ function asksThere(m: StandingAsk, keeper: Task, threads: readonly OrgThread[] |
   if (endedHow(m, { task: keeper, ...(threads ? { threads } : {}) }, []) !== null) return false;
   if (!m.threadId) return keeper.status_report?.state === 'needs' && !keeper.status_report.decision_owner;
   const card = threads?.find((t) => t.id === m.threadId);
-  return !!card && !card.closed && !card.movedTo && !card.mergedInto && card.state === 'needs';
+  return !!card && asksHim(card);
 }
 
 export interface StandingPlace {
@@ -48,20 +50,21 @@ export async function standingPlaceFor(task: Task, named: string, ask: string, a
   if (!marks.length || !(await standingTellOn()) || !(await asksOnceOn())) return null;
   const prev = task.status_report?.decision_owner;
   const held = prev?.standing ? marks.filter((m) => m.with === prev.standing).at(-1) : undefined;
-  if (held && prev && (held.node!.toLowerCase() === named || held.threadId?.toLowerCase() === named)
+  if (held && prev && (held.node!.toLowerCase() === named || held.threadId?.toLowerCase() === named || prev.taskId.toLowerCase() === named)
     && (!held.ended || (!!held.how && askKey(ask) === askKey(task.status_report?.ask)))) {
     return { node: prev.taskId, with: held.with, ...(prev.quiet ? { quiet: true } : {}) };
   }
   const byId = new Map(all.map((t) => [t.id, t]));
+  const threadsOf = async (node: string) => (await import('../org/threads-store.js')).readThreads(node).then((f) => f.threads, () => undefined);
   // The newest first: of two places of one node, the one it was told of last.
   for (const m of marks.filter((x) => follows(x, named)).reverse()) {
-    const keeper = byId.get(m.node!);
-    if (!keeper) continue;
-    const threads = m.threadId ? await (await import('../org/threads-store.js')).readThreads(keeper.id).then((f) => f.threads, () => undefined) : undefined;
-    if (!asksThere(m, keeper, threads)) continue;
-    const card = threads?.find((t) => t.id === m.threadId);
+    // A card moved or merged since is read where it is now; one that came to this task itself is no place to wait on.
+    const { mark: there, threads } = await followedPlace(m, threadsOf);
+    const keeper = byId.get(there.node!);
+    if (!keeper || keeper.id === task.id || !asksThere(there, keeper, threads)) continue;
+    const card = threads?.find((t) => t.id === there.threadId);
     const { getStoreProjects } = await import('../task-manager.js');
-    const told = privacyAllows(task, { tasks: [...new Set([keeper.id, ...(card?.tasks ?? [])])] }, byId, await getStoreProjects());
+    const told = privacyAllows(task, { tasks: [...new Set([m.node!, keeper.id, ...(card?.tasks ?? [])])] }, byId, await getStoreProjects());
     return { node: keeper.id, with: m.with, ...(told ? {} : { quiet: true }) };
   }
   return null;

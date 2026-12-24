@@ -37,7 +37,7 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask, getTask, listTasks, updateTaskRaw } from '../../src/core/task-manager.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
-import { writeThreadsFor } from '../../src/core/org/threads-store.js'
+import { fileThreadMessage, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { replyOnThread } from '../../src/core/org/thread-reply.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
@@ -45,7 +45,7 @@ import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { meaningCheckOn } from '../../src/core/same-ask-meaning.js'
 import { sameAskQuestionFor } from '../../src/core/same-ask-tree.js'
 import { syncUserStatuses, settleUserStatusSync } from '../../src/core/user-status-sync.js'
-import { cardAsk, cardPointed, pointerTo } from '../../src/core/org/card-pointer.js'
+import { cardAsk, cardPointed, hisAnswersSince, pointerTo } from '../../src/core/org/card-pointer.js'
 import { fileMessage } from '../../src/core/org/threads-model.js'
 import { answerBeforeAskNow, setAnswerBeforeAsk } from '../../src/core/org/answer-before-ask-switch.js'
 import { bindDecisionOwnerNow } from '../../src/core/decision-owner.js'
@@ -318,6 +318,20 @@ describe('where a pointer to a card stands (pure)', () => {
     expect(after.options).toBeUndefined()
     expect(cardPointed(owner, [after], pointer)).toMatchObject({ answered: true })
   })
+
+  it('a reply with no decision id is one to the pointed decision only until the card asks another', () => {
+    const reply = { ...his, text: 'Bark.' }
+    const next = { ask: 'Peg the mesh down or use bricks?', askId: 'ask-pure0002', messages: [reply] }
+    // Reworded while it waited, so it has waited since before the pointer: his later word is to the new one.
+    expect(hisAnswersSince({ ...asked, ...next } as OrgThread, ref)).toEqual([])
+    // He answered first and the card came back with the next one: that word answered the pointed one.
+    expect(hisAnswersSince({ ...asked, ...next, needsAt: ago(2) } as OrgThread, ref)).toEqual(['Bark.'])
+    // A card that says its question only in its summary reads other words once settled: still his answer.
+    const { ask: _ask, askId: _id, ...bare } = asked
+    const settled = { ...bare, state: 'answered', reply: 'Bark it is.', messages: [reply] } as OrgThread
+    const { decisionId: _decision, ...unnamed } = ref
+    expect(hisAnswersSince(settled, unnamed)).toEqual(['Bark.'])
+  })
 })
 
 describe('only his answer to the pointed decision tells the subtask', () => {
@@ -345,6 +359,18 @@ describe('only his answer to the pointed decision tells the subtask', () => {
     await settle()
     await answers('th-ca0d0030', 'ask-mesh0002', 'Bricks')
     await settle()
+    await noteless(s)
+    expect((await getTask(s.id)).user_status?.state).toBe('needs')
+  })
+
+  it('his Follow up with no decision id to the card\'s next question is not one to the decision pointed at', async () => {
+    const s = await pointing('Slug line', 'th-ca0d0038', 'ask-slug0001', 'Keep the slugs off with copper tape or with grit?')
+    // Reworded while it still waits on him, as a card write in place leaves it.
+    await changeCard(lead, 'th-ca0d0038', { askId: 'ask-slug0002', ask: 'Lay the grit before the rain or after it?' })
+    await settle()
+    await fileThreadMessage(lead, { text: 'Before it.', images: [], via: 'follow-up', threadId: 'th-ca0d0038', at: new Date().toISOString(), key: 'slug-1' })
+    await settle()
+    await catchUp()
     await noteless(s)
     expect((await getTask(s.id)).user_status?.state).toBe('needs')
   })
