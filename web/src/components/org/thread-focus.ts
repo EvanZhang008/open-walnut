@@ -11,7 +11,7 @@ import { jumpTo, scrollerOf, untilHisInput } from '@/hooks/scroll-jump';
 import { viewOf } from '@/utils/clip-ancestors';
 import { insideAwayHome } from '@/utils/home-away';
 import { STAND_IN } from './cards-soon';
-import { decisionPastEnd } from './land-on-decision';
+import { decisionPastEnd, forHimIn, forHimPastEnd } from './land-on-decision';
 import { barPinnedPx } from './thread-list-bar-model';
 
 const ASK_MS = 30_000;
@@ -253,7 +253,8 @@ export function whileSettling(root: HTMLElement, align: (his: { restart: () => v
 /**
  * The first match of `find` in `root` (or what it returns) to the top of the view below the bar, held there while the
  * list settles (whileSettling). A card waiting on his decision with old messages over it starts at the decision, its
- * name pinned above (2026-12-23: opened by Show all he saw the old talk, the question past the view's end).
+ * name pinned above (2026-12-23: opened by Show all he saw the old talk, the question past the view's end). A card of
+ * Requests starts at the first message that waits for him, the sweep's too (forHimPastEnd).
  */
 function scrollToTop(root: HTMLElement, find: string | (() => HTMLElement | null), ownTop = false): () => void {
   const moved = new Set<HTMLElement>();
@@ -263,13 +264,29 @@ function scrollToTop(root: HTMLElement, find: string | (() => HTMLElement | null
     if (!card) return;
     const bar = barRoomOf(root), view = viewOf(card), list = scrollerOf(card);
     const pad = list ? parseFloat(getComputedStyle(list).scrollPaddingTop) || 0 : 0;
-    const at = ownTop ? null : decisionPastEnd(card, view.bottom - view.top - pad - bar - HEAD_GAP);
+    const room = view.bottom - view.top - pad - bar - HEAD_GAP;
+    const at = forHimPastEnd(card, room) ?? (ownTop ? null : decisionPastEnd(card, room));
     moved.add(at?.decision ?? card);
     // Below a bar the list keeps at its top (ThreadListBar.tsx): the card's top is never under it.
     // His own act: the list's keeper holds this card from here, never the row under a still pointer.
     // Where the pointer rests is read from the first jump that told it, as the keeper reads it.
     if ((at ? bringUnderBar(root, at.decision, bar + at.head + HEAD_GAP) : bringUnderBar(root, card)) && first) { first = false; his.restart(); }
   }, () => { for (const el of moved) el.style.scrollMarginTop = ''; });
+}
+
+let toHim: (() => void) | null = null;
+/**
+ * A press on a card's "Needs you" word: the first message on it that waits for him comes up, under the names pinned over it.
+ * False: it is in sight already, or the card says none by itself, so the press is the head's own.
+ */
+export function goToHim(card: HTMLElement | null | undefined): boolean {
+  const root = card?.parentElement, el = card && forHimIn(card);
+  if (!card || !root || !el) return false;
+  const view = viewOf(el), at = el.getBoundingClientRect(), over = card.querySelector<HTMLElement>(CARD_HEAD)?.getBoundingClientRect().bottom ?? view.top;
+  if (at.top >= Math.max(view.top, over) - 1 && at.top + Math.min(END_ROOM, at.height) <= view.bottom) return false;
+  toHim?.();
+  toHim = scrollToTop(root, () => (card.isConnected ? card : null));
+  return true;
 }
 
 /**

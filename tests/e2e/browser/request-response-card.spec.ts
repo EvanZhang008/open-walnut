@@ -6,14 +6,13 @@
  *
  *  0. Every word written to him stands under its own Request, whatever it was marked.
  *  0. One column at every width: the Request and its plain line, his words, each Response, a time under each.
- *  1. A question he asked twice is one card with both times he asked, each with its own Response; one that builds on
- *     it is a card of its own whose link goes to it; one with no answer says so; the card's key counts the cards.
+ *  1. A question he asked twice is one card with both times he asked, each with its own Response; one with no answer
+ *     says so; the card's key counts the cards.
  *  2. One Acknowledge reads a card, its Undo gives it back, and nothing moves.
- *  3. The page drawn anew: what he read is behind Load earlier, and opened from there each of his messages has its
- *     Response under it, an answer the thread keeps only as a reply included.
+ *  3. What he is done with is one line in its place, never behind Load earlier: a press opens it where it stands, and
+ *     Expand all opens every one. It folds when he comes back from elsewhere in Walnut, never at his press.
  *  4. One answer filed under two of his questions is said once and read once; a question joined by mistake is separated
  *     from its card's menu and put back.
- *  5. The link of a follow-up brings its first question out of Load earlier into view; by conversation it goes to the card.
  *  6. The switch off: one box per message, as before.
  *  7. No Request says WIP (the thread's head does); it says Acknowledged when he acted on the newest words under it, or on a full answer elsewhere on the
  *     thread that covers it; one covered by an answer he has not read stays in view till he reads that answer.
@@ -42,14 +41,17 @@ const WIDTHS = [1280, 390] as const
 type Width = (typeof WIDTHS)[number]
 const TAG: Record<Width, string> = { 1280: 'a', 390: 'b' }
 const HEATER = 1
-const threadId = (w: Width, n: number) => `th-0000000e${TAG[w]}0${n}0`
-const msg = (w: Width, card: number, n: number) => `tm-0000000e${TAG[w]}${card}0${n}`
+const threadId = (w: Width, n: number) => `th-0000000e${TAG[w]}0${n.toString(16)}0`
+const msg = (w: Width, card: number, n: number) => `tm-0000000e${TAG[w]}${card.toString(16)}0${n}`
 
 const now = Date.now()
 const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
 const made: string[] = []
 const lead = { task: '', sid: '' }
 let releaseServer: RestoreServerFlags | undefined
+
+/** The height of the card and of each block in it, by name, so a press that moves one says which. */
+const blocksOf = (card: Locator) => card.evaluate((el) => [el, ...el.querySelectorAll(':scope > *, .org-thread-boxes > *, [data-request] > *, .org-request-asked > *, .org-request-foot')].map((x) => `${x.classList[0] ?? x.tagName} ${Math.round(x.getBoundingClientRect().height)}`))
 
 /** One message of his and the answer to it, stored as the store writes it; `only`: the answer kept as a reply alone. */
 function asked(id: string, req: number, minAgo: number, text: string, answer: string | null, more: Record<string, unknown> = {}, { read = false, only = false } = {}) {
@@ -127,12 +129,12 @@ const lamps = (w: Width) => ({
 })
 
 /** Messages of his with no answer of their own: 1 he heard ("on it", acknowledged), 2 the answer to 3 covers, 4 the one to 5, not read yet; 6 nobody answered. */
-const HEARD = 5
+const HEARD = 7
 const barrel = (w: Width) => {
   const m = (n: number) => msg(w, HEARD, n)
   const onIt = (x: ReturnType<typeof asked>, minAgo: number, acted?: number) => ({
     ...x, answer: { text: 'On it.', at: at(minAgo), interim: true, part: true },
-    replies: [{ name: 'A1', id: x.id.replace('tm-', 'rp-'), at: at(minAgo), filedAt: at(minAgo), kind: 'working', text: 'On it.', from: 'answer', placed: true, ...(acted ? { acted: { how: 'ack', at: at(acted) } } : {}) }],
+    replies: [{ name: 'A1', id: x.id.replace('tm-', 'rp-'), at: at(minAgo), filedAt: at(minAgo), kind: 'update', told: true, text: 'On it.', from: 'answer', placed: true, acted: acted ? { how: 'ack', at: at(acted) } : { how: 'told', at: at(minAgo) } }],
   })
   return {
     id: threadId(w, HEARD), title: `The rain barrel ${STAMP}`, titled: true, state: 'pending', createdAt: at(300), updatedAt: at(8), latest: 'The barrel is up, the lid is on order',
@@ -152,6 +154,42 @@ const barrel = (w: Width) => {
  * last answer the store filed under both; the first of the two was read, with its message, before the news came in.
  */
 const PUMP = 6
+/** A decision that waits on him; `news`: with something he has not read over it. */
+const VENT = 9
+const vent = (w: Width, news: boolean) => {
+  const id = news ? threadId(w, VENT) : threadId(w, VENT).replace(/0$/, '1'), m = msg(w, VENT, news ? 1 : 2), when = at(10), ask = 'Order the vent now, or on Monday?'
+  const words = 'Please decide: the shop has one today for 90 euros, or a better one on Monday.', labels = ['Order it now', 'Wait until Monday']
+  const said = (name: string, minAgo: number, more: object) => ({ name, id: `rp-0000000e${TAG[w]}9${news ? 'a' : 'b'}${name.slice(1)}`, at: at(minAgo), filedAt: at(minAgo), placed: true, ...more })
+  return {
+    id, title: `The vent for the roof ${news ? 'with news ' : ''}${STAMP}`, titled: true, state: 'needs', createdAt: at(90), updatedAt: when, latest: 'Which vent, and when',
+    ask, askId: `ask-vent-${w}-${news}`, needsAt: when, reply: words, replyAt: when, replyIs: 'reply', options: labels.map((label, i) => ({ id: `o${i + 1}`, label, ...(i ? {} : { recommended: true }) })),
+    messages: [{ ...asked(m, 1, 60, 'the roof needs a vent that opens by itself', null, { asks: 'Which vent for the roof?' }), replies: [
+      ...(news ? [said('A1', 40, { kind: 'update', from: 'summary', text: 'The first order is written.' })] : []),
+      said(news ? 'A2' : 'A1', 10, { kind: 'ask', from: 'ask', text: words, ask, options: labels, askId: `ask-vent-${w}-${news}` }),
+    ] }],
+  }
+}
+/** Two Requests he is done with over one with eleven messages in it, five of them read, and long words enough that no list shows it whole. */
+const LOG = 11
+const log = (w: Width) => {
+  const m = (n: number) => msg(w, LOG, n)
+  const done = (n: number, minAgo: number, text: string, asks: string, answer: string) => asked(m(n), n, minAgo, text, answer, { asks }, { read: true })
+  const said: Array<[number, string, 'ack' | 'told' | null]> = [
+    [290, 'The heater and the pump start together at 2 AM.', 'ack'], [270, 'The pump now starts ten minutes later.', null], [250, 'The timer is set for tonight.', 'ack'],
+    [230, `The first night went well.\n\n${Array.from({ length: 24 }, (_, i) => `- ${i}:00, ${12 + (i % 5)} degrees`).join('\n')}`, null], [210, 'Looking at the log now.', 'told'],
+    [190, 'The log says the pump ran for 40 minutes and not 20.', null], [170, 'A filter was full. It is clean now.', null], [150, 'The filter is on the monthly list now.', 'ack'],
+    [90, 'A bigger switch is ordered as you said.', 'ack'], [60, 'It comes on Tuesday.', null], [30, 'The shop has one today, so it goes in this afternoon.', null],
+  ]
+  const replies = said.map(([minAgo, text, how], i) => ({ name: `E${i + 1}`, id: `rp-0000000e${TAG[w]}8e${i.toString(16)}`, at: at(minAgo), filedAt: at(minAgo), kind: i === said.length - 1 ? 'answer' : 'update', text, from: i === said.length - 1 ? 'answer' : 'summary', placed: true, ...(how === 'told' ? { told: true } : {}), ...(how ? { acted: { how, at: at(20) } } : {}) }))
+  return {
+    id: threadId(w, LOG), title: `The heater log ${STAMP}`, titled: true, state: 'answered', createdAt: at(500), updatedAt: at(5), latest: 'The switch goes in this afternoon',
+    messages: [
+      done(1, 490, 'set the barrel on bricks', 'Set the barrel on bricks', 'It stands on four of them.'), done(2, 450, 'did the seedlings get moved', 'Are the seedlings on the bench?', 'They are, since Saturday.'),
+      { ...asked(m(3), 3, 300, 'that heater went off again, what is going on', null, { asks: 'Why does the heater stop at night?' }), answer: { at: at(30), text: said[10]![1], part: true }, replies },
+      asked(m(4), 3, 120, 'yes, order the bigger switch', null),
+    ],
+  }
+}
 const pump = (w: Width) => {
   const m = (n: number) => msg(w, PUMP, n)
   const reply = (name: string, minAgo: number, kind: string, from: string, text: string, more: object = {}) => ({ name, id: `rp-0000000e${TAG[w]}6${name.toLowerCase().charCodeAt(0)}${name.slice(1)}`, at: at(minAgo), filedAt: at(minAgo), kind, text, from, placed: true, ...more })
@@ -169,7 +207,7 @@ const pump = (w: Width) => {
 }
 
 /** Four messages of his that ask one thing, and one answer longer than the list under the last of them. */
-const LABELS = 7
+const LABELS = 10
 const labels = (w: Width) => {
   const m = (n: number) => msg(w, LABELS, n)
   const long = Array.from({ length: 30 }, (_, i) => `Row ${i + 1}: the label says the bed, the seed and the day it was sown, in capital letters.`).join('\n\n')
@@ -184,7 +222,7 @@ const labels = (w: Width) => {
   }
 }
 
-test.describe.configure({ mode: 'serial' })
+test.describe.configure({ mode: 'default' })
 test.setTimeout(240_000)
 
 test.beforeAll(async ({ request }) => {
@@ -195,7 +233,7 @@ test.beforeAll(async ({ request }) => {
   made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Greenhouse ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
   lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead.task)
-  writeLeadThreads(walnutHome, lead.task, [...WIDTHS.flatMap((w) => [heater(w), seedlings(w), lamps(w), barrel(w), pump(w), labels(w)]), watering(), chosen()])
+  writeLeadThreads(walnutHome, lead.task, [...WIDTHS.flatMap((w) => [heater(w), seedlings(w), lamps(w), barrel(w), pump(w), log(w), vent(w, true), vent(w, false), labels(w)]), watering(), chosen()])
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead.task })
   await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
   await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
@@ -231,6 +269,8 @@ async function openCard(page: Page, width: Width, id: string, on = true): Promis
 const cardN = (card: Locator, n: number) => card.locator(`[data-request][data-n="${n}"]`)
 async function still(page: Page, card: Locator, name: string, width: Width): Promise<void> {
   fs.mkdirSync(STILLS, { recursive: true })
+  // From its first line: scrolled, the pinned head covers the line under it.
+  await card.evaluate((el) => el.scrollIntoView({ block: 'start' }))
   const b = (await card.boundingBox())!
   const view = page.viewportSize()!
   const x = Math.max(0, b.x - 8), y = Math.max(0, b.y - 8)
@@ -269,48 +309,52 @@ for (const w of WIDTHS) {
     const card = await openCard(page, w, threadId(w, HEATER))
     await expect(card.locator('[data-request]')).toHaveCount(4)
     const first = cardN(card, 1)
+    // The one nobody answered yet has nothing for him: its name alone; a press opens it.
+    await expect(cardN(card, 4)).toHaveAttribute('data-folded', '')
+    await expect(cardN(card, 4)).toHaveText(/^Request 4 Should we fit a bigger switch\?No reply yet$/)
+    await cardN(card, 4).getByTestId('org-thread-box-line').click()
     await expect(first.getByTestId('org-request-asks')).toHaveText('Why does the heater stop at night?')
-    await expect(first).toContainText('Asked twice')
+    // His words both times; the answer he read is one line in its place, the one he has not stands whole.
     await expect(first.getByTestId('org-request-asked')).toHaveCount(2)
+    await expect(first).not.toContainText('At 2 AM the pump')
+    await first.getByTestId('org-request-read').click()
     await expect(first.getByTestId('org-request-asked').nth(0)).toContainText('At 2 AM the pump')
     await expect(first.getByTestId('org-request-asked').nth(1)).toContainText('One switch carries 3000 watts')
     await expect(first.getByTestId('org-thread-entry-ack')).toHaveCount(1)
-    await expect(cardN(card, 4)).toContainText('No response yet')
+    await expect(cardN(card, 4)).toContainText('No reply yet')
     await expect(cardN(card, 4)).not.toHaveAttribute('data-grey', '')
     await expect(card.getByTestId('org-thread-ack-all')).toHaveText('Acknowledge 3 requests')
-    await expect(card.locator('.is-card-field textarea')).toHaveAttribute('placeholder', 'New request in this thread')
+    await expect(card.locator('.is-card-field textarea')).toHaveAttribute('placeholder', 'Anything else for this thread?')
     expect(await faults(card)).toEqual([])
-    // One column at every width: his words and each Response start on one line down the card and have its whole width.
-    const edges = await card.locator('[data-request] :is(.org-request-head, .org-request-said .session-msg-user, .org-request-words)').evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(), b = el.closest('[data-request]')!.getBoundingClientRect(); return [Math.round(r.left - b.left), Math.round(b.right - r.right)].join() }))
+    // One column at every width: his words and each Response start on one line down the card and have its whole width (its name shares its row with its status).
+    const edges = await card.locator('[data-request] :is(.org-request-said .session-msg-user, .org-request-words)').evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(), b = el.closest('[data-request]')!.getBoundingClientRect(); return [Math.round(r.left - b.left), Math.round(b.right - r.right)].join() }))
     expect([...new Set(edges)]).toHaveLength(1)
     await still(page, card, '1-card', w)
-    await cardN(card, 2).getByTestId('org-request-follows').click()
-    await expect(first.getByTestId('org-request-asks')).toBeInViewport()
 
     // A press inside the list may scroll it first: where the cards stand is read from the first one's top.
     // One press reads the card; its Undo gives it back; nothing moves.
     const top = async () => (await cardN(card, 2).evaluate((el) => el.getBoundingClientRect().top)) - (await first.evaluate((el) => el.getBoundingClientRect().top))
     const before = await top()
     // The next thread's card stands under this one: it moves by what this one grows or shrinks.
-    const tall = () => card.evaluate((el) => el.getBoundingClientRect().height)
+    const tall = () => blocksOf(card)
     const whole = await tall()
     await first.getByTestId('org-thread-entry-ack').click()
     await expect(first).toHaveAttribute('data-ack-stay-box', '')
     await expect(card.getByTestId('org-thread-ack-all')).toHaveText('Acknowledge 2 requests')
     expect(Math.abs((await top()) - before)).toBeLessThan(1)
-    expect(Math.abs((await tall()) - whole), 'the next thread as he presses').toBeLessThan(1)
+    expect(await tall(), 'the next thread as he presses').toEqual(whole)
     await still(page, card, '2-acknowledged', w)
     await first.getByRole('button', { name: /undo/i }).click()
     await expect(card.getByTestId('org-thread-ack-all')).toHaveText('Acknowledge 3 requests')
     await atRest(cardN(card, 2))
     expect(Math.abs((await top()) - before), 'the next card stays where it was as his Undo gives this one back').toBeLessThan(1)
-    expect(Math.abs((await tall()) - whole), 'the next thread as his Undo gives it back').toBeLessThan(1)
+    expect(await tall(), 'the next thread as his Undo gives it back').toEqual(whole)
     await still(page, card, '2b-undone', w)
     await card.getByTestId('org-thread-ack-all').click()
     await expect(cardN(card, 3).getByTestId('org-thread-entry-ack')).toBeHidden()
     // The one still waiting for its Response is not greyed with them: it is white and says so.
     await expect(cardN(card, 4)).toHaveAttribute('data-waits', '')
-    await expect(cardN(card, 4).locator('.org-conversation-status')).toBeVisible()
+    await expect(cardN(card, 4)).toContainText('No reply yet')
     const ground = (n: number) => cardN(card, n).evaluate(withCssColor((toRgba) => (el: Element) => { let b: Element | null = el; while (b && toRgba(getComputedStyle(b).backgroundColor)[3] === 0) b = b.parentElement; return b ? toRgba(getComputedStyle(b).backgroundColor) : [] }))
     expect(await ground(4)).toEqual([255, 255, 255, 1])
     expect(await ground(3)).not.toEqual([255, 255, 255, 1])
@@ -321,82 +365,104 @@ for (const w of WIDTHS) {
     const card = await openCard(page, w, threadId(w, PUMP))
     await expect(card.locator('[data-request]')).toHaveCount(2)
     const words = (n: number) => cardN(card, n).locator('.org-request-words').allInnerTexts()
+    // Words that only told how the work goes ask nothing: one line in their place, and a press shows them.
+    await cardN(card, 1).getByTestId('org-thread-box-line').click()
+    if (await cardN(card, 1).getByTestId('org-request-read').count()) await cardN(card, 1).getByTestId('org-request-read').click()
     expect((await words(1)).map((x) => x.trim())).toEqual(['It does: the float falls, and the spare starts within a minute.'])
-    expect((await words(2)).map((x) => x.trim())).toEqual(['The controller sends one mail when the spare starts.', 'The float is wired.', 'The mail is tested.', 'The new pump runs, and the old one stays as a spare. Both switch over by themselves.'])
+    expect((await words(2)).map((x) => x.trim())).toEqual(['The float is wired.', 'The mail is tested.', 'The new pump runs, and the old one stays as a spare. Both switch over by themselves.'])
+    await cardN(card, 2).getByTestId('org-request-read').click()
+    await expect(cardN(card, 2)).toContainText('The controller sends one mail when the spare starts.')
     expect(await faults(card)).toEqual([])
     await still(page, card, '7-every-word', w)
-    const tall = () => card.evaluate((el) => el.getBoundingClientRect().height)
+    const tall = () => blocksOf(card)
     const whole = await tall()
     await cardN(card, 2).getByTestId('org-thread-entry-ack').click()
     await expect(card.getByRole('button', { name: /undo/i }).first()).toBeVisible()
     await atRest(cardN(card, 2))
-    expect(Math.abs((await tall()) - whole), 'his press moves nothing').toBeLessThan(1)
+    expect(await tall(), 'his press moves nothing').toEqual(whole)
     await expect(cardN(card, 2)).toContainText('The float is wired.')
   })
 
-  test(`opened from Load earlier, each of his messages has its response (${w})`, async ({ page }) => {
+  test(`what he is done with is one line in its place, and folds when he comes back (${w})`, async ({ page }) => {
     const card = await openCard(page, w, threadId(w, OLD))
-    await expect(card.locator('[data-request]')).toHaveCount(1)
-    await card.getByTestId('org-thread-history').click()
+    const view = page.locator('.main-page-session-column').getByTestId('threads-only-view')
+    await expect(card.getByTestId('org-thread-history')).toHaveCount(0)
     await expect(card.locator('[data-request]')).toHaveCount(3)
+    for (const n of [1, 2]) await expect(cardN(card, n)).toHaveAttribute('data-folded', '')
+    await expect(cardN(card, 1)).toContainText(`Moving the seedlings ${STAMP}`)
+    await still(page, card, '4-folded', w)
+    const top = (n: number) => cardN(card, n).evaluate((el) => el.getBoundingClientRect().top)
+    const at1 = await top(1)
+    await cardN(card, 1).getByTestId('org-thread-box-line').click()
     await expect(cardN(card, 1)).toContainText('On Saturday morning')
+    expect(Math.abs((await top(1)) - at1), 'it opens where it stands').toBeLessThan(1)
+    await cardN(card, 1).getByTestId('org-thread-box-less').click()
+    await expect(cardN(card, 1)).toHaveAttribute('data-folded', '')
+    await card.getByTestId('org-request-all').click()
+    await expect(card.getByTestId('org-request-all')).toHaveText('Collapse all')
     await expect(cardN(card, 2).getByTestId('org-request-response')).toHaveText([/they want warmer soil/, /Warm enough already/])
-    await expect(cardN(card, 1).getByTestId('org-request-response')).toHaveCount(1)
     expect(await faults(card)).toEqual([])
-    await cardN(card, 1).evaluate((el) => el.scrollIntoView({ block: 'center' }))
-    await still(page, card, '4-earlier', w)
-    await cardN(card, 2).evaluate((el) => el.scrollIntoView({ block: 'center' }))
-    await still(page, cardN(card, 2), '4-answered-twice', w)
-    // The last one to read greys the whole card: its Undo gives it back, and the next thread's card stays where it was both times.
-    const tall = () => card.evaluate((el) => el.getBoundingClientRect().height)
+    await still(page, card, '4-expanded', w)
+    await card.getByTestId('org-request-all').click()
+    await expect(card.locator('[data-folded]')).toHaveCount(2)
+
+    // His press greys and moves nothing; another app and back, the same.
+    const tall = () => blocksOf(card)
     const whole = await tall()
     await cardN(card, 3).getByTestId('org-thread-entry-ack').click()
     const undo = card.getByRole('button', { name: /undo/i }).first()
     await expect(undo).toBeVisible()
     await atRest(undo)
-    const greyed = (await tall()) - whole
-    await still(page, card, '4c-last-read', w)
-    await undo.click()
-    await expect(cardN(card, 3).getByTestId('org-thread-entry-ack')).toBeVisible()
-    await atRest(cardN(card, 3))
-    expect({ greyed: Math.round(greyed), undone: Math.round((await tall()) - whole) }).toEqual({ greyed: 0, undone: 0 })
-    // Everything read and drawn anew: the first Request keeps its head and his words, though they are the thread's title.
-    await cardN(card, 3).getByTestId('org-thread-entry-ack').click()
-    // The last one to read: the whole card is greyed.
-    await expect(cardN(card, 3)).toContainText('Acknowledged')
-    const anew = await openCard(page, w, threadId(w, OLD))
-    if (!(await cardN(anew, 1).count())) await anew.getByTestId('org-thread-history').click()
-    await expect(cardN(anew, 1).getByTestId('org-request-line')).toHaveText(/^Request 1/)
-    await expect(cardN(anew, 1)).toContainText(`Moving the seedlings ${STAMP}`)
+    expect(await tall()).toEqual(whole)
+    await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
+    await atRest(undo)
+    await expect(cardN(card, 3)).not.toHaveAttribute('data-folded', '')
+    // Elsewhere in Walnut and back: a line, and the thread's name stands where it stood.
+    const name = card.locator('.org-thread-title').first()
+    const nameTop = (await name.boundingBox())!.y
+    if (w > 700) {
+      await page.getByRole('link', { name: 'Settings', exact: true }).first().click()
+      // Home stays drawn, moved out of the window (utils/home-away.ts).
+      await expect(page.locator('.main-page-wrapper-hidden')).toBeAttached()
+      await page.getByRole('link', { name: 'Home', exact: true }).first().click()
+    } else {
+      await page.locator('.phone-topbar').getByRole('button', { name: 'Back' }).click()
+      await expect(view).toBeHidden()
+      // On a phone the page is drawn anew when he comes back to it.
+      await openCard(page, w, threadId(w, OLD))
+    }
+    await expect(cardN(card, 3)).toHaveAttribute('data-folded', '')
+    await atRest(name)
+    if (w > 700) expect(Math.abs((await name.boundingBox())!.y - nameTop), 'the line he looks at').toBeLessThan(2)
+    await still(page, card, '4-came-back', w)
   })
 }
 
 test('one answer to two questions is said once and read once; a question joined by mistake is separated, and put back', async ({ page }) => {
   const card = await openCard(page, 1280, threadId(1280, ONCE))
-  // The first question's answer stands in the third: with nothing of its own to read, it is behind Load earlier.
-  await expect(card.locator('[data-request]')).toHaveCount(2)
-  await card.getByTestId('org-thread-history').click()
   await expect(card.locator('[data-request]')).toHaveCount(3)
+  // The first question's answer stands in the third: with nothing of its own to read, it is one line.
+  await cardN(card, 1).getByTestId('org-thread-box-line').click()
   await expect(card.getByText(BOTH)).toHaveCount(1)
   // In the order he asked, though the first was answered last.
   expect(await card.locator('[data-request]').evaluateAll((els) => els.map((el) => el.getAttribute('data-n')))).toEqual(['1', '2', '3'])
-  await expect(cardN(card, 1)).toContainText('No response of its own')
+  await expect(cardN(card, 1)).toContainText('No reply of its own')
   await expect(cardN(card, 1).getByTestId('org-thread-entry-ack')).toHaveCount(0)
   await expect(card.getByTestId('org-thread-ack-all')).toHaveText('Acknowledge 2 requests')
   await still(page, card, '5-answered-once', 1280)
 
-  await expect(cardN(card, 2)).toContainText('Asked twice')
+  await expect(cardN(card, 2).getByTestId('org-request-asked')).toHaveCount(2)
   await cardN(card, 2).getByTestId('org-thread-box-more').click()
   await page.getByRole('menuitem', { name: 'Make a separate request: "does the hose leak"' }).click()
   await expect(card.locator('[data-request]')).toHaveCount(4)
   await expect(cardN(card, 4).getByTestId('org-request-asks')).toHaveText('Does the hose leak?')
   await expect(cardN(card, 4)).toContainText('it was checked today')
-  await expect(cardN(card, 2)).not.toContainText('Asked twice')
+  await expect(cardN(card, 2).getByTestId('org-request-asked')).toHaveCount(1)
   await still(page, card, '6-separated', 1280)
   await cardN(card, 4).getByTestId('org-thread-box-more').click()
-  await page.getByRole('menuitem', { name: 'Put back into Request 2' }).click()
+  await page.getByRole('menuitem', { name: 'Put back with "Is the hose long enough?"' }).click()
   await expect(card.locator('[data-request]')).toHaveCount(3)
-  await expect(cardN(card, 2)).toContainText('Asked twice')
+  await expect(cardN(card, 2).getByTestId('org-request-asked')).toHaveCount(2)
 
   // One press on Request 3 reads the answer for both.
   await cardN(card, 3).getByTestId('org-thread-entry-ack').click()
@@ -404,39 +470,18 @@ test('one answer to two questions is said once and read once; a question joined 
   await expect(cardN(card, 1)).toHaveAttribute('data-grey', '')
   await expect(cardN(card, 1)).not.toContainText('Needs you')
   const anew = await openCard(page, 1280, threadId(1280, ONCE))
-  await expect(anew.locator('[data-request]')).toHaveCount(1)
-  await expect(cardN(anew, 2)).toBeVisible()
+  await expect(anew.locator('[data-request]:not([data-folded])')).toHaveCount(1)
+  await expect(cardN(anew, 2)).not.toHaveAttribute('data-folded', '')
 })
 
 test('a decision he made still says what it decided, over the words that explained it', async ({ page }) => {
   const card = await openCard(page, 1280, threadId(1280, CHOSE))
-  if (!(await cardN(card, 1).count())) await card.getByTestId('org-thread-history').click()
+  await cardN(card, 1).getByTestId('org-thread-box-line').click()
   await expect(cardN(card, 1).getByTestId('org-thread-decided-question')).toHaveText('Patch the roof or replace the sheet?')
   await expect(cardN(card, 1)).toContainText('A patch lasts one winter')
   await cardN(card, 1).evaluate((el) => el.scrollIntoView({ block: 'center' }))
   await still(page, cardN(card, 1), '8-decided', 1280)
 })
-
-for (const w of WIDTHS) {
-  test(`"Follow-up to Request 1" goes there from Load earlier, and by conversation to its card (${w})`, async ({ page }) => {
-    const card = await openCard(page, w, threadId(w, LAMPS))
-    await expect(card.locator('[data-request]')).toHaveCount(5)
-    await cardN(card, 6).getByTestId('org-request-follows').click()
-    await expect(cardN(card, 1)).toBeInViewport()
-    // It stays there once the list has settled.
-    await atRest(cardN(card, 1))
-    await expect(cardN(card, 1).getByTestId('org-request-asks')).toBeInViewport()
-
-    const view = page.locator('.main-page-session-column').getByTestId('threads-only-view')
-    await view.getByTestId('org-threads-view-time').click()
-    await view.getByTestId('org-threads-time-conversation').click()
-    const item = view.getByTestId('thread-time-item').filter({ has: page.locator(`[data-request="${msg(w, LAMPS, 6)}"]`) })
-    await expect(item).toHaveCount(1)
-    await still(page, item, '7-by-conversation', w)
-    await item.getByTestId('org-request-follows').click()
-    await expect(view.locator(`[data-testid="org-thread"][data-thread-id="${threadId(w, LAMPS)}"]:not([data-copy])`)).toBeInViewport({ timeout: 15_000 })
-  })
-}
 
 test('the switch off: one box per message, no Request', async ({ page }) => {
   const card = await openCard(page, 1280, threadId(1280, HEATER), false)
@@ -448,26 +493,20 @@ for (const w of WIDTHS) {
   test(`a question he has handled says Acknowledged, one still owed says no word, never WIP (${w})`, async ({ page }) => {
     const word = (card: Locator, n: number) => cardN(card, n).locator('.org-conversation-status')
     const card = await openCard(page, w, threadId(w, HEARD))
-    // 1, 2 and 3 are done with: behind Load earlier. 4 waits with the answer he has not read.
-    expect(await card.locator('[data-request]').evaluateAll((els) => els.map((el) => el.getAttribute('data-n')))).toEqual(['4', '5', '6'])
-    for (const n of [4, 6]) await expect(word(card, n), `Request ${n}`).toHaveCount(0)
-    await expect(cardN(card, 6)).toContainText('No response yet')
-    for (const n of [4, 5, 6]) await expect(cardN(card, n), `Request ${n}`).not.toHaveAttribute('data-grey', '')
+    // Each stands in its place: done with or still at work, one line; the one to read, whole.
+    expect(await card.locator('[data-request]').evaluateAll((els) => els.map((el) => `${el.getAttribute('data-n')}${el.hasAttribute('data-folded') ? '' : ' whole'}`))).toEqual(['1', '2', '3', '4', '5 whole', '6'])
+    // Request 4 only heard how the work goes: nothing for him to read, so Acknowledged.
+    for (const n of [1, 2, 3, 4]) await expect(word(card, n), `Request ${n}`).toHaveText('Acknowledged')
+    await expect(word(card, 6)).toHaveCount(0)
+    await expect(cardN(card, 6)).toContainText('No reply yet')
+    await expect(cardN(card, 5).getByTestId('org-request-state')).toHaveText('Needs you')
     await expect(cardN(card, 5).getByTestId('org-thread-entry-ack')).toBeVisible()
     await still(page, card, '8-handled', w)
-    await card.getByTestId('org-thread-history').click()
-    for (const n of [1, 2, 3]) {
-      await expect(word(card, n), `Request ${n}`).toHaveText('Acknowledged')
-      await expect(cardN(card, n), `Request ${n} is grey as it says`).toHaveAttribute('data-grey', '')
-    }
-    await still(page, card, '8-handled-earlier', w)
 
     await cardN(card, 5).getByTestId('org-thread-entry-ack').click()
     await expect(cardN(card, 5)).toHaveAttribute('data-ack-stay-box', '')
     const anew = await openCard(page, w, threadId(w, HEARD))
-    await expect(anew.locator('[data-request]')).toHaveCount(1)
-    await expect(cardN(anew, 6)).toBeVisible()
-    await anew.getByTestId('org-thread-history').click()
+    await expect(anew.locator('[data-request]:not([data-folded])')).toHaveCount(0)
     await expect(word(anew, 4)).toHaveText('Acknowledged')
   })
 }
@@ -484,7 +523,7 @@ for (const w of WIDTHS) {
       const view = list.getBoundingClientRect()
       list.scrollTop += el.getBoundingClientRect().top - (view.bottom - 60)
       const out: { key: boolean; answer: number }[] = []
-      for (let i = 0; i < 40; i++) {
+      for (let i = 0; i < 160 && list.scrollTop < list.scrollHeight - list.clientHeight - 1; i++) {
         await frame()
         const key = el.querySelector('[data-testid="org-thread-entry-ack"]')!.getBoundingClientRect()
         const row = el.querySelector('.org-thread-entry-meta')!.getBoundingClientRect()
@@ -496,8 +535,7 @@ for (const w of WIDTHS) {
     })
     expect(seen.filter((x) => x.key && x.answer < 20), 'the key over his own words alone').toEqual([])
     const first = seen.findIndex((x) => x.key)
-    expect(first, 'it stands in the list while the answer goes on below').toBeGreaterThan(0)
-    expect(seen[first]!.answer, 'as the answer begins, not later').toBeLessThan(110)
+    expect(first, 'it comes with the words, at their end').toBeGreaterThan(0)
     await still(page, card, '9-key-with-answer', w)
   })
 }
@@ -519,5 +557,112 @@ for (const w of WIDTHS) {
     })
     await expect.poll(seen, { message: 'his field is over everything' }).toEqual([true, true])
     await still(page, card, '10-reply-in-sight', w)
+  })
+}
+
+for (const w of WIDTHS) {
+  test(`eleven messages of one Request: each is read by itself, and what he read stays read (${w})`, async ({ page }) => {
+    test.setTimeout(420_000)
+    const open = async () => { const card = await openCard(page, w, threadId(w, LOG)); return { card, box: cardN(card, 3), keys: cardN(card, 3).getByTestId('org-response-ack') } }
+    const { card, box, keys } = await open()
+    for (const n of [1, 2]) await expect(cardN(card, n)).toHaveAttribute('data-folded', '')
+    await expect(keys).toHaveCount(6)
+    await expect(box.getByTestId('org-request-read')).toHaveCount(5)
+    await expect(box.getByTestId('org-thread-entry-ack')).toHaveText('Acknowledge all 6')
+    await expect(box).not.toContainText('No reply yet')
+    expect(await faults(card)).toEqual([])
+    await still(page, card, '10-eleven', w)
+
+    // "Needs you" in the card's head goes to the first message that does, from the end of the card.
+    await box.getByTestId('org-request-response').last().evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    const firstUnread = box.locator('[data-needs-him]').first()
+    await expect(firstUnread).not.toBeInViewport()
+    await card.getByTestId('org-thread-state').first().click()
+    await expect(firstUnread).toBeInViewport({ ratio: 0.95 })
+    await atRest(firstUnread)
+    const under = await firstUnread.evaluate((el) => el.getBoundingClientRect().top - el.closest('[data-request]')!.querySelector('.org-request-title')!.getBoundingClientRect().bottom)
+    expect(under, 'clear of the names pinned over it').toBeGreaterThan(-1)
+    await expect(card.getByTestId('org-thread-boxes')).toBeVisible()
+
+    // Reply under a card longer than the list: the field he opens is in sight and takes his words.
+    await box.locator('.org-thread-box-end').getByRole('button', { name: 'Reply' }).click()
+    const field = box.locator('textarea')
+    await expect(field).toBeInViewport({ ratio: 0.95 })
+    await page.keyboard.type('and the pump?')
+    await expect(field).toHaveValue('and the pump?')
+    expect(await field.evaluate((el) => { const r = el.getBoundingClientRect(); return !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('textarea') }), 'nothing lies over it').toBe(true)
+    await still(page, card, '10-reply', w)
+    await field.fill('')
+    await page.keyboard.press('Escape')
+
+    // One press: that one alone, and nothing moves.
+    const second = box.locator('[data-each]').filter({ hasText: 'The first night went well' })
+    const places = () => box.locator('[data-testid="org-request-response"]').evaluateAll((els) => { const top = els[0]!.getBoundingClientRect().top; return els.map((el) => Math.round(el.getBoundingClientRect().top - top)) })
+    const before = await places()
+    await second.getByTestId('org-response-ack').click()
+    await expect(second).toHaveAttribute('data-read', '')
+    await expect(keys).toHaveCount(5)
+    await expect(box.getByTestId('org-thread-entry-ack')).toHaveText('Acknowledge all 5')
+    // A slip is taken back where he pressed, after the server has it too.
+    await second.getByRole('button', { name: /undo/i }).click()
+    await expect(keys).toHaveCount(6)
+    expect(await places()).toEqual(before)
+    await second.getByTestId('org-response-ack').click()
+    await expect(keys).toHaveCount(5)
+    await expect(second.getByRole('button', { name: /undo/i })).toBeVisible()
+    // The others beside it can be pressed at once.
+    for (const k of await keys.all()) await expect(k).toBeEnabled()
+    expect(await places()).toEqual(before)
+    await still(page, card, '10-one-read', w)
+
+    let now = await open()
+    await expect(now.keys).toHaveCount(5)
+    await expect(now.box).not.toContainText('The first night went well')
+    if (w > 700) {
+      // The rest in one press.
+      await now.box.getByTestId('org-thread-entry-ack').click()
+      await expect(now.keys).toHaveCount(0)
+    } else {
+      // The rest one by one: the last of them has the Request's own key.
+      for (let left = 5; left > 1; left--) { await now.keys.first().click(); await expect(now.box.locator('[data-needs-him]')).toHaveCount(left - 1) }
+      await now.box.getByTestId('org-thread-entry-ack').click()
+    }
+    await expect(now.box.locator('[data-needs-him]')).toHaveCount(0)
+    // He is done with it: his own press folds it, by its name.
+    await expect(now.box.getByTestId('org-thread-box-less')).toBeVisible()
+    await now.box.getByTestId('org-thread-box-less').click()
+    await expect(now.box).toHaveAttribute('data-folded', '')
+    now = await open()
+    for (const n of [1, 2, 3]) await expect(cardN(now.card, n)).toHaveAttribute('data-folded', '')
+    await expect(now.card.getByTestId('org-thread-state').first()).not.toHaveText('Needs you')
+    await still(page, now.card, '10-all-read', w)
+  })
+}
+
+for (const w of WIDTHS) {
+  test(`a decision he made shows what he picked for good, and news over it has its own key (${w})`, async ({ page }) => {
+    for (const news of [false, true]) {
+      const id = vent(w, news).id
+      let card = await openCard(page, w, id)
+      await expect(card.getByTestId('org-thread-options').locator('button')).toHaveCount(2)
+      const update = card.locator('[data-needs-him]').filter({ hasText: 'The first order is written.' })
+      await expect(update.getByRole('button', { name: 'Acknowledge' })).toHaveCount(news ? 1 : 0)
+      await still(page, card, `11-asks${news ? '-news' : ''}`, w)
+      await card.getByTestId('org-thread-options').getByRole('button', { name: 'Wait until Monday' }).click()
+      await expect(card.locator('[data-chosen="true"]')).toHaveText('Wait until Monday')
+      await expect.poll(async () => ((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads`)).json()) as { threads: Array<{ id: string; state: string }> }).threads.find((x) => x.id === id)?.state).not.toBe('needs')
+      card = await openCard(page, w, id)
+      const line = card.locator('[data-request][data-folded]').getByTestId('org-thread-box-line')
+      if (await line.count()) await line.first().click()
+      const made = card.getByTestId('org-thread-decided-options')
+      await expect(made).toHaveCount(1)
+      await expect(made.locator('[data-chosen="true"]')).toHaveText('Wait until Monday')
+      await expect(made.locator('button:not([disabled])')).toHaveCount(0)
+      await still(page, card, `11-picked${news ? '-news' : ''}`, w)
+      if (news) {
+        await expect(card.locator('[data-needs-him]')).toHaveCount(1)
+        await expect(card.locator('[data-needs-him]')).toContainText('The first order is written.')
+      } else await expect(card.getByTestId('org-thread-state').first()).not.toHaveText('Needs you')
+    }
   })
 }

@@ -58,6 +58,23 @@ export function decisionPastEnd(card: HTMLElement, room: number): { decision: HT
   return head > 0 && decision.getBoundingClientRect().bottom - card.getBoundingClientRect().top + last > room + 1 ? { decision, head } : null;
 }
 
+/** The first thing on a card of Requests that waits for him: a message to read, the agent's own post too, or a decision to make. */
+export const forHimIn = (card: HTMLElement): HTMLElement | null => card.querySelector<HTMLElement>(`.is-requests :is([data-needs-him], ${DECISION}:not([data-grey]), .org-thread-box:not(.is-request):has([data-testid="org-thread-entry-ack"]))`);
+
+/**
+ * The first thing on a card of Requests that waits for him, a message to read or a decision to make, when the card from
+ * its own top would not show it; null: it is in sight there (2026-12-24, the user, scrolling for it: "which one is unread").
+ * `head`: what stays pinned over it, the card's name and its Request's.
+ */
+export function forHimPastEnd(card: HTMLElement, room: number): { decision: HTMLElement; head: number } | null {
+  const el = forHimIn(card);
+  const { head } = pinnedOf(card), last = parseFloat(getComputedStyle(card).getPropertyValue('--keys-foot')) || 0;
+  if (!el || !(head > 0)) return null;
+  const over = head + (el.closest('[data-request]')?.querySelector<HTMLElement>('.org-request-title')?.offsetHeight ?? 0);
+  const at = el.getBoundingClientRect();
+  return at.top - card.getBoundingClientRect().top + Math.min(at.height, room - over - last) + last > room + 1 ? { decision: el, head: over } : null;
+}
+
 /**
  * The card in `box` ends at the box's end when the box stands `at` px down it: what it lacks goes under its
  * messages, so its last rows stay at the bottom, no line of the chat shows under a short card, and one

@@ -38,6 +38,7 @@ import {
 } from './threads-model.js';
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
 import { wordsTakenBack } from './thread-take-back.js';
+import { leavesUnread } from './thread-press-replies.js';
 import { withRequests, type NamedReply, type RequestActs } from './thread-requests-write.js';
 import { itemsRefusal, type ItemStamps } from './thread-message-fields.js';
 import { ACK_REPLIES_MAX, actedOn, replyBox } from './thread-requests.js';
@@ -52,7 +53,7 @@ import type { SaidRefusal } from './thread-requests-said.js';
 import { threadsReadableNow } from './thread-readable-switch.js';
 import { requestWords, wordsMark, type ReadableVersion } from './thread-readable.js';
 import { hisNewWords, type HeardWords } from './thread-below-heard.js';
-import { ackAnswersOn, ackClosesCard, ackPatchNow, ackSeenOf, cardCloseNow, cardSeenOf, ownBoxPress, owedCardAck, type AckPlan, type AckSeen } from './thread-answer-ack.js';
+import { ackAnswersOn, ackClosesCard, ackPatchNow, ackSeenOf, cardCloseNow, cardSeenOf, owesHim, ownBoxPress, owedCardAck, type AckPlan, type AckSeen } from './thread-answer-ack.js';
 import { cardView, nodeShared, sharedAnswers } from './thread-view.js';
 import { experimentalEnabled } from '../experimental.js';
 import { recordPress, recordsShown, recordsShownUntil, undoLine, undoPress, withoutStaleRecords, type AckUndoTarget } from './thread-ack-undo.js';
@@ -933,12 +934,21 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
  * lock, so the write decides again from the card as it is then (thread-answer-ack.ts ackPatchNow):
  * the close, and the card back to working while it still owes him an answer.
  */
-async function ackLastIsClose(taskId: string, id: string, rest: ThreadPatch, at: string, by: ThreadWriter, more: boolean): Promise<AckPlan | null> {
+async function ackLastIsClose(taskId: string, id: string, rest: ThreadPatch, at: string, by: ThreadWriter, more: boolean, named?: readonly NamedReply[]): Promise<AckPlan | null> {
   const file = await readThreads(taskId);
   const cur = file.threads.find((t) => t.id === id);
   if (!cur) return null;
   // Holding words with real words are his own to read: a node's write leaves them out, told as
   // skipped (heldNamedOf); naming only them is refused unless the write carries more (ackSeenFor).
+  // Replies named, and nothing the old marks can read with them: the press still ends a card it left nothing on.
+  const byName = (): AckPlan => {
+    const card = cardView(cur, sharedAnswers(file.threads), { reply: true });
+    const closes = by === 'human' && !rest.close && cur.state === 'answered' && !cur.closed && !card.entries?.length && !owesHim(card) && !leavesUnread(cur, named!);
+    delete rest.ack_answer; delete rest.ack_answer_at; delete rest.ack_answers; delete rest.ack_skip_stale;
+    if (closes) rest.close = 'acked';
+    return { seen: [], fields: {}, closes, leaves: (t) => leavesUnread(t, named!) };
+  };
+  if (named?.length && !ackSeenOf(rest)?.length) return byName();
   const held = heldNamedOf(cur, rest, by);
   const seen = ackSeenFor(cur, rest, by, more);
   if (!seen) return held.length ? { seen: [], fields: {}, closes: false, skipped: held, none: true } : null;
@@ -946,15 +956,17 @@ async function ackLastIsClose(taskId: string, id: string, rest: ThreadPatch, at:
   // How the press is read is decided here; nothing of it is written.
   delete rest.ack_skip_stale;
   const acked = ackAnswersOn(cur, seen, at, sharedAnswers(file.threads), own);
+  if (!acked.ok && named?.length) return byName();
   if (!acked.ok) throw new ThreadError(acked.code, acked.status, acked.message);
   const told = [...held, ...acked.skipped];
   const skipped = told.length ? { skipped: told } : {};
   // His press read nothing (its one entry filed anew since he saw it): nothing of it is written (patchThread).
   if (acked.none) return { seen, fields: {}, closes: false, own, ...skipped, none: true };
   const fields = { ...(rest.ack_answer !== undefined ? { ack_answer: rest.ack_answer } : {}), ...(rest.ack_answer_at !== undefined ? { ack_answer_at: rest.ack_answer_at } : {}), ...(rest.ack_answers !== undefined ? { ack_answers: rest.ack_answers } : {}) };
-  const closes = ackClosesCard(cur, acked) && !rest.close;
+  // A press that names its replies closes the card only when no other reply is left: the old marks know one answer of each message.
+  const closes = ackClosesCard(cur, acked) && !rest.close && !(named?.length && leavesUnread(cur, named, seen));
   if (closes) { delete rest.ack_answer; delete rest.ack_answer_at; delete rest.ack_answers; rest.close = 'acked'; }
-  return { seen, fields, closes, own, ...skipped };
+  return { seen, fields, closes, own, ...skipped, ...(named?.length ? { leaves: (t: object) => leavesUnread(t, named, seen) } : {}) };
 }
 
 /**
@@ -995,7 +1007,9 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   const pressBoxes = by === 'human' ? pressBoxesOf(patch) : null;
   const recording = pressBoxes && await ackStaysOn() ? pressBoxes : null;
   const { ask_owner: ownerId, place, place_why: placeWhy, branch_of: branchTo, branch_name: branchName, branch_was: branchWas, ack_replies: namedReplies, ...rest } = patch;
-  const ackReplies = namedReplies ?? await repliesOfPress(taskId, id, rest, by);
+  // A Request's Acknowledge names each reply it draws and its boxes too: what a box reads by its replies joins those.
+  const byBox = await repliesOfPress(taskId, id, rest, by) ?? [];
+  const ackReplies = [...(namedReplies ?? []), ...byBox.filter((x) => !namedReplies?.some((y) => replyBox(y) === replyBox(x)))];
   // threads_layers off: no parent is written (stored ones stay as they are).
   if ((branchTo !== undefined || branchWas !== undefined) && !await threadsLayersOn()) throw new ThreadError('bad_input', 409, THREADS_LAYERS_OFF);
   const at = new Date().toISOString();
@@ -1012,13 +1026,13 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   // His Acknowledge by reply name is one act: the old read marks of the same words go with it, so the
   // phone, the counts and the tab dots agree with the retired request view (thread-requests-ack.ts).
   const namedSeen = ackSeenOf(rest);
-  const named = ackReplies?.length ? await withNamedRepliesSeen(taskId, id, ackReplies, rest, by) : null;
+  const named = ackReplies.length ? await withNamedRepliesSeen(taskId, id, ackReplies, rest, by) : null;
   // One answer read (thread-answer-ack.ts): the last unread entry of an answered thread is his
   // Acknowledge of the card, through that path below (and a node's, through every close check).
   // The write carries more than its Acknowledge (a state, a reply, a place...): what it may not read is skipped, the rest goes on.
   // Replies named beside it are marked whatever the old entries say.
   const carriesMore = () => patchCarriesMore(rest) || !!named?.replies.length || !!door.items || ownerId !== undefined || place !== undefined || placeWhy !== undefined || branchTo !== undefined || branchWas !== undefined || branchName !== undefined;
-  let ackPlan = rest.ack_answer !== undefined || rest.ack_answers !== undefined ? await ackLastIsClose(taskId, id, rest, at, by, carriesMore()) : null;
+  let ackPlan = rest.ack_answer !== undefined || rest.ack_answers !== undefined || named?.replies.length ? await ackLastIsClose(taskId, id, rest, at, by, carriesMore(), named?.replies) : null;
   const told = [...(named?.skipped ?? []), ...(ackPlan?.skipped ?? [])];
   if (told.length) door.told?.(told);
   // A press that reads nothing (its one entry filed anew since he saw it; a node's naming only holding
@@ -1191,8 +1205,8 @@ function pressBoxesOf(p: ThreadPatch): string[] | null {
   if (Object.keys(p).some((k) => !PRESS_KEYS.has(k) && (p as Record<string, unknown>)[k] !== undefined)) return null;
   // A close of another kind (a drop) is no Acknowledge: nothing an Undo of his press takes back.
   if (p.close !== undefined && p.close !== 'acked') return null;
-  if (p.ack_replies?.length) return p.ack_replies.map(replyBox);
   const seen = ackSeenOf(p);
+  if (p.ack_replies?.length) return [...(seen ?? []).map((x) => x.id), ...p.ack_replies.map(replyBox)];
   if (seen?.length) return seen.map((x) => x.id);
   return p.close === 'acked' ? [] : null;
 }

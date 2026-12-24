@@ -292,7 +292,7 @@ export interface AckFields { ack_answer?: string; ack_answer_at?: string; ack_an
 /** What the store decided from the card read before the write's lock (threads-store.ts ackLastIsClose): the answers named, as sent, and whether they are the card's close. */
 /** `own`: his own one-box press (ownBoxPress); `skipped`: what the press named that is not read; `none`: it reads nothing. */
 /** `skipped`: what the press named that was not read, and why (`he_has_it`: holding words only his own act reads, threads-model.ts heldNamedOf). */
-export interface AckPlan { seen: AckSeen[]; fields: AckFields; closes: boolean; own?: boolean; skipped?: Array<{ id: string; code: AckRefusal | 'he_has_it' }>; none?: boolean }
+export interface AckPlan { seen: AckSeen[]; fields: AckFields; closes: boolean; own?: boolean; skipped?: Array<{ id: string; code: AckRefusal | 'he_has_it' }>; none?: boolean; /** The press named replies: asked again under the lock whether it leaves one unread. */ leaves?: (t: ViewThread) => boolean }
 
 /**
  * The patch of his press as the card is under the write's lock (threads-store.ts patchThread). The
@@ -304,6 +304,7 @@ export interface AckPlan { seen: AckSeen[]; fields: AckFields; closes: boolean; 
  */
 export function ackPatchNow<P extends AckFields & { close?: string; state?: string }>(t: (ViewThread & { state?: string; closed?: unknown }) | undefined, shared: ReadonlySet<string>, rest: P, plan: AckPlan, at: string, owedToWork: boolean): { patch: P; closes: boolean } {
   if (!t || t.closed) return { patch: rest, closes: plan.closes };
+  if (plan.closes && plan.leaves?.(t)) { const { close: _close, ...r } = rest; return { patch: { ...r, ...plan.fields } as P, closes: false }; }
   const acked = ackAnswersOn(t, plan.seen, at, shared, plan.own);
   // Refused now: the write reads them again (threads-model.ts updateThread) and says why.
   if (!acked.ok) return { patch: rest, closes: plan.closes };

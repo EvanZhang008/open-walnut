@@ -240,6 +240,11 @@ export const requestKey = (req: number, node?: string): string => `${node ?? ''}
  * and a skipped name is told: `#<req> <name>`, `<node>#<req> <name>` when another node numbered it.
  */
 export const replyBox = (n: { req: number; node?: string; name: string }): string => `${requestKey(n.req, n.node)} ${n.name}`;
+/** The reply a replyBox names; null for any other id of a box. */
+export function replyOfBox(box: string): { req: number; node?: string; name: string } | null {
+  const m = /^(.*)#(\d+) (\S+)$/.exec(box);
+  return m ? { req: Number(m[2]), ...(m[1] ? { node: m[1] } : {}), name: m[3]! } : null;
+}
 export function splitRequestKey(key: string): { node: string; req: number } {
   const k = key.lastIndexOf('#');
   return { node: key.slice(0, k), req: Number(key.slice(k + 1)) };

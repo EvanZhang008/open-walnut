@@ -7,11 +7,11 @@
  */
 import { memo, useEffect, useRef } from 'react';
 
-/** The words of an answer: not his own bubbles, and not a Response he has read already. */
+/** The words of an answer: not his own bubbles, and not a message he has read already. */
 const ANSWERS = '[data-testid="org-thread-reply"], [data-testid="org-thread-live"]';
 
 function sayFrom(box: HTMLElement): void {
-  const answer = [...box.querySelectorAll<HTMLElement>(ANSWERS)].find((el) => !el.closest('.is-read'));
+  const answer = [...box.querySelectorAll<HTMLElement>(ANSWERS)].find((el) => !el.closest('.is-read, [data-read]'));
   const from = answer ? Math.round(answer.getBoundingClientRect().top - box.getBoundingClientRect().top) : 0;
   const says = from > 0 ? `${from}px` : '';
   if (box.style.getPropertyValue('--answer-from') !== says) box.style.setProperty('--answer-from', says);

@@ -42,6 +42,16 @@ export function cardFolds(id: string, folds: boolean, own: boolean): boolean {
   return folds;
 }
 
+/**
+ * The card is drawn anew: what he is done with folds. Only where he cannot see it happen (request-folds.tsx: the card out
+ * of his sight, or he was elsewhere in Walnut). Returns the way back, for a fold that would have moved the line he reads.
+ */
+export function drawAnew(id: string): () => void {
+  const d = of(id), was = d.first;
+  d.first = null;
+  return () => { d.first = was; };
+}
+
 /** The Request box `key` of card `id` stands in as it is drawn; none before the card was drawn. */
 export const drawnRun = (id: string, key: string): string | undefined => drawn.get(id)?.first?.runs.get(key);
 

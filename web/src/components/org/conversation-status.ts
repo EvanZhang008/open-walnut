@@ -122,7 +122,7 @@ export function boxStatusOf(c: ThreadConversations, b: BoxRef): { status: BoxSta
 /**
  * What a message, or a Request's card, may say of `s`: never WIP (2026-12-24, the user: "every message is one you read or
  * decide; working progress is the thread's"). A Request is opened for each of his messages today, so to him it is one
- * message; one with no answer says "No response yet" in its Response. Only the thread's head says WIP, until an agent
+ * message; one with no answer says "No reply yet". Only the thread's head says WIP, until an agent
  * opens a Request itself and gives it a state of its own. Pure.
  */
 export const onMessage = <S extends { status: BoxStatus }>(s: S | null | undefined): S | null => (s && !AT_WORK.has(s.status) ? s : null);
@@ -215,6 +215,13 @@ export function quietBox(c: ThreadConversations | null, boxes: Pick<CardBoxes, '
  */
 export function doneBox(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], earlier = false): boolean {
   return quietBox(c, boxes, b, earlier) && cardBoxStatus(c, boxes, b, { earlier, below: true })?.status !== 'wait';
+}
+
+/** Nothing in `b` waits for him: he did his part on it, or it is a question of his still at work, with no words in it he has not read. Pure. */
+export function restsBox(c: ThreadConversations | null, boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], earlier = false): boolean {
+  if (quietBox(c, boxes, b, earlier)) return true;
+  const s = c && !b.live ? cardBoxStatus(c, boxes, b, { earlier, below: true }) : null;
+  return !!s && AT_WORK.has(s.status) && !b.ack && !b.unread;
 }
 
 /**

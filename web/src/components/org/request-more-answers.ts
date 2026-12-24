@@ -29,7 +29,7 @@ type Msg = OrgThreadMessage & { replies?: ThreadReply[] };
 type Box = CardBox<OrgThreadMessage>;
 
 /** `whole` says `words`: the same, or a run of its paragraphs, or long ones inside it (a note keeps no empty lines). */
-const within = (whole: string, words: string): boolean => saysNote(whole, words) || holdsWords(whole, words, words.trimEnd().endsWith('\u2026'));
+export const within = (whole: string, words: string): boolean => saysNote(whole, words) || holdsWords(whole, words, words.trimEnd().endsWith('\u2026'));
 
 /** The box what the node said on a thread it opened stands on: its first post, else the first box of the card with words. Pure. */
 export const openerBoxOf = (b: CardBoxes<OrgThreadMessage>): Box | undefined => {
@@ -128,5 +128,5 @@ export function besideOwn<M extends ViewMessage>(b: CardBox<M>): { before: CardB
 
 /** One of those answers as the box whose words are drawn: its files and pictures open from the session that wrote it. */
 export const moreBox = <M extends ViewMessage>(b: Pick<CardBox<M>, 'key' | 'ackId' | 'messages'>, r: NonNullable<CardBox<M>['more']>[number]): CardBox<M> => ({
-  key: b.key, ackId: b.ackId, kind: 'answer', messages: b.messages, text: r.text, at: r.at, ack: null, ...(r.decided ? { decided: r.decided } : {}), ...(r.note ? { note: true as const } : {}), exchange: { n: 0, messages: b.messages, answer: { text: r.text, at: r.at, ...(r.sid ? { sid: r.sid } : {}), ...(r.host ? { host: r.host } : {}) }, known: true },
+  key: b.key, ackId: b.ackId, kind: 'answer', messages: b.messages, text: r.text, at: r.at, ack: null, ...(r.decided ? { decided: r.decided } : {}), ...(r.chose ? { chose: r.chose } : {}), ...(r.note ? { note: true as const } : {}), exchange: { n: 0, messages: b.messages, answer: { text: r.text, at: r.at, ...(r.sid ? { sid: r.sid } : {}), ...(r.host ? { host: r.host } : {}) }, known: true },
 });

@@ -50,7 +50,7 @@
  *              the bottom, Reopen on each
  */
 import { countRender, countRenderOf } from '@/utils/render-count';
-import { useContext, Children, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useContext, Children, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { OrgThreadsWatching, type WatchingCopy } from './OrgThreadsWatching';
 import { WatchGrip } from './watch-grip';
@@ -89,7 +89,7 @@ import { TopicThreadBadge } from '@/components/topics/TopicThreadBadge';
 import { ThreadLetterAnswer, answersLetter } from './ThreadLetterAnswer';
 import { ThreadChoiceAnswer, answersChoice } from './ThreadChoiceAnswer';
 import { useThreadLinkInList } from './thread-link-in-list';
-import { askThreadFocus, useFocusedThread } from './thread-focus';
+import { askThreadFocus, goToHim, useFocusedThread } from './thread-focus';
 import { AskCard } from '@/components/actions/ActionNeeded';
 import { AskCardFrame } from '@/components/actions/AskCard';
 import { NoticeClose } from '@/components/common/NoticeClose';
@@ -346,6 +346,12 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const folded = !!copy && !copyOpen;
   const toggleOpen = () => { setOpenAt(null); setOpen(!open); };
   const onHead = () => (copy ? setCopyOpen(!copyOpen) : onReadWhole ? onReadWhole() : toggleOpen());
+  // Its "Needs you" goes to the message that does (2026-12-24, the user: "scrolling to see which one is unread"), a folded card opened first.
+  const onHeadPress = (e: MouseEvent<HTMLElement>) => {
+    const card = e.currentTarget.closest<HTMLElement>('.org-thread');
+    if (copy || onReadWhole || !(e.target as Element).closest('[data-testid=org-thread-state]')) onHead();
+    else if (!open) { onHead(); requestAnimationFrame(() => goToHim(card)); } else if (!goToHim(card)) onHead();
+  };
   // With the switch on the summary is the description, whole, and the answer it is is not among the new answers again.
   const card = useMemo(() => cardView(t, shared, replyCard ? { reply: true } : undefined), [t, shared, replyCard]);
   const desc = replyCard && card.summary.whole ? card.summary : null;
@@ -510,7 +516,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {copy && <WatchGrip title={t.title} copy={copy} />}
       {close && <NoticeClose onClose={() => pressKeepingFocus(close)} label={THREAD_CLOSE_LABEL} testId="org-thread-close" className="org-thread-close" />}
       {close && !copy && <FoldStayHead threadId={t.id} />}
-      <div ref={headRef} {...pressProps(onHead)} className="org-thread-head" data-peek-row="" aria-expanded={copy ? copyOpen : open} aria-controls={copy ? undefined : `${domId}-conversation`} data-testid="org-thread-head">
+      <div ref={headRef} {...pressProps(onHead)} onClick={onHeadPress} className="org-thread-head" data-peek-row="" aria-expanded={copy ? copyOpen : open} aria-controls={copy ? undefined : `${domId}-conversation`} data-testid="org-thread-head">
         <ThreadState badge={badge} threadId={t.id} />
         <span className={`org-thread-meta${writer ? ' has-writer' : ''}`}>
           {/* Its own group's copy says it is also in Watching; the Watching copy needs no word for it. */}

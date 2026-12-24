@@ -87,8 +87,8 @@ const FIELDS = ['key', 'ackId', 'kind', 'messages', 'text', 'at', 'asked', 'ack'
   'more',
   // The question of a decision he made, over its words (request-decided.ts, card-live-words.tsx RowWords).
   'decided',
-  // Words to him he has not acted on, marked "on it": drawn by nothing, it keeps the box out of every fold (request-unread-in-view.ts).
-  'keeps',
+  // Its options, the one he picked marked (request-decided.ts, card-live-words.tsx RowWords).
+  'chose',
   // News on the way to an answer that he acknowledged; a long run of them takes one row (request-more-answers.ts, request-updates.tsx).
   'note']
 
@@ -132,7 +132,7 @@ describe('a box draws his messages, one answer, its keys and its time line', () 
     expect(VIEW).toMatch(/function picturedBoxes\([^\n]*\n  return withStayPictures\(open, /)
     // With a stored compact drawn (threads_compact) the replies inside its one box are no boxes of their own: the same list with them folded in, and the list itself with none (thread-compact-model.ts openWithFold).
     expect(VIEW).toMatch(/const boxed = useMemo\(\(\) => openWithFold\(pictured, fold\), \[pictured, fold\]\);/)
-    expect(VIEW).toMatch(/const open = newestOnly \? boxed\.slice\(-1\) : boxed;/)
+    expect(VIEW).toMatch(/const open = newestOnly \? \[asRequests \? newestForHim\(boxed\) : boxed\[boxed\.length - 1\]!\] : boxed;/)
     expect(read('web/src/components/org/thread-compact-model.ts')).toMatch(/if \(!fold\) return open as CardBox<M>\[\];/)
     // No box carries another's Acknowledge id: only its own (the close motion takes one box per press).
     expect(row).toMatch(/data-ack-id=\{ack \? b\.ackId : undefined\}/)

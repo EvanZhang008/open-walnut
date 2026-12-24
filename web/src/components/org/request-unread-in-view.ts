@@ -12,14 +12,12 @@
  * His acts are the one truth for a key, as for the word and the head: a box whose words the thread keeps as replies has one
  * exactly while he has not acted on some of them, and only words no reply records go by the old marks. Each has its own: an
  * earlier summary a newer one replaced said nothing and had no key while its words stood there unread (2026-12-24, QA).
- *
- * Words the agent marked "on it" ask for no key, and still never go behind a fold before he acted on them (`keeps`).
  * Pure.
  */
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { isOpenerCopy } from '../../../../src/core/org/thread-message-fields';
 import { descriptionOf } from '../../../../src/core/org/thread-reply-view';
-import { isAnswerToHim, isTold, type ThreadReply } from '../../../../src/core/org/thread-requests';
+import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import { messageStatus, type MessageStatus5 } from '../../../../src/core/org/thread-status5';
 import { hisOpener } from '../../../../src/core/org/thread-view';
 import type { ThreadConversations } from './conversation-status';
@@ -29,7 +27,6 @@ import { flat, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
 type Box = CardBox<OrgThreadMessage>;
 type Holds = { replies?: ThreadReply[] } | undefined;
-const HIS: ReadonlySet<string> = new Set(['ack', 'reply', 'choice', 'reaction', 'close']);
 
 /** A message of the node on the thread: its words, where it is stored (his message's id, or the first post), and what the server says of it. */
 interface Said { r: ThreadReply; words: string; under: string; status: MessageStatus5 }
@@ -82,7 +79,6 @@ export function withUnreadInView(boxes: CardBoxes<OrgThreadMessage>, t: OrgThrea
   // The newest time each message's keys name, and the key that does: what was said by then is read with it.
   const keyOf = new Map<string, NonNullable<Box['ack']>>();
   for (const b of acted.open) for (const a of b.ack ? [b.ack, ...(b.also ?? [])] : []) if ((keyOf.get(a.id)?.at ?? '') < a.at) keyOf.set(a.id, a);
-  const told = new Map([[OPENER, (t.opener as Holds)?.replies ?? []] as const, ...(t.messages as ReadonlyArray<{ id: string } & NonNullable<Holds>>).map((m) => [m.id, m.replies ?? []] as const)]);
   /** The time a key on message `id` names for words said at `last`: its newest answer's where nothing after them asks him, as a key from before that answer reads as pressed on older words. */
   const upTo = (id: string, last: string): string => {
     const newest = t.messages.find((m) => m.id === id)?.answer?.at;
@@ -90,19 +86,19 @@ export function withUnreadInView(boxes: CardBoxes<OrgThreadMessage>, t: OrgThrea
   };
   const one = (b: Box, was: Box): Box => {
     if (b.kind === 'decision' || b.live || b.part) return b;
-    // With no words of his drawn it waits, and a box that waits never folds.
-    const keeps = (!!b.text || !!b.more?.length) && [...(was === post ? [OPENER] : []), ...b.messages.map((m) => m.id)].some((id) => { const rs = told.get(id) ?? []; return rs.some((r) => isTold(r) && isAnswerToHim(r) && !rs.some((x) => x.at >= r.at && !!x.acted && HIS.has(x.acted.how))); });
     // Its words stored under a message it does not hold (news in a box of its own, one answer under two Requests) are named by that message.
+    // Drawn beside others of its message, the summary is named by that message too: one press reads every one of them.
     const keys = b.ack ? [b.ack, ...(b.also ?? [])] : [];
-    const its = all.filter((x) => x.r.kind !== 'ask' && x.status === 'read' && here(x, b) && (holds(was, x) || saidBy.get(x)?.has(b.key)) && !keys.some((k) => reads(k, x)));
+    const read = (x: Said): boolean => keys.some((k) => reads(k, x) && !(k.id === SUMMARY && b.more?.length && holds(was, x)));
+    const its = all.filter((x) => x.r.kind !== 'ask' && x.status === 'read' && here(x, b) && (holds(was, x) || saidBy.get(x)?.has(b.key)) && !read(x));
     const asks = [...new Set(its.map((x) => x.under))].map((id) => ({ id, at: upTo(id, its.filter((x) => x.under === id).map((x) => x.r.at).sort().pop()!) }));
     // Its own key reads some of them; the rest go with it.
-    if (b.ack) return asks.length || keeps ? { ...b, ...(asks.length ? { also: [...(b.also ?? []), ...asks] } : {}), ...(keeps ? { keeps: true as const } : {}) } : b;
+    if (b.ack) return asks.length ? { ...b, also: [...(b.also ?? []), ...asks] } : b;
     const ack = asks.pop();
     const by = ack && keyOf.get(ack.id);
-    if (ack && by && by.at >= ack.at) return { ...b, unread: true, readBy: by, ...(keeps ? { keeps: true as const } : {}) };
+    if (ack && by && by.at >= ack.at) return { ...b, unread: true, readBy: by };
     const { readBy: _readBy, ...bare } = b;
-    return ack || keeps ? { ...(ack ? bare : b), ...(keeps ? { keeps: true as const } : {}), ...(ack ? { ack, ackId: ack.id, unread: true as const, ...(asks.length ? { also: asks } : {}) } : {}) } : b;
+    return ack ? { ...bare, ack, ackId: ack.id, unread: true as const, ...(asks.length ? { also: asks } : {}) } : b;
   };
   // The decision's own box says its words: with nothing else to ask or to show, a box of the same words is not drawn again.
   const decided = boxes.decision ? [boxes.decision.text, (t as { ask?: string }).ask].map(own).filter(Boolean) : [];

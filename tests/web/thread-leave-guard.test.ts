@@ -35,6 +35,7 @@ const LEAVE_SITES: Record<string, { n: number; why: string }> = {
   'web/src/components/org/thread-card-boxes.tsx': { n: 2, why: 'one box\'s own Acknowledge (threads_card_boxes): that answer or update read, the card stays; and the Snooze of one message in its menu (threads_keys_below): put aside or brought back, the card stays' },
   'web/src/components/org/thread-card-field.tsx': { n: 2, why: 'the card\'s one field (threads_box_input): words filed under its newest box (leave.boxWords), that box read as its Acknowledge reads it; else the card\'s own follow-up (leave.words)' },
   'web/src/components/org/RequestCard.tsx': { n: 1, why: 'one Request\'s own Acknowledge (threads_request_response): every Response on that card he had not read, in one write, the card stays' },
+  'web/src/components/org/EachResponse.tsx': { n: 1, why: 'one message\'s own Acknowledge in a Request (threads_request_response): that message read alone, by its name, the card stays' },
   'web/src/components/org/ThreadCompactBox.tsx': { n: 1, why: 'the combined box\'s own "Acknowledge n replies" (threads_compact, leave.patch): the replies drawn in it read in one write, the card stays' },
   'web/src/components/org/thread-reply-entries.tsx': { n: 2, why: 'one entry\'s own Acknowledge (threads_reply_is_card, phase 2): that answer read, the card stays; and a held row\'s, whose words for him he has not read (unreadReplyOf): read only, the question still waits' },
 }

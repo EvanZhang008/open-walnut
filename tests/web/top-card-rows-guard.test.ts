@@ -77,6 +77,7 @@ const GROUND: Record<string, Kind> = {
   'org-thread-earlier-answers': as('line'),
   'ol.org-thread-boxes': as('plain'),
   'div.org-thread-boxes-earlier-row': never('the full card\'s Earlier row: the compact card draws the line instead (!compact)'),
+  'div.org-request-all-row': never('Expand all over a card of Requests (threads_request_response): the compact card draws its one bounded room without it'),
   'org-thread-earlier-boxes': never('inside the full card\'s Earlier, opened: the compact card has no Earlier row'),
 }
 

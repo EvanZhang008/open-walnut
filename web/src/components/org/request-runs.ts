@@ -134,7 +134,8 @@ function askedFor(u: Box, messages: readonly Msg[], apart: boolean): { id: strin
   const head = u.kind === 'update' && words.endsWith('\u2026') ? words.slice(0, -1).trimEnd() : '';
   const all = messages.flatMap((m) => (m.replies ?? []).map((r) => ({ id: m.id, at: r.at, text: apart ? ownPart(r.text) : r.text, kind: r.kind, told: isTold(r), acted: !!r.acted }))).sort((a, b) => a.at.localeCompare(b.at));
   const same = all.filter((x) => flat(x.text) === words);
-  return same.find((x) => x.at === u.at) ?? same.pop() ?? (head ? all.filter((x) => flat(x.text).startsWith(head)).pop() : undefined);
+  // One reply kept under two of his messages is the later one's, as everywhere (request-one-answer.ts).
+  return same.filter((x) => x.at === u.at).pop() ?? same.pop() ?? (head ? all.filter((x) => flat(x.text).startsWith(head)).pop() : undefined);
 }
 
 /**
@@ -202,10 +203,42 @@ export function withOwnAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread,
  * `stored`: which of its replies answers a question (storedAlone; on the card, storedOwn, where holding words leave it as it is, and
  * so does an update that is only them, or an open decision's words). `requests`: a summary a newer one replaced before he acted on
  * it stays in view, asks to be read, and is read by the newest one's Acknowledge (`readBy`), as on the server.
- * An update under a question that has its answer is more news, and stays a box of its own; a decision he has not
- * made yet is its own box, never the answer of the question it is stored under. Pure.
+ * An update under a question that has its answer is more news: a box of its own, and on a card drawn as Requests one more
+ * thing said on that question's (`news`: withNewsOn; the Time view, which draws each at its own time, keeps the box). A decision he has not made yet is its own box, never the answer of the question it is stored under. Pure.
  */
-export function withUpdatesUnder(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, { stored: own, requests }: { stored?: Stored; requests?: boolean } = {}): CardBoxes<OrgThreadMessage> {
+export function withUpdatesUnder(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, opts: { stored?: Stored; requests?: boolean; news?: boolean } = {}): CardBoxes<OrgThreadMessage> {
+  const out = updatesAsAnswers(boxes, t, opts);
+  return opts.news ? withNewsOn(out, t) : out;
+}
+
+/**
+ * News kept under a question that has its answer, said on that question's card and not beside it as an "Update" of no Request
+ * (2026-12-24, QA on his threads: his newest question's newest reply stood alone, for the message's one place for an answer
+ * still held the older one). Its words come from the thread's store (request-more-answers.ts); here its box goes, and its
+ * Acknowledge goes to the question's, which comes into view with it. Pure.
+ */
+function withNewsOn(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): CardBoxes<OrgThreadMessage> {
+  const all = [...boxes.open, ...boxes.earlier];
+  const gone = new Set<Box>();
+  const now = new Map<Box, Box>();
+  for (const u of all) {
+    if (u.kind !== 'update' || u.messages.length || u.live || !u.text?.trim()) continue;
+    const on = askedFor(u, t.messages as readonly Msg[], true);
+    const q = on && on.kind !== 'ask' ? all.find((b) => b.kind !== 'decision' && !b.live && !b.part && !!b.text?.trim() && b.messages.some((m) => m.id === on.id)) : undefined;
+    if (!q) continue;
+    gone.add(u);
+    const was = now.get(q) ?? q;
+    if (u.ack) now.set(q, was.ack ? { ...was, also: [...(was.also ?? []), u.ack] } : { ...was, ack: u.ack, ackId: u.ackId, unread: true as const });
+  }
+  if (!gone.size) return boxes;
+  const nowOf = (b: Box): Box => now.get(b) ?? b;
+  const back = boxes.earlier.filter((b) => !b.ack && !!now.get(b)?.ack);
+  const open = boxes.open.filter((b) => !gone.has(b)).map(nowOf);
+  for (const b of back) { const i = open.findIndex((x) => (x.asked ?? x.at) > (b.asked ?? b.at)); open.splice(i < 0 ? open.length : i, 0, nowOf(b)); }
+  return { ...boxes, open, earlier: boxes.earlier.filter((b) => !gone.has(b) && !back.includes(b)).map(nowOf) };
+}
+
+function updatesAsAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, { stored: own, requests }: { stored?: Stored; requests?: boolean }): CardBoxes<OrgThreadMessage> {
   const stored = own ?? storedAlone(!!boxes.decision, requests);
   const newest = requests ? boxes.open.find((b) => b.kind === 'update' && !!b.ack)?.ack : undefined;
   const byId = new Map((t.messages as readonly Msg[]).map((m) => [m.id, m]));

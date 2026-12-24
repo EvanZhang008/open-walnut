@@ -95,11 +95,11 @@ export interface CardBox<M extends ViewMessage = ViewMessage> {
   /** The same answer as other messages of his hold it, which show it no second time (web request-one-answer.ts): read by this box's one Acknowledge. */
   also?: Array<{ id: string; at: string }>;
   /** What else the thread keeps as answers to its messages and no box of the card draws, each with its time (web request-more-answers.ts); `whole`: it holds this box's own words, and is drawn in their place; `note`: news on the way to an answer that he acknowledged; a long run of them takes one row (web request-updates.tsx). */
-  more?: Array<{ at: string; text: string; sid?: string; host?: string; whole?: true; note?: true; decided?: string }>;
+  more?: Array<{ at: string; text: string; sid?: string; host?: string; whole?: true; note?: true; decided?: string; chose?: { options: string[]; pick?: string } }>;
   /** The question of a decision he made, over the words that asked it (web request-decided.ts). */
   decided?: string;
-  /** It holds words to him he has not acted on that ask for no key (marked "on it"): never one line, never behind a fold (web request-unread-in-view.ts). */
-  keeps?: true;
+  /** That decision's choices, and the one he picked (none: his own words): drawn under its words for good, greyed (threads_request_response). */
+  chose?: { options: string[]; pick?: string };
   /** On one of `more` as a box of its own: news on the way to an answer, read. */
   note?: true;
 }

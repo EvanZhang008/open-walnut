@@ -8,7 +8,10 @@
  */
 import { ackAnswerOn, nodeEntriesOn, type AckSeen } from './thread-answer-ack.js';
 import type { ViewMessage, ViewThread } from './thread-view.js';
-import { actedOn, isTold, requestsOf, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { sameEnd } from './one-reply.js';
+import { splitEarlier } from './thread-reply-view.js';
+import { norm } from './thread-text-stands.js';
+import { actedOn, isTold, replyOfBox, requestsOf, type RequestThread, type ThreadReply } from './thread-requests.js';
 
 export interface PressedReply { req: number; node?: string; name: string }
 export interface Pressed {
@@ -18,6 +21,7 @@ export interface Pressed {
   replies: PressedReply[];
 }
 
+const ownWordsOf = (r: ThreadReply): string => norm(splitEarlier(r.text).head || r.text);
 const unread = (r: ThreadReply): boolean => !actedOn(r) && r.kind !== 'ask';
 
 export function pressedReplies<M extends ViewMessage>(t: ViewThread<M> & { id?: string }, seen: readonly AckSeen[], shared?: ReadonlySet<string>): Pressed {
@@ -25,19 +29,37 @@ export function pressedReplies<M extends ViewMessage>(t: ViewThread<M> & { id?: 
   const replies: PressedReply[] = [];
   const requests = requestsOf(t as unknown as RequestThread);
   for (const s of seen) {
+    // One reply by its own name (thread-requests.ts replyBox): that one alone.
+    const one = replyOfBox(s.id);
+    if (one) {
+      if (requests.some((r) => r.no === one.req && r.node === one.node && r.replies.some((x) => x.name === one.name && unread(x)))) replies.push(one);
+      continue;
+    }
     const own = s.id === 'opener' || s.id === 'description';
     const old = own ? Object.keys(nodeEntriesOn(t, [s], shared).read).length > 0 : ackAnswerOn(t, s.id, s.at ?? '', shared, s.at).ok;
     const on = old || !s.at ? [] : requests.filter((r) => r.no !== undefined && (s.id === 'description' || (own ? !r.messageIds.length && r.from !== 'person' : r.messageIds.includes(s.id))))
       .flatMap((r) => r.replies.filter((x) => unread(x) && (s.id === 'description' ? x.from === 'summary' && x.at === s.at : x.at <= s.at!)).map((x): PressedReply => ({ req: r.no!, ...(r.node ? { node: r.node } : {}), name: x.name })));
     if (on.length) replies.push(...on); else answers.push(s);
   }
-  if (!replies.length) return { answers: [...seen], replies };
+  const marks = seen.filter((s) => !replyOfBox(s.id));
+  if (!replies.length) return { answers: marks, replies };
+  // One reply kept under two of his messages is read once: the same words of the same turn's end, wherever they are.
+  const has = (r: { no?: number; node?: string }, x: ThreadReply): boolean => replies.some((y) => y.req === r.no && y.node === r.node && y.name === x.name);
+  const read = requests.flatMap((r) => r.replies.filter((x) => has(r, x)));
+  for (const r of requests) for (const x of r.replies) {
+    if (r.no !== undefined && unread(x) && !has(r, x) && read.some((y) => sameEnd(y.at, x.at) && ownWordsOf(y) === ownWordsOf(x))) replies.push({ req: r.no, ...(r.node ? { node: r.node } : {}), name: x.name });
+  }
   // The last of what the thread has for him: his press names the boxes too, so it ends the card as any last Acknowledge does.
-  const named = new Set(replies.map((x) => `${x.node ?? ''}#${x.req}/${x.name}`));
-  const left = requests.some((r) => r.replies.some((x) => unread(x) && !isTold(x) && !named.has(`${r.node ?? ''}#${r.no}/${x.name}`)));
   // A message with no answer slot (its answer came by a card line) has nothing the old marks could read: named, it refuses the whole press.
   const slot = new Set(t.messages.flatMap((m) => (m.answer ? [m.id] : [])));
-  return { answers: left ? answers : seen.filter((s) => s.id === 'opener' || s.id === 'description' || slot.has(s.id)), replies };
+  return { answers: leavesUnread(t, replies, answers) || answers.length ? answers : marks.filter((s) => s.id === 'opener' || s.id === 'description' || slot.has(s.id)), replies };
+}
+
+/** `t` keeps a reply for him that a press on `replies`, and on the old marks `seen`, does not read. Pure. */
+export function leavesUnread(t: object, replies: readonly PressedReply[], seen: readonly AckSeen[] = []): boolean {
+  return requestsOf(t as unknown as RequestThread).some((r) => r.replies.some((x) => unread(x) && !isTold(x)
+    && !replies.some((y) => y.req === r.no && y.node === r.node && y.name === x.name)
+    && !seen.some((s) => s.at === x.at && (r.messageIds.includes(s.id) || s.id === 'opener' || s.id === 'description'))));
 }
 
 /** `t` with those replies acted on at `at`, as the server will store them. Pure. */

@@ -1,0 +1,165 @@
+/**
+ * Each Response of a Request has its own status and its own Acknowledge, in one line of time with his words
+ * (EachResponse.tsx, RequestCard.tsx, request-each.ts), drawn with real React on a DOM. Invented garden data.
+ * REQUEST_HTML=<file> also writes the drawn cards there, for a look at them with the real styles.
+ */
+import { writeFileSync } from 'node:fs'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { parseHTML } from 'linkedom'
+import { createElement, act } from '../../web/node_modules/react/index.js'
+
+vi.hoisted(() => {
+  class StorageShim {
+    #m = new Map<string, string>()
+    getItem(k: string) { return this.#m.has(k) ? this.#m.get(k)! : null }
+    setItem(k: string, v: string) { this.#m.set(k, String(v)) }
+    removeItem(k: string) { this.#m.delete(k) }
+    clear() { this.#m.clear() }
+    key(i: number) { return [...this.#m.keys()][i] ?? null }
+    get length() { return this.#m.size }
+  }
+  const g = globalThis as unknown as Record<string, unknown>
+  Object.defineProperty(g, 'Storage', { value: StorageShim, configurable: true, writable: true })
+  Object.defineProperty(g, 'localStorage', { value: new StorageShim(), configurable: true, writable: true })
+})
+const flags: Record<string, boolean> = {}
+vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: (_o, k) => (k === 'sendRpc' ? () => new Promise(() => {}) : () => () => {}) }) }))
+vi.mock('../../web/src/cache/session-cache', () => ({ getStreamState: () => undefined, trackSession: () => {} }))
+vi.mock('../../web/src/stores/session-status-store', () => ({ sessionStatusStore: { getStatus: () => null, subscribe: () => () => {} } }))
+vi.mock('../../web/src/hooks/useExperimental', async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  useExperimentalFlags: () => flags, useExperimental: (k: string) => !!flags[k], experimentalOn: (k: string) => !!flags[k],
+  experimentOnAt: (k: string) => (flags[k] ? '2026-12-01T00:00:00.000Z' : undefined),
+}))
+const plain = (text: string) => `<p>${String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>`
+vi.mock('@/utils/markdown', async (orig) => ({ ...(await orig<Record<string, unknown>>()), renderMarkdownWithRefs: plain, renderMarkdown: plain }))
+vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
+vi.mock('../../web/src/components/approvals/approval-notify', () => ({ showApprovalNotice: () => {}, clearApprovalNotice: () => {}, keepApprovalNotices: () => {}, setApprovalOpener: () => {} }))
+vi.mock('../../web/src/api/test-run', async (orig) => ({ ...(await orig<Record<string, unknown>>()), testRunLabel: () => null }))
+
+{
+  const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
+  const g = globalThis as unknown as Record<string, unknown>
+  g.window = dom.window
+  g.document = dom.document
+  g.Element = (dom.window as unknown as { Element: unknown }).Element
+  g.HTMLElement = dom.window.HTMLElement
+  g.IS_REACT_ACT_ENVIRONMENT = true
+  g.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+  g.IntersectionObserver = class {
+    cb: (e: unknown[]) => void
+    constructor(cb: (e: unknown[]) => void) { this.cb = cb }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  g.requestAnimationFrame = (cb: (t: number) => void) => setTimeout(() => cb(0), 0)
+  g.cancelAnimationFrame = (id: ReturnType<typeof setTimeout>) => clearTimeout(id)
+  g.getComputedStyle = () => new Proxy({}, { get: (_o, k) => (k === 'getPropertyValue' ? () => '' : '') })
+  g.fetch = async () => new Response(JSON.stringify({ sendCapabilities: ['thread-box-v1', 'thread-box-below-v1'] }), { status: 200, headers: { 'content-type': 'application/json' } })
+  ;(dom.document as unknown as Record<string, unknown>).oninput = null
+}
+const { createRoot } = await import('../../web/node_modules/react-dom/client.js')
+const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
+const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
+const { status5Of } = await import('../../src/core/org/thread-status5')
+const { setReadsNothingRead } = await import('../../src/core/org/thread-view')
+const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
+
+type Row = Record<string, unknown>
+const NOW = Date.now()
+const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
+const LEAD = { id: 'task-garden-1', title: 'Garden', phase: 'AGENT_COMPLETE', session_id: 'sess-garden-1', threads_on: true, org_role: 'lead', user_status: { state: 'working', actions: [] } } as never
+let serial = 0
+const reply = (min: number, text: string, more: Row = {}) => ({ name: 'A1', id: `rp-0b1c2d3e5a${(serial += 1).toString(16).padStart(2, '0')}`, at: at(min), filedAt: at(min), kind: 'answer', text, from: 'answer', ...more })
+const asked = (n: number, min: number, text: string, more: Row = {}) => ({ id: `tm-0b1c2d3e5b${n.toString(16).padStart(2, '0')}`, at: at(min), text, via: 'chat', readsNothing: true, req: n, round: 'A', ...more })
+const ROW: Row = { id: 'th-0b1c2d3e5d01', title: 'The greenhouse heater stops at night', titled: true, state: 'answered', createdAt: at(400), updatedAt: at(5), latest: 'Cause found, the pump now starts ten minutes later' }
+const acted = { acted: { how: 'ack', at: at(20) } }
+const told = { kind: 'update', told: true, acted: { how: 'told', at: at(100) } }
+const SAID: Array<[string, number, string, Row?]> = [
+  ['E1', 290, 'The heater and the pump start together at 2 AM and draw more than the switch allows.', acted],
+  ['E2', 270, 'The pump now starts ten minutes later. Tonight shows whether that is enough.'],
+  ['E3', 250, 'The timer is set for tonight.', acted],
+  ['E4', 230, 'The first night went well: **both ran**, and the switch stayed on.\n\nThe lowest it got was 14 degrees.'],
+  ['E5', 210, 'Looking at the log now.', told],
+  ['E6', 190, 'The log says the pump ran for 40 minutes and not 20.'],
+  ['E7', 170, 'A filter was full. It is cleaned, and the pump is back to 20 minutes.'],
+  ['E8', 150, 'The filter is on the monthly list now.', acted],
+  ['E9', 90, 'A bigger switch is ordered as you said.', acted],
+  ['E10', 60, 'It comes on Tuesday.'],
+  ['E11', 30, 'The shop has one today, so it goes in this afternoon.'],
+]
+const kind = (n: string) => (n === 'E11' ? 'answer' : 'update')
+const replies = SAID.map(([name, min, text, more]) => reply(min, text, { name, kind: kind(name), ...more }))
+const his = asked(17, 300, 'that heater went off again in the middle of the night, what is going on', { asks: 'Why does the heater stop at night?', answer: { text: SAID[10]![2], at: at(30), part: true }, replies })
+const yes = asked(18, 120, 'yes, order the bigger switch', { req: 17 })
+const ELEVEN: Row = { ...ROW, messages: [his, yes] }
+
+let root: { render: (n: unknown) => void; unmount: () => void } | null = null
+let host: HTMLElement
+const pages: string[] = []
+const OUT = process.env.REQUEST_HTML
+const clear = async () => {
+  if (root) { await act(async () => { root!.unmount() }); root = null }
+  document.body.innerHTML = ''
+}
+beforeAll(() => setReadsNothingRead(() => true))
+afterAll(() => { setReadsNothingRead(() => false); if (OUT) writeFileSync(OUT, pages.join('\n')) })
+beforeEach(() => {
+  localStorage.clear()
+  Object.assign(flags, Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])), {
+    threads_reply_is_card: true, threads_card_boxes: true, threads_box_input: true, threads_one_card: true, threads_conversation_status: true, threads_requests: true, threads_ack_stays: true, threads_keys_below: true, threads_request_response: true,
+  })
+})
+afterEach(async () => {
+  await clear()
+  for (const k of Object.keys(flags)) delete flags[k]
+})
+async function draw(row: Row) {
+  await clear()
+  host = document.createElement('div')
+  document.body.appendChild(host)
+  root = createRoot(host)
+  const t = { ...row, status5: status5Of(row as never, NOW) } as never
+  const state = { threads: [t], error: null, update: async (_id: string, p: Row) => { patches.push(p); return true }, split: async () => true, heard: () => {} } as never
+  await act(async () => { root!.render(createElement(MemoryRouter, null, createElement('ul', { className: `org-threads${flags.threads_keys_below ? ' is-keys-below-list' : ''}` }, createElement(ThreadItem, { t, all: [t], shared: new Set(), tasks: [LEAD], state, onFollowUp: async () => true, name: 'Garden', now: NOW, snoozed: false, owner: LEAD, foldable: false, inList: true })))) })
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+}
+const press = async (el: Element) => { await act(async () => { el.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) }) }
+const words = (el: Element) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()
+
+const patches: Row[] = []
+const texts = () => Array.from(host.querySelectorAll('[data-request] :is([data-testid="org-request-response"], [data-testid="org-request-read"], .org-request-said)')).map(words)
+
+describe('each Response of a Request', () => {
+  it('one line of time: what he has not read stands with its status and its own Acknowledge, what he has is behind a row in its place', async () => {
+    await draw(ELEVEN)
+    if (OUT) pages.push(`<h2>first</h2>${host.innerHTML}`)
+    const all = texts()
+    expect(all.map((x) => (x.startsWith('Acknowledged') ? 'read' : x.slice(0, 12)))).toEqual(['that heater ', 'read', 'The pump now', 'read', 'The first ni', 'read', 'The log says', 'A filter was', 'read', 'yes, order t', 'read', 'It comes on ', 'The shop has'])
+    const live = Array.from(host.querySelectorAll('[data-testid="org-request-response"]'))
+    expect(live).toHaveLength(6)
+    for (const el of live) { expect(words(el)).toMatch(/Needs you/); expect(el.querySelector('[data-testid="org-response-ack"]')).not.toBeNull() }
+    expect(words(host.querySelector('[data-testid="org-thread-entry-ack"]')!)).toBe('Acknowledge all 6')
+    await press(host.querySelector('[data-testid="org-request-read"]')!)
+    expect(host.textContent).toContain('draw more than the switch allows')
+    if (OUT) pages.push(`<h2>one opened</h2>${host.innerHTML}`)
+  })
+
+  it('its key names that reply alone; the Request\'s names every one still unread', async () => {
+    await draw(ELEVEN)
+    await press(host.querySelectorAll('[data-testid="org-response-ack"]')[1]!)
+    expect(patches.pop()!.ack_answers).toEqual([{ id: '#17 E4', at: at(230) }])
+    await press(host.querySelector('[data-testid="org-thread-entry-ack"]')!)
+    expect((patches.pop()!.ack_answers as Array<{ id: string }>).map((x) => x.id)).toEqual(['#17 E2', '#17 E4', '#17 E6', '#17 E7', '#17 E10', '#17 E11', his.id])
+  })
+
+  it('one left: its key is the Request\'s, in its own row', async () => {
+    await draw({ ...ELEVEN, messages: [{ ...his, replies: replies.map((r) => (r.name === 'E2' || r.acted ? r : { ...r, ...acted })) }, yes] })
+    if (OUT) pages.push(`<h2>one left</h2>${host.innerHTML}`)
+    expect(host.querySelectorAll('[data-testid="org-response-ack"]')).toHaveLength(0)
+    const key = host.querySelector('[data-testid="org-thread-entry-ack"]')!
+    expect(words(key.closest('[data-testid="org-request-response"]')!)).toContain('The pump now starts')
+    expect(words(key)).toBe('Acknowledge')
+  })
+})

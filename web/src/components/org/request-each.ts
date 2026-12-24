@@ -1,0 +1,52 @@
+/**
+ * Each Response of a Request is a message with a status and an Acknowledge of its own (2026-12-24, the user, of a card with
+ * eleven of them: "I acked some already but they keep showing", "all the status of the message lost"). A piece is what the
+ * card draws: a box's own words, or one of the answers beside them (request-more-answers.ts). Here each is matched with the
+ * replies the thread stores for it, whose status the server serves (`status5.messages`), so its word is that reply's and its
+ * press names exactly that one (thread-requests.ts replyBox). The same reply filed under another question is read with it.
+ * Pure.
+ */
+import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import { sameEnd } from '../../../../src/core/org/one-reply';
+import { replyBox, type ThreadReply } from '../../../../src/core/org/thread-requests';
+import { STATUS5_WORDS, type MessageStatus5, type Status5 } from '../../../../src/core/org/thread-status5';
+import { within } from './request-more-answers';
+import { ownPart } from './request-runs';
+import { flat, type CardBox } from './thread-card-boxes-model';
+
+type Box = CardBox<OrgThreadMessage>;
+type Holds = { id: string; req?: number; reqNode?: string; replies?: ThreadReply[] };
+
+export interface Each {
+  /** What it says of itself; none: the thread keeps no such reply, or serves no status. */
+  status?: MessageStatus5;
+  /** What its Acknowledge names: the replies of it he has not read. */
+  acks: Array<{ id: string; at: string }>;
+  /** Its own name for a press, read or not: his Undo finds the press by it. */
+  own?: { id: string; at: string };
+}
+
+export const eachWord = (s: MessageStatus5): string => STATUS5_WORDS[s];
+
+/** The piece `p` of box `b` (its own words, or one beside them) as the thread's replies have it. */
+export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'text' | 'at' | 'live'>): Each {
+  const served = (t as { status5?: Status5 }).status5?.messages;
+  if (!served || p.live || !p.text?.trim()) return { acks: [] };
+  const words = ownPart(p.text);
+  const mine = new Set(b.messages.map((m) => m.id));
+  const holders: Holds[] = [...(t.messages as readonly Holds[]), ...(t.opener ? [{ ...(t.opener as object), id: 'opener' } as Holds] : [])];
+  const of = holders.flatMap((m) => (m.replies ?? []).filter((r) => r.kind !== 'ask' && r.id && r.name).map((r) => ({ m, r })));
+  const says = (r: ThreadReply): boolean => flat(ownPart(r.text)) === flat(words);
+  const here = of.filter(({ m, r }) => (mine.has(m.id) || (!mine.size && m.id === 'opener')) && (r.at === p.at || says(r)));
+  const base = here.length ? here : of.filter(({ r }) => says(r) && sameEnd(r.at, p.at));
+  // Its copies under other questions, and an older one its words hold whole: drawn nowhere else, so read with it.
+  const all = of.filter((x) => base.includes(x) || (base.some((y) => sameEnd(y.r.at, x.r.at)) && says(x.r)) || (mine.has(x.m.id) && x.r.at < p.at && within(p.text!, ownPart(x.r.text))));
+  const statuses = base.map(({ r }) => served[r.id!]).filter((s): s is MessageStatus5 => !!s);
+  const unread = all.filter(({ m, r }) => m.req !== undefined && served[r.id!] === 'read');
+  const status = unread.length ? 'read' : statuses[0];
+  const name = ({ m, r }: (typeof of)[number]) => ({ id: replyBox({ req: m.req!, ...(m.reqNode ? { node: m.reqNode } : {}), name: r.name }), at: r.at });
+  // Named by itself first, then by its copies.
+  const own = base.find(({ m }) => m.req !== undefined);
+  const acks = [...unread.filter((x) => x === own), ...unread.filter((x) => x !== own)].map(name);
+  return { ...(status ? { status } : {}), acks, ...(own ? { own: name(own) } : {}) };
+}

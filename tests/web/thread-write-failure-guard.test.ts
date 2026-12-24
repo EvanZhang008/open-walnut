@@ -72,6 +72,7 @@ const WRITERS: Record<string, string> = {
   'web/src/components/org/thread-card-answer.tsx': 'web/src/components/org/OrgThreads.tsx',
   'web/src/components/org/thread-card-boxes.tsx': 'web/src/components/org/thread-card-boxes.tsx',
   'web/src/components/org/RequestCard.tsx': 'web/src/components/org/RequestCard.tsx',
+  'web/src/components/org/EachResponse.tsx': 'web/src/components/org/EachResponse.tsx',
   // Holding words seen on his screen, written quietly (writeSeen): no press of his, so a refused one says nothing.
   'web/src/components/org/thread-box-seen.ts': 'web/src/components/org/thread-card-boxes.tsx',
   // The combined box's own "Acknowledge n replies" (threads_compact): the card's write of several replies, no one box's, so its failure is the card's line.

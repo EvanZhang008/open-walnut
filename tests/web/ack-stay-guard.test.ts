@@ -134,6 +134,7 @@ const PARTS: Record<string, { kind: 'greys' | 'moves nothing'; uses: number; why
   'web/src/components/org/thread-card-boxes.tsx': { kind: 'greys', uses: 1, why: 'a box\'s own Acknowledge (two unread answers on one card)' },
   'web/src/components/org/thread-box-seen.ts': { kind: 'moves nothing', uses: 1, why: 'holding words seen on his screen: a quiet write, no press of his (useAckStay update: quiet)' },
   'web/src/components/org/RequestCard.tsx': { kind: 'greys', uses: 1, why: 'one Request\'s own Acknowledge (threads_request_response): it reads every Response on that card he had not read, and the card greys in place' },
+  'web/src/components/org/EachResponse.tsx': { kind: 'moves nothing', uses: 1, why: 'one message of a Request (threads_request_response): its own Acknowledge reads it alone, and the row keeps its height as the key gives way to the word and its Undo (useBoxStay\'s label)' },
   'web/src/components/org/OrgThreads.tsx': { kind: 'moves nothing', uses: 1, why: 'ThreadCard\'s key with threads_ack_every_card (everyCardAckSeen): the unread words a card without boxes draws with no key of their own, read in one press through the list\'s stay (the card greys whole when it leaves its group, else the rows of thread-reply-entries.tsx grey); it draws no row of its own' },
   'web/src/components/org/ThreadCompactBox.tsx': { kind: 'greys', uses: 2, why: 'several unread replies drawn as one box (threads_compact): its own "Acknowledge n replies" reads exactly its replies through the card\'s leave path, and it asks what the card\'s own key reads so the two never say the same words; the box greys in place by its newest reply\'s stay' },
   'web/src/components/org/CardAckAll.tsx': { kind: 'moves nothing', uses: 2, why: 'the card\'s "Acknowledge n replies" beside an open decision (ackEachBox, threads_keys_below): it presses each message\'s own Acknowledge, so each greys in its own row (thread-card-boxes.tsx) and the decision stays' },
@@ -146,7 +147,7 @@ const PARTS: Record<string, { kind: 'greys' | 'moves nothing'; uses: number; why
   'web/src/components/org/thread-drawn-now.ts': { kind: 'moves nothing', uses: 4, why: 'the store\'s own prediction of the read (moved out of useOrgThreads.ts), drawn under the stay' },
   'web/src/components/org/useLeaveCard.ts': { kind: 'moves nothing', uses: 6, why: 'tells the close motion the press was his (a box\'s Follow up too, threads_box_input), and when the server took it or read nothing of it; the stay decides what stays' },
   'web/src/components/org/leave-motion-names.ts': { kind: 'moves nothing', uses: 0, why: 'the close motion reads the rows it plays (its names, moved out of leave-motion-parts.ts)' },
-  'web/src/api/org-threads.ts': { kind: 'moves nothing', uses: 2, why: 'the patch\'s type and its write' },
+  'web/src/api/org-threads.ts': { kind: 'moves nothing', uses: 5, why: 'the patch\'s type and its write, which sends a message named by itself as ack_replies (namingReplies)' },
   'web/src/components/sessions/chat-thread-card.tsx': { kind: 'moves nothing', uses: 2, why: 'a card drawn inside a chat reply (threads_chat_cards): its Acknowledge and the words of a refused one name the patch; the reply row never leaves the chat, and it greys in place by the chat\'s own record of the press (chat-thread-card-model.ts chatPresses)' },
 }
 
@@ -182,7 +183,8 @@ describe('every part that leaves a card he still reads after his own press', () 
     for (const [f, k] of Object.entries(PARTS)) {
       if (k.kind !== 'greys') continue
       const code = codeOf(f)
-      const tags = tagsWithAckId(code)
+      // A Request folded to its one line has no Acknowledge: nothing on it greys (RequestCard.tsx RequestRow).
+      const tags = tagsWithAckId(code).filter((t) => !/\sdata-folded=""/.test(t))
       expect(tags.length, `${f} draws rows with their own Acknowledge`).toBeGreaterThan(0)
       for (const t of tags) expect(/^<BoxStayRow\b/.test(t) || /\.\.\.stay\.attrs\b/.test(t), `${f}: ${t.slice(0, 90)}`).toBe(true)
       expect(/\buseBoxStay\(/.test(code), `${f} reads the greyed boxes`).toBe(true)

@@ -1,6 +1,7 @@
 /** The boxes of a card drawn as Requests (web/src/components/org/request-one-answer.ts requestBoxes): made-up threads only. */
 import { describe, expect, it } from 'vitest'
-import { requestBoxes } from '../../web/src/components/org/request-one-answer'
+import { acksOf, requestBoxes } from '../../web/src/components/org/request-one-answer'
+import { pressedReplies } from '../../src/core/org/thread-press-replies'
 import { requestHeads, storedAlone, withStoredReplies } from '../../web/src/components/org/request-runs'
 import { besideOwn, ownWords } from '../../web/src/components/org/request-more-answers'
 import { conversationsOf } from '../../web/src/components/org/conversation-status'
@@ -21,7 +22,8 @@ const open = (b: unknown): B[] => (b as { open: B[] }).open
 /** Every answer the thread keeps stands under the message it answers, once (2026-12-24, QA on his threads). */
 describe('the boxes of a card drawn as Requests', () => {
   const at = (h: number) => `2026-01-01T${String(h).padStart(2, '0')}:00:00.000Z`
-  const reply = (text: string, h: number, kind = 'answer') => ({ name: 'A1', at: at(h), filedAt: 'x', ...(kind === 'working' ? { kind: 'update', told: true } : { kind }), text, from: 'summary' })
+  // `working`: words that only tell how the work goes, as the store keeps them (thread-requests.ts isTold).
+  const reply = (text: string, h: number, kind = 'answer') => ({ name: 'A1', at: at(h), filedAt: at(h), text, from: 'summary', ...(kind === 'working' ? { kind: 'update', told: true, acted: { at: at(h), how: 'told' } } : { kind }) })
   const msg = (id: string, h: number, replies: unknown[] = []) => ({ id, at: at(h), text: `asks ${id}`, replies })
   const thread = (...messages: unknown[]) => ({ id: 'th-1', title: 'Tulips', state: 'answered', messages }) as never
   const said = (b: unknown) => { const c = b as { open: B[]; earlier: B[] }; return [...c.earlier, ...c.open].map((x) => [x.messages.map((m) => m.id).join('+'), x.text ?? null]) }
@@ -188,7 +190,7 @@ describe('the boxes of a card drawn as Requests', () => {
       const long = 'The trench is forty centimetres deep now.\n\nThe straw goes on tomorrow.'
       const flatNote = { ...carried, text: long.replace('\n\n', '\n \n') }
       const out = requestBoxes(boxes([], [read('m1', 1, 'First.', 2), flatNote]), thread(msg('m1', 1, [reply('First.', 2), reply(long, 4)])))
-      expect(all(out).flatMap(says)).toEqual(['First.', flatNote.text])
+      expect(all(out).flatMap(says)).toEqual(['First.', long])
     })
 
     it('the same with its own words in another box: only the older ones are left to say, and they are', () => {
@@ -196,7 +198,7 @@ describe('the boxes of a card drawn as Requests', () => {
       const whole = `Planted on Saturday, both of the beds.\n\n${EARLIER_LABEL.en} ${note}`
       const carried = { key: 'earlier-note', ackId: 'earlier-note', kind: 'update', messages: [], text: 'Planted on Saturday, both of the beds.', at: '', ack: null }
       const out = requestBoxes(boxes([], [read('m1', 1, 'First.', 2), carried]), thread(msg('m1', 1, [reply('First.', 2), reply(whole, 6)])))
-      expect(all(out).flatMap(says)).toEqual(['First.', `${EARLIER_LABEL.en} ${note}`, 'Planted on Saturday, both of the beds.'])
+      expect(all(out).flatMap(says)).toEqual(['First.', whole])
     })
 
     it('holding words, or a decision he made, that an unread update says are said by it alone', () => {
@@ -339,6 +341,25 @@ describe('the boxes of a card drawn as Requests', () => {
       const seen = { ...(t as object), status5: { thread: 'read', messages: { 'rp-000000000001': 'acknowledged', 'rp-000000000002': 'acknowledged' }, boxes: {} } } as never
       const quiet = requestBoxes(boxes([], [read('m1', 1, 'Old.', 2), read('m2', 3, 'New.', 4)]), seen, conversationsOf(seen))
       expect(open(quiet)).toEqual([])
+    })
+
+    it('news kept under an answered question stands on its card, and one press reads every reply drawn there, wherever each is kept', () => {
+      const r = (id: string, name: string, text: string, h: number, kind = 'update') => ({ ...reply(text, h, kind), filedAt: at(h), id, name })
+      const m = (id: string, h: number, req: number, replies: unknown[]) => ({ ...msg(id, h, replies), req, via: 'chat' })
+      const five = [r('rp-000000000001', 'A1', 'First.', 4), r('rp-000000000002', 'A2', 'Second.', 5), r('rp-000000000003', 'A3', 'Third.', 6), r('rp-000000000004', 'A4', 'Fourth.', 7), { ...r('rp-000000000005', 'A5', 'The end.', 8), from: 'summary' }]
+      const t = { ...(thread({ ...m('tm-aaaaaa', 2, 1, [r('rp-000000000009', 'A1', 'The end.', 8)]), readAt: at(9), answer: { text: 'Long ago.', at: at(2) } }, { ...m('tm-bbbbbb', 3, 2, five), answer: { text: 'Fourth.', at: at(7) } }) as object),
+        reply: 'The end.', replyAt: at(8), createdAt: at(1), updatedAt: at(8), status5: { thread: 'read', messages: Object.fromEntries(['rp-000000000001', 'rp-000000000002', 'rp-000000000003', 'rp-000000000004', 'rp-000000000005', 'rp-000000000009'].map((id) => [id, 'read'])), boxes: {} } } as never
+      const update = { key: 'description', ackId: 'description', kind: 'update', messages: [], text: 'The end.', at: at(8), ack: { id: 'description', at: at(8) } }
+      const out = requestBoxes(boxes([box('tm-bbbbbb', at(3), 'Fourth.', at(7)), update], [box('tm-aaaaaa', at(2), 'Long ago.', at(2), true)]), t, conversationsOf(t))
+      expect(open(out).filter((b) => !b.messages.length)).toEqual([])
+      const last = open(out).find((b) => b.key === 'tm-bbbbbb') as never
+      expect(rows({ open: [last], earlier: [] } as never)[0]![2]).toEqual(['First.', 'Second.', 'Third.', 'The end.'])
+      const pressed = pressedReplies(t as never, acksOf(last))
+      expect(pressed.replies.map((x) => `${x.req}/${x.name}`).sort()).toEqual(['1/A1', '2/A1', '2/A2', '2/A3', '2/A4', '2/A5'])
+      // The same words of another turn are another answer: not read with them.
+      const later = { ...(t as { messages: Array<{ replies: Array<{ at: string }> }> }) }
+      later.messages = [{ ...later.messages[0]!, replies: [{ ...later.messages[0]!.replies[0]!, at: at(1) }] }, later.messages[1]!]
+      expect(pressedReplies(later as never, acksOf(last)).replies.map((x) => x.req)).not.toContain(1)
     })
 
     it('what the node said on a thread it opened, before he wrote, stands with its first post', () => {

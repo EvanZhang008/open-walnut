@@ -45,15 +45,15 @@ const each = (list: readonly Box[], t: OrgThread, whole: (b: Box) => ReactNode, 
   Array.isArray(x) ? <div key={`${t.id}/${x[0]!.at}/notes`} className="org-request-updates">{notes(x)}</div> : <div key={`${x.at}/${x.text!.length}`}>{whole(x)}</div>
 ));
 
-/** On a card that names its Responses: each over "Response" and its time. */
+/** On a card of Requests: each over its time. */
 export function MoreResponses(p: More) {
-  const row = (name: string) => (b: Box) => (
+  const row = (b: Box) => (
     <div className="org-request-response" data-testid="org-request-response" data-more="">
       <div className="org-request-words">{p.words(b)}</div>
-      <span className="org-request-when" title={fullTime(b.at)}>{name} {'\u00b7'} {clock(b.at, p.now)}</span>
+      <span className="org-request-when" title={fullTime(b.at)}>{clock(b.at, p.now)}</span>
     </div>
   );
-  return <>{each(useAsDrawn(p.list), p.t, row('Response'), (bs) => <Updates list={bs} t={p.t} now={p.now} draw={row('Update')} />)}</>;
+  return <>{each(useAsDrawn(p.list), p.t, row, (bs) => <Updates list={bs} t={p.t} now={p.now} draw={row} />)}</>;
 }
 
 /** On a card of the node's own words: each under its time. */

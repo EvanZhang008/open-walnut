@@ -54,6 +54,7 @@ const NOT_A_CARD: Record<string, string> = {
   'web/src/components/org/OrgInlineAnswer.tsx': 'the answer parts (AskOptions, the words box, a Board prompt), drawn inside the card',
   'web/src/components/common/PermissionPromptControls.tsx': 'a live prompt\'s answer form, a part the toast and the bell panel draw',
   'web/src/components/org/ThreadLetterAnswer.tsx': 'a decision letter\'s answer on its thread, a part the thread card draws inside the card',
+  'web/src/components/org/card-live-words.tsx': 'a decision he made already: what it offered, the one he picked marked, no key to press (threads_request_response)',
   'web/src/components/org/ThreadChoiceAnswer.tsx': 'a Board choice\'s answer on its thread (brief_off), a part the thread card draws inside the card',
   'web/src/components/board/kanban/KanbanCardPrompt.tsx': 'a Board card\'s live prompt, a part the Board card draws inside the card',
   // Its own surfaces, not a card in a list of what waits on him.

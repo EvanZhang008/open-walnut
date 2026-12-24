@@ -95,20 +95,21 @@ import { ackAnswersPatch } from './thread-card-ack';
 import { ThreadCompactBox } from './ThreadCompactBox';
 import { openWithFold } from './thread-compact-model';
 import { MoreResponses, MoreWords } from './request-updates';
-import { RequestAsked, RequestCard, type Heads } from './RequestCard';
+import { MessagesOver, RequestAsked, RequestRow, type Heads } from './RequestCard';
 import { besideOwn, ownWords } from './request-more-answers';
 import { acksOf, requestBoxes } from './request-one-answer';
+import { RunFold, runName, useFoldAway, useLines, usePinnedName, LinesProvider } from './request-folds';
 import { headOfBox, inAskedOrder, requestHeads, runOfBox, runsOf } from './request-runs';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useThreadCompact } from './useThreadCompact';
 import { ConversationWord, ConversationWordKept, useCardNames, useConversations, useStayHeld } from './ConversationStatus';
-import { STATUS_LOOK, boxSnoozeOf, boxSnoozeSoon, cardBoxStatus, doneBox, greyBox, onMessage, quietBox } from './conversation-status';
+import { STATUS_LOOK, boxSnoozeOf, boxSnoozeSoon, cardBoxStatus, doneBox, greyBox, onMessage, quietBox, restsBox } from './conversation-status';
 import { isPast, placeDecided, type Decided, type LastDrawn, type Placed } from './thread-decided';
 import { STAY_GREYED } from '@/utils/stay-live';
 import { keepsTitle } from './thread-message-rows';
 import { ownDescriptionOf, withDescription, type ThreadDescription } from './thread-description';
 import { ThreadDescriptionRow } from './thread-description-row';
-import { jumpTo, keepAt, placeInList, scrollerOf, type Place } from '@/hooks/scroll-jump';
+import { keepAt, placeInList, scrollerOf, type Place } from '@/hooks/scroll-jump';
 import '@/styles/thread-card-boxes.css';
 import '@/styles/thread-keys-below.css';
 import { BoxLast } from './box-last';
@@ -167,9 +168,9 @@ function DecisionLabel({ threadId, past, place }: { threadId: string; past: Deci
  * when the card gives none, his messages first when the decision answers one of them. Its quiet head
  * (DECISION_HEAD) only when nothing else in it says what it decides.
  */
-function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow, status, grey, reply, snooze, now, heads, onGo }: Pick<BoxProps, 'b' | 't' | 'status' | 'grey' | 'reply' | 'snooze' | 'now'> & { words: (b: Box) => ReactNode; parts: DecisionParts; onShow: ((m: OrgThreadMessage) => void) | null;
+function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow, status, grey, reply, snooze, now, heads, tasks, leave }: Pick<BoxProps, 'b' | 't' | 'status' | 'grey' | 'reply' | 'snooze' | 'now' | 'tasks' | 'leave'> & { words: (b: Box) => ReactNode; parts: DecisionParts; onShow: ((m: OrgThreadMessage) => void) | null;
   /** The thread's Requests (threads_request_response): the one it decides is named over his words. */
-  heads: Heads | null; onGo: (id: string) => void;
+  heads: Heads | null;
   /** Where it stands on the card: one he answered is drawn from the thread he answered (thread-decided.ts), greyed by itself once the thread is past it. */
   at?: Placed;
 }) {
@@ -183,10 +184,10 @@ function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow
   const description = words || (own && b.live) ? <RowWords t={t} text={words ?? ''} source={source} live={own && !!b.live} /> : null;
   // On an old card (closed or acknowledged) a message of his that is only the title draws no bubble while the box says more (bubblesOf).
   const leads = bubblesOf(b.messages, t, !!parts.question || !!description);
-  const lead = !leads.length ? null : heads ? <RequestAsked bubbles={leads} heads={heads} t={t} now={now} onShow={onShow} onGo={onGo} /> : leads.map((m) => <Bubble key={m.id} m={m} t={t} onShow={onShow} />);
+  const lead = !leads.length ? null : heads ? <RequestAsked bubbles={leads} heads={heads} t={t} now={now} onShow={onShow} /> : leads.map((m) => <Bubble key={m.id} m={m} t={t} onShow={onShow} />);
   // What it answered him before it asked (request-more-answers.ts).
   const more = b.more ? besideOwn(b) : null;
-  const answers = more && <MoreResponses list={[...more.before, ...more.after]} t={t} now={now} words={drawWords} />;
+  const answers = !more ? null : heads ? <MessagesOver b={b} t={t} now={now} tasks={tasks} words={drawWords} leave={leave} /> : <MoreResponses list={[...more.before, ...more.after]} t={t} now={now} words={drawWords} />;
   const says = !!parts.question || !!description || !!lead;
   // His choice on it, held greyed for the stay: the box alone (an answer still unread on the card), or the whole card.
   const { attrs } = useBoxStay(t.id, DECISION_BOX);
@@ -201,7 +202,7 @@ function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow
   const stay = { attrs: decided ? STAY_GREYED : { ...greyAttr(grey), ...attrs }, label: <DecisionLabel threadId={t.id} past={decided} place={place} /> };
   // `when`: the time the decision was put to him (`at`), never his message's it answers (`asked`: 2026-12-24).
   // One tree, answered or not: his words in its Reply and his focus in them outlive the moment the thread moves on.
-  return <DecisionBox reply={taken} menu={snooze || hadMenu ? <CardBoxMenu label="More for this decision" onShow={null} splits={[]} snooze={snooze} off={snooze ? null : hadMenu} /> : null} parts={stayInField && (gone || decided) ? open : parts} description={description} lead={answers ? <>{lead}{answers}</> : lead} label={says ? null : DECISION_HEAD} when={b.at ? clock(b.at, now) : undefined} status={status} stay={stay} decided={at?.decided && { past: !!decided, typed: decided?.typed, ...(at.decided.pick ? { pick: at.decided.pick } : {}) }} />;
+  return <DecisionBox reply={taken} menu={snooze || hadMenu ? <CardBoxMenu label="More for this decision" onShow={null} splits={[]} snooze={snooze} off={snooze ? null : hadMenu} /> : null} parts={stayInField && (gone || decided) ? open : parts} description={description} lead={answers ? <>{lead}{answers}</> : lead} label={says || heads ? null : DECISION_HEAD} when={b.at ? clock(b.at, now) : undefined} status={status} stay={stay} decided={at?.decided && { past: !!decided, typed: decided?.typed, ...(at.decided.pick ? { pick: at.decided.pick } : {}) }} />;
 }
 
 
@@ -337,6 +338,9 @@ export function useCardBoxes(t: OrgThread, card: CardView<OrgThreadMessage> | nu
   }, [t, card, shared, decision, now, cardReads]);
 }
 
+/** The one box a compact card draws of its Requests: the newest that holds something for him (its head says Needs you, so it is in sight), else the newest. */
+const newestForHim = (boxes: readonly Box[]): Box => [...boxes].reverse().find((b) => b.kind === 'decision' || (!!b.ack && !b.live)) ?? boxes[boxes.length - 1]!;
+
 /** The open boxes with the ones his press greyed drawn as they stood at it (withStayPictures). */
 function picturedBoxes(open: CardBox<OrgThreadMessage>[], stay: Stay | undefined, decided: boolean, now: number, asRequests: boolean): CardBox<OrgThreadMessage>[] {
   return withStayPictures(open, stay, () => {
@@ -373,8 +377,6 @@ interface CardBoxesProps {
   describedAbove?: true;
   /** No box of it is one line: what stands around it folds it already (ThreadTimeList.tsx). */
   unfolded?: boolean;
-  /** An item shown alone (the Time view): the way to its thread's card in the list, for a Request that is not on this page. */
-  toCard?: () => void;
   /**
    * The card waits on his decision, as the card itself says it: the one value its own "Acknowledge n
    * replies" reads too (CardAckAll.tsx), so a combined box knows whether that key is drawn. Never
@@ -390,7 +392,7 @@ export function ThreadCardBoxes(props: CardBoxesProps) {
   return <BoxesGround {...props} />;
 }
 
-function BoxesGround({ t, boxes: given, description: described, now, state, leave, tasks = [], decision: parts, compact, chatSid = null, holds = false, node, decides, describedAbove, unfolded, toCard, reply = null }: CardBoxesProps) {
+function BoxesGround({ t, boxes: given, description: described, now, state, leave, tasks = [], decision: parts, compact, chatSid = null, holds = false, node, decides, describedAbove, unfolded, reply = null }: CardBoxesProps) {
   const earlierId = useId();
   const groundRef = useRef<HTMLDivElement>(null);
   // The bubble's "Show this message in the chat" is the app's own hover tip (data-hover-tip).
@@ -432,24 +434,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     const k = keep.current;
     keep.current = null;
     if (k?.el.isConnected) keepAt(k.el, k.at);
-    const to = going.current;
-    going.current = null;
-    if (!to) return undefined;
-    goTo(to);
-    // The list's keeper settles after the rows came in, and may take him back: looked at once more then.
-    let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => goTo(to)); });
-    return () => cancelAnimationFrame(frame);
   }, [earlierOpen]);
-  // "Follow-up to Request 1": that card, out of Load earlier when it is behind it.
-  const going = useRef<string | null>(null);
-  const goTo = (id: string): void => {
-    const its = `[data-request="${CSS.escape(id)}"]`;
-    // By conversation each Request is an item of the list: that item, else its thread's card.
-    const el = (toCard ? groundRef.current?.closest('.org-thread-list') : groundRef.current)?.querySelector<HTMLElement>(its);
-    if (el) jumpTo(el, { block: 'nearest' });
-    else if (toCard) toCard();
-    else if (!earlierOpen) { going.current = id; setEarlierOpen(true); }
-  };
   // A box he acknowledged, filed anew since, stays greyed as he saw it beside its new words (thread-box-pictures.ts).
   const stay = useAckStaysOf((all) => all.stays.get(t.id));
   const decided = !!boxes.decision;
@@ -461,7 +446,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const boxed = useMemo(() => openWithFold(pictured, fold), [pictured, fold]);
   // Compact: the newest box alone, the others counted (the replies inside a combined box are no boxes of their own).
   const newestOnly = !!compact && boxes.open.length - (pictured.length - boxed.length) > 1;
-  const open = newestOnly ? boxed.slice(-1) : boxed;
+  const open = newestOnly ? [asRequests ? newestForHim(boxed) : boxed[boxed.length - 1]!] : boxed;
   // Its boxes with their own Acknowledge, compact or not, told to its list: his choice on its decision greys the card whole only with none (useAckStay.tsx hold).
   const noteDrawn = useContext(AckStayDrawnContext);
   // An answer still written is no answer to read yet (card-live-thread.ts): never counted.
@@ -500,17 +485,29 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const folds = below && !compact && !unfolded;
   useDrawnOpen(folds ? t.id : '');
   let first: FirstDrawn | null = null;
-  const quietOf = (b: Box, earlier: boolean): boolean => folds && !b.keeps && quietBox(conv, boxes, b, earlier) && !!first?.lines.has(b.key);
-  const quiet = (b: Box, earlier: boolean): boolean => !b.keeps && (conv ? quietBox(conv, boxes, b, earlier) : earlier);
+  // threads_request_response: what he is done with is one line in its place (request-folds.tsx), never behind Load earlier.
+  const inPlace = folds && !!heads;
+  const lines = useLines();
+  useFoldAway(t.id, groundRef, inPlace);
+  usePinnedName(groundRef, !!heads);
+  const quietOf = (b: Box, earlier: boolean): boolean => folds && quietBox(conv, boxes, b, earlier) && !!first?.lines.has(b.key);
+  // One his press greyed in this visit is drawn as at the press, key and all: he is done with it all the same.
+  const pressed = (b: Box): boolean => inPlace && !!b.ack && !!stayGreys?.(b.ack);
+  const quiet = (b: Box, earlier: boolean): boolean => (conv ? quietBox(conv, boxes, b, earlier) || pressed(b) || (inPlace && restsBox(conv, boxes, b, earlier)) : earlier);
+  const drawnQuiet = (b: Box): boolean => !!first?.lines.has(b.key);
+  const handled = (b: Box, earlier: boolean): boolean => inPlace && drawnQuiet(b) && (conv ? quietBox(conv, boxes, b, earlier) || pressed(b) : earlier);
+  const heAcknowledged = (b: Box, earlier: boolean): boolean => onMessage(conv && b.kind !== 'decision' ? cardBoxStatus(conv, boxes, b, { earlier, below, ...(stayGreys ? { greyed: stayGreys } : {}) }) : null)?.status === 'acknowledged';
   const throughWith = ({ b, earlier }: Line): boolean => (conv ? doneBox(conv, boxes, b, earlier) : earlier);
   const greyOf = (b: Box, earlier: boolean): boolean => {
     return below && !b.live && (conv ? greyBox(conv, boxes, b, earlier) : earlier);
   };
   // A Response that says only the title says it: there is a row for it, read or not.
-  const words = (b: Box) => <RowWords t={t} text={b.text ?? ''} source={sourceOfBox(b, t)} live={!!b.live} decided={b.decided} whole={keepsTitle({ ...b, ack: b.ack ?? { id: b.ackId, at: b.at } }, t.title)} />;
+  // While his answer's own picture stands on the card (thread-decided.ts), the choices are in it, once.
+  const pictureOf = (b: Box) => !!b.chose && !!placed?.some((x) => (x.decided?.row.options ?? []).map((o) => o.label).join('\n') === b.chose!.options.join('\n'));
+  const words = (b: Box) => <RowWords t={t} text={b.text ?? ''} source={sourceOfBox(b, t)} live={!!b.live} decided={b.decided} chose={pictureOf(b) ? undefined : b.chose} whole={keepsTitle({ ...b, ack: b.ack ?? { id: b.ackId, at: b.at } }, t.title)} />;
   const placeOf = (b: Box) => placed?.find((x) => x.b === b);
   const row = (b: Box, earlier = false) => (b.kind === 'decision'
-    ? <DecisionRow words={words} key={placeOf(b)?.place ?? b.key} b={b} t={t} at={placeOf(b)} parts={parts ?? {}} onShow={beside ? (m) => showHis(m) : null} status={wordOf(b, false, isPast(placeOf(b)))} grey={greyOf(b, false)} reply={reply} snooze={snoozeOf([{ b, earlier: false }])} now={now} heads={heads} onGo={goTo} />
+    ? <DecisionRow words={words} key={placeOf(b)?.place ?? b.key} b={b} t={t} at={placeOf(b)} parts={parts ?? {}} onShow={beside ? (m) => showHis(m) : null} status={wordOf(b, false, isPast(placeOf(b)))} grey={greyOf(b, false)} reply={reply} snooze={snoozeOf([{ b, earlier: false }])} now={now} heads={heads} tasks={tasks} leave={leave} />
     : fold && !earlier && !b.part && b.key === fold.key ? (
     <ThreadCompactBox key={b.key} status={conv?.of ? wordOf(fold.parts[0]!) : null} fold={fold} t={t} now={now} leave={leave} tasks={tasks} card={{ boxes, compact: !!compact, decides, noKey: !!parts?.data?.['data-ask-id'] || !!(t.letter && t.owner) }} words={(x, text) => <RowWords t={t} text={text} source={sourceOfBox(x, t)} />} onShow={beside ? showHis : null} reply={reply} />
   ) : (
@@ -524,16 +521,33 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const request = (run: Line[]) => {
     const { b, earlier } = [...run].reverse().find((x) => !x.earlier && !!x.b.ack) ?? run[run.length - 1]!;
     const status = wordOf(b, earlier);
-    // Snoozed whole, it is a line; one he opened from Load earlier shows what was said and answered.
-    const quiet = run.every((x) => quietOf(x.b, x.earlier) && !done(x.b, x.earlier));
+    const done = inPlace && run.every((x) => quiet(x.b, x.earlier)), rests = done && run.every((x) => drawnQuiet(x.b));
     // One card, so grey only when he has done his part on every message in it (greyBox).
     const grey = run.every((x) => greyOf(x.b, x.earlier));
     // Its answer stands in another card and is read there: this one greys with that card's press.
     const readWith = run.some((x) => x.b.ack) ? null : run.map((x) => readsWith(x.b)).find(Boolean) ?? null;
-    return <BoxLine key={runKey(b)} b={run[0]!.b} t={t} now={now} quiet={quiet} status={status}>{(back) => <RequestCard run={run} heads={heads!} t={t} now={now} state={state} leave={leave} tasks={tasks} status={status} grey={grey} readWith={readWith} words={words} onShow={showHis} onGo={goTo} reply={reply} snooze={snoozeOf(run)} fold={back} />}</BoxLine>;
+    return <RequestRow key={runKey(b)} id={runKey(b)} rests={rests} done={done} run={run} heads={heads!} t={t} now={now} state={state} leave={leave} tasks={tasks} status={status} grey={grey} readWith={readWith} words={words} onShow={showHis} reply={reply} snooze={snoozeOf(run)} />;
   };
   const runsIn = (line: Line[]): Line[][] => (heads ? inAskedOrder(runsOf(line, runKey)) : line.map((x) => [x]));
-  const rows = (line: Line[]) => runsIn(line).map((run) => (run[0]!.b.kind !== 'decision' && headOfBox(heads, run[0]!.b) ? request(run) : row(run[0]!.b, run[0]!.earlier)));
+  const isRequest = (run: Line[]): boolean => run[0]!.b.kind !== 'decision' && !!headOfBox(heads, run[0]!.b);
+  const rows = (line: Line[]): ReactNode[] => {
+    const out: ReactNode[] = [], runs = runsIn(line);
+    for (let i = 0; i < runs.length;) {
+      const run = runs[i]!;
+      // The agent's own updates he is done with, side by side, are one line where they stand.
+      let end = i;
+      while (inPlace && end < runs.length && !isRequest(runs[end]!) && runs[end]!.every((x) => x.b.kind !== 'decision' && handled(x.b, x.earlier))) end++;
+      if (end - i > 1) {
+        const those = runs.slice(i, end).flat();
+        out.push(<RunFold as="li" key={`fold/${those[0]!.b.key}`} id={`thread-run\n${t.id}\n${those[0]!.b.key}`} name={runName(those.length, those.every((x) => heAcknowledged(x.b, x.earlier)), i === 0)}>{those.map((x) => row(x.b, x.earlier))}</RunFold>);
+        i = end;
+        continue;
+      }
+      out.push(isRequest(run) ? request(run) : row(run[0]!.b, run[0]!.earlier));
+      i++;
+    }
+    return out;
+  };
   // Compact: its newest answer in sight once per card, answer or page; a fade while more is below (thread-card-boxes-sight.ts).
   const newest = open[open.length - 1];
   useBoxesInSight(groundRef, !!compact, t.id, `${newest?.key ?? ''}\n${newest?.at ?? ''}`);
@@ -564,7 +578,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   // Before it: a formal thread's ONE time line (timeLineOf), only its read boxes older than every box shown behind Load
   // earlier; elsewhere every read box is behind Earlier, under the drawn ones.
   const byStatus = below && !compact;
-  const doneAlone = (b: Box, earlier: boolean): boolean => !unfolded && !b.keeps && b.kind !== 'decision' && throughWith({ b, earlier }) && (earlierOpen || !shownDraft(boxReplyDraftKey(t.id, b.key)).trim());
+  const doneAlone = (b: Box, earlier: boolean): boolean => !unfolded && b.kind !== 'decision' && throughWith({ b, earlier }) && (earlierOpen || !shownDraft(boxReplyDraftKey(t.id, b.key)).trim());
   // A Request hides whole or not at all.
   const done = (b: Box, earlier: boolean): boolean => doneAlone(b, earlier) && mates(b).every((x) => doneAlone(x.b, x.earlier));
   if (folds) first = firstDrawn(t.id, { open: drawn, earlier: boxes.earlier }, quiet, () => { readRuns(); return doneLineOf(drawn, boxes.earlier, done).hidden.map((b) => b.key); }, (b) => runOfBox(heads, b));
@@ -575,7 +589,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   // Open, by status, each earlier one stands in its place by time, in the ONE list: a box whose standing changes while he
   // looks (words begun in its Reply, an answer) is never made anew in another list, its field and focus with it.
   const above = whole ? [] : hidden;
-  const inLine = whole && earlierOpen ? whole.all : shown;
+  const inLine = whole && (earlierOpen || inPlace) ? whole.all : shown;
   // What Earlier holds that he has not read (the carried earlier note while its summary is unread); by status, none is.
   const fresh = whole && conv ? 0 : earlierNew({ earlier: hidden });
   // The dot stays one plain dot (UI rule 17); pointed at, its row says what it means (2026-12-23, "what is this red dot").
@@ -586,14 +600,17 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   // (2026-12-18: 32 px on the leave-stay walks 1, 2 and 5). The stay ends: the row as the line says.
   const atTop = formal || byStatus;
   const topRowAtPress = useStayHeld(t.id, hidden.length > 0);
-  const earlierRow = hidden.length > 0 && !compact && (!atTop || topRowAtPress);
+  const earlierRow = hidden.length > 0 && !compact && !inPlace && (!atTop || topRowAtPress);
   // Compact: no Earlier row; one line that opens the card whole counts the other boxes and carries the dot.
   const line = compact ? compactLineOf(counts.others, counts.earlier, fresh) : null;
   const descriptionRow = !describedAbove && (description || ((formal || below) && !compact && !ownDescriptionOf(t))) ? <ThreadDescriptionRow t={t} state={state} description={description} source={threadSummarySource(t)} /> : null;
   if (!drawn.length && !boxes.earlier.length) return descriptionRow;
-  return (<>
+  // Its room is there from the start: the key comes with the first he is done with, under his own press.
+  const all = inPlace && inLine.some((x) => x.b.kind !== 'decision' && !!headOfBox(heads, x.b)) ? lines.key || <></> : null;
+  return (<LinesProvider value={lines.value}>
     {descriptionRow}
-    <div ref={groundRef} className={['org-thread-boxes-ground', (decision || drawn.some((b) => b.kind === 'decision')) && 'has-decision', placed?.some((x) => x.decided) && 'is-answered', stacked && 'is-stacked'].filter(Boolean).join(' ')} data-testid="org-thread-boxes" {...(formal ? { 'data-formal': '' } : {})}>
+    <div ref={groundRef} className={['org-thread-boxes-ground', (decision || drawn.some((b) => b.kind === 'decision')) && 'has-decision', placed?.some((x) => x.decided) && 'is-answered', heads && 'is-requests', stacked && 'is-stacked'].filter(Boolean).join(' ')} data-testid="org-thread-boxes" {...(formal ? { 'data-formal': '' } : {})}>
+      {all && <div className="org-request-all-row">{all}</div>}
       {/* Load earlier at the top while earlier ones are hidden (the chat's words), the card's own fold
           control, its count and unread dot as the Earlier row's; while they show, the same control turned,
           "Hide earlier", and the dot the entry's alone (one signal per thing). */}
@@ -627,5 +644,5 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
       )}
       {!atTop && earlierRow && earlierOpen && <ol id={earlierId} className="org-thread-boxes is-earlier" data-testid="org-thread-earlier-boxes">{rows(hidden.map((b) => ({ b, earlier: true })))}</ol>}
     </div>
-  </>);
+  </LinesProvider>);
 }

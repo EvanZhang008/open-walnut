@@ -4,6 +4,7 @@ import type { ImageRef } from './image-upload';
 import type { AckPlaced, AckWaits, BranchVia, LayerParent, ThreadBranchOf, ThreadGroup } from '@open-walnut/thread-groups';
 import type { ThreadCompact } from '../../../src/core/org/thread-compact';
 import { boxWire, type BoxRef } from '../../../src/core/org/box-ref';
+import { replyOfBox } from '../../../src/core/org/thread-requests';
 import type { ThreadOutdated } from '../../../src/core/org/organize/outdated';
 import type { WentWords } from '../../../src/core/org/thread-went-words';
 
@@ -326,8 +327,17 @@ export interface OrgThreadSkip { id: string; code: string }
 
 
 /** The thread as saved, and what his press named that was not read (absent: everything was). */
+/** What his press names, as the server takes it: one reply by its own name (thread-requests.ts replyBox) goes in `ack_replies`, the rest stay. */
+export function namingReplies(patch: OrgThreadPatch): OrgThreadPatch {
+  const named = (patch.ack_answers ?? []).flatMap((a) => { const r = replyOfBox(a.id); return r ? [r] : []; });
+  if (!named.length) return patch;
+  const { ack_answers: all, ack_skip_stale: stale, ...rest } = patch;
+  const marks = all!.filter((a) => !replyOfBox(a.id));
+  return { ...rest, ...(marks.length ? { ack_answers: marks, ...(stale ? { ack_skip_stale: stale } : {}) } : {}), ack_replies: named };
+}
+
 export async function patchOrgThread(taskId: string, threadId: string, patch: OrgThreadPatch): Promise<{ thread: OrgThread; skipped?: OrgThreadSkip[] }> {
-  const res = await apiPatch<{ thread: OrgThread; skipped?: OrgThreadSkip[] }>(`${base(taskId)}/${encodeURIComponent(threadId)}`, patch);
+  const res = await apiPatch<{ thread: OrgThread; skipped?: OrgThreadSkip[] }>(`${base(taskId)}/${encodeURIComponent(threadId)}`, namingReplies(patch));
   return { thread: res.thread, ...(res.skipped?.length ? { skipped: res.skipped } : {}) };
 }
 

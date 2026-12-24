@@ -108,7 +108,7 @@ function OpenItem({ c, onOpen, owner, shared, state, onFollowUp: send, tasks, no
         {b.messages.map((m) => <Bubble key={m.id} m={m} t={t} onShow={null} />)}
         <DecisionAloneContext.Provider value={alone}><ThreadDecisionOnly t={t} owner={owner} shared={shared} state={state} onFollowUp={onFollowUp!} now={now} tasks={tasks} said="" answered={c.read} /></DecisionAloneContext.Provider>
       </>)
-      : <ThreadCardBoxes t={t} boxes={boxes} now={now} state={state} leave={leave} tasks={tasks} description={null} describedAbove unfolded toCard={() => toCard(t)} decides={false} reply={reply} chatSid={owner ? resolveTaskSessionId(owner) : null} {...(owner ? { node: owner.id } : {})} />}
+      : <ThreadCardBoxes t={t} boxes={boxes} now={now} state={state} leave={leave} tasks={tasks} description={null} describedAbove unfolded decides={false} reply={reply} chatSid={owner ? resolveTaskSessionId(owner) : null} {...(owner ? { node: owner.id } : {})} />}
   </>);
 }
 

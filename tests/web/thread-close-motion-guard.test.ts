@@ -413,6 +413,7 @@ describe('what his own acknowledge draws below its copy waits until the copy lea
   it('finds every row drawn on a condition from the source, each listed with what it does', () => {
     // The files that draw the list and its cards: a new file drawing a row of them goes in ACK_ROWS too.
     expect(Object.keys(ACK_ROWS).sort()).toEqual([
+      'web/src/components/org/EachResponse.tsx',
       'web/src/components/org/OrgThreads.tsx',
       'web/src/components/org/OrgThreadsByState.tsx',
       'web/src/components/org/OrgThreadsFlat.tsx',

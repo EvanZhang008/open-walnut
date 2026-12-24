@@ -1,45 +1,116 @@
-/* One Request of a thread as one white card (components/org/RequestCard.tsx; experiment threads_request_response),
-   one column at every width:
+/* A thread, its Requests, their messages (components/org/RequestCard.tsx; experiment threads_request_response).
+   Each Request is one box with a thin line around it on the thread's grey ground, one column at every width:
 
      Request 1  What he asks, in one plain line
      [ his own words, on grey, the whole width ]
      9:10 AM
      what was answered
-     Response · 9:14 AM
+     9:14 AM · Needs you                 Acknowledge
+     ... Acknowledged · 3
 
-   No column of labels at the left and nothing side by side: every word has the whole width. */
-.org-thread-box.is-request { gap: 10px; }
-.org-request-asked { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.org-request-asked + .org-request-asked { margin-top: 4px; }
-.org-request-top { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.org-request-head { margin: 0; font-size: var(--font-size-lg); line-height: 22px; font-weight: 650; color: var(--fg); overflow-wrap: anywhere; }
-.org-request-name { margin-inline-end: 4px; font-weight: 500; color: var(--fg-muted); white-space: nowrap; }
-.org-request-meta { font-size: var(--font-size-sm); line-height: 18px; color: var(--fg-muted); }
-.org-request-meta .btn-link { font-size: inherit; color: inherit; }
-.org-request-meta .btn-link:hover { color: var(--fg); }
-.org-request-when { font-size: var(--font-size-sm); line-height: 18px; font-weight: 400; color: var(--fg-muted); white-space: nowrap; }
+   What he is done with is one line in its place (request-folds.tsx). Red is a message that needs him, and nothing else. */
+.org-thread { --request-edge: 18px; --thread-head: 44px; }
+.org-thread-boxes-ground.is-requests { border-top: 0; padding-top: 2px; }
+.org-thread-boxes-ground.is-requests > .org-thread-boxes { gap: 12px; }
+.org-thread.is-keys-below .org-thread-box.is-request { gap: 0; padding: 0 0 8px; border-radius: var(--radius-md); box-shadow: none; }
+
+/* --- the name: in sight under the thread's own while he scrolls the Request */
+.org-request-title {
+  position: sticky; top: calc(var(--head-top, 0px) + var(--thread-head)); z-index: var(--over-words, 2);
+  display: flex; align-items: flex-start; gap: 12px; padding: 12px var(--request-edge) 6px; background: inherit;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+}
+.org-thread-box.is-request { background-color: var(--card-bg); }
+.org-request-head { margin: 0; flex: 1; min-width: 0; font-size: var(--font-size-lg); line-height: 22px; font-weight: 650; color: var(--fg); overflow-wrap: anywhere; }
+/* The word beside it comes and goes; its room does not, so the name never wraps anew. */
+.org-request-state { flex: none; min-width: 104px; text-align: end; font-size: var(--font-size-sm); line-height: 22px; color: var(--fg-muted); }
+.org-request-state .status-dot { display: none; }
+.org-request-state[data-needs] { color: var(--fg); font-weight: 600; }
+.org-request-state[data-needs]::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-inline-end: 6px; border-radius: 50%; background: var(--error); vertical-align: middle; }
+
+/* --- messages */
+.org-request-asked { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 4px var(--request-edge) 6px; }
+/* Clear of the shade over the pinned last row. */
+.org-request-asked:has(+ .org-thread-box-last) { padding-bottom: 16px; }
+.org-request-top { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 /* His words: grey, as wide as the card, on every card that draws them as boxes (the one above a chat and a decision's too). */
-.org-thread-boxes-ground.is-stacked .org-thread-box .session-msg-user { width: 100%; max-width: 100%; margin: 0; border-radius: var(--radius-sm); }
-.org-request-said, .org-request-response { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.org-thread-boxes-ground.is-stacked .org-thread-box .session-msg-user { width: 100%; max-width: 100%; margin: 0; border-radius: var(--radius-sm); } /* shape: his words as one block, not a key */
+.org-request-said { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.org-request-name { margin-inline-end: 4px; font-weight: 500; color: var(--fg-muted); white-space: nowrap; }
+.org-request-when { font-size: var(--font-size-sm); line-height: 18px; color: var(--fg-muted); }
+.org-request-response { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .org-request-words { min-width: 0; }
-/* A row of a list has its own padding; here it stands where the words will. */
-.org-request-yet { margin: -8px -12px; }
+/* Each Response is a message: its own last row, with its status and its key, and a line between two of them. */
+.org-request-foot { display: flex; align-items: center; gap: 10px; min-height: 32px; }
+.org-request-foot-end { display: flex; align-items: center; gap: 6px; margin-inline-start: auto; }
+/* What his press leaves (the word, Undo, Clear all) is a part of this row, over nothing else. */
+.org-thread-box .org-request-foot .org-request-foot-end .thread-ack-stay-label { position: static; transform: none; display: inline-flex; align-items: center; gap: 6px; min-height: 28px; white-space: nowrap; font-size: var(--font-size-sm); }
+.org-request-says[data-needs] { font-weight: 600; color: var(--fg); }
+.org-request-says[data-needs]::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-inline: 2px 4px; border-radius: 50%; background: var(--error); vertical-align: middle; }
+:is(.org-request-response, .org-request-fold) + :is(.org-request-response, .org-request-fold) { padding-top: 8px; border-top: 1px solid var(--border); }
+.org-request-response[data-read] .org-request-words { --fg: var(--fg-muted); color: var(--fg-muted); }
 .org-request-words .org-thread-desc { margin: 0; padding: 0; }
+.org-request-yet { margin: -8px -12px; }
+/* What he asked, in one plain line over its answer: long after, his own words alone do not say it. */
+.org-request-repeats { margin: 0; font-weight: 600; line-height: 20px; overflow-wrap: anywhere; }
+/* The word that asks him, a red dot before it as in the thread's own head; his press turns it grey where it stands. */
+/* A decision is a message like every other: its question is the plain line over its words, its choices under them. */
+.org-thread.is-keys-below .is-requests .org-thread-decision-question { font-size: var(--font-size-md); line-height: 20px; }
 /* What a decision he made decided, over the words that asked it (request-decided.ts). */
 .org-thread-decided-question { margin: 0 0 4px; font-weight: 600; overflow-wrap: anywhere; }
+/* What it offered, one under the other as he saw them, none to press: the one he picked is outlined and says so. */
+.org-request-words > .org-answer-options { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin-top: 8px; }
+.org-request-words > .org-answer-options > * { justify-content: flex-start; }
+.org-request-words > .org-answer-options > [data-chosen] { color: var(--fg); font-weight: 600; box-shadow: inset 0 0 0 1px var(--fg-muted); }
+.org-request-words > .org-answer-options > [data-chosen]::after { content: 'Your pick'; margin-inline-start: auto; white-space: nowrap; font-size: var(--font-size-sm); }
+/* Read in this visit, on a card that still waits for an answer: this part alone takes the grey of his press. */
+.org-request-asked.is-read :is(.org-thread-q, .org-request-words, .org-request-repeats) { --fg: var(--fg-muted); color: var(--fg-muted); }
+/* The card greyed whole by his last Acknowledge: a Request that still waits for its Response stays white, its status in sight (thread-ack-stay.css leaves it out). */
+.org-thread[data-ack-stay] .org-thread-box.is-request[data-waits] { color: var(--fg); }
+
+/* --- its keys */
+/* The card has no padding of its own, so the pinned row's room (thread-keys-below.css) is given back whole, and its last words' own space with it. */
+.org-thread.is-keys-below .org-thread-box.is-request > .org-thread-box-last { margin: 0 0 calc(-10px - var(--foot-under)); }
+.org-thread.is-keys-below .org-thread-box.is-request > .org-thread-entry-meta { margin-inline: 0; padding: 0 10px 0 var(--request-edge); }
+.org-thread-box.is-request > .org-thread-box-reply, .org-thread-box.is-request > .org-thread-box-sent { margin: 0 var(--request-edge) 6px; }
+
+/* --- done with: one line where it stands. A Request: its name, its status, a chevron. Messages: three dots and how many. */
+.org-thread.is-keys-below .org-thread-box.is-request.is-line { padding: 0; border-color: transparent; background: transparent; }
+.is-line > .org-request-title { position: static; padding: 0; background: transparent; }
+.org-request-line-key { width: 100%; margin: 0; min-height: 34px; padding: 6px var(--request-edge); border-radius: var(--radius-md); font-size: var(--font-size-md); line-height: 20px; font-weight: 600; color: var(--fg-muted); text-align: start; } /* shape: a whole row that folds, not a key */
+.org-request-title[data-open] { padding: 0; }
+/* Open, it stands as the name of a Request he still reads: finished with under his press, nothing moves; its chevron is in the box's edge. */
+.org-request-title[data-open] > .org-request-line-key { position: relative; align-items: flex-start; gap: 12px; padding: 12px var(--request-edge) 6px; font-size: var(--font-size-lg); line-height: 22px; font-weight: 650; }
+.org-request-title[data-open] .wn-disclosure-label { flex: 1; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.org-request-title[data-open] .wn-disclosure-chevron { position: absolute; inset-inline-start: 3px; top: 17px; }
+.org-request-title[data-open] .org-request-state { min-width: 104px; line-height: 22px; }
+.org-request-line-key .org-request-state { min-width: 0; line-height: 20px; font-weight: 400; }
+.org-thread-boxes > .is-line + .is-line { margin-top: -10px; }
+.org-request-fold { min-width: 0; }
+.org-request-fold-key { width: 100%; margin: 0; min-height: 32px; padding: 6px var(--request-edge); font-size: var(--font-size-md); line-height: 20px; font-weight: 500; color: var(--fg-muted); text-align: start; border-radius: var(--radius-sm); } /* shape: a whole row that folds, not a key */
+.org-request-fold-name { display: inline-flex; align-items: center; gap: 8px; }
+.org-request-fold > .org-thread-boxes { margin-top: 8px; }
+/* Inside a Request: as wide as its box, over the edges of the words. */
+.org-request-asked > .org-request-fold > .org-request-fold-key { width: calc(100% + 2 * var(--request-edge)); margin-inline: calc(-1 * var(--request-edge)); }
+.org-request-fold-body { display: flex; flex-direction: column; gap: 10px; padding-top: 6px; }
+.org-request-all-row { display: flex; justify-content: flex-end; min-height: 24px; margin-block: -4px; }
 /* News on the way to an answer, behind one quiet row (request-updates.tsx). */
 .org-request-updates { color: var(--fg-muted); }
 .org-request-updates-key { margin-inline-start: -4px; padding-inline-start: 0; }
-/* The earlier times he asked: a step lighter, whole. */
-.org-request-asked:is(.is-old, .is-read) :is(.org-thread-q, .org-request-words) { --fg: var(--fg-muted); }
-/* Read in this visit, on a card that still waits for an answer: this part alone takes the grey of his press. */
-.org-request-asked.is-read { background: var(--ack-stay-ground); box-shadow: 0 0 0 6px var(--ack-stay-ground); border-radius: var(--radius-xs); }
-/* The card greyed whole by his last Acknowledge: a Request that still waits for its Response stays white, its status in sight (thread-ack-stay.css leaves it out). */
-.org-thread[data-ack-stay] .org-thread-box.is-request[data-waits] { color: var(--fg); }
-/* A press on "Follow-up to Request 1" brings that card clear of the pinned name. */
-.org-thread.is-keys-below .org-thread-box.is-request { scroll-margin-top: 96px; }
 
-/* A finger's link (buttons.css: 44 px tall there) takes no room of its own between the plain line and his words. */
+@container thread-cards (max-width: 640px) {
+  .org-thread { --request-edge: 14px; }
+  .org-request-title { gap: 8px; min-height: 44px; padding-top: 10px; box-sizing: border-box; }
+  .org-request-head, .org-request-title[data-open] > .org-request-line-key { line-height: 20px; }
+  .org-request-title[data-open] > .org-request-line-key { gap: 8px; padding-top: 10px; }
+  .org-request-title[data-open] .wn-disclosure-chevron { inset-inline-start: 1px; top: 14px; }
+  .org-request-title[data-open] .org-request-state { min-width: 96px; line-height: 20px; }
+  .org-request-state { min-width: 96px; line-height: 20px; }
+  .org-request-line-key, .org-request-fold-key { min-height: 44px; }
+  /* What his press leaves (Undo, Clear all) is as wide as the row here: the time gives way to it. */
+  .org-request-foot:has(.thread-ack-stay-label) > .org-request-when { display: none; }
+}
+/* On a phone his Undo is 44 px tall for real (buttons.css): the row a press puts it in is that tall before it. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
-  :is(.app-shell-navigation, .is-phone-layer) .org-request-meta .btn-link { margin-block: -12px; }
+  :is(.app-shell-navigation, .is-phone-layer) .org-request-foot { min-height: 44px; }
 }

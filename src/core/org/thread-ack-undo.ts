@@ -44,7 +44,7 @@ import { mergedAway } from './thread-merged-record.js';
 import { ackAnswersOn } from './thread-answer-ack.js';
 import { cardView } from './thread-view.js';
 import type { AckUndoTarget, AckUndo, AckUndoField } from './thread-mark-types.js';
-import { sayingNow, type ThreadReply } from './thread-requests.js';
+import { actedOn, replyBox, requestsOf, sayingNow, type RequestThread, type ThreadReply } from './thread-requests.js';
 export type { AckUndoTarget, AckUndo, AckUndoField } from './thread-mark-types.js';
 
 /** How long a press can be taken back (ms): longer than the web's stay (ACK_STAY_MS), so its Undo never outlives its record. */
@@ -235,11 +235,25 @@ function put(o: Record<string, unknown>, k: string, f: AckUndoField | undefined)
   if (f?.was !== undefined) o[k] = f.was; else delete o[k];
 }
 
+/** `m` with the replies of it the press `r` named marked again, each where nothing has acted on it since. */
+function repliesAgain<M extends { id: string }>(m: M, r: AckUndo, named: ReadonlySet<string>): M {
+  const { req, reqNode, replies } = m as M & { req?: number; reqNode?: string; replies?: ThreadReply[] };
+  const left = namedList(r.messages?.[m.id]?.replies?.now) as ThreadReply[] | null;
+  if (req === undefined || !replies || !left) return m;
+  const mark = (x: ThreadReply): ThreadReply => {
+    const acted = named.has(replyBox({ req, ...(reqNode ? { node: reqNode } : {}), name: x.name })) && !actedOn(x) ? left.find((y) => y.name === x.name)?.acted : undefined;
+    return acted ? { ...x, acted } : x;
+  };
+  return { ...m, replies: replies.map(mark) };
+}
+
 /** The press `r` closed the card or sent it to Acknowledged, and it still stands so. */
 const endHeld = (t: OrgThread, r: AckUndo): boolean => ['closed', 'ackedAt'].some((k) => { const f = r.fields[k]; return !!f && has(f, 'now') && same(k, (t as unknown as Record<string, unknown>)[k], f.now); });
 
 /** The boxes `t` holds unread for him, each with the time it shows. */
 const unreadBoxes = (t: OrgThread): Array<{ id: string; at: string }> => (cardView(t, new Set(), { reply: true }).entries ?? []).map((e) => ({ id: e.ackId ?? e.kind, at: e.at }));
+/** The replies `t` holds unread for him, by the names a press on one of them records. */
+const unreadReplies = (t: OrgThread): string[] => requestsOf(t as unknown as RequestThread).flatMap((q) => (q.no === undefined ? [] : q.replies.filter((r) => r.kind !== 'ask' && !actedOn(r)).map((r) => replyBox({ req: q.no!, ...(q.node ? { node: q.node } : {}), name: r.name }))));
 
 /** `cur` with each recorded change of `d` made again, where the value stands as it was before the press. */
 function again<T extends object>(cur: T, d: Record<string, AckUndoField> | undefined): T {
@@ -257,7 +271,7 @@ function pressAgain(t: OrgThread, r: AckUndo): OrgThread {
   const { closed: _c, ackedAt: _a, ...fields } = r.fields;
   // A press that ended the card changed the card itself too: of that press only its boxes are made again.
   const marked = endless(r) ? again(t, fields) : named.has('opener') ? again(t, { ...(fields.opener ? { opener: fields.opener } : {}) }) : t;
-  const done = { ...marked, messages: marked.messages.map((m) => (named.has(m.id) ? again(m, r.messages?.[m.id]) : m)) };
+  const done = { ...marked, messages: marked.messages.map((m) => (named.has(m.id) ? again(m, r.messages?.[m.id]) : repliesAgain(m, r, named))) };
   // Never words written since: a new update has the box name of the one he read.
   const left = unreadBoxes(done).filter((b) => named.has(b.id) && b.at <= r.at);
   const read = left.length ? ackAnswersOn(done, left, r.at) : null;
@@ -281,7 +295,7 @@ function backUnderEnd(t: OrgThread, rec: AckUndo): Undone | null {
   let cur = t;
   for (const r of [...newer].reverse().concat(rec)) { const b = pressBack(cur, r); cur = b.thread; told ||= b.told; }
   for (const r of newer) cur = pressAgain(cur, r);
-  if (cur.closed || cur.ackedAt || !unreadBoxes(cur).some((b) => rec.boxes.includes(b.id))) return null;
+  if (cur.closed || cur.ackedAt || ![...unreadBoxes(cur).map((b) => b.id), ...unreadReplies(cur)].some((id) => rec.boxes.includes(id))) return null;
   return { thread: cur, undone: true, reopened: !!t.closed, told };
 }
 

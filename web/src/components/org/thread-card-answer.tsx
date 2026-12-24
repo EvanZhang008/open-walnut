@@ -108,7 +108,7 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
   return (
     <div className={`org-thread-follow${box ? ' org-thread-box-follow' : ''}${filesUnder ? ' is-card-field' : ''}`} data-testid={box ? 'org-thread-box-follow' : 'org-thread-follow'} aria-label={named} role="group" {...(filesUnder ? { 'data-files-under': filesUnder } : {})} {...(stayLive ? STAY_LIVE : {})}>
       <ReplyComposer
-        placeholder={placeholder ?? (box ? 'Follow up\u2026' : asRequests ? 'New request in this thread' : 'Follow up on this request')}
+        placeholder={placeholder ?? (box ? 'Follow up\u2026' : asRequests ? 'Anything else for this thread?' : 'Follow up on this request')}
         draftKey={draft ?? (box ? boxDraftKey(threadId, box.key) : cardDraftKey(threadId))}
         sessionId={sessionId}
         {...(owner ? { taskId: owner.id } : {})}

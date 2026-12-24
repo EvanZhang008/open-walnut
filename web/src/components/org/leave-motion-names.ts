@@ -24,6 +24,8 @@ export const drawnAs = (q: string): string => [
  * (tests/web/thread-close-motion-guard.test.ts reads every such button from the source).
  */
 export const ENTRY_ROWS = '[data-entry][data-ack-id]';
+/** One message of a Request (EachResponse.tsx): his press on it quiets its own controls, never the other messages' beside it. */
+export const EACH_ROWS = '.org-request-response';
 /** The entry `ack` of thread `t` (both escaped) drawn live in a card, its copies too. */
 export const entryDrawnAs = (t: string, ack: string): string => `${CARD_ROWS}[data-thread-id="${t}"] [data-ack-id="${ack}"]`;
 /** A copy that holds over the card that took its place (a swap): what follows it takes no click while it covers it (thread-close-motion.css). */

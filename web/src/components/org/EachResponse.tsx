@@ -1,0 +1,51 @@
+/**
+ * One Response of a Request as a message of its own (request-each.ts): its words, then one row with when it was said, its
+ * status, and, while he has not read it, its own Acknowledge, which reads that one and nothing beside it. What he had read
+ * as the card was drawn stands behind one row in its place (request-folds.tsx RunFold), and opens there; his press folds nothing under his eyes.
+ */
+import { useRef, type ReactNode } from 'react';
+import type { OrgThread } from '@/api/org-threads';
+import { boxGreyed } from './ack-stay';
+import { useAckStaysOf } from './ack-stay-store';
+import { EACH_ROWS } from './leave-motion-names';
+import { MESSAGE_KEYS } from './message-keys';
+import { eachWord, type Each } from './request-each';
+import { useBoxStay } from './stay-label';
+import { ackAnswersPatch } from './thread-card-ack';
+import { CardWriteFailure } from './thread-write-failure';
+import type { CardLeave } from './useLeaveCard';
+
+interface EachProps {
+  t: OrgThread; each: Each; leave: CardLeave;
+  /** His Acknowledge of the whole Request read it in this visit. */
+  read: boolean;
+  /** The Request's one key, where this is the only Response he has not read: it stands here (and what his press on it left). */
+  only: ReactNode;
+  when: ReactNode;
+  children: ReactNode;
+}
+
+export function EachResponse({ t, each, leave, read, only, when, children }: EachProps) {
+  // The name his press was made by: once the server says it is read, nothing is left to name.
+  const pressed = useRef(each.acks[0]);
+  if (each.acks[0]) pressed.current = each.acks[0];
+  const own = pressed.current ?? each.own;
+  // Only what a press on this one greyed: a press on the whole card has its label at the card's.
+  const mine = useAckStaysOf((m) => !!own && boxGreyed(m, t.id, own.id, own.at));
+  const stay = useBoxStay(t.id, mine ? own!.id : undefined, own?.at, EACH_ROWS);
+  const done = stay.on || read;
+  const status = done && each.status === 'read' ? 'acknowledged' : each.status;
+  const end = only ?? (stay.on ? stay.label : each.acks.length > 0 && !done ? (
+    <button type="button" className={MESSAGE_KEYS.ack} data-testid="org-response-ack" onClick={() => void leave.patch(ackAnswersPatch(each.acks), own!.id)}>Acknowledge</button>
+  ) : null);
+  return (
+    <div className="org-request-response" data-testid="org-request-response" data-each={status} data-needs-him={status === 'read' ? '' : undefined} data-reply={own?.id} {...(status === 'acknowledged' ? { 'data-read': '' } : {})}>
+      {children}
+      <div className="org-request-foot">
+        <span className="org-request-when">{when}{status && !stay.on && !(only && done) && <> {'\u00b7'} <span className="org-request-says" data-needs={status === 'read' ? '' : undefined}>{eachWord(status)}</span></>}</span>
+        {own && !only && <CardWriteFailure failure={leave.failure} box={own.id} />}
+        <span className="org-request-foot-end">{end}</span>
+      </div>
+    </div>
+  );
+}

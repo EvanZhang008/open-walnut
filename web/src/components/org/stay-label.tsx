@@ -37,7 +37,7 @@ export const BoxAloneContext = createContext(false);
  * greyed thing is one box still has the key. It fits the foot at every width because the label is in
  * the foot's flow there and its word gives way to its check mark (thread-ack-stay.css, "A box's foot").
  */
-export function useBoxStay(threadId: string, ackId: string | undefined, at?: string): { attrs: Partial<typeof STAY_GREYED> & { 'data-ack-until'?: string }; label: ReactNode; on: boolean; followed: boolean } {
+export function useBoxStay(threadId: string, ackId: string | undefined, at?: string, rows: string = ENTRY_ROWS): { attrs: Partial<typeof STAY_GREYED> & { 'data-ack-until'?: string }; label: ReactNode; on: boolean; followed: boolean } {
   // Only a box the stay greys, or whose label is the card's, reads the stay: the others draw nothing as each press moves its end.
   const alone = useContext(BoxAloneContext) && !!ackId;
   const mine = useAckStaysOf((all) => (alone && cardGreyed(all, threadId)) || boxGreyed(all, threadId, ackId, at) || (!!ackId && cardLabelBox(all, threadId) === ackId));
@@ -62,7 +62,7 @@ export function useBoxStay(threadId: string, ackId: string | undefined, at?: str
   }
   return {
     attrs: on ? { ...STAY_GREYED, 'data-ack-until': String(m.deadline) } : {},
-    label: on ? <BoxStayLabel scope={ENTRY_ROWS} word={word} final={!can && ackId !== undefined && pressFinal(m, threadId, ackId)} {...(can ? { undo: () => undo!(threadId, ackId) } : {})} /> : null,
+    label: on ? <BoxStayLabel scope={rows} word={word} final={!can && ackId !== undefined && pressFinal(m, threadId, ackId)} {...(can ? { undo: () => undo!(threadId, ackId) } : {})} /> : null,
     on,
     followed,
   };

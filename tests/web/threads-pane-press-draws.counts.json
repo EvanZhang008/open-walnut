@@ -8,7 +8,6 @@
         "AtPressDrawn": 8,
         "AtPressRoot": 8,
         "BoxesGround": 4,
-        "BoxLine": 4,
         "BoxStayLabel": 4,
         "Bubble": 4,
         "CardAckAll": 4,
@@ -30,6 +29,7 @@
         "CopyableId": 4,
         "CrashProbe": 4,
         "DrawingPad": 4,
+        "EachResponse": 4,
         "FieldNote": 4,
         "Fold": 4,
         "FoldStayHead": 5,
@@ -39,14 +39,15 @@
         "LiveWhen": 4,
         "MenuCaret": 4,
         "MicButton": 4,
+        "Name": 4,
         "NoticeClose": 4,
         "OrgThreadSnooze": 4,
         "RegionErrorBoundary": 4,
         "ReplyComposer": 4,
         "RequestAsked": 4,
         "RequestCard": 4,
-        "RequestLine": 4,
-        "Response": 4,
+        "RequestRow": 4,
+        "Responses": 4,
         "RowWords": 4,
         "StayLabel": 8,
         "StayWord": 4,
@@ -107,7 +108,6 @@
         "AtPressDrawn": 8,
         "AtPressRoot": 8,
         "BoxesGround": 4,
-        "BoxLine": 4,
         "BoxStayLabel": 4,
         "Bubble": 4,
         "CardAckAll": 4,
@@ -129,6 +129,7 @@
         "CopyableId": 4,
         "CrashProbe": 4,
         "DrawingPad": 4,
+        "EachResponse": 4,
         "FieldNote": 4,
         "Fold": 4,
         "FoldStayHead": 5,
@@ -138,14 +139,15 @@
         "LiveWhen": 4,
         "MenuCaret": 4,
         "MicButton": 4,
+        "Name": 4,
         "NoticeClose": 4,
         "OrgThreadSnooze": 4,
         "RegionErrorBoundary": 4,
         "ReplyComposer": 4,
         "RequestAsked": 4,
         "RequestCard": 4,
-        "RequestLine": 4,
-        "Response": 4,
+        "RequestRow": 4,
+        "Responses": 4,
         "RowWords": 4,
         "StayLabel": 8,
         "StayWord": 4,
@@ -181,14 +183,15 @@
         "CardWords": 5,
         "CardWriteFailure": 5,
         "ClearKey": 10,
+        "EachResponse": 5,
         "Fold": 5,
         "FoldStayHead": 64,
         "HisOwnWords": 5,
         "LiveWhen": 5,
+        "Name": 5,
         "RequestAsked": 5,
         "RequestCard": 5,
-        "RequestLine": 5,
-        "Response": 5,
+        "Responses": 5,
         "RowWords": 5,
         "StayLabel": 74,
         "StayWord": 10,
@@ -232,7 +235,6 @@
         "AtPressDrawn": 19,
         "AtPressRoot": 19,
         "BoxesGround": 5,
-        "BoxLine": 15,
         "Bubble": 15,
         "CardAckAll": 5,
         "CardBoxMenu": 15,
@@ -253,6 +255,7 @@
         "CopyableId": 4,
         "CrashProbe": 4,
         "DrawingPad": 4,
+        "EachResponse": 15,
         "FieldNote": 4,
         "Fold": 15,
         "FoldStayHead": 6,
@@ -262,14 +265,15 @@
         "LiveWhen": 15,
         "MenuCaret": 4,
         "MicButton": 4,
+        "Name": 15,
         "NoticeClose": 4,
         "OrgThreadSnooze": 4,
         "RegionErrorBoundary": 4,
         "ReplyComposer": 4,
         "RequestAsked": 15,
         "RequestCard": 15,
-        "RequestLine": 15,
-        "Response": 15,
+        "RequestRow": 15,
+        "Responses": 15,
         "RowWords": 15,
         "StayLabel": 6,
         "StayWord": 5,
@@ -355,7 +359,6 @@
         "AtPressDrawn": 2,
         "AtPressRoot": 2,
         "BoxesGround": 1,
-        "BoxLine": 1,
         "Bubble": 1,
         "CardAckAll": 1,
         "CardBoxMenu": 1,
@@ -375,6 +378,7 @@
         "CopyableId": 1,
         "CrashProbe": 1,
         "DrawingPad": 1,
+        "EachResponse": 1,
         "FieldNote": 1,
         "Fold": 1,
         "FoldStayHead": 1,
@@ -384,14 +388,15 @@
         "LiveWhen": 1,
         "MenuCaret": 1,
         "MicButton": 1,
+        "Name": 1,
         "NoticeClose": 1,
         "OrgThreadSnooze": 1,
         "RegionErrorBoundary": 1,
         "ReplyComposer": 1,
         "RequestAsked": 1,
         "RequestCard": 1,
-        "RequestLine": 1,
-        "Response": 1,
+        "RequestRow": 1,
+        "Responses": 1,
         "RowWords": 1,
         "StayLabel": 1,
         "ThreadApprovals": 1,
@@ -1870,6 +1875,120 @@
       "from": 0,
       "to": 1,
       "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
+    },
+    {
+      "at": "acknowledge a card's last box > card > EachResponse",
+      "from": 0,
+      "to": 4,
+      "why": "each message of a Request has a status and an Acknowledge of its own (EachResponse.tsx): one per message of the pressed card alone"
+    },
+    {
+      "at": "acknowledge a card's last box > card > Name",
+      "from": 0,
+      "to": 4,
+      "why": "the Request number and title, on its head or on its line: one per Request of the pressed card, in place of RequestLine"
+    },
+    {
+      "at": "acknowledge a card's last box > card > RequestRow",
+      "from": 0,
+      "to": 4,
+      "why": "a Request is its whole box or the one line he folds it to (RequestCard.tsx): one per Request of the pressed card"
+    },
+    {
+      "at": "acknowledge a card's last box > card > Responses",
+      "from": 0,
+      "to": 4,
+      "why": "the messages of a Request in order of time, the read ones in one line (RequestCard.tsx): one per run of messages of the pressed card"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > EachResponse",
+      "from": 0,
+      "to": 4,
+      "why": "each message of a Request has a status and an Acknowledge of its own (EachResponse.tsx): one per message of the pressed card alone"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > Name",
+      "from": 0,
+      "to": 4,
+      "why": "the Request number and title, on its head or on its line: one per Request of the pressed card, in place of RequestLine"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > RequestRow",
+      "from": 0,
+      "to": 4,
+      "why": "a Request is its whole box or the one line he folds it to (RequestCard.tsx): one per Request of the pressed card"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > Responses",
+      "from": 0,
+      "to": 4,
+      "why": "the messages of a Request in order of time, the read ones in one line (RequestCard.tsx): one per run of messages of the pressed card"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > others > EachResponse",
+      "from": 0,
+      "to": 5,
+      "why": "each message of a Request has a status and an Acknowledge of its own (EachResponse.tsx): one per message of the pressed card alone"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > others > Name",
+      "from": 0,
+      "to": 5,
+      "why": "the Request number and title, on its head or on its line: one per Request of the pressed card, in place of RequestLine"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > others > Responses",
+      "from": 0,
+      "to": 5,
+      "why": "the messages of a Request in order of time, the read ones in one line (RequestCard.tsx): one per run of messages of the pressed card"
+    },
+    {
+      "at": "acknowledge all of a card > card > EachResponse",
+      "from": 0,
+      "to": 15,
+      "why": "each message of a Request has a status and an Acknowledge of its own (EachResponse.tsx): one per message of the pressed card alone"
+    },
+    {
+      "at": "acknowledge all of a card > card > Name",
+      "from": 0,
+      "to": 15,
+      "why": "the Request number and title, on its head or on its line: one per Request of the pressed card, in place of RequestLine"
+    },
+    {
+      "at": "acknowledge all of a card > card > RequestRow",
+      "from": 0,
+      "to": 15,
+      "why": "a Request is its whole box or the one line he folds it to (RequestCard.tsx): one per Request of the pressed card"
+    },
+    {
+      "at": "acknowledge all of a card > card > Responses",
+      "from": 0,
+      "to": 15,
+      "why": "the messages of a Request in order of time, the read ones in one line (RequestCard.tsx): one per run of messages of the pressed card"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > EachResponse",
+      "from": 0,
+      "to": 1,
+      "why": "each message of a Request has a status and an Acknowledge of its own (EachResponse.tsx): one per message of the pressed card alone"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > Name",
+      "from": 0,
+      "to": 1,
+      "why": "the Request number and title, on its head or on its line: one per Request of the pressed card, in place of RequestLine"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > RequestRow",
+      "from": 0,
+      "to": 1,
+      "why": "a Request is its whole box or the one line he folds it to (RequestCard.tsx): one per Request of the pressed card"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > Responses",
+      "from": 0,
+      "to": 1,
+      "why": "the messages of a Request in order of time, the read ones in one line (RequestCard.tsx): one per run of messages of the pressed card"
     }
   ]
 }

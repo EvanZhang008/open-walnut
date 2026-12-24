@@ -104,6 +104,42 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(now.messages[0]!.readAt).toBeUndefined()
   })
 
+  it('one of several replies under a question is read alone: the newest one closes nothing while an older one waits, the last of them does', async () => {
+    const q = await store.fileThreadMessage(NODE, { text: 'Where does the compost bin go?', via: 'chat', at: ago(30) })
+    const id = q.thread.id
+    const said = ago(29)
+    await store.setThreadAnswers(NODE, new Map([[q.message.id, { text: 'Behind the shed, out of the sun.', at: said }]]))
+    const says = (reply: string, min: number) => store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: cur.threads.map((x) => (x.id === id ? { ...x, state: 'answered' as const, reply, replyAt: ago(min), by: 'agent' as const, updatedAt: ago(min) } : x)) }, out: null }))
+    await says('I also ordered a lid for the bin.', 20)
+    await says('The bin and its lid stand behind the shed now.', 10)
+    const acts = async () => requestsOf(await read(id))[0]!.replies.map((r) => [r.name, r.acted?.how ?? null])
+    expect(await acts()).toEqual([['A1', null], ['A2', null], ['A3', null]])
+    const one = await store.patchThread(NODE, id, { ack_replies: [{ req: 1, name: 'A3' }] }, 'human')
+    expect(one.closed).toBeUndefined()
+    expect(await acts()).toEqual([['A1', null], ['A2', null], ['A3', 'ack']])
+    // The Request's own key names each reply it draws, and its box too.
+    const rest = await store.patchThread(NODE, id, { ack_replies: [{ req: 1, name: 'A1' }, { req: 1, name: 'A2' }], ack_answers: [{ id: q.message.id, at: said }] }, 'human')
+    expect(await acts()).toEqual([['A1', 'ack'], ['A2', 'ack'], ['A3', 'ack']])
+    expect(rest.closed).toBeTruthy()
+    const press = rest.ackUndo!.at(-1)!
+    expect([...press.boxes].sort()).toEqual(['#1 A1', '#1 A2', q.message.id])
+    await store.patchThread(NODE, id, { unack: { at: press.at, boxes: press.boxes } }, 'human')
+    expect((await read(id)).closed).toBeUndefined()
+    expect(await acts()).toEqual([['A1', null], ['A2', null], ['A3', 'ack']])
+  })
+
+  it('the Undo of an earlier press on one reply opens the card a later one closed: that reply is unread, the later one stays read', async () => {
+    const t = await twoAnswered()
+    await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: cur.threads.map((x) => (x.id === t.id ? { ...x, state: 'answered' as const, by: 'agent' as const } : x)) }, out: null }))
+    const first = await store.patchThread(NODE, t.id, { ack_replies: [{ req: 1, name: 'A1' }] }, 'human')
+    const rec = first.ackUndo!.at(-1)!
+    expect((await store.patchThread(NODE, t.id, { ack_replies: [{ req: 2, name: 'B1' }] }, 'human')).closed).toBeTruthy()
+    await store.patchThread(NODE, t.id, { unack: { at: rec.at, boxes: rec.boxes } }, 'human')
+    const now = await read(t.id)
+    expect(now.closed).toBeUndefined()
+    expect(requestsOf(now).map((r) => r.replies.map((x) => x.acted?.how ?? null))).toEqual([[null], ['ack']])
+  })
+
   it('a press that was the card\'s last read closes it, and its Undo opens it again', async () => {
     const t = await twoAnswered()
     // The node said both are answered: the card's last read is his Acknowledge of it.
