@@ -233,7 +233,8 @@ async function holdSends(page: Page) {
     socket.onMessage((message) => {
       let frame: { type?: string; method?: string; id?: string } = {}
       try { frame = JSON.parse(String(message)) } catch { /* not JSON */ }
-      if (frame.type === 'req' && frame.method === 'session:send') {
+      // The page's own question after a refusal, whether the words answered a letter (session-send.ts), is no send: the server answers it.
+      if (frame.type === 'req' && frame.method === 'session:send' && !String(message).includes('"confirmLetterAnswer":true')) {
         s.count++
         held.push(() => {
           if (s.fail) socket.send(JSON.stringify({ type: 'res', id: frame.id, ok: false, error: 'Connection refused.' }))
