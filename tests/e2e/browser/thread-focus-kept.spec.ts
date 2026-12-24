@@ -236,7 +236,8 @@ for (const walk of WALKS.filter((w) => !EXTRA.some((k) => w.startsWith(`${k}@`))
       // A list that keeps no fold greyed (useAckStay `folds` off) folds the card to its line at his ×: that
       // line is shorter than the card, so what is below it comes up; only the focus is this spec's there.
       const folds = one.folded && !one.greyed
-      expect.soft(one.greyed || one.greyedBoxes > 0 || one.folded, `${walk} ${k.key}: the card or its box greyed in place (his ×: or folded to its line)`).toBe(true)
+      // His × in the Tree puts the card back to its row; what it draws there is the tree's own. Only its focus is held here.
+      if (!k.key.startsWith('close')) expect.soft(one.greyed || one.greyedBoxes > 0, `${walk} ${k.key}: the card or its box greyed in place`).toBe(true)
       expect.soft(one.inCard, `${walk} ${k.key}: after Enter the focus is in the same card (it is on ${one.focus}${one.inOtherCard ? ` of "${one.inOtherCard}"` : ''})`).toBe(true)
       // His reply is drawn as a new box at the card's end, so the card grows below and its field goes down with
       // it, at times past the window's edge; the list does not follow it by rule. Measured in the table, not held here.

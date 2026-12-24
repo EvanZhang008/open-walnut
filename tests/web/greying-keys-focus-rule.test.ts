@@ -62,9 +62,16 @@ describe('every key that greys a card has a focus rule', () => {
     expect(sites.length).toBeGreaterThan(0)
     for (const f of sites) {
       for (const line of read(`${dir}/${f}`).split('\n').filter((l) => l.includes('testId="org-thread-close"'))) {
-        expect(line, `${f}: a card's × with no focus rule`).toMatch(/onClose=\{\(\) => closeKeepingFocus\(/)
+        expect(line, `${f}: a card's × with no focus rule`).toMatch(/onClose=\{\(\) => pressKeepingFocus\(/)
       }
     }
+  })
+
+  it('every place that draws a card\'s folded line opens it through the same handler', () => {
+    const dir = 'web/src/components/org'
+    const lines = fs.readdirSync(dir).filter((f) => f.endsWith('.tsx')).flatMap((f) => read(`${dir}/${f}`).split('\n').filter((l) => /<ThreadFoldedItem\b/.test(l)).map((l) => ({ f, l })))
+    expect(lines.length).toBeGreaterThan(0)
+    for (const { f, l } of lines) expect(l, `${f}: a folded line's Show with no focus rule`).toMatch(/onShow=\{\(\) => pressKeepingFocus\(/)
   })
 
   it('the list\'s fallback for a focus on the page puts it back in the card while the card is still drawn', () => {

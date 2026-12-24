@@ -11,7 +11,7 @@
 import { useContext } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { NoticeClose } from '@/components/common/NoticeClose';
-import { closeKeepingFocus } from './ack-stay-focus';
+import { pressKeepingFocus } from './ack-stay-focus';
 import { fullTime, timeAgo } from '@/utils/time';
 import { whoDid } from './closed-reason';
 import { useOpenThread } from './open-thread';
@@ -35,14 +35,14 @@ export function MergedThreadRow({ t, node, backing, name, tasks, now, listed = t
   const badge = threadBadge(t, listed, now, useAtWork(), backing);
   // One line already: it never starts folded (thread-fold-default.ts); his × still folds it.
   const fold = useThreadFold(t, badge, foldable, { line: true });
-  if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} />;
+  if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={() => pressKeepingFocus(fold.show)} />;
   const into = t.mergedInto!;
   const where = into.task ?? node;
   // A thread of the same name is named so, never by its title a second time on this row.
   const intoName = sameWords(into.title, t.title) ? 'the thread of the same name' : into.title;
   return (
     <li className={`org-thread is-closed is-merged${foldable ? ' has-close' : ''}`} data-testid="org-thread" data-peek-row="" data-thread-id={t.id} data-state="closed" data-merged-into={into.id}>
-      {foldable && <NoticeClose onClose={() => closeKeepingFocus(fold.fold)} label={THREAD_CLOSE_LABEL} testId="org-thread-close" className="org-thread-close" />}
+      {foldable && <NoticeClose onClose={() => pressKeepingFocus(fold.fold)} label={THREAD_CLOSE_LABEL} testId="org-thread-close" className="org-thread-close" />}
       <span className="org-thread-title wn-title" data-testid="org-thread-title"><TitleWords text={t.title} /></span>
       {/* Its head line, from the words of the thread it went into (`went`): a record keeps none of its own. */}
       <CardHeadName t={t} drawn={drawnOnFoldedRow()} />

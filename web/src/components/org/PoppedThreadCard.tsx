@@ -32,6 +32,7 @@
  * (tests/web/thread-compact-menu-guard.test.ts).
  */
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { pressKeepingFocus } from './ack-stay-focus';
 import { AskCardFrame } from '@/components/actions/AskCard';
 import { ReplyComposer } from '@/components/chat/ReplyComposer';
 import { GoesTo } from './thread-card-answer';
@@ -316,7 +317,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const headBoxWords = useMemo(() => everyBoxText(boxed ? boxes : null), [boxed, boxes]);
   // Started folded by its word (threads_fold_by_state): its line says the news as the node's own cards' does.
   useCardOpen(t.id, fold.seen);
-  if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} desc={desc} description={description?.text} {...(boxed ? { boxWords: headBoxWords } : {})} {...(fold.byState ? { latest: replyCard ? latestLine(t, desc)?.text : null, unread: hasUnreadReply(t, {}, now), byDefault: fold.byDefault } : {})} />;
+  if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={() => pressKeepingFocus(fold.show)} desc={desc} description={description?.text} {...(boxed ? { boxWords: headBoxWords } : {})} {...(fold.byState ? { latest: replyCard ? latestLine(t, desc)?.text : null, unread: hasUnreadReply(t, {}, now), byDefault: fold.byDefault } : {})} />;
   // Its head's line, handed to every reply and answer drawn in it (CardHeadLine), around the card so its rows stay its own children.
   return (
     <AnswerFieldsContext.Provider value={answers}>

@@ -93,7 +93,7 @@ import { askThreadFocus, useFocusedThread } from './thread-focus';
 import { AskCard } from '@/components/actions/ActionNeeded';
 import { AskCardFrame } from '@/components/actions/AskCard';
 import { NoticeClose } from '@/components/common/NoticeClose';
-import { closeKeepingFocus } from './ack-stay-focus';
+import { pressKeepingFocus } from './ack-stay-focus';
 import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fold';
 import { useTurnGroups } from './turn-groups';
 import type { FoldPlace } from './thread-fold-default';
@@ -493,7 +493,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // The line its head draws (useHeadLine, held as CardHeadName holds it), the one its replies read: its latest line is not drawn again under it.
   const headLine = useHeadLine(t, { drawn: headDrawn, desc, hold: fold.nameHeld });
   useCardOpen(t.id, fold.seen && !folded);
-  if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} latest={latest?.text} desc={desc} description={description?.text} {...(boxed ? { boxWords: headBoxWords } : {})} unread={fold.byState && hasUnreadReply(t, {}, now)} byDefault={fold.byDefault} writing={!!live?.writing} />;
+  if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={() => pressKeepingFocus(fold.show)} latest={latest?.text} desc={desc} description={description?.text} {...(boxed ? { boxWords: headBoxWords } : {})} unread={fold.byState && hasUnreadReply(t, {}, now)} byDefault={fold.byDefault} writing={!!live?.writing} />;
   // Nor its opening sentence again in the summary drawn under it (bodyWithoutHead); its boxes and conversation read it from CardHeadLine.
   const summaryDrawn = bodyWithoutHead(summaryShown, headLine);
   // Nor the title again: a latest that is its title word for word gave way on the head's line, and is not drawn under it either.
@@ -510,7 +510,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       <AtPressRoot scope={CARD_ROWS}>
       {below && inList && <KeepReading t={t} head={headRef} says={[t, headLine, writer, badge.label]} />}
       {copy && <WatchGrip title={t.title} copy={copy} />}
-      {close && <NoticeClose onClose={() => closeKeepingFocus(close)} label={THREAD_CLOSE_LABEL} testId="org-thread-close" className="org-thread-close" />}
+      {close && <NoticeClose onClose={() => pressKeepingFocus(close)} label={THREAD_CLOSE_LABEL} testId="org-thread-close" className="org-thread-close" />}
       {close && !copy && <FoldStayHead threadId={t.id} />}
       <div ref={headRef} {...pressProps(onHead)} className="org-thread-head" data-peek-row="" aria-expanded={copy ? copyOpen : open} aria-controls={copy ? undefined : `${domId}-conversation`} data-testid="org-thread-head">
         <ThreadState badge={badge} threadId={t.id} />

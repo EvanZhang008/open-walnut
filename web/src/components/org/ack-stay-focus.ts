@@ -203,10 +203,14 @@ export function keyPlaceOf(from: Element | null): KeyPlace | null {
   return { from, was, id, root: was.closest<HTMLElement>(LIST_ONWARD.list) ?? was.parentElement, copy: was.hasAttribute('data-copy') };
 }
 
-/** A card's × pressed: `close` runs, and the focus his key held stays in that card (focusKeptIn). The one handler of every card's ×. */
-export function closeKeepingFocus(close: () => void): void {
+/**
+ * A key of a card pressed that takes itself away with the card drawn anew: its × (`press`: the fold) and the
+ * Show of its folded line (the card open again). `press` runs, and the focus his key held stays in that card
+ * (focusKeptIn). The one handler of both keys, wherever a card draws them.
+ */
+export function pressKeepingFocus(press: () => void): void {
   const at = typeof document === 'undefined' ? null : keyPlaceOf(document.activeElement);
-  close();
+  press();
   focusKeptIn(at);
 }
 

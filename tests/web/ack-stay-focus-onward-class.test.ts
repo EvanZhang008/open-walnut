@@ -18,7 +18,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
 
-const { closeKeepingFocus, focusBackIn, focusHomeAgain, focusOnwardFrom, LIST_ONWARD } = await import('../../web/src/components/org/ack-stay-focus')
+const { pressKeepingFocus, focusBackIn, focusHomeAgain, focusOnwardFrom, LIST_ONWARD } = await import('../../web/src/components/org/ack-stay-focus')
 
 /** The card he presses: an opener box with its own Acknowledge, and a decision box with none. */
 const PRESSED = `<li data-testid="org-thread" data-thread-id="th-orch0001" class="org-thread is-popped"><ol>
@@ -125,7 +125,7 @@ describe('focusOnwardFrom on a Threads list: never the page', () => {
       const d = drawn(next.html)
       d.card.insertAdjacentHTML('afterbegin', '<button id="close" data-testid="org-thread-close">x</button>')
       d.set(d.$('close'))
-      closeKeepingFocus(() => {
+      pressKeepingFocus(() => {
         d.card.insertAdjacentHTML('afterend', '<li id="line" data-testid="org-thread" data-thread-id="th-orch0001" class="org-thread-folded"><button id="show" data-testid="org-thread-show">Show</button></li>')
         d.card.remove()
       })
@@ -136,14 +136,26 @@ describe('focusOnwardFrom on a Threads list: never the page', () => {
       const d = drawn(next.html)
       d.card.insertAdjacentHTML('afterbegin', '<button id="close" data-testid="org-thread-close">x</button>')
       d.set(d.$('close'))
-      closeKeepingFocus(() => { d.$('close').remove(); d.greyWhole() })
+      pressKeepingFocus(() => { d.$('close').remove(); d.greyWhole() })
       for (let i = 0; i < 4; i++) frame()
       expect(d.document.activeElement).toBe(d.$('card-undo'))
     })
   }
+  it('the Show of a folded line, the card drawn anew whole: the card itself takes the focus, never the page', () => {
+    const d = drawn(NEXT_KINDS[0]!.html)
+    d.card.insertAdjacentHTML('afterend', '<li id="line" data-testid="org-thread" data-thread-id="th-orch0009" class="org-thread-folded"><button id="show" data-testid="org-thread-show">Show</button></li>')
+    d.set(d.$('show'))
+    pressKeepingFocus(() => {
+      d.$('line').insertAdjacentHTML('afterend', '<li id="whole" data-testid="org-thread" data-thread-id="th-orch0009"><button data-testid="org-thread-close">x</button><p>The quince tree</p></li>')
+      d.$('line').remove()
+    })
+    for (let i = 0; i < 3; i++) frame()
+    expect(d.document.activeElement).toBe(d.$('whole'))
+    expect(d.$('whole').getAttribute('tabindex')).toBe('-1')
+  })
   it('a card\'s × clicked where a click focuses nothing (WebKit): nothing takes the focus', () => {
     const d = drawn(NEXT_KINDS[0]!.html)
-    closeKeepingFocus(() => d.card.remove())
+    pressKeepingFocus(() => d.card.remove())
     for (let i = 0; i < 25; i++) frame()
     expect(d.document.activeElement).toBe(d.document.body)
   })
