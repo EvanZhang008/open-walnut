@@ -22,7 +22,7 @@ const SRC = readFileSync(path.join(import.meta.dirname, '../../web/src/hooks/use
 const IN_PLACE: Record<string, string> = {
   'agent:tool-result': 'marks its own tool block done, in place',
   'agent:subagent-stream': 'appends inside its own tool block, in place',
-  '_ws:reconnected': 'replaces the list with the server copy',
+  '_ws:reconnected': 'replaces the list with the server copy, and puts back only the sends it does not have',
   'chat:compacted': 'swaps the compacting placeholder for its divider, in place',
 }
 

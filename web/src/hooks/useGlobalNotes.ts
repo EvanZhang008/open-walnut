@@ -6,6 +6,9 @@ import {
   type DocSavedSignal,
 } from '@/stores/file-save-signal';
 import { log } from '@/utils/log';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { saveDepartedNote } from '@/components/notes/departed-note-save';
+import { holdDepartedText } from '@/hooks/useNoteGone';
 import { splitFrontmatter, joinFrontmatter } from '@/components/notes/frontmatter';
 import type { Editor } from '@tiptap/core';
 import { markdownKeepingSource } from '@/components/notes/editor-keep-source';
@@ -41,6 +44,8 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
    *  save): what a save keeps on every line the user did not edit. */
   const diskBodyRef = useRef(content);
   diskBodyRef.current = content;
+  /** The body contentHashRef names (`content` also shows text still on its way): a merge's base. */
+  const landedBodyRef = useRef<string | null>(null);
   const savingRef = useRef(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -105,6 +110,7 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
           frontmatterRef.current = frontmatter;
           setContent(body);
           contentHashRef.current = contentHash;
+          landedBodyRef.current = body;
           setLoadError(null);
           setLoaded(true);
         })
@@ -128,6 +134,7 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
         dirty.current = false;
         const { frontmatter, body } = splitFrontmatter(c);
         frontmatterRef.current = frontmatter;
+        landedBodyRef.current = body;
         setContent(body);
         setLoadError(null);
         setLoaded(true);
@@ -192,6 +199,7 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
       dirty.current = false;
       const { frontmatter, body } = splitFrontmatter(sig.content);
       frontmatterRef.current = frontmatter;
+      landedBodyRef.current = body;
       setContent(body);
     });
   }, [reloadContent]);
@@ -226,6 +234,22 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
   const scheduleSaveRef = useRef<(delayMs?: number) => void>(() => {});
   const lastSaveFailedRef = useRef(false);
 
+  /** What an editor held when it closed during a save: sent once that save settles. */
+  const leftMdRef = useRef<string | null>(null);
+  const editorGone = () => !editorRef.current || editorRef.current.isDestroyed;
+  /** Save text whose editor is gone until the server answers, so a restart loses nothing. */
+  const saveLeftText = useLeanCallback((md: string) => {
+    const full = (body: string) => joinFrontmatter(frontmatterRef.current, body);
+    const base = landedBodyRef.current;
+    const left = { text: full(md), base: base == null ? null : full(base), hash: contentHashRef.current };
+    saveDepartedNote('global-notes.md', left).catch((e) => {
+      log.warn('notes', 'Saving the text left behind failed', { error: e instanceof Error ? e.message : String(e) });
+      // Shown, with its banner, when the note is opened on the Notes page.
+      holdDepartedText('global-notes.md', { md: left.text, base: left.base, hash: left.hash, stillThere: e?.status !== 410 });
+      setSaveError('Your last text was not saved. Open this note in Notes to save it.');
+    });
+  }, []);
+
   const performSave = useCallback((md: string) => {
     if (inFlightRef.current) return; // in-flight settle path reschedules if newer edits arrived
     inFlightRef.current = true;
@@ -240,6 +264,7 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
     saveGlobalNotes(joinFrontmatter(frontmatterRef.current, md), hash, surfaceIdRef.current)
       .then(({ contentHash: newHash }) => {
         contentHashRef.current = newHash;
+        landedBodyRef.current = md;
         lastSaveFailedRef.current = false;
         // Only mark clean if no keystrokes landed while the PUT was in flight —
         // those aren't in `md` and still need their own save (rescheduled below).
@@ -263,6 +288,7 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
         setContent(md);
       })
       .catch((err) => {
+        if (editorGone()) return; // the text left behind is sent again below
         // 409 Conflict — agent/external writes take priority over unsaved user
         // edits; the un-flushed typing since the last successful save is lost.
         // (The home panel has no conflict banner — unlike useNoteContent's
@@ -280,6 +306,14 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
         savingRef.current = false;
         setSaving(false);
         endDocSave(GLOBAL_NOTES_DOC_KEY);
+        if (dirty.current && editorGone()) {
+          // The editor closed while this save was out: nothing else holds its text.
+          dirty.current = false;
+          saveLeftText(leftMdRef.current ?? md);
+          leftMdRef.current = null;
+          return;
+        }
+        leftMdRef.current = null; // an editor opened since shows that text and saves it with its own
         // Keystrokes (or a failed save) left us dirty — schedule the next
         // attempt. Back off to 5s after a failure so a persistent 5xx doesn't
         // become a 2-req/s retry storm.
@@ -329,7 +363,10 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
         if (!dirty.current) return;
         if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
         try {
-          performSave(markdownKeepingSource(editor, diskBodyRef.current));
+          const md = markdownKeepingSource(editor, diskBodyRef.current);
+          if (inFlightRef.current) leftMdRef.current = md;
+          performSave(md);
+          setContent(md); // opened again before the save lands, it shows this text
         } catch {
           // State already torn down — nothing recoverable; reset so the panel
           // keeps accepting external updates.
@@ -353,21 +390,18 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
   }, [saveError, scheduleSave, performSave]);
 
   // Cleanup timer on unmount — only flush if content was actually modified.
-  // Fire-and-forget: the component is gone, so skip the overlap guard only if
-  // no PUT is in flight (an in-flight save already carries the latest-at-send
-  // content; anything newer is unrecoverable once the editor unmounts anyway).
+  // The component is gone: a save still in flight sends the newest text once it
+  // settles (performSave), else it goes now, until the server answers.
   useEffect(() => {
     return () => {
       if (saveTimer.current) {
         clearTimeout(saveTimer.current);
         const ed = editorRef.current;
-        if (dirty.current && !inFlightRef.current && ed && !ed.isDestroyed) {
+        if (dirty.current && ed && !ed.isDestroyed) {
           try {
             const md = markdownKeepingSource(ed, diskBodyRef.current);
-            const hash = contentHashRef.current ?? undefined;
-            saveGlobalNotes(joinFrontmatter(frontmatterRef.current, md), hash, surfaceIdRef.current).catch((e) => {
-              log.warn('notes', 'Unmount flush failed', { error: e instanceof Error ? e.message : String(e) });
-            });
+            if (inFlightRef.current) leftMdRef.current = md;
+            else saveLeftText(md);
           } catch { /* editor already gone */ }
         }
       }

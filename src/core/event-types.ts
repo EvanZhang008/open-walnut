@@ -1150,6 +1150,9 @@ export interface AgentErrorEvent { error: string }
 
 // ── Chat events ──
 
+/** `sendId`: the id the sender gave its message. */
+export interface ChatAcceptedEvent { sendId: string; agentId: string; conversationId: string }
+
 export interface ChatHistoryUpdatedEvent {
   entry: {
     role: string;
@@ -1711,6 +1714,7 @@ export interface EventPayloadMap {
   'agent:error': AgentErrorEvent;
 
   'chat:history-updated': ChatHistoryUpdatedEvent;
+  'chat:accepted': ChatAcceptedEvent;
   'chat:compacting': ChatCompactingEvent;
   'chat:compacted': ChatCompactedEvent;
 

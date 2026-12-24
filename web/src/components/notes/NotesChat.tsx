@@ -30,13 +30,15 @@ export function NotesChat({ activeNotePath, headerLeft, conversationId }: {
 }) {
   const chat = useChat(NOTE_AGENT_ID, conversationId);
 
-  const handleSend = (text: string, images?: ImageAttachment[]) => {
+  // `false` gives the words back to the box (ChatInput), which keeps them over a reload.
+  const handleSend = (text: string, images?: ImageAttachment[]): Promise<boolean> => {
     // Surface the currently-open note so the agent knows what "this note" means
     // without the user having to name it.
     const hint = activeNotePath
       ? `\n\n[The user is currently viewing the note: ${activeNotePath.replace(/\.md$/, '')}]`
       : '';
-    chat.sendMessage(text + hint, undefined, images);
+    return chat.sendMessage(text + hint, undefined, images)
+      .then((outcome) => outcome !== 'failed' && outcome !== 'dropped');
   };
 
   return (

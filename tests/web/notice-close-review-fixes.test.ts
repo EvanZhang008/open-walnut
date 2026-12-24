@@ -176,6 +176,7 @@ describe('a note banner that waits on a decision folds to one line with Show (M5
 
   it('the conflict banner folds the same way; a plain change on disk just hides', async () => {
     await render(createElement(ReloadBanner, { pending: { kind: 'conflict', path: 'a.md' } as never }))
+    expect(q('[data-walnut-unsaved]'), 'a reload waits for the typed text').not.toBeNull()
     await click(q('[data-testid="notes-reload-banner-close"]'))
     expect(q('[data-testid="notes-reload-banner-folded"]')?.textContent).toContain('this note was changed elsewhere')
     await render(createElement(ReloadBanner, { pending: { kind: 'external', path: 'b.md' } as never }))

@@ -663,8 +663,8 @@ ONE DIRECTORY PER BUILD (`<mirror>/gens/<entryHash>/`, newest served first, all 
 fallthrough static roots), so a replaced build's chunks stay fetchable; and a window whose bundle no
 longer matches the server's reloads itself only while HIDDEN for 20s, never with unsaved text, never
 on an unknown. A name no build ever had still 404s: the client's reload recovery needs that to stay
-loud. Two traps the mirror's shape encodes: eviction counts BUILDS (keep the newest 6, floor 2, then
-72h / 512MB), never file mtimes, because `cpSync` stamps copy time and an mtime clock deletes a
+loud. Two traps the mirror's shape encodes: eviction counts BUILDS (keep the newest 32, floor 2, then
+72h / 256MB, a file two builds share being one hard link counted once), never file mtimes, because `cpSync` stamps copy time and an mtime clock deletes a
 build's chunks in the very refresh that makes them previous; and eviction NEVER consults the primary,
 because the failure this mirror exists for (a deploy stage swept from under a live server) removes
 FILES while the directory still lists, and a pruner diffing against that would delete almost

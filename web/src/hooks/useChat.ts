@@ -3,6 +3,7 @@ import { useState, useCallback, useRef, useEffect, type MutableRefObject } from 
 import { useEvent } from './useWebSocket';
 import { useLeanCallback } from './useLeanCallback';
 import { wsClient } from '@/api/ws';
+import { mintOpId } from '@/api/op-id';
 import { buildImageRefsPayload } from '@/api/image-upload';
 import { spillOversizedText } from '@/api/paste-spill';
 import { perf } from '@/utils/perf-logger';
@@ -18,6 +19,8 @@ import {
 import type { StreamingBlock } from './useSessionStream';
 import { mergeAdjacentErrors, type WithErrorCount } from './mergeAdjacentErrors';
 import { useNotificationActions } from '@/contexts/notifications';
+import { holdUnsavedWork } from '@/utils/unsaved-work';
+import { endRun, withUnsettled, serverKeptSend } from './chat-unsettled';
 import { postSystemNotice } from '@/contexts/notifications/system-notice';
 
 const PAGE_SIZE = 100;
@@ -46,6 +49,8 @@ export interface ChatMessage {
   notification?: boolean;
   queued?: boolean;
   queueId?: number;
+  /** Its send is out and not settled: a reload of the list from the server keeps this bubble. */
+  sending?: boolean;
   /**
    * A queued message that went out after the turn and was refused (its pictures could not go, an
    * offline socket, a 500): the reason. The bubble keeps the words and pictures and offers Retry
@@ -511,6 +516,11 @@ export function useChat(agentId: string = 'general', conversationId: string | nu
     return () => { cancelled = true; };
   }, [agentId, conversationId]);
 
+  // A queued message, or a failed one with its Retry, lives in this page only: no reload of Walnut's own drops it.
+  const heldSends = useLeanCallback(() => (messages.some((m) => m.queued || (m.failed && m.queueId != null))
+    ? { what: 'A chat message not sent yet', where: '', lostOn: 'both' as const } : null), []);
+  useEffect(() => holdUnsavedWork(heldSends), [heldSends]);
+
   // Helper: check if a streaming event belongs to this agent AND conversation.
   // Streaming events (text-delta/thinking/tool-*/response/error/history-updated/
   // compacting/compacted) all carry conversationId now — require both to match so
@@ -866,7 +876,8 @@ export function useChat(agentId: string = 'general', conversationId: string | nu
     runWhenVisible('use-chat:reconnect', () => {
       fetchChatHistory(1, PAGE_SIZE, agentIdRef.current, conversationIdRef.current ?? undefined)
         .then((resp) => {
-          setMessages(chatEntriesToMessages(resp.messages));
+          // What the server does not have yet stays: a send on its way, a queued or a failed one.
+          setMessages((prev) => withUnsettled(chatEntriesToMessages(resp.messages), prev));
           setHasMore(resp.pagination.hasMore);
           nextPageRef.current = 2;
         })
@@ -970,7 +981,12 @@ export function useChat(agentId: string = 'general', conversationId: string | nu
   const failedSendsRef = useRef(new Map<number, QueuedChatSend>());
   const markQueuedFailed = useLeanCallback((send: QueuedChatSend, reason: string) => {
     failedSendsRef.current.set(send.id, send);
-    setMessages((prev) => prev.map((m) => (m.queueId === send.id && m.role === 'user' ? { ...m, queued: false, failed: reason || 'Send failed' } : m)));
+    setMessages((prev) => prev.map((m) => (m.queueId === send.id && m.role === 'user' ? { ...m, queued: false, sending: undefined, failed: reason || 'Send failed' } : m)));
+  }, []);
+
+  /** A send settled: its bubble (found by `mine`) is no longer on its way. */
+  const settleBubble = useLeanCallback((mine: (m: ChatMessage) => boolean, failed?: string) => {
+    setMessages((prev) => prev.map((m) => (m.role === 'user' && m.sending && mine(m) ? { ...m, sending: undefined, ...(failed ? { failed } : {}) } : m)));
   }, []);
 
   /** Drain the next queued message, or set isStreaming=false if queue is empty */
@@ -984,20 +1000,29 @@ export function useChat(agentId: string = 'general', conversationId: string | nu
         return prev.map((m) => {
           if (!found && m.queued && m.queueId === next.id) {
             found = true;
-            return { ...m, queued: false };
+            return { ...m, queued: false, sending: true };
           }
           return m;
         });
       });
       void sendRpcRef.current?.(next.text, next.taskContext, next.images, undefined, next.mode, next.planModeFirst, next.planModeOff)
-        .then((outcome) => { if (outcome === 'failed') markQueuedFailed(next, lastSendErrorRef.current); });
+        .then((outcome) => { if (outcome === 'failed') markQueuedFailed(next, lastSendErrorRef.current); else settleBubble((m) => m.queueId === next.id); });
     } else {
       setIsStreaming(false);
     }
-  }, [markQueuedFailed]);
+  }, [markQueuedFailed, settleBubble]);
 
-  /** Send a message via RPC (not queued). Answers `sent` or `failed`; never rejects. */
-  const sendRpc = useCallback((text: string, taskContext?: TaskContext, images?: ImageAttachment[], source?: string, mode?: 'plan', planModeFirst?: boolean, planModeOff?: boolean): Promise<'sent' | 'failed'> => {
+  /** Sends the server has not said it wrote down yet, by the id each carries. */
+  const awaitingAcceptRef = useRef(new Map<string, () => void>());
+  useEvent('chat:accepted', (data) => { awaitingAcceptRef.current.get((data as { sendId?: string })?.sendId ?? '')?.(); });
+
+  const saidBefore = useLeanCallback((text: string) => endRun(messages, text), []);
+
+  /**
+   * Send a message via RPC (not queued). Answers `sent` or `failed` when its turn ends; never
+   * rejects. `onAccepted`: the server wrote the message down, long before that.
+   */
+  const sendRpc = useCallback((text: string, taskContext?: TaskContext, images?: ImageAttachment[], source?: string, mode?: 'plan', planModeFirst?: boolean, planModeOff?: boolean, onAccepted?: () => void): Promise<'sent' | 'failed'> => {
     setIsStreaming(true);
     rpcInFlightRef.current = true;
     // User-initiated chat — clear source so streaming goes into an unsourced assistant message
@@ -1029,8 +1054,28 @@ export function useChat(agentId: string = 'general', conversationId: string | nu
     // base64 on a WS frame trips the 4MB cap and `ws` closes the socket (1009).
     // See api/image-upload.ts. Oversized pastes spill to disk the same way
     // (paste-spill.ts). Either failing lands in the same catch below.
+    const sentAt = Date.now();
+    let accepted = false;
+    const sendId = mintOpId();
+    awaitingAcceptRef.current.set(sendId, () => { accepted = true; onAccepted?.(); });
+    const before = saidBefore(text); // read before this send's bubble is drawn as sent
+    let sentText = text;
     return Promise.all([buildImageRefsPayload(images), spillOversizedText(text)])
-      .then(([imagePayload, finalText]) => wsClient.sendRpc('chat', { ...payload, message: finalText, ...imagePayload }))
+      .then(([imagePayload, finalText]) => {
+        sentText = finalText;
+        return wsClient.sendRpc('chat', { ...payload, sendId, message: finalText, ...imagePayload });
+      })
+      // Cut by a restart: the server writes the message down before its turn runs, so it may have
+      // it. Asked once it is back; a message it has is sent, and never given back to be sent twice.
+      .catch(async (e: Error) => {
+        if (e.message !== 'WebSocket disconnected') throw e; // api/ws.ts: any other failure never went out
+        if (accepted) return;
+        const kept = await serverKeptSend(
+          () => fetchChatHistory(1, PAGE_SIZE, currentAgentId, currentConversationId ?? undefined).then((r) => chatEntriesToMessages(r.messages)),
+          sentText, sentAt, before,
+        );
+        if (!kept) throw e;
+      })
       .then((): 'sent' => {
         rpcInFlightRef.current = false;
         drainOrStop();
@@ -1054,7 +1099,8 @@ export function useChat(agentId: string = 'general', conversationId: string | nu
           setIsStreaming(false);
         }
         return 'failed';
-      });
+      })
+      .finally(() => { awaitingAcceptRef.current.delete(sendId); });
   }, [drainOrStop, notify]);
   sendRpcRef.current = sendRpc;
 
@@ -1079,12 +1125,19 @@ export function useChat(agentId: string = 'general', conversationId: string | nu
     // Immediate send
     const userMsg: ChatMessage = {
       key: nextMessageKey(), role: 'user', content: text, taskContext, images,
-      timestamp: new Date().toISOString(),
+      timestamp: new Date().toISOString(), sending: true,
       ...(source ? { source: source as ChatMessage['source'] } : {}),
     };
-    setMessages((prev) => [...prev, userMsg]);
-    return await sendRpc(text, taskContext, images, source, mode, planModeFirst, planModeOff);
-  }, [sendRpc, flushTextDelta]);
+    // A failed send whose words went back to the box (no Retry of its own) goes once he sends again.
+    setMessages((prev) => [...prev.filter((m) => !m.failed || m.queueId != null), userMsg]);
+    // Sent once the server has it, not when the turn ends: until this answers, the box keeps the words
+    // as its draft, and a reload during the answer would show them in the chat and in the box.
+    const outcome = await new Promise<'sent' | 'failed'>((settle) => {
+      void sendRpc(text, taskContext, images, source, mode, planModeFirst, planModeOff, () => settle('sent')).then(settle);
+    });
+    settleBubble((m) => m.key === userMsg.key, outcome === 'failed' ? lastSendErrorRef.current || 'Send failed' : undefined);
+    return outcome;
+  }, [sendRpc, flushTextDelta, settleBubble]);
 
   const retryFailedMessage = useLeanCallback((queueId: number) => {
     const send = failedSendsRef.current.get(queueId);
@@ -1096,10 +1149,10 @@ export function useChat(agentId: string = 'general', conversationId: string | nu
       setMessages((prev) => prev.map((m) => (m.queueId === queueId && m.role === 'user' ? { ...m, failed: undefined, queued: true } : m)));
       return;
     }
-    setMessages((prev) => prev.map((m) => (m.queueId === queueId && m.role === 'user' ? { ...m, failed: undefined } : m)));
+    setMessages((prev) => prev.map((m) => (m.queueId === queueId && m.role === 'user' ? { ...m, failed: undefined, sending: true } : m)));
     void sendRpc(send.text, send.taskContext, send.images, undefined, send.mode, send.planModeFirst, send.planModeOff)
-      .then((outcome) => { if (outcome === 'failed') markQueuedFailed(send, lastSendErrorRef.current); });
-  }, [sendRpc, markQueuedFailed]);
+      .then((outcome) => { if (outcome === 'failed') markQueuedFailed(send, lastSendErrorRef.current); else settleBubble((m) => m.queueId === queueId); });
+  }, [sendRpc, markQueuedFailed, settleBubble]);
 
   const clearMessages = useCallback(() => {
     flushTextDelta();

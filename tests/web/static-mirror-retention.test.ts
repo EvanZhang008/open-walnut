@@ -362,3 +362,25 @@ describe('refreshStaticMirror', () => {
     expect(r.roots).toEqual([]);
   });
 });
+
+describe('what two kept builds share', () => {
+  const inode = (gen: string, file: string) => fs.statSync(path.join(mirrorDir, 'gens', gen, file)).ino;
+
+  it('a file both builds have is stored once and counted once; a changed one is not', async () => {
+    const same = 'x'.repeat(10_000);
+    writeBuild('A', 'shared-1111.js', same);
+    fs.writeFileSync(path.join(staticDir, 'plain.txt'), 'old');
+    await refreshStaticMirror({ staticDir, mirrorDir, now: () => 1_000 });
+    writeBuild('B', 'shared-1111.js', same);
+    fs.writeFileSync(path.join(staticDir, 'plain.txt'), 'new'); // the same name and size, other bytes
+    const second = await refreshStaticMirror({ staticDir, mirrorDir, now: () => 2_000 });
+
+    expect(inode('B', 'assets/shared-1111.js')).toBe(inode('A', 'assets/shared-1111.js'));
+    expect(fs.readFileSync(path.join(mirrorDir, 'gens', 'B', 'plain.txt'), 'utf8')).toBe('new');
+    expect(fs.readFileSync(path.join(mirrorDir, 'gens', 'A', 'plain.txt'), 'utf8')).toBe('old');
+    expect(second.previousBytes, 'only what the older build alone holds').toBeLessThan(same.length);
+
+    fs.rmSync(path.join(mirrorDir, 'gens', 'A'), { recursive: true });
+    expect(fs.readFileSync(path.join(mirrorDir, 'gens', 'B', 'assets', 'shared-1111.js'), 'utf8')).toBe(same);
+  });
+});

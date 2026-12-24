@@ -50,3 +50,10 @@ export function splitFrontmatter(raw: string): SplitNote {
 export function joinFrontmatter(frontmatter: string, body: string): string {
   return frontmatter ? frontmatter + body : body;
 }
+
+/** The note's bytes without the `id:` line the server stamps on a save: the same text compares equal before and after. */
+export function withoutNoteId(raw: string): string {
+  const { frontmatter, body } = splitFrontmatter(raw);
+  const rest = frontmatter.replace(/^id:[^\n]*\n/m, '');
+  return /^---\r?\n---/.test(rest) ? body : rest + body;
+}

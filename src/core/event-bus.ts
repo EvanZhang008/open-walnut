@@ -133,6 +133,8 @@ export const EventNames = {
 
   // Chat history events
   CHAT_HISTORY_UPDATED: 'chat:history-updated',
+  /** A `chat` message is written down, its turn about to run: the sender's box may let go of it. */
+  CHAT_ACCEPTED: 'chat:accepted',
   CHAT_COMPACTING: 'chat:compacting',
   CHAT_COMPACTED: 'chat:compacted',
 

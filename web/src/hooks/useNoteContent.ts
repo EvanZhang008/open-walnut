@@ -12,6 +12,8 @@ import { log } from '@/utils/log';
 import { splitFrontmatter, joinFrontmatter } from '@/components/notes/frontmatter';
 import { noteProtectionOf, type NoteProtection } from '@/components/notes/locked-note';
 import { keepUnsavedEdit } from '@/components/notes/locked-note-saves';
+import { saveDepartedNote } from '@/components/notes/departed-note-save';
+import { keepSaving } from '@/api/keep-saving';
 import { leaderErrorMessage } from '@/api/leader-presence';
 import { markdownKeepingSource } from '@/components/notes/editor-keep-source';
 import { mergeIntoEditor } from '@/components/notes/editor-merge';
@@ -61,6 +63,8 @@ export interface PendingExternalChange {
   path: string;
   /** needs-leader: the reason (NEEDS_LEADER_REASONS words). deleted: why "Save as a new note" failed. */
   message?: string;
+  /** deleted: the note is in fact still there; its text is held because its save was refused or never answered. */
+  stillThere?: boolean;
 }
 
 export interface NoteContentOptions {
@@ -221,7 +225,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
    * path is known again; `departed` holds them when the user left the note (or the
    * page) before the move answered, since by then the editor is gone.
    */
-  const renamingRef = useRef<{ from: string; hash: string | null; departed: string | null } | null>(null);
+  const renamingRef = useRef<{ from: string; hash: string | null; base: string | null; departed: string | null } | null>(null);
   /** The path renameOpenNote moved the open note to: the load effect for it keeps everything. */
   const followedPathRef = useRef<string | null>(null);
   /**
@@ -258,6 +262,38 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     if (editor && !editor.isDestroyed) return joinFrontmatter(frontmatterRef.current, savedBody(editor));
     const snap = departedEditRef.current;
     return snap && snap.path === path ? snap.md : null;
+  }, []);
+
+  /**
+   * A save met another writer's change on the same lines and its banner waits for a press: the typed
+   * text is in the editor alone, marked clean so it is not sent. Nothing replaces it meanwhile.
+   */
+  const inConflict = (path: string | null): boolean => pendingExternalRef.current?.kind === 'conflict' && pendingExternalRef.current.path === path;
+  /** The note is left with that banner up: hold the text, shown with its banner when it is opened again. */
+  const holdConflict = (path: string | null): void => {
+    const md = path && !dirtyRef.current && inConflict(path) ? departingMarkdown(path) : null;
+    if (path && md != null && md !== lastWrittenRef.current) gone.keepDeparted(path, md, lastWrittenRef.current, contentHashRef.current, false, true);
+  };
+
+  /** The save doSave has out: its note, its bytes, and whether a newer text of the same visit was sent as the note was left. */
+  const outRef = useRef<{ path: string; md: string; leftNewer: boolean } | null>(null);
+  /**
+   * Save text no editor holds any more (the note was left, or the page closed), until the server
+   * answers: a restart in that moment loses nothing (departed-note-save.ts). Refused (deleted
+   * meanwhile, or not writable) or never answered: held for when the person comes back to the note,
+   * and shown at once when it is open again with nothing typed.
+   */
+  const saveLeftText = useLeanCallback((path: string, md: string, base: string | null, hash: string | null, inFlight = false) => {
+    const out = outRef.current?.path === path ? outRef.current : null; // another note's save says nothing here
+    if (out) out.leftNewer = true;
+    trackSave(path, saveDepartedNote(path, { text: md, base, hash }, out?.md)).catch((e) => {
+      log.warn('notes', 'Saving the text of a note left behind failed', { path, error: e instanceof Error ? e.message : String(e) });
+      // Locked meanwhile: it is saved sealed once the person unlocks (as in doSave).
+      if (e?.status === 423) { keepUnsavedEdit(path, { text: md, base: base ?? '', hash: 'before-lock' }); return; }
+      const stillThere = e?.status !== 410;
+      gone.keepDeparted(path, md, base, hash, inFlight, stillThere);
+      if (stillThere && currentPathRef.current === path && !dirtyRef.current) gone.restoreHeld(path);
+    });
   }, []);
 
   /** 409s merged in a row for one note (a merge whose save 409s again merges again, up to MAX_MERGES). */
@@ -370,7 +406,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     if (md != null) {
       try {
         const hash = contentHashRef.current ?? undefined;
-        const result = await saveNoteContent(oldPath, md, hash, surfaceIdRef.current);
+        const result = await keepSaving(`moved-note:${oldPath}`, md, 'Notes', () => saveNoteContent(oldPath, md, hash, surfaceIdRef.current));
         if (result.contentHash) contentHashRef.current = result.contentHash;
       } catch { /* best-effort — the move proceeds with last-saved content */ }
     }
@@ -417,6 +453,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       // The visibility/focus path already has this guard; this aligns the WS path.
       // Written by someone else, who holds this path: the note keeps its name.
       forgetAutoName(path);
+      if (inConflict(path)) return;
       if (dirtyRef.current) {
         log.info('notes', 'External note update deferred (editor dirty)', { path, contentHash });
         const pending: PendingExternalChange = { kind: 'external', path };
@@ -451,6 +488,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       pendingEchoRef.current = null;
       // Another view wrote it and holds this path: the note keeps its name.
       forgetAutoName(notePath);
+      if (inConflict(notePath)) return;
       if (dirtyRef.current) {
         // Same §6.2 dirty-guard as the WS path: never blow live typing away.
         log.info('notes', 'Note saved in another view — deferred (editor dirty)', { path: notePath });
@@ -486,7 +524,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     const check = () => {
       if (dirtyRef.current) return; // don't overwrite unsaved user edits
       const p = currentPathRef.current;
-      if (!p) return;
+      if (!p || inConflict(p)) return;
       const now = Date.now();
       if (now - lastCheck < THROTTLE_MS) return;
       lastCheck = now;
@@ -529,17 +567,10 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     // Switching notes invalidates any deferred external change for the old note (a held
     // deleted note keeps its text in useNoteGone for when the person comes back).
     const heldPrev = gone.keepIfHeld(prevPath, prevPath ? departingMarkdown(prevPath) : null);
+    holdConflict(prevPath);
     pendingExternalRef.current = null;
     setPendingExternal(null);
     pendingEchoRef.current = null;
-
-    if (!notePath) {
-      setContent(null);
-      setUpdatedAt(null);
-      setSaveStatus('idle');
-      contentHashRef.current = null;
-      return;
-    }
 
     // Clear any "Saved" fade timer from the previous note so it can't
     // overwrite the new note's save status (e.g. masking "Saving...").
@@ -556,27 +587,17 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     const wasMovedAway = prevPath != null && movedAwayPathRef.current === prevPath;
     movedAwayPathRef.current = null;
 
-    // Flush pending save for previous note before switching.
-    // If there is a dirty, unsaved edit and a timer is pending, cancel the timer
-    // and fire the save synchronously so the old note's content is not lost.
-    // Note: timerRef is nulled by the timer callback on fire, so a non-null
-    // value here means the timer hasn't fired yet (safe to flush ourselves).
+    // Flush the previous note's unsaved edit before switching, so it is not lost. No timer need be
+    // pending: one that fired while another save was out sent nothing (doSave). The text a save of
+    // this note has out already is not sent twice; that save looks after itself.
     if (timerRef.current) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
-      if (!wasMovedAway && !heldPrev && dirtyRef.current && prevPath) {
-        const md = departingMarkdown(prevPath);
-        if (md != null && md !== lastWrittenRef.current) {
-          const sentHash = contentHashRef.current;
-          const base = lastWrittenRef.current;
-          trackSave(prevPath, saveNoteContent(prevPath, md, sentHash ?? undefined, surfaceIdRef.current))
-            // The cache must learn the write too, or coming back paints the
-            // pre-edit bytes for a moment before the revalidation catches up.
-            .then((r) => { putCachedNote(prevPath, { content: md, updatedAt: r.updatedAt, contentHash: r.contentHash }); })
-            // Deleted meanwhile: the text waits for the person to come back to the note.
-            .catch((e) => { if (e?.status === 410) gone.keepDeparted(prevPath, md, base, sentHash); });
-        }
-      }
+    }
+    if (!wasMovedAway && !heldPrev && dirtyRef.current && prevPath) {
+      const md = departingMarkdown(prevPath);
+      const out = outRef.current?.path === prevPath ? outRef.current.md : null;
+      if (md != null && md !== lastWrittenRef.current && md !== out) saveLeftText(prevPath, md, lastWrittenRef.current, contentHashRef.current);
     }
 
     departedEditRef.current = null;
@@ -586,6 +607,11 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     contentHashRef.current = null;
     frontmatterRef.current = '';
     lastWrittenRef.current = null;
+    if (!notePath) {
+      setContent(null);
+      setUpdatedAt(null);
+      return;
+    }
     let cancelled = false;
 
     const adopt = (c: string, u: string, contentHash: string) => {
@@ -631,6 +657,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
           if (contentHash === contentHashRef.current) return;
           // Changed on disk while it was closed: another writer holds this path.
           forgetAutoName(notePath);
+          if (inConflict(notePath)) return;
           if (dirtyRef.current) {
             const pending: PendingExternalChange = { kind: 'external', path: notePath };
             showPending(pending);
@@ -716,6 +743,8 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     // another note, and these refs then hold that note's.
     const sentHash = contentHashRef.current;
     const base = lastWrittenRef.current;
+    const out = { path: pathToSave, md, leftNewer: false };
+    outRef.current = out;
     try {
       const hash = sentHash ?? undefined;
       // saveNoteContent announces the write on the shared doc-saved signal (and
@@ -739,8 +768,8 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       mergeTriesRef.current = 0;
       // Only update if we're still on the same note
       if (currentPathRef.current === pathToSave) {
-        // A save that lands lifts a refusal shown for this note (WP11).
-        if (pendingExternalRef.current?.kind === 'needs-leader' && pendingExternalRef.current.path === pathToSave) {
+        // A save that lands lifts a refusal shown for this note (WP11), and a conflict: the text is in it.
+        if ((pendingExternalRef.current?.kind === 'needs-leader' && pendingExternalRef.current.path === pathToSave) || inConflict(pathToSave)) {
           showPending(null);
         }
         setUpdatedAt(result.updatedAt);
@@ -794,7 +823,8 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
         // Deleted since it was read (the server never recreates a note a save names by hash):
         // the text is held, and the banner offers to save it as a new note. The person may have
         // moved to another note while it was out: then it waits for them to come back.
-        if (currentPathRef.current !== pathToSave) { gone.keepDeparted(pathToSave, md, base, sentHash, true); return; }
+        // A newer text of the same visit sent as it was left holds itself.
+        if (currentPathRef.current !== pathToSave) { if (!out.leftNewer) gone.keepDeparted(pathToSave, md, base, sentHash, true); return; }
         gone.holdDeleted(pathToSave, md, base, sentHash);
         setSaveStatus('idle');
         return;
@@ -837,12 +867,17 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       log.error('notes', 'Failed to save note', { path: pathToSave, error: err.message });
       if (currentPathRef.current === pathToSave) {
         setSaveStatus('error');
+      } else if (!out.leftNewer) {
+        // The note was left while this save was out: no editor holds the text to send it again.
+        saveLeftText(pathToSave, md, base, sentHash, true);
       }
     } finally {
       savingRef.current = false;
+      if (outRef.current === out) outRef.current = null;
       endDocSave(docKey);
-      // If new dirty content arrived while we were saving, schedule another save.
-      if (dirtyRef.current && editorRef.current && currentPathRef.current === pathToSave) {
+      // If new dirty content arrived while we were saving (in this note, or in the one opened
+      // since: its own timer found this save still out), schedule another save.
+      if (dirtyRef.current && editorRef.current) {
         const editor = editorRef.current;
         if (timerRef.current) clearTimeout(timerRef.current);
         // Nulled on fire like every save timer: a stale one reads as a save still to send.
@@ -887,12 +922,13 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
   // redundant AND harmful — it could swallow the user's first real edit (e.g. a
   // drag-reorder) when that edit landed in the brief window after a save-triggered
   // reload set the flag, silently dropping the change until the next keystroke.
-  const onEditorUpdate = useCallback((editor: Editor) => {
+  const onEditorUpdate = useCallback((editor: Editor, of?: string) => {
     // The click render can mount the NEXT note's editor from the cache before
     // this hook's load effect has switched paths. Its mount-time normalization
     // update is not user input, and marking dirty here would let the flush in
-    // that effect write the new note's markdown into the OLD path.
-    if (propPathRef.current !== currentPathRef.current) return;
+    // that effect write the new note's markdown into the OLD path. Raw text says whose it is (`of`):
+    // the old note's own last text comes in exactly then.
+    if ((of ?? propPathRef.current) !== currentPathRef.current) return;
     editorRef.current = editor;
     if (watchedEditorRef.current !== editor) {
       watchedEditorRef.current = editor;
@@ -901,7 +937,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       editor.on('destroy', () => {
         if (editorRef.current !== editor) return;
         const path = currentPathRef.current;
-        if (dirtyRef.current && path) {
+        if ((dirtyRef.current || inConflict(path)) && path) {
           const md = joinFrontmatter(frontmatterRef.current, savedBody(editor));
           if (md !== lastWrittenRef.current) departedEditRef.current = { path, md };
         }
@@ -951,7 +987,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
   ): Promise<'moved' | 'busy'> => {
     if (currentPathRef.current !== from || propPathRef.current !== from || renamingRef.current
       || savingRef.current || timerRef.current || dirtyRef.current || pendingExternalRef.current) return 'busy';
-    const renaming = { from, hash: contentHashRef.current, departed: null as string | null };
+    const renaming = { from, hash: contentHashRef.current, base: lastWrittenRef.current, departed: null as string | null };
     renamingRef.current = renaming;
     let failure: unknown = null;
     try { await move(); } catch (err) { failure = err ?? new Error('move failed'); }
@@ -994,12 +1030,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       onMoved(to);
     }
     if (renaming.departed != null) {
-      const md = renaming.departed;
-      saveNoteContent(at, md, renaming.hash ?? undefined, surfaceIdRef.current)
-        .then((res) => { putCachedNote(at, { content: md, updatedAt: res.updatedAt, contentHash: res.contentHash }); })
-        .catch((e) => {
-          log.warn('notes', 'Saving a note left during its rename failed', { path: at, error: e instanceof Error ? e.message : String(e) });
-        });
+      saveLeftText(at, renaming.departed, renaming.base, renaming.hash);
     } else if (open && dirtyRef.current && editorRef.current) {
       // Typed while the move was out: saved now, under the path the note has.
       const editor = editorRef.current;
@@ -1030,17 +1061,10 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       }
       // Deleted under its text: held for when the person comes back, never sent.
       if (gone.keepIfHeld(pathToSave, pathToSave ? departingMarkdown(pathToSave) : null)) return;
+      holdConflict(pathToSave);
       if (dirtyRef.current && pathToSave) {
-        // Fire-and-forget save
         const md = departingMarkdown(pathToSave);
-        if (md != null) {
-          const sentHash = contentHashRef.current;
-          const base = lastWrittenRef.current;
-          trackSave(pathToSave, saveNoteContent(pathToSave, md, sentHash ?? undefined, surfaceIdRef.current)).catch((e) => {
-            if (e?.status === 410) { gone.keepDeparted(pathToSave, md, base, sentHash); return; }
-            log.warn('notes', 'Unmount flush failed', { error: e instanceof Error ? e.message : String(e) });
-          });
-        }
+        if (md != null) saveLeftText(pathToSave, md, lastWrittenRef.current, contentHashRef.current);
       }
     };
   }, [departingMarkdown]);

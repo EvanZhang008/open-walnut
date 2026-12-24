@@ -1,6 +1,8 @@
 import { useState, useRef } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import { createNote } from '@/api/notes-v2';
+import { createNote, fetchNoteContent } from '@/api/notes-v2';
+import { withoutNoteId } from '@/components/notes/frontmatter';
+import { KEEP_SAVING_LIMIT_MS, untilAnswered } from '@/api/keep-saving';
 import { log } from '@/utils/log';
 import type { PendingExternalChange } from '@/hooks/useNoteContent';
 
@@ -26,7 +28,13 @@ import type { PendingExternalChange } from '@/hooks/useNoteContent';
  * read's hash. The hash goes out with the next save once the hold ends (the note made again
  * meanwhile): a save without one would write over whoever made it.
  */
-export interface HeldDraft { md: string; base: string | null; hash: string | null }
+export interface HeldDraft {
+  md: string; base: string | null; hash: string | null;
+  /** The note is still there: its save was refused for another reason, or never answered. */
+  stillThere?: boolean;
+  /** Other texts of this note held before this one: each is kept beside the note once the hold ends. */
+  older?: string[];
+}
 
 /**
  * Held text of deleted notes, by path: kept for the life of the tab. A module, not a mount, and
@@ -47,7 +55,8 @@ function readHeld(): Map<string, HeldDraft> {
   for (const [path, d] of Object.entries(raw as Record<string, unknown>)) {
     const v = d as Partial<HeldDraft> | null;
     if (!v || typeof v.md !== 'string') continue;
-    out.set(path, { md: v.md, base: typeof v.base === 'string' ? v.base : null, hash: typeof v.hash === 'string' ? v.hash : null });
+    out.set(path, { md: v.md, base: typeof v.base === 'string' ? v.base : null, hash: typeof v.hash === 'string' ? v.hash : null, ...(v.stillThere === true ? { stillThere: true } : {}),
+      ...(Array.isArray(v.older) ? { older: v.older.filter((t) => typeof t === 'string') } : {}) });
   }
   return out;
 }
@@ -64,7 +73,28 @@ function writeHeld(): void {
 }
 
 function setHeld(path: string, draft: HeldDraft): void { heldDrafts.set(path, draft); writeHeld(); }
-function dropHeld(path: string): void { if (heldDrafts.delete(path)) writeHeld(); }
+
+/** Hold a new text for the note; a different one held before it is kept with it, never replaced. */
+function addHeld(path: string, draft: HeldDraft): void {
+  const before = heldDrafts.get(path);
+  const older = before ? [...(before.older ?? []), before.md].filter((t) => withoutNoteId(t) !== withoutNoteId(draft.md)) : [];
+  setHeld(path, { ...draft, ...(older.length ? { older } : {}) });
+}
+
+/** The hold is over: its text was saved, or gave way to the note. The older texts go beside the note. */
+function dropHeld(path: string): void {
+  const held = heldDrafts.get(path);
+  if (!held) return;
+  heldDrafts.delete(path);
+  writeHeld();
+  void (async () => {
+    const giveUpAt = Date.now() + KEEP_SAVING_LIMIT_MS;
+    for (const md of held.older ?? []) {
+      const to = await keepBeside(path, md, (call) => untilAnswered(call, giveUpAt)).catch(() => null);
+      if (!to) addHeld(path, { md, base: null, hash: null, stillThere: true });
+    }
+  })();
+}
 
 /** Saves of each note still out: one refused (410) holds its text, so until it answers the tab stays. */
 const outgoing = new Map<string, number>();
@@ -97,6 +127,26 @@ async function createOnce(path: string, content: string): Promise<{ contentHash:
 export function restoredPathFor(path: string, attempt: number): string {
   const base = path.replace(/\.md$/i, '');
   return `${base} (restored${attempt > 1 ? ` ${attempt}` : ''}).md`;
+}
+
+/** Hold text of a note no editor shows, for when it is opened again. */
+export function holdDepartedText(path: string, draft: HeldDraft): void {
+  addHeld(path, draft);
+  log.warn('notes', 'the text of a note left behind was not saved, it is held', { path, stillThere: draft.stillThere === true });
+}
+
+/**
+ * Keep `text` beside its note as "Name (restored).md", or the next free name; the path it has, or
+ * null when all are taken. A name that already holds this text is it: an earlier create landed and
+ * only its answer was lost. `send` makes each call (the default: once).
+ */
+export async function keepBeside(path: string, text: string, send: <T>(call: () => Promise<T>) => Promise<T> = (call) => call()): Promise<string | null> {
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    const to = restoredPathFor(path, attempt);
+    if (await send(() => createOnce(to, text))) return to;
+    if (withoutNoteId((await send(() => fetchNoteContent(to))).content) === withoutNoteId(text)) return to;
+  }
+  return null;
 }
 
 export interface NoteGoneActions {
@@ -151,7 +201,7 @@ export function useNoteGone(notePath: string | null, deps: NoteGoneDeps) {
 
   /** A save answered 410: hold the text and show the banner. */
   const holdDeleted = useLeanCallback((path: string, md: string, base: string | null, hash: string | null) => {
-    setHeld(path, { md, base, hash });
+    addHeld(path, { md, base, hash });
     log.warn('notes', 'note deleted while open, its text is held', { path });
     showPending({ kind: 'deleted', path });
   }, []);
@@ -160,7 +210,7 @@ export function useNoteGone(notePath: string | null, deps: NoteGoneDeps) {
   const keepIfHeld = useLeanCallback((path: string | null, md: string | null): boolean => {
     if (!path || !isHeld(path)) return false;
     const held = heldDrafts.get(path);
-    if (md != null) setHeld(path, { md, base: held?.base ?? null, hash: held?.hash ?? null });
+    if (md != null) setHeld(path, { base: null, hash: null, ...held, md });
     return true;
   }, []);
 
@@ -169,10 +219,9 @@ export function useNoteGone(notePath: string | null, deps: NoteGoneDeps) {
    * that was already out when they left (`inFlight`) sent the oldest bytes of that visit, so it
    * never replaces text a later flush of the same visit kept.
    */
-  const keepDeparted = useLeanCallback((path: string, md: string, base: string | null, hash: string | null, inFlight = false) => {
+  const keepDeparted = useLeanCallback((path: string, md: string, base: string | null, hash: string | null, inFlight = false, stillThere = false) => {
     if (inFlight && heldDrafts.has(path)) return;
-    setHeld(path, { md, base, hash });
-    log.warn('notes', 'note deleted while its text was being written, the text is held', { path });
+    holdDepartedText(path, { md, base, hash, ...(stillThere ? { stillThere } : {}) });
   }, []);
 
   /** Opening a note: its held text, shown with the banner again, instead of a read. */
@@ -180,7 +229,7 @@ export function useNoteGone(notePath: string | null, deps: NoteGoneDeps) {
     const draft = heldDrafts.get(path);
     if (!draft) return false;
     deps.showHeld(path, draft);
-    showPending({ kind: 'deleted', path });
+    showPending({ kind: 'deleted', path, stillThere: draft.stillThere });
     return true;
   }, []);
 
@@ -232,22 +281,20 @@ export function useNoteGone(notePath: string | null, deps: NoteGoneDeps) {
         actions.saveNow();
         return;
       }
-      for (let attempt = 1; attempt <= 5; attempt++) {
-        const to = restoredPathFor(path, attempt);
-        if (await createOnce(to, md)) {
-          dropHeld(path);
-          log.info('notes', 'held text saved beside the note made meanwhile', { path, to });
-          actions.onSavedAs?.(path, to);
-          return;
-        }
+      const to = await keepBeside(path, md);
+      if (to) {
+        dropHeld(path);
+        log.info('notes', 'held text saved beside the note made meanwhile', { path, to });
+        actions.onSavedAs?.(path, to);
+        return;
       }
       log.warn('notes', 'Could not save the held text: every restored name is taken', { path });
-      if (currentPathRef.current === path) showPending({ kind: 'deleted', path, message: `${restoredPathFor(path, 1).split('/').pop()} and the next names are taken.` });
+      if (currentPathRef.current === path) showPending({ kind: 'deleted', path, stillThere: heldDrafts.get(path)?.stillThere, message: `${restoredPathFor(path, 1).split('/').pop()} and the next names are taken.` });
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err);
       log.warn('notes', 'Could not save the held text', { path, error: why });
       // The banner says why, so the button is not a press that does nothing.
-      if (currentPathRef.current === path) showPending({ kind: 'deleted', path, message: why || 'The server did not answer.' });
+      if (currentPathRef.current === path) showPending({ kind: 'deleted', path, stillThere: heldDrafts.get(path)?.stillThere, message: why || 'The server did not answer.' });
     }
   }, []);
 

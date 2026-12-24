@@ -17,6 +17,7 @@ import { fetchGlobalNotes, saveGlobalNotes } from '@/api/notes';
 // Raw-flush cold-start IO — same shape as PopoutGlobalNotes: the raw view's
 // fallback save goes through the legacy global endpoint, frontmatter-preserving.
 const GLOBAL_RAW_IO: RawFlushIO = {
+  notePath: 'global-notes.md',
   read: async () => {
     const { content, contentHash } = await fetchGlobalNotes();
     return { content, contentHash };

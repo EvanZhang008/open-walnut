@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { isPhoneLayout, usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { fullTime, lineStart, pointInTime, timeAgo } from '@/utils/time';
 import type { Editor } from '@tiptap/core';
@@ -9,7 +9,7 @@ import { RawMarkdownView } from './RawMarkdownView';
 import { notesListCorpus, useNotesListCorpus, useNoteTagsCorpus } from '@/stores/notes-corpus-store';
 import type { NoteListItem, TagCount } from '@/api/notes-v2';
 import type { PendingExternalChange } from '@/hooks/useNoteContent';
-import { splitFrontmatter, joinFrontmatter } from './frontmatter';
+import { flushRawNote } from './raw-note-flush';
 import { normalizeForEditor } from './notes-content-preprocess';
 import {
   rememberScrollFraction,
@@ -72,6 +72,8 @@ function readEditorWidth(): EditorWidth {
  * with `splitFrontmatter: false`.
  */
 export interface RawFlushIO {
+  /** The vault note `path` stands for, when `path` is another name for it. */
+  notePath?: string;
   read: (id: string) => Promise<{ content: string; contentHash?: string }>;
   save: (id: string, content: string, contentHash?: string) => Promise<unknown>;
   /** When true, preserve the on-disk frontmatter block across the fallback save. */
@@ -81,7 +83,8 @@ export interface RawFlushIO {
 export interface MarkdownEditorPanelProps {
   /** Body markdown (frontmatter already stripped by the caller's hook). Null = loading/failed. */
   content: string | null;
-  onEditorUpdate: (editor: Editor) => void;
+  /** `of`: the doc the change belongs to, for raw text flushed into its editor (as it is left, too). */
+  onEditorUpdate: (editor: Editor, of?: string) => void;
   saveStatus: 'saved' | 'saving' | 'error' | 'idle';
   updatedAt?: string | null;
 
@@ -305,7 +308,13 @@ export function MarkdownEditorPanel({
   const rawModeRef = useRef(rawMode);
   rawModeRef.current = rawMode;
 
+  /** The doc whose raw text flushRaw is putting in its editor right now. */
+  const flushingRef = useRef<string | null>(null);
+
   const handleEditorUpdate = useCallback((editor: Editor) => {
+    const of = flushingRef.current;
+    // The last text of a doc being left: its editor never becomes the next doc's.
+    if (of != null && of !== keyRef.current) { onEditorUpdate(editor, of); return; }
     editorRef.current = editor;
     editorKeyRef.current = keyRef.current;
     // Raw view open with no local raw edits → mirror editor-side changes into
@@ -316,7 +325,7 @@ export function MarkdownEditorPanel({
       setRawText(md);
       rawTextRef.current = md;
     }
-    onEditorUpdate(editor);
+    onEditorUpdate(editor, of ?? undefined);
   }, [onEditorUpdate]);
 
   const hasContent = content !== null;
@@ -360,25 +369,14 @@ export function MarkdownEditorPanel({
       // ESCAPED (`- \[ \]`), corrupting those lines.
       const currentMd = editor.storage.markdown.getMarkdown();
       if (currentMd !== body) {
-        editor.commands.setContent(normalizeForEditor(body), { emitUpdate: true });
+        flushingRef.current = path;
+        try { editor.commands.setContent(normalizeForEditor(body), { emitUpdate: true }); } finally { flushingRef.current = null; }
       }
       return;
     }
 
     // Cold-start fallback: no editor instance yet. Save through the injected IO.
-    if (!rawFlushIO) return;
-    try {
-      if (rawFlushIO.splitFrontmatter) {
-        const { content: onDisk, contentHash } = await rawFlushIO.read(path);
-        const { frontmatter } = splitFrontmatter(onDisk);
-        await rawFlushIO.save(path, joinFrontmatter(frontmatter, body), contentHash);
-      } else {
-        await rawFlushIO.save(path, body);
-      }
-    } catch {
-      // Last resort: save the body as-is rather than drop the edit.
-      try { await rawFlushIO.save(path, body); } catch { /* surfaced via save status next edit */ }
-    }
+    if (rawFlushIO) await flushRawNote(rawFlushIO, path, body);
   }, [rawFlushIO]);
 
   // Seed / re-seed the raw buffer when entering raw mode or the body changes while
@@ -405,8 +403,6 @@ export function MarkdownEditorPanel({
     rawDirtyRef.current = false;
   }, [rawMode, content, key]);
 
-  // Switching doc: flush previous doc's raw buffer (to the OLD key) before reset.
-  const prevPathRef = useRef<string | null>(key);
   // The same doc under a new key (renamed in place: `remountKey` held still): its
   // editor and raw buffer now belong to the new key, and nothing is flushed to the
   // old one, a path that no longer exists. Set during render so the effects below,
@@ -417,23 +413,19 @@ export function MarkdownEditorPanel({
     if (remountKey != null && prev.remountKey === remountKey) {
       if (editorKeyRef.current === prev.key) editorKeyRef.current = key;
       if (rawPathRef.current === prev.key) rawPathRef.current = key;
-      prevPathRef.current = key;
     }
     docKeysRef.current = { key, remountKey };
   } else if (docKeysRef.current.remountKey !== remountKey) {
     docKeysRef.current = { key, remountKey };
   }
-  useEffect(() => {
-    const prev = prevPathRef.current;
-    if (prev !== key) {
-      if (rawDirtyRef.current) void flushRaw(prev);
-      prevPathRef.current = key;
-      rawPathRef.current = key;
-    }
+  // Leaving the doc, for another one or by closing: its raw text goes into its own editor first, and
+  // so out the way rendered typing does (its hash, a merge). Layout effects, because the passive ones
+  // of the same commit seed the buffer with the next doc's text (above), send what the caller's hook
+  // holds of this one, and destroy the editor.
+  useLayoutEffect(() => {
+    if (rawDirtyRef.current && rawPathRef.current !== key) void flushRaw(rawPathRef.current);
   }, [key, flushRaw]);
-
-  // Flush any pending raw edit on unmount.
-  useEffect(() => {
+  useLayoutEffect(() => {
     return () => { if (rawDirtyRef.current) void flushRaw(rawPathRef.current); };
   }, [flushRaw]);
 
@@ -446,7 +438,11 @@ export function MarkdownEditorPanel({
     // The buffer's owner when the timer fires: a doc renamed in place meanwhile has
     // moved it to its new key (above), and the old key's path no longer exists.
     rawSaveTimerRef.current = setTimeout(() => { void flushRaw(rawPathRef.current); }, RAW_SAVE_DEBOUNCE_MS);
-  }, [key, flushRaw]);
+    // Unsaved from the first key, not from the flush: a change from elsewhere meanwhile waits, as in the
+    // rendered view, instead of being loaded under this text and then written over by it.
+    const editor = editorRef.current;
+    if (editor && !editor.isDestroyed && editorKeyRef.current === key) onEditorUpdate(editor);
+  }, [key, flushRaw, onEditorUpdate]);
 
   // Toggled while the caret was in the note: it lands in the view that shows
   // next, never on the page body (the raw view's editor is removed under it).
@@ -709,6 +705,7 @@ function CodeIcon() {
 
 /** What the page's unsaved-work check (utils/unsaved-work.ts) says of a deleted note's text. */
 const DELETED_UNSAVED = "A deleted note's text, not saved";
+const HELD_UNSAVED = "A note's last edit, not saved";
 
 /**
  * Non-destructive reload affordance for a deferred external/AI write (§6.2). Exported for its test
@@ -723,7 +720,7 @@ export function ReloadBanner({
   onApply?: () => void;
   onDismiss?: () => void;
 }) {
-  const { kind, message } = pending;
+  const { kind, message, stillThere } = pending;
   // The banner's ×, for this change only (each change is a new `pending`): the text stays in the
   // editor, nothing is loaded or saved, and a save still goes with the hash it was read at, so the
   // server refuses one over a newer version (409): useNoteContent merges the two or shows a new
@@ -734,9 +731,9 @@ export function ReloadBanner({
   if (closedFor === pending) {
     if (!decides) return null;
     return (
-      <div className="notes-fold" {...(kind === 'deleted' ? { 'data-walnut-unsaved': DELETED_UNSAVED } : {})}>
+      <div className="notes-fold" data-walnut-unsaved={stillThere || kind === 'conflict' ? HELD_UNSAVED : DELETED_UNSAVED}>
         <AskFoldLine testId="notes-reload-banner-folded" showTestId="notes-reload-banner-show" lead="Not saved"
-          words={<span className={FOLD_WORDS}>{kind === 'deleted' ? 'this note was deleted or moved' : 'this note was changed elsewhere'}</span>}
+          words={<span className={FOLD_WORDS}>{stillThere ? 'your last edit of this note' : kind === 'deleted' ? 'this note was deleted or moved' : 'this note was changed elsewhere'}</span>}
           onShow={() => setClosedFor(null)} />
       </div>
     );
@@ -761,13 +758,13 @@ export function ReloadBanner({
     // Deleted since it was read: the save was refused rather than recreating it; the text stays.
     // Unsaved work for the page (utils/unsaved-work.ts): a deploy's reload waits for it.
     return (
-      <div className="notes-reload-banner conflict" role="status" data-testid="notes-deleted-banner" data-walnut-unsaved={DELETED_UNSAVED}>
+      <div className="notes-reload-banner conflict" role="status" data-testid="notes-deleted-banner" data-walnut-unsaved={stillThere ? HELD_UNSAVED : DELETED_UNSAVED}>
         <span className="notes-reload-banner-text">
-          {message ? `Could not save it as a new note: ${message} ` : 'This note was deleted or moved. '}
+          {message ? `Could not save it${stillThere ? '' : ' as a new note'}: ${message} ` : stillThere ? 'Your last edit of this note was not saved. ' : 'This note was deleted or moved. '}
           Your text stays here, unsaved.
         </span>
         <div className="notes-reload-banner-actions">
-          <button className="btn btn-sm btn-primary" onClick={onApply}>{message ? 'Try again' : 'Save as a new note'}</button>
+          <button className="btn btn-sm btn-primary" onClick={onApply}>{message || stillThere ? 'Try again' : 'Save as a new note'}</button>
           {close}
         </div>
       </div>
@@ -775,7 +772,7 @@ export function ReloadBanner({
   }
   const conflict = kind === 'conflict';
   return (
-    <div className={`notes-reload-banner ${conflict ? 'conflict' : ''}`} role="status">
+    <div className={`notes-reload-banner ${conflict ? 'conflict' : ''}`} role="status" data-walnut-unsaved={conflict ? HELD_UNSAVED : undefined}>
       <span className="notes-reload-banner-text">
         {conflict
           ? 'This note was changed elsewhere while you were typing. Your last unsaved edit may be lost — load the latest version?'

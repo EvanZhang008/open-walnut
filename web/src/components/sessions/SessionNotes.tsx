@@ -1,6 +1,8 @@
 import { useRef, useEffect, useCallback, useMemo } from 'react';
 import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { updateSession } from '@/api/sessions';
+import { keepSaving, unsavedText } from '@/api/keep-saving';
+import { WriteSuperseded } from '@/api/write-retry';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { MicButton } from '../common/MicButton';
 import { LinkifiedText } from '../common/LinkifiedText';
@@ -21,18 +23,21 @@ export function tidyNote(value: string): string {
   return value.replace(/^(?:[ \t]*\r?\n)+/, '').replace(/\s+$/, '');
 }
 
+const saveKey = (sessionId: string) => `session-note:${sessionId}`;
+
 export interface SessionNoteState {
   note: string;
   hasNote: boolean;
-  saveStatus: 'idle' | 'saving' | 'saved';
+  saveStatus: 'idle' | 'saving' | 'saved' | 'error';
   handleChange: (value: string) => void;
   /** Save now, tidied (the editor closed). */
   finish: () => void;
 }
 
 export function useSessionNote(sessionId: string, initialNote?: string, onNoteChanged?: () => void): SessionNoteState {
-  const [note, setNote] = useSetOnChange(initialNote ?? '');
-  const [saveStatus, setSaveStatus] = useSetOnChange<'idle' | 'saving' | 'saved'>('idle');
+  // A note still on its way to the server (closed during a restart) shows again, not the older one.
+  const [note, setNote] = useSetOnChange(unsavedText(saveKey(sessionId)) ?? initialNote ?? '');
+  const [saveStatus, setSaveStatus] = useSetOnChange<SessionNoteState['saveStatus']>('idle');
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const savedIndicatorRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const lastSavedRef = useRef(initialNote ?? '');
@@ -54,7 +59,7 @@ export function useSessionNote(sessionId: string, initialNote?: string, onNoteCh
     }
     sessionRef.current = sessionId;
     sentRef.current = new Set();
-    setNote(next);
+    setNote(unsavedText(saveKey(sessionId)) ?? next);
     lastSavedRef.current = next;
     setSaveStatus('idle');
   }, [sessionId, initialNote]);
@@ -65,15 +70,18 @@ export function useSessionNote(sessionId: string, initialNote?: string, onNoteCh
     sentRef.current.add(value);
     setSaveStatus('saving');
     try {
-      await updateSession(sessionId, { human_note: value });
+      await keepSaving(saveKey(sessionId), value, 'a session note', () => updateSession(sessionId, { human_note: value }));
+      // The answer can come long after (a restart): the panel may show another session by then.
+      if (sessionRef.current !== sessionId) return;
       lastSavedRef.current = value;
       setSaveStatus('saved');
       clearTimeout(savedIndicatorRef.current);
       savedIndicatorRef.current = setTimeout(() => setSaveStatus('idle'), 2000);
       onNoteChanged?.();
-    } catch {
+    } catch (err) {
+      if (err instanceof WriteSuperseded || sessionRef.current !== sessionId) return;
       sentRef.current.delete(value);
-      setSaveStatus('idle');
+      setSaveStatus('error');
     } finally {
       if (sendingRef.current === value) sendingRef.current = null;
     }
@@ -94,10 +102,15 @@ export function useSessionNote(sessionId: string, initialNote?: string, onNoteCh
     void saveNote(tidy);
   }, [saveNote]);
 
-  // Clear pending timers on unmount
+  /** The panel closed inside the autosave's delay: what was typed is saved now. */
+  const flush = useLeanCallback(() => {
+    if (noteRef.current !== lastSavedRef.current) void saveNote(noteRef.current);
+  }, []);
+
   useEffect(() => {
     return () => {
       clearTimeout(debounceRef.current);
+      flush();
       clearTimeout(savedIndicatorRef.current);
     };
   }, []);
@@ -190,7 +203,9 @@ export function SessionNotesBar({ noteState, expanded, onToggleExpanded, onColla
     ? <span className="session-notes-status">Saving…</span>
     : saveStatus === 'saved'
       ? <span className="session-notes-status session-notes-status-saved">Saved</span>
-      : null;
+      : saveStatus === 'error'
+        ? <span className="session-notes-status" role="alert">Not saved</span>
+        : null;
 
   return (
     <div

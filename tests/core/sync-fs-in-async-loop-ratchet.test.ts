@@ -240,7 +240,7 @@ describe('the sweeps over many files and a start\'s marker make no sync fs call'
           return orig.apply(this, a)
         } as never)
       }
-      const r = await refreshStaticMirror({ staticDir, mirrorDir })
+      const r = await refreshStaticMirror({ staticDir, mirrorDir, maxGenerations: 6 })
       vi.restoreAllMocks()
       expect(r.copied).toBe(true)
       expect(r.evicted).toBe(2)

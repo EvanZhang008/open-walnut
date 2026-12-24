@@ -1,6 +1,12 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { Editor } from '@tiptap/core';
 import { markdownKeepingSource } from '@/components/notes/editor-keep-source';
+import { keepSaving, unsavedText } from '@/api/keep-saving';
+import { WriteSuperseded } from '@/api/write-retry';
+import { log } from '@/utils/log';
+
+/** The field's saves share one key: a newer text takes the place of an older one still being tried. */
+const saveKey = (key: string | null) => (key === null ? null : `field:${key}`);
 
 /**
  * useFieldContent — a save/load adapter that lets ANY flat markdown field (a task
@@ -41,7 +47,8 @@ export function useFieldContent(
   saveStatus: 'saved' | 'saving' | 'error' | 'idle';
   onEditorUpdate: (editor: Editor) => void;
 } {
-  const [content, setContent] = useState<string | null>(key ? initial : null);
+  // A text of this field still on its way to the server (it was closed during a restart) shows again.
+  const [content, setContent] = useState<string | null>(key ? unsavedText(saveKey(key)) ?? initial : null);
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'error' | 'idle'>('idle');
   const dirtyRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -62,27 +69,35 @@ export function useFieldContent(
     dirtyRef.current = false;
     savedRef.current = initial;
     hashRef.current = opts.contentHash ?? undefined;
-    setContent(key ? initial : null);
+    setContent(key ? unsavedText(saveKey(key)) ?? initial : null);
     setSaveStatus('idle');
   }, [key, initial, opts.contentHash]);
 
   const onEditorUpdate = useCallback((editor: Editor) => {
+    const editedKey = keyRef.current;
+    if (editedKey === null) return;
     editorRef.current = editor;
     dirtyRef.current = true;
     setSaveStatus('saving');
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
+      timerRef.current = null;
       const ed = editorRef.current;
       if (!ed || ed.isDestroyed) { setSaveStatus('idle'); return; }
       let md: string;
       try { md = markdownKeepingSource(ed, savedRef.current); } catch { setSaveStatus('idle'); return; }
       if (md === savedRef.current) { dirtyRef.current = false; setSaveStatus('saved'); return; }
-      save(md, hashRef.current)
+      const hash = hashRef.current;
+      keepSaving(saveKey(editedKey)!, md, 'a text field', () => save(md, hash))
         .then((res) => {
+          // The answer can come long after (a restart): the editor may show another field by then.
+          if (keyRef.current !== editedKey) return;
           savedRef.current = md;
-          dirtyRef.current = false;
           const next = (res as { contentHash?: string } | undefined)?.contentHash;
           if (next) hashRef.current = next;
+          // Typed on meanwhile: still unsaved, and its own save is due.
+          if (timerRef.current) return;
+          dirtyRef.current = false;
           setSaveStatus('saved');
           // Adopt what we just wrote as the content STATE, even though the editor
           // already shows it. The shared editor skips ONE incoming `content` change
@@ -93,6 +108,7 @@ export function useFieldContent(
           setContent(md);
         })
         .catch((err) => {
+          if (err instanceof WriteSuperseded || keyRef.current !== editedKey) return;
           setSaveStatus('error');
           // 409: the bytes on disk are not the bytes we edited. Same frozen
           // policy as vault notes — the OTHER writer wins, and what is lost is at
@@ -112,11 +128,18 @@ export function useFieldContent(
   useEffect(() => {
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
+      timerRef.current = null;
       const ed = editorRef.current;
-      if (dirtyRef.current && ed && !ed.isDestroyed) {
+      const editedKey = keyRef.current;
+      if (dirtyRef.current && editedKey !== null && ed && !ed.isDestroyed) {
         try {
           const md = markdownKeepingSource(ed, savedRef.current);
-          if (md !== savedRef.current) void save(md, hashRef.current).catch(() => {});
+          const hash = hashRef.current;
+          if (md !== savedRef.current) {
+            keepSaving(saveKey(editedKey)!, md, 'a text field', () => save(md, hash)).catch((err) => {
+              if (!(err instanceof WriteSuperseded)) log.warn('frontend', 'the last save of a field was refused', { key: editedKey, error: String(err) });
+            });
+          }
         } catch { /* editor gone */ }
       }
     };

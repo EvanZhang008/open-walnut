@@ -55,12 +55,17 @@ import { cloneOrCopyFile } from '../lib/clone-file.js'
 
 /** A build stays servable this long after it went live (subject to MIN_GENERATIONS). */
 export const RETENTION_MS = 72 * 60 * 60 * 1000
-/** Builds kept at most. */
-export const MAX_GENERATIONS = 6
+/**
+ * Builds kept at most. A build of Walnut is 38 MB, of which about 16 MB differ from the build
+ * before; files that do not are hard links (copyTree). So MAX_PREVIOUS_BYTES is reached first, at
+ * about 16 older builds: 4 hours of a restart every 15 minutes (2026-12-23), in which a window left
+ * on screen still finds its own build's files. Smaller changes keep more, up to this many.
+ */
+export const MAX_GENERATIONS = 32
 /** Builds kept regardless of age — the current one plus what it replaced. */
 export const MIN_GENERATIONS = 2
-/** Upper bound on every generation except the newest. */
-export const MAX_PREVIOUS_BYTES = 512 * 1024 * 1024
+/** Upper bound on every generation except the newest, a file two builds share counted once. */
+export const MAX_PREVIOUS_BYTES = 256 * 1024 * 1024
 
 /** Where the per-build copies live inside the mirror dir. */
 const GENS_DIR = 'gens'
@@ -220,7 +225,8 @@ async function refreshNow(opts: MirrorRefreshOptions): Promise<MirrorRefreshResu
       await fs.promises.mkdir(path.dirname(dest), { recursive: true })
       const staging = `${dest}.partial-${process.pid}-${++stagingSeq}`
       await fs.promises.rm(staging, { recursive: true, force: true })
-      await copyTree(staticDir, staging)
+      const before = (await listGenerations(mirrorDir, currentId, false))[0]
+      await copyTree(staticDir, staging, before?.dir)
       // Publish by rename, so neither this server's requests nor another
       // process ever see a partial tree under the real name.
       await fs.promises.rename(staging, dest)
@@ -281,13 +287,36 @@ async function isUsableGeneration(dir: string): Promise<boolean> {
  * shares the build's blocks where the file system can (APFS, btrfs, xfs: cloneOrCopyFile), so a new
  * generation writes no data there (2026-12-18: its 800 small files wrote 19 MB in the first minute of
  * each of the Mac's 25 starts a day); elsewhere it is an ordinary copy.
+ *
+ * A file the build in `before` also has is a hard link to that one: nothing writes into a
+ * generation, and deleting one leaves the other's file. A clone could not share it: each build writes its own copy, and only that one is cloned.
  */
-async function copyTree(from: string, to: string): Promise<void> {
+async function copyTree(from: string, to: string, before?: string): Promise<void> {
   const tree = await listTree(from)
   await fs.promises.mkdir(to, { recursive: true })
   for (const d of tree.dirs) await fs.promises.mkdir(path.join(to, d), { recursive: true })
-  await inPool(tree.files, (f) => cloneOrCopyFile(path.join(from, f), path.join(to, f)))
+  await inPool(tree.files, async (f) => {
+    if (before && await linkIfSame(path.join(before, f), path.join(from, f), path.join(to, f), path.dirname(f) === 'assets')) return
+    await cloneOrCopyFile(path.join(from, f), path.join(to, f))
+  })
   await inPool(tree.links, async (l) => fs.promises.symlink(await fs.promises.readlink(path.join(from, l)), path.join(to, l)))
+}
+
+/**
+ * `to` as a hard link of `kept`, when that holds what `from` holds; false when it does not (or cannot
+ * link). `hashed`: the name carries the hash of the content, so the size is check enough.
+ */
+async function linkIfSame(kept: string, from: string, to: string, hashed: boolean): Promise<boolean> {
+  try {
+    const [a, b] = await Promise.all([fs.promises.lstat(kept), fs.promises.stat(from)])
+    if (!a.isFile() || a.size !== b.size) return false
+    if (!hashed) {
+      const [was, is] = await Promise.all([fs.promises.readFile(kept), fs.promises.readFile(from)])
+      if (!was.equals(is)) return false
+    }
+    await fs.promises.link(kept, to)
+    return true
+  } catch { return false }
 }
 
 /**
@@ -340,19 +369,28 @@ async function listGenerations(mirrorDir: string, currentId: string | null, with
       landedAt = st.mtimeMs
     } catch { continue }
     if (!(await isUsableGeneration(dir))) continue
-    gens.push({ id, dir, landedAt, bytes: withBytes ? await dirBytes(dir) : 0 })
+    gens.push({ id, dir, landedAt, bytes: 0 })
   }
-  return gens.sort((a, b) => Number(b.id === currentId) - Number(a.id === currentId) || b.landedAt - a.landedAt)
+  gens.sort((a, b) => Number(b.id === currentId) - Number(a.id === currentId) || b.landedAt - a.landedAt)
+  // Newest first, each file once: what an older build adds to the disk, and so what evicting it frees.
+  const counted = new Set<string>()
+  if (withBytes) for (const g of gens) g.bytes = await dirBytes(g.dir, counted)
+  return gens
 }
 
-async function dirBytes(dir: string): Promise<number> {
+/** The bytes under `dir` of files not yet in `counted` (a hard link shares its file's number). */
+async function dirBytes(dir: string, counted: Set<string>): Promise<number> {
   let tree: Tree
   try { tree = await listTree(dir) } catch { return 0 }
   let total = 0
   await inPool([...tree.files, ...tree.links], async (f) => {
-    let size = 0
-    try { size = (await fs.promises.stat(path.join(dir, f))).size } catch { /* raced away */ }
-    total += size
+    try {
+      const st = await fs.promises.stat(path.join(dir, f))
+      const file = `${st.dev}:${st.ino}`
+      if (counted.has(file)) return
+      counted.add(file)
+      total += st.size
+    } catch { /* raced away */ }
   })
   return total
 }

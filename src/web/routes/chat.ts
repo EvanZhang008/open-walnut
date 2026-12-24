@@ -140,6 +140,8 @@ interface ChatPayload {
   agentId?: string
   /** Conversation ID — defaults to the agent's active conversation. */
   conversationId?: string
+  /** The sender's id for this message: named by `chat:accepted` once it is written down. */
+  sendId?: string
 }
 
 // ── Plan Mode prompt injection ──
@@ -614,7 +616,7 @@ export function registerChatRpc(): void {
   })
 
   registerMethod('chat', async (payload: unknown) => {
-    const { message, taskContext, images, imageRefs, source: payloadSource, mode, planModeFirst, planModeOff, agentId: payloadAgentId, conversationId: payloadConvId } = payload as ChatPayload
+    const { message, taskContext, images, imageRefs, source: payloadSource, mode, planModeFirst, planModeOff, agentId: payloadAgentId, conversationId: payloadConvId, sendId } = payload as ChatPayload
     const agentId = payloadAgentId ? validateAgentId(payloadAgentId) : 'general'
     // Resolve the conversation: explicit payload id wins, else the agent's active one.
     const conversationId = payloadConvId ? validateConversationId(payloadConvId) : await getActiveConversationId(agentId)
@@ -726,6 +728,8 @@ export function registerChatRpc(): void {
         agentId,
         conversationId,
       })
+      // This call answers only when the turn ends; the sender's box lets go of the words now.
+      if (typeof sendId === 'string' && sendId) broadcastEvent(EventNames.CHAT_ACCEPTED, { sendId, agentId, conversationId })
 
       // ── The turn runs in the conversation's lane session ──
       // AWAITED, and its stream is relayed onto this chat's own agent:* events:

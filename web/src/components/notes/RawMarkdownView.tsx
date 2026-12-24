@@ -19,7 +19,7 @@
  */
 
 import { useEffect, useRef } from 'react';
-import { EditorState, Transaction } from '@codemirror/state';
+import { Annotation, EditorState, Transaction } from '@codemirror/state';
 import { EditorView, lineNumbers, highlightActiveLine, keymap } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { syntaxHighlighting, defaultHighlightStyle } from '@codemirror/language';
@@ -72,6 +72,9 @@ const rawViewTheme = EditorView.theme({
   '.cm-cursor': { borderLeftColor: 'var(--fg)' },
 });
 
+/** Text put in by the parent (another note, a reload), not typed. */
+const fromParent = Annotation.define<true>();
+
 export function RawMarkdownView({ value, onChange }: RawMarkdownViewProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -102,7 +105,9 @@ export function RawMarkdownView({ value, onChange }: RawMarkdownViewProps) {
         // A drag selects, never moves text: this view auto-saves, so a stray drag rewrote the note.
         cmNoDragEdits(),
         EditorView.updateListener.of((u) => {
-          if (u.docChanged) onChangeRef.current(u.state.doc.toString());
+          // Only what the person changed: a text the parent put in, called an edit, was flushed back
+          // over the note loaded after it, with that note's own hash (2026-12-23).
+          if (u.docChanged && !u.transactions.some((tr) => tr.annotation(fromParent))) onChangeRef.current(u.state.doc.toString());
         }),
       ],
     });
@@ -130,7 +135,7 @@ export function RawMarkdownView({ value, onChange }: RawMarkdownViewProps) {
       selection: { anchor: head },
       // Not the reader's edit: the view mounts before the note's text arrives, and
       // an undoable load made one Ctrl+Z empty the note (and save it empty).
-      annotations: Transaction.addToHistory.of(false),
+      annotations: [Transaction.addToHistory.of(false), fromParent.of(true)],
     });
   }, [value]);
 

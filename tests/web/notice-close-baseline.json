@@ -141,6 +141,7 @@
   "web/src/components/sessions/SessionDiffView.tsx": 2,
   "web/src/components/sessions/SessionFileExplorer.tsx": 1,
   "web/src/components/sessions/SessionHostErrorBar.tsx": 1,
+  "web/src/components/sessions/SessionNotes.tsx": 1,
   "web/src/components/sessions/SessionPanel.tsx": 3,
   "web/src/components/sessions/SessionServerList.tsx": 2,
   "web/src/components/sessions/SessionSupervisionBar.tsx": 2,

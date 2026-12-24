@@ -72,12 +72,12 @@ beforeAll(() => {
   staticDir = path.join(tmp, 'stage', 'dist', 'web', 'static')
   mirrorDir = path.join(tmp, 'mirror')
   writeBuild(staticDir, 'NEWBUILD')
-  // Earlier generations, each landed an hour before the next (all within the retention window),
+  // Earlier generations, each landed an hour before the next, the oldest past the retention window,
   // their chunks hard links of the new build's: the same files and bytes on every walk and delete.
   for (let g = 0; g < EARLIER; g++) {
     const dir = path.join(mirrorDir, 'gens', `OLD${g}`)
     writeBuild(dir, `OLD${g}`, staticDir)
-    const t = new Date(Date.now() - (EARLIER - g) * 3_600_000)
+    const t = new Date(Date.now() - (g === 0 ? 100 : EARLIER - g) * 3_600_000)
     fs.utimesSync(dir, t, t)
   }
   process.env.WALNUT_WEB_STATIC_DIR = staticDir

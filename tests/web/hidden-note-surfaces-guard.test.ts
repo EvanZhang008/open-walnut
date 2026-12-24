@@ -31,6 +31,8 @@ const SHOWS_TEXT: Record<string, RegExp> = {
 const NO_TEXT: Record<string, string> = {
   'api/notes-v2.ts': 'the client itself',
   'stores/note-content-cache.ts': 'the page-memory cache: it holds, never shows',
+  'hooks/useNoteGone.ts': 'reads a restored copy to see whether it already holds the text: nothing is drawn',
+  'components/notes/departed-note-save.ts': 'saves text left behind, merged with the note as it is now: nothing is drawn',
   'components/notes/useLockNote.ts': 'reads the note again after a hide or a lock, for the open editor',
   'components/notes/vault-raw-io.ts': 'the raw view of an editor that is already shown',
 }
