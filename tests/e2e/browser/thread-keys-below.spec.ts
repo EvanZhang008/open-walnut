@@ -274,6 +274,18 @@ async function still(page: Page, card: Locator, name: string, width: Width): Pro
   await page.screenshot({ path: `${STILLS}/${name}-${width}.png`, clip: { x, y, width: Math.min(1280, view.width - x, b.width + 16), height: Math.max(1, Math.min(view.height, b.y + b.height + 8) - y) }, animations: 'disabled' })
 }
 
+/** The parts a card draws between its messages and its last row (its tasks, his words on their way, why a send did not go) that stand over the messages' end: one of them would hide the other. */
+const betweenFaults = (card: Locator) => card.evaluate((el) => {
+  const ground = el.querySelector(':scope > .ask-card > .ask-card-detail, :scope > .org-thread-boxes-ground')!
+  const boxes = ground.querySelectorAll('[data-testid="org-thread-entry"]'), end = boxes[boxes.length - 1]!.getBoundingClientRect().bottom
+  const out: string[] = []
+  for (let x = ground.nextElementSibling; x; x = x.nextElementSibling) {
+    const r = x.getBoundingClientRect()
+    if (r.height > 1 && getComputedStyle(x).visibility === 'visible' && getComputedStyle(x).position !== 'absolute' && r.top < end - 1) out.push(`${x.className} starts ${Math.round(end - r.top)} px over the last message's end`)
+  }
+  return out
+})
+
 /**
  * What is wrong with one message as it is drawn: its row of status and keys is not its last part, a key is
  * outside that row (its choices aside), a choice is not above it, or two parts of the row lie on each other.
@@ -974,7 +986,7 @@ for (const width of WIDTHS) {
     expect(read(msg(width, joins, 'short')), 'unread in the store').toBeUndefined()
     expect(read(msg(width, on, 'short')), 'and what stood there is read').toBeDefined()
     await expect(card.getByText(words, { exact: true }).filter({ visible: true }), 'his answer is on the card, once').toHaveCount(1)
-    expect(await card.getByText(words, { exact: true }).filter({ visible: true }).evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + 5, r.y + r.height / 2)) }), 'and nothing lies over it').toBe(true)
+    expect(await betweenFaults(card), 'and no message lies over what stands under it').toEqual([])
     await still(page, card, `came-as-he-decided-${where}`, width)
     // The decision's box alone is greyed: the card's own field takes his next words.
     await cardField(card).click()
