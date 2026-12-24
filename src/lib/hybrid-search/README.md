@@ -82,7 +82,7 @@ index.close();
 | `embed-elsewhere.ts` | another machine embeds for this one: the injected interface, the vector space, the query side |
 | `vector-reads.ts` | rescore and recall reads on a thread with no model, for vectors made elsewhere |
 | `stored-passages.ts` | stored passages with their vectors, to compare another machine's vectors with |
-| `doc-matrix.ts` | the recall KNN over every doc's first vector (embed worker and vector worker) |
+| `doc-matrix.ts` | the recall KNN over every doc's first vector (embed worker and vector worker); an old matrix answers while the next is read in slices |
 | `embed-worker.ts` | child-process query/passage embedding (ONNX, int8), recall KNN, the rescore's vector read |
 | `doc-vec-cosine.ts` | `cosineInt8` and the rescore's max-cosine-per-doc read (worker and in-thread) |
 | `chunk.ts` | passage extraction (head passage / paragraph chunks) |

@@ -153,10 +153,11 @@ export interface EmbedderConfig {
   /** Release the query worker (a full model copy) after this long without a
    *  query; the next query reloads it. Default 10 min; 0 keeps it resident. */
   queryIdleMs?: number;
-  /** Start the worker processes through a launcher that execs node (for
+  /** Start the passage worker through a launcher that execs node (for
    *  example a scheduling clamp): fork runs `execPath [...execArgv, worker]`,
-   *  so execArgv must end with the node binary. Omitted: plain node. */
-  workerLauncher?: WorkerLauncher;
+   *  so execArgv must end with the node binary. Omitted: plain node. The query
+   *  worker never takes it: a search waits for its answer. */
+  passageLauncher?: WorkerLauncher;
   /** Where the worker imports @huggingface/transformers from, asked at every
    *  worker start: a URL (a downloaded copy), undefined (the bare package), or
    *  null (not on this machine yet: no worker starts, nothing counts as a

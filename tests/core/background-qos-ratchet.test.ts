@@ -4,12 +4,12 @@
  * server to Interactive and asked for it. When it did, every child below would
  * otherwise inherit priority 31 and compete with the server it was meant to
  * leave room for: the local daemon (and every agent session under it), the
- * embedding model workers, the git backups and gc, the history compaction, and
+ * worker that embeds stored text, the git backups and gc, the history compaction, and
  * the model adapter's `claude -p` turns for helpers nobody waits on
  * (`purpose: 'background'`, tests/model/model-call-purpose.test.ts).
  *
  * Left in the server's band on purpose (user-facing or too short to matter):
- * the terminal PTY, voice input, the editor server, the files and git routes,
+ * the search's query embedding worker (a search waits for it), the terminal PTY, voice input, the editor server, the files and git routes,
  * model calls a person waits on, the Personal AI's own CLI turns and subagents
  * (the user waits on those), the
  * warm search-agent CLI (micro-claude-warm.ts, same reason), the
@@ -35,7 +35,7 @@ const SITES: Array<{ file: string; what: string; pattern: RegExp; count?: number
   { file: 'src/integrations/git-sync.ts', what: 'git backups through a shell (gc, repack, push)', pattern: /withUtilityQosClamp\('\/bin\/sh', \['-c', command\]\)/g },
   { file: 'src/integrations/git-sync.ts', what: 'git backups by argv', pattern: /withUtilityQosClamp\('git', args, /g },
   { file: 'src/web/server.ts', what: 'the history compaction worker', pattern: /fork\(workerPath, \[\], \{ stdio: 'ignore', \.\.\.utilityQosForkExec\(process\.execArgv\) \}\)/g },
-  { file: 'src/core/search/wiring.ts', what: 'the embedding model workers', pattern: /workerLauncher: \{ execPath: launch\.execPath, execArgv: launch\.execArgv \}/g },
+  { file: 'src/core/search/wiring.ts', what: 'the worker that embeds stored text', pattern: /passageLauncher: \{ execPath: launch\.execPath, execArgv: launch\.execArgv \}/g },
   { file: 'src/model/providers/adapter-claude-cli.ts', what: 'background model turns', pattern: /purpose === 'background'\n\s+\? withUtilityQosClamp\(command, args, /g },
 ]
 

@@ -76,8 +76,13 @@ export function answerSearchOp<O extends SearchOp>(db: SearchDb, req: O): Search
       return (req.firstOnlyUntil !== undefined
         ? readRecallCosinesNow(db, req.vec, req.ids, req.firstOnlyUntil)
         : { best: readMaxCosines(db, req.vec, req.ids), partial: false }) as SearchOpAnswer<O>;
-    case 'recall':
-      return matrixOf(db, req.vec.length).topK(db, req.vec, req.k) as SearchOpAnswer<O>;
+    case 'recall': {
+      const matrix = matrixOf(db, req.vec.length);
+      const held = matrix.nearest(req.vec, req.k);
+      if (held) return held as SearchOpAnswer<O>; // however old: serveSearchWorker reads it again after the answer
+      matrix.readNow(db);
+      return matrix.nearest(req.vec, req.k) as SearchOpAnswer<O>;
+    }
   }
 }
 
@@ -196,6 +201,13 @@ export function serveSearchWorker(port: SearchWorkerPort, file: string, drop?: S
     // A read transaction that would not end: every later BEGIN would fail, so the thread ends, and
     // the reader starts another for the next read.
     if (!ended) throw new Error('the search worker could not end its read transaction');
+    // The recall answered from the matrix it held; an old one is read again now, a slice between two
+    // requests, so neither that recall nor the rescore after it waits for the whole read.
+    if (m.req.op === 'recall') {
+      const matrix = matrixOf(db, m.req.vec.length);
+      // `conn`: `db` checks the drop flag of the request being answered, and this read is of none.
+      if (matrix.due()) matrix.refresh(conn, () => new Promise((resolve) => { setImmediate(resolve); })).catch(() => { /* the next recall tries again */ });
+    }
   });
   port.postMessage({ ready: true } satisfies SearchWorkerReply);
 }

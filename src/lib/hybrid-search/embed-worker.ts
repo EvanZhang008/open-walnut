@@ -10,8 +10,10 @@
  *
  * Config arrives as JSON in the EMBED_WORKER_CONFIG_ENV variable.
  * Protocol (host side: embedder.ts):
- *   in  : { id, texts: string[], recallK? }  texts arrive prefixed + truncated
- *   out : { id, buf: ArrayBuffer, dims, recall? }  Int8Array rows, one per text
+ *   in  : { id, texts: string[], recallK?, recallBy? }  texts arrive prefixed + truncated;
+ *         recallBy (epoch ms): how long the answer may wait for a read of the recall's matrix
+ *   out : { id, buf: ArrayBuffer, dims, recall?, recallMissing? }  Int8Array rows, one per text;
+ *         recallMissing: the matrix was not read by then (the next recall finds it)
  *         { id, error: string }
  *   in  : { id, rescore: { vec: ArrayBuffer, ids: number[] } }  the semantic
  *         rescore (query lane): vec is the query's Int8 vector, ids the pool's docs
@@ -34,7 +36,7 @@
  * over every doc's LEVEL-0 vector (12k docs ≈ 12MB, ~10-20ms) and attach the
  * top-K docIds. Runs HERE because the scan is sync CPU the host event loop
  * must never pay; the worker reads the index through its own READONLY
- * connection and caches the matrix briefly (a recall lane tolerates staleness).
+ * connection, and a search never waits for the matrix to be read again (doc-matrix.ts).
  *
  * Semantic rescore (rescore job): the pool's vectors are read HERE for the same
  * reason. On a big index every doc_vec row spills to an overflow page, so the
@@ -47,7 +49,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import Database, { type Database as SqliteDb } from '../sqlite.js';
-import { createDocMatrix } from './doc-matrix.js';
+import { createDocMatrix, matrixWaitMs } from './doc-matrix.js';
 import { readMaxCosines, readRecallCosines } from './doc-vec-cosine.js';
 
 const requireModule = createRequire(import.meta.url);
@@ -74,6 +76,7 @@ interface Job {
   id: number;
   texts: string[];
   recallK?: number;
+  recallBy?: number;
 }
 
 // Twin of EMBED_WORKER_CONFIG_ENV in embedder.ts (this entry imports nothing
@@ -264,6 +267,7 @@ function indexDb(dbPath = config.dbPath): SqliteDb | null {
   let conn = indexConns.get(dbPath);
   if (conn && (conn.dev !== st.dev || conn.ino !== st.ino)) {
     dropIndexDb(dbPath);
+    if (dbPath === config.dbPath) matrix.forget();
     conn = undefined;
   }
   if (!conn) {
@@ -314,15 +318,38 @@ function rescore(job: RescoreJob): object {
   }
 }
 
-/** The nearest docs of this worker's own index. Recall is an enhancement: no index, or a failed read, is no recall. */
-function recallTopK(queryVec: Int8Array, k: number): Array<{ docId: number; cos: number }> {
+/** Start reading the recall's matrix when it is due, beside the inference. Resolves false when it could not be read. */
+function matrixUpToDate(): Promise<boolean> {
   try {
+    if (!config.dbPath) return Promise.resolve(false);
     const db = indexDb();
-    return db ? matrix.topK(db, queryVec, k) : [];
+    if (!db) return Promise.resolve(false);
+    if (!matrix.due()) return Promise.resolve(true);
+    return matrix.refresh(db, async () => {
+      await yieldToMessages();
+      if (stopping) throw new Error('embed worker stopping');
+    }).then(() => true, () => {
+      // Only the connection this read used: the index may be another file, on another one, by now.
+      if (config.dbPath && indexConns.get(config.dbPath)?.db === db) dropIndexDb();
+      return false;
+    });
   } catch {
     dropIndexDb();
-    return [];
+    return Promise.resolve(false);
   }
+}
+
+/** The nearest docs of this worker's own index; null when its matrix is not read yet.
+ *  Recall is an enhancement: no index, or a failed read, is no recall. */
+async function recallTopK(queryVec: Int8Array, k: number, upToDate: Promise<boolean>, by: number): Promise<Array<{ docId: number; cos: number }> | null> {
+  const waitMs = matrixWaitMs(matrix.ready(), by, Date.now());
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const read = await Promise.race([
+    upToDate,
+    new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), waitMs); }),
+  ]);
+  clearTimeout(timer);
+  return matrix.nearest(queryVec, k) ?? (read === false ? [] : null);
 }
 
 /**
@@ -407,6 +434,7 @@ process.on('message', (msg: Job | Probe | RescoreJob | { stop: true }) => {
   activeJobs++;
   void (async () => {
     try {
+      const upToDate = job.recallK ? matrixUpToDate() : null;
       // A model that does not load (a failed download, a bad file) is said apart from a text
       // that fails to embed: the host ends this worker and waits before it loads again.
       const extractor = await loadExtractor().catch((err: unknown) => {
@@ -418,10 +446,10 @@ process.on('message', (msg: Job | Probe | RescoreJob | { stop: true }) => {
       for (let row = 0; row < job.texts.length; row++) {
         out.set(quantize(result.data.subarray(row * dims, (row + 1) * dims) as Float32Array), row * dims);
       }
-      const recall = job.recallK
-        ? recallTopK(out.subarray(0, dims), job.recallK)
+      const recall = job.recallK && upToDate
+        ? await recallTopK(out.subarray(0, dims), job.recallK, upToDate, job.recallBy ?? Infinity)
         : undefined;
-      reply({ id: job.id, buf: out.buffer, dims, recall });
+      reply({ id: job.id, buf: out.buffer, dims, ...(recall === null ? { recall: [], recallMissing: true } : { recall }) });
     } catch (err) {
       reply({
         id: job.id,

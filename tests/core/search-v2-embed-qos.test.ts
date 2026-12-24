@@ -1,14 +1,16 @@
 /**
- * The search wiring starts the embedding model's worker processes through the
+ * The search wiring starts the worker that embeds stored text through the
  * utility QoS clamp when the deploy raised the server above that band
  * (src/core/search/wiring.ts buildEmbedderConfig, src/lib/background-qos.ts),
- * and forks them plainly otherwise.
+ * and forks it plainly otherwise. The query worker is always forked plainly: a
+ * search waits for it (clamped, it took six times as long on a loaded Mac, and
+ * most of the agents' searches gave up waiting, 2026-12-24).
  *
  * End to end through the real index singleton: the semantic lane is opted in,
  * the worker the wiring finds is a stand-in placed where a dist entry's
  * `lib/hybrid-search/embed-worker.js` would be (process.argv[1]'s dir), and the
  * clamp program is a stand-in that records its argv and execs the rest. A query
- * makes the index fork its query worker.
+ * makes the index fork its query worker, and a backfill its passage worker.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
@@ -35,6 +37,8 @@ beforeAll(() => {
   worker = path.join(dir, 'lib', 'hybrid-search', 'embed-worker.js')
   fs.mkdirSync(path.dirname(worker), { recursive: true })
   fs.copyFileSync(FIXTURE, worker)
+  // The fixture loads it from beside itself.
+  fs.copyFileSync(path.join(path.dirname(FIXTURE), 'rescore-job.cjs'), path.join(path.dirname(worker), 'rescore-job.cjs'))
   process.argv[1] = path.join(dir, 'cli.js')
   process.env.WALNUT_SEARCH_V2_SEMANTIC = '1'
   delete process.env.WALNUT_SEARCH_V2_EMBED_MODEL
@@ -74,25 +78,36 @@ afterEach(async () => {
 
 /** Ask one semantic query, which starts the query worker; returns the lane's state. */
 async function query(): Promise<string[]> {
-  const index = getSearchV2Index()
-  index.upsert({ kind: 'task', ref: 't-qos-1', title: 'Rotate the marina keys', updatedAt: Date.now() })
   const states: string[] = []
-  await index.searchSemantic('rotate keys', { semanticDeadlineMs: 10_000, onSemantic: (s) => states.push(s) })
+  await getSearchV2Index().searchSemantic('rotate keys', { semanticDeadlineMs: 10_000, onSemantic: (s) => states.push(s) })
   return states
 }
 
+let stored = 0
+/** Embed a stored doc, which starts the passage worker. Before any query: a backfill makes way for a recent one. */
+async function embedStored(): Promise<void> {
+  const index = getSearchV2Index()
+  // A doc of its own each time: the cases share the index file, and a doc with its vector starts no worker.
+  index.upsert({ kind: 'task', ref: `t-qos-${++stored}`, title: `Rotate the marina keys ${stored}`, updatedAt: Date.now() })
+  expect((await index.backfillVectors()).passages).toBe(1)
+}
+
 describe('embedding workers and the QoS clamp', () => {
-  it('are forked behind the clamp when the server asked for it', async () => {
+  it('the passage worker is forked behind the clamp when the server asked for it, the query worker never', async () => {
     expect(takeQosClampRequest({ [QOS_CLAMP_ENV]: '1' })).toBe(true)
+    const clamped = () => fs.readFileSync(clampLog, 'utf8').split('\n').filter(Boolean)
+    await embedStored()
+    expect(clamped()).toEqual([`-c utility ${process.execPath} ${worker}`])
     const states = await query()
     expect(states).not.toEqual(['disabled'])
-    expect(fs.readFileSync(clampLog, 'utf8').split('\n').filter(Boolean)[0]).toBe(`-c utility ${process.execPath} ${worker}`)
+    expect(clamped()).toHaveLength(1)
   }, 20_000)
 
-  it('are forked plainly when it did not (a terminal or the Mac app)', async () => {
+  it('both are forked plainly when it did not (a terminal or the Mac app)', async () => {
     expect(takeQosClampRequest({})).toBe(false)
+    await embedStored()
     const states = await query()
-    // A worker ran (the lane is not disabled), and not through the clamp.
+    // Both workers ran (the lane is not disabled), and not through the clamp.
     expect(states).not.toEqual(['disabled'])
     expect(fs.existsSync(clampLog)).toBe(false)
   }, 20_000)

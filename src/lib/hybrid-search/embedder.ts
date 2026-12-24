@@ -46,8 +46,8 @@ export interface EmbedderRuntimeConfig {
   /** How long a cached reply may still serve its RECALL list (default 20s).
    *  Test seam / tuning knob; the cached VECTOR has no expiry. */
   recallFreshMs?: number;
-  /** Launcher that execs node in front of the worker (index.ts EmbedderConfig). */
-  workerLauncher?: WorkerLauncher;
+  /** Launcher that execs node in front of the passage worker (index.ts EmbedderConfig). */
+  passageLauncher?: WorkerLauncher;
   /** Where the worker imports the model library from (index.ts EmbedderConfig). */
   moduleUrl?: () => string | null | undefined;
   /** Another machine that embeds for this one (index.ts EmbedderConfig). */
@@ -73,8 +73,8 @@ export interface QueryEmbedding {
    *  'elsewhere' = another machine made the vector (embed-elsewhere.ts), `by` names it. */
   source?: 'worker' | 'cache' | 'cache-vec' | 'elsewhere';
   by?: string;
-  /** Asked for and not read in time (a vector made elsewhere, whose recall is read here): `recall` is
-   *  empty for that, not because no doc is near. The same search again finds it read. */
+  /** Asked for and not read in time (a vector made elsewhere, or a worker still reading its first matrix):
+   *  `recall` is empty for that, not because no doc is near. The same search again finds it read. */
   recallMissing?: boolean;
   /** The recall stopped at its time before reading every doc (a borrower's, borrowed-embedder.ts). */
   recallPartial?: boolean;
@@ -206,6 +206,7 @@ interface WorkerMessage {
   dims?: number;
   error?: string;
   recall?: RecallHit[];
+  recallMissing?: boolean;
   /** A rescore job's answer (embed-worker.ts protocol). */
   rescore?: { ids: number[]; cos: number[]; partial?: boolean };
   /** With `error`: 'load' when the model did not load (the worker is up without one), not this job's text. */
@@ -244,6 +245,7 @@ interface CachedQuery {
 interface WorkerReply {
   rows: Int8Array[];
   recall: RecallHit[];
+  recallMissing?: boolean;
 }
 
 interface Pending {
@@ -257,7 +259,7 @@ function embedReply(msg: WorkerMessage, count: number): WorkerReply {
   const flat = new Int8Array(msg.buf);
   const rows: Int8Array[] = [];
   for (let i = 0; i < count; i++) rows.push(flat.slice(i * msg.dims, (i + 1) * msg.dims));
-  return { rows, recall: msg.recall ?? [] };
+  return { rows, recall: msg.recall ?? [], ...(msg.recallMissing ? { recallMissing: true } : {}) };
 }
 
 /**
@@ -458,7 +460,8 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
         const file = scriptPath instanceof URL || scriptPath.startsWith('file:') ? fileURLToPath(scriptPath) : scriptPath;
         // Not built: no process to start (it would only print a stack and exit).
         if (!fs.existsSync(file)) throw new Error(`no worker script at ${file}`);
-        w = forkEmbedWorker(file, workerConfig, config.workerLauncher);
+        // A search waits for the query worker, so it runs where the host does.
+        w = forkEmbedWorker(file, workerConfig, role === 'passage' ? config.passageLauncher : undefined);
       } catch (err) {
         crashes++;
         // Which process: every Walnut process writes the same day's log, and a missing script is
@@ -879,7 +882,7 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
       if (holdingOff()) return rescue();
       let promise = inflight.get(cacheKey);
       if (!promise) {
-        const job = queryLane.submit({ texts: [prefixed], ...(wantRecall ? { recallK: wantRecall } : {}) });
+        const job = queryLane.submit({ texts: [prefixed], ...(wantRecall ? { recallK: wantRecall, recallBy: Date.now() + deadlineMs / 2 } : {}) });
         if (!job) return rescue();
         if (cold) timeLoad(job.promise);
         const since = Date.now();
@@ -887,7 +890,7 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
         promise = job.promise.then((msg) => {
           const reply = embedReply(msg, 1);
           count('query', 'local', 1, Date.now() - since);
-          if (!disposed) remember(cacheKey, { vec: reply.rows[0], recall: reply.recall, at: Date.now() });
+          if (!disposed) remember(cacheKey, { vec: reply.rows[0], recall: reply.recall, at: reply.recallMissing ? 0 : Date.now() });
           return reply;
         });
         const settled = promise.finally(() => {
@@ -916,7 +919,7 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
           }),
         ]);
         if (!reply) return rescue();
-        return { vec: reply.rows[0], recall: reply.recall, source: 'worker' };
+        return { vec: reply.rows[0], recall: reply.recall, source: 'worker', ...(reply.recallMissing ? { recallMissing: true } : {}) };
       } catch {
         return rescue();
       } finally {

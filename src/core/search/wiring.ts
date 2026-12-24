@@ -197,9 +197,11 @@ function buildEmbedderConfig(): EmbedderConfig | undefined {
   // stays after the last query; 0 keeps it resident (embedder.ts).
   const rawIdle = process.env.WALNUT_EMBED_QUERY_IDLE_MS;
   const idle = rawIdle ? Number(rawIdle) : NaN;
-  // Model inference is background work: when the deploy raised this server to
-  // Interactive, its workers stay in the utility band like the agents
-  // (src/lib/background-qos.ts); otherwise they inherit the server's band.
+  // Embedding stored text is background work: when the deploy raised this server to
+  // Interactive, the passage worker stays in the utility band like the agents
+  // (src/lib/background-qos.ts); otherwise it inherits the server's band. The query worker
+  // always runs in the server's own: a search waits for it, and in the utility band a query
+  // took 295 ms instead of 47 at a load of 100 (2026-12-24).
   const launch = utilityQosForkExec([]);
   return {
     ...model, workerPath, cacheDir: embedModelCacheDir(),
@@ -208,7 +210,7 @@ function buildEmbedderConfig(): EmbedderConfig | undefined {
     // a follower those passages run behind everything the box is for.
     ...(isFollower() ? { passageNice: FOLLOWER_PASSAGE_NICE } : { elsewhere: searchEmbedElsewhere }),
     ...(Number.isFinite(idle) && idle >= 0 ? { queryIdleMs: idle } : {}),
-    ...(launch.execPath ? { workerLauncher: { execPath: launch.execPath, execArgv: launch.execArgv } } : {}),
+    ...(launch.execPath ? { passageLauncher: { execPath: launch.execPath, execArgv: launch.execArgv } } : {}),
   };
 }
 

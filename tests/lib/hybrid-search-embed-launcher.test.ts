@@ -1,8 +1,9 @@
 /**
- * The embedder starts its worker processes through a caller's launcher when
- * one is configured (EmbedderConfig.workerLauncher): Walnut passes the utility
- * QoS clamp there when the server was raised to Interactive, so model inference
- * stays in the band the agents run in (src/lib/background-qos.ts).
+ * The embedder starts its passage worker through a caller's launcher when
+ * one is configured (EmbedderConfig.passageLauncher): Walnut passes the utility
+ * QoS clamp there when the server was raised to Interactive, so embedding stored
+ * text stays in the band the agents run in (src/lib/background-qos.ts). The query
+ * worker is never started through it: a search waits for its answer.
  *
  * The launcher here is a stand-in that records its argv and execs the rest;
  * the worker is the stop-protocol fixture.
@@ -32,18 +33,20 @@ function launcher(): { program: string; log: string } {
 }
 
 describe('embed worker launcher', () => {
-  it('runs the worker behind the launcher, which execs node with the worker script', async () => {
+  it('runs the passage worker behind the launcher, which execs node with the worker script, and the query worker plainly', async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wn-embed-launcher-'));
     const l = launcher();
     const knobs = { markerFile: path.join(dir, 'marks.txt') };
     embedder = createEmbedder(
       {
         modelId: 'fake/busy:' + JSON.stringify(knobs), dims: 4, workerPath: BUSY_WORKER,
-        workerLauncher: { execPath: l.program, execArgv: [process.execPath] },
+        passageLauncher: { execPath: l.program, execArgv: [process.execPath] },
       },
       () => {},
     );
     expect((await embedder.embedQuery('a query', 15_000))?.source).toBe('worker');
+    expect(fs.existsSync(l.log)).toBe(false);
+    expect(await embedder.embedPassages(['a passage'])).toHaveLength(1);
     expect(fs.readFileSync(l.log, 'utf8')).toBe(`${process.execPath} ${BUSY_WORKER}\n`);
   });
 
@@ -53,6 +56,7 @@ describe('embed worker launcher', () => {
     const knobs = { markerFile: path.join(dir, 'marks.txt') };
     embedder = createEmbedder({ modelId: 'fake/busy:' + JSON.stringify(knobs), dims: 4, workerPath: BUSY_WORKER }, () => {});
     expect((await embedder.embedQuery('a query', 15_000))?.source).toBe('worker');
+    expect(await embedder.embedPassages(['a passage'])).toHaveLength(1);
     expect(fs.existsSync(l.log)).toBe(false);
   });
 });
