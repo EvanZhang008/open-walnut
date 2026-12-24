@@ -5,11 +5,11 @@
  * press outside itself. A click on the large picture or Escape closes only it: the words, the
  * picture and the box stay.
  */
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import { open } from './composer-send-harness'
 import { bar, box, openApp, openBar, pinFlag, stubAll, voiceOff } from './quick-bar-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
-import { openThreadsSession, resetThreadsFixture } from './threads-helpers'
+import { openThreadsSession, resetThreadsFixture, test } from './threads-helpers'
 import { TAGGED_READY, TAGGED_SESSION, TAGGED_TASK } from './threads-fixture'
 
 test.describe.configure({ timeout: 180_000 })
