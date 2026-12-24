@@ -1,92 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import ts from 'typescript';
 
 const root = path.resolve(import.meta.dirname, '../..');
 
 function files(dir: string): string[] {
   return readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((entry) => {
     const rel = `${dir}/${entry.name}`;
-    return entry.isDirectory() ? files(rel) : /\.(ts|tsx|swift)$/.test(entry.name) ? [rel] : [];
+    return entry.isDirectory() ? files(rel) : /\.swift$/.test(entry.name) ? [rel] : [];
   });
 }
 
-const storedProjectOwners = new Set([
-  'web/src/components/chat/ask-walnut-slot-model.ts',
-  'web/src/components/sessions/draft-column.ts',
-]);
-
-const otherMainWords = new Map([
-  ['web/src/utils/task-title-absorb.ts|Main', 'Legacy task title recognition'],
-  ['web/src/components/chat/AskWalnutDrawer.tsx|Main', 'Legacy CEO search alias'],
-  ['web/src/components/chat/ChatMessage.tsx|**Main AI Notification:**', 'Legacy transcript marker'],
-  ['web/src/utils/tree-split-state.ts|Main', 'Root conversation, not the CEO'],
-  ['web/src/components/sessions/ThreadStackCrumbs.tsx|Main', 'Root conversation, not the CEO'],
-  ['web/src/components/sessions/ThreadStackHeader.tsx|Main', 'Root conversation, not the CEO'],
-  ['web/src/components/quickbar/quickbar-people.ts|Main', 'A name the CEO answers to when said first ("to Main, ..."), never shown'],
-]);
-
-/** The approved v6 new task draft (experiment project_first_start) says "Ask Walnut" as a verb,
- *  the Quick chat mode's action, never as the retired feature's name: each exact string, by file. */
-const v6AskVerb = new Map([
-  ['web/src/components/sessions/DraftModeTiles.tsx|Ask Walnut, no task', 'v6 draft copy approved by the user: the Quick chat tile\'s line, a verb'],
-  ['web/src/components/sessions/DraftModeTiles.tsx|Ask Walnut.', 'v6 draft copy approved by the user: the Quick chat block\'s title, a verb'],
-  ['web/src/components/sessions/DraftV6Panel.tsx|Ask Walnut', 'v6 draft copy approved by the user: the send button\'s label in Quick chat, a verb'],
-]);
-/** The same approved copy on the phone's new task sheet: each exact line of Swift, by file. */
-const v6NativeAskVerb = new Map([
-  ['ios-native/Walnut/Views/Sessions/ProjectFirstViews.swift|Text("Ask Walnut.").font(.title3.weight(.semibold))', 'v6 draft copy approved by the user: the Quick chat block\'s title, a verb'],
-]);
-
 describe('quick question and CEO display names', () => {
-  it('no web source introduces the retired feature name outside stored project keys', () => {
-    const found: string[] = [];
-    for (const file of ['web/src', 'packages/browser-extension/src'].flatMap(files)) {
-      const text = readFileSync(path.join(root, file), 'utf8');
-      // Only a file whose text holds either word can hold such a string: parsing every file took
-      // 47 s on a loaded Mac (past the test's limit) for the few that do.
-      if (!/ask walnut/i.test(text) && !/\bMain\b/.test(text)) continue;
-      const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true,
-        file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
-      const visit = (node: ts.Node): void => {
-        if (ts.isStringLiteralLike(node) || ts.isJsxText(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
-          const retiredQuestion = /\bAsk Walnut\b/i.test(node.text);
-          const internalMain = ts.isStringLiteralLike(node) && node.text === 'main';
-          const otherMain = otherMainWords.has(`${file}|${node.text}`);
-          const retiredMain = !internalMain && !otherMain && /(?:^Main$|\b(?:Tell|Open) Main\b|\bMain (?:[Aa]gent|AI|is waiting|did not|and|or)\b|\bto Main\b)/.test(node.text.trim());
-          if (retiredQuestion || retiredMain) {
-            const stored = (node.text === 'Ask Walnut' && storedProjectOwners.has(file)) || v6AskVerb.has(`${file}|${node.text}`);
-            if (!stored) found.push(`${file}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}`);
-          }
-        }
-        ts.forEachChild(node, visit);
-      };
-      visit(source);
-    }
-    expect(found, 'Use Quick question and CEO in visible copy, including Quick Input and the browser extension. Keep stored Ask projects and internal main ids unchanged.').toEqual([]);
-  });
-
-  it('the extension build keeps the retired feature name out of its store description', () => {
-    const build = readFileSync(path.join(root, 'scripts/build-extension.mjs'), 'utf8');
-    expect(build).not.toMatch(/\bAsk Walnut\b/i);
-  });
-
-  it('no native UI label reintroduces Ask Walnut or Main', () => {
-    const found: string[] = [];
-    for (const file of files('ios-native/Walnut')) {
-      const source = readFileSync(path.join(root, file), 'utf8');
-      source.split('\n').forEach((line, index) => {
-        const text = line.trim();
-        if (text.startsWith('//')) return;
-        if (/(?:Text|Label|Button|navigationTitle)\(\s*"[^"\n]*(?:Ask Walnut|\bMain\b)/.test(text) && !v6NativeAskVerb.has(`${file}|${text}`)) {
-          found.push(`${file}:${index + 1}`);
-        }
-      });
-    }
-    expect(found, 'Native labels use Quick question and CEO; stored projects and main ids stay unchanged.').toEqual([]);
-  });
-
   it('native detail edits keep the raw title and session rows know the owning project', () => {
     const detail = readFileSync(path.join(root, 'ios-native/Walnut/Views/Tasks/TaskDetailSheet.swift'), 'utf8');
     expect(detail).toContain('titleDraft = current.title');

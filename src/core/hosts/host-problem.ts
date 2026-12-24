@@ -370,8 +370,7 @@ export function flapWords(flap: HostFlap): string {
 
 /**
  * The words for a host whose link is up: "Connected", or "Unstable: ..." while it keeps
- * dropping. Every surface that says a host is connected says it through this
- * (tests/core/hosts/host-connected-words-guard.test.ts).
+ * dropping. Every surface that says a host is connected says it through this.
  */
 export function hostConnectedWords(status: Pick<HostStatusInput, 'drops'> | undefined, now: number): string {
   const flap = hostFlapOf(status, now)

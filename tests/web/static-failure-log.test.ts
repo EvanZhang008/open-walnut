@@ -15,7 +15,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { LINES_PER_MINUTE, staticFailureLog, type StaticFailure } from '../../src/web/static-failure-log.js'
 import { isStaticAssetPath } from '../../src/web/static-asset-path.js'
 import { staticRoot } from '../../src/web/static-root.js'
-import { stripComments } from './scroll-box-scan'
+import { stripComments } from './strip-comments'
 
 let root: string
 beforeAll(() => {

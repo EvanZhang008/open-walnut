@@ -1,8 +1,6 @@
 /**
  * The main Walnut's words in Settings > Remote Hosts and on the old machine's standby page name the main agent by its
- * shown name, the CEO, never by the retired "Main" (tests/web/quick-question-name-guard.test.ts holds the app-wide
- * patterns; this one holds every visible "Main" of the leader's own copy, so a new sentence like "it runs Main" fails
- * here). "Main Walnut" is the name of the leader itself and stays.
+ * shown name, the CEO, never by the retired "Main": a new sentence like "it runs Main" fails here. "Main Walnut" is the name of the leader itself and stays.
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';

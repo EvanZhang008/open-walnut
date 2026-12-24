@@ -11,7 +11,6 @@
  *    reply field was taken off, and it came back over the field;
  *  - an inline pop-up (utils/inline-overlay-fit.ts place): no box read as closed, its window fit was
  *    undone and nothing watched it any more.
- * The class, every observer that can watch something in a row: chat-row-observers-out-guard.test.ts.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { parseHTML } from 'linkedom'

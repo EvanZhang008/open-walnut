@@ -22,7 +22,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { HELD_ATTR, exceptMotionMarks, heldMotionCount, holdMotion, isMotionMark, resetHiddenMotionForTests } from '../../web/src/utils/hidden-motion';
 import { scanCss, walk } from './css-scan';
-import { stripComments } from './scroll-box-scan';
+import { stripComments } from './strip-comments';
 
 class FakeAnimation {
   /** Its rule stopped applying: the engine ended it, and the page no longer lists it. */
@@ -204,7 +204,7 @@ describe('the hold is the style\'s, read in the source', () => {
   const rel = (file: string) => path.relative(WEB, file);
 
   /**
-   * A file's code: its comments blanked by TypeScript's own parser (./scroll-box-scan), every place
+   * A file's code: its comments blanked by TypeScript's own parser (./strip-comments), every place
    * kept. A `//` inside a string, a template, a pattern or JSX text cuts nothing off its line, and a
    * line of code that starts with `*` stays. A pass over the text lost both (2026-12-18, the second
    * review: a write after 'https://...' on its line, or on a line that goes on a product, was not seen).

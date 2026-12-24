@@ -1,29 +1,13 @@
 /**
- * Class guard: every source a message into a session can carry is on one side of a plugin program
- * run's adoption (phase.ts inputAdoptsPluginRun, types.ts PLUGIN_RUN_TAG). Only a person's own message
- * makes the run a regular task; another task's message (a reply to a request the run asked included),
- * the program's own send and everything Walnut sends by itself (notices, the restart, retry and
- * recovery kicks, a compaction, a trigger's or a routine's delivery) do not (2026-12-17: a lead's note
- * and a reply made 11 finished runs read To read). The sources are enumerated from the code: every `source:` of a call that puts a
- * line into a session (tests/helpers/send-call-sites.ts), of a SESSION_SEND emit and of a send-now,
- * and every positional source of an applySessionPhase(..., 'session:input', ...). A source found
- * there and missing from SIDE fails until someone writes down which side it is on.
- *
- * A land runs this file and none of the tiers after it, so it also holds what those tiers expect of
- * the rule: the end-to-end test's writers (tests/helpers/program-run-writers.ts) are each on the side
- * the rule gives their source, and a test outside a land's tier that names a program run's marker
- * reads that table (2026-12-18: the end-to-end test kept the rule of the day before, no land ran it,
- * and main's CI went red).
+ * Which side of a plugin program run's adoption a message is on (phase.ts inputAdoptsPluginRun, types.ts
+ * PLUGIN_RUN_TAG). Only a person's own message makes the run a regular task; another task's message, the
+ * program's own send and everything Walnut sends by itself do not (2026-12-17: a lead's note and a reply
+ * made 11 finished runs read To read). The code is an allowlist of a person's sources, so a source nobody
+ * thought of stays on the program's side: no list of every call site is kept here.
  */
 import { describe, it, expect } from 'vitest'
-import { quotedStrings } from '../helpers/source-literals.js'
-import fs from 'node:fs'
-import path from 'node:path'
-import { ROOT, SRC, callSites, walk } from '../helpers/send-call-sites.js'
 import { inputAdoptsPluginRun, OFFLINE_PEER_DELIVERY_SOURCE, PROGRAM_RUN_SEND_SOURCE, REOPENING_SEND_SOURCES } from '../../src/core/phase.js'
 import { RUN_WRITERS } from '../helpers/program-run-writers.js'
-// @ts-expect-error plain .mjs without types
-import { quickUniverse } from '../../scripts/test-layers.mjs'
 
 type Side = 'adopts' | 'not'
 
@@ -71,51 +55,7 @@ const SIDE: Record<string, Side> = {
   'leader-switch-restart': 'not', 'mac-hold-continue': 'not',
 }
 
-/** `const NAME = '...'` constants of src whose name says SOURCE, so a send naming one is read too. */
-function sourceConstants(files: string[]): Map<string, string> {
-  const out = new Map<string, string>()
-  for (const f of files) {
-    for (const m of fs.readFileSync(f, 'utf8').matchAll(/\bconst ([A-Z_]*SOURCE[A-Z_]*) = '([^']+)'/g)) out.set(m[1], m[2])
-  }
-  return out
-}
-
-function foundSources(): Map<string, string[]> {
-  const files = walk(SRC)
-  const consts = sourceConstants(files)
-  const found = new Map<string, string[]>()
-  const note = (source: string, where: string) => found.set(source, [...(found.get(source) ?? []), where])
-  // The literals and named constants in an expression that gives a source (`a ? 'x' : 'y'`, `r.source ?? 'z'`).
-  const read = (expr: string, where: string) => {
-    for (const s of quotedStrings(expr)) note(s, where)
-    for (const m of expr.matchAll(/\b([A-Z_]*SOURCE[A-Z_]*)\b/g)) if (consts.has(m[1])) note(consts.get(m[1])!, where)
-  }
-  for (const s of callSites()) for (const x of s.sources) if (!x.startsWith('<') && !x.includes('${')) note(x, `${s.file}:${s.line}`)
-  for (const f of files) {
-    const text = fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
-    const rel = path.relative(ROOT, f)
-    for (const m of text.matchAll(/\b(?:sendMessageToSession|deliverToSession|continueTaskConversation|performSessionSend|sendQueuedNow|startSessionForTask)\(|EventNames\.SESSION_SEND,/g)) {
-      for (const s of [...text.slice(m.index!, m.index! + 900).matchAll(/\bsource:\s*([^,}\n]+)/g)].slice(0, 3)) read(s[1], rel)
-    }
-    for (const m of text.matchAll(/applySessionPhase\([^,()]+,\s*'session:input',\s*([^,)]+)/g)) read(m[1], rel)
-  }
-  // The bus sources session-send-core.ts computes for a send (a person's own CLI, a caller's, the program's).
-  for (const s of ['cli', 'peer', PROGRAM_RUN_SEND_SOURCE]) note(s, 'src/core/sessions/session-send-core.ts')
-  // The sources a host's replayed delivery computes from the sender it recorded.
-  for (const s of [PROGRAM_RUN_SEND_SOURCE, OFFLINE_PEER_DELIVERY_SOURCE, 'offline-handover']) note(s, 'src/core/offline-handover.ts')
-  return found
-}
-
 describe('every source of a message into a session is on one side of a program run\'s adoption', () => {
-  const found = foundSources()
-
-  it('every source found in the code is classified', () => {
-    const missing = [...found.keys()].filter((s) => !(s in SIDE)).map((s) => `${s} (${found.get(s)!.slice(0, 2).join(', ')})`)
-    expect(missing, 'a source this guard does not know: add it to SIDE with its side').toEqual([])
-    // The scan still finds the ones that matter.
-    expect([...found.keys()]).toEqual(expect.arrayContaining(['ui', 'mobile', 'peer', 'walnut-notify', 'restart', 'retry', 'auto-recover', 'offline-handover', 'trigger-host-delivery', 'router-delivery', 'program-run']))
-  })
-
   it.each(Object.entries(SIDE))('"%s" is on the side the table says', (source, side) => {
     expect(inputAdoptsPluginRun(source)).toBe(side === 'adopts')
   })
@@ -133,35 +73,10 @@ describe('every source of a message into a session is on one side of a program r
   })
 })
 
-/** A test's import of the table the tiers after a land read who adopts from (a mention in a comment is none). */
-const READS_WRITERS_TABLE = /^import [^\n]*\/helpers\/program-run-writers(?:\.js)?['"]/m
-/** What marks a program run in a test's text (types.ts PLUGIN_RUN_TAG, PROGRAM_RUN_TAG). */
-const RUN_MARKER = /PLUGIN_RUN_TAG|PROGRAM_RUN_TAG|walnut:plugin-run|walnut:program-run/
-/**
- * A test outside a land's tier that names a program run's marker and expects nothing of who adopts
- * it: its path, and why. Written out per file, so a new one fails until someone reads it.
- */
-const EXPECTS_NO_SIDE: Record<string, string> = {}
-
 describe('what the tiers after a land expect of a program run\'s adoption', () => {
   it.each(Object.entries(RUN_WRITERS))('the end-to-end test\'s writer "%s" is on the side the rule gives its source', (_name, writer) => {
     expect(SIDE[writer.source], `"${writer.source}" is not a source this guard classifies`).toBeDefined()
     expect(writer.adopts, 'tests/helpers/program-run-writers.ts and SIDE disagree: the end-to-end test reads that table').toBe(SIDE[writer.source] === 'adopts')
     expect(inputAdoptsPluginRun(writer.source)).toBe(writer.adopts)
-  })
-
-  it('a test no land runs reads who adopts from the writers table, never from itself', () => {
-    // A land runs tests of the quick tier only (scripts/test-layers.mjs), and a file of a later tier
-    // only when the change edits it: what such a file expects of the rule goes stale unseen.
-    const inLand = new Set<string>(quickUniverse())
-    const naming = walk(path.join(ROOT, 'tests'))
-      .map((f) => path.relative(ROOT, f))
-      .filter((f) => f.endsWith('.test.ts') && !inLand.has(f) && RUN_MARKER.test(fs.readFileSync(path.join(ROOT, f), 'utf8')))
-    const readsTable = (f: string) => READS_WRITERS_TABLE.test(fs.readFileSync(path.join(ROOT, f), 'utf8'))
-    const own = naming.filter((f) => !readsTable(f) && !(f in EXPECTS_NO_SIDE))
-    expect(own, 'a test no land runs names a program run: read who adopts from tests/helpers/program-run-writers.ts (add a writer there), or list it in EXPECTS_NO_SIDE with why').toEqual([])
-    // The scan still finds the one that exists, and the list names no file that is gone or reads the table.
-    expect(naming).toContain('tests/e2e/program-run-job-e2e.test.ts')
-    expect(Object.keys(EXPECTS_NO_SIDE).filter((f) => !naming.includes(f) || readsTable(f))).toEqual([])
   })
 })

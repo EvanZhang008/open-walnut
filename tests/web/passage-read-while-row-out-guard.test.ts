@@ -20,8 +20,7 @@
  * `.range`, useThreadMarks) and reads rects (getClientRects, getBoundingClientRect, textRectsOf). Each
  * is listed in READERS: it asks (passageOut, insideLayerRelease, passageRectBack, endLayerRelease), or
  * says why an empty read there does no harm. A new one fails here until it is judged; a listed asker
- * that stops asking fails too. The observers that watch an element inside a row are
- * chat-row-observers-out-guard.test.ts's.
+ * that stops asking fails too.
  */
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';

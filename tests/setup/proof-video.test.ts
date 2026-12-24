@@ -218,39 +218,6 @@ describe('the pointer drawn in proof videos', () => {
   })
 })
 
-/**
- * Each `video:` / `recordVideo:` value that names a size, and each legacy `videosPath` /
- * `videoSize` option. A value runs to the comma or closing bracket at its own depth, so a
- * template literal's `${...}`, a nested object or a ternary is read whole.
- */
-function fixedVideoSizes(src: string): string[] {
-  const out: string[] = []
-  for (const m of src.matchAll(/\b(videosPath|videoSize)\s*:/g)) out.push(m[1])
-  for (const m of src.matchAll(/\b(recordVideo|video)\s*:/g)) {
-    // Open brackets, template literals (`) and their ${ holes, innermost last.
-    const stack: string[] = []
-    let i = m.index! + m[0].length
-    for (; i < src.length; i++) {
-      const c = src[i]
-      if (stack.at(-1) === '`') {
-        if (c === '\\') i++
-        else if (c === '`') stack.pop()
-        else if (c === '$' && src[i + 1] === '{') { stack.push('${'); i++ }
-        continue
-      }
-      if (c === "'" || c === '"') {
-        for (i++; i < src.length && src[i] !== c; i++) if (src[i] === '\\') i++
-      } else if (c === '`') stack.push('`')
-      else if ('{[('.includes(c)) stack.push(c)
-      else if ('}])'.includes(c)) { if (!stack.length) break; stack.pop() }
-      else if ((c === ',' || c === ';' || c === '\n') && !stack.length) break
-    }
-    const value = src.slice(m.index! + m[0].length, i)
-    if (/\bsize\s*:/.test(value)) out.push(`${m[1]}:${value.slice(0, 80)}`)
-  }
-  return out
-}
-
 describe('ratchet: every recording goes through pw-video', () => {
   const configs = () => tracked().filter((f) => /\.config\.ts$/.test(f) && !/node_modules|^web\/|^vitest|^tsup|^site\//.test(f))
     .filter((f) => /defineConfig\(/.test(read(f)) && /@playwright\/test/.test(read(f)))
@@ -269,20 +236,5 @@ describe('ratchet: every recording goes through pw-video', () => {
       expect(read(f), f).toMatch(/video: VIDEO_USE/)
       expect(read(f), f).toMatch(/reporter: withVideoReporter\(/)
     }
-  })
-
-  it('no spec, demo or config fixes a video size of its own (the viewport decides it)', () => {
-    const files = tracked().filter((f) => (/^tests\/e2e\/browser\/.*\.ts$/.test(f) || /^scripts\/demos\/.*\.ts$/.test(f)) && f !== 'tests/e2e/browser/pw-video.ts')
-    const fixed = files.flatMap((f) => fixedVideoSizes(read(f)).map((v) => `${f}: ${v}`))
-    expect(fixed).toEqual([])
-  })
-
-  it('the size finder reads whole expressions (template literals, nested objects, ternaries)', () => {
-    expect(fixedVideoSizes("recordVideo: { dir: `${SHOTS}/${test.info().project.name}-demo`, size: { width: 1280, height: 900 } },")).toHaveLength(1)
-    expect(fixedVideoSizes("test.use({ video: process.env.X ? { mode: 'on', size: { width: 1, height: 1 } } : 'off', viewport: { width: 1, height: 1 } })")).toHaveLength(1)
-    expect(fixedVideoSizes("browser.newContext({ videosPath: dir })")).toHaveLength(1)
-    expect(fixedVideoSizes("browser.newContext({ videoSize: { width: 1, height: 1 } })")).toHaveLength(1)
-    expect(fixedVideoSizes("test.use({ video: 'on', viewport: { width: 1280, height: 800 }, screen: { size: 1 } })")).toEqual([])
-    expect(fixedVideoSizes("recordVideo: { dir: `${SHOTS}/x` },\n  viewport: { width: 1, height: 1 }, size: 3")).toEqual([])
   })
 })

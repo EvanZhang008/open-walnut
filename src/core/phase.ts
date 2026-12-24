@@ -402,7 +402,7 @@ export const OFFLINE_PEER_DELIVERY_SOURCE = 'offline-handover-peer'
  * a host's replayed delivery from a session), the program's own send, or anything Walnut sends by
  * itself: notices ('walnut-notify'), the restart, retry and recovery kicks, a compaction, a trigger's
  * or a routine's delivery, the router's reopen.
- * tests/core/program-run-adoption-sources.test.ts enumerates every source and pins its side.
+ * tests/core/program-run-adoption-sources.test.ts pins the side of each.
  */
 export function inputAdoptsPluginRun(source: string | undefined): boolean {
   return isPersonSendSource(source)

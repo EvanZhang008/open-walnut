@@ -21,8 +21,8 @@
  * A session its host runs and judges: the host runs the quiet turn (it begins its own for the line,
  * sessions/host-quiet-notes.ts), and this leader follows it from the host's facts (noteHostQuietFact).
  *
- * Every reader of a session's turn edges asks `isQuietTurn(sessionId)`;
- * tests/core/sessions/quiet-turn-ratchet.test.ts lists them.
+ * A reader of a session's turn edges that tells anyone asks `isQuietTurn(sessionId)`
+ * (tests/core/sessions/quiet-turn-ratchet.test.ts).
  */
 import { log } from '../../logging/index.js';
 import { EventNames } from '../event-bus.js';
