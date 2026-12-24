@@ -9,9 +9,8 @@ import { summaryAt, waitsForAnswer } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import type { StayHold } from './thread-moves';
 import { REPLIED_WORD } from './stay-words';
-import { answersReadOn, type AckSeen } from './thread-left';
 import { leftOnPress } from './thread-pressed';
-import { DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, greyedAgain, hisDoing, newerForHim, placeAfterUndo, placeOf, placeOnly, readBase, readOf, rowOf, unreadAnswerLeft, undoAnswered, undoAtOnce, undoRefused, undoStay, withSummaryOf, type AckStays, type FiledPress, type Stay } from './ack-stay';
+import { DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, greyedAgain, greyedOn, hisDoing, newerForHim, placeAfterUndo, placeOf, placeOnly, readBase, readOf, rowOf, undoAnswered, undoAtOnce, undoRefused, undoStay, withSummaryOf, type AckStays, type FiledPress, type Stay } from './ack-stay';
 
 /** `id` is no longer greyed, its card and its boxes: news on it. The timer goes on for the others, and ends with the last. Pure. */
 export function dropStay(m: AckStays, id: string): AckStays {
@@ -60,8 +59,8 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     // that is not his ends nothing more than the grey. A stay his own words made reads them below.
     if (s.gone && hisDoing(s.gone === s.row, row)) { edit().delete(id); continue; }
     // On a list that holds every press his act from elsewhere is one more press on the same stay: greyed where it stands.
-    // A card with only parts greyed greys whole for it only when no answer on it is left unread beside them (partLeft, the
-    // reading every press asks: useAckStay.tsx hold, heard): else what he greyed stays greyed, the rest stays live with its keys, and his
+    // A card with only parts greyed greys whole for it only when nothing on it is left his beside them (partLeft, the
+    // reading every press asks: ack-stay.ts elseWaits): else what he greyed stays greyed, the rest stays live with its keys, and his
     // words are that stay's (2026-12-24: his Reply to one answer, his words filed, greyed the whole card "Replied" with another
     // answer unread, its Acknowledge gone).
     if (hisActSince(s, row)) {
@@ -153,17 +152,10 @@ export function hisActSince(s: Stay, now: OrgThread): boolean {
 }
 
 /**
- * An answer on `now` is still unread beside the boxes his presses greyed (`s.boxes`, each as he saw it): the row with
- * those boxes read as the server reads them (thread-left.ts answersReadOn: a list that read before his press was filed
- * still shows them unread), then the one reading of an unread answer (ack-stay.ts unreadAnswerLeft), a box he greyed
- * never counted (one with nothing the server reads, his own question, is his press all the same). Pure but for the clock.
+ * Something on `now` is still his beside the boxes his presses greyed, each as he saw it (thread-pressed.ts leftOnPress:
+ * one the node wrote anew since asks him again). A box greyed with no time shown is his press only while it says what it said then. Pure but for the clock.
  */
-function partLeft(now: OrgThread, s: Stay): boolean {
-  const seen = [...s.boxes].map((id) => ({ id, at: s.seen?.get(id) })) as unknown as AckSeen[];
-  if (unreadAnswerLeft((seen.length ? answersReadOn(now, seen, new Date().toISOString()) : null) ?? now, s.boxes)) return true;
-  // Or a message the status list still holds as his: the first post, a decision that stands (no answer under a message of his).
-  return !!leftOnPress(now, seen)?.his;
-}
+const partLeft = (now: OrgThread, s: Stay): boolean => leftOnPress(now, greyedOn(s).filter((p) => p.at || !boxNews(p.id, s.row, now))).his;
 
 /**
  * The stay `s` with every message of his that `now` holds and its row did not counted as its own press (`pressWords`):
@@ -181,12 +173,6 @@ function withHisWords(s: Stay, now: OrgThread): Stay {
  * on this card. A post filed through the API (`via: 'import'`) is his question from the chat: his act. Pure.
  */
 const broughtIn = (x: OrgThread['messages'][number]): boolean => !!x.mergedFrom || x.via === 'split';
-
-/** The box he sent from says words newer than he saw (`seen`: words that came while he typed, words-begun.ts). Pure. */
-export function cameSince(row: OrgThread, seen: { id: string; at: string }): boolean {
-  const at = seen.id === 'opener' ? row.opener?.at : seen.id === 'description' ? summaryAt(row) : row.messages.find((x) => x.id === seen.id)?.answer?.at;
-  return !!at && at > seen.at;
-}
 
 /** News on the greyed box `ack` itself since `was` (its answer changed or is gone, its node entry rewritten). Pure. */
 function boxNews(ack: string, was: OrgThread, now: OrgThread): boolean {

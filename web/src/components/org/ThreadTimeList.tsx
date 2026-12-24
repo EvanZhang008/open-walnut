@@ -113,7 +113,7 @@ function OpenItem({ c, onOpen, owner, shared, state, onFollowUp: send, tasks, no
 }
 
 /** Greyed at his press, its Undo on it: read already, though drawn as it stood. One that asks him another thing since is not: only what he answered is grey in it. */
-const greyedIn = (m: AckStays, c: Conversation): boolean => !!c.b && (cardGreyed(m, c.t.id) || (c.b.kind === 'decision' ? boxGreyed(m, c.t.id, DECISION_BOX) && !asksAnew(m.stays.get(c.t.id), c.t) : boxGreyed(m, c.t.id, c.b.ack?.id, c.b.ack?.at)));
+export const greyedIn = (m: AckStays, c: Conversation): boolean => !!c.b && (cardGreyed(m, c.t.id) || (c.b.kind === 'decision' ? boxGreyed(m, c.t.id, DECISION_BOX) && !asksAnew(m.stays.get(c.t.id), c.t) : boxGreyed(m, c.t.id, c.b.ack?.id, c.b.ack?.at)));
 
 const Item = memo(function Item(p: ItemProps & { whole: (t: OrgThread) => ReactNode; /** A jump to its thread goes to this one of its conversations. */ first: boolean }) {
   const { c, open } = p;

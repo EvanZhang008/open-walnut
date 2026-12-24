@@ -15,5 +15,5 @@ const pressedOf = (boxes: readonly string[]): Pressed => boxes.map((b) => { cons
 /** The status the head of card `t` says for what his presses left on it: `boxes` as doneOn names them, `card` for the whole card by his words; null with none, or not known. Pure but for the clock. */
 export function headLeft(t: OrgThread, boxes: readonly string[] | 'card' | null): HeadStatus | null {
   if (!boxes) return null;
-  return leftOnPress(t, boxes === 'card' ? 'card' : pressedOf(boxes))?.status ?? null;
+  return leftOnPress(t, boxes === 'card' ? 'card' : pressedOf(boxes)).status;
 }

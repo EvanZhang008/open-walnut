@@ -47,11 +47,12 @@
  * Pure: the hook (useAckStay.tsx) holds the model and its clock. This file holds the presses; what a
  * list reads and draws from the model (news, the rows drawn, what leaves at the timer) is ack-stay-draw.ts.
  */
-import { changedForHimAt, typedInBox, waitsForAnswer, snoozedNow } from '@open-walnut/thread-view';
+import { changedForHimAt, typedInBox, snoozedNow } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import type { LeaveHow } from './thread-left';
 import { REPLIED_WORD, choseWord } from './stay-words';
 import type { StaySent } from './stay-sent';
+import { leftOnPress, type Press } from './thread-pressed';
 
 // The stays that hold a press without a grey of their own, or the card's place alone: ack-stay-place.ts.
 export { approvalNews, approvalRow, foldHeld, greyedAgain, pressWordsOn, keepHeldFolds, placeAfterUndo, placeOf, placeOnly, pressFinal, readHeld, snoozeHeld, snoozeUndoOf, stayFolded, staySnoozed, undoAnswered, undoAtOnce, undoRefused } from './ack-stay-place';
@@ -205,8 +206,7 @@ const withoutChoseWord = (s: Stay): Stay => { const { word: _w, ...rest } = s; r
 
 /**
  * His choice on the decision of `row` (as the list drew it): `word` says what he chose. The card
- * greys whole in its place; with another box on it still waiting for him (`owed`: othersWait, else
- * unreadAnswerLeft of the row at his click) only its decision box greys and the card keeps its place
+ * greys whole in its place; with something else on it still his (`owed`: elseWaits) only its decision box greys and the card keeps its place
  * (`kept`). Either way it is drawn as `row` until the timer (pictureOf). The timer starts again at
  * `now`; its press key is the card's, or the decision box's. Pure.
  */
@@ -278,13 +278,21 @@ export function othersWait(m: AckStays, id: string, acks: readonly { id: string;
   return acks.some((a) => !boxGreyed(m, id, a.id, a.at));
 }
 
+/** What his presses greyed on the stay `s`, each box with the time it showed, his choice on the decision among them. Pure. */
+export const greyedOn = (s: Stay | undefined): Press[] =>
+  s ? [...new Set([...s.boxes, ...(s.said ? [DECISION_BOX] : [])])].map((id) => { const at = s.seen?.get(id); return { id, ...(at ? { at } : {}) }; }) : [];
+
 /**
- * Something on the card `id` besides what he presses now is still his to read: its boxes as drawn (othersWait), or, on a
- * card that draws none, its row's answers (unreadAnswerLeft) but those his presses greyed before: the row a stay holds is
- * the row as at that press, which still says them unread. The one question every press on a part asks. Pure.
+ * Something on the card `id` besides what he presses now (`pressing`) is still his to read or to decide. The one
+ * question every press on a part asks, answered by the one status list (thread-pressed.ts leftOnPress) with what his
+ * presses greyed before counted as read: the row a stay holds is the row as at that press, which still says them unread.
+ * A card that draws boxes has their own keys say what is left to read (`acks`, othersWait), and the list whether a
+ * decision stands: it has no Acknowledge, and unasked, his Reply on another message greyed it with the whole card. Pure but for the clock.
  */
-export const elseWaits = (m: AckStays, id: string, acks: readonly { id: string; at: string }[] | undefined, row: OrgThread): boolean =>
-  othersWait(m, id, acks) ?? unreadAnswerLeft(row, m.stays.get(id)?.boxes);
+export function elseWaits(m: AckStays, id: string, acks: readonly { id: string; at: string }[] | undefined, row: OrgThread, pressing: readonly Press[] = []): boolean {
+  const left = leftOnPress(row, [...greyedOn(m.stays.get(id)), ...pressing]);
+  return acks ? !!othersWait(m, id, acks) || left.status === 'decide' : left.his;
+}
 
 /**
  * What a card greyed by his choice says: "Chose <label>" for an option he clicked (an answer whose
@@ -410,8 +418,8 @@ export function cardLabelBox(m: AckStays, id: string): string | undefined {
  * His press on a box that the page read as one box of a card staying for him (stayBoxes), and the
  * server's row then takes the card from its group (2026-12-08: a card in Waiting, its box read, filed
  * as a new Acknowledge, read Known and vanished at once): `row`, the card as the list drew it at the
- * press, greys whole, as for a press on its last box; with an answer still unread on it (`owed`,
- * unreadAnswerLeft) the card stays live in the place it had (`kept`), the box he read greyed. Pure.
+ * press, greys whole, as for a press on its last box; with something on it still his (`owed`,
+ * thread-pressed.ts leftOnPress) the card stays live in the place it had (`kept`), the box he read greyed. Pure.
  */
 export function boxPressMoved(m: AckStays, row: OrgThread, owed: boolean, now: number): AckStays {
   const s = m.stays.get(row.id);
@@ -419,19 +427,6 @@ export function boxPressMoved(m: AckStays, row: OrgThread, owed: boolean, now: n
   // Held by his choice, the box he read stays greyed on its own, as on its last box (boxPressAnswered).
   if (owed || s.said) return s.kept ? m : { ...m, stays: new Map(m.stays).set(row.id, { ...s, kept: true }) };
   return stayAcked(m, row, now);
-}
-
-/**
- * An answer of the node's that he has not read is left on `t` (the server's row after his press).
- * Closed by his press, nothing is left: a read that closes the card is filed as his Acknowledge's
- * close, with no read mark on its answers. Holding words alone are no answer (waitsForAnswer: the
- * record's reading, never the told one (still-waits.ts), as every reader of what is unread).
- * `but`: the boxes his presses greyed, each the message it reads (a box's Acknowledge names its message's id): read
- * by him already, whatever a list that read before his press was filed still says. Pure.
- */
-export function unreadAnswerLeft(t: OrgThread, but?: ReadonlySet<string>): boolean {
-  if (t.closed) return false;
-  return t.messages.some((m) => !but?.has(m.id) && !waitsForAnswer(t, m) && !m.readAt && !(m.answer as { readAt?: string } | undefined)?.readAt);
 }
 
 /** The stay as it was before his press on the last box (stayLastBox): its `kept` only if it had it. Pure. */

@@ -1,13 +1,14 @@
 /**
  * A press on one part of a card greys that part alone: the card greys whole only when no answer on it is left
- * unread (web/src/components/org/ack-stay.ts unreadAnswerLeft, the reading every press asks;
+ * unread (web/src/components/org/ack-stay.ts elseWaits, the question every press asks;
  * ack-stay-draw.ts settleStays). Before (2026-12-24), on a list that holds every press, words of his the stay did
  * not know as its own press (filed from his chat with the node, or twice) greyed the whole card "Replied" though
  * another answer on it was unread: its Acknowledge was gone and its head said nothing. Invented orchard data.
  */
 import { describe, expect, it } from 'vitest'
-import { NO_STAYS, boxGreyed, cardGreyed, stayBoxes, stayChose, stayFollowed, unreadAnswerLeft } from '../../web/src/components/org/ack-stay'
+import { NO_STAYS, boxGreyed, cardGreyed, stayBoxes, stayChose, stayFollowed } from '../../web/src/components/org/ack-stay'
 import { hisActSince, settleStays } from '../../web/src/components/org/ack-stay-draw'
+import { leftOnPress } from '../../web/src/components/org/thread-pressed'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
 const T0 = Date.parse('2026-12-24T09:00:00.000Z')
@@ -21,7 +22,7 @@ const ROW = {
     { id: WATERED, at: iso(-20), text: 'And is it watered?', via: 'chat', answer: { text: 'Watered, the butt is half empty.', at: iso(-15) } },
   ],
 } as unknown as OrgThread
-const his = (id: string, text: string, min: number) => ({ id, at: iso(min), text, via: 'follow-up' })
+const his = (id: string, text: string, min: number) => ({ id, at: iso(min), text, via: 'follow-up', readsNothing: true })
 /** The row once the server filed his words `more`, the answers in `read` read. */
 const filed = (read: readonly string[], ...more: ReturnType<typeof his>[]): OrgThread =>
   ({ ...ROW, updatedAt: iso(1), messages: [...ROW.messages.map((m) => (read.includes(m.id) ? { ...m, readAt: iso(1) } : m)), ...more] }) as unknown as OrgThread
@@ -42,7 +43,7 @@ describe('what greys is the part he pressed', () => {
     const m = stayFollowed(NO_STAYS, ROW, PRUNED, T0, false, 'Then mulch it')
     const row = filed([PRUNED], his('tm-0a0000000003', 'Then mulch it', 1), his('tm-0a0000000004', 'And net it against the birds', 2))
     expect(hisActSince(m.stays.get(ROW.id)!, row), 'his act since the press').toBe(true)
-    expect(unreadAnswerLeft(row)).toBe(true)
+    expect(leftOnPress(row, [], T0).his).toBe(true)
     const after = settle(m, row)
     expect(cardGreyed(after, ROW.id), 'never the card whole').toBe(false)
     expect(boxGreyed(after, ROW.id, PRUNED), 'what he pressed stays greyed').toBe(true)
@@ -54,7 +55,7 @@ describe('what greys is the part he pressed', () => {
   it('the same words with nothing left unread: the card greys whole, as before', () => {
     const m = stayFollowed(stayBoxes(NO_STAYS, ROW, [WATERED], T0), ROW, PRUNED, T0, true, 'Then mulch it')
     const row = filed([PRUNED, WATERED], his('tm-0a0000000003', 'Then mulch it', 1), his('tm-0a0000000004', 'And net it against the birds', 2))
-    expect(unreadAnswerLeft(row)).toBe(false)
+    expect(leftOnPress(row, [], T0).his).toBe(false)
     expect(cardGreyed(settle(m, row), ROW.id)).toBe(true)
   })
 

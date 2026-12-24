@@ -8,7 +8,8 @@
  * live with its place fields, the Acknowledge's own among them, as they stood. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { NO_STAYS, boxPressAnswered, boxPressMoved, cardGreyed, stayBoxes, stayLastBox, unreadAnswerLeft } from '../../web/src/components/org/ack-stay'
+import { NO_STAYS, boxPressAnswered, boxPressMoved, cardGreyed, stayBoxes, stayLastBox } from '../../web/src/components/org/ack-stay'
+import { leftOnPress } from '../../web/src/components/org/thread-pressed'
 import { PLACE_FIELDS, drawStays, settleStays } from '../../web/src/components/org/ack-stay-draw'
 import { cardMoves } from '../../web/src/components/org/thread-left'
 import { threadGroupOf } from '../../src/core/org/thread-groups'
@@ -43,7 +44,7 @@ describe('a card in Waiting whose box he reads', () => {
   it('read as one box of a card that stays, nothing owed: greyed whole, drawn in Waiting from its live row until the timer (D1, 2026-12-11)', () => {
     let m = stayBoxes(NO_STAYS, WAITING, ['description'], T0, false, { description: iso(-2) })
     expect(groupOf(drawStays([READ], m)!, WAITING.id), 'drawn live, the card would leave Waiting').toBe('known')
-    m = boxPressMoved(m, WAITING, unreadAnswerLeft(READ), T0 + 300)
+    m = boxPressMoved(m, WAITING, leftOnPress(READ, []).his, T0 + 300)
     m = settleStays(m, [READ], listedOf([READ]))
     expect(cardGreyed(m, WAITING.id)).toBe(true)
     // The live row, greyed (never the picture at his press), in the place the row at his press had.
@@ -58,7 +59,7 @@ describe('a card in Waiting whose box he reads', () => {
     const before = owedOf(WAITING)
     const after = owedOf(READ)
     let m = stayBoxes(NO_STAYS, before, ['description'], T0, false, { description: iso(-2) })
-    m = boxPressMoved(m, before, unreadAnswerLeft(after), T0 + 300)
+    m = boxPressMoved(m, before, leftOnPress(after, []).his, T0 + 300)
     m = settleStays(m, [after], listedOf([after]))
     expect(m.stays.has(before.id), 'the stay is kept').toBe(true)
     expect(cardGreyed(m, before.id), 'not greyed whole: something is still his to read').toBe(false)
@@ -74,8 +75,8 @@ describe('the server\'s row after a read that closes the card', () => {
   it('owes no unread answer: the close is filed as his Acknowledge, its answers carry no read mark, and the card greys whole', () => {
     const one = { ...WAITING, state: 'answered', messages: [{ ...WAITING.messages[0], readAt: undefined }] } as unknown as OrgThread
     const closedRow = { ...one, closed: { how: 'acked', at: iso(1), by: 'human' } } as unknown as OrgThread
-    expect(unreadAnswerLeft(one), 'open: its answer is unread').toBe(true)
-    expect(unreadAnswerLeft(closedRow), 'closed by his press: nothing is left').toBe(false)
+    expect(leftOnPress(one, []).his, 'open: its answer is unread').toBe(true)
+    expect(leftOnPress(closedRow, []).his, 'closed by his press: nothing is left').toBe(false)
     let m = stayLastBox(NO_STAYS, one, 'tm-trellis0011', T0, { 'tm-trellis0011': iso(-40) })
     m = boxPressAnswered(m, one.id, true, T0 + 300)
     expect(cardGreyed(m, one.id)).toBe(true)

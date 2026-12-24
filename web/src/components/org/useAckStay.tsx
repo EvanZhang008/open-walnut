@@ -28,10 +28,11 @@ import { cardMoves, patchLeaves, type AckSeen, type LeaveHow } from './thread-le
 import { ackAnswersPatch } from './thread-card-ack';
 import { APPROVED_WORD, DENIED_WORD, REPLIED_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
-import { DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFolds, placeOnly, pressWordsOn, stayFolded, approvalNews, elseWaits, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayFollowedCard, stayLastBox, staySnoozed, stayApproved, undoOf, undoWaits, unreadAnswerLeft, type AckStays, type FiledPress, rowOf } from './ack-stay';
+import { DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFolds, placeOnly, pressWordsOn, stayFolded, approvalNews, elseWaits, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayFollowedCard, stayLastBox, staySnoozed, stayApproved, undoOf, undoWaits, type AckStays, type FiledPress, rowOf } from './ack-stay';
 import { pressRecordOf } from './ack-stay-place';
+import { cameSince, leftOnPress } from './thread-pressed';
 export { pressRecordOf };
-import { cameSince, dropStay, drawStays, letPlacesGo, placedIds, releaseAtTimer, settleStays, undoStillOut, undoSteps } from './ack-stay-draw';
+import { dropStay, drawStays, letPlacesGo, placedIds, releaseAtTimer, settleStays, undoStillOut, undoSteps } from './ack-stay-draw';
 import { cardsWriting, useWritingHold } from './stay-writing';
 import { useKeysBelow } from './keys-below';
 import { useLetGoOnInput } from './let-go-input';
@@ -300,7 +301,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     let filed: FiledPress | undefined;
     const named = patch.ack_answers?.map((a) => a.id) ?? (patch.ack_answer !== undefined ? [patch.ack_answer] : []);
     const onFiled = (t: OrgThread | undefined) => { filed = filedPress(t, named); };
-    const onSaved = (t: OrgThread | undefined) => { moved = !!t && !!now && cardMoves(now, t, live ?? undefined); owed = !!t && unreadAnswerLeft(t); onFiled(t); opts?.saved?.(t); };
+    const onSaved = (t: OrgThread | undefined) => { moved = !!t && !!now && cardMoves(now, t, live ?? undefined); owed = !!t && leftOnPress(t, []).his; onFiled(t); opts?.saved?.(t); };
     const keep = (t: OrgThread | undefined) => { onFiled(t); opts?.saved?.(t); };
     const told: WriteOpts | undefined = last ? { ...opts, held: true, skipped: onSkipped, saved: keep } : oneBox ? { ...opts, skipped: onSkipped, saved: onSaved } : whole || boxes ? { ...opts, saved: keep } : opts;
     const end = beginOut(out.current, threadId);
@@ -371,32 +372,23 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   // His choice on a decision (a choice, a reply in its field, an answer): the card greys in place saying
   // what he chose, drawn from the row as the list shows it now (stayChose). Its settle takes the write's
   // answer: one that did not go puts the stay back; until it comes, his Clear all keeps the card (`out`).
-  const hold = useLeanCallback((threadId: string, how: LeaveHow, words?: string, pictures = 0, saw?: readonly AckSeen[]): ((ok?: boolean) => void) | undefined => {
-    // His Follow up on a list that holds every press greys the card whole, as his reply on a decision does.
+  const hold = useLeanCallback((threadId: string, how: LeaveHow, words?: string, pictures = 0): ((ok?: boolean) => void) | undefined => {
+    // His Follow up that names no box of the card, on a list that holds every press: see `owed`.
     const followUp = every && how === 'follow-up';
     if (!holdsChoice(how) && !followUp) return undefined;
     const row = (drawStays(live, latest.current) ?? []).find((t) => t.id === threadId);
     if (!row) return undefined;
-    // His reply or choice on the thread's own decision reads the whole card (its send carries `seen`): it greys
-    // whole, never the decision box alone with a live Acknowledge beside it (2026-12-11, the lead). His answer
-    // to a letter, a Board choice or a held ask carries no `seen`, so the server reads none of the card's other
-    // boxes: while another box still waits for him only the decision box greys and the rest keep their
-    // Acknowledge (2026-12-11 review M1; the whole-card rule there waits for `seen` on those paths).
-    // So with something that came on the card while he typed his answer (not in `saw`): he has not read it. What he saw
-    // greys with the decision, as the server reads it (2026-12-24).
+    // His press on the decision (a choice, his typed reply, an answer) reads the decision's box alone, on the server too:
+    // the card greys whole only when nothing else on it is his (ack-stay.ts elseWaits); else the decision's box greys
+    // alone and the rest stays live, each box with its own Acknowledge.
     // The words of the letter or Board choice he answers are what he answers, no other box of the card: the server reads
     // them with his answer (heldAskSeen), so the card greys whole (2026-12-24: its head went on asking him to decide).
     const asked = how === 'answer' && replyEnds ? heldAskSeen(row) : [];
-    const acks = asked.length ? drawnAcks.current.get(threadId)?.filter((d) => !asked.some((a) => a.id === d.id && a.at === d.at)) : drawnAcks.current.get(threadId);
-    const still = (acks ?? []).filter((d) => !boxGreyed(latest.current, threadId, d.id, d.at));
-    const had = (d: AckSeen) => !!saw?.some((s) => s.id === d.id && s.at === d.at);
-    const came = !!saw && still.some((d) => !had(d));
-    const read = came ? still.filter(had) : [];
-    // The whole card greys only when nothing else on it is unread by him, whatever his press on its decision was (a
-    // choice, his typed reply, an answer): while another box still waits for him the decision's box greys alone, the
-    // rest stays live, each box with its own Acknowledge, and his press reads none of them (stay-seen.ts).
-    // His Follow up from the card's own field is no press on a box: the server reads the card with it, so it greys whole as before.
-    const owed = !followUp && (came || elseWaits(latest.current, threadId, acks, row));
+    const acks = drawnAcks.current.get(threadId)?.filter((d) => !asked.some((a) => a.id === d.id && a.at === d.at));
+    // His Follow up that names no box comes from a card with none that takes his words (closed, or drawn without boxes):
+    // the server reads the whole card with it, so it greys whole. The field at the end of a card of boxes names the box it
+    // answers (thread-card-field.tsx, PoppedThreadCard.tsx) and greys that one alone (heard).
+    const owed = !followUp && elseWaits(latest.current, threadId, acks, row, [{ id: DECISION_BOX }, ...asked]);
     // His words from the card's field keep the focus in a text field (he goes on typing in the card he writes in); a key goes on as his Acknowledge's does.
     const typed = how === 'follow-up' || how === 'reply' ? wordsPressOf(threadId) : null;
     if (typed) focusAfterWords(threadId, typed); else focusOnward(threadId, owed ? ENTRY_ROWS : CARD_ROWS, onward, owed);
@@ -408,14 +400,14 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     // With the decision box greyed alone too (his choice or his typed reply: else the field stood empty and greyed, his
     // words nowhere on the card). An answer to the ask the card holds keeps its own answer row there.
     const sent = (!owed || how !== 'answer') && holdsChoice(how) && (words?.trim() || pictures) ? { text: words?.trim() ?? '', pictures, ...(word !== REPLIED_WORD ? { pick: true as const } : {}) } : null;
-    setHeld((h) => { const next = withRead(stayChose(h.m, row, Date.now(), word, owed, words ?? ''), row, read); return { key: h.key, m: sent ? withSent(next, threadId, sent) : next }; });
+    setHeld((h) => { const next = stayChose(h.m, row, Date.now(), word, owed, words ?? ''); return { key: h.key, m: sent ? withSent(next, threadId, sent) : next }; });
     const end = beginOut(out.current, threadId);
     // Held in place, the card goes nowhere at his press: a move meanwhile is the node's (heldNoLeave).
     heldNoLeave(threadId);
     // The one way the write's answer reaches the stay: taken, his words read as sent; refused, the stay before is back.
     return (ok = false) => {
       end();
-      if (!ok) { setHeld((h) => ({ key: h.key, m: refuseChoice(read.length ? refusePress(h.m, threadId, read.map((s) => s.id)) : h.m, threadId, was, owed) })); setRefused((r) => [...r, threadId]); }
+      if (!ok) { setHeld((h) => ({ key: h.key, m: refuseChoice(h.m, threadId, was, owed) })); setRefused((r) => [...r, threadId]); }
       else if (sent) setHeld((h) => ({ key: h.key, m: sentAccepted(h.m, threadId) }));
     };
   }, [live, every, onward]);
@@ -430,8 +422,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     const row = (drawStays(given.threads, now) ?? []).find((t) => t.id === threadId);
     if (!row) return undefined;
     const s = now.stays.get(threadId);
-    const choiceOpen = row.state === 'needs' && !row.closed && !s?.said;
-    const owed = others || choiceOpen || elseWaits(now, threadId, drawnAcks.current.get(threadId), row);
+    const owed = others || elseWaits(now, threadId, drawnAcks.current.get(threadId), row);
     focusOnward(threadId, owed ? APPROVAL_ROWS : CARD_ROWS, onward, owed);
     const box = approvalBox(approvalId);
     setHeld((h) => ({ key: h.key, m: stayApproved(h.m, row, Date.now(), approvalId, how === 'deny' ? DENIED_WORD : APPROVED_WORD, owed) }));
@@ -453,8 +444,8 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
 
   // threads_leave_at_once: the store's mark draws the thread as the server files it on every other
   // surface at once; this list holds the card of his choice, never takes it away (no `card` passed on).
-  const leave = useLeanCallback((threadId: string, how: LeaveHow, words?: string, card?: string, pictures?: number, saw?: readonly AckSeen[]): LeaveSettle => {
-    const undo = hold(threadId, how, words, pictures, saw);
+  const leave = useLeanCallback((threadId: string, how: LeaveHow, words?: string, card?: string, pictures?: number): LeaveSettle => {
+    const undo = hold(threadId, how, words, pictures);
     const settle = given.leave!(threadId, how, words, undo ? undefined : card);
     return (ok, saved, why) => { undo?.(ok); settle(ok, saved, why); };
   }, [given.leave, hold]);
@@ -603,9 +594,6 @@ export function useChoiceHeld(threadId: string): boolean {
 
 /** An approval drawn on a card (ThreadApprovals.tsx): what his answer on it greys when the card stays his. */
 const APPROVAL_ROWS = '.approval-thread-box';
-
-/** The boxes his answer to the decision read beside it, greyed with it (stayBoxes); none: `m`. */
-const withRead = (m: AckStays, row: OrgThread, read: readonly AckSeen[]): AckStays => (read.length ? stayBoxes(m, row, read.map((s) => s.id), Date.now(), false, Object.fromEntries(read.map((s) => [s.id, s.at]))) : m);
 
 /** Where his press on one box's own Send is kept (useAckStay pressed): by card and box. */
 function pressKey(threadId: string, box: HeardBox): string { return `${threadId}\n${box.re}`; }

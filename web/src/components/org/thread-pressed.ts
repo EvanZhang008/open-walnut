@@ -6,15 +6,26 @@
  * one list's (src/core/org/thread-status5.ts status5Of, statusItemsOf).
  */
 import type { OrgThread } from '@/api/org-threads';
+import { summaryAt, waitsForAnswer } from '@open-walnut/thread-view';
 import { DECISION_KEY, messageStatus, status5Of, statusItemsOf, type Status5Thread, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
 import { heardOn } from './thread-drawn-now';
 import { answersReadOn, type AckSeen } from './thread-left';
 
 /** His presses on a card: the boxes pressed, each by its id as the card gives it and the time it showed; `card`: the whole card, by his words on it. */
-export type Pressed = ReadonlyArray<{ id: string; at?: string }> | 'card';
+export type Pressed = readonly Press[] | 'card';
+export interface Press { id: string; at?: string }
 
-/** What his presses leave on a card: the thread's status then, and whether a message of it is still his (to read or to decide). */
-export interface PressLeft { status: ThreadStatus5; his: boolean }
+/** What his presses leave on a card: the thread's status then (null: not known), and whether a message of it is still his (to read or to decide). */
+export interface PressLeft { status: ThreadStatus5 | null; his: boolean }
+
+/** The box a press named says words newer than it showed (`seen`: words that came while he typed, or since his press): what stands there now he has not read. Pure. */
+export function cameSince(row: OrgThread, seen: { id: string; at: string }): boolean {
+  const at = seen.id === 'opener' ? row.opener?.at : seen.id === 'description' ? summaryAt(row) : row.messages.find((x) => x.id === seen.id)?.answer?.at;
+  return !!at && at > seen.at;
+}
+
+/** The presses of `pressed` that read what their box says on `t` now: a press on words the node wrote anew since reads none of the new ones. Pure. */
+const standing = (t: OrgThread, pressed: readonly Press[]): readonly Press[] => pressed.filter((p) => !p.at || !cameSince(t, { id: p.id, at: p.at }));
 
 /**
  * `t` as it will be once his presses (`pressed`) are written: the answers read as answersReadOn reads them
@@ -28,11 +39,12 @@ export interface PressLeft { status: ThreadStatus5; his: boolean }
  */
 export function pressedOn(t: OrgThread, pressed: Pressed, at: string): OrgThread | null {
   const card = pressed === 'card';
-  const ids = new Set(card ? [] : pressed.map((p) => p.id));
+  const on = card ? [] : standing(t, pressed);
+  const ids = new Set(on.map((p) => p.id));
   const items = statusItemsOf(t as unknown as Status5Thread);
   const hit = items.filter((x) => x.item.author === 'node' && !x.item.acted && (card || x.boxes?.some((b) => ids.has(b))));
   const answered = card || ids.has(DECISION_KEY);
-  const reads = card ? [] : pressed.filter((p) => p.id !== DECISION_KEY);
+  const reads = on.filter((p) => p.id !== DECISION_KEY);
   // A box with no time shown is read as it stands (the server's AckSeen: no `at`, no check).
   const marked = reads.length ? answersReadOn(t, reads as readonly AckSeen[], at) : null;
   // A reply with no id of its own is one the list derives from the answer's read mark, which answersReadOn wrote; the
@@ -55,15 +67,27 @@ export function pressedOn(t: OrgThread, pressed: Pressed, at: string): OrgThread
 }
 
 /**
+ * An answer under a message with no request number is unread by its own mark, `but` (the boxes pressed) left out. The status
+ * list derives such a reply's act from the thread's old marks, and his Acknowledge of one box moves those past the others
+ * he has not read (2026-12-08, a card in Waiting). Holding words alone are no answer (waitsForAnswer). Pure.
+ */
+const unreadBeforeNumbers = (t: OrgThread, but: ReadonlySet<string>): boolean =>
+  t.messages.some((m) => (m as { req?: number }).req === undefined && !but.has(m.id) && !waitsForAnswer(t, m) && !m.readAt && !(m.answer as { readAt?: string } | undefined)?.readAt);
+
+/**
  * What his presses leave on the card `t`: the status of the thread as it will be once they are written
  * (pressedOn), read from the one status list (status5Of), and whether a message of it is still his there.
- * The one reading of "what is left for him" by the status list: the card's head at his press (conversation-status.ts
- * heldHeadStatus) and the settle of a stay his words from elsewhere reach (ack-stay-draw.ts partLeft) ask here. Null: not known. Pure.
+ * The one answer to "is anything else on this card his": the card's head at his press (conversation-status.ts
+ * heldHeadStatus), every press on a part of it (ack-stay.ts elseWaits) and the settle of a stay his words from
+ * elsewhere reach (ack-stay-draw.ts settleStays) ask here. Where a pressed box holds a message the list cannot name, the
+ * status after it is not known (null), but what the other boxes ask of him is: they stand as they are ('decide'
+ * is said then too). Pure but for the clock.
  */
-export function leftOnPress(t: OrgThread, pressed: Pressed, now: number = Date.now()): PressLeft | null {
+export function leftOnPress(t: OrgThread, pressed: Pressed, now: number = Date.now()): PressLeft {
   const after = pressedOn(t, pressed, new Date(now).toISOString());
-  if (!after) return null;
-  const s = after as unknown as Status5Thread;
-  const his = !after.closed && statusItemsOf(s).some((x) => { const m = messageStatus(x.item, now); return m === 'read' || m === 'decide'; });
-  return { status: status5Of(s, now).thread, his };
+  const s = (after ?? t) as unknown as Status5Thread;
+  const ids = new Set(pressed === 'card' ? [] : standing(t, pressed).map((p) => p.id));
+  const left = s.closed || (!after && pressed === 'card') ? [] : statusItemsOf(s).filter((x) => after || !x.boxes?.some((b) => ids.has(b))).map((x) => messageStatus(x.item, now));
+  const his = left.some((m) => m === 'read' || m === 'decide') || (pressed !== 'card' && !s.closed && unreadBeforeNumbers(after ?? t, ids));
+  return { status: after ? status5Of(s, now).thread : left.includes('decide') ? 'decide' : null, his };
 }
