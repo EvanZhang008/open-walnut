@@ -198,6 +198,8 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   // A message's status word that went with his press (ConversationWordKept): a dot and a word of Walnut's own, its room kept.
   'web/src/components/org/ConversationStatus.tsx :: inline (1)': CONTROL,
   'web/src/components/org/card-live-words.tsx :: inline (2)': CONTROL,
+  // The room of a box's menu key before its replies have ids (thread-card-box-menu.tsx): an icon key, no words.
+  'web/src/components/org/thread-card-box-menu.tsx :: inline (1)': CONTROL,
   // The session history's hidden 2049 px line that keeps its WebKit layer tiled (utils/webkit-layer-tiling.ts): empty content, no words.
   'web/src/styles/globals.css :: .session-history[data-keep-tiled]::after': 'an empty 1 px line that only widens the layer: no words a painter marks',
   // The Settings pane's hidden 2049 px line, the same device (settings-nav.css).
