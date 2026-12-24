@@ -1536,7 +1536,7 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   `threads_request_response` was on, and answers `{ task_id, thread, written, left: [{ message, why }] }`. It adds that
   line only (`core/org/request-asks-fill.ts`); a question whose Request has a line already is left (`has_line`). `undo: true` takes off
   exactly these lines, on a closed thread and with the experiment off too. A write answers `409 request_response_off` while the experiment is off.
-- One record per message, counted (additive, 2026-12-23): `GET /api/v1/org/threads-one-record[?all=1]` answers
+- One record per message, counted (additive, 2026-12-23): `GET /api/v1/org/threads-one-record[?all=1][&limit=N][&offset=N]` answers
   `{ report }`: what reading the Threads store as one record per message would do to it, counted once by the leader some
   minutes after a start and never written to a thread (`core/org/one-record-look.ts`); null before it was made. No other reader uses that reading yet.
   `totals` holds pairs `[before, after]` of `messages`, `unread`, `decisions` and `twice`, with `gone`, `back`,
@@ -1549,7 +1549,8 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   worked or waited and come under Needs you, with a count by node), `under` (replies moved under the message whose
   answer they are), `unnamed` (those no answer names, left where they are) and `inside` (unread ones that stand
   whole in another under the same message);
-  `ready`: nothing gone, back, lost, twice or at fault; `rows` the threads worth a look, `all=1` every one. Ids and
+  `ready`: nothing gone, back, lost, twice or at fault; `rows` the threads worth a look, `all=1` every one, 100 at a time (`limit` at most 500, `offset`;
+  `page` says which, additive, 2026-12-24). Ids and
   numbers only, never a word of a thread. 503 `primary_only` on a replica.
 - Thread reminder count (additive, 2026-12-17): `GET /api/v1/thread-note-count[?every=1][&totals=1][&at=<ISO time>]` answers
   `{ at, reasons, nodes: [{ node, overdue, due, named: { overdue, lines }, held, leftOver, target, wakes, unsettled }],
@@ -2315,6 +2316,14 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   as without it. A malformed field (not a list, an item that is not `{ id, at }`, more than 50) is
   ignored whole, never refused. An older server ignores it and reads the decision's box alone; an
   older client never sends it.
+- `GET /api/v1/tasks/:id/threads?rows=lean|whole` (additive, 2026-12-24) answers one page of that list, cut
+  on the server: `limit` (default 20, at most 100) and `offset`, and only the threads `ids` (comma
+  separated, at most 50) and `state` (`new`, `working`, `needs`, `answered`, `pending`, `open`, `closed`)
+  name; `open=1` and `closed=1` as before. Beside the fields above: `page` `{ offset, shown, total,
+  next_offset? }`, `open_count` and `missing` (the `ids` not there). `whole` keeps each thread as above.
+  `lean` gives thread_list's row for each: id, title, state, tldr, times and counts (`messages` is a number),
+  and `next`, how to read on; `bodies=1` adds its messages, each cut to `body_max`. A read with no `rows` is
+  the whole list, as before. `thread_list` and an agent's read of this path through the `api` op ask for `rows=lean`.
 - `GET /api/v1/tasks/:id/threads/:thread` → `200 { task_id, thread }`: one thread whole (a
   Conversation opened after a cut read); `404 no_thread`.
   Additive, 2026-11-27: a thread carries `was`, the ids of the threads merged into it (newest

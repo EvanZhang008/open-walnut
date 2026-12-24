@@ -47,6 +47,9 @@ it('is null, then counts the store once made, and changes no thread', async () =
   const { report } = JSON.parse((await call('GET', '/api/v1/org/threads-one-record?all=1')).text) as { report: { threads: number; rows: Array<{ thread: string; node: string }>; totals: Record<string, unknown> } }
   expect(report).toMatchObject({ threads: 2, totals: { lost: 0, extra: 0, back: 0, joined: 0, messages: [2, 2] } })
   expect(report.rows[0]!.node).toBe(task)
+  // One page of rows, over counts of the whole store.
+  const second = JSON.parse((await call('GET', '/api/v1/org/threads-one-record?all=1&limit=1&offset=1')).text) as { report: unknown }
+  expect(second.report).toMatchObject({ threads: 2, page: { offset: 1, shown: 1, total: 2 }, rows: [report.rows[1]] })
   expect(JSON.stringify(report)).not.toMatch(/pear/i)
   expect(await list()).toBe(before)
 })

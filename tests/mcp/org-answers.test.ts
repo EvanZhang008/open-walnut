@@ -104,8 +104,8 @@ describe('thread_list pages short rows; thread_get reads one thread', () => {
 
   it('the default answer for 60 threads fits its cap, says the page and names the next one', async () => {
     const { result, answer, calls } = await run('thread_list', {}, { 'GET /tasks/vp-1/threads': list })
-    expect(calls.at(-1)!.path).toBe('/tasks/vp-1/threads?open=1')
-    expect(size(result)).toBeGreaterThan(200_000)
+    expect(calls.at(-1)!.path).toBe('/tasks/vp-1/threads?open=1&rows=whole')
+    expect(size(result)).toBeGreaterThan(60_000)
     expect(size(answer)).toBeLessThanOrEqual(CONTENT_MAX_CHARS)
     // As many of the first 20 as fit, and the next page starts right after them (none skipped).
     const shown = (answer.threads as unknown[]).length
@@ -119,7 +119,7 @@ describe('thread_list pages short rows; thread_get reads one thread', () => {
     expect(answer._cut).toBeUndefined()
   })
 
-  it('offset and limit page in the handler; the next page follows', async () => {
+  it('offset and limit choose the page; the next page follows', async () => {
     const { answer } = await run('thread_list', { offset: 40, limit: 20 }, { 'GET /tasks/vp-1/threads': list })
     const page = answer.page as { offset: number; shown: number; total: number; next_offset?: number }
     expect(page).toMatchObject({ offset: 40, total: 60 })
@@ -130,17 +130,18 @@ describe('thread_list pages short rows; thread_get reads one thread', () => {
 
   it('ids reads a closed thread too (so a reopen can be checked), and names an id that is not there', async () => {
     const { answer, calls } = await run('thread_list', { ids: ['th-dead00', 'th-ffffff'] }, { 'GET /tasks/vp-1/threads': list })
-    expect(calls.at(-1)!.path).toBe('/tasks/vp-1/threads')
+    expect(calls.at(-1)!.path).toBe('/tasks/vp-1/threads?rows=whole&ids=th-dead00%2Cth-ffffff')
     expect(answer.threads).toEqual([expect.objectContaining({ id: 'th-dead00', state: 'closed', closed: 'acked' })])
     expect(answer.missing).toEqual(['th-ffffff'])
     const closed = await run('thread_list', { state: 'closed' }, { 'GET /tasks/vp-1/threads': list })
     expect((closed.answer.threads as unknown[]).length).toBe(1)
   })
 
-  it('a call with none of the new arguments keeps its old answer for server code', async () => {
+  it('server code and `_full` read the page\'s threads whole, never the whole list (2026-12-24)', async () => {
     const { result } = await run('thread_list', {}, { 'GET /tasks/vp-1/threads': list })
-    expect((result as { threads: unknown[] }).threads).toHaveLength(60)
-    expect((result as { page?: unknown }).page).toBeUndefined()
+    const r = result as { threads: model.OrgThread[]; page: unknown }
+    expect(r.page).toEqual({ offset: 0, shown: 20, total: 60, next_offset: 20 })
+    expect(r.threads).toEqual(threads.slice(0, 20))
   })
 
   it('thread_get: the head, the newest 10 messages cut, a repeated answer named once, one message whole', async () => {

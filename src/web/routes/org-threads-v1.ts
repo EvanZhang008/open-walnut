@@ -8,6 +8,7 @@
  *                                                        (`known`, opt-in: the same bytes as the client holds answer { unchanged: true, digest },
  *                                                          else the answer with `digest` first: threads-known-digest.ts;
  *                                                          with `&delta=1` only the threads that changed: threads-delta-answer.ts)
+ *                                                          (`rows=lean|whole`, opt-in: one page of it, cut here: threads-page-answer.ts)
  *                                                        { task_id, threads, closed_count, shown_count }  (with threads_layers on, each
  *                                                          thread under a parent carries `parent` { id, title, named }; open first; each message with
  *                                                          the node's answer, read from its chat in the background; each thread's
@@ -122,6 +123,8 @@ import { turnCardsRead } from '../../core/org/turn-cards-read.js'
 import { queuedOnThreads, queuedServed, queuedSessionsOf } from '../../core/org/turn-queued.js'
 import { answerDeltaWhenAsked } from './threads-delta-answer.js'
 import { answerUnchangedWhenKnown } from './threads-known-digest.js'
+import { answerLeanWhenAsked, pageAsked } from './threads-page-answer.js'
+import { threadsPage } from '../../ops/threads-page.js'
 
 export const orgThreadsV1Router = Router()
 
@@ -138,6 +141,8 @@ export const orgThreadsV1Router = Router()
 function shapeAnswer(req: Request, res: Response, work: Work5): void {
   // `known` with `delta=1` (the web's list): what changed since the answer it holds, read off the threads as everything below shaped them.
   answerDeltaWhenAsked(req, res)
+  // `rows=lean` (thread_list, an agent's read): the page's threads as rows, made of them as everything below shaped them.
+  answerLeanWhenAsked(req, res)
   // threads_conversation_status: every thread an answer carries gets its status5, judged once (thread-status5-served.ts), on the copy sent.
   const add = status5Adder(undefined, work)
   const sent = res.json.bind(res)
@@ -407,6 +412,8 @@ orgThreadsV1Router.get('/threads-kept', route(async (_req, res) => {
 orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   // `?known=`: the same bytes as the answer the client holds come back as `{ unchanged, digest }` (threads-known-digest.ts).
   answerUnchangedWhenKnown(req, res)
+  // `rows`: one page, cut below over the finished list; null for the web, the phone and any read that names none.
+  const asked = pageAsked(req)
   // Threads are off as a whole (the experiment threads): a person's own client that still shows a
   // node's Threads (a phone app or a page from before the switch) reads none, never an error. A
   // session is told they are off (keeperOnly's 409), so it stops asking.
@@ -440,7 +447,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   // (QA 2026-12-18: a session found one by thread_list and titled it): it opens one with thread_create.
   // His own client still reads them all.
   if (callerSidOrOutside(req) !== undefined) threads = threads.filter((t) => !heldAsChat(t))
-  const limit = positive(req.query.limit)
+  const limit = asked ? undefined : positive(req.query.limit)
   if (limit !== undefined) threads = threads.slice(0, limit)
   // A merge's record and a move's pointer keep no words: `went`, the words of the thread each went into, for its head line
   // (thread-went-words.ts). Started here, beside the reads below, so it adds no time of its own.
@@ -520,11 +527,12 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   ])
   // Answers still missing are read from the node's chat meanwhile; a kept one says so (org-threads:changed).
   void resolveThreadAnswers(task.id)
-  res.json({
+  const answer = {
     task_id: task.id, title: task.title, threads: out,
     closed_count: file.threads.filter((t) => !!t.closed).length,
     shown_count: inViewMemo(vm, () => threadCounts([...all, ...below], now)).shown,
-  })
+  }
+  res.json(asked ? threadsPage(answer, asked) : answer)
 }))
 
 /**

@@ -24,6 +24,7 @@ import { cutTextPath, type AnswerFit } from './answer.js'
 import { agentReadsFramed, frameApiAnswer } from './outside-api-routes.js'
 import { memoryAcrossText, memoryDocName, type MemoryTexts } from '../lib/memory-doc-name.js'
 import { OwnRefusalError, SHORTENED_TEXT_CODE, badInput } from './own-refusal.js'
+import { askLean, fitThreadsPage } from './threads-page.js'
 
 /** How long an agent's search waits for the meaning lane's query embedding. */
 export const SEARCH_SEMANTIC_WAIT_MS = 2500
@@ -786,10 +787,11 @@ defineOp({
     // contract (rawRequest), so non-v1 routes are reachable too.
     // The answer of a route that answers outside text, any method, comes back framed as data
     // (outside-api-routes.ts) when a model may read it; a person and a program read it plain (agentReadsFramed).
-    const answer = await call(method, path, args.body)
+    // A task's whole Threads list, read by a model: a page of rows, cut where they are kept (threads-page.ts).
+    const answer = await call(method, method === 'GET' && agentReadsFramed(caller) ? askLean(path) : path, args.body)
     return agentReadsFramed(caller) ? frameApiAnswer(path, answer, caller?.kind === 'agent') : answer
   },
   // Its answer is what the endpoint answered (a GET as much as a write): content, with a larger cap.
-  answer: { kind: 'content', max: 12_000 },
+  answer: { kind: 'content', max: 12_000, shape: ({ result, max }) => fitThreadsPage(result, max) },
   tags: { readonly: false, remote: 'allow' },
 })

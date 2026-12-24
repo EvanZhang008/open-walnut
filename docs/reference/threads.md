@@ -794,7 +794,7 @@ opens the thread it is in now. Merges made before take the title from their reco
 (`thread-merged-ids.ts`), as long as that record is still there.
 
 How many threads were merged or closed while something in them was not finished is counted by
-`POST /api/v1/org/threads-unfinished`, read with `GET` (`thread-unfinished.ts`): the fast model reads
+`POST /api/v1/org/threads-unfinished`, read with `GET` (`thread-unfinished.ts`; `rows=1` lists them, 100 at a time): the fast model reads
 each on the server, no thread changes, and a copy of each unfinished one is kept in
 `org/threads-backup/unfinished/`. A thread he closed himself is his decision and is not judged.
 

@@ -99,7 +99,7 @@ export function startLook(opts: { ephemeral?: boolean; afterMs?: number; read?: 
 }
 
 /** The report as it is read: its sums, and the threads worth a look (`all`: every one). Pure. */
-export function lookAnswer(r: LookReport, all = false): Record<string, unknown> {
+export function lookAnswer(r: LookReport, all = false): Record<string, unknown> & { rows: LookRow[] } {
   const { rows, ...head } = r;
   return { ...head, threads: rows.length, ready: !rows.some(bad) && !r.failed.length, totals: lookTotals(rows), notable: rows.filter(notable).length, rows: all ? rows : rows.filter(notable) };
 }

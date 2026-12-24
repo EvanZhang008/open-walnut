@@ -6,9 +6,10 @@ import { z } from 'zod'
 import { defineOp } from './registry.js'
 import { withOutcome } from './outcome.js'
 import {
-  THREAD_BODY_MAX, THREAD_GET_MAX, THREAD_GET_MESSAGES, THREAD_LIST_PAGE, fitPage, nextPageCall, objOf, pageBudget, pageOf, pageWords, receiptBase,
-  threadRead, threadReceipt, threadRow, type Page, type ThreadLike,
+  THREAD_BODY_MAX, THREAD_GET_MAX, THREAD_GET_MESSAGES, THREAD_LIST_PAGE, fitPage, nextPageCall, objOf, pageBudget, pageWords, receiptBase,
+  threadRead, threadReceipt, type Page, type ThreadLike,
 } from './org-answer-shapes.js'
+import { LIST_STATES, PAGE_IDS_MAX, PAGE_THREADS_MAX, pageQuery, rowOf, threadsPage, type PageAsk } from './threads-page.js'
 import { CONTENT_MAX_CHARS } from './answer.js'
 import type { OpCall } from './core.js'
 import { THREADS_OPTIONS_RULE, THREADS_MOVE_RULE } from '../core/org/thread-rules.js'
@@ -119,17 +120,11 @@ function threadWriteReceipt(result: unknown, extra: Record<string, unknown> = {}
 /** The keys of a thread op, for a refusal that names them (thread-corrected-call.ts withCorrectedCall). */
 const keysOf = (input: Record<string, unknown>): string[] => Object.keys(input)
 
-const LIST_STATES = [...THREAD_STATES, 'open', 'closed'] as const
-
-/** Thread_list's answer to an agent: a page of short rows (threadRow) that fits, the next page named. */
+/** Thread_list's answer to an agent: as many of the page's short rows (threadRow) as fit, the next page named. */
 function threadListAnswer(result: unknown, args: Record<string, unknown>, cap: number): unknown {
   const r = objOf(result)
-  const threads = (Array.isArray(r.threads) ? r.threads : []) as ThreadLike[]
-  const opts = { bodies: args.bodies === true, bodyMax: typeof args.body_max === 'number' ? args.body_max : undefined }
-  // The handler paged when the call named offset or limit; the page size is its limit, else the default.
-  const at = r.page ? r.page as Page : { offset: 0, total: threads.length }
-  const want = typeof args.limit === 'number' ? threads : threads.slice(0, THREAD_LIST_PAGE)
-  return fitPage(want.map((t) => threadRow(t, opts)), at.offset, at.total, (rows, page) => {
+  const at = r.page as Page
+  return fitPage((r.threads as ThreadView[]).map((t) => rowOf(t, args as PageAsk)), at.offset, at.total, (rows, page) => {
     const more = nextPageCall('thread_list', args, page)
     return {
       ...receiptBase(r, ['missing']),
@@ -150,36 +145,26 @@ defineOp({
     task: TASK_ARG,
     closed: z.boolean().optional().describe('Also the closed ones of the past week'),
     state: z.enum(LIST_STATES).optional().describe('Only this state: new, working, needs, answered, pending, open (all open ones) or closed'),
-    ids: z.array(THREAD_ID).min(1).max(50).optional().describe('Only these threads, open or closed'),
+    ids: z.array(THREAD_ID).min(1).max(PAGE_IDS_MAX).optional().describe('Only these threads, open or closed'),
     offset: z.number().int().min(0).optional().describe('Skip this many (the next page)'),
-    limit: z.number().int().min(1).max(100).optional().describe(`At most this many (default ${THREAD_LIST_PAGE})`),
+    limit: z.number().int().min(1).max(PAGE_THREADS_MAX).optional().describe(`At most this many (default ${THREAD_LIST_PAGE})`),
     bodies: z.boolean().optional().describe('Each thread with its messages, each cut to body_max'),
     body_max: z.number().int().min(100).max(16000).optional().describe(`With bodies: characters of each message and answer (default ${THREAD_BODY_MAX})`),
   },
-  handler: async (args, call) => {
+  handler: async (args, call, caller) => {
     const id = await ownTask(args, call)
-    const ids = Array.isArray(args.ids) ? args.ids as string[] : undefined
-    const state = typeof args.state === 'string' ? args.state : undefined
+    const { ids, state, offset, limit } = args as PageAsk
     // A closed thread is read only when asked for: by closed, by state closed, or by its id.
     const withClosed = args.closed === true || state === 'closed' || !!ids
-    const body = await call('GET', `/tasks/${encodeURIComponent(id)}/threads${withClosed ? '' : '?open=1'}`) as { title?: string; threads: ThreadView[]; closed_count?: number }
-    const open = body.threads.filter((t) => !t.closed).length
-    const said = `"${body.title}" has ${open} open thread(s)${body.closed_count ? ` (${body.closed_count} closed this week)` : ''}.`
-    // No new argument: the answer as it always was.
-    if (!ids && !state && args.offset === undefined && args.limit === undefined) return withOutcome(body, said, 'No further action is required.')
-    let threads = body.threads
-    if (ids) threads = threads.filter((t) => ids.includes(t.id))
-    if (state) threads = threads.filter((t) => (state === 'closed' ? !!t.closed : state === 'open' ? !t.closed : !t.closed && t.state === state))
-    const missing = ids?.filter((x) => !body.threads.some((t) => t.id === x)) ?? []
-    let page: Page | undefined
-    if (args.offset !== undefined || args.limit !== undefined) {
-      const p = pageOf(threads, { offset: args.offset, limit: args.limit }, threads.length)
-      threads = p.rows
-      page = p.page
-    }
-    const matched = page?.total ?? threads.length
+    // An agent reads rows; `_full`, a person and a program (no `answer`) the page's threads whole.
+    const got = await call('GET', `/tasks/${encodeURIComponent(id)}/threads?${withClosed ? '' : 'open=1&'}${pageQuery(caller?.answer ? 'lean' : 'whole', args as PageAsk)}`) as Record<string, unknown>
+    // A server from before the page (2026-12-24) sends the whole list: the same cut, here.
+    const { open_count: open, missing = [], next: _next, ...body } = got.page ? got as ReturnType<typeof threadsPage> : threadsPage(got, args as PageAsk)
+    const said = `"${String(body.title)}" has ${open} open thread(s)${body.closed_count ? ` (${String(body.closed_count)} closed this week)` : ''}.`
+    if (!ids && !state && offset === undefined && limit === undefined) return withOutcome(body, said, 'No further action is required.')
+    const matched = body.page.total
     return withOutcome(
-      { ...body, threads, matched, ...(page ? { page } : {}), ...(missing.length ? { missing } : {}) },
+      { ...body, matched, ...(missing.length ? { missing } : {}) },
       `${said} ${matched} match${state ? ` state ${state}` : ''}${ids ? ` of the ${ids.length} id(s) asked` : ''}.`
         + (missing.length ? ` Not here: ${missing.join(', ')} (a closed thread is kept a week; a merged one is under the thread it went to).` : ''),
       'No further action is required.',
