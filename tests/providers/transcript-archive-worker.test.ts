@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MANIFEST_SUFFIX, archiveTranscripts } from '../../src/providers/transcript-archive.js'
 import { createArchiveWorker, type ArchiveWorker, type ArchiveWorkerStart } from '../../src/providers/transcript-archive-worker.js'
+import { spawn as offThreadSpawn } from '../../src/lib/spawn-off-thread.js'
 import { restorePlain } from '../helpers/restore-archived.js'
 
 const DAY = 86_400_000
@@ -29,12 +30,15 @@ let root: string
 let proj: string
 let worker: ArchiveWorker | null = null
 let fallbacks: string[] = []
-const make = (start: () => ArchiveWorkerStart) => (worker = createArchiveWorker(start, spawn, (why) => fallbacks.push(why)))
+/** What the server's disk-write ledger heard. */
+let noted: Array<[string, number]> = []
+const make = (start: () => ArchiveWorkerStart) => (worker = createArchiveWorker(start, spawn, { onFallback: (why) => fallbacks.push(why), noteWrite: (file, bytes) => noted.push([file, bytes]) }))
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'archive-worker-'))
   proj = path.join(root, 'projects', '-Users-someone-repo')
   fs.mkdirSync(proj, { recursive: true })
   fallbacks = []
+  noted = []
 })
 afterEach(() => { worker?.close(); worker = null; fs.rmSync(root, { recursive: true, force: true }) })
 
@@ -63,6 +67,29 @@ describe('an archive pass through its low-priority helper', () => {
     await expect.poll(() => ops.pid, { timeout: 10_000 }).toBeNull()
     await restorePlain(path.join(proj, 's1.jsonl'))
     expect(fs.readFileSync(path.join(proj, 's1.jsonl'), 'utf8')).toBe(body)
+  })
+
+  it('a child started off the loop, as inside a server, does the same', async () => {
+    makeSession('s1')
+    worker = createArchiveWorker(real, offThreadSpawn as unknown as typeof spawn, { onFallback: (why) => fallbacks.push(why) })
+    expect(await pass(worker)).toMatchObject({ sessions: 1, failed: 0 })
+    expect(await pass(worker)).toMatchObject({ finalized: 1, failed: 0, conflicts: 0 })
+    expect(os.getPriority(worker.pid!)).toBe(19)
+    expect(fallbacks).toEqual([])
+    worker.close()
+    await expect.poll(() => worker!.pid, { timeout: 10_000 }).toBeNull()
+  })
+
+  it('names every byte it writes in the ledger, in the child and in this process alike', async () => {
+    makeSession('s1')
+    const size = () => fs.statSync(path.join(proj, 's1.jsonl.gz')).size
+    await pass(make(real))
+    expect(noted).toEqual([[expect.stringContaining('walnut-tmp-'), size()]])
+    await restorePlain(path.join(proj, 's1.jsonl'))
+    worker!.close()
+    await pass(make(sh('exit 1')))
+    expect(noted).toHaveLength(2)
+    expect(noted[1]![1]).toBe(size())
   })
 
   it('a child that dies during a file leaves the session plain and whole', async () => {
@@ -104,7 +131,7 @@ describe('an archive pass through its low-priority helper', () => {
 
   it('a child that goes silent is ended, and the session stays plain', async () => {
     makeSession('s1')
-    const ops = (worker = createArchiveWorker(sh(`echo '{"ready":true}'; read line; exec sleep 600`), spawn, (why) => fallbacks.push(why), 300))
+    const ops = (worker = createArchiveWorker(sh(`echo '{"ready":true}'; read line; exec sleep 600`), spawn, { onFallback: (why) => fallbacks.push(why), silentMaxMs: 300 }))
     expect(await pass(ops)).toMatchObject({ sessions: 0, failed: 1, errors: [expect.stringContaining('said nothing')] })
     expect(names()).toEqual(['s1.jsonl'])
     expect(ops.pid).toBeNull()
@@ -115,7 +142,7 @@ describe('an archive pass through its low-priority helper', () => {
     await pass(make(real))
     worker!.close()
     const noPipes = (() => Object.assign(new EventEmitter(), { stdin: undefined, stdout: undefined, pid: undefined, kill: () => false })) as unknown as typeof spawn
-    worker = createArchiveWorker(real, noPipes, (why) => fallbacks.push(why))
+    worker = createArchiveWorker(real, noPipes, { onFallback: (why) => fallbacks.push(why) })
     expect(await pass(worker)).toMatchObject({ finalized: 1, conflicts: 0, failed: 0 })
     expect(fallbacks).toEqual(['started without its pipes'])
     makeSession('s2')

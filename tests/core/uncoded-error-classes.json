@@ -285,5 +285,6 @@
   "WalnutSourceError",
   "WalnutTurnStop",
   "WorkHoursError",
-  "WorkerAdoptingError"
+  "WorkerAdoptingError",
+  "WorkerGoneError"
 ]

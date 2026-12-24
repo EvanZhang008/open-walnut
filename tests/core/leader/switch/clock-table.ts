@@ -200,6 +200,7 @@ export const CLOCKS: Record<string, Clock[]> = {
   'src/providers/host-script-detached.ts': [['none', '(163) CAP_CHECK_MS stat of the run\'s out file; writes <root>/<scriptId>/result.json at the end of a run (daemon dir), no home leader data.']],
   'src/providers/host-vitals-core.ts': [['none', 'Appends one minute row to <day>.jsonl every 30 s (host-vitals-core.ts:445, TICK 30000 at :148) under HOME/.open-walnut/tmp/host-vitals (daemon-host-transfer.ts:107-109), or the daemon dir for another dir.']],
   'src/providers/oneshot-client.ts': [['none', 'None: ends a run\'s route and calls its onExit listener (memory).']],
+  'src/providers/transcript-archive-worker.ts': [['not-server', 'The progress line of the history archive\'s helper process (one child a pass, --archive-worker), written to its stdout; the child ends when its stdin closes with the server that started it.']],
   'src/providers/service-launcher-beat.ts': [['none', 'Heartbeat file every 5 s (BEAT_MS) and reads of launcher facts every 30 s in the launcher dir (<service state dir>/launcher); prunes old staged daemon versions under that state dir. Not in WALNUT_HOME.'], 'same'],
   'src/providers/spawn-pool.ts': [
     ['none', 'Reads only: checks every 1 s whether a lost child pid ended (/proc or `ps`), emits exit events (memory).'],

@@ -174,7 +174,7 @@ export async function runSelftest(): Promise<number> {
         const { matcherEnv } = await import('../providers/host-exec-matcher.js')
         const { spawn } = await import('node:child_process')
         let own = ''
-        const worker = createArchiveWorker(() => ({ command: process.execPath, args: ['--archive-worker'], env: matcherEnv(process.env) }), spawn, (why) => { own = why })
+        const worker = createArchiveWorker(() => ({ command: process.execPath, args: ['--archive-worker'], env: matcherEnv(process.env) }), spawn, { onFallback: (why) => { own = why } })
         try {
           const { size } = await worker.hashPrefix(process.execPath, 1024)
           if (own) throw new Error(own)

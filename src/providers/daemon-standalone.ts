@@ -6472,8 +6472,11 @@ async function cmdTranscriptArchive(ws: ServerWebSocket<WsData>, id: number, cmd
   // The files are read, compressed and checked by this program again, at the lowest priority.
   const worker = createArchiveWorker(
     () => ({ command: walnutCliArgv[0]!, args: [...walnutCliArgv.slice(1), '--archive-worker'], env: matcherEnv(daemonEnv) }),
-    (command, args, opts) => spawn(command, args, opts),
-    (why) => logMsg('warn', 'transcript archive: this pass runs in the process manager itself', { why }),
+    spawn,
+    {
+      onFallback: (why) => logMsg('warn', 'transcript archive: this pass runs in the process manager itself', { why }),
+      noteWrite: options.noteDiskWrite,
+    },
   )
   try {
     const live = new Set<string>()

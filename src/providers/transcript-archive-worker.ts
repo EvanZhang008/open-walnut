@@ -40,8 +40,8 @@ const DEATHS_MAX = 3
 export interface Hashed { sha256: string; size: number }
 
 export interface ArchiveOps {
-  /** Compress `src` to the new file `tmp`, on disk before this answers, and read `tmp` back: both sides' hash and size. */
-  compress(src: string, tmp: string): Promise<{ src: Hashed; back: Hashed }>
+  /** Compress `src` to the new file `tmp`, on disk before this answers, and read `tmp` back: both sides' hash and size, and the bytes written. */
+  compress(src: string, tmp: string): Promise<{ src: Hashed; back: Hashed; wrote: number }>
   /** The first `size` bytes of `p`. */
   hashPrefix(p: string, size: number): Promise<Hashed>
   /** What a gzip file decompresses to (gunzip also checks its CRC and length). */
@@ -65,25 +65,30 @@ export async function fsyncPath(p: string): Promise<void> {
   try { await fh.sync() } finally { await fh.close() }
 }
 
+/** The disk-write ledger of the server this runs in, when it has one (src/core/observability/disk-writes.ts). */
+export type NoteWrite = (file: string, bytes: number) => void
+
 /** The work itself, in whichever process calls it. */
-export const localOps: ArchiveOps = {
-  async compress(src, tmp) {
+export const localOps = {
+  async compress(src: string, tmp: string, noteWrite?: NoteWrite): Promise<{ src: Hashed; back: Hashed; wrote: number }> {
     const read = counting()
     await pipeline(fs.createReadStream(src), read.stream, createGzip({ level: 6 }), fs.createWriteStream(tmp, { mode: 0o600 }))
+    const wrote = (await fsp.stat(tmp)).size
+    noteWrite?.(tmp, wrote)
     await fsyncPath(tmp)
-    return { src: read.done(), back: await localOps.gunzipHash(tmp) }
+    return { src: read.done(), back: await localOps.gunzipHash(tmp), wrote }
   },
-  async hashPrefix(p, size) {
+  async hashPrefix(p: string, size: number): Promise<Hashed> {
     const read = counting()
     if (size > 0) await pipeline(fs.createReadStream(p, { start: 0, end: size - 1 }), read.stream, sink())
     return read.done()
   },
-  async gunzipHash(p) {
+  async gunzipHash(p: string): Promise<Hashed> {
     const read = counting()
     await pipeline(fs.createReadStream(p), createGunzip(), read.stream, sink())
     return read.done()
   },
-}
+} satisfies ArchiveOps
 
 type Op = keyof ArchiveOps
 
@@ -122,15 +127,23 @@ export const workerGone = (e: unknown): boolean => (e as Error | null)?.name ===
 
 export interface ArchiveWorkerStart { command: string; args: string[]; env: Record<string, string> }
 export interface ArchiveWorker extends ArchiveOps { close(): void; readonly pid: number | null }
-type Spawn = (command: string, args: string[], opts: SpawnOptions) => ChildProcess
+/** `offLoop`: started off the server's loop where the runtime can (daemon-child-spawn.ts); its pid then comes later. */
+type Spawn = (command: string, args: string[], opts: SpawnOptions & { offLoop?: true }) => ChildProcess
+export interface ArchiveWorkerOptions {
+  /** Says once why the rest of the pass runs in this process. */
+  onFallback?: (why: string) => void
+  silentMaxMs?: number
+  noteWrite?: NoteWrite
+}
 interface Child { proc: ChildProcess; ready: Promise<boolean>; pending: Map<number, { resolve: (v: never) => void; reject: (e: Error) => void }>; gone: string | null; heard: (max?: number) => void }
 
 /**
  * The caller's side, one child for a pass: started at the first file, started again after one that
  * died, ended by close(). One that never gets ready leaves the rest of the pass to this process
- * (`onFallback` says why, once).
+ * (`onFallback`).
  */
-export function createArchiveWorker(start: () => ArchiveWorkerStart, spawn: Spawn, onFallback: (why: string) => void = () => {}, silentMaxMs = SILENT_MAX_MS): ArchiveWorker {
+export function createArchiveWorker(start: () => ArchiveWorkerStart, spawn: Spawn, opts: ArchiveWorkerOptions = {}): ArchiveWorker {
+  const { onFallback = () => {}, silentMaxMs = SILENT_MAX_MS, noteWrite } = opts
   let child: Child | null = null
   let local = false
   let seq = 0
@@ -138,7 +151,7 @@ export function createArchiveWorker(start: () => ArchiveWorkerStart, spawn: Spaw
 
   function launch(): Child {
     const how = start()
-    const proc = spawn(how.command, how.args, { stdio: ['pipe', 'pipe', 'ignore'], env: how.env })
+    const proc = spawn(how.command, how.args, { stdio: ['pipe', 'pipe', 'ignore'], env: how.env, offLoop: true })
     const c: Child = { proc, ready: Promise.resolve(false), pending: new Map(), gone: null, heard: () => {} }
     let quiet: ReturnType<typeof setTimeout> | null = null
     let ready: (v: boolean) => void = () => {}
@@ -183,7 +196,8 @@ export function createArchiveWorker(start: () => ArchiveWorkerStart, spawn: Spaw
     return c
   }
 
-  async function call<T>(op: Op, args: unknown[]): Promise<T> {
+  /** The answer of the child, `heard` with it; or this process's own work. */
+  async function call<T>(op: Op, args: unknown[], heard?: (answer: T) => void): Promise<T> {
     if (!local) {
       if (child?.gone && ++deaths >= DEATHS_MAX) { local = true; onFallback(`${child.gone}, ${deaths} times`) }
       else if (!child || child.gone) {
@@ -195,7 +209,7 @@ export function createArchiveWorker(start: () => ArchiveWorkerStart, spawn: Spaw
           return new Promise<T>((resolve, reject) => {
             if (c.gone) { reject(new WorkerGoneError(c.gone)); return }
             const id = ++seq
-            c.pending.set(id, { resolve, reject })
+            c.pending.set(id, { resolve: (v: T) => { heard?.(v); resolve(v) }, reject })
             c.heard()
             c.proc.stdin!.write(`${JSON.stringify({ id, op, args })}\n`)
           })
@@ -203,11 +217,12 @@ export function createArchiveWorker(start: () => ArchiveWorkerStart, spawn: Spaw
         if (!local) { local = true; onFallback(c.gone ?? 'did not get ready') }
       }
     }
-    return (localOps[op] as (...a: unknown[]) => Promise<T>)(...args)
+    return (localOps[op] as (...a: unknown[]) => Promise<T>)(...args, noteWrite)
   }
 
   return {
-    compress: (src, tmp) => call('compress', [src, tmp]),
+    // What the child wrote is this server's writing: named in its ledger here, where the ledger is.
+    compress: (src, tmp) => call('compress', [src, tmp], ({ wrote }) => noteWrite?.(tmp, wrote)),
     hashPrefix: (p, size) => call('hashPrefix', [p, size]),
     gunzipHash: (p) => call('gunzipHash', [p]),
     close() {

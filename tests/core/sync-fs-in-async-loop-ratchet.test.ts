@@ -326,6 +326,7 @@ const CLEAN = 'no sync fs call'
 const PER_RUN: Record<string, { max: number; why: string }> = {
   // Cleaned 2026-12-14 (the stall record above): the lock, the restore around it, the registry of live CLIs, the archive checks.
   'src/providers/transcript-archive.ts': { max: 0, why: CLEAN },
+  'src/providers/transcript-archive-worker.ts': { max: 0, why: CLEAN },
   'src/providers/transcript-offload.ts': { max: 0, why: CLEAN },
   'src/providers/transcript-remote-retry.ts': { max: 0, why: CLEAN },
   'src/providers/transcript-read-through.ts': { max: 0, why: CLEAN },

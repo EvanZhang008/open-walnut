@@ -135,7 +135,7 @@ describe.skipIf(!BUN)('session history archive: standalone daemon (bun)', () => 
     const proj = path.join(home, '.claude', 'projects', '-work-marina')
     const { main } = writeSession(proj, 'sid-a')
     for (const sid of ['sid-b', 'sid-c', 'sid-d']) writeSession(proj, sid)
-    const helpersOf = (d: Daemon) => execFileSync('ps', ['-A', '-o', 'ppid=,nice=,args='], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+    const helpersOf = (d: Daemon) => execFileSync('ps', ['-A', '-o', 'ppid=', '-o', 'nice=', '-o', 'args='], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
       .split('\n').map((l) => l.trim().split(/\s+/)).filter((w) => w[0] === String(d.proc.pid) && w.includes('--archive-worker'))
     const pass = async (hoursAhead: number) => {
       const d = await boot(name, home, hoursAhead)
