@@ -49,9 +49,11 @@ export function requestHeads(t: OrgThread): ReadonlyMap<string, RequestHead> {
   // He often says one thing in a few lines before anything comes back. Lines with no reply of their own, which no agent made
   // a Request of, are in the one after them: two of them on one card had two heads (2026-12-24, the user: "why 2 request").
   all.sort((a, b) => place.get(a[0]!)! - place.get(b[0]!)!);
-  const loose = (ids: readonly string[]): boolean => !heads.has(ids[0]!) && ids.every((id) => { const m = byId.get(id)!; return !m.asks && !m.sameAs && !m.followsTo && !m.apartFrom && !(m.replies ?? []).some((r) => r.text.trim() || r.ask?.trim()); });
+  // An answer an older server filed on it is its own, unless the one after it holds the same.
+  const its = (m: Msg, after: readonly string[]): boolean => !!m.answer?.text?.trim() && !after.some((id) => byId.get(id)?.answer?.text === m.answer!.text);
+  const loose = (ids: readonly string[], after: readonly string[]): boolean => !heads.has(ids[0]!) && ids.every((id) => { const m = byId.get(id)!; return !m.asks && !m.sameAs && !m.followsTo && !m.apartFrom && !its(m, after) && !(m.replies ?? []).some((r) => r.text.trim() || r.ask?.trim()); });
   const into = new Map<string, string>();
-  for (let i = all.length - 2; i >= 0; i--) if (loose(all[i]!)) { const next = all[i + 1]![0]!; into.set(all[i]![0]!, into.get(next) ?? heads.get(next) ?? next); }
+  for (let i = all.length - 2; i >= 0; i--) if (loose(all[i]!, all[i + 1]!)) { const next = all[i + 1]![0]!; into.set(all[i]![0]!, into.get(next) ?? heads.get(next) ?? next); }
   for (const ids of all) {
     const own = into.get(ids[0]!);
     if (own) { (groups.get(own) ?? groups.set(own, { ids: [], times: 0 }).get(own)!).ids.push(...ids); continue; }
@@ -68,8 +70,7 @@ export function requestHeads(t: OrgThread): ReadonlyMap<string, RequestHead> {
     for (const id of ids) out.set(id, h);
   });
   for (const h of new Set(out.values())) {
-    const to = byId.get(h.id)?.followsTo;
-    const on = to ? out.get(to) : undefined;
+    const on = msgs.filter((m) => m.followsTo && out.get(m.id) === h).map((m) => out.get(m.followsTo!)).find((x) => !!x && x !== h);
     if (on && on !== h) h.follows = { id: on.id, n: on.n };
   }
   return out;
@@ -170,7 +171,8 @@ export function withOwnAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread,
       const asked = messages[0]!.at;
       const part = { key: from ? messages[0]!.id : b.key, ackId: m.id, messages, asked, ack: null };
       if (bare) out.push({ ...b, ...part, at: asked, ...(own?.atWork ? { kind: 'holding', text, at: own.at, filed: 'work' } : {}), ...(b.exchange ? { exchange: { ...b.exchange, messages } } : {}) });
-      else if (!says) out.push({ ...part, kind: 'waiting', at: asked, waits: false });
+      // While the box is still at work on what he asked, so is this part.
+      else if (!says) out.push({ ...part, kind: 'waiting', at: asked, ...(b.live || (b.kind === 'holding' && b.waits !== false) ? {} : { waits: false as const }) });
       else if (own!.atWork) out.push({ ...part, kind: 'answer', text, at: own!.at, waits: false, filed: 'work' });
       else out.push(b.ack && !b.live && !own!.acted && !updates.has(flat(text))
         ? { ...part, kind: 'answer', text, at: own!.at, unread: true, readBy: b.ack, filed: 'reply' }

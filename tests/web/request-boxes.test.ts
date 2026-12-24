@@ -330,15 +330,15 @@ describe('the boxes of a card drawn as Requests', () => {
     })
 
     // 2026-12-24, his card: "need me to read but no message". Read by the old mark of its message, unread by its reply.
-    it('what the head asks him to read is in view, read by the card\'s own key; nothing he read comes with it', () => {
+    it('what the head asks him to read is in view, with a key of its own; nothing he read comes with it', () => {
       const r = (id: string, text: string, h: number) => ({ ...reply(text, h), id })
       const t = { ...(thread(msg('m1', 1, [r('rp-1', 'Old.', 2)]), msg('m2', 3, [r('rp-2', 'New.', 4)])) as object), status5: { thread: 'read', messages: { 'rp-1': 'acknowledged', 'rp-2': 'read' }, boxes: {} } } as never
-      const out = requestBoxes(boxes([], [read('m1', 1, 'Old.', 2), read('m2', 3, 'New.', 4)]), t)
+      const out = requestBoxes(boxes([], [read('m1', 1, 'Old.', 2), read('m2', 3, 'New.', 4)]), t, conversationsOf(t))
       expect(said(out)).toEqual([['m1', 'Old.'], ['m2', 'New.']])
-      expect((open(out) as Array<B & { unread?: true; readBy?: { id: string } }>).map((b) => [b.key, b.unread, b.ack, b.readBy?.id])).toEqual([['m2', true, null, 'card']])
+      expect((open(out) as Array<B & { unread?: true }>).map((b) => [b.key, b.unread, b.ack])).toEqual([['m2', true, { id: 'm2', at: at(4) }]])
       expect(cardHeadStatus(conversationsOf(t)!, out, { closed: false, cardKey: false })).toBe('read')
       const seen = { ...(t as object), status5: { thread: 'read', messages: { 'rp-1': 'acknowledged', 'rp-2': 'acknowledged' }, boxes: {} } } as never
-      const quiet = requestBoxes(boxes([], [read('m1', 1, 'Old.', 2), read('m2', 3, 'New.', 4)]), seen)
+      const quiet = requestBoxes(boxes([], [read('m1', 1, 'Old.', 2), read('m2', 3, 'New.', 4)]), seen, conversationsOf(seen))
       expect(open(quiet)).toEqual([])
       expect(cardHeadStatus(conversationsOf(seen)!, quiet, { closed: false, cardKey: false })).not.toBe('read')
     })

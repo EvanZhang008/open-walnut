@@ -75,7 +75,7 @@ import { useThreadTasks } from './thread-tasks';
 import { ORIGIN_ALL, fromOrigin, pickBrings, SeenElsewhere, threadOrigin } from './thread-origin';
 import { ThreadOriginFilter, useThreadOrigin } from './ThreadOriginFilter';
 import { ThreadState } from './ThreadState';
-import { CardHeadName, useCardNames, useHeadBadge, useHeadStatus, useHeadLine, useStayHeld, useStayLive } from './ConversationStatus';
+import { CardHeadName, useCardNames, useConversations, useHeadBadge, useHeadStatus, useHeadLine, useStayHeld, useStayLive } from './ConversationStatus';
 import { ThreadIdMark } from './ThreadIdMark';
 import { bodyWithoutHead, bodyWithoutTitle, drawnOnNodeCard, entryWords, everyBoxText, questionSaysTitle, sameWords } from './thread-tldr';
 import { cardDescriptionOf } from './thread-description';
@@ -383,7 +383,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const requestsOn = useExperimental('threads_request_response');
   const once = useKeysBelow() && requestsOn && !compact;
   const rowsNow = useMemo(() => messageRowsOf(everyOn ? everyBoxAck(drawnBoxes) : drawnBoxes, rowWords, ownKey), [everyOn, drawnBoxes, rowWords, ownKey]);
-  const boxes = useMemo(() => (once ? requestBoxes(rowsNow, t) : rowsNow), [once, rowsNow, t]);
+  const conv = useConversations(once ? t : undefined);
+  const boxes = useMemo(() => (once ? requestBoxes(rowsNow, t, conv) : rowsNow), [once, rowsNow, t, conv]);
   // It waits on his decision: said once, to its own "Acknowledge n replies" and to its boxes (a combined box asks whether that key is drawn).
   const decides = !!decisionKind;
   // A boxed card never loses its only Acknowledge (review round 1, M2): with no box carrying one, the

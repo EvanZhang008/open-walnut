@@ -98,6 +98,8 @@ export interface CardBox<M extends ViewMessage = ViewMessage> {
   more?: Array<{ at: string; text: string; sid?: string; host?: string; whole?: true; note?: true; decided?: string }>;
   /** The question of a decision he made, over the words that asked it (web request-decided.ts). */
   decided?: string;
+  /** It holds words to him he has not acted on that ask for no key (marked "on it"): never one line, never behind a fold (web request-unread-in-view.ts). */
+  keeps?: true;
   /** On one of `more` as a box of its own: news on the way to an answer, read. */
   note?: true;
 }

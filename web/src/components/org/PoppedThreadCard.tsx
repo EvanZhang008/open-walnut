@@ -50,7 +50,7 @@ import { threadBadge } from './thread-badge';
 import { useAtWork } from './at-work-hooks';
 import { FROM_BELOW, ownerName, threadOrigin } from './thread-origin';
 import { ThreadState } from './ThreadState';
-import { CardHeadName, useCardNames, useHeadBadge, useHeadStatus, useHeadLine, useStayHeld } from './ConversationStatus';
+import { CardHeadName, useCardNames, useConversations, useHeadBadge, useHeadStatus, useHeadLine, useStayHeld } from './ConversationStatus';
 import { ThreadIdMark } from './ThreadIdMark';
 import { useShowHiddenLines } from '@/hooks/useShowHiddenLines';
 import { bodyWithoutHead, bodyWithoutTitle, drawnOnPoppedCard, entryWords, everyBoxText, questionSaysTitle } from './thread-tldr';
@@ -194,7 +194,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // threads_request_response: as the node's own card draws them (request-one-answer.ts requestBoxes).
   const asRequests = useExperimental('threads_request_response') && keysBelow;
   const rows = useMemo(() => messageRowsOf(built, rowWords, ownKey), [built, rowWords, ownKey]);
-  const boxes = useMemo(() => (asRequests ? requestBoxes(rows, boxThread) : rows), [asRequests, rows, boxThread]);
+  const conv = useConversations(asRequests ? boxThread : undefined);
+  const boxes = useMemo(() => (asRequests ? requestBoxes(rows, boxThread, conv) : rows), [asRequests, rows, boxThread, conv]);
   const footKey = cardAckKept(boxed, boxes) && !!carriedAck && saysToHim(built, rowWords);
   const headStatus = useHeadStatus(t, boxed ? boxes : null, footKey && (!asRequests || headSaysUnread(built, rows)));
   const badge = useHeadBadge(listBadge, headStatus);

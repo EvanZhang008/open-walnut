@@ -113,12 +113,12 @@ describe('guard: every text block of a card drawn as boxes (thread-card-boxes.ts
     // here with its writer.
     // A box's answer goes through RowWords (card-live-words.tsx), which draws the words being written with their session's answer as writer.
     const desc = [...elements('ThreadReplyDescription'), ...elements('RowWords')]
-    // Six: the decision's words, a box's (its own, or the later copy that holds it: `own`), its other stored answers before and after it (request-more-answers.ts moreBox: each by the session that wrote it), a combined box's, and a Request's Response (RequestCard.tsx `words`).
-    expect(desc).toHaveLength(6)
-    expect(desc.filter((a) => /source=\{sourceOfBox\(b, t\)\}/.test(a))).toHaveLength(3)
+    // Five: the decision's words, a box's (its own, or the later copy that holds it: `own`), its other stored answers beside it (`otherWords`, request-more-answers.ts moreBox: each by the session that wrote it), a combined box's, and a Request's Response (RequestCard.tsx `words`).
+    expect(desc).toHaveLength(5)
+    expect(desc.filter((a) => /source=\{sourceOfBox\(b, t\)\}/.test(a))).toHaveLength(1)
     expect(desc.filter((a) => /source=\{sourceOfBox\(own, t\)\}/.test(a))).toHaveLength(1)
-    // The combined box (threads_compact, ThreadCompactBox.tsx) draws its combined words and each reply behind its fold through the same RowWords, each with the writer of the box it stands for.
-    expect(desc.filter((a) => /source=\{sourceOfBox\(x, t\)\}/.test(a))).toHaveLength(1)
+    // A box's other stored answers, each by the box it stands for; and the combined box (threads_compact, ThreadCompactBox.tsx) draws its combined words and each reply behind its fold through the same RowWords, each with the writer of the box it stands for.
+    expect(desc.filter((a) => /source=\{sourceOfBox\(x, t\)\}/.test(a))).toHaveLength(2)
     // The decision box's words: the card's (its held ask's description, the node's summary), else the box's own writer.
     expect(desc.filter((a) => /source=\{source\}/.test(a))).toHaveLength(1)
     expect(src).toMatch(/const own = !parts\.description\?\.trim\(\);[\s\S]*const source = own \? sourceOfBox\(b, t\) : threadSummarySource\(t\);/)

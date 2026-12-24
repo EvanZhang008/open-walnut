@@ -14,6 +14,7 @@
  *
  * Pure: the store holds the marks and its own timers.
  */
+import { pressedReplies, withRepliesPressed } from '../../../../src/core/org/thread-press-replies';
 import { changedForHimAt, listedForHim, nodeShared, sharedAnswers } from '@open-walnut/thread-view';
 import { headOf, threadGroupOf, type ThreadGroup } from '@open-walnut/thread-groups';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
@@ -67,6 +68,12 @@ export type AckSeen = NonNullable<OrgThreadPatch['ack_answers']>[number];
  * the motion reads it. Pure.
  */
 export function answersReadOn(t: OrgThread, seen: readonly AckSeen[], at: string, shared?: ReadonlySet<string>): OrgThread | null {
+  // Read already by its message's mark, unread by its reply (thread-press-replies.ts): only those replies, unless they were the last.
+  const press = pressedReplies(t, seen, shared);
+  if (press.replies.length) {
+    const pressed = withRepliesPressed(t, press.replies, at);
+    return press.answers.length ? answersReadOn(pressed, press.answers as AckSeen[], at, shared) ?? pressed : pressed;
+  }
   const acked = ackAnswersOn(t, seen, at, shared);
   if (!acked.ok) return null;
   if (ackClosesCard(t, acked)) return { ...t, messages: acked.messages, closed: { how: 'acked', at, by: 'human' }, updatedAt: at };

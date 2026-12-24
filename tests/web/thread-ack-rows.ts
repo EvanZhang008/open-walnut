@@ -146,8 +146,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
   },
   // The boxed card's body (threads_card_boxes): one box per follow-up of his, each with its own Acknowledge.
   'web/src/components/org/thread-card-boxes.tsx': {
-    AnsweredWith: card('the link to the Request whose card shows this same answer, on a message that heads no Request: by where the answer is shown, never by an acknowledge'),
-    MoreResponse: card('what he was answered before the decision asked him, over its question: by his message\'s stored replies, never by an acknowledge'),
+    MoreResponses: card('what he was answered before the decision asked him, over its question: by his message\'s stored replies, never by an acknowledge'),
     CardWriteFailure: card('the line saying his write was refused (thread-write-failure.tsx): drawn by the refusal after the copy is put back, never by an acknowledge going through'),
     'org-thread-entry-head': card('a box\'s label (the node\'s own words, an update): by the box\'s kind'),
     Bubble: card('his messages in a box'),
@@ -180,10 +179,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-request-asks': card('what he asks, in the agent\'s plain line: by the message\'s stored words'),
     'span.org-request-meta': card('how often he asked, or the Request it builds on: by his messages'),
     'org-request-follows': card('the link to the Request it builds on: by the message\'s stored word'),
-    'org-request-response': card('the Response of that time: by its answer, never by an acknowledge'),
     'span.org-request-when': card('when it was answered: by the answer'),
-    MoreResponse: card('another answer the thread keeps for that time he asked: by its stored replies, never by an acknowledge'),
-    AnsweredWith: card('the link to the Request whose card shows this same answer whole: by where the answer is shown, which looks at no read mark (request-one-answer.ts shownIn), never by an acknowledge'),
     EmptyState: card('"No response yet": while that time has no answer'),
     'div.org-thread-box-handed': card('who has a question handed on, under its answer'),
     LiveRoom: card('the room of its Acknowledge while the Response is written: by the stream'),

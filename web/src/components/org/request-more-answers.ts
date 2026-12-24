@@ -21,6 +21,7 @@ import { holdsWords } from '../../../../src/core/org/one-reply';
 import { sameEnd } from '../../../../src/core/org/one-reply';
 import { earlierHeadFor, notesIn, splitEarlier } from '../../../../src/core/org/thread-reply-view';
 import { askStands, isAnswerToHim, type ThreadReply } from '../../../../src/core/org/thread-requests';
+import { isOpenerCopy } from '../../../../src/core/org/thread-message-fields';
 import { ownPart, storedOwn } from './request-runs';
 import { flat, saysNote, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
@@ -29,6 +30,12 @@ type Box = CardBox<OrgThreadMessage>;
 
 /** `whole` says `words`: the same, or a run of its paragraphs, or long ones inside it (a note keeps no empty lines). */
 const within = (whole: string, words: string): boolean => saysNote(whole, words) || holdsWords(whole, words, words.trimEnd().endsWith('\u2026'));
+
+/** The box what the node said on a thread it opened stands on: its first post, else the first box of the card with words. Pure. */
+export const openerBoxOf = (b: CardBoxes<OrgThreadMessage>): Box | undefined => {
+  const all = [...(b.decision ? [b.decision] : []), ...b.earlier, ...b.open];
+  return all.find((x) => x.key === 'opener') ?? b.earlier.find((x) => x.text?.trim()) ?? all.find((x) => x.kind !== 'waiting');
+};
 
 export function withMoreAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, stored: ReturnType<typeof storedOwn> = storedOwn(!!boxes.decision)): CardBoxes<OrgThreadMessage> {
   const byId = new Map((t.messages as readonly Msg[]).map((m) => [m.id, m]));
@@ -39,12 +46,12 @@ export function withMoreAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread
   // Of one answer kept under two messages, the one asked last has it, as everywhere (request-one-answer.ts).
   const answered = all.filter((b) => b.messages.length > 0 && !b.part && (!!b.text?.trim() || !!b.live || b.kind === 'decision'));
   // What the node said on a thread it opened, before he wrote: with its first post, else on the first box of the card.
-  const first = opener?.replies?.length ? all.find((b) => b.key === 'opener') ?? boxes.earlier.find((b) => b.text?.trim()) ?? all.find((b) => b.kind !== 'waiting') : undefined;
+  const first = opener?.replies?.length ? openerBoxOf(boxes) : undefined;
   const mores = new Map<Box, NonNullable<Box['more']>>();
   // What the thread keeps under a message (or its first post), as answers and as news on the way. One decision that still asks him is its own box.
   const keptOf = (id: string): { answers: ThreadReply[]; notes: ThreadReply[] } => {
     const m = byId.get(id);
-    const replies = ((id === 'opener' ? opener : m)?.replies ?? []).filter((r) => !(r.kind === 'ask' && askStands(r, t as Parameters<typeof askStands>[1])));
+    const replies = ((id === 'opener' ? opener : m)?.replies ?? []).filter((r) => !isOpenerCopy(r) && !(r.kind === 'ask' && askStands(r, t as Parameters<typeof askStands>[1])));
     const newest = m && replies.length ? stored(m) : undefined;
     const answers = (r: ThreadReply): boolean => (r.name === newest?.name && r.at === newest.at)
       // Off the page's answers only on the agent's word that it was wrong, never on the store's that a slot was written again.

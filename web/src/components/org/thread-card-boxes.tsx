@@ -494,8 +494,8 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const folds = below && !compact && !unfolded;
   useDrawnOpen(folds ? t.id : '');
   let first: FirstDrawn | null = null;
-  const quietOf = (b: Box, earlier: boolean): boolean => folds && quietBox(conv, boxes, b, earlier) && !!first?.lines.has(b.key);
-  const quiet = (b: Box, earlier: boolean): boolean => (conv ? quietBox(conv, boxes, b, earlier) : earlier);
+  const quietOf = (b: Box, earlier: boolean): boolean => folds && !b.keeps && quietBox(conv, boxes, b, earlier) && !!first?.lines.has(b.key);
+  const quiet = (b: Box, earlier: boolean): boolean => !b.keeps && (conv ? quietBox(conv, boxes, b, earlier) : earlier);
   const throughWith = ({ b, earlier }: Line): boolean => (conv ? doneBox(conv, boxes, b, earlier) : earlier);
   const greyOf = (b: Box, earlier: boolean): boolean => {
     return below && !b.live && (conv ? greyBox(conv, boxes, b, earlier) : earlier);
@@ -559,7 +559,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   // Before it: a formal thread's ONE time line (timeLineOf), only its read boxes older than every box shown behind Load
   // earlier; elsewhere every read box is behind Earlier, under the drawn ones.
   const byStatus = below && !compact;
-  const doneAlone = (b: Box, earlier: boolean): boolean => !unfolded && b.kind !== 'decision' && throughWith({ b, earlier }) && (earlierOpen || !shownDraft(boxReplyDraftKey(t.id, b.key)).trim());
+  const doneAlone = (b: Box, earlier: boolean): boolean => !unfolded && !b.keeps && b.kind !== 'decision' && throughWith({ b, earlier }) && (earlierOpen || !shownDraft(boxReplyDraftKey(t.id, b.key)).trim());
   // A Request hides whole or not at all.
   const done = (b: Box, earlier: boolean): boolean => doneAlone(b, earlier) && mates(b).every((x) => doneAlone(x.b, x.earlier));
   if (folds) first = firstDrawn(t.id, { open: drawn, earlier: boxes.earlier }, quiet, () => { readRuns(); return doneLineOf(drawn, boxes.earlier, done).hidden.map((b) => b.key); }, (b) => runOfBox(heads, b));

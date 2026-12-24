@@ -87,6 +87,8 @@ const FIELDS = ['key', 'ackId', 'kind', 'messages', 'text', 'at', 'asked', 'ack'
   'more',
   // The question of a decision he made, over its words (request-decided.ts, card-live-words.tsx RowWords).
   'decided',
+  // Words to him he has not acted on, marked "on it": drawn by nothing, it keeps the box out of every fold (request-unread-in-view.ts).
+  'keeps',
   // News on the way to an answer that he acknowledged; a long run of them takes one row (request-more-answers.ts, request-updates.tsx).
   'note']
 

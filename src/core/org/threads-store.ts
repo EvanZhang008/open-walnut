@@ -39,7 +39,7 @@ import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-b
 import { wordsTakenBack } from './thread-take-back.js';
 import { withRequests, type NamedReply, type RequestActs } from './thread-requests-write.js';
 import { itemsRefusal, type ItemStamps } from './thread-message-fields.js';
-import { replyBox } from './thread-requests.js';
+import { ACK_REPLIES_MAX, replyBox } from './thread-requests.js';
 import { noteThreadsWritten } from './threads-written.js';
 import { advanceNumberMarks, keepNumberMarks, loadNumberMarks, numberMarksNow } from './thread-numbers.js';
 import { threadsRequestsNow } from './thread-requests-switch.js';
@@ -949,7 +949,8 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   // changes is recorded for its Undo (thread-ack-undo.ts), after every wrapper of the write (`last`).
   const pressBoxes = by === 'human' ? pressBoxesOf(patch) : null;
   const recording = pressBoxes && await ackStaysOn() ? pressBoxes : null;
-  const { ask_owner: ownerId, place, place_why: placeWhy, branch_of: branchTo, branch_name: branchName, branch_was: branchWas, ack_replies: ackReplies, ...rest } = patch;
+  const { ask_owner: ownerId, place, place_why: placeWhy, branch_of: branchTo, branch_name: branchName, branch_was: branchWas, ack_replies: namedReplies, ...rest } = patch;
+  const ackReplies = namedReplies ?? await repliesOfPress(taskId, id, rest, by);
   // threads_layers off: no parent is written (stored ones stay as they are).
   if ((branchTo !== undefined || branchWas !== undefined) && !await threadsLayersOn()) throw new ThreadError('bad_input', 409, THREADS_LAYERS_OFF);
   const at = new Date().toISOString();
@@ -1141,6 +1142,24 @@ function pressBoxesOf(p: ThreadPatch): string[] | null {
   const seen = ackSeenOf(p);
   if (seen?.length) return seen.map((x) => x.id);
   return p.close === 'acked' ? [] : null;
+}
+
+/**
+ * threads_request_response: his press on a box read by its message's mark and unread by its replies names those replies
+ * (thread-press-replies.ts), and `rest` keeps what the old marks still read. None otherwise.
+ */
+async function repliesOfPress(taskId: string, id: string, rest: ThreadPatch, by: ThreadWriter): Promise<ThreadPatch['ack_replies']> {
+  if (by !== 'human' || !rest.ack_answers?.length) return undefined;
+  const { getConfig } = await import('../config-manager.js');
+  if (!experimentalEnabled((await getConfig()).experimental, 'threads_request_response')) return undefined;
+  const file = await readThreads(taskId);
+  const cur = file.threads.find((t) => t.id === id);
+  if (!cur || cur.closed) return undefined;
+  const { pressedReplies } = await import('./thread-press-replies.js');
+  const { answers, replies } = pressedReplies(cur, rest.ack_answers, sharedAnswers(file.threads));
+  if (!replies.length) return undefined;
+  if (answers.length) rest.ack_answers = answers; else { delete rest.ack_answers; delete rest.ack_skip_stale; }
+  return replies.slice(0, ACK_REPLIES_MAX);
 }
 
 /** Greyed cards stay (threads_ack_stays): the only place his Undo is drawn, so the only time a press is recorded. */
