@@ -45,7 +45,7 @@ const options = () => [...host.querySelectorAll('[data-testid="org-answer-option
 
 describe('the options of a decision he answered, once the thread is past it', () => {
   it.each(KINDS)('%s: they stay, take no press, and the one he picked is marked', async (_name, Answer, t) => {
-    const draw = (past?: string | null) => act(async () => { root.render(createElement(MemoryRouter as never, null, createElement(DecidedPick.Provider, { value: past }, createElement(Answer as never, { t })))) })
+    const draw = (past?: string | null) => act(async () => { root.render(createElement(MemoryRouter as never, null, createElement(DecidedPick.Provider, { value: past === undefined ? undefined : { past: true, ...(past ? { pick: past } : {}) } }, createElement(Answer as never, { t })))) })
     open(true)
     await draw(undefined)
     expect(options()).toEqual([{ label: 'Lay gravel', off: false, chosen: false }, { label: 'Lay bark', off: false, chosen: false }])

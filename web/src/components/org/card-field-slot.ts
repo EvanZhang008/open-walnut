@@ -55,8 +55,9 @@ export interface CardFieldSlot {
 /** Provided by a card that draws its one field (null: none, each decision draws its own). */
 export const CardFieldSlotContext = createContext<CardFieldSlot | null>(null);
 
-/** Around the choices of a decision he answered that the thread is past (thread-decided.ts): the one he picked, null for words of his own. */
-export const DecidedPick = createContext<string | null | undefined>(undefined);
+/** What he answered a decision with, around its choices (thread-decided.ts): the one he picked, none for words of his own. `past`: the thread is past it. */
+export interface DecidedWith { pick?: string; past: boolean }
+export const DecidedPick = createContext<DecidedWith | undefined>(undefined);
 /** The same decision's words of his own, typed in its field. */
 export const DecidedTyped = createContext<StaySent | undefined>(undefined);
 
@@ -73,7 +74,7 @@ export function useDecisionSend(s: DecisionSend | null): boolean {
   const latest = useRef(s);
   latest.current = s;
   // One he answered takes no words: the card's field is the thread's again.
-  const past = useContext(DecidedPick) !== undefined;
+  const past = !!useContext(DecidedPick)?.past;
   const on = !!slot && !!s && !past;
   const placeholder = s?.placeholder ?? null;
   const id = s?.id ?? '';

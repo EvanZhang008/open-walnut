@@ -29,7 +29,7 @@ export function ThreadLetterAnswer({ t, leave }: { t: OrgThread; leave?: CardLea
   const held = useChoiceHeld(t.id);
   const greyed = useCardGreyed(t.id);
   // One he answered stays on the card as he answered it, whatever came since (thread-decided.ts): its options with it.
-  const past = useContext(DecidedPick) !== undefined;
+  const past = !!useContext(DecidedPick)?.past;
   const [failure, setFailure] = useState<AnswerFailure | undefined>(undefined);
   const letter = t.letter!;
   const snap = useSyncExternalStore(subscribeLetters, getLetterSnapshot, getLetterSnapshot);

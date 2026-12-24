@@ -78,7 +78,9 @@ export function placeDecided(store: AckStaysStore, card: string, t: OrgThread, s
   }
   const now = said ? kept.find((d) => questionOf(d.row) === questionOf(stay.row)) : undefined;
   if (now) {
-    now.word = stay!.word; now.pick = stay!.sent?.pick && stay!.sent.text;
+    now.word = stay!.word;
+    // An answer that does not need him takes what he sent off the stay (ack-stay-draw.ts readOn), never his pick.
+    if (stay!.sent) now.pick = stay!.sent.pick ? stay!.sent.text : undefined;
     if (stay!.sent) now.typed = typedIn(stay!.sent);
   }
   // Refused: the thread asks him that same question, and nothing of his answers it.

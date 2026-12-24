@@ -329,7 +329,7 @@ export function DecisionChoices({ t, onFollowUp, state, field }: { t: OrgThread;
   const carded = useDecisionSend(field && onFollowUp ? { send: typed, placeholder: DECISION_FIELD, id: decisionDraftKey(t.id), answered: choiceHeld } : null);
   const goesTo = otherOwner(t.owner, field?.owner);
   // One he answered, the thread past it (thread-decided.ts): what he did is said in its last row.
-  const past = useContext(DecidedPick) !== undefined;
+  const past = !!useContext(DecidedPick)?.past;
   if (!onFollowUp) return field ? <NoSessionReply owner={field.owner} /> : null;
   // The decision box's answer (thread-decision-box.tsx, actions/ask-card.css): one row per option, the recommended one blue, then its own field.
   return (

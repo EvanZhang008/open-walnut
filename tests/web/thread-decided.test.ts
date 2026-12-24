@@ -44,6 +44,13 @@ describe('placeDecided', () => {
     expect(keys(placeDecided(s, CARD, row({ state: 'answered' }), undefined, [box('a')], {}, before))).toEqual(['a'])
     expect(decidedStands(s, CARD)).toBe(false)
   })
+  it('keeps his pick marked when an answer that does not need him takes what he sent off the stay', () => {
+    const s = store(), asked = row()
+    placeDecided(s, CARD, row(), stay({ row: asked }), drawn, PARTS, before)
+    const on = placeDecided(s, CARD, row({ state: 'answered', askId: undefined, needsAt: undefined, ask: undefined }), stay({ row: asked, sent: undefined } as Partial<Stay>), [box('a'), box('new')], PARTS, before)
+    expect(keys(on)).toEqual(['a', 'decision held', 'new'])
+    expect(on[1]!.decided).toMatchObject({ word: 'Chose Sunday', pick: 'Sunday' })
+  })
   it('keeps nothing for a press that answers no decision', () => {
     for (const press of [{ snoozed: true }, { folded: true }, { said: undefined }]) {
       const s = store()

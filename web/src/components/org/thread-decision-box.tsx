@@ -10,9 +10,9 @@
  * foot. It sits among the card's boxes by when the decision was asked (boxesInTimeOrder).
  * Guard: tests/web/thread-decision-body-guard.test.ts.
  */
-import { useContext, type ReactNode } from 'react';
+import { useContext, useMemo, type ReactNode } from 'react';
 import { AnswerPlaceholder } from './OrgInlineAnswer';
-import { DecidedPick, DecidedTyped } from './card-field-slot';
+import { DecidedPick, DecidedTyped, type DecidedWith } from './card-field-slot';
 import type { StaySent } from './stay-sent';
 import { DECISION_FIELD } from './thread-decision-words';
 import { DECISION_BOX } from './ack-stay';
@@ -56,15 +56,17 @@ export const THIS_DECISION = "This thread's decision";
 
 /** What a decision he answered is to all that looks for one to answer. */
 const PAST: Record<`data-${string}`, string> = { 'data-kind': 'decided', 'data-entry': 'decided' };
-/** `past`: one he answered, the thread past it (thread-decided.ts), and the choice he picked, null for his own words: no decision to answer, to him or to what looks for one. */
-export function DecisionBox({ parts, description, lead, label, stay, status, reply, menu, when, past }: { past?: { pick: string | null; typed?: StaySent }; parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay; status?: ReactNode; when?: string; reply?: { key: ReactNode; field: ReactNode }; menu?: ReactNode }) {
+/** `decided`: one he answered, and what with (thread-decided.ts); the thread `past` it, no decision to answer, to him or to what looks for one. */
+export function DecisionBox({ parts, description, lead, label, stay, status, reply, menu, when, decided }: { decided?: DecidedWith & { typed?: StaySent }; parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay; status?: ReactNode; when?: string; reply?: { key: ReactNode; field: ReactNode }; menu?: ReactNode }) {
   const { controls } = parts;
+  const past = !!decided?.past, pick = decided?.pick;
+  const answered = useMemo(() => (past || pick ? { past, ...(pick ? { pick } : {}) } : undefined), [past, pick]);
   const below = useKeysBelow();
   // The box has a last row, and with the keys below what he chose is said there; with no such row, where it was before.
   const cardKey = useContext(CardReplyKey);
   // On a chat card whose head says the status, its time still stands there: the row his choice is said in is the card's from the start.
   const headSays = useContext(CardHeadStatus) !== undefined;
-  const lastRow = !!reply?.key || !!menu || !!cardKey || (below && (!!status || !!past || (headSays && !!when)));
+  const lastRow = !!reply?.key || !!menu || !!cardKey || (below && (!!status || past || (headSays && !!when)));
   const inRow = below && lastRow;
   // Its ids out before it is asked whether it says anything: a question that was only an id still has its line (review r2, L6).
   const ids = useCardIds();
@@ -79,7 +81,7 @@ export function DecisionBox({ parts, description, lead, label, stay, status, rep
           {lead}
           {question && <div className="org-thread-decision-question" data-testid="org-thread-decision-question">{question}</div>}
           {description && <div className="org-thread-decision-words">{description}</div>}
-          {controls && <div className="ask-card-answer org-thread-box-choices" data-testid="org-thread-decision-answer">{!inRow && !parts.stayInField && stay?.label}<StayInRow.Provider value={inRow}><DecidedPick.Provider value={past?.pick}><DecidedTyped.Provider value={past?.typed}>{controls}</DecidedTyped.Provider></DecidedPick.Provider></StayInRow.Provider></div>}
+          {controls && <div className="ask-card-answer org-thread-box-choices" data-testid="org-thread-decision-answer">{!inRow && !parts.stayInField && stay?.label}<StayInRow.Provider value={inRow}><DecidedPick.Provider value={answered}><DecidedTyped.Provider value={decided?.typed}>{controls}</DecidedTyped.Provider></DecidedPick.Provider></StayInRow.Provider></div>}
           {parts.status}
         </AnswerPlaceholder.Provider>
       {/* threads_keys_below: its status and time in its last row, beside its Reply, as every message's. */}

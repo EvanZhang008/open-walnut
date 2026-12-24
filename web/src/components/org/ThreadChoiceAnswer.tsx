@@ -24,7 +24,7 @@ export function ThreadChoiceAnswer({ t, leave }: { t: OrgThread; leave?: CardLea
   const held = useChoiceHeld(t.id);
   const greyed = useCardGreyed(t.id);
   // One he answered stays on the card as he answered it, whatever came since (thread-decided.ts): its options with it.
-  const past = useContext(DecidedPick) !== undefined;
+  const past = !!useContext(DecidedPick)?.past;
   const [failure, setFailure] = useState<AnswerFailure | undefined>(undefined);
   const c = t.choice!;
   // Held greyed for the stay (useAckStay.tsx): its choices keep their room under the stay's word, no second line.

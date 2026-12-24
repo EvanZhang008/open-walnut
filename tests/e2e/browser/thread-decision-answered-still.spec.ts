@@ -37,14 +37,14 @@ const WIDTHS = [1440, 390] as const
 const CARDS = ['own', 'below'] as const
 const ACTS = ['choice', 'words', 'streamed'] as const
 type CardOf = (typeof CARDS)[number] | 'plain'
-/** The cards of one walk each: a choice on a card with every other answer read, one on a decision he had put aside, one in the By conversation view, a decision whose Reply only is opened and closed, one he answered as the session's notice comes and goes. */
-const MORE = { own: ['read', 'snoozed', 'timed', 'reply', 'notice', 'asks'], below: ['snoozed', 'reply', 'lines', 'after'], plain: [] } as const
-const EVERY = [...ACTS, 'read', 'snoozed', 'timed', 'reply', 'notice', 'asks', 'lines', 'after'] as const
+/** The cards of one walk each: a choice on a card with every other answer read, one on a decision he had put aside, one in the By conversation view and one he clears there, a decision whose Reply only is opened and closed, one he answered as the session's notice comes and goes. */
+const MORE = { own: ['read', 'snoozed', 'timed', 'reply', 'notice', 'cleared', 'asks'], below: ['snoozed', 'reply', 'lines', 'after'], plain: [] } as const
+const EVERY = [...ACTS, 'read', 'snoozed', 'timed', 'reply', 'notice', 'cleared', 'asks', 'lines', 'after'] as const
 type Act = (typeof ACTS)[number] | (typeof MORE)[CardOf][number]
 const DAYS = ['Saturday morning', 'Sunday morning', 'After the rain']
 const ANSWER = 'Sunday it is. The bulbs are laid out along the bed.'
 
-const idOf = (w: number, k: CardOf, a: Act) => `th-0000000d${w === 390 ? 'b' : 'a'}${[...CARDS, 'plain'].indexOf(k)}${EVERY.indexOf(a)}00`
+const idOf = (w: number, k: CardOf, a: Act) => `th-0000000d${w === 390 ? 'b' : 'a'}${[...CARDS, 'plain'].indexOf(k)}${EVERY.indexOf(a).toString(16)}00`
 const now = Date.now(), ago = (m: number) => new Date(now - m * 60_000).toISOString()
 const made: string[] = []
 const task = { lead: '', below: '', leadSid: '', belowSid: '' }
@@ -57,15 +57,15 @@ const message = (id: string, req: number, min: number, text: string, answer: str
 })
 const card = (w: number, k: CardOf, a: Act) => {
   const id = idOf(w, k, a), m = id.replace('th-', 'tm-').slice(0, -1)
-  // The By conversation view draws its newest first: this one's are among them. A line of his after an answer reads that
-  // answer where no decision stands: both are asked before either is answered.
-  const [south, north] = a === 'asks' ? [3, 50] as const : a === 'lines' ? [50.5, 50] as const : a === 'timed' ? [4, 3] as const : [60, 50] as const
+  // The By conversation view draws its newest first: this one's are among them, its decision after its messages. A line of
+  // his after an answer reads that answer where no decision stands: both are asked before either is answered.
+  const [south, north, asked] = a === 'asks' ? [3, 50, 5] as const : a === 'lines' ? [50.5, 50, 5] as const : a === 'timed' || a === 'cleared' ? [1.2, 1.1, 1.5] as const : [60, 50, 5] as const
   const seen = a === 'read' ? [{ readAt: ago(40) }, { acted: { how: 'ack', at: ago(40) } }] as const : []
   return {
-    id, title: `Which day for the tulips, ${k} ${a} ${STAMP}`, titled: true, latest: 'The bulbs are in the shed, one day to pick', createdAt: ago(90), updatedAt: ago(5),
+    id, title: `Which day for the tulips, ${k} ${a} ${STAMP}`, titled: true, latest: 'The bulbs are in the shed, one day to pick', createdAt: ago(90), updatedAt: ago(asked),
     ...(k === 'below' ? { by: `task:${task.below}` } : {}),
     ...(k === 'plain' || a === 'lines' ? { state: 'answered' } : {
-      state: 'needs', needsAt: ago(5), askId: id.replace('th-', 'ask-'), ask: 'Which day do we plant the tulips?', reply: 'The ground is dug and the bulbs are in the shed.', replyIs: 'reply', replyAt: ago(5),
+      state: 'needs', needsAt: ago(asked), askId: id.replace('th-', 'ask-'), ask: 'Which day do we plant the tulips?', reply: 'The ground is dug and the bulbs are in the shed.', replyIs: 'reply', replyAt: ago(asked),
       options: DAYS.map((label, i) => ({ id: `day-${i + 1}`, label, ...(i ? {} : { recommended: true }) })),
     }),
     messages: [
@@ -226,6 +226,26 @@ for (const width of WIDTHS) {
   })
 }
 
+// Not at the list's next change: a grey line, or a name over nothing, stayed up to a minute (2026-12-24).
+test('1440: his Clear all takes a decision he answered out of the By conversation view at once', async ({ page, request }) => {
+  const id = idOf(1440, 'own', 'cleared')
+  await openCard(page, 1440, id, ['threads_time_view'])
+  const pane = page.locator('.main-page-session-column'), items = pane.locator(`[data-testid="thread-time-item"][data-thread-id="${id}"]`)
+  await pane.getByTestId('org-threads-view-time').click()
+  await pane.getByTestId('org-threads-time-conversation').click()
+  const item = items.filter({ has: page.locator('[data-decision-box]') }), pick = item.getByTestId('org-answer-option').nth(1)
+  await inMiddle(page, pick)
+  const group = await item.getAttribute('data-group')
+  await pick.click()
+  const clear = items.locator('[data-testid="thread-ack-stay-clear"]:visible').first()
+  await expect(clear).toBeVisible()
+  await expect.poll(async () => (await stored(request, task.lead, id) as unknown as { state: string }).state, { timeout: 30_000 }).not.toBe('needs')
+  // What the server filed is drawn: from here on nothing but his key changes the list.
+  await page.waitForTimeout(3500)
+  await clear.click()
+  await expect(items.and(page.locator(`[data-group="${group}"]`)), 'the answered decision is no item any more').toHaveCount(0, { timeout: 3_000 })
+})
+
 for (const width of WIDTHS) for (const k of CARDS) for (const act of k === 'own' ? [...ACTS, 'read', 'snoozed'] as const : [...ACTS, 'snoozed'] as const) {
   test(`${width}: a decision on ${k === 'own' ? 'a card of its own' : 'a card of a task below'} answered by ${act === 'read' ? 'choice, every other answer read,' : act === 'snoozed' ? 'choice, put aside before,' : act} stands still, and the answer comes in under it`, async ({ page, request }) => {
     const id = idOf(width, k, act), c = await openCard(page, width, id)
@@ -267,6 +287,7 @@ for (const width of WIDTHS) for (const k of CARDS) for (const act of k === 'own'
     expect(await moved(), 'from his press to its answer and after').toEqual([])
     if (k === 'own') expect(await answer.evaluate((el) => el.getBoundingClientRect().top), 'the answer is under the decision').toBeGreaterThan(await decision.evaluate((el) => el.getBoundingClientRect().bottom))
     await expect(decision.getByTestId('org-answer-option')).toHaveCount(DAYS.length)
+    await expect(decision.locator('[data-chosen]'), 'the one he picked keeps its mark, his own words mark none').toHaveText(picks ? [DAYS[1]!] : [])
     // On a card whose answer is its own task's, the field stands there still: with the words he sent from it while the whole card is greyed, else free for his next ones.
     if (k === 'below') await expect(c.locator('[data-testid="thread-stay-said-words"], .ask-card > .ask-card-answer textarea').and(page.locator(':visible')).first(), 'his field keeps its place in sight').toBeVisible()
     await expect(c.locator('[data-testid="thread-ack-stay-label"]:visible'), 'said once').toHaveCount(1)

@@ -79,8 +79,8 @@ export function AskOptions({ options, recommended, onPick, testId, disabled, cho
   const oneCard = useExperimental('threads_one_card');
   const fields = useContext(AnswerFieldsContext);
   // Of a decision he answered that the thread is past (thread-decided.ts), every kind alike: none takes a press, the one he picked marked.
-  const past = useContext(DecidedPick);
-  const chosen = given ?? (past !== undefined && !alone ? options.find((o) => o.label === past)?.value ?? '' : undefined);
+  const decided = useContext(DecidedPick);
+  const chosen = given ?? (decided?.past && !alone ? options.find((o) => o.label === decided.pick)?.value ?? '' : undefined);
   // A label that carries its own "(Recommended)" shows without it and is the recommended one,
   // unless the caller named another (option-label.ts; its value, the answer, stays as it is).
   const shown = options.map((o) => { const words = shownOptionLabel(o.label); return { ...o, text: words.text, marked: words.recommended }; });
@@ -133,11 +133,11 @@ export function ThreadOptions({ thread, onAnswer }: {
   const [busy, setBusy] = useState<string | null>(null);
   // Held greyed by his choice or reply (useAckStay.tsx): drawn, the option he clicked marked, none after typed words.
   const stays = useAckStaysFor(thread.id);
-  const past = useContext(DecidedPick);
-  const held = past !== undefined || cardGreyed(stays, thread.id) || boxGreyed(stays, thread.id, DECISION_BOX);
+  const decided = useContext(DecidedPick);
+  const held = !!decided?.past || cardGreyed(stays, thread.id) || boxGreyed(stays, thread.id, DECISION_BOX);
   if (!options.length) return null;
   const recommended = options.find((o) => o.recommended)?.id;
-  const picked = held ? options.find((o) => o.label === (past !== undefined ? past : pickedOf(stays, thread.id)))?.id ?? '' : undefined;
+  const picked = held ? options.find((o) => o.label === (decided?.pick ?? pickedOf(stays, thread.id)))?.id ?? '' : undefined;
   return (
     <AskOptions
       testId="org-thread-options"

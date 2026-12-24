@@ -200,7 +200,7 @@ function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow
   const stay = { attrs: decided ? STAY_GREYED : { ...greyAttr(grey), ...attrs }, label: <DecisionLabel threadId={t.id} past={decided} place={place} /> };
   // `when`: the time the decision was put to him (`at`), never his message's it answers (`asked`: 2026-12-24).
   // One tree, answered or not: his words in its Reply and his focus in them outlive the moment the thread moves on.
-  return <DecisionBox reply={taken} menu={snooze || hadMenu ? <CardBoxMenu label="More for this decision" onShow={null} splits={[]} snooze={snooze} off={snooze ? null : hadMenu} /> : null} parts={stayInField && (gone || decided) ? open : parts} description={description} lead={answers ? <>{lead}{answers}</> : lead} label={says ? null : DECISION_HEAD} when={b.at ? clock(b.at, now) : undefined} status={status} stay={stay} past={decided && { pick: decided.pick ?? null, typed: decided.typed }} />;
+  return <DecisionBox reply={taken} menu={snooze || hadMenu ? <CardBoxMenu label="More for this decision" onShow={null} splits={[]} snooze={snooze} off={snooze ? null : hadMenu} /> : null} parts={stayInField && (gone || decided) ? open : parts} description={description} lead={answers ? <>{lead}{answers}</> : lead} label={says ? null : DECISION_HEAD} when={b.at ? clock(b.at, now) : undefined} status={status} stay={stay} decided={at?.decided && { past: !!decided, typed: decided?.typed, ...(at.decided.pick ? { pick: at.decided.pick } : {}) }} />;
 }
 
 

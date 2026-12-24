@@ -193,14 +193,15 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
   const facts = useMemo(() => factsOf({ owner, shared, oneCard, askThreads }, everyAck, once), [everyAck, once, owner, shared, oneCard, askThreads]);
   const made = useMemo(() => new WeakMap<OrgThread, Conversation[]>(), [facts]); // eslint-disable-line react-hooks/exhaustive-deps -- the facts they were made with
   const staysNow = useAckStaysNow();
-  // Those he answered here stay where he answered them while the list holds his press (its rows are made anew as a stay changes).
+  // Those he answered here stay where he answered them while the list holds his press; `holds`: which presses those are, so his Clear all takes them at once.
   const answered = useRef(new Map<string, Conversation>());
   const keepsAnswered = useKeysBelow();
+  const holds = useAckStaysOf((m) => (keepsAnswered ? [...m.stays].filter(([id, s]) => answersDecision(s) || [...answered.current.values()].some((c) => c.t.id === id)).map(([id]) => id).join(' ') : ''));
   const list = useMemo(() => {
     const all = byConversation(threads, shared, now, facts, made);
     const { stays } = staysNow();
     return keepsAnswered ? withAnswered(all, answered.current, threads, (id) => answersDecision(stays.get(id)), (id) => stays.has(id)) : all;
-  }, [threads, shared, now, facts, made, keepsAnswered, staysNow]);
+  }, [threads, shared, now, facts, made, keepsAnswered, staysNow, holds]); // eslint-disable-line react-hooks/exhaustive-deps -- `holds`: the part of staysNow() it reads
   // Back at what he read: the list as he left it, or what he had just written stood at the top and took him there.
   const [left] = useState(() => (from ? leftIn.get(name) : undefined));
   // What he sent from here since he was last at the top: each shows under the conversation he wrote it in.
