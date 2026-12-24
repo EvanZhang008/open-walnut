@@ -14,7 +14,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { REQUEST_STATUSES, type RequestStatus, type ThreadReply } from '../../src/core/org/thread-requests';
-import { boxStatusOf, cardBoxStatus, cardHeadStatus, conversationsOf, headBadgeOf, heldHeadStatus, mostUrgentOf, quietBox, STATUS_LOOK, threadStatusOf, URGENCY } from '../../web/src/components/org/conversation-status';
+import { boxStatusOf, cardBoxStatus, cardHeadStatus, conversationsOf, greyBox, headBadgeOf, heldHeadStatus, mostUrgentOf, quietBox, STATUS_LOOK, threadStatusOf, URGENCY } from '../../web/src/components/org/conversation-status';
 import { BOX_KINDS } from '../../web/src/components/org/thread-card-boxes-model';
 import { MESSAGE_STATUSES5, STATUS5_WORDS, status5Of, THREAD_STATUSES5, type MessageStatus5, type ThreadStatus5 } from '../../src/core/org/thread-status5';
 import type { OrgThread } from '../../web/src/api/org-threads';
@@ -214,6 +214,15 @@ describe('a box reads its message\'s served status', () => {
     expect(quiet(one([reply('A1', 50, 'working', 'On it.')], { state: 'working' }))).toBe(false);
     expect(quiet(one([reply('A1', 50, 'answer', 'Netted.')]), { text: 'Netted.', ack: {} })).toBe(false);
     expect(quiet(one([reply('A1', 50, 'answer', 'Netted.', read)]), { text: 'Netted.' })).toBe(true);
+  });
+
+  it('grey follows the status alone: what he has done his part on, never a question still waiting nor an answer to read', () => {
+    const grey = (t: Parameters<typeof boxStatusOf>[0], b: object = {}) => greyBox(t, { decision: null, open: [] } as never, { ...box, ...b } as never);
+    expect(grey(one([], { state: 'working' }))).toBe(false);
+    expect(grey(one([reply('A1', 50, 'working', 'On it.')], { state: 'working' }), { kind: 'holding' })).toBe(false);
+    expect(grey(one([reply('A1', 50, 'working', 'On it.', read)], { state: 'working' }), { kind: 'holding' })).toBe(true);
+    expect(grey(one([reply('A1', 50, 'answer', 'Netted.')]), { text: 'Netted.', ack: {} })).toBe(false);
+    expect(grey(one([reply('A1', 50, 'answer', 'Netted.', read)]), { text: 'Netted.' })).toBe(true);
   });
 
   it('a box with an Acknowledge asks him to read it, whatever its words were filed as', () => {

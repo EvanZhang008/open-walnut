@@ -194,13 +194,11 @@ export function doneBox(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision
 }
 
 /**
- * threads_keys_below: message `b` asks him nothing, so it is grey wherever it shows: every status but the two that ask
- * (2026-12-24, the user: "grey means I have already clicked it"). His own question still waiting is grey and in view. Pure.
+ * threads_keys_below: he has done his part on message `b`, so it is grey wherever it shows (2026-12-24, the user: "grey
+ * means I have already clicked it"): by its status alone, and the same ones that are one line, never WIP, whose answer is
+ * still to come or still to read. Pure.
  */
-export function greyBox(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], earlier = false): boolean {
-  const s = b.live ? null : cardBoxStatus(c, boxes, b, { earlier, below: true });
-  return !!s && !ASKS_HIM.has(s.status);
-}
+export const greyBox = quietBox;
 
 /**
  * The head's status of a card drawn with its keys below: "Need you to read" exactly when one of its

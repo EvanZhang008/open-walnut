@@ -145,7 +145,7 @@ interface BoxProps {
   earlier: boolean; chatSid: string | null;
   /** Its own status (ConversationWord), in its head row; none: no word. */
   status: ReactNode;
-  /** threads_keys_below: it asks him nothing (conversation-status.ts greyBox), so it is grey. */
+  /** threads_keys_below: he has done his part on it (conversation-status.ts greyBox), so it is grey. */
   grey: boolean;
   /** What takes his Reply from a box (thread-box-reply.tsx); none: no Reply key. */
   reply: BoxReplyTo | null;
@@ -507,7 +507,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     : fold && !earlier && !b.part && b.key === fold.key ? (
     <ThreadCompactBox key={b.key} status={conv?.of ? wordOf(fold.parts[0]!) : null} fold={fold} t={t} now={now} leave={leave} tasks={tasks} card={{ boxes, compact: !!compact, decides, noKey: !!parts?.data?.['data-ask-id'] || !!(t.letter && t.owner) }} words={(x, text) => <RowWords t={t} text={text} source={sourceOfBox(x, t)} />} onShow={beside ? showHis : null} reply={reply} />
   ) : (
-    <BoxLine key={b.key} b={b} t={t} now={now} quiet={quietOf(b, earlier)} status={wordOf(b, earlier)}>{(fold) => <CardBoxRow b={b} t={t} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} status={wordOf(b, earlier)} grey={greyOf(b, earlier) && !(heads && b.kind === 'waiting' && b.waits !== false && !earlier)} cardTask={t.owner?.task_id ?? node} reply={reply} snooze={snoozeOf([{ b, earlier }])} readsWith={b.readBy ? undefined : readsWith(b)} answeredIn={withLink(b)} fold={fold} />}</BoxLine>
+    <BoxLine key={b.key} b={b} t={t} now={now} quiet={quietOf(b, earlier)} status={wordOf(b, earlier)}>{(fold) => <CardBoxRow b={b} t={t} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} status={wordOf(b, earlier)} grey={greyOf(b, earlier)} cardTask={t.owner?.task_id ?? node} reply={reply} snooze={snoozeOf([{ b, earlier }])} readsWith={b.readBy ? undefined : readsWith(b)} answeredIn={withLink(b)} fold={fold} />}</BoxLine>
   ));
   // Its Requests: the boxes of one question are one card, in the place of the first of them, by what the card says of each now (drawn-open.ts keeps it while he looks).
   const runKey = (b: Box): string => (heads ? drawnRun(t.id, b.key) : undefined) ?? runOfBox(heads, b);
@@ -519,8 +519,8 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     const status = wordOf(b, earlier);
     // Snoozed whole, it is a line; one he opened from Load earlier shows what was said and answered.
     const quiet = run.every((x) => quietOf(x.b, x.earlier) && !done(x.b, x.earlier));
-    // Grey says he has done his part: never a question that still waits for its answer (2026-12-24, "grey means I have already clicked it").
-    const grey = run.every((x) => greyOf(x.b, x.earlier)) && !run.some((x) => (x.b.kind === 'waiting' || x.b.kind === 'holding') && x.b.waits !== false && !x.earlier);
+    // One card, so grey only when he has done his part on every message in it (greyBox).
+    const grey = run.every((x) => greyOf(x.b, x.earlier));
     // Its answer stands in another card and is read there: this one greys with that card's press.
     const readWith = run.some((x) => x.b.ack) ? null : run.map((x) => shownAt(x.b, x.earlier)).find((x) => !x.earlier && !!x.b.ack)?.b.ack ?? run.map((x) => readsWith(x.b)).find(Boolean) ?? null;
     return <BoxLine key={runKey(b)} b={run[0]!.b} t={t} now={now} quiet={quiet} status={status}>{(back) => <RequestCard run={run} heads={heads!} t={t} now={now} state={state} leave={leave} tasks={tasks} status={status} grey={grey} readWith={readWith} words={words} answeredIn={headAt} onShow={showHis} onGo={goTo} reply={reply} snooze={snoozeOf(run)} fold={back} />}</BoxLine>;

@@ -345,10 +345,14 @@ for (const w of WIDTHS) {
     expect(await card.locator('[data-request]').evaluateAll((els) => els.map((el) => el.getAttribute('data-n')))).toEqual(['4', '5', '6'])
     await expect(word(card, 4)).toHaveText('WIP')
     await expect(word(card, 6)).toHaveText('WIP')
+    for (const n of [4, 5, 6]) await expect(cardN(card, n), `Request ${n}`).not.toHaveAttribute('data-grey', '')
     await expect(cardN(card, 5).getByTestId('org-thread-entry-ack')).toBeVisible()
     await still(page, card, '8-handled', w)
     await card.getByTestId('org-thread-history').click()
-    for (const n of [1, 2, 3]) await expect(word(card, n), `Request ${n}`).toHaveText('Acknowledged')
+    for (const n of [1, 2, 3]) {
+      await expect(word(card, n), `Request ${n}`).toHaveText('Acknowledged')
+      await expect(cardN(card, n), `Request ${n} is grey as it says`).toHaveAttribute('data-grey', '')
+    }
     await still(page, card, '8-handled-earlier', w)
 
     await cardN(card, 5).getByTestId('org-thread-entry-ack').click()

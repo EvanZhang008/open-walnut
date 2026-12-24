@@ -110,7 +110,7 @@
 /* Once a message below says his words, the place is only its room and a line: with a ground it read as an empty field (QA, 2026-12-24). */
 .org-thread.is-keys-below .org-thread-box-sent[data-said] { background: none; }
 
-/* A message that asks him nothing is grey wherever it shows (conversation-status.ts greyBox), the grey of his press
+/* A message he has done his part on is grey wherever it shows (conversation-status.ts greyBox), the grey of his press
    (thread-ack-stay.css): the ground from edge to edge, the words on it. White is only what he is to read or decide. */
 .org-thread.is-keys-below .org-thread-box[data-grey]:not([data-ack-stay-box]) { --fg: var(--ack-stay-words); background: var(--ack-stay-ground); border-color: transparent; color: var(--ack-stay-words); }
 .org-thread.is-keys-below .org-thread-box[data-grey]:not([data-ack-stay-box]) .session-msg-user { background-color: var(--ack-stay-line); }
