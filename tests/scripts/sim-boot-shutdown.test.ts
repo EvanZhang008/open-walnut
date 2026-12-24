@@ -14,6 +14,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { ownGroups } from '../helpers/own-process-group.js'
 
 const ROOT = path.resolve(__dirname, '../..')
 const SIMDEV = path.join(ROOT, 'scripts/lib/sim-device.sh')
@@ -29,7 +30,7 @@ const BOOT = /simctl\b[[@\]}"']*\s*,?\s*["']?boot\b|\bbootstatus\b.*["'\s]-b\b/
 const XCODEBUILD_TEST = /(xcodebuild|xcodebuild-bounded\.sh|XCBB)[^#]*\s(test|test-without-building)(\s|$)/
 
 const tracked = spawnSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' }).stdout.split('\n')
-  .filter((f) => /\.(sh|bash|zsh|py|mjs|cjs|js|ts|swift)$/.test(f) &&!f.startsWith('tests/') && !f.includes('node_modules/') && fs.existsSync(path.join(ROOT, f)))
+  .filter((f) => /\.(sh|bash|zsh|py|mjs|cjs|js|ts|swift)$/.test(f) && !f.startsWith('tests/') && !f.includes('node_modules/') && fs.existsSync(path.join(ROOT, f)))
 const code = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n')
   .map((text, i) => ({ text, line: i + 1 })).filter((l) => !/^\s*(#|\/\/|\*)/.test(l.text))
 
@@ -82,7 +83,7 @@ describe('walnut_sim_boot, run against a stand-in xcrun', () => {
       'st=$(cat "$FAKE_STATE" 2>/dev/null || echo Shutdown)',
       'case "$1 $2" in',
       '  "simctl list") [ -n "${FAKE_MISSING:-}" ] || printf \'%s\\n\' "-- iOS 26.0 --" "    Walnut Fleet Test ($FAKE_UDID) ($st) " ;;',
-      '  "simctl bootstatus") [ -z "${FAKE_SLOW:-}" ] || exec sleep 30; echo Booted > "$FAKE_STATE" ;;',
+      '  "simctl bootstatus") [ -z "${FAKE_SLOW:-}" ] || exec sleep 60; echo Booted > "$FAKE_STATE" ;;',
       '  "simctl shutdown") echo Shutdown > "$FAKE_STATE" ;;',
       'esac',
     ].join('\n'), { mode: 0o755 })
@@ -117,14 +118,15 @@ describe('walnut_sim_boot, run against a stand-in xcrun', () => {
   })
 
   it('a TERM, INT or HUP to the run, and a SIGKILL its traps never see, shut it down too', async () => {
+    const own = ownGroups(dir)
     for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP', 'SIGKILL'] as const) {
       fs.rmSync(path.join(dir, 'log'), { force: true }); fs.rmSync(path.join(dir, 'state'), { force: true })
       // Its own process group, as host_exec stops a run: the whole group gets the signal.
-      const p = spawn('bash', [script(`walnut_sim_boot "${U}"; echo READY; sleep 60`)], { env: env(), detached: true, stdio: ['ignore', 'pipe', 'ignore'] })
+      const p = own.spawn('bash', [script(`walnut_sim_boot "${U}"; echo READY; sleep 60`)], { env: env(), detached: true, stdio: ['ignore', 'pipe', 'ignore'] })
       let out = ''; p.stdout!.on('data', (d) => { out += d })
       expect(await until(() => out.includes('READY')), sig).toBe(true)
       const ended = new Promise((r) => p.on('exit', r))
-      process.kill(-p.pid!, sig)
+      expect(own.signal(p.pid!, sig), sig).toBe(true)
       await ended
       // A signal it traps is handled by the run itself, before it ends; only a SIGKILL is the watcher's.
       if (sig !== 'SIGKILL') expect(shutdowns(), `${sig}: the run's own trap`).toEqual([`simctl shutdown ${U}`])
@@ -170,10 +172,9 @@ describe('walnut_sim_boot, run against a stand-in xcrun', () => {
   })
 
   it('a boot given a limit ends after it, and the simulator is still shut down', () => {
-    const t = Date.now()
+    // This boot outlasts the run's own 30 s: with no limit the run is killed and never prints LIMIT.
     const r = run(`walnut_sim_boot "${U}" 1 || echo LIMIT`, { FAKE_SLOW: '1' })
     expect(r.stdout).toContain('LIMIT')
-    expect(Date.now() - t).toBeLessThan(10_000)
     expect(shutdowns()).toEqual([`simctl shutdown ${U}`])
   })
 
@@ -184,10 +185,12 @@ describe('walnut_sim_boot, run against a stand-in xcrun', () => {
     fs.writeFileSync(path.join(rec, 'pid'), `${dead}\n`)
     fs.writeFileSync(path.join(rec, 'started'), `${dead} ${U}\n`)
     fs.writeFileSync(path.join(dir, 'state'), 'Booted\n')
-    const p = spawn('bash', [script(`walnut_sim_boot "${U}"`)], { env: env(), stdio: 'ignore' })
+    // Its wait is a sleep between looks at the record: three of them, and nothing asked of simctl yet.
+    fs.writeFileSync(path.join(dir, 'bin/sleep'), '#!/bin/bash\necho "sleep $*" >> "$FAKE_LOG"\nexec /bin/sleep "$@"\n', { mode: 0o755 })
+    const p = spawn('bash', [script(`walnut_sim_boot "${U}"`)], { env: env({ WALNUT_SIM_SETTLE_SECS: '120' }), stdio: 'ignore' })
     const ended = new Promise((r) => p.on('exit', r))
-    await new Promise((r) => setTimeout(r, 1500))
-    expect(log().filter((l) => l.startsWith('simctl bootstatus'))).toEqual([])
+    expect(await until(() => log().filter((l) => l.startsWith('sleep')).length >= 3)).toBe(true)
+    expect(log().filter((l) => l.startsWith('simctl'))).toEqual([])
     // What that watcher does: the shutdown, then the record goes.
     fs.writeFileSync(path.join(dir, 'state'), 'Shutdown\n')
     fs.rmSync(rec, { recursive: true })
@@ -202,9 +205,8 @@ describe('walnut_sim_boot, run against a stand-in xcrun', () => {
     fs.writeFileSync(path.join(rec, 'pid'), `${dead}\n`)
     fs.writeFileSync(path.join(rec, 'started'), `${dead} ${U}\n`)
     fs.writeFileSync(path.join(dir, 'state'), 'Booted\n')
-    const t = Date.now()
-    run(`walnut_sim_boot "${U}"`, { WALNUT_SIM_SETTLE_SECS: '1' })
-    expect(Date.now() - t).toBeLessThan(10_000)
+    // Nobody takes the record away: a wait with no end would last until the run is killed (30 s).
+    expect(run(`walnut_sim_boot "${U}"`, { WALNUT_SIM_SETTLE_SECS: '1' }).status).toBe(0)
     expect(fs.existsSync(rec)).toBe(false)
     // Up when it came, so not this run's to shut down.
     expect(shutdowns()).toEqual([])
