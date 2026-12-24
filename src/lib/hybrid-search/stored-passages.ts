@@ -13,11 +13,12 @@ export interface StoredPassage {
   vec: Int8Array;
 }
 
-/** Vector rows looked at, from the newest doc that has any (after a long time without a model the
- *  newest docs have none). Keys alone, so about a millisecond. */
-const ROWS_SCANNED = 1_000;
-/** Short docs only: their whole text is read and split on the host's thread. */
-const MAX_PASSAGES = 4;
+/** Docs looked at, from the newest that has vectors (after a long time without a model the newest docs
+ *  have none): two key seeks each, about 60 us a doc on a loaded machine. */
+const DOCS_SCANNED = 150;
+/** A doc's whole text is read and split on the host's thread: short ones, or with none of those the
+ *  shortest long one, so an index of long docs alone is compared too. */
+const SHORT_PASSAGES = 4;
 
 export function sampleStoredPassages(
   db: SearchDb,
@@ -26,27 +27,37 @@ export function sampleStoredPassages(
   limit: number,
   allow: (doc: { kind: string; ref: string }) => boolean,
 ): StoredPassage[] {
-  const out: StoredPassage[] = [];
+  const before = db.prepare('SELECT doc_id, seq FROM doc_vec WHERE doc_id < ? ORDER BY doc_id DESC, seq DESC LIMIT 1');
+  const head = db.prepare('SELECT kind, ref FROM doc WHERE id = ?');
   const digest = db.prepare('SELECT vec, pkey FROM doc_vec WHERE doc_id = ? AND seq = 0');
   const body = db.prepare('SELECT title, summary, note FROM doc WHERE id = ?');
-  const head = db.prepare('SELECT id, kind, ref FROM doc WHERE id = ?');
-  const rows = db.prepare('SELECT doc_id, seq FROM doc_vec ORDER BY doc_id DESC, seq DESC LIMIT ?').all(ROWS_SCANNED) as Array<{ doc_id: number; seq: number }>;
-  let last = -1;
-  for (const { doc_id: id, seq } of rows) {
-    if (out.length >= limit) break;
-    // A doc's first row here is its last passage.
-    if (id === last) continue;
-    last = id;
-    if (seq >= MAX_PASSAGES) continue;
-    const doc = head.get(id) as { id: number; kind: string; ref: string } | undefined;
-    if (!doc || !allow({ kind: doc.kind, ref: doc.ref })) continue;
-    const row = digest.get(doc.id) as { vec: Uint8Array; pkey: string | null } | undefined;
-    if (!row?.pkey || row.vec.byteLength !== dims) continue;
+  const sampleOf = (id: number, doc: { kind: string; ref: string }): StoredPassage | null => {
+    const row = digest.get(id) as { vec: Uint8Array; pkey: string | null } | undefined;
+    if (!row?.pkey || row.vec.byteLength !== dims) return null;
     const vec = new Int8Array(row.vec.buffer, row.vec.byteOffset, dims).slice();
-    if (vec.every((v) => v === 0)) continue;
-    const text = body.get(doc.id) as { title: string; summary: string; note: string } | undefined;
+    if (vec.every((v) => v === 0)) return null;
+    const text = body.get(id) as { title: string; summary: string; note: string } | undefined;
     const first = text ? passagesOf({ kind: doc.kind, ...text })[0] : undefined;
-    if (first && passageKey(first) === row.pkey) out.push({ kind: doc.kind, ref: doc.ref, text: first, vec });
+    return first && passageKey(first) === row.pkey ? { kind: doc.kind, ref: doc.ref, text: first, vec } : null;
+  };
+  const out: StoredPassage[] = [];
+  const long: Array<{ id: number; seq: number; doc: { kind: string; ref: string } }> = [];
+  let last = Number.MAX_SAFE_INTEGER;
+  for (let n = 0; n < DOCS_SCANNED && out.length < limit; n++) {
+    // A doc's last passage says how long it is.
+    const at = before.get(last) as { doc_id: number; seq: number } | undefined;
+    if (!at) break;
+    last = at.doc_id;
+    const doc = head.get(at.doc_id) as { kind: string; ref: string } | undefined;
+    if (!doc || !allow({ kind: doc.kind, ref: doc.ref })) continue;
+    if (at.seq >= SHORT_PASSAGES) { long.push({ id: at.doc_id, seq: at.seq, doc }); continue; }
+    const got = sampleOf(at.doc_id, doc);
+    if (got) out.push(got);
+  }
+  if (out.length > 0 || limit < 1) return out;
+  for (const l of long.sort((a, b) => a.seq - b.seq).slice(0, 3)) {
+    const got = sampleOf(l.id, l.doc);
+    if (got) return [got];
   }
   return out;
 }

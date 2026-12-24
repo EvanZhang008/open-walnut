@@ -243,10 +243,12 @@ describe('an index that borrows this model', () => {
 });
 
 describe('stored passages to compare with', () => {
-  it('finds them behind newer docs that have no vectors, and reads no long doc', async () => {
+  it('finds them behind newer docs that have no vectors, and takes a long doc only when there is no short one', async () => {
     const index = make(fake());
-    seed(index);
     index.upsert({ kind: 'note', ref: 'long', title: 'Long', note: paragraphs('long', 12), updatedAt: 3_000 });
+    await drainBackfill(index);
+    expect(index.storedPassages(4, () => true).map((p) => p.ref)).toEqual(['long']);
+    seed(index);
     await drainBackfill(index);
     index.upsert({ kind: 'note', ref: 'new', title: 'No vector yet', updatedAt: 4_000 });
     expect(index.storedPassages(4, () => true).map((p) => p.ref).sort()).toEqual(['bill', 'cat']);
