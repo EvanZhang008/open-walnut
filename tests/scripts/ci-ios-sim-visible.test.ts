@@ -13,7 +13,7 @@ import { parse as parseYaml } from 'yaml'
 const ROOT = path.resolve(__dirname, '../..')
 const SCRIPT = path.join(ROOT, 'ios-native/tests/wait-sim-visible.sh')
 type Step = { name?: string; run?: string; if?: string }
-const doc = parseYaml(fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8')) as { jobs: Record<string, { steps: Step[] }> }
+const doc = parseYaml(fs.readFileSync(path.join(ROOT, '.github/workflows/ios-app.yml'), 'utf8')) as { jobs: Record<string, { steps: Step[] }> }
 const UDID = 'F0C70C77-E423-4478-B648-3D25045B311B'
 
 /**

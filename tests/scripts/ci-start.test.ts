@@ -234,6 +234,8 @@ describe('scripts/ci-start.mjs against a fake gh', () => {
     byId?: Record<string, Run>
     /** the run a dispatch makes, listed on the head once dispatched (null: never listed) */
     dispatched?: Run | null
+    /** the iOS app's run a dispatch makes, first in its list once dispatched */
+    iosDispatched?: Run
     /** what `actions/workflows/<file>/runs?per_page=` answers, per workflow file */
     lists?: Record<string, unknown[]>
     /** a run's jobs, by run id */
@@ -260,11 +262,14 @@ fs.appendFileSync(path.join(dir, 'calls.log'), args.join(' ') + '\\n')
 const file = path.join(dir, 'state.json')
 const state = JSON.parse(fs.readFileSync(file, 'utf8'))
 const out = (o) => process.stdout.write(JSON.stringify(o))
+// Unless a test lists the iOS app's runs, its tests ran on the head already: nothing of theirs is due.
+const iosDone = { id: 700, status: 'completed', conclusion: 'success', event: 'workflow_dispatch', head_branch: 'main', head_sha: state.head, run_attempt: 5, created_at: '2026-11-26T00:00:00Z' }
 const ep = args.find((a) => a.startsWith('repos/'))
 let m
 if (args.includes('POST')) {
   if (state.refuse && ep.includes(state.refuse)) { process.stderr.write('gh: Unprocessable Entity (HTTP 422)'); process.exit(1) }
   if (/workflows\\/ci\\.yml\\/dispatches$/.test(ep) && state.dispatched) { (state.bySha[state.head] ??= []).push(state.dispatched); fs.writeFileSync(file, JSON.stringify(state)) }
+  if (/workflows\\/ios-app\\.yml\\/dispatches$/.test(ep) && state.iosDispatched) { ((state.lists ??= {})['ios-app.yml'] ??= []).unshift(state.iosDispatched); fs.writeFileSync(file, JSON.stringify(state)) }
   if (/\\/rerun(-failed-jobs)?$/.test(ep) && state.rerun) { state.byId = { ...(state.byId ?? {}), [state.rerun.id]: state.rerun }; fs.writeFileSync(file, JSON.stringify(state)) }
   process.exit(0)
 }
@@ -274,10 +279,10 @@ if ((m = /actions\\/runs\\/(\\d+)\\/jobs\\?/.exec(ep)) && state.jobsFail === m[1
 else if (/commits\\/main$/.test(ep)) out({ sha: state.head })
 else if (/commits\\?sha=main/.test(ep)) out(state.chain.map((sha, i) => ({ sha, parents: state.chain[i + 1] ? [{ sha: state.chain[i + 1] }] : [] })))
 else if ((m = /runs\\?head_sha=([0-9a-f]+)/.exec(ep))) out({ workflow_runs: state.bySha[m[1]] ?? [] })
-else if ((m = /actions\\/workflows\\/([\\w.-]+)\\/runs\\?per_page=\\d+&page=(\\d+)$/.exec(ep))) out({ workflow_runs: m[2] === '1' ? ((state.lists ?? {})[m[1]] ?? []) : [] })
+else if ((m = /actions\\/workflows\\/([\\w.-]+)\\/runs\\?per_page=\\d+&page=(\\d+)$/.exec(ep))) out({ workflow_runs: m[2] === '1' ? ((state.lists ?? {})[m[1]] ?? (m[1] === 'ios-app.yml' ? [iosDone] : [])) : [] })
 else if ((m = /actions\\/runs\\/(\\d+)\\/jobs\\?per_page=\\d+&page=(\\d+)$/.exec(ep))) out({ total_count: ((state.jobs ?? {})[m[1]] ?? []).length, jobs: m[2] === '1' ? ((state.jobs ?? {})[m[1]] ?? []) : [] })
 else if ((m = /actions\\/runs\\/(\\d+)$/.exec(ep))) {
-  const r = (state.byId ?? {})[m[1]] ?? Object.values(state.bySha).flat().find((x) => String(x.id) === m[1])
+  const r = (state.byId ?? {})[m[1]] ?? [...Object.values(state.bySha), (state.lists ?? {})['ios-app.yml'] ?? [], [iosDone]].flat().find((x) => String(x.id) === m[1])
   if (!r) { process.stderr.write('no run ' + m[1]); process.exit(1) }
   if (state.ending && String(state.ending.id) === m[1] && state.ending.left > 0) {
     state.ending.left--; fs.writeFileSync(file, JSON.stringify(state)); out({ ...r, status: 'in_progress', conclusion: null })
@@ -546,6 +551,56 @@ else { process.stderr.write('unexpected ' + args.join(' ')); process.exit(1) }
       expect(r.code).toBe(1)
       expect(r.out).toContain('listed no run')
       expect(dispatches(calls())).toHaveLength(1)
+    })
+  })
+
+  describe('the iOS app\'s tests, a run of their own', () => {
+    const iosPosts = (calls: string[]) => posts(calls).filter((c) => c.includes('ios-app.yml/dispatches') || c.includes('/rerun'))
+    const freshIos = () => run(77, HEAD, 'queued', { created_at: new Date(Date.now() + 60_000).toISOString() })
+    const ciGoing = { [HEAD]: [run(3, HEAD, 'in_progress')] }
+    const starved = { id: 12, name: 'iOS app (ui 9/9)', conclusion: 'cancelled', runner_name: '', steps: [] }
+
+    it('one waiting for its Macs holds no run of CI, and gets no second beside it', () => {
+      const waiting = run(70, OLD, 'queued')
+      withState({ head: HEAD, chain: [HEAD, OLD], bySha: { [OLD]: [run(1, OLD, 'completed')] }, lists: { 'ios-app.yml': [waiting] }, dispatched: fresh() }, (go, calls) => {
+        const r = go()
+        expect(r.code, r.out).toBe(0)
+        expect(r.out).toContain('started CI run 9')
+        expect(r.out).toContain('iOS app run 70 of main is queued')
+        expect(iosPosts(calls())).toEqual([])
+      })
+    })
+
+    it('starts on a new head once the last ended, while CI goes', () => {
+      for (const last of [[run(70, OLD, 'completed')], []]) {
+        withState({ head: HEAD, chain: [HEAD, OLD], bySha: ciGoing, lists: { 'ios-app.yml': last }, iosDispatched: freshIos() }, (go, calls) => {
+          const r = go()
+          expect(r.code, r.out).toBe(0)
+          expect(r.out).toContain('started iOS app run 77')
+          expect(iosPosts(calls())).toEqual(['-X POST repos/{owner}/{repo}/actions/workflows/ios-app.yml/dispatches -f ref=main'])
+          expect(dispatches(calls())).toEqual([])
+        })
+      }
+    })
+
+    it('runs a UI leg that got no Mac again though the run is green, and starts nothing beside it', () => {
+      const green = run(70, OLD, 'completed')
+      withState({ head: HEAD, chain: [HEAD, OLD], bySha: ciGoing, lists: { 'ios-app.yml': [green] }, jobs: { 70: [starved] }, rerun: { ...green, status: 'queued', conclusion: null } }, (go, calls) => {
+        const r = go()
+        expect(r.code, r.out).toBe(0)
+        expect(iosPosts(calls())).toEqual(['-X POST repos/{owner}/{repo}/actions/jobs/12/rerun'])
+        expect(r.out).toContain('iOS app run 70 of main runs again')
+      })
+    })
+
+    it('has its turn when CI\'s failed', () => {
+      withState({ head: HEAD, chain: [HEAD], bySha: {}, lists: { 'ios-app.yml': [run(70, OLD, 'completed')] }, refuse: 'workflows/ci.yml/dispatches', iosDispatched: freshIos() }, (go, calls) => {
+        const r = go()
+        expect(r.code).toBe(1)
+        expect(r.out).toContain('::error::the turn of CI failed')
+        expect(r.out).toContain('started iOS app run 77')
+        expect(iosPosts(calls())).toHaveLength(1)
+      })
     })
   })
 

@@ -97,7 +97,7 @@ describe('runner images', () => {
     // ubuntu-latest moves to 26.04 from 2026-10-19 on GitHub's schedule; a moving
     // label turns CI red without a commit. The archives also need each image's
     // other architecture (both standard runners for a public repository).
-    const files = ['ci.yml', 'release.yml', 'release-archives.yml', 'flake-hunt.yml', 'mac-app.yml', 'windows-app.yml', 'binary-matrix.yml']
+    const files = ['ci.yml', 'ios-app.yml', 'release.yml', 'release-archives.yml', 'flake-hunt.yml', 'mac-app.yml', 'windows-app.yml', 'binary-matrix.yml']
     for (const file of files) {
       const doc = parseYaml(fs.readFileSync(path.join(ROOT, '.github/workflows', file), 'utf8')) as {
         jobs: Record<string, { 'runs-on': string; uses?: string; strategy?: { matrix?: Record<string, string[] | undefined> & { include?: Array<Record<string, string>> } } }>

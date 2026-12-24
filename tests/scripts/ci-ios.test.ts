@@ -10,10 +10,11 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parse as parseYaml } from 'yaml'
+import { IOS_WORKFLOW } from '../../scripts/ci-start.mjs'
 import { wallClockGates } from '../helpers/swift-wall-clock-gates'
 
 const ROOT = path.resolve(__dirname, '../..')
-const raw = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8')
+const raw = fs.readFileSync(path.join(ROOT, '.github/workflows/ios-app.yml'), 'utf8')
 type Step = { name?: string; id?: string; run?: string; if?: string; uses?: string; env?: Record<string, string>; with?: Record<string, string | number>; 'timeout-minutes'?: number }
 const doc = parseYaml(raw) as { jobs: Record<string, { 'runs-on': string; 'timeout-minutes'?: number; needs?: string[]; 'continue-on-error'?: string; env?: Record<string, string>; strategy?: { 'max-parallel'?: string; matrix: { include: Leg[] } }; steps: Step[] }> }
 type Leg = { layer: string; shard?: number; shards?: number }
@@ -129,7 +130,33 @@ const PROBES_ITS_FIXTURE = [
   'WalnutConnectLiveUITests',
 ]
 
-describe('the iOS job in ci.yml', () => {
+describe('where the iOS jobs run', () => {
+  type Ci = { jobs: Record<string, { if?: string; uses?: string; needs?: string[]; 'runs-on'?: string }> }
+  const ci = parseYaml(fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8')) as Ci
+
+  it('a pull request runs them inside CI, a run of main never does: it would hold the next one for a Mac', () => {
+    // 2026-12-23, CI run 51398210189: CI OK had judged the commit at 20:19 UTC, five iOS legs
+    // waiting for a Mac held the run open until 01:18, and main got no new run for five hours.
+    expect(ci.jobs.ios).toEqual({ name: 'iOS app', if: "${{ github.event_name == 'pull_request' }}", uses: './.github/workflows/ios-app.yml' })
+    expect(ci.jobs['ci-ok']!.needs).not.toContain('ios')
+  })
+
+  it('a job of CI on a Mac that runs on main is one CI OK waits for, so no other holds the run open', () => {
+    const extra = Object.entries(ci.jobs).filter(([name, j]) => {
+      const src = j.uses ? fs.readFileSync(path.join(ROOT, j.uses), 'utf8') : JSON.stringify(j)
+      return /\bmacos-\d/.test(src) && !ci.jobs['ci-ok']!.needs!.includes(name) && j.if !== "${{ github.event_name == 'pull_request' }}"
+    })
+    expect(extra.map(([name]) => name)).toEqual([])
+  })
+
+  it('on main they are their own run, started by ci-start.mjs alone', () => {
+    const on = (parseYaml(raw) as { on: Record<string, unknown> }).on
+    expect(Object.keys(on).sort()).toEqual(['workflow_call', 'workflow_dispatch'])
+    expect(IOS_WORKFLOW).toBe('ios-app.yml')
+  })
+})
+
+describe('the iOS job in ios-app.yml', () => {
   it('runs on the pinned macOS image, a unit leg and the UI shards 1..N', () => {
     expect(job['runs-on']).toBe('macos-26')
     const legs = job.strategy!.matrix.include
@@ -148,7 +175,6 @@ describe('the iOS job in ci.yml', () => {
   })
 
   it('stays out of CI OK, and only the UI leg may fail without failing the run', () => {
-    expect(doc.jobs['ci-ok']!.needs).not.toContain('ios')
     expect(job['continue-on-error']).toBe("${{ matrix.layer == 'ui' }}")
   })
 

@@ -44,7 +44,7 @@ const KEEPS_NODE: Record<string, Record<string, string>> = {
   },
 }
 /** Jobs that start no JavaScript runtime at all (ios, ios-build: xcodebuild for a simulator). */
-const NO_RUNTIME: Record<string, string[]> = { 'ci.yml': ['ci-ok', 'ios', 'ios-build', 'ask-ci-start'] }
+const NO_RUNTIME: Record<string, string[]> = { 'ci.yml': ['ci-ok', 'ask-ci-start'], 'ios-app.yml': ['ios', 'ios-build'] }
 /** Jobs that call another workflow, with no steps of their own (binary-matrix.yml is judged in its own right). */
 const CALLS: Record<string, string[]> = { 'ci.yml': ['binary-matrix'] }
 /** Jobs that run a bun script with no install (browser-legs: its imports are node: modules only, tests/scripts/browser-legs.test.ts). */

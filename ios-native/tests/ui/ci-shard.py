@@ -1,4 +1,4 @@
-"""Deal the WalnutUITests classes out to the CI's UI shards (.github/workflows/ci.yml, job ios).
+"""Deal the WalnutUITests classes out to the CI's UI shards (.github/workflows/ios-app.yml, job ios).
 
 One leg ran the whole UI layer until run 42735468568, where it reached 38 of its tests in its
 50 minute step. Each shard is now its own macOS runner, and this script decides which classes

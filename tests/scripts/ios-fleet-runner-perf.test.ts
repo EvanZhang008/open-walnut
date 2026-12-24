@@ -1,7 +1,7 @@
 /**
  * A fleet unit run on a GitHub runner (remote-run.sh --runner) leaves the wall-clock perf gates to
  * the Macs, as CI's own iOS job does, from the one list both read: IOS_CI_SKIP_UNIT in
- * .github/workflows/ci.yml (2026-12-23: every full unit run on macos-26 failed 4 to 12 of them at
+ * .github/workflows/ios-app.yml (2026-12-23: every full unit run on macos-26 failed 4 to 12 of them at
  * 1.4 to 2.2x their budget, a different set each time, while CI skipped the same ones).
  */
 import fs from 'node:fs'
@@ -13,7 +13,7 @@ import { parse as parseYaml } from 'yaml'
 
 const ROOT = path.resolve(__dirname, '../..')
 const REMOTE = path.join(ROOT, 'ios-native/tests/fleet/remote-run.sh')
-const CI = path.join(ROOT, '.github/workflows/ci.yml')
+const CI = path.join(ROOT, '.github/workflows/ios-app.yml')
 const src = fs.readFileSync(REMOTE, 'utf8')
 /** The part of remote-run.sh that picks a runner's skips, run on its own. */
 const block = src.slice(src.indexOf('RUNNER_SKIP=()\n'), src.indexOf('case $MODE in\n', src.indexOf('RUNNER_SKIP=()\n')))
@@ -27,13 +27,14 @@ let dir = ''
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-runner-skip-')) })
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }) })
 
-/** The skips for a run: the sources in src/ (their ci.yml real, without the list, or none), the script in tools/. */
-function skipsFor(o: { runner?: boolean; mode?: string; args?: string[]; sourcesCi?: 'real' | 'no-list' | 'none' }) {
+/** The skips for a run: the sources in src/ (their ios-app.yml real, the list still in ci.yml, without the list, or none), the script in tools/. */
+function skipsFor(o: { runner?: boolean; mode?: string; args?: string[]; sourcesCi?: 'real' | 'in-ci-yml' | 'no-list' | 'none' }) {
   const tools = path.join(dir, 'tools'), sources = path.join(dir, 'src')
   fs.mkdirSync(path.join(tools, '.github/workflows'), { recursive: true })
-  fs.writeFileSync(path.join(tools, '.github/workflows/ci.yml'), toolsCi)
+  fs.writeFileSync(path.join(tools, '.github/workflows/ios-app.yml'), toolsCi)
   fs.mkdirSync(path.join(sources, '.github/workflows'), { recursive: true })
-  if ((o.sourcesCi ?? 'real') === 'real') fs.copyFileSync(CI, path.join(sources, '.github/workflows/ci.yml'))
+  if ((o.sourcesCi ?? 'real') === 'real') fs.copyFileSync(CI, path.join(sources, '.github/workflows/ios-app.yml'))
+  if (o.sourcesCi === 'in-ci-yml') fs.copyFileSync(CI, path.join(sources, '.github/workflows/ci.yml'))
   if (o.sourcesCi === 'no-list') fs.writeFileSync(path.join(sources, '.github/workflows/ci.yml'), 'jobs: {}\n')
   fs.mkdirSync(path.join(tools, 'ios-native/tests/fleet'), { recursive: true })
   fs.mkdirSync(path.join(sources, 'ios-native'), { recursive: true })
@@ -46,12 +47,14 @@ function skipsFor(o: { runner?: boolean; mode?: string; args?: string[]; sources
 }
 
 describe('remote-run.sh --runner and the perf gates', () => {
-  it('a full unit run on a runner skips exactly what CI skips, from the sources\' own ci.yml', () => {
+  it('a full unit run on a runner skips exactly what CI skips, from the sources\' own workflow', () => {
     expect(ciList.length).toBeGreaterThan(0)
     expect(skipsFor({})).toEqual(ciList)
+    // A commit from before 2026-12-24 keeps the list in its ci.yml.
+    expect(skipsFor({ sourcesCi: 'in-ci-yml' })).toEqual(ciList)
   })
 
-  it('takes the list beside the script when the sources have no ci.yml, or one without the list', () => {
+  it('takes the list beside the script when the sources have no workflow, or one without the list', () => {
     expect(skipsFor({ sourcesCi: 'none' })).toEqual([TOOLS_ONLY])
     expect(skipsFor({ sourcesCi: 'no-list' })).toEqual([TOOLS_ONLY])
   })

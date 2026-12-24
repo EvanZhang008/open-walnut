@@ -1,7 +1,7 @@
 """Copy the evidence of failed UI tests out of an .xcresult bundle into a small directory CI
 may upload: what the screen showed (screenshots), the UI hierarchy and other plain text the
 test attached, and each failed test's step log (which taps XCTest made, when, and what it
-waited for). The bundle itself is never uploaded (.github/workflows/ci.yml, job ios).
+waited for). The bundle itself is never uploaded (.github/workflows/ios-app.yml, job ios).
 
 Everything kept is screened, because a public repo's artifacts are anyone's to download:
   - only attachments the bundle's manifest lists for a failed test, and of those only PNG or

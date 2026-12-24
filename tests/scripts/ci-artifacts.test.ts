@@ -13,7 +13,9 @@ import { parse as parseYaml } from 'yaml'
 
 const ROOT = path.resolve(__dirname, '../..')
 type Step = { uses?: string; with?: { name?: string } }
-const doc = parseYaml(fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8')) as { jobs: Record<string, { steps: Step[] }> }
+const jobsOf = (file: string) => (parseYaml(fs.readFileSync(path.join(ROOT, '.github/workflows', file), 'utf8')) as { jobs: Record<string, { steps: Step[] }> }).jobs
+/** CI's jobs, and the iOS app's, a run of its own on main. */
+const doc = { jobs: { ...jobsOf('ci.yml'), ...jobsOf('ios-app.yml') } }
 
 /** Artifact name (matrix part as written) -> what it holds. */
 const VETTED: Record<string, string> = {

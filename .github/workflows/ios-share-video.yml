@@ -81,7 +81,7 @@ jobs:
         run: |
           set -euo pipefail
           xcodebuild -version
-          # The newest iOS runtime's first available iPhone, picked as ci.yml's iOS legs pick it.
+          # The newest iOS runtime's first available iPhone, picked as ios-app.yml's legs pick it.
           udid=$(xcrun simctl list devices available -j | python3 -c '
           import json, sys
           rt = json.load(sys.stdin)["devices"]

@@ -25,6 +25,10 @@
  * scripts/ci-runner-retry.mjs) before it starts anything new: a run of main ends with every leg
  * run, and the next one waits for that.
  *
+ * The iOS app's tests are a run of their own (ios-app.yml) under the same rule: one of main at a
+ * time, never cancelled, started here (`iosTurn`). In CI's run they held the next run of main for
+ * hours after CI OK had judged the commit, waiting for Macs (2026-12-23, CI run 51398210189).
+ *
  *   bun scripts/ci-start.mjs [--dry-run]   (GH_TOKEN, GH_REPO from the workflow, or a signed-in gh)
  *   CI_START_AFTER_RUN=<run id>            the run of main whose last job asked: first wait until it ended
  */
@@ -38,6 +42,8 @@ import { isMainRun } from './lib/main-runs.mjs'
 import { allJobs, jobsPage } from './lib/run-jobs.mjs'
 
 export const CI_WORKFLOW = 'ci.yml'
+/** The iOS app's tests of main: a run beside CI's, which neither waits for. */
+export const IOS_WORKFLOW = 'ios-app.yml'
 export const BRANCH = 'main'
 /** A run in any of these states still holds main: a new one waits for it. */
 export const GOING = new Set(['queued', 'in_progress', 'waiting', 'pending', 'requested'])
@@ -51,17 +57,18 @@ export const GOING = new Set(['queued', 'in_progress', 'waiting', 'pending', 're
  * Returns { start, reason, run? }: `run` is the run that decided a no.
  *
  * Runs of main follow one another, so the newest commit with a run holds the only run that can
- * still be going. A head whose every run was cancelled is run again.
+ * still be going. A head whose every run was cancelled is run again. `name` is what the reason
+ * calls a run (CI's, or the iOS app's, whose newest runs are `runs`).
  */
-export function decide({ head, runs }) {
+export function decide({ head, runs, name = 'CI' }) {
   if (!head) return { start: false, reason: 'main has no head commit to run' }
   const mains = mainRuns(runs)
   const going = mains.filter((r) => GOING.has(r.status)).sort(newestFirst)[0]
-  if (going) return { start: false, reason: `CI run ${going.id} of main is ${going.status} (${short(going.head_sha)}); the next one starts when it ends`, run: going }
+  if (going) return { start: false, reason: `${name} run ${going.id} of main is ${going.status} (${short(going.head_sha)}); the next one starts when it ends`, run: going }
   const done = mains.filter((r) => r.head_sha === head && r.conclusion !== 'cancelled').sort(newestFirst)[0]
-  if (done) return { start: false, reason: `main's head ${short(head)} already has CI run ${done.id} (${done.conclusion ?? done.status})`, run: done }
+  if (done) return { start: false, reason: `main's head ${short(head)} already has ${name} run ${done.id} (${done.conclusion ?? done.status})`, run: done }
   const cancelled = mains.some((r) => r.head_sha === head)
-  return { start: true, reason: `main's head ${short(head)} has ${cancelled ? 'only a cancelled CI run' : 'no CI run'} and none is going: starting one` }
+  return { start: true, reason: `main's head ${short(head)} has ${cancelled ? `only a cancelled ${name} run` : `no ${name} run`} and none is going: starting one` }
 }
 
 /**
@@ -70,15 +77,15 @@ export function decide({ head, runs }) {
  * one never hears it: here it is dispatched instead, and each dispatched run names itself from
  * its inputs (its `run-name`), which is how a later ask finds it.
  *   leak-audit.yml  scans a finished run's logs and artifacts (its run-logs job), once per run
- *                   attempt, for every run the token dispatched (`FOLLOWED`: CI on main, the
- *                   flake hunt and the release check this dispatches, the release archives
+ *                   attempt, for every run the token dispatched (`FOLLOWED`: CI and the iOS
+ *                   app's tests on main, the flake hunt and the release check this dispatches, the release archives
  *                   release.yml dispatches, and this ask when a run of main's last job asked it);
  *                   for a release run, the release assets too
  *   flake-hunt.yml  runs the blocking legs again on the commit, once after each green run of main
  *   release.yml     checks both channels as a finished run of main did (input check), once after
  *                   each run of main: it publishes only what is due
  */
-export const FOLLOWED = ['ci.yml', 'flake-hunt.yml', 'release.yml', 'release-archives.yml', 'ci-start.yml']
+export const FOLLOWED = ['ci.yml', 'ios-app.yml', 'flake-hunt.yml', 'release.yml', 'release-archives.yml', 'ci-start.yml']
 /** The runs whose audit also scans the release assets, as their workflow_run event did. */
 export const RELEASE_RUNS = ['release.yml', 'release-archives.yml']
 export const BOT = 'github-actions[bot]'
@@ -272,12 +279,12 @@ function follow(ended, dryRun, nightlySha) {
 /**
  * Runs again one leg of the newest run of main, ended, that GitHub never gave a machine
  * (scripts/ci-runner-retry.mjs). Returns true when a leg runs again: the run is going again, and
- * nothing new starts beside it. `plan` is `retryPlan(run)`'s.
+ * nothing new starts beside it. `plan` is `retryPlan(run)`'s, `name` as in `decide`.
  */
-function retry(run, plan, dryRun) {
+function retry(run, plan, dryRun, name = 'CI') {
   if (!plan) return false
-  if (plan.action === 'none') { console.log(`CI run ${run.id} of main: nothing to run again (${plan.why})`); return false }
-  if (dryRun) { console.log(`CI run ${run.id} of main: would run again ${plan.names.join(', ')} (${plan.why})`); return true }
+  if (plan.action === 'none') { console.log(`${name} run ${run.id} of main: nothing to run again (${plan.why})`); return false }
+  if (dryRun) { console.log(`${name} run ${run.id} of main: would run again ${plan.names.join(', ')} (${plan.why})`); return true }
   startRetry((args) => gh(args.slice(1)), run.id, plan)
   // Until GitHub reads the run as going, so the next ask (one at a time) waits for it too: two
   // minutes by the clock (24 polls), however long each read takes.
@@ -285,10 +292,10 @@ function retry(run, plan, dryRun) {
   do {
     sleepSync(pollMs())
     const now = gh([`repos/{owner}/{repo}/actions/runs/${run.id}`])
-    if (GOING.has(now.status)) { console.log(`CI run ${run.id} of main runs again (${now.status})`); return true }
+    if (GOING.has(now.status)) { console.log(`${name} run ${run.id} of main runs again (${now.status})`); return true }
   } while (Date.now() < end)
   // Nothing new starts this ask all the same: the rerun may yet start, beside a new run.
-  console.log(`::error::CI run ${run.id} was asked to run a leg again, but GitHub did not read it as going within two minutes`)
+  console.log(`::error::${name} run ${run.id} was asked to run a leg again, but GitHub did not read it as going within two minutes`)
   process.exitCode = 1
   return true
 }
@@ -298,8 +305,9 @@ function retry(run, plan, dryRun) {
 function retryPlan(run) {
   if (!run || run.conclusion === 'success') return null
   const patterns = requiredLegPatterns(fs.readFileSync(path.join(ROOT, '.github/workflows', CI_WORKFLOW), 'utf8'))
-  return planRetry(allJobs((n, size) => gh([jobsPage(run.id, n, undefined, size)])), patterns, run.run_attempt ?? 1)
+  return planRetry(legsOf(run), patterns, run.run_attempt ?? 1)
 }
+const legsOf = (run) => allJobs((n, size) => gh([jobsPage(run.id, n, undefined, size)]))
 
 /**
  * Waits until GitHub reads run `id` as ended: the run of main whose last job asked
@@ -328,8 +336,6 @@ function main() {
     waitForEnd(after)
   }
   const head = gh([`repos/{owner}/{repo}/commits/${BRANCH}`]).sha
-  const runs = lastRuns(head)
-  const ended = endedRun(runs)
   // A failure of what follows a run fails this job after it has done the rest: a dispatch that
   // GitHub refuses never keeps main from its next run. A rerun that failed starts nothing new
   // this ask (the run may be going again all the same); the next ask reads it afresh.
@@ -340,6 +346,15 @@ function main() {
       return onError
     }
   }
+  // Each has its turn whatever became of the other: neither waits for the other's Macs or runs.
+  own('the turn of CI', () => ciTurn(head, dryRun, own))
+  own('the turn of the iOS app\'s tests', () => iosTurn(head, dryRun, own))
+}
+
+/** What follows the runs of main, a leg that got no machine, then the next run of CI. */
+function ciTurn(head, dryRun, own) {
+  const runs = lastRuns(head)
+  const ended = endedRun(runs)
   own('dispatching what follows the runs of main', () => follow(ended, dryRun, lastNightlySha()), undefined)
   // Reading the ended run's legs asks GitHub nothing: when that fails, nothing runs again and the
   // head is judged as on any ask. Only a failed ask to run a leg again starts nothing new, as the
@@ -351,22 +366,46 @@ function main() {
   const verdict = decide({ head, runs: [...runs, ...own('listing the newest runs of CI', () => goingPastTheWalk(runs), [])] })
   console.log(verdict.reason)
   if (!verdict.start || dryRun) return
+  // Listed on its commit: main's head when it was dispatched, which may have moved since.
+  start(CI_WORKFLOW, 'CI', () => [...new Set([head, gh([`repos/{owner}/{repo}/commits/${BRANCH}`]).sha])].flatMap(commitRuns))
+}
+
+/**
+ * The next run of the iOS app's tests (ios-app.yml), once the last has ended with every leg run.
+ * GitHub's list of the workflow's newest runs names them (no branch or status filter: those come
+ * from the stale index), and each that matters is read again by id. Not CI's walk along main's
+ * commits: such a run may take hours for its Macs, so the walk would be a read per commit of them.
+ */
+function iosTurn(head, dryRun, own) {
+  const list = () => mainRuns(gh([`repos/{owner}/{repo}/actions/workflows/${IOS_WORKFLOW}/runs?per_page=30&page=1`]).workflow_runs ?? []).sort(newestFirst)
+  const runs = list().filter((r, i) => i === 0 || GOING.has(r.status)).map((r) => gh([`repos/{owner}/{repo}/actions/runs/${r.id}`]))
+  const ended = runs.some((r) => GOING.has(r.status)) ? null : endedRun(runs)
+  // Read even when the run passed: a UI leg may fail without failing it (continue-on-error), so
+  // one that never got a Mac may leave it green. No gate job here, so no leg is a required one.
+  const plan = own(`reading the legs of iOS app run ${ended?.id}`, () => (ended ? planRetry(legsOf(ended), [], ended.run_attempt ?? 1) : null), null)
+  if (own(`running a leg of iOS app run ${ended?.id} again`, () => retry(ended, plan, dryRun, 'iOS app'), true)) return
+  const verdict = decide({ head, runs, name: 'iOS app' })
+  console.log(verdict.reason)
+  if (verdict.start && !dryRun) start(IOS_WORKFLOW, 'iOS app', list)
+}
+
+/**
+ * Dispatches a run of main and waits until `listed()` has it, so the next ci-start (one at a time,
+ * ci-start.yml's group) sees it: three minutes by the clock (36 polls), however long each read takes.
+ */
+function start(file, name, listed) {
   const since = new Date(Date.now() - 5_000).toISOString().replace(/\.\d+Z$/, 'Z')
-  gh(['-X', 'POST', `repos/{owner}/{repo}/actions/workflows/${CI_WORKFLOW}/dispatches`, '-f', `ref=${BRANCH}`])
-  // Wait until GitHub lists the new run on its commit (main's head when it was dispatched, which
-  // may have moved since), so the next ci-start (one at a time, ci-start.yml's group) sees it:
-  // four minutes by the clock (48 polls), however long each read takes.
-  const end = Date.now() + 48 * pollMs()
+  gh(['-X', 'POST', `repos/{owner}/{repo}/actions/workflows/${file}/dispatches`, '-f', `ref=${BRANCH}`])
+  const end = Date.now() + 36 * pollMs()
   do {
     sleepSync(pollMs())
-    const now = gh([`repos/{owner}/{repo}/commits/${BRANCH}`]).sha
-    const run = startedRun([...new Set([head, now])].flatMap(commitRuns), since)
-    if (run) { console.log(`started CI run ${run.id} on ${short(run.head_sha)}: ${run.html_url ?? ''}`); return }
+    const run = startedRun(listed(), since)
+    if (run) { console.log(`started ${name} run ${run.id} on ${short(run.head_sha)}: ${run.html_url ?? ''}`); return }
   } while (Date.now() < end)
   // A failed job, not a line: the next ci-start could start a second run beside one GitHub has
   // not listed yet.
-  console.log('::error::CI was asked to start, but GitHub listed no run on main\'s head within four minutes')
-  process.exit(1)
+  console.log(`::error::${name} was asked to start, but GitHub listed no run on main's head within three minutes`)
+  process.exitCode = 1
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main()

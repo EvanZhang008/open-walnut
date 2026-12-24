@@ -68,7 +68,7 @@ describe('ci.yml leaves the runners to the push gate on main', () => {
 
   it('caps every matrix of more than three legs on main, and keeps a pull request at full width', () => {
     const wide = Object.entries(jobs).filter(([, j]) => legs(j) > 3)
-    expect(wide.map(([n]) => n).sort()).toEqual(['binary-matrix/linux', 'browser', 'field', 'ios', 'node-side', 'test', 'test-e2e'])
+    expect(wide.map(([n]) => n).sort()).toEqual(['binary-matrix/linux', 'browser', 'field', 'ios/ios', 'node-side', 'test', 'test-e2e'])
     for (const [name, job] of wide) {
       expect(mainCap(job), `${name}: max-parallel on main`).toBeLessThanOrEqual(4)
       expect(prCap(job), `${name}: a pull request keeps every leg`).toBeGreaterThanOrEqual(legs(job))
@@ -83,7 +83,7 @@ describe('ci.yml leaves the runners to the push gate on main', () => {
     // The binary matrix's two are not new either: before 2026-11-24 its 14 Linux rows ran uncapped on
     // every push in a workflow of their own; inside CI's run they hold two at a time, about a minute each.
     const sum = Object.values(jobs).filter((j) => legs(j) > 3).reduce((n, j) => n + mainCap(j), 0)
-    expect(mainCap(doc.jobs.ios!)).toBeLessThanOrEqual(2)
+    expect(mainCap(jobs['ios/ios']!)).toBeLessThanOrEqual(2)
     expect(mainCap(doc.jobs.field!)).toBeLessThanOrEqual(2)
     expect(mainCap(jobs['binary-matrix/linux']!)).toBeLessThanOrEqual(2)
     expect(sum).toBeLessThanOrEqual(11 + 2 + 2 + 2)

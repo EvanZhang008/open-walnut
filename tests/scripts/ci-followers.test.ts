@@ -21,7 +21,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parse as parseYaml } from 'yaml'
-import { BOT, CI_WORKFLOW, FOLLOWED, RELEASE_RUNS, auditTitle, auditsDue, catchUpDue, checkTitle, endedRun, huntDue, huntTitle, releaseDue } from '../../scripts/ci-start.mjs'
+import { BOT, CI_WORKFLOW, FOLLOWED, IOS_WORKFLOW, RELEASE_RUNS, auditTitle, auditsDue, catchUpDue, checkTitle, endedRun, huntDue, huntTitle, releaseDue } from '../../scripts/ci-start.mjs'
 
 const ROOT = path.resolve(__dirname, '../..')
 const DIR = path.join(ROOT, '.github/workflows')
@@ -31,7 +31,7 @@ const files = fs.readdirSync(DIR).filter((f) => f.endsWith('.yml'))
 const startSrc = fs.readFileSync(path.join(ROOT, 'scripts/ci-start.mjs'), 'utf8')
 
 /** The workflow files ci-start.mjs dispatches with the workflow's token. */
-const dispatched = [CI_WORKFLOW, ...[...startSrc.matchAll(/dispatch\('([\w.-]+\.yml)'/g)].map((m) => m[1]!)]
+const dispatched = [CI_WORKFLOW, IOS_WORKFLOW, ...[...startSrc.matchAll(/dispatch\('([\w.-]+\.yml)'/g)].map((m) => m[1]!)]
 /** The workflow files a workflow starts with `gh workflow run` (its job's token, a GITHUB_TOKEN). */
 const startedByWorkflows = [...new Set(files.flatMap((f) => [...fs.readFileSync(path.join(DIR, f), 'utf8').matchAll(/gh workflow run ([\w.-]+\.yml)/g)].map((m) => m[1]!)))]
 const tokenStarted = [...new Set([...dispatched, ...startedByWorkflows])]
@@ -44,7 +44,7 @@ const REACHED: Record<string, string[]> = {
 
 describe('a run the workflow token starts is followed without its workflow_run event', () => {
   it('reads what ci-start.mjs dispatches and what workflows start with the token', () => {
-    expect(new Set(dispatched)).toEqual(new Set(['ci.yml', 'leak-audit.yml', 'flake-hunt.yml', 'release.yml']))
+    expect(new Set(dispatched)).toEqual(new Set(['ci.yml', 'ios-app.yml', 'leak-audit.yml', 'flake-hunt.yml', 'release.yml']))
     expect(startedByWorkflows).toContain('release-archives.yml')
     for (const f of startedByWorkflows) {
       const src = fs.readFileSync(path.join(DIR, files.find((x) => fs.readFileSync(path.join(DIR, x), 'utf8').includes(`gh workflow run ${f}`))!), 'utf8')
