@@ -16,14 +16,16 @@
  *    top pushed away the card he was talking to: "the thread in my page, you may not move its place
  *    ... show a dot and let the user click it; if it is not in my view, fine, you can show it"; the
  *    rule that drew a new card in view at the very top, web/src/components/org/shows-new-at-top.ts,
- *    is off). So R3, a Needs you card arrives above what he sees in a grouped list, is one answer in
- *    every case: nothing he sees moves, the card is drawn above the view, and the top dot shows,
- *    whose click goes to the card. The cases: at the very top, typing in no field (and a second
- *    Needs you card, whose place is under its group's head among the rows he sees, waits behind a
- *    dot there until his click); scrolled down; at the very top while he types in a card's field;
- *    after he typed in a card and clicked in the chat beside the list; after his Send in the card
- *    he wrote in; at the very top with the pointer on the second card, where the first card
- *    growing as it is written moves nothing either;
+ *    is off). So R3, a Needs you card arrives in a grouped list, moves nothing he sees and shows a
+ *    dot. Where its place is above every row he sees (no Needs you group yet; the list scrolled
+ *    down; the plain list) it is drawn above the view and the top dot shows, whose click goes to
+ *    it. Where Needs you stands at the top (one group for what he decides and what he reads,
+ *    2026-12-23) its place is under that group's head, among the rows he sees: it waits behind a dot
+ *    there until his click. The cases: at the very top, typing in no field (the first card for him,
+ *    then a second one); scrolled down; at the very top while he types in a card's field; after he
+ *    typed in a card and clicked in the chat beside the list; after his Send in the card he wrote
+ *    in; at the very top with the pointer on the second card, where the first card growing as it is
+ *    written moves nothing either;
  *  - a drawn card keeps its place for the whole visit: new content from another screen places no
  *    card again while he types, on his return to the window, between the press that leaves his
  *    field and its end, after that press has ended, nor at his scroll down and back to the top;
@@ -111,14 +113,20 @@ async function openPane(page: Page, node: Node, opts: { inProgress?: boolean } =
   await settled(page, box)
   return box
 }
-/** The lead's Threads only view (its groups). */
-async function openOnly(page: Page, request: APIRequestContext): Promise<string> {
+/** The lead's Threads only view (its groups); `waiting`: its Waiting group opened, the only cards of a list with none for him. */
+async function openOnly(page: Page, request: APIRequestContext, opts: { waiting?: boolean } = {}): Promise<string> {
   await call(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
   await prepare(page)
   await seedColumns(page, [lead.sid])
   await loadHome(page)
   const box = '[data-testid="threads-only-view"]'
   await expect(page.locator(box)).toBeVisible({ timeout: 30_000 })
+  if (opts.waiting) {
+    const head = page.locator(`${box} [data-testid="org-thread-group"][data-group="waiting"] [data-testid="org-thread-group-head"]`)
+    await expect(head).toBeVisible({ timeout: 30_000 })
+    if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click()
+    await expect(head).toHaveAttribute('aria-expanded', 'true')
+  }
   await expect(page.locator(`${box} [data-testid="org-thread"]:not([data-copy])`).first()).toBeVisible({ timeout: 30_000 })
   await settled(page, box)
   return box
@@ -499,8 +507,16 @@ test('his own move: a card he pressed Unsnooze on lands at once among the cards 
   console.log(`[own-move] the card he unsnoozed was drawn ${took} ms after his press (order: ${order.indexOf(mine) + 1} of ${order.length})`)
 })
 
-/** The Needs you cards the R3 cases made, so a later case starts with no Needs you group. */
+/** The decisions the R3 cases made, so a later case starts with the replies he has to read alone. */
 const needsMade: string[] = []
+/** Nine replies for him to read on the lead, made once: they stand under Needs you, longer than the view. */
+let readMade = false
+async function repliesToRead(request: APIRequestContext): Promise<void> {
+  if (readMade) return
+  readMade = true
+  for (let i = 0; i < 9; i++) await nodeThread(request, lead, 'answered')
+}
+const needsGroup = (page: Page, box: string) => page.locator(`${box} [data-testid="org-thread-group"][data-group="needs"]`)
 /** The cards of `box` he sees now (any part of them in view). */
 const inView = (page: Page, box: string) => page.locator(`${box} [data-testid="org-thread"]:not([data-copy])`).evaluateAll((els, b) => {
   const v = document.querySelector(b)!.getBoundingClientRect()
@@ -516,8 +532,10 @@ const outOfView = (page: Page, box: string, id: string, first: string) => page.e
 }, { box, id, first })
 
 test('R3, at the very top, typing in no field: a new card above what he sees moves nothing and shows the top dot, whose click goes to it; the next one, under its group\'s head, waits behind a dot at its place', async ({ page, request }) => {
-  for (let i = 0; i < 9; i++) await nodeThread(request, lead, 'answered')
-  const box = await openOnly(page, request)
+  // Nothing for him yet: the lead's cards all wait on something else, one folded line each, enough of them to scroll.
+  for (let i = 0; i < 30; i++) await pending(request, lead)
+  const box = await openOnly(page, request, { waiting: true })
+  await expect(needsGroup(page, box)).toHaveCount(0)
   // Scrolled down and back: the very top is where the list stands now, however it got there.
   await page.locator(box).evaluate((el) => { el.scrollTop = 600 })
   await settled(page, box)
@@ -583,6 +601,7 @@ test('R3, at the very top, typing in no field: a new card above what he sees mov
 })
 
 test('R3, scrolled down: a new card above what he sees moves nothing, the top dot shows, its click goes to the card, the dot goes', async ({ page, request }) => {
+  await repliesToRead(request)
   const box = await openOnly(page, request)
   await page.locator(box).evaluate((el) => { el.scrollTop = Math.round((el.scrollHeight - el.clientHeight) / 2) })
   await settled(page, box)
@@ -619,12 +638,13 @@ test('R3, scrolled down: a new card above what he sees moves nothing, the top do
   await expect(dot).toHaveCount(0)
 })
 
-test('R3, at the very top while he types in a card\'s field: a new card above moves nothing, the top dot shows', async ({ page, request }) => {
-  // No Needs you group yet (the cards of the cases above closed from another screen): the new card's
-  // place is before every row he sees, as in the first case; under a group's head it would wait (R1).
+test('R3, at the very top while he types in a card\'s field: a new card moves nothing and waits behind a dot at its place', async ({ page, request }) => {
+  await repliesToRead(request)
+  // The decisions of the cases above are closed from another screen: Needs you holds what he has to
+  // read, and the new card's place is under its head, first among the rows he sees (R1).
   for (const id of needsMade.splice(0)) await ackHim(request, lead, id)
   const box = await openOnly(page, request)
-  await expect(page.locator(`${box} [data-testid="org-thread-group"][data-group="needs"]`)).toHaveCount(0)
+  await expect(needsGroup(page, box)).toHaveCount(1)
   await page.locator(box).evaluate((el) => { el.scrollTop = 0 })
   await settled(page, box)
   // His words in the field of a card he sees, the caret still in it.
@@ -637,20 +657,16 @@ test('R3, at the very top while he types in a card\'s field: a new card above mo
   await settled(page, box)
   expect(await page.locator(box).evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(1)
   const shown = await inView(page, box)
-  const moved = worstMove(page, box, shown, 5_000)
-  const fresh = await nodeThread(request, lead, 'needs')
+  const fresh = await waitsAtPlace(page, box, shown, () => nodeThread(request, lead, 'needs'))
   needsMade.push(fresh)
-  const dot = page.locator(`${box} ${TOP_DOT}`)
-  await expect(dot).toHaveCount(1, { timeout: 15_000 })
-  expect(await moved).toBeLessThanOrEqual(TOLERANCE)
-  await expect(dot).toHaveAttribute('data-ids', fresh)
   // His words and his caret are where they were.
   await expect(field).toBeFocused()
   await expect(field).toHaveValue('Net the upper rows first')
-  await still(page, box, 'r3-typing-dot-at-top')
+  await still(page, box, 'r3-typing-dot-at-place')
 })
 
 test('leaving a field: every drawn card keeps its place while he types, on his return, under the press that leaves the field, after that press has ended, and at his scroll down and back to the top', async ({ page, request }) => {
+  await repliesToRead(request)
   for (const id of needsMade.splice(0)) await ackHim(request, lead, id)
   const box = await openOnly(page, request)
   await page.locator(box).evaluate((el) => { el.scrollTop = 0 })
@@ -713,6 +729,30 @@ test('leaving a field: every drawn card keeps its place while he types, on his r
 })
 
 /**
+ * A card for him arrives (`make` makes it) while Needs you stands at the top: no card of `shown` (the
+ * cards he sees) moves, read every frame from before it is made; it is not drawn, and one dot at its
+ * place, under the group's head and before its first card, names it; no top dot. Returns the card.
+ */
+async function waitsAtPlace(page: Page, box: string, shown: string[], make: () => Promise<string>): Promise<string> {
+  const before = await topsOf(page, box, shown)
+  const moved = worstMove(page, box, shown, 5_000)
+  const id = await make()
+  const dot = page.locator(`${box} ${HELD_DOT}`)
+  await expect(dot).toHaveCount(1, { timeout: 15_000 })
+  expect(await moved, 'the new card moves no card he sees').toBeLessThanOrEqual(TOLERANCE)
+  await expect(dot).toHaveAttribute('data-ids', id)
+  expect(await page.locator(sel(box, id)).count(), 'it is not drawn until he clicks its dot').toBe(0)
+  await expect(page.locator(`${box} ${TOP_DOT}`)).toHaveCount(0)
+  const y = (await dot.boundingBox())!
+  const head = (await needsGroup(page, box).locator('[data-testid="org-thread-group-head"]').boundingBox())!
+  expect(y.y + y.height / 2, 'the dot stands under the group\'s head').toBeGreaterThan(head.y)
+  await settled(page, box)
+  const after = await topsOf(page, box, shown)
+  after.forEach((top, k) => expect(Math.abs(top - before[k]!), `card ${shown[k]}`).toBeLessThanOrEqual(TOLERANCE))
+  return id
+}
+
+/**
  * A card for him arrives above what he sees (`make` makes it): no card of `shown` (the cards he sees)
  * moves, read every frame from before it is made; the top dot names it; it is not drawn among the
  * cards he sees and no dot waits at a place. Returns the card.
@@ -765,9 +805,10 @@ test('after he typed in a card and clicked in the chat beside the list, at the v
 // line takes its place: his own move, which the list draws at once. The line stays for the visit
 // (his x takes it away). What is judged starts after his move: the line, then the next new card.
 test('after his Send in the card he wrote in, at the very top: the line it left stays with no clock, and the next new card for him moves nothing and shows the top dot', async ({ page, request }) => {
+  await repliesToRead(request)
   for (const id of needsMade.splice(0)) await ackHim(request, lead, id)
   const box = await openOnly(page, request)
-  await expect(page.locator(`${box} [data-testid="org-thread-group"][data-group="needs"]`)).toHaveCount(0)
+  await expect(needsGroup(page, box)).toHaveCount(1)
   await page.locator(box).evaluate((el) => { el.scrollTop = 0 })
   await settled(page, box)
   const [mine] = await inView(page, box) as [string]
@@ -792,6 +833,10 @@ test('after his Send in the card he wrote in, at the very top: the line it left 
   // The cards he sees but the one he wrote in (its own move to Working is his, and is no new card's).
   const shown = (await inView(page, box)).filter((id) => id !== mine)
   expect(shown.length).toBeGreaterThan(0)
+  // His Send left the list a line further down (the scroll that held the cards as his card became one
+  // line), so the group's head is under the pane's header: no row he sees stands above the new card's
+  // place, and it is drawn above the view with the top dot, not behind a dot under the head.
+  expect(await page.locator(box).evaluate((el) => el.scrollTop), 'the list is no longer at its very top').toBeGreaterThan(1)
   const fresh = await arrivesUnseen(page, box, shown, () => nodeThread(request, lead, 'needs'))
   needsMade.push(fresh)
   await still(page, box, 'after-own-send-new-card-top-dot')
@@ -868,10 +913,11 @@ for (const where of ['mid-list', 'at the very top'] as const) {
   })
 }
 
-test('R3, at the very top with the pointer on the second card: the first card growing as it is written moves nothing; a new card then moves nothing either and shows the top dot', async ({ page, request }) => {
+test('R3, at the very top with the pointer on the second card: the first card growing as it is written moves nothing; a new card then moves nothing either and waits behind a dot at its place', async ({ page, request }) => {
+  await repliesToRead(request)
   for (const id of needsMade.splice(0)) await ackHim(request, lead, id)
   const box = await openOnly(page, request)
-  await expect(page.locator(`${box} [data-testid="org-thread-group"][data-group="needs"]`)).toHaveCount(0)
+  await expect(needsGroup(page, box)).toHaveCount(1)
   await page.locator(box).evaluate((el) => { el.scrollTop = 0 })
   await settled(page, box)
   const [first, second] = await inView(page, box) as [string, string]
@@ -891,13 +937,13 @@ test('R3, at the very top with the pointer on the second card: the first card gr
   expect(await moved).toBeLessThanOrEqual(TOLERANCE)
   await still(page, box, 'r3-growth-above-held')
   // Held by the scroll: the list is no longer at its very top. Back at it (his wheel), a new card
-  // above what he sees moves nothing, the pointer still on his card, and the top dot names it.
+  // moves nothing he sees, the pointer still on his card, and the dot at its place names it.
   await page.mouse.wheel(0, -5_000)
   await expect.poll(() => page.locator(box).evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(1)
   await settled(page, box)
   const shown = await inView(page, box)
   expect(shown).toContain(second)
-  const fresh = await arrivesUnseen(page, box, shown, () => nodeThread(request, lead, 'needs'))
+  const fresh = await waitsAtPlace(page, box, shown, () => nodeThread(request, lead, 'needs'))
   needsMade.push(fresh)
   await still(page, box, 'r3-new-card-held-pointer-on-card')
   await call(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: false })

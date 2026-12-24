@@ -359,7 +359,7 @@ test('Threads only, two closes near the end: the second card holds still while i
 test('Threads only, by state: a card leaves its group, then the last card of a group leaves and its head goes with it, calmly', async ({ page, request }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
-  /** Three answered cards in one group and one that asks him (Needs you, alone in its group). */
+  /** Three answered cards and, newest and so above them, one that asks him: all four under Needs you. */
   const cards = async (n: number) => {
     const opened = await leadApi.fresh(request, `Ten${n || ''}`, 3)
     return { opened, needs: await asks(request, `shed roof${n ? ` ${n}` : ''}`, lead) }
@@ -383,7 +383,7 @@ test('Threads only, by state: a card leaves its group, then the last card of a g
     return { group: at.group, read: at.cards.filter((id) => made3.opened.includes(id)) }
   }
   // a. A card leaves a group that keeps others: the cards below it in the group glide up.
-  await video.caption('Threads only: Acknowledge on a card of Done, the others stay in their group')
+  await video.caption('Threads only: Acknowledge on a card of Needs you, the others stay in their group')
   const a = await denseSample('Threads only, a card of a group', async (n) => {
     if (n) made3 = await cards(n)
     const { group, read } = await home()
@@ -398,21 +398,48 @@ test('Threads only, by state: a card leaves its group, then the last card of a g
   const reasons: string[] = []
   measured.groupedCard = expectClose(a.r, ['below'], ['needs', 'above', 'readHead'], 'grouped-card', reasons)
   console.log('close motion, Threads only, a card of a group', JSON.stringify(measured.groupedCard))
-  // b. The last card of a group: its head fades with it in one box, then the group below glides up.
-  await video.caption('The last card of Needs you leaves: its head fades with it, then Done glides up')
+  // b. The last card of a group: its head fades with it in one box, then the groups below glide up.
+  // Needs you holds the decision alone; under it Working, folded, with a card in it already (his answer
+  // puts the decided one there too, so no head comes in while the frames are read), then Waiting, open.
+  await video.caption('The last card of Needs you leaves: its head fades with it, then Working and Waiting glide up')
+  await leadApi.closeAll(request)
+  const standsIn = async (name: string, state: 'working' | 'pending') => {
+    const id = await leadApi.answered(request, name)
+    await call(request, 'patch', `${leadApi.url()}/${id}`, { state }, lead.sid)
+    return id
+  }
+  await standsIn('gutter', 'working')
+  const waits = await standsIn('downpipe', 'pending')
+  const alone = async (title: string) => { made3 = { opened: [], needs: await asks(request, title, lead) } }
+  await alone('shed roof last')
+  const headIn = (g: string) => `${GROUP(g)} [data-testid="org-thread-group-head"]`
+  await expect(page.locator(headIn('working'))).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator(headIn('waiting'))).toBeVisible({ timeout: 30_000 })
+  if ((await page.locator(headIn('waiting')).getAttribute('aria-expanded')) !== 'true') await page.locator(headIn('waiting')).click()
+  await expect(card(waits)).toBeVisible()
+  // The two just put there each left a line ("Moved to ...") in Needs you, which would keep the group: he takes them away.
+  const lines = page.locator(`${IN_VIEW} [data-testid="org-thread-move-note"]`)
+  await expect.poll(async () => {
+    await lines.getByTestId('org-thread-move-close').evaluateAll((els) => els.forEach((el) => (el as HTMLElement).click()))
+    return lines.count()
+  }, { timeout: 15_000 }).toBe(0)
   const rb = await denseSample('Threads only, the last card of a group', async (n) => {
-    if (n) made3 = { ...made3, needs: await asks(request, `shed roof again ${n}`, lead) }
+    if (n) await alone(`shed roof again ${n}`)
     await expect(card(made3.needs)).toBeVisible({ timeout: 30_000 })
     await expect(view.locator('[data-testid="thread-leaving"]')).toHaveCount(0)
+    await expect(page.locator(`${GROUP('needs')} [data-testid="org-thread"]:not([data-copy])`), 'the decision is alone in its group').toHaveCount(1)
+    await expect(page.locator(headIn('working'))).toHaveAttribute('aria-expanded', 'false')
     const pick = card(made3.needs).getByTestId('org-answer-option').first()
     await pick.hover()
-    await watchFrames(page, { first: cardSel(a.read[0]!), readHead: `${GROUP(a.group)} [data-testid="org-thread-group-head"]`, '~needsHead': `${GROUP('needs')} .org-thread-group-head, [data-leaving] .org-thread-group-head` })
+    // At rest before the first frame is read: the lines just taken away and the card that just came have settled.
+    await framesDrawn(page, 30)
+    await watchFrames(page, { first: cardSel(waits), nextHead: headIn('working'), waitingHead: headIn('waiting'), '~needsHead': `${GROUP('needs')} .org-thread-group-head, [data-leaving] .org-thread-group-head` })
     const sentAt = await clickAt(page, pick)
     const how = await wrapOf(page)
     await untilGone(page, 10_000)
     await afterRest(page, 27)
     return Object.assign(await stopFrames(page, sentAt), { how })
-  }, (x) => movingWindows(x, closeEnd(x, ['first', 'readHead'])))
+  }, (x) => movingWindows(x, closeEnd(x, ['first', 'nextHead', 'waitingHead'])))
   // React takes the group away a commit after the card (its list empty then): the motion put it back
   // around the card's copy (adopt), and it left the flow as one, its keeper (a height with a part of a
   // pixel) before the group, the cards below held where they stood until the glide (expectClose).
@@ -424,8 +451,8 @@ test('Threads only, by state: a card leaves its group, then the last card of a g
   if (rb.how.part >= 0.01) expect(rb.how.keeperBeforeGroup, `its keeper before the group (its height's part ${rb.how.part.toFixed(3)} px)`).toBe(true)
   else expect(rb.how.keeper).toBe(false)
   await video.hold(800)
-  await expect(view.locator(GROUP('needs'))).toHaveCount(0)
-  measured.groupedLast = expectClose(rb, ['first', 'readHead'], [], 'grouped-last', reasons)
+  await expect(page.locator(GROUP('needs'))).toHaveCount(0)
+  measured.groupedLast = expectClose(rb, ['first', 'nextHead', 'waitingHead'], [], 'grouped-last', reasons)
   // The head: where it stood until it was faint, and fading on the box's own curve, never alone.
   if (framesJudged()) {
     const head = rb.frames.filter((f) => typeof f.cards['~needsHead'] === 'number' && f.ghosts.length)
