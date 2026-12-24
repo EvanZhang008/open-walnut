@@ -797,6 +797,10 @@ describe('ios-fleet-test.sh', () => {
     expect(r.stderr).toContain('none could take it in the 1 s this run waited; try again later, or pass --wait, --min-idle or --max-load')
     expect(r.calls.map((c) => c.op)).not.toContain('host_copy')
     expect(run(['--wait', 'soon', 'unit'], bin).status).toBe(64)
+    // An option after the mode would reach the tests, and fail them after the whole build.
+    const late = run(['ui', '--stub', '--', '-only-testing:X'], bin)
+    expect(late.status).toBe(64)
+    expect(late.stderr).toContain('options go before the mode')
   })
 
   it('--host names the Mac: no picking, and it is used even when busy elsewhere', () => {

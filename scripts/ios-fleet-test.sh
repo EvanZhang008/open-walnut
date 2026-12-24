@@ -134,6 +134,11 @@ case $WAIT_SECS in ''|*[!0-9]*) die "IOS_FLEET_WAIT_SECS takes whole seconds" 64
 case $WAIT_POLL in ''|*[!0-9.]*) die "IOS_FLEET_WAIT_POLL_SECS takes seconds" 64 ;; esac
 MODE=${1:-}; [ -n "$MODE" ] || die "say what to run: unit, ui, build or run (see --help)" 64
 shift
+# An option of this script after the mode went to the tests: xcodebuild refused it only after the whole build
+# (2026-12-24, `ui --stub -- ...`: 41 minutes on a runner, no test run).
+if [ "${1:-}" != "--" ] && [ "$MODE" != run ]; then
+  for a in "$@"; do [ "$a" != "--" ] || die "options go before the mode: $1 stands after $MODE" 64; done
+fi
 [ "${1:-}" = "--" ] && shift
 ARGS=("$@")
 [ "$MODE" != run ] || [ ${#ARGS[@]} -gt 0 ] || die "run needs a command after --" 64
