@@ -90,7 +90,7 @@ import { threadNow } from './hidden-card-lines-model';
 import { useThreadElsewhere } from './thread-elsewhere';
 import { CHANGED_WORDS, CardWriteFailure, NOT_SAVED_WORDS, failureOfPatch, failureWords, undoGone, type WriteFailure } from '@/components/org/thread-write-failure';
 import { AWAY_FOOTS, GONE_TITLE, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, chatPresses, lightBadgeOf, lightPartOf, partStandingOf, pressKey, pressUndoOf } from './chat-thread-card-model';
-import { CHAT_CARD_ROWS, FootLine } from './chat-thread-card-foot';
+import { CHAT_CARD_ROWS, FootLine, FootStanding } from './chat-thread-card-foot';
 import { LightRowTail } from './chat-thread-card-light';
 import { replyTargetOf } from './chat-card-reply-model';
 import { ChatCardHoldContext, useCardReply } from './chat-card-reply';
@@ -381,6 +381,9 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   // Once he chose, the decision's last row holds the card's Reply beside what he chose: a foot of its own grew the card at his press (2026-12-23, QA).
   const keyInBox = chose !== undefined && asksIt;
   const cardReply = asks.reply ? reply.key : null;
+  // How his words sent from it stand: in the decision's last row once he chose, else in the foot.
+  const wordsStand = reply.standing;
+  const wordsHere = keyInBox ? null : wordsStand;
   const replyKey = keyInBox ? null : cardReply;
   // Greyed in place (chat-thread-card-grey.ts): his Reply on any kind of card, his press here, or a read
   // the store records (his press here or in the Threads list, or read another way), after a reload too.
@@ -471,11 +474,13 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
         </div>
         {here && host && <TaskChips t={here} state={state} node={holder} words={drawnWords} />}
         {reply.sent}
-        {decided && asksIt && t && Decision && host?.chat && <CardHeadStatus.Provider value={wordWas ?? headBadge?.label}><CardReplyKey.Provider value={keyInBox ? cardReply : null}><Decision viewer={host.chat} node={t.owner?.task_id ?? holder!} id={t.id} below={!!t.owner || below} decisionOnly={{ said: words, keep: askKey, ...(past ? { past } : {}), ...(asked ? { asked } : {}), onSays: setBox }} /></CardReplyKey.Provider></CardHeadStatus.Provider>}
+        {decided && asksIt && t && Decision && host?.chat && <CardHeadStatus.Provider value={wordWas ?? headBadge?.label}><CardReplyKey.Provider value={keyInBox && cardReply ? <>{wordsStand && <FootStanding>{wordsStand}</FootStanding>}{cardReply}</> : null}><Decision viewer={host.chat} node={t.owner?.task_id ?? holder!} id={t.id} below={!!t.owner || below} decisionOnly={{ said: words, keep: askKey, ...(past ? { past } : {}), ...(asked ? { asked } : {}), onSays: setBox }} /></CardReplyKey.Provider></CardHeadStatus.Provider>}
         {/* The Reply key has a seat on every card that takes one: this foot, the quiet line below, else this foot for it alone. */}
-        {!inLine && (footAck || ((failed || markFailed) && !line) || (!line && (replyKey || ownStatus))) && (
+        {!inLine && (footAck || ((failed || markFailed) && !line) || (!line && (replyKey || ownStatus || wordsHere))) && (
           <div className="org-thread-entry-meta chat-thread-card-foot" data-replies={replyKey ? '' : undefined}>
-            {!line && ownStatus}
+            {/* Over the room of a status that left; beside one he still reads (a follow-up another task filed greys nothing). */}
+            {!line && (plain || !wordsHere) && ownStatus}
+            {!line && wordsHere && <FootStanding over={plain ? null : ownStatus}>{wordsHere}</FootStanding>}
             <span className="org-thread-box-end">
               {/* A write of his here that did not go, and why, beside the key he pressed (thread-write-failure.tsx). */}
               <CardWriteFailure failure={failed ?? markFailed} box={(failed ?? markFailed)?.box} />
@@ -485,7 +490,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
             </span>
           </div>
         )}
-        {line && <FootLine look={line} status={ownStatus} state={badge?.label ?? null} onOpen={() => open(at)} threadId={at.id} stay={grey?.seat === 'line' || (inLine && grey?.seat === 'foot') ? stay : null}
+        {line && <FootLine look={line} status={ownStatus} standing={wordsHere} state={badge?.label ?? null} onOpen={() => open(at)} threadId={at.id} stay={grey?.seat === 'line' || (inLine && grey?.seat === 'foot') ? stay : null}
           seat={!!kind && chose === undefined && (SEEN_BY[kind] === 'mark' || (inLine && (kind === 'ack' || kind === 'read')))}
           failure={failed ?? markFailed ? <CardWriteFailure failure={failed ?? markFailed} box={(failed ?? markFailed)?.box} /> : null}
           ack={markKey ?? (inLine ? footAck : null)}>{replyKey}</FootLine>}

@@ -89,6 +89,11 @@
 .chat-thread-card-status { margin-right: auto; }
 /* Its room once he pressed (chat-thread-card.tsx saidWas). */
 .chat-thread-card-status[aria-hidden="true"] { visibility: hidden; }
+/* How his words sent from the card stand (chat-thread-card-foot.tsx FootStanding): no width of its own, nor a gap
+   where it is one item more in the foot (its 8 px taken back), so the row wraps as it did without it. */
+.chat-thread-card-standing { position: relative; flex: 1 1 auto; align-self: stretch; min-width: 0; }
+.chat-thread-card-foot > .chat-thread-card-standing:not(.is-over) { margin-right: -8px; }
+.chat-thread-card-standing > .chat-thread-card-waits { position: absolute; inset: 50% 14px auto 0; transform: translateY(-50%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The seat of a quiet line's keys (chat-thread-card-foot.tsx SeatRoom): Reply and the Acknowledge, or the label once
    greyed, stand over a hidden copy of Reply and the widest label ("Acknowledged" with Undo, the stay's own
    metrics: thread-ack-stay.css), so the seat is that wide in both states and a press moves nothing. */

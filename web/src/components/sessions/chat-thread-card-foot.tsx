@@ -39,6 +39,14 @@ export function latestCardAfter(own: Element, threadId: string): HTMLElement | n
 }
 
 /**
+ * How his words sent from the card stand, in the room its foot has left: over the room of the status it takes the
+ * place of (`over`), as wide as the row allows and cut there, so it neither wraps the keys nor grows the card.
+ */
+export function FootStanding({ over = null, children }: { over?: ReactNode; children: ReactNode }) {
+  return <span className={`chat-thread-card-standing${over ? ' is-over' : ''}`}>{over}{children}</span>;
+}
+
+/**
  * The "Latest reply" link (a quiet foot line's, a light card's: chat-thread-card-light.tsx): scrolls the
  * chat to the newest card of thread `threadId` drawn after its own card, its title focused; none such in
  * this chat: the thread opens where the title opens it (`onOpen`). `quiet`: the family's quiet link, as
@@ -58,7 +66,7 @@ export function LatestLink({ threadId, onOpen, quiet }: { threadId: string; onOp
   return <button type="button" className={`btn btn-link btn-link-inline${quiet ? ' btn-link-quiet' : ''}`} data-testid="chat-thread-card-line-link" onClick={onLatest} {...STAY_LIVE}>{LATEST_WORDS}</button>;
 }
 
-export function FootLine({ look, status, state, threadId, onOpen, stay, ack, seat = false, failure, children }: {
+export function FootLine({ look, status, standing, state, threadId, onOpen, stay, ack, seat = false, failure, children }: {
   look: Extract<FootLook, { kind: 'line' }>;
   /** The thread's state word as the card's head says it (the `kept` line). */
   state: string | null;
@@ -76,6 +84,8 @@ export function FootLine({ look, status, state, threadId, onOpen, stay, ack, sea
   failure?: ReactNode;
   /** The message's own status, first on the line, where the card's head does not say it. */
   status?: ReactNode;
+  /** How his words sent from the card stand (chat-card-reply.tsx replyStanding), after the line's own words. */
+  standing?: ReactNode;
   /** The card's Reply, before its Acknowledge. */
   children?: ReactNode;
 }) {
@@ -95,6 +105,7 @@ export function FootLine({ look, status, state, threadId, onOpen, stay, ack, sea
           </>
         )}
       </span>
+      {standing && <FootStanding>{standing}</FootStanding>}
       {/* The label in the keys' own slot, right before them, never alone in the middle of the line. */}
       {(stay || ack || seat || failure || children) && (
         <span className="org-thread-box-end">

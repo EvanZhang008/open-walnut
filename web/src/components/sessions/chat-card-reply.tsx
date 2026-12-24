@@ -17,7 +17,7 @@
  * (chat-card-reply-row.tsx), so the card takes its final size once and keeps it through the server's
  * accept, and comes back with his words when the send is refused.
  */
-import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { OrgThread } from '@/api/org-threads';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -36,7 +36,7 @@ export const ChatOwnWordsContext = createContext<readonly OwnWords[] | null>(nul
 /** The chat history's hold on following its end while he acts on a card (SessionChatHistory holdAtCard): the row opens under the card and never moves it. */
 export const ChatCardHoldContext = createContext<(() => () => void) | null>(null);
 
-/** The card's Reply: its key (for the foot), his words sent from it (`sent`, above the foot), the row while open (`row`, under the foot), whether his words from it count (`replied`), whether the last of them still waits for an answer (`waits`) and his Enter's time while they are on their way (`goingAt`: chat-card-fold.ts useReplyStay). */
+/** The card's Reply: its key (for the foot), his words sent from it the chat has no row of (`sent`, above the foot), how they stand (`standing`, in the row of the keys), the row while open (`row`, under the foot), whether his words from it count (`replied`), whether the last of them still waits for an answer (`waits`) and his Enter's time while they are on their way (`goingAt`: chat-card-fold.ts useReplyStay). */
 export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, box, cardKey, partThread, chose = false }: {
   /** The thread the card is of now (undefined: one the chat cannot read here, no Reply). */
   t: OrgThread | undefined; chat: string | undefined;
@@ -102,9 +102,10 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
   const beforeChoice = useRef<ReadonlySet<string>>(new Set());
   if (!chose) beforeChoice.current = new Set(replies.map((r) => r.m.id));
   // No Reply here: none of his words drawn, and none grey the card (it greys only where they show).
-  if (!t || !chat || !field || !target) return { key: null, sent: null, row: null, replied: false, waits: false, goingAt: null };
+  if (!t || !chat || !field || !target) return { key: null, sent: null, standing: null, row: null, replied: false, waits: false, goingAt: null };
   const last = replies[replies.length - 1];
-  const sent = <SentReplies t={t} replies={chose ? replies.filter((r) => fromHere.has(r.m.id) || beforeChoice.current.has(r.m.id)) : replies} going={going} />;
+  const drawn = chose ? replies.filter((r) => fromHere.has(r.m.id) || beforeChoice.current.has(r.m.id)) : replies;
+  const sent = <SentReplies t={t} replies={drawn} going={going} />;
   const Field = field;
   const key = (
     <button ref={keyRef} type="button" className={`${MESSAGE_KEYS.reply} chat-thread-card-reply-key`} data-testid="chat-thread-card-reply" data-stay-live=""
@@ -114,7 +115,7 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
     ? <Field t={t} chat={chat} target={target} rowAt={rowAt} cardKey={cardKey} open={replying} opened={presses} onClose={onClose} onReopen={onReopen} onSending={onSending} onSettled={onSettled} />
     : null;
   // Greyed from his Enter (going), never only once the server answered (chat-thread-card-grey.ts repliedOn).
-  return { key, sent, row, replied: repliedOn(replies, going, went), waits: !!going || !!last?.waits || !!last?.undelivered, goingAt: going?.at ?? null };
+  return { key, sent, standing: replyStanding(drawn, going), row, replied: repliedOn(replies, going, went), waits: !!going || !!last?.waits || !!last?.undelivered, goingAt: going?.at ?? null };
 }
 
 /** His words sent from the card `cardKey`, read from the stored threads, and the one on its way until they hold it. */
@@ -131,28 +132,37 @@ function useSentReplies(t: OrgThread | undefined, threads: readonly OrgThread[] 
 }
 
 /**
- * How his words sent from this card stand: the grey line while the last waits. The words themselves are
- * a row of the chat (chat-row-sends.ts), so the card repeats none it holds (`own`); one the chat has no
- * row of (sent into another session) or that never got there (undelivered) is drawn here, in the list's own bubble.
+ * His words sent from this card that the chat has no row of. They are a row of the chat (chat-row-sends.ts), so
+ * the card repeats none it holds (`own`); one it has none of (sent into another session) or that never got there
+ * (undelivered, with why) is drawn here, in the list's own bubble.
  */
 function SentReplies({ t, replies, going }: { t: OrgThread; replies: readonly SentReply[]; going: PendingReply | null }) {
   const own = useContext(ChatOwnWordsContext);
-  if (!replies.length && !going) return null;
+  const out = replies.filter((r) => r.undelivered || !saidInChat(own, [t.id, r.t.id, r.m.mergedFrom], r.m.text, r.m.at));
+  // A chat that shows an older session of the task has no row of it: his words are never nowhere (2026-12-13).
+  const alone = !!going?.left && !!going.text.trim() && !saidInChat(own, [t.id], going.text, going.at);
   const last = replies[replies.length - 1];
-  const inChat = (r: SentReply) => !r.undelivered && saidInChat(own, [t.id, r.t.id, r.m.mergedFrom], r.m.text, r.m.at);
+  const lost = !going && last?.undelivered ? last : null;
+  if (!out.length && !alone) return null;
   return (
     <div className="chat-thread-card-sent" data-testid="chat-thread-card-sent">
-      {replies.filter((r) => !inChat(r)).map((r) => <Bubble key={r.m.id} m={r.m} t={r.t} onShow={null} />)}
-      {/* A chat that shows an older session of the task has no row of it: his words are never nowhere (2026-12-13). */}
-      {going?.left && going.text.trim() && !saidInChat(own, [t.id], going.text, going.at) && <Bubble m={{ id: 'going', at: going.at, text: going.text, via: 'follow-up' }} t={t} onShow={null} />}
-      {/* On its way: the held field's word until the server took it, then the wait as any Reply. */}
-      {going ? <p className="org-thread-entry-by chat-thread-card-waits" data-testid={going.id ? 'chat-thread-card-waits' : 'chat-thread-card-sending'}>{going.id ? WAITING_WORDS : SENDING_WORD}</p>
-      /* Its way ended for good: said as the Threads list says it (ThreadSentWords), never "Waiting for an answer". */
-      : !last ? null : last.undelivered
-        ? <p className="org-thread-entry-by chat-thread-card-waits" data-testid="chat-thread-card-undelivered">{deliveryNote(last.m, UNDELIVERED_OWNER)}</p>
-        : last.waits ? <p className="org-thread-entry-by chat-thread-card-waits" data-testid="chat-thread-card-waits">{WAITING_WORDS}</p>
-        /* Answered: said in the wait line's room, so nothing moves when the answer comes. */
-        : <p className="org-thread-entry-by chat-thread-card-waits" data-testid="chat-thread-card-answered">{ANSWERED_WORDS}</p>}
+      {out.map((r) => <Bubble key={r.m.id} m={r.m} t={r.t} onShow={null} />)}
+      {alone && <Bubble m={{ id: 'going', at: going!.at, text: going!.text, via: 'follow-up' }} t={t} onShow={null} />}
+      {/* Its way ended for good: said as the Threads list says it (ThreadSentWords), never "Waiting for an answer". */}
+      {lost && <p className="org-thread-entry-by chat-thread-card-waits" data-testid="chat-thread-card-undelivered">{deliveryNote(lost.m, UNDELIVERED_OWNER)}</p>}
     </div>
   );
+}
+
+/**
+ * How his words sent from this card stand, said in the row of its keys where its status stood, so his Enter leaves
+ * the card as tall as it was (2026-12-24, QA: a line of its own made it 22 to 24 px taller): sending until the
+ * server took them, then waiting, then answered. Null with none, and for one that never got there (SentReplies says it).
+ */
+function replyStanding(replies: readonly SentReply[], going: PendingReply | null): ReactNode {
+  const last = replies[replies.length - 1];
+  if (!going && (!last || last.undelivered)) return null;
+  const [testId, words] = going ? (going.id ? ['chat-thread-card-waits', WAITING_WORDS] : ['chat-thread-card-sending', SENDING_WORD])
+    : last!.waits ? ['chat-thread-card-waits', WAITING_WORDS] : ['chat-thread-card-answered', ANSWERED_WORDS];
+  return <span className="org-thread-entry-by chat-thread-card-waits" data-testid={testId} title={words}>{words}</span>;
 }

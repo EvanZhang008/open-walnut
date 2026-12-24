@@ -295,19 +295,14 @@ test('Reply: a key first; Enter files his words on the thread, reading nothing; 
   await expect.poll(async () => (await stored(request, T.drip))?.messages.find((m) => m.text.includes('CR_REPLY'))?.re ?? '', { timeout: 20_000 }).toBe('description')
   const sent = drip.getByTestId('chat-thread-card-sent')
   await saidOnce(hist, drip, 'CR_REPLY')
-  await expect(sent.getByTestId('chat-thread-card-waits')).toHaveText(WAITING_WORDS)
-  // How they stand sits between the card's words and its foot: the foot stays the card's last line.
-  // Both read in one frame: the bubble's long path folds a frame after it draws, so two reads apart compare two layouts.
-  await expect.poll(() => drip.evaluate((el) => {
-    const s = el.querySelector('[data-testid="chat-thread-card-sent"]')!.getBoundingClientRect()
-    return s.bottom - el.querySelector('.chat-thread-card-foot')!.getBoundingClientRect().top
-  }), { timeout: 5_000 }).toBeLessThanOrEqual(1)
-  // Greyed with no jump: the card grew by that one line and the gap above it,
-  // nothing else; the label stands over the Acknowledge's kept room.
+  await expect(drip.getByTestId('chat-thread-card-waits')).toHaveText(WAITING_WORDS)
+  // How they stand is said in the foot, where the card's status stood: the card grew by nothing but what its Reply
+  // takes from the chat (his own words, when this chat has no row of them).
+  await expect(drip.locator('.chat-thread-card-foot').getByTestId('chat-thread-card-waits')).toBeVisible()
   await expect.poll(() => drip.evaluate((el, before) => {
-    const s = el.querySelector('[data-testid="chat-thread-card-sent"]')!.getBoundingClientRect().height
-    const gap = parseFloat(getComputedStyle(el).rowGap) || 0
-    return Math.abs(el.getBoundingClientRect().height - before - s - gap)
+    const s = el.querySelector('[data-testid="chat-thread-card-sent"]')
+    const gap = s ? parseFloat(getComputedStyle(el).rowGap) || 0 : 0
+    return Math.abs(el.getBoundingClientRect().height - before - (s?.getBoundingClientRect().height ?? 0) - gap)
   }, heightBefore), { timeout: 5_000 }).toBeLessThanOrEqual(1)
   await expect(drip).toHaveAttribute('data-foot', 'ack')
   expect((await stored(request, T.drip))?.entriesRead?.description).toBeUndefined()
@@ -318,7 +313,7 @@ test('Reply: a key first; Enter files his words on the thread, reading nothing; 
   await expect(hist).toContainText('CR_DRIP', { timeout: 60_000 })
   await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_REPLY', { timeout: 30_000 })
   // Still waiting while the session holds its answer (its gate holds a minute at most).
-  if (!(await dripAnswered(request))) await expect(sent.getByTestId('chat-thread-card-waits')).toHaveText(WAITING_WORDS)
+  if (!(await dripAnswered(request))) await expect(drip.getByTestId('chat-thread-card-waits')).toHaveText(WAITING_WORDS)
   // Greyed after the reload too, from the stored thread alone.
   await expect(drip).toHaveAttribute('data-ack-stay-box', '')
   await expect(drip.getByTestId('thread-ack-stay-label')).toHaveText(REPLIED_WORD)
@@ -373,7 +368,7 @@ test('a greyed card keeps its grey through a Reply; at a 420 px column the key a
   await expect(hist).toContainText('CR_SEED', { timeout: 60_000 })
   expect(await seedAnswered(request)).toBe(false)
   await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_SEEDREPLY', { timeout: 30_000 })
-  await expect(sent.getByTestId('chat-thread-card-waits')).toHaveText(WAITING_WORDS)
+  await expect(seed.getByTestId('chat-thread-card-waits')).toHaveText(WAITING_WORDS)
   await expect(hist.getByTestId('chat-thread-card-sent').filter({ hasText: 'CR_SEEDREPLY' })).toHaveCount(1)
   expect(errors).toEqual([])
 })
@@ -488,7 +483,7 @@ test('a Reply on a card he acknowledged long before opens that same card again, 
   // (no session:send in its log): refused in the page, by the row finding no session for the node's
   // task (chat-card-reply-row.tsx `!sessionId`) or by an RPC on a socket not open, and four sends at once
   // all met it. Its words are kept on the test as an annotation. A bubble drawn at Enter is never read as taken.
-  const waits = sent.getByTestId('chat-thread-card-waits')
+  const waits = fern.getByTestId('chat-thread-card-waits')
   for (let i = 0; i < 6; i++) {
     await fieldOf(fern).press('Enter')
     await expect(waits.or(notSent).first()).toBeVisible({ timeout: 60_000 })
@@ -660,7 +655,7 @@ test('the answer to his Reply arrives: the wait line goes, his words stay, the c
   await expect(cards).toHaveCount(2, { timeout: 30_000 })
   await expect(first).not.toHaveAttribute('data-folded', /.+/)
   await saidOnce(hist, first, 'CR_REPLY', 30_000)
-  await expect(sent.getByTestId('chat-thread-card-waits')).toHaveCount(0, { timeout: 30_000 })
+  await expect(first.getByTestId('chat-thread-card-waits')).toHaveCount(0, { timeout: 30_000 })
   // The card he replied on stays greyed; the answer is the thread's new card, at full strength.
   await expect(first).toHaveAttribute('data-ack-stay-box', '')
   const last = cards.last()

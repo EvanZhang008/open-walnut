@@ -165,14 +165,29 @@ test('he chooses while the turn still goes on: the card says what he chose, and 
     expect(await asked(), 'its question, its words and its line stay as they were at his press').toEqual(was)
     expect(await cards.last().textContent(), 'said on its own card alone').not.toContain('Chose')
   }, 3_000)
+  // His Reply from it: how it stands is said in that same row, so it keeps its height. Read in the frame that says it:
+  // the next turn's reply folds the card here, as the mock session keeps no row of his between the two.
+  const before = await chosen.evaluate((e) => Math.round(e.getBoundingClientRect().height))
+  await chosen.getByTestId('chat-thread-card-reply').click()
+  await chosen.getByTestId('org-thread-box-follow-input').fill('In the morning, please.')
+  const after = await chosen.evaluateHandle((e) => ({ tall: new Promise<number>((done) => {
+    const look = () => (e.querySelector('[data-decision-box] [data-testid="chat-thread-card-waits"]') ? done(Math.round(e.getBoundingClientRect().height)) : requestAnimationFrame(look))
+    look()
+  }) }))
+  await chosen.getByTestId('org-thread-box-follow-input').press('Enter')
+  expect(await after.evaluate((x) => x.tall), 'as tall as before his Reply').toBe(before)
 })
 
-test('his Reply from a card stands in the chat once, from his Enter on, and never on the card too', async ({ page }) => {
+for (const width of [1440, 390]) test(`his Reply from a card stands in the chat once and leaves the card as tall as it was, after a reload too, at ${width} px`, async ({ page }) => {
   test.setTimeout(300_000)
-  const { cards, open, say } = await gardenChat(page, 'Rain')
-  await say(['<walnut-card open="{thread}"/>', HOSE, '<walnut-card thread="{thread}" state="answered" title="Garden hose" latest="Hose mended"/>'], await open('r'), 'is the hose mended?')
+  const { cards, open, say } = await gardenChat(page, `Rain ${width}`)
+  await say(['<walnut-card open="{thread}"/>', HOSE, '<walnut-card thread="{thread}" state="answered" title="Garden hose" latest="Hose mended"/>'], await open(`r${width}`), 'is the hose mended?')
   const card = cards.first()
   await expect(card).toHaveAttribute('data-foot', 'ack', { timeout: 90_000 })
+  if (width < 1440) { await page.setViewportSize({ width, height: 844 }); await expect(card).toBeVisible() }
+  const tall = () => card.evaluate((e) => Math.round(e.getBoundingClientRect().height * 10) / 10)
+  await holdsStill(page, async () => expect(await tall()).toBe(await tall()), 1_000)
+  const before = await tall()
   await card.getByTestId('chat-thread-card-reply').click()
   const words = 'And the far tap, does it drip?'
   await card.getByTestId('org-thread-box-follow-input').fill(words)
@@ -192,4 +207,24 @@ test('his Reply from a card stands in the chat once, from his Enter on, and neve
   // Its answer drawn, his row has gone from sent to answered; then every frame while the turn's end is read again.
   await expect(page.locator('.session-history .session-msg-assistant').filter({ hasText: `processed your message: ${words}` }).first()).toBeVisible({ timeout: 60_000 })
   await holdsStill(page, async () => expect(await page.evaluate(() => (window as unknown as { __said: string[] }).__said)).toEqual(['chat 0, card 0', 'chat 1, card 0']), 2_000)
+  expect(await tall(), 'as tall as before his Reply').toBe(before)
+  // Claude Code's record has his line, and the history names the thread it was sent on; the mock CLI writes none after
+  // a card's turn, so the row is put in as served. Read back, he still said it once.
+  const id = (await card.getAttribute('data-thread-id'))!
+  await page.route(/\/api\/sessions\/[^/]+\/history/, async (r) => {
+    const res = await r.fetch()
+    const body = await res.json().catch(() => null) as { messages?: Array<{ role: string; text?: string; timestamp?: string }> } | null
+    const at = body?.messages?.findIndex((m) => m.role === 'assistant' && m.text?.includes(`processed your message: ${words}`)) ?? -1
+    if (at < 0) return r.fulfill({ response: res })
+    body!.messages!.splice(at, 0, { role: 'user', text: words, timestamp: body!.messages![at]!.timestamp, msgId: 'rain-his', thread: { id } } as never)
+    return r.fulfill({ response: res, json: body })
+  })
+  await page.reload()
+  await expect(card).toHaveAttribute('data-ack-stay-box', '', { timeout: 60_000 })
+  const own = page.locator('.session-history .session-msg-user').filter({ hasText: words })
+  await expect(own.first()).toBeVisible({ timeout: 30_000 })
+  await holdsStill(page, async () => {
+    expect([await own.count(), await card.getByTestId('org-thread-bubble').count()], 'in the chat once, on the card never').toEqual([1, 0])
+    expect(await tall(), 'as tall after a reload').toBe(before)
+  }, 2_000)
 })

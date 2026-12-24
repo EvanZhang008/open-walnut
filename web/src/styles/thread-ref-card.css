@@ -14,7 +14,7 @@
    "Chose ..." was cut to its tick, and the card grew). */
 .thread-decision-only .org-thread-entry-meta > .org-thread-entry-by { flex: none; white-space: nowrap; }
 /* The chat card's Reply, there once he chose: it takes no height the row had not. */
-.org-thread-box-card-key { display: inline-flex; flex: none; margin: -6px 0 -6px auto; }
+.org-thread-box-card-key { display: inline-flex; flex: 1 1 auto; justify-content: flex-end; margin: -6px 0 -6px auto; }
 .org-thread-box-card-key + .org-thread-box-end { margin-left: 6px; }
 .chat-thread-card .thread-decision-only { container: chat-decision / inline-size; }
 @container chat-decision (max-width: 420px) {
