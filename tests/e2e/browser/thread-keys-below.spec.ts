@@ -41,7 +41,7 @@ const STILLS = process.env.KEYS_BELOW_STILLS ?? 'test-results/keys-below'
 const SWITCH = 'threads_keys_below'
 /** The page's switches as production has them. */
 const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once']
-const SERVER_ON = { threads_kept_by_walnut: true, threads_card_stream: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_box_input: true, threads_card_boxes: true, threads_conversation_status: true, threads_requests: true, threads_pop_up: true, threads_ack_stays: true }
+const SERVER_ON = { threads_kept_by_walnut: true, threads_card_stream: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_box_input: true, threads_card_boxes: true, threads_conversation_status: true, threads_requests: true, threads_pop_up: true, threads_ack_stays: true, threads_choice_reads_box: true }
 const WIDTHS = [1280, 390] as const
 type Width = (typeof WIDTHS)[number]
 // His newest ask is WIP though the store files the open decision under it: the decision's own message asks him.
