@@ -253,6 +253,9 @@ export function preambleProse(preamble: string): string {
   return lines.slice(frontmatterEnd(lines)).filter((l) => !isCollapsedFrontmatterLine(l)).join('\n').trim();
 }
 
+/** Whether a WYSIWYG round-trip flattened the text's frontmatter into a heading (healed at the store's next write). */
+export const hasCollapsedFrontmatter = (raw: string): boolean => raw.split('\n').some(isCollapsedFrontmatterLine);
+
 /** The fenced YAML block at the top of a preamble, or '' when there is none. */
 function frontmatterBlockOf(preamble: string): string {
   const m = /^---\n[\s\S]*?\n---/.exec(preamble.replace(/^\s*\n/, ''));

@@ -237,7 +237,8 @@ searchMemoryV1Router.get('/memory', async (req: Request, res: Response, next: Ne
 
 /**
  * PUT /api/v1/memory/{global,user}: `content` (the whole doc) or `edits` ([{ old, new }], each
- * old once, all or none), and an optional `expectedHash` (409 conflict when the file moved on).
+ * old once, all or none), an optional `expectedHash` (409 conflict when the file moved on), and for
+ * USER.md an optional `wording_only` (no rule changed: running sessions are not told its reworded lines).
  * A body without either, or an edit whose old text is not there, is refused and writes nothing.
  */
 async function putMemoryDoc(doc: 'memory' | 'user', req: Request, res: Response): Promise<void> {
@@ -245,7 +246,7 @@ async function putMemoryDoc(doc: 'memory' | 'user', req: Request, res: Response)
   const { memoryChangeOf, MemoryEditError } = await import('../../core/memory-edits.js')
   const body = (req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {}) as Record<string, unknown>
   try {
-    res.json(await writeMemoryDoc(doc, memoryChangeOf(body), body.expectedHash))
+    res.json(await writeMemoryDoc(doc, memoryChangeOf(body), body.expectedHash, body.wording_only === true))
   } catch (err) {
     if (err instanceof MemoryEditError) {
       sendError(res, err.status, err.code, err.message, err.index !== undefined ? { index: err.index } : undefined)

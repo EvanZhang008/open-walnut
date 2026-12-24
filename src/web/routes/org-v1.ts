@@ -41,7 +41,7 @@ import { getOrgSettings, isDirectorsLayout, setOrgSettings } from '../../core/or
 import {
   OrgError, contactLaunch, ensureMainTask, findMainTask, getOrgTree, orgReportsOf, resolveOrgContact, setProjectVp,
 } from '../../core/org/org-store.js'
-import { createOrgNode, editOrgNode, editProjectVp, type OrgWriter } from '../../core/org/org-node-edit.js'
+import { createOrgNode, editOrgNode, editProjectVp, type OrgNodeEdit, type OrgNodeSaid, type OrgWriter } from '../../core/org/org-node-edit.js'
 import { orgDisplayTitle } from '../../core/org/org-tree.js'
 import { callerSidOrOutside } from './changed-by.js'
 
@@ -288,12 +288,17 @@ orgV1Router.post('/org/vps', async (req: Request, res: Response, next: NextFunct
   }
 })
 
+/** An edit's body, as both edit routes take it. */
+const nodeEditOf = (req: Request): OrgNodeEdit =>
+  ({ name: req.body?.name, instructions: req.body?.instructions, overrideUser: req.body?.override_user, wordingOnly: req.body?.wording_only })
+
 orgV1Router.put('/org/nodes/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
     primaryOnly('A VP or the CEO is changed')
     const { writer } = await nodeCaller(req)
-    const task = await editOrgNode(String(req.params.id), { name: req.body?.name, instructions: req.body?.instructions, overrideUser: req.body?.override_user }, writer)
-    res.json({ task: nodeBrief(task) })
+    const said: OrgNodeSaid = {}
+    const task = await editOrgNode(String(req.params.id), nodeEditOf(req), writer, said)
+    res.json({ task: nodeBrief(task), ...said })
   } catch (err) {
     sendError(res, next, err)
   }
@@ -304,8 +309,9 @@ orgV1Router.put('/org/projects/:project/vp', async (req: Request, res: Response,
   try {
     primaryOnly('A VP is changed')
     const { writer } = await nodeCaller(req)
-    const task = await editProjectVp(String(req.params.project), { name: req.body?.name, instructions: req.body?.instructions, overrideUser: req.body?.override_user }, writer)
-    res.json({ task: nodeBrief(task) })
+    const said: OrgNodeSaid = {}
+    const task = await editProjectVp(String(req.params.project), nodeEditOf(req), writer, said)
+    res.json({ task: nodeBrief(task), ...said })
   } catch (err) {
     sendError(res, next, err)
   }

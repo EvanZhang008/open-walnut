@@ -2044,7 +2044,7 @@ means a project's own.
   with `code` `full` (20 of that kind), `too_long` (over 400
   characters), `duplicate`, `bad_text` (`<!--` or `-->` in it), `blocked` (screened text), `bad_index`, `not_a_node` (a task that leads no
   team); `404 unknown_node`; `501` on a replica. The user or any agent may (ops `org_rules`, `org_rule_write`).
-- `PUT /api/v1/org/nodes/:id { name?, instructions?, override_user? }` → `200 { task }`: renames a
+- `PUT /api/v1/org/nodes/:id { name?, instructions?, override_user?, wording_only? }` → `200 { task, note? }`: renames a
   VP (`org_name`; its project's name or `""` gives it back) or sets the CEO's or a
   VP's standing instructions (`org_instructions { text, at, by?, by_name?, for_user? }`, at most 4000 characters, and an agent's own
   lines at most 4000 together with the role's default they are read after, else `400 bad_instructions`;
@@ -2052,7 +2052,9 @@ means a project's own.
   spawned on older words is told to drop them). Words equal to the role's default
   (`defaultInstructions`, whitespace aside) are no words of the user's: nothing is
   stored, or set words are cleared, and the role keeps following the default. The instructions ride the node's
-  session prompt, so a running session is told an edit with its next message.
+  session prompt, so a running session is told an edit with a message, the user's own within minutes and an agent's within a day; with `wording_only: true`
+  (additive, 2026-12-24) it is not told the lines the edit only reworded (`note` lists them,
+  `org_instructions.wording` keeps their marks).
   Unchanged fields write nothing. `PUT /api/v1/org/projects/:project/vp` does the
   same for a project's VP, making its lead first when it has none (after every
   check, so a refused edit makes none). `404 not_org_node | unknown_project`,
@@ -4917,6 +4919,9 @@ like the other conversation endpoints (absent → `general`).
     `409 memory_edit_not_found` / `memory_edit_not_unique` (with `index`) for an
     edit that does not match exactly once; `409 conflict` (with `currentHash`)
     when `expectedHash` no longer describes the file. A refused save writes nothing.
+    `/memory/user` also takes `wording_only: true` (additive, 2026-12-24): the save changes no
+    rule, so running sessions are not told its reworded lines; `note` lists those and what is
+    told all the same. The stored file gains a `wording_only:` line in its frontmatter.
 - Notifications (Class B — the durable store lives on the primary; a REPLICA
   relays via the `session.control` command's `server.*` actions, same failure
   ladder as session lifecycle):

@@ -26,6 +26,13 @@ budget or the run bookkeeping: the load-bearing parts are the at-least-once hand
 acknowledged only once the run's TASK exists) and the fact that the State.md check is SOFT and never
 retries a run that already sent letters.
 
+**Default instructions (`team-charter.ts`, `sessions/session-context.ts`, `org/thread-rules.ts` and the
+other texts a session's prompt is built from):** every running session is told a changed rule, so each
+changed sentence gets one entry in `sessions/instruction-changes.ts`: `wording` when it asks the same in
+other words (told to nobody), `meaning` with a short `why` when it does not.
+`tests/core/sessions/instruction-changes-guard.test.ts` prints both ready to paste. See "A running session
+hears its default instructions that changed" in [session-lifecycle.md](../../docs/reference/session-lifecycle.md).
+
 **MCP servers plugins run (`src/core/mcp-servers/`)**: Walnut as an MCP CLIENT (the opposite of
 `src/mcp/`, Walnut's own server). One process per registered server, started on first use, kept
 alive, closed when idle. Calls go through the SDK client's low-level `request`, never `callTool`:

@@ -6,7 +6,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-instruction-
 import { WALNUT_HOME } from '../../src/constants.js';
 import { addTask, deleteTask, updateTask } from '../../src/core/task-manager.js';
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js';
-import { stripInstructionNotice, instructionNoticeForSession } from '../../src/core/sessions/instruction-notice.js';
+import { NOTICE_GAP_MS, stripInstructionNotice, instructionNoticeForSession } from '../../src/core/sessions/instruction-notice.js';
 import { parkMessages } from '../../src/core/session-queue-park.js';
 import { TASK_ROUTING_CONTRACT } from '../../src/core/task-routing-contract.js';
 import { TEAM_CHARTER, TEAM_CHARTER_WORKER } from '../../src/core/team-charter.js';
@@ -52,7 +52,7 @@ const copies = (text: string) => text.split(FORWARD).length - 1;
 /** The notice told last is past NOTICE_GAP_MS: a later change is told at once. */
 async function pastGap(sid: string) {
   const noted = (await getSessionByClaudeId(sid))?.taskRoutingNoted;
-  if (noted) await updateSessionRecord(sid, { taskRoutingNoted: { ...noted, toldAt: new Date(Date.now() - 4 * 3600_000).toISOString() } });
+  if (noted) await updateSessionRecord(sid, { taskRoutingNoted: { ...noted, toldAt: new Date(Date.now() - NOTICE_GAP_MS - 3600_000).toISOString() } });
 }
 async function deliver(sid: string, text: string, pick = markProcessing) {
   await enqueueMessage(sid, text);

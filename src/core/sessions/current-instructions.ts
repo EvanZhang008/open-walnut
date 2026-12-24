@@ -5,6 +5,15 @@
 import { parseInstructions, type Parsed } from './instruction-diff.js'
 import { defaultInstructions, INSTRUCTION_TASK_FIELDS, type InstructionTask } from './session-context.js'
 import { promptInputsKey } from './prompt-inputs.js'
+import { currentUserProfile } from './user-profile-context.js'
+import { readMark } from './instruction-wording.js'
+import type { WordingMark } from './instruction-changes.js'
+
+/** The marks kept with the user's own text a task's instructions carry: USER.md's and its role's instructions' (saved-wording.ts). */
+export function savedWordingFor(task: InstructionTask): WordingMark[] {
+  const role = (task.org_instructions?.wording ?? []).map(readMark).filter((m): m is WordingMark => !!m)
+  return [...(currentUserProfile().wording ?? []), ...role]
+}
 
 /**
  * Worked out once per task row while neither the row nor any other input of the prompt

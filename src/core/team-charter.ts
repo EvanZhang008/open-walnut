@@ -24,7 +24,8 @@ import { MISPLACED_MESSAGE_RULE } from './misplaced-message.js'
  * fast, no bureaucracy, need efficient". 2026-10-25: Main passed on the user's
  * "fold both reply and send" as "fold only the sent messages", a worker shipped
  * that, and the round was lost, so a relay now quotes the user first. Wording
- * may be tuned; the meaning may not. 2026-10-29: three bugs reported fixed came back the same
+ * may be tuned (marked as such in sessions/instruction-changes.ts, so no running session is told);
+ * the meaning may not. 2026-10-29: three bugs reported fixed came back the same
  * day (the user: "the bug is back"): each fix was checked on another build and covered only the case seen, so the
  * bug line asks for the user's own build, the real data, and the whole class with a guard test. 2026-11-01: a test overwrote the app on the user's simulator, the task asked whether to reinstall it and its lead passed the question up as a decision for the user ("why ask me, just go ... this is definitely not an important decision"), and another task refused a relayed go-ahead because only the user typing in its own session counted: the escalation bullet now lists the user's kinds and names the never-theirs ones, the user's word counts wherever Walnut's record shows it, and Walnut checks the line (org/user-kind.ts). It grants no new authority: outward
  * steps, pushes and destructive actions keep whatever limits they had. 2026-11-02: a one-minute revert ran

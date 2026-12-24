@@ -187,10 +187,10 @@ describe('a session spawned before these rules hears only them', () => {
     expect(old).not.toBe(now)
     const due = dueChanges(parseInstructions(now), parseInstructions(old), new Set(), {}, {})
     const text = due ? renderDue(due) : ''
-    // The reworded done line as the clause that changed, old → new (2026-12-11); the new bullet whole.
+    // The reworded done line as the sentence that now holds; the new bullet whole.
     const bullets = text.split('\n').filter((l) => l.startsWith('- '))
     expect(bullets).toEqual([`- ${SCOPE_KEPT_RULE}`])
-    expect(text).toMatch(/In your line that starts "- Before you report done[^\n]*\n"[^\n]*" → "[^\n]*each phase or part left by name: nobody follows up a line in your text\."/)
+    expect(text).toMatch(/In your line that starts "- Before you report done[^\n]*each sentence below replaces its older wording:\n"[^\n]*each phase or part left by name: nobody follows up a line in your text\./)
     expect(Buffer.byteLength(text)).toBeLessThan(1_500)
   })
 })

@@ -130,7 +130,7 @@ describe('the gap goes on across a rebuilt prompt', () => {
     // 40 minutes later the CLI is resumed on the current prompt; 10 minutes after that the role's instructions change.
     await shiftTold(sid, 40 * 60_000);
     await rebuilt(sid, current);
-    await editOrgNode(task.id, { instructions: 'Ship weekly.' });
+    await editOrgNode(task.id, { instructions: 'Ship weekly.' }, { by: 'agent', byName: 'the Main' });
     const inside = await write(sid, await freeze(sid, 'Inside the gap'), current);
     expect(inside).not.toContain(NOTICE);
     await shiftTold(sid, NOTICE_GAP_MS);
@@ -149,7 +149,7 @@ describe('the gap goes on across a rebuilt prompt', () => {
     await updateSessionRecord(sid, { taskRoutingNoted: { ...noted, lines: [...noted.lines!, 'feedfacefeedface'] } });
     await shiftTold(sid, 40 * 60_000);
     await rebuilt(sid, current);
-    await editOrgNode(task.id, { instructions: 'Ship weekly.' });
+    await editOrgNode(task.id, { instructions: 'Ship weekly.' }, { by: 'agent', byName: 'the Main' });
     expect(await write(sid, await freeze(sid, 'Inside the gap'), current)).not.toContain(NOTICE);
   });
 

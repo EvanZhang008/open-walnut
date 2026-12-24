@@ -19,16 +19,28 @@
  * twice, its new wording and again under "Removed"), and a renamed sub-heading
  * leaves the lines under it unchanged (the same night, "## Standing rules (agents
  * keep asking these)" became "## Standing rules" and all its lines went out again).
- * Any reworded line, a rule or a block line alike, is told as the clauses that changed in it,
- * `"old" → "new"` (line-edit.ts), whenever that is shorter than the line (2026-11-20: the Threads
- * rules, one 6 KB line, went whole to every session four times in one night, each for one
- * sentence; 2026-12-11: told by sentences, a one-clause change still cost the whole sentence twice).
+ * Any changed line, a rule or a block line alike, is told as the sentences that now hold in it, each
+ * with its author's reason and never beside its old wording (line-edit.ts), whenever that is shorter
+ * than the line (2026-11-20: the Threads rules, one 6 KB line, went whole to every session four times
+ * in one night, each for one sentence).
+ * A line whose author marked every changed sentence as only reworded is not told at all
+ * (instruction-changes.ts, saved-wording.ts; 2026-12-24: most of 480,000 characters of notices in 12
+ * hours changed no rule). It is not recorded as told either: the session is still compared by the
+ * wording it was really given, so its next real change still differs and its removal names words the
+ * session has read (`BlockChange.holds`). A mark whose older wording is back in the current text counts
+ * for nothing (instruction-wording.ts): the session on the newer one is told.
  */
 
 import { parsedText, textHash } from './instruction-text-cache.js';
-import { EDIT_MIN_CHARS, lineEdit, lineEditText } from './line-edit.js';
+import {
+  EDIT_MIN_CHARS, goneLines, heldAfterEdit, sentenceEdit, sentenceEditText, sentenceHunks, sentencesOf, whyLines, type SentenceEdit,
+} from './line-edit.js';
+import { overlap, polarity, tokens } from './line-words.js';
+import type { WordingMark } from './instruction-changes.js';
+import { sentenceHash, standingOf, wordingOf, type Standing, type Wording } from './instruction-wording.js';
 
 export { EDIT_MIN_CHARS, sentencesOf } from './line-edit.js';
+export { tokenSplitsForTest } from './line-words.js';
 
 /** A short, stable hash of a text (a long one's is remembered while in use: instruction-text-cache.ts). */
 export const hash = textHash;
@@ -111,10 +123,12 @@ const opensSection = (word: string) => word.startsWith('#');
 
 /**
  * A plain rule line and the heading it sits under (the charter's "## How we work"), shown with it.
- * `was`: the session's older wording of the line, when one reads as this line reworded: only the
- * clauses that changed are told (line-edit.ts lineEditText).
+ * `was`: the session's older wording of the line, when one reads as this line reworded; `edit`: that
+ * change as told, by its sentences (line-edit.ts; none: the line goes whole, `notes` under it: why it says so now, and what is gone from it).
  */
-export interface Changed { line: string; heading?: string; was?: string }
+export interface Changed { line: string; heading?: string; was?: string; edit?: ToldEdit; notes?: string[] }
+/** A line's change by its sentences, and as the notice words it. */
+export interface ToldEdit extends SentenceEdit { text: string }
 
 /**
  * A versioned block: its head, its version and its lines (`words`). `tagged`: each line as Walnut
@@ -194,11 +208,15 @@ function parseText(text: string): Parsed {
  * A line of a block, with the "Added by X:" (`author`) and the sub-heading (`section`) it sits
  * under. `reworded`: a new line that takes the place of a line of the same meaning in older words.
  */
-export interface Line { word: string; author?: string; section?: string; reworded?: true; was?: string }
+export interface Line { word: string; author?: string; section?: string; reworded?: true; was?: string; edit?: ToldEdit; notes?: string[] }
 
 /** One block's change for a session: whole (it never had it, or it changed form), or the new and removed lines. */
 export interface BlockChange {
   block: Block; whole: boolean; from?: string; added: Line[]; removed: Line[];
+  /** What the session holds of the block once this reached it: its lines, a rewording it was not told in the words it knows (none: the block's own lines). */
+  holds?: Pick<BlockView, 'words' | 'form'>;
+  /** Told whole for its new head alone: the lines the session has already (at-once-rules.ts: they are no change). */
+  had?: string[];
   /** Told as changes against a version known to have the same head (its form): the head's description is held. */
   sameForm?: true;
   /** Told whole after the session was told it is gone: what it says applies (again). */
@@ -222,15 +240,22 @@ export function dueChanges(
   beyond: Record<string, Set<string>> = {},
   // The plain lines the session was told, in full words (SessionInstructionsNoted.texts), newest first.
   heldTexts: readonly string[] = [],
+  // The marks kept with the user's own text (saved-wording.ts): which of its rewordings changed no rule.
+  saved: readonly WordingMark[] = [],
 ): Due | null {
+  const wording = wordingOf(saved, standingIn(current));
   // A told line the record cannot name (a wording told before full words were kept, or one pushed out
   // of them): what the session holds of a long line is then unknown, and its prompt's wording is no base.
   const known = knownHashes(current, prompt, heldTexts);
   const baseKnown = [...toldPlain].every((h) => known.has(h));
+  const stands = lineStanding(current, wording);
+  const inForce = sentenceStanding(current, wording);
+  const lacked = current.plain.filter((c) => !prompt.all.has(c.line) && !toldPlain.has(hash(c.line)));
+  const onlyReworded = lacked.length && baseKnown ? rewordedOnly(current, prompt, toldPlain, heldTexts, stands, wording) : () => false;
   const plain = withOlderWording(
-    [...current.plain.filter((c) => !prompt.all.has(c.line) && !toldPlain.has(hash(c.line))), ...reverted(current, prompt, heldTexts)],
-    heldTexts, baseKnown ? prompt.plain.filter((c) => !current.all.has(c.line)) : [], current,
-  );
+    [...lacked.filter((c) => !onlyReworded(c.line)), ...reverted(current, prompt, heldTexts, stands)],
+    heldTexts, baseKnown ? prompt.plain.filter((c) => !stands(c.line)) : [], stands,
+  ).map((c) => toldAs(c, c.line, wording, inForce));
   // A prompt that still tags block lines: what the tags are, once (they are not the rules' words).
   if (prompt.legacyTags && !current.legacyTags && !toldPlain.has(hash(LEGACY_TAGS_NOTE))) plain.unshift({ line: LEGACY_TAGS_NOTE });
   const held = (id: string): BlockView | undefined => {
@@ -255,18 +280,24 @@ export function dueChanges(
     if (view?.version === block.version && !toldGone) continue;
     // Whole: never had it, was told it is gone, or it changed form (Walnut's default
     // became the user's own words): a list of changes would read against the wrong head.
-    if (!view || toldGone || !view.words.length || (view.form && view.form !== block.form)) {
-      blocks.push({ block, whole: true, added: block.words.map((word) => ({ word })), removed: [], ...(toldGone ? { restored: { same: told!.version === block.version } } : {}) });
+    if (!view || toldGone || !view.words.length || (view.form && wording.canonForm(view.form) !== wording.canonForm(block.form))) {
+      blocks.push({ block, whole: true, added: block.words.map((word) => ({ word })), removed: [],
+        ...(view?.words.length && !toldGone ? { had: view.words } : {}), ...(toldGone ? { restored: { same: told!.version === block.version } } : {}) });
       continue;
     }
     // A line the budget cut is still in force: never paired as reworded into a new line, nor told removed.
-    const changes = wordChanges(view.words, block.words, beyond[block.id]);
+    const changes = wordChanges(view.words, block.words, wording, beyond[block.id]);
     // The truncation note is not a rule.
-    const added = changes.added.filter((l) => !TRUNCATED_RE.test(l.word));
+    const added = changes.added.filter((l) => !TRUNCATED_RE.test(l.word)).map((l) => toldAs(l, l.word, wording, inForce));
     const removed = changes.removed.filter((l) => !TRUNCATED_RE.test(l.word));
-    // A save that kept every word (a new time stamp alone) changes nothing the session reads.
+    // A save that kept every word (a new time stamp alone), or only reworded, changes nothing the session must hear.
     if (!added.length && !removed.length) continue;
-    blocks.push({ block, whole: false, from: view.version, added, removed, ...(view.form ? { sameForm: true as const } : {}) });
+    // Each line it was told by its sentences, or told nothing of, in the words it holds.
+    const byWord = new Map(added.filter((l) => l.was && l.edit).map((l) => [l.word, heldAfterEdit(l.was!, l.word, wording)]));
+    const change: BlockChange = { block, whole: false, from: view.version, added, removed, ...(view.form ? { sameForm: true as const } : {}) };
+    // A head told by its label alone is not told again: its older wording is what the session holds.
+    change.holds = { words: changes.held.map((w) => byWord.get(w) ?? w), form: labelOnly(change) ? view.form : block.form };
+    blocks.push(change);
   }
   const gone: BlockGone[] = [];
   const ids = new Set([...prompt.blocks.keys(), ...Object.keys(views)]);
@@ -278,62 +309,77 @@ export function dueChanges(
   return plain.length || blocks.length || gone.length ? { plain, blocks, gone } : null;
 }
 
+/** What stands in the current instructions, for the marks (instruction-wording.ts): kept per parse, as every session's diff asks. */
+function standingIn(current: Parsed): Standing {
+  let out = standingMemo.get(current);
+  if (!out) {
+    const blocks = [...current.blocks.values()];
+    standingMemo.set(current, out = standingOf([...current.plain.map((c) => c.line), ...blocks.flatMap((b) => b.words)], blocks.map((b) => b.form)));
+  }
+  return out;
+}
+const standingMemo = new WeakMap<Parsed, Standing>();
+
+/** Whether a sentence is in force in any line now, in its own words or in others marked as the same. */
+function sentenceStanding(current: Parsed, wording: Wording): (sentence: string) => boolean {
+  let keys: Set<string> | undefined;
+  return (sentence) => {
+    keys ??= new Set([...current.plain.map((c) => c.line), ...[...current.blocks.values()].flatMap((b) => b.words)]
+      .flatMap((line) => wording.units(sentencesOf(line)).map((u) => u.key)));
+    return wording.units([sentence]).every((u) => keys!.has(u.key));
+  };
+}
+
+/** Whether a line is in force now, in its own words or in others marked as the same. */
+function lineStanding(current: Parsed, wording: Wording): (line: string) => boolean {
+  let canon: Set<string> | undefined;
+  return (line) => current.all.has(line) || (canon ??= new Set(current.plain.map((c) => wording.canon(c.line)))).has(wording.canon(line));
+}
+
+/**
+ * Whether a current line the session never got word for word is a wording it holds, only said otherwise.
+ * It holds what it was told, and its prompt where it was told nothing newer: a told rule that reads as
+ * this one and no longer stands means the session holds that one instead, and a told rule no current
+ * line reads as may have taken any line's place, so then nothing is taken for held (an extra notice,
+ * never a rule unsaid).
+ */
+function rewordedOnly(
+  current: Parsed, prompt: Parsed, toldPlain: ReadonlySet<string>, heldTexts: readonly string[], stands: (line: string) => boolean, wording: Wording,
+): (line: string) => boolean {
+  const stale = heldTexts.filter((t) => t !== LEGACY_TAGS_NOTE && !stands(t));
+  if (stale.some((t) => !current.plain.some((c) => sameRule(t, c.line)))) return () => false;
+  const held = new Set([...heldTexts.filter((t) => toldPlain.has(hash(t))), ...prompt.plain.map((c) => c.line)].map((l) => wording.canon(l)));
+  return (line) => held.has(wording.canon(line)) && !stale.some((t) => sameRule(t, line));
+}
+
+/**
+ * A due line with how it is told: by its changed sentences where the older wording is known and that is
+ * shorter, else whole with its notes. A block line told whole says it takes the older one's place
+ * (deltaHead); a plain rule says nothing of the kind, so it names the sentences gone from it.
+ */
+function toldAs<T extends { was?: string; edit?: ToldEdit; notes?: string[] }>(
+  c: T, line: string, wording: Wording, inForce: (sentence: string) => boolean,
+): T {
+  if (opensSection(line)) return c;
+  const edit = c.was ? sentenceEdit(c.was, line, wording, inForce) : null;
+  const text = edit && sentenceEditText(c.was!, line, edit, wording);
+  if (text) return { ...c, edit: { ...edit!, text } };
+  const notes = [...whyLines(edit ? edit.now : sentencesOf(line), wording), ...('word' in c ? [] : edit ? goneLines(edit, line) : [])];
+  return notes.length ? { ...c, notes } : c;
+}
+
 /** Each word of a block with the parts it sits in, so the same words in two parts are two lines. */
-function keyed(words: string[]): Keyed[] {
+function keyed(words: string[], wording: Wording): Keyed[] {
   let author: string | undefined;
   let section: string | undefined;
   return words.map((word) => {
     if (opensAuthor(word)) { author = word; section = undefined; return { word, key: `${word}\u0000\u0000${word}` }; }
     if (opensSection(word)) section = word;
     const line: Line = { word, ...(author ? { author } : {}), ...(section && section !== word ? { section } : {}) };
-    return { ...line, key: keyOf(line) };
+    return { ...line, key: keyOf(line, wording) };
   });
 }
 
-/** Words that say nothing of what a rule is about: two different rules share them freely. */
-const FILLER_WORDS = new Set(('a an the and or but of to in on at for from by with as is are be it its this that these those '
-  + 'he she his her him they their them you your we our i me my so if then than when while do does every each any all').split(' '));
-/**
- * A rule that forbids and one that asks are never the same rule, however close their words
- * ("Never X", "Always X"): a pair must agree on whether it says "never", "always" and any negation.
- * One that does not is listed as removed, the safe way.
- */
-const NEGATIONS = new Set(['never', 'not', 'no', 'nothing', 'none', 'nobody', 'don', 'doesn', 'isn', 'won', 'cannot']);
-const polarity = (word: string) => {
-  const words: string[] = word.toLowerCase().match(/[\p{L}]+/gu) ?? [];
-  return `${words.includes('never')}${words.includes('always')}${words.some((t) => NEGATIONS.has(t))}`;
-};
-/**
- * The content words of a line as a set, for telling a rewording from another rule: filler left
- * out, and Chinese, written without spaces, one character a word.
- */
-const wordsOf = (word: string): ReadonlySet<string> => new Set((word.toLowerCase().match(/\p{Script=Han}|[\p{L}\p{N}]+/gu) ?? [])
-  .flatMap((t) => (/\p{Script=Han}/u.test(t) ? [...t] : [t])).filter((t) => !FILLER_WORDS.has(t)));
-/**
- * wordsOf, kept for the lines in use: a comparison asks for every line beside every other one, so the
- * same few hundred lines were split again for each pair (2026-12-24 on the Mac: in 42 loop holds in
- * ten hours). Full, it starts over.
- */
-const TOKENS_KEPT = 2_000;
-const tokensKept = new Map<string, ReadonlySet<string>>();
-let tokenSplits = 0;
-function tokens(word: string): ReadonlySet<string> {
-  let kept = tokensKept.get(word);
-  if (kept) return kept;
-  if (tokensKept.size >= TOKENS_KEPT) tokensKept.clear();
-  tokenSplits++;
-  tokensKept.set(word, kept = wordsOf(word));
-  return kept;
-}
-/** Tests only: how many lines were split into words so far. */
-export const tokenSplitsForTest = (): number => tokenSplits;
-/** How much two lines share: twice the common words over all words (1 the same words, 0 none). */
-function overlap(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
-  if (!a.size || !b.size) return 0;
-  let common = 0;
-  for (const t of a) if (b.has(t)) common++;
-  return (2 * common) / (a.size + b.size);
-}
 /**
  * A line shares at least this much of its content words with the line it rewords. Measured on the
  * 2026-11-11 saves: rewordings 0.69 to 1.00, different rules at most 0.09.
@@ -379,18 +425,20 @@ function pairUp<A, B = A>(from: A[], to: B[], score: (a: A, b: B) => number | nu
 }
 
 type Keyed = Line & { key: string };
-const keyOf = (l: Line) => `${l.author ?? ''}\u0000${l.section ?? ''}\u0000${l.word}`;
+/** What a line says and where, by its canon: the same key for two wordings marked as one. */
+const keyOf = (l: Line, wording: Wording) => `${l.author ?? ''}\u0000${l.section ? wording.canon(l.section) : ''}\u0000${wording.canon(l.word)}`;
 
 /**
  * The older lines read under the sub-headings they were renamed to, so an unchanged line under a
  * renamed heading counts as unchanged. A heading reads as renamed when its words match
  * (headingScore) or when at least half the lines under it stand unchanged under the new one. The heading line itself stays a change (it is reworded).
  */
-function underRenamedHeadings(had: Keyed[], now: Keyed[]): { had: Keyed[]; renamed: Map<string, string> } {
-  const nowHeads = new Set(now.filter((l) => opensSection(l.word)).map((l) => `${l.author ?? ''}\u0000${l.word}`));
-  const hadHeads = new Set(had.filter((l) => opensSection(l.word)).map((l) => `${l.author ?? ''}\u0000${l.word}`));
-  const gone = had.filter((l) => opensSection(l.word) && !nowHeads.has(`${l.author ?? ''}\u0000${l.word}`));
-  const fresh = now.filter((l) => opensSection(l.word) && !hadHeads.has(`${l.author ?? ''}\u0000${l.word}`));
+function underRenamedHeadings(had: Keyed[], now: Keyed[], wording: Wording): { had: Keyed[]; renamed: Map<string, string> } {
+  const headKey = (l: Line) => `${l.author ?? ''}\u0000${wording.canon(l.word)}`;
+  const nowHeads = new Set(now.filter((l) => opensSection(l.word)).map(headKey));
+  const hadHeads = new Set(had.filter((l) => opensSection(l.word)).map(headKey));
+  const gone = had.filter((l) => opensSection(l.word) && !nowHeads.has(headKey(l)));
+  const fresh = now.filter((l) => opensSection(l.word) && !hadHeads.has(headKey(l)));
   if (!gone.length || !fresh.length) return { had, renamed: new Map() };
   // Paired by the heading's words, or by the lines under it: most of them kept word for word under the
   // new one (2026-12-09: "## How to Respond to Evan" renamed "## Responding" shares no word, and its
@@ -421,7 +469,7 @@ function underRenamedHeadings(had: Keyed[], now: Keyed[]): { had: Keyed[]; renam
       const to = l.section ? renamed.get(`${l.author ?? ''}\u0000${l.section}`) : undefined;
       if (!to) return l;
       const line: Line = { word: l.word, ...(l.author ? { author: l.author } : {}), section: to };
-      return { ...line, key: keyOf(line) };
+      return { ...line, key: keyOf(line, wording) };
     }),
   };
 }
@@ -430,25 +478,29 @@ function underRenamedHeadings(had: Keyed[], now: Keyed[]): { had: Keyed[]; renam
  * Lines added and removed between two versions, counted per part (a repeated line counts each
  * time). A removed line whose rewording was added is not removed: the new line says `reworded`.
  * Only when the pair is clear: no line kept in the same part reads as close to the new one, else
- * the old line is named as removed, so a kept one is never taken for the one replaced.
+ * the old line is named as removed, so a kept one is never taken for the one replaced. `held`: the lines
+ * of `now`, each one kept in the words `had` has for it (a rewording marked as such is not told).
  */
-function wordChanges(had: string[], now: string[], inForce?: ReadonlySet<string>): { added: Line[]; removed: Line[] } {
-  const take = (from: Keyed[], against: Keyed[]): { lines: Line[]; kept: Line[] } => {
-    const left = new Map<string, number>();
-    for (const w of against) left.set(w.key, (left.get(w.key) ?? 0) + 1);
+function wordChanges(had: string[], now: string[], wording: Wording, inForce?: ReadonlySet<string>): { added: Line[]; removed: Line[]; held: string[] } {
+  const take = (from: Keyed[], against: Keyed[]): { lines: Line[]; kept: Line[]; words: string[] } => {
+    const left = new Map<string, string[]>();
+    for (const w of against) left.set(w.key, [...(left.get(w.key) ?? []), w.word]);
     const lines: Line[] = [];
     const kept: Line[] = [];
+    const words: string[] = [];
     for (const { key, ...line } of from) {
-      const n = left.get(key) ?? 0;
-      if (n > 0) { left.set(key, n - 1); kept.push(line); } else lines.push(line);
+      const word = left.get(key)?.shift();
+      if (word !== undefined) kept.push(line); else lines.push(line);
+      words.push(word ?? line.word);
     }
-    return { lines, kept };
+    return { lines, kept, words };
   };
-  const b = keyed(now);
-  const { had: a, renamed } = underRenamedHeadings(keyed(had), b);
-  const { lines: added, kept } = take(b, a);
+  const b = keyed(now, wording);
+  const { had: a, renamed } = underRenamedHeadings(keyed(had, wording), b, wording);
+  const { lines: added, kept, words: held } = take(b, a);
   const { lines: removed } = take(inForce?.size ? a.filter((l) => !inForce.has(l.word)) : a, b);
-  const samePart = (x: Line, y: Line) => x.author === y.author && x.section === y.section;
+  const partOf = (l: Line) => (l.section ? wording.canon(l.section) : '');
+  const samePart = (x: Line, y: Line) => x.author === y.author && partOf(x) === partOf(y);
   const pairs = pairUp(removed, added, (r, x) => {
     if (!samePart(r, x) || opensAuthor(r.word) || opensAuthor(x.word)) return null;
     // A sub-heading renamed (underRenamedHeadings matched it the same way).
@@ -472,12 +524,13 @@ function wordChanges(had: string[], now: string[], inForce?: ReadonlySet<string>
     return score;
   });
   const paired = new Set(pairs.map((p) => p.from));
-  // A reworded line keeps the wording it replaces, to be told as the clauses that changed (lineEditText);
+  // A reworded line keeps the wording it replaces, to be told as the sentences that changed (toldAs);
   // a renamed heading keeps the one it replaces, so the session knows which part it renames.
   const was = new Map(pairs.map((p) => [p.to, removed[p.from].word]));
   return {
     added: added.map((l, i) => (was.has(i) ? { ...l, reworded: true as const, was: was.get(i)! } : l)),
     removed: removed.filter((_, i) => !paired.has(i)),
+    held,
   };
 }
 
@@ -485,43 +538,49 @@ function wordChanges(had: string[], now: string[], inForce?: ReadonlySet<string>
 export const LONG_LINE_CHARS = 400;
 
 /**
- * Each due line with the older wording the session holds of it, when one reads as it reworded
- * (REWORD_MIN_OVERLAP): a line it was told in full (`heldTexts`, tried first, since that is what it
+ * Each due line with the older wording the session holds of it, when either is long and one reads as the
+ * other reworded (REWORD_MIN_OVERLAP) or cut down (a whole sentence of it kept): a short line is told
+ * whole, and only its older wording says which sentences are gone from it. It is a line it was told in full (`heldTexts`, tried first, since that is what it
  * holds now), else a line of its prompt under the same heading that the current instructions no
- * longer have. Each older wording serves one line, and is never a line still in force (`current`):
- * an edit of it would read as that rule gone.
+ * longer have (`oldPlain`). Each older wording serves one line, and is never a line still in force
+ * (`stands`): a change of it would read as that rule gone.
  */
-function withOlderWording(due: Changed[], heldTexts: readonly string[], oldPlain: Changed[], current: Parsed): Changed[] {
+function withOlderWording(due: Changed[], heldTexts: readonly string[], oldPlain: Changed[], stands: (line: string) => boolean): Changed[] {
   const was = new Map<number, string>();
   const used = new Set<string>();
-  const long = due.map((c, i) => ({ c, i })).filter(({ c }) => c.line.length >= EDIT_MIN_CHARS);
+  const isLong = (line: string) => line.length >= EDIT_MIN_CHARS;
+  // Long lines first: a short one never takes the older wording of a long one.
+  const lines = due.map((c, i) => ({ c, i })).sort((a, b) => Number(isLong(b.c.line)) - Number(isLong(a.c.line)));
   // Told wordings first, newest first: the first one that reads as this line is what the session holds.
-  for (const { c, i } of long) {
+  for (const { c, i } of lines) {
     // The newest that reads as this rule, a rewrite that kept its opening words included: an older one closer in words is no base.
-    const held = heldTexts.find((t) => !used.has(t) && t !== c.line && !current.all.has(t) && sameRule(t, c.line));
+    const held = heldTexts.find((t) => !used.has(t) && (isLong(t) || isLong(c.line)) && !stands(t) && (sameRule(t, c.line) || cutDown(t, c.line)));
     if (held === undefined) continue;
     used.add(held);
-    // The told wording is the base even when the change is too big to tell as an edit: then it goes whole.
-    if (lineEdit(held, c.line)) was.set(i, held);
-    else was.set(i, '');
+    was.set(i, held);
   }
   // Its prompt's wording only for a line no told wording matches.
-  const rest = long.filter(({ i }) => !was.has(i));
-  const candidates = oldPlain.filter((c) => c.line.length >= EDIT_MIN_CHARS / 2);
-  if (rest.length && candidates.length) {
-    const pairs = pairUp(rest, candidates, ({ c }, o) => {
-      if (o.heading !== c.heading) return null;
+  const rest = lines.filter(({ i }) => !was.has(i));
+  if (rest.length && oldPlain.length) {
+    const pairs = pairUp(rest, oldPlain, ({ c }, o) => {
+      if (o.heading !== c.heading || !(isLong(o.line) || isLong(c.line))) return null;
       const score = overlap(tokens(c.line), tokens(o.line));
-      return (score >= REWORD_MIN_OVERLAP || sameStart(o.line, c.line)) && lineEdit(o.line, c.line) ? score : null;
+      return score >= REWORD_MIN_OVERLAP || sameStart(o.line, c.line) || cutDown(o.line, c.line) ? score : null;
     });
-    for (const p of pairs) was.set(rest[p.from].i, candidates[p.to].line);
+    for (const p of pairs) was.set(rest[p.from].i, oldPlain[p.to].line);
   }
-  return was.size ? due.map((c, i) => (was.get(i) ? { ...c, was: was.get(i)! } : c)) : due;
+  return was.size ? due.map((c, i) => (was.has(i) ? { ...c, was: was.get(i)! } : c)) : due;
 }
 
 /** Two long lines are one rule in two wordings: REWORD_MIN_OVERLAP of their content words, or the same start. */
 export function sameRule(a: string, b: string): boolean {
   return sameStart(a, b) || overlap(tokens(a), tokens(b)) >= REWORD_MIN_OVERLAP;
+}
+/** A long line cut to a short one that keeps a whole sentence of it. */
+function cutDown(old: string, now: string): boolean {
+  if (now.length >= EDIT_MIN_CHARS || old.length < EDIT_MIN_CHARS) return false;
+  const had = new Set(sentencesOf(old).map(sentenceHash));
+  return sentencesOf(now).some((s) => tokens(s).size >= REWORD_MIN_WORDS && had.has(sentenceHash(s)));
 }
 /** The same first 60 characters: a rule rewritten keeps its opening words (its name, "Your Threads (..."). */
 const sameStart = (a: string, b: string) => a.length >= 60 && b.length >= 60 && a.slice(0, 60) === b.slice(0, 60);
@@ -548,8 +607,8 @@ const lineHashMemo = new WeakMap<Parsed, Set<string>>();
  * Current lines its prompt has that the session was told otherwise: a rule changed after the spawn,
  * was told, then changed back. The prompt says it, but the session holds the told wording.
  */
-function reverted(current: Parsed, prompt: Parsed, heldTexts: readonly string[]): Changed[] {
-  const stale = heldTexts.filter((t) => !current.all.has(t));
+function reverted(current: Parsed, prompt: Parsed, heldTexts: readonly string[], stands: (line: string) => boolean): Changed[] {
+  const stale = heldTexts.filter((t) => !stands(t));
   if (!stale.length) return [];
   return current.plain.filter((c) => prompt.all.has(c.line) && c.line.length >= LONG_LINE_CHARS / 2
     && stale.some((t) => sameRule(t, c.line)));
@@ -560,7 +619,49 @@ function reverted(current: Parsed, prompt: Parsed, heldTexts: readonly string[])
  * versioned block holds them): every one reaches every live session again (memory_write's answer).
  */
 export function rewordedLines(had: string[], now: string[]): string[] {
-  return wordChanges(had, now).added.filter((l) => l.reworded && !opensSection(l.word)).map((l) => l.word);
+  return wordChanges(had, now, wordingOf()).added.filter((l) => l.reworded && !opensSection(l.word)).map((l) => l.word);
+}
+
+/** What a save marked "wording only" leaves unsaid, and what is told all the same. */
+export interface SavedWording { silenced: string[]; told: string[] }
+
+/**
+ * The marks of a save of the user's own text whose author said it only rewords (saved-wording.ts). They
+ * cover what the diff itself reads as reworded, sentence by sentence: a line or a sentence added or
+ * removed, and one that shares too little with what it replaces, are told as ever. Whether a rewording
+ * asks the same is the author's word: the polarity check beside it is a net for the plain slip of a
+ * "never" or an "always" left out, and no promise that every flip is seen.
+ */
+export function wordingMarksOf(had: string[], now: string[]): WordingMark[] {
+  const raw = wordingOf();
+  const { added, removed } = wordChanges(had, now, raw);
+  const marks: WordingMark[] = [];
+  for (const l of added) {
+    if (!l.was) continue;
+    for (const { lost, gained } of sentenceHunks(l.was, l.word, raw)) {
+      if (lost.length && gained.length && sayTheSame(lost, gained)) {
+        marks.push([lost.map(sentenceHash).join('+'), gained.map(sentenceHash).join('+')]);
+      }
+    }
+  }
+  return marks;
+}
+
+/** What a session on `had` is not told of `now`, and what it is, with `marks` kept beside `now`. */
+export function savedWordingOf(had: string[], now: string[], marks: readonly WordingMark[]): SavedWording {
+  const { added, removed } = wordChanges(had, now, wordingOf(marks, standingOf(now)));
+  const told = [...added, ...removed].map((l) => l.word);
+  return { silenced: wordChanges(had, now, wordingOf()).added.map((l) => l.word).filter((w) => !told.includes(w)), told };
+}
+
+/** Every sentence of each side has at least half its content words on the other, and both agree on "never", "always" and a plain negation (line-words.ts polarity: a best effort). */
+function sayTheSame(lost: string[], gained: string[]): boolean {
+  const [a, b] = [lost.join(' '), gained.join(' ')];
+  const within = (part: string, whole: string) => {
+    const [words, all] = [tokens(part), tokens(whole)];
+    return [...words].filter((w) => all.has(w)).length * 2 >= words.size;
+  };
+  return polarity(a) === polarity(b) && lost.every((s) => within(s, b)) && gained.every((s) => within(s, a));
 }
 
 /** A view that says the session was told its block is gone. */
@@ -607,7 +708,7 @@ export function viewsAfter(views: Record<string, BlockView>, due: Due, at = new 
   const out = { ...views };
   for (const c of due.blocks) {
     // A restatement answers every told-gone mark of its version made before it, under any id (answeredGone).
-    out[c.block.id] = { version: c.block.version, words: c.block.words, form: c.block.form, ...(c.restored ? { restoredAt: at } : {}) };
+    out[c.block.id] = { version: c.block.version, words: c.holds?.words ?? c.block.words, form: c.holds ? c.holds.form : c.block.form, ...(c.restored ? { restoredAt: at } : {}) };
   }
   for (const g of due.gone) out[g.id] = { version: g.from, words: [], gone: true, at };
   return out;
@@ -641,8 +742,8 @@ function deltaHead(c: BlockChange): string {
     .replace(/They replace every earlier version and/, 'They replace')
     .replace(/\s*They replace every earlier version\.?/, '');
   const cut = c.block.words.find((w) => TRUNCATED_RE.test(w));
-  // A reworded line told whole needs saying which line it replaces; one told as an edit names it.
-  const reworded = c.added.some((l) => l.reworded && !opensSection(l.word) && !(l.was && lineEditText(l.was, l.word)));
+  // A reworded line told whole needs saying which line it replaces; one told by its sentences names it.
+  const reworded = c.added.some((l) => l.reworded && !opensSection(l.word) && !l.edit);
   return `${head} Only what changed since the version you hold (${c.from}) is below, up to the next blank line, as version ${c.block.version}; `
     + `the rest stays in force${c.removed.length ? ' unless listed as removed' : ''}.`
     + (reworded ? ' A reworded line takes the place of your line in the same part that says the same thing in older words.' : '')
@@ -663,6 +764,9 @@ function labelOnly(c: BlockChange): string | null {
   return end < 0 ? null : `${c.block.head.slice(0, end + 1)}:`;
 }
 
+/** A line told whole, and its notes under it. */
+const wholeText = (line: string, notes?: string[]) => [line, ...(notes ?? [])].join('\n');
+
 /** Lines of a block, each under the parts it belongs to, so its scope and, for a lead, whose words it is stay. */
 function withParts(added: Line[]): string {
   const lines: string[] = [];
@@ -673,7 +777,7 @@ function withParts(added: Line[]): string {
     if (l.section && l.section !== section) lines.push(l.section);
     author = opensAuthor(l.word) ? l.word : l.author;
     section = opensAuthor(l.word) ? undefined : opensSection(l.word) ? l.word : l.section;
-    lines.push(opensSection(l.word) && l.was ? `${l.word} (renamed from "${short(l.was)}")` : (l.was && lineEditText(l.was, l.word)) || l.word);
+    lines.push(opensSection(l.word) && l.was ? `${l.word} (renamed from "${short(l.was)}")` : l.edit?.text ?? wholeText(l.word, l.notes));
   }
   return lines.join('\n');
 }
@@ -723,11 +827,11 @@ export function renderDue(due: Due): string {
   };
   for (const c of due.plain) {
     under(c.heading);
-    const delta = c.was && lineEditText(c.was, c.line);
-    if (delta) { items.push(delta); list = false; continue; }
+    if (c.edit) { items.push(c.edit.text); list = false; continue; }
     const isItem = c.line.startsWith('- ');
-    if (isItem && list) items[items.length - 1] += `\n${c.line}`;
-    else items.push(c.line);
+    const text = wholeText(c.line, c.notes);
+    if (isItem && list) items[items.length - 1] += `\n${text}`;
+    else items.push(text);
     list = isItem;
   }
   for (const c of due.blocks) {

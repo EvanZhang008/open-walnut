@@ -18,7 +18,7 @@ import { WALNUT_HOME, USER_FILE } from '../../../src/constants.js'
 import { addTask } from '../../../src/core/task-manager.js'
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../../src/core/session-tracker.js'
 import { buildSessionContext, defaultInstructions } from '../../../src/core/sessions/session-context.js'
-import { instructionNoticeForSession } from '../../../src/core/sessions/instruction-notice.js'
+import { NOTICE_GAP_MS, instructionNoticeForSession } from '../../../src/core/sessions/instruction-notice.js'
 import { currentUserProfile, refreshUserProfile, userProfileLine, userProfileText } from '../../../src/core/sessions/user-profile-context.js'
 import { buildLaneMemoryContext, buildLaneProfile } from '../../../src/core/sessions/personal-ai-lane.js'
 import { getConfig } from '../../../src/core/config-manager.js'
@@ -150,7 +150,7 @@ describe('the words a session reads', () => {
 async function pastGap(sid: string): Promise<void> {
   const rec = await getSessionByClaudeId(sid)
   const noted = rec!.taskRoutingNoted!
-  await updateSessionRecord(sid, { taskRoutingNoted: { ...noted, toldAt: new Date(Date.now() - 4 * 3600_000).toISOString() } })
+  await updateSessionRecord(sid, { taskRoutingNoted: { ...noted, toldAt: new Date(Date.now() - NOTICE_GAP_MS - 3600_000).toISOString() } })
 }
 
 describe('every task session', () => {

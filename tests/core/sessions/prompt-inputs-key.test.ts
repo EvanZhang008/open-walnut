@@ -98,7 +98,7 @@ describe('INSTRUCTION_TASK_FIELDS names every field of InstructionTask', () => {
   it('the list and the type agree', () => {
     const src = read('src/core/sessions/session-context.ts');
     const type = src.slice(src.indexOf('export type InstructionTask = {'), src.indexOf('\n}', src.indexOf('export type InstructionTask = {')));
-    const declared = [...type.matchAll(/(?:^|[;{]\s*)(\w+)\??:/gm)].map((m) => m[1]!).filter((n) => n !== 'text' && n !== 'at' && n !== 'by' && n !== 'by_name' && n !== 'for_user');
+    const declared = [...type.matchAll(/(?:^|[;{]\s*)(\w+)\??:/gm)].map((m) => m[1]!).filter((n) => n !== 'text' && n !== 'at' && n !== 'by' && n !== 'by_name' && n !== 'for_user' && n !== 'wording');
     expect([...INSTRUCTION_TASK_FIELDS].sort()).toEqual([...new Set(declared)].sort());
   });
 });

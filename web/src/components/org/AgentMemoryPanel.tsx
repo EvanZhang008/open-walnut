@@ -4,7 +4,7 @@
  *
  *  - Core instructions: the user's own (Task.org_instructions), edited here as on the org chart,
  *    else Walnut's default for the role (org/core-instructions.ts), which the box opens on. They
- *    ride the agent's session prompt, so it reads an edit with its next message
+ *    ride the agent's session prompt, so it reads an edit within minutes
  *    (src/core/sessions/instruction-notice.ts); nothing is woken for it. Saved unchanged, emptied,
  *    or restored, the role follows the default again.
  *  - Its own MEMORY.md: the overview of its work the agent writes for itself (artifacts/nodes/<id>/MEMORY.md),
@@ -253,7 +253,7 @@ function OrgAgentMemoryPanel({ task, onClose }: { task: Task; onClose: () => voi
       setSaved(reads(text));
       setStored(t.org_instructions);
       if (!text.trim()) setText(fallback);
-      setNote({ ok: true, text: 'Saved. It reads them with its next message.' });
+      setNote({ ok: true, text: 'Saved. It reads them within minutes.' });
     } catch (err) {
       log.warn('agent-memory', 'org instructions not saved', { taskId: task.id, error: errText(err) });
       setNote({ ok: false, text: `Not saved. ${typeof (err as { status?: unknown }).status === 'number' ? errText(err) : 'Try again.'}` });
@@ -300,7 +300,7 @@ function OrgAgentMemoryPanel({ task, onClose }: { task: Task; onClose: () => voi
 
         <label className="am-field">
           <span className="am-label">Core instructions {fresh && <em className="am-source" data-testid="am-instructions-source">{instructionsSource({ followsDefault, edited: reads(text) !== saved, stored })}</em>}</span>
-          <span className="am-hint">What {isMain ? 'the CEO' : 'this VP'} is told in every session: Walnut's default until you write your own. It reads an edit with its next message.</span>
+          <span className="am-hint">What {isMain ? 'the CEO' : 'this VP'} is told in every session: Walnut's default until you write your own. It reads an edit within minutes.</span>
           {/* The composer's mic inside the box, as in every box where words are written. */}
           <MicField boxRef={area} text={text} setText={(t) => { setText(t); setNote(null); }} handleRef={mic} target={task.id} disabled={busy || !fresh}>
             <textarea

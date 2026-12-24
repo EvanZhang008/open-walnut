@@ -13,6 +13,9 @@ import {
   parseMemoryContent,
   type MemoryTarget,
 } from '../../core/bounded-memory.js'
+import { rewordedLines, type SavedWording } from '../../core/sessions/instruction-diff.js'
+import { savedWordingNote, saveUserWording } from '../../core/sessions/saved-wording.js'
+import { userProfileFit } from '../../core/sessions/user-profile-context.js'
 import {
   loadMemoryTelemetry,
   recordMemoryWrite,
@@ -299,7 +302,7 @@ export interface MemoryWriteResult {
   size: number
   previousSize: number
   warning?: string
-  /** USER.md lines this save reworded: each reaches every live session again (rewordNote). */
+  /** USER.md lines this save reworded: which reach every live session again, and which `wording_only` leaves unsaid (rewordNote). */
   note?: string
 }
 
@@ -309,23 +312,27 @@ export interface MemoryWriteResult {
  * `change` is the whole new text, or exact-string edits applied to the stored text under the
  * same file lock as the write (2026-11-06: an agent's read-modify-write script misread the
  * read and never wrote, then took the read's output for the save).
+ * `wordingOnly` (USER.md): the author says the save changes no rule, so its reworded lines are not told
+ * to running sessions (saved-wording.ts keeps that with the file).
  */
 export async function writeMemoryDoc(
   target: 'memory' | 'user',
   change: string | { edits: readonly MemoryEdit[] },
   expectedHash?: unknown,
+  wordingOnly = false,
 ): Promise<MemoryWriteResult> {
   const file = target === 'memory' ? MEMORY_FILE : USER_FILE
   const relPath = target === 'memory' ? 'MEMORY.md' : 'USER.md'
   await fsp.mkdir(path.dirname(file), { recursive: true })
   // The read, the lock check, the edits and the write share the file lock every writer of these
   // files takes (bounded-memory.ts mutate, the Files panel's save), so no concurrent change is lost.
-  const { previous, content } = await withFileLock(file, async () => {
+  const { previous, content, saved } = await withFileLock(file, async () => {
     const before = await fsp.readFile(file, 'utf-8').catch(() => '')
     assertMemoryHash(before, expectedHash)
-    const after = typeof change === 'string' ? change : applyMemoryEdits(before, change.edits, relPath)
-    await fsp.writeFile(file, after, 'utf-8')
-    return { previous: before, content: after }
+    const next = typeof change === 'string' ? change : applyMemoryEdits(before, change.edits, relPath)
+    const after: ReturnType<typeof saveUserWording> = target === 'user' ? saveUserWording(before, next, profileLines, wordingOnly) : { text: next }
+    await fsp.writeFile(file, after.text, 'utf-8')
+    return { previous: before, content: after.text, saved: after.saved }
   })
   await recordBoundedStoreEdit(target, previous, content)
   const stat = await fsp.stat(file)
@@ -337,7 +344,7 @@ export async function writeMemoryDoc(
   return {
     ok: true as const, updatedAt: stat.mtime.toISOString(), contentHash: computeContentHash(content),
     changed, size: content.length, previousSize: previous.length, ...(await overBudget(target, content)),
-    ...(await rewordNote(target, previous, content)),
+    ...rewordNote(target, previous, content, saved),
   }
 }
 
@@ -347,7 +354,6 @@ export async function writeMemoryDoc(
  */
 async function overBudget(target: 'memory' | 'user', content: string): Promise<{ warning?: string }> {
   if (target !== 'user') return {}
-  const { userProfileFit } = await import('../../core/sessions/user-profile-context.js')
   const { USER_CHAR_BUDGET } = await import('../../core/bounded-memory.js')
   const fit = userProfileFit(content)
   if (!fit.cut.length) return {}
@@ -366,17 +372,18 @@ async function overBudget(target: 'memory' | 'user', content: string): Promise<{
  */
 export const REWORD_NOTE_MIN = 2
 
-async function rewordNote(target: 'memory' | 'user', previous: string, content: string): Promise<{ note?: string }> {
+/** USER.md's lines as sessions read them. */
+const profileLines = (text: string): string[] => userProfileFit(text).text.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim())
+
+function rewordNote(target: 'memory' | 'user', previous: string, content: string, saved: SavedWording | undefined): { note?: string } {
   if (target !== 'user' || previous === content) return {}
-  const { userProfileFit } = await import('../../core/sessions/user-profile-context.js')
-  const { rewordedLines } = await import('../../core/sessions/instruction-diff.js')
-  const lines = (text: string) => userProfileFit(text).text.split('\n').map((l) => l.trim()).filter(Boolean)
-  const reworded = rewordedLines(lines(previous), lines(content))
+  if (saved) return { note: savedWordingNote(saved) }
+  const reworded = rewordedLines(profileLines(previous), profileLines(content))
   if (reworded.length < REWORD_NOTE_MIN) return {}
   return {
     note: `${reworded.length} lines of USER.md were reworded (the first: "${reworded[0].slice(0, 60)}"). Every live session `
-      + 'is told each reworded line again, as its new wording. Reword a line only when its meaning changed; to make room '
-      + 'under the budget, delete one obsolete line instead of shortening many.',
+      + 'is told each reworded line again. When a save changes no rule, only its words, pass wording_only: true and '
+      + 'none is told; to make room under the budget, delete one obsolete line instead of shortening many.',
   }
 }
 
@@ -423,7 +430,7 @@ memoryRouter.get('/user', async (_req: Request, res: Response, next: NextFunctio
 memoryRouter.put('/user', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>
-    res.json(await writeMemoryDoc('user', memoryChangeOf(body), body.expectedHash))
+    res.json(await writeMemoryDoc('user', memoryChangeOf(body), body.expectedHash, body.wording_only === true))
   } catch (err) {
     sendMemoryWriteError(res, err, next)
   }

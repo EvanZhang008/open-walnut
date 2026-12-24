@@ -52,19 +52,18 @@ beforeEach(async () => {
 /**
  * How much of a notice's rules the session already holds in `held`, by characters: every sentence
  * of a rule line counts, Walnut's framing (headings, labels, a block's head, the line naming which
- * line changed, a removed line's name, an edit's old part) does not, since it says what changed rather than restating it.
+ * line changed, a removed line's or sentence's name) does not, since it says what changed rather than restating it.
  */
 export function heldShare(body: string, held: string): { held: number; total: number } {
   const framing = (l: string) => !l.trim() || l.startsWith('#') || (CHANGE_LABELS as readonly string[]).includes(l)
-    || l.startsWith('In your line that starts ') || l.startsWith('Taken out: ') || / is below, up to the next blank line, as version v/.test(l)
+    || l.startsWith('In your line that starts ') || l.startsWith('No longer applies: ') || / is below, up to the next blank line, as version v/.test(l)
     || /^- .*\(under "/.test(l) || l.startsWith('A part of your instructions (');
   let total = 0;
   let kept = 0;
   for (const raw of body.split('\n')) {
     if (framing(raw)) continue;
-    // An edit, "old" → "new": the old part names what the session holds, only the new one is told.
-    const edit = /^".*" → (?:"(.*)"|\(taken out\))$/.exec(raw);
-    const line = edit ? edit[1] ?? '' : raw;
+    // An edit quotes each sentence that now holds.
+    const line = /^"(.*)"$/.exec(raw)?.[1] ?? raw;
     for (const s of sentencesOf(line)) {
       total += s.length;
       if (held.includes(s)) kept += s.length;
@@ -88,10 +87,9 @@ const editLines = (text: string) => [...new Set(text.split('\n').map((l) => l.tr
 const longLines = (text: string) => editLines(text).filter((l) => l.trim().length >= LONG_LINE_CHARS && sentencesOf(l).length >= 3);
 
 /**
- * What a notice may add to the words that changed (2026-12-11: "only the sentence or clause that
- * changed, plus a small fixed overhead"): the block's head and version line (a lead's core
- * instructions' is the longest, about 330 characters), the line naming which rule changed, the old
- * part's name (at most about 100 characters), labels and quotes. Was 1,000 for a sentence.
+ * What a notice may add to the sentence that changed: the block's head and version line (a lead's core
+ * instructions' is the longest, about 330 characters), the line naming which rule changed, the name of
+ * a sentence that is gone (about 100 characters), labels and quotes.
  */
 const EDIT_OVERHEAD = 600;
 
@@ -151,7 +149,7 @@ describe('a notice is never mostly what the session already holds', () => {
   }
 });
 
-describe('one clause changed in any rule line is told as that clause, old → new (2026-12-11)', () => {
+describe('one word changed in any rule line is told as its sentence, never with the old one', () => {
   for (const [label, task] of ROLES) {
     const text = defaultInstructions(task);
     const lines = editLines(text);
@@ -166,15 +164,12 @@ describe('one clause changed in any rule line is told as that clause, old → ne
       const body = renderDue(due!);
       expect(body).toContain(older.word);
       expect(body.length, body).toBeLessThanOrEqual(older.sentence.length + EDIT_OVERHEAD);
-      // A line longer than that is told as the clause, old → new.
-      if (line.trim().length > older.sentence.length + EDIT_OVERHEAD) {
-        expect(body).toContain('Zebrafish');
-        expect(body).toContain(' → ');
-      }
+      // The old word stands nowhere but in the start that names the line.
+      expect(body.split('\n').filter((l) => !l.startsWith('In your line that starts ')).join('\n')).not.toContain('Zebrafish');
     });
   }
 
-  it('a line of the user\'s profile reworded in one clause: the clause, never the line', async () => {
+  it('a line of the user\'s profile changed in one clause: its sentence, never the line', async () => {
     // About 400 characters, as long as a real profile line; every word invented.
     const rule = 'Water the greenhouse orchids only on cool mornings (ferns, mosses, cacti, anything in a clay pot, the bonsai, or the hanging baskets: '
       + 'lilies, violets, begonias, herbs, peppers, succulents, climbing vines): one jug for each shelf in a row. '
@@ -184,10 +179,11 @@ describe('one clause changed in any rule line is told as that clause, old → ne
     const before = defaultInstructions(task);
     await writeUser([rule.replace('; tell the gardener the day you skip a shelf (03-14)', ' (03-14)'), ...Array.from({ length: 12 }, (_, i) => `Standing rule ${i + 1}, kept as it is across every save.`)]);
     const body = renderDue(dueChanges(parseInstructions(defaultInstructions(task)), parseInstructions(before), new Set(), {})!);
-    expect(body).toContain('"a tap of the hose is not it; tell the gardener the day you skip a shelf (03-14)." → "a tap of the hose is not it (03-14)."');
+    expect(body).toContain('each sentence below replaces its older wording:\n"They need rain water; a tap of the hose is not it (03-14)."');
+    expect(body).not.toContain('tell the gardener');
     expect(body).not.toContain('Sweep the floor');
     expect(body).not.toContain('who they are');
-    expect(body.length).toBeLessThanOrEqual('a tap of the hose is not it; tell the gardener the day you skip a shelf (03-14).'.length + EDIT_OVERHEAD);
+    expect(body.length).toBeLessThanOrEqual('They need rain water; a tap of the hose is not it (03-14).'.length + EDIT_OVERHEAD);
   });
 });
 
@@ -204,11 +200,11 @@ describe('a long rule told in full, then reworded again', () => {
   it('is told against the wording the session was told, not its prompt\'s: only what changed since, and what it no longer says', () => {
     const due = dueChanges(parseInstructions(text), parseInstructions(prompt), new Set(), {}, {}, [v2])!;
     const body = renderDue(due);
-    // Old → new against v2: its sentence in place of the second wording, and the sentence only v2 had taken out.
-    expect(body).toContain(s[1]);
-    expect(body).toContain(' → ');
-    expect(body).toContain('The second wording of this sentence');
-    expect(body).toContain('only the second version had.');
+    // Against v2: the sentence in place of the second wording, and the one only v2 had, gone.
+    expect(body).toContain(`"${s[1]}"`);
+    expect(body).toContain('No longer applies: "A sentence only the second version had."');
+    expect(body).not.toContain(s[2]);
+    expect(body).toContain('In your line that starts');
     expect(body).not.toContain('first wording');
     expect(body.length).toBeLessThan(line.length);
   });
@@ -217,16 +213,16 @@ describe('a long rule told in full, then reworded again', () => {
     const told = new Set([createHash('sha256').update(v2).digest('hex').slice(0, 16)]);
     const body = renderDue(dueChanges(parseInstructions(text), parseInstructions(prompt), told, {}, {}, [])!);
     expect(body).toContain(line);
-    expect(body).not.toContain('Taken out');
+    expect(body).not.toContain('No longer applies');
   });
 
   it('several told wordings of one rule: the newest is the base, even when an older one reads closer (review F2)', () => {
     // v2 rewrote the rule wholesale and went whole; then v3 came back close to v1.
     const big = sentencesOf(line).map((x, i) => (i === 0 ? x : `A wholly new sentence number ${i} of the big rewrite, kept for its words.`)).join(' ');
     const body = renderDue(dueChanges(parseInstructions(text), parseInstructions(prompt), new Set(), {}, {}, [big, v1])!);
-    // Against `big` the change is about the whole line: told whole, never as v1's sentences.
+    // Against `big` every sentence but the first changed: all are told, never only the one that differs from v1.
     expect(body).not.toContain('The first wording of this sentence');
-    expect(body).toContain(line);
+    for (const x of s.slice(1)) expect(body).toContain(x);
   });
 
   it('a rule changed back to its prompt\'s wording after the session was told another is told again (review F3)', () => {
@@ -234,17 +230,13 @@ describe('a long rule told in full, then reworded again', () => {
     const due = dueChanges(parseInstructions(now), parseInstructions(prompt), new Set(), {}, {}, [v2])!;
     expect(due).not.toBeNull();
     const body = renderDue(due);
-    expect(body).toContain('The first wording of this sentence');
-    expect(body).toContain('long since changed.');
-    expect(body).toContain('only the second version had.');
-    expect(body).toContain(' → ');
+    expect(body).toContain('"The first wording of this sentence, long since changed."');
+    expect(body).toContain('No longer applies: "A sentence only the second version had."');
   });
 
   it('with no told wording it is told against the prompt\'s', () => {
     const body = renderDue(dueChanges(parseInstructions(text), parseInstructions(prompt), new Set(), {})!);
-    expect(body).toContain(s[1]);
-    expect(body).toContain('first wording of this sentence');
-    expect(body).toContain('long since changed.');
+    expect(body).toContain(`"${s[1]}"`);
     expect(body).not.toContain(line);
   });
 });
@@ -304,7 +296,7 @@ describe('one notice per session in the gap, whatever changed', () => {
     expect(profile).toContain('A rule the user gave while the session ran.');
     // Within the next three hours: an edit of the role's instructions, a reworded charter rule.
     await later(sid, 40 * 60_000);
-    await editOrgNode(task.id, { instructions: 'Ship weekly.' });
+    await editOrgNode(task.id, { instructions: 'Ship weekly.' }, { by: 'agent', byName: 'the Main' });
     seen.push(await line(sid, 'After the edit'));
     await later(sid, 60 * 60_000);
     await reworded(sid, OTHER);
@@ -337,7 +329,7 @@ describe('one notice per session in the gap, whatever changed', () => {
     await updateSessionRecord(sid, { taskRoutingNoted: { ...noted, texts: [older], lines: (noted.lines ?? []).filter((l) => l !== h) } });
     await later(sid, NOTICE_GAP_MS + 60_000);
     const out = await line(sid, 'After the gap');
-    expect(out).toContain(`→ "${sentence}"`);
+    expect(out).toContain(`this was added:\n"${sentence}"\nNo longer applies: "The way this sentence read before the deploy."`);
     expect(out).not.toContain(LONG);
     expect((await getSessionByClaudeId(sid))!.taskRoutingNoted!.texts).toEqual([LONG]);
   });

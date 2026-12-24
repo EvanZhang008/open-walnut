@@ -85,7 +85,7 @@ export function currentReplyLanguage(): string | null {
 /**
  * The prompt's block, or '' while the setting is empty. A versioned block (instruction-diff.ts), not
  * a plain line: a running session hears a new language, one set back to an earlier one, and a
- * cleared setting ("gone"), and a block skips the notice's 3-hour gap. A plain line was told only
+ * cleared setting ("gone"), and a block of his own words waits only the short gap (instruction-held.ts). A plain line was told only
  * when new, so a cleared or restored setting never reached it.
  */
 export function replyLanguageLine(text: string | null): string {

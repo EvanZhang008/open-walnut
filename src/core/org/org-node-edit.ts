@@ -28,6 +28,9 @@ import { OrgError, ensureLeadNow, leadDescription, orgTasks, withOrgLock } from 
 import { ORG_INSTRUCTIONS_MAX, isOrgMember, namesMain, pickLead, pickOwnLead, projectKey, vpTaskTitle } from './org-tree.js';
 import { defaultOrgInstructions, isDefaultOrgInstructions } from './core-instructions.js';
 import { orgInstructionsAuthor, type OrgInstructionsWriter } from './instructions-author.js';
+import { savedWordingOf, wordingMarksOf } from '../sessions/instruction-diff.js';
+import { joinMarks, savedWordingNote } from '../sessions/saved-wording.js';
+import { readMark } from '../sessions/instruction-wording.js';
 
 /** Who writes: the user, or an agent (its task, and its name as the user reads it). */
 export interface OrgWriter {
@@ -40,14 +43,15 @@ const USER: OrgWriter = { by: 'human' };
 /**
  * A stamp of `text` by `writer`, now. A row the user wrote carries no name. An agent's words written
  * on the user's word (`forUser`: it passed override_user) count as the user's: they replace Walnut's
- * default in the prompt, as the user's own would.
+ * default in the prompt, as the user's own would. `wording`: the marks of edits that only reworded them.
  */
-function stamp(text: string, writer: OrgWriter, forUser?: boolean): NonNullable<Task['org_instructions']> {
+function stamp(text: string, writer: OrgWriter, forUser?: boolean, wording?: string[]): NonNullable<Task['org_instructions']> {
   const agent = writer.by !== 'human';
   return {
     text, at: new Date().toISOString(), by: writer.by,
     ...(agent && writer.byName ? { by_name: writer.byName } : {}),
     ...(agent && forUser ? { for_user: true } : {}),
+    ...(wording?.length ? { wording } : {}),
   };
 }
 
@@ -255,9 +259,14 @@ export interface OrgNodeEdit {
   instructions?: unknown;
   /** An agent replacing or clearing words the user wrote says so (else 409 user_wrote). */
   overrideUser?: unknown;
+  /** The edit changes no rule, only its words: running sessions are not told its reworded lines (sessions/saved-wording.ts). */
+  wordingOnly?: unknown;
 }
 
-interface CleanEdit { name?: string; instructions?: string; overrideUser?: boolean }
+/** What an edit says besides the node it answers with. */
+export interface OrgNodeSaid { note?: string }
+
+interface CleanEdit { name?: string; instructions?: string; overrideUser?: boolean; wordingOnly?: boolean }
 
 /** The edit's own checks, before anything is written. */
 function cleanEdit(edit: OrgNodeEdit, role: string | undefined): CleanEdit {
@@ -268,11 +277,12 @@ function cleanEdit(edit: OrgNodeEdit, role: string | undefined): CleanEdit {
   }
   if (edit.instructions !== undefined) out.instructions = cleanInstructions(edit.instructions);
   if (edit.overrideUser === true) out.overrideUser = true;
+  if (edit.wordingOnly === true) out.wordingOnly = true;
   return out;
 }
 
 /** editOrgNode's body, inside the org lock. */
-async function editNow(task: Task, edit: CleanEdit, writer: OrgWriter): Promise<Task> {
+async function editNow(task: Task, edit: CleanEdit, writer: OrgWriter, said: OrgNodeSaid = {}): Promise<Task> {
   const tm = await import('../task-manager.js');
   const patch: Partial<Task> = {};
   if (edit.name !== undefined) {
@@ -291,7 +301,11 @@ async function editNow(task: Task, edit: CleanEdit, writer: OrgWriter): Promise<
     if ((text !== (task.org_instructions?.text ?? '') || madeUsers) && (text || task.org_instructions)) {
       refuseUserWords(task.org_instructions, writer, edit.overrideUser);
       refuseLongAgentLines(task.org_role, text, writer, edit.overrideUser);
-      patch.org_instructions = stamp(text, writer, edit.overrideUser);
+      const lines = (words: string | undefined) => (words ?? '').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim());
+      const [had, now] = [lines(task.org_instructions?.text), lines(text)];
+      const marks = joinMarks(task.org_instructions?.wording, edit.wordingOnly ? wordingMarksOf(had, now) : [], now);
+      if (edit.wordingOnly) said.note = savedWordingNote(savedWordingOf(had, now, marks.map((m) => readMark(m)!)));
+      patch.org_instructions = stamp(text, writer, edit.overrideUser, marks);
     }
   }
   if (Object.keys(patch).length) {
@@ -313,11 +327,11 @@ async function orgNode(taskId: string): Promise<Task> {
   return task;
 }
 
-/** Rename a VP, or set the CEO's or a VP's instructions. Unchanged fields write nothing. */
-export async function editOrgNode(taskId: string, edit: OrgNodeEdit, writer: OrgWriter = USER): Promise<Task> {
+/** Rename a VP, or set the CEO's or a VP's instructions. Unchanged fields write nothing. `said` is filled with what the answer adds. */
+export async function editOrgNode(taskId: string, edit: OrgNodeEdit, writer: OrgWriter = USER, said: OrgNodeSaid = {}): Promise<Task> {
   const task = await orgNode(taskId);
   const clean = cleanEdit(edit, task.org_role);
-  return withOrgLock(async () => editNow(await orgNode(taskId), clean, writer));
+  return withOrgLock(async () => editNow(await orgNode(taskId), clean, writer, said));
 }
 
 /**
@@ -325,7 +339,7 @@ export async function editOrgNode(taskId: string, edit: OrgNodeEdit, writer: Org
  * team, never talked to). Everything is checked before the lead is made, so a refused edit leaves
  * no lead behind; a closed lead brought back for it starts clean, as one a new project reopens.
  */
-export async function editProjectVp(project: string, edit: OrgNodeEdit, writer: OrgWriter = USER): Promise<Task> {
+export async function editProjectVp(project: string, edit: OrgNodeEdit, writer: OrgWriter = USER, said: OrgNodeSaid = {}): Promise<Task> {
   // '' or `Inbox` is the Inbox, whose VP is edited like any project's.
   const name = project.trim();
   const clean = cleanEdit(edit, 'lead');
@@ -349,7 +363,7 @@ export async function editProjectVp(project: string, edit: OrgNodeEdit, writer: 
     if (before?.phase === 'COMPLETE' && before.id === lead.id) {
       await tm.updateTaskRaw(lead.id, cleanSlate(before, writer), { emitEvent: true, source: 'api' });
     }
-    return editNow(await tm.getTask(lead.id), clean, writer);
+    return editNow(await tm.getTask(lead.id), clean, writer, said);
   });
   // A VP made or reopened here starts by itself, once its name and instructions are written (org-autostart.ts).
   void import('./org-autostart.js').then((m) => m.startOrgNodeSoon(edited.id, 'created')).catch(() => {});

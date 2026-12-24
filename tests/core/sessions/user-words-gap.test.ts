@@ -48,9 +48,10 @@ beforeEach(async () => {
 })
 
 /** A lead spawned on the current profile but before FORWARD joined its rules: its first line is told FORWARD, which starts the gap. */
-async function seedTold() {
+async function seedTold(own?: string) {
   await writeUser(doc(KEPT))
   const { task } = await addTask({ title: 'Lead', project: 'marina', org_role: 'lead' })
+  if (own) await editOrgNode(task.id, { instructions: own })
   const sid = randomUUID()
   await createSessionRecord(sid, task.id, task.project, WALNUT_HOME)
   const current = (await buildSessionContext(task.id)).systemPrompt
@@ -83,18 +84,36 @@ describe('the user\'s own words wait only a short gap', () => {
     expect(await line(sid, 'Next')).toBe('Next')
   })
 
-  it('a role\'s instructions still wait NOTICE_GAP_MS', async () => {
+  const AGENT = { by: 'agent', byName: 'the Main' } as const
+
+  it('a role\'s instructions an agent wrote on its own still wait NOTICE_GAP_MS', async () => {
     const { sid, task } = await seedTold()
-    await editOrgNode(task.id, { instructions: 'Ship weekly.' })
+    await editOrgNode(task.id, { instructions: 'Ship weekly.' }, AGENT)
     await shiftTold(sid, USER_WORDS_GAP_MS + 60_000)
     expect(await line(sid, 'Minutes later')).toBe('Minutes later')
     await shiftTold(sid, NOTICE_GAP_MS)
     expect(await line(sid, 'Hours later')).toContain('Ship weekly.')
   })
 
-  it('takes along what was waiting for the long gap', async () => {
+  it('a role\'s instructions the user wrote, or asked an agent to write, go minutes after the last notice', async () => {
+    for (const [edit, writer] of [[{}, undefined], [{ overrideUser: true }, AGENT]] as const) {
+      const { sid, task } = await seedTold('Water the ferns.')
+      await editOrgNode(task.id, { instructions: 'Water the ferns.\nShip weekly.', ...edit }, writer)
+      expect(await line(sid, 'Right after')).toBe('Right after')
+      await shiftTold(sid, USER_WORDS_GAP_MS + 60_000)
+      expect(await line(sid, 'Minutes later')).toContain('Ship weekly.')
+    }
+  })
+
+  it('the user\'s first own instructions go at once: Walnut\'s default leaves with its rule on what needs their yes', async () => {
     const { sid, task } = await seedTold()
     await editOrgNode(task.id, { instructions: 'Ship weekly.' })
+    expect(await line(sid, 'Right after')).toContain('Ship weekly.')
+  })
+
+  it('takes along what was waiting for the long gap', async () => {
+    const { sid, task } = await seedTold()
+    await editOrgNode(task.id, { instructions: 'Ship weekly.' }, AGENT)
     await writeUser(doc(`## Standing rules\n\n${NEW_RULE}`, KEPT))
     await shiftTold(sid, USER_WORDS_GAP_MS + 60_000)
     const out = await line(sid, 'Minutes later')
@@ -122,7 +141,13 @@ describe('every kind of versioned block says whether it holds the user\'s own wo
   it('the short gap for a notice that changes one of them, the long one otherwise', () => {
     expect(noticeGapFor(['user-profile'])).toBe(USER_WORDS_GAP_MS)
     expect(noticeGapFor(['task-threads', 'reply-language'])).toBe(USER_WORDS_GAP_MS)
+    // Walnut's default of a role (no words of its own), an agent's, the user's, and his on an agent's hand.
     expect(noticeGapFor(['core-instructions#0'])).toBe(NOTICE_GAP_MS)
+    expect(noticeGapFor(['core-instructions'], { by: 'task:abc' })).toBe(NOTICE_GAP_MS)
+    expect(noticeGapFor(['core-instructions'], { by: 'human' })).toBe(USER_WORDS_GAP_MS)
+    expect(noticeGapFor(['core-instructions'], { by: 'agent', for_user: true })).toBe(USER_WORDS_GAP_MS)
+    // The user's role instructions do not hurry a change of Walnut's own.
+    expect(noticeGapFor(['task-threads'], { by: 'human' })).toBe(NOTICE_GAP_MS)
     expect(noticeGapFor([])).toBe(NOTICE_GAP_MS)
   })
 })

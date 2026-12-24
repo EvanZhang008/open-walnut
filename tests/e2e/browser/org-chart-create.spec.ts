@@ -188,7 +188,7 @@ test('a VP card edits its name and instructions; a project dragged onto a new VP
   await form.getByTestId('org-node-name').fill(`${VP} team`)
   await form.getByTestId('org-node-instructions').fill('Own the launch plan.\nShip on Fridays only.')
   await form.getByTestId('org-node-save').click()
-  await expect(page.getByTestId('org-chart-done')).toHaveText(`Saved. The ${VP} team VP reads the new instructions with its next message.`)
+  await expect(page.getByTestId('org-chart-done')).toHaveText(`Saved. The ${VP} team VP reads the new instructions within minutes.`)
   await expect(vp(page, VP)).toContainText(`${VP} team`)
   // The name is the user's own field; the title stays its session's.
   const lead = await leadOf(request, VP)

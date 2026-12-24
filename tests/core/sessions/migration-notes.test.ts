@@ -162,7 +162,7 @@ describe('migration notes ride the instruction notice', () => {
     expect(notice).toBeTruthy();
     const due = dueChanges(parseInstructions(await promptOf(task.id), true), parseInstructions(held), new Set(), {})!;
     const intro = 'Walnut changed your default instructions after this session started. Below is each rule that changed, '
-      + 'in its current wording or as its changed parts (old → new); where your system prompt or an earlier summary says '
+      + 'as it reads now; where your system prompt or an earlier summary says '
       + 'otherwise, these win. Follow them from now on. This notice itself starts no work.\n\n';
     const before = buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut', outcome: 'task-routing-policy', note: 'current default instructions, not a work request' }, body: intro + renderDue(due) });
     expect(notice).toBe(before);

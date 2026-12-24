@@ -30,6 +30,7 @@ import { isAcpEngine, resolveEngine } from '../agents/engine-registry.js';
 import { hasSpawnPrompt } from '../session-prompts.js';
 import { WALNUT_PROMPT_MARK, defaultInstructions } from './session-context.js';
 import { LEGACY_TAGS_AFTER_REFRESH, dueChanges, parseInstructions, renderDue } from './instruction-diff.js';
+import { savedWordingFor } from './current-instructions.js';
 import { currentUserProfile } from './user-profile-context.js';
 import { isFollower } from '../server-role.js';
 import { isOrgNode } from '../org/org-enabled.js';
@@ -64,7 +65,7 @@ export function promptDebtBytes(record: Pick<SessionRecord, 'appliedAppendSystem
   if (!prompt?.includes(WALNUT_PROMPT_MARK)) return 0;
   // USER.md lines past its budget are still in force: not a difference (as instruction-notice.ts dueFor).
   const cut = currentUserProfile().cut;
-  const due = dueChanges(parseInstructions(defaultInstructions(task), true), parseInstructions(prompt), new Set(), {}, cut?.length ? { 'user-profile': new Set(cut) } : {});
+  const due = dueChanges(parseInstructions(defaultInstructions(task), true), parseInstructions(prompt), new Set(), {}, cut?.length ? { 'user-profile': new Set(cut) } : {}, [], savedWordingFor(task));
   return due ? Buffer.byteLength(renderDue(due), 'utf8') : 0;
 }
 

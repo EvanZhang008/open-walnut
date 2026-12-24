@@ -342,7 +342,7 @@ test('Main\'s ⋮ opens its memory and instructions: the words save for its next
     await expect(box).toHaveValue(words)
     await expect(walnut.getByTestId('am-edit-memory')).toBeDisabled()
     await panel.getByTestId('am-save').click()
-    await expect(panel.getByTestId('am-note')).toHaveText('Saved. It reads them with its next message.')
+    await expect(panel.getByTestId('am-note')).toHaveText('Saved. It reads them within minutes.')
     await expect(panel.getByTestId('am-save')).toBeDisabled()
     const stored = (await (await request.get(`/api/tasks/${main!.id}`)).json()).task as { org_instructions?: { text: string } }
     expect(stored.org_instructions?.text).toBe(words)
@@ -358,7 +358,7 @@ test('Main\'s ⋮ opens its memory and instructions: the words save for its next
     await expect(source).toHaveText('Walnut\'s default')
     await expect(restore).toHaveCount(0)
     await panel.getByTestId('am-save').click()
-    await expect(panel.getByTestId('am-note')).toHaveText('Saved. It reads them with its next message.')
+    await expect(panel.getByTestId('am-note')).toHaveText('Saved. It reads them within minutes.')
     expect((await taskOf(request, main!.id))?.org_instructions?.text).toBe('')
   }
   await panel.getByRole('button', { name: 'Close', exact: true }).first().click()
@@ -492,12 +492,12 @@ test('the org chart\'s CEO form opens on Walnut\'s default core instructions; Re
   await form.getByTestId('org-node-save').click()
   await expect(form).toHaveCount(0)
   expect((await taskOf(request, main!.id))?.org_instructions).toEqual(at)
-  // The user's own words save, and the CEO reads them with its next message.
+  // The user's own words save, and the CEO reads them within minutes.
   form = await openForm()
   const words = `Keep the weekly plan short. ${STAMP}`
   await form.getByTestId('org-node-instructions').fill(words)
   await form.getByTestId('org-node-save').click()
-  await expect(page.getByTestId('org-chart-done')).toHaveText('Saved. The CEO reads the new instructions with its next message.')
+  await expect(page.getByTestId('org-chart-done')).toHaveText('Saved. The CEO reads the new instructions within minutes.')
   expect((await taskOf(request, main!.id))?.org_instructions?.text).toBe(words)
   expect((await request.put(`/api/v1/org/nodes/${main!.id}`, { data: { instructions: null } })).ok()).toBe(true)
 })

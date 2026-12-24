@@ -5,7 +5,7 @@
  *
  * The server owns the rules (src/core/org/org-node-edit.ts): a new project has its own VP, a new
  * VP has no project until one is dragged under it, and the instructions ride the node's session
- * prompt, so a running session is told an edit with its next message (the instruction notice).
+ * prompt, so a running session is told an edit within minutes (the instruction notice).
  * Its own words are shown when the server refuses, and nothing typed is lost: the form is a draft
  * (hooks/useDraft.ts) until it is saved or cancelled.
  *
@@ -97,7 +97,7 @@ export function OrgNodeEditor({ mode, onClose, onBusy, onDone }: Props) {
         log.info('org-chart', 'org node edited', { taskId: t.id, role: t.org_role, renamed, instructions: changed ? words.length : undefined });
         const who = isCeo ? 'The CEO' : theVp(t.org_name ?? t.project).replace(/^the /, 'The ');
         form.clear(formKey);
-        onDone(changed ? `Saved. ${who} reads the new instructions with its next message.` : `Saved. It is ${theVp(t.org_name ?? t.project)} now.`);
+        onDone(changed ? `Saved. ${who} reads the new instructions within minutes.` : `Saved. It is ${theVp(t.org_name ?? t.project)} now.`);
       } else {
         const t = await createOrgNode(mode.kind === 'new-vp' ? 'vp' : 'project', {
           name: name.trim(),

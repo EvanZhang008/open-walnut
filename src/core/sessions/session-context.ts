@@ -872,7 +872,7 @@ export async function composeSessionContext(
  */
 export type InstructionTask = {
   id?: string; org_role?: string; project?: string; org_leads?: readonly string[]; walnut_agent?: boolean;
-  org_instructions?: { text: string; at?: string; by?: string; by_name?: string; for_user?: boolean }; org_vp_only?: boolean; org_name?: string;
+  org_instructions?: { text: string; at?: string; by?: string; by_name?: string; for_user?: boolean; wording?: string[] }; org_vp_only?: boolean; org_name?: string;
   threads_on?: boolean; threads_only?: boolean; pure_leader?: boolean; director?: 'yes' | 'no';
 }
 /** Every field of InstructionTask (a test keeps the list whole): what a memo of a prompt checks has not been edited in place (current-instructions.ts). */

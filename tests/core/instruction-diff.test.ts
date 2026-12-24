@@ -200,13 +200,13 @@ describe('review cases (2026-10-30)', () => {
 
   it('a long rule reworded at its end is told once, as its new wording, never also as removed (2026-11-11)', async () => {
     const task: InstructionTask = { id: 'w', project: 'marina' }
-    const long = `Always ${'keep the release notes short and plain, '.repeat(5)}and send them on Friday.`
+    const long = `Always ${'keep the release notes short and plain, '.repeat(5)}and send them. Post them to the whole team on Friday.`
     await writeUser(USER([long, 'Another rule.', ...FILLER]))
     const before = defaultInstructions(task)
     await writeUser(USER([long.replace('Friday', 'Monday'), 'Another rule.', ...FILLER]))
     const text = renderDue(dueChanges(parseInstructions(defaultInstructions(task)), parseInstructions(before), new Set(), {})!)
-    // Told as the clause that changed, old → new (2026-12-11), never the line again.
-    expect(text).toMatch(/Reworded:\n## Standing rules\nIn your line that starts "- Always keep[^\n]+\n"and send them on Friday\." → "and send them on Monday\."/)
+    expect(text).toMatch(/Reworded:\n## Standing rules\nIn your line that starts "- Always keep[^\n]+each sentence below replaces its older wording:\n"Post them to the whole team on Monday\."(?:\n\n|$)/)
+    expect(text).not.toContain('Friday')
     expect(text).not.toContain('A reworded line takes the place of your line in the same part')
     expect(text).not.toContain('Removed, no longer in force')
     expect(text).not.toContain(long.replace('Friday', 'Monday'))

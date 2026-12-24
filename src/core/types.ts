@@ -424,7 +424,7 @@ export interface SessionInstructionsNoted {
   onLaunch?: true;
   /** The version of each versioned block (the user's profile, core instructions) the session holds, by block id (instruction-diff.ts). */
   blocks?: Record<string, { version: string; words: string[]; form?: string; gone?: true; at?: string; restoredAt?: string }>;
-  /** When the last notice reached it: the next waits for NOTICE_GAP_MS (USER_WORDS_GAP_MS for the user's own words, instruction-held.ts noticeGapFor), so changes close together go out as one. */
+  /** When the last notice reached it: the next waits for NOTICE_GAP_MS (USER_WORDS_GAP_MS for the user's own words, instruction-held.ts noticeGapFor; none for at-once-rules.ts), so changes close together go out as one. */
   toldAt?: string;
   /** The plain lines it was told, in full words, newest first (up to 30K characters): the base when one of them is reworded again (instruction-diff.ts). */
   texts?: string[];
@@ -1180,11 +1180,12 @@ export interface Task {
   /** Main or a lead only: its standing instructions as written on the Org page or through the org
    *  ops (src/core/org/org-node-edit.ts), by the user or an agent (`by`: 'human' | 'agent' |
    *  `task:<id>`, with `by_name` as the user reads it; no `by` = the user; `for_user`: an agent wrote
-   *  them at the user's request, so they count as the user's). Its session prompt
+   *  them at the user's request, so they count as the user's; `wording`: marks of edits that only
+   *  reworded them, src/core/sessions/saved-wording.ts). Its session prompt
    *  carries them after its role line (session-context.ts), and a running session hears an edit
    *  through the instruction notice. `text` '' = cleared. Payload blob, local-only, never pushed to
    *  sync backends; an older Walnut ignores it and its extra fields. */
-  org_instructions?: { text: string; at: string; by?: 'human' | 'agent' | `task:${string}`; by_name?: string; for_user?: boolean };
+  org_instructions?: { text: string; at: string; by?: 'human' | 'agent' | `task:${string}`; by_name?: string; for_user?: boolean; wording?: string[] };
   /** A lead the user made as a VP to put projects under (the org chart's "New VP"): its own
    *  project is only its home, so the chart lists that project only while it has open work.
    *  Payload blob, local-only; an older Walnut ignores it. */

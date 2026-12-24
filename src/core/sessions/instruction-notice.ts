@@ -8,7 +8,8 @@
  * the old ways back after every compaction. Such a session gets what it lacks of
  * its current default instructions (session-context.ts defaultInstructions; the
  * comparison is instruction-diff.ts: the plain lines its prompt lacks, and for a
- * versioned block such as the user's profile only the lines that changed) as a
+ * versioned block such as the user's profile only the lines that changed; a line
+ * whose author marked it as only reworded is left out, instruction-changes.ts) as a
  * leading notice on the first stdin line frozen after this (session-message-queue.ts
  * markProcessing / markNextProcessing): the frozen bytes are what reaches the CLI,
  * and a retry keeps them. Nothing when nothing changed.
@@ -31,12 +32,13 @@ import { isAcpEngine, resolveEngine } from '../agents/engine-registry.js';
 import { INSTRUCTION_TASK_FIELDS, WALNUT_PROMPT_MARK, type InstructionTask } from './session-context.js';
 import { currentUserProfile } from './user-profile-context.js';
 import { promptInputsKey, refreshPromptInputs } from './prompt-inputs.js';
-import { currentInstructionsOf, sameStamp, stampOf, type Stamp } from './current-instructions.js';
+import { currentInstructionsOf, sameStamp, savedWordingFor, stampOf, type Stamp } from './current-instructions.js';
 import { hash, parseInstructions, renderDue, sameRule, viewsAfter, type Due } from './instruction-diff.js';
 import {
   NOTICE_OPENING, bumpNoticeTold, clearNoticeDelivering, noticeDelivering, noticeInFlight, noticeSpan,
   noticeToldGeneration,
 } from './instruction-notice-flight.js';
+import { toldAtOnce } from './at-once-rules.js';
 import { log } from '../../logging/index.js';
 import { migrationNotesDue, migrationNotesText } from './migration-notes.js';
 import { restatementKey, splitAtLines } from './instruction-hook-parts.js';
@@ -83,7 +85,7 @@ function planFor(record: NoticeRecord, task: InstructionTask, ignoreTold: boolea
   const parsedPrompt = parseInstructions(prompt);
   // Lines of USER.md past its budget are still the user's rules: never told as removed.
   const cut = currentUserProfile().cut;
-  const { views, texts, found } = heldAndDue(record, current, parsedPrompt, ignoreTold, cut);
+  const { views, texts, found } = heldAndDue(record, current, parsedPrompt, ignoreTold, cut, savedWordingFor(task));
   // A block whose source this server has not read (or does not hold) is unknown here, not gone
   // (block-sources.ts): a session is never told the user's profile or its Threads rules stopped applying.
   const due = found && found.gone.some((g) => !goneKnownHere(g.id)) ? { ...found, gone: found.gone.filter((g) => goneKnownHere(g.id)) } : found;
@@ -97,11 +99,13 @@ function planFor(record: NoticeRecord, task: InstructionTask, ignoreTold: boolea
   // The user's own Threads switch (Off, On, Threads only: the task-threads block told whole in its
   // new form) is told at once too: in Threads only he reads only the cards, never a long chat reply.
   const switched = due.blocks.some((c) => c.whole && c.block.id.split('#')[0] === 'task-threads');
+  // What a session may do without the user's yes waits for nothing, and takes along all that was waiting (at-once-rules.ts).
+  const safety = toldAtOnce(due);
   // The user's own words wait a short gap only (instruction-held.ts USER_WORDS_GAP_MS).
-  const gapMs = noticeGapFor(changedIds(due));
+  const gapMs = noticeGapFor(changedIds(due), task.org_instructions);
   // What a change of the Threads rules means for its existing threads, once per prompt and boundary (migration-notes.ts).
   const notes = migrationNotesDue(prompt, due, () => (ignoreTold ? undefined : heldNoted(record)?.notes));
-  return { found: { due, views, texts, ...(notes.length ? { notes } : {}) }, lastAt, skipsGap: restores || switched, gapMs };
+  return { found: { due, views, texts, ...(notes.length ? { notes } : {}) }, lastAt, skipsGap: restores || switched || safety, gapMs };
 }
 
 /** The plan's notice if the gap since the last one is over at `now` (or `ignoreTold`: the caller restates it whatever was said before). */
@@ -154,8 +158,8 @@ function textsAfterOf(texts: readonly string[], due: Due): { texts: string[]; dr
 function noticeIntro(part?: { i: number; n: number }): string {
   const lead = part
     ? `Walnut restates your default instructions that changed after this session started, part ${part.i} of ${part.n}: your `
-      + 'context was just compacted, so earlier notices of them may be gone. Below is each rule that changed, in its current wording or as its changed parts (old → new)'
-    : 'Walnut changed your default instructions after this session started. Below is each rule that changed, in its current wording or as its changed parts (old → new)';
+      + 'context was just compacted, so earlier notices of them may be gone. Below is each rule that changed, as it reads now'
+    : 'Walnut changed your default instructions after this session started. Below is each rule that changed, as it reads now';
   return `${lead}; where your system prompt or an earlier summary says otherwise, these win. Follow them from now on. `
     + 'This notice itself starts no work.\n\n';
 }

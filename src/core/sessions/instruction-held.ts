@@ -7,6 +7,8 @@ import { dueChanges, hash, lineHashesOf, mergeBlockViews, answeredGone, type Blo
 import { HOOK_BOUNDARY_MS, heldStatement, hookStatementVoid } from './hook-statement.js';
 import { isHostReplicaProgram, leaderAnswers } from '../server-role.js';
 import { instructionsToldCopies } from './told-copies.js';
+import { orgInstructionsAuthor } from '../org/instructions-author.js';
+import type { WordingMark } from './instruction-changes.js';
 import type { SessionInstructionsNoted, SessionRecord } from '../types.js';
 
 export type NoticeRecord = Pick<SessionRecord, 'appliedAppendSystemPrompt' | 'engine' | 'lastCompactUuid' | 'lastCompactAt' | 'taskRoutingNoted'>
@@ -16,26 +18,25 @@ export type NoticeRecord = Pick<SessionRecord, 'appliedAppendSystemPrompt' | 'en
 export type Noted = Omit<SessionInstructionsNoted, 'prior'>;
 
 /**
- * Changes close together go out as one notice: once a session was told on its
- * current prompt and boundary, the next notice waits this long after that one,
- * whatever changed (2026-11-03: Main and two leads got 4 to 5 notices in 12 hours,
- * each riding its own message; 2026-11-20: with the user's profile, the Threads
- * rules and a role's instructions let through at once, sessions got a second one
- * 0.4 to 2.7 hours after the first, 65 in a night). A compaction starts a new
- * boundary, so what it dropped is told at once.
+ * At most one notice a day of Walnut's own changes: once a session was told on its current prompt and
+ * boundary, the next notice waits this long after that one and carries everything that changed since
+ * (2026-11-20: with the user's profile, the Threads rules and a role's instructions let through at once,
+ * sessions got a second one 0.4 to 2.7 hours after the first, 65 in a night; 2026-12-24: at 3 hours, 97
+ * sessions still got 156 in 12). What a session may do without the user's yes never waits
+ * (at-once-rules.ts), nor does what a compaction dropped: it starts a new boundary.
  */
-export const NOTICE_GAP_MS = 3 * 60 * 60_000;
+export const NOTICE_GAP_MS = 24 * 60 * 60_000;
 
 /**
  * The user's own words (his profile, his Reply language, his language for other people) wait only
  * this long after the last notice: a rule he just gave holds in every running session within
- * minutes, not hours (2026-12-10: a standing rule saved at 22:21 was due at a lead at 00:21, and at a
+ * minutes, not a day (2026-12-10: a standing rule saved at 22:21 was due at a lead at 00:21, and at a
  * worker that another notice reached 38 s after the save, at 01:21). Saves of these are few (0 to 2
  * USER.md saves a day by every writer, agents included, in the server's log of 12-07 to 12-10), and a
- * burst of them still goes as one notice. Walnut's own wording (a role's instructions, the Threads
- * rules, the charter) keeps NOTICE_GAP_MS; a deploy that rewords one of these blocks' own templates
- * is told on the short gap once. Chosen by kind, not by author: a rule the user writes into a role's
- * instructions himself still waits the long gap.
+ * burst of them still goes as one notice. Walnut's own wording (the Threads rules, the charter, a role's
+ * default) and what an agent writes for a role keep NOTICE_GAP_MS; a deploy that rewords one of these
+ * blocks' own templates is told on the short gap once. A role's instructions go by their author: the
+ * user's own words there (org/instructions-author.ts `usersWords`) wait the short gap too.
  */
 export const USER_WORDS_GAP_MS = 10 * 60_000;
 
@@ -49,15 +50,17 @@ export const BLOCK_HOLDS_USER_WORDS: Record<string, boolean> = {
   'outward-language': true,
   // His switch is told at once already (instruction-notice.ts planFor); its wording is Walnut's.
   'task-threads': false,
-  // A role's instructions are written by Main or a lead as often as by him.
+  // A role's instructions are written by Main or a lead as often as by him: noticeGapFor asks who wrote them.
   'core-instructions': false,
   // His Pure leader switch for a task: on or off is his word (its flip is not told at once otherwise).
   'pure-leader': true,
 };
 
-/** The gap a notice of `ids` (the blocks it changes or tells gone) waits after the last one. */
-export function noticeGapFor(ids: readonly string[]): number {
-  return ids.some((id) => BLOCK_HOLDS_USER_WORDS[id.split('#')[0]] === true) ? USER_WORDS_GAP_MS : NOTICE_GAP_MS;
+/** The gap a notice of `ids` (the blocks it changes or tells gone) waits after the last one. `role`: the role's own instructions, none when it follows Walnut's default. */
+export function noticeGapFor(ids: readonly string[], role?: Parameters<typeof orgInstructionsAuthor>[0]): number {
+  const usersRole = !!role && orgInstructionsAuthor(role).usersWords;
+  return ids.map((id) => id.split('#')[0]!).some((kind) => BLOCK_HOLDS_USER_WORDS[kind] === true || (kind === 'core-instructions' && usersRole))
+    ? USER_WORDS_GAP_MS : NOTICE_GAP_MS;
 }
 
 /** Same prompt and same compaction boundary as when the lines were told; never a fork's hook statement (hook-statement.ts). */
@@ -129,7 +132,7 @@ export type Found = { due: Due; views: Record<string, BlockView>; texts: string[
 type HeldAndDue = { views: Record<string, BlockView>; texts: string[]; found: Due | null };
 /**
  * heldBeyondPrompt and dueChanges for one prompt, one set of current instructions and one record
- * of what the session was told, worked out once. Both are pure in those inputs, and the host slice
+ * of what the session was told, worked out once (`saved`: the marks kept with the user's own text). Both are pure in those inputs, and the host slice
  * asks for every active session at every push (2026-11-24: the diff was a fifth of the server's
  * CPU in a memory burst after a restart). Keyed by the parsed texts (parseInstructions hands back
  * the same object per text) and the record fields heldNoted reads.
@@ -149,8 +152,8 @@ export const HELD_FIELDS = ['taskRoutingNoted', 'taskRoutingNotedByLeader', 'jud
 /** Every field of a record the notice reads (what a memo of a plan checks has not been edited in place, current-instructions.ts stampOf). */
 export const NOTICE_RECORD_FIELDS = ['appliedAppendSystemPrompt', 'engine', 'judge', 'taskRoutingNoted', 'taskRoutingNotedByLeader', 'lastCompactUuid', 'lastCompactAt', 'toldOnHash'] as const satisfies readonly (keyof NoticeRecord)[];
 
-export function heldAndDue(record: NoticeRecord, current: Parsed, prompt: Parsed, ignoreTold: boolean | undefined, cut: readonly string[] | undefined): HeldAndDue {
-  const key = JSON.stringify([...HELD_FIELDS.map((f) => record[f] ?? null), !!ignoreTold, cut ?? null]);
+export function heldAndDue(record: NoticeRecord, current: Parsed, prompt: Parsed, ignoreTold: boolean | undefined, cut: readonly string[] | undefined, saved: readonly WordingMark[] = []): HeldAndDue {
+  const key = JSON.stringify([...HELD_FIELDS.map((f) => record[f] ?? null), !!ignoreTold, cut ?? null, saved]);
   let byPrompt = dueMemo.get(current);
   if (!byPrompt) dueMemo.set(current, byPrompt = new WeakMap());
   let byKey = byPrompt.get(prompt);
@@ -159,7 +162,7 @@ export function heldAndDue(record: NoticeRecord, current: Parsed, prompt: Parsed
   if (hit) return hit;
   dueComputed += 1;
   const { told, views, texts } = heldBeyondPrompt(record, current, prompt, ignoreTold);
-  const found = dueChanges(current, prompt, told, views, cut?.length ? { 'user-profile': new Set(cut) } : {}, texts);
+  const found = dueChanges(current, prompt, told, views, cut?.length ? { 'user-profile': new Set(cut) } : {}, texts, saved);
   const out = { views, texts, found };
   if (byKey.size >= DUE_MEMO_PER_PAIR) byKey.delete(byKey.keys().next().value!);
   byKey.set(key, out);

@@ -244,7 +244,7 @@ defineOp({
     + 'Name the node by `task_id` (the CEO\'s or a VP\'s task), or by `project` for that project\'s VP (made first '
     + 'when the project has none). `instructions` replace the earlier ones whole; "" clears them. Walnut\'s default '
     + 'for the role always comes first and your words are added after it, below it: write only what to add. The node\'s '
-    + 'session reads them with its next message, and the Org page shows who wrote them and when. With '
+    + 'session hears what changed in them with a message (the user\'s own words within minutes, an agent\'s within a day), and the Org page shows who wrote them and when. With '
     + '`override_user: true`, passed only when the user asked for the change, your words count as the user\'s: they '
     + 'replace Walnut\'s default, and they may replace or clear words the user wrote (else 409 user_wrote).',
   input: {
@@ -253,17 +253,18 @@ defineOp({
     name: z.string().optional().describe('A VP\'s new name; its project\'s name or "" gives it back'),
     instructions: z.string().optional().describe('The new standing instructions, whole; "" clears them (at most 4000 characters, Walnut\'s default included for an agent\'s own lines)'),
     override_user: z.boolean().optional().describe('The user asked for this change: your words count as the user\'s (they replace Walnut\'s default), and may replace or clear words the user wrote'),
+    wording_only: z.boolean().optional().describe('The edit changes no rule, only its words: its running session is not told the reworded lines (the answer lists them); a line added or removed is told all the same'),
   },
-  handler: async ({ task_id, project, name, instructions, override_user }, call) => {
+  handler: async ({ task_id, project, name, instructions, override_user, wording_only }, call) => {
     if (!task_id === !project) throw badInput('Name the node by task_id or by project, one of them.');
     const edit = {
       ...(name !== undefined ? { name } : {}), ...(instructions !== undefined ? { instructions } : {}),
-      ...(override_user ? { override_user: true } : {}),
+      ...(override_user ? { override_user: true } : {}), ...(wording_only ? { wording_only: true } : {}),
     };
     const path = task_id ? `/org/nodes/${encodeURIComponent(String(task_id))}` : `/org/projects/${encodeURIComponent(String(project))}/vp`;
-    const body = await call('PUT', path, edit) as { task?: { id?: string; title?: string; org_name?: string } };
+    const body = await call('PUT', path, edit) as { task?: { id?: string; title?: string; org_name?: string }; note?: string };
     const who = body?.task?.org_name ? `the ${body.task.org_name} VP` : body?.task?.title ?? 'the node';
-    return withOutcome(body ?? {}, `Saved for ${who}.`, 'Its session reads new instructions with its next message.');
+    return withOutcome(body ?? {}, `Saved for ${who}.${body?.note ? ` ${body.note}` : ''}`, 'Its session reads what changed with a coming message.');
   },
   answer: { kind: 'receipt', shape: ({ result }) => taskReceipt(result) },
   routes: [{ method: 'PUT', path: '/org/nodes/:id' }, { method: 'PUT', path: '/org/projects/:project/vp' }],

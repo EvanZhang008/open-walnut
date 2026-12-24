@@ -433,7 +433,7 @@ defineOp({
     'changed (`changed`, `size`): a save is done only when that answer says so. Every session reads only ' +
     'the first 4000 characters of USER.md: a save past that is kept, and answers with a `warning` naming ' +
     'what is left out; trim it then. A save that rewords two or more lines says so (`note`): each reworded line reaches ' +
-    'every live session again, so make room by deleting an obsolete line rather than shortening many.',
+    'every live session again, so pass `wording_only` when no rule changed, and make room by deleting an obsolete line rather than shortening many.',
   input: {
     // Never by file name: a whole-file write to the wrong MEMORY.md would replace the user's (memory-doc-name.ts).
     doc: z.enum(['global', 'user']).describe('Which memory document'),
@@ -441,6 +441,8 @@ defineOp({
     edits: z.array(z.object({ old: z.string().min(1), new: z.string() })).min(1).max(40).optional()
       .describe('Exact-string edits on the stored document, applied in order'),
     expectedHash: z.string().optional().describe('memory.contentHash from memory_read: the save is refused if the file changed'),
+    wording_only: z.boolean().optional()
+      .describe('USER.md: the save changes no rule, only its words. Running sessions are not told its reworded lines (the answer lists them); a line added or removed is told all the same'),
   },
   handler: async (args, call) => {
     const doc = args.doc === 'global' ? 'global' : 'user'
@@ -458,6 +460,7 @@ defineOp({
       ...(args.content !== undefined ? { content: args.content } : {}),
       ...(args.edits !== undefined ? { edits: args.edits } : {}),
       ...(expectedHash ? { expectedHash } : {}),
+      ...(args.wording_only === true ? { wording_only: true } : {}),
     })
     return memoryWriteResult(body, args)
   },

@@ -1,33 +1,38 @@
 /**
- * A reworded rule line told as the parts that changed in it, each as `"old" → "new"` (pure).
+ * A changed rule line told as the sentences that now hold in it (pure).
  *
  * Every line of the default instructions a session holds (a charter rule, a line of the user's
- * profile, the Threads rules, a lead's instructions) is told this way when it is reworded, whatever
- * its length, whenever that is shorter than the line: only the clauses around the words that
- * changed, never the line again. 2026-12-11: the Threads rules, one 2 KB line, and the user's profile
- * went under "Reworded" whole or sentence by sentence (its old sentence printed in full beside the
- * new one), 38 notices and about 187 K characters in twelve hours; most changed one clause.
+ * profile, the Threads rules, a lead's instructions) is told this way when a sentence of it changed,
+ * whenever that is shorter than the line: `In your line that starts "...", each sentence below replaces
+ * its older wording:` or `..., this was added:`, each new sentence whole, and its author's reason under
+ * it (instruction-changes.ts). The two leads differ, so the session knows whether an older sentence still
+ * holds beside the new one. The wording it replaces is never told: until 2026-12-24 every change went as
+ * `"old" -> "new"` clauses, which cost both and, read alone, said neither (12 hours: 156 notices, about
+ * 480,000 characters). The one old text told is the start of a sentence that is gone with nothing close
+ * to it in its place: unsaid, it would stay in force.
  *
- * How: a word diff (Myers) between the two wordings; each run of changed words is widened to the
- * clause it sits in (from the last `.;:!?,` before it to the next), so the old part reads as a piece
- * of the line the session holds and can be found there; a part whose old words occur twice in the
- * line is widened by a clause until it is unique.
+ * How: both wordings as sentences, compared by what they ask (instruction-wording.ts), so a sentence
+ * only reworded is no change; each run of changed sentences pairs what it lost with what it gained.
  */
+import { overlap, tokens } from './line-words.js';
+import type { Wording } from './instruction-wording.js';
 
 /** A shorter line is told whole: naming where a change sits would cost about as much. */
 export const EDIT_MIN_CHARS = 160;
-/** An old part longer than this is named by its start and its end. */
-const OLD_NAME_MAX = 100;
 /** A line's start, as the edit names it ("In your line that starts ..."). */
 const START_CHARS = 64;
-/** Past this many changed words the line is rewritten, not edited: told whole. */
-const MAX_EDIT_DISTANCE = 600;
+/** A sentence that is gone is named by its start. */
+const GONE_NAME_CHARS = 80;
+/**
+ * A new sentence takes the place of an older one when they share at least this much of their content
+ * words (as instruction-diff.ts REWORD_MIN_OVERLAP for lines). Below it the older one is named as gone:
+ * said once too often is fine, and a sentence never named stays in force ("Ask the user before a deploy
+ * to prod." beside "Deploy to prod when the tests pass.").
+ */
+const REPLACED_MIN_OVERLAP = 0.65;
 
-const TOKEN_RE = /\s+|\p{Script=Han}|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu;
-/** Words, spaces and single marks, so the parts join back to the very text. */
-const tokensOf = (s: string): string[] => s.match(TOKEN_RE) ?? [];
-const DELIM = /^[.;:!?,\u3002\uff1b\uff1a\uff0c\uff01\uff1f]$/;
-const SPACE = /^\s+$/;
+/** A line's indent and list mark: no part of what its first sentence says. */
+export const LIST_MARK_RE = /^\s*(?:[-*]\s+)?/;
 
 /** A sentence ends at . ! ? (or their Chinese forms) before a space and what starts the next one. */
 const SENTENCE_END = /(?<=[.!?\u3002\uff01\uff1f])\s+(?=[\p{Lu}\p{N}"'(\[<*`]|\p{Script=Han})/u;
@@ -36,8 +41,8 @@ export const sentencesOf = (line: string): string[] => line.split(SENTENCE_END).
 /** A run of changed tokens: `a0..a1` of the old line in place of `b0..b1` of the new one (half-open). */
 interface Hunk { a0: number; a1: number; b0: number; b1: number }
 
-/** The changed runs between two token lists, or null when they differ in more than `maxD` tokens. */
-function diffTokens(a: string[], b: string[], maxD: number): Hunk[] | null {
+/** The changed runs between two token lists. */
+function diffTokens(a: string[], b: string[]): Hunk[] {
   let p = 0;
   while (p < a.length && p < b.length && a[p] === b[p]) p++;
   let s = 0;
@@ -48,7 +53,7 @@ function diffTokens(a: string[], b: string[], maxD: number): Hunk[] | null {
   const m = B.length;
   if (!n && !m) return [];
   if (!n || !m) return [{ a0: p, a1: p + n, b0: p, b1: p + m }];
-  const max = Math.min(n + m, maxD);
+  const max = n + m;
   const off = max + 1;
   const v = new Int32Array(2 * max + 3);
   const trace: Int32Array[] = [];
@@ -63,7 +68,6 @@ function diffTokens(a: string[], b: string[], maxD: number): Hunk[] | null {
       if (x >= n && y >= m) { found = d; break; }
     }
   }
-  if (found < 0) return null;
   const del = new Uint8Array(n);
   const ins = new Uint8Array(m);
   let x = n;
@@ -94,171 +98,128 @@ function diffTokens(a: string[], b: string[], maxD: number): Hunk[] | null {
   return out;
 }
 
-/** Words kept between two changes that are fewer than this join them: a stray shared "the" is no anchor. */
-const MIN_KEPT_WORDS = 3;
-const WORD = /[\p{L}\p{N}]/u;
-/** Changed runs with only a word or two kept between them, as one run. */
-function joinNear(a: string[], hunks: Hunk[]): Hunk[] {
-  const out: Hunk[] = [];
-  for (const h of hunks) {
-    const prev = out[out.length - 1];
-    if (prev && a.slice(prev.a1, h.a0).filter((t) => WORD.test(t)).length < MIN_KEPT_WORDS) out[out.length - 1] = { ...prev, a1: h.a1, b1: h.b1 };
-    else out.push(h);
-  }
-  return out;
+/**
+ * What changed in a line: the sentences that now hold (`now`), which of them take the place of an older
+ * wording (`replaces`), the ones gone with nothing in their place (`gone`), the ones that left this line and
+ * stand in another one (`moved`: never told as gone, that would end a rule in force), and every one it
+ * lost (`lost`).
+ */
+export interface SentenceEdit { now: string[]; replaces: string[]; gone: string[]; moved: string[]; lost: string[] }
+
+/** Each run of changed sentences between two wordings: what it lost and what it gained (one side may be empty). */
+export function sentenceHunks(was: string, now: string, wording: Wording): Array<{ lost: string[]; gained: string[] }> {
+  const [a, b] = [sentencesOf(was), sentencesOf(now)];
+  const [ua, ub] = [wording.units(a), wording.units(b)];
+  const hunks = diffTokens(ua.map((u) => u.key), ub.map((u) => u.key));
+  const from = (all: string[], units: typeof ua) => [...new Set(units.flatMap((u) => u.src))].sort((x, y) => x - y).map((i) => all[i]!);
+  return hunks.map((h) => ({ lost: from(a, ua.slice(h.a0, h.a1)), gained: from(b, ub.slice(h.b0, h.b1)) }));
 }
 
-/** Where the clause holding token `i` starts: after a mark and its space, or the line's start. */
-function clauseStart(a: string[], i: number, floor: number): number {
-  let t = Math.min(i, a.length);
-  while (t > floor && !(t >= 2 && SPACE.test(a[t - 1]) && DELIM.test(a[t - 2]))) t--;
-  return Math.max(t, floor);
+/** Which sentences of `gained` take the place of one of `lost`, one each, the closest first, and the ones of `lost` left over. */
+function replacing(lost: string[], gained: string[]): { gone: string[]; replaces: string[] } {
+  const pairs = lost.flatMap((l, i) => gained.map((g, j) => ({ i, j, score: overlap(tokens(l), tokens(g)) })))
+    .filter((p) => p.score >= REPLACED_MIN_OVERLAP).sort((x, y) => y.score - x.score);
+  const taken = new Set<number>();
+  const replaced = new Set<number>();
+  for (const p of pairs) if (!replaced.has(p.i) && !taken.has(p.j)) { replaced.add(p.i); taken.add(p.j); }
+  return { gone: lost.filter((_, i) => !replaced.has(i)), replaces: gained.filter((_, j) => taken.has(j)) };
 }
-/** Where the clause holding the token before `j` ends: right after its mark, or the line's end. */
-function clauseEnd(a: string[], j: number, ceil: number): number {
-  let t = Math.max(j, 0);
-  while (t < ceil && !(t > 0 && DELIM.test(a[t - 1]) && (t === a.length || SPACE.test(a[t])))) t++;
-  return Math.min(t, ceil);
-}
-
-/** Words added on each side, at most, to make a part name one place in its line. */
-const UNIQUE_STEPS = 16;
-/** Words of context kept on each side of a change inside a long clause. */
-const CONTEXT_WORDS = 4;
-/** Back from token `i` past `n` words (not below `floor`), to the start of a word. */
-function wordsBack(a: string[], i: number, n: number, floor: number): number {
-  let t = i;
-  let seen = 0;
-  while (t > floor && seen < n) { t--; if (WORD.test(a[t])) seen++; }
-  return t;
-}
-/** On from token `j` past `n` words (not past `ceil`), to the end of a word and a mark right after it. */
-function wordsOn(a: string[], j: number, n: number, ceil: number): number {
-  let t = j;
-  let seen = 0;
-  while (t < ceil && seen < n) { if (WORD.test(a[t])) seen++; t++; }
-  while (t < ceil && !SPACE.test(a[t]) && !WORD.test(a[t])) t++;
-  return t;
-}
-
-/** A part and the changed run inside it (`c0..c1` of the old line, `d0` of the new one where it starts). */
-type Part = Hunk & { c0: number; c1: number; d0: number; d1: number };
 
 /**
- * The changed runs, each widened to the clause it sits in; runs that meet in a clause are one part.
- * A clause longer than OLD_NAME_MAX is cut down to the change and CONTEXT_WORDS words on each side,
- * so neither side of an edit is longer than it must be.
+ * The change from `was` to `now`, or null when no sentence of it changed what it asks. `inForce`: whether
+ * a sentence stands anywhere in the instructions now.
  */
-function clauseParts(a: string[], b: string[], hunks: Hunk[]): Hunk[] {
-  const out: Part[] = [];
-  let k = 0;
-  while (k < hunks.length) {
-    const h = hunks[k];
-    const floor = out.length ? out[out.length - 1].a1 : 0;
-    const start = clauseStart(a, h.a0, floor);
-    let cur: Part = { a0: start, a1: h.a1, b0: h.b0 - (h.a0 - start), b1: h.b1, c0: h.a0, c1: h.a1, d0: h.b0, d1: h.b1 };
-    k++;
-    for (;;) {
-      const next = hunks[k];
-      const end = clauseEnd(a, cur.a1, next ? next.a0 : a.length);
-      // The clause runs into the next change: one part.
-      if (next && end >= clauseStart(a, next.a0, cur.a1)) { cur = { ...cur, a1: next.a1, b1: next.b1, c1: next.a1, d1: next.b1 }; k++; continue; }
-      cur = { ...cur, b1: cur.b1 + (end - cur.a1), a1: end };
-      break;
-    }
-    out.push(cur);
+export function sentenceEdit(was: string, now: string, wording: Wording, inForce: (sentence: string) => boolean = () => false): SentenceEdit | null {
+  const hunks = sentenceHunks(was, now, wording);
+  if (!hunks.length) return null;
+  // A sentence only moved within the line is told again where it stands, never as gone.
+  const stands = new Set(wording.units(sentencesOf(now)).map((u) => u.key));
+  const isGone = (s: string) => wording.units([s]).some((u) => !stands.has(u.key));
+  const stood = new Set(wording.units(sentencesOf(was)).map((u) => u.key));
+  const kept = (s: string) => wording.units([s]).every((u) => stood.has(u.key));
+  const paired = hunks.map((h) => replacing(h.lost.filter(isGone), h.gained));
+  const replaces = new Set([...paired.flatMap((p) => p.replaces), ...hunks.flatMap((h) => h.gained.filter(kept))]);
+  const holds = [...new Set(hunks.flatMap((h) => h.gained))];
+  const left = paired.flatMap((p) => p.gone);
+  return {
+    now: holds,
+    replaces: holds.filter((s) => replaces.has(s)),
+    gone: left.filter((s) => !inForce(s)),
+    moved: left.filter(inForce),
+    lost: hunks.flatMap((h) => h.lost),
+  };
+}
+
+/**
+ * `now` as a session holds it that was told only its changed sentences: one that only reads otherwise
+ * stays in the words of `was`, since the session was never given the new ones.
+ */
+export function heldAfterEdit(was: string, now: string, wording: Wording): string {
+  const [a, b] = [sentencesOf(was), sentencesOf(now)];
+  const [ua, ub] = [wording.units(a), wording.units(b)];
+  const hunks = diffTokens(ua.map((u) => u.key), ub.map((u) => u.key));
+  const out: string[] = [];
+  const add = (all: string[], units: typeof ua) => out.push(...[...new Set(units.flatMap((u) => u.src))].map((i) => all[i]!.trim()));
+  let i = 0;
+  for (const h of [...hunks, { a0: ua.length, a1: ua.length, b0: ub.length, b1: ub.length }]) {
+    add(a, ua.slice(i, h.a0));
+    add(b, ub.slice(h.b0, h.b1));
+    i = h.a1;
   }
-  const text = a.join('');
-  const len = (p: Hunk) => Math.max(a.slice(p.a0, p.a1).join('').length, b.slice(p.b0, p.b1).join('').length);
-  for (const p of out) {
-    if (len(p) <= OLD_NAME_MAX) continue;
-    const a0 = wordsBack(a, p.c0, CONTEXT_WORDS, p.a0);
-    const a1 = wordsOn(a, p.c1, CONTEXT_WORDS, p.a1);
-    p.b0 = p.d0 - (p.c0 - a0);
-    p.b1 = p.d1 + (a1 - p.c1);
-    p.a0 = a0;
-    p.a1 = a1;
-  }
-  // A part whose old words the line holds twice is widened (by words, or by a clause), so it names one place.
-  const count = (x: string) => { let n = 0; for (let at = text.indexOf(x); at >= 0; at = text.indexOf(x, at + 1)) n++; return n; };
-  for (let i = 0; i < out.length; i++) {
-    const p = out[i];
-    const floor = i ? out[i - 1].a1 : 0;
-    const ceil = i + 1 < out.length ? out[i + 1].a0 : a.length;
-    // A word each side in turn, at most UNIQUE_STEPS times: a line that repeats itself that much is told whole
-    // (review: 600 repeats of one clause took 2.3 s one side first, counting the whole line at every word).
-    for (let step = 0; !(p.a1 > p.a0 && count(a.slice(p.a0, p.a1).join('')) === 1); step++) {
-      if (step >= UNIQUE_STEPS) return [];
-      const left = p.a0 > floor ? wordsBack(a, p.a0, 1, floor) : p.a0;
-      const right = p.a1 < ceil ? wordsOn(a, p.a1, 1, ceil) : p.a1;
-      if (left === p.a0 && right === p.a1) return [];
-      p.b0 -= p.a0 - left;
-      p.a0 = left;
-      p.b1 += right - p.a1;
-      p.a1 = right;
-    }
-  }
-  return out;
+  const held = LIST_MARK_RE.exec(now)![0] + out.join(' ').replace(LIST_MARK_RE, '');
+  return wording.canon(held) === wording.canon(now) ? held : now;
 }
 
 const shortStart = (line: string) => (line.length > START_CHARS ? `${line.slice(0, START_CHARS - 3)}...` : line);
-/**
- * An old part as quoted: whole, or its start and end when long and its start names one place in the
- * line (else whole: "start ... end" could be read as a wider span). Cut by code points, never inside one.
- */
-function oldName(old: string, was: string): string {
-  const cps = Array.from(old);
-  if (cps.length <= OLD_NAME_MAX) return old;
-  const start = cps.slice(0, 50).join('').trimEnd();
-  return was.indexOf(start) === was.lastIndexOf(start) ? `${start} ... ${cps.slice(-40).join('').trimStart()}` : old;
-}
-
-type Edit = Array<{ old: string; now: string }>;
-/**
- * The last edits made, by their two wordings: one change of the instructions is asked for by every live
- * session at each push, and twice per render (review: up to 18 ms a line on a 6 KB rewrite). Bounded
- * (MEMO_MAX pairs of instruction lines, a few KB each), so it stays off the memory ledger.
- */
-const MEMO_MAX = 64;
-const memo = new Map<string, Edit | null>();
-
-/** The parts of `was` that `now` changes, each with its new words, or null when they cannot be told apart. */
-export function lineEdit(was: string, now: string): Edit | null {
-  if (was === now || now.length < EDIT_MIN_CHARS) return null;
-  const key = `${was}\u0000${now}`;
-  if (memo.has(key)) {
-    const hit = memo.get(key)!;
-    memo.delete(key);
-    memo.set(key, hit);
-    return hit;
-  }
-  const out = editOf(was, now);
-  memo.set(key, out);
-  if (memo.size > MEMO_MAX) memo.delete(memo.keys().next().value!);
-  return out;
-}
-
-function editOf(was: string, now: string): Edit | null {
-  const a = tokensOf(was);
-  const b = tokensOf(now);
-  const hunks = diffTokens(a, b, MAX_EDIT_DISTANCE);
-  if (!hunks?.length) return null;
-  const parts = clauseParts(a, b, joinNear(a, hunks));
-  if (!parts.length) return null;
-  return parts.map((p) => ({ old: a.slice(p.a0, p.a1).join(''), now: b.slice(p.b0, p.b1).join('') }));
-}
 
 /** The opening of an edit: which line it changes (instruction-notice-budget.test.ts reads it as framing). */
 export const EDIT_LEAD = 'In your line that starts ';
+/** In front of an author's reason, under the sentence it is for. */
+export const WHY_LEAD = 'Why: ';
+/** In front of a sentence that is gone from its line. */
+export const GONE_LEAD = 'No longer applies: ';
+/** In front of a sentence that left its line and stands in another one. */
+export const MOVED_LEAD = 'Now in another line only: ';
+/** Whether a line of an edit's text belongs to the edit above it (a cut repeats its lead: instruction-hook-parts.ts). */
+export const inEdit = (line: string) => line.startsWith('"') || [WHY_LEAD, GONE_LEAD, MOVED_LEAD].some((lead) => line.startsWith(lead));
+
+/** A sentence as quoted: without the list mark of the line it opens. */
+const unlisted = (s: string) => s.replace(LIST_MARK_RE, '');
+
+/** A gone sentence by its start, or whole when a sentence still in the line starts the same way. */
+function goneName(gone: string, now: string): string {
+  if (gone.length <= GONE_NAME_CHARS) return `"${gone}"`;
+  const start = gone.slice(0, GONE_NAME_CHARS).trimEnd();
+  return now.includes(start) ? `"${gone}"` : `"${start}..."`;
+}
 
 /**
- * A reworded line as its changed parts, `"old" → "new"` one per line under the line naming it, or
- * null to tell it whole (no clear edit, or one about as long as the line).
+ * A changed line as told: the line it changes by its start, each sentence that now holds, with its
+ * reason, and each that is gone. Null to tell the line whole (a short line, or an edit as long as it).
  */
-export function lineEditText(was: string, now: string): string | null {
-  const parts = lineEdit(was, now);
-  if (!parts) return null;
-  const text = [`${EDIT_LEAD}"${shortStart(was)}", these parts changed (old → new):`,
-    ...parts.map((p) => `"${oldName(p.old, was)}" → ${p.now.trim() ? `"${p.now}"` : '(taken out)'}`)].join('\n');
+export function sentenceEditText(was: string, now: string, edit: SentenceEdit, wording: Wording): string | null {
+  if (now.length < EDIT_MIN_CHARS) return null;
+  // One of two equal sentences taken out: nothing to name.
+  if (!edit.now.length && !edit.gone.length && !edit.moved.length) return null;
+  const lead = (what: string) => `${EDIT_LEAD}"${shortStart(was.trim())}", ${what}:`;
+  const part = (what: string, sentences: readonly string[]) => (sentences.length
+    ? [lead(what), ...sentences.flatMap((s) => [`"${unlisted(s)}"`, ...whyLines([s], wording)])] : []);
+  const replaces = new Set(edit.replaces);
+  const text = [
+    ...part('each sentence below replaces its older wording', edit.now.filter((s) => replaces.has(s))),
+    ...part('this was added', edit.now.filter((s) => !replaces.has(s))),
+    ...(edit.now.length ? [] : [lead('a sentence was taken out')]),
+    ...goneLines(edit, now),
+  ].join('\n');
   return text.length < now.length ? text : null;
 }
+
+/** The sentences that left a line that now reads `now`, one line each. */
+export const goneLines = (edit: Pick<SentenceEdit, 'gone' | 'moved'>, now: string): string[] => [
+  ...edit.gone.map((s) => `${GONE_LEAD}${goneName(unlisted(s), now)}`),
+  ...edit.moved.map((s) => `${MOVED_LEAD}${goneName(unlisted(s), now)}`),
+];
+
+/** The reasons given for `sentences`, one line each. */
+export const whyLines = (sentences: readonly string[], wording: Wording): string[] =>
+  [...new Set(sentences.flatMap((s) => wording.why(s)))].map((w) => `${WHY_LEAD}${w}`);

@@ -107,7 +107,7 @@ describe('changes close together are one notice', () => {
     expect(await line(sid, 'Next')).toBe('Next');
   });
 
-  it('a change of a role\'s instructions waits out the gap too, and goes with what was waiting (2026-11-20)', async () => {
+  it('an agent\'s change of a role\'s instructions waits out the gap too, and goes with what was waiting (2026-11-20)', async () => {
     // 2026-11-20: let through at once, the user's profile, the Threads rules and a role's instructions
     // gave sessions a second notice 0.4 to 2.7 hours after the first, 65 in a night. The user's own
     // words wait a short gap since 2026-12-10 (tests/core/sessions/user-words-gap.test.ts).
@@ -115,7 +115,7 @@ describe('changes close together are one notice', () => {
     expect(await line(sid, 'First')).toContain(FORWARD);
     await forget(sid, FORWARD);
     expect(await line(sid, 'Soon after')).toBe('Soon after');
-    await editOrgNode(task.id, { instructions: 'Ship weekly.' });
+    await editOrgNode(task.id, { instructions: 'Ship weekly.' }, { by: 'agent', byName: 'the Main' });
     expect(await line(sid, 'Right after the edit')).toBe('Right after the edit');
     await shiftTold(sid, NOTICE_GAP_MS + 60_000);
     const out = await line(sid, 'After the gap');

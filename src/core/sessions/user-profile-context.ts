@@ -28,6 +28,8 @@
 import fsp from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { versionedBlock } from './instruction-diff.js'
+import type { WordingMark } from './instruction-changes.js'
+import { fileMarks } from './saved-wording.js'
 import { USER_FILE } from '../../constants.js'
 import { parseMemoryContent, preambleProse, USER_CHAR_BUDGET } from '../bounded-memory.js'
 import { screenEntriesForPrompt } from '../memory-safety.js'
@@ -36,9 +38,10 @@ import { screenEntriesForPrompt } from '../memory-safety.js'
  * What a session reads of USER.md: its words, when they were saved, and whether the file exists
  * at all. `cut`: the lines past the character budget, still in the file but not in the prompt;
  * a line the budget cuts is never told as removed (2026-10-30: a save over the budget told every
- * session two rules that were still in the file were no longer in force).
+ * session two rules that were still in the file were no longer in force). `wording`: the marks of saves
+ * that only reworded it (saved-wording.ts).
  */
-export interface UserProfile { text: string; savedAt: string; exists: boolean; cut?: string[] }
+export interface UserProfile { text: string; savedAt: string; exists: boolean; cut?: string[]; wording?: WordingMark[] }
 
 const NONE: UserProfile = { text: '', savedAt: '', exists: false }
 /** A hand-edited file can be any size: only its head is parsed and screened. */
@@ -103,7 +106,8 @@ export function userProfileLine(p: UserProfile): string {
 
 function profileOf(raw: string, savedAt: string): UserProfile {
   const { text, cut } = userProfileFit(raw)
-  return { text, savedAt, exists: true, ...(cut.length ? { cut } : {}) }
+  const wording = fileMarks(raw.slice(0, READ_MAX))
+  return { text, savedAt, exists: true, ...(cut.length ? { cut } : {}), ...(wording.length ? { wording } : {}) }
 }
 
 let cached: { key: string; profile: UserProfile } = { key: '', profile: NONE }
