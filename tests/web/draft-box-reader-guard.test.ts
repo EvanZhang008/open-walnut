@@ -76,6 +76,8 @@ const RAW_READS: Record<string, Record<string, { calls: number; why: Why }>> = {
   'components/org/thread-card-field.tsx': { toKey: { calls: 1, why: 'form' }, 'cardMovedKey(t.id)': { calls: 1, why: 'record' } },
   // What a box's Reply was begun for, and the card's lock its words take with them when they move: JSON records, never his words.
   'components/org/thread-box-reply.tsx': { 'begunKey(draft)': { calls: 1, why: 'form' }, 'begunKey(from)': { calls: 1, why: 'form' }, 'cardTargetKey(t.id)': { calls: 1, why: 'form' } },
+  // What he had before him as he began a reply, beside its draft: a JSON record, never his words.
+  'components/org/words-begun.ts': { 'seenKey(draft)': { calls: 2, why: 'record' } },
   'components/tasks/QuickTaskComposer.tsx': { QUICK_TASK_DRAFT: { calls: 1, why: 'form' } },
   'components/board/BoardReplyDock.tsx': { draftKey: { calls: 2, why: 'seed' }, baseKey: { calls: 1, why: 'seed' } },
   'pages/MainPage.tsx': { 'draftComposerKey(leftmostDraft.id)': { calls: 1, why: 'check' } },

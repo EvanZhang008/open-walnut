@@ -80,6 +80,7 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-requests-write.ts > decideInWords': 'threads_requests: a message of his new in this write that nothing answered yet, holding words neither: it may be his decision in his own words',
   'src/core/org/thread-requests-write.ts > answerWritten': 'threads_requests: whether this write put an answer on a message, holding words too: a word of the node on where the thread stands, as the answer slots it files read it',
   'src/core/org/thread-requests-write.ts > reactionOf': 'threads_requests: a message the node answered with anything was taken as a request, so it is no reaction',
+  'src/core/org/thread-requests-write.ts > saidIn': 'threads_requests: which box says a reply he acted on; it compares the words shown, holding words or not, and decides nothing on whether they answer him',
   'web/src/components/org/ack-stay.ts > newerForHim': 'a card greyed by his choice leaves out his own words filed since while nothing is under them; any words of the node under them, holding words too, are news on the card, as readBase reads it',
   'web/src/components/org/ack-stay.ts > readBase': 'what a greyed card is drawn from leaves out his own new question from a box while nothing is under it; any words of the node under it, holding words too, are news on the card that end the stay',
   'src/core/org/reply-queued.ts > fenceTurn': 'a reply turn names his messages still queued with no answer; one with any answer was read by the node, as sawMessage reads it',

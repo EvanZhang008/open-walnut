@@ -30,7 +30,7 @@ import { armDeadline } from './stay-clock';
 import { DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFolds, placeOnly, pressWordsOn, stayFolded, approvalNews, othersWait, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayFollowedCard, stayLastBox, staySnoozed, stayApproved, undoOf, undoWaits, unreadAnswerLeft, type AckStays, type FiledPress, rowOf } from './ack-stay';
 import { pressRecordOf } from './ack-stay-place';
 export { pressRecordOf };
-import { clearPast, dropStay, drawStays, greyedCount, letPlacesGo, placedIds, releaseAtTimer, settleStays, undoStillOut, undoSteps } from './ack-stay-draw';
+import { cameSince, clearPast, dropStay, drawStays, greyedCount, letPlacesGo, placedIds, releaseAtTimer, settleStays, undoStillOut, undoSteps } from './ack-stay-draw';
 import { cardsWriting, useWritingHold } from './stay-writing';
 import { useKeysBelow } from './keys-below';
 import { useLetGoOnInput } from './let-go-input';
@@ -356,7 +356,9 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     // a box with nothing to read too (his question still waiting, which the card's one field files under:
     // thread-card-field.tsx). Never onward to a button (focusOnward is his Acknowledge's).
     if (box) focusAfterWords(threadId, press);
-    if (seen && row && now) {
+    // Words that came as he typed (words-begun.ts) are his to read: the box stays live, only his words are told to the stay.
+    if (seen && row && now && cameSince(row, seen)) setHeld((h) => ({ key: h.key, m: pressWordsOn(h.m, threadId, words ?? '') }));
+    else if (seen && row && now) {
       // The boxes greyed on it count as read there too, as for his Acknowledge (update above).
       const stay = latest.current.stays.get(threadId);
       const before = stay && !stay.whole ? (boxSeen.current.get(threadId) ?? []).filter((s) => stay.boxes.has(s.id)) : [];

@@ -146,6 +146,12 @@ export function hisActSince(s: Stay, now: OrgThread): boolean {
  */
 const broughtIn = (x: OrgThread['messages'][number]): boolean => !!x.mergedFrom || x.via === 'split';
 
+/** The box he sent from says words newer than he saw (`seen`: words that came while he typed, words-begun.ts). Pure. */
+export function cameSince(row: OrgThread, seen: { id: string; at: string }): boolean {
+  const at = seen.id === 'opener' ? row.opener?.at : seen.id === 'description' ? summaryAt(row) : row.messages.find((x) => x.id === seen.id)?.answer?.at;
+  return !!at && at > seen.at;
+}
+
 /** News on the greyed box `ack` itself since `was` (its answer changed or is gone, its node entry rewritten). Pure. */
 function boxNews(ack: string, was: OrgThread, now: OrgThread): boolean {
   // The decision box he chose on: news on it is news for him on the card (settleStays, newerForHim).
