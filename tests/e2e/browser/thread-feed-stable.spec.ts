@@ -16,6 +16,7 @@
  *
  * Env: FEED_VIEW = w1440 | w800 | touch; FEED_SURFACES = only,pane,org; FEED_FULL=1 every presence
  * (by default the pointer on the row and outside the list); FEED_ONLY=<part of a change's name>.
+ * Its switches are those of the build the user runs, on the page and on the server: he sees no other page.
  * Output: $FEED_OUT (test-results/feed) cells-<on|off>-<view>-<surface>.json and table-*.md.
  * Invented garden data on the test server; never production.
  */
@@ -23,7 +24,7 @@ import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { STAMP, call, sel, type Node } from './threads-hold-changes'
 import { keepSocket, settled } from './threads-hold-page'
-import { CHANGES, HELD_DOT, releaseHeld, seed, type Change, type FeedCtx, type Pick } from './thread-feed-stable-changes'
+import { CHANGES, HELD_DOT, releaseHeld, seed, takeLines, type Change, type FeedCtx, type Pick } from './thread-feed-stable-changes'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { loadHome, seedColumns } from './draft-helpers'
@@ -36,14 +37,26 @@ const VIEW = (process.env.FEED_VIEW ?? 'w1440') as 'w1440' | 'w800' | 'touch'
 const SURFACES = (process.env.FEED_SURFACES ?? 'only,pane').split(',') as Array<'only' | 'pane' | 'org'>
 const STABLE = process.env.FEED_STABLE !== '0'
 const PROJECT = `Orchard feed ${STAMP}`
+/** The Threads switches on in the build the user runs, beside those the feed itself is made of (FLAGS). */
+const BUILD_FLAGS = [
+  'threads_reply_tag', 'threads_done_has_result', 'threads_card_whole', 'ask_threads', 'threads_card_check', 'threads_join_later', 'threads_decision_one_card', 'threads_line_words_current',
+  'threads_layers_auto', 'threads_hand_quoted', 'threads_ask_is_needs', 'threads_ack_stays', 'threads_box_input', 'threads_holding_ack', 'threads_reply_said', 'threads_followup_joins',
+  'threads_apart_own_card', 'threads_branch_keeps_parent', 'threads_settle_seen_own', 'threads_ack_every_card', 'threads_compact', 'threads_organize', 'threads_compact_ask',
+  'threads_explicit_open', 'threads_sweep', 'threads_cards_tree', 'threads_keys_below', 'threads_time_view', 'thread_id_links', 'threads_ref_cards', 'threads', 'reply_turn_threads',
+  'threads_kept_by_walnut', 'threads_answer_before_ask', 'threads_working_by_task', 'threads_leave_at_once', 'threads_choice_reads_box', 'threads_requests',
+  'threads_request_readable', 'threads_one_matter_open', 'threads_search', 'threads_conversation_status', 'threads_chat_cards', 'threads_chat_first',
+]
 const FLAGS = ['threads_card_boxes', 'threads_reply_is_card', 'threads_card_full', 'threads_close_motion', 'threads_fold_by_state', 'threads_close_settled', 'threads_done_group', 'threads_card_stream',
   'threads_layers', 'threads_one_matter', 'threads_modes', 'task_threads', 'threads_pop_up', 'letters_as_threads', 'top_thread', 'reply_thread_line', 'ack_means_known', 'threads_one_card', 'brief_off',
   'org_leaders', 'quiet_rail', 'topics', ...(STABLE ? ['threads_feed_stable'] : []),
   // The page stays still by every rule of it: with the Clear all key no clock takes a "Moved to" line away under his eyes
   // (OrgThreadsByState.tsx MoveNote `kept`). Without it the line a step before left goes 6 s later, 38 px, in any cell.
-  'threads_ack_clear']
+  'threads_ack_clear', ...BUILD_FLAGS]
 // threads_feed_stable on the server too: it stamps when each thread entered its group and serves it (core/org/thread-entry-read.ts).
-const SERVER_FLAGS = ['task_threads', 'letters_as_threads', 'reply_thread_line', 'org_leaders', 'threads_modes', 'threads_one_matter', ...(STABLE ? ['threads_feed_stable'] : [])]
+const SERVER_FLAGS = ['task_threads', 'letters_as_threads', 'reply_thread_line', 'org_leaders', 'threads_modes', 'threads_one_matter', ...(STABLE ? ['threads_feed_stable'] : []),
+  // The statuses are the server's to serve: without them the page falls back to an older rule his build never draws.
+  'threads_kept_by_walnut', 'threads_card_stream', 'threads_reply_is_card', 'threads_reply_tag', 'threads_box_input', 'threads_card_boxes', 'threads_conversation_status', 'threads_requests', 'threads_pop_up',
+  'threads_ack_stays', 'threads_holding_ack', 'threads_choice_reads_box']
 let releaseServer: RestoreServerFlags | null = null
 const made: string[] = []
 const ids = { task: '', sid: '', lead: '', leadSid: '' }
@@ -66,7 +79,7 @@ function pickMid(page: Page, a: { box: string; focus: boolean; prefer?: string |
     const top = Math.max(r.top, 0), bottom = Math.min(r.bottom, window.innerHeight)
     const mid = (top + bottom) / 2
     const cards = [...box.querySelectorAll<HTMLElement>('[data-testid="org-thread"]:not([data-copy])')].filter((el) => el.getClientRects().length > 0)
-    const groupOf = (el: Element) => el.closest<HTMLElement>('[data-testid="org-thread-group"]')?.dataset.group ?? (el.getAttribute('data-state') === 'needs' ? 'needs' : 'read')
+    const groupOf = (el: Element) => (el.getAttribute('data-state') === 'needs' ? 'needs' : 'read')
     const hasIn = (el: HTMLElement) => { const i = el.querySelector('[data-testid="org-thread-follow-input"]')?.getBoundingClientRect(); return !!i && i.top >= top && i.bottom <= bottom && i.height > 0 }
     let pick = -1
     let best = Infinity
@@ -129,9 +142,8 @@ async function played(page: Page, box: string) {
 }
 /** The page settles between two cells: no close plays, and each "Moved to" line is taken away by its own key (no clock does it: FLAGS). */
 async function quiet(page: Page, box: string) {
-  const lines = page.locator(`${box} [data-testid="org-thread-move-close"]`)
   await expect.poll(async () => {
-    await lines.evaluateAll((els) => els.forEach((el) => (el as HTMLElement).click()))
+    await takeLines(page, box)
     return page.locator(`${box} [data-testid="org-thread-move-note"]`).count()
   }, { timeout: 20_000 }).toBe(0)
   await played(page, box)
@@ -189,18 +201,23 @@ async function runCell(page: Page, request: APIRequestContext, surface: 'only' |
   await setPos(page, box, pos)
   phase('placed')
   let p = await pickMid(page, { box, focus: presence === 'focus' })
-  if (!p) return { ...cell, note: 'cannot drive: no row with a card above it at the middle (or no Follow up box in view)' }
+  // A change that acts on no card in view and makes the list its own first needs no row yet: the one there after that is read.
+  const later = !!ch.prepare && ch.who === 'any'
+  if (!p && !later) return { ...cell, note: 'cannot drive: no row with a card above it at the middle (or no Follow up box in view)' }
   const other = node.task === ids.task ? { task: ids.lead, sid: ids.leadSid } : { task: ids.task, sid: ids.sid }
-  const mk = (q: Pick): FeedCtx => ({ page, request, node, other, box, target: ch.who === 'above' ? q.above : ch.who === 'open' ? q.open : ch.who === 'self' ? q.id : null, targetGroup: ch.who === 'above' ? q.aboveGroup : ch.who === 'open' ? q.openGroup : ch.who === 'self' ? q.group : null })
+  const mk = (q: Pick | null): FeedCtx => ({ page, request, node, other, box, target: !q ? null : ch.who === 'above' ? q.above : ch.who === 'open' ? q.open : ch.who === 'self' ? q.id : null, targetGroup: !q ? null : ch.who === 'above' ? q.aboveGroup : ch.who === 'open' ? q.openGroup : ch.who === 'self' ? q.group : null })
   if (ch.who !== 'any' && !mk(p).target) return { ...cell, note: `cannot drive: no ${ch.who === 'open' ? 'tall open card' : 'card'} above the middle row` }
   if (ch.prepare) {
     await ch.prepare(mk(p))
     await settled(page, box)
     await setPos(page, box, pos)
-    const again = await pickMid(page, { box, focus: presence === 'focus', prefer: p.id })
+    const again = await pickMid(page, { box, focus: presence === 'focus', prefer: p?.id })
+      // A change of the card above, or of no card in view, takes whatever row the first step brought to the middle.
+      ?? (ch.who === 'above' || ch.who === 'any' ? await pickMid(page, { box, focus: presence === 'focus' }) : null)
     if (!again) return { ...cell, note: 'cannot drive: the row left the middle after the first step' }
-    p = { ...again, open: ch.who === 'open' ? p.open : again.open, openGroup: ch.who === 'open' ? p.openGroup : again.openGroup }
+    p = { ...again, open: ch.who === 'open' ? p!.open : again.open, openGroup: ch.who === 'open' ? p!.openGroup : again.openGroup }
   }
+  if (!p) return { ...cell, note: 'cannot drive: no row at the middle' }
   const rowBox = (await page.locator(sel(box, p.id)).boundingBox())!
   const bb = (await page.locator(box).boundingBox())!
   if (presence === 'rest') await page.mouse.move(rowBox.x + Math.min(24, rowBox.width / 2), Math.min(Math.max(bb.y + bb.height / 2, rowBox.y + 2), rowBox.y + rowBox.height - 2), { steps: 4 })
@@ -238,7 +255,14 @@ async function runCell(page: Page, request: APIRequestContext, surface: 'only' |
   cell.visWorst = worstId
   cell.frames = s.frames
   cell.scrollTop = `${startTop}->${await page.evaluate((b) => document.querySelector<HTMLElement>(b)!.scrollTop, box)}`
-  cell.exempt = cell.targetOnScreen ? ch.onScreen : undefined
+  // A card kept where he reads it moved nothing: the cell is judged, to a pixel.
+  const kept = STABLE && ((await run.kept?.()) ?? false)
+  cell.exempt = cell.targetOnScreen && !kept ? ch.onScreen : undefined
+  if (kept) cell.changedBy = 'kept in his view'
+  if (kept && Math.max(...[cell.rowMaxDev, cell.visMaxDev, c.target && watch.includes(c.target) ? devOf(watch.indexOf(c.target)) : 0].map(Math.abs)) > 1) {
+    cell.note = 'error: a card in view moved more than 1 px while one was kept in its place'
+    await page.screenshot({ path: `${OUT}/kept-moved-${surface}-${pos}-${presence}.png` })
+  }
   // At the very top, typing in no field, as everywhere: a card that enters above what he sees is
   // never drawn among the cards he sees (shows-new-at-top.ts is off). It is drawn above the view, the
   // keeper holding what he reads, or it waits behind a dot; the cell is judged as every other, so
@@ -366,7 +390,7 @@ for (const surface of SURFACES) {
       for (const pos of (ch.at === 'boundary' ? ['boundary'] : ch.at === 'top' ? ['top'] : ['top', 'middle']) as Pos[]) {
         for (const presence of PRESENCES) {
           let cell: Cell
-          try { cell = await runCell(page, request, surface, node, box, pos, presence, ch) } catch (e) { cell = { surface, view: VIEW, stable: STABLE, pos, presence, change: ch.name, note: `error: ${String((e as Error).message).slice(0, 200)}` } }
+          try { cell = await runCell(page, request, surface, node, box, pos, presence, ch) } catch (e) { cell = { surface, view: VIEW, stable: STABLE, pos, presence, change: ch.name, note: `error: ${String((e as Error).message).slice(0, 900)}` } }
           console.log(`[cell] ${name} ${pos} ${presence} | ${ch.name} | row ${cell.rowMaxDev ?? '-'} visible ${cell.visMaxDev ?? '-'} judged ${cell.judged ?? '-'} ${cell.exempt ?? ''} ${cell.held ? 'held' : ''} ${cell.note ?? ''} ${cell.changedBy ?? ''}`)
           cells.push(cell)
           fs.writeFileSync(`${OUT}/cells-${name}.json`, JSON.stringify(cells, null, 1))

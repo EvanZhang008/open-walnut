@@ -14,8 +14,8 @@ import { expect, type Page } from '@playwright/test'
 import { NEEDS, NET_ASK, STAMP, call, longReply, nodeThread, patchThread, sel, type Ctx, type Node } from './threads-hold-changes'
 
 export interface Pick { id: string; group: string | null; top: number; height: number; above: string | null; aboveGroup: string | null; above2: string | null; open: string | null; openGroup: string | null; offMid: number }
-/** `shown`: the card the change brought in (the probe checks where it is drawn: entersAbove). */
-export interface Run { done: () => Promise<boolean>; cleanup?: () => Promise<void>; note?: () => string; shown?: string }
+/** `shown`: the card the change brought in (the probe checks where it is drawn: entersAbove). `kept`: the card it acts on stays where he reads it (greyed). */
+export interface Run { done: () => Promise<boolean>; cleanup?: () => Promise<void>; note?: () => string; shown?: string; kept?: () => Promise<boolean> }
 export type Kind = 'filed' | 'opened' | 'updated' | 'merged' | 'split' | 'answered' | 'swept' | 'moved' | 'below' | 'cards-read' | 'marked'
 /** A change's context: the node read, and the other node of the probe's project (a move comes from it). */
 export type FeedCtx = Ctx & { other: Node }
@@ -68,6 +68,10 @@ export async function releaseHeld(page: Page, box: string): Promise<void> {
   }
 }
 
+/** The lines moved cards left ("Moved to ..."), taken away by their x: in a list that keeps still they go by no clock (OrgThreadsByState.tsx). */
+export const takeLines = (page: Page, box: string) =>
+  page.locator(`${box} [data-testid="org-thread-move-close"]`).evaluateAll((els) => els.forEach((el) => (el as HTMLElement).click()))
+
 // The writers, each through its own route (the guard checks each change of its kind calls one).
 /** His chat message filed by the server (a new thread for it): kind `filed`. */
 export async function fileHis(c: FeedCtx, text: string): Promise<string> {
@@ -97,15 +101,46 @@ async function hisMessageOn(c: FeedCtx, thread: string, text: string): Promise<s
 const arrived = (c: Ctx, id: string) => async () => (await c.page.locator(sel(c.box, id)).count()) === 1 || (await c.page.locator(`${c.box} ${HELD_DOT}[data-ids*="${id}"]`).count()) > 0
 const present = (c: Ctx, id: string) => async () => (await c.page.locator(sel(c.box, id)).count()) === 1
 const gone = (c: Ctx, id: string) => async () => (await c.page.locator(sel(c.box, id)).count()) === 0
-/** The section (a group, or a list of the plain layout) a card is drawn in, or null when it is not drawn. */
-const sectionOf = (c: Ctx, id: string) => c.page.evaluate((s) => {
-  const el = document.querySelector(s)?.closest<HTMLElement>('[data-testid="org-thread-group"], [data-testid^="org-thread-list"]')
-  return el ? `${el.dataset.testid}:${el.dataset.group ?? el.dataset.show ?? ''}` : null
-}, sel(c.box, id))
-/** Gone from the section it is drawn in now: not drawn, or drawn in another (the plain layout's opened In progress). */
-async function leaves(c: Ctx, id: string): Promise<() => Promise<boolean>> {
-  const was = await sectionOf(c, id)
-  return async () => { const now = await sectionOf(c, id); return now === null || now !== was }
+/** `id` asks him its decision and holds nothing else he has not read. */
+async function asksOnly(c: Ctx, id: string): Promise<void> {
+  const url = `/api/v1/tasks/${c.node.task}/threads/${id}`
+  type Reply = { id?: string; name?: string }
+  type Head = { id?: string; req?: number; reqNode?: string; replies?: Reply[] }
+  const read = async () => (await (await c.request.get(url)).json() as { thread: { opener?: Head; messages: Head[]; status5?: { messages: Record<string, string> } } }).thread
+  const said = Object.values((await read()).status5?.messages ?? {})
+  if (said.includes('decide') && !said.includes('read')) return
+  await patchThread(c, id, { ...NEEDS, reply: NET_ASK })
+  const t = await read()
+  const unread = [...(t.opener ? [t.opener] : []), ...t.messages].flatMap((h) => (h.replies ?? [])
+    // The first post's copy among its replies has no id of its own: it is on the post.
+    .filter((r) => h.req && r.name && t.status5?.messages[r.id ?? h.id ?? ''] === 'read')
+    .map((r) => ({ req: h.req!, ...(h.reqNode ? { node: h.reqNode } : {}), name: r.name! })))
+  if (unread.length) await patchThread(c, id, { ack_replies: unread }, true)
+  const now = Object.values((await read()).status5?.messages ?? {})
+  expect({ decide: now.includes('decide'), read: now.includes('read') }, `${id} asks its decision alone: ${now}, he read ${JSON.stringify(unread)}`).toEqual({ decide: true, read: false })
+}
+/**
+ * A card another's write takes out of what waits on him goes nowhere (threads_ack_stays): it stays where it stood,
+ * greyed, until his Clear all (gone-stay.ts goneBetween). So nothing at all may move in his view (Run `kept`).
+ */
+const greyed = (c: Ctx, id: string) => async () => (await c.page.locator(`${sel(c.box, id)}[data-ack-gone]`).count()) === 1
+/** His Clear all, on whichever card offers it: what stands greyed leaves the list. */
+const clearAll = async (c: Ctx) => {
+  const key = c.page.locator(`${c.box} [data-testid="thread-ack-stay-clear"]`).first()
+  if (await key.count()) await key.evaluate((el) => (el as HTMLElement).click(), undefined, { timeout: 2_000 }).catch(() => undefined)
+}
+/**
+ * Every card for him asks his decision alone. A card with words he has not read stays his to read whatever its state
+ * says, so none would leave; which card is above the middle is read again after this.
+ */
+async function onlyDecisions(c: Ctx): Promise<void> {
+  for (const t of await forHimOf(c)) await asksOnly(c, t.id)
+  // At the very top one of these fills his view: a new, short one gives the row in the middle a card above it.
+  const tall = await c.page.locator(c.box).evaluate((el) => el.scrollTop === 0 && el.querySelector('[data-testid="org-thread"]')!.getBoundingClientRect().height > el.clientHeight / 2)
+  if (!tall) return
+  const id = await nodeThread(c.request, c.node, 'needs')
+  await asksOnly(c, id)
+  await expect.poll(async () => { await releaseHeld(c.page, c.box); return present(c, id)() }, { timeout: 20_000, message: 'the short card at the top' }).toBe(true)
 }
 /** Arrived, or (a thread of his in progress) counted in a group folded shut: the list read it, a moment to draw it. */
 const listed = (c: Ctx, id: string) => {
@@ -198,7 +233,11 @@ export const CHANGES: Change[] = [
   },
   {
     name: 'a thread above moves to a group below (Waiting)', drives: ['updated'], on: ['only', 'pane', 'org'], who: 'above', onScreen: 'own-move',
-    run: async (c) => { const left = await leaves(c, c.target!); await patchThread(c, c.target!, { state: 'pending' }); return { done: left, cleanup: () => restoreIn(c, c.target!, c.targetGroup) } },
+    prepare: onlyDecisions,
+    run: async (c) => {
+      await patchThread(c, c.target!, { state: 'pending' })
+      return { done: greyed(c, c.target!), kept: greyed(c, c.target!), cleanup: () => restoreIn(c, c.target!, c.targetGroup) }
+    },
   },
   {
     name: 'a card above grows 300 px (reply written live, 10 steps)', drives: ['updated'], on: ['only', 'pane', 'org'], who: 'open', onScreen: 'growth',
@@ -246,8 +285,9 @@ export const CHANGES: Change[] = [
     run: async (c) => {
       const to = c.targetGroup === 'needs' ? 'answered' : 'needs'
       await patchThread(c, c.target!, { state: to, ...(to === 'needs' ? { ...NEEDS, reply: NET_ASK } : { reply: longReply(2) }) })
+      // Both stand under Needs you: the card's own word says which it is now.
       const now = to === 'needs' ? 'needs' : 'read'
-      const inNew = async () => (await c.page.locator(`${c.box} [data-testid="org-thread-group"][data-group="${now}"] [data-thread-id="${c.target}"]:not([data-copy])`).count()) === 1
+      const inNew = async () => (await c.page.locator(`${c.box} [data-testid="org-thread-group"][data-group="needs"] [data-thread-id="${c.target}"][data-group="${now}"]:not([data-copy])`).count()) === 1
       return { done: async () => (await inNew()) || (await c.page.locator(`${c.box} ${HELD_DOT}`).count()) > 0 || (c.box.includes('session-threads-body') && (await present(c, c.target!)())), cleanup: () => restoreIn(c, c.target!, c.targetGroup) }
     },
   },
@@ -265,11 +305,12 @@ export const CHANGES: Change[] = [
   },
   {
     name: 'three changes within one second (a new thread, a card above grows, another above leaves)', drives: ['opened', 'updated'], on: ['only', 'pane', 'org'], who: 'above', onScreen: 'own-move',
+    prepare: onlyDecisions,
     run: async (c, p) => {
       const tag = `Three ${STAMP}`
       const open = p.open ?? c.target!
       const second = p.above2
-      const left = second && second !== open ? await leaves(c, second) : null
+      const left = second && second !== open ? greyed(c, second) : null
       const [fresh] = await Promise.all([
         nodeThread(c.request, c.node, 'needs'),
         patchThread(c, open, { reply: `${tag}\n${lines(9, 8)}`, ...keepOf(p.openGroup ?? c.targetGroup) }),
@@ -308,27 +349,45 @@ export const CHANGES: Change[] = [
     // nothing moves and the card is not drawn among the cards he sees (entersAbove).
     name: 'the first Needs you card arrives at the very top (the group was empty)', drives: ['opened', 'updated'], on: ['only', 'org'], who: 'any', at: 'top', entersAbove: true,
     prepare: async (c) => {
-      lastNeeds = await needsOf(c)
-      for (const id of lastNeeds) await patchThread(c, id, { state: 'answered', reply: longReply(2) })
-      await expect.poll(async () => (await c.page.locator(`${c.box} [data-testid="org-thread-group"][data-group="needs"]`).count()), { timeout: 20_000 }).toBe(0)
+      // Every card for him, a decision or a reply to read (read first: unread it stays), goes to Waiting, opened: what he sees then is Waiting's.
+      lastForHim = await forHimOf(c)
+      for (const t of lastForHim) { await asksOnly(c, t.id); await patchThread(c, t.id, { state: 'pending' }) }
+      // Each stays in its place, greyed, until his Clear all; the line one left there keeps the group till its x is pressed.
+      await c.page.mouse.move(5, 5)
+      await expect.poll(async () => {
+        await clearAll(c)
+        await takeLines(c.page, c.box)
+        // What still stands there is named, so a red says which card and in which word.
+        return c.page.locator(`${c.box} [data-testid="org-thread-group"][data-group="needs"]`).evaluateAll((els) => els.flatMap((g) => ['the group', ...[...g.querySelectorAll('[data-testid="org-thread"]')]
+          .map((e) => Object.entries((e as HTMLElement).dataset).map(([k, v]) => `${k}=${v}`).join(' '))]))
+      }, { timeout: 20_000 }).toEqual([])
+      const head = c.page.locator(`${c.box} [data-testid="org-thread-group"][data-group="waiting"] [data-testid="org-thread-group-head"]`)
+      await expect(head, 'Waiting holds them all').toBeVisible({ timeout: 20_000 })
+      if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click()
+      await expect(head).toHaveAttribute('aria-expanded', 'true')
+      await c.page.locator(c.box).evaluate((el) => { el.scrollTop = 0 })
     },
     run: async (c) => {
       const id = await nodeThread(c.request, c.node, 'needs')
       return { done: arrived(c, id), shown: id, cleanup: async () => {
         await ackHim(c, id)
-        for (const n of lastNeeds) await patchThread(c, n, { ...NEEDS, reply: NET_ASK })
+        for (const t of lastForHim) await patchThread(c, t.id, { ...keepOf(t.state), reply: shortReply(t.state) })
         await releaseHeld(c.page, c.box)
       } }
     },
   },
 ]
 
-/** The node's open Needs you threads, none of them his to acknowledge yet. */
-async function needsOf(c: Ctx): Promise<string[]> {
-  const list = (await (await c.request.get(`/api/v1/tasks/${c.node.task}/threads`)).json()) as { threads: Array<{ id: string; state: string; closed?: unknown }> }
-  return list.threads.filter((t) => t.state === 'needs' && !t.closed).map((t) => t.id)
+/**
+ * The node's open threads under Needs you, each with its own word: a decision (`needs`) or a reply to read (`read`). By
+ * the status served, not the state alone: one that waits is his too while it holds words he has not read.
+ */
+async function forHimOf(c: Ctx): Promise<Array<{ id: string; state: 'needs' | 'read' }>> {
+  const list = (await (await c.request.get(`/api/v1/tasks/${c.node.task}/threads`)).json()) as { threads: Array<{ id: string; state: string; closed?: unknown; status5?: { thread: string } }> }
+  return list.threads.filter((t) => !t.closed && (t.status5 ? ['decide', 'read'].includes(t.status5.thread) : t.state === 'needs' || t.state === 'answered'))
+    .map((t) => ({ id: t.id, state: t.state === 'needs' ? 'needs' as const : 'read' as const }))
 }
-let lastNeeds: string[] = []
+let lastForHim: Array<{ id: string; state: 'needs' | 'read' }> = []
 
 /** A mix: tall decision cards (Needs you), summary cards, a few waiting. */
 export async function seed(request: Parameters<typeof nodeThread>[0], node: Node, needs: number, answered: number, pending: number): Promise<void> {
