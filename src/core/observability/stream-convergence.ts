@@ -29,6 +29,16 @@
  * is monotonic: once one streamed id is in the window, every id streamed after
  * it must be too. Ids before that first hit are unverifiable from the window
  * (counted, not flagged); ids from it onward are checked exactly as before.
+ *
+ * A turn the person takes back is not a loss. An in-place rewind (sessions/session-rewind.ts)
+ * leaves the turns after its point out of the history on purpose, so a rewind made within the
+ * check's delay of a turn's end had both reads miss the whole turn and raised the error card
+ * (2026-12-24, a walk that went back right after an answer). The check counts the session's
+ * in-place rewinds when the turn ends, and again once a read finds something missing: one more
+ * since the turn ended, and what is missing proves nothing. It knows only that the session went
+ * back, not which turns that took: a turn really lost just before a rewind is excused with it.
+ * Known gap: a host's row reaches the leader in batches, rows before events, so after a stall the
+ * rewind can be in the count taken at the turn's end, and the card is still raised.
  */
 
 import { log } from '../../logging/index.js'
@@ -164,15 +174,36 @@ const lastIncidentAt = new Map<string, number>()
  */
 export function armStreamConvergenceCheck(sessionId: string, streamedTextMsgIds: string[]): void {
   if (streamedTextMsgIds.length === 0) return
-  scheduleCheck(sessionId, streamedTextMsgIds, CHECK_DELAY_MS, false)
+  scheduleCheck(sessionId, streamedTextMsgIds, CHECK_DELAY_MS, false, inPlaceRewindsOf(sessionId))
+}
+
+/**
+ * How many times the session has gone back in place so far. Asked when a turn ends, as a promise so
+ * that arming never waits; undefined when its row could not be read (then no check is ended early).
+ */
+function inPlaceRewindsOf(sessionId: string): Promise<number | undefined> {
+  return import('../session-tracker.js')
+    .then(({ getSessionByClaudeId }) => getSessionByClaudeId(sessionId))
+    .then((record) => record?.inPlaceRewinds?.length ?? 0, () => undefined)
+}
+
+/** Has the session gone back in place since the count taken at the turn's end? Unknown counts as no. */
+async function wentBackSince(sessionId: string, rewindsAtTurnEnd: Promise<number | undefined>): Promise<boolean> {
+  const before = await rewindsAtTurnEnd
+  if (before === undefined) return false
+  const now = await inPlaceRewindsOf(sessionId)
+  return now !== undefined && now > before
 }
 
 /** Checks whose timer fired and whose read and judgement are still running. */
 const runningChecks = new Set<Promise<void>>()
 
-function scheduleCheck(sessionId: string, streamedTextMsgIds: string[], delayMs: number, confirming: boolean): void {
+function scheduleCheck(
+  sessionId: string, streamedTextMsgIds: string[], delayMs: number, confirming: boolean,
+  rewindsAtTurnEnd: Promise<number | undefined>,
+): void {
   const timer = setTimeout(() => {
-    const check = runCheck(sessionId, streamedTextMsgIds, confirming).catch((err) => {
+    const check = runCheck(sessionId, streamedTextMsgIds, confirming, rewindsAtTurnEnd).catch((err) => {
       log.obs.warn('stream-convergence check failed', {
         sessionId, error: err instanceof Error ? err.message : String(err),
       })
@@ -187,7 +218,10 @@ export function _settleStreamConvergenceChecksForTesting(): Promise<void> {
   return Promise.all([...runningChecks]).then(() => undefined)
 }
 
-async function runCheck(sessionId: string, streamedTextMsgIds: string[], confirming: boolean): Promise<void> {
+async function runCheck(
+  sessionId: string, streamedTextMsgIds: string[], confirming: boolean,
+  rewindsAtTurnEnd: Promise<number | undefined>,
+): Promise<void> {
   const { getSessionByClaudeId } = await import('../session-tracker.js')
   const record = await getSessionByClaudeId(sessionId)
   if (!record) return // session archived/deleted since — nothing to verify against
@@ -228,6 +262,15 @@ async function runCheck(sessionId: string, streamedTextMsgIds: string[], confirm
     return
   }
 
+  // The session went back in place since this turn ended, so what is missing proves nothing (see
+  // the header). Asked here, after the read, so that a rewind made while the read ran counts too.
+  if (await wentBackSince(sessionId, rewindsAtTurnEnd)) {
+    log.obs.info('stream-convergence: the session went back since this turn ended, so what is missing proves nothing', {
+      sessionId, missing: diff.missing.length, checked: diff.checked, confirming,
+    })
+    return
+  }
+
   const detail = {
     sessionId,
     missing: diff.missing,
@@ -245,7 +288,7 @@ async function runCheck(sessionId: string, streamedTextMsgIds: string[], confirm
     log.obs.warn('stream-convergence: streamed message(s) missing from persisted history (partial, case file only)', detail)
   } else if (!confirming) {
     log.obs.warn('stream-convergence: whole turn missing from persisted history — re-reading before alarming', detail)
-    scheduleCheck(sessionId, streamedTextMsgIds, CONFIRM_DELAY_MS, true)
+    scheduleCheck(sessionId, streamedTextMsgIds, CONFIRM_DELAY_MS, true, rewindsAtTurnEnd)
     return
   } else {
     // `error` is what the log bridge turns into the notification card.

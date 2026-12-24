@@ -47,7 +47,7 @@ vi.mock('../../../src/logging/index.js', () => ({
 }))
 
 import {
-  armStreamConvergenceCheck, diffStreamedVsPersisted,
+  _settleStreamConvergenceChecksForTesting, armStreamConvergenceCheck, diffStreamedVsPersisted,
 } from '../../../src/core/observability/stream-convergence.js'
 
 describe('diffStreamedVsPersisted (full parse)', () => {
@@ -302,6 +302,101 @@ describe('runCheck honours a windowed history parse', () => {
 
       expect(mocks.obsError).toHaveBeenCalledTimes(1)
       expect(mocks.obsError.mock.calls[0][1]).toMatchObject({ missing: ['m1', 'm2', 'm3'], checked: 3, windowed: true })
+    })
+
+    describe('a session that went back since the turn ended: what is missing proves nothing', () => {
+      // An in-place rewind leaves the turns after its point out of the history on purpose. One made
+      // within the check's delay of a turn's end had both reads miss the whole turn (2026-12-24).
+      const cut = { uuid: 'u1', lastUuidAtCommit: 'u9', at: '2026-12-24T00:00:05.000Z' }
+      /** How many in-place rewinds the session's row holds, as every look at it reads them. */
+      let wentBack = 0
+      /** The turn ended: its check is armed and the row's count is taken. */
+      async function turnEnded(sid: string): Promise<void> {
+        armStreamConvergenceCheck(sid, ['m1', 'm2'])
+        await vi.dynamicImportSettled()
+        for (let i = 0; i < 10; i++) await vi.advanceTimersByTimeAsync(0)
+      }
+      /** That much later, with every check whose timer fired run to its end. */
+      async function later(ms: number): Promise<void> {
+        await vi.advanceTimersByTimeAsync(ms)
+        await vi.dynamicImportSettled()
+        await _settleStreamConvergenceChecksForTesting()
+      }
+
+      beforeEach(() => {
+        wentBack = 0
+        mocks.getSessionByClaudeId.mockImplementation(async () => ({ ...record, inPlaceRewinds: Array.from({ length: wentBack }, () => cut) }))
+        mocks.readSessionHistory.mockResolvedValue(none)
+      })
+
+      it('it went back within the check\'s delay: the whole turn missing raises nothing and is not read again', async () => {
+        await turnEnded('sid-went-back')
+        wentBack = 1
+        await later(15_000)
+        await later(60_000)
+
+        expect(mocks.readSessionHistory).toHaveBeenCalledTimes(1)
+        expect(mocks.obsInfo).toHaveBeenCalledTimes(1)
+        expect(mocks.obsInfo.mock.calls[0][0]).toMatch(/went back since this turn ended/)
+        expect(mocks.obsWarn).not.toHaveBeenCalled()
+        expect(mocks.obsError).not.toHaveBeenCalled()
+        expect(mocks.createIncident).not.toHaveBeenCalled()
+        expect(vi.getTimerCount()).toBe(0)
+      })
+
+      it('it went back between the two reads: the second one raises nothing', async () => {
+        await turnEnded('sid-went-back-late')
+        await later(15_000)
+        expect(mocks.obsWarn).toHaveBeenCalledTimes(1) // the whole turn is missing: read again in a minute
+        wentBack = 1
+        await later(60_000)
+
+        expect(mocks.readSessionHistory).toHaveBeenCalledTimes(2)
+        expect(mocks.obsError).not.toHaveBeenCalled()
+        expect(mocks.createIncident).not.toHaveBeenCalled()
+      })
+
+      it('it went back while the history was being read: that counts too', async () => {
+        mocks.readSessionHistory.mockImplementation(async () => { wentBack = 1; return none })
+        await turnEnded('sid-went-back-mid-read')
+        await later(15_000)
+
+        expect(mocks.obsWarn).not.toHaveBeenCalled()
+        expect(mocks.obsInfo).toHaveBeenCalledTimes(1)
+        expect(vi.getTimerCount()).toBe(0)
+      })
+
+      it('it went back to a message sent mid-turn: a part missing opens no case file', async () => {
+        mocks.readSessionHistory.mockResolvedValue([{ role: 'assistant', text: 'x', timestamp: 't', msgId: 'm1' }])
+        await turnEnded('sid-went-back-part')
+        wentBack = 1
+        await later(15_000)
+
+        expect(mocks.obsWarn).not.toHaveBeenCalled()
+        expect(mocks.createIncident).not.toHaveBeenCalled()
+        expect(mocks.obsInfo).toHaveBeenCalledTimes(1)
+      })
+
+      it('a rewind from before the turn ended excuses nothing: a whole turn missing still reaches the card', async () => {
+        wentBack = 1
+        await turnEnded('sid-went-back-before')
+        await later(15_000)
+        await later(60_000)
+
+        expect(mocks.obsError).toHaveBeenCalledTimes(1)
+        expect(mocks.createIncident).toHaveBeenCalledTimes(1)
+      })
+
+      it('a row that could not be read when the turn ended excuses nothing', async () => {
+        mocks.getSessionByClaudeId.mockRejectedValueOnce(new Error('store busy'))
+        await turnEnded('sid-row-unread')
+        wentBack = 1
+        await later(15_000)
+
+        expect(mocks.readSessionHistory).toHaveBeenCalledTimes(1)
+        expect(mocks.obsWarn).toHaveBeenCalledTimes(1)
+        expect(mocks.obsWarn.mock.calls[0][0]).toMatch(/re-reading before alarming/)
+      })
     })
   })
 })
