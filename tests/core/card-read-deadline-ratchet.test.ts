@@ -88,6 +88,7 @@ const WAITED_ON = [
 const BACKGROUND: Record<string, string> = {
   'src/core/org/thread-describe.ts': 'READ_MS a read, at most 8 at once: the run goes on after its call answered (startDescribe)',
   'src/core/org/thread-audit-meaning.ts': 'the meaning pass of the Organize key\'s merge pairs, run on its own run',
+  'src/core/org/thread-unfinished.ts': 'the count of threads merged or closed unfinished: one background run its route starts and never waits on; each call has its directMs',
   'src/core/org/thread-readable-write.ts': 'a request\'s readable version, started 20 s after his last line by its own timer, never awaited by a write; each call has its directMs',
   'src/core/sessions/step-translate.ts': 'progress-line translations: a read waits on them only by racing its own timer (waitMs), its own call budget (directMs) bounds each',
 }
