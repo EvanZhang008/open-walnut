@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -104,13 +104,21 @@ describe('session history archive sweep', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-archive-age-'))
     const dueFile = path.join(dir, 'due.json')
     fs.writeFileSync(dueFile, JSON.stringify({ dueAt: Date.now() + 5 * 3_600_000 }))
+    const SOON = 61_234
+    // The clock moves only when the test says so; the due file is a real one.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    const timeouts = vi.spyOn(globalThis, 'setTimeout')
+    /** How many passes were put on the clock for a change so far. */
+    const asks = () => timeouts.mock.calls.filter((c) => c[1] === SOON).length
+    const dueAt = () => JSON.parse(fs.readFileSync(dueFile, 'utf8')).dueAt as number
     let age = 60
+    let reads = 0
     let tell = (): void => {}
     const passes: number[] = []
     let release: (() => void) | null = null
     let hold = false
     const sweep = startTranscriptArchiveSweep({
-      dueFile, ageChangeMs: 60, days: async () => age, onChange: async (f) => { tell = f; return () => { tell = () => {} } },
+      dueFile, ageChangeMs: SOON, days: async () => { reads++; return age }, onChange: async (f) => { tell = f; return () => { tell = () => {} } },
       pass: async () => {
         passes.push(age)
         if (hold) await new Promise<void>((r) => { release = r })
@@ -118,42 +126,50 @@ describe('session history archive sweep', () => {
       },
     })
     const set = (v: number): void => { age = v; tell() }
-    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
     try {
-      await wait(20)
       set(70)
-      await wait(150)
+      await expect.poll(() => reads).toBe(2)
+      await vi.advanceTimersByTimeAsync(SOON)
       expect(passes).toEqual([])
+      expect(asks()).toBe(0)
       hold = true
-      set(55); await wait(20); set(54)
-      await expect.poll(() => passes).toEqual([54])
+      set(55)
+      await expect.poll(asks).toBe(1)
+      set(54)
+      await expect.poll(asks).toBe(2)
+      await vi.advanceTimersByTimeAsync(SOON)
+      expect(passes).toEqual([54])
       set(53) // that pass read 54 and still runs
-      await wait(150)
+      await expect.poll(asks).toBe(3)
+      await vi.advanceTimersByTimeAsync(SOON)
       expect(passes).toEqual([54])
       // The pass at work ends while the change's own runs: a restart now still finds the change due.
       release!()
       await expect.poll(() => passes).toEqual([54, 53])
-      await wait(50)
-      expect(JSON.parse(fs.readFileSync(dueFile, 'utf8')).dueAt).toBeLessThan(Date.now() + 60_000)
+      expect(dueAt()).toBeLessThan(Date.now() + 2 * SOON)
       hold = false
       release!()
       // The due time a restart reads is the one after the last pass, or the change's own.
-      await expect.poll(() => JSON.parse(fs.readFileSync(dueFile, 'utf8')).dueAt).toBeGreaterThan(Date.now() + 5.9 * 3_600_000)
+      await expect.poll(dueAt).toBeGreaterThan(Date.now() + 5.9 * 3_600_000)
+      const read = reads
       set(52); sweep.stop()
-      await wait(150)
+      await expect.poll(() => reads).toBe(read + 1)
+      await vi.advanceTimersByTimeAsync(SOON)
       expect(passes).toEqual([54, 53])
-    } finally { sweep.stop(); fs.rmSync(dir, { recursive: true, force: true }) }
+      expect(asks()).toBe(3)
+    } finally { sweep.stop(); vi.restoreAllMocks(); vi.useRealTimers(); fs.rmSync(dir, { recursive: true, force: true }) }
   })
   it('the real config event reaches it', async () => {
     const { bus, EventNames } = await import('../../src/core/event-bus.js')
     let age = 60
     let passes = 0
+    const heard = vi.spyOn(bus, 'subscribe')
     const sweep = startTranscriptArchiveSweep({ dueFile: null, ageChangeMs: 10, days: async () => age, pass: async () => { passes++; return [] } })
     try {
-      await new Promise((r) => setTimeout(r, 50))
+      await expect.poll(() => heard.mock.calls.length).toBe(1)
       age = 30
       bus.emit(EventNames.CONFIG_CHANGED, { key: 'session' }, ['web-ui'])
       await expect.poll(() => passes).toBe(1)
-    } finally { sweep.stop() }
+    } finally { sweep.stop(); heard.mockRestore() }
   })
 })
