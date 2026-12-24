@@ -205,7 +205,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const seenNow = useSeenAtPress(t.id);
   // `box`: typed in that box (thread-box-reply.tsx), so it names the box, and neither the decision nor what the card showed. The why it was not sent, thrown.
   const post = async (text: string, images: ImageAttachment[] | undefined, from: { seen?: ReturnType<typeof seenNow>; box?: ThreadBox }): Promise<OrgThread> => {
-    const out: SentHere | null = from.box ? null : { m: { id: `sending-${randomId()}`, at: new Date().toISOString(), text }, sending: true };
+    const out: SentHere | null = from.box ? null : { m: { id: `sending-${randomId()}`, at: new Date().toISOString(), text, via: 'follow-up' }, sending: true };
     if (out) setSent((was) => [...was, out]);
     const settled = (m?: OrgThreadMessage) => setSent((was) => { const mine = was.find((x) => x.m.id === out?.m.id); return [...was.filter((x) => x !== mine), ...(m ? [{ m, ...(mine?.whole === undefined ? {} : { whole: mine.whole }) }] : [])]; });
     try {
