@@ -106,7 +106,7 @@ export interface ViewMessage {
    * requests it made, and `handedSettledAt`, when all of them were settled. `resultOfAsks`: on a
    * result, the hand-off requests it is the result of (thread-answer-facts.ts handedResultIn).
    */
-  answer?: { text: string; at: string; about?: string[]; part?: boolean; interim?: boolean; handedTo?: string[]; handedAsks?: string[]; handedSettledAt?: string; resultOfAsks?: string[]; filedAt?: string };
+  answer?: { text: string; at: string; about?: string[]; part?: boolean; interim?: boolean; forAct?: true; handedTo?: string[]; handedAsks?: string[]; handedSettledAt?: string; resultOfAsks?: string[]; filedAt?: string };
   /** Answers through this time were visible when the user reacted; travels with the message. */
   readAt?: string;
   /** Filed here only for coming right after his last message, not yet checked by the node (threads-model.ts ThreadMessage.joined). */
@@ -821,9 +821,9 @@ export function watchingOf<T extends Pick<ViewThread, 'watched' | 'closed'> & { 
   return threads.filter(watchedNow).sort((a, b) => a.watched!.at.localeCompare(b.watched!.at) || a.id.localeCompare(b.id));
 }
 
-/** A message of his or an answer of the node's came after `at` (a holding part is no answer: isInterim). */
-function newsSince(t: ViewThread, at: string): boolean {
-  return t.messages.some((m) => m.at > at || (!!m.answer && !isInterim(m) && m.answer.at > at));
+/** A message of his or an answer of the node's came after `at` (a holding part is no answer: isInterim; nor are words under his thanks that add nothing new: forAct). */
+export function newsSince(t: ViewThread, at: string): boolean {
+  return t.messages.some((m) => m.at > at || (!!m.answer && !isInterim(m) && !m.answer.forAct && m.answer.at > at));
 }
 
 /**

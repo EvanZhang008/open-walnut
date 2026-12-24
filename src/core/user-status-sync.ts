@@ -67,6 +67,7 @@ import { marksOnly } from '../lib/threads-change.js';
 import { withReadScope } from './read-scope.js';
 import { meteredWork } from './observability/work-memory.js';
 import { isFrozenList } from '../lib/frozen-list.js';
+import { snoozeWakesTask } from './org/thread-snooze-times.js';
 
 const SUBSCRIBER = 'user-status-sync';
 const OWN_SOURCE = 'user-status';
@@ -608,8 +609,8 @@ export function triggerInputOf(
  * through the same filters as its status (triggerInputOf): a trigger armed in the turn that just
  * ended, on any host, counts (it has not fired, and no check after the work ended said idle); a watch
  * of its own work that said idle after it, a spent trigger or a watch of its own ask does not, as the
- * status reads them. False when the store cannot be read. sessions/nothing-wakes.ts asks this right
- * before the note goes.
+ * status reads them. False when the store cannot be read, and while a snooze it set on a thread has yet to
+ * end: that wakes it (org/thread-snooze-wake.ts). sessions/nothing-wakes.ts asks this right before the note goes.
  */
 export async function nothingWakesNow(
   task: Pick<Task, 'id' | 'recheck_watch' | 'phase_changed_at' | 'status_report'>, input: UserStatusInput,
@@ -622,7 +623,7 @@ export async function nothingWakesNow(
   // own report on the way, so the stored one is not that turn's (claimsWorkNothingWakes). The note
   // asks it once more right before it goes (sessions/nothing-wakes.ts).
   const pendingNow = (): boolean => sessions.some((sid) => isReportPending(sid));
-  const now = { ...input, ...triggerInputOf(task, list, s), reportPending: input.reportPending === true || pendingNow() };
+  const now = { ...input, ...triggerInputOf(task, list, s), threadSnoozeUntil: snoozeWakesTask(task.id), reportPending: input.reportPending === true || pendingNow() };
   if (!claimsWorkNothingWakes(now, now.report, nowMs)) return { holds: false, unwaking: [] };
   // The armed triggers it saw and did not count, each with why: the session must not read one as gone.
   // Which ones is wakingTriggers' word, so a new filter there is named here too; unwakingWhy only says why.
@@ -1014,6 +1015,7 @@ export function statusInputOf(task: Task, facts: StatusFacts, nowMs = Date.now()
     ...triggerInputOf(task, facts.triggers.get(task.id) ?? [], { anyRunning, workEndedMs: workEndedOf(own) }),
     schedules: facts.schedules.get(task.id) ?? [],
     waitUntil: task.wait_until ?? null,
+    threadSnoozeUntil: snoozeWakesTask(task.id),
     hasLeader: !!task.parent_task_id,
     // A leader that completed hears nothing more from its subtasks: a failure goes past it.
     ...(task.parent_task_id && facts.tasksById?.has(task.parent_task_id) ? { leaderOpen: openLeader(facts.tasksById.get(task.parent_task_id)!) } : {}),

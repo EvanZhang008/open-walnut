@@ -39,6 +39,7 @@ const WRITERS: Record<string, string> = {
   splitApartOut: 'his tangent a reply line marks apart becomes a new record on the same node, its record on the card it left, in place (threads_apart_own_card)',
   moveThread: 'under threads_pop_up the record leaves the old node whole (relocateThreadOut)',
   noteClosesTold: 'marks records in place',
+  noteSnoozesEnded: 'marks records in place',
   noteSentToSession: 'marks records in place (the session his relayed reply went to)',
   noteWordsTakenBack: 'marks his words in place (taken back unread) and puts back the decision they ended on that thread',
   noteThreadsRechecked: 'marks records in place',

@@ -28,11 +28,12 @@ import type { OrgThreadsChangedEvent } from '../event-types.js';
 // Only the leader keeps Threads: every replica (the companion and a host replica alike) holds none.
 import { isFollower } from '../server-role.js';
 import { threadsOnNow } from './keeps-threads.js';
+import { noteSnoozes } from './thread-snooze-times.js';
 import { walnutLetterLanguage as letterLang } from '../human-inbox/walnut-letters/languages.js';
 import {
-  ackSeenFor, checkMovable, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, withHisWordsFrom, closeAskOf, credentialFreeTitles, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markUnseenTold, markRechecked, mergeThreads, movedAway, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
+  ackSeenFor, checkMovable, markSnoozesEnded, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, withHisWordsFrom, closeAskOf, credentialFreeTitles, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markUnseenTold, markRechecked, mergeThreads, movedAway, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
   type HandQuoteMark, type QuoteKept,
-  type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type OrgThread, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadUnseenTold, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
+  type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type ThreadSnoozed, type OrgThread, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadUnseenTold, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
   type MergedId,
 } from './threads-model.js';
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
@@ -337,8 +338,9 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   const marks = opts.marksOnly;
   // What the write did to its threads' identity, from the step's last run (told below unless the door tells it).
   let identity = null as IdentityChange | null;
+  let written = null as ThreadsFile | null;
   const step = (read: ThreadsFile): ThreadsFile => {
-    const made = stepAll(read);
+    const made = written = stepAll(read);
     if (marks) marks.moved = !onlyMarksMoved(read, made);
     identity = opts.identityTold === true ? null : identityChange(read, made);
     return made;
@@ -405,6 +407,8 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   // checked against that copy would hold over the write for as long as it is kept.
   forgetPointerThreads(taskId);
   if (!marks || marks.moved) noteThreadsWritten(taskId);
+  // A snooze set, moved or taken off: the pass that wakes its session at its time plans by it.
+  if (written) noteSnoozes(taskId, written);
   const told = typeof opts.identityTold === 'function' ? opts.identityTold() : opts.identityTold === true;
   if (identity && !told) emit({ taskId, ...identity });
   if (saidRefused.length) opts.saidOut?.push(...saidRefused);
@@ -1633,6 +1637,12 @@ export async function noteThreadsRechecked(taskId: string, marks: ReadonlyMap<st
   if (!marks.size || isFollower()) return;
   await mutateThreads(taskId, (cur) => ({ file: markRechecked(cur, marks), out: undefined }), { keepsChatOnly: true });
   emit({ taskId, kind: 'updated', ...(marks.size === 1 ? { threadId: [...marks.keys()][0] } : {}) });
+}
+
+/** The time of these snoozes came and was dealt with (thread-snooze-wake.ts). Quiet: nothing the user sees changed. */
+export async function noteSnoozesEnded(taskId: string, ended: ReadonlyArray<{ id: string; until: string }>, mark: NonNullable<ThreadSnoozed['ended']>): Promise<void> {
+  if (!ended.length || isFollower()) return;
+  await mutateThreads(taskId, (cur) => ({ file: markSnoozesEnded(cur, ended, mark), out: undefined }), { keepsChatOnly: true });
 }
 
 /** Walnut asked the node how these threads' unread replies are shown (thread-unseen-ask.ts). Quiet: nothing the user sees changed. */

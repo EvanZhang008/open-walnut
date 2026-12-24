@@ -22,10 +22,14 @@
  * own channels (the subtask notice, the status line, the reply to its request), and Walnut's closes
  * take a thread whose tasks completed (thread-ended.ts, thread-follow.ts). Only a word of his names it here. tests/e2e/thread-listed-task-quiet.test.ts holds that.
  *
+ * The threads whose snooze ended wake their session on the same timer, at that time (thread-snooze-wake.ts).
+ *
  * Primary only, never on an ephemeral server (a copied thread would wake a copied node), and not
  * while the org is off; a node whose team or session the user stopped is not woken. `WALNUT_THREAD_RECHECK=0`
  * turns it off.
  */
+import { AsyncResource } from 'node:async_hooks';
+import { doorTimerFloorMs } from '../leader/switch/doors.js';
 import { loopFailed, watchLoop } from '../watch-guard/loops.js';
 import { IS_EPHEMERAL } from '../../constants.js';
 import { log } from '../../logging/index.js';
@@ -37,6 +41,8 @@ import { sharedAnswers, threadOverdue, type ThreadOverdue } from './thread-view.
 import { cutEnd } from '../text-cut.js';
 import { heldOwed, owesNothingSince } from './answered-since.js';
 import type { OrgThread, ThreadRecheck } from './threads-model.js';
+import { nextSnoozeEnd, onSnoozeSet, putOffSnoozes } from './thread-snooze-times.js';
+import { readAllSnoozes, runSnoozeWakes } from './thread-snooze-wake.js';
 import { experimentalEnabled, type ExperimentalFeatureId } from '../experimental.js';
 import { keepsThreads } from './keeps-threads.js';
 import { handedWorkOf } from './thread-at-work.js';
@@ -261,11 +267,12 @@ export function threadRecheckMessage(due: readonly DueThread[], nowMs: number, e
  * One note of the threads' own into a node's session, under the re-check's source (the org's off
  * switch blocks it, a wait it interrupts comes back): this pass's, and a decision line the turn's end
  * refused after its status question (reply-card-told.ts). `afterTurn`: a turn that runs keeps it in
- * the queue until it ends. Throws what the send throws.
+ * the queue until it ends; `messageId`: the queue takes that id once; `endsWait`: it is what a parked task
+ * waits for, so its wait does not come back. Throws what the send throws.
  */
-export async function sendThreadNote(sessionId: string, message: string, taskId: string, opts: { afterTurn?: boolean } = {}): Promise<void> {
+export async function sendThreadNote(sessionId: string, message: string, taskId: string, opts: { afterTurn?: boolean; messageId?: string; endsWait?: boolean } = {}): Promise<void> {
   const { sendMessageToSession } = await import('../session-message-queue.js');
-  await sendMessageToSession(sessionId, message, { source: THREAD_RECHECK_SOURCE, taskId, ...(opts.afterTurn ? { afterTurn: true } : {}) });
+  await sendMessageToSession(sessionId, message, { source: THREAD_RECHECK_SOURCE, taskId, ...(opts.afterTurn ? { afterTurn: true } : {}), ...(opts.endsWait ? { endsWait: true } : {}), ...(opts.messageId ? { messageId: opts.messageId, onceById: true } : {}) });
 }
 
 /**
@@ -318,7 +325,7 @@ export async function nodeWillBeAsked(taskId: string): Promise<boolean> {
   }
 }
 
-let timer: ReturnType<typeof setInterval> | null = null;
+let timer: ReturnType<typeof setTimeout> | null = null;
 let passRunning = false;
 
 /**
@@ -344,7 +351,9 @@ export async function runThreadRecheck(nowMs = Date.now()): Promise<string[]> {
     if (!(await isOrgEnabled())) return woken;
     const { listTasks } = await import('../task-manager.js');
     const all = await listTasks();
-    const nodes = await nodesReminded(all);
+    // First the threads whose snooze ended (thread-snooze-wake.ts); a node woken for one hears of its overdue ones on a later pass.
+    woken.push(...await runSnoozeWakes(all, nowMs));
+    const nodes = (await nodesReminded(all)).filter((n) => !woken.includes(n.id));
     const store = await import('./threads-store.js');
     const settle = await import('./thread-handed-settle.js');
     // The request records are reached at most once in a pass, and only for a node with a hand-off row to read.
@@ -409,12 +418,53 @@ export async function runThreadRecheck(nowMs = Date.now()): Promise<string[]> {
   return woken;
 }
 
+/** The step a snooze's end asks for between two passes: those threads alone (thread-snooze-wake.ts). A pass that runs now does it itself. */
+async function runDueSnoozes(): Promise<void> {
+  if (passRunning) return;
+  passRunning = true;
+  try {
+    const { isOrgEnabled } = await import('./org-enabled.js');
+    if (!(await isOrgEnabled())) { putOffSnoozes(); return; }
+    const { listTasks } = await import('../task-manager.js');
+    await runSnoozeWakes(await listTasks());
+  } catch (err) {
+    putOffSnoozes();
+    throw err;
+  } finally {
+    passRunning = false;
+  }
+}
+
+/** The snoozes a restart forgot are read this long after the start, out of the boot's way. */
+const FIRST_SNOOZE_READ_MS = 15_000;
+
 export function startThreadRecheck(): { stop: () => void } {
   // Held here, not only by where the server starts it: on an ephemeral server a copied node's session
   // is the real one's id, so a note there would start a turn in the real session (thread-note-count.ts counts instead).
   if (!recheckPassesRun() || timer) return { stop: () => {} };
   const beat = watchLoop('thread-recheck', THREAD_RECHECK_SCAN_MS);
-  timer = setInterval(() => beat.tick(() => runThreadRecheck()), THREAD_RECHECK_SCAN_MS);
-  timer.unref?.();
-  return { stop: () => { beat.stop(); if (timer) clearInterval(timer); timer = null; } };
+  let scanAt = Date.now() + THREAD_RECHECK_SCAN_MS;
+  let stopped = false;
+  const run = (): void => {
+    const pass = Date.now() >= scanAt;
+    if (pass) scanAt = Date.now() + THREAD_RECHECK_SCAN_MS;
+    beat.tick(() => (pass ? runThreadRecheck() : runDueSnoozes()).finally(arm));
+  };
+  // One timer: the next pass, or the soonest snooze's end when that comes first. Never sooner than the
+  // floor (1 s): a snooze a run could not deal with never spins it. A run that hangs stops no later one.
+  const arm = (): void => {
+    if (stopped) return;
+    if (timer) clearTimeout(timer);
+    // A machine clock set back puts every time far ahead: never more than one period away.
+    scanAt = Math.min(scanAt, Date.now() + THREAD_RECHECK_SCAN_MS);
+    timer = setTimeout(() => { run(); arm(); }, Math.max(doorTimerFloorMs(), Math.min(scanAt, nextSnoozeEnd() ?? scanAt) - Date.now()));
+    timer.unref?.();
+  };
+  // In the start's own context: a write that sets a snooze arms it, and a run must not count as that write's turn (turn-wrote.ts).
+  const plan = AsyncResource.bind(arm);
+  plan();
+  onSnoozeSet(plan);
+  const first = setTimeout(() => { void readAllSnoozes().catch((err) => log.task.warn('org threads: snoozes not read at the start', { error: err instanceof Error ? err.message : String(err) })); }, FIRST_SNOOZE_READ_MS);
+  first.unref?.();
+  return { stop: () => { stopped = true; onSnoozeSet(null); clearTimeout(first); beat.stop(); if (timer) clearTimeout(timer); timer = null; } };
 }

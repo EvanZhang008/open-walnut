@@ -39,6 +39,17 @@ describe('an armed trigger of its own wakes the task', () => {
     }
   })
 
+  it('a snooze it set on a thread is a waker too: its own work goes on till then, never stopped with nothing to wake it', () => {
+    const until = ago(-3600_000)
+    const none = { ...base, phase: 'IN_PROGRESS' as const, triggers: [], waitUntil: null }
+    for (const processStatus of ['idle', 'stopped']) {
+      expect(deriveUserStatus({ ...none, processStatus }, NOW), processStatus).toMatchObject({ state: 'waiting', kind: 'stuck' })
+      expect(deriveUserStatus({ ...none, processStatus, threadSnoozeUntil: until }, NOW), processStatus).toMatchObject({ until })
+      expect(deriveUserStatus({ ...none, processStatus, threadSnoozeUntil: until }, NOW).kind, processStatus).not.toBe('stuck')
+      expect(deriveUserStatus({ ...none, processStatus, threadSnoozeUntil: ago(1) }, NOW), processStatus).toMatchObject({ kind: 'stuck' })
+    }
+  })
+
   it('a scheduled routine of its own is a waker too while in progress', () => {
     const s = deriveUserStatus({ ...base, phase: 'IN_PROGRESS', processStatus: 'stopped', triggers: [], schedules: [{ name: 'Daily digest', nextAt: ago(-3600_000) }] }, NOW)
     expect(s).toMatchObject({ state: 'waiting', kind: 'time', waitingOn: 'Its next scheduled run (Daily digest)' })

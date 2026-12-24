@@ -91,6 +91,7 @@ export const NOTICE_WAKES: Readonly<Record<string, string>> = {
   fire_budget_held: 'the session\'s own trigger is holding fires back on its daily budget: only its owner can raise the budget or slow the check',
   'threads-overdue': 'threads wait on this node\'s decision past their time',
   'threads-held': 'threads_explicit_open: its open-thread list is 4 hours old, changed through someone else since and a message came after it (his design page: wake it to give the list)',
+  'snooze-ended': 'the time a thread was put aside until has come: its session goes on with it (org/thread-snooze-wake.ts)',
   'thread-work-ended': 'older queued rows only: the retired notice that a listed task of a thread ended (threads_work_ended_tell); nothing sends it now',
   'threads-audit': 'older queued rows only: the retired thread check found two cards on one subject, or a decision for him outside his Needs you: what he sees is wrong until the node fixes it',
   'threads-stale': 'the user asked for stale cards to be brought up to date: their agent updates each or flags it outdated',

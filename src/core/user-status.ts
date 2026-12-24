@@ -392,6 +392,8 @@ export interface UserStatusInput {
   /** Enabled scheduled routines that run in this task's session, with their next run (ISO). */
   schedules?: readonly { name: string; nextAt?: string | null }[];
   waitUntil?: string | null;
+  /** When the soonest snooze it set on a thread ends (ISO): it is woken then (org/thread-snooze-times.ts snoozeWakesTask). */
+  threadSnoozeUntil?: string | null;
   /** The task has a leader (a parent task). */
   hasLeader?: boolean;
   /** Its open subtasks: their news (a completion, an error) wakes it. */
@@ -958,7 +960,7 @@ function ownWork(input: UserStatusInput, report: StatusReport | null, w: ReturnT
   const teamWorks = (input.workersAtWork ?? []).some((t) => clean(t));
   const carriesOn = input.outlivingUnknown && input.processStatus === 'idle' && !teamWorks ? 'process' : carrierOf(input, nowMs);
   if (!carriesOn) return null;
-  const until = input.phase === 'WAITING' && input.waitUntil && Date.parse(input.waitUntil) > nowMs ? input.waitUntil : undefined;
+  const until = clockOf(input, nowMs);
   return strip<UserStatus>({ state: 'working', carriesOn, ...w, ...(until ? { until } : {}) });
 }
 
@@ -967,10 +969,16 @@ function claimsOwnWork(report: Pick<StatusReport, 'state' | 'waiting_kind'>): bo
   return report.state === 'working' || (report.state === 'waiting' && report.waiting_kind === 'own');
 }
 
-/** What brings back a task whose own work has no process of its own left: an armed watch, or its WAITING clock. */
-function carrierOf(input: Pick<UserStatusInput, 'triggers' | 'phase' | 'waitUntil'>, nowMs: number): 'watch' | 'clock' | null {
+/** The time that brings the task back: its WAITING clock, or the end of a snooze it set on a thread, the sooner; none, undefined. */
+function clockOf(input: Pick<UserStatusInput, 'phase' | 'waitUntil' | 'threadSnoozeUntil'>, nowMs: number): string | undefined {
+  return [input.phase === 'WAITING' ? input.waitUntil : null, input.threadSnoozeUntil]
+    .filter((t): t is string => !!t && Date.parse(t) > nowMs).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+}
+
+/** What brings back a task whose own work has no process of its own left: an armed watch, or a clock (clockOf). */
+function carrierOf(input: Pick<UserStatusInput, 'triggers' | 'phase' | 'waitUntil' | 'threadSnoozeUntil'>, nowMs: number): 'watch' | 'clock' | null {
   if ((input.triggers ?? []).some((t) => clean(t))) return 'watch';
-  return input.phase === 'WAITING' && input.waitUntil && Date.parse(input.waitUntil) > nowMs ? 'clock' : null;
+  return clockOf(input, nowMs) ? 'clock' : null;
 }
 
 /**
@@ -981,7 +989,7 @@ function carrierOf(input: Pick<UserStatusInput, 'triggers' | 'phase' | 'waitUnti
  * Never for Main, a lead (their teams' news wakes them), a program's run or a snoozed task. One rule for both.
  */
 export function claimsWorkNothingWakes(
-  input: Pick<UserStatusInput, 'isMain' | 'isLead' | 'programRun' | 'snoozedUntil' | 'outliving' | 'outlivingUnknown' | 'ownWorkTriggers' | 'triggers' | 'phase' | 'waitUntil' | 'processStatus' | 'waitingOnTasks' | 'openWorkers' | 'workersAtWork' | 'reportPending' | MachineWaitSource>,
+  input: Pick<UserStatusInput, 'isMain' | 'isLead' | 'programRun' | 'snoozedUntil' | 'outliving' | 'outlivingUnknown' | 'ownWorkTriggers' | 'triggers' | 'phase' | 'waitUntil' | 'threadSnoozeUntil' | 'processStatus' | 'waitingOnTasks' | 'openWorkers' | 'workersAtWork' | 'reportPending' | MachineWaitSource>,
   report: Pick<StatusReport, 'state' | 'waiting_kind'> | null | undefined,
   nowMs: number = Date.now(),
 ): boolean {
@@ -1356,15 +1364,16 @@ function stampChecked(out: UserStatus, input: UserStatusInput, nowMs: number): v
 
 /**
  * What will wake a task whose turn is over: an armed trigger of its own (a fire resumes a stopped
- * session), else, with `schedules`, a scheduled routine that runs in its session. Null when
- * nothing will. 2026-10-29: a task parked on two armed triggers read "stuck, nothing will wake
+ * session), else, with `schedules`, a scheduled routine that runs in its session, else the end of a
+ * snooze it set on a thread. Null when nothing will. 2026-10-29: a task parked on two armed triggers read "stuck, nothing will wake
  * it" in the seconds between its turn's end and the phase write, and was pushed to Main so.
  */
 function wakeSource(input: UserStatusInput, w: ReturnType<typeof words>, nowMs: number, schedules: boolean): UserStatus | null {
   const triggers = (input.triggers ?? []).map(clean).filter(Boolean);
   if (triggers.length) return strip<UserStatus>({ state: 'waiting', kind: 'other', waitingOn: `A watch: ${triggers.join(', ')}`, ...w });
   const runs = schedules ? (input.schedules ?? []).filter((r) => clean(r.name)) : [];
-  if (!runs.length) return null;
+  const snoozed = input.threadSnoozeUntil && Date.parse(input.threadSnoozeUntil) > nowMs ? input.threadSnoozeUntil : null;
+  if (!runs.length) return snoozed ? strip<UserStatus>({ state: 'waiting', kind: 'time', waitingOn: 'The time it put a thread aside until', until: snoozed, ...w }) : null;
   const next = runs.map((r) => r.nextAt).filter((t): t is string => !!t && Date.parse(t) > nowMs).sort()[0];
   return strip<UserStatus>({ state: 'waiting', kind: 'time', waitingOn: `Its next scheduled run (${runs.map((r) => clean(r.name)).join(', ')})`, ...(next ? { until: next } : {}), ...w });
 }

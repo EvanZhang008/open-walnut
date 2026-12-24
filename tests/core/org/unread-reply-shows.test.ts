@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { byMessage, partAnswers } from '../../../src/core/org/reply-part-answers.js'
 import { resetReadMarks } from '../../../src/core/org/reply-turn-read.js'
 import { readCardTags } from '../../../src/lib/card-tag.js'
-import { emptyThreads, fileMessage, setAnswers, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { emptyThreads, fileMessage, mergeThreads, openThread, setAnswers, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { BARE_HOLD_MAX, answerForHim, cardView, hasUnreadReply, listedAbove, listedForHim, shownToHim, unreadReplyAbove } from '../../../src/core/org/thread-view.js'
 import { threadGroupWhy, threadStateOf, threadsForHim } from '../../../src/core/org/thread-groups.js'
 import { ackAnswersOn, ackLeavesOwed, owedCardAck } from '../../../src/core/org/thread-answer-ack.js'
@@ -63,6 +63,27 @@ describe('a reply with words for him keeps the card in his sight, its state word
   it('the same under a working line reads Working', () => {
     const { f, id } = asked(SUBSTANCE, 'working')
     expect(groupOf(thread(f, id))).toMatchObject({ group: 'read', stands: 'working' })
+  })
+
+  it.each(['waiting', 'working'] as const)('a merge with a thread put aside takes no unread reply from his sight, whichever of the two stays (%s line)', (state) => {
+    for (const [words, unread] of [[SUBSTANCE, true], [BARE, false]] as const) {
+      const { f, id } = asked(words, state)
+      // His other ask, held with bare words and put aside, goes under the card.
+      let g = fileMessage(f, { text: 'and lime for the beds', via: 'chat', sid: 'S1', at: at(3) }).file
+      const lime = g.threads.find((t) => t.id !== id)!.id
+      g = fileParts(g, `${BARE}\n<walnut-card thread="${lime}" state="waiting"/>`, { after: at(2), upTo: at(4) })
+      g = updateThread(g, lime, { state: 'pending', snooze: '3d' }, BY, at(4)).file
+      const until = thread(g, lime).snoozed!.until
+      const into = mergeThreads(g, lime, id, BY, at(5)).thread
+      expect(into.snoozed?.until, words).toBe(unread ? undefined : until)
+      expect(shownToHim(into, undefined, NOW), words).toBe(unread)
+      // The card goes under a thread of the node's own that is put aside.
+      const own = openThread(f, { title: 'Lime', text: 'Lime for the beds.', from: 'node', state: 'pending' }, BY, at(3))
+      const aside = updateThread(own.file, own.thread.id, { snooze: '3d' }, BY, at(4))
+      const under = mergeThreads(aside.file, id, own.thread.id, BY, at(5)).thread
+      expect(under.snoozed?.until, words).toBe(unread ? undefined : aside.thread.snoozed!.until)
+      expect(shownToHim(under, undefined, NOW), words).toBe(unread)
+    }
   })
 
   it('bare holding words surface nothing: the card stays the node\'s move', () => {

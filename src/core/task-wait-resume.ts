@@ -134,8 +134,8 @@ export function waitExitCause(trigger: string, sendSource: string | undefined, e
  */
 export type InjectedLineClass = 'peer' | 'walnut-notify' | 'ends' | null;
 
-/** Notice outcomes a send carries with endsWait (subtask-notices.ts, session-request-notify.ts). */
-const WAIT_ENDING_OUTCOMES: ReadonlySet<string> = new Set(['completed', 'error', 'timeout', 'awaiting_human']);
+/** Notice outcomes a send carries with endsWait (subtask-notices.ts, session-request-notify.ts, org/thread-snooze-wake.ts). */
+const WAIT_ENDING_OUTCOMES: ReadonlySet<string> = new Set(['completed', 'error', 'timeout', 'awaiting_human', 'snooze-ended']);
 const HINT_OPEN = '<system-reminder>';
 const HINT_CLOSE = '</system-reminder>';
 

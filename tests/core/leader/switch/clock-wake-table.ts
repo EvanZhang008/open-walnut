@@ -79,7 +79,6 @@ export const WAKE_CLOCKS: Record<string, Wake[]> = {
   'src/core/org/thread-answers.ts': [UNREAD],
   'src/core/org/thread-benchmark.ts': [['turn', 'its tick asks withBackgroundTurn(\'thread-benchmark\'), after everything a person reads']],
   'src/core/org/thread-follow.ts': [UNREAD],
-  'src/core/org/thread-recheck.ts': [UNREAD],
   'src/core/org/thread-reply.ts': [UNREAD],
   'src/core/peers/gateway-answer.ts': [UNREAD],
   'src/core/plugins/backend-runner.ts': [UNREAD],
@@ -199,6 +198,7 @@ export const WAKE_CLOCKS: Record<string, Wake[]> = {
 }
 
 export const WAKE_REARMING: Record<string, Wake[]> = {
+  'src/core/org/thread-recheck.ts': [UNREAD],
   'src/core/push/quiet-hold.ts': [['light', 'the moment a quiet hold that follows a macOS Focus stops holding phone pushes (armLapse): one timer, armed only while such a hold is on; at a wake its tick reads quiet from memory and, only when pushes are held, sends the one catch-up push (at most 50 held items looked up), then arms again']],
   'src/providers/spawn-pool.ts': [['light', 'the wait for the pool thread\'s answer to a signal (watchSignal): armed only while a signal handed to the thread is unanswered; its tick reads two counters and arms again, or ends a thread that stayed silent and answers the calls that waited on it: memory only, no file read or written']],
   'src/core/integration-loader.ts': [['light', 'the Plugin code deadline (withPluginCodeDeadline): armed only while a plugin\'s code is awaited (its module\'s evaluation, its activation); when due it reads the bundle warm-up\'s time and the sleep ledger from memory, then arms again or fails that one wait: no work of its own, no file read']],

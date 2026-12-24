@@ -104,6 +104,8 @@ export interface ThreadSnoozed {
   until: string;
   at: string;
   by: ThreadWriter;
+  /** Its time came and was dealt with (thread-snooze-wake.ts: a session woken, or nobody to wake), when; `pending`: the wake is on its way, in the note `note` (its id: sent again, the queue takes it once). */
+  ended?: { at: string; pending?: true; note?: string };
 }
 
 /** One hand-off that listed a task on a thread by his quoted words (OrgThread.handQuoted). */

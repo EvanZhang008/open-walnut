@@ -2728,6 +2728,41 @@ The id is in `RETIRED_THREADS_EXPERIMENTS`; a stored `endedTold` mark or a chang
 stamp from an older version is left as it is and read by nothing.
 Test: `tests/e2e/thread-listed-task-quiet.test.ts`.
 
+### A snooze's end wakes the session (2026-12-24)
+
+A thread put aside until a time (`snooze`) comes back to its group at that time, and a session goes on with
+it without being asked (`thread-snooze-wake.ts`). Before, only the card came back, and one with nothing
+unread stayed under Waiting with nobody told.
+
+- **Who**: the task that set the snooze; when he set it, or that task cannot be woken, the task that holds
+  the thread. A task that is complete, in a team he stopped or with a session he stopped is not woken, nor
+  one at all where the threads of the holding task are off. A move takes the old holder's snooze along as the
+  new holder's; a merge keeps the nearer one, but takes nothing from his sight: a card there gets none, and loses its own when what is his to see came with the merge.
+- **Not in a turn**: that turn may close or answer the thread, so it is judged again a minute later, until the
+  session is out. A session that failed and may come back keeps its snooze and is
+  tried again every 10 minutes; for one that failed for good the holder is asked, then the card says so.
+- **Not at all**: a thread closed, unsnoozed, written in by him or answered since (`newsSince`, the rule that
+  ends a snooze early), and his own snooze of a card that is his to read or decide: the next move is his.
+- **Once**: `snoozed.ended` is written on the snooze before the note goes (`pending` until it went, tried
+  again after 10 minutes, with the same note and id: the queue takes an id once); a new snooze has none.
+  Several due for one session are one note. The note ends a parked task's wait.
+- **No crowd**: a step starts at most 5 sessions, the longest due first; the rest a minute later. A snooze a
+  session sets lasts at least 5 minutes, and its receipt says so when it asked for less; his own lasts what he says.
+- **The card after**: the woken session's next write places it (a result or a question brings it to him,
+  a new snooze starts over). When no session can go on, the card says so in a message of its own, unread, with what it said before still on it,
+  so it stands with his other ended snoozes and never stays put aside unknown to anyone.
+- **When**: no clock of its own. The reminder's timer (`startThreadRecheck`) runs at the soonest snooze's
+  end when that is sooner than its next pass, at most one second late; every write of a node's threads and
+  one read at the start keep the times (`thread-snooze-times.ts`).
+- **With the turn's card line**: a `thread_update` snooze stands after the working, update or waiting line that
+  ends the same turn, with words or none, so a line needs no time of its own. A needs line, or an answered one with a result, is news and ends it.
+- **A clock of its own**: while a snooze it set has yet to end, the session's task reads as waiting till then
+  (`user-status.ts` `carrierOf`), and it is not told that nothing will wake it (`sessions/nothing-wakes.ts`).
+- **From before this**: a snooze that ended more than three days (`SNOOZE_LATE_MS`) before this first ran on the
+  store (`org/thread-snooze-wake.json`, written once) is only marked. Every later one wakes its session, however
+  long the server was off.
+- **Off** with the org, with `WALNUT_THREAD_RECHECK=0` and on an ephemeral server, as the reminder is.
+
 ### threads_compact_ask: the agent decides first how its unread replies are shown
 
 2026-12-17. A card held several progress replies of one piece of work in a row, and only the

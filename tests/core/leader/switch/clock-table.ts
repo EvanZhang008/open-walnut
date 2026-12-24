@@ -81,7 +81,6 @@ export const CLOCKS: Record<string, Clock[]> = {
   'src/core/org/thread-answers.ts': [['stopped', 'stopped by stopServer before the final batch', 'threadAnswersHandle.stop(']],
   'src/core/org/thread-benchmark.ts': [['stopped', 'stopped by stopServer before the final batch; a pass in flight stops at its next node and writes no rows once the stop began (homeWritesStopped)', 'threadBenchmarkHandle?.stop()']],
   'src/core/org/thread-follow.ts': [['stopped', 'stopped by stopServer before the final batch', 'threadFollowHandle.stop(']],
-  'src/core/org/thread-recheck.ts': [['stopped', 'stopped by stopServer before the final batch', 'threadAnswersHandle.stop(']],
   'src/core/org/thread-reply.ts': [['stopped', 'stopped by stopServer before the final batch', 'threadRepliesHandle.stop(']],
   'src/core/peers/gateway-answer.ts': [['none', 'Every 60 s only while refusals are logged: log lines (logs/, rebuildable); clears itself when the refusal log is empty (:~128).']],
   'src/core/plugins/backend-runner.ts': [['stopped', 'stopped by stopServer before the final batch; a look in flight loads one plugin again here or holds it', 'stopLeaderBackendRunner(']],
@@ -355,6 +354,7 @@ export const STARTERS: Record<string, [StarterKind, string, string?]> = {
  * name), one entry a timer in source order, kinds as CLOCKS. Read from the source on 2026-11-25 (review round 2).
  */
 export const REARMING: Record<string, Clock[]> = {
+  'src/core/org/thread-recheck.ts': [['stopped', 'stopped by stopServer before the final batch', 'threadAnswersHandle.stop(']],
   'src/core/push/quiet-hold.ts': [['none', 'The moment a quiet hold that follows a macOS Focus stops holding phone pushes (12 hours from the Focus\'s start, armLapse): it sends the one catch-up push, which the outward doors guard, and rewrites local/quiet-held-push.json (machine-local); no leader data.']],
   'src/providers/spawn-pool.ts': [['none', 'The wait for the pool thread\'s answer to a signal (watchSignal, POOL_KILL_ACK_MS), armed again while the thread told something or made start progress: memory only; a thread that stays silent is ended as a death and its lost children signalled by pid. It writes nothing.']],
   'src/core/integration-loader.ts': [['none', 'The Plugin code deadline (withPluginCodeDeadline): when it comes due it waits again for the time the plugin\'s bundle waited on its packages since it was armed (plugins/plugin-bundle-warm.ts; while such a wait is under way, for a floor at least) and for the awake time a sleep took from it (lib/awake-deadline.ts), then fails the wait on the plugin\'s code; memory only, it writes nothing.']],

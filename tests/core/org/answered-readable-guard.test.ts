@@ -325,6 +325,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/thread-one-matter-check.ts': [3, 'the same-matter read\'s input and verdict, never stored'],
   'src/core/org/thread-one-object-join.ts': [1, 'a join patch: always its words (reply), through updateThread'],
   'src/core/org/thread-question.ts': [2, 'a merge\'s state: only with an answer the merging reply gives his message'],
+  'src/core/org/thread-snooze-wake.ts': [1, 'patchThread with Walnut\'s fixed words when a snooze ended with no session to wake: updateThread checks it'],
   'src/core/org/thread-reply-rows.ts': [1, 'a reply row\'s view, never stored'],
   'src/core/org/thread-take-back.ts': [2, 'his words taken back unread: the state the thread had before them, its answer as it was'],
   'src/core/org/threads-model.ts': [11, 'updateThread itself (the rule runs before its return: patch.state, a reopen, a hidden card with new words), the normalizer, openThread (an open is in the state it gives), mergeThreads, which raises a card only with the joined words carried in, and boxActOn, whose state is ackOwedState\'s (working or pending, never answered)'],

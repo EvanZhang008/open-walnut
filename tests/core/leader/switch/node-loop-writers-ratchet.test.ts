@@ -41,6 +41,7 @@ const LOOPS: Record<string, Array<[Kind, string]>> = {
     ['short', 'userWordsQuoted: reads only'],
   ],
   'src/core/org/held-threads.ts': [['short', 'rebuildLedger: reads each node\'s threads into the in-memory ledger']],
+  'src/core/org/thread-snooze-wake.ts': [['short', 'readAllSnoozes: reads each node\'s threads once at the start for the snooze times kept in memory, writes nothing']],
   'src/core/org/thread-reply.ts': [['short', 'the boot pass over replies on their way: reads, arms a wake per node']],
   'src/core/org/thread-settle-run.ts': [['short', 'settleAllNodes: at most SWEEP_NODES_MAX nodes, a store write each']],
   'src/core/org/thread-ended.ts': [['short', 'closeEndedThreads: a close per thread whose work ended, store writes only']],

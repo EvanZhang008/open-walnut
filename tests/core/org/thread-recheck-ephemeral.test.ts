@@ -15,12 +15,12 @@ afterEach(() => { vi.restoreAllMocks(); delete process.env.WALNUT_THREAD_RECHECK
 
 describe('the thread reminder on an ephemeral server', () => {
   it('starts no clock, whatever the environment asks', () => {
-    const clock = vi.spyOn(globalThis, 'setInterval')
+    const clocks = [vi.spyOn(globalThis, 'setInterval'), vi.spyOn(globalThis, 'setTimeout')]
     for (const env of [undefined, '1', 'count']) {
       if (env === undefined) delete process.env.WALNUT_THREAD_RECHECK
       else process.env.WALNUT_THREAD_RECHECK = env
       startThreadRecheck().stop()
     }
-    expect(clock).not.toHaveBeenCalled()
+    for (const clock of clocks) expect(clock).not.toHaveBeenCalled()
   })
 })

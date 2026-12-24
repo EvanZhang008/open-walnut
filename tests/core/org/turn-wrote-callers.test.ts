@@ -97,6 +97,8 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/org/thread-entry-read.ts writeThreadsFor': [1, BOOK],
   'src/core/org/thread-recheck.ts noteThreadsRechecked': [2, BOOK],
   'src/core/org/thread-recheck.ts noteThreadsUnseenTold': [1, BOOK],
+  'src/core/org/thread-snooze-wake.ts noteSnoozesEnded': [2, BOOK],
+  'src/core/org/thread-snooze-wake.ts patchThread': [1, 'quiet: the timer\'s own message on a card whose snooze ended with no session to go on: no turn wrote it'],
   'src/core/org/thread-capture.ts fileThreadMessage': [3, HIS],
   'src/core/org/thread-capture.ts noteClosesTold': [1, BOOK],
   'src/core/org/thread-capture.ts noteSentToSession': [2, BOOK],

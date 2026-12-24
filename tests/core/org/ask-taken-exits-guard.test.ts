@@ -128,6 +128,8 @@ const WRITERS: Record<string, string[]> = {
   'src/core/org/thread-reply.ts': ['state:pending'],
   'src/core/org/thread-report-ask.ts': ['state:pending'],
   'src/core/org/thread-settle.ts': ['closed.settled:chat'],
+  // Its snooze ended, no session can go on with it and it is not in his sight: it comes back as an update that says so.
+  'src/core/org/thread-snooze-wake.ts': ['state:answered'],
   'src/core/org/thread-supersede.ts': ['state:pending', 'closed.how:dropped', 'replaced by its new card', 'replaced, stepped aside pending'],
   'src/core/org/thread-task-ask.ts': ['state:pending'],
   // A merge split back with no record of the merged thread left: the thread made again from its messages, as a new one.

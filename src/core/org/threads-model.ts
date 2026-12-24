@@ -69,7 +69,7 @@ import { maskedView } from '../credential-originals.js';
 import { CREDENTIAL_TITLE_WORDS, PICTURE_TITLE_WORDS } from '../human-inbox/walnut-letters/receipt-words.js';
 import { CREDENTIAL_MASK, nothingLeft, withoutCredentials, writtenTitleWithoutCredentials } from '../credential-text.js';
 import { cutEnd } from '../text-cut.js';
-import { ACK_PLACES, cardView, exchangesOf, hasThreadNews, hasUnseenAnswer, readAfter, readsWhatCameBefore, seenFrom, sharedAnswers, threadReactionAt, type AckPlaced } from './thread-view.js';
+import { ACK_PLACES, cardView, exchangesOf, hasThreadNews, hasUnseenAnswer, newsSince, readAfter, readsWhatCameBefore, seenFrom, sharedAnswers, shownToHim, threadReactionAt, type AckPlaced } from './thread-view.js';
 import { readsNothingOnItsThread } from './reads-nothing.js';
 import { decisionBoxSeen } from './choice-reads.js';
 import { choiceSeenReadOn, repeatsSeen } from './choice-reads-seen.js';
@@ -139,7 +139,7 @@ import { boxAnswersDecision, replyBoxSeen } from './thread-requests-ack.js';
 import {
   THREAD_CLOSE_HOWS, THREAD_SOURCES, type OrgThread, type ThreadClosed, type ThreadOpener, type ThreadSource,
   type ThreadWatched, type HandQuoteMark, type QuoteKept, type ThreadRecheck, type ThreadUnseenTold,
-  type ThreadMove, type ThreadMoveKind, type ThreadsFile,
+  type ThreadMove, type ThreadMoveKind, type ThreadSnoozed, type ThreadsFile,
 } from './thread-types.js';
 export {
   THREAD_CLOSE_HOWS, THREAD_SOURCES, type OrgThread, type ThreadApart, type ThreadApartOut, type ThreadClosed,
@@ -1275,6 +1275,8 @@ function checkHandedToUser(by: ThreadWriter, input: UserKindInput, card: { askWo
 const SNOOZE_UNIT_MS: Record<string, number> = { m: 60_000, h: 3_600_000, d: 86_400_000 };
 /** The longest snooze: a year. */
 const SNOOZE_MAX_MS = 366 * 86_400_000;
+/** The shortest one a session sets: its end is a turn of that session, so "1m" each time would be 60 turns an hour. His own is as he says. */
+export const SNOOZE_MIN_MS = 5 * 60_000;
 
 /**
  * When a snooze ends: an ISO datetime, a date alone (that day's local midnight, as a task's start
@@ -1835,7 +1837,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     if (!patch.snooze.trim()) delete next.snoozed;
     else {
       if (cur.closed && !patch.reopen) throw new ThreadError('thread_closed', 409, `Thread ${id} is closed: there is nothing to snooze.`);
-      next.snoozed = { until: parseSnoozeUntil(patch.snooze, at), at, by };
+      const until = parseSnoozeUntil(patch.snooze, at);
+      next.snoozed = { until: by === 'human' ? until : new Date(Math.max(Date.parse(until), Date.parse(at) + SNOOZE_MIN_MS)).toISOString(), at, by };
     }
   }
   if (patch.options !== undefined) {
@@ -2154,6 +2157,12 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   if (carry && carried && next.compact?.parts.some((p) => p.id === 'description')) delete next.compact;
   // A result he has not read on top is in his sight, unless the card waits on his decision or his words wait for the node.
   if (carry?.raises && carried && next.state !== 'needs' && turn.state !== 'working') next.state = 'answered';
+  // A snooze goes with the kept thread (mergedSnooze), but takes nothing from his sight: a card in it (a decision, a reply he has not
+  // read, whatever its state) gets none, and loses its own when what is his to see came with the merge.
+  const inSight = (t: OrgThread, other: string): boolean => shownToHim(t, sharedAnswers(file.threads.map((x) => (x.id === t.id ? t : x)).filter((x) => x.id !== other)), Date.parse(at));
+  const snoozed = mergedSnooze(into, from, at);
+  if (!inSight({ ...next, snoozed: undefined }, fromId)) { if (snoozed && HIDDEN_STATES.has(next.state)) next.snoozed = snoozed; }
+  else if (inSight(from, intoId)) delete next.snoozed;
   // It stays as a closed record pointing at the thread it went into (thread-merged-record.ts).
   // Its branches hang under the thread it went into (thread-layers.ts).
   let threads = branchesAfterMerge(threadsAfterMerge(file.threads, from, next, by, at, opts.record !== false), from, intoId);
@@ -2283,6 +2292,8 @@ export function moveThreadIn(file: ThreadsFile, thread: OrgThread, from: MoveEnd
   // A mark of a quoted hand-off (handQuoted) is the old holder's to settle: it never moves; nor its
   // settle's keep (quoteKept): the move is something new that handed it on.
   const { closed, movedTo: _t, recheck: _r, unseenTold: _n, handQuoted: _q, quoteKept: _k, ackUndo: _u, ...rest } = thread;
+  // The old holder's snooze is this node's now: the work is, so this node is the one woken (thread-snooze-wake.ts).
+  if (rest.snoozed?.by === `task:${from.task}`) rest.snoozed = { ...rest.snoozed, by: `task:${file.taskId}` };
   const movedFrom: ThreadMove = {
     task: from.task, title: from.title, at, by, kind,
     ...(why ? { why: clip(why, THREAD_ASK_MAX) } : {}),
@@ -2539,6 +2550,19 @@ export function markUnseenTold(file: ThreadsFile, marks: ReadonlyMap<string, Thr
     const prev = t.unseenTold;
     return { ...t, unseenTold: prev && prev.batch === m.batch ? { ...m, at: prev.at } : m };
   }) };
+}
+
+/** The snooze of a merged thread: of the two that still run at `at`, the nearer, set anew by the merge so what it brought in is no news that ends it. Pure. */
+function mergedSnooze(into: OrgThread, from: OrgThread, at: string): ThreadSnoozed | undefined {
+  const s = [into, from].filter((t) => t.snoozed && !t.snoozed.ended && t.snoozed.until > at && !newsSince(t, t.snoozed.at)).map((t) => t.snoozed!)
+    .sort((a, b) => a.until.localeCompare(b.until))[0];
+  return s && { ...s, at };
+}
+
+/** These snoozes' time came and was dealt with (thread-snooze-wake.ts); one set anew since keeps nothing of it. Pure. */
+export function markSnoozesEnded(file: ThreadsFile, ended: ReadonlyArray<{ id: string; until: string }>, mark: NonNullable<ThreadSnoozed['ended']>): ThreadsFile {
+  const until = new Map(ended.map((e) => [e.id, e.until]));
+  return { ...file, threads: file.threads.map((t) => (t.snoozed && t.snoozed.until === until.get(t.id) ? { ...t, snoozed: { ...t.snoozed, ended: mark } } : t)) };
 }
 
 /** The node was told these closes (the threads hint). */

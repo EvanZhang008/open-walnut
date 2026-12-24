@@ -42,6 +42,7 @@ import {
 import { noteNothingWakes, _resetNothingWakesForTesting } from '../../../src/core/sessions/nothing-wakes.js'
 import { setReportPending, __resetReportPending } from '../../../src/core/sessions/report-pending.js'
 import { claimsWorkNothingWakes, deriveUserStatus, type StatusReport, type UserStatusInput } from '../../../src/core/user-status.js'
+import { noteSnoozes, onSnoozeSet, _resetSnoozesForTesting } from '../../../src/core/org/thread-snooze-times.js'
 import type { Task } from '../../../src/core/types.js'
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
@@ -136,6 +137,23 @@ describe('the note decides again on the triggers read now, by the status\'s own 
     expect(await note(t, 'sid-new', Date.now() - 4_000)).toBe(false)
     expect(sent).toEqual([])
     expect(await statusRule(t, Date.now() - 4_000)).toBe(false)
+  })
+
+  it('a snooze it set on a thread stops it while the timer that ends one runs, and only its own, till it was dealt with', async () => {
+    const t = turn()
+    const file = (by: string, ended?: { at: string }) => ({ threads: [{ id: 'th-00000000000a', title: 'Roses', state: 'pending', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), messages: [],
+      snoozed: { until: new Date(Date.now() + 120_000).toISOString(), at: new Date().toISOString(), by, ...(ended ? { ended } : {}) } }] }) as never
+    try {
+      noteSnoozes('garden', file(`task:${TASK}`))
+      expect(await note(t, 'sid-no-timer', Date.now() - 4_000)).toBe(true)
+      onSnoozeSet(() => {})
+      expect(await note(t, 'sid-snooze', Date.now() - 4_000)).toBe(false)
+      noteSnoozes('garden', file('task:another'))
+      expect(await note(t, 'sid-other', Date.now() - 4_000)).toBe(true)
+      noteSnoozes('garden', file(`task:${TASK}`, { at: new Date().toISOString() }))
+      expect(await note(t, 'sid-ended', Date.now() - 4_000)).toBe(true)
+      expect(sent).toEqual(['sid-no-timer', 'sid-other', 'sid-ended'])
+    } finally { _resetSnoozesForTesting() }
   })
 
   it('a turn end heard after the pass read its facts stops it: that turn\'s report is on the way', async () => {

@@ -318,6 +318,7 @@ const HOLD_FILES: Record<string, string> = {
   // Senders that ask for the hold (sendMessageToSession `afterTurn`): their line is a row of the durable queue.
   'src/core/org/thread-reply.ts': 'sends: a task\'s card reply, held for the receiver\'s turn end (his own goes at once since 2026-12-03: one waited 936 s)',
   'src/core/org/organize/stale.action.ts': 'sends: the Organize key\'s request to the agent of stale cards, held for the receiver\'s turn end',
+  'src/core/org/thread-snooze-wake.ts': 'sends: the note of a snooze that ended (sendThreadNote), held for the receiver\'s turn end',
   'src/core/org/thread-recheck.ts': 'sends: a thread note (sendThreadNote), held for the receiver\'s turn end when asked',
   'src/core/org/reply-card-told.ts': 'sends: a late refusal of a decision line, held for the receiver\'s turn end',
   'src/core/org/card-owed.ts': 'sends: what a card that asks the user leaves out, told to its writer and held for the writer\'s turn end',

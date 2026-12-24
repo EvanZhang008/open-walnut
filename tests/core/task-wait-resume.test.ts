@@ -161,7 +161,7 @@ describe('classifyInjectedLine: the stream\'s copy of a delivered line says whos
     expect(classifyInjectedLine(kit.buildReplyDeliveryText({ id: 'rq-abc123', preview: 'ok?' } as never, sender, 'yes'))).toBe('ends')
     expect(classifyInjectedLine(kit.buildWalnutMessage({ kind: 'trigger', attrs: { from: 'Trigger: build' }, body: 'fired' }))).toBe('ends')
     expect(classifyInjectedLine(notice({ outcome: 'status', request: 'rq-abc123' }))).toBe('ends')
-    for (const outcome of ['completed', 'error', 'timeout', 'awaiting_human']) expect(classifyInjectedLine(notice({ outcome })), outcome).toBe('ends')
+    for (const outcome of ['completed', 'error', 'timeout', 'awaiting_human', 'snooze-ended']) expect(classifyInjectedLine(notice({ outcome })), outcome).toBe('ends')
     // One ending envelope among interrupting ones ends it.
     expect(classifyInjectedLine(`${notice({ outcome: 'waiting' })}\n\n${notice({ outcome: 'completed' })}`)).toBe('ends')
   })
