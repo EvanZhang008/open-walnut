@@ -19,6 +19,7 @@
  * (`outlivesCaller`).
  */
 import { ambientAnswerBy } from '../lib/answer-by.js';
+import { MODEL_CATALOG } from '../model/providers/model-catalog.js';
 import type { UsageSource } from './usage/types.js';
 
 export interface FastModelCall {
@@ -27,6 +28,8 @@ export interface FastModelCall {
   /** The usage source (and agent id) the call is recorded under. */
   source: UsageSource;
   taskId?: string;
+  /** Another model than the fast one, by its catalog id: for a read whose words he keeps (thread-describe.ts). A route that does not serve it takes no part. */
+  model?: string;
   /** Which read of its source this is (thread-audit-call.ts AuditRead), for the cut log only: one source makes many kinds of read. */
   read?: string;
   /** The budget of a direct API call; a CLI or a local model gets more (fastCallBudgetMs). */
@@ -97,7 +100,7 @@ export async function callFastModel(c: FastModelCall): Promise<{ text: string; m
   if (ambientTestRun() || backgroundAiDisabled()) throw new Error('the fast model is not available here');
   const [{ sendMessage }, { getConfig }] = await Promise.all([import('../model/model.js'), import('./config-manager.js')]);
   const config = await getConfig();
-  const model = fastModelFor(config);
+  const model = c.model ?? fastModelFor(config);
   const channel = Math.min(fastCallBudgetMs(config, c.directMs), c.capMs ?? Infinity);
   const budget = c.capMs && !c.outlivesCaller ? fitToCaller(channel) : channel;
   if (budget === null) throw new FastCallTimeoutError();
@@ -128,7 +131,8 @@ export async function callFastModel(c: FastModelCall): Promise<{ text: string; m
       return text;
     } finally { clearTimeout(timer); }
   };
-  const direct = fastCallRoute(config);
+  const fast = fastCallRoute(config);
+  const direct = fast && c.model ? (MODEL_CATALOG[fast.provider]?.some((m) => m.id === c.model) ? { provider: fast.provider, model: c.model } : undefined) : fast;
   if (!direct) return { text: await attempt(budget), ms: Date.now() - started };
   const directMs = Math.min(budget, fastCallBudgetMs(config, c.directMs, direct.provider));
   try {

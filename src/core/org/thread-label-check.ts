@@ -21,9 +21,9 @@ import { LATEST_MAX } from '../../lib/thread-latest.js';
 import type { OrgThread } from './threads-model.js';
 
 /** What goes in a description, said the same way by every door that asks for one. */
-export const DESCRIPTION_WHAT = 'as a task\'s: a line on what he asked for and why, one on what done looks like; no status or question';
+export const DESCRIPTION_WHAT = 'as a task\'s: a line on what is to be done, on what and why, one on what done looks like; no status';
 /** The same, as the thread ops' schemas name the field (short: a schema loads with every op list, tests/core/org/thread-op-size.test.ts). */
-export const DESCRIPTION_FIELD = 'His ask and why; done when';
+export const DESCRIPTION_FIELD = 'The matter and why; done when';
 
 /** The call that writes a description on thread `id`. */
 export const describeCall = (id = '<id>'): string => `thread_update {"id":"${id}","description":"<${DESCRIPTION_WHAT}>"}`;

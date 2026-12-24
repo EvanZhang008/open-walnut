@@ -8,9 +8,10 @@
  *   GET    /api/v1/org/organize/preview?node=        -> { compact: { threads, replies }, close: { threads }, merge: { pairs }, stale: { agents, cards, unreached }, partial?,
  *                                                        who?: { stale: { agents: [{ title, cards }], more?, unreached: [{ title, cards, why }], moreUnreached? } } }
  *   POST   /api/v1/org/organize/run { node, action, run? } -> { action, result }
- *   POST   /api/v1/org/organize/describe { node, ids?, leave?, before?, limit? } -> { written: [{ thread, from, to }], skipped: [{ thread, why }] }
- *          (thread-describe.ts: Walnut writes the descriptions; `later` rows: call again)
- *          With all: true in place of node: every node, as counts -> { written, later, no_answer, changed, skipped }
+ *   POST   /api/v1/org/organize/describe { node | all: true, ids?, leave?, before?, again?, limit?, dry?, prompt?, model? } -> { run }
+ *          (thread-describe.ts: Walnut writes the threads' descriptions, in the background; dry: only answers what it
+ *          would write; 409 describe_running while a run goes on)
+ *   GET    /api/v1/org/organize/describe             -> { run }   (the last run: counts, and its rows on named threads or a dry one)
  *   POST   /api/v1/org/organize/describe/undo { node, ids? } -> { restored, changed }
  *   GET    /api/v1/org/organize/merges?node=         -> { proposals, merged: [{ from, into, title, intoTitle, at }] }
  *   POST   /api/v1/org/organize/merges/apply | skip | split-back { node, from, into }
@@ -56,7 +57,8 @@ import { OrganizeGuardError } from '../../core/org/organize/guards.js'
 import { actionList, isOrganizeActionId, ORGANIZE_ACTIONS, organizeAction } from '../../core/org/organize/registry.js'
 import { effectivePrompt, OrganizePromptError, resetPrompt, savePrompt } from '../../core/org/organize/prompts.js'
 import { applyMerge, listMerges, skipMerge, splitBack } from '../../core/org/organize/merge.action.js'
-import { describeAll, describeNode, undescribeNode } from '../../core/org/thread-describe.js'
+import { describeJob, startDescribe, undescribeNode } from '../../core/org/thread-describe.js'
+import { MODEL_CATALOG } from '../../model/providers/model-catalog.js'
 import { organizePreview } from '../../core/org/organize/preview.js'
 import { reopenOrganizeClose } from '../../core/org/organize/reopen.js'
 import { notOrganizeCloseWords } from '../../core/org/organize/closed-words.js'
@@ -157,16 +159,32 @@ function idsOf(raw: unknown, field: string): string[] | undefined {
   return raw.map((x) => threadId(x, field))
 }
 
+const isoOf = (raw: unknown, field: string): string | undefined => {
+  if (raw === undefined) return undefined
+  if (typeof raw !== 'string' || !Number.isFinite(Date.parse(raw))) throw new RouteError(400, 'bad_request', `${field} must be an ISO time`)
+  return raw
+}
+
 orgOrganizeV1Router.post('/org/organize/describe', route(async (req, res) => {
   const b = body(req)
   const task = b.all === true ? null : await nodeOf(req, b.node)
   await ready()
-  const [ids, leave] = [idsOf(b.ids, 'ids'), idsOf(b.leave, 'leave')]
-  if (b.before !== undefined && (typeof b.before !== 'string' || !Number.isFinite(Date.parse(b.before)))) throw new RouteError(400, 'bad_request', 'before must be an ISO time')
+  const [ids, leave, before, again] = [idsOf(b.ids, 'ids'), idsOf(b.leave, 'leave'), isoOf(b.before, 'before'), isoOf(b.again, 'again')]
   if (b.limit !== undefined && !(Number.isInteger(b.limit) && (b.limit as number) > 0)) throw new RouteError(400, 'bad_request', 'limit must be a whole number above 0')
+  if (b.prompt !== undefined && (typeof b.prompt !== 'string' || b.prompt.length > 12_000)) throw new RouteError(400, 'bad_request', 'prompt must be text of at most 12000 characters')
+  if (b.model !== undefined && !Object.values(MODEL_CATALOG).some((list) => list.some((m) => m.id === b.model))) throw new RouteError(400, 'bad_request', 'model must be the id of a model Walnut lists')
   const { by } = await callerOf(req)
-  const opts = { by, ...(leave ? { leave } : {}), ...(b.before ? { before: b.before as string } : {}) }
-  res.json(task ? await describeNode(task.id, { ...opts, ...(ids ? { ids } : {}), ...(b.limit ? { limit: b.limit as number } : {}) }) : await describeAll(opts))
+  const run = startDescribe(task?.id ?? null, {
+    by, ...(ids ? { ids } : {}), ...(leave ? { leave } : {}), ...(before ? { before } : {}), ...(again ? { again } : {}), ...(b.limit ? { limit: b.limit as number } : {}),
+    ...(b.dry === true ? { dry: true } : {}), ...(b.prompt ? { prompt: b.prompt as string } : {}), ...(b.model ? { model: b.model as string } : {}),
+  })
+  if (!run) throw new RouteError(409, 'describe_running', 'A run is going on: GET /api/v1/org/organize/describe says how far it is.')
+  res.json({ run })
+}))
+
+orgOrganizeV1Router.get('/org/organize/describe', route(async (_req, res) => {
+  await ready()
+  res.json({ run: describeJob() ?? null })
 }))
 
 orgOrganizeV1Router.post('/org/organize/describe/undo', route(async (req, res) => {

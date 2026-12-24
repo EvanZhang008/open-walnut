@@ -55,10 +55,15 @@ async function api(method: string, p: string, body?: unknown, headers: Record<st
   const res = await fetch(`${base}${p}`, { method, headers: { 'content-type': 'application/json', ...headers }, ...(body ? { body: JSON.stringify(body) } : {}) })
   return { status: res.status, json: await res.json().catch(() => ({})) as Json }
 }
-const run = (more: object = {}) => api('POST', '/api/v1/org/organize/describe', { node: lead, ...more })
+/** Start a run and read it once it is over: `written` as rows, `skipped` as counts. */
+const run = async (more: object = {}): Promise<{ status: number; json: Json }> => {
+  const started = await api('POST', '/api/v1/org/organize/describe', { node: lead, ...more })
+  if (started.status !== 200) return started
+  await vi.waitFor(async () => expect((await api('GET', '/api/v1/org/organize/describe')).json.run).toMatchObject({ id: started.json.run.id, running: false }), { timeout: 10_000 })
+  return { status: 200, json: (await api('GET', '/api/v1/org/organize/describe')).json.run }
+}
 const undo = (more: object = {}) => api('POST', '/api/v1/org/organize/describe/undo', { node: lead, ...more })
 const stored = async (id: string) => (await store.readThreads(lead)).threads.find((t) => t.id === id)!
-const why = (r: Json, id: string) => r.skipped.find((x: Json) => x.thread === id)?.why
 /** All of a thread but the words a run writes and its record of them. */
 const rest = ({ description: _d, title: _t, titled: _i, describeWas: _w, ...t }: OrgThread) => t
 const says = (d: string, title = 'A title') => setAuditReadOverride('describe', async () => `{"description":"${d}","title":"${title}"}`)
@@ -91,11 +96,12 @@ describe('Walnut writes thread descriptions again', () => {
     says('Keep the pond watertight.', 'Seed order')
     const { status, json } = await run()
     expect(status).toBe(200)
-    expect(json.written.map((r: Json) => r.thread).sort()).toEqual([POND, SEND, SHUT, NEEDS].sort())
+    // POND, SEND, SHUT and NEEDS; the words themselves are answered only for named threads.
+    expect(json).toMatchObject({ written: 4, rows: [], skipped: { chat: 1, his: 1, closed: 1 } })
     expect((await stored(NEEDS)).title).toBe('order the peat')
-    expect(why(json, NOW)).toBe('chat')
-    expect(why(json, HIS)).toBe('his')
-    expect(why(json, SHUT_BARE)).toBe('closed')
+    expect((await stored(NOW)).description).toBeUndefined()
+    expect((await stored(HIS)).description).toBe('Pick the apples before the frost.')
+    expect((await stored(SHUT_BARE)).description).toBeUndefined()
     const after = await Promise.all([POND, SEND, SHUT].map(stored))
     expect(after.map(rest)).toEqual(before.map(rest))
     expect(after.map((t) => t.description)).toEqual(Array(3).fill('Keep the pond watertight.'))
@@ -105,16 +111,33 @@ describe('Walnut writes thread descriptions again', () => {
   })
 
   it('a second run leaves what it wrote, unless a thread is named', async () => {
-    expect(why((await run()).json, POND)).toBe('done')
+    expect((await run()).json).toMatchObject({ written: 0, skipped: { done: 4 } })
     says('Keep the pond from leaking.')
-    expect((await run({ ids: [POND] })).json.written).toHaveLength(1)
-    expect(why((await run({ ids: [POND], leave: [POND] })).json, POND)).toBe('left')
-    expect(why((await run({ ids: [POND], before: AT })).json, POND)).toBe('newer')
+    expect((await run({ ids: [POND] })).json).toMatchObject({ written: 1, rows: [{ thread: POND, to: { description: 'Keep the pond from leaking.' } }] })
+    expect((await run({ ids: [POND], leave: [POND] })).json.skipped).toEqual({ left: 1 })
+    expect((await run({ ids: [POND], before: AT })).json.skipped).toEqual({ newer: 1 })
+  })
+
+  it('a dry run answers what it would write and writes nothing; again writes over a run, never over newer words', async () => {
+    says('Tried.')
+    expect((await run({ ids: [POND], dry: true })).json).toMatchObject({ dry: true, rows: [{ thread: POND, to: { description: 'Tried.' } }] })
+    expect((await stored(POND)).description).toBe('Keep the pond from leaking.')
+    expect((await run({ again: AT, dry: true })).json).toMatchObject({ written: 0, skipped: { done: 4 } })
+    expect((await run({ again: new Date().toISOString(), dry: true })).json.written).toBe(4)
+    expect((await api('POST', '/api/v1/org/organize/describe', { node: lead, model: 'no-such-model' })).status).toBe(400)
+  })
+
+  it('the model reads who keeps the thread and that he wrote nothing in it', async () => {
+    const { describeInput } = await import('../../src/core/org/thread-describe.js')
+    const bare = describeInput({ ...thread(POND, 'Pond', []), opener: { text: 'A tear in the liner.', at: AT } } as unknown as OrgThread, '<<m>>', { task: 'Allotment VP', project: 'Allotment' })
+    expect(bare).toContain('Kept by the task: Allotment VP (project Allotment)')
+    expect(bare).toContain('wrote nothing in this thread')
+    expect(describeInput(thread(POND, 'Pond', [msg(9, 'fix it', 'ok')]), '<<m>>')).not.toContain('wrote nothing')
   })
 
   it('a second run on a thread whose title it wrote keeps the way back to his words', async () => {
     says('Order the seeds.', 'Never used')
-    expect((await run({ ids: [SEND] })).json.written).toHaveLength(1)
+    expect((await run({ ids: [SEND] })).json.written).toBe(1)
     expect(await stored(SEND)).toMatchObject({ title: 'Seed order', description: 'Order the seeds.', describeWas: { was: { title: 'send' }, wrote: { title: 'Seed order' } } })
   })
 
@@ -128,12 +151,12 @@ describe('Walnut writes thread descriptions again', () => {
 
   it('no readable answer, or words changed meanwhile, leaves the thread', async () => {
     setAuditReadOverride('describe', async () => 'I cannot say.')
-    expect(why((await run({ ids: [POND] })).json, POND)).toBe('no_answer')
+    expect((await run({ ids: [POND] })).json.no_answer).toEqual([POND])
     setAuditReadOverride('describe', async () => {
       await api('PATCH', `/api/v1/tasks/${lead}/threads/${SHUT}`, { description: 'Hedge, by a node' }, { 'x-walnut-caller-sid': SID })
       return '{"description":"late"}'
     })
-    expect(why((await run({ ids: [SHUT] })).json, SHUT)).toBe('changed')
+    expect((await run({ ids: [SHUT] })).json.changed).toEqual([SHUT])
   })
 
   it('the undo gives the first words back, never over newer ones', async () => {
@@ -147,10 +170,10 @@ describe('Walnut writes thread descriptions again', () => {
 
   it('a run over every node answers counts, and the threads the model gave no answer for', async () => {
     setAuditReadOverride('describe', async (input) => (input.includes('pond liner') ? 'no' : '{"description":"Kept in order."}'))
-    const first = (await api('POST', '/api/v1/org/organize/describe', { all: true })).json
+    const first = (await run({ all: true })).json
     expect(first).toMatchObject({ later: 0, no_answer: [POND], changed: [] })
     expect(first.written).toBe(2)
     expect(first.skipped).toMatchObject({ his: 1, chat: 1, closed: 1, done: 1 })
-    expect((await api('POST', '/api/v1/org/organize/describe', { all: true, leave: [POND] })).json).toMatchObject({ written: 0, no_answer: [] })
+    expect((await run({ all: true, leave: [POND] })).json).toMatchObject({ written: 0, no_answer: [] })
   })
 })

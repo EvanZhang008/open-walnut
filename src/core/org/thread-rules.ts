@@ -139,8 +139,8 @@ export const ONE_MATTER_OP_RULE_JOINS = oneMatterRule('thread_update merge_into'
  * ops' field and the asks for a missing one say it short (thread-label-check.ts), and the prompt Walnut
  * writes earlier ones from says it to that model (thread-describe.ts).
  */
-export const DESCRIPTION_RULE = 'description, as a task\'s: a line on what he asked for and why, a line on what done looks like, so weeks later he knows what the thread is for; '
-  + 'progress and questions go in tldr and replies. Rewrite it when his ask changes. ';
+export const DESCRIPTION_RULE = 'description, as a task\'s: a line on what is to be done or chosen, on which product, and why; a line on what done looks like. He reads it alone weeks later: say what code names are, "you asked" only for his own ask; '
+  + 'progress goes in tldr and replies. Rewrite it when the matter changes. ';
 /**
  * His chat is chat until a thread takes it (thread-chat-first.ts; once threads_chat_first and
  * threads_explicit_open, thread-explicit-open.ts): a new matter is opened by one call that answers its
