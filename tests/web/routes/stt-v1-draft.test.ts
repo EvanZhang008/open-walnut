@@ -105,6 +105,21 @@ describe('POST /api/v1/stt/draft', () => {
     expect(await options({ noContext: false })).toEqual({});
   });
 
+  it('gives the engine the words a clip may hold as its context, and nothing for a context that is no short text', async () => {
+    transcribeAudio.mockResolvedValue({ text: 'Stop.', durationMs: 12 });
+    const prompt = async (body: Record<string, unknown>) => {
+      transcribeAudio.mockClear();
+      const res = await request(makeApp()).post('/api/v1/stt/draft').send({ audio: 'aGVsbG8=', format: 'wav', ...body });
+      expect(res.status).toBe(200);
+      return ((transcribeAudio.mock.calls[0] as unknown[])[1] as { prompt?: string }).prompt;
+    };
+    expect(await prompt({})).toBeUndefined();
+    expect(await prompt({ context: ' stop, wait ' })).toBe('stop, wait');
+    expect(await prompt({ context: '' })).toBeUndefined();
+    expect(await prompt({ context: 7 })).toBeUndefined();
+    expect(await prompt({ context: 'x'.repeat(201) })).toBeUndefined();
+  });
+
   it('never bills the hosted API for a draft, even with a key the person gave', async () => {
     await updateConfig({ stt: { engine: 'mlx', openai_api_key: 'test-key' } });
     transcribeAudio.mockRejectedValue(new Error('The speech model is still loading'));

@@ -354,7 +354,7 @@ sttV1Router.post('/stt/transcribe', async (req: Request, res: Response, next: Ne
 const DRAFT_MAX_AUDIO_B64 = 3 * 1024 * 1024
 
 /**
- * POST /api/v1/stt/draft { audio, format, language?, configuredLanguage?, noContext?, final? } → { text, durationMs, final? }
+ * POST /api/v1/stt/draft { audio, format, language?, configuredLanguage?, noContext?, context?, final? } → { text, durationMs, final? }
  * The words of a take still being recorded, for the phone's voice mode to show
  * in its box while the person talks (the web's /api/stt/draft). A preview only:
  * nothing is kept, and the take's own /stt/transcribe is what gets sent. The
@@ -369,6 +369,8 @@ const DRAFT_MAX_AUDIO_B64 = 3 * 1024 * 1024
  * `noContext` (the web's stop word: a clip of one short word) is honoured by this
  * server's own engine, and rides the relay to the Mac's (a Mac whose Walnut is older
  * hears the clip with the vocabulary, as before).
+ * `context` (words the clip may hold, 200 characters at most) is given to this server's own
+ * engine as its context in place of the vocabulary; the relay does not carry it yet.
  * `final` (the phone's voice mode hears a take while its closing pause is waited out, as the
  * web's /api/stt/draft): the text may be the message itself, so every check of a finished take
  * runs, none a preview skips. The answer says `final: true`; one without it is from a server
@@ -379,7 +381,9 @@ sttV1Router.post('/stt/draft', async (req: Request, res: Response, next: NextFun
   res.on('close', () => { if (!res.writableFinished) gone.abort() })
   let drafted: (() => void) | undefined
   try {
-    const { audio, format, language, configuredLanguage, noContext, final } = (req.body ?? {}) as { audio?: unknown; format?: unknown; language?: unknown; configuredLanguage?: unknown; noContext?: unknown; final?: unknown }
+    const { audio, format, language, configuredLanguage, noContext, context, final } = (req.body ?? {}) as { audio?: unknown; format?: unknown; language?: unknown; configuredLanguage?: unknown; noContext?: unknown; context?: unknown; final?: unknown }
+    // Words the clip may hold, as the engine's context in place of the vocabulary.
+    const words = typeof context === 'string' && context.trim() !== '' && context.length <= 200 ? context.trim() : undefined
     const asFinished = final === true
     if (typeof audio !== 'string' || audio === '') {
       sendError(res, 400, 'bad_request', 'audio (base64 string) is required')
@@ -419,7 +423,7 @@ sttV1Router.post('/stt/draft', async (req: Request, res: Response, next: NextFun
           : async (input: SttInput) => {
               const { transcribeAudio } = await import('../../core/stt/index.js')
               // A clip of one short word (the web's stop word) asks to be heard without the vocabulary.
-              return transcribeAudio(config, { ...input, preview: !asFinished, signal: gone.signal }, noContext === true ? { noContext: true } : {})
+              return transcribeAudio(config, { ...input, ...(words ? { prompt: words } : {}), preview: !asFinished, signal: gone.signal }, noContext === true ? { noContext: true } : {})
             },
       }))
     if (!follower) {
