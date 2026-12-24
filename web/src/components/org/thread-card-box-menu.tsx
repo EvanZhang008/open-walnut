@@ -40,7 +40,7 @@ export function CardBoxMenu({ label, onShow, regroups, snooze = null, off }: { /
   const button = useLeanCallback(() => anchor.current?.querySelector<HTMLButtonElement>('button') ?? null, []);
   const { menu, buttonProps, close } = useMenuButton(button);
   const items = useMemo(() => (menu ? boxMenuItems(onShow, regroups, snooze) : []), [menu, onShow, regroups, snooze]);
-  const room = (off === 'room' || !!snooze?.soon) && !onShow && !splits.length && !regroups?.length;
+  const room = (off === 'room' || !!snooze?.soon) && !onShow && !regroups?.length;
   return (
     <span ref={anchor} className="org-thread-box-menu" onPointerDown={(e) => e.stopPropagation()}>
       <button type="button" className="btn btn-sm btn-ghost btn-icon org-thread-box-more" data-testid="org-thread-box-more" disabled={!!off || room} {...(room ? { tabIndex: -1, 'aria-hidden': true, 'data-live-room': '', style: { visibility: 'hidden' } } : { 'aria-label': label, title: 'More', ...buttonProps })}>
