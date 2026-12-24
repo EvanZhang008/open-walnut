@@ -340,7 +340,7 @@ struct LetterReaderView: View {
     private func documentContent(_ letter: Letter) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             header(letter)
-            if !letter.openActions.isEmpty {
+            if !choices(letter).isEmpty {
                 AskFold(folded: $decisionFolded, accessibilityID: "inbox.letter.decision.folded") { decisionCard(letter) }
             }
             if let answer = letter.answered, !answeredClosed { answeredCard(letter, answer) }
@@ -349,6 +349,11 @@ struct LetterReaderView: View {
             taskRefs(letter)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The decision's buttons, gone once he wrote back while `threads_answer_before_ask` is on.
+    private func choices(_ letter: Letter) -> [LetterAction] {
+        letter.openActions(replyEnds: ServerClientSettings.shared.isOn("threads_answer_before_ask"))
     }
 
     private func hasThread(_ letter: Letter) -> Bool {
@@ -466,7 +471,7 @@ struct LetterReaderView: View {
             }
             Text("These buttons send a request to the letter's AI. They do not directly change email or tasks.")
                 .font(.caption).foregroundStyle(.secondary)
-            ForEach(letter.openActions) { action in
+            ForEach(choices(letter)) { action in
                 Button {
                     Task { await answer(action) }
                 } label: {

@@ -63,11 +63,29 @@ final class InboxContractTests: XCTestCase {
         XCTAssertEqual(letter.hostLabel, "devbox")
         XCTAssertEqual(letter.actions?.count, 2)
         XCTAssertEqual(letter.openActions.map(\.id), ["a", "b"])
-        XCTAssertTrue(letter.isAwaitingDecision)
+        // He wrote back: answered in words, so no to-do, and with the experiment on no button is left.
+        XCTAssertFalse(letter.isAwaitingDecision)
+        XCTAssertTrue(letter.openActions(replyEnds: true).isEmpty)
+        XCTAssertEqual(letter.openActions(replyEnds: false).count, 2)
         XCTAssertEqual(letter.threadEntries.count, 2)
         XCTAssertEqual(letter.taskRefs, ["task-77"])
         XCTAssertEqual(letter.body, "# Root cause\nA lock is held across the fetch.")
         XCTAssertNotNil(letter.createdDate)
+    }
+
+    /// Words written back settle no plugin's letter or sign-in ask, nor ones that never reached the task.
+    func testWordsBackEndOnlyADecisionTheyCanSettle() throws {
+        func letter(_ extra: String, status: String = "delivered") throws -> Letter {
+            try decode(Letter.self, #"{ "id": "lt-x-abcd", "subject": "Which day?", "type": "action_required", "actions": [ { "id": "a", "label": "Monday" } ], "thread": [ { "from": "human", "text": "Why Monday?", "at": 1755900500000, "delivery": { "status": "\#(status)" } } ]\#(extra) }"#)
+        }
+        XCTAssertTrue(try letter("").openActions(replyEnds: true).isEmpty)
+        // An answer a task gave in his place stays his to change.
+        let placed = try decode(Letter.self, #"{ "id": "lt-x-abcd", "subject": "Which day?", "type": "action_required", "actions": [ { "id": "a", "label": "Monday" } ], "thread": [ { "from": "human", "text": "Monday", "at": 1755900500000, "by": { "taskId": "t-1" } } ] }"#)
+        XCTAssertEqual(placed.openActions(replyEnds: true).map(\.id), ["a"])
+        for kept in [try letter(#", "credentialAsk": { "host": "devbox" }"#), try letter(#", "sender": { "pluginId": "mail" }"#), try letter("", status: "failed")] {
+            XCTAssertTrue(kept.isAwaitingDecision)
+            XCTAssertEqual(kept.openActions(replyEnds: true).map(\.id), ["a"])
+        }
     }
 
     /// Everything past id/subject/type is optional: a newer server that drops or

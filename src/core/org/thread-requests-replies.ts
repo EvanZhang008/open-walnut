@@ -380,8 +380,8 @@ function askedHere(e: Edit, key: string, ev: ReplyEvent, at: string): void {
     if (head && replies.some(over)) head.set({ replies: replies.map((r) => (over(r) ? wasAsked(r, at) : r)) });
   }
 }
-/** An asking a newer one took over: history, read. */
-function wasAsked({ keptOpen: _open, ...r }: ThreadReply, at: string): ThreadReply { return { ...r, acted: { at, how: 'legacy' } }; }
+/** An asking that ended with no choice of his, taken over by a newer one or taken back: history, read. */
+export function wasAsked({ keptOpen: _open, ...r }: ThreadReply, at: string): ThreadReply { return { ...r, acted: { at, how: 'legacy' } }; }
 
 /** A reply on the thread keeps the decision it asks now (by its id, or an unanswered ask when it has none). */
 function holdsAsk(e: Edit): boolean {

@@ -15,6 +15,10 @@
  * words is the same answer (the Board keeps one per choice; an unchanged one is not delivered
  * again).
  *
+ * With threads_answer_before_ask on, any reply of his ends the choice, as on a thread's card
+ * (org/thread-return.ts): words that pick no option (a question, one letter, a bare yes to nothing
+ * recommended) and pictures are his answer in his own words, and the Board's task answers them first.
+ *
  * Words the companion relayed (`relayed`): the Board's prompt goes as the relay's own row
  * (sessions/relayed-row.ts), as on the leader's route. Words the session already has (`inSession`, as for a letter:
  * org/letter-follow-up.ts): the choice is answered with them and nothing is delivered, never over an
@@ -24,19 +28,24 @@
  * org/follow-up-answer.ts.
  */
 import { log } from '../../logging/index.js';
+import { answerBeforeAskNow } from '../org/answer-before-ask-switch.js';
 import { isBareYes, wordsAnswer } from '../human-inbox/answer-approval.js';
 import type { ThreadChoice } from '../org/choice-thread-model.js';
 import type { InSession } from '../org/letter-follow-up.js';
 
 export interface ChoiceFollowUp { board: string; choiceId: string; threadId: string; option?: string }
 
-/** What his words answer on this choice: an option, his note, or null (they stay a follow-up). Pure. */
-export function choiceWordsPick(text: string, choice: Pick<ThreadChoice, 'options' | 'recommended'>): { option: string } | { text: string } | null {
+/** His answer when he sent a picture and no word: an answer with no text is none (board-items.ts setBoardChoice). */
+const PICTURE_ALONE = '(picture)';
+
+/** What his words answer on this choice: an option, his note, or null (they stay a follow-up; never with `replyEnds`). Pure. */
+export function choiceWordsPick(text: string, choice: Pick<ThreadChoice, 'options' | 'recommended'>, replyEnds = false): { option: string } | { text: string } | null {
   const words = text.trim();
   if (!words) return null;
   const picks = choice.options.filter((o) => wordsAnswer(words, { label: o.label || o.value, recommended: o.value === choice.recommended }, true).picks
     || (!isBareYes(words) && words.toLowerCase() === o.value.toLowerCase()));
   if (picks.length === 1) return { option: picks[0]!.value };
+  if (replyEnds) return { text: words };
   if (picks.length > 1 || isBareYes(words)) return null;
   return wordsAnswer(words, undefined, true).ok ? { text: words } : null;
 }
@@ -54,7 +63,9 @@ export async function answerChoiceOnThread(input: {
   inSession?: InSession;
   relayed?: import('../sessions/relayed-row.js').RelayedAs;
 }): Promise<ChoiceFollowUp | null> {
-  if (input.confirmOnly || input.images?.length || !input.text.trim()) return null;
+  const replyEnds = answerBeforeAskNow();
+  const images = replyEnds && input.images?.length ? input.images : undefined;
+  if (input.confirmOnly || (input.images?.length && !images) || (!input.text.trim() && !images)) return null;
   try {
     const { briefOffOn } = await import('../org/brief-off.js');
     if (!(await briefOffOn())) return null;
@@ -74,7 +85,7 @@ export async function answerChoiceOnThread(input: {
     // words stale as its answer (thread-late.ts answersAfterTheFact: the node's own writes do not).
     const { answersAfterTheFact } = await import('../org/thread-late.js');
     if (!repeat && !(late ? answersAfterTheFact(t, 'choice', late, s?.messageId) : holdsChoice(t))) return null;
-    const pick = choiceWordsPick(input.text, t.choice);
+    const pick = choiceWordsPick(input.text, t.choice, replyEnds) ?? (images ? { text: PICTURE_ALONE } : null);
     if (!pick) return null;
     if (repeat) {
       // Read only: his own answer, the same one, on the Board; anything else ended it, and his words are a follow-up.
@@ -84,7 +95,7 @@ export async function answerChoiceOnThread(input: {
       if (!same) return null;
     } else {
       const { answerBoardChoice } = await import('./board-choice-answer.js');
-      await answerBoardChoice(t.choice.board, t.choice.id, pick, { kind: 'human' }, s ? { inSession: true } : input.relayed ? { relayed: input.relayed } : {});
+      await answerBoardChoice(t.choice.board, t.choice.id, { ...pick, ...(images ? { images } : {}) }, { kind: 'human' }, s ? { inSession: true } : input.relayed ? { relayed: input.relayed } : {});
     }
     const option = 'option' in pick ? pick.option : undefined;
     log.task.info('choice threads: his words answered the choice their thread holds', {

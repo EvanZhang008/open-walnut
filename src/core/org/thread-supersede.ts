@@ -122,8 +122,8 @@ export async function otherOpenAsks(nodeTaskId: string, by: ThreadWriter, except
   if (!taskId) return [];
   const { readThreads } = await import('./threads-store.js');
   const file = await readThreads(nodeTaskId);
-  // A decision letter still showing its buttons: no option picked, not settled or archived (his
-  // words back in it leave it in his inbox with the old buttons, 2026-11-21).
+  // A decision letter he has not picked on, settled or archived: his words back in it leave it here (2026-11-21),
+  // so the same question is not put to him anew without naming it.
   const [{ listLetters }, { showsDecisionButtons }] = await Promise.all([import('../human-inbox/store.js'), import('../human-inbox/open-decision.js')]);
   const open = (await listLetters().catch(() => ({ letters: [] }))).letters
     .filter((l) => l.sender?.taskId === taskId && showsDecisionButtons(l));

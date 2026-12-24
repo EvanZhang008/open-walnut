@@ -68,7 +68,12 @@ struct LetterSender: Codable, Equatable {
     let host: String?
     /// An Inbox Triage run stamps "triage" (absent on older servers).
     var agentId: String? = nil
+    /// A plugin's letter: only a pick settles it.
+    var pluginId: String? = nil
 }
+
+/// A field the phone reads only as there or not.
+struct LetterMark: Codable, Equatable {}
 
 /// Who a letter is from, as the server derives it from the stamped sender
 /// (src/core/human-inbox/letter-origin.ts). Every letter is Walnut's own, never
@@ -205,6 +210,8 @@ struct Letter: Codable, Identifiable, Equatable {
     @LossyInboxItems var items: [InboxEmailItem]? = nil
     /// Who it is from (server-derived); `resolvedOrigin` covers an older server.
     var origin: LetterOrigin? = nil
+    /// A sign-in ask: it needs the credential itself, so words written back settle nothing.
+    var credentialAsk: LetterMark? = nil
 
     var kind: LetterKind { LetterKind(type) }
     var isRead: Bool { read ?? false }
@@ -214,9 +221,10 @@ struct Letter: Codable, Identifiable, Equatable {
     var createdDate: Date? { createdAt.map { Date(timeIntervalSince1970: $0 / 1000) } }
     var threadEntries: [LetterThreadEntry] { thread ?? [] }
 
-    /// An action_required letter nobody has answered yet — a real to-do.
+    /// An action_required letter nobody has answered yet, by a pick or in words (the server's
+    /// open-decision.ts awaitsUserDecision): a real to-do.
     var isAwaitingDecision: Bool {
-        kind == .actionRequired && answered == nil && !isArchived
+        kind == .actionRequired && answered == nil && !wroteBack && !isArchived
     }
 
     // MARK: - Decision rules (the console's, verbatim: web/src/api/human-inbox.ts)
@@ -253,6 +261,22 @@ struct Letter: Codable, Identifiable, Equatable {
     var openActions: [LetterAction] {
         guard kind == .actionRequired, answered == nil || answered?.by != nil else { return [] }
         return actions ?? []
+    }
+
+    /// The buttons with `threads_answer_before_ask` read (`replyEnds`): his words written back ended the
+    /// decision (the server's open-decision.ts userAnsweredInThread), so none are left to press.
+    func openActions(replyEnds: Bool) -> [LetterAction] {
+        replyEnds && wroteBackHimself ? [] : openActions
+    }
+
+    /// Words back in the letter's thread that reached its task; never on a letter only a pick settles.
+    var wroteBack: Bool { wordsBack { _ in true } }
+    /// His own, not a task's in his place: that answer stays his to change.
+    private var wroteBackHimself: Bool { wordsBack { $0.by == nil } }
+
+    private func wordsBack(_ counts: (LetterThreadEntry) -> Bool) -> Bool {
+        guard credentialAsk == nil, sender?.pluginId == nil, items?.isEmpty ?? true else { return false }
+        return threadEntries.contains { $0.from == "human" && $0.delivery?.status != "failed" && counts($0) }
     }
 
     // MARK: - Envelope formatting (pure — unit-tested)

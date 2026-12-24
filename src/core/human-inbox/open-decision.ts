@@ -23,13 +23,18 @@ export interface DecisionLetterShape {
   sender?: { pluginId?: string } | null;
   credentialAsk?: unknown;
   items?: readonly unknown[];
-  thread?: readonly { from: string; delivery?: { status?: string } }[];
+  thread?: readonly { from: string; by?: unknown; delivery?: { status?: string } }[];
 }
 
 /** The user wrote back in the letter's thread, and a written answer can settle this letter. */
 export function userAnsweredInThread(l: DecisionLetterShape): boolean {
   if (l.sender?.pluginId || l.credentialAsk || l.items?.length) return false;
   return !!l.thread?.some((t) => t.from === 'human' && t.delivery?.status !== 'failed');
+}
+
+/** He wrote back himself, not a task in his place. */
+export function userWroteBack(l: DecisionLetterShape): boolean {
+  return userAnsweredInThread({ ...l, thread: l.thread?.filter((t) => !t.by) });
 }
 
 /** The user answered the decision: an option picked, or words written back in its thread. */
@@ -43,10 +48,12 @@ export function awaitsUserDecision(l: DecisionLetterShape): boolean {
 }
 
 /**
- * A decision letter whose buttons still show: no option picked, not settled or archived. Words
- * written back leave them on his card (2026-11-21), so a task that asks him anew must name it
- * (org/thread-supersede.ts); whether it still waits on him is awaitsUserDecision.
+ * A decision letter whose buttons still show: no option picked, not settled or archived. With
+ * `replyEnds` (threads_answer_before_ask) his own words written back take them off, as on a thread's
+ * card: his reply ended that decision, and what is still open is asked anew. Words a task wrote in his
+ * place (`by`) leave them: that answer is his to change. Without it they stay. Either way a task
+ * that asks him anew names the letter (org/thread-supersede.ts). Whether it still waits on him is awaitsUserDecision.
  */
-export function showsDecisionButtons(l: DecisionLetterShape): boolean {
-  return l.type === 'action_required' && !l.answered && !l.settled && !l.archived;
+export function showsDecisionButtons(l: DecisionLetterShape, replyEnds = false): boolean {
+  return l.type === 'action_required' && !l.answered && !l.settled && !l.archived && !(replyEnds && userWroteBack(l));
 }

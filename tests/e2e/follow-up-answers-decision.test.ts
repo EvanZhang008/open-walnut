@@ -40,7 +40,7 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-follow-up-answers-decision'))
 
-import { WALNUT_HOME } from '../../src/constants.js'
+import { IMAGES_DIR, WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
@@ -57,6 +57,8 @@ import { choiceThreadId } from '../../src/core/org/choice-thread-model.js'
 import { getBoard, setBoardHtml } from '../../src/core/boards/board-store.js'
 import { runOfflineHandover } from '../../src/core/offline-handover.js'
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'
+import { setAnswerBeforeAsk } from '../../src/core/org/answer-before-ask-switch.js'
+import { answerFollowUp } from '../../src/core/org/follow-up-answer.js'
 import { executeOp } from '../../src/ops/index.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { held } from '../../src/core/sessions/held-notices-store.js'
@@ -241,6 +243,31 @@ describe('the companion\'s relay of his Follow up answers the decision its threa
     const rows = queued.filter((r) => r.sid === lead.sid && r.messageId === 'qm-mobile-fuans00003')
     expect(rows[0].message).toMatch(/fence-paint|orchard fence/i)
     expect(queued.filter((r) => r.sid === lead.sid && r.source === 'mobile' && r.message.includes('White')), 'his plain words never go').toEqual([])
+  }, 60_000)
+})
+
+describe('threads_answer_before_ask: on the leader\'s own route any reply of his answers the Board choice, with its picture', () => {
+  it.each([
+    ['a question with a picture', 'Does green look like this?', 'Does green look like this?'],
+    ['a picture alone', '', '(picture)'],
+  ])('%s', async (_, text, kept) => {
+    setAnswerBeforeAsk(true)
+    try {
+      const name = `shed-${text ? 'words' : 'picture'}`
+      await setBoardHtml(lead.taskId, `<html><body><h1>Orchard</h1><walnut-choice id="${name}" title="Paint the ${name} green or white?" options="green:Green,white:White"></walnut-choice></body></html>`, { by: `task:${lead.taskId}` } as never)
+      const id = choiceThreadId(lead.taskId, name)
+      await vi.waitFor(async () => expect((await threadOf(id))?.state).toBe('needs'), { timeout: 20_000, interval: 200 })
+      // A picture the session is told of is one the images folder holds.
+      await fs.mkdir(IMAGES_DIR, { recursive: true })
+      await fs.writeFile(path.join(IMAGES_DIR, 'shed-photo.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'))
+      const sent = await answerFollowUp({ taskId: lead.taskId, threadId: id, text, person: true, images: [path.join(IMAGES_DIR, 'shed-photo.png')] })
+      expect(sent?.kind).toBe('choice')
+      expect((await getBoard(lead.taskId))?.choices?.[name]).toMatchObject({ text: kept, images: ['shed-photo.png'] })
+      await until(() => expect(rowsWith(name), 'told once, with the picture and to answer first').toHaveLength(1))
+      expect(rowsWith(name)[0].message).toContain('shed-photo.png')
+      expect(rowsWith(name)[0].message).toContain('Answer each thing they say first')
+      expect(rowsWith(name)[0].message).not.toContain('Act on that answer now')
+    } finally { setAnswerBeforeAsk(false) }
   }, 60_000)
 })
 

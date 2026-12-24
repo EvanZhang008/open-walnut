@@ -26,7 +26,7 @@ import { deriveUserStatus, type StatusReport } from '../../src/core/user-status.
 import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
-import { awaitsUserDecision, decisionAnswered } from '../../src/core/human-inbox/open-decision.js'
+import { awaitsUserDecision, decisionAnswered, showsDecisionButtons } from '../../src/core/human-inbox/open-decision.js'
 import { noteRestoredPark } from '../../src/core/task-wait-resume.js'
 import { statusInputOf, type StatusFacts } from '../../src/core/user-status-sync.js'
 import type { Task } from '../../src/core/types.js'
@@ -213,6 +213,13 @@ describe('a letter the user wrote back in is answered', () => {
     expect(awaitsUserDecision(letter({ sender: { taskId: 't1', pluginId: 'p' } }))).toBe(true)
     expect(awaitsUserDecision(letter({ credentialAsk: { host: 'h' } }))).toBe(true)
     expect(awaitsUserDecision(letter({ items: [{}] }))).toBe(true)
+  })
+  it('its buttons: gone with his words back while threads_answer_before_ask is on, unless only a pick settles it', () => {
+    expect(showsDecisionButtons(letter())).toBe(true)
+    expect(showsDecisionButtons(letter(), true)).toBe(false)
+    // An answer a task gave in his place stays his to change.
+    expect(showsDecisionButtons(letter({ thread: [{ from: 'human', by: { taskId: 't2' } }] }), true)).toBe(true)
+    for (const open of [letter({ thread: [{ from: 'agent' }] }), letter({ credentialAsk: { host: 'h' } }), letter({ thread: [{ from: 'human', delivery: { status: 'failed' } }] })]) expect(showsDecisionButtons(open, true)).toBe(true)
   })
   it('a pick, a settle or the archive close it', () => {
     const open = letter({ thread: [] })

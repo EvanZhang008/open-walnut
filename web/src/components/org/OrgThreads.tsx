@@ -268,7 +268,9 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // The words its session writes now (threads_card_stream, card-stream.ts), until stored: a typed live row of the
   // row models only, built from `rows` (card-live-thread.ts); every other reader reads the stored thread `t`.
   // Drawn once the page holds a read of the node begun after them (card-live-hold.ts), so they never move.
-  const liveNow = useLiveFor(t), liveSid = useCardStreamSession(), live = useLiveShown(t, liveNow && replyCard && !t.closed ? liveNow : null, liveSid, owner?.id);
+  // None while his reply holds the card as at his press (useStayLive): that picture has no message of his to file them under, so they
+  // took the place of the decision's own words until they were stored (2026-12-24). They come under his question when the hold ends.
+  const liveNow = useLiveFor(t), liveSid = useCardStreamSession(), live = useStayLive(t.id, useLiveShown(t, liveNow && replyCard && !t.closed ? liveNow : null, liveSid, owner?.id));
   const rows = useLiveRowsThread(t, live, liveSid);
   /** The whole conversation shown, in place of what the card keeps. */
   const [open, setOpen] = useState(false);
@@ -332,8 +334,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // while a reply is written the live word wins (the stored conversations say where it stood before). Off: the list's badge itself.
   // Its state, its folded line and its fold read this one badge (the fold reads only its group, the word it stands for and triage).
   // His reply or choice on its decision holds the head as at his press for the stay (useStayLive): never Working under his hand.
-  const headLive = useStayLive(t.id, live);
-  const head = liveHeadOf(t, headLive);
+  const head = liveHeadOf(t, live);
   const listBadge = threadBadge(head, listed, now, useAtWork(), backingNode(owner), shared);
   const elsewhere = useContext(SeenElsewhere);
   const origin = threadOrigin(t, name, elsewhere);
@@ -389,7 +390,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const footAck = cardAckKept(boxed, boxes) && (!boxed || saysToHim(drawnBoxes, rowWords));
   // (The gate of CardBoxFootAck below: with it drawn, a served read has its key.)
   const headStatus = useHeadStatus(t, boxed ? boxes : null, footAck && cardAck && showsAcknowledge(t) && !!ackPatch);
-  const badge = useHeadBadge(listBadge, headLive ? null : headStatus);
+  const badge = useHeadBadge(listBadge, live ? null : headStatus);
   // threads_ack_every_card, a card drawn without boxes: an unread word it shows with no key of its own gets the card's
   // Acknowledge, reading exactly the unread words drawn (never a close, a state or a decision). None on the compact card (it draws one entry).
   const everySeen = everyOn && replyCard && !boxed && !compact && !live ? everyCardAckSeen(t, { entries, holding }, { ackEach: entryAcks(t, { entries: entries.length, holding: holding.length, needs }), decision: needs, cardAck: cardAck && showsAcknowledge(t) && !!ackPatch }) : null;

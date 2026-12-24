@@ -19,13 +19,13 @@ import {
 } from './threads-model.js';
 import { exchangesOf, snoozedNow, watchedNow, summaryBehindHim, summaryOwed } from './thread-view.js';
 import { keepsThreads, threadsOnNow } from './keeps-threads.js';
-import { askThreadsOn, holdsAskThreadsOnly, isAskThread } from './ask-threads.js';
+import { askThreadsOn, holdsAskThreadsOnly, isAskThread, repliedSinceAsk } from './ask-threads.js';
 import { asksHimNow } from './thread-summary-content.js';
 import { threadsKeptNow } from './threads-kept.js';
 import { heldAsChat, joinWords } from './thread-agent-files-switch.js';
 import { cardTagLine } from '../../lib/card-tag.js';
 import { letterThreadId } from './letter-thread-model.js';
-import { cardAnswerThread } from './card-answer-thread.js';
+import { cardAnswerFit, cardAnswerThread, pickedLabel } from './card-answer-thread.js';
 import { threadsSwitchedText, threadsSwitchIn, type ThreadsWordSwitch } from './threads-word-switch.js';
 import { followUpJoinsNow, threadsLayersNow } from './thread-layers-switch.js';
 import { asksBranchOut, branchFromOf, branchOutRequest } from './thread-branch-out.js';
@@ -36,7 +36,7 @@ import { boxInputOn } from './box-input-switch.js';
 import { saidNoteOf, type SaidNote } from './thread-capture-said.js';
 import { mergedAway } from './thread-merged-record.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
-import { asksThere } from './thread-return.js';
+import { asksThere, picksChoice } from './thread-return.js';
 
 // His own words in a message: thread-row-words.ts (pure, shared with the web's chat match).
 export { userWordsOf, type UserWords } from './thread-row-words.js';
@@ -73,6 +73,8 @@ export interface ThreadHintState {
   card?: boolean;
   /** His words ended the decision that waited on him there (threads_answer_before_ask, thread-return.ts). */
   endedAsk?: true;
+  /** Only that is told: the task keeps no Threads, so where his words were filed means nothing to it (askThreadCapture). */
+  endedOnly?: true;
   /** With `card`: the thread has no title of its own yet, so the line it asks for carries one. */
   untitled?: boolean;
   /** With `card`, threads_reply_said in force: the line may say update, and his message's number (thread-capture-said.ts). */
@@ -109,8 +111,9 @@ export interface ThreadCapture {
 /**
  * His reply to a task that keeps no Threads of its own (ask_threads, ask-threads.ts): filed only on a
  * thread opened for its question, the one his Follow up names or the one his card answer quotes
- * (card-answer-thread.ts); every other word of his stays unfiled. Silent: the session reads his words
- * as any chat message, with no threads hint. Null when no ask thread takes it.
+ * (card-answer-thread.ts); every other word of his stays unfiled. The session reads his words as any
+ * chat message, with no threads hint, but for one line when they pick none of the choices
+ * (threads_answer_before_ask): they ended that decision and are answered first. Null when no ask thread takes it.
  */
 async function askThreadCapture(taskId: string, input: CaptureInput, words: NonNullable<ReturnType<typeof userWordsOf>>): Promise<ThreadCapture | null> {
   const { isFollower } = await import('../server-role.js');
@@ -129,9 +132,10 @@ async function askThreadCapture(taskId: string, input: CaptureInput, words: NonN
     ...await boxFields(input), ...seenField(input),
     newThreadId: newThreadId(), messageId, at, lang: await walnutLetterLanguage(),
   };
+  const ended = answerBeforeAskNow() && endsAskThread(target, words.text, !!input.box);
   return {
-    hint: { threadId: target.id, title: target.title, created: false, duplicate: false, followUp: !!input.threadId, open: [], closed: [] },
-    silent: true,
+    hint: { threadId: target.id, title: target.title, created: false, duplicate: false, followUp: !!input.threadId, open: [], closed: [], ...(ended ? { endedAsk: true as const, endedOnly: true as const } : {}) },
+    ...(ended ? {} : { silent: true as const }),
     async commit() {
       await store.fileThreadMessage(taskId, draft).catch((err) => log.session.warn('org threads: reply on an ask thread not filed', { taskId, threadId: target.id, error: err instanceof Error ? err.message : String(err) }));
     },
@@ -139,6 +143,17 @@ async function askThreadCapture(taskId: string, input: CaptureInput, words: NonN
 }
 
 type CaptureInput = Parameters<typeof prepareThreadCapture>[0];
+
+/**
+ * His words on a thread Walnut opened for the task's question, which it still asks him there with choices, pick none of
+ * them: they ended that question. Not once he answered it, nor typed in one box of its card (a question about that box). Pure.
+ */
+function endsAskThread(t: OrgThread, text: string, inBox: boolean): boolean {
+  const options = t.reportAsk?.options ?? [];
+  if (!isAskThread(t) || !options.length || inBox || repliedSinceAsk(t, t.reportAsk!.at)) return false;
+  const said = cardAnswerFit([t], text)?.card.words ?? text;
+  return !pickedLabel(said, options) && !picksChoice(t, said);
+}
 
 /**
  * The filing planned for his words, with the store's second write of a Branch out from one card
@@ -334,7 +349,7 @@ export async function prepareThreadCapture(input: {
     ...(planned.created && planned.thread.chatOnly ? { chatNote: true } : {}),
     ...(waits ? { waits: waits.id } : {}),
     ...(about ? { box: about } : {}),
-    ...(answerBeforeAskNow() && planned.thread.state !== 'needs' && (planned.message.chose || asksThere(boxThread)) && !planned.message.picked ? { endedAsk: true as const } : {}),
+    ...(answerBeforeAskNow() && planned.thread.state !== 'needs' && (planned.message.chose || asksThere(boxThread) || endsAskThread(boxThread, words.text, !!input.box)) && !planned.message.picked ? { endedAsk: true as const } : {}),
     ...(branched ? { branchedOut: { id: branched.id, title: branched.title } } : {}),
   };
   return {
@@ -418,6 +433,8 @@ function windowMs(name: string, fallback: number): number {
  */
 const ENDED_ASK_RULE = 'Answer each thing he says first. If the matter still waits on him then (a question, "let me understand first", "not yet"), end that same reply with the decision asked again, fitted to his words: else the card reads finished and nobody raises it again. If his words settled or dropped it, ask nothing. The question back with no answer reads as his words being ignored. Only what he said yes to is a yes.';
 export const ENDED_ASK_WORDS = `It ended the decision that waited there. ${ENDED_ASK_RULE}`;
+/** The same to a task that keeps no Threads: his words are on the question it asked him. */
+export const ENDED_QUESTION_WORDS = `His words ended the question you had waiting on him. ${ENDED_ASK_RULE}`;
 
 /**
  * What the `threads` hint tells the node about this message: where it was filed, and for a new
@@ -426,6 +443,7 @@ export const ENDED_ASK_WORDS = `It ended the decision that waited there. ${ENDED
  * text itself should be concise also"; it was 5.4 KB a message, 63% of it rules the prompt has.
  */
 export function threadHintText(s: ThreadHintState): string {
+  if (s.endedOnly) return ENDED_QUESTION_WORDS;
   let text: string;
   if (s.switched) return threadsSwitchedText(s.switched);
   if (s.movedTo && s.popped) return `his reply in thread ${s.threadId} ${q(s.title)} of ${s.movedTo.title} (${s.movedTo.task}), a task below you: filed there, and it goes to that task. Not yours to act on.`;

@@ -37,7 +37,8 @@ import { optionNamedBy } from '../ask-options.js';
 import { answerMark, answerReply, actSettlesDecision, askStands, isPointerThread, normalizeRequestFields, openerReply, requestKey, roundLetter, standingAsk, validTno, type ReplyAct, type RequestFields, type ThreadReply } from './thread-requests.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
-import { fileReplies } from './thread-requests-replies.js';
+import { fileReplies, wasAsked } from './thread-requests-replies.js';
+import { wroteSinceNeeds } from './thread-return.js';
 import type { TurnWrite } from './turn-write-mark.js';
 import { saidFor, type SaidLine } from './reply-said.js';
 import { newestOfChain, requestHomes, validateSaid, type RequestHomes, type SaidRefusal } from './thread-requests-said.js';
@@ -204,6 +205,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
  * nothing: its answer pipeline alone, with no state write after it, round 3, N8) takes each such mark
  * off, so the decision asks nothing any more. So do his own words with
  * threads_answer_before_ask on: a reply that took the thread out of needs ended its decision (thread-return.ts).
+ * With it on, a decision that ended either way is history, read (wasAsked).
  */
 function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void {
   if (!before || isPointerThread(before) || e.t.closed) return;
@@ -217,6 +219,8 @@ function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void
   const nodeMoved = (!his && e.t.state !== 'needs' && (e.t.state !== before.state || (!!before.ask && !e.t.ask))) || answered;
   const takenOff = nodeMoved || (answerBeforeAskNow() && his && leftNeeds);
   if (!(his && leftNeeds) && !takenOff) return;
+  // Words of his since it was asked, that left it open (about another message): the node's line answers those and takes nothing back.
+  const history = answerBeforeAskNow() && leftNeeds && (his || !wroteSinceNeeds(before));
   for (const key of e.keys()) {
     const head = e.head(key);
     const replies = head?.replies();
@@ -225,6 +229,9 @@ function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void
     const next = replies.map((r) => {
       if (r.kind !== 'ask') return r;
       if (takenOff) {
+        // It asks nothing any more, so it is no longer his to read either (2026-12-24, the user's own card: a
+        // question the node had taken back, its choices gone, still read "Need you to read" above the words that took it back).
+        if (history && !r.acted && !r.keptOpen && askStands(r, before)) { changed = true; return wasAsked(r, at); }
         if (!r.keptOpen) return r;
         changed = true;
         const { keptOpen: _taken, ...rest } = r;

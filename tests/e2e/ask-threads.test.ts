@@ -37,6 +37,7 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { askStatus, settleStatusQuestion } from '../../src/core/sessions/status-question.js'
 import { syncUserStatuses, settleUserStatusSync } from '../../src/core/user-status-sync.js'
+import { setAnswerBeforeAsk } from '../../src/core/org/answer-before-ask-switch.js'
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { getQueue } from '../../src/core/session-message-queue.js'
@@ -206,6 +207,28 @@ describe('answers_ask from its lead', () => {
     const read = (await get(`/tasks/${id}/threads`)).body.threads.find((t: OrgThread) => t.id === thread.id)
     expect(read).toMatchObject({ state: 'pending' })
     expect(read.heldAsk).toBeUndefined()
+  })
+})
+
+describe('threads_answer_before_ask: his words on the card of a task with Threads off', () => {
+  const RULE = 'His words ended the question you had waiting on him. Answer each thing he says first'
+  it('a question back tells the session it is answered first; a pick says nothing more', async () => {
+    setAnswerBeforeAsk(true)
+    try {
+      for (const [i, words, told] of [[1, 'How long do they flower?', true], [2, 'Front bed', false], [3, 'Back bed\n\nplant them this week', false]] as const) {
+        const sid = `ask-thread-ended-${i}`
+        const ask = ['Which bed gets the tulips?', 'Where does the lavender hedge go?', 'Where do we stack the firewood?'][i - 1]!
+        const id = await taskWithSession(`Tulip beds ${i}`, sid)
+        const set = await post(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask, ask_kind: 'single', ask_options: reportAskOptions('Front bed', 'Back bed'), user_kind: 'user_own', user_kind_why: 'it is his own garden plan' }, sid)
+        expect(set.status, JSON.stringify(set.body)).toBe(200)
+        await derive(id)
+        await vi.waitFor(async () => expect((await readThreads(id)).threads.find((t) => t.askThread)?.reportAsk).toBeTruthy(), { timeout: 5000 })
+        expect((await post(`/sessions/${sid}/messages`, 'POST', { text: `Answer to "${ask}": ${words}` })).status).toBe(202)
+        const sent = (await getQueue(sid)).map((m) => m.message).join('\n')
+        expect(sent).toContain(words.split('\n')[0])
+        expect(sent.includes(RULE)).toBe(told)
+      }
+    } finally { setAnswerBeforeAsk(false) }
   })
 })
 

@@ -27,4 +27,10 @@ describe('choiceWordsPick', () => {
     expect(choiceWordsPick('   ', { options })).toBeNull()
     expect(choiceWordsPick('q', { options })).toBeNull()
   })
+
+  it('threads_answer_before_ask: any reply ends the choice, a pick as a pick and all else in his own words', () => {
+    expect(choiceWordsPick('This week', { options }, true)).toEqual({ option: 'now' })
+    for (const words of ['yes', 'q', 'week', 'Why this week?']) expect(choiceWordsPick(words, { options }, true)).toEqual({ text: words })
+    expect(choiceWordsPick('   ', { options }, true)).toBeNull()
+  })
 })

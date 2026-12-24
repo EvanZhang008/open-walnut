@@ -27,6 +27,7 @@ import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
+import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
 import { replyBoxSeen } from '../../../src/core/org/thread-requests-ack.js'
 
 let NODE = 'node-decision-stands'
@@ -34,6 +35,8 @@ let n = 0
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 const read = async (id: string) => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
 const statuses = async (id: string) => requestsOf(await read(id)).map((r) => [r.no, r.status])
+const repliesOf = (t: OrgThread) => [t.opener, ...t.messages].flatMap((m) => m?.replies ?? [])
+const unreadAsks = (t: OrgThread) => repliesOf(t).filter((r) => r.kind === 'ask' && !r.acted)
 /** The old entries holding replies `names` of the request box `re` names that are unread on `t`. */
 const unreadOf = (t: OrgThread, re: string, names: string[]) => replyBoxSeen(t, re, names)
 
@@ -98,6 +101,29 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const reqs = requestsOf(await read(t.id))
     expect(reqs.find((r) => r.no === 2)!.replies.find((x) => x.kind === 'ask')!.acted).toBeUndefined()
     expect(reqs[reqs.length - 1]!.messageIds.length, 'his "Barrel" is a request of its own').toBe(1)
+  })
+
+  it.each([[true, 0], [false, 1]])('a decision the node took back: with threads_answer_before_ask %s, %i of it still to read', async (on, left) => {
+    setAnswerBeforeAsk(on)
+    try {
+      const { t } = await twoRequests()
+      expect(unreadAsks(t)).toHaveLength(1)
+      await nodeWrites(t.id, { state: 'working', reply: 'Nothing to decide for now: the barrel size changes first.', replyAt: ago(1), ask: undefined, options: undefined })
+      const after = await read(t.id)
+      expect(unreadAsks(after)).toHaveLength(left)
+      // The words that took it back are still his to read.
+      expect(repliesOf(after).some((r) => r.kind !== 'ask' && !r.acted && r.text.startsWith('Nothing to decide'))).toBe(true)
+    } finally { setAnswerBeforeAsk(false) }
+  })
+
+  it('threads_answer_before_ask: a line that answers his words about another message takes no decision back: it stays his to read', async () => {
+    setAnswerBeforeAsk(true)
+    try {
+      const { t } = await twoRequests()
+      await nodeWrites(t.id, { messages: [...t.messages, { ...t.messages[0]!, id: 'tm-00000000c1', at: ago(10), text: 'And the back gutter?', answer: undefined, replies: undefined, req: undefined, re: t.messages[0]!.id } as never] })
+      await nodeWrites(t.id, { state: 'working', reply: 'The back gutter is next, I look at it now.', replyAt: ago(1), options: undefined })
+      expect(unreadAsks(await read(t.id))).toHaveLength(1)
+    } finally { setAnswerBeforeAsk(false) }
   })
 
   it('a decision kept open is taken back by the node\'s next answer alone, with no state write after it (round 3, N8)', async () => {

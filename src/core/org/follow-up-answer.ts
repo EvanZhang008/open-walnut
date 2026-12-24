@@ -23,6 +23,7 @@
  * the letter it answers (card-answer-thread.ts); then the letter (letter-follow-up.ts), then the
  * Board choice (boards/choice-follow-up.ts), each with its own rules. Never throws.
  */
+import path from 'node:path';
 import { log } from '../../logging/index.js';
 import type { LetterFollowUp, InSession } from './letter-follow-up.js';
 import type { ChoiceFollowUp } from '../boards/choice-follow-up.js';
@@ -81,7 +82,8 @@ export async function answerFollowUp(input: FollowUpArrival): Promise<FollowUpAn
     if (!threadId) return null;
     const shared = {
       taskId: input.taskId, threadId,
-      ...(input.images?.length ? { images: input.images } : {}),
+      // The send route names them by path; an answer keeps plain names in this leader's images folder (answer-pictures.ts).
+      ...(input.images?.length ? { images: input.images.map((p) => path.basename(p)) } : {}),
       ...(input.confirmOnly ? { confirmOnly: true } : {}),
       ...(input.inSession ? { inSession: input.inSession } : {}),
       ...(input.relayed ? { relayed: input.relayed } : {}),

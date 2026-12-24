@@ -49,6 +49,7 @@ import { useLetterEnvelope } from './letter-store';
 import { sessionInboxLetterHref } from './session-inbox-link';
 import { useThreadPane } from './useThreadPane';
 import { useExperimental } from '@/hooks/useExperimental';
+import { userWroteBack } from '../../../../src/core/human-inbox/open-decision';
 import { useDraft } from '@/hooks/useDraft';
 import { draftKey } from '@/utils/drafts';
 import '@/styles/human-inbox.css';
@@ -298,10 +299,13 @@ export function LetterView({
     if (actionId) void onAnswer(actionId);
   });
 
+  const replyEnds = useExperimental('threads_answer_before_ask');
   const answered = shown?.answered;
   const actions = shown?.actions ?? [];
   // A task's answer for the user stays theirs to change.
-  const canDecide = shown?.type === 'action_required' && actions.length > 0 && (!answered || !!answered.by);
+  const canDecide = shown?.type === 'action_required' && actions.length > 0 && (!answered || !!answered.by)
+    // His words written back ended it (threads_answer_before_ask, the server's rule): a new decision comes as a new one.
+    && !(replyEnds && userWroteBack(shown));
   // A decision nobody needs to answer any more (its task completed, or its sender said why). The
   // user may still answer it, which brings it back.
   const settledNote = shown?.archived && shown.archivedReason === 'settled' ? shown.settled : undefined;

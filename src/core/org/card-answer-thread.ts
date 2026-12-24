@@ -48,7 +48,7 @@ function labelsOf(t: AskingThread): string[] {
 }
 
 /** The label his words pick: the words alone, or the label first and his own words after it (askAnswerText joins them with ". " or ", "). */
-function pickedLabel(words: string, labels: readonly string[]): string | null {
+export function pickedLabel(words: string, labels: readonly string[]): string | null {
   const said = flat(words);
   return labels.find((l) => { const n = flat(l); return said === n || said.startsWith(`${n}. `) || said.startsWith(`${n}, `); }) ?? null;
 }

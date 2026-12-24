@@ -14,6 +14,7 @@
  */
 
 import { log } from '../../logging/index.js';
+import { answerBeforeAskNow } from '../org/answer-before-ask-switch.js';
 import { choiceSpecs, own, threadMeta } from './board-html.js';
 import { BOARD_PROJECT_STATUS_LABELS } from './board-items.js';
 import type { BoardChoice, BoardProject, BoardProjectStatus, BoardReminder, BoardWriter } from './board-store.js';
@@ -86,6 +87,7 @@ export async function buildChoicePrompt(html: string, choiceId: string, choice: 
   const picker = answeredBy(choice.by, choice.by_name);
   const writer = answeredBy(choice.text_by, choice.text_by_name);
   let head: string;
+  let then = 'Act on that answer now, then update that section';
   if (choice.option) {
     const index = options.findIndex((o) => o.value === choice.option);
     const label = choice.label ?? options[index]?.label ?? choice.option;
@@ -101,9 +103,11 @@ export async function buildChoicePrompt(html: string, choiceId: string, choice: 
       + (words ? `and ${writer === picker ? '' : `${writer} `}wrote in their own words:\n\n${quote(words)}\n\n` : '');
   } else {
     head = `On your Board ${writer} answered${what} ${where} in their own words, picking no option:\n\n${quote(words)}\n\n`;
+    // The choice has gone from him with his words: the same one back, or acting on a question as on a yes, reads as his words ignored.
+    if (answerBeforeAskNow() && !choice.text_by) then = 'Those words end that choice, and only what they say yes to is a yes. Answer each thing they say first, in that section\'s thread; when the matter still waits on them after that, put a new choice there fitted to their words, else nobody raises it again. Then update that section';
   }
   return head
-    + 'Act on that answer now, then update that section with board_edit (and its project with board_project_set if the status changed); '
+    + `${then} with board_edit (and its project with board_project_set if the status changed); `
     + 'give the choice a summary="..." attribute, one line on what came of it: the user sees the answered choice folded to that line. '
     + `If you need to tell the user something about it, post in that section's thread with ${op('board_post', { thread: '...', text: '...' })}; `
     + `board_get shows every answer. ${NOT_AN_ORDER}`;
