@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
+import { askEngineEnv } from '../../lib/server-engine-env.js'
 import { execFile } from '../../lib/spawn-off-thread.js'
 import { binaryLinkOf, runsCompiled, type InstallInfo } from './install-kind.js'
 
@@ -62,20 +63,31 @@ export function relaunchArgv(install: Pick<InstallInfo, 'relaunch' | 'binary'> |
 
 /**
  * Run this install again (relaunchArgv) and stay alive as a thin parent:
- * signals are forwarded, and the result says whether it served first.
+ * signals are forwarded, and the result says whether it served first. The compiled
+ * file is asked first which engine settings its server starts with, before every
+ * start: a restart may run another version (server-engine-env.ts). A stop signal
+ * while it is asked starts nothing.
  */
-export function reexecSelf(
+export async function reexecSelf(
   env: Record<string, string | undefined>,
   install: InstallInfo | null = null,
-  o: { readyAlso?: string } = {},
+  o: { readyAlso?: string; askEngine?: typeof askEngineEnv | null } = {},
 ): Promise<ReexecResult> {
+  const { file, args } = relaunchArgv(install)
+  const ask = o.askEngine === undefined ? (runsCompiled() ? askEngineEnv : null) : o.askEngine
+  const asked = Date.now()
+  let early: NodeJS.Signals | null = null
+  const note = (['SIGINT', 'SIGTERM', 'SIGHUP'] as const).map((sig) => [sig, () => { early ??= sig }] as const)
+  for (const [sig, fn] of note) process.on(sig, fn)
+  const engine = ask ? await ask(file, relaunchArgv(install, process.argv.slice(0, 2)).args, env).catch(() => ({})) : {}
+  for (const [sig, fn] of note) process.off(sig, fn)
+  if (early) return { exitCode: 128 + os.constants.signals[early], served: false, stopped: true, ms: Date.now() - asked }
   return new Promise((resolve) => {
-    const { file, args } = relaunchArgv(install)
     const ready = path.join(os.tmpdir(), `walnut-ready-${process.pid}-${crypto.randomBytes(4).toString('hex')}`)
     const started = Date.now()
     let stopped = false
     let ended = false
-    const child = spawn(file, args, { stdio: 'inherit', env: { ...env, [READY_FILE_ENV]: ready } })
+    const child = spawn(file, args, { stdio: 'inherit', env: { ...env, ...engine, [READY_FILE_ENV]: ready } })
     // A parent above this one waits on its own ready file (an older thin parent above a
     // supervisor): written once the child has listened, never before.
     let passOn: ReturnType<typeof setInterval> | null = null

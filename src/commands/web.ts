@@ -14,6 +14,7 @@ import { dropGuardVars, dropKillGuard } from '../providers/kill-guard-core.js'
 import { takeExitOnOrphanRequest, watchForOrphan } from '../lib/exit-on-orphan.js'
 import { SESSION_IDENTITY_KEYS } from '../providers/session-env.js'
 import { fillAccountEnv } from '../lib/account-env.js'
+import { takeServerEngineEnv } from '../lib/server-engine-env.js'
 import { SWITCH_STOP_REASON } from '../core/leader/stop-notice.js'
 
 /** How long a SIGTERMed server may spend in stopServer() before it exits anyway. */
@@ -50,6 +51,8 @@ export function bootEnvOf(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = { ...env }
   forgetInheritedSessionIdentity(out)
   delete out.OPEN_WALNUT_EXIT_ON_ORPHAN
+  // Each start asks the version it runs for its own (startup-relaunch.ts reexecSelf).
+  takeServerEngineEnv(out)
   return out
 }
 
@@ -75,6 +78,8 @@ export async function runWeb(options: {
   // (restart-supervisor.ts). Read and removed before anything can inherit it.
   const { takeRestartSupervised, preloadRestartLoop } = await import('../core/self-update/restart-supervisor.js')
   const supervised = takeRestartSupervised()
+  // The engine settings this server started with are its own: nothing it starts inherits them.
+  takeServerEngineEnv()
   // The restore drill's trial server (web-trial.ts): before the ephemeral child it also is, so
   // it boots only on the ticket its drill left, and none of a normal start's installs and switches.
   if (options._trialStart) {

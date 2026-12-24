@@ -12,6 +12,7 @@
  *                                    prints the roles this file can take
  *   walnut __selftest                checks the file's own parts without a server (src/binary/selftest.ts)
  *   walnut __plugin-check ...        loads installed plugins without activating them (src/core/plugins/plugin-load-check.ts)
+ *   walnut __engine-env              prints the engine settings a server of this file starts with (src/lib/server-engine-env.ts)
  *   walnut __session-host-approve -- <argv...>
  *                                    approves argv under Walnut.app and prints the host executable (the deploy's server launch)
  *   walnut __service-launcher-script --state <dir> --seed <run> --self <file>
@@ -58,6 +59,10 @@ if (first === '__selftest') {
 } else if (first === '__plugin-check') {
   const { runPluginLoadCheck } = await import('../core/plugins/plugin-load-check.js')
   process.exit(await runPluginLoadCheck(userArgs.slice(1)))
+} else if (first === '__engine-env') {
+  const { engineEnvLines } = await import('../lib/server-engine-env.js')
+  for (const line of await engineEnvLines(process.execPath)) console.log(line)
+  process.exit(0)
 } else if (first === '__session-host-approve') {
   const { runSessionHostApprove } = await import('../providers/session-host-approve.js')
   process.exit(await runSessionHostApprove(userArgs.slice(1)))

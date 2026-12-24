@@ -1305,8 +1305,11 @@ fi
 # private data and daemon dirs, and makes that daemon dir a persistent one as production's is
 # (WALNUT_DAEMON_PERSISTENT, local-daemon.ts: no parent watchdog, its sessions outlive the
 # daemon; a named dir reaps them otherwise), so its deploys show what production's do to sessions.
+# The engine settings the file asked for (ask_engine_env) go before it.
 set_server_argv() {
-  server_argv=(WALNUT_RUNTIME_DIR="$(dirname "$(dirname "$1")")/runtime" "$1")
+  local engine=()
+  if [[ "${engine_env_file:-}" == "$1" ]]; then engine=(${engine_env[@]+"${engine_env[@]}"}); fi
+  server_argv=(WALNUT_RUNTIME_DIR="$(dirname "$(dirname "$1")")/runtime" ${engine[@]+"${engine[@]}"} "$1")
   if [[ "$REHEARSAL" == "1" ]]; then
     server_argv=(OPEN_WALNUT_HOME="$REHEARSAL_HOME" WALNUT_DAEMON_DIR="$REHEARSAL_DAEMON_DIR" WALNUT_DAEMON_PERSISTENT=1 "${server_argv[@]}")
   fi
@@ -1316,6 +1319,20 @@ set_server_argv() {
     # check after readiness fails and the deploy rolls back to the LKG.
     server_argv=(WALNUT_WEB_STATIC_DIR="$TMPDIR/rehearsal-no-static" WALNUT_WEB_STATIC_MIRROR="$TMPDIR/rehearsal-no-mirror/none" "${server_argv[@]}")
   fi
+}
+
+# The engine settings a server of `$1` starts with (`walnut __engine-env`, src/lib/server-engine-env.ts):
+# the file says them itself, as an engine that does not know one refuses to start. Asked once, of the
+# new build, while the old server still serves; the smoke boot starts with them too. A rollback never
+# waits on this: any other file starts without them, as every build did before.
+ask_engine_env() {
+  engine_env_file="$1"
+  engine_env=()
+  local line
+  while IFS= read -r line; do
+    if [[ "$line" =~ ^BUN_JSC_[A-Za-z]+=[A-Za-z0-9._]+$ ]]; then engine_env+=("$line"); fi
+  # runs-plain: it starts itself once for its version and ends; it opens no connection.
+  done < <(env -u BUN_BE_BUN WALNUT_RUNTIME_DIR="$(dirname "$(dirname "$1")")/runtime" "$1" __engine-env </dev/null 2>/dev/null || true)
 }
 
 # ── Every run of a compiled file goes through Walnut.app ────────────────────
@@ -1586,6 +1603,7 @@ port_is_free() {
   esac
 }
 
+ask_engine_env "$SERVER_FILE"
 if [[ "${WALNUT_DEVPROD_SKIP_SMOKE:-0}" != "1" ]]; then
   smoke_port=""
   for cand in $(( 20000 + $$ % 20000 )) $(( 20001 + $$ % 20000 )) $(( 20002 + $$ % 20000 )); do
@@ -1622,6 +1640,7 @@ if [[ "${WALNUT_DEVPROD_SKIP_SMOKE:-0}" != "1" ]]; then
         WALNUT_DISABLE_SEARCH=1 \
         WALNUT_FIRST_RUN_SETUP=0 \
         WALNUT_DAEMON_HEARTBEAT_MS=2000 \
+        ${engine_env[@]+"${engine_env[@]}"} \
         "${smoke_argv[@]:0:1}" ${host_prefix[@]+"${host_prefix[@]}"} "${smoke_argv[@]:1}" web --port "$smoke_port" \
         >>"$SMOKE_LOG" 2>&1 &
       SMOKE_PID=$!
