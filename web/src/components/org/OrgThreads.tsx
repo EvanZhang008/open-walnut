@@ -114,6 +114,7 @@ import { replyFromBox, type BoxReplyTo } from './thread-box-reply';
 import { ConversationList, type TimeListHandle } from './ThreadTimeList';
 import { inTime, threadsByTime } from './thread-time-model';
 import { useCardFieldSlot } from './card-field-slot';
+import { withoutSent } from './sent-in-place';
 import { KEYS_BELOW_CARD, KeysBelowPlace, useKeysBelow } from './keys-below';
 import { takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
 import { heldDecisionOf, ownQuestionOf } from './thread-decision-words';
@@ -360,8 +361,11 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // Turning into a decision changes no box (2026-12-07): a card that holds its task's ask draws the
   // boxes of the thread as stored (storedOfHeld); one asked in a task keeps its own. Its decision is one
   // box among them, by when it was asked (thread-card-decision.tsx; 2026-12-08, round 2, B1 and B3).
-  const boxThread = useMemo(() => (held ? storedOfHeld(rows?.t ?? t, heldWords?.boxReply ?? null) : rows?.t ?? t), [held, rows, t, heldWords?.boxReply]);
-  const boxView = useMemo(() => (held ? cardView(boxThread, shared, replyCard ? { reply: true } : undefined) : rowCard), [held, boxThread, shared, replyCard, rowCard]);
+  // Its slot, where the open decision registers its words send (card-field-slot.ts): one per card, kept across kinds.
+  const fieldSlot = useCardFieldSlot();
+  const rowThread = useMemo(() => withoutSent(rows?.t ?? t, t, fieldSlot.sent), [rows, t, fieldSlot.sent]);
+  const boxThread = useMemo(() => (held ? storedOfHeld(rowThread, heldWords?.boxReply ?? null) : rowThread), [held, rowThread, heldWords?.boxReply]);
+  const boxView = useMemo(() => (boxThread !== (rows?.t ?? t) ? cardView(boxThread, shared, replyCard ? { reply: true } : undefined) : rowCard), [rows, t, boxThread, shared, replyCard, rowCard]);
   const boxCard = useMemo(() => (known ? { ...card, entries: [], waiting: [] } : boxView), [card, boxView, known]);
   const decisionKind: DecisionKind | null = !boxed ? null : decisionKindOf({ t, held: !!held, item: !!heldItem && !!owner, oneCard, letter, choice });
   const drawnBoxes = useCardBoxes(boxThread, boxCard, shared, decisionKind ? (decisionKind === 'needs' ? true : 'after') : false, now);
@@ -400,8 +404,6 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const boxInput = boxInputOn && takesBoxInput(t);
   // His Reply from any of its boxes, a closed card's too (thread-box-reply.tsx).
   const boxReply: BoxReplyTo | null = boxInputOn ? { owner, send: (b, text, images) => replyFromBox(leave, t, b, text, (ref) => onFollowUp!(t.id, text, images, ref)) } : null;
-  // Its slot, where the open decision registers its words send (card-field-slot.ts): one per card, kept across kinds.
-  const fieldSlot = useCardFieldSlot();
   const onEntries = useMemo(() => new Set([...messagesOnEntries(entries), ...holding.flatMap((x) => x.messages.map((m) => m.id))]), [entries, holding]);
   // The boxes' own props, the decision's aside (thread-card-decision.tsx gives those).
   // `holds`: in a Threads list his press on its decision holds the boxes above the box he pressed in (thread-box-held-above.ts).

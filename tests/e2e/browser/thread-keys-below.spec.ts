@@ -862,7 +862,7 @@ for (const width of WIDTHS) {
     const framesSeen = () => page.evaluate(() => (window as never as { framesSeen: number }).framesSeen)
     const since = await framesSeen()
     await expect.poll(framesSeen, { timeout: 60_000 }).toBeGreaterThanOrEqual(since + 180)
-    await expect(card.locator('[data-testid="org-thread-entry"]', { hasText: words }).last(), 'what he sent is not acknowledged').toContainText(/WIP/)
+    await expect(card.getByText(words), 'what he sent stands once').toHaveCount(1)
     await page.screenshot({ path: `${STILLS}/reply-sent-${width}.png` })
     expect(await page.evaluate(() => (window as never as { seen: unknown }).seen)).toEqual({ copies: 0, lines: 0, gone: 0 })
     console.log(`his Reply at ${width}: the farthest anything stood from its place: ${await page.evaluate(() => (window as never as { farthest: number }).farthest)} px`)
@@ -877,6 +877,8 @@ for (const width of WIDTHS) {
     await page.screenshot({ path: `${STILLS}/reply-then-ack-${width}.png` })
     await card.getByTestId('thread-ack-stay-clear').first().click()
     await expect(other, 'Clear all folds it').toHaveCount(0)
+    // The line folded with its message, the card draws what he sent as its own message, not acknowledged.
+    await expect(card.locator('[data-testid="org-thread-entry"]', { hasText: words }), 'what he sent is not acknowledged').toContainText(/WIP/)
     await page.screenshot({ path: `${STILLS}/reply-cleared-${width}.png` })
   })
   // 2026-12-23, QA: Clear all pressed at the end of a long greyed answer took the next one, in view, 2200 px up.

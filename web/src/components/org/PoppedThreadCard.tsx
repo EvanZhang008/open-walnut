@@ -90,6 +90,7 @@ import { FollowUpRefused, replyBelow, type ThreadBox } from './thread-follow-up-
 import { replyFromBox, useDecisionWordsBack, type BoxReplyTo } from './thread-box-reply';
 import { AnswerFieldsContext, optionWithWords, useAnswerFields, withOption } from './answer-fields';
 import { CardFieldSlotContext, useCardFieldSlot } from './card-field-slot';
+import { withoutSent } from './sent-in-place';
 
 /** A thread of a task below shares no reply with this node's threads (thread-view.ts sharedAnswers). */
 const NO_SHARED: ReadonlySet<string> = new Set();
@@ -155,8 +156,9 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const card = useMemo(() => (replyCard && !t.heldAsk ? cardView(t, NO_SHARED, { reply: true }) : null), [t, replyCard]);
   // Holding its task's ask, its boxes are the thread's as stored, the ask the question above them:
   // turning into a decision changes no box, and its summary is never drawn flat (2026-12-07).
-  const boxThread = useMemo(() => (t.heldAsk ? storedOfHeld(t, heldWords?.boxReply ?? null) : t), [t, heldWords?.boxReply]);
-  const boxCard = useMemo(() => (replyCard && t.heldAsk ? cardView(boxThread, NO_SHARED, { reply: true }) : card), [t.heldAsk, replyCard, boxThread, card]);
+  const { slot, away, sent: inPlace } = useCardFieldSlot();
+  const boxThread = useMemo(() => { const drawn = withoutSent(t, t, inPlace); return t.heldAsk ? storedOfHeld(drawn, heldWords?.boxReply ?? null) : drawn; }, [t, inPlace, heldWords?.boxReply]);
+  const boxCard = useMemo(() => (replyCard && boxThread !== t ? cardView(boxThread, NO_SHARED, { reply: true }) : card), [t, replyCard, boxThread, card]);
   // A stack of boxes, one per follow-up of his (threads_card_boxes): the body the node's own cards draw; its choices stay in its answer row.
   const boxed = useExperimental('threads_card_boxes') && !!boxCard;
   // Its messages' keys at their bottom, and its field at the card's end, a decision's too (keys-below.ts).
@@ -226,7 +228,6 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
     // The Reply under its open decision answers it, as its field at the card's end does; a letter's own words send is in the slot below.
     ...(letter ? {} : { answer: decisionSend }),
   } : null;
-  const { slot, away } = useCardFieldSlot();
   const decisionSlot = useMemo(() => ({ ...slot, own: true as const }), [slot]);
   useDecisionWordsBack(t.id, boxes.decision);
   // A box's own refusal is said in that box (thread-write-failure.tsx); every other one here, on the card.

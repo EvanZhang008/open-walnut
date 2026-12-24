@@ -35,6 +35,7 @@ import { decisionOf, firstWords, lockOf, parsedLock, sameLock } from './card-fie
 import { boxReplyDraftKey, cardDraftKey, cardTargetKey } from './thread-box-draft';
 import { DECISION_FIELD } from './thread-decision-words';
 import { useKeysBelow } from './keys-below';
+import { sentNow, stillSent, type SentInPlace } from './sent-in-place';
 import { FollowUp } from './thread-card-answer';
 import { boxRefOf, type CardBox } from './thread-card-boxes-model';
 import type { ThreadBox } from './thread-follow-up-send';
@@ -108,9 +109,6 @@ function takeCardWords(t: OrgThread, into: string, card: Element | null | undefi
   clearDraft(cardTargetKey(t.id));
 }
 
-/** Whether the thread as drawn holds the words he sent as a message of its own. */
-const filedOn = (t: OrgThread, words: string) => t.messages.some((m) => m.text.trim() === words.trim());
-
 /** Box `b`'s Reply: its key, for the box's foot, and its field, under that foot while open. Neither with nothing to take the words, nor on new words alone of a box held above (`part`: that box has them). */
 export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefined): { key: ReactNode; field: ReactNode } {
   const draft = boxReplyDraftKey(t.id, b.key);
@@ -126,14 +124,18 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   // threads_keys_below: what he sent stays greyed where he wrote it, at the field's height, so nothing under it moves
   // (2026-12-23, the user: "keep whatever it is, just gray out"; the field closing moved the card 77 px).
   const below = useKeysBelow();
-  const [sent, setSent] = useState<{ words: string; height: number } | null>(null);
-  // Once the card draws his words as the thread files them (a live card; a greyed one holds them back till its stay
-  // lets go: ack-stay-draw.ts greyedLive), this line is over: his words are drawn once, never here and in their own box.
-  const filed = !!sent && filedOn(t, sent.words);
+  const [sent, setSent] = useState<SentInPlace | null>(null);
+  // Till the card draws his words with their answer (sent-in-place.ts): they stand once, here or in their own box.
+  const stands = sent && stillSent(t, sent) ? sent : null;
+  useLayoutEffect(() => {
+    if (!slot || !stands) return undefined;
+    slot.sent(stands, true);
+    return () => slot.sent(stands, false);
+  }, [slot, stands]);
   // One place to write: the card's own field gives way while this one is open or what he sent stands in its place (its
   // return grew the card 76 px under his Send), and stands again the moment it holds anything (his words back from a
   // send that failed, a picture, words brought in): card-field-slot.ts watchField.
-  const inPlace = open || (!!sent && !filed);
+  const inPlace = open || !!stands;
   useLayoutEffect(() => {
     if (!slot || !inPlace) return undefined;
     const card = keyRef.current?.closest('[data-testid="org-thread"]') ?? null;
@@ -167,7 +169,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   const answersIt = () => { const was = begun(); return !was || sameLock(was, lockOf(decisionOf(t))); };
   const send = async (text: string, images?: ImageAttachment[]): Promise<boolean> => {
     // Its exact height: a rounded one moved what is under it by a pixel (390 px wide).
-    if (below && root.current) setSent({ words: text, height: root.current.getBoundingClientRect().height });
+    if (below && root.current) setSent(sentNow(t, text, root.current.getBoundingClientRect().height));
     keyRef.current?.focus({ preventScroll: true });
     // Not taken: his words are in the field again, and so is the focus, unless he went on to type elsewhere.
     const back = () => { setSent(null); if (!typingOutside(root.current)) fieldIn(root.current)?.focus({ preventScroll: true }); };
@@ -189,8 +191,8 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
           {...(decides ? { answers: answersIt, quietFailure: () => !!slot?.decision()?.saysFailure, onWords } : {})} />
         {gone && <span className="org-answer-note">{GONE}</span>}
       </div>
-    ) : sent && inPlace ? (
-      <div className="org-thread-box-sent" data-testid="org-thread-box-reply-sent" style={{ height: sent.height }}>{sent.words}</div>
+    ) : stands ? (
+      <div className="org-thread-box-sent" data-testid="org-thread-box-reply-sent" style={{ height: stands.height }}>{stands.words}</div>
     ) : null,
   };
 }
