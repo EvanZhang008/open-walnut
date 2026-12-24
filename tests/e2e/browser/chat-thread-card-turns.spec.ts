@@ -32,10 +32,10 @@ test.beforeAll(async ({ request }) => {
 test.afterAll(async ({ request }) => { if (release) await release(request); for (const id of made) await removeTask(request, id).catch(() => {}) })
 
 /** A mock session with Threads on, drawn as cards in its chat. */
-async function gardenChat(page: Page, title: string) {
+async function gardenChat(page: Page, title: string, folder?: string) {
   await pinPageFlags(page, FLAGS)
   await page.setViewportSize({ width: 1440, height: 900 })
-  const { panel, pane, taskId, sessionId } = await helperWithThreads(page, made, `${title} ${STAMP}`)
+  const { panel, pane, taskId, sessionId } = await helperWithThreads(page, made, `${title} ${STAMP}`, folder)
   if (await pane.isVisible()) await panel.getByTestId('session-threads-chip').click()
   await pickCards(page, panel)
   const open = async (name: string, ready = true) => { const f = await gates.make(name); if (ready) fs.writeFileSync(f, 'open'); return f }
@@ -49,7 +49,7 @@ async function gardenChat(page: Page, title: string) {
     foot: e.getAttribute('data-foot'), state: e.querySelector('.org-thread-state')?.textContent?.trim() ?? '',
     line: e.querySelector('.org-thread-tldr')?.textContent?.trim() ?? '',
   })))
-  return { cards, open, say, read, taskId, sessionId }
+  return { cards, open, say, read, taskId, sessionId, panel }
 }
 
 test('a card with a newer one below keeps its own words, and the same words twice are both on the thread', async ({ page }) => {
@@ -72,8 +72,8 @@ test('a card with a newer one below keeps its own words, and the same words twic
 })
 
 /** A thread of his answered, then a reply on it that asks him a decision and is held by the stop check, its turn going on until `end`. */
-async function heldDecision(page: Page, title: string, gate: string, after: string[] = []) {
-  const chat = await gardenChat(page, title)
+async function heldDecision(page: Page, title: string, gate: string, after: string[] = [], folder?: string) {
+  const chat = await gardenChat(page, title, folder)
   const { cards, open, say, sessionId } = chat
   await say(['<walnut-card open="{thread}"/>', HOSE, '<walnut-card thread="{thread}" state="answered" title="Tulip bulbs" latest="They came this morning"/>'], await open(`${gate}1`), 'are the bulbs here?')
   await expect(cards.first()).toHaveAttribute('data-foot', 'ack', { timeout: 90_000 })
@@ -205,10 +205,13 @@ test('the same turn says more on the thread he chose on: the card stays as it wa
   await choices.first().click()
   const card = cards.filter({ hasText: 'Chose 1 November' }).filter({ visible: true })
   await expect(card).toHaveCount(1, { timeout: 20_000 })
-  const until = () => card.evaluate((e) => {
+  const measured = () => card.evaluate((e) => {
+    // Its row was drawn anew between the look for it and the measure: not on the page any more, so no size.
+    if (!e.isConnected) return null
     const top = e.getBoundingClientRect().top, box = e.querySelector('[data-decision-box]')!.getBoundingClientRect()
     return { words: e.querySelector('[data-testid="chat-thread-card-words"]')?.textContent, box: [Math.round(box.top - top), Math.round(box.height)] }
   })
+  const until = async () => (await measured()) ?? (await measured())
   await holdsStill(page, async () => expect(await until()).toEqual(await until()), 1_000)
   const was = await until()
   end()
@@ -271,4 +274,39 @@ for (const width of [1440, 390]) test(`his Reply from a card stands in the chat 
     expect([await own.count(), await card.getByTestId('org-thread-bubble').count()], 'in the chat once, on the card never').toEqual([1, 0])
     expect(await tall(), 'as tall after a reload').toBe(before)
   }, 2_000)
+})
+
+// 2026-12-24: the card went on saying "Chose ..." with nothing to press, and the agent went on waiting for an answer he had thrown away.
+test('a choice that did not reach the agent, thrown away: the card asks him again where it stands, and takes another choice', async ({ page }) => {
+  test.setTimeout(300_000)
+  const { fixtureRoot } = await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))
+  const folder = `take-back-${STAMP}`, cwd = `${fixtureRoot}/projects/${folder}`
+  fs.mkdirSync(cwd, { recursive: true })
+  const { card, choices, end, id, taskId, sessionId, panel } = await heldDecision(page, 'Thrown', 't', [], folder)
+  end()
+  const run = async () => (await api<{ session?: { process_status?: string } }>('GET', `/api/sessions/${sessionId}`)).session?.process_status ?? ''
+  await expect(choices).toHaveCount(2)
+  const stands = async () => (await stateOf(taskId)).find(([t]) => t === id)?.[1]
+  await expect.poll(stands, { timeout: 60_000 }).toBe('needs')
+  // The agent's process has ended, as after every turn here, and its folder goes: his choice is kept, and cannot be delivered.
+  await expect.poll(run, { timeout: 60_000 }).toBe('stopped')
+  fs.rmSync(cwd, { recursive: true, force: true })
+  // Its row is drawn anew as the turn is saved.
+  await expect(async () => choices.first().scrollIntoViewIfNeeded({ timeout: 2_000 })).toPass({ timeout: 30_000 })
+  const tall = (await card.boundingBox())!.height
+  await choices.first().click()
+  await expect(card).toContainText('Chose 1 November', { timeout: 20_000 })
+  const discard = panel.getByRole('button', { name: 'Discard message' })
+  await expect(discard).toBeVisible({ timeout: 90_000 })
+  await discard.click()
+  await expect(card).not.toContainText('Chose', { timeout: 20_000 })
+  await expect(card).toContainText('Need you to decide')
+  await expect(choices).toHaveText([/1 November/, /15 November/])
+  for (const i of [0, 1]) await expect(choices.nth(i)).toBeEnabled()
+  expect(await stands()).toBe('needs')
+  expect(Math.abs((await card.boundingBox())!.height - tall), 'as tall as before his press').toBeLessThanOrEqual(1)
+  // His next choice is taken as the first one was.
+  fs.mkdirSync(cwd, { recursive: true })
+  await choices.nth(1).click()
+  await expect(card).toContainText('Chose 15 November', { timeout: 20_000 })
 })

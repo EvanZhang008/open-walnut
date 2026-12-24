@@ -44,14 +44,14 @@ export const gates = (stamp: string) => gateFiles(stamp, 'card-stream')
  * spec measures the card, not the draft, and the draft's folder picker re-rendered under its click late in a
  * long file (2026-12-10: five cases of card-stream-onscreen.spec.ts timed out on its host tab).
  */
-export async function helperWithThreads(page: Page, made: string[], title: string): Promise<{ panel: Locator; pane: Locator; sessionId: string; taskId: string }> {
+export async function helperWithThreads(page: Page, made: string[], title: string, folder = 'walnut'): Promise<{ panel: Locator; pane: Locator; sessionId: string; taskId: string }> {
   await isolateUiPrefs(page)
   await presetPanelView(page, { section: 'all', project: '' })
   await openHome(page)
   const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
   const taskId = (await api<{ task: { id: string } }>('POST', '/api/tasks', { title, source: 'local' })).task.id
   made.push(taskId)
-  await api('POST', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Garden helper ready', taskId })
+  await api('POST', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/${folder}`, message: 'snapshot-clean-turn:Garden helper ready', taskId })
   await expect.poll(async () => (await api<{ task?: { session_id?: string } }>('GET', `/api/tasks/${taskId}`)).task?.session_id ?? '', { timeout: 90_000 }).not.toBe('')
   const sessionId = (await api<{ task: { session_id: string } }>('GET', `/api/tasks/${taskId}`)).task.session_id
   const panel = await openFromSearch(page, title, taskId, sessionId)

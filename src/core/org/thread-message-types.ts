@@ -6,6 +6,8 @@
 import type { ThreadAnswerOff } from './thread-answer-off.js';
 import type { ReplyCardMessageFields } from './thread-reply-fields.js';
 import type { RequestFields } from './thread-requests.js';
+import type { AskOption } from '../user-status.js';
+import type { ThreadState } from './threads-model-facts.js';
 import type { ThreadVia } from './thread-row-words.js';
 
 /** Who made a change: the user, or a task's session. */
@@ -118,6 +120,11 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
    */
   picked?: true;
   /**
+   * The decision these words ended when they were filed, its choices leaving the thread with them: what his
+   * take-back of them, before anything read them, puts back (thread-take-back.ts). Additive: an older release keeps it unread.
+   */
+  took?: TookDecision;
+  /**
    * His act on an answered card, decided once when it was filed (fileMessage,
    * actOnAnswered): a thanks or a receipt, never a new request. Every reader of the act
    * reads this mark (actMarked), never his words again (tests/core/org/settle-seen-act-guard.test.ts).
@@ -126,6 +133,12 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
    */
   act?: true;
 }
+
+/**
+ * A decision as his words ended it (ThreadMessage.took): its question and choices, and which asking of it that was.
+ * `state`: the thread showed the task's own question while it stood there; absent, it waited on him (needs).
+ */
+export interface TookDecision { state?: ThreadState; ask?: string; options?: AskOption[]; askId?: string; askIdByWords?: string; needsAt?: string }
 
 /**
  * A reply's way to the owner's session (experiment threads_pop_up): `pending` (filed, not sent

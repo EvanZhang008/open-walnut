@@ -1,0 +1,89 @@
+/**
+ * He took his words back before the task read them (Discard on the row that did not arrive, his Delete of
+ * a queued one, a Stop that handed it back): the decision they had ended waits on him again.
+ *
+ * 2026-12-24: a choice that never reached the agent, then Discard: the card went on saying "Chose ...",
+ * its buttons gone, while the agent still waited for the answer. The filing keeps what it took off the
+ * thread on his message (ThreadMessage.took); this puts it back, as an Undo does: the store runs it last
+ * (WriteOpts.last), so no wrapper reads it as a decision asked anew (no new id, no push, no second record).
+ * Only while nothing came after but words he took back too: a message of his that goes, words of the
+ * node, another decision or a close stands as it is. Another card his answer settled with this one
+ * (one-decision-answered.ts) stays settled: the question is his on the card he answered.
+ */
+import { storedOptions } from '../ask-options.js';
+import { THREAD_STATES } from './threads-model-facts.js';
+import type { ThreadMessage, TookDecision } from './thread-message-types.js';
+import type { ThreadReply } from './thread-requests.js';
+import type { OrgThread, ThreadsFile } from './threads-model.js';
+
+const str = (x: unknown): x is string => typeof x === 'string' && !!x;
+
+/** What his words on a thread that asks him take off it: its own decision, or the task's question it shows (`state`: the one it stood in). Pure. */
+export function tookOf(t: Pick<OrgThread, 'state' | 'ask' | 'options' | 'askId' | 'askIdByWords' | 'needsAt'>): TookDecision {
+  return {
+    ...(t.state !== 'needs' ? { state: t.state } : {}), ...(t.ask ? { ask: t.ask } : {}), ...(t.options?.length ? { options: t.options } : {}),
+    ...(t.askId ? { askId: t.askId } : {}), ...(t.askIdByWords ? { askIdByWords: t.askIdByWords } : {}), ...(t.needsAt ? { needsAt: t.needsAt } : {}),
+  };
+}
+
+/** `took` as read from disk; undefined when it is no such record. Pure. */
+export function validTook(raw: unknown): TookDecision | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const x = raw as Record<string, unknown>;
+  const options = x.options === undefined ? undefined : storedOptions(x.options);
+  const state = THREAD_STATES.find((v) => v === x.state);
+  return { ...(state ? { state } : {}), ...(str(x.ask) ? { ask: x.ask } : {}), ...(options ? { options } : {}), ...(str(x.askId) ? { askId: x.askId } : {}), ...(str(x.askIdByWords) ? { askIdByWords: x.askIdByWords } : {}), ...(str(x.needsAt) ? { needsAt: x.needsAt } : {}) };
+}
+
+/** The thread still asks nothing newer than what message `m` ended: its own decision's id and time, or the task's question it shows. Pure. */
+function sameAsking(t: OrgThread, took: TookDecision): boolean {
+  if (took.state) return t.askId === took.askId || (!!t.reportAsk && t.askId === t.reportAsk.id);
+  // A later write may have dropped the id of a decision no longer asked (thread-popup-rules.ts keepThreadDecisions).
+  return (!t.askId || t.askId === took.askId) && t.needsAt === took.needsAt;
+}
+
+/** `t` asking him as before the words he took back; null when they ended no decision or something else came after. Pure. */
+export function decisionBack(t: OrgThread): OrgThread | null {
+  const back = (x: ThreadMessage): boolean => !x.answer && !!x.delivery?.withdrawn;
+  let i = t.messages.map((m) => !!m.took).lastIndexOf(true);
+  if (i < 0 || !t.messages.slice(i).every(back)) return null;
+  // The task's question stays on the card he wrote on, so his later words there kept a record too: the first of those taken back holds how it stood.
+  while (t.messages[i]!.took!.state && i > 0 && t.messages[i - 1]!.took?.state && back(t.messages[i - 1]!)) i--;
+  const m = t.messages[i]!;
+  if (!m.took) return null;
+  const took = m.took;
+  if (t.state !== 'working' || t.closed || t.movedTo || t.mergedInto) return null;
+  if (!sameAsking(t, took) || (t.replyAt && t.replyAt > m.at)) return null;
+  // The decision's own reply is marked answered at his message's time, or as the write that filed it closed it.
+  const open = (r: ThreadReply): ThreadReply => {
+    if (r.kind !== 'ask' || !r.acted || r.acted.at < m.at || (r.askId && took.askId && r.askId !== took.askId)) return r;
+    const { acted: _answered, ...rest } = r;
+    return rest;
+  };
+  const reopened = <T extends { replies?: ThreadReply[] }>(x: T): T => (x.replies?.some((r) => open(r) !== r) ? { ...x, replies: x.replies.map(open) } : x);
+  const { ask: _k, askId: _i, askIdByWords: _w, needsAt: _n, options: _o, ...rest } = t;
+  const { state = 'needs', ...asked } = took;
+  return { ...rest, ...asked, state, ...(t.opener ? { opener: reopened(t.opener) } : {}), messages: t.messages.map(reopened) };
+}
+
+/** His message went as queue row `row`: its key in his own chat, or the row (now or before) that carried his reply from a card above. */
+const wentAs = (m: ThreadMessage, row: string): boolean => m.key === row || m.delivery?.queued === row || !!m.delivery?.earlierRows?.includes(row);
+
+/**
+ * The node's file once he took back the words sent as queue row `row`: they say so, and the decision they
+ * ended is open again (decisionBack). `cur` itself when no such words are here, or something read them. Pure.
+ */
+export function wordsTakenBack(cur: ThreadsFile, row: string, at: string): ThreadsFile {
+  let changed = false;
+  const threads = cur.threads.map((t) => {
+    // A reply a card above sent is settled first (thread-reply.ts settleByRow): one that is not taken back there went.
+    if (!t.messages.some((m) => wentAs(m, row) && !m.answer && (!m.delivery || m.delivery.withdrawn))) return t;
+    const marked: OrgThread = t.messages.some((m) => wentAs(m, row) && !m.delivery && !m.answer)
+      ? { ...t, messages: t.messages.map((m) => (wentAs(m, row) && !m.delivery && !m.answer ? { ...m, delivery: { state: 'dropped' as const, at, withdrawn: true as const } } : m)) } : t;
+    const back = decisionBack(marked);
+    if (!back && marked === t) return t;
+    changed = true;
+    return { ...(back ?? marked), updatedAt: at };
+  });
+  return changed ? { ...cur, threads } : cur;
+}

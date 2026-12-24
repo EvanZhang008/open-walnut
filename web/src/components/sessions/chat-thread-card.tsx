@@ -89,7 +89,7 @@ import { ReplyThreadContext, useOpenReplyThread } from './reply-thread-line';
 import { threadNow } from './hidden-card-lines-model';
 import { useThreadElsewhere } from './thread-elsewhere';
 import { CHANGED_WORDS, CardWriteFailure, NOT_SAVED_WORDS, failureOfPatch, failureWords, undoGone, type WriteFailure } from '@/components/org/thread-write-failure';
-import { AWAY_FOOTS, GONE_TITLE, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, chatPresses, lightBadgeOf, lightPartOf, partStandingOf, pressKey, pressUndoOf } from './chat-thread-card-model';
+import { AWAY_FOOTS, GONE_TITLE, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, chatPresses, lightBadgeOf, lightPartOf, partStandingOf, pressKey, pressUndoOf, takenBackOf } from './chat-thread-card-model';
 import { CHAT_CARD_ROWS, FootLine, FootStanding } from './chat-thread-card-foot';
 import { LightRowTail } from './chat-thread-card-light';
 import { replyTargetOf } from './chat-card-reply-model';
@@ -216,7 +216,9 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   const title = t?.title || where.title || piece.tag?.title || (at.gone ? GONE_TITLE : UNKNOWN_TITLE);
   // Its words as drawn under the title, never saying the title again (thread-tldr.ts bodyWithoutTitle).
   // Once he chose, those it said then stay over its decision, and what the turn said on the thread after them stands under it.
-  const askKey = `${at.id}\n${piece.tag?.ask ?? words}`;
+  // An answer he took back unread (Discard) ends all that was kept of it: from there the card asks as it did.
+  const takenBack = takenBackOf(t, piece.tag?.ask, cardsDrawn.newer.filter((c) => !c.light).map((c) => c.at));
+  const askKey = `${at.id}\n${piece.tag?.ask ?? words}\n${takenBack}`;
   // Only this card's own: the same question asked again later is another card, with words of its own.
   const lookKept = chosenLook.get(askKey);
   const lookThen = lookKept && (lookKept.words ? words.startsWith(lookKept.words) : !words) ? lookKept : undefined;
@@ -498,7 +500,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
         </div>
         {here && host && <TaskChips t={here} state={state} node={holder} words={saidSince ? `${drawnWords}\n\n${saidSince}` : drawnWords} />}
         {reply.sent}
-        {decided && asksIt && t && Decision && host?.chat && <CardHeadStatus.Provider value={wordWas ?? headBadge?.label}><CardReplyKey.Provider value={keyInBox && cardReply ? <>{wordsStand && <FootStanding>{wordsStand}</FootStanding>}{cardReply}</> : null}><Decision viewer={host.chat} node={t.owner?.task_id ?? holder!} id={t.id} below={!!t.owner || below} decisionOnly={{ said: saidThen, keep: askKey, ...(past ? { past } : {}), ...(asked ? { asked } : {}), onSays: setBox }} /></CardReplyKey.Provider></CardHeadStatus.Provider>}
+        {decided && asksIt && t && Decision && host?.chat && <CardHeadStatus.Provider value={wordWas ?? headBadge?.label}><CardReplyKey.Provider value={keyInBox && cardReply ? <>{wordsStand && <FootStanding>{wordsStand}</FootStanding>}{cardReply}</> : null}><Decision key={takenBack} viewer={host.chat} node={t.owner?.task_id ?? holder!} id={t.id} below={!!t.owner || below} decisionOnly={{ said: saidThen, keep: askKey, ...(past ? { past } : {}), ...(asked ? { asked } : {}), onSays: setBox }} /></CardReplyKey.Provider></CardHeadStatus.Provider>}
         {saidSince && <div className="chat-thread-card-words" data-testid="chat-thread-card-words-since"><RichMarkdown text={saidSince} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={`${scope}:since`} /></div>}
         {/* The Reply key has a seat on every card that takes one: this foot, the quiet line below, else this foot for it alone. */}
         {!inLine && (footAck || ((failed || markFailed) && !line) || (!line && (replyKey || ownStatus || wordsHere))) && (

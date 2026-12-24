@@ -10,7 +10,7 @@
  */
 import { replySeen } from '../../src/core/org/card-seen'
 import { afterEach, describe, expect, it } from 'vitest'
-import { AWAY_FOOTS, GONE_WORDS, LIGHT_STATES, MISSING_WORDS, MOVED_WORDS, PART_BOX_KINDS, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, lightBadgeOf, lightPartOf, partAnswerOf, plainOneLine, partStandingOf, writtenIsShown, type AwayFoot, type FootLook, type PartFoot } from '../../web/src/components/sessions/chat-thread-card-model'
+import { AWAY_FOOTS, GONE_WORDS, LIGHT_STATES, MISSING_WORDS, MOVED_WORDS, PART_BOX_KINDS, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, lightBadgeOf, lightPartOf, partAnswerOf, plainOneLine, partStandingOf, writtenIsShown, type AwayFoot, type FootLook, type PartFoot, takenBackOf } from '../../web/src/components/sessions/chat-thread-card-model'
 import { BARE_HOLD_MAX, bareHold, setHoldingAckRead } from '../../src/core/org/thread-answer-facts'
 import { BOX_KINDS } from '../../web/src/components/org/thread-card-boxes-model'
 import { THREAD_REPLY_MAX, clipTo } from '../../src/core/org/thread-answer-max'
@@ -730,5 +730,21 @@ describe('lightPartOf: a finished part that only says the work goes on is one co
     expect(elsewhereWord({ node: 'task-1', held: true })).toBeNull()
     expect(elsewhereWord({ node: 'task-1' })).toBe(MOVED_WORDS)
     expect(elsewhereWord({})).toBeNull()
+  })
+})
+
+describe('an answer he took back (takenBackOf)', () => {
+  const took = (id: string, min: number, withdrawn: boolean, ask = 'Canes or spirals?') => ({ id, at: `2026-12-20T10:${min}:30.000Z`, text: 'Canes', via: 'chat', took: { ask, needsAt: `2026-12-20T10:${min}:00.000Z` }, delivery: { state: 'dropped', at: `2026-12-20T10:${min}:50.000Z`, ...(withdrawn ? { withdrawn: true } : {}) } })
+  const of = (messages: unknown[]) => ({ messages }) as unknown as Parameters<typeof takenBackOf>[0]
+  const at = (min: number) => Date.parse(`2026-12-20T10:${min}:00.000Z`)
+  it('names the newest one of the card\'s own question, and none for another question or a send that went', () => {
+    expect(takenBackOf(of([took('a', 10, true), took('b', 20, true)]), 'Canes or spirals?', [])).toBe('b')
+    expect(takenBackOf(of([took('a', 10, false)]), 'Canes or spirals?', [])).toBe('')
+    expect(takenBackOf(of([took('a', 10, true)]), 'Which bed first?', [])).toBe('')
+    expect(takenBackOf(undefined, undefined, [])).toBe('')
+  })
+  it('leaves an older card of the thread as he left it: the decision was asked by the newer one', () => {
+    expect(takenBackOf(of([took('a', 30, true)]), 'Canes or spirals?', [at(29)])).toBe('')
+    expect(takenBackOf(of([took('a', 30, true)]), 'Canes or spirals?', [at(40)])).toBe('a')
   })
 })

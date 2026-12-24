@@ -32,6 +32,7 @@ const KEEPS: Record<string, string> = {
   setRequestReadable: 'the readable version of his request, made by Walnut',
   updateReplyDeliveries: 'the delivery state of his message to the session',
   noteSentToSession: 'the session his message was sent to',
+  noteWordsTakenBack: 'his own words taken back unread: his act on them, never the node tracking the thread',
   noteClosesTold: 'the mark that a close was told',
   noteThreadsRechecked: 'the status check\'s recheck marks',
   noteThreadsUnseenTold: 'the mark that the node was asked how his unread replies are shown',

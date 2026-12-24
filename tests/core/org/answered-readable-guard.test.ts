@@ -325,6 +325,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/thread-one-object-join.ts': [1, 'a join patch: always its words (reply), through updateThread'],
   'src/core/org/thread-question.ts': [2, 'a merge\'s state: only with an answer the merging reply gives his message'],
   'src/core/org/thread-reply-rows.ts': [1, 'a reply row\'s view, never stored'],
+  'src/core/org/thread-take-back.ts': [2, 'his words taken back unread: the state the thread had before them, its answer as it was'],
   'src/core/org/threads-model.ts': [11, 'updateThread itself (the rule runs before its return: patch.state, a reopen, a hidden card with new words), the normalizer, openThread (an open is in the state it gives), mergeThreads, which raises a card only with the joined words carried in, and boxActOn, whose state is ackOwedState\'s (working or pending, never answered)'],
   'src/core/org/threads-store.ts': [4, 'openNodeThreadChecks\' model read; a status answer\'s new subject, opened answered and moved to its own state in the same write, answered only with something to read (writeOwnThreads checks answeredEmpty, else working), and the refused record of that answered write (nothing_to_read, never written)'],
   'src/core/org/act-reply-read.ts': [1, 'the line shape the Done check reads a whole reply under his act as, never a write of a card'],

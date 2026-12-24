@@ -327,6 +327,15 @@ async function sendRepliesTimed(s: SessionRecord, owner: string, going: Array<{ 
 
 async function markWithdrawn(owner: string, qm: string): Promise<void> {
   await settleByRow(owner, qm, (d, at) => ({ ...d, state: 'dropped', at, withdrawn: true }));
+  await (await import('./threads-store.js')).noteWordsTakenBack(owner, qm);
+}
+
+const takeBackMissed = (err: unknown): void => log.task.warn('org thread replies: a take-back was not written', { error: err instanceof Error ? err.message : String(err) });
+
+/** He took back a row of his own chat: his words on its task's threads (their key is the row's id: hints/hint-send.ts rowId). */
+async function markChatWithdrawn(sid: string | undefined, qm: string): Promise<void> {
+  const owner = sid ? (await import('../session-db.js')).sessionTaskAndEngineInStore(sid)?.taskId : undefined;
+  if (owner) await (await import('./threads-store.js')).noteWordsTakenBack(owner, qm);
 }
 
 /**
@@ -655,7 +664,8 @@ export function startThreadReplies(opts: { firstMs?: number } = {}): { stop: () 
           writtenRows.delete(id);
           const owners = ownersOfRow(id);
           movedRows.delete(id);
-          for (const owner of owners) void markWithdrawn(owner, id).catch(() => {});
+          for (const owner of owners) void markWithdrawn(owner, id).catch(takeBackMissed);
+          if (!owners.length) void markChatWithdrawn(d.sessionId, id).catch(takeBackMissed);
         }
         return;
       }

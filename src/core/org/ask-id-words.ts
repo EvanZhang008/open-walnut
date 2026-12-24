@@ -97,6 +97,9 @@ export function withAskId<T extends OrgThread>(t: T, id: string, how: AskIdHow):
  *  - view: a read's projection, never stored.
  */
 export const ASK_ID_WRITERS: Readonly<Record<string, { how: 'words' | 'certain' | 'carries' | 'clears' | 'view'; why: string }>> = {
+  'thread-take-back.ts#tookOf': { how: 'carries', why: 'his message keeps the id, and its mark, of the decision it ends' },
+  'thread-take-back.ts#validTook': { how: 'carries', why: 'that record as read from disk' },
+  'thread-take-back.ts#decisionBack': { how: 'carries', why: 'he took his answer back unread: the card gets the id it had, with its mark' },
   'thread-popup-rules.ts#stampAskIds': { how: 'certain', why: 'mints a card id (ak-) when a card enters needs, else keeps the id the card holds' },
   'thread-popup-rules.ts#keepThreadDecisions': { how: 'certain', why: 'mints a new id when the card asks another question; likeness only keeps the card\'s own id' },
   'card-decision.ts#giveOwnCardsDecisions': { how: 'certain', why: 'mints a new id for a card its own task\'s session puts before him with none' },
@@ -126,6 +129,10 @@ export const ASK_ID_WRITERS: Readonly<Record<string, { how: 'words' | 'certain' 
  *  - other: the `askId` of something that is no card (a reply record, an answer, an approval).
  */
 export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 'sentence' | 'other'; why: string }>> = {
+  'src/core/org/thread-take-back.ts#tookOf': { how: 'own', why: 'keeps the card\'s own id on his message that ends its decision' },
+  'src/core/org/thread-take-back.ts#validTook': { how: 'own', why: 'the same record as read from disk' },
+  'src/core/org/thread-take-back.ts#sameAsking': { how: 'own', why: 'the card still asks what his message ended: its id now against the one it had' },
+  'src/core/org/thread-take-back.ts#decisionBack': { how: 'own', why: 'the card gets back the id it had, and its own reply of that id is open again' },
   'src/core/org/thread-requests-replies.ts#fileReplies': { how: 'own', why: 'a card\'s own ask changed since its last reply: a new reply' },
   'src/core/org/thread-requests-replies.ts#sameAskRenamed': { how: 'own', why: 'a write that changed only the card\'s own id: the reply that asks it follows' },
   'src/core/org/thread-requests-replies.ts#holdsAsk': { how: 'own', why: 'the card\'s own ask is among its replies' },

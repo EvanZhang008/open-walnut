@@ -99,6 +99,7 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/org/thread-capture.ts fileThreadMessage': [3, HIS],
   'src/core/org/thread-capture.ts noteClosesTold': [1, BOOK],
   'src/core/org/thread-capture.ts noteSentToSession': [1, BOOK],
+  'src/core/org/thread-reply.ts noteWordsTakenBack': [2, HIS],
   'src/core/org/thread-answers.ts setThreadAnswers': [1, ANSWER],
   'src/core/org/thread-answers.ts sweepClosedThreads': [1, SETTLE],
   'src/core/org/thread-for-now.ts writeThreadsFor': [2, PLACE],

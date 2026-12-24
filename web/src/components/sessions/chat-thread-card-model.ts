@@ -33,6 +33,7 @@ import { bareHold } from '../../../../src/core/org/thread-answer-facts';
 import type { CardState, CardTag } from '@open-walnut/card-tag';
 import type { WriteFailure } from '@/components/org/thread-write-failure';
 import { groupBadge, type ThreadBadge } from '@/components/org/thread-badge';
+import { sameWords } from '@/components/org/thread-tldr';
 import { stripQuestionTag } from '@/utils/question-tag';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
 
@@ -366,4 +367,15 @@ export const chatPresses = {
 export function writtenIsShown(written: string, shown: string, streaming: boolean): boolean {
   const flat = (s: string) => s.replace(/\s+/gu, ' ').trim();
   return flat(stripTurnMarker(stripQuestionTag(written), streaming)) === flat(shown);
+}
+
+/**
+ * His last answer to the question `ask` of `t` that he took back unread (Discard on a choice that did not arrive:
+ * src/core/org/thread-take-back.ts), by its message id; '' with none. A card asks anew from there: what it kept of
+ * that answer ("Chose ...", its greyed choices) is over, and his next choice is held as the first one was.
+ * `newer`: when the thread's newer full cards were drawn; one there when that decision was asked is the card that asked it. Pure.
+ */
+export function takenBackOf(t: Pick<OrgThread, 'messages'> | undefined, ask: string | undefined, newer: readonly number[]): string {
+  return t?.messages.filter((m) => !!m.took && !!m.delivery?.withdrawn && (!ask || !m.took.ask || sameWords(ask, m.took.ask))
+    && !newer.some((at) => at <= Date.parse(m.took!.needsAt ?? ''))).at(-1)?.id ?? '';
 }

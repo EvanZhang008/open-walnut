@@ -205,9 +205,12 @@ describe('a reply of his on a thread is never dropped by what happens to the thr
       }
     }
     walk(path.join(ROOT, 'src/core/org'))
-    expect(dropped.sort()).toEqual(['src/core/org/thread-reply.ts deliverPending', 'src/core/org/thread-reply.ts markWithdrawn'])
+    expect(dropped.sort()).toEqual(['src/core/org/thread-reply.ts deliverPending', 'src/core/org/thread-reply.ts markWithdrawn', 'src/core/org/thread-take-back.ts wordsTakenBack'])
     // deliverPending drops only an agent's reply whose thread closed; his goes.
     expect(bodyOf(reply, 'async function deliverPending(')).toMatch(/if \(t\.closed && !personsReply\(m\)\) return \{ \.\.\.m\.delivery!, state: 'dropped'/)
+    // wordsTakenBack marks only words with no delivery of their own, and runs only where markWithdrawn does and from its chat twin in the listener.
+    expect(reply.match(/noteWordsTakenBack\(/g)).toHaveLength(2)
+    expect(reply.match(/markChatWithdrawn\(/g)).toHaveLength(2)
     // markWithdrawn runs only on his own take-back: a Stop, or his own Delete of that row.
     const listener = reply.slice(reply.indexOf('bus.subscribe(\'org-thread-replies\''))
     expect(listener).toMatch(/const byPerson = event\.name === EventNames\.SESSION_QUEUED_CANCELLED \|\| discardedByPerson\(exits\?\.\[id\]\?\.why\);\n\s+if \(!byPerson\) \{[^}]*\{[^}]*\}[^}]*continue;\n\s+\}\n\s+writtenRows\.delete\(id\);[\s\S]{0,200}void markWithdrawn/)

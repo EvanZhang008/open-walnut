@@ -36,6 +36,7 @@ import {
   type MergedId,
 } from './threads-model.js';
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
+import { wordsTakenBack } from './thread-take-back.js';
 import { withRequests, type NamedReply, type RequestActs } from './thread-requests-write.js';
 import { itemsRefusal, type ItemStamps } from './thread-message-fields.js';
 import { replyBox } from './thread-requests.js';
@@ -1564,6 +1565,20 @@ export async function noteSentToSession(taskId: string, ids: readonly string[], 
   if (isFollower() || !ids.length || !sid) return;
   const want = new Set(ids);
   await mutateThreads(taskId, (cur) => ({ file: sentToSession(cur, want, sid), out: null }), { heard: false, keepsChatOnly: true });
+}
+
+/** He took back the words sent as queue row `row` before this task read them: the decision they ended waits on him again (thread-take-back.ts). */
+export async function noteWordsTakenBack(taskId: string, row: string): Promise<void> {
+  if (isFollower() || !row) return;
+  const at = new Date().toISOString();
+  let ids: string[] = [];
+  const last = (_read: ThreadsFile, made: ThreadsFile): ThreadsFile => {
+    const file = wordsTakenBack(made, row, at);
+    ids = file.threads.filter((t, i) => t !== made.threads[i]).map((t) => t.id);
+    return file;
+  };
+  await mutateThreads(taskId, (cur) => ({ file: cur, out: undefined }), { last, heard: false, keepsChatOnly: true });
+  if (ids.length) emit({ taskId, kind: 'updated', ...(ids.length === 1 ? { threadId: ids[0] } : {}) });
 }
 
 /** Whether any of this task's threads holds a reply not yet in its session. */

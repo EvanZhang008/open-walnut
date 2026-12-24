@@ -56,6 +56,8 @@ function readers(): Map<string, boolean> {
 
 /** Readers for which holding words are rightly "an answer is there", each with why. */
 const NOT_OWED: Record<string, string> = {
+  'src/core/org/thread-take-back.ts > decisionBack': 'the same as wordsTakenBack: any answer under his words means they were read, so nothing is put back',
+  'src/core/org/thread-take-back.ts > wordsTakenBack': 'whether anything was written under his words: any answer, holding or not, means they were read, so they are never marked taken back',
   'src/core/org/thread-describe.ts > finished': 'looks for a link in every word of the thread, holding words too: one he can still reach there is not said again; it decides nothing about his being answered',
   'src/core/org/thread-done-marks.ts > markOne': 'the card\'s older read marks of words the node said are not for him to read (a done, or handed on), holding words too: it reads those words alone and decides nothing about what is owed',
   'src/core/org/thread-agent-files.ts > newestNodeWord': 'reactionHomeClear: the time and words of the node\'s newest word on a card in his sight (answered or waiting on him), holding words too, only to tell whether his bare ok may be about that card; it decides nothing that is owed and writes nothing',

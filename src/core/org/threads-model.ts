@@ -61,6 +61,7 @@ import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { cardCheckNow, earlierResultOf, forNowMark, joinRefusal, waitsOnHisDecision, withEarlierOf, withoutEarlier } from './thread-one-matter.js';
 import type { AskOption } from '../user-status.js';
 import { AskOptionsError, lacksOptions, NEEDS_OPTIONS_MESSAGE, threadOptionsOf } from './thread-options.js';
+import { tookOf, validTook } from './thread-take-back.js';
 import { storedOptions } from '../ask-options.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import { maskedView } from '../credential-originals.js';
@@ -448,6 +449,7 @@ function normalizeMessage(m: unknown): ThreadMessage | null {
   if (next.chose !== undefined && next.chose !== true) delete next.chose;
   if (next.picked !== undefined && next.picked !== true) delete next.picked;
   if (next.act !== undefined && next.act !== true) delete next.act;
+  if (next.took !== undefined) { const took = validTook(next.took); if (took) next.took = took; else delete next.took; }
   if (next.delivery?.earlierRows !== undefined && !(Array.isArray(next.delivery.earlierRows) && next.delivery.earlierRows.every(isStr))) {
     const { earlierRows: _bad, ...delivery } = next.delivery;
     next.delivery = delivery;
@@ -1112,6 +1114,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     if (reopened) { delete unasked.doneAt; delete unasked.lineState; }
     // The letter it held ended with these words and says so in its summary: now his message says them, once.
     if (reopened && endedInHisWords(unasked, message.text)) { delete unasked.reply; delete unasked.replyAt; delete unasked.reply_by; }
+    if (!notHis && !keepsDecision && !(inBox && !answers) && asksThere(target)) message.took = tookOf(target);
     const rest = keepsDecision && target.options ? { ...unasked, options: target.options } : unasked;
     // A message that reads nothing there writes no receipt on what came before it (readsNothingNow); a
     // Follow up typed on this card does, its mark kept for the node's other threads (reads-nothing.ts).
