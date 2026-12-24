@@ -30,6 +30,14 @@ export function forgetBegun(draft: string): void {
   if (readDraftJson<unknown>(seenKey(draft)) !== undefined) clearDraft(seenKey(draft));
 }
 
+/** His words go from one field to the other (a decision that left, a Reply that takes the card's words): what he had before him goes with them. */
+export function moveBegun(from: string, to: string): void {
+  const was = begunWith(from);
+  forgetBegun(to);
+  if (was) writeDraftJson(seenKey(to), was);
+  forgetBegun(from);
+}
+
 /** Box `b` as he had it before him when he began: what his send from `draft` names and reads. */
 export function asBegun<B extends SeenBox>(draft: string, b: B): B {
   const was = begunWith(draft);

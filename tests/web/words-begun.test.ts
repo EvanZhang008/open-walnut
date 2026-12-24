@@ -7,7 +7,7 @@ vi.mock('@/utils/drafts', () => ({
   writeDraftJson: (k: string, v: unknown) => { kept.set(k, v) },
   clearDraft: (k: string) => { kept.delete(k) },
 }))
-const { asBegun, forgetBegun, noteBegun } = await import('../../web/src/components/org/words-begun')
+const { asBegun, forgetBegun, moveBegun, noteBegun } = await import('../../web/src/components/org/words-begun')
 
 const D = 'thread-reply:th-pond:tm-1'
 const box = (at: string | null, key = 'k1') => ({ key, ack: at === null ? null : { id: 'description', at } })
@@ -32,6 +32,13 @@ describe('a reply reads what he had before him at its first letter', () => {
     noteBegun(D, '  ', box('2026-01-01T10:05'))
     noteBegun(D, 'A', box('2026-01-01T10:05'))
     expect(asBegun(D, box('2026-01-01T10:05')).ack?.at).toBe('2026-01-01T10:05')
+  })
+  it('his words move to the card\'s field as the decision leaves: what he had before him goes with them', () => {
+    noteBegun(D, 'W', box('2026-01-01T10:00', 'decision'))
+    moveBegun(D, 'card')
+    noteBegun('card', 'Which wall?', box('2026-01-01T10:05'))
+    expect(asBegun('card', box('2026-01-01T10:05')).ack, 'the update that came is not read').toBeNull()
+    expect([...kept.keys()]).toEqual(['card:seen'])
   })
   it('sent, or a draft an older version kept: the box as it is drawn', () => {
     noteBegun(D, 'W', box('2026-01-01T10:00'))

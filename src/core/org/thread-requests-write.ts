@@ -547,19 +547,13 @@ function placeReactions(reactions: readonly Reaction[], curMsgs: ReadonlySet<str
         if (r.ask && 'key' in r.ask) actOnAskReply(e, r.ask.key, r.ask.name, m.at, !!r.again);
         else actOnAsk(e, askId, m.at);
       }
-      // His "ok, thanks" typed in that box reads what a reply there reads (actOn), where the box says up to when he read it;
-      // with no such mark, all of the box. One anywhere else never acts on holding words with real words, which only his
-      // own act on their box reads (heldReply; the read mark: recordReaction).
-      else if (m.re && boxRead(e.t, m.re)) actOn(e, [{ id: m.re, at: m.at }], m.at, 'reaction', shared);
-      else stampRequest(e, key, m.at, m.at, 'reaction', m.re && boxKey(e, m.re) === key ? undefined : (x) => !heldReply(x));
+      // His "ok, thanks" typed in that box reads what a reply there reads (actOn): what the box said when he began it, never
+      // words that came since. One anywhere else never acts on holding words with real words, which only his own act on
+      // their box reads (heldReply; the read mark: recordReaction).
+      else if (m.re && (m.re === 'description' || boxKey(e, m.re) === key)) actOn(e, [{ id: m.re, at: m.at }], m.at, 'reaction', shared);
+      else stampRequest(e, key, m.at, m.at, 'reaction', (x) => !heldReply(x));
     });
   }
-}
-
-/** Whether the box `box` of `t` keeps a time he read it up to. */
-function boxRead(t: OrgThread, box: string): boolean {
-  if (box === 'description' || box === 'opener') return t.entriesRead?.[box] !== undefined;
-  return t.messages.some((m) => m.id === box && m.readAt !== undefined);
 }
 
 /** The request of a box his card drew: a message of his (its request), or the first post. */

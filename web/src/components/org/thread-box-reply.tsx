@@ -46,7 +46,7 @@ import { FollowUp } from './thread-card-answer';
 import { boxRefOf, type CardBox } from './thread-card-boxes-model';
 import type { ThreadBox } from './thread-follow-up-send';
 import type { CardLeave } from './useLeaveCard';
-import { asBegun, forgetBegun, noteBegun } from './words-begun';
+import { asBegun, forgetBegun, moveBegun, noteBegun } from './words-begun';
 
 type Box = CardBox<OrgThreadMessage>;
 
@@ -101,6 +101,7 @@ export function useDecisionWordsBack(threadId: string, decision: { key: string }
     if (!words.trim() || shownDraft(to).trim()) return;
     const begun = parsedLock(readDraftJson<unknown>(begunKey(from)));
     if (begun) writeDraftJson(cardTargetKey(threadId), begun);
+    moveBegun(from, to);
     writeDraft(to, words);
     clearDraft(from);
     clearDraft(begunKey(from));
@@ -115,6 +116,7 @@ function takeCardWords(t: OrgThread, into: string, card: Element | null | undefi
   const begun = parsedLock(readDraftJson<unknown>(cardTargetKey(t.id)));
   if ((begun && !sameLock(begun, lockOf(decisionOf(t)))) || shownDraft(into).trim()) return;
   writeDraftJson(begunKey(into), lockOf(decisionOf(t)));
+  moveBegun(from, into);
   writeDraft(into, words);
   clearDraft(from);
   clearDraft(cardTargetKey(t.id));
