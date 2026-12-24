@@ -1,6 +1,6 @@
 /**
- * threads_explicit_open: every thread's label is whole (2026-12-21, the user): a description (one or two
- * sentences of what he asked and why, never reply content) and a TL;DR that fits his card whole (one
+ * threads_explicit_open: every thread's label is whole (2026-12-21, the user): a description (what the
+ * thread is, as a task's: thread-rules.ts DESCRIPTION_RULE) and a TL;DR that fits his card whole (one
  * Walnut cut at write shows a sentence ending in an ellipsis). On one lead 16 of 22 open threads had no
  * description, though the prompt asked for one. Said by the server, never held: nothing on a thread is
  * refused for its label, so every door writes what it was given and says what is still to fix:
@@ -21,9 +21,9 @@ import { LATEST_MAX } from '../../lib/thread-latest.js';
 import type { OrgThread } from './threads-model.js';
 
 /** What goes in a description, said the same way by every door that asks for one. */
-export const DESCRIPTION_WHAT = 'what he asked and why, in a sentence or two';
+export const DESCRIPTION_WHAT = 'as a task\'s: a line on what he asked for and why, one on what done looks like; no status or question';
 /** The same, as the thread ops' schemas name the field (short: a schema loads with every op list, tests/core/org/thread-op-size.test.ts). */
-export const DESCRIPTION_FIELD = 'His ask and why';
+export const DESCRIPTION_FIELD = 'His ask and why; done when';
 
 /** The call that writes a description on thread `id`. */
 export const describeCall = (id = '<id>'): string => `thread_update {"id":"${id}","description":"<${DESCRIPTION_WHAT}>"}`;

@@ -134,6 +134,14 @@ export const ONE_MATTER_OP_RULE_JOINS = oneMatterRule('thread_update merge_into'
  * (tests/core/org/thread-one-tag-size.test.ts).
  */
 /**
+ * What a thread's description is (2026-12-23, the user, on one that read "a review is written, send it?":
+ * a thread is a task, and its description says what that task is). Said here once, with its reason; the
+ * ops' field and the asks for a missing one say it short (thread-label-check.ts), and the prompt Walnut
+ * writes earlier ones from says it to that model (thread-describe.ts).
+ */
+export const DESCRIPTION_RULE = 'description, as a task\'s: a line on what he asked for and why, a line on what done looks like, so weeks later he knows what the thread is for; '
+  + 'progress and questions go in tldr and replies. Rewrite it when his ask changes. ';
+/**
  * His chat is chat until a thread takes it (thread-chat-first.ts; once threads_chat_first and
  * threads_explicit_open, thread-explicit-open.ts): a new matter is opened by one call that answers its
  * id, never by a line on an id offered beside his message (none is offered); filing what he says next
@@ -146,7 +154,7 @@ export const AGENT_OPENS_MARK = 'His messages are chat until a thread takes them
 export const AGENT_OPENS_TAG_RULE = AGENT_OPENS_MARK + ' a note gives each its number. Decide once per reply if worth tracking. '
   + 'A new matter: thread_create {from: "chat", title, tldr, description} (tldr, one line: what it is, where it stands, no cause the replies did not give; each line\'s latest= rewrites it), which answers its id, takes this turn\'s messages and lists your other open threads; '
   + 'more of an open thread: your lines for it, which take them when they write one thread; neither: they stay chat. '
-  + 'Keep description current. Never a thread per message; never his words on a thread waiting on his decision';
+  + DESCRIPTION_RULE + 'Never a thread per message; never his words on a thread waiting on his decision';
 /** The head's clause that AGENT_OPENS_TAG_RULE says otherwise: it leaves with it. */
 export const ONE_TAG_HEAD_NOTE = 'a note on each of his messages names its thread. ';
 
