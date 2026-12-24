@@ -218,8 +218,7 @@ export interface KeywordSearchOptions {
   /**
    * The kinds whose best doc a bm25 score is a share of (default: the kinds asked for). A caller that
    * searches kind by kind and merges the answers names all of them each time: on their own scales the
-   * best note of a query and the best task of it both score full, however much better the task matches
-   * (2026-12-24: a task that was first among tasks came 63rd in the merged page).
+   * best note of a query and the best task of it both score full, however much better the task matches.
    */
   scaleKinds?: string[];
   /** Injected clock for deterministic tests. */
@@ -237,6 +236,8 @@ export interface KeywordHit {
     bm25Strict: number;
     bm25Relaxed: number;
     coverage: number;
+    /** `coverage` with every term counted whole wherever the doc holds it (no noteOnlyCoverage). */
+    coverageAnywhere: number;
     /** Query terms present in summary/note, over the df-surviving terms.
      *  0 when the query is too short to demand body presence. */
     bodyCoverage: number;
@@ -1297,9 +1298,11 @@ function searchKeyword(
     for (const row of docRows) {
       const lanes = candidates.get(row.id)!;
       let covered = 0;
+      let anywhere = 0;
       const share = shareOf(row);
       terms.forEach((term, i) => {
         if (!termSets.get(term.token)?.has(row.id)) return;
+        anywhere += weights[i];
         covered += share < 1 && !focusTermSets.get(term.token)?.has(row.id) ? weights[i] * share : weights[i];
       });
       let bodyCovered = 0;
@@ -1314,6 +1317,7 @@ function searchKeyword(
             : WIDENED_STRICT_SHARE * norm(lanes.core, bestCore),
         bm25Relaxed: norm(lanes.relaxed, bestRelaxed),
         coverage: totalWeight > 0 ? covered / totalWeight : 0,
+        coverageAnywhere: totalWeight > 0 ? anywhere / totalWeight : 0,
         // No discriminative term (every one over the df cap, or the query is a
         // handle lookup) → 0 for EVERY candidate, so the component is neutral
         // rather than arbitrary.

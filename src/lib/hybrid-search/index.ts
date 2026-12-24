@@ -330,6 +330,8 @@ export interface ScoredHit {
     bm25Strict: number;
     bm25Relaxed: number;
     coverage: number;
+    /** Coverage before noteOnlyCoverage's discount: 1 when the doc holds every query term somewhere. */
+    coverageAnywhere: number;
     exactIdent: number;
     /** Matched by the doc's OWN ref (exact 1.0 / prefix-discounted). */
     selfIdent: number;
@@ -1252,7 +1254,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
                 // A recall-lane doc was found by VECTOR similarity alone: no
                 // keyword lane retrieved it, so every keyword component is
                 // genuinely zero rather than unmeasured.
-                bm25Strict: 0, bm25Relaxed: 0, coverage: 0, bodyCoverage: 0,
+                bm25Strict: 0, bm25Relaxed: 0, coverage: 0, coverageAnywhere: 0, bodyCoverage: 0,
                 exactIdent: 0, selfIdent: 0, recency,
               },
             });

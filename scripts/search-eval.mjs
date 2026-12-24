@@ -27,6 +27,7 @@
  *   bun scripts/search-eval.mjs --write-baseline     write tests/search-golden-baseline.json
  *   bun scripts/search-eval.mjs --check              exit 1 if metrics regress vs baseline
  *   bun scripts/search-eval.mjs --server http://localhost:3456
+ *   bun scripts/search-eval.mjs --pause 0                      http: ms between two requests (default 1000)
  *   bun scripts/search-eval.mjs --param semanticWaitMs=2500     http: added to each request (repeatable)
  *
  * The baseline file contains ONLY query ids + numbers (no query text), so the
@@ -71,6 +72,9 @@ const BACKEND = opt('--backend', 'http');
 const SERVER = opt('--server', 'http://localhost:3456');
 const INDEX_DB = opt('--index-db', '/tmp/walnut-search-v2/search.sqlite');
 const BASELINE_PATH = path.join(ROOT, 'tests', BACKEND === 'http' ? 'search-golden-baseline-http.json' : 'search-golden-baseline.json');
+/** Between two http requests: the server is the one the person is using, and 1,500 searches sent back to
+ *  back took it to 5.9 GB (2026-12-24). Run the whole set once, while nobody works there. */
+const PAUSE_MS = BACKEND === 'http' ? Number(opt('--pause', '1000')) : 0;
 /** `--param k=v`, each added to every http request. */
 const PARAMS = args.flatMap((a, i) => {
   if (a !== '--param') return [];
@@ -341,6 +345,7 @@ const results = [];
 let skipped = 0;
 for (const query of queries) {
   let out;
+  if (PAUSE_MS > 0 && results.length > 0) await new Promise((resolve) => { setTimeout(resolve, PAUSE_MS); });
   try {
     out = await runBackend(query);
   } catch (err) {

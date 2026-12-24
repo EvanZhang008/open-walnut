@@ -326,6 +326,7 @@ function laneHit(over: Record<string, unknown>) {
     title: '',
     text: '',
     score: 0.5,
+    kindWeight: 1,
     components: { coverage: 1, cosine: 0 },
     semantic: 'off',
     ...over,
@@ -778,11 +779,77 @@ describe('a task found by the title lane AND the index lane (2026-09-28)', () =>
       }),
     ] : []);
 
-    const { search, titleMatchScore } = await import('../../src/core/search.js');
+    const { search, titleMatchScore, TITLE_MATCH_BONUS } = await import('../../src/core/search.js');
     const title = 'Walnut Trigger · CRON - Dock Hub KB sync';
     expect(titleMatchScore(title, QUERY)).toBeLessThan(0.95);
     const results = await search(QUERY, { types: ['task'] });
     const target = results.find((r) => r.taskId === 'mtest101-0b01');
-    expect(target?.score).toBeCloseTo(0.95, 5);
+    expect(target?.score).toBeCloseTo(0.95 + TITLE_MATCH_BONUS, 5);
+  });
+
+  // 2026-12-24: with the search by meaning on, a task named in full fell from 2nd to 36th: every row the
+  // index found had its cosine on top, and the title's score had none.
+  it('a title keeps the cosine its document got, on top of the title\'s own score', async () => {
+    mockBoard();
+    mockLane((kinds) => kinds?.includes('task') ? [
+      laneHit({
+        kind: 'task', ref: 'mtest101-0b01', title: 'Walnut Trigger · CRON - Dock Hub KB sync',
+        text: 'Walnut Trigger · CRON - Dock Hub KB sync.',
+        score: 0.4 + 0.15, components: { coverage: 1, cosine: 0.8, cosineAdded: 0.15 },
+      }),
+    ] : []);
+    const { search, titleMatchScore, TITLE_MATCH_BONUS } = await import('../../src/core/search.js');
+    const own = titleMatchScore('Walnut Trigger · CRON - Dock Hub KB sync', QUERY);
+    const target = (await search(QUERY, { types: ['task'] })).find((r) => r.taskId === 'mtest101-0b01');
+    expect(target?.score).toBeCloseTo(own + 0.15 + TITLE_MATCH_BONUS, 5);
+  });
+
+  const TITLED = 'Walnut Trigger · CRON - Dock Hub KB sync';
+  const note = (title: string, score: number, components: Record<string, number>) =>
+    laneHit({ kind: 'note', ref: '/notes/log.md', title, text: 'dock hub sync log', score, components });
+  const task = (score: number, components: Record<string, number>) =>
+    laneHit({ kind: 'task', ref: 'mtest101-0b01', title: TITLED, text: 'body', score, components });
+  const order = async (q: string) => {
+    const { search } = await import('../../src/core/search.js');
+    return (await search(q, { types: ['task', 'memory'] })).map((r) => r.taskId ?? r.path);
+  };
+
+  it('a task named by the query is above a note that scores more and only holds its words', async () => {
+    mockBoard();
+    // The title says 4 of its 7 words back: 0.89 on its own, under the note without TITLE_MATCH_BONUS.
+    mockLane((kinds) => kinds?.includes('task') ? [task(0.5, { coverage: 1, coverageAnywhere: 1 })] : [note('Log', 0.95, { coverage: 1, coverageAnywhere: 1 })]);
+    expect((await order('dock hub kb sync'))[0]).toBe('mtest101-0b01');
+  });
+
+  it('a note named by the query earns what a task does', async () => {
+    mockBoard();
+    mockLane((kinds) => kinds?.includes('task') ? [task(0.5, { coverage: 1, coverageAnywhere: 1 })] : [note('Dock Hub KB sync', 0.5, { coverage: 1, coverageAnywhere: 1 })]);
+    expect((await order('dock hub kb sync'))[0]).toBe('/notes/log.md');
+  });
+
+  it('a task sorts with the full tier only when it holds every query word somewhere', async () => {
+    mockBoard();
+    const q = 'cron nightly report digest';
+    const at = async (coverageAnywhere: number) => {
+      vi.resetModules();
+      mockBoard();
+      mockLane((kinds) => kinds?.includes('task') ? [task(0.9, { coverage: 0.75, coverageAnywhere })] : [note('Log', 0.5, { coverage: 1, coverageAnywhere: 1 })]);
+      return (await order(q))[0];
+    };
+    expect(await at(1)).toBe('mtest101-0b01');
+    expect(await at(0.75)).toBe('/notes/log.md');
+  });
+
+  it('every lane is asked for scores on the scale of all the lanes of the request', async () => {
+    mockBoard();
+    const asked: unknown[] = [];
+    vi.doMock('../../src/core/search/wiring.js', () => ({
+      isSearchV2Enabled: () => true,
+      searchV2Lane: vi.fn(async (_q: string, o: { scaleKinds?: string[] }) => { asked.push(o.scaleKinds); return []; }),
+    }));
+    const { search } = await import('../../src/core/search.js');
+    await search('dock hub sync');
+    const all = ['task', 'session', 'memory', 'note', 'skill'];
+    expect(asked).toEqual([all, all, all]);
   });
 });

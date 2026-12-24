@@ -204,8 +204,6 @@ async function searchHere(req: Request, res: Response, next: NextFunction, parti
     let recallCut = false
     const results = await search(q, {
       types, limit, semanticDeadlineMs, onThreadsPartial: () => { recallCut = true }, signal: dropped.signal,
-      // The two merges side by side on one index, for the golden eval (scripts/search-eval.mjs).
-      ...(req.query.scoreScale === 'shared' || req.query.scoreScale === 'lane' ? { scoreScale: req.query.scoreScale } : {}),
       ...(within ? { threadsWithin: within.items } : {}),
     })
     // A cut recall is news of this answer alone: it wins over "not indexed by meaning yet", never

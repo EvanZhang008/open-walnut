@@ -15,7 +15,8 @@ import type { QuerySegments } from '../lib/hybrid-search/index.js';
 import { foldWidth } from '../lib/hybrid-search/tokenizer.js';
 import { refNamesId } from '../lib/id-ref.js';
 import { mergedSnippet, threadHitOf, threadScopePrefixes, type ThreadHit } from './search/thread-docs.js';
-import { mergedLanes, type ScoreScale } from './search/merged-lanes.js';
+import { mergedLanes } from './search/merged-lanes.js';
+import type { SearchV2Hit } from './search/search-lane.js';
 import { onThreadIndexWritten } from './search/thread-index-written.js';
 
 import type { SearchType } from './search-types.js';
@@ -33,7 +34,7 @@ export interface SearchResult {
   score: number;
   matchField: string;   // field name of best keyword match
   /** The coverage tier this row was SORTED by (distinct query terms matched,
-   *  halved for grab-bag lanes). Rows come back ordered by
+   *  halved for grab-bag lanes; a task's 3 can sort as a 4, see searchInner's sortTier). Rows come back ordered by
    *  (reference, coveredTermHits, score) — publishing the middle key is what
    *  makes that order explainable instead of looking arbitrary. */
   coveredTermHits?: number;
@@ -64,8 +65,6 @@ export interface SearchOptions {
    * worker leaves its queue, and the search rejects with the signal's reason (no fallback runs).
    */
   signal?: AbortSignal;
-  /** Whether the lanes' scores are put on one scale before they are merged (search/merged-lanes.ts). */
-  scoreScale?: ScoreScale;
 }
 
 /** The values of the lines around content[start, end), for maskValuesIn: a label may sit just outside the cut. */
@@ -287,6 +286,13 @@ export function titleHits<T extends { title?: string }>(rows: Iterable<T>, query
  * bottom out at the 0.76 score band where ties are common, and a 3-row cap
  * dropped the right doc on a tie (A08, 2026-08-20). */
 const TITLE_LANE_MAX_ROWS = 5;
+
+/** What a title that rewords the query adds to its row's score, on top of the title's own (0.76 to 1,
+ *  titleScorer), for a row of any kind. A long transcript or note that holds the
+ *  same words somewhere covers the query as fully, so only the score is left to tell it from what the
+ *  person named, and an old finished task lost there by completedLivenessPenalty, which is
+ *  meant to put it under his running tasks. */
+export const TITLE_MATCH_BONUS = 0.2;
 
 export function scoreMatch(text: string, query: string, weight: number): number {
   if (!text) return 0;
@@ -808,13 +814,11 @@ export function searchResultCacheKey(
   types: ReadonlyArray<string>,
   limit: number,
   threadsWithin?: ReadonlyArray<string>,
-  scoreScale?: ScoreScale,
 ): string {
   // A thread scope rides the first field, only when given: `<limit> within <scope>`. The limit alone
   // is a number (never a space), and a scope item holds no NUL (thread-docs.ts SCOPE_ITEM), so no
   // query, whatever it holds, makes an unscoped key equal to a scoped one; every other key reads as it did.
-  const asked = scoreScale ? `${limit} scale ${scoreScale}` : `${limit}`;
-  const head = threadsWithin ? `${asked} within ${[...threadsWithin].sort().join(',')}` : asked;
+  const head = threadsWithin ? `${limit} within ${[...threadsWithin].sort().join(',')}` : `${limit}`;
   return `${head}\u0000${[...types].sort().join(',')}\u0000${query.trim().replace(/\s+/g, ' ')}`;
 }
 
@@ -851,7 +855,7 @@ export async function search(
     // Memo INSIDE the timer: a cache hit is still an /api/search latency, and
     // hiding it would make search.global look better than the app feels.
     const memoable = resultCacheEnabled() && query.trim().length > 0;
-    const key = memoable ? searchResultCacheKey(query, types, limit, options.threadsWithin, options.scoreScale) : '';
+    const key = memoable ? searchResultCacheKey(query, types, limit, options.threadsWithin) : '';
     if (memoable) {
       const hit = resultCache.get(key);
       if (hit) {
@@ -1089,6 +1093,15 @@ async function searchInner(
   // folded it into "Related" for not showing the query. The dropped duplicate
   // hands all three over: a second lane can only add evidence.
   const indexCoverage = new Map<SearchResult, number>();
+  /** Task rows whose document holds every query word somewhere, whatever its coverage counts them at. */
+  const holdsEveryWord = new Set<SearchResult>();
+  /** The part of an index row's score that its cosine gave. A title is matched by its words alone, so its
+   *  score takes this on top: without it a task named "<Product> Website" fell from 2nd to 36th for
+   *  its own name once the search by meaning answered, for every other row had it. */
+  const cosineOf = new Map<SearchResult, number>();
+  const fromIndex = (row: SearchResult, hit: SearchV2Hit): void => {
+    if (hit.components.cosineAdded) cosineOf.set(row, hit.kindWeight * hit.components.cosineAdded);
+  };
   const mergeDuplicate = (
     kept: SearchResult,
     dup: { coveredTermHits?: number; snippet: string; score: number },
@@ -1215,7 +1228,7 @@ async function searchInner(
     if (exactSessions.length > 0) return exactSessions.slice(0, limit);
   }
 
-  const hybridLane = await mergedLanes(searchEnabled ? types : [], oneLane, options.scoreScale);
+  const hybridLane = await mergedLanes(searchEnabled ? types : [], oneLane);
 
   // The index holds no probe's row (isLedgerJunk, serializers.ts), but the title lanes read the stores,
   // so "Red crane echo test" took the page of "crane test". A real task can wear such a title
@@ -1233,14 +1246,16 @@ async function searchInner(
   if (types.includes('task')) {
     const taskResults: SearchResult[] = [];
     const keptByTaskId = new Map<string, SearchResult>();
-    const appendTaskResult = (result: SearchResult) => {
+    /** The row that stays: `result`, or the one an earlier lane found for its task. */
+    const appendTaskResult = (result: SearchResult): SearchResult => {
       const kept = result.taskId ? keptByTaskId.get(result.taskId) : undefined;
       if (kept) {
         mergeDuplicate(kept, result);
-        return;
+        return kept;
       }
       if (result.taskId) keptByTaskId.set(result.taskId, result);
       taskResults.push(result);
+      return result;
     };
 
     const allTasks = await getTasks();
@@ -1278,7 +1293,7 @@ async function searchInner(
       }
     } else try {
       for (const hit of hybridLane('task')) {
-        appendTaskResult({
+        const row = appendTaskResult({
           type: 'task',
           title: hit.title,
           snippet: extractSnippet(hit.text, normalizedQuery),
@@ -1287,6 +1302,8 @@ async function searchInner(
           matchField: 'task',
           coveredTermHits: v2CoveredHits(hit.components.coverage),
         });
+        fromIndex(row, hit);
+        if (hit.components.coverageAnywhere > 1 - 1e-9) holdsEveryWord.add(row);
       }
     } catch (err) {
       if (dropped()) throw err;
@@ -1297,13 +1314,6 @@ async function searchInner(
       for (const result of bm25ScoreTasks(allTasks, normalizedQuery)) {
         appendTaskResult(result);
       }
-    }
-    // Liveness: sink stale completed tasks within their coverage tier.
-    // References are untouched in practice — isReference sorts above score.
-    const taskById = new Map(allTasks.map((t) => [t.id, t]));
-    for (const row of taskResults) {
-      const owner = row.taskId ? taskById.get(row.taskId) : undefined;
-      if (owner) row.score += completedLivenessPenalty(owner);
     }
     results.push(...taskResults);
   }
@@ -1372,11 +1382,12 @@ async function searchInner(
               snippet: extractSnippet(hit.text, normalizedQuery),
               score: hit.score,
             });
+            fromIndex(kept, hit);
           }
           continue;
         }
         const ownerTaskId = taskBySession.get(hit.ref);
-        results.push({
+        const row: SearchResult = {
           type: 'session',
           title: hit.title || hit.ref,
           snippet: extractSnippet(hit.text, normalizedQuery),
@@ -1385,7 +1396,9 @@ async function searchInner(
           score: hit.score,
           matchField: 'session',
           coveredTermHits: v2CoveredHits(hit.components.coverage),
-        });
+        };
+        fromIndex(row, hit);
+        results.push(row);
       }
     } catch (err) {
       if (dropped()) throw err;
@@ -1407,7 +1420,7 @@ async function searchInner(
   if (types.includes('memory') && searchEnabled) {
     try {
       for (const hit of hybridLane('memory')) {
-        results.push({
+        const row: SearchResult = {
           type: 'memory',
           title: hit.title,
           snippet: extractSnippet(hit.text, normalizedQuery),
@@ -1415,7 +1428,9 @@ async function searchInner(
           score: hit.score,
           matchField: hit.kind,
           coveredTermHits: v2CoveredHits(hit.components.coverage),
-        });
+        };
+        fromIndex(row, hit);
+        results.push(row);
       }
     } catch (err) {
       if (dropped()) throw err;
@@ -1454,7 +1469,7 @@ async function searchInner(
         for (const hit of lane) {
           const thread = threadHitOf(hit.ref, hit.meta);
           if (!thread) continue;
-          results.push({
+          const row: SearchResult = {
             type: 'thread',
             title: hit.title,
             snippet: thread.mergedId ? mergedSnippet(hit.text) : extractSnippet(hit.text, normalizedQuery),
@@ -1463,7 +1478,9 @@ async function searchInner(
             score: hit.score,
             matchField: 'thread',
             coveredTermHits: v2CoveredHits(hit.components.coverage),
-          });
+          };
+          fromIndex(row, hit);
+          results.push(row);
         }
       }
     } catch (err) {
@@ -1477,6 +1494,22 @@ async function searchInner(
   // A total index outage must not look like an authoritative empty result. The
   // browser preserves its immediate local matches when this request fails.
   if (results.length === 0 && laneFailure) throw laneFailure;
+
+  // What the title says of every row, whichever lane found it: the title lanes read tasks and sessions
+  // alone, at most TITLE_LANE_MAX_ROWS of each, and a note named by the query earns as much.
+  const titleScoreOf = titleScorer(normalizedQuery);
+  const taskById = results.some((r) => r.type === 'task') ? new Map((await getTasks()).map((t) => [t.id, t])) : undefined;
+  for (const row of results) {
+    const titled = titleScoreOf(row.title);
+    if (titled > 0) {
+      const cosine = cosineOf.get(row) ?? 0;
+      row.score = Math.max(row.score - cosine, titled) + cosine + TITLE_MATCH_BONUS;
+    }
+    // Liveness: a stale completed task sinks within its coverage tier. References are untouched in
+    // practice: isReference sorts above score.
+    const owner = row.type === 'task' && row.taskId ? taskById?.get(row.taskId) : undefined;
+    if (owner) row.score += completedLivenessPenalty(owner);
+  }
 
   const isReference = (result: SearchResult): boolean =>
     result.matchField === 'id'
@@ -1542,6 +1575,13 @@ async function searchInner(
     const c = coverage.get(r) ?? 0;
     return GRAB_BAG_SOURCES.has(r.matchField) || probeRows.has(r) ? Math.floor(c / 2) : c;
   };
+  // A task's coverage is counted strictly: a word only its note holds counts half (noteOnlyCoverage),
+  // so that tasks rank by what they are about. Every word of a transcript or a note counts whole, so a
+  // task that holds them all sat a tier under each of those. Such a task sorts in the full tier when
+  // its strict coverage is three quarters, by its score, which holds the difference.
+  const FULL_TIER = 4;
+  const nearlyFull = (r: SearchResult): boolean => holdsEveryWord.has(r) && effectiveCoverage(r) === FULL_TIER - 1;
+  const sortTier = (r: SearchResult): number => (nearlyFull(r) ? FULL_TIER : effectiveCoverage(r));
 
   // Among equally covering matches of a query of several words, the task he touched lately
   // (created, opened or wrote in: his Recent list) comes first: "which task was I handling" is the
@@ -1553,17 +1593,17 @@ async function searchInner(
   const touched = tieBreakByTouch ? await recentTouchesForSearch() : new Map<string, number>();
   const touchedLately = (r: SearchResult): number => {
     const at = r.type === 'task' && r.taskId ? touched.get(r.taskId) : undefined;
-    return at !== undefined && Date.now() - at <= RECENT_TOUCH_BOOST_MS ? 1 : 0;
+    return at !== undefined && Date.now() - at <= RECENT_TOUCH_BOOST_MS && !nearlyFull(r) ? 1 : 0;
   };
 
   results.sort((a, b) =>
     Number(isReference(b)) - Number(isReference(a))
-    || effectiveCoverage(b) - effectiveCoverage(a)
+    || sortTier(b) - sortTier(a)
     || touchedLately(b) - touchedLately(a)
     || b.score - a.score);
 
-  // Publish the coverage tier the sort ACTUALLY used, so the returned order is
-  // reproducible from the returned fields. Without this a reader sees a row
+  // Publish the coverage tier the sort used (a task's 3 sorted as a 4, see sortTier), so the
+  // returned order is reproducible from the returned fields. Without this a reader sees a row
   // scoring 0.658 sitting below one scoring 0.279 and concludes the ranking is
   // arbitrary — which is how a correct top hit got skipped over by both a human
   // and an agent reading the same result list.

@@ -180,6 +180,8 @@ describe('search() memo (wired)', () => {
     mockLane();
     const { search } = await import('../../src/core/search.js');
     const first = await search('photo album', { types: ['memory'] });
+    const { score } = first[0];
+    expect(score).toBeGreaterThan(0);
     first[0].title = 'MUTATED BY CALLER';
     first[0].score = -999;
     first.push({ type: 'memory', title: 'injected', snippet: '', score: 1, matchField: 'memory' });
@@ -187,7 +189,7 @@ describe('search() memo (wired)', () => {
     const second = await search('photo album', { types: ['memory'] });
     expect(second).toHaveLength(1);
     expect(second[0].title).toBe('Photo album sync behavior');
-    expect(second[0].score).toBeCloseTo(0.9, 5);
+    expect(second[0].score).toBe(score);
     // Rows are distinct objects, not the same references handed out twice.
     expect(second[0]).not.toBe(first[0]);
   });

@@ -1,7 +1,7 @@
 /**
  * The scores global search merges are on one scale (src/core/search/merged-lanes.ts): a row scores the
- * same whichever lanes run beside it, so the page compares a task with a note like with like. 2026-12-24:
- * each lane scored against its own best row, and a task first among tasks came 63rd in the page.
+ * same as in one search over all their kinds, so the page compares a task with a note like with like.
+ * Until 2026-12-24 each lane scored against its own best row, and its best note and best task tied.
  *
  * Every kind of the index and every lane global search asks for is walked, so a new kind or lane
  * that scores on a scale of its own fails here.
@@ -56,7 +56,7 @@ describe('a row scores the same whichever lanes run beside it', () => {
   it('the merged lanes put the task the query names above a long note of every other kind', async () => {
     const idx = seeded();
     const read = await mergedLanes(['task', 'session', 'memory'],
-      (kinds, scaleKinds) => searchLaneOn(idx, 'cook rice timer', { kinds: [...kinds], scaleKinds: scaleKinds && [...scaleKinds], limit: 80 }), 'shared');
+      (kinds, scaleKinds) => searchLaneOn(idx, 'cook rice timer', { kinds: [...kinds], scaleKinds: scaleKinds && [...scaleKinds], limit: 80 }));
     const rows = (['task', 'session', 'memory'] as const).flatMap((t) => read(t)).sort((a, b) => b.score - a.score);
     expect(rows[0]!.ref).toBe('cook-rice');
     // The best row of a lane is not full marks by being its lane's best.
@@ -72,14 +72,14 @@ describe('the scale is the request\'s own', () => {
     const read = await mergedLanes(['task', 'session'], (kinds, scaleKinds) => {
       asked.push(scaleKinds);
       return searchLaneOn(idx, 'cook rice timer', { kinds: [...kinds], scaleKinds: scaleKinds && [...scaleKinds], limit: 80 });
-    }, 'shared');
+    });
     expect(asked).toEqual([['task', 'session'], ['task', 'session']]);
     expect(read('task')[0]!.components.bm25Strict).toBe(1);
   });
 
   it('one lane alone keeps its own scale', async () => {
     const asked: unknown[] = [];
-    await mergedLanes(['task'], async (_kinds, scaleKinds) => { asked.push(scaleKinds); return []; }, 'shared');
+    await mergedLanes(['task'], async (_kinds, scaleKinds) => { asked.push(scaleKinds); return []; });
     expect(asked).toEqual([undefined]);
   });
 
@@ -90,7 +90,7 @@ describe('the scale is the request\'s own', () => {
     });
     // Each its lane's most similar row, so each got the whole weight; only the task is near the query.
     const read = await mergedLanes(['task', 'session'], async (kinds) =>
-      [kinds[0] === 'task' ? row('near', 'task', 0.9) : row('far', 'session', 0.3)], 'shared');
+      [kinds[0] === 'task' ? row('near', 'task', 0.9) : row('far', 'session', 0.3)]);
     expect(read('task')[0]!.score).toBeCloseTo(0.6, 10);
     expect(read('session')[0]!.score).toBeCloseTo(0.4, 10);
   });
@@ -129,7 +129,7 @@ it('a lane that failed throws when it is read, and the others keep their rows', 
   const read = await mergedLanes(['task', 'session'], (kinds, scaleKinds) => {
     if (kinds.includes('session')) return Promise.reject(new Error('late'));
     return searchLaneOn(idx, 'cook rice', { kinds: [...kinds], scaleKinds: scaleKinds && [...scaleKinds], limit: 80 });
-  }, 'shared');
+  });
   expect(read('task').length).toBeGreaterThan(0);
   expect(() => read('session')).toThrow('late');
   expect(read('memory')).toEqual([]);
