@@ -30,9 +30,17 @@ func listBand(_ app: XCUIApplication, clearOfTabBar: CGFloat = 8) -> ClosedRange
     let tabs = app.tabBars.firstMatch
     let barTop = nav.exists ? nav.frame.maxY : app.frame.minY
     // The keyboard from the bar over its keys (`keyboardTop`): a drag on that bar moves no list.
-    let cover = min(tabs.exists ? tabs.frame.minY : app.frame.maxY, keyboardTop(app) ?? .infinity)
+    let cover = min(tabs.exists ? tabs.frame.minY : app.frame.maxY, keyboardTop(app) ?? .infinity, composerTop(app) ?? .infinity)
     let band = clearOfPockets(barTop...max(barTop + 1, cover - clearOfTabBar), scrollPockets(app))
     return band.lowerBound...max(band.lowerBound + 1, band.upperBound)
+}
+
+/// The top of the chat's message box when a chat is in front. The list goes on under it, but a drag
+/// that starts on it moves nothing (iOS 27.2, where no pocket below keeps the band clear of it).
+func composerTop(_ app: XCUIApplication) -> CGFloat? {
+    let field = app.descendants(matching: .any)["chat.composer"].firstMatch
+    guard field.exists, !field.frame.isEmpty, field.isHittable else { return nil }
+    return field.frame.minY - 24
 }
 
 /// iOS 26 lays a scroll-edge "pocket" over a list's edges: a view across the screen from the top
