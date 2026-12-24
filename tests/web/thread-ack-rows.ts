@@ -38,6 +38,8 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-thread-from': card('in the head: where it came from: gone only on a card with a moved line'),
     TopicThreadBadge: card('its topic\'s mark, on a card that is open: by the topic, never by an acknowledge'),
     ThreadParentLine: card('the thread it hangs under (threads_layers): by its stored parent'),
+    ThreadUndoLine: card('who merged, split or moved the thread, with its Undo: by what the server says can be undone, never by an acknowledge'),
+    AtWorkProvider: view('the list\'s root, handed to its cards: drawn with the list, never by an acknowledge'),
     ThreadOutdated: card('the line saying its words no longer hold (threads_organize): by the node\'s flag'),
     TaskChips: card('the tasks it went to: none once he acknowledged it at work, whose own block names them (KnownBlock)'),
     ThreadSweepFoot: card('the sweep\'s own line while its frame has the focus: by the sweep, and the mark of the card\'s end, out of the layout'),
