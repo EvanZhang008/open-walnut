@@ -974,6 +974,7 @@ for (const width of WIDTHS) {
     expect(read(msg(width, joins, 'short')), 'unread in the store').toBeUndefined()
     expect(read(msg(width, on, 'short')), 'and what stood there is read').toBeDefined()
     await expect(card.getByText(words, { exact: true }).filter({ visible: true }), 'his answer is on the card, once').toHaveCount(1)
+    expect(await card.getByText(words, { exact: true }).filter({ visible: true }).evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + 5, r.y + r.height / 2)) }), 'and nothing lies over it').toBe(true)
     await still(page, card, `came-as-he-decided-${where}`, width)
     // The decision's box alone is greyed: the card's own field takes his next words.
     await cardField(card).click()
