@@ -96,7 +96,7 @@ export function readByChoice(t: OrgThread): Set<string> {
 /** `t` without the read times a choice alone wrote. Pure. */
 export function unchosen(t: OrgThread): OrgThread {
   const ids = readByChoice(t);
-  return ids.size ? { ...t, messages: t.messages.map((m) => { if (!ids.has(m.id)) return m; const { readAt: _by, ...rest } = m; return rest as typeof m; }) } : t;
+  return ids.size ? { ...t, messages: t.messages.map((m) => { if (!ids.has(m.id)) return m; const rest = { ...m }; delete rest.readAt; return rest; }) } : t;
 }
 /** Until then no message of his said which box he replied from (`re`) as the rule below needs it. */
 const REPLIES_NAME_A_BOX = '2026-12-11T09:45:14.000Z';
