@@ -13,7 +13,7 @@ import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import {
   KILL_FOREIGN_MAX, KILL_GUARD_SCRIPT, KILL_MAX, KILL_REFUSED, KILL_REFUSED_EXIT, KILL_SHIM_COMMANDS, STOP_TREE,
-  dropGuardVars, dropKillGuard, killGuardEnv, killGuardNodeEnv, removeKillGuard, withoutGuardVars, WITHOUT_KILL_GUARD_SH, killGuardFiles, killGuardNodePreload, killGuardPython, killGuardScript, killGuardShellFile, writeKillGuard,
+  dropGuardVars, dropKillGuard, killGuardEnv, killGuardNodeEnv, removeKillGuard, withoutGuardVars, WITHOUT_KILL_GUARD_SH, killGuardFiles, killGuardKeeper, killGuardNodePreload, killGuardPython, killGuardScript, killGuardShellFile, writeKillGuard,
 } from '../../src/providers/kill-guard-core.js'
 import { killBypassRefusal } from '../../src/core/hosts/host-exec-kill.js'
 import { PATTERN_KILL_GUARD_COMMAND } from '../../src/providers/pattern-kill-guard-hook.js'
@@ -678,6 +678,23 @@ describe('its files and variables', () => {
     expect(after(`/bin:/me:/usr/bin:${S}`)).toBe(`${S}:/bin:/me:/usr/bin:${S}`)
     for (const same of [`${S}:/usr/bin:/bin`, `/fake:${S}:/usr/bin`, '/usr/bin:/bin', `/me/bin:${S}`, `/fake:/usr/bin2:${S}:/bin`]) expect(after(same)).toBe(same)
     expect(after(after(`/usr/bin:${S}`))).toBe(`${S}:/usr/bin:${S}`)
+  })
+  it('what another server wrote over it is written back, and an untouched guard is not written again', () => {
+    const shims = path.join(root, 'kept-bin'), dir = path.join(root, 'kept', 'kill-guard')
+    const wrote: string[] = []
+    const keep = killGuardKeeper(fs, shims, dir, (f) => wrote.push(path.basename(f)))
+    expect(keep()).toBe(true)
+    const files = killGuardFiles(shims, dir)
+    expect(wrote).toHaveLength(files.length)
+    expect([keep(), keep(), wrote.length]).toEqual([true, true, files.length])
+    // An older build with shims of its own, as every release up to this one does at its start.
+    writeKillGuard(fs, path.join(root, 'gone', 'launch-bin'), dir)
+    fs.writeFileSync(path.join(dir, KILL_GUARD_SCRIPT), '#!/bin/sh\n# older\n')
+    fs.rmSync(path.join(dir, 'node.cjs'))
+    wrote.length = 0
+    expect(keep()).toBe(true)
+    expect(wrote.sort()).toEqual([KILL_GUARD_SCRIPT, 'node.cjs', 'shell.sh'].sort())
+    for (const f of files) expect(fs.readFileSync(f.path, 'utf8'), f.path).toBe(f.text)
   })
   it('off takes its files away, so what already names them loads nothing', () => {
     const shim = path.join(root, 'off', 'launch-bin'), dir = path.join(root, 'off', 'kill-guard')

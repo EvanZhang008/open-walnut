@@ -176,7 +176,7 @@ import { createHostExec, runWaitMatcher } from './host-exec-core.js'
 import { matcherEnv } from './host-exec-matcher.js'
 import { createArchiveWorker, runArchiveWorker } from './transcript-archive-worker.js'
 import { ownWalnutFirst, pathWithShim } from './own-walnut-first.js'
-import { KILL_GUARD_DIRNAME, dropGuardVars, dropKillGuard, killGuardEnv, killGuardNodeEnv, killGuardThere, removeKillGuard, writeKillGuard } from './kill-guard-core.js'
+import { KILL_GUARD_DIRNAME, dropGuardVars, dropKillGuard, killGuardEnv, killGuardKeeper, killGuardNodeEnv, removeKillGuard } from './kill-guard-core.js'
 import { LAUNCH_SHIM_DIRNAME, commandOnPath, withoutSessionIdentity, writeLaunchShims } from './session-env.js'
 import { createHostMcp } from './host-mcp-core.js'
 import { createHostHttp } from './host-http-core.js'
@@ -410,20 +410,21 @@ const TASK_DIR_ROOT = taskDirRoot(daemonEnv, HOME_DIR)
 // Every session starts with the page silencer's preload in NODE_OPTIONS, so any Playwright it
 // runs is silent whatever branch it builds (pw-silence-core.ts).
 const PW_SILENCE_DIR = pwSilenceDir(TASK_DIR_ROOT)
-// An agent's kill checks what it reaches before it signals (kill-guard-core.ts): the guard's files,
-// beside the silencer; every session and host_exec run loads them once they are written.
-const KILL_GUARD_DIR = path.join(path.dirname(TASK_DIR_ROOT), KILL_GUARD_DIRNAME)
+// An agent's kill checks what it reaches before it signals (kill-guard-core.ts).
 const killGuardOn = daemonEnv.WALNUT_KILL_GUARD !== '0'
+/** How often the host's own server looks whether its guard is still as it wrote it. */
+const KILL_GUARD_LOOK_MS = 60_000
 // This process owns what it signals; started from inside a session, it is not that session's.
 dropKillGuard()
 dropGuardVars(daemonEnv)
-/** Its files are there, written again when something took them: Node starts with no file it was told to load. */
+/** Its files are there as this build writes them, written again when something took or changed them. */
+let keepKillGuard: (() => boolean) | null = null
 function killGuardReady(): boolean {
   if (!killGuardOn) return false
-  if (killGuardThere(fs, KILL_GUARD_DIR)) return true
-  const wrote = writeKillGuard(fs, LAUNCH_SHIM_DIR, KILL_GUARD_DIR, options.noteDiskWrite)
-  if (!wrote) logMsg('warn', 'kill guard write failed', { dir: KILL_GUARD_DIR })
-  return wrote
+  keepKillGuard ??= killGuardKeeper(fs, LAUNCH_SHIM_DIR, KILL_GUARD_DIR, options.noteDiskWrite)
+  const there = keepKillGuard()
+  if (!there) logMsg('warn', 'kill guard write failed', { dir: KILL_GUARD_DIR })
+  return there
 }
 /** What loads the kill guard in a process whose env would have been `base`. */
 function killGuardOf(base: Record<string, string | null | undefined>, use: { claude?: boolean; zdotdir?: boolean } = {}): Record<string, string> {
@@ -466,6 +467,10 @@ const LEGACY_STREAMS_DIR = daemonEnv.WALNUT_LEGACY_STREAMS_DIR || LEGACY_STREAMS
 const FALLBACK_DAEMON_DIR = path.join(daemonEnv.HOME || HOME_DIR, '.cache', 'open-walnut')
 const IS_PROD_DAEMON_DIR = path.resolve(DAEMON_DIR) === path.resolve(PROD_DAEMON_DIR)
   || path.resolve(DAEMON_DIR) === path.resolve(FALLBACK_DAEMON_DIR)
+// The kill guard's files, which every session and host_exec run loads: the host's own beside the
+// silencer, where they outlive a restart. An isolated server (a test's, a trial of a build, a served set)
+// keeps its own in its dir: it often runs under the account's HOME, and the host's sessions load theirs.
+const KILL_GUARD_DIR = IS_PROD_DAEMON_DIR ? path.join(path.dirname(TASK_DIR_ROOT), KILL_GUARD_DIRNAME) : path.join(path.resolve(DAEMON_DIR), KILL_GUARD_DIRNAME)
 // The machine-wide shared places (/tmp/open-walnut, the legacy streams dir in /tmp) are the
 // account's own daemon's only, by the passwd home (daemon-shared-places.ts): IS_PROD_DAEMON_DIR is
 // true for a test's daemon in its fake home's ~/.cache/open-walnut too, which keeps every write in
@@ -6385,7 +6390,7 @@ function writeWalnutShim() {
     ? { git: checkoutShareGitShim(GATEWAY_SHIM_PATH, LAUNCH_SHIM_DIRNAME) } : {}
   if (!writeLaunchShims(fs, LAUNCH_SHIM_DIR, [GATEWAY_SHIM_DIR], path.join, hasCommand, own)) logMsg('warn', 'launch shims write failed', { dir: LAUNCH_SHIM_DIR })
   if (!killGuardOn) removeKillGuard(fs, LAUNCH_SHIM_DIR, KILL_GUARD_DIR)
-  else if (!writeKillGuard(fs, LAUNCH_SHIM_DIR, KILL_GUARD_DIR, options.noteDiskWrite)) logMsg('warn', 'kill guard write failed', { dir: KILL_GUARD_DIR })
+  else killGuardReady()
   installUserWalnutShim()
 }
 
@@ -8142,6 +8147,8 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
 
   // Start session idle scanner (every 60s)
   setInterval(scanIdleSessions, SESSION_IDLE_SCAN_MS)
+  // An older build started beside this one writes its own check over the host's (killGuardKeeper).
+  if (IS_PROD_DAEMON_DIR && killGuardOn) setInterval(killGuardReady, KILL_GUARD_LOOK_MS)
   setInterval(() => { void handedOverSweep.sweep() }, SESSION_IDLE_SCAN_MS)
 
   // A cron job's next run passing is not a CLI line; republish on the clock.

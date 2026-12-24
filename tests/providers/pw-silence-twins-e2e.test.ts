@@ -239,6 +239,10 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
     expect(out.split('\n')[0], JSON.stringify(run)).toBe('function')
     expect(out).toContain('exit 97')
     expect(out.match(/it names 101 processes at once/g)).toHaveLength(3)
+    // This server is no host's own (its dir is a test's): its guard is in that dir, and the place every
+    // session of the host loads its guard from is left alone.
+    expect(fs.existsSync(path.join(dir, 'state', 'kill-guard'))).toBe(false)
+    expect(fs.existsSync(path.join(dir, 'daemon', 'kill-guard', 'guard.sh'))).toBe(true)
   }, 90_000)
 
   it('WALNUT_PW_SILENCE=0 on the daemon writes no preload and leaves NODE_OPTIONS as it was', async () => {

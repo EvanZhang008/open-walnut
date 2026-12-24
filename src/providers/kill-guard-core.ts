@@ -786,9 +786,27 @@ export function writeKillGuard(fs: GuardFs, shimDir: string, guardDir: string, n
   } catch { return false }
 }
 
-/** Whether what a process is told to load is there: Node and Bun do not start without a file they were given. */
-export function killGuardThere(fs: Pick<typeof import('node:fs'), 'existsSync'>, guardDir: string): boolean {
-  return [KILL_GUARD_SCRIPT, 'shell.sh', 'claude-env.sh', 'node.cjs', ...ZSH_FILES.map((f) => `zsh/${f}`)].every((f) => fs.existsSync(`${guardDir}/${f}`))
+/**
+ * Keeps the files as this server wrote them. Each call looks at them (a stat each) and writes what is
+ * missing or changed again; false when they cannot be had, for Node and Bun do not start without a file
+ * they were given. A changed one is another server's: 2026-12-24, a test of an update started an older
+ * build under the account's own HOME, which wrote its older check over the host's, with the path of its
+ * own shims, a temp folder gone a minute later. A build of today keeps its own (daemon-standalone.ts
+ * KILL_GUARD_DIR); one already released writes there at every start.
+ */
+export function killGuardKeeper(fs: GuardFs & Pick<typeof import('node:fs'), 'statSync'>, shimDir: string, guardDir: string, noteWrite?: (file: string, bytes: number) => void): () => boolean {
+  let paths: string[] | null = null
+  let asWritten = ''
+  const look = () => {
+    paths ??= killGuardFiles(shimDir, guardDir).map((f) => f.path)
+    try { return paths.map((p) => { const s = fs.statSync(p); return `${s.ino}:${s.size}:${s.mtimeMs}` }).join(' ') } catch { return '' }
+  }
+  return () => {
+    if (asWritten && look() === asWritten) return true
+    if (!writeKillGuard(fs, shimDir, guardDir, noteWrite)) return false
+    asWritten = look()
+    return true
+  }
 }
 
 /**
