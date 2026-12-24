@@ -8,7 +8,8 @@
 import { summaryAt, waitsForAnswer } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import type { StayHold } from './thread-moves';
-import { DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, hisDoing, newerForHim, placeAfterUndo, placeOf, placeOnly, readBase, readOf, rowOf, undoAnswered, undoAtOnce, undoRefused, undoStay, type AckStays, type FiledPress, type Stay } from './ack-stay';
+import { REPLIED_WORD } from './stay-words';
+import { DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, greyedAgain, hisDoing, newerForHim, placeAfterUndo, placeOf, placeOnly, readBase, readOf, rowOf, undoAnswered, undoAtOnce, undoRefused, undoStay, type AckStays, type FiledPress, type Stay } from './ack-stay';
 
 /** `id` is no longer greyed, its card and its boxes: news on it. The timer goes on for the others, and ends with the last. Pure. */
 export function dropStay(m: AckStays, id: string): AckStays {
@@ -23,9 +24,13 @@ export function dropStay(m: AckStays, id: string): AckStays {
  * his view lists among them now): every greyed card with news leaves the set (see above; with
  * `every`, a list that holds every press, its grey ends but its place holds till his next input: placeOf),
  * one whose Acknowledge shows filed is marked so. `away`: the held cards whose own read answered with
- * another thread or none (stay-row-read.ts foldReads). `m` itself when nothing changed. Pure.
+ * another thread or none (stay-row-read.ts foldReads). `m` itself when nothing changed.
+ * `needs` (a list that holds every press): the row needs him now (its group is one of his). News on a held card
+ * never moves it: it is drawn live in its kept place only while it needs him, else it stays greyed there, its new
+ * words drawn; a held card drawn live that needs him no more greys again. So no live card stands in a group the
+ * server no longer has it in. Pure.
  */
-export function settleStays(m: AckStays, live: readonly OrgThread[] | null, listed: ReadonlySet<string>, every = false, away: ReadonlySet<string> = NO_IDS): AckStays {
+export function settleStays(m: AckStays, live: readonly OrgThread[] | null, listed: ReadonlySet<string>, every = false, away: ReadonlySet<string> = NO_IDS, needs: (row: OrgThread) => boolean = NEEDS_HIM): AckStays {
   if (!m.stays.size || !live) return m;
   let next: Map<string, Stay> | null = null;
   const edit = () => (next ??= new Map(m.stays));
@@ -49,12 +54,22 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     // His own act on the card since (his question from the chat, his reply on it) ends its stay at once,
     // its place too: the card is filed where the list now holds it (the lead, 2026-12-10). Only news
     // that is not his ends nothing more than the grey. A stay his own words made reads them below.
-    if (hisActSince(s, row) || (s.gone && hisDoing(s.gone === s.row, row))) { edit().delete(id); continue; }
+    if (s.gone && hisDoing(s.gone === s.row, row)) { edit().delete(id); continue; }
+    // On a list that holds every press his act from elsewhere is one more press on the same stay: greyed where it stands.
+    if (hisActSince(s, row)) { if (every && !s.gone) edit().set(id, greyedAgain(row, s, s.word ?? REPLIED_WORD)); else edit().delete(id); continue; }
     // Only its place is held (news ended its grey): it stays till his next input (letPlacesGo), drawn live, its newest row kept for when the list lets it go.
     // A read of the same row (a new object, the thread not changed since) changes nothing: the model stays the same.
-    if (placeOnly(s)) { if (row !== s.row && row.updatedAt !== s.row.updatedAt) edit().set(id, { ...s, row }); continue; }
+    if (placeOnly(s)) {
+      if (s.news && !needs(row)) edit().set(id, greyedAgain(row, s));
+      else if (row !== s.row && row.updatedAt !== s.row.updatedAt) edit().set(id, { ...s, row });
+      continue;
+    }
     // News ends a stay: on a list that holds every press, its grey only (placeOf), never its place.
-    const gone = () => { if (every) edit().set(id, placeOf(row, s)); else edit().delete(id); };
+    const gone = () => {
+      if (!every) edit().delete(id);
+      else if (needs(row)) edit().set(id, { ...placeOf(row, s), news: true });
+      else edit().set(id, s.whole ? readOn(row, s, listed.has(id)) : greyedAgain(row, s));
+    };
     // A card with greyed boxes is drawn live: only news on a greyed box's own question takes that box out.
     // One kept in its place by his words is his again only with something new for him on it: listed
     // before the server filed his words (a send held while a host is away) is no news.
@@ -79,6 +94,13 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
 }
 
 const NO_IDS: ReadonlySet<string> = new Set();
+const NEEDS_HIM = (): boolean => true;
+
+/** A card greyed whole that news came on and that does not need him: still greyed, what came drawn on it (greyedLive), read as of `row`. Pure. */
+function readOn(row: OrgThread, s: Stay, listed: boolean): Stay {
+  const { sent: _sent, ...rest } = s;
+  return { ...rest, base: readBase(row), filed: !listed, done: ackedNow(row) };
+}
 
 /**
  * A card held only for its place, its row no longer in the list, whose thread is not there to draw
@@ -356,6 +378,9 @@ export const releaseBoxes = (m: AckStays): Array<[string, string]> => [...m.stay
 export function releaseAll(m: AckStays): { ids: string[]; boxes: Array<[string, string]>; next: AckStays } {
   return { ids: releaseIds(m), boxes: releaseBoxes(m), next: NO_STAYS };
 }
+
+/** Every card a stay of `m` holds, greyed or live: each keeps the group and place it was drawn in till the stay ends (turn-groups.ts `placed`). Pure. */
+export const heldIds = (m: AckStays): string[] => [...m.stays.keys()];
 
 /** The cards of `m` that hold only their place (news ended their grey: placeOf), in the set's order. Pure. */
 export const placedIds = (m: AckStays): string[] => [...m.stays].filter(([, s]) => placeOnly(s)).map(([id]) => id);

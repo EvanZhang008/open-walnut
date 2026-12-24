@@ -16,6 +16,7 @@
  */
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { listedForHim, snoozedNow } from '@open-walnut/thread-view';
+import { threadGroupOf } from '@open-walnut/thread-groups';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useMinuteNow } from '@/utils/minute-clock';
@@ -24,9 +25,9 @@ import { onlyRowOwner } from '@/api/thread-owner';
 import type { HeardBox, LeaveSettle, OrgThreadsState, WriteOpts } from './useOrgThreads';
 import { cardMoves, patchLeaves, type AckSeen, type LeaveHow } from './thread-left';
 import { ackAnswersPatch } from './thread-card-ack';
-import { APPROVED_WORD, DENIED_WORD, REPLIED_WORD } from './stay-words';
+import { APPROVED_WORD, DENIED_WORD, FOLLOWED_WORD, REPLIED_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
-import { DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFolds, placeOnly, stayFolded, approvalNews, othersWait, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, staySnoozed, stayApproved, undoOf, undoWaits, unreadAnswerLeft, type AckStays, type FiledPress, rowOf } from './ack-stay';
+import { DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFolds, placeOnly, pressWordsOn, stayFolded, approvalNews, othersWait, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, staySnoozed, stayApproved, undoOf, undoWaits, unreadAnswerLeft, type AckStays, type FiledPress, rowOf } from './ack-stay';
 import { pressRecordOf } from './ack-stay-place';
 export { pressRecordOf };
 import { clearPast, dropStay, drawStays, greyedCount, letPlacesGo, placedIds, releaseAtTimer, settleStays, undoStillOut, undoSteps } from './ack-stay-draw';
@@ -169,7 +170,9 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   const m = useMemo(() => {
     const gone = left ? [] : goneBetween(was, given.threads, drawnOnly ? (t) => openCards.current.has(t.id) : undefined);
     const b = gone.length ? stayGone(base, gone, Date.now()) : base;
-    return b.stays.size && live ? settleStays(b, live, new Set(listedForHim(live, minute).map((t) => t.id)), every, away) : b;
+    if (!b.stays.size || !live) return b;
+    const listed = new Set(listedForHim(live, minute).map((t) => t.id));
+    return settleStays(b, live, listed, every, away, (row) => FOR_HIM.has(threadGroupOf(row, listed.has(row.id), minute)));
   }, [base, left, given.threads, live, away, minute, every]);
   if (m !== base) setHeld({ key, m, left: given.threads });
   useLayoutEffect(() => { lastRead.current = { key, rows: given.threads }; });
@@ -330,7 +333,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     const press = box ? pressed.current.get(pressKey(threadId, box)) : undefined;
     if (box) pressed.current.delete(pressKey(threadId, box));
     // Judged on the rows the stay draws from (`live`: a held card's row the list no longer holds included), as his Acknowledge is.
-    const row = seen ? (drawStays(live, latest.current) ?? []).find((t) => t.id === threadId) : undefined;
+    const row = seen || (every && box) ? (drawStays(live, latest.current) ?? []).find((t) => t.id === threadId) : undefined;
     const now = live?.find((t) => t.id === threadId);
     // His focus stays in a text field after any send filed under a box, never on the Send a click focused:
     // a box with nothing to read too (his question still waiting, which the card's one field files under:
@@ -343,9 +346,15 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
       const last = patchLeaves(ackAnswersPatch([...before, seen]), now, live ?? undefined) === 'ack';
       boxSeen.current.set(threadId, [...before, seen]);
       setHeld((h) => ({ key: h.key, m: stayFollowed(h.m, row, seen.id, Date.now(), last, words ?? '') }));
+    } else if (every && box && row) {
+      // From a box with nothing to read (his own question still waiting): his press all the same, on a list that holds
+      // every press. The card greys whole "Followed up" where it stands, as from its own field (hold); with something
+      // else on it still his, the words are only told to the stay it has, which they must not end (hisActSince).
+      const owed = othersWait(latest.current, threadId, drawnAcks.current.get(threadId)) ?? unreadAnswerLeft(row);
+      setHeld((h) => ({ key: h.key, m: owed ? pressWordsOn(h.m, threadId, words ?? '') : stayChose(h.m, row, Date.now(), FOLLOWED_WORD, false, words ?? '') }));
     }
     given.heard(threadId, saved, words, box);
-  }, [given.heard, live]);
+  }, [given.heard, live, every]);
 
   // His choice on a decision (a choice, a reply in its field, an answer): the card greys in place saying
   // what he chose, drawn from the row as the list shows it now (stayChose). Its settle takes the write's
@@ -510,6 +519,9 @@ export function filedPress(t: OrgThread | undefined, boxes: readonly string[]): 
   const r = t?.ackUndo?.at(-1);
   return r && r.boxes.length === boxes.length && r.boxes.every((b) => boxes.includes(b)) ? { at: r.at, boxes: r.boxes } : undefined;
 }
+
+/** The groups whose cards need him (the server's `needs` and `read`, drawn under one heading). */
+const FOR_HIM: ReadonlySet<string> = new Set(['needs', 'read']);
 
 /** The Clear all a list offers: none with nothing greyed (built at module level: it keeps no render alive, useLeanCallback.ts). */
 const clearOf = (n: number, run: StayClear['run']): StayClear | null => (n > 0 ? { n, run } : null);

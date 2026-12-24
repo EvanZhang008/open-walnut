@@ -110,10 +110,38 @@ export function approvalRow(live: OrgThread | undefined, s: Stay | undefined): {
  */
 export const placeOnly = (s: Stay): boolean => !!s.place && !s.whole && !s.said && !s.pending && !s.boxes.size;
 
-/** The stay of `s` holding its card's place alone from `row` on, what his press still owes kept (`folded`, `snoozed`, `pressWords`). Pure. */
+/**
+ * The stay of `s` holding its card's place alone from `row` on, what his press still owes kept (`folded`, `snoozed`,
+ * the `word` of his last act for when it greys again: greyedAgain, and the `pressWords` that `row` does not hold yet:
+ * words it holds are that press no more, and kept they hid his next message from hisActSince). Pure.
+ */
 export function placeOf(row: OrgThread, s: Stay): Stay {
   // His press filed it off his view (`filed`): a drop of its row from the list is that press's (ownClose).
-  return { row, base: readBase(row), filed: s.filed, done: false, whole: false, boxes: NO_BOXES, kept: true, place: true, ...(s.folded ? { folded: true } : {}), ...(s.snoozed ? { snoozed: s.snoozed } : {}), ...(s.pressWords ? { pressWords: s.pressWords } : {}), ...(s.filed || s.ownClose ? { ownClose: true as const } : {}) };
+  return { row, base: readBase(row), filed: s.filed, done: false, whole: false, boxes: NO_BOXES, kept: true, place: true, ...(s.folded ? { folded: true } : {}), ...(s.snoozed ? { snoozed: s.snoozed } : {}), ...(s.word ? { word: s.word } : {}), ...wordsOwed(row, s), ...(s.filed || s.ownClose ? { ownClose: true as const } : {}) };
+}
+
+/** The `pressWords` of `s` that no message of `row` holds yet. Pure. */
+function wordsOwed(row: OrgThread, s: Stay): { pressWords?: readonly string[] } {
+  const filed = new Set(row.messages.map((x) => x.text.trim()));
+  const pressWords = (s.pressWords ?? []).filter((w) => !filed.has(w));
+  return pressWords.length ? { pressWords } : {};
+}
+
+/**
+ * A card his press holds that does not need him: greyed whole where it stands, drawn from `row` (so the words that
+ * came on it are readable), saying his latest act (`word`; none: "Acknowledged"). One stay from his first press to
+ * his Clear all: news and his own later acts change what it says, never where it is (the user, 2026-12-23: "what I
+ * clicked is clicked, grey it out"). Pure.
+ */
+export function greyedAgain(row: OrgThread, s: Stay, word: string | undefined = s.word): Stay {
+  return { row, base: readBase(row), filed: s.filed, done: false, whole: true, boxes: NO_BOXES, kept: true, ...(word ? { word } : {}), ...(s.folded ? { folded: true } : {}), ...(s.snoozed ? { snoozed: s.snoozed } : {}), ...wordsOwed(row, s), ...(s.ownClose ? { ownClose: true as const } : {}) };
+}
+
+/** His words sent from the card `id` while a stay holds it, with no grey of their own (something else on it still waits for him): they are that stay's press, no act that ends it. Pure. */
+export function pressWordsOn(m: AckStays, id: string, words?: string): AckStays {
+  const s = m.stays.get(id);
+  if (!s || words === undefined) return m;
+  return { ...m, stays: new Map(m.stays).set(id, { ...s, pressWords: [...(s.pressWords ?? []), words.trim()] }) };
 }
 
 /**

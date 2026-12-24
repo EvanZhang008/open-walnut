@@ -135,7 +135,7 @@ import { useThreadsHold } from './useThreadsHold';
 import { useLeaveMotion } from './useLeaveMotion';
 import { useAckStay, useCardOpen } from './useAckStay';
 import { newsShows } from './ack-stay';
-import { placedIds } from './ack-stay-draw';
+import { heldIds } from './ack-stay-draw';
 import { AtPressRoot, CardStayLabel, FoldStayHead, GoneStayLabel } from './stay-label';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { CARD_ROWS } from './leave-motion-names';
@@ -764,8 +764,8 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const drawnRows = useRef<OrgThread[] | null>(null);
   const all = useMemo(() => heldRows(state.threads, writing, drawnRows.current), [state.threads, writing]);
   useLayoutEffect(() => { drawnRows.current = all; }, [all]);
-  // The cards his press holds only for their place now (news ended their grey): kept where they were drawn (turn-groups.ts).
-  const placedKey = placedIds(greyed).join('\n');
+  // Every card a stay holds, greyed or live after news: kept in the group and at the place it was drawn in, whatever its row says (turn-groups.ts).
+  const placedKey = heldIds(greyed).join('\n');
   const placed = useMemo(() => new Set(placedKey ? placedKey.split('\n') : []), [placedKey]);
   const needsFirst = useExperimental('top_thread');
   // Bumped when a merged record's minute in Pending triage ends (below), so the lists are made again.
