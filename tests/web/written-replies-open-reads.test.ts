@@ -162,8 +162,8 @@ describe("the chat's raw read, at an open of the chat and at the next one", () =
     delete row.asides
     const from = net.fetched.length
     await rig.setColumnsNow([sid])
-    // The chat's own read has just brought the row as it is now; the raw read has not answered yet.
-    for (let ms = 0; ms < 100 && !rowText(sid, row.msgId).includes('Then water it twice.'); ms++) await act(async () => { await advance(1) })
+    // The chat's own read has brought the row as it is now; the raw read waits out its quarter second.
+    await act(async () => { await advance(100) })
     expect(rowText(sid, row.msgId), "the chat's own read landed").toContain('Then water it twice.')
     expect(asides(sid, 'note'), 'nothing drawn of what was read of the row before it changed').toBe(0)
     await rig.rest()

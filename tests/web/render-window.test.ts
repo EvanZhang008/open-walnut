@@ -297,31 +297,3 @@ describe('computeRenderWindow: growth keeps what it drew', () => {
     expect(w).toMatchObject({ start: 360, held: 360 });
   });
 });
-
-describe('computeRenderWindow: the end of the growth', () => {
-  /** The rows each step opens above the 40 drawn, a dozen a step, `owed` rows above them. */
-  const steps = (owed: number): number[] => {
-    const msgs = Array.from({ length: owed + 40 }, (_, i) => ({ msgId: `m${i}` }));
-    const out: number[] = [];
-    for (let start = owed; start > 0;) {
-      const w = computeRenderWindow(msgs, msgs.length, { start, anchor: { msgId: `m${start}`, offset: 0 } }, undefined,
-        { rows: 12, first: 40, mustShow: 0 });
-      expect(w.start, 'each step opens some').toBeLessThan(start);
-      out.push(start - w.start);
-      start = w.start;
-    }
-    return out;
-  };
-
-  it('less than half a step left goes along with the last one, half a step or more takes its own', () => {
-    expect(steps(40)).toEqual([12, 12, 16]);
-    expect(steps(41)).toEqual([12, 12, 17]);
-    expect(steps(42)).toEqual([12, 12, 12, 6]);
-    expect(steps(3)).toEqual([3]);
-  });
-
-  it('a pass that is no step opens nothing, however few are left', () => {
-    const msgs = Array.from({ length: 45 }, (_, i) => ({ msgId: `m${i}` }));
-    expect(computeRenderWindow(msgs, 45, { start: 5, anchor: { msgId: 'm5', offset: 0 } }, undefined, { rows: 0, first: 40, mustShow: 0 })).toMatchObject({ start: 5, held: 5 });
-  });
-});

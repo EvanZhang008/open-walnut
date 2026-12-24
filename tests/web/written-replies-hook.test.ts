@@ -39,12 +39,12 @@ let root: { render: (n: unknown) => void; unmount: () => void } | null = null
 let out: Replies | null = null
 /** Rows the chat shows still wait for their read (the hook's `unread`). */
 const unread = { current: false }
-function Harness({ sid, rows, from, landed }: { sid: string; rows: Row[]; from: string | null; landed: boolean }) {
-  out = useWrittenReplies(sid, rows, 'Claude Code', true, { sid, id: from, landed }, unread)
+function Harness({ sid, rows, from }: { sid: string; rows: Row[]; from: string | null }) {
+  out = useWrittenReplies(sid, rows, 'Claude Code', true, { sid, id: from }, unread)
   return null
 }
-async function draw(sid: string, rows: Row[], from: string | null = null, landed = false) {
-  await act(async () => { root!.render(createElement(Harness, { sid, rows, from, landed })) })
+async function draw(sid: string, rows: Row[], from: string | null = null) {
+  await act(async () => { root!.render(createElement(Harness, { sid, rows, from })) })
 }
 /** The clock moves in steps, each its own act: React runs the effects a timer's state change asks for between them. */
 async function advance(ms: number) {
@@ -100,41 +100,6 @@ describe('the chat\'s raw read, as the hook runs it', () => {
     await advance(250)
     expect(unread.current).toBe(false)
     expect(out!.byId.get('msg_39')).toBe('Bed 39 is weeded.')
-  })
-
-  it('once the full read has landed the first read goes at once, one waiting out its burst too; later rows wait out theirs', async () => {
-    const rows = chat(0, 41)
-    const first = rows.slice(0, 80)
-    let written = first
-    tailRead.mockImplementation(async (_sid: string, o: { tail: number }) => ({ messages: served(written.slice(-o.tail)) }))
-    await draw('s-garden', first)
-    await advance(100)
-    expect(tailRead).not.toHaveBeenCalled()
-    await draw('s-garden', first, null, true)
-    await advance(1)
-    expect(tailRead).toHaveBeenCalledTimes(1)
-    await advance(1000)
-    expect(tailRead, 'and no second one for the wait it cut short').toHaveBeenCalledTimes(1)
-    // A turn's new rows: as before.
-    written = rows
-    await draw('s-garden', rows, null, true)
-    await advance(200)
-    expect(tailRead).toHaveBeenCalledTimes(1)
-    await advance(100)
-    expect(tailRead).toHaveBeenCalledTimes(2)
-  })
-
-  it('the full read landing does not shorten the pause before a failed read is asked again', async () => {
-    const rows = chat(0, 40)
-    tailRead.mockRejectedValue(new Error('no answer'))
-    await draw('s-garden', rows)
-    await advance(300)
-    expect(tailRead).toHaveBeenCalledTimes(1)
-    await draw('s-garden', rows, null, true)
-    await advance(2500)
-    expect(tailRead).toHaveBeenCalledTimes(1)
-    await advance(1000)
-    expect(tailRead).toHaveBeenCalledTimes(2)
   })
 
   it('no window drawn yet: nothing is read', async () => {

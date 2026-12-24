@@ -150,13 +150,6 @@ export interface RenderWindowState {
   drawn?: { rows: number; tailId?: string };
 }
 
-/** Where a growth step of `rows` from `from` ends, `to` at the furthest: less than half a step left
- *  above goes along, since a step of its own costs one more frame of the page. */
-function stepStart(from: number, to: number, rows: number): number {
-  const end = from - rows;
-  return rows > 0 && end - to < rows / 2 ? to : end;
-}
-
 /** How far past the window start we look for a row with a msgId to anchor to.
  *  Small: rows without ids are the exception (synthesized/system rows). */
 const ANCHOR_SCAN = 20;
@@ -199,7 +192,7 @@ export function computeRenderWindow(
   const slid = prev.drawn?.tailId !== undefined && indexOfMsgId(messages, prev.drawn.tailId) >= 0;
   const lowest = ratchet === null
     ? messages.length - Math.max(growth?.first ?? 0, slid ? prev.drawn!.rows : 0)
-    : growth ? stepStart(ratchet, wanted, growth.rows) : ratchet;
+    : ratchet - (growth?.rows ?? 0);
   let start = growth ? Math.max(wanted, Math.min(lowest, messages.length - growth.mustShow)) : wanted;
   let held = start - wanted;
   // Where the previous pass ended, in these rows (the tail when it ran to the tail or its row is gone).
