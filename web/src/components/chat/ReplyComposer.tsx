@@ -15,6 +15,7 @@ import type { ImageAttachment } from '@/api/chat';
 import { ChatInput } from './ChatInput';
 import { useSlashCommands } from '@/hooks/useSlashCommands';
 import { STAY_LIVE } from '@/utils/stay-live';
+import { canTakeCaret } from '@/utils/composer-caret-keep';
 
 export interface ReplyComposerProps {
   placeholder: string;
@@ -114,11 +115,30 @@ export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId
     return ok;
   };
   const focused = () => { if (!used) setUsed(true); };
+  // His press on the Send key never takes the focus out of the field he writes in: he is in the middle of
+  // writing here, and what he types next goes into this same field. The send empties the field, which
+  // disables the key, and a disabled key that holds the focus drops it to the page: for 32 to 932 ms in
+  // Chromium until the list put it back, for 1.6 s and more in Linux WebKit, and the keys typed meanwhile
+  // were lost (2026-12-24). Safari gives a clicked key no focus and blurs the field instead; the same answer keeps
+  // it. So the pointer going down on the key moves no focus at all, and nothing has to be put back later.
+  const onSendKey = (target: EventTarget | null) => target instanceof Element && !!target.closest(`[data-testid="${sendTestId}"]`);
+  const keepField = (e: { target: EventTarget | null; preventDefault: () => void }) => { if (onSendKey(e.target)) e.preventDefault(); };
+  // A send that starts with the focus on the key itself (Enter or Space on it, an engine that focused it
+  // all the same) or on nothing (the field blurred by the press): into the field, before the send starts.
+  // A focus he put anywhere else stays his.
+  const intoField = () => {
+    const el = box.current;
+    const active = document.activeElement;
+    if (!el || (active && active !== document.body && !onSendKey(active))) return;
+    const field = el.querySelector<HTMLTextAreaElement>('textarea');
+    if (field && canTakeCaret(field)) field.focus({ preventScroll: true });
+  };
   return (
     <div ref={box} className="org-answer-words reply-composer" data-testid="reply-composer" {...(stayLive ? STAY_LIVE : {})} style={styled ? { minHeight: styled } : undefined}
       onKeyDownCapture={(e) => { if (e.key === 'Enter') { answerField.sends(); pin(); } }}
       onInputCapture={answerField.typed}
-      onClickCapture={(e) => { if (e.target instanceof Element && e.target.closest(`[data-testid="${sendTestId}"]`)) pin(); }}
+      onMouseDownCapture={keepField}
+      onClickCapture={(e) => { if (onSendKey(e.target)) { intoField(); pin(); } }}
       onPointerDownCapture={() => { answerField.sends(); notePress(); }} onFocusCapture={focused}>
       <ChatInput
         light

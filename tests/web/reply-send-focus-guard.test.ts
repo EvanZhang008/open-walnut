@@ -35,3 +35,24 @@ describe('a send that leaves the focus on a key takes his next words back', () =
     expect(found).toEqual(Object.fromEntries(Object.entries(FILES).map(([f, { focuses, parks }]) => [f, { focuses, parks }])))
   })
 })
+
+/**
+ * A clicked Send never takes the focus out of the field he writes in (2026-12-24: the send disabled the
+ * key that held the focus, which fell to the page: 32 to 932 ms in Chromium, for good in Linux WebKit,
+ * and the keys he typed on were lost). The one composer of every card's field holds the rule, so a
+ * card's field drawn any other way would be without it. In a browser: thread-send-click-focus.spec.ts.
+ */
+describe('a clicked Send leaves the focus in the field he writes in', () => {
+  const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '')
+  it('the composer of a card moves no focus as the pointer goes down on its Send, and starts a send from its field', () => {
+    const s = strip(fs.readFileSync(path.join(ROOT, 'chat/ReplyComposer.tsx'), 'utf8'))
+    expect(s).toMatch(/const keepField = [^\n]*onSendKey\(e\.target\)\) e\.preventDefault\(\)/)
+    expect(s).toMatch(/onMouseDownCapture=\{keepField\}/)
+    expect(s).toMatch(/onClickCapture=\{[^\n]*intoField\(\); pin\(\)/)
+  })
+  it('every field of a card, a letter or a decision is that composer, never the chat input drawn bare', () => {
+    const bare = ['org', 'inbox', 'actions'].flatMap((d) => sources(path.join(ROOT, d)))
+      .filter((f) => /<ChatInput\b/.test(strip(fs.readFileSync(f, 'utf8')))).map((f) => path.relative(ROOT, f))
+    expect(bare).toEqual([])
+  })
+})

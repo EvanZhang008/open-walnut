@@ -412,8 +412,11 @@ export function focusAfterWords(threadId: string, press?: BoxPress | null): void
     const target = fieldAfterWords(live, keyOf, before, typedKey, joined);
     if (target) {
       if (active !== target) target.focus({ preventScroll: true });
-      mine = target;
-      mineDrawn = isLocalWords({ id: keyOf(target) });
+      // Placed only once the field holds the focus. A field that could not take it at this moment (drawn
+      // anew, under a cover that goes) is tried again at the next frame: read as placed, the focus found
+      // elsewhere at the next pass was taken for his own move, and this stopped for good.
+      if (document.activeElement === target) { mine = target; mineDrawn = isLocalWords({ id: keyOf(target) }); }
+      else if (!frame) frame = requestAnimationFrame(place);
     // No field takes it: off a key a second Enter would press, never off the card's head, the list's home for it.
     } else if (active instanceof HTMLElement && active !== document.body && card?.contains(active) && !ownHead(active)) active.blur();
   };
