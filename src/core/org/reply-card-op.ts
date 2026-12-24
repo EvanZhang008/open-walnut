@@ -60,13 +60,15 @@ export function saysWhatStands(t: Pick<OrgThread, 'state'> & Described, state: s
  * (`reply_sid`) after the bound. A session calls ops only while its turn runs, so a known bound is
  * exact. No bound known (a session's first turn, or a restart with no report of its own): the op
  * stands, since then the line could only lose the op's summary, while a line that yields is told
- * (refusal.yielded) and loses nothing. But not over words of his that came after it: the first
- * decision a session opened by op, then his question, and the reply that answered it and asked again
- * lost its decision (2026-12-23, a card with an answer and no buttons). No `op` at all (a caller that reads no turn): false. Pure.
+ * (refusal.yielded) and loses nothing. Never over words of his that came after it, whatever the
+ * bound: the line answers those. A card opened by op after the last turn's end (a session goes on
+ * between its turns), then his question, and the reply that answered it and asked again lost its
+ * decision (2026-12-23, an answer with no buttons). A line that has not read them is held where it
+ * is written (movedSince, reply-queued.ts). No `op` at all (a caller that reads no turn): false. Pure.
  */
 export function opWroteThisTurn(t: Pick<OrgThread, 'id' | 'reply' | 'replyAt' | 'lineReplyAt' | 'reply_sid'> & Partial<Pick<OrgThread, 'messages'>>, op?: TurnBound): boolean {
   if (!op || !t.reply || !t.replyAt || t.reply_sid !== op.sid || t.lineReplyAt === t.replyAt || lineWrote.has(`${t.id}@${t.replyAt}`)) return false;
-  if (op.since) return t.replyAt > op.since;
+  if (op.since && t.replyAt <= op.since) return false;
   // His own words on it since (never an agent's): the line answers those, so the op's older words do not stand over it.
   return !t.messages?.some((m) => (!m.delivery?.by || m.delivery.by === 'human') && m.at > t.replyAt!);
 }
