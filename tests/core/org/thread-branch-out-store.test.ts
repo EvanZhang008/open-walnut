@@ -22,7 +22,7 @@ import { setThreadsLayers } from '../../../src/core/org/thread-layers-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { answerMark, requestsOf } from '../../../src/core/org/thread-requests.js'
 import { prepareThreadCapture, threadHintText } from '../../../src/core/org/thread-capture.js'
-import { BRANCH_NEEDS_LAYERS, NESTED_STAYS } from '../../../src/core/org/thread-branch-out.js'
+import { BRANCH_NEEDS_LAYERS } from '../../../src/core/org/thread-branch-out.js'
 import { requestWords, wordsMark } from '../../../src/core/org/thread-readable.js'
 import { BRANCH_OUT, boxOfWire } from '../../../src/core/org/box-ref.js'
 import { ThreadError } from '../../../src/core/org/threads-model.js'
@@ -179,12 +179,10 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect((await read(SOURCE))!.messages.find((m) => m.key === 'qm-branch-send-2')?.text).toBe('And for the shrub roses?')
   })
 
-  it('nothing branches out of a sub-thread (one level is stored): 409, and nothing is written', async () => {
+  it('a request branches out of a sub-thread too: it hangs under that one, which stays under its own parent', async () => {
     const out = await store.splitThread(NODE, SOURCE, 'tm-a1b2c302', 'human', { request: true })
-    const before = (await read(out.thread.id))!.messages.length
-    const err = await store.splitThread(NODE, out.thread.id, 'tm-a1b2c303', 'human', { request: true }).catch((e: unknown) => e)
-    expect(err).toBeInstanceOf(ThreadError)
-    expect((err as ThreadError).message).toBe(NESTED_STAYS)
-    expect((await read(out.thread.id))!.messages).toHaveLength(before)
+    const next = await store.splitThread(NODE, out.thread.id, 'tm-a1b2c303', 'human', { request: true })
+    expect((await read(next.thread.id))!.branchOf?.id).toBe(out.thread.id)
+    expect((await read(out.thread.id))!.branchOf?.id).toBe(SOURCE)
   })
 })

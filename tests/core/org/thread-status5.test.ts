@@ -257,10 +257,11 @@ describe('beyond the table', () => {
     expect(status5Of(t, NOW)).toMatchObject({ thread: 'read', messages: { 'tm-bbbbbb000001': 'acknowledged' } })
   })
 
-  it('children (stage 4\'s seam) count by urgency like messages', () => {
+  it('children (what is below it: statusTree) count by urgency like messages, over a closed thread\'s own Done too', () => {
     const t = thread([his([])], { state: 'working' })
     expect(threadStatus(t, NOW, ['decide'])).toBe('decide')
     expect(threadStatus(t, NOW, ['done', 'wait'])).toBe('wip')
-    expect(threadStatus({ ...t, closed: { how: 'acked', at: at(8), by: 'agent' } } as OrgThread, NOW, ['wait'])).toBe('wait')
+    const closed = { ...t, closed: { how: 'acked', at: at(8), by: 'agent' } } as OrgThread
+    expect(([[], ['done'], ['wait'], ['decide', 'done']] as const).map((below) => threadStatus(closed, NOW, below))).toEqual(['done', 'done', 'wait', 'decide'])
   })
 })

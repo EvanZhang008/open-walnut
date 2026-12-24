@@ -78,11 +78,18 @@ async function removeTask(request: APIRequestContext, id: string): Promise<void>
 }
 
 
-interface Stored { id: string; closed?: unknown; ackedAt?: string; branchOf?: { id: string; name?: string; by: string } }
+interface Stored { id: string; title?: string; closed?: unknown; ackedAt?: string; branchOf?: { id: string; name?: string; by: string } }
 /** He acknowledged it: closed, or (ack_means_known, one of his switches) Acknowledged while its work is open. */
 const acked = (t: Stored | undefined) => !!t?.closed || !!t?.ackedAt
 async function stored(request: APIRequestContext, lead: string): Promise<Stored[]> {
   return ((await (await request.get(`/api/v1/tasks/${lead}/threads?closed=all`)).json()) as { threads: Stored[] }).threads
+}
+/** Whether `id` hangs under the parent named NAMED, beside VAN: by the id both hold, as the first write there makes a named parent a thread with an id of its own. */
+async function underNamed(request: APIRequestContext, lead: string, id: string): Promise<boolean> {
+  const all = await stored(request, lead)
+  const up = (x: string) => all.find((t) => t.id === x)?.branchOf
+  const parent = up(VAN)?.id
+  return !!parent && up(id)?.id === parent && (parent === NAMED || all.find((t) => t.id === parent)?.title === 'Office move')
 }
 
 
@@ -310,7 +317,7 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
   await expect(lineOf(page, PLAIN)).toHaveCount(0)
   await menuPick(page, PLAIN, 'Office move')
   await expect(lineOf(page, PLAIN)).toHaveText(`${PARENT_LABEL}: Office move`)
-  await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf?.id, { timeout: 15_000 }).toBe(NAMED)
+  await expect.poll(() => underNamed(request, lead, PLAIN), { timeout: 15_000 }).toBe(true)
   expect(await cardsIn(page, 'needs')).toContain(PLAIN)
   await expect(page.getByText('Moved under')).toHaveCount(0)
   // mod+z takes the move back (its undo is on the stack with no toast): the line goes, nothing is stored under it.
@@ -319,7 +326,7 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
   await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf, { timeout: 15_000 }).toBeUndefined()
   await menuPick(page, PLAIN, 'Office move')
   await expect(lineOf(page, PLAIN)).toHaveText(`${PARENT_LABEL}: Office move`)
-  await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf?.id, { timeout: 15_000 }).toBe(NAMED)
+  await expect.poll(() => underNamed(request, lead, PLAIN), { timeout: 15_000 }).toBe(true)
   await menuPick(page, PLAIN, 'Ungroup')
   await expect(lineOf(page, PLAIN)).toHaveCount(0)
   await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf, { timeout: 15_000 }).toBeUndefined()
@@ -327,7 +334,7 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
   // mod+z takes the Ungroup back: the line returns under its named parent, and the card did not move.
   await page.keyboard.press('ControlOrMeta+z')
   await expect(lineOf(page, PLAIN)).toHaveText(`${PARENT_LABEL}: Office move`)
-  await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf?.id, { timeout: 15_000 }).toBe(NAMED)
+  await expect.poll(() => underNamed(request, lead, PLAIN), { timeout: 15_000 }).toBe(true)
   expect(await cardsIn(page, 'needs')).toContain(PLAIN)
   await menuPick(page, PLAIN, 'Ungroup')
   await expect(lineOf(page, PLAIN)).toHaveCount(0)
@@ -343,7 +350,7 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
   await flags.set({ threads_layers: false })
   await expect(page.getByTestId('org-thread-parent-line')).toHaveCount(0, { timeout: 20_000 })
   await expect(page.getByTestId('org-thread-layer-menu-btn')).toHaveCount(0)
-  expect((await stored(request, lead)).find((t) => t.id === DESKS)?.branchOf?.id).toBe(NAMED)
+  expect(await underNamed(request, lead, DESKS)).toBe(true)
   await flags.set({ threads_layers: true })
   await expect(lineOf(page, VAN)).toHaveText(`${PARENT_LABEL}: Office move`)
   expect(errors).toEqual([])
@@ -480,7 +487,7 @@ test('with the close motion on, Move under and Ungroup change a line and play no
   await leaving.act('Move under')
   await menuPick(page, PLAIN, 'Office move')
   await expect(lineOf(page, PLAIN)).toHaveText(`${PARENT_LABEL}: Office move`)
-  await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf?.id, { timeout: 15_000 }).toBe(NAMED)
+  await expect.poll(() => underNamed(request, lead, PLAIN), { timeout: 15_000 }).toBe(true)
   await page.waitForTimeout(800)
   await rested()
   await leaving.act('Ungroup')

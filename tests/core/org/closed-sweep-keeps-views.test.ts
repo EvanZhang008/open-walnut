@@ -130,6 +130,23 @@ describe.each([['the JSON files', false, 'json'], ['the database', true, 'db']] 
     expect(leadAfter).toBe(lead)
   })
 
+  it('a closed thread past its week with a thread still under it is never deleted, marked or not, the switch off', async () => {
+    const node = `vp-orchard-${tag}`
+    const id = (n: number) => `th-00000000${onDb ? 'd' : 'a'}00${n}`
+    const under = (parent: string) => ({ branchOf: { id: parent, by: 'human', at: ago(9), via: 'moved' as const } })
+    // Stored as an older release leaves it: no mark on the parent; a closed one between it and the open one.
+    await seed(node, [card(id(1), closedFor(8)), card(id(2), { ...closedFor(8), ...under(id(1)) }), card(id(3), under(id(2))), card(id(4), closedFor(8))])
+    expect(await store.sweepClosedThreads()).toBe(1)
+    const ids = async () => (await store.readThreads(node)).threads.map((t) => t.id).sort()
+    const kept = [id(1), id(2), id(3)]
+    expect(await ids()).toEqual(kept)
+    // Any write after it, and the next sweep, keep them with their messages.
+    await store.patchThread(node, id(3), { title: 'Bed three' }, 'human')
+    expect(await store.sweepClosedThreads()).toBe(0)
+    expect(await ids()).toEqual(kept)
+    expect((await store.readThreads(node)).threads.every((t) => t.messages.length === 1)).toBe(true)
+  })
+
   it('a card folded under a decision comes back at the sweep once the switch is off, though nobody writes its node', async () => {
     setDecisionOneCard(true)
     setJoinLater(true)

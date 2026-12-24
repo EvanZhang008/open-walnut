@@ -118,6 +118,8 @@ const WRITERS: Record<string, string[]> = {
   'src/core/org/thread-decision-fold.ts': ['state:answered', 'state:pending'],
   'src/core/org/thread-ended.ts': ['closed.by:agent'],
   'src/core/org/thread-explicit-open.ts': ['state:working'],
+  // A new thread that only groups others, made closed: no card that waited on him, no exit.
+  'src/core/org/thread-layers.ts': [],
   'src/core/org/thread-merge-way.ts': ['state:working', 'askOwner'],
   'src/core/org/thread-merged-record.ts': ['closed.merged'],
   'src/core/org/thread-one-matter-check.ts': ['state:answered'],

@@ -161,8 +161,8 @@ describe('the planner turns the model\'s answer into writes', () => {
     expect(plans).toEqual([{ name: GARDEN_FIX, threads: [a.id, b.id, c.id], why: 'one repair job' }])
     const out = applyAutoPlans(f, plans, AT)
     const parent = out.placed[0]!.parent
-    expect(parent).toMatch(/^tp-/)
-    for (const t of out.file.threads) expect(t.branchOf).toMatchObject({ id: parent, name: GARDEN_FIX, by: 'agent', via: 'walnut' })
+    expect(parent).toMatch(/^th-/)
+    for (const t of out.file.threads.filter((x) => x.id !== parent)) expect(t.branchOf).toMatchObject({ id: parent, name: GARDEN_FIX, by: 'agent', via: 'walnut' })
     // A new thread of that matter: under the named parent, not under its sibling.
     const d = thread('Gate hinge squeaks again')
     expect(planGroups({ threads: [...out.file.threads, d] }, [{ threads: [1, 2], root: 2, name: null, why: '' }], [a.id, d.id])).toEqual([{ under: parent, threads: [d.id], why: '' }])

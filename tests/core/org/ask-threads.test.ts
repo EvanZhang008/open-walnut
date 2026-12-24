@@ -167,6 +167,7 @@ const CLOSERS: Array<{ file: string; what: string; closed: ThreadClosed; his: bo
   { file: 'thread-complete-close.ts', what: 'its task completed a day ago, the answered thread quiet a day', closed: { how: 'acked', at: T(3), by: 'agent', settled: 'complete', why: 'Its task was completed.' }, his: false },
   { file: 'close.action.ts', what: 'the Organize key, whoever ran it: a close by rule (every reply seen, nothing waiting on anyone), never his Acknowledge', closed: { how: 'acked', at: T(3), by: 'agent', settled: 'organize', why: 'Every reply seen; nothing waits on anyone', pressedBy: 'human' }, his: false },
   { file: 'thread-ended.ts', what: 'its task ended or was replaced', closed: { how: 'dropped', at: T(3), by: 'agent' }, his: false },
+  { file: 'thread-layers.ts', what: 'a parent that only groups, closed as it is made', closed: { how: 'acked', at: T(3), by: 'agent' }, his: false },
   { file: 'thread-merged-record.ts', what: 'merged into another thread', closed: { how: 'dropped', at: T(3), by: 'agent', told: true }, his: false },
   { file: 'thread-supersede.ts', what: 'stepped aside for a newer card', closed: { how: 'dropped', at: T(3), by: 'agent', told: true }, his: false },
   { file: 'ask-threads.ts', what: 'an ask thread with nothing left open', closed: { how: 'dropped', at: T(3), by: 'agent', told: true }, his: false },

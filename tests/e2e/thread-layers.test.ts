@@ -6,8 +6,8 @@
  *   1. off, no parent is written (a move, a named parent, a new thread under one: 409, nothing
  *      written), and a parent stored while on is kept and nothing reads it: the list carries no `parent`;
  *   2. on, the user moves a thread under another (PATCH branch_of): recorded `by: human`, `via: moved`,
- *      and the list carries `parent` { id, title, named } on each branch; a branch of a branch hangs
- *      under the same parent; a cycle is refused 409; take out ("") and an exact Undo;
+ *      and the list carries `parent` { id, title, named }, the top of its chain, on each branch; a
+ *      branch of a branch hangs under it (any depth: thread-layers-depth.test.ts); a cycle is refused 409; take out ("") and an exact Undo;
  *   3. the lead's session names the thread a new one branched from (thread_create's branch_of) and
  *      names a parent over two siblings (thread_parent), renames it: `by: task:<lead>`, `via: said`;
  *   4. a split puts the new thread under its source; a merge hands the merged thread's branches to
@@ -104,12 +104,13 @@ describe('Threads under a parent', () => {
     expect(shown.branchOf?.id).toBe(beds.id)
   })
 
-  it('on: the list carries each branch\'s parent; one level only; no cycle; take out and an exact Undo', async () => {
+  it('on: the list carries each branch\'s root as its parent; a branch of a branch; no cycle; take out and an exact Undo', async () => {
     await setLayers(true)
     expect((await byId(soil.id)).parent).toEqual({ id: beds.id, title: beds.title, named: false })
     edging = await ask('Edging for the beds: wood or steel')
-    // Under the branch: stored under its root (rule 1).
-    expect((await patch(edging.id, { branch_of: soil.id })).json.thread.branchOf.id).toBe(beds.id)
+    // Under the branch: stored under it, and served with the top of its chain as `parent` (older clients draw one level).
+    expect((await patch(edging.id, { branch_of: soil.id })).json.thread.branchOf.id).toBe(soil.id)
+    expect((await byId(edging.id)).parent?.id).toBe(beds.id)
     // The parent under its own branch: refused, nothing written.
     const cycle = await patch(beds.id, { branch_of: soil.id })
     expect(cycle.status).toBe(409)
@@ -134,26 +135,31 @@ describe('Threads under a parent', () => {
     expect((await patch(opened.json.thread.id, { branch_of: '' })).status).toBe(200)
     const undone = await patch(opened.json.thread.id, { branch_of: beds.id, branch_was: { by: said.by, at: said.at, via: said.via } })
     expect(undone.json.thread.branchOf).toMatchObject({ id: beds.id, by: `task:${leadId}`, at: said.at, via: 'said' })
-    // Under a closed thread, named or through one of its branches: refused in the open's own write, no card left behind.
+    // Under a closed thread: refused in the open's own write, no card left behind. Under an open one below it: taken.
     const shed = await ask('Paint the shed')
     const shedDoor = await ask('Shed door colour')
     expect((await patch(shedDoor.id, { branch_of: shed.id })).status).toBe(200)
     expect((await patch(shed.id, { close: 'acked' })).status).toBe(200)
+    // Moved out from under the closed one, then his Undo: it is back there, closed parent or not; a move there is still refused.
+    const door = (await list()).threads.find((t: { id: string }) => t.id === shedDoor.id).branchOf
+    expect((await patch(shedDoor.id, { branch_of: '' })).status).toBe(200)
+    expect((await patch(shedDoor.id, { branch_of: shed.id })).status).toBe(409)
+    expect((await patch(shedDoor.id, { branch_of: shed.id, branch_was: { by: door.by, at: door.at, via: door.via } })).json.thread.branchOf).toEqual(door)
     const before = (await list()).threads.length
-    for (const target of [shed.id, shedDoor.id]) {
-      const r = await api('POST', `${threadsPath()}/open`, { title: 'Shed hinges', text: 'The shed hinges are in.', reply: 'The shed hinges are in.', from: 'node', state: 'answered', branch_of: target }, LEAD_SID)
-      expect(r.status, target).toBe(409)
-      expect(JSON.stringify(r.json)).toMatch(/closed/)
-    }
+    const hinges = (target: string) => api('POST', `${threadsPath()}/open`, { title: 'Shed hinges', text: 'The shed hinges are in.', reply: 'The shed hinges are in.', from: 'node', state: 'answered', branch_of: target }, LEAD_SID)
+    const r = await hinges(shed.id)
+    expect(r.status).toBe(409)
+    expect(JSON.stringify(r.json)).toMatch(/closed/)
     expect((await list()).threads.length).toBe(before)
+    expect((await hinges(shedDoor.id)).json.thread.branchOf.id).toBe(shedDoor.id)
     // A parent named over two siblings of one matter.
     const seeds = await ask('Order the tomato seeds')
     const bulbs = await ask('Order the tulip bulbs')
     const named = await api('POST', `/api/v1/tasks/${leadId}/thread-parents`, { name: 'Spring orders', threads: [seeds.id, bulbs.id] }, LEAD_SID)
     expect(named.status).toBe(201)
     const pid = named.json.parent.id as string
-    expect(pid).toMatch(/^tp-/)
-    expect((await byId(seeds.id)).parent).toEqual({ id: pid, title: 'Spring orders', named: true })
+    expect(pid).toMatch(/^th-/)
+    expect((await byId(seeds.id)).parent).toEqual({ id: pid, title: 'Spring orders', named: false })
     const renamed = await api('PATCH', `/api/v1/tasks/${leadId}/thread-parents/${pid}`, { name: 'Orders for spring' })
     expect(renamed.status).toBe(200)
     expect((await byId(bulbs.id)).parent?.title).toBe('Orders for spring')

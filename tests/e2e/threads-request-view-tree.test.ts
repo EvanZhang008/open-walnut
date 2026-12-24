@@ -111,11 +111,15 @@ describe('sub-threads on a real server', () => {
     // The Tree draws the sub-thread under its parent, one indent in.
     const tree = inFamilies({ open: list }, ['open'], parentsHere(list, true))
     expect(tree.lists.open.map((t) => t.id)).toEqual([SOURCE, subId])
-    expect([...tree.child].map((t) => t.id)).toEqual([subId])
-    // One level is stored: the sub-thread's later request does not branch out (409), and nothing moves.
-    const nested = await api('POST', `/api/v1/tasks/${node}/threads/${subId}/split`, { message: 'tm-b0b1b203', request: true, keep_open: true })
-    expect(nested.status).toBe(409)
-    expect(JSON.stringify(nested.json)).toContain('sub-thread already')
-    expect(entriesOf((await threads()).find((t) => t.id === subId)!).map((e) => e.r.no)).toEqual([57, 58])
+    expect([...tree.child].map(([t, level]) => [t.id, level])).toEqual([[subId, 1]])
+    // The sub-thread's later request branches out in turn, one level further down.
+    const nested = await api<{ thread: WebThread }>('POST', `/api/v1/tasks/${node}/threads/${subId}/split`, { message: 'tm-b0b1b203', request: true, keep_open: true })
+    expect(nested.status, JSON.stringify(nested.json)).toBe(201)
+    const all = await threads()
+    expect(entriesOf(all.find((t) => t.id === subId)!).map((e) => e.r.no)).toEqual([57])
+    expect(entriesOf(all.find((t) => t.id === nested.json.thread.id)!).map((e) => e.r.no)).toEqual([58])
+    expect(all.find((t) => t.id === nested.json.thread.id)!.branchOf?.id).toBe(subId)
+    const deeper = inFamilies({ open: all }, ['open'], parentsHere(all, true))
+    expect([...deeper.child].map(([t, level]) => [t.id, level]).sort()).toEqual([[subId, 1], [nested.json.thread.id, 2]].sort())
   })
 })

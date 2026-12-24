@@ -84,12 +84,13 @@ describe('where a branch may go', () => {
     expect(underRefusal(merged, rudder.id, hull.id, BY, at(11))).toBeNull()
   })
 
-  it('underAlready: a line given again names the matter its thread hangs in', () => {
+  it('underAlready: a line given again names a thread its thread hangs under already, right under it or deeper', () => {
     const hull = thread('Hull paint')
     const coats = thread('Coats on the keel', { branchOf: under(hull) })
     const primer = thread('Primer brand', { branchOf: under(hull) })
     expect(underAlready([hull, coats, primer], coats.id, hull.id)).toBe(true)
-    expect(underAlready([hull, coats, primer], coats.id, primer.id)).toBe(true)
+    expect(underAlready([hull, coats, { ...primer, branchOf: under(coats) }], primer.id, hull.id), 'deeper under it: never moved up').toBe(true)
+    expect(underAlready([hull, coats, primer], coats.id, primer.id), 'beside it: the line moves it').toBe(false)
     expect(underAlready([hull, coats, primer], hull.id, coats.id)).toBe(false)
   })
 })
@@ -231,6 +232,6 @@ describe('a parent merged into its own branch leaves no branch out of its layer'
     const byId = new Map(after.threads.map((t) => [t.id, t] as const))
     expect(byId.get(coats.id)!.branchOf).toBeUndefined()
     expect(byId.get(primer.id)!.branchOf).toMatchObject({ id: coats.id, by: BY, via: 'said' })
-    expect(branchesAfterMerge(after.threads, hull.id, coats.id)).toEqual(after.threads)
+    expect(branchesAfterMerge(after.threads, hull, coats.id)).toEqual(after.threads)
   })
 })

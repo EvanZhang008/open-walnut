@@ -45,7 +45,8 @@ const TERMS = 'th-00000000a102'
 // Two that need him on their own.
 const VENUE = 'th-00000000a200'
 const BUDGET = 'th-00000000a300'
-// A named parent (a name, no row): its first sub-thread has a result for him, the other waits.
+// A named parent, stored as an older release left it; the first write there makes it a thread that only groups, a row of its own
+// (beforeAll writes once). Its first sub-thread has a result for him, the other waits.
 const NAMED = 'tp-00000000c000'
 const VAN = 'th-00000000c001'
 const DESKS = 'th-00000000c002'
@@ -199,12 +200,19 @@ const HIS = { every_experiment: true, threads_close_settled: true, threads_done_
   threads_ack_stays: true, threads_close_motion: true, threads_feed_stable: true, threads_fold_by_state: true, threads_sweep: true }
 const PROJECTS = { light: `Tree relatives ${STAMP}`, dark: `Tree relatives dark ${STAMP}`, phone: `Tree relatives phone ${STAMP}` }
 
+/** The named parent of each project, a thread once written. */
+const office = new Map<string, string>()
 let release: RestoreServerFlags | undefined
 test.beforeAll(async ({ request }) => {
   if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
   const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
-  release = await holdServerFlags(request, walnutHome, { threads_pop_up: true, threads_conversation_status: true })
-  for (const project of Object.values(PROJECTS)) await seedLead(request, project)
+  release = await holdServerFlags(request, walnutHome, { threads_pop_up: true, threads_conversation_status: true, threads_layers: true })
+  for (const project of Object.values(PROJECTS)) {
+    const threads = `/api/v1/tasks/${await seedLead(request, project)}/threads`
+    for (const title of ['Measure the desks twice', 'Measure the desks']) expect((await request.patch(`${threads}/${DESKS}`, { data: { title } })).ok()).toBe(true)
+    const { threads: now } = (await (await request.get(`${threads}?closed=all`)).json()) as { threads: Array<{ id: string; title: string }> }
+    office.set(project, now.find((t) => t.title === 'Office move')!.id)
+  }
 })
 
 test.afterAll(async ({ request }) => {
@@ -252,7 +260,7 @@ async function listSaysNone(page: Page): Promise<void> {
 }
 
 /** Each head's two numbers are the rows under it: its own, the List's, and the relatives a family brought there. */
-function numbersAddUp(list: DrawnGroup[], tree: DrawnGroup[]): void {
+function numbersAddUp(list: DrawnGroup[], tree: DrawnGroup[], project: string): void {
   const listGroup = new Map(list.flatMap((g) => g.rows.map((r) => [r.id, g.group] as const)))
   expect(tree.map((g) => g.group), 'the Tree draws groups of the List').toEqual(expect.arrayContaining(['needs', 'working']))
   for (const g of tree) {
@@ -263,7 +271,7 @@ function numbersAddUp(list: DrawnGroup[], tree: DrawnGroup[]): void {
   const of = (groups: DrawnGroup[], g: string) => groups.find((x) => x.group === g)
   // Needs you says the List's number: the family members that need nothing are not in it.
   expect(of(tree, 'needs')?.count, 'Needs you says what the List says').toBe(of(list, 'needs')?.count)
-  expect(of(tree, 'needs')!.rows.filter((r) => listGroup.get(r.id) !== 'needs').map((r) => r.id).sort(), 'the relatives under Needs you').toEqual(RELATIVES.needs)
+  expect(of(tree, 'needs')!.rows.filter((r) => listGroup.get(r.id) !== 'needs').map((r) => r.id).sort(), 'the relatives under Needs you').toEqual([...RELATIVES.needs, office.get(project)!].sort())
   expect(of(tree, 'working')!.rows.filter((r) => listGroup.get(r.id) !== 'working').map((r) => r.id), 'the relative under Working').toEqual(RELATIVES.working)
 }
 
@@ -289,7 +297,7 @@ test.describe('at 1440 wide', () => {
     const errors = await openList(page, PROJECTS.light, 'light')
     await listSaysNone(page)
     const { list, tree } = await toTree(page)
-    numbersAddUp(list, tree)
+    numbersAddUp(list, tree, PROJECTS.light)
     rowsAsEver(list, tree, 'light')
     await toTop(page)
     await still(page, 'tree-1440-light')
@@ -326,7 +334,7 @@ test.describe('at 1440 wide', () => {
     })
     expect((ground.match(/\d+/g) ?? []).slice(0, 3).map(Number).reduce((a, b) => a + b, 0), `the page's ground ${ground} is dark`).toBeLessThan(120)
     const { list, tree } = await toTree(page)
-    numbersAddUp(list, tree)
+    numbersAddUp(list, tree, PROJECTS.dark)
     rowsAsEver(list, tree, 'dark')
     await toTop(page)
     await still(page, 'tree-1440-dark')
@@ -340,7 +348,7 @@ test.describe('at 390 wide (a phone)', () => {
   test('the head keeps its two numbers on its line, inside the pane, and nothing scrolls sideways', async ({ page }) => {
     const errors = await openList(page, PROJECTS.phone, 'light')
     const { list, tree } = await toTree(page)
-    numbersAddUp(list, tree)
+    numbersAddUp(list, tree, PROJECTS.phone)
     rowsAsEver(list, tree, 'light at 390')
     const pane = (await page.locator(LIST).boundingBox())!
     for (const g of tree.filter((x) => x.related)) {

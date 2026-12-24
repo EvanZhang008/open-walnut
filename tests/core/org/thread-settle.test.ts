@@ -78,6 +78,26 @@ describe('a thread with nothing left for him closes', () => {
     expect(stays(hung({}))).toBe('running')
     expect(stays(hung({ closed: { how: 'acked', at: at(12), by: 'human' } }))).toBe('closes')
     expect(stays(hung({ mergedInto: { id: 'th-cccc03', title: 'Fence', at: at(12), by: 'human' } }))).toBe('closes')
+    // A closed sub-card with an open one under it: that work is below the matter card all the same.
+    const closed = hung({ closed: { how: 'acked', at: at(12), by: 'human' } })
+    const low = { ...closed.file.threads.find((t) => t.id === f.next)!, id: 'th-cccc04', title: 'Gate', closed: undefined, branchOf: { id: f.next, by: `task:${TASK}`, at: at(12), via: 'said' as const } }
+    expect(stays({ ...closed, file: { ...closed.file, threads: [...closed.file.threads, low] } })).toBe('running')
+  })
+
+  it('a settle pass reads the tree once, however many parents it asks of', () => {
+    setBranchKeepsParent(true)
+    const f = asked()
+    const base = f.file.threads.find((t) => t.id === f.id)!
+    const ids = (i: number) => `th-0000000${(i + 256).toString(16).padStart(5, '0')}`
+    const reads = (parents: number): number => {
+      let n = 0
+      const threads = Array.from({ length: parents }, (_, i) => [{ ...base, id: ids(i * 2) }, { ...base, id: ids(i * 2 + 1), state: 'working', branchOf: { id: ids(i * 2), by: 'human', at: at(11), via: 'moved' } }] as OrgThread[]).flat()
+        .map((t) => new Proxy(t, { get(target, key, receiver) { if (key === 'branchOf') n++; return Reflect.get(target, key, receiver) } }))
+      settleFile({ ...f.file, threads }, { now: NOW })
+      return n
+    }
+    // Eight times the threads, eight times the links read; one read of the list for each parent would be sixty-four.
+    expect(reads(160) / reads(20)).toBeLessThan(10)
   })
 
   it('threads_branch_keeps_parent on: the day clock never closes a done card with an open sub-card under it (review r27 M1)', () => {

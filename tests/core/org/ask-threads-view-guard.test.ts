@@ -70,7 +70,7 @@ describe('every reader of a node\'s threads sees the view', () => {
   it('the stored threads are written only by the one locked write, which hands every write the view', () => {
     const store = code('src/core/org/threads-store.ts')
     const body = store.slice(store.indexOf('async function mutateThreads<R>('), store.indexOf('/** What a write of Walnut\'s own changed'))
-    expect(body).toMatch(/const \{ view, back \} = askThreadsWriteView\(read\);\s*const cur = stampLegacyReplyAt\(view\);\s*const res = mutate\(cur\);/)
+    expect(body).toMatch(/const \{ view, back, hidden: unseen \} = askThreadsWriteView\(read\);\s*hidden = unseen;\s*const cur = stampLegacyReplyAt\(view\);\s*const res = mutate\(cur\);/)
     expect(body).toMatch(/return back\(/)
     // The raw writes of either store: here only, once each.
     expect(store.match(/\bdbMutateThreads\(/g)).toHaveLength(1)

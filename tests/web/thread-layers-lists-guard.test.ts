@@ -110,17 +110,19 @@ describe('no list draws a thread inside another thread\'s card', () => {
     expect(cardsInCards('export const OrgThreads = memo(function OrgThreads() { return <ThreadItem t={t} /> }', LIST_COMPONENT)).toEqual([])
   })
 
-  it('every server answer of a node\'s thread cards carries the parent', () => {
+  it('every server answer of a node\'s thread cards carries its place in the tree', () => {
     const bad: string[] = []
     for (const f of walk('src/web/routes').map((x) => x.split(path.sep).join('/'))) {
       const lines = read(f).split('\n')
       lines.forEach((l, i) => {
         if (!/\bmarkShared\(/.test(l) || /function markShared/.test(l)) return
-        if (!lines.slice(Math.max(0, i - 3), i + 1).some((x) => /\bparent\b/.test(x))) bad.push(`${f}:${i + 1}`)
+        if (!lines.slice(Math.max(0, i - 3), i + 1).some((x) => /\blayers\?\.get\(/.test(x))) bad.push(`${f}:${i + 1}`)
       })
     }
-    expect(bad, 'add `parent` from threadParents (org-threads-v1.ts) to the answer').toEqual([])
+    expect(bad, 'add the thread\'s fields (thread-layers-served.ts layerFields) to the answer').toEqual([])
     // Over all of the node's own threads, Walnut's placements left out while its switch is off (branchesDrawn).
-    expect(read('src/web/routes/org-threads-v1.ts')).toMatch(/threadParents\((?:branchesDrawn\()?mine\b/)
+    expect(read('src/core/org/thread-layers-served.ts')).toMatch(/branchesDrawn\(mine\b/)
+    // An answer that carries one stored thread as a write returned it would count nothing below it: inItsTree adds its fields.
+    for (const f of ['org-threads-v1.ts', 'thread-items-v1.ts', 'thread-parents-v1.ts']) expect(read(`src/web/routes/${f}`), f).not.toMatch(/(?:task_id:.*|json\(\{ )\b(?:thread|from): (?:out|r|opened|joined)\.\w+[,\s}]/)
   })
 })

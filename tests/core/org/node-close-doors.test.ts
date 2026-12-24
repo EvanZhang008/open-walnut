@@ -56,6 +56,7 @@ const DIRECT_DOORS: Record<string, { n: number; what: string }> = {
   'src/core/org/held-thread-model.ts': { n: 3, what: 'a held letter or choice: its mark taken off, his own answer, or the decision gone moot (Walnut\'s rule on what it held)' },
   'src/core/org/thread-ack.ts': { n: 1, what: 'placed closed after his Acknowledge: rests on his act' },
   'src/core/org/thread-ended.ts': { n: 1, what: 'Walnut\'s sweep of a thread whose words ended' },
+  'src/core/org/thread-layers.ts': { n: 1, what: 'a parent that only groups: made closed (no word of anyone on it)' },
   'src/core/org/thread-merged-record.ts': { n: 2, what: 'the record a merge leaves (the subject lives on in the kept thread)' },
   'src/core/org/thread-settle.ts': { n: 1, what: 'Walnut closes a thread with nothing left for him (threads_close_settled)' },
   'src/core/org/thread-supersede.ts': { n: 2, what: 'an ask a new ask replaces steps aside (its decision lives on in the new one)' },

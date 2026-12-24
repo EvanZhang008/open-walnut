@@ -96,10 +96,10 @@ describe('who closed a thread', () => {
     expect(waitsOnHim(parent, { taskId: 'garden', threads: [parent, row] } as ThreadsFile, { now: Date.parse(AT) })).toBe(alone)
   })
 
-  it('an under= naming a thread he closed, or a branch of one, is his close; one Walnut or a session closed is not', () => {
+  it('an under= naming a thread he closed is his close; an open thread under it takes a branch of its own, and one Walnut or a session closed is not', () => {
     const file = (closed: ThreadClosed): ThreadsFile => ({ taskId: 'garden', threads: [bed('th-f1f1f1', closed), bed('th-f2f2f2', undefined, { branchOf: { id: 'th-f1f1f1', name: 'Bed f1', by: 'task:garden', at: AT, via: 'said' } })] } as ThreadsFile)
     expect(underHisClose(file(HIM), 'th-f1f1f1')).toBe(true)
-    expect(underHisClose(file(HIM), 'th-f2f2f2')).toBe(true)
+    expect(underHisClose(file(HIM), 'th-f2f2f2')).toBe(false)
     for (const c of [WALNUT, SESSION, { ...HIM, reacted: true }]) expect(underHisClose(file(c), 'th-f1f1f1')).toBe(false)
     expect(underHisClose(file(HIM), 'th-nonenone')).toBe(false)
   })

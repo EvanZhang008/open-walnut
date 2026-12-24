@@ -14,7 +14,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { REQUEST_STATUSES, type RequestStatus, type ThreadReply } from '../../src/core/org/thread-requests';
-import { boxStatusOf, cardBoxStatus, cardHeadStatus, conversationsOf, greyBox, headBadgeOf, heldHeadStatus, mostUrgentOf, quietBox, STATUS_LOOK, threadStatusOf, URGENCY } from '../../web/src/components/org/conversation-status';
+import { boxStatusOf, cardBoxStatus, cardHeadStatus, conversationsOf, greyBox, headBadgeOf, heldHeadStatus, mostUrgentOf, quietBox, STATUS_LOOK, threadStatusOf, treeBadgeOf, URGENCY } from '../../web/src/components/org/conversation-status';
 import { BOX_KINDS } from '../../web/src/components/org/thread-card-boxes-model';
 import { MESSAGE_STATUSES5, STATUS5_WORDS, status5Of, THREAD_STATUSES5, type MessageStatus5, type ThreadStatus5 } from '../../src/core/org/thread-status5';
 import type { OrgThread } from '../../web/src/api/org-threads';
@@ -125,6 +125,22 @@ describe('the thread status from its conversations', () => {
     const t = thread('th-mint', [msg('tm-1', 60, 'Cut back the mint?', { req: 3, round: 'A', replies: [reply('A1', 50, 'working', 'On it.')] })], { state: 'working' });
     const head = headBadgeOf({ group: 'working', label: 'Working', dot: 'x' }, conversationsOf(t));
     expect(head).toEqual({ group: 'working', label: 'In progress', dot: STATUS_LOOK.working.dot });
+  });
+});
+
+describe('a row of the Tree', () => {
+  const served = (own: ThreadStatus5, treeStatus?: ThreadStatus5) => ({ status5: { thread: own, messages: {}, boxes: {} }, ...(treeStatus ? { treeStatus } : {}) }) as unknown as OrgThread;
+  const badge = { group: 'working' as const, label: 'WIP', dot: 'x' };
+  it('says the most urgent of everything below it, its group the list\'s; its card says its own', () => {
+    expect(treeBadgeOf(badge, served('wip', 'decide'))).toEqual({ group: 'working', label: STATUS5_WORDS.decide, dot: STATUS_LOOK.decide.dot });
+    expect(treeBadgeOf({ group: 'done', label: 'Closed', dot: 'x' }, served('done', 'wip')).label).toBe('WIP');
+    // The one a card in the List asks: what is below it changes nothing there.
+    expect(threadStatusOf(served('wip', 'decide') as Parameters<typeof threadStatusOf>[0], [])).toBe('wip');
+  });
+  it('keeps its own word with nothing more urgent below, or once its own is as urgent on the page', () => {
+    expect(treeBadgeOf(badge, served('wip'))).toBe(badge);
+    expect(treeBadgeOf(badge, served('read', 'wip'))).toBe(badge);
+    expect(treeBadgeOf(badge, {} as OrgThread)).toBe(badge);
   });
 });
 

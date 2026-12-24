@@ -93,7 +93,7 @@ describe('the answer is 200 only for what was stored', () => {
     expect(src.slice(src.indexOf('export function heldOrRefused('))).toMatch(/^export function heldOrRefused\([^)]*\): void \{\n\s*if \(!stampsHeld\(thread, stamps\)\) throw/)
     const route = src.slice(src.indexOf(".post('/org/thread-items'"))
     expect(route.indexOf('await writeItemStamps(node, stamps)')).toBeGreaterThan(0)
-    expect(route.indexOf('await writeItemStamps(node, stamps)')).toBeLessThan(route.indexOf('res.json({ thread })'))
+    expect(route.indexOf('await writeItemStamps(node, stamps)')).toBeLessThan(route.indexOf('res.json({ thread: '))
     expect(src).not.toMatch(/readThreads\(task\.id\)\)\.threads\.find\(\(x\) => x\.id === id\)/)
     // The thread PATCH writes a snooze alone through the same helper, never a write of its own (with other fields: patchThread's `items`).
     const patch = fs.readFileSync(path.resolve(__dirname, '../../../src/web/routes/org-threads-v1.ts'), 'utf8')

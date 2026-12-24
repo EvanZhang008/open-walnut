@@ -232,6 +232,26 @@ describe('one door to a thread\'s conversations', () => {
     expect(hits.sort()).toEqual(['components/org/ConversationStatus.tsx', 'components/org/conversation-status.ts'])
   })
 
+  it('the most urgent status below a thread is picked in one place, for a row of the Tree alone: no list, count or chat card reads it', () => {
+    const web = path.resolve(__dirname, '../../web/src')
+    const reads: string[] = []
+    const asks: string[] = []
+    const walk = (dir: string) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name)
+        if (e.isDirectory()) { walk(p); continue }
+        if (!/\.(ts|tsx)$/.test(e.name)) continue
+        const code = fs.readFileSync(p, 'utf8')
+        if (/\btreeStatus\b/.test(code)) reads.push(path.relative(web, p))
+        if (/\btreeBadgeOf\(/.test(code)) asks.push(path.relative(web, p))
+      }
+    }
+    walk(web)
+    expect(reads).toEqual(['components/org/conversation-status.ts'])
+    expect(asks.sort()).toEqual(['components/org/conversation-status.ts', 'components/org/thread-fold.tsx'])
+    expect(fs.readFileSync(path.join(web, 'components/org/thread-fold.tsx'), 'utf8')).toMatch(/const rolls = !!row &&/)
+  })
+
   it('every card that decides its Description row holds it for his stay (useStayHeld on the same line)', () => {
     const web = path.resolve(__dirname, '../../web/src')
     const bare: string[] = []

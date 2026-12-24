@@ -8,7 +8,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { branchFor, branchesAfterMerge, LayerRefusal, nameParent, normalizeBranchOf, openedForBranch, renameParent, splitBranch, withBranch, type ThreadBranchOf } from '../../../src/core/org/thread-layers.js'
 import { setBranchKeepsParent, threadsLayersFlag } from '../../../src/core/org/thread-layers-switch.js'
-import { moveTargets, parentLines, parentTarget, threadParents } from '../../../src/core/org/thread-layers-view.js'
+import { moveTargets, parentLines, parentTarget, rootParents, threadParents } from '../../../src/core/org/thread-layers-view.js'
 import { NO_OTHER_UNDER_PARENT } from '../../../src/core/org/thread-card-words.js'
 import { groupThreads, threadCounts } from '../../../src/core/org/thread-groups.js'
 import { mergeThreads, moveThreadIn, normalizeThreads, splitThreadMessage, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
@@ -32,17 +32,16 @@ const NOW = Date.parse(AT)
 
 afterEach(() => { threadsLayersFlag.forget(); setBranchKeepsParent(false) })
 
-describe('rule 1: one level only', () => {
-  it('a branch of a branch hangs under the same parent, at write and at read', () => {
+describe('rule 1: parents nest without limit', () => {
+  it('a branch of a branch hangs under it, at write and at read; a client of one level reads the top', () => {
     const beds = thread('Raised beds', 'working', 30)
     const soil = thread('Soil for the beds', 'working', 20, { branchOf: under(beds) })
     const mix = thread('Compost mix', 'answered', 10)
-    // Written under the branch: stored under its root.
     const stored = branchFor(file([beds, soil, mix]), mix.id, { id: soil.id, via: 'moved' }, 'human', AT)
-    expect(stored?.id).toBe(beds.id)
-    // An older chain (a branch stored under a branch) still reads under the root.
+    expect(stored).toMatchObject({ id: soil.id, name: 'Soil for the beds' })
     const chained = { ...mix, branchOf: under(soil) }
-    expect(threadParents([beds, soil, chained]).get(chained.id)?.id).toBe(beds.id)
+    expect(threadParents([beds, soil, chained]).get(chained.id)?.id).toBe(soil.id)
+    expect(rootParents([beds, soil, chained]).get(chained.id)).toEqual({ id: beds.id, title: 'Raised beds', named: false })
   })
 
   it('refuses a parent under its own branch: no cycle, ever', () => {
@@ -59,20 +58,20 @@ describe('rule 1: one level only', () => {
   })
 })
 
-describe('rule 2: a parent is a real thread or only a name', () => {
-  it('a real thread parent reads its title; a named parent reads its name, renamed on every branch', () => {
+describe('rule 2: a parent is a thread, one that only groups included', () => {
+  it('a thread parent reads its title; a grouping parent reads its name, renamed on every branch', () => {
     const beds = thread('Raised beds', 'working', 30)
     const soil = thread('Soil for the beds', 'answered', 20, { branchOf: under(beds) })
     expect(threadParents([beds, soil]).get(soil.id)).toEqual({ id: beds.id, title: 'Raised beds', named: false })
     const seeds = thread('Seed order', 'answered', 10)
     const bulbs = thread('Bulb order', 'working', 9)
     const named = nameParent(file([seeds, bulbs]), 'Spring orders', [seeds.id, bulbs.id], 'task:garden-lead', AT, 'said')
-    expect(named.parent.id).toMatch(/^tp-/)
-    const renamed = renameParent(named.file, named.parent.id, 'Orders for spring', 'human', AT)
+    expect(named.parent.id).toMatch(/^th-/)
+    const renamed = renameParent(named.file, named.parent.id, 'Orders for spring', 'human', AT).file
     const parents = threadParents(renamed.threads)
     expect([...parents.values()].map((p) => p.title)).toEqual(['Orders for spring', 'Orders for spring'])
-    expect(renamed.threads.every((t) => t.branchOf?.by === 'human' && t.branchOf.via === 'said')).toBe(true)
-    expect(parents.get(seeds.id)?.named).toBe(true)
+    expect(renamed.threads.filter((t) => !t.group).every((t) => t.branchOf?.by === 'human' && t.branchOf.via === 'said')).toBe(true)
+    expect(parents.get(seeds.id)).toEqual({ id: named.parent.id, title: 'Orders for spring', named: false })
   })
 
   it('a named parent nobody carries is refused unless its name comes with it (an Undo of the last one)', () => {
@@ -180,9 +179,9 @@ describe('the line a card carries: "Parent: <parent title>", nothing of the pare
     expect(threadCounts(all, NOW)).toEqual(threadCounts(plain, NOW))
   })
 
-  it('a parent chain reads one level: the line names the root', () => {
+  it('a parent chain: the line names the thread right above', () => {
     const chained = { ...water, branchOf: under(soil) }
-    expect(parentLines([beds, soil, chained], true).get(chained.id)?.id).toBe(beds.id)
+    expect(parentLines([beds, soil, chained], true).get(chained.id)?.id).toBe(soil.id)
   })
 })
 
@@ -194,7 +193,7 @@ describe('rule 11: merge is unchanged; a merged thread\'s branches go to the thr
     const r = mergeThreads(file([beds, bedsAgain, soil]), bedsAgain.id, beds.id, 'human', AT)
     expect(r.file.threads.find((t) => t.id === soil.id)?.branchOf?.id).toBe(beds.id)
     // A thread merged into its own parent hangs under nothing.
-    const merged = branchesAfterMerge([{ ...beds, branchOf: under(bedsAgain) }], bedsAgain.id, beds.id)
+    const merged = branchesAfterMerge([{ ...beds, branchOf: under(bedsAgain) }], bedsAgain, beds.id)
     expect(merged[0].branchOf).toBeUndefined()
   })
 })
@@ -227,13 +226,22 @@ describe('the store', () => {
     expect(withBranch(f, soil.id, null, { by: 'agent', at: AT }).threads[1]).toEqual(soil)
   })
 
-  it('Move under lists open top-level threads and parents, never the thread itself or a branch', () => {
+  it('Move under lists every thread that would make no cycle, a sub-thread with none of its own too, and no closed one it would be refused under', () => {
     const beds = thread('Raised beds', 'working', 30)
     const soil = thread('Soil', 'answered', 20, { branchOf: under(beds) })
     const lawn = thread('Lawn', 'working', 10)
     const done = thread('Fence', 'answered', 5, { closed: { how: 'acked', at: AT, by: 'human' } })
-    expect(moveTargets([beds, soil, lawn, done], lawn.id).map((t) => t.id)).toEqual([beds.id])
+    expect(moveTargets([beds, soil, lawn, done], lawn.id).map((t) => t.id)).toEqual([beds.id, soil.id])
     expect(moveTargets([beds, soil, lawn, done], soil.id).map((t) => t.id).sort()).toEqual([beds.id, lawn.id].sort())
+    // Nothing below the thread is offered, at any depth: soil is a parent now, and it hangs under beds.
+    const mix = thread('Compost mix', 'answered', 4, { branchOf: under(soil) })
+    expect(moveTargets([beds, soil, mix, lawn], beds.id).map((t) => t.id)).toEqual([lawn.id])
+    expect(moveTargets([beds, soil, mix, lawn], soil.id).map((t) => t.id)).toEqual([beds.id, lawn.id])
+    // A parent he closed takes no thread (branchFor refuses it): offered only to the one that hangs there now, as the menu marks it.
+    const shut = { ...beds, closed: done.closed }
+    expect(moveTargets([shut, soil, lawn], lawn.id).map((t) => t.id)).toEqual([soil.id])
+    expect(moveTargets([shut, soil, lawn], soil.id).map((t) => t.id)).toEqual([beds.id, lawn.id])
+    for (const id of moveTargets([shut, soil, mix, lawn], lawn.id).map((t) => t.id)) expect(branchFor(file([shut, soil, mix, lawn]), lawn.id, { id, via: 'moved' }, 'human', AT)?.id).toBe(id)
   })
 
   it('Move under lists the parents first, then the other threads newest change first', () => {
@@ -243,7 +251,7 @@ describe('the store', () => {
     const fresh = thread('Rain barrel', 'working', 5)
     const mid = thread('Seed order', 'working', 60)
     const me = thread('Lawn', 'working', 1)
-    expect(moveTargets([old, soil, fresh, beds, me, mid], me.id).map((t) => t.title)).toEqual(['Raised beds', 'Rain barrel', 'Seed order', 'Fence paint'])
+    expect(moveTargets([old, soil, fresh, beds, me, mid], me.id).map((t) => t.title)).toEqual(['Raised beds', 'Rain barrel', 'Seed order', 'Fence paint', 'Soil'])
   })
 
   it('threads_branch_keeps_parent on: a session\'s sub-card under a card Walnut closed opens that card again within the day; his own close, his own move and an old close stay', () => {

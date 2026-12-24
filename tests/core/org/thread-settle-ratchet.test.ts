@@ -20,6 +20,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/threads-model.ts': [7, 'his own reaction (recordReaction, preserveReaction, his known mark), a split-off source he reacted to (ackReaction), a node\'s close or known mark behind checkClose / knownThrough or the settled rule, and markSeen (the answers the settled rule found he read)'],
   'src/core/org/held-thread-model.ts': [3, 'a thread holding a letter or a Board choice: his own answer there, or the item it held is gone'],
   'src/core/org/thread-ended.ts': [1, 'pending threads only, out of his sight, whose work ended or that a newer card replaced: no answer of his unread'],
+  'src/core/org/thread-layers.ts': [1, 'a parent that only groups, closed as it is made: no word of anyone is on it'],
   'src/core/org/thread-merged-record.ts': [2, 'a merge record: its messages and answers live on in the thread it went into'],
   'src/core/org/thread-ack.ts': [1, 'his Acknowledge, placed in Closed'],
   'src/core/org/ask-threads.ts': [1, 'a thread Walnut opened for a task\'s question whose place came off, holding nothing of his unread (closeEndedAskThreads)'],
