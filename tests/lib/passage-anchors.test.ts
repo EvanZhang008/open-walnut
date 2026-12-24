@@ -146,6 +146,15 @@ describe('what a chunk is', () => {
     expect(now.filter((n) => n < SMALL_CHUNK_CHARS).length / now.length).toBeLessThan(0.03);
   });
 
+  it('a small last chunk of a stretch takes text from the one before it, and the last one of the text does not', () => {
+    const [a, b, c] = [700, 680, 120].map((n) => words(rng(n), n).slice(0, n)) as [string, string, string];
+    const next = `## Next\n${words(rng(11), 600)}`;
+    // Packed greedily: a and b, then c alone.
+    expect(splitAtAnchors([a, b, c, next].join('\n\n'))).toEqual([a, `${b}\n\n${c}`, next]);
+    // At the end of the text c still grows: with the next turn it would be another chunk again.
+    expect(splitAtAnchors([a, b, c].join('\n\n'))).toEqual([`${a}\n\n${b}`, c]);
+  });
+
   it('fitsOnePassage says what passagesForDoc makes', () => {
     const r = rng(10);
     for (let i = 0; i < 300; i++) {

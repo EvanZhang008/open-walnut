@@ -145,16 +145,16 @@ describe('going back to the release before', () => {
     const h = open();
     let v = docOf(kind, 'back');
     const { docId } = h.index.upsert(v);
-    const check = (what: string): number => {
+    const check = (what: string): void => {
       const passages = olderPassages(v);
       const held = heldByTheReleaseBefore(rowsOf(h.index, docId), passages);
       for (const [p, vec] of held) if (p > 0) expect(vec, `${what}: its passage ${p}`).toEqual(vecOf(passages[p]!));
-      return held.size;
     };
-    // Half embedded: one passage a call.
-    for (let i = 0; i < 6; i++) await h.index.backfillVectors({ budgetMs: 0 });
+    // Half embedded, a call that stops at once after another, past the place where the two splitters part.
+    const parted = passagesOfDoc(v).findIndex((p, i) => olderPassages(v)[i] !== p);
+    for (let i = 0; i < 60 && rowsOf(h.index, docId).length < parted + 2; i++) await h.index.backfillVectors({ budgetMs: 0 });
     const half = rowsOf(h.index, docId);
-    expect(half.length).toBeGreaterThan(3);
+    expect(half.length).toBeGreaterThan(parted);
     expect(half.some((r) => r.seq === 0)).toBe(false);
     check('half embedded');
     await drainBackfill(h.index);
