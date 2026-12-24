@@ -299,11 +299,11 @@ const BRANCH_OF_ARG = z.string().max(40).optional().describe('Another question o
 /** Thread_update's arguments, named here so a refusal can list them. */
 const UPDATE_INPUT = {
   id: THREAD_ID.describe('The thread (th-...)'),
-  title: THREAD_TITLE.optional().describe('A few words naming the matter, in his language, never a question: it stays once he decided (one that still asks then: rename it)'),
+  title: THREAD_TITLE.optional().describe('The matter in a few words of his language, never a question: it outlives his decision (one that asks: rename)'),
   ask: z.string().max(400).optional().describe('One line: what he wants ("" clears it)'),
   // `waiting` is the status question's word for pending (2026-11-23: agents told the line states sent it here and were refused).
   // One enum, not a union: a union's schema costs every load (tests/core/org/thread-op-size.test.ts).
-  state: z.enum([...THREAD_STATES, 'waiting', 'done']).optional().describe('working (you are on it), needs (waits on him), answered (your answer is in, his to read), done (what he picked, carried out as he picked: he is not asked to read it; never an answer, a failure or news) or pending (or waiting: handed off, hidden); a new reply with no state sets answered'),
+  state: z.enum([...THREAD_STATES, 'waiting', 'done']).optional().describe('working (you are on it), needs (waits on him), answered (his to read), done (what he picked, done so: nothing to read; never an answer, failure or news) or pending (or waiting: handed off, hidden); a reply with no state sets answered'),
   ...ASK_INPUT,
   ask_owner: z.string().max(128).optional().describe('A team task whose Needs you already asks him this decision: the thread reads pending (askedIn) and waits on him again once that task stops asking; "" takes it off'),
   reply: z.string().max(2000).optional().describe('Words for his card, never what your chat reply says: he would read it twice. With needs: what he decides; Markdown ("" clears it)'),
