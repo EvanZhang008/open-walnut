@@ -29,7 +29,7 @@ import { isTypingField } from '@/utils/focus-unless-typing';
 import { markProgrammaticScroll, programmaticScrollCount, programmaticScrollsIn } from '@/utils/programmatic-scroll';
 import { atRest, endGlides, glideOn, rowsTop } from './room-glide';
 import { jumpHoldOf, jumpInput } from './scroll-jump';
-import { aboveChanged, drawn, edgeRoom, followRedrawn, partSeen, pickAnchor, pressedParts, readAnchor, rowsAbove, stillInOrder, type Anchor, type PartLook, type RowKey } from './scroll-anchor-rows';
+import { aboveChanged, drawn, edgeRoom, followRedrawn, partSeen, pickAnchor, pickLine, pressedParts, readAnchor, rowsAbove, stillInOrder, type Anchor, type PartLook, type RowKey } from './scroll-anchor-rows';
 import { hisActKeep, watchHisAct, watchRowChanges, watchScrollInput } from './scroll-anchor-changes';
 
 // The row pickers live beside the hook (scroll-anchor-rows.ts); their callers import them from here too.
@@ -74,7 +74,8 @@ interface Attached {
  * above it), so that card is drawn in view; rows above that only change size are held as ever, at
  * the very top too, pointer or no pointer. A scroll of his own done for him (SCROLL_JUMP_EVENT) is never
  * undone: see `onJump`. A layout change under the rows with no scroll (SCROLL_RELAID_EVENT) is read
- * again and held from there: see `onRelaid`.
+ * again and held from there: see `onRelaid`. `lines`: what else stands in the list with a place of its
+ * own (a group's head), held as the top of the view is while no row is in view (pickLine).
  */
 // Frames drawn, counted only while a render asks (`ask`: one frame callback at a time): the same count at
 // a render and at its commit means no frame came in between, so no scroll of his was applied there.
@@ -88,7 +89,7 @@ function framesDrawn(ask: boolean): number {
   return frames;
 }
 
-export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string, paused = false, reading?: () => Element | null, rowKey?: RowKey, onRow?: () => boolean, still = false, parts?: string, topFree?: () => boolean): void {
+export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string, paused = false, reading?: () => Element | null, rowKey?: RowKey, onRow?: () => boolean, still = false, parts?: string, topFree?: () => boolean, lines?: string): void {
   const anchor = useRef<Anchor | null>(null);
   const attached = useRef<Attached | null>(null);
   const rowsRef = useRef(rows);
@@ -107,6 +108,8 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   stillRef.current = still;
   const topFreeRef = useRef(topFree);
   topFreeRef.current = topFree;
+  const linesRef = useRef(lines);
+  linesRef.current = lines;
   // The scroll event being handled is of this hook's own write: the row is read again at its place (carriedTop).
   const ownScroll = useRef(false);
   // `parts` (a selector inside a row, with `reading`): the row being read cut by the top edge holds the
@@ -217,7 +220,8 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     if (standsDown(box)) return null;
     const reading = readNow(box);
     if (readingRef.current) presence(box, reading !== null);
-    return stampEnd(box, pickAnchor(box, rowsRef.current, anchor.current?.el ?? null, reading, stillRef.current, look()));
+    const row = pickAnchor(box, rowsRef.current, anchor.current?.el ?? null, reading, stillRef.current, look());
+    return stampEnd(box, row ?? (linesRef.current ? pickLine(box, linesRef.current) : null));
   };
   // The row kept as held, measured again: the row he reads, or a neighbour holding the place of a row
   // that left it (`stand`, the row being read or the top of the view while he is away: `read`).
@@ -258,7 +262,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   };
   // The held mark is the copy of a row that left, still in the box (no row: the close motion's copy,
   // leave-motion-stay.ts holdInStay): the one test for its shrink (shrunkCopyTop) and its hold (keepAt).
-  const copyHeld = (held: Anchor, place: { el: Element }) => place.el === held.el && !place.el.matches(rowsRef.current);
+  const copyHeld = (held: Anchor, place: { el: Element }) => place.el === held.el && !held.line && !place.el.matches(rowsRef.current);
   function keepAt(box: HTMLElement, from: 'commit' | 'mark' | 'repick' | 'putback' | null, his: boolean): void {
     if (from === 'putback' && standsDown(box)) { putBackHeld(box, his); return; }
     const held = standsDown(box) ? null : anchor.current;

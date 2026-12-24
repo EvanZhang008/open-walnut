@@ -48,7 +48,7 @@ describe('a copy that shrank to its line holds the edge he sees', () => {
 
   it('the keeper reads it for a held copy only, and the list\'s motion tells the keeper when its copy shrinks', () => {
     const hook = blankComments(fs.readFileSync('web/src/hooks/useScrollAnchor.ts', 'utf8'))
-    expect(hook).toMatch(/const copyHeld = \(held: Anchor, place: \{ el: Element \}\) => place\.el === held\.el && !place\.el\.matches\(rowsRef\.current\)/)
+    expect(hook).toMatch(/const copyHeld = \(held: Anchor, place: \{ el: Element \}\) => place\.el === held\.el && !held\.line && !place\.el\.matches\(rowsRef\.current\)/)
     expect(hook).toMatch(/const now = place\.el\.getBoundingClientRect\(\)\.height;\s*const at = copyHeld\(held, place\) \? shrunkCopyTop\(place\.top, held\.height, now, box\.clientHeight\)/)
     // The row he reads, cut there, holds its seen edge by its own rule (cutReadTop), the part of it he looks at first; any other row its top.
     // The part is read with the box's view: one the box pins at its bottom is not read while the row ends below it (partSeen).
@@ -183,6 +183,6 @@ describe('the part of a card cut by the top edge that holds', () => {
   it('the Threads lists give the keeper the parts of a card: its boxes and its fields', () => {
     expect(THREAD_CARD_PARTS).toBe('[data-testid="org-thread-entry"], [data-testid="reply-composer"]')
     const hold = fs.readFileSync(`${process.cwd()}/web/src/components/org/useThreadsHold.ts`, 'utf8')
-    expect(hold).toContain('stable, THREAD_CARD_PARTS, topFree);')
+    expect(hold).toContain('stable, THREAD_CARD_PARTS, topFree, stable ? THREAD_GROUP_HEADS : undefined);')
   })
 })

@@ -76,6 +76,8 @@ export function feedSections(open: readonly OrgThread[], groups: Readonly<Record
  *  the card, and holds his place while the cards above it draw. A conversation of the Time view
  *  (ThreadTimeList.tsx) is a row of its own, its `data-group` the conversation. */
 export const THREAD_CARD_ROWS = '[data-testid="org-thread"], [data-testid="org-thread-soon"], [data-testid="thread-time-item"]';
+/** The heads of the list's groups: what stands in view when no card does (useScrollAnchor `lines`). */
+export const THREAD_GROUP_HEADS = '[data-testid="org-thread-group-head"]';
 /** The parts of a card he looks at (useScrollAnchor `parts`): its boxes and its fields. */
 export const THREAD_CARD_PARTS = '[data-testid="org-thread-entry"], [data-testid="reply-composer"]';
 
@@ -307,7 +309,7 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
   // whether a card that entered above the row it holds is let in: the rule answers no, so it holds
   // through every change above, a card entering as a change of size.
   const topFree = feedOf?.never ? undefined : top.free;
-  useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current), stable, THREAD_CARD_PARTS, topFree);
+  useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current), stable, THREAD_CARD_PARTS, topFree, stable ? THREAD_GROUP_HEADS : undefined);
   useHeldInWindow(boxRef, useKeysBelow());
   // A focus that dropped to the page (its card left: no blur is sent) holds the order no longer.
   useLayoutEffect(() => {

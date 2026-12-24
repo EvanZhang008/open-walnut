@@ -26,6 +26,8 @@ export interface Anchor extends AnchorMark {
   foot?: boolean;
   /** Held by that part wherever the row's top is (PartLook). */
   asked?: boolean;
+  /** No row was in view: a line of `lines` that was (pickLine), held as the top of the view is. */
+  line?: boolean;
   /** The box sat at the end of its range when it was picked, at `at` (enginePull). */
   atEnd?: boolean;
   at?: number;
@@ -136,6 +138,22 @@ export function pickAnchor(box: HTMLElement, rows: string, hint: Element | null,
   if (!found) return null;
   const topOf = (row: Element | null) => (row && hasBox(row) ? row.getBoundingClientRect().top - edge : undefined);
   return { el: found.el, top: found.top, scrollTop: box.scrollTop, prev: found.prev, next: found.next, prevTop: topOf(found.prev), nextTop: topOf(found.next) };
+}
+
+/**
+ * The first of `lines` whose top is in view, for a view that shows no row (pickAnchor found none): a
+ * Threads list scrolled past its last card shows its folded groups' heads alone, and a card landing
+ * above the view pushed them all down by its height (2026-12-24, 403 px). Not at the very top: what
+ * lands there is above no one.
+ */
+export function pickLine(box: HTMLElement, lines: string): Anchor | null {
+  if (box.scrollTop <= 0) return null;
+  const edge = box.getBoundingClientRect().top;
+  const list = Array.from(box.querySelectorAll(lines)).filter(hasBox);
+  const topOf = (el: Element | undefined) => (el ? el.getBoundingClientRect().top - edge : undefined);
+  const i = list.findIndex((el) => topOf(el)! >= 0);
+  if (i < 0 || topOf(list[i])! >= box.clientHeight) return null;
+  return { el: list[i]!, line: true, top: topOf(list[i])!, scrollTop: box.scrollTop, prev: list[i - 1] ?? null, next: list[i + 1] ?? null, prevTop: topOf(list[i - 1]), nextTop: topOf(list[i + 1]) };
 }
 
 /**
