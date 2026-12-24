@@ -425,6 +425,10 @@ describe('what a wait or a failed read leaves', () => {
     more = {}
     await three()
     expect(l.queryReady(2_500)).toBe(false)
+    // A refusal at once (no room) does not make it fast again.
+    takes = 0
+    await l.query('q', SPACE)
+    expect(l.queryReady(2_500)).toBe(false)
     // With no model here at all it is still asked: its answer serves the next search.
     expect(l.queryReady(Infinity)).toBe(true)
   })
