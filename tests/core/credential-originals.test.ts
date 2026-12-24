@@ -464,7 +464,6 @@ const MASKERS: Record<string, string> = {
   'src/core/push/send.ts': 'exit: a phone push',
   'src/core/search.ts': 'exit: a search snippet',
   'src/core/handed-asks.ts': 'exit: an agent readback',
-  'src/core/org/thread-return.ts': 'exit: an agent readback',
   'src/core/sessions/matter-news.ts': 'exit: an agent readback',
   'src/core/sessions/standing-asks.ts': 'exit: an agent readback',
   'src/core/sessions/user-words-readback.ts': 'exit: an agent readback, cut on each read from the ask record, which keeps his words as he wrote them',

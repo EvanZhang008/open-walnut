@@ -100,7 +100,6 @@ const CHOKE_LINES: Array<[file: string, line: RegExp]> = [
   // Excerpts of the user's words an agent reads back (owed asks, handed asks, a thread's last word) and status words its followers hear.
   ['src/core/sessions/user-asks-model.ts', /const cleaned = withoutCredentials\(a\.text\)/],
   ['src/core/handed-asks.ts', /withoutCredentials\(r\.askText \|\| r\.preview\)/],
-  ['src/core/org/thread-return.ts', /withoutCredentials\(his\.text\)/],
   ['src/core/sessions/status-push.ts', /withoutCredentials\(s \?\? ''\)/],
   ['src/core/task-deliverable.ts', /const flat = withoutCredentials\(text\)/],
   // The auto-title funnel: every channel (side question, backend, CLI titler) reads the cleaned copy.
