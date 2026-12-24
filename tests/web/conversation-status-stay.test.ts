@@ -25,9 +25,9 @@ import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => id === 'threads_conversation_status', experimentalOn: () => false }))
 
-const { ConversationWord, useConversations, useHeadBadge, useHeadStatus, useStayHeld, useStayLive } = await import('../../web/src/components/org/ConversationStatus')
+const { ConversationWord, ConversationWordKept, useConversations, useHeadBadge, useHeadStatus, useStayHeld, useStayLive } = await import('../../web/src/components/org/ConversationStatus')
 const { liveHeadOf } = await import('../../web/src/components/org/card-live-thread')
-const { boxStatusOf } = await import('../../web/src/components/org/conversation-status')
+const { STATUS_LOOK, boxStatusOf } = await import('../../web/src/components/org/conversation-status')
 const { status5Of } = await import('../../src/core/org/thread-status5')
 const { NO_STAYS, placeAfterUndo, placeOf, stayAcked, stayBoxes, stayChose } = await import('../../web/src/components/org/ack-stay')
 const { AckStaysStoreContext } = await import('../../web/src/components/org/ack-stay-store')
@@ -282,6 +282,18 @@ describe('one door to a thread\'s conversations', () => {
     expect(reads).toEqual(['components/org/conversation-status.ts'])
     expect(asks.sort()).toEqual(['components/org/conversation-status.ts', 'components/org/thread-fold.tsx'])
     expect(fs.readFileSync(path.join(web, 'components/org/thread-fold.tsx'), 'utf8')).toMatch(/const rolls = !!row &&/)
+  })
+
+  it('a word that waits on him has the room of the one his press leaves in its place, so the time after it never moves', async () => {
+    const waits = (Object.keys(STATUS_LOOK) as Array<keyof typeof STATUS_LOOK>).filter((k) => STATUS_LOOK[k].tone === 'error')
+    expect(waits.length).toBeGreaterThan(1)
+    const room = async (status: keyof typeof STATUS_LOOK) => {
+      await act(async () => { root!.render(h(AckStaysStoreContext.Provider, { value: list.store }, h(ConversationWordKept, { id: 'th-beans0000001', s: { status }, now: T0 }))) })
+      return doc.querySelector('.org-thread-state-stay')?.getAttribute('data-was') ?? doc.querySelector('[data-testid="org-conversation-status"]')?.textContent
+    }
+    const after = STATUS_LOOK.acknowledged.word
+    for (const k of waits) expect(await room(k), k).toBe(after.length > STATUS_LOOK[k].word.length ? after : STATUS_LOOK[k].word)
+    expect(await room('acknowledged')).toBe(after)
   })
 
   it('every card that decides its Description row holds it for his stay (useStayHeld on the same line)', () => {
