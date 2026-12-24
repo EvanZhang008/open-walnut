@@ -141,7 +141,8 @@ describe('Walnut writes thread descriptions again', () => {
 
   it('the model reads who keeps the thread and that he wrote nothing in it', async () => {
     const { describeInput } = await import('../../src/core/org/thread-describe.js')
-    const bare = describeInput({ ...thread(POND, 'Pond', []), opener: { text: 'A tear in the liner.', at: AT } } as unknown as OrgThread, '<<m>>', { task: 'Allotment VP', project: 'Allotment' })
+    const bare = describeInput({ ...thread(POND, 'Pond', []), opener: { text: 'A tear in the liner.', at: AT } } as unknown as OrgThread, '<<m>>', { person: 'Ann', task: 'Allotment VP', project: 'Allotment' })
+    expect(bare).toContain('The person is called: Ann')
     expect(bare).toContain('Kept by the task: Allotment VP (project Allotment)')
     expect(bare).toContain('wrote nothing in this thread')
     expect(describeInput(thread(POND, 'Pond', [msg(9, 'fix it', 'ok')]), '<<m>>')).not.toContain('wrote nothing')

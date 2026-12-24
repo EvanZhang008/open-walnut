@@ -44,10 +44,10 @@ export const DESCRIBE_PROMPT = [
   'Line 2, one short sentence: what is true once it is over. It opens with "Done when:" ("\u505a\u597d\u7684\u6837\u5b50\uff1a" in Chinese).',
   'Rules:',
   'True: say only what the text says. Who did what, where and to whom stays as written. What the text calls a guess, or untested, is said as one or left out. A reason nobody gave is left out, however likely.',
-  'Whose ask: write "you asked" or "you want" only for what the person wrote. Else say who raised it ("Ann asks you to ..."), or name the work with no owner.',
+  'Whose ask: write "you asked" or "you want" only for what the person wrote, or what the text says they asked for. Where the text calls the person by their name, they are still "you". Somebody else who asks is named ("Ann asks you to ..."). Work the agent raised itself is named with no word on who raised it.',
   'The matter: when the person has to choose about the thing itself (turn it on or not, which way to go), name that choice and what the thing does. When they only have to let a step go on (send it for review, merge it), the matter is the work that step serves, never the step.',
   'Lasting: it stays true whatever happens next. No progress, no result so far, no "tomorrow", no name of who reviews, nothing the newest answer says is no longer the plan.',
-  'Plain: a reader who does not know the code names must follow. Say what each unusual name is in a few words ("CIS, the cluster checks"), or use plain words instead. When the text never says what a name is, say what product it belongs to. Leave out parts, numbers and settings the reader does not need to know which task this is.',
+  'Plain: a reader who does not know the code names must follow. Say what each unusual name is in a few words, taken from the text ("CIS, the cluster checks"), or use plain words instead. When the text never says what a name is, say what product it belongs to. Leave out parts, numbers and settings the reader does not need to know which task this is.',
   'Short: under 60 words in all (130 characters in Chinese or Japanese), but never by dropping what makes it understandable.',
   'Not: "The fence quote came in at 900, you put it off until spring, shall I ask again?" But: "You want a new north fence at the farm, because the old one leans and lets the dog out.\\nDone when: the new fence stands and the dog stays in."',
   'Not: "Settle whether work order 12 goes to Ann." But: "Repaint the barn before winter, because bare wood rots in the rain (work order 12).\\nDone when: every wall is painted before the first frost."',
@@ -125,8 +125,8 @@ export function finished(t: OrgThread, description: string): string {
   return links.length ? `${words}\n${CJK.test(words) ? '\u94fe\u63a5\uff1a' : 'Links: '}${links.join(' ')}` : words;
 }
 
-/** What a thread itself does not say: the task that keeps it, and the tasks its work went to. */
-export interface DescribeAbout { task?: string; project?: string; handed?: readonly string[] }
+/** What a thread itself does not say: the person's name, the task that keeps it, and the tasks its work went to. */
+export interface DescribeAbout { person?: string; task?: string; project?: string; handed?: readonly string[] }
 
 /**
  * What the model reads of a thread: where it is kept, how it began, his first and newest messages
@@ -143,6 +143,7 @@ export function describeInput(t: OrgThread, marker: string, about: DescribeAbout
   ];
   if (!words.some(([, text]) => text)) return null;
   const parts: Array<[string, string]> = [
+    ['The person is called', about.person?.trim() ?? ''],
     ['Kept by the task', [about.task, about.project ? `(project ${about.project})` : ''].filter(Boolean).join(' ')],
     ['Its work went to these agent tasks', (about.handed ?? []).join('; ')],
     ['Title', t.title],
@@ -168,10 +169,10 @@ export function readDescribed(text: string | null, wantsTitle: boolean): { descr
 
 /** The titles that tell what a thread is about; a task not found is left out. */
 async function aboutOf(taskId: string, t: OrgThread): Promise<DescribeAbout> {
-  const { getTask } = await import('../task-manager.js');
+  const [{ getTask }, { getConfig }] = await Promise.all([import('../task-manager.js'), import('../config-manager.js')]);
   const read = (id: string) => getTask(id).catch(() => null);
-  const [task, ...handed] = await Promise.all([read(taskId), ...(t.tasks ?? []).slice(0, 4).map(read)]);
-  return { ...(task ? { task: task.title, ...(task.project ? { project: task.project } : {}) } : {}), handed: handed.flatMap((x) => (x ? [x.title] : [])) };
+  const [config, task, ...handed] = await Promise.all([getConfig(), read(taskId), ...(t.tasks ?? []).slice(0, 4).map(read)]);
+  return { ...(config.user?.name ? { person: config.user.name } : {}), ...(task ? { task: task.title, ...(task.project ? { project: task.project } : {}) } : {}), handed: handed.flatMap((x) => (x ? [x.title] : [])) };
 }
 
 async function describeOne(taskId: string, id: string, o: DescribeOptions): Promise<DescribeRow | DescribeSkip> {
