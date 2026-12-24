@@ -11,7 +11,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { columnKeyframes, columnMotion, COLUMN_SLIDE_MS } from '../../web/src/pages/session-columns-motion'
+import { columnKeyframes, columnMotion, COLUMN_SLIDE_MS, reorderOf, slideReorderedColumns } from '../../web/src/pages/session-columns-motion'
 
 const box = (left: number, width: number) => ({ top: 0, left, width, height: 800 })
 
@@ -102,5 +102,39 @@ describe('auto-animate ratchet', () => {
     }
     expect(calls.length, 'Home still slides its columns with auto-animate').toBeGreaterThan(0)
     expect(offenders).toEqual([])
+  })
+})
+
+describe('a change of sides with nothing opened or closed (no child of the strip changes)', () => {
+  it('reorderOf says where each column stood, and nothing for an open, a close or no move', () => {
+    expect(reorderOf(['a', 'b'], ['b', 'a'])).toEqual([1, 0])
+    expect(reorderOf(['a', 'b', 'c'], ['a', 'c', 'b'])).toEqual([0, 2, 1])
+    expect(reorderOf(['a', 'b'], ['a', 'b'])).toBeNull()
+    expect(reorderOf(['a', 'b'], ['c', 'a'])).toBeNull()
+    expect(reorderOf(['a', 'b'], ['a'])).toBeNull()
+    expect(reorderOf(['a'], ['b', 'a'])).toBeNull()
+  })
+
+  const column = (left: number, width: number) => {
+    const played: Array<{ frames: Keyframe[]; options: KeyframeAnimationOptions }> = []
+    const el = { getBoundingClientRect: () => box(left, width), animate: (frames: Keyframe[], options: KeyframeAnimationOptions) => { played.push({ frames, options }) } } as unknown as HTMLElement
+    return { el, played }
+  }
+
+  it('slides each column from the place it had, which is the box at its old index', () => {
+    // b stood on the right and now stands on the left; a the other way.
+    const b = column(0, 400), a = column(400, 400)
+    slideReorderedColumns([b.el, a.el], [1, 0])
+    expect(b.played).toEqual([{ frames: [{ transform: 'translate(400px, 0px)' }, { transform: 'translate(0, 0)' }], options: expect.objectContaining({ duration: COLUMN_SLIDE_MS }) }])
+    expect(a.played[0]?.frames[0]).toEqual({ transform: 'translate(-400px, 0px)' })
+  })
+
+  it('a column that stays, one whose width changed with its place, and one not on the page do not slide', () => {
+    const stays = column(0, 300), wide = column(300, 500), narrow = column(800, 300)
+    slideReorderedColumns([stays.el, wide.el, narrow.el], [0, 2, 1])
+    expect(stays.played).toEqual([])
+    expect(wide.played, 'a slide at another width would cover its neighbour').toEqual([])
+    expect(narrow.played).toEqual([])
+    expect(() => slideReorderedColumns([null, column(400, 400).el], [1, 0])).not.toThrow()
   })
 })

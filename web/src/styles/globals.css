@@ -7853,6 +7853,10 @@ body.walnut-dragging {
   height: 100%;
   overflow: hidden;
   /* No transition: see .main-page-chat. */
+  /* The columns keep their order in the document and stand where their `order` puts them
+     (MainPage, sessionColumns.ts columnDomOrder), so after a change of sides the document's order
+     is not the order on screen: Tab goes through them as they stand, where the browser can. */
+  reading-flow: flex-visual;
 }
 
 .main-page-sessions-area.collapsed {

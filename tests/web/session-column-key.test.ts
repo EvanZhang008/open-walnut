@@ -47,7 +47,7 @@ const TRANSFORMS: Record<string, (cols: SessionSlot[]) => SessionSlot[]> = {
   keepColumnKeys: (cols) => columns.keepColumnKeys(cols, cols.map((c) => ({ id: c.id, locked: c.locked }))),
 }
 /** Exports that read a strip or build one from saved ids (which carry no key). */
-const NOT_TRANSFORMS = ['columnKey', 'realColumnCount', 'panelBudget', 'splitByLock', 'mergeUrlColumns']
+const NOT_TRANSFORMS = ['columnKey', 'columnDomOrder', 'realColumnCount', 'panelBudget', 'splitByLock', 'mergeUrlColumns']
 
 describe('a column keeps its key while its id changes in place', () => {
   it('an in-place swap keeps the key across a chain of swaps', () => {
@@ -104,9 +104,12 @@ describe('a column keeps its key while its id changes in place', () => {
   it('MainPage keys the column by its strip key and the panel inside by its id', () => {
     const src = fs.readFileSync(path.resolve(import.meta.dirname, '../../web/src/pages/MainPage.tsx'), 'utf8')
     expect(src).toMatch(/return settleColumnKeys\(keptChatRef\.current \? keepColumnKeys\(prev, strip\) : strip\);/)
-    const block = src.slice(src.indexOf('{sessionColumns.map((slot, idx) => {'))
-    expect(block).toMatch(/const colKey = columnKey\(slot\);/)
-    expect(block).toMatch(/<Fragment key=\{colKey\}>/)
+    // The columns are listed by their strip keys, in their document order (session-column-dom-order.test.ts).
+    expect(src).toMatch(/const shownColumnKeys = sessionColumns\.map\(columnKey\);/)
+    const at = src.indexOf('{columnDom.map((colKey) => {')
+    expect(at, 'the strip lists its columns by key').toBeGreaterThan(-1)
+    const block = src.slice(at)
+    expect(block).toMatch(/<div\s+key=\{colKey\}\s+className=\{`main-page-session-column/)
     expect(block).not.toMatch(/<(Fragment|div) key=\{sid\}/)
     for (const panel of ['DraftSessionPanel', 'WorkspacePreparingPanel', 'PendingSessionPanel']) {
       expect(block, `${panel} remounts for its new id`).toMatch(new RegExp(`<${panel} key=\\{sid\\}`))

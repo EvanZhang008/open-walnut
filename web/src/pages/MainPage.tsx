@@ -1,5 +1,5 @@
 import { countRender } from '@/utils/render-count';
-import { useState, useEffect, useLayoutEffect, useMemo, useRef, Fragment, type Dispatch, type SetStateAction } from 'react';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, type Dispatch, type SetStateAction } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useMotionHeld } from '@/hooks/useMotionHeld';
 import { useCommittedRef } from '@/hooks/useCommittedRef';
@@ -109,6 +109,7 @@ import {
   mergeUrlColumns,
   realColumnCount,
   addSessionColumn,
+  columnDomOrder,
   settleOpenedColumns,
   forceAddSessionColumn,
   withDraftSlots,
@@ -156,7 +157,7 @@ import {
 } from './home-panel-flags';
 import { deriveRepairTarget, type WalnutRepairTarget } from './repair-target';
 import { useAutoAnimate } from '@formkit/auto-animate/react';
-import { columnMotion } from './session-columns-motion';
+import { columnMotion, reorderOf, slideReorderedColumns } from './session-columns-motion';
 import { WorkspacePreparingPanel } from '@/components/workspaces/WorkspacePreparingPanel';
 import { draftWorkspaceRequest, setDraftWorkspace } from '@/components/workspaces/draft-workspace-store';
 import { useCleanupNotices } from '@/components/workspaces/useCleanupNotices';
@@ -1125,6 +1126,21 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   // one opened last, whatever its place on the strip (phone-shown-column.ts).
   const phoneShown = usePhoneShownColumn(sessionColumns);
   const mobileActiveIdx = phoneShown.index;
+  // The columns keep their order in the document and stand where layout puts them (flex `order`,
+  // sessionColumns.ts columnDomOrder): a change of sides moves no element, so no scroll box in a
+  // column ever leaves the document and starts at its top again. With no child changed there is
+  // nothing for auto-animate to play, so the slide of a change of sides is played here.
+  const shownColumnKeys = sessionColumns.map(columnKey);
+  const columnDomRef = useRef<readonly string[]>([]);
+  const columnDom = columnDomOrder(columnDomRef.current, shownColumnKeys);
+  const shownColumnKeysRef = useRef<readonly string[]>(shownColumnKeys);
+  useLayoutEffect(() => {
+    columnDomRef.current = columnDom;
+    const from = reorderOf(shownColumnKeysRef.current, shownColumnKeys);
+    shownColumnKeysRef.current = shownColumnKeys;
+    if (!from || phoneLayout || !shownRef.current || holdingRef.current || prefersReducedMotion()) return;
+    slideReorderedColumns(sessionColumns.map((c) => columnElement(c.id)), from);
+  });
 
   // Drop the focus when the task leaves the list (deleted elsewhere). Keeping the
   // row itself in sync is no longer this effect's job — `focusedTask` reads the
@@ -2187,7 +2203,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     return () => cancelAnimationFrame(frame);
   }, [sessionColumns]);
 
-  // Lock toggle — reorders slot; auto-animate handles the smooth slide.
+  // Lock toggle — reorders slot; slideReorderedColumns plays the slide.
   const handleToggleLockSession = useLeanCallback((sessionId: string) => {
     // A lock (or unlock) made on Home again ends an Org page's taking-off of it (org-side-columns).
     releaseHomeTakeoff(sessionId);
@@ -4077,7 +4093,8 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
 
       {/* Sessions Area — triage (first slot) + session columns.
           Combined ref: sessionPanel.panelRef (width resize observer) + auto-animate
-          (FLIP reorder on lock/unlock/close/evict). */}
+          (a column that stays slides when another opens or closes; a change of sides
+          alone is slideReorderedColumns). */}
       <div
         ref={sessionsAreaCombinedRef}
         className={`main-page-sessions-area${sessionColumns.length === 0 && !triagePanelOpen ? ' collapsed' : ''}`}
@@ -4102,11 +4119,22 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
             remove + insert under a click. The panel inside is keyed by the id, so it
             still remounts for its new session (tests/web/session-column-key.test.ts);
             with the experiment stable_chat_scrollers on it stays, and keys its own body
-            by the id instead, so the chat's scroll box stays the same element. */}
-        {sessionColumns.map((slot, idx) => {
+            by the id instead, so the chat's scroll box stays the same element.
+            The columns are listed in their document order (columnDom), which a change of
+            sides never changes, and each stands at its place on screen by its flex `order`
+            (twice its index; the dividers take the odd numbers between): React moves a
+            keyed child by taking it out of the document, which puts every scroll box in
+            it back at its top. */}
+        {/* Divider b trades width between the columns at b and b + 1 on screen, whichever those are. */}
+        {Array.from({ length: Math.max(0, colCount - 1) }, (_, boundary) => (
+          phoneLayout && boundary + 1 !== mobileActiveIdx + (triagePanelOpen ? 1 : 0) ? null : (
+            <div key={`split:${boundary}`} className="session-col-resize-handle" style={{ order: boundary * 2 + 1 }} {...colSplitHandleProps(boundary)} />
+          )
+        ))}
+        {columnDom.map((colKey) => {
+          const idx = shownColumnKeys.indexOf(colKey);
+          const slot = sessionColumns[idx];
           const sid = slot.id;
-          const colKey = columnKey(slot);
-          const needsDivider = idx > 0 || triagePanelOpen;
           const isDraft = isDraftColumnId(sid);
           const draft = isDraft ? draftById.get(sid) : undefined;
           const isPending = isPendingColumnId(sid);
@@ -4119,16 +4147,15 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
           // a column dragged under its floor (globals.css) takes the room from the others.
           const colIdx = idx + (triagePanelOpen ? 1 : 0);
           const colStyle: React.CSSProperties = colCount >= 2
-            ? { ...homeRowFloor, flex: `0 1 ${renderWeights[colIdx] ?? 0}%` }
-            : { ...homeRowFloor };
+            ? { ...homeRowFloor, order: colIdx * 2, flex: `0 1 ${renderWeights[colIdx] ?? 0}%` }
+            : { ...homeRowFloor, order: colIdx * 2 };
           // Phone: only the open column is on screen, so only it mounts (and fetches).
           if (phoneLayout && idx !== mobileActiveIdx) {
-            return <div key={colKey} className="main-page-session-column" data-column-id={sid} data-phone-parked="true" />;
+            return <div key={colKey} className="main-page-session-column" data-column-id={sid} data-phone-parked="true" style={{ order: colIdx * 2 }} />;
           }
-          return (<Fragment key={colKey}>
-            {/* This divider trades width between colIdx-1 and colIdx only. */}
-            {needsDivider && <div className="session-col-resize-handle" {...colSplitHandleProps(colIdx - 1)} />}
+          return (
             <div
+              key={colKey}
               className={`main-page-session-column${slot.locked ? ' is-locked' : ''}${idx === mobileActiveIdx ? ' is-mobile-active' : ''}${currentColumn === sid ? ' is-current' : ''}${fadingColumns.has(sid) ? ' is-closing' : ''}`}
               data-column-id={sid}
               style={colStyle}
@@ -4226,7 +4253,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
                 />
               )}
             </div>
-          </Fragment>);
+          );
         })}
       </div>
 

@@ -103,6 +103,38 @@ export function keepColumnKeys(before: SessionSlot[], after: SessionSlot[]): Ses
   return opened.length === 1 ? recycleClosedColumn(before, next, opened[0].id) : next;
 }
 
+/**
+ * The order of the columns in the document, given their keys as they stand on screen (`shown`,
+ * left to right) and the document order of the commit before (`before`). A column that stays keeps
+ * its place among the others that stay, whatever side it now stands on: MainPage places each column
+ * by layout (flex `order`), so a change of sides moves no element. React moves a keyed child by
+ * taking it out of the document and putting it back, and a scroll box that left the document starts
+ * at its top again with nothing unmounted (2026-12-24: two chats changed sides and the Threads list
+ * in the moved column went from the middle to its top; the chat's own transcript does the same).
+ * A column that opens goes in beside its neighbour on screen (after the nearest one to its left that
+ * stays, else before the nearest to its right), so the document reads left to right until a change
+ * of sides, and no column that stays is moved by an open or a close. `before` itself when nothing changed.
+ */
+export function columnDomOrder(before: readonly string[], shown: readonly string[]): readonly string[] {
+  const here = new Set(shown);
+  const order = before.filter((k, i) => here.has(k) && before.indexOf(k) === i);
+  const placed = new Set(order);
+  shown.forEach((key, at) => {
+    if (placed.has(key)) return;
+    placed.add(key);
+    for (let i = at - 1; i >= 0; i--) {
+      const left = order.indexOf(shown[i]);
+      if (left !== -1) { order.splice(left + 1, 0, key); return; }
+    }
+    for (let i = at + 1; i < shown.length; i++) {
+      const right = order.indexOf(shown[i]);
+      if (right !== -1) { order.splice(right, 0, key); return; }
+    }
+    order.push(key);
+  });
+  return order.length === before.length && order.every((k, i) => k === before[i]) ? before : order;
+}
+
 /** Real (budget-counting) columns: everything but the free-riding placeholders. */
 function realColumns(cols: SessionSlot[]): SessionSlot[] {
   return cols.filter(c => !isPlaceholderColumnId(c.id));

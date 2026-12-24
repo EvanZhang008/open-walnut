@@ -1,5 +1,7 @@
 /**
- * How Home's session columns move (auto-animate on `.main-page-sessions-area`, MainPage).
+ * How Home's session columns move (auto-animate on `.main-page-sessions-area`, MainPage; a change
+ * of sides with nothing opened or closed changes no child of the strip, so auto-animate sees
+ * nothing and `slideReorderedColumns` plays the same slide).
  *
  * A column that opens is whole in its first frame, and one that closes is gone in the next:
  * only a column that stays where it was sized before slides (a lock or unlock reorder), and
@@ -56,3 +58,30 @@ export const columnMotion: AutoAnimationPlugin = (el, action, first, second) => 
   }
   return new KeyframeEffect(el, frames, { duration: COLUMN_SLIDE_MS, easing: COLUMN_SLIDE_EASING });
 };
+
+/**
+ * Where each column stood before, when the strip only changed its order: for every key of `after`
+ * (left to right) its index in `before`. Null when a column opened or closed (auto-animate sees
+ * that change and plays it) or when nothing moved.
+ */
+export function reorderOf(before: readonly string[], after: readonly string[]): number[] | null {
+  if (before.length !== after.length) return null;
+  const from = after.map((key) => before.indexOf(key));
+  if (from.some((i) => i === -1) || from.every((i, at) => i === at)) return null;
+  return from;
+}
+
+/**
+ * The slide of columns that changed sides in place. The columns are placed by layout and keep their
+ * order in the document (sessionColumns.ts columnDomOrder), so there is no child change for
+ * auto-animate to play. A place on the strip has its width by its index, so the box a column had
+ * before is the box of the column standing at its old index now: one read, after the layout.
+ * `columns` are the column elements left to right as they stand now, `from` is reorderOf's answer.
+ */
+export function slideReorderedColumns(columns: ReadonlyArray<HTMLElement | null>, from: readonly number[]): void {
+  const boxes = columns.map((el) => el?.getBoundingClientRect());
+  columns.forEach((el, at) => {
+    const frames = el && from[at] !== at ? columnKeyframes('remain', true, boxes[from[at]], boxes[at]) : null;
+    if (frames) el!.animate(frames, { duration: COLUMN_SLIDE_MS, easing: COLUMN_SLIDE_EASING });
+  });
+}
