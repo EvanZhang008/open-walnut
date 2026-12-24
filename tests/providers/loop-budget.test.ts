@@ -53,6 +53,58 @@ describe('createLoopBudget', () => {
     expect(resumed).toBe(true)
   })
 
+  // 2026-12-24: resumed in the check phase of the iteration it began in, the work ran two slices
+  // before any timer (host-start-loop.test.ts measured twice the slice as the longest turn).
+  it('work that began in a timer yields to the timers that are due before it goes on, and so does each slice after', async () => {
+    const clock = fakeClock()
+    const budget = createLoopBudget(4, clock.now)
+    const order: string[] = []
+    /** A timer due by the time the slice ends: the loop runs it unless the slice goes on first. */
+    const dueTimer = (name: string) => {
+      setTimeout(() => { order.push(name) }, 1)
+      const until = performance.now() + 3
+      while (performance.now() < until) { /* the slice's own work */ }
+    }
+    await new Promise<void>((done) => {
+      setTimeout(async () => {
+        for (const slice of ['first', 'second', 'third']) {
+          budget.over()
+          dueTimer(`timer in the ${slice}`)
+          clock.advance(4)
+          expect(budget.over()).toBe(true)
+          await budget.yieldTurn()
+          order.push(`after the ${slice}`)
+        }
+        done()
+      }, 0)
+    })
+    expect(order).toEqual(['timer in the first', 'after the first', 'timer in the second', 'after the second', 'timer in the third', 'after the third'])
+  })
+
+  it('work that begins in a timer while the turn of resumed work is still open yields to the due timers too', async () => {
+    const clock = fakeClock()
+    const budget = createLoopBudget(4, clock.now)
+    const order: string[] = []
+    await budget.yieldTurn() // resumed in a check phase: its turn stays open into the next iteration
+    await new Promise<void>((done) => {
+      setTimeout(async () => {
+        budget.over()
+        setTimeout(() => { order.push('timer') }, 1)
+        const until = performance.now() + 3
+        while (performance.now() < until) { /* the slice's own work */ }
+        clock.advance(4)
+        expect(budget.over()).toBe(true)
+        await budget.yieldTurn()
+        order.push('after the slice')
+        done()
+      }, 0)
+      // The turn is held open until the timer above runs.
+      const until = performance.now() + 3
+      while (performance.now() < until) { /* the timer comes due */ }
+    })
+    expect(order).toEqual(['timer', 'after the slice'])
+  })
+
   it('a clock that reads 0 still starts the turn', () => {
     let t = 0
     const budget = createLoopBudget(4, () => t)

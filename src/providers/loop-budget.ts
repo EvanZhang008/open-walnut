@@ -6,7 +6,10 @@
  * server's timers and requests run between the turns.
  *
  * The turn starts with the first work that asks; the check phase of the same loop iteration ends it
- * (setImmediate), so work that yields resumes in a fresh turn.
+ * (setImmediate). Work that yields waits two check phases, so the timers and reads due by then always
+ * run before its next slice: one that began in a timer, resumed in the check phase of its own
+ * iteration, ran two slices in one turn (2026-12-24, the longest turn of host-start-loop.test.ts was
+ * twice the slice: 16 ms of 8, 10 ms of 5).
  */
 export interface LoopBudget {
   /** This turn's budget is spent: yield before the next piece. */
@@ -21,17 +24,26 @@ export function createLoopBudget(budgetMs = LOOP_BUDGET_MS, now: () => number = 
   let inTurn = false
   let turnStartedAt = 0
   const endTurn = () => { inTurn = false }
+  const startTurn = () => {
+    inTurn = true
+    turnStartedAt = now()
+    setImmediate(endTurn)
+  }
   return {
     over() {
       if (!inTurn) {
-        inTurn = true
-        turnStartedAt = now()
-        setImmediate(endTurn)
+        startTurn()
         return false
       }
       return now() - turnStartedAt >= budgetMs
     },
-    yieldTurn: () => new Promise<void>((resolve) => setImmediate(resolve)),
+    yieldTurn: () => new Promise<void>((resolve) => {
+      const resume = () => {
+        if (!inTurn) startTurn()
+        resolve()
+      }
+      setImmediate(() => { setImmediate(resume) })
+    }),
   }
 }
 
