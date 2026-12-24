@@ -150,6 +150,7 @@ const NOT_OWED: Record<string, string> = {
   'web/src/components/org/ack-stay-draw.ts > hisActSince': 'asks only whether a message new on the card since the stay has any answer yet: his words with nothing under them are his own act, which ends the stay; any words of the node under them, holding words too, are news read by the rules below',
   'web/src/components/org/ack-stay-draw.ts > boxNews': 'compares a greyed box\'s stored answer at his press and now, for news on that box: holding words that changed are news on it too',
   'src/core/org/thread-card-boxes.ts > historyOf': 'whether an answer there already says the earlier note: holding words that say it say it too',
+  'web/src/components/org/request-runs.ts > requestHeads': 'which Request a line of his is drawn in: words of the node filed under it, holding words too, keep it a Request of its own; it says nothing of whether it is answered',
   'web/src/components/org/thread-triage.ts > awaitsTriage': 'the node said something since: the card is no longer pending triage',
   'src/core/org/thread-groups.ts > awaitsPlacing': 'the node said something since: the thread is no longer pending triage (its entry into its group)',
 }

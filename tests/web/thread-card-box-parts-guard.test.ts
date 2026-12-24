@@ -128,7 +128,8 @@ describe('a box draws his messages, one answer, its keys and its time line', () 
     expect(MODEL).toMatch(/out\.push\(\{ key: NOTE_KEY, text: note, \.\.\.\(at \? \{ under: at \} : \{\}\), \.\.\.\(summaryUnread\(t\) && !t\.closed \? \{ unread: true as const \} : \{\}\) \}\);/)
     expect(MODEL).not.toMatch(/leavesWith|openShown|besideItsLead/)
     // The compact card draws the newest open box alone, the others counted (the boxes as drawn: a greyed box he acknowledged stays among them, thread-box-pictures.ts).
-    expect(VIEW).toMatch(/const pictured = useMemo\(\(\) => withStayPictures\(boxes\.open, /)
+    expect(VIEW).toMatch(/const pictured = useMemo\(\(\) => picturedBoxes\(boxes\.open, /)
+    expect(VIEW).toMatch(/function picturedBoxes\([^\n]*\n  return withStayPictures\(open, /)
     // With a stored compact drawn (threads_compact) the replies inside its one box are no boxes of their own: the same list with them folded in, and the list itself with none (thread-compact-model.ts openWithFold).
     expect(VIEW).toMatch(/const boxed = useMemo\(\(\) => openWithFold\(pictured, fold\), \[pictured, fold\]\);/)
     expect(VIEW).toMatch(/const open = newestOnly \? boxed\.slice\(-1\) : boxed;/)

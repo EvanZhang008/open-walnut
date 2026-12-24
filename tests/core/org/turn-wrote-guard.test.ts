@@ -100,6 +100,15 @@ describe('every way a turn writes a thread is seen by the link', () => {
     expect(calls.length).toBeGreaterThan(5)
     for (const c of calls) {
       if (/^\s*opTurn\(/.test(c.door)) continue
+      if (/^\s*x\.turn\b/.test(c.door)) {
+        // The door is handed in: every call of the file's own writer that hands one in makes it from the op call.
+        const writers = [...read(c.file).matchAll(/export async function (\w+)\(x: \{[^\n]*\bturn\?: TurnDoor/g)].map((m) => m[1]!)
+        expect(writers, `${c.file}: the function that is handed the turn`).toHaveLength(1)
+        const handed = files.flatMap((f) => [...read(f).matchAll(new RegExp(`\\b${writers[0]}\\((\\{[^\\n]*\\bturn\\b[^\\n]*)`, 'g'))]).filter((m) => !/^\{[^\n]*\bturn\?: /.test(m[1]!))
+        expect(handed.length, `${writers[0]} is handed a turn somewhere`).toBeGreaterThan(0)
+        for (const m of handed) expect(m[1], `${writers[0]}: its turn is the op call's`).toMatch(/\bturn: opTurn\(/)
+        continue
+      }
       if (/\brow\b/.test(c.door)) {
         // The row is the one the history keeps (endReplyRow reads it from the transcript): the last
         // streamed message may have none (a message of card lines alone folds into the reply before it).

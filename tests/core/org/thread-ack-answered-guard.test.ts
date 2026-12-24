@@ -73,11 +73,17 @@ describe('every group has its place on each surface, in his words', () => {
 
   it('the phone has the same groups, ids and words', () => {
     const model = read('ios-native/Walnut/Views/Org/OrgThreadModel.swift')
+    const words = read('ios-native/Walnut/Views/Org/OrgStatusWords.swift')
     // Every group, `finished` too: the phone reads a done thread's kind off the thread
     // (OrgThreadDoneKind.swift) and draws its own Done with the switches on.
     expect(model).toContain(`case ${THREAD_GROUPS.join(', ')}\n`)
     // `read` aside: with the finished kind's switches off the phone still draws it as a Done of its own (tests/web/ios-thread-done-group-guard.test.ts).
-    for (const g of THREAD_GROUPS) if (g !== 'read') expect(model, g).toContain(`case .${g}: return "${THREAD_GROUP_LABELS[g]}"`)
+    for (const g of THREAD_GROUPS) if (g !== 'read') {
+      // Written out, or a word of the phone's one table of status words (OrgStatusWords.swift).
+      const said = new RegExp(`case \\.${g}: return (?:"([^"]*)"|OrgStatusWords\\.(\\w+))`).exec(model)
+      const word = said?.[1] ?? new RegExp(`static let ${said?.[2]} = "([^"]*)"`).exec(words)?.[1]
+      expect(word, g).toBe(THREAD_GROUP_LABELS[g])
+    }
     // Its folds' ids, in the server's order: tests/web/thread-folds-guard.test.ts.
   })
 })

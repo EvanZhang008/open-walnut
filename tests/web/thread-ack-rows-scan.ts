@@ -34,6 +34,8 @@ const isFn = (n: ts.Node): n is ts.FunctionLikeDeclaration => ts.isFunctionDecla
 /** The element is drawn on a condition: see the file's comment. */
 function conditional(el: ts.Node): boolean {
   for (let n = el.parent; n; n = n.parent) {
+    // A fragment draws nothing itself: what is in it stands where the fragment does.
+    if (ts.isJsxFragment(n)) continue
     if (isJsx(n) || ts.isJsxOpeningElement(n) || ts.isJsxAttribute(n)) return false
     if (ts.isConditionalExpression(n)) return true
     if (ts.isBinaryExpression(n) && [ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken].includes(n.operatorToken.kind)) return true

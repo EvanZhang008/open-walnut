@@ -441,6 +441,10 @@ describe('what his own acknowledge draws below its copy waits until the copy lea
     expect(names('const A = () => <div>{x ? <Foo /> : <Bar testId="bar" />}</div>')).toEqual(['Foo', 'bar'])
     expect(names('function A() { if (!x) return null; return <section data-testid="s"><h3 /></section> }')).toEqual(['s'])
     expect(names('function A() { return <section data-testid="s" /> }')).toEqual([])
+    // Through a fragment, alone or in another: it draws nothing itself. One that always stands makes nothing conditional.
+    expect(names('const A = () => <h4>{x && <> <span data-testid="a">{x}</span></>}</h4>')).toEqual(['a'])
+    expect(names('const A = () => <div>{x ? null : <><><Foo /></></>}</div>')).toEqual(['Foo'])
+    expect(names('const A = () => <div><><p /></></div>')).toEqual([])
   })
 
   it('the motion holds them by where they stand, on every way a commit comes in', () => {

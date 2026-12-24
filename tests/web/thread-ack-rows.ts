@@ -34,6 +34,16 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-thread-groups': view('the list\'s root: drawn unless every group is empty'),
   },
   'web/src/components/org/OrgThreads.tsx': {
+    'org-thread-watched': card('in the head: the word that he or the node watches it: by the watch, never by an acknowledge'),
+    'org-thread-from': card('in the head: where it came from: gone only on a card with a moved line'),
+    TopicThreadBadge: card('its topic\'s mark, on a card that is open: by the topic, never by an acknowledge'),
+    ThreadParentLine: card('the thread it hangs under (threads_layers): by its stored parent'),
+    ThreadOutdated: card('the line saying its words no longer hold (threads_organize): by the node\'s flag'),
+    TaskChips: card('the tasks it went to: by its stored tasks'),
+    ThreadSweepFoot: card('the sweep\'s own line while its frame has the focus: by the sweep, and the mark of the card\'s end, out of the layout'),
+    'org-thread-closed': card('a closed card\'s words in its actions row: drawn once a press closed it, in the card\'s own row'),
+    'org-thread-reopen': card('a closed card\'s Reopen, beside those words'),
+    'span.ask-card-tools': card('an open card\'s Snooze and Watch: gone with its close, in the card\'s own row'),
     ThreadNews: card('the Time view\'s one dot at the top, out of the layout: his acknowledge moves nothing with it'),
     'ThreadLayersContext.Provider': view('the list\'s root, handed to the greyed set of its cards (useAckStay.tsx provide): drawn with the list, never by an acknowledge'),
     CardWriteFailure: card('the line saying his write was refused (thread-write-failure.tsx): drawn by the refusal after the copy is put back, never by an acknowledge going through'),
@@ -119,6 +129,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-threads-closed': row('"N closed this week": drawn once his acknowledge closed the first card of the week'),
   },
   'web/src/components/org/thread-reply-entries.tsx': {
+    'org-thread-entry-waits': card('in a held row\'s footer line: that it still waits for its answer, by the held fact'),
     CardWriteFailure: card('the line saying his write was refused (thread-write-failure.tsx): drawn by the refusal after the copy is put back, never by an acknowledge going through'),
     'div.org-thread-via': card('a message\'s Follow up mark'),
     'org-thread-split': card('Split out on a message'),
@@ -146,6 +157,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
   },
   // The boxed card's body (threads_card_boxes): one box per follow-up of his, each with its own Acknowledge.
   'web/src/components/org/thread-card-boxes.tsx': {
+    'org-thread-boxes': card('the ground of the card\'s boxes, under its description: drawn while a box, open or behind Earlier, is on the card, and an acknowledge leaves the box behind Earlier'),
     MoreResponses: card('what he was answered before the decision asked him, over its question: by his message\'s stored replies, never by an acknowledge'),
     CardWriteFailure: card('the line saying his write was refused (thread-write-failure.tsx): drawn by the refusal after the copy is put back, never by an acknowledge going through'),
     'org-thread-entry-head': card('a box\'s label (the node\'s own words, an update): by the box\'s kind'),
@@ -200,6 +212,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-thread-compact-ack': card('the combined box\'s own Acknowledge, drawn only while the card\'s own key does not read exactly its replies (compactOwnKey): his Acknowledge of another box can take it away, in his answer\'s card, held'),
   },
   'web/src/components/org/thread-fold.tsx': {
+    FoldedTime: card('a folded line\'s time: left out on the line of a card he acknowledged whole, whose label stands there'),
     ThreadState: card('a folded line\'s state: left out on the line of a card he acknowledged whole, whose label stands there'),
     FoldedStayLabel: card('"Acknowledged" with its Undo on the line of a card he acknowledged whole: drawn on that card\'s own line at his press'),
     'org-thread-folded-words': card('a folded line\'s subject and latest'),
@@ -211,6 +224,8 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-thread-from': view('the Tree alone: the task a row names, as its card does in the List; no card is acknowledged in the Tree'),
   },
   'web/src/components/org/thread-reply-body.tsx': {
+    RowWords: card('the card\'s words when none of its answers is an entry: the description, by the record'),
+    PreviousSummary: card('the earlier note folded under those words: by the record'),
     'org-thread-summary-stale': card('the description is older than his message'),
   },
   'web/src/components/org/ThreadTriageGroup.tsx': {
@@ -218,6 +233,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     ThreadGroupHead: row('Pending triage\'s head and count, drawn with its first thread (or his first unfiled message when every group folds)'),
   },
   'web/src/components/org/ThreadGroupHead.tsx': {
+    AckStayRing: row('"N acknowledged" and its ring after the count, drawn at his press: inside the head\'s own line, it changes no height'),
     'org-thread-group-unread': row('a folded head\'s unread dot: inside the head\'s own line, it changes no height'),
     'org-thread-group-related': row('the Tree head\'s "+ N related" beside its count: inside the head\'s own line, it changes no height; an acknowledge that takes the last relative out of a group drops the words, never a line'),
   },
