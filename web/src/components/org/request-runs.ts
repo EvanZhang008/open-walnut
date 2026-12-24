@@ -14,7 +14,8 @@ import { headsOf } from '../../../../src/core/org/same-question';
 import { asksAnswer } from '../../../../src/core/org/thread-answer-facts';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import { entriesOf } from './request-view-model';
-import { flat, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { splitEarlier } from '../../../../src/core/org/thread-reply-view';
+import { flat, saysNote, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
 type Msg = OrgThreadMessage & { reactsTo?: unknown; replies?: ThreadReply[] };
 type Box = CardBox<OrgThreadMessage>;
@@ -96,26 +97,33 @@ export function inAskedOrder<X extends { b: { kind?: string; at: string; asked?:
   return runs.map((run, i) => ({ run, i, at: when(run) })).sort((a, b) => a.at.localeCompare(b.at) || a.i - b.i).map((x) => x.run);
 }
 
-/** The node's words stored under a message of his, the last said; none for holding words. */
-function storedUnder(m: Msg): ThreadReply | undefined {
-  return (m.replies ?? []).filter((r) => r.kind !== 'working' && (r.text.trim() || r.ask?.trim())).sort((a, b) => a.at.localeCompare(b.at)).pop();
+/**
+ * Words of the node without the older ones a write kept at their end ("Earlier: ..."): the card draws the two apart, so
+ * the stored whole matched neither and was drawn beside them (2026-12-24, QA on his threads: 24). Pure.
+ */
+export const ownPart = (text: string): string => splitEarlier(text).head || text.trim();
+
+/** The node's words stored under a message of his, the last said; none for holding words. `apart`: without the older ones it carries (a card drawn as Requests says those of their own). */
+function storedUnder(m: Msg, apart = false): ThreadReply | undefined {
+  const r = (m.replies ?? []).filter((r) => r.kind !== 'working' && (r.text.trim() || r.ask?.trim())).sort((a, b) => a.at.localeCompare(b.at)).pop();
+  return r && apart ? { ...r, text: ownPart(r.text) } : r;
 }
 
 /** What reads a message's own answer; `atWork`: words said while at work, the only ones it has. */
 type Stored = (m: Msg) => (ThreadReply & { atWork?: true }) | undefined;
 
-/** Those words, never a decision he has not made (`deciding`), which is a box of its own. */
-export const storedOwn = (deciding: boolean): Stored => (m) => storedUnder(deciding ? { ...m, replies: (m.replies ?? []).filter((r) => r.kind !== 'ask') } : m);
+/** Those words, never a decision he has not made (`deciding`), which is a box of its own; one he made is what was said then. */
+export const storedOwn = (deciding: boolean, apart = true): Stored => (m) => storedUnder(deciding ? { ...m, replies: (m.replies ?? []).filter((r) => r.kind !== 'ask' || (apart && !!r.acted)) } : m, apart);
 
 /** The same where each question is an item of its own: holding words too when nothing else was said. */
-export const storedAlone = (deciding: boolean): Stored => (m) => storedOwn(deciding)(m)
-  ?? storedOwn(deciding)({ ...m, replies: (m.replies ?? []).map((r) => (r.kind === 'working' ? { ...r, kind: 'answer' as const, atWork: true as const } : r)) });
+export const storedAlone = (deciding: boolean, apart = false): Stored => (m) => storedOwn(deciding, apart)(m)
+  ?? storedOwn(deciding, apart)({ ...m, replies: (m.replies ?? []).map((r) => (r.kind === 'working' ? { ...r, kind: 'answer' as const, atWork: true as const } : r)) });
 
 /** The message of his the node's words `u` are stored under, and those words whole: the reply written at their time, else the last that says the same. An earlier note keeps the head of a long one (core/org/reply-earlier-of.ts earlierLines). */
-function askedFor(u: Box, messages: readonly Msg[]): { id: string; text: string; kind: ThreadReply['kind'] } | undefined {
+function askedFor(u: Box, messages: readonly Msg[], apart: boolean): { id: string; text: string; kind: ThreadReply['kind']; acted: boolean } | undefined {
   const words = flat(u.text ?? '');
   const head = u.kind === 'update' && words.endsWith('\u2026') ? words.slice(0, -1).trimEnd() : '';
-  const all = messages.flatMap((m) => (m.replies ?? []).map((r) => ({ id: m.id, at: r.at, text: r.text, kind: r.kind }))).sort((a, b) => a.at.localeCompare(b.at));
+  const all = messages.flatMap((m) => (m.replies ?? []).map((r) => ({ id: m.id, at: r.at, text: apart ? ownPart(r.text) : r.text, kind: r.kind, acted: !!r.acted }))).sort((a, b) => a.at.localeCompare(b.at));
   const same = all.filter((x) => flat(x.text) === words);
   return same.find((x) => x.at === u.at) ?? same.pop() ?? (head ? all.filter((x) => flat(x.text).startsWith(head)).pop() : undefined);
 }
@@ -133,7 +141,7 @@ export function withOwnAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread,
   const updates = new Set([...boxes.open, ...boxes.earlier].filter((b) => b.kind === 'update').map((b) => flat(b.text ?? '')));
   const cut = (b: Box): Box[] => {
     if (b.messages.length < 2 || !(b.text?.trim() || b.live) || b.part || b.kind === 'decision') return [b];
-    const its = flat(b.text ?? '');
+    const its = flat(ownPart(b.text ?? ''));
     const out: Box[] = [];
     let from = 0;
     b.messages.slice(0, -1).forEach((m, i) => {
@@ -176,7 +184,7 @@ export function withOwnAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread,
  * made yet is its own box, never the answer of the question it is stored under. Pure.
  */
 export function withUpdatesUnder(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, { stored: own, requests }: { stored?: Stored; requests?: boolean } = {}): CardBoxes<OrgThreadMessage> {
-  const stored = own ?? storedAlone(!!boxes.decision);
+  const stored = own ?? storedAlone(!!boxes.decision, requests);
   const newest = requests ? boxes.open.find((b) => b.kind === 'update' && !!b.ack)?.ack : undefined;
   const byId = new Map((t.messages as readonly Msg[]).map((m) => [m.id, m]));
   const all = [...boxes.open, ...boxes.earlier];
@@ -184,14 +192,24 @@ export function withUpdatesUnder(boxes: CardBoxes<OrgThreadMessage>, t: OrgThrea
   // The updates by the message each is stored under; of two under one, the newer.
   const under = new Map<string, { u: Box; text: string }>();
   for (const u of all) {
-    const on = u.kind === 'update' && u.text?.trim() ? askedFor(u, t.messages as readonly Msg[]) : undefined;
-    if (on && own && (on.kind === 'working' || (on.kind === 'ask' && boxes.decision))) continue;
+    const on = u.kind === 'update' && u.text?.trim() ? askedFor(u, t.messages as readonly Msg[], !!requests) : undefined;
+    if (on && own && (on.kind === 'working' || (on.kind === 'ask' && boxes.decision && !on.acted))) continue;
     if (on && (under.get(on.id)?.u.at ?? '') <= u.at) under.set(on.id, { u, text: on.text });
   }
   const replyOf = (m: OrgThreadMessage): ReturnType<Stored> => { const x = byId.get(m.id); return x && stored(x); };
   const joined = new Map<Box, Box>();
   const inPlace = new Map<Box, Box[]>();
   const read: Box[] = [];
+  // His question as answered by those very words: one box, which asks to be read while the update does.
+  for (const q of requests ? all.filter((b) => b.kind === 'answer' && !b.ack && !b.live && !b.part && b.messages.length > 0) : []) {
+    const on = q.messages.map((m) => under.get(m.id)).find((x) => x && !joined.has(x.u) && flat(x.text) === flat(ownPart(q.text ?? '')));
+    if (!on) continue;
+    // The older words it carries stand in a box of their own, or stay with it. Its time stays the answer's.
+    const { note } = splitEarlier(q.text ?? '');
+    const text = note && !all.some((b) => b !== q && !!b.text && saysNote(b.text, note)) ? q.text! : on.text;
+    joined.set(on.u, { ...q, ackId: on.u.ackId, ack: on.u.ack, text, fromUpdate: true, ...(on.u.unread ? { unread: true as const } : {}) });
+    inPlace.set(q, []);
+  }
   for (const q of all.filter(bare)) {
     const ends = q.messages.flatMap((m, i) => (under.has(m.id) || replyOf(m) ? [i + 1] : []));
     if (!ends.length) continue;

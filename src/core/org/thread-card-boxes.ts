@@ -468,7 +468,7 @@ export function historyOf<M extends ViewMessage>(t: ViewThread<M> & Described & 
  * Other words say the note already: the same words, or words that hold a note long enough to be the
  * same thing (a short "Done." inside a longer answer is not it: review round 1 of 2026-12-06, F4). Pure.
  */
-function saysNote(s: string, note: string): boolean {
+export function saysNote(s: string, note: string): boolean {
   const n = flat(note).replace(/\u2026$/, '').trimEnd();
   return flat(s) === n || (n.length >= SAID_MIN && flat(s).includes(n));
 }

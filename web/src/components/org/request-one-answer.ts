@@ -10,7 +10,7 @@ import type { OrgThreadMessage } from '@/api/org-threads';
 import type { OrgThread } from '@/api/org-threads';
 import { sameEnd } from '../../../../src/core/org/one-reply';
 import { withMoreAnswers } from './request-more-answers';
-import { storedOwn, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
+import { ownPart, storedAlone, storedOwn, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
 import { flat, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
 type Box = CardBox<OrgThreadMessage>;
@@ -25,7 +25,8 @@ function saidOnce(all: readonly Box[]): Box[][] {
   const same = new Map<string, Box[]>();
   for (const b of all) {
     if (b.kind !== 'answer' || b.live || b.part || !b.messages.length || !b.text?.trim()) continue;
-    const k = flat(b.text);
+    // Filed with the older words a write kept at its end, or without them: one reply.
+    const k = flat(ownPart(b.text));
     same.set(k, [...(same.get(k) ?? []), b]);
   }
   return [...same.values()].flatMap((bs) => {
@@ -76,12 +77,15 @@ export function oneAnswerOnce<B extends CardBoxes<OrgThreadMessage>>(boxes: B): 
 
 /**
  * A card's boxes as its Requests draw them: each of his messages with the answer of its own, each update in the question it answers, each read question with the
- * answer the thread keeps under it, what else it keeps under them, and then each answer whole in one place. In this order: an answer put in after
+ * answer the thread keeps under it, what else it keeps under them, and then each answer whole in one place. A read question the node only said "on it" to shows that. In this order: an answer put in after
  * the look for twins stood there a second time, beside the update that said it (2026-12-24, QA on his threads).
  */
 export function requestBoxes(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): CardBoxes<OrgThreadMessage> {
   const stored = storedOwn(!!boxes.decision);
-  return oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, t, stored), t, { stored, requests: true }), t, stored), t, stored));
+  const alone = storedAlone(!!boxes.decision, true);
+  const said = new Set(boxes.open.map((b) => flat(b.text ?? '')));
+  const filled: typeof stored = (m) => { const r = stored(m) ?? alone(m); return r?.atWork && said.has(flat(r.text)) ? undefined : r; };
+  return oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, t, stored), t, { stored, requests: true }), t, filled), t, stored));
 }
 
 /** The same for a list of conversations, one item each (thread-time-model.ts): his messages stand together over the one answer. */

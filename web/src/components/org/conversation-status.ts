@@ -25,6 +25,7 @@ import type { NoticeTone } from '@/components/common/NoticeCard';
 import type { OrgThread } from '@/api/org-threads';
 import { GROUP_DOT, type ThreadBadge } from './thread-badge';
 import { entriesOf, REQUEST_GROUP_LABEL } from './request-view-model';
+import { splitEarlier } from '../../../../src/core/org/thread-reply-view';
 import { readsWithOf } from './thread-card-boxes-model';
 import type { CardBoxes } from '../../../../src/core/org/thread-card-boxes';
 
@@ -94,7 +95,7 @@ export function conversationsOf(t: OrgThread & ServedStatus5): ThreadConversatio
 }
 
 /** What names a box of a card: its key (its first message's id, `opener`, `decision`), its kind, his messages, its words, whether they ask him to read them, whether the card draws the open decision in a box of its own, whether it draws a key to read it with (`readKey`, threads_keys_below: a box asks to be read exactly when it has one; not given, by its `ack`), and the other messages of his its one answer is filed under (`also`, request-one-answer.ts). */
-export interface BoxRef { key: string; kind?: string; messages?: ReadonlyArray<{ id: string }>; text?: string; ack?: unknown; unread?: true; waits?: boolean; live?: true; decisionApart?: true; readKey?: boolean; also?: ReadonlyArray<{ id: string; at: string }> }
+export interface BoxRef { key: string; kind?: string; messages?: ReadonlyArray<{ id: string }>; text?: string; ack?: unknown; unread?: true; waits?: boolean; live?: true; decisionApart?: true; readKey?: boolean; also?: ReadonlyArray<{ id: string; at: string }>; filed?: string; fromUpdate?: true }
 
 const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 /** The requests a box draws: his messages', or the first post's for the opener box. */
@@ -274,14 +275,16 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   const works = !t.closed && (mine.length ? mine.some((r) => r.status === 'working' || (r.status === 'needs' && b.waits !== false)) : b.kind === 'opener' && !c.requests.some((r) => r.replies.length > 0));
   const words = flat(b.text ?? '');
   const from = (mine.length ? mine : c.requests).flatMap((r) => r.replies.map((x) => read(x, r.replies)));
-  const drawn = words ? from.filter((x) => flat(x.r.text) === words) : [];
+  // A Request's box says a reply without the older words stored at its end (request-runs.ts ownPart).
+  const says = (text: string): boolean => flat(text) === words || ((!!b.filed || !!b.fromUpdate) && flat(splitEarlier(text).head) === words);
+  const drawn = words ? from.filter((x) => says(x.r.text)) : [];
   // His own words, or his ask on "on it": no word of the node here is for him. The open decision filed under
   // his ask is said once, by its own box where the card draws one.
   const answers = (b.kind === 'opener' && hisOpener(opener) ? [] : drawn.length ? drawn : mine.length ? from : []).filter((x) => !(b.decisionApart && x.stands) && (!his || x.r.kind !== 'working'));
   const best = b.live ? undefined : urgent(answers);
   if (best && !(b.readKey === false && best.status === 'read')) {
     // One answer filed under several of his messages is one message to him.
-    const filed = b.also?.length ? c.requests.filter((r) => r.messageIds.some((id) => b.also!.some((a) => a.id === id))).flatMap((r) => r.replies.map((x) => read(x, r.replies))).filter((x) => (x.r.at === best.r.at || b.also!.some((a) => a.at === x.r.at)) && flat(x.r.text) === words) : [];
+    const filed = b.also?.length ? c.requests.filter((r) => r.messageIds.some((id) => b.also!.some((a) => a.id === id))).flatMap((r) => r.replies.map((x) => read(x, r.replies))).filter((x) => (x.r.at === best.r.at || b.also!.some((a) => a.at === x.r.at)) && says(x.r.text)) : [];
     return { ...said(best), ...(best.status !== 'acknowledged' ? itemsOf([...answers, ...filed].filter((x) => x.status === best.status)) : {}) };
   }
   if (b.readKey ?? (b.ack || b.unread)) return { status: 'read' };

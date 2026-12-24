@@ -11,13 +11,16 @@ import type { ViewMessage } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { holdsWords } from '../../../../src/core/org/one-reply';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
-import { storedOwn } from './request-runs';
-import { flat, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { sameEnd } from '../../../../src/core/org/one-reply';
+import { earlierHeadFor, notesIn, splitEarlier } from '../../../../src/core/org/thread-reply-view';
+import { ownPart, storedOwn } from './request-runs';
+import { flat, saysNote, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
 type Msg = OrgThreadMessage & { replies?: ThreadReply[] };
 type Box = CardBox<OrgThreadMessage>;
 
-const within = (whole: string, words: string): boolean => holdsWords(whole, words, words.trimEnd().endsWith('\u2026'));
+/** `whole` says `words`: the same, or a run of its paragraphs, or long ones inside it (a note keeps no empty lines). */
+const within = (whole: string, words: string): boolean => saysNote(whole, words) || holdsWords(whole, words, words.trimEnd().endsWith('\u2026'));
 
 export function withMoreAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, stored: ReturnType<typeof storedOwn> = storedOwn(!!boxes.decision)): CardBoxes<OrgThreadMessage> {
   const byId = new Map((t.messages as readonly Msg[]).map((m) => [m.id, m]));
@@ -26,24 +29,42 @@ export function withMoreAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread
   const now = new Map<Box, Box>();
   // Of one answer kept under two messages, the one asked last has it, as everywhere (request-one-answer.ts).
   const answered = all.filter((b) => b.messages.length > 0 && !b.part && (!!b.text?.trim() || !!b.live || b.kind === 'decision'));
+  const mores = new Map<Box, NonNullable<Box['more']>>();
+  // The answers of a message that are said: each one, and the newest of any kind; none the node corrected.
+  const keptOf = (id: string): ThreadReply[] => {
+    const replies = byId.get(id)?.replies ?? [];
+    const newest = replies.length ? stored(byId.get(id)!) : undefined;
+    return replies.filter((r) => (r.kind === 'answer' || (r.name === newest?.name && r.at === newest.at)) && !replies.some((x) => x.replaces === r.name));
+  };
+  const every = answered.flatMap((b) => b.messages.flatMap((m) => keptOf(m.id)));
+  // The older words a write kept at the end of a reply (ownPart): said by a box of the card or an answer of their own, else with it.
+  // Only what stands nowhere: its own words may be another box's, the note one of them carries (`b`: whose own words they are is drawn whole).
+  const wordsOf = (r: ThreadReply, b: Box): string => {
+    const head = ownPart(r.text) || r.ask?.trim() || '';
+    const said = (n: string): boolean => drawn.some((d) => saysNote(d, n)) || every.some((x) => x !== r && saysNote(ownPart(x.text), n));
+    // The card draws several as one, so they are looked for together first.
+    const { note } = splitEarlier(r.text);
+    const left = !note || said(note) ? [] : notesIn(r.text).filter((n) => !said(n));
+    const own = left.length > 0 && flat(head) !== flat(ownPart(b.text ?? '')) && drawn.some((d) => within(d, head)) ? '' : head;
+    return [own, ...left.map((n) => `${earlierHeadFor(head, n)} ${n}`)].filter(Boolean).join('\n\n');
+  };
   for (const b of answered.sort((x, y) => (y.asked ?? y.at).localeCompare(x.asked ?? x.at))) {
-    const more: NonNullable<Box['more']> = [];
     for (const m of [...b.messages].reverse()) {
-      const replies = byId.get(m.id)?.replies ?? [];
-      const newest = replies.length ? stored(byId.get(m.id)!) : undefined;
-      const kept = replies.filter((r) => (r.kind === 'answer' || (r.name === newest?.name && r.at === newest.at)) && !replies.some((x) => x.replaces === r.name));
       // Newest first: of two that say the same, or one inside the other, the later one stands.
-      for (const r of kept.sort((x, y) => y.at.localeCompare(x.at))) {
-        const text = r.text.trim() || r.ask?.trim();
+      for (const r of keptOf(m.id).sort((x, y) => y.at.localeCompare(x.at))) {
+        const text = wordsOf(r, b);
         if (!text || drawn.some((d) => within(d, text))) continue;
         drawn.push(text);
         // A copy that holds the box's own words is drawn in their place; the box keeps its words, which its Acknowledge and status go by.
-        const whole = b.kind !== 'decision' && !!b.text?.trim() && !more.some((x) => x.whole) && within(text, b.text);
-        more.push({ at: r.at, text, ...(r.sid ? { sid: r.sid } : {}), ...(r.host ? { host: r.host } : {}), ...(whole ? { whole: true as const } : {}) });
+        // So is the whole of a reply whose part another box has: one turn's end, filed under two messages.
+        const holds = (x: Box): boolean => x.kind !== 'decision' && !x.live && !!x.text?.trim() && !mores.get(x)?.some((y) => y.whole) && within(text, x.text);
+        const on = holds(b) ? b : answered.find((x) => sameEnd(x.at, r.at) && (boxes.open.includes(x) || !boxes.open.includes(b)) && holds(x));
+        const to = on ?? b;
+        mores.set(to, [...(mores.get(to) ?? []), { at: r.at, text, ...(r.sid ? { sid: r.sid } : {}), ...(r.host ? { host: r.host } : {}), ...(on ? { whole: true as const } : {}) }]);
       }
     }
-    if (more.length) now.set(b, { ...b, more: more.sort((x, y) => x.at.localeCompare(y.at)) });
   }
+  for (const [b, more] of mores) now.set(b, { ...b, more: more.sort((x, y) => x.at.localeCompare(y.at)) });
   if (!now.size) return boxes;
   const put = (b: Box): Box => now.get(b) ?? b;
   return { decision: boxes.decision && put(boxes.decision), open: boxes.open.map(put), earlier: boxes.earlier.map(put) };

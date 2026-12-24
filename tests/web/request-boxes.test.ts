@@ -1,9 +1,11 @@
 /** The boxes of a card drawn as Requests (web/src/components/org/request-one-answer.ts requestBoxes): made-up threads only. */
 import { describe, expect, it } from 'vitest'
 import { requestBoxes } from '../../web/src/components/org/request-one-answer'
+import { storedAlone, withStoredReplies } from '../../web/src/components/org/request-runs'
 import { besideOwn, ownWords } from '../../web/src/components/org/request-more-answers'
 import { newPartOf } from '../../web/src/components/org/thread-box-held-above'
 import { withStayPictures } from '../../web/src/components/org/thread-box-pictures'
+import { EARLIER_LABEL } from '../../src/core/org/thread-reply-view'
 import { readsWithOf } from '../../web/src/components/org/thread-card-boxes-model'
 
 const box = (id: string, asked: string, text: string | null, at = '2026-01-01T12:00:00.000Z', read = false) => ({
@@ -121,6 +123,88 @@ describe('the boxes of a card drawn as Requests', () => {
         // Its Acknowledge and its status go by the words it had.
         expect(b!.text).toBe('Dug.')
       }
+    })
+
+    it('a reply stored with the older words a write kept at its end is one with the update and the note the card draws apart (24 of his threads said it twice)', () => {
+      const note = 'The north bed needs a deeper trench before the frost comes.'
+      const whole = `Planted on Saturday.\n\n${EARLIER_LABEL.en} ${note}`
+      const update = { key: 'description', ackId: 'description', kind: 'update', messages: [], text: 'Planted on Saturday.', at: at(6), ack: { id: 'description', at: at(6) } }
+      const carried = { key: 'earlier-note', ackId: 'earlier-note', kind: 'update', messages: [], text: note, at: '', ack: null, unread: true }
+      const drawnOnce = (b: unknown) => { const w = all(b).flatMap(says).filter(Boolean).join('\n'); return [w.split('Planted on Saturday.').length - 1, w.split(note).length - 1] }
+      // Beside an answer he read, in a question with none, and as that question's own stored answer.
+      const under = thread(msg('m1', 1, [reply('First.', 2), reply(note, 4, 'update'), reply(whole, 6, 'update')]))
+      expect(drawnOnce(requestBoxes(boxes([update], [read('m1', 1, 'First.', 2), carried]), under))).toEqual([1, 1])
+      expect(drawnOnce(requestBoxes(boxes([update], [{ ...box('m1', at(1), null), waits: false }, carried]), under))).toEqual([1, 1])
+      const own = requestBoxes(boxes([update], [read('m1', 1, whole, 6), carried]), under)
+      expect(drawnOnce(own)).toEqual([1, 1])
+      // It asks to be read, with the update's own key.
+      expect(open(own).map((b) => [b.key, b.ack])).toEqual([['m1', { id: 'description', at: at(6) }]])
+      // Older words that stand nowhere else are said.
+      expect(drawnOnce(requestBoxes(boxes([], [read('m1', 1, 'First.', 2)]), thread(msg('m1', 1, [reply('First.', 2), reply(whole, 6)]))))).toEqual([1, 1])
+      // A note keeps no empty lines: still the same words.
+      const long = 'The trench is forty centimetres deep now.\n\nThe straw goes on tomorrow.'
+      const flatNote = { ...carried, text: long.replace('\n\n', '\n \n') }
+      const out = requestBoxes(boxes([], [read('m1', 1, 'First.', 2), flatNote]), thread(msg('m1', 1, [reply('First.', 2), reply(long, 4)])))
+      expect(all(out).flatMap(says)).toEqual(['First.', flatNote.text])
+    })
+
+    it('the same with its own words in another box: only the older ones are left to say, and they are', () => {
+      const note = 'The north bed needs a deeper trench before the frost comes.'
+      const whole = `Planted on Saturday, both of the beds.\n\n${EARLIER_LABEL.en} ${note}`
+      const carried = { key: 'earlier-note', ackId: 'earlier-note', kind: 'update', messages: [], text: 'Planted on Saturday, both of the beds.', at: '', ack: null }
+      const out = requestBoxes(boxes([], [read('m1', 1, 'First.', 2), carried]), thread(msg('m1', 1, [reply('First.', 2), reply(whole, 6)])))
+      expect(all(out).flatMap(says)).toEqual(['First.', `${EARLIER_LABEL.en} ${note}`, 'Planted on Saturday, both of the beds.'])
+    })
+
+    it('holding words, or a decision he made, that an unread update says are said by it alone', () => {
+      const update = (text: string) => ({ key: 'description', ackId: 'description', kind: 'update', messages: [], text, at: at(6), ack: { id: 'description', at: at(6) } })
+      const bare = { ...box('m1', at(1), null), waits: false }
+      const texts = (b: unknown) => all(b).flatMap(says).filter(Boolean)
+      expect(texts(requestBoxes(boxes([update('On it.')], [bare]), thread(msg('m1', 1, [reply('On it.', 6, 'working')]))))).toEqual(['On it.'])
+      const made = { ...reply('Two shops.', 6, 'ask'), ask: 'Which shop?', acted: { at: at(7), how: 'choice' } }
+      const decision = { key: 'decision', ackId: 'description', kind: 'decision', messages: [], text: 'Which day?', at: at(8), ack: null }
+      const card = { ...(boxes([update('Two shops.')], [bare]) as object), decision } as never
+      expect(texts(requestBoxes(card, thread(msg('m1', 1, [made]))))).toEqual(['Two shops.'])
+    })
+
+    it('one answer filed under two messages that the update repeats later is drawn once', () => {
+      const update = { key: 'description', ackId: 'description', kind: 'update', messages: [], text: 'Both.', at: at(9), ack: { id: 'description', at: at(9) } }
+      const t = thread(msg('m1', 1, [reply('Both.', 5)]), msg('m2', 3, [reply('Both.', 5)]))
+      const out = requestBoxes(boxes([update], [read('m1', 1, 'Both.', 5), read('m2', 3, 'Both.', 5)]), t)
+      expect(said(out).filter(([, x]) => x === 'Both.')).toHaveLength(1)
+      expect(all(out).filter((b) => b.ack).map((b) => b.ack)).toEqual([{ id: 'description', at: at(9) }])
+    })
+
+    it('an answer of a message in view never moves behind Load earlier', () => {
+      const s = (n: number) => `2026-01-01T12:00:${String(n).padStart(2, '0')}.000Z`
+      const t = thread(msg('m1', 1), msg('m2', 3, [reply('Two.', 4), { ...reply('Dug.\n\nPlanted.', 1), at: s(2) }]))
+      const out = requestBoxes(boxes([box('m2', at(3), 'Two.', at(4))], [box('m1', at(1), 'Planted.', s(1), true)]), t)
+      expect((out as unknown as { open: M[] }).open.map(says)).toEqual([['Two.', 'Dug.\n\nPlanted.']])
+    })
+
+    it('with the switch off a question in the conversation list keeps the older words its stored reply carries', () => {
+      const whole = `Planted on Saturday.\n\n${EARLIER_LABEL.en} The trench is dug.`
+      const t = thread(msg('m1', 1, [reply(whole, 6)]))
+      const out = withStoredReplies(boxes([], [{ ...box('m1', at(1), null), waits: false }]), t, storedAlone(false))
+      expect(rows(out)).toEqual([['m1', whole, []]])
+    })
+
+    it('the whole of a reply, a part of which another message\'s box has, is drawn there, once', () => {
+      const s = (n: number) => `2026-01-01T12:00:${String(n).padStart(2, '0')}.000Z`
+      const t = thread(msg('m1', 1), msg('m2', 3, [reply('Two.', 4), { ...reply('Dug.\n\nPlanted.', 1), at: s(2) }]))
+      const out = requestBoxes(boxes([], [box('m1', at(1), 'Planted.', s(1), true), read('m2', 3, 'Two.', 4)]), t)
+      expect(all(out).map(says)).toEqual([['Dug.\n\nPlanted.'], ['Two.']])
+    })
+
+    it('a decision he made is what was said then, beside one he has not made', () => {
+      const made = { ...reply('Two shops.', 3, 'ask'), ask: 'Which shop?', acted: { at: at(4), how: 'choice' } }
+      const decision = { key: 'decision', ackId: 'description', kind: 'decision', messages: [], text: 'Which day?', at: at(6), ack: null }
+      const card = { ...(boxes([], [read('m1', 1, 'Yes.', 2)]) as object), decision } as never
+      expect(rows(requestBoxes(card, thread(msg('m1', 1, [reply('Yes.', 2), made]))))).toEqual([['m1', 'Yes.', ['Two shops.']]])
+    })
+
+    it('a read question the node only said "on it" to shows that, never that it has no answer', () => {
+      expect(rows(requestBoxes(boxes([], [{ ...box('m1', at(1), null), waits: false }]), thread(msg('m1', 1, [reply('On it.', 2, 'working')]))))).toEqual([['m1', 'On it.', []]])
     })
 
     it('answers stand in time around the box\'s own, and before one still being written', () => {
