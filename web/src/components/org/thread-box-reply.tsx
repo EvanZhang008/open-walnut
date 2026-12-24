@@ -13,6 +13,10 @@
  * began them for is the one asked; once it is not, they are a Follow up, and the box says so. A closed card
  * takes no box, so there they are filed as its Follow up always was.
  *
+ * The card's own field stands at its end all the while, open Replies or not (2026-12-24, the user: he can always
+ * reply to the whole thread). A Reply he had opened, emptied and scrolled past took it away, and the card seemed
+ * to have none.
+ *
  * The words are kept under the box's own key until sent, and a card drawn again with words there shows
  * the field again; the decision gone meanwhile, they come into the card's own field (useDecisionWordsBack).
  * Escape or a second press closes an empty field. Sent, the words stay greyed in the field's place (threads_keys_below). As his Send goes the focus moves to the
@@ -35,7 +39,6 @@ import type { WordsSend } from './answer-fields';
 import { CardFieldSlotContext } from './card-field-slot';
 import { decisionOf, firstWords, lockOf, parsedLock, sameLock } from './card-field-target';
 import { boxReplyDraftKey, cardDraftKey, cardTargetKey } from './thread-box-draft';
-import { DECISION_FIELD } from './thread-decision-words';
 import { useKeysBelow } from './keys-below';
 import { MESSAGE_KEYS } from './message-keys';
 import { filedAs, sentNow, type SentInPlace } from './sent-in-place';
@@ -139,16 +142,6 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
     slot.sent(sent, true);
     return () => slot.sent(sent, false);
   }, [slot, sent]);
-  // One place to write: the card's own field gives way while this one is open or the words he sent stand in its place (its
-  // return grew the card 76 px under his Send), and stands again the moment it holds anything (his words back from a
-  // send that failed, a picture, words brought in): card-field-slot.ts watchField.
-  const inPlace = open || (!!sent && !elsewhere);
-  useLayoutEffect(() => {
-    if (!slot || !inPlace) return undefined;
-    const card = keyRef.current?.closest('[data-testid="org-thread"]') ?? null;
-    slot.replying(true, card);
-    return () => slot.replying(false, card);
-  }, [slot, inPlace]);
   useEffect(() => { if (presses) goTo(fieldIn(root.current)); }, [presses]);
   if (!to || b.part) return { key: null, field: null };
   // Words or a picture in it: kept, never closed away.
@@ -200,7 +193,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
     field: open ? (
       <div ref={root} className="org-thread-box-reply" data-testid="org-thread-box-reply-field" style={sent ? { minHeight: sent.height } : undefined} {...STAY_LIVE}
         onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented && !holds()) { e.preventDefault(); e.stopPropagation(); close(); } }}>
-        <FollowUp threadId={t.id} title={t.title} owner={to.owner} cardOwner={t.owner} placeholder={decides && (to.answer || slot?.decision()) ? DECISION_FIELD : 'Reply\u2026'} box={{ key: b.key, name: firstWords(b.messages[0]?.text ?? b.text ?? '') }} draft={draft} stayLive onSend={send}
+        <FollowUp threadId={t.id} title={t.title} owner={to.owner} cardOwner={t.owner} placeholder={'Reply\u2026'} box={{ key: b.key, name: firstWords(b.messages[0]?.text ?? b.text ?? '') }} draft={draft} stayLive onSend={send}
           {...(decides ? { answers: answersIt, quietFailure: () => !!slot?.decision()?.saysFailure, onWords } : {})} />
         {gone && <span className="org-answer-note">{GONE}</span>}
       </div>

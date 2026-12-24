@@ -131,10 +131,6 @@
 /* The card's own row the same: the label in the place of the keys it stands for, and the field leaves it its width. */
 .org-thread.is-keys-below[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-start { position: static; transform: none; order: 2; margin-inline-start: auto; }
 .org-thread.is-keys-below[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-start ~ :is(.btn, .ask-card-tools) { display: none; }
-/* While he writes under a message the card's own field is not drawn, one place to write (card-field-slot.ts says
-   when: as long as it holds nothing). */
-.org-thread.is-keys-below.is-replying > .org-thread-follow.is-card-field,
-.org-thread.is-keys-below.is-replying > .ask-card > .ask-card-answer > :is(.thread-stay-live, .org-answer-words, .org-thread-goes-to) { display: none; }
 /* The whole card greyed: its head's status too gives way to "Acknowledged" at its keys. */
 .org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) > .org-thread-head .org-thread-state,
 .org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) > .ask-card > .ask-card-title > .org-thread-state { visibility: hidden; }
@@ -200,9 +196,6 @@
 .org-thread.is-keys-below > .org-thread-follow.is-card-field,
 .org-thread.is-keys-below > .org-thread-follow.is-card-field ~ :is(.ask-card-answer, .ask-card.org-thread-ask),
 .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer { margin-top: var(--pin-room, 0px); }
-/* The field away (is-replying), the keys' row is the whole row: its ground from edge to edge, never a patch over a message. */
-.org-thread.is-keys-below.is-replying > .org-thread-follow.is-card-field ~ :is(.ask-card-answer, .ask-card.org-thread-ask) { justify-self: stretch; justify-content: flex-end; box-shadow: -4px 0 0 var(--thread-ground), 4px 0 0 var(--thread-ground); }
-.org-thread.is-keys-below.is-replying > .org-thread-follow.is-card-field ~ :is(.ask-card-answer, .ask-card.org-thread-ask)::before,
 .org-thread.is-keys-below > .org-thread-follow.is-card-field::before,
 .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer::before { content: ''; display: block; position: absolute; left: 0; right: 0; bottom: 100%; height: 12px; background: linear-gradient(transparent, var(--thread-ground)); pointer-events: none; }
 /* The pinned row covers what goes on beside it too: a message's edge and shadow. */

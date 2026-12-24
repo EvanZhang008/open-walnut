@@ -38,8 +38,6 @@ export interface CardFieldSlot {
   clear: (e: Entry) => void;
   /** The decision registered now, read at a send: the Reply opened under the decision's own message answers by it (thread-box-reply.tsx). */
   decision: () => DecisionSend | null;
-  /** A Reply opened under a message is where he writes now (thread-box-reply.tsx): the card's own field, while it holds nothing, is not drawn beside it. Each open one says so, and takes it back. */
-  replying: (on: boolean, card: Element | null) => void;
   /** What he sent from a Reply stands in its place (sent-in-place.ts). */
   sent: (s: SentInPlace, on: boolean) => void;
   /** The card draws each decision's own field too (a card of a task below): the send is registered, its field stays. */
@@ -78,32 +76,6 @@ export function useDecisionSend(s: DecisionSend | null): boolean {
   return !!slot && !slot.own;
 }
 
-/** How many of the card's Replies are open, and the card they are in. */
-type Replying = { n: number; card: Element | null };
-const OWN_FIELD = ':scope > .org-thread-follow.is-card-field, :scope > .ask-card > .ask-card-answer';
-
-/**
- * While a Reply is open: says whether the card's own field holds anything (its focus, words, a picture, a
- * "Not sent"), now and at each change, whoever made it: his keys, a send that came back, another window, a
- * picture kept from before. Read off the field itself, so nothing can come into it unseen. Answers its stop.
- */
-function watchField(card: Element, say: (holds: boolean) => void): () => void {
-  const read = () => {
-    const field = card.querySelector(OWN_FIELD), words = field?.querySelector('textarea');
-    say(!!words && (words === document.activeElement || !!words.value.trim() || !!field!.querySelector('img, .org-thread-error')));
-  };
-  const field = card.querySelector(OWN_FIELD);
-  // The words React sets are the textarea's own child text too, so they are seen as his keys are.
-  const seen = typeof MutationObserver === 'undefined' || !field ? null : new MutationObserver(read);
-  if (field) seen?.observe(field, { childList: true, characterData: true, subtree: true });
-  // After the event: at a focus change the new one is not in place yet.
-  const later = () => queueMicrotask(read);
-  for (const e of FIELD_EVENTS) card.addEventListener(e, later);
-  read();
-  return () => { seen?.disconnect(); for (const e of FIELD_EVENTS) card.removeEventListener(e, later); };
-}
-const FIELD_EVENTS = ['input', 'focusin', 'focusout'] as const;
-
 const NONE: readonly SentInPlace[] = [];
 type Said = { open: boolean; placeholder: string | null; id: string | null };
 
@@ -111,7 +83,7 @@ type Said = { open: boolean; placeholder: string | null; id: string | null };
  * The slot's two doors, made at module level so they hold only the entry box and the state setter,
  * never the card's render (useLeanCallback.ts: a closure made in a render keeps that render alive).
  */
-function makeSlot(entry: { current: Entry | null }, setSaid: (f: (p: Said) => Said) => void, setReplying: (f: (p: Replying) => Replying) => void, setSent: (f: (p: readonly SentInPlace[]) => readonly SentInPlace[]) => void): CardFieldSlot {
+function makeSlot(entry: { current: Entry | null }, setSaid: (f: (p: Said) => Said) => void, setSent: (f: (p: readonly SentInPlace[]) => readonly SentInPlace[]) => void): CardFieldSlot {
   return {
     set: (e, placeholder, id) => {
       entry.current = e;
@@ -124,21 +96,16 @@ function makeSlot(entry: { current: Entry | null }, setSaid: (f: (p: Said) => Sa
       setSaid((p) => (p.open ? { open: false, placeholder: null, id: null } : p));
     },
     decision: () => entry.current?.get() ?? null,
-    replying: (on, card) => setReplying((p) => ({ n: p.n + (on ? 1 : -1), card: card ?? p.card })),
     sent: (s, on) => setSent((p) => (on ? [...p, s] : p.filter((x) => x !== s))),
     drawn: { current: null },
   };
 }
 
 /** The card's side: its slot, the decision registered now (read at his send), and whether one is open, with its words while empty and its id. */
-export function useCardFieldSlot(): { slot: CardFieldSlot; decision: () => DecisionSend | null; /** The class of a card whose own field gives way to a message's Reply (thread-keys-below.css). */ away: string; /** What stands sent on the card now (sent-in-place.ts boxesBesideSent). */ sent: readonly SentInPlace[] } & Said {
+export function useCardFieldSlot(): { slot: CardFieldSlot; decision: () => DecisionSend | null; /** What stands sent on the card now (sent-in-place.ts boxesBesideSent). */ sent: readonly SentInPlace[] } & Said {
   const entry = useRef<Entry | null>(null);
   const [said, setSaid] = useState<Said>({ open: false, placeholder: null, id: null });
-  const [replying, setReplying] = useState<Replying>({ n: 0, card: null });
-  const [holds, setHolds] = useState(false);
   const [sent, setSent] = useState<readonly SentInPlace[]>(NONE);
-  const at = replying.n > 0 ? replying.card : null;
-  useLayoutEffect(() => (at ? watchField(at, setHolds) : undefined), [at]);
-  const slot = useMemo(() => makeSlot(entry, setSaid, setReplying, setSent), []);
-  return { slot, decision: slot.decision, away: at && !holds ? ' is-replying' : '', sent, ...said };
+  const slot = useMemo(() => makeSlot(entry, setSaid, setSent), []);
+  return { slot, decision: slot.decision, sent, ...said };
 }

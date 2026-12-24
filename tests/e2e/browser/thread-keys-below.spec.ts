@@ -351,8 +351,9 @@ async function opensThere(page: Page, card: Locator, box: Locator, what: string,
   await replyKey(box).click()
   await expect(replyField(box), what).toBeFocused()
   await expect(box.locator('textarea'), `${what}: one field`).toHaveCount(1)
-  // One place to write on the card, and it is plain which: its own edge a clear grey, no ring (UI rule 19), its key pressed.
-  await expect(cardField(card), `${what}: the card's own field gives way`).toBeHidden()
+  // It is plain which field he writes in: its own edge a clear grey, no ring (UI rule 19), its key pressed. The card's own
+  // field stays (2026-12-24, the user: he can always reply to the whole thread), in the last row, its keys over none of it.
+  await expect(cardField(card), `${what}: the card's own field stays`).toBeVisible()
   await expect.poll(() => replyField(box).evaluate((el) => {
     const edge = getComputedStyle(el.closest('.wn-input')!), probe = el.closest('.org-thread')!.appendChild(document.createElement('i'))
     probe.style.color = 'var(--fg-muted)'
@@ -360,14 +361,11 @@ async function opensThere(page: Page, card: Locator, box: Locator, what: string,
     probe.remove()
     return [edge.borderTopColor === grey, edge.boxShadow]
   }), `${what}: its edge`).toEqual([true, 'none'])
-  // The keys left alone in the card's last row keep its whole width: no patch of ground over a message.
-  const row = (await card.locator(':scope > .ask-card-answer, :scope > .org-thread-ask, :scope > .ask-card > .ask-card-answer').first().boundingBox())!, whole = (await card.boundingBox())!
-  expect(row.width, `${what}: the last row`).toBeGreaterThan(whole.width - 40)
   if (shot) await still(page, card, shot, page.viewportSize()!.width as Width)
   await page.keyboard.press('Escape')
   await expect(replyField(box), what).toHaveCount(0)
   await expect(replyKey(box), what).toBeFocused()
-  await expect(cardField(card), `${what}: closed, the card's own field is back`).toBeVisible()
+  await expect(cardField(card), `${what}: closed, the card's own field stands`).toBeVisible()
 }
 /** His words in the decision's own Reply answer it: it is stored as answered, never as a reply beside an open question. */
 /** The answer stored on a decided thread: one message, never filed as a reply under another. */
@@ -379,7 +377,7 @@ async function answersThere(page: Page, request: APIRequestContext, card: Locato
   const words = 'Sunday, once the ground is dry.'
   await bring(decisionBox(card), 'end')
   await replyKey(decisionBox(card)).click()
-  await expect(cardField(card), 'one place to write').toBeHidden()
+  await expect(cardField(card), 'the whole thread can be replied to all the while').toBeVisible()
   await replyField(decisionBox(card)).pressSequentially(words)
   if (by === 'send') await page.keyboard.press('Enter')
   else await option(card, 1).click()
@@ -623,17 +621,18 @@ for (const width of WIDTHS) {
     await bring(decisionBox(card), 'end')
     await opensThere(page, card, decisionBox(card), 'decision', '6b-reply-decision')
 
-    // The card's own field gives way only while it holds nothing: words in it stay in sight beside an open Reply.
+    // A Reply he opened, wrote in and emptied stays open where he left it, out of sight: the card's own field is there (2026-12-24, his report).
     const short0 = boxOf(card, msg(width, REPLY, 'short'))
-    await cardField(card).fill('Kept in the card')
     await bring(short0, 'end')
     await replyKey(short0).click()
-    await expect(replyField(short0)).toBeFocused()
-    await expect(cardField(card), 'his words in it stay in sight').toBeVisible()
+    await replyField(short0).pressSequentially('Never mind')
+    await replyField(short0).fill('')
+    await cardField(card).scrollIntoViewIfNeeded()
+    await expect(replyField(short0), 'left open').toHaveCount(1)
+    await expect(cardField(card), 'the card can be replied to').toBeInViewport()
+    await cardField(card).fill('Kept in the card')
     await cardField(card).fill('')
-    await expect(cardField(card), 'nor does it go while he is in it').toBeVisible()
     await replyField(short0).focus()
-    await expect(cardField(card), 'empty, it gives way').toBeHidden()
     await page.keyboard.press('Escape')
     await expect(cardField(card)).toBeVisible()
 
