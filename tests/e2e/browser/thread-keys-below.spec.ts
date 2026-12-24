@@ -30,6 +30,7 @@ import { pinPageFlags } from './page-flags'
 import { afterRest } from './thread-close-motion-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { nodeSays, removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
+import { readsPaint, type PaintReader } from './painted-frames'
 import { PROD } from './thread-leave-stay-helpers'
 import { holdsStill } from './holds-still-helpers'
 import { onShownPage } from './shown-page-helpers'
@@ -743,6 +744,7 @@ for (const width of WIDTHS) {
  * how far the list scrolled. Read from the page itself, so a jump that is put right a frame later is seen too.
  */
 async function movedBy(page: Page, press: () => Promise<void>, ms = 1500): Promise<{ px: number; scroll: number; what: string }> {
+  await readsPaint(page)
   await page.evaluate((forMs) => {
     // The list's own cards: the one card above a chat steps on to the next thread as he acknowledges it.
     const inList = '.main-page-session-column [data-testid="org-threads"] '
@@ -754,17 +756,19 @@ async function movedBy(page: Page, press: () => Promise<void>, ms = 1500): Promi
     // A card or message drawn anew flashes though it stands where it stood: said with where it left and came.
     const born: string[] = [], name = (n: Node | null) => (n instanceof HTMLElement ? `${n.tagName.toLowerCase()}[${n.dataset.testid ?? ''} ${n.dataset.threadId ?? n.dataset.entry ?? n.dataset.group ?? ''} ${String(n.className).slice(0, 40)}]` : String(n?.nodeName))
     new MutationObserver((recs) => { for (const r of recs) for (const [w, ns] of [['-', r.removedNodes], ['+', r.addedNodes]] as const) for (const n of Array.from(ns)) if (n instanceof HTMLElement && (n.matches(at.replaceAll(inList, '')) || n.querySelector('[data-testid="org-thread"]'))) born.push(`${w}${name(n)} in ${name(r.target)}`) }).observe(list, { childList: true, subtree: true })
-    const step = () => {
+    const step = (now: ReadonlyArray<DOMRectReadOnly | null>): void | false => {
       out.scroll = Math.max(out.scroll, Math.abs(list.scrollTop - top))
-      for (const { el, r, id } of rows) {
-        const n = el.isConnected ? el.getBoundingClientRect() : null
+      for (const [i, { el, r, id }] of rows.entries()) {
+        const n = el.isConnected ? now[i] : null
         const by = n ? Math.max(Math.abs(n.top - r.top), Math.abs(n.height - r.height)) : 9999
         if (by > out.px) { out.px = by; out.what = `${id} ${n ? `${r.top}+${r.height} to ${n.top}+${n.height}` : `was drawn anew: ${born.join('; ')}`}` }
       }
-      if (performance.now() < end) requestAnimationFrame(step); else (window as never as { moved: unknown }).moved = out
+      if (performance.now() < end) return
+      ;(window as never as { moved: unknown }).moved = out
+      return false
     }
     ;(window as never as { moved: unknown }).moved = null
-    requestAnimationFrame(step)
+    ;(window as never as PaintReader).onPaint(() => rows.map(({ el }) => el), step)
   }, ms)
   await press()
   await page.waitForFunction(() => (window as never as { moved: unknown }).moved, null, { timeout: ms + 20_000 })
@@ -874,30 +878,30 @@ for (const width of WIDTHS) {
     await afterRest(page)
     const head = (await card.boundingBox())!, first = (await box.boundingBox())!
     // Every frame from his press on: a copy that fades over the card, a message folded to a line, one of the two gone.
+    await readsPaint(page)
     await page.evaluate(({ id: of, keys }) => {
       const seen = { copies: 0, lines: 0, gone: 0 }, moves: string[] = [], from = performance.now()
       Object.assign(window, { seen, moves, framesSeen: 0, farthest: 0 })
       let last: number[] | null = null
-      const step = () => {
-        const c = document.querySelector(`.main-page-session-column [data-testid="org-thread"][data-thread-id="${of}"]`)
+      const cardNow = () => document.querySelector(`.main-page-session-column [data-testid="org-thread"][data-thread-id="${of}"]`)
+      ;(window as never as PaintReader).onPaint(() => [cardNow(), cardNow()?.querySelector(`[data-entry="${keys[1]}"]`)], ([at, under]) => {
+        const c = cardNow()
         let list = c?.parentElement
         while (list && !(/(auto|scroll)/.test(getComputedStyle(list).overflowY) && list.scrollHeight > list.clientHeight)) list = list.parentElement
         // The card, the message under the one he replied to, and the card's end: the field he wrote in keeps its place,
         // and the card's own field does not come back under his Send (it grew the card 76 px, 2026-12-24).
-        const y = [c?.getBoundingClientRect().top, c?.querySelector(`[data-entry="${keys[1]}"]`)?.getBoundingClientRect().top, c?.getBoundingClientRect().bottom].map((n) => n ?? NaN)
+        const y = [at?.top, under?.top, at?.bottom].map((n) => n ?? NaN)
         // By the part of a pixel, not the whole ones: a place of 492.49 that reads 492.51 moved nothing he sees.
         const far = Math.max(...y.map((n, i) => Math.abs(n - (last ?? y)[i]!)))
         const w = window as never as { farthest: number }
         w.farthest = Math.max(w.farthest, far)
-        if (!(far <= 1)) moves.push(`${Math.round(performance.now() - from)} ms: ${last?.join(' and ')} to ${y.join(' and ')}, card ${c?.getBoundingClientRect().height}, scrolled ${list?.scrollTop} of ${list ? list.scrollHeight - list.clientHeight : ''}`)
+        if (!(far <= 1)) moves.push(`${Math.round(performance.now() - from)} ms: ${last?.join(' and ')} to ${y.join(' and ')}, card ${at?.height}, scrolled ${list?.scrollTop} of ${list ? list.scrollHeight - list.clientHeight : ''}`)
         last ??= y
         seen.copies = Math.max(seen.copies, document.querySelectorAll('[data-leaving]').length)
         seen.lines = Math.max(seen.lines, c?.querySelectorAll('[data-testid="org-thread-box-line"], [data-testid="org-thread-folded"]').length ?? 0)
         if (keys.some((k) => !c?.querySelector(`[data-entry="${k}"]`))) seen.gone++
         ;(window as never as { framesSeen: number }).framesSeen++
-        requestAnimationFrame(step)
-      }
-      requestAnimationFrame(step)
+      })
     }, { id, keys: [msg(width, SENT, 'short'), msg(width, SENT, 'long')] })
     await replyField(box).focus()
     await page.keyboard.press('Enter')
@@ -1105,18 +1109,17 @@ for (const width of WIDTHS) {
       await field.evaluate((el) => el.scrollIntoView({ block: 'end' }))
       await afterRest(page)
       await page.screenshot({ path: `${STILLS}/ask-${from}-${width}.png` })
+      await readsPaint(page)
       await page.evaluate((at) => {
         const card = document.querySelector(at)!, rows = [...card.querySelectorAll<HTMLElement>('[data-testid="org-thread-entry"]')].map((el) => el.dataset.entry!)
         // Each message, and the last words of its answer: words that come in above those move nothing either.
-        const tops = () => rows.flatMap((k) => { const el = document.querySelector(`${at} [data-entry="${k}"]`); return [el, [...el?.querySelectorAll('p') ?? []].find((p) => /Row 34|Lifted/.test(p.textContent!))] }).map((el) => el?.getBoundingClientRect().top ?? -9999)
-        const was = tops(), steps: string[] = []
+        const parts = () => rows.flatMap((k) => { const el = document.querySelector(`${at} [data-entry="${k}"]`); return [el, [...el?.querySelectorAll('p') ?? []].find((p) => /Row 34|Lifted/.test(p.textContent!))] })
+        const was = parts().map((el) => el?.getBoundingClientRect().top ?? -9999), steps: string[] = []
         Object.assign(window, { steps })
-        const step = () => {
-          const now = tops()
+        ;(window as never as PaintReader).onPaint(parts, (rects) => {
+          const now = rects.map((r) => r?.top ?? -9999)
           if (now.some((y, i) => Math.abs(y - was[i]!) > 1) && steps.length < 5) steps.push(`${was.map(Math.round)} to ${now.map(Math.round)}`)
-          requestAnimationFrame(step)
-        }
-        requestAnimationFrame(step)
+        })
       }, onShownPage(`.main-page-session-column [data-testid="org-thread"][data-thread-id="${id}"]`))
       await field.focus()
       await page.keyboard.press('Enter')

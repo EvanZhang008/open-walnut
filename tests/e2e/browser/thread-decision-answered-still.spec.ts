@@ -16,7 +16,7 @@
  * Fake data only; the Claude CLI alone is mocked.
  */
 import fs from 'node:fs'
-import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page, type WebSocketRoute } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
@@ -24,6 +24,7 @@ import { pinPageFlags } from './page-flags'
 import { afterRest, framesDrawn } from './thread-close-motion-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
+import { readsPaint, type PaintReader } from './painted-frames'
 import { PROD } from './thread-leave-stay-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -36,9 +37,9 @@ const WIDTHS = [1440, 390] as const
 const CARDS = ['own', 'below'] as const
 const ACTS = ['choice', 'words', 'streamed'] as const
 type CardOf = (typeof CARDS)[number] | 'plain'
-/** The cards of one walk each: a choice on a card with every other answer read, one on a decision he had put aside, one in the By conversation view, a decision whose Reply only is opened and closed. */
-const MORE = { own: ['read', 'snoozed', 'timed', 'reply', 'asks'], below: ['snoozed', 'reply', 'lines', 'after'], plain: [] } as const
-const EVERY = [...ACTS, 'read', 'snoozed', 'timed', 'reply', 'asks', 'lines', 'after'] as const
+/** The cards of one walk each: a choice on a card with every other answer read, one on a decision he had put aside, one in the By conversation view, a decision whose Reply only is opened and closed, one he answered as the session's notice comes and goes. */
+const MORE = { own: ['read', 'snoozed', 'timed', 'reply', 'notice', 'asks'], below: ['snoozed', 'reply', 'lines', 'after'], plain: [] } as const
+const EVERY = [...ACTS, 'read', 'snoozed', 'timed', 'reply', 'notice', 'asks', 'lines', 'after'] as const
 type Act = (typeof ACTS)[number] | (typeof MORE)[CardOf][number]
 const DAYS = ['Saturday morning', 'Sunday morning', 'After the rain']
 const ANSWER = 'Sunday it is. The bulbs are laid out along the bed.'
@@ -129,14 +130,18 @@ const inMiddle = async (page: Page, el: Locator) => { await el.evaluate((x) => x
  * gone is told.
  */
 async function watchCard(page: Page, id: string, words = ''): Promise<() => Promise<string[]>> {
+  await readsPaint(page)
   await page.evaluate(({ id, words }) => {
-    const root = () => document.querySelector(`.main-page-session-column [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
-    const parts = (): Map<string, DOMRect> => {
-      const at = new Map<string, DOMRect>(), c = root()
-      const put = (name: string, el: Element | null | undefined) => { const r = el?.getBoundingClientRect(); if (r?.width && r.height) at.set(name, r) }
+    const EDGE = "the list's edge", root = () => document.querySelector(`.main-page-session-column [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
+    const parts = (): Map<string, Element> => {
+      const at = new Map<string, Element>(), c = root()
+      const put = (name: string, el: Element | null | undefined) => { if (el) at.set(name, el) }
       if (!c) return at
       put('card', c)
       put('title', c.querySelector('.org-thread-title, .ask-card-title'))
+      let list = c.parentElement
+      while (list && !(/(auto|scroll)/.test(getComputedStyle(list).overflowY) && list.scrollHeight > list.clientHeight)) list = list.parentElement
+      put(EDGE, list)
       for (const el of c.querySelectorAll('[data-testid="org-thread-entry"]')) {
         const box = el.getAttribute('data-decision-box') !== null ? 'decision' : `message ${el.querySelector('p')?.textContent ?? ''}`
         if (box !== 'decision' && !/bed,/.test(box)) continue
@@ -159,23 +164,26 @@ async function watchCard(page: Page, id: string, words = ''): Promise<() => Prom
       for (const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT); w.nextNode();) if (w.currentNode.textContent!.includes(words) && shows(w.currentNode.parentElement!)) at.push(named(w.currentNode.parentElement!))
       return at
     }
-    const was = parts(), worst = new Map<string, { by: number; say: string }>(), t0 = performance.now()
-    const read = () => {
-      const is = parts()
+    const drawn = (r: DOMRectReadOnly | null | undefined) => (r?.width && r.height ? r : undefined)
+    const was = new Map([...parts()].flatMap(([name, el]) => { const r = drawn(el.getBoundingClientRect()); return r ? [[name, r] as const] : [] })), worst = new Map<string, { by: number; say: string }>(), t0 = performance.now()
+    let named: string[] = []
+    const read = (rects: ReadonlyArray<DOMRectReadOnly | null>): void | false => {
+      const is = new Map(named.map((name, i) => [name, drawn(rects[i])]))
+      const edge = (is.get(EDGE)?.top ?? 0) - (was.get(EDGE)?.top ?? 0)
       for (const [name, a] of was) {
-        const b = is.get(name), by = b ? Math.max(Math.abs(b.top - a.top), Math.abs(b.left - a.left)) : 9999
+        if (name === EDGE) continue
+        // The title of a card cut by the list's top edge is pinned under it, so a notice over the list takes it down with that edge.
+        const b = is.get(name), down = b ? Math.min(Math.abs(b.top - a.top), name === 'title' ? Math.abs(b.top - a.top - edge) : Infinity) : 0, by = b ? Math.max(down, Math.abs(b.left - a.left)) : 9999
         if (by > 0.5 && by > (worst.get(name)?.by ?? 0)) worst.set(name, { by, say: `${name}: ${b ? `down ${(b.top - a.top).toFixed(1)}, right ${(b.left - a.left).toFixed(1)}` : 'gone'} at ${Math.round(performance.now() - t0)} ms` })
       }
       const at = said().join(' and ')
       if (at.includes(' and ') || (words && !at)) { const now = Math.round(performance.now() - t0), from = worst.get(`his words ${at}`)?.by ?? now; worst.set(`his words ${at}`, { by: from, say: `his words: said ${at ? `twice, ${at}` : 'nowhere'}, ${from} to ${now} ms` }) }
-      if (!w.still.over) next()
+      if (w.still.over) return false
     }
-    // Read once the frame is painted: in the frame itself the list's keeper has not put this frame's change right yet.
-    const ch = new MessageChannel(), next = () => requestAnimationFrame(() => ch.port2.postMessage(0))
-    const w = window as never as { still: { over: boolean; names: string[]; worst: typeof worst } }
+    const w = window as never as PaintReader & { still: { over: boolean; names: string[]; worst: typeof worst } }
     w.still = { over: false, names: [...was.keys()], worst }
-    ch.port1.onmessage = read
-    next()
+    // Each part where the frame is painted with it (painted-frames.ts).
+    w.onPaint(() => { const at = parts(); named = [...at.keys()]; return [...at.values()] }, read)
   }, { id, words })
   const names = await page.evaluate(() => (window as never as { still: { names: string[] } }).still.names)
   expect(names, 'the walk reads what he sees').toEqual(expect.arrayContaining(['card', 'title']))
@@ -262,6 +270,42 @@ for (const width of WIDTHS) for (const k of CARDS) for (const act of k === 'own'
     // On a card whose answer is its own task's, the field stands there still: with the words he sent from it while the whole card is greyed, else free for his next ones.
     if (k === 'below') await expect(c.locator('[data-testid="thread-stay-said-words"], .ask-card > .ask-card-answer textarea').and(page.locator(':visible')).first(), 'his field keeps its place in sight').toBeVisible()
     await expect(c.locator('[data-testid="thread-ack-stay-label"]:visible'), 'said once').toHaveCount(1)
+  })
+}
+
+// The session's process ends as his answer's turn does: its notice comes over the list, says something shorter, and goes.
+for (const width of WIDTHS) {
+  test(`${width}: the notice of a session that ended comes and goes over the list, and the card he answered moves in no painted frame`, async ({ page, request }) => {
+    const id = idOf(width, 'own', 'notice')
+    let socket: WebSocketRoute | undefined
+    await page.routeWebSocket(/\/ws(?:\?|$)/, (route) => { socket = route; route.connectToServer() })
+    await page.route((u) => u.pathname === `/api/sessions/${task.leadSid}/recheck`, (route) => route.fulfill({ json: { checked: true, reachable: true, infraClaim: true, processStatus: 'error' } }))
+    const c = await openCard(page, width, id), pick = c.locator('[data-decision-box]').getByTestId('org-answer-option').nth(1)
+    await inMiddle(page, pick)
+    await pick.click()
+    await expect(c.locator('.thread-ack-stay-label:visible').first()).toBeVisible()
+    await afterRest(page)
+    const read = (await (await request.get(`/api/sessions/${task.leadSid}`)).json()) as { session?: Record<string, unknown> }
+    const record = read.session ?? read as Record<string, unknown>
+    // Past every status the server sends meanwhile.
+    let statusRevision = Number(record.statusRevision ?? 0) + 1000
+    const says = (process_status: 'error' | 'stopped', errorMessage: string | null) => socket!.send(JSON.stringify({ type: 'event', name: 'session:status-changed', seq: -1, data: { sessionId: task.leadSid, status: {
+      sessionId: task.leadSid, taskId: task.lead, process_status, errorMessage, activity: null, mode: 'default', planCompleted: false, archived: false, provider: 'cli', engine: 'claude', pendingPermissionTool: null,
+      statusRevision: ++statusRevision, statusUpdatedAt: new Date().toISOString() } } }))
+    const notice = page.locator('.main-page-session-column .session-error-banner'), box = c.locator('[data-decision-box]')
+    const moved = await watchCard(page, id)
+    for (let i = 0; i < 12; i++) {
+      // The thread changes with the notice, now and then in one commit: each has its own hold, and only one makes up for the notice.
+      const change = request.patch(`/api/v1/tasks/${task.lead}/threads/${id}`, { data: { latest: `Sunday, look ${i + 1}` }, headers: { 'x-walnut-caller-sid': task.leadSid } })
+      says('error', i % 2 ? 'It ended.' : 'Its process ended before the turn finished, and nothing it wrote after that has come back yet. '.repeat(3))
+      await expect(notice).toBeVisible()
+      await box.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+      says('stopped', null)
+      await expect(notice).toHaveCount(0)
+      expect((await change).status()).toBe(200)
+    }
+    await afterRest(page)
+    expect(await moved()).toEqual([])
   })
 }
 
