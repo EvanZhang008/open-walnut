@@ -132,9 +132,11 @@ export interface AckStayList {
  * `liveUndo` (the old cards only): his Undo of the card's own press ends its grey at once (undoAtOnce); on the Threads
  * list it stays greyed till the server answers, through a Clear all too (thread-list-stay-every-guard.test.ts).
  * `keep`: a name the greyed set is kept under while the page lives, for a card drawn anew under his eyes (a chat's row as its turn ends).
+ * `rests`: the card is one message, no list's row: once this holds for the row as read, what comes on the thread later is not its news,
+ * and its grey stays as he left it.
  * `onward`: where the focus goes on past what he greyed (ack-stay-focus.ts focusOnward), the Threads list's rule when none.
  */
-export interface AckStayOpts { every?: boolean; folds?: boolean; drawnOnly?: boolean; writers?: Writers; node?: string; placeTillInput?: boolean; liveUndo?: boolean; keep?: string; onward?: FocusOnward }
+export interface AckStayOpts { every?: boolean; folds?: boolean; drawnOnly?: boolean; writers?: Writers; node?: string; placeTillInput?: boolean; liveUndo?: boolean; keep?: string; rests?: (row: OrgThread) => boolean; onward?: FocusOnward }
 
 /** The greyed sets kept by name (AckStayOpts.keep): one that ends leaves nothing. */
 const keptStays = new Map<string, AckStays>();
@@ -174,14 +176,15 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   // News on a greyed card takes it out of the set in this render (ack-stay-draw.ts settleStays). The cards one read took out are greyed
   // once (`left`: that read): news in the same read ends such a grey, and greyed again for it the list never came to rest (2026-12-23, the page crashed).
   const left = held.left === given.threads;
+  const rests = opts?.rests;
   const m = useMemo(() => {
     const gone = left ? [] : goneBetween(was, given.threads, drawnOnly ? (t) => openCards.current.has(t.id) : undefined);
     const b = gone.length ? stayGone(base, gone, Date.now()) : base;
-    if (!b.stays.size || !live) return b;
+    if (!b.stays.size || !live || (rests && live.every((t) => !b.stays.has(t.id) || rests(t)))) return b;
     const listed = new Set(listedForHim(live, minute).map((t) => t.id));
     // Without the Clear all key nothing would end a grey the one stay keeps: the old ways out hold (settleStays `needs` null).
     return settleStays(b, live, listed, every, away, clearOn ? (row) => FOR_HIM_GROUPS.includes(threadGroupOf(row, listed.has(row.id), minute)) : null);
-  }, [base, left, given.threads, live, away, minute, every, clearOn]);
+  }, [base, left, given.threads, live, away, minute, every, clearOn, rests]);
   if (m !== base) setHeld({ key, m, left: given.threads });
   useLayoutEffect(() => { lastRead.current = { key, rows: given.threads }; });
   const latest = useRef(m);

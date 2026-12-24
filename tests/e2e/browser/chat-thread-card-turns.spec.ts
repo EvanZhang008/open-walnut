@@ -106,7 +106,7 @@ test('a decision in a reply the stop check held offers its choices while the tur
 
 test('he chooses while the turn still goes on: the card says what he chose, and its end does not ask him again', async ({ page }) => {
   test.setTimeout(300_000)
-  const { card, cards, choices, end, id, taskId } = await heldDecision(page, 'Planting', 'p')
+  const { card, cards, choices, end, id, taskId, open, say } = await heldDecision(page, 'Planting', 'p')
   // Every frame from his press on: the card never says what he chose and still that he is to decide.
   await card.evaluate((el) => {
     const w = window as unknown as { __torn: string[]; __tall: number[] }
@@ -145,6 +145,14 @@ test('he chooses while the turn still goes on: the card says what he chose, and 
     expect(await page.locator('[data-testid="org-answer-option"]:enabled').count(), 'nothing to choose').toBe(0)
     expect(await page.locator('[data-testid="chat-thread-card"]').filter({ hasText: 'Chose 1 November' }).filter({ visible: true }).count(), 'the card he chose on stays').toBe(1)
   }, 5_000)
+  // A newer card of the thread below takes nothing off the one he chose on: that one is his answer of then.
+  await say([`<walnut-card open="${id}"/>`, BED, `<walnut-card thread="${id}" state="answered" latest="First bulbs are in"/>`], await open('p3'), 'did they go in?')
+  await expect(cards.last()).toContainText('First bulbs are in', { timeout: 90_000 })
+  await expect(cards.last()).toHaveAttribute('data-foot', 'ack', { timeout: 60_000 })
+  await holdsStill(page, async () => {
+    expect(await cards.filter({ hasText: 'Chose 1 November' }).filter({ visible: true }).count(), 'what he chose stays').toBe(1)
+    expect(await cards.last().textContent(), 'said on its own card alone').not.toContain('Chose')
+  }, 3_000)
 })
 
 test('his Reply from a card stands in the chat once, from his Enter on, and never on the card too', async ({ page }) => {

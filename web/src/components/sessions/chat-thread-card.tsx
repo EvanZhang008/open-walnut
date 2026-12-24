@@ -123,14 +123,17 @@ const GOING_AFTER_MS = 4_000;
  * The questions a card of this page asked with its choices, by thread and ask. Kept beside the cards: a row is drawn
  * anew when its turn ends (streamed, then saved), and a card he chose on meanwhile must still say so, never ask him to read it.
  */
-const askedHere = (() => {
-  const asked = new Set<string>(), heard = new Set<() => void>();
+const pageKeys = () => {
+  const keys = new Set<string>(), heard = new Set<() => void>();
   return {
     subscribe: (fn: () => void) => { heard.add(fn); return () => { heard.delete(fn); }; },
-    has: (key: string) => asked.has(key),
-    add: (key: string) => { if (asked.has(key)) return; asked.add(key); for (const fn of [...heard]) fn(); },
+    has: (key: string) => keys.has(key),
+    add: (key: string) => { if (keys.has(key)) return; keys.add(key); for (const fn of [...heard]) fn(); },
   };
-})();
+};
+const askedHere = pageKeys();
+/** Those of them he chose on: such a card says so for good, its thread's newer cards below or not. */
+const chosenHere = pageKeys();
 
 export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowStreaming, scope, streaming, md }: {
   piece: Extract<ChatPiece, { kind: 'card' }>;
@@ -227,6 +230,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   // `decided`: it asked here on this page, and stays while it says what he chose, whatever the turn does.
   const askKey = `${at.id}\n${piece.tag?.ask ?? words}`;
   const decided = useSyncExternalStore(askedHere.subscribe, () => askedHere.has(askKey));
+  const chosen = useSyncExternalStore(chosenHere.subscribe, () => chosenHere.has(askKey));
   const going = !!t && inTurn && !bare && !standing?.foot && !askStored && !decided;
   const goingLong = useAfter(GOING_AFTER_MS, going && piece.closed && !!running);
   const badge = (past || going) && !bare ? null : badgeNow;
@@ -340,11 +344,12 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   // Merged into another thread: that thread's own card in this reply asks it, else the last one merged into it.
   const cardsHere = rowCards?.split(' ') ?? [];
   const asksLater = at.id !== piece.thread && (cardsHere.includes(at.id) || cardsHere.slice(cardsHere.lastIndexOf(piece.thread) + 1).some((id) => threadNow(id, chatThreads).thread.id === at.id));
-  const asksIt = !!t && boxed && !!Decision && !bare && !going && !cardsDrawn.newer.some((c) => !c.light) && !asksLater;
-  const decides = asksIt && offersDecision(t) && !t.askedIn;
+  const asksIt = !!t && boxed && !!Decision && !bare && !going && (!past || chosen) && !asksLater;
+  const decides = asksIt && !past && offersDecision(t) && !t.askedIn;
   // An end line that does not read says no state: only the same question opening both tells then (same-ask.ts).
   const asked = piece.tag && piece.tag.state !== 'needs' ? null : piece.tag && at.id === piece.thread ? { at: turnAt ?? rowAt } : {};
   useLayoutEffect(() => { if (decides) askedHere.add(askKey); }, [decides, askKey]);
+  useLayoutEffect(() => { if (chose !== undefined) chosenHere.add(askKey); }, [chose, askKey]);
   // Nor under a light row of its thread while it asks, or says what he chose.
   // Nor while his words sent from it wait for an answer: what he asked stays in sight till it is answered (2026-12-23).
   // One that asked or was held whole on this page stays whole there: the end of the hold never folds it under his eyes.
@@ -456,7 +461,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
         </div>
         {here && host && <TaskChips t={here} state={state} node={holder} words={drawnWords} />}
         {reply.sent}
-        {decided && asksIt && t && Decision && host?.chat && <CardReplyKey.Provider value={keyInBox ? cardReply : null}><Decision viewer={host.chat} node={t.owner?.task_id ?? holder!} id={t.id} below={!!t.owner || below} decisionOnly={{ said: words, keep: askKey, ...(asked ? { asked } : {}), onSays: setBox }} /></CardReplyKey.Provider>}
+        {decided && asksIt && t && Decision && host?.chat && <CardReplyKey.Provider value={keyInBox ? cardReply : null}><Decision viewer={host.chat} node={t.owner?.task_id ?? holder!} id={t.id} below={!!t.owner || below} decisionOnly={{ said: words, keep: askKey, ...(past ? { past } : {}), ...(asked ? { asked } : {}), onSays: setBox }} /></CardReplyKey.Provider>}
         {/* The Reply key has a seat on every card that takes one: this foot, the quiet line below, else this foot for it alone. */}
         {!inLine && (footAck || ((failed || markFailed) && !line) || (!line && (replyKey || ownStatus))) && (
           <div className="org-thread-entry-meta chat-thread-card-foot" data-replies={replyKey ? '' : undefined}>
