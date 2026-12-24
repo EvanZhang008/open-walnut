@@ -213,7 +213,7 @@ describe('a formal thread\'s Load earlier during his stay', () => {
   it('the boxes draw the row above the box he pressed only if it was there at his press (thread-card-boxes.tsx)', () => {
     const src = fs.readFileSync(path.resolve(__dirname, '../../web/src/components/org/thread-card-boxes.tsx'), 'utf8')
     expect(src).toMatch(/const topRowAtPress = useStayHeld\(t\.id, hidden\.length > 0\)/)
-    expect(src).toMatch(/const earlierRow = hidden\.length > 0 && !compact && \(!formal \|\| topRowAtPress\)/)
+    expect(src).toMatch(/const earlierRow = hidden\.length > 0 && !compact && \(!atTop \|\| topRowAtPress\)/)
   })
 })
 

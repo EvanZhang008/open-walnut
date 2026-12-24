@@ -355,7 +355,9 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   // the control is what is held instead: he stays where he pressed, not on boxes he was not reading.
   const keep = useRef<{ el: HTMLElement | null; top: number } | null>(null);
   const foldEarlier = (e: MouseEvent<HTMLButtonElement>) => {
-    const first = groundRef.current?.querySelector<HTMLElement>(':scope > ol.org-thread-boxes:not(.is-earlier):not(.is-head)') ?? null;
+    const open = groundRef.current?.querySelector<HTMLElement>(':scope > ol.org-thread-boxes:not(.is-earlier)') ?? null;
+    // By status the open boxes and the earlier ones are one list (below): what is held is the first one that shows either way.
+    const first = whole ? (open?.children[earlierOpen ? whole.all.findIndex((x) => x.b === shown[0]?.b) : 0] as HTMLElement | undefined) ?? null : open;
     // No open box at all (every one behind it), or folding with them out of view: the control is held.
     const el = first && (!earlierOpen || inView(first)) ? first : e.currentTarget;
     keep.current = { el, top: el?.getBoundingClientRect().top ?? 0 };
@@ -438,9 +440,10 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   if (folds) first = firstDrawn(t.id, { open: drawn, earlier: boxes.earlier }, quiet, doneLineOf(drawn, boxes.earlier, done).hidden.map((b) => b.key));
   const whole = byStatus ? doneLineOf(drawn, boxes.earlier, done, (b) => !!first && !first.past.has(b.key)) : null;
   const { hidden, shown } = whole ?? (formal ? timeLineOf(drawn, boxes.earlier) : { hidden: boxes.earlier, shown: drawn.map((b) => ({ b, earlier: false })) });
-  // Open, each earlier one is in its place by time: those before the first shown above it, the others among the shown.
-  const above = whole ? hidden.slice(0, shown.length ? whole.all.findIndex((x) => x.b === shown[0]!.b) : undefined) : hidden;
-  const inLine = whole && earlierOpen ? whole.all.slice(above.length) : shown;
+  // Open, by status, each earlier one stands in its place by time, in the ONE list: a box whose standing changes while he
+  // looks (words begun in its Reply, an answer) is never made anew in another list, its field and focus with it.
+  const above = whole ? [] : hidden;
+  const inLine = whole && earlierOpen ? whole.all : shown;
   // What Earlier holds that he has not read (the carried earlier note while its summary is unread); by status, none is.
   const fresh = whole && conv ? 0 : earlierNew({ earlier: hidden });
   // The dot stays one plain dot (UI rule 17); pointed at, its row says what it means (2026-12-23, "what is this red dot").
@@ -476,9 +479,9 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
           {line.text}{line.dot && <EarlierNew n={fresh} />}
         </DisclosureButton>
       )}
-      {inLine.length > 0 && <ol className="org-thread-boxes">
+      <ol className="org-thread-boxes" {...(whole && earlierOpen ? { id: earlierId } : {})}>
         {inLine.map(({ b, earlier }) => row(b, earlier))}
-      </ol>}
+      </ol>
       {/* Its count is a row of its own per number (key): what his own Acknowledge changes in it is a row
           drawn and one taken away, which the close motion holds until his copy leaves the flow (leave-own-rows.ts). */}
       {!atTop && earlierRow && (

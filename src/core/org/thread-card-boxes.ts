@@ -35,7 +35,7 @@
  * is an open box, with the Acknowledge the server takes for it (review round 1, S3).
  */
 import type { CardEntry, CardView, ThreadExchange, ViewMessage, ViewThread } from './thread-view.js';
-import { cardMessages, carriedNoteText, exchangesOf, hasNodeWords, holdingAckRead, isInterim, summaryAt, summaryUnread, toldWaits, unreadReplyOf } from './thread-view.js';
+import { cardMessages, carriedNoteText, exchangesOf, hasNodeWords, hisOpener, holdingAckRead, isInterim, summaryAt, summaryUnread, toldWaits, unreadReplyOf } from './thread-view.js';
 import { descriptionOf, splitEarlier, summaryHost, type Described } from './thread-reply-view.js';
 import type { AckSeen } from './thread-answer-ack.js';
 import { askedAfterSummary, decisionApart, decisionEntryOf, decisionWordsOf, type DecisionShape } from './choice-reads.js';
@@ -250,6 +250,7 @@ export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<
     decision = { key: 'decision', ackId: 'description', kind: 'decision', messages: [], at: d?.at ?? '', ack: null, ...(d?.text.trim() ? { text: d.text.trim() } : {}) };
   }
   const earlier: CardBox<M>[] = [];
+  const nodeSpoke = !!decision || x.entries.length > 0 || !!x.readUpdate?.text.trim() || !!x.history?.length || x.exchanges.some((ex) => !!ex.answer);
   for (const ex of x.exchanges) {
     if (drawn.has(keyOf(ex))) continue;
     if (!ex.opener && !ex.messages.length) continue;
@@ -257,6 +258,8 @@ export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<
     // An answer he has not read stays a box of its own, open; what he read, and his messages that wait
     // for nothing (no answer, and not among the ones still asking), go behind Earlier.
     if (!ex.known && ex.answer) open.push(plainBox(ex, shared, !x.closed, waits(ex)));
+    // His own first message waits like any other of his: open until the node said anything on the card.
+    else if (hisOpener(ex.opener) && !x.closed && !nodeSpoke) open.push(plainBox(ex, shared, false, waits(ex)));
     else if (ex.known || !ex.opener) earlier.push(plainBox(ex, shared, false, waits(ex)));
   }
   if (x.readUpdate?.text.trim() && !x.decision) earlier.push({ key: 'description', ackId: 'description', kind: 'update', messages: [], text: x.readUpdate.text.trim(), at: x.readUpdate.at, ack: null });

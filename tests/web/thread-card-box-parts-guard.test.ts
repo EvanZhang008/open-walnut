@@ -129,7 +129,7 @@ describe('a box draws his messages, one answer, its keys and its time line', () 
     // the row's dot only while the fold is closed (open, the entry's dot says it: one signal per thing).
     expect(VIEW).toMatch(/<span key=\{`\$\{hidden\.length\}-\$\{fresh\}`\}><span data-testid="org-thread-count">\{hidden\.length\}<\/span>\{fresh > 0 && !earlierOpen && <EarlierNew n=\{fresh\} \/>\}<\/span>/)
     expect(VIEW).toMatch(/aria-label=\{earlierName\(hidden\.length, fresh\)\}/)
-    expect(VIEW).toMatch(/\{b\.unread && <i className="task-unread-dot org-thread-box-unread" role="img" aria-label="Not read yet"/)
+    expect(VIEW).toMatch(/\{b\.unread && !grey && <i className="task-unread-dot org-thread-box-unread" role="img" aria-label="Not read yet"/)
     // The compact card has no Earlier row: its one line that opens the card whole carries the same dot (review of 2026-12-06, M1).
     expect(VIEW).toMatch(/const line = compact \? compactLineOf\(counts\.others, counts\.earlier, fresh\) : null;/)
     // Counted as before the read holding boxes went behind Earlier (review of 2026-12-08, P3b).

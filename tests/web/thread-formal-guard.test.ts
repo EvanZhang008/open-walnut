@@ -193,9 +193,8 @@ describe('the conversations: ONE time line, read-ness never reorders (review r1,
   it('over every kind of card above: the line is the open and read boxes, each once', () => {
     for (const k of KINDS) {
       const x = timeLineOf(k.boxes.open, k.boxes.earlier)
-      // The thread's own first post is the line's head (QA round 2 of 2026-12-20), read or not.
-      const line = [...(x.head ? [x.head] : []), ...x.shown]
-      expect((x.head ? 1 : 0) + x.hidden.length + x.shown.length, k.name).toBe(k.boxes.open.length + k.boxes.earlier.length)
+      const line = x.shown
+      expect(x.hidden.length + x.shown.length, k.name).toBe(k.boxes.open.length + k.boxes.earlier.length)
       expect(line.filter((s) => !s.earlier).map((s) => s.b), k.name).toEqual(k.boxes.open)
     }
   })
@@ -280,9 +279,9 @@ describe('every surface draws the formal thread', () => {
   it('the conversations: Load earlier at their top, the earlier ones above the open ones, the open ones held in place, folded again by the same control', () => {
     const boxes = read('web/src/components/org/thread-card-boxes.tsx')
     const ground = boxes.slice(boxes.indexOf('<div ref={groundRef}'))
-    const load = ground.indexOf('{formal && earlierRow && (')
-    const earlier = ground.indexOf('{formal && earlierRow && earlierOpen && <ol')
-    const open = ground.indexOf('<ol className="org-thread-boxes">')
+    const load = ground.indexOf('{atTop && earlierRow && (')
+    const earlier = ground.indexOf('{atTop && earlierRow && earlierOpen && above.length > 0 && <ol')
+    const open = ground.indexOf('<ol className="org-thread-boxes" ')
     expect(load).toBeGreaterThan(0)
     expect(load).toBeLessThan(earlier)
     expect(earlier).toBeLessThan(open)
@@ -298,8 +297,8 @@ describe('every surface draws the formal thread', () => {
     expect(read('web/src/hooks/scroll-jump.ts')).toMatch(/export function keepAt\([^\n]*\n[^}]*if \(!box \|\| Math\.abs\(drift\) < 0\.5\) return;\s*tellKeepers\(box\);\s*markProgrammaticScroll\(box\);\s*box\.scrollTop \+= drift;\s*\}/)
     // ONE time line: Load earlier holds only its prefix, the rest drawn in time order (P1).
     expect(boxes).toContain('formal ? timeLineOf(drawn, boxes.earlier)')
-    expect(ground).toContain('{hidden.map((b) => row(b, true))}')
-    expect(ground).toContain('{shown.map(({ b, earlier }) => row(b, earlier))}')
+    expect(ground).toContain('{above.map((b) => row(b, true))}')
+    expect(ground).toContain('{inLine.map(({ b, earlier }) => row(b, earlier))}')
     // The control stays, so his focus stays on it: nothing moves it to a box loaded (P2 held by the control itself).
     const press = boxes.slice(boxes.indexOf('const keep = useRef'), boxes.indexOf('}, [earlierOpen]);'))
     expect(press).toContain('const foldEarlier = ')

@@ -59,6 +59,14 @@ describe('the first message of a thread is an ordinary one', () => {
     expect(lineOf(thread(90, two, {}, 'human'))).toEqual({ hidden: ['opener'], shown: [W1, W2] })
   })
 
+  it('his own first message nobody answered yet waits in sight, as any other of his does, with a later one of his waiting too', () => {
+    const asks = (id: string, minAgo: number, text: string): M => ({ id, at: at(minAgo), text, readsNothing: true } as M)
+    const mine = (messages: M[], extra: Partial<T> = {}) => thread(90, messages, { state: 'pending', ...extra } as Partial<T>, 'human')
+    expect(lineOf(mine([]))).toEqual({ hidden: [], shown: ['opener'] })
+    expect(lineOf(mine([asks(W1, 60, 'Is it safe to run at night?')]))).toEqual({ hidden: [], shown: ['opener', W1] })
+    expect(lineOf(mine([], { closed: { at: at(5), by: 'human' } } as Partial<T>)), 'closed: it waits for nothing').toEqual({ hidden: ['opener'], shown: [] })
+  })
+
   it('with older messages a merge brought in: at its time, after them, and the newest box is the last one', () => {
     const t = thread(9, two.map((m) => ({ ...m, mergedFrom: 'th-garden-old' }) as M))
     expect(lineOf(t)).toEqual({ hidden: [], shown: [W1, W2, 'opener'] })
