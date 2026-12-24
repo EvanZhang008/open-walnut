@@ -32,10 +32,12 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-ask-standing-ended-e2e'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+/** The standing pass's notes, alone: his words on a card go to its task's session on their own time and are not this file's. */
 const sent: Array<{ sid: string; text: string }> = []
+const passNote = (text: string) => text.includes('Walnut: the ask you left a decision to has ended') || text.includes('Walnut: one decision asked twice')
 vi.mock('../../src/core/session-message-queue.js', async (orig) => ({
   ...(await orig() as object),
-  sendMessageToSession: vi.fn(async (sid: string, text: string) => { sent.push({ sid, text }); return { queued: true } }),
+  sendMessageToSession: vi.fn(async (sid: string, text: string) => { if (passNote(text)) sent.push({ sid, text }); return { queued: true } }),
 }))
 
 import { WALNUT_HOME } from '../../src/constants.js'
@@ -186,9 +188,11 @@ describe('the ask a task was told to leave a decision to is taken back (the 2026
 describe('the followed card says other words under the same decision id', () => {
   it('nothing is told: the id says it is one decision, however it is worded (another decision id is told: the pure cases)', async () => {
     const pump = await taskWithSession('Well pump', 'Orchard', orchardLead)
-    await putCard(pump.id, needsCard(pump.id, 'th-b0b00001', 'ak-pump0001', 'Switch the well pump off at the wall tonight so the valve can be changed?'))
+    // The task's own decision id on its card (ask-): kept through a rewording. A card's own stamp (ak-)
+    // is a new one once the card asks in other words (thread-popup-rules.ts stampAskIds), and that is told.
+    await putCard(pump.id, needsCard(pump.id, 'th-b0b00001', 'ask-pump0001', 'Switch the well pump off at the wall tonight so the valve can be changed?'))
     const w = await refusedWriter('Rain barrels', 'Switch the well pump off at the wall tonight so the valve can be changed?', 'th-b0b00001')
-    expect((await getTask(w.id)).standing_asks?.[0]).toMatchObject({ decision: 'ak-pump0001' })
+    expect((await getTask(w.id)).standing_asks?.[0]).toMatchObject({ decision: 'ask-pump0001' })
     await changeCard(pump.id, 'th-b0b00001', { ask: 'Is tonight fine for cutting the power to the pump at the wall, for the valve work?' })
     expect(await pass()).toEqual([])
     expect((await getTask(w.id)).standing_asks?.[0]?.ended).toBeUndefined()
