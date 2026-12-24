@@ -64,9 +64,9 @@ test.beforeAll(async ({ request }) => {
   }
   await seed(walk, [decision(A, 'Pickers on Monday', 'TS_ASK May the pickers start on Monday?', 4), answered(B, 'The north rows', 8), answered(C, 'The cider press', 12)])
   await seed(news, [decision(N, 'Nets over the cherries', 'TS_ASK2 Do the nets go on this week?', 4), answered(N2, 'The south rows', 8)])
+  await seed(later, [answered(L, 'The west rows', 4), decision(L2, 'Bees by the gate', 'TS_ASK4 Do the hives move to the gate?', 8)])
   // The news is written by the node, from its own session (the chat on the page stays the mocked one).
   for (const lead of [news, later]) await startNode(request, lead.task)
-  await seed(later, [answered(L, 'The west rows', 4), decision(L2, 'Bees by the gate', 'TS_ASK4 Do the hives move to the gate?', 8)])
 })
 
 test.afterAll(async ({ request }) => { for (const id of made) await removeTask(request, id) })

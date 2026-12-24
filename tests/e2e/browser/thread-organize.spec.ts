@@ -337,9 +337,11 @@ test('the menu: a row per action with what it would touch, View prompt its own s
   await expect(menu.getByTestId('thread-organize-foot')).toHaveText(NONE_SEEN_WORDS)
   expect((await inWindow(page, menu)).ok).toBe(true)
   await still(page, menu, 'menu-1280-light')
-  // The keys start on the first action; Tab goes to its View prompt, a stop of its own.
+  // The keys start on the first row, Clear all; the next is the first action; Tab goes to its View prompt, a stop of its own.
   const focused = () => page.evaluate(() => { const a = document.activeElement; return `${a?.getAttribute('data-testid') ?? ''}:${a?.getAttribute('data-action') ?? ''}` })
-  await expect.poll(focused).toBe('thread-organize-run:compact')
+  await expect.poll(focused).toBe('thread-organize-clear-all:')
+  await page.keyboard.press('Tab')
+  expect(await focused()).toBe('thread-organize-run:compact')
   await page.keyboard.press('Tab')
   expect(await focused()).toBe('thread-organize-view-prompt:compact')
   await page.keyboard.press('Tab')
@@ -378,7 +380,7 @@ test('a preview the server could not finish in time: a 0 says so and can be pres
     await expect(row(menu, id).getByTestId('thread-organize-run')).not.toHaveAttribute('aria-disabled', 'true')
   }
   await expect(row(menu, 'close').getByTestId('thread-organize-count')).toHaveText(previewWords('close', whole)!)
-  await expect(menu).not.toContainText('Nothing to do')
+  for (const r of await menu.getByTestId('thread-organize-row').all()) await expect(r).not.toContainText('Nothing to do')
   await expect(menu.getByTestId('thread-organize-partial')).toHaveText(PARTIAL_NOTE)
   await expect(menu.getByTestId('thread-organize-run-all')).not.toHaveAttribute('aria-disabled', 'true')
   expect((await inWindow(page, menu)).ok).toBe(true)
@@ -1101,16 +1103,20 @@ async function walkHost(page: Page, root: Locator, name: string): Promise<void> 
   expect(fit.ok, `${name}: the menu is inside the window: ${fit.box}`).toBe(true)
   expect(await menu.evaluate((el) => el.scrollWidth - el.clientWidth), `${name}: nothing of the menu runs out sideways`).toBeLessThanOrEqual(1)
   // The keys are in the menu: on its first row, and the arrows walk it.
-  await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? '')).toBe('thread-organize-run')
+  await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? '')).toBe('thread-organize-clear-all')
+  await page.keyboard.press('ArrowDown')
+  expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? '')).toBe('thread-organize-run')
   await page.keyboard.press('ArrowDown')
   expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? '')).toBe('thread-organize-view-prompt')
   await still(page, menu, `menu-${name}`)
   await page.keyboard.press('Escape')
   await expect(menu).toHaveCount(0)
   await expect(k).toBeFocused()
-  // Compact replies, from the keyboard: Enter on the key, Enter on the first row.
+  // Compact replies, from the keyboard: Enter on the key, Down past Clear all, Enter on the first action.
   await page.keyboard.press('Enter')
   await expect(menu.getByTestId('thread-organize-row')).toHaveCount(ACTIONS.length, { timeout: 30_000 })
+  await expect.poll(() => page.evaluate(() => `${document.activeElement?.getAttribute('data-testid') ?? ''}:${document.activeElement?.getAttribute('data-action') ?? ''}`)).toBe('thread-organize-clear-all:')
+  await page.keyboard.press('ArrowDown')
   await expect.poll(() => page.evaluate(() => `${document.activeElement?.getAttribute('data-testid') ?? ''}:${document.activeElement?.getAttribute('data-action') ?? ''}`)).toBe('thread-organize-run:compact')
   await page.keyboard.press('Enter')
   await expect(menu).toHaveCount(0)
