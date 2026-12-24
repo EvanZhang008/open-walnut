@@ -1075,6 +1075,11 @@ for (const away of ['he looks at the list', 'the page hidden then shown', 'the w
     await still(page, box, `away-moved-${away.startsWith('he looks') ? 'shown' : away.startsWith('the page') ? 'hidden' : 'unfocused'}`)
     // It leaves at his Clear all, the key on the card itself (the only greyed card of the list).
     await card.getByTestId('thread-ack-stay-clear').click()
+    await expect(page.locator(`${sel(box, moved)}[data-ack-stay]`), 'his Clear all ends its grey').toHaveCount(0, { timeout: 15_000 })
+    // The card under his pointer keeps its section while he is in it (useThreadsHold.ts cardsHeIsIn): it goes
+    // where its state puts it at the next read after he left it.
+    await page.mouse.move(5, 5)
+    await call(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${upper}`, { reply: longReply(91, 2), state: 'needs' }, lead.sid)
     await expect(card).toHaveCount(0, { timeout: 15_000 })
   })
 }
