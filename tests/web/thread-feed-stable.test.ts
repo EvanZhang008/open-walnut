@@ -160,10 +160,12 @@ describe('one rule for a new card and a card with new content, wherever he is: a
   it('the list keeps the order of the visit whoever asks, and keeps no content key of its own', () => {
     const order = fs.readFileSync(`${process.cwd()}/web/src/components/org/kept-order.ts`, 'utf8')
     const hold = fs.readFileSync(`${process.cwd()}/web/src/components/org/useThreadsHold.ts`, 'utf8')
-    expect(order).toContain('out[key] = keptOrder(list, drawn.current.get(key));')
+    expect(order).toContain('out[key] = keptOrder(list, drawn.get(key));')
     // The hook itself never draws the true order within a visit: no ask of his, no return, no rule.
     expect(order.slice(order.indexOf('export function useKeptOrder'))).not.toMatch(/orderNow|top\.free|back\.current|addEventListener/)
-    expect(hold).toContain('const kept = useKeptOrder(stable, lists, inside);')
+    expect(hold).toContain('const kept = useKeptOrder(stable, lists, inside, feedOf?.order);')
+    // Another order is another view, or his own press on the Time view's dot (thread-news.tsx useTimeTurn): never a write of the page's.
+    expect(order).toContain('last.current.view === view ? last.current.drawn : NONE_DRAWN')
     expect(hold).not.toContain('changedForHimAt')
     expect(order).not.toContain('keyOf')
   })

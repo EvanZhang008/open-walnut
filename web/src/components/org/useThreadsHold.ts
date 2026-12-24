@@ -232,7 +232,7 @@ export interface ThreadsHoldHandlers {
  * `feedOf.never`: nothing new is ever drawn in view above what he looks at, at the very top too (the
  * Time view's conversations: ThreadTimeList.tsx puts them on top and says so with its dot).
  */
-export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement | null>, open: readonly OrgThread[], groups: Readonly<Record<G, readonly OrgThread[]>> | null, feedOf?: { shown: ReadonlySet<string>; flat: FlatRest; forHim: (t: OrgThread) => boolean; rows?: boolean; never?: boolean; stays: ReadonlySet<string> } | null): {
+export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement | null>, open: readonly OrgThread[], groups: Readonly<Record<G, readonly OrgThread[]>> | null, feedOf?: { shown: ReadonlySet<string>; flat: FlatRest; forHim: (t: OrgThread) => boolean; rows?: boolean; never?: boolean; /** Which order is drawn (kept-order.ts `view`). */ order?: string; stays: ReadonlySet<string> } | null): {
   open: readonly OrgThread[];
   groups: Record<G, OrgThread[]> | null;
   /** The plain list's lists below its open cards, in the order they are drawn (with threads_feed_stable, kept-order.ts). */
@@ -266,7 +266,7 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
   }).current;
   // The one rule of this list, read by its order, its feed and its keeper alike.
   const top = useShowsNewAtTop(stable, rootRef);
-  const kept = useKeptOrder(stable, lists, inside);
+  const kept = useKeptOrder(stable, lists, inside, feedOf?.order);
   useLayoutEffect(() => { entered.current = stable ? enteredIn(kept, entered.current, stays) : new Map(); }, [stable, kept, stays]);
   const keptOpen = groups ? open : kept.open!;
   const flat = useMemo(() => (given && !groups ? { ...given, hidden: kept.hidden!, snoozed: kept.snoozed!, closed: kept.closed! } : given), [given, groups, kept]);

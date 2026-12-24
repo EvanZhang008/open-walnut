@@ -58,26 +58,29 @@ export function inDrawnSection<L extends Readonly<Record<string, readonly T[]>>,
   return Object.fromEntries(Object.entries(lists).map(([key, list]) => [key, [...list.filter((t) => !back.includes(t)), ...back.filter((t) => from.get(t.id) === key)]])) as unknown as L;
 }
 
+const NONE_DRAWN: ReadonlyMap<string, readonly string[]> = new Map();
+
 /**
  * Each section of `lists` in the order it is drawn in now (keptOrder), with `on`; `lists` as they
- * are with it off. The order drawn is read at each commit, so a card that left a section and comes
+ * are with it off. `view`: which order he looks at; in another one (or the same one made again) nothing is kept from the last. The order drawn is read at each commit, so a card that left a section and comes
  * back enters it again. `inside`: of the cards that changed their section, those he is in now (useThreadsHold.ts).
  */
-export function useKeptOrder<L extends Readonly<Record<string, readonly T[]>>, T extends { id: string }>(on: boolean, lists: L, inside: (moved: readonly T[]) => ReadonlySet<string>): L {
-  const drawn = useRef<Map<string, readonly string[]>>(new Map());
+export function useKeptOrder<L extends Readonly<Record<string, readonly T[]>>, T extends { id: string }>(on: boolean, lists: L, inside: (moved: readonly T[]) => ReadonlySet<string>, view = ''): L {
+  const last = useRef<{ view: string; drawn: ReadonlyMap<string, readonly string[]> }>({ view, drawn: NONE_DRAWN });
   const kept = useMemo(() => {
     if (!on) return lists;
     let same = true;
+    const drawn = last.current.view === view ? last.current.drawn : NONE_DRAWN;
     const out: Record<string, readonly T[]> = {};
-    for (const [key, list] of Object.entries(inDrawnSection(lists, drawn.current, inside))) {
-      out[key] = keptOrder(list, drawn.current.get(key));
+    for (const [key, list] of Object.entries(inDrawnSection(lists, drawn, inside))) {
+      out[key] = keptOrder(list, drawn.get(key));
       if (out[key] !== lists[key]) same = false;
     }
     return same ? lists : (out as L);
-  }, [on, lists, inside]);
+  }, [on, lists, inside, view]);
   useLayoutEffect(() => {
-    drawn.current = on ? new Map(Object.entries(kept).map(([key, list]) => [key, list.map((t) => t.id)] as const)) : new Map();
-  }, [on, kept]);
+    last.current = { view, drawn: on ? new Map(Object.entries(kept).map(([key, list]) => [key, list.map((t) => t.id)] as const)) : NONE_DRAWN };
+  }, [on, kept, view]);
   return kept;
 }
 

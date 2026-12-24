@@ -116,7 +116,7 @@ describe('his writing lasts until the input that left the field has ended, and n
     // A blur is the START of a press: a list sorted again then moves under the pointer before the click.
     expect(order).not.toMatch(/focusout|blur|onDictationChange/)
     // Every section is drawn in the order this visit drew it, whatever the rule would say and whoever asks.
-    expect(order).toContain('out[key] = keptOrder(list, drawn.current.get(key));')
+    expect(order).toContain('out[key] = keptOrder(list, drawn.get(key));')
     expect(order).not.toMatch(/top\.free|back\.current|stale\.current|listTopOf|shows-new-at-top/)
     // No input of his and no return of his asks for the order: the hook listens to nothing and reads no page.
     expect(order).not.toMatch(/addEventListener|visibilitychange|requestAnimationFrame|scrollBoxOf|scrollTop|\bdocument\b|\bwindow\b|useEffect\(|useState/)
@@ -152,7 +152,7 @@ describe('both walls of the Threads list read the one rule', () => {
     expect(feed).toContain('atTop: () => boolean = () => showsNewAtTopIn(root)')
     expect(hold).toContain('const top = useShowsNewAtTop(stable, rootRef);')
     // The order asks nothing of where he is: what this visit drew is kept (kept-order.ts).
-    expect(hold).toContain('const kept = useKeptOrder(stable, lists, inside);')
+    expect(hold).toContain('const kept = useKeptOrder(stable, lists, inside, feedOf?.order);')
     // `feedOn`: the feed's hold runs on the List's cards only (feedHoldOn), and still reads the one rule.
     expect(hold).toMatch(/useFeedHold\(feedOn, rootRef, sections, [^\n]*, top\.free, goesNow\);/)
     expect(hold).toContain('const topFree = feedOf?.never ? undefined : top.free;')

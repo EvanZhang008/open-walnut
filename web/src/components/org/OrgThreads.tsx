@@ -110,9 +110,9 @@ import { boxKeysOf } from './thread-box-draft';
 import { CardField } from './thread-card-field';
 import { replyFromBox, type BoxReplyTo } from './thread-box-reply';
 import { ConversationList, type TimeListHandle } from './ThreadTimeList';
-import { ThreadNews } from './thread-news';
+import { ThreadNews, useTimeTurn } from './thread-news';
 import { inTime, threadsByTime, wordsAt } from './thread-time-model';
-import { ByTimeContext } from './thread-by-time';
+import { ByTimeContext, InTimeContext } from './thread-by-time';
 import { useCardFieldSlot } from './card-field-slot';
 import { boxesBesideSent } from './sent-in-place';
 import { KEYS_BELOW_CARD, KeysBelowPlace, useKeysBelow } from './keys-below';
@@ -467,7 +467,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // A card another's write took (gone-stay.ts) names who wrote before that: what took it is its own label's, and its head wraps as it did.
   const stoodBy = useAckStaysOf((m) => { const s = m.stays.get(t.id); return s?.gone ? s.row.by ?? '' : null; });
   const writer = useOtherWriter(stoodBy ?? t.by, owner?.id);
-  const inTimeView = useContext(ByTimeContext) !== null;
+  const inTimeView = useContext(InTimeContext);
   const lastAt = (inTimeView ? wordsAt(t) : changedForHimAt(t)) || (writer ? t.updatedAt : last?.at ?? t.updatedAt); // the time the list sorts by (newest first), so the heads read in order down the list
   // Its × (a Watching copy's folds it back to its line): one line here; a chat's thread link (focused) opens it.
   // threads_fold_by_state: it starts folded by its word, never while its answer is on its way (thread-fold.tsx).
@@ -523,7 +523,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           {!movedLine && <><span className="org-thread-from" data-testid="org-thread-from" data-origin={origin.from} title={origin.hover}>{origin.words}</span>{META_DOT}</>}
           {back && <span className="org-thread-back" data-testid="org-thread-back-from-known" title="You acknowledged it while its work ran; it came back with something new">New since you acknowledged{META_DOT}</span>}
           {writer && <span className="org-thread-writer" data-testid="org-thread-writer" title={`${writer} wrote on this thread last`}><span className="org-thread-writer-lead">Updated </span>by {writer}</span>}{writer && META_DOT}
-          {known
+          {known && !inTimeView
             ? <span className="org-thread-time" data-testid="org-thread-time" title={fullTime(t.ackedAt)}>You acknowledged {'\u00b7'} {timeAgo(t.ackedAt!, { now })}</span>
             : <span className="org-thread-time" data-testid="org-thread-time" title={fullTime(lastAt)}>{writer ? '' : 'updated '}{timeAgo(lastAt, { now })}</span>}
         </span>
@@ -856,7 +856,8 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // While he reads, the cards hold their order and the one he reads its place; with threads_feed_stable every card in view (useThreadsHold.ts).
   // In the Tree no card waits behind the feed's dot: its hold is off there (`rows`), and `hold.feed` is null.
   const plain = time === 'conversation' ? NO_THREADS : byTime ?? open;
-  const hold = useThreadsHold(rootRef, plain, groups, stable ? { shown, flat: byTime ? { ...NO_LISTS, folds } : { hidden, snoozed, closed, folds }, forHim: (t) => serverShows(t, listedIds.has(t.id)), rows: cardsTree.tree || time === 'conversation', never: time === 'conversation', stays: placed } : null);
+  const turn = useTimeTurn(rootRef, time === 'thread');
+  const hold = useThreadsHold(rootRef, plain, groups, stable ? { shown, flat: byTime ? { ...NO_LISTS, folds } : { hidden, snoozed, closed, folds }, forHim: (t) => serverShows(t, listedIds.has(t.id)), rows: cardsTree.tree || time === 'conversation', never: time === 'conversation', stays: placed, order: time ? `time ${turn.n}` : '' } : null);
   // The flat list's snoozed and in-progress lists opened for a card on them: this visit only, never
   // his kept show-this choice (those change only by his own click).
   // The fold or the list a thread is drawn in opens for this visit (plain state, never kept).
@@ -953,7 +954,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
     <div ref={rootRef} className={`org-threads${stable ? ' is-feed-stable' : ''}${keysBelow ? ' is-keys-below-list' : ''}${time ? ' is-by-time' : ''}`} data-testid="org-threads" data-threads-node={owner?.id} {...sweep.rootProps} onClick={onEntityClick} {...hold.handlers}>
       {/* The feed's layer is out of the layout; before the bar, so the bar (the list's first row: the sweep's count at its left, the list's keys at its right) is drawn over its dots (thread-list-bar.css). */}
       <FeedLayer root={rootRef} feed={hold.feed} sections={hold.sections} noTop={!!time} />
-      {time === 'thread' && all !== null && <ThreadNews key={`${owner?.id ?? ''}/${origin.pick}`} name={`${owner?.id ?? ''}/${origin.pick}`} threads={flatDrawn.open} root={rootRef} forHim={(t) => serverShows(t, listedIds.has(t.id))} />}
+      {time === 'thread' && all !== null && <ThreadNews key={`${owner?.id ?? ''}/${origin.pick}`} name={`${owner?.id ?? ''}/${origin.pick}`} threads={hold.feed?.waiting.size ? flatDrawn.open.filter((t) => !hold.feed!.waiting.has(t.id)) : flatDrawn.open} root={rootRef} onGo={turn.toTop} forHim={(t) => serverShows(t, listedIds.has(t.id))} owner={owner} shared={shared} />}
       {/* The list's ONE bar row, drawn here with what Organize hands it (threads_organize; off, no key): the Organize key in the row's keys, after List / Tree. Under the row, the panel of an Organize run. */}
       <ThreadOrganize node={owner?.id} state={state} bar={(key) => <ThreadListBar sweep={sweep} line={cardsTree.wayKey}>{cardsTree.key}{key}</ThreadListBar>} />
       {state.error && <p className="org-thread-error" data-testid="org-threads-error">{state.error}</p>}
@@ -961,7 +962,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
       {/* His pick draws at once the cards it brings back (an empty list read as nothing); a new card held behind the feed's dot stays there (thread-origin.ts pickBrings). */}
       {origin.choices && <ThreadOriginFilter choices={origin.choices} pick={origin.pick} onPick={(p) => { hold.feed?.land(pickBrings(all ?? [], origin.pick, p)); origin.setPick(p); }} />}
       {/* The Tree is these same lists, each family together, every card as its row (thread-cards-tree.tsx TreeFrame). There, no Watching and no card lifted to the top: one row per thread, in its own group. */}
-      <ByTimeContext.Provider value={time ? clock : null}>
+      <InTimeContext.Provider value={!!time}><ByTimeContext.Provider value={time ? clock : null}>
       {time === 'conversation' && all !== null && byTime && <ConversationList key={`${owner?.id ?? ''}/${origin.pick}`} name={`${owner?.id ?? ''}/${origin.pick}`} threads={byTime} root={rootRef} handle={timeList} from={cardsTree.readAt} shared={shared} owner={owner} state={cardsState} onFollowUp={onFollowUp} tasks={tasks} now={clock} whole={(t) => card(t)} toCard={(t) => { cardsTree.toList(); if (owner) askThreadFocus(owner.id, t.id); }} />}
       {time !== 'conversation' && all !== null && inTree(cardsTree.tree ? { treeRef: cardsTree.treeRef, nav: cardsTree.nav, name, families: drawn.families, hint: all.length > 0 } : null, <>
       {!cardsTree.tree && !time && lifted.length > 0 && <ul className="org-thread-list" {...COVER_LIST_PROPS} data-testid="org-thread-list-live" data-show="live">{lifted.map((t) => card(t))}</ul>}
@@ -971,7 +972,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
           empty={!flatDrawn.open.length && !lifted.length && !triage.length && !pending} waitingHidden={waitingHidden} waitingBelow={waitingBelow} />
       )}
       </>)}
-      </ByTimeContext.Provider>
+      </ByTimeContext.Provider></InTimeContext.Provider>
     </div>
     <ThreadsFound node={owner?.id} threads={all} card={(t) => card(t, undefined, true)} onClick={onEntityClick} />
     </AtWorkProvider>

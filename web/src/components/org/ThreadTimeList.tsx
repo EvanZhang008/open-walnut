@@ -24,9 +24,8 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { fullTime, timeAgo } from '@/utils/time';
 import { scrollBoxOf } from '@/utils/open-at-newest';
-import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
-import { jumpTo, keepAt, tellKeeperOf } from '@/hooks/scroll-jump';
+import { jumpTo, keepAt } from '@/hooks/scroll-jump';
 import { FOCUS_MARK_MS, bringUnderBar } from './thread-focus';
 import { listTopOf } from './shows-new-at-top';
 import { PLACES_MAX } from './thread-cards-tree-model';
@@ -42,8 +41,7 @@ import { AckStayDrawnContext } from './useAckStay';
 import { replyFromBox, type BoxReplyTo } from './thread-box-reply';
 import { decisionOf as askedOf, firstWords } from './card-field-target';
 import { DecisionAloneContext } from './card-field-slot';
-import { NewsDot, useNews } from './thread-news';
-import { viewOf } from './useFeedHold';
+import { NewsDot, listToTop, useNews } from './thread-news';
 import { placeInView } from './thread-fold';
 import { ThreadCardId, useLeaveCard } from './useLeaveCard';
 import { byConversation, placed, type CardFacts, type Conversation, type Placed, type Sent } from './thread-time-model';
@@ -204,7 +202,7 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
   const itemOf = (id: string) => listRef.current?.querySelector<HTMLElement>(`${ITEM}[data-group="${CSS.escape(id)}"]`) ?? null;
   // What is new to him since the order was made, until he has had it in view (thread-news.tsx).
   const news = useMemo(() => list.map((c) => ({ id: c.id, said: c.said, quiet: c.read || c.his, decides: !c.b || c.b.kind === 'decision' })), [list]);
-  const { unseen, clear: seenAll } = useNews(name, news, root, itemOf, !!from);
+  const { unseen, clear: seenAll } = useNews(name, news, root, '[data-testid="thread-time-item"]', 'data-group', !!from);
 
   useLayoutEffect(() => {
     was.current = place;
@@ -252,9 +250,7 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
     sent.current = [];
     seenAll();
     setTurn((n) => n + 1);
-    const box = scrollBoxOf(root.current);
-    if (box) tellKeeperOf(box);
-    if (box) { markProgrammaticScroll(box); box.scrollTop = 0; }
+    listToTop(root.current);
   };
   // What he opens or folds stays where he pressed it; what he pointed at before does not hold the list then.
   const pressed = useRef<{ id: string; top: number } | null>(null);

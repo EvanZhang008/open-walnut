@@ -34,6 +34,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-thread-groups': view('the list\'s root: drawn unless every group is empty'),
   },
   'web/src/components/org/OrgThreads.tsx': {
+    ThreadNews: card('the Time view\'s one dot at the top, out of the layout: his acknowledge moves nothing with it'),
     'ThreadLayersContext.Provider': view('the list\'s root, handed to the greyed set of its cards (useAckStay.tsx provide): drawn with the list, never by an acknowledge'),
     CardWriteFailure: card('the line saying his write was refused (thread-write-failure.tsx): drawn by the refusal after the copy is put back, never by an acknowledge going through'),
     'org-thread-exchange': card('a row of the open conversation: the answer he read alone goes into Earlier, drawn here when it is open'),
