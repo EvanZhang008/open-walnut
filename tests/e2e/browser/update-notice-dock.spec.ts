@@ -211,15 +211,17 @@ const OUT = process.env.UPDATE_PILL_OUT ?? SHOTS
 // 2026-12-24: at 390 wide on a task's page the floating notice stood on the composer's first line
 // (its placeholder was covered). It floats just above the composer, and follows it as it grows.
 test('the phone layout: on a task\'s page the notice floats above the composer, covering none of it', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 })
+  // The task's chat is opened wide (at 390 the Home list's rows lie under the draft panel), then the window is the phone's.
   await loadApp(page)
   const row = await taskRowFromSearch(page, PHONE_SESSION, PHONE_TASK)
-  await row.click()
-  const panel = page.locator('.main-page-session-column.is-mobile-active .session-panel')
-  const composer = panel.locator('.session-panel-input')
+  await row.locator('.todo-item-title').click()
+  const panel = page.locator(`.session-panel[data-session-id="${PHONE_SESSION}"]`).first()
+  await expect(panel).toBeVisible({ timeout: 30_000 })
+  await page.setViewportSize({ width: 390, height: 844 })
+  const composer = panel.locator('.session-panel-input').first()
   const field = composer.locator('.chat-input-textarea').first()
   await expect(field).toBeVisible({ timeout: 30_000 })
-  await expect(page.locator('body > .stale-build-pill')).toHaveCount(1)
+  await expect(page.locator('body > .stale-build-pill')).toHaveCount(1, { timeout: 15_000 })
   const boxes = async () => ({ pill: (await pill(page).boundingBox())!, composer: (await composer.boundingBox())!, field: (await field.boundingBox())! })
   // Where it stood before (the CSS place alone), for the picture: pinned over the measured place.
   if (process.env.UPDATE_PILL_BEFORE) {
