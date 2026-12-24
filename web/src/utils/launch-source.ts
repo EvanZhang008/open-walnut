@@ -11,12 +11,9 @@
  * (the last pick in that folder): it sits under the project's default, which is
  * a setting, and over the global one.
  */
-import { useEffect, useState } from 'react';
-import { DEFAULT_SESSION_MODE, SESSION_MODE_LABELS, type SessionEffort, type SessionEngine, type SessionMode } from '@open-walnut/core';
+import { DEFAULT_SESSION_MODE, SESSION_MODE_LABELS, type Config, type SessionEffort, type SessionEngine, type SessionMode } from '@open-walnut/core';
 import { currentDefaultEffort, currentDefaultModel } from '@/components/settings/sections/claude-launch-defaults-select';
-import { fetchConfig } from '@/api/config';
-import { useSetOnChange } from '@/hooks/useSetOnChange';
-import { useEvent } from '@/hooks/useWebSocket';
+import { useConfigPart } from '@/hooks/useConfigPart';
 import type { ProjectLaunchDefaults } from '@/hooks/useProjectRegistry';
 import { DEFAULT_ENGINE, engineEntry, hostEngineLockReason, isRemoteHost, normalizeEngine, resolveEngine, type EngineCatalog, type HostEngineAvailability, type LaunchEngine } from './engines';
 
@@ -227,38 +224,24 @@ export function launchSourceRows(
   return rows;
 }
 
-/** config.defaults.engine, live: the "Global" value the settings and the draft name. */
+const engineOf = (c: Config): SessionEngine => resolveEngine(c.defaults?.engine);
+/** config.defaults.engine, live: the "Global" value the settings and the draft name. A draft that opens asks nothing for it (useConfigPart.ts). */
 export function useGlobalDefaultEngine(): SessionEngine {
-  // Every config change reads it again, nearly always the same: that answer is no call (useSetOnChange.ts).
-  const [engine, setEngine] = useSetOnChange<SessionEngine>('claude');
-  const [gen, setGen] = useState(0);
-  useEvent('config:changed', () => setGen((g) => g + 1));
-  useEffect(() => {
-    let live = true;
-    fetchConfig().then((c) => { if (live) setEngine(resolveEngine(c.defaults?.engine)); }, () => {});
-    return () => { live = false; };
-  }, [gen]);
-  return engine;
+  return useConfigPart(engineOf, 'claude');
 }
 
+interface ClaudeLaunchDefaults { model?: string; effort?: SessionEffort }
+const claudeLaunchOf = (c: Config): ClaudeLaunchDefaults => {
+  const model = currentDefaultModel(c) || undefined;
+  const effort = currentDefaultEffort(c) || undefined;
+  return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+};
+const NO_LAUNCH: ClaudeLaunchDefaults = {};
 /**
  * Walnut's own default model and effort of Claude Code sessions (Settings > Sessions:
  * `launch_defaults.model`, `launch_defaults.effort`, the older `agent.session_effort`), read like the default
  * engine. Absent = Not set: Claude Code's own settings decide.
  */
-export function useGlobalClaudeLaunchDefaults(): { model?: string; effort?: SessionEffort } {
-  const [value, setValue] = useState<{ model?: string; effort?: SessionEffort }>({});
-  const [gen, setGen] = useState(0);
-  useEvent('config:changed', () => setGen((g) => g + 1));
-  useEffect(() => {
-    let live = true;
-    fetchConfig().then((c) => {
-      if (!live) return;
-      const model = currentDefaultModel(c) || undefined;
-      const effort = currentDefaultEffort(c) || undefined;
-      setValue({ ...(model ? { model } : {}), ...(effort ? { effort } : {}) });
-    }, () => {});
-    return () => { live = false; };
-  }, [gen]);
-  return value;
+export function useGlobalClaudeLaunchDefaults(): ClaudeLaunchDefaults {
+  return useConfigPart(claudeLaunchOf, NO_LAUNCH);
 }

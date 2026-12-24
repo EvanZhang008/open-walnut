@@ -353,13 +353,21 @@ test('opening a draft with an empty composer fires no quick-parse and no config 
   // only where the answer is needed: after the empty-text check in the parse effect,
   // and when the "+" menu that draws the switch opens. Neither happens here.
   await page.setViewportSize({ width: 1280, height: 900 })
+  const configReads = watchConfigReads(page)
   await loadHome(page)
   // networkidle inside loadHome already settled the page's own loads; anything
   // observed from here belongs to the "+".
   await page.waitForLoadState('networkidle')
+  // A read less than 3 s after the last one joins its answer and sends nothing (api/shared-get.ts MEMO_MS), so a
+  // column that asks at its mount passed here on a quick machine and failed on a busy one (2026-12-24). Open it later.
+  let since = { reads: -1, at: 0 }
+  await expect.poll(() => {
+    if (configReads.length !== since.reads) since = { reads: configReads.length, at: Date.now() }
+    return Date.now() - since.at
+  }, { message: 'the page has read no config for 4 s', timeout: 60_000 }).toBeGreaterThan(4_000)
+  configReads.length = 0
 
   const parses = watchQuickParse(page)
-  const configReads = watchConfigReads(page)
   // The repo's existing zero-network guard for this path (quick-start / task create /
   // working-dirs / list-dirs) — free to assert here, and it is the other half of
   // "opening a draft costs nothing".
