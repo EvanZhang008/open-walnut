@@ -311,7 +311,13 @@ export function loadNode(node: string, opts: { all?: boolean; rows?: NodeRows } 
  */
 export function storedNode(node: string): { version: 1; taskId: string; threads: unknown[] } {
   const { heads, byThread } = readNodeRows(node, keepFrom(true))
-  return { version: 1, taskId: node, threads: heads.map((r) => ({ ...JSON.parse(r.body) as object, messages: expandAnswerRefs((byThread.get(r.id) ?? []).map((t) => JSON.parse(t) as ThreadMessage)) })) }
+  return { version: 1, taskId: node, threads: heads.map((r) => ({ ...JSON.parse(r.body) as object, id: r.id, messages: expandAnswerRefs((byThread.get(r.id) ?? []).map((t) => JSON.parse(t) as ThreadMessage)) })) }
+}
+
+/** One thread of storedNode as a load reads it. */
+export function readStored(node: string, t: { id: string; messages: readonly unknown[] }): OrgThread | undefined {
+  const rows = { heads: [{ id: t.id, pos: 0, body: JSON.stringify({ ...t, messages: [] }) }], byThread: new Map([[t.id, t.messages.map((m) => JSON.stringify(m))]]) }
+  return loadNode(node, { rows }).file.threads[0]
 }
 
 /** Everything a node holds, closed threads past their week included: what the import compares with its file. */

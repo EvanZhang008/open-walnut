@@ -211,6 +211,7 @@ const OTHER_NESTED: readonly HomeEntry[] = [
   lead('tasks.db', 'tasks/tasks.sqlite', 'sqlite', 'The task database'),
   lead('org.threads-db', 'org/threads.sqlite', 'sqlite', 'The threads database'),
   rebuild('org.threads-backup', 'org/threads-backup', 'dir', 'Rollback copies of threads taken before a move or merge'),
+  lead('org.threads-before-wip', 'org/threads-before-wip', 'dir', 'Threads as stored before the one change of their shape, the way back from it (git sync keeps them out)'),
   rebuild('artifacts.backup', 'artifacts/.backup', 'dir', 'Rollback copies of the notes taken before a move'),
   rebuild('artifacts.unify-stage', 'artifacts/.unify-stage', 'dir', 'Half-built shadow of the artifacts folder during a move'),
   mach('code-server.instance', 'code-server/instance.json', 'file', 'The in-app editor running here: port, pid, instance id'),

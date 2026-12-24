@@ -60,9 +60,11 @@ it('counts, writes only what was counted, and takes it back', async () => {
   expect(JSON.parse(await fsp.readFile(path.join(WALNUT_HOME, BEFORE_DIR, `${task}.json`), 'utf8')).threads.map((t: { id: string }) => t.id)).toContain(id)
   expect(await words()).toBe(before)
 
-  const back = await call('POST', SHAPE, { restore: 'all' })
+  expect((await call('POST', SHAPE, { restore: 'all' })).body.error.code).toBe('dry_run_first')
+  const plan = await call('POST', SHAPE, { restore: 'all', dry_run: true })
+  const back = await call('POST', SHAPE, { restore: 'all', dry_run_at: plan.body.at })
   expect(back.status, back.text).toBe(200)
-  expect(back.body.after).toEqual({ ...dry.body.before, working: 0 })
+  expect(back.body.after).toEqual(dry.body.before)
   expect(await words()).toBe(before)
   for (const r of [dry, wrote, back]) expect(r.text).not.toMatch(/pear|plum|ladder/i)
 })

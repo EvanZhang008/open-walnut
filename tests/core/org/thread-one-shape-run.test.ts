@@ -18,7 +18,7 @@ import { _dropThreadsCacheForTesting, _setThreadsExportEveryForTesting, flushThr
 import * as store from '../../../src/core/org/threads-store.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
-import { _atNodeWriteForTesting, BEFORE_DIR, runOneShape, takeOneShapeBack, type ShapeReport } from '../../../src/core/org/thread-one-shape-run.js'
+import { _atNodeWriteForTesting, BEFORE_DIR, runOneShape, takeOneShapeBack, type BackReport, type ShapeReport } from '../../../src/core/org/thread-one-shape-run.js'
 import { MADE_UP_WORDS, madeUpThread, seeded } from '../../helpers/made-up-threads.js'
 
 type Raw = Record<string, any>
@@ -67,6 +67,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
       _dropThreadsCacheForTesting(n)
     }
   }
+  const undo = async (): Promise<BackReport> => takeOneShapeBack('all', { dryRunAt: (await takeOneShapeBack('all', { dryRun: true })).at })
   const both = async (o: Parameters<typeof runOneShape>[0] = {}): Promise<{ dry: ShapeReport; wrote: ShapeReport }> => { const dry = await runOneShape({ ...o, dryRun: true }); return { dry, wrote: await runOneShape({ ...o, dryRunAt: dry.at }) } }
 
   beforeEach(async () => {
@@ -124,8 +125,8 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect(wrote).toMatchObject({ nodes: { done_before: 1, refused: 0 }, after: dry.after, not_adding_up: { count: 0 } })
     expect(working(await stored())).toBe(0)
     expect(JSON.parse(await fsp.readFile(copy('bed-b.json'), 'utf8'))).toEqual(old['bed-b'])
-    const back = await takeOneShapeBack('all')
-    expect(back.after).toEqual({ ...dry.before, working: 0 })
+    expect((await undo()).after).toEqual(dry.before)
+    expect(await stored()).toEqual(old)
   })
 
   it('a session that writes between the copy and the write loses nothing', async () => {
@@ -169,28 +170,78 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     const now = await stored()
     const plan = await takeOneShapeBack('all', { dryRun: true })
     expect(await stored()).toEqual(now)
-    expect(plan.messages).toEqual({ back: dry.handed_back.count - 1, kept_as_now: 1 })
-    const did = await takeOneShapeBack('all')
+    expect(plan.messages).toEqual({ back: dry.before.working - 1, kept_as_now: 1 })
+    await expect(takeOneShapeBack('all')).rejects.toMatchObject({ code: 'dry_run_first' })
+    expect(await stored()).toEqual(now)
+    const did = await takeOneShapeBack('all', { dryRunAt: plan.at })
     expect({ ...did, at: '', ms: 0, dry_run: true }).toEqual({ ...plan, at: '', ms: 0 })
     const replies = async (n: string, id: string) => (await store.readThreads(n)).threads.find((t) => t.id === id)!.messages.flatMap((m) => (m as Raw).replies ?? []).map((r: Raw) => [r.name, !!r.told, r.acted?.how])
     expect(await replies('bed-a', mine.id)).toEqual([['A1', true, 'told'], ['A2', false, 'ack']])
     expect((await replies('bed-b', other.id)).slice(0, 2)).toEqual([['A1', true, 'told'], ['A2', true, 'told']])
     expect((await store.readThreads('bed-b')).threads.find((t) => t.id === other.id)!.messages.map((m) => m.id)).toContain(message.id)
-    await expect(takeOneShapeBack('all')).resolves.toMatchObject({ nodes: { all: 0 } })
+    expect(await undo()).toMatchObject({ nodes: { all: 0 } })
     await expect(takeOneShapeBack(['bed-a'])).rejects.toMatchObject({ code: 'nothing_to_take_back' })
     // And made again: the way back is no end.
     expect((await both()).wrote).toMatchObject({ nodes: { written: expect.any(Number), done_before: 0, refused: 0 }, not_adding_up: { count: 0 } })
   })
 
   // The database keeps an id beside every row, so a thread with none is in the files alone.
-  it.skipIf(onDb)('a node with a thread no reader takes is named and stays as it is; the others are written', async () => {
-    const nodes = made(8)
-    nodes['bed-d'].threads.push({ title: 'No id' })
+  it.skipIf(onDb)('a thread no reader takes is named and stays as it is; the others are written', async () => {
+    const nodes = made(8), odd = { title: 'No id', messages: 'none' }
+    nodes['bed-d'].threads.push(odd)
     await lay(nodes)
-    const was = (await stored())['bed-d']
     const { wrote } = await both()
-    expect(wrote.nodes).toMatchObject({ written: 3, refused: 1 })
-    expect(wrote.not_adding_up.first).toEqual([{ node: 'bed-d', what: 'threads read', before: 14, after: 13 }])
-    expect((await stored())['bed-d']).toEqual(was)
+    expect(wrote).toMatchObject({ nodes: { written: 4, refused: 0 }, not_adding_up: { count: 0 }, no_reader: { count: 1, first: [{ node: 'bed-d', thread: 'undefined' }] } })
+    expect((await stored())['bed-d'].threads.at(-1)).toEqual(odd)
+  })
+
+  it('what a reader leaves out of a thread is written as it was stored', async () => {
+    await lay(made(9))
+    const mine = handedBack('bed-a')
+    const odd = [{ kind: 'answer', text: 'No time on it.' }, { name: 'A9', id: 'rp-aaaaaaaaaaa9', at: ago(8), filedAt: ago(8), kind: 'whisper', from: 'summary', text: 'Psst.' }]
+    const spoil = (m: Raw): Raw => ({ ...m, replies: [...m.replies, ...odd] })
+    if (onDb) {
+      const row = threadsDb().prepare('SELECT body FROM thread_messages WHERE node = ? AND thread_id = ? AND seq = 0').get('bed-a', mine.id) as { body: string }
+      threadsDb().prepare('UPDATE thread_messages SET body = ? WHERE node = ? AND thread_id = ? AND seq = 0').run(JSON.stringify(spoil(JSON.parse(row.body))), 'bed-a', mine.id)
+      threadsDb().prepare("UPDATE threads SET body = json_set(body, '$.options', 7) WHERE node = ? AND id = ?").run('bed-a', mine.id)
+      _dropThreadsCacheForTesting('bed-a')
+    } else {
+      const f = JSON.parse(await fsp.readFile(file('bed-a'), 'utf8')) as Raw, t = f.threads.find((x: Raw) => x.id === mine.id)
+      t.messages[0] = spoil(t.messages[0]); t.options = 7
+      await fsp.writeFile(file('bed-a'), JSON.stringify(f))
+    }
+    const old = await stored()
+    const { dry, wrote } = await both()
+    expect(wrote).toMatchObject({ nodes: { written: 4 }, before: dry.before, after: dry.after, not_adding_up: { count: 0 } })
+    const t = (await stored())['bed-a'].threads.find((x: Raw) => x.id === mine.id)
+    expect([t.options, t.messages[0].replies.slice(2)]).toEqual([7, odd])
+    await undo()
+    expect(await stored()).toEqual(old)
+  })
+
+  it('a copy that cannot be read stops the run, and nothing is written over it', async () => {
+    await lay(made(10))
+    const old = await stored(), dry = await runOneShape({ dryRun: true })
+    await fsp.mkdir(copy('bed-b.json'), { recursive: true })
+    await expect(runOneShape({ dryRunAt: dry.at })).rejects.toThrow()
+    expect((await stored())['bed-b']).toEqual(old['bed-b'])
+    expect((await fsp.readdir(copy(''))).filter((x) => x.startsWith('bed-b'))).toEqual(['bed-b.json'])
+  })
+
+  it('writes only the nodes its dry run counted, and names the others', async () => {
+    await lay(made(11))
+    const old = await stored(), dry = await runOneShape({ dryRun: true, nodes: ['bed-c'] })
+    const wrote = await runOneShape({ dryRunAt: dry.at })
+    expect(wrote).toMatchObject({ nodes: { all: 1, written: 1, skipped: 3 }, skipped: { count: 3, first: ['bed-a', 'bed-b', 'bed-d'] } })
+    expect({ ...(await stored()), 'bed-c': 0 }).toEqual({ ...old, 'bed-c': 0 })
+  })
+
+  it('a node whose threads cannot be read is named and skipped, with none of its words told', async () => {
+    await lay(made(12))
+    if (onDb) { threadsDb().prepare("UPDATE threads SET body = 'pear {' WHERE node = 'bed-b' AND pos = 0").run(); _dropThreadsCacheForTesting('bed-b') } else await fsp.writeFile(file('bed-b'), 'pear {')
+    const { dry, wrote } = await both()
+    expect(dry).toMatchObject({ nodes: { to_write: 3, refused: 1 }, not_adding_up: { count: 1, first: [{ node: 'bed-b', what: 'its threads cannot be read' }] } })
+    expect(wrote).toMatchObject({ nodes: { written: 3, refused: 0, skipped: 1 }, skipped: { first: ['bed-b'] } })
+    expect(JSON.stringify([dry, wrote])).not.toContain('pear')
   })
 })

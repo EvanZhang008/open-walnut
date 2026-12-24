@@ -802,6 +802,8 @@ time-tracking/outside/
 # and the database's copy of a node set aside before a merge (src/core/org/threads-backend.ts,
 # threads-sync.ts): local rollback points, never history.
 org/threads-backup/
+# Each node's threads as stored before the one change of their shape (src/core/org/thread-one-shape-run.ts): the same.
+org/threads-before-wip/
 
 # The artifacts folder's backups and the one tree's half-built shadow (src/core/artifacts/):
 # whole copies of the notes taken before a move, local rollback points, never history.

@@ -5,7 +5,9 @@
  *     { dry_run: true }                          the numbers, nothing written
  *     { dry_run_at: "<its at>", nodes?: [id] }   the write: 409 dry_run_first without the `at` of a dry run of the last
  *                                                30 minutes, 409 counts_moved when an unchanged node counts otherwise
- *     { restore: "all" | [id], dry_run?: true }  what the change did taken back; what was written since stays
+ *                                                only the nodes that dry run counted are written, the others are named (skipped)
+ *     { restore: "all" | [id], dry_run: true }   the way back in numbers, then
+ *     { restore: "all" | [id], dry_run_at }      what the change did taken back; what was written since stays
  *     200 the report, or 202 { running: true } when it is not done within the wait; 409 running beside another
  *   GET  /api/v1/org/threads-one-shape           { running, report } of the last one
  *
@@ -14,6 +16,7 @@
 import { Router, type Request, type Response } from 'express'
 import { isFollower } from '../../core/server-role.js'
 import { oneShapeState, runOneShape, ShapeRefused, takeOneShapeBack, type BackReport, type ShapeReport } from '../../core/org/thread-one-shape-run.js'
+import { callerOf } from './org-threads-v1.js'
 import { fail, primaryOnly, runHoldMs, TIMED_OUT, within } from './threads-read-hold.js'
 import { sendV1Error } from './v1-control-relay.js'
 
@@ -33,9 +36,9 @@ threadOneShapeV1Router.post('/org/threads-one-shape', async (req: Request, res: 
     const bad = Object.keys(b).find((k) => !['dry_run', 'dry_run_at', 'nodes', 'restore'].includes(k))
       ?? (b.dry_run !== undefined && typeof b.dry_run !== 'boolean' ? 'dry_run' : b.dry_run_at !== undefined && typeof b.dry_run_at !== 'string' ? 'dry_run_at'
         : b.nodes !== undefined && !ids(b.nodes) ? 'nodes' : b.restore !== undefined && b.restore !== 'all' && !ids(b.restore) ? 'restore' : null)
-    if (bad) { sendV1Error(res, 400, 'bad_input', `${bad}: send { dry_run: true }, then { dry_run_at, nodes? }, or { restore: "all" or ids, dry_run? }.`); return }
-    const dryRun = b.dry_run === true
-    const run: Promise<ShapeReport | BackReport> = b.restore !== undefined ? takeOneShapeBack(b.restore as 'all' | string[], { dryRun }) : runOneShape({ dryRun, dryRunAt: b.dry_run_at as string | undefined, nodes: b.nodes as string[] | undefined })
+    if (bad) { sendV1Error(res, 400, 'bad_input', `${bad}: send { dry_run: true }, then { dry_run_at, nodes? }, or { restore: "all" or ids } with the same dry_run or dry_run_at.`); return }
+    const o = { dryRun: b.dry_run === true, dryRunAt: b.dry_run_at as string | undefined, by: String((await callerOf(req)).by) }
+    const run: Promise<ShapeReport | BackReport> = b.restore !== undefined ? takeOneShapeBack(b.restore as 'all' | string[], o) : runOneShape({ ...o, nodes: b.nodes as string[] | undefined })
     const report = await within(run, runHoldMs(req))
     if (report === TIMED_OUT) { run.catch(() => undefined); res.status(202).json({ running: true }); return }
     res.json(report)

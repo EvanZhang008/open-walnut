@@ -56,7 +56,7 @@ import { ackAnswersOn, ackClosesCard, ackPatchNow, ackSeenOf, cardCloseNow, card
 import { cardView, nodeShared, sharedAnswers } from './thread-view.js';
 import { experimentalEnabled } from '../experimental.js';
 import { recordPress, recordsShown, recordsShownUntil, undoLine, undoPress, withoutStaleRecords, type AckUndoTarget } from './thread-ack-undo.js';
-import { dbDropExpired, dbMutateThreads, dbPrefetchFileChecks, dbReadThreads, dbRewriteNode, dbStoredNode, dbThreadNodes, dbThreadsVersion, flushNodeExport, jsonNodes, noteThreadsWrite, threadsJsonFile as threadsFile, VIEW_KEEP_MS } from './threads-sync.js';
+import { dbDropExpired, dbMutateThreads, dbPrefetchFileChecks, dbReadThreads, dbRewriteNode, dbStoredNode, dbThreadNodes, dbThreadsVersion, flushNodeExport, jsonNodes, noteThreadsWrite, threadsJsonFile as threadsFile, VIEW_KEEP_MS, type Rewritten, type StoredThreads } from './threads-sync.js';
 import { freezeReadForTests } from './frozen-read.js';
 import { askOwnerKept, askOwnerOf, askOwnerTask } from './thread-task-ask.js';
 import { forgetPointerThreads } from './node-view-compute.js';
@@ -211,13 +211,14 @@ export async function listThreadNodes(): Promise<string[]> {
   return threadTaskIds();
 }
 
-/** A node as it is stored, in the files' format, and the same threads as a write reads them (thread-one-shape-run.ts). */
-export async function storedThreads(taskId: string): Promise<{ stored: unknown; file: ThreadsFile }> {
+/** A node as it is stored, in the files' format, and how a write reads one of its threads (thread-one-shape-run.ts). */
+export async function storedThreads(taskId: string): Promise<StoredThreads> {
   await filingsSettled(taskId);
   if (await useThreadsDb()) return dbStoredNode(taskId);
   await jsonReady(taskId);
   const raw = await readJsonFile<unknown>(threadsFile(taskId), null, { readErrors: 'throw' });
-  return { stored: raw, file: normalizeThreads(structuredClone(raw), taskId, await letterLang()) };
+  const lang = await letterLang();
+  return { stored: raw, read: (t) => normalizeThreads({ version: 1, taskId, threads: [structuredClone(t)] }, taskId, lang).threads[0] };
 }
 
 /**
@@ -225,16 +226,16 @@ export async function storedThreads(taskId: string): Promise<{ stored: unknown; 
  * back (thread-one-shape-run.ts): no number, no act, no join and no push is made of it, for nothing was said. Under the
  * same lock as every write below, on what is stored at that moment; `next` answering null writes nothing.
  */
-export async function rewriteThreads(taskId: string, next: (stored: unknown, file: ThreadsFile) => ThreadsFile | null): Promise<void> {
+export async function rewriteThreads(taskId: string, next: (stored: unknown) => Rewritten | null): Promise<void> {
   leaderOnly();
   onOnly();
   await filingsSettled(taskId);
   forgetPointerThreads(taskId);
   if (!((await useThreadsDb()) && (await dbRewriteNode(taskId, next, threadsDbOnNow)))) {
     await jsonReady(taskId);
-    const file = threadsFile(taskId), lang = await letterLang();
+    const file = threadsFile(taskId);
     let same = false;
-    await updateJsonFile<unknown>(file, null, (raw) => next(raw, normalizeThreads(structuredClone(raw), taskId, lang)) ?? raw, { onUnchanged: () => { same = true; } });
+    await updateJsonFile<unknown>(file, null, (raw) => next(raw)?.file ?? raw, { onUnchanged: () => { same = true; } });
     if (!same) { noteThreadsWrite(); forgetKeptJson(file); }
   }
   forgetPointerThreads(taskId);

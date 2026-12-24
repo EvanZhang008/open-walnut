@@ -27,7 +27,7 @@ import { log } from '../../logging/index.js'
 import { isSqliteBusy } from '../../lib/sqlite.js'
 import { withFileLock } from '../../utils/file-lock.js'
 import { writeTextFile } from '../../utils/fs.js'
-import { dbNodes, dirtyNodes, dropExpired, loadNode, markDirty, nodeRow, readEveryNodeOffThread, replaceNode, setJsonMark, snapshotOf, storedNode, threadsDb, threadsDbGeneration, positionsOf, unchangedText, writeNode, type NodeRows, type NodeSnapshot } from './threads-db.js'
+import { dbNodes, dirtyNodes, dropExpired, loadNode, markDirty, nodeRow, readEveryNodeOffThread, readStored, replaceNode, setJsonMark, snapshotOf, storedNode, threadsDb, threadsDbGeneration, positionsOf, unchangedText, writeNode, type NodeRows, type NodeSnapshot } from './threads-db.js'
 import { BOOT_DECODE_SLICE_MS, yieldLoopTurn, yieldPastTimersAndIo } from '../task-store-load.js'
 import { disarmThreadsBootRead, threadsBootHoldGivenUp, threadsBootReadArmed, threadsBootReadGate } from './threads-boot-arm.js'
 import { mergeThreadsConflict } from './threads-merge.js'
@@ -1160,26 +1160,31 @@ async function mutateNow(node: string, step: (cur: ThreadsFile) => ThreadsFile, 
   return true
 }
 
-/** A node as the database holds it, every closed thread too, and the same threads as a write reads them. Its file is taken in first when it changed. */
-export async function dbStoredNode(node: string): Promise<{ stored: unknown; file: ThreadsFile }> {
+/** A node as the database holds it, every closed thread too, and how a write reads one of its threads. Its file is taken in first when it changed. */
+export async function dbStoredNode(node: string): Promise<StoredThreads> {
   await syncFromJson(node)
-  return { stored: storedNode(node), file: loadNode(node, { all: true }).file }
+  return { stored: storedNode(node), read: (t) => readStored(node, t as Parameters<typeof readStored>[1]) }
 }
+/** A node's threads as stored, in the files' format, and one of them as a reader takes it. */
+export interface StoredThreads { stored: unknown; read: (thread: unknown) => OrgThread | undefined }
+/** A node's stored threads with some of them put anew: the whole list, and which. */
+export interface Rewritten { file: unknown; ids: ReadonlySet<string> }
 
 /**
  * A node's threads stored anew as `next` gives them, every closed one too, judged row by row against what is stored:
  * for a change of the whole store that no reader's rule may touch (threads-store.ts rewriteThreads). `next` gets the
- * node as stored, under the database's write lock; null writes nothing. false: the experiment went off before.
+ * node as stored, under the database's write lock; null writes nothing, and the rows of a thread it does not name stay
+ * to the letter. false: the experiment went off before.
  */
-export async function dbRewriteNode(node: string, next: (stored: unknown, file: ThreadsFile) => ThreadsFile | null, stillOn: () => boolean): Promise<boolean> {
+export async function dbRewriteNode(node: string, next: (stored: unknown) => Rewritten | null, stillOn: () => boolean): Promise<boolean> {
   const boot = bootReadOf(node)
   if (boot) await boot
   await syncFromJson(node)
   if (!stillOn()) return false
   const wrote = threadsDb().transaction(() => {
     const snap = loadNode(node, { all: true })
-    const made = next(storedNode(node), snap.file)
-    return !!made && writeNode(node, snap, made, new Set())
+    const made = next(storedNode(node))
+    return !!made && writeNode(node, snap, made.file as ThreadsFile, new Set([...snap.rows.keys()].filter((id) => !made.ids.has(id))))
   })()
   if (wrote) {
     noteThreadsWrite()

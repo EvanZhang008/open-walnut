@@ -9,10 +9,13 @@
  * later words of the node and nothing of him after them. They become a plain update, his to read. Told by stored
  * facts only, never by what the words say. Where a read mark stands after them they stay told, and are counted.
  *
+ * The STORED thread is what is written, with only those fields of those messages put anew: a reader leaves out what it
+ * cannot take (a message with no time, a kind it does not know), and that must not go with the write.
+ *
  * A thread adds up when every other stored field is as it was, and what he has to read is what he had and those; a
  * question they answer no longer counts as one without an answer.
  */
-import { actedOn, hisOwnAct, isTold, requestsOf, sayingNow, validReplies, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { actedOn, hisOwnAct, isTold, requestsOf, validReplies, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { messageStatus, statusItemsOf, type Status5Thread } from './thread-status5.js';
 import type { OrgThread } from './threads-model.js';
 
@@ -21,24 +24,28 @@ export type ShapeCounts = Record<(typeof COUNTED)[number], number>;
 export const NO_COUNTS: Readonly<ShapeCounts> = { threads: 0, messages: 0, characters: 0, unread: 0, decisions: 0, unanswered: 0, requests_wip: 0, working: 0 };
 export const added = (a: ShapeCounts, b: ShapeCounts): ShapeCounts => Object.fromEntries(COUNTED.map((k) => [k, a[k] + b[k]])) as ShapeCounts;
 
-type Raw = Record<string, unknown>;
+export type Raw = Record<string, unknown>;
+const isRaw = (x: unknown): x is Raw => !!x && typeof x === 'object' && !Array.isArray(x);
 type Head = { replies?: unknown; answer?: { text?: string; at?: string }; text?: string; at?: string; readAt?: string };
 const headsOf = (t: unknown): Head[] => { const x = t as { opener?: unknown; messages?: readonly unknown[] } | null; return [x?.opener, ...(Array.isArray(x?.messages) ? x.messages : [])].filter((h): h is Head => !!h && typeof h === 'object'); };
 /** A thread's messages of the node as the store holds them, whatever build wrote them. */
 const storedReplies = (t: unknown): Raw[] => headsOf(t).flatMap((h) => (Array.isArray(h.replies) ? h.replies as Raw[] : [])).filter((r) => !!r && typeof r === 'object');
 const repliesOf = (t: OrgThread): ThreadReply[] => headsOf(t).flatMap((h) => validReplies(h.replies));
 
-/** One thread in numbers: the texts stored on it, and what it asks of him at `now` (an open one). `kept`: the same thread as the store holds it. */
-export function countThread(t: OrgThread, kept: unknown, now: number): ShapeCounts {
-  const replies = repliesOf(t);
-  const texts = [...headsOf(t).flatMap((h) => [h.text, h.answer?.text]), ...replies.flatMap((r) => [r.text, r.ask]), t.reply, t.description, t.ask];
-  const items = t.closed ? [] : statusItemsOf(t as unknown as Status5Thread);
+/**
+ * One thread in numbers: the texts the store holds on it (`kept`), read by nobody, so what no reader takes is counted
+ * too; and what it asks of him at `now` (an open one), as a reader takes it (`t`, none when none does).
+ */
+export function countThread(kept: unknown, t: OrgThread | undefined, now: number): ShapeCounts {
+  const heads = headsOf(kept), replies = storedReplies(kept), top = (kept ?? {}) as Raw;
+  const texts = [...heads.flatMap((h) => [h.text, h.answer?.text]), ...replies.flatMap((r) => [r.text, r.ask]), top.reply, top.description, top.ask];
+  const items = !t || t.closed ? [] : statusItemsOf(t as unknown as Status5Thread);
   const said = (s: string): number => items.filter((x) => x.item.author === 'node' && messageStatus(x.item, now) === s).length;
   return {
-    threads: 1, messages: headsOf(t).length + replies.length, characters: texts.reduce((n, x) => n + (typeof x === 'string' ? x.length : 0), 0),
+    threads: 1, messages: heads.length + replies.length, characters: texts.reduce<number>((n, x) => n + (typeof x === 'string' ? x.length : 0), 0),
     unread: said('read'), decisions: said('decide'), unanswered: items.filter((x) => 'owed' in x && !!x.owed).length,
-    requests_wip: t.closed ? 0 : requestsOf(t as unknown as RequestThread).filter((r) => r.status === 'working').length,
-    working: storedReplies(kept).filter((r) => r.kind === 'working').length,
+    requests_wip: !t || t.closed ? 0 : requestsOf(t as unknown as RequestThread).filter((r) => r.status === 'working').length,
+    working: replies.filter((r) => r.kind === 'working').length,
   };
 }
 
@@ -63,18 +70,38 @@ function handedBack(t: OrgThread): { reply: ThreadReply; marked: boolean } | nul
 
 /** How a message of the node is named in the answer and found again: its id, else its place in its thread. */
 const refOf = (r: { id?: unknown; name?: unknown } | undefined): string => String(r?.id ?? r?.name);
-const withReply = (t: OrgThread, at: ThreadReply, put: ThreadReply): OrgThread => {
-  const head = <H,>(h: H): H => { const rs = (h as Head).replies; return Array.isArray(rs) && rs.includes(at) ? { ...h, replies: rs.map((r) => (r === at ? put : r)) } : h; };
-  return { ...t, messages: t.messages.map(head), ...(t.opener ? { opener: head(t.opener) } : {}) };
-};
+/** A stored thread with each of its heads (the first post, his messages) as `f` gives it. */
+const withHeads = (t: Raw, f: (h: Raw) => Raw): Raw => ({
+  ...t, ...(isRaw(t.opener) ? { opener: f(t.opener) } : {}), ...(Array.isArray(t.messages) ? { messages: t.messages.map((m: unknown) => (isRaw(m) ? f(m) : m)) } : {}),
+});
 
-export interface Shaped { thread: OrgThread; /** The message that is his to read now. */ back?: string; /** One that would be, but for a read mark. */ marked?: string }
-/** `t` as the store reads it (its words that only tell are named so by the reader), with the words it was handed back with his to read. */
-export function shaped(t: OrgThread): Shaped {
-  const hit = handedBack(t);
-  if (!hit) return { thread: t };
-  if (hit.marked) return { thread: t, marked: refOf(hit.reply) };
-  return { thread: withReply(t, hit.reply, sayingNow(hit.reply, { kind: 'update' })), back: refOf(hit.reply) };
+/** What the change makes of a stored thread. */
+export interface Shaped {
+  /** The stored thread with only what its messages say put anew: every other field, one no reader takes too, is the stored one. */
+  made: Raw;
+  /** Whether `made` says anything `kept` did not. */
+  changes: boolean;
+  /** The message that is his to read now. */
+  back?: string;
+  /** One that would be, but for a read mark. */
+  marked?: string;
+}
+/** `kept`, a thread as the store holds it, in today's shape; `t`: the same thread as a reader takes it (none: no reader does, and only `working` is put right). */
+export function shaped(kept: unknown, t: OrgThread | undefined): Shaped {
+  const hit = t ? handedBack(t) : null;
+  const his = hit && !hit.marked ? hit.reply : null;
+  let changes = false;
+  const reply = (r: unknown): unknown => {
+    if (!isRaw(r)) return r;
+    const back = !!his && refOf(r) === refOf(his) && r.at === his.at;
+    if (r.kind !== 'working' && !back) return r;
+    changes = true;
+    const { kind: _kind, told: _told, acted, ...rest } = r;
+    if (back) return { ...rest, kind: 'update' };
+    return { ...rest, kind: 'update', told: true, ...(acted !== undefined || typeof r.at !== 'string' ? (acted === undefined ? {} : { acted }) : { acted: { at: r.at, how: 'told' } }) };
+  };
+  const made = withHeads(kept as Raw, (h) => (Array.isArray(h.replies) ? { ...h, replies: h.replies.map(reply) } : h));
+  return { made, changes, ...(his ? { back: refOf(his) } : {}), ...(hit?.marked ? { marked: refOf(hit.reply) } : {}) };
 }
 
 const sorted = (x: unknown): unknown => (Array.isArray(x) ? x.map(sorted) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, sorted((x as Raw)[k])])) : x);
@@ -83,15 +110,14 @@ export const same = (a: unknown, b: unknown): boolean => JSON.stringify(sorted(a
 /** Something that does not add up, in fixed words and numbers, never one of the thread's. */
 export interface ShapeFault { what: string; before?: number; after?: number }
 
-/**
- * What does not add up between a thread as stored (`kept`) and as it is to be stored (`made`). Each message is held
- * against the stored one itself, not against how this build reads it: a reader that lost something would hide it.
- */
-export function faultsOf(kept: unknown, made: OrgThread, back: string | undefined, before: ShapeCounts, now: ShapeCounts): ShapeFault[] {
+/** What does not add up between a thread as stored (`kept`) and as it is to be stored (`made`). */
+export function faultsOf(kept: unknown, made: Raw, back: string | undefined, before: ShapeCounts, now: ShapeCounts): ShapeFault[] {
   const want: ShapeCounts = { ...before, working: 0, unread: before.unread + (back ? 1 : 0) };
   // Words that are his to read now answer the question they stand under, and its Request waits on him, not on the node.
   const answers = (k: (typeof COUNTED)[number]): boolean => !!back && now[k] < want[k] && (k === 'unanswered' || (k === 'requests_wip' && now[k] === want[k] - 1));
   const out: ShapeFault[] = COUNTED.filter((k) => now[k] !== want[k] && !answers(k)).map((k) => ({ what: k, before: before[k], after: now[k] }));
+  const bare = (t: unknown): Raw => withHeads(t as Raw, ({ replies, ...h }) => (Array.isArray(replies) ? h : { ...h, replies }));
+  if (!same(bare(kept), bare(made))) out.push({ what: 'a field of the thread' });
   const was = storedReplies(kept), is = storedReplies(made);
   if (was.length !== is.length) return [...out, { what: 'messages of the node', before: was.length, after: is.length }];
   const told = new Set<string>();
@@ -101,22 +127,29 @@ export function faultsOf(kept: unknown, made: OrgThread, back: string | undefine
     const his = !!back && refOf(is[i]) === back;
     if (kind !== 'working' && !his) { if (!same([kind, mark, acted], [kindNow, markNow, actNow])) told.add('a message that was not working'); return; }
     if (kindNow !== 'update' || markNow !== (his ? undefined : true)) told.add('what a message says');
-    if (!same(actNow, his ? undefined : acted ?? { at: r.at, how: 'told' })) told.add('the act on a message');
+    if (!same(actNow, his ? undefined : acted ?? (typeof r.at === 'string' ? { at: r.at, how: 'told' } : undefined))) told.add('the act on a message');
   });
   return [...out, ...[...told].map((what) => ({ what }))];
 }
 
 /**
- * `t` with what the change did taken back: each message of the node that still reads as the change left it (`made`) gets
- * what it was before (`was`); one written on since stays, and so does all that is new. No other field was the change's.
+ * The stored thread `t` with what the change did taken back: each message of the node that still is as the change left it
+ * (`made`) is what it was before (`was`); one written on since stays, and so does all that is new. No other field was the change's.
  */
-export function takenBack(t: OrgThread, was: OrgThread, made: OrgThread): { thread: OrgThread; back: number; kept: number } {
-  const old = new Map(repliesOf(was).map((r) => [refOf(r), r])), left = new Map(repliesOf(made).map((r) => [refOf(r), r]));
-  let thread = t, back = 0, kept = 0;
-  for (const h of headsOf(t)) for (const r of (Array.isArray(h.replies) ? h.replies as ThreadReply[] : [])) {
-    const [o, m] = [old.get(refOf(r)), left.get(refOf(r))];
-    if (!o || !m || same(o, m)) continue;
-    if (same(r, m)) { thread = withReply(thread, r, o); back++; } else kept++;
-  }
+export function takenBack(t: Raw, was: Raw, made: Raw): { thread: Raw; back: number; kept: number } {
+  const byPlace = (x: Raw): Map<string, Raw> => { const out = new Map<string, Raw>(); withHeads(x, (h) => { for (const r of repliesIn(h)) out.set(placeOf(h, r), r); return h; }); return out; };
+  const old = byPlace(was), left = byPlace(made);
+  let back = 0, kept = 0;
+  const thread = withHeads(t, (h) => (Array.isArray(h.replies) ? { ...h, replies: h.replies.map((r: unknown) => {
+    if (!isRaw(r)) return r;
+    const [o, m] = [old.get(placeOf(h, r)), left.get(placeOf(h, r))];
+    if (!o || !m || same(o, m)) return r;
+    if (same(r, m)) { back++; return o; }
+    kept++;
+    return r;
+  }) } : h));
   return { thread, back, kept };
 }
+const repliesIn = (h: Raw): Raw[] => (Array.isArray(h.replies) ? h.replies.filter(isRaw) : []);
+/** A message of the node by where it stands: his message (or the first post) over it, and its own name there. */
+const placeOf = (h: Raw, r: Raw): string => JSON.stringify([h.id ?? null, refOf(r)]);

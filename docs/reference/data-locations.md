@@ -331,6 +331,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/tasks/tasks.sqlite` | leader-data | no | The task database |
 | `~/.open-walnut/org/threads.sqlite` | leader-data | no | The threads database |
 | `~/.open-walnut/org/threads-backup/` | rebuildable | no | Rollback copies of threads taken before a move or merge |
+| `~/.open-walnut/org/threads-before-wip/` | leader-data | no | Threads as stored before the one change of their shape, the way back from it (git sync keeps them out) |
 | `~/.open-walnut/artifacts/.backup/` | rebuildable | no | Rollback copies of the notes taken before a move |
 | `~/.open-walnut/artifacts/.unify-stage/` | rebuildable | no | Half-built shadow of the artifacts folder during a move |
 | `~/.open-walnut/code-server/instance.json` | machine | no | The in-app editor running here: port, pid, instance id |
