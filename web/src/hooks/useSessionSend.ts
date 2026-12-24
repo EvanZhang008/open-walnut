@@ -583,7 +583,6 @@ export function useSessionSend(activeSessionId: string | null, options?: {
       return true;
     } catch (e) {
       const err = e as Error;
-      chatRow({ kind: 'gone', clientId: tempId });
       if (opts?.draftOrigin?.saved) return dropFailedSaved(opts.draftOrigin.saved.id, err); // it stays saved
       // The connection was down: the bubble waits for it and goes out by itself (send-auto-retry.ts).
       const waits = autoResend && waitsForConnectionAfter(err.message, { userUuid: opts?.userUuid });
@@ -592,6 +591,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
       setOptimisticMsgs((prev) => prev.map((m) =>
         m.queueId === tempId ? { ...m, status: 'failed' as const, failedError: err.message, ...(waits ? { waitsForConnection: true } : {}) } : m
       ));
+      chatRow({ kind: 'gone', clientId: tempId });
       if (!waits) opts?.onRefused?.(err.message);
       return false;
     }

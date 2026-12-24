@@ -129,12 +129,13 @@ test('he chooses while the turn still goes on: the card says what he chose, and 
   expect(await page.evaluate(() => (window as unknown as { __torn: string[] }).__torn), 'chosen, and still to decide').toEqual([])
   end()
   // The turn's end puts his question on the thread and writes the reply's lines; only then is "not asked again" said of
-  // anything. Read on the thread: the mock session keeps no row of what he sent, so its next turn's reply and this one
-  // are one turn to the chat, which folds the card away.
+  // anything. The mock session keeps no row of what he sent, so its next turn's reply and this one are one turn to the
+  // chat, as his choice taken in the middle of a turn is: its fold leaves the card (kept-cards.ts).
   const now = async () => (await api<{ threads: Array<{ id: string; state: string; messages: Array<{ text: string }> }> }>('GET', `/api/v1/tasks/${taskId}/threads`)).threads.find((t) => t.id === id)
   await expect.poll(async () => (await now())?.messages.some((m) => m.text.endsWith('when do we plant them?')), { timeout: 60_000 }).toBe(true)
   await holdsStill(page, async () => {
     expect((await now())?.state, 'he is not asked again').not.toBe('needs')
     expect(await page.locator('[data-testid="org-answer-option"]:enabled').count(), 'nothing to choose').toBe(0)
+    expect(await page.locator('[data-testid="chat-thread-card"]').filter({ hasText: 'Chose 1 November' }).filter({ visible: true }).count(), 'the card he chose on stays').toBe(1)
   }, 5_000)
 })

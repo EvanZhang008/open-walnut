@@ -126,6 +126,8 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { ChatCardHoldContext, ChatCardTimesContext, ChatOwnWordsContext } from './chat-card-reply';
 import { cardTimesKept, ownWordsKept } from './chat-card-reply-model';
 import { DrawnCardsContext, TurnRunningContext, drawnCardsStore } from './chat-card-fold';
+import { useChatCardsOn } from './chat-cards-mode';
+import { keptCardKeys } from './kept-cards';
 import { windowFromId } from './written-replies-model';
 import { HiddenOnlyReply } from './hidden-card-lines';
 import { HiddenAsides } from './hidden-asides';
@@ -1192,6 +1194,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // Turn-start prompt refetch state (see the effect below the isStreaming edge).
   const promptRefetchFired = useRef(false);
   const promptRefetchTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const chatCardsOn = useChatCardsOn();
   const optimisticCountRef = useRef(optimisticMessages?.length ?? 0);
   optimisticCountRef.current = optimisticMessages?.length ?? 0;
   const isStreamingRefForPrompt = useRef(isStreaming);
@@ -4514,6 +4517,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       streamSegOf.push(`${turn}|${streamItemKey(i)}`);
     });
   }
+  // Its cards stay out of the turn's fold, live as once saved (kept-cards.ts).
+  const liveCards = keptCardKeys(!chatCardsOn ? [] : timeline.flatMap((item) => (item.kind === 'block' && item.block.type === 'text' && !item.block.parentToolUseId
+    ? [[item.index, { words: streamReplyText(item.block.content), lines: item.block.content }] as const] : [])));
   const stepKinds: StepKind[] = settleWords(timeline.map((item, i): StepKind => {
     if (isSilentStreamItem(item)) return 'silent';
     // Tree Mode: an item of another page draws nothing on this one.
@@ -4535,7 +4541,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         const text = streamReplyText(item.block.content);
         if (!text.trim()) return 'silent';
         // A reply the turn had ended on is an answer he has read, however short (`stays`).
-        return isNarration(text) && !item.block.stays ? 'words' : 'other';
+        return isNarration(text) && !item.block.stays && !liveCards.has(item.index) ? 'words' : 'other';
       }
     }
     return 'other';
@@ -6223,6 +6229,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       if (t && !personAt.has(t)) personAt.set(t, g);
     }
   }
+  // The rows that hold their turn's newest card of a thread (kept-cards.ts).
+  const cardRows = new Set(!chatCardsOn ? [] : turnShapes.flatMap((t) => [...keptCardKeys([...turnRows(t)].flatMap((g) => {
+    const m = messages[g];
+    return m?.role === 'assistant' && m.hidden ? [[g, { words: m.text ?? '', lines: m.hidden }] as const] : [];
+  }))]));
   // The turn running now holds the newest row (questions' turns interleave, so it may
   // not be the last one listed).
   const newestTurn = turnShapes.find((t) => (t.rows ? t.rows[t.rows.length - 1] === messages.length - 1 : t.end === messages.length))
@@ -6278,6 +6289,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       role: rowRoleOf(item),
       opening: isOpeningPart(item.part),
       labelled: isLabelledRow(item.part),
+      card: rowsOf(item.part).some((_, k) => cardRows.has(g + k)),
       narration: isWordsPart(item.part) && !isKept(rowsOf(item.part)[0]) && isNarration((item.part as Extract<HistoryPart, { kind: 'msg' }>).m.text ?? ''),
       forcedOpen: !!t && (askedTurns.has(t) || answerGoesOn(t)),
       personAt: t ? personAt.get(t) : undefined,

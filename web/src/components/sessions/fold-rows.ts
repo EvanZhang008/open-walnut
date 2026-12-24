@@ -99,6 +99,8 @@ export interface PlaceRead {
   opening?: boolean;
   /** A question's own row in Conversation Mode (it carries the label). */
   labelled: boolean;
+  /** It holds its turn's newest card of a thread (kept-cards.ts): only his Acknowledge folds a card. */
+  card?: boolean;
   /** An answered turn's row before its answer. */
   beforeAnswer: boolean;
   /** A person's own message is at or before this row in its turn: what the session wrote from
@@ -116,6 +118,7 @@ export interface RowFacts {
   role: RowRole;
   opening?: boolean;
   labelled: boolean;
+  card?: boolean;
   narration: boolean;
   /** Its turn renders open whatever its shape: an Asked-from list hangs off one of its rows, or
    *  its answer goes on in the live stream. */
@@ -142,6 +145,7 @@ export function placeRead(t: TurnShape | undefined, g: number, f: RowFacts): Pla
     personStart: !!t && t.byPerson && g === t.start,
     ...(f.opening ? { opening: true } : {}),
     labelled: f.labelled,
+    ...(f.card ? { card: true } : {}),
     beforeAnswer: turn === 'answered' && !!read?.beforeAnswer,
     afterPerson: f.personAt !== undefined && g >= f.personAt,
     narration: f.narration,
@@ -208,7 +212,7 @@ const narrationOf = memoByText((text): boolean => {
  *  folded under "Sent 1 · Ran 2 tools" because one short line came after it: "why
  *  this get auto collpes this si nto right"). */
 export function joinsQuiet(r: PlaceRead): boolean {
-  if (r.personStart || r.opening || r.labelled) return false;
+  if (r.personStart || r.opening || r.labelled || r.card) return false;
   // Narration with more of its turn after it folds with the steps around it, in a turn
   // that has its answer and in one that has none yet (2026-11-11, the user, of a running
   // turn whose short line between steps split its fold in two: "If they are togter they
