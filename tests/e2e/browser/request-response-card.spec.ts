@@ -173,6 +173,18 @@ const faults = (card: Locator) => card.evaluate((el) => {
   return out
 })
 
+/** Until the element has stood at one place for 30 drawn frames in a row: counted in frames, so a slow page takes longer and is judged the same. */
+const atRest = (l: Locator) => l.evaluate((el) => new Promise<void>((done) => {
+  let was = NaN, same = 0
+  const look = () => {
+    const top = el.getBoundingClientRect().top
+    same = top === was ? same + 1 : 0
+    was = top
+    if (same >= 30) done(); else requestAnimationFrame(look)
+  }
+  look()
+}))
+
 for (const w of WIDTHS) {
   test(`each question is one card with its responses (${w})`, async ({ page }) => {
     const card = await openCard(page, w, threadId(w, HEATER))
@@ -277,7 +289,7 @@ for (const w of WIDTHS) {
     await cardN(card, 6).getByTestId('org-request-follows').click()
     await expect(cardN(card, 1)).toBeInViewport()
     // It stays there once the list has settled.
-    await page.waitForTimeout(1_000)
+    await atRest(cardN(card, 1))
     await expect(cardN(card, 1).getByTestId('org-request-asks')).toBeInViewport()
 
     const view = page.locator('.main-page-session-column').getByTestId('threads-only-view')
