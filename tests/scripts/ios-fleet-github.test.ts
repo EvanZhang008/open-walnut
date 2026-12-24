@@ -253,8 +253,9 @@ const fs = require('fs'), path = require('path')
 const dir = ${JSON.stringify(dir)}, has = (f) => fs.existsSync(path.join(dir, f)), read = (f) => fs.readFileSync(path.join(dir, f), 'utf8').trim(), a = process.argv.slice(2)
 fs.appendFileSync(path.join(dir, 'gh-calls.jsonl'), JSON.stringify(a) + '\\n')
 const runs = () => (has('runs') ? read('runs').split('\\n') : []).map((l, i) => ({ databaseId: 100 + i, runner: l.split(' ')[0], createdAt: l.split(' ')[1], title: 'iOS fleet run' + (has('named') ? ' ' + l.split(' ')[2] : '') }))
-const STATES = { queued: ['queued', ''], none: ['completed', 'failure'], running: ['in_progress', ''], done: ['completed', 'success'] }
-const state = (r) => has('gone-' + r.databaseId) ? ['completed', 'cancelled'] : STATES[has('state-' + r.runner) ? read('state-' + r.runner) : 'queued']
+const STATES = { queued: ['queued', ''], none: ['completed', 'failure'], starting: ['in_progress', ''], running: ['in_progress', ''], done: ['completed', 'success'] }
+const named = (r) => has('state-' + r.runner) ? read('state-' + r.runner) : 'queued'
+const state = (r) => has('gone-' + r.databaseId) ? ['completed', 'cancelled'] : STATES[named(r)]
 if (a[0] === 'workflow') {
   const f = a.find((x) => x.startsWith('runner='))
   // GitHub takes 2 s over the second dispatch, so the other caller looks for a run before it is there.
@@ -266,7 +267,7 @@ if (a[0] === 'workflow') {
 else if (a[1] === 'view') {
   const run = runs().find((r) => String(r.databaseId) === a[2])
   const [status, conclusion] = state(run)
-  const steps = status === 'queued' || conclusion === 'failure' ? [] : [{ name: 'Set up job', status: 'completed' }]
+  const steps = status === 'queued' || conclusion === 'failure' || named(run) === 'starting' ? [] : [{ name: 'Set up job', status: 'completed' }]
   process.stdout.write(JSON.stringify({ status, conclusion, displayTitle: run.title, jobs: [{ status, conclusion, steps }] }))
 } else if (a[1] === 'cancel') { if (has('cancel-fails')) process.exit(1); fs.writeFileSync(path.join(dir, 'gone-' + a[2]), '') }
 else if (a[1] === 'download') {
@@ -277,7 +278,7 @@ else if (a[1] === 'download') {
 `, { mode: 0o755 })
     const calls = () => fs.readFileSync(path.join(dir, 'gh-calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as string[])
     return {
-      setRunner: (runner: string, state: 'queued' | 'none' | 'running' | 'done') => fs.writeFileSync(path.join(dir, `state-${runner}`), state),
+      setRunner: (runner: string, state: 'queued' | 'none' | 'starting' | 'running' | 'done') => fs.writeFileSync(path.join(dir, `state-${runner}`), state),
       sent: () => fs.readFileSync(path.join(dir, 'runs'), 'utf8').trim().split('\n').map((l) => l.split(' ')[0]),
       asked: () => calls().length,
       cancelled: () => calls().filter((c) => c[1] === 'cancel').map((c) => c[2]),
@@ -386,6 +387,20 @@ else if (a[1] === 'download') {
     gh.setRunner('macos-26', 'done')
     for (const c of callers) { expect(await c.code, c.err).toBe(0); expect(c.out).toMatch(/actions\/runs\/100","runner":"macos-26"/) }
     expect(gh.sent()).toHaveLength(2)
+    expect(gh.cancelled()).toEqual([])
+  }, 300_000)
+
+  it('a run GitHub calls in progress before a step of it started has no runner yet: the other run stays in line, and may win', async () => {
+    const gh = raceGh()
+    const c = gh.start('20261207T170000Z-1')
+    await said(c, `${RUN}101`)
+    gh.setRunner('xcode-27', 'starting')
+    await said(c, 'xcode-27: in_progress')
+    gh.setRunner('xcode-27', 'none')
+    await said(c, 'GitHub gave the xcode-27 run no runner')
+    gh.setRunner('macos-26', 'done')
+    expect(await c.code, c.err).toBe(0)
+    expect(c.out).toMatch(/actions\/runs\/100","runner":"macos-26"/)
     expect(gh.cancelled()).toEqual([])
   }, 300_000)
 

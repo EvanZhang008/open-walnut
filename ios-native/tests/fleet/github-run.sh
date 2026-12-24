@@ -355,7 +355,7 @@ take_run() {
 }
 
 # Look at the race's run $1: sets ST (its status), CO (its conclusion) and IDLE (1: no job of it ever
-# started a step), and says each new state or step once. The fields are split on \x1f, never on
+# started a step, ?: it lists no job yet), and says each new state or step once. The fields are split on \x1f, never on
 # tabs: bash folds a run of tabs, so an empty conclusion moved the step into its place.
 look() {
   local view now sp="" shown
@@ -369,7 +369,7 @@ jobs = d.get("jobs") or []
 for j in jobs:
     for s in j.get("steps") or []:
         if s.get("status") == "in_progress": step = s.get("name", "")
-idle = "1" if jobs and not any(j.get("steps") for j in jobs) else ""
+idle = "?" if not jobs else "" if any(j.get("steps") for j in jobs) else "1"
 print("\x1f".join(x.replace("\x1f", " ").replace("\n", " ") for x in (d.get("status", ""), d.get("conclusion") or "", step, idle)))')
   [ -n "$now" ] || return 0
   IFS=$'\x1f' read -r ST CO sp IDLE <<< "$now"
@@ -470,7 +470,9 @@ while :; do
         say "GitHub gave the ${RUNNERS[$i]} run no runner: its job never started"
       elif [ "$ST" = completed ] && [ "$CO" = cancelled ] && [ "$N" -gt 1 ] && [ "${LIVE[$((1 - i))]}" = 1 ]; then
         LIVE[$i]=0; unfollow "${IDS[$i]}"
-      elif [ "$ST" = in_progress ] || [ "$ST" = completed ]; then settle "$i"
+      # A run in progress has a runner once a step of it started: GitHub also calls a run in progress for
+      # a moment as it gives up on it (2026-12-24, run 51591603091), and the other run must live on then.
+      elif { [ "$ST" = in_progress ] && [ -z "$IDLE" ]; } || [ "$ST" = completed ]; then settle "$i"
       else left=$((left + 1)); fi
     fi
     i=$((i + 1))
