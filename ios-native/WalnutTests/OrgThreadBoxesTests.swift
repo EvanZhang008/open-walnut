@@ -34,6 +34,27 @@ final class OrgThreadBoxesTests: XCTestCase {
         OrgThreadBoxes.of(t, shared: [], decision: decision, now: Self.now)
     }
 
+    // MARK: - A decision said once
+
+    /// The title of a decision was drawn a second time as the thread's first post (2026-12-23). His answer
+    /// reads those words, so no box draws them; the same card with nothing to decide keeps its post.
+    func testWordsThatOnlySayTheDecisionAgainAreNoBox() throws {
+        func card(_ words: String, ask: String = "Which stain for the fence") throws -> OrgThread {
+            try thread(state: "needs", messages: "[]", extra: #","ask":"\#(ask)","opener":{"text":"\#(words)","at":"2026-12-05T09:00:00Z","from":"task","by":"task:lead"}"#)
+        }
+        func keys(_ b: OrgThreadBoxes.Boxes) -> [String] { (b.open + b.earlier).map(\.key) }
+        for words in ["Which stain for the fence?", " which  stain for the FENCE. ", "T"] {
+            let t = try card(words)
+            XCTAssertEqual(keys(boxes(t, decision: true)), [], words)
+            XCTAssertNotNil(boxes(t, decision: true).decision, "its choices went with the words")
+            XCTAssertEqual(keys(boxes(t)), ["opener"], "nothing to decide, and its post is gone")
+        }
+        XCTAssertEqual(keys(boxes(try card("The cedar one covers in two coats."), decision: true)), ["opener"], "words of its own are drawn")
+        let update = OrgThreadBoxes.Box(key: "description", kind: .update, messages: [], text: "Rain stopped.", at: "2026-12-05T09:00:00Z")
+        XCTAssertEqual(OrgThreadBoxes.withoutRepeats(.init(open: [update]), title: "Rain stopped?", question: nil).open, [update], "it answers the question")
+        XCTAssertEqual(OrgThreadBoxes.withoutRepeats(.init(open: [update]), title: "Rain stopped", question: nil).open, [], "it says the title again")
+    }
+
     // MARK: - One reply, one box
 
     /// His screenshot of 13:45 (a lead's card): holding words the list read cut to their head, and the

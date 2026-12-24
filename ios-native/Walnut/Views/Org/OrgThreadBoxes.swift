@@ -401,7 +401,9 @@ enum OrgThreadBoxes {
     /// `byReply`: the server reads one reply by its id, so the boxes are the thread's list. Pure.
     static func of(_ t: OrgThread, shared: Set<String>, decision: Bool, now: Date, bodyless: Bool = false, byReply: Bool = false) -> Boxes {
         OrgThreadsPerf.count(.boxes)
-        if byReply, let list = OrgThreadItems.boxes(t, decides: decision, bodyless: bodyless, question: OrgThreadEntries.descriptionOf(t)) { return list }
+        if byReply, let list = OrgThreadItems.boxes(t, decides: decision, bodyless: bodyless, question: OrgThreadEntries.descriptionOf(t)) {
+            return decision && !bodyless ? withoutRepeats(list, title: t.title, question: t.ask) : list
+        }
         var shown = t
         shown.messages = OrgThreadEntries.cardMessages(t, now: now)
         let xs = OrgThreadEntries.exchanges(shown)
@@ -430,7 +432,34 @@ enum OrgThreadBoxes {
                               wholeOf: wholeOf, history: historyOf(shown, entries: entries, exchanges: xs),
                               toldWaits: { ex in ex.messages.contains { OrgThreadEntries.toldWaits(t, $0) } }))
         out.clippedBesideUpdate = out.open.contains { $0.kind == .update } && xs.contains { cut($0.answer) }
+        return decision && !bodyless ? withoutRepeats(out, title: t.title, question: t.ask) : out
+    }
+
+    /// A decision's boxes without the node's words that only say it again: a first post or an update that
+    /// is the card's title or its question (server withoutRepeats). They are the decision's own words, read
+    /// by his answer. An update that tells what a question asks ("Rain stopped." under "Rain stopped?") is
+    /// an answer and stays, as does one whose Acknowledge also reads the unread note behind Earlier. Pure.
+    static func withoutRepeats(_ b: Boxes, title: String, question: String?) -> Boxes {
+        let said = [title, question ?? ""].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        let noted = b.earlier.contains { $0.key == noteKey && $0.unread }
+        func again(_ x: Box) -> Bool {
+            guard x.messages.isEmpty, x.kind == .opener || (x.kind == .update && !noted), let text = x.text, !words(text).isEmpty else { return false }
+            let same = said.filter { words($0) == words(text) }
+            let tells = x.kind == .update && ".!\u{3002}\u{FF01}".contains(text.trimmingCharacters(in: .whitespacesAndNewlines).suffix(1))
+            return !same.isEmpty && !(tells && same.contains { $0.hasSuffix("?") || $0.hasSuffix("\u{FF1F}") })
+        }
+        var out = b
+        out.open.removeAll(where: again)
+        out.earlier.removeAll(where: again)
         return out
+    }
+
+    /// Words as they are compared for saying the same (server sameWords): no case, no end marks.
+    private static func words(_ s: String) -> String {
+        let ends = CharacterSet(charactersIn: ".,;:!?\u{3002}\u{FF01}\u{FF1F}\u{FF1A}\u{FF1B}\u{FF0C}").union(.whitespacesAndNewlines)
+        var f = Substring(OrgThreadEntries.flat(s).lowercased())
+        while let c = f.unicodeScalars.last, ends.contains(c) { f.unicodeScalars.removeLast() }
+        return String(f)
     }
 
     /// The edit a box's own Acknowledge sends (`ack_answers`, one item, as the box drew it).
