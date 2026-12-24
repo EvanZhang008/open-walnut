@@ -19,8 +19,9 @@
  *                                             node's next change of it (nodeChanged: a close after its
  *                                             answer): a stored group that differs (a reply that ends
  *                                             Working) moves then, never under his press (2026-12-12 reviews)
- *   a stay held it and let it go at his    --> where its row puts it, at once: no turn holds it a second time
- *   Clear all (threads_ack_clear)              (freedByStay), wherever his pointer rests or his press landed
+ *   a stay held it and let it go at his    --> where its row puts it, at once: nothing above holds it a second time
+ *   Clear all (threads_ack_clear)              (freedByStay, taken off all of them in one place), wherever his
+ *                                             pointer rests or his press landed
  */
 import { useEffect, useMemo, useState } from 'react';
 import { THREAD_GROUPS, type ThreadGroup } from '@open-walnut/thread-groups';
@@ -71,22 +72,24 @@ const NO_IDS: ReadonlySet<string> = new Set();
 
 /**
  * The cards a stay held and let go (`seen`: the cards stays held at the last read, `placed`: those they hold
- * now), by his Clear all (threads_ack_clear, where nothing else ends a stay): each goes where its row puts it, and no turn holds it a second time
+ * now), by his Clear all (threads_ack_clear, where nothing else ends a stay): each goes where its row puts it, and none of the
+ * holds here (`wanted`: the cards they hold now, whatever the reason) holds it a second time
  * (kept-order.ts Entered `stayed`, the same rule for the section it is drawn in). His Clear all is a press inside
  * the card when he presses the key on it, and a press inside a card past its turn keeps that card (useLetGoOnInput):
  * so the card he cleared stayed, drawn live in the group it had left, while every other greyed card of the list
- * went (2026-12-24, QA). One is forgotten once its turn is over and nothing keeps it (`now`, `past`), or a stay
- * holds it again. `freed` itself when nothing changed. Pure.
+ * went (2026-12-24, QA). And the card he answered: the stay draws it as at his press, so his message showed as just
+ * written only once the stay ended, and that held it in Needs you, saying WIP (2026-12-24, freshAsks). One is
+ * forgotten once nothing here wants it, or a stay holds it again. `freed` itself when nothing changed. Pure.
  */
-export function freedByStay(freed: ReadonlySet<string>, seen: ReadonlySet<string>, placed: ReadonlySet<string>, now: ReadonlySet<string>, past: ReadonlyMap<string, string>): ReadonlySet<string> {
+export function freedByStay(freed: ReadonlySet<string>, seen: ReadonlySet<string>, placed: ReadonlySet<string>, wanted: { has: (id: string) => boolean }): ReadonlySet<string> {
   const letGo = [...seen].filter((id) => !placed.has(id) && !freed.has(id));
-  const still = [...freed].filter((id) => !placed.has(id) && (now.has(id) || past.has(id)));
+  const still = [...freed].filter((id) => !placed.has(id) && wanted.has(id));
   return !letGo.length && still.length === freed.size ? freed : new Set([...still, ...letGo]);
 }
 
-/** `ids` without `out`, and `past` without them; each itself when none of `out` is in it. Pure. */
-const idsWithout = (ids: ReadonlySet<string>, out: ReadonlySet<string>): ReadonlySet<string> => (out.size && [...out].some((id) => ids.has(id)) ? new Set([...ids].filter((id) => !out.has(id))) : ids);
-const pastWithout = (past: Past, out: ReadonlySet<string>): Past => (out.size && [...out].some((id) => past.has(id)) ? new Map([...past].filter(([id]) => !out.has(id))) : past);
+/** `wanted` without the cards of `out`: `past` itself when it is that already (a card freed in its turn is wanted anew each time). Pure. */
+const heldBut = (wanted: Past, out: ReadonlySet<string>, past: Past): Past => { const m = out.size ? new Map([...wanted].filter(([id]) => !out.has(id))) : wanted; return samePast(m, past) ? past : m; };
+const samePast = (a: Past, b: Past): boolean => a === b || (a.size === b.size && [...a].every(([id, m]) => b.get(id) === m));
 
 /**
  * The node's groups as the list draws them, each card in a turn kept in the group it was drawn in
@@ -117,14 +120,15 @@ export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly Or
   // Only where he has the Clear all key (threads_ack_clear): there a stay ends by his Clear all alone. Without it a stay
   // also ends at his input elsewhere (letPlacesGo), which must not take a card its session still writes on.
   const clearOn = useExperimental('threads_ack_clear');
-  const freed = useMemo(() => (clearOn ? freedByStay(stays.freed, stays.seen, placed, now, past) : NO_IDS), [clearOn, stays, placed, now, past]);
+  // Every card in a turn, past one or just written on: all that holds a card here but a stay. What his Clear all freed is taken off it here, once, for whatever reason it is in it.
+  const wanted = useMemo(() => heldPast(past, now, all, fresh), [past, now, all, fresh]);
+  const freed = useMemo(() => (clearOn ? freedByStay(stays.freed, stays.seen, placed, wanted) : NO_IDS), [clearOn, stays, placed, wanted]);
   // By what they hold, not by the set: a caller may hand a new set of the same cards at each render.
   if (stays.freed !== freed || stays.seen.size !== placed.size || [...placed].some((id) => !stays.seen.has(id))) setStays({ seen: placed, freed });
-  const inTurnNow = useMemo(() => idsWithout(now, freed), [now, freed]);
-  const held = useMemo(() => heldPast(pastWithout(past, freed), inTurnNow, all, fresh), [past, freed, inTurnNow, all, fresh]);
+  const held = useMemo(() => heldBut(wanted, freed, past), [wanted, freed, past]);
   useEffect(() => { if (held !== past) setPast(held); }, [held, past]);
   useLetGoOnInput(past.size > 0, (inside) => setPast((p) => (p.size ? new Map([...p].filter(([id]) => inside.has(id))) : p)));
-  const turn = useMemo(() => (held.size || placed.size ? new Set([...inTurnNow, ...held.keys(), ...placed]) : inTurnNow), [inTurnNow, held, placed]);
+  const turn = useMemo((): ReadonlySet<string> => (held.size || placed.size ? new Set([...held.keys(), ...placed]) : NO_IDS), [held, placed]);
   const kept = useMemo(() => (groups ? keepTurnGroups(groups, was, turn, placed) : null), [groups, was, turn, placed]);
   // After each commit: where every card not in a turn is drawn; a card in a turn keeps where it was.
   useEffect(() => {
@@ -163,7 +167,7 @@ export function heldPast(past: Past, now: ReadonlySet<string>, all: readonly Org
     if (next !== null) out.set(id, next);
   }
   for (const id of fresh) { const t = byId.get(id); if (t && !out.has(id)) out.set(id, keptMarkOf(t)); }
-  return out.size === past.size && [...out].every(([id, m]) => past.get(id) === m) ? past : out;
+  return samePast(out, past) ? past : out;
 }
 
 function sameDrawn(a: ReadonlyMap<string, DrawnAt>, b: ReadonlyMap<string, DrawnAt>): boolean {

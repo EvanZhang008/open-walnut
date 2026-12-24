@@ -11,10 +11,10 @@ import { parseHTML } from 'linkedom'
 import { createElement as h, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
-const page = vi.hoisted(() => ({ live: '', clear: true }))
+const page = vi.hoisted(() => ({ live: '', clear: true, sid: undefined as string | undefined }))
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => id !== 'threads_ack_clear' || page.clear, experimentalOn: () => false }))
 vi.mock('../../web/src/hooks/useSessionStatus', () => ({ useSessionStatusOf: (_sid: unknown, select: (s: unknown) => unknown) => select(null) }))
-vi.mock('../../web/src/components/org/card-stream', async (original) => ({ ...(await original<Record<string, unknown>>()), useLiveForKey: () => page.live, useCardStreamSession: () => undefined }))
+vi.mock('../../web/src/components/org/card-stream', async (original) => ({ ...(await original<Record<string, unknown>>()), useLiveForKey: () => page.live, useCardStreamSession: () => page.sid }))
 
 const { useTurnGroups, freedByStay } = await import('../../web/src/components/org/turn-groups')
 type Thread = import('../../web/src/api/org-threads').OrgThread
@@ -68,6 +68,7 @@ beforeAll(() => {
 beforeEach(() => {
   frames.length = 0
   page.clear = true
+  page.sid = undefined
   const host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
@@ -132,24 +133,66 @@ describe('his Clear all on a card the node moved while it wrote on it', () => {
   })
 })
 
+/**
+ * Each hold of this list on its own keeps the card where he saw it; his Clear all then takes it where its row puts it.
+ * The stay draws the card as it was at his press (`drawn`), so what the other hold reads may come only as the stay ends.
+ */
+describe('every hold ends at his Clear all', () => {
+  const MINE = { id: 'tm-mulch000001', at: iso(1), text: 'Pine bark, please.', via: 'chat' }
+  /** His words on it, no answer yet: Working. */
+  const ASKED = { ...WORKS, by: 'human', messages: [MINE] } as unknown as Thread
+  const HOLDS = {
+    'in a turn: its answer is being written': { row: ASKED, live: ASKS.id },
+    'past its turn: written on by the node, the turn over': { row: WORKS, live: ASKS.id, over: true },
+    'just written on: his message filed, no turn yet': { row: ASKED, live: '' },
+  } as const
+  const IN_NEEDS = { needs: [ASKS.id, CHIVES.id] }
+  const GONE = { needs: [CHIVES.id], working: [ASKS.id] }
+  for (const [name, hold] of Object.entries(HOLDS)) {
+    const over = 'over' in hold
+    /** The hold with no stay, then what it is once more with nothing new. */
+    const held = async (placed: ReadonlySet<string>, row: Thread) => {
+      page.sid = 'sess-1'
+      await draw([ASKS, CHIVES], NONE)
+      await draw([ASKS, CHIVES], NONE, hold.live)
+      const drawn = await draw([row, CHIVES], placed, hold.live)
+      return over ? await draw([row, CHIVES], placed) : drawn
+    }
+    it(`${name}: with no Clear all it keeps its place`, async () => {
+      expect(await held(NONE, hold.row)).toEqual(IN_NEEDS)
+      expect(await draw([hold.row, CHIVES], NONE, over ? '' : hold.live)).toEqual(IN_NEEDS)
+    })
+    for (const [what, drawn] of [['drawn as at his press', ASKS], ['drawn as it is', hold.row]] as const) {
+      it(`${name}: greyed, ${what}, it goes at his Clear all and does not come back`, async () => {
+        const live = over ? '' : hold.live
+        expect(await held(new Set([ASKS.id]), drawn)).toEqual(IN_NEEDS)
+        expect(await draw([hold.row, CHIVES], NONE, live)).toEqual(GONE)
+        expect(await draw([hold.row, CHIVES], NONE, live), 'at the next draw').toEqual(GONE)
+        // Its answer starts later: he sees it where it is now.
+        expect(await draw([hold.row, CHIVES], NONE, ASKS.id), 'its turn starts').toEqual(GONE)
+        expect(await draw([hold.row, CHIVES], NONE), 'and ends').toEqual(GONE)
+      })
+    }
+  }
+})
+
 describe('freedByStay', () => {
   const A = 'th-a', B = 'th-b'
   it('a card the stays held and hold no more is freed; one still held is not', () => {
-    expect([...freedByStay(NONE, new Set([A, B]), new Set([B]), new Set([A]), new Map())]).toEqual([A])
+    expect([...freedByStay(NONE, new Set([A, B]), new Set([B]), new Set([A]))]).toEqual([A])
   })
-  it('it is forgotten once its turn is over and nothing keeps it, and when a stay holds it again', () => {
+  it('it is forgotten once nothing here wants it, and when a stay holds it again', () => {
     const placed = new Set<string>()
     const freed = new Set([A])
-    expect(freedByStay(freed, placed, placed, new Set([A]), new Map()), 'still in its turn').toBe(freed)
-    expect(freedByStay(freed, placed, placed, NONE, new Map([[A, '']])), 'still kept past it').toBe(freed)
-    expect(freedByStay(freed, placed, placed, NONE, new Map()).size).toBe(0)
-    expect(freedByStay(freed, placed, new Set([A]), new Set([A]), new Map()).size).toBe(0)
+    expect(freedByStay(freed, placed, placed, new Set([A])), 'still wanted').toBe(freed)
+    expect(freedByStay(freed, placed, placed, NONE).size).toBe(0)
+    expect(freedByStay(freed, placed, new Set([A]), new Set([A])).size).toBe(0)
   })
   it('a new set of the same cards at each render frees none', () => {
-    expect(freedByStay(NONE, new Set([A]), new Set([A]), new Set([A]), new Map())).toBe(NONE)
+    expect(freedByStay(NONE, new Set([A]), new Set([A]), new Set([A]))).toBe(NONE)
   })
   it('nothing changed: the same set', () => {
     const placed = new Set([A])
-    expect(freedByStay(NONE, placed, placed, new Set([A]), new Map())).toBe(NONE)
+    expect(freedByStay(NONE, placed, placed, new Set([A]))).toBe(NONE)
   })
 })
