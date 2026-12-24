@@ -8845,14 +8845,16 @@ export class ClaudeCodeSession {
             }
           }
           if (this.resultEmitted) {
-            // Optimistic remote-exit (~line 2286) set this true, but the daemon is
-            // still feeding fresh turns — reset so the next result event isn't
-            // suppressed by the "replayed result" guard (~line 2145). Without this,
-            // subsequent SESSION_RESULT events get dropped, markDone never fires,
-            // and the UI's "Streaming" badge stays stuck.
-            log.session.warn('new init while resultEmitted=true — reverting optimistic remote-exit', {
-              sessionId: this.claudeSessionId, taskId: this.taskId,
-            })
+            // A new turn: its result must not be held back as a replayed one, or no SESSION_RESULT
+            // goes out and the UI stays on "Streaming". Who set the flag decides the log level:
+            //  - the process is held as alive: an attach marked the last judged turn as said (what a
+            //    server restart does for the sessions it reads on), or a stop was refused. Its next
+            //    turn is expected (2026-12-23: 218 warns in a day here rang the log-spike alarm);
+            //  - an exit marked it ended (`_active` false) and it opened a turn all the same: that
+            //    exit was read wrong, which is worth a warn.
+            const facts = { sessionId: this.claudeSessionId, taskId: this.taskId }
+            if (this._active) log.session.debug('new init of a live process whose last turn was marked as said: its result is a new one', facts)
+            else log.session.warn('new init while resultEmitted=true — reverting optimistic remote-exit', facts)
             this.resultEmitted = false
           }
           const newId = sys.session_id as string

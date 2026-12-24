@@ -328,6 +328,39 @@ describe('a session the leader runs itself, attached after its restart (experime
     session.detach()
   })
 
+  // Every running session goes through this at every server restart, so a warn here is one per session
+  // per restart (2026-12-23: 218 a day, and the log-spike alarm rang). Any warn fails it, not one wording.
+  it('a healthy attach warns about nothing: its next turn opens and ends once', async () => {
+    const sid = 'jr-lead-quiet-attach'
+    const ends = writeLines(sid, 6131, [init(sid), user('ROUND one'), result(sid, 'echo: ROUND one'), idle(), init(sid), user('ROUND two'), result(sid, 'echo: ROUND two'), idle()])
+    const results = resultsOf(sid)
+    const warn = vi.spyOn(log.session, 'warn')
+    try {
+      const session = await attach(sid, 6131, ends[2]!, 'IN_PROGRESS', 'leader')
+      expect(lastAttach(sid)).toBe(ends[2])
+      await vi.waitFor(() => expect(results).toEqual(['echo: ROUND two']), { timeout: 5_000 })
+      expect(warn.mock.calls.filter((c) => (c[1] as { sessionId?: string } | undefined)?.sessionId === sid)).toEqual([])
+      session.detach()
+    } finally { warn.mockRestore() }
+  })
+
+  it('a turn opened by a process taken for ended still warns, and its result still goes out', async () => {
+    const sid = 'jr-lead-wrong-exit'
+    const ends = writeLines(sid, 6132, [init(sid), user('ROUND one'), result(sid, 'echo: ROUND one'), idle()])
+    const results = resultsOf(sid)
+    const warn = vi.spyOn(log.session, 'warn')
+    try {
+      const session = await attach(sid, 6132, ends[2]!, 'IN_PROGRESS', 'leader')
+      const inside = session as unknown as { _active: boolean; resultEmitted: boolean }
+      inside._active = false
+      inside.resultEmitted = true
+      fs.appendFileSync(path.join(streams, `${sid}.jsonl`), [init(sid), user('ROUND two'), result(sid, 'echo: ROUND two')].map((l) => l + '\n').join(''))
+      await vi.waitFor(() => expect(results).toEqual(['echo: ROUND two']), { timeout: 5_000 })
+      expect(warn.mock.calls.filter((c) => String(c[0]).startsWith('new init while resultEmitted=true')).length).toBe(1)
+      session.detach()
+    } finally { warn.mockRestore() }
+  })
+
   it('a stretch over the cap is not read: future lines only, as before, and one log row names its span', async () => {
     const sid = 'jr-lead-over-cap'
     const first = [user('ROUND one'), result(sid, 'echo: ROUND one')].map((l) => l + '\n').join('')
