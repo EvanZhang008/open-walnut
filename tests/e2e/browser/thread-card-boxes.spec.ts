@@ -604,7 +604,7 @@ test('Earlier opens and closes, writes nothing, and its boxes have no Acknowledg
   const earlier = a.getByTestId('org-thread-earlier-boxes')
   await expect(earlier.getByTestId('org-thread-entry')).toHaveCount(1)
   await expect(earlier.getByTestId('org-thread-entry-ack')).toHaveCount(0)
-  await expect(earlier.getByTestId('org-thread-box-more')).toHaveCount(1)
+  await expect(earlier.getByTestId('org-thread-box-more')).toHaveCount(0)
   await expect(earlier.getByTestId('org-thread-bubble')).toHaveText('Is the gate primed?')
   await toggle.click()
   await expect(a.getByTestId('org-thread-earlier-boxes')).toHaveCount(0)

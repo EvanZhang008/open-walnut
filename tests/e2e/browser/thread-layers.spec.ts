@@ -207,7 +207,8 @@ async function expectWholeLine(page: Page, id: string, title: string, wraps: boo
   expect(look.clip, 'nothing clipped').toBe(false)
   expect(look.size, 'the same small type as the line').toBe(await line.evaluate((el) => getComputedStyle(el).fontSize))
   const box = (await line.boundingBox())!
-  expect(box.height > 26, wraps ? 'a long title wraps' : 'a short title stays on one line').toBe(wraps)
+  // The title's own lines: who grouped it and Undo come after it, and may take a line more.
+  expect((await link.boundingBox())!.height > 26, wraps ? 'a long title wraps' : 'a short title stays on one line').toBe(wraps)
   const cardBox = (await c.boundingBox())!
   const rects = await link.evaluate((el) => Array.from(el.getClientRects()).map((r) => ({ x: r.x, y: r.y, width: r.width, height: r.height })))
   for (const r of rects) expect(r.x >= cardBox.x - 1 && r.x + r.width <= cardBox.x + cardBox.width + 1, 'every line of the title is inside the card').toBe(true)
