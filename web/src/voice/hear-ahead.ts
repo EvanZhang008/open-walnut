@@ -27,10 +27,11 @@ const PADDING_MS = 100;
 
 /**
  * Whether the clip holds the take up to its last sound. A recorder asked for its take in the middle may
- * hand over less than was said: each browser packs its recording its own way (WebM in Chromium, MP4 in
- * the Mac app's WebKit, whose parts may close later). What may lack is less than the still moment the
- * clip was asked in, and the time the recorder took to begin counts against it, never for it. A clip
- * nobody measured (a server from before, or one that cannot decode it) is not believed.
+ * hand over less than was said: each browser packs its recording its own way (WebM in Chromium and in
+ * the Mac app's WebKit on macOS 26, where the clip often ends up to a second early). What may lack is
+ * less than the still moment the clip was asked in, and the time the recorder took to begin counts
+ * against it, never for it. A clip nobody measured (a server from before, or one that cannot decode it)
+ * is not believed.
  */
 export function holdsWholeTake(clip: Pick<Take, 'ms'>, audioMs: number | undefined): boolean {
   return audioMs !== undefined && audioMs >= clip.ms - AHEAD_AFTER_MS + PADDING_MS;

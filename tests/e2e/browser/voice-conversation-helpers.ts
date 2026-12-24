@@ -22,6 +22,7 @@ import { dropFakes } from './route-teardown'
 import { injectEvent, MOCK_SESSION_ID, mockSession, open, waitForStream, waitForWs } from './mock-session-harness'
 import { CUE_HOLD_MS } from '../../../web/src/voice/quick-ack'
 import { CANCELLED_CUE_PEAK, CUE_PEAK, SWELL } from '../../../web/src/voice/waiting-cue'
+import { holdsWholeTake } from '../../../web/src/voice/hear-ahead'
 
 const LOUD = 0.3
 const QUIET = 0.0005
@@ -865,33 +866,82 @@ export function registerVoiceConversationScenarios(): void {
     expect(String(kept[0]!.audio).length).toBeGreaterThan(1000)
   })
 
-  test('what is heard ahead is a whole recording: every sound of the take is in it, as in the recording kept at its end', async ({ page }) => {
+  test('what is heard ahead is a whole recording: every sound of the take is in it, as in the recording kept at its end', async ({ page, browserName }) => {
     test.skip(!hasFfmpeg(), 'the clips are decoded with ffmpeg, which this machine has not')
     await setup(page, { serverVoice: true })
-    const clips: { ahead?: { audio: string; format: string }; kept?: { audio: string; format: string } } = {}
+    await page.addInitScript(() => {
+      const w = window as unknown as { __askedAtMs?: number; __wholeTake?: Promise<string> }
+      // How long the take was when it was asked for so far, by the page's clock.
+      const { start, requestData } = MediaRecorder.prototype
+      let from = 0
+      MediaRecorder.prototype.start = function (slice) { start.call(this, slice); from = performance.now() }
+      MediaRecorder.prototype.requestData = function () { w.__askedAtMs = performance.now() - from; requestData.call(this) }
+      // The take heard at its end is read here: Playwright does not see a Blob body in WebKit.
+      const send = window.fetch
+      window.fetch = (input, init) => {
+        const body = init?.body
+        if (String(input).includes('/api/stt/transcribe') && body instanceof Blob) {
+          w.__wholeTake = new Promise((resolve) => {
+            const reader = new FileReader()
+            reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '')
+            reader.readAsDataURL(body)
+          })
+        }
+        return send(input, init)
+      }
+    })
+    const said = { text: 'Heard whole at the end', asked: [] as number[] }
+    await takesTranscribeTo(page, said)
+    // The last one asked for: a sound after an earlier one drops its words.
+    let heard: { format: string; sound: ReturnType<typeof loudMs> } | undefined
+    let finals = 0
+    let saved: { audio: string; format: string } | undefined
     await page.route('**/api/stt/draft', (route) => {
       const body = route.request().postDataJSON()
-      if (body.final) clips.ahead ??= body
-      // Believed whatever its length: the sounds in it are what is judged here. (A recorder that has just been
-      // made may begin up to 0.4 s late, 2 of 10 runs; both recordings lack that alike.)
-      return route.fulfill({ json: body.final ? { text: 'All of it', durationMs: 300, audioMs: ALL_OF_IT } : { text: '', durationMs: 300 } })
+      if (!body.final) return route.fulfill({ json: { text: '', durationMs: 300 } })
+      finals++
+      // Its own length, as the server answers: the page decides whether to use its words, as in real use.
+      heard = { format: body.format, sound: loudMs(body) }
+      return route.fulfill({ json: { text: 'All of it', durationMs: 300, audioMs: Math.round(heard.sound.total) } })
     })
-    await page.route('**/api/stt/save', (route) => { clips.kept ??= route.request().postDataJSON(); return route.fulfill({ json: { recordingId: 'rec-ahead', debugAudioPath: '' } }) })
+    await page.route('**/api/stt/save', (route) => { saved ??= route.request().postDataJSON(); return route.fulfill({ json: { recordingId: 'rec-ahead', debugAudioPath: '' } }) })
     await openVoice(page)
     // Two words with a gap too short for a pause: the first is in an earlier part of the recording, the last just before the cut.
     await wordAndGap(page)
     await talkAndPause(page)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
-    await expect.poll(() => !!clips.kept).toBe(true)
+    const sent = await sends(page)
+    expect(sent).toHaveLength(1)
+    expect(finals, 'the take was asked for before its end').toBeGreaterThan(0)
+    const used = JSON.stringify(sent).includes('All of it')
+    if (used) await expect.poll(() => !!saved).toBe(true)
+    const { format, sound: ahead } = heard!
+    const askedAtMs = await page.evaluate(() => (window as unknown as { __askedAtMs: number }).__askedAtMs)
     // Decoded the way the server does it: a recording cut while it goes on has no ending of its own.
-    const [ahead, kept] = [loudMs(clips.ahead!), loudMs(clips.kept!)]
-    expect(kept.words).toBeGreaterThanOrEqual(2)
-    expect(ahead.words).toBe(kept.words)
-    expect(Math.abs(ahead.loud - kept.loud)).toBeLessThanOrEqual(40)
-    expect(Math.abs(ahead.lastLoud - kept.lastLoud)).toBeLessThanOrEqual(40)
-    // It ends in the quiet, before the pause was over.
-    expect(ahead.total - ahead.lastLoud).toBeGreaterThan(200)
-    expect(ahead.total).toBeLessThan(kept.total)
+    const kept = loudMs(used ? saved! : { audio: await page.evaluate(() => (window as unknown as { __wholeTake?: Promise<string> }).__wholeTake ?? ''), format })
+    const measured = `${browserName}, early words ${used ? 'used' : 'refused'}: ahead ${JSON.stringify(ahead)} of a take of ${Math.round(askedAtMs)} ms, kept ${JSON.stringify(kept)}, ${finals} final request(s)`
+    // Which way it went is worth knowing when it passes, too.
+    console.log(`[heard ahead] ${measured}`)
+    expect(kept.words, measured).toBeGreaterThanOrEqual(2)
+    // Never longer; as long when the last request came just before the pause was over, on a machine too loaded to record more.
+    expect(ahead.total, measured).toBeLessThanOrEqual(kept.total)
+    if (used) expect(said.asked, measured).toEqual([])
+    else {
+      // Refused by the page's own rule: the whole take is heard at its end, and nothing of the early words is sent.
+      expect(holdsWholeTake({ ms: askedAtMs }, Math.round(ahead.total)), measured).toBe(false)
+      expect(JSON.stringify(sent), measured).toContain('Heard whole at the end')
+      expect(said.asked, measured).toHaveLength(1)
+      expect(saved, measured).toBeUndefined()
+    }
+    // WebKit may leave out the end (8 of 18 clips lacked a sound on a CI Mac, 2026-12-24), which is fine once refused.
+    // Chromium hands over every sound, so there it is judged either way: a recorder that began late (0.9 s on a
+    // loaded machine) makes the page refuse a clip that lacks nothing, as both recordings lack that alike.
+    if (!used && browserName !== 'chromium') return
+    expect(ahead.words, measured).toBe(kept.words)
+    expect(Math.abs(ahead.loud - kept.loud), measured).toBeLessThanOrEqual(40)
+    expect(Math.abs(ahead.lastLoud - kept.lastLoud), measured).toBeLessThanOrEqual(40)
+    // It ends in the quiet.
+    expect(ahead.total - ahead.lastLoud, measured).toBeGreaterThan(200)
   })
 
   test('a recorder that will not hand over the take so far: the whole take is heard at its end, as before', async ({ page }) => {
