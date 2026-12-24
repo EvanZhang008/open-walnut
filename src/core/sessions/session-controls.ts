@@ -43,6 +43,8 @@ import { isPersonSource } from './send-sent-by.js';
 import { markTemporary, tracksTemporaryModel, type ModelChoice } from './model-restore.js';
 import { judgeOf } from './judge-of.js';
 import { execHostOf } from './session-row-owner.js';
+import { COPY_MOVED_ON, copySourceFor } from './copy-source.js';
+import { cutFields } from '../../providers/untouched-fork.js';
 import { acpMenu, listsOwnModels } from './acp-model-rows.js';
 import type { AcpModelCatalog } from '../../providers/acp-worker/protocol.js';
 
@@ -904,6 +906,20 @@ export async function forkSessionToTask(
   const forkCwd = placeOverride?.cwd ?? sourceRecord.cwd;
   const forkHost = placeOverride ? placeOverride.host : sourceRecord.host;
 
+  // A source that holds no conversation (a copy nobody used yet) has none to copy, and a fork
+  // that named it found none at its first start: the fork is made of what the source shows, its
+  // own source cut where its rewind left it (copy-source.ts), and a source with nothing to copy
+  // is refused before a task is made for it. A transfer copies the file it staged, whatever the
+  // source holds.
+  const copyOf = resumeFile || transferAttemptId ? null : await copySourceFor(sourceRecord);
+  if (copyOf && 'no' in copyOf) {
+    throw new SessionControlError(copyOf.no === 'moved_on' ? COPY_MOVED_ON : 'This session has no conversation yet — nothing to fork', 409);
+  }
+  const copyFromId = copyOf?.from ?? sourceSessionId;
+  const copyCut = cutFields(copyOf?.cut);
+  // The session whose conversation is copied passes the same check as the one asked for.
+  if (copyOf?.row && copyOf.row.claudeSessionId !== sourceSessionId) await assertMayCopy(copyOf.row);
+
   let task: Task | undefined;
   let childTaskCreated = false;
 
@@ -996,7 +1012,8 @@ export async function forkSessionToTask(
       mode: forkMode,
       ...(forkEffort ? { effort: forkEffort } : {}),
       host: forkHost,
-      forkedFromSessionId: sourceSessionId,
+      forkedFromSessionId: copyFromId,
+      ...copyCut,
       initialProcessStatus: 'idle',
       initialStatusReason: 'awaiting_spawn',
     });
@@ -1040,7 +1057,9 @@ export async function forkSessionToTask(
     model: model ?? sourceRecord.cliModel,
     title: forkTitle,
     host: forkHost,
-    forkedFromSessionId: sourceSessionId,
+    forkedFromSessionId: copyFromId,
+    ...(copyCut.rewoundAtMessageUuid ? { resumeSessionAtMessageUuid: copyCut.rewoundAtMessageUuid } : {}),
+    ...(copyCut.rewoundAtRowId ? { rewoundAtRowId: copyCut.rewoundAtRowId } : {}),
     ...(resumeFile ? { resumeFile } : {}),
     ...(transferAttemptId ? { transferAttemptId } : {}),
   }, ['session-runner'], { source });

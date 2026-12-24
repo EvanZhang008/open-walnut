@@ -1172,7 +1172,7 @@ export function freshStartArgs(args: string[], sessionId: string): void {
 }
 
 /** Where a session's stream may sit on its host; a local one also in the pre-daemon streams dir (as session-liveness.ts reads it). */
-async function streamPathsOf(sessionId: string, host: string | undefined): Promise<string[]> {
+export async function streamPathsOf(sessionId: string, host: string | undefined): Promise<string[]> {
   const { daemonStreamPathCandidates } = await import('../core/session-reconcile.js')
   const streams = daemonStreamPathCandidates(sessionId, host)
   if (!host || host === '__local__') streams.push(path.join(SESSION_STREAMS_DIR, `${sessionId}.jsonl`))
@@ -4187,7 +4187,7 @@ export class ClaudeCodeSession {
           const { forkAgainFrom, forkAgainArgs } = await import('./untouched-fork.js')
           const again = await forkAgainFrom(ownRecord, {
             found: async (sid) => typeof (await hostReader.probeSessionPath(sid, resolvedCwd, 10_000)) === 'string',
-            parentOf: async (sid) => (await refusedRecord(sid).catch(() => null))?.forkedFromSessionId,
+            rowOf: (sid) => refusedRecord(sid),
           })
           if (again) {
             // The copy made later is still a copy: it passes the check a fork's start passes, or nothing is spawned.
@@ -4242,7 +4242,7 @@ export class ClaudeCodeSession {
             const { forkAgainFrom, forkAgainArgs } = await import('./untouched-fork.js')
             const again = await forkAgainFrom(own, {
               found: async (sid) => typeof (await hostReader.probeSessionPath(sid, resolvedCwd, 10_000)) === 'string',
-              parentOf: async (sid) => (await getSessionByClaudeId(sid).catch(() => null))?.forkedFromSessionId,
+              rowOf: (sid) => getSessionByClaudeId(sid),
             })
             const fresh = !again && marked
             if (again) {

@@ -127,6 +127,29 @@ describe('a fork that never wrote its conversation', () => {
     expect(after(args, '--session-id')).toBe(OWN)
   })
 
+  it('past a parent that is a rewind\'s copy nobody used, it forks again at that rewind\'s point', async () => {
+    // 2026-12-23: the point stayed behind on the parent's row, and the fork held the turns the rewind had taken back.
+    await createSessionRecord(PARENT, `${TASK}-parent`, 'proj', '/work', { forkedFromSessionId: ROOT, rewoundAtMessageUuid: 'line-the-rewind-kept', rewoundAtRowId: 'row-the-rewind-kept' })
+    await createSessionRecord(OWN, TASK, 'proj', '/work', { forkedFromSessionId: PARENT })
+    rec.written.add(ROOT)
+    const args = await startWithMessage()
+    expect(after(args, '--resume')).toBe(ROOT)
+    expect(after(args, '--resume-session-at')).toBe('line-the-rewind-kept')
+    expect(args).toContain('--fork-session')
+    expect(after(args, '--session-id')).toBe(OWN)
+  })
+
+  it('a rewind point of its own names a line of its parent: with that parent\'s conversation gone it starts under its own id, as before', async () => {
+    // A session further up may never have held that line, so it is not resumed at it.
+    await createSessionRecord(PARENT, `${TASK}-parent`, 'proj', '/work', { forkedFromSessionId: ROOT })
+    await createSessionRecord(OWN, TASK, 'proj', '/work', { forkedFromSessionId: PARENT, rewoundAtMessageUuid: 'line-of-the-parent' })
+    rec.written.add(ROOT)
+    const args = await startWithMessage()
+    expect(args).not.toContain('--resume')
+    expect(args).not.toContain('--fork-session')
+    expect(after(args, '--session-id')).toBe(OWN)
+  })
+
   it('a session that is not a fork still starts under its own id, as before', async () => {
     await createSessionRecord(OWN, TASK, 'proj', '/work', {})
     rec.written.add(PARENT)
@@ -240,16 +263,27 @@ describe('forkAgainFrom / forkAgainArgs', () => {
   const found = (have: string[]) => async (sid: string) => have.includes(sid)
   it('keeps a rewind\'s cut, and never walks past a rewind\'s own parent', async () => {
     const rw = { forkedFromSessionId: PARENT_ID, rewoundAtMessageUuid: 'u-cut' }
-    expect(await forkAgainFrom(rw, { found: found([PARENT_ID]), parentOf: async () => ROOT_ID })).toEqual({ parent: PARENT_ID, rewoundAt: 'u-cut' })
-    expect(await forkAgainFrom(rw, { found: found([ROOT_ID]), parentOf: async () => ROOT_ID })).toBeNull()
+    const above = async () => ({ forkedFromSessionId: ROOT_ID })
+    expect(await forkAgainFrom(rw, { found: found([PARENT_ID]), rowOf: above })).toEqual({ parent: PARENT_ID, rewoundAt: 'u-cut' })
+    expect(await forkAgainFrom(rw, { found: found([ROOT_ID]), rowOf: above })).toBeNull()
     const args = ['-p', '--resume', OWN_ID, '--resume-session-at', 'old', '--verbose']
     forkAgainArgs(args, OWN_ID, { parent: PARENT_ID, rewoundAt: 'u-cut' })
     expect(args).toEqual(['-p', '--resume', PARENT_ID, '--fork-session', '--session-id', OWN_ID, '--resume-session-at', 'u-cut', '--verbose'])
   })
 
-  it('never forks a scoped session, and stops on a cycle', async () => {
-    expect(await forkAgainFrom({ forkedFromSessionId: PARENT_ID, profile: { areaId: 'a-1' } as never }, { found: found([PARENT_ID]), parentOf: async () => undefined })).toBeNull()
-    expect(await forkAgainFrom({ forkedFromSessionId: PARENT_ID }, { found: found([]), parentOf: async (s) => (s === PARENT_ID ? ROOT_ID : PARENT_ID) })).toBeNull()
+  it('past a parent with no transcript it takes that parent\'s cut, and never walks past the session the cut names', async () => {
+    const plain = { forkedFromSessionId: PARENT_ID }
+    const rowOf = async (s: string) => (s === PARENT_ID ? { forkedFromSessionId: ROOT_ID, rewoundAtMessageUuid: 'u-above' } : { forkedFromSessionId: 'further-up' })
+    expect(await forkAgainFrom(plain, { found: found([ROOT_ID]), rowOf })).toEqual({ parent: ROOT_ID, rewoundAt: 'u-above' })
+    expect(await forkAgainFrom(plain, { found: found(['further-up']), rowOf })).toBeNull()
+    // No cut on the way: the nearest ancestor with a transcript, whole, as before.
+    expect(await forkAgainFrom(plain, { found: found(['further-up']), rowOf: async (s) => ({ forkedFromSessionId: s === PARENT_ID ? ROOT_ID : 'further-up' }) })).toEqual({ parent: 'further-up' })
+  })
+
+  it('never forks a scoped session, and stops on a cycle or a row that is gone', async () => {
+    expect(await forkAgainFrom({ forkedFromSessionId: PARENT_ID, profile: { areaId: 'a-1' } as never }, { found: found([PARENT_ID]), rowOf: async () => undefined })).toBeNull()
+    expect(await forkAgainFrom({ forkedFromSessionId: PARENT_ID }, { found: found([]), rowOf: async (s) => ({ forkedFromSessionId: s === PARENT_ID ? ROOT_ID : PARENT_ID }) })).toBeNull()
+    expect(await forkAgainFrom({ forkedFromSessionId: PARENT_ID }, { found: found([ROOT_ID]), rowOf: async () => null })).toBeNull()
   })
 })
 

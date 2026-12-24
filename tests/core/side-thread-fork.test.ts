@@ -10,7 +10,8 @@
  *   2. VERBATIM MODEL — the parent's `cliModel` ([1m] marker intact), never the
  *      reported `model`.
  *   3. WALK-UP — a parent that never ran a turn has no transcript to resume, so
- *      the fork targets ITS ancestor instead.
+ *      the fork targets what it shows instead: its ancestor, at its rewind point
+ *      (tests/core/sessions/copy-source.test.ts has the rule's own cases).
  *   4. ENGINE VETO — an engine without --fork-session is refused before anything
  *      is created.
  */
@@ -27,6 +28,21 @@ let liveArgs: string[] | null = null
 vi.mock('../../src/providers/daemon-connection.js', () => ({
   probeDaemonSessionArgs: async () => liveArgs,
 }))
+
+/**
+ * What the host says of a parent's transcript (copy-source.ts): it cannot say, so the row decides,
+ * except for a session a test names here, whose transcript it says is not there.
+ */
+const absent = vi.hoisted(() => new Set<string>())
+vi.mock('../../src/core/daemon-file-reader.js', async (orig) => {
+  const real = await orig<typeof import('../../src/core/daemon-file-reader.js')>()
+  return {
+    ...real,
+    DaemonFileReader: class extends real.DaemonFileReader {
+      override async probeSessionPath(sid: string): Promise<null | undefined> { return absent.has(sid) ? null : undefined }
+    },
+  }
+})
 
 /** What this server reads of the parent's task (the test home holds no task, so each test says it). */
 const scope = vi.hoisted(() => ({ sharing: 'shared' as 'shared' | 'scoped' }))
@@ -53,6 +69,7 @@ beforeEach(async () => {
   started = []
   liveArgs = null
   scope.sharing = 'shared'
+  absent.clear()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
   const [sessionDb, sessionTracker] = await Promise.all([
@@ -342,6 +359,22 @@ describe('forkSideThreadSession', () => {
     const { resumeFromSessionId } = await forkSideThreadSession(PARENT, 'sth-up')
     expect(resumeFromSessionId).toBe(ancestor)
     expect(started[0]!.forkedFromSessionId).toBe(ancestor)
+    expect(started[0]!.resumeSessionAtMessageUuid).toBeUndefined()
+  })
+
+  it('carries the parent\'s rewind point up with it', async () => {
+    const ancestor = '22222222-2222-4222-8222-222222222222'
+    await createSessionRecord(PARENT, '', 'proj', '/repo/walnut', {
+      forkedFromSessionId: ancestor,
+      rewoundAtMessageUuid: '0199ee01-0000-4000-8000-00000000000a',
+      rewoundAtRowId: 'msg_the_last_row_kept',
+      initialProcessStatus: 'idle',
+      initialStatusReason: 'awaiting_spawn',
+    })
+    const { sessionId, resumeFromSessionId } = await forkSideThreadSession(PARENT, 'sth-cut')
+    expect(resumeFromSessionId).toBe(ancestor)
+    expect(started[0]).toMatchObject({ forkedFromSessionId: ancestor, resumeSessionAtMessageUuid: '0199ee01-0000-4000-8000-00000000000a', rewoundAtRowId: 'msg_the_last_row_kept' })
+    expect(await getSessionByClaudeId(sessionId)).toMatchObject({ forkedFromSessionId: ancestor, rewoundAtMessageUuid: '0199ee01-0000-4000-8000-00000000000a', rewoundAtRowId: 'msg_the_last_row_kept' })
   })
 
   it('refuses a never-turned parent with no ancestor to walk up to', async () => {
@@ -349,6 +382,8 @@ describe('forkSideThreadSession', () => {
       initialProcessStatus: 'idle',
       initialStatusReason: 'awaiting_spawn',
     })
+    // Its host holds no transcript of it (a row that shows no process may be an imported session's, which holds one).
+    absent.add(PARENT)
     await expect(forkSideThreadSession(PARENT, 'sth-nope')).rejects.toMatchObject({
       statusCode: 409,
     })

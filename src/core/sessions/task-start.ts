@@ -87,6 +87,8 @@ export interface SessionStartParams {
    * session's transcript, which the move placed under the new folder (`--resume <it> --fork-session`).
    */
   forkedFromSessionId?: string;
+  /** With forkedFromSessionId: the point that session went back to with no line written since; the fork starts there. */
+  forkCut?: import('../../providers/untouched-fork.js').RewindCut;
   /** A person's click through an automatic path (the Org page's Retry, Start now on a queued start): never waits. */
   byPerson?: boolean;
   /**
@@ -860,7 +862,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
             ? [appState.briefs, firstMessage, appState.notes].filter(Boolean).join('\n\n')
             : `${appState.text}\n\n${firstMessage}`;
         }
-        const starting = spawnStill = sessionRunner.startSession({ ...launch, ...(subagentModel ? { subagentModel } : {}), message: firstMessage, namingMessage: startBody, attributed: true, attributionSource: params.source, preassignedSessionId: sid, runtimeId: sid ? undefined : runtimeId, waitForSpawn: true, ...(params.firstLineUuid && firstMessage.trim() ? { firstLineUuid: params.firstLineUuid } : {}), ...(params.forkedFromSessionId && params.source === 'engine-switch' ? { forkedFromSessionId: params.forkedFromSessionId } : {}) }).then(async (ready) => {
+        const starting = spawnStill = sessionRunner.startSession({ ...launch, ...(subagentModel ? { subagentModel } : {}), message: firstMessage, namingMessage: startBody, attributed: true, attributionSource: params.source, preassignedSessionId: sid, runtimeId: sid ? undefined : runtimeId, waitForSpawn: true, ...(params.firstLineUuid && firstMessage.trim() ? { firstLineUuid: params.firstLineUuid } : {}), ...(params.forkedFromSessionId && params.source === 'engine-switch' ? { forkedFromSessionId: params.forkedFromSessionId, ...(params.forkCut?.rewoundAtMessageUuid ? { resumeSessionAtMessageUuid: params.forkCut.rewoundAtMessageUuid, ...(params.forkCut.rewoundAtRowId ? { rewoundAtRowId: params.forkCut.rewoundAtRowId } : {}) } : {}) } : {}) }).then(async (ready) => {
           appState?.markTold(ready.claudeSessionId);
           tellTeam(ready.claudeSessionId);
           fileHisStart(ready.claudeSessionId);

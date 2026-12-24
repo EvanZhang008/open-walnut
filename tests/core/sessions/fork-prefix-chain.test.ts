@@ -59,7 +59,7 @@ async function held(sid: string): Promise<Line[]> {
   if (mine) return mine
   const again = await forkAgainFrom(records.get(sid) as never, {
     found: async (s) => files.has(s),
-    parentOf: async (s) => records.get(s)?.forkedFromSessionId as string | undefined,
+    rowOf: async (s) => records.get(s) as never,
   })
   if (!again) return []
   const from = own(again.parent)!
@@ -157,18 +157,22 @@ describe('the history a fork of a fork shows', () => {
     expect(await shown('u')).toEqual(re('p one'))
   })
 
-  it('a fork of a copy that ran no turn shows what its CLI is started from: the nearest ancestor with a transcript, whole', async () => {
-    // The copy has no transcript to fork, so its fork is started from the copy's own source and the
-    // copy's rewind point is not carried (untouched-fork.ts). The panel says what that CLI holds:
-    // hiding the turn here would show it again with the fork's first turn.
+  it('a fork of a copy that ran no turn shows what its CLI is started from: what that copy shows, cut at its rewind point', async () => {
+    // The copy has no transcript to fork, so its fork is started from the copy's own source, at the
+    // copy's rewind point (untouched-fork.ts). 2026-12-23: the point was left behind, and the fork
+    // held and showed the turn the rewind had taken back.
     root('k'); await turns('k', 'k one', 'k taken back')
     rewindCopy('l', 'k', 'k taken back')
     expect(await shown('l')).toEqual(re('k one'))
     fork('m', 'l')
-    expect(await holds('m')).toEqual(re('k one', 'k taken back'))
-    expect(await shown('m')).toEqual(re('k one', 'k taken back'))
+    expect(await holds('m')).toEqual(re('k one'))
+    expect(await shown('m')).toEqual(re('k one'))
     await turn('m', 'm one')
-    expect(await shown('m')).toEqual(re('k one', 'k taken back', 'm one'))
+    expect(await shown('m')).toEqual(re('k one', 'm one'))
+    // The same two forks deep, and for a fork of that fork before either ran.
+    fork('n', 'm2'); fork('m2', 'l')
+    expect(await holds('n')).toEqual(re('k one'))
+    expect(await shown('n')).toEqual(re('k one'))
   })
 
   it('a parent too long for one read: what it inherited, then the window read of it, each row once', async () => {

@@ -877,7 +877,8 @@ async function handOver(
       taskIdPrefix: taskId, message: prepared.message, cwd: prepared.cwd, host: host === LOCAL_HOST ? '__local__' : host,
       engine, ...(prepared.model ? { model: prepared.model } : {}), ...(prepared.effort ? { effort: prepared.effort } : {}),
       ...(prepared.mode ? { mode: prepared.mode } : {}), expectReply: false, source: 'engine-switch', ownMove: true, awaitStart: true,
-      ...(prepared.message ? {} : { idle: true }), ...(prepared.fork ? { forkedFromSessionId: prepared.fork } : {}),
+      ...(prepared.message ? {} : { idle: true }),
+      ...(prepared.fork ? { forkedFromSessionId: prepared.fork, ...(prepared.forkCut ? { forkCut: prepared.forkCut } : {}) } : {}),
     });
     sessionId = started.sessionId;
     if (!sessionId || started.started === false) throw new Error('the new session did not confirm its start');
@@ -1139,6 +1140,9 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   // The second tier: the new session forks the old transcript placed under its folder, so the context says only
   // where it is now and what came along (engine-records.ts placeForResume); else the conversation goes as text.
   const fork = records?.resumed && moveMeta && !state.brief ? old.claudeSessionId : undefined;
+  // An old session that went back in place and wrote no line since still ends, in its transcript, on the
+  // turns it took back: the fork starts at the point it went back to, as every copy of it does (copy-source.ts).
+  const forkCut = fork ? await (await import('./copy-source.js')).pendingCutOf(old).catch(() => undefined) : undefined;
   const brief = state.brief ? await briefOf(task, old, ctx.messages, oldHost) : undefined;
   const carried = fork && moveMeta ? renderResumedMoveContext(ctx.messages, moveMeta, { ...(transcriptPath ? { transcriptPath } : {}), ...(records?.resumed?.asOf ? { copyAsOf: records.resumed.asOf } : {}) }) : await renderCarriedContext(ctx.messages, {
     fromEngine: resolveEngine(old.engine), fromModel: old.cliModel || old.model || old.acpModel || undefined,
@@ -1192,7 +1196,7 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   const { model, effort } = kept;
   return {
     message, context: words ? undefined : blocks.join('\n'), cwd, carried, transcriptPath, compacted: ctx.compacted, source: ctx.source, mode, model, effort, left, moved, clearable, leftCopies, records,
-    ...(fork ? { fork } : {}),
+    ...(fork ? { fork, ...(forkCut ? { forkCut } : {}) } : {}),
     ...(resume && resumeBlock ? { resume: { ...resume, message: words ? composeHinted(words, { before: [resumeBlock], after: [] }) : '', context: words ? undefined : resumeBlock } } : {}),
   };
 }

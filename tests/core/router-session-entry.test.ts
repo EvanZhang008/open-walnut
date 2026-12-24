@@ -392,7 +392,21 @@ describe('runner spawn sites stay behind the shared gates', () => {
       const seeds = src.indexOf('await createSessionRecord(')
       expect(asks, `${f} asks the copy rule`).toBeGreaterThanOrEqual(0)
       expect(asks, `${f} asks before it seeds a row`).toBeLessThan(seeds)
+      // A door that copies a session without reading its transcript asks what the copy is made of
+      // (copy-source.ts): a session that holds no conversation is copied as what it shows, cut at
+      // its rewind point (2026-12-23: three doors named or went past such a session, each its own
+      // way). A rewind reads the transcript it goes back in, so a session with none is refused there.
+      if (f !== 'core/sessions/session-rewind.ts') expect(src, `${f} asks what the copy is made of`).toMatch(/\bcopySourceFor\(/)
     }
+    // A task's move forks its old session's transcript through task-start.ts (engine-switch.ts, the
+    // second tier). That is a copy of a session too: a session that went back in place and wrote no
+    // line since is copied at the point it went back to, and the start names that point. Another
+    // caller that starts a task's session as a fork is a new member of the class, and is named here.
+    const forkStarters = srcFilesMatching(/\bstartSessionForTask\(/).filter((f) => /\bforkedFromSessionId\b/.test(text(f)))
+    expect(forkStarters).toEqual(['core/sessions/engine-switch.ts', 'core/sessions/task-start.ts'])
+    expect(text('core/sessions/engine-switch.ts'), 'a move asks the point its old session went back to').toMatch(/\bpendingCutOf\(old\)/)
+    expect(text('core/sessions/task-start.ts'), 'and the start it asks for names that point')
+      .toMatch(/resumeSessionAtMessageUuid: params\.forkCut\.rewoundAtMessageUuid/)
   })
 
   it('every resume resolves its launch policy before it spawns', () => {

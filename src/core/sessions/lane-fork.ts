@@ -20,9 +20,11 @@
 import { keepStoreWork } from '../../lib/kept-work.js';
 import crypto from 'node:crypto';
 import { bus, EventNames } from '../event-bus.js';
-import { getSessionByClaudeId, getSessionByLane, createSessionRecord } from '../session-tracker.js';
+import { getSessionByLane, createSessionRecord } from '../session-tracker.js';
 import { createConversation, listConversations } from '../conversations.js';
 import { SessionControlError, assertMayCopy } from './session-controls.js';
+import { cutFields } from '../../providers/untouched-fork.js';
+import { COPY_MOVED_ON, copySourceFor } from './copy-source.js';
 import { log } from '../../logging/index.js';
 import type { ConversationMeta } from '../types.js';
 
@@ -49,31 +51,34 @@ export async function forkLaneConversation(
   // Which id `--resume` targets. A lane with no delivered message has NO CLI
   // JSONL (the fork spawn is init-only — it writes nothing until its first
   // stdin turn), so resuming it dies with "No conversation found". The
-  // CONVERSATION's messageCount is the honest signal (touchLaneConversation
-  // feeds it on every real send). For an untouched FORK, walk one hop up and
-  // resume the ANCESTOR the fork itself would have resumed — by induction that
-  // one has history. Only a message-less lane with no ancestor is unforkable.
-  let resumeFromId = source.claudeSessionId;
+  // CONVERSATION's messageCount is the honest signal for a chat no message
+  // reached (touchLaneConversation feeds it on every real send); a chat that
+  // went back into a copy nobody used yet has messages and a session with no
+  // transcript. Either way the copy is made of what the session SHOWS: the
+  // nearest session above it that holds a conversation, cut where its rewind
+  // left it (copy-source.ts). A lane with nothing to copy is unforkable.
   let sourceTitle = source.title ?? 'Chat';
+  let holdsNone = false;
   try {
     const convs = await listConversations(agentId);
     const meta = convs.find((c) => c.id === conversationId);
     if (meta) {
       sourceTitle = meta.isMain ? 'CEO' : meta.title;
-      if (meta.messageCount === 0) {
-        if (!source.forkedFromSessionId) {
-          throw new SessionControlError('This conversation is empty — nothing to fork', 409);
-        }
-        resumeFromId = source.forkedFromSessionId;
-      }
+      holdsNone = meta.messageCount === 0;
     }
-  } catch (err) {
-    if (err instanceof SessionControlError) throw err;
+  } catch {
     /* title/guard read failed — cosmetic; never block the fork on it */
   }
+  const copyOf = await copySourceFor(source, { holdsNone });
+  if ('no' in copyOf) {
+    throw new SessionControlError(copyOf.no === 'moved_on' ? COPY_MOVED_ON : 'This conversation is empty — nothing to fork', 409);
+  }
+  const resumeFromId = copyOf.from;
+  const cut = cutFields(copyOf.cut);
   // A copy the session runner would refuse is refused here, before a conversation, a task or a row
-  // is made for it (copy-scope.ts).
-  await assertMayCopy(resumeFromId === source.claudeSessionId ? source : (await getSessionByClaudeId(resumeFromId)) ?? source);
+  // is made for it (copy-scope.ts): the session asked for, and the one whose conversation is copied.
+  await assertMayCopy(source);
+  if (copyOf.row && copyOf.row.claudeSessionId !== source.claudeSessionId) await assertMayCopy(copyOf.row);
   // Strip a previous fork decoration so titles don't compound without bound
   // ("Fork of Fork of Fork of …" — same rule task forks apply).
   const { forkTitleOf } = await import('../fork-base-title.js');
@@ -98,6 +103,7 @@ export async function forkLaneConversation(
     ...(source.subagentModel ? { subagentModel: source.subagentModel } : {}),
     lane,
     forkedFromSessionId: resumeFromId,
+    ...cut,
     initialProcessStatus: 'idle',
     initialStatusReason: 'awaiting_spawn',
   });
@@ -117,6 +123,8 @@ export async function forkLaneConversation(
     lane,
     preassignedSessionId: forkSessionId,
     forkedFromSessionId: resumeFromId,
+    ...(cut.rewoundAtMessageUuid ? { resumeSessionAtMessageUuid: cut.rewoundAtMessageUuid } : {}),
+    ...(cut.rewoundAtRowId ? { rewoundAtRowId: cut.rewoundAtRowId } : {}),
   }, ['session-runner'], { source: 'lane-fork' });
   void keepStoreWork(import('./user-asks.js').then((m) => m.carryUserWords(source.taskId, askTaskId)));
 

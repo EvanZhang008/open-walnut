@@ -66,10 +66,12 @@ export interface ChainRead {
  * point cut them. Until its first turn a fork of a fork showed its grandparent twice, with the
  * turns its parent's rewind had taken back.
  *
- * An ancestor that ran no turn has no transcript, and a fork of it is started from the nearest
- * ancestor that has one, whole (providers/untouched-fork.ts forkAgainFrom; the side thread and the
- * chat's copy name that ancestor as their parent themselves). So it passes on what lies above it
- * as it is: its own rewind point cuts what IT shows, never what a fork of it holds.
+ * An ancestor that ran no turn has no transcript, and a fork of it is started from what it
+ * shows: the nearest ancestor that has one, cut at its rewind point (providers/untouched-fork.ts;
+ * the doors that make a copy name that ancestor and that cut on the copy's own row). So it passes
+ * on what lies above it cut the same way.
+ * 2026-12-23: its rewind point was left out here and at those starts, and a fork of a rewind's
+ * copy that nobody had used showed, and held, the turns the rewind had taken back.
  */
 export async function inheritedRows(chain: readonly ChainRead[], fork: ChainRead['record']): Promise<SessionHistoryMessage[]> {
   const { cutAncestorHistoryAtRewindPoint, rewindCutRowOf } = await import('./session-rewind.js')
@@ -97,8 +99,12 @@ export async function inheritedRows(chain: readonly ChainRead[], fork: ChainRead
   /** The lines the session that shows `shown` queued above its copy. */
   let queued: Queued
   for (const member of chain) {
-    if (member.messages.length === 0) continue
-    const joined = joinForkPrefix(keptBy(shown, member.record, queued), member.messages, { window: member.windowed })
+    const inherited = keptBy(shown, member.record, queued)
+    if (member.messages.length === 0) {
+      shown = inherited
+      continue
+    }
+    const joined = joinForkPrefix(inherited, member.messages, { window: member.windowed })
     shown = joined.messages
     queued = joined.queued
   }

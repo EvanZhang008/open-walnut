@@ -20,8 +20,10 @@ import { getSessionByClaudeId, createSessionRecord, updateSessionRecord } from '
 import { engineCaps } from '../agents/engine-registry.js';
 import { SessionControlError, assertMayCopy } from './session-controls.js';
 import { log } from '../../logging/index.js';
-import type { SessionEffort, SessionOutputMode, SessionRecord } from '../types.js';
+import type { SessionEffort, SessionOutputMode } from '../types.js';
 import { attributedUnlessAutomated } from './send-frame.js';
+import { cutFields } from '../../providers/untouched-fork.js';
+import { COPY_MOVED_ON, copySourceFor } from './copy-source.js';
 
 /** Lane namespace for every side-thread session. */
 export const SIDE_LANE_PREFIX = 'side:';
@@ -96,11 +98,6 @@ export function mintSideThreadId(): string {
   return `sth-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
 }
 
-function neverTurned(r: SessionRecord): boolean {
-  // A stale reservation reason must not fork from the grandparent; require absent spawn evidence, as in api-v1.ts.
-  return r.consumedOffset === undefined && r.pid == null && !r.outputFile;
-}
-
 export interface SideThreadForkResult {
   /** The hidden fork's session id (pre-assigned, so callers can use it at once). */
   sessionId: string;
@@ -147,17 +144,18 @@ export async function forkSideThreadSession(
     throw new SessionControlError('Parent session has no working directory — cannot fork', 400);
   }
 
-  let resumeFrom = parent.claudeSessionId;
-  if (neverTurned(parent)) {
-    if (!parent.forkedFromSessionId) {
-      throw new SessionControlError('This session has no conversation yet — nothing to fork', 409);
-    }
-    // Walk ONE hop up and resume the ancestor the parent itself would have
-    // resumed; by induction that one has a transcript.
-    resumeFrom = parent.forkedFromSessionId;
+  // A parent that holds no conversation (it never started, or it is a copy nobody used yet): the
+  // thread is a copy of what it SHOWS, its own source cut where its rewind left it (copy-source.ts).
+  const source = await copySourceFor(parent);
+  if ('no' in source) {
+    throw new SessionControlError(source.no === 'moved_on' ? COPY_MOVED_ON : 'This session has no conversation yet — nothing to fork', 409);
   }
-  // A copy the session runner would refuse is refused here, before a row is seeded for it (copy-scope.ts).
-  await assertMayCopy(resumeFrom === parent.claudeSessionId ? parent : (await getSessionByClaudeId(resumeFrom)) ?? parent);
+  const resumeFrom = source.from;
+  const cut = cutFields(source.cut);
+  // A copy the session runner would refuse is refused here, before a row is seeded for it
+  // (copy-scope.ts): the session asked for, and the one whose conversation is copied.
+  await assertMayCopy(parent);
+  if (source.row && source.row.claudeSessionId !== parent.claudeSessionId) await assertMayCopy(source.row);
 
   const title = (opts?.title ?? `Side: ${parent.title ?? parentSid.slice(0, 8)}`).slice(0, 60);
   const sessionId = crypto.randomUUID();
@@ -219,6 +217,7 @@ export async function forkSideThreadSession(
     appliedAppendSystemPrompt: prefix.appendSystemPrompt ?? '',
     lane,
     forkedFromSessionId: resumeFrom,
+    ...cut,
     initialProcessStatus: 'idle',
     initialStatusReason: 'awaiting_spawn',
   });
@@ -251,6 +250,8 @@ export async function forkSideThreadSession(
     appendSystemPromptExact: prefix.appendSystemPrompt,
     lane,
     forkedFromSessionId: resumeFrom,
+    ...(cut.rewoundAtMessageUuid ? { resumeSessionAtMessageUuid: cut.rewoundAtMessageUuid } : {}),
+    ...(cut.rewoundAtRowId ? { rewoundAtRowId: cut.rewoundAtRowId } : {}),
   }, ['session-runner'], { source: 'side-thread-fork' });
 
   log.session.info('side thread: forked', {
