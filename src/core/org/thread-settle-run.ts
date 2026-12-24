@@ -11,7 +11,7 @@
  */
 import { tasksByIdOf } from '../task-tree-index.js';
 import { log } from '../../logging/index.js';
-import { beforeHisOpenWord, doneDayFile, OPEN_WORD_MS, settleFile, settleOn, settleSeenOwnOn, setSettle, type SettleOpts, type SettleTask, type ThreadExtras } from './thread-settle.js';
+import { beforeHisOpenWord, doneDayFile, OPEN_WORD_MS, settleFile, settleOn, setSettle, type SettleOpts, type SettleTask, type ThreadExtras } from './thread-settle.js';
 import { actMarked, type OrgThread, type ThreadsFile } from './threads-model.js';
 import type { Task } from '../types.js';
 import { keepsThreads } from './keeps-threads.js';
@@ -58,11 +58,7 @@ export async function settleNode(taskId: string, why: SettleWhy, except?: Readon
     // A sweep never reads a message of his that a running turn still has to answer (thread-settle.ts beforeHisOpenWord).
     if (why !== 'turn') upTo ??= beforeHisOpenWord(read, now ?? Date.now());
     let extras: ReadonlyMap<string, ThreadExtras> = new Map();
-    const { replyIsCardNow } = await import('./reply-is-card-switch.js');
-    const replyIsCard = replyIsCardNow();
-    // threads_settle_seen_own, read fresh: the rule reads it sync (thread-settle.ts settleSeenOwnNow).
-    await settleSeenOwnOn();
-    const opts = (): SettleOpts & { except?: ReadonlySet<string> } => ({ now: now ?? Date.now(), tasks: known.byId, extras, replyIsCard, ...(except ? { except } : {}), ...(upTo ? { upTo } : {}) });
+    const opts = (): SettleOpts & { except?: ReadonlySet<string> } => ({ now: now ?? Date.now(), tasks: known.byId, extras, ...(except ? { except } : {}), ...(upTo ? { upTo } : {}) });
     if (!settleFile(read, opts()).closed.length) return [];
     extras = await extrasOf(taskId);
     if (!settleFile(read, opts()).closed.length) return [];
@@ -86,10 +82,10 @@ const lastEnd = new Map<string, string>();
 
 /**
  * The threads holding a message of his newer than `since`: they took a message or a join this turn.
- * With threads_settle_seen_own, his act on a card (a thanks: its mark, threads-model.ts actMarked) the node
+ * His act on a card (a thanks: its mark, threads-model.ts actMarked) the node
  * already replied to asks nothing a reply could still join: that card settles at this turn's end (QA r31).
  * One with no reply yet (queued behind this turn) is held, here and by the rule (thread-settle.ts waitsOnHim;
- * review r31 r1, M2). Pure but for the switch.
+ * review r31 r1, M2). Pure.
  */
 export function touchedSince(file: ThreadsFile, since: string): Set<string> {
   return new Set(file.threads.filter((t) => t.messages.some((m) => m.at > since && !(actMarked(m) && !!m.answer))).map((t) => t.id));
@@ -138,7 +134,7 @@ export async function settleAtTurnEnd(task: Pick<Task, 'id' | 'org_role'> & { th
 
 /**
  * Threads `ids` of node `taskId`, whose act of his just got the node's reply (reply-part-answers.ts
- * filePartAnswers, act-reply-read.ts readActReplies; threads_settle_seen_own), settle now as at their turn's end, his words read up to
+ * filePartAnswers, act-reply-read.ts readActReplies), settle now as at their turn's end, his words read up to
  * `upTo`; every other thread waits for its own pass. It reads neither keepsThreads nor `kept` from
  * setThreadAnswers: both are safe to skip, the rule reads the stored file. Never throws.
  */
@@ -201,7 +197,6 @@ export function actsWaitedOut(file: ThreadsFile, now: number): string[] {
  */
 export async function settleActsWaitedOut(taskId: string, file: ThreadsFile, now: number): Promise<string[]> {
   try {
-    await settleSeenOwnOn();
     const ids = actsWaitedOut(file, now);
     return ids.length ? await settleActsReplied(taskId, ids, new Date(now).toISOString(), now, 'act_waited') : [];
   } catch (err) {

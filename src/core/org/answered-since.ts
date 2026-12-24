@@ -25,8 +25,7 @@
  */
 import { asksAnswer, heldOpen, recordedAsks, waitsForAnswer, type HoldThread } from './thread-answer-facts.js';
 import { reachedAt } from './thread-reply-standing.js';
-import { carriedNote, descriptionOf, HOST_MS, type Described } from './thread-reply-view.js';
-import { onlyHoldsWork } from './thread-summary-content.js';
+import { HOST_MS, type Described } from './thread-reply-view.js';
 
 /** The states that are the node's own word that the result is in (working, pending, needs and new are not). */
 export const ANSWERED_SINCE_STATES: ReadonlySet<string> = new Set(['answered']);
@@ -50,12 +49,6 @@ export interface AnsweredSinceThread extends Described {
   messages: ReadonlyArray<SinceMessage & { at: string; arrivedAt?: string; via?: string; text?: string }>;
 }
 
-/** The summary's own words: the part kept whole beside it, else `reply` less the earlier note a write carried in. */
-export function summaryWords(t: AnsweredSinceThread): string {
-  const whole = descriptionOf(t);
-  return whole !== t.reply ? whole ?? '' : carriedNote(t).head;
-}
-
 /** An answer's time (filed, or written) lies within HOST_MS of `at`: the record's "written with the summary" (summaryHost). */
 const writtenNear = (a: SinceAnswer, at: string): boolean =>
   [a.at, a.filedAt].some((w) => !!w && Math.abs(Date.parse(w) - Date.parse(at)) <= HOST_MS);
@@ -66,16 +59,14 @@ const writtenNear = (a: SinceAnswer, at: string): boolean =>
  *  - one he wrote is no answer;
  *  - a status line's routine summary is no result of the node's (a line wrote it, `lineReplyAt`
  *    equal to `replyAt`, and it is not the reply's own part, `replyIs`), as ownResult reads it
- *    (thread-words-over.ts; review 2026-12-12, F4);
- *  - words that only hold the work (onlyHoldsWork, the content test the part writer uses,
- *    reply-part-answers.ts) say the result is not in (review 2026-12-12, F1).
+ *    (thread-words-over.ts; review 2026-12-12, F4).
+ * Whether the result is in is the state its writer gave (ANSWERED_SINCE_STATES), never its words.
  * Which of his messages it answers is summaryScope's.
  */
 function nodeSummaryAt(t: AnsweredSinceThread): string {
   if (!t.reply?.trim() || !t.replyAt || t.reply_by === 'human') return '';
   const s = t.replyAt;
   if (t.lineReplyAt !== undefined && t.lineReplyAt === s && t.replyIs !== 'reply') return '';
-  if (onlyHoldsWork(summaryWords(t))) return '';
   return s;
 }
 

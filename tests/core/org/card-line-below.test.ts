@@ -182,22 +182,21 @@ describe('a line for a thread another node holds', () => {
     expect((await threadOf(CHILD, id)).state).toBe('needs')
   })
 
-  it('a line moves a card waiting on his decision and an answered card as it says (2026-12-21); a closed card is not written, a TL;DR that says the title is left off', async () => {
-    // The TL;DR check (thread-tldr-check.ts).
+  it('a line moves a card waiting on his decision and an answered card as it says (2026-12-21); a closed card is not written', async () => {
     const asked = await childThread({ state: 'needs', ask: 'Which pump should be ordered?', reply: 'Two pumps fit; pick one.', options: [{ label: 'Order the quiet pump' }, { label: 'Order the cheap pump' }], user_kind: 'user_own', user_kind_why: 'He asked to pick the pump himself.' })
     const done = await childThread({ state: 'answered', reply: 'The pump runs again.' })
     const told: Array<{ key: string }> = []
     await linesForBelow({ id: LEAD }, 'sid-lead', [
       { thread: asked, state: 'answered', summary: 'Both pumps fit; he picked the quiet one.' } as CardTag,
-      { thread: done, state: 'working', summary: 'Checking the flow too.', latest: 'Pond pump check' } as CardTag,
+      { thread: done, state: 'working', summary: 'Checking the flow too.', latest: 'Pond pump: checking the flow' } as CardTag,
     ], (...rs) => told.push(...(rs as Array<{ key: string }>)))
     const file = (await readThreads(CHILD)).threads
     expect(file.find((x) => x.id === asked)!.state).toBe('answered')
     const moved = file.find((x) => x.id === done)!
     expect(moved.state).toBe('working')
-    expect(moved.latest).toBe('Pond pump: filter clogged, cleaning it.')
-    expect(told.map((r) => r.key)).toEqual([`tldr:${done}`])
-    expect(belowRefusal({ ...moved, closed: { how: 'acked', at: at(5), by: 'human' } }, { thread: done, state: 'answered' } as CardTag)?.kind).toBe('closed')
+    expect(moved.latest).toBe('Pond pump: checking the flow')
+    expect(told).toEqual([])
+    expect(belowRefusal({ ...moved, closed: { how: 'acked', at: at(5), by: 'human' } }, { thread: done, state: 'answered' } as CardTag)).toBeTruthy()
   })
 
   it('an outrun end writes nothing there and says so; a moved copy in the writer\'s file names the node it moved to', async () => {

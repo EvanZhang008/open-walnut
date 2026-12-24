@@ -17,8 +17,8 @@
  * - "His newest message" is the newest one of his the reply saw (reply-card.ts sawMessage): one he sent
  *   while the turn ran, or still queued, is never spoken for by a line that did not read it.
  * - A number that is no message of his on this thread refuses that attribute whole, in the words a
- *   refused continues gets (thread-requests-said.ts notHere), told once at the turn's end; the Stop
- *   check asks the same rule before (requestWordsRefusedNow). The line itself is written all the same.
+ *   refused continues gets (thread-requests-said.ts notHere), told once at the turn's end.
+ *   The line itself is written all the same.
  */
 import type { CardTag } from '../../lib/card-tag.js';
 import { headsOf } from './same-question.js';
@@ -26,12 +26,12 @@ import { requestResponseNow } from './request-response-switch.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { isPointerThread, requestKey, splitRequestKey } from './thread-requests.js';
 import { keyOf, notHere, requestHomes, type RequestHomes, type SaidRefusal } from './thread-requests-said.js';
-import { movedAway, threadIdNow, type OrgThread, type ThreadMessage } from './threads-model.js';
+import { threadIdNow, type OrgThread, type ThreadMessage } from './threads-model.js';
 
 /** What a line says of his newest message there. */
 export type RequestWords = Pick<CardTag, 'same' | 'follows' | 'asks'>;
 type Attr = 'same' | 'follows';
-type Why = Pick<SaidRefusal, 'code' | 'why'>;
+type Why = Pick<SaidRefusal, 'code'> & { why: string };
 type Saw = (t: OrgThread, m: ThreadMessage) => boolean;
 type Homes = () => RequestHomes;
 
@@ -147,15 +147,9 @@ function ungrouped(e: Edit, his: readonly Msg[], thread: string): OrgThread | Wh
 
 const refusalOf = (thread: string, said: RequestWords, { what, code, why }: Why & { what: Attr }): SaidRefusal => {
   const attr = `${what}="${said[what]!.map((n) => `#${n}`).join(' ')}"`;
-  return { thread, what, code, attr, why, text: `${thread}: its line's ${attr} was not applied (${why}), so his messages there stand as they were.` };
+  return { thread, what, code, text: `${thread}: its line's ${attr} was not applied (${why}), so his messages there stand as they were.` };
 };
 const isWhy = (x: OrgThread | Why): x is Why => 'why' in x && 'code' in x;
-
-/** What the turn end's write would refuse of line `c`'s words on his message, on the threads as they stand: the Stop check's dry run. Pure. */
-export function requestWordsRefusedNow(threads: readonly OrgThread[], c: Pick<CardTag, 'thread'> & RequestWords): SaidRefusal[] {
-  const t = (c.same || c.follows) && threads.find((x) => x.id === c.thread && !isPointerThread(x) && !movedAway(x));
-  return t ? withRequestWords(t, c, () => true, () => requestHomes(threads)).refused.map((r) => refusalOf(t.id, c, r)) : [];
-}
 
 /** Write what the turn's lines say of his messages, each line once (the last line naming a thread wins); answers what was refused. `closing`: the threads this turn's lines closed. */
 export async function writeRequestWords(taskId: string, cards: readonly CardTag[], saw: Saw, closing: ReadonlySet<string> = new Set()): Promise<SaidRefusal[]> {

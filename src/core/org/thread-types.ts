@@ -450,9 +450,6 @@ export interface ThreadRecheck {
   why: 'reply' | 'needs';
   /** Recorded before the send and not confirmed after it: not delivered (yet). */
   pending?: boolean;
-  /** Reply reminders before this one in a row, with no new message from him between them: each
-   *  repeat waits twice as long as the one before (thread-recheck.ts repeatGapMs). Absent = 0. */
-  repeats?: number;
 }
 
 /** The batch of unread replies a thread's node was last asked about (thread-unseen-ask.ts): `batch` names its newest reply, `at` when the note went. */

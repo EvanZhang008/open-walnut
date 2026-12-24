@@ -67,7 +67,7 @@ const FILE_ANSWER: Record<string, string> = {
  */
 const MESSAGE_ANSWERS: Record<string, string> = {
   'src/core/org/thread-answer-write.ts fileAnswer': 'the one rule',
-  'src/core/org/act-reply-read.ts readActReplies': 'threads_settle_seen_own: marks the whole reply under his act nothing new for him (forAct) after the Done check read it as no result, only while the card still holds that very answer: the same answer, its words and source kept',
+  'src/core/org/act-reply-read.ts readActReplies': 'marks the whole reply under his act nothing new for him (forAct) after the Done check read it as no result, only while the card still holds that very answer: the same answer, its words and source kept',
   'src/core/org/thread-answer-refs.ts storedMessages': 'the database\'s reference to an earlier copy, read back whole',
   'src/core/org/thread-handed-settle.ts withSettles': 'a hand-off row gains the requests found for it and their settle time: its words and marks are kept as they are',
   'src/core/org/thread-answer-off.ts carryAnswer': 'one message from two copies of a thread: the answer either copy holds, never a new one',

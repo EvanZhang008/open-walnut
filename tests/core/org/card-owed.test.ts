@@ -34,7 +34,7 @@ let stopped = false
 vi.mock('../../../src/lib/leader-clocks.js', () => ({ homeWritesStopped: () => stopped }))
 
 import { normalizeAskRead, OWED_TRIES_IN_A_ROW } from '../../../src/core/org/ask-read-mark.js'
-import { cardNotWholeRefusal, clearWholeVerdicts, LET_THROUGH_AFTER, notWholeRefusal, wholeSig, WHOLE_CAP_MS, type CardFace } from '../../../src/core/org/card-whole.js'
+import { clearWholeVerdicts, gapLine, readCardAtDoor, wholeSig, WHOLE_CAP_MS, type CardFace } from '../../../src/core/org/card-whole.js'
 import { afterDoorWrite, OWED_CALLS_PER_HOUR, OWED_PER_PASS, OWED_SOON_MS, owedNote, owedReadsSettled, owedSoonWaiting, readOwed, resetOwedReads, runOwedReads } from '../../../src/core/org/card-owed.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
 import { setExperimentConfigReader } from '../../../src/core/experimental-cache.js'
@@ -67,12 +67,12 @@ describe('what a door\'s read leaves with the card', () => {
   it('no answer in time, or one it cannot read: owed a read, no mark, one row with the door, its time and why', async () => {
     const info = vi.spyOn(log.task, 'info')
     answer = async () => { throw new Error('the read timed out') }
-    expect(await cardNotWholeRefusal(face(), 'report', 'task-a', 'task-a')).toEqual({ refusal: null, owed: 'timeout' })
+    expect(await readCardAtDoor(face(), 'report', 'task-a', 'task-a')).toEqual({ refusal: null, owed: 'timeout' })
     expect(info.mock.calls.find((c) => c[0] === 'card whole: let through with no verdict')?.[1]).toMatchObject({ door: 'report', ref: 'task-a', why: 'timeout' })
     answer = async () => 'I am not sure.'
-    expect(await cardNotWholeRefusal(face(`${POINTING} Two.`), 'report', 'task-a', 'task-a')).toEqual({ refusal: null, owed: 'unreadable' })
+    expect(await readCardAtDoor(face(`${POINTING} Two.`), 'report', 'task-a', 'task-a')).toEqual({ refusal: null, owed: 'unreadable' })
     answer = async () => { throw new Error('connection reset') }
-    expect(await cardNotWholeRefusal(face(`${POINTING} Three.`), 'letter', 'task-a', 'task-a')).toEqual({ refusal: null, owed: 'failed' })
+    expect(await readCardAtDoor(face(`${POINTING} Three.`), 'letter', 'task-a', 'task-a')).toEqual({ refusal: null, owed: 'failed' })
     // No card text in the row.
     expect(JSON.stringify(info.mock.calls.filter((c) => c[0] === 'card whole: let through with no verdict'))).not.toContain('spring planting')
   })
@@ -91,39 +91,32 @@ describe('what a door\'s read leaves with the card', () => {
     } finally { setAuditReadOverride('confirm', null) }
   })
 
-  it('whole: a mark for its words; refused: no mark; let through after its refusals in a row: a mark that it stands', async () => {
+  it('whole: a mark for its words; missing: told on the write, a mark that says so; written again: a mark that it stands', async () => {
     answer = async () => 'WHOLE'
-    const w = await cardNotWholeRefusal(face('Pick one: tulips or roses?'), 'thread', 'task-a', 'th-1')
-    expect(w.refusal).toBeNull()
-    expect(w.mark).toMatchObject({ verdict: 'whole', sig: wholeSig(face('Pick one: tulips or roses?')) })
+    const w = await readCardAtDoor(face('Pick one: tulips or roses?'), 'thread', 'task-a', 'th-1')
+    expect(w).toMatchObject({ refusal: null, mark: { verdict: 'whole', sig: wholeSig(face('Pick one: tulips or roses?')) } })
+    expect(w.gap).toBeUndefined()
     expect(w.owed).toBeUndefined()
     answer = async () => 'MISSING: the three questions'
-    for (let i = 0; i < LET_THROUGH_AFTER; i++) {
-      const r = await cardNotWholeRefusal(face(), 'thread', 'task-a', 'th-2')
-      expect(r.refusal).toBe(notWholeRefusal('thread', 'the three questions', i + 1))
-      expect(r.mark).toBeUndefined()
-    }
-    const insisted = await cardNotWholeRefusal(face(), 'thread', 'task-a', 'th-2')
-    expect(insisted).toMatchObject({ refusal: null, mark: { verdict: 'through', sig: wholeSig(face()) } })
-    expect(insisted.owed).toBeUndefined()
+    const m = await readCardAtDoor(face(), 'thread', 'task-a', 'th-2')
+    expect(m).toMatchObject({ refusal: null, gap: gapLine('thread', 'the three questions'), mark: { verdict: 'missing', missing: 'the three questions', told: true, sig: wholeSig(face()) } })
+    const again = await readCardAtDoor(face(), 'thread', 'task-a', 'th-2')
+    expect(again).toMatchObject({ refusal: null, mark: { verdict: 'through', sig: wholeSig(face()) } })
+    expect(again.gap).toBeUndefined()
+    expect(again.owed).toBeUndefined()
   })
 
   it('no model may be called here (no seam: a test run, background AI off): a mark that it went unread, never owed', async () => {
     setAuditReadOverride('whole', null)
-    const r = await cardNotWholeRefusal(face(), 'choice', 'task-a', 'choice:task-a/c1')
+    const r = await readCardAtDoor(face(), 'choice', 'task-a', 'choice:task-a/c1')
     expect(r).toMatchObject({ refusal: null, mark: { verdict: 'unread' } })
     expect(r.owed).toBeUndefined()
   })
 
   it('the experiment off: nothing read, no mark, nothing owed', async () => {
     switchOn = false
-    expect(await cardNotWholeRefusal(face(), 'report', 'task-a', 'task-a')).toEqual({ refusal: null })
+    expect(await readCardAtDoor(face(), 'report', 'task-a', 'task-a')).toEqual({ refusal: null })
     expect(calls).toBe(0)
-  })
-
-  it('a refusal reads byte for byte as before', () => {
-    expect(notWholeRefusal('report', 'the three questions', 1)).toBe('Not put on the user: the card refers to the three questions, which is not written on it. He sees only this card (its task\'s title, the ask, ask_more and the buttons); the opener, your chat and other cards are not on it. Write that content into ask_more, each item on its own line, and send it again. A file or page named by its absolute path or link is on the card. If everything it names is on it, hand it in again as it is. This is refusal 1 of 2 for this card: after refusal 2 its next hand-in goes as written, reworded or not.')
-    expect(notWholeRefusal('letter', 'the draft.', 2, true)).toBe('Not sent to the user: read alone, the card leaves unsaid: the draft. He sees only this card (its subject, body and buttons); the opener, your chat and other cards are not on it. Write that content into the letter\'s body, each item on its own line, and send it again. A long document or evidence named by its absolute path or link is on the card; a short text he is asked to send, approve, post or sign is on it only when its words are written out in full. On this card, the letter\'s body holds at most 16,000 characters. A text longer than 2,000 characters that does not fit on the card is on it by its absolute path or link when the card says it is too long to show there and how many characters it has. This is refusal 2 of 2 for this card: its next hand-in goes as written, reworded or not.')
   })
 })
 
@@ -147,9 +140,9 @@ describe('the owed read', () => {
     // After the turn that runs: never read inside the reply the writer is giving him.
     expect(sends[0]).toMatchObject({ sid: 's-task-a', source: 'card-check', afterTurn: true })
     expect(sends[0]!.text).toContain('from="Walnut: card check"')
-    expect(sends[0]!.text).toContain(owedNote('report', stored.a!, 'the three questions', false))
-    expect(owedNote('report', stored.a!, 'the three questions', false)).toContain('the card refers to the three questions, which is not written on it. He sees only this card (its task\'s title, the ask, ask_more and the buttons)')
-    expect(owedNote('report', stored.a!, 'the three questions', false)).toContain('Rewrite this same ask with task_report_set on task task-a.')
+    expect(sends[0]!.text).toContain(owedNote('report', stored.a!, 'the three questions'))
+    expect(owedNote('report', stored.a!, 'the three questions')).toContain('read alone it leaves unsaid: the three questions.')
+    expect(owedNote('report', stored.a!, 'the three questions')).toContain('Rewrite this same ask with task_report_set on task task-a.')
     expect(keeps).toEqual([{ ref: 'a', mark: expect.objectContaining({ sig: stored.a!.sig, verdict: 'missing', missing: 'the three questions', told: true }) }])
     expect(await readOwed('report', 'a')).toBe('kept')
     expect(calls).toBe(1)
@@ -183,7 +176,7 @@ describe('the owed read', () => {
     expect(stored.a!.mark).toMatchObject({ told: true })
   })
 
-  it('a card with a mark for its words now (whole, insisted, unread) costs no call; one no longer standing is gone', async () => {
+  it('a card with a mark for its words now (whole, told, unread) costs no call; one no longer standing is gone', async () => {
     for (const verdict of ['whole', 'through', 'unread'] as const) {
       stored[verdict] = card(verdict, { mark: { sig: wholeSig(face()), at: new Date().toISOString(), verdict } })
       expect(await readOwed('choice', verdict)).toBe('kept')
@@ -264,15 +257,15 @@ const HOUR = 3_600_000
 const passOf = (now: number) => runOwedReads(now, { tasks: Object.values(tasks) as never })
 
 describe('review round 1 (2026-12-04): each case failed before its fix', () => {
-  it('R1: a door read never waits on a background read of the same words; it makes its own capped read and counts its refusal', async () => {
+  it('R1: a door read never waits on a background read of the same words; it makes its own capped read and tells its gap', async () => {
     let release: ((s: string) => void) | undefined
     setAuditReadOverride('whole', () => { calls++; return calls === 1 ? new Promise<string>((r) => { release = r }) : Promise.resolve('MISSING: the three questions') })
     stored.a = card('a')
     const owed = readOwed('report', 'a')
     await vi.waitFor(() => expect(release).toBeDefined())
-    const door = await Promise.race([cardNotWholeRefusal(face(), 'report', 'task-a', 'task-a'), new Promise<'waited'>((r) => { setTimeout(() => r('waited'), WHOLE_CAP_MS / 4) })])
+    const door = await Promise.race([readCardAtDoor(face(), 'report', 'task-a', 'task-a'), new Promise<'waited'>((r) => { setTimeout(() => r('waited'), WHOLE_CAP_MS / 4) })])
     expect(door).not.toBe('waited')
-    expect(door).toMatchObject({ refusal: notWholeRefusal('report', 'the three questions', 1) })
+    expect(door).toMatchObject({ refusal: null, gap: gapLine('report', 'the three questions') })
     expect(calls).toBe(2)
     release!('WHOLE')
     expect(await owed).toBe('whole')

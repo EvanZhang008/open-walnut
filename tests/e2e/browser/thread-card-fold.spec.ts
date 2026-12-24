@@ -40,7 +40,7 @@ const OPTIONS = [
   { label: '8 Plan card', detail: 'A card above the box with the plan' },
   { label: '4 Keep it as it is', detail: 'Nothing changes' },
 ]
-const WHY = { user_kind: 'user_own', user_kind_why: 'It is his own product choice.' }
+const WHY = { user_kind: 'user_info', user_kind_why: 'It is his own product choice.' }
 const rowKey = (project: string) => `project:${project.trim().toLowerCase()}`
 
 test.describe.configure({ mode: 'serial' })

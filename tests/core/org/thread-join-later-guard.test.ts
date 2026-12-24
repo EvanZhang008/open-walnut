@@ -39,7 +39,7 @@ type Way = 'write' | 'trial' | 'walnut' | 'deferred' | 'proposed'
 /** The behaviour test that proves each class. */
 const PROOF: Record<Way, [file: string, name: string]> = {
   write: [STORE, 'refused and kept, then made by the write of his answer, with one merged change'],
-  trial: [STORE, 'a refusal met outside a write (the Stop check\'s trial on a copy) is kept too; switch off, it is not'],
+  trial: [STORE, 'a trial on a copy, refused, keeps nothing on the stored thread'],
   walnut: [UNIT, 'Walnut\'s own merge (by agent) leaves no mark and keeps today\'s words; his own is never refused'],
   deferred: [UNIT, 'the kept card reads exactly as the reply\'s own join made on the same threads'],
   proposed: [UNIT, 'the status answer\'s merge line of his thread into his waiting decision is neither made nor kept for later'],
@@ -55,9 +55,7 @@ const MERGE_THREADS: Record<string, Array<[Way, string]>> = {
     ['write', 'splitMessageInto: uncaught in the split write; its moving thread exists only there, so nothing is kept and today\'s words stand'],
   ],
   'src/core/org/thread-join-check.ts': [['write', 'splitWhereItIs: uncaught in the split write, kept on the thread holding his message']],
-  'src/core/org/card-line-below.ts': [['trial', 'belowAtStop: the Stop check\'s trial on a copy of the holder\'s file, caught; only its words reach the refusal']],
   'src/core/org/thread-join-due.ts': [['deferred', 'the deferred join itself, by the merge\'s own rules']],
-  'src/core/org/reply-card-stop.ts': [['trial', 'the Stop check\'s trial on a copy: kept with rememberRefusedJoin']],
   'src/core/org/thread-tree-merge.ts': [['trial', 'a trial on a copy of another task\'s Threads: the target is on another node, so nothing is kept and today\'s words stand']],
   'src/core/org/thread-audit-merge.ts': [['trial', 'losesNothing: a dry run on a two-card copy, merges nothing']],
   'src/core/org/organize/merge.action.ts': [['trial', 'applyMerge: a dry run inside the store\'s merge write, read by the three rules (guardWrite) and dropped; a pair that waits on his decision was refused before it (mergeRefusal), so no join is kept']],

@@ -16,7 +16,7 @@ import { LiveStore } from '../../web/src/components/org/card-stream'
 import { neverReadBlocks } from '../../web/src/stream/render-filter'
 import { heldReplies } from '../../web/src/stream/sent-back'
 import type { StreamingBlock } from '../../web/src/stream/stream-reducer'
-import { CHECK_WAIT_MS, STOP_WRITE_WAIT_MS } from '../../src/core/org/reply-card-wait'
+import { CHECK_WAIT_MS, WHOLE_CAP_MS } from '../../src/core/org/reply-card-wait'
 import { cardOpenLine, cardTagLine } from '../../src/lib/card-tag'
 
 const A = 'th-aaaaaaaaaaaa'
@@ -47,14 +47,12 @@ describe('the words of each thread so far', () => {
     expect(liveCardsOf([before, 'Forty centimetres.'], false).get(A)).toEqual({ thread: A, words: 'Let me measure.\n\nForty centimetres.', writing: true })
   })
 
-  it('ends: only an answered or done line over words that read on their own, the turn\'s end rule for a full answer (review r1, M3)', () => {
+  it('ends: only an answered or done line over words of its own, the turn\'s end rule for a full answer (review r1, M3)', () => {
     const words = (state?: string) => [cardOpenLine(A), 'Forty centimetres, edged with oak.', state ? cardTagLine(A, state as never) : ''].join('\n')
     expect(liveCardsOf([words('answered')], false).get(A)?.ends).toBe(true)
     expect(liveCardsOf([words('done')], false).get(A)?.ends).toBe(true)
     // A working or waiting line, or no line yet: today's set, whatever the words.
     for (const s of ['working', 'waiting', undefined]) expect(liveCardsOf([words(s)], false).get(A)?.ends, String(s)).toBeUndefined()
-    // Words that only hold the work: never a full answer, whatever the line.
-    expect(liveCardsOf([[cardOpenLine(A), 'On it, back shortly.', cardTagLine(A)].join('\n')], false).get(A)?.ends).toBeUndefined()
     // The thread's newest line decides, as the turn's end keeps the newest message's line for a thread two messages speak
     // for (reply-card.ts) and files that one (review r2, M-a): working then answered ends it, answered then working does not.
     expect(liveCardsOf([words('working'), cardTagLine(A)], true).get(A)?.ends).toBe(true)
@@ -148,10 +146,10 @@ describe('the words wait for the server\'s write by the server\'s own bound (rev
   const written = thread(A, { messages: [{ id: `tm-${A}`, at: at(1), text: 'How deep?', via: 'chat', answer: { text: 'Forty cm', at: at(6), part: true } }] })
 
   it('the bound is the server\'s worst case, read from its constants', () => {
-    expect(END_WAIT_MS).toBeGreaterThan(CHECK_WAIT_MS + STOP_WRITE_WAIT_MS)
+    expect(END_WAIT_MS).toBeGreaterThan(CHECK_WAIT_MS + WHOLE_CAP_MS)
   })
 
-  for (const ms of [CHECK_WAIT_MS, 5_000, STOP_WRITE_WAIT_MS]) {
+  for (const ms of [CHECK_WAIT_MS, 5_000, WHOLE_CAP_MS]) {
     it(`a write ${ms} ms after the turn ended: the words stay until it, and the stored card is the same render`, () => {
       // Before the write: the end line came and nothing changed, so the words stay (the bound,
       // above, is past every one of these writes).

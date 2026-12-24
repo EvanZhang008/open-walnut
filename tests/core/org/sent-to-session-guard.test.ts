@@ -19,7 +19,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { deliverySid, sentToSession, type OrgThread, type ThreadDelivery, type ThreadMessage, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { owedMessage } from '../../../src/core/org/reply-card-stop.js'
-import { reactedOnCard, setSettleSeenOwn } from '../../../src/core/org/thread-settle.js'
+import { reactedOnCard } from '../../../src/core/org/thread-settle.js'
 import { actRepliesToRead } from '../../../src/core/org/act-reply-read.js'
 import { pendingBySession } from '../../../src/core/org/thread-answers.js'
 import { exchangesOf } from '../../../src/core/org/thread-view.js'
@@ -106,7 +106,6 @@ describe('his message filed before its send carries the session it went to', () 
  * as before (no session).
  */
 describe('a relayed message, once delivered, reads as one typed in the session it went to', () => {
-  afterEach(() => setSettleSeenOwn(false))
   const S = 's-sent'
   const at = (min: number) => new Date(Date.UTC(2026, 11, 13, 9, min)).toISOString()
   const NOW = Date.parse(at(30))
@@ -136,7 +135,6 @@ describe('a relayed message, once delivered, reads as one typed in the session i
   })
 
   it('his act on an answered card, answered in that session with nothing new, settles it (thread-settle.ts actAnswered, r31)', () => {
-    setSettleSeenOwn(true)
     const card = (mk: typeof typed, sid = S) => thread([
       typed('tm-1', 5, { answer: { text: 'Two metres tall.', at: at(6), sid: S } as ThreadMessage['answer'] }),
       mk('tm-2', 10, { act: true, answer: { text: 'You are welcome.', at: at(11), sid, forAct: true } as ThreadMessage['answer'] }),
@@ -149,7 +147,6 @@ describe('a relayed message, once delivered, reads as one typed in the session i
   })
 
   it('a whole reply to his act in that session is read by the Done check (act-reply-read.ts actWholeReply, r31)', () => {
-    setSettleSeenOwn(true)
     const card = (mk: typeof typed, sid = S) => file(thread([
       typed('tm-1', 5, { answer: { text: 'Two metres tall.', at: at(6), sid: S } as ThreadMessage['answer'] }),
       mk('tm-2', 10, { act: true, answer: { text: 'You are welcome.', at: at(11), sid } as ThreadMessage['answer'] }),

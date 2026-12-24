@@ -2,7 +2,7 @@
  * What the web build reaches in the server's source never loads a WASM package. The browser build
  * follows every import of web/src into src/, dynamic `import()` included (Rollup bundles a lazy chunk
  * too), and Vite cannot load a WASM module there: 2026-12-13 a pure rule the web reads
- * (src/core/org/close-only-ask.ts, through threads-model.ts and user-kind.ts) gained a lazy import of
+ * (through threads-model.ts and user-kind.ts) gained a lazy import of
  * the task store, which reaches the token counter (@anthropic-ai/tokenizer -> tiktoken's .wasm), and
  * every production deploy failed at `web:build` for hours.
  *
@@ -109,9 +109,5 @@ describe('the web build reaches no WASM package through the server source', () =
       }
     }
     expect(wasm).toEqual([]);
-    // A server-side switch read in the browser reads the server's default, never the user's setting: the web is
-    // handed the value instead (review r33 r2: settle-seen-switch.ts must stay out of the web build).
-    const serverOnly = ['src/core/org/settle-seen-switch.ts'].filter((f) => via.has(path.join(root, f)));
-    expect(serverOnly, 'a server switch module reached from web/src').toEqual([]);
   });
 });

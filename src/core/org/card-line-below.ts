@@ -11,7 +11,7 @@
  * answer on the thread it went into and a decision it carried written there. His message stays in
  * this task's chat; the holder hears what changed (thread-holder-told.ts). What stays refused is what
  * the holder's own line meets: a closed thread (one Walnut settled within the day opens again for a
- * line with news, as for the holder), a TL;DR that is no TL;DR, the store's own refusals. An id no
+ * line with news, as for the holder), the store's own refusals. An id no
  * node holds is left for the own-thread write, which refuses it (reply-card-decision.ts
  * notOpenReason). The names say "below" for where this began (threads_explicit_open: a lead's line on
  * its task below).
@@ -24,7 +24,6 @@ import { type SaidRefusal } from './thread-requests-said.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import { movedAway, threadIdNow, type OrgThread, type ThreadPatch, type ThreadsFile } from './threads-model.js';
-import { tldrRefusal } from './thread-tldr-check.js';
 import { closedWhy, closeReply, closesNow, needsPatch, notOpenReason } from './reply-card-decision.js';
 import { mergeLineRefused, mergeLineRefusal } from './thread-agent-files-switch.js';
 import { closedByHim, opensForLine } from './thread-closed-by.js';
@@ -42,8 +41,6 @@ const noNews = (c: CardTag): boolean => !c.merge && !c.words && !c.update && (c.
 const wordsOf = (c: CardTag): string => replyPartText(c.part) || c.summary?.trim() || '';
 /** The line's TL;DR; a progress line that gives only a summary says it there. */
 const tldrOf = (c: CardTag): string | undefined => c.latest ?? (noNews(c) ? c.summary?.trim() || undefined : undefined);
-/** The line with no TL;DR to write. */
-const withoutTldr = (c: CardTag): CardTag => { const { latest: _l, summary, ...rest } = c; return { ...rest, ...(summary && !noNews(c) ? { summary } : {}) } as CardTag; };
 
 /**
  * What the store is told of the reply a line writes there: the line's own word (reply-said.ts), under the id the
@@ -70,21 +67,17 @@ export async function holderOf(taskId: string, id: string): Promise<{ node: stri
   return (await (await import('./thread-elsewhere.js')).holdersOf(taskId, [id])).get(id) ?? null;
 }
 
-export type BelowRefusal = { kind: 'closed'; why: string; standing: boolean } | { kind: 'tldr'; why: string };
+export interface BelowRefusal { why: string; standing: boolean }
 
 /**
  * Why a line for `t`, a thread another node holds, is not written there, or null, in the order the
  * holder's own line meets them (reply-card.ts cardLines, the Stop check): a closed thread takes no line
  * (`standing`: he closed it himself, told once), unless Walnut settled it within the day; a close on
- * his own words, a decision line and a merge are the store's to judge, as for the holder; a TL;DR is
- * checked as every door's (thread-tldr-check.ts). Pure but for the TL;DR check's switch.
+ * his own words, a decision line and a merge are the store's to judge, as for the holder. Pure.
  */
 export function belowRefusal(t: OrgThread, c: CardTag, now: number = Date.now()): BelowRefusal | null {
-  if (t.closed && !opensForLine(t, now)) return { kind: 'closed', why: closedWhy(t), standing: closedByHim(t) };
-  if (closesNow(c)) return null;
-  const latest = c.merge ? undefined : tldrOf(c);
-  const tldr = latest ? tldrRefusal(t, latest) : null;
-  return tldr ? { kind: 'tldr', why: tldr } : null;
+  if (t.closed && !opensForLine(t, now)) return { why: closedWhy(t), standing: closedByHim(t) };
+  return null;
 }
 
 /**
@@ -143,9 +136,7 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
     const { node, thread: t } = hit;
     if (opts.outrun) { refuse(refusal.gone(c, `${c.thread} is on the Threads of ${node}, and this turn's end was read after a newer one: its line was not written there; give it again in your next reply if it still stands`, false)); continue; }
     const no = belowRefusal(t, c, now);
-    if (no?.kind === 'closed') { refuse(refusal.gone(c, no.why, true, no.standing)); continue; }
-    if (no) refuse({ kind: 'unread', key: `tldr:${c.thread}`, reason: no.why, thread: c.thread } as LineRefusal);
-    const line = no?.kind === 'tldr' ? withoutTldr(c) : c;
+    if (no) { refuse(refusal.gone(c, no.why, true, no.standing)); continue; }
     // Each write is this task's, as its thread_update on that thread would be, and its turn wrote it.
     try {
       const hisWords = c.words ? await elsewhere.hisWordsOn(task.id, c.words) : undefined;
@@ -164,13 +155,13 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
         }
         carried(c);
       } else if (closesNow(c)) {
-        const said = saidThere(line, t.id, true);
+        const said = saidThere(c, t.id, true);
         const after = await writtenByTurn(mark, () => store.patchThread(node, t.id, { close: 'acked', user_words: c.words, ...closeReply(c) }, by, source, { ...(hisWords ? { hisWords } : {}), ...(said ? { said, saidOut } : {}) }));
         await tellHolder(node, task.id, t, after);
       } else {
-        const patch = belowPatchOn(t, line, now);
+        const patch = belowPatchOn(t, c, now);
         if (!patch || !Object.keys(patch).length) continue;
-        const said = saidThere(line, t.id, !!patch.reply);
+        const said = saidThere(c, t.id, !!patch.reply);
         const after = await writtenByTurn(mark, () => store.patchThread(node, t.id, patch, by, source, { author: true, ...(said ? { said, saidOut } : {}) }));
         await tellHolder(node, task.id, t, after);
       }
@@ -183,55 +174,4 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
   }
   const rest = taken.size ? cards.filter((c) => !taken.has(c)) : cards;
   return after.length ? [...rest, ...(await linesForBelow(task, sessionId, after, refuse, opts))] : rest;
-}
-
-/**
- * What the Stop check reads of a line for another node's thread, judged as the turn's end writes it:
- * null when it goes to the turn's end (written there, or nothing to write), else the refusal it is held
- * or named for. A close or merge on his words is tried on a copy of the holder's file with his words
- * carried in from this task's own Threads (threads-model.ts withHisWordsFrom), so a close the store
- * would refuse is held now, as the holder's own close is (applyCloseCard). Reads only.
- */
-type StopVerdict = { there: { node: string; thread: OrgThread }; no: Awaited<ReturnType<typeof belowAtStop>> };
-
-/**
- * The Stop check's judge of the turn's lines for threads `file` does not hold: their holders found in
- * one pass (thread-elsewhere.ts holdersOf), then each line judged as the turn's end writes it
- * (belowAtStop); null for a line no node holds, and for a decision a merge line carried (`rides`),
- * which the Stop check reads as before (reply-card-stop.ts).
- */
-export async function judgeAtStop(taskId: string, file: ThreadsFile, cards: CardTag[], nowMs: number): Promise<(c: CardTag) => Promise<StopVerdict | null>> {
-  const foreign = [...new Set(cards.filter((c) => !c.rides && notOpenReason(file, c.thread) && !file.threads.some((t) => t.id === c.thread && !t.movedTo)).map((c) => c.thread))];
-  const holders = foreign.length ? await (await import('./thread-elsewhere.js')).holdersOf(taskId, foreign) : new Map<string, { node: string; thread: OrgThread } | null>();
-  return async (c) => {
-    const there = c.rides ? undefined : holders.get(c.thread);
-    return there ? { there, no: await belowAtStop(taskId, there, c, nowMs) } : null;
-  };
-}
-
-export async function belowAtStop(taskId: string, there: { node: string; thread: OrgThread }, c: CardTag, nowMs: number): Promise<BelowRefusal | { kind: 'close' | 'merge'; why: string } | null> {
-  if (mergeLineRefused(c)) return { kind: 'merge', why: mergeLineRefusal(c.thread, c.merge!) };
-  const no = belowRefusal(there.thread, c, nowMs);
-  if (no || (!closesNow(c) && !c.merge)) return no;
-  const [model, store, { hisWordsOn }] = await Promise.all([import('./threads-model.js'), import('./threads-store.js'), import('./thread-elsewhere.js')]);
-  const by = `task:${taskId}` as const;
-  const at = new Date(nowMs).toISOString();
-  const his = c.words ? await hisWordsOn(taskId, c.words) : undefined;
-  let file = await store.readThreads(there.node);
-  const id = there.thread.id;
-  try {
-    if (c.merge) {
-      if (his && c.words) file = model.withHisWordsFrom(file, id, c.words, his);
-      const intoId = threadIdNow(file, c.merge);
-      // A target on another node: the turn's end moves the thread there and merges it there (mergeAcrossNodes).
-      if (!file.threads.some((x) => x.id === intoId && !movedAway(x))) return null;
-      model.mergeThreads(file, id, intoId, by, at, c.words ? { userWords: c.words } : {});
-    } else {
-      if (his) file = model.withHisWordsFrom(file, id, c.words, his);
-      model.updateThread(file, id, { close: 'acked', user_words: c.words, ...closeReply(c) }, by, at);
-    }
-    return null;
-  } catch (err) {
-    return { kind: c.merge ? 'merge' : 'close', why: err instanceof Error ? err.message : String(err) };
-  }
 }

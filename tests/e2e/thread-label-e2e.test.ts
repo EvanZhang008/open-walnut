@@ -3,15 +3,14 @@
  * a description of what he asked and why, and a TL;DR that fits his card. Said by the server, never held
  * (the user, 2026-12-21):
  *   (a) thread_create through the route and through the op, from a node's own finding and from his
- *       chat: a thread with no description, or one that only repeats its title, is opened all the
+ *       chat: a thread with no description is opened all the
  *       same and its answer's `to_fix` says what is missing and the call that writes it; one with a
  *       description keeps it and says nothing;
  *   (b) the open-thread list marks a thread with none and asks for it; once thread_update writes one
  *       it says nothing more;
  *   (b2) a TL;DR thread_update gave that was cut to fit his card: written cut, `to_fix` says so, the
  *       list marks it until a line that fits is written;
- *   (c) a card line on a thread with no description is written, and its receipt (the line that rides
- *       his next message) says the description is missing;
+ *   (c) a card line on a thread with no description is written;
  *
  * What's real: server, routes, ops, stores, the turn end. Mocked: constants, the daemon file reader and
  * the CLI. Made-up garden data.
@@ -28,7 +27,6 @@ import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { NO_DESCRIPTION, threadsHeldFor, threadsHeldText } from '../../src/core/org/threads-held.js'
 import { describeCall, shortTldrCall } from '../../src/core/org/thread-label-check.js'
 import { getTask } from '../../src/core/task-manager.js'
-import { ridingLine } from '../../src/core/sessions/status-riding.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import { cliTakesAndAnswers, flow, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
@@ -84,7 +82,8 @@ describe('every open thread has a description, asked for and never refused', () 
     const viaOp = await op('thread_create', { ...nodeOpen('Pole ties'), from: 'mail' })
     expect(viaOp.to_fix).toBe(`${viaOp.thread.id}: no description yet: ${describeCall(viaOp.thread.id)}.`)
     const repeats = await op('thread_create', { ...nodeOpen('Pole spacing'), description: 'Pole spacing' })
-    expect(repeats.to_fix).toContain('its description only repeats its title or tldr')
+    // Its words are the caller's: one that says its title again is there, so nothing is owed.
+    expect(repeats.to_fix).toBeUndefined()
     expect((await thread(repeats.thread.id))!.description).toBe('Pole spacing')
     poles = viaOp.thread.id
 
@@ -146,12 +145,11 @@ describe('every open thread has a description, asked for and never refused', () 
     expect(row(await held())).not.toContain('[fix: ')
   }, 30_000)
 
-  it('(c) a card line on a thread with none is written, and its receipt says the description is missing', async () => {
+  it('(c) a card line on a thread with none is written', async () => {
     expect((await thread(poles))!.description).toBeUndefined()
     await say('are the pole ties on?')
     const rows = await cliTakesAndAnswers()
     await questionAfter(await turnEnds(rows, `<walnut-card open="${poles}"/>\nThe ties are on, twine at each joint.\n${line(poles, 'Pole ties on: twine at each joint.')}`))
     await vi.waitFor(async () => expect((await thread(poles))?.latest).toBe('Pole ties on: twine at each joint.'), { timeout: 20_000, interval: 100 })
-    await vi.waitFor(() => expect(ridingLine(SID, `card-line:${poles}:described`) ?? '').toContain(`${poles}: your line was written; the thread has no description yet`), { timeout: 20_000, interval: 100 })
   }, 90_000)
 })

@@ -1,10 +1,8 @@
 /**
  * The browser specs that run only in Nightly extra tests put Needs you reports on their fixture
  * tasks through the real report door, which judges an agent's ask as it judges a worker's
- * (src/core/sessions/report-set.ts, userKindVerdict). 2026-11-23 (Nightly extra tests run
- * 45162939087): the door began refusing a card too thin to decide on, and
- * board-kanban-text-source's "<doc>:2 first" was refused, though no gate before the nightly runs
- * these specs. So each needs ask in those specs, with what setReport adds (FIXTURE_ASK), is judged
+ * (src/core/sessions/report-set.ts, userKindVerdict). No gate before the nightly runs these specs
+ * (2026-11-23: a tighter door refused one of them that night). So each needs ask in those specs, with what setReport adds (FIXTURE_ASK), is judged
  * here by the door's own verdict, in the quick tier, and a spec that writes a report some other way
  * fails until it goes through setReport.
  */
@@ -69,9 +67,9 @@ describe('the nightly specs\' Needs you reports pass the report door', () => {
     expect(refused).toEqual([])
   })
 
-  it('the thin card the door refused is taken with FIXTURE_ASK, and refused without it', () => {
+  it('an ask is taken with FIXTURE_ASK, and refused without its kind', () => {
     const ask = 'docs/a.md:2 first'
-    expect(userKindVerdict({ user_kind: FIXTURE_ASK.user_kind, user_kind_why: FIXTURE_ASK.user_kind_why, subject: ask, detail: '', labels: [], choices: [] }).ok).toBe(false)
+    expect(userKindVerdict({ subject: ask, detail: FIXTURE_ASK.ask_more, labels: [], choices: [] }).ok).toBe(false)
     expect(userKindVerdict({ ...FIXTURE_ASK, subject: ask, detail: FIXTURE_ASK.ask_more, labels: [], choices: [] }).ok).toBe(true)
   })
 

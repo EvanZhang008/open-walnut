@@ -120,7 +120,6 @@ const PAIRING: Record<string, Record<string, string>> = {
     'src/core/org/threads-model.ts > arrived': 'a merged message this reply answered keeps its time: never one still queued',
   },
   replyTurnOf: {
-    'src/core/org/reply-card-stop.ts > check x2': 'the Stop check\'s trial merge and its apart lines held for the turn\'s end, each fenced with the queue it read (fenceTurn x2)',
     'src/core/org/reply-card-stop.ts > owedFrom': 'only where the turn owed a line starts (its `after`): the message still queued is left out per message (queuedUnread)',
     'src/core/org/reply-card.ts > applyReplyCards': 'the turn the lines are written for, fenced with the queue it read (fenceTurn)',
     'src/core/org/reply-card.ts > turnEndedWith x2': 'the turn its end hands on (for-now settle, the answered check), each fenced before it is read (fencedTurn x2)',
@@ -140,7 +139,6 @@ const QUEUED_READERS: Record<string, Record<string, string>> = {
     'src/core/org/reply-queued.ts > waitingRowIds': 'the rows not read yet, by id, for a thread_create for his chat (thread-explicit-open.ts): a host\'s held rows through it, and the queue\'s own rows whatever their hint names',
   },
   fenceTurn: {
-    'src/core/org/reply-card-stop.ts > check x2': 'the trial merge\'s turn, and the turn whose apart lines are held for its end (reply-card-apart.ts apartAtStop)',
     'src/core/org/reply-card.ts > applyReplyCards': 'the turn the reply\'s lines and merges are written for',
     'src/core/org/reply-queued.ts > fencedTurn': 'the same, with the queue and threads read now',
   },

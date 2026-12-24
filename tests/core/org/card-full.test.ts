@@ -17,7 +17,7 @@ import '../../../src/core/config-manager.js'
 import {
   answeredFace, askReadNow, cardFullSettled, clearCardFull, FULL_ANSWERED_RULES, FULL_ASK_RULES, fullNote, opCardRead, putsInSight, readAnswered, readLinesLater, TELL_MAX,
 } from '../../../src/core/org/card-full.js'
-import { cardNotWholeRefusal, clearWholeVerdicts, notWholeRefusal, WHOLE_RULE_LINES, WHOLE_RULES } from '../../../src/core/org/card-whole.js'
+import { clearWholeVerdicts, readCardAtDoor, WHOLE_RULE_LINES, WHOLE_RULES } from '../../../src/core/org/card-whole.js'
 import { setExperimentConfigReader } from '../../../src/core/experimental-cache.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
 import { emptyThreads, openThread, updateThread, type OrgThread } from '../../../src/core/org/threads-model.js'
@@ -79,22 +79,17 @@ describe('the rules', () => {
     expect(FULL_ASK_RULES).toMatch(/could be the reader himself/)
     expect(FULL_ANSWERED_RULES).toMatch(/tells him a result/)
     expect(FULL_ANSWERED_RULES).toMatch(/Line 2: exactly WHOLE, or MISSING/)
-    // The read of a card that asks him carries them, and its refusal says what is unsaid.
+    // The read of a card that asks him carries them, and its author is told what is unsaid.
     stubJudge(() => 'He picks from: not written: the draft\nMISSING: the draft reply\'s text, only a path')
-    const why = (await cardNotWholeRefusal({ title: 'Reply to the bakery owner', question: 'Send this reply?', summary: 'Its text is in /home/user/reply.txt.' }, 'thread', TASK, 'th-a')).refusal
+    const atDoor = await readCardAtDoor({ title: 'Reply to the bakery owner', question: 'Send this reply?', summary: 'Its text is in /home/user/reply.txt.' }, 'thread', TASK, 'th-a')
     expect(calls[0]).toContain(FULL_ASK_RULES)
-    expect(why).toMatch(/^Not handed to the user: read alone, the card leaves unsaid: the draft reply's text, only a path\./)
+    expect(atDoor.refusal).toBeNull()
+    expect(atDoor.gap).toContain("read alone it leaves unsaid: the draft reply's text, only a path.")
   })
 
-  it('on, a path stands for a long document or evidence, never for the short text he sends: the rules and the refusal agree', async () => {
-    // 2026-12-02 review: the refusal said a file named by its path is on the card, "hand it in again as it is".
+  it('on, a path stands for a long document or evidence, never for the short text he sends', async () => {
     expect(FULL_ASK_RULES).not.toMatch(/Never a gap:[^.]*an absolute path or a full link;/)
     expect(FULL_ASK_RULES).toMatch(/an absolute path or a full link to a long document or to evidence, never in place of a short text he is asked to send/)
-    const full = notWholeRefusal('thread', 'the reply text he is asked to send, only its path', 1, true)
-    expect(full).not.toMatch(/hand it in again as it is/)
-    expect(full).toMatch(/a short text he is asked to send, approve, post or sign is on it only when its words are written out in full/)
-    // Off: today's words, byte for byte.
-    expect(notWholeRefusal('thread', 'the 3 questions', 1)).toMatch(/A file or page named by its absolute path or link is on the card\. If everything it names is on it, hand it in again as it is\./)
   })
 
   it('the count gap is one definition on both kinds of card: counts he tracks are gaps, parts of a build and a reported defect are not', () => {
@@ -264,7 +259,7 @@ describe('an answered card a session\'s write put in his sight', () => {
     // The same words again: read again (a MISSING is never kept), not told twice.
     expect(await opCardRead({ taskId: TASK, by, before: undefined, after: t, door: 'thread_update' })).toEqual({})
     // Rewritten whole: nothing is told.
-    expect(await opCardRead({ taskId: TASK, by, before: t, after: { ...t, reply: FULL }, door: 'thread_update' })).toEqual({ card_whole: true })
+    expect(await opCardRead({ taskId: TASK, by, before: t, after: { ...t, reply: FULL }, door: 'thread_update' })).toEqual({})
     // Other thin words: told once more, then the card goes quiet whatever its words.
     stubJudge(() => 'MISSING: who the approver is')
     expect((await opCardRead({ taskId: TASK, by, before: t, after: { ...t, reply: `${THIN} Again.` }, door: 'thread_update' })).card_note).toMatch(/who the approver is/)
@@ -330,7 +325,7 @@ describe('an answered card a session\'s write put in his sight', () => {
     expect(await opCardRead({ taskId: TASK, by: 'human', before: undefined, after: t, door: 'thread_update' })).toEqual({})
     expect(calls).toHaveLength(0)
     expect(await opCardRead({ taskId: TASK, by: `task:${TASK}`, before: undefined, after: t, door: 'thread_update' })).toEqual({ card_note: fullNote(t.id, 'which 2 still wait') })
-    expect(await opCardRead({ taskId: TASK, by: `task:${TASK}`, before: t, after: { ...t, reply: FULL }, door: 'thread_update' })).toEqual({ card_whole: true })
+    expect(await opCardRead({ taskId: TASK, by: `task:${TASK}`, before: t, after: { ...t, reply: FULL }, door: 'thread_update' })).toEqual({})
   })
 })
 

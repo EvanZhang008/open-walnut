@@ -97,6 +97,6 @@ describe('every reader of the reply clock takes the handed work', () => {
   it('every file that sums with the reply clock\'s interval is listed', () => {
     const uses = ALL.filter((f) => /\bREPLY_DUE_MS\b/.test(code(f)))
     // thread-view.ts defines and runs it; the reminder reads its result only.
-    expect(uses.sort()).toEqual(['src/core/org/thread-recheck.ts', 'src/core/org/thread-view.ts'])
+    expect(uses.sort()).toEqual(['src/core/org/thread-view.ts'])
   })
 })

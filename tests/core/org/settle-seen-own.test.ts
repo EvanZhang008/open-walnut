@@ -1,13 +1,13 @@
 /**
- * threads_settle_seen_own (src/core/org/thread-settle.ts reactedOnCard; 2026-12-13, the lead's decision on
+ * A card closes on his reaction to it (src/core/org/thread-settle.ts reactedOnCard; 2026-12-13, the lead's decision on
  * his words): rule 3 of the settled close counts as seen only his words filed on this card, or the node's
  * seen mark on words of his about it; his words in the same chat about something else leave the card
- * open. A done card still closes a day on, and with the switch off every case reads as before.
+ * open. A done card still closes a day on.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { setDoneKindRead } from '../../../src/core/org/thread-done-kind.js'
-import { closeSettles, doneDayFile, setSettle, setSettleSeenOwn, settleFile, settleVerdict } from '../../../src/core/org/thread-settle.js'
+import { closeSettles, doneDayFile, setSettle, settleFile, settleVerdict } from '../../../src/core/org/thread-settle.js'
 
 const TASK = 'orchard-lead'
 const T0 = Date.parse('2026-12-13T08:00:00.000Z')
@@ -37,20 +37,16 @@ function asked(then: 'other_card' | 'ok_on_card' | 'seen_mark' | 'nothing', thre
 const verdict = (f: { file: ThreadsFile; id: string }) => settleVerdict(f.file.threads.find((t) => t.id === f.id)!, f.file, { now: NOW })
 const stays = (f: { file: ThreadsFile; id: string }) => { const v = verdict(f); return v.closes ? 'closes' : v.why }
 
-afterEach(() => { setSettle(false); setSettleSeenOwn(false); setDoneKindRead(() => ({ counts: false, group: false })) })
+afterEach(() => { setSettle(false); setDoneKindRead(() => ({ counts: false, group: false })) })
 
-describe('threads_settle_seen_own: only his words on or about this card read its answer', () => {
-  it('on: his words on another card in the same chat leave this card open; off: they close it, as before', () => {
+describe('only his words on or about this card read its answer', () => {
+  it('his words on another card in the same chat leave this card open', () => {
     const f = asked('other_card')
-    expect(stays(f)).toBe('closes')
-    expect(settleFile(f.file, { now: NOW }).closed).toEqual([f.id])
-    setSettleSeenOwn(true)
     expect(stays(f)).toBe('not_seen_on_card')
     expect(settleFile(f.file, { now: NOW }).closed).toEqual([])
   })
 
-  it('on: his ok filed on this card closes it, read as of his ok', () => {
-    setSettleSeenOwn(true)
+  it('his ok filed on this card closes it, read as of his ok', () => {
     const f = asked('ok_on_card')
     expect(verdict(f)).toEqual({ closes: true, seenAt: at(10) })
     const r = settleFile(f.file, { now: NOW })
@@ -58,8 +54,7 @@ describe('threads_settle_seen_own: only his words on or about this card read its
     expect(r.file.threads[0].closed).toMatchObject({ by: 'agent', settled: 'chat' })
   })
 
-  it('on: the node\'s seen mark on his words about it (filed elsewhere) closes it; his words alone do not', () => {
-    setSettleSeenOwn(true)
+  it('the node\'s seen mark on his words about it (filed elsewhere) closes it; his words alone do not', () => {
     const marked = asked('seen_mark')
     // The real mark: his answer carries a read time (his last words), the card a known mark by the node.
     const t = marked.file.threads.find((x) => x.id === marked.id)!
@@ -69,25 +64,34 @@ describe('threads_settle_seen_own: only his words on or about this card read its
     expect(stays(asked('other_card'))).toBe('not_seen_on_card')
   })
 
-  it('on: an unread summary written after his reaction on the card keeps it open', () => {
-    setSettleSeenOwn(true)
+  // 2026-12-23: a holding answer and a question to him, each under an answered line, were closed by his next question on another subject.
+  it.each([
+    ['a holding answer', 'On it, I will report back.'],
+    ['a question, the reason after it', 'The note to Ana is drafted. Should I send it to her? I recommend yes: she asked twice.'],
+    ['a request with no question mark', 'The note to Ana is drafted. Please tell me whether I send it.'],
+    ['a question at the end', 'The note to Ana is drafted. Should I send it?'],
+  ])('%s: his words about something else leave it open', (_name, words) => {
+    const f = asked('other_card', { reply: words })
+    const t = f.file.threads.find((x) => x.id === f.id)!
+    t.messages[0] = { ...t.messages[0], answer: { text: words, at: at(1), sid: SID } }
+    expect(stays(f)).toBe('not_seen_on_card')
+  })
+
+  it('an unread summary written after his reaction on the card keeps it open', () => {
     const f = asked('ok_on_card', { reply: 'Prune in late winter; and the pear needs it too.', replyAt: at(30), lineReplyAt: at(30) })
     expect(stays(f)).toBe('not_seen_on_card')
   })
 
-  it('on: a done card still closes by itself a day after its newest answer', () => {
-    setSettleSeenOwn(true)
+  it('a done card still closes by itself a day after its newest answer', () => {
     setDoneKindRead(() => ({ counts: true, group: false }))
     const f = asked('nothing', { doneAt: at(2) })
     expect(doneDayFile(f.file, { now: T0 + 30 * 3600_000 }).closed).toEqual([f.id])
   })
 
-  it('on: a node\'s own close is let through only when the card settles by the same rule', () => {
+  it('a node\'s own close is let through only when the card settles by the same rule', () => {
     setSettle(true)
     const other = asked('other_card')
     const t = other.file.threads.find((x) => x.id === other.id)!
-    expect(closeSettles(other.file, t, new Date(NOW).toISOString())).toBe(true)
-    setSettleSeenOwn(true)
     expect(closeSettles(other.file, t, new Date(NOW).toISOString())).toBe(false)
     const ok = asked('ok_on_card')
     expect(closeSettles(ok.file, ok.file.threads[0], new Date(NOW).toISOString())).toBe(true)

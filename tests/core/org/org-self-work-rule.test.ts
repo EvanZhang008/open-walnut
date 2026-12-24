@@ -16,7 +16,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-org-self-work-rule'))
 
 import { DEFAULT_ORG_INSTRUCTIONS, ORG_SELF_COMMAND_LIMIT, orgSelfWorkRule } from '../../../src/core/org/core-instructions.js'
-import { SOURCE_RULE } from '../../../src/core/source-rule.js'
+import { TELL_AND_ASK_RULE } from '../../../src/core/tell-and-ask-rule.js'
 import { coreInstructionsBlock, defaultInstructions } from '../../../src/core/sessions/session-context.js'
 import { orgRoleOfPrompt } from '../../../src/core/org/org-prompt-role.js'
 import { orgWorkReminder } from '../../../src/providers/org-work-guard-hook.js'
@@ -57,14 +57,14 @@ describe('Main and a VP never do the work themselves', () => {
     expect(orgSelfWorkRule('main')).toMatch(/org_send/)
   })
 
-  it('what may be told as fact is said in one place, with its reason, and in no copy', async () => {
+  it('what may be told as fact is said in one place, the charter, and in no copy', async () => {
     // 2026-12-23, the user: one paragraph in the prompt that gives the reason, no program that scans replies
     // for words, and no copy of the rule in each role's instructions or in the ops that write to him.
-    expect(SOURCE_RULE).toMatch(/only what you, or an agent you sent, read at its source/)
-    expect(SOURCE_RULE).toMatch(/Why: they act on your word and cannot see what you read/)
-    expect(SOURCE_RULE).toMatch(/What the user just told you is known: act on it, it needs no source/)
-    expect(SOURCE_RULE.length).toBeLessThanOrEqual(450)
-    for (const role of ['main', 'lead'] as const) expect(DEFAULT_ORG_INSTRUCTIONS[role]).not.toMatch(/read at its source/)
+    expect(TELL_AND_ASK_RULE).toMatch(/only what you, or an agent you sent, read at its source/)
+    for (const role of ['main', 'lead'] as const) {
+      expect(DEFAULT_ORG_INSTRUCTIONS[role]).not.toMatch(/read at its source/)
+      expect(defaultInstructions({ org_role: role, project: 'Walnut' }).split('read at its source')).toHaveLength(2)
+    }
     const { listOps } = await import('../../../src/ops/index.js')
     for (const op of listOps()) expect(op.description, op.name).not.toMatch(/source of what you did not|read at its source/)
   })

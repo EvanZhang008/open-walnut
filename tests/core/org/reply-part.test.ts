@@ -135,7 +135,6 @@ describe('with the switch on, the reply is the card', () => {
     // Bare holding words: the state and the latest line only, the description as it was.
     const BARE = 'On it, checking the four shops now.'
     expect(bareHold(BARE)).toBe(true)
-    // Its latest= is a TL;DR that names the thread: one that only names the step is no TL;DR, written nowhere (thread-tldr-check.ts).
     const bare = lines(f, `${BARE}\n<walnut-card thread="${fence}" state="working" latest="Fence posts: checking four shops"/>`)
     expect(bare.fields.threads?.[0].progress).toBeUndefined()
     const kept = writeLines(f, bare).threads.find((x) => x.id === fence)!
@@ -325,15 +324,14 @@ describe('the two titles', () => {
   })
 
   // A move of the state with no latest line clears it at every door: tests/core/org/latest-follows-state.test.ts.
-  it('a card line\'s own latest line over the cap is written and told after the turn; a summary standing in for it is never told', () => {
+  it('a card line\'s own latest line over the cap is written, cut to it, and nothing is told', () => {
     setThreadsKept(true); replyIsCard()
     const f = twoThreads()
     const seeds = f.threads[1].id
     const long = 'Larch Seeds delivers on Friday, Oak Seeds next month, the north bed waits for both'
     const out = lines(f, `Seeds: Larch Seeds, Friday.\n<walnut-card thread="${seeds}" state="answered" latest="${long}"/>`)
     expect(out.fields.threads?.[0]).toMatchObject({ id: seeds, latest: long })
-    expect(out.refused).toEqual([expect.objectContaining({ kind: 'latest', thread: seeds })])
-    expect(out.refused[0].reason).toContain(`its latest line is ${widthUnits(long)} width units`)
+    expect(out.refused).toEqual([])
     expect(widthUnits(writeLines(f, out).threads.find((x) => x.id === seeds)!.latest!)).toBeLessThanOrEqual(LATEST_MAX)
     expect(lines(f, `Seeds: Larch Seeds, Friday.\n<walnut-card thread="${seeds}" state="answered" summary="${long}"/>`).refused).toEqual([])
   })

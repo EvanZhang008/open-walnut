@@ -143,7 +143,6 @@ function withDoneRead(row: DayCounts | undefined, r: DoneRead): DayCounts {
   const done = { ...base.done };
   for (const k of r.kinds) done[k] = (done[k] ?? 0) + 1;
   const next: DayCounts = { ...base, done, doneMs: (base.doneMs ?? 0) + r.ms };
-  if (r.late) next.doneLate = (base.doneLate ?? 0) + 1;
   if (r.timedOut) next.doneTimedOut = (base.doneTimedOut ?? 0) + 1;
   return next;
 }
@@ -152,7 +151,7 @@ function withDoneRead(row: DayCounts | undefined, r: DoneRead): DayCounts {
  * The file with one read of the Done check on its node's day row: one count per line by its class,
  * and the read counted as late (its verdict after the Stop check) or timed out (no answer by its cap). Pure.
  */
-export function recordDoneReads(file: AuditFile, taskId: string, kinds: readonly string[], ms: number, now: number, how: { late?: boolean; timedOut?: boolean } = {}): AuditFile {
+export function recordDoneReads(file: AuditFile, taskId: string, kinds: readonly string[], ms: number, now: number, how: { timedOut?: boolean } = {}): AuditFile {
   return trimAudit(withDoneReads(file, new Map([[doneKey(dayOf(now), taskId), [{ kinds, ms, ...how }]]])), now);
 }
 
@@ -187,7 +186,7 @@ function withDoneReads(file: AuditFile, reads: ReadonlyMap<string, readonly Done
 }
 
 /** One read of the Done check (done-has-result.ts), counted now and written with the next flush. */
-export function noteDoneReads(taskId: string, kinds: readonly string[], ms: number, now: number, how: { late?: boolean; timedOut?: boolean } = {}): void {
+export function noteDoneReads(taskId: string, kinds: readonly string[], ms: number, now: number, how: { timedOut?: boolean } = {}): void {
   const key = doneKey(dayOf(now), taskId);
   doneWaiting.set(key, [...(doneWaiting.get(key) ?? []), { kinds, ms, ...how }]);
   armDoneFlush();

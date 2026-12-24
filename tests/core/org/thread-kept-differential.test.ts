@@ -21,20 +21,19 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { cardHost, cardHostsWorkedOut, exchangesOf, exchangesWorkedOut, inViewMemo, newViewMemo, unreadReplies, JOIN_CHECK_MS, type ViewThread } from '../../../src/core/org/thread-view'
 import { answerReplacedInRequests, answerReplacedWorked, setAnswerReplacedRead } from '../../../src/core/org/thread-answer-replaced'
-import { setActMarkRead, setHeldReadRecorded, setHoldingAckRead } from '../../../src/core/org/thread-answer-facts'
+import { setHeldReadRecorded, setHoldingAckRead } from '../../../src/core/org/thread-answer-facts'
 import { setChoiceReadsRead, setReadsNothingRead } from '../../../src/core/org/reads-nothing'
 import { switchesMoved } from '../../../src/core/switch-epoch'
 import { markThreadsReadOnly } from '../../../src/core/org/thread-kept'
 import { corrected, get, revert, saidAgain, twoForOne, twoForOneTwice } from '../../helpers/said-replaced-shapes'
 import type { OrgThread } from '../../../src/core/org/threads-model'
 
-const sw = { card: true, said: true, holding: undefined as string | undefined, heldRead: undefined as string | undefined, actMark: false, choice: false }
+const sw = { card: true, said: true, holding: undefined as string | undefined, heldRead: undefined as string | undefined, choice: false }
 beforeAll(() => {
   setReadsNothingRead(() => sw.card)
   setAnswerReplacedRead(() => sw.said)
   setHoldingAckRead(() => sw.holding)
   setHeldReadRecorded(() => sw.heldRead)
-  setActMarkRead(() => sw.actMark)
   setChoiceReadsRead(() => sw.choice)
 })
 afterAll(() => {
@@ -42,7 +41,6 @@ afterAll(() => {
   setAnswerReplacedRead(() => false)
   setHoldingAckRead(() => undefined)
   setHeldReadRecorded(() => undefined)
-  setActMarkRead(() => false)
   setChoiceReadsRead(() => false)
 })
 
@@ -117,7 +115,6 @@ describe('readings kept per thread object', () => {
         else if (what < 0.49) sw.said = !sw.said
         else if (what < 0.56) sw.holding = sw.holding ? undefined : at(sec - Math.floor(r() * 200))
         else if (what < 0.6) sw.heldRead = sw.heldRead ? undefined : at(sec - Math.floor(r() * 200))
-        else if (what < 0.63) sw.actMark = !sw.actMark
         else if (what < 0.66) sw.choice = !sw.choice
         else if (what < 0.75) now += Math.floor(r() * 2 * JOIN_CHECK_MS)
         sec += 7
@@ -127,7 +124,7 @@ describe('readings kept per thread object', () => {
         hosts += kept.filter((x) => x.host).length
       }
       expect(hosts, 'reads that found a summary\'s host').toBeGreaterThan(0)
-      Object.assign(sw, { card: true, said: true, holding: undefined, heldRead: undefined, actMark: false, choice: false })
+      Object.assign(sw, { card: true, said: true, holding: undefined, heldRead: undefined, choice: false })
     })
   }
 
@@ -153,7 +150,6 @@ describe('readings kept per thread object', () => {
     // threads_reply_said off reads every answer as current with no work; back on, the kept verdicts hold.
     again('the held-read moment recorded', true, () => { sw.heldRead = at(5) })
     again('the held-read moment taken off', true, () => { sw.heldRead = undefined })
-    again('threads_settle_seen_own turned on', true, () => { sw.actMark = true })
     // threads_choice_reads_box is read by choiceLeftUnread, not by these readings: they hold.
     again('threads_choice_reads_box turned on', false, () => { sw.choice = true })
     again('an experiment\'s cached value changed (the switch epoch)', true, () => { switchesMoved() })

@@ -1,11 +1,11 @@
 /**
  * The read of whether a Done card holds something for him (src/core/org/done-has-result.ts,
  * experiment threads_done_has_result): its input keeps card texts between marker lines, its answer
- * is read per card with anything odd as unsure, one call reads all cards, a slow or failed read
- * gives no verdict, and only result and unsure leave a line alone.
+ * is read per card with anything odd as unsure, one call reads all cards, and a slow or failed read
+ * gives no verdict.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { asksTheNode, DONE_JUDGE_SYSTEM, DONE_KINDS, doneInput, judgeDoneCards, readDoneKinds, setDoneJudgeOverride, setDoneReadTimes } from '../../../src/core/org/done-has-result.js'
+import { DONE_JUDGE_SYSTEM, DONE_KINDS, doneInput, judgeDoneCards, readDoneKinds, setDoneJudgeOverride, setDoneReadTimes } from '../../../src/core/org/done-has-result.js'
 import { never } from '../../helpers/wall-clock-cures.js'
 
 afterEach(() => setDoneJudgeOverride(null))
@@ -45,12 +45,6 @@ describe('the read of a Done card', () => {
     ].join('\n')
     const v = readDoneKinds(text, ids)
     expect([...v.entries()]).toEqual([[ids[0], { kind: 'handed', why: 'only says it was passed on' }], [ids[1], { kind: 'unsure', why: '?' }]])
-  })
-
-  it('only result and unsure leave the line alone', () => {
-    expect(DONE_KINDS.filter((k) => asksTheNode(k))).toEqual(['handed', 'merged', 'ack', 'asks'])
-    // A done line says itself that it holds nothing new: only work that goes on, or a question, is asked about.
-    expect(DONE_KINDS.filter((k) => asksTheNode(k, true))).toEqual(['handed', 'asks'])
   })
 
   it('one call for all cards; none for no cards', async () => {

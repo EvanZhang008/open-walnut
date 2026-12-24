@@ -1,0 +1,213 @@
+/**
+ * Every door that hands agent words to the user as an ask reads the card it hands him
+ * (src/core/org/card-whole.ts readCardAtDoor: by meaning, and it only tells), and hands the checks of
+ * fields (user_kind, options) the card's parts. Class guards, read from the source: a new door that hands
+ * him a card and reads nothing fails here until it does, or says why. The last block is the one read
+ * that asks a session again: its turn-end ask lines (src/core/sessions/unclear-ask.ts).
+ * No door reads the words of a card for a phrase (2026-12-23, the user: no checks that look for words).
+ */
+import { describe, it, expect } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { FOR_USER_PROMPT } from '../../../src/core/session-hooks/builtins.js'
+import { __resetUnclearAsk, askAgainIfUnclear, askCardText, judgeAskCard, setAskJudgeOverride, turnEndAskProblem, unclearAskRetry } from '../../../src/core/sessions/unclear-ask.js'
+
+const SRC = path.resolve(__dirname, '../../../src')
+const files = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+  const p = path.join(dir, e.name)
+  return e.isDirectory() ? files(p) : p.endsWith('.ts') ? [p] : []
+})
+const all = files(SRC).map((f) => ({ f: path.relative(SRC, f), s: fs.readFileSync(f, 'utf8') }))
+const src = (f: string) => all.find((a) => a.f === f)!.s
+/** A call's own arguments, from just after its opening parenthesis to its closing one. */
+const argsAt = (s: string, at: number): string => {
+  let depth = 1, i = at
+  while (depth && i < s.length) { if (s[i] === '(') depth++; else if (s[i] === ')') depth--; i++ }
+  return s.slice(at, i - 1)
+}
+const callsOf = (s: string, name: string) => [...s.matchAll(new RegExp(`(?<!function )\\b${name}\\(`, 'g'))].map((m) => argsAt(s, m.index! + m[0].length))
+
+describe('every door that hands him a card reads it', () => {
+  it('a thread handed to him is checked with its summary, its first post and its buttons', () => {
+    const handed = callsOf(src('core/org/threads-model.ts'), 'checkHandedToUser')
+    expect(handed).toHaveLength(2)
+    for (const args of handed) for (const part of ['askWords:', 'summary:', 'opener:', 'options']) expect(args).toContain(part)
+  })
+
+  // 2026-11-30: a card waiting on him referred to three questions that stood only in its opener (card-whole.ts).
+  it('every file that checks a kind of his also reads the card by meaning, outside a store lock', () => {
+    // threads-model.ts is pure: its doors run in threads-store.ts.
+    const READ_IN: Record<string, string> = {
+      'core/org/threads-model.ts': 'core/org/threads-store.ts',
+      'core/sessions/report-set.ts': 'core/sessions/report-set.ts',
+      'core/human-inbox/user-kind-letter.ts': 'core/human-inbox/user-kind-letter.ts',
+    }
+    const doors = all.filter(({ f, s }) => f !== 'core/org/user-kind.ts' && callsOf(s, 'userKindVerdict').length).map((a) => a.f).sort()
+    expect(doors, 'a new door hands him a question: read its card with readCardAtDoor (card-whole.ts) and name it here').toEqual(Object.keys(READ_IN).sort())
+    for (const f of new Set(Object.values(READ_IN))) expect(src(f), f).toMatch(/\breadCardAtDoor\(/)
+    // Every dry run of a thread write that hands him a card, or rewords one waiting on him, is read; under the lock only a kept read is.
+    const store = src('core/org/threads-store.ts')
+    const dry = [...store.matchAll(/(?:openThread|updateThread)\(await readThreads\(/g)].length
+    expect(dry).toBeGreaterThanOrEqual(3)
+    expect([...store.matchAll(/readHandedCard\(taskId, dry, (?:opts, true, input|door, false, rest)\)/g)]).toHaveLength(dry)
+    for (const head of ['export async function openNodeThread(', 'export async function patchThread(']) {
+      const at = store.indexOf(head)
+      expect(at, head).toBeGreaterThan(-1)
+      const body = store.slice(at, store.indexOf('\nexport ', at + head.length))
+      expect(body, head).toMatch(/mutateThreads\([\s\S]*stillWhole\(/)
+    }
+    expect(store).toMatch(/function stillWhole\([\s\S]{0,300}wholeUnderLock\(/)
+    // Under the store lock, every write that can put a thread in needs is one of these: the two
+    // doors above (dry run outside the lock, stillWhole inside it) or one that drops a needs write.
+    // writeOwnThreads may still reword the summary of a card already waiting on him (a status line):
+    // its plan reads the file under the lock, so no dry run can see that write first; the thread
+    // check reads that card later (thread-audit-whole.ts), as docs/reference/threads.md says.
+    const fnOf = (at: number) => { const head = store.lastIndexOf('\nexport ', at); return /\nexport (?:async )?function (\w+)/.exec(store.slice(head, head + 200))?.[1] ?? '?' }
+    const lockedWrites = [...store.matchAll(/\b(?:openThread|updateThread)\((?!await readThreads\()/g)].map((m) => fnOf(m.index!))
+    expect([...new Set(lockedWrites)].sort(), 'a new locked thread write: run its dry run with readHandedCard outside the lock and stillWhole inside it, or drop its needs writes, and name it here').toEqual(['askThreadsPlaced', 'openNodeThread', 'patchThread', 'writeOwnThreads'])
+    // askThreadsPlaced (ask_threads, ask-threads.ts): the thread Walnut opens for a task's question
+    // opens pending and is never written into needs; its ask passed its own door (report-set.ts).
+    expect(store.slice(store.indexOf('function openAskThreadIn('))).toMatch(/^[^\n]*\n\s*const r = openThread\(file, \{[^}]*state: 'pending'/)
+    const own = store.slice(store.indexOf('export async function writeOwnThreads('), store.indexOf('export async function placeTaskAsk('))
+    expect(own).toMatch(/const handsToUser = \(p: ThreadPatch\) => p\.state === 'needs'/)
+    expect(own).toMatch(/if \(o\.state === 'needs'\) continue/)
+  })
+
+  it('every caller of the thread doors, and every writer of a needs state, is named with how its card is read', () => {
+    // Only a card's author is read (2026-11-30 review): each caller of the store's thread doors is the
+    // author handing him a card (`author: true`), or Walnut's own write, which hands him no new card.
+    const AUTHOR_CALLS: Record<string, { author: number; own: number; why: string }> = {
+      'web/routes/org-threads-v1.ts': { author: 4, own: 0, why: 'thread_create and thread_update: a node or a task writes its own card (its parent, branch_of, set in the open\'s own write; a branch_of whose follow-up join was refused, written as asked: threads_followup_joins)' },
+      'core/org/reply-card-decision.ts': { author: 3, own: 2, why: 'a decision line is its task\'s own card; a close on his words and the old thread answered beside a new decision hand him nothing' },
+      'core/human-inbox/letter-to-thread.ts': { author: 0, own: 2, why: 'Walnut files a letter as an update of a thread: a decision letter is read at its own door (user-kind-letter.ts)' },
+      'core/topics/topic-host.ts': { author: 0, own: 1, why: 'a topic\'s quiet thread, out of his sight' },
+      'web/routes/org-organize-v1.ts': { author: 0, own: 1, why: 'the Outdated flag alone (organize/outdated.ts): one line of why on a card he already has, never a state, a summary or a card handed to him' },
+      'core/sessions/owed-waits.ts': { author: 0, own: 1, why: 'a wait set aside (pending)' },
+      'core/org/thread-handoff-run.ts': { author: 0, own: 3, why: 'a task listed on a thread (a hand-off, and the thread his quoted words are on: threads_hand_quoted)' },
+      'core/org/reply-card.ts': { author: 0, own: 1, why: 'a line\'s under="..." (threads_layers): branch_of alone, a row under a parent, no card handed to him' },
+      'core/org/thread-supersede.ts': { author: 0, own: 1, why: 'a superseded thread set aside (pending)' },
+      'core/org/card-line-below.ts': { author: 1, own: 1, why: 'a card line for a thread another node holds, written as its thread_update would be; its close on his words hands him nothing' },
+      'core/org/thread-one-object-join.ts': { author: 1, own: 0, why: 'an agent\'s open written on the open thread about its object (threads_one_matter_open): its own update, read as its thread_update would be; a decision is refused before any write' },
+    }
+    const calls: Record<string, { author: number; own: number }> = {}
+    for (const { f, s } of all.filter((a) => a.f !== 'core/org/threads-store.ts')) {
+      for (const m of s.matchAll(/(?<!function )\b(?:patchThread|openNodeThread|openNodeThreadChecks)\(/g)) {
+        if (/import\s*\{[^}]*$/.test(s.slice(Math.max(0, m.index! - 200), m.index!))) continue
+        const c = (calls[f] ??= { author: 0, own: 0 })
+        if (/\bauthor: true\b/.test(argsAt(s, m.index! + m[0].length))) c.author++; else c.own++
+      }
+    }
+    expect(calls, 'a new caller of the store\'s thread doors: pass { author: true } when it hands him its own card, else name why here').toEqual(Object.fromEntries(Object.entries(AUTHOR_CALLS).map(([f, { author, own }]) => [f, { author, own }])))
+    // Every file that writes a needs state, enumerated: a thread's card is read at the door its author used.
+    const NEEDS_WRITERS: Record<string, string> = {
+      'core/org/reply-card-decision.ts': 'a decision line: the store\'s doors with author: true',
+      'core/org/thread-report-ask.ts': 'a task\'s own ask on its thread: read at task_report_set (report-set.ts)',
+      'core/org/ask-thread-open.ts': 'a Threads-off task\'s thread_create stored as its report ask (ask_threads): read at task_report_set (report-set.ts setTaskReport)',
+      'core/org/held-thread-model.ts': 'a decision letter or a Board choice held by a thread: read at its own door',
+      'core/org/letter-thread-model.ts': 'a decision letter held by a thread: read at user-kind-letter.ts',
+      'core/org/choice-thread-model.ts': 'a Board choice held by a thread: read at board-v1.ts (readNewChoices)',
+      'core/task-lines.ts': 'a task\'s line for a letter or choice: no card text of its own',
+      'core/user-status.ts': 'the status he reads, derived from the cards above',
+      'core/user-status-sync.ts': 'the status he reads, derived from the cards above',
+      'core/action-needed.ts': 'the status he reads, derived from an action item',
+      'core/org/thread-merge-way.ts': 'a merge carries a needs already read at its own door onto the card that stays',
+    }
+    const writers = all.filter(({ s }) => s.split('\n').some((l) => /\bstate: 'needs'(?: as const)?[,}]/.test(l) && !/^\s*(?:\/\/|\*)/.test(l))).map((a) => a.f).sort()
+    expect(writers, 'a new writer of a needs state: read its card at the door its author uses, and name it here').toEqual(Object.keys(NEEDS_WRITERS).sort())
+    // A new Board choice is read where the Board is written, and nowhere else is a Board written.
+    const writers2 = all.filter(({ s }) => /\b(?:setBoardHtml|editBoardHtml)\(/.test(s) && !/export async function (?:setBoardHtml|editBoardHtml)/.test(s)).map((a) => a.f)
+    expect(writers2).toEqual(['web/routes/board-v1.ts'])
+    expect(src('web/routes/board-v1.ts')).toMatch(/\breadNewChoices\(/)
+    expect(src('core/boards/choice-same-ask.ts')).toMatch(/export async function readNewChoices[\s\S]*readCardAtDoor\(/)
+  })
+
+  // 2026-12-18 (card-kind-read.ts): a step in his name carries its exact words, read at every door that names a kind.
+  it('every door hands the card read the kind its write names, for the words read', () => {
+    expect(src('core/org/card-whole.ts')).toMatch(/export async function readCardAtDoor\([\s\S]{0,900}wordsReadNow\([\s\S]{0,400}gapAtDoor\([\s\S]{0,400}wordsAtDoor\(/)
+    // Each caller of the door passes the kind its write names, or says why it has none.
+    const NO_KIND: Record<string, string> = { 'core/boards/choice-same-ask.ts': 'a Board choice names no kind of his' }
+    const callers = all.filter(({ f, s }) => f !== 'core/org/card-whole.ts' && callsOf(s, 'readCardAtDoor').length)
+    expect(callers.map((c) => c.f).sort()).toEqual(['core/boards/choice-same-ask.ts', 'core/human-inbox/user-kind-letter.ts', 'core/org/threads-store.ts', 'core/sessions/report-set.ts'])
+    for (const { f, s } of callers) for (const args of callsOf(s, 'readCardAtDoor')) expect(/\bclaim\b/.test(args), `${f}: a caller of readCardAtDoor passes { claim }, or is named in NO_KIND with why`).toBe(!NO_KIND[f])
+    expect(all.filter(({ f, s }) => !['core/org/card-whole.ts', 'core/org/card-kind-read.ts'].includes(f) && /\bwordsReadNow\(|\bwordsAtDoor\(/.test(s)).map((a) => a.f)).toEqual([])
+  })
+
+  it('no writer makes a card\'s summary out of its question', () => {
+    // `reply: <something>.ask` or `reply: x ?? ask`: the write that showed him the question twice.
+    const hits = all.flatMap(({ f, s }) => s.split('\n').filter((l) => /\breply:\s*[^,}]*\bask\b/.test(l) && !/^\s*(?:\/\/|\*)/.test(l)).map((l) => `${f}: ${l.trim().slice(0, 80)}`))
+    // The one reader: a thread holding its task's ask leads with that question (thread-report-ask.ts withHeldAsk), with the ask's detail under it.
+    expect(hits).toHaveLength(1)
+    expect(hits[0]).toMatch(/^core\/org\/thread-report-ask\.ts: return \{ \.\.\.t, state: 'needs' as const, askId: ask\.id/)
+    const held = all.find((a) => a.f === 'core/org/thread-report-ask.ts')!.s
+    expect(held).toMatch(/reply: \[ask\.ask, more, reply\]\.filter\(Boolean\)/)
+    // A decision line writes a summary only when it brings one.
+    // With threads_reply_is_card on and no summary, the reply's own words above the line (its part), never the ask.
+    const decision = all.find((a) => a.f === 'core/org/reply-card-decision.ts')!.s
+    expect(decision).toMatch(/c\.summary\?\.trim\(\) \? \{ reply: c\.summary \} : part \? \{ reply: part, reply_is: 'reply' as const \} : summaryIsTheDecisions\(t\) \? \{\} : \{ reply: '' \}/)
+    expect(decision).toMatch(/const part = replyIsCard && !c\.summary\?\.trim\(\) \? replyPartText\(c\.part\) : '';/)
+  })
+
+  it('an AskUserQuestion of a worker goes to its lead first, else to the user as written', () => {
+    const session = src('providers/claude-code-session.ts')
+    const route = session.slice(session.indexOf('private _routeQuestionOrAskUser('), session.indexOf('private _awaitUserDecision('))
+    expect(route).toMatch(/if \(!routed\) \{/)
+    expect(route).not.toMatch(/unclear/i)
+    // The links hook stays a note: it never refuses (the leader answers a worker's question first).
+    expect(src('ops/link-check.ts')).not.toMatch(/permissionDecision/)
+  })
+})
+
+describe('the turn-end ask is read as a newcomer reads it, and asked again at most once', () => {
+  const report = (ask: string, ask_more = '') => ({ state: 'needs' as const, at: '2026-11-21T09:00:00.000Z', ask, ask_more, ask_options: [{ label: 'I pressed Touch ID and clicked Done' }] })
+  const CLICK = 'In the Browser view click Take over, confirm with Touch ID, then click Done, ok?'
+
+  it('its fixes go back to the session; PASS, an error or an answer with no fix lines pass', async () => {
+    let seen = ''
+    setAskJudgeOverride(async (card) => { seen = card; return '- Say what the Browser view is and attach a screenshot of the Take over button' })
+    try {
+      expect(await turnEndAskProblem(report(CLICK, 'The shop keeps 293 old passwords'))).toMatch(/could not answer it from the card\. Fix: - Say what the Browser view is/)
+      expect(seen).toBe(askCardText(report(CLICK, 'The shop keeps 293 old passwords')))
+      // The same ask already stored is not judged again (a quiet turn asks the same).
+      expect(await turnEndAskProblem(report(CLICK), CLICK)).toBeNull()
+      setAskJudgeOverride(async () => 'PASS')
+      expect(await turnEndAskProblem(report('Restart the Mac now to finish the update? It takes 5 minutes.'))).toBeNull()
+      setAskJudgeOverride(async () => { throw new Error('no model') })
+      expect(await judgeAskCard('Question: x')).toBeNull()
+      setAskJudgeOverride(async () => 'It looks fine to me.')
+      expect(await judgeAskCard('Question: x')).toBeNull()
+    } finally { setAskJudgeOverride(null) }
+  })
+
+  it('no words alone send an ask back: with no model, any ask goes as written', async () => {
+    setAskJudgeOverride(async () => { throw new Error('no model') })
+    try { for (const ask of ['Put it here, ok?', 'Go ahead with this plan?', 'OK?']) expect(await turnEndAskProblem(report(ask)), ask).toBeNull() } finally { setAskJudgeOverride(null) }
+  })
+
+  it('a second miss is kept: the rewrite is never judged, and the same ask is not sent back twice', async () => {
+    __resetUnclearAsk()
+    let asked = 0, judged = 0
+    setAskJudgeOverride(async () => { judged++; return '- Say what the Browser view is' })
+    const run = () => askAgainIfUnclear({ sessionId: 's-1', taskId: 't-1', report: report(CLICK), answer: '', prompt: 'PROMPT', ask: async () => { asked++; return 'again' }, read: () => report('Click Take over in it, ok?') })
+    try {
+      expect((await run()).ask).toBe('Click Take over in it, ok?')
+      expect((await run()).ask).toBe(CLICK)
+      expect([asked, judged]).toEqual([1, 1])
+    } finally { setAskJudgeOverride(null); __resetUnclearAsk() }
+  })
+
+  it('the retry names the reason and asks every line again', () => {
+    expect(unclearAskRetry('PROMPT', 'Not shown to the user: X.')).toMatch(/^PROMPT\n\nYour FOR_USER_ASK was not shown to the user\. Not shown to the user: X\. Answer every line again/)
+  })
+
+  it('every reader of the status lines, and every place that asks for them, hands the ask to the read', () => {
+    for (const { f, s } of all) {
+      const reads = [...s.matchAll(/=\s*(?:statusOwned \? null : )?readStatusReport\(/g)].length
+      if (!reads) continue
+      expect([...s.matchAll(/askAgainIfUnclear\(/g)].length, `${f}: ${reads} status read(s), each needs askAgainIfUnclear`).toBe(reads)
+    }
+    const askers = all.filter(({ s }) => /requestTurnCompleteSelfReport\(/.test(s) && /FOR_USER_PROMPT/.test(s))
+    expect(askers.map((a) => a.f).sort()).toEqual(['core/session-hooks/builtins.ts', 'core/sessions/status-question.ts'])
+    for (const { f, s } of askers) expect(s, f).toMatch(/askAgainIfUnclear\(/)
+    expect(FOR_USER_PROMPT).toContain('FOR_USER_ASK_OPTIONS:')
+  })
+})

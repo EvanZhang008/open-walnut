@@ -5,21 +5,21 @@
  *      chat answer on it (one that only said who took it) stays out ("about 20 s later it replies;
  *      before it replies, what is the use?").
  *   2. A newer summary replaces the older answer on the card: the card never shows both.
- *   3. A thread that waits too long with nothing from the node is a fault: Walnut wakes the node
- *      once (thread-recheck.ts), and if it still writes nothing his view says so.
+ *   3. A thread that waits too long with nothing from the node is a fault: when it is a message of his
+ *      with no reply Walnut wakes the node once (thread-recheck.ts), and his view says so either way.
  *
  * The state table is a ratchet: a new thread state fails here until it is put in one of the groups.
  */
 import { describe, it, expect } from 'vitest'
 import {
-  NEEDS_QUIET_MS, OVERDUE_SHOW_MS, REPLY_DUE_MS, SUMMARY_COVERS_MS, cardView, overdueLine, shownToHim, summaryAt, threadOverdue, toldOverdue,
+  NEEDS_QUIET_MS, OVERDUE_SHOW_MS, REPLY_DUE_MS, SUMMARY_COVERS_MS, cardView, overdueLine, shownToHim, summaryAt, threadOverdue,
   threadDeadline, type ViewMessage, type ViewThread,
 } from '../../../src/core/org/thread-view.js'
 import { THREAD_STATES, emptyThreads, fileMessage, normalizeThreads, openThread, setAnswers, stampLegacyReplyAt, updateThread, type OrgThread } from '../../../src/core/org/threads-model.js'
 import { RETRY_MS, threadRecheckBody, threadRecheckMessage, threadsDueRecheck } from '../../../src/core/org/thread-recheck.js'
 import { threadsTidyOf } from '../../../src/core/org/thread-capture.js'
 import { STAND_IN_MAX, plainLine, summaryBehindHim, summaryOwed } from '../../../src/core/org/thread-view.js'
-import { staleSummaries, staleSummaryReason } from '../../../src/core/org/thread-summary-stop.js'
+import { unrepliedReason, unrepliedThreads } from '../../../src/core/org/thread-summary-stop.js'
 import { classifyInjectedLine } from '../../../src/core/task-wait-resume.js'
 
 const T0 = Date.parse('2026-11-07T14:00:00Z')
@@ -118,7 +118,7 @@ describe('2. a newer summary replaces the older answer on the card', () => {
     expect(f.threads[0]).toMatchObject({ reply: 'Yes, with a Live Activity.', replyAt: iso(MIN), state: 'answered' })
     f = updateThread(f, id, { state: 'needs', ask: 'Which build do you try first: the Live Activity one or the home screen widget?', options: [{ label: 'Try the Live Activity build', recommended: true }, { label: 'Try the home screen widget build' }], user_kind: 'user_own', user_kind_why: 'He picks which build to try' }, 'task:vp', iso(2 * MIN)).file
     expect(f.threads[0].replyAt).toBe(iso(MIN))
-    // Taken off once it waits on him no more: a card that asks him keeps what stands under its question (ask-card-context.ts).
+    // Taken off once it waits on him no more: a card that asks him keeps what stands under its question (ask-card.ts).
     f = updateThread(f, id, { reply: '', state: 'working' }, 'task:vp', iso(3 * MIN)).file
     expect(f.threads[0].replyAt).toBeUndefined()
     // A file an older Walnut wrote without it reads the same; a stray replyAt with no summary is dropped.
@@ -206,23 +206,15 @@ describe('3. a thread that waits too long with nothing from the node', () => {
     for (let i = 1; i < fired.length; i++) expect(fired[i]! - fired[i - 1]!).toBeGreaterThanOrEqual(NEEDS_QUIET_MS)
   })
 
-  it('checks once before the nearest open linked task deadline, even after a quiet check, never per scan', () => {
+  it('his card names the nearest open linked task deadline, even after a quiet check', () => {
     const f = openThread(emptyThreads('vp'), { title: 'Pick a date', text: 'Pick the date for the team offsite: May 3 or May 10. Both venues hold it until Friday.', from: 'node', tasks: ['open', 'closed'], options: [{ label: 'Book May 3', recommended: true }, { label: 'Book May 10' }], user_kind: 'user_own', user_kind_why: 'The user asked to pick a date' }, 'task:vp', iso(0)).file
     const hour = 3600_000
     const tasks = [{ id: 'open', due_date: iso(50 * hour), phase: 'TODO' as const }, { id: 'closed', due_date: iso(30 * hour), phase: 'COMPLETE' as const }, { id: 'other', due_date: iso(29 * hour) }]
     const t = { ...f.threads[0], recheck: { since: iso(0), at: iso(24 * hour), why: 'needs' as const } }
     expect(threadDeadline(t, tasks, T0 + 25 * hour)).toBe(iso(50 * hour))
-    expect(threadsDueRecheck([t], T0 + 25 * hour, tasks)).toEqual([])
-    const due = threadsDueRecheck([t], T0 + 26 * hour, tasks)
-    expect(due).toHaveLength(1)
-    expect(due[0].overdue.deadline).toBe(iso(50 * hour))
+    // His card says so; the node is not woken for it (2026-12-23: a card that waits on him is on his card).
     expect(overdueLine(t, 'VP', T0 + 27 * hour, (s) => s, iso(50 * hour))).toContain('A linked task is due')
-    const sent = { ...t, recheck: { ...t.recheck, at: iso(26 * hour) } }
-    expect(threadsDueRecheck([sent], T0 + 27 * hour, tasks)).toEqual([])
-    expect(threadsDueRecheck([{ ...sent, updatedAt: iso(27 * hour) }], T0 + 28 * hour, tasks)).toEqual([])
-    const pending = { ...sent, recheck: { ...sent.recheck, pending: true } }
-    expect(threadsDueRecheck([pending], T0 + 26 * hour + MIN, tasks)).toEqual([])
-    expect(threadsDueRecheck([pending], T0 + 26 * hour + RETRY_MS, tasks)).toHaveLength(1)
+    expect(threadsDueRecheck([t], T0 + 26 * hour, tasks)).toEqual([])
     expect(threadDeadline(t, [{ id: 'open', due_date: 'bad' }], T0)).toBeUndefined()
     expect(threadDeadline(t, tasks, T0 + 51 * hour)).toBeUndefined()
   })
@@ -238,48 +230,32 @@ describe('3. a thread that waits too long with nothing from the node', () => {
     expect(threadOverdue(old, T0, iso(6 * hour))?.deadline).toBe(iso(6 * hour))
   })
 
-  it('a daily check never tells the node to repeat an unchanged ask or rewrite a checked time', () => {
+  it('a node is woken only for his message with no reply: never for a card that waits on him, nor a quiet one of its own', () => {
     const f = openThread(emptyThreads('vp'), { title: 'Pick a date', text: 'Pick the date for the team offsite: May 3 or May 10. Both venues hold it until Friday.', from: 'node', options: [{ label: 'Book May 3', recommended: true }, { label: 'Book May 10' }], user_kind: 'user_own', user_kind_why: 'The user asked to pick a date' }, 'task:vp', iso(0)).file
-    const due = threadsDueRecheck(f.threads, T0 + NEEDS_QUIET_MS)
-    expect(due).toHaveLength(1)
-    const body = threadRecheckBody(due, T0 + NEEDS_QUIET_MS)
-    expect(body).toContain('If nothing changed, leave the thread unchanged')
-    expect(body).not.toContain('update its summary with where it stands now')
-  })
-
-  it('a card that holds an open letter: the node is asked once a day to check it, his card shows no clock', () => {
-    const holds = { id: 'th-aaaaaaaaaaaa', title: 'Rent the van?', createdAt: iso(0), ...thread({ state: 'needs', by: 'task:vp', updatedAt: iso(0), letter: { id: 'lt-1' } as T['letter'], opener: { text: 'Rent the van?', at: iso(0), from: 'node' } }) } as OrgThread
-    const now = T0 + NEEDS_QUIET_MS
-    expect(threadsDueRecheck([holds], now - MIN)).toEqual([])
-    const due = threadsDueRecheck([holds], now)
-    expect(due).toHaveLength(1)
-    expect(threadRecheckBody(due, now)).toContain('lt-1')
-    expect(toldOverdue(holds, now)).toBeNull()
-    expect(overdueLine(holds, 'VP', now + OVERDUE_SHOW_MS)).toBeNull()
+    expect(threadOverdue(f.threads[0]!, T0 + NEEDS_QUIET_MS)?.why).toBe('needs')
+    const quiet = openThread(f, { title: 'Order the chairs', text: 'Under way.', from: 'node', state: 'working' }, 'task:vp', iso(0)).file
+    expect(threadsDueRecheck(quiet.threads, T0 + 3 * NEEDS_QUIET_MS)).toEqual([])
   })
 
   it('a wake is due once per stretch, and the note names each thread with what to do', () => {
     let f = fileMessage(emptyThreads('vp'), { text: 'why still queued?', via: 'chat', at: iso(0) }).file
-    f = openThread(f, { title: 'Admin prompt at the home PC', text: 'Click yes once on its admin prompt so the backup agent can finish installing.', from: 'task', user_kind: 'user_info', user_kind_why: 'Only he can sit at that PC' }, 'task:vp', iso(0)).file
-    f = setAnswers(f, new Map()).file
+    f = fileMessage(f, { text: 'and the second one?', via: 'chat', at: iso(0) }).file
     const threads = f.threads as OrgThread[]
-    const now = T0 + NEEDS_QUIET_MS
+    const now = T0 + REPLY_DUE_MS
     const due = threadsDueRecheck(threads, now)
-    expect(due.map((d) => d.overdue.why).sort()).toEqual(['needs', 'reply'])
+    expect(due.map((d) => d.overdue.why)).toEqual(['reply', 'reply'])
     const body = threadRecheckBody(due, now)
     for (const d of due) expect(body).toContain(d.thread.id)
     expect(body).toContain('has no reply on this thread')
-    expect(body).toContain('Check it still stands')
-    const marked = threads.map((t) => ({ ...t, recheck: { since: due.find((d) => d.thread.id === t.id)!.overdue.since, at: iso(NEEDS_QUIET_MS), why: 'reply' as const } }))
+    const marked = threads.map((t) => ({ ...t, recheck: { since: due.find((d) => d.thread.id === t.id)!.overdue.since, at: iso(REPLY_DUE_MS), why: 'reply' as const } }))
     expect(threadsDueRecheck(marked, now + MIN)).toEqual([])
     // One that never went in (a failed send, a restart before it): tried again after RETRY_MS, not every pass.
     const pending = marked.map((t) => ({ ...t, recheck: { ...t.recheck, pending: true } }))
     expect(threadsDueRecheck(pending, now + MIN)).toEqual([])
     expect(threadsDueRecheck(pending, now + RETRY_MS)).toHaveLength(2)
     // And his card never says "reminded" for it.
-    const notSent = pending.find((t) => t.state === 'needs')!
-    expect(overdueLine(notSent, 'VP', now + OVERDUE_SHOW_MS)).not.toContain('reminded')
-    expect(overdueLine(marked.find((t) => t.state === 'needs')!, 'VP', now + OVERDUE_SHOW_MS)).toContain('Walnut reminded VP')
+    expect(overdueLine(pending[0]!, 'VP', now + OVERDUE_SHOW_MS)).not.toContain('reminded')
+    expect(overdueLine(marked[0]!, 'VP', now + OVERDUE_SHOW_MS)).toContain('Walnut reminded VP')
   })
 })
 
@@ -373,13 +349,13 @@ describe('5. his message outdates the summary until the node rewrites it', () =>
     expect(tidy.items.filter((i) => i.why === 'summary').map((i) => i.id)).toContain(id)
     // Every stale summary is listed ahead of any other reason.
     expect(whys.slice(0, whys.filter((w) => w === 'summary').length).every((w) => w === 'summary')).toBe(true)
-    expect(staleSummaries(other.threads, T0 + 4 * MIN).map((x) => x.id)).toContain(id)
-    expect(staleSummaryReason([t])).toContain(`${id} "Is it you?": its summary is older than his message`)
+    expect(unrepliedThreads(other.threads, T0 + 4 * MIN).map((x) => x.id)).toContain(id)
+    expect(unrepliedReason([t])).toContain(`${id} "Is it you?": his message ${iso(2 * MIN)}`)
     // The node rewrites it: no longer stale, off the reminder and the stop check.
     const fixed = updateThread(replied, id, { reply: 'It is you: the team starts the read-only check now.', state: 'answered' }, 'task:vp', iso(3 * MIN)).file
     expect(summaryBehindHim(fixed.threads[0])).toBe(false)
     expect(cardView(fixed.threads[0]).summary.stale).toBeUndefined()
-    expect(staleSummaries(fixed.threads, T0 + 4 * MIN)).toEqual([])
+    expect(unrepliedThreads(fixed.threads, T0 + 4 * MIN)).toEqual([])
   })
 
   it('a state-only write does not make it current; pending, snoozed and closed threads are not held', () => {
@@ -387,8 +363,8 @@ describe('5. his message outdates the summary until the node rewrites it', () =>
     let g = fileMessage(f, { text: 'yes', via: 'follow-up', threadId: id, at: iso(2 * MIN) }).file
     g = updateThread(g, id, { state: 'answered' }, 'task:vp', iso(3 * MIN)).file
     expect(summaryBehindHim(g.threads[0])).toBe(true)
-    expect(staleSummaries(updateThread(g, id, { state: 'pending' }, 'task:vp', iso(4 * MIN)).file.threads, T0 + 5 * MIN)).toEqual([])
-    expect(staleSummaries(updateThread(g, id, { snooze: iso(60 * MIN) }, 'human', iso(4 * MIN)).file.threads, T0 + 5 * MIN)).toEqual([])
+    expect(unrepliedThreads(updateThread(g, id, { state: 'pending' }, 'task:vp', iso(4 * MIN)).file.threads, T0 + 5 * MIN)).toEqual([])
+    expect(unrepliedThreads(updateThread(g, id, { snooze: iso(60 * MIN) }, 'human', iso(4 * MIN)).file.threads, T0 + 5 * MIN)).toEqual([])
   })
 
   it('a legacy summary he answered stays stale through a state-only write (review 2026-11-08)', () => {

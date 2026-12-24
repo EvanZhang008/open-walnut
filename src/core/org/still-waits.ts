@@ -15,7 +15,6 @@ import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { hasOwnAnswer, waitsForAnswer, type HoldAnswer, type HoldThread } from './thread-answer-facts.js';
 import { reachedAt, summaryReplyAt } from './thread-reply-standing.js';
 import { flat, splitEarlier } from './thread-reply-view.js';
-import { onlyHoldsWork } from './thread-summary-content.js';
 import { ownResult } from './thread-words-over.js';
 
 interface Message { at?: string; arrivedAt?: string; answer?: HoldAnswer }
@@ -31,7 +30,7 @@ type Marked = Omit<HoldThread, 'messages'> & { messages: ReadonlyArray<Message &
  * so `needsAt` stands. undefined for none. Pure but for the switch.
  */
 function summaryResultAt(t: HoldThread, since: string): string | undefined {
-  const handedBack = t.state === 'needs' && answerBeforeAskNow() && !!t.needsAt && t.needsAt > since && !onlyHoldsWork(t.reply);
+  const handedBack = t.state === 'needs' && answerBeforeAskNow() && !!t.needsAt && t.needsAt > since;
   return t.state === 'answered' || handedBack ? ownResult(t)?.at : undefined;
 }
 

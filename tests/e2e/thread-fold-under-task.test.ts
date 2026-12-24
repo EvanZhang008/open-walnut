@@ -37,7 +37,7 @@ let port: number
 const ids = { main: '', vp: '', ten: '', three: '', result: '', other: '', tenAsk: '' }
 const HIS_REQUEST = '\u65b0\u4efb\u52a1\u9762\u677f\u592a\u5c0f\uff0c\u8981 10 \u4e2a\u8bbe\u8ba1\u9009'
 const PICK_OF_TEN = '\u65b0\u5efa\u4efb\u52a1\u9762\u677f\uff1a10 \u4e2a\u65b9\u6848\uff0c\u8bf7\u6311\u4e00\u4e2a'
-const KIND = { user_kind: 'user_own', user_kind_why: 'A look of his own screen that only he picks', design_review: 'sol: function 8/10, experience 8/10, interface 8/10; nothing to change' }
+const KIND = { user_kind: 'user_own', user_kind_why: 'A look of his own screen that only he picks' }
 // Each design says what it is in its own line (a card is refused when nothing on it says what A is).
 const PICKS = [
   { id: 'a', label: 'Design A (recommended)', recommended: true, detail: 'The wide panel: the title spans the whole card, with the host on the first row.' },

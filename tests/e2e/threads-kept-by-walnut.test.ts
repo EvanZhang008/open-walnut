@@ -5,9 +5,8 @@
  * this ... that's unbelievable, and very wasteful").
  *
  * A lead holds two of his threads: one it answered that he wrote after, one new and untitled whose
- * summary his message outdated. With the switch off, its turn end is held until it rewrites the
- * summary (the Stop hook) and its status question asks nothing about threads. On: the turn ends
- * with no hold, the status question lists both threads with what each lacks, and the answer's lines
+ * summary his message outdated. With the switch off its status question asks nothing about threads. On: the
+ * status question lists both threads with what each lacks, and the answer's lines
  * write the title, the state, the known mark and the close, by the lead itself, its words nowhere
  * (a status answer moves a thread's state alone, 2026-12-19). A
  * reaction the answer claims where he never wrote is not asked and not written.
@@ -30,7 +29,6 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { askStatus, settleStatusQuestion, statusKeepsThreads } from '../../src/core/sessions/status-question.js'
 import { threadsKeptNow } from '../../src/core/org/threads-kept.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { resetSummaryNudges } from '../../src/core/org/thread-summary-stop.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
@@ -100,10 +98,9 @@ afterAll(async () => {
 })
 
 describe('Walnut keeps a lead\'s Threads', () => {
-  it('off: the turn end is held for the summary, and the status question asks nothing about threads', async () => {
+  it('off: a thread whose message has its answer holds nothing, and the status question asks nothing about threads', async () => {
     await setKept(false)
-    resetSummaryNudges()
-    expect(await stopHold()).toContain(SEEDS)
+    expect(await stopHold()).not.toContain(SEEDS)
     const fake = fakeSession(() => 'FOR_USER_STATE: working\nFOR_USER_NOW: Comparing seed suppliers.')
     expect(await askStatus(taskId, SID, Date.now())).toBe(true)
     expect(fake.askSideQuestion.mock.calls[0][0] as string).not.toContain('FOR_USER_THREAD')
@@ -111,7 +108,6 @@ describe('Walnut keeps a lead\'s Threads', () => {
 
   it('on: no hold, and the answer\'s lines keep both threads by the lead itself', async () => {
     await setKept(true)
-    resetSummaryNudges()
     expect(await stopHold()).not.toContain(SEEDS)
     await settleStatusQuestion(SID, 10_000)
     const fake = fakeSession((q) => [

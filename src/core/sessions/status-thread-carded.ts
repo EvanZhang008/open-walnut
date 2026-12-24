@@ -61,13 +61,6 @@ export const CARD_WRITE_HOLD_MS = CARDS_WAIT_MAX_MS;
  * went on, and the question then read it as written while its decision line was still being read).
  */
 const unfinished = new Map<string, Set<Promise<void>>>();
-/**
- * The writes their session's status question went on without (cardsWritten gave up at its bound while
- * they still ran): each reads its own mark once at its end (the `wentOn` its work is handed) and tells
- * late what it refused. Kept per write, never per session: another turn's write of that session that
- * ends first reads nothing left for this one (review 2026-12-01). A hung write loses its mark.
- */
-const wentOn = new WeakSet<Promise<void>>();
 
 /**
  * A write still running this long after it was queued is hung: no later question waits for it (review
@@ -85,7 +78,6 @@ function noteUnfinished(sessionId: string, ended: Promise<void>, maxMs = UNFINIS
   if (unfinished.size > TASKS_MAX) unfinished.delete(unfinished.keys().next().value!);
   const gone = () => {
     own.delete(ended);
-    wentOn.delete(ended);
     if (!own.size && unfinished.get(sessionId) === own) unfinished.delete(sessionId);
   };
   const hung = setTimeout(gone, maxMs);
@@ -109,14 +101,13 @@ function heldAtMost(sessionId: string, write: () => Promise<unknown>, maxMs: num
 
 /**
  * Run `write` after the session's write still on its way, if any (each one held at most
- * CARD_WRITE_HOLD_MS); the question waits for both. `write` is handed `wentOn`: whether the session's
- * status question went on before this write ended, read once (it answers and forgets). Never rejects.
+ * CARD_WRITE_HOLD_MS); the question waits for both. Never rejects.
  */
-export function queueCardWrite(sessionId: string, write: (wentOn: () => boolean) => Promise<unknown>, holdMs = CARD_WRITE_HOLD_MS, hungMs = UNFINISHED_MAX_MS): Promise<void> {
+export function queueCardWrite(sessionId: string, write: () => Promise<unknown>, holdMs = CARD_WRITE_HOLD_MS, hungMs = UNFINISHED_MAX_MS): Promise<void> {
   let ended!: () => void;
   const mine = new Promise<void>((r) => { ended = r; });
   noteUnfinished(sessionId, mine, hungMs);
-  const run: Promise<void> = (writing.get(sessionId) ?? Promise.resolve()).then(() => heldAtMost(sessionId, () => write(() => wentOn.delete(mine)), holdMs, ended));
+  const run: Promise<void> = (writing.get(sessionId) ?? Promise.resolve()).then(() => heldAtMost(sessionId, write, holdMs, ended));
   writing.delete(sessionId);
   writing.set(sessionId, run);
   if (writing.size > TASKS_MAX) writing.delete(writing.keys().next().value!);
@@ -126,8 +117,7 @@ export function queueCardWrite(sessionId: string, write: (wentOn: () => boolean)
 
 /**
  * Wait for the session's card writes to end, at most `maxMs`. False when one still runs at the
- * bound (one past its hold bound too): the session's question goes on without it, which each write
- * still running hears at its end (its `wentOn`).
+ * bound (one past its hold bound too): the session's question goes on without it.
  */
 export async function cardsWritten(sessionId: string | undefined, maxMs = CARDS_WAIT_MAX_MS): Promise<boolean> {
   const own = sessionId ? unfinished.get(sessionId) : undefined;
@@ -135,7 +125,6 @@ export async function cardsWritten(sessionId: string | undefined, maxMs = CARDS_
   let timer: ReturnType<typeof setTimeout> | undefined;
   const done = await Promise.race([Promise.all([...own]).then(() => true), new Promise<boolean>((r) => { timer = setTimeout(() => r(false), maxMs); timer.unref?.(); })]);
   if (timer) clearTimeout(timer);
-  if (!done) for (const write of unfinished.get(sessionId) ?? []) wentOn.add(write);
   return done;
 }
 

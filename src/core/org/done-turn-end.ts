@@ -2,7 +2,7 @@
  * A Done check verdict of `handed` that came after the turn's end stopped waiting for it (done-read.ts
  * doneVerdictsFirst, at most DONE_TURN_WAIT_MS): the line was written as given, so its words and the
  * state it wrote come off the card again, back to what the card held before that line (review r1 of
- * the holding-words fix, B1; the task owner, 2026-12-12: the verdict wins, and the wait stays inside
+ * the held-line fix, B1; the task owner, 2026-12-12: the verdict wins, and the wait stays inside
  * the card write queue's hold). Only while the card still holds exactly what that line wrote: a later
  * write (his word, another turn's line, a thread_update) stands, and one beside the line's own write
  * (review r2, m3) is never in the undo. His message's filed answer is the answers job's own
@@ -10,7 +10,7 @@
  */
 import type { OrgThread } from './threads-model.js';
 import type { CardTag } from '../../lib/card-tag.js';
-import type { LineRefusal } from './reply-card-told.js';
+import { refusal, type LineRefusal } from './reply-card-told.js';
 import { doneLines } from './reply-part.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { doneLineKey, doneReadKind, type LineLike, type ThreadLike } from './done-has-result.js';
@@ -33,7 +33,7 @@ export type LineMade = ReadonlyMap<string, { before: OrgThread; after: OrgThread
  * The undo of each of `late`'s threads that its line moved into answered or gave a new description:
  * from that line's own write (`made`, the thread just before and just after it, under the lock), never
  * from reads around the whole turn's write, so a write of his or a merge beside it stays (review r2 of
- * the holding-words fix, m3). Pure.
+ * the held-line fix, m3). Pure.
  */
 export function lateUndos(late: ReadonlySet<string>, made: LineMade): Map<string, LateUndo> {
   const out = new Map<string, LateUndo>();
@@ -70,13 +70,13 @@ export async function undoLate(taskId: string, threadId: string, undo: LateUndo)
  * The turn's end's write of its card lines under the Done check (reply-card.ts applyReplyCards): the
  * verdicts in by `byMs` are known to `write` (cardLines doneHeld; it fills `held` with the threads it
  * held), the rest are written as given and undone by a late `handed`; then the reads are told
- * (done-read.ts tellDoneLate). Answers the threads whose verdict the Stop check sent back and the
- * session heard (toldAtStop): their nothing_to_read is not told again.
+ * (done-read.ts tellDoneLate). Answers the threads whose late verdict was told before for the very line
+ * (toldLateOf): their nothing_to_read is not told again.
  */
 export async function writeUnderDoneCheck(x: { taskId: string; sessionId: string; threads: readonly ThreadLike[]; lines: readonly LineLike[]; turnEnd: string; byMs?: number; write: (held: Set<string>, made: Map<string, { before: OrgThread; after: OrgThread }> | undefined) => Promise<void> }): Promise<Set<string>> {
-  const { doneVerdictsFirst, tellDoneLate, toldAtStop } = await import('./done-read.js');
+  const { doneVerdictsFirst, tellDoneLate, toldLateOf } = await import('./done-read.js');
   const late = await doneVerdictsFirst(x.taskId, x.sessionId, x.threads, x.lines, x.byMs);
-  const told = toldAtStop(x.taskId, x.sessionId, x.lines);
+  const told = toldLateOf(x.taskId, x.sessionId, x.lines);
   // Each line's own write, kept only when a verdict is still out (its undo is built from it).
   const made = late.size ? new Map<string, { before: OrgThread; after: OrgThread }>() : undefined;
   const held = new Set<string>();
@@ -97,14 +97,18 @@ export function doneAsksHim(taskId: string, cards: readonly CardTag[]): Set<stri
 }
 
 /**
- * Of the lines the Done check held (cardLines doneHeld), only those the write refused as nothing_to_read
- * were told there; any other (it wrote what else the line gave) is told by the late telling (done-read.ts
- * tellDoneLate skips `held`). Review r2 of the holding-words fix, M1: a held line told nowhere. A held
- * line's refusal is told once per wording (the task owner, 2026-12-12): its key names the words the check
- * read, so the same line again is not told twice and a new wording is told anew.
+ * Every line the Done check held (cardLines doneHeld) is told once: those the write refused as
+ * nothing_to_read by that, any other (it wrote what else the line gave, without its words) by its own
+ * refusal here (review r2 of the held-line fix, M1: a held line told nowhere). Each once per wording
+ * (the task owner, 2026-12-12): its key names the words the check read, so the same line again is not
+ * told twice and a new wording is told anew.
  */
-export function keepToldHeld(held: Set<string>, refused: LineRefusal[], taskId: string, lines: readonly Pick<CardTag, 'thread' | 'summary'>[]): void {
-  for (const id of [...held]) if (!refused.some((r) => r.why === 'nothing_to_read' && r.thread === id)) held.delete(id);
+export function tellHeld(held: Set<string>, refused: LineRefusal[], taskId: string, lines: readonly Pick<CardTag, 'thread' | 'summary'>[]): void {
+  for (const id of held) {
+    if (refused.some((r) => r.why === 'nothing_to_read' && r.thread === id)) continue;
+    const words = lines.find((c) => c.thread === id)?.summary?.trim();
+    if (words) refused.push(refusal.nothing(id, words));
+  }
   refused.forEach((r, i) => {
     const words = r.why === 'nothing_to_read' && r.thread && held.has(r.thread) ? lines.find((c) => c.thread === r.thread)?.summary?.trim() : undefined;
     if (words) refused[i] = { ...r, key: `${r.key}:${doneLineKey(taskId, r.thread!, words)}` };

@@ -8,7 +8,9 @@
  * and the line, which had no such attribute, was dropped with only a log row: the one send-back of
  * the turn was spent, and the decision reached him only through the status answer.
  *
- * Here: the line goes up with no word on his message (the card says only what it says now) or with since (what was done about it stands there); a line with decision="new" leaves
+ * Here: the line goes up with no word on his message (the card says only what it says now) or with
+ * since (what was done about it stands there); a decision line the store refuses is told to the session
+ * at once, in one note, so he need not write again; a line with decision="new" leaves
  * his message answered on its thread and opens the new decision as its own card; and a decision
  * line that cannot be read at the turn's end is named by the next status question.
  */
@@ -112,13 +114,19 @@ describe('a decision line after his words on its thread', () => {
     const rows = await cliTakes()
     // No kind on the line: thread_create's own door refuses the new thread.
     const line = `<walnut-card thread="${basil}" state="needs" title="Basil spot" ask="Windowsill or balcony rail for the basil?" summary="${PRICED}" options="Balcony rail (recommended); Windowsill" since="Noted that the spot may matter more." decision="new"/>`
-    expect((await stopHook(`x\n\n${line}`)).decision).toBe('block')
+    expect((await stopHook(`x\n\n${line}`)).decision).toBeUndefined()
+    await questionAfter(await turnEnds(rows, `x\n\n${line}`))
     const after = await threads()
     expect(of(after, basil)?.state).not.toBe('answered')
     expect(of(after, basil)?.reply ?? '').not.toContain('Noted that the spot may matter more.')
     expect(after.filter((t) => t.id !== basil && !t.closed)).toHaveLength(0)
-    // The turn goes on with the old decision asked again: the thread waits on him as before.
-    await questionAfter(await turnEnds(rows, POT_LINE(` since="Noted that the spot may matter more." decision="same"`)))
+    // One note starts the session's next turn: he writes nothing.
+    const note = await cliTakes()
+    expect(note).toHaveLength(1)
+    expect(note[0].message).toContain('outcome="card-line-late"')
+    expect(note[0].message).toContain('user_kind is kind="..."')
+    // The old decision asked again in the note's own turn: the thread waits on him as before.
+    await questionAfter(await turnEnds(note, POT_LINE(` since="Noted that the spot may matter more." decision="same"`)))
     expect((await waitingOnHim()).map((x) => x.id)).toEqual([basil])
   }, 60_000)
 
@@ -128,6 +136,7 @@ describe('a decision line after his words on its thread', () => {
     const SPOT = 'Windowsill or balcony rail for the basil?'
     const line = `<walnut-card thread="${basil}" state="needs" title="Basil spot" ask="${SPOT}" summary="${PRICED}" options="Balcony rail (recommended); Windowsill" ${KIND} since="Set the pot question aside, as he asked." decision="new"/>`
     expect((await stopHook(`The rail gets more sun.\n\n${line}`)).decision).toBeUndefined()
+    const q = await questionAfter(await turnEnds(rows, `The rail gets more sun.\n\n${line}`))
     const after = await threads()
     expect(of(after, basil)).toMatchObject({ state: 'answered', reply: 'Set the pot question aside, as he asked.' })
     const opened = after.filter((t) => t.id !== basil && !t.closed)
@@ -136,13 +145,10 @@ describe('a decision line after his words on its thread', () => {
     expect(opened[0].options?.map((o) => [o.label, !!o.recommended])).toEqual([['Balcony rail', true], ['Windowsill', false]])
     expect(opened[0].askId).toMatch(/^ask-/)
 
-    // The turn's end holds the line already written: nothing opens twice.
-    const q = await questionAfter(await turnEnds(rows, `The rail gets more sun.\n\n${line}`))
-    expect((await threads()).filter((t) => !t.closed && t.id !== basil)).toHaveLength(1)
     // One card for him, and the status question says it is up.
     expect((await waitingOnHim()).map((x) => x.id)).toEqual([opened[0].id])
     expect(q.prompt).toContain(`"${SPOT}"`)
-    // Even with the hold lost (a restart between the check and the turn's end), the same line opens nothing more.
+    // The same line read again opens nothing more.
     const again = await applyReplyCards({ task: (await getTask(flow.taskId))!, sessionId: SID, reply: line })
     expect(again.opened).toEqual([])
     expect(refusedNotWritten(again.refused)).toEqual([])
@@ -170,7 +176,7 @@ describe('a decision line after his words on its thread', () => {
     // No stop check ran (a hook from before it sent the last lines): the line is read at the turn's end only.
     const line = `<walnut-card thread="${spot.id}" state="needs" ask="Kitchen window or balcony rail?" summary="${PRICED}" options="Balcony rail; Kitchen window" ${KIND} colour="green"/>`
     const q = await questionAfter(await turnEnds(rows, `The kitchen window is shaded after noon.\n\n${line}`))
-    // Its row says the line was not written and why, in the Stop check's own words (reply-card-told.ts).
+    // Its row says the line was not written and why, in its own words (reply-card-told.ts).
     expect(q.prompt).toContain('your card line was not written: a card line of your reply was not read:')
     expect(q.prompt).not.toContain(ASKED_MARK)
   }, 60_000)

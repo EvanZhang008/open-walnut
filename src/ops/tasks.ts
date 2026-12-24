@@ -19,7 +19,7 @@ import { KEPT_ENTRIES_HEADER, NOTE_LEFT_OUT_FILE, splitNote } from '../core/note
 import { NOTE_REORG_CAP } from '../core/note-budget.js'
 import { isInboxProject } from '../core/inbox-project.js'
 import { agentStatusView, summaryAt, SUMMARY_IS_HISTORY } from '../core/user-status.js'
-import { USER_KINDS, USER_KIND_ABOUT_PARAM, USER_KIND_PARAM, USER_KIND_WHY_PARAM, USER_KIND_WORDS_PARAM, DESIGN_REVIEW_PARAM } from '../core/org/user-kind.js'
+import { USER_KINDS, USER_KIND_ABOUT_PARAM, USER_KIND_PARAM, USER_KIND_WHY_PARAM, USER_KIND_WORDS_PARAM } from '../core/org/user-kind.js'
 import { laneById, normalizeLanes, placeCard } from '../core/boards/board-lanes.js'
 import { agentMemoryRoomWords, agentMemoryWriterNote, type AgentMemory } from '../core/sessions/agent-memory.js'
 import {
@@ -900,9 +900,9 @@ const REPORT_CHANGE = z.object({
   waiting_kind: z.enum(['task', 'time', 'machine', 'outside', 'own', 'you', 'lead', 'other']).optional().describe('With waiting: what kind of thing it waits on (own: its own build, test run or deploy, which reads Working)'),
   next: z.string().max(300).optional().describe('Who does what next, one sentence'),
   ask_kind: z.enum(['yes_no', 'single', 'multi', 'text']).optional()
-    .describe('With needs: how the user answers: single (pick one) or multi (pick several) over text; never yes_no, whose [Yes] [No] keys say nothing of what a click does (refused)'),
+    .describe('With needs: how the user answers: single (pick one), multi (pick several), yes_no (its keys read Yes and No) or text'),
   ask_options: z.array(z.union([z.string().max(80), z.object({ id: z.string().max(40).optional(), label: z.string().max(80), detail: z.string().max(200).optional(), recommended: z.boolean().optional() })]))
-    .max(5).optional().describe('With single or multi: 1 to 5 options worth choosing, a few words each; mark the one you recommend. One alone when the question has one answer ("I am ready"): never a made-up second. No filler such as "Other"'),
+    .max(5).optional().describe('With single or multi: 1 to 5 options, a few words each; recommended marks your pick (shown first). One alone when the question has one answer ("I am ready"): never a made-up second'),
   ask_more: z.string().max(2000).optional().describe('With needs: the detail behind the ask, shown under More'),
   ask_id: z.string().max(40).optional()
     .describe('With needs: the decision the ask is (its id, ask-..., in task_get user_status.decision): left out, a reworded ask keeps the id it has, so nobody is told it changed; "new" when it is a different decision'),
@@ -912,7 +912,6 @@ const REPORT_CHANGE = z.object({
   user_kind_why: z.string().max(300).optional().describe(USER_KIND_WHY_PARAM),
   user_kind_words: z.string().max(500).optional().describe(USER_KIND_WORDS_PARAM),
   user_kind_about: z.string().max(200).optional().describe(USER_KIND_ABOUT_PARAM),
-  design_review: z.string().max(500).optional().describe(DESIGN_REVIEW_PARAM),
   same_as: z.string().max(200).optional().describe('With needs: the task in your team that owns this same decision, or the id (th-...) of the card that asks it. Keep it as a pointer, not a second Needs you ask. Its current decision must still be open.'),
   same_ask_reason: z.string().max(300).optional()
     .describe('With needs: only when a task in its tree already asks the user the same (409 same_ask) and this is really a different decision: one line saying why'),

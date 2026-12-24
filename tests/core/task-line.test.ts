@@ -12,7 +12,7 @@ const ago = (ms: number) => new Date(NOW - ms).toISOString()
 const base: UserStatusInput = { hasSession: true, processStatus: 'stopped', hasLeader: true, phaseChangedAt: ago(120_000) }
 /** A needs line set by a task names which of the user's kinds it is (org/user-kind.ts). */
 const OWN = { user_kind: 'outward', user_kind_why: 'It posts to a public channel as them' }
-/** What a needs card carries besides its ask (ask-clarity.ts bareCardRefusal refuses a bare one). */
+/** What a needs card carries besides its ask. */
 const MORE = { ask_more: 'The signed release note goes out in their name on the public channel at noon.' }
 const rep = (r: Partial<StatusReport>): StatusReport => ({ at: ago(60_000), ...r })
 

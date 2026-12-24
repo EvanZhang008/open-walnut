@@ -15,15 +15,15 @@
  *            message): its texts name no thread write at all;
  *   off      about threads, and never run for a session that writes card lines;
  *   lines    about threads: every text is in one table, names the line to write and no
- *            thread_update but the join call (joinWords) a Done line may need, and the reason
- *            ends by asking for the lines and no other words.
+ *            thread_update, and the reason ends by asking for the lines and no other words. Two
+ *            things go back and no third (2026-12-23): a line that cannot be read, and a message of
+ *            his that no line takes; the check writes nothing.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
-import { CARD_STOP_LINES, CARD_STOP_NO_HOLD, SAID_NUDGES, cardStopEnd, cardStopReason, saidNudgeKey } from '../../../src/core/org/reply-card-stop.js'
-import { answeredBeforeHimReason, staleSummaryReason } from '../../../src/core/org/thread-summary-stop.js'
+import { CARD_STOP_LINES, cardStopEnd, cardStopReason } from '../../../src/core/org/reply-card-stop.js'
+import { unrepliedReason } from '../../../src/core/org/thread-summary-stop.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
-import { joinWords } from '../../../src/core/org/thread-agent-files-switch.js'
 
 const ROUTE = 'src/web/routes/api-v1.ts'
 
@@ -33,7 +33,7 @@ const CHECKS: Record<string, { file: string; kind: Kind }> = {
   unansweredAtStop: { file: 'src/core/sessions/unanswered-at-stop.ts', kind: 'answers' },
   askUnansweredAtStop: { file: 'src/core/sessions/ask-unanswered.ts', kind: 'answers' },
   owedAtStop: { file: 'src/core/sessions/user-asks.ts', kind: 'answers' },
-  staleSummariesAtStop: { file: 'src/core/org/thread-summary-stop.ts', kind: 'off' },
+  unrepliedAtStop: { file: 'src/core/org/thread-summary-stop.ts', kind: 'off' },
   cardLinesAtStop: { file: 'src/core/org/reply-card-stop.ts', kind: 'lines' },
   replyLanguageAtStop: { file: 'src/core/sessions/reply-language-stop.ts', kind: 'answers' },
   // His own words the turn took, answered with the agent-ack line alone (2026-12-03).
@@ -93,20 +93,19 @@ describe('a check that asks for an answer names no thread write', () => {
   }
 })
 
-describe('the summaries check is never run for a session that writes card lines', () => {
-  const src = fs.readFileSync(CHECKS.staleSummariesAtStop.file, 'utf8')
-  const fn = src.slice(src.indexOf('export async function staleSummariesAtStop('))
+describe('the no-reply check is never run for a session that writes card lines', () => {
+  const src = fs.readFileSync(CHECKS.unrepliedAtStop.file, 'utf8')
+  const fn = src.slice(src.indexOf('export async function unrepliedAtStop('))
 
   it('its texts ask for thread_update, which is why it is off there (the words stay for a session with the tag off)', () => {
     const t = thread('th-0000000000a1', 'Orchard fence')
-    expect(staleSummaryReason([t])).toMatch(THREAD_WRITE)
-    expect(answeredBeforeHimReason([t], { at: '2026-11-25T11:00:00.000Z', thread: thread('th-0000000000a2', 'Seed order') })).toMatch(THREAD_WRITE)
+    expect(unrepliedReason([t])).toMatch(THREAD_WRITE)
   })
 
   it('it answers nothing for such a session before it reads a thread or builds a text', () => {
     const gate = fn.indexOf('.tagsReplies(task)) return null')
     expect(gate, 'the gate').toBeGreaterThan(0)
-    for (const later of ['readThreads(taskId)', 'staleSummaryReason(', 'answeredBeforeHimReason(', 'markChecked(']) {
+    for (const later of ['readThreads(taskId)', 'unrepliedReason(']) {
       expect(fn.indexOf(later), later).toBeGreaterThan(gate)
     }
   })
@@ -124,68 +123,32 @@ describe('the card line check sends back only lines to write', () => {
 
   it('the reason is built in one place, which ends it with the words that ask for lines alone', () => {
     expect([...src.matchAll(/\breason: (?!string\b)/g)]).toHaveLength(1)
-    expect(src).toContain('reason: due.length ? cardStopReason(due.map((x) => x.line), due.some((x) => x.answers)) : null')
+    expect(src).toContain('reason: due.length ? cardStopReason(due.map((x) => x.line)) : null')
     for (const n of [1, 2, 5]) {
       const lines = Array.from({ length: n }, (_, i) => `line ${i + 1}.`)
       expect(cardStopReason(lines).endsWith(cardStopEnd(n)), `${n} lines`).toBe(true)
       expect(cardStopEnd(n)).toMatch(/^Write only (?:this line|these lines) now, .*no other words about (?:it|them): anything else you add is shown to him as chat\.$/)
     }
-    // His words are owed an answer: the end asks for it, or a session that obeyed it would lose its decision.
-    expect(cardStopReason(['line 1.'], true)).toMatch(/Write only that answer and the line asked for now: anything else you add is shown to him as chat\.$/)
   })
 
-  it('no text of the table names a thread write: each names the line', () => {
+  it('two things go back, each naming the line to write and no thread write', () => {
     const t = { id: 'th-0000000000a1', title: 'Orchard fence' }
     const texts: Record<keyof typeof CARD_STOP_LINES, string> = {
       unread: CARD_STOP_LINES.unread(`${t.id}: state is working, waiting, answered, done, needs, not "finished"`),
-      gone: CARD_STOP_LINES.gone(`${t.id} is closed: a new ask about it is a new thread, which Walnut files and names to you`),
-      unnamed: CARD_STOP_LINES.unnamed('th-placeholder'),
-      merge: CARD_STOP_LINES.merge(t.id, 'A thread cannot be merged into itself'),
-      close: CARD_STOP_LINES.close(t.id, 'The user_words you quoted are not in a message of his in this thread written after everything said in it'),
-      needs: CARD_STOP_LINES.needs(t.id, 'A question reaches the user only when it is theirs: name its user_kind'),
       missing: CARD_STOP_LINES.missing(t),
-      nothing: CARD_STOP_LINES.nothing(t.id, 'handed'),
-      said: CARD_STOP_LINES.said({ thread: t.id, what: 'continues', attr: 'continues="#9"', why: `#9 is no request of ${t.id}; its requests: #1, #2` }),
     }
-    // A join is the session's own thread_update call (joinWords; 2026-12-19, the agent alone files his
-    // messages, no card line merges): the one thread write the table names, where a Done line may be
-    // the same matter as another open thread.
-    expect(texts.nothing).toContain(joinWords(t.id))
-    for (const [kind, text] of Object.entries(texts)) expect(text.replace(joinWords(t.id), '<join>'), kind).not.toMatch(THREAD_WRITE)
-    // The store's fields in a decision's refusal are given as the line's own attributes.
-    expect(texts.needs).toContain('In a card line user_kind is kind="..." and user_kind_why is why="...".')
+    for (const [kind, text] of Object.entries(texts)) expect(text, kind).not.toMatch(THREAD_WRITE)
     expect(texts.missing).toContain(`<walnut-card thread="${t.id}" state="answered"/>`)
-    // A close the store refused comes back as a line to write again, with the store's field under the line's name.
-    expect(texts.close).toContain('In a card line user_words is words="...".')
-    expect(texts.close).toMatch(/its line again with words="\.\.\." quoting him exactly\.$/)
-    // A refused place names the line's attribute and the thread's numbers, and asks for the line again.
-    expect(texts.said).toContain(`continues="#9" (#9 is no request of ${t.id}; its requests: #1, #2). Its line again with continues="..."`)
   })
 
-  it('a place the turn end would refuse (threads_reply_said) holds a turn once; a stop that follows a hold runs no card check', () => {
-    expect(SAID_NUDGES).toBe(1)
-    // A line held for its apart split is tried on the split made on a copy, and keyed as the session wrote it (reply-card-apart.ts apartAtStop).
-    expect(src).toContain('placeRefusedAtStop(on, c).map((r) => ({ ...r, thread: as })).filter((r) => (nudged.get(`${taskId}:${saidNudgeKey(r)}`) ?? 0) < SAID_NUDGES)')
-    // Keyed on the value written, as every other hold: the same wrong value is held once, a new one once more.
-    expect(saidNudgeKey({ thread: 'th-a', what: 'continues', attr: 'continues="#9"' })).not.toBe(saidNudgeKey({ thread: 'th-a', what: 'continues', attr: 'continues="#8"' }))
-    // A held line is still held for the turn's end, at both spots: an end that cannot see it writes it all the same.
-    expect(src.match(/if \(placeHeld\(tried\.card, tried\.file, c\.thread\) \|\| apartHeld\) \{ good\.push\(c\); continue; \}/g)?.length).toBe(2)
-    expect(src).not.toMatch(/if \(placeHeld\(c\)\) continue;/)
-    // The check is validateSaid itself, on the threads as they stand (thread-requests-said.ts saidRefusedNow), never a copy.
-    expect(src).toContain('saidRefusedNow(file.threads, said)')
-    expect(src).not.toMatch(/\bvalidateSaid\(/)
-    // The hook's second stop of a turn (stop_hook_active) asks the route with again=true: only the language check runs there.
+  it('the check writes nothing: no store write, no decision, no close, no model read', () => {
+    expect(src).not.toMatch(/\b(?:applyNeedsCard|applyCloseCard|patchThread|mergeThread|writeThreads\w*|mutateThreads|judge\w+|startDoneRead)\(/)
+  })
+
+  it('the hook\'s second stop of a turn (stop_hook_active) runs no card check', () => {
     const branch = stopBranch()
     const again = branch.slice(branch.indexOf("if (req.query.again === 'true') {"), branch.indexOf('const { checksWithin }'))
     expect(again).toContain('replyLanguageAtStop(')
     expect(again).not.toContain('cardLinesAtStop(')
-  })
-
-  it('a line that names no open thread, or no thread at all, holds no turn by itself: there is nothing to write in its place', () => {
-    expect(src).toContain('open.some((x) => !CARD_STOP_NO_HOLD.includes(x.kind)) ? open : []')
-    expect([...CARD_STOP_NO_HOLD].sort()).toEqual(['gone', 'unnamed'])
-    // Each of them says so: no line is asked for in its place.
-    const said: Record<string, string> = { gone: CARD_STOP_LINES.gone('th-0000000000a1 is closed'), unnamed: CARD_STOP_LINES.unnamed('none') }
-    for (const kind of CARD_STOP_NO_HOLD) expect(said[kind], kind).toMatch(/That line is not written; give no line for it\.$/)
   })
 })

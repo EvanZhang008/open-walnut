@@ -17,7 +17,8 @@ import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { cardLines, opWroteThisTurn, seenUpTo, tagsReplies, type ReplySaw } from '../../../src/core/org/reply-card.js'
 import { askedAlready, cardsNow, cardsNowRead, closeKey, closesNow, needsKey, needsPatch, notOpenReason, summaryIsTheDecisions, upAlready } from '../../../src/core/org/reply-card-decision.js'
-import { CARD_STOP_LINES, owedMessage } from '../../../src/core/org/reply-card-stop.js'
+import { owedMessage } from '../../../src/core/org/reply-card-stop.js'
+import { LINE_TOLD_TEXTS } from '../../../src/core/org/reply-card-told.js'
 import { readCardTags, type CardTag } from '../../../src/lib/card-tag.js'
 import { listForQuestion, planThreadWrites, PROGRESS_MAX, readThreadLines, threadQuestionBlock } from '../../../src/core/sessions/status-threads.js'
 import { emptyThreads, fileMessage, mergeThreads, setAnswers, updateThread, ThreadError, THREAD_TITLE_MAX, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
@@ -300,7 +301,7 @@ describe('a decision line is the thread_update it stands for', () => {
     expect(patch.reply).toBe('')
     let why = ''
     try { updateThread(answered, fence.id, patch, 'task:lead-1', at(7)) } catch (err) { why = (err as Error).message }
-    expect(why).toMatch(/says too little to decide on/)
+    expect(why).toMatch(/the card has no summary/)
     // Nothing was written: the thread still reads its result.
     expect(answered.threads[0]).toMatchObject({ state: 'answered', reply: result })
     // Choices named again keep their stored lines only while the pick is still first.
@@ -349,7 +350,7 @@ describe('a decision line is the thread_update it stands for', () => {
     expect(patch.reply).toBe('')
     let why = ''
     try { updateThread(built, fence.id, patch, 'task:lead-1', at(10)) } catch (err) { why = (err as Error).message }
-    expect(why).toMatch(/says too little to decide on/)
+    expect(why).toMatch(/the card has no summary/)
     // A thread that never waited on him, and a closed one.
     expect(summaryIsTheDecisions({ title: 'Orchard fence', state: 'answered', replyAt: at(1) })).toBe(false)
     expect(summaryIsTheDecisions({ title: 'Orchard fence', state: 'needs', closed: { how: 'acked', at: at(7), by: 'user' } })).toBe(false)
@@ -360,10 +361,9 @@ describe('a decision line is the thread_update it stands for', () => {
     const seeds = f.threads[1]
     let why = ''
     try { updateThread(f, seeds.id, needsPatch(seeds, { ...card, thread: seeds.id }), 'task:lead-1', at(6)) } catch (err) { why = (err as Error).message }
-    expect(why).toMatch(/says too little to decide on: under its question it only says the question again/)
-    expect(why).toMatch(/summary="\.\.\." in its card line/)
-    // The send-back carries that reason to the session.
-    expect(CARD_STOP_LINES.needs(seeds.id, why)).toMatch(/was not put to him\. Not handed to the user: the card says too little/)
+    expect(why).toMatch(/the card has no summary, so it shows him one line/)
+    // What is told carries that reason to the session.
+    expect(LINE_TOLD_TEXTS.needs(seeds.id, why)).toMatch(/was not put to him\. Not handed to the user: the card has no summary/)
   })
 
   it('a title goes on any thread, titled or not (2026-12-21)', () => {

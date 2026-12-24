@@ -52,18 +52,15 @@
  * Pure: every function takes the file and returns the next one, or throws ThreadError. The
  * store (threads-store.ts) runs them under the file lock.
  */
-import { tldrRefusal } from './thread-tldr-check.js';
 import type { ThreadVia } from './thread-row-words.js';
 import { mergedTurnWrites, normalizeTurnWrites } from './turn-write-mark.js';
 import { userKindVerdict, type UserKindInput } from './user-kind.js';
-import { askClarityRefusal, choiceLabels, choiceShapes, needsCardRefusal, questionOfCard, showsDesign, type CardShown } from './ask-clarity.js';
-import { asksThere, endedReportAsk, picksChoice, returnRefusal, returnedReply, wroteSinceNeeds } from './thread-return.js';
+import { choiceShapes, noSummaryRefusal } from './ask-card.js';
+import { asksThere, endedReportAsk, picksChoice, returnRefusal, returnedReply, sameOptions, wroteSinceNeeds } from './thread-return.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { cardCheckNow, earlierResultOf, forNowMark, joinRefusal, waitsOnHisDecision, withEarlierOf, withoutEarlier } from './thread-one-matter.js';
 import type { AskOption } from '../user-status.js';
-import { AskOptionsError, checkNeedsOptions, threadOptionsOf } from './thread-options.js';
-import { NO_BUTTONS_WORDS } from './ask-choice.js';
-import { oneCardNow } from './one-card.js';
+import { AskOptionsError, lacksOptions, NEEDS_OPTIONS_MESSAGE, threadOptionsOf } from './thread-options.js';
 import { storedOptions } from '../ask-options.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import { maskedView } from '../credential-originals.js';
@@ -81,7 +78,6 @@ import { marksAskId } from './ask-id-words.js';
 import { BRANCH_OUT } from './box-ref.js';
 import { isLateFor, placedByTime, withLateMessage } from './thread-late.js';
 import { readsAsPlainReaction, readsAsThanks } from './plain-reaction.js';
-import { settleSeenOwnNow } from './settle-seen-switch.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { ackAnswersOn, ackOwedState, ackSeenOf, ownBoxPress, type AckSeen } from './thread-answer-ack.js';
 import { hisLastAt, reachedAt } from './thread-reply-standing.js';
@@ -96,7 +92,6 @@ import { heldResult, normalizeWordsOver, wordsOverMark } from './thread-words-ov
 import { carriedSummaryOf, mergeCarryOf, type CarriedSummary, type MergeCarry } from './thread-merge-carry.js';
 import { normalizeFullTold } from './card-full-told.js';
 import { normalizeAskRead } from './ask-read-mark.js';
-import { ASKS_OUTSIDE_NEEDS, asksHimNow, holdsChoices, summaryPointsElsewhere, summaryRepeatsHim } from './thread-summary-content.js';
 import { ackHoldsResult, isKnown, lineMay, NO_LINE_REPLY } from './thread-known.js';
 import { repeatsAcknowledged } from './thread-ack-repeat.js';
 import { reactionHomeClear } from './thread-agent-files.js';
@@ -571,14 +566,6 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.replyAt !== undefined && !(isStr(next.replyAt) && next.reply)) delete next.replyAt;
   if (next.recheck && !(typeof next.recheck === 'object' && isStr(next.recheck.since) && isStr(next.recheck.at))) delete next.recheck;
   if (next.unseenTold !== undefined && !(next.unseenTold && typeof next.unseenTold === 'object' && isStr(next.unseenTold.batch) && isStr(next.unseenTold.at))) delete next.unseenTold;
-  // A repeat count that is not a whole number of at least 1 is dropped (absent reads as none, thread-recheck.ts repeatGapMs).
-  if (next.recheck && 'repeats' in next.recheck) {
-    const n = next.recheck.repeats;
-    if (!(typeof n === 'number' && Number.isInteger(n) && n > 0)) {
-      const { repeats: _drop, ...rest } = next.recheck;
-      next.recheck = rest;
-    }
-  }
   liftLegacyWatch(next);
   if (next.watched && !(typeof next.watched === 'object' && isStr(next.watched.at) && Number.isFinite(Date.parse(next.watched.at)))) delete next.watched;
   else if (next.watched && !isStr(next.watched.by)) next.watched = { ...next.watched, by: 'human' };
@@ -1031,7 +1018,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   const reopened = !!named && !!named.closed && !named.movedTo && !named.mergedInto;
   // Only the agent files his chat message (thread-agent-files.ts): no join for its timing or for a quote.
   // A bare reaction ("Done", "ok, thanks") is about the node's newest answer, never a subject of its own
-  // (2026-11-23: his "Done" became a third thread of one issue). threads_settle_seen_own: his act on that
+  // (2026-11-23: his "Done" became a third thread of one issue). His act on that
   // answer joins too (actOnAnswered: a thanks or a receipt, several phrases in a row, "ok, understood,
   // thanks." in Chinese, on an answered card that asks him nothing), where the older rule's two words at
   // most made it a new request on a card of its own (QA r33). A card waiting on his decision (needs, an
@@ -1040,7 +1027,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   // reacted to yet (reactionHomeClear).
   const bare = !named && !!input.joinRecent && input.via === 'chat';
   const plain = bare && isPlainReaction(text);
-  const answeredNewest = bare && (plain || settleSeenOwnNow()) ? latestAnswered(file, input.at) : undefined;
+  const answeredNewest = bare ? latestAnswered(file, input.at) : undefined;
   const actsOnNewest = !!answeredNewest && actOnAnswered(answeredNewest, message);
   const reaction = (plain || actsOnNewest) && answeredNewest && reactionHomeClear(file, input.at, answeredNewest, REACTION_JOINS_MS) ? answeredNewest : undefined;
   const target = named ?? reaction;
@@ -1081,7 +1068,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   if (target && (isOpen(target) || reopened)) {
     // Filed after the node's newer write (thread-late.ts): in its place by time, the standing state and its options kept.
     if (late(target)) {
-      // threads_settle_seen_own: his thanks typed on the answered card is his act here too (review r31 r2, m5: found by the act guard's behaviour test).
+      // His thanks typed on the answered card is his act here too (review r31 r2, m5: found by the act guard's behaviour test).
       const acts = (target === named || target === reaction) && actOnAnswered(target, message, inBox || reopened);
       const filed: ThreadMessage = acts ? { ...message, act: true } : message;
       const next = withLateMessage(readsNothingOnItsThread(filed) ? target : reacted(target), filed);
@@ -1090,13 +1077,13 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     }
     // A bare reaction moves nothing: it is his "ok" to what the node said, never an answer to a
     // decision nor a new turn for the node (review 2026-11-23).
-    // threads_settle_seen_own: a thanks or a receipt joined so is his act on that answer, decided as on its card (QA r33).
+    // A thanks or a receipt joined so is his act on that answer, decided as on its card (QA r33).
     if (target === reaction) {
       const filed: ThreadMessage = actOnAnswered(target, message) ? { ...message, act: true } : message;
       const next: OrgThread = { ...recordReaction(target, input.at), messages: [...target.messages, filed], updatedAt: input.at, by: 'human' };
       return { file: replace(file, next, input.at), thread: next, message: filed, created: false, duplicate: false, joined: 'reaction' };
     }
-    // threads_settle_seen_own: his bare "ok, thanks" typed on an answered card is his act on it, never a
+    // His bare "ok, thanks" typed on an answered card is his act on it, never a
     // new request (2026-12-13, QA r31: the card went working and no line or settle could close it again).
     // It reads the answers before it, and the card keeps its state (thread-settle.ts actsOnly).
     // The act is decided here, once, and kept as a mark on the message (ThreadMessage.act): every reader reads the mark.
@@ -1200,16 +1187,16 @@ function boxActOn(t: OrgThread, acted: ThreadMessage, seen: Parameters<typeof bo
 }
 
 /**
- * His message on card `t` only acts on its answer (threads_settle_seen_own on): `t` answered, the
+ * His message on card `t` only acts on its answer: `t` answered, the
  * message a thanks or a receipt (plain-reaction.ts readsAsThanks: never a bare consent such as "yes" or
  * "ok", which may say yes to something) with no picture, not a letter's, not opening it again nor typed in
  * a box of it that reads nothing (`otherDoor`; a kept box that reads its entries is his act on that box,
  * QA r33), and nothing on the card asks him anything (thread-settle.ts
- * cardAsksHim, the settled rule's own ask check). The lead's rule: a thanks is an act, not a request.
- * Decided only when the message is filed (fileMessage), kept as its `act` mark. Pure but for the switch.
+ * cardAsksHim). The lead's rule: a thanks is an act, not a request.
+ * Decided only when the message is filed (fileMessage), kept as its `act` mark. Pure.
  */
 export function actOnAnswered(t: Pick<OrgThread, 'state' | 'closed' | 'messages' | 'reply'>, m: Pick<ThreadMessage, 'text' | 'via' | 'images' | 'delivery'>, otherDoor = false): boolean {
-  if (!settleSeenOwnNow() || otherDoor || t.closed || t.state !== 'answered') return false;
+  if (otherDoor || t.closed || t.state !== 'answered') return false;
   // Only his own words are his act: an agent's, an automation's or a test run's reply is not (personsReply).
   if (!personsReply(m)) return false;
   if (m.via === 'letter' || m.images?.length || !readsAsThanks(m.text)) return false;
@@ -1260,25 +1247,17 @@ function ackReaction(t: OrgThread, by: ThreadWriter, at: string): OrgThread {
 const waitsOnUser = (state: ThreadState): boolean => state === 'needs';
 
 /**
- * A thread's card as he reads it (ask-clarity.ts CardShown): its title and question, and under them
- * its summary (with none, the first line of the node's post) and the line each choice has of its own.
- * Every door that hands him a thread, or rewords one that waits on him, passes it: tests/core/org/ask-clarity-doors.test.ts.
+ * What a card handed to him needs, as fields: a summary when its post is longer than the line it shows,
+ * its kind and why (`askWords`: the ask's own words, where the ids of words it cites are looked for), and
+ * his answers as buttons. The words of the question are read by nobody (tell-and-ask-rule.ts).
  */
-export function threadCardShown(card: { title: string; ask?: string; summary?: string; opener?: string; options?: unknown }): CardShown {
-  const under = card.summary?.trim() ? card.summary : (card.opener ?? '').trim().split('\n').find((l) => l.trim()) ?? '';
-  return { headlines: [card.title, card.ask].filter(isStr), body: [under, ...choiceShapes(card.options).map((c) => c.detail ?? '')] };
-}
-
-/**
- * The question is the card's question (questionOfCard: its title and ask), never the body under it:
- * the body goes as `detail` (2026-12-01, a full card refused over words in its body). `askWords`: the
- * ask's own words, where the ids of cited words are looked for.
- */
-function checkHandedToUser(by: ThreadWriter, input: UserKindInput & { options?: unknown }, askWords: string, detail: string, shown: CardShown): void {
+function checkHandedToUser(by: ThreadWriter, input: UserKindInput, card: { askWords: string; summary?: string; opener?: string; options?: unknown }): void {
   if (by === 'human') return;
-  const v = userKindVerdict({ ...input, subject: questionOfCard(shown), detail: isStr(detail) ? detail : '', labels: choiceLabels(input.options), choices: choiceShapes(input.options), shown }, { askWords });
-  // A choice asked with no buttons is the same refusal as choices listed with none (thread-options.ts).
-  if (!v.ok) throw new ThreadError(v.message.includes(NO_BUTTONS_WORDS) ? 'needs_options' : 'user_kind', 409, v.message.replace(/^Not sent to the user:/, 'Not handed to the user:'));
+  const bare = noSummaryRefusal(card.summary, card.opener);
+  if (bare) throw new ThreadError('user_kind', 409, bare);
+  const v = userKindVerdict({ ...input, subject: card.askWords });
+  if (!v.ok) throw new ThreadError('user_kind', 409, v.message.replace(/^Not sent to the user:/, 'Not handed to the user:'));
+  if (lacksOptions(card.options, v.kind)) throw new ThreadError('needs_options', 409, NEEDS_OPTIONS_MESSAGE);
 }
 
 const SNOOZE_UNIT_MS: Record<string, number> = { m: 60_000, h: 3_600_000, d: 86_400_000 };
@@ -1588,11 +1567,9 @@ export interface UpdateOpts { line?: boolean; nodeCloses?: boolean; author?: boo
 /** New choices under new words and no `ask`: the question of the choices before goes with them, or he would answer it by the new buttons. Pure. */
 function withoutOldQuestion(t: OrgThread, patch: ThreadPatch, by: ThreadWriter): ThreadPatch {
   if (by === 'human' || !t.ask || patch.ask !== undefined || patch.decision === 'same' || !isStr(patch.reply) || !patch.reply.trim()) return patch;
-  const was = choiceLabels(t.options);
-  const now = choiceLabels(patch.options);
   // His reply took the choices off with the decision it ended: new ones are a new question too.
-  if (answerBeforeAskNow() && now.length && t.state !== 'needs' && wroteSinceNeeds(t)) return { ...patch, ask: '' };
-  return !was.length || !now.length || was.join('\n') === now.join('\n') ? patch : { ...patch, ask: '' };
+  if (answerBeforeAskNow() && Array.isArray(patch.options) && patch.options.length && t.state !== 'needs' && wroteSinceNeeds(t)) return { ...patch, ask: '' };
+  return !t.options?.length || !Array.isArray(patch.options) || !patch.options.length || sameOptions(patch.options, t.options) ? patch : { ...patch, ask: '' };
 }
 
 /**
@@ -1614,17 +1591,6 @@ function withItsChoices(t: OrgThread, patch: ThreadPatch, by: ThreadWriter): Thr
 export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, by: ThreadWriter, at: string, source?: ThreadTextSource, opts: UpdateOpts = {}): { file: ThreadsFile; thread: OrgThread } {
   checkPatch(patch);
   patch = withItsChoices(find(file, id), withoutOldQuestion(find(file, id), patch, by), by);
-  // A node's summary must say something on its own: his card shows only it (org/thread-summary-content.ts),
-  // a closed card too, for its week in Done (a close needs no summary, but words given with one are his card's).
-  // A status line's words are judged where the line is read (status-threads.ts lineWords).
-  if (by !== 'human' && !opts.line && isStr(patch.reply)) {
-    const was = find(file, id);
-    // A chat reply itself (reply_is) may quote him: he read it so in the chat already.
-    const empty = summaryPointsElsewhere(patch.reply, { needs: (patch.state ?? was.state) === 'needs', holdsChoices: holdsChoices(patch.options ?? was.options) }) ?? (patch.reply_is === 'reply' ? null : summaryRepeatsHim(patch.reply, was.messages.map((m) => m.text)));
-    if (empty) throw new ThreadError('bad_input', 422, empty);
-    // A decision of his asked from a thread out of his Needs you reads as a result with no buttons.
-    if ((patch.state ?? was.state) !== 'needs' && asksHimNow(patch.reply)) throw new ThreadError('bad_input', 422, ASKS_OUTSIDE_NEEDS);
-  }
   file = stampLegacyReplyAt(file);
   let cur = find(file, id);
   // The writer says its reply holds what the unread ones say (`covers`, checked by threads-store.ts
@@ -1639,11 +1605,6 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     if (Object.entries(patch).every(([k, v]) => v === undefined || k === 'reply' || k === 'covers' || (k === 'state' && v === cur.state))) return { file, thread: cur };
   }
   if (by !== 'human' && cur.descriptionBy === 'human' && isStr(patch.description) && patch.description.trim() !== cur.description?.trim()) throw new ThreadError('bad_input', 409, HIS_DESCRIPTION);
-  // threads_explicit_open: a node's TL;DR that says its title again or names nothing of the thread is not written: a call
-  // is refused in words, a card line's goes (the Stop check sent it back in its turn: reply-card-stop.ts) (thread-tldr-check.ts).
-  const tldrWhy = by !== 'human' && isStr(patch.latest) ? tldrRefusal({ id, title: isStr(patch.title) ? patch.title : cur.title, description: isStr(patch.description) ? patch.description : cur.description }, patch.latest) : null;
-  if (tldrWhy && !opts.line) throw new ThreadError('bad_input', 422, tldrWhy);
-  if (tldrWhy) { patch = { ...patch }; delete patch.latest; }
   // A node's finished close (close with close_why, thread-node-close.ts) of a thread that is closed already.
   // A closed thread still reads its last state (answered), so a node may well close it again (2026-12-17:
   // such a close of a thread the node had dropped an hour before went down the reaction path, was refused
@@ -1747,30 +1708,11 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   }
   // Handed to the user: needs, from a state it was not in, or a closed thread reopened into it.
   if (handing) {
-    // The card's shape first (no summary hides all below the first line), then the question's words.
-    if (by !== 'human') {
-      const own = decisionSummary;
-      const card = needsCardRefusal({ title: patch.title ?? cur.title, summary: own || cur.opener?.text || '', hasSummary: !!own.trim(), opener: cur.opener?.text, options: choiceLabels(patch.options ?? cur.options) });
-      if (card) throw new ThreadError('user_kind', 409, card);
-    }
     // The ask's own words only: never older context, where a sender names its source (user-kind.ts).
-    checkHandedToUser(by, { ...patch, options: patch.options ?? cur.options, ...(cur.opener ? {} : { own_words: [patch.ask, patch.reply ?? cur.reply].filter(isStr).join('\n') }) }, [patch.title ?? cur.title, patch.ask, patch.reply].filter(isStr).join('\n'), [patch.reply, cur.reply, cur.opener?.text].filter(isStr).join('\n'),
-      threadCardShown({ title: patch.title ?? cur.title, ask: patch.ask ?? cur.ask, summary: decisionSummary, opener: cur.opener?.text, options: patch.options ?? cur.options }));
-  } else if (by !== 'human' && patchRewordsAsk(cur, patch)) {
-    // Leaving needs or closing is never held to it. A question already waiting on him, reworded: it
-    // must still read on its own (ask-clarity.ts), judged as the card he reads after this write (its
-    // stored summary and choices included), so a card stored before the bare-card check is rewritten
-    // whole or left as it is. Walnut's own writes on such a card all leave needs.
-    // The question is the card's question; its summary and opener are the body under it (questionOfCard).
-    const shown = threadCardShown({ title: patch.title ?? cur.title, ask: patch.ask ?? cur.ask, summary: patch.reply ?? cur.reply, opener: cur.opener?.text, options: patch.options ?? cur.options });
-    const unclear = askClarityRefusal(questionOfCard(shown), [patch.reply ?? cur.reply, cur.opener?.text].filter(isStr).join('\n'),
-      choiceLabels(patch.options ?? cur.options),
-      isStr(patch.design_review) ? patch.design_review : showsDesign([cur.title, cur.ask, cur.reply].filter(isStr).join('\n')) ? 'small: reviewed when it was handed over' : '',
-      { ...(cur.opener ? {} : { ownWords: [patch.ask ?? cur.ask, patch.reply ?? cur.reply].filter(isStr).join('\n') }), choices: choiceShapes(patch.options ?? cur.options), standalone: true,
-        // The card keeps no kind: one handed with no buttons (a fact he answers in words) is not asked for them
-        // again on a reword; taking its buttons off, or a kind it names now, is read as written (ask-choice.ts).
-        freeText: patch.user_kind === 'user_info' || (patch.options === undefined && !choiceLabels(cur.options).length), shown });
-    if (unclear) throw new ThreadError(unclear.includes(NO_BUTTONS_WORDS) ? 'needs_options' : 'user_kind', 409, unclear.replace(/^Not sent to the user:/, 'Not handed to the user:'));
+    checkHandedToUser(by, patch, { askWords: [patch.title ?? cur.title, patch.ask, patch.reply].filter(isStr).join('\n'), summary: decisionSummary, opener: cur.opener?.text, options: patch.options ?? cur.options });
+  } else if (by !== 'human' && patchRewordsAsk(cur, patch) && patch.options !== undefined && cur.options?.length && lacksOptions(patch.options, patch.user_kind)) {
+    // A question already waiting on him keeps its buttons: a write may change them, never take them all off.
+    throw new ThreadError('needs_options', 409, NEEDS_OPTIONS_MESSAGE);
   }
   if (patch.watch === false && cur.watched) checkHisWatch(cur, by, 'unwatched');
   if (patch.close && !cur.closed) checkHisWatch(cur, by, 'closed');
@@ -1889,11 +1831,6 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   }
   // Its options are its needs: a thread that leaves needs keeps none.
   if (next.state !== 'needs') delete next.options;
-  // A needs write whose summary lists choices in words carries them as options (his own request,
-  // `ask`, is his words: never judged).
-  if (next.state === 'needs' && (patch.state !== undefined || patch.reply !== undefined || patch.options !== undefined)) {
-    checkChoicesAsOptions(by, [next.reply], next.options);
-  }
   if (patch.tasks !== undefined) { const l = taskList(patch.tasks); if (l.length) next.tasks = l; else delete next.tasks; }
   if (patch.add_tasks?.length) next.tasks = taskList([...(next.tasks ?? []), ...patch.add_tasks]);
   // One answer read (threads_reply_is_card, thread-answer-ack.ts): its exchange as of now, no other.
@@ -2500,8 +2437,6 @@ export interface OpenThreadInput {
   /** With user_kind: the user's earlier words the reason rests on, and what they were about (user-kind.ts). Never stored. */
   user_kind_words?: string;
   user_kind_about?: string;
-  /** With a design or picture in it: who reviewed it and what they checked (ask-clarity.ts). Never stored. */
-  design_review?: string;
   /** With state needs: why it asks what a task in the node's team already asks (same-ask.ts). Never stored. */
   same_ask_reason?: string;
   /** With state needs: the choices he picks from (thread-options.ts). */
@@ -2533,15 +2468,6 @@ function optionsOf(raw: unknown): AskOption[] {
   }
 }
 
-/** An agent's needs write whose words list choices with no options is refused (thread-options.ts), with threads_one_card on (one-card.ts). */
-function checkChoicesAsOptions(by: ThreadWriter, words: readonly (string | undefined)[], options: readonly AskOption[] | undefined): void {
-  if (by === 'human' || !oneCardNow()) return;
-  try { checkNeedsOptions(words, options); } catch (err) {
-    if (err instanceof AskOptionsError) throw new ThreadError('needs_options', 409, err.message);
-    throw err;
-  }
-}
-
 /** The node opens a thread itself (thread_create): its title, TLDR and description say what it is, and its first message is one like any other. */
 export function openThread(file: ThreadsFile, input: OpenThreadInput, by: ThreadWriter, at: string, source?: ThreadTextSource): { file: ThreadsFile; thread: OrgThread } {
   if (typeof input.title !== 'string' || !input.title.trim()) throw new ThreadError('bad_input', 400, 'title must be a few words.');
@@ -2551,17 +2477,10 @@ export function openThread(file: ThreadsFile, input: OpenThreadInput, by: Thread
   const quiet = isStr(input.quiet_summary) && input.quiet_summary.trim() ? clip(input.quiet_summary, THREAD_ANSWER_MAX) : undefined;
   if (quiet && input.state !== undefined && input.state !== 'pending') throw new ThreadError('bad_input', 400, 'A quiet thread opens pending.');
   const options = optionsOf(input.options);
-  // The card's shape first (no summary hides all below the first line), then the question's words.
-  if (!quiet && by !== 'human' && waitsOnUser(input.state ?? 'needs')) {
-    const card = needsCardRefusal({ title: input.title, summary: isStr(input.reply) && input.reply.trim() ? input.reply : input.text, hasSummary: isStr(input.reply) && !!input.reply.trim(), opener: input.text, options: options.map((o) => o.label) });
-    if (card) throw new ThreadError('user_kind', 409, card);
-  }
   if (!quiet && waitsOnUser(input.state ?? 'needs')) {
-    checkHandedToUser(by, input, [input.title, input.text].filter(isStr).join('\n'), [input.reply, input.text].filter(isStr).join('\n'),
-      threadCardShown({ title: input.title, ask: isStr(input.ask) ? input.ask : undefined, summary: isStr(input.reply) ? input.reply : undefined, opener: input.text, options }));
+    checkHandedToUser(by, input, { askWords: [input.title, input.ask, input.text].filter(isStr).join('\n'), summary: input.reply, opener: input.text, options });
   }
   if (options.length && !waitsOnUser(input.state ?? 'needs')) throw new ThreadError('bad_input', 400, 'options go with state needs: he picks one while it waits on him.');
-  if (waitsOnUser(input.state ?? 'needs')) checkChoicesAsOptions(by, [input.text], options);
   const tasks = taskList(input.tasks ?? []);
   // The first post's writer: its verified session (never one the input names), none for the user.
   const s = by === 'human' ? undefined : verifiedSource(source);
@@ -2579,8 +2498,7 @@ export function openThread(file: ThreadsFile, input: OpenThreadInput, by: Thread
   };
   if (quiet) { setReply(thread, quiet, by, source); thread.replyAt = at; }
   else if (isStr(input.reply) && input.reply.trim()) { setReply(thread, input.reply.trim(), by, source); thread.replyAt = at; }
-  // A TLDR that says its title again is left out, never a reason to lose the thread: a call held for a host is replayed after its turn, with nobody to say it again.
-  if (isStr(input.tldr) && !tldrRefusal({ id: thread.id, title: input.title, description: input.description ?? '' }, input.tldr)) applyLatest(thread, thread, input.tldr, at);
+  if (isStr(input.tldr)) applyLatest(thread, thread, input.tldr, at);
   if (isStr(input.description)) applyDescription(thread, input.description);
   if (input.description_by && thread.description) thread.descriptionBy = input.description_by;
   return { file: { ...file, threads: prune([...file.threads, thread], at) }, thread };

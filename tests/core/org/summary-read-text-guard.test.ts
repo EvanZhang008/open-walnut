@@ -7,7 +7,7 @@
  *
  * Read from the source (tests/helpers/send-call-scan.ts, literals read by source-literals.ts): the
  * reading-time functions are readMsFor and every function that only passes its own parameter on to
- * one of them as the words timed (readAfter, thread-settle.ts wroteAfter, thread-reacted.ts reactedSince, and any new one), found from
+ * one of them as the words timed (readAfter, thread-reacted.ts reactedSince, and any new one), found from
  * the source, not named here. Every call of them in the view, the server's org code and the web is
  * listed by the function it is written in, with what it times; one that times a summary passes
  * summaryReadText's words, never `reply` or a text of its own. A new caller fails until it is listed.
@@ -72,8 +72,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/thread-view.ts > exchangesOfNow': [3, 'the first post and an answer, each its own words, against his reaction or a message after them'],
   'src/core/org/thread-view.ts > summaryUnreadNow': [1, 'the summary: summaryReadText'],
   'src/core/org/thread-settle.ts > answerUnseen': [1, 'the summary: summaryReadText'],
-  'src/core/org/thread-settle.ts > wroteAfter': [1, 'the pass-through: the words its caller gives (settleVerdict)'],
-  'src/core/org/thread-settle.ts > settleVerdict': [3, 'an answer of a seen turn; the summary, twice: summaryReadText (unread, then his message after it)'],
+  'src/core/org/thread-settle.ts > settleVerdict': [1, 'the summary: summaryReadText'],
   'src/core/org/thread-reacted.ts > reactedSince': [1, 'the pass-through: a word of the node its caller gives, against his last reaction'],
   'src/core/org/thread-capture.ts > threadsTidyOf': [1, 'an answer or a first post waiting on him'],
   'src/core/org/thread-agent-files.ts > reactionHomeClear': [1, 'the node\'s newest word on a card (a first post, an answer, or the summary through summaryReadText), against his last reaction'],
@@ -96,7 +95,7 @@ describe('his reading time of a summary goes through summaryReadText', () => {
   const { names, calls } = readingCalls(files)
 
   it('the reading-time functions are found from the source: readMsFor and every pass-through to it', () => {
-    expect(Object.fromEntries(names)).toEqual({ readMsFor: 0, readAfter: 0, wroteAfter: 2, reactedSince: 1 })
+    expect(Object.fromEntries(names)).toEqual({ readMsFor: 0, readAfter: 0, reactedSince: 1 })
   })
 
   it('every reading-time call is listed by where it is written', () => {
@@ -124,6 +123,6 @@ describe('his reading time of a summary goes through summaryReadText', () => {
   it('a call that times a summary names summaryReadText, never the reply or words of its own', () => {
     const bad = calls.filter(timesItsOwn).map((c) => `${c.file}:${c.line} ${c.words}`)
     expect(bad).toEqual([])
-    expect(calls.filter((c) => /^summaryReadText\(/.test(c.words)).length).toBe(4)
+    expect(calls.filter((c) => /^summaryReadText\(/.test(c.words)).length).toBe(3)
   })
 })

@@ -6,7 +6,6 @@
  */
 import { choiceSpecs } from './board-html.js';
 import { resolveChoiceRef } from './open-choice.js';
-import { boardChoiceRefusal } from '../org/ask-clarity.js';
 import type { CardFace, DoorRead } from '../org/card-whole.js';
 import type { BoardChoiceSpec } from './board-html.js';
 import type { AskReadMark } from '../org/ask-read-mark.js';
@@ -41,36 +40,21 @@ export async function refuseSameAskChoices(boardTaskId: string, before: string |
 }
 
 /**
- * Why a new choice of a Board write does not read on its own, or null (org/ask-clarity.ts): it also
- * reaches the user as a thread card away from the Board (choice-threads.ts). Pure.
+ * The door's read of each new choice of a Board write (org/card-whole.ts readCardAtDoor): away from the
+ * Board its card shows its title and options only. Read by meaning, one call a new choice. The route
+ * keeps their marks, tells what one leaves unsaid on its answer, and reads again soon one that went
+ * with no verdict, once it is written (org/card-owed.ts).
  */
-export function unclearNewChoice(before: string | undefined, after: string): string | null {
+export async function readNewChoices(boardTaskId: string, before: string | undefined, after: string): Promise<Array<{ id: string; ref: string; read: DoorRead }>> {
   const old = before ? choiceSpecs(before) : {};
-  for (const [id, spec] of Object.entries(choiceSpecs(after))) {
-    if (Object.hasOwn(old, id)) continue;
-    const why = boardChoiceRefusal(spec.title ?? '', spec.options.map((o) => o.label));
-    if (why) return `Choice "${id}": ${why}`;
-  }
-  return null;
-}
-
-/**
- * Why a new choice of a Board write refers to what it does not carry, or null (org/card-whole.ts):
- * away from the Board its card shows its title and options only. Read by meaning, one call a new
- * choice; no answer lets it go. With the door's read of each new choice (org/card-owed.ts): the
- * route keeps their marks, and reads again soon one that went with no verdict, once it is written.
- */
-export async function notWholeNewChoice(boardTaskId: string, before: string | undefined, after: string): Promise<{ refusal: string | null; reads: Array<{ ref: string; read: DoorRead }> }> {
-  const old = before ? choiceSpecs(before) : {};
-  const { cardNotWholeRefusal } = await import('../org/card-whole.js');
-  const reads: Array<{ ref: string; read: DoorRead }> = [];
+  const { readCardAtDoor } = await import('../org/card-whole.js');
+  const reads: Array<{ id: string; ref: string; read: DoorRead }> = [];
   for (const [id, spec] of Object.entries(choiceSpecs(after))) {
     if (Object.hasOwn(old, id) || !spec.title?.trim()) continue;
-    const read = await cardNotWholeRefusal(choiceFace(spec), 'choice', boardTaskId, `choice:${boardTaskId}/${id}`);
-    if (read.refusal) return { refusal: `Choice "${id}": ${read.refusal}`, reads: [] };
-    reads.push({ ref: `${boardTaskId}/${id}`, read });
+    const read = await readCardAtDoor(choiceFace(spec), 'choice', boardTaskId, `choice:${boardTaskId}/${id}`);
+    reads.push({ id, ref: `${boardTaskId}/${id}`, read });
   }
-  return { refusal: null, reads };
+  return reads;
 }
 
 /** A Board choice's card as he reads it away from the Board: its title and its options. The one builder, the door's and the later read's (org/card-owed.ts). Pure. */

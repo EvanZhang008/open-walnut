@@ -50,6 +50,8 @@ async function instance(): Promise<Mods> {
   const read = await import('../../../src/core/org/thread-entry-read.js')
   ;(await import('../../../src/core/org/thread-at-work-switch.js')).setAtWorkSwitch(true)
   ;(await import('../../../src/core/org/thread-feed-switch.js')).setFeedStableSwitch(true)
+  // reply-is-card-switch.ts registers its reader when it loads, so it loads first.
+  await import('../../../src/core/org/reply-is-card-switch.js')
   ;(await import('../../../src/core/org/reads-nothing.js')).setReadsNothingRead(() => true)
   // His choice's boxes with the card's boxes on (choice-reads-switch.ts registers its reader first).
   await import('../../../src/core/org/choice-reads-switch.js')

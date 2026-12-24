@@ -1,7 +1,6 @@
 /**
  * Which summary is the node's word that the WHOLE thread is answered (answered-since.ts nodeSummaryAt,
  * review of 2026-12-12): decided from what the record holds about the write, never by comparing words.
- *  - F1: a summary whose words only hold the work is no answer (onlyHoldsWork, the part writer's test).
  *  - F2: the reply's own part whose turn filed a result under one message of his is that message's
  *    answer, however long it is or whatever earlier note it carries: a question held beside it stays owed.
  *  - F3: a hand-off whose requests settled after the summary is owed its result again.
@@ -26,7 +25,6 @@ const ms = (iso: string) => Date.parse(iso)
 const NODE = 'task:node-1' as const
 const ID = 'th-garden'
 const HOLD = 'Looking into it.'
-const STILL_HOLDS = 'On it, will report back.'
 const SUB = 'sub-1'
 
 type Msg = OrgThread['messages'][number]
@@ -49,25 +47,6 @@ function replyTurn(f: ThreadsFile, words: string, lineAt: string, part?: { under
   return next
 }
 const dueIds = (t: OrgThread, now: number) => threadsDueRecheck([t], now).map((d) => d.thread.id)
-
-describe('F1: a summary whose words only hold the work is no answer', () => {
-  it('A held, B answered, C new; the turn ends answered with holding words filed under C and as the summary: A and C stay owed', () => {
-    let f = fileOf([
-      msg('tm-a', day(8, 0), 'when do the roses go in?', held(day(8, 1))),
-      msg('tm-b', day(8, 30), 'and the beans?', { text: 'The beans go by the shed.', at: day(9, 0), part: true } as Ans),
-      msg('tm-c', day(10, 0), 'and the hinges?'),
-    ])
-    f = replyTurn(f, STILL_HOLDS, day(11, 0, 5), { under: 'tm-c', upTo: day(11, 0), interim: true })
-    const t = th(f)
-    expect(t.state).toBe('answered')
-    expect(t.messages[2]!.answer).toMatchObject({ text: STILL_HOLDS, interim: true })
-    expect(answeredSince(t)).toBe(false)
-    expect(heldOwed(t, t.messages[2]!)).toBe(true)
-    expect(heldOwed(t, t.messages[0]!)).toBe(true)
-    expect(owesNothingSince(t)).toBe(false)
-    expect(dueIds(t, ms(day(12, 0)))).toEqual([ID])
-  })
-})
 
 describe('F2: the reply part that answered one message leaves a question held beside it owed', () => {
   const start = () => fileOf([

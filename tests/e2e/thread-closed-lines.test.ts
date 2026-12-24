@@ -129,7 +129,6 @@ interface Case {
 }
 const CASES: Record<string, Case> = {
   // Bare progress words (under bareHold's cut): never open the card, never replace the answer he read.
-  // Words the TL;DR check takes as a latest line (thread-tldr-check.ts: a status-shaped "I am ..." naming nothing of the card is refused).
   working: { reply: (p, f) => `${own(f)}\nSowing a test row of seed to see what comes up.\n<walnut-card thread="${p}" state="working"/>`, walnut: () => ({ opens: 'latest', words: /test row/ }) },
   waiting: { reply: (p, f) => `${own(f)}\nStill on it.\n<walnut-card thread="${p}" state="waiting"/>`, walnut: () => ({ opens: 'latest', words: /Still on it/ }) },
   // Progress with something for him to read: opens it, out of his sight while the work goes on.

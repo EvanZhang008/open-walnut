@@ -42,6 +42,7 @@ const ASKS_SNOOZE = /snoozedUntil|snoozeEndedMs|readSnoozedUntil|\.snoozed\b/
 /** Reaches someone and reads the state, but is no reminder of what the user is asked. */
 const NOT_REMINDERS: Record<string, string> = {
   'src/core/sessions/machine-wake.ts': 'resumes work a machine stop interrupted; it reminds no one of an ask',
+  'src/core/org/thread-recheck.ts': 'asks the task about a message of his own with no reply yet; it reminds him of nothing, and a snooze never held it',
   'src/core/org/lead-waits.ts': 'wakes a lead for its worker: team work, not a reminder to the user, so a snooze does not stop it',
   'src/core/sessions/ask-withdraw.ts': 'tells a task once that an answer given in its user\'s place was taken back, so it stops acting on it; the ask itself goes back through the derived status, snooze applied',
   'src/core/sessions/card-answered.ts': 'tells a task what he wrote on the card it pointed at, once per word; it reminds no one of an ask',

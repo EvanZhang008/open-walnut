@@ -10,17 +10,12 @@
  *   1. nothing on it is unanswered or running: answered, every word of his has its answer, no reply
  *      of his on its way, no message waiting on the node's check of its join, every task it lists
  *      complete; not watched, snoozed or in Acknowledged (thread-ended.ts heldWhy);
- *   2. it asks him nothing: no decision (needs, options, a letter, a Board choice, a task's ask), and
- *      neither its summary nor its newest answer asks him (thread-summary-content.ts asksHimNow, the
- *      check status lines are held to; thread-question.ts asksQuestion on its last sentence, when
- *      that ends in a question mark);
- *   3. he saw every answer on it not already known: each is the chat reply to his own message in
- *      this thread, read from that node's chat (thread-answers.ts: the reply run right after his row,
- *      so the turn his message started; never a letter's, never one the answered check picked), given
- *      while he was there (within the away time of a message he typed there, user-away.ts), and he
- *      wrote again in that same chat after he could read it. A summary is seen only when it was
- *      written in that same turn (SUMMARY_TURN_MS of such an answer) and he wrote after it; one
- *      written later (a thread_update, a line of a turn he did not start, a team's result) is not;
+ *   2. it holds no decision of his (needs, options, a letter, a Board choice, a task's ask);
+ *   3. he reacted to every answer on it (reactedOnCard): his words on or about this card, his
+ *      Acknowledge, a read mark, or a thanks the node's reply added nothing to. His message about something
+ *      else reads nothing here, so an answer he has not reacted to, or a question under it, waits for him
+ *      (2026-12-23: "On it, I will report back" and "Should I send it to her?" were closed by his next
+ *      question on another subject). A summary is seen by his reaction after it alone;
  *   4. it is his own request: never a thread the node opened (thread_create, news, a mail).
  * Closed: the ordinary close, by Walnut (`agent`), `settled: 'chat'` for the closed row's reason
  * (web closed-reason.ts), its answers marked known in the same write. It reopens by his words: a
@@ -33,20 +28,15 @@
  * updateThread lets a node's own close of such a thread through: thread-reaction-ratchet.test.ts).
  */
 import { experimentCache } from '../experimental-cache.js';
-import { replyIsCardNow } from './reply-is-card-switch.js';
 import { awayAfterMs } from './away-after.js';
 import { heldWhy } from './thread-ended.js';
-import { asksHimNow } from './thread-summary-content.js';
 import { asksQuestion } from './thread-question.js';
 import { exchangesOf, heldOpen, readAfter, seenFrom, summaryAt, summaryReadText, waitsForAnswer, threadReactionAt, uncheckedJoin, type ThreadExchange } from './thread-view.js';
 import { actMarked, answerShareable, markSeen, ThreadError, type OrgThread, type ThreadMessage, type ThreadSettled, type ThreadsFile } from './threads-model.js';
 import { doneDayPassed, proofsIn, setDoneKindRead } from './thread-done-kind.js';
-import { wordsOverOrigin } from './thread-words-over.js';
 import { closedByHim, reopened, settledByWalnut } from './thread-closed-by.js';
 import { branchKeepsParentNow } from './thread-layers-switch.js';
 import { hasOpenSubCard, openSubCards } from './thread-layers-view.js';
-// threads_settle_seen_own: rule 3 reads only his words on or about the card.
-import { settleSeenOwnNow } from './settle-seen-switch.js';
 import type { SettleOpts } from './thread-settle-types.js';
 export type { SettleTask, ThreadExtras, SettleOpts } from './thread-settle-types.js';
 
@@ -57,16 +47,14 @@ export const settleOn = flag.on;
 export const setSettle = flag.set;
 // The finished kind of thread follows the same switch on the server (thread-done-kind.ts); its look is the web's.
 setDoneKindRead(() => ({ counts: flag.now(), group: false }));
-export { settleSeenOwnNow, settleSeenOwnOn, setSettleSeenOwn } from './settle-seen-switch.js';
 
-/** A summary written this soon after a seen chat answer was written in that same turn (its card line, or the status answer right after). */
+/** A summary written this soon after the reply to his act was written in that same turn (its card line, or the status answer right after). */
 export const SUMMARY_TURN_MS = 2 * 60_000;
 
 /** Why a thread stays open, one per condition, for the log and the count. */
 export const SETTLE_STAYS = [
   'closed', 'node_opened', 'needs', 'not_answered', 'watched', 'acknowledged', 'decision', 'unanswered', 'running',
-  'asks', 'not_chat', 'judged', 'away', 'not_seen_since', 'summary_later', 'shared_answer', 'proof_unseen',
-  'not_seen_on_card',
+  'shared_answer', 'proof_unseen', 'not_seen_on_card',
 ] as const;
 export type SettleStay = typeof SETTLE_STAYS[number];
 /**
@@ -77,20 +65,14 @@ export const UNSEEN_STAYS: ReadonlySet<SettleStay> = new Set<SettleStay>(['share
 
 export type SettleVerdict = { closes: true; seenAt: string } | { closes: false; why: SettleStay };
 
-/**
- * A message he typed into the node's chat (or its Follow up there): sent to a node session, never a
- * card reply above or a letter's note. With threads_reply_is_card in force (`composerOnly`), only the
- * chat's own composer (`via: 'chat'`): a card's Follow up proves he saw that card, not the chat, so
- * the answers he asked from cards wait for his Acknowledge (2026-12-03: every follow-up's answer is
- * read, and the next Follow up to the same session closed the card with all of them marked known).
- */
-function typedInChat(m: ThreadMessage, composerOnly = false): boolean {
-  return (m.via === 'chat' || (!composerOnly && m.via === 'follow-up')) && !!m.sid && !m.delivery;
+/** A message he typed into the node's chat (or its Follow up there): sent to a node session, never a card reply above or a letter's note. */
+function typedInChat(m: ThreadMessage): boolean {
+  return (m.via === 'chat' || m.via === 'follow-up') && !!m.sid && !m.delivery;
 }
 
 /** Every message he typed into this node's chat, any thread, oldest first. */
-function hisChatMessages(file: ThreadsFile, upTo?: string, composerOnly = false): ThreadMessage[] {
-  return file.threads.flatMap((t) => t.messages.filter((m) => typedInChat(m, composerOnly) && (!upTo || m.at <= upTo))).sort((a, b) => a.at.localeCompare(b.at));
+function hisChatMessages(file: ThreadsFile, upTo?: string): ThreadMessage[] {
+  return file.threads.flatMap((t) => t.messages.filter((m) => typedInChat(m) && (!upTo || m.at <= upTo))).sort((a, b) => a.at.localeCompare(b.at));
 }
 
 /** How recent a message of his with no answer yet must be to count as a turn still running. */
@@ -107,11 +89,6 @@ export function beforeHisOpenWord(file: ThreadsFile, now: number): string | unde
   const waits = new Set(file.threads.flatMap((t) => t.messages.filter((m) => waitsForAnswer(t, m)).map((m) => m.id)));
   const first = hisChatMessages(file).find((m) => waits.has(m.id) && now - Date.parse(m.at) < OPEN_WORD_MS);
   return first ? new Date(Date.parse(first.at) - 1).toISOString() : undefined;
-}
-
-/** The first message he typed in session `sid` after he could read `word`, or null. */
-function wroteAfter(his: readonly ThreadMessage[], sid: string, word: { at: string; text?: string }): string | null {
-  return his.find((h) => h.sid === sid && readAfter(word, h.at))?.at ?? null;
 }
 
 /** He was in the chat when `at` came: a message he typed there within the away time before it. */
@@ -136,18 +113,12 @@ function endsAsking(text: string): boolean {
 }
 
 /**
- * The card asks him something: its summary, or its newest answer (asksHimNow, or its last sentence a
- * question: endsAsking). The ONE ask check of the settled rule (rule 2, settleVerdict) and of his act
- * on an answered card (threads-model.ts actOnAnswered: his thanks to a question answers it). Pure.
+ * The card asks him something: its summary or its newest answer ends on a question (endsAsking). Asked only when his
+ * thanks on it is filed (threads-model.ts actOnAnswered): a thanks to a question answers it, so the node gets its turn. Pure.
  */
 export function cardAsksHim(t: Pick<OrgThread, 'reply' | 'messages'>): boolean {
   const newest = [...t.messages].reverse().find((m) => m.answer)?.answer;
-  return asksHimNow(t.reply) || (!!newest && answerAsksHim(newest.text));
-}
-
-/** One answer's words ask him something (asksHimNow, or its last sentence a question: endsAsking). Pure. */
-export function answerAsksHim(text: string): boolean {
-  return asksHimNow(text) || endsAsking(text);
+  return endsAsking(t.reply ?? '') || (!!newest && endsAsking(newest.text));
 }
 
 /**
@@ -167,7 +138,7 @@ export function waitsOnHim(stored: OrgThread, file: ThreadsFile, opts: Pick<Sett
   if (held === 'acknowledged') return 'acknowledged';
   if (held === 'letter' || held === 'ask' || held === 'choice' || x?.askedIn) return 'decision';
   // A question of his on holding words is owed whatever the state (threads_reply_is_card, heldOpen): never settled.
-  // threads_settle_seen_own: holding words under his act (actMarked) owe him nothing (QA r31). His act with
+  // Holding words under his act (actMarked) owe him nothing (QA r31). His act with
   // no reply yet (still queued, or its turn running) holds the card out of every settle pass while that turn
   // may still run (OPEN_WORD_MS): its reply must not land on a card closed under it (review r31 r1, M2).
   if (held || t.messages.some((m) => uncheckedJoin(m, opts.now) || (heldOpen(t, m) && !actMarked(m)) || actAwaitsReply(m, opts.now))) return 'unanswered';
@@ -216,25 +187,23 @@ function answerUnseen(t: OrgThread, file: ThreadsFile): SettleStay | null {
  * mark, his Acknowledge, or the node's seen mark, which the Threads rules give only where he reacted to
  * the answer in his own words: thread-rules.ts CARD_SEEN). The ONE
  * check by which a close Walnut makes by itself on his having seen an answer asks whether he did
- * (tests/core/org/settle-seen-own-guard.test.ts). With threads_settle_seen_own off, a later word of his
- * anywhere in that chat counts as well (settleVerdict), as before. With it on, an exchange of his act
- * alone reads so too where the node's reply under it holds nothing new for him (actAnswered; `present`:
- * he was there when it came). Pure but for the switch.
+ * (tests/core/org/settle-seen-own-guard.test.ts). An exchange of his act alone reads so too where the
+ * node's reply under it holds nothing new for him (actAnswered; `present`: he was there when it came). Pure.
  */
 export function reactedOnCard(x: Pick<ThreadExchange<ThreadMessage>, 'known' | 'messages' | 'answer'>, present = false): boolean {
   return x.known || actAnswered(x, present);
 }
 
 /**
- * threads_settle_seen_own: every message of the exchange is his act on the card (ThreadMessage.act,
+ * Every message of the exchange is his act on the card (ThreadMessage.act,
  * decided once when it was filed: threads-model.ts actOnAnswered; read here only by actMarked). The
- * answers before his act are known by it (recordReaction). Pure but for the switch.
+ * answers before his act are known by it (recordReaction). Pure.
  */
 export function actsOnly(x: Pick<ThreadExchange<ThreadMessage>, 'messages'>): boolean {
   return x.messages.length > 0 && x.messages.every(actMarked);
 }
 
-/** His act `m` has no reply yet and its turn may still run (OPEN_WORD_MS, as beforeHisOpenWord reads a turn). Pure but for the switch. */
+/** His act `m` has no reply yet and its turn may still run (OPEN_WORD_MS, as beforeHisOpenWord reads a turn). Pure. */
 function actAwaitsReply(m: ThreadMessage, now: number): boolean {
   return actMarked(m) && !m.answer && now - Date.parse(m.at) < OPEN_WORD_MS;
 }
@@ -245,7 +214,7 @@ function actAwaitsReply(m: ThreadMessage, now: number): boolean {
  * working or waiting line filed, or a whole reply the Done check read as no result (ThreadAnswer.forAct,
  * reply-part-answers.ts, act-reply-read.ts), in the act's own session,
  * while he was there (`present`). An answered line with words, a whole reply, a letter's or another
- * session's reply, or one written while he was away is read as any answer (review r31 r1, B3). Pure but for the switch.
+ * session's reply, or one written while he was away is read as any answer (review r31 r1, B3). Pure.
  */
 function actAnswered(x: Pick<ThreadExchange<ThreadMessage>, 'messages' | 'answer'>, present: boolean): boolean {
   if (!actsOnly(x)) return false;
@@ -257,10 +226,10 @@ function actAnswered(x: Pick<ThreadExchange<ThreadMessage>, 'messages' | 'answer
 
 /**
  * `t` is answered and its newest exchange is his act on it (actsOnly): a working or waiting line the
- * node writes for that act moves nothing (status-thread-line.ts lineOutcome; QA r31). Pure but for the switch.
+ * node writes for that act moves nothing (status-thread-line.ts lineOutcome; QA r31). Pure.
  */
 export function standsAfterAct(t: OrgThread): boolean {
-  if (t.state !== 'answered' || !settleSeenOwnNow()) return false;
+  if (t.state !== 'answered') return false;
   const ex = exchangesOf(t);
   return ex.length > 1 && actsOnly(ex[ex.length - 1]!);
 }
@@ -270,7 +239,7 @@ export function standsAfterAct(t: OrgThread): boolean {
  * nothing but the node's reply to it is on it since: his act (actsOnly). A seen mark alone is no such
  * reaction: a short new request of his read as a plain ok, and closing on it hid the result he asked
  * for (review r31 r3, Md1). A done line for it may close the card as an answered card's would
- * (status-thread-line.ts planThreadWrites `own`; QA r31). A new request of his is not (review r31 r1, m1). Pure but for the switch.
+ * (status-thread-line.ts planThreadWrites `own`; QA r31). A new request of his is not (review r31 r1, m1). Pure.
  */
 export function reactedOnItsCard(t: OrgThread): boolean {
   const r = reactionOnItsCard(t);
@@ -279,10 +248,10 @@ export function reactedOnItsCard(t: OrgThread): boolean {
 
 /**
  * The shape reactedOnItsCard reads: `t` working or answered, its newest exchange words of his (`last`) after an answer
- * they made known (`before`). Null with threads_settle_seen_own off. Pure but for the switch.
+ * they made known (`before`). Pure.
  */
 export function reactionOnItsCard(t: OrgThread): { before: ThreadExchange<ThreadMessage>; last: ThreadExchange<ThreadMessage> } | null {
-  if ((t.state !== 'working' && t.state !== 'answered') || !settleSeenOwnNow()) return null;
+  if (t.state !== 'working' && t.state !== 'answered') return null;
   const ex = exchangesOf(t);
   const before = ex[ex.length - 2];
   const last = ex[ex.length - 1];
@@ -300,56 +269,22 @@ export function settleVerdict(t: OrgThread, file: ThreadsFile, opts: SettleOpts)
   if (t.state !== 'answered') return stay('not_answered');
   const waits = waitsOnHim(t, file, opts);
   if (waits) return stay(waits);
-  // 2. Nothing asks him.
-  if (cardAsksHim(t)) return stay('asks');
-  // 3. He saw every answer not known yet. threads_settle_seen_own: only his words on or about this
-  // card (reactedOnCard); his words in that chat about something else read nothing here.
-  const ownOnly = settleSeenOwnNow();
-  const composerOnly = !!opts.replyIsCard;
-  const his = hisChatMessages(file, opts.upTo, composerOnly);
+  // 3. He reacted to every answer on it (reactedOnCard), never merely wrote about something else.
+  const his = hisChatMessages(file, opts.upTo);
   const awayMs = opts.awayMs ?? awayAfterMs();
-  let seenAt = '';
-  const turns: Array<{ asked: string; answered: string; sid: string }> = [];
-  for (const x of exchangesOf(t)) {
-    if (!x.answer) continue;
-    const m = x.messages[x.messages.length - 1];
-    const a = m.answer!;
-    const why: SettleStay | null = !typedInChat(m, composerOnly) || a.from === 'letter' || (a.sid && a.sid !== m.sid) || a.at < m.at ? 'not_chat'
-      : a.judged ? 'judged' : !presentAt(his, seenFrom(a), awayMs) ? 'away' : null;
-    const after = why ? null : wroteAfter(his, m.sid!, a);
-    // A known one (he reacted to it) needs nothing more; it still dates the turn a summary was written in.
-    if (after) turns.push({ asked: m.at, answered: a.at, sid: m.sid! });
-    // His act's reply counts only in its own session while he was there (actAnswered): his act itself says he was.
-    if (reactedOnCard(x, presentAt([...his, ...x.messages], seenFrom(a), awayMs))) continue;
-    if (why) return stay(why);
-    if (ownOnly) return stay('not_seen_on_card');
-    if (!after) return stay('not_seen_since');
-    if (after > seenAt) seenAt = after;
-  }
-  // A summary he has not read: seen only when written in a seen turn, and he wrote after it.
+  const exchanges = exchangesOf(t);
+  // His act's reply counts only while he was there (actAnswered): his act itself says he was.
+  if (exchanges.some((x) => x.answer && !reactedOnCard(x, presentAt([...his, ...x.messages], seenFrom(x.answer), awayMs)))) return stay('not_seen_on_card');
+  // A summary he has not read: seen by his reaction after it, a known mark written on it since (his, or the
+  // node's seen mark on his words about it), or as the words a line wrote in reply to his act (forAct), in that same turn.
   const s = summaryAt(t);
   const read = threadReactionAt(t);
-  const marked = t.known?.by === 'human' && !!t.known.at && !!s && t.known.at >= s;
-  if (s && t.reply?.trim() && !readAfter({ at: s, text: summaryReadText(t) }, read) && !marked) {
-    // threads_settle_seen_own: a summary is seen only by his reaction on this card (read above) or a
-    // known mark written on it since (his, or the node's seen mark on his words about it).
-    // The words a done, working or waiting line wrote in reply to his act (actAnswered: forAct), in that same turn, are no news for him.
-    const actTurn = exchangesOf(t).some((x) => actsOnly(x) && !!x.answer?.forAct && s >= x.messages[0].at && Date.parse(s) - Date.parse(x.answer.at) <= SUMMARY_TURN_MS);
-    if (ownOnly && !actTurn && !(t.known?.at && t.known.at >= s)) return stay('not_seen_on_card');
-    // A card a line's words went above an unread result (thread-words-over.ts): the result keeps its
-    // own time, and it too must have been written in a turn he saw (review r1: the line's turn alone
-    // settled a result he never read).
-    const kept = wordsOverOrigin(t);
-    for (const when of ownOnly ? [] : kept ? [s, kept.at] : [s]) {
-      const turn = turns.find((x) => !!when && when >= x.asked && Date.parse(when) - Date.parse(x.answered) <= SUMMARY_TURN_MS && (!t.reply_sid || t.reply_sid === x.sid));
-      const after = turn ? wroteAfter(his, turn.sid, { at: when, text: summaryReadText(t) }) : null;
-      if (!after) return stay('summary_later');
-      if (after > seenAt) seenAt = after;
-    }
+  const knownAt = t.known?.at ?? '';
+  if (s && t.reply?.trim() && !readAfter({ at: s, text: summaryReadText(t) }, read) && !(knownAt && knownAt >= s)) {
+    const actTurn = exchanges.some((x) => actsOnly(x) && !!x.answer?.forAct && s >= x.messages[0].at && Date.parse(s) - Date.parse(x.answer.at) <= SUMMARY_TURN_MS);
+    if (!actTurn) return stay('not_seen_on_card');
   }
-  // With threads_settle_seen_own, what he read on the card is as of his reaction there or its known mark.
-  if (ownOnly) seenAt = [read, t.known?.at ?? ''].sort().pop() ?? '';
-  return { closes: true, seenAt: seenAt || new Date(opts.now).toISOString() };
+  return { closes: true, seenAt: [read ?? '', knownAt].sort().pop() || new Date(opts.now).toISOString() };
 }
 
 /** `t` closed as settled at `at`: by Walnut, its reason on the row (`why`), every answer marked known. Pure. */
@@ -394,7 +329,7 @@ export function settleFile(file: ThreadsFile, opts: SettleOpts & { except?: Read
  * the thread settles by this rule, with the switch on. Pure but for the switch.
  */
 export function closeSettles(file: ThreadsFile, t: OrgThread, at: string): boolean {
-  return settleNow() && settleVerdict(t, file, { now: Date.parse(at), replyIsCard: replyIsCardNow() }).closes;
+  return settleNow() && settleVerdict(t, file, { now: Date.parse(at) }).closes;
 }
 
 /**

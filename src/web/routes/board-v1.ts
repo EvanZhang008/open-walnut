@@ -235,7 +235,7 @@ export function route(fn: Handler) {
         return
       }
       if (err instanceof RouteError) {
-        // A 409 here is a card rule's answer (not_on_card, same_ask, unclear_ask): rule-refusal.ts.
+        // A 409 here is a card rule's answer (same_ask): rule-refusal.ts.
         markRuleRefusal(res, err.status, err.code)
         sendError(res, err.status, err.code, err.message, err.extra)
         return
@@ -358,20 +358,23 @@ boardV1Router.get('/tasks/:id/board', route(async (req, res) => {
  * Answers the door's read of each new choice's card, which the write then keeps (keepChoiceReads).
  */
 async function refuseSameAskChoicesOr409(taskId: string, before: string | undefined, after: string, b: Record<string, unknown>): Promise<ChoiceReads> {
-  const { notWholeNewChoice, refuseSameAskChoices, unclearNewChoice } = await import('../../core/boards/choice-same-ask.js')
+  const { readNewChoices, refuseSameAskChoices } = await import('../../core/boards/choice-same-ask.js')
   const { SameAskError } = await import('../../core/same-ask.js')
-  const unclear = unclearNewChoice(before, after)
-  if (unclear) throw new RouteError(409, 'unclear_ask', unclear)
-  const notWhole = await notWholeNewChoice(taskId, before, after)
-  if (notWhole.refusal) throw new RouteError(409, 'not_on_card', notWhole.refusal)
+  const reads = await readNewChoices(taskId, before, after)
   await refuseSameAskChoices(taskId, before, after, { same_ask_reason: b.same_ask_reason ?? b.sameAskReason }).catch((err) => {
     if (err instanceof SameAskError) throw new RouteError(409, 'same_ask', err.message)
     log.task.debug('board: same-ask check of new choices failed, write let through', { taskId, error: err instanceof Error ? err.message : String(err) })
   })
-  return notWhole.reads
+  return reads
 }
 
-type ChoiceReads = Awaited<ReturnType<typeof import('../../core/boards/choice-same-ask.js').notWholeNewChoice>>['reads']
+type ChoiceReads = Awaited<ReturnType<typeof import('../../core/boards/choice-same-ask.js').readNewChoices>>
+
+/** What the new choices' cards leave unsaid, for the write's answer. Pure. */
+function choiceGaps(reads: ChoiceReads): { to_fix?: string } {
+  const lines = reads.flatMap((r) => (r.read.gap ? [`Choice "${r.id}" is on the Board; ${r.read.gap}`] : []))
+  return lines.length ? { to_fix: lines.join('\n') } : {}
+}
 
 /** After the write: each new choice's read kept with it, and one with no verdict read again soon (core/org/card-owed.ts). Never awaited. */
 function keepChoiceReads(reads: ChoiceReads): void {
@@ -387,7 +390,7 @@ boardV1Router.put('/tasks/:id/board', route(async (req, res) => {
   const reads = caller.kind !== 'human' ? await refuseSameAskChoicesOr409(task.id, (await getBoard(task.id).catch(() => null))?.html, b.html, b) : []
   const board = await setBoardHtml(task.id, b.html, { by: writer(caller), ...(caller.kind === 'task' || (caller.kind === 'agent' && caller.untracked) ? { sessionId: caller.sessionId } : {}), expectVersion: optionalVersion(b.version) })
   keepChoiceReads(reads)
-  res.json({ board: publicBoard(board) })
+  res.json({ board: publicBoard(board), ...choiceGaps(reads) })
 }))
 
 boardV1Router.post('/tasks/:id/board/edits', route(async (req, res) => {
@@ -412,7 +415,7 @@ boardV1Router.post('/tasks/:id/board/edits', route(async (req, res) => {
   }
   const board = await editBoardHtml(task.id, edits, { by: writer(caller), ...(caller.kind === 'task' || (caller.kind === 'agent' && caller.untracked) ? { sessionId: caller.sessionId } : {}), expectVersion: optionalVersion(b.version) })
   keepChoiceReads(reads)
-  res.json({ board: publicBoard(board) })
+  res.json({ board: publicBoard(board), ...choiceGaps(reads) })
 }))
 
 boardV1Router.post('/tasks/:id/board/threads/:thread', route(async (req, res) => {

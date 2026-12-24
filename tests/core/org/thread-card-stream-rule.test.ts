@@ -29,10 +29,11 @@ const VARIANTS = [
 afterEach(() => { setOneMatter(false); setReplyIsCard(false); setReplyTag(false); setThreadsKept(false); setCardStream(false) })
 
 describe('the opening line in the Threads block', () => {
-  it('on: each variant is within 20 bytes of the block it replaces (bytes printed)', () => {
+  it('on: each variant is within 50 bytes of the block it replaces (bytes printed)', () => {
     const rows = VARIANTS.map(([name, of]) => ({ name, before: bytes(of(THREADS_RULE_VARIANTS_REPLY)), after: bytes(of(THREADS_RULE_VARIANTS_STREAM)) }))
     console.log(`threads_card_stream block bytes: ${rows.map((r) => `${r.name} ${r.before} -> ${r.after}`).join('; ')}`)
-    for (const r of rows) expect(r.after, r.name).toBeLessThanOrEqual(r.before + 20)
+    // 50 since 2026-12-24: the block it replaces lost its "(one thread: ...)" words; this one did not grow.
+    for (const r of rows) expect(r.after, r.name).toBeLessThanOrEqual(r.before + 50)
   })
 
   it('on: it opens each thread\'s words with the opening line, and keeps every rule only this block carries', () => {
@@ -68,7 +69,7 @@ describe('the opening line in the Threads block', () => {
     const off = keeperPrompts().filter((x) => x.keeps)
     for (const k of off) {
       expect(k.text, k.name).not.toContain(CARD_OPEN_FORM)
-      expect(bytes(on.find((x) => x.name === k.name)!.text), k.name).toBeLessThanOrEqual(bytes(k.text) + 20)
+      expect(bytes(on.find((x) => x.name === k.name)!.text), k.name).toBeLessThanOrEqual(bytes(k.text) + 50)
     }
   })
 

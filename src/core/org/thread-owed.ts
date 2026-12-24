@@ -22,8 +22,8 @@
  *    whether his words may go into the card, never whether it may close;
  *  - his question is owed only while nothing the node wrote after it answers it: a message of his
  *    that asks an answer (asksAnswer: never a plain "ok, thanks" or a letter's message) on holding
- *    words (heldOpen) the thread's summary does not answer (summaryAnswers: written after it, not
- *    holding words itself, shown in answered or needs, past those holding words), or with no answer
+ *    words (heldOpen) the thread's summary does not answer (summaryAnswers: written after it,
+ *    shown in answered or needs, past those holding words), or with no answer
  *    of its own, sent after his newest message that has one (thread-answer-facts.ts answeredUpTo: an
  *    older one is history) and outdating the node's summary (thread-reply-standing.ts
  *    outdatesSummary: a summary after it is its reply). His Acknowledge or Known mark is no answer:
@@ -32,10 +32,9 @@
  * What the card DRAWS (a box that still says it waits) stays cardView's. Pure.
  */
 import { answeredUpTo, asksAnswer, heldOpen, type HoldThread } from './thread-answer-facts.js';
-import { pastHeld, summaryWords, type AnsweredSinceThread } from './answered-since.js';
+import { pastHeld, type AnsweredSinceThread } from './answered-since.js';
 import { outdatesSummary, reachedAt, type StandingThread } from './thread-reply-standing.js';
 import { wordsOverOrigin } from './thread-words-over.js';
-import { onlyHoldsWork } from './thread-summary-content.js';
 import { holdsHeld, liveHeld } from './held-marks.js';
 import type { OrgThread } from './threads-model.js';
 
@@ -61,7 +60,6 @@ const SUMMARY_SHOWN: ReadonlySet<string> = new Set(['answered', 'needs']);
  *  - the card does not mark the summary outdated by `m` (thread-reply-standing.ts outdatesSummary,
  *    its stale mark for that one message): a summary he wrote, or one with no time (written before
  *    `replyAt` existed), never answers it;
- *  - its words are not themselves holding words (onlyHoldsWork, the content test the part writer uses);
  *  - the thread shows it as the node's word: answered or needs, never working or pending, where the
  *    summary says the work goes on and his question waits with it;
  *  - past the holding words under `m` (answered-since.ts pastHeld): filed at or before the summary, a
@@ -78,7 +76,7 @@ export function summaryAnswers(t: OwedThread, m: OwedThread['messages'][number])
   const kept = wordsOverOrigin(t);
   const s = kept ? kept.at : t.replyAt!;
   if (!s || s < reachedAt(m)) return false;
-  return !onlyHoldsWork(kept ? t.wordsOver!.result : summaryWords(t)) && pastHeld(t, m, s);
+  return pastHeld(t, m, s);
 }
 
 /** His questions on `t` with no answer on record, oldest first (the rule above). Pure. */

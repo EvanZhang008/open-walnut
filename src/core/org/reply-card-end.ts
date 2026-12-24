@@ -7,21 +7,21 @@
  */
 import { noteCarded } from '../sessions/status-thread-carded.js';
 import { linesThatAsked } from '../sessions/status-thread-asked.js';
-import { LINE_STANDS, staleAskTitle, type LineUnwritten } from '../sessions/status-thread-line.js';
+import { LINE_STANDS, type LineUnwritten } from '../sessions/status-thread-line.js';
 import { ASK_UP } from './reply-card-decision.js';
 import type { LineRefusal, RefusalKind } from './reply-card-told.js';
 import { markTurnLines } from './turn-wrote.js';
 
 /**
  * Each refusal kind (reply-card-told.ts) and whether its line is still listed on the turn's reply:
- * `false`, the line wrote nothing it stands for; `true`, it was written (a cut, a title kept, a Done
- * check verdict, a place the store refused for its words) or the refusal names no line of a thread;
+ * `false`, the line wrote nothing it stands for; `true`, it was written (a cut, words the Done check
+ * held, a place the store refused for its words) or the refusal names no line of a thread;
  * `unwritten` goes by its reason (lineStands).
  */
 export const LISTED_AFTER: Readonly<Record<RefusalKind, boolean | 'by_reason'>> = {
   gone: false, newer: false, yielded: false, needs: false, merge: false, close: false,
   unwritten: 'by_reason',
-  unread: true, opening: true, unnamed: true, under: true, nothing: true, thin: true, asks: true, cut: true, latest: true, turnunread: true, said: true, notapplied: true, unchecked: true, described: true,
+  unread: true, opening: true, unnamed: true, under: true, nothing: true, thin: true, asks: true, cut: true, turnunread: true, said: true, notapplied: true,
 };
 
 /**
@@ -57,7 +57,7 @@ export async function endCardWrite(x: { taskId: string; applied: readonly string
     if (x.carded) {
       const asked = linesThatAsked(x.taskId);
       const after = x.spoke.length ? (await (await import('./threads-store.js')).readThreads(x.taskId)).threads : [];
-      const named = (id: string) => { const t = after.find((y) => y.id === id); return !!t && !!t.titled && !staleAskTitle(t); };
+      const named = (id: string) => { const t = after.find((y) => y.id === id); return !!t && !!t.titled; };
       noteCarded(x.taskId, x.spoke.filter((s) => !asked.has(s.id) && named(s.id)));
     }
   } finally {

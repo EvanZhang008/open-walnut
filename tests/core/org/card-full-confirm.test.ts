@@ -1,6 +1,6 @@
 /**
  * The confirm read of the card read (src/core/org/card-full-confirm.ts, experiment threads_card_full; 2026-12-04,
- * rounds 9 and 11): a MISSING of the first read is told or refused only once a second small read says he needs the
+ * rounds 9 and 11): a MISSING of the first read is told only once a second small read says he needs the
  * gap written out, and names its kind from a closed list. Both reads are stubbed through the thread check's seams
  * (`whole`, `confirm`). Covered: the confirm says NEEDED, NOT_NEEDED, gives no answer, or one that cannot be read;
  * rule K (a COUNT_MEMBERS gap is not told on an answered card) for every label on every door, the doors enumerated
@@ -19,7 +19,7 @@ import '../../../src/core/config-manager.js'
 import { askReadNow, cardFullSettled, clearCardFull, FULL_ANSWERED_RULES, FULL_ASK_RULES, fullNote, opCardRead, readAnswered } from '../../../src/core/org/card-full.js'
 import { ANSWERED_VOTES, combineVotes, CONFIRM_ALONE_MS, CONFIRM_MAX_TOKENS, CONFIRM_MIN_MS, CONFIRM_RULES, CONFIRM_SYSTEM, confirmGap, confirmInput, GAP_LABELS, outOfScopeOnAnswered, readConfirm, type ConfirmVerdict } from '../../../src/core/org/card-full-confirm.js'
 import { NO_ANSWER, VOTE_FLIP_CASES } from '../../helpers/card-full-cases.js'
-import { cardNotWholeRefusal, clearWholeVerdicts, judgeCardWhole, WHOLE_CAP_MS } from '../../../src/core/org/card-whole.js'
+import { clearWholeVerdicts, judgeCardWhole, readCardAtDoor, WHOLE_CAP_MS } from '../../../src/core/org/card-whole.js'
 import { setExperimentConfigReader } from '../../../src/core/experimental-cache.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
 import { emptyThreads, openThread, type OrgThread } from '../../../src/core/org/threads-model.js'
@@ -140,29 +140,25 @@ describe('a card that asks him', () => {
     expect(await askReadNow()).toMatchObject({ rules: FULL_ASK_RULES, confirm: true })
   })
 
-  it('confirm NEEDED or no answer: refused as before; NOT_NEEDED: the write goes, its row of refusals ended', async () => {
+  it('confirm NEEDED or no answer: the gap is told; NOT_NEEDED: the card is whole; the write goes every time', async () => {
+    const read = async (more: string, ref: string) => {
+      const r = await readCardAtDoor({ ...ASK, summary: `${THIN}${more}` }, 'thread', TASK, ref)
+      expect(r.refusal).toBeNull()
+      return { ...r, row: rows.filter((x) => x.msg === 'card whole: judged').at(-1)?.data }
+    }
     confirmSays('NEEDED: which tests run')
-    expect((await cardNotWholeRefusal(ASK, 'thread', TASK, 'th-rose')).refusal).toMatch(new RegExp(GAP))
-    expect(rows.find((r) => r.msg === 'card whole: judged')?.data).toMatchObject({ verdict: 'missing', confirm: 'needed', refusals: 1 })
+    const needed = await read('', 'th-rose')
+    expect(needed.gap).toMatch(new RegExp(GAP))
+    expect(needed.row).toMatchObject({ verdict: 'missing', confirm: 'needed' })
     confirmSays('neither')
-    expect((await cardNotWholeRefusal({ ...ASK, summary: `${THIN} Again.` }, 'thread', TASK, 'th-rose')).refusal).toMatch(new RegExp(GAP))
-    expect(rows.filter((r) => r.msg === 'card whole: judged').at(-1)?.data).toMatchObject({ verdict: 'missing', confirm: 'none', refusals: 2 })
+    const none = await read(' Again.', 'th-rose2')
+    expect(none.gap).toMatch(new RegExp(GAP))
+    expect(none.row).toMatchObject({ verdict: 'missing', confirm: 'none' })
     confirmSays('NOT_NEEDED: awaited reviews of the work')
-    const after = await cardNotWholeRefusal({ ...ASK, summary: `${THIN} Third.` }, 'thread', TASK, 'th-rose2')
-    expect(after.refusal).toBeNull()
+    const after = await read(' Third.', 'th-rose3')
+    expect(after.gap).toBeUndefined()
     expect(after.mark).toMatchObject({ verdict: 'whole', full: true })
-    expect(rows.filter((r) => r.msg === 'card whole: judged').at(-1)?.data).toMatchObject({ verdict: 'whole', confirm: 'not_needed' })
-  })
-
-  it('a NOT_NEEDED ends the card\'s row of refusals, like any whole read', async () => {
-    confirmSays('NEEDED: which tests run')
-    expect((await cardNotWholeRefusal(ASK, 'thread', TASK, 'th-row')).refusal).not.toBeNull()
-    confirmSays('NOT_NEEDED: awaited reviews')
-    expect((await cardNotWholeRefusal({ ...ASK, summary: `${THIN} Two.` }, 'thread', TASK, 'th-row')).refusal).toBeNull()
-    confirmSays('NEEDED: which tests run')
-    // Read again from a fresh row: the first refusal of a new row, never the "let through" of a row of two.
-    expect((await cardNotWholeRefusal({ ...ASK, summary: `${THIN} Three.` }, 'thread', TASK, 'th-row')).refusal).not.toBeNull()
-    expect(rows.filter((r) => r.msg === 'card whole: judged').at(-1)?.data).toMatchObject({ verdict: 'missing', refusals: 1 })
+    expect(after.row).toMatchObject({ verdict: 'whole', confirm: 'not_needed' })
   })
 })
 
@@ -403,7 +399,7 @@ describe('rule K: a COUNT_MEMBERS gap is out of scope on an answered card, every
     expect((await opCardRead({ taskId: TASK, by, before: undefined, after: t, door: 'thread_update' })).card_note).toBe(fullNote(t.id, GAP))
     confirmSays('NEEDED: COUNT_MEMBERS')
     const t2 = { ...t, reply: `${THIN} Out of scope.` }
-    expect(await opCardRead({ taskId: TASK, by, before: t, after: t2, door: 'thread_update' })).toEqual({ card_whole: true })
+    expect(await opCardRead({ taskId: TASK, by, before: t, after: t2, door: 'thread_update' })).toEqual({})
     const calls = wholeCalls
     expect(await readAnswered({ taskId: TASK, before: t, after: t2, door: 'status_line' })).toEqual({ note: null, verdict: 'skipped' })
     expect(wholeCalls).toBe(calls)
@@ -421,21 +417,21 @@ describe('rule K: a COUNT_MEMBERS gap is out of scope on an answered card, every
     expect((await opCardRead({ taskId: TASK, by, before: undefined, after: t, door: 'thread_update' })).card_note).toBe(fullNote(t.id, GAP))
     setAuditReadOverride('whole', async () => { wholeCalls++; return 'Cannot place: nothing\nWHOLE' })
     const whole = { ...t, reply: `${THIN} Read whole.` }
-    expect(await opCardRead({ taskId: TASK, by, before: t, after: whole, door: 'thread_update' })).toEqual({ card_whole: true })
+    expect(await opCardRead({ taskId: TASK, by, before: t, after: whole, door: 'thread_update' })).toEqual({})
     setAuditReadOverride('whole', async () => { wholeCalls++; return `Cannot place: the reviews\nMISSING: ${GAP}` })
     confirmSays('NEEDED: COUNT_MEMBERS')
     const counted = { ...t, reply: `${THIN} A count.` }
-    expect(await opCardRead({ taskId: TASK, by, before: whole, after: counted, door: 'thread_update' })).toEqual({ card_whole: true })
+    expect(await opCardRead({ taskId: TASK, by, before: whole, after: counted, door: 'thread_update' })).toEqual({})
     confirmSays('NEEDED: REFERENCE')
     expect((await opCardRead({ taskId: TASK, by, before: counted, after: { ...t, reply: `${THIN} The gap is back.` }, door: 'thread_update' })).card_note).toBe(fullNote(t.id, GAP))
   })
 
-  it('a card that asks him, at every ask door: refused for every label, COUNT_MEMBERS included', async () => {
+  it('a card that asks him, at every ask door: told for every label, COUNT_MEMBERS included', async () => {
     for (const door of ASK_DOORS) for (const label of GAP_LABELS) {
       clearWholeVerdicts()
       confirmSays(`NEEDED: ${label}`)
-      const r = await cardNotWholeRefusal({ ...ASK, summary: `${THIN} ${label}.` }, door as never, TASK, `ref-${door}-${label}`)
-      expect(r.refusal, `${door} ${label}`).toMatch(new RegExp(GAP))
+      const r = await readCardAtDoor({ ...ASK, summary: `${THIN} ${label}.` }, door as never, TASK, `ref-${door}-${label}`)
+      expect(r.gap, `${door} ${label}`).toMatch(new RegExp(GAP))
     }
   })
 
@@ -446,9 +442,9 @@ describe('rule K: a COUNT_MEMBERS gap is out of scope on an answered card, every
     for (const door of ASK_DOORS) {
       clearWholeVerdicts(); confirmInputs = []
       twoAnswers()
-      const r = await cardNotWholeRefusal({ ...ASK, summary: `${THIN} one vote ${door}.` }, door as never, TASK, `ref-one-${door}`)
+      const r = await readCardAtDoor({ ...ASK, summary: `${THIN} one vote ${door}.` }, door as never, TASK, `ref-one-${door}`)
       expect(confirmInputs, door).toHaveLength(1)
-      expect(r.refusal, door).toMatch(new RegExp(GAP))
+      expect(r.gap, door).toMatch(new RegExp(GAP))
     }
     clearWholeVerdicts(); confirmInputs = []
     twoAnswers()
@@ -472,7 +468,7 @@ describe('rule K: a COUNT_MEMBERS gap is out of scope on an answered card, every
       clearWholeVerdicts(); clearCardFull()
       confirmSays(`NOT_NEEDED: ${label}`)
       expect(await readAnswered({ taskId: TASK, before: undefined, after: answered(`${THIN} nn ${label}.`), door: 'card_line' }), label).toEqual({ note: null, verdict: 'whole' })
-      expect((await cardNotWholeRefusal({ ...ASK, summary: `${THIN} nn ${label}.` }, 'thread', TASK, `nn-${label}`)).refusal, label).toBeNull()
+      expect((await readCardAtDoor({ ...ASK, summary: `${THIN} nn ${label}.` }, 'thread', TASK, `nn-${label}`)).gap, label).toBeUndefined()
     }
   })
 })

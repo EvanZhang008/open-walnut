@@ -1,9 +1,8 @@
 /**
  * The settled rule (src/core/org/thread-settle.ts, experiment threads_close_settled): a thread closes
- * by itself only when nothing on it is unanswered or running, it asks him nothing, he plainly saw
- * every answer (the chat reply to his own message while he was there, and he wrote again in that
- * chat since), and it is his own request. Each condition on its own keeps it open, then the positive
- * case, the close it writes and the node's own close it lets through.
+ * by itself only when nothing on it is unanswered or running, it holds no decision of his, he reacted to
+ * every answer on it (never merely wrote about something else), and it is his own request. Each condition
+ * on its own keeps it open, then the positive case, the close it writes and the node's own close it lets through.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, mergeThreads, updateThread, ThreadError, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
@@ -22,8 +21,11 @@ const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 const NOW = T0 + 120 * 60_000
 const SID = 'sess-garden-1'
 
-/** He asks about the compost in the chat, gets the chat reply a minute later, then asks about the fence. */
-function asked(over: { answer?: Record<string, unknown>; thread?: Partial<OrgThread>; message?: Record<string, unknown>; next?: Record<string, unknown> | null } = {}): { file: ThreadsFile; id: string; next?: string } {
+/**
+ * He asks about the compost in the chat, gets the chat reply a minute later, then asks about the fence.
+ * `reacted`: the node's seen mark on his words about the compost, at minute 11 (default: he reacted).
+ */
+function asked(over: { answer?: Record<string, unknown>; thread?: Partial<OrgThread>; message?: Record<string, unknown>; next?: Record<string, unknown> | null; reacted?: false } = {}): { file: ThreadsFile; id: string; next?: string } {
   const one = fileMessage(emptyThreads(TASK), { text: 'How long does compost take to be ready?', via: 'chat', sid: SID, at: at(0), newThreadId: 'th-aaaa01' })
   const answered: OrgThread = {
     ...one.thread, state: 'answered', reply: 'Compost is ready in about three months.', replyAt: at(1.2), lineReplyAt: at(1.2), reply_by: `task:${TASK}`,
@@ -32,6 +34,11 @@ function asked(over: { answer?: Record<string, unknown>; thread?: Partial<OrgThr
     ...(over.thread ?? {}),
   }
   let file: ThreadsFile = { ...one.file, threads: [answered] }
+  if (over.next !== null && over.reacted !== false) {
+    const [q] = answered.messages
+    answered.messages = [{ ...q, readAt: at(10) }]
+    answered.known ??= { through: q.id, by: 'agent', at: at(11) }
+  }
   if (over.next === null) return { file, id: answered.id }
   const next = fileMessage(file, { text: 'Is the fence paint dry yet?', via: 'chat', sid: SID, at: at(10), newThreadId: 'th-bbbb02', ...(over.next ?? {}) })
   file = next.file
@@ -48,10 +55,10 @@ const stays = (f: { file: ThreadsFile; id: string }, opts?: Parameters<typeof se
 afterEach(() => { setSettle(false); setBranchKeepsParent(false); setDoneKindRead(() => ({ counts: false, group: false })) })
 
 describe('a thread with nothing left for him closes', () => {
-  it('closes when its chat answer came while he was there and he wrote again in that chat', () => {
+  it('closes when he reacted to its answer', () => {
     const f = asked()
     const v = verdict(f)
-    expect(v).toEqual({ closes: true, seenAt: at(10) })
+    expect(v).toEqual({ closes: true, seenAt: at(11) })
     const r = settleFile(f.file, { now: NOW, except: new Set([f.next!]) })
     expect(r.closed).toEqual([f.id])
     const t = r.file.threads.find((x) => x.id === f.id)!
@@ -83,18 +90,10 @@ describe('a thread with nothing left for him closes', () => {
     expect(doneDayFile(file, day).closed).not.toContain(f.id)
   })
 
-  it('3. at a turn\'s end only his words up to that end count: his next message is the next turn\'s', () => {
-    const f = asked()
-    // The turn that answered the compost question ended at minute 2; his fence question came at 10.
-    expect(stays(f, { now: NOW, upTo: at(2) })).toBe('not_seen_since')
-    expect(stays(f, { now: NOW, upTo: at(11) })).toBe('closes')
-  })
-
   it('a sweep reads his words only up to a message a running turn still has to answer', () => {
     const f = asked()
     // His fence question (minute 10) has no answer yet: a sweep reads up to just before it, so the compost thread waits for that turn's end.
     expect(beforeHisOpenWord(f.file, T0 + 15 * 60_000)).toBe(new Date(T0 + 10 * 60_000 - 1).toISOString())
-    expect(stays(f, { now: NOW, upTo: beforeHisOpenWord(f.file, T0 + 15 * 60_000)! })).toBe('not_seen_since')
     // An hour on, an unanswered message is no running turn.
     expect(beforeHisOpenWord(f.file, T0 + 2 * 3600_000)).toBeUndefined()
   })
@@ -123,36 +122,13 @@ describe('a thread with nothing left for him closes', () => {
     expect(stays(asked({ thread: { letter: { id: 'lt-aaaa01' } as never } }))).toBe('decision')
   })
 
-  it('2. a summary or a newest answer that asks him keeps it', () => {
-    expect(stays(asked({ thread: { reply: 'The bin is built. Should I order the lid too?' } }))).toBe('asks')
-    expect(stays(asked({ answer: { text: 'About three months.\n\nWant me to set a reminder to turn it?' } }))).toBe('asks')
+  it('3. an answer he did not react to keeps it, whatever he wrote about something else since', () => {
+    expect(stays(asked({ next: null }))).toBe('not_seen_on_card')
+    expect(stays(asked({ reacted: false }))).toBe('not_seen_on_card')
   })
 
-  it('3. a summary written later with thread_update is not seen', () => {
-    const f = asked({ thread: { replyAt: at(6), lineReplyAt: '1970-01-01T00:00:00.000Z' } })
-    expect(stays(f)).toBe('summary_later')
-  })
-
-  it('3. an answer read from another session (a turn he did not start there) is not seen', () => {
-    expect(stays(asked({ answer: { sid: 'sess-other' } }))).toBe('not_chat')
-  })
-
-  it('3. an answer the answered check picked, a letter\'s answer, or one on a card reply is not seen', () => {
-    expect(stays(asked({ answer: { judged: true } }))).toBe('judged')
-    expect(stays(asked({ answer: { from: 'letter' } }))).toBe('not_chat')
-    expect(stays(asked({ message: { delivery: { state: 'delivered', at: at(0) } } }))).toBe('not_chat')
-  })
-
-  it('3. an answer given while he was away is not seen', () => {
-    const f = asked({ answer: { at: at(45) }, thread: { replyAt: at(45.1) }, next: { at: at(60) } })
-    expect(stays(f)).toBe('away')
-  })
-
-  it('3. no later message of his in that chat: not seen', () => {
-    expect(stays(asked({ next: null }))).toBe('not_seen_since')
-    expect(stays(asked({ next: { sid: 'sess-garden-2' } }))).toBe('not_seen_since')
-    // A word too soon to have read the answer is no proof either.
-    expect(stays(asked({ next: { at: new Date(T0 + 61_000).toISOString() } }))).toBe('not_seen_since')
+  it('3. a summary written after his reaction is not seen', () => {
+    expect(stays(asked({ thread: { replyAt: at(20), lineReplyAt: '1970-01-01T00:00:00.000Z' } }))).toBe('not_seen_on_card')
   })
 
   it('3. one chat reply filed under his messages in three threads settles none of them: it cannot tell which it answered', () => {
@@ -174,7 +150,7 @@ describe('a thread with nothing left for him closes', () => {
 
   it('3. a summary naming a proof the chat answer never showed keeps it; the same proof in the answer closes', () => {
     const proof = '/tmp/garden/compost-chart.png'
-    const unseen = asked({ thread: { reply: `Compost is ready in about three months; the chart is at ${proof}` } })
+    const unseen = asked({ reacted: false, thread: { reply: `Compost is ready in about three months; the chart is at ${proof}` } })
     expect(stays(unseen)).toBe('proof_unseen')
     const seen = asked({ answer: { text: `About three months in warm weather; the chart is at ${proof}.` }, thread: { reply: `Compost is ready in about three months; the chart is at ${proof}` } })
     expect(stays(seen)).toBe('closes')
@@ -211,7 +187,7 @@ describe('a node\'s own close of a settled thread', () => {
   it('threads_branch_keeps_parent on: refused while an open sub-card hangs under it, the refusal naming that sub-card (review r27 M4)', () => {
     setSettle(true)
     // His other message came before the answer: he has not reacted to it, so the close is refused.
-    const f = asked({ next: { at: at(0.5) } })
+    const f = asked({ next: { at: at(0.5) }, reacted: false })
     const file = { ...f.file, threads: f.file.threads.map((t) => (t.id === f.next ? { ...t, title: 'Fence paint', branchOf: { id: f.id, by: `task:${TASK}`, at: at(11), via: 'said' as const } } : t)) }
     setBranchKeepsParent(true)
     let err: unknown
@@ -331,12 +307,7 @@ describe('a card whose line words went above an unread result', () => {
 
   it('Walnut never settles it on the words\' turn: the result was written in no turn he saw', () => {
     setSettle(true)
-    expect(stays(composed(true))).toBe('summary_later')
-  })
-
-  it('a plain line summary written in that seen turn still settles, as before', () => {
-    setSettle(true)
-    expect(stays(composed(false))).toBe('closes')
+    expect(stays(composed(true))).toBe('not_seen_on_card')
   })
 
   it('a word of his after the result is answered by the result\'s own time, not lost under the line\'s', () => {
@@ -352,7 +323,7 @@ describe('a card whose line words went above an unread result', () => {
   })
 })
 
-describe('3. his message after a summary is timed on the words it was judged unread on (summaryReadText)', () => {
+describe('3. his reaction after a summary is timed on the words it was judged unread on (summaryReadText)', () => {
   // 2026-12-07 review: the summary was judged unread on its whole note (kept beside it), then his message
   // after it was looked for with `reply`, the note cut to about 400 characters, and the card closed.
   const SHORT = 'The compost bin is built.'
@@ -361,18 +332,21 @@ describe('3. his message after a summary is timed on the words it was judged unr
   const HEAD = '**Earlier on this card:**'
   const stored = `${SHORT}\n\n${HEAD} ${CUT}`
   const after = (sec: number) => new Date(Date.parse(at(1.2)) + sec * 1000).toISOString()
-  const card = (sec: number, thread: Partial<OrgThread> = {}) =>
-    asked({ thread: { reply: stored, replyEarlier: NOTE, replyKey: replyKeyOf(stored), ...thread }, next: { at: after(sec) } })
+  const card = (sec: number, thread: Partial<OrgThread> = {}) => {
+    const f = asked({ thread: { reply: stored, replyEarlier: NOTE, replyKey: replyKeyOf(stored), ...thread }, next: null })
+    f.file.threads[0].messages.push({ id: 'tm-dddd06', at: after(sec), text: 'ok thanks', via: 'chat', sid: SID, act: true })
+    return f
+  }
 
   it('a short summary over a long note kept whole beside it, his message 20 s after: not seen, it stays', () => {
     expect(NOTE.length).toBeGreaterThan(1900)
-    expect(stays(card(20))).toBe('summary_later')
+    expect(stays(card(20))).toBe('not_seen_on_card')
     // Long enough after to have read the whole note: it settles.
     expect(stays(card(120))).toBe('closes')
   })
 
   it('with the merge mark that the note is words he had read: his message 5 s after the summary reads it', () => {
     expect(stays(card(5, { seenNote: replyKeyOf(stored) }))).toBe('closes')
-    expect(stays(card(1, { seenNote: replyKeyOf(stored) }))).toBe('summary_later')
+    expect(stays(card(1, { seenNote: replyKeyOf(stored) }))).toBe('not_seen_on_card')
   })
 })

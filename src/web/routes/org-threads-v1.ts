@@ -17,13 +17,13 @@
  *   GET   /api/v1/tasks/:id/threads/:thread[?message=tm-…]  { task_id, thread }  (one thread whole, its `shown` as above; the node's own read
  *                                                          marks his replies on their way in it seen, only `message` when the read names one, none with part=answer)
  *   POST  /api/v1/tasks/:id/threads                        { text, images?, imageRefs?, thread?, ask_id?, key? } -> file one of his messages
- *   PATCH /api/v1/tasks/:id/threads/:thread                { title?, ask?, state?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about?, design_review?, same_ask_reason?, ask_owner?, reply?, options?, tasks?, add_tasks?, known?, close?, user_words?, close_why?, reopen?, snooze?, watch?, watch_at?, merge_into?, branch_of?, branch_name? } -> a node's write that would leave it answered with nothing to read: 409 nothing_to_read
+ *   PATCH /api/v1/tasks/:id/threads/:thread                { title?, ask?, state?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about?, same_ask_reason?, ask_owner?, reply?, options?, tasks?, add_tasks?, known?, close?, user_words?, close_why?, reopen?, snooze?, watch?, watch_at?, merge_into?, branch_of?, branch_name? } -> a node's write that would leave it answered with nothing to read: 409 nothing_to_read
  *                                                          (branch_of: the thread or named parent it branched from, "" takes it out: core/org/thread-layers.ts)
  *                                                          (merge_into a thread on a task above or below this one that keeps Threads: this
  *                                                          thread moves there and is merged there, `merged_on` names that task)
- *   POST  /api/v1/tasks/:id/threads/open                   { title, text, from, ref?, state?, reply?, options?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about?, design_review?, same_ask_reason?, separate_reason?, tasks? } -> the node opens one itself (from "chat" with { title, tldr, description, into?, separate_reason? }: on a node with open threads the first call answers listed + open_threads and opens nothing; into puts his messages of this turn on that open thread; core/org/thread-explicit-open.ts); never refused for resembling another thread by its words: open_threads lists its other open ones and those of its tasks, same_matter says how to join one; with threads_card_check on, 409 same_subject when the thread check's model reads an open card as its matter (separate_reason opens it apart); 422 bad_input for state answered without reply (core/org/thread-answered-readable.ts), except the drain's replay of a held open, which opens working and answers nothing_to_read (core/offline-merge/held-replay-mark.ts)
+ *   POST  /api/v1/tasks/:id/threads/open                   { title, text, from, ref?, state?, reply?, options?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about?, same_ask_reason?, separate_reason?, tasks? } -> the node opens one itself (from "chat" with { title, tldr, description, into?, separate_reason? }: on a node with open threads the first call answers listed + open_threads and opens nothing; into puts his messages of this turn on that open thread; core/org/thread-explicit-open.ts); never refused for resembling another thread by its words: open_threads lists its other open ones and those of its tasks, same_matter says how to join one; with threads_card_check on, 409 same_subject when the thread check's model reads an open card as its matter (separate_reason opens it apart); 422 bad_input for state answered without reply (core/org/thread-answered-readable.ts), except the drain's replay of a held open, which opens working and answers nothing_to_read (core/offline-merge/held-replay-mark.ts)
  *                                                          (`options`: with needs, the choices he clicks, [{ id?, label, detail?, recommended? }], 1 to 5;
- *                                                          a needs write whose words list A:/B: or 1./2. choices with none answers 409 needs_options)
+ *                                                          a card that waits on him with none answers 409 needs_options, unless user_kind is user_info)
  *   POST  /api/v1/tasks/:id/threads/:thread/split          { message, keep_open?, merge_into?, request? } -> that message becomes its own thread
  *                                                          (request: true, its whole request with its follow-ups, a sub-thread under this
  *                                                          one that stays open; 409 first_request for the request that opened it,
@@ -818,7 +818,6 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
     ...(str(b, 'user_kind_why') ? { user_kind_why: str(b, 'user_kind_why') } : {}),
     ...(str(b, 'user_kind_words') ? { user_kind_words: str(b, 'user_kind_words') } : {}),
     ...(str(b, 'user_kind_about') ? { user_kind_about: str(b, 'user_kind_about') } : {}),
-    ...(str(b, 'design_review') ? { design_review: str(b, 'design_review') } : {}),
     ...(str(b, 'reply') ? { reply: str(b, 'reply') } : {}),
     ...(str(b, 'same_ask_reason') ? { same_ask_reason: str(b, 'same_ask_reason') } : {}),
     ...(ids(b, 'supersedes') ? { supersedes: ids(b, 'supersedes') } : {}),
@@ -833,7 +832,8 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
     res.status(200).json({ task_id: task.id, thread: await projected(task.id, joined.thread), joined: { into: joined.thread.id, object: joined.object, words: join.joinedWords(joined) }, ...(toFix ? { to_fix: toFix } : {}) })
     return
   }
-  const open = () => openNodeThread(task.id, input, by, source, { sameSubject: true, author: true, ...under })
+  const gaps: string[] = []
+  const open = () => openNodeThread(task.id, input, by, source, { sameSubject: true, author: true, gapOut: gaps, ...under })
   const thread = await writtenByTurn(opTurn(source, 'thread_create', req.headers['x-walnut-op-id']), open)
   log.task.info('org thread opened by the node', { taskId: task.id, threadId: thread.id, by, from: thread.opener?.from, parentId: thread.branchOf?.id })
   // What the node holds beside it, so it judges itself whether the new one repeats one (threads-held.ts).
@@ -842,10 +842,7 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
   // threads_card_full: an answered card it opened is read alone; what it leaves unsaid is in this answer (core/org/card-full.ts).
   const card = await (await import('../../core/org/card-full.js')).opCardRead({ taskId: task.id, by, ...(source?.sid ? { sessionId: source.sid } : {}), before: undefined, after: thread, door: 'thread_create' })
   const toFix = described ? (await import('../../core/org/thread-label-check.js')).labelNote(thread.id, { title: thread.title, description: thread.description, latest: thread.latest, latestCut: thread.latestCut }) : null
-  // A TLDR the open left out (threads-model.ts openThread): said, with what to write instead.
-  const tldrOut = described ? (await import('../../core/org/thread-tldr-check.js')).tldrRefusal(thread, input.tldr) : null
-  const fixes = [toFix, tldrOut].filter(Boolean).join(' ')
-  res.status(201).json({ task_id: task.id, thread: await projected(task.id, thread), ...(held ?? {}), ...card, ...(fixes ? { to_fix: fixes } : {}), ...(await otherAsks(task.id, by, true, thread, input)) })
+  res.status(201).json({ task_id: task.id, thread: await projected(task.id, thread), ...(held ?? {}), ...card, ...toFixOf(toFix, gaps), ...(await otherAsks(task.id, by, true, thread, input)) })
 }))
 
 /** thread_create for his chat: `tldr` is stored as the thread's `latest` line. */
@@ -905,7 +902,7 @@ async function openAskOnly(req: Request, res: Response, task: Task, b: Record<st
   const { ASK_THREAD_ONLY, AskThreadOpenError, openAskThreadAsReport } = await import('../../core/org/ask-thread-open.js')
   // Only an explicit needs is his question; any other state, none included, is a thread this task does not keep.
   if (str(b, 'state') !== 'needs') throw new RouteError(409, 'threads_off', ASK_THREAD_ONLY)
-  const keys = ['reply', 'ask', 'user_kind', 'user_kind_why', 'user_kind_words', 'user_kind_about', 'design_review', 'same_ask_reason'] as const
+  const keys = ['reply', 'ask', 'user_kind', 'user_kind_why', 'user_kind_words', 'user_kind_about', 'same_ask_reason'] as const
   const input = { title: str(b, 'title') ?? '', text: str(b, 'text') ?? '', ...Object.fromEntries(keys.flatMap((k) => (str(b, k) ? [[k, str(b, k)]] : []))), ...(b.options !== undefined ? { options: b.options } : {}) }
   if (!input.title.trim()) throw new RouteError(400, 'bad_request', 'title must be a few words.')
   try {
@@ -942,11 +939,17 @@ async function checkBranchTarget(taskId: string, target: string, by: ThreadWrite
   withLayerErrors(() => branchFor(file, 'th-000000', { id, via: by === 'human' ? 'moved' : 'said' }, by, new Date().toISOString()))
 }
 
-/** A node's TL;DR this write gave that was cut to fit his card: `to_fix` says so and asks for one that fits (core/org/thread-label-check.ts). */
-async function tldrToFix(by: ThreadWriter, patch: { latest?: unknown }, thread: OrgThread): Promise<{ to_fix?: string }> {
-  if (by === 'human' || patch.latest === undefined) return {}
+/** The one `to_fix` of a write's answer: its label's gaps (core/org/thread-label-check.ts), and what a card that asks him leaves unsaid (core/org/card-whole.ts gapLine). Pure. */
+const toFixOf = (label: string | null, gaps: readonly string[]): { to_fix?: string } => {
+  const lines = [...(label ? [label] : []), ...gaps]
+  return lines.length ? { to_fix: lines.join('\n') } : {}
+}
+
+/** A thread_update's `to_fix`: a TL;DR it gave that was cut to fit his card, and `gaps`. */
+async function updateToFix(by: ThreadWriter, patch: { latest?: unknown }, thread: OrgThread, gaps: readonly string[]): Promise<{ to_fix?: string }> {
+  if (by === 'human' || patch.latest === undefined) return toFixOf(null, gaps)
   const note = (await import('../../core/org/thread-label-check.js')).labelNote(thread.id, { latest: thread.latest, latestCut: thread.latestCut }, false)
-  return note ? { to_fix: note } : {}
+  return toFixOf(note, gaps)
 }
 
 /** What else the writer's task still asks him, beside the card this write put before him (core/org/thread-supersede.ts otherAsksNote). */
@@ -976,7 +979,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   // merged there, or refused, by mergeElsewhere below (core/org/thread-elsewhere.ts).
   if (mergeInto && !THREAD_ID_RE.test(mergeInto)) throw new RouteError(400, 'bad_request', `Not a thread id: ${mergeInto}`)
   const patch: ThreadPatch = {}
-  for (const k of ['title', 'ask', 'reply', 'state', 'close', 'known', 'ack_answer', 'ack_answer_at', 'snooze', 'user_kind', 'user_kind_why', 'user_kind_words', 'user_kind_about', 'design_review', 'same_ask_reason', 'ask_owner', 'user_words', 'close_why', 'place', 'place_why', 'since_you_wrote', 'covers', 'decision', 'separate_reason', 'answer_off', 'branch_of', 'branch_name', 'latest', 'description'] as const) {
+  for (const k of ['title', 'ask', 'reply', 'state', 'close', 'known', 'ack_answer', 'ack_answer_at', 'snooze', 'user_kind', 'user_kind_why', 'user_kind_words', 'user_kind_about', 'same_ask_reason', 'ask_owner', 'user_words', 'close_why', 'place', 'place_why', 'since_you_wrote', 'covers', 'decision', 'separate_reason', 'answer_off', 'branch_of', 'branch_name', 'latest', 'description'] as const) {
     const v = str(b, k)
     if (v !== undefined) (patch as Record<string, unknown>)[k] = v
   }
@@ -1060,6 +1063,8 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   const there = named !== undefined && !mergeInto ? (writes ? named : null) : writes && !mergeInto ? await threadWhereItLives(task.id, id, !!(patch.reopen || patch.watch)) : null
   // threads_card_full: the card as it stood, so a summary this call puts in his sight is read alone (core/org/card-full.ts).
   const was = by === 'human' || !Object.keys(patch).length ? undefined : (await readThreads(there?.node ?? task.id)).threads.find((t) => t.id === id)
+  // What a card that asks him leaves unsaid, for this answer (core/org/card-whole.ts).
+  const gaps: string[] = []
   const cardRead = async (node: string, after: OrgThread) => (await import('../../core/org/card-full.js')).opCardRead({ taskId: node, by, ...(source?.sid ? { sessionId: source.sid } : {}), before: was, after, door: 'thread_update' })
   if (there && patch.branch_of !== undefined) {
     throw new ThreadError('bad_input', 409, `Thread ${id} lives on ${there.node}'s Threads: it hangs under a thread there, never under one of this node's.`)
@@ -1073,7 +1078,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
     const hisWords = patch.close && patch.user_words ? await elsewhere.hisWordsOn(task.id, patch.user_words) : undefined
     if (snoozeOnly) thread = await itemsDoor!.writeItemStamps(there.node, snoozes!)
     else {
-      const write = () => patchThread(there.node, id, patch, by, source, { author: true, told, hisWords, ...items })
+      const write = () => patchThread(there.node, id, patch, by, source, { author: true, told, gapOut: gaps, hisWords, ...items })
       thread = await writtenByTurn(opTurn(source, 'thread_update', req.headers['x-walnut-op-id']), write)
       if (snoozes) itemsDoor!.heldOrRefused(thread, snoozes)
       await noteNodeHandOff(task.id, by, was, patch, thread)
@@ -1083,13 +1088,13 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
     log.task.info('org thread updated on its owner', { taskId: task.id, owner: there.node, threadId: id, by, fields: Object.keys(patch), snoozed: snoozes?.replies.length })
     // Still a result carried here: its card keeps `carries` (its Acknowledge), as the list reads it.
     const carries = (await nodeThreadsView(task.id, { reader: 'web' })).carried.find((c) => c.thread.id === id)?.carries
-     res.json({ task_id: task.id, thread: { ...await poppedOne({ node: there.node, thread: await projected(there.node, thread) }), ...(carries ? { carries } : {}) }, ...(snoozeOnly ? {} : await cardRead(there.node, thread)), ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await tldrToFix(by, patch, thread)), ...(await otherAsks(there.node, by, patch.state === 'needs', thread, patch)) })
+     res.json({ task_id: task.id, thread: { ...await poppedOne({ node: there.node, thread: await projected(there.node, thread) }), ...(carries ? { carries } : {}) }, ...(snoozeOnly ? {} : await cardRead(there.node, thread)), ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await updateToFix(by, patch, thread, gaps)), ...(await otherAsks(there.node, by, patch.state === 'needs', thread, patch)) })
     return
   }
   if (snoozeOnly) thread = await itemsDoor!.writeItemStamps(task.id, snoozes!)
   else if (Object.keys(patch).length) {
     // reply_turn_threads: the calling session's turn is linked to what it wrote (core/org/turn-wrote.ts).
-    const write = () => patchThread(task.id, id, patch, by, source, { author: true, told, ...items })
+    const write = () => patchThread(task.id, id, patch, by, source, { author: true, told, gapOut: gaps, ...items })
     thread = await writtenByTurn(opTurn(source, 'thread_update', req.headers['x-walnut-op-id']), write)
     if (snoozes) itemsDoor!.heldOrRefused(thread, snoozes)
     await noteNodeHandOff(task.id, by, was, patch, thread)
@@ -1121,7 +1126,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   if (!thread) throw new RouteError(400, 'bad_request', 'Nothing to change: pass title, ask, ask_owner, state, reply, latest, description, options, tasks, add_tasks, known, ack_answer, ack_answers, ack_replies, close, reopen, snooze, snooze_replies, watch, watch_at or merge_into.')
   log.task.info('org thread updated', { taskId: task.id, threadId: id, by, fields: Object.keys(patch), mergeInto, mergedOn: mergedOn?.task, snoozed: snoozes?.replies.length })
   // Additive: `merged_on` names the task holding the merged thread when it is not this one.
-  res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(merged ? { merged } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...(merged || snoozeOnly ? {} : await cardRead(task.id, thread)), ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await tldrToFix(by, patch, thread)), ...(await otherAsks(task.id, by, patch.state === 'needs', thread, patch)) })
+  res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(merged ? { merged } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...(merged || snoozeOnly ? {} : await cardRead(task.id, thread)), ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await updateToFix(by, patch, thread, gaps)), ...(await otherAsks(task.id, by, patch.state === 'needs', thread, patch)) })
 }))
 
 orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', route(async (req, res) => {

@@ -107,7 +107,7 @@ describe('every write that asks the user is checked', () => {
 
   it('a Thread handed to the user: both writes in the store run the check', () => {
     const writers = filesWith(/\b(openThread|updateThread)\(/)
-    expect(writers).toEqual(['src/core/org/card-line-below.ts', 'src/core/org/organize/reopen.ts', 'src/core/org/thread-ack.ts', 'src/core/org/threads-model.ts', 'src/core/org/threads-store.ts'])
+    expect(writers).toEqual(['src/core/org/organize/reopen.ts', 'src/core/org/thread-ack.ts', 'src/core/org/threads-model.ts', 'src/core/org/threads-store.ts'])
     // Organize's Reopen takes back a close an Organize run made, in one write with its check (threads_organize): `reopen`
     // alone, no state and no ask. Organize never closes a card that waits on him, so the card comes back as it was: nothing is handed to him.
     const reopen = [...code('src/core/org/organize/reopen.ts').matchAll(/\bupdateThread\(([^;]*)\);/g)].map((m) => m[1])
@@ -118,10 +118,6 @@ describe('every write that asks the user is checked', () => {
     expect(ack.length).toBe(1)
     expect(ack[0]).toMatch(/state: 'pending'/)
     expect(ack[0]).toMatch(/'human', at$/)
-    // The Stop check's dry run of a card line's close on a copy of the holder's file: never written, so nothing is handed to him.
-    const stop = code('src/core/org/card-line-below.ts').split('export async function belowAtStop')[1] ?? ''
-    expect(stop).toMatch(/\bupdateThread\(/)
-    expect(stop).not.toMatch(/\b(writeThreads|patchThread|mergeThread|saveThreads)\(/)
     const store = code('src/core/org/threads-store.ts')
     expect(store).toMatch(/export async function openNodeThread[\s\S]*?refuseSameAskThread\([\s\S]*?openThread\(/)
     expect(store).toMatch(/export async function patchThread[\s\S]*?refuseSameAskThread\([\s\S]*?updateThread\(/)

@@ -112,12 +112,9 @@ describe('every term that makes a thread due the reply reminder has a row', () =
 
 /** One row per sentence of threadRecheckBody: words of it to find it by, and the overdue and switch that reach it. */
 const SENTENCES: Record<string, { o: Partial<ThreadOverdue>; kept: boolean }> = {
-  'waits on him with nothing new since': { o: { why: 'needs' }, kept: false },
   'only your holding words so far': { o: { why: 'reply', holding: true }, kept: false },
   'Answer it now; its line': { o: { why: 'reply', unanswered: true }, kept: true },
-  'unchanged since': { o: { why: 'reply' }, kept: true },
   'Answer it now: thread_update': { o: { why: 'reply', unanswered: true }, kept: false },
-  'with nothing new since ${ago}; he does not see it': { o: { why: 'reply' }, kept: false },
 }
 
 describe('every sentence of the reminder has a row', () => {
@@ -146,7 +143,7 @@ describe('every sentence of the reminder has a row', () => {
       expect(owesNothingSince(t)).toBe(true)
       const body = threadRecheckBody([{ thread: t, overdue: o }], now)
       expect(body).not.toContain(t.id)
-      expect(body).not.toMatch(SAYS_OWED)
+      expect(body.split('\n').slice(1).join('\n')).not.toMatch(SAYS_OWED)
     })
   }
 })
@@ -154,7 +151,7 @@ describe('every sentence of the reminder has a row', () => {
 describe('the rule that decides whether an answered thread owes again reads only the record', () => {
   const src = blankComments(read('src/core/org/answered-since.ts'))
   /** The modules the rule reads: each holds facts of the thread's record, none a task's live state. */
-  const RECORD_MODULES = ['./thread-answer-facts.js', './thread-reply-standing.js', './thread-reply-view.js', './thread-summary-content.js']
+  const RECORD_MODULES = ['./thread-answer-facts.js', './thread-reply-standing.js', './thread-reply-view.js']
 
   it('imports only modules of the thread record (a new import must be judged and listed here)', () => {
     const imports = [...src.matchAll(/^import[^;]*?from '([^']+)'/gm)].map((m) => m[1]!)

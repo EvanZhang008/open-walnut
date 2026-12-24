@@ -240,14 +240,6 @@ describe('a turn ends asking a decision he answered in another team', () => {
     expect((await getTask(w.id)).status_report).toMatchObject({ state: 'needs', ask: ASK })
   })
 
-  it('a second answer whose ask he could not read on its own keeps the first (its pick is not the first choice)', async () => {
-    const w = await asker('Bed watering', 'Kale')
-    const side = w.answer([asking(ASK), asking(OTHER, 'Reuse the cracked ones | Order forty new trays (recommended)')])
-    expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
-    expect(side).toHaveBeenCalledTimes(2)
-    expect((await getTask(w.id)).status_report).toMatchObject({ state: 'needs', ask: ASK })
-  })
-
   it('a second answer that asks it again saying how it differs is stored in those words', async () => {
     const w = await asker('Pump log', 'Parsnips')
     const DIFFERS = 'Restart the greenhouse pump by hand now? Its timer failed twice since you chose to wait for it, and the seedlings wilt by evening.'

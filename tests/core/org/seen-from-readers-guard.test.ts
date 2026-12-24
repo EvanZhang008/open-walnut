@@ -79,22 +79,23 @@ describe('seen and reacted are judged from when he could first see the answer', 
     expect(seenFrom({ at: answer.at, filedAt: '2026-12-08T01:30:00.000Z' })).toBe(answer.at)
   })
 
-  it('the failing case in the settled rule: a late answer is not seen by his message in another thread written before it was filed', () => {
+  it('the failing case in the settled rule: a late answer is not seen by his thanks on the card written before it was filed', () => {
     const T0 = Date.parse('2026-12-08T01:30:00.000Z')
     const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
     const SID = 'sess-garden-late'
-    // His question at 01:30; the turn that answered it ended at 01:35; he asked about the fence in another thread at 01:40.
+    // His question at 01:30; the turn that answered it ended at 01:35; he wrote "ok thanks" on that card at 01:40.
     const one = fileMessage(emptyThreads('garden-lead'), { text: 'How long does compost take?', via: 'chat', sid: SID, at: at(0), newThreadId: 'th-cccc01' })
     const answered = (filedAt?: string): ThreadsFile => {
       const t: OrgThread = { ...one.thread, state: 'answered', reply: 'About three months.', replyAt: at(5), lineReplyAt: at(5), reply_by: 'task:garden-lead',
-        messages: [{ ...one.thread.messages[0]!, answer: { text: 'About three months in warm weather.', at: at(5), sid: SID, ...(filedAt ? { filedAt } : {}) } }] }
-      return fileMessage({ ...one.file, threads: [t] }, { text: 'Is the fence paint dry yet?', via: 'chat', sid: SID, at: at(10), newThreadId: 'th-cccc02' }).file
+        messages: [{ ...one.thread.messages[0]!, answer: { text: 'About three months in warm weather.', at: at(5), sid: SID, ...(filedAt ? { filedAt } : {}) } },
+          { id: 'tm-cccc03', at: at(10), text: 'ok thanks', via: 'chat', sid: SID, act: true }] }
+      return { ...one.file, threads: [t] }
     }
-    const verdict = (f: ThreadsFile) => settleVerdict(f.threads[0]!, f, { now: T0 + 3_600_000 })
+    const verdict = (f: ThreadsFile) => settleVerdict(f.threads[0]!, f, { now: T0 + 3 * 3_600_000 })
     // Heard live (filed when it ended): his 01:40 message comes after it, so he saw it.
     expect(verdict(answered())).toEqual({ closes: true, seenAt: at(10) })
     // Heard late, filed at 01:47: his 01:40 message came before he could see it.
-    expect(verdict(answered(at(17)))).toEqual({ closes: false, why: 'not_seen_since' })
+    expect(verdict(answered(at(17)))).toEqual({ closes: false, why: 'not_seen_on_card' })
   })
 
   it.each(READERS)('$file $fn asks seenFrom', ({ file, fn }) => {

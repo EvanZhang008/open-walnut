@@ -2,47 +2,43 @@
  * A card that asks the user carries everything it refers to (2026-11-30, the user, of a card waiting
  * on him whose summary said, in effect, "answering one of the three questions is enough": the three
  * questions stood only in the thread's opener, which his card does not show, and he asked why the
- * card did not carry the whole description). The word checks (ask-clarity.ts) find a card with no
- * background; this finds a card whose background points at content that is not on it: items,
- * questions, choices, a list, "the following", "the above", a page with no path or link.
+ * card did not carry the whole description). This finds a card that points at content that is not on
+ * it: items, questions, choices, a list, "the following", "the above", a page with no path or link.
  *
  * Judged by meaning, never by words (a word refusal on thread creation was wrong about half the
  * time: tests/core/org/thread-create-no-word-refusal-guard.test.ts): ONE call to the fast model
  * through the thread check's own way to it (thread-audit-call.ts, read `whole`), within a few
  * seconds, on exactly what his card shows (cardFaceText) and nothing else. Its answer ends in one
- * line, WHOLE or MISSING: <what>, read strictly (a first line lists what he picks from). MISSING
- * refuses the write (409 `not_on_card`) at every door a card that asks him comes through: a thread handed to him or reworded while it waits
- * (threads-store.ts), a task's Needs you set by a call (report-set.ts), a decision letter
- * (user-kind-letter.ts) and a new Board choice (board-v1.ts). Anything else, a timeout, no model, a
- * test run or background AI off lets the write through as before, logged: it never blocks on the model.
+ * line, WHOLE or MISSING: <what>, read strictly (a first line lists what he picks from).
+ *
+ * It only tells (2026-12-23, the user: a card is never held back by a check of its words): at every door
+ * a card that asks him comes through (a thread handed to him or reworded while it waits, threads-store.ts;
+ * a task's Needs you set by a call, report-set.ts; a decision letter, user-kind-letter.ts; a new Board
+ * choice, board-v1.ts) the write goes as given, and what is MISSING is one line of the write's own answer
+ * (`to_fix`), once per card: a card told within GAP_TOLD_MS is not read again. A timeout, no model, a
+ * test run or background AI off tells nothing. Before that a MISSING refused the write (2026-11-30:
+ * seven refusals of one card, all wrong, and the decision did not reach the user).
  *
  * Only while the experiment threads_card_whole is on (off, no door reads a card), and only a card's
- * author is read: a node's or a task's own write (threads-store.ts ThreadDoor), never Walnut's own.
- * No word pre-step skips the call: every card handed to him is judged (a few a day, a few seconds
- * each), since a word list that skips is the word judge again, missing the cards this is for. A
- * card read WHOLE is not read again, and a read under way is shared by every caller of the same card
- * (one call, never two: the Stop check and the turn's end read one line once). A MISSING is never
- * kept: the model can be wrong, so a card handed in again is read again, and a card refused
- * LET_THROUGH_AFTER times in a row goes as written, WHATEVER its words then are (2026-11-30: a lead
- * reworded its card after each refusal, as the refusal told it to, so a count kept per wording never
- * reached two; seven refusals, all wrong, and the decision did not reach the user). A card is the
- * thing it is on (cardKey: the door and its thread, task, sender or choice), not its text. A door
- * that runs inside a store lock asks no model
- * (wholeUnderLock). A card that went through unread is read again later (card-owed.ts) with the
- * same function. Guard: tests/core/org/ask-clarity-doors.test.ts.
+ * author is read: a node's or a task's own write (threads-store.ts ThreadDoor), never Walnut's own. A
+ * card read WHOLE is not read again, and a read under way is shared by every caller of the same card.
+ * The one refusal left at these doors is a step that sends words in his name without them
+ * (card-kind-read.ts), read beside this one. A door that runs inside a store lock asks no model
+ * (wholeUnderLock). A card that went through unread is read again later (card-owed.ts) with the same
+ * function. Guard: tests/core/org/card-read-doors.test.ts.
  */
 import { createHash } from 'node:crypto';
 import { log } from '../../logging/index.js';
 import { registerMemoryHolder } from '../observability/memory-ledger.js';
 import { experimentCache } from '../experimental-cache.js';
-import { choiceShapes, type ChoiceShape } from './ask-clarity.js';
+import { choiceShapes, type ChoiceShape } from './ask-card.js';
 import { auditRead, newMarker, type AuditMiss } from './thread-audit-call.js';
 import type { AskReadMark } from './ask-read-mark.js';
 import type { KindClaim } from './card-kind-read.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
 import type { Described } from './thread-reply-view.js';
 import { descriptionNow } from './reply-is-card-switch.js';
-import { LET_THROUGH_AFTER, notWholeRefusal, type CardPlaces } from './card-whole-words.js';
+import { gapLine } from './card-whole-words.js';
 // The door's words live apart (card-whole-words.ts); every caller still imports them from here.
 export * from './card-whole-words.js';
 
@@ -131,7 +127,7 @@ export function cardFaceText(face: CardFace): string {
 export const POSTS_LABEL = 'Posts drawn in full on the card (the assistant\'s own):';
 
 /**
- * A thread's card as he reads it (threads-model.ts threadCardShown, part by part): its title, its
+ * A thread's card as he reads it (part by part): its title, its
  * question, its summary (with none, the first line of its first post) and its choices, and (card-face.ts,
  * while threads_card_full is on) the parts the card draws beside them. The summary is the one the card
  * draws: while threads_reply_is_card is in force a reply's part kept whole beside its bounded head
@@ -209,67 +205,40 @@ export function wholeSig(face: CardFace, rules?: string): string {
 }
 
 /**
- * What is kept per card signature, all bounded and forgotten after WHOLE_CACHE_MS:
- *   whole     the cards read WHOLE: no second call for the same card;
+ * What is kept per card signature, all bounded:
+ *   whole     the cards read WHOLE, forgotten after WHOLE_CACHE_MS: no second call for the same card;
  *   inflight  a read under way: every caller of the same card awaits it (one call, never two);
- *   refused   per CARD (cardKey), how often its hand-ins were read MISSING in a row, and why. A
- *             MISSING is never kept as a verdict (the model can be wrong): the card handed in again,
- *             reworded or not, is read again, and once it was refused LET_THROUGH_AFTER times in a
- *             row its hand-ins go as written, logged, until REFUSED_ROW_MS after the last refusal,
- *             so no writer is ever stuck.
- *             A hand-in every read lets through ends the row (the door, cardNotWholeRefusal).
+ *   gapTold   per CARD (cardKey), when its writer was told what it leaves out: once in GAP_TOLD_MS.
  */
 const whole = new Map<string, number>();
 const inflight = new Map<string, Promise<WholeJudgement>>();
-const refused = new Map<string, { count: number; at: number; reasons: string[] }>();
+const gapTold = new Map<string, number>();
 const CACHE_MAX = 300;
 export const WHOLE_CACHE_MS = 24 * 3_600_000;
+/** How long a card told of its gap is neither read nor told again, whatever its words then are. */
+export const GAP_TOLD_MS = 30 * 60_000;
 
-/** How long refusals of one card count as one row, and how long it then goes as written. */
-export const REFUSED_ROW_MS = 30 * 60_000;
-const REASONS_KEPT = 3;
 /** A card key's longest form: a door, a colon and the id of what the card is on. */
 const KEY_MAX = 160;
 /** The card a hand-in is for: the door and what the card is on, never its words. Pure. */
 export function cardKey(door: WholeDoor, on: string): string { return `${door}:${on}`.slice(0, KEY_MAX); }
-// Each map at most CACHE_MAX rows: a 32-character signature, or a card key with a few reasons (memory-ledger.test.ts).
+// Each map at most CACHE_MAX rows: a 32-character signature, or a card key (memory-ledger.test.ts).
 registerMemoryHolder({
   name: 'card-whole.verdicts',
-  budgetBytes: CACHE_MAX * (32 * 4 + KEY_MAX + REASONS_KEPT * MISSING_MAX + 64) * 2,
-  read: () => ({ entries: whole.size + inflight.size + refused.size, chars: (whole.size + inflight.size) * 32 + [...refused.entries()].reduce((n, [k, r]) => n + k.length + r.reasons.join('').length, 0) }),
+  budgetBytes: CACHE_MAX * (32 * 4 + KEY_MAX + 64) * 2,
+  read: () => ({ entries: whole.size + inflight.size + gapTold.size, chars: (whole.size + inflight.size) * 32 + [...gapTold.keys()].reduce((n, k) => n + k.length, 0) }),
 });
 
 const fresh = (at: number | undefined, now: number): boolean => at !== undefined && now - at <= WHOLE_CACHE_MS;
-/** The card's refusals in a row as they count now: none once REFUSED_ROW_MS passed since the last. */
-function rowOf(key: string, now: number): { count: number; reasons: string[] } {
-  const had = refused.get(key);
-  return had && now - had.at <= REFUSED_ROW_MS ? had : { count: 0, reasons: [] };
-}
 function bounded<V>(m: Map<string, V>, key: string, value: V): void {
   m.delete(key);
   if (m.size >= CACHE_MAX) m.delete(m.keys().next().value!);
   m.set(key, value);
 }
-/**
- * One more refusal in the card's row, for `reason`: its count now, or null when the row is full already (the
- * card goes as written). The gap read counts here, and so do the kind reads (card-kind-read.ts): one row of
- * refusals per card, whichever read refused it.
- */
-export function countRefusal(key: string, reason: string, now = Date.now()): number | null {
-  const prior = rowOf(key, now);
-  if (prior.count >= LET_THROUGH_AFTER) return null;
-  bounded(refused, key, { count: prior.count + 1, at: now, reasons: [...prior.reasons, reason.slice(0, MISSING_MAX)].slice(-REASONS_KEPT) });
-  return prior.count + 1;
-}
-/** Takes the last refusal back out of the card's row (a refusal of another read took its place at the same hand-in). */
-export function dropRefusal(key: string, now = Date.now()): void {
-  const row = rowOf(key, now);
-  if (!row.count) return;
-  if (row.count === 1) { refused.delete(key); return; }
-  bounded(refused, key, { ...row, count: row.count - 1, at: now, reasons: row.reasons.slice(0, -1) });
-}
-/** Test seam: forget every kept verdict, read and refusal. */
-export function clearWholeVerdicts(): void { whole.clear(); inflight.clear(); refused.clear(); }
+/** The card `key`'s writer was told its gap now (the door itself, or a card that has its id only once written: threads-store.ts). */
+export function noteGapTold(key: string, now = Date.now()): void { bounded(gapTold, key, now); }
+/** Test seam: forget every kept verdict, read and telling. */
+export function clearWholeVerdicts(): void { whole.clear(); inflight.clear(); gapTold.clear(); }
 
 /** The experiment threads_card_whole (experimental.ts): off, no door reads a card. */
 const flag = experimentCache('threads_card_whole');
@@ -277,9 +246,9 @@ export const cardWholeOn = flag.on;
 
 /**
  * Why a judgement is `unknown`: the read's own miss (thread-audit-call.ts), an answer that could not
- * be read, a card with no words, or a card let through after its refusals in a row.
+ * be read, or a card with no words.
  */
-export type NoVerdict = AuditMiss | 'unreadable' | 'empty' | 'through';
+export type NoVerdict = AuditMiss | 'unreadable' | 'empty';
 
 export interface WholeJudgement {
   verdict: 'whole' | 'missing' | 'unknown';
@@ -290,8 +259,6 @@ export interface WholeJudgement {
   /** This caller's own model call was made (a kept verdict, a read it shared or no model makes none), and how long it took. */
   called: boolean;
   ms: number;
-  /** With MISSING at a door: how many refusals in a row this card has now. */
-  refusals?: number;
   /** The confirm read's verdict on the gap (card-full-confirm.ts): `not_needed` turned a MISSING whole; `none` kept it. */
   confirm?: 'needed' | 'not_needed' | 'none';
   /** The confirm read's label of the gap's kind (card-full-confirm.ts GAP_LABELS), when it named one. */
@@ -303,20 +270,18 @@ export interface WholeJudgement {
 /**
  * The verdict on one card: WHOLE kept for its signature, a read under way shared, else one call.
  * `unknown` when the model gave no answer it could read (none set up, a timeout, a test run,
- * background AI off). `handIn`: a door's read, named by its card (cardKey), whose MISSING counts
- * toward LET_THROUGH_AFTER (once per read, however many callers share it); a WHOLE leaves the row to
- * the door, which ends it once every read let the hand-in through. `background`: a read no write waits on (card-owed.ts), with the
+ * background AI off). `background`: a read no write waits on (card-owed.ts), with the
  * background budget instead of the door's cap, shared only with other background reads. `confirm`
  * (threads_card_full): a MISSING is read once more (card-full-confirm.ts) inside what is left of the
  * cap, and stands unless that read answers NOT_NEEDED; `votes`: how many confirm votes, started together
  * (default 1); `awaited`: whether a caller still waits for this read's answer (false: the confirm runs on its
  * own cap, card-full-confirm.ts CONFIRM_ALONE_MS); `ref` names the card on its log row. Never throws.
  */
-export async function judgeCardWhole(face: CardFace, taskId: string, now = Date.now(), opts: { handIn?: string; rules?: string; maxTokens?: number; background?: boolean; confirm?: boolean; votes?: number; awaited?: () => boolean; ref?: string } = {}): Promise<WholeJudgement> {
+export async function judgeCardWhole(face: CardFace, taskId: string, now = Date.now(), opts: { rules?: string; maxTokens?: number; background?: boolean; confirm?: boolean; votes?: number; awaited?: () => boolean; ref?: string } = {}): Promise<WholeJudgement> {
   const sig = wholeSig(face, opts.rules);
   if (fresh(whole.get(sig), now)) return { verdict: 'whole', sig, called: false, ms: 0 };
   // A background read (no cap) is shared only among background reads: a door never waits on one past
-  // its own cap, and its own read counts its refusals in a row (2026-12-04 review: a door waited 10 s).
+  // its own cap (2026-12-04 review: a door waited 10 s).
   const flight = opts.background ? `bg:${sig}` : sig;
   const pending = inflight.get(flight);
   if (pending) return { ...(await pending), called: false, ms: 0 };
@@ -330,26 +295,21 @@ export async function judgeCardWhole(face: CardFace, taskId: string, now = Date.
     if (!answer) return { verdict: 'unknown', why: r.miss ?? 'unreadable', sig, called: r.called, ms: r.ms };
     const readWhole = (ms: number, confirm?: 'not_needed'): WholeJudgement => { bounded(whole, sig, now); return { verdict: 'whole', sig, called: r.called, ms, ...(confirm ? { confirm } : {}) }; };
     if (answer.whole) return readWhole(r.ms);
-    // threads_card_full: a gap is told or refused only once a second read confirms he needs it (card-full-confirm.ts),
+    // threads_card_full: a gap is told only once a second read confirms he needs it (card-full-confirm.ts),
     // inside this read's own deadline; no answer keeps the MISSING.
     let confirm: WholeJudgement['confirm'];
     let label: WholeJudgement['label'];
     let votes: WholeJudgement['votes'];
     if (opts.confirm) {
       const alone = !opts.background && !!opts.awaited && !opts.awaited();
-      const c = await (await import('./card-full-confirm.js')).confirmGap({ card: text, gap: answer.missing, taskId, ...(opts.ref ?? opts.handIn ? { ref: opts.ref ?? opts.handIn } : {}), ...(opts.background ? {} : { capMs: WHOLE_CAP_MS - (Date.now() - started) }), ...(opts.votes ? { votes: opts.votes } : {}), ...(alone ? { alone } : {}) });
+      const c = await (await import('./card-full-confirm.js')).confirmGap({ card: text, gap: answer.missing, taskId, ...(opts.ref ? { ref: opts.ref } : {}), ...(opts.background ? {} : { capMs: WHOLE_CAP_MS - (Date.now() - started) }), ...(opts.votes ? { votes: opts.votes } : {}), ...(alone ? { alone } : {}) });
       if (c.verdict === 'not_needed') return readWhole(r.ms + c.ms, 'not_needed');
       confirm = c.verdict;
       label = c.label;
       votes = c.votes;
     }
     const conf = { ...(confirm ? { confirm } : {}), ...(label ? { label } : {}), ...(votes?.length ? { votes } : {}) };
-    if (!opts.handIn) return { verdict: 'missing', missing: answer.missing, sig, called: r.called, ms: r.ms, ...conf };
-    // Two hand-ins of one card read at once (other words, so no shared read): the one that ends second finds
-    // the row full already and goes as written, never a third refusal in a row.
-    const refusals = countRefusal(opts.handIn, answer.missing, now);
-    if (refusals === null) return { verdict: 'unknown', why: 'through', sig, called: r.called, ms: r.ms };
-    return { verdict: 'missing', missing: answer.missing, sig, called: r.called, ms: r.ms, refusals, ...conf };
+    return { verdict: 'missing', missing: answer.missing, sig, called: r.called, ms: r.ms, ...conf };
   })().catch((): WholeJudgement => ({ verdict: 'unknown', why: 'failed', sig, called: false, ms: 0 }));
   inflight.set(flight, read);
   try { return await read; } finally { if (inflight.get(flight) === read) inflight.delete(flight); }
@@ -364,73 +324,56 @@ export type OwedWhy = 'timeout' | 'no_time' | 'failed' | 'unreadable';
 const OWED: ReadonlySet<NoVerdict> = new Set<NoVerdict>(['timeout', 'no_time', 'failed', 'unreadable']);
 
 /**
- * What a door's read came to: the refusal (null: the write goes), the mark to keep with the card as
- * written (ask-read-mark.ts; none with the experiment off, or when the card is owed a read), and why
- * it is owed a read (card-owed.ts), when the model gave no answer it could use.
+ * What a door's read came to: the refusal (a step that sends words in his name without them,
+ * card-kind-read.ts; null: the write goes), the one line of what the card leaves unsaid (`gap`, for the
+ * write's own answer), the mark to keep with the card as written (ask-read-mark.ts; none with the
+ * experiment off, or when the card is owed a read), and why it is owed a read (card-owed.ts), when the
+ * model gave no answer it could use.
  */
-export interface DoorRead { refusal: string | null; mark?: AskReadMark; owed?: OwedWhy }
+export interface DoorRead { refusal: string | null; gap?: string; mark?: AskReadMark; owed?: OwedWhy }
 
 /**
- * The read of a card its author hands him: its refusal when the content it refers to is not on it,
- * else null (the experiment off, whole, no answer, or the card refused LET_THROUGH_AFTER times in a
- * row already: the write goes as before), with the mark the write keeps on the card, or why it is
- * owed a read. `ref`: what the card is on (its thread, its task, its sender, its choice), which with
- * the door is the card (cardKey): its refusals count in a row whatever its words. `opening`: a thread
- * this write opens (thread_create), whose first post its refusal may name. `claim`: the kind of his the write names, with his latest words on the card (card-kind-read.ts). Never throws.
+ * The reads of a card its author hands him, side by side on one cap. `ref`: what the card is on (its
+ * thread, its task, its sender, its choice), which with the door is the card (cardKey); `made`: a thread
+ * this write opens, whose id is not known yet, so it is always read. `claim`: the kind of his the write
+ * names, which asks for the words read too (card-kind-read.ts). Never throws.
  */
-export async function cardNotWholeRefusal(face: CardFace, door: WholeDoor, taskId: string, ref: string, opts: Pick<CardPlaces, 'opening'> & { claim?: KindClaim } = {}): Promise<DoorRead> {
+export async function readCardAtDoor(face: CardFace, door: WholeDoor, taskId: string, ref: string, opts: { made?: boolean; claim?: KindClaim } = {}): Promise<DoorRead> {
   if (!(await cardWholeOn())) return { refusal: null };
-  // needs_his_kinds_only: the kind and words reads (card-kind-read.ts), started before the gap read and on its cap,
-  // for a card handed him with a kind of his named. Theirs refuses first: a card that is not his needs no other fix.
   const key = cardKey(door, ref);
   const kr = opts.claim ? await import('./card-kind-read.js').catch(() => null) : null;
-  const kind = kr ? await kr.kindReadNow(face, opts.claim, { taskId, ref, door, key }) : null;
-  // With the kind reads beside it, the row is ended here once every read let the hand-in through.
-  const read = await wholeDoorRead(face, door, taskId, ref, opts, !!kind);
-  if (!kind) return read;
-  // One hand-in, one count in the card's row: a refusal of the kind reads takes the place of the gap read's own.
-  if (read.refusal && kr!.readsRefuse(await kind.reads)) dropRefusal(key);
-  const k = await kr!.kindAtDoor(kind);
-  if (k.refusal) return { refusal: k.refusal };
-  if (!read.refusal && read.mark?.verdict === 'whole') refused.delete(key);
+  // Started before the gap read, so the two run side by side.
+  const words = kr ? await kr.wordsReadNow(face, opts.claim, { taskId, ref, door, key }) : null;
+  const read = await gapAtDoor(face, door, taskId, ref, key, !!opts.made);
+  const refusal = words ? await kr!.wordsAtDoor(words) : null;
+  if (refusal) return { refusal };
+  if (read.gap && !opts.made) noteGapTold(key);
   return read;
 }
 
-/** The gap read at a door (cardNotWholeRefusal). Never throws. */
-async function wholeDoorRead(face: CardFace, door: WholeDoor, taskId: string, ref: string, opts: Pick<CardPlaces, 'opening'>, keepRow = false): Promise<DoorRead> {
+/** The gap read at a door (readCardAtDoor). Never throws. */
+async function gapAtDoor(face: CardFace, door: WholeDoor, taskId: string, ref: string, key: string, made: boolean): Promise<DoorRead> {
   const now = Date.now();
-  const at = new Date(now).toISOString();
-  const key = cardKey(door, ref);
-  const before = rowOf(key, now);
-  if (before.count >= LET_THROUGH_AFTER) {
-    log.task.info('card whole: let through after refusals', { taskId, ref, door, refusals: before.count, reasons: before.reasons });
-    return { refusal: null, mark: { sig: wholeSig(face), at, verdict: 'through' } };
-  }
+  const mark = (verdict: AskReadMark['verdict'], more: Partial<AskReadMark> = {}): AskReadMark => ({ sig: wholeSig(face), at: new Date(now).toISOString(), verdict, ...more });
+  const told = made ? undefined : gapTold.get(key);
+  if (told !== undefined && now - told <= GAP_TOLD_MS) return { refusal: null, mark: mark('through') };
   // threads_card_full: the stricter rules (card-full.ts); off, today's rules byte for byte.
   const full = await (await import('./card-full.js')).askReadNow();
-  const rules = full?.rules;
-  const j = await judgeCardWhole(face, taskId, now, { handIn: key, ...(full ?? {}) });
+  const ruled = full ? { full: true as const } : {};
+  const j = await judgeCardWhole(face, taskId, now, { ref: key, ...(full ?? {}) });
   if (j.called || j.verdict === 'missing') {
-    log.task.info('card whole: judged', { taskId, ref, door, verdict: j.verdict, called: j.called, ms: j.ms, ...(j.confirm ? { confirm: j.confirm } : {}), ...(j.label ? { label: j.label } : {}), ...(j.verdict === 'missing' ? { missing: j.missing, refusals: j.refusals ?? rowOf(key, now).count } : {}) });
+    log.task.info('card whole: judged', { taskId, ref, door, verdict: j.verdict, called: j.called, ms: j.ms, ...(j.confirm ? { confirm: j.confirm } : {}), ...(j.label ? { label: j.label } : {}), ...(j.verdict === 'missing' ? { missing: j.missing } : {}) });
   }
-  if (j.verdict === 'missing') return { refusal: notWholeRefusal(door, j.missing!, j.refusals ?? rowOf(key, now).count, !!rules, placesOf(face, opts)) };
   // The mark is for the card's words; it says when the stricter rules read them (ask-read-mark.ts `full`).
-  if (j.verdict === 'whole') {
-    if (!keepRow) refused.delete(key);
-    return { refusal: null, mark: { sig: wholeSig(face), at, verdict: 'whole', ...(rules ? { full: true as const } : {}) } };
-  }
+  if (j.verdict === 'missing') return { refusal: null, gap: gapLine(door, j.missing!), mark: mark('missing', { missing: j.missing!, told: true, ...ruled }) };
+  if (j.verdict === 'whole') return { refusal: null, mark: mark('whole', ruled) };
   const why = j.why ?? 'unreadable';
   if (OWED.has(why)) {
     // A row a watch counts: the card went to him unread, and is owed a read (card-owed.ts).
     log.task.info('card whole: let through with no verdict', { taskId, ref, door, ms: j.ms, why });
     return { refusal: null, owed: why as OwedWhy };
   }
-  return { refusal: null, mark: { sig: wholeSig(face), at, verdict: why === 'through' ? 'through' : 'unread' } };
-}
-
-/** The places a refusal may name (card-whole-words.ts CardPlaces): a first post only on a thread this write opens, posts only where the card draws them. Pure. */
-function placesOf(face: CardFace, opts: Pick<CardPlaces, 'opening'>): CardPlaces {
-  return { ...(opts.opening ? { opening: true } : {}), ...(face.posts?.length ? { posts: true } : {}) };
+  return { refusal: null, mark: mark('unread') };
 }
 
 /**

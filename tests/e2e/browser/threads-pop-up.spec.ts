@@ -506,7 +506,7 @@ test('on, top of the chat: his reply on a card below leaves the top and every co
     title: `${title} ${STAMP}`, text: `${title}? Both choices were priced this week and differ by a few dollars. ${STAMP}`, state: 'needs', from: 'node', options: choiceOptions(...picks), ...why,
   }, ids.ownerSid)).thread.id
   // Decisions in words: a question about where a button goes, with no picture, is refused by the
-  // server's clarity gate (core/org/ask-clarity.ts), so the invented ones ask nothing about a screen.
+  // server's clarity gate, so the invented ones ask nothing about a screen.
   const first = await open('Which supplier gets the seed order', 'The one in town', 'The one by mail')
   const second = await open('Should the shed paint wait until spring', 'Wait until spring', 'Paint it now')
   await flag(request, true)

@@ -1,5 +1,5 @@
 /**
- * A done line the Done check read `handed`, or one under holding words, closes nothing (review r2 of the
+ * A done line the Done check read `handed` closes nothing (review r2 of the
  * holding-words fix, B1 and M2; the task owner, 2026-12-12): the check says the work is not done, so the
  * card stays as it was and the session is told (nothing_to_read). Before, the close went on and its
  * fallback, applied when the store refuses the close (he pinned it, he wrote and has not reacted), read
@@ -31,13 +31,6 @@ describe('a done line that holds the work closes nothing', () => {
     const p = planThreadWrites(f, [doneLine(f, id, HANDED, true)], [], {}, false)
     expect(p.writes).toEqual([])
     expect(p.outcomes).toEqual([{ id, why: 'nothing_to_read', news: true }])
-  })
-
-  it('under holding words: no close either; nothing_to_read', () => {
-    const { f, id } = nodeCard()
-    const p = planThreadWrites(f, [doneLine(f, id, 'On it, will report back.', false)], [], {}, false)
-    expect(p.writes).toEqual([])
-    expect(p.outcomes.map((o) => o.why)).toEqual(['nothing_to_read'])
   })
 
   it('a done line with a result still closes, its fallback answered with those words (the door stays open)', () => {

@@ -3866,9 +3866,9 @@ apiV1Router.get('/me/open', async (req: Request, res: Response, next: NextFuncti
       const { askUnansweredAtStop } = await import('../../core/sessions/ask-unanswered.js')
       // And the user's messages in the task's own chat it has owed a while (user-asks.ts).
       const { owedAtStop } = await import('../../core/sessions/user-asks.js')
-      // And, for Main or a lead, a Thread whose summary his latest message outdated (org/thread-summary-stop.ts).
-      const { staleSummariesAtStop } = await import('../../core/org/thread-summary-stop.js')
-      // And, with threads_reply_tag on, the reply's card lines: one missing, unread or refused goes back
+      // And a Thread whose last message of his has no reply (org/thread-summary-stop.ts).
+      const { unrepliedAtStop } = await import('../../core/org/thread-summary-stop.js')
+      // And, with threads_reply_tag on, the reply's card lines: one missing or unread goes back
       // now (org/reply-card-stop.ts; `last_lines` is the reply's last lines as the hook read them).
       // Beside the other checks, never before them: it may take three seconds, and the hook has five for all.
       const { cardLinesAtStop } = await import('../../core/org/reply-card-stop.js')
@@ -3901,8 +3901,8 @@ apiV1Router.get('/me/open', async (req: Request, res: Response, next: NextFuncti
         requests: () => unansweredAtStop(sid),
         asks: () => askUnansweredAtStop(sid, { asked: req.query.asked, answered: req.query.answered }),
         owed: () => owedAtStop(sid),
-        // Never asked of a session that writes card lines: its lines are its summaries.
-        summaries: () => staleSummariesAtStop(sid),
+        // Never asked of a session that writes card lines: its lines are its replies.
+        summaries: () => unrepliedAtStop(sid),
         cards: () => cardLinesAtStop(sid, req.query.last_lines),
         language: () => replyLanguageAtStop(sid, req.query.reply_lang, { live: candidate?.text }),
         ack: () => ackOnPersonAtStop(sid),

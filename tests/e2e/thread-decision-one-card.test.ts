@@ -83,13 +83,11 @@ describe('a new decision on a card\'s matter', () => {
       expect(view[0].reply).toBe(`${SUMMARY}\n\n**Earlier on this card:** ${SINCE}`)
       return view[0].id
     }
+    // Its lines are written when the turn ends.
+    await questionAfter(await turnEnds(rows, reply))
     const opened = await check()
     expect(opened).not.toBe(basil)
     expect(of(await threads(), basil)).toMatchObject({ state: 'pending', reply: SINCE, foldedUnder: { into: opened }, joinAfter: { into: opened } })
-
-    // The turn's end, with the same reply, keeps it so.
-    await questionAfter(await turnEnds(rows, reply))
-    expect(await check()).toBe(opened)
 
     // His answer from the card: one thread holds every message, the old id answers as the kept thread.
     await say(`Answer to "${SPOT}": Balcony rail`, opened)

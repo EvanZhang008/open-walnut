@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import { askQuestionStands, checkMovable, mergeThreads, moveThreadIn, ThreadError, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { keptApartPair } from './thread-one-matter.js';
 import { candidatesIn, subjectIndex, type TreeThreads } from './thread-same-subject.js';
-import { firstSentence } from './ask-clarity.js';
+import { firstSentence } from './ask-card.js';
 import { DUP_SOURCES, type DupSource } from './thread-dup-words.js';
 import { oneLayer } from './thread-under.js';
 import { APART_ASKS, APART_EG, JOIN_ASKS, JOIN_EG, UNDER_ASKS, UNDER_EG } from './thread-asks.js';

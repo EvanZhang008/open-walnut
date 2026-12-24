@@ -35,7 +35,7 @@ const dbWrites = (sync: string): string[] =>
 describe('every threads write reaches the search index', () => {
   it('the funnel tells the listeners after its database or JSON write, before any refusal is thrown', () => {
     const store = read(STORE)
-    const fn = store.slice(store.indexOf('async function mutateThreads<R>('), store.indexOf('export async function rememberRefusedJoin('))
+    const fn = store.slice(store.indexOf('async function mutateThreads<R>('), store.indexOf('export async function writeThreadsFor'))
     // A statement of its own line (a commented-out call does not count). Only a write of a turn's marks
     // alone skips it (WriteOpts.marksOnly: `moved` is set when anything else changed; the index reads no mark).
     const written = fn.search(/\n {2}if \(!marks \|\| marks\.moved\) noteThreadsWritten\(taskId\);\n/)

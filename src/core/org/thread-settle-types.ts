@@ -24,11 +24,6 @@ export interface SettleOpts {
    * after it belongs to the next turn, which settles at its own end, after its reply joined it.
    */
   upTo?: string;
-  /**
-   * threads_reply_is_card in force (reply-is-card-switch.ts replyIsCardNow, read by the caller): only
-   * words typed in the chat's own composer count as typed in that chat (typedInChat).
-   */
-  replyIsCard?: boolean;
 }
 
 /** What the rules read beside the two files: the time, and what the node's view adds to its stored threads. */

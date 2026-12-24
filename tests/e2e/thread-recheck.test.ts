@@ -9,7 +9,7 @@
  * the lead's own answer on the thread starts a new stretch and takes it off the list; a summary
  * stamps `replyAt` and replaces the older answer on the card; nothing for a team or a session the
  * user stopped, nor while the org is off. And a message of his after a thread's summary holds the
- * lead's turn end (the Stop hook) until it rewrites the summary.
+ * lead's turn end (the Stop hook) until it answers it there.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import fs from 'node:fs/promises';
@@ -100,36 +100,17 @@ describe('a thread with no reply for too long', () => {
     expect(await runThreadRecheck()).not.toContain(lead.id);
   });
 
-  it('needs threads stay unchanged at four hours, are checked once after a day, and checked-only writes do not repeat it', async () => {
+  it('a card that waits on him wakes nobody, with a linked task due or not: his card shows it', async () => {
     const lead = await newLead();
     const opened = await run(lead, 'thread_create', { title: 'Pick a release date', text: 'Which date works for you? The release can go out on May 3 or May 10; both pass the freeze.', from: 'node', user_kind: 'user_own', user_kind_why: 'The user asked to choose a release date', options: choiceOptions('Ship it on May 3', 'Ship it on May 10') });
     const id = (opened.thread as { id: string }).id;
-    const original = (await readThreads(lead.id)).threads.find((t) => t.id === id)!;
-    const at = Date.parse(original.updatedAt);
+    const at = Date.parse((await readThreads(lead.id)).threads.find((t) => t.id === id)!.updatedAt);
     const hour = 3600_000;
-    expect(await runThreadRecheck(at + 4 * hour)).not.toContain(lead.id);
-    expect(await notes(lead)).toHaveLength(0);
-    expect(await runThreadRecheck(at + 24 * hour)).toContain(lead.id);
-    expect(await notes(lead)).toHaveLength(1);
-    const checked = (await readThreads(lead.id)).threads.find((t) => t.id === id)!;
-    expect(checked.updatedAt).toBe(original.updatedAt);
-    expect(checked.reply).toBe(original.reply);
-    expect(checked.recheck?.pending).toBeUndefined();
-    expect((await notes(lead))[0].message).toContain('If nothing changed, leave the thread unchanged');
-    // Even when the node writes again, the persisted reminder time keeps the daily gap.
-    await run(lead, 'thread_update', { id, state: 'needs', reply: 'Which date works for you? The release can go out on May 3 or May 10.', options: choiceOptions('Ship it on May 3', 'Ship it on May 10') });
-    expect(await runThreadRecheck(at + 28 * hour)).not.toContain(lead.id);
-    expect(await notes(lead)).toHaveLength(1);
     const work = (await addTask({ title: 'Release', project: `RcProj${n}`, source: 'local' } as never)).task;
-    await updateTaskRaw(work.id, { due_date: new Date(at + 122 * hour).toISOString() });
+    await updateTaskRaw(work.id, { due_date: new Date(at + 50 * hour).toISOString() });
     await run(lead, 'thread_update', { id, add_tasks: [work.id] });
-    expect(await runThreadRecheck(at + 72 * hour)).toContain(lead.id);
-    // No further write: no repeated reminder for that stretch, even days later.
-    expect(await runThreadRecheck(at + 96 * hour)).not.toContain(lead.id);
-    expect(await runThreadRecheck(at + 97 * hour)).not.toContain(lead.id);
-    expect(await runThreadRecheck(at + 98 * hour)).toContain(lead.id);
-    expect((await notes(lead)).at(-1)!.message).toContain('a linked task is due');
-    expect(await runThreadRecheck(at + 99 * hour)).not.toContain(lead.id);
+    for (const h of [4, 24, 51, 98]) expect(await runThreadRecheck(at + h * hour), `${h} h`).not.toContain(lead.id);
+    expect(await notes(lead)).toHaveLength(0);
   });
 
   it('a handoff answer on a working thread stays out of his view until the lead gives it a state', async () => {
@@ -160,7 +141,7 @@ describe('a thread with no reply for too long', () => {
     expect((await shownOnRoute(stoppedSession))[(await readThreads(stoppedSession.id)).threads[0].id]).toBe(true);
   });
 
-  it('a working thread he does not see waits while the lead\'s own wait clock runs; the next repeat waits longer (2026-11-23)', async () => {
+  it('a working thread whose message has its answer wakes nobody, however long it is quiet', async () => {
     const lead = await newLead();
     const now = Date.now();
     const at = (min: number) => new Date(now - min * 60_000).toISOString();
@@ -170,19 +151,8 @@ describe('a thread with no reply for too long', () => {
       messages: [{ id: 'tm-0e2e0aaaa001', at: at(60), text: 'land it please', via: 'chat', answer: { at: at(59), text: 'On it.' }, readAt: at(58) }],
     };
     await writeThreadsFor(lead.id, (cur) => ({ file: { ...cur, threads: [...cur.threads, quiet as never] }, out: undefined }));
-    expect((await shownOnRoute(lead))[quiet.id]).toBe(false);
-    await updateTaskRaw(lead.id, { phase: 'WAITING', wait_until: new Date(now + 2 * 3600_000).toISOString() } as never);
-    expect(await runThreadRecheck(now)).not.toContain(lead.id);
+    for (const min of [0, 60, 24 * 60]) expect(await runThreadRecheck(now + min * 60_000), `${min} min`).not.toContain(lead.id);
     expect(await notes(lead)).toHaveLength(0);
-    // No clock, no background work, no trigger: the lead is asked.
-    await updateTaskRaw(lead.id, { phase: 'IN_PROGRESS', wait_until: '' } as never);
-    expect(await runThreadRecheck(now)).toContain(lead.id);
-    expect(await notes(lead)).toHaveLength(1);
-    // The lead writes "still waiting": a new stretch, but the repeat waits an hour after the reminder, not 30 minutes after the write.
-    await writeThreadsFor(lead.id, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === quiet.id ? { ...t, updatedAt: new Date(now + 5 * 60_000).toISOString() } : t)) }, out: undefined }));
-    expect(await runThreadRecheck(now + 40 * 60_000)).not.toContain(lead.id);
-    expect(await runThreadRecheck(now + 60 * 60_000)).toContain(lead.id);
-    expect((await readThreads(lead.id)).threads.find((t) => t.id === quiet.id)!.recheck).toMatchObject({ repeats: 1 });
   });
 
   it('nothing while the org is off', async () => {
@@ -207,8 +177,6 @@ describe('his message outdates a thread summary', () => {
   }
 
   it('holds the turn end with the thread named, shows the card stale, and lets go once rewritten', async () => {
-    const { resetSummaryNudges } = await import('../../src/core/org/thread-summary-stop.js')
-    resetSummaryNudges()
     const lead = await newLead()
     const id = (await fileThreadMessage(lead.id, { text: 'who is on the home PC?', via: 'chat', at: ago(20) })).thread.id
     await run(lead, 'thread_update', { id, title: 'Home PC sign-in', reply: 'Is it you on the home PC?', state: 'answered' })
@@ -217,7 +185,7 @@ describe('his message outdates a thread summary', () => {
     await fileThreadMessage(lead.id, { text: 'yes, it is me', via: 'follow-up', threadId: id, at: new Date().toISOString() })
     const held = await stopHook(lead)
     expect(held?.threads).toEqual([id])
-    expect(held?.reason).toContain(`${id} "Home PC sign-in": its summary is older than his message`)
+    expect(held?.reason).toContain(`${id} "Home PC sign-in": his message `)
     const t = (await readThreads(lead.id)).threads.find((x) => x.id === id)!
     expect(cardView(t).summary).toMatchObject({ by: 'node', stale: true })
 
@@ -227,15 +195,12 @@ describe('his message outdates a thread summary', () => {
     // Asked twice for one message of his at most: never an endless loop.
     expect(await stopHook(lead)).toBeNull()
 
-    resetSummaryNudges()
     await run(lead, 'thread_update', { id, reply: 'It is you: the read-only check starts now.', state: 'answered' })
     expect(await stopHook(lead)).toBeNull()
     expect(cardView((await readThreads(lead.id)).threads.find((x) => x.id === id)!).summary.stale).toBeUndefined()
   })
 
   it('a summary written before replyAt existed stays stale through a state-only write (review 2026-11-08)', async () => {
-    const { resetSummaryNudges } = await import('../../src/core/org/thread-summary-stop.js')
-    resetSummaryNudges()
     const lead = await newLead()
     // As an older build left it: a summary with no replyAt, then his answer filed as the last write.
     const legacy = { version: 1, taskId: lead.id, threads: [{
@@ -253,37 +218,6 @@ describe('his message outdates a thread summary', () => {
     const t = (await readThreads(lead.id)).threads[0]
     expect(t.replyAt).toBe(legacy.threads[0].messages[0].answer!.at)
     expect(cardView(t).summary).toMatchObject({ stale: true })
-  })
-
-  it('an answered thread he wrote after is named once per message of his, across a restart', async () => {
-    // 2026-11-20, Main: the same 7 threads named at every turn end for his one message at 08:09Z
-    // that touched none of them; the memory of having named them lived in the process, and the
-    // server restarts at every deploy.
-    const { resetSummaryNudges } = await import('../../src/core/org/thread-summary-stop.js')
-    resetSummaryNudges()
-    const lead = await newLead()
-    const a = (await fileThreadMessage(lead.id, { text: 'what does the nightly job start?', via: 'chat', at: ago(30) })).thread.id
-    await run(lead, 'thread_update', { id: a, title: 'Nightly job', reply: 'Each run starts fresh.', state: 'answered' })
-    const later = async () => {
-      const c = (await fileThreadMessage(lead.id, { text: 'the red Not delivered line again', via: 'chat', at: new Date().toISOString() })).thread
-      return c.id
-    }
-    const c = await later()
-    const first = await stopHook(lead)
-    expect(first?.threads).toContain(a)
-    expect(first?.reason).toContain('the user wrote to you after these answers')
-    // The node answers his new message and leaves the nightly thread as it is.
-    await run(lead, 'thread_update', { id: c, title: 'Not delivered line', reply: 'Looking at why it reads red.', state: 'answered' })
-    // The next turn end, after a restart, with no new message of his: not held.
-    resetSummaryNudges()
-    expect(await stopHook(lead)).toBeNull()
-    resetSummaryNudges()
-    expect(await stopHook(lead)).toBeNull()
-    // His next message names it again.
-    await new Promise((r) => setTimeout(r, 5))
-    const c2 = await later()
-    expect((await stopHook(lead))?.threads).toContain(a)
-    expect(c2).toBeTruthy()
   })
 
   it('a worker is never held for threads', async () => {

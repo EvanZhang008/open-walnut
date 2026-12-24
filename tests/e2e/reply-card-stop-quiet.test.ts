@@ -12,7 +12,8 @@
  * and the session's Stop hook as its CLI calls it. Three answered threads, then his message on a
  * new subject: the hook holds nothing (a missing line still goes back, alone and in the line's own
  * words), and the status question of that turn asks whether he reacted to the earlier answers,
- * with threads_kept_by_walnut on and off; its answer marks the one he reacted to known. With the tag off the hook sends back today's words.
+ * with threads_kept_by_walnut on and off; its answer marks the one he reacted to known. With the tag off the hook names
+ * only his message that has no reply on its thread.
  * The checks are listed in tests/core/org/stop-checks-guard.test.ts.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -24,7 +25,6 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { cardStopEnd } from '../../src/core/org/reply-card-stop.js'
-import { resetSummaryNudges } from '../../src/core/org/thread-summary-stop.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { cardTagLine } from '../../src/lib/card-tag.js'
 import { type Asked, cardOf, cliAnswers, cliTakes, flow, of, questionAfter, readTime, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
@@ -145,9 +145,8 @@ describe('his message on a new subject after answered threads: no turn is sent b
     expect(q.prompt).toContain('FOR_USER_THREAD_SEEN: <ref>, <ref>')
   }, 40_000)
 
-  it('tag off: the hook sends the turn back with today\'s words, as before', async () => {
+  it('tag off: the hook names his message that has no reply on its thread, and nothing else about threads', async () => {
     await setTag(false, { threads_kept_by_walnut: false })
-    resetSummaryNudges()
     await say('Last one: when do we prune the apple trees?')
     const rows = await cliTakes()
     const prune = await cardOf(rows[0])
@@ -155,18 +154,11 @@ describe('his message on a new subject after answered threads: no turn is sent b
     const held = await stopHook('x\n\nx')
     expect(held.decision).toBe('block')
     expect(held.reason).not.toContain('card line')
-    // The summary his message outdated, by thread_update.
-    expect(held.reason).toContain('Walnut: before this turn ends, these Threads do not say where they stand after his latest message:')
-    expect(held.reason).toContain(`- ${prune} "Last one: when do we prune the apple trees?": no summary yet`)
-    expect(held.reason).toContain('Rewrite each summary now (thread_update reply, latest first, with its state), or set pending for one that only went to a team.')
-    // And the answers he wrote after, each to check by thread_update.
-    expect(held.reason).toContain(`Walnut: the user wrote to you after these answers (his message `)
-    expect(held.reason).toContain(`, filed in ${prune} "Last one: when do we prune the apple trees?"), and their cards still show them as unread:`)
-    expect(held.reason).toContain(`- ${seeds} "First seeds to sow": answered `)
-    expect(held.reason).toContain(`- ${gate} "Gate swing": answered `)
-    expect(held.reason).toContain('Check each against what he said since. Same subject: merge his message into it (thread_update merge_into). He read it and its work is done: close it (close: acked). '
-      + 'He read it and it goes on: mark it known (known: "all") with a summary of where it stands now. Still waiting on him: keep only the one question left. '
-      + 'His words did not touch it: leave it as it is.')
+    expect(held.reason).toContain('Walnut: before this turn ends, his last message on each of these Threads has no reply on it:')
+    expect(held.reason).toContain(`- ${prune} "Last one: when do we prune the apple trees?": his message `)
+    expect(held.reason).toContain('Answer each on its thread now (thread_update reply, with its state), or set pending for one that only went to a team.')
+    // The answers he wrote after are the status question's to ask, never the hook's.
+    for (const id of [seeds, gate]) expect(held.reason).not.toContain(id)
     flow.statusAnswer = WORKING
     const endedAt = await turnEnds(rows, 'In late winter.')
     await questionAfter(endedAt)

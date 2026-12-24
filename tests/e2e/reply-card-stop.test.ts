@@ -10,9 +10,9 @@
  *   - off: the call answers exactly what it answers without the last lines, and writes nothing;
  *   - a message of his this turn read, no line for its thread: held once with the exact line, at
  *     most MAX_CARD_NUDGES times, never for a message still waiting in the session's queue;
- *   - a line that cannot be read, that names a closed thread, or a decision the store refuses:
- *     held with the reason (the store's own words for a decision);
- *   - a good line: no hold; a decision is written right then and not again when the turn ends;
+ *   - a line that cannot be read: held with the reason;
+ *   - nothing else is held: a line for a closed thread or none, a decision or a close the store refuses;
+ *     the check writes nothing, and the turn's end writes the lines it read, or tells what was refused;
  *   - the status question after the turn lists only the threads no line spoke for.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -22,6 +22,7 @@ import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 import { refusedNotWritten } from '../helpers/refused-not-written.js'
+import { recordTold } from '../helpers/session-told.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-card-stop'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
@@ -134,6 +135,18 @@ afterAll(async () => {
 })
 
 
+/** The one note that tells a decision line was not written, taken by the CLI as it would be. */
+const told = recordTold()
+afterAll(() => told.stop())
+const taken = new Set<string>()
+async function noteTaken(): Promise<string> {
+  const notes = (await told.rowsTo(SID)).filter((m) => m.message.includes('outcome="card-line-late"') && !taken.has(m.id))
+  expect(notes).toHaveLength(1)
+  taken.add(notes[0]!.id)
+  await removeProcessed(SID, (await markNextProcessing(SID)).map((r) => r.id))
+  return notes[0]!.message
+}
+
 describe('the card lines at a turn\'s end', () => {
   /** The thread his queued message opens, mid-way: owed a line from then on. */
   let bench = ''
@@ -206,7 +219,7 @@ describe('the card lines at a turn\'s end', () => {
     expect(held.reason).not.toContain('holds no card line')
   })
 
-  it('a line for a closed thread, or one that is not the task\'s, holds no turn by itself; it is named beside a line that is missing', async () => {
+  it('a line for a closed thread, or one that is not the task\'s, holds no turn, alone or beside a line that is missing', async () => {
     fresh()
     // Nothing to write in its place: sent back alone, the session could only answer with chat text.
     const alone = await stop(`x\n${cardTagLine(FENCE, 'working')}\n${cardTagLine(SHED, 'done')}\n${cardTagLine('th-0000000000ff')}`)
@@ -215,17 +228,16 @@ describe('the card lines at a turn\'s end', () => {
     fresh()
     const held = await stop(`x\n${cardTagLine(SHED, 'done')}\n${cardTagLine('th-0000000000ff')}`)
     expect(held.decision).toBe('block')
-    expect(held.reason).toContain(`- ${SHED} is closed: a new ask about it is a new thread, which Walnut files and names to you. That line is not written; give no line for it.`)
-    expect(held.reason).toContain('- th-0000000000ff is no thread Walnut holds: a card line names a thread by the id you were given, never another thread\'s id for its words. That line is not written; give no line for it.')
-    expect(held.reason).toContain(`- your reply holds no card line for thread ${FENCE} `)
-    expect(held.reason?.endsWith(`\n${cardStopEnd(3)}`)).toBe(true)
-    expect(cardStopEnd(3)).toBe('Write only these lines now, each on a line of its own, and no other words about them: anything else you add is shown to him as chat.')
+    expect(held.reason).toContain(`your reply holds no card line for thread ${FENCE} `)
+    expect(held.reason).not.toContain(SHED)
+    expect(held.reason).not.toContain('th-0000000000ff')
+    expect(held.reason?.endsWith(cardStopEnd(1))).toBe(true)
     resetHeldCards()
   })
 
   // 2026-11-26, real use: sessions with no thread id at hand wrote thread="none" or a placeholder,
   // and were held for a line they had no id to write.
-  it('a line that names no thread at all holds no turn by itself; it is named beside a line that is missing', async () => {
+  it('a line that names no thread at all holds no turn, alone or beside a line that is missing', async () => {
     fresh()
     const alone = await stop(`x\n${cardTagLine(FENCE, 'working')}\n<walnut-card thread="none" state="answered"/>\n<walnut-card thread="th-placeholder" state="done"/>`)
     expect(JSON.stringify(alone)).not.toContain('card line')
@@ -233,8 +245,8 @@ describe('the card lines at a turn\'s end', () => {
     fresh()
     const held = await stop('x\n<walnut-card thread="none" state="answered"/>')
     expect(held.decision).toBe('block')
-    expect(held.reason).toContain('- a card line named no thread (thread="none"): a line is only for a thread whose id you were given, in the note on his message or here. That line is not written; give no line for it.')
-    expect(held.reason).toContain(`- your reply holds no card line for thread ${FENCE} `)
+    expect(held.reason).toContain(`your reply holds no card line for thread ${FENCE} `)
+    expect(held.reason).not.toContain('named no thread')
     expect(held.reason).not.toContain('was not read')
     // Nothing was written from it.
     expect((await threadOf(FENCE)).state).toBe((fixture().find((t) => t.id === FENCE)!).state)
@@ -267,52 +279,39 @@ describe('the card lines at a turn\'s end', () => {
     resetHeldCards()
   })
 
-  it('a decision the store refuses comes back with the store\'s own words, and nothing is written', async () => {
+  it('a decision the store refuses holds no turn; the turn\'s end writes nothing of it and tells the store\'s own words', async () => {
     fresh()
     const before = await threadOf(GATE)
     // No kind: the store hands him only what is his (user-kind.ts), and says so in its own words.
-    const held = await stop(`x\n${cardTagLine(FENCE, 'working')}\n<walnut-card thread="${GATE}" state="needs" ask="Which way should the gate swing?" summary="${PRICED}" options="Inward; Outward"/>`)
-    expect(held.decision).toBe('block')
-    expect(held.reason).toContain(`the decision on ${GATE} was not put to him.`)
-    expect(held.reason).toContain('a question reaches the user only when it is theirs')
+    const line = `<walnut-card thread="${GATE}" state="needs" ask="Which way should the gate swing?" summary="${PRICED}" options="Inward; Outward"/>`
+    const others = `${cardTagLine(FENCE, 'working')}\n${cardTagLine(bench, 'working')}`
+    expect(JSON.stringify(await stop(`x\n${others}\n${line}`))).not.toContain('card line')
+    const done = await applyReplyCards({ task: await getTask(taskId) as Task, sessionId: SID, reply: `Both ways work.\n\n${others}\n${line}` })
+    expect(done.applied).not.toContain(GATE)
+    const told = await noteTaken()
+    expect(told).toContain(`the decision on ${GATE} was not put to him.`)
+    expect(told).toContain('a question reaches the user only when it is theirs')
     // The store names thread_update's fields: the line's own names are given beside them.
-    expect(held.reason).toContain('In a card line user_kind is kind="..." and user_kind_why is why="...".')
-    expect(held.reason).toContain('Its card line again, with that fixed.')
-    // Two things to write (the bench thread has no line either): the reason ends by asking for the lines alone.
-    expect(held.reason?.endsWith(`\n${cardStopEnd(2)}`)).toBe(true)
+    expect(told).toContain('In a card line user_kind is kind="..." and user_kind_why is why="...".')
     expect(await threadOf(GATE)).toEqual(before)
-    resetHeldCards()
   })
 
-  it('a good decision is written right then, and not a second time when the turn ends', async () => {
+  it('a good decision is written when the turn ends, and once: the same line at a later turn\'s end leaves it as it is', async () => {
     fresh()
     const line = `<walnut-card thread="${GATE}" state="needs" ask="Which way should the gate swing?" summary="${PRICED}" options="Inward; Outward" kind="irreversible" why="the hinges are welded on, so changing the swing later means a new gate"/>`
-    const out = await stop(`x\n${cardTagLine(FENCE, 'working')}\n${cardTagLine(bench, 'working')}\n${line}`)
-    expect(JSON.stringify(out)).not.toContain('card line')
+    const others = `${cardTagLine(FENCE, 'working')}\n${cardTagLine(bench, 'working')}`
+    expect(JSON.stringify(await stop(`x\n${others}\n${line}`))).not.toContain('card line')
+    expect((await threadOf(GATE)).state).not.toBe('needs')
+    const task = await getTask(taskId) as Task
+    const done = await applyReplyCards({ task, sessionId: SID, reply: `Both ways work.\n\n${others}\n${line}` })
+    expect(refusedNotWritten(done.refused)).toEqual([])
+    expect(done.applied).toContain(GATE)
     const asked = await threadOf(GATE)
     expect(asked).toMatchObject({ state: 'needs', ask: 'Which way should the gate swing?' })
     expect(asked.options?.map((o) => o.label)).toEqual(['Inward', 'Outward'])
-    // The turn ends with the same reply: the decision stands as written, untouched.
-    const task = await getTask(taskId) as Task
-    const done = await applyReplyCards({ task, sessionId: SID, reply: `Both ways work.\n\n${cardTagLine(FENCE, 'working')}\n${line}` })
-    expect(refusedNotWritten(done.refused)).toEqual([])
-    expect(done.applied).toContain(GATE)
-    expect((await threadOf(GATE)).updatedAt).toBe(asked.updatedAt)
-  })
-
-  it('a decision the check wrote is not written again when its hold was lost (a check that outlived its time, a restart)', async () => {
     fresh()
-    const line = `<walnut-card thread="${GATE}" state="needs" ask="Which way should the gate swing?" summary="${PRICED}" options="Inward; Outward" kind="irreversible" why="the hinges are welded on, so changing the swing later means a new gate"/>`
-    const asked = await threadOf(GATE)
-    expect(asked.state).toBe('needs')
-    // The same line at a later turn's end: the decision is up already, so it is not sent back as refused.
-    expect(JSON.stringify(await stop(`x\n${cardTagLine(FENCE, 'working')}\n${cardTagLine(bench, 'working')}\n${line}`))).not.toContain('card line')
-    // The hold is gone (nothing remembers that the check wrote it): the turn's end reads the thread itself.
-    resetHeldCards()
-    const task = await getTask(taskId) as Task
-    const done = await applyReplyCards({ task, sessionId: SID, reply: `Both ways work.\n\n${line}` })
-    expect(refusedNotWritten(done.refused)).toEqual([])
-    expect(done.applied).toContain(GATE)
+    const again = await applyReplyCards({ task, sessionId: SID, reply: `Both ways work.\n\n${line}` })
+    expect(refusedNotWritten(again.refused)).toEqual([])
     expect((await threadOf(GATE)).updatedAt).toBe(asked.updatedAt)
     // So the status question is not told that a decision went unwritten.
     expect(linesThatAsked(taskId).has(GATE)).toBe(false)
@@ -360,7 +359,7 @@ describe('the card lines at a turn\'s end', () => {
     const turn = {}
     let finish = () => {}
     noteStopCheck(SID, turn, new Promise<void>((r) => { finish = r }))
-    setTimeout(() => { holdCards(SID, seeds('The first crate arrived.'), [], Date.now(), turn); finish() }, 150)
+    setTimeout(() => { holdCards(SID, seeds('The first crate arrived.'), Date.now(), turn); finish() }, 150)
     const done = await applyReplyCards({ task, sessionId: SID, reply: 'The crate is in.' })
     expect(done.applied).toContain(SEEDS)
     expect((await threadOf(SEEDS)).reply).toBe('The first crate arrived.')
@@ -370,7 +369,7 @@ describe('the card lines at a turn\'s end', () => {
     // It ends only after the turn's end returned: only the turn's own short wait can let it go on.
     noteStopCheck(SID, late, new Promise<void>((r) => { end = r }))
     expect((await applyReplyCards({ task, sessionId: SID, reply: 'Nothing new.' })).applied).toEqual([])
-    holdCards(SID, seeds('A line from the turn before.'), [], Date.now(), late)
+    holdCards(SID, seeds('A line from the turn before.'), Date.now(), late)
     end()
     expect((await applyReplyCards({ task, sessionId: SID, reply: 'Nothing new.' })).applied).toEqual([])
     expect((await threadOf(SEEDS)).reply).toBe('The first crate arrived.')
@@ -385,8 +384,9 @@ describe('the card lines at a turn\'s end', () => {
     const refused = await applyReplyCards({ task, sessionId: SID, reply: `Two suppliers carry them.\n\n${bare}` })
     expect(refused.refused.map((r) => r.thread)).toContain(SEEDS)
     expect(linesThatAsked(taskId).has(SEEDS)).toBe(true)
-    // Its refusal waits to be told on its row too (reply-card-told.ts), with the store's reason.
-    expect(refusedRowsFor(taskId, SID).get(SEEDS)).toContain(`the decision on ${SEEDS} was not put to him.`)
+    // Its refusal is told at once, in one note with the store's reason (reply-card-told.ts), and on no row.
+    expect(await noteTaken()).toContain(`the decision on ${SEEDS} was not put to him.`)
+    expect(refusedRowsFor(taskId, SID).has(SEEDS)).toBe(false)
     const good = `<walnut-card thread="${SEEDS}" state="needs" ask="Which supplier for the spring seeds?" summary="${PRICED}" options="Larch Seeds; Oak Seeds" kind="spending" why="Oak Seeds costs twice the budget he set"/>`
     const done = await applyReplyCards({ task, sessionId: SID, reply: `Two suppliers carry them.\n\n${good}` })
     expect(refusedNotWritten(done.refused)).toEqual([])
@@ -416,8 +416,7 @@ describe('the card lines at a turn\'s end', () => {
     expect((await threadOf(GATE)).state).toBe('answered')
   })
 
-  // Review 2026-11-29 (round 2): the close a line asks for is written by the check itself, once.
-  it('a close line the store refuses comes back in the line\'s own words; one that quotes him closes right then, and not again when the turn ends', async () => {
+  it('a close line the store refuses is told in the line\'s own words after the turn; one that quotes him closes when the turn ends', async () => {
     fresh()
     const record = await getSessionByClaudeId(SID)
     // A question of his nobody answered yet: nothing he reacted to, so only his own words close its thread.
@@ -425,10 +424,12 @@ describe('the card lines at a turn\'s end', () => {
     await asked.commit()
     const paint = /th-[0-9a-f]{6,32}/.exec(asked.enqueueText)![0]
     const others = [FENCE, bench].filter((id) => id !== paint).map((id) => cardTagLine(id, 'working')).join('\n')
-    const held = await stop(`x\n${others}\n<walnut-card thread="${paint}" state="done" words="please close the bench thread now"/>`)
-    expect(held.decision).toBe('block')
-    expect(held.reason).toContain(`${paint} was not closed.`)
-    expect(held.reason).toContain('words="..." quoting him exactly')
+    const wrong = `<walnut-card thread="${paint}" state="done" words="please close the bench thread now"/>`
+    expect(JSON.stringify(await stop(`x\n${others}\n${wrong}`))).not.toContain('card line')
+    await applyReplyCards({ task: await getTask(taskId) as Task, sessionId: SID, reply: `Closed.\n\n${others}\n${wrong}` })
+    const told = refusedRowsFor(taskId, SID).get(paint) ?? ''
+    expect(told).toContain(`${paint} was not closed.`)
+    expect(told).toContain('words="..." quoting him exactly')
     expect((await threadOf(paint)).closed).toBeUndefined()
     // He says it, in the chat; the line quotes him.
     fresh()
@@ -437,16 +438,14 @@ describe('the card lines at a turn\'s end', () => {
     await said.commit()
     const filed = /th-[0-9a-f]{6,32}/.exec(said.enqueueText)![0]
     const line = `<walnut-card thread="${paint}" state="done" words="${HIS}" summary="The paint is dry; closed as he asked."/>`
-    const out = await stop(`x\n${others}\n${[paint, FENCE, bench].includes(filed) ? '' : `${cardTagLine(filed, 'working')}\n`}${line}`)
-    expect(JSON.stringify(out)).not.toContain('was not closed')
+    expect((await threadOf(paint)).closed).toBeUndefined()
+    const end = await applyReplyCards({ task: await getTask(taskId) as Task, sessionId: SID, reply: `Closed.\n\n${[paint, FENCE, bench].includes(filed) ? '' : `${cardTagLine(filed, 'working')}\n`}${line}` })
+    // His own message's thread joins the one it closes, so its line has nothing left to write; the closing line itself is taken.
+    expect(refusedNotWritten(end.refused).filter((r) => r.thread === paint)).toEqual([])
     const closed = await threadOf(paint)
     expect(closed.closed).toBeDefined()
     expect(closed.reply).toBe('The paint is dry; closed as he asked.')
     expect(closed.messages.some((m) => m.text === HIS)).toBe(true)
-    // The turn ends with the same line: nothing is refused, and the close stands as the check wrote it.
-    const end = await applyReplyCards({ task: await getTask(taskId) as Task, sessionId: SID, reply: `Closed.\n\n${line}` })
-    expect(refusedNotWritten(end.refused)).toEqual([])
-    expect((await threadOf(paint)).closed).toEqual(closed.closed)
   })
 })
 

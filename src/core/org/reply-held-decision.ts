@@ -1,11 +1,10 @@
 /**
  * A decision in a reply the Stop hook held is stored while the turn goes on (2026-12-23: a card said a decision
- * was his for nine minutes with nothing to press, since its line was written at the turn's end only). A decision
- * line with no summary of its own takes the reply's words as its description, which the check before the turn's
- * end does not see (reply-card-stop.ts `waits`): once the turn is sent on, the words he already reads in the chat
- * are the reply, so the line is written here from them, through the turn end's own write. The turn's end then
- * knows it is up (reply-card-held.ts noteAskedEarly). A reply taken back to be written again is never read here
- * (web/routes/api-v1.ts); a line refused is left for the turn's end, which writes it and tells it as before.
+ * was his for nine minutes with nothing to press, since its line was written at the turn's end only). The check before
+ * the turn's end writes nothing (reply-card-stop.ts `waits`): once the turn is sent on, the words he already reads in
+ * the chat are the reply, so its decision lines are written here from them, through the turn end's own write. The turn's
+ * end then knows they are up (reply-card-held.ts noteAskedEarly). A reply taken back to be written again is never read
+ * here (web/routes/api-v1.ts); a line refused is left for the turn's end, which writes it and tells it.
  */
 import { readCardTags, type CardTag } from '../../lib/card-tag.js';
 import { log } from '../../logging/index.js';
@@ -17,6 +16,7 @@ import { holdsCards, noteAskedEarly } from './reply-card-held.js';
 import { turnBound } from './reply-card-op.js';
 import type { CardStop } from './reply-card-stop.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
+import { replyIsCardNow } from './reply-is-card-switch.js';
 import { replyPartText } from './reply-part.js';
 import { asksAboutDecision } from './thread-decision-words.js';
 import type { OrgThread, ThreadMessage } from './threads-model.js';
@@ -66,8 +66,8 @@ export function askHeldDecisions(input: { sid: string; reply: string | undefined
         // The turn's end took the check's lines meanwhile: it writes them all.
         if (!holdsCards(sid)) return;
         const file = await store.readThreads(taskId);
-        const c = cardsNow(file, readCardTags(reply, cardReadNow(true)).cards).find((x) => needsKey(x) === needsKey(wait));
-        if (!c || !replyPartText(c.part)) continue;
+        const c = cardsNow(file, readCardTags(reply, cardReadNow(replyIsCardNow())).cards).find((x) => needsKey(x) === needsKey(wait));
+        if (!c || !(c.summary?.trim() || replyPartText(c.part))) continue;
         // He settled this very question before it was stored: the turn's end, which knows what the reply saw, decides.
         const t = file.threads.find((x) => x.id === c.thread);
         if (t && sameAskAs(t, c) && settledSince(t, t.needsAt)) continue;

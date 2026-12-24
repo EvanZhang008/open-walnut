@@ -1,11 +1,11 @@
 /**
- * A Done check verdict that comes after the Stop check stopped waiting still reaches the session,
+ * A Done check verdict that comes after the turn's end stopped waiting still reaches the session,
  * once, on its next message (experiment threads_done_has_result; src/core/org/done-read.ts), on a
  * real server walked as a real turn (tests/helpers/reply-card-flow.ts), the fast model faked by the
  * test seam and the times shortened:
  *
- *   - the Stop check holds nothing (no verdict within its wait) and returns inside it;
- *   - the turn's end writes the card as given at once, before the verdict;
+ *   - the Stop check reads nothing of it and holds nothing;
+ *   - the turn's end writes the card as given once its own short wait is over, before the verdict;
  *   - the verdict, when it comes, rides his next message, with the one text that says what to send;
  *     one model call in all; and the next turn's end with the same line is held again by that verdict
  *     (the card unchanged) and tells nothing again (the task owner, 2026-12-12: the verdict always wins).
@@ -20,8 +20,7 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { setDoneJudgeOverride, setDoneReadTimes } from '../../src/core/org/done-has-result.js'
 import { doneLateSettled } from '../../src/core/org/done-read.js'
-import { CARD_STOP_LINES } from '../../src/core/org/reply-card-stop.js'
-import { DONE_LATE_TAIL, DONE_UNDONE_TAIL, unwrittenText } from '../../src/core/org/reply-card-told.js'
+import { nothingText, unwrittenText } from '../../src/core/org/reply-card-told.js'
 import { ridingKeys } from '../../src/core/sessions/status-riding.js'
 import { cardOf, cliTakes, flow, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
@@ -36,8 +35,8 @@ const model = { calls: 0 }
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Garden plan helper', project: 'Garden' })
   await setTag(true, { threads_kept_by_walnut: true, threads_done_has_result: true })
-  // The Stop check waits 300 ms for the read; the read may take 30 s; the model answers once the test lets it.
-  setDoneReadTimes({ capMs: 30_000, stopWaitMs: 300 })
+  // The turn's end waits 300 ms for the read; the read may take 30 s; the model answers once the test lets it.
+  setDoneReadTimes({ capMs: 30_000, turnWaitMs: 300 })
   setDoneJudgeOverride(async (input) => {
     model.calls++
     const ids = input.split('\n').filter((l) => l.startsWith('{')).map((l) => (JSON.parse(l) as { id: string }).id)
@@ -61,8 +60,8 @@ describe('a late Done check verdict', () => {
     const reply = `The nursery task has it.\n\n${line}`
     const key = `card-line:${pots}:nothing`
 
-    // The Stop check: no verdict within its wait (the model has not answered), nothing held, back inside it.
     expect(JSON.stringify(await stopHook(reply))).not.toContain('card line')
+    expect(model.calls).toBe(0)
 
     // The turn's end writes the card as given, before the verdict came.
     const ended = await turnEnds(rows, reply)
@@ -83,10 +82,8 @@ describe('a late Done check verdict', () => {
 
     await say('Thanks. And the hose?')
     const next = await cliTakes()
-    expect(next[0].message).toContain(CARD_STOP_LINES.nothing(pots, 'handed'))
-    // The verdict wins (the holding-words fix, review r1 B1): a late `handed` takes the line's words and state off the card again.
-    expect(next[0].message).toContain(DONE_UNDONE_TAIL)
-    expect(next[0].message).not.toContain(DONE_LATE_TAIL)
+    // The verdict wins (2026-12-12): a late `handed` takes the line's words and state off the card again.
+    expect(next[0].message).toContain(nothingText(pots, true))
     const back = (await readThreads(flow.taskId)).threads.find((t) => t.id === pots)!
     expect(back.reply ?? '').not.toBe(HANDED)
     expect(ridingKeys(SID)).not.toContain(key)
@@ -106,7 +103,7 @@ describe('a late Done check verdict', () => {
     // His next message carries no second telling of that line.
     await say('And the seeds?')
     const third = await cliTakes()
-    expect(third[0].message).not.toContain(CARD_STOP_LINES.nothing(pots, 'handed'))
+    expect(third[0].message).not.toContain(nothingText(pots, true))
     expect(third[0].message).not.toContain(unwrittenText(pots, 'nothing_to_read'))
   }, 60_000)
 })

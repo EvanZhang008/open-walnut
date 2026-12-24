@@ -29,7 +29,7 @@ import { z } from 'zod'
 import { defineOp } from './registry.js'
 import { inboxItemsSchema } from '../core/human-inbox/item-schema.js'
 import { MESSAGE_TEXT_HINT } from '../core/team-charter.js'
-import { USER_KINDS, USER_KIND_ABOUT_PARAM, USER_KIND_PARAM, USER_KIND_WHY_PARAM, USER_KIND_WORDS_PARAM, DESIGN_REVIEW_PARAM } from '../core/org/user-kind.js'
+import { USER_KINDS, USER_KIND_ABOUT_PARAM, USER_KIND_PARAM, USER_KIND_WHY_PARAM, USER_KIND_WORDS_PARAM } from '../core/org/user-kind.js'
 import { awayAnswer, withOutcome } from './outcome.js'
 import { PROOF_IN_PLACE_RULE } from '../core/org/thread-rules.js'
 import { LIST_MAX } from '../lib/zod-rules.js'
@@ -110,8 +110,7 @@ defineOp({
     + 'already asks the user, in its status or its open decision letter, is refused (409 same_ask, that task named): leave the ask to it. '
     + 'An action_required letter is for a decision that is the user\'s own, and says which kind with user_kind and '
     + 'user_kind_why (409 user_kind without them); undoing what an agent broke and choosing between reasonable options are never the user\'s. '
-    + 'Writing standard: one phone screen, background in 1-2 sentences, then the point; '
-    + 'self-contained (never "see the session"); link long artifacts by path instead of pasting them. '
+    + 'One phone screen; link long artifacts by path instead of pasting them. '
     + 'A letter never holds the only copy of a result\'s proof: ' + PROOF_IN_PLACE_RULE + ' '
     + 'Body: markdown (usual) or self-contained html with inline styles, exactly one. '
     + 'type=action_required (you need a decision) REQUIRES `actions`, at least one: the human taps one and '
@@ -119,6 +118,8 @@ defineOp({
     + 'One he only reads is review (info only for a report he asked for). A few agents have a per-run letter budget (Inbox Triage: one summary plus three '
     + 'action_required); going over it is refused with the next move spelled out. Never write who you are; the '
     + 'sender (session, task, host) is stamped for you. Returns the letter id, which you need to reply.',
+  // The words of a design review, asked for until 2026-12-23: read by nothing now.
+  retiredInput: ['design_review'],
   input: {
     subject: z.string().min(1).describe('One line the human reads first, like an email subject'),
     type: LETTER_TYPE.describe(
@@ -163,7 +164,6 @@ defineOp({
     user_kind_why: z.string().max(300).optional().describe(USER_KIND_WHY_PARAM),
     user_kind_words: z.string().max(500).optional().describe(USER_KIND_WORDS_PARAM),
     user_kind_about: z.string().max(200).optional().describe(USER_KIND_ABOUT_PARAM),
-    design_review: z.string().max(500).optional().describe(DESIGN_REVIEW_PARAM),
     resend_reason: z.string().optional().describe(
       'Only to send again a letter with the same subject as one you sent in the last 10 minutes: one line '
       + '(10+ characters) saying why it must be a new letter. Never stored'),

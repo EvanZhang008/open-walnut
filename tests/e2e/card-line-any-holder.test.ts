@@ -162,10 +162,10 @@ describe('a task writes a thread another, unrelated task holds', () => {
   const bedsLine = `<walnut-card thread="${BEDS}" state="answered" summary="He picked spring for the marsh beds: the soil is too wet now."/>`
   const nobodyLine = `<walnut-card thread="${NOBODY}" state="working"/>`
 
-  it('the Stop check holds back only the id no node holds, never a line on an open thread or one waiting on his decision', async () => {
+  it('the Stop check holds back none of them: the turn\'s end writes or refuses each', async () => {
     fresh()
     const held = await stop(`x\n${pumpLine}\n${bedsLine}\n${nobodyLine}\n<walnut-card thread="${OWN}" state="needs" ask="Turn it weekly?"/>`)
-    expect(held.reason ?? '').toContain(`${NOBODY} is no thread Walnut holds`)
+    expect(held.reason ?? '').not.toContain(NOBODY)
     expect(held.reason ?? '').not.toContain(PUMP)
     expect(held.reason ?? '').not.toContain(BEDS)
   })

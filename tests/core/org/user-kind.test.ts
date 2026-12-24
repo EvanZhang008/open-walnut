@@ -13,15 +13,15 @@ const WHY = 'It posts to a public channel as them'
 describe('userKindVerdict', () => {
   it('takes every listed kind with a reason, in either spelling of the keys', () => {
     for (const kind of USER_KINDS) {
-      expect(userKindVerdict({ user_kind: kind, user_kind_why: WHY })).toEqual({ ok: true, kind, why: WHY })
+      expect(userKindVerdict({ user_kind: kind, user_kind_why: WHY, options: [{ label: 'Go ahead' }, { label: 'Hold it' }] })).toEqual({ ok: true, kind, why: WHY })
       expect(userKindVerdict({ userKind: kind, userKindWhy: WHY })).toMatchObject({ ok: true, kind })
     }
     expect(USER_KINDS.every((k) => !!USER_KIND_WORDS[k])).toBe(true)
   })
 
   it('refuses a missing kind, a missing or short reason, and a kind that is not listed, naming the never-his list', () => {
-    for (const input of [{}, { user_kind: 'outward' }, { user_kind: 'outward', user_kind_why: 'too short' }, { user_kind_why: WHY },
-      { user_kind: 'convenience', user_kind_why: WHY }, { user_kind: 7, user_kind_why: WHY }]) {
+    for (const input of [{}, { user_kind: 'outward' }, { user_kind: 'outward', user_kind_why: 'too short', options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }, { user_kind_why: WHY, options: [{ label: 'Go ahead' }, { label: 'Hold it' }] },
+      { user_kind: 'convenience', user_kind_why: WHY, options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }, { user_kind: 7, user_kind_why: WHY, options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }]) {
       const v = userKindVerdict(input as never)
       expect(v.ok).toBe(false)
       if (v.ok) continue
@@ -32,11 +32,11 @@ describe('userKindVerdict', () => {
   })
 
   it('a reason is measured after whitespace is squeezed', () => {
-    expect(userKindVerdict({ user_kind: 'outward', user_kind_why: '   a   b   ' }).ok).toBe(false)
+    expect(userKindVerdict({ user_kind: 'outward', user_kind_why: '   a   b   ', options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }).ok).toBe(false)
   })
 
   it('leads a letter with the kind in plain words', () => {
-    const v = userKindVerdict({ user_kind: 'cloud_delete', user_kind_why: WHY })
+    const v = userKindVerdict({ user_kind: 'cloud_delete', user_kind_why: WHY, options: [{ label: 'Go ahead' }, { label: 'Hold it' }] })
     if (!v.ok) throw new Error('expected ok')
     expect(userKindLead(v)).toBe(`Yours to decide (deleting cloud resources or data): ${WHY}`)
     // In the user's letter language: Simplified Chinese test data ("yours to decide").
@@ -60,7 +60,7 @@ describe('Threads an agent hands to the user', () => {
     expect(() => opened('needs')).toThrow(/user_kind/)
     try { opened() } catch (e) { expect((e as ThreadError)).toMatchObject({ code: 'user_kind', status: 409 }) }
     expect(opened('answered').thread.state).toBe('answered')
-    const ok = opened(undefined, 'task:lead-1', { user_kind: 'user_own', user_kind_why: 'It is his mail and his calendar' })
+    const ok = opened(undefined, 'task:lead-1', { user_kind: 'user_own', user_kind_why: 'It is his mail and his calendar', options: [{ label: 'Go ahead' }, { label: 'Hold it' }] })
     expect(ok.thread.state).toBe('needs')
     expect(JSON.stringify(ok.thread)).not.toContain('user_kind')
   })
@@ -69,7 +69,7 @@ describe('Threads an agent hands to the user', () => {
     const { file: f, thread } = opened('answered')
     expect(() => updateThread(f, thread.id, { state: 'needs' }, 'task:lead-1', AT)).toThrow(/user_kind/)
     expect(() => updateThread(f, thread.id, { state: 'needs' }, 'agent', AT)).toThrow(/user_kind/)
-    const moved = updateThread(f, thread.id, { state: 'needs', reply: 'The reinstall needs the paid plan; the free one cannot restore the app.', user_kind: 'spending', user_kind_why: 'It buys a paid plan' }, 'task:lead-1', AT)
+    const moved = updateThread(f, thread.id, { state: 'needs', reply: 'The reinstall needs the paid plan; the free one cannot restore the app.', user_kind: 'spending', user_kind_why: 'It buys a paid plan', options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }, 'task:lead-1', AT)
     expect(moved.thread.state).toBe('needs')
     // Already waiting: a new summary with state needs again is not a new hand-over.
     const still = 'Still open: the reinstall waits on the paid plan choice.'
@@ -80,7 +80,7 @@ describe('Threads an agent hands to the user', () => {
     // A closed thread reopened into needs is a hand-over too.
     const closed = updateThread(moved.file, thread.id, { close: 'dropped' }, 'task:lead-1', AT)
     expect(() => updateThread(closed.file, thread.id, { reopen: true }, 'task:lead-1', AT)).toThrow(/user_kind/)
-    expect(updateThread(closed.file, thread.id, { reopen: true, user_kind: 'spending', user_kind_why: 'It buys a paid plan' }, 'task:lead-1', AT).thread.closed).toBeUndefined()
+    expect(updateThread(closed.file, thread.id, { reopen: true, user_kind: 'spending', user_kind_why: 'It buys a paid plan', options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }, 'task:lead-1', AT).thread.closed).toBeUndefined()
     // The user's own change is never asked.
     expect(updateThread(f, thread.id, { state: 'needs' }, 'human', AT).thread.state).toBe('needs')
   })

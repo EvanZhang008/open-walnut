@@ -93,8 +93,8 @@ const KIND = { user_kind: 'spending', user_kind_why: 'Paying the invoice spends 
  *  no Org team, so the matrix's workers in one project do not fold their same asks into one. */
 async function leadThread(task: Task, ask: string): Promise<{ lead: Task; thread: string }> {
   const lead = await threadsLead(task.project)
-  const th = await openNodeThread(lead.id, { title: 'Print shop invoice', text: 'A new document is an invoice.', from: 'task', state: 'needs', tasks: [task.id], ref: task.id, ...KIND }, `task:${lead.id}`)
-  await patchThread(lead.id, th.id, { ask, reply: 'The document the worker opened is a bill; it is due on Friday.', state: 'needs', ...KIND } as never, `task:${lead.id}`)
+  const th = await openNodeThread(lead.id, { title: 'Print shop invoice', text: 'A new document is an invoice.', from: 'task', state: 'needs', tasks: [task.id], ref: task.id, ...KIND, options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }, `task:${lead.id}`)
+  await patchThread(lead.id, th.id, { ask, reply: 'The document the worker opened is a bill; it is due on Friday.', state: 'needs', ...KIND, options: [{ label: 'Go ahead' }, { label: 'Hold it' }] } as never, `task:${lead.id}`)
   return { lead, thread: th.id }
 }
 

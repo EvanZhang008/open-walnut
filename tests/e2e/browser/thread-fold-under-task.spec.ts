@@ -62,7 +62,7 @@ test.beforeAll(async ({ request }) => {
   ids.ask = (await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${ids.owner}/threads/open`, {
     title: TASK_ASKS, text: 'Ten designs, one page.', state: 'needs', from: 'node',
     reply: withAfterPick('Pick one of the ten designs; I recommend 9, the widest at your window size.'),
-    options: PICKS, design_review: 'sol: function 8/10, experience 8/10, interface 8/10; nothing to change',
+    options: PICKS,
     separate_reason: 'The task asks its own pick of the designs it made', ...KIND,
   }, ids.ownerSid)).thread.id
   // The lead hears of the task's ask and writes the result on his request: a result, beside the task's ask.

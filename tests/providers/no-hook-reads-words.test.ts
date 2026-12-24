@@ -6,7 +6,7 @@
  * held them; of 214 holds of one day read one by one, 44 were right. It held an answer
  * that quoted what he had said a minute before. His words: "the real way is a prompt", "do not build these
  * very dumb rules", "think about the root cause". The program is gone; what may be told as fact is one
- * paragraph in the prompt (src/core/source-rule.ts). This keeps a new one from coming back.
+ * paragraph in the prompt (src/core/tell-and-ask-rule.ts). This keeps a new one from coming back.
  *
  * Every PreToolUse hook of sessionSettingsHooks (every hook on, a Main session with its own readback) whose
  * matcher takes the call is run for real through /bin/sh, by MCP and through the CLI, on every op whose

@@ -13,9 +13,6 @@
  * closed a thread right after answering it: "I had not replied, had not said continue ... so
  * clearly I had not acknowledged it ... you cannot remove it". Walnut enforces the second half:
  * a node's known mark or close before he reacted is refused (threads-model.ts checkReacted).
- * 2026-11-20, the user, on a card that stayed up as unread while he kept talking about it in the
- * chat: the node checks its threads against his words before each turn ends (the Stop hook names
- * the answered ones he wrote after, org/thread-summary-stop.ts answeredBeforeHim).
  */
 import { STATUS_QUESTION, THREAD_LINE_CHANNEL } from '../../lib/internal-lines.js';
 import { CARD_OPEN_FORM, CARD_TAG_FORM } from '../../lib/card-tag.js';
@@ -73,16 +70,16 @@ const TAG_ID = 'The thread id is one Walnut gave you (the note on his message, t
   + 'thread, at most 6, after your words. ';
 const TAG_BODY = 'Your reply holds no other list of threads and no word of what you did to one (its '
   + 'line, a split, a merge, a mark) unless he asks: his cards show it. The line may add '
-  + 'summary="where it stands for him, latest first, with the proof\'s path or URL" (240 characters, read alone: say what each thing is; '
+  + 'summary="where it stands for him, latest first, with the proof\'s path or URL" (240 characters; '
   + 'longer with thread_update), title="..." for an untitled thread, and seen="yes" for your last answer there only where his words '
   + `${GOES_ON}. thread="th-..." `
   + 'merge="th-..." alone joins a thread to that open one (words="his words" too when he asked to combine them). When he '
   + 'asks you to close a thread or says it is done or no longer wanted, its line is state="done" words="his words, exactly". '
   + 'A decision he must make is state="needs" ask="what he decides" '
-  + 'summary="what it is, your pick and why, each choice, the page\'s path" options="Larch; Oak" (1 to 5, the one you recommend '
+  + 'summary="..." options="Larch; Oak" (1 to 5, your pick '
   + 'first) kind="<its user_kind>" why="<what makes it that kind>". A quote '
-  + 'inside a value is &quot;. A card line shown as an example goes in backticks or a code block. A line Walnut cannot read or '
-  + 'write comes back to you before the turn ends. ';
+  + 'inside a value is &quot;. A card line shown as an example goes in backticks or a code block. A line Walnut cannot '
+  + 'read comes back to you before the turn ends. ';
 const TAG_WHERE = 'Where these rules name a thread\'s line, this is it; ';
 const TAG_REST = `${STATUS_QUESTION} asks only about the open threads you gave none. His Threads view shows a `
   + 'thread only when it needs him or its result is in. Call thread_update yourself only for what the line cannot do: a split '
@@ -166,8 +163,8 @@ export const ONE_TAG_HEAD_NOTE = 'a note on each of his messages names its threa
  * writes and cannot learn from Walnut's answer. What the reader or the store refuses in words that
  * name the fix is said there, not here: one line per thread, at most 6, at the reply's end, a quote
  * as &quot;, a merge line alone (lib/card-tag.ts readCardTags), a decision's user_kind and options
- * and a merge's user_words, a line naming no thread Walnut gave (reply-card-stop.ts
- * CARD_STOP_LINES), a latest line past its width (reply-card-told.ts), a thread_create that waits
+ * and a merge's user_words, a line naming no thread Walnut gave
+ * (reply-card-told.ts LINE_TOLD_TEXTS), a latest line past its width, a thread_create that waits
  * on him without its kind (user-kind.ts). What the note on his message gives (the thread's id,
  * title="...", the merge line) is not said again. tests/core/org/thread-one-tag-size.test.ts caps
  * its size.
@@ -193,10 +190,10 @@ const CARD_STATES = 'this reply\'s state: working (you are on it), waiting (on o
 const CARD_ID = 'Use only a thread id Walnut gave you. ';
 // Its criteria stay: a seen mark marks his answer known and closes a done card, and no check reads it by default.
 const CARD_SEEN = `seen="yes" for your last answer there only where his words ${GOES_ON}. `;
-/** What the card read (card-full.ts) catches while threads_card_full is on: said only while it is off (withCardRead). */
-const CARD_READ_WORDS = 'Write to him as "you", others by role; point at nothing ("that one") the card lacks. ';
+/** How a card names people: said only while threads_card_full is off (withCardRead). */
+const CARD_READ_WORDS = 'Write to him as "you", others by role. ';
 const cardRest = (decision: string): string => CARD_ID + CARD_SEEN
-  // Its kind, why and 1 to 5 options are said, not left to the refusal: it holds the turn's end on every first decision line.
+  // Its kind, why and 1 to 5 options are said, not left to the refusal, which comes only after the turn.
   + `A decision he must make: state="needs" ask="<what he decides>"${decision} options="Larch; Oak" (1 to 5, your pick first) kind="<its user_kind>" why="<what makes it that kind>". `
   // 2026-12-23: asked and answered, he was asked again. Said with its why, never enforced by a refusal. "Never ask again"
   // alone let the trial's session buy at a price he had not agreed to (10 of 10), so changed terms go back to him.
@@ -208,15 +205,15 @@ const cardRest = (decision: string): string => CARD_ID + CARD_SEEN
   + 'Write each line bare. '
   + 'thread_update: split, move or tidy. ';
 const ONE_TAG_CARD = `End your chat reply with one hidden line per thread it speaks for, e.g. ${CARD_TAG_FORM.replace('/>', ' summary="..."/>')}; `
-  + 'summary: his card, read alone (where it stands, latest first, what each thing named is, the proof\'s path or URL). '
-  + CARD_READ_WORDS + CARD_STATES + cardRest(' summary="<what it is, your pick and why>"');
+  + 'summary: his card (where it stands, latest first, the proof\'s path or URL). '
+  + CARD_READ_WORDS + CARD_STATES + cardRest(' summary="..."');
 /**
  * With threads_card_stream on too (org/card-stream-switch.ts; 2026-12-04, the user: a tag at the
  * start says which thread the text is in, so the thread page can stream it): each thread's words open
  * with the opening line (lib/card-tag.ts CARD_OPEN_FORM) and end with its line, so the card can show
  * them while they are written and only they are its card (lib/card-pairs.ts).
  */
-const EACH_WORDS = 'Each thread\'s words, then its line (one thread: the reply, then its line); ';
+const EACH_WORDS = 'Each thread\'s words, then its line; ';
 const EACH_WORDS_STREAM = `Open each thread's words with ${CARD_OPEN_FORM}, end them with its line; `;
 /**
  * One thing is said once, in the reply (2026-12-23, the user of a card with his answer on it twice, translated:
@@ -257,7 +254,7 @@ const ONE_TAG_CARD_STREAM = cardReply(true);
  * by the number the note on his message gives (thread-capture.ts). No reply names: a replaces names
  * the request, and Walnut takes the node's newest answer there. Said in the card rules just before
  * SAID_AT, only while the contract is in force (session-context.ts withSaid); the server checks every
- * place it names (thread-requests-said.ts validateSaid, reply-card-stop.ts).
+ * place it names (thread-requests-said.ts validateSaid).
  *
  * Measured, not guessed (QA 2026-12-10: real sessions never wrote update, nor continues on a
  * background result). A trial on the model sessions run on, invented garden transcripts of QA's
@@ -297,7 +294,6 @@ export const SAID_AT = CARD_ID;
  * it catches: `[off, on]`; off, the rules stay as built.
  */
 export const CARD_READ_SWAPS: ReadonlyArray<readonly [string, string]> = [
-  ['latest first, what each thing named is, the proof', 'latest first, the proof'],
   ['read alone (what each thing named is, the proof', 'read alone (the proof'],
   [CARD_READ_WORDS, ''],
 ];
@@ -364,15 +360,14 @@ export const THREAD_ONE_PLACE_KEPT_RULE =
 /**
  * A choice is clicked, never only read (2026-11-20, the user, on a needs thread whose summary listed
  * A (recommended) and B under only Acknowledge: "if you recommend this, why can I not just click
- * it?"; "Acknowledge is for when I do not need to make any choice"). Enforced where it writes:
- * thread-options.ts refuses a needs write listing choices with no options. Not in the always-loaded
+ * it?"; "Acknowledge is for when I do not need to make any choice"). Enforced where it writes, as a
+ * field: thread-options.ts refuses an ask with no options, whatever its words. Not in the always-loaded
  * prompt (its budget, prompt-blocks-guard.test.ts): the thread ops carry it, and the refusal teaches it.
  */
 export const THREADS_OPTIONS_RULE =
-  'A thread in needs that asks him to pick among choices carries them as options (1 to 5, '
-  + 'each a short label and a line of detail, your pick first with recommended: true). With his one-card setting on '
-  + '(threads_one_card) they are buttons on his card and his click is his answer; Walnut refuses a needs write '
-  + 'whose words list choices (A:, B:, 1., 2.) without options. '
+  'A thread in needs carries his answers as options (1 to 5, each a short label and a line of detail, your pick with '
+  + 'recommended: true); only a fact he has to type (user_kind user_info) goes without. With his one-card setting on '
+  + '(threads_one_card) they are buttons on his card and his click is his answer. '
   + 'When he types instead: words naming an option, or a clear yes ("ok", "K") to your pick, are that option. Anything else (a question, '
   + 'another idea) is answered first; when the matter still waits on him after it, the same reply asks again with choices fitted to his words, else nobody raises it again.';
 

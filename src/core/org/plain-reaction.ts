@@ -54,7 +54,7 @@ export function readsAsPlainReaction(text: string): boolean {
 
 /**
  * Thanks and receipt phrases, English (whole words) and Chinese (escapes: thanks, many thanks, received,
- * understood, got it): the words of his act on an answer (threads_settle_seen_own, threads-model.ts
+ * understood, got it): the words of his act on an answer (threads-model.ts
  * actOnAnswered). A bare consent word (yes, sure, ok, fine, done) is none: it may say yes to something.
  * Every way he says he has it counts, several in a row too ("ok, understood, thanks.": QA r33, the
  * receipt word "understood" was missing in English). Chinese, longer first: understood (three forms),

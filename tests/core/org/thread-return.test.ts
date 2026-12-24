@@ -18,7 +18,7 @@ import { otherAsksRefusal, otherAsksWords, ownNeedsThreads, supersededAsks } fro
 
 const at = (h: number, m: number) => new Date(Date.UTC(2026, 10, 21, h, m)).toISOString()
 const TASK = 'task:triage-1'
-const KIND = { user_kind: 'permissions', user_kind_why: 'It uses the shared garden key, which needs his approval' }
+const KIND = { user_kind: 'permissions', user_kind_why: 'It uses the shared garden key, which needs his approval', options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }
 // His words and the task's, as test data (escaped): "Wait, you said the sprinkler is off: is it a bug,
 // or is there no way back? Those are two things. Check first."
 const HIS_QUESTION = '\u7b49\u4e00\u4e0b\uff0c\u4f60\u8bf4 sprinkler \u5173\u4e86\uff0c\u662f bug \u8fd8\u662f\u6ca1\u6709 way back\uff1f\u5148\u7ed9\u6211\u67e5\u4e00\u4e0b\u3002'
@@ -94,8 +94,8 @@ describe('his words take the card off Needs you, and it comes back after them', 
   it('a newer question takes the place of the one on a plain card with no flag; over a Board choice\'s live buttons it says same or new', () => {
     const A = { reply: 'Turn the sprinkler on with the shared garden key? I recommend it.', options: [{ label: 'Turn it on', recommended: true }, { label: 'Leave it off' }] }
     const B = { reply: 'Give the neighbour a copy of the garden key? I recommend it.', options: [{ label: 'Give her a copy', recommended: true }, { label: 'Keep it to us' }] }
-    const r = openThread(emptyThreads('triage-1'), { title: 'Turn the sprinkler on?', text: A.reply, from: 'task', state: 'needs', ask: 'Turn the sprinkler on?', ...A, ...KIND }, TASK, at(3, 3))
-    const next = updateThread(r.file, r.thread.id, { state: 'needs', ...B, ...KIND }, TASK, at(4, 0)).thread
+    const r = openThread(emptyThreads('triage-1'), { title: 'Turn the sprinkler on?', text: A.reply, from: 'task', state: 'needs', ask: 'Turn the sprinkler on?', ...KIND, ...A }, TASK, at(3, 3))
+    const next = updateThread(r.file, r.thread.id, { state: 'needs', ...KIND, ...B }, TASK, at(4, 0)).thread
     expect(next.options!.map((o) => o.label)).toEqual(['Give her a copy', 'Keep it to us'])
     // The old question goes with its choices: nothing on the card asks it any more.
     expect(next.ask ?? '').not.toContain('sprinkler')
@@ -104,7 +104,7 @@ describe('his words take the card off Needs you, and it comes back after them', 
     const board = { ...r.file, threads: r.file.threads.map((t) => ({ ...t, choice })) }
     const write = (patch: object) => updateThread(board, r.thread.id, { state: 'needs', ...patch }, TASK, at(4, 0)).thread
     const ids = r.thread.options!.map((o) => o.id)
-    expect(refused(() => write({ ...B, ...KIND })).code).toBe('returned_ask')
+    expect(refused(() => write({ ...KIND, ...B })).code).toBe('returned_ask')
     // An id under another label: his press would mean another thing.
     expect(refused(() => write({ options: [{ id: ids[0], label: 'Leave it off' }, { id: ids[1], label: 'Turn it on' }] })).code).toBe('returned_ask')
     expect(write({ options: r.thread.options }).state).toBe('needs')
@@ -170,8 +170,7 @@ describe('class guard: every way a thread is put before him steps aside what it 
     const direct = all.filter(({ f, s }) => f !== 'core/org/threads-model.ts' && /\b(?:openThread|updateThread)\(/.test(s)).map((a) => a.f).sort()
     // Organize's Reopen (threads_organize) takes back a close an Organize run made, in one write with
     // its check: `reopen` alone, no state. Organize never closes a card in needs, so none comes back before him in needs.
-    // The Stop check's dry run of a card line's close on a copy of another task's file (card-line-below.ts belowAtStop) writes nothing.
-    expect(direct).toEqual(['core/org/card-line-below.ts', 'core/org/organize/reopen.ts', 'core/org/thread-ack.ts', 'core/org/threads-store.ts'])
+    expect(direct).toEqual(['core/org/organize/reopen.ts', 'core/org/thread-ack.ts', 'core/org/threads-store.ts'])
     const reopen = all.find((a) => a.f === 'core/org/organize/reopen.ts')!.s
     expect(reopen.match(/\bupdateThread\(/g)).toHaveLength(1)
     expect(reopen).toMatch(/updateThread\(cur, threadId, \{ reopen: true \}, by, /)

@@ -21,7 +21,7 @@ import { reportOfChange } from '../../src/core/sessions/report-set.js'
 import { readStatusReport } from '../../src/core/session-hooks/builtins.js'
 import { checkChoiceCount, storedOptions } from '../../src/core/ask-options.js'
 import { threadOptionsOf } from '../../src/core/org/thread-options.js'
-import { holdsChoices } from '../../src/core/org/thread-summary-content.js'
+import { lacksOptions } from '../../src/core/org/thread-options.js'
 import { personLetterVerdict } from '../../src/core/router/person-gate.js'
 import { readAskForm } from '../../web/src/components/org/org-ask-form.js'
 import { getOp } from '../../src/ops/index.js'
@@ -59,7 +59,7 @@ describe('every door takes a one-button question', () => {
     expect(threadOptionsOf([ONE])).toEqual([{ id: 'o1', label: ONE }])
     expect(() => checkChoiceCount([{ id: 'o1', label: ONE }], 'options')).not.toThrow()
     expect(storedOptions([{ id: 'o1', label: ONE }])).toEqual([{ id: 'o1', label: ONE }])
-    expect(holdsChoices([{ id: 'o1', label: ONE }])).toBe(true)
+    expect(lacksOptions([{ id: 'o1', label: ONE }], 'outward')).toBe(false)
     for (const name of ['thread_update', 'thread_create']) {
       const input = z.object(getOp(name)!.input).partial()
       expect(input.safeParse({ options: [{ label: ONE }] }).success, name).toBe(true)

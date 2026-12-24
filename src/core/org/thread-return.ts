@@ -32,7 +32,6 @@ import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { summaryAnswers } from './thread-owed.js';
 import { answeredUpTo, asksAnswer, heldOpen } from './thread-answer-facts.js';
 import { reachedAt } from './thread-reply-standing.js';
-import { onlyHoldsWork } from './thread-summary-content.js';
 import { threadAskText } from './thread-view.js';
 
 const ms = (iso: string | undefined): number => { const n = Date.parse(iso ?? ''); return Number.isFinite(n) ? n : 0; };
@@ -68,9 +67,9 @@ const liveButtons = (t: Pick<OrgThread, 'letter' | 'choice'>): boolean => liveHe
 /**
  * His words on `t` since it last asked him (needsAt) that nothing answers yet. Stricter than
  * thread-owed.ts owedQuestions, where any newer summary clears a message with nothing filed under it:
- * here a summary answers only as summaryAnswers reads one (the thread is answered, and the words are
- * no holding words), so "still checking" on a working thread is no answer, nor is "let me check" filed
- * under his words by a reply with no card line. A message older than his
+ * here a summary answers only as summaryAnswers reads one (the thread is answered), and a part only
+ * when its line did not hold the work (ThreadAnswer.interim: state working or waiting), so "still
+ * checking" on a working thread is no answer. A message older than his
  * newest answered one is history, as there; an agent's message is not his. A choice he pressed is left
  * out: another decision may follow it at once (`picksToo` counts it, for the SAME question asked again). Pure.
  */
@@ -78,7 +77,7 @@ export function owedSinceAsk(t: OrgThread, picksToo = false): OrgThread['message
   const since = t.needsAt ?? '';
   const upTo = answeredUpTo(t);
   return t.messages.filter((m) => reachedAt(m) > since && (!m.delivery?.by || m.delivery.by === 'human') && asksAnswer(m) && (picksToo || !pickedAlone(m))
-    && (m.answer ? (m.answer.interim ? heldOpen(t, m) : onlyHoldsWork(m.answer.text)) : m.at > upTo) && !summaryAnswers(t, m));
+    && (m.answer ? !!m.answer.interim && heldOpen(t, m) : m.at > upTo) && !summaryAnswers(t, m));
 }
 
 /** He pressed one of the decision's choices and wrote nothing beside it: that decided it, and asks for no answer before the next one. */
@@ -118,7 +117,7 @@ const asksSameQuestion = (t: OrgThread, patch: ThreadPatch): boolean =>
   oneDecision({ ask: threadAskText(t) }, { ask: threadAskText({ ask: patch.ask ?? t.ask, reply: typeof patch.reply === 'string' ? patch.reply : t.reply }) });
 
 /** Whether the write's choices are the card's, by id where it gives one and by label (their order is no change). */
-function sameOptions(next: readonly unknown[], cur: ReadonlyArray<{ id: string; label: string }>): boolean {
+export function sameOptions(next: readonly unknown[], cur: ReadonlyArray<{ id: string; label: string }>): boolean {
   const labelOf = (o: unknown) => String((typeof o === 'string' ? o : (o as { label?: unknown } | null)?.label) ?? '').replace(/\s+/g, ' ').trim();
   const idOf = (o: unknown) => (o as { id?: unknown } | null)?.id;
   return next.length === cur.length && cur.every((c) => next.some((o) => labelOf(o) === c.label.trim() && (typeof idOf(o) !== 'string' || idOf(o) === c.id)));

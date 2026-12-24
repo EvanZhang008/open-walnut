@@ -1,16 +1,12 @@
 /**
- * A decision line refused only after the turn's status question went on reaches its session now
- * (src/core/org/reply-card-told.ts tellRefusals `late`, sessions/status-thread-carded.ts
- * queueCardWrite). 2026-12-01, production: the card's reads took longer than the question waits,
- * the question was asked without the write, and the refusal only rode the session's next message.
- * The session was idle, waiting on him: no next message came, and the node believed it had asked.
+ * A decision line that was not written reaches its session now, as one note (src/core/org/reply-card-told.ts).
+ * 2026-12-01, production: the refusal only rode the session's next message. The session was idle,
+ * waiting on him: no next message came, and the node believed it had asked.
  *
  * The turn end, the status question the turn-complete hook arms, the store and the session's queue
- * are the real ones (tests/helpers/reply-card-flow.ts). The model is stubbed (the whole-card read
- * seam), slow and answering MISSING. One read waits at most its 8 s cap, so the turn's write is
- * also held behind the session's write before it, as a slow store holds it, to take it past the
- * question's wait. And with a judge that answers at once the refusal is known before the question:
- * it says it on the thread's row, as before, and no note is sent.
+ * are the real ones (tests/helpers/reply-card-flow.ts). The model is stubbed (the read of a step
+ * that sends words in his name), answering MISSING: slow, with the turn's write also held behind the
+ * session's write before it, so the refusal comes after the question went on; and at once, known before it.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -23,7 +19,6 @@ import { getQueue } from '../../src/core/session-message-queue.js'
 import { recordTold } from '../helpers/session-told.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
-import { clearWholeVerdicts } from '../../src/core/org/card-whole.js'
 import { queueCardWrite } from '../../src/core/sessions/status-thread-carded.js'
 import { cardOf, cliAnswers, cliTakes, flow, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 import { withAfterPick } from '../helpers/choice-card.js'
@@ -33,23 +28,23 @@ const KIND = 'kind="spending" why="the raised bed costs twice the budget he set"
 const POINTING = withAfterPick('Both beds were priced this week. Answering one of the three questions is enough for me to go on.')
 
 let reads = 0
-/** The whole-card read: MISSING after `ms`. */
+/** The read of a step that sends words in his name (card-kind-read.ts): not on the card, after `ms`. */
 function judge(ms: number): void {
-  setAuditReadOverride('whole', async () => {
+  setAuditReadOverride('words', async () => {
     reads += 1
     if (ms) await new Promise((r) => setTimeout(r, ms))
-    return 'MISSING: the three questions'
+    return 'MISSING: TEXT - the reply to the seed shop'
   })
 }
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Vegetable bed helper', project: 'Garden' })
-  await setTag(true, { threads_card_whole: true })
+  await setTag(true, { threads_card_whole: true, needs_his_kinds_only: true })
 }, 40_000)
 
 afterAll(async () => {
   toldLog.stop()
-  setAuditReadOverride('whole', null)
+  setAuditReadOverride('words', null)
   await stopFlow()
 })
 
@@ -58,9 +53,8 @@ const line = (tid: string, what: string) => `<walnut-card thread="${tid}" state=
 const toldLog = recordTold()
 const notes = async () => (await toldLog.rowsTo(SID)).filter((r) => r.message.includes('outcome="card-line-late"'))
 
-describe('a decision line refused after the turn\'s status question', () => {
+describe('a decision line that was not written', () => {
   it('slow: the question goes on without it, and the session gets one note now with the refusal\'s words', async () => {
-    clearWholeVerdicts()
     await say('Raised bed or straight in the ground for the tomatoes? Put it to me as a decision.')
     const rows = await cliTakes()
     const tid = await cardOf(rows[0])
@@ -79,10 +73,10 @@ describe('a decision line refused after the turn\'s status question', () => {
     expect(reads).toBe(1)
     const [note] = await notes()
     expect(note.message).toContain('from="Walnut: threads"')
-    expect(note.message).toContain('first time you hear it')
+    expect(note.message).toContain('so he does not see the decision')
     const said = `the decision on ${tid} was not put to him.`
     expect(note.message).toContain(said)
-    expect(note.message).toContain('the card refers to the three questions, which is not written on it')
+    expect(note.message).toContain('the reply to the seed shop')
     // Said once in all that reaches the session: no riding copy of it in front of the note.
     const all = (await getQueue(SID)).map((r) => r.message).join('\n')
     expect(all.split(said)).toHaveLength(2)
@@ -91,8 +85,7 @@ describe('a decision line refused after the turn\'s status question', () => {
     await cliAnswers(await cliTakes())
   }, 90_000)
 
-  it('fast: the refusal is known before the question, which says it on the thread\'s row; no note', async () => {
-    clearWholeVerdicts()
+  it('fast: the refusal is known before the question, which leaves its words to the one note', async () => {
     await say('Wood or stone edging for the herb bed? Put it to me as a decision.')
     const rows = await cliTakes()
     const tid = await cardOf(rows[0])
@@ -100,8 +93,9 @@ describe('a decision line refused after the turn\'s status question', () => {
     const before = (await notes()).length
     const endedAt = await turnEnds(rows, `Both last.\n\n${line(tid, 'Herb edging')}`)
     const q = await questionAfter(endedAt)
-    expect(q.prompt).toContain('your card line was not written')
-    expect(q.prompt).toContain(`the decision on ${tid} was not put to him.`)
-    expect((await notes()).length).toBe(before)
+    const said = `the decision on ${tid} was not put to him.`
+    expect(q.prompt).not.toContain(said)
+    await vi.waitFor(async () => expect(await notes()).toHaveLength(before + 1), { timeout: 20_000, interval: 200 })
+    expect((await notes())[before].message.split(said)).toHaveLength(2)
   }, 60_000)
 })

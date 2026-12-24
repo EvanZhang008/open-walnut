@@ -154,9 +154,7 @@ describe('the record\'s reading stays where its question is another one', () => 
 describe('the words are written once', () => {
   const WORDS = new RegExp(`${STILL_WORKING}|${STILL_WAITING}|${NO_ANSWER_YET}`)
   /** Files of the card's source that hold one of the words for another thing, each with what it is. */
-  const OTHER: Record<string, string> = {
-    'src/core/org/thread-summary-stop.ts': 'a sentence to the node: a summary that says it still waits on him',
-  }
+  const OTHER: Record<string, string> = {}
   const CHECKED = SOURCES.filter((f) => /^(src\/core\/org|web\/src\/components\/org)\//.test(f) && f !== 'src/core/org/thread-card-words.ts')
 
   it('no other file of the card\'s source writes them in a literal or a JSX text', () => {

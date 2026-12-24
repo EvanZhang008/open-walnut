@@ -415,24 +415,12 @@ export function unreadReplyOf(x: { messages: ReadonlyArray<{ via?: string; deliv
   return !x.known && answerForHim(x.answer) && x.messages.some((m) => m.via !== 'letter' && personsReply(m));
 }
 
-let actMarkIn: () => boolean = () => false;
-keptReadsSwitch(() => actMarkIn());
 /**
- * Where threads_settle_seen_own is read for his act's mark: the server's switch (settle-seen-switch.ts)
- * and the web's flags (web/src/components/org/reads-nothing-switch.ts) each hand theirs in, so the card
- * face reads the mark as the server does.
- */
-export function setActMarkRead(fn: () => boolean): void {
-  actMarkIn = fn;
-}
-
-/**
- * `m` was filed as his act on an answered card (ThreadMessage.act, threads-model.ts actOnAnswered),
- * threads_settle_seen_own on: the one reading of his act, for the server and the card face alike. Pure
- * but for the switch.
+ * `m` was filed as his act on an answered card (ThreadMessage.act, threads-model.ts actOnAnswered): the one
+ * reading of his act, for the server and the card face alike. Pure.
  */
 export function actMarked(m: { act?: unknown }): boolean {
-  return m.act === true && actMarkIn();
+  return m.act === true;
 }
 
 /**

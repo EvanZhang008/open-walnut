@@ -10,7 +10,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { AskOptionsError, readAskOptions, recommendedFirst } from '../../../src/core/ask-options.js'
-import { listsChoices, threadOptionsOf } from '../../../src/core/org/thread-options.js'
+import { lacksOptions, NEEDS_OPTIONS_MESSAGE, threadOptionsOf } from '../../../src/core/org/thread-options.js'
 import { THREADS_OPTIONS_RULE } from '../../../src/core/org/thread-rules.js'
 import { THREADS_LINE, TASK_THREADS_LINE } from '../../../src/core/sessions/session-context.js'
 import { getOp } from '../../../src/ops/index.js'
@@ -32,10 +32,10 @@ const refused = (fn: () => unknown): ThreadError => {
 }
 
 describe('the one reader of a choice\'s options', () => {
-  it('reads labels and objects, with ids, a line of detail and the recommended one', () => {
+  it('reads labels and objects, with ids, a line of detail, and the recommended one first', () => {
     expect(readAskOptions(['Yes, ship it', { id: 'later', label: '  Not  yet ', detail: 'After the review', recommended: true }], 'options')).toEqual([
-      { id: 'o1', label: 'Yes, ship it' },
       { id: 'later', label: 'Not yet', detail: 'After the review', recommended: true },
+      { id: 'o1', label: 'Yes, ship it' },
     ])
     expect(readAskOptions(undefined, 'options')).toEqual([])
   })
@@ -63,79 +63,41 @@ describe('the one reader of a choice\'s options', () => {
   })
 })
 
-describe('which words list choices', () => {
-  // The full-width colon (U+FF1A) as test data, escaped.
-  it('lettered and numbered choices, the full-width colon too', () => {
-    for (const text of [
-      'Pick one.\nA: keep the notes in the vault\nB: keep them beside the code',
-      'Pick one. Option A (recommended): the vault. Option B: beside the code.',
-      'Which one? **A**: the vault; **B**: the repo',
-      'Choose:\nA\uff1a the vault\nB\uff1a the repo',
-      'Options:\n1. Keep the vault\n2. Move to the repo',
-      'I recommend the first.\n- 1) the vault\n- 2) the repo',
-      'Which would you like?\n1\uff1a the vault\n2\uff1a the repo',
-    ]) expect(listsChoices(text), text).toBe(true)
-  })
-
-  it('not a label, one letter alone, numbers inside a line, or plain words', () => {
-    for (const text of [
-      'Note: the build is green.',
-      'A: only one choice is named here',
-      'The build 1.2 replaced 2.0 yesterday.',
-      'Step 1. then step 2. on one line',
-      'Pick the vault or the repo?',
-      '',
-      // Status lists and named things, no choice in them (the review's cases).
-      'Done so far:\n1. Built the page\n2. Tested it\nApprove the deploy?',
-      '- 1) clone\n- 2) build',
-      'Two issues. A: build red. B: tests flake.',
-      'Plan A: done. Plan B: done.',
-      'Server A (us-east): up; server B (eu): down',
-    ]) expect(listsChoices(text), text).toBe(false)
-  })
-})
-
 describe('a thread\'s options', () => {
-  // The 409 guard is the one-card experiment's (threads_one_card): on here, off in its own case below.
   beforeEach(() => setOneCard(true))
   afterEach(() => setOneCard(false))
 
-  // 2026-12-21 (ask-choice.ts): a card that asks him to choose with no buttons is refused whatever the setting.
-  it('with the one-card setting off, a needs write asking a choice without options is still refused', () => {
-    setOneCard(false)
+  // 2026-12-21 (the user, of a card that asked him to choose and had nothing to press): the buttons are a
+  // field, so whether they are there is read from the field and never guessed from the words.
+  it('a needs write with no options is refused 409, whatever its words and the one-card setting; with options it goes', () => {
     const { file, id } = base()
-    const reply = 'Notes and artifacts: pick A or B.\nA (recommended): the vault.\nB: beside the code.'
-    expect(refused(() => updateThread(file, id, { state: 'needs', reply, ...KIND }, 'task:lead-1', at(1))).code).toBe('needs_options')
-    const input = { title: 'Notes and artifacts', text: 'Pick one.\nA: the vault\nB: the repo', reply: 'Where should notes and artifacts live? Pick A or B.\nA: the vault\nB: the repo', from: 'node' as const, ...KIND }
-    expect(refused(() => openThread(emptyThreads('lead-1'), input, 'task:lead-1', at(0))).code).toBe('needs_options')
-    // Options a node passes are still stored (additive), whatever the setting.
-    expect(updateThread(file, id, { state: 'needs', reply, options: AB, ...KIND }, 'task:lead-1', at(1)).thread.options).toHaveLength(2)
+    for (const oneCard of [true, false]) {
+      setOneCard(oneCard)
+      for (const reply of ['Pick A or B.\nA (recommended): the vault.\nB: beside the code.', 'Both places are backed up every night.']) {
+        const e = refused(() => updateThread(file, id, { state: 'needs', reply, ...KIND }, 'task:lead-1', at(1)))
+        expect(e).toMatchObject({ code: 'needs_options', status: 409, message: NEEDS_OPTIONS_MESSAGE })
+        const ok = updateThread(file, id, { state: 'needs', reply, options: AB, ...KIND }, 'task:lead-1', at(1)).thread
+        expect(ok.options?.map((o) => o.label)).toEqual(['Keep notes in the vault', 'Keep notes beside the code'])
+      }
+    }
+    // His own writes are never asked.
+    expect(updateThread(file, id, { state: 'needs', reply: 'Later.' }, 'human', at(1)).thread.state).toBe('needs')
   })
 
-  it('an agent\'s needs write listing choices with no options is refused 409; with options it goes', () => {
+  it('only a fact he types (user_info) goes with none', () => {
+    expect(lacksOptions(undefined, 'user_info')).toBe(false)
+    for (const kind of ['user_own', 'outward', undefined]) {
+      expect(lacksOptions(undefined, kind), String(kind)).toBe(true)
+      expect(lacksOptions([], kind), String(kind)).toBe(true)
+      expect(lacksOptions(AB, kind), String(kind)).toBe(false)
+    }
     const { file, id } = base()
-    const reply = 'Notes and artifacts: pick A or B.\nA (recommended): the vault.\nB: beside the code.'
-    const e = refused(() => updateThread(file, id, { state: 'needs', reply, ...KIND }, 'task:lead-1', at(1)))
-    expect(e.code).toBe('needs_options')
-    expect(e.status).toBe(409)
-    expect(e.message).toContain('pass them as options')
-    const ok = updateThread(file, id, { state: 'needs', reply, options: AB, ...KIND }, 'task:lead-1', at(1)).thread
-    expect(ok.options?.map((o) => o.label)).toEqual(['Keep notes in the vault', 'Keep notes beside the code'])
-    // His own writes are never asked.
-    expect(updateThread(file, id, { state: 'needs', reply }, 'human', at(1)).thread.state).toBe('needs')
-    // A later summary listing choices while it stays in needs is checked too.
-    const plain = updateThread(file, id, { state: 'needs', reply: 'Where should they live? Both places are backed up every night.', ...KIND }, 'task:lead-1', at(1)).file
-    expect(refused(() => updateThread(plain, id, { reply }, 'task:lead-1', at(2))).code).toBe('needs_options')
-    // His own request listing choices is his words, but a card that asks him which one still carries them as
-    // buttons (2026-12-21, ask-choice.ts); with them it goes.
-    const asked = fileMessage(emptyThreads('lead-1'), { text: 'Pick one: A: the vault, B: the repo', via: 'chat', at: at(0) })
-    const ask = { ask: 'Pick one: A: the vault, B: the repo', state: 'needs' as const, reply: 'Which place do you want for the notes?', ...KIND }
-    expect(refused(() => updateThread(asked.file, asked.thread.id, ask, 'task:lead-1', at(1))).code).toBe('needs_options')
-    expect(updateThread(asked.file, asked.thread.id, { ...ask, options: AB }, 'task:lead-1', at(1)).thread.state).toBe('needs')
+    const typed = { state: 'needs' as const, reply: 'The gate code is on the note at the shed.', user_kind: 'user_info', user_kind_why: 'only he knows the gate code' }
+    expect(updateThread(file, id, typed, 'task:lead-1', at(1)).thread.state).toBe('needs')
   })
 
   it('a thread the node opens in needs is held to the same rule', () => {
-    const input = { title: 'Notes and artifacts', text: 'Pick one.\nA: the vault\nB: the repo', reply: 'Where should notes and artifacts live? Pick A or B.\nA: the vault\nB: the repo', from: 'node' as const, ...KIND }
+    const input = { title: 'Notes and artifacts', text: 'Where should notes and artifacts live?', reply: 'Both places are backed up every night.', state: 'needs' as const, from: 'task' as const, ...KIND }
     expect(refused(() => openThread(emptyThreads('lead-1'), input, 'task:lead-1', at(0))).code).toBe('needs_options')
     const t = openThread(emptyThreads('lead-1'), { ...input, options: AB }, 'task:lead-1', at(0)).thread
     expect(t.options).toHaveLength(2)
@@ -147,7 +109,8 @@ describe('a thread\'s options', () => {
     expect(refused(() => updateThread(file, id, { state: 'answered', options: AB }, 'task:lead-1', at(1))).status).toBe(400)
     const needs = updateThread(file, id, { state: 'needs', reply: 'Where? The vault is backed up; the repo sits beside the code.', options: AB, ...KIND }, 'task:lead-1', at(1)).file
     expect(updateThread(needs, id, { state: 'working' }, 'task:lead-1', at(2)).thread.options).toBeUndefined()
-    expect(updateThread(needs, id, { options: [] }, 'task:lead-1', at(2)).thread.options).toBeUndefined()
+    // While it waits on him its buttons cannot be taken off.
+    expect(refused(() => updateThread(needs, id, { options: [] }, 'task:lead-1', at(2))).code).toBe('needs_options')
     // His answer (the clicked label, filed as his words) ends its needs and its options.
     const answered = fileMessage(needs, { text: 'Keep notes in the vault', via: 'follow-up', threadId: id, at: at(3) })
     expect(answered.thread).toMatchObject({ state: 'working' })

@@ -16,7 +16,7 @@ export const SEPARATE = { separate_reason: 'Each garden row is its own decision.
 export const NEEDS = { state: 'needs', ...WHY, ...SEPARATE, options: choiceOptions('Net it now', 'Wait until May') }
 /**
  * What a card that asks him says: its question, then the background and a pick, as the server
- * requires of every card that waits on him (core/org/ask-card-context.ts: the question alone is refused).
+ * requires of every card that waits on him.
  */
 export const NET_ASK = `Net the row now or in May? ${STAMP} Birds took a third of last year's berries from this row and the net is already in the shed: `
   + 'netting now costs an hour, waiting until May risks the first fruit. I would net it now.'

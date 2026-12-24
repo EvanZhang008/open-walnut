@@ -74,7 +74,7 @@ const FULL: CardTag = {
 
 /** Read by the refusal and not carried by a line, each with why. */
 const NOT_CARRIED: Record<string, string> = {
-  separate_reason: 'a line opens no second ask beside the task\'s others: the refusal is sent back in the store\'s words',
+  separate_reason: 'a line opens no second ask beside the task\'s others: the refusal is told in the store\'s words',
   supersedes: 'a line names no other ask it replaces; a new decision names its old thread itself (reply-card-decision.ts openNewDecision)',
   same_ask_reason: 'a line never asks what a teammate already asks: the refusal is sent back in the store\'s words',
   ref: 'a line points at nothing outside: the thread it names is the item',
@@ -82,7 +82,7 @@ const NOT_CARRIED: Record<string, string> = {
   add_tasks: 'a line names no tasks: the thread keeps its own list',
   close: 'a decision line never closes its thread: a thread that is done gets state="done", a line of its own',
   reopen: 'a line names only open threads (reply-card-decision.ts notOpenReason): a closed one is a new thread',
-  user_kind_words: 'a line cites no words of his: a close-only ask on a line is refused without them (close-ask-doors.ts closeAskWordsRefusal reads them only when given)',
+  user_kind_words: 'a line cites no words of his: an ask that rests on them is put with thread_update (cited-words.ts reads them only when given)',
 }
 
 describe('class guard: what the refusal of a return reads, a card line carries', () => {

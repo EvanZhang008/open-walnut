@@ -213,7 +213,7 @@ describe('an answered card a session wrote, the switch on', () => {
     // The same ask in other words on the card reworded: the same ask, not told again.
     clearWholeVerdicts()
     reads(WHOLE, { ask: `ASKS: INPUT: the sign-in code sent to his phone` })
-    expect(await opCardRead({ taskId: TASK, by, before: t, after: { ...t, reply: `${ASKS} Thanks.` }, door: 'thread_update' })).toEqual({ card_whole: true })
+    expect(await opCardRead({ taskId: TASK, by, before: t, after: { ...t, reply: `${ASKS} Thanks.` }, door: 'thread_update' })).toEqual({})
   })
 })
 

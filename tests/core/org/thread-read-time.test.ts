@@ -116,7 +116,7 @@ describe('reading time', () => {
       if (m) fn = m[1]!;
       if (/readAt:\s|\{ readAt \}/.test(line)) writers.push(fn);
     }
-    // markSeen: the settled rule's seen time, judged with readAfter there (thread-settle.ts wroteAfter).
+    // markSeen: the settled rule's seen time, judged with readAfter there (thread-settle.ts settleVerdict).
     expect([...new Set(writers)].sort()).toEqual(['markSeen', 'mergeMovedCopy', 'preserveReaction', 'recordReaction', 'updateThread'].sort());
     expect(src).toMatch(/m\.answer && !heldForHisAct\(m\.answer\) && readAfter\(m\.answer, at\)/);
     expect(src).toMatch(/readAfter\(m\.answer, readAt\)/);

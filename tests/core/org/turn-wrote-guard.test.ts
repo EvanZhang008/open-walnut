@@ -3,7 +3,7 @@
  * (src/core/org/turn-wrote.ts, experiment reply_turn_threads). Enumerated from the source:
  *   - every write route of the Threads routers (the doors the thread ops call);
  *   - every thread op a session calls (src/ops, `name: 'thread_...'`);
- *   - the turn's card lines, at its end (reply-card.ts) and at the check before it (reply-card-stop.ts).
+ *   - the turn's card lines, at its end (reply-card.ts); the check before it (reply-card-stop.ts) writes nothing.
  * A door named "links" runs its store write inside writtenByTurn; a "quiet" one says why it changes
  * nothing he sees. A new door, op or card-line write that is in neither list fails here.
  */
@@ -63,19 +63,14 @@ describe('every way a turn writes a thread is seen by the link', () => {
     }
   })
 
-  it('the turn\'s card lines write inside writtenByTurn, at its end and at the check before it', () => {
+  it('the turn\'s card lines write inside writtenByTurn at its end, and the check before it writes none', () => {
     const end = read('src/core/org/reply-card.ts')
     expect(end).toMatch(/writtenByTurn\(\{ sid: sessionId, at: [^}]+\}, \(\) => writeCards\(/)
     // Every store write the card lines make goes through writeCards, the one call wrapped above.
     expect([...end.matchAll(/await writeCards\(|\(\) => writeCards\(/g)]).toHaveLength(1)
     const stop = read('src/core/org/reply-card-stop.ts')
-    const stopWrites = [...stop.matchAll(/await (applyNeedsCard|applyCloseCard|store\.patchThread|patchThread|applyThreadLines)\(/g)].map((m) => m[1])
-    // The check's decision line links (it puts a decision up); its close is quiet (a closed thread is out of his sight).
-    // Stamped with the check's own time (nowMs), never when the write happens to land.
-    expect(stop).toContain('writtenByTurn({ sid, at: new Date(nowMs).toISOString() }, () => applyNeedsCard(')
-    expect(stopWrites).toEqual(['applyCloseCard'])
+    expect([...stop.matchAll(/\b(applyNeedsCard|applyCloseCard|patchThread|applyThreadLines|writtenByTurn)\(/g)].map((m) => m[1])).toEqual([])
     expect(TURN_WRITE_DOORS['reply card lines']).toMatch(/^links/)
-    expect(TURN_WRITE_DOORS['reply card lines at stop']).toMatch(/^links/)
     // The inbox update a session files as a thread (every other caller: turn-wrote-callers.test.ts).
     expect(read('src/web/routes/human-inbox-v1.ts')).toMatch(/writtenByTurn\(opTurn\(\{ sid: callerSid\(req\) \}, 'human_inbox_send', req\.headers\['x-walnut-op-id'\]\), \(\) => fileLetterAsThreadUpdate\(/)
     expect(TURN_WRITE_DOORS['inbox update filed as a thread']).toMatch(/^links/)
@@ -85,7 +80,6 @@ describe('every way a turn writes a thread is seen by the link', () => {
     // A mark with neither is placed by its time alone, and a turn within seconds of it (or an end heard
     // late) leaves the reply with no line (2026-12-10: card lines read at an end that streamed nothing).
     const TIME_ONLY: Record<string, string> = {
-      'src/core/org/reply-card-stop.ts': 'the check runs while the turn still works, at the moment its last words are written: its own time is that turn\'s',
       'src/core/org/reply-held-decision.ts': 'a held reply\'s decision, stored right after that check with the time it began',
       'src/core/org/card-line-below.ts': 'a line written on a thread another node holds at the writer\'s turn end; the reply row is a row of the writer\'s chat, not of that node\'s, so the end\'s time places it',
     }

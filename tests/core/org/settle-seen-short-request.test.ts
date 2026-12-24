@@ -1,5 +1,5 @@
 /**
- * With threads_settle_seen_own on, a short new request he types on an answered card is no reaction to it: a done
+ * A short new request he types on an answered card is no reaction to it: a done
  * line with a seen claim for it never closes the card over the result he asked for (review r31 r3, Md1: a fallback read
  * any words of 40 characters with no question mark as a plain ok). Test data is invented.
  */
@@ -9,7 +9,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-settle-seen-short-request'))
 
 import { emptyThreads, fileMessage, updateThread } from '../../../src/core/org/threads-model.js'
-import { setSettleSeenOwn, reactedOnItsCard } from '../../../src/core/org/thread-settle.js'
+import { reactedOnItsCard } from '../../../src/core/org/thread-settle.js'
 import { planThreadWrites } from '../../../src/core/sessions/status-thread-line.js'
 
 const TASK = 'orchard-lead', SID = 'sess-x', T0 = Date.parse('2026-12-13T08:00:00.000Z')
@@ -25,22 +25,20 @@ function filed(his: string) {
 
 const RESULT = 'Redone: the north row is 14, not 12 as I said.'
 
-function run(his: string, seen: boolean) {
+function run(his: string) {
   const r = filed(his)
   const f = r.file
-  const line = { id: 'th-0101a0b1', title: 'Plums', state: 'done', progress: RESULT, ...(seen ? { seen: true } : {}) }
+  const line = { id: 'th-0101a0b1', title: 'Plums', state: 'done', progress: RESULT }
   const plan = planThreadWrites(f, [line] as never, [], {}, false, undefined, T0 + 20 * 60_000)
   let closed: unknown = null
   try { closed = updateThread(f, 'th-0101a0b1', plan.writes[0].patch, 'node', at(20), undefined, { line: true }).thread.closed ?? null } catch { closed = null }
   return { reacted: reactedOnItsCard(f.threads.find((x) => x.id === 'th-0101a0b1')!), closed }
 }
 
-describe('a short new request on the card is no reaction to it (threads_settle_seen_own)', () => {
-  afterEach(() => setSettleSeenOwn(false))
-  for (const on of [true, false]) for (const his of REQUESTS) for (const seen of [true, false]) {
-    it(`switch ${on ? 'on' : 'off'}, seen claim ${seen}: ${JSON.stringify(his)} keeps the card open`, () => {
-      setSettleSeenOwn(on)
-      const r = run(his, seen)
+describe('a short new request on the card is no reaction to it', () => {
+  for (const his of REQUESTS) {
+    it(`${JSON.stringify(his)} keeps the card open`, () => {
+      const r = run(his)
       expect(r.reacted).toBe(false)
       expect(r.closed).toBeNull()
     })

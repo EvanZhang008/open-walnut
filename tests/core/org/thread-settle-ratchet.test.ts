@@ -65,14 +65,10 @@ describe('every way a thread closes or reads as known without his reaction', () 
   // threads_reply_is_card (2026-12-03): a card's Follow up is no word in the chat, so the answers he
   // asked from cards wait for his Acknowledge (tests/core/org/thread-settle-composer.test.ts). Every
   // call of the rule hands the switch in, and the rule reads it for the question's row and his later words.
-  it('every call of settleVerdict or settleFile outside the rule hands in the reply-is-card switch', () => {
-    const rule = fs.readFileSync(path.join(ROOT, 'src/core/org/thread-settle.ts'), 'utf8')
-    expect(rule).toMatch(/settleVerdict\(t, file, \{ now: Date\.parse\(at\), replyIsCard: replyIsCardNow\(\) \}\)/)
-    expect(rule).toMatch(/const his = hisChatMessages\(file, opts\.upTo, composerOnly\);/)
-    expect(rule).toMatch(/!typedInChat\(m, composerOnly\)/)
+  it('every call of settleVerdict or settleFile outside the rule is the one settle pass', () => {
     const run = fs.readFileSync(path.join(ROOT, 'src/core/org/thread-settle-run.ts'), 'utf8')
     // Its clock is the pass's own when the recheck pass hands one in (settleActsWaitedOut), else the time of the call.
-    expect(run).toMatch(/const opts = \(\): SettleOpts & \{ except\?: ReadonlySet<string> \} => \(\{ now: (?:now \?\? )?Date\.now\(\), tasks: known\.byId, extras, replyIsCard,/)
+    expect(run).toMatch(/const opts = \(\): SettleOpts & \{ except\?: ReadonlySet<string> \} => \(\{ now: (?:now \?\? )?Date\.now\(\), tasks: known\.byId, extras,/)
     for (const rel of sources('src')) {
       if (rel === 'src/core/org/thread-settle.ts' || rel === 'src/core/org/thread-settle-run.ts') continue
       expect(fs.readFileSync(path.join(ROOT, rel), 'utf8'), rel).not.toMatch(/\bsettle(?:Verdict|File)\(/)

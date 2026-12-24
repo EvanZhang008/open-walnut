@@ -1,4 +1,4 @@
-/** Team code reviews are team decisions; real outward and other approval kinds still need words. */
+/** An ask labelled as one of the kinds that need the user's yes is answered for him only with his words, whatever its own words say (a code review, a local draft). */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
@@ -62,33 +62,19 @@ afterAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true });
 });
 
-describe('answers_ask for the team own code', () => {
+describe('answers_ask for a kind that needs his yes', () => {
   it.each([
     LOG_ASK,
     "Open a change request in the team's own package?",
     'Publish the CR in our own repository?',
     'Commit the logging fix in our own repo?',
-  ])('records a team decision without user words despite an old outward label: %s', async (ask) => {
-    const id = await asking(ask, 'outward');
-    const r = await answer(id);
-    expect(r.status, JSON.stringify(r.body)).toBe(202);
-    expect(r.body).toMatchObject({ delivery: 'recorded' });
-    expect((await getTask(id)).ask_answered).toMatchObject({ by: lead, ask });
-    expect((await getTask(id)).ask_answered?.userWords).toBeUndefined();
-    // A repeated answer is still recorded, not a request to start a stopped task.
-    const again = await answer(id);
-    expect(again.status, JSON.stringify(again.body)).toBe(202);
-    expect(again.body).toMatchObject({ delivery: 'recorded' });
-  });
-
-  it.each(LOCAL_DRAFT_ASKS)('records a local unpublished decision despite an old outward label: %s', async (ask) => {
+    ...LOCAL_DRAFT_ASKS,
+  ])('an ask labelled outward needs his words, whatever it says: %s', async (ask) => {
     const id = await asking(ask, 'outward', 'The eventual publication needs user review.', 'Keep this draft local and unpublished for now.');
     const r = await answer(id);
-    expect(r.status, JSON.stringify(r.body)).toBe(202);
-    expect(r.body).toMatchObject({ delivery: 'recorded' });
-    expect((await getTask(id)).ask_answered).toMatchObject({ by: lead, ask });
-    const again = await answer(id);
-    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(r.status, JSON.stringify(r.body)).toBe(409);
+    expect(JSON.stringify(r.body)).toContain('user_words');
+    expect((await getTask(id)).ask_answered).toBeUndefined();
   });
 
   it.each(PROTECTED_DRAFT_ASKS.filter(Boolean))('keeps a draft mention from approving an outward step: %s', async (ask) => {
@@ -100,8 +86,9 @@ describe('answers_ask for the team own code', () => {
   });
 
   it('protects a later publish when the same draft task asks again', async () => {
-    const id = await asking('Draft a CR locally for review?', 'outward');
-    expect((await answer(id)).status).toBe(202);
+    const id = await asking('Draft a CR locally for review?', 'user_own');
+    await userWrote(id, 'yes draft that change request locally');
+    expect((await answer(id, 'yes draft that change request locally')).status).toBe(202);
     const ask = 'Publish the CR now?';
     await updateTaskRaw(id, {
       status_report: { state: 'needs', ask, ask_own: { kind: 'outward', why: 'It publishes outside the team.' }, at: new Date().toISOString() },
@@ -117,10 +104,9 @@ describe('answers_ask for the team own code', () => {
   it('lets a changed draft report reach the user when details or options add a send', async () => {
     const ask = 'Draft an email to the customer?';
     const id = await asking(ask, 'outward');
-    expect((await answer(id)).status).toBe(202);
     for (const shape of [
       { ask_more: 'Then send it to the customer.' },
-      // Background that adds no send of its own (ask-clarity.ts bareCardRefusal refuses a card with none): the options add it.
+      // Background that adds no send of its own: the options add it.
       { ask_more: 'The customer asked for the refund terms in writing.', ask_kind: 'single', ask_options: [{ id: 'draft', label: 'Keep the draft local' }, { id: 'send', label: 'Send the email' }] },
     ]) {
       const res = await fetch(`${base}/api/v1/tasks/${id}/report`, {

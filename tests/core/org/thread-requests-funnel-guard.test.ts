@@ -34,7 +34,7 @@ describe('the requests layer sits in the one threads write', () => {
   it('the funnel writes the JSON file once and runs the layer on what the write left', () => {
     const store = read('src/core/org/threads-store.ts')
     expect(store.match(/\bupdateJsonFile</g)?.length).toBe(1)
-    const fn = store.slice(store.indexOf('async function mutateThreads<R>('), store.indexOf('export async function rememberRefusedJoin('))
+    const fn = store.slice(store.indexOf('async function mutateThreads<R>('), store.indexOf('export async function writeThreadsFor'))
     expect(fn).toMatch(/withRequests\(read, made,/)
     expect(fn).toMatch(/dbMutateThreads\(taskId, step,/)
     expect(fn).toMatch(/updateJsonFile<unknown>\(file, null, \(raw\) => step\(/)

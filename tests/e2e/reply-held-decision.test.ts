@@ -48,10 +48,10 @@ async function matter(question: string, title: string): Promise<string> {
   return id
 }
 /** He asks on `id`; the reply asks him the decision, and `more` rides under it. */
-async function decides(id: string, more = '') {
+async function decides(id: string, more = '', own = '') {
   await say('When do we plant them?', id)
   const rows = await cliTakesAndAnswers()
-  const reply = `${WORDS}\n\n${line(id)}${more}`
+  const reply = `${WORDS}\n\n${line(id, ASK, own)}${more}`
   await streamMessage(reply)
   return { rows, reply, stop: await stopHook(reply) }
 }
@@ -91,6 +91,17 @@ describe('a held reply\'s decision', () => {
     await ends(rows, closing)
     expect(await asking()).toEqual([[id, ASK]])
     expect((await thread(id)).ask).toBe(ASK)
+  }, 90_000)
+
+  it('with a summary of its own on the line, it is on its thread while the turn goes on too', async () => {
+    const id = await matter('Are the muscari bulbs here?', 'The muscari order')
+    const { rows, stop } = await decides(id, `\n${BROKEN(id)}`, ` summary="${WORDS}"`)
+    expect(stop.decision, stop.reason).toBe('block')
+    await stored(id)
+    expect((await thread(id)).options?.map((o) => o.label)).toEqual(['1 November', '15 November'])
+    await streamMessage('Nothing else is open.')
+    await ends(rows, 'Nothing else is open.')
+    expect((await asking()).filter(([t]) => t === id)).toEqual([[id, ASK]])
   }, 90_000)
 
   const DRY = 'Which dry day do we plant the bulbs?'

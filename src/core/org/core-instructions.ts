@@ -55,7 +55,7 @@ export function orgHandOn(role: HandOnRole): string {
  * the readback says it (source-check.ts LEAD_AFTER_COMPACTION). It no longer comes back every few messages: 2026-12-22,
  * the user: "every turn reminds you, I think that is a waste". Short: it rides a message.
  */
-// The rule on what is told as fact is the charter's (core/source-rule.ts), said once.
+// The rule on what is told as fact is the charter's (core/tell-and-ask-rule.ts), said once.
 // 2026-11-21: and how a hand-over passes the user's words on (delegate-words.ts).
 export const ORG_HAND_ON_HINT = `you lead. To know or check something, ${LEAD_ORDER_SHORT}. `
   + DELEGATE_WORDS_HAND_ON;

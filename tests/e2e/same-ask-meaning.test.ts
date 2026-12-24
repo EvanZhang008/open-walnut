@@ -84,8 +84,7 @@ const stateOf = async (tid: string) => (await readThreads(leadId)).threads.find(
 const drop = async (tid: string) => expect((await call('PATCH', `/api/v1/tasks/${leadId}/threads/${tid}`, { close: 'dropped' })).status).toBe(200)
 const SEPARATE = { separate_reason: 'Each card here is its own decision for him' }
 /**
- * A card's summary with what he needs to decide under its question (ask-card-context.ts refuses a
- * card that only says its question again): the summary each case had, then its background. The
+ * A card's summary with what he needs to decide under its question: the summary each case had, then its background. The
  * background never names the words a stub model matches on, so what it judges stays the same.
  */
 const why = (summary: string, background: string) => `${summary} ${background}`
@@ -121,7 +120,7 @@ describe('the incident: the task asks first, its lead moves a card about the fea
     await setSwitch(false)
     sameAs('developer store account')
     const tid = await answeredCard('Share feature beta', 'The share feature is ready for the beta channel')
-    const moved = await call('PATCH', `/api/v1/tasks/${leadId}/threads/${tid}`, { state: 'needs', ask: SIGN_IN_OTHER_WORDS, reply: PORTAL_REPLY, ...KIND }, leadSid)
+    const moved = await call('PATCH', `/api/v1/tasks/${leadId}/threads/${tid}`, { state: 'needs', ask: SIGN_IN_OTHER_WORDS, reply: PORTAL_REPLY, ...KIND, options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }, leadSid)
     expect(moved.status, await moved.clone().text()).toBe(200)
     // Off: no model call.
     expect(judged).toEqual([])
@@ -133,7 +132,7 @@ describe('the incident: the task asks first, its lead moves a card about the fea
   it('the model says SAME: 409 same_ask naming the task\'s ask, and nothing is written', async () => {
     sameAs('developer store account')
     card = await answeredCard('Share feature beta rollout', 'The share feature is ready for the beta channel')
-    const moved = await call('PATCH', `/api/v1/tasks/${leadId}/threads/${card}`, { state: 'needs', ask: SIGN_IN_OTHER_WORDS, reply: PORTAL_REPLY, ...KIND }, leadSid)
+    const moved = await call('PATCH', `/api/v1/tasks/${leadId}/threads/${card}`, { state: 'needs', ask: SIGN_IN_OTHER_WORDS, reply: PORTAL_REPLY, ...KIND, options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }, leadSid)
     expect(moved.status).toBe(409)
     const why = JSON.stringify(await moved.json())
     expect(why).toContain('same_ask')
@@ -149,23 +148,23 @@ describe('the incident: the task asks first, its lead moves a card about the fea
 
   it('a retry of the same write is refused again with no second model call', async () => {
     sameAs('developer store account')
-    const first = await call('PATCH', `/api/v1/tasks/${leadId}/threads/${card}`, { state: 'needs', ask: SIGN_IN_OTHER_WORDS, reply: PORTAL_REPLY, ...KIND }, leadSid)
+    const first = await call('PATCH', `/api/v1/tasks/${leadId}/threads/${card}`, { state: 'needs', ask: SIGN_IN_OTHER_WORDS, reply: PORTAL_REPLY, ...KIND, options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }, leadSid)
     expect(first.status).toBe(409)
-    const again = await call('PATCH', `/api/v1/tasks/${leadId}/threads/${card}`, { state: 'needs', ask: SIGN_IN_OTHER_WORDS, reply: PORTAL_REPLY, ...KIND }, leadSid)
+    const again = await call('PATCH', `/api/v1/tasks/${leadId}/threads/${card}`, { state: 'needs', ask: SIGN_IN_OTHER_WORDS, reply: PORTAL_REPLY, ...KIND, options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }, leadSid)
     expect(again.status).toBe(409)
     expect(judged).toHaveLength(1)
   })
 
   it('ask_owner leaves the decision to the task: the write goes through', async () => {
     sameAs('developer store account')
-    const owned = await call('PATCH', `/api/v1/tasks/${leadId}/threads/${card}`, { state: 'needs', ask: SIGN_IN_OTHER_WORDS, reply: PORTAL_REPLY, ask_owner: releaser.id, ...KIND }, leadSid)
+    const owned = await call('PATCH', `/api/v1/tasks/${leadId}/threads/${card}`, { state: 'needs', ask: SIGN_IN_OTHER_WORDS, reply: PORTAL_REPLY, ask_owner: releaser.id, ...KIND, options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }, leadSid)
     expect(owned.status, await owned.clone().text()).toBe(200)
     expect((await readThreads(leadId)).threads.find((t) => t.id === card)?.askOwner?.task).toBe(releaser.id)
   })
 
   it('a card opened in needs is checked the same way; same_ask_reason skips the model', async () => {
     sameAs('developer store account')
-    const open = { title: 'Beta channel for sharing', text: 'Log in to the app store portal so the sharing beta can ship?', from: 'task', ...KIND, ...SEPARATE }
+    const open = { title: 'Beta channel for sharing', text: 'Log in to the app store portal so the sharing beta can ship?', from: 'task', ...KIND, ...SEPARATE, options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }
     const refused = await call('POST', `/api/v1/tasks/${leadId}/threads/open`, open, leadSid)
     expect(refused.status).toBe(409)
     expect(JSON.stringify(await refused.json())).toContain(releaser.id)
@@ -189,7 +188,7 @@ describe('the incident: the task asks first, its lead moves a card about the fea
   it('no model (none set up, background AI off in a test process): today\'s behaviour, it goes through', async () => {
     setMeaningJudgeOverride(null)
     const tid = await answeredCard('Share feature store login', 'The share feature is ready for the beta channel')
-    const moved = await call('PATCH', `/api/v1/tasks/${leadId}/threads/${tid}`, { state: 'needs', ask: SIGN_IN_OTHER_WORDS, reply: why('The beta waits on the store portal.', PORTAL_WHY), ...KIND, ...SEPARATE }, leadSid)
+    const moved = await call('PATCH', `/api/v1/tasks/${leadId}/threads/${tid}`, { state: 'needs', ask: SIGN_IN_OTHER_WORDS, reply: why('The beta waits on the store portal.', PORTAL_WHY), ...KIND, ...SEPARATE, options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }, leadSid)
     expect(moved.status, await moved.clone().text()).toBe(200)
     await drop(tid)
   })
@@ -257,7 +256,7 @@ describe('an ask the write replaces (supersedes) is never judged against it', ()
     expect(moved.status, await moved.clone().text()).toBe(200)
   })
 
-  const open = (more: Record<string, unknown> = {}) => call('POST', `/api/v1/tasks/${pump.id}/threads/open`, { title: 'New pump for the watering lines', text: 'Please approve buying a new pump for the watering lines this winter.', from: 'task', user_kind: 'spending', user_kind_why: 'It buys a pump', ...more }, pump.sid)
+  const open = (more: Record<string, unknown> = {}) => call('POST', `/api/v1/tasks/${pump.id}/threads/open`, { title: 'New pump for the watering lines', text: 'Please approve buying a new pump for the watering lines this winter.', from: 'task', user_kind: 'spending', user_kind_why: 'It buys a pump', ...more, options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }, pump.sid)
 
   it('without supersedes the model says SAME and the card is refused', async () => {
     sameAs('old irrigation pump')

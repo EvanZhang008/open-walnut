@@ -445,9 +445,6 @@ describe('every surface shows the same state after every step', () => {
     expect((await put({ state: 'needs', ask: 'Ship the sync fix today?', ask_kind: 'yes_no' })).status).toBe(409)
     expect((await stored())?.askForm).toEqual(form)
     const why = { ask_more: 'The sync bug loses edits; the fix passed its tests on the staging server.', user_kind: 'outward', user_kind_why: 'It deploys a fix to the live server' }
-    // Bare [Yes] [No] keys say nothing of what a click does: refused, nothing changed (ask-clarity.ts bareCardRefusal).
-    expect((await put({ state: 'needs', ask: 'Ship the sync fix today?', ask_kind: 'yes_no', ...why })).status).toBe(409)
-    expect((await stored())?.askForm).toEqual(form)
     expect((await put({ state: 'needs', ask: 'Ship the sync fix today?', ask_kind: 'single', ask_options: ['Ship the sync fix today', 'Wait until tomorrow'], ...why })).status).toBe(200)
     expect(await stored()).toMatchObject({ askForm: { summary: 'Ship the sync fix today?', kind: 'single' }, line: { by: `task:${lead.id}` } })
     // The answer goes in as one message and its turn runs; the next report has no ask.

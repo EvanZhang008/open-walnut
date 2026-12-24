@@ -75,6 +75,7 @@ const READ_HELPERS = ['src/core/fast-model-call.ts', 'src/core/org/thread-audit-
 /** Files whose reads a write or an answer waits on: each carries a cap, so its caller's deadline cuts it. */
 const WAITED_ON = [
   'src/core/org/card-whole.ts', // the whole-card read, before a card that asks him is written
+  'src/core/org/card-kind-read.ts', // whether the step a card asks for sends his own words, beside the whole-card read and on its cap
   'src/core/org/card-full-confirm.ts', // the confirm of a gap the whole-card read named, in what is left of that read's cap
   'src/core/org/card-ask.ts', // the ask read beside an answered card's read (threads_ask_is_needs), on its own cap (ASK_CAP_MS), outside the write's deadline
   'src/core/org/done-has-result.ts', // the Done check's read (it opts out: outlivesCaller)

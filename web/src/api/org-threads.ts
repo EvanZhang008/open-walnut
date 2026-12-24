@@ -47,7 +47,7 @@ export interface OrgThreadMessage {
   inBox?: true;
   /** His choice on the decision (threads_choice_reads_box): it read the decision's box alone (src/core/org/choice-reads.ts). */
   chose?: true;
-  /** His act on an answered card (threads_settle_seen_own: a thanks or a receipt), read only by actMarked (src/core/org/thread-answer-facts.ts). */
+  /** His act on an answered card (a thanks or a receipt), read only by actMarked (src/core/org/thread-answer-facts.ts). */
   act?: true;
   /** The send's own id it was filed under (src/core/org/threads-model.ts ThreadMessage.key): a card's Branch out finds its words by it. */
   key?: string;

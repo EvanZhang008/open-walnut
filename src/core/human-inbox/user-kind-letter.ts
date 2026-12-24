@@ -10,7 +10,7 @@
  * `user_own` already covers what the user asked to decide. Without a kind and a reason the letter is
  * refused (409 `user_kind`); with them they lead the body, so the user reads why it is theirs.
  */
-import { choiceLabels, choiceShapes } from '../org/ask-clarity.js';
+import { choiceShapes } from '../org/ask-card.js';
 import { log } from '../../logging/index.js';
 import { userKindLead, userKindVerdict } from '../org/user-kind.js';
 import { LetterError } from './store.js';
@@ -87,22 +87,19 @@ export async function admitUserKindLetter(input: LetterInput, sender: LetterSend
   if (await isTriageSender(sender, {})) return none;
   // The ask's own words (its subject and preview), never the body, where a sender names its source.
   const subject = [input.subject, input.text].filter((v): v is string => typeof v === 'string').join('\n');
-  const detail = [input.markdown, input.html].filter((v): v is string => typeof v === 'string').join('\n');
-  const verdict = userKindVerdict({ ...input, subject, detail, labels: choiceLabels(input.actions), choices: choiceShapes(input.actions) });
-  // A close-only ask on his cited words stands on words of his in the record (org/close-only-ask.ts).
-  const closeWords = verdict.ok ? await (await import('../org/close-ask-doors.js')).closeAskWordsRefusal(sender.taskId!, sender.taskId!, { kind: input.user_kind ?? input.userKind, words: input.user_kind_words, question: subject }) : null;
-  if (closeWords) throw new LetterError(closeWords, 'user_kind', 409);
+  const verdict = userKindVerdict({ ...input, subject });
+  // Words it cites as his are in his record (org/cited-words.ts).
+  const notHis = verdict.ok ? await (await import('../org/cited-words.js')).citedWordsNotHis(sender.taskId!, sender.taskId!, { kind: input.user_kind ?? input.userKind, words: input.user_kind_words }) : null;
+  if (notHis) throw new LetterError(notHis, 'user_kind', 409);
   if (!verdict.ok) {
     log.notif.info('human-inbox: decision letter refused, no user kind named', { senderTaskId: sender.taskId });
     throw new LetterError(verdict.message, 'user_kind', 409);
   }
   const { walnutLetterLanguage } = await import('./walnut-letters/languages.js');
   const led = withKindLead(rest, userKindLead(verdict, await walnutLetterLanguage()));
-  // What the letter refers to is on it (org/card-whole.ts): its subject, body and buttons are all he
-  // reads, read as the store will keep them (the later read rebuilds the same face from the record).
-  const { cardNotWholeRefusal } = await import('../org/card-whole.js');
-  // With the kind it names, for the kind read (org/card-kind-read.ts).
-  const read = await cardNotWholeRefusal(letterFace(storedParts(led)), 'letter', sender.taskId!, sender.taskId!, { claim: { kind: verdict.kind, why: verdict.why } });
+  // The card's reads (org/card-whole.ts readCardAtDoor): its subject, body and buttons are all he reads, as the store will keep them (the later read rebuilds the same face from the record).
+  const { readCardAtDoor } = await import('../org/card-whole.js');
+  const read = await readCardAtDoor(letterFace(storedParts(led)), 'letter', sender.taskId!, sender.taskId!, { claim: { kind: verdict.kind } });
   if (read.refusal) throw new LetterError(read.refusal, 'not_on_card', 409);
   log.notif.info('human-inbox: decision letter from a node', { senderTaskId: sender.taskId, kind: verdict.kind, why: verdict.why });
   // The letter's words never change once sent: its read is for the letter (org/card-owed.ts LETTER_SIG).

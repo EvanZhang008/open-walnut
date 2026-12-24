@@ -16,6 +16,7 @@ import { setRequestResponse } from '../../../src/core/org/request-response-switc
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { withNodeCloses } from '../../../src/core/org/thread-node-close.js'
 import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
+import { LINE_TOLD_TEXTS } from '../../../src/core/org/reply-card-told.js'
 import { NEEDS_OPTIONS_MESSAGE } from '../../../src/core/org/thread-options.js'
 import { readCardTags } from '../../../src/lib/card-tag.js'
 import { userKindVerdict } from '../../../src/core/org/user-kind.js'
@@ -37,9 +38,10 @@ const bytes = (s: string) => Buffer.byteLength(s, 'utf8')
  * lead 1,656 and 1,639. Review the same day put back what nothing else enforces in time (a decision's kind, why
  * and 1 to 5 options, 63 bytes; a thread id only Walnut gave, 59) and, while the card read is off, the
  * sentences it catches (141): task 1,988, Main and a lead 1,919 and 1,902 (1,847, 1,778 and 1,761 with the
- * card read on), plus about 60.
+ * card read on), plus about 20. 2026-12-24: the sentences the ops and the card read say were cut: task 1,933, Main
+ * and a lead 1,838 and 1,821.
  */
-const CAPS = { task: { tag: 1_988 + 60 }, org: { tagOn: 1_919 + 60, tagOff: 1_902 + 60 } } as const
+const CAPS = { task: { tag: 1_933 + 20 }, org: { tagOn: 1_838 + 20, tagOff: 1_821 + 20 } } as const
 
 afterEach(() => { setOneMatter(false); setReplyIsCard(false); setReplyTag(false); setThreadsKept(false); setReplySaid(false); setThreadsRequests(false); setCardFull(false) })
 
@@ -97,12 +99,11 @@ describe('the one-matter card-line block stays short', () => {
   })
 
   /**
-   * The card read (threads_card_full, card-full.ts) catches a card that points at what it does not write out,
-   * names a thing without saying what it is, or is written past him: while it is on, the card rules leave
-   * those sentences to it; off, they are said as before.
+   * The card read (threads_card_full, card-full.ts) catches a card written past him: while it is on, the card
+   * rules leave that sentence to it; off, it is said as before.
    */
   it('the card-read sentences leave only while the card read is on', () => {
-    const said = ['what each thing named is', 'Write to him as "you"', 'point at nothing']
+    const said = ['Write to him as "you"']
     for (const text of [THREADS_RULE_VARIANTS.task.one.tag, THREADS_RULE_VARIANTS.org.one.tagOn, THREADS_RULE_VARIANTS_REPLY.task.one.tag, THREADS_RULE_VARIANTS_STREAM.task.one.tag]) {
       for (const words of said) expect(text, words).toContain(words)
       const on = withCardRead(text, true)
@@ -123,8 +124,8 @@ describe('the one-matter card-line block stays short', () => {
     setCardFull(true)
     for (const k of keeperPrompts().filter((x) => x.keeps)) {
       const was = off.find((x) => x.name === k.name)!.text
-      expect(was, k.name).toContain('point at nothing')
-      expect(k.text, k.name).not.toContain('point at nothing')
+      expect(was, k.name).toContain('Write to him as "you"')
+      expect(k.text, k.name).not.toContain('Write to him as "you"')
     }
   })
 
@@ -161,7 +162,7 @@ describe('with the reply as the card, the block says so in no more bytes', () =>
   // 2026-12-22: the lead's last line says a thread handed on stays put (ONE_TAG_ORG_LAST), 27 bytes shorter.
   // 2026-12-23: what a new question does to the one before, and when not to ask again, 57 and 61 bytes.
   // 2026-12-24: a thread's status in his page's words, 4 bytes more: the other words of the card rules paid for it.
-  const TODAY = { task: { tag: 2_045 }, org: { tagOn: 1_950, tagOff: 1_933 } } as const
+  const TODAY = { task: { tag: 1_933 }, org: { tagOn: 1_838, tagOff: 1_821 } } as const
   // The reply form alone says where words go and why (SAY_ONCE): the rest of a session's Threads rules paid for it
   // (docs/reference/threads.md, "Said once": 2,393 to 2,382 bytes with every switch on).
   const SAY_ONCE_MORE = 165
@@ -190,7 +191,7 @@ describe('with the reply as the card, the block says so in no more bytes', () =>
       // 2026-12-24: one matter, one card: the other card's void ask is taken back without words, handed work is its task's.
       expect(text).toContain('on one card: thread_update adds no words, only ends asks his words void elsewhere; a handed task writes it.')
       // Said one way (review round 1, S5): each thread's words, then its line; every line carries latest.
-      expect(text).toContain('Each thread\'s words, then its line (one thread: the reply, then its line); every line carries latest')
+      expect(text).toContain('Each thread\'s words, then its line; every line carries latest')
       expect(text).not.toContain('each under its own part')
       expect(text).toContain('<walnut-card thread="th-..." state="answered" latest="..."/>')
       expect(text).not.toContain('summary=')
@@ -229,7 +230,7 @@ describe('with the reply as the card, the block says so in no more bytes', () =>
 describe('with the agent\'s word on its reply, the block grows by its states and its one sentence only', () => {
   const SAID_MAX = 221
   const said = () => bytes(SAID_RULE) + bytes(SAID_STATES.to) - bytes(SAID_STATES.from)
-  const TODAY = { task: { tag: 2_191 }, org: { tagOn: 2_096, tagOff: 2_079 } } as const
+  const TODAY = { task: { tag: 2_106 }, org: { tagOn: 2_011, tagOff: 1_994 } } as const
   const variants = (): Array<[string, string]> => [
     ...(['task', 'org'] as const).flatMap((who) => Object.keys(TODAY[who]).flatMap((kind) => [
       [`${who}.${kind}`, (THREADS_RULE_VARIANTS_REPLY[who].one as Record<string, string>)[kind]],
@@ -335,13 +336,13 @@ describe('what left the block is taught by the refusal that fires', () => {
   it('a decision\'s kind, why and options, and a merge\'s words, are named as the line\'s attributes', () => {
     const kind = userKindVerdict({ user_kind: 'choice' })
     expect(kind.ok).toBe(false)
-    expect(CARD_STOP_LINES.needs('th-aaaaaaaaaaaa', kind.ok ? '' : kind.message)).toContain('kind="..." and user_kind_why is why="..."')
-    expect(CARD_STOP_LINES.needs('th-aaaaaaaaaaaa', NEEDS_OPTIONS_MESSAGE)).toContain('options="first; second", 1 to 5, the one you recommend first')
-    expect(CARD_STOP_LINES.merge('th-aaaaaaaaaaaa', 'merging into it takes user_words')).toContain('words="..."')
+    expect(LINE_TOLD_TEXTS.needs('th-aaaaaaaaaaaa', kind.ok ? '' : kind.message)).toContain('kind="..." and user_kind_why is why="..."')
+    expect(LINE_TOLD_TEXTS.needs('th-aaaaaaaaaaaa', NEEDS_OPTIONS_MESSAGE)).toContain('options="first; second", 1 to 5, the one you recommend first')
+    expect(LINE_TOLD_TEXTS.merge('th-aaaaaaaaaaaa', 'merging into it takes user_words')).toContain('words="..."')
   })
 
   it('a line with no id Walnut gave is dropped, saying where ids come from', () => {
-    expect(CARD_STOP_LINES.unnamed('none')).toMatch(/whose id you were given, in the note on his message/)
+    expect(LINE_TOLD_TEXTS.unnamed('none')).toMatch(/whose id you were given, in the note on his message/)
   })
 })
 

@@ -63,8 +63,7 @@ async function call(method: string, url: string, body: unknown, callerSid?: stri
 const idOf = async (res: Response) => { const b = (await res.json()) as { id?: string; letter?: { id: string } }; return b.letter?.id ?? b.id! }
 const kind = { user_kind: 'cloud_delete', user_kind_why: 'It deletes a production DNS record' }
 /**
- * What a status ask says under its question (ask-card-context.ts refuses one that says nothing
- * there). Plain words with no ticket id and none of the letter's subject, so only the ticket ties
+ * What a status ask says under its question. Plain words with no ticket id and none of the letter's subject, so only the ticket ties
  * the asks, as before.
  */
 const more = (text: string) => ({ ask_more: text })

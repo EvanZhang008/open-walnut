@@ -58,7 +58,6 @@ const PLAIN_READS: Record<string, number> = {
   'core/org/morning-report.ts': 1,
   'core/org/one-record-look-run.ts': 1,
   'core/org/reflection/state.ts': 2,
-  'core/org/thread-checks.ts': 1,
   'core/org/thread-numbers.ts': 1,
   'core/plugin-sources.ts': 1,
   'core/plugins/boot-sentinel.ts': 1,

@@ -122,32 +122,6 @@ export function linesViaApart<C extends Line>(file: Pick<ThreadsFile, 'threads'>
   return cards.map((c) => { const to = apartOutOf(file, c, turn); return to ? { ...c, thread: to } : c; });
 }
 
-/** A line that would split its card now, as the Stop check tries it: the file with the split made (never written) and the line naming the new card (`card`). */
-export interface ApartTrial<C> { file: ThreadsFile; card: C }
-
-/**
- * The Stop check's lines: each a record names on its card, and the ones that would split their card
- * now (held for the turn's end, unwritten), each with its trial: the split made on a copy, so the
- * check tries its under= and place where the turn's end writes them (review r23-B3 M-b). A split the
- * threads refuse has no trial: tried on its card, as the turn's end then leaves it there.
- */
-export async function apartAtStop<C extends Line>(file: ThreadsFile, cards: readonly C[], sid: string, turn: ReplyTurn, by: ThreadWriter, at: string): Promise<{ now: C[]; due: ReadonlyMap<C, ApartTrial<C> | null> }> {
-  if (!cards.some((c) => apartOf(c)) || !(await apartOwnCardFlag.on())) return { now: [...cards], due: new Map() };
-  const now = linesViaApart(file, cards, turn);
-  const due = new Map<C, ApartTrial<C> | null>();
-  for (const c of now) {
-    if (!apartDue(file, c, sid, turn)) continue;
-    try {
-      const r = splitApartFile(file, c.thread, { title: c.title, apart: c.apart!, sid }, turn, by, at);
-      due.set(c, r.out ? { file: r.file, card: { ...c, thread: r.out } } : null);
-    } catch (err) {
-      if (!(err instanceof ThreadError)) throw err;
-      due.set(c, null);
-    }
-  }
-  return { now, due };
-}
-
 const unjoined = (m: ThreadMessage): ThreadMessage => withoutJoin(m);
 
 /**
@@ -193,22 +167,20 @@ export function oneLinePerSlot<C extends Line>(before: readonly C[], now: readon
  * locked write each), then every line a record names speaks for its card, in the end's lines (one per
  * slot: a held line its record named at the Stop check and the reply's own line for it now name one
  * card, the reply's, the later, kept), each message's and the reads. Never for a line an older end
- * may not write (`newer`, turn-end-late.ts) nor one whose decision or close the Stop check wrote or
- * still writes (`mine`, `stillWriting`). Answers the turn's lines and the file after, or null when
+ * may not write (`newer`, turn-end-late.ts). Answers the turn's lines and the file after, or null when
  * no line moves. Never throws: a refused split leaves the line on its card, as before. A line the
  * one-per-slot rule drops is told (`refuse`), as cardsNowRead's drops are (review r23-B3 L-e).
  */
-export async function apartFirst<R extends { cards: CardTag[] }>(taskId: string, sid: string, x: { cards: CardTag[]; blocks: CardTag[][]; reads: R[] }, turn: ReplyTurn, held: { mine: { asked: ReadonlySet<string>; refused: ReadonlyMap<string, unknown> }; stillWriting: ReadonlySet<string>; newer?: ReadonlySet<string> }, refuse: (...rs: LineRefusal[]) => void): Promise<{ cards: CardTag[]; blocks: CardTag[][]; reads: R[]; file: ThreadsFile } | null> {
+export async function apartFirst<R extends { cards: CardTag[] }>(taskId: string, sid: string, x: { cards: CardTag[]; blocks: CardTag[][]; reads: R[] }, turn: ReplyTurn, newer: ReadonlySet<string> | undefined, refuse: (...rs: LineRefusal[]) => void): Promise<{ cards: CardTag[]; blocks: CardTag[][]; reads: R[]; file: ThreadsFile } | null> {
   if (!x.cards.some((c) => apartOf(c)) || !(await apartOwnCardFlag.on())) return null;
-  const { closeKey, lineSlot, needsKey } = await import('./reply-card-decision.js');
-  const stopWrote = (c: CardTag): boolean => [needsKey(c), closeKey(c)].some((k) => held.mine.asked.has(k) || held.mine.refused.has(k) || held.stillWriting.has(k));
+  const { lineSlot } = await import('./reply-card-decision.js');
   const store = await import('./threads-store.js');
   let file = await store.readThreads(taskId);
   const by = `task:${taskId}` as const;
   for (const c of x.cards) {
     if (!apartOf(c)) continue;
     // Each line kept apart that splits nothing says why (QA r27: the log showed nothing of apart).
-    const not = held.newer?.has(c.thread) ? 'newer_end' : stopWrote(c) ? 'stop_wrote' : apartWhyNot(file, c, sid, turn);
+    const not = newer?.has(c.thread) ? 'newer_end' : apartWhyNot(file, c, sid, turn);
     if (not) {
       log.task.info(APART_STAYS_LOG, { taskId, sessionId: sid, threadId: c.thread, why: not });
       continue;

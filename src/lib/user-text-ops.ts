@@ -36,7 +36,7 @@ const KIND_WHY = 'why the ask is one of his kinds: Walnut checks it and never sh
 const REPORT = ['report.ask', 'report.ask_more', 'report.next', 'report.waiting_on', 'report.ask_new', 'report.ask_options.label', 'report.ask_options.detail']
 const REPORT_OTHERS = {
   'report.user_kind_words': HIS_WORDS, 'report.user_words': HIS_WORDS, 'report.user_kind_why': KIND_WHY,
-  'report.design_review': 'the path of a design review and its scores', 'report.same_as': 'the id of an earlier ask',
+  'report.same_as': 'the id of an earlier ask',
 } as const
 
 export const USER_TEXT_OPS: Record<string, UserTextSpec> = {
@@ -57,13 +57,13 @@ export const USER_TEXT_OPS: Record<string, UserTextSpec> = {
     // artifacts.title (threads_requests): the few words his card shows for a link, file or CR it produced.
     fields: ['reply', 'title', 'ask', 'since_you_wrote', 'tldr', 'description', 'options.label', 'options.detail', 'artifacts.title'],
     what: 'Your thread (thread_update)',
-    others: { user_words: HIS_WORDS, user_kind_words: HIS_WORDS, user_kind_why: KIND_WHY, design_review: 'the path of a design review and its scores', same_ask_reason: FOR_WALNUT, separate_reason: FOR_WALNUT, place_why: FOR_WALNUT },
+    others: { user_words: HIS_WORDS, user_kind_words: HIS_WORDS, user_kind_why: KIND_WHY, same_ask_reason: FOR_WALNUT, separate_reason: FOR_WALNUT, place_why: FOR_WALNUT },
     links: 'Write the summary again with the links (thread_update with reply).',
   },
   thread_create: {
     fields: ['text', 'title', 'reply', 'tldr', 'description', 'options.label', 'options.detail'],
     what: 'Your new thread (thread_create)',
-    others: { user_kind_words: HIS_WORDS, user_kind_why: KIND_WHY, design_review: 'the path of a design review and its scores', same_ask_reason: FOR_WALNUT, separate_reason: FOR_WALNUT },
+    others: { user_kind_words: HIS_WORDS, user_kind_why: KIND_WHY, same_ask_reason: FOR_WALNUT, separate_reason: FOR_WALNUT },
     links: 'Put the links in the thread\'s summary (thread_update with reply).',
   },
   // A node's combined words become the reply he reads on the card (ops/thread-compact.ts).
@@ -77,7 +77,7 @@ export const USER_TEXT_OPS: Record<string, UserTextSpec> = {
       'items.subject': 'a mail item: the words of the mail it carries', 'items.summary': 'a mail item: the words of the mail it carries',
       'items.actions.label': 'a mail item\'s action', 'items.actions.question': 'a mail item\'s action',
       'items.source.message': 'a mail item: the id of the mail it carries',
-      user_kind_words: HIS_WORDS, user_kind_why: KIND_WHY, design_review: 'the path of a design review and its scores',
+      user_kind_words: HIS_WORDS, user_kind_why: KIND_WHY,
       snooze_reason: FOR_WALNUT, resend_reason: FOR_WALNUT, same_ask_reason: FOR_WALNUT,
     },
     links: 'Do not send the letter again: reply to it with the links (human_inbox_reply with its letter id).',

@@ -301,7 +301,7 @@ describe('Org Threads', () => {
   it('a thread the lead opens itself takes his reply through its Follow up; closed ones leave the open list', async () => {
     const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads/open`, {
       method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': LEAD_SID },
-      body: JSON.stringify({ title: 'Mail: the meetup asks about the talk', text: 'Confirm the slot by Friday?', from: 'mail', ref: 'Talk slot', user_kind: 'user_own', user_kind_why: 'It is his mail and his calendar' }),
+      body: JSON.stringify({ title: 'Mail: the meetup asks about the talk', text: 'Confirm the slot by Friday?', from: 'mail', ref: 'Talk slot', user_kind: 'user_own', user_kind_why: 'It is his mail and his calendar', options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }),
     })
     expect(res.status).toBe(201)
     const opened = ((await res.json()) as { thread: OrgThread }).thread
@@ -407,7 +407,7 @@ describe('a question for the user names which of their kinds it is', () => {
     const move = (extra: Record<string, unknown> = {}, sid: string | null = LEAD_SID) => post(`/tasks/${leadId}/threads/${id}`, sid ?? undefined, { state: 'needs', ...extra }, 'PATCH')
     expect((await move()).status).toBe(409)
     // The mail thread above still waits on him: this is another decision (thread-supersede.ts).
-    expect((await move({ reply: 'A test overwrote the build; reinstalling it needs the paid plan for the team.', user_kind: 'spending', user_kind_why: 'It buys a paid plan for the team', separate_reason: 'The paid plan is not the mail reply' })).status).toBe(200)
+    expect((await move({ reply: 'A test overwrote the build; reinstalling it needs the paid plan for the team.', user_kind: 'spending', user_kind_why: 'It buys a paid plan for the team', separate_reason: 'The paid plan is not the mail reply', options: [{ label: 'Go ahead' }, { label: 'Hold it' }] })).status).toBe(200)
     expect((await move({ reply: 'Still waiting on the plan choice' })).status).toBe(200)
     const after = (await threads()).find((t) => t.id === id)!
     expect(after.state).toBe('needs')

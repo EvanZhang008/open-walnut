@@ -226,9 +226,9 @@ describe('the node hears which question', () => {
 })
 
 describe('his new question from a box, the card still answered for its other box: the node still owes it', () => {
-  it('on an answered card and on a pending one: unanswered (replyStanding), overdue on the reply clock, and in the summary a Stop asks for', async () => {
+  it('on an answered card and on a pending one: unanswered (replyStanding), overdue on the reply clock, and in what a Stop asks for', async () => {
     const { replyStanding, threadOverdue } = await import('../../../src/core/org/thread-view.js')
-    const { staleSummaries } = await import('../../../src/core/org/thread-summary-stop.js')
+    const { unrepliedThreads } = await import('../../../src/core/org/thread-summary-stop.js')
     inForce(true)
     const { f, id, q1 } = twoBoxes()
     for (const state of ['answered', 'pending'] as const) {
@@ -240,7 +240,7 @@ describe('his new question from a box, the card still answered for its other box
       // ...and every reader of "the node owes him an answer" still sees his new question.
       expect(replyStanding(t).unanswered, state).toBe(true)
       expect(threadOverdue(t, Date.parse(at(5)) + 6 * 3600_000)?.why, state).toBe('reply')
-      expect(staleSummaries([t], Date.parse(at(6))).map((x) => x.id), state).toEqual([id])
+      expect(unrepliedThreads([t], Date.parse(at(6))).map((x) => x.id), state).toEqual([id])
       // Once the node answers it, none of them asks any more.
       const answeredNow = one(setAnswers(r.file, new Map([[r.message.id, { text: 'Twice the depth of the pot.', at: at(7) }]])).file, id)
       expect(replyStanding(answeredNow).unanswered, state).toBe(false)
@@ -249,11 +249,11 @@ describe('his new question from a box, the card still answered for its other box
 })
 
 // Review round 2 of the box fields (S2): the owed rule is the card's, by exchange and time, never per message.
-describe('a box message the node owes nothing on: no reminder, no Stop summary', () => {
+describe('a box message the node owes nothing on: no reminder, no Stop ask', () => {
   const overdueAt = async (t: OrgThread, hours: number) => (await import('../../../src/core/org/thread-view.js')).threadOverdue(t, T0 + hours * 3600_000, undefined, () => undefined)
   it('"ok thanks" in box A while box B is unread: the card stays answered and is never overdue, as the same thanks from the card\'s own field', async () => {
     const { boxAskWaits } = await import('../../../src/core/org/reads-nothing.js')
-    const { staleSummaries } = await import('../../../src/core/org/thread-summary-stop.js')
+    const { unrepliedThreads } = await import('../../../src/core/org/thread-summary-stop.js')
     inForce(true)
     const { f, id, q1 } = twoBoxes()
     const r = fileMessage(f, { text: 'ok thanks', via: 'follow-up', at: at(5), threadId: id, re: q1, reAt: at(1) })
@@ -261,7 +261,7 @@ describe('a box message the node owes nothing on: no reminder, no Stop summary',
     expect(t.state).toBe('answered')
     expect(boxAskWaits(t)).toBe(false)
     for (const h of [1, 6, 25, 49]) expect(await overdueAt(t, h), `+${h} h`).toBeNull()
-    expect(staleSummaries([{ ...t, state: 'pending' }], T0 + 3600_000)).toEqual([])
+    expect(unrepliedThreads([{ ...t, state: 'pending' }], T0 + 3600_000)).toEqual([])
   })
   it('two questions in one box in a row, the node\'s one reply filed under the later: nothing is owed', async () => {
     const { boxAskWaits } = await import('../../../src/core/org/reads-nothing.js')

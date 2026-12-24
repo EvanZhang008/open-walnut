@@ -8,8 +8,7 @@
  * the question it answers, never under an older one beside it, but for one a merge brought in (2026-12-23).
  *
  *  - fullAnswer: words that read on their own: not holding words (ThreadAnswer.interim), not a
- *    hand-off's row (handedTo), not words that only say someone is on it (thread-summary-content.ts
- *    onlyHoldsWork).
+ *    hand-off's row (handedTo).
  *  - owedPlain: his message is owed what such words give: it has no answer at all, and reached the
  *    thread (or had its wrong answer taken off) after the thread's last full reply before this write
  *    (lastFullAt), so a message a description already answered never takes an answer meant for
@@ -40,7 +39,6 @@
  * Pure: the web bundles it.
  */
 import { asksAnswer } from './thread-answer-facts.js';
-import { onlyHoldsWork } from './thread-summary-content.js';
 import { reachedAt } from './thread-reply-standing.js';
 
 /** An answer as the rule reads it. */
@@ -52,7 +50,7 @@ export interface OwedThread { reply?: string; replyAt?: string; reply_by?: strin
 
 /** Words that read on their own (see the header). Pure. */
 export function fullAnswer(a: OwedAnswer | undefined): boolean {
-  return !!a && a.interim !== true && a.handedTo === undefined && !!a.text?.trim() && !onlyHoldsWork(a.text);
+  return !!a && a.interim !== true && a.handedTo === undefined && !!a.text?.trim();
 }
 
 /**

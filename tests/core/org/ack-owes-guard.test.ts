@@ -78,7 +78,6 @@ const NOT_HIS_PRESS: Record<string, string> = {
   'src/core/org/held-thread-model.ts > settleHeldThread': 'an item he answered himself (a letter, an ask, a choice) closes with his own answer: no question of his is left on it',
   'src/core/org/reply-card-decision.ts > applyCloseCard': 'a close he asked for in words (user_words): his words close it, as the rule allows',
   'src/core/org/card-line-below.ts > linesForBelow': 'a card line closing a thread another node holds on his words (user_words): his words close it, as the rule allows',
-  'src/core/org/card-line-below.ts > belowAtStop': 'the Stop check\'s trial on a copy of that close on his words (user_words): nothing written',
   'src/core/sessions/status-thread-line.ts > linePatch': "the node's done line on a card he acknowledged with its result: a node's close, through the store's close checks (checkClose)",
   'src/core/sessions/status-thread-line.ts > planThreadWrites': "the node's own done line: a node's close, through the store's close checks (checkClose)",
   'src/core/org/thread-answer-ack.ts > ackAnswersOn': "a box's own press on words filed anew since it was drawn: taken, reading nothing and closing nothing (last false); every read goes through answersRead, which asks owesHim",

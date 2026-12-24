@@ -48,7 +48,6 @@ import { getQueue, markNextProcessing, removeProcessed, sendMessageToSession, ty
 import { prepareHintedSend } from '../../src/core/hints/hint-send.js'
 import { filedUnderNow, opensHisChat } from '../helpers/reply-card-flow.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
-import { ridingLine } from '../../src/core/sessions/status-riding.js'
 import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { cardView } from '../../src/core/org/thread-view.js'
 import { descriptionOf } from '../../src/core/org/thread-reply-view.js'
@@ -173,8 +172,6 @@ describe('the reply is the card', () => {
     expect(widthUnits(t.latest!)).toBeLessThanOrEqual(LATEST_MAX)
     expect(t.latest!.endsWith('\u2026')).toBe(true)
     expect(JSON.stringify(t)).not.toContain('walnut-card')
-    // Told once after the turn, on its next message: what was written, and the cap.
-    await vi.waitFor(() => { expect(ridingLine(LEAD_SID, `card-line:${fence}:latest`)).toContain(`its latest line is ${widthUnits(LATEST)} width units`) }, { timeout: 10_000, interval: 200 })
 
     // The answer kept under his message is that reply, and the card shows it once.
     await vi.waitFor(async () => { expect((await threads()).find((x) => x.id === fence)!.messages[0].answer?.text).toBe(REPLY) }, { timeout: 20_000, interval: 300 })

@@ -299,6 +299,6 @@ describe('a reply that opens its threads', () => {
     expect(replyIsCardNow()).toBe(true)
     const off = defaultInstructions((await getTask(flow.taskId))!)
     expect(off).not.toContain('open="')
-    expect(off).toContain('Each thread\'s words, then its line (one thread: the reply, then its line)')
+    expect(off).toContain('Each thread\'s words, then its line')
   }, 30_000)
 })

@@ -244,16 +244,8 @@ describe('member 4: a decision line yields to the op\'s decision card of the sam
     expect(decision).toMatch(/noteLineWrote\(\[opened\]\)/)
   })
 
-  it('both callers pass the turn\'s bound, and the turn\'s end tells a yielded decision', () => {
+  it('the turn\'s end passes the turn\'s bound, and tells a yielded decision', () => {
     const src = (f: string) => fs.readFileSync(path.join('src', 'core', 'org', f), 'utf8')
-    // Inside the reply_turn_threads door (turn-wrote.ts writtenByTurn), which hands its answer back as it is.
-    const stop = src('reply-card-stop.ts')
-    const doors = callsOf(stop, 'writtenByTurn').filter((c) => c.includes('applyNeedsCard('))
-    expect(doors).toHaveLength(1)
-    expect(doors[0]).toMatch(/\(\) => applyNeedsCard\(taskId, sid, c, turnBound\(sid, prevEnd\)(?:, saidOut)?\)\)$/)
-    // A decision that yielded is never counted as asked.
-    expect(stop).toMatch(/const put = await writtenByTurn\(/)
-    expect(stop).toMatch(/if \(!put\.yielded\) asked\.push\(needsKey\(c\)\)/)
     const end = src('reply-card.ts')
     expect(end).toMatch(/applyNeedsCard\(task\.id, sessionId, c, bound(?:, saidOut)?\)/)
     expect(end).toMatch(/if \(r\.yielded\) \{ refuse\(refusal\.yielded\(c, !bound\.since, r\.question\)\)/)

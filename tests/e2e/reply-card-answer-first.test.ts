@@ -120,17 +120,21 @@ describe('a decision he wrote back on instead of picking', () => {
     isUp(of(await threads(), basil)!, 'three saucers')
   }, 90_000)
 
-  it('a decision line with no words of an answer is sent back: answer him first', async () => {
+  it('a decision line with no words of an answer is not written, and one note at once says to answer him first', async () => {
     await say('And if I go away for a week?', basil)
     const rows = await cliTakes()
     // The session read his message: a reply answers only what it read.
     cliStarts(rows)
-    const back = await stopHook(POT_LINE())
-    expect(back.decision).toBe('block')
-    expect(back.reason).toMatch(/Answer him/)
+    expect(await stopHook(POT_LINE())).not.toHaveProperty('decision')
+    await questionAfter(await turnEnds(rows, POT_LINE()))
     isOver(of(await threads(), basil)!)
+    // The note starts the session's next turn: he writes nothing.
+    const note = await cliTakes()
+    expect(note).toHaveLength(1)
+    expect(note[0].message).toContain('outcome="card-line-late"')
+    expect(note[0].message).toMatch(/Answer him/)
     const tail = `A week away is fine with the big pot: it holds water for about ten days.\n\n${POT_LINE()}`
-    await questionAfter(await turnEnds(rows, tail))
+    await questionAfter(await turnEnds(note, tail))
     isUp(of(await threads(), basil)!, 'ten days')
   }, 90_000)
 

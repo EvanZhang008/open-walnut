@@ -22,7 +22,7 @@ export class AskOptionsError extends Error {
   }
 }
 
-/** The options of `raw` (absent or null: none), checked; `field` names them in an error. Throws AskOptionsError. */
+/** The options of `raw` (absent or null: none), checked, the asker's pick first (ids keep the written order); `field` names them in an error. Throws AskOptionsError. */
 export function readAskOptions(raw: unknown, field: string): AskOption[] {
   if (raw === undefined || raw === null) return [];
   if (!Array.isArray(raw)) throw new AskOptionsError(`${field} is a list of options`);
@@ -35,7 +35,7 @@ export function readAskOptions(raw: unknown, field: string): AskOption[] {
     return { id, label, ...(detail ? { detail } : {}), ...(obj.recommended === true ? { recommended: true } : {}) };
   });
   if (new Set(options.map((o) => o.id)).size !== options.length) throw new AskOptionsError(`${field} ids are unique`);
-  return options;
+  return recommendedFirst(options);
 }
 
 /** A choice offers ASK_OPTIONS_MIN to ASK_OPTIONS_MAX options. Throws AskOptionsError. */

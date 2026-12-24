@@ -26,7 +26,6 @@ import { log } from '../../logging/index.js';
 import { needsUsersWords } from '../approval-kinds.js';
 import { settlerFor, SettleError, type SettledVia } from './ask-settle.js';
 import { asksPerson } from '../approvals/ask-me.js';
-import { isLocalDraftAsk, isTeamCodeAsk } from '../org/user-kind.js';
 import { ambiguousIdMessage, matchIdRef, missingIdMessage } from '../../lib/id-ref.js';
 import type { SessionRecord, Task } from '../types.js';
 import { isLiveSessionStatus } from '../routines/session-target.js';
@@ -250,12 +249,6 @@ export async function prepareAskAnswer(
     ? target.status_report?.ask_own?.kind : undefined;
   const askMe = await asksPerson();
   const words = (userWords ?? '').replace(/\s+/g, ' ').trim();
-  // Older reports may label owned code work or an unpublished local draft outward. Correct
-  // only the matching plain ask, never a hidden choice, actual send or another approval kind.
-  const report = target.status_report;
-  const localWork = kind === 'outward' && askKey(report?.ask) === askKey(ask) && !report?.ask_options?.length
-    && (!report?.ask_kind || report.ask_kind === 'yes_no' || report.ask_kind === 'text')
-    && (isLocalDraftAsk(ask, report?.ask_more) || isTeamCodeAsk(ask, report?.ask_own?.why, report?.ask_more));
   // His words are checked in Walnut's own record, written after the ask, however short (2026-11-17:
   // his "cahneg" in the VP's thread was refused as under 10 characters, and the ask stayed on his
   // Needs you). Found, they go to the task with the answer; not found, the refusal says what to do.
@@ -266,7 +259,7 @@ export async function prepareAskAnswer(
   const hold = openOwed(target.result_report);
   const heldKind = hold && answerHolds({ key: askKey(ask), ask, text: '', by: '', byTitle: '', at: new Date().toISOString() }, hold.ask)
     && holdNeedsUsersWords(hold, askMe) ? holdKind(hold) : undefined;
-  const reportNeeds = !!kind && !localWork && needsUsersWords(kind, askMe);
+  const reportNeeds = !!kind && needsUsersWords(kind, askMe);
   // His words count only after the later of the ask and the hold (a hold newer than the ask included).
   const askAt = caller && (reportNeeds || opts.withdraw) ? await askPutAt(target, where) : null;
   const putAt = heldKind && hold && !(askAt && askAt > hold.at) ? hold.at : askAt;

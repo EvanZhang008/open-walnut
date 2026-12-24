@@ -37,8 +37,6 @@ describe('the question lists the threads that need a line', () => {
     // An answer after its summary: another summary owed.
     const owed = { ...quiet(4, 60), messages: [{ id: 'tm-00000004', at: ago(90), text: 'the fence?', via: 'chat', answer: { text: 'Two metres.', at: ago(30) } }] } as OrgThread
     expect(needRank(owed, NOW)).toBe(4)
-    // A card an older build stored asking him from outside needs ("waiting for your approval").
-    expect(needRank({ ...quiet(3, 1), state: 'answered', reply: 'Built; waiting for your approval to ship.' }, NOW)).toBe(0)
     expect(needRank({ ...quiet(3, 1), untitled: true }, NOW)).toBe(5)
     expect(needRank({ ...quiet(3, 1), wrote: true }, NOW)).toBe(6)
     expect(needRank(quiet(3, 1), NOW)).toBe(7)

@@ -130,7 +130,7 @@ const KIND = { user_kind: 'spending', user_kind_why: 'It buys a paid plan for th
 const ACTION_LETTER = {
   subject: 'Cache strategy: A or B?',
   type: 'action_required',
-  // The card says what follows the pick (core/org/ask-choice.ts): one of its buttons has no line of its own.
+  // The card says what follows the pick: one of its buttons has no line of its own.
   markdown: withAfterPick('Two ways forward.\n\n- **A** cache in memory\n- **B** recompute'),
   text: 'Pick A (cache) or B (recompute).',
   actions: [

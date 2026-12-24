@@ -365,7 +365,7 @@ test('a long Unicode request reads in full; an Acknowledge the server refuses pu
 
 test('a thread the lead opens itself shows its post as the lead\'s, and his Follow up lands under it', async ({ page, request }) => {
   const res = await request.post(`/api/v1/tasks/${ids.lead}/threads/open`, {
-    data: { title: `Mail: the meetup asks about the talk ${STAMP}`, text: 'The organizer wrote: **confirm the slot by Friday?**', state: 'answered', from: 'mail', ref: 'Talk slot', user_kind: 'user_own', user_kind_why: 'It is his mail and his calendar' },
+    data: { title: `Mail: the meetup asks about the talk ${STAMP}`, text: 'The organizer wrote: **confirm the slot by Friday?**', state: 'answered', from: 'mail', ref: 'Talk slot', user_kind: 'user_info', user_kind_why: 'It is his mail and his calendar' },
     headers: { 'x-walnut-caller-sid': ids.leadSid },
   })
   expect(res.status(), await res.text()).toBe(201)
@@ -969,7 +969,7 @@ test('Watch puts a thread on his Watching list and leaves it in its place; the n
 // this thread" (a 72-character message, not a short ok), and both of the VP's closes were refused.
 test('he asks the lead in its chat to close a thread it opened: the lead closes it quoting him, and the card goes', async ({ page, request }) => {
   const res = await request.post(`/api/v1/tasks/${ids.lead}/threads/open`, {
-    data: { title: `Yearly learning budget ${STAMP}`, text: 'Decide: the yearly learning budget lapses on Dec 31. My pick: let it lapse unless there is a course you want.', from: 'node', user_kind: 'user_own', user_kind_why: 'His own benefit and his own call', separate_reason: 'A budget decision of its own, not the header pick.' },
+    data: { title: `Yearly learning budget ${STAMP}`, text: 'Decide: the yearly learning budget lapses on Dec 31. My pick: let it lapse unless there is a course you want.', from: 'node', user_kind: 'user_info', user_kind_why: 'His own benefit and his own call', separate_reason: 'A budget decision of its own, not the header pick.' },
     headers: { 'x-walnut-caller-sid': ids.leadSid },
   })
   expect(res.status(), await res.text()).toBe(201)

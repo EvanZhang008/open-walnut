@@ -265,7 +265,7 @@ describe('a task with Threads off opens a thread itself', () => {
     expect(other.body.error?.message ?? JSON.stringify(other.body)).toMatch(/only for a decision the user must make/)
     // No state at all is no question of his either: only an explicit needs becomes its report ask.
     const unstated = await post(`/tasks/${id}/threads/open`, 'POST', {
-      title: 'Which pumpkin variety?', text: 'Two seed packets are left.', from: 'node', user_kind: 'user_own', user_kind_why: 'It is his own patch',
+      title: 'Which pumpkin variety?', text: 'Two seed packets are left.', from: 'node', user_kind: 'user_own', user_kind_why: 'It is his own patch', options: [{ label: 'Go ahead' }, { label: 'Hold it' }]
     }, sid)
     expect(unstated.status).toBe(409)
     expect(unstated.body.error?.message ?? JSON.stringify(unstated.body)).toMatch(/only for a decision the user must make/)
@@ -293,7 +293,7 @@ describe('a COMPLETE task', () => {
     expect((await post(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask: 'Store the squash in the shed?', user_kind: 'user_own', user_kind_why: 'His shed' }, sid)).status).toBe(409)
     scripted(sid, ASK_LINES)
     expect(await askStatus(id, sid, Date.now())).toBe(false)
-    expect((await post(`/tasks/${id}/threads/open`, 'POST', { title: 'Store it?', text: 'In the shed.', from: 'node', user_kind: 'user_own', user_kind_why: 'His shed' }, sid)).status).toBe(409)
+    expect((await post(`/tasks/${id}/threads/open`, 'POST', { title: 'Store it?', text: 'In the shed.', from: 'node', user_kind: 'user_own', user_kind_why: 'His shed', options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }, sid)).status).toBe(409)
     expect((await readThreads(id)).threads).toEqual([])
   })
 })

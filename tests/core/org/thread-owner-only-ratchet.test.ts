@@ -35,7 +35,6 @@ const WRITERS: Record<string, string> = {
   mergeThread: 'folds two records of one node into one',
   markMergedThere: 'marks the pointer a moved record left behind with the record it was merged into, in place',
   keepMergedIdsOn: 'writes the ids of records merged into a record onto that record, in place',
-  rememberRefusedJoin: 'keeps a join refused for his waiting decision on its moving record, in place (threads_join_later)',
   splitThread: 'one message becomes a new record on the same node',
   splitApartOut: 'his tangent a reply line marks apart becomes a new record on the same node, its record on the card it left, in place (threads_apart_own_card)',
   moveThread: 'under threads_pop_up the record leaves the old node whole (relocateThreadOut)',
@@ -75,7 +74,7 @@ describe('every export of the threads store is classified', () => {
 })
 
 const AT = '2026-11-20T03:00:00.000Z'
-const KIND = { user_kind: 'spending', user_kind_why: 'It buys orchard supplies with real money' } as const
+const KIND = { user_kind: 'spending', user_kind_why: 'It buys orchard supplies with real money', options: [{ label: 'Go ahead' }, { label: 'Hold it' }] } as const
 
 function needsFile(): { file: ThreadsFile; id: string } {
   const r = openThread(emptyThreads('owner-1'), { title: 'Buy the 72-cell trays?', text: 'The budget covers one size.', from: 'task', state: 'needs', ...KIND }, 'task:owner-1', AT)

@@ -169,7 +169,7 @@ test('the task\'s own thread waiting on him with options: the one card\'s row, n
   expect(body.error?.code).toBe('needs_options')
   await call(request, 'patch', `/api/v1/tasks/${taskId}/threads/${own}`, {
     title: `Notes place ${STAMP}`, reply, state: 'needs', ...kind,
-    // The pick first: a card whose pick is not first is refused (ask-clarity.ts bareCardRefusal).
+    // The pick first.
     options: [{ id: 'vault', label: `In the vault ${STAMP}`, detail: 'One place, searchable', recommended: true }, { id: 'repo', label: `Beside the code ${STAMP}` }],
   }, { 'x-walnut-caller-sid': sid })
 
@@ -215,7 +215,7 @@ test('with the one-card setting off, the cards are today\'s: no frame, no option
   await setOneCard(request, false)
   const kind = { user_kind: 'user_own', user_kind_why: 'It is his own reading and how he keeps it' }
   // A needs write listing choices goes without options, as before the setting: a fact only he has, answered in
-  // words (any other choice carries its buttons with the setting on or off: core/org/ask-choice.ts).
+  // words (any other choice carries its buttons with the setting on or off: core/org/thread-options.ts).
   const needs = (await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${taskId}/threads`, { text: `Which reading app ${STAMP}?` })).thread.id
   await call(request, 'patch', `/api/v1/tasks/${taskId}/threads/${needs}`, {
     title: `Reading app ${STAMP}`, reply: 'Pick one.\nA: the tablet app.\nB: paper.', state: 'needs', user_kind: 'user_info', user_kind_why: 'Only he knows which one he reads in',
@@ -256,9 +256,9 @@ test('with the one-card setting off, the cards are today\'s: no frame, no option
     await expect(card.getByTestId('org-thread-ack')).toBeVisible()
   }
   await expect(pane.locator('[data-held-ask]')).toHaveCount(0)
-  // The task's own ask card: its options in the order it gave them, none marked first (today's buttons).
+  // The task's own ask card: its options with the recommended one first, none marked (today's buttons).
   const own = page.locator(`[data-testid="action-item"][data-kind="ask"][data-item-id="${offAsk}"]`).first()
-  await expect(own.getByTestId('org-answer-form').getByTestId('org-answer-option')).toHaveText([`Later ${STAMP}`, `Now ${STAMP}`], { timeout: 30_000 })
+  await expect(own.getByTestId('org-answer-form').getByTestId('org-answer-option')).toHaveText([`Now ${STAMP}`, `Later ${STAMP}`], { timeout: 30_000 })
   await expect(own.locator('[data-recommended]')).toHaveCount(0)
   // An answer he has not read is his to read: its own word under the one Needs you head (main 0d5251e080), never Done.
   await expect(pane.locator(`[data-testid="org-thread"][data-thread-id="${read}"]`).getByTestId('org-thread-state')).toHaveText('Need you to read', { timeout: 15_000 })

@@ -16,8 +16,7 @@
  *   - the overdue count leaves out a hand-off the pass would first read as settled
  *     (thread-handed-settle.ts settleHandedHolds writes it): a node with such a row says
  *     `unsettled`, and its overdue count can be LOW by those threads;
- *   - the overdue count keeps what the pass skips for a node whose own work runs on (nodeCarriesOn)
- *     and what the pass closes or settles just before it reads: HIGH by those;
+ *   - the overdue count keeps what the pass closes or settles just before it reads: HIGH by those;
  *   - a node in a turn gets no line beside the overdue ones on this pass (`held`): they go on the
  *     first pass that finds it between turns. On a copy of a home the sessions read as they were
  *     when it was copied, so the nodes a switch would wake are `nodesWoken` plus `nodesHeld`.

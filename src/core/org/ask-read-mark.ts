@@ -7,9 +7,9 @@
  *
  *   whole    read at its door or later: carries what it refers to (`full`: under threads_card_full's
  *            stricter rules, which a plain read never stands in for);
- *   missing  read later (card-owed.ts): refers to what it does not carry, its writer told
- *            (`told`) once, by whichever reader told it first;
- *   through  let through after LET_THROUGH_AFTER refusals in a row: its writer insisted, that stands;
+ *   missing  refers to what it does not carry, its writer told (`told`) once: on the write's own answer,
+ *            or by the read made later (card-owed.ts);
+ *   through  not read: its writer was told of a gap on this card a moment ago (card-whole.ts GAP_TOLD_MS);
  *   unread   written where no model may be called (a test run, background AI off, a leader switch's
  *            stop); with `tries`: owed reads that got no answer in a row, the last at `at`, tried
  *            again OWED_TRIES_IN_A_ROW times, then once a day (a model that never answers costs a

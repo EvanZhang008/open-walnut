@@ -41,7 +41,7 @@ import { THREAD_REPLY_MAX, type OrgThread, type ThreadPatch, type ThreadsFile } 
 import { trackInFlight } from '../../utils/in-flight.js';
 
 /** The experiment threads_card_full (card-full-switch.ts holds it, light enough for the ops). */
-export { askIsNeedsOn, cardFullOn, summaryLengthHint } from './card-full-switch.js';
+export { askIsNeedsOn, cardFullOn } from './card-full-switch.js';
 /** The rules the read gives the model (card-full-rules.ts). */
 export { FULL_ANSWERED_RULES, FULL_ASK_RULES, FULL_MAX_TOKENS } from './card-full-rules.js';
 /** The ask read's note builders (card-ask.ts). */
@@ -398,7 +398,7 @@ export async function deliverySession(taskId: string): Promise<string | undefine
  * past this, the call answers at once and what the read finds rides the session's next message.
  * With the confirm read (card-full-confirm.ts) a MISSING takes two reads: about 3.6 s at the median (the first read
  * 2.1 s, the confirm 1.5 s, measured 2026-12-04), so most tellings ride the next message, and a rule K or NOT_NEEDED
- * outcome past the limit answers `{}`, never `card_whole`. Kept at 2.5 s on purpose: the write's own answer stays fast.
+ * outcome past the limit answers `{}`. Kept at 2.5 s on purpose: the write's own answer stays fast.
  * Past it nobody waits, so a confirm that starts then runs on its own cap (card-full-confirm.ts CONFIRM_ALONE_MS),
  * outside the call's deadline, not on what the first read left of the write's 8 s cap.
  */
@@ -407,11 +407,10 @@ export const ANSWER_READ_MS = 2_500;
 /**
  * thread_update, thread_create (web/routes/org-threads-v1.ts) and a routine letter filed as a card
  * (human-inbox/letter-to-thread.ts): the read of the card the call wrote, as its answer's fields:
- * `card_note` (what it leaves unsaid, for the session) or `card_whole` (read whole: the op does not
- * ask to cut it short). A read past ANSWER_READ_MS is told on `sessionId`'s next message instead
+ * `card_note` (what it leaves unsaid, for the session), or none. A read past ANSWER_READ_MS is told on `sessionId`'s next message instead
  * (none: the task's delivery session). Only a session's write; never a person's. Never throws.
  */
-export async function opCardRead(input: { taskId: string; by: string; sessionId?: string; before: OrgThread | undefined; after: OrgThread | undefined; door: FullDoor }): Promise<{ card_note?: string; card_whole?: true }> {
+export async function opCardRead(input: { taskId: string; by: string; sessionId?: string; before: OrgThread | undefined; after: OrgThread | undefined; door: FullDoor }): Promise<{ card_note?: string }> {
   if (input.by === 'human' || !input.after) return {};
   const after = input.after;
   // Past ANSWER_READ_MS nobody waits for this read: a confirm it starts then runs on its own cap (card-full-confirm.ts).
@@ -440,5 +439,5 @@ export async function opCardRead(input: { taskId: string; by: string; sessionId?
   if (quick.note) noteTold(input.taskId, after.id, quick.sig ?? '', quick.gap ?? '', after.fullTold);
   if (quick.ask) noteAskTold(input.taskId, after.id, quick.ask);
   const note = [quick.note, quick.ask?.note].filter(Boolean).join('\n');
-  return note ? { card_note: note } : quick.verdict === 'whole' ? { card_whole: true } : {};
+  return note ? { card_note: note } : {};
 }

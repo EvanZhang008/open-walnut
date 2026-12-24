@@ -508,7 +508,7 @@ describe('upgrade and downgrade: the record with the kept fields', () => {
   })
 
   // The reader of the build before this change (the base of this fix), its model and its record rule both.
-  const base = releaseModule('src/core/org/threads-model.ts', 'mergeKept', '6e8717415476', ['src/core/org/thread-merged-record.ts'])
+  const base = releaseModule('src/core/org/threads-model.ts', 'mergeKept', '6e8717415476', ['src/core/org/thread-merged-record.ts', 'src/core/org/thread-answer-facts.ts'])
   const baseRecord = releaseModule('src/core/org/thread-merged-record.ts', 'mergeKept', '6e8717415476')
 
   it.skipIf(!base || !baseRecord)('the build before this change reads it as the closed merged record: the field ignored, not rejected; and its merge is taken back here after', async () => {

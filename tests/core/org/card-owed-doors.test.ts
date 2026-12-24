@@ -1,6 +1,6 @@
 /**
  * Guard (src/core/org/card-owed.ts, card-owed-doors.ts): every door that reads a card that asks the
- * user (card-whole.ts WholeDoor, and every caller of cardNotWholeRefusal) has a registered way to
+ * user (card-whole.ts WholeDoor, and every caller of readCardAtDoor) has a registered way to
  * read its stored card again and to tell its writer, and arms the owed read after its write
  * (2026-12-04: a task's ask the model gave no answer for at its door stood unread for three days).
  * A new door fails here until it registers both. Read from the source; nothing runs.
@@ -45,28 +45,28 @@ describe('every door of a card that asks him can read its stored card again and 
     }
   })
 
-  it('every caller of cardNotWholeRefusal is a listed door, reads with its door\'s face builder, and arms the owed read after its write', () => {
-    const callers = all.filter(({ f, s }) => f !== 'core/org/card-whole.ts' && /(?<!function )\bcardNotWholeRefusal\(/.test(s))
+  it('every caller of readCardAtDoor is a listed door, reads with its door\'s face builder, and arms the owed read after its write', () => {
+    const callers = all.filter(({ f, s }) => f !== 'core/org/card-whole.ts' && /(?<!function )\breadCardAtDoor\(/.test(s))
     expect(callers.map((c) => c.f).sort(), 'a new door: list it here, register it in card-owed-doors.ts, arm afterDoorWrite after its write').toEqual(Object.keys(DOOR_FILES).sort())
     const owed = read('core/org/card-owed-doors.ts')
     for (const { f, s } of callers) {
       const { door, arms, face } = DOOR_FILES[f]!
       // The door literal it reads under.
-      expect(s, f).toMatch(new RegExp(`cardNotWholeRefusal\\([\\s\\S]{0,400}?'${door}'`))
+      expect(s, f).toMatch(new RegExp(`readCardAtDoor\\([\\s\\S]{0,400}?'${door}'`))
       // The face it reads is the one the later read rebuilds from the stored card.
-      expect(s, `${f} reads its card with ${face}`).toMatch(new RegExp(`cardNotWholeRefusal\\(\\s*(?:face|${face}\\()`))
+      expect(s, `${f} reads its card with ${face}`).toMatch(new RegExp(`readCardAtDoor\\(\\s*(?:face|${face}\\()`))
       if (face !== 'askFaceFor') expect(s, `${f} defines ${face}`).toMatch(new RegExp(`export function ${face}\\(`))
       expect(owed, `card-owed-doors.ts rebuilds the ${door} card with ${face}`).toContain(face)
       // After the write: a card with no verdict is read again soon.
       expect(read(arms), `${arms} arms the owed read`).toMatch(new RegExp(`afterDoorWrite\\('${door}'`))
     }
     // threads-store reads its face with askFaceFor right before the call.
-    expect(read('core/org/threads-store.ts')).toMatch(/const face = await askFaceFor\(taskId, t\);\s*\/\/[^\n]*\n\s*const read = await cardNotWholeRefusal\(face, 'thread'/)
+    expect(read('core/org/threads-store.ts')).toMatch(/const face = await askFaceFor\(taskId, t\);\s*\/\/[^\n]*\n\s*const read = await readCardAtDoor\(face, 'thread'/)
   })
 
   it('the owed read tells the writer in the door\'s own words, and the clocks call it', () => {
     const owed = read('core/org/card-owed.ts')
-    expect(owed).toMatch(/notWholeGap\(door, missing, full, places\)/)
+    expect(owed).toMatch(/gapLine\(door, missing\)/)
     // After the turn the writer runs.
     expect(owed).toMatch(/sendMessageToSession\([\s\S]{0,600}?afterTurn: true/)
     // The needs re-check's clock starts the pass and never waits on it.

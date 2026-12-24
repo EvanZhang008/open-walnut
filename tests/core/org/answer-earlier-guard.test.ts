@@ -134,9 +134,9 @@ describe('a full answer leaves no earlier message of his owed one', () => {
     expect(owedPlain(his_.threads[0], his_.threads[0].messages[0])).toBe(true)
   })
 
-  it('turn part: holding words, a decision and words that only hold the work file nothing over earlier messages', () => {
+  it('turn part: a line that says it is still at work, and a decision, file nothing over earlier messages', () => {
     const turn = { after: at(10), upTo: at(25) }
-    for (const [state, words] of [['working', FULL_WORDS], ['needs', FULL_WORDS], ['answered', 'On it, I will get back to you shortly.']] as const) {
+    for (const [state, words] of [['working', FULL_WORDS], ['needs', FULL_WORDS]] as const) {
       const file = fileOf(shapes())
       const r = setAnswers(file, byMessage(partAnswers(file, [{ thread: 'th-bean00000001', part: words, state }], () => true, turn, turn.upTo)), { upTo: turn.upTo })
       expect(r.file.threads[0].messages.find((m) => m.id === 'tm-b1')?.answer, `${state}: no answer under the earlier message`).toBeUndefined()

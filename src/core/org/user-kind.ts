@@ -22,8 +22,6 @@
  * has to pick a kind, and "undoing my own mess" or "choosing between two fine options" has none.
  * The kinds mirror the team charter (team-charter.ts) and the approval rules (answer-approval.ts).
  */
-import { askClarityRefusal, type CardShown, type ChoiceShape } from './ask-clarity.js';
-import { asksOnlyToClose, CLOSE_ASK_RULE, closeRuleReadsPast, HIS_WORDS_WAY, namesOtherThing } from './close-only-ask.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/language-types.js';
 import { USER_KIND_LEAD_WORDS } from '../human-inbox/walnut-letters/thread-words.js';
 
@@ -56,36 +54,11 @@ export const NOT_THE_USERS_DECISION =
   + 'in the team\'s own repo/package is team work, not outward; messages to people, public pushes and steps outside that code still need the user\'s words.';
 
 /**
- * Correct a mistaken outward label only for explicitly owned code work. Both the ask and its
- * reason matter; the full details are checked too. Unclear ownership or any protected step keeps
- * the approval gate. This never changes another approval kind or authorizes the code operation.
- */
-export function isTeamCodeAsk(ask: string | undefined, why: string | undefined, more?: string): boolean {
-  const question = str(ask);
-  const reason = str(why);
-  if (!question || !reason || str(more)) return false;
-  // A closed grammar, not a keyword blacklist: an unrecognized clause, destination or detail
-  // keeps the gate. Finding "CR" somewhere in an email/push ask must never make it team work.
-  const owned = "(?:the team's own|our own|our team's own) (?:repo(?:sitory)?|package|code(?:base)?)";
-  const review = '(?:change request|code review|pull request|CR|PR)';
-  const patch = '(?:(?:logging )?(?:fix|patch|code)|code work)';
-  const scope = `(?: in ${owned})?`;
-  const codeQuestion = new RegExp(`^(?:(?:Open|Create|Publish|Submit) (?:a |the )?${review}|(?:Commit|Change|Edit|Fix|Modify) (?:a |the )?${patch})${scope}\\?$`, 'i');
-  const codeReason = new RegExp(`^It (?:(?:publishes|opens|creates|submits) (?:a |the )?${review}|(?:commits|edits|changes) (?:a |the )?${patch})${scope}(?: for review)?\\.?$`, 'i');
-  const chineseQuestion = /^(?:\u5728\u56e2\u961f\u81ea\u5df1\u7684\u4ed3\u5e93\u63d0\u4ea4\u4ee3\u7801\u5ba1\u67e5\uff0c\u53ef\u4ee5\u5417\uff1f|\u6211\u6765\u5f00\u4e2a\u5c0f\u6539\u52a8\uff0c\u628a [A-Z][a-z]{1,20}(?: [A-Z][a-z]{1,20})? \u65e5\u5fd7\u91cc\u7684[\u4e00-\u9fff]{2,8}\u914d\u7f6e\u53bb\u6389\uff08\u53ea\u6539\u65e5\u5fd7\uff0c\u4e0d\u6539\u5224\u65ad\u903b\u8f91\uff09\uff0c\u53ef\u4ee5\u5417\uff1f)$/;
-  // The configuration noun is data, but it must not carry an action clause either.
-  if (/(?:\u5220\u9664|\u53d1\u9001|\u516c\u5f00|\u6388\u6743|\u4ed8\u8d39|\u8d2d\u4e70|\u767b\u5f55|\u51ed\u636e|\u5bc6\u94a5|\u4e0d\u53ef\u9006)/.test(question)) return false;
-  const chineseReason = /^\u53d1\u5e03\u4ee3\u7801\u5ba1\u67e5$/;
-  const ownsCode = new RegExp(owned, 'i').test(`${question} ${reason}`)
-    || /^\u5728\u56e2\u961f\u81ea\u5df1\u7684\u4ed3\u5e93/.test(question);
-  return ownsCode && (codeQuestion.test(question) || chineseQuestion.test(question))
-    && (codeReason.test(reason) || chineseReason.test(reason));
-}
-
-/**
- * Correct an outward label only for a local preparation question. Use a closed action grammar:
- * an artifact may name a post or mail, but an extra action never inherits the draft's approval.
- * The reason may describe eventual publication; the ask and full details name this step.
+ * An ask that only prepares a draft kept local. Read by same-ask.ts alone, where it protects his consent:
+ * his answer to a draft question never covers the later sending or publishing, however alike the words.
+ * It lifts no gate (until 2026-12-23 ask-answer.ts read it, and a like grammar for team code, to answer an
+ * ask marked outward without his words). A closed action grammar: an artifact may name a post or mail, but
+ * an extra action never inherits the draft's answer.
  */
 export function isLocalDraftAsk(ask: string | undefined, more?: string): boolean {
   const question = str(ask).replace(/\uff1f$/, '?');
@@ -124,16 +97,6 @@ export type UserKindVerdict =
 
 function str(v: unknown): string { return typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : ''; }
 
-/**
- * A reason that rests on words the user said earlier ("you said the CR descriptions go to you
- * first"). 2026-11-20: a task asked him about the descriptions of its CRs on such a reason, and
- * his words had been about one other CR, in another task. Asking only ("he asked to pick a date")
- * is not a citation. Pure; exported for tests.
- */
-export function citesUserWords(why: string): boolean {
-  return /\b(?:you|he|she|the user) (?:said|told (?:me|us)|required|insisted)\b|\b(?:you|he|she|the user) asked (?:me |us )?to (?:see|show|send|review|check|run)\b.*\b(?:first|before)\b|\bper (?:his|her|your|the user's) (?:words|rule|instruction|ask|request)\b|\b(?:his|her|your|the user's) (?:own )?(?:words|rule|instruction)\b|(?:\u4f60|\u4ed6|\u5979)\u8bf4\u8fc7|(?:\u4f60|\u4ed6|\u5979)\u8bf4(?:\u4e86)?(?:\u8981|\u5148|\u4e0d\u8981)|(?:\u4f60|\u4ed6|\u5979)(?:\u8981\u6c42|\u4ea4\u4ee3)\u8fc7|\u539f\u8bdd|\u6309(?:\u4f60|\u4ed6|\u5979)\u7684\u8bdd/i.test(why);
-}
-
 /** The ids and links in a text that name one thing (a CR, a task, a ticket, a post), lower case. */
 function thingIdsOf(text: string): string[] {
   const ids = text.match(/https?:\/\/\S+|\b[a-z]{1,8}-\d{3,}\b|\b[a-z0-9]{8}-[a-z0-9]{4}(?:-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{12})?\b|\b\d{6,}\b/gi) ?? [];
@@ -151,18 +114,16 @@ function wordsAboutThisAsk(about: string, subject: string): boolean {
   return !ids.length || ids.every((id) => here.includes(id));
 }
 
-/** The cited-words half of the check, for userKindVerdict. Null when it passes. */
-function citedWordsRefusal(why: string, input: UserKindInput, askWords?: string): string | null {
+/** The user's own words a reason cites, as fields: what they were about is named, and is this ask. Null when it passes. */
+function citedWordsRefusal(input: UserKindInput): string | null {
   // Only a caller that knows the ask's text checks it (the turn-end line has no room for the words).
-  if (input.subject === undefined || !citesUserWords(why)) return null;
-  const words = str(input.userKindWords ?? input.user_kind_words);
+  if (input.subject === undefined || !str(input.userKindWords ?? input.user_kind_words)) return null;
   const about = str(input.userKindAbout ?? input.user_kind_about);
-  if (!words || !about) {
-    return 'Not sent to the user: user_kind_why rests on words the user said earlier. Pass them with user_kind_words '
-      + '(their words, verbatim) and user_kind_about (the task, CR, ticket or post those words were about), so Walnut can '
-      + 'check they were about this ask. Words of theirs cover only what they were about.';
+  if (!about) {
+    return 'Not sent to the user: user_kind_words needs user_kind_about, the task, CR, ticket or post those words were about. '
+      + 'Words of theirs cover only what they were about.';
   }
-  if (wordsAboutThisAsk(about, askWords ?? str(input.subject))) return null;
+  if (wordsAboutThisAsk(about, str(input.subject))) return null;
   return `Not sent to the user: the words you cite were about ${about}, and the question itself does not name it, so it reads as `
     + `about something else. Those words cover only what they were about. If this question is about ${about}, name it in the question; `
     + 'if it is not, leave user_kind_words out and say in user_kind_why what in this question makes it his. This is never his yes.';
@@ -172,49 +133,23 @@ export interface UserKindInput {
   userKind?: unknown; user_kind?: unknown; userKindWhy?: unknown; user_kind_why?: unknown;
   /** The user's own earlier words the reason rests on, verbatim, and what they were about. */
   userKindWords?: unknown; user_kind_words?: unknown; userKindAbout?: unknown; user_kind_about?: unknown;
-  /** The text of this ask (its title and question), to check cited words against. Never read from the caller's JSON. */
+  /** The ask's own words (its title, its question, this write's summary), to check cited words against. Never read from the caller's JSON. */
   subject?: string;
-  /** The rest the user reads beside it (a body, More), where a picture may be (ask-clarity.ts). */
-  detail?: string;
-  /** The labels of its choices (ask-clarity.ts). */
-  labels?: readonly string[];
-  /** Its choices as the user sees them, in order: label, the line under it, the asker's pick (ask-clarity.ts). */
-  choices?: readonly ChoiceShape[];
-  /** With a design or picture: who reviewed it, what they checked, what changed (ask-clarity.ts). */
-  design_review?: unknown; designReview?: unknown;
-  /** The writer's own words in `subject` when the rest is the user's (a thread he opened carries his title). */
-  own_words?: string;
-  /** The card as he reads it, where the door knows its parts: its question lines and what stands under them (ask-clarity.ts). */
-  shown?: CardShown;
 }
 
 /**
- * `user_kind` + `user_kind_why`, either spelling of the keys, judged. `askWords`: where the ids of
- * cited words are looked for when the ask's own words are more than its question (a thread: its
- * title, ask and this write's summary); never from the caller's JSON. Pure.
+ * `user_kind` + `user_kind_why`, either spelling of the keys, judged as fields: a kind of the list, a
+ * reason, and for words of his it cites, what they were about. How the question reads is judged by
+ * nothing here (tell-and-ask-rule.ts). Pure.
  */
-export function userKindVerdict(input: UserKindInput, opts: { askWords?: string } = {}): UserKindVerdict {
+export function userKindVerdict(input: UserKindInput): UserKindVerdict {
   const kind = str(input.userKind ?? input.user_kind);
   const why = str(input.userKindWhy ?? input.user_kind_why);
   const known = (USER_KINDS as readonly string[]).includes(kind);
-  // Whether to close the task is never his (org/close-only-ask.ts): only with user_own (a kind of his
-  // the session named otherwise keeps it his), unless his own earlier words are cited for it (their
-  // record is checked before the door's lock: closeAskWordsRefusal). A card is judged by its title
-  // and its ask together: a title naming another thing (an account, a PR) is about that thing.
-  const heads = input.shown?.headlines.filter((h) => h.trim()) ?? [];
-  const question = heads.length > 1 ? heads[heads.length - 1] : input.subject;
-  const title = heads.length > 1 ? heads.slice(0, -1).join('\n') : '';
-  if (known && why.length >= USER_KIND_WHY_MIN && input.subject !== undefined && closeRuleReadsPast(kind) && !str(input.userKindWords ?? input.user_kind_words)
-    && asksOnlyToClose(question) && !namesOtherThing(title)) {
-    return { ok: false, message: `Not sent to the user: ${CLOSE_ASK_RULE} ${HIS_WORDS_WAY}` };
+  if (known && why.length >= USER_KIND_WHY_MIN) {
+    const cited = citedWordsRefusal(input);
+    return cited ? { ok: false, message: cited } : { ok: true, kind: kind as UserKind, why };
   }
-  const cited = known && why.length >= USER_KIND_WHY_MIN ? citedWordsRefusal(why, input, opts.askWords) : null;
-  if (cited) return { ok: false, message: cited };
-  // An explicit call's question must read on its own (ask-clarity.ts).
-  const unclear = known && why.length >= USER_KIND_WHY_MIN && input.subject !== undefined
-    ? askClarityRefusal(input.subject, input.detail ?? '', input.labels ?? [], str(input.design_review ?? input.designReview), { ...(input.own_words !== undefined ? { ownWords: input.own_words } : {}), ...(input.choices ? { choices: input.choices } : {}), ...(input.shown ? { shown: input.shown } : {}), standalone: true, freeText: kind === 'user_info' || (input as { ask_kind?: unknown }).ask_kind === 'text' }) : null;
-  if (unclear) return { ok: false, message: unclear };
-  if (known && why.length >= USER_KIND_WHY_MIN) return { ok: true, kind: kind as UserKind, why };
   const kinds = USER_KINDS.map((k) => `${k} (${USER_KIND_WORDS[k]})`).join('; ');
   return {
     ok: false,
@@ -248,9 +183,5 @@ export const USER_KIND_WORDS_PARAM =
   'With user_kind, when user_kind_why rests on words the user said earlier: those words, verbatim. Words of theirs cover only what they were about.';
 export const USER_KIND_ABOUT_PARAM =
   'With user_kind_words: the task, CR, ticket or post those words were about (its id or link). Refused when it is not what this ask is about.';
-export const DESIGN_REVIEW_PARAM =
-  'With a needs that shows a design, image or page: the reviewer subagent\'s model (another model than its maker: Sol, where your Agent tool has it), '
-  + 'its scores for function, experience and interface out of 10, and what changed ("sol: function 8/10, experience 7/10, '
-  + 'interface 6/10; fixed ..."); "small: <what changed>" for a text-only or colour-only change.';
 export const USER_KIND_WHY_PARAM =
   `With user_kind: one line (at least ${USER_KIND_WHY_MIN} characters), in the language you write to the user, saying what in THIS question makes it that kind. The user reads it first. ${NOT_THE_USERS_DECISION}`;

@@ -89,7 +89,6 @@ describe('what still protects him stays refused', () => {
   it.each([
     ['no summary at all', { reply: undefined, replyAt: undefined, lineReplyAt: undefined }],
     ['a summary written before his question', { replyAt: at(-60), lineReplyAt: at(-60) }],
-    ['a summary that is itself holding words', { reply: HOLDS }],
     ['a summary he wrote himself', { reply_by: 'human' }],
     ['the summary of a thread in working', { state: 'working' }],
     ['the summary of a thread in pending', { state: 'pending' }],

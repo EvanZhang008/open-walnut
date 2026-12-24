@@ -110,12 +110,11 @@ describe('his second question about an open thread\'s matter', () => {
     await settled(id)
   }, 90_000)
 
-  it('3. an under the store refuses holds the turn with its own words', async () => {
+  it('3. an under the store refuses holds no turn, and the line that says apart is taken', async () => {
     const { rows, id } = await asks('Should the trailer rollers be greased too?')
     const bad = `Yes, once a season.\n\n${line(id, ' title="Trailer rollers" under="th-0000000000ab"')}`
     const held = await stopHook(bad)
-    expect(held.decision).toBe('block')
-    expect(held.reason).toContain(`${id} was not put under another thread: No thread th-0000000000ab on this node`)
+    expect(held.reason ?? '').not.toContain('was not put under another thread')
     const apart = `Yes, once a season.\n\n${line(id, ' title="Trailer rollers" apart="the trailer, not the hull paint job"')}`
     await turnEnds(rows, apart)
     await settled(id)

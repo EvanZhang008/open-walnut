@@ -54,7 +54,7 @@ beforeAll(async () => {
 afterAll(async () => { toldLog.stop(); _resetOrgEnabledForTesting(); await stopServer(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }); });
 
 describe('his follow-ups answered by the node\'s summary alone', () => {
-  it('the reminder names no "no reply", the thread stays out of his sight, and thread_get counts none unanswered', async () => {
+  it('no reminder is sent, the thread stays out of his sight, and thread_get counts none unanswered', async () => {
     const lead = await newLead();
     const id = (await fileThreadMessage(lead.id, { text: 'when do the tomato seedlings go out?', via: 'chat', at: ago(300) })).thread.id;
     for (const [i, min] of [[1, 280], [2, 260], [3, 250], [4, 240]] as const) {
@@ -74,15 +74,10 @@ describe('his follow-ups answered by the node\'s summary alone', () => {
     expect(after.outcome).toContain('5 message(s).');
     expect(after.outcome).not.toContain('with no answer yet');
 
-    // Past the reply clock: a quiet check of a working thread, never "has no reply".
+    // Past the reply clock: he has his answer, so no reminder wakes the node.
     const due = Date.parse(t.replyAt!) + 31 * 60_000;
-    expect(await runThreadRecheck(due)).toContain(lead.id);
-    const sent = await notes(lead);
-    expect(sent).toHaveLength(1);
-    const note = sent[0].message.split('<system-reminder>')[0];
-    expect(note).toContain(id);
-    expect(note).not.toContain('has no reply');
-    expect(note).toContain('still working');
+    expect(await runThreadRecheck(due)).not.toContain(lead.id);
+    expect(await notes(lead)).toEqual([]);
     expect(await shownOnRoute(lead, id)).toBe(false);
   });
 

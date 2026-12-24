@@ -29,7 +29,6 @@ import type { Task } from '../types.js';
 import { actMarked, isPlainReaction, replyUnread, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { changedForHimAt, hasUnseenAnswer, seenFrom, shownToHim, snoozedNow, watchedNow } from './thread-view.js';
 import { inAcknowledged } from './thread-known.js';
-import { summaryPointsElsewhere } from './thread-summary-content.js';
 import { ownResult } from './thread-words-over.js';
 import { answeredUpTo, heldOpen } from './thread-answer-facts.js';
 import type { EndedTask } from './thread-settle-types.js';
@@ -47,7 +46,7 @@ export type EndedWhy = 'work' | 'quiet' | 'replaced' | 'node_done';
  * one the node gave him (its chat reply on his message, a summary it wrote itself), never a status
  * line's routine summary (`lineReplyAt` equal to `replyAt`), which rewrites the card each turn
  * whatever he asked, nor holding words (heldOpen), which leave his question open whatever the state. A card a line's words went above an unread result (thread-words-over.ts) is
- * read by that result: its own time, when it was the node's own answer. His act (actMarked, threads_settle_seen_own:
+ * read by that result: its own time, when it was the node's own answer. His act (actMarked:
  * a thanks or a receipt in any of its forms, "ok, understood, thanks." too) is no word left open, read by its
  * mark first; the older two-word rule stays for the rest (review r33 r1, M1: the act held the card as `word`).
  */
@@ -167,15 +166,14 @@ export function answerUnread(t: Pick<OrgThread, 'messages'>): boolean {
 /**
  * The open decision card of the same node that replaced `t`, or null (review 2026-11-24: never a
  * result card beside an unrelated decision on the same task). `t` is answered or pending, holds
- * nothing of his (holdsHim, and no answer he has not read), its summary only points elsewhere
- * (summaryPointsElsewhere), and a needs thread other than it is named by that summary (its id or
+ * nothing of his (holdsHim, and no answer he has not read), its summary is the line a replaced card is
+ * given (replacedLine, REPLACED_LINE_RE), and a needs thread other than it is named by that summary (its id or
  * title), or, when `t` itself once waited on him (a decision card), names one of its tasks (the
  * node aside). Pure.
  */
 export function replacedBy(t: OrgThread, file: ThreadsFile, now: number = Date.now()): string | null {
   if (t.closed || t.movedTo || (t.state !== 'answered' && t.state !== 'pending')) return null;
-  // Its summary only points elsewhere: a node's words, or the line a replaced card was given (supersedes).
-  if (!t.reply || !(summaryPointsElsewhere(t.reply) || REPLACED_LINE_RE.test(t.reply.trim())) || holdsHim(t, now) || answerUnread(t)) return null;
+  if (!t.reply || !REPLACED_LINE_RE.test(t.reply.trim()) || holdsHim(t, now) || answerUnread(t)) return null;
   const reply = t.reply;
   const own = new Set((t.tasks ?? []).filter((id) => id !== file.taskId));
   const decided = !!t.needsAt;

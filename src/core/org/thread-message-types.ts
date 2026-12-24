@@ -118,10 +118,10 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
    */
   picked?: true;
   /**
-   * His act on an answered card, decided once when it was filed (fileMessage, actOnAnswered, with
-   * threads_settle_seen_own on): a thanks or a receipt, never a new request. Every reader of the act
+   * His act on an answered card, decided once when it was filed (fileMessage,
+   * actOnAnswered): a thanks or a receipt, never a new request. Every reader of the act
    * reads this mark (actMarked), never his words again (tests/core/org/settle-seen-act-guard.test.ts).
-   * Additive: absent on data written before it and on every message filed with the switch off, which
+   * Additive: absent on data written before it and on every message filed before this was the rule, which
    * read as before; an older release keeps it and never reads it.
    */
   act?: true;
@@ -205,7 +205,7 @@ export interface ThreadAnswer {
    */
   interim?: true;
   /**
-   * threads_settle_seen_own: the answer under his act alone (ThreadMessage.act) that holds no new result
+   * The answer under his act alone (ThreadMessage.act) that holds no new result
    * for him, so it needs no reaction of his to be seen (thread-settle.ts actAnswered): a part a done,
    * working or waiting line filed (reply-part-answers.ts partAnswer), or a whole reply with no line the
    * Done check read as no result (act-reply-read.ts). An answered line's words never get it. An older

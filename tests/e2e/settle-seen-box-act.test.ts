@@ -1,5 +1,5 @@
 /**
- * threads_settle_seen_own on, the production Threads switches of 2026-12-13 (as settle-seen-reaction.test.ts), a real
+ * The production Threads switches of 2026-12-13 (as settle-seen-reaction.test.ts), a real
  * server, only the CLI faked (QA r33: "ok, understood, thanks." in Chinese, typed on an answered card from the Threads
  * screen, became a new request in 3 of 3 runs). On that screen every answered card's field is a box of the card
  * (threads_card_boxes, threads_box_input), so his words go with the box they were typed in (`threadRe`, `threadReAt`),
@@ -19,14 +19,14 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-settle-seen-
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { OPEN_WORD_MS, settleSeenOwnNow } from '../../src/core/org/thread-settle.js'
+import { OPEN_WORD_MS } from '../../src/core/org/thread-settle.js'
 import { runThreadRecheck } from '../../src/core/org/thread-recheck.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { cliStarts, cliTakes, flow, of, opensHisChat, questionAfter, readTime, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000005ee33a'
 const ON = 'ack_means_known action_needed_everywhere ask_threads asks_same_by_meaning letters_as_threads org_leaders reply_thread_line reply_turn_threads task_threads threads_ack_clear threads_ack_stays threads_apart_own_card threads_ask_is_needs threads_below threads_box_input threads_branch_keeps_parent threads_card_boxes threads_card_check threads_card_full threads_card_stream threads_card_whole threads_chat_cards threads_choice_reads_box threads_close_motion threads_close_settled threads_complete_task_closes threads_decision_one_card threads_done_group threads_done_has_result threads_feed_stable threads_fold_by_state threads_followup_joins threads_hand_quoted threads_holding_ack threads_join_later threads_kept_by_walnut threads_layers threads_layers_auto threads_leave_at_once threads_line_words_current threads_modes threads_node_closes_finished threads_one_card threads_one_matter threads_one_matter_open threads_pop_up threads_reply_is_card threads_reply_said threads_reply_tag threads_request_readable threads_requests threads_search threads_sqlite threads_working_by_task'.split(' ')
-const SWITCHES = { ...Object.fromEntries(ON.map((k) => [k, true])), threads_settle_seen_own: true }
+const SWITCHES = { ...Object.fromEntries(ON.map((k) => [k, true])) }
 
 // Chinese, QA's words: "ok, understood, thanks." with full-width commas and the ideographic full stop.
 const ACK = '\u597d\u7684\uff0c\u77e5\u9053\u4e86\uff0c\u8c22\u8c22\u3002'
@@ -67,11 +67,11 @@ beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Orchard helper', project: 'Garden' })
   flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Orchard plan.'
   await setTag(true, SWITCHES)
-  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true); expect(settleSeenOwnNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true); }, { timeout: 5000 })
 }, 60_000)
 afterAll(async () => { await stopFlow() })
 
-describe('his thanks typed in a box of an answered card, threads_settle_seen_own on (QA r33)', () => {
+describe('his thanks typed in a box of an answered card (QA r33)', () => {
   it('QA\'s words in the answer\'s box: his act, the card answered; a working line with words settles it', async () => {
     const id = await ask('How deep should the leek trench be?', 'About fifteen centimetres, earthed up as they grow.')
     await sayInBox(ACK, id)

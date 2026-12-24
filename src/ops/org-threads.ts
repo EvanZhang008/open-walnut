@@ -2,7 +2,6 @@
  * Ops for an Org node's Threads (src/core/org/threads-model.ts, routes src/web/routes/org-threads-v1.ts):
  * the user's own requests to Main, a VP or a lead, one thread per subject.
  */
-import { summaryLengthHint } from '../core/org/card-full-switch.js'
 import { z } from 'zod'
 import { defineOp } from './registry.js'
 import { withOutcome } from './outcome.js'
@@ -69,9 +68,9 @@ const OPTION_ARG = z.object({
   id: z.string().regex(/^[\w-]{1,40}$/).optional().describe('Default o1, o2...'),
   label: z.string().min(1).max(80).describe('What he clicks, a few words'),
   detail: z.string().max(200).optional().describe('One line of what it leads to'),
-  recommended: z.boolean().optional().describe('Your pick: put it first'),
+  recommended: z.boolean().optional().describe('Your pick (shown first)'),
 })
-const OPTIONS_WHY = 'With needs: the choices, your pick first; [] takes them off; 409 needs_options when the summary lists choices without them'
+const OPTIONS_WHY = 'With needs: his answers as buttons, required (409 needs_options) unless user_kind is user_info; [] takes them off'
 
 const TASK_ARG = z.string().min(1).optional().describe('Main, a lead or a task with Threads on (id or unique prefix); default: your own task')
 
@@ -81,16 +80,15 @@ interface ThreadView extends Omit<Partial<StandingThread>, 'messages'> { id: str
  * The asking arguments of thread_update and thread_create, each cut to what it means and its
  * real constraint. Which questions are his and which never are is the team charter's (the
  * always-loaded `how-we-work` block), a refusal lists every kind with its meaning
- * (org/user-kind.ts), and the refusals of the rare ones (same_ask, other_open_asks, a design
- * with no review) name the call that goes through, so the ops do not repeat USER_KIND_PARAM's
- * glossary or DESIGN_REVIEW_PARAM's example.
+ * (org/user-kind.ts), and the refusals of the rare ones (same_ask, other_open_asks) name the call
+ * that goes through, so the ops do not repeat USER_KIND_PARAM's glossary. How a question reads is the
+ * charter's too (tell-and-ask-rule.ts).
  */
 const ASK_INPUT = {
   user_kind: z.enum(USER_KINDS).optional().describe('Required with needs: which of his own kinds this ask is (How we work; a refusal lists each). Anything else is yours to decide'),
   user_kind_why: z.string().max(300).optional().describe(`With user_kind: one line (${USER_KIND_WHY_MIN}+ characters), in his language, saying what in THIS question makes it that kind`),
   user_kind_words: z.string().max(500).optional().describe('His earlier words user_kind_why rests on, verbatim'),
   user_kind_about: z.string().max(200).optional().describe('What those words were about (a task, CR, ticket or post)'),
-  design_review: z.string().max(500).optional().describe('With needs showing a design or page: another model\'s scores and what changed, or "small: <what changed>"'),
   /** Every thread op that hands a thread to the user (same-ask.ts). */
   same_ask_reason: z.string().max(300).optional().describe('After a 409 same_ask: why this is another decision (10+ characters)'),
 }
@@ -278,15 +276,12 @@ defineOp({
 })
 
 /** A type, not an interface: withOutcome takes it as a Record. */
-/** `card_note` / `card_whole`: the read of an answered card this call put in his sight (core/org/card-full.ts, threads_card_full). */
-type CardRead = { card_note?: string; card_whole?: true }
+/** `card_note`: what the read of an answered card this call put in his sight leaves unsaid (core/org/card-full.ts, threads_card_full). */
+type CardRead = { card_note?: string }
 type PatchAnswer = { thread: ThreadView; merged?: string; merged_on?: { task: string; title: string }; closed_already?: true; skipped?: Array<{ id: string; code: string }>; older_read?: { count: number; batch?: string; note?: string } } & CardRead
 
 /** What an acknowledge named that was not read, said in the answer (never a write that read nothing with no word). */
 const skippedNote = (body: PatchAnswer): string | null => (body.skipped?.length ? `Not read: ${body.skipped.map((s) => `${s.id} (${s.code === 'thread_changed' ? 'filed anew since it was drawn: read the thread again' : s.code === 'he_has_it' ? 'holding words with real words: only his own Acknowledge or reply on his card reads them' : s.code})`).join(', ')}.` : null)
-
-/** What the op says next: what the card leaves unsaid first; a card read whole is never asked to be cut short. */
-const cardNext = (body: CardRead, long: string | null): string | null => body.card_note ?? (body.card_whole ? null : long)
 
 /** Thread_update's one write (PATCH the thread, org-threads-v1.ts); thread_split titles the thread it made with it too. */
 async function patchThreadCall(call: OpCall, taskId: string, threadId: string, patch: Record<string, unknown>): Promise<PatchAnswer> {
@@ -361,13 +356,15 @@ defineOp({
   title: 'Update a Thread',
   description: 'Change one of your Threads. The common calls: '
     + 'words your chat reply does not say: {"id":"th-...","reply":"<words>","state":"answered"}; '
-    + 'ask him: {"id":"th-...","state":"needs","reply":"<what he decides, what you recommend>","user_kind":"<kind>","user_kind_why":"<why>","options":[{"label":"<pick>","recommended":true},{"label":"<other>"}]}; '
+    + 'ask him: {"id":"th-...","state":"needs","reply":"<summary>","user_kind":"<kind>","user_kind_why":"<why>","options":[{"label":"<pick>","recommended":true},{"label":"<other>"}]}; '
     + 'after he reacted: known "<tm-id>" or "all", or close "acked" or "dropped" (user_words quoting him when he asked for it); '
     + 'the same subject as another open thread: {"id":"th-...","merge_into":"th-..."} alone. '
     + `A refusal names the call that goes through. Answers a receipt; thread_get reads the thread. ${RULES_IN_PROMPT} ${THREADS_OPTIONS_RULE}`,
   // 2026-11-23: names agents sent for these in real use (72 hours of sessions): read as the declared ones
   // (thread_id is read as id by every thread op: arg-hints.ts).
   renamedInput: [{ from: 'summary', to: 'reply' }],
+  // The words of a design review, asked for until 2026-12-23: read by nothing now.
+  retiredInput: ['design_review'],
   input: UPDATE_INPUT,
   handler: async (args, call) => {
     const id = await ownTask(args, call)
@@ -421,7 +418,7 @@ defineOp({
     if (was) body = { ...body, closed_already: true }
     const read = onHisWord && body.thread ? await olderRead(call('POST', '/org/threads-sweep/keep-one', { node: body.thread.owner?.task_id ?? id, threads: [{ thread: body.thread.id, covers: body.thread.replyAt, up_to: patch.covers }], user_words: onHisWord })) : null
     if (read) body = { ...body, older_read: read }
-    const long = [skippedNote(body), read?.note ?? null, cardNext(body, await summaryLengthHint(typeof patch.reply === 'string' ? patch.reply : undefined))].filter(Boolean).join(' ') || null
+    const long = [skippedNote(body), read?.note ?? null, body.card_note].filter(Boolean).join(' ') || null
     return withOutcome(
       body,
       body.merged ? `Thread ${body.merged} is now under ${body.thread.id} "${body.thread.title}"${body.merged_on ? ` on ${body.merged_on.title}'s Threads (${body.merged_on.task}; yours closed as moved)` : ''} (${body.thread.messages?.length ?? 0} messages).`
@@ -445,7 +442,7 @@ defineOp({
 const CREATE_INPUT = {
   title: THREAD_TITLE.describe('A few words naming the matter, in the user\'s language, never a question (that is ask): it stays once he decided'),
   text: z.string().min(1).max(16000).optional().describe('Its first message, an update like any other (not with chat): what is new for him, Markdown; leave it out when you give reply'),
-  reply: z.string().max(2000).optional().describe('The card\'s summary: first what he decides and your pick, then the key points and evidence paths. Give it with answered too; a needs card without it shows text\'s first line (a long text is refused)'),
+  reply: z.string().max(2000).optional().describe('The card\'s summary, with evidence paths. Give it with answered too; a needs card without it shows text\'s first line (a long text is refused)'),
   from: z.enum(['mail', 'task', 'letter', 'trigger', 'node', 'chat']).describe('Where it came from: mail, task (a team\'s work), letter (your letter to him), trigger, node (your own finding), chat (his chat, where your rules say so)'),
   tldr: z.string().max(LATEST_MAX * 4).optional().describe(`The thread in one short line (${LATEST_MAX} characters): what it is, where it stands, no cause the replies did not give`),
   description: z.string().max(THREAD_DESCRIPTION_MAX).optional().describe(DESCRIPTION_FIELD),
@@ -467,12 +464,14 @@ defineOp({
   title: 'Open a Thread yourself',
   description: 'Opens one of your Threads, for something that reached you the user must act on or asked to follow (a mail he must answer, '
     + 'a team\'s question only he can settle, news he asked to hear about), never as a progress feed: shown as opened by you and where from; his reply is filed under it. '
-    + 'It waits on him (needs, the default), so it names user_kind and user_kind_why: {"title":"<a few words>","tldr":"<one line>","description":"<his ask and why, then what done looks like>","from":"mail","reply":"<what he decides and what you recommend>",'
+    + 'It waits on him (needs, the default), so it names user_kind and user_kind_why: {"title":"<a few words>","tldr":"<one line>","description":"<his ask and why, then what done looks like>","from":"mail","reply":"<summary>",'
     + `"user_kind":"<kind>","user_kind_why":"<why>","options":[...]}; state answered when it only tells him a result. `
     + 'For his chat: {"from":"chat","title":"...","tldr":"...","description":"..."} takes every message of his still held this turn, or the ones messages names. '
     + `${RULES_IN_PROMPT} ${THREADS_OPTIONS_RULE}`,
   // 2026-11-23: the card's summary is reply, as thread_update reads it.
   renamedInput: [{ from: 'summary', to: 'reply' }],
+  // The words of a design review, asked for until 2026-12-23: read by nothing now.
+  retiredInput: ['design_review'],
   input: CREATE_INPUT,
   handler: async (args, call) => {
     const id = await ownTask(args, call)
@@ -486,9 +485,9 @@ defineOp({
     if (typeof chat === 'string') return withOutcome(body, chat, 'No further action is required.')
     // threads_one_matter_open: its words went on the open thread about the same object; nothing was opened.
     if (body.joined) return withOutcome(body, body.joined.words, `Keep it current with thread_update on ${body.joined.into}.`)
-    const long = cardNext(body, await summaryLengthHint(typeof open.reply === 'string' ? open.reply : undefined))
+    const long = body.card_note
     // After its receipt, the node's other open threads (open_threads): it judges itself whether the new one repeats one.
-    const { same_matter: sameMatter, card_note: _note, card_whole: _whole, ...opened } = body
+    const { same_matter: sameMatter, card_note: _note, ...opened } = body
     const others = opened.open_threads?.length ? ` Your other open threads are listed in open_threads. ${sameMatter ?? ''}` : ''
     return withOutcome(opened, `Opened thread ${body.thread.id} "${body.thread.title}" (${body.thread.state}).`, `${long ? `${long} ` : ''}His reply to it is filed under it; keep it current with thread_update.${others}`)
   },

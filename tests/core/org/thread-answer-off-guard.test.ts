@@ -30,7 +30,7 @@ const WRITERS: Record<string, string> = {
 /** Lines that set `answer` but attach none: they keep, clip or encode the answer the message already holds. */
 const NOT_ATTACH: Record<string, string> = {
   'src/core/org/threads-model.ts:normalizeMessage': 'reads the stored answer back with its source checked',
-  'src/core/org/act-reply-read.ts:readActReplies': 'threads_settle_seen_own: marks the whole reply under his act nothing new for him (forAct) after the Done check read it as no result, only while the card still holds that very answer: the same answer, its words and source kept',
+  'src/core/org/act-reply-read.ts:readActReplies': 'marks the whole reply under his act nothing new for him (forAct) after the Done check read it as no result, only while the card still holds that very answer: the same answer, its words and source kept',
   'src/core/org/thread-handed-settle.ts:withSettles': 'a hand-off row already on the message gains the requests found for it and their settle time: the same answer, its words and marks kept',
   'src/core/org/thread-open-tags.ts:cleanMessage': 'a read of a stored thread takes a raw opening tag off its words (before the readers took inline openings); nothing is written back: the same answer, its words only',
   'src/core/org/thread-one-record.ts:readByReply': 'a list of its own of the answers he replied from (time, id, answer), to compare their words with the replies his Reply marked read: no message is built from it',

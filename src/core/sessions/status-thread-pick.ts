@@ -11,13 +11,12 @@
  * Pure, but for the record of when each thread was last listed (in memory, per task).
  */
 import { summaryBehindHim, summaryOwed, threadOverdue } from '../org/thread-view.js';
-import { asksHimNow } from '../org/thread-summary-content.js';
 import { owesAnswer } from '../org/thread-done-kind.js';
 import { heldOwed, owesNothingSince } from '../org/answered-since.js';
 import { handedWorkNow, type HandedWorkOf } from '../org/handed-work-read.js';
 import type { OrgThread } from '../org/threads-model.js';
 
-type Pickable = OrgThread & { asked?: boolean; joined?: unknown; held?: { like: string }; wrote?: boolean; untitled?: boolean; retitle?: boolean; near?: readonly string[]; besideOnly?: boolean };
+type Pickable = OrgThread & { asked?: boolean; joined?: unknown; held?: { like: string }; wrote?: boolean; untitled?: boolean; near?: readonly string[]; besideOnly?: boolean };
 
 /** The ranks needRank gives, by name (lower is more need). The table is the one list of them. */
 export const NEED_RANK = { asks: 0, joined: 1, behind: 2, overdue: 3, owed: 4, title: 5, wrote: 6, rest: 7 } as const;
@@ -30,9 +29,8 @@ const listedAt = new Map<string, Map<string, number>>();
 /**
  * How much a thread needs a line now: lower is more. His words on the thread after its summary
  * come before a mere reaction to check: on his VP (2026-11-24) "he wrote elsewhere since an answer
- * here" held for 68 of 91 threads, his words on the thread itself for 10. A card an older build
- * stored asking him to decide out of his Needs you is asked first, as a dropped line is
- * (status-thread-asked.ts; the tidy check reads the same words, thread-capture.ts).
+ * here" held for 68 of 91 threads, his words on the thread itself for 10. A thread whose decision line
+ * was not written is asked first (status-thread-asked.ts).
  * A question of his that holds only holding words is owed whatever its state and description
  * (owesAnswer), and one handed to tasks that all stopped waits on the node for its result now, as
  * his words after the summary do (resultDue). 2026-12-12: once a status answer's words became an
@@ -46,13 +44,13 @@ export function needRank(t: Pickable, now: number): number {
 
 /** needRank by name. Pure. */
 export function needName(t: Pickable, now: number): NeedName {
-  if (t.asked || (t.state !== 'needs' && asksHimNow(t.reply))) return 'asks';
+  if (t.asked) return 'asks';
   if (t.joined || t.held) return 'joined';
   if (summaryBehindHim(t) || resultDue(t)) return 'behind';
   if (threadOverdue(t, now)) return 'overdue';
   // Holding words the node answered past after his last message are owed no more (answered-since.ts).
   if (summaryOwed(t) || (owesAnswer(t) && !owesNothingSince(t))) return 'owed';
-  if (t.untitled || t.retitle) return 'title';
+  if (t.untitled) return 'title';
   if (t.wrote) return 'wrote';
   return 'rest';
 }

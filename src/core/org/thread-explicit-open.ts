@@ -26,7 +26,6 @@
  *    state working (out of his sight until the reply's line gives its state, as a provisional thread is).
  * The reply then writes its words between the thread's open and end lines, as for any thread.
  */
-import { tldrRefusal } from './thread-tldr-check.js';
 import type { OrgThread, ThreadMessage, ThreadsFile, ThreadWriter } from './threads-model.js';
 import { clipTo } from './thread-answer-max.js';
 import { THREAD_DESCRIPTION_MAX, THREAD_TITLE_MAX } from './threads-model-facts.js';
@@ -53,10 +52,7 @@ export interface ChatOpened { thread: OrgThread; took: ThreadMessage[]; left?: T
 
 /** A chat open needs only its title (2026-12-21: tldr and description are the node's to add when it likes; one missing is said in the answer, thread-label-check.ts). Pure. */
 export function chatOpenRefusal(input: Partial<Record<keyof ChatOpenInput, unknown>>): string | null {
-  if (typeof input.title !== 'string' || !input.title.trim()) return 'A thread for his chat needs a title (a few words).';
-  // A TL;DR it gives is checked as every node's is (thread-tldr-check.ts).
-  const tldr = typeof input.tldr === 'string' ? input.tldr : '';
-  return tldr.trim() ? tldrRefusal({ id: 'the new thread', title: input.title, description: typeof input.description === 'string' ? input.description : '' }, tldr) : null;
+  return typeof input.title !== 'string' || !input.title.trim() ? 'A thread for his chat needs a title (a few words).' : null;
 }
 
 /**

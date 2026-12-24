@@ -35,9 +35,9 @@ import { checkStatuses } from '../../src/core/status-consistency.js'
 
 const ASK_LEAD = 'Should we create three alpha test accounts?'
 const ASK_CHILD = 'Create the three alpha test accounts?'
-/** The background an agent's needs line carries (ask-clarity.ts bareCardRefusal refuses a bare ask). */
+/** The background an agent's needs line carries. */
 const MORE = { ask_more: 'Each test account costs $20 a month; the alpha stages start on Monday.' }
-/** The choices of ASK_LEAD: a question asking a choice carries its buttons (ask-choice.ts). */
+/** The choices of ASK_LEAD: a question asking a choice carries its buttons. */
 const ACCOUNTS = ['Create the accounts', 'Skip the accounts'] as const
 let base = ''
 let n = 0

@@ -10,7 +10,7 @@
  */
 import type { Task } from '../types.js';
 import { userKindVerdict } from '../org/user-kind.js';
-import { choiceLabels, choiceShapes } from '../org/ask-clarity.js';
+import { choiceShapes } from '../org/ask-card.js';
 import { ASK_KINDS, ASK_MORE_MAX, ASK_OPTIONS_MAX, ASK_OPTIONS_MIN, choiceCountHolds, type AskKind, type AskOption, type StatusLineBy, type StatusReport, type WaitKind } from '../user-status.js';
 import { AskOptionsError, readAskOptions } from '../ask-options.js';
 import { askSinceStamp, needsSinceOf, settleCheck, type UserSaid } from './user-spoke.js';
@@ -38,8 +38,6 @@ export interface ReportChange {
   /** needs: the user's earlier words user_kind_why rests on, and what they were about (org/user-kind.ts). Never stored. */
   user_kind_words?: string;
   user_kind_about?: string;
-  /** needs with a design or picture: who reviewed it and what they checked (org/ask-clarity.ts). Never stored. */
-  design_review?: string;
   /** needs: the decision it is (ask-decision.ts): its id, kept in other words, or "new" for another decision. */
   ask_id?: string;
   /** needs, the same decision: what is really new about it (a fact, an option, a deadline). */
@@ -87,14 +85,12 @@ export function reportOfChange(raw: unknown, by: StatusLineBy, byName: string | 
   if (c.state === 'needs' && (!ask || ask.length < 3)) throw new ReportChangeError('report.state needs takes the concrete ask: what the user must decide or do');
   if (c.state === 'waiting' && !waitingOn) throw new ReportChangeError('report.state waiting takes waiting_on: on whom or what it waits');
   const shape = c.state === 'needs' ? askShapeOf(c) : {};
-  // The options as checked (ask-options.ts), the card's keys: one reader of them.
-  const shown: Pick<StatusReport, 'ask_kind' | 'ask_options'> = shape;
   // A Needs you a task or lead puts on the user names which of their kinds it is, as a letter does
   // (org/user-kind.ts); a person's own line is never asked. The task's own turn-end report is judged
   // in readStatusReport (an ask with no kind reads as a report to its lead).
   let own: { kind: string; why: string } | undefined;
   if (c.state === 'needs' && by !== 'human') {
-    const verdict = userKindVerdict({ ...c, subject: ask, detail: typeof c.ask_more === 'string' ? c.ask_more : '', labels: choiceLabels(shown.ask_options), choices: choiceShapes(shown.ask_options, shown.ask_kind) });
+    const verdict = userKindVerdict({ ...c, subject: ask });
     if (!verdict.ok) throw new ReportChangeError(verdict.message.replace(/^Not sent to the user:/, 'Not put on the user:'), 'user_kind', 409);
     own = { kind: verdict.kind, why: verdict.why };
   }
@@ -172,21 +168,23 @@ export type ReportSetter = { taskId: string; title?: string; sessionId?: string 
  */
 export async function setTaskReport(
   taskId: string, raw: unknown, setter: ReportSetter | null, nowMs = Date.now(),
-): Promise<{ task: Task; phase: string | null; userSaid?: UserSaid }> {
-  // A close-only ask on his cited words stands on words of his in the record (org/close-only-ask.ts), read before any lock.
+): Promise<{ task: Task; phase: string | null; userSaid?: UserSaid; to_fix?: string }> {
+  // Words it cites as his are in his record (org/cited-words.ts), read before any lock.
   if (setter && 'taskId' in setter && (raw as ReportChange | null)?.state === 'needs') {
     const c = raw as ReportChange & Record<string, unknown>;
-    const refusal = await (await import('../org/close-ask-doors.js')).closeAskWordsRefusal(taskId, setter.taskId, { kind: c.user_kind ?? c.userKind, words: c.user_kind_words ?? c.userKindWords, question: text(c.ask) });
+    const refusal = await (await import('../org/cited-words.js')).citedWordsNotHis(taskId, setter.taskId, { kind: c.user_kind ?? c.userKind, words: c.user_kind_words ?? c.userKindWords });
     if (refusal) throw new ReportChangeError(refusal.replace(/^Not sent to the user:/, 'Not put on the user:'), 'user_kind', 409);
   }
   // Read by meaning before any lock (org/card-whole.ts): a person's own line is never asked.
-  const read = setter ? await refuseReportNotWhole(taskId, raw, nowMs) : null;
+  const read = setter ? await readReportCard(taskId, raw, nowMs) : null;
+  // What the card leaves unsaid is told on the answer; the write went as given.
+  const answered = <T extends object>(out: T): T & { to_fix?: string } => (read?.gap ? { ...out, to_fix: `The report is set; ${read.gap}` } : out);
   if ((raw as ReportChange | null)?.same_as) {
     const { WALNUT_HOME } = await import('../../constants.js');
     // Two tasks referencing each other must recheck under the same lock, not both pass on stale reads.
-    return withFileLock(`${WALNUT_HOME}/cache/decision-owner.json`, () => saveTaskReport(taskId, raw, setter, nowMs, read));
+    return withFileLock(`${WALNUT_HOME}/cache/decision-owner.json`, async () => answered(await saveTaskReport(taskId, raw, setter, nowMs, read)));
   }
-  return saveTaskReport(taskId, raw, setter, nowMs, read);
+  return answered(await saveTaskReport(taskId, raw, setter, nowMs, read));
 }
 
 /** The ask's card as he reads it: its task's title, the ask, ask_more and the buttons. The one builder, the door's and the later read's (org/card-owed.ts). Pure. */
@@ -229,13 +227,13 @@ export function reportIsDoorCard(r: StatusReport | null | undefined): r is Statu
 }
 
 /**
- * A Needs you a call puts on the user carries what it refers to (org/card-whole.ts): his card shows
- * the task's title, the ask, ask_more and the buttons, and nothing else. Read once the word checks
- * pass (a change they refuse is refused by the write itself); no answer from the model lets it go.
+ * The reads of a Needs you a call puts on the user (org/card-whole.ts readCardAtDoor): his card shows
+ * the task's title, the ask, ask_more and the buttons, and nothing else. A step that sends words in his
+ * name without them is refused; what the card leaves unsaid is told. Read once the field checks pass (a change they refuse is refused by the write itself); no answer from the model lets it go.
  */
-async function refuseReportNotWhole(taskId: string, raw: unknown, nowMs: number): Promise<DoorRead | null> {
+async function readReportCard(taskId: string, raw: unknown, nowMs: number): Promise<DoorRead | null> {
   if ((raw as ReportChange | null)?.state !== 'needs') return null;
-  const { cardNotWholeRefusal, cardWholeOn } = await import('../org/card-whole.js');
+  const { readCardAtDoor, cardWholeOn } = await import('../org/card-whole.js');
   // Off (experiment threads_card_whole): nothing is read, as before.
   if (!(await cardWholeOn())) return null;
   let shown: StatusReport;
@@ -243,9 +241,8 @@ async function refuseReportNotWhole(taskId: string, raw: unknown, nowMs: number)
   const { getTask } = await import('../task-manager.js');
   const task = await getTask(taskId).catch(() => null);
   if (!task) return null;
-  // The kind it names, as checked (shown.ask_own), for the kind read (org/card-kind-read.ts).
-  const claim = shown.ask_own ? { kind: shown.ask_own.kind, why: shown.ask_own.why } : undefined;
-  const read = await cardNotWholeRefusal(reportFace(task.title, shown), 'report', task.id, task.id, claim ? { claim } : {});
+  // The kind it names, as checked (shown.ask_own), asks for the words read (org/card-kind-read.ts).
+  const read = await readCardAtDoor(reportFace(task.title, shown), 'report', task.id, task.id, shown.ask_own ? { claim: { kind: shown.ask_own.kind } } : {});
   if (read.refusal) throw new ReportChangeError(read.refusal, 'not_on_card', 409);
   return read;
 }

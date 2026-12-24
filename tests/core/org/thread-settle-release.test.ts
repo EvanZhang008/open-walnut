@@ -18,10 +18,10 @@ const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 const ROOT = path.resolve(__dirname, '../../..')
 const SID = 'sess-orchard-1'
 
-/** He asks about the pear tree, reads the chat reply, asks about the gate: the first one settles. */
+/** He asks about the pear tree, reads the chat reply and says so, then asks about the gate: the first one settles. */
 function settled(): { file: ThreadsFile; id: string } {
   const one = fileMessage(emptyThreads(TASK), { text: 'When should the pear tree be pruned?', via: 'chat', sid: SID, at: at(0) })
-  const t: OrgThread = { ...one.thread, state: 'answered', messages: [{ ...one.thread.messages[0], answer: { text: 'Late winter, before the buds open.', at: at(1), sid: SID } }] }
+  const t: OrgThread = { ...one.thread, state: 'answered', known: { through: one.thread.messages[0].id, by: 'agent', at: at(11) }, messages: [{ ...one.thread.messages[0], readAt: at(10), answer: { text: 'Late winter, before the buds open.', at: at(1), sid: SID } }] }
   const two = fileMessage({ ...one.file, threads: [t] }, { text: 'Is the gate latch fixed?', via: 'chat', sid: SID, at: at(10) })
   const r = settleFile(two.file, { now: T0 + 20 * 60_000, except: new Set([two.thread.id]) })
   expect(r.closed).toEqual([t.id])

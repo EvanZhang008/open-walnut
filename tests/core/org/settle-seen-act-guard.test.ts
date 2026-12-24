@@ -1,5 +1,5 @@
 /**
- * Guard (review r31 r1, B1 and m4; threads_settle_seen_own): his act on an answered card (a thanks or a
+ * Guard (review r31 r1, B1 and m4): his act on an answered card (a thanks or a
  * receipt) is decided ONCE, when his message is filed (threads-model.ts fileMessage, actOnAnswered), and
  * kept as the message's `act` mark. Every reader of the act reads that mark (actMarked), never his words:
  *   - every function in src/ that reads the act (calls actMarked, or actsOnly over it) is listed in
@@ -12,16 +12,15 @@
  *     recordReaction with his message appended), found by what it writes, is listed in DOORS: the act's
  *     door appends the marked message; a new such door fails until it is listed;
  *   - no code reads the stored mark (`.act`) but actMarked and the stored file's normalizer (review r31
- *     r2, m5: a direct read also skips the switch); the files whose `.act` is another object's are listed;
+ *     r2, m5); the files whose `.act` is another object's are listed;
  *   - by behaviour: a thanks filed on an answered card through every via and every way of filing it
- *     that leaves it his newest word on the card still answered carries the act mark (switch on), and
- *     with the switch off every door files it as before (no mark, the act's door makes the card working).
+ *     that leaves it his newest word on the card still answered carries the act mark.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, normalizeThreads, SAME_CONVERSATION_MS, type OrgThread } from '../../../src/core/org/threads-model.js'
-import { OPEN_WORD_MS, setSettleSeenOwn, settleVerdict } from '../../../src/core/org/thread-settle.js'
+import { OPEN_WORD_MS, settleVerdict } from '../../../src/core/org/thread-settle.js'
 import { heldWhy } from '../../../src/core/org/thread-ended.js'
 import { cardView } from '../../../src/core/org/thread-view.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
@@ -79,7 +78,6 @@ const DOORS: Record<string, string> = {
   'messages: [...named.messages, acted]': 'his act on an answered card: the message with its act mark',
 }
 
-afterEach(() => setSettleSeenOwn(false))
 
 describe('his act is read by its mark, decided once when filed', () => {
   it('every reader of the act is listed and reads the mark, never his words', () => {
@@ -109,10 +107,9 @@ describe('his act is read by its mark, decided once when filed', () => {
       for (const f of functions(text)) if (/\breadsAsThanks\(/.test(f.body) && !/^export function readsAsThanks/.test(f.body.trimStart())) calls.push(`${rel} ${f.name}`)
     }
     expect(calls).toEqual(['src/core/org/threads-model.ts actOnAnswered'])
-    // The act's own ask check is the settled rule's one (thread-settle.ts cardAsksHim), never a copy.
+    // A thanks to an answer that asks him answers it (thread-settle.ts cardAsksHim), so it is no act.
     const decide = functions(code(read('src/core/org/threads-model.ts'))).find((f) => f.name === 'actOnAnswered')!.body
     expect(decide).toMatch(/return !cardAsksHim\(t\);/)
-    expect(code(read('src/core/org/thread-settle.ts'))).toMatch(/if \(cardAsksHim\(t\)\) return stay\('asks'\);/)
   })
 
   it('every door that files his message as a reaction is listed, found by what it writes', () => {
@@ -132,20 +129,17 @@ describe('his act is read by its mark, decided once when filed', () => {
     expect(code(read('src/core/org/threads-model.ts'))).toMatch(/if \(target === named && actOnAnswered\(named, message, reopened \|\| \(inBox && !boxReads\)\)\) \{\n\s*const acted: ThreadMessage = \{ \.\.\.message, act: true \};/)
   })
 
-  it('the act door writes the mark, it survives a read of the stored file, and the switch off writes none', () => {
+  it('the act door writes the mark, and it survives a read of the stored file', () => {
     const answered = () => {
       const one = fileMessage(emptyThreads('orchard-lead'), { text: 'When should the plums be thinned?', via: 'chat', sid: 's1', at: '2026-12-13T08:00:00.000Z', newThreadId: 'th-0101a0b1' })
       const t: OrgThread = { ...one.thread, state: 'answered', messages: [{ ...one.thread.messages[0]!, answer: { text: 'In early June.', at: '2026-12-13T08:01:00.000Z', sid: 's1' } }] }
       return { ...one.file, threads: [t] }
     }
     const thanks = (f: ReturnType<typeof answered>) => fileMessage(f, { text: 'thanks', via: 'follow-up', sid: 's1', at: '2026-12-13T08:10:00.000Z', threadId: 'th-0101a0b1' })
-    setSettleSeenOwn(true)
     const r = thanks(answered())
     expect(r.message.act).toBe(true)
     const back = normalizeThreads(JSON.parse(JSON.stringify(r.file)), 'orchard-lead')
     expect(back.threads[0]!.messages[1]!.act).toBe(true)
-    setSettleSeenOwn(false)
-    expect(thanks(answered()).message.act).toBeUndefined()
   })
 
   it('no code reads the stored act mark but actMarked and the normalizer', () => {
@@ -181,7 +175,6 @@ describe('his act is read by its mark, decided once when filed', () => {
     const file = { ...one.file, threads: [t] }
     const thanks = (extra: Record<string, unknown>, text = '\u597d\u7684\uff0c\u77e5\u9053\u4e86\uff0c\u8c22\u8c22\u3002') =>
       fileMessage(file, { text, via: 'follow-up', sid: 's1', at: at(10), threadId: 'th-0101a0b1', ...extra } as Parameters<typeof fileMessage>[1])
-    setSettleSeenOwn(true)
     const kept = thanks({ re: q.id, reAt: at(1) })
     expect(kept.message.act).toBe(true)
     expect(kept.message.re).toBe(q.id)
@@ -193,10 +186,6 @@ describe('his act is read by its mark, decided once when filed', () => {
     const consent = thanks({ re: q.id, reAt: at(1) }, 'yes, thanks')
     expect(consent.message.act).toBeUndefined()
     expect(consent.thread.state).toBe('working')
-    setSettleSeenOwn(false)
-    const off = thanks({ re: q.id, reAt: at(1) })
-    expect(off.message.act).toBeUndefined()
-    expect(off.thread.state).toBe('working')
   })
 
   // QA r33, the chat's own composer: the older join rule (thread-question.ts isPlainReaction) takes two words at most, so
@@ -208,20 +197,12 @@ describe('his act is read by its mark, decided once when filed', () => {
     const t: OrgThread = { ...one.thread, state: 'answered', replyAt: at(1), messages: [{ ...one.thread.messages[0]!, answer: { text: 'Fifteen centimetres in the row.', at: at(1), sid: 's1' } }] }
     const file = { ...one.file, threads: [t] }
     const ack = (min: number) => fileMessage(file, { text: '\u597d\u7684\uff0c\u77e5\u9053\u4e86\uff0c\u8c22\u8c22\u3002', via: 'chat', sid: 's1', at: at(min), joinRecent: SAME_CONVERSATION_MS, newThreadId: 'th-0202a0b2' })
-    setSettleSeenOwn(true)
     for (const min of [2, 10]) {
       const r = ack(min)
       expect(r.thread.id, `${min} min`).toBe('th-0101a0b1')
       expect(r.joined, `${min} min`).toBe('reaction')
       expect(r.message.act, `${min} min`).toBe(true)
       expect(r.thread.state, `${min} min`).toBe('answered')
-    }
-    setSettleSeenOwn(false)
-    for (const min of [2, 10]) {
-      const r = ack(min)
-      expect(r.joined, `${min} min`).toBeUndefined()
-      expect(r.message.act, `${min} min`).toBeUndefined()
-      expect(r.thread.id, `${min} min`).not.toBe('th-0101a0b1')
     }
   })
 
@@ -248,23 +229,16 @@ describe('his act is read by its mark, decided once when filed', () => {
       'letter late': 'a letter is never his act', 'letter box': 'a letter is never his act',
     }
     const acted: string[] = []
-    const off = new Map<string, { state: string; act: unknown }>()
-    for (const on of [false, true]) {
-      setSettleSeenOwn(on)
-      for (const via of VIAS) for (const [way, extra] of Object.entries(WAYS)) {
-        const key = `${via} ${way}`
-        const r = fileMessage(answered(), { text: 'thanks', via, sid: 's1', at: at(10), ...extra } as Parameters<typeof fileMessage>[1])
-        if (!on) { expect(r.message.act, key).toBeUndefined(); off.set(key, { state: r.thread.state, act: r.message.act }); continue }
-        const newest = r.thread.id === 'th-0101a0b1' && r.thread.state === 'answered' && r.thread.messages.at(-1)?.id === r.message.id
-        if (r.message.act) { acted.push(key); expect(r.thread.state, key).toBe('answered') } else if (newest) expect(NO_ACT[key], `${key}: his thanks kept the card answered with no act mark`).toBeDefined()
-        else expect(r.thread.state, key).toBe(off.get(key)!.state)
-      }
+    for (const via of VIAS) for (const [way, extra] of Object.entries(WAYS)) {
+      const key = `${via} ${way}`
+      const r = fileMessage(answered(), { text: 'thanks', via, sid: 's1', at: at(10), ...extra } as Parameters<typeof fileMessage>[1])
+      const newest = r.thread.id === 'th-0101a0b1' && r.thread.state === 'answered' && r.thread.messages.at(-1)?.id === r.message.id
+      if (r.message.act) { acted.push(key); expect(r.thread.state, key).toBe('answered') } else if (newest) expect(NO_ACT[key], `${key}: his thanks kept the card answered with no act mark`).toBeDefined()
     }
-    // The act's own door, his thanks typed on the card, is among them; with the switch off it made the card working, as before.
+    // The act's own door, his thanks typed on the card, is among them.
     expect(acted).toContain('follow-up live')
     // The chat's own composer: his thanks joined to the newest answer is his act too (QA r33).
     expect(acted).toContain('chat joined')
-    expect(off.get('follow-up live')!.state).toBe('working')
   })
   // Review r33 r1, M1: the sweeps' and the settled rule's "word of his left open" (thread-ended.ts hisWordOpen)
   // used the older two-word rule, so his act in three phrases held the card as `word` for ever.
@@ -281,21 +255,20 @@ describe('his act is read by its mark, decided once when filed', () => {
       chat: { via: 'chat', joinRecent: SAME_CONVERSATION_MS, newThreadId: 'th-0202a0b2' },
     }
     const after = T0 + 10 * 60_000 + OPEN_WORD_MS + 60_000
-    setSettleSeenOwn(true)
     for (const text of ['\u597d\u7684\uff0c\u77e5\u9053\u4e86\uff0c\u8c22\u8c22\u3002', 'ok, understood, thanks.', '\u8c22\u8c22\u3002', 'thanks']) {
       for (const [door, extra] of Object.entries(DOORS_BY)) {
         const r = fileMessage(file, { text, sid: 's1', at: at(10), ...extra } as Parameters<typeof fileMessage>[1])
         const key = `${door} ${text}`
         expect(r.message.act, key).toBe(true)
         expect(heldWhy(r.thread, after), key).toBeNull()
-        expect(settleVerdict(r.thread, r.file, { now: after, replyIsCard: true }), key).toMatchObject({ closes: true })
+        expect(settleVerdict(r.thread, r.file, { now: after }), key).toMatchObject({ closes: true })
       }
     }
   })
 
   // Review r33 r1, M2: the chat's join right after his last word took a card waiting on his decision (needs,
   // options) as his reaction: the decision stayed on Needs you. Only an answered card takes his act so.
-  it('by behaviour: a word in the composer on a card waiting on his decision is no act, the switch on or off', () => {
+  it('by behaviour: a word in the composer on a card waiting on his decision is no act', () => {
     const T0 = Date.parse('2026-12-13T08:00:00.000Z')
     const at = (m: number) => new Date(T0 + m * 60_000).toISOString()
     const one = fileMessage(emptyThreads('orchard-lead'), { text: 'When should the plums be thinned?', via: 'chat', sid: 's1', at: at(0), newThreadId: 'th-0101a0b1' })
@@ -307,22 +280,16 @@ describe('his act is read by its mark, decided once when filed', () => {
     }
     for (const state of ['needs', 'working'] as const) {
       for (const text of ['\u597d\u7684', 'thanks', '\u597d\u7684\uff0c\u77e5\u9053\u4e86\uff0c\u8c22\u8c22\u3002']) {
-        const run = (on: boolean) => {
-          setSettleSeenOwn(on)
-          return fileMessage(forState(state), { text, via: 'chat', sid: 's1', at: at(2), joinRecent: SAME_CONVERSATION_MS, newThreadId: 'th-0202a0b2' })
-        }
-        const off = run(false)
-        const on = run(true)
+        const r = fileMessage(forState(state), { text, via: 'chat', sid: 's1', at: at(2), joinRecent: SAME_CONVERSATION_MS, newThreadId: 'th-0202a0b2' })
         const key = `${state} ${text}`
-        expect(on.message.act, key).toBeUndefined()
-        expect({ joined: on.joined, state: on.thread.state, options: on.thread.options, created: on.created }, key)
-          .toEqual({ joined: off.joined, state: off.thread.state, options: off.thread.options, created: off.created })
+        expect(r.message.act, key).toBeUndefined()
+        const card = r.file.threads.find((t) => t.id === 'th-0101a0b1')!
+        expect({ state: card.state, options: card.options }, key).toEqual({ state, options: state === 'needs' ? ['thin', 'leave'] : undefined })
       }
     }
     // His bare "ok" in the composer never hangs on a card waiting on his decision as his reaction (review
     // 2026-12-20 B8: it hung there while the card stayed on Needs you): it goes the older way, his own
     // message for the agent to file, and the card still waits on him, untouched.
-    setSettleSeenOwn(true)
     const r = fileMessage(forState('needs'), { text: '\u597d\u7684', via: 'chat', sid: 's1', at: at(2), joinRecent: SAME_CONVERSATION_MS, newThreadId: 'th-0202a0b2' })
     expect(r.joined).toBeUndefined()
     expect(r.created).toBe(true)
@@ -338,7 +305,6 @@ describe('his act is read by its mark, decided once when filed', () => {
   it('by behaviour: his act in the last unread box of a card still owing him a question takes his Acknowledge\'s state', () => {
     const T0 = Date.parse('2026-12-13T08:00:00.000Z')
     const at = (m: number) => new Date(T0 + m * 60_000).toISOString()
-    setSettleSeenOwn(true)
     let r = fileMessage(emptyThreads('orchard-lead'), { text: 'When should the plums be thinned?', via: 'chat', sid: 's1', at: at(0), newThreadId: 'th-0101a0b1' })
     const q1 = r.thread.messages[0]!
     let t: OrgThread = { ...r.thread, state: 'answered', replyAt: at(1), messages: [{ ...q1, answer: { text: 'In early June.', at: at(1), sid: 's1' } }] }
@@ -348,16 +314,10 @@ describe('his act is read by its mark, decided once when filed', () => {
     // His new question typed in box 1: box 2 is still unread, so the card stays answered.
     const asked = fileMessage({ ...r.file, threads: [t] }, { text: 'How many per branch?', via: 'follow-up', sid: 's1', at: at(4), threadId: t.id, re: q1.id, reAt: at(1) })
     expect(asked.thread.state).toBe('answered')
-    const thanks = (on: boolean) => {
-      setSettleSeenOwn(on)
-      return fileMessage(asked.file, { text: 'thanks', via: 'follow-up', sid: 's1', at: at(5), threadId: t.id, re: q2.id, reAt: at(3) })
-    }
-    const on = thanks(true)
+    const on = fileMessage(asked.file, { text: 'thanks', via: 'follow-up', sid: 's1', at: at(5), threadId: t.id, re: q2.id, reAt: at(3) })
     expect(on.message.act).toBe(true)
     expect(on.thread.state).toBe('working')
-    expect(thanks(false).thread.state).toBe('working')
     // No question owed him and box 1 still unread: his act in box 2 keeps the card answered.
-    setSettleSeenOwn(true)
     const none = fileMessage({ ...r.file, threads: [t] }, { text: 'thanks', via: 'follow-up', sid: 's1', at: at(5), threadId: t.id, re: q2.id, reAt: at(3) })
     expect(none.message.act).toBe(true)
     expect(none.thread.state).toBe('answered')
@@ -375,22 +335,12 @@ describe('his act is read by its mark, decided once when filed', () => {
     try {
       for (const text of ['ok, understood, thanks.', 'makes sense', 'Roger, thanks.', '\u597d\u7684\uff0c\u77e5\u9053\u4e86\uff0c\u8c22\u8c22\u3002', 'thanks']) {
         for (const [door, extra] of Object.entries({ box: { re: q.id, reAt: at(1) }, card: {} })) {
-          setSettleSeenOwn(true)
           const r = fileMessage(file, { text, via: 'follow-up', sid: 's1', at: at(10), threadId: t.id, ...extra } as Parameters<typeof fileMessage>[1])
           const key = `${door} ${text}`
           expect(r.message.act, key).toBe(true)
           expect(cardView(r.thread, new Set(), { reply: true }).asks ?? [], key).toEqual([])
-          // The switch off: the mark is read by no one, the card face as before it.
-          setSettleSeenOwn(false)
-          const before = cardView({ ...r.thread, messages: r.thread.messages.map(({ act: _a, ...m }) => m) }, new Set(), { reply: true }).asks ?? []
-          expect((cardView(r.thread, new Set(), { reply: true }).asks ?? []).length, key).toBe(before.length)
         }
       }
     } finally { setReplyIsCard(false) }
-  })
-
-  it('the web hands in the same switch for the mark the card face reads', () => {
-    expect(code(read('web/src/components/org/reads-nothing-switch.ts'))).toMatch(/setActMarkRead\(\(\) => experimentalOn\('threads_settle_seen_own'\)\);/)
-    expect(code(read('src/core/org/settle-seen-switch.ts'))).toMatch(/setActMarkRead\(seenOwnFlag\.now\);/)
   })
 })

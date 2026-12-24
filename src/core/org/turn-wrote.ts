@@ -15,7 +15,7 @@
  * marked once closed, and the read side lists it as the thread it went into, a closed one as closed.
  * That write changes no card, so its change event is the quiet kind (lib/threads-change.ts). A mark
  * only ever adds a line: the end's mark takes the place of an earlier mark only when that one carries
- * the same reply row (withMark); an op's mark, the Stop check's and another reply's stay, and the read
+ * the same reply row (withMark); an op's mark and another reply's stay, and the read
  * side lists a thread once per row.
  * The doors a turn writes through mark their write by running it inside `writtenByTurn`
  * (TURN_WRITE_DOORS lists every door and why it marks or not; tests/core/org/turn-wrote-guard.test.ts
@@ -54,7 +54,6 @@ export const TURN_WRITE_DOORS: Readonly<Record<string, string>> = {
   'POST /tasks/:id/threads/open': 'links: thread_create (a new thread)',
   'POST /tasks/:id/threads/:thread/split': 'links: thread_split (a new thread of its own; into another one only with a new summary or state)',
   'reply card lines': 'links: the card lines of the turn\'s last words, applied at its end; every line accepted, changed or not (markTurnLines)',
-  'reply card lines at stop': 'links: a decision line the check before the turn\'s end puts up',
   'inbox update filed as a thread': 'links: a human_inbox_send update filed as its thread\'s new summary or a new thread (the inbox send route and the relay run human-inbox/letter-to-thread.ts inside writtenByTurn)',
   'POST /tasks/:id/threads': 'quiet: thread_file files his own words, the node writes no answer there',
   'PUT /tasks/:id/threads/:thread/follow-ups/:messageId': 'quiet: his follow-up from a card, never a session\'s',

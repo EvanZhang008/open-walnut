@@ -64,8 +64,6 @@ export interface ThreadPatch {
   /** With user_kind: the user's earlier words the reason rests on, and what they were about (user-kind.ts). Never stored. */
   user_kind_words?: string;
   user_kind_about?: string;
-  /** With a design or picture in it: who reviewed it and what they checked (ask-clarity.ts). Never stored. */
-  design_review?: string;
   /** With state needs from an agent: why it asks what a task in the node's team already asks (same-ask.ts). Never stored. */
   same_ask_reason?: string;
   /** With close from a node: his own words asking for it (closeAskOf). Never stored. */

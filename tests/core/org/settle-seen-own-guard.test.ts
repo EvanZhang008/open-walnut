@@ -3,7 +3,7 @@
  * settled rule, the day-old close of a done card, the close of a completed task's cards, and any new
  * one) is found here from the source and named with what it rests on:
  *   - his having seen the answer ('seen'): it goes through settleVerdict, whose rule 3 asks the one
- *     "he reacted to this card" check (thread-settle.ts reactedOnCard, gated by threads_settle_seen_own:
+ *     "he reacted to this card" check (thread-settle.ts reactedOnCard:
  *     with it on, only his words on or about the card count);
  *   - nothing on it for him ('done'): it asks the one "nothing waits on him" check (waitsOnHim);
  *   - both, at his press ('both', the Organize key's close): it asks closeStay, which asks that no reply
@@ -135,31 +135,25 @@ describe('every close Walnut makes by itself goes through its check', () => {
       }
     }
     expect(Object.keys(found).sort()).toEqual(Object.keys(DOORS).sort())
-    // closeSettles: the settled switch, then the rule's verdict on the card itself (its rule 3 the gated seen check).
+    // closeSettles: the settled switch, then the rule's verdict on the card itself (its rule 3 the seen check).
     const door = functions(code(read('src/core/org/thread-settle.ts'))).find((f) => f.name === 'closeSettles')!.body
     expect(door).toMatch(/return settleNow\(\) && settleVerdict\(t, file, \{[^}]*\}\)\.closes;/)
     // The node's own close asks it before its reaction check (threads-model.ts patch close).
     expect(code(read('src/core/org/threads-model.ts'))).toMatch(/!closeSettles\(file, cur, at\)\) checkClose\(/)
   })
 
-  it('the settled rule\'s seen check is the one "he reacted to this card" reader, gated by threads_settle_seen_own', () => {
+  it('the settled rule\'s seen check is the one "he reacted to this card" reader', () => {
     const rule = code(read('src/core/org/thread-settle.ts'))
     const verdict = functions(rule).find((f) => f.name === 'settleVerdict')!.body
-    // The switch is read in the rule, and with it on, an answer not read on the card keeps it, as does an unread summary.
-    expect(verdict).toMatch(/const ownOnly = settleSeenOwnNow\(\);/)
-    expect(verdict).toMatch(/if \(reactedOnCard\(x, presentAt\(\[\.\.\.his, \.\.\.x\.messages\], seenFrom\(a\), awayMs\)\)\) continue;\n\s*if \(why\) return stay\(why\);\n\s*if \(ownOnly\) return stay\('not_seen_on_card'\);/)
+    // An answer he did not react to on the card keeps it, as does an unread summary.
+    expect(verdict).toMatch(/if \(exchanges\.some\(\(x\) => x\.answer && !reactedOnCard\(x, presentAt\(.*\)\)\)\) return stay\('not_seen_on_card'\);/)
     // A summary the node wrote in reply to his act (actsOnly, QA r31) in that turn is no news; any other needs his mark.
-    expect(verdict).toMatch(/if \(ownOnly && !actTurn && !\(t\.known\?\.at && t\.known\.at >= s\)\) return stay\('not_seen_on_card'\);/)
+    expect(verdict).toMatch(/if \(!actTurn\) return stay\('not_seen_on_card'\);/)
     expect(verdict).toMatch(/const waits = waitsOnHim\(t, file, opts\)/)
     // reactedOnCard reuses the card's own reading of his reaction (thread-view.ts exchangesOf `known`), never a copy.
     // His act on the card (a thanks, its mark: threads-model.ts actMarked) reads as his reaction too where the reply
-    // under it holds nothing new for him, with the switch on (QA r31; review r31 r1, B3).
+    // under it holds nothing new for him (QA r31; review r31 r1, B3).
     expect(functions(rule).find((f) => f.name === 'reactedOnCard')!.body).toMatch(/return x\.known \|\| actAnswered\(x, present\);/)
     expect(functions(rule).find((f) => f.name === 'actsOnly')!.body).toMatch(/return x\.messages\.length > 0 && x\.messages\.every\(actMarked\);/)
-    expect(rule).toMatch(/import \{ settleSeenOwnNow \} from '\.\/settle-seen-switch\.js';/)
-    expect(read('src/core/org/settle-seen-switch.ts')).toMatch(/const seenOwnFlag = experimentCache\('threads_settle_seen_own'\);/)
-    // Every settle pass reads the switch fresh; every config change sets it.
-    expect(read('src/core/org/thread-settle-run.ts')).toMatch(/await settleSeenOwnOn\(\);/)
-    expect(read('src/core/user-status-sync.ts')).toMatch(/setSettleSeenOwn\(experimentalEnabled\(flags, 'threads_settle_seen_own'\)\)/)
   })
 })

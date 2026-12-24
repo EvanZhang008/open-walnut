@@ -16,7 +16,7 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-done-kind'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
-import { readThreads } from '../../src/core/org/threads-store.js'
+import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { settleNow } from '../../src/core/org/thread-settle.js'
 import { groupThreads } from '../../src/core/org/thread-groups.js'
 import { runThreadRecheck } from '../../src/core/org/thread-recheck.js'
@@ -124,6 +124,14 @@ describe('a done thread is its own kind', () => {
     await runThreadRecheck(Date.now() + 25 * 3600_000)
     // Closed by Walnut: by the day, or already as answered in the chat (he wrote again since).
     for (const id of [hedge, rake, mulch]) await vi.waitFor(async () => { expect(['day', 'chat']).toContain((await thread(id)).closed?.settled) }, { timeout: 10_000 })
+
+    // The check above ran a day ahead: what it marked read is put back to now, else it reads as a read of news written after it.
+    const now = new Date().toISOString()
+    const past = (at: string | undefined) => (at && at > now ? now : at)
+    await writeThreadsFor(flow.taskId, (cur) => ({
+      file: { ...cur, threads: cur.threads.map((t) => ({ ...t, ...(t.known ? { known: { ...t.known, at: past(t.known.at)! } } : {}), messages: t.messages.map((m) => (m.readAt ? { ...m, readAt: past(m.readAt) } : m)) })) },
+      out: undefined,
+    }))
 
     // His Follow up on it (the send route, naming the thread): the same thread, open, the node's turn.
     await say('Can it be Monday instead?', hedge)

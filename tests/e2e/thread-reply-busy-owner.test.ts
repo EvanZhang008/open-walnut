@@ -64,6 +64,7 @@ async function api<T = Record<string, unknown>>(method: string, p: string, body?
 
 const ask = (taskId: string, title: string, ...picks: string[]) => openNodeThread(taskId, {
   title, text: `${title} Either fits the orchard budget.`, from: 'task', state: 'needs', user_kind: 'spending', user_kind_why: 'It buys orchard supplies with real money',
+  options: [{ label: 'The first', recommended: true }, { label: 'The second' }],
   ...(picks.length ? { options: choiceOptions(...picks) } : {}),
 }, `task:${taskId}`)
 

@@ -7,8 +7,8 @@
  * read, or an exception below with its reason. A new call with neither fails this test; so does an
  * exception no file calls any more. Each call that hands the word also hands `saidOut`, the list the
  * store puts the places it refused in, and so does each call of a line's decision or close door
- * (reply-card.ts, reply-card-stop.ts): a refused place is always told (review of stage 3b, M2: the
- * Stop check's own writes told none).
+ * (reply-card.ts, reply-held-decision.ts): a refused place is always told (review of stage 3b, M2).
+ * The Stop check writes nothing, so it calls no door.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -31,7 +31,7 @@ const HANDS_SAID = /\bsaidLines\b|\{\s*said\s*[,}]|\bx\.said\b/
 const HANDS_OUT = /\bsaidOut\b/
 /** A line's own doors, which build its word themselves, and the files that call them. */
 const LINE_DOORS = ['applyNeedsCard', 'applyCloseCard'] as const
-const LINE_DOOR_FILES = ['reply-card.ts', 'reply-card-stop.ts', 'reply-held-decision.ts'] as const
+const LINE_DOOR_FILES = ['reply-card.ts', 'reply-held-decision.ts'] as const
 /** A door whose out object carries the list (its line outcomes and refused places in one), by how the file builds that object. */
 const OUT_IN_OBJECT: Readonly<Record<string, RegExp>> = { applyThreadLines: /const said: [^\n]*= \{ said: saidOut \};/ }
 /** Doors into the store that are no `store.` call. */

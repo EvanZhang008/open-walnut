@@ -15,9 +15,7 @@
  *  3. A thread waiting on his decision (needs) is the node's turn again when he follows up within
  *     the window: no thread stays on "needs you" after his reply. An answered or pending one keeps its
  *     state until the node checked the join (1), then leaves his view too.
- *  4. When his words still went elsewhere, the turn-end check names each answered thread he wrote
- *     after (answeredBeforeHim), so the node marks it known, closes it, or merges his words in.
- *  5. A thread he acknowledged himself is never reopened by a node.
+ *  4. A thread he acknowledged himself is never reopened by a node.
  * Since 2026-12-19 no join by timing is made (points 1 and 3): his chat words open their own thread
  * until the agent files them, and the threads they follow keep their state.
  */
@@ -25,7 +23,6 @@ import { describe, expect, it } from 'vitest'
 import {
   emptyThreads, fileMessage, setAnswers, updateThread, ThreadError, type OrgThread, type ThreadState, type ThreadsFile,
 } from '../../../src/core/org/threads-model.js'
-import { answeredBeforeHim, answeredBeforeHimReason } from '../../../src/core/org/thread-summary-stop.js'
 
 const T0 = Date.UTC(2026, 10, 20, 7, 59, 12)
 const at = (s: number) => new Date(T0 + s * 1000).toISOString()
@@ -35,7 +32,7 @@ function asked(state: ThreadState = 'answered'): { f: ThreadsFile; a: OrgThread 
   let f = emptyThreads('task-1')
   const r = fileMessage(f, { text: 'What does a scheduled job start, a whole new run each time?', via: 'chat', at: at(0), joinRecent: 180_000 })
   f = setAnswers(r.file, new Map([[r.message.id, { text: 'Yes: each time it fires it starts a new run.', at: at(31) }]])).file
-  f = updateThread(f, r.thread.id, { title: 'What a scheduled job starts', reply: 'Each time it fires it starts a new run.', state, ...(state === 'needs' ? { user_kind: 'user_own', user_kind_why: 'His own design call.' } : {}) }, 'task:task-1', at(32)).file
+  f = updateThread(f, r.thread.id, { title: 'What a scheduled job starts', reply: 'Each time it fires it starts a new run.', state, ...(state === 'needs' ? { user_kind: 'user_own', user_kind_why: 'His own design call.', options: [{ label: 'Keep one run' }, { label: 'A run each time' }] } : {}) }, 'task:task-1', at(32)).file
   return { f, a: f.threads.find((t) => t.id === r.thread.id)! }
 }
 
@@ -82,44 +79,6 @@ describe('his follow-up in the chat and the thread it follows', () => {
       expect(r.thread.id, state).not.toBe(a.id)
       expect(r.file.threads.find((t) => t.id === a.id)!.state, state).toBe(state)
     }
-  })
-})
-
-describe('the turn-end check names the answered threads he wrote after (answeredBeforeHim)', () => {
-  it('his words filed in another thread name A; once marked known it is not named', () => {
-    const { f, a } = asked()
-    // Past the join window: a new thread, as when he changes subject or comes back later.
-    const r = follow(f, 600)
-    expect(r.created).toBe(true)
-    const named = answeredBeforeHim(r.file.threads, T0 + 610_000)
-    expect(named.map((t) => t.id)).toEqual([a.id])
-    const reason = answeredBeforeHimReason(named, { at: at(600), thread: r.thread })
-    expect(reason).toContain(a.id)
-    expect(reason).toContain('known')
-    expect(reason).toContain('close it')
-    expect(reason).toContain('one question left')
-    // The node checked: he read it.
-    const known = updateThread(r.file, a.id, { known: 'all' }, 'task:task-1', at(620)).file
-    expect(answeredBeforeHim(known.threads, T0 + 630_000)).toEqual([])
-  })
-
-  it('names nothing he has not written after, nor one he watches or snoozed, nor the thread his words went to', () => {
-    const { f, a } = asked()
-    expect(answeredBeforeHim(f.threads, T0 + 60_000)).toEqual([])
-    const r = follow(f, 600)
-    const watched = updateThread(r.file, a.id, { watch: true }, 'human', at(601)).file
-    expect(answeredBeforeHim(watched.threads, T0 + 610_000)).toEqual([])
-    const snoozed = updateThread(r.file, a.id, { snooze: '4h' }, 'human', at(601)).file
-    expect(answeredBeforeHim(snoozed.threads, T0 + 610_000)).toEqual([])
-    // A reply he gave on another card is not his chat words: it says nothing about A.
-    const other = fileMessage(f, { text: 'Another subject', via: 'chat', at: at(500) })
-    const onCard = fileMessage(other.file, { text: 'Yes, go', via: 'follow-up', threadId: other.thread.id, at: at(600) })
-    expect(answeredBeforeHim(onCard.file.threads, T0 + 610_000).map((t) => t.id)).toEqual([a.id])
-    const cardOnly = fileMessage(f, { text: 'Yes, go', via: 'follow-up', threadId: nodeOpens(f, 'needs', 40).threads.at(-1)!.id, at: at(600) })
-    expect(answeredBeforeHim(cardOnly.file.threads, T0 + 610_000)).toEqual([])
-    // His newest words in A itself: A is the node's turn (working), the summary check's case.
-    const inA = fileMessage(f, { text: 'And the run, is it kept?', via: 'follow-up', threadId: a.id, at: at(600) })
-    expect(answeredBeforeHim(inA.file.threads, T0 + 610_000)).toEqual([])
   })
 })
 

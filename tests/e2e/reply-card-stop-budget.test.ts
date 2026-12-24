@@ -39,7 +39,7 @@ vi.mock('../../src/core/org/reply-card-stop.js', async (original) => {
 })
 vi.mock('../../src/core/org/thread-summary-stop.js', async (original) => {
   const real = await original<typeof import('../../src/core/org/thread-summary-stop.js')>()
-  return { ...real, staleSummariesAtStop: async (...a: Parameters<typeof real.staleSummariesAtStop>) => { if (slow.meet) await slow.meet('summaries'); return real.staleSummariesAtStop(...a) } }
+  return { ...real, unrepliedAtStop: async (...a: Parameters<typeof real.unrepliedAtStop>) => { if (slow.meet) await slow.meet('summaries'); return real.unrepliedAtStop(...a) } }
 })
 // The card check's first read, inside its own three seconds.
 vi.mock('../../src/core/org/reply-card-switch.js', async (original) => {

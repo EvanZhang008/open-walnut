@@ -4,11 +4,11 @@
  * did not exist and a text it never showed, and stood for three days; its 4-hourly re-check woke the
  * session three times and nothing read the card again).
  *
- * At every door (card-whole.ts cardNotWholeRefusal: thread, report, letter, choice) a card the model
+ * At every door (card-whole.ts readCardAtDoor: thread, report, letter, choice) a card the model
  * gave no answer for (a timeout, no time left before the caller's deadline, an answer that could not
  * be read, a failed call) goes as before, and is owed a read: it carries no mark (ask-read-mark.ts)
- * for its words. Every other outcome leaves a mark with the card: whole, let through after its
- * refusals in a row (its writer insisted), or written where no model may be called. With the
+ * for its words. Every other outcome leaves a mark with the card: whole, missing (its writer told on the
+ * write's own answer), not read again since it was told, or written where no model may be called. With the
  * experiment threads_card_whole off nothing is read, marked or owed.
  *
  * The owed read is off the request path, with the background budget (no 8 s cap), never shared with
@@ -19,7 +19,7 @@
  * a door's list after the card the last one ended on, so no card blocks the ones after it.
  *
  * WHOLE: the mark is kept, nothing is told. MISSING: the card stays as he sees it; its writer's
- * session is told once, in the door's own words (card-whole.ts notWholeGap) and what to do with that
+ * session is told once, in the door's own words (card-whole.ts gapLine) and what to do with that
  * same ask (card-owed-doors.ts), after its turn and never if it finished; the mark keeps it from being
  * told again for those words (one mark and one telling per thread card). A card that stopped asking or changed during the call is told nothing.
  *
@@ -30,7 +30,7 @@
 import { log } from '../../logging/index.js';
 import { IS_EPHEMERAL } from '../../constants.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
-import { cardWholeOn, judgeCardWhole, notWholeGap, notWholePathLine, type CardFace, type DoorRead, type WholeDoor } from './card-whole.js';
+import { cardWholeOn, judgeCardWhole, gapLine, type CardFace, type DoorRead, type WholeDoor } from './card-whole.js';
 import { markFor, owedNow, type AskReadMark } from './ask-read-mark.js';
 import type { NodeAudit } from './thread-audit-store.js';
 import type { Task } from '../types.js';
@@ -186,7 +186,7 @@ async function readOne(door: WholeDoor, ref: string, now: number, pass?: OwedPas
   if (owes === 'tell') {
     // Read MISSING with no one reached yet: told now, with no second call.
     const m = card.mark!;
-    if (await tell(door, ref, card, m.missing ?? WHAT, full)) await d.keep(ref, { ...m, told: true });
+    if (await tell(door, ref, card, m.missing ?? WHAT)) await d.keep(ref, { ...m, told: true });
     return 'kept';
   }
   if (!spend(now)) { log.task.info('card owed: no calls left this hour', { door, ref, taskId: card.taskId }); return 'budget'; }
@@ -210,25 +210,22 @@ async function readOne(door: WholeDoor, ref: string, now: number, pass?: OwedPas
   const ruled = full ? { full: true as const } : {};
   if (j.verdict === 'whole') { await d.keep(ref, { sig: card.sig, at, verdict: 'whole', ...ruled }); return 'whole'; }
   const missing = j.missing ?? WHAT;
-  const told = await tell(door, ref, after, missing, full);
+  const told = await tell(door, ref, after, missing);
   await d.keep(ref, { sig: card.sig, at, verdict: 'missing', missing, ...(told ? { told: true as const } : {}), ...ruled });
   return 'missing';
 }
 
 /** What the writer of a card already up reads: the door's own words for its gap, and what to do with the same ask. Pure. */
-export function owedNote(door: WholeDoor, card: Pick<OwedCard, 'face' | 'rewrite'>, missing: string, full: boolean): string {
+export function owedNote(door: WholeDoor, card: Pick<OwedCard, 'face' | 'rewrite'>, missing: string): string {
   const title = (card.face.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
-  // A card already up: its first post is not its writer's to change, so only posts it draws are named.
-  const places = card.face.posts?.length ? { posts: true } : {};
-  return `Your card${title ? ` "${title}"` : ''} is up for the user, but the check of what it refers to had no answer when it went, and read now: ${notWholeGap(door, missing, full, places)}. `
-    + `${notWholePathLine(full, door, places)} ${card.rewrite} Then ${ACK_LINE_ONLY}.`;
+  return `Your card${title ? ` "${title}"` : ''} is up for the user, but its check had no answer when it went, and read now: ${gapLine(door, missing)} ${card.rewrite} Then ${ACK_LINE_ONLY}.`;
 }
 
 /**
  * Tell the card's writer, on its session, after the turn it runs; a finished writer is never woken.
  * True when the note went in. Never throws.
  */
-async function tell(door: WholeDoor, ref: string, card: OwedCard, missing: string, full: boolean): Promise<boolean> {
+async function tell(door: WholeDoor, ref: string, card: OwedCard, missing: string): Promise<boolean> {
   try {
     if (!card.writer) { log.task.info('card owed: no one to tell', { door, ref, taskId: card.taskId }); return false; }
     const writer = await (await import('../task-manager.js')).getTask(card.writer).catch(() => null);
@@ -244,7 +241,7 @@ async function tell(door: WholeDoor, ref: string, card: OwedCard, missing: strin
     await sendMessageToSession(sid, buildWalnutMessage({
       kind: 'trigger',
       attrs: { from: 'Walnut: card check', note: 'a card of yours that asks the user leaves out what it refers to' },
-      body: owedNote(door, card, missing, full),
+      body: owedNote(door, card, missing),
     }), { source: CARD_CHECK_SOURCE, taskId: card.writer, afterTurn: true });
     log.task.info('card owed: told', { door, ref, taskId: card.writer, sessionId: sid });
     return true;

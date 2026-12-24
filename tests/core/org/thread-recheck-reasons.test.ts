@@ -76,10 +76,10 @@ describe('the note', () => {
   const water = unanswered('th-water00001', 'Water the seedlings')
   const overdue = () => threadsDueRecheck([water], NOW)
   const OVERDUE_LINE = '- th-water00001 "Water the seedlings": his last message (4 hours ago) has no reply on this thread (state new). Answer it now: thread_update with the summary and answered or needs, or pending if it only went to a team.'
-  const OVERDUE_HEAD = 'These threads are due a check. Answer missing replies; an unchanged ask is not a reason to remind him again.'
+  const OVERDUE_HEAD = 'These threads hold a message of his with no reply.'
   const line = (n: number): NoteLine => ({ thread: answered(n), reason: 'unseen', fact: {}, text: `- th-trellis0${n} unseen` })
 
-  it('with no line of another reason is what it was before the table, byte for byte', () => {
+  it('with no line of another reason is the overdue note alone, byte for byte', () => {
     expect(overdue()).toHaveLength(1)
     const body = `${OVERDUE_HEAD}\n${OVERDUE_LINE}\n${THREADS_WRITE_END}`
     expect(threadRecheckBody(overdue(), NOW)).toBe(body)
@@ -89,13 +89,9 @@ describe('the note', () => {
     expect(threadRecheckMessage(overdue(), NOW, [])).toBe(envelope)
   })
 
-  it('with Walnut keeping the threads, the two overdue lines still say the status question in the same words', () => {
+  it('with Walnut keeping the threads, the overdue line says the status question', () => {
     setThreadsKept(true)
     expect(threadRecheckBody(overdue(), NOW)).toContain('(state new). Answer it now; its line (in Walnut\'s status question) sets its summary and state (waiting if a team has it); a decision for him is thread_update into needs.')
-    const quiet = { ...answered(5), state: 'working', updatedAt: iso(5 * MIN) } as OrgThread
-    const due = threadsDueRecheck([quiet], NOW)
-    expect(due).toHaveLength(1)
-    expect(threadRecheckBody(due, NOW)).toContain('he does not see it. Give it a line in Walnut\'s status question: answered with the result, waiting if a team has it, or done.')
   })
 
   it('a thread that owes him an answer keeps its overdue line in the note: another reason\'s line on it waits, unmarked', () => {
@@ -106,7 +102,6 @@ describe('the note', () => {
     const names = noteNames(due, [other])
     expect(names.lines).toEqual([])
     expect(names.shown).toEqual(due)
-    expect(names.woke).toEqual(due)
   })
 
   it('names eight threads at most, the other reasons\' lines first; an overdue thread past the cap waits unmarked for the next pass', () => {
@@ -117,14 +112,12 @@ describe('the note', () => {
     const names = noteNames(due, extra)
     expect(names.lines).toHaveLength(6)
     expect(names.shown.map((d) => d.thread.id)).toEqual(['th-water00001', 'th-water00002'])
-    expect(names.woke).toEqual(names.shown)
     expect(threadRecheckBody(names.shown, NOW, names.lines).split('\n').filter((l) => l.startsWith('- th-'))).toHaveLength(8)
     // More lines than the note holds: eight of them, no overdue line, the rest next pass.
     const nine = noteNames(due, Array.from({ length: 9 }, (_, i) => line(i + 1)))
     expect(nine.lines).toHaveLength(8)
     expect(nine.shown).toEqual([])
-    expect(nine.woke).toEqual([])
     // Nothing of another reason: the overdue threads as they were.
-    expect(noteNames(due, [])).toEqual({ lines: [], shown: due, woke: due })
+    expect(noteNames(due, [])).toEqual({ lines: [], shown: due })
   })
 })

@@ -349,8 +349,8 @@ function quoteParts(userWords: string): string[] {
 /**
  * As quotesHisMessage, or the words are one whole sentence of his message, as he wrote it (typos
  * kept), of at least WHOLE_QUOTE characters: a standing "ask me before you close the task." inside
- * a longer brief of his (review r2 of the close rule, 2026-12-13). For the close rule's cited words
- * only (close-only-ask.ts), where letting a quote through puts the ask on him, the safe side. Pure.
+ * a longer brief of his (2026-12-13). For the words an ask cites as his only (org/cited-words.ts),
+ * where letting a quote through puts the ask on him, the safe side. Pure.
  */
 export function quotesHisSentence(w: SpokenWord, userWords: string): boolean {
   if (quotesHisMessage(w, userWords)) return true;
@@ -387,7 +387,7 @@ async function hisWordsAbout(
  * caller's own chat when it is no Org node, or in a thread linked to the task on any Org node. A
  * message an agent filed into a thread (via "import") is never his. A typo counts as his: the quote
  * is matched to his record, not to a dictionary. Otherwise the refusal says what to do next.
- * `wholeSentence`: one whole sentence of his message counts too (quotesHisSentence; the close rule only).
+ * `wholeSentence`: one whole sentence of his message counts too (quotesHisSentence; an ask's cited words only).
  */
 export async function verifyUsersWords(
   target: Spoken & Pick<Task, 'title'>, callerTaskId: string, userWords: string | undefined,

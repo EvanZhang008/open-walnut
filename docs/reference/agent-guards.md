@@ -68,7 +68,7 @@ _Moved from the root `AGENTS.md` on 2026-11-11; the root file keeps a one-line s
 ## What a session tells as fact is a rule in its prompt, never a program
 
 - **Nothing in code reads what a session says for claims.** What may be told as fact is one paragraph in every
-  session's prompt (`src/core/source-rule.ts`, in the work rules of `src/core/sessions/session-context.ts`): only what
+  session's prompt (`src/core/tell-and-ask-rule.ts`, a bullet of the charter in `src/core/team-charter.ts`): only what
   the session or an agent it sent read at its source; the rest is told as what it is, with one closing line on where it
   comes from; what the user just said needs no source. It gives the reason, so the model judges by meaning.
   Until 2026-12-23 a hook program (sh and awk, on five hook events) scanned every reply and every message for words of

@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest'
 import type { OrgThread, ThreadMessage } from '../../../src/core/org/threads-model.js'
 import { headsOf } from '../../../src/core/org/same-question.js'
-import { requestWordsRefusedNow, withRequestWords, type RequestWords } from '../../../src/core/org/request-words-write.js'
+import { withRequestWords, type RequestWords } from '../../../src/core/org/request-words-write.js'
 import { requestCounts, requestsOf, type RequestThread, type ThreadReply } from '../../../src/core/org/thread-requests.js'
 
 const T = 'th-eeeeee000031'
@@ -111,11 +111,6 @@ describe('what a line\'s same stores', () => {
     expect(why(said(thread([msg(2, 2, 'a')], { opener: { text: 'Frost tonight', at: at(1), from: 'trigger', req: 1, round: 'A' } as OrgThread['opener'] }), [1])).code).toBe('opener')
     expect(why(said({ ...three(), closed: { by: 'human', at: at(50), how: 'acked' } } as OrgThread, [1])).code).toBe('closed')
   })
-  it('the Stop check asks the same rule', () => {
-    expect(requestWordsRefusedNow([three()], { thread: T, same: [1] })).toEqual([])
-    expect(requestWordsRefusedNow([three()], { thread: T })).toEqual([])
-    expect(requestWordsRefusedNow([three()], { thread: T, same: [9] })).toMatchObject([{ thread: T, what: 'same', code: 'unknown', attr: 'same="#9"' }])
-  })
 })
 
 describe('what a line\'s follows and asks store', () => {
@@ -144,7 +139,6 @@ describe('what a line\'s follows and asks store', () => {
     const opened = thread([msg(2, 2, 'a')], { opener: { text: 'Frost tonight', at: at(1), from: 'trigger', req: 1, round: 'A' } as OrgThread['opener'] })
     expect(put(opened, { follows: [1] }).refused[0]!.code).toBe('opener')
     expect(put({ ...three(), closed: { by: 'human', at: at(50), how: 'acked' } } as OrgThread, { asks: 'How deep?' }).t.messages).toEqual(three().messages)
-    expect(requestWordsRefusedNow([three()], { thread: T, follows: [9] })).toMatchObject([{ what: 'follows', attr: 'follows="#9"' }])
   })
   it('a message sent while the reply was written is not spoken for', () => {
     const t = put(three(), { asks: 'How deep, again?' }, (_t, m) => m.id !== 'tm-a00003').t

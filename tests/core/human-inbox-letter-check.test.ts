@@ -201,7 +201,7 @@ describe('letter-check: one set of rules for the store and the host', () => {
   it('names exactly the inputs of human_inbox_send', () => {
     const op = getOp('human_inbox_send');
     expect(op).toBeDefined();
-    expect([...check.OP_INPUTS].sort()).toEqual(Object.keys(op!.input).sort());
+    expect([...check.OP_INPUTS].sort()).toEqual([...Object.keys(op!.input), ...(op!.retiredInput ?? [])].sort());
   });
 
   const MATRIX: Array<[string, Record<string, unknown>]> = [

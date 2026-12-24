@@ -47,14 +47,13 @@ import type { CardTag } from '../../../src/lib/card-tag.js'
 afterEach(() => setLineWordsCurrent(false))
 
 const WRITTEN: readonly LineReason[] = ['written']
-const TOLD: readonly LineReason[] = ['kept_result', 'acked', 'words_dropped', 'store_refused', 'nothing_to_read']
+const TOLD: readonly LineReason[] = ['kept_result', 'acked', 'store_refused', 'nothing_to_read']
 /** Written, and told too: a line that moved its card's state with words that do not fit above the node's own picture (toldReason). */
 const WRITTEN_TOLD: readonly LineReason[] = ['picture_lost']
 /** Told by a refusal of their own (refusal.yielded, refusal.unwritten answer_in_reply), not as unwritten words: status-threads.ts applyThreadLines, whatever the switch says. */
 const YIELDED: readonly LineReason[] = ['yielded', 'answer_in_reply']
 const QUIET: Readonly<Partial<Record<LineReason, string>>> = {
   same: 'nothing new: the same state and words again',
-  asks_him: 'told by the status question that follows, which names the line (status-thread-asked.ts noteLineAsks)',
   he_wrote_since: 'his newer message is answered in the next turn, whose line then speaks for the thread',
   closed: 'a reply\'s line for a closed thread is refused as gone by cardLines before the plan (told); the status question lists open threads only',
   own_question: 'the task\'s own question while it asks: its report\'s ask settles the thread, and its place closes by itself',
@@ -242,7 +241,6 @@ describe('a line\'s unwritten words are told once while the reason stands', () =
     expect(full).toContain(`thread_update {"id":"${T}","state":"answered"`)
     expect(full).not.toMatch(/once he has read/)
     expect(await refusalText(refusal.unwritten(T, 'acked'))).toContain('A done line closes it')
-    expect(await refusalText(refusal.unwritten(T, 'words_dropped'))).toContain('summary itself')
     for (const why of TOLD) expect(unwrittenText(T, why as never)).toMatch(new RegExp(`^${T}: the words of this card line were not written: `))
     expect(await refusalText(refusal.unwritten(T, 'picture_lost'))).toMatch(new RegExp(`^${T}: its line's state and words were written, .*no longer on the card.*thread_update \\{"id":"${T}","reply":`))
   })

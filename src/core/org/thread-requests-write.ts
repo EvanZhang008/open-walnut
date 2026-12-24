@@ -507,8 +507,8 @@ function nextRound(g: NewGroup, roundsOf: Map<Edit, { used: Set<string>; count: 
 /**
  * His message is no request when it only acts on what the node said: a choice on a decision, or a
  * plain "ok, thanks" (plain-reaction.ts) after the node said something, with no picture. One the node
- * answered is a request (it was taken as one), but his act on an answered card (ThreadMessage.act, filed so
- * with threads_settle_seen_own: actMarked): a reaction, answered or not (review r31 r1, M1).
+ * answered is a request (it was taken as one), but his act on an answered card (ThreadMessage.act, read by
+ * actMarked): a reaction, answered or not (review r31 r1, M1).
  */
 function reactionOf(m: Msg, spoke: boolean): Reaction['how'] | null {
   if (actMarked(m)) return 'reaction';

@@ -135,7 +135,6 @@ describe('stillWaits: a message waits until the node spoke a result after it', (
     try {
       expect(waits({ needsAt: at(TODAY, '10:05') })).toBe(false)
       expect(waits({ needsAt: at(TODAY, '09:00') }), 'he asked in one box of its card').toBe(true)
-      expect(waits({ needsAt: at(TODAY, '10:05'), reply: 'Let me check.' }), 'holding words').toBe(true)
     } finally { setAnswerBeforeAsk(false) }
     expect(waits({ needsAt: at(TODAY, '10:05') }), 'off: as before').toBe(true)
   })

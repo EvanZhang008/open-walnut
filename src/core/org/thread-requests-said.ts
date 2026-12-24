@@ -33,11 +33,10 @@ export type SaidRefusalCode = 'closed' | 'moved' | 'unknown' | 'elsewhere' | 'br
 
 /**
  * One attribute of a line that was not applied, and the words the session is told at the turn's end
- * (`text`). `attr`: the attribute as the line wrote it; `why`: the reason alone, which names the
- * corrected place (the thread's numbers, or where the request is now), for the Stop check's own text
- * before anything is filed (reply-card-stop.ts CARD_STOP_LINES.said). `same`, `follows`: request-words-write.ts.
+ * (`text`): the attribute as the line wrote it, and the corrected place (the thread's numbers, or where
+ * the request is now). `same`, `follows`: request-words-write.ts.
  */
-export interface SaidRefusal { thread: string; what: 'continues' | 'replaces' | 'same' | 'follows'; code: SaidRefusalCode; attr: string; why: string; text: string }
+export interface SaidRefusal { thread: string; what: 'continues' | 'replaces' | 'same' | 'follows'; code: SaidRefusalCode; text: string }
 
 /** Where the words a line's write put on its thread are filed: under `key`, naming `for`, correcting `replaces`. */
 export interface SaidPlace { key: string; for?: number[]; replaces?: string }
@@ -74,7 +73,7 @@ function written(s: SaidLine, what: Place): string {
 
 /** `under`: the request the reply went under all the same (a continues that held beside a refused replaces); none, the rule's place. */
 const refusalOf = (s: SaidLine, what: Place, code: SaidRefusalCode, why: string, under: string | null = null): SaidRefusal => ({
-  thread: s.thread, what, code, attr: written(s, what), why,
+  thread: s.thread, what, code,
   text: `${s.thread}: its line's ${written(s, what)} was not applied (${why}), so its reply was filed ${under ? `under ${label(under)}` : 'where Walnut places it by itself'}.`,
 });
 
@@ -201,19 +200,4 @@ export function validateSaid(e: Edit, said: SaidLine, before: OrgThread | undefi
   const node = splitRequestKey(key).node;
   const others = [...new Set((cont ?? []).filter((k) => k !== key && splitRequestKey(k).node === node).map((k) => splitRequestKey(k).req))].sort((a, b) => a - b);
   return { place: { key, ...(others.length ? { for: others } : {}), ...(rep ? { replaces: rep.name } : {}) }, refused: refused.map((r) => refusalOf(said, r.what, r.code, r.why, key)) };
-}
-
-/**
- * What validateSaid refuses of one line's word on the threads as they stand, before any write: the
- * Stop check's dry run (reply-card-stop.ts), the same check the turn's end's write runs, on the file
- * that write will start from. The line's own write adds no request and no reply of the node before
- * the check, so what holds here holds there. A thread with no numbered request yet (written before
- * threads_requests, numbered whole by its node's next write) is left to that write: none here. Pure.
- */
-export function saidRefusedNow(threads: readonly OrgThread[], said: SaidLine): SaidRefusal[] {
-  const t = threads.find((x) => x.id === said.thread && !isPointerThread(x));
-  const e = t ? new Edit(t) : null;
-  if (!e?.keys().length) return [];
-  let homes: RequestHomes | null = null;
-  return validateSaid(e, said, t, () => (homes ??= requestHomes(threads))).refused;
 }

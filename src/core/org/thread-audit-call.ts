@@ -42,7 +42,7 @@ const THREAD_AUDIT_SOURCE = 'thread-audit';
 /** A read's budget on a direct call (a CLI or a local model gets more: fastCallBudgetMs). */
 const DIRECT_MS = 30_000;
 
-export type AuditRead = 'propose' | 'join' | 'whole' | 'confirm' | 'ask' | 'kind' | 'words' | 'matter' | 'file' | 'group' | 'compact' | 'organize-close' | 'organize-merge' | 'describe' | 'unfinished';
+export type AuditRead = 'propose' | 'join' | 'whole' | 'confirm' | 'ask' | 'words' | 'matter' | 'file' | 'group' | 'compact' | 'organize-close' | 'organize-merge' | 'describe' | 'unfinished';
 /** `call`: what the read asked of the model beside its words (a test reads it to see the read's own cap went out). */
 type Seam = (input: string, call?: { maxTokens?: number }) => Promise<string>;
 const seams: Partial<Record<AuditRead, Seam>> = {};

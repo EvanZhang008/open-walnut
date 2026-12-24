@@ -1,5 +1,5 @@
 /**
- * threads_settle_seen_own on, the production Threads switches of 2026-12-13 (GET /api/v1/config; the
+ * The production Threads switches of 2026-12-13 (GET /api/v1/config; the
  * switches with no tie to Threads left out), a real server, only the CLI faked (QA r31: a card he
  * reacted to never closed; his "ok, thanks" on the card made it working and stayed open):
  *   - his words about the answer on the card and a bare done seen line: the seen mark alone does not close it;
@@ -21,14 +21,13 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-settle-seen-
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { settleSeenOwnNow } from '../../src/core/org/thread-settle.js'
 import { resetDoneReads, setDoneJudgeOverride } from '../../src/core/org/done-has-result.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { cliStarts, cliTakes, flow, of, opensHisChat, questionAfter, readTime, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000005ee31a'
 const ON = 'ack_means_known action_needed_everywhere ask_threads asks_same_by_meaning letters_as_threads org_leaders reply_thread_line reply_turn_threads task_threads threads_ack_clear threads_ack_stays threads_apart_own_card threads_ask_is_needs threads_below threads_box_input threads_branch_keeps_parent threads_card_boxes threads_card_check threads_card_full threads_card_stream threads_card_whole threads_chat_cards threads_choice_reads_box threads_close_motion threads_close_settled threads_complete_task_closes threads_decision_one_card threads_done_group threads_done_has_result threads_feed_stable threads_fold_by_state threads_followup_joins threads_hand_quoted threads_holding_ack threads_join_later threads_kept_by_walnut threads_layers threads_layers_auto threads_leave_at_once threads_line_words_current threads_modes threads_node_closes_finished threads_one_card threads_one_matter threads_one_matter_open threads_pop_up threads_reply_is_card threads_reply_said threads_reply_tag threads_request_readable threads_requests threads_search threads_sqlite threads_working_by_task'.split(' ')
-const SWITCHES = { ...Object.fromEntries(ON.map((k) => [k, true])), threads_settle_seen_own: true }
+const SWITCHES = { ...Object.fromEntries(ON.map((k) => [k, true])) }
 
 const all = async () => (await readThreads(flow.taskId)).threads
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -73,14 +72,14 @@ beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Orchard helper', project: 'Garden' })
   flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Orchard plan.'
   await setTag(true, SWITCHES)
-  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true); expect(settleSeenOwnNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true); }, { timeout: 5000 })
 }, 60_000)
 afterAll(async () => { setDoneJudgeOverride(null); resetDoneReads(); await stopFlow() })
 
 // Chinese: "OK, thanks", QA's words.
 const THANKS = '\u597d\u7684\uff0c\u8c22\u8c22'
 
-describe('his reaction on the card, threads_settle_seen_own on', () => {
+describe('his reaction on the card', () => {
   it('his words about the answer on the card and a bare done seen line: the seen mark alone does not close it', async () => {
     const id = await ask('How much mulch for the pear tree?', 'Two buckets of bark mulch, five centimetres deep.')
     await onCard(id, 'Great, two buckets it is.', `<walnut-card thread="${id}" state="done" seen="yes"/>`)
@@ -152,15 +151,5 @@ describe('his reaction on the card, threads_settle_seen_own on', () => {
     expect(t.state).toBe('working')
     expect(t.messages[1]?.act).toBeUndefined()
     await questionAfter(await turnEnds(await cliTakes(), 'Noted.'))
-  }, 120_000)
-
-  it('switch off: his bare thanks on the card makes it working, as before', async () => {
-    const id = await ask('How far apart should the currants go?', 'One and a half metres between bushes.')
-    await setTag(true, { ...SWITCHES, threads_settle_seen_own: false })
-    await vi.waitFor(() => { expect(settleSeenOwnNow()).toBe(false) }, { timeout: 5000 })
-    await onCard(id, THANKS, 'You are welcome.')
-    const t = await card(id)
-    expect(t.state).toBe('working')
-    expect(t.closed).toBeUndefined()
   }, 120_000)
 })

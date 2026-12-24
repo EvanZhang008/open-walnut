@@ -9,9 +9,9 @@ import { describe, it, expect } from 'vitest'
 import { hisLastUnanswered, replyStanding, summaryBehindHim } from '../../../src/core/org/thread-reply-standing.js'
 import { owedQuestions } from '../../../src/core/org/thread-owed.js'
 import { overdueLine, REPLY_DUE_MS, shownToHim, threadOverdue } from '../../../src/core/org/thread-view.js'
-import { nextRepeats, quietWorking, repeatGapMs, threadRecheckBody, threadsDueRecheck } from '../../../src/core/org/thread-recheck.js'
+import { threadRecheckBody, threadsDueRecheck } from '../../../src/core/org/thread-recheck.js'
 import { mergeThreads, normalizeThreads, stampLegacyReplyAt, type OrgThread } from '../../../src/core/org/threads-model.js'
-import { staleSummaryReason } from '../../../src/core/org/thread-summary-stop.js'
+import { unrepliedThreads } from '../../../src/core/org/thread-summary-stop.js'
 import { listForQuestion } from '../../../src/core/sessions/status-thread-question.js'
 import { releaseThreadsReader } from '../../helpers/release-threads-reader.js'
 
@@ -51,32 +51,11 @@ describe('his last message answered by a summary written after it (the reported 
     const o = threadOverdue(t, now)!
     expect(o).toMatchObject({ why: 'reply', unanswered: false, since: iso(4 * HOUR) })
     expect(o.hisAt).toBeUndefined()
-    expect(quietWorking({ thread: t, overdue: o }, NONE)).toBe(true)
     expect(shownToHim(t, NONE, now)).toBe(false)
     expect(overdueLine(t, 'Gardener', now)).toMatch(/^Nothing new from Gardener/)
-    const body = threadRecheckBody([{ thread: t, overdue: o }], now)
-    expect(body).not.toContain('has no reply')
-    expect(body).toContain('still working')
-  })
-
-  it('its reminder gap doubles when the node only rewrites its summary after each one', () => {
-    let t = reported()
-    let reminded = T0 + 4 * HOUR + REPLY_DUE_MS
-    expect(threadsDueRecheck([t], reminded)).toHaveLength(1)
-    let repeats = 0
-    for (const gap of [repeatGapMs(1), repeatGapMs(2), repeatGapMs(3)]) {
-      const o = threadOverdue(t, reminded)!
-      repeats = nextRepeats(t, o, NONE)
-      t = { ...t, recheck: { since: o.since, at: new Date(reminded).toISOString(), why: 'reply', ...(repeats ? { repeats } : {}) } }
-      // The node answers the reminder with a new summary five minutes later: a new stretch.
-      const wrote = new Date(reminded + 5 * MIN).toISOString()
-      t = { ...t, reply: `${t.reply} Still waiting.`, replyAt: wrote, updatedAt: wrote }
-      expect(threadsDueRecheck([t], reminded + REPLY_DUE_MS + 6 * MIN)).toEqual([])
-      expect(threadsDueRecheck([t], reminded + gap - MIN)).toEqual([])
-      expect(threadsDueRecheck([t], reminded + gap)).toHaveLength(1)
-      reminded += gap
-    }
-    expect(nextRepeats(t, threadOverdue(t, reminded)!, NONE)).toBe(repeats + 1)
+    // Nothing of his waits, so the node is never woken for it.
+    for (const later of [0, 8 * HOUR, 48 * HOUR]) expect(threadsDueRecheck([t], now + later)).toEqual([])
+    expect(unrepliedThreads([t], now)).toEqual([])
   })
 })
 
@@ -89,8 +68,8 @@ describe('his last message with no reply', () => {
     const now = T0 + 4 * HOUR
     const o = threadOverdue(t, now)!
     expect(o).toMatchObject({ unanswered: true, hisAt: iso(0), since: iso(3 * HOUR + 20 * MIN) })
-    expect(quietWorking({ thread: t, overdue: o }, NONE)).toBe(false)
-    expect(nextRepeats({ ...t, recheck: { since: iso(0), at: iso(HOUR), why: 'reply', repeats: 2 } }, o, NONE)).toBe(0)
+    expect(threadsDueRecheck([t], now)).toHaveLength(1)
+    expect(unrepliedThreads([t], now)).toHaveLength(1)
     const body = threadRecheckBody([{ thread: t, overdue: o }], now)
     expect(body).toContain('his last message (4 hours ago) has no reply on this thread')
     expect(body).not.toContain('40 minutes ago')
@@ -178,13 +157,6 @@ describe('a summary from before replyAt existed', () => {
     // Older than his last message, the node's last change still stands in.
     const before = reported({ replyAt: undefined, reply_by: undefined, updatedAt: iso(-30 * MIN), by: 'task:gardener' })
     expect(stampLegacyReplyAt({ version: 1, taskId: 'task-garden', threads: [before] } as never).threads[0].replyAt).toBe(iso(-30 * MIN))
-  })
-})
-
-describe('the Stop hold\'s words', () => {
-  it('say a summary he wrote himself is his own words, not an older summary', () => {
-    expect(staleSummaryReason([reported({ reply_by: 'human' })])).toContain('the summary on it is his own words: write yours')
-    expect(staleSummaryReason([reported({ replyAt: iso(-10 * MIN) })])).toContain('its summary is older than his message')
   })
 })
 

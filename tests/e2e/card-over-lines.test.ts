@@ -93,13 +93,13 @@ describe('a card tag over several lines', () => {
     expect(of((await readThreads(flow.taskId)).threads, flour)).toMatchObject({ state: 'needs', ask: 'Order spelt from the mill?', reply: `The mill has spelt.\n${withAfterPick('It costs more than the usual flour.')}` })
   }, 60_000)
 
-  it('at the Stop hook a readable decision over lines passes and is written right then', async () => {
+  it('a readable decision over lines passes the Stop hook and is written when the turn ends', async () => {
     await say('And the oat delivery, as a decision for me too.')
     const rows = await cliTakes()
     const oats = await cardOf(rows[0])
     const good = `<walnut-card thread="${oats}" state="needs" ask="Take the oat delivery on Friday?"\n  summary="${withAfterPick('The farm can come on Friday.')}"\n  options="Friday; Next week" kind="spending" why="it is a bigger order than usual"/>`
     expect(JSON.stringify(await stopHook(`x\n\n${good}`))).not.toContain('card line')
-    expect(of((await readThreads(flow.taskId)).threads, oats)).toMatchObject({ state: 'needs', ask: 'Take the oat delivery on Friday?' })
+    expect(of((await readThreads(flow.taskId)).threads, oats)?.state).not.toBe('needs')
     const endedAt = await turnEnds(rows, `The farm can come.\n\n${good}`)
     await questionAfter(endedAt)
     expect(of((await readThreads(flow.taskId)).threads, oats)).toMatchObject({ state: 'needs', ask: 'Take the oat delivery on Friday?' })

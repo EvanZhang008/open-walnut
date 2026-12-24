@@ -2,8 +2,7 @@
  * A join that waited on his decision, through the store's one write (threads-store.ts mutateThreads;
  * experiment threads_join_later), on both ways threads are kept: the refused merge keeps its mark and
  * answers in words that promise the join; his answer on the decision, a write that knows nothing of
- * the join, makes it in that same write, with one `merged` change; the Stop check's trial on a copy
- * keeps the mark too (rememberRefusedJoin). With the switch off a file written while it was on reads
+ * the join, makes it in that same write, with one `merged` change. With the switch off a file written while it was on reads
  * and writes as today: the mark stays as stored, nothing joins, and turned on again the next write
  * makes the join. Invented bakery data.
  */
@@ -95,15 +94,11 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a j
     expect(seen.filter((e) => e.kind === 'merged')).toEqual([{ taskId: NODE, kind: 'merged', threadId: dec }])
   })
 
-  it('a refusal met outside a write (the Stop check\'s trial on a copy) is kept too; switch off, it is not', async () => {
+  it('a trial on a copy, refused, keeps nothing on the stored thread', async () => {
     const { his, dec } = await setUp()
-    let thrown: unknown
-    try { mergeThreads(await store.readThreads(NODE), his, dec, BY(), new Date().toISOString()) } catch (err) { thrown = err }
-    expect(await store.rememberRefusedJoin(NODE, thrown)).toBe(joinLaterWords(his, dec))
-    expect((await one(his)).joinAfter?.into).toBe(dec)
-    expect(await store.rememberRefusedJoin(NODE, new Error('another refusal'))).toBeNull()
-    setJoinLater(false)
-    expect(await store.rememberRefusedJoin(NODE, thrown)).toBeNull()
+    const copy = await store.readThreads(NODE)
+    expect(() => mergeThreads(copy, his, dec, BY(), new Date().toISOString())).toThrow()
+    expect((await one(his)).joinAfter).toBeUndefined()
   })
 
   it('switch off on a file written while it was on: the mark stays as stored, nothing joins; on again, the next write joins', async () => {

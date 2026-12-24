@@ -8,7 +8,7 @@ import {
   cardText, judgeInput, readJudgement, repeatCandidates, repeatFinding,
 } from '../../../src/core/org/thread-audit-rules.js'
 import type { TreeThreads } from '../../../src/core/org/thread-same-subject.js'
-import { firstSentence } from '../../../src/core/org/ask-clarity.js'
+import { firstSentence } from '../../../src/core/org/ask-card.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
 const NOW = Date.parse('2026-11-25T12:00:00Z')

@@ -15,7 +15,7 @@ const SRC = path.join(ROOT, 'src')
 /** Each read of the shared reads (thread-audit-call.ts auditRead) and the builder of its input: pair reads take judgeInput. */
 const READS: Record<string, string> = {
   matter: 'judgeInput',
-  propose: 'meaningInput', whole: 'wholeInput', confirm: 'confirmInput', ask: 'askInput',
+  propose: 'meaningInput', whole: 'wholeInput', words: 'wholeInput', confirm: 'confirmInput', ask: 'askInput',
   // Compact's words for one thread's unread replies (thread-compact-run.ts): one card, no pair.
   compact: 'compactInput',
   // A thread's description (thread-describe.ts) and whether its matter was finished (thread-unfinished.ts): one thread each, no pair.

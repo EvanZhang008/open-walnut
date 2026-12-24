@@ -1,5 +1,5 @@
 /**
- * threads_settle_seen_own: the node's whole reply (no card line) under his act on an answered card
+ * The node's whole reply (no card line) under his act on an answered card
  * ("ok, thanks": ThreadMessage.act) is read by the Done check (done-has-result.ts), once, as a card
  * line's words are (review r31 r2, M2: sessions skip the line most often on a courtesy reply, and each
  * thanks then made one more answer to react to). Read as holding no result (ack, merged), the
@@ -9,7 +9,7 @@
  * answer: open, his to read. Never throws.
  */
 import type { OrgThread, ThreadsFile } from './threads-model.js';
-import { actsOnly, settleSeenOwnNow } from './thread-settle.js';
+import { actsOnly } from './thread-settle.js';
 import { exchangesOf } from './thread-view.js';
 import { doneCardsToRead, doneHasResultOn, doneReadKind, judgeDoneCards, noteDoneRead, type DoneKind, type LineLike } from './done-has-result.js';
 
@@ -29,9 +29,8 @@ function actWholeReply(t: OrgThread): { text: string; at: string } | null {
   return { text: a.text, at: a.at };
 }
 
-/** The threads of `file` whose act's whole reply waits for this read (actWholeReply). Pure but for the switch. */
+/** The threads of `file` whose act's whole reply waits for this read (actWholeReply). Pure. */
 export function actRepliesToRead(file: ThreadsFile): Array<{ thread: string; text: string; at: string }> {
-  if (!settleSeenOwnNow()) return [];
   return file.threads.flatMap((t) => { const r = actWholeReply(t); return r ? [{ thread: t.id, ...r }] : []; });
 }
 
@@ -42,14 +41,14 @@ export function actRepliesToRead(file: ThreadsFile): Array<{ thread: string; tex
  */
 export async function readActReplies(taskId: string, upTo: string): Promise<string[]> {
   try {
-    if (!settleSeenOwnNow() || !(await doneHasResultOn())) return [];
+    if (!(await doneHasResultOn())) return [];
     const store = await import('./threads-store.js');
     const file = await store.readThreads(taskId);
     const want = actRepliesToRead(file);
     if (!want.length) return [];
     const lines: LineLike[] = want.map((w) => ({ thread: w.thread, state: 'answered', summary: w.text }));
     const { cards, keys } = doneCardsToRead(taskId, file.threads, lines);
-    if (cards.length) noteDoneRead(taskId, cards, keys, await judgeDoneCards(taskId, cards), true);
+    if (cards.length) noteDoneRead(taskId, cards, keys, await judgeDoneCards(taskId, cards));
     const none = want.filter((w) => { const k = doneReadKind(taskId, w.thread, w.text); return k !== undefined && NO_RESULT.has(k); });
     if (!none.length) return [];
     const marked = await store.writeThreadsFor(taskId, (cur) => {

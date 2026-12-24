@@ -129,8 +129,6 @@ describe('the self-report lines', () => {
   it('the prompt asks for a one-click answer over text, a few options, no filler, a summary and More', () => {
     expect(FOR_USER_PROMPT).toContain('FOR_USER_ASK_KIND: needs-you only')
     expect(FOR_USER_PROMPT).toMatch(/Prefer a choice/)
-    // Bare [Yes] [No] keys are refused at the card (ask-clarity.ts bareCardRefusal): the prompt never steers to them.
-    expect(FOR_USER_PROMPT).toMatch(/Never yes-no/)
     expect(FOR_USER_PROMPT).toMatch(/1 to 5 options/)
     expect(FOR_USER_PROMPT).toMatch(/No filler options/)
     expect(FOR_USER_PROMPT).toContain('FOR_USER_ASK_MORE')
@@ -140,7 +138,7 @@ describe('the self-report lines', () => {
 describe('a change from its lead, VP, Main or a person', () => {
   it('keeps the shape for needs, drops it for another state', () => {
     const r = reportOfChange({ state: 'needs', ask: 'Pick a host', ask_kind: 'single', ask_options: ['Mac', { id: 'cd', label: 'Dev host', recommended: true }], ask_more: 'The Mac is busy.' }, 'human', undefined, NOW)
-    expect(r).toMatchObject({ ask_kind: 'single', ask_options: [{ id: 'o1', label: 'Mac' }, { id: 'cd', label: 'Dev host', recommended: true }], ask_more: 'The Mac is busy.' })
+    expect(r).toMatchObject({ ask_kind: 'single', ask_options: [{ id: 'cd', label: 'Dev host', recommended: true }, { id: 'o1', label: 'Mac' }], ask_more: 'The Mac is busy.' })
     expect(reportOfChange({ state: 'waiting', waiting_on: 'CI', ask_kind: 'yes_no' }, 'human', undefined, NOW)).not.toHaveProperty('ask_kind')
   })
 

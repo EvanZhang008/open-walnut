@@ -19,7 +19,7 @@ import { byNeed, lastListed, noteListed } from './status-thread-pick.js';
 import { cardedNow, cardsWritten } from './status-thread-carded.js';
 import { opWroteThisTurn, type TurnBound } from '../org/reply-card-op.js';
 import { queuedLines, queuedUnread, type QueuedLine, type QueuedLines } from '../org/reply-queued.js';
-import { answersHeWroteAfter, asksThreads, HIS_SHOWN_MAX, staleAskTitle, threadQuestionBlock, type HisWords, type ListedThread, type ThreadRef, type ThreadRefs } from './status-threads.js';
+import { answersHeWroteAfter, asksThreads, HIS_SHOWN_MAX, threadQuestionBlock, type HisWords, type ListedThread, type ThreadRef, type ThreadRefs } from './status-threads.js';
 
 /**
  * The threads as the question lists them, and his messages since the oldest answer he wrote after
@@ -46,7 +46,7 @@ export function listForQuestion(file: ThreadsFile, open: readonly OrgThread[], n
     const after = answersHeWroteAfter(file, t);
     for (const at of after) if (!since || at < since) since = at;
     const its = t.titled ? undefined : near.get(t.id);
-    return { ...t, ...hasOf(t), ...card(t), untitled: !t.titled, ...(staleAskTitle(t) ? { retitle: true } : {}), ...(its ? { near: its } : {}), ...(besideOnly.has(t.id) ? { besideOnly: true } : {}), wrote: after.length > 0 && !besideOnly.has(t.id), upTo: upTo(t), hisAt };
+    return { ...t, ...hasOf(t), ...card(t), untitled: !t.titled, ...(its ? { near: its } : {}), ...(besideOnly.has(t.id) ? { besideOnly: true } : {}), wrote: after.length > 0 && !besideOnly.has(t.id), upTo: upTo(t), hisAt };
   });
   const his = since
     ? file.threads.flatMap((t) => t.messages.filter((m) => m.at > since).map((m) => ({ threadId: t.id, text: m.text, at: m.at })))

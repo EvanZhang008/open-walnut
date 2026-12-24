@@ -105,7 +105,7 @@ describe('a card told a gap is not told it again in other words, nor read again 
     const t = answered(REVIEWS)
     expect((await opCardRead({ taskId: TASK, by: BY, before: undefined, after: t, door: 'thread_update' })).card_note).toMatch(/four reviews/)
     setAuditReadOverride('whole', async () => { calls++; return 'Cannot place: nothing\nWHOLE' })
-    expect(await opCardRead({ taskId: TASK, by: BY, before: t, after: { ...t, reply: `${REVIEWS} Each is named in the next card.` }, door: 'thread_update' })).toEqual({ card_whole: true })
+    expect(await opCardRead({ taskId: TASK, by: BY, before: t, after: { ...t, reply: `${REVIEWS} Each is named in the next card.` }, door: 'thread_update' })).toEqual({})
     setAuditReadOverride('whole', async () => { calls++; return `Cannot place: reviews\nMISSING: ${gap}` })
     expect((await opCardRead({ taskId: TASK, by: BY, before: t, after: { ...t, reply: `${REVIEWS} Again.` }, door: 'thread_update' })).card_note).toMatch(/four reviews/)
   })

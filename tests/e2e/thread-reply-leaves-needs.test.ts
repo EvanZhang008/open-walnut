@@ -119,7 +119,7 @@ async function groupAt(viewer: string, id: string): Promise<{ state: string; gro
 
 const ask = (taskId: string, title: string, ...picks: string[]) => openNodeThread(taskId, {
   title, text: `${title} Either fits the orchard budget.`, from: 'task', state: 'needs', user_kind: 'spending', user_kind_why: 'It buys orchard supplies with real money',
-  ...(picks.length ? { options: choiceOptions(...picks) } : {}),
+  options: choiceOptions(...(picks.length ? picks : ['Buy the first', 'Buy the second'])),
 }, `task:${taskId}`)
 
 /** Waits on him at `viewer` before the reply: in Needs you there. */

@@ -6,7 +6,7 @@
  * question inside the gap read, in any position or wording, moved that read's verdict (a gap read MISSING about 64% of
  * runs read so about 48% with it; an unrelated third line moved nothing), so the gap read stays byte for byte as it is
  * with the switch off. No answer in time, an unreadable one or a failure tells nothing (a wrong telling pushes a
- * result toward his Needs you, the harm the word rule's review named: thread-summary-content.ts asksHimNow).
+ * result toward his Needs you, the harm a word rule here once did).
  * Measured: docs/reference/threads.md (round 13) and tests/helpers/card-full-cases.ts ASK_CASES.
  */
 import { log } from '../../logging/index.js';

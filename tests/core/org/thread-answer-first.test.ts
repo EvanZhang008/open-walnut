@@ -16,7 +16,7 @@ import { owedQuestions } from '../../../src/core/org/thread-owed.js'
 import { answerFirstWords, endedUnanswered, returnLack } from '../../../src/core/org/thread-return.js'
 import { endedOnThreads, needsThreadOf } from '../../../src/core/org/card-decision.js'
 import { otherAsksRefusal, otherAsksWords, ownNeedsThreads, supersededAsks } from '../../../src/core/org/thread-supersede.js'
-import { cardStopReason, CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
+import { LINE_TOLD_TEXTS } from '../../../src/core/org/reply-card-told.js'
 import { placeAsk } from '../../../src/core/org/thread-report-ask.js'
 import { endedPart } from '../../../src/core/sessions/status-thread-asked.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
@@ -181,9 +181,11 @@ describe('the same decision in another place, while his reply has no answer', ()
     expect(() => write(notYet.file, notYet.id, AGAIN, at(18, 40))).toThrow(/has no answer yet/)
   })
 
-  it('"let me check" filed under his words with no card line is no answer', () => {
+  it('a part whose line held the work is no answer; one that did not is, whatever its words', () => {
     const f = card(false); const m = f.threads[0]!.messages.at(-1)!.id
-    expect(endedUnanswered(setAnswers(f, new Map([[m, { text: 'Let me check the drafts first.', at: at(18, 36) }]])).file.threads[0]!)).toBe(true)
+    const filed = (interim: boolean) => setAnswers(f, new Map([[m, { text: 'Let me check the drafts first.', at: at(18, 36), part: true as const, ...(interim ? { interim: true as const } : {}) }]])).file.threads[0]!
+    expect(endedUnanswered(filed(true))).toBe(true)
+    expect(endedUnanswered(filed(false))).toBe(false)
   })
 
   it('the task\'s own question his card shows is ended by his reply there too, never by his press on one of its choices', () => {
@@ -210,8 +212,8 @@ describe('the same decision in another place, while his reply has no answer', ()
     expect(get(next, f.threads[0]!.id).ask).toBeUndefined()
   })
 
-  it('the send-back asks for the answer in words and never for the line alone', () => {
-    const back = cardStopReason([CARD_STOP_LINES.needs('th-aaaaaa01', answerFirstWords())], true)
+  it('what a refused line is told asks for the answer in words and never for the line alone', () => {
+    const back = LINE_TOLD_TEXTS.needs('th-aaaaaa01', answerFirstWords())
     expect(back).toMatch(/Answer him/)
     expect(back).not.toMatch(/only this line/)
   })

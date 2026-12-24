@@ -38,7 +38,7 @@ const NODE = 'node-orchard'
 const MARK = 'Order the seed trays for the orchard'
 const fileOf = () => path.join(WALNUT_HOME, 'org', 'threads', `${NODE}.json`)
 /** A decision of his that needs him: the kind every node write into needs names. */
-const KIND = { user_kind: 'spending', user_kind_why: 'The order spends the user\'s money' }
+const KIND = { user_kind: 'spending', user_kind_why: 'The order spends the user\'s money', options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }
 const titleOf = (f: { threads: Array<{ id: string; title: string }> }, id: string) => f.threads.find((t) => t.id === id)?.title
 /** Past json-kept's racy window: a file written this last 100 ms is read, never kept. */
 const settle = () => new Promise((r) => setTimeout(r, 150))

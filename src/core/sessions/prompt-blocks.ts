@@ -111,7 +111,7 @@ export const PROMPT_BLOCKS: readonly PromptBlockDef[] = [
   { id: 'tools', title: 'How Walnut and its tools reach you', part: 'context', kind: 'rules', cap: 900,
     holds: '',
     why: 'The ops paragraph measured 737.' },
-  { id: 'work-rules', title: 'How this session works', part: 'context', kind: 'rules', cap: 6_000,
+  { id: 'work-rules', title: 'How this session works', part: 'context', kind: 'rules', cap: 5_600,
     holds: '',
     why: 'The work, waiting, inbox, private-task, acknowledgement and one-team rules measured 2.6 to 4.2 K by role; a worker\'s real-use watch rule (reply-language-context.ts realUseLine, only while that experiment is on) adds about 0.6 K, and the language for other people (outward-language.ts, only while set) about 0.6 K.' },
   { id: 'task-dir', title: 'Your task directory', part: 'context', kind: 'rules', cap: 600, state: true,
@@ -123,9 +123,9 @@ export const PROMPT_BLOCKS: readonly PromptBlockDef[] = [
   { id: 'fleet', title: 'Your machines', part: 'context', kind: 'list', cap: 2_000, state: true,
     holds: 'the rest of the machines you can use',
     why: 'One line per host; a big fleet keeps the first hosts and reads the rest on demand.' },
-  { id: 'how-we-work', title: 'How we work', part: 'context', kind: 'rules', cap: 7_950,
+  { id: 'how-we-work', title: 'How we work', part: 'context', kind: 'rules', cap: 8_350,
     holds: '',
-    why: 'Shortened on 2026-11-30 (the session prompt was 7,000 tokens; wording only, the long form is docs/reference/team-charter-long.md): 8.9 K before, 7.2 K after, cap that plus about 10 percent so it cannot grow back. It measured 8.3 K with the user\'s-own-yes rule (2026-11-17: anything involving other people, his name or no undo waits for his yes), the ask-once rule (2026-11-20: finish what he agreed to, read where the answer would be before an ask) the scope rule (2026-11-21: a cut of what he set is his, silence is not a yes) and the relay rule (2026-11-21: his words, checked context, never steer); measured 8.9 K; every bullet is a rule the same for every role. 2026-12-11: a plain worker reads the charter without its three bullets for a task that leads others (team-charter.ts CHARTER_BULLETS, org/leads-others.ts), 6.8 K of the 7.8 K; the cap is the whole charter\'s.' },
+    why: 'Shortened on 2026-11-30 (the session prompt was 7,000 tokens; wording only, the long form is docs/reference/team-charter-long.md): 8.9 K before, 7.2 K after, cap that plus about 10 percent so it cannot grow back. It measured 8.3 K with the user\'s-own-yes rule (2026-11-17: anything involving other people, his name or no undo waits for his yes), the ask-once rule (2026-11-20: finish what he agreed to, read where the answer would be before an ask) the scope rule (2026-11-21: a cut of what he set is his, silence is not a yes) and the relay rule (2026-11-21: his words, checked context, never steer); measured 8.9 K; every bullet is a rule the same for every role. 2026-12-11: a plain worker reads the charter without its three bullets for a task that leads others (team-charter.ts CHARTER_BULLETS, org/leads-others.ts), 6.8 K of the 7.8 K; the cap is the whole charter\'s. 2026-12-23: what may be told as fact moved here from the work rules (tell-and-ask-rule.ts), and 400 of their cap with it.' },
   { id: 'pure-leader', title: 'Pure leader', part: 'context', kind: 'rules', cap: 2_300,
     holds: '',
     why: 'Versioned; only for a Pure leader (org/pure-leader.ts: turned On, or on Auto with 3 or more subtasks, one open): five lines measured 1.6 K with the head; 2026-12-12 six lines, 2.1 K, with no command and no conclusion of its own and each piece verified (the user: "你自己不应该做任何的 action，任何的 conclusion"); 2026-12-22 the reason and the order to get a fact in place of the ban; after the charter, whose ask-before-splitting line it lifts.' },
@@ -201,8 +201,8 @@ export function walnutFileKey(name: string): { block: PromptBlockId; scope: stri
  * role's core instructions to 7,500 for Main and a lead), plus 1,000: Walnut text added
  * anywhere fails its block's cap first, and this whole-prompt ceiling after.
  * 2026-11-17: each budget +600 for the charter's user's-own-yes rule (approval-kinds.ts), the same in every role.
- * 2026-11-20: each budget +700 for the charter's ask-once rule (answered-there.ts).
- * 2026-11-21: each budget +850 for its sentences on a question that reads on its own, a design reviewed before he sees it and a card that carries its summary and buttons (ask-clarity.ts).
+ * 2026-11-20: each budget +700 for the charter's ask-once rule (now tell-and-ask-rule.ts).
+ * 2026-11-21: each budget +850 for its sentences on a question that reads on its own, a design reviewed before he sees it and a card that carries its summary and buttons (now tell-and-ask-rule.ts).
  * 2026-11-21: each budget +600 for the charter's scope rule (scope-kept.ts), and +300 for its relay rule (delegate-words.ts).
  */
 export const PROMPT_BUDGETS = {

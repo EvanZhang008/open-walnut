@@ -8,12 +8,11 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
-import { describeCall, descriptionMiss, labelGaps, labelMark, labelNote, shortTldrCall, tldrCut, undescribedOf } from '../../../src/core/org/thread-label-check.js'
+import { describeCall, noDescription, labelGaps, labelMark, labelNote, shortTldrCall, tldrCut } from '../../../src/core/org/thread-label-check.js'
 import { LABEL_ASK_MAX_BYTES, LABEL_MARKS_MAX, NO_DESCRIPTION, heldStateOf, labelAsk, threadsHeldText, type HeldRow } from '../../../src/core/org/threads-held.js'
 import { chatOpenRefusal, openForChat } from '../../../src/core/org/thread-explicit-open.js'
 import { applyLatest } from '../../../src/core/org/thread-latest-write.js'
 import { NOTHING_NEXT, withOutcome } from '../../../src/ops/outcome.js'
-import { refusal } from '../../../src/core/org/reply-card-told.js'
 import { cutToWidth } from '../../../src/lib/thread-latest.js'
 
 const NODE = 'node-garden'
@@ -27,18 +26,12 @@ const thread = (n: number, over: Partial<OrgThread> = {}): OrgThread => ({
 }) as OrgThread
 const bytes = (s: string | null) => Buffer.byteLength(s ?? '', 'utf8')
 
-describe('a label\'s gaps: no description, one that only repeats, a TL;DR that was cut', () => {
-  it('reads words: none or no word is missing, only title and tldr words repeats, a new word is one', () => {
-    expect(descriptionMiss({ title: 'Slug fence' })).toBe('missing')
-    expect(descriptionMiss({ title: 'Slug fence', description: '  ' })).toBe('missing')
-    expect(descriptionMiss({ title: 'Slug fence', description: 'ok' })).toBe('missing')
-    expect(descriptionMiss({ title: 'Slug fence', description: 'Slug fence.' })).toBe('repeats')
-    expect(descriptionMiss({ title: 'Slug fence', tldr: 'Copper tape bought', description: 'The slug fence: copper tape bought.' })).toBe('repeats')
-    expect(descriptionMiss({ title: 'Slug fence', tldr: 'Copper tape bought', description: 'He asked how to keep slugs off the lettuce bed without pellets.' })).toBeNull()
-    // CJK: a pair counts as new only when one of its characters is in neither the title nor the tldr.
-    const title = '\u83dc\u56ed\u56f4\u680f'
-    expect(descriptionMiss({ title, description: title })).toBe('repeats')
-    expect(descriptionMiss({ title, description: '\u4ed6\u95ee\u83dc\u56ed\u56f4\u680f\u600e\u4e48\u505a' })).toBeNull()
+describe('a label\'s gaps: no description, a TL;DR that was cut', () => {
+  it('a description is there or not: what it says is never judged', () => {
+    expect(noDescription({})).toBe(true)
+    expect(noDescription({ description: '  ' })).toBe(true)
+    expect(noDescription({ description: 'Slug fence.' })).toBe(false)
+    expect(noDescription({ description: '\u83dc\u56ed\u56f4\u680f' })).toBe(false)
   })
 
   it('a TL;DR cut at write is a gap; one that fits is not', () => {
@@ -56,7 +49,8 @@ describe('a label\'s gaps: no description, one that only repeats, a TL;DR that w
   it('the note names the thread and the call for each gap; a whole label has none', () => {
     const id = 'th-0a1d00000001'
     expect(labelNote(id, { title: 'Slug fence' })).toBe(`${id}: no description yet: ${describeCall(id)}.`)
-    expect(labelNote(id, { title: 'Slug fence', description: 'Slug fence' })).toContain('its description only repeats its title or tldr')
+    // What a description says is the writer's: one that repeats the title is a description.
+    expect(labelNote(id, { title: 'Slug fence', description: 'Slug fence' })).toBeNull()
     expect(labelNote(id, { title: 'Slug fence', description: WHY, latest: CUT })).toBe(`${id}: its tldr was cut to fit his card: ${shortTldrCall(id)}.`)
     // A thread_update's note reads only its TL;DR.
     expect(labelNote(id, { latest: CUT }, false)).toBe(`${id}: its tldr was cut to fit his card: ${shortTldrCall(id)}.`)
@@ -71,17 +65,6 @@ describe('a label\'s gaps: no description, one that only repeats, a TL;DR that w
     expect(chatOpenRefusal({ title: 'Compost', tldr: 'Turn it weekly.', description: 'Compost' })).toBeNull()
     expect(chatOpenRefusal({ title: 'Compost', tldr: ' ' })).toBeNull()
     expect(chatOpenRefusal({ title: ' ', tldr: 'Turn it weekly.' })).toContain('needs a title')
-  })
-
-  it('of the threads a turn wrote, only the own open ones with no description are named', () => {
-    const rows = [thread(1), thread(2, { description: WHY }), thread(3, { closed: { at: ago(1), by: 'human', how: 'done' } } as Partial<OrgThread>), thread(4, { movedTo: { task: 'x', at: ago(1) } } as Partial<OrgThread>)]
-    expect(undescribedOf(rows, rows.map((t) => t.id).concat(['th-ffffffffffff', rows[0]!.id]))).toEqual([rows[0]!.id])
-  })
-
-  it('a card line\'s receipt: written, no description yet, told once while it has none', () => {
-    const r = refusal.described('th-0a1d00000001')
-    expect(r).toMatchObject({ kind: 'described', thread: 'th-0a1d00000001', key: 'described:th-0a1d00000001', standing: true })
-    expect(r.reason).toBe(`th-0a1d00000001: your line was written; the thread has no description yet: ${describeCall('th-0a1d00000001')}.`)
   })
 })
 
@@ -111,12 +94,6 @@ describe('review r1 of 12-21: what Walnut did decides, never a guess from the wo
     const held = thread(7, { description: WHY, messages: [{ id: 'tm-000001', text: 'which beans first?', at: ago(5) }] } as Partial<OrgThread>)
     const out = openForChat({ taskId: NODE, threads: [held] } as never, { title: 'Bean order', tldr: 'Runners first, then the dwarf ones.' }, held.id, 'task:node-garden', ago(1), () => thread(8))
     expect(out.out.thread.description).toBe(WHY)
-  })
-
-  it('a description of only short common words is none, in the note and the list alike', () => {
-    expect(descriptionMiss({ title: 'Slug fence', description: 'This is for you' })).toBe('missing')
-    expect(labelGaps({ title: 'Slug fence', description: 'This is for you', latest: 'Copper tape bought' })).toEqual(['description'])
-    expect(labelNote('th-0a1d00000001', { title: 'Slug fence', description: 'This is for you' })).toContain('no description yet')
   })
 })
 

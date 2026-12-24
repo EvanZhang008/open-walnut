@@ -119,7 +119,7 @@ beforeAll(async () => {
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   // As he runs it: the requests layer and the settled close on, the sweep still off.
-  await experiments({ threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_card_boxes: true, threads_requests: true, threads_close_settled: true, threads_settle_seen_own: true })
+  await experiments({ threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_card_boxes: true, threads_requests: true, threads_close_settled: true })
   await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true); expect(threadsRequestsNow()).toBe(true); expect(settleNow()).toBe(true) }, { timeout: 10_000 })
   // The sweep the settled switch starts when it comes on is over before any test reads a card.
   await settleAllNodes('switch')
@@ -127,7 +127,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await forgetSweepBatches()
-  await experiments({ threads_reply_is_card: false, threads_reply_tag: false, threads_one_matter: false, threads_card_boxes: false, threads_requests: false, threads_close_settled: false, threads_settle_seen_own: false, threads_sweep: false }).catch(() => {})
+  await experiments({ threads_reply_is_card: false, threads_reply_tag: false, threads_one_matter: false, threads_card_boxes: false, threads_requests: false, threads_close_settled: false, threads_sweep: false }).catch(() => {})
   await stopServer()
 })
 

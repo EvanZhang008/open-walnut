@@ -18,7 +18,7 @@ export const ASK_THREAD_ONLY = 'Threads are off for this task: it can open a thr
 export interface AskThreadOpenInput {
   title: string; text: string; reply?: string; ask?: string; options?: unknown;
   user_kind?: string; user_kind_why?: string; user_kind_words?: string; user_kind_about?: string;
-  design_review?: string; same_ask_reason?: string;
+  same_ask_reason?: string;
 }
 
 /** A refusal of the report door, with its own code and status. */
@@ -35,7 +35,7 @@ export function askChangeOf(input: AskThreadOpenInput): Record<string, unknown> 
     ask: (input.ask?.trim() || input.title.trim()),
     ...(detail ? { ask_more: detail.length > ASK_MORE_MAX ? `${detail.slice(0, ASK_MORE_MAX - 1).trimEnd()}\u2026` : detail } : {}),
     ...(options ? { ask_kind: 'single', ask_options: options } : {}),
-    ...Object.fromEntries((['user_kind', 'user_kind_why', 'user_kind_words', 'user_kind_about', 'design_review', 'same_ask_reason'] as const)
+    ...Object.fromEntries((['user_kind', 'user_kind_why', 'user_kind_words', 'user_kind_about', 'same_ask_reason'] as const)
       .flatMap((k) => (typeof input[k] === 'string' && input[k]!.trim() ? [[k, input[k]]] : []))),
   };
 }

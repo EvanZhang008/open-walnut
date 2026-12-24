@@ -495,7 +495,7 @@ describe('the node\'s answers, and what he already knows', () => {
 
 describe('a thread the node opens itself', () => {
   it('opens with the node\'s first post and where it came from; his Follow up is filed under it', () => {
-    const o = openThread(emptyThreads('lead-1'), { title: 'Mail: the meetup asks about the talk', text: 'The organizer wrote: confirm the slot by Friday?', from: 'mail', ref: 'Talk slot', user_kind: 'user_own', user_kind_why: 'It is his mail and his calendar' }, 'task:lead-1', at(0))
+    const o = openThread(emptyThreads('lead-1'), { title: 'Mail: the meetup asks about the talk', text: 'The organizer wrote: confirm the slot by Friday?', from: 'mail', ref: 'Talk slot', user_kind: 'user_own', user_kind_why: 'It is his mail and his calendar', options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }, 'task:lead-1', at(0))
     expect(o.thread).toMatchObject({ titled: true, state: 'needs', messages: [], opener: { from: 'mail', ref: 'Talk slot', by: 'task:lead-1', at: at(0) } })
     const r = fileMessage(o.file, { text: 'yes, confirm it', via: 'follow-up', threadId: o.thread.id, at: at(5) })
     expect(r.created).toBe(false)

@@ -28,7 +28,6 @@ import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { keeperPrompts } from './thread-rule-places.js'
 import { createdAnswer } from '../../../src/core/org/threads-held.js'
 import { threadHintText } from '../../../src/core/org/thread-capture.js'
-import { answeredBeforeHimReason } from '../../../src/core/org/thread-summary-stop.js'
 
 afterEach(() => { threadsLayersFlag.forget(); followUpJoinsFlag.forget(); setReplyTag(false); setThreadsKept(false); setOneMatter(false) })
 
@@ -148,22 +147,19 @@ describe('his follow-ups join (threads_followup_joins): the per-turn hints name 
   const card = (id: string, title: string, more: Partial<OrgThread> = {}) => ({ id, title, state: 'answered', createdAt: at, updatedAt: at, messages: [], ...more }) as unknown as OrgThread
   const bean = card('th-bbbbbbbbbbb1', 'Bean poles')
   const his = card('th-bbbbbbbbbbb2', 'Pole height', { state: 'working', messages: [{ id: 'tm-bbbbbbbbbbb3', text: 'How tall should the bean poles be?', via: 'chat', at }] } as Partial<OrgThread>)
-  /** Each of the three hints as a session reads it now (review r3, M2: they still taught a bare branch_of). */
+  /** Each of the two hints as a session reads it now (review r3, M2: they still taught a bare branch_of). */
   const hints = () => ({
     created: createdAnswer(his.id, [{ id: bean.id, title: bean.title, state: 'answered', updatedAt: at }])!.same_matter,
     capture: threadHintText({ threadId: his.id, title: his.title, created: true, followUp: false, duplicate: false, open: [{ id: bean.id, title: bean.title, state: 'answered' }], closed: [] }),
-    stop: answeredBeforeHimReason([bean], { at, thread: card('th-bbbbbbbbbbb4', 'Bean mulch', { messages: [{ id: 'tm-bbbbbbbbbbb5', text: 'Mulch the beans too.', via: 'chat', at }] } as Partial<OrgThread>) }),
   })
   /** Main's words of each (trunk, before threads_followup_joins), byte for byte. */
   const MAIN = {
     created: `If it is a separate question of one: thread_update {"id":"${his.id}","branch_of":"<that id>"}.`,
     capture: 'a separate question of one: branch_of',
-    stop: 'A separate question of an open thread: branch_of on his message\'s thread. ',
   }
   const ON = {
     created: `If it is a separate piece of work of one: thread_update {"id":"${his.id}","branch_of":"<that id>","separate_reason":"<why>"}.`,
     capture: 'a separate piece of work of one: branch_of with separate_reason',
-    stop: 'A separate piece of work of an open thread: branch_of with separate_reason on his message\'s thread. ',
   }
   it('off: each says main\'s words; on: each names separate_reason, every other word as off', () => {
     threadsLayersFlag.set(true)

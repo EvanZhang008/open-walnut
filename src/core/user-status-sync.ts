@@ -2085,8 +2085,6 @@ async function experimentSwitched(): Promise<boolean> {
   if (!isFallbackConfig(config)) (await import('./org/reply-card-apart-switch.js')).setApartOwnCard(experimentalEnabled(flags, 'threads_apart_own_card'));
   // A card with an open sub-card under it stays open (org/thread-layers-switch.ts): the settle rules and the branch write.
   layers.setBranchKeepsParent(experimentalEnabled(flags, 'threads_branch_keeps_parent'));
-  // Rule 3 of the settled close reads only his words on or about the card (org/thread-settle.ts reactedOnCard, org/settle-seen-switch.ts).
-  (await import('./org/settle-seen-switch.js')).setSettleSeenOwn(experimentalEnabled(flags, 'threads_settle_seen_own'));
   if (briefOffMoved || (threadsMoved && briefOff)) dropSlow('choices');
   // Every switch above is read now: a view kept over the earlier values (org/node-view.ts) is made again.
   switchesMoved();

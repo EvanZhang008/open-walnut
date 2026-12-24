@@ -1,9 +1,7 @@
 /**
  * Long self-contained cards (invented; CJK as escapes): their background, who the people are, the
  * message they would send, what each button does. tests/helpers/card-full-cases.ts measures them as
- * WHOLE under the stricter read of card-full.ts. The same cards stand in
- * tests/core/org/ask-clarity-full-card.test.ts, which runs them through every door of the word
- * checks; that test is to import them from here once its own change has landed.
+ * WHOLE under the stricter read of card-full.ts.
  */
 export interface FullCard { name: string; title: string; ask?: string; body: string; options: Array<{ label: string; detail: string; recommended?: boolean }> }
 

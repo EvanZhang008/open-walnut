@@ -49,7 +49,7 @@ test.setTimeout(180_000)
 test.use({ viewport: { width: 1440, height: 900 } })
 
 const rowKey = (project: string) => `project:${project.trim().toLowerCase()}`
-const WHY = { user_kind: 'user_own', user_kind_why: 'It spends his own money.' }
+const WHY = { user_kind: 'user_info', user_kind_why: 'It spends his own money.' }
 
 async function post<T>(request: APIRequestContext, url: string, data: unknown): Promise<T> {
   const res = await request.post(url, { data })

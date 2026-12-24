@@ -146,9 +146,8 @@ describe('a report set through the writer, answered or withdrawn before (2026-11
     const { setTaskReport } = await import('../../src/core/sessions/report-set.js')
     const { stampAskDecision, reportDecision } = await import('../../src/core/ask-decision.js')
     const { askKey } = await import('../../src/core/same-ask.js')
-    // Long enough to read on its own (ask-clarity.ts bareCardRefusal refuses a card under 40 characters).
     const ask = 'Approve testing the new build on the shared garden tablet?'
-    // What the card says under its question (ask-card-context.ts refuses a card with nothing there);
+    // What the card says under its question;
     // plain words with no link, so the decision's facts stay the same (askFactsOf).
     const ask_more = 'The new build changes how the watering schedule saves, and a test takes the tablet for about an hour. '
       + 'I recommend approving it for this week, while no one has booked the tablet.'

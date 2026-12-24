@@ -22,7 +22,6 @@ import { DEFAULT_ORG_INSTRUCTIONS } from '../../../src/core/org/core-instruction
 import { ORG_INSTRUCTIONS_MAX } from '../../../src/core/org/org-tree.js'
 import { defaultInstructions } from '../../../src/core/sessions/session-context.js'
 import { ANSWERED_THERE_RECHECK } from '../../../src/core/answered-there.js'
-import { KIND_FIXES } from '../../../src/core/org/card-kind-read.js'
 import { recheckBody } from '../../../src/core/sessions/needs-recheck.js'
 import { effectiveHints } from '../../../src/core/hints/hint-registry.js'
 import { sessionSettingsHooks } from '../../../src/providers/session-settings-hooks.js'
@@ -77,7 +76,7 @@ const NO_TASK_THERE = [
   // Whose reading counts as a source, not who is to read.
   'as fact only what',
   // The user's own answer outside Walnut, before the reader asks the user again.
-  'read again where the answer would be',
+  'They often answer where the matter lives',
 ]
 /**
  * The sentences that send a subagent to look with no word, there or in the sentence before, that the task owning the
@@ -213,7 +212,7 @@ describe.each(ROLES)('every text a %s receives has one meaning for it', (role) =
   })
 
   it('the notes that ask it to check something again, and the refusals of a card', () => {
-    const texts = [recheckBody('Approve the bill?', undefined, 0), ANSWERED_THERE_RECHECK, ...Object.values(KIND_FIXES)]
+    const texts = [recheckBody('Approve the bill?', undefined, 0), ANSWERED_THERE_RECHECK]
     expect(texts.flatMap((t) => conflicts(t))).toEqual(NONE)
   })
 
@@ -301,12 +300,9 @@ const YOURSELF_AND_FINE: ReadonlyArray<{ file: string; has: string; why: string 
   { file: 'src/core/experimental.ts', has: 'pick yourself', why: 'a setting\'s description, read by a person' },
   { file: 'src/core/health-monitor/brief.ts', has: 'Fix it yourself', why: 'the brief of a fix task, which does the work' },
   { file: 'src/core/routines/offline-run.ts', has: 'Do the work yourself', why: 'a deputy of a routine\'s run, which does the work' },
-  { file: 'src/core/org/card-kind-read.ts', has: 'pick the way you would defend', why: 'a choice, which is a lead\'s own' },
-  { file: 'src/core/org/card-kind-read.ts', has: 'Make the choice yourself', why: 'a choice, which is a lead\'s own' },
   { file: 'src/core/org/team-note.ts', has: 'what you cannot fix yourself', why: 'what goes to the user, not an order to fix' },
   { file: 'src/core/org/reflection/guidance-tidy.ts', has: 'routine upkeep: do it yourself', why: 'its own guidance file, a few lines of text no task owns' },
   { file: 'src/core/org/reflection/guidance-lost.ts', has: 'routine upkeep: do it yourself', why: 'its own guidance file, a few lines of text no task owns' },
-  { file: 'src/core/org/ask-clarity.ts', has: 'VAGUE_LABEL', why: 'button labels it looks for' },
   { file: 'src/core/org/reflection/signals.ts', has: '', why: 'words of the user it looks for' },
   { file: 'src/core/org/reflection/step-gate.ts', has: '', why: 'an example for the model that checks a lesson' },
   { file: 'src/core/hosts/', has: 'with your own tools', why: 'the end of a refusal of the caller\'s own host, met only by a session already making that call' },

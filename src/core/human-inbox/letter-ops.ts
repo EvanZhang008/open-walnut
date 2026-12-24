@@ -158,7 +158,7 @@ export async function resolveLetterSender(callerSid: string | undefined): Promis
 
 /** A caller's letter that went in (or was already in) the inbox. */
 /** A letter sent for a caller: how it landed (store.ts LetterSent), with the away thread and an open ask it names. */
-export type CallerLetterSent = import('./store.js').LetterSent & { addedToThread?: boolean; openAsk?: OpenAskHint; notice?: undefined }
+export type CallerLetterSent = import('./store.js').LetterSent & { addedToThread?: boolean; openAsk?: OpenAskHint; to_fix?: string; notice?: undefined }
 /** A caller with no session sent an info letter nobody asked for: it became a notice (info-letter-rule.ts). */
 export interface CallerNoticeSent { notice: InfoNotice; letter?: undefined; duplicate: false }
 
@@ -262,7 +262,7 @@ export async function sendLetterAsCallerOnce(
     log.notif.info('human-inbox: letter resent on purpose', { taskId: sender.taskId, senderSessionId: sender.sessionId, reason: resendReason });
   }
   if (guarded) opts = { ...opts, refuseDuplicate: true };
-  const hinted = <T extends object>(out: T): T & { openAsk?: OpenAskHint } => (openAsk ? { ...out, openAsk } : out);
+  const hinted = <T extends object>(out: T): T & { openAsk?: OpenAskHint; to_fix?: string } => ({ ...out, ...(openAsk ? { openAsk } : {}), ...(cardRead?.gap ? { to_fix: `The letter is sent and cannot be edited; ${cardRead.gap} Send nothing new for it: a second letter buzzes him again.` } : {}) });
   // A decision letter from Main or a lead names which of the user's kinds it is (user-kind-letter.ts).
   // A host's journal op is never refused on the way in, as above; its kind fields are dropped.
   // The door's read of its card (org/card-whole.ts): one that went with no verdict is read again soon, once written.
@@ -318,6 +318,7 @@ export function sentAnswer(out: CallerLetterSent | CallerNoticeSent): Record<str
   return {
     id: out.letter.id, outcome: 'letter',
     ...(out.addedToThread ? { addedToThread: true } : {}), ...(out.openAsk ? { openAsk: out.openAsk } : {}),
+    ...(out.to_fix ? { to_fix: out.to_fix } : {}),
   };
 }
 

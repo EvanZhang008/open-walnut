@@ -1,6 +1,6 @@
 /**
- * A task's turn-end ask the user could not read on its own is asked once more, with the reason, on a
- * real server with only the CLI faked (src/core/sessions/status-question.ts, org/ask-clarity.ts;
+ * A task's turn-end ask the fast model could not answer from the card alone is asked once more, with what
+ * it lacks, on a real server with only the CLI and that model faked (src/core/sessions/unclear-ask.ts;
  * 2026-11-21, the user: "I think you write it well, but the ones below do not": the workers' asks
  * reach him through these lines, and no check read them).
  */
@@ -59,13 +59,17 @@ afterAll(async () => {
 })
 
 describe('a turn-end ask that does not read on its own', () => {
-  beforeEach(() => __resetUnclearAsk())
+  beforeEach(() => {
+    __resetUnclearAsk()
+    setAskJudgeOverride(async (card) => (card.includes('\u8fd9\u4e2a\u4f4d\u7f6e') ? '- Say what goes where' : 'PASS'))
+  })
+  afterAll(() => setAskJudgeOverride(null))
   it('is asked again once with the reason, and the rewrite is what the user gets', async () => {
     const fake = fakeSession([UNCLEAR, CLEAR])
     expect(await askStatus(taskId, SID, Date.now())).toBe(true)
     expect(fake.askSideQuestion).toHaveBeenCalledTimes(2)
     const retry = fake.askSideQuestion.mock.calls[1][0] as string
-    expect(retry).toMatch(/Your FOR_USER_ASK was not shown to the user\. Not sent to the user: the question points at a place only you can see/)
+    expect(retry).toMatch(/could not answer it from the card\. Fix: - Say what goes where/)
     const report = (await getTask(taskId)).status_report!
     expect(report).toMatchObject({ state: 'needs', ask: CLEAR_ASK })
     expect(report.ask_options?.[0]).toMatchObject({ label: 'Show it under All devices', recommended: true })
@@ -87,8 +91,7 @@ describe('a turn-end ask that does not read on its own', () => {
     expect((await getTask(taskId)).status_report).toMatchObject({ state: 'needs', ask: '\u653e\u8fd9\u4e2a\u4f4d\u7f6e\u884c\u5417\uff1f' })
   })
 
-  it('an ask the words let through, that the fast model finds unreadable, is asked again with its fixes', async () => {
-    // No count of things without their names: that the word check refuses itself (ask-clarity.ts bareCardRefusal).
+  it('the second question names each fix and what the session wrote; the rewrite is not judged again', async () => {
     const JARGON = 'Approve the ZQX high-side pairing for the alert accounts? Reply with the number or click the link.'
     const FIXED = 'Approve 7 hours of read-only access to the 7 production alert accounts (ticket https://example.com/t/1)?'
     setAskJudgeOverride(async (card) => (card.includes('ZQX') ? '- Say what ZQX and the high side are\n- Give the number and the link' : 'PASS'))

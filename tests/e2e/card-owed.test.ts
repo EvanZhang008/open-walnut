@@ -9,7 +9,7 @@
  * MISSING: its writer's session is told once, in the door's words, how to rewrite that same ask; the
  * same words are not told again; a rewrite still missing is told again; WHOLE tells nothing. A
  * restart between the write and the read loses nothing (the pass finds the card from what is
- * stored). A card let through after its refusals in a row, one read whole at the door, a person's
+ * stored). A card told once at its door, one read whole at the door, a person's
  * own line and the experiment off are never read again.
  * Mocked: constants, the daemon's file reads and the model (the read seam `whole`). A note told to
  * a session may start its CLI (the stand-in, tests/setup/claude-stand-in.ts), which takes the note
@@ -37,7 +37,7 @@ import { getLetter } from '../../src/core/human-inbox/store.js'
 import { getBoard } from '../../src/core/boards/board-store.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
 import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
-import { cardWholeOn, clearWholeVerdicts, LET_THROUGH_AFTER } from '../../src/core/org/card-whole.js'
+import { cardWholeOn, clearWholeVerdicts } from '../../src/core/org/card-whole.js'
 import { owedReadsSettled, owedSoonWaiting, readOwed, resetOwedReads, runOwedReads } from '../../src/core/org/card-owed.js'
 import { log } from '../../src/logging/index.js'
 import { cardFullOn } from '../../src/core/org/card-full-switch.js'
@@ -47,7 +47,7 @@ const BACKGROUND = 'The spring planting is ready to start: the beds are dug and 
 const POINTING = `${BACKGROUND} Answering one of the three questions is enough for me to go on.`
 const WHOLE = `${BACKGROUND} Answering one of these three questions is enough for me to go on.\n${QUESTIONS}`
 const KIND = { user_kind: 'user_own', user_kind_why: 'He asked to plan the garden beds himself' }
-const SEPARATE = { separate_reason: 'Each card here is its own decision for him' }
+const SEPARATE = { separate_reason: 'Each card here is its own decision for him', options: [{ label: 'Start with the first question' }, { label: 'Hold the planting a week' }] }
 
 const cardOf = (input: string): string => /<<[0-9a-f]+>> card\n([\s\S]*)\n<<[0-9a-f]+>> end/.exec(input)?.[1] ?? ''
 /** What the model's stand-in does now: no answer in time, or the verdict a reader would give. */
@@ -120,8 +120,8 @@ describe('a task\'s ask set by a call (task_report_set)', () => {
     expect(await readOwed('report', t.id)).toBe('missing')
     const told = await notes(t.sid)
     expect(told).toHaveLength(1)
-    expect(told[0]).toContain('the card refers to the three questions, which is not written on it')
-    expect(told[0]).toContain('Write that content into ask_more, each item on its own line')
+    expect(told[0]).toContain('it leaves unsaid: ')
+    expect(told[0]).toContain('Write that in ask_more')
     expect(told[0]).toContain(`Rewrite this same ask with task_report_set on task ${t.id}`)
     expect(told[0]).toContain('do not open another ask')
     // His card is as it was.
@@ -178,7 +178,7 @@ describe('a task\'s ask set by a call (task_report_set)', () => {
     expect(await notes(t.sid)).toHaveLength(1)
   })
 
-  it('read whole at the door, or let through after its refusals in a row: kept, never read again', async () => {
+  it('read whole at the door, or told once at the door: kept, never read again', async () => {
     const whole = await node('Rose arch')
     mode = 'judge'
     const put = await call('PUT', `/api/v1/tasks/${whole.id}/report`, ask(WHOLE), whole.sid)
@@ -192,8 +192,12 @@ describe('a task\'s ask set by a call (task_report_set)', () => {
     expect(got.json.task.status_report.state).toBe('needs')
     expect(got.text).not.toContain('ask_read')
     const insisted = await node('Pond edge')
-    for (let i = 0; i < LET_THROUGH_AFTER; i++) expect((await call('PUT', `/api/v1/tasks/${insisted.id}/report`, ask(POINTING), insisted.sid)).status).toBe(409)
-    expect((await call('PUT', `/api/v1/tasks/${insisted.id}/report`, ask(POINTING), insisted.sid)).status).toBe(200)
+    const thin = await call('PUT', `/api/v1/tasks/${insisted.id}/report`, ask(POINTING), insisted.sid)
+    expect(thin.status, thin.text).toBe(200)
+    expect(thin.json.to_fix).toContain('it leaves unsaid')
+    const again = await call('PUT', `/api/v1/tasks/${insisted.id}/report`, ask(POINTING), insisted.sid)
+    expect(again.status, again.text).toBe(200)
+    expect(again.text).not.toContain('leaves unsaid')
     expect((await getTask(insisted.id)).status_report?.ask_read).toMatchObject({ verdict: 'through' })
     expect(owedSoonWaiting()).toEqual([])
     clearWholeVerdicts()
@@ -238,7 +242,7 @@ describe('the other doors', () => {
     expect(await readOwed('thread', `${lead.id}/${tid}`)).toBe('missing')
     const told = await notes(lead.sid)
     expect(told).toHaveLength(1)
-    expect(told[0]).toContain('Write that content into the summary (reply)')
+    expect(told[0]).toContain('Write that in the summary (reply)')
     expect(told[0]).toContain(`thread_update {"id":"${tid}","reply":"..."}`)
     expect((await readThreads(lead.id)).threads.find((t) => t.id === tid)?.reply).toBe(POINTING)
     expect(await readOwed('thread', `${lead.id}/${tid}`)).toBe('kept')
@@ -265,7 +269,7 @@ describe('the other doors', () => {
     expect(await readOwed('letter', id)).toBe('missing')
     const told = await notes(t.sid)
     expect(told).toHaveLength(1)
-    expect(told[0]).toContain('Write that content into the letter\'s body')
+    expect(told[0]).toContain('it leaves unsaid: ')
     // Never a second letter (a new letter and a second buzz for one decision): send nothing new unless its question is wrong.
     expect(told[0]).toContain(`This letter (${id}) is sent and cannot be edited, and a reply on it buzzes him again: send nothing new for it, unless its question itself is wrong`)
     expect(told[0]).toContain('human_inbox_reply on that letter, never with a second letter')
@@ -313,7 +317,7 @@ describe('the other doors', () => {
     expect(await readOwed('choice', `${t.id}/pick1`)).toBe('missing')
     const told = await notes(t.sid)
     expect(told).toHaveLength(1)
-    expect(told[0]).toContain('Write that content into the choice\'s title or its options')
+    expect(told[0]).toContain('Write that in the choice\'s title or its options')
     expect(told[0]).toContain('board_edit on its <walnut-choice id="pick1"> tag')
     expect((await getBoard(t.id))?.choice_read?.pick1).toMatchObject({ verdict: 'missing', told: true })
     expect(await readOwed('choice', `${t.id}/pick1`)).toBe('kept')

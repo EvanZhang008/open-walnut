@@ -11,7 +11,7 @@
  * listed only `author: true` calls, could not see them).
  */
 import { describe, expect, it } from 'vitest'
-import { all, askReadSites, calls, READ, readSites, regionOf, showingWrites, src, unreadWrites } from '../../helpers/card-doors-scan.js'
+import { all, calls, cardReadSites, READ, readSites, regionOf, showingWrites, src, unreadWrites } from '../../helpers/card-doors-scan.js'
 
 describe('every write that can put a session\'s summary in his sight is read', () => {
   it('found from the source by what it writes: each is bound to a read of its own, or says why it shows him no session summary', () => {
@@ -20,7 +20,7 @@ describe('every write that can put a session\'s summary in his sight is read', (
     const DOORS: Array<[string, string]> = [
       ['core/human-inbox/letter-to-thread.ts: openNodeThread({ title: subject, text: str(input.markdown) || str(input.tex)', READ_HERE],
       ['core/human-inbox/letter-to-thread.ts: patchThread({ reply, ...(hit.state === \'needs\' ? { decision: \'same\' as c)', READ_HERE],
-      ['core/org/card-line-below.ts: patchThread(patch)', 'a line on a thread another node holds, never while it waits on him; its TL;DR checked (thread-tldr-check.ts); no card-full read, which goes with threads_card_full'],
+      ['core/org/card-line-below.ts: patchThread(patch)', 'a line on a thread another node holds, never while it waits on him; no card-full read, which goes with threads_card_full'],
       ['core/org/organize/merge.action.ts: writeThreadsFor((cur): { file: ThreadsFile; out: SplitBack; changed?: { kind)', 'his Split back of an Organize merge: each thread gets back the summary it held before the merge, words that were on his cards already; no session writes a summary here'],
       ['core/org/request-words-write.ts: writeThreadsFor((cur) => ...)', 'what a line says of his own message (the question in one line, the earlier question it repeats or goes on from): written on his message alone (withRequestWords), never a summary or a state; the scan reads the word in its comment, "reply-card.ts"'],
       ['core/org/reply-card-decision.ts: openNodeThread(input)', NEEDS],
@@ -122,24 +122,21 @@ describe('every write that can put a session\'s summary in his sight is read', (
     expect(full).toMatch(/judgeCardWhole\(face, taskId, now, \{ rules: FULL_ANSWERED_RULES/)
     expect(full).toMatch(/const card = cardView\(t, undefined, reply \? \{ reply: true \} : undefined\)/)
     // A card that asks him: its doors read it by the stricter rules while the switch is on.
-    expect(src('core/org/card-whole.ts')).toMatch(/askReadNow\(\)[\s\S]{0,900}judgeCardWhole\(face, taskId, now, \{ handIn: key, \.\.\.\(full \?\? \{\}\) \}\)/)
+    expect(src('core/org/card-whole.ts')).toMatch(/askReadNow\(\)[\s\S]{0,900}judgeCardWhole\(face, taskId, now, \{ ref: key, \.\.\.\(full \?\? \{\}\) \}\)/)
   })
 
-  it('every read of a card that asks him is listed, and every door goes through one function', () => {
-    const DOOR = 'a door: the gap read counts the hand-in (card-whole.ts cardNotWholeRefusal)'
-    const ASK_READS: Record<string, string> = {
-      'core/org/card-whole.ts: wholeDoorRead': DOOR,
-      'core/org/card-owed.ts: readOne': 'the owed read of a card already up, in the background (card-owed.ts): no write to refuse',
+  it('every read of a card is listed, and every door goes through one function', () => {
+    const CARD_READS: Record<string, string> = {
+      'core/org/card-whole.ts: gapAtDoor': 'the one function every door of a card that asks him goes through (readCardAtDoor)',
+      'core/org/card-owed.ts: readOne': 'the owed read of a card already up, in the background (card-owed.ts)',
       'core/org/card-owed.ts: runOwedReads': 'only asks which rules the owed pass reads by: no read of a card here',
+      'core/org/card-full.ts: readAnswered': 'an answered card, after the turn',
     }
-    const found = askReadSites(all)
-    expect(found.map((x) => x.key), 'a new read of a card that asks him: say what it is here').toEqual(Object.keys(ASK_READS).sort())
-    expect(found.filter((x) => x.door).map((x) => x.key), 'a gap read counted as a door\'s hand-in is a door').toEqual(Object.entries(ASK_READS).filter(([, how]) => how === DOOR).map(([k]) => k))
-    // Every door of a card that asks him goes through that one function.
-    const doors = all.filter(({ f, s }) => f !== 'core/org/card-whole.ts' && calls(s, /(?<!function )\bcardNotWholeRefusal\(/g).length).map((a) => a.f).sort()
+    expect(cardReadSites(all), 'a new read of a card: say what it is here').toEqual(Object.keys(CARD_READS).sort())
+    const doors = all.filter(({ f, s }) => f !== 'core/org/card-whole.ts' && calls(s, /(?<!function )\breadCardAtDoor\(/g).length).map((a) => a.f).sort()
     expect(doors).toEqual(['core/boards/choice-same-ask.ts', 'core/human-inbox/user-kind-letter.ts', 'core/org/threads-store.ts', 'core/sessions/report-set.ts'])
-    // A new door that counts a hand-in elsewhere is found, with or without askReadNow.
-    const extra = { f: 'core/org/new-door.ts', s: 'export async function newDoor(face, taskId, key) {\n  return judgeCardWhole(face, taskId, Date.now(), { handIn: key });\n}\n' }
-    expect(askReadSites([...all, extra]).filter((x) => x.door).map((x) => x.key)).toEqual(['core/org/card-whole.ts: wholeDoorRead', 'core/org/new-door.ts: newDoor'])
+    // A new door that reads elsewhere is found.
+    const extra = { f: 'core/org/new-door.ts', s: 'export async function newDoor(face, taskId, key) {\n  return judgeCardWhole(face, taskId, Date.now(), {});\n}\n' }
+    expect(cardReadSites([...all, extra])).toContain('core/org/new-door.ts: newDoor')
   })
 })

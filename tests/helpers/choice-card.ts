@@ -1,8 +1,7 @@
 /**
- * The parts of a choice card every door accepts (src/core/org/ask-choice.ts): buttons, each saying what its
+ * The parts of a choice card every door accepts: buttons, each saying what its
  * tap starts, or one line on the card saying what happens after the pick and who does it. A fixture that
- * hands the user a card asking a choice builds those parts here, so a tighter check is met in one place;
- * tests/core/org/choice-card-fixtures.test.ts runs these parts through every door.
+ * hands the user a card asking a choice builds those parts here, so a tighter check is met in one place.
  */
 
 /** One line on a card saying what follows the pick and who does it. */

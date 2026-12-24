@@ -16,7 +16,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { joinWords, mergeLineRefused } from '../../../src/core/org/thread-agent-files-switch.js'
 import { proposalWords } from '../../../src/core/org/thread-for-now-propose.js'
-import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
+import { nothingText } from '../../../src/core/org/reply-card-told.js'
 import { createdAnswer, heldStateOf, threadsHeldText } from '../../../src/core/org/threads-held.js'
 import { threadHintText, type ThreadHintState } from '../../../src/core/org/thread-capture.js'
 import { onTarget, turnWordsNow } from '../../../src/core/org/reply-card-merged.js'
@@ -45,7 +45,7 @@ const hint = (): ThreadHintState => ({
 const texts = (): Record<string, string> => ({
   joinWords: joinWords(LEAVES, MULCH),
   proposal: proposalWords(thread(LEAVES, 'Leaves'), thread(MULCH, 'Mulch'), 'both ask about mulch'),
-  stopNothing: CARD_STOP_LINES.nothing(LEAVES, 'merged'),
+  heldWords: nothingText(LEAVES, false),
   createReceipt: createdAnswer(LEAVES, heldStateOf('task-1', [thread(MULCH, 'Mulch')], [], Date.parse(at(30))).own)?.same_matter ?? '',
   messageNote: threadHintText(hint()),
 })

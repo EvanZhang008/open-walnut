@@ -338,7 +338,7 @@ describe('an ask only the user approves stands on his words in Walnut\'s record 
       }
     }
     expect(calls).toBeGreaterThanOrEqual(4)
-    expect(wide).toEqual(['src/core/org/close-ask-doors.ts: true'])
+    expect(wide).toEqual(['src/core/org/cited-words.ts: true'])
   })
   it('the check reads his words after the ask, from the task, the caller and threads linked to the task', () => {
     const c = code('src/core/sessions/user-spoke.ts')

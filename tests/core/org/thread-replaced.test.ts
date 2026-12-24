@@ -39,8 +39,8 @@ const own = (over: Partial<OrgThread> = {}): OrgThread => ({
   reply: 'Order larch posts for the orchard fence? I recommend it: a third cheaper than oak.', replyAt: ago(50), createdAt: ago(50), updatedAt: ago(50), by: BY, ...over,
 }) as OrgThread
 const file = (...threads: OrgThread[]): ThreadsFile => ({ version: 1, taskId: LEAD, threads } as ThreadsFile)
-/** "This card was replaced by the new card, please pick on the new card." (Chinese, escaped) */
-const POINTER = '\u8fd9\u5f20\u5361\u5df2\u88ab\u65b0\u5361\u300c\u56f4\u680f\u7528\u54ea\u79cd\u6728\u6869\u300d\u53d6\u4ee3\uff0c\u8bf7\u5728\u65b0\u5361\u4e0a\u9009\u3002'
+/** The line Walnut writes on a card another one replaced. */
+const POINTER = replacedLine({ id: 'th-own00001', title: 'Orchard fence: larch or oak posts?' })
 
 describe('a second card for one task\'s decision', () => {
   it('his request the node put in needs for that task counts as its open ask', () => {
@@ -100,7 +100,7 @@ describe('a second card for one task\'s decision', () => {
 describe('a replaced card left behind (the sweep)', () => {
   const left = (over: Partial<OrgThread> = {}) => his({ state: 'answered', reply: POINTER, options: undefined, ...over })
 
-  it('a card in Done saying only that the new card asks it closes, beside that open card', () => {
+  it('a card in Done with the replaced line closes, beside the open card it names', () => {
     expect(replacedBy(left(), file(left(), own()), NOW)).toBe('th-own00001')
     expect(closeWhy(left(), file(left(), own()), new Map(), NOW)).toBe('replaced')
   })
@@ -121,17 +121,16 @@ describe('a replaced card left behind (the sweep)', () => {
     expect(replacedBy(read, file(read, own({ title: 'Fence colour?' })), NOW)).toBeNull()
   })
 
-  it('stays when it says something itself, the other card is no decision or names another task, or something of his is on it', () => {
+  it('stays when it says something itself, the other card is no decision, or something of his is on it', () => {
     expect(replacedBy(left({ reply: 'Larch posts are ordered; delivery is on Friday, 140 of them.' }), file(left(), own()), NOW)).toBeNull()
     expect(replacedBy(left(), file(left(), own({ state: 'answered' })), NOW)).toBeNull()
-    expect(replacedBy(left(), file(left(), own({ tasks: ['t-gate'] })), NOW)).toBeNull()
     expect(replacedBy(left(), file(left(), own({ closed: { how: 'acked', at: ago(5), by: 'human' } })), NOW)).toBeNull()
     expect(replacedBy(left({ watched: { at: ago(5), by: 'human' } } as never), file(left(), own()), NOW)).toBeNull()
   })
 
-  it('a pointer naming the open card by id needs no shared task', () => {
-    const t = left({ tasks: [], reply: 'Please pick on the new card (th-own00001).' })
-    expect(replacedBy(t, file(t, own({ tasks: [] })), NOW)).toBe('th-own00001')
+  it('a node\'s own words that point at the new card are no replaced line: the card stays', () => {
+    const t = left({ reply: 'Please pick on the new card (th-own00001).' })
+    expect(replacedBy(t, file(t, own()), NOW)).toBeNull()
   })
 
   it('every state is classified: only answered and pending close as replaced', () => {

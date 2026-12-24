@@ -19,8 +19,8 @@ import type { TaskOwed } from '../peers/structured-reply.js';
 export async function noteLinesOnly(items: ReadonlyArray<{ source: string }>, held: TaskOwed | undefined): Promise<boolean> {
   const ok = items.length > 0 && items.every((i) => i.source === 'progress' || (i.source === 'held' && held?.fromNote === true));
   if (!ok) return false;
-  const [{ kindReadOn }, { cardWholeOn }] = await Promise.all([import('../org/card-kind-read.js'), import('../org/card-whole.js')]);
-  return (await kindReadOn().catch(() => false)) && (await cardWholeOn().catch(() => false));
+  const [{ wordsReadOn }, { cardWholeOn }] = await Promise.all([import('../org/card-kind-read.js'), import('../org/card-whole.js')]);
+  return (await wordsReadOn().catch(() => false)) && (await cardWholeOn().catch(() => false));
 }
 
 /**

@@ -133,7 +133,8 @@ describe('a thread answered after his last message is not reminded', () => {
     const now = ms(day(12, 0))
     const body = threadRecheckBody([{ thread: t, overdue: { why: 'reply', since: day(9, 10), dueAt: day(9, 40), showAt: day(10, 10), unanswered: false, holding: true } }], now)
     expect(body).not.toContain(t.id)
-    expect(body).not.toMatch(SAYS_OWED)
+    // The first line is the head every reminder has; no line under it says this thread is owed.
+    expect(body.split('\n').slice(1).join('\n')).not.toMatch(SAYS_OWED)
   })
 })
 

@@ -81,7 +81,7 @@ export function withDoneKinds(text: string, on: boolean): string {
   return out;
 }
 
-/** A link, or an absolute or home path (ask-card-context.ts PATH_OR_LINK): a proof he may open. */
+/** A link, or an absolute or home path: a proof he may open. */
 const PROOF = /https?:\/\/[^\s"'<>)]{1,300}|(?:^|[^\w/.~-])~?\/[^\s"'<>)]{1,300}/;
 /** The proofs `text` names (links, absolute or home paths), trimmed of trailing marks. Pure. */
 export function proofsIn(text: string | undefined): string[] {

@@ -36,7 +36,7 @@ import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
-import { cardOf, cliTakes, flow, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 import { holdsDecisionId } from '../../src/core/org/ask-id-words.js'
 import { HELD_BY_THREAD } from '../../src/core/org/thread-holds.js'
 import { choiceOptions, withAfterPick } from '../helpers/choice-card.js'
@@ -172,7 +172,7 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     }, { timeout: 10_000, interval: 200 })
   }, 40_000)
 
-  it('the status ask first, a later line for the same decision in other words: both show, and its line naming the ask\'s id moves the ask to the line\'s thread at the turn\'s end, before any status answer', async () => {
+  it('the status ask first, a later line for the same decision in other words: its line naming the ask\'s id moves the ask to the line\'s thread at the turn\'s end, before any status answer', async () => {
     // He settles the soil; the task asks nothing of its own again.
     await say('40 bags.', compost)
     let rows = await cliTakes()
@@ -200,18 +200,10 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     rows = await cliTakes()
     flow.statusAnswer = asking('Larch or oak for the orchard fence posts?', 'Larch (recommended) | Oak')
     const fenceLine = (more = '') => `<walnut-card thread="${fence}" state="needs" ask="Which wood for the orchard fence posts: larch or oak?" summary="${withAfterPick('Both last ten years or more; oak costs twice as much as larch.')}" options="Larch; Oak" kind="spending" why="oak costs twice the budget he set"${more}/>`
-    const reply = `Not yet.\n\n<walnut-card thread="${compost}" state="answered" summary="A cubic metre with a lid; not warm yet."/>\n${fenceLine()}`
     const askId = (await task()).status_report?.ask_id
     expect(askId).toMatch(/^ask-/)
-    // The Stop check sends nothing back for likeness of words (the owner, 2026-12-23): the reply is let through.
-    expect((await stopHook(reply)).decision).toBeUndefined()
-    // Until it says, both show: the line is up on its card, and the task still asks its own.
-    expect(of((await readThreads(taskId)).threads, fence)).toMatchObject({ state: 'needs', ask: 'Which wood for the orchard fence posts: larch or oak?' })
-    expect((await task()).status_report?.ask).toBe('Larch or oak for the orchard fence posts?')
-    await streamMessage(reply, rows)
-    // The session names the ask's id (decision="same" alone is thread-return.ts's: this card's own decision again, H1).
-    await streamMessage(fenceLine(` decision="${askId}"`))
-    endedAt = await resultEnds(rows, fenceLine(` decision="${askId}"`))
+    // The line names the ask's id (decision="same" alone is thread-return.ts's: this card's own decision again, H1).
+    endedAt = await turnEnds(rows, `Not yet.\n\n<walnut-card thread="${compost}" state="answered" summary="A cubic metre with a lid; not warm yet."/>\n${fenceLine(` decision="${askId}"`)}`)
     const q = await questionAfter(endedAt)
     // When the question was asked (no answer of this turn stored yet): the decision is the thread's alone.
     expect(of(q.threads, fence)).toMatchObject({ state: 'needs', ask: 'Which wood for the orchard fence posts: larch or oak?' })

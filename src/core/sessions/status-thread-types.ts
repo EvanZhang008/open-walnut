@@ -33,17 +33,11 @@ export interface StatusThreadLine {
    * door (org/reply-card.ts cardLines) and by planThreadWrites from the read of the line's words.
    */
   doneHeld?: true;
-  /**
-   * The reply's card line said he saw the answer (seen="yes"), set by the card turn-end door (org/reply-card.ts
-   * cardLines, threads_settle_seen_own on). The plan no longer reads it: a done line closes a card for his reaction
-   * only on his act there (org/thread-settle.ts reactedOnItsCard).
-   */
-  seen?: true;
 }
 /** A new subject the task follows that no thread covers. */
 export interface StatusThreadNew { title: string; state: 'working' | 'waiting'; progress?: string }
 /** A title or a reaction for one listed thread, with its newest message then. */
-export interface ThreadMark { id: string; upTo?: string; hisAt?: string; title?: string; retitle?: boolean }
+export interface ThreadMark { id: string; upTo?: string; hisAt?: string; title?: string }
 
 /** One message the question asked about: its thread, and that thread's newest message and his newest anywhere then. */
 export interface JoinMark { id: string; messageId: string; upTo?: string; hisAt?: string }

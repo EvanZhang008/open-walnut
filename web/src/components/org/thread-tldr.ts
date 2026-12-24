@@ -14,7 +14,7 @@
  * head-line-box-echo-guard.test.ts).
  */
 import { nothingLeft, withoutCredentials } from '../../../../src/core/credential-text';
-import { firstSentence } from '../../../../src/core/org/ask-card-context';
+import { firstSentence } from '../../../../src/core/org/ask-card';
 import { descriptionOf, summaryIsMessage, type Described } from '../../../../src/core/org/thread-reply-view';
 import { questionSaidByTitle } from './thread-decision-words';
 import { freshLatest } from './thread-reply-card-model';

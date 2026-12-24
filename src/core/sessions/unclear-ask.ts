@@ -5,17 +5,14 @@
  * view", "Take over"), a code read "on the Mac screen" with no screenshot, "confirm the number" with
  * no number, options that name a letter in a page he must open, names no newcomer knows.
  *
- * Two checks, both on the lines the session wrote (FOR_USER_ASK, _ASK_MORE, _ASK_OPTIONS):
- *   - the shared word check every door runs (org/ask-clarity.ts), free;
- *   - when that passes and the ask is new, one call to the fast model that reads it as someone who
- *     never saw the task. A model that cannot answer (none set up, a timeout, a test run) passes it.
- * Either one asks the session the status lines once more, with what to fix (status-question.ts and
- * the summary fallback in session-hooks/builtins.ts). The rewrite is kept when it parses; a second
- * miss still reaches the user, never dropped.
+ * One read, of the lines the session wrote (FOR_USER_ASK, _ASK_MORE, _ASK_OPTIONS), when the ask is new:
+ * the fast model reads the card as someone who never saw the task. A model that cannot answer (none set
+ * up, a timeout, a test run) passes it. A gap asks the session the status lines once more, with what to
+ * fix (status-question.ts and the summary fallback in session-hooks/builtins.ts); the rewrite is kept
+ * when it parses, and is never read again: a second miss still reaches the user, never dropped.
  */
 import { randomBytes } from 'node:crypto';
 import { log } from '../../logging/index.js';
-import { askUserQuestionRefusal, turnEndAskRefusal } from '../org/ask-clarity.js';
 import type { StatusReport } from '../user-status.js';
 
 /** The ask as the user reads it: the question, the detail, the buttons. */
@@ -83,16 +80,11 @@ async function callFastModel(card: string): Promise<string> {
 export async function turnEndAskProblem(report: StatusReport, prevAsk?: string | null): Promise<string | null> {
   // The same ask again (a quiet turn, or one already asked again once): nothing new to check.
   if (report.state !== 'needs' || !report.ask?.trim() || report.ask.trim() === (prevAsk ?? '').trim()) return null;
-  const words = turnEndAskRefusal(report);
-  if (words) return words;
   const fixes = await judgeAskCard(askCardText(report));
   return fixes ? `Not shown to the user: someone who never saw this task could not answer it from the card. Fix: ${fixes}` : null;
 }
 
 /** The status question asked again after an ask the user could not read on its own. */
-/** The free word check alone: the ask of a second answer read at the turn end (ask-repeat.ts) reads on its own. */
-export const turnEndAskReadable = (report: StatusReport): boolean => !turnEndAskRefusal(report);
-
 export function unclearAskRetry(prompt: string, reason: string, firstLines = ''): string {
   const lines = firstLines.split('\n').filter((l) => /^\s*FOR_USER_[A-Z_]+:/.test(l)).join('\n').slice(0, 4_000);
   return `${prompt}\n\nYour FOR_USER_ASK was not shown to the user. ${reason} Answer every line again, the same as before except the ask rewritten (FOR_USER_ASK, FOR_USER_ASK_KIND, FOR_USER_ASK_OPTIONS, FOR_USER_ASK_MORE).${lines ? `\nYour answer was:\n${lines}` : ''}`;
@@ -119,7 +111,7 @@ export async function askAgainIfUnclear<R extends StatusReport>(opts: {
   judged.add(key);
   const again = (await opts.ask(unclearAskRetry(opts.prompt, problem, opts.answer)).catch(() => '')).trim();
   const reread = again && !opts.turnRunning?.() ? opts.read(again) : null;
-  log.session.info('unclear-ask: asked again', { sessionId: opts.sessionId, taskId: opts.taskId, reason: problem.slice(0, 200), rewritten: !!reread, stillUnclear: reread ? !!turnEndAskRefusal(reread) : null });
+  log.session.info('unclear-ask: asked again', { sessionId: opts.sessionId, taskId: opts.taskId, reason: problem.slice(0, 200), rewritten: !!reread });
   if (reread) opts.onRewrite?.(again);
   return reread ?? opts.report;
 }
@@ -127,26 +119,5 @@ export async function askAgainIfUnclear<R extends StatusReport>(opts: {
 /** Turn-end asks asked again once: `<session>\0<ask>`. Bounded; a restart forgets them. */
 const judged = new Set<string>();
 
-/** When each session last had an AskUserQuestion sent back: at most once in this window, reworded or not. */
-const sentBack = new Map<string, number>();
-const SENT_BACK_WINDOW_MS = 10 * 60_000;
-
-/**
- * Why a session's AskUserQuestion for the user does not read on its own, the first time it asks it,
- * or null (asked again within 10 minutes, or clear: it goes to the user). Only questions the user
- * gets: a worker's question its leader answers is routed before this (worker-question.ts). Native
- * Claude Code sessions of a task only, the same as that route: the SDK session server and ACP engines
- * show their questions without it.
- */
-export function unclearUserQuestion(sessionId: string, input: unknown): string | null {
-  const why = askUserQuestionRefusal(input);
-  if (!why) return null;
-  const now = Date.now();
-  if (now - (sentBack.get(sessionId) ?? 0) < SENT_BACK_WINDOW_MS) return null;
-  if (sentBack.size > 500) sentBack.clear();
-  sentBack.set(sessionId, now);
-  return `${why} Ask it again rewritten (asked again, it goes to the user as it is).`;
-}
-
 /** Test-only. */
-export function __resetUnclearAsk(): void { judged.clear(); sentBack.clear(); }
+export function __resetUnclearAsk(): void { judged.clear(); }

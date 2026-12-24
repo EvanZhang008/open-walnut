@@ -153,7 +153,7 @@ function moves(before: Task, after: Task): Record<string, boolean> {
   pendingRiding('s-vp', NOW)!.markTold()
   const thread = (() => {
     const opened = openThread(emptyThreads('lead'), { title: 'The ask', text: 'x', from: 'node', state: 'needs' }, 'human', iso(NOW - 120_000))
-    // The lead's summary gives the card its background (ask-clarity.ts bareCardRefusal refuses a bare ask).
+    // The lead's summary gives the card its background.
     const asked = updateThread(opened.file, opened.thread.id, { ask: before.status_report!.ask, reply: 'The lead checked the logs and the costs; each choice says what it does.', options: [{ label: 'Go with the recommendation' }, { label: 'Leave it as it is' }] }, 'task:lead', iso(NOW - 60_000))
     return updateThread(asked.file, opened.thread.id, { ask: after.status_report!.ask, state: 'needs' }, 'task:lead', iso(NOW)).thread.updatedAt !== asked.thread.updatedAt
   })()
@@ -229,7 +229,7 @@ describe('a reworded ask is the same decision on every path', () => {
   })
 
   it('a task_report_set from its lead rewording the ask keeps it', () => {
-    // With its buttons on both: a choice asked with none is refused (ask-choice.ts).
+    // With its buttons on both: a choice asked with none is refused.
     const first = turn(answer(REWORDINGS[1]!.asks[0]!, ['FOR_USER_ASK_KIND: single', 'FOR_USER_ASK_OPTIONS: Go with the recommendation | Leave it as it is']), null, NOW - 3_600_000)
     const set = stampSaidDecision(reportOfChange({ state: 'needs', ask: REWORDINGS[1]!.asks[1]!, ask_kind: 'single', ask_options: ['Go with the recommendation', 'Leave it as it is'], user_kind: 'user_own', user_kind_why: 'only the user owns this account' }, 'task:lead', 'Lead', NOW), first)
     expect(set.ask_id).toBe(first.ask_id)
@@ -563,7 +563,6 @@ describe('every path that tells an ask changed compares the decision', () => {
     const READ_ONLY: Record<string, string> = {
       'src/core/org/threads-store.ts': 'writes the threads file through updateThread, which keeps a reworded ask quiet',
       'src/core/org/thread-reply.ts': 'rides a line telling the owner his reply answers an older ask, no ask of the user',
-      'src/core/org/close-ask-doors.ts': 'rides one line telling a session its ask only asked whether to close the task, which it does itself, no ask of the user',
       'src/core/ask-repeat.ts': 'rides one line telling a session with no CLI alive where he answered the ask it left out of its status answer, no ask of the user',
       'src/core/org/thread-ack.ts': 'keeps a thread he acknowledged pending through updateThread and rides a line that he knows it, no ask of the user',
       'src/core/org/reply-card-told.ts': 'rides a line telling the session which of its card lines were not written and why, no ask of the user',

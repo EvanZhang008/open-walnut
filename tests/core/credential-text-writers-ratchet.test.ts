@@ -125,6 +125,7 @@ const NOT_A_MESSAGE_COPY: Record<string, string> = {
   'src/core/integration-loader.ts': 'a plugin build error',
   'src/core/session-tracker.ts': 'parses the heading of a session summary file Walnut wrote; the title it stores goes through putSessionRow',
   'src/core/org/card-whole.ts': 'the card face signature of the thread; the card shows the opener itself',
+  'src/core/org/ask-card.ts': "the first sentence of a card's own summary, cleaned when the card was written",
   'src/integrations/mail/bodies.ts': 'an incoming mail snippet: the mail itself, as a mail client lists it',
   'web/src/utils/cron-job-text.ts': 'a routine prompt the user configured, not a chat message',
   'web/src/components/chat/ChatMessage.tsx': 'the collapsed row of the message itself, in its own chat',

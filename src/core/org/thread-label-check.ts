@@ -6,17 +6,15 @@
  * refused for its label, so every door writes what it was given and says what is still to fix:
  *  - the answer of a write that leaves a gap carries `to_fix` (`labelNote`): thread_create on every door
  *    (from chat, and from mail, task, letter, trigger or node: the route POST /tasks/:id/threads/open,
- *    which the op calls) for a description missing or only repeating its title or TL;DR, or a TL;DR cut;
+ *    which the op calls) for a description missing, or a TL;DR cut;
  *    thread_update (PATCH) for a TL;DR it gave that was cut; the user's own writes are never told;
  *  - a card line's decision="new" carries the old thread's description onto the new decision
- *    (reply-card-decision.ts openNewDecision); a line's latest= that was cut is told already
- *    (reply-card-told.ts `latest`), and a line on a thread with no description is written and told so
- *    (`undescribedNow`, reply-card-told.ts `described`);
+ *    (reply-card-decision.ts openNewDecision); a line that leaves a gap is written and told nothing:
+ *    the list below marks it;
  *  - the open-thread list marks each own thread with a gap, one mark for both (`labelMark`), at most
  *    LABEL_MARKS_MAX of them, and asks for each in one line (threads-held.ts), until it is whole.
- * It reads words, not meaning, as the TL;DR check does (thread-tldr-check.ts tldrTerms).
+ * It looks at what is there and what was cut, never at the words.
  */
-import { freshTerms, tldrTerms } from './thread-tldr-check.js';
 import { LATEST_MAX } from '../../lib/thread-latest.js';
 import type { OrgThread } from './threads-model.js';
 
@@ -36,16 +34,8 @@ export interface LabelInput { title?: string | undefined; tldr?: string | undefi
 /** The two gaps a label can have. */
 export type LabelGap = 'description' | 'tldr';
 
-/**
- * Why `description` is no description of a thread titled `title` with TL;DR `tldr`, or null: `missing`
- * (none, or no word in it), `repeats` (every word of it is the title's or the TL;DR's; a CJK pair counts
- * as new only when one of its characters is in neither). Pure.
- */
-export function descriptionMiss(input: LabelInput): 'missing' | 'repeats' | null {
-  const said = tldrTerms(input.description ?? '');
-  if (!said.size) return 'missing';
-  return freshTerms(said, `${input.title ?? ''}\n${input.tldr ?? input.latest ?? ''}`).length ? null : 'repeats';
-}
+/** A thread with no description: none, or no letter or digit in it. Pure. */
+export const noDescription = (t: { description?: string | undefined }): boolean => !/[\p{L}\p{N}]/u.test(t.description ?? '');
 
 /**
  * A stored TL;DR Walnut cut to fit his card at write: as recorded then (`latestCut`, thread-latest-write.ts
@@ -54,10 +44,10 @@ export function descriptionMiss(input: LabelInput): 'missing' | 'repeats' | null
  */
 export const tldrCut = (latest: string | undefined, latestCut?: boolean): boolean => !!latest && (latestCut ?? latest.trimEnd().endsWith('\u2026'));
 
-/** The gaps of a stored thread's label: a description missing (as descriptionMiss reads it, so the list and the note agree), or a TL;DR that was cut. Pure. */
+/** The gaps of a stored thread's label: a description missing, or a TL;DR that was cut. Pure. */
 export function labelGaps(t: Pick<OrgThread, 'title' | 'description' | 'latest' | 'latestCut'>): LabelGap[] {
   return [
-    ...(descriptionMiss({ title: t.title, description: t.description, latest: t.latest }) === 'missing' ? ['description' as const] : []),
+    ...(noDescription(t) ? ['description' as const] : []),
     ...(tldrCut(t.latest, t.latestCut) ? ['tldr' as const] : []),
   ];
 }
@@ -67,31 +57,13 @@ export const labelMark = (gaps: readonly LabelGap[]): string => (gaps.length ? `
 
 /**
  * What the answer of a write on thread `id` says is still to fix, with the call for each, or null when
- * nothing is: its description (`describe`: this write opened it, so a missing or repeating one is said)
+ * nothing is: its description (`describe`: this write opened it, so a missing one is said)
  * and its TL;DR as stored (`latest`) when it was cut. Pure.
  */
 export function labelNote(id: string, input: LabelInput, describe = true): string | null {
-  const miss = describe ? descriptionMiss(input) : null;
   const parts = [
-    ...(miss ? [`${miss === 'missing' ? 'no description yet' : 'its description only repeats its title or tldr'}: ${describeCall(id)}`] : []),
+    ...(describe && noDescription(input) ? [`no description yet: ${describeCall(id)}`] : []),
     ...(tldrCut(input.latest, input.latestCut) ? [`its tldr was cut to fit his card: ${shortTldrCall(id)}`] : []),
   ];
   return parts.length ? `${id}: ${parts.join('; ')}.` : null;
-}
-
-/** Of `ids`, the own open threads in `threads` with no description, in that order. Pure. */
-export function undescribedOf(threads: readonly Pick<OrgThread, 'id' | 'title' | 'description' | 'latest' | 'latestCut' | 'closed' | 'movedTo'>[], ids: readonly string[]): string[] {
-  const by = new Map(threads.map((t) => [t.id, t]));
-  return [...new Set(ids)].filter((id) => { const t = by.get(id); return !!t && !t.closed && !t.movedTo && labelGaps(t).includes('description'); });
-}
-
-/** The turn end's read: of the threads its lines wrote on `taskId`, those with no description ([] on any error). Never throws. */
-export async function undescribedNow(taskId: string, ids: readonly string[]): Promise<string[]> {
-  if (!ids.length) return [];
-  try {
-    const { readThreads } = await import('./threads-store.js');
-    return undescribedOf((await readThreads(taskId)).threads, ids);
-  } catch {
-    return [];
-  }
 }

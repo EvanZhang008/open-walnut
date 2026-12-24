@@ -30,7 +30,7 @@ const shot = shotTo(SHOTS)
 const FLAG = 'threads_fold_by_state'
 // The reply card is in force only with its card lines and one matter on too; the groups need brief_off.
 const BASE = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'brief_off']
-const WHY = { user_kind: 'user_own', user_kind_why: 'It is his own choice of which gate goes first.' }
+const WHY = { user_kind: 'user_info', user_kind_why: 'It is his own choice of which gate goes first.' }
 const made: string[] = []
 let lead = ''
 const T = { wait: 'th-00000000f001', move: 'th-00000000f002', needs: 'th-00000000f003', review: 'th-00000000f004', old: 'th-00000000f005', plain: 'th-00000000f006' }
