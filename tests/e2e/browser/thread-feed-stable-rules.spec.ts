@@ -1079,3 +1079,85 @@ for (const away of ['he looks at the list', 'the page hidden then shown', 'the w
     await expect(card).toHaveCount(0, { timeout: 15_000 })
   })
 }
+
+// QA on the live build (2026-12-24), a decision card the node moves to Working while he looks at it: the
+// greyed card got shorter (its choices and its Reply row were no longer drawn), so its neighbours moved
+// (1440 wide: 54 px; 390 wide: 94 and 117 px); and his Clear all, pressed with the pointer resting on the
+// card, did not take it: it turned white again in Needs you and asked him to read. The greyed card is
+// drawn as it stood (0 px until his Clear all), and his Clear all is his own removal: the card he cleared
+// leaves at once, wherever his pointer rests, with every other greyed card of the list.
+for (const w of [{ width: 1440, height: 900 }, { width: 390, height: 844 }] as const) {
+  test(`${w.width} wide, the node moves a decision card he looks at to Working: its height and its neighbours' places hold, and his Clear all with the pointer resting on it takes it and the other greyed card away`, async ({ page, request }) => {
+    for (const id of needsMade.splice(0)) await ackHim(request, lead, id)
+    for (let i = 0; i < 3; i++) await nodeThread(request, lead, 'answered')
+    const lower = await nodeThread(request, lead, 'needs')
+    const moved = await nodeThread(request, lead, 'needs')
+    const other = await nodeThread(request, lead, 'needs')
+    const upper = await nodeThread(request, lead, 'needs')
+    needsMade.push(upper, lower)
+    await page.setViewportSize(w)
+    await isolateUiPrefs(page)
+    await page.addInitScript(() => { try { localStorage.setItem('walnut.motion', 'full') } catch { /* no storage */ } })
+    await pinPageFlags(page, [...FLAGS, 'threads_ack_stays', 'threads_ack_clear'])
+    await keepSocket(page)
+    await call(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
+    await seedColumns(page, [lead.sid])
+    await loadHome(page)
+    const box = '[data-testid="threads-only-view"]'
+    const card = page.locator(sel(box, moved))
+    await expect(card).toBeVisible({ timeout: 30_000 })
+    await settled(page, box)
+    // The moved card's head a little below the view's top: the card above it and the one below it drawn.
+    await page.locator(box).evaluate((el, id) => {
+      const c = el.querySelector(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)!
+      el.scrollTop += c.getBoundingClientRect().top - (el.getBoundingClientRect().top + 120)
+    }, moved)
+    await settled(page, box)
+    await page.mouse.move(5, 5)
+    const ids = [upper, other, moved, lower]
+    const read = () => page.evaluate(({ box, ids }) => ids.map((id) => {
+      const el = document.querySelector<HTMLElement>(`${box} [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
+      const r = el && !el.closest('[data-leaving]') && el.getClientRects().length ? el.getBoundingClientRect() : null
+      return r ? { top: Math.round(r.top * 10) / 10, height: Math.round(r.height * 10) / 10 } : null
+    }), { box, ids })
+    const t0 = await read()
+    expect(t0.every((c) => c !== null), 'the four cards are drawn').toBe(true)
+    const at = ids.indexOf(moved)
+    // The node takes its ask back and works on, while he looks at the list.
+    await call(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${moved}`, { state: 'working' }, lead.sid)
+    await expect(card).toHaveAttribute('data-ack-stay', '', { timeout: 15_000 })
+    await expect(card.locator('.thread-ack-stay-label').first()).toContainText('Moved to')
+    await settled(page, box)
+    const t1 = await read()
+    expect(t1.every((c) => c !== null), 'the four cards are still drawn').toBe(true)
+    const facts = { width: w.width, heightChange: t1[at]!.height - t0[at]!.height, moves: ids.map((_, k) => t1[k]!.top - t0[k]!.top) }
+    console.log(`MOVED-FACT ${JSON.stringify(facts)}`)
+    test.info().annotations.push({ type: 'moved-card-facts', description: JSON.stringify(facts) })
+    await still(page, box, `moved-greyed-${w.width}`)
+    expect.soft(Math.abs(facts.heightChange), `the greyed card's height changed by ${facts.heightChange} px`).toBeLessThanOrEqual(1)
+    ids.forEach((id, k) => expect.soft(Math.abs(facts.moves[k]!), `card ${k} of [above, above, moved, below] moved ${facts.moves[k]} px at the node's write`).toBeLessThanOrEqual(1))
+    // A second card greyed the same way, then his Clear all on the first, the pointer resting on that card.
+    await call(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${other}`, { state: 'working' }, lead.sid)
+    await expect(page.locator(sel(box, other))).toHaveAttribute('data-ack-stay', '', { timeout: 15_000 })
+    await settled(page, box)
+    const key = card.getByTestId('thread-ack-stay-clear')
+    await key.scrollIntoViewIfNeeded()
+    await key.hover()
+    await key.click()
+    const left = async (id: string) => page.evaluate(({ box, id }) => {
+      const el = document.querySelector<HTMLElement>(`${box} [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
+      return el && !el.closest('[data-leaving]') ? { greyed: el.hasAttribute('data-ack-stay'), group: el.closest<HTMLElement>('section[data-group]')?.dataset.group ?? '', head: el.querySelector('[data-testid="conversation-status"], .conversation-status')?.textContent ?? '' } : null
+    }, { box, id })
+    // No card of the two is drawn white again while it goes: read until both are gone.
+    const seen: string[] = []
+    await expect.poll(async () => {
+      const [a, b] = [await left(moved), await left(other)]
+      for (const [name, c] of [['moved', a], ['other', b]] as const) if (c && !c.greyed) seen.push(`${name}: drawn live in ${c.group} (${c.head})`)
+      return [a, b].filter(Boolean).length
+    }, { timeout: 8_000, message: 'both greyed cards left at his Clear all' }).toBe(0).catch((e: unknown) => { console.log(`MOVED-FACT ${JSON.stringify({ width: w.width, clear: 'not gone after 8 s', seen: [...new Set(seen)] })}`); throw e })
+    console.log(`MOVED-FACT ${JSON.stringify({ width: w.width, clear: 'gone', seen: [...new Set(seen)], notes: await page.locator(`${box} [data-testid="org-thread-move-note"]`).allTextContents() })}`)
+    expect(seen, 'a card he cleared is never drawn live again in the group it left').toEqual([])
+    await still(page, box, `moved-cleared-${w.width}`)
+    await call(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: false })
+  })
+}
