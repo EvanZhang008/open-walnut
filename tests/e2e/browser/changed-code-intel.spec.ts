@@ -39,6 +39,8 @@ async function openChangedPanel(page: Page) {
   // The one changed file auto-selects; wait for its table to render.
   await expect(diff.locator('.session-diff-filepane[data-file-path$="sync-controller.go"]'))
     .toBeVisible({ timeout: 15_000 })
+  // Its syntax colours come in a second draw, with new text nodes: a word selected before it is no longer selected after.
+  await expect(diff.locator('.session-diff-main .token.keyword').first()).toBeVisible({ timeout: 15_000 })
   return { panel, diff }
 }
 
