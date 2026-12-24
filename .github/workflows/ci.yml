@@ -38,7 +38,8 @@ concurrency:
 # GitHub is short of macos-26 machines for hours at a time and cancels a job it could not place, and
 # the starter runs such a leg again (scripts/ci-runner-retry.mjs). Over nine runs of main to 2026-12-24
 # CI OK's six Apple silicon legs asked 80 times and got no machine 51 times, so asking for the same
-# one again left the commit red. Its name keeps saying macos-26: the retry finds a leg by its name.
+# one again left the commit red. Any later attempt counts, whatever it was for. The name keeps saying
+# macos-26, as the retry finds a leg by it: scripts/ci/mac-system.sh warns when it ran elsewhere.
 env:
   # tests/setup/worker-budget.ts defaults CI jobs to 4 workers. Resource-heavy
   # tiers override that per command where parallelism causes timeout flakes.
@@ -356,6 +357,7 @@ jobs:
         os: [ubuntu-24.04, macos-26]
     steps:
       - uses: actions/checkout@v5
+      - run: bash scripts/ci/mac-system.sh ${{ matrix.os }}
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -555,6 +557,7 @@ jobs:
         os: [ubuntu-24.04, macos-26]
     steps:
       - uses: actions/checkout@v5
+      - run: bash scripts/ci/mac-system.sh ${{ matrix.os }}
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -635,6 +638,7 @@ jobs:
           - { os: macos-26, leg: 1, legs: 1 }
     steps:
       - uses: actions/checkout@v5
+      - run: bash scripts/ci/mac-system.sh ${{ matrix.os }}
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -685,6 +689,7 @@ jobs:
         os: [ubuntu-24.04, macos-26]
     steps:
       - uses: actions/checkout@v5
+      - run: bash scripts/ci/mac-system.sh ${{ matrix.os }}
       # npm packs the releases as a release publishes them (scripts/npm-packages.mjs).
       - uses: actions/setup-node@v5
         with:

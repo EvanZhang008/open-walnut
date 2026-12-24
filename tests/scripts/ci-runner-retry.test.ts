@@ -218,7 +218,7 @@ describe('an Apple silicon leg run again asks GitHub\'s other Apple silicon imag
   type Mac = { needs?: string | string[]; uses?: string; 'runs-on'?: string; strategy?: { matrix?: { os?: string[]; include?: Array<Record<string, string>> } } }
   const jobsOf = (file: string) => (parseYaml(fs.readFileSync(path.join(ROOT, file), 'utf8')) as { jobs: Record<string, Mac> }).jobs
   const OS = "${{ matrix.os == 'macos-26' && github.run_attempt > 1 && 'xcode-27' || matrix.os }}"
-  const FILE = "${{ matrix.file == 'walnut-darwin-arm64' && github.run_attempt > 2 && 'xcode-27' || matrix.runner }}"
+  const FILE = "${{ inputs.files == '' && matrix.file == 'walnut-darwin-arm64' && github.run_attempt > 2 && 'xcode-27' || matrix.runner }}"
   const armMac = (label: unknown) => /^macos-\d+$/.test(String(label))
 
   it('every leg CI OK needs that has an Apple silicon row does, the called workflow\'s too', () => {
@@ -232,12 +232,26 @@ describe('an Apple silicon leg run again asks GitHub\'s other Apple silicon imag
     })
   })
 
-  it('so do the promotion\'s smoke test, the Mac joins and the Mac windows, which are run again the same way', () => {
+  it('what a release publishes is tried on the systems it names, never the other image', () => {
+    expect(FILE).toContain("inputs.files == '' &&")
+    expect(jobsOf('.github/workflows/release.yml')['promote-smoke']!['runs-on']).toBe('${{ matrix.os }}')
+    for (const [name, j] of Object.entries(jobsOf('.github/workflows/release-archives.yml'))) expect(String(j['runs-on']), name).not.toContain('xcode')
+  })
+
+  it('so do the Mac joins and the Mac windows, which are run again the same way', () => {
     const job = "${{ github.run_attempt > 1 && 'xcode-27' || 'macos-26' }}"
-    expect(jobsOf('.github/workflows/release.yml')['promote-smoke']!['runs-on']).toBe(OS)
     expect(jobsOf('.github/workflows/fresh-mac-join.yml').join!['runs-on']).toBe(job)
     const nightly = Object.values(jobsOf('.github/workflows/nightly-extra-tests.yml')) as Array<Mac & { name?: string }>
     expect(nightly.find((j) => j.name === 'Mac app windows (update, pop-out)')!['runs-on']).toBe(job)
+  })
+
+  it('a job that may run on the other image says so when it does', () => {
+    for (const f of ['ci.yml', 'binary-matrix.yml', 'fresh-mac-join.yml', 'nightly-extra-tests.yml']) {
+      for (const [name, j] of Object.entries(jobsOf(`.github/workflows/${f}`)) as Array<[string, Mac & { steps?: Array<{ run?: string }> }]>) {
+        if (!String(j['runs-on']).includes('xcode-27')) continue
+        expect(j.steps!.some((s) => s.run?.startsWith('bash scripts/ci/mac-system.sh ')), `${f} ${name}`).toBe(true)
+      }
+    }
   })
 
   it('leaves attempts to spare: the binary matrix asks for its own system twice first', () => {

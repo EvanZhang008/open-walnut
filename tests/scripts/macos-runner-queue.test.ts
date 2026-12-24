@@ -34,7 +34,7 @@ function runnersOf(job: Job): string[] {
   const matrix = job.strategy?.matrix ?? {}
   return [...[matrix[key] ?? []].flat(), ...(matrix.include ?? []).map((row) => row[key])].map(String)
 }
-const onMac = (job: Job) => runnersOf(job).some((r) => /^macos/.test(r))
+const onMac = (job: Job) => runnersOf(job).some((r) => /macos-|xcode-/.test(r))
 
 describe('release.yml asks for a macOS runner only with work for it', () => {
   const { jobs } = workflow('release.yml')

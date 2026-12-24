@@ -662,8 +662,7 @@ jobs:
     name: ${{ needs.promote-plan.outputs.nightly }} installs and starts (${{ matrix.os }})
     needs: promote-plan
     if: needs.promote-plan.outputs.publish == 'true'
-    # Run again for want of a macos-26 machine: GitHub's other Apple silicon image (ci.yml says why).
-    runs-on: ${{ matrix.os == 'macos-26' && github.run_attempt > 1 && 'xcode-27' || matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
       fail-fast: false

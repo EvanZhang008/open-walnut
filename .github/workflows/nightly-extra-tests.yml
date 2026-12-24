@@ -153,6 +153,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
+      - run: bash scripts/ci/mac-system.sh macos-26
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4

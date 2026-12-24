@@ -106,6 +106,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - run: bash scripts/ci/mac-system.sh macos-26
       # runner.temp is not readable in a job's env.
       - run: echo "OUT=$RUNNER_TEMP/fresh-mac" >> "$GITHUB_ENV"
       - uses: oven-sh/setup-bun@v2
