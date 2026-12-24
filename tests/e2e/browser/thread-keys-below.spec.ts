@@ -943,7 +943,8 @@ for (const width of WIDTHS) {
     const t = await stored(request, lead.task, id) as unknown as { replyAt: string; entriesRead?: { description?: string } }
     expect((t.entriesRead?.description ?? '') < t.replyAt, `read up to ${t.entriesRead?.description}, said at ${t.replyAt}`).toBe(true)
     await ackKey(box).click()
-    await expect(ackKey(box)).toHaveCount(0)
+    await expect(ackKey(box), 'greyed: its room kept, no key').toBeHidden()
+    await expect.poll(async () => ((await stored(request, lead.task, id)) as unknown as typeof t).entriesRead?.description, { timeout: 30_000 }).toBe(t.replyAt)
   })
   // 2026-12-23, QA: Clear all pressed at the end of a long greyed answer took the next one, in view, 2200 px up.
   test(`${width}: Clear all folds a long greyed message, and the next one stays where he reads it`, async ({ page }) => {
