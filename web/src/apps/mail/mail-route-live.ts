@@ -1,4 +1,5 @@
 import type { MailMessageDto, MailRouteDto } from '@/api/mail';
+import { holdRoute } from './mail-flag-hold';
 import { patch, store } from './mail-store';
 import { applyRouteToGroupedRows } from './mail-groups-store';
 
@@ -12,6 +13,7 @@ export function onMailRouteChanged(data: unknown): void {
   const route = event?.route;
   if (source?.kind !== 'mail' || !source.account || !source.message || !route || !Number.isFinite(route.at)) return;
   const version = typeof source.version === 'string' ? source.version : undefined;
+  holdRoute({ accountId: source.account, messageId: source.message }, version, route);
   const stamp = (one: MailMessageDto) => {
     if (one.accountId !== source.account || one.messageId !== source.message || !sameDelivery(one, version)
       || (one.route && one.route.at > route.at)) return one;

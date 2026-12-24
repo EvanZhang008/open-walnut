@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MailMessageDto, MailRouteDto } from '../../web/src/api/mail.js';
+import { flagClock, withHeldFlags } from '../../web/src/apps/mail/mail-flag-hold.js';
+import { openMailMessage } from '../../web/src/apps/mail/mail-actions.js';
 import { onMailRouteChanged } from '../../web/src/apps/mail/mail-route-live.js';
 import { __resetMailStore, getMailSnapshot, patch } from '../../web/src/apps/mail/mail-store.js';
 import { groupedRows, loadGroupPage, resetMailGroupsStore } from '../../web/src/apps/mail/mail-groups-store.js';
@@ -58,6 +60,33 @@ describe('mail route event', () => {
     patch({ messages: [message()] });
     onMailRouteChanged(event(receipt(10, 'routed')));
     expect(getMailSnapshot().messages[0]!.route).toEqual(receipt(10, 'routed'));
+  });
+});
+
+describe('an answer read before the event, arriving after it', () => {
+  it('an opened mail keeps the route the event said while its own read was on the way', async () => {
+    const row = { ...message(), route: receipt(10, 'routing') };
+    patch({ messages: [row] });
+    let answer!: (r: Response) => void;
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((done) => { answer = done; })));
+    const opened = openMailMessage(row.accountId, row.messageId);
+    onMailRouteChanged(event(receipt(20, 'unknown')));
+    expect(getMailSnapshot().open!.message!.route).toEqual(receipt(20, 'unknown'));
+    answer(new Response(JSON.stringify({ message: row, body: { format: 'text', text: 'Hello', bytes: 5, truncated: false } }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    await opened;
+    expect(getMailSnapshot().open!.body).toMatchObject({ text: 'Hello' });
+    expect(getMailSnapshot().open!.message!.route).toEqual(receipt(20, 'unknown'));
+  });
+
+  it('holds it for an older answer of the same delivery only; a later answer is the server\'s own word', () => {
+    const before = flagClock();
+    onMailRouteChanged(event(receipt(20, 'routed'), 'fixture:one', 'INBOX:1:1', NEW));
+    const newer = { ...delivery(NEW), route: receipt(30, 'failed') };
+    expect(withHeldFlags([delivery(NEW), delivery(OLD), newer], before).map((r) => r.route)).toEqual([receipt(20, 'routed'), undefined, receipt(30, 'failed')]);
+    const rows = [delivery(NEW)];
+    expect(withHeldFlags(rows, flagClock())).toBe(rows);
+    expect(withHeldFlags(rows, before)).toBe(rows);
   });
 });
 

@@ -14,10 +14,14 @@
  * (another device may have changed the flag since). The same version check the grouped counts use
  * (`overlayDelta` in `mail-groups-store.ts`), applied to the rows.
  *
+ * A route the live stream said is held the same way (`holdRoute`): an open mail's own read, sent
+ * before the event and answered after it, put the older route back in the reader until the mail was
+ * opened again (2026-12-24, mail-router.spec.ts).
+ *
  * Every place that writes server rows into the console goes through `withHeldFlags`; the ratchet
  * in `tests/web/mail-flag-hold.test.ts` fails a new reader that does not.
  */
-import type { MailMessageDto } from '@/api/mail';
+import type { MailMessageDto, MailRouteDto } from '@/api/mail';
 import { withFlags } from './mail-groups-pages';
 import { SEEN, onMailStoreReset, pairKey } from './mail-store';
 
@@ -28,6 +32,11 @@ interface Hold {
 }
 
 const holds = new Map<string, Hold>();
+
+/** The last route the live stream said per mail, its delivery, and when it was heard. */
+const routes = new Map<string, { version: string; route: MailRouteDto; heardAt: number }>();
+/** Routes of mails no answer names again are dropped, oldest first, past this many. */
+const ROUTES_KEPT = 500;
 
 /**
  * The order of request starts and write confirmations: a counter, never `Date.now()`, which ties
@@ -70,6 +79,26 @@ export function confirmFlag(one: { accountId: string; messageId: string }, seen:
   if (hold && hold.seen === seen && hold.confirmedAt === null) hold.confirmedAt = flagClock();
 }
 
+/** The live stream said this mail's route: an answer whose request started before now cannot know it. */
+export function holdRoute(one: { accountId: string; messageId: string }, version: string | undefined, route: MailRouteDto): void {
+  const key = keyOf(one);
+  const kept = routes.get(key);
+  if (kept && kept.version === (version ?? '') && kept.route.at > route.at) return;
+  routes.delete(key);
+  routes.set(key, { version: version ?? '', route, heardAt: flagClock() });
+  if (routes.size > ROUTES_KEPT) routes.delete(routes.keys().next().value!);
+}
+
+/** `row` with the route held for it, where its answer is older than the route and names the same delivery. */
+function withHeldRoute(row: MailMessageDto, startedAt: number): MailMessageDto {
+  const key = keyOf(row);
+  const held = routes.get(key);
+  if (!held) return row;
+  if (startedAt > held.heardAt) { routes.delete(key); return row; }
+  if ((row.deliveryVersion ?? '') !== held.version || (row.route && row.route.at >= held.route.at)) return row;
+  return { ...row, route: held.route, routingUnavailable: false };
+}
+
 /** The flag this console holds for that message, or undefined when it holds none. */
 export function heldFlag(one: { accountId: string; messageId: string }): boolean | undefined {
   return holds.get(keyOf(one))?.seen;
@@ -81,8 +110,12 @@ export function heldFlag(one: { accountId: string; messageId: string }): boolean
  * console's flag; a row read after it retires the hold. The same array when nothing changed.
  */
 export function withHeldFlags(rows: MailMessageDto[], startedAt: number): MailMessageDto[] {
-  if (holds.size === 0) return rows;
   let out = rows;
+  if (routes.size > 0) {
+    const routed = rows.map((row) => withHeldRoute(row, startedAt));
+    if (routed.some((row, i) => row !== rows[i])) out = routed;
+  }
+  if (holds.size === 0) return out;
   for (const row of rows) {
     const key = keyOf(row);
     const hold = holds.get(key);
@@ -107,4 +140,4 @@ export function withHeldFlag(row: MailMessageDto, startedAt: number): MailMessag
   return withHeldFlags([row], startedAt)[0]!;
 }
 
-onMailStoreReset(() => { holds.clear(); });
+onMailStoreReset(() => { holds.clear(); routes.clear(); });
