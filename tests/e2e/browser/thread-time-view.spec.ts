@@ -52,6 +52,16 @@ const inView = (page: Page, words: string) => scroller(page).evaluate((box, word
   return all.some((el) => { const words = document.createRange(); words.selectNodeContents(el); const r = words.getBoundingClientRect(); return r.height > 0 && r.top >= bar - 1 && r.bottom <= box.getBoundingClientRect().bottom + 1 })
 }, words)
 
+/** One right edge for every time, and one place every name starts at, whatever the row is. */
+async function oneEdge(page: Page): Promise<void> {
+  const edges = await at(page, 'thread-time-list').evaluate((list) => {
+    const seen = (sel: string) => [...list.querySelectorAll<HTMLElement>(sel)].filter((el) => el.getClientRects().length).map((el) => el.getBoundingClientRect())
+    return { times: [...new Set(seen('.thread-time-when').map((r) => Math.round(r.right)))], names: [...new Set(seen('.thread-time-name, .thread-time-line-name').map((r) => Math.round(r.left)))] }
+  })
+  expect(edges.times, 'times end at one edge').toHaveLength(1)
+  expect(edges.names, 'names start at one place').toHaveLength(1)
+}
+
 test('a decision answered in his own words: greyed where it stands, his words in it', async ({ page }) => {
   await preparePage(page, { width: 1440, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
   await openLead(page, look!.project, NEAR_TOP)
@@ -314,13 +324,7 @@ for (const width of [1440, 390, 320]) {
       return [...cut, ...over, ...past.map((k) => `past its edge: ${k.textContent!.slice(0, 40)}`)]
     }))
     expect(out).toEqual([])
-    // One right edge for every time, and one place every name starts at, whatever the row is.
-    const edges = await at(page, 'thread-time-list').evaluate((list) => {
-      const seen = (sel: string) => [...list.querySelectorAll<HTMLElement>(sel)].filter((el) => el.getClientRects().length).map((el) => el.getBoundingClientRect())
-      return { times: [...new Set(seen('.thread-time-when').map((r) => Math.round(r.right)))], names: [...new Set(seen('.thread-time-name, .thread-time-line-name').map((r) => Math.round(r.left)))] }
-    })
-    expect(edges.times, 'times end at one edge').toHaveLength(1)
-    expect(edges.names, 'names start at one place').toHaveLength(1)
+    await oneEdge(page)
     await item.getByRole('button', { name: 'Undo', exact: true }).click()
   })
 }
@@ -458,6 +462,7 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
     await read.getByTestId('thread-time-line').click()
     await expect(read).not.toHaveClass(/is-line/)
     await expect(read.getByText('The hedge is cut.')).toBeVisible()
+    await oneEdge(page)
     await shot(page, at(page, 'org-threads').first(), `${tag}-read-opened`)
 
     // Reply while scrolled down: his words show at once, in sight.
