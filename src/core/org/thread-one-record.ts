@@ -100,6 +100,8 @@ export function unchosen(t: OrgThread): OrgThread {
 }
 /** Until then no message of his said which box he replied from (`re`) as the rule below needs it. */
 const REPLIES_NAME_A_BOX = '2026-12-11T09:45:14.000Z';
+/** From here on the store itself reads by his Reply only what his Reply reads (thread-requests-write.ts), so a mark made since is right. */
+const A_REPLY_READS_ONE = '2026-12-24T04:45:00.000Z';
 /**
  * The replies of an open thread that only his Reply on another message marked read: a release before
  * stamped all its request held with his words' own time (thread-requests-write.ts saidIn says what a box
@@ -110,7 +112,7 @@ const REPLIES_NAME_A_BOX = '2026-12-11T09:45:14.000Z';
 export function readByReply(t: OrgThread, shared: ReadonlySet<string>): Set<string> {
   const none = new Set<string>();
   if (t.closed || t.listed !== undefined) return none;
-  const boxes = t.messages.flatMap((m) => { const own = m.re && !m.reReplies?.length && m.at >= REPLIES_NAME_A_BOX ? t.messages.find((x) => x.id === m.re) : undefined; return own?.answer ? [{ at: m.at, id: own.id, answer: own.answer }] : []; });
+  const boxes = t.messages.flatMap((m) => { const own = m.re && !m.reReplies?.length && m.at >= REPLIES_NAME_A_BOX && m.at < A_REPLY_READS_ONE ? t.messages.find((x) => x.id === m.re) : undefined; return own?.answer ? [{ at: m.at, id: own.id, answer: own.answer }] : []; });
   if (!boxes.length) return none;
   const summary = t.entriesRead?.description;
   const unreadUnder = (h: Head): boolean => { const m = h as OrgThread['messages'][number]; return !m.readAt && !exchangesOf(t).some((x) => x.known && x.messages.some((y) => y.id === m.id)); };
@@ -387,14 +389,17 @@ function* converted(t: OrgThread, was: OrgThread, card: Card): Generator<undefin
     const { acted: _a, for: _f, replaces, ...rest } = base;
     // What only the other says of it (who wrote it, a TL;DR, when he put it aside: never a decision) stays said.
     const { name: _n, id: _i, n: _p, acted: _b, for: _g, replaces: _r, snoozed, ...more } = base === a ? b : a;
-    const press = [a.acted, b.acted].filter((x) => hisOwnAct(x?.how)).sort((x, y) => x!.at.localeCompare(y!.at)).pop();
+    // His last press; one an agent made on his words (`word`) counts only with none of his own.
+    const press = [a.acted, b.acted].filter((x) => hisOwnAct(x?.how)).sort((x, y) => Number(!x!.word) - Number(!y!.word) || x!.at.localeCompare(y!.at)).pop();
+    // When he pressed on either, a press an earlier join put on a question that was over included.
+    const pressAt = press?.at ?? [...into.pressed, ...from.pressed].map((p) => p.at).sort().pop();
     const handedTo = [...new Set([...(a.handedTo ?? []), ...(b.handedTo ?? [])])];
     if (handedTo.length > (base.handedTo?.length ?? 0)) handedKept++;
     // Of a question, his answer stands; one that is over stays over, whatever he pressed on the other; one that waits is never read by the other's.
     // What stood keeps his act, unless the release before wrote more of it.
     const same = stood.has(into) && !longer;
     if (!same) stood.delete(into);
-    const act = same ? a.acted : base.kind === 'ask' ? (actSettlesDecision(base.acted?.how) ? (base.acted!.how === 'legacy' && press ? { at: press.at, how: actSettlesDecision(press.how) ? press.how : 'legacy' } : base.acted) : (base.acted && press) || base.acted) : press ?? (a.acted && b.acted ? a.acted : undefined);
+    const act = same ? a.acted : base.kind === 'ask' ? (actSettlesDecision(base.acted?.how) ? (base.acted!.how === 'legacy' && pressAt ? { at: pressAt, how: press && actSettlesDecision(press.how) ? press.how : 'legacy', ...(press?.word ? { word: press.word } : {}) } : base.acted) : (base.acted && press) || base.acted) : press ?? (a.acted && b.acted ? a.acted : undefined);
     into.r = { ...more, ...(snoozed && base.kind !== 'ask' ? { snoozed } : {}), ...rest, name: a.name, ...(a.id ? { id: a.id } : {}), at: base.kind === 'ask' ? base.at : a.at, filedAt: base.kind === 'ask' ? base.filedAt : a.filedAt, text: longer ? b.text : a.text, kind: base.kind === 'ask' ? 'ask' : onlyOnIt(a, b) ? 'working' : higherKind(a.kind, b.kind), ...(answers.length ? { for: answers } : {}), ...(replaces && replaces !== a.name && replaces !== b.name ? { replaces } : {}), ...(handedTo.length ? { handedTo } : {}), ...(act ? { acted: act } : {}) };
     if (base === b && base.kind === 'ask') into.ms = from.ms;
     into.texts.push(...from.texts);

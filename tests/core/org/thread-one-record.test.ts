@@ -15,7 +15,7 @@ import { MADE_UP_NOW, MADE_UP_WORDS, madeUpThread, seeded } from '../../helpers/
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
 
 const NODE = 'node-look'
-const NOW = Date.now()
+const NOW = Date.parse('2026-12-20T12:00:00.000Z')
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString()
 
 const POST = 'The frost is over, so the tomatoes can go out this week.'
@@ -595,6 +595,47 @@ describe('shapes the look found', () => {
     expect(listAfter(t).made.messages[0]!.replies!.find((r) => r.name === 'A1')).toMatchObject({ kind: 'ask', acted: { at: ago(75) } })
   })
 
+  it('his reply on an answer keeps its time when questions of the same words, over by the old marks, are made one with it, in any order', () => {
+    const W = 'The long plan for the barrel, the gutter and the tap, step by step, with what each part costs.'
+    const ask = (name: string, min: number, acted: number) => rp(name, min, W, { kind: 'ask', from: 'ask', ask: 'Which barrel?', options: ['Oak', 'Zinc'], acted: { at: ago(acted), how: 'legacy' } })
+    const three = [rp('A1', 82, W, { acted: { at: ago(20), how: 'reply' } }), ask('A2', 82, 70), ask('A3', 82, 60)]
+    for (const [x, y, z] of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) {
+      const t = { ...base, id: 'th-00000000000d', title: 'The barrel', state: 'working', updatedAt: ago(1), messages: [
+        his('01', 110, 'And the gutter?', { req: 1, round: 'A', readAt: ago(20), answer: { text: W, at: ago(82) }, answerFiled: 'x', replies: [three[x!], three[y!], three[z!]] }),
+      ] } as unknown as OrgThread
+      const row = [...lookAtNode({ version: 1, taskId: NODE, threads: [t] } as ThreadsFile, { req: 2, thread: 1 }, ago(0))].find((r) => typeof r === 'object' && !!r) as LookRow | undefined
+      expect(row?.faults, `${x}${y}${z}`).toBeUndefined()
+      const { made } = listAfter(t)
+      expect(made.messages[0]!.replies!.map((r) => r.acted?.at), `${x}${y}${z}`).toEqual([ago(20)])
+      expect(threadItems(made as never).map((x) => itemStatus(x, NOW))).not.toContain('decide')
+    }
+  })
+
+  it('of two copies of one answer, his own press stands over a later one an agent made on his words, and that one is kept whole when it is the only one', () => {
+    const word = { at: ago(6), text: 'Yes, clear the rest of them' }
+    const by = { at: ago(5), how: 'ack', word }
+    const own = { at: ago(20), how: 'ack' }
+    const made = (one: object, two: object) => listAfter({ ...base, id: 'th-00000000000d', title: 'The gate', state: 'working', updatedAt: ago(1), messages: [
+      his('01', 110, 'Is the gate mended?', { req: 1, round: 'A', readAt: ago(5), answer: { text: HINGE, at: ago(82) }, answerFiled: 'x', replies: [rp('A1', 82, HINGE, one), rp('A2', 82, HINGE, two)] }),
+    ] } as unknown as OrgThread).made.messages[0]!.replies!.map((r) => r.acted)
+    expect(made({ acted: own }, { acted: by })).toEqual([own])
+    expect(made({ acted: by }, { acted: own })).toEqual([own])
+    expect(made({ acted: by }, { acted: { at: ago(4), how: 'legacy' } })).toEqual([by])
+    expect(made({ acted: { at: ago(4), how: 'legacy' } }, { acted: by })).toEqual([by])
+  })
+
+  it('an older note under a head with a line break after it is a note all the same, in a first post\'s reply and beside the summary that has it with a space', () => {
+    const NOTE = 'The north bed is dug, and its soil is turned to a spade deep.'
+    const t = { ...base, id: 'th-00000000000d', title: 'The beds', state: 'answered', updatedAt: ago(5), reply: `Both beds are dug now.\n\n**Earlier on this card:** ${NOTE}`, replyAt: ago(10),
+      opener: { text: 'Two beds to dig.', at: ago(60), from: 'node', by: 'agent', req: 1, round: 'A', replies: [rp('A1', 10, `Both beds are dug now.\n\n**Earlier on this card:**\n${NOTE}`)] }, messages: [] } as unknown as OrgThread
+    const row = [...lookAtNode({ version: 1, taskId: NODE, threads: [t] } as ThreadsFile, { req: 2, thread: 1 }, ago(0))].find((r) => typeof r === 'object' && !!r) as LookRow | undefined
+    expect([row?.label, row?.faults, row?.lost ?? 0]).toEqual([undefined, undefined, 0])
+    const texts = threadItems(listAfter(t).made as never).flatMap((x) => (x.reply ? [x.reply.text] : []))
+    expect(texts.filter((x) => x.includes('Both beds are dug now.'))).toEqual(['Both beds are dug now.'])
+    expect(texts.join(' ')).not.toContain('Earlier on this card')
+    expect(texts).toContain(NOTE)
+  })
+
   it('the look counts a question his reply ended, an older note left with no whole message, and no note\'s head stays in a text', () => {
     const NOTE = '| Bed | Depth | |---|---| | North | 20 cm | \u2026'
     const t = { ...base, id: 'th-00000000000d', title: 'The beds', state: 'working', updatedAt: ago(5), messages: [
@@ -620,6 +661,11 @@ describe('shapes the look found', () => {
     const POST = 'The post stands straight again on a new foot of stone.'
     const open = (t: OrgThread) => threadItems(listAfter(t).made as never).filter((i) => itemStatus(i, NOW) === 'read').map((i) => i.reply!.text)
     const row = (t: OrgThread) => [...lookAtNode({ version: 1, taskId: NODE, threads: [t] } as ThreadsFile, { req: 3, thread: 1 }, ago(0))].find((r) => typeof r === 'object' && !!r) as LookRow
+    it('a mark made since a Reply reads one message alone is right, and stays', () => {
+      const since = JSON.parse(JSON.stringify(sent()).replaceAll(at, '2026-12-24T05:28:33.000Z')) as OrgThread
+      expect(open(since)).toEqual([])
+      expect(row(since)?.faults).toBeUndefined()
+    })
     it('is his to read: a newer summary, and an answer under another message; never the answer he replied to, nor an older update no mark tells of', () => {
       expect(open(sent()).sort()).toEqual([LATCH, POST].sort())
       expect(row(sent())).toMatchObject({ byReply: ['rp-0000000000a3', 'rp-0000000000a4'], back: 0, gone: 0, lost: 0 })

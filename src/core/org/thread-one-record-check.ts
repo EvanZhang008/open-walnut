@@ -28,7 +28,7 @@ const line = once((s) => s.split(/\s+/).filter(Boolean).join(' '));
 const paragraphs = once((s) => s.split(/\n\s*\n/).map((p) => line(p)).filter(Boolean));
 const apart = once((s) => new Set(paragraphs(s)));
 /** The head of an earlier note as the store writes it: after an empty line, which holds a space for a note kept in a note. The same words inside a sentence are the node's own. */
-const LABEL = /\n[^\S\n]*\n\*\*(?:Earlier on this card:|\u8fd9\u5f20\u5361\u4e4b\u524d\uff1a)\*\* /g;
+const LABEL = /\n[^\S\n]*\n\*\*(?:Earlier on this card:|\u8fd9\u5f20\u5361\u4e4b\u524d\uff1a)\*\*(?:\s+|$)/g;
 const CUT = '\u2026';
 
 /** `part` stands in `text` as whole sentences, one after another, line breaks aside. */

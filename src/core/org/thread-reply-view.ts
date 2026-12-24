@@ -59,8 +59,8 @@ export const EARLIER_LABEL = { en: '**Earlier on this card:**', zh: '**\u8fd9\u5
 /** The label in the card's own language. Pure. */
 export const earlierHeadFor = (main: string, before: string): string => (/[\u4e00-\u9fff]/.test(`${main}${before}`) ? EARLIER_LABEL.zh : EARLIER_LABEL.en);
 const escaped = (s: string): string => s.replace(/[.*+?^$()|[\]\\{}]/g, '\\$&');
-/** An earlier note's head as the writer puts it (EARLIER_LABEL), the blank line above it included: built from the label, so the readers cannot drift from the writer. */
-const EARLIER_HEAD = `\\n\\n(?:${Object.values(EARLIER_LABEL).map(escaped).join('|')}) `;
+/** An earlier note's head (EARLIER_LABEL) with the blank line above it and the white space after it, a space as Walnut writes it or a line break as a node may: built from the label, so the readers cannot drift from the writer. */
+const EARLIER_HEAD = `\\n\\n(?:${Object.values(EARLIER_LABEL).map(escaped).join('|')})(?:\\s+|$)`;
 /** The note an earlier write left at a summary's end, either language, to the end (the one pattern: thread-one-matter.ts reads it too). */
 export const EARLIER_NOTE = new RegExp(`${EARLIER_HEAD}[\\s\\S]*$`);
 /** Every earlier note's head in a summary (a note may hold an older one). */
