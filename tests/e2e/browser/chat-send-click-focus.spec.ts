@@ -33,8 +33,9 @@ const WALKS = [...HOW.flatMap((how) => [1440, 390].map((width) => ({ how: how as
 const FIELD = 'textarea.chat-input-textarea'
 const SEND = '.chat-send-btn-icon:not(.chat-stop-btn-icon)'
 const STOP = '.chat-stop-btn-icon'
-/** The fixture's engine takes 6 s over it, so the turn runs through every read. */
-const LINE = 'slow:6000 Is the bed ready for sowing'
+const LINE = 'Is the bed ready for sowing'
+/** The fixture's engine streams its answer over some 18 s, so Stop is drawn and the turn runs through every read. */
+const STREAMED = 'chunk-delay:400 stream-partial-work'
 /** Two Chinese characters an input method composes ("seed bed"). */
 const COMPOSED = '\u82d7\u5e8a'
 const AT_ONCE = 'now'
@@ -110,12 +111,13 @@ for (const walk of WALKS) {
   test(`${walk.name}: a clicked Send leaves the focus in the chat's field and every key he types on goes there`, async ({ page, browserName }, info) => {
     test.skip(walk.how === 'composing' && browserName !== 'chromium', 'only Chromium lets a test compose with an input method')
     const sid = sids.get(walk.name)!
+    const line = walk.how === 'at Stop' ? STREAMED : LINE
     await open(page, sid, walk.width)
     const panel = page.locator(panelOf(sid))
     const field = panel.locator(FIELD).first()
     await field.click()
-    await page.keyboard.type(LINE)
-    await expect(field).toHaveValue(LINE)
+    await page.keyboard.type(line)
+    await expect(field).toHaveValue(line)
     if (walk.how === 'from page') {
       const b = (await panel.locator('.session-history').boundingBox())!
       await page.mouse.click(b.x + b.width - 40, b.y + b.height - 12)
@@ -124,18 +126,18 @@ for (const walk of WALKS) {
     if (walk.how === 'composing') {
       const cdp = await page.context().newCDPSession(page)
       await cdp.send('Input.imeSetComposition', { text: COMPOSED, selectionStart: COMPOSED.length, selectionEnd: COMPOSED.length })
-      await expect(field).toHaveValue(`${LINE}${COMPOSED}`)
+      await expect(field).toHaveValue(`${line}${COMPOSED}`)
     }
     const key = panel.locator(SEND).first()
     await expect(key).toBeEnabled()
     await watchFocus(page, sid)
     // A real click, then his next word: nothing is waited for between them, but the turn he started.
     await key.click()
-    if (walk.how === 'at Stop') await expect(panel.locator(STOP).first()).toBeVisible({ timeout: 20_000 })
+    if (walk.how === 'at Stop') await expect(panel.locator(STOP).first()).toBeVisible({ timeout: 40_000 })
     const wentAtOnce = walk.how !== 'composing' || await expect(field).toHaveValue('', { timeout: 5_000 }).then(() => true, () => false)
     await page.keyboard.type(AT_ONCE)
     await expect.poll(async () => (await seenNow(page)).done, { message: 'a second of frames was read', timeout: 20_000 }).toBe(true)
-    await expect(panel.locator('.session-history')).toContainText('Is the bed ready for sowing', { timeout: 20_000 })
+    await expect(panel.locator('.session-history')).toContainText(line, { timeout: 20_000 })
     await page.keyboard.type(LATER)
     const seen = await seenNow(page)
     const value = await field.inputValue()
