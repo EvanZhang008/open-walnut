@@ -153,6 +153,16 @@ export function carriedNote(t: Described): { head: string; note?: string } {
   return writers ? split : { head: (t.reply ?? '').trim() };
 }
 
+/** `t` without the earlier note its summary carries, when `words` are that summary's own words; null when there is none, or they are other words. Pure. */
+export function withoutCarriedNote<T extends Described>(t: T, words: string): T | null {
+  const { head, note } = carriedNote(t);
+  if (!note || !head || descriptionOf(t) !== t.reply || head !== words.trim()) return null;
+  const out: T = { ...t, reply: head };
+  delete out.replyEarlier;
+  delete out.replyKey;
+  return out;
+}
+
 /**
  * A thread as a client draws it (2026-12-05, one reply is one thing, point 7): the summary without the
  * earlier note a write carried into its end, and that note in its own field, `replyEarlier`, tied to

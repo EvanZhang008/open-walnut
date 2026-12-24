@@ -48,7 +48,8 @@ export type KeepOneSkip = typeof KEEP_ONE_SKIPS[number];
 /** The message of his a call rests on; absent when he presses it himself. */
 export interface HisWord { at: string; text: string }
 /** One thread to leave with one reply: `keep` names the box kept (a message of his tm-..., "opener", "description"); left out, the newest. `covers`: the time of the reply kept, whose writer says it holds everything the older ones say. */
-export interface KeepOneAsk { thread: string; keep?: string; covers?: string }
+/** `up_to`, with `covers`: the newest reply its writer had read; one that came after it is not held. */
+export interface KeepOneAsk { thread: string; keep?: string; covers?: string; up_to?: string }
 export interface KeptOne { thread: string; kept: string; keptAt: string; read: number }
 
 type Kept = { ok: true; thread: OrgThread; kept: SweepUnseen; acks: SweepUnseen[]; read: number } | { ok: false; why: KeepOneSkip };
@@ -96,8 +97,8 @@ function actAllBut(t: OrgThread, kept: ThreadReply | undefined, at: string, word
 }
 
 /** `t` with one reply left for him to read. Pure. */
-export function keepOne(t: OrgThread, shared: ReadonlySet<string>, at: string, now: number, word: HisWord | undefined, ask: Pick<KeepOneAsk, 'keep' | 'covers'> = {}): Kept {
-  const { keep, covers } = ask;
+export function keepOne(t: OrgThread, shared: ReadonlySet<string>, at: string, now: number, word: HisWord | undefined, ask: Pick<KeepOneAsk, 'keep' | 'covers' | 'up_to'> = {}): Kept {
+  const { keep, covers, up_to: upTo } = ask;
   if (t.closed || t.movedTo || t.mergedInto) return { ok: false, why: 'closed' };
   if (waitsOnHim(t)) return { ok: false, why: 'decides' };
   const unseen = sweepUnseen(t, now, shared);
@@ -119,8 +120,11 @@ export function keepOne(t: OrgThread, shared: ReadonlySet<string>, at: string, n
     const rest = boxes.filter((x) => x !== kept);
     const holds = !!covers && Date.parse(covers) === Date.parse(kept.u.at) && kept.reply?.kind !== 'working';
     // Said after his message, not the kept reply itself, and not held by it.
-    const since = (saidAt: string, text: string): boolean => !!word && Date.parse(saidAt) > Date.parse(word.at) && !sameWords(text, kept.words)
-      && !(holds && Date.parse(saidAt) < Date.parse(kept.u.at));
+    const since = (saidAt: string, text: string): boolean => {
+      if (!word || sameWords(text, kept.words)) return false;
+      if (holds && upTo && Date.parse(saidAt) > Date.parse(upTo)) return true;
+      return Date.parse(saidAt) > Date.parse(word.at) && !(holds && Date.parse(saidAt) < Date.parse(kept.u.at));
+    };
     if (rest.some((x) => x.reply?.kind !== 'working' && since(x.u.at, x.words)) || all.some((r) => readable(r) && r.kind !== 'working' && r !== kept.reply && since(r.at, r.text))) { why = 'newer'; continue; }
     const next = actAllBut(readOlder(t, rest.map((x) => x.u), at, shared), kept.reply, at, word);
     const left = sweepUnseen(next, now, shared);
@@ -160,16 +164,38 @@ export function keepOneIn(file: ThreadsFile, asks: readonly KeepOneAsk[], at: st
   return next.size ? { file: { ...file, threads: file.threads.map((t) => next.get(t.id) ?? t) }, kept, skipped, read } : { file, kept, skipped, read };
 }
 
+const ISO_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/;
+
+/**
+ * Why a reply written now may not say it `covers` what is unread on `t` up to that time, or null. A
+ * result came after it, which the writer has not read, so its reply cannot hold it; or the time is no
+ * reply's here (the time of the call, say), which would cover one the writer never saw. Pure.
+ */
+export function coversRefusal(t: OrgThread, shared: ReadonlySet<string>, now: number, covers: string, reply: string): { stale: boolean; message: string } | null {
+  if (!ISO_TIME.test(covers) || !Number.isFinite(Date.parse(covers))) return { stale: false, message: 'covers is the time of the newest reply here your reply holds, as thread_get gives it (its `at`, or reply_at), like "2026-01-02T03:04:05.678Z".' };
+  const upTo = Date.parse(covers);
+  const all = repliesOf(t);
+  const newestHere = [...all.map((r) => r.at), ...t.messages.map((m) => m.answer?.at), t.replyAt, t.opener?.at].reduce<string>((a, x) => (x && x > a ? x : a), '');
+  if (!newestHere || upTo > Date.parse(newestHere)) return { stale: false, message: `Not written: covers ${covers} is the time of no reply here${newestHere ? `, the newest is of ${newestHere}` : ''}. Read the thread (thread_get {"id":"${t.id}"}) and name the newest reply yours holds.` };
+  const boxes = sweepUnseen(t, now, shared).map((u) => { const text = wordsOf(t, u); return { at: u.at, text, kind: replyOfBox(all, u, text)?.kind }; });
+  // Its words stand in the new reply (never the other way round: a piece of a result does not hold it).
+  const news = [...boxes, ...all.filter(readable)].filter((x) => x.kind !== 'working' && Date.parse(x.at) > upTo && !standsIn(splitEarlier(x.text).head, reply));
+  if (!news.length) return null;
+  const at = news.reduce((a, x) => (x.at > a ? x.at : a), '');
+  return { stale: true, message: `Not written: a reply he has not read came after ${covers}, at ${at}. Read it (thread_get {"id":"${t.id}"}), put what it says into your reply, and send it again with "covers": "${at}"; what your reply leaves out he would never see.` };
+}
+
 /** `ask.threads` of a call, or null when it is not one: 1 to KEEP_ONE_MAX items, each `{ thread, keep?, covers? }`. Pure. */
 export function parseKeepOne(v: unknown): KeepOneAsk[] | null {
   if (!Array.isArray(v) || !v.length || v.length > KEEP_ONE_MAX) return null;
   const out: KeepOneAsk[] = [];
   for (const x of v) {
-    const { thread, keep, covers } = (x && typeof x === 'object' ? x : {}) as { thread?: unknown; keep?: unknown; covers?: unknown };
+    const { thread, keep, covers, up_to } = (x && typeof x === 'object' ? x : {}) as { thread?: unknown; keep?: unknown; covers?: unknown; up_to?: unknown };
     if (typeof thread !== 'string' || !/^th-[a-f0-9]{6,32}$/.test(thread)) return null;
     if (keep !== undefined && !(typeof keep === 'string' && /^(tm-[a-f0-9]{6,32}|opener|description)$/.test(keep))) return null;
-    if (covers !== undefined && !(typeof covers === 'string' && covers.length <= 40 && Number.isFinite(Date.parse(covers)))) return null;
-    out.push({ thread, ...(keep !== undefined ? { keep } : {}), ...(covers !== undefined ? { covers } : {}) });
+    const time = (v: unknown): v is string | undefined => v === undefined || (typeof v === 'string' && v.length <= 40 && Number.isFinite(Date.parse(v)));
+    if (!time(covers) || !time(up_to)) return null;
+    out.push({ thread, ...(keep !== undefined ? { keep } : {}), ...(covers !== undefined ? { covers } : {}), ...(up_to !== undefined ? { up_to } : {}) });
   }
   return out;
 }

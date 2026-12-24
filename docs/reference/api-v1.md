@@ -1494,6 +1494,15 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   a whole sentence of it, from the last 24 hours), else `409 user_words` and nothing is written.
   `why`: `no_thread`, `closed`, `decides` (it waits on his decision), `none`, `one` (only one is
   unread already), `no_keep`, `newer` (a result came after his message and would be read; `covers`, the time of the reply kept, says that later reply holds everything it said, and then it is read; another reply kept than the one named covers nothing), `snoozed`, `mixed` (it would not end with exactly one). `undo` takes it back.
+  `up_to`, with `covers`, is the newest reply its writer had read: one that came after it is not held (`newer`).
+  `POST .../keep-one/check { node, user_words }` only checks the quote and writes nothing (`{ ok, by }`, additive).
+  `PATCH /api/v1/tasks/:id/threads/:thread` takes `covers` with `reply` (additive, 2026-12-24): the time of
+  the newest unread reply the new one holds. The earlier words are then not kept under it (`reply` stays
+  as sent), as long as a numbered reply on the card holds them; else they stay under it, their only copy.
+  `400` for a time later than the newest reply there. `409 thread_changed` when an unread result came after that time: nothing is written, and the message
+  names the time to send. The summary's own words sent again with `covers` take off a note an earlier
+  write left there and change no time. It marks nothing read; the op `thread_update` calls `keep-one`
+  after it when `user_words` came with it.
   `POST .../undo { batch }` answers `{ cards, answers, gone, reopened, by, threads }` (`threads`: the ids of the batch's cards): every mark of that batch
   goes back where it still stands as the batch left it. A card of the batch that Walnut closed as
   settled since is opened again first and comes back unread with the rest: it is in `cards`, and

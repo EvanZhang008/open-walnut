@@ -15,6 +15,11 @@ export interface ThreadPatch {
   reply?: string;
   /** Back to needs after his message: what the node did about it, first on the card (thread-return.ts). */
   since_you_wrote?: string;
+  /**
+   * With `reply`: the writer says it holds everything the unread replies here say, up to this time
+   * (thread-keep-one.ts coversRefusal). Then no earlier words are kept under it. Never stored.
+   */
+  covers?: string;
   /** Back to needs, or new choices while in needs, on a thread that asked before: the same decision or a new one. */
   decision?: 'same' | 'new';
   /** Asks of the writer's task this one replaces (th-..., lt-...): they leave his Needs you (thread-supersede.ts). */

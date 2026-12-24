@@ -103,7 +103,7 @@ import { asksQuestion, inReplyTurn, isPlainReaction, mergedState, wordsKey, type
 import { mergedAway, mergeKeptOf, normalizeMergedRecord, threadsAfterMerge, validMerged } from './thread-merged-record.js';
 import { carryAnswer, normalizedAnswerOff, takeAnswerOff } from './thread-answer-off.js';
 import { fileAnswer, letterAnswerMissing, THREAD_ANSWER_MAX, verifiedSource, withSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
-import { normalizeRequestFields, stillHis, validTno } from './thread-requests.js';
+import { normalizeRequestFields, numberedHolds, stillHis, validTno } from './thread-requests.js';
 import { HANDED_TO_MAX } from './thread-handed-on.js';
 import { actMarked, heldForHisAct, heldOpen, mayFillHeld, personsReply, resultOfHandOff, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
 import { fullAnswer } from './thread-answer-earlier.js';
@@ -118,7 +118,7 @@ import { withoutOpeningTagsIn } from './thread-open-tags.js';
 import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused } from './thread-layers.js';
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
 import { applyDescription, applyLatest, closedLabelOnly, onlyLatestMoved, onlyWordsMoved, writeClosedLabel } from './thread-latest-write.js';
-import { asideStale, carriedNote, descriptionOf, replyKeyOf } from './thread-reply-view.js';
+import { asideStale, carriedNote, descriptionOf, replyKeyOf, withoutCarriedNote } from './thread-reply-view.js';
 import { answeredReadable, nothingToReadText } from './thread-answered-readable.js';
 import { replyEarlierOf, replyWithEarlier } from './reply-earlier.js';
 import { THREAD_REPLY_MAX, clipTo as clip } from './thread-answer-max.js';
@@ -1606,7 +1606,18 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     if ((patch.state ?? was.state) !== 'needs' && asksHimNow(patch.reply)) throw new ThreadError('bad_input', 422, ASKS_OUTSIDE_NEEDS);
   }
   file = stampLegacyReplyAt(file);
-  const cur = find(file, id);
+  let cur = find(file, id);
+  // The writer says its reply holds what the unread ones say (`covers`, checked by threads-store.ts
+  // under the lock): their words are not kept under it, as long as a numbered reply here holds them
+  // (numberedHolds): else that note is their only copy. The same words sent again take off the note an
+  // earlier write left there, and alone move nothing else: not its time, so nothing reads as new.
+  const covered = isStr(patch.covers) && isStr(patch.reply) && !!patch.reply.trim() && !cur.closed && !movedAway(cur) && !cur.mergedInto;
+  const bare = covered && numberedHolds(cur, carriedNote(cur).note) ? withoutCarriedNote(cur, patch.reply!) : null;
+  if (bare) {
+    cur = bare;
+    file = { ...file, threads: file.threads.map((t) => (t.id === id ? bare : t)) };
+    if (Object.entries(patch).every(([k, v]) => v === undefined || k === 'reply' || k === 'covers' || (k === 'state' && v === cur.state))) return { file, thread: cur };
+  }
   if (by !== 'human' && cur.descriptionBy === 'human' && isStr(patch.description) && patch.description.trim() !== cur.description?.trim()) throw new ThreadError('bad_input', 409, HIS_DESCRIPTION);
   // threads_explicit_open: a node's TL;DR that says its title again or names nothing of the thread is not written: a call
   // is refused in words, a card line's goes (the Stop check sent it back in its turn: reply-card-stop.ts) (thread-tldr-check.ts).
@@ -1704,7 +1715,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   const part = patch.reply_is === 'reply';
   if (handing && !part && by !== 'human' && cardCheckNow() && isStr(patch.reply) && patch.reply.trim()) {
     const earlier = earlierResultOf(cur);
-    if (earlier && earlier !== withoutEarlier(patch.reply)) patch = { ...patch, reply: withEarlierOf(patch.reply, cur, earlier, THREAD_REPLY_MAX) };
+    if (earlier && earlier !== withoutEarlier(patch.reply) && !(covered && numberedHolds(cur, earlier))) patch = { ...patch, reply: withEarlierOf(patch.reply, cur, earlier, THREAD_REPLY_MAX) };
   } else if (!handing && !part && by !== 'human' && !opts.line && !patch.close && (cardCheckNow() || otherNodeWrites(file, by)) && isStr(patch.reply) && patch.reply.trim() && cur.state === 'answered' && hasThreadNews(cur)) {
     // ...and a node's new summary over a result he has not read keeps that result under it: the
     // same-matter refusal sends a node's result to this card (thread-dup-words.ts sameMatterWords),
@@ -1712,7 +1723,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     // node's card (any task writes any thread, 2026-12-19) always go above the unread result as an
     // update, whatever the switch says: they never replace the holder's answer he has not read.
     const earlier = earlierResultOf(cur);
-    if (earlier && earlier !== withoutEarlier(patch.reply)) patch = { ...patch, reply: withEarlierOf(patch.reply, cur, earlier, THREAD_REPLY_MAX) };
+    if (earlier && earlier !== withoutEarlier(patch.reply) && !(covered && numberedHolds(cur, earlier))) patch = { ...patch, reply: withEarlierOf(patch.reply, cur, earlier, THREAD_REPLY_MAX) };
   }
   // Handed to the user: needs, from a state it was not in, or a closed thread reopened into it.
   if (handing) {

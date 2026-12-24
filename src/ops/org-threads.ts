@@ -75,7 +75,7 @@ const OPTIONS_WHY = 'With needs: the choices, your pick first; [] takes them off
 
 const TASK_ARG = z.string().min(1).optional().describe('Main, a lead or a task with Threads on (id or unique prefix); default: your own task')
 
-interface ThreadView extends Omit<Partial<StandingThread>, 'messages'> { id: string; title: string; titled?: boolean; state: string; closed?: { how: string; by?: string; at?: string; why?: string } | null; messages?: unknown[]; snoozed?: { until: string }; watched?: { by: string }; askedIn?: { task: string; title: string }; ackPlaced?: { to: string } }
+interface ThreadView extends Omit<Partial<StandingThread>, 'messages'> { id: string; title: string; owner?: { task_id: string }; titled?: boolean; state: string; closed?: { how: string; by?: string; at?: string; why?: string } | null; messages?: unknown[]; snoozed?: { until: string }; watched?: { by: string }; askedIn?: { task: string; title: string }; ackPlaced?: { to: string } }
 
 /**
  * The asking arguments of thread_update and thread_create, each cut to what it means and its
@@ -280,7 +280,7 @@ defineOp({
 /** A type, not an interface: withOutcome takes it as a Record. */
 /** `card_note` / `card_whole`: the read of an answered card this call put in his sight (core/org/card-full.ts, threads_card_full). */
 type CardRead = { card_note?: string; card_whole?: true }
-type PatchAnswer = { thread: ThreadView; merged?: string; merged_on?: { task: string; title: string }; closed_already?: true; skipped?: Array<{ id: string; code: string }> } & CardRead
+type PatchAnswer = { thread: ThreadView; merged?: string; merged_on?: { task: string; title: string }; closed_already?: true; skipped?: Array<{ id: string; code: string }>; older_read?: { count: number; batch?: string; note?: string } } & CardRead
 
 /** What an acknowledge named that was not read, said in the answer (never a write that read nothing with no word). */
 const skippedNote = (body: PatchAnswer): string | null => (body.skipped?.length ? `Not read: ${body.skipped.map((s) => `${s.id} (${s.code === 'thread_changed' ? 'filed anew since it was drawn: read the thread again' : s.code === 'he_has_it' ? 'holding words with real words: only his own Acknowledge or reply on his card reads them' : s.code})`).join(', ')}.` : null)
@@ -291,6 +291,18 @@ const cardNext = (body: CardRead, long: string | null): string | null => body.ca
 /** Thread_update's one write (PATCH the thread, org-threads-v1.ts); thread_split titles the thread it made with it too. */
 async function patchThreadCall(call: OpCall, taskId: string, threadId: string, patch: Record<string, unknown>): Promise<PatchAnswer> {
   return await call('PATCH', `/tasks/${encodeURIComponent(taskId)}/threads/${encodeURIComponent(threadId)}`, patch) as PatchAnswer
+}
+
+/** What became of the older replies a thread_update with covers read on his word (org-threads-sweep-v1.ts keep-one): the reply is written either way. */
+async function olderRead(call: Promise<unknown>): Promise<{ count: number; batch?: string; note?: string }> {
+  try {
+    const r = await call as { batch?: string; kept?: Array<{ read: number }>; skipped?: Array<{ why: string }> }
+    if (r.kept?.length) return { count: r.kept[0]!.read, batch: r.batch }
+    const why = r.skipped?.[0]?.why
+    return { count: 0, ...(why && why !== 'one' && why !== 'none' ? { note: `Your reply is written; the older ones stay unread (${why}): thread_get shows what is left.` } : {}) }
+  } catch (err) {
+    return { count: 0, note: `Your reply is written; the older ones could not be read: ${err instanceof Error ? err.message : String(err)}` }
+  }
 }
 
 /** The thread a thread branched from (experiment threads_layers, core/org/thread-layers.ts). */
@@ -307,6 +319,7 @@ const UPDATE_INPUT = {
   ...ASK_INPUT,
   ask_owner: z.string().max(128).optional().describe('A team task whose Needs you already asks him this decision: the thread reads pending (askedIn) and waits on him again once that task stops asking; "" takes it off'),
   reply: z.string().max(2000).optional().describe('Words for his card, never what your chat reply says: he would read it twice. With needs: what he decides; Markdown ("" clears it)'),
+  covers: z.string().max(40).optional().describe('With reply, when it says everything his unread older ones here say: the time of the newest one it holds (its at in thread_get, or reply_at). Then their words are not repeated under it. What it leaves out he would never see, so read them first. With user_words quoting his message that asks for one reply, the older ones are read too; without it they stay his to read'),
   // threads_explicit_open: the thread's own one line and description (core/org/thread-explicit-open.ts); tldr is stored as `latest`.
   tldr: z.string().max(LATEST_MAX * 4).optional().describe(`The thread in one short line (${LATEST_MAX} characters): what it is, where it stands`),
   description: z.string().max(THREAD_DESCRIPTION_MAX).optional().describe(DESCRIPTION_FIELD),
@@ -375,7 +388,13 @@ defineOp({
         + `Two calls: thread_update ${JSON.stringify({ id: threadId, merge_into: patch.merge_into })}, then thread_update ${callArgs({ id: patch.merge_into, ...rest })}.`)
     }
     let body: PatchAnswer
+    // One reply that holds the older ones: his quoted words are checked before it is written, the older ones read after it.
+    // Words that go with a close or an Acknowledge in this call are for that.
+    const forOther = patch.close !== undefined || patch.known !== undefined || patch.ack_answer !== undefined || patch.ack_answers !== undefined
+    const onHisWord = typeof patch.covers === 'string' && typeof patch.user_words === 'string' && patch.user_words.trim() && !forOther ? patch.user_words : null
+    if (onHisWord) delete patch.user_words
     try {
+      if (onHisWord) await call('POST', '/org/threads-sweep/keep-one/check', { node: id, user_words: onHisWord })
       // The Outdated flag has its own route (routes/org-organize-v1.ts): the thread's PATCH body does not carry it.
       const { outdated, artifacts, ...rest } = patch
       const others = Object.keys(rest).some((k) => rest[k] !== undefined)
@@ -400,7 +419,9 @@ defineOp({
     const why = patch.close && typeof patch.close_why === 'string' && await nodeClosesOn().catch(() => false) ? closeWhyOf(patch.close_why) : null
     const was = typeof why === 'string' && body.thread?.closed && body.thread.closed.why !== why ? body.thread.closed : null
     if (was) body = { ...body, closed_already: true }
-    const long = [skippedNote(body), cardNext(body, await summaryLengthHint(typeof patch.reply === 'string' ? patch.reply : undefined))].filter(Boolean).join(' ') || null
+    const read = onHisWord && body.thread ? await olderRead(call('POST', '/org/threads-sweep/keep-one', { node: body.thread.owner?.task_id ?? id, threads: [{ thread: body.thread.id, covers: body.thread.replyAt, up_to: patch.covers }], user_words: onHisWord })) : null
+    if (read) body = { ...body, older_read: read }
+    const long = [skippedNote(body), read?.note ?? null, cardNext(body, await summaryLengthHint(typeof patch.reply === 'string' ? patch.reply : undefined))].filter(Boolean).join(' ') || null
     return withOutcome(
       body,
       body.merged ? `Thread ${body.merged} is now under ${body.thread.id} "${body.thread.title}"${body.merged_on ? ` on ${body.merged_on.title}'s Threads (${body.merged_on.task}; yours closed as moved)` : ''} (${body.thread.messages?.length ?? 0} messages).`
@@ -412,6 +433,7 @@ defineOp({
     kind: 'receipt', whole: READ_WHOLE,
     shape: ({ result, args }) => threadWriteReceipt(result, {
       changed: Object.keys(args).filter((k) => k !== 'id' && k !== 'task' && args[k] !== undefined && !((k === 'close' || k === CLOSE_WHY_FIELD || k === 'user_words') && objOf(result).closed_already)),
+      ...(objOf(result).older_read ? { older_read: objOf(result).older_read } : {}),
       ...(objOf(result).merged ? { merged: objOf(result).merged } : {}),
       ...(objOf(result).merged_on ? { merged_on: objOf(result).merged_on } : {}),
     }),

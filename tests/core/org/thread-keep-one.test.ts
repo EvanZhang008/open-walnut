@@ -12,7 +12,7 @@ import { requestsOf, validReplies, type ThreadReply } from '../../../src/core/or
 import { FIRST_MARKS, withRequests } from '../../../src/core/org/thread-requests-write'
 import { sweepUnseen } from '../../../src/core/org/thread-sweep'
 import { undoOlderIn } from '../../../src/core/org/thread-sweep-batch'
-import { keepOneIn, parseKeepOne } from '../../../src/core/org/thread-keep-one'
+import { coversRefusal, keepOneIn, parseKeepOne } from '../../../src/core/org/thread-keep-one'
 
 const NOW = Date.parse('2026-12-14T12:00:00.000Z')
 const AT = '2026-12-14T12:00:00.000Z'
@@ -43,6 +43,25 @@ const three = (more: Partial<OrgThread> = {}) => thread([
 const replies = (t: OrgThread): ThreadReply[] => requestsOf(t).flatMap((v) => [...v.replies])
 const unread = (t: OrgThread): string[] => replies(t).filter((r) => !r.acted && r.kind !== 'ask' && r.kind !== 'working').map((r) => r.text)
 const unseen = (t: OrgThread): string[] => sweepUnseen(t, NOW).map((u) => u.id)
+
+describe('coversRefusal', () => {
+  const t = () => filed(three()).threads[0]!
+  const no = (covers: string, reply = 'All of it.', of = t()) => coversRefusal(of, new Set(), NOW, covers, reply)
+  it('lets a reply cover what is unread up to the time it names, and refuses when a result came after', () => {
+    expect(no(day(4, 5))).toBeNull()
+    expect(no(day(3, 5))).toMatchObject({ stale: true, message: expect.stringContaining(`"covers": "${day(4, 5)}"`) })
+    // The very words that came after, sent again or held whole, are held.
+    expect(no(day(3, 5), 'The whole story: turned, and ready on Friday.')).toBeNull()
+    expect(no(day(3, 5), 'The whole story: turned, and ready on Friday.\n\nThe bin is full too.')).toBeNull()
+  })
+  it('refuses a reply that is only a piece of the result that came after', () => {
+    const of = filed(thread([ask(M1, day(2), 'Are the poles up?', { text: 'Half of them.', at: day(2, 5) }), ask(M2, day(3), 'And now?', { text: 'Every pole is up. But two of them snapped and must be replaced.', at: day(3, 5) })])).threads[0]!
+    expect(no(day(2, 5), 'Every pole is up.', of)).toMatchObject({ stale: true })
+  })
+  it('refuses a time that is no reply here: later than the newest, or no full time', () => {
+    for (const bad of ['yes', '2030', '2099-01-01T00:00:00.000Z', AT]) expect(no(bad), bad).toMatchObject({ stale: false })
+  })
+})
 
 describe('keepOneIn', () => {
   it('leaves the newest reply unread and reads the rest on both records, on his word, changing nothing else', () => {
@@ -142,6 +161,8 @@ describe('keepOneIn', () => {
     const out = keepOneIn(f, [{ thread: T, covers: day(7, 5) }], AT, NOW, early)
     expect(out.kept).toMatchObject([{ kept: 'tm-0000000e0014' }])
     expect(unread(out.file.threads[0]!)).toEqual(['All of it again, with the bean bed.'])
+    // One that came after what its writer had read is not held, though it is older than the reply kept.
+    expect(keepOneIn(f, [{ thread: T, covers: day(7, 5), up_to: day(3, 5) }], AT, NOW, early).skipped).toEqual([{ thread: T, why: 'newer' }])
     // Never the other way round: an older reply kept covers nothing later.
     expect(keepOneIn(f, [{ thread: T, keep: M3, covers: day(4, 5) }], AT, NOW, early).skipped).toEqual([{ thread: T, why: 'newer' }])
   })

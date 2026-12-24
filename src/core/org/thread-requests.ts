@@ -21,6 +21,7 @@
 import type { ReadableVersion } from './thread-message-types.js';
 import { exchangesOf, type ViewMessage, type ViewThread } from './thread-view.js';
 import { descriptionOf } from './thread-reply-view.js';
+import { standsIn } from './thread-text-stands.js';
 import { REPLY_NAME } from './box-ref.js';
 import { isKnown, placedSinceAck, resultOver } from './thread-known.js';
 import type { ItemFields, ItemThreadFields, ReplyItemFields } from './thread-message-fields.js';
@@ -552,4 +553,9 @@ export function parseAckReplies(v: unknown): Array<{ req: number; node?: string;
     out.push({ req, ...(node !== undefined ? { node } : {}), name });
   }
   return out;
+}
+
+/** A numbered reply of `t`, read or not, holds `words`: they are on the card without the note that carries them. Pure. */
+export function numberedHolds(t: RequestThread, words: string | undefined): boolean {
+  return !!words?.trim() && requestsOf(t).some((v) => v.replies.some((r) => standsIn(words, r.text)));
 }

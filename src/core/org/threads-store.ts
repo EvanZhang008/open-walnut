@@ -50,7 +50,7 @@ import { threadsReadableNow } from './thread-readable-switch.js';
 import { requestWords, wordsMark, type ReadableVersion } from './thread-readable.js';
 import { hisNewWords, type HeardWords } from './thread-below-heard.js';
 import { ackAnswersOn, ackClosesCard, ackPatchNow, ackSeenOf, cardCloseNow, cardSeenOf, ownBoxPress, owedCardAck, type AckPlan, type AckSeen } from './thread-answer-ack.js';
-import { cardView, sharedAnswers } from './thread-view.js';
+import { cardView, nodeShared, sharedAnswers } from './thread-view.js';
 import { experimentalEnabled } from '../experimental.js';
 import { recordPress, recordsShown, recordsShownUntil, undoLine, undoPress, withoutStaleRecords, type AckUndoTarget } from './thread-ack-undo.js';
 import { dbDropExpired, dbMutateThreads, dbPrefetchFileChecks, dbReadThreads, dbThreadNodes, dbThreadsVersion, flushNodeExport, jsonNodes, noteThreadsWrite, threadsJsonFile as threadsFile, VIEW_KEEP_MS } from './threads-sync.js';
@@ -1071,11 +1071,17 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   // Only with the reply as the card (threads_reply_is_card): off, the answers job files the chat reply as before (review r1, M1).
   const readTo = by !== 'human' && source?.sid && replyIsCardNow() ? readBefore(source.sid) : undefined;
   const branchOpened: { parent: string | null } = { parent: null };
+  const coverMod = rest.covers !== undefined ? await import('./thread-keep-one.js') : null;
   const thread = await mutateThreads(taskId, (cur) => {
     branched.length = 0;
     branchOpened.parent = null;
     const before = cur.threads.find((t) => t.id === id);
     if (door.openOnly && (!before || before.closed || before.movedTo)) throw new ThreadError('thread_closed', 409, `Thread ${id} closed or moved before this write.`);
+    if (coverMod) {
+      if (!rest.reply?.trim()) throw new ThreadError('bad_input', 400, 'covers goes with reply: it says that reply holds what the unread ones say.');
+      const no = before ? coverMod.coversRefusal(before, nodeShared(cur.threads), Date.now(), rest.covers!, rest.reply) : null;
+      if (no) throw new ThreadError(no.stale ? 'thread_changed' : 'bad_input', no.stale ? 409 : 400, no.message);
+    }
     const itemsNo = door.items ? itemsRefusal(cur.threads, door.items) : null;
     if (itemsNo) throw new ThreadError(itemsNo.code, itemsNo.status, itemsNo.message);
     // His answers read, or his Acknowledge of the whole card, decided again from the card as it is

@@ -238,20 +238,31 @@ async function hisWordFor(node: string, caller: string | undefined, words: strin
   return hit
 }
 
+/** Who calls, and the message of his the call rests on (none: he presses it himself), or 409 `user_words`. */
+async function keepOneWord(req: Request, node: string): Promise<{ by: string; word?: HisWord }> {
+  const { by } = await callerOf(req)
+  if (by === 'human') return { by }
+  const b = body(req)
+  const words = typeof b.user_words === 'string' ? b.user_words.trim() : ''
+  const word = words ? await hisWordFor(node, by.startsWith('task:') ? by.slice(5) : undefined, words, Date.now() - HIS_WORD_MS) : null
+  if (!word) throw new RouteError(409, 'user_words', 'Nothing was read: a reply he has not read is his to read. Only when he asked for it himself, quote that message of his in user_words, whole and exactly as he wrote it (task_history rows with sentBy "person", or his thread messages; from the last 24 hours).')
+  return { by, word }
+}
+
+// Only whether his words hold, before a reply is written over the older ones (thread_update with covers). A
+// path of its own: a server without it answers 404, never a read.
+orgThreadsSweepV1Router.post('/org/threads-sweep/keep-one/check', route(async (req, res) => {
+  const { by } = await keepOneWord(req, await nodeOf(body(req).node))
+  res.json({ ok: true, by })
+}))
+
 orgThreadsSweepV1Router.post('/org/threads-sweep/keep-one', route(async (req, res) => {
   const b = body(req)
   const node = await nodeOf(b.node)
   primaryOnly()
   const asks = parseKeepOne(b.threads)
   if (!asks) throw new RouteError(400, 'bad_request', `threads must be 1 to ${KEEP_ONE_MAX} items, each { "thread": "th-...", "keep"?: "tm-..." | "opener" | "description", "covers"?: "<the kept reply's time>" }`)
-  const { by } = await callerOf(req)
-  let word: HisWord | undefined
-  if (by !== 'human') {
-    const words = typeof b.user_words === 'string' ? b.user_words.trim() : ''
-    const found = words ? await hisWordFor(node, by.startsWith('task:') ? by.slice(5) : undefined, words, Date.now() - HIS_WORD_MS) : null
-    if (!found) throw new RouteError(409, 'user_words', 'Nothing was read: a reply he has not read is his to read. Only when he asked for it himself, quote that message of his in user_words, whole and exactly as he wrote it (task_history rows with sentBy "person", or his thread messages; from the last 24 hours).')
-    word = found
-  }
+  const { by, word } = await keepOneWord(req, node)
   if (homeWritesStopped()) throw new RouteError(503, 'stopping', 'Walnut is restarting: nothing was changed. Call it again in a minute.')
   const at = new Date().toISOString()
   const wanted = new Map(asks.map((a) => [a.thread, true]))

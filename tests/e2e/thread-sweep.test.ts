@@ -26,6 +26,7 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-sweep'))
 
 import { WALNUT_HOME } from '../../src/constants.js'
+import { getOp } from '../../src/ops/index.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import * as store from '../../src/core/org/threads-store.js'
@@ -290,5 +291,67 @@ describe('one reply left on his word (keep-one)', () => {
     expect(unseenIds(await one(allotment, LEFT))).toEqual(['tm-0000b5e0f2'])
     expect((await call('POST', '/api/v1/org/threads-sweep/undo', { batch: out.batch })).status).toBe(200)
     expect(unseenIds(await one(allotment, LEFT))).toHaveLength(2)
+  })
+
+  // One reply that holds the older ones, in one thread_update (2026-12-24: the full reply was written, and
+  // the one it replaced was put under it again, whole).
+  const NOTE = 'Earlier on this card'
+  const update = async (args: Record<string, unknown>) => await getOp('thread_update')!.handler!({ task: allotment, ...args } as never, async (method, url, data) => {
+    const res = await call(method, `/api/v1${url}`, data, 'sweep-agent-session')
+    const out = await res.json() as { error?: { code?: string; message?: string } }
+    if (!res.ok) throw new Error(`${out.error?.code}: ${out.error?.message}`)
+    return out
+  }) as { older_read?: { count: number; batch?: string }; next?: string }
+  const summary = (id: string, reply: string) => thread(id, 'The bean poles', 'answered', [ask('tm-' + id.slice(3), 2, 'Are the poles up?', { text: 'Half of them are.', min: 4 })], { reply, replyAt: at(8), reply_by: 'task:lead' } as never)
+  const put = (t: OrgThread) => store.writeThreadsFor(allotment, (cur) => ({ file: { ...cur, threads: [...cur.threads, t] }, out: null }))
+  const HOLDS = 'Every pole is up: half on Monday, the rest on Friday, all tied at the top.'
+
+  it('thread_update with covers writes the one reply alone, and reads the older ones only on his words', async () => {
+    await experiments({ threads_card_check: true, threads_requests: true })
+    await vi.waitFor(async () => {
+      const id = `th-0000b5f${Date.now().toString(16).slice(-5)}`
+      await put(summary(id, 'The rest of the poles go up on Friday.'))
+      await update({ id, reply: HOLDS, state: 'answered' })
+      // What it does without covers: the one it replaced goes under it.
+      expect((await one(allotment, id)).reply).toContain(NOTE)
+    }, { timeout: 10_000, interval: 500 })
+    const plain = 'th-0000b5e0f8', his = 'th-0000b5e0f9'
+    await put(summary(plain, 'The rest of the poles go up on Friday.'))
+    await put(summary(his, 'The rest of the poles go up on Friday.'))
+    // A time before the newest unread one: nothing is written.
+    await expect(update({ id: plain, reply: HOLDS, state: 'answered', covers: at(5) })).rejects.toThrow(/thread_changed: Not written/)
+    expect((await one(allotment, plain)).reply).toBe('The rest of the poles go up on Friday.')
+    // Words he never wrote: nothing is written either.
+    await expect(update({ id: his, reply: HOLDS, state: 'answered', covers: at(8), user_words: 'He said to read the bean poles for him.' })).rejects.toThrow(/user_words/)
+    expect((await one(allotment, his)).reply).toBe('The rest of the poles go up on Friday.')
+    // A card he closed is not rewritten by it.
+    const shut = 'th-0000b5e0fb'
+    await put({ ...summary(shut, 'The rest of the poles go up on Friday.'), closed: { at: at(9), how: 'acked', by: 'human' } } as never)
+    await expect(update({ id: shut, reply: HOLDS, covers: at(8) })).rejects.toThrow(/thread_closed/)
+    // Without his words: alone on the card, and the older answer stays his to read.
+    expect((await update({ id: plain, reply: HOLDS, state: 'answered', covers: at(8) })).older_read).toBeUndefined()
+    expect((await one(allotment, plain)).reply).toBe(HOLDS)
+    // The words it replaced are still on the card, as a reply of their own he has not read.
+    expect(JSON.stringify(await one(allotment, plain))).toContain('The rest of the poles go up on Friday.')
+    expect(unseenIds(await one(allotment, plain))).toHaveLength(2)
+    // On his words: one left, on both records.
+    const out = await update({ id: his, reply: HOLDS, state: 'answered', covers: at(8), user_words: words })
+    expect(out.older_read).toMatchObject({ count: expect.any(Number), batch: expect.stringMatching(/^sb-/) })
+    const t = await one(allotment, his)
+    expect(t.reply).toBe(HOLDS)
+    expect(unseenIds(t)).toEqual(['description'])
+  })
+
+  it('takes off a note an earlier write left, and nothing reads as new', async () => {
+    const id = 'th-0000b5e0fa'
+    await put(summary(id, 'The rest of the poles go up on Friday.'))
+    await update({ id, reply: HOLDS, state: 'answered' })
+    const was = await one(allotment, id)
+    expect(was.reply).toContain(NOTE)
+    await update({ id, reply: HOLDS, covers: was.replyAt })
+    const now = await one(allotment, id)
+    expect(now.reply).toBe(HOLDS)
+    expect({ ...face(now), at: now.updatedAt, replyAt: now.replyAt, unseen: unseenIds(now) }).toEqual({ ...face(was), reply: HOLDS, at: was.updatedAt, replyAt: was.replyAt, unseen: unseenIds(was) })
+    expect(JSON.stringify(now.messages.map((m) => (m as { replies?: unknown[] }).replies))).toBe(JSON.stringify(was.messages.map((m) => (m as { replies?: unknown[] }).replies)))
   })
 })
