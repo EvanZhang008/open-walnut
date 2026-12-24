@@ -11,6 +11,7 @@
  * Every reader of either reading is listed in tests/core/org/still-waits-readers-guard.test.ts. Pure:
  * the web bundles it.
  */
+import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { hasOwnAnswer, waitsForAnswer, type HoldAnswer, type HoldThread } from './thread-answer-facts.js';
 import { reachedAt, summaryReplyAt } from './thread-reply-standing.js';
 import { flat, splitEarlier } from './thread-reply-view.js';
@@ -22,10 +23,13 @@ type Marked = Omit<HoldThread, 'messages'> & { messages: ReadonlyArray<Message &
 /**
  * When the node's summary is a result of its own on `t`: a summary it wrote itself (ownResult: never a
  * status line's routine words), on a card it calls answered, as handedResultIn reads it (thread_update
- * with a reply and state answered). undefined for none. Pure.
+ * with a reply and state answered). With threads_answer_before_ask on, the words of a decision it asks
+ * count too: a card is put before him again only by a write that answers what he said since
+ * (thread-return.ts), so his question under it read "WIP" over its own answer (2026-12-24). undefined
+ * for none. Pure but for the switch.
  */
 function summaryResultAt(t: HoldThread): string | undefined {
-  return t.state === 'answered' ? ownResult(t)?.at : undefined;
+  return t.state === 'answered' || (t.state === 'needs' && answerBeforeAskNow()) ? ownResult(t)?.at : undefined;
 }
 
 /**

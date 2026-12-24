@@ -186,6 +186,14 @@ describe('a box reads its message\'s served status', () => {
     expect(boxStatusOf(one([reply('A1', 50, 'answer', 'Netted.', { snoozed: { until: UNTIL, by: 'person', at: at(1) } } as Partial<ThreadReply>)]), { ...box, text: 'Netted.' })?.status, 'a reply written before ids: the rule reads it').toBe('read');
   });
 
+  // 2026-12-24: answered and asked again in one reply, his question read "WIP" right over its answer.
+  it('his ask with the next decision filed under it is WIP until the server marks it answered past', () => {
+    const c = one([reply('A1', 50, 'ask', 'About five feet, so netting. Green or white?', { ask: 'Green netting or white?', options: ['Green', 'White'] } as Partial<ThreadReply>)], { state: 'needs', ask: 'Green netting or white?', needsAt: at(50) });
+    const his = { ...box, kind: 'waiting', decisionApart: true };
+    expect(boxStatusOf(c, his)).toEqual({ status: 'wip' });
+    expect(boxStatusOf(c, { ...his, waits: false })).toEqual({ status: 'acknowledged' });
+  });
+
   it('only what he is done with is one line: his question with no answer yet stays open, as do an answer to read and a decision', () => {
     const quiet = (t: Parameters<typeof boxStatusOf>[0], b: object = {}) => quietBox(t, { decision: null, open: [] } as never, { ...box, ...b } as never);
     expect(quiet(one([], { state: 'working' }))).toBe(false);

@@ -270,7 +270,8 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   }
   const mine = requestsIn(c, b);
   const his = !!b.messages?.length || (b.kind === 'opener' && hisOpener(opener)) || mine.some((r) => r.messageIds.length > 0);
-  const works = !t.closed && (mine.length ? mine.some((r) => r.status === 'working' || r.status === 'needs') : b.kind === 'opener' && !c.requests.some((r) => r.replies.length > 0));
+  // A question whose answer came with the decision under it (the server marks it answered past) is answered, not at work (2026-12-24).
+  const works = !t.closed && (mine.length ? mine.some((r) => r.status === 'working' || (r.status === 'needs' && b.waits !== false)) : b.kind === 'opener' && !c.requests.some((r) => r.replies.length > 0));
   const words = flat(b.text ?? '');
   const from = (mine.length ? mine : c.requests).flatMap((r) => r.replies.map((x) => read(x, r.replies)));
   const drawn = words ? from.filter((x) => flat(x.r.text) === words) : [];
