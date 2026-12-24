@@ -29,6 +29,9 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { log } from '../../logging/index.js';
 
 export const FILING_WAIT_MS = 2_000;
+let waitMs = FILING_WAIT_MS;
+/** For tests: a wait a slow machine never reaches, so a reservation that ends unused is a send that waited on itself. */
+export function setFilingWaitForTests(ms: number = FILING_WAIT_MS): void { waitMs = ms; }
 
 const pending = new Map<string, Promise<void>>();
 /** The node whose filing this async context runs (its reads of that node do not wait for it). */
@@ -75,9 +78,9 @@ export function reserveFiling(taskId: string): FilingReservation {
     if (!open) return;
     open = false;
     unusedReservations++;
-    log.session.warn('org threads: a filing was reserved and not used in time', { taskId, waitMs: FILING_WAIT_MS });
+    log.session.warn('org threads: a filing was reserved and not used in time', { taskId, waitMs });
     fill(null);
-  }, FILING_WAIT_MS);
+  }, waitMs);
   timer.unref?.();
   const p = chain(taskId, (prev ?? Promise.resolve()).then(() => slot).then((write) => (write ? filed(taskId, write) : undefined)));
   return {
@@ -102,7 +105,7 @@ export function filingsSettled(taskId: string): Promise<void> | undefined {
   const p = pending.get(taskId);
   if (!p) return undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const cap = new Promise<void>((resolve) => { timer = setTimeout(resolve, FILING_WAIT_MS); });
+  const cap = new Promise<void>((resolve) => { timer = setTimeout(resolve, waitMs); });
   return Promise.race([p, cap]).finally(() => clearTimeout(timer));
 }
 

@@ -45,7 +45,7 @@ import { buildLetterDeliveryText } from '../../src/core/human-inbox/letter-ops.j
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'
 import { _resetFollowUpIntents } from '../../src/core/org/thread-follow-up-intent.js'
-import { allFilingsSettled, unusedFilingReservations } from '../../src/core/org/thread-filings.js'
+import { allFilingsSettled, setFilingWaitForTests, unusedFilingReservations } from '../../src/core/org/thread-filings.js'
 import { choiceOptions } from '../helpers/choice-card.js'
 
 const LEAD_SID = '55555555-6666-4777-8888-999999999999'
@@ -62,7 +62,8 @@ async function typeIntoChat(sid: string, text: string, threadId?: string, extra:
   await sendMessageToSession(sid, text, { source: 'ui', taskId: record?.taskId, enqueueMessage: prepared.enqueueText, hinted: true })
   await prepared.commit()
   // The send never waits for the filing it reserved (core/org/thread-filings.ts): a queueing that read
-  // the node's threads would sit until the reservation ended unused, and count here.
+  // the node's threads would sit until the reservation ended unused, and count here. The wait is 15 s in this
+  // file (beforeAll): a sound send that takes over the 2 s of production is filed all the same, and is no failure.
   expect(unusedFilingReservations()).toBe(unused)
   return prepared.enqueueText
 }
@@ -107,6 +108,7 @@ async function writeLeadChat(rows: Array<{ type: 'user' | 'assistant'; uuid: str
 const hintOf = (text: string) => /Walnut \(threads\):([\s\S]*?)<\/system-reminder>/.exec(text)?.[1] ?? ''
 
 beforeAll(async () => {
+  setFilingWaitForTests(15_000)
   // These cases send his messages seconds apart to open separate threads: the windows that join a
   // message to the conversation he is on are off here, and on in their own case at the end.
   process.env.WALNUT_THREAD_JOIN_SECS = '0'
@@ -123,6 +125,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
+  setFilingWaitForTests()
   delete process.env.WALNUT_THREAD_JOIN_SECS
   await stopServer()
   vi.restoreAllMocks()
