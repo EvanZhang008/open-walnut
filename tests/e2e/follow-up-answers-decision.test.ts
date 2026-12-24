@@ -271,6 +271,42 @@ describe('threads_answer_before_ask: on the leader\'s own route any reply of his
   }, 60_000)
 })
 
+describe('threads_answer_before_ask: what his question on a held decision leaves on its card (2026-12-24)', () => {
+  const node = (body: Record<string, unknown>) => executeOp('thread_update', body, { apiBase: `http://127.0.0.1:${port}`, origin: '__local__', callerMode: 'session', callerSid: lead.sid })
+
+  it('a letter asked again as the same decision has its choices to press', async () => {
+    setAnswerBeforeAsk(true)
+    try {
+      const letter = await decide('Prune the old quince tree this month?')
+      const id = letterThreadId(letter)
+      expect((await answerFollowUp({ taskId: lead.taskId, threadId: id, text: 'Does it hurt the tree?', person: true }))?.kind).toBe('letter')
+      await until(async () => expect((await threadOf(id))?.letter?.done, 'the letter ended with his words').toBe(true))
+      const answered = await node({ id, state: 'answered', reply: 'No: it sleeps in winter, so the cuts heal before spring.' })
+      expect(answered.ok, JSON.stringify(answered)).toBe(true)
+      const asked = await node({ id, state: 'needs', decision: 'same', reply: 'Prune the old quince tree this month? It does not hurt the tree in winter. I would prune it now.', user_kind: 'user_own', user_kind_why: 'It is his own garden' })
+      expect(asked.ok, JSON.stringify(asked)).toBe(true)
+      expect((await threadOf(id))?.options?.map((o) => o.label)).toEqual(['Release it', 'Not yet'])
+    } finally { setAnswerBeforeAsk(false) }
+  }, 60_000)
+
+  it('a Board choice answered with a question: his own words are never his to read', async () => {
+    setAnswerBeforeAsk(true)
+    try {
+      await setBoardHtml(lead.taskId, '<html><body><h1>Orchard</h1><walnut-choice id="path-lay" title="Lay gravel or bark on the path?" options="gravel:Gravel,bark:Bark"></walnut-choice></body></html>', { by: `task:${lead.taskId}` } as never)
+      const id = choiceThreadId(lead.taskId, 'path-lay')
+      await vi.waitFor(async () => expect((await threadOf(id))?.state).toBe('needs'), { timeout: 20_000, interval: 200 })
+      expect((await answerFollowUp({ taskId: lead.taskId, threadId: id, text: 'Which costs less to keep?', person: true }))?.kind).toBe('choice')
+      await until(async () => expect((await threadOf(id))?.choice?.done).toBe(true))
+      const answered = await node({ id, state: 'answered', reply: 'Gravel, about 20 a year. You asked for the cheaper one, so gravel goes down on Monday.' })
+      expect(answered.ok, JSON.stringify(answered)).toBe(true)
+      const t = (await threadOf(id))!
+      const words = [t.reply, ...[t.opener, ...t.messages].flatMap((m) => (m?.replies ?? []).filter((r) => !r.acted).map((r) => r.text))].join('\n')
+      expect(words).toContain('gravel goes down on Monday')
+      expect(words, 'nothing unread quotes him back').not.toContain('Which costs less to keep?')
+    } finally { setAnswerBeforeAsk(false) }
+  }, 60_000)
+})
+
 describe('a relayed Follow up with pictures is a follow-up, with them', () => {
   // The route's frame, the sweep's frame from a bank row and an older companion's all carry the paths
   // spliced into the text (cloud-session-send.ts withImagePaths): the judgment reads them with its inverse.

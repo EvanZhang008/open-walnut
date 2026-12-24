@@ -62,12 +62,18 @@ const REPLY_MAX = 2000;
 /**
  * The item no longer waits on him: its thread, while it still waits on him for it (holdsHeld),
  * says how it ended. A thread that left needs (his words on it made it working, its node moved it
- * on) is its own conversation now and is left as it is. Null when nothing changed.
+ * on) is its own conversation now: only its item reads ended. Left live, a decision its node asked there
+ * again drew the ended item, with no buttons to press (2026-12-24). Null when nothing changed.
  */
 export function settleHeldThread(file: ThreadsFile, threadId: string, kind: HeldKind, outcome: HeldOutcome, at: string): { file: ThreadsFile; thread: OrgThread } | null {
   const cur = file.threads.find((t) => t.id === threadId);
-  if (!cur || !holdsHeld(cur, kind)) return null;
+  if (!cur || !liveHeld(cur, kind)) return null;
   const mark = markOf(cur, kind)!;
+  if (!holdsHeld(cur, kind)) {
+    if (outcome.kind === 'off') return null;
+    const ended = { ...cur, [kind]: { ...mark, done: true } } as OrgThread;
+    return { file: { ...file, threads: file.threads.map((t) => (t.id === threadId ? ended : t)) }, thread: ended };
+  }
   let next: OrgThread;
   // He watches it: an item nobody needs any more leaves it open as answered, on his Watching list, for
   // him to close (a node's close of it is refused the same way, threads-model.ts checkHisWatch). The

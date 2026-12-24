@@ -960,6 +960,8 @@ function summaryUnreadNow(t: ViewThread): boolean {
   const his = mayHaveHost(t) ? exchangesOf(t.known && t.known.by !== 'human' ? { ...t, known: undefined } : t) : [];
   const host = his.length ? summaryHost(t, his, NONE, true) : undefined;
   if (host) return !host.known && !isInterim(host);
+  // His own words (what he answered a letter or a Board choice with) are never his to read: a node's note they carry still is.
+  if (t.reply_by === 'human' && !carriedNoteText(t)) return false;
   // A summary no answer holds (the node's own update) is read only by him: its own Acknowledge, a
   // whole-card press or his reaction after it; reading a later answer never reads it (review round 1
   // of 2026-12-06, M1).

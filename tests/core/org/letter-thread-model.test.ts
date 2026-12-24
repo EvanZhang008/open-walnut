@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { holdsLetter, letterThreadId, normalizeThreadLetter, openLetterThread, settleLetterThread } from '../../../src/core/org/letter-thread-model.js'
-import { emptyThreads, normalizeThreads, THREAD_ID_RE, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { emptyThreads, normalizeThreads, THREAD_ID_RE, updateThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { letterOutcome } from '../../../src/core/human-inbox/letter-threads.js'
 import type { LetterRecord } from '../../../src/core/human-inbox/types.js'
 
@@ -92,10 +92,23 @@ describe('the thread says how its letter ended', () => {
     expect(holdsLetter(back.thread)).toBe(true)
   })
 
-  it('a thread that left needs (his words made it working) is its own conversation: left as it is', () => {
+  it('a thread that left needs (his words made it working) is its own conversation: only its letter reads ended', () => {
     const { file, thread } = open()
     const working = { ...file, threads: file.threads.map((t) => ({ ...t, state: 'working' as const })) }
-    expect(settleLetterThread(working, thread.id, { kind: 'his', words: 'x' }, at(5))).toBeNull()
+    expect(settleLetterThread(working, thread.id, { kind: 'off' }, at(5))).toBeNull()
+    const ended = settleLetterThread(working, thread.id, { kind: 'his', words: 'x' }, at(5))!
+    expect(ended.thread).toEqual({ ...working.threads[0], letter: { ...working.threads[0]!.letter, done: true } })
+  })
+
+  // 2026-12-24: the card drew the ended letter again, "Need you to decide" with nothing to press.
+  it('the same decision asked again there has the letter\'s choices as the card\'s own, unless the write names others', () => {
+    const { file, thread } = open()
+    const working = { ...file, threads: file.threads.map((t) => ({ ...t, state: 'working' as const })) }
+    const ended = settleLetterThread(working, thread.id, { kind: 'his', words: 'x' }, at(5))!.file
+    const again = (more: object) => updateThread(ended, thread.id, { state: 'needs', decision: 'same', reply: 'Buy the 72-cell trays or the 128-cell ones? The dense ones dry out sooner. I would buy the 72-cell trays.', user_kind: 'user_own', user_kind_why: 'It is his own garden budget', ...more }, 'task:task-orchard', at(6)).thread
+    expect(again({}).options).toEqual([{ id: 'a', label: '72 cells' }, { id: 'b', label: '128 cells', detail: 'Denser' }])
+    expect(holdsLetter(again({}))).toBe(false)
+    expect(again({ options: [{ label: 'Only 72' }] }).options?.map((o) => o.label)).toEqual(['Only 72'])
   })
 
   it('the words for each way a letter ends', () => {

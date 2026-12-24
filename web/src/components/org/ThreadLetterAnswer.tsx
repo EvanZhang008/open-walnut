@@ -7,7 +7,7 @@
  * comes back with the reason when the server says no. A letter that no longer waits (answered in
  * the inbox a moment ago, its thread not settled yet) says so instead of offering a box.
  */
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useMinuteValue } from '@/utils/minute-clock';
 import type { OrgThread } from '@/api/org-threads';
 import { getLetterSnapshot, loadLetters, subscribeLetters } from '@/components/inbox/letter-store';
@@ -38,9 +38,12 @@ export function ThreadLetterAnswer({ t, leave }: { t: OrgThread; leave?: CardLea
   }, []);
   // On the minute clock: the letter's grace window ends without a new read of the list.
   const open = useMinuteValue((now) => !!openLetterFor(snap.letters, letter.task, now, letter.id));
+  // Drawn open in this visit: held greyed, the letter stays as at his press (OrgInlineAnswer LetterAnswer).
+  const seen = useRef(false);
+  if (open) seen.current = true;
   // Held greyed for the stay (useAckStay.tsx): its choices keep their room under the stay's word, no second line.
   if (sent && !held) return <p className="org-thread-stand-in-note" data-testid="org-thread-letter-sent">Answer sent.</p>;
-  if (!open) {
+  if (!open && !((held || greyed) && seen.current)) {
     return (
       fresh
         ? <EmptyState size="row" title="This letter no longer waits for an answer" hint="It was answered or closed in the inbox. The thread updates in a moment." testId="org-thread-letter-gone" />

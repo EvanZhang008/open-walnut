@@ -123,7 +123,7 @@ async function syncNow(seen: LetterRecord, taskId: string, tasks?: readonly Task
   // The letter as it is now, read in this task's turn: a snapshot taken before an answer that
   // landed meanwhile must not open a thread for a letter already answered.
   const l = await (await import('./store.js')).getLetter(seen.id, { deferBodies: true }).catch(() => seen);
-  if (!l) return holder && holdsLetter(holder.thread) && (await settleGone(holder.node, id)) ? 'settled' : null;
+  if (!l) return holder && liveLetter(holder.thread) && (await settleGone(holder.node, id)) ? 'settled' : null;
   const waits = awaitsUserDecision(l);
   const at = new Date().toISOString();
   const aside = !!holder && heldAside(holder.thread, 'letter');
@@ -157,7 +157,7 @@ async function syncNow(seen: LetterRecord, taskId: string, tasks?: readonly Task
   }
   // Ended: no record of its thread is needed any more.
   if (!waits) await forgetHeld((e) => e.id === id);
-  if (!holder || !holdsLetter(holder.thread)) return null;
+  if (!holder || !liveLetter(holder.thread)) return null;
   const { WITHDRAWN_ACTION_ID } = await import('./store.js');
   const outcome: LetterOutcome | null = waits ? (on ? null : { kind: 'off' }) : letterOutcome(l, WITHDRAWN_ACTION_ID);
   if (!outcome) return null;

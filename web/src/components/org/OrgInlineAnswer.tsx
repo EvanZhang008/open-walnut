@@ -18,7 +18,7 @@
  * Each box keeps its own draft (never the session's composer, nor the Board's), so words typed here
  * never show up in another box to be sent twice.
  */
-import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useMinuteValue } from '@/utils/minute-clock';
 import type { Task } from '@open-walnut/core';
 import { apiGet, apiPut } from '@/api/client';
@@ -217,7 +217,12 @@ function LetterAnswer({ alert, failure, onSend, onWords }: FormProps & { onWords
     return () => { alive = false; };
   }, []);
   // On the minute clock: the letter's grace window ends without a new read of the list.
-  const letter = useMinuteValue((now) => openLetterFor(snap.letters, alert.taskId, now, alert.itemId));
+  const waiting = useMinuteValue((now) => openLetterFor(snap.letters, alert.taskId, now, alert.itemId));
+  // Greyed in place by his answer, which ends the letter: its options stay drawn as at his press, so nothing below moves.
+  const hold = useContext(AnswerHoldHeight);
+  const last = useRef(waiting);
+  if (waiting) last.current = waiting;
+  const letter = waiting ?? (hold ? last.current : null);
   useEffect(() => { if (fresh && !letter) onWords(); }, [fresh, letter, onWords]);
   // Fresh with no letter: the words box takes over (onWords), so nothing shows meanwhile.
   if (!letter) return fresh ? <div className="org-answer-note" role="status" /> : <LoadingState size="row" title="Loading the letter…" />;

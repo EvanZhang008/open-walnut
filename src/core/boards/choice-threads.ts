@@ -24,7 +24,7 @@ import { withReadScope } from '../read-scope.js';
 import type { Task } from '../types.js';
 import type { BoardFile } from './board-store.js';
 import { choiceOutcome, choiceThreadId, holdsChoice, openChoiceThread, settleChoiceThread, type ChoiceOutcome } from '../org/choice-thread-model.js';
-import { heldAside } from '../org/held-thread-model.js';
+import { heldAside, liveHeld } from '../org/held-thread-model.js';
 import { briefOffOn, briefOffFlag } from '../org/brief-off.js';
 import { forgetHeld, heldHolders, heldSeen, noteHeld, noteHolder, oneAtATime, startHeldThreads, writeHeldThread } from '../org/held-threads.js';
 
@@ -98,7 +98,7 @@ async function syncNow(owner: string, given?: readonly Task[]): Promise<ChoiceSy
     seenThread(owner, t.id);
     if (Object.hasOwn(specs, t.choice.id)) continue;
     const where = t.movedTo ? await store.threadHolder(owner, t.id).catch(() => null) : { node: owner, thread: t };
-    if (where && holdsChoice(where.thread)) await settle(where.node, t.id, { kind: 'moot', words: 'It is no longer on the Board: nothing to decide here.' });
+    if (where && liveHeld(where.thread, 'choice')) await settle(where.node, t.id, { kind: 'moot', words: 'It is no longer on the Board: nothing to decide here.' });
   }
   const { resolveChoiceRef } = await import('./open-choice.js');
   const allIds = tasks.map((t) => t.id);
@@ -112,7 +112,7 @@ async function syncNow(owner: string, given?: readonly Task[]): Promise<ChoiceSy
     // A thread that holds it, closed or not: never a second one after it is deleted.
     else if (holder) await noteHolder(holder.thread);
     if (answer || !keeps) {
-      if (!holder || !holdsChoice(holder.thread)) continue;
+      if (!holder || !liveHeld(holder.thread, 'choice')) continue;
       // Answered on the Board or on the card (either one is the Board's record), or the experiment went off.
       const outcome: ChoiceOutcome = answer ? choiceOutcome(answer) : { kind: 'off' };
       await settle(holder.node, threadId, outcome);

@@ -1588,12 +1588,24 @@ function withoutOldQuestion(t: OrgThread, patch: ThreadPatch, by: ThreadWriter):
 }
 
 /**
+ * "The same decision" on a card whose letter or Board choice his words ended: its buttons went with the
+ * item, so the choices it had are asked again when the write names none. With none he had nothing to press. Pure.
+ */
+function withItsChoices(t: OrgThread, patch: ThreadPatch, by: ThreadWriter): ThreadPatch {
+  if (by === 'human' || patch.decision !== 'same' || patch.options !== undefined || (patch.state ?? t.state) !== 'needs' || t.options?.length) return patch;
+  const { letter, choice } = t;
+  const options: AskOption[] = letter?.done ? letter.options.map(({ description, ...o }) => ({ ...o, ...(description ? { detail: description } : {}) }))
+    : choice?.done ? choice.options.map((o) => ({ id: o.value, label: o.label, ...(o.value === choice.recommended ? { recommended: true } : {}) })) : [];
+  return options.length ? { ...patch, options } : patch;
+}
+
+/**
  * `source`: the writer's own session as Walnut verified it (ThreadTextSource); absent for the user
  * and for a caller Walnut could not place, whose summary then reads as written by an unknown session.
  */
 export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, by: ThreadWriter, at: string, source?: ThreadTextSource, opts: UpdateOpts = {}): { file: ThreadsFile; thread: OrgThread } {
   checkPatch(patch);
-  patch = withoutOldQuestion(find(file, id), patch, by);
+  patch = withItsChoices(find(file, id), withoutOldQuestion(find(file, id), patch, by), by);
   // A node's summary must say something on its own: his card shows only it (org/thread-summary-content.ts),
   // a closed card too, for its week in Done (a close needs no summary, but words given with one are his card's).
   // A status line's words are judged where the line is read (status-threads.ts lineWords).
