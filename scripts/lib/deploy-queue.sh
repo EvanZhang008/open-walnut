@@ -12,7 +12,8 @@
 #   - nothing goes out sooner than WALNUT_DEPLOY_MIN_GAP_SECS (600) after the last
 #     restart (this queue's own record, dev-prod.sh's success stamp, the served
 #     build's time, whichever is latest) or 125 s after a deploy attempt;
-#   - the build starts WALNUT_DEPLOY_PREBUILD_SECS (475) before the gap ends, and the
+#   - the build starts at most WALNUT_DEPLOY_PREBUILD_SECS (475) before the gap ends, as late as the
+#     last five builds allow (dq_prebuild_fit), and the
 #     stop of the old server waits for the gap's end (dq_hold_gap, dev-prod.sh right
 #     before the stop): the gap still holds restarts apart, and no longer adds a build
 #     on top of it (2026-11-23: a commit waited the gap's 10 minutes, then 8 more for
@@ -88,6 +89,27 @@ DQ_PREBUILD="${WALNUT_DEPLOY_PREBUILD_SECS:-475}"
 # begun at 6 was not ready when the gap ended. 300 for a few hours: the load never fell in those two minutes.
 DQ_BUSY_GAP="${WALNUT_DEPLOY_BUSY_GAP_SECS:-180}"
 [[ "$DQ_BUSY_GAP" =~ ^[0-9]+$ ]] || DQ_BUSY_GAP=180
+# The build starts as late as the last five builds allow (2026-12-24: one was ready 2 minutes before its gap
+# ended, and the commits landed in those 2 minutes waited a whole deploy more): the slowest of them and 100 s
+# (45, and the 55 a busy Mac may add) before the gap's end, never earlier than DQ_PREBUILD, never under 240 s. Under three on record: DQ_PREBUILD.
+# dq_hold_gap writes down how long each took to be ready ($q/build-secs). The busy stretch keeps its 55 s.
+DQ_PREBUILD_MOST=$DQ_PREBUILD; DQ_BUSY_GAP_LEAST=$DQ_BUSY_GAP
+dq_build_took() { # $1 = now: the deploy the runner began is ready to restart
+  local q at; q="$(dq_dir)"
+  { read -r _ at _ < "$q/current"; } 2>/dev/null || return 0
+  [[ "${at:-}" =~ ^[0-9]+$ ]] && (( $1 >= at )) || return 0
+  { { tail -n 4 "$q/build-secs" 2>/dev/null || true; echo $(( $1 - at )); } > "$q/build-secs.$$" && mv -f "$q/build-secs.$$" "$q/build-secs"; } 2>/dev/null || true
+}
+dq_prebuild_fit() {
+  [[ -z "${WALNUT_DEPLOY_PREBUILD_SECS-}" ]] || return 0
+  local n=0 most=0 v
+  while read -r v; do if [[ "$v" =~ ^[0-9]+$ ]]; then n=$(( n + 1 )); (( v <= most )) || most=$v; fi; done < <(cat "$(dq_dir)/build-secs" 2>/dev/null || true)
+  DQ_PREBUILD=$DQ_PREBUILD_MOST; DQ_BUSY_GAP=$DQ_BUSY_GAP_LEAST
+  (( n >= 3 )) || return 0
+  most=$(( most + 100 )); (( most >= 240 )) || most=240
+  (( most >= DQ_PREBUILD )) || DQ_PREBUILD=$most
+  if [[ -z "${WALNUT_DEPLOY_BUSY_GAP_SECS-}" ]] && (( DQ_GAP - DQ_PREBUILD + 55 > DQ_BUSY_GAP )); then DQ_BUSY_GAP=$(( DQ_GAP - DQ_PREBUILD + 55 )); fi
+}
 # Tight memory (critical pressure, dq_busy_mem) waits up to WALNUT_DEPLOY_MEM_GAP_SECS (720) after the
 # restart, two minutes past the gap, or two minutes past a later commit: a build then costs the user's
 # own apps. Why warn and a full swap hold nothing: dq_busy_mem.
@@ -380,6 +402,7 @@ dq_hold_gap() {
   [[ "$poll" =~ ^[0-9]+$ ]] && (( poll > 0 )) || poll=5
   at="$(dq_num "$(dq_dir)/stop-at")"
   now="$(date +%s)"
+  dq_build_took "$now"
   # A restart since the runner wrote stop-at (the Mac app's update during the build) moves it later.
   (( at > 0 )) && at="$(dq_planned_stop_at "$at" "$now")"
   (( at > now && at - now <= DQ_GAP )) || return 0
@@ -865,6 +888,7 @@ dq_runner() {
     [[ "$built" =~ ^[0-9]+$ ]] && (( built > last )) && last=$built
     at="$(dq_num "$(dq_devprod_tmp)/open-walnut-dev-prod.last-attempt")"
     now="$(date +%s)"
+    dq_prebuild_fit
     wait=$(( last + DQ_GAP - DQ_PREBUILD - now ))
     (( at + DQ_ATTEMPT_GAP - now > wait )) && wait=$(( at + DQ_ATTEMPT_GAP - now ))
     if [[ "$nogap" != "1" ]] && (( wait > 0 )); then

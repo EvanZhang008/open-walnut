@@ -34,6 +34,39 @@ describe('deploy queue gaps', () => {
     expect(mem).toBeGreaterThan(gap)
   })
 
+  it('the build starts as late as the last builds allow, and a busy Mac still holds it 55 s more', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dq-fit-'))
+    const LIB = path.resolve(__dirname, '../../scripts/lib/deploy-queue.sh')
+    const sh = (body: string, env: Record<string, string> = {}) => {
+      const r = spawnSync('bash', ['-c', `source "${LIB}"; set -euo pipefail; ${body}`], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir, WALNUT_DEPLOY_QUEUE_DIR: dir, ...env } })
+      expect(r.stderr).toBe('')
+      return r.stdout.trim()
+    }
+    const fit = (secs: number[] | null, env?: Record<string, string>) => {
+      if (secs) fs.writeFileSync(path.join(dir, 'build-secs'), secs.map((n) => `${n}\n`).join(''))
+      return sh('dq_prebuild_fit; echo "$DQ_PREBUILD $DQ_BUSY_GAP"', env)
+    }
+    try {
+      expect(fit(null)).toBe('475 180')                      // nothing on record
+      expect(fit([240, 250])).toBe('475 180')                // too few
+      expect(fit([240, 278, 260])).toBe('378 277')           // the slowest and 100 s
+      expect(fit([240, 278, 900, 250])).toBe('475 180')      // one slow build: as early as before
+      expect(fit([60, 60, 60])).toBe('240 415')
+      expect(fit([240, 278, 260], { WALNUT_DEPLOY_PREBUILD_SECS: '400' })).toBe('400 180')
+      // How long a build took to be ready goes on record, the last five kept, also when no gap is left to wait for.
+      fs.writeFileSync(path.join(dir, 'build-secs'), '1\n2\n3\n4\n5\n')
+      sh('echo "abc $(( $(date +%s) - 300 )) /x/y.log" > "$WALNUT_DEPLOY_QUEUE_DIR/current"; dq_hold_gap')
+      const kept = fs.readFileSync(path.join(dir, 'build-secs'), 'utf8').trim().split('\n').map(Number)
+      expect(kept.slice(0, 4)).toEqual([2, 3, 4, 5])
+      expect(kept).toHaveLength(5)
+      expect(kept[4]).toBeGreaterThanOrEqual(300)
+      expect(kept[4]).toBeLessThan(310)
+      // A deploy run by hand, with no runner's record, writes nothing.
+      fs.rmSync(path.join(dir, 'current')); sh('dq_hold_gap')
+      expect(fs.readFileSync(path.join(dir, 'build-secs'), 'utf8').trim().split('\n')).toHaveLength(5)
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  })
+
   it('every hold of the runner that can outlast the busy stretch gives a busy Mac its window after it (2026-12-18: load 311)', () => {
     // 2026-12-18 the build waited for Walnut to be out of use until 19:01Z, its busy bound had run out at
     // 18:48Z meanwhile, and it built at a load of 100 on 14 cores; the load went to 311. Each sleep in
