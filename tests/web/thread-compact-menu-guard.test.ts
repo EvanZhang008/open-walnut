@@ -1,7 +1,7 @@
 /**
  * Guard: every kind of thread card that draws a combined box (experiment threads_compact) has the
  * manual Compact and Undo in its own menu, calls the server with the node whose list draws it (the server combines it where the thread lives), and
- * says a call that did not go on its own line (web/src/components/org/ThreadLayerMenu.tsx,
+ * says a call that did not go on its own line (web/src/components/org/ThreadCardMenu.tsx,
  * useThreadCompact.ts). 2026-12-16: the card of a task below on a lead's list drew combined boxes but
  * had no menu, so Compact and Undo could not be reached there.
  *
@@ -154,11 +154,11 @@ async function draw(t: Record<string, unknown>, on: Record<string, boolean>) {
 }
 const words = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
 const click = async (el: Element) => { await act(async () => { el.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) }) }
-const menuButton = () => host.querySelector('[data-testid="org-thread-layer-menu-btn"]')
+const menuButton = () => host.querySelector('[data-testid="org-thread-menu-btn"]')
 /** The card's menu opened from its button: its rows by their words. */
 async function openMenu(): Promise<Element[]> {
   await click(menuButton()!)
-  const menu = document.querySelector('[data-testid="org-thread-layer-menu"]')
+  const menu = document.querySelector('[data-testid="org-thread-menu"]')
   expect(menu, 'the menu opens from its button').not.toBeNull()
   return Array.from(menu!.querySelectorAll('[role="menuitem"]'))
 }

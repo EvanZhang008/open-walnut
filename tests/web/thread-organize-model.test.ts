@@ -13,12 +13,12 @@
  *     is not confirmed is said as that;
  *   - who the request could not reach or was not delivered to, by name; what a close left for the
  *     next run;
- *   - what "Undo all" takes back NOW and what it cannot (the request, the proposals, the merges he
- *     applied, an Outdated mark), said before the press;
+ *   - what "Undo all" takes back NOW and what it cannot (the request, an
+ *     Outdated mark), said before the press;
  *   - the confirm: the counts are "about", the request goes out only at the last step and cannot be
  *     taken back; with no agent to ask no request is promised and the run leaves that step out;
  *   - a close that is no longer Organize's, an emptied prompt, the merges' words;
- *   - whose prompt is in force, a merge proposal's line, and the small counted keys.
+ *   - whose prompt is in force, and the small counted keys.
  *
  * The menu, the confirm and the result panel read these and nothing else, so a wording that
  * moves here moves everywhere. Invented garden data.
@@ -27,9 +27,9 @@ import { describe, expect, it } from 'vitest'
 import type { OrganizeActionId, OrganizeActionRow, OrganizePreview, OrganizeResults } from '../../web/src/api/org-organize'
 import { EXPERIMENTAL_FEATURES } from '../../src/core/experimental'
 import {
-  APPLY_ALL_FROM, ASKED_BEFORE_WORDS, CLOSED_SHOWN, COMPACT_OFF_LINE, COMPACT_OFF_WORDS, COMPACT_SWITCH_NAME, NOTHING_WORDS, NO_AGENT_WORDS, PARTIAL_NOTE, SENT_ONCE_WORDS, UNCOUNTED_WORDS, UNREACHED_NOTE, UNREACHED_SHOWN, applyAllWords, closeDone, closeSinceWords, compactDone,
+  ASKED_BEFORE_WORDS, CLOSED_SHOWN, COMPACT_OFF_LINE, COMPACT_OFF_WORDS, COMPACT_SWITCH_NAME, NOTHING_WORDS, NO_AGENT_WORDS, PARTIAL_NOTE, SENT_ONCE_WORDS, UNCOUNTED_WORDS, UNREACHED_NOTE, UNREACHED_SHOWN, closeDone, closeSinceWords, compactDone,
   confirmSendWords, confirmStaleWords, confirmSteps, countOf, eachChangeWords, emptyPromptWords, mayRequest, menuRows, mergeDone, mergesHeadWords, mergesRowWords, nothingAtAll, nothingWords, notDeliveredWords,
-  previewCount, previewWords, promptOwnerWords, proposalWords, requestNotAskedWords, requestOf, requestToWords, requestWords, runAllSteps, runAllWords, showAllWords, staleDone, stepDone, uncounted, undoAllNote,
+  previewCount, previewWords, promptOwnerWords, requestNotAskedWords, requestOf, requestToWords, requestWords, runAllSteps, runAllWords, showAllWords, staleDone, stepDone, uncounted, undoAllNote,
 } from '../../web/src/components/org/thread-organize-model'
 
 const AT = '2026-12-14T09:00:00.000Z'
@@ -39,7 +39,7 @@ const action = (id: OrganizeActionId, name: string, line: string): OrganizeActio
 const ACTIONS: OrganizeActionRow[] = [
   action('compact', 'Compact replies', 'Turn several replies under one question into one card.'),
   action('close', 'Close seen threads', 'Close threads whose every reply was seen.'),
-  action('merge', 'Merge one subject', 'Propose one card for two threads on one subject.'),
+  action('merge', 'Merge one subject', 'Make one card of two threads on one subject.'),
   action('stale', 'Refresh stale cards', 'Ask each agent to bring its old cards up to date.'),
 ]
 
@@ -50,7 +50,8 @@ const compacted = (parts: number[]): OrganizeResults['compact'] => ({ compacted:
 const closeItem = (i: number) => ({ thread: `th-seeds-${i}`, title: `Seed tray ${i}`, why: 'Every reply seen; nothing waits on anyone' })
 const closed = (n: number, kept = 0): OrganizeResults['close'] => ({ closed: Array.from({ length: n }, (_, i) => closeItem(i)), kept: Array.from({ length: kept }, (_, i) => closeItem(100 + i)) })
 const proposal = (i: number) => ({ from: { id: `th-heater-${i}a`, title: 'Greenhouse heater', task: 'task-garden' }, into: { id: `th-heater-${i}b`, title: 'Heater trips at night', task: 'task-garden' }, sure: true, why: 'Both are about the greenhouse heater', keeps: 'The newer card' })
-const merged = (n: number): OrganizeResults['merge'] => ({ proposals: Array.from({ length: n }, (_, i) => proposal(i)), read: n + 1 })
+const pair = (i: number) => ({ from: `th-heater-${i}a`, into: `th-heater-${i}b`, title: 'Greenhouse heater', intoTitle: 'Heater trips at night', at: AT })
+const merged = (n: number, over: Partial<OrganizeResults['merge']> = {}): OrganizeResults['merge'] => ({ merged: Array.from({ length: n }, (_, i) => pair(i)), proposals: [], kept: [], read: n + 1, ...over })
 const sentTo = (n: number) => Array.from({ length: n }, (_, i) => ({ task: `task-plot-${i}`, title: `Plot ${i}`, session: `session-plot-${i}`, cards: 2 }))
 const stale = (over: Partial<OrganizeResults['stale']> = {}): OrganizeResults['stale'] => ({ agents: 0, cards: 0, unreached: [], sent: [], failed: [], at: AT, ...over })
 
@@ -316,10 +317,11 @@ describe('what a finished step did', () => {
     expect(said.includes('closed by the rule alone')).toBe(c > 0 && model === false)
   })
 
-  it('merge: proposals only, one and many, none is quiet', () => {
-    expect(mergeDone(merged(2))).toEqual({ words: '2 merges proposed', quiet: false, details: [] })
-    expect(mergeDone(merged(1))).toEqual({ words: '1 merge proposed', quiet: false, details: [] })
-    expect(mergeDone(merged(0))).toEqual({ words: 'No merges proposed', quiet: true, details: [] })
+  it('merge: the pairs merged, one and many, with the ones left apart; none merged is quiet', () => {
+    expect(mergeDone(merged(2))).toEqual({ words: 'Merged 2 pairs', quiet: false, details: [] })
+    expect(mergeDone(merged(1, { proposals: [proposal(0)] }))).toEqual({ words: 'Merged 1 pair', quiet: false, details: ['1 pair left apart: not sure they are one subject'] })
+    expect(mergeDone(merged(1, { kept: [{ title: 'Seeds', intoTitle: 'Seed order', why: 'It waits on your decision.' }] })).details).toEqual(['"Seeds" stays apart from "Seed order": It waits on your decision.'])
+    expect(mergeDone(merged(0))).toEqual({ words: 'Nothing to merge', quiet: true, details: [] })
   })
 
   it('stale: the request sent, and that it cannot be taken back', () => {
@@ -402,22 +404,17 @@ describe('what a finished step did', () => {
 
 describe('what "Undo all" says beside it before the press', () => {
   const rows: Array<[string, Parameters<typeof undoAllNote>[0], string | null]> = [
-    ['nothing changed', { compacts: 0, closes: 0, sent: false, proposals: 0 }, null],
-    ['only a request sent and proposals listed: nothing can be taken back', { compacts: 0, closes: 0, sent: true, proposals: 2 }, null],
-    ['merges he applied are not split back by it', { compacts: 0, closes: 2, sent: false, proposals: 0, merged: 2 }, 'Undoes 2 closes; the 2 merges you applied stay merged (Split back each).'],
-    ['one merge he applied', { compacts: 1, closes: 0, sent: false, proposals: 1, merged: 1 }, 'Undoes 1 compact; the 1 merge proposal stays listed, and the 1 merge you applied stays merged (Split back each).'],
-    ['he applied both proposals: none stays listed, two stay merged', { compacts: 3, closes: 12, sent: true, proposals: 0, merged: 2 }, 'Undoes 3 compacts and 12 closes; the request to agents cannot be taken back, and the 2 merges you applied stay merged (Split back each).'],
-    ['everything it cannot take back', { compacts: 3, closes: 12, sent: true, proposals: 1, merged: 1, outdated: 1 }, 'Undoes 3 compacts and 12 closes; the request to agents cannot be taken back, the 1 merge proposal stays listed, the 1 merge you applied stays merged (Split back each), and 1 Outdated mark a close took off does not come back.'],
-    ['several Outdated marks', { compacts: 0, closes: 4, sent: false, proposals: 0, outdated: 2 }, 'Undoes 4 closes; 2 Outdated marks a close took off do not come back.'],
-    ['everything already back: it says so, and still what could not be', { compacts: 0, closes: 0, any: true, sent: true, proposals: 0 }, 'Nothing is left to undo; the request to agents cannot be taken back.'],
-    ['everything already back and nothing else', { compacts: 0, closes: 0, any: true, sent: false, proposals: 0 }, 'Nothing is left to undo.'],
-    ['one compact', { compacts: 1, closes: 0, sent: false, proposals: 0 }, 'Undoes 1 compact.'],
-    ['one close', { compacts: 0, closes: 1, sent: false, proposals: 0 }, 'Undoes 1 close.'],
-    ['compacts and closes', { compacts: 3, closes: 12, sent: false, proposals: 0 }, 'Undoes 3 compacts and 12 closes.'],
-    ['the request was sent', { compacts: 2, closes: 0, sent: true, proposals: 0 }, 'Undoes 2 compacts; the request to agents cannot be taken back.'],
-    ['one proposal stays', { compacts: 0, closes: 1, sent: false, proposals: 1 }, 'Undoes 1 close; the 1 merge proposal stays listed.'],
-    ['several proposals stay', { compacts: 1, closes: 1, sent: false, proposals: 2 }, 'Undoes 1 compact and 1 close; the 2 merge proposals stay listed.'],
-    ['a run of all four', { compacts: 3, closes: 12, sent: true, proposals: 2 }, 'Undoes 3 compacts and 12 closes; the request to agents cannot be taken back, and the 2 merge proposals stay listed.'],
+    ['nothing changed', { compacts: 0, closes: 0, sent: false }, null],
+    ['only a request sent: nothing can be taken back', { compacts: 0, closes: 0, sent: true }, null],
+    ['merges alone', { compacts: 0, closes: 0, merges: 2, sent: false }, 'Undoes 2 merges.'],
+    ['a compact and a merge', { compacts: 1, closes: 0, merges: 1, sent: false }, 'Undoes 1 compact and 1 merge.'],
+    ['everything, and what it cannot take back', { compacts: 3, closes: 12, merges: 2, sent: true, outdated: 1 }, 'Undoes 3 compacts, 12 closes, and 2 merges; the request to agents cannot be taken back, and 1 Outdated mark a close took off does not come back.'],
+    ['several Outdated marks', { compacts: 0, closes: 4, sent: false, outdated: 2 }, 'Undoes 4 closes; 2 Outdated marks a close took off do not come back.'],
+    ['everything already back: it says so, and still what could not be', { compacts: 0, closes: 0, any: true, sent: true }, 'Nothing is left to undo; the request to agents cannot be taken back.'],
+    ['everything already back and nothing else', { compacts: 0, closes: 0, any: true, sent: false }, 'Nothing is left to undo.'],
+    ['one compact', { compacts: 1, closes: 0, sent: false }, 'Undoes 1 compact.'],
+    ['one close', { compacts: 0, closes: 1, sent: false }, 'Undoes 1 close.'],
+    ['the request was sent', { compacts: 2, closes: 0, sent: true }, 'Undoes 2 compacts; the request to agents cannot be taken back.'],
   ]
   for (const [name, x, words] of rows) it(name, () => { expect(undoAllNote(x)).toBe(words) })
 })
@@ -448,7 +445,7 @@ describe('the confirm of a run', () => {
     expect(confirmSteps(ACTIONS, MANY)).toEqual([
       { id: 'compact', name: 'Compact replies', words: '9 replies in 3 threads: one card per thread' },
       { id: 'close', name: 'Close seen threads', words: '12 threads: every reply already seen' },
-      { id: 'merge', name: 'Merge one subject', words: '2 pairs to read: proposals only' },
+      { id: 'merge', name: 'Merge one subject', words: '2 pairs to read: merged when sure' },
       { id: 'stale', name: 'Refresh stale cards', words: '3 agents · 7 cards: asked at the last step' },
     ])
   })
@@ -515,7 +512,7 @@ describe('the confirm of a run', () => {
   })
 })
 
-describe('the prompt, a proposal, and the counted keys', () => {
+describe('the prompt and the counted keys', () => {
   it('promptOwnerWords: the default, his own version, and his own version with its time', () => {
     const when = (at: string) => `on ${at.slice(0, 10)}`
     const never = () => { throw new Error('no time is read for this line') }
@@ -524,14 +521,6 @@ describe('the prompt, a proposal, and the counted keys', () => {
     expect(promptOwnerWords({ overridden: false, at: AT }, never)).toMatch(/default\.$/)
     expect(promptOwnerWords({ overridden: true }, never)).toBe('This is your own version.')
     expect(promptOwnerWords({ overridden: true, at: AT }, when)).toBe('This is your own version, saved on 2026-12-14.')
-  })
-
-  it('proposalWords: how sure, and why when a why was given', () => {
-    expect(proposalWords({ sure: true, why: 'Both are about the compost bin' })).toBe('Sure: Both are about the compost bin')
-    expect(proposalWords({ sure: false, why: 'Both mention seeds' })).toBe('Not sure: Both mention seeds')
-    expect(proposalWords({ sure: true, why: '' })).toBe('Sure')
-    expect(proposalWords({ sure: false, why: '   ' })).toBe('Not sure')
-    expect(proposalWords({ sure: true, why: '  Both are about the heater  ' })).toBe('Sure: Both are about the heater')
   })
 
   it('a close that is no longer Organize\'s says what happened since, and one that is says nothing', () => {
@@ -556,23 +545,15 @@ describe('the prompt, a proposal, and the counted keys', () => {
   })
 
   it('the merges: the section\'s head and the menu\'s row, from the node\'s list', () => {
-    expect(mergesHeadWords(2, 0)).toBe('2 merges to check')
-    expect(mergesHeadWords(1, 3)).toBe('1 merge to check')
-    expect(mergesHeadWords(0, 2)).toBe('2 merges applied')
-    expect(mergesHeadWords(0, 0)).toBe('Merge proposals')
-    const p = proposal(0)
-    const m = { from: 'th-compost-a', into: 'th-compost-b', title: 'Compost bins turning', intoTitle: 'Compost bins by hand', at: AT }
+    expect(mergesHeadWords(2)).toBe('2 merges')
+    expect(mergesHeadWords(1)).toBe('1 merge')
+    expect(mergesHeadWords(0)).toBe('Merges')
     expect(mergesRowWords(null)).toBeNull()
-    expect(mergesRowWords({ proposals: [], merged: [] })).toBeNull()
-    expect(mergesRowWords({ proposals: [p, p], merged: [] })).toBe('2 to check')
-    expect(mergesRowWords({ proposals: [], merged: [m] })).toBe('1 merged')
-    expect(mergesRowWords({ proposals: [p], merged: [m, m] })).toBe('1 to check · 2 merged')
+    expect(mergesRowWords([])).toBeNull()
+    expect(mergesRowWords([pair(0), pair(1)])).toBe('2 merged')
   })
 
-  it('applyAllWords and showAllWords', () => {
-    expect(APPLY_ALL_FROM).toBe(2)
-    expect(applyAllWords(2)).toBe('Apply all (2)')
-    expect(applyAllWords(1)).toBe('Apply all (1)')
+  it('showAllWords', () => {
     expect(showAllWords(12, false)).toBe('Show all 12')
     expect(showAllWords(12, true)).toBe('Show fewer')
     expect(CLOSED_SHOWN).toBe(3)

@@ -171,8 +171,8 @@ export function doneNow(s: OrganizeRun, live?: readonly LiveThread[] | null, mer
     if (step.id === 'merge') {
       const mine = mergesOf(s);
       const left = new Set(mergesLeft(s, merges));
-      const apart = (k: string): boolean => { const t = live?.find((x) => x.id === k.split('>')[0]); return !!merges?.rows && !left.has(k) && !!t && !t.mergedInto; };
-      const back = mine.filter((k) => merges?.undone.includes(k) || apart(k)).length;
+      const apart = (k: string): boolean => { const t = live?.find((x) => x.id === k.split('>')[0]); return !!merges?.rows && !!t && !t.mergedInto; };
+      const back = mine.filter((k) => !left.has(k) && (merges?.undone.includes(k) || apart(k))).length;
       return leftOf(d, mine.length, mine.length - back,
         `Undone: ${countOf(mine.length, 'pair is', 'pairs are')} two threads again`,
         `Merged ${countOf(mine.length - back, 'pair', 'pairs')} \u00b7 ${back} undone`);

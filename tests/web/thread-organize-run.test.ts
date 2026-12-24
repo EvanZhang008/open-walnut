@@ -17,10 +17,10 @@
  *   - the send again for the agents it failed for, under the same run id;
  *   - the merges opened with no run;
  *   - the result's own marks: each change taken back, the list of changes open, the closed list shown
- *     whole, the proposals open; and a close taken back only while it is still Organize's, who closed
+ *     whole, the merges open; and a close taken back only while it is still Organize's, who closed
  *     it read from the shared rule (a merged or moved thread never reads "You closed it since"); a
  *     change the server refused to take back has no key and is left by Undo all; the request counts
- *     as sent only by this run's own rows; the merges Undo all's note counts are this run's; a new
+ *     as sent only by this run's own rows; the merges Undo all takes back are this run's; a new
  *     run over a result with changes still to undo says what goes
  *     (web/src/components/org/thread-organize-undo.ts).
  *
@@ -37,8 +37,8 @@ import {
   type OrganizeRun, type RunEvent,
 } from '../../web/src/components/org/thread-organize-run'
 import {
-  COMPACT_AGAIN_WORDS, REPLACE_TITLE, closeAtOf, closeKey, closeNowOf, compactKey, doneNow, newlySeen, outdatedDropped, proposalsOf, readsMerges, refusedWords, replaceWords, requestSent, runMerges, undoLeft, undoable,
-  type ListedPair, type LiveThread,
+  COMPACT_AGAIN_WORDS, REPLACE_TITLE, closeAtOf, closeKey, closeNowOf, compactKey, doneNow, newlySeen, outdatedDropped, mergesMade, readsMerges, refusedWords, replaceWords, requestSent, undoLeft, undoable,
+  type LiveThread,
 } from '../../web/src/components/org/thread-organize-undo'
 import { NO_AGENT_WORDS, type RequestCount } from '../../web/src/components/org/thread-organize-model'
 import { CLOSED_BY, closedBy } from '../../src/core/org/thread-closed-by'
@@ -50,19 +50,19 @@ const STEPS = IDS.map((id) => ({ id, name: NAMES[id] }))
 const REQUEST = { agents: 3, cards: 7 }
 
 const closeItem = (i: number) => ({ thread: `th-seeds-${i}`, title: `Seed tray ${i}`, why: 'Every reply seen; nothing waits on anyone' })
-const proposal = (i: number) => ({ from: { id: `th-heater-${i}a`, title: 'Greenhouse heater', task: 'task-garden' }, into: { id: `th-heater-${i}b`, title: 'Heater trips at night', task: 'task-garden' }, sure: true, why: 'Both are about the greenhouse heater', keeps: 'The newer card' })
-/** What each step answers when it had work: 9 replies into 3, 12 closed and 1 kept, 2 proposals, 3 agents asked. */
+const pair = (i: number) => ({ from: `th-heater-${i}a`, into: `th-heater-${i}b`, title: 'Greenhouse heater', intoTitle: 'Heater trips at night', at: AT })
+/** What each step answers when it had work: 9 replies into 3, 12 closed and 1 kept, 2 merges, 3 agents asked. */
 const FULL: { [A in OrganizeActionId]: OrganizeResults[A] } = {
   compact: { compacted: [4, 3, 2].map((parts, i) => ({ thread: `th-compost-${i}`, title: `Compost bin ${i}`, parts, model: true })), skipped: [] },
   close: { closed: Array.from({ length: 12 }, (_, i) => closeItem(i)), kept: [closeItem(100)] },
-  merge: { proposals: [proposal(0), proposal(1)], read: 5 },
+  merge: { merged: [pair(0), pair(1)], proposals: [], kept: [], read: 5 },
   stale: { agents: 3, cards: 7, unreached: [], sent: [0, 1, 2].map((i) => ({ task: `task-plot-${i}`, title: `Plot ${i}`, session: `session-plot-${i}`, cards: 2 })), failed: [], at: AT },
 }
 /** What each step answers when it found nothing. */
 const EMPTY: { [A in OrganizeActionId]: OrganizeResults[A] } = {
   compact: { compacted: [], skipped: [] },
   close: { closed: [], kept: [] },
-  merge: { proposals: [], read: 0 },
+  merge: { merged: [], proposals: [], kept: [], read: 0 },
   stale: { agents: 0, cards: 0, unreached: [], sent: [], failed: [], at: AT },
 }
 
@@ -120,11 +120,11 @@ describe('a run of all four, to the end', () => {
     expect(runBusy(s)).toBe(false)
     expect(continueOf(s)).toBeNull()
     expect(stepsLeft(s)).toBe(0)
-    expect(runHead(s)).toEqual({ title: 'Combined 9 replies into 3. Closed 12 threads. 2 merges proposed. Request sent to 3 agents about 6 cards · cannot be taken back.', note: '' })
+    expect(runHead(s)).toEqual({ title: 'Combined 9 replies into 3. Closed 12 threads. Merged 2 pairs. Request sent to 3 agents about 6 cards · cannot be taken back.', note: '' })
     expect(IDS.map((id) => lineOf(s, id))).toEqual([
       { mark: 'done', words: 'Combined 9 replies into 3', details: [] },
       { mark: 'done', words: 'Closed 12 threads', details: ['Kept 1 thread open'] },
-      { mark: 'done', words: '2 merges proposed', details: [] },
+      { mark: 'done', words: 'Merged 2 pairs', details: [] },
       { mark: 'done', words: 'Request sent to 3 agents about 6 cards · cannot be taken back', details: [] },
     ])
     // The answer of each step is kept on it.
@@ -301,7 +301,7 @@ describe('a refused step', () => {
     const s = run([start(), ...ran('compact'), began('close'), refused, ...ran('merge'), ...ran('stale')])
     expect(s.phase).toBe('done')
     expect(statuses(s)).toEqual(['done', 'refused', 'done', 'done'])
-    expect(runHead(s).title).toBe('Combined 9 replies into 3. 2 merges proposed. Request sent to 3 agents about 6 cards · cannot be taken back.')
+    expect(runHead(s).title).toBe('Combined 9 replies into 3. Merged 2 pairs. Request sent to 3 agents about 6 cards · cannot be taken back.')
     expect(undoable(s).closes).toEqual([])
   })
 
@@ -537,34 +537,28 @@ describe('the step that sends the request', () => {
   })
 })
 
-describe('the merge proposals', () => {
-  it('a run of the merge step alone opens its proposals at once', () => {
+describe('the merges of a run', () => {
+  it('a run of the merge step alone opens its merges at once, each with its Undo', () => {
     const s = run([start('organize-press-3', 'one', [STEPS[2]!], null), ...ran('merge')])
     expect(s.phase).toBe('done')
     expect(s.merges).toBe(true)
-    expect(proposalsOf(s)).toBe(2)
-    expect(runHead(s)).toEqual({ title: '2 merges proposed.', note: '' })
+    expect(mergesMade(s)).toBe(2)
+    expect(runHead(s)).toEqual({ title: 'Merged 2 pairs.', note: '' })
   })
 
-  it('a run of the merge step alone with no proposal opens nothing', () => {
+  it('a run of the merge step alone that merged nothing opens nothing', () => {
     const s = run([start('organize-press-3', 'one', [STEPS[2]!], null), ...ran('merge', EMPTY)])
     expect(s.merges).toBe(false)
-    expect(proposalsOf(s)).toBe(0)
+    expect(mergesMade(s)).toBe(0)
     expect(runHead(s)).toEqual({ title: 'Nothing to do.', note: '' })
   })
 
   it('in a run of all they stay closed until he opens them', () => {
     const s = run([start(), ...IDS.flatMap((id) => ran(id))])
     expect(s.merges).toBe(false)
-    expect(proposalsOf(s)).toBe(2)
     const open = run([{ type: 'show', what: 'merges', open: true }], s)
     expect(open.merges).toBe(true)
     expect(run([{ type: 'show', what: 'merges', open: false }], open).merges).toBe(false)
-  })
-
-  it('proposalsOf reads only a merge step that answered', () => {
-    expect(proposalsOf(run([start(), ...ran('compact'), ...ran('close'), began('merge')]))).toBe(0)
-    expect(proposalsOf(run([start(), ...ran('compact'), ...ran('close'), began('merge'), { type: 'refused', id: 'merge', why: 'A thread waits on your decision.', rule: 'decision' }]))).toBe(0)
   })
 
   it('a run of one step names it in the head while it runs', () => {
@@ -609,7 +603,7 @@ describe('the marks of the result', () => {
   })
 
   it('undoLeft leaves out what is done or on its way, and keeps what failed', () => {
-    expect(undoLeft(ENDED)).toEqual(THREADS)
+    expect(undoLeft(ENDED)).toEqual({ ...THREADS, merges: [] })
     const s = run([
       { type: 'undo', key: compactKey('th-compost-0'), mark: 'done' },
       { type: 'undo', key: compactKey('th-compost-1'), mark: 'busy' },
@@ -618,15 +612,15 @@ describe('the marks of the result', () => {
       { type: 'undo', key: closeKey('th-seeds-1'), mark: 'busy' },
       { type: 'undo', key: closeKey('th-seeds-2'), mark: { failed: 'Not saved. Try again.' } },
     ], ENDED)
-    expect(undoLeft(s)).toEqual({ compacts: ['th-compost-2'], closes: THREADS.closes.slice(2) })
+    expect(undoLeft(s)).toEqual({ compacts: ['th-compost-2'], closes: THREADS.closes.slice(2), merges: [] })
     // A mark under a compact key never hides the close of a thread with the same id, and the reverse.
     const crossed = run([{ type: 'undo', key: closeKey('th-compost-0'), mark: 'done' }], ENDED)
-    expect(undoLeft(crossed)).toEqual(THREADS)
+    expect(undoLeft(crossed)).toEqual({ ...THREADS, merges: [] })
   })
 
   it('every change taken back: nothing is left', () => {
     const all = [...THREADS.compacts.map(compactKey), ...THREADS.closes.map(closeKey)].map((key): RunEvent => ({ type: 'undo', key, mark: 'done' }))
-    expect(undoLeft(run(all, ENDED))).toEqual({ compacts: [], closes: [] })
+    expect(undoLeft(run(all, ENDED))).toEqual({ compacts: [], closes: [], merges: [] })
   })
 
   /**
@@ -652,7 +646,7 @@ describe('the marks of the result', () => {
       const s = undone([compactKey('th-compost-0'), closeKey('th-seeds-0'), closeKey('th-seeds-1')])
       expect(nowLine(s, 'compact')).toEqual({ mark: 'done', words: 'Combined 5 replies into 2 · 1 undone', details: [] })
       expect(nowLine(s, 'close')).toEqual({ mark: 'done', words: 'Closed 10 threads · 2 reopened', details: ['Kept 1 thread open'] })
-      expect(runHead(s, doneNow(s)).title).toBe('Combined 5 replies into 2 · 1 undone. Closed 10 threads · 2 reopened. 2 merges proposed. Request sent to 3 agents about 6 cards · cannot be taken back.')
+      expect(runHead(s, doneNow(s)).title).toBe('Combined 5 replies into 2 · 1 undone. Closed 10 threads · 2 reopened. Merged 2 pairs. Request sent to 3 agents about 6 cards · cannot be taken back.')
       expect(endedWhole(s, doneNow(s))).toBe(true)
     })
 
@@ -662,7 +656,7 @@ describe('the marks of the result', () => {
       expect(nowLine(s, 'close')).toEqual({ mark: 'undone', words: 'Undone: 12 threads are open again', details: ['Kept 1 thread open'] })
       // What cannot be taken back still stands, so the run is still marked done.
       expect(nowLine(s, 'stale').mark).toBe('done')
-      expect(runHead(s, doneNow(s)).title).toBe('Undone: 9 replies are separate again. Undone: 12 threads are open again. 2 merges proposed. Request sent to 3 agents about 6 cards · cannot be taken back.')
+      expect(runHead(s, doneNow(s)).title).toBe('Undone: 9 replies are separate again. Undone: 12 threads are open again. Merged 2 pairs. Request sent to 3 agents about 6 cards · cannot be taken back.')
       expect(endedWhole(s, doneNow(s))).toBe(true)
     })
 
@@ -684,32 +678,28 @@ describe('the marks of the result', () => {
       expect(nowLine(ENDED, 'close', live).words).toBe('Closed 12 threads')
     })
 
-    it('the merges it proposed: proposed, applied and split back each have their words', () => {
+    it('the merges it made: all standing, some undone, all undone', () => {
       const [a, b] = ['th-heater-0a>th-heater-0b', 'th-heater-1a>th-heater-1b']
-      const row = (key: string, status: ListedPair['status']): ListedPair => { const [from, into] = key.split('>') as [string, string]; return { status, pair: { from, into } } }
-      const words = (rows: ListedPair[] | null, split: string[] = []) => stepLine(ENDED, stepOf(ENDED, 'merge'), doneNow(ENDED, null, { rows, split }))
-      // Not read yet, or both still listed: what the step answered.
-      expect(words(null).words).toBe('2 merges proposed')
-      expect(words([row(a, 'proposed'), row(b, 'proposed')])).toEqual({ mark: 'done', words: '2 merges proposed', details: [] })
-      expect(words([row(a, 'merged'), row(b, 'proposed')]).words).toBe('2 merges proposed · 1 applied')
-      expect(words([row(a, 'merged'), row(b, 'merged')]).words).toBe('2 merges applied')
-      // Split back, proposed anew or not: said as split back, not as proposed.
-      expect(words([row(a, 'proposed'), row(b, 'merged')], [a]).words).toBe('2 merges proposed · 1 applied · 1 split back')
-      expect(words([row(b, 'proposed')], [a]).words).toBe('2 merges proposed · 1 split back')
-      expect(words([row(a, 'proposed')], [a, b])).toEqual({ mark: 'undone', words: '2 merges split back', details: [] })
-      // Applied again after a split back: applied.
-      expect(words([row(a, 'merged'), row(b, 'merged')], [a]).words).toBe('2 merges applied')
+      const row = (key: string) => { const [from, into] = key.split('>') as [string, string]; return { pair: { from, into } } }
+      const words = (rows: string[] | null, undone: string[] = [], live: Parameters<typeof doneNow>[1] = null) => stepLine(ENDED, stepOf(ENDED, 'merge'), doneNow(ENDED, live, { rows: rows?.map(row) ?? null, undone }))
+      expect(words(null).words).toBe('Merged 2 pairs')
+      expect(words([a, b])).toEqual({ mark: 'done', words: 'Merged 2 pairs', details: [] })
+      expect(words([b], [a]).words).toBe('Merged 1 pair \u00b7 1 undone')
+      expect(words([], [a, b])).toEqual({ mark: 'undone', words: 'Undone: 2 pairs are two threads again', details: [] })
+      // Merged again since: it stands.
+      expect(words([a, b], [a]).words).toBe('Merged 2 pairs')
+      // Undone on its card: the node's list shows the thread by itself again. Still a record: it stands.
+      expect(words([b], [], [{ id: 'th-heater-0a' }]).words).toBe('Merged 1 pair \u00b7 1 undone')
+      expect(words([b], [], [{ id: 'th-heater-0a', mergedInto: {} }]).words).toBe('Merged 2 pairs')
       // A pair of another run is not this run's.
-      expect(words([row('th-x>th-y', 'merged')], ['th-x>th-y']).words).toBe('2 merges proposed')
-      // A run of the merge step alone: the head says it.
-      const one = run([start('organize-press-3', 'one', [STEPS[2]!], null), began('merge'), { type: 'done', id: 'merge', result: { proposals: [proposal(0)], read: 5 } }])
-      expect(runHead(one, doneNow(one, null, { rows: [], split: [a] })).title).toBe('1 merge split back.')
-      expect(runHead(one, doneNow(one, null, { rows: [row(a, 'merged')], split: [] })).title).toBe('1 merge applied.')
+      expect(words([a, b, 'th-x>th-y'], ['th-q>th-r']).words).toBe('Merged 2 pairs')
+      const one = run([start('organize-press-3', 'one', [STEPS[2]!], null), began('merge'), { type: 'done', id: 'merge', result: { ...FULL.merge, merged: [pair(0)] } }])
+      expect(runHead(one, doneNow(one, null, { rows: [], undone: [a] })).title).toBe('Undone: 1 pair is two threads again.')
     })
 
     it('the panel reads the head, every row and both check marks through that one reader', () => {
       const panel = readFileSync(join(process.cwd(), 'web/src/components/org/ThreadOrganizeRun.tsx'), 'utf8')
-      expect(panel).toMatch(/const done = doneNow\(run, handle\.threads, \{ rows: m\.loaded \? m\.rows : null, split: m\.split \}\);/)
+      expect(panel).toMatch(/const done = doneNow\(run, handle\.threads, mergesNowOf\(m\)\);/)
       // A new reader of a step's result in the panel takes it too: none is called without it.
       const calls = [...panel.matchAll(/\b(runHead|stepLine|endedWhole)\(([^)]*)\)/g)].map((m) => `${m[1]}(${m[2]})`)
       expect(calls).toEqual(['runHead(run, done)', 'endedWhole(run, done)', 'stepLine(run, step, done)'])
@@ -727,7 +717,7 @@ describe('the marks of the result', () => {
     expect(run([start('organize-press-2')], open).changes).toBe(false)
   })
 
-  it('show: the closed list whole and the proposals, each its own switch, the same object when nothing changes', () => {
+  it('show: the closed list whole and the merges, each its own switch, the same object when nothing changes', () => {
     const whole = run([{ type: 'show', what: 'closed', open: true }], ENDED)
     expect([whole.allClosed, whole.merges]).toEqual([true, false])
     expect(reduceRun(whole, { type: 'show', what: 'closed', open: true })).toBe(whole)
@@ -855,7 +845,7 @@ describe('with no agent to ask, the step that sends is left out of the run', () 
     expect(s.phase).toBe('done')
     expect(nextStep(s)).toBeNull()
     expect(requestSent(s)).toBe(false)
-    expect(runHead(s).title).toBe('Combined 9 replies into 3. Closed 12 threads. 2 merges proposed.')
+    expect(runHead(s).title).toBe('Combined 9 replies into 3. Closed 12 threads. Merged 2 pairs.')
   })
 
   it('stopped: the continue says it sends no request, and counts only the steps that ran as done', () => {
@@ -1092,21 +1082,14 @@ describe('a close is taken back only while it is still Organize\'s', () => {
     ])
   })
 
-  it('runMerges: only the pairs THIS run proposed, as the node\'s live list has them', () => {
-    const pair = (i: number, status: ListedPair['status'], of = 'heater'): ListedPair => ({ status, pair: { from: `th-${of}-${i}a`, into: `th-${of}-${i}b` } })
-    // Not read yet: what the step answered, none applied.
-    expect(runMerges(ENDED, null)).toEqual({ proposed: 2, merged: 0 })
-    expect(runMerges(ENDED, [pair(0, 'proposed'), pair(1, 'proposed')])).toEqual({ proposed: 2, merged: 0 })
-    // He applied one, the other is still listed.
-    expect(runMerges(ENDED, [pair(1, 'proposed'), pair(0, 'merged')])).toEqual({ proposed: 1, merged: 1 })
-    // Pairs of an earlier run, proposed or merged, are not this run's.
-    expect(runMerges(ENDED, [pair(0, 'proposed'), pair(7, 'proposed', 'compost'), pair(8, 'merged', 'compost'), pair(9, 'merged', 'seeds')])).toEqual({ proposed: 1, merged: 0 })
-    // He skipped both: nothing of this run is left listed.
-    expect(runMerges(ENDED, [])).toEqual({ proposed: 0, merged: 0 })
-    // A run with no merge step counts none, whatever the node lists.
-    const closeOnly = run([start('organize-press-5', 'one', [STEPS[1]!], null), ...ran('close')])
-    expect(runMerges(closeOnly, [pair(0, 'proposed'), pair(1, 'merged')])).toEqual({ proposed: 0, merged: 0 })
-    expect(runMerges(closeOnly, null)).toEqual({ proposed: 0, merged: 0 })
+  it('undoLeft: only the merges THIS run made, while the node\'s live list holds them', () => {
+    const row = (i: number, of = 'heater') => ({ pair: { from: `th-${of}-${i}a`, into: `th-${of}-${i}b` } })
+    const left = (rows: ReturnType<typeof row>[] | null, s = ENDED) => undoLeft(s, null, { rows, undone: [] }).merges
+    expect(left(null)).toEqual([])
+    expect(left([row(0), row(1), row(7, 'compost')])).toEqual(['th-heater-0a>th-heater-0b', 'th-heater-1a>th-heater-1b'])
+    expect(left([row(1)])).toEqual(['th-heater-1a>th-heater-1b'])
+    const closeOnly = run([start('organize-press-9', 'one', [STEPS[1]!], null), ...ran('close')])
+    expect(left([row(0)], closeOnly)).toEqual([])
   })
 
   it('a new run over a result with changes still to undo says what goes; with none left, or no result, nothing is asked', () => {

@@ -928,7 +928,7 @@ test('Z: turning into a decision changes no box: the same two boxes, in the same
       // Each box's top from the card's own top, and on the page.
       tops: els.map((e) => { const t = e.getBoundingClientRect().top; return { inCard: Math.round(t - top), page: Math.round(t) } }),
       // The foot's tools, outside the boxes: a held card's Snooze is its ask's (action-snooze), a thread's its own.
-      foot: Array.from(c.querySelectorAll('[data-testid="action-snooze"], [data-testid="org-thread-snooze"], [data-testid="org-thread-watch"], [data-testid="org-thread-layer-menu-btn"]'))
+      foot: Array.from(c.querySelectorAll('[data-testid="action-snooze"], [data-testid="org-thread-snooze"], [data-testid="org-thread-watch"], [data-testid="org-thread-menu-btn"]'))
         .filter((e) => !e.closest('[data-testid="org-thread-entry"]'))
         .map((e) => tool[e.getAttribute('data-testid')!] ?? 'menu'),
     }

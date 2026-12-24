@@ -15,7 +15,7 @@
  *    card component, never in it;
  *  - the nested display's vocabulary is gone from the web source (a parent card, its rows, its
  *    drag), and the view rule exports nothing of it;
- *  - the parent is read in one place: only the line and the card menu read a thread's parent;
+ *  - the parent is read in one place: only the line and the Tree read a thread's parent;
  *  - server: every answer of a node's thread cards (a `markShared(` of the routes) still carries the
  *    parent the line reads (`parent`, from threadParents), so the phone and older clients keep it.
  * A new list or call fails with its file and line.
@@ -44,7 +44,7 @@ const LIST_COMPONENT = 'export const OrgThreads = memo(function OrgThreads('
 const NESTED = ['org-thread-parent"', 'org-thread-branch', 'org-thread-under', 'ThreadParentCard', 'ThreadBranchRow', 'drawEntries', 'layerLists', 'layerFlatLists', 'layerThreadGroups', 'plainLists', 'useLayerLists', 'LayerDragArea', 'LayerGrip', 'jumpToParent', 'LayerNote']
 /** Who reads a thread's parent in the web. */
 // The cards' Tree (thread-cards-tree-model.ts parentsHere) reads the same parentLines.
-const PARENT_READERS = ['web/src/components/org/ThreadLayerMenu.tsx', 'web/src/components/org/ThreadParentLine.tsx', 'web/src/components/org/thread-cards-tree-model.ts']
+const PARENT_READERS = ['web/src/components/org/ThreadParentLine.tsx', 'web/src/components/org/thread-cards-tree-model.ts']
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -96,7 +96,7 @@ describe('no list draws a thread inside another thread\'s card', () => {
     for (const w of ['layerLists', 'layerFlatLists', 'layerThreadGroups', 'plainLists', 'ParentEntry', 'LayerRow', 'UnderMark']) expect(view, w).not.toContain(w)
   })
 
-  it('the parent of a thread is read in one place: the line and the card menu', () => {
+  it('the parent of a thread is read in one place: the line and the Tree', () => {
     const readers = files.filter((f) => /\b(threadParents|parentLines|moveTargets)\b/.test(codeOf(read(f))))
     expect(readers.sort()).toEqual([...PARENT_READERS].sort())
   })

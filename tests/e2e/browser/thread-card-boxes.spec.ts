@@ -42,7 +42,7 @@ const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const PROJECT = `Orchard boxes ${STAMP}`
 const STILLS = process.env.CARDBOX_STILLS ?? 'test-results/cardbox-stills'
-// threads_layers: the card's own "..." (ThreadLayerMenu, beside Snooze) shows only with it on and the list's layers context.
+// threads_layers: the card's own "..." (ThreadCardMenu, beside Snooze) shows only with it on and the list's layers context.
 const BASE_ON = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_one_card', 'threads_modes', 'threads_layers', 'brief_off']
 const ON = [...BASE_ON, 'threads_card_boxes']
 const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true }

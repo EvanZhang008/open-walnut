@@ -361,7 +361,7 @@ export function undoAllNote(x: { compacts: number; closes: number; merges?: numb
   const cannot: string[] = [];
   if (x.sent) cannot.push('the request to agents cannot be taken back');
   if ((x.outdated ?? 0) > 0) cannot.push(`${countOf(x.outdated!, 'Outdated mark', 'Outdated marks')} a close took off ${x.outdated === 1 ? 'does' : 'do'} not come back`);
-  return `${can.length ? `Undoes ${listed(can)}` : 'Nothing is left to undo'}${cannot.length ? `; ${listed(cannot)}` : ''}.`;
+  return `${can.length ? `Undoes ${can.length > 2 ? listed(can) : can.join(' and ')}` : 'Nothing is left to undo'}${cannot.length ? `; ${listed(cannot)}` : ''}.`;
 }
 
 /** The key that opens the list of what a run changed: "Each change (5)"; with nothing changed, what it kept open. Pure. */

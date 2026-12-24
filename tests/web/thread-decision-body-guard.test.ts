@@ -227,7 +227,7 @@ describe('every decision is one box: its question, description, choices and own 
     // The thread's tools: its Snooze unless the card's Snooze is the ask's, the Watch eye, the menu.
     expect(tools).toMatch(/\{snooze && <OrgThreadSnooze/)
     expect(tools).toMatch(/<button[\s\S]*org-thread-watch-btn[\s\S]*state\.update\(t\.id, \{ watch: !watched \}\)/)
-    expect(tools).toMatch(/<ThreadLayerMenu t=\{t\} \/>/)
+    expect(tools).toMatch(/<ThreadCardMenu t=\{t\} \/>/)
     // The ask card's tool row holds the ask's own Snooze.
     expect(read('web/src/components/actions/ActionNeeded.tsx')).toMatch(/tools: snooze \|\| pager \|\| tools \? <>\{tools\}\{pager\}\{snooze\}<\/> : undefined/)
     const decisionKinds = decision.match(/export const DECISION_KINDS = \[([^\]]*)\]/)?.[1]?.match(/'(\w+)'/g)?.map((x) => x.slice(1, -1)) ?? []

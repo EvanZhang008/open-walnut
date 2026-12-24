@@ -151,13 +151,13 @@ describe('a menu a button opens is never closed by a scroll', () => {
 });
 
 /**
- * A picker a BUTTON opens (useCursorFlyout's openFrom: a card's Move under list, a board card's
+ * A picker a BUTTON opens (useCursorFlyout's openFrom: a board card's
  * Move or Snooze, Quick sort's filter chips) hangs against the button and follows it, and no scroll
  * the page makes closes it while the button is on the page; the person's wheel does. Opened at a
  * point read off the button's box instead, it stayed where the button had been: 2026-12-15, a
  * node's chat arrived after its Threads drew, every card took its Follow up box (78 px each), the
- * scroll keeper held the card under the pointer, its ⋯ button moved 81 px, and the Move under list
- * either hung 83 px off it or closed under the hand (thread-layers.spec.ts "Move under", main CI).
+ * scroll keeper held the card under the pointer, its ⋯ button moved 81 px, and the list its menu opened then
+ * either hung 83 px off it or closed under the hand (main CI).
  */
 describe('a picker a button opens follows the button', () => {
   const flyout = fs.readFileSync(path.join(ROOT, 'components/tasks/CursorFlyout.tsx'), 'utf8');
@@ -222,7 +222,7 @@ describe('a picker a button opens follows the button', () => {
       .filter(({ rel, text }) => !['components/tasks/CursorFlyout.tsx', 'components/tasks/SnoozeChoices.tsx'].includes(rel)
         && /useCursorFlyout|<(?:OptionPickerFlyout|SnoozeFlyout|SnoozeDateFlyout)\b/.test(text));
     expect(hosts.map((h) => h.rel)).toEqual(expect.arrayContaining([
-      'components/org/ThreadLayerMenu.tsx', 'components/tasks/QuickSortFilter.tsx', 'components/actions/ActionNeeded.tsx',
+      'components/tasks/QuickSortFilter.tsx', 'components/actions/ActionNeeded.tsx',
       'components/settings/sections/HostProfileDisclosure.tsx',
     ]));
     const found = hosts.flatMap(({ rel, text }) => pointsFromBoxes(text).map((line) => `${rel}: ${line}`));

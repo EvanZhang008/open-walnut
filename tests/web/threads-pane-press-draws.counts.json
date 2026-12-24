@@ -57,7 +57,7 @@
         "ThreadDescriptionRow": 4,
         "ThreadIdMark": 4,
         "ThreadItem": 2,
-        "ThreadLayerMenu": 5,
+        "ThreadCardMenu": 5,
         "ThreadOutdated": 4,
         "ThreadParentLine": 4,
         "ThreadReplyDescription": 4,
@@ -72,7 +72,7 @@
         "AckStayLabel": 59,
         "FoldStayHead": 59,
         "StayLabel": 59,
-        "ThreadLayerMenu": 177
+        "ThreadCardMenu": 177
       },
       "otherCards": 59,
       "page": {
@@ -157,7 +157,7 @@
         "ThreadDescriptionRow": 4,
         "ThreadIdMark": 4,
         "ThreadItem": 2,
-        "ThreadLayerMenu": 5,
+        "ThreadCardMenu": 5,
         "ThreadOutdated": 4,
         "ThreadParentLine": 4,
         "ThreadReplyDescription": 4,
@@ -195,7 +195,7 @@
         "StayLabel": 65,
         "StayWord": 1,
         "ThreadApprovals": 5,
-        "ThreadLayerMenu": 177,
+        "ThreadCardMenu": 177,
         "ThreadReplyDescription": 5,
         "ThreadState": 5,
         "Words": 5
@@ -282,7 +282,7 @@
         "ThreadDescriptionRow": 5,
         "ThreadIdMark": 4,
         "ThreadItem": 3,
-        "ThreadLayerMenu": 5,
+        "ThreadCardMenu": 5,
         "ThreadOutdated": 4,
         "ThreadParentLine": 4,
         "ThreadReplyDescription": 15,
@@ -297,7 +297,7 @@
         "AckStayLabel": 59,
         "FoldStayHead": 59,
         "StayLabel": 59,
-        "ThreadLayerMenu": 236
+        "ThreadCardMenu": 236
       },
       "otherCards": 59,
       "page": {
@@ -404,7 +404,7 @@
         "ThreadDescriptionRow": 1,
         "ThreadIdMark": 1,
         "ThreadItem": 1,
-        "ThreadLayerMenu": 1,
+        "ThreadCardMenu": 1,
         "ThreadOutdated": 1,
         "ThreadParentLine": 1,
         "ThreadReplyDescription": 1,
@@ -416,7 +416,7 @@
         "Words": 1
       },
       "others": {
-        "ThreadLayerMenu": 59
+        "ThreadCardMenu": 59
       },
       "otherCards": 59,
       "page": {
@@ -946,7 +946,7 @@
       "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
     },
     {
-      "at": "acknowledge a card's last box > card > ThreadLayerMenu",
+      "at": "acknowledge a card's last box > card > ThreadCardMenu",
       "from": 4,
       "to": 5,
       "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
@@ -1252,7 +1252,7 @@
       "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
     },
     {
-      "at": "acknowledge a card's last box, five cards greyed > card > ThreadLayerMenu",
+      "at": "acknowledge a card's last box, five cards greyed > card > ThreadCardMenu",
       "from": 4,
       "to": 5,
       "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
@@ -1636,7 +1636,7 @@
       "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
     },
     {
-      "at": "acknowledge all of a card > card > ThreadLayerMenu",
+      "at": "acknowledge all of a card > card > ThreadCardMenu",
       "from": 1,
       "to": 5,
       "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"

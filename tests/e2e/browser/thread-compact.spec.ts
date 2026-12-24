@@ -246,9 +246,9 @@ function shownPx(card: Locator): Promise<number> {
 }
 /** The card's own menu, open. */
 async function openMenu(page: Page, card: Locator): Promise<Locator> {
-  await card.getByTestId('org-thread-layer-menu-btn').click()
+  await card.getByTestId('org-thread-menu-btn').click()
   // Opened again right after it closed, the closing menu's own copy is still fading out: not that one.
-  const menu = page.locator('[data-testid="org-thread-layer-menu"]:not([data-overlay-exit])')
+  const menu = page.locator('[data-testid="org-thread-menu"]:not([data-overlay-exit])')
   await expect(menu).toBeVisible()
   return menu
 }
@@ -446,7 +446,7 @@ test('a Compact call the server fails: the card says so in plain words, the line
   await menu.getByRole('menuitem', { name: COMPACT_WORDS }).click()
   await asked
   // The call is out: the menu's key says so, and its row is off, saying it works.
-  await expect(card.getByTestId('org-thread-layer-menu-btn')).toHaveAttribute('aria-busy', 'true')
+  await expect(card.getByTestId('org-thread-menu-btn')).toHaveAttribute('aria-busy', 'true')
   menu = await openMenu(page, card)
   const row = menu.getByRole('menuitem', { name: COMPACT_WORDS })
   await expect(row).toBeDisabled()
@@ -466,7 +466,7 @@ test('a Compact call the server fails: the card says so in plain words, the line
   await expect(line).toHaveText(COMPACT_FAILED_WORDS)
   await expect(row).toBeEnabled()
   await expect(row).not.toContainText('Working')
-  await expect(card.getByTestId('org-thread-layer-menu-btn')).not.toHaveAttribute('aria-busy', 'true')
+  await expect(card.getByTestId('org-thread-menu-btn')).not.toHaveAttribute('aria-busy', 'true')
   // The line and the open menu together (1280 px, light).
   await card.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   await framesDrawn(page, 6)
@@ -735,7 +735,7 @@ test('Undo of a record replaced since: the card says the replies were combined a
   // Said on the card, in plain words; the menu's key is not left busy.
   await expect(line).toHaveText(UNDO_COMPACT_STALE_WORDS)
   expect(await line.textContent()).not.toMatch(/409|stale|error|\{|_/i)
-  await expect(card.getByTestId('org-thread-layer-menu-btn')).not.toHaveAttribute('aria-busy', 'true')
+  await expect(card.getByTestId('org-thread-menu-btn')).not.toHaveAttribute('aria-busy', 'true')
   expect((await stored(request, K.stale)).compact).toEqual(newer)
   await card.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   await page.mouse.move(0, 0)
@@ -948,7 +948,7 @@ test('the card of a task below at 390 px wide and dark: its menu opens inside th
     await card.evaluate((el) => el.scrollIntoView({ block: 'center' }))
     await expect(card).toHaveClass(/\bis-popped\b/)
     await expect(combinedOf(card)).toHaveAttribute('data-combined', '3')
-    const button = card.getByTestId('org-thread-layer-menu-btn')
+    const button = card.getByTestId('org-thread-menu-btn')
     const b = (await button.boundingBox())!
     const c = (await card.boundingBox())!
     expect(b.x + b.width, 'the menu button is inside the card').toBeLessThanOrEqual(c.x + c.width + 1)

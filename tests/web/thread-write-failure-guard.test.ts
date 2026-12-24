@@ -6,7 +6,7 @@
  *  - the write calls of the web's thread API (api/org-threads.ts) are made only by the node's thread
  *    store, which keeps one failure per thread, and by the files named in API_CALLERS with their own
  *    line (a new direct caller would fail with no card to say it);
- *  - every file whose code sends a card write through the store (`state.update(`, `state.split(`,
+ *  - every file whose code sends a card write through the store (`state.update(`, `state.takeBack(`,
  *    `leave.patch(`) is in WRITERS, naming the file whose line says its failure; each of those draws
  *    the line (CardWriteFailure, or the card's own failure line for a card of a task below);
  *  - the store never puts a server's sentence on screen: no list-wide "did not save" line.
@@ -34,7 +34,7 @@ const code = (f: string) => blankComments(fs.readFileSync(f, 'utf8'))
  * The calls of the thread APIs that write, read from their source (an async function whose body posts,
  * patches or deletes): the thread API itself, the Compact calls on a node's threads
  * (threads_compact), which change what a card draws as any write does, and the Organize calls
- * (threads_organize): a run, a merge he applies, skips or splits back, and a prompt he saves.
+ * (threads_organize): a run, a merge he undoes, and a prompt he saves.
  */
 const APIS = ['web/src/api/org-threads.ts', 'web/src/api/org-threads-compact.ts', 'web/src/api/org-organize.ts']
 function writeCalls(): string[] {
@@ -58,7 +58,7 @@ const API_CALLERS: Record<string, string> = {
   'web/src/components/org/thread-follow-up-send.ts': 'replyBelow, his reply on a card of a task below: it throws why, said in that card (org-thread-popped-failed) or, on a reference card, by the card\'s own leave.words (OrgThreads.tsx), his words kept in the box',
   'web/src/components/org/useThreadCompact.ts': 'the Compact rows of a card\'s menu (threads_compact): a call that did not go is kept per drawn card and said on that card\'s own line (OrgThreads.tsx and PoppedThreadCard.tsx read useCompactFailure into CardWriteFailure; thread-compact-menu-guard.test.ts)',
   'web/src/components/org/useThreadOrganize.ts': 'a run of Organize, the Undo of one of its compacts and the Reopen of one of its closes, through Organize\'s own reopen route, which checks the close is still Organize\'s (threads_organize): a step that did not go is said on its own row of the run\'s panel (ThreadOrganizeRun.tsx, with Retry), an Undo or a Reopen that did not go on the row of that change (ThreadOrganizeResult.tsx, CardWriteFailure), and one the server refused in the server\'s sentence in the key\'s place',
-  'web/src/components/org/useThreadOrganizeMerges.ts': 'his Apply, Skip and Split back on a merge proposal (threads_organize): a call that did not go is kept on that pair and said on it, the pair staying listed (ThreadOrganizeMerges.tsx, CardWriteFailure)',
+  'web/src/components/org/useThreadOrganizeMerges.ts': 'his Undo of a merge (threads_organize): a call that did not go is kept on that merge and said on its row, which stays (ThreadOrganizeMerges.tsx thread-organize-pair-refused)',
   'web/src/components/org/ThreadOrganizePrompt.tsx': 'his own version of an Organize prompt, saved or reset: a refusal is said under the field in the server\'s sentence (thread-organize-prompt-failed), his words kept in the field',
 }
 
@@ -73,6 +73,8 @@ const WRITERS: Record<string, string> = {
   'web/src/components/org/thread-card-boxes.tsx': 'web/src/components/org/thread-card-boxes.tsx',
   'web/src/components/org/RequestCard.tsx': 'web/src/components/org/RequestCard.tsx',
   'web/src/components/org/EachResponse.tsx': 'web/src/components/org/EachResponse.tsx',
+  // His Undo of what an agent did to the thread: on that Undo's own line.
+  'web/src/components/org/ThreadUndoLine.tsx': 'web/src/components/org/ThreadUndoLine.tsx',
   // Holding words seen on his screen, written quietly (writeSeen): no press of his, so a refused one says nothing.
   'web/src/components/org/thread-box-seen.ts': 'web/src/components/org/thread-card-boxes.tsx',
   // The combined box's own "Acknowledge n replies" (threads_compact): the card's write of several replies, no one box's, so its failure is the card's line.
@@ -81,7 +83,6 @@ const WRITERS: Record<string, string> = {
   'web/src/components/org/thread-reply-entries.tsx': 'web/src/components/org/thread-reply-entries.tsx',
   // A task attached or dropped: a refused one is said in the open picker, over the rows he presses.
   'web/src/components/org/ThreadTaskChips.tsx': 'web/src/components/org/ThreadTaskChips.tsx',
-  'web/src/components/org/useThreadLayerMove.ts': 'web/src/components/org/OrgThreads.tsx',
   // The greyed list's own write (threads_ack_stays): passes his control on to the store unchanged.
   'web/src/components/org/useAckStay.tsx': 'web/src/components/org/OrgThreads.tsx',
   // A thread's card in a task's chat (threads_chat_cards): its Acknowledge and Undo; a refused or skipped one is said beside the key.
@@ -89,7 +90,7 @@ const WRITERS: Record<string, string> = {
 }
 /** Where card writes are sent from: the Org surfaces, and the chat's thread cards. */
 const CARD_DIRS = [ORG, 'web/src/components/sessions']
-const WRITE = /\b(?:state\.(?:update|split)|leave\.patch|given\.update)\(/
+const WRITE = /\b(?:state\.(?:update|takeBack)|leave\.patch|given\.update)\(/
 
 /** The arguments of each `leave.patch(` call inside the elements carrying `testid` (balanced parentheses). */
 function patchArgs(src: string, testid: string): string[][] {
@@ -116,7 +117,7 @@ function patchArgs(src: string, testid: string): string[][] {
 
 describe('every thread card write says its failure on the card', () => {
   it('found the thread API\'s writes', () => {
-    expect(writeCalls()).toEqual(expect.arrayContaining(['patchOrgThread', 'splitOrgThread', 'replyOnOrgThread', 'runThreadsCompact', 'undoThreadsCompact']))
+    expect(writeCalls()).toEqual(expect.arrayContaining(['patchOrgThread', 'undoOrgThreadChange', 'replyOnOrgThread', 'runThreadsCompact', 'undoThreadsCompact']))
   })
 
   it('only the store (and the callers named) call a write of the thread API', () => {
