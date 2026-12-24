@@ -47,7 +47,7 @@ import { REQUEST_VIEW_PAGE } from './request-view-model';
 import { isTimeWay, type TimeWay } from './thread-time-model';
 import { PLACED_ATTR } from './leave-scroll';
 import { afterScrollOf } from './scrolled-at-rest';
-import { firstShown, inFamilies, parentsHere, restoredTop, rowCard, type Families, type PlacedView, type RowCard, type ViewPlace } from './thread-cards-tree-model';
+import { enteringNow, firstShown, inFamilies, parentsHere, restoredTop, rowCard, type Entering, type Families, type PlacedView, type RowCard, type ViewPlace } from './thread-cards-tree-model';
 import { keepPlace, listKeyOf, placesOf } from './thread-place-store';
 import { CARD_HEAD, askThreadFocus, listBarOf, threadFocusAsk, whileSettling } from './thread-focus';
 import { STAND_IN, cardKey, useSoon } from './cards-soon';
@@ -322,7 +322,11 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
   // The views drawn as cards, a few a frame (cards-soon.tsx): each comes back at the card he read.
   const asCards = (v: PlacedView): boolean => v === 'list' || v === 'time-thread';
   // The view he is on his way to; each view's place in the one box both are drawn in is kept by list (thread-place-store.ts placesOf).
-  const entering = useRef<{ view: PlacedView; restore: boolean } | null>(null);
+  const entering = useRef<Entering | null>(null);
+  // The view of the draw before, and whether he scrolled the list himself since it came: a view that
+  // changed by no press of his takes its own saved place (model: enteringNow).
+  const drawn = useRef<PlacedView>(shown);
+  const scrolled = useRef(false);
   // A saved place the box could not reach (the restore below), with where that left the list in the
   // box: still the view's place while the list stands there.
   const unreached = useRef<{ node: string; view: PlacedView; place: ViewPlace; at: number } | null>(null);
@@ -407,7 +411,10 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     if (back()) entering.current = { view: shown, restore: true };
     // His own scroll before that place is taken (the threads are still being read): where he scrolled
     // to is his place, and the saved one is not taken.
-    const his = untilHisScroll(() => { if (entering.current?.restore) entering.current = { view: entering.current.view, restore: false }; });
+    const his = untilHisScroll(() => scrollBoxOf(root.current), () => {
+      scrolled.current = true;
+      if (entering.current?.restore) entering.current = { view: entering.current.view, restore: false };
+    });
     const stop = afterScrollOf(() => root.current, note);
     return () => { his.stop(); stop(); leave(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as the list comes and goes: `note` and `leave` read the view and node of the moment (useLeanCallback)
@@ -421,6 +428,8 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
   // (a list that comes on the page before its read has no card to come back at yet).
   const ready = all !== null;
   useLayoutEffect(() => {
+    entering.current = enteringNow(entering.current, drawn.current, shown, !!back(), scrolled.current);
+    drawn.current = shown;
     const come = entering.current;
     if (!come || come.view !== shown || !ready) return;
     entering.current = null;

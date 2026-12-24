@@ -9,7 +9,8 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'
-import { PLACES_MAX, restoredTop } from '../../web/src/components/org/thread-cards-tree-model'
+import { PLACES_MAX, enteringNow, restoredTop } from '../../web/src/components/org/thread-cards-tree-model'
+import { isHisScrollOf } from '../../web/src/hooks/scroll-jump'
 import { PLACES_KEY, PLACES_WRITE_MS, listKeyOf, parsePlaces, placeStore, placesText } from '../../web/src/components/org/thread-place-store'
 
 /** A tab's storage, counting its writes. */
@@ -157,9 +158,37 @@ describe('the place taken again after a reload', () => {
     expect(note).toMatch(/if \(entering\.current\?\.restore && entering\.current\.view === shown\) return;/)
     expect(note.indexOf('entering.current?.restore')).toBeLessThan(note.indexOf('readPlace('))
     // His own scroll before the list is drawn: the saved place is not taken, never written under him.
-    expect(hook).toMatch(/untilHisScroll\(\(\) => \{ if \(entering\.current\?\.restore\) entering\.current = \{ view: entering\.current\.view, restore: false \}; \}\)/)
+    expect(hook).toMatch(/untilHisScroll\(\(\) => scrollBoxOf\(root\.current\), \(\) => \{\s*scrolled\.current = true;\s*if \(entering\.current\?\.restore\) entering\.current = \{ view: entering\.current\.view, restore: false \};/)
     // One store for a look away and for a reload: no place kept beside it.
     expect(file).toMatch(/from '\.\/thread-place-store'/)
     expect(readFileSync(join(process.cwd(), 'web/src/components/org/thread-cards-tree-model.ts'), 'utf8')).not.toMatch(/new Map<string, ViewPlaces>/)
+  })
+
+  it('a view that changed by no press of his takes its own saved place, unless he scrolled first', () => {
+    // The switches were read after the list came (a tab's first load): the Tree shows where the List was drawn.
+    expect(enteringNow({ view: 'list', restore: true }, 'list', 'tree', true, false)).toEqual({ view: 'tree', restore: true })
+    expect(enteringNow(null, 'list', 'time-conversation', true, false)).toEqual({ view: 'time-conversation', restore: true })
+    // No place saved for it, or he scrolled the list himself meanwhile: nothing is taken.
+    expect(enteringNow({ view: 'list', restore: true }, 'list', 'tree', false, false)).toBeNull()
+    expect(enteringNow(null, 'list', 'tree', true, true)).toBeNull()
+    // A view he pressed for stays as his press asked (a card's own jump places it), and the same view drawn again changes nothing.
+    const asked = { view: 'tree' as const, restore: false }
+    expect(enteringNow(asked, 'list', 'tree', true, false)).toBe(asked)
+    expect(enteringNow(null, 'tree', 'tree', true, false)).toBeNull()
+  })
+
+  it('his own scroll of the list: a wheel or a finger over its box, a scroll key outside a field; never another column or a typed space', () => {
+    const inside = { tagName: 'LI' } as unknown as Element
+    const chat = { tagName: 'DIV' } as unknown as Element
+    const field = { tagName: 'TEXTAREA' } as unknown as Element
+    const box = { contains: (el: unknown) => el === inside }
+    expect(isHisScrollOf(box, { type: 'wheel' }, inside)).toBe(true)
+    expect(isHisScrollOf(box, { type: 'touchmove' }, inside)).toBe(true)
+    expect(isHisScrollOf(box, { type: 'wheel' }, chat)).toBe(false)
+    expect(isHisScrollOf(box, { type: 'keydown', key: 'PageDown' }, chat)).toBe(true)
+    expect(isHisScrollOf(box, { type: 'keydown', key: ' ' }, field)).toBe(false)
+    expect(isHisScrollOf(box, { type: 'keydown', key: 'a' }, chat)).toBe(false)
+    // The box is not known yet (the list is not drawn): a wheel anywhere counts.
+    expect(isHisScrollOf(null, { type: 'wheel' }, chat)).toBe(true)
   })
 })

@@ -134,17 +134,30 @@ export function untilHisInput(end: () => void): { restart: () => void; stop: () 
 const HIS_SCROLL_EVENTS = ['wheel', 'touchmove', 'keydown'] as const;
 const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']);
 
+/** A key pressed here is typed, not a scroll (a space in a message he writes). */
+const typedIn = (el: Element | null): boolean => !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el as HTMLElement).isContentEditable === true);
+
 /**
- * Until he scrolls by himself: a wheel, a finger's move or a key that scrolls, anywhere on the page.
- * For a place still to be taken once a list is drawn (thread-cards-tree.tsx): a scroll of his own
- * before that is where he reads, and nothing is written under it. Narrower than untilHisInput: a
- * pointer's move or a press scrolls nothing. `end` runs once; `stop` ends the watch.
+ * Whether an input scrolls the list in `box` by his own hand: a wheel or a finger's move over the box
+ * (`over`: the input's target; another column's scroll is not this list's), or a key that scrolls,
+ * pressed outside a field. Pure.
  */
-export function untilHisScroll(end: () => void): { stop: () => void } {
+export function isHisScrollOf(box: Pick<Element, 'contains'> | null, e: { type: string; key?: string }, over: Element | null): boolean {
+  if (e.type === 'keydown') return SCROLL_KEYS.has(e.key ?? '') && !typedIn(over);
+  return !box || !over || box.contains(over);
+}
+
+/**
+ * Until he scrolls the list in `box()` by himself (isHisScrollOf). For a place still to be taken once
+ * a list is drawn (thread-cards-tree.tsx): a scroll of his own before that is where he reads, and
+ * nothing is written under it. Narrower than untilHisInput: a pointer's move or a press scrolls
+ * nothing. `end` runs once; `stop` ends the watch.
+ */
+export function untilHisScroll(box: () => Element | null, end: () => void): { stop: () => void } {
   if (typeof window === 'undefined') return { stop: () => {} };
   const stop = () => { for (const t of HIS_SCROLL_EVENTS) window.removeEventListener(t, on, true); };
   const on = (e: Event) => {
-    if (e.type === 'keydown' && !SCROLL_KEYS.has((e as KeyboardEvent).key)) return;
+    if (!isHisScrollOf(box(), e as KeyboardEvent, e.target instanceof Element ? e.target : null)) return;
     stop();
     end();
   };

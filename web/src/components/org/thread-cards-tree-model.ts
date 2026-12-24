@@ -141,6 +141,21 @@ export type PlacedView = Exclude<keyof ViewPlaces, 'node'>;
 /** How many lists' places are kept: the ones he left last. */
 export const PLACES_MAX = 64;
 
+/** The view a list is on its way to, and whether its saved place is still to be taken there. */
+export interface Entering { view: PlacedView; restore: boolean }
+
+/**
+ * What the draw of `shown` is on its way to. A view he pressed for was asked by that press (`asked`
+ * names it) and stays as asked. A view that changed by no press of his, since the draw before
+ * (`drawn`): its switch was read only after the list came (a tab's first load reads the switches from
+ * the server), or the choice came from another device. It takes its own saved place (`saved`: it has
+ * one), unless he scrolled the list himself since it came (`scrolled`). Pure.
+ */
+export function enteringNow(asked: Entering | null, drawn: PlacedView, shown: PlacedView, saved: boolean, scrolled: boolean): Entering | null {
+  if (drawn === shown || asked?.view === shown) return asked;
+  return saved && !scrolled ? { view: shown, restore: true } : null;
+}
+
 /** The box as it stands now: its scroll position, the list's top from the box's top, and the saved row's (null: not drawn). */
 export interface BoxNow { top: number; root: number; row: number | null }
 
