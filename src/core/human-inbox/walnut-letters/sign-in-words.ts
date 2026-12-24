@@ -185,18 +185,59 @@ function runsOutWords(lang: LetterLang, m: SignInMachine, clock: LetterClock): s
   }).join(lang === 'zh' ? '，' : ', ');
 }
 
+/** One line per machine: its name, what to do there, and when its sign-in runs out. `below`: where a step Walnut could not read is said. */
+function machineRows(lang: LetterLang, machines: readonly SignInMachine[], clock: LetterClock, below: string): string {
+  const many = machines.length > 1;
+  return machines.map((m, i) => {
+    const step = m.step;
+    const what = lang === 'zh'
+      ? step ? ('command' in step ? `在这台机器上运行 \`${step.command}\`` : step.words) : m.own ? '续期这台机器的 SSH 登录凭据' : `在这台机器上重新登录，做法见${below}`
+      : step ? ('command' in step ? `run \`${step.command}\` there` : step.words) : m.own ? 'renew its SSH login credentials' : `sign in again there, as ${below} says`;
+    return `${many ? `${i + 1}. ` : ''}**${m.name}**${lang === 'zh' ? '：' : ': '}${what}${lang === 'zh' ? `（${runsOutWords(lang, m, clock)}）` : ` (${runsOutWords(lang, m, clock)})`}`;
+  }).join('\n');
+}
+
+/** A card's title and its one post. */
+export interface CardWords { title: string; reply: string }
+
+/**
+ * The card on the main agent's Threads for the sign-ins owed now (sign-in-card.ts): what stops
+ * without it (first: a list shows a card's first line), one line per machine, and that it goes by
+ * itself. Its title is the letter's (signInTitle).
+ */
+export function signInCardWords(lang: LetterLang, machines: readonly SignInMachine[], clock: LetterClock): string {
+  const { out } = standing(machines, clock);
+  const all = out.length === machines.length;
+  const many = machines.length > 1;
+  return lang === 'zh' ? [
+    `${all ? '现在停着的' : out.length ? '过期的机器上已经停着、没过期的不续也会停的' : '不续会停的'}：要用这些登录的新会话、测试和自动任务，直到你续好。`,
+    machineRows(lang, machines, clock, '收件箱里的信'),
+    `Walnut 不能替你登录。${many ? '都续好' : '续好'}后，这张卡会自己消失，不用点。`,
+  ].join('\n\n') : [
+    `${all ? 'Stopped now' : out.length ? 'Stopped where it ran out, and next on the others' : 'What stops without it'}: new sessions, tests and scheduled work that use ${many ? 'these sign-ins' : 'this sign-in'}, until you sign in again.`,
+    machineRows(lang, machines, clock, 'the letter in your inbox'),
+    `Walnut cannot sign in for you. This card goes by itself once ${many ? 'every machine is' : 'you are'} signed in again.`,
+  ].join('\n\n');
+}
+
+/** What the card says once nothing is owed any more. */
+export const SIGN_IN_CARD_DONE: ByLang<CardWords> = {
+  en: { title: 'Nothing left to sign in to', reply: 'Every machine is signed in again, or its letter was closed.' },
+  zh: { title: '没有要登录的了', reply: '机器都已重新登录，或者那封信已经关掉。' },
+};
+
+/** What it says when its experiment is switched off while a sign-in is owed. */
+export const SIGN_IN_CARD_OFF: ByLang<CardWords> = {
+  en: { title: 'Sign-ins are asked in the inbox', reply: 'Sign-in cards are switched off; the letter in your inbox still asks.' },
+  zh: { title: '登录提醒只在收件箱里', reply: '登录卡片已关掉，收件箱里的信还在提醒。' },
+};
+
 /** The top of the letter's document: where it stands, one step per machine, and how the letter ends. */
 export function signInSteps(lang: LetterLang, machines: readonly SignInMachine[], clock: LetterClock): string {
   const { out, first } = standing(machines, clock);
   const many = machines.length > 1;
   const bed = first !== undefined && !out.length && beforeBed(first, clock);
-  const rows = machines.map((m, i) => {
-    const step = m.step;
-    const what = lang === 'zh'
-      ? step ? ('command' in step ? `在这台机器上运行 \`${step.command}\`` : step.words) : m.own ? '续期这台机器的 SSH 登录凭据' : '在这台机器上重新登录，做法见下面的消息'
-      : step ? ('command' in step ? `run \`${step.command}\` there` : step.words) : m.own ? 'renew its SSH login credentials' : 'sign in again there, as the message below says';
-    return `${many ? `${i + 1}. ` : ''}**${m.name}**${lang === 'zh' ? '：' : ': '}${what}${lang === 'zh' ? `（${runsOutWords(lang, m, clock)}）` : ` (${runsOutWords(lang, m, clock)})`}`;
-  }).join('\n');
+  const rows = machineRows(lang, machines, clock, lang === 'zh' ? '下面的消息' : 'the message below');
   if (lang === 'zh') {
     return [
       out.length ? `登录已过期，新的连接会登录不上。请${many ? '在每台机器上各登录一次' : '重新登录一次'}：`

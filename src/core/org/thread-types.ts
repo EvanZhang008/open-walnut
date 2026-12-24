@@ -370,6 +370,8 @@ export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, R
   askIdByWords?: string;
   /** The decision letter this thread holds (experiment letters_as_threads, letter-thread-model.ts). */
   letter?: ThreadLetter;
+  /** The sign-in letters this card shows (human-inbox/sign-in-card.ts): the ones that close with it. */
+  signInLetters?: string[];
   /** The Board choice this thread holds (experiment brief_off, choice-thread-model.ts). */
   choice?: ThreadChoice;
   /**

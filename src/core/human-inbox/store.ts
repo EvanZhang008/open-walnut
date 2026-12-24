@@ -773,8 +773,8 @@ export type SignInClose = (letter: LetterRecord) => { archive: true } | { settle
 /**
  * Take what `done` renewed out of an open letter's sign-in ask (credentialAskLeft), and close the
  * letter as `close` says when nothing is left: one write, so an ask that joins meanwhile is either in
- * what is left or finds the letter closed. `kept`: nothing would be left and `close` keeps it (nothing
- * written); `unchanged`: it asks none of it.
+ * what is left or finds the letter closed. `kept`: nothing would be left and `close` keeps it (only
+ * `signInDoneAt` is written); `unchanged`: it asks none of it.
  */
 export async function narrowSignIn(id: string, done: RenewedSignIn | undefined, close: SignInClose): Promise<'narrowed' | 'unchanged' | 'archived' | 'settled' | 'kept' | 'gone'> {
   const did = await withWriteLock(() => withStore((store) => {
@@ -783,7 +783,7 @@ export async function narrowSignIn(id: string, done: RenewedSignIn | undefined, 
     const left = credentialAskLeft(kept.credentialAsk, done);
     if (!left) {
       const how = close(kept);
-      if (!how) return 'kept' as const;
+      if (!how) { kept.signInDoneAt ??= Date.now(); return 'kept' as const; }
       // An answered letter keeps its answer as the record (settleLetter).
       if ('archive' in how || kept.answered) { setArchivedFlag(kept, true); return 'archived' as const; }
       settleOne(kept, settleReason(how.settle), how.by);
@@ -1007,6 +1007,7 @@ export async function sendLetterOnce(
         // another kind), and the full letter knows this op took part of it.
         const within = credentialAskWithin(credentialAsk!, fullLetter.credentialAsk!);
         if (within) fullLetter.credentialAsk = credentialAfterFold(within, fullLetter.credentialAsk!);
+        if (within) delete fullLetter.signInDoneAt;
         noteJoinedOp(fullLetter, opKey);
         fullLetter.thread.push({ from: 'agent', text: credentialFullNote(lang, beyond, record.subject), at: Date.now(), sender: record.sender });
       } else if (credentialLetter) {
@@ -1016,6 +1017,7 @@ export async function sendLetterOnce(
         // once under the lock and notifies, instead of silently swallowing them.
         if (credentialAsk && credentialLetter.credentialAsk && credentialFoldAddsTurn(credentialAsk, credentialLetter.credentialAsk)) {
           kept.credentialAsk = credentialAfterFold(credentialAsk, credentialLetter.credentialAsk);
+          delete kept.signInDoneAt;
           addTurn(kept);
         }
         noteJoinedOp(kept, opKey);
@@ -1115,10 +1117,12 @@ const openShared = new WeakMap<object, readonly LetterRecord[]>();
  * 2026-12-07, the Mac: the status sync's letter read, its sign-in scan and the same-ask check
  * listed the whole inbox about 440 times in 31 minutes (letterListsBy), each one making all 806
  * letters afresh while the file changed a few times.
+ *
+ * `readErrors: 'throw'`: for a caller to whom "no letters" and "not readable" differ (sign-in-card.ts).
  */
-export async function openLettersShared(): Promise<readonly LetterRecord[]> {
+export async function openLettersShared(opts: { readErrors?: 'throw' } = {}): Promise<readonly LetterRecord[]> {
   try {
-    const raw = await readIndexRaw(INDEX_FILE);
+    const raw = await readIndexRaw(INDEX_FILE, opts);
     const key = raw && typeof raw === 'object' ? raw : null;
     const hit = key ? openShared.get(key) : undefined;
     if (hit) return hit;
@@ -1127,6 +1131,7 @@ export async function openLettersShared(): Promise<readonly LetterRecord[]> {
     if (key) openShared.set(key, open);
     return open;
   } catch (err) {
+    if (opts.readErrors === 'throw') throw err;
     log.notif.warn('human-inbox: failed to read index', { error: errMsg(err) });
     return [];
   }

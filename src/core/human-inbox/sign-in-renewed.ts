@@ -38,7 +38,11 @@ function ownSignIn(l: LetterRecord): boolean {
 
 async function takeOut(id: string, done: RenewedSignIn, close: SignInClose): Promise<RenewedOutcome> {
   const did = await narrowSignIn(id, done, close);
-  if (did === 'narrowed' || did === 'kept') return did;
+  if (did === 'narrowed' || did === 'kept') {
+    // No event says so: the letter stays, only its part of the sign-in card goes.
+    void import('./sign-in-card.js').then((m) => m.syncSignInCard()).catch(() => {});
+    return did;
+  }
   if (did !== 'archived' && did !== 'settled') return 'unchanged';
   // A sign-in failure the letter was told in is on its own again (host-auth-alert.ts unjoin). Not
   // awaited: the certificate alert clears letters from inside its own queue.

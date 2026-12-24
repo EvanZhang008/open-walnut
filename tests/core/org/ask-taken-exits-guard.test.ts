@@ -101,6 +101,8 @@ const PREDICATE_READS: Record<string, string> = {
  */
 const WRITERS: Record<string, string[]> = {
   'src/core/human-inbox/letter-to-thread.ts': ['state:answered'],
+  // The sign-in card once nothing is owed: Walnut's own card, no question of a task's.
+  'src/core/human-inbox/sign-in-card.ts': ['state:answered', 'closed.by:agent'],
   'src/core/org/act-reply-read.ts': ['state:answered'],
   'src/core/org/ask-threads.ts': ['closed.by:agent'],
   'src/core/org/held-thread-model.ts': ['state:answered', 'closed.reacted', 'closed.by:human'],

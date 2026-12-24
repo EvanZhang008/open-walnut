@@ -457,8 +457,9 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     // task already asks him, never leaves one unbuzzed.
     void import('./node-view.js').then((m) => m.nodeThreadsView(taskId, { carry: false, reader: 'push' }).then((v): ReadonlyArray<OrgThread & { askedIn?: unknown }> => v.threads, () => []))
       .then(async (read) => {
-        // A thread holding a decision letter buzzes nothing either: the letter's own push did (letter-thread-model.ts).
-        const own = threads.filter((t) => !read.find((r) => r.id === t.id)?.askedIn && !liveLetter(t));
+        // A thread holding a decision letter, or the sign-in card, buzzes nothing either: the letter's own push did (letter-thread-model.ts, sign-in-card.ts).
+        const { isSignInCard } = await import('../human-inbox/sign-in-card.js');
+        const own = threads.filter((t) => !read.find((r) => r.id === t.id)?.askedIn && !liveLetter(t) && !isSignInCard(t));
         if (own.length) await (await import('../push/thread-push.js')).onThreadsEnteredNeeds(taskId, own);
       })
       .catch(() => {});

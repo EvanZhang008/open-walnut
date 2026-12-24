@@ -241,6 +241,7 @@ function normalizeRecord(raw: unknown): LetterRecord | null {
     ...awayThreadOf(r.awayThread),
     ...(normalizeCredentialAsk(r.credentialAsk) ? { credentialAsk: normalizeCredentialAsk(r.credentialAsk)! } : {}),
     ...(r.credentialNamed === true ? { credentialNamed: true as const } : {}),
+    ...(typeof r.signInDoneAt === 'number' && Number.isFinite(r.signInDoneAt) ? { signInDoneAt: r.signInDoneAt } : {}),
     // A rewrite must keep it: a decision letter's card read (org/card-owed.ts); dropped, it is read once more.
     ...(normalizeAskRead(r.askRead) ? { askRead: normalizeAskRead(r.askRead)! } : {}),
   });

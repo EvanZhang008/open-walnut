@@ -251,6 +251,11 @@ export interface LetterRecord {
   /** Its writer named the sign-in in `credential_ask` (absent on a letter of before 2026-12-23, whose ask may be a guess from its words). */
   credentialNamed?: true;
   /**
+   * Every sign-in it asks for was seen renewed, and it stays open for what else it says (narrowSignIn
+   * `kept`): it owes no sign-in now (sign-in-card.ts). A new sign-in that joins clears it.
+   */
+  signInDoneAt?: number;
+  /**
    * A decision letter's card read (org/ask-read-mark.ts): set by its door (user-kind-letter.ts) or a
    * later read (org/card-owed.ts), never by a sender. None: owed a read.
    */

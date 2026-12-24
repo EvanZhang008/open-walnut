@@ -15,10 +15,33 @@ import { isOwnMachineHost } from '../own-machine.js';
 import { ownRowsOf } from '../hosts/this-machine-row.js';
 import { mirrorLetterTitle } from '../notifications/letter-bridge.js';
 import { log } from '../../logging/index.js';
+import type { Config } from '../types.js';
 
 function ownSignIn(letter: LetterRecord): boolean {
   const kind = kindOfLetter(letter);
   return !!kind && 'signIn' in kind.matter && !!letter.credentialAsk && letter.bodyFormat === 'markdown';
+}
+
+/**
+ * The step for a machine: this one's own from Settings (config `ssh_login_hint`), another's as `said`
+ * (the senders' words, the newest first) names it. `asked`: every machine the ask names.
+ */
+export function stepReader(config: Config, said: readonly string[], asked: readonly string[]): (host: string) => SignInStep | undefined {
+  const hosts = config.hosts ?? {};
+  const nameOf = (host: string) => hosts[host]?.label || host;
+  const words = loginCommandWords(config.ssh_login_hint);
+  // A leader switch leaves this machine its own row in config.hosts: that name is this machine too.
+  const ownRows = ownRowsOf(config);
+  const isOwn = (h: string) => isOwnMachineHost(h) || ownRows.includes(h);
+  const own = ['Mac', 'MacBook', 'this computer', 'this machine', ...ownRows.flatMap((h) => [h, nameOf(h)])];
+  const known = [...new Set([...Object.keys(hosts), ...asked])].filter((h) => !isOwn(h));
+  return (host) => {
+    if (isOwn(host)) return hintStep(config.ssh_login_hint);
+    const names = [host, nameOf(host)];
+    const others = [...own, ...known.filter((h) => h !== host).flatMap((h) => [h, nameOf(h)])].filter((n) => !names.includes(n));
+    for (const text of said) { const step = stepIn(text, names, others, words); if (step) return step; }
+    return undefined;
+  };
 }
 
 /** The letter's title now, or null when it is not one of Walnut's own open sign-in letters. */
@@ -38,19 +61,7 @@ export async function refreshSignInLetter(id: string, clock: LetterClock = { now
     // A sender's own step for its machine is in the message it joined with, the newest first.
     const said = await Promise.all(letter.thread.filter((t) => t.from === 'agent').reverse()
       .map(async (t) => (t.bodyFile ? await read(t.bodyFile).catch(() => '') : '') || t.text));
-    const words = loginCommandWords(config.ssh_login_hint);
-    // A leader switch leaves this machine its own row in config.hosts: that name is this machine too.
-    const ownRows = ownRowsOf(config);
-    const isOwn = (h: string) => isOwnMachineHost(h) || ownRows.includes(h);
-    const own = ['Mac', 'MacBook', 'this computer', 'this machine', ...ownRows.flatMap((h) => [h, nameOf(h)])];
-    const known = [...new Set([...Object.keys(hosts), ...credentialScopes(ask).map((s) => s.host)])].filter((h) => !isOwn(h));
-    const stepOf = (host: string): SignInStep | undefined => {
-      if (isOwn(host)) return hintStep(config.ssh_login_hint);
-      const names = [host, nameOf(host)];
-      const others = [...own, ...known.filter((h) => h !== host).flatMap((h) => [h, nameOf(h)])].filter((n) => !names.includes(n));
-      for (const text of said) { const step = stepIn(text, names, others, words); if (step) return step; }
-      return undefined;
-    };
+    const stepOf = stepReader(config, said, credentialScopes(ask).map((x) => x.host));
     title = signInSubject(lang, ask, nameOf, clock);
     return { subject: title, body: withSteps(body, signInSteps(lang, signInMachines(lang, ask, nameOf, stepOf), clock)) };
   });
@@ -72,4 +83,6 @@ export async function refreshSignInLetters(clock?: LetterClock): Promise<void> {
       log.notif.warn('human-inbox: a sign-in letter was not written again for what holds now', { letterId: l.id, error: err instanceof Error ? err.message : String(err) });
     });
   }
+  // The card on the main agent's Threads says the same (its time words, a machine that left).
+  await (await import('./sign-in-card.js')).syncSignInCard(clock);
 }

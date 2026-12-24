@@ -32,6 +32,7 @@ import { heldAside } from '../org/held-thread-model.js';
 import { forgetHeld, heldHolders, heldSeen, noteHeld, noteHolder, startHeldThreads, writeHeldThread } from '../org/held-threads.js';
 import { awaitsUserDecision, userAnsweredInThread } from './open-decision.js';
 import { LETTER_TYPE_ROUTES, filesUpdatesAsThreads } from './letter-to-thread.js';
+import { isSeenSignInCard, syncSignInCard } from './sign-in-card.js';
 import type { LetterRecord, LetterType } from './types.js';
 
 const flag = experimentCache('letters_as_threads');
@@ -258,15 +259,25 @@ export async function heldLetterIds(letters: readonly Pick<LetterRecord, 'id' | 
 
 const LETTER_EVENTS = ['human-inbox:letter', 'human-inbox:answered', 'human-inbox:state'];
 
+const THREADS_CHANGED = 'org-threads:changed';
+
 /** Follow the letters and the experiment switch (server boot, leader only; held-threads.ts startHeldThreads). */
 export function startLetterThreads(opts: { firstMs?: number } = {}): { stop: () => void } {
   return startHeldThreads({
-    name: 'letter-threads', flag, events: LETTER_EVENTS, syncAll: syncAllLetterThreads,
+    name: 'letter-threads', flag, events: [...LETTER_EVENTS, THREADS_CHANGED],
+    // The sign-ins he owes have one card of their own (sign-in-card.ts), kept by the same events.
+    syncAll: async () => { await syncAllLetterThreads(); await syncSignInCard(); },
     ...(opts.firstMs !== undefined ? { firstMs: opts.firstMs } : {}),
     onEvent: (event, on) => {
       if (!on) return;
+      // He closed the sign-in card, or it moved: its letters follow now, not at the next letter.
+      if (event.name === THREADS_CHANGED) {
+        if (isSeenSignInCard((event.data as { threadId?: string } | undefined)?.threadId)) void syncSignInCard();
+        return;
+      }
       const letterId = (event.data as { letterId?: unknown } | undefined)?.letterId;
       if (typeof letterId !== 'string') return;
+      void syncSignInCard();
       void import('./store.js').then(({ getLetter }) => getLetter(letterId, { deferBodies: true }))
         .then((l) => (l ? syncLetterThread(l) : null))
         .catch(() => {});

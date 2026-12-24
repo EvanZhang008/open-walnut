@@ -412,7 +412,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'letters_as_threads',
     name: 'Decision letters wait on the thread',
-    description: 'A decision letter from a task that keeps Threads also waits on you as a thread of that task, with the letter\'s buttons on its card. Answer it on the card or in the inbox: either one answers both. The Action needed strip and the counts show it once, as the thread. Letters already waiting get their thread when you turn this on.',
+    description: 'A decision letter from a task that keeps Threads also waits on you as a thread of that task, with the letter\'s buttons on its card. Answer it on the card or in the inbox: either one answers both. The Action needed strip and the counts show it once, as the thread. Letters already waiting get their thread when you turn this on. A sign-in you owe (an SSH certificate about to run out) shows as one card on the CEO\'s Threads, which goes by itself once you are signed in again.',
     summary: 'A decision letter also waits on you as a thread of its task. Answer it in either place and both are answered.',
     default: false,
     inThreadsSet: true,
