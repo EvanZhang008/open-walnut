@@ -13,6 +13,8 @@
  *     from its card's menu and put back.
  *  5. The link of a follow-up brings its first question out of Load earlier into view; by conversation it goes to the card.
  *  6. The switch off: one box per message, as before.
+ *  7. His question stops saying WIP when he acted on the newest words under it, or on a full answer elsewhere on the
+ *     thread that covers it; one covered by an answer he has not read stays in view till he reads that answer.
  *
  * Stills of each step: test-results/request-response/<step>-<width>.png.
  */
@@ -107,6 +109,27 @@ const lamps = (w: Width) => ({
   ],
 })
 
+/** Messages of his with no answer of their own: 1 he heard ("on it", acknowledged), 2 the answer to 3 covers, 4 the one to 5, not read yet; 6 nobody answered. */
+const HEARD = 5
+const barrel = (w: Width) => {
+  const m = (n: number) => msg(w, HEARD, n)
+  const onIt = (x: ReturnType<typeof asked>, minAgo: number, acted?: number) => ({
+    ...x, answer: { text: 'On it.', at: at(minAgo), interim: true, part: true },
+    replies: [{ name: 'A1', id: x.id.replace('tm-', 'rp-'), at: at(minAgo), filedAt: at(minAgo), kind: 'working', text: 'On it.', from: 'answer', placed: true, ...(acted ? { acted: { how: 'ack', at: at(acted) } } : {}) }],
+  })
+  return {
+    id: threadId(w, HEARD), title: `The rain barrel ${STAMP}`, titled: true, state: 'pending', createdAt: at(300), updatedAt: at(8), latest: 'The barrel is up, the lid is on order',
+    messages: [
+      onIt(asked(m(1), 1, 200, 'set the barrel on bricks', null, { asks: 'Set the barrel on bricks' }), 199, 190),
+      asked(m(2), 2, 180, 'and turn the tap to the path', null, { asks: 'Turn the tap to the path' }),
+      asked(m(3), 3, 170, 'is all of that done', 'The barrel stands on bricks and its tap faces the path.', { asks: 'Is all of that done?' }, { read: true }),
+      onIt(asked(m(4), 4, 60, 'it needs a lid', null, { asks: 'It needs a lid' }), 59),
+      asked(m(5), 5, 50, 'what about the leaves in it', 'A lid with a net keeps them out; it comes on Friday.', { asks: 'What about the leaves?' }),
+      asked(m(6), 6, 8, 'can it feed the drip hose', null, { asks: 'Can it feed the drip hose?' }),
+    ],
+  }
+}
+
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
 
@@ -118,7 +141,7 @@ test.beforeAll(async ({ request }) => {
   made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Greenhouse ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
   lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead.task)
-  writeLeadThreads(walnutHome, lead.task, [...WIDTHS.flatMap((w) => [heater(w), seedlings(w), lamps(w)]), watering()])
+  writeLeadThreads(walnutHome, lead.task, [...WIDTHS.flatMap((w) => [heater(w), seedlings(w), lamps(w), barrel(w)]), watering()])
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead.task })
   await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
   await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
@@ -313,3 +336,27 @@ test('the switch off: one box per message, no Request', async ({ page }) => {
   await expect(card.locator('[data-request]')).toHaveCount(0)
   await expect(card).not.toContainText('Request 1')
 })
+
+for (const w of WIDTHS) {
+  test(`a question he has handled no longer says WIP, one nobody answered does (${w})`, async ({ page }) => {
+    const word = (card: Locator, n: number) => cardN(card, n).locator('.org-conversation-status')
+    const card = await openCard(page, w, threadId(w, HEARD))
+    // 1, 2 and 3 are done with: behind Load earlier. 4 waits with the answer he has not read.
+    expect(await card.locator('[data-request]').evaluateAll((els) => els.map((el) => el.getAttribute('data-n')))).toEqual(['4', '5', '6'])
+    await expect(word(card, 4)).toHaveText('WIP')
+    await expect(word(card, 6)).toHaveText('WIP')
+    await expect(cardN(card, 5).getByTestId('org-thread-entry-ack')).toBeVisible()
+    await still(page, card, '8-handled', w)
+    await card.getByTestId('org-thread-history').click()
+    for (const n of [1, 2, 3]) await expect(word(card, n), `Request ${n}`).toHaveText('Acknowledged')
+    await still(page, card, '8-handled-earlier', w)
+
+    await cardN(card, 5).getByTestId('org-thread-entry-ack').click()
+    await expect(cardN(card, 5)).toHaveAttribute('data-ack-stay-box', '')
+    const anew = await openCard(page, w, threadId(w, HEARD))
+    await expect(anew.locator('[data-request]')).toHaveCount(1)
+    await expect(cardN(anew, 6)).toBeVisible()
+    await anew.getByTestId('org-thread-history').click()
+    await expect(word(anew, 4)).toHaveText('Acknowledged')
+  })
+}

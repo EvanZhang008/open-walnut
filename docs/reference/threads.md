@@ -388,7 +388,11 @@ yet. "Every experiment on" turns it on.
   thread_get and thread_list; the web card's head word reads it first (`conversation-status.ts`
   threadStatusOf; with `threads_keys_below` it says read exactly when a message of the card has a key
   to read it with, cardHeadStatus), each box reads its message's (`boxStatusOf`: WIP for his ask with no answer yet, Wait with its end time), and the list reads again at the soonest
-  reply snooze end too (`thread-drawn-now.ts` nextSnoozeEnd). His Acknowledge reads a question in words
+  reply snooze end too (`thread-drawn-now.ts` nextSnoozeEnd). A message of his stops saying WIP without an
+  answer of its own (`coveredIn`, in `boxes`, which the web asks too) when he acted on the newest words under it, or when an
+  answer elsewhere covers it: a reply naming its number (`for`), or, once the node handed the thread back, the
+  first full answer after it to a message he sent no earlier. One covered by an answer says what that answer says,
+  so an unread answer never makes it Acknowledged. His Acknowledge reads a question in words
   (an ask with no choices) like any reply for him; one with choices only his choice reads
   (`thread-requests-ack.ts`). His Snooze of the node's messages rides the thread PATCH:
   `snooze_replies: [{ id: 'rp-...', for: '10m' }]` (`for: null` takes it off), read as the items door

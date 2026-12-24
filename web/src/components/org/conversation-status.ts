@@ -302,6 +302,13 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   }
   if (b.readKey ?? (b.ack || b.unread)) return { status: 'read' };
   if (!b.key) return null;
+  // Whether he is through with his message is the server's one word (thread-status5.ts coveredIn): he acted on what was said
+  // under it, or on the answer elsewhere that covers it. One covered by an answer he has not read is not over, and one whose
+  // decision stands is asked by that decision's box. One he just sent has no word yet; on a finished thread the word is the
+  // thread's, so one nobody has said anything to still waits there.
+  const unsaid = t.status5.thread === 'done' && b.kind === 'waiting' && b.waits !== false;
+  const over = his && !b.live && !unsaid && !!b.messages?.length && !from.some((x) => x.stands) && b.messages.every((m) => t.status5.boxes?.[m.id] === 'acknowledged');
+  if (over) return { status: 'acknowledged' };
   // One that says "No answer yet" is WIP too: what he just sent is never Acknowledged (2026-12-23, the user).
   return { status: b.live || (his && (works || (b.kind === 'waiting' && b.waits !== false && !t.closed))) ? 'wip' : 'acknowledged' };
 }

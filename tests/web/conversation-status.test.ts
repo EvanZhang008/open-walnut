@@ -194,6 +194,20 @@ describe('a box reads its message\'s served status', () => {
     expect(boxStatusOf(c, { ...his, waits: false })).toEqual({ status: 'acknowledged' });
   });
 
+  // 2026-12-24: 57 messages he had handled still said WIP on two lists of his.
+  it('his ask says WIP only while the server says he waits there: he heard the "on it", or read the answer elsewhere that covers it', () => {
+    const his = (id: string, waits?: false) => ({ key: id, kind: 'holding', messages: [{ id }], ...(waits === false ? { waits } : {}) });
+    const heard = one([reply('A1', 50, 'working', 'On it.', read)], { state: 'working' });
+    expect(boxStatusOf(heard, his('tm-1'))).toEqual({ status: 'acknowledged' });
+    const two = (acted: Partial<ThreadReply>) => {
+      const t = thread('th-net', [msg('tm-1', 60, 'Net the berries?', { req: 4, round: 'A', replies: [reply('A1', 59, 'working', 'On it.')] }), msg('tm-2', 55, 'And the figs?', { req: 5, round: 'B', replies: [reply('B1', 50, 'answer', 'Both are netted.', acted)] })], { state: 'pending', tno: 5 });
+      return conversationsOf({ ...t, status5: status5Of(t as never, NOW) } as OrgThread)!;
+    };
+    expect(boxStatusOf(two(read), his('tm-1'))).toEqual({ status: 'acknowledged' });
+    expect(boxStatusOf(two({}), his('tm-1')), 'the answer is not read: neither greyed nor folded').toEqual({ status: 'wip' });
+    expect(boxStatusOf(one([], { state: 'answered' }), { ...his('tm-1'), kind: 'waiting' }), 'a finished thread, and nobody said a word to it').toEqual({ status: 'wip' });
+  });
+
   it('only what he is done with is one line: his question with no answer yet stays open, as do an answer to read and a decision', () => {
     const quiet = (t: Parameters<typeof boxStatusOf>[0], b: object = {}) => quietBox(t, { decision: null, open: [] } as never, { ...box, ...b } as never);
     expect(quiet(one([], { state: 'working' }))).toBe(false);
