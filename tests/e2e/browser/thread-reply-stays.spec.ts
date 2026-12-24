@@ -119,12 +119,15 @@ test.setTimeout(240_000)
 
 const at = (minAgo: number) => new Date(Date.now() - minAgo * 60_000).toISOString()
 
-/** A thread of the task below waiting on his decision, his follow-up before it answered at length and unread. */
-function decisionCard(k: string) {
+/** The first option's name on the phone's card: longer than its decision's last row is wide there. */
+const LONG_OPTION = 'Pine bark, the coarse grade from the yard by the river'
+
+/** A thread of the task below waiting on his decision, his follow-up before it answered at length and unread. `first`: its first option under another name. */
+function decisionCard(k: string, first?: string) {
   const asked = at(10)
   return {
     id: tid(k), title: `Mulch for the roses ${k} ${STAMP}`, titled: true, state: 'needs', createdAt: at(120), updatedAt: asked,
-    ask: 'Which mulch goes on the rose bed?', reply: SUMMARY, replyAt: asked, replyIs: 'reply', needsAt: asked, options: OPTIONS,
+    ask: 'Which mulch goes on the rose bed?', reply: SUMMARY, replyAt: asked, replyIs: 'reply', needsAt: asked, options: first ? [{ ...OPTIONS[0]!, label: first }, ...OPTIONS.slice(1)] : OPTIONS,
     messages: [{ id: mid(k, 1), at: at(30), text: 'Do the roses need feeding before the mulch goes on?', via: 'follow-up', answer: { text: ANSWER1, at: at(26), part: true } }],
   }
 }
@@ -159,7 +162,7 @@ test.beforeAll(async ({ request }) => {
   ids.below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: BELOW, project: PROJECT, source: 'local', parent_task_id: ids.lead })).task.id
   made.push(ids.below)
   await send(request, 'patch', `/api/tasks/${ids.below}`, { threads_on: true })
-  const below = [...[REPLY_LIGHT, REPLY_DARK, REPLY_LINE, CHOICE, REPLY_GROUPED, REPLY_BELOW, CHOICE_BELOW].map(decisionCard), resultCard(TWO_BOXES, 2), resultCard(ONE_BOX, 1)]
+  const below = [...[REPLY_LIGHT, REPLY_DARK, REPLY_LINE, CHOICE, REPLY_GROUPED, REPLY_BELOW, CHOICE_BELOW].map((k) => decisionCard(k)), resultCard(TWO_BOXES, 2), resultCard(ONE_BOX, 1)]
   fs.writeFileSync(`${walnutHome}/org/threads/${ids.below}.json`, JSON.stringify({ version: 1, taskId: ids.below, threads: below }))
   await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${ids.below}/threads`)).json()) as { threads?: unknown[] }).threads?.length ?? 0, { timeout: 30_000 }).toBe(below.length)
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: ids.lead })
@@ -402,7 +405,7 @@ for (const { how, k, width } of [{ how: 'typed', k: REPLY_BELOW, width: 1280 }, 
   if (k === CHOICE_PHONE) {
     const file = `${walnutHomeOfRun}/org/threads/${ids.below}.json`
     const doc = JSON.parse(fs.readFileSync(file, 'utf8')) as { threads: unknown[] }
-    fs.writeFileSync(file, JSON.stringify({ ...doc, threads: [...doc.threads, decisionCard(k)] }))
+    fs.writeFileSync(file, JSON.stringify({ ...doc, threads: [...doc.threads, decisionCard(k, LONG_OPTION)] }))
     await expect.poll(() => leadLists(request, id), { timeout: 30_000 }).toBe(true)
   }
   // A phone's Org page opens behind its Menu key: opened wide there, then narrowed.
@@ -479,10 +482,10 @@ for (const { how, k, width } of [{ how: 'typed', k: REPLY_BELOW, width: 1280 }, 
       const time = el.querySelector<HTMLElement>(':scope > .org-thread-entry-by')
       const w = words?.getBoundingClientRect(), t = time?.getBoundingClientRect(), row = el.getBoundingClientRect()
       const timeSeen = !!time && getComputedStyle(time).visibility === 'visible' && !!t && t.width > 0
-      return { text: (words?.innerText ?? '').trim(), width: Math.round(w?.width ?? 0), inRow: !!w && w.left >= row.left - 0.5 && w.right <= row.right + 0.5, overTime: timeSeen && !!w && !!t && w.left < t.right && t.left < w.right }
+      return { text: (words?.innerText ?? '').trim(), width: Math.round(w?.width ?? 0), cut: !!words && words.scrollWidth > words.clientWidth + 1, timeSeen, inRow: !!w && w.left >= row.left - 0.5 && w.right <= row.right + 0.5, overTime: timeSeen && !!w && !!t && w.left < t.right && t.left < w.right }
     })
     console.log(`[keys-below ${how} ${width}] what he chose, in the decision's last row: ${JSON.stringify(said)}`)
-    expect(said.text, 'the row says what he chose').toBe(choseWord(OPTIONS[0]!.label))
+    expect(said.text, 'the row says what he chose').toBe(choseWord(k === CHOICE_PHONE ? LONG_OPTION : OPTIONS[0]!.label))
     expect(said.width, 'its words are drawn, not a check mark alone').toBeGreaterThan(30)
     expect(said.inRow, 'its words stay inside the row').toBe(true)
     expect(said.overTime, 'its words never stand over the time').toBe(false)
