@@ -42,6 +42,9 @@ import { isTypingPlace } from './focus-unless-typing';
 /** Keys within this long after typing in a box still belong to it. */
 export const KEEP_MS = 2_000;
 
+/** A box words are typed in: a composer's textarea, or the one-line field of a small reply. */
+type TextBox = HTMLTextAreaElement | HTMLInputElement;
+
 interface Typed { box: HTMLTextAreaElement; key: string; at: number; start: number; end: number }
 
 let typed: Typed | null = null;
@@ -85,8 +88,12 @@ function caretOnNothing(doc: Document): boolean {
 const FRAME = '.wn-input';
 /** What sends the words of the box beside it: the frame's own Send, and any other key marked so (a Send under its box, a row of the send menu). tests/web/box-press-keeps-caret.test.ts finds a Send with neither. */
 const SEND = '.wn-input-send, [data-sends-words]';
-/** The Stop that stands in Send's place while a turn runs: no send, so a press on it brings no caret. */
-const STOP = '.chat-stop-btn-icon';
+/**
+ * A key among the Sends that sends nothing itself: the Stop that stands in Send's place while a turn runs, the
+ * row of the send menu that stops the turn, and the key that opens that menu. A press on one leaves the caret
+ * where it is like a Send's, but brings none: the next Enter would send the words.
+ */
+const NO_SEND = '.chat-stop-btn-icon, [data-stops-turn], [aria-haspopup]';
 /** A box whose Send keeps the caret under a finger too (a thread card's reply: ReplyComposer.tsx); elsewhere a finger's press puts the phone's keyboard away. */
 export const FINGER_KEEPS = { 'data-finger-keeps-caret': '' } as const;
 const FINGER_KEEPS_AT = '[data-finger-keeps-caret]';
@@ -95,12 +102,18 @@ const CONTROL = 'button, a, input, textarea, select, label, summary, [role], [ta
 /** Words drawn in the frame (why a file did not go, the quote he answers): a press there selects them. */
 const hasWords = (el: Element) => [...el.childNodes].some((n) => n.nodeType === 3 && !!n.textContent?.trim());
 
+/** The text boxes `key` stands beside: those of the nearest part of the page around the key that holds one. */
+function boxesBeside(key: Element): { part: Element; boxes: HTMLElement[] } | null {
+  for (let at = key.parentElement; at; at = at.parentElement) {
+    const boxes = [...at.querySelectorAll<HTMLElement>('textarea, input, [contenteditable="true"]')].filter(isTypingPlace);
+    if (boxes.length) return { part: at, boxes };
+  }
+  return null;
+}
+
 /** Whether `key` sends the box at `active`: the nearest part of the page around the key that holds a text box holds this one. */
 function sendsFrom(key: Element, active: Element): boolean {
-  for (let at = key.parentElement; at; at = at.parentElement) {
-    if ([...at.querySelectorAll('textarea, input, [contenteditable="true"]')].some(isTypingPlace)) return at.contains(active);
-  }
-  return false;
+  return !!boxesBeside(key)?.part.contains(active);
 }
 
 /** A mouse press on `target` leaves the caret in the box he types in: that box's own Send, or the empty part of its frame. */
@@ -114,14 +127,23 @@ export function keepsCaret(target: Element | null, active: Element | null): bool
   return !hasWords(target!);
 }
 
-/** The box of the Send at `target`, which his own click on it sends from; null for any other key. */
-function boxOfSend(target: Element | null): HTMLTextAreaElement | null {
+/**
+ * The box of the Send at `target`, which his own click on it sends from; null for any other key (NO_SEND too).
+ * In a frame its words; a Send outside one (under its box, beside a one-line field) sends the one box it stands
+ * beside (sendsFrom's reading), and names none where there are several.
+ */
+function boxOfSend(target: Element | null): TextBox | null {
   const key = target?.closest?.(SEND);
-  return key && !key.matches(STOP) ? key.closest(FRAME)?.querySelector('textarea') ?? null : null;
+  if (!key || key.matches(NO_SEND)) return null;
+  const framed = key.closest(FRAME)?.querySelector('textarea');
+  if (framed) return framed;
+  const beside = boxesBeside(key)?.boxes ?? [];
+  const only = beside.length === 1 ? beside[0] : null;
+  return only && /^(textarea|input)$/i.test(String(only.tagName)) ? only as TextBox : null;
 }
 
 /** A box still on the page that can take text: enabled, writable, drawn, not inert. */
-export function canTakeCaret(box: HTMLTextAreaElement): boolean {
+export function canTakeCaret(box: TextBox): boolean {
   if (!box.isConnected || box.disabled || box.readOnly) return false;
   if (box.closest('[inert]')) return false;
   return box.getClientRects().length > 0;
@@ -170,15 +192,17 @@ export function initComposerCaretKeep(opts: { now?: () => number; doc?: Document
   installed = true;
   const now = opts.now ?? (() => performance.now());
   onRestore = opts.restored ?? null;
-  const onInput = (e: Event) => note(e.target, now());
+  const onInput = (e: Event) => { if (e.type === 'input' && typeof (e as InputEvent).isComposing === 'boolean') composing = (e as InputEvent).isComposing; note(e.target, now()); };
   // The person moves the caret themself: a press anywhere outside the box (a button, another
   // box, the page), Tab or Escape. A remount after it gives nothing back either. 2026-11-12: the
   // extension's Save as task re-keyed its composer after the click on Save, and the new box took
   // the caret, so it never docked.
   // A finger's press is left as it is: on a phone it puts the keyboard away.
   let mouse = true;
-  // Letters an input method still composes are taken by the box as it loses the caret: that press keeps the
-  // browser's own way, and his click then puts the caret back (intoOwnBox).
+  // Letters an input method still composes are taken by the box as it loses the caret: a press on a Send keeps
+  // the browser's own way, and his click then puts the caret back (intoOwnBox). Only where the click has a box
+  // to put it back in: any other kept press holds the caret as ever. An engine that ends a composition with no
+  // compositionend says so on the next input (isComposing).
   let composing = false;
   const onComposition = (e: Event) => { composing = e.type === 'compositionstart'; };
   const onPress = (e: Event) => {
@@ -187,8 +211,9 @@ export function initComposerCaretKeep(opts: { now?: () => number; doc?: Document
     parked = null;
     const t = typed;
     // The caret stays in his words, so the box stays his too: one drawn anew by the send takes it back, as after Enter.
-    if ((mouse || (!!boxOfSend(at) && !!at!.closest(FINGER_KEEPS_AT))) && keepsCaret(at, doc.activeElement)) {
-      if (e.type === 'mousedown' && (e as MouseEvent).button === 0 && !composing) e.preventDefault();
+    const sends = boxOfSend(at);
+    if ((mouse || (!!sends && !!at!.closest(FINGER_KEEPS_AT))) && keepsCaret(at, doc.activeElement)) {
+      if (e.type === 'mousedown' && (e as MouseEvent).button === 0 && !(composing && sends)) e.preventDefault();
       return;
     }
     if (t && !t.box.contains(e.target as Node | null)) typed = null;

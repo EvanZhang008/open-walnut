@@ -2821,6 +2821,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
                     <button
                       className="chat-send-menu-item danger"
                       data-sends-words=""
+                      data-stops-turn=""
                       onClick={handleStop}
                       type="button"
                       role="menuitem"

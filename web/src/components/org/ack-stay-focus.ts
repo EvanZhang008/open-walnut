@@ -281,7 +281,8 @@ export function focusThroughUndo(threadId: string, o?: FocusOnward): () => void 
   const cardNow = () => (was.isConnected ? was : Array.from(root.querySelectorAll<HTMLElement>(row)).find((c) => c.hasAttribute('data-copy') === copy && !c.closest('[inert]')));
   const part = partKey(pressed.closest<HTMLElement>(ENTRY_ROWS) ?? undefined);
   let moved = false;
-  const his = (e: Event) => { if (e.type === 'pointerdown' || (e as KeyboardEvent).key === 'Tab' || (e as KeyboardEvent).key === 'Escape') moved = true; };
+  // A second press on the key itself (a double click) moves nothing of his.
+  const his = (e: Event) => { if (e.type === 'pointerdown' ? !from.contains(e.target as Node | null) : (e as KeyboardEvent).key === 'Tab' || (e as KeyboardEvent).key === 'Escape') moved = true; };
   const stop = () => { watch.disconnect(); document.removeEventListener('pointerdown', his, true); document.removeEventListener('keydown', his, true); };
   const place = (): boolean => {
     const a = document.activeElement;

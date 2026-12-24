@@ -520,9 +520,11 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     const s = latest.current.stays.get(threadId);
     const key = s?.gone && goneKey(s.gone, Date.now());
     if (!s || !key || !('back' in key)) return;
+    // Its key goes with the grey like an Undo's: the focus stays on this card through it (ack-stay-focus.ts).
+    const settled = focusThroughUndo(threadId, onward);
     const end = beginOut(out.current, threadId);
-    void given.update(threadId, key.back, undefined, rowOwner(threadId)).then((ok) => { if (ok && rowOf(lastRead.current.rows ?? [], s.row)) setHeld((h) => ({ key: h.key, m: dropStay(h.m, threadId) })); }).finally(end);
-  }, [given.update]);
+    void given.update(threadId, key.back, undefined, rowOwner(threadId)).then((ok) => { if (ok && rowOf(lastRead.current.rows ?? [], s.row)) setHeld((h) => ({ key: h.key, m: dropStay(h.m, threadId) })); }).finally(() => { settled(); end(); });
+  }, [given.update, onward]);
 
   const state = useMemo<OrgThreadsState>(() => (on ? { ...given, threads: drawStays(live, m), update, heard, boxPress, hold, ...(every ? { approved, approvalsLive } : {}), ...(given.leave ? { leave } : {}) } : given), [on, given, live, m, update, heard, boxPress, hold, leave, every, approved, approvalsLive]);
   // Read per card from this store (ack-stay-store.tsx): a press draws its card, not every card of the list.

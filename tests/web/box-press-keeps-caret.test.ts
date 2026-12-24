@@ -19,7 +19,7 @@ const { FINGER_KEEPS, caretBackOnMount, initComposerCaretKeep, keepsCaret } = aw
 
 const { document, window } = parseHTML(`<!doctype html><html><body><div role="dialog">
   <div class="wn-input" id="box"><p id="pill">Water the beans</p><textarea id="words"></textarea>
-    <div id="row"><button id="plus"><svg id="icon"></svg></button><span id="gap"></span><button class="wn-input-send" id="send"><svg id="arrow"></svg></button></div>
+    <div id="row"><button id="plus"><svg id="icon"></svg></button><span id="gap"></span><button class="wn-input-send" id="send"><svg id="arrow"></svg></button><button id="more" data-sends-words="" aria-haspopup="menu"></button><button id="stopRow" data-sends-words="" data-stops-turn=""></button></div>
     <div class="wn-overlay"><span id="menu"></span></div><img id="thumb" draggable="true"></div>
   <div class="wn-input" id="other"><textarea></textarea><button class="wn-input-send" id="otherSend"></button></div><p id="page"></p></div><section><div class="wn-input"><textarea id="note"></textarea></div><p><button id="cancel"></button><button id="below" data-sends-words=""></button></p></section></body></html>`)
 const el = (id: string) => document.getElementById(id) as unknown as Element
@@ -87,10 +87,10 @@ describe('his click on Send', () => {
   let stop = () => {}
   afterEach(() => { stop(); el('box').removeAttribute(Object.keys(FINGER_KEEPS)[0]!); el('send').className = 'wn-input-send' })
   /** Where the caret is after a press and its click on `at`, begun with the caret on `from`. */
-  const click = (from: Element | null, o: { at?: string; pointer?: string | null; own?: boolean; composing?: boolean } = {}) => {
+  const click = (from: Element | null, o: { at?: string; pointer?: string | null; own?: boolean; composing?: boolean | 'ended unsaid' } = {}) => {
     let on: Element | null = from
     Object.defineProperty(document, 'activeElement', { configurable: true, get: () => on ?? document.body })
-    for (const id of ['words']) Object.assign(el(id), { focus() { on = el(id) }, getClientRects: () => [{}] })
+    for (const id of ['words', 'note']) Object.assign(el(id), { focus() { on = el(id) }, getClientRects: () => [{}] })
     stop = initComposerCaretKeep({ doc: document as unknown as Document })
     const at = el(o.at ?? 'send')
     const fire = (to: Element, type: string, more: object = {}) => {
@@ -99,7 +99,9 @@ describe('his click on Send', () => {
       to.dispatchEvent(e)
       return e
     }
-    if (o.composing) fire(el('words'), 'compositionstart')
+    if (o.composing) fire(from ?? el('words'), 'compositionstart')
+    // An engine that ends a composition with no compositionend: the next input says it is over.
+    if (o.composing === 'ended unsaid') fire(from ?? el('words'), 'input', { isComposing: false })
     let kept = false
     if (o.pointer !== null) {
       fire(at, 'pointerdown', { pointerType: o.pointer ?? 'mouse' })
@@ -117,9 +119,30 @@ describe('his click on Send', () => {
   it('a word still composed: the press is the browser\'s own, and the click puts the caret back', () => {
     expect(click(el('words'), { composing: true })).toEqual({ kept: false, on: 'words' })
   })
+  it('a word still composed, where no click brings the caret back: the press holds it as ever', () => {
+    expect(click(el('words'), { composing: true, at: 'gap' })).toEqual({ kept: true, on: 'words' })
+    stop()
+    expect(click(el('words'), { composing: true, at: 'more' })).toEqual({ kept: true, on: 'words' })
+  })
+  it('a composition that ended with no word of it: the press holds the caret again', () => {
+    expect(click(el('words'), { composing: 'ended unsaid' })).toEqual({ kept: true, on: 'words' })
+  })
+  it('a Send outside its frame is its one box\'s too: from the page, and with a word still composed', () => {
+    expect(click(null, { at: 'below' })).toEqual({ kept: false, on: 'note' })
+    stop()
+    expect(click(el('note'), { at: 'below', composing: true })).toEqual({ kept: false, on: 'note' })
+  })
   it('a click code makes for him moves nothing', () => { expect(click(el('plus'), { pointer: null, own: false }).on).toBe('plus') })
-  it('only Send: not another key of the box, nor the Stop that stands in its place', () => {
+  it('only Send: not another key of the box, the key that opens the send menu, its row that stops the turn, nor the Stop that stands in Send\'s place', () => {
     expect(click(null, { at: 'plus' }).on).toBe('plus')
+    stop()
+    // The caret in the box here would make the next Enter send the words (Enter opens the menu, Enter again closes it).
+    expect(click(el('more'), { at: 'more', pointer: null }).on).toBe('more')
+    stop()
+    expect(click(null, { at: 'more' }).on).toBe('more')
+    stop()
+    expect(click(null, { at: 'stopRow' }).on).toBe('stopRow')
+    stop()
     el('send').className = 'chat-stop-btn-icon wn-input-send'
     expect(click(null).on).toBe('send')
   })

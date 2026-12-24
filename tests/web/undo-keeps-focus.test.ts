@@ -91,6 +91,14 @@ describe('focusThroughUndo', () => {
         expect(d.focus(), type).toBe('page')
       }
     })
+
+    it(`${row.view}: a second press on the Undo key itself (a double click) is no move of his`, () => {
+      const d = drawn(row.html)
+      focusThroughUndo('th-beds0001')
+      d.$('undo').dispatchEvent(new (d.document.defaultView as unknown as { Event: typeof Event }).Event('pointerdown', { bubbles: true }))
+      draw(() => live(d))
+      expect(d.focus()).toBe('was')
+    })
   }
 
   it('a list whose Undo is live at once places the focus itself (focusAfterUndo)', () => {
