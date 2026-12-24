@@ -16,6 +16,13 @@ import { _resetRoundOutagesForTesting } from '../../../src/core/replication/roun
 import type { ReplicaTarget } from '../../../src/core/replication/replica-targets.js'
 import type { CloudReplicaReply } from '../../../src/core/cloud-ingest.js'
 import { drainBackfill, makeTempDir } from '../../lib/text-embed-index.js'
+import textVecFixture from '../../lib/fixtures/text-vec.cjs'
+
+const { textVec } = textVecFixture as { textVec: (text: string) => Int8Array }
+const wire = (v: Int8Array) => Buffer.from(v).toString('base64')
+/** What a leader compares a follower with (left out of `sent`), and a follower's right answer. */
+const KNOWN = { kind: 'task', ref: '22222222-2222-4222-8222-222222222222', text: 'known here', vec: textVec('known here') }
+const right = (body: Record<string, unknown>, more: Record<string, unknown> = {}): CloudReplicaReply => ({ ok: true, reply: { ok: true, vectors: (body.texts as string[]).map((t) => wire(textVec(t))), ...more } })
 
 const TEXT_WORKER = new URL('../../lib/fixtures/text-embed-worker.cjs', import.meta.url).pathname
 const HOME = '/Users/someone/.open-walnut'
@@ -103,7 +110,7 @@ const target = (id: string, post?: (body: Record<string, unknown>) => Promise<Cl
   id, kind: id === 'companion' ? 'companion' : 'host', label: id, available: async () => true,
   post: async (payload, opts) => {
     const body = JSON.parse(JSON.stringify(payload)) as Record<string, unknown>
-    sent.push({ to: id, body, urgent: opts?.urgent })
+    if ((body.texts as string[])[0] !== KNOWN.text) sent.push({ to: id, body, urgent: opts?.urgent })
     if (post) return post(body)
     const r = await follower({ now: () => Date.now() + QUERY_QUIET_MS })(body)
     return r.ok ? { ok: true, reply: r } : { ok: false, outcome: 'failed', status: r.status, error: r.error, body: r }
@@ -122,7 +129,7 @@ function leader(targets: ReplicaTarget[], over: Partial<SearchEmbedLeaderDeps> &
     statuses: () => targets.map((t) => ({ id: t.id, state: 'ready', cpus: 4, totalMb: 16_000, ...statusOf?.(t) })),
     off: async () => false,
     filterFor: (t) => searchCopyFilterFor({ privacy: async () => privacy, notePrefix: 'note:~/notes/', keep: async () => ({ notes: true, memory: true, skills: true, notesExclude: ['diary'] }) }, t),
-    storedPassages: () => [],
+    storedPassages: (_limit, allow) => [KNOWN].filter(allow),
     home: HOME, now: () => clock, sleep: async (ms) => { clock += ms },
     ...rest,
   })
@@ -185,7 +192,7 @@ describe('the leader', () => {
   })
 
   it('takes a follower slower than the caller\'s wait for no answer to that caller only', async () => {
-    const l = leader([target('companion', async () => { clock += 800; return { ok: true, reply: { ok: true, vectors: [Buffer.alloc(4, 1).toString('base64')] } } })])
+    const l = leader([target('companion', async (body) => { clock += 800; return right(body) })])
     for (let i = 0; i < 3; i++) { expect(l.queryReady(150)).toBe(true); await l.query(`q${i}`, SPACE) }
     expect(l.queryReady(150)).toBe(false)
     expect(l.queryReady(2_500)).toBe(true)
@@ -211,20 +218,66 @@ describe('the leader', () => {
   })
 
   it('measures each follower once, the biggest first, and then sends to the fastest', async () => {
-    const taking = (ms: number) => async (): Promise<CloudReplicaReply> => { clock += ms; return { ok: true, reply: { ok: true, vectors: [Buffer.alloc(4, 1).toString('base64')] } } }
+    const taking = (ms: number) => async (body: Record<string, unknown>) => { clock += ms; return right(body) }
     const l = leader([target('companion', taking(900)), target('host:busy', taking(20_000))], { statusOf: (t) => ({ cpus: t.id === 'companion' ? 2 : 48 }) })
     for (let i = 0; i < 4; i++) await l.passages(['x'], doc(PUBLIC), SPACE)
     expect(sent.map((s) => s.to)).toEqual(['host:busy', 'companion', 'companion', 'companion'])
   })
 
   it('has one batch in flight, and waits out the rest a small box asked for', async () => {
-    const l = leader([target('companion', async () => ({ ok: true, reply: { ok: true, vectors: [Buffer.alloc(4, 1).toString('base64')], restMs: 5_000 } }))])
+    const l = leader([target('companion', async (body) => right(body, { restMs: 5_000 }))])
     const first = l.passages(['a'], doc(PUBLIC), SPACE)
     expect(await l.passages(['b'], doc(PUBLIC), SPACE)).toBe('busy')
     expect(await first).toMatchObject({ by: 'companion' })
     const before = clock
     await l.passages(['b'], doc(PUBLIC), SPACE)
     expect(clock - before).toBe(5_000)
+  })
+
+  it('sends no text of a doc that was kept local while the follower was compared', async () => {
+    let kept = false
+    const l = leader([target('host:big', async (body) => { kept = true; return right(body) })], {
+      filterFor: async () => ({ mayHold: () => !kept }),
+    })
+    expect(await l.passages(['secret now'], doc(PUBLIC), SPACE)).toBe('kept')
+    expect(sent).toEqual([])
+  })
+
+  it('embeds nothing on a follower it can compare with nothing, and looks again', async () => {
+    let known: typeof KNOWN[] = []
+    const l = leader([target('companion', async (body) => right(body))], { storedPassages: () => known })
+    expect(await l.passages(['x'], doc(PUBLIC), SPACE)).toBeNull()
+    expect(sent).toEqual([])
+    expect(l.passagesReady()).toBe(false)
+    expect(l.queryReady(Infinity)).toBe(true)
+    known = [KNOWN]
+    clock += 60_000
+    expect(await l.passages(['x'], doc(PUBLIC), SPACE)).toMatchObject({ by: 'companion' })
+  })
+
+  it('compares a follower again after a day, and when it is another machine', async () => {
+    let compared = 0
+    let cpus = 2
+    const l = leader([target('companion', async (body) => { if ((body.texts as string[])[0] === KNOWN.text) compared++; return right(body) })], { statusOf: () => ({ cpus }) })
+    const embed = () => l.passages(['x'], doc(PUBLIC), SPACE)
+    await embed(); await embed()
+    expect(compared).toBe(1)
+    cpus = 8
+    await embed()
+    expect(compared).toBe(2)
+    clock += 24 * 60 * 60_000
+    await embed()
+    expect(compared).toBe(3)
+  })
+
+  it('goes on to the next follower when the first has no room, and is busy only when all are', async () => {
+    const full = async (): Promise<CloudReplicaReply> => ({ ok: false, outcome: 'failed', status: 409, error: 'embed_busy', body: { retryMs: 60_000 } })
+    const size = { statusOf: (t: ReplicaTarget) => ({ cpus: t.id === 'companion' ? 2 : 48 }) }
+    const l = leader([target('host:big', full), target('companion')], size)
+    for (let i = 0; i < 2; i++) expect(await l.passages(['x'], doc(PUBLIC), SPACE)).toMatchObject({ by: 'companion' })
+    expect(await leader([target('host:big', full), target('companion', full)], size).passages(['x'], doc(PUBLIC), SPACE)).toBe('busy')
+    // A busy one that may not hold the doc has no say in it.
+    expect(await leader([target('host:big', full)]).passages(['x'], doc(PRIVATE), SPACE)).toBe('kept')
   })
 })
 

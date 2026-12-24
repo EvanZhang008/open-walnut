@@ -9,6 +9,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createSearchIndex, type EmbedElsewhere, type PassageSource, type SearchIndex } from '../../src/lib/hybrid-search/index.js';
+import { borrowedEmbedder } from '../../src/lib/hybrid-search/borrowed-embedder.js';
+import type { Embedder } from '../../src/lib/hybrid-search/embedder.js';
 import { drainBackfill, makeTempDir, paragraphs, TEXT_KINDS } from './text-embed-index.js';
 
 const TEXT_WORKER = new URL('./fixtures/text-embed-worker.cjs', import.meta.url).pathname;
@@ -31,9 +33,10 @@ function fake(over: Partial<EmbedElsewhere> = {}): Fake {
 }
 
 let dir = '';
+const makeDir = (): string => (dir ||= makeTempDir('wn-elsewhere-'));
 const open: SearchIndex[] = [];
-function make(elsewhere: EmbedElsewhere | null, opts: { worker?: string; warnings?: string[] } = {}): SearchIndex {
-  dir ||= makeTempDir('wn-elsewhere-');
+function make(elsewhere: EmbedElsewhere | null, opts: { worker?: string; warnings?: string[]; moduleUrl?: () => null } = {}): SearchIndex {
+  makeDir();
   const index = createSearchIndex({
     dbPath: path.join(dir, `s${open.length}.sqlite`), kinds: TEXT_KINDS,
     // Its worker's own lines alone: a loaded machine also warns of slow queries.
@@ -41,6 +44,7 @@ function make(elsewhere: EmbedElsewhere | null, opts: { worker?: string; warning
     embedder: {
       modelId: 'fake/text:' + JSON.stringify({ logFile: path.join(dir, 'local.log') }), dims: 4,
       workerPath: opts.worker ?? path.join(dir, 'no-such-worker.js'), elsewhere: () => elsewhere,
+      ...(opts.moduleUrl ? { moduleUrl: opts.moduleUrl } : {}),
     },
   });
   open.push(index);
@@ -200,7 +204,54 @@ describe('a machine whose model may load', () => {
   });
 });
 
+describe('a model given back while the other machine takes nothing', () => {
+  it('holds the walk where it is: no stall, which would wait for the next sweep', async () => {
+    const warnings: string[] = [];
+    let taking = false;
+    const other = fake({ passages: async (texts) => (taking ? { rows: texts.map(vecOf), by: 'other' } : null) });
+    const index = make(other, { warnings });
+    seed(index);
+    await index.suspendEmbedder();
+    const held = await index.backfillVectors({ batchDocs: 4 });
+    expect(held).toMatchObject({ embedded: 0, drained: false });
+    expect(held.stalled).toBeUndefined();
+    expect(warnings).toEqual([]);
+    taking = true;
+    expect(await drainBackfill(index)).toMatchObject({ embedded: 2 });
+  });
+});
+
+describe('a machine without the model library', () => {
+  it('passes over a doc no other machine may read, and the docs after it are embedded there', async () => {
+    const other = fake({ passages: async (texts, doc) => (doc.ref === 'cat' ? 'kept' : { rows: texts.map(vecOf), by: 'other' }) });
+    const index = make(other, { moduleUrl: () => null });
+    seed(index);
+    index.upsert({ kind: 'note', ref: 'old', title: 'An older note', updatedAt: 1 });
+    expect(await drainBackfill(index)).toMatchObject({ embedded: 2 });
+    const refs = (index.db.prepare('SELECT ref FROM doc WHERE id IN (SELECT doc_id FROM doc_vec) ORDER BY ref').all() as Array<{ ref: string }>).map((r) => r.ref);
+    expect(refs).toEqual(['bill', 'old']);
+  });
+});
+
+describe('an index that borrows this model', () => {
+  it('says so when its own recall was not read, instead of answering that nothing is near', async () => {
+    const vec = vecOf('kitten');
+    const lender = { embedQuery: async () => ({ vec, recall: [] }), recallRead: async () => null } as unknown as Embedder;
+    const borrowed = borrowedEmbedder({ embedder: lender, modelId: 'fake/text', dims: 4 }, path.join(makeDir(), 'b.sqlite'), () => [1]);
+    expect(await borrowed.embedQuery('feline', 1_000, 5)).toMatchObject({ recall: [], recallMissing: true });
+  });
+});
+
 describe('stored passages to compare with', () => {
+  it('finds them behind newer docs that have no vectors, and reads no long doc', async () => {
+    const index = make(fake());
+    seed(index);
+    index.upsert({ kind: 'note', ref: 'long', title: 'Long', note: paragraphs('long', 12), updatedAt: 3_000 });
+    await drainBackfill(index);
+    index.upsert({ kind: 'note', ref: 'new', title: 'No vector yet', updatedAt: 4_000 });
+    expect(index.storedPassages(4, () => true).map((p) => p.ref).sort()).toEqual(['bill', 'cat']);
+  });
+
   it('gives texts with the vectors stored for exactly them, only of docs the caller allows', async () => {
     const index = make(fake());
     seed(index);

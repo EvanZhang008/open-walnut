@@ -10,7 +10,9 @@
  *    caller can skip it. The fastest box first (`ready`), one batch at a time, and the rest it asks for kept.
  *  - Before a follower's first passages are kept, it embeds a few this index already has vectors for,
  *    and they must agree: int8 inference rounds differently on different CPU families, and vectors of
- *    another space beside this index's would rank wrong without a word.
+ *    another space beside this index's would rank wrong without a word. Asked again every day, and of a
+ *    follower that is another machine now. An index with no vectors yet has nothing to compare with:
+ *    its first ones are made here.
  *  - A follower that fails rests, 30 s doubling to 10 minutes; one that says why it cannot, a time
  *    that fits. One log line when it stops embedding and one when it embeds again.
  */
@@ -44,8 +46,9 @@ const TIMES_KEPT = 3
 const PROOF_TEXTS = 4
 export const PROOF_MIN_COSINE = 0.999
 const DIFFERENT_REST_MS = 24 * 60 * 60_000
-/** Nothing to compare with yet (a new index): looked again after this. */
-const UNPROVEN_FOR_MS = 10 * 60_000
+/** Nothing to compare with yet (a new index): nothing is embedded there, looked again after this. */
+const UNPROVEN_REST_MS = 60_000
+const PROVEN_FOR_MS = 24 * 60 * 60_000
 /** A follower's measured speed counts this long; then it is measured again. */
 const MEASURED_FOR_MS = 30 * 60_000
 /** A batch waits at most this long for the rest a follower asked for; a longer one is `busy`. */
@@ -75,8 +78,9 @@ interface Follower {
   /** How long its last warm queries took, newest last, and when the last was. */
   times: number[]
   timedAt: number
-  /** Its vectors were compared with this index's: good until then. */
+  /** Its vectors were compared with this index's: good until then, for the model and the machine it was then. */
   provenUntil: number
+  provenAs: string
   /** The rest it asked for after its last batch ends then. */
   paceUntil: number
   /** How long a passage took there, its rest included (a moving mean); 0: not measured, or not lately. */
@@ -97,7 +101,7 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
 
   const stateOf = (id: string): Follower => {
     let f = followers.get(id)
-    if (!f) followers.set(id, f = { restUntil: { query: 0, passage: 0 }, failures: 0, resting: null, times: [], timedAt: 0, provenUntil: 0, paceUntil: 0, passageMs: 0, measuredAt: 0 })
+    if (!f) followers.set(id, f = { restUntil: { query: 0, passage: 0 }, failures: 0, resting: null, times: [], timedAt: 0, provenUntil: 0, provenAs: '', paceUntil: 0, passageMs: 0, measuredAt: 0 })
     return f
   }
 
@@ -145,8 +149,10 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
       const f = stateOf(target.id)
       f.failures = 0
       noteRoundReached(log.memory, SCOPE, target.id)
-      if (f.resting !== null) log.memory.info('search embed: a follower embeds for this server again', { target: target.id, was: f.resting })
-      f.resting = null
+      // A query it answers says nothing of a rest its passages still take.
+      const back = f.resting !== null && now() >= Math.max(f.restUntil.query, f.restUntil.passage)
+      if (back) log.memory.info('search embed: a follower embeds for this server again', { target: target.id, was: f.resting })
+      if (back) f.resting = null
       return { ok: true, vectors, reply: r.reply }
     }
     switch (r.error) {
@@ -165,29 +171,48 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
     return { ok: false, busy: false }
   }
 
-  /** `target` makes this index's vectors: compared once with a few it already has (the module comment). */
-  async function proven(target: ReplicaTarget, mayRead: (doc: { kind: string; ref: string }) => boolean, space: EmbedSpace): Promise<'yes' | 'no' | 'busy'> {
+  /** Who may read what at this moment: asked again before every text that leaves, since a doc can be
+   *  kept local while a batch waits. */
+  async function readerOf(target: ReplicaTarget): Promise<(doc: { kind: string; ref: string }) => boolean> {
+    const filter = await deps.filterFor(target)
+    return (d) => {
+      const key = replicaKey(d.kind, d.ref, deps.home)
+      return key !== null && filter.mayHold(key)
+    }
+  }
+
+  /** `target` makes this index's vectors: compared with a few it already has (the module comment). */
+  async function proven(target: ReplicaTarget, space: EmbedSpace): Promise<'yes' | 'no' | 'busy'> {
     const f = stateOf(target.id)
-    if (now() < f.provenUntil) return 'yes'
-    const known = deps.storedPassages(PROOF_TEXTS, mayRead)
-    if (known.length === 0) { f.provenUntil = now() + UNPROVEN_FOR_MS; return 'yes' }
+    const box = deps.statuses().find((s) => s.id === target.id)
+    const as = JSON.stringify([space, box?.cpus, box?.totalMb])
+    if (now() < f.provenUntil && f.provenAs === as) return 'yes'
+    let known = deps.storedPassages(PROOF_TEXTS, await readerOf(target))
+    let compared = 0
     let least = 1
-    for (let at = 0; at < known.length;) {
+    while (known.length > 0) {
       await waitForPace(f)
-      const r = await step(target, 'passage', known.slice(at).map((p) => p.text.slice(0, EMBED_MAX_CHARS)), space)
+      known = known.filter(await readerOf(target))
+      if (known.length === 0) break
+      const r = await step(target, 'passage', known.map((p) => p.text.slice(0, EMBED_MAX_CHARS)), space)
       if (!r.ok) return r.busy ? 'busy' : 'no'
       pace(f, r.reply)
-      for (const vec of r.vectors) least = Math.min(least, cosineInt8(vec, known[at++]!.vec))
+      r.vectors.forEach((vec, i) => { least = Math.min(least, cosineInt8(vec, known[i]!.vec)) })
+      compared += r.vectors.length
+      known = known.slice(r.vectors.length)
     }
+    // Not a fault of the follower's, so no log line.
+    if (compared === 0) { f.restUntil.passage = now() + UNPROVEN_REST_MS; return 'no' }
     const same = least >= PROOF_MIN_COSINE
     log.memory[same ? 'info' : 'warn'](same
       ? 'search embed: a follower makes the same vectors as this index has'
       : 'search embed: a follower makes other vectors than this index has; no text is embedded there', {
-      target: target.id, texts: known.length, leastCosine: Math.round(least * 10_000) / 10_000,
+      target: target.id, texts: compared, leastCosine: Math.round(least * 10_000) / 10_000,
     })
     // Its queries go on: they are stored nowhere, and it searches its own copy of these vectors with them.
     if (!same) { rest(target, ['passage'], DIFFERENT_REST_MS, 'other vectors'); return 'no' }
-    f.provenUntil = Infinity
+    f.provenUntil = now() + PROVEN_FOR_MS
+    f.provenAs = as
     return 'yes'
   }
 
@@ -203,21 +228,17 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
 
   async function batch(texts: string[], doc: PassageSource, space: EmbedSpace): Promise<PassagesElsewhere> {
     if (await deps.off()) return null
-    const key = replicaKey(doc.kind, doc.ref, deps.home)
     let kept = false
+    let busy = false
     for (const target of ready('passage')) {
+      if (!(await readerOf(target))(doc)) { kept = true; continue }
       const f = stateOf(target.id)
-      if (f.paceUntil - now() > PACE_WAIT_MAX_MS) return 'busy'
+      // One that has no room now leaves the doc to the next one.
+      if (f.paceUntil - now() > PACE_WAIT_MAX_MS) { busy = true; continue }
       await waitForPace(f)
-      const filter = await deps.filterFor(target)
-      const mayRead = (d: { kind: string; ref: string }): boolean => {
-        const k = replicaKey(d.kind, d.ref, deps.home)
-        return k !== null && filter.mayHold(k)
-      }
-      if (key === null || !mayRead(doc)) { kept = true; continue }
-      const proof = await proven(target, mayRead, space)
-      if (proof === 'busy') return 'busy'
-      if (proof === 'no') continue
+      const proof = await proven(target, space)
+      if (proof !== 'yes') { busy ||= proof === 'busy'; continue }
+      if (!(await readerOf(target))(doc)) { kept = true; continue }
       const since = now()
       const r = await step(target, 'passage', texts.slice(0, EMBED_MAX_TEXTS), space)
       if (r.ok) {
@@ -230,9 +251,9 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
         }
         return { rows: r.vectors, by: target.id }
       }
-      if (r.busy) return 'busy'
+      busy ||= r.busy
     }
-    return kept ? 'kept' : null
+    return busy ? 'busy' : kept ? 'kept' : null
   }
 
   return {

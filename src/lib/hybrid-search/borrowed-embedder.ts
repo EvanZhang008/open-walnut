@@ -62,13 +62,13 @@ export function borrowedEmbedder(loan: EmbedderLoan, dbPath: string | undefined,
   const own = loan.embedder;
   let disposed = false;
   /** The borrower's best `k` docs by meaning; none when its worker cannot read them in time. */
-  const ownRecall = async (vec: Int8Array, k: number): Promise<{ hits: RecallHit[]; partial: boolean }> => {
+  const ownRecall = async (vec: Int8Array, k: number): Promise<{ hits: RecallHit[]; partial: boolean; missing?: boolean }> => {
     const none = { hits: [], partial: false };
     if (!own.recallRead || !dbPath || !recallIds) return none;
     const ids = recallIds(BORROWED_RECALL_MAX_DOCS);
     if (ids.length === 0) return none;
     const read = await own.recallRead(vec, ids, RESCORE_BUDGET_MS, BORROWED_RECALL_WORK_MS, dbPath, reads);
-    if (!read || disposed) return none;
+    if (!read || disposed) return { ...none, missing: true };
     const hits = [...read.best].sort((a, b) => b[1] - a[1]).slice(0, k).map(([docId, cos]) => ({ docId, cos }));
     return { hits, partial: read.partial };
   };
@@ -77,13 +77,14 @@ export function borrowedEmbedder(loan: EmbedderLoan, dbPath: string | undefined,
       if (disposed) return null;
       const reply = await own.embedQuery(text, deadlineMs, recallK);
       if (!reply || disposed) return null;
-      const recall = recallK ? await ownRecall(reply.vec, recallK) : { hits: [], partial: false };
+      const recall: Awaited<ReturnType<typeof ownRecall>> = recallK ? await ownRecall(reply.vec, recallK) : { hits: [], partial: false };
       return {
         vec: reply.vec,
         recall: recall.hits,
         ...(reply.source ? { source: reply.source } : {}),
         ...(reply.by ? { by: reply.by } : {}),
         ...(recall.partial ? { recallPartial: true } : {}),
+        ...(recall.missing ? { recallMissing: true } : {}),
       };
     },
     // The doc is not passed on: another machine keeps a copy of the LENDER's docs, never of these,

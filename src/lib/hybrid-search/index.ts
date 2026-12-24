@@ -1410,7 +1410,8 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       });
       /** The worker is not working: stop here, blame no doc. */
       const stall = (error: string) => {
-        if (workerAway()) return { ...hold(), embedded, ...shape() };
+        // Given back in the middle of a batch (or no other machine took it just then): nothing is broken.
+        if (workerAway() || embedder.isSuspended()) return { ...hold(), embedded, ...shape() };
         log('warn', 'hybrid-search: embed worker not working, backfill paused (no doc blamed)', { error });
         return {
           embedded, drained: false, cursor: backfillOptions.cursor ?? null, ...shape(), stalled: true as const,

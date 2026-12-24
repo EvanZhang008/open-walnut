@@ -13,8 +13,11 @@ export interface StoredPassage {
   vec: Int8Array;
 }
 
-/** Docs looked at, newest first: a few row reads each, so the whole sample stays a few milliseconds. */
-const DOCS_SCANNED = 48;
+/** Vector rows looked at, from the newest doc that has any (after a long time without a model the
+ *  newest docs have none). Keys alone, so about a millisecond. */
+const ROWS_SCANNED = 1_000;
+/** Short docs only: their whole text is read and split on the host's thread. */
+const MAX_PASSAGES = 4;
 
 export function sampleStoredPassages(
   db: SearchDb,
@@ -26,10 +29,17 @@ export function sampleStoredPassages(
   const out: StoredPassage[] = [];
   const digest = db.prepare('SELECT vec, pkey FROM doc_vec WHERE doc_id = ? AND seq = 0');
   const body = db.prepare('SELECT title, summary, note FROM doc WHERE id = ?');
-  const newest = db.prepare('SELECT id, kind, ref FROM doc ORDER BY updated_at DESC LIMIT ?').all(DOCS_SCANNED) as Array<{ id: number; kind: string; ref: string }>;
-  for (const doc of newest) {
+  const head = db.prepare('SELECT id, kind, ref FROM doc WHERE id = ?');
+  const rows = db.prepare('SELECT doc_id, seq FROM doc_vec ORDER BY doc_id DESC, seq DESC LIMIT ?').all(ROWS_SCANNED) as Array<{ doc_id: number; seq: number }>;
+  let last = -1;
+  for (const { doc_id: id, seq } of rows) {
     if (out.length >= limit) break;
-    if (!allow({ kind: doc.kind, ref: doc.ref })) continue;
+    // A doc's first row here is its last passage.
+    if (id === last) continue;
+    last = id;
+    if (seq >= MAX_PASSAGES) continue;
+    const doc = head.get(id) as { id: number; kind: string; ref: string } | undefined;
+    if (!doc || !allow({ kind: doc.kind, ref: doc.ref })) continue;
     const row = digest.get(doc.id) as { vec: Uint8Array; pkey: string | null } | undefined;
     if (!row?.pkey || row.vec.byteLength !== dims) continue;
     const vec = new Int8Array(row.vec.buffer, row.vec.byteOffset, dims).slice();

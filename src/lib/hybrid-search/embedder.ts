@@ -926,12 +926,13 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
 
     async embedPassages(texts, doc) {
       const from = doc && !disposed ? elsewhereNow() : null;
+      let kept = false;
       if (doc && from) {
         const since = Date.now();
         const got = await from.passages(texts.map((t) => t.slice(0, MAX_EMBED_CHARS)), doc, space);
         if (disposed) throw embedError('embed worker unavailable', 'unavailable');
         if (got === 'busy') throw embedError('the machine that embeds for this one has no room now', 'busy');
-        if (got === 'kept' && suspended) throw embedError('the model is away, and no other machine may read this doc', 'kept');
+        kept = got === 'kept';
         if (got && got !== 'kept') {
           const ms = Date.now() - since;
           count('passage', got.by, got.rows.length, ms);
@@ -942,9 +943,11 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
       // A doc's passages one at a time here: a batch buys nothing on a CPU, and a query waits behind it.
       if (doc) texts = texts.slice(0, 1);
       const since = Date.now();
+      // Only this doc waits (its model is away, or not installed): the docs after it may go elsewhere.
+      const away = () => (kept ? embedError('no model here now, and no other machine may read this doc', 'kept') : embedError('embed worker unavailable', 'unavailable'));
       const prefixed = texts.map((t) => (config.passagePrefix ?? '') + t.slice(0, MAX_EMBED_CHARS));
-      const job = passageLane.submit({ texts: prefixed });
-      if (!job) return Promise.reject(embedError('embed worker unavailable', 'unavailable'));
+      const job = kept && suspended ? null : passageLane.submit({ texts: prefixed });
+      if (!job) throw away();
       try {
         const { rows } = embedReply(await job.promise, prefixed.length);
         const ms = Date.now() - since;
