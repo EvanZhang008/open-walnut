@@ -25,9 +25,9 @@
  */
 import { askInWords } from './thread-status5.js';
 import { actMarked, movedAway, type OrgThread, type ThreadsFile } from './threads-model.js';
-import { exchangesOf, heldForHisAct, sharedAnswers } from './thread-view.js';
+import { exchangesOf, heldForHisAct, sharedAnswers, summaryUnread } from './thread-view.js';
 import { says, standsIn } from './thread-text-stands.js';
-import { descriptionOf } from './thread-reply-view.js';
+import { descriptionOf, splitEarlier } from './thread-reply-view.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
 import { decidesInWords } from './thread-decision-words.js';
 import { optionNamedBy } from '../ask-options.js';
@@ -633,7 +633,7 @@ function actOn(e: Edit, seen: RequestActs['seen'], at: string, how: ReplyAct, sh
 /**
  * Whether a reply is what the box `box` of `t` says: its answer (the same reply by the one rule, standsIn), or older
  * words of the node there that no other box's answer says (holding words it took the place of). Words kept from another
- * place, a summary or the first post, only when they are that answer's own. An answer the write's read marks leave
+ * place, a summary or the first post, only when they are that answer's own, or it is the summary now. An answer the write's read marks leave
  * unread (it changed after he saw it) stays his to read. One that stands on another thread's card (`shared`) has no box
  * here to read it by, so it is read with the rest. A close reads all of it. Pure.
  */
@@ -647,8 +647,15 @@ function saidIn(t: OrgThread, box: string, shared: () => ReadonlySet<string>): (
   const same = (a: string, b: string): boolean => standsIn(a, b) || standsIn(b, a);
   const inOther = (text: string) => all.some((x) => x !== mine && !!x.answer && same(text, x.answer.text) && !elsewhere(x));
   const read = mine.known || elsewhere(mine);
-  return (r) => (says(r.text, own.text) || says(own.text, r.text) || (r.from === from && same(r.text, own.text))
-    ? read : r.from === from && r.at <= own.at && !inOther(r.text));
+  // The same short words may be two answers ("Done."): the one said when another box's was is that box's.
+  const ofOther = (r: ThreadReply) => r.at !== own.at && all.some((x) => x !== mine && x.answer?.at === r.at && same(r.text, x.answer.text) && !elsewhere(x));
+  // The answer that is the card's summary reads what that one's Acknowledge does: the note it carries has no key of its own.
+  const summary = !summaryUnread(t) && says(own.text, splitEarlier(descriptionOf(t) ?? '').head);
+  return (r) => {
+    if (r.from === 'summary' && summary) return true;
+    const its = says(r.text, own.text) || says(own.text, r.text) || (r.from === from && same(r.text, own.text));
+    return its ? read && !ofOther(r) : r.from === from && r.at <= own.at && !inOther(r.text);
+  };
 }
 
 /**

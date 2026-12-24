@@ -275,6 +275,19 @@ describe('acts: the one way a reply is read', () => {
       g = write(g, (x) => put(x, withAnswer(get(x, T), [P], POND, 6)), M, 7).file
       expect(acts(reply(g, Q, 7))).toEqual({ [ANSWER]: 'reply', [POND]: null })
     })
+    it('two answers in the same short words, at two times: the one he replied to is read, the other is not', () => {
+      const P = 'tm-g00096'
+      let f = write(file([]), (x) => put(x, thread(T, 1, [msg(Q, 1, 'Is the bed dug?'), msg(P, 2, 'Is the net up?')]))).file
+      f = write(f, (x) => put(x, withAnswer(answeredOn(get(x, T)), [Q], 'Done.', 4)), M, 4).file
+      f = write(f, (x) => put(x, withAnswer(get(x, T), [P], 'Done.', 9)), M, 9).file
+      const read = (g: ThreadsFile) => requestsOf(get(g, T)).flatMap((q) => q.replies.map((r) => [r.at, r.acted?.how ?? null]))
+      expect(read(reply(f, Q, 4))).toEqual(read(f).map(([when]) => [when, when === at(4) ? 'reply' : null]))
+      expect(read(f).length).toBeGreaterThan(0)
+    })
+    it('the answer that is the summary now reads the note it carries: no key of its own is left to read it by', () => {
+      const f = write(card(), (x) => put(x, { ...withAnswer(get(x, T), [Q], 'By the pond, not the wall.', 9), reply: 'By the pond, not the wall.', replyAt: at(9), replyEarlier: UPDATE } as OrgThread), M, 9).file
+      expect(acts(reply(f, Q, 9))).toMatchObject({ [UPDATE]: 'reply', 'By the pond, not the wall.': 'reply' })
+    })
     it('an update a newer one took the place of is no part of the answer, and the update\'s own Acknowledge reads both', () => {
       let f = write(card(), (x) => put(x, { ...get(x, T), reply: 'The soil is good.', replyAt: at(8) }), M, 8).file
       expect(acts(reply(f, Q, 5))).toEqual({ [ANSWER]: 'reply', [UPDATE]: null, 'The soil is good.': null })
