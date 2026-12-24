@@ -55,8 +55,8 @@ async function sessionToTell(task: Task, all: readonly Task[]): Promise<{ sid: s
   return session?.claudeSessionId ? { sid: session.claudeSessionId, inTurn: session.process_status === 'running' } : null;
 }
 
-/** What a note about a card says: his words there (`again`: later ones than it was told), and how the card ended. With no new words, `before`: what it was told he wrote there. */
-interface CardNews { replies: readonly ThreadMessage[]; again?: boolean; end?: CardEnd | null; before?: readonly ThreadMessage[] }
+/** What a note about a card says: his words there (`again`: later ones than it was told), and how the card ended. With no new words, `before`: what it was told he wrote there, and `unread`: he may have written more, which cannot be told from other words where the card went. */
+interface CardNews { replies: readonly ThreadMessage[]; again?: boolean; end?: CardEnd | null; before?: readonly ThreadMessage[]; unread?: boolean }
 
 /** His words in one line, masked before the cut so no part of a value survives it, the newest end kept. */
 function wordsOf(replies: readonly ThreadMessage[]): { words: string; cut: boolean } {
@@ -65,7 +65,18 @@ function wordsOf(replies: readonly ThreadMessage[]): { words: string; cut: boole
   return { words: cut ? `\u2026${said.slice(1 - WORDS_MAX).join('')}` : said.join(''), cut };
 }
 
-function noteOf(card: OrgThread, node: string, all: readonly Task[], { replies, again, end, before }: CardNews): { from: string; note: string; body: string } {
+/** What the task does about a card that ended with no new words of his it could be told. */
+function whatNow(end: CardEnd, unread: boolean): string {
+  if ('own' in end) return 'It is yours now, and what he writes there reaches you: read it, act on what he wrote, and ask him there if you still need your decision.';
+  const readable = 'to' in end && !!end.to;
+  // A place it may not be told is never one to go and read: only the ask is left to it.
+  const ask = unread && !readable ? 'If you still need your decision, ask him yourself, as a new one'
+    : `${unread ? 'Read the card it went into first. ' : ''}If that decides yours, act on it and do not ask him again. If it does not and you still need your decision, ask him yourself, as a new one`;
+  // Still open: the task goes on following it (tellFollowed).
+  return endsForGood(end) ? `${ask}: nothing on that card will wake you for it.` : `${ask}. What he writes on that card later still reaches you.`;
+}
+
+function noteOf(card: OrgThread, node: string, all: readonly Task[], { replies, again, end, before, unread }: CardNews): { from: string; note: string; body: string } {
   const place = cardName(card, node, all);
   if (!replies.length && end) {
     const told = before?.length ? `: "${wordsOf(before).words}"` : '';
@@ -73,9 +84,9 @@ function noteOf(card: OrgThread, node: string, all: readonly Task[], { replies, 
       from: 'Walnut: the card you pointed at has ended', note: 'it no longer asks your decision',
       body: [
         `The ${place}, which you said asks your decision, ${endWords(end)}.`,
-        `He wrote nothing there to your decision after what you were told${told}.`,
-        'own' in end ? 'It is yours now, and what he writes there reaches you: read it, act on what he wrote, and ask him there if you still need your decision.'
-          : 'If that decides yours, act on it and do not ask him again. If it does not and you still need your decision, ask him yourself, as a new one: nothing on that card will wake you for it.',
+        unread ? 'What he may have written there to your decision after what you were told could not be read: it cannot be told from the other words where that card went.'
+          : `He wrote nothing there to your decision after what you were told${told}.`,
+        whatNow(end, !!unread),
       ].join('\n'),
     };
   }
@@ -189,7 +200,7 @@ async function tellFollowed(task: Task, f: CardFollow, all: readonly Task[], thr
   if (task.plugin_only) return false;
   const read = await pointedCard(task, f, all, threadsOf, (card) => wentOn(card, f));
   if (!read) return false;
-  const { card, end } = read;
+  const { card, end, lost } = read;
   const over = endsForGood(end);
   const replies = untold(card, f);
   const ref = task.status_report?.decision_owner;
@@ -210,7 +221,8 @@ async function tellFollowed(task: Task, f: CardFollow, all: readonly Task[], thr
   const next = over ? undefined : replies.length ? { ...open, at: newestAt(replies) } : { ...f, quiet: true as const };
   // Marked first: two passes never send two notes.
   if (!(await swapFollow(task.id, f.node, f.threadId, f.at, next))) return false;
-  const news: CardNews = replies.length ? { replies, again: true, ...(over ? { end } : {}) } : { replies, end, before: held ? hisRepliesSince(card, held) : [] };
+  const news: CardNews = replies.length ? { replies, again: true, ...(over ? { end } : {}) }
+    : { replies, end, before: held ? hisRepliesSince(card, held) : [], unread: untold({ ...card, messages: [...lost] }, f).length > 0 };
   if (await sendNews(task, to.sid, card, f.node, all, news)) return true;
   await swapFollow(task.id, f.node, f.threadId, next?.at, f);
   return false;

@@ -14,7 +14,7 @@ import { withoutCredentials } from '../credential-text.js';
 import { asksHim } from '../org/ask-alike.js';
 import { hisRepliesSince } from '../org/card-pointer.js';
 import { closedByHim } from '../org/thread-closed-by.js';
-import type { OrgThread } from '../org/threads-model.js';
+import type { OrgThread, ThreadMessage } from '../org/threads-model.js';
 import { tasksByIdOf } from '../tasks-by-id.js';
 import type { Task } from '../types.js';
 import { followedPlace } from './standing-follow.js';
@@ -68,16 +68,52 @@ export const cardName = (card: Pick<OrgThread, 'id' | 'title'>, node: string, al
   `card ${card.id}${card.title ? ` "${quoted(card.title, 80)}"` : ''} of ${taskName(node, all)}`;
 
 /**
- * A card that moved or was merged, as its old place knew it (`left`, the record it left there): its
- * title there and the words on it from before it left. Another holder has it now, maybe a private
- * one: none of what is there is this reader's. A merge whose record is gone is still known by the
- * card it went into (OrgThread.wasBy); with no time it left at, no word is certain.
+ * Which messages of `now`, the card that `threadId` was merged into, came from it. A message names the
+ * last card a merge brought it from, so after a second merge its way back is read from what the cards
+ * between left (`records`): the copy a move leaves, or the marks of a merge that can be taken back
+ * (MergeKept.marks). Any other merge keeps neither: `lost` holds the messages that may be its own.
  */
-function asLeft(now: OrgThread | undefined, threadId: string, left: OrgThread | undefined): OrgThread {
+function cameFrom(now: OrgThread, threadId: string, left: OrgThread | undefined, records: readonly OrgThread[]): { its: ThreadMessage[]; lost: ThreadMessage[] } {
+  const record = (id: string) => records.find((t) => t.id === id && t.mergedInto);
+  /** The card `m` was first written on, as far back as the records tell; undefined: on one known to be another. */
+  const origin = (m: ThreadMessage): string | undefined => {
+    const seen = new Set<string>();
+    let id = m.mergedFrom;
+    while (id && id !== threadId && !seen.has(id)) {
+      seen.add(id);
+      const r = record(id);
+      if (!r?.messages.length && !r?.mergeKept) return id;
+      id = (r.messages.find((o) => o.id === m.id) ?? r.mergeKept?.marks?.[m.id])?.mergedFrom;
+    }
+    return id;
+  };
+  const copied = new Set(left?.messages.map((m) => m.id));
+  const its = now.messages.filter((m) => copied.has(m.id) || origin(m) === threadId);
+  // All of a card's messages went the same way: one traced, all are.
+  if (its.length) return { its, lost: [] };
+  const between = new Set<string>();
+  let to = record(threadId)?.mergedInto?.id;
+  while (to && to !== now.id && !between.has(to)) { between.add(to); to = record(to)?.mergedInto?.id; }
+  return { its, lost: now.messages.filter((m) => { const id = origin(m); return !!id && (to !== now.id || between.has(id)); }) };
+}
+
+/**
+ * A card that moved or was merged, as its old place knew it (`left`, the record it left there): its
+ * title and question there and the words on it from before it left. Another holder has it now, maybe
+ * a private one, and may ask something else on it: none of what is there is this reader's, nor what
+ * his words are read against. A record that keeps no question leaves it empty, so a reply that names
+ * no decision still counts (card-pointer.ts goneOn). A merge whose record is gone is still known by
+ * the card it went into (OrgThread.wasBy); with no time it left at, no word is certain. `lost`: words
+ * from then that may have been on it.
+ */
+function asLeft(now: OrgThread | undefined, threadId: string, left: OrgThread | undefined, records: readonly OrgThread[]): { card: OrgThread; lost: ThreadMessage[] } {
   const was = now?.wasBy?.[threadId];
-  const at = [left?.movedTo?.at, left?.mergedInto?.at].filter((x): x is string => !!x).sort()[0] ?? was?.at ?? '';
-  const its = !now ? left?.messages ?? [] : now.id === threadId ? now.messages : now.messages.filter((m) => m.mergedFrom === threadId);
-  return { ...(now ?? left), id: threadId, title: left?.title ?? was?.title ?? '', messages: its.filter((m) => m.at < at) } as OrgThread;
+  const at = [left?.movedTo?.at, left?.mergedInto?.at].filter((x): x is string => !!x).sort()[0] ?? was?.at;
+  const { its, lost } = !now ? { its: left?.messages ?? [], lost: [] } : now.id === threadId ? { its: now.messages, lost: [] } : cameFrom(now, threadId, left, records);
+  const card = { ...(left?.mergeKept?.from ?? left), id: threadId, title: left?.title ?? was?.title ?? '' };
+  return at
+    ? { card: { ...card, messages: its.filter((m) => m.at < at) } as OrgThread, lost: lost.filter((m) => m.at < at) }
+    : { card: { ...card, messages: [] as ThreadMessage[] } as OrgThread, lost: [...its, ...lost] };
 }
 
 /** The place a card went to: by name, or nothing where `task` may not be told it (ask-repeat.ts privacyAllows), and the note then says "another place". */
@@ -98,12 +134,13 @@ export function threadsReader(readThreads: (node: string) => Promise<{ threads: 
 
 /**
  * The card `at` as `task`, which points at it, may read it: with only what was on it before it left,
- * when it moved or was merged, and how it ended (null: it has not). Null: nothing certain is known
- * (a read failed; an empty list may be one, utils/fs.ts).
+ * when it moved or was merged, and how it ended (null: it has not). `lost`: words that may have been on
+ * it and cannot be told from others where it went. Null: nothing certain is known (a read failed; an
+ * empty list may be one, utils/fs.ts).
  */
 export async function pointedCard(
   task: Task, at: { node: string; threadId: string }, all: readonly Task[], threadsOf: ThreadsOf, wentOn: (card: OrgThread) => boolean,
-): Promise<{ card: OrgThread; end: CardEnd | null } | null> {
+): Promise<{ card: OrgThread; end: CardEnd | null; lost: readonly ThreadMessage[] } | null> {
   const { mark: there, threads } = await followedPlace({ ask: '', with: '', at: '', node: at.node, threadId: at.threadId }, threadsOf);
   if (!threads) return null;
   const now = threads.find((t) => t.id === there.threadId);
@@ -111,10 +148,10 @@ export async function pointedCard(
   const holder = all.find((t) => t.id === node);
   if (!now && !threads.length && holder) return null;
   const merged = there.threadId !== at.threadId;
-  if (!merged && node === at.node) return { card: now ?? { id: at.threadId, title: '', messages: [] as OrgThread['messages'] } as OrgThread, end: cardEnd(now, holder, !!now && wentOn(now)) };
-  const left = (await threadsOf(at.node))?.find((t) => t.id === at.threadId);
+  if (!merged && node === at.node) return { card: now ?? { id: at.threadId, title: '', messages: [] as OrgThread['messages'] } as OrgThread, end: cardEnd(now, holder, !!now && wentOn(now)), lost: [] };
+  const old = (await threadsOf(at.node)) ?? [];
   const place = await placeFor(task, node, now, merged, all);
-  return { card: asLeft(now, at.threadId, left), end: { how: merged ? 'merged' : 'moved', ...place } };
+  return { ...asLeft(now, at.threadId, old.find((t) => t.id === at.threadId), [...threads, ...old]), end: { how: merged ? 'merged' : 'moved', ...place } };
 }
 
 /**
@@ -132,5 +169,9 @@ export async function pointerEndLine(task: Task | null | undefined): Promise<str
   // He wrote there: the pointer's own note brings that (card-answered.ts).
   if (!read || hisRepliesSince(read.card, ref).length) return '';
   const end = read.end ?? (asksHim(read.card) ? null : { how: 'off' as const });
-  return end ? `You had left this decision to ${cardName(read.card, ref.taskId, all)}. That card ${endWords(end)}, and he wrote nothing there to it, so your own ask is before him again: keep it only if you still need it, and do not point at that card.` : '';
+  if (!end) return '';
+  const unread = hisRepliesSince({ ...read.card, messages: [...read.lost] }, ref).length > 0;
+  const wrote = unread ? 'what he may have written there to it could not be read' : 'he wrote nothing there to it';
+  const first = unread && 'to' in end && end.to ? 'read the card it went into first, ' : '';
+  return `You had left this decision to ${cardName(read.card, ref.taskId, all)}. That card ${endWords(end)}, and ${wrote}, so your own ask is before him again: ${first}keep it only if you still need it, and do not point at that card.`;
 }

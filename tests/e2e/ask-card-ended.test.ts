@@ -6,7 +6,8 @@
  * decision to a card of a teammate; the card then ends in each way a card can.
  *
  *   ENDINGS: each way, made by the store's own writers where there is one.
- *   told     he wrote on the card and the subtask was told, so it follows the card: one note says how it ended
+ *   told     he wrote on the card and the subtask was told, so it follows the card: one note says how it ended;
+ *            once with a reply that names the decision, once with a plain Follow up, which names none
  *   untold   nobody wrote there: its own ask comes back on him by itself, and its session learns why
  *
  * A new ending goes in ENDINGS: the class fails while one leaves the subtask waiting with no note and
@@ -126,16 +127,19 @@ async function pointing(): Promise<Case> {
 }
 const notes = (c: Case) => sent.filter((m) => m.sid === c.s.sid && m.text.includes(c.th)).map((m) => m.text)
 
-/** He asked back on the card, the subtask was told that, and it still waits there. */
-async function told(): Promise<Case> {
+/** He asked back on the card, the subtask was told that, and it still waits there. `named`: his reply names the decision; a Follow up names none. */
+async function told(named = true): Promise<Case> {
   const c = await pointing()
-  await replyOnThread({ viewer: c.holder, node: c.holder, threadId: c.th, text: 'What would each cost?', askId: `ask-${c.th.slice(3)}`, by: 'human', at: now() })
+  await replyOnThread({ viewer: c.holder, node: c.holder, threadId: c.th, text: 'What would each cost?', ...(named ? { askId: `ask-${c.th.slice(3)}` } : {}), by: 'human', at: now() })
   await settle()
   await vi.waitFor(() => expect(notes(c)).toHaveLength(1), { timeout: 5000 })
   await vi.waitFor(async () => expect((await getTask(c.s.id)).card_follows).toMatchObject([{ node: c.holder, threadId: c.th }]), { timeout: 5000 })
   await tick()
   return c
 }
+
+/** The subtask's session cannot be told, until it is back (`hears`). */
+const away = (c: Case) => updateSessionRecord(c.s.sid, { archived: true } as never)
 
 const PRIVATE = { sync_hold: { target: 'local', state: 'private', by: 'user', at: '2026-12-20T00:00:00.000Z' } }
 const closes = (closed: () => NonNullable<OrgThread['closed']>) => (c: Case) => editCard(c.holder, c.th, (t) => ({ ...t, closed: closed() }))
@@ -145,12 +149,13 @@ const moves = (over: Record<string, unknown>, pointerOnly: boolean) => async (c:
   await moveThread({ threadId: c.th, from: { task: c.holder, title: 'Planner' }, to: { task: to, title: `Greenhouse plan ${c.th}` }, by: `task:${c.holder}`, kind: 'hand' })
   await popUp(false)
   await tick()
-  await editCard(to, c.th, (t) => ({ ...t, title: 'Heating the glass house' }))
+  // Its new holder asks him something else on it.
+  await editCard(to, c.th, (t) => ({ ...t, title: 'Heating the glass house', state: 'needs', ask: 'Heat the glass house at night?', askId: `ask-e${c.th.slice(4)}`, needsAt: now() }))
   await fileThreadMessage(to, { text: 'Words only for the plan.', images: [], via: 'follow-up', threadId: c.th, at: now(), key: `plan-${c.th}` })
 }
 
-/** `back`: told, its own ask is on him again too, since nothing he wrote is left where the card was; else it reads Waiting, and the note is its only wake. */
-interface Ending { back?: boolean; how: string; end: (c: Case) => Promise<unknown>; says: RegExp; later?: number; quiet?: boolean; open?: boolean }
+/** `back`: told, its own ask is on him again too, since nothing he wrote is left where the card was; else it reads Waiting, and the note is its only wake. `asksAnew`: another question on the very card, so which one a reply that names none answered is not certain (card-pointer.ts). */
+interface Ending { back?: boolean; how: string; end: (c: Case) => Promise<unknown>; says: RegExp; later?: number; quiet?: boolean; open?: boolean; asksAnew?: boolean }
 const ENDINGS: Ending[] = [
   { how: 'closed by him', end: closes(() => ({ how: 'acked', at: now(), by: 'human' })), says: /, was closed by him\./ },
   { how: 'closed by its session', end: closes(() => ({ how: 'dropped', at: now(), by: 'agent', told: true })), says: /, was closed\./ },
@@ -159,7 +164,7 @@ const ENDINGS: Ending[] = [
     how: 'merged into another card of the same task', back: true,
     end: async (c) => {
       const kept = c.th.replace('ce0d', 'ce1d')
-      await putCard(c.holder, card(c.holder, kept, c.ask, { title: 'Kept card about bulbs', askId: `ask-${c.th.slice(3)}`, needsAt: ago(40), createdAt: ago(41) }))
+      await putCard(c.holder, card(c.holder, kept, 'Order the bulbs from the market?', { title: 'Kept card about bulbs', needsAt: ago(40), createdAt: ago(41) }))
       await mergeThread(c.holder, c.th, kept, 'human', { sameDecision: true })
     },
     says: /, was merged into card th-ce1d\d{4} "Kept card about bulbs" of "Planner of bed \d{4}" \(/,
@@ -169,7 +174,7 @@ const ENDINGS: Ending[] = [
     end: async (c) => {
       const kept = c.th.replace('ce0d', 'ce2d')
       const to = await keeper(`Bulb order ${c.th}`)
-      await putCard(to, card(to, kept, c.ask, { title: 'Bulbs for all beds', askId: `ask-${c.th.slice(3)}`, needsAt: ago(40), createdAt: ago(41) }))
+      await putCard(to, card(to, kept, 'Order the bulbs from the market?', { title: 'Bulbs for all beds', needsAt: ago(40), createdAt: ago(41) }))
       expect(await mergeAcrossNodes({ from: c.holder, threadId: c.th, intoId: kept, by: 'human', opts: { sameDecision: true } })).toBeTruthy()
     },
     // The move is an end by itself: a pass between the two names the task alone.
@@ -185,7 +190,7 @@ const ENDINGS: Ending[] = [
     end: (c) => moveThread({ threadId: c.th, from: { task: c.holder, title: 'Planner' }, to: { task: c.s.id, title: c.s.title }, by: `task:${c.holder}`, kind: 'hand' }),
     says: /, was moved to your own Threads\.[\s\S]*It is yours now/,
   },
-  { how: 'asking another decision', end: (c) => editCard(c.holder, c.th, (t) => ({ ...t, state: 'needs', ask: 'Mulch it with bark or with straw?', askId: `ask-n${c.th.slice(4)}`, needsAt: now() })), says: /, went on to another question\./ },
+  { how: 'asking another decision', end: (c) => editCard(c.holder, c.th, (t) => ({ ...t, state: 'needs', ask: 'Mulch it with bark or with straw?', askId: `ask-n${c.th.slice(4)}`, needsAt: now() })), says: /, went on to another question\./, asksAnew: true },
   { how: 'settled by its task and left open', end: (c) => editCard(c.holder, c.th, (t) => ({ ...t, state: 'answered', reply: 'Bulbs are cheap this year.' })), says: /, asks him nothing any more: its task settled it or put it aside\./, later: HOUR, open: true },
   { how: 'put aside by its task', end: (c) => editCard(c.holder, c.th, (t) => ({ ...t, state: 'pending' })), says: /, asks him nothing any more: its task settled it or put it aside\./, later: HOUR, open: true },
   { how: 'left on a task that is complete', end: (c) => updateTaskRaw(c.holder, { phase: 'COMPLETE', status: 'done' } as never, { source: 'test' }), says: /, asks him nothing any more: its task is complete\./, later: HOUR, open: true },
@@ -212,19 +217,27 @@ afterAll(async () => {
 })
 
 describe('a subtask told of his words still waits on the card, and the card is', () => {
-  it.each(ENDINGS)('$how: one note says so, with what he wrote there and what to do', async ({ end, says, later, quiet, open, back }) => {
-    const c = await told()
+  it.each([true, false].flatMap((named) => ENDINGS.map((e) => ({ ...e, named, reply: named ? 'named the decision' : 'named no decision' }))))('$how, his reply $reply: one note says so, with what he wrote there and what to do', async ({ end, says, later, quiet, open, back, asksAnew, named }) => {
+    const c = await told(named)
+    // The second time nobody can be told until all of it is over: a new holder has changed the question by then.
+    if (!named) await away(c)
     await end(c)
     await settle()
-    expect((await getTask(c.s.id)).user_status?.state).toBe(back ? 'needs' : 'waiting')
+    if (!named) await updateSessionRecord(c.s.sid, { archived: false } as never)
+    expect((await getTask(c.s.id)).user_status?.state).toBe(back || (asksAnew && !named) ? 'needs' : 'waiting')
     // One still open is settled right after he wrote as a rule: nothing before the note with his words had its turn.
     if (later) { await clock(); expect(notes(c)).toHaveLength(1) }
     await clock(later)
     expect(notes(c)).toHaveLength(2)
     const note = notes(c)[1]!
     expect(note).toMatch(says)
-    if (!/is no longer there/.test(note)) expect(note).toContain('after what you were told: "What would each cost?".')
-    if (!/It is yours now/.test(note)) expect(note).toContain('If it does not and you still need your decision, ask him yourself, as a new one')
+    if (!/is no longer there/.test(note) && (named || !asksAnew)) expect(note).toContain('after what you were told: "What would each cost?".')
+    if (!/It is yours now/.test(note)) {
+      expect(note).toContain('If it does not and you still need your decision, ask him yourself, as a new one')
+      // Only where the card is over for it does nothing he writes there reach it any more.
+      expect(note.includes('nothing on that card will wake you for it')).toBe(!open)
+      expect(note.includes('What he writes on that card later still reaches you.')).toBe(!!open)
+    }
     expect(note).not.toContain('Words only for the plan')
     if (quiet) for (const w of ['Greenhouse', 'Heating']) expect(note).not.toContain(w)
     expect((await getTask(c.s.id)).card_follows ?? []).toHaveLength(open ? 1 : 0)
@@ -262,11 +275,108 @@ describe('a subtask waits on a card nobody wrote on, and the card is', () => {
   })
 })
 
+/** The card merged into a second one, and that into a third: `undo` as Organize merges, which keeps what takes a merge back. */
+async function mergeTwice(c: Case, { undo, last = {} }: { undo?: true; last?: Partial<OrgThread> } = {}): Promise<string> {
+  const [second, third] = ['ce4d', 'ce5d'].map((x) => c.th.replace('ce0d', x)) as [string, string]
+  await putCard(c.holder, card(c.holder, second, 'Order the bulbs from the market?', { title: 'Market order', needsAt: ago(40), createdAt: ago(41) }))
+  await putCard(c.holder, card(c.holder, third, 'Which shed holds the tools?', { title: 'Tool shed', needsAt: ago(50), createdAt: ago(51), ...last }))
+  for (const [from, into] of [[c.th, second], [second, third]] as const) {
+    await mergeThread(c.holder, from, into, 'human', { sameDecision: true, ...(undo ? { undo } : {}) })
+    await tick()
+  }
+  return third
+}
+/** He writes on the card meanwhile. */
+async function writesUnheard(c: Case, text: string): Promise<void> {
+  await away(c)
+  await replyOnThread({ viewer: c.holder, node: c.holder, threadId: c.th, text, by: 'human', at: now() })
+  await settle()
+  await tick()
+}
+const hears = async (c: Case) => { await settle(); await updateSessionRecord(c.s.sid, { archived: false } as never); await clock() }
+const NOT_READ = 'What he may have written there to your decision after what you were told could not be read'
+
+describe('a card merged twice', () => {
+  it('his words are read through the card between, when that merge kept the way back', async () => {
+    const c = await told(false)
+    await away(c)
+    const third = await mergeTwice(c, { undo: true })
+    await hears(c)
+    expect(notes(c)).toHaveLength(2)
+    expect(notes(c)[1]).toContain(`was merged into card ${third} "Tool shed"`)
+    expect(notes(c)[1]).toContain('after what you were told: "What would each cost?".')
+
+    const late = await pointing()
+    await writesUnheard(late, 'Garlic, all of it.')
+    await mergeTwice(late, { undo: true })
+    await hears(late)
+    expect(notes(late)).toHaveLength(1)
+    expect(notes(late)[0]).toContain('He wrote there: "Garlic, all of it."')
+  })
+
+  it('words that cannot be traced are never "he wrote nothing": the note says so and sends it to the card first', async () => {
+    const c = await told(false)
+    await writesUnheard(c, 'Garlic, all of it.')
+    const third = await mergeTwice(c)
+    await hears(c)
+    expect(notes(c)).toHaveLength(2)
+    const note = notes(c)[1]!
+    expect(note).toContain(`was merged into card ${third} "Tool shed"`)
+    expect(note).toContain(NOT_READ)
+    expect(note).toContain('Read the card it went into first. If that decides yours')
+    expect(note).not.toContain('wrote nothing')
+    await clock(5 * HOUR)
+    expect(notes(c)).toHaveLength(2)
+  })
+
+  it('the same into a place it may not be told: not read, and never sent there', async () => {
+    const hidden = await keeper('Greenhouse surprise', PRIVATE, false)
+    const c = await told(false)
+    await writesUnheard(c, 'Garlic, all of it.')
+    await mergeTwice(c, { last: { tasks: [hidden] } })
+    await hears(c)
+    expect(notes(c)).toHaveLength(2)
+    const note = notes(c)[1]!
+    expect(note).toContain('was merged into a card in another place.')
+    expect(note).toContain(NOT_READ)
+    expect(note).toContain('If you still need your decision, ask him yourself, as a new one')
+    for (const w of ['wrote nothing', 'Read the card', 'Tool shed', 'Greenhouse', 'Garlic']) expect(note).not.toContain(w)
+  })
+
+  it('before the subtask was told: its own ask is back, and the line does not say he wrote nothing', async () => {
+    const c = await pointing()
+    await writesUnheard(c, 'Garlic, all of it.')
+    const third = await mergeTwice(c)
+    await hears(c)
+    expect((await getTask(c.s.id)).user_status).toMatchObject({ state: 'needs' })
+    const why = (await sameAskQuestionFor(c.s.id)).split('\n').find((l) => l.startsWith('You had left this decision to')) ?? ''
+    expect(why).toContain(`was merged into card ${third} "Tool shed"`)
+    expect(why).toContain('what he may have written there to it could not be read')
+    expect(why).toContain('read the card it went into first')
+    expect(why).not.toContain('wrote nothing')
+  })
+
+  it('and he wrote nothing on it: other words of his on the kept card make no doubt', async () => {
+    const c = await told(false)
+    await away(c)
+    const said = now()
+    await tick()
+    const third = await mergeTwice(c)
+    // A third card, merged straight there: his reply on it is from before this one left.
+    const other = c.th.replace('ce0d', 'ce6d')
+    await putCard(c.holder, card(c.holder, other, 'Sharpen the spade?', { title: 'Spade', state: 'new', messages: [{ id: `tm-${other.slice(3)}`, at: said, text: 'Yes, sharpen it.', via: 'follow-up' }] as never }))
+    await mergeThread(c.holder, other, third, 'human', { sameDecision: true })
+    await hears(c)
+    expect(notes(c)).toHaveLength(2)
+    expect(notes(c)[1]).toContain('He wrote nothing there to your decision after what you were told')
+  })
+})
+
 describe('the notes of an ended card', () => {
-  it('his answer taken along by a merge before the subtask was told: his words, where the card went, once', async () => {
+  it.each([true, false])('his answer taken along by a merge before the subtask was told (it names the decision: %s): his words, where the card went, once', async (named) => {
     const c = await pointing()
     await updateSessionRecord(c.s.sid, { archived: true } as never)
-    await replyOnThread({ viewer: c.holder, node: c.holder, threadId: c.th, text: 'Garlic, all of it.', askId: `ask-${c.th.slice(3)}`, by: 'human', at: now() })
+    await replyOnThread({ viewer: c.holder, node: c.holder, threadId: c.th, text: 'Garlic, all of it.', ...(named ? { askId: `ask-${c.th.slice(3)}` } : {}), by: 'human', at: now() })
     await settle()
     await tick()
     const kept = c.th.replace('ce0d', 'ce1d')
