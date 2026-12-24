@@ -8,7 +8,8 @@
  *
  *  1. The old Threads list at 1440 px: each box says its own conversation's status (the Done one behind
  *     Earlier), the card's head says the thread's, the most urgent: Need you to read.
- *  2. The chat card of that reply: its head says the thread's status, its conversation its own.
+ *  2. The chat cards of two replies: one he has not read says the thread's status in its head, Need you
+ *     to read, once; one read by his later message is greyed, and its head asks nothing of him: Done.
  *  3. The switch off: no conversation word, and the head reads today's word again.
  *  Amendment 1: on both, the head shows the thread's title and one TLDR line, its summary's first
  *  sentence (thread-tldr.ts headTldrOf): the thread has no description of its own, so the Threads card
@@ -38,6 +39,9 @@ let releaseServer: RestoreServerFlags | null = null
 // Ids as the store makes them, hex only (card-tag.ts THREAD_ID): a reply's card lines naming any other id are no card lines.
 const T = 'th-00000000c501'
 const M = { done: 'tm-00000000c511', fyi: 'tm-00000000c512', working: 'tm-00000000c513' }
+/** A thread whose one answer he has not read, with no message of his after it. */
+const T2 = 'th-00000000c502'
+const M2 = 'tm-00000000c521'
 const FLAGS = ['threads_chat_cards', 'threads_modes', 'reply_thread_line', 'threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_conversation_status', 'threads_layers', 'threads_ack_stays']
 
 const now = Date.now()
@@ -51,9 +55,19 @@ const TLDR = 'The tulip bed is planned for October.'
 /** His first message: never the Threads card's line (2026-12-19, thread-tldr.ts headTldrOf: no sentence of a message). */
 const OPENED = 'Which tulips flower first?'
 const WRITTEN = [cardOpenLine(T), PART, END].join('\n')
+const REPLY2_AT = at(15)
+const FILED2_AT = new Date(Date.parse(REPLY2_AT) + 1_300).toISOString()
+const ASK2 = `CS_ASK2 when do the crocuses go in? ${STAMP}`
+const PART2 = 'CS_CROCUS They go in by the end of September, under the lawn.'
+const END2 = `<walnut-card thread="${T2}" state="answered" latest="By the end of September"/>`
+const WRITTEN2 = [cardOpenLine(T2), PART2, END2].join('\n')
+/** What the session wrote, by row: the transcript's raw words. */
+const RAW: Record<string, string> = { 'cs-1': WRITTEN, 'cs-2': WRITTEN2 }
 const ROWS = [
   { role: 'user', text: ASK, timestamp: at(21), msgId: 'cs-u1' },
   { role: 'assistant', text: PART, hidden: [cardOpenLine(T), END].join('\n'), timestamp: REPLY_AT, msgId: 'cs-1', wrote: [{ id: T, title: `Tulip bed ${STAMP}`, turnAt: FILED_AT }] },
+  { role: 'user', text: ASK2, timestamp: at(16), msgId: 'cs-u2' },
+  { role: 'assistant', text: PART2, hidden: [cardOpenLine(T2), END2].join('\n'), timestamp: REPLY2_AT, msgId: 'cs-2', wrote: [{ id: T2, title: `Crocus lawn ${STAMP}`, turnAt: FILED2_AT }] },
 ]
 const reply = (name: string, minAgo: number | string, text: string, more: Record<string, unknown> = {}) => {
   const when = typeof minAgo === 'string' ? minAgo : at(minAgo)
@@ -86,6 +100,10 @@ test.beforeAll(async ({ request }) => {
       { id: M.working, at: at(5), text: 'And should the bed get bone meal this year?', via: 'chat', req: 3, round: 'C', replies: [] },
     ],
     turnWrites: [{ sid: MOCK_SESSION_ID, at: FILED_AT, row: 'cs-1' }],
+  }, {
+    id: T2, title: `Crocus lawn ${STAMP}`, titled: true, state: 'answered', createdAt: at(16), updatedAt: FILED2_AT, tno: 4,
+    messages: [{ id: M2, at: at(16), text: ASK2, via: 'chat', sid: MOCK_SESSION_ID, answer: { at: FILED2_AT, text: PART2, sid: MOCK_SESSION_ID }, req: 1, round: 'A', replies: [reply('A1', FILED2_AT, PART2, { sid: MOCK_SESSION_ID })] }],
+    turnWrites: [{ sid: MOCK_SESSION_ID, at: FILED2_AT, row: 'cs-2' }],
   }])
 })
 
@@ -159,7 +177,7 @@ test('the old Threads list: each conversation its own status, the head the threa
   expect(errors).toEqual([])
 })
 
-test('the chat card: its head the thread\'s status, its own said again only where it differs', async ({ page }) => {
+test('the chat cards: the head of one he has not read says Need you to read, once; of one read by his later message, Done', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -168,7 +186,7 @@ test('the chat card: its head the thread\'s status, its own said again only wher
   await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
     const url = new URL(route.request().url())
     if (url.searchParams.get('raw') !== '1') return route.fallback()
-    const messages = ROWS.map((r) => ({ ...r, ...(r.msgId === 'cs-1' ? { rawText: WRITTEN } : {}) }))
+    const messages = ROWS.map((r) => ({ ...r, ...(RAW[r.msgId] ? { rawText: RAW[r.msgId] } : {}) }))
     await route.fulfill({ json: { messages, cursor: ROWS.length, delta: false } })
   })
   const hist = await open(page)
@@ -176,15 +194,31 @@ test('the chat card: its head the thread\'s status, its own said again only wher
   await expect(hist).toContainText('CS_ASK', { timeout: 60_000 })
   const panel = page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`)
   await pickCards(page, panel)
-  const card = hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${T}"]`)
+  const cardOf = (id: string) => hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${id}"]`)
+  // His to read: the head says so, the card's own status says it no second time, and its Acknowledge is there.
+  const unread = cardOf(T2)
+  await expect(unread).toBeVisible({ timeout: 30_000 })
+  await expect(unread.getByTestId('org-thread-state')).toHaveText('Need you to read')
+  await expect(unread.getByTestId('chat-thread-card-conversation')).toHaveCount(0)
+  await expect(unread.getByTestId('chat-thread-card-ack')).toBeVisible()
+  await expect(unread.getByTestId('chat-thread-card-words')).toContainText('by the end of September')
+  // Read by his later message on the thread (the test above: exchangesOf `later`): the card is greyed and says
+  // Read, and since 2026-12-23 (e1b9145ede, chat-thread-card-grey.ts greyedHead) the head of a greyed card asks
+  // nothing he has done. The thread is not Done: its card in the list says Need you to read (the test above).
+  const card = cardOf(T)
   await expect(card).toBeVisible({ timeout: 30_000 })
-  await expect(card.getByTestId('org-thread-state')).toHaveText('Need you to read')
+  await expect(card).toHaveAttribute('data-ack-stay-box', '')
+  await expect(card.getByTestId('thread-ack-stay-label')).toHaveText('Read')
+  // Its Acknowledge is only the label's room: nothing he can press.
+  await expect(card.getByTestId('chat-thread-card-ack')).toBeHidden()
+  await expect(card.getByTestId('org-thread-state')).toHaveText('Done')
   await expect(card.getByTestId('chat-thread-card-title')).toHaveText(`Tulip bed ${STAMP}`)
   await expect(card.getByTestId('org-thread-tldr')).toHaveText(TLDR)
-  // The card is that one message, and its own status is the head's very word: said once.
+  // The card is one message, and its status is said once, in the head.
   await expect(card.getByTestId('chat-thread-card-conversation')).toHaveCount(0)
   // The card keeps its words (its Acknowledge follows the old view's read of the box: see convstatus/left.md).
   await expect(card.getByTestId('chat-thread-card-words')).toContainText('three times as deep')
   await shot(page, card, 'chat-card')
+  await shot(page, unread, 'chat-card-unread')
   expect(errors).toEqual([])
 })
