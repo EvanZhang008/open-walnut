@@ -181,19 +181,6 @@ async function openThreadsOnly(page: Page, request: Parameters<typeof send>[0], 
   return view
 }
 
-/** The box menu is inside the window and leaves its own "..." button uncovered. */
-async function expectMenuPlaced(page: Page, menu: Locator, button: Locator): Promise<void> {
-  const box = (await menu.boundingBox())!
-  const btn = (await button.boundingBox())!
-  const win = page.viewportSize()!
-  expect(box.x, 'menu left edge').toBeGreaterThanOrEqual(0)
-  expect(box.y, 'menu top edge').toBeGreaterThanOrEqual(0)
-  expect(box.x + box.width, 'menu right edge').toBeLessThanOrEqual(win.width)
-  expect(box.y + box.height, 'menu bottom edge').toBeLessThanOrEqual(win.height)
-  const apart = box.x + box.width <= btn.x + 1 || btn.x + btn.width <= box.x + 1 || box.y + box.height <= btn.y + 1 || btn.y + btn.height <= box.y + 1
-  expect(apart, 'the menu leaves its button uncovered').toBe(true)
-}
-
 /**
  * A boxed card's own Acknowledge (review round 2, state K): the box's key (`boxAck`, the same class and
  * look), in the answer row after the box and before Snooze, the row on one line, nothing cut.
@@ -396,16 +383,10 @@ for (const width of [1440, 800]) {
       await expect(boxesOf(c).nth(1).locator('.org-thread-box-handed')).toBeVisible()
       await expect(boxesOf(cardIn(view, T.h)).first().getByTestId('org-thread-entry-ack')).toHaveCount(0)
       await expect(boxesOf(cardIn(view, T.h)).first().locator('.org-thread-entry-by')).toContainText('No answer yet')
-      // The card's own "..." (threads_layers) beside Snooze.
+      // The card's own menus among its tools.
       await expect(c.locator('.org-thread-actions .ask-card-tools button[aria-haspopup]').last()).toBeVisible()
-      // I: the "..." of C's second box open, in the window, never over its own button.
-      const more = boxesOf(c).nth(1).getByTestId('org-thread-box-more')
-      await more.click()
-      const menu = page.getByTestId('org-thread-box-menu')
-      await expect(menu).toBeVisible()
-      await expectMenuPlaced(page, menu, more)
-      await still(c, 'I')
-      await page.keyboard.press('Escape')
+      // No chat beside the card and nothing to snooze: a box has no "..." (it holds no row that moves a message).
+      await expect(boxesOf(c).nth(1).getByTestId('org-thread-box-more')).toHaveCount(0)
       expect(errors).toEqual([])
     })
   }

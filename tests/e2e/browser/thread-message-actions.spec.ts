@@ -358,9 +358,9 @@ test('ten minutes later the message asks to be read again, with no reload', asyn
   expect(await page.evaluate(() => (window as unknown as { samePage?: true }).samePage)).toBe(true)
 })
 
-test('threads_keys_below off: the menu is as it was', async ({ page }) => {
+test('threads_keys_below off: a box with no chat beside it has no menu', async ({ page }) => {
   const it = await openCard(page, 1280, threadId(1280, OFF), { on: [], off: [SWITCH, REQUESTS] })
-  const menu = await openMenu(page, boxOf(it, msg(1280, OFF, 1)))
-  await expect(menu.getByText('Show in chat')).toBeVisible()
-  await expect(menu.getByText(/snooze/i)).toHaveCount(0)
+  // No chat beside it and no snooze: nothing for a menu to hold, so the box has none.
+  await expect(boxOf(it, msg(1280, OFF, 1))).toBeVisible()
+  await expect(boxOf(it, msg(1280, OFF, 1)).getByTestId('org-thread-box-more')).toHaveCount(0)
 })

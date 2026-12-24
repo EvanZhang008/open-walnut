@@ -56,13 +56,14 @@ export function ThreadParentLine({ t, all, state, node, liveLink = false }: {
   liveLink?: boolean;
 }) {
   const line = useParentLine(t, all);
+  const on = useExperimental('threads_layers');
   const { held, press } = useTakeBack(t, state);
   const host = useContext(ReplyThreadContext);
   const elsewhere = useContext(SeenElsewhere);
   // How many times the title was clicked: a named parent goes to the next other card on each (parentTarget).
   const clicks = useRef(0);
   // Taken back, and it hangs under nothing now: the line he pressed says so in its place.
-  if (!line) return held?.done ? <p className="org-thread-parent-line" data-testid="org-thread-parent-line" data-undone="">{changeWords(held.c).undone}</p> : null;
+  if (!line) return on && held?.done ? <p className="org-thread-parent-line" data-testid="org-thread-parent-line" data-undone="">{changeWords(held.c).undone}</p> : null;
   const c = held?.done ? undefined : held?.c ?? splitOfParent(t) ?? t.undoable?.find((x) => x.kind === 'group');
   const aim = parentTarget(line, clicks.current);
   const show = (e: MouseEvent<HTMLElement>) => {

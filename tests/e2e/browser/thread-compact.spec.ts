@@ -253,7 +253,7 @@ async function openMenu(page: Page, card: Locator): Promise<Locator> {
   return menu
 }
 
-test('the switch off: three boxes as today, and the menu offers nothing of Compact', async ({ page }) => {
+test('the switch off: three boxes as today, and no menu', async ({ page }) => {
   await openList(page, ['threads_compact'])
   const card = await openCard(page, tid(K.heat))
   await expect(boxesOf(card)).toHaveCount(3)
@@ -262,12 +262,9 @@ test('the switch off: three boxes as today, and the menu offers nothing of Compa
   await expect(card.getByTestId('org-thread-entry-ack')).toHaveCount(3)
   await expect(card.getByTestId('org-thread-ack-all')).toHaveText(ackRepliesLabel(3))
   await expect(card).not.toContainText('combined')
-  // Two unread replies and no record: the card's menu is the layers' alone.
+  // Two unread replies and no record: the card's menu held Compact alone, so it is gone.
   const two = await openCard(page, tid(K.menu))
-  const menu = await openMenu(page, two)
-  await expect(menu.getByRole('menuitem', { name: COMPACT_WORDS })).toHaveCount(0)
-  await expect(menu.getByRole('menuitem', { name: UNDO_COMPACT_WORDS })).toHaveCount(0)
-  await page.keyboard.press('Escape')
+  await expect(two.getByTestId('org-thread-menu-btn')).toHaveCount(0)
 })
 
 test('three unread replies and a record: one combined box, its fold closed, one key', async ({ page }) => {
