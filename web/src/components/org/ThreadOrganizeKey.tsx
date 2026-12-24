@@ -3,14 +3,14 @@
  * menu of the four actions (ThreadOrganizeMenu.tsx) and starts what a press there asks for:
  *
  *   a row            runs that action alone. Compact and Close run at once (each change can be
- *                    taken back); Merge runs and opens its proposals; the one that sends a request
+ *                    taken back); Merge runs and opens its merges, each with an Undo; the one that sends a request
  *                    to agents asks first, for that step only, naming the agents it goes to and
  *                    the tasks it leaves out (ThreadOrganizeRun.tsx StaleConfirm);
  *   Run all four…    the confirm (ThreadOrganizeRun.tsx RunAllConfirm), then the run. With no
  *                    agent to ask, the confirm says no request will be sent and the run leaves the
  *                    step that sends out (thread-organize-model.ts runAllSteps); with the count of
  *                    agents not finished in time, it says so and the step stays;
- *   Merges           the merges proposed and the ones he applied, with no run (the panel's section);
+ *   Merges           the merges that can be undone, with no run (the panel's section);
  *   View prompt      the action's prompt dialog (ThreadOrganizePrompt.tsx).
  *
  * A new run takes the place of the result still shown, and with it the rows that undo what the last

@@ -35,7 +35,7 @@ import { doneNow, readsMerges } from './thread-organize-undo';
 import { ThreadOrganizeMerges } from './ThreadOrganizeMerges';
 import { ThreadOrganizeResult } from './ThreadOrganizeResult';
 import type { OrganizeRunHandle } from './useThreadOrganize';
-import { useOrganizeMerges } from './useThreadOrganizeMerges';
+import { mergesNowOf, useOrganizeMerges } from './useThreadOrganizeMerges';
 import '@/styles/thread-organize.css';
 
 /**
@@ -117,7 +117,7 @@ export function ThreadOrganizeRun({ node, handle }: { node: string; handle: Orga
   const m = useOrganizeMerges(node);
   const busy = runBusy(run);
   // The node's merges, read once the run's merge read ended (or the merges were opened alone): the
-  // result counts what is left to check and what he merged from this list, not from the step's answer.
+  // result counts what can be undone from this list, not from the step's answer.
   const reads = !!run && !busy && readsMerges(run);
   // What he waits for is in front of him when it comes: the panel's top just under the list's bar
   // row (thread-focus.ts bringUnderBar, the one write for it) when the run starts, and again at each
@@ -143,12 +143,12 @@ export function ThreadOrganizeRun({ node, handle }: { node: string; handle: Orga
   useEffect(() => { if (reads) load(); }, [reads, id, node]); // eslint-disable-line react-hooks/exhaustive-deps -- once per run that read the merges
   if (!run) return null;
   // What each step did as it stands now (an Undo or a Reopen since changes it): the head, the rows and both check marks read this one reader.
-  const done = doneNow(run, handle.threads, { rows: m.loaded ? m.rows : null, split: m.split });
+  const done = doneNow(run, handle.threads, mergesNowOf(m));
   const head = runHead(run, done);
   const next = continueOf(run);
   // Every line of the panel starts at its one left edge: a mark takes room only where one is drawn
   // (the head's own; the steps' column while a step has one), so with no mark the head, the steps and
-  // the sections under them start together (2026-12-23: after a Split back nothing was marked, and
+  // the sections under them start together (2026-12-23: after an Undo of a merge nothing was marked, and
   // the head and the step stood 22 px right of "Merges").
   const headMark = busy ? <span className="wn-spinner" /> : endedWhole(run, done) ? ICON_CHECK : null;
   const lines = run.steps.map((step) => stepLine(run, step, done));

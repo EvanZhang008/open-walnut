@@ -104,18 +104,31 @@ export function refusedWords(mark: UndoMark | undefined): string | null {
   return typeof mark === 'object' && 'refused' in mark ? mark.refused : null;
 }
 
-/** What "Undo all" would still take back now: not taken back yet, none on its way, none the server refused, and a close only while it is Organize's. Pure. */
-export function undoLeft(s: OrganizeRun, live?: readonly LiveThread[] | null): { compacts: string[]; closes: string[] } {
+/** The merges of this run, by key ("from>into"). Pure. */
+const mergesOf = (s: OrganizeRun): string[] => ((s.steps.find((x) => x.id === 'merge' && x.status === 'done')?.result as OrganizeResults['merge'] | undefined)?.merged ?? []).map((m) => `${m.from}>${m.into}`);
+
+/** The node's merges as the page holds them: the server's live list (null: not read yet) and the ones he undid since the run started, by key. */
+export interface MergesNow { rows: ReadonlyArray<{ pair: { from: string; into: string } }> | null; undone: readonly string[] }
+
+/** How many merges the run made. Pure. */
+export const mergesMade = (s: OrganizeRun): number => mergesOf(s).length;
+
+/** The merges of this run that an Undo still takes back: on the node's live list. None before it is read. Pure. */
+function mergesLeft(s: OrganizeRun, now: MergesNow | undefined): string[] {
+  const listed = new Set((now?.rows ?? []).map((r) => `${r.pair.from}>${r.pair.into}`));
+  return mergesOf(s).filter((k) => listed.has(k));
+}
+
+/** What "Undo all" would still take back now: not taken back yet, none on its way, none the server refused, a close only while it is Organize's, a merge while the live list holds it. Pure. */
+export function undoLeft(s: OrganizeRun, live?: readonly LiveThread[] | null, merges?: MergesNow): { compacts: string[]; closes: string[]; merges: string[] } {
   const u = undoable(s);
   const open = (key: string): boolean => s.undo[key] !== 'done' && s.undo[key] !== 'busy' && refusedWords(s.undo[key]) === null;
   return {
     compacts: u.compacts.map((c) => c.thread).filter((t) => open(compactKey(t))),
     closes: u.closes.map((c) => c.thread).filter((t) => open(closeKey(t)) && closeNowOf(s, t, live) === 'organize'),
+    merges: mergesLeft(s, merges),
   };
 }
-
-/** The node's merges as the page holds them: its live list (null: not read yet) and the pairs he split back since the run started, by key ("from>into"). */
-export interface MergesNow { rows: readonly ListedPair[] | null; split: readonly string[] }
 
 /** What is left of a step's change (`left` of `of` still stand): its words as they are now, marked undone in whole or in part. Pure. */
 function leftOf(d: StepDone, of: number, left: number, gone: string, part: string): StepDone {
@@ -131,10 +144,8 @@ function leftOf(d: StepDone, of: number, left: number, gone: string, part: strin
  * of it went back, that it was undone. 2026-12-23: after "Undo all" the head still said "Combined 2
  * replies into 1." under its check mark, and only "Nothing is left to undo." said otherwise.
  *
- * The merges the run proposed read the same way, from the node's live list (`merges`; none read yet:
- * what the step answered): proposed while none was applied, how many he applied, and how many of
- * those he split back since (the same day: the head still said "1 merge proposed." after a Split
- * back). Pure.
+ * The merges read the same way: one is back once he undid it here, or once the node's own lists hold
+ * the two threads apart again (its card's Undo). Pure.
  */
 export function doneNow(s: OrganizeRun, live?: readonly LiveThread[] | null, merges?: MergesNow): DoneReader {
   return (step) => {
@@ -157,18 +168,14 @@ export function doneNow(s: OrganizeRun, live?: readonly LiveThread[] | null, mer
         `Undone: ${countOf(u.closes.length, 'thread is', 'threads are')} open again`,
         `Closed ${countOf(stand.length, 'thread', 'threads')} · ${back} reopened`);
     }
-    if (step.id === 'merge' && merges?.rows) {
-      const mine = (step.result as OrganizeResults['merge']).proposals.map((p) => `${p.from.id}>${p.into.id}`);
-      const merged = new Set(merges.rows.filter((x) => x.status === 'merged').map((x) => `${x.pair.from}>${x.pair.into}`));
-      const applied = mine.filter((k) => merged.has(k)).length;
-      // Split back and not applied again: two threads once more, whether or not the pair is proposed anew.
-      const back = mine.filter((k) => !merged.has(k) && merges.split.includes(k)).length;
-      if (!applied && !back) return d;
-      const n = countOf(mine.length, 'merge', 'merges');
-      if (applied === mine.length) return { ...d, words: `${n} applied` };
-      if (back === mine.length) return { ...d, words: `${n} split back`, undone: 'all' };
-      const parts = [...(applied ? [`${applied} applied`] : []), ...(back ? [`${back} split back`] : [])];
-      return { ...d, words: `${d.words} · ${parts.join(' · ')}`, ...(back ? { undone: 'part' as const } : {}) };
+    if (step.id === 'merge') {
+      const mine = mergesOf(s);
+      const left = new Set(mergesLeft(s, merges));
+      const apart = (k: string): boolean => { const t = live?.find((x) => x.id === k.split('>')[0]); return !!merges?.rows && !left.has(k) && !!t && !t.mergedInto; };
+      const back = mine.filter((k) => merges?.undone.includes(k) || apart(k)).length;
+      return leftOf(d, mine.length, mine.length - back,
+        `Undone: ${countOf(mine.length, 'pair is', 'pairs are')} two threads again`,
+        `Merged ${countOf(mine.length - back, 'pair', 'pairs')} \u00b7 ${back} undone`);
     }
     return d;
   };
@@ -189,30 +196,6 @@ export function requestSent(s: OrganizeRun): boolean {
   return !!r && (r.sent.length > 0 || (r.unsure?.length ?? 0) > 0);
 }
 
-/** The proposals the merge step answered (the node's live list, once read, is what the page counts: useThreadOrganizeMerges.ts). Pure. */
-export function proposalsOf(s: OrganizeRun): number {
-  const r = s.steps.find((x) => x.id === 'merge' && x.status === 'done')?.result as OrganizeResults['merge'] | undefined;
-  return r?.proposals.length ?? 0;
-}
-
-/** A pair of the node's merge list, as far as it is counted (useThreadOrganizeMerges.ts MergeRow). */
-export interface ListedPair { status: 'proposed' | 'merged'; pair: { from: string; into: string } }
-
-/**
- * The merges of THIS run that "Undo all" leaves: the pairs its merge step proposed that are still
- * listed (`proposed`) and the ones of them he applied (`merged`), read from the node's live list.
- * A pair an earlier run proposed, or one he merged before, is not this run's and is not counted.
- * `rows` null: the list was not read yet, so what the step answered, none of it applied. Pure.
- */
-export function runMerges(s: OrganizeRun, rows: readonly ListedPair[] | null): { proposed: number; merged: number } {
-  const r = s.steps.find((x) => x.id === 'merge' && x.status === 'done')?.result as OrganizeResults['merge'] | undefined;
-  if (!r?.proposals.length) return { proposed: 0, merged: 0 };
-  if (!rows) return { proposed: r.proposals.length, merged: 0 };
-  const mine = new Set(r.proposals.map((p) => `${p.from.id}>${p.into.id}`));
-  const of = (status: ListedPair['status']): number => rows.filter((x) => x.status === status && mine.has(`${x.pair.from}>${x.pair.into}`)).length;
-  return { proposed: of('proposed'), merged: of('merged') };
-}
-
 /** The panel holds the node's merges: the run read them (its step ended, with an answer or with it lost), or he opened them. Pure. */
 export function readsMerges(s: OrganizeRun): boolean {
   return s.kind === 'review' || s.merges || s.steps.some((x) => x.id === 'merge' && x.status === 'done');
@@ -228,7 +211,7 @@ export const REPLACE_TITLE = 'Start a new run?';
 
 /**
  * What a new run takes away: the result shown is replaced, and with it the rows that undo what the
- * last run changed. Null when nothing would be lost (no result, a run on its way, nothing left to
+ * last run changed (its merges stay in the Merges row and on their cards, so they are not lost). Null when nothing would be lost (no result, a run on its way, nothing left to
  * undo): then a new run starts with no question. The changes themselves stay either way. Pure.
  */
 export function replaceWords(s: OrganizeRun | null, live?: readonly LiveThread[] | null): string | null {

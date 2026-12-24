@@ -12,7 +12,7 @@
  * step. An action with any count above 0 was counted (the one that cuts itself, the merge read,
  * answers what it had: at least that many).
  */
-import type { OrganizeActionId, OrganizeActionRow, OrganizeMergeList, OrganizePreview, OrganizeResults, OrganizeWho } from '@/api/org-organize';
+import type { OrganizeActionId, OrganizeActionRow, OrganizePreview, OrganizeResults, OrganizeWho } from '@/api/org-organize';
 
 export const ORGANIZE_WORDS = 'Organize';
 /** The key's words while a run is on its way: the wider of the two, whose room the key keeps (ThreadOrganizeKey.tsx). */
@@ -24,7 +24,7 @@ export const NOTHING_WORDS = 'Nothing to do';
 /** The word on a card whose agent flagged its words as no longer holding (ThreadOutdated.tsx). */
 export const OUTDATED_WORD = 'Outdated';
 export const VIEW_PROMPT_WORDS = 'View prompt';
-export const RUN_ALL_LINE = 'Says first what cannot be taken back. Merges come back as proposals.';
+export const RUN_ALL_LINE = 'Says first what cannot be taken back.';
 /** The name of the switch that turns Compact on (src/core/experimental.ts threads_compact): a part of Threads, with no row in Settings. */
 export const COMPACT_SWITCH_NAME = 'Several replies you have not seen on one thread become one card';
 export const COMPACT_OFF_WORDS = 'Compact is off';
@@ -198,7 +198,7 @@ export function confirmSteps(actions: readonly OrganizeActionRow[], preview: Org
     if (!words) return { id: a.id, name: a.name, words: nothingWords(a.id, preview, knows) };
     if (a.id === 'compact') return { id: a.id, name: a.name, words: `${words}: one card per thread` };
     if (a.id === 'close') return { id: a.id, name: a.name, words: `${words}: every reply already seen` };
-    if (a.id === 'merge') return { id: a.id, name: a.name, words: `${words} to read: proposals only` };
+    if (a.id === 'merge') return { id: a.id, name: a.name, words: `${words} to read: merged when sure` };
     return { id: a.id, name: a.name, words: `${words}: asked at the last step` };
   });
 }
@@ -208,7 +208,7 @@ export function confirmSendWords(p: RequestCount): string {
   if (!mayRequest(p)) return 'No request to agents will be sent: no stale card has an agent to ask now.';
   return `Cannot be taken back once sent: ${requestWords(p)}. It is sent only at the last step, to the agents whose cards are stale when the run reaches it; Stop before then and it is not sent.`;
 }
-export const CONFIRM_UNDO_WORDS = 'Can be undone: compacts and closes, and each merge you apply.';
+export const CONFIRM_UNDO_WORDS = 'Can be undone: compacts, closes and merges.';
 export const CONFIRM_SEEN_WORDS = 'Nothing is marked seen. Stop keeps what is already done.';
 /** The title of the confirm of the one action that sends, pressed alone: no count, the message says about how many. */
 export const CONFIRM_STALE_TITLE = 'Send the request to agents?';
@@ -268,10 +268,14 @@ export function closeDone(r: OrganizeResults['close']): StepDone {
   return { words: `Closed ${countOf(r.closed.length, 'thread', 'threads')}`, quiet: false, details };
 }
 
-/** What a merge step did: "2 merges proposed". Nothing is merged by it. Pure. */
+/** What a merge step did: "Merged 2 pairs", with the pairs it left apart. Pure. */
 export function mergeDone(r: OrganizeResults['merge']): StepDone {
-  if (!r.proposals.length) return { words: 'No merges proposed', quiet: true, details: [] };
-  return { words: `${countOf(r.proposals.length, 'merge', 'merges')} proposed`, quiet: false, details: [] };
+  const details = [
+    ...(r.proposals.length ? [`${countOf(r.proposals.length, 'pair', 'pairs')} left apart: not sure they are one subject`] : []),
+    ...r.kept.map((k) => `"${k.title}" stays apart from "${k.intoTitle}": ${k.why}`),
+  ];
+  if (!r.merged.length) return { words: 'Nothing to merge', quiet: true, details };
+  return { words: `Merged ${countOf(r.merged.length, 'pair', 'pairs')}`, quiet: false, details };
 }
 
 export const SENT_ONCE_WORDS = 'cannot be taken back';
@@ -341,27 +345,23 @@ const listed = (parts: readonly string[]): string => (parts.length <= 2 ? parts.
  * What "Undo all" takes back and what it cannot, said beside it before he presses. Null: the run
  * changed nothing that can be taken back.
  *
- *   compacts, closes   what a press would take back NOW (not what is already back, not a close that
- *                      is no longer Organize's);
- *   any                the run made a change of that kind at all;
- *   proposals, merged  the merge proposals of THIS run still listed and the ones of them he applied
- *                      (thread-organize-undo.ts runMerges: read from the node's live list, never a
- *                      pair of an earlier run): Undo all leaves both;
- *   sent               a request of THIS run went out (thread-organize-undo.ts requestSent);
- *   outdated           closes that took an Outdated mark off: a Reopen does not bring it back.
+ *   compacts, closes, merges  what a press would take back NOW (not what is already back, not a
+ *                             close that is no longer Organize's);
+ *   any       the run made a change of that kind at all;
+ *   sent      a request of THIS run went out (thread-organize-undo.ts requestSent);
+ *   outdated  closes that took an Outdated mark off: a Reopen does not bring it back.
  * Pure.
  */
-export function undoAllNote(x: { compacts: number; closes: number; any?: boolean; sent: boolean; proposals: number; merged?: number; outdated?: number }): string | null {
+export function undoAllNote(x: { compacts: number; closes: number; merges?: number; any?: boolean; sent: boolean; outdated?: number }): string | null {
   const can: string[] = [];
   if (x.compacts > 0) can.push(countOf(x.compacts, 'compact', 'compacts'));
   if (x.closes > 0) can.push(countOf(x.closes, 'close', 'closes'));
+  if ((x.merges ?? 0) > 0) can.push(countOf(x.merges!, 'merge', 'merges'));
   if (!can.length && !x.any) return null;
   const cannot: string[] = [];
   if (x.sent) cannot.push('the request to agents cannot be taken back');
-  if (x.proposals > 0) cannot.push(`the ${countOf(x.proposals, 'merge proposal stays', 'merge proposals stay')} listed`);
-  if ((x.merged ?? 0) > 0) cannot.push(`the ${countOf(x.merged!, 'merge you applied stays', 'merges you applied stay')} merged (Split back each)`);
   if ((x.outdated ?? 0) > 0) cannot.push(`${countOf(x.outdated!, 'Outdated mark', 'Outdated marks')} a close took off ${x.outdated === 1 ? 'does' : 'do'} not come back`);
-  return `${can.length ? `Undoes ${can.join(' and ')}` : 'Nothing is left to undo'}${cannot.length ? `; ${listed(cannot)}` : ''}.`;
+  return `${can.length ? `Undoes ${listed(can)}` : 'Nothing is left to undo'}${cannot.length ? `; ${listed(cannot)}` : ''}.`;
 }
 
 /** The key that opens the list of what a run changed: "Each change (5)"; with nothing changed, what it kept open. Pure. */
@@ -403,31 +403,14 @@ export function emptyPromptWords(overridden: boolean): string {
 export const NEVER_HEADING = 'What the server never lets this action do';
 export const NEVER_NOTE = 'Changing the prompt does not change these: the server checks every result.';
 
-/** One merge proposal's line: how sure, and why they are one subject. Pure. */
-export function proposalWords(p: { sure: boolean; why: string }): string {
-  const why = p.why.trim();
-  return `${p.sure ? 'Sure' : 'Not sure'}${why ? `: ${why}` : ''}`;
-}
-export const MERGES_NOTE = 'Nothing merges until you apply. Each pair is checked again when you do.';
-/** "Apply all (2)". Pure. */
-export function applyAllWords(n: number): string {
-  return `Apply all (${n})`;
-}
-/** Below this many pairs each pair's own Apply is the whole offer. */
-export const APPLY_ALL_FROM = 2;
-
-/** The head of the merges section: what is left to check and what he merged. Pure. */
-export function mergesHeadWords(proposed: number, merged: number): string {
-  if (proposed > 0) return `${countOf(proposed, 'merge', 'merges')} to check`;
-  return merged > 0 ? countOf(merged, 'merge', 'merges') + ' applied' : 'Merge proposals';
+/** The head of the merges section. Pure. */
+export function mergesHeadWords(merged: number): string {
+  return merged > 0 ? countOf(merged, 'merge', 'merges') : 'Merges';
 }
 
 export const MERGES_ROW_NAME = 'Merges';
-export const MERGES_ROW_LINE = 'Check the merges proposed, or split back one you applied.';
-/** The menu's row that opens the merges, with what it holds; null when the node has neither a proposal nor a merge to split back. Pure. */
-export function mergesRowWords(list: Pick<OrganizeMergeList, 'proposals' | 'merged'> | null): string | null {
-  const proposed = list?.proposals.length ?? 0;
-  const merged = list?.merged.length ?? 0;
-  if (!proposed && !merged) return null;
-  return [proposed ? `${proposed} to check` : '', merged ? `${merged} merged` : ''].filter(Boolean).join(' · ');
+export const MERGES_ROW_LINE = 'Threads Walnut or an agent merged. Undo makes one two threads again.';
+/** The menu's row that opens the merges, with how many can be undone; null when there is none. Pure. */
+export function mergesRowWords(merged: readonly unknown[] | null): string | null {
+  return merged?.length ? `${merged.length} merged` : null;
 }

@@ -31,7 +31,7 @@ import { NOT_SAVED_WORDS, UNREACHED_WORDS } from './thread-write-failure';
 import { previewWords, uncounted, type RequestCount } from './thread-organize-model';
 import { nextStep, reduceRun, runBusy, type OrganizeRun, type RunEvent, type UndoMark } from './thread-organize-run';
 import { COMPACT_AGAIN_WORDS, closeAtOf, closeKey, closeNowOf, compactKey, newlySeen, refusedWords, undoLeft, undoable, type LiveThread } from './thread-organize-undo';
-import { forgetOrganizeSplits, rereadOrganizeMerges } from './useThreadOrganizeMerges';
+import { forgetOrganizeUndone, organizeMergesNow, rereadOrganizeMerges, undoMerge } from './useThreadOrganizeMerges';
 
 const runs = new Map<string, OrganizeRun>();
 const driving = new Set<string>();
@@ -102,7 +102,7 @@ async function refresh(node: string): Promise<void> {
     // A count the server's deadline cut is 0 without meaning "nothing left": the step stays unknown.
     if (uncounted(step.id, preview)) dispatch(node, { type: 'checked', id: step.id, uncounted: true });
     else dispatch(node, { type: 'checked', id: step.id, left: previewWords(step.id, preview) });
-    // What a merge read proposed is the node's list, read again when the page holds it.
+    // The merges are the node's list, read again when the page holds it.
     rereadOrganizeMerges(node);
   } catch (err) {
     log.warn('org-threads', 'organize step not read again', { taskId: node, action: step.id, error: err instanceof Error ? err.message : String(err) });
@@ -190,7 +190,9 @@ async function reopen(node: string, thread: string, state: Store, held?: Organiz
 async function undoAll(node: string, store: RefObject<Store>): Promise<void> {
   const s = runs.get(node);
   if (!s || runBusy(s)) return;
-  const left = undoLeft(s, store.current.threads);
+  const left = undoLeft(s, store.current.threads, organizeMergesNow(node));
+  // The last step first: a merge he undoes gives back the thread as it was, a close or a compact of it included.
+  for (const key of left.merges) await undoMerge(node, key);
   for (const thread of left.compacts) await undoCompact(node, thread, s);
   for (const thread of left.closes) await reopen(node, thread, store.current, s);
 }
@@ -236,7 +238,7 @@ function runHandle(node: string, run: OrganizeRun | null, threads: OrganizeRunHa
     start: (kind, steps, request) => {
       if (runBusy(runs.get(node) ?? null)) return false;
       dispatch(node, { type: 'start', run: newRunId(), kind, steps, ...(request ? { request } : {}) });
-      forgetOrganizeSplits(node);
+      forgetOrganizeUndone(node);
       void drive(node);
       return true;
     },

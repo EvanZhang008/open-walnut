@@ -1,6 +1,6 @@
 /**
  * Organize on one node's Threads (experiment threads_organize; src/web/routes/org-organize-v1.ts):
- * the four actions behind the key at the top of the list, their prompts and the merge proposals.
+ * the four actions behind the key at the top of the list, their prompts and the merges to undo.
  * No call here marks anything read. Only `runOrganizeAction(node, 'stale', run)` sends anything to
  * an agent, and the same `run` id is sent once.
  *
@@ -14,7 +14,7 @@ import type { ThreadsCompactRun } from './org-threads-compact';
 import type { OrganizeActionId } from '../../../src/core/org/organize/types';
 import type { MergeProposal } from '../../../src/core/org/organize/merge-record';
 
-export type { OrganizeActionId, MergeProposal };
+export type { OrganizeActionId };
 
 /** The prompt in force for one action: his version when he saved one (with when and by whom), else Walnut's default. */
 export interface OrganizePrompt { text: string; default: string; overridden: boolean; at?: string; by?: string }
@@ -72,8 +72,8 @@ export interface OrganizeResults {
    * that carried an Outdated flag, which a Reopen does not bring back.
    */
   close: { closed: OrganizeCloseItem[]; kept: OrganizeCloseItem[]; left?: number; model?: boolean; unreadable?: number; outdatedDropped?: number };
-  /** Proposals only: nothing merges until his Apply. `read`: the pairs the step read. */
-  merge: { proposals: MergeProposal[]; read: number };
+  /** `merged`: the pairs its read was sure of; `kept`: sure, and refused by a rule; `proposals`: the ones it was not sure of, left apart. `read`: the pairs the step read. */
+  merge: { merged: OrganizeMerged[]; proposals: MergeProposal[]; kept: Array<{ title: string; intoTitle: string; why: string }>; read: number };
   stale: {
     agents: number;
     cards: number;
@@ -95,11 +95,8 @@ export interface OrganizeResults {
   };
 }
 
-/** A merge applied on this node that can still be split back: the thread that went (`from`, by the title it had) and the one kept. */
+/** A merge on this node that can still be undone: the thread that went (`from`, by the title it had) and the one kept. */
 export interface OrganizeMerged { from: string; into: string; title: string; intoTitle: string; at: string }
-
-/** The node's merges: the pairs proposed and not skipped, and the merges applied that Split back still undoes, newest first. */
-export interface OrganizeMergeList { proposals: MergeProposal[]; merged: OrganizeMerged[] }
 
 /** Statuses a call answers on purpose (off, refused, not this server): said in the page's own words, never a console error. */
 const QUIET = { quietStatuses: [400, 404, 409, 501] };
@@ -122,24 +119,13 @@ export async function runOrganizeAction<A extends OrganizeActionId>(node: string
   return (await apiPost<{ result: OrganizeResults[A] }>(`${BASE}run`, { node, action, run }, { ...QUIET, timeoutMs: RUN_MS })).result;
 }
 
-export async function fetchOrganizeMerges(node: string): Promise<OrganizeMergeList> {
-  const got = await apiGet<Partial<OrganizeMergeList>>(`${BASE}merges`, { node }, QUIET);
-  // A server from before `merged` lists the proposals alone.
-  return { proposals: got.proposals ?? [], merged: got.merged ?? [] };
+/** The node's merges an Undo still takes back, newest first. (The answer also lists the pairs a run was not sure of, for a session: the page draws none.) */
+export async function fetchOrganizeMerges(node: string): Promise<OrganizeMerged[]> {
+  return (await apiGet<{ merged?: OrganizeMerged[] }>(`${BASE}merges`, { node }, QUIET)).merged ?? [];
 }
 
-/** His Apply: `from` goes into `into`. Refused (409) when a rule no longer allows it; nothing is written then. */
-export async function applyOrganizeMerge(node: string, from: string, into: string): Promise<void> {
-  await apiPost(`${BASE}merges/apply`, { node, from, into }, QUIET);
-}
-
-/** His Skip: the pair is not proposed again while both cards read as they do now. */
-export async function skipOrganizeMerge(node: string, from: string, into: string): Promise<void> {
-  await apiPost(`${BASE}merges/skip`, { node, from, into }, QUIET);
-}
-
-/** Take an applied merge back: what `from` brought into `into` goes out again, into a thread of its own. */
-export async function splitBackOrganizeMerge(node: string, from: string, into: string): Promise<void> {
+/** Undo a merge: what `from` brought into `into` goes out again, into a thread of its own. */
+export async function undoOrganizeMerge(node: string, from: string, into: string): Promise<void> {
   await apiPost(`${BASE}merges/split-back`, { node, from, into }, QUIET);
 }
 

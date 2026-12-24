@@ -28,7 +28,7 @@
  * that result still holds a change he could undo (thread-organize-undo.ts replaceWords).
  *
  * The result's own marks live here too, so they last as long as the result does: each change taken
- * back (`undo`), the list of changes open, the closed list shown whole, the merge proposals open,
+ * back (`undo`), the list of changes open, the closed list shown whole, the merges open,
  * and the closes the node's list has shown as Organize's (`saw`: thread-organize-undo.ts).
  */
 import type { OrganizeActionId, OrganizeResults } from '@/api/org-organize';
@@ -83,7 +83,7 @@ export interface OrganizeRun {
   changes: boolean;
   /** The closed list shown whole ("Show all 12"). */
   allClosed: boolean;
-  /** The merge proposals open under the result. */
+  /** The merges open under the result. */
   merges: boolean;
   /** Threads of this run's closes the node's list has shown closed by Organize, with that close's time. */
   saw: Record<string, string>;
@@ -146,7 +146,7 @@ export function reduceRun(s: OrganizeRun | null, e: RunEvent): OrganizeRun | nul
   }
   if (e.type === 'review') {
     if (runBusy(s)) return s;
-    // Over a result that is still there, its proposals open; with no run, a panel of the merges alone.
+    // Over a result that is still there, its merges open; with no run, a panel of the merges alone.
     if (s) return s.merges ? s : { ...s, merges: true };
     return { ...EMPTY, run: '', kind: 'review', phase: 'done', steps: [], merges: true };
   }
@@ -161,8 +161,8 @@ export function reduceRun(s: OrganizeRun | null, e: RunEvent): OrganizeRun | nul
     case 'refused': {
       if (s.steps.find((x) => x.id === e.id)?.status !== 'running') return s;
       const steps = s.steps.map((x): RunStep => (x.id !== e.id ? x : e.type === 'done' ? { id: x.id, name: x.name, status: 'done', result: e.result } : { id: x.id, name: x.name, status: 'refused', why: e.why, rule: e.rule }));
-      // A merge step run on its own opens its proposals at once; in a run of all, he opens them from the result.
-      const merges = s.merges || (e.type === 'done' && e.id === 'merge' && s.kind === 'one' && (e.result as OrganizeResults['merge']).proposals.length > 0);
+      // A merge step run on its own opens its merges at once, each with its Undo; in a run of all, he opens them from the result.
+      const merges = s.merges || (e.type === 'done' && e.id === 'merge' && s.kind === 'one' && (e.result as OrganizeResults['merge']).merged.length > 0);
       return { ...s, steps, phase: afterStep(s.phase, steps), merges };
     }
     case 'failed':

@@ -171,9 +171,8 @@
 .org-organize-more { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-top: 2px; color: var(--fg-secondary); font-size: var(--font-size-sm); }
 .org-organize-merges-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-top: 6px; border-top: 1px solid var(--border); }
 
-/* The merge proposals: a section of the panel, each pair with its own keys. */
+/* The merges: a section of the panel, each with its own Undo. */
 .org-organize-merges { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-top: 8px; border-top: 1px solid var(--border); }
-.org-organize-merges-note { color: var(--fg-secondary); font-size: var(--font-size-sm); }
 /* The section's loading and empty lines are the family's row state (EmptyState.tsx), which keeps a
    row's inset for a list or a menu: here they are lines of the panel, and start at its left edge as
    its other lines do. */
@@ -184,9 +183,7 @@
 .org-organize-pair-said { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .org-organize-pair-said > p { margin: 0; overflow-wrap: anywhere; }
 .org-organize-pair-titles > strong { font-weight: 600; }
-.org-organize-pair-why, .org-organize-pair-keeps { color: var(--fg-secondary); font-size: var(--font-size-sm); line-height: 1.4; }
 .org-organize-pair-keys { flex: none; display: flex; align-items: center; gap: 6px; margin-left: auto; }
-.org-organize-apply-all { display: flex; }
 
 /* The prompt dialog: the words in force (or his field), then what the server never lets the action do. */
 /* Wider than the product's small dialog: a prompt is a dozen sentences. */

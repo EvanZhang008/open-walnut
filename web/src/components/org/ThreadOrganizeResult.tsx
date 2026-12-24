@@ -2,11 +2,9 @@
  * What a run of Organize changed, each change with its own way back (experiment threads_organize;
  * drawn inside the run's panel, ThreadOrganizeRun.tsx, once no call is out). Short until he opens it:
  *
- *   Undo all       takes back what can be taken back, one write at a time, and says beside it,
- *                  before he presses, what it cannot: a request to agents this run sent, the merge
- *                  proposals of this run that stay listed, the ones of them he applied (Split back
- *                  each), an Outdated mark a close took off. The merges are read from the node's
- *                  live list and counted only when this run proposed them;
+ *   Undo all       takes back what can be taken back, the run's merges too, one write at a time, and
+ *                  says beside it, before he presses, what it cannot: a request to agents this run
+ *                  sent, an Outdated mark a close took off;
  *   Each change    closed when the run ends ("Each change (5)"); open, the rows:
  *     a compact    "Combined 3 replies: <title>" with Undo (the Compact routes' undo, naming the
  *                  record this run wrote); combined again since, the row says so and has no key;
@@ -15,8 +13,7 @@
  *                  closed again, merged or moved since, the row says so and has no key, in the
  *                  page's words when its list shows it and in the server's when the server refused;
  *     kept         the threads the model kept open, with why;
- *   the merges     what is left to check and what he merged, with the key that opens them under
- *                  the result.
+ *   the merges     the node's merges that can be undone, with the key that opens them under the result.
  *
  * A write that did not go is said on its own row and its key stays. Nothing here marks anything seen.
  */
@@ -25,9 +22,9 @@ import { DisclosureButton } from '@/components/controls';
 import { CardWriteFailure, type WriteHow } from './thread-write-failure';
 import { CLOSED_SHOWN, closeSinceWords, countOf, eachChangeWords, showAllWords, undoAllNote } from './thread-organize-model';
 import type { OrganizeRun, UndoMark } from './thread-organize-run';
-import { closeKey, closeNowOf, compactKey, readsMerges, outdatedDropped, proposalsOf, refusedWords, requestSent, runMerges, undoLeft, undoable } from './thread-organize-undo';
+import { closeKey, closeNowOf, compactKey, mergesMade, outdatedDropped, readsMerges, refusedWords, requestSent, undoLeft, undoable } from './thread-organize-undo';
 import type { OrganizeRunHandle } from './useThreadOrganize';
-import { mergeCounts, type OrganizeMergesHandle } from './useThreadOrganizeMerges';
+import { mergesNowOf, type OrganizeMergesHandle } from './useThreadOrganizeMerges';
 
 /**
  * One change and its way back: the key, "Undone" once it went, and in the key's place what says
@@ -57,26 +54,23 @@ function ChangeRow({ words, mark, act, done, busyWords, how, since, onAct, testI
 /** `m`: the node's merges as the panel read them (useThreadOrganizeMerges.ts). */
 export function ThreadOrganizeResult({ run, handle, m }: { run: OrganizeRun; handle: OrganizeRunHandle; m: OrganizeMergesHandle }) {
   const { compacts, closes, kept } = undoable(run);
-  const left = undoLeft(run, handle.threads);
-  // The merges of the node as its live list has them; until it is read, what the step answered.
-  const merges = readsMerges(run) ? (m.loaded ? mergeCounts(m.rows) : { proposed: proposalsOf(run), merged: 0 }) : { proposed: 0, merged: 0 };
-  // What Undo all leaves of THIS run: its own proposals and the ones of them he applied, never a pair of an earlier run.
-  const own = runMerges(run, m.loaded ? m.rows : null);
+  const left = undoLeft(run, handle.threads, mergesNowOf(m));
   const dropped = outdatedDropped(run);
-  const note = undoAllNote({ compacts: left.compacts.length, closes: left.closes.length, any: compacts.length + closes.length > 0, sent: requestSent(run), proposals: own.proposed, merged: own.merged, outdated: dropped });
-  const undoing = Object.values(run.undo).some((mark) => mark === 'busy');
+  const note = undoAllNote({ compacts: left.compacts.length, closes: left.closes.length, merges: left.merges.length, any: compacts.length + closes.length + mergesMade(run) > 0, sent: requestSent(run), outdated: dropped });
+  const undoing = Object.values(run.undo).some((mark) => mark === 'busy') || m.rows.some((r) => r.busy);
   const more = closes.length > CLOSED_SHOWN;
   const shown = more && !run.allClosed ? closes.slice(0, CLOSED_SHOWN) : closes;
   const dom = useId();
   const changes = compacts.length + closes.length;
-  const mergesRow = merges.proposed > 0 || merges.merged > 0 || run.merges;
+  // The node's merges that can be undone, once its list is read.
+  const mergesRow = run.merges || (readsMerges(run) && m.rows.length > 0);
   if (!changes && !kept.length && !mergesRow) return null;
   return (
     <div className="org-organize-result" data-testid="thread-organize-result">
       {note && (
         <div className="org-organize-undo-all">
           <span className="org-organize-undo-note" id={`${dom}-undo-note`} data-testid="thread-organize-undo-note">{note}</span>
-          <button type="button" className="btn btn-sm" disabled={undoing || (!left.compacts.length && !left.closes.length)} aria-describedby={`${dom}-undo-note`} data-testid="thread-organize-undo-all" onClick={handle.undoAll}>Undo all</button>
+          <button type="button" className="btn btn-sm" disabled={undoing || (!left.compacts.length && !left.closes.length && !left.merges.length)} aria-describedby={`${dom}-undo-note`} data-testid="thread-organize-undo-all" onClick={handle.undoAll}>Undo all</button>
         </div>
       )}
       {(changes > 0 || kept.length > 0) && (
@@ -125,9 +119,9 @@ export function ThreadOrganizeResult({ run, handle, m }: { run: OrganizeRun; han
       )}
       {mergesRow && (
         <div className="org-organize-merges-row">
-          {/* Open, the list under it says how many are left and that nothing merges by itself: the row only names it. */}
+          {/* Open, the list under it says how many there are: the row only names it. */}
           <span className="org-organize-change-words" data-testid="thread-organize-merges-words">
-            {run.merges ? 'Merges' : merges.proposed > 0 ? `${countOf(merges.proposed, 'merge', 'merges')} to check: nothing merges until you apply` : `${countOf(merges.merged, 'merge', 'merges')} applied: Split back takes one back`}
+            {run.merges ? 'Merges' : `${countOf(m.rows.length, 'merge', 'merges')} you can undo`}
           </span>
           <DisclosureButton expanded={run.merges} data-testid="thread-organize-review" onClick={() => handle.show('merges', !run.merges)}>{run.merges ? 'Hide the merges' : 'Review'}</DisclosureButton>
         </div>

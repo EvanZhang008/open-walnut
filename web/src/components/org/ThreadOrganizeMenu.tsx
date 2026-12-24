@@ -3,8 +3,7 @@
  * ThreadOrganizeKey.tsx): one row per action of the server's registry, in its order. A row is TWO
  * controls, each its own stop for Tab and the arrow keys and each with its own name: the action
  * (its name, what a run would touch now) and "View prompt", a quiet icon key at the row's end. Under
- * the rows "Run all four…", then "Merges" while the node has a proposal to check or a merge to split
- * back. A plain menu, one line a row (2026-12-23, his words on the menu with a two-line description
+ * the rows "Run all four…", then "Merges" while the node has a merge to undo. A plain menu, one line a row (2026-12-23, his words on the menu with a two-line description
  * and a blue link in every row: "UI so ugly avoid this"): a row's one line of description is its
  * hover title and is still read with its name, and the one thing no action here does is said with
  * the menu's name, neither is drawn.
@@ -27,7 +26,7 @@
  */
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { fetchOrganizeActions, fetchOrganizeMerges, fetchOrganizePreview, organizeServerWords, organizeUnreached, type OrganizeActionId, type OrganizeActionRow, type OrganizeMergeList, type OrganizePreview } from '@/api/org-organize';
+import { fetchOrganizeActions, fetchOrganizeMerges, fetchOrganizePreview, organizeServerWords, organizeUnreached, type OrganizeActionId, type OrganizeActionRow, type OrganizeMerged, type OrganizePreview } from '@/api/org-organize';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
@@ -60,7 +59,7 @@ export function ThreadOrganizeMenu({ node, keyRef, busy, knows, onRun, onRunAll,
   knows?: MenuKnows;
   onRun: (id: OrganizeActionId, data: OrganizeMenuData) => void;
   onRunAll: (data: OrganizeMenuData) => void;
-  /** Open the node's merges (the proposals, and the merges to split back). */
+  /** Open the node's merges (the ones that can be undone). */
   onMerges?: () => void;
   onPrompt: (action: OrganizeActionRow) => void;
   /** `back`: the focus goes back to the key (Escape, a pick); false for a press elsewhere on the page. */
@@ -71,7 +70,7 @@ export function ThreadOrganizeMenu({ node, keyRef, busy, knows, onRun, onRunAll,
   // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
   const phone = usePhoneLayout();
   const [data, setData] = useState<OrganizeMenuData | null>(null);
-  const [merges, setMerges] = useState<OrganizeMergeList | null>(null);
+  const [merges, setMerges] = useState<OrganizeMerged[] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const placement = useMenuPlacement(true, keyRef, menuRef, { align: 'right', minHeight: 200, onAnchorLost: () => onClose(false) });
   useOverlayLayer({ open: true, refs: [menuRef, keyRef], onClose: (reason) => onClose(reason === 'escape') });
