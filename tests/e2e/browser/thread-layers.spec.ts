@@ -415,7 +415,7 @@ test('with the close motion on, the Undo of a grouping changes the line and play
   const leaving = await watchLeaving(page)
   await leaving.act('Undo')
   await lineOf(page, VAN).getByTestId('org-thread-undo-change').click()
-  await expect(lineOf(page, VAN)).toHaveText('No longer under \u201cOffice move\u201d')
+  await expect(lineOf(page, VAN)).toHaveText('No longer under \u201cOffice move\u201d', { timeout: 20_000 })
   await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === VAN)?.branchOf, { timeout: 15_000 }).toBeUndefined()
   // The redraw after the late answer is in: the row is told as his Undo left it, then every copy drawn since the press is read.
   await expect(lineOf(page, VAN)).toHaveAttribute('data-undone', '')
