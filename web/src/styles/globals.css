@@ -2375,7 +2375,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 
 .provenance-chip-copy:hover {
   background: var(--bg-hover);
-  color: var(--fg-secondary);
+  color: var(--fg);
 }
 
 .provenance-host {
@@ -2451,7 +2451,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 }
 
 .provenance-details > summary:hover {
-  color: var(--fg-secondary);
+  color: var(--fg);
 }
 
 .provenance-followup {
@@ -2727,7 +2727,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   cursor: pointer;
   padding: 0;
 }
-.permission-request-input-toggle:hover { color: var(--fg-secondary); }
+.permission-request-input-toggle:hover { color: var(--fg); }
 .permission-request-input-preview {
   margin-top: 4px;
   padding: 8px;
@@ -4777,7 +4777,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
 }
 
 .chat-task-context-toggle:hover {
-  color: var(--fg-secondary);
+  color: var(--fg);
 }
 
 .chat-task-context-label {
@@ -4911,7 +4911,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
 }
 
 .chat-route-info-toggle:hover {
-  color: var(--fg-secondary);
+  color: var(--fg);
 }
 
 .chat-route-info-label {
@@ -5157,7 +5157,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
 
 .bash-tool-expand-btn:hover {
   background: var(--bg-hover);
-  color: var(--fg-secondary);
+  color: var(--fg);
 }
 
 /* Popup body (inside plan-popup-container shell) */
@@ -5200,7 +5200,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
 }
 
 .tool-run-toggle:hover {
-  color: var(--fg-secondary);
+  color: var(--fg);
 }
 
 .tool-run-label {
@@ -12563,7 +12563,7 @@ html .task-kebab-section-label.wn-menu-heading {
 }
 .dp-trigger-ghost:hover {
   border-color: var(--border);
-  color: var(--fg-secondary);
+  color: var(--fg);
 }
 .dp-trigger-overdue {
   background: rgba(255, 59, 48, 0.12);

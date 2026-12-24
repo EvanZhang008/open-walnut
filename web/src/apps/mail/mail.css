@@ -356,7 +356,7 @@
   white-space: nowrap;
 }
 
-.mail-sync-line:hover { background: var(--bg-hover); color: var(--fg-secondary); }
+.mail-sync-line:hover { background: var(--bg-hover); color: var(--fg); }
 
 /* The one state somebody has to act on gets the warning colour the rest of this console uses for it. */
 .mail-sync-line[data-state='auth-required'],
@@ -983,7 +983,7 @@
   cursor: pointer;
 }
 
-.mail-twist:hover { background: var(--bg-hover); color: var(--fg-secondary); }
+.mail-twist:hover { background: var(--bg-hover); color: var(--fg); }
 
 /* The ONLY animation in this pane: one element, one transform, no layout. A height transition over 58
    rows repaints the whole subtree in WebKit, and expanding a folder list is navigation, not decoration. */

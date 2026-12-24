@@ -226,7 +226,7 @@
   font-size: var(--font-size-xs);
   cursor: pointer;
 }
-.change-card .change-card-hide-row:hover { color: var(--fg-secondary); background: var(--bg-hover); }
+.change-card .change-card-hide-row:hover { color: var(--fg); background: var(--bg-hover); }
 .change-card .change-card-fold .change-card-stage-row:hover .change-card-fold-more { color: var(--fg-secondary); }
 
 /* A stage's detail, read live */
