@@ -97,7 +97,7 @@ describe('a host\'s own rows read whole', () => {
     expect(b!.title).not.toBe('changed by a reader')
   })
 
-  it('give the loop a turn whenever the start budget is spent, before each row', async () => {
+  it('give the loop a turn whenever the start budget is spent, before the list and before each row', async () => {
     vi.spyOn(startLoopBudget, 'over').mockReturnValue(true)
     const yields = vi.spyOn(startLoopBudget, 'yieldTurn')
     let turns = 0
@@ -107,7 +107,7 @@ describe('a host\'s own rows read whole', () => {
     const rows = await ownSessionRows(HOST)
     counting = false
     expect(rows).toHaveLength(6)
-    expect(yields, 'a yield before each own row').toHaveBeenCalledTimes(6)
-    expect(turns, 'turns of the loop while the rows were read').toBeGreaterThanOrEqual(6)
+    expect(yields, 'a yield before the list of them, and before each own row').toHaveBeenCalledTimes(7)
+    expect(turns, 'turns of the loop while the rows were read').toBeGreaterThanOrEqual(7)
   })
 })
