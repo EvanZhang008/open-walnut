@@ -286,7 +286,7 @@ describe.each([['on', true], ['off', false]] as const)('one join: the card and h
     expect(times(all, INTERIM), textsOf(all)).toBe(1)
   })
 
-  const READY = 'The bed is ready to dig, it takes ten minutes.'
+  const READY = 'The bed is ready to dig, it takes ten minutes. Once you pick, I plant the leeks there the same day.'
   it.each([['an answered line', 'answered', false], ['a working line', 'working', false], ['an answered line, the decision asked before', 'answered', true]] as const)('a background result on %s, then a wordless decision: the words are what he reads under it, once', async (_how, state, asked) => {
     const { t, all, out } = await run({ once: [], before: async (node, h) => { if (asked) await waits('other')(node, h) }, msgs: (h) => [`${READY}\n\n${own(h, state)}`, tag(`thread="${h}" state="needs" ${REASKED}`)] }, 'needs', said)
     expect(JSON.stringify(out.refused)).not.toContain('Not handed to the user')
