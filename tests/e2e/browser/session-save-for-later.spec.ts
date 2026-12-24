@@ -54,6 +54,8 @@ async function saveForLater(page: Page, panel: Locator, text: string): Promise<v
   await panel.getByRole('button', { name: 'More send options' }).click()
   await page.getByTestId('save-for-later').click()
   await expect(box(panel)).toHaveValue('')
+  // What he types on goes in the box, as after Enter.
+  await expect(box(panel)).toBeFocused()
 }
 
 async function serverTexts(page: Page): Promise<string[]> {

@@ -77,20 +77,31 @@ function caretOnNothing(doc: Document): boolean {
   return !a || a === doc.body || a === doc.documentElement;
 }
 
-/** Every input box's frame, and its Send (styles/input-box.css). */
-const FRAME = '.wn-input', SEND = '.wn-input-send';
+/** Every input box's frame (styles/input-box.css). */
+const FRAME = '.wn-input';
+/** What sends the words of the box beside it: the frame's own Send, and any other key marked so (a Send under its box, a row of the send menu). tests/web/box-press-keeps-caret.test.ts finds a Send with neither. */
+const SEND = '.wn-input-send, [data-sends-words]';
 /** What a press inside a frame is for, when it is not the frame's empty part. */
 const CONTROL = 'button, a, input, textarea, select, label, summary, [role], [tabindex], [draggable="true"], [contenteditable="true"], img, .wn-overlay';
 /** Words drawn in the frame (why a file did not go, the quote he answers): a press there selects them. */
 const hasWords = (el: Element) => [...el.childNodes].some((n) => n.nodeType === 3 && !!n.textContent?.trim());
 
+/** Whether `key` sends the box at `active`: the nearest part of the page around the key that holds a text box holds this one. */
+function sendsFrom(key: Element, active: Element): boolean {
+  for (let at = key.parentElement; at; at = at.parentElement) {
+    if ([...at.querySelectorAll('textarea, input, [contenteditable="true"]')].some(isTypingPlace)) return at.contains(active);
+  }
+  return false;
+}
+
 /** A mouse press on `target` leaves the caret in the box he types in: that box's own Send, or the empty part of its frame. */
 export function keepsCaret(target: Element | null, active: Element | null): boolean {
-  if (!isTypingPlace(active)) return false;
+  if (!active || !isTypingPlace(active)) return false;
+  const control = target?.closest?.(CONTROL);
+  if (control?.matches(SEND)) return sendsFrom(control, active);
   const frame = target?.closest?.(FRAME);
   if (!frame?.contains(active)) return false;
-  const control = target!.closest(CONTROL);
-  if (control && control !== frame && frame.contains(control)) return control.matches(SEND);
+  if (control && control !== frame && frame.contains(control)) return false;
   return !hasWords(target!);
 }
 

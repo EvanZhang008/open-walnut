@@ -430,6 +430,13 @@ test('a reply the task did not take keeps the card and the words, with the reaso
   await page.keyboard.press('Enter');
   await expect(sortCard(page, id).getByRole('alert')).toContainText("Couldn't send");
   await expect(box).toHaveValue('Keep these words');
+  // Sent again by the mouse: the caret stays in the words, and what is typed on lands there.
+  const again = page.waitForResponse(`**/api/v1/tasks/${id}/start`);
+  await sortCard(page, id).locator('[data-sort-reply-send]').click();
+  await again;
+  await expect(box).toBeEditable();
+  await page.keyboard.type(' too');
+  await expect(box).toHaveValue('Keep these words too');
   await expect(page.getByTestId('quick-sort')).toContainText('0 sorted this round');
 });
 

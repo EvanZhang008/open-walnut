@@ -2757,6 +2757,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
             <>
               <button
                 className="chat-send-caret"
+                data-sends-words=""
                 data-choice-exempt="split-button caret that opens the send menu, not a disclosure"
                 onClick={() => setSendMenuOpen((o) => !o)}
                 type="button"
@@ -2772,6 +2773,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
                   {onSaveForLater && (
                     <button
                       className="chat-send-menu-item"
+                      data-sends-words=""
                       onClick={() => { setSendMenuOpen(false); saveGate.send(); }}
                       disabled={!canSave}
                       {...dictationWaitProps(saveGate)}
@@ -2787,6 +2789,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
                   {isStreaming && onInterruptSend && (
                     <button
                       className="chat-send-menu-item"
+                      data-sends-words=""
                       onClick={handleInterruptSend}
                       disabled={!canSend}
                       {...dictationWaitProps(interruptGate)}
@@ -2801,6 +2804,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
                   {onSendInSplit && (
                     <button
                       className="chat-send-menu-item"
+                      data-sends-words=""
                       onClick={handleSendInSplit}
                       disabled={!canSend}
                       {...dictationWaitProps(sendGate)}
@@ -2816,6 +2820,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
                   {isStreaming && onStop && (
                     <button
                       className="chat-send-menu-item danger"
+                      data-sends-words=""
                       onClick={handleStop}
                       type="button"
                       role="menuitem"

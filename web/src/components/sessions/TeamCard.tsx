@@ -101,7 +101,7 @@ function TeamChatInput({ teamName, agentName, agentStatus, onSent }: {
   useEffect(() => () => mic.current?.clear(), [agentName]);
 
   const handleSend = useCallback(async () => {
-    if (!message.trim()) return;
+    if (!message.trim() || sending) return;
     const text = message.trim();
     setSending(true);
     const sentKey = draft.key;
@@ -116,7 +116,7 @@ function TeamChatInput({ teamName, agentName, agentStatus, onSent }: {
     } finally {
       setSending(false);
     }
-  }, [teamName, agentName, message, onSent, draft]);
+  }, [teamName, agentName, message, onSent, draft, sending]);
   // Send (button or Enter) while the mic records waits for its last words.
   const gate = useSendAfterDictation([mic], () => { void handleSend(); });
   const sendGated = gate.send;
@@ -144,11 +144,11 @@ function TeamChatInput({ teamName, agentName, agentStatus, onSent }: {
         onChange={e => setMessage(e.target.value)}
         onKeyDown={handleKeyDown}
         placeholder={isBusy ? `Message ${agentName} (queued)…` : `Message ${agentName}…`}
-        disabled={sending}
+        readOnly={sending}
         className="team-chat-input-field"
       />
       <BoxMic boxRef={box} text={message} setText={setMessage} handleRef={mic} disabled={sending} />
-      <button onClick={gate.send} disabled={(!message.trim() && !gate.micBusy && !gate.waiting) || sending} className="btn btn-primary" {...dictationWaitProps(gate)}>
+      <button data-sends-words="" onClick={gate.send} disabled={(!message.trim() && !gate.micBusy && !gate.waiting) || sending} className="btn btn-primary" {...dictationWaitProps(gate)}>
         Send
       </button>
     </div>
