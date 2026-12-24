@@ -11,6 +11,7 @@ import path from 'node:path';
 import { walk, scanCss, type Decl } from './css-scan';
 import { tokenBreaks, TOKEN_KINDS, type TokenKind } from './ui-token-scan';
 import { valueEnd, openingTags } from './jsx-scan';
+import { MESSAGE_KEYS } from '../../web/src/components/org/message-keys';
 import { keyClasses, offStateClasses, offKeyBreaks, offOverrides, fadesInline, keyTags, compoundsOf, OFF_KEY_KINDS, type OffKeyKind } from './ui-off-key-scan';
 
 export { openingTags, OFF_KEY_KINDS };
@@ -509,7 +510,8 @@ export function isBareButton(tag: string): boolean {
   const at = tag.search(/\bclassName=/);
   if (at < 0) return true;
   const start = at + 'className='.length;
-  const value = tag.slice(start, valueEnd(tag, start));
+  // A message's two keys take their look by name (web/src/components/org/message-keys.ts): read as the classes it says.
+  const value = tag.slice(start, valueEnd(tag, start)).replace(/\bMESSAGE_KEYS\.(\w+)/g, (name, key: string) => ` ${(MESSAGE_KEYS as Record<string, string>)[key] ?? name} `);
   // The input box's send key and a field's keys are their own controls (styles/input-box.css,
   // standard.md "Inputs").
   if (/(^|[\s"'`{(])(wn-input-send|wn-field-key)(?=$|[\s"'`}$])/.test(value)) return false;

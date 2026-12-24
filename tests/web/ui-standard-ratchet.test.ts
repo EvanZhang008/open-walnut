@@ -363,6 +363,8 @@ describe('UI standard: one look per kind of control', () => {
     expect(bare("<button className={`btn${on ? ' btn-primary' : ''}`}>y</button>")).toEqual([false]);
     expect(bare('<button className="foo-btn" onClick={() => { if (x > 1) y() }}>z</button>')).toEqual([true]);
     expect(bare('<button onClick={f}>n</button><button role="tab" className="t">t</button>')).toEqual([true, false]);
+    // A message's keys take the family's look by name; a name no key has is bare.
+    expect(bare('<button className={MESSAGE_KEYS.ack}>a</button><button className={`${MESSAGE_KEYS.reply} mine`}>r</button><button className={MESSAGE_KEYS.nope}>x</button>')).toEqual([false, false, true]);
     expect(cutsTitle('.home-navigation-scroll .todo-item-title')).toBe(true);
     expect(cutsTitle('.org-rail-name:hover')).toBe(true);
     expect(cutsTitle('.mail-row .mail-subject-line')).toBe(false);
