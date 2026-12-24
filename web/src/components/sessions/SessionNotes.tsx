@@ -126,7 +126,7 @@ export function useSessionNote(sessionId: string, initialNote?: string, onNoteCh
       // The answer can come long after (a restart): the panel may show another session by then.
       if (sessionRef.current !== sessionId) return;
       if (landed === value) { meetingRef.current = null; pastRef.current.add(base); moveTo(landed); }
-      else meet(lastSavedRef.current, noteRef.current, landed); // merged while another session was shown
+      else meet(value, noteRef.current, landed); // merged while no box showed it: what landed has `value` in it
       setSaveStatus('saved');
       clearTimeout(savedIndicatorRef.current);
       savedIndicatorRef.current = setTimeout(() => setSaveStatus('idle'), 2000);

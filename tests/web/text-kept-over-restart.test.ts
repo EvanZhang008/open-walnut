@@ -13,6 +13,7 @@ import { createElement, act } from '../../web/node_modules/react/index.js';
 import { createRoot } from '../../web/node_modules/react-dom/client.js';
 import { ApiError } from '../../web/src/api/api-error';
 import { computeContentHashClient } from '../../web/src/utils/content-hash';
+import { threeWayMerge } from '@open-walnut/three-way-merge';
 
 const server = vi.hoisted(() => ({
   up: true,
@@ -900,6 +901,26 @@ describe('a note left right after typing, or changed elsewhere meanwhile', () =>
     await page.close();
   });
 
+  it('another note opened while the delete is out, then this one again and typed in: the words are held, and its tab stays', async () => {
+    server.notes.set('w3.md', 'old\n');
+    server.notes.set('other.md', 'other\n');
+    const page = await openPage('w3.md', 'rendered');
+    let pass!: Awaited<ReturnType<ReturnType<typeof useNoteContent>['beforeDelete']>>;
+    await act(async () => { pass = await page.note().beforeDelete('w3.md'); });
+    await page.show('other.md');
+    await page.show('w3.md');
+    await page.type('late\n');
+    server.notes.delete('w3.md');
+    let kept = false;
+    await act(async () => { kept = pass.done(); });
+    expect(kept).toBe(true);
+    await wait(60_000);
+    expect(server.notes.has('w3.md')).toBe(false);
+    expect(heldDraft('w3.md')).toMatchObject({ md: 'late\n' });
+    forgetHeld('w3.md');
+    await page.close();
+  });
+
   it('a refused delete names the note', async () => {
     server.notes.set('folder/Cause.md', 'old\n');
     const page = await openPage('folder/Cause.md', 'rendered');
@@ -1232,6 +1253,35 @@ describe('a save already sent never goes over what another writer wrote meanwhil
       if (!closed) { expect(ed.md).toBe(disk.text); await field.close(); }
     });
   }
+
+  // The landed text already has the closed editor's words: merged again from the version before them, they came twice.
+  it.each([
+    ['the line above a new one', 'beta', 'beta\nmine', 'beta changed\nagent'],
+    ['the line under a new first one', 'delta\neta', 'mine\ndelta\neta', 'delta agent\neta'],
+    ['a line, and a second merge would conflict', 'gam\ngam\ngam\ngam', 'gam\ngam mine\ngam\ngam\nlast', 'gam\ngam\ngam\ngam\nagent'],
+    ['a line far away', 'a\n\nb\n\nc', 'a mine\n\nb\n\nc', 'a\n\nb\n\nc agent'],
+  ])('closed in a restart while an agent changes %s: the save lands merged once, and nothing is held', async (what, base, mine, agent) => {
+    const merge = threeWayMerge(base, mine, agent);
+    expect(merge.ok).toBe(true);
+    const id = `once ${what}`;
+    server.sessionNotes.set(id, base);
+    const note = mount(useSessionNote);
+    await note.show(id, base);
+    const disk = { text: base };
+    const { field, ed, type } = await openTaskField(id, disk);
+    server.up = false;
+    await act(async () => { note.out.current.handleChange(mine); });
+    await type(mine);
+    await note.close();
+    await field.close();
+    ed.isDestroyed = true;
+    server.sessionNotes.set(id, agent);
+    disk.text = agent;
+    server.up = true;
+    await wait(60_000);
+    expect({ note: server.sessionNotes.get(id), field: disk.text }).toEqual({ note: merge.merged, field: merge.merged });
+    expect([heldDraft(`session-note:${id}`), heldDraft(`field:${id}`)]).toEqual([undefined, undefined]);
+  });
 
   it('a session note: the same line changed by an agent: the other text goes under what is typed', async () => {
     server.sessionNotes.set('v2', 'agent');

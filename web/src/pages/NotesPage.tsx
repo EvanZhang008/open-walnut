@@ -1064,11 +1064,13 @@ export function NotesPage() {
     async (folderPath: string) => {
       const prefix = folderPath.replace(/\/+$/, '') + '/';
       // As for one note: a save after the rm would re-create the note AND its parents.
-      // The open note last: it alone has something to undo when another one cannot be settled.
+      // The open note last; when one cannot be settled, each that passed (it may be open by now) saves again.
       const others = unsavedNotesUnder(prefix).filter((p) => p !== activeNotePath);
       const passes: Array<DeletePass & { path: string }> = [];
-      for (const p of activeNotePath?.startsWith(prefix) ? [...others, activeNotePath] : others) passes.push({ path: p, ...(await beforeDelete(p)) });
-      try { await removeFolder(folderPath); } catch (err) { for (const p of passes) p.undo(); throw err; }
+      try {
+        for (const p of activeNotePath?.startsWith(prefix) ? [...others, activeNotePath] : others) passes.push({ path: p, ...(await beforeDelete(p)) });
+        await removeFolder(folderPath);
+      } catch (err) { for (const p of passes) p.undo(); throw err; }
       dropUnsavedEdits((p) => p.startsWith(prefix));
       choseTabs();
       const kept = passes.filter((p) => p.done()).map((p) => p.path);

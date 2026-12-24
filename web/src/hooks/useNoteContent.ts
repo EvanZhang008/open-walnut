@@ -530,7 +530,8 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       throw new Error(`Not deleted: ${noteLabel(path)} has words that are not saved. Open it and settle the notice above its text first.`);
     }
     const done = (): boolean => {
-      if (!open() || deletingRef.current !== path) return hasHeldText(path); // left meanwhile: a save of its words is refused, and holds them
+      // Left meanwhile, or left and open again: a save of its words is refused, and holds them.
+      if (!open() || (deletingRef.current !== path && hasHeldText(path))) return hasHeldText(path);
       const md = departingMarkdown(path);
       if (md == null || !dirtyRef.current || md === lastWrittenRef.current) return false;
       deletingRef.current = null;

@@ -135,8 +135,8 @@ export function useFieldContent(
         const newest = sendSeqRef.current === seq;
         if (!newest && !next) return;
         if (next && ![hash, over, next].includes(hashRef.current)) return; // a newer version came in meanwhile
-        // Merged while another field was shown, and this one is open again on the text before that.
-        if (landed !== md) { reconcile(editorText() ?? md, { text: landed, hash: next ?? hashRef.current }); return; }
+        // Merged while no editor showed it (closed, or another field open): what landed has `md` in it.
+        if (landed !== md) { savedRef.current = md; reconcile(editorText() ?? md, { text: landed, hash: next ?? hashRef.current }); return; }
         moveTo(landed, next ?? hashRef.current);
         // Typed on meanwhile: still unsaved, and its own save is out or due.
         if (!newest || timerRef.current) return;
