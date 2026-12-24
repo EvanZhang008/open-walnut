@@ -38,7 +38,9 @@ describe('a held reply box holds its height from the press', () => {
   it('ReplyComposer pins the box at the send key and at Enter, in the capture phase', () => {
     const src = read('components/chat/ReplyComposer.tsx')
     const click = src.split('\n').find((l) => l.includes('onClickCapture=')) ?? ''
-    expect(click).toContain('sendTestId')
+    // The send key, by its test id (onSendKey), the one read of every press on it.
+    expect(click).toContain('onSendKey(e.target)')
+    expect(src).toMatch(/const onSendKey = [^\n]*\[data-testid="\$\{sendTestId\}"\]/)
     expect(click).toContain('pin()')
     // Enter first lets go of an option waiting for this field (answer-fields.tsx sends: it writes no style and reads no layout), then pins.
     expect(src).toMatch(/onKeyDownCapture=\{\(e\) => \{ if \(e\.key === 'Enter'\) \{ answerField\.sends\(\); pin\(\); \} \}\}/)
