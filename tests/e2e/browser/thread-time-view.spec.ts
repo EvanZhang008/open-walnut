@@ -20,6 +20,8 @@ const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const PATH_THREAD = 'th-0ff500000000'
 /** Another, for words that are begun and never sent. */
 const GATE_THREAD = 'th-0ffa00000000'
+/** Near the top of the list however many threads the tests before added, so it is drawn when the page opens. */
+const NEAR_TOP = T.beds[38]!
 /** Two he acknowledged and closed, one per size. */
 const CLOSED = ['th-0ff600000000', 'th-0ff700000000']
 /** At work, with an update he has not read, and one at work with nothing for him. */
@@ -52,7 +54,7 @@ const inView = (page: Page, words: string) => scroller(page).evaluate((box, word
 
 test('a decision answered in his own words: greyed where it stands, his words in it', async ({ page }) => {
   await preparePage(page, { width: 1440, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
-  await openLead(page, look!.project, T.pond)
+  await openLead(page, look!.project, NEAR_TOP)
   await at(page, 'org-threads-view-time').click()
   await at(page, 'org-threads-time-conversation').click()
   const path = items(page).and(page.locator(`[data-thread-id="${PATH_THREAD}"]`)).first()
@@ -80,7 +82,7 @@ test('a decision answered in his own words: greyed where it stands, his words in
 
 test('a thread at work with an update he has not read is open; one with nothing for him is a line', async ({ page }) => {
   await preparePage(page, { width: 1440, height: 900, theme: 'light' }, [...FLAGS, 'threads_conversation_status', 'threads_time_view'])
-  await openLead(page, look!.project, T.pond)
+  await openLead(page, look!.project, NEAR_TOP)
   await at(page, 'org-threads-view-time').click()
   await at(page, 'org-threads-time-thread').click()
   const row = (id: string) => at(page, 'org-threads').locator(`li[data-thread-id="${id}"]`).first()
@@ -96,7 +98,7 @@ test('a thread at work with an update he has not read is open; one with nothing 
 test('what he acknowledged keeps its place and its height past the stay, both ways, and is a line when he comes back', async ({ page }) => {
   await page.clock.install({ time: new Date() })
   await preparePage(page, { width: 1440, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
-  await openLead(page, look!.project, T.pond)
+  await openLead(page, look!.project, NEAR_TOP)
   await at(page, 'org-threads-view-time').click()
   for (const way of ['conversation', 'thread'] as const) {
     await at(page, `org-threads-time-${way}`).click()
@@ -131,7 +133,7 @@ test('what he acknowledged keeps its place and its height past the stay, both wa
 
 test('two conversations of one thread acknowledged: each has its own Undo, whichever came last', async ({ page }) => {
   await preparePage(page, { width: 1440, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
-  await openLead(page, look!.project, T.pond)
+  await openLead(page, look!.project, NEAR_TOP)
   await at(page, 'org-threads-view-time').click()
   await at(page, 'org-threads-time-conversation').click()
   const two = items(page).and(page.locator(`[data-thread-id="${T.barrel}"]`))
@@ -155,7 +157,7 @@ test('two conversations of one thread acknowledged: each has its own Undo, which
 
 test('words begun on a decision wait there; Clear all leaves one line; what he opens or folds stays where he pressed it', async ({ page, request }) => {
   await preparePage(page, { width: 1440, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
-  await openLead(page, look!.project, T.pond)
+  await openLead(page, look!.project, NEAR_TOP)
   await at(page, 'org-threads-view-time').click()
   await at(page, 'org-threads-time-conversation').click()
   // Words he left in a decision, a look at the List, and back: they are in its field, once.
@@ -233,7 +235,7 @@ test('words begun on a decision wait there; Clear all leaves one line; what he o
 
 test('an answer written on the thread is in the question it answers; what he looks at stands still as more comes', async ({ page, request }) => {
   await preparePage(page, { width: 1440, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
-  await openLead(page, look!.project, T.pond)
+  await openLead(page, look!.project, NEAR_TOP)
   await at(page, 'org-threads-view-time').click()
   await at(page, 'org-threads-time-conversation').click()
   const base = `/api/v1/tasks/${look!.lead}/threads`
@@ -249,6 +251,9 @@ test('an answer written on the thread is in the question it answers; what he loo
   await expect(lock, 'the question and its answer are one item').toHaveCount(1)
   // He reads further down: longer words there move nothing he looks at, and the dot at the top says so.
   const bed = items(page).and(page.locator(`[data-thread-id="${T.beds[30]!}"]`)).first()
+  // It came in above what he had: once he has it in view there is nothing new.
+  await setScroll(page, 0)
+  await expect(at(page, 'thread-feed-top-dot')).toHaveCount(0)
   await bed.scrollIntoViewIfNeeded()
   await bed.hover()
   await expect(at(page, 'thread-feed-top-dot')).toHaveCount(0)
@@ -269,7 +274,7 @@ test('an answer written on the thread is in the question it answers; what he loo
 for (const width of [1440, 390, 320]) {
   test(`${width} wide: every row says its time whole, and nothing he did runs out of its item`, async ({ page }) => {
     await preparePage(page, width < 500 ? { width: 1256, height: 775, theme: 'light' } : { width, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
-    await openLead(page, look!.project, T.pond)
+    await openLead(page, look!.project, NEAR_TOP)
     if (width < 500) await page.setViewportSize({ width, height: 780 })
     await at(page, 'org-threads-view-time').click()
     // By thread: the head of a card says the time it goes by.
@@ -312,7 +317,7 @@ for (const width of [1440, 390, 320]) {
 for (const [name, width] of [['the side pane', 1440], ['a phone', 390]] as const) {
   test(`${name}: each way of Time comes back at what he read`, async ({ page }) => {
     await preparePage(page, width === 390 ? { width: 1256, height: 775, theme: 'light' } : { width, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
-    await openLead(page, look!.project, T.pond)
+    await openLead(page, look!.project, NEAR_TOP)
     if (width === 390) await page.setViewportSize({ width, height: 780 })
     await at(page, 'org-threads-view-time').click()
     const read = (sel: string, id: string) => scroller(page).evaluate((box, [sel, id]) => {
@@ -354,7 +359,7 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(String(e)))
     await preparePage(page, phone ? { width: 1256, height: 775, theme: 'light' } : view, [...FLAGS, 'threads_time_view'])
-    await openLead(page, look!.project, T.pond)
+    await openLead(page, look!.project, NEAR_TOP)
     if (phone) await page.setViewportSize({ width: view.width, height: view.height })
     await framesDrawn(page, 8)
     const tag = phone ? 'phone' : 'pane'
