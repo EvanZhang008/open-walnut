@@ -43,7 +43,7 @@ final class OrgThreadUnreadReplyTests: XCTestCase {
                             extra: #","shown":true,"counted":true,"group":"read","stands":"working""#)
         XCTAssertEqual(t.stands, "working")
         XCTAssertEqual(OrgThreadModel.group(t, inView: true, now: Self.now), .read)
-        XCTAssertEqual(OrgThreadTriage.tagLabel(t, inView: true, now: Self.now), "Working", "never Done while the work goes on")
+        XCTAssertEqual(OrgThreadTriage.tagLabel(t, inView: true, now: Self.now), "WIP", "never Done while the work goes on")
         XCTAssertTrue(OrgThreadModel.sections([t], now: Self.now).open.contains { $0.id == "th-1" })
         // Its answer is an entry with its own Acknowledge: the card at work has none of its own.
         let body = OrgThreadEntries.body(t, shared: [], now: Self.now)
@@ -134,7 +134,7 @@ final class OrgThreadUnreadReplyTests: XCTestCase {
         let t = try thread(#"{"id":"th-1","title":"T","state":"pending","createdAt":"2026-12-04T00:40:00Z","updatedAt":"2026-12-04T01:21:30Z","shown":true,"counted":true,"group":"read","stands":"waiting","ackedAt":"2026-12-04T01:00:00Z","messages":[{"id":"tm-1","at":"2026-12-04T00:50:00Z","text":"why is it on?","via":"chat","answer":{"text":"\#(Self.substance)","at":"2026-12-04T01:21:30Z","part":true}}]}"#)
         XCTAssertTrue(OrgThreadModel.isKnown(t))
         XCTAssertEqual(OrgThreadModel.group(t, inView: true, now: Self.now), .read)
-        XCTAssertEqual(OrgThreadTriage.tagLabel(t, inView: true, now: Self.now), "Waiting")
+        XCTAssertEqual(OrgThreadTriage.tagLabel(t, inView: true, now: Self.now), "Snoozed")
         XCTAssertEqual(OrgThreadEntries.body(t, shared: [], now: Self.now).entries.count, 1, "the reply since is on the card")
         // Without the server's word it stays Acknowledged, as before.
         var plain = t

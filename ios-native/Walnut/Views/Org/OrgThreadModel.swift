@@ -352,12 +352,12 @@ enum OrgThreadModel {
         /// (`OrgThreadDoneKind`), drawn inside Done unless threads_done_group is on.
         var label: String {
             switch self {
-            case .needs: return "Needs you"
-            case .read: return "Done"
-            case .working: return "Working"
-            case .waiting: return "Waiting"
-            case .known: return "Acknowledged"
-            case .finished: return "Done"
+            case .needs: return OrgStatusWords.needsYou
+            case .read: return OrgStatusWords.done
+            case .working: return OrgStatusWords.wip
+            case .waiting: return OrgStatusWords.snoozed
+            case .known: return OrgStatusWords.acknowledged
+            case .finished: return OrgStatusWords.done
             case .done: return "Closed"
             case .archived: return "Archived"
             }
@@ -537,7 +537,7 @@ enum OrgThreadModel {
         guard let p = placedSinceAck(t) else { return nil }
         let shows = p.to == "closed" ? t.closed != nil && quietSinceAck(t) : isKnown(t)
         guard shows else { return nil }
-        let place = ["working": "Working", "waiting": "Waiting", "closed": "Closed"][p.to] ?? p.to.capitalized
+        let place = ["working": Group.working, "waiting": .waiting, "closed": .done][p.to]?.label ?? p.to.capitalized
         let why = p.why.map { ": \($0)" } ?? "."
         return "Moved to \(place)\(p.by == "walnut" ? " by Walnut" : "")\(why)"
     }

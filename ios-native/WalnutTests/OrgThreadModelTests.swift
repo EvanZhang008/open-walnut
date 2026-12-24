@@ -263,7 +263,7 @@ final class OrgThreadModelTests: XCTestCase {
             try t("done", state: "answered", extra: #","closed":{"how":"acked","at":"2026-11-04T11:00:00Z","by":"human"}"#),
         ]
         XCTAssertNil(OrgThreadModel.movedNotice("open", threads: threads, now: Self.now))
-        XCTAssertEqual(OrgThreadModel.movedNotice("busy", threads: threads, now: Self.now), "Moved to Working")
+        XCTAssertEqual(OrgThreadModel.movedNotice("busy", threads: threads, now: Self.now), "Moved to WIP")
         XCTAssertEqual(OrgThreadModel.movedNotice("zz", threads: threads, now: Self.now)?.hasPrefix("Snoozed until "), true)
         // The toast and the snoozed row say the time the same way.
         let snoozedRow = threads.first { $0.id == "zz" }!.snoozed!
@@ -301,16 +301,16 @@ final class OrgThreadModelTests: XCTestCase {
         XCTAssertEqual(s.working.map(\.id), ["k"])
         XCTAssertEqual(Set(s.waiting.map(\.id)), ["h", "busy"])
         XCTAssertEqual(OrgThreadModel.stateLabel(deciding, inView: false, now: Self.now), "Acknowledged")
-        XCTAssertEqual(OrgThreadModel.stateLabel(known, inView: false, now: Self.now), "Working")
-        XCTAssertEqual(OrgThreadModel.stateLabel(held, inView: false, now: Self.now), "Waiting")
+        XCTAssertEqual(OrgThreadModel.stateLabel(known, inView: false, now: Self.now), "WIP")
+        XCTAssertEqual(OrgThreadModel.stateLabel(held, inView: false, now: Self.now), "Snoozed")
         XCTAssertEqual(OrgThreadModel.ackCardLine(deciding), "AI is deciding where this goes.")
-        XCTAssertEqual(OrgThreadModel.ackCardLine(known), "Moved to Working: the oven fix still runs")
-        XCTAssertEqual(OrgThreadModel.ackCardLine(held), "Moved to Waiting by Walnut: waits on \u{201C}Phone build\u{201D}")
+        XCTAssertEqual(OrgThreadModel.ackCardLine(known), "Moved to WIP: the oven fix still runs")
+        XCTAssertEqual(OrgThreadModel.ackCardLine(held), "Moved to Snoozed by Walnut: waits on \u{201C}Phone build\u{201D}")
         XCTAssertNil(OrgThreadModel.ackCardLine(busy))
         XCTAssertEqual(known.awaits?.tasks?.first?.what, "Swap the timer board")
         XCTAssertEqual(held.awaits?.tasks?.first?.waitingOn, "a Mac simulator")
         XCTAssertEqual(OrgThreadModel.movedNotice("d", threads: [deciding], now: Self.now), "Moved to Acknowledged")
-        XCTAssertEqual(OrgThreadModel.movedNotice("k", threads: [known], now: Self.now), "Moved to Working")
+        XCTAssertEqual(OrgThreadModel.movedNotice("k", threads: [known], now: Self.now), "Moved to WIP")
         // Placed in Closed: the closed card says so.
         let shut = try t("c", state: "pending", messages: answeredOnce, extra: #","ackedAt":"2026-11-04T09:30:00Z","ackPlaced":{"to":"closed","by":"node","at":"2026-11-04T09:31:00Z","why":"the bread is baked"},"closed":{"how":"acked","at":"2026-11-04T09:31:00Z","by":"agent"}"#)
         XCTAssertEqual(OrgThreadModel.ackCardLine(shut), "Moved to Closed: the bread is baked")
@@ -388,7 +388,7 @@ final class OrgThreadModelTests: XCTestCase {
     /// or a Done that means closed (`finished` is the done kind's own Done, OrgThreadDoneKind).
     func testTheGroupsAreTheServersEightInHisWords() {
         XCTAssertEqual(OrgThreadModel.Group.allCases.map(\.rawValue), ["needs", "read", "working", "waiting", "known", "finished", "done", "archived"])
-        XCTAssertEqual(OrgThreadModel.Group.allCases.map(\.label), ["Needs you", "Done", "Working", "Waiting", "Acknowledged", "Done", "Closed", "Archived"])
+        XCTAssertEqual(OrgThreadModel.Group.allCases.map(\.label), ["Needs you", "Done", "WIP", "Snoozed", "Acknowledged", "Done", "Closed", "Archived"])
     }
 
     /// The page's default, as the web's (FOR_HIM_GROUPS, FOLDED_GROUPS): Needs you and Done open,

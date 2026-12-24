@@ -25,7 +25,7 @@ final class OrgThreadTriageTests: XCTestCase {
         XCTAssertEqual(s.triage.map(\.id), ["a"])
         XCTAssertTrue(s.working.isEmpty, "a thread in Pending triage is in no other group")
         XCTAssertEqual(OrgThreadTriage.tagLabel(fresh, inView: false, now: now), "Pending triage")
-        XCTAssertEqual(OrgThreadModel.stateLabel(fresh, inView: false, now: now), "Working", "for every count it is still the agent's move")
+        XCTAssertEqual(OrgThreadModel.stateLabel(fresh, inView: false, now: now), "WIP", "for every count it is still the agent's move")
         // Placed: an answer since the mark, or the agent's summary since.
         let answered = try thread("b", extra: #","forNow":"2026-12-01T10:00:00.000Z""#,
                                   messages: #"[{"id":"m","at":"2026-12-01T10:00:00.000Z","text":"Hi","answer":{"text":"Done","at":"2026-12-01T10:01:00.000Z"}}]"#)

@@ -47,10 +47,10 @@ function literals(src: string): string[] {
 
 /** The words a thread never shows as a state any more. */
 const RETIRED = /\b(Answered|To read|Known|Acknowledged)\b/;
-/** An "Acknowledged" a thread file may hold: the Acknowledged group's own label on the phone (a status's words there are OrgStatusWords.swift's); the word a greyed card or box says while it stays (stay-words.ts); and a closed row's reason, never a state (closed-reason.ts). */
-const ACK_ALLOWED = [/case \.known: return "Acknowledged"/g, /chat: 'Answered in the chat'/g, /export const ACK_WORD = 'Acknowledged';/g];
-/** A "Done" a thread file may hold: the Done group's own label on the phone, the phone sheet's dismiss. */
-const DONE_ALLOWED = [/case \.read: return "Done"/g, /case \.finished: return "Done"/g, /Button\("Done"\) \{ dismiss\(\) \}/g, /day: 'Done, a day passed'/g];
+/** An "Acknowledged" a thread file may hold: the word a greyed card or box says while it stays (stay-words.ts); and a closed row's reason, never a state (closed-reason.ts). */
+const ACK_ALLOWED = [/chat: 'Answered in the chat'/g, /export const ACK_WORD = 'Acknowledged';/g];
+/** A "Done" a thread file may hold: the phone sheet's dismiss (its groups' and statuses' words are OrgStatusWords.swift's). */
+const DONE_ALLOWED = [/Button\("Done"\) \{ dismiss\(\) \}/g, /day: 'Done, a day passed'/g];
 
 /** A word right after an opening quote, so a literal inside a Swift interpolation ("\\(x ? "Known" : y)") is seen too. */
 const quoted = (code: string, word: RegExp): string[] => [...code.matchAll(new RegExp(`['"\`](?:${word.source})\\b`, 'g'))].map((m) => m[0]);
@@ -112,11 +112,11 @@ describe('Threads show only his own group words', () => {
     expect(retiredLiterals(`/* 'Answered' */ const ok = 'answered'; const b = 'Acknowledge'`)).toEqual([]);
     expect(retiredLiterals(`closedWords = \`Acknowledged \${who}\``)).toEqual(['`Acknowledged ${who}`']);
     expect(doneLiterals(`if let c = t.closed { return c.how == "acked" ? "Done" : "Dropped" }`)).toEqual(['"Done"']);
-    expect(doneLiterals(`case .read: return "Done"\nButton("Done") { dismiss() }`)).toEqual([]);
+    expect(doneLiterals(`case .read: return OrgStatusWords.done\nButton("Done") { dismiss() }`)).toEqual([]);
     // Inside a Swift interpolation too.
     expect(retiredLiterals(`Text("\\(c.how == "acked" ? "Acknowledged" : "Dropped")")`).length).toBeGreaterThan(0);
-    // The Acknowledged group's own label is free; the word anywhere else is not.
-    expect(retiredLiterals(`case .known: return "Acknowledged"`)).toEqual([]);
+    // The phone's words come from its one table (OrgStatusWords.swift); the word anywhere else is not free.
+    expect(retiredLiterals(`case .known: return OrgStatusWords.acknowledged`)).toEqual([]);
     expect(retiredLiterals(`case .done: return "Acknowledged"`)).toEqual(['"Acknowledged"']);
   });
 });

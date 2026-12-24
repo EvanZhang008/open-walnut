@@ -166,7 +166,7 @@ final class OrgThreadDoneKindTests: XCTestCase {
         XCTAssertNil(OrgThreadModel.movedNotice("th-d", threads: [watched], now: Self.now, doneKinds: Self.both))
         XCTAssertNil(OrgThreadModel.movedNotice("th-d", threads: [watched], now: Self.now, doneKinds: Self.settled))
         // Off it waits, as before, and is said so.
-        XCTAssertEqual(OrgThreadModel.movedNotice("th-d", threads: [watched], now: Self.now, doneKinds: Self.off), "Moved to Waiting")
+        XCTAssertEqual(OrgThreadModel.movedNotice("th-d", threads: [watched], now: Self.now, doneKinds: Self.off), "Moved to Snoozed")
     }
 
     /// The server's word wins where it sent one (threads_working_by_task): waiting or working is not listed.

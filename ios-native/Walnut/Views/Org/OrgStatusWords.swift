@@ -4,7 +4,7 @@ import Foundation
 /// 2026-12-24; the server's are STATUS5_WORDS in src/core/org/thread-status5.ts):
 ///
 ///   a message                 Needs you, Acknowledged, Replied (or Chose <option>), Snoozed
-///   a request, and a thread   Needs you, WIP, Snoozed, Done
+///   a request, and a thread   Needs you, WIP, Snoozed, Done; the heads of his list's groups say the same
 ///
 /// The server still says whether he reads or decides (`OrgKeysBelow.Status`): that chooses the keys,
 /// never the word. A message alone is never WIP nor Done (`OrgKeysBelow.status`).

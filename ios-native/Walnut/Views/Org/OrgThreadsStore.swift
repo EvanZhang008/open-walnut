@@ -47,7 +47,7 @@ final class OrgThreadsStore {
     private(set) var loading = false
     /// When a Follow up of his went out, per thread: the card says so at once, whatever the reload shows.
     private(set) var followUpSentAt: [String: Date] = [:]
-    /// Where the last action moved its thread ("Moved to Working"), shown for a moment as a
+    /// Where the last action moved its thread ("Moved to WIP"), shown for a moment as a
     /// passing notice (`NoticeCenter`); `threadId` so a restore of that thread (a refused write)
     /// takes its notice back.
     struct Notice: Equatable { let text: String; var threadId: String? = nil; let id = UUID() }

@@ -39,7 +39,7 @@ describe('the phone reads the web\'s Threads groups and words', () => {
     const cases = /enum Group: String, CaseIterable \{\s*case ([a-z, ]+)\n/.exec(MODEL)
     expect(cases, 'OrgThreadModel.Group').not.toBeNull()
     expect(cases![1]!.split(/,\s*/)).toEqual([...THREAD_GROUPS])
-    const labels = Object.fromEntries([...MODEL.matchAll(/case \.([a-z]+): return "([^"]+)"/g)].map((m) => [m[1], m[2]]))
+    const labels = Object.fromEntries([...MODEL.matchAll(/case \.([a-z]+): return (?:"([^"]+)"|OrgStatusWords\.([A-Za-z]+))/g)].map((m) => [m[1], m[2] ?? swiftString(STATUS_WORDS, m[3]!)]))
     // `read` stands under Needs you on both; with the two switches off the phone alone still draws it as a Done of its own.
     for (const g of THREAD_GROUPS) expect(labels[g], `the phone's word for ${g}`).toBe(g === 'read' ? 'Done' : THREAD_GROUP_LABELS[g])
   })
