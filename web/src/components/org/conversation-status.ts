@@ -120,8 +120,10 @@ export function boxStatusOf(c: ThreadConversations, b: BoxRef): { status: BoxSta
 }
 
 /**
- * What a single message may say of `s`: never WIP, which is its Request's or its thread's (2026-12-24, the user: "every
- * message is one you read or decide; working progress is the thread's, and the request's"). Pure.
+ * What a message, or a Request's card, may say of `s`: never WIP (2026-12-24, the user: "every message is one you read or
+ * decide; working progress is the thread's"). A Request is opened for each of his messages today, so to him it is one
+ * message; one with no answer says "No response yet" in its Response. Only the thread's head says WIP, until an agent
+ * opens a Request itself and gives it a state of its own. Pure.
  */
 export const onMessage = <S extends { status: BoxStatus }>(s: S | null | undefined): S | null => (s && s.status !== 'wip' ? s : null);
 

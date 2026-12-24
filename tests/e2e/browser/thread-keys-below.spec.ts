@@ -858,7 +858,7 @@ for (const width of WIDTHS) {
       if (press === 'key') {
         expect(moved.px, `card ${n}, its key: ${moved.what}`).toBeLessThanOrEqual(1)
         expect(moved.scroll, `card ${n}, its key: the list does not scroll`).toBeLessThanOrEqual(1)
-      } else await expect(card.locator('[data-testid="org-thread-entry"]', { hasText: words }).last(), 'what he sent stands whole, not acknowledged').toContainText(/WIP/)
+      } else await expect(card.locator('[data-testid="org-thread-entry"]', { hasText: words }).last(), 'what he sent stands whole, not acknowledged').not.toContainText(/Acknowledged|WIP/)
       if (press === 'field') await expect.poll(async () => (await stored(request, lead.task, id)).messages.some((m) => m.text === words), { timeout: 30_000 }).toBe(true)
     }
   })

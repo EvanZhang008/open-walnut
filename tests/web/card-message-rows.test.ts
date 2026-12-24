@@ -268,6 +268,17 @@ describe('one row per message: its own status on every box, no empty box, an Ack
     })
   }
 
+  it('a Request card never says WIP: no answer, only holding words, or an answer elsewhere', async () => {
+    for (const [name, t] of STATUSES.filter(([, , w]) => !w)) {
+      turnOn()
+      for (const k of ['threads_request_response', 'threads_keys_below']) flags[k] = true
+      const card = await draw(served(t), 'below')
+      expect(card.querySelector('[data-request]'), name).toBeTruthy()
+      expect(wordsIn(card), name).toEqual([])
+      expect(card.querySelector('[data-testid="org-thread-state"]')?.textContent, `${name}: the thread's head`).toMatch(/WIP/)
+    }
+  })
+
   it('the chat card: its one answer keeps its Acknowledge whatever it repeats, and its status is the one rule\'s', () => {
     const src = fs.readFileSync('web/src/components/sessions/chat-thread-card.tsx', 'utf8')
     expect(src).toMatch(/const boxAck = asks\.ack && !bare \? ack : null;/)

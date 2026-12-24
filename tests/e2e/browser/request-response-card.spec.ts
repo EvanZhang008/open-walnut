@@ -15,7 +15,7 @@
  *     from its card's menu and put back.
  *  5. The link of a follow-up brings its first question out of Load earlier into view; by conversation it goes to the card.
  *  6. The switch off: one box per message, as before.
- *  7. His question stops saying WIP when he acted on the newest words under it, or on a full answer elsewhere on the
+ *  7. No Request says WIP (the thread's head does); it says Acknowledged when he acted on the newest words under it, or on a full answer elsewhere on the
  *     thread that covers it; one covered by an answer he has not read stays in view till he reads that answer.
  *
  * Stills of each step: test-results/request-response/<step>-<width>.png.
@@ -429,13 +429,13 @@ test('the switch off: one box per message, no Request', async ({ page }) => {
 })
 
 for (const w of WIDTHS) {
-  test(`a question he has handled no longer says WIP, one nobody answered does (${w})`, async ({ page }) => {
+  test(`a question he has handled says Acknowledged, one still owed says no word, never WIP (${w})`, async ({ page }) => {
     const word = (card: Locator, n: number) => cardN(card, n).locator('.org-conversation-status')
     const card = await openCard(page, w, threadId(w, HEARD))
     // 1, 2 and 3 are done with: behind Load earlier. 4 waits with the answer he has not read.
     expect(await card.locator('[data-request]').evaluateAll((els) => els.map((el) => el.getAttribute('data-n')))).toEqual(['4', '5', '6'])
-    await expect(word(card, 4)).toHaveText('WIP')
-    await expect(word(card, 6)).toHaveText('WIP')
+    for (const n of [4, 6]) await expect(word(card, n), `Request ${n}`).toHaveCount(0)
+    await expect(cardN(card, 6)).toContainText('No response yet')
     for (const n of [4, 5, 6]) await expect(cardN(card, n), `Request ${n}`).not.toHaveAttribute('data-grey', '')
     await expect(cardN(card, 5).getByTestId('org-thread-entry-ack')).toBeVisible()
     await still(page, card, '8-handled', w)

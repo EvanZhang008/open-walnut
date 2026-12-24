@@ -480,9 +480,8 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   // The decision's box only by his own answer to it (`said`): a card greyed whole by another press leaves its decision standing.
   const stayGreys = useMemo(() => (stay && !placeOnly(stay) ? greyedBy(stay) : null), [stay]);
   // `kept`: with no word left, the room of the one it had at his press (ConversationWordKept).
-  const wordOf = (b: Box, earlier = false, kept = !!stay && b.kind !== 'decision', request = false): ReactNode => {
-    const of = conv && cardBoxStatus(conv, boxes, b, { earlier, below, ...(stayGreys ? { greyed: stayGreys } : {}) });
-    const s = request ? of : onMessage(of);
+  const wordOf = (b: Box, earlier = false, kept = !!stay && b.kind !== 'decision'): ReactNode => {
+    const s = onMessage(conv && cardBoxStatus(conv, boxes, b, { earlier, below, ...(stayGreys ? { greyed: stayGreys } : {}) }));
     const said = s && (s.until || STATUS_LOOK[s.status].word !== headSays) ? s : null;
     if (below && (said || (conv && kept))) return <ConversationWordKept id={t.id} s={said} now={now} />;
     return said ? <ConversationWord {...said} now={now} /> : null;
@@ -518,8 +517,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const mates = (b: Box): Line[] => runs.get(runKey(b)) ?? [];
   const request = (run: Line[]) => {
     const { b, earlier } = [...run].reverse().find((x) => !x.earlier && !!x.b.ack) ?? run[run.length - 1]!;
-    // The Request's own word, so WIP is one of them (onMessage).
-    const status = wordOf(b, earlier, undefined, true);
+    const status = wordOf(b, earlier);
     // Snoozed whole, it is a line; one he opened from Load earlier shows what was said and answered.
     const quiet = run.every((x) => quietOf(x.b, x.earlier) && !done(x.b, x.earlier));
     // One card, so grey only when he has done his part on every message in it (greyBox).
