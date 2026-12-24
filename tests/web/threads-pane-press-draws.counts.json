@@ -433,6 +433,7 @@
         "AtPressDrawn": 1,
         "AtPressRoot": 1,
         "CardIdWordsOf": 1,
+        "FoldedTime": 1,
         "ThreadCard": 1,
         "ThreadFoldedItem": 1,
         "ThreadItem": 1,
@@ -1707,6 +1708,12 @@
       "from": 0,
       "to": 1,
       "why": "draws nothing: it reads where the box he reads stands before another task's write changes the card, and puts it back in the same commit"
+    },
+    {
+      "at": "one thread changes while the Tree shows > card > FoldedTime",
+      "from": 0,
+      "to": 1,
+      "why": "draws nothing but in the Time view by thread, where it is the line's time: a part of its own, so the clock redraws the times and never a row"
     }
   ]
 }

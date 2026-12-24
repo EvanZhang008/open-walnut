@@ -9,11 +9,13 @@
  * keystroke (card-field-target.ts: a decision no longer open makes them a reply, never an answer).
  * Outside a card with that slot (every other surface) each one draws its own field as before.
  */
-import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { OrgThreadMessage } from '@/api/org-threads';
 import type { WordsSend } from './answer-fields';
 import type { SentInPlace } from './sent-in-place';
 import type { CardBox } from './thread-card-boxes-model';
+import type { OpenDecision } from './card-field-target';
+import { wordsBackFrom } from './thread-box-draft';
 
 /** What an open decision takes from the card's one field. */
 export interface DecisionSend {
@@ -49,6 +51,9 @@ export interface CardFieldSlot {
 /** Provided by a card that draws its one field (null: none, each decision draws its own). */
 export const CardFieldSlotContext = createContext<CardFieldSlot | null>(null);
 
+/** A thread's decision drawn as an item of its own beside the List (the Time view by conversation): the words he began for it on its card come along, once, as it is drawn. Null: nowhere else. */
+export const DecisionAloneContext = createContext<{ id: string; decision: OpenDecision } | null>(null);
+
 /**
  * An open decision's words send, registered with the card's one field while it is drawn. True when a
  * card's field takes its words: then it draws no field of its own. `s` null: it takes no words now.
@@ -67,6 +72,9 @@ export function useDecisionSend(s: DecisionSend | null): boolean {
     slot.set(me, placeholder, id);
     return () => slot.clear(me);
   }, [slot, on, placeholder, id]);
+  // After the List's field left the page (its unmount keeps his last words).
+  const alone = useContext(DecisionAloneContext), back = !slot && !!id && !!alone;
+  useEffect(() => { if (back) wordsBackFrom(alone!.id, alone!.decision, id); }, [back, id]); // eslint-disable-line react-hooks/exhaustive-deps -- once, as it is first drawn
   return !!slot && !slot.own;
 }
 

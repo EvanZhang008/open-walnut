@@ -113,6 +113,7 @@ import { CardField } from './thread-card-field';
 import { replyFromBox, type BoxReplyTo } from './thread-box-reply';
 import { ConversationList, type TimeListHandle } from './ThreadTimeList';
 import { inTime, threadsByTime } from './thread-time-model';
+import { ByTimeContext } from './thread-by-time';
 import { useCardFieldSlot } from './card-field-slot';
 import { boxesBesideSent } from './sent-in-place';
 import { KEYS_BELOW_CARD, KeysBelowPlace, useKeysBelow } from './keys-below';
@@ -942,7 +943,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   return provide(
     <ThreadLayersContext.Provider value={layers}>
     <AtWorkProvider value={working}>
-    <div ref={rootRef} className={`org-threads${stable ? ' is-feed-stable' : ''}${keysBelow ? ' is-keys-below-list' : ''}`} data-testid="org-threads" data-threads-node={owner?.id} {...sweep.rootProps} onClick={onEntityClick} {...hold.handlers}>
+    <div ref={rootRef} className={`org-threads${stable ? ' is-feed-stable' : ''}${keysBelow ? ' is-keys-below-list' : ''}${time === 'thread' ? ' is-by-time' : ''}`} data-testid="org-threads" data-threads-node={owner?.id} {...sweep.rootProps} onClick={onEntityClick} {...hold.handlers}>
       {/* The feed's layer is out of the layout; before the bar, so the bar (the list's first row: the sweep's count at its left, the list's keys at its right) is drawn over its dots (thread-list-bar.css). */}
       <FeedLayer root={rootRef} feed={hold.feed} sections={hold.sections} />
       {/* The list's ONE bar row, drawn here with what Organize hands it (threads_organize; off, no key): the Organize key in the row's keys, after List / Tree. Under the row, the panel of an Organize run. */}
@@ -952,7 +953,8 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
       {/* His pick draws at once the cards it brings back (an empty list read as nothing); a new card held behind the feed's dot stays there (thread-origin.ts pickBrings). */}
       {origin.choices && <ThreadOriginFilter choices={origin.choices} pick={origin.pick} onPick={(p) => { hold.feed?.land(pickBrings(all ?? [], origin.pick, p)); origin.setPick(p); }} />}
       {/* The Tree is these same lists, each family together, every card as its row (thread-cards-tree.tsx TreeFrame). There, no Watching and no card lifted to the top: one row per thread, in its own group. */}
-      {time === 'conversation' && all !== null && byTime && <ConversationList key={origin.pick} threads={byTime} root={rootRef} handle={timeList} from={cardsTree.readAt} shared={shared} owner={owner} state={cardsState} onFollowUp={onFollowUp} tasks={tasks} now={clock} whole={(t) => card(t)} toCard={(t) => { cardsTree.toList(); if (owner) askThreadFocus(owner.id, t.id); }} />}
+      {time === 'conversation' && all !== null && byTime && <ConversationList key={`${owner?.id ?? ''}/${origin.pick}`} name={`${owner?.id ?? ''}/${origin.pick}`} threads={byTime} root={rootRef} handle={timeList} from={cardsTree.readAt} shared={shared} owner={owner} state={cardsState} onFollowUp={onFollowUp} tasks={tasks} now={clock} whole={(t) => card(t)} toCard={(t) => { cardsTree.toList(); if (owner) askThreadFocus(owner.id, t.id); }} />}
+      <ByTimeContext.Provider value={time === 'thread' ? clock : null}>
       {time !== 'conversation' && all !== null && inTree(cardsTree.tree ? { treeRef: cardsTree.treeRef, nav: cardsTree.nav, name, families: drawn.families, hint: all.length > 0 } : null, <>
       {!cardsTree.tree && !time && lifted.length > 0 && <ul className="org-thread-list" {...COVER_LIST_PROPS} data-testid="org-thread-list-live" data-show="live">{lifted.map((t) => card(t))}</ul>}
       {drawn.groups && <OrgThreadsByState triage={triageGroup} movesStay={went && !keysBelow ? (m) => staysForMove(m.id, m.from, went) : undefined} movesSaid={went ? (m) => moveLineSaid(went(m.id, m.from)) : undefined} noMoveLines={cardsTree.tree} watching={cardsTree.tree ? null : watchingList} groups={drawn.groups} needs={needs} shown={shown} foldsOn={folds.foldsOn} newsOf={newsOf} onOpen={openFold} feed={hold.feed} card={(t) => card(t)} name={name} owner={owner} epoch={state.catchUp ?? 0} {...(owner ? { onShowThread: (id: string) => askThreadFocus(owner.id, id) } : {})} />}
@@ -961,6 +963,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
           empty={!flatDrawn.open.length && !lifted.length && !triage.length && !pending} waitingHidden={waitingHidden} waitingBelow={waitingBelow} />
       )}
       </>)}
+      </ByTimeContext.Provider>
     </div>
     <ThreadsFound node={owner?.id} threads={all} card={(t) => card(t, undefined, true)} onClick={onEntityClick} />
     </AtWorkProvider>

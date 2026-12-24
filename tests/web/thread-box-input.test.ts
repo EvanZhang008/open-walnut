@@ -26,12 +26,12 @@ vi.hoisted(() => {
 })
 
 import { BOX_INPUT, BOX_KINDS, boxRefOf, cardBoxesOf, replyBoxOf, type CardBox, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
-import { filesUnderOf, parsedLock, sendTargetOf, targetLineOf, type OpenDecision } from '../../web/src/components/org/card-field-target'
-import { boxDraftKey, cardDraftKey, cardTargetKey, decisionDraftKey, gatherCardDraft } from '../../web/src/components/org/thread-box-draft'
+import { filesUnderOf, lockOf, parsedLock, sendTargetOf, targetLineOf, type OpenDecision } from '../../web/src/components/org/card-field-target'
+import { boxDraftKey, cardDraftKey, cardTargetKey, cardMovedKey, decisionDraftKey, gatherCardDraft, wordsBackFrom } from '../../web/src/components/org/thread-box-draft'
 import { heardOn } from '../../web/src/components/org/useOrgThreads'
 import { ACK_STAY_MS, NO_STAYS, boxFollowed, boxGreyed, cardGreyed, stayAcked, stayBoxes, stayFollowed, type AckStays } from '../../web/src/components/org/ack-stay'
 import { drawStays, releaseBoxes, releaseIds, settleStays } from '../../web/src/components/org/ack-stay-draw'
-import { markDraftSent, readDraft, readDraftJson, writeDraft } from '../../web/src/utils/drafts'
+import { markDraftSent, readDraft, readDraftJson, writeDraft, writeDraftJson } from '../../web/src/utils/drafts'
 import { setReadsNothingRead } from '../../src/core/org/reads-nothing'
 import { cardView, exchangesOf, listedForHim } from '../../src/core/org/thread-view'
 import { groupThreads } from '../../src/core/org/thread-groups'
@@ -141,6 +141,32 @@ describe('words wait under ONE key per card', () => {
     // Nothing gathered: no lock written.
     gatherCardDraft('th-7', ['tm-a'], BAKE)
     expect(readDraft(cardTargetKey('th-7'))).toBe('')
+  })
+  // The Time view draws a decision with no card around it: words the card took from its own field come back there (2026-12-24).
+  it('the words the card took go back to the decision\'s own field, whatever its kind; not while the card\'s field shows, nor words for something else', () => {
+    let shows = false
+    vi.stubGlobal('CSS', { escape: (x: string) => x })
+    vi.stubGlobal('document', { querySelector: () => (shows ? {} : null) })
+    try {
+      for (const into of [decisionDraftKey('th-8'), 'draft:ask-reply:task-1:ask-1', 'draft:choice-reply:board-1:c-1']) {
+        writeDraft(cardDraftKey('th-8'), 'Sunday, after the market')
+        writeDraftJson(cardTargetKey('th-8'), lockOf(BAKE))
+        writeDraft(cardMovedKey('th-8'), into)
+        shows = true
+        wordsBackFrom('th-8', BAKE, into)
+        expect(readDraft(into), 'the card\'s field shows them').toBe('')
+        shows = false
+        wordsBackFrom('th-8', { ...BAKE, id: 'ask:another' }, into)
+        expect(readDraft(into), 'begun for another question').toBe('')
+        wordsBackFrom('th-8', BAKE, into)
+        expect(readDraft(into)).toBe('Sunday, after the market')
+        for (const gone of [cardDraftKey('th-8'), cardTargetKey('th-8'), cardMovedKey('th-8')]) expect(readDraft(gone), 'in one place, and the card may take them again').toBe('')
+      }
+      writeDraft(cardDraftKey('th-9'), 'Does rye need a longer rest?')
+      writeDraftJson(cardTargetKey('th-9'), lockOf(null))
+      wordsBackFrom('th-9', BAKE, decisionDraftKey('th-9'))
+      expect(readDraft(cardDraftKey('th-9')), 'a follow-up stays the card\'s').toBe('Does rye need a longer rest?')
+    } finally { vi.unstubAllGlobals() }
   })
 })
 

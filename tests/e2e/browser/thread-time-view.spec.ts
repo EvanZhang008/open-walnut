@@ -18,6 +18,8 @@ const FLAGS = [...LOOK_FLAGS, 'threads_keys_below', 'threads_ack_every_card', 't
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 /** The one decision of the lead's own, with choices. */
 const PATH_THREAD = 'th-0ff500000000'
+/** Another, for words that are begun and never sent. */
+const GATE_THREAD = 'th-0ffa00000000'
 /** Two he acknowledged and closed, one per size. */
 const CLOSED = ['th-0ff600000000', 'th-0ff700000000']
 /** At work, with an update he has not read, and one at work with nothing for him. */
@@ -27,6 +29,7 @@ test.setTimeout(240_000)
 let release: RestoreServerFlags | undefined
 test.beforeAll(async ({ request }) => {
   look = await seedLook(request, 'Time view', STAMP, ({ q, thread }) => [{ ...thread(PATH_THREAD, 'Greenhouse path', [q(150, 'Gravel path or brick path?', 'Both fit. My pick is brick.')], 60), state: 'needs', needsAt: new Date(Date.now() - 60 * 60_000).toISOString(), ask: 'Gravel path or brick path?', options: [{ id: 'o1', label: 'Brick path', recommended: true }, { id: 'o2', label: 'Gravel path' }] },
+    { ...thread(GATE_THREAD, 'Garden gate', [q(149, 'Oak or steel for the gate?', 'Both last. My pick is oak.')], 59), state: 'needs', needsAt: new Date(Date.now() - 59 * 60_000).toISOString(), ask: 'Oak or steel for the gate?', options: [{ id: 'o1', label: 'Oak gate', recommended: true }, { id: 'o2', label: 'Steel gate' }] },
     { ...thread(AT_WORK.news, 'Pond pump', [{ ...q(170, 'Is the pump ordered?', 'The pump came and runs. The filter is next.'), req: 1, round: 'A', replies: [{ name: 'A1', id: 'rp-0ff8000001', at: new Date(Date.now() - 40 * 60_000).toISOString(), filedAt: new Date(Date.now() - 40 * 60_000).toISOString(), kind: 'update', text: 'The pump came and runs. The filter is next.', from: 'answer' }] }], 40), state: 'working' },
     { ...thread(AT_WORK.quiet, 'Tool shed', [q(171, 'Is the shed painted?', 'One coat is on.', true)], 41), state: 'working' },
     ...CLOSED.map((id, i) => ({ ...thread(id, `Compost bin ${i + 1}`, [q(240 - i, `Is bin ${i + 1} turned?`, `Bin ${i + 1} is turned.`, true)], 120), closed: { how: 'acked', at: new Date(Date.now() - 100 * 60_000).toISOString(), by: 'user' } }))])
@@ -42,7 +45,7 @@ const items = (page: Page) => at(page, 'thread-time-item')
 const inView = (page: Page, words: string) => scroller(page).evaluate((box, words) => {
   const all = [...box.querySelectorAll<HTMLElement>('[data-testid="org-threads"] *')].filter((el) => !el.children.length && el.textContent?.trim() === words)
   const bar = box.querySelector('[data-thread-list-bar]')?.getBoundingClientRect().bottom ?? box.getBoundingClientRect().top
-  return all.some((el) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.top >= bar - 1 && r.bottom <= box.getBoundingClientRect().bottom + 1 })
+  return all.some((el) => { const words = document.createRange(); words.selectNodeContents(el); const r = words.getBoundingClientRect(); return r.height > 0 && r.top >= bar - 1 && r.bottom <= box.getBoundingClientRect().bottom + 1 })
 }, words)
 
 test('a decision answered in his own words: greyed where it stands, his words in it', async ({ page }) => {
@@ -147,6 +150,127 @@ test('two conversations of one thread acknowledged: each has its own Undo, which
     await expect(key(last, 'Acknowledge')).toBeVisible()
   }
 })
+
+test('words begun on a decision wait there; Clear all leaves one line; what he opens or folds stays where he pressed it', async ({ page, request }) => {
+  await preparePage(page, { width: 1440, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
+  await openLead(page, look!.project, T.pond)
+  await at(page, 'org-threads-view-time').click()
+  await at(page, 'org-threads-time-conversation').click()
+  // Words he left in a decision, a look at the List, and back: they are in its field, once.
+  const gate = items(page).and(page.locator(`[data-thread-id="${GATE_THREAD}"]`)).first()
+  await gate.scrollIntoViewIfNeeded({ timeout: 20_000 })
+  const words = 'Oak, if it is dry'
+  await gate.locator('textarea').first().click()
+  await page.keyboard.type(words)
+  await framesDrawn(page, 6)
+  await at(page, 'org-threads-view-list').click()
+  await framesDrawn(page, 12)
+  await at(page, 'org-threads-view-time').click()
+  await gate.scrollIntoViewIfNeeded({ timeout: 20_000 })
+  await expect(gate.locator('textarea').first()).toHaveValue(words)
+  // Again: the card takes them as it did, and they come along as they did.
+  await at(page, 'org-threads-view-list').click()
+  await expect(at(page, 'org-thread').and(page.locator(`[data-thread-id="${GATE_THREAD}"]`)).first().locator('textarea').first()).toHaveValue(words)
+  await at(page, 'org-threads-view-time').click()
+  await gate.scrollIntoViewIfNeeded({ timeout: 20_000 })
+  await expect(gate.locator('textarea').first()).toHaveValue(words)
+  await shot(page, at(page, 'org-threads').first(), 'words-back')
+  await gate.locator('textarea').first().fill('')
+
+  // One of a thread's two acknowledged, then Clear all: it is a line, the other as it was.
+  const two = items(page).and(page.locator(`[data-thread-id="${T.frame}"]`))
+  await expect(async () => { await setScroll(page, 1e6); await expect(two).toHaveCount(2, { timeout: 500 }) }).toPass({ timeout: 20_000 })
+  const one = two.first()
+  await one.scrollIntoViewIfNeeded()
+  const nameAt = async () => { const b = (await one.locator('.thread-time-name').boundingBox())!; return [Math.round(b.x), Math.round(b.height)] }
+  const was = await nameAt()
+  await one.getByRole('button', { name: 'Acknowledge', exact: true }).click()
+  await expect(one).toHaveClass(/is-greyed/)
+  await framesDrawn(page, 10)
+  expect(await nameAt(), 'greyed, its name stands where it stood, on as many lines').toEqual(was)
+  await one.getByRole('button', { name: /^Clear all/ }).click()
+  await expect(one).toHaveClass(/is-line/)
+  await expect(two.nth(1)).not.toHaveClass(/is-line|is-greyed/)
+
+  // Deep in the list he writes in one, looks at the List and comes back: what he read is where it was.
+  const deep = items(page).and(page.locator(`[data-thread-id="${T.beds[20]!}"]`)).first()
+  await expect(async () => { await setScroll(page, 4_000); await expect(deep).toBeAttached({ timeout: 500 }) }).toPass({ timeout: 20_000 })
+  await deep.scrollIntoViewIfNeeded()
+  await deep.getByRole('button', { name: 'Reply', exact: true }).click()
+  await page.keyboard.type('Plant it a week later')
+  await page.keyboard.press('Enter')
+  // The server's copy is its own item, and the words he sent say where they are.
+  await expect(deep.getByText('Sent, see below')).toBeVisible({ timeout: 30_000 })
+  await framesDrawn(page, 8)
+  const top = () => scroller(page).evaluate((box) => { const edge = box.querySelector('[data-thread-list-bar]')!.getBoundingClientRect().bottom; const el = [...box.querySelectorAll<HTMLElement>('[data-group].thread-time-item')].find((e) => e.getBoundingClientRect().bottom > edge + 1)!; return { id: el.dataset.group!, y: Math.round(el.getBoundingClientRect().top) } })
+  const read = await top()
+  await at(page, 'org-threads-view-list').click()
+  const count = page.locator(RAIL).getByRole('tab', { name: /^Threads/ })
+  const threadsBefore = (await count.textContent())!
+  const { thread: late } = await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${look!.lead}/threads`, { text: 'Is the hose mended?' })
+  await send(request, 'patch', `/api/v1/tasks/${look!.lead}/threads/${late.id}`, { reply: 'The hose is mended.', state: 'answered' })
+  // The List keeps it above, behind its own dot; the tab's count says it is here.
+  await expect(count).not.toHaveText(threadsBefore, { timeout: 30_000 })
+  await at(page, 'org-threads-view-time').click()
+  await expect.poll(top, { message: 'back where he read' }).toEqual(read)
+  await expect(at(page, 'thread-feed-top-dot'), 'what came while he was away is said at the top').toBeVisible()
+  await expect(async () => { await setScroll(page, 1e6); await expect(two).toHaveCount(2, { timeout: 500 }) }).toPass({ timeout: 20_000 })
+
+  // A read one opened, and folded again: its head stays where he pressed, also with the pointer elsewhere before.
+  await one.getByTestId('thread-time-line').scrollIntoViewIfNeeded()
+  await scroller(page).evaluate((el) => { el.scrollTop -= 160 })
+  await framesDrawn(page, 8)
+  const y = (await one.boundingBox())!.y
+  await one.getByTestId('thread-time-line').click()
+  await framesDrawn(page, 10)
+  expect(Math.abs((await one.boundingBox())!.y - y), 'opened where it stood').toBeLessThan(2)
+  await one.getByTestId('thread-time-fold').click()
+  await framesDrawn(page, 10)
+  expect(Math.abs((await one.boundingBox())!.y - y), 'folded where it stood').toBeLessThan(2)
+})
+
+for (const width of [1440, 390, 320]) {
+  test(`${width} wide: every row says its time whole, and nothing he did runs out of its item`, async ({ page }) => {
+    await preparePage(page, width < 500 ? { width: 1256, height: 775, theme: 'light' } : { width, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
+    await openLead(page, look!.project, T.pond)
+    if (width < 500) await page.setViewportSize({ width, height: 780 })
+    await at(page, 'org-threads-view-time').click()
+    // By thread: the head of a card says the time it goes by.
+    await at(page, 'org-threads-time-thread').click()
+    const bed = at(page, 'org-thread').and(page.locator(`[data-thread-id="${T.beds[36]!}"]`)).first()
+    await expect(bed).toBeAttached()
+    await bed.scrollIntoViewIfNeeded()
+    await expect(bed.getByTestId('org-thread-time')).toBeVisible()
+    await framesDrawn(page, 8)
+    await shot(page, at(page, 'org-threads').first(), `times-thread-${width}`)
+    const fold = bed.getByTestId('org-thread-close')
+    await fold.click()
+    await expect(bed.getByTestId('org-thread-folded-time')).toBeVisible()
+    await shot(page, at(page, 'org-threads').first(), `times-thread-folded-${width}`)
+    await bed.getByTestId('org-thread-show').click()
+
+    await setScroll(page, 0)
+    await at(page, 'org-threads-time-conversation').click()
+    const item = items(page).and(page.locator(`[data-thread-id="${T.beds[36]!}"]`)).first()
+    await expect(item).toBeAttached()
+    await item.scrollIntoViewIfNeeded()
+    await item.getByRole('button', { name: 'Acknowledge', exact: true }).click()
+    await expect(item).toHaveClass(/is-greyed/)
+    await framesDrawn(page, 10)
+    await shot(page, at(page, 'org-threads').first(), `times-conversation-${width}`)
+    const out = await items(page).evaluateAll((els) => els.flatMap((el) => {
+      const box = el.getBoundingClientRect()
+      const when = el.querySelector<HTMLElement>('.thread-time-when')
+      const cut = when && when.scrollWidth > when.clientWidth + 1 ? [`time cut: ${el.textContent!.slice(0, 40)}`] : []
+      const past = [...el.querySelectorAll<HTMLElement>('button, .thread-ack-stay-label, .thread-time-when')].filter((k) => k.getClientRects().length && k.getBoundingClientRect().right > box.right + 1)
+      const foot = [...el.querySelectorAll<HTMLElement>('.org-thread-entry-meta > *, .org-thread-entry-meta button')].filter((k) => k.getClientRects().length && getComputedStyle(k).visibility !== 'hidden')
+      const over = foot.flatMap((a) => foot.filter((b) => b !== a && !a.contains(b) && !b.contains(a)).filter((b) => { const x = a.getBoundingClientRect(), y = b.getBoundingClientRect(); return x.left < y.left && x.right > y.left + 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1 }).map((b) => `over each other: ${a.textContent!.slice(0, 30)} / ${b.textContent!.slice(0, 30)}`))
+      return [...cut, ...over, ...past.map((k) => `past its edge: ${k.textContent!.slice(0, 40)}`)]
+    }))
+    expect(out).toEqual([])
+    await item.getByRole('button', { name: 'Undo', exact: true }).click()
+  })
+}
 
 for (const [name, width] of [['the side pane', 1440], ['a phone', 390]] as const) {
   test(`${name}: each way of Time comes back at what he read`, async ({ page }) => {

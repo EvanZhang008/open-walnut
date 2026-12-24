@@ -28,10 +28,33 @@
 /* Its parts stand on the name's first line, however many it has (header-fit.css `data-fit-top`): one line height for all. */
 .thread-time-head { --fit-key: 22px; gap: 12px; margin-bottom: 6px; line-height: 22px; }
 .thread-time-head > .task-unread-dot { flex: none; margin: 8px -4px 0 0; }
+.thread-time-head > .task-unread-dot.is-gone { visibility: hidden; }
 .thread-time-name { flex: 1 1 0; min-width: 0; font-size: var(--font-size-lg); font-weight: 600; }
 .thread-time-fold { flex: none; margin: 0 -10px 0 -8px; }
 .thread-time-item:not(.is-read, .is-greyed) .thread-time-name { color: var(--fg); }
-.thread-time-when { flex: none; color: var(--fg-muted); font-size: var(--font-size-xs); white-space: nowrap; }
+.thread-time-when { color: var(--fg-muted); font-size: var(--font-size-xs); white-space: nowrap; }
+
+/* Never cut to give the name room (header-fit.css cuts a subtitle): it is what this view goes by. */
+.thread-time-head > .thread-time-when[data-fit-sub] { flex: none; max-width: none; overflow: visible; }
+/* What he did, beside its keys: on the narrowest list its check mark says it, and no key leaves the item. */
+.thread-time-item .org-thread-entry-meta { container: time-foot / inline-size; }
+/* What he did takes the status's place, as on a card with its keys below (thread-keys-below.css): hidden, it still kept 115 px. */
+.thread-time-item .org-thread-entry-meta:has(.thread-ack-stay-label) > .org-conversation-status { display: none; }
+/* The red dot before its name says it is not read: said again at its foot it ran into the keys at 320 px. */
+.thread-time-item .org-thread-entry-meta > .org-conversation-status[data-status='read'] { display: none; }
+@container time-foot (max-width: 309.98px) {
+  .thread-ack-stay-label .thread-ack-stay-said { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+}
+/* By thread: the order goes by the time, so a narrow card's head says it too, under its status (thread-keys-below.css keeps that place for who wrote). */
+@container thread-cards (max-width: 640px) {
+  .is-by-time .org-thread.is-keys-below > .org-thread-head > .org-thread-meta.org-thread-meta { display: block; width: auto; text-align: end; font-size: var(--font-size-xs); line-height: 20px; }
+  .is-by-time .org-thread.is-keys-below > .org-thread-head > .org-thread-meta > :not(.org-thread-time, .org-thread-writer) { display: none; }
+  .is-by-time .org-thread.is-keys-below > .org-thread-head > .org-thread-meta > .org-thread-time { display: block; }
+  .is-by-time .org-thread.is-keys-below > .org-thread-head > .org-thread-meta ~ .org-thread-tldr { grid-column: 1; }
+}
+/* A thread of a task below is one card, on the same white ground: grey is what he has read. */
+.thread-time-list > .org-thread:not([data-ack-stay]) { --thread-ground: var(--bg); background: var(--bg); }
+.thread-time-list > .org-thread:not([data-ack-stay], .is-focused) { box-shadow: inset 0 0 0 1px var(--border); }
 
 .thread-time-item .org-thread-boxes-ground, .thread-time-item .org-thread-boxes { margin: 0; padding: 0; border: 0; background: none; }
 .thread-time-item .org-thread-box { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
@@ -42,13 +65,11 @@
 .thread-time-line:hover { background: var(--bg-hover); }
 .thread-time-line .wn-disclosure-label { flex: 1 1 0; display: flex; gap: 8px; min-width: 0; overflow: hidden; text-align: start; }
 .thread-time-line-name { flex: 0 1 auto; max-width: 45%; font-weight: 500; }
-.thread-time-line-asked { flex: 0 1 auto; max-width: 40%; }
-.thread-time-line-said { flex: 1 1 0; }
-.thread-time-line-name, .thread-time-line-asked, .thread-time-line-said { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.thread-time-line-words { flex: 1 1 0; }
+.thread-time-line-name, .thread-time-line-words { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 .thread-time-end { margin: 4px 0; }
 
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   .thread-time-line { min-height: 44px; }
-  .thread-time-line-asked { display: none; }
 }

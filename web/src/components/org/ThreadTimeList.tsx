@@ -26,9 +26,10 @@ import { fullTime, timeAgo } from '@/utils/time';
 import { scrollBoxOf } from '@/utils/open-at-newest';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
-import { jumpTo, tellKeeperOf } from '@/hooks/scroll-jump';
+import { jumpTo, keepAt, tellKeeperOf } from '@/hooks/scroll-jump';
 import { FOCUS_MARK_MS, bringUnderBar } from './thread-focus';
 import { listTopOf } from './shows-new-at-top';
+import { PLACES_MAX } from './thread-cards-tree-model';
 import { ThreadCardBoxes } from './thread-card-boxes';
 import { COVER_LIST_PROPS } from './leave-motion-names';
 import { Bubble } from './thread-bubble';
@@ -39,9 +40,11 @@ import { BoxAloneContext } from './stay-label';
 import { releasedAt, releasedBoxAt } from './ack-stay-release';
 import { AckStayDrawnContext } from './useAckStay';
 import { replyFromBox, type BoxReplyTo } from './thread-box-reply';
-import { firstWords } from './card-field-target';
+import { decisionOf as askedOf, firstWords } from './card-field-target';
+import { DecisionAloneContext } from './card-field-slot';
 import { TopDot } from './FeedDots';
 import { viewOf } from './useFeedHold';
+import { placeInView } from './thread-fold';
 import { ThreadCardId, useLeaveCard } from './useLeaveCard';
 import { byConversation, placed, type CardFacts, type Conversation, type Placed, type Sent } from './thread-time-model';
 import type { OrgThreadsState } from './useOrgThreads';
@@ -74,15 +77,14 @@ interface ItemProps {
   onWrote: (c: Conversation, text: string, went: Promise<boolean>) => Promise<boolean>;
 }
 
-/** What a read one says on its line: what he said, then the reply. */
+/** What a read one says on its line: what he said, or the reply to nothing of his. */
 function ReadLine({ c, onOpen, now }: Pick<ItemProps, 'c' | 'onOpen' | 'now'>) {
-  const asked = c.b?.messages[0]?.text;
+  const words = c.b?.messages[0]?.text || c.b?.text;
   return (
     <DisclosureButton expanded={false} block className="thread-time-line" data-testid="thread-time-line" onClick={() => onOpen(c.id, true)}
       trailing={<span className="thread-time-when" title={fullTime(c.at)}>{timeAgo(c.at, { now })}</span>}>
       <span className="thread-time-line-name">{c.t.title}</span>
-      {asked && <span className="thread-time-line-asked">{firstWords(asked, WORDS)}</span>}
-      {c.b?.text && <span className="thread-time-line-said">{firstWords(c.b.text, WORDS)}</span>}
+      {words && <span className="thread-time-line-words">{firstWords(words, WORDS)}</span>}
     </DisclosureButton>
   );
 }
@@ -98,9 +100,12 @@ function OpenItem({ c, onOpen, owner, shared, state, onFollowUp: send, tasks, no
   // A read one waits for nothing: its time alone at its foot.
   const boxes = useMemo(() => ({ decision: null, open: [c.read ? { ...b, waits: false as const } : b], earlier: [] }), [b, c.read]);
   const decision = b.kind === 'decision';
+  const alone = useMemo(() => ({ id: t.id, decision: askedOf(t) }), [t]);
   return (<>
     <div className="thread-time-head" data-fit-header="" data-fit-top="">
-      {!c.read && !c.his && !greyed && <i className="task-unread-dot" aria-hidden="true" title="Not read yet" data-testid="thread-time-unread" />}
+      {!c.read && !c.his && !greyed ? <i className="task-unread-dot" aria-hidden="true" title="Not read yet" data-testid="thread-time-unread" />
+        // Its room stays: with it gone the name took another line than before, and what is under it moved.
+        : kept && !c.his && <i className="task-unread-dot is-gone" aria-hidden="true" />}
       {(c.read || greyed) && !kept && <DisclosureButton expanded className="thread-time-fold" data-testid="thread-time-fold" aria-label="Show less" title="Show less" onClick={() => onOpen(c.id, false)} />}
       <span className="thread-time-name wn-title" data-fit-title=""><button type="button" className="btn btn-link btn-link-title" data-testid="thread-time-card" title="Go to its card in the list" onClick={() => toCard(t)}>{t.title}</button></span>
       <span className="thread-time-when" data-fit-sub="" title={fullTime(c.at)}>{timeAgo(c.at, { now })}</span>
@@ -108,7 +113,7 @@ function OpenItem({ c, onOpen, owner, shared, state, onFollowUp: send, tasks, no
     {decision
       ? (<>
         {b.messages.map((m) => <Bubble key={m.id} m={m} t={t} onShow={null} />)}
-        <ThreadDecisionOnly t={t} owner={owner} shared={shared} state={state} onFollowUp={onFollowUp!} now={now} tasks={tasks} said="" />
+        <DecisionAloneContext.Provider value={alone}><ThreadDecisionOnly t={t} owner={owner} shared={shared} state={state} onFollowUp={onFollowUp!} now={now} tasks={tasks} said="" /></DecisionAloneContext.Provider>
       </>)
       : <ThreadCardBoxes t={t} boxes={boxes} now={now} state={state} leave={leave} tasks={tasks} description={null} describedAbove unfolded decides={false} reply={reply} chatSid={owner ? resolveTaskSessionId(owner) : null} {...(owner ? { node: owner.id } : {})} />}
   </>);
@@ -138,27 +143,38 @@ const Item = memo(function Item(p: ItemProps & { whole: (t: OrgThread) => ReactN
  * card's own rule: drawn-open.ts): folded under his eyes it moved what he reads. It is a line at his
  * Clear all, or the next time he comes. Says whether `c` is one such.
  */
-function useKept(whole: RefObject<Set<string>>): (c: Conversation) => boolean {
+function useKept(whole: RefObject<Map<string, string | undefined>>): (c: Conversation) => boolean {
   // Where the grey has an end of its own (no Clear all: ack-stay.ts), a release at that end is the clock's, never his.
   const ends = useAckStaysOf((m) => m.deadline);
   const until = useRef<number | null>(null);
   if (ends !== null) until.current = ends;
   return (c) => {
     if (c.read && whole.current.has(c.id)) {
-      const letGo = releasedAt([c.t.id]) !== null || (!!c.b?.ack && releasedBoxAt(c.t.id, c.b.ack.id) !== null);
+      // Its Acknowledge as it was drawn: a read one has none any more.
+      const ack = whole.current.get(c.id);
+      const letGo = releasedAt([c.t.id]) !== null || (!!ack && releasedBoxAt(c.t.id, ack) !== null);
       if (letGo && (until.current === null || Date.now() < until.current - 1_000)) whole.current.delete(c.id);
     }
     return whole.current.has(c.id);
   };
 }
 
+/** Each list as last drawn, for as long as the page lives (thread-cards-tree-model.ts keeps his place the same way): its order, what he sent from it, which were his own words, and which he has not had in view. */
+interface Left { place: Placed; sent: Sent[]; his: ReadonlyMap<string, boolean>; unseen: ReadonlySet<string> }
+const leftIn = new Map<string, Left>();
+const keepLeft = (list: string, left: Left): void => {
+  leftIn.delete(list);
+  leftIn.set(list, left);
+  if (leftIn.size > PLACES_MAX) leftIn.delete(leftIn.keys().next().value!);
+};
+
 export interface TimeListHandle { /** Brings a thread's newest conversation for him into view; false: it has none here. */ show: (threadId: string) => boolean }
 
 /** What the model asks of a card here. */
 const factsOf = (a: Parameters<typeof decisionOf>[1], everyAck: boolean): CardFacts => ({ everyAck, decision: (t) => { const d = decisionOf(t, a); return { stored: d.stored, decides: decidesAs(d.kind) }; } });
 
-export function ConversationList({ threads, root, handle, from, ...item }: Omit<ItemProps, 'c' | 'open' | 'kept' | 'onOpen' | 'onWrote'> & {
-  threads: readonly OrgThread[]; root: RefObject<HTMLElement | null>; handle: Ref<TimeListHandle>; /** The conversation he read as he left this view: drawn to at once when he is back. */ from?: string; whole: (t: OrgThread) => ReactNode;
+export function ConversationList({ threads, root, handle, from, name, ...item }: Omit<ItemProps, 'c' | 'open' | 'kept' | 'onOpen' | 'onWrote'> & {
+  threads: readonly OrgThread[]; root: RefObject<HTMLElement | null>; handle: Ref<TimeListHandle>; /** The conversation he read as he left this view: drawn to at once when he is back. */ from?: string; /** Which list this is: its node, and what of it he picked to see. */ name: string; whole: (t: OrgThread) => ReactNode;
 }) {
   const { shared, now, owner } = item;
   const listRef = useRef<HTMLUListElement>(null);
@@ -172,37 +188,39 @@ export function ConversationList({ threads, root, handle, from, ...item }: Omit<
   const facts = useMemo(() => factsOf({ owner, shared, oneCard, askThreads }, everyAck), [everyAck, owner, shared, oneCard, askThreads]);
   const made = useMemo(() => new WeakMap<OrgThread, Conversation[]>(), [facts]); // eslint-disable-line react-hooks/exhaustive-deps -- the facts they were made with
   const list = useMemo(() => byConversation(threads, shared, now, facts, made), [threads, shared, now, facts, made]);
+  // Back at what he read: the list as he left it, or what he had just written stood at the top and took him there.
+  const [left] = useState(() => (from ? leftIn.get(name) : undefined));
   // What he sent from here since he was last at the top: each shows under the conversation he wrote it in.
-  const sent = useRef<Sent[]>([]);
+  const sent = useRef<Sent[]>(left?.sent ?? []);
   const onWrote = useLeanCallback((c: Conversation, text: string, went: Promise<boolean>) => {
     const at = Date.now();
     sent.current = [...sent.current, { under: c.id, thread: c.t.id, text, at }];
     // Not sent: nothing of it comes, and his next words are not these.
     return went.then((ok) => { if (!ok) sent.current = sent.current.filter((s) => s.at !== at || s.text !== text); return ok; });
   }, []);
-  const was = useRef<Placed | null>(null);
+  const was = useRef<Placed | null>(left?.place ?? null);
   const place = placed(was.current, list, sent.current);
   const [count, countNow, setCount] = useHeldState(() => STEP + Math.max(0, from ? place.order.indexOf(from) : 0));
   const byId = useMemo(() => new Map(list.map((c) => [c.id, c])), [list]);
   const drawn = place.order.slice(0, count + place.added).map((id) => byId.get(id)!);
   const more = place.order.length > drawn.length;
   // What is new to him since the order was made (a conversation that came in, a reply to words of his), until he has had it in view.
-  const seen = useRef<ReadonlyMap<string, boolean> | null>(null);
-  const [unseen, unseenNow, setUnseen] = useHeldState<ReadonlySet<string>>(new Set(), (held, next) => (held.size === next.size && [...next].every((id) => held.has(id)) ? held : next));
+  const seen = useRef<ReadonlyMap<string, boolean> | null>(left?.his ?? null);
+  const [unseen, unseenNow, setUnseen] = useHeldState<ReadonlySet<string>>(() => left?.unseen ?? new Set<string>(), (held, next) => (held.size === next.size && [...next].every((id) => held.has(id)) ? held : next));
   useLayoutEffect(() => {
     const before = seen.current;
     seen.current = new Map(list.map((c) => [c.id, c.his]));
     const news = before ? list.filter((c) => !c.read && !c.his && before.get(c.id) !== false).map((c) => c.id) : [];
     setUnseen(new Set([...unseenNow.current, ...news]));
   }, [list]);
-  const whole = useRef(new Set<string>());
+  const whole = useRef(new Map<string, string | undefined>());
   const kept = useKept(whole);
   const staysNow = useAckStaysNow();
   const itemOf = (id: string) => listRef.current?.querySelector<HTMLElement>(`${ITEM}[data-group="${CSS.escape(id)}"]`) ?? null;
 
   useLayoutEffect(() => {
     was.current = place;
-    for (const c of drawn) if (!c.read && !greyedIn(staysNow(), c)) whole.current.add(c.id);
+    for (const c of drawn) if (!c.read && !greyedIn(staysNow(), c)) whole.current.set(c.id, c.b?.ack?.id);
     if (!sent.current.length) return;
     // His own words, just sent: in sight as they show, and again as the server's copy takes that place (the list's keeper
     // holds what is above them). Words a card's stay kept back come later: he reads on.
@@ -211,6 +229,7 @@ export function ConversationList({ threads, root, handle, from, ...item }: Omit<
     if (el) jumpTo(el, { block: 'nearest' });
     sent.current = sent.current.map((s, i) => ({ ...s, ...(place.shown[i] ? { id: place.shown[i] } : {}) }));
   });
+  useLayoutEffect(() => keepLeft(name, { place, sent: sent.current, his: seen.current ?? new Map(), unseen: unseenNow.current }));
   // Each time he comes back to the page (Home stays mounted behind the others) the read ones are lines again.
   const shown = useContext(RouteShownSignalContext);
   useEffect(() => shown?.watch((on) => {
@@ -251,7 +270,14 @@ export function ConversationList({ threads, root, handle, from, ...item }: Omit<
     if (box) tellKeeperOf(box);
     if (box) { markProgrammaticScroll(box); box.scrollTop = 0; }
   };
-  const onOpen = useLeanCallback((id: string, open: boolean) => setOpened((s) => { const next = new Set(s); if (open) next.add(id); else next.delete(id); return next; }), []);
+  // What he opens or folds stays where he pressed it; what he pointed at before does not hold the list then.
+  const pressed = useRef<{ id: string; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const p = pressed.current, el = p && itemOf(p.id);
+    pressed.current = null;
+    if (el) keepAt(el, p!.top);
+  }, [opened]);
+  const onOpen = useLeanCallback((id: string, open: boolean) => { const el = itemOf(id); pressed.current = el ? { id, top: placeInView(el) } : null; setOpened((s) => { const next = new Set(s); if (open) next.add(id); else next.delete(id); return next; }); }, []);
 
   // A jump to a thread from outside (the count's next, a chat's thread line): its newest conversation for him, marked a moment.
   const [goal, setGoal] = useState<string | null>(null);

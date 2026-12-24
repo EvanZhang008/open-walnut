@@ -47,6 +47,7 @@ import { CARD_ROWS } from './leave-motion-names';
 import { STAY_GREYED, STAY_LIVE } from '@/utils/stay-live';
 import { useAckStayAttrs } from './ack-stay-store';
 import { useCardIds } from './card-ids';
+import { FoldedTime } from './thread-by-time';
 import { TREE_ROW_TITLE, taskLabelOf, treeRowLabel, useTreeRow, useTreeRowLook } from './thread-tree-row';
 
 /**
@@ -213,7 +214,7 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
 }
 
 /** Where the top of card `el` shows: its own place, or, scrolled away, the first of his view it can show at. */
-function placeInView(el: HTMLElement): number {
+export function placeInView(el: HTMLElement): number {
   const card = el.closest('.org-thread');
   const over = viewOf(el).top + (card ? parseFloat(getComputedStyle(card).getPropertyValue('--head-top')) || 0 : 0);
   return Math.max(over, el.getBoundingClientRect().top);
@@ -378,11 +379,12 @@ export const ThreadFoldedItem = memo(function ThreadFoldedItem({ t, badge, onSho
       <AskFoldLine testId="org-thread-folded" showTestId="org-thread-show" onShow={row ? () => row.tree.now().open(t, li.current) : onShow} title={row ? TREE_ROW_TITLE : "Show this thread's card"} {...(row ? { goesTo: treeRowLabel(title) } : {})}
         mark={held ? <></> : <ThreadState badge={badge} threadId={t.id} unread={unread} />} words={words}
         {...(held ? { live: STAY_LIVE } : {})}
-        extra={held ? <FoldedStayLabel threadId={t.id} /> : unread || writing || undecided(t) ? (<>
+        extra={held ? <FoldedStayLabel threadId={t.id} /> : (<>
           {undecided(t) && <span className="org-thread-undecided" data-testid="org-thread-undecided" title={UNDECIDED_TITLE}>Not decided yet</span>}
           {writing && <span className="session-working-label org-thread-folded-writing" data-testid="org-thread-folded-writing">Writing</span>}
           {unread && <span className="org-thread-folded-unread" data-testid="org-thread-folded-unread">{UNREAD_REPLY_WORDS}</span>}
-        </>) : undefined} />
+          <FoldedTime t={t} />
+        </>)} />
       </AtPressRoot>
     </li>
   </>);

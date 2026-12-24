@@ -7,8 +7,8 @@
  * its own (decisionDraftKey, still the decision's field's with threads_box_input off). Words he left there are not lost: the card's field gathers them into its
  * key once, before its composer first reads it, when its own key holds none (gatherCardDraft).
  */
-import { clearDraft, draftKey, readDraft, shownDraft, writeDraft, writeDraftJson } from '@/utils/drafts';
-import { lockOf, type OpenDecision } from './card-field-target';
+import { clearDraft, draftKey, readDraft, readDraftJson, shownDraft, writeDraft, writeDraftJson } from '@/utils/drafts';
+import { lockOf, parsedLock, sameLock, type OpenDecision } from './card-field-target';
 import type { CardBoxes } from './thread-card-boxes-model';
 
 /** The card's one reply field (thread-card-field.tsx CardField, thread-card-answer.tsx FollowUp). */
@@ -62,6 +62,20 @@ export function gatherCardDraft(threadId: string, boxKeys: readonly string[], de
     clearDraft(from);
     return;
   }
+}
+
+/**
+ * The way back of what the card's field took from a decision's own field `into` (gatherCardDraft, and
+ * thread-card-field.tsx for an ask's, a letter's or a Board choice's), where the decision is drawn with no
+ * card around it: the words he began for it show here again. Not while the card's field is on the screen
+ * too, nor words he began for something else. The card may take them again (cardMovedKey).
+ */
+export function wordsBackFrom(threadId: string, decision: OpenDecision, into: string): void {
+  const from = cardDraftKey(threadId), words = shownDraft(from);
+  if (!words.trim() || shownDraft(into).trim() || document.querySelector(`[data-draft-key="${CSS.escape(from)}"]`)) return;
+  if (!sameLock(parsedLock(readDraftJson<unknown>(cardTargetKey(threadId))), lockOf(decision))) return;
+  writeDraft(into, words);
+  for (const key of [from, cardTargetKey(threadId), cardMovedKey(threadId)]) clearDraft(key);
 }
 
 /** The keys of every box a card holds, its decision's among them: where a Reply of it may keep his words (typedInCard). Pure. */
