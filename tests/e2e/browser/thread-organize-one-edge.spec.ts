@@ -1,16 +1,16 @@
 /**
  * The Organize panel's lines start at one left edge (experiment threads_organize;
  * web/src/components/org/ThreadOrganizeRun.tsx, web/src/styles/thread-organize.css). A look at the
- * result of a run at 1440 px (2026-12-23) found that after a Split back the head ("1 merge split
- * back.") and the step's row ("Merge threads on one subject") stood about 20 px right of the
+ * result of a run at 1440 px (2026-12-23) found that after a merge was undone the head and the step's row ("Merge threads on one subject") stood about 20 px right of the
  * heading "Merges": the head and every step kept the room of a check mark that was no longer drawn.
  *
  * The class: every line of the panel (its head, each step's row, each line of the result and of the
  * merges) starts at the panel's left edge inside its padding with the first thing it draws: a mark,
  * a word or a key. A mark takes room only where one is drawn. The one line that may start further
  * right is a step with no mark in a list where another step has one: it starts where those rows'
- * names start. Read after the run (a proposal, the head and the step marked), after Apply and after
- * Split back (nothing marked). Made-up garden threads; the test server makes no model call.
+ * names start. Read after the run (a merge made, the head and the step marked) and after its
+ * Undo (nothing marked). Made-up garden threads; the test server makes no model call, so the run's
+ * answer is made up at the page's network over a merge the server really made.
  * ORGANIZE_EDGE_SHOTS=<dir> is where the picture goes.
  */
 import fs from 'node:fs'
@@ -116,8 +116,16 @@ async function oneEdge(page: Page, when: string): Promise<void> {
   expect.soft(off, `${when}: every line of the panel starts at its left edge with the first thing it draws`).toEqual([])
 }
 
-test('every line of the Organize panel starts at one left edge: after a run, an Apply and a Split back', async ({ page }) => {
+test('every line of the Organize panel starts at one left edge: after a run that merged, and after its Undo', async ({ page, request }) => {
   await preparePage(page, V, FLAGS)
+  // The read that says SURE is the model's: here the pair the preview counts is merged through the route a session uses.
+  await page.route('**/api/v1/org/organize/run', async (route) => {
+    const asked = (await (await route.fetch()).json()) as { result: { proposals: Array<{ from: { id: string; title: string }; into: { id: string; title: string } }>; read: number } }
+    const p = asked.result.proposals[0]!
+    const res = await request.post('/api/v1/org/organize/merges/apply', { data: { node: lead, from: p.from.id, into: p.into.id } })
+    expect(res.ok(), await res.text()).toBe(true)
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...asked, result: { merged: [{ from: p.from.id, into: p.into.id, title: p.from.title, intoTitle: p.into.title, at: new Date().toISOString() }], proposals: [], kept: [], read: asked.result.read } }) })
+  })
   await openLead(page, PROJECT, T.pond)
   await page.getByTestId('org-rail').getByTestId('thread-organize-key').click()
   const menu = page.getByTestId('thread-organize-menu')
@@ -128,20 +136,16 @@ test('every line of the Organize panel starts at one left edge: after a run, an 
   const head = panel(page).getByTestId('thread-organize-head')
   const pair = panel(page).getByTestId('thread-organize-pair')
   await expect(pair).toHaveCount(1, { timeout: 30_000 })
-  await expect(head).toContainText(/1 merge proposed/)
-  await oneEdge(page, 'a merge proposed')
-  await pair.getByTestId('thread-organize-apply').click()
-  await expect(pair.getByTestId('thread-organize-split-back')).toBeVisible({ timeout: 30_000 })
-  await expect(head).toContainText(/applied/, { timeout: 30_000 })
-  await oneEdge(page, 'the merge applied')
-  await pair.getByTestId('thread-organize-split-back').click()
-  await expect(head).toContainText('1 merge split back.', { timeout: 30_000 })
+  await expect(head).toContainText('Merged 1 pair')
+  await oneEdge(page, 'a merge made')
+  await pair.getByTestId('thread-organize-merge-undo').click()
+  await expect(head).toContainText('Undone: 1 pair is two threads again', { timeout: 30_000 })
   // Nothing of the run stands: no mark on the head or on the step, and no room kept for one.
   await expect(panel(page).locator('.org-organize-step-mark')).toHaveCount(0)
-  await oneEdge(page, 'the merge split back')
+  await oneEdge(page, 'the merge undone')
   await page.mouse.move(0, 0)
   await framesDrawn(page, 6)
   const r = (await panel(page).boundingBox())!
-  await page.screenshot({ path: `${SHOTS}/1440-organize-after-split-back.png`, clip: { x: Math.max(0, r.x - 8), y: Math.max(0, r.y - 8), width: Math.min(1280, r.width + 16), height: Math.min(r.height + 16, V.height - Math.max(0, r.y - 8)) } })
+  await page.screenshot({ path: `${SHOTS}/1440-organize-after-undo.png`, clip: { x: Math.max(0, r.x - 8), y: Math.max(0, r.y - 8), width: Math.min(1280, r.width + 16), height: Math.min(r.height + 16, V.height - Math.max(0, r.y - 8)) } })
   expect(test.info().errors, 'see the soft failures above').toEqual([])
 })

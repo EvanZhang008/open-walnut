@@ -1,11 +1,11 @@
 /**
  * Organize on the Threads page (experiment threads_organize; web/src/components/org/ThreadOrganize*.tsx,
  * thread-organize-model.ts, thread-organize-run.ts, useThreadOrganize.ts): the key at the top of a
- * node's Threads, its menu, a run, the merge proposals, the prompt dialog and the Outdated mark.
+ * node's Threads, its menu, a run, the merges, the prompt dialog and the Outdated mark.
  * Walked as he uses it, on a lead's Threads on the Org page, with every flag production has on, on
  * invented garden threads. Everything is seeded before the server's first read of the node; every
  * later change goes through the server's own routes. The test server makes no model call: a compact's
- * words are the newest reply's, a close closes every thread the rule allows, and a merge proposal
+ * words are the newest reply's, a close closes every thread the rule allows, and a merge
  * reads "Not sure" with what the finder saw (the "Sure" wording is walked in
  * tests/web/thread-organize-render.test.ts and, on the server, tests/e2e/thread-organize.test.ts).
  *
@@ -29,11 +29,10 @@
  *      context while this page's list is stale (its reads held): the row still offers Reopen, the
  *      server refuses it, and the row says the server's sentence with no key; his close stands. On a
  *      page opened anew a closed card says Organize closed it;
- *   5. Merge: proposals listed and nothing merged; a pair whose target now waits on his decision is
- *      refused in the server's words (its title, never an id), stays, and is left out of "Apply
- *      all"; Skip takes a pair off; Apply merges one (the source reads as merged); after the page is
- *      opened anew the menu's "Merges" row lists it as Merged, and Split back gives the merged thread
- *      back as ONE card under its own id, with its summary line, and no "Merged into" row in Closed;
+ *   5. Merge: with no model the run is sure of nothing, so it merges nothing and says which pairs stay
+ *      apart; no key here merges. A merge a session made is on the card it went into and in the menu's
+ *      "Merges" row, and its Undo gives the merged thread back as ONE card under its own id, with its
+ *      summary line, and no "Merged into" row in Closed;
  *   6. a send that was not delivered to an agent (the step's two answers are made up at the page's
  *      network, nothing reaches the server): the agent is named with a Retry, which asks again
  *      under the SAME run id;
@@ -55,7 +54,7 @@
  *  11. 390 px wide and dark, the list scrolled: the menu never leaves the view and nothing of the
  *      panel runs out sideways; the stale cards were asked within the hour, so the confirm promises
  *      no request and the run leaves the step that sends out; stills of the menu, the confirm, the
- *      progress, the stopped and the full result, the proposals, the prompt dialog and the Outdated
+ *      progress, the stopped and the full result, the prompt dialog and the Outdated
  *      card (ORGANIZE_STILLS);
  *  12. the sweep on beside it (threads_sweep on the page; on the server, held for this test alone,
  *      the sweep's switch; the cards it counts are posted after that): the list has ONE bar row, the
@@ -77,7 +76,7 @@ import { framesDrawn } from './thread-close-motion-helpers'
 import { KEYS_BESIDE, firstLineOf, firstLineSays, keysBesideFirstLine } from './thread-clear-all-top-helpers'
 import { nodeOpens } from './thread-sweep-helpers'
 import { PROD, boxesOf, cardSel, holdReads, openCard, openLead, preparePage, type View } from './thread-leave-stay-helpers'
-import { NONE_SEEN_WORDS, NO_AGENT_WORDS, OUTDATED_WORD, PARTIAL_NOTE, UNCOUNTED_WORDS, applyAllWords, eachChangeWords, previewWords, showAllWords, requestOf, requestToWords } from '../../../web/src/components/org/thread-organize-model'
+import { NONE_SEEN_WORDS, NO_AGENT_WORDS, OUTDATED_WORD, PARTIAL_NOTE, UNCOUNTED_WORDS, eachChangeWords, previewWords, showAllWords, requestOf, requestToWords } from '../../../web/src/components/org/thread-organize-model'
 import { COMPACT_AGAIN_WORDS, REPLACE_TITLE } from '../../../web/src/components/org/thread-organize-undo'
 import { SWEEP_ID } from '../../../src/core/org/thread-sweep'
 import type { OrganizeActionId, OrganizePreview } from '../../../web/src/api/org-organize'
@@ -191,7 +190,7 @@ test.beforeAll(async ({ request }) => {
     thread(T.heaterInto, [q(230, 'Why does the heater trip?', 'The breaker is too small.', true), q(220, 'What do we do?', 'A bigger breaker is ordered.', true)], { reply: 'The greenhouse heater trips at night because the breaker is too small.', replyAt: ago(219) }),
     thread(T.compostOne, [q(190, 'When are the compost bins turned?', 'Every second Monday.', true)]),
     thread(T.compostTwo, [q(180, 'Who turns the compost bins?', 'The Monday crew turns them.', true)]),
-    // A pair no test here applies or skips: it stays proposed to the end.
+    // A pair no test here merges.
     thread(T.tapFrom, [q(170, 'Does the water butt tap still leak?', 'It dripped again after the frost.')], { reply: 'The water butt tap dripped again after the frost.', replyAt: ago(169) }),
     thread(T.tapInto, [q(176, 'Why does the water butt tap leak?', 'The washer is worn.', true), q(174, 'What do we do?', 'A new washer is in the post.', true)], { reply: 'The water butt tap leaks slowly because its washer is worn.', replyAt: ago(173) }),
     // Nothing moved on them for four days, and he has not reacted to their reply: stale.
@@ -651,88 +650,30 @@ test('a thread Organize closed says so on its closed card', async ({ page, reque
   expect((await threads(request)).filter((x) => x.closed?.settled === 'organize').length).toBe(0)
 })
 
-test('Merge: proposals and nothing merged, a refusal in words, Skip, Apply and Split back', async ({ page, request }) => {
+test('Merge: a run not sure merges nothing; a merge a session made has one Undo, which gives the thread back whole', async ({ page, request }) => {
   await openList(page)
   const before = await threads(request)
   // The list at its top, as he opened it: the run's panel comes in above the cards he was reading.
   await scrollList(page)
   const result = await runOne(page, 'merge')
-  // Run alone, its proposals open at once; nothing merged by the run.
-  const merges = result.getByTestId('thread-organize-merges')
-  await expect(merges).toBeVisible()
-  const pair = (from: string, into: string) => merges.locator(`[data-testid="thread-organize-pair"][data-from="${from}"][data-into="${into}"], [data-testid="thread-organize-pair"][data-from="${into}"][data-into="${from}"]`)
-  const heater = pair(T.heaterFrom, T.heaterInto)
-  const compost = pair(T.compostOne, T.compostTwo)
-  await expect(heater).toHaveCount(1, { timeout: 30_000 })
-  await expect(compost).toHaveCount(1)
-  // The result is in front of him when it arrives: the panel grew with its proposals after the run
-  // began, and its top is still in the view, just under the bar row's bottom edge (the list kept the
-  // card he read in place and so took the panel's top up under the bar, all but its bottom edge).
-  const place = async () => {
-    const bar = (await page.locator('[data-testid="org-rail"] [data-thread-list-bar]').boundingBox())!
-    const p = (await panel(page).boundingBox())!
-    return { top: Math.round(p.y), bar: Math.round(bar.y + bar.height), under: p.y >= bar.y + bar.height - 1 && p.y <= bar.y + bar.height + 24 }
-  }
-  await expect.poll(place, { timeout: 10_000 }).toMatchObject({ under: true })
-  await still(page, page.getByTestId('org-rail'), 'result-under-bar-1280-light')
-  const listed = await merges.getByTestId('thread-organize-pair').count()
-  await expect(step(page, 'merge').getByTestId('thread-organize-step-words')).toHaveText(listed === 1 ? '1 merge proposed' : `${listed} merges proposed`)
+  await expect(step(page, 'merge').getByTestId('thread-organize-step-words')).toHaveText('Nothing to merge')
+  await expect(step(page, 'merge')).toContainText(/\d+ pairs? left apart: not sure they are one subject/)
   expect((await threads(request)).map((t) => [t.id, !!t.closed, !!t.mergedInto, t.messages.length])).toEqual(before.map((t) => [t.id, !!t.closed, !!t.mergedInto, t.messages.length]))
-  // Each pair: both titles, how sure and why, what he keeps, its own Apply and Skip, and Apply all for those listed.
-  await expect(heater).toContainText(TITLE[T.heaterFrom]!)
-  await expect(heater).toContainText(TITLE[T.heaterInto]!)
-  await expect(heater.getByTestId('thread-organize-pair-why')).toHaveText(/^Not sure: \S/)
-  await expect(heater.getByTestId('thread-organize-pair-keeps')).toHaveText(/^You keep: \S/)
-  await expect(heater.getByTestId('thread-organize-apply')).toBeEnabled()
-  await expect(heater.getByTestId('thread-organize-skip')).toBeEnabled()
-  await expect(merges.getByTestId('thread-organize-apply-all')).toHaveText(applyAllWords(listed))
-  await scrollList(page)
-  await still(page, result, 'proposals-1280-light')
-  // The pair's kept card now waits on his decision (the node asks him): Apply is refused in the server's words and the pair stays.
-  const intoId = (await heater.getAttribute('data-into'))!
-  const fromId = (await heater.getAttribute('data-from'))!
-  await call(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${intoId}`, { reply: 'Decide: a bigger breaker, or a new heater?', state: 'needs', options: choiceOptions('A bigger breaker', 'A new heater'), ...WHY, ...SEPARATE }, lead.sid)
-  await heater.getByTestId('thread-organize-apply').click()
-  await expect(heater.getByTestId('thread-organize-pair-refused')).toContainText('Not merged.', { timeout: 30_000 })
-  await expect(heater.getByTestId('thread-organize-pair-refused')).toContainText('decision')
-  await expect(heater).toHaveAttribute('data-status', 'proposed')
-  expect((await stored(request, fromId)).mergedInto).toBeUndefined()
-  // The sentence names the thread by its title: no raw id anywhere in the panel.
-  await expect(heater.getByTestId('thread-organize-pair-refused')).toContainText(TITLE[intoId]!)
+  await expect(result.getByTestId('thread-organize-pair')).toHaveCount(0)
   await noThreadId(panel(page))
-  // "Apply all" counts, and would apply, only the pairs not just refused.
-  if (listed - 1 >= 2) await expect(merges.getByTestId('thread-organize-apply-all')).toHaveText(applyAllWords(listed - 1))
-  else await expect(merges.getByTestId('thread-organize-apply-all')).toHaveCount(0)
-  await scrollList(page)
-  await still(page, result, 'proposals-refused-1280-light')
-  // Skip takes the pair off the list, and the server remembers it.
-  await heater.getByTestId('thread-organize-skip').click()
-  await expect(heater).toHaveCount(0, { timeout: 30_000 })
-  // Apply on the other: the source reads as merged, and Split back gives the merged thread back.
-  const sourceId = (await compost.getAttribute('data-from'))!
-  const keptId = (await compost.getAttribute('data-into'))!
+  await still(page, page.getByTestId('org-rail'), 'result-nothing-merged-1280-light')
+
+  // A session merges one of them (the route the run itself uses).
+  const [sourceId, keptId] = [T.compostOne, T.compostTwo]
   const keptBefore = (await stored(request, keptId)).messages.length
-  // The card that moves has a one-line summary under its title: Split back must give it back.
+  // The card that moves has a one-line summary under its title: the Undo must give it back.
   const SOURCE_LINE = 'Turned every second Monday by the crew'
   await call(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${sourceId}`, { latest: SOURCE_LINE })
-  await compost.getByTestId('thread-organize-apply').click()
-  const mergedRow = merges.locator(`[data-testid="thread-organize-pair"][data-status="merged"][data-from="${sourceId}"][data-into="${keptId}"]`)
-  await expect(mergedRow.getByTestId('thread-organize-pair-merged')).toHaveText('Merged', { timeout: 30_000 })
-  await expect(mergedRow.getByTestId('thread-organize-split-back')).toBeVisible()
-  // The head and the step's row say what stands now: one of the run's proposals was applied.
-  await expect(step(page, 'merge').getByTestId('thread-organize-step-words')).toHaveText(`${listed} merges proposed · 1 applied`)
-  await expect(result.getByTestId('thread-organize-head')).toContainText(`${listed} merges proposed · 1 applied.`)
+  await call(request, 'post', '/api/v1/org/organize/merges/apply', { node: lead.task, from: sourceId, into: keptId })
   await expect.poll(async () => (await stored(request, sourceId)).mergedInto?.id ?? '', { timeout: 30_000 }).toBe(keptId)
   expect((await stored(request, keptId)).messages.length).toBeGreaterThan(keptBefore)
-  // The merged pair stands after the pairs still proposed.
-  const order = await merges.getByTestId('thread-organize-pair').evaluateAll((all) => all.map((li) => li.getAttribute('data-status')))
-  expect(order.indexOf('merged')).toBe(order.filter((x) => x === 'proposed').length)
-  // With one pair left to apply, its own Apply is the whole offer.
-  if (order.filter((x) => x === 'proposed').length < 2) await expect(merges.getByTestId('thread-organize-apply-all')).toHaveCount(0)
-  await scrollList(page)
-  await still(page, result, 'merged-split-back-1280-light')
 
-  // The page opened anew: no run, no panel. The menu's "Merges" row lists what he merged, with Split back.
+  // The page opened anew: no run, no panel. The menu's "Merges" row lists it, with Undo.
   await openList(page)
   await expect(panel(page)).toHaveCount(0)
   const menu = await openMenu(page)
@@ -745,14 +686,14 @@ test('Merge: proposals and nothing merged, a refusal in words, Skip, Apply and S
   await expect(panel(page)).toHaveAttribute('data-kind', 'review')
   // Nothing ran to get here.
   await expect(panel(page).getByTestId('thread-organize-step')).toHaveCount(0)
-  const again = panel(page).locator(`[data-testid="thread-organize-pair"][data-status="merged"][data-from="${sourceId}"][data-into="${keptId}"]`)
+  const again = panel(page).locator(`[data-testid="thread-organize-pair"][data-from="${sourceId}"][data-into="${keptId}"]`)
   await expect(again.getByTestId('thread-organize-pair-merged')).toHaveText('Merged', { timeout: 30_000 })
   await expect(again).toContainText(TITLE[sourceId]!)
   await expect(again).toContainText(TITLE[keptId]!)
   await noThreadId(panel(page))
   await scrollList(page)
   await still(page, panel(page), 'merged-after-reload-1280-light')
-  await again.getByTestId('thread-organize-split-back').click()
+  await again.getByTestId('thread-organize-merge-undo').click()
   await expect(again).toHaveCount(0, { timeout: 30_000 })
   await expect.poll(async () => (await stored(request, keptId)).messages.length, { timeout: 30_000 }).toBe(keptBefore)
   // The thread that came back is the merged one itself, under its own id: no second thread of its
@@ -773,7 +714,7 @@ test('Merge: proposals and nothing merged, a refusal in words, Skip, Apply and S
   await expect(cards).toContainText(SOURCE_LINE)
   await expect(page.getByTestId('org-thread-merged-into')).toHaveCount(0)
   await cards.evaluate((el) => el.scrollIntoView({ block: 'center' }))
-  await still(page, cards, 'split-back-card-1280-light')
+  await still(page, cards, 'merge-undone-card-1280-light')
 })
 
 test('a request not delivered to an agent: the agent is named with a Retry, which asks again under the same run id', async ({ page, request }) => {
@@ -1321,13 +1262,6 @@ test('390 px wide and dark, the list scrolled: the menu stays in view; stills of
   await fits('done, the changes open')
   await scrollList(page)
   await still(page, panel(page), 'result-each-open-390-dark')
-  // The proposals under the result: the pair no test applied is still proposed.
-  await panel(page).getByTestId('thread-organize-review').click()
-  const merges = panel(page).getByTestId('thread-organize-merges')
-  await expect(merges.getByTestId('thread-organize-pair').first()).toBeVisible({ timeout: 30_000 })
-  await fits('proposals')
-  await merges.evaluate((el) => el.scrollIntoView({ block: 'nearest' }))
-  await still(page, merges, 'proposals-390-dark')
   // Everything that can be taken back is, for whoever reads the server after this file.
   await panel(page).getByTestId('thread-organize-undo-all').click()
   await expect(panel(page).getByTestId('thread-organize-undo-all')).toBeDisabled({ timeout: 90_000 })

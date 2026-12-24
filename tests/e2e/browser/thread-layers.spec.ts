@@ -12,13 +12,13 @@
  *  - a click on the title brings the parent's card into view and marks it; a folded group it sits in
  *    (Working, Acknowledged) opens first; in the flat layout (the Brief on) the same for a folded list;
  *  - Acknowledge on a branch card leaves by the one leave path, alone: the parent stays;
- *  - the card menu's Move under... and Ungroup change the line and leave the card where it is, with no
- *    toast; a named parent has no card to go to, its name is plain text;
+ *  - the line says who put the thread there, with one Undo, which leaves the card where it is, with no
+ *    toast; no card has a menu that moves a thread;
  *  - a 90-character parent title is never cut: it wraps inside the card, in the same small type, and
  *    nothing of it sits over the card's close button or actions, at 1440 and 800 wide, light and dark;
  *  - off: no line anywhere and the stored parents are kept;
- *  - with the close motion on too (threads_close_motion): Move under and Ungroup change a card's line
- *    and never make it leave, so no grey copy is drawn in any frame.
+ *  - with the close motion on too (threads_close_motion): the Undo changes a card's line
+ *    and never makes it leave, so no grey copy is drawn in any frame.
  * The fixture is shared: this file makes its own projects and tasks; the switches that choose what
  * the page draws are pinned on its own pages (page-flags.ts), and the one the server acts on (the
  * move route's threads_layers gate) is held with every other spec that needs it (server-flags.ts).
@@ -182,44 +182,6 @@ async function viewShot(page: Page, name: string): Promise<void> {
 }
 
 
-/** The card's menu open on its Move under... list (a listbox of its own, with a filter box once long). */
-async function openPlaces(page: Page, threadId: string) {
-  const card = page.locator(`[data-testid="org-thread"][data-thread-id="${threadId}"]`).first()
-  await card.scrollIntoViewIfNeeded()
-  await card.getByTestId('org-thread-layer-menu-btn').click()
-  await page.getByTestId('org-thread-layer-menu').locator('[role^="menuitem"]', { hasText: 'Move under' }).click()
-  const list = page.getByRole('listbox', { name: /^Put ".*" under$/ })
-  await expect(list).toBeVisible()
-  return list
-}
-
-/** Pick `label` from the card's menu: a place from the Move under... list, or the Ungroup row. */
-async function menuPick(page: Page, threadId: string, label: string): Promise<void> {
-  if (label === 'Ungroup') {
-    const card = page.locator(`[data-testid="org-thread"][data-thread-id="${threadId}"]`).first()
-    await card.scrollIntoViewIfNeeded()
-    await card.getByTestId('org-thread-layer-menu-btn').click()
-    await page.getByTestId('org-thread-layer-menu').locator('[role^="menuitem"]', { hasText: label }).click()
-    return
-  }
-  const list = await openPlaces(page, threadId)
-  await list.getByRole('option', { name: label }).click()
-}
-
-
-/** A node with 30 open threads, long titles, each answered (so each is a card in Needs you). */
-const MANY = Array.from({ length: 30 }, (_, i) => `th-00000000f${hex(i).slice(1)}`)
-const manyTitle = (i: number) => `Order batch ${i + 1}: confirm the delivery window with the supplier and check the invoice against the quote`
-function manyFile(lead: string) {
-  const t0 = Date.now() - 3 * 60 * 60_000
-  const at = (min: number) => new Date(t0 + min * 60_000).toISOString()
-  return { version: 1, taskId: lead, threads: MANY.map((id, i) => ({
-    id, title: manyTitle(i), titled: true, state: 'answered', reply: `Batch ${i + 1}: where it stands now.`, createdAt: at(0), updatedAt: at(10 + i),
-    messages: [{ id: id.replace('th-', 'tm-'), at: at(9 + i), text: `Batch ${i + 1}?`, via: 'chat', answer: { at: at(10 + i), text: `Batch ${i + 1}: the answer is in.` } }],
-  })) }
-}
-
-
 /** Where two boxes meet (in pixels, both ways): zero or less when they are apart. */
 const overlap = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) =>
   Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 0 && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 0
@@ -276,11 +238,11 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
   await expect(page.locator('[data-testid="org-thread-parent"], [data-testid="org-thread-branch"], [data-testid="org-thread-branch-card"]')).toHaveCount(0)
 
   // Each branch card carries the line; the parent's own card and a plain thread carry none.
-  for (const id of [NEEDS, ...RESULTS, ...WORKING]) await expect(lineOf(page, id)).toHaveText(`${PARENT_LABEL}: ${P_TITLE}`)
+  for (const id of [NEEDS, ...RESULTS, ...WORKING]) await expect(lineOf(page, id)).toContainText(`${PARENT_LABEL}: ${P_TITLE}`)
   await expect(lineOf(page, P)).toHaveCount(0)
   await expect(lineOf(page, PLAIN)).toHaveCount(0)
   // A named parent has no card: its name is still a button, and it goes to the other card under that name (thread-parent-line.spec.ts).
-  await expect(lineOf(page, VAN)).toHaveText(`${PARENT_LABEL}: Office move`)
+  await expect(lineOf(page, VAN)).toContainText(`${PARENT_LABEL}: Office move`)
   await expect(lineOf(page, VAN).getByTestId('org-thread-parent-link')).toBeEnabled()
   await card(page, RESULTS[0]).scrollIntoViewIfNeeded()
   await viewShot(page, 'cards')
@@ -313,51 +275,26 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
   expect(acked((await stored(request, lead)).find((t) => t.id === RESULTS[0]))).toBe(false)
   if (!full) { expect(errors).toEqual([]); return }
 
-  // Move under... from the card menu: the card stays in its group, its line says where it hangs, and no toast says it again.
-  await expect(lineOf(page, PLAIN)).toHaveCount(0)
-  await menuPick(page, PLAIN, 'Office move')
-  await expect(lineOf(page, PLAIN)).toHaveText(`${PARENT_LABEL}: Office move`)
-  await expect.poll(() => underNamed(request, lead, PLAIN), { timeout: 15_000 }).toBe(true)
-  expect(await cardsIn(page, 'needs')).toContain(PLAIN)
-  await expect(page.getByText('Moved under')).toHaveCount(0)
-  // mod+z takes the move back (its undo is on the stack with no toast): the line goes, nothing is stored under it.
-  await page.keyboard.press('ControlOrMeta+z')
-  await expect(lineOf(page, PLAIN)).toHaveCount(0)
-  await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf, { timeout: 15_000 }).toBeUndefined()
-  await menuPick(page, PLAIN, 'Office move')
-  await expect(lineOf(page, PLAIN)).toHaveText(`${PARENT_LABEL}: Office move`)
-  await expect.poll(() => underNamed(request, lead, PLAIN), { timeout: 15_000 }).toBe(true)
-  await menuPick(page, PLAIN, 'Ungroup')
-  await expect(lineOf(page, PLAIN)).toHaveCount(0)
-  await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf, { timeout: 15_000 }).toBeUndefined()
-  expect(await cardsIn(page, 'needs')).toContain(PLAIN)
-  // mod+z takes the Ungroup back: the line returns under its named parent, and the card did not move.
-  await page.keyboard.press('ControlOrMeta+z')
-  await expect(lineOf(page, PLAIN)).toHaveText(`${PARENT_LABEL}: Office move`)
-  await expect.poll(() => underNamed(request, lead, PLAIN), { timeout: 15_000 }).toBe(true)
-  expect(await cardsIn(page, 'needs')).toContain(PLAIN)
-  await menuPick(page, PLAIN, 'Ungroup')
-  await expect(lineOf(page, PLAIN)).toHaveCount(0)
-  await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf, { timeout: 15_000 }).toBeUndefined()
-  // Moved under a thread of the list, its title is the link to that thread's card.
-  await menuPick(page, PLAIN, P_TITLE)
-  await expect(lineOf(page, PLAIN).getByTestId('org-thread-parent-link')).toHaveText(P_TITLE)
-  await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf?.id, { timeout: 15_000 }).toBe(P)
-  await menuPick(page, PLAIN, 'Ungroup')
-  await expect(lineOf(page, PLAIN)).toHaveCount(0)
+  // The line of one a session put there has the one Undo a grouping has: it goes out, the card stays in its
+  // group, the line says so in its place, and no toast says it again. No card has a menu that moves a thread.
+  await expect(lineOf(page, LONG_B)).toContainText(' \u00b7 grouped by ')
+  await lineOf(page, LONG_B).getByTestId('org-thread-undo-change').click()
+  await expect(lineOf(page, LONG_B)).toHaveText(`No longer under \u201c${LONG_TITLE}\u201d`)
+  await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === LONG_B)?.branchOf, { timeout: 15_000 }).toBeUndefined()
+  await expect(card(page, LONG_B)).toBeVisible()
+  await expect(page.getByTestId('org-thread-menu-btn')).toHaveCount(0)
 
   // Off (said alone: every_experiment never turns an experiment on that he set off): no line anywhere, and the stored parents kept.
   await flags.set({ threads_layers: false })
   await expect(page.getByTestId('org-thread-parent-line')).toHaveCount(0, { timeout: 20_000 })
-  await expect(page.getByTestId('org-thread-layer-menu-btn')).toHaveCount(0)
   expect(await underNamed(request, lead, DESKS)).toBe(true)
   await flags.set({ threads_layers: true })
-  await expect(lineOf(page, VAN)).toHaveText(`${PARENT_LABEL}: Office move`)
+  await expect(lineOf(page, VAN)).toContainText(`${PARENT_LABEL}: Office move`)
   expect(errors).toEqual([])
 }
 
-const PROJECTS = { wide: `Catalogue wide ${STAMP}`, narrow: `Catalogue narrow ${STAMP}`, flat: `Catalogue flat ${STAMP}`, many: `Catalogue many ${STAMP}`, long: `Catalogue long ${STAMP}`, moves: `Catalogue moves ${STAMP}` }
-const leads = { wide: '', narrow: '', flat: '', many: '', long: '', moves: '' }
+const PROJECTS = { wide: `Catalogue wide ${STAMP}`, narrow: `Catalogue narrow ${STAMP}`, flat: `Catalogue flat ${STAMP}`, long: `Catalogue long ${STAMP}`, moves: `Catalogue moves ${STAMP}` }
+const leads = { wide: '', narrow: '', flat: '', long: '', moves: '' }
 /** What these pages draw by: his switches and grouped Threads (the Brief off), pinned on each page (page-flags.ts). */
 const VIEW = { ...HIS, brief_off: true }
 let release: RestoreServerFlags | undefined
@@ -366,7 +303,6 @@ test.beforeAll(async ({ request }) => {
   leads.wide = await seedLead(request, PROJECTS.wide)
   leads.narrow = await seedLead(request, PROJECTS.narrow)
   leads.flat = await seedLead(request, PROJECTS.flat, flatFile)
-  leads.many = await seedLead(request, PROJECTS.many, manyFile)
   leads.long = await seedLead(request, PROJECTS.long)
   leads.moves = await seedLead(request, PROJECTS.moves)
   // The one switch the server acts on here (its move route's gate), held with every spec that needs it (server-flags.ts).
@@ -403,7 +339,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await loadHome(page)
       await openLead(page, PROJECTS.long)
       expect(LONG_TITLE.length).toBe(90)
-      await expect(lineOf(page, LONG_B)).toHaveText(`${PARENT_LABEL}: ${LONG_TITLE}`)
+      await expect(lineOf(page, LONG_B)).toContainText(`${PARENT_LABEL}: ${LONG_TITLE}`)
       // The 90-character title wraps inside the card at either width; a short one stays on its one line.
       await expectWholeLine(page, LONG_B, LONG_TITLE, true)
       await expectWholeLine(page, NEEDS, P_TITLE, false)
@@ -423,13 +359,13 @@ test('the flat layout (the Brief on): the title takes him to the parent\'s card 
   await expect(page.getByTestId('org-thread-list-snoozed')).toHaveCount(0)
   await expect(big).toHaveCount(0)
   const needsCard = page.getByTestId('org-thread-list').locator(`[data-testid="org-thread"][data-thread-id="${NEEDS}"]`)
-  await expect(needsCard.getByTestId('org-thread-parent-line')).toHaveText(`${PARENT_LABEL}: ${P_TITLE}`)
+  await expect(needsCard.getByTestId('org-thread-parent-line')).toContainText(`${PARENT_LABEL}: ${P_TITLE}`)
   await needsCard.getByTestId('org-thread-parent-link').click()
   await expect(page.getByTestId('org-thread-list-snoozed').locator(`[data-testid="org-thread"][data-thread-id="${P}"]`)).toBeVisible()
   await expect(big).toHaveAttribute('data-focused', 'true')
   await expect(big).toBeInViewport()
   // Its branch in the same list is its own card too, with the line.
-  await expect(card(page, WORKING[0]).getByTestId('org-thread-parent-line')).toHaveText(`${PARENT_LABEL}: ${P_TITLE}`)
+  await expect(card(page, WORKING[0]).getByTestId('org-thread-parent-line')).toContainText(`${PARENT_LABEL}: ${P_TITLE}`)
   expect(await page.locator('[data-testid="org-thread"] [data-testid="org-thread"]').count()).toBe(0)
   await viewShot(page, 'flat-reveal')
 })
@@ -462,149 +398,26 @@ async function watchLeaving(page: Page): Promise<{ act: (what: string) => Promis
   }
 }
 
-// With the close motion on too: a thread whose line changed (Move under, Ungroup) stays the card it
-// was, so no grey copy plays and nothing keeps its room.
-test('with the close motion on, Move under and Ungroup change a line and play no leave', async ({ page, request }, info) => {
+// With the close motion on too: a thread whose grouping he undid stays the card it was, so no grey copy
+// plays and nothing keeps its room.
+test('with the close motion on, the Undo of a grouping changes the line and plays no leave', async ({ page, request }, info) => {
   // A node of its own each run (a repeat starts from the threads as seeded).
   const project = `Catalogue motion ${STAMP} ${info.repeatEachIndex}`
   const lead = await seedLead(request, project)
   await isolateUiPrefs(page)
   await page.addInitScript(() => { try { localStorage.setItem('walnut.motion', 'full') } catch { /* storage blocked */ } })
   await pinPageFlags(page, { ...VIEW, threads_close_motion: true })
-  // A server that answers a move late: its redraw lands well after the click that asked for it.
-  await page.route('**/threads/*', async (route) => {
-    if (route.request().method() === 'PATCH') await new Promise((r) => setTimeout(r, 700))
-    await route.continue()
-  })
+  // A server that answers late: its redraw lands well after the click that asked for it.
+  await page.route('**/threads/*/undo', async (route) => { await new Promise((r) => setTimeout(r, 700)); await route.continue() })
   await loadHome(page)
   await openLead(page, project)
   const leaving = await watchLeaving(page)
-  const rested = async () => {
-    await expect(page.locator('[data-leaving]')).toHaveCount(0)
-    const seen = await leaving.seen()
-    expect(seen, `a grey copy was drawn: ${JSON.stringify(seen)}`).toEqual([])
-  }
-  await leaving.act('Move under')
-  await menuPick(page, PLAIN, 'Office move')
-  await expect(lineOf(page, PLAIN)).toHaveText(`${PARENT_LABEL}: Office move`)
-  await expect.poll(() => underNamed(request, lead, PLAIN), { timeout: 15_000 }).toBe(true)
+  await leaving.act('Undo')
+  await lineOf(page, VAN).getByTestId('org-thread-undo-change').click()
+  await expect(lineOf(page, VAN)).toHaveText('No longer under \u201cOffice move\u201d')
+  await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === VAN)?.branchOf, { timeout: 15_000 }).toBeUndefined()
   await page.waitForTimeout(800)
-  await rested()
-  await leaving.act('Ungroup')
-  await menuPick(page, PLAIN, 'Ungroup')
-  await expect(lineOf(page, PLAIN)).toHaveCount(0)
-  await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf, { timeout: 15_000 }).toBeUndefined()
-  await page.waitForTimeout(800)
-  await rested()
-})
-
-for (const width of [1440, 1100, 800]) {
-  test(`the Move under list holds at most 8 rows and scrolls inside itself at ${width} wide`, async ({ page, request }) => {
-    await page.setViewportSize({ width, height: 900 })
-    await isolateUiPrefs(page)
-    await pinPageFlags(page, VIEW)
-    await loadHome(page)
-    await openLead(page, PROJECTS.many)
-    const list = await openPlaces(page, MANY[0])
-    const view = page.viewportSize()!
-    const box = (await list.boundingBox())!
-    // 29 places, a filter box above them: never taller than 8 rows and the box, inside the window.
-    expect(box.height).toBeLessThanOrEqual(8 * 30 + 44 + 8 + 2)
-    expect(box.x >= 0 && box.y >= 0 && box.x + box.width <= view.width && box.y + box.height <= view.height).toBe(true)
-    // It hangs against the card's ⋯ button (below it, or above it near the window's foot), not at the window's edge.
-    const btn = (await page.locator(`[data-testid="org-thread"][data-thread-id="${MANY[0]}"]`).first().getByTestId('org-thread-layer-menu-btn').boundingBox())!
-    expect(Math.min(Math.abs(box.y - (btn.y + btn.height)), Math.abs(btn.y - (box.y + box.height)))).toBeLessThanOrEqual(16)
-    await expect(list.getByRole('option')).toHaveCount(29)
-    // polled: under load the list's own height settles a frame after its rows
-    await expect.poll(() => list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
-    await expect(list.getByRole('textbox')).toBeVisible()
-    // The newest first, its full title readable (it wraps, never cut), and the last one reached by scrolling.
-    await expect(list.getByRole('option').first()).toHaveText(manyTitle(29))
-    const first = list.getByRole('option').first()
-    expect(await first.locator('.wn-title').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
-    const last = list.getByRole('option').last()
-    await last.scrollIntoViewIfNeeded()
-    await expect(last).toHaveText(manyTitle(1))
-    await expect(last).toBeInViewport()
-    expect(await list.evaluate((el) => el.scrollTop > 0)).toBe(true)
-    await viewShot(page, 'places')
-    if (width !== 800) { await page.keyboard.press('Escape'); await expect(list).toHaveCount(0); return }
-    // Typing narrows it; the arrow key goes down to the match and Enter takes it.
-    await list.getByRole('textbox').fill('batch 7:')
-    await expect(list.getByRole('option')).toHaveCount(1)
-    await list.getByRole('textbox').press('ArrowDown')
-    await expect(list.getByRole('option').first()).toBeFocused()
-    await page.keyboard.press('Enter')
-    await expect.poll(async () => (await stored(request, leads.many)).find((t) => t.id === MANY[0])?.branchOf?.id, { timeout: 15_000 }).toBe(MANY[6])
-  })
-}
-
-// The page lays itself out under an open list: a node's chat arriving after its Threads drew gives
-// every card its Follow up box, and the rail's scroll keeper holds the card under the pointer
-// (2026-12-15, main CI: the list hung 83 px off its button, or closed under the hand). The list
-// hangs from the ⋯ button and follows it; only his own wheel or a press outside closes it.
-test('the Move under list stays on its button while the card grows and the rail scrolls under it', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await isolateUiPrefs(page)
-  await pinPageFlags(page, VIEW)
-  await loadHome(page)
-  await openLead(page, PROJECTS.many)
-  // A proof video (PW_VIDEO=1) holds each state long enough to see; a test run does not wait.
-  const hold = () => page.waitForTimeout(process.env.PW_VIDEO ? 900 : 0)
-  const list = await openPlaces(page, MANY[1])
-  const btn = card(page, MANY[1]).getByTestId('org-thread-layer-menu-btn')
-  const offset = async () => {
-    const b = (await btn.boundingBox())!
-    const l = (await list.boundingBox())!
-    return Math.min(Math.abs(l.y - (b.y + b.height)), Math.abs(b.y - (l.y + l.height)))
-  }
-  // The rail that scrolls the card. The pointer goes off it, so its scroll keeper holds nothing, and
-  // the browser's own scroll anchoring is off on it: growth above the button moves the button, with
-  // no scroll, as it does in a rail at its top.
-  const found = await card(page, MANY[1]).evaluate((el) => {
-    let pane = el.parentElement
-    while (pane && !(pane.scrollHeight > pane.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(pane).overflowY))) pane = pane.parentElement
-    if (!pane) return false
-    pane.setAttribute('data-test-pane', '')
-    pane.style.overflowAnchor = 'none'
-    return true
-  })
-  expect(found).toBe(true)
-  await page.mouse.move(2, 2)
-  await hold()
-  const before = (await btn.boundingBox())!.y
-  // The card grows above its button, as a late Follow up box makes it.
-  await card(page, MANY[1]).evaluate((el) => {
-    const grow = document.createElement('div')
-    grow.setAttribute('data-test-grow', '')
-    grow.style.height = '120px'
-    el.prepend(grow)
-  })
-  await expect.poll(async () => (await btn.boundingBox())!.y - before).toBeGreaterThan(100)
-  await expect(list).toBeVisible()
-  await expect.poll(offset).toBeLessThanOrEqual(16)
-  await hold()
-  // The rail scrolls under the open list, as its scroll keeper does: the button moves with it.
-  const scrolled = await page.locator('[data-test-pane]').evaluate((pane) => {
-    const from = pane.scrollTop
-    pane.scrollTop = from > 60 ? from - 60 : from + 60
-    return pane.scrollTop - from
-  })
-  expect(Math.abs(scrolled)).toBeGreaterThan(30)
-  await expect(list).toBeVisible()
-  await expect.poll(offset).toBeLessThanOrEqual(16)
-  await hold()
-  // His own wheel over the rail, away from the list, closes it.
-  const pane = (await page.locator('[data-test-pane]').boundingBox())!
-  const shown = (await list.boundingBox())!
-  const y = shown.y + shown.height < pane.y + pane.height - 40 ? pane.y + pane.height - 20 : pane.y + 20
-  await page.mouse.move(pane.x + 10, y)
-  await page.mouse.wheel(0, 100)
-  await expect(list).toHaveCount(0)
-  await hold()
-  await page.locator('[data-test-pane]').evaluate((pane) => {
-    pane.querySelector('[data-test-grow]')?.remove()
-    pane.style.overflowAnchor = ''
-    pane.removeAttribute('data-test-pane')
-  })
+  await expect(page.locator('[data-leaving]')).toHaveCount(0)
+  const seen = await leaving.seen()
+  expect(seen, `a grey copy was drawn: ${JSON.stringify(seen)}`).toEqual([])
 })

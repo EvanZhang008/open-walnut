@@ -12,9 +12,8 @@
  *  3. Switch off: today's card (the numbered entries, no box), its DOM saved for the A/B with the base.
  *  4. Beside the chat (the Threads pane) his bubble is a button, its tip above it at 1440 and 800, and
  *     a click shows that message in the chat; so does the menu's Show in chat.
- *  5. With no chat beside (Threads only): his words are no button and the "..." menu has no Show in
- *     chat (an update box then has no menu); at 800 the menu stays in the window and off its own
- *     button; Split out takes that message to its own thread.
+ *  5. With no chat beside (Threads only): his words are no button and a box has no "..." menu:
+ *     nothing on the page takes a message out of its thread.
  *  6. Earlier opens and closes, writes nothing, and its boxes have no Acknowledge.
  *  7. A long answer is whole, nothing scrolls inside, and the list scrolls as one; resized from
  *     1440 to 800 nothing runs out sideways.
@@ -437,7 +436,7 @@ test('switch off: the card as before, with no box', async ({ page, request }) =>
   fs.writeFileSync(`${STILLS}/switch-off-dom.html`, dom)
 })
 
-test('the menu with no chat beside (Threads only): Split out on his box, no menu on an update; Split out moves it', async ({ page, request }) => {
+test('no chat beside (Threads only): a box has no menu, his or an update\'s', async ({ page, request }) => {
   const view = await openThreadsOnly(page, request, 1440)
   const b = cardIn(view, T.b)
   const update = b.locator('[data-testid="org-thread-entry"][data-entry="description"]')
@@ -455,33 +454,14 @@ test('the menu with no chat beside (Threads only): Split out on his box, no menu
   await expect(view.getByTestId('org-thread-boxes').getByText('Earlier summary')).toHaveCount(0)
   // No chat on screen here (review round 2, R2-3): an update box has nothing to offer, so no "...".
   await expect(update.getByTestId('org-thread-box-more')).toHaveCount(0)
-  const menu = page.getByTestId('org-thread-box-menu')
   const k = cardIn(view, T.k)
   await k.scrollIntoViewIfNeeded()
   const second = boxesOf(k).nth(1)
   // His words are not a button here: no role, no tip.
   await expect(second.getByTestId('org-thread-bubble')).not.toHaveAttribute('role', 'button')
   await expect(second.getByTestId('org-thread-bubble')).not.toHaveAttribute('data-hover-tip', /.+/)
-  await second.getByTestId('org-thread-box-more').click()
-  await expect(menu.getByRole('menuitem')).toHaveText(['Split out'])
-  // Opens upward into the box when there is room above its button.
-  const mb = (await menu.boundingBox())!
-  const kb = (await second.getByTestId('org-thread-box-more').boundingBox())!
-  expect(mb.y + mb.height).toBeLessThanOrEqual(kb.y + 1)
-  await expectMenuPlaced(page, menu, second.getByTestId('org-thread-box-more'))
-  // At 800 too: in the window, never over its own button.
-  await page.keyboard.press('Escape')
-  await page.setViewportSize({ width: 800, height: 900 })
-  await second.scrollIntoViewIfNeeded()
-  await second.getByTestId('org-thread-box-more').click()
-  await expectMenuPlaced(page, menu, second.getByTestId('org-thread-box-more'))
-  await page.keyboard.press('Escape')
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await second.scrollIntoViewIfNeeded()
-  await second.getByTestId('org-thread-box-more').click()
-  await menu.getByRole('menuitem', { name: 'Split out' }).click()
-  await expect(boxesOf(k)).toHaveCount(1, { timeout: 15_000 })
-  await expect(k.locator('[data-entry="tm-00000000b0f2"]')).toHaveCount(0)
+  await expect(second.getByTestId('org-thread-box-more')).toHaveCount(0)
+  await expect(k.getByText('Split out')).toHaveCount(0)
 })
 
 test('the earlier update is behind Earlier, marked new; opening Earlier reads nothing; the summary\'s one box reads both, and the card with nothing else on it closes', async ({ page, request }) => {

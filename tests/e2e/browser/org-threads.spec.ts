@@ -12,8 +12,8 @@
  *  1. a request the user types to the lead (the composer under the Team view) shows as a new thread
  *     at once, waiting for its answer; the lead titles it, sets it working with a reply and a task:
  *     the card shows each, the task's live status dot; a second ask about the same subject is
- *     merged by the lead and the card says 2 messages, its messages in order; Split out undoes a
- *     wrong merge;
+ *     merged by the lead and the card says 2 messages, its messages in order; the lead splits one
+ *     out by mistake, and his Undo on that card puts it back;
  *  2. Follow up sends a message filed under that thread (stored as a follow-up), the card counts it;
  *     Acknowledge takes it out of the open list into "N closed this week" (who and when stored),
  *     Reopen brings it back; another page and back, and a reload, open on Threads again;
@@ -191,14 +191,17 @@ test('a request becomes a thread the lead keeps; asks about one subject are one 
   await expect(c1.getByTestId('org-thread-message').nth(1)).toContainText(second)
   await shot(page, 'merged')
 
-  // The user splits it out again: its own thread, the first keeps one message.
-  await c1.getByTestId('org-thread-message').nth(1).getByTestId('org-thread-split').click()
+  // The lead splits it out: its own thread, the first keeps one message. No key on the page does that.
+  const out = await request.post(`/api/v1/tasks/${ids.lead}/threads/${t1.id}/split`, { data: { message: (await threads(request)).find((t) => t.id === t1.id)!.messages[1]!.id }, headers: { 'x-walnut-caller-sid': ids.leadSid } })
+  expect(out.ok(), await out.text()).toBe(true)
   await expect.poll(async () => (await openThreadsOf(request)).length, { timeout: 15_000 }).toBe(before + 2)
   await expect(c1.getByTestId('org-thread-message')).toHaveCount(1)
   const split = (await openThreadsOf(request)).find((t) => t.messages[0]?.text === second)!
   await expect(card(page, split.id).getByTestId('org-thread-title')).toHaveText(second)
-  // The lead merges it back (same subject after all).
-  await leadUpdates(request, split.id, { merge_into: t1.id, left_open: 'none' })
+  // Its card says who did it, with one Undo: the message is back where it was, and that card is gone.
+  const line = card(page, split.id).locator('[data-testid="org-thread-undo-line"], [data-testid="org-thread-parent-line"]').filter({ hasText: /split out/i })
+  await expect(line).toContainText('Undo')
+  await line.getByTestId('org-thread-undo-change').click()
   await expect(card(page, split.id)).toHaveCount(0)
   await expect(c1.getByTestId('org-thread-message')).toHaveCount(2)
   await expect(c1.getByTestId('org-thread-count')).toHaveText(/^2 messages/)

@@ -1,14 +1,13 @@
 /**
  * A thread Walnut put under a parent by itself (experiment threads_layers_auto; `via` walnut,
  * web/src/components/org/ThreadParentLine.tsx) says so on the same quiet line that names its parent,
- * "Parent: <parent> · grouped by Walnut · Ungroup", with a one-click Ungroup (2026-12-03: nothing
+ * "Parent: <parent> · grouped by Walnut · Undo", with a one-click Undo (2026-12-03: nothing
  * is nested, every thread is its own card):
- *  - only Walnut's placements say "grouped by Walnut" and offer Ungroup; the line of one a session
- *    named shows the parent alone;
- *  - one click takes it out: the line goes, the card stays where it was, stored with no parent and
+ *  - Walnut's placements say "grouped by Walnut", one a session named says its agent did, each with Undo;
+ *  - one click takes it out: the line says so in its place, the card stays where it was, stored with no parent and
  *    his no on it (`branchRefused`, so Walnut never places it again); no toast says it again;
- *  - a branch whose parent he closed carries the same line and Ungroup;
- *  - the line stays inside the card at 800 wide (it may wrap), Ungroup in sight;
+ *  - a branch whose parent he closed carries the same line and Undo;
+ *  - the line stays inside the card at 800 wide (it may wrap), Undo in sight;
  *  - the switch off: Walnut's lines are gone at once (the session's stays), nothing stored changes;
  *    on again, they are back.
  * Real clicks only after the first load, in a node's grouped Threads (brief_off), at 1440x900. The
@@ -111,12 +110,13 @@ async function openLead(page: Page): Promise<void> {
 
 const card = (page: Page, id: string) => page.locator(`[data-testid="org-thread"][data-thread-id="${id}"]`).first()
 const lineOf = (page: Page, id: string) => card(page, id).getByTestId('org-thread-parent-line')
-const PLACED = new RegExp(`^${PARENT_LABEL}: Service the road bike\\s+\\u00b7\\s+grouped by Walnut\\s+\\u00b7\\s+Ungroup$`)
+const PLACED = new RegExp(`^${PARENT_LABEL}: Service the road bike\\s+\\u00b7\\s+grouped by Walnut\\s+\\u00b7\\s+Undo$`)
+const SAID = new RegExp(`^${PARENT_LABEL}: Service the road bike\\s+\\u00b7\\s+grouped by its agent\\s+\\u00b7\\s+Undo$`)
 /** The ids of the cards Needs you draws, in order. */
 const readIds = (page: Page) => page.locator('section[data-testid="org-thread-group"][data-group="needs"] [data-testid="org-thread"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-thread-id')))
 
 // The two that take a thread out run last: they change what is stored, and the fixture is seeded once.
-test('at 800 wide the line stays inside the card with Ungroup in sight', async ({ page }) => {
+test('at 800 wide the line stays inside the card with Undo in sight', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 900 })
   await isolateUiPrefs(page)
   await pinPageFlags(page, VIEW)
@@ -128,7 +128,7 @@ test('at 800 wide the line stays inside the card with Ungroup in sight', async (
   const box = (await line.boundingBox())!
   const cardBox = (await card(page, TYRE).boundingBox())!
   expect(box.x + box.width).toBeLessThanOrEqual(cardBox.x + cardBox.width + 1)
-  await expect(line.getByTestId('org-thread-parent-takeout')).toBeInViewport()
+  await expect(line.getByTestId('org-thread-undo-change')).toBeInViewport()
   await page.screenshot({ path: `${SHOTS}/walnut-line-800.png` })
 })
 
@@ -150,50 +150,44 @@ test('the switch off drops Walnut\'s lines at once; on again, they are back', as
   await expect(lineOf(page, ROUTE)).toHaveCount(0)
   await expect(card(page, TYRE)).toBeVisible()
   await expect(card(page, CHAIN)).toBeVisible()
-  await expect(lineOf(page, BRAKES)).toHaveText(`${PARENT_LABEL}: Service the road bike`)
+  await expect(lineOf(page, BRAKES)).toHaveText(SAID)
   expect(await kept()).toBe(before)
   // On again: the lines are back, as they were.
   await flags.set({ threads_layers_auto: true })
   await expect(lineOf(page, TYRE)).toHaveText(PLACED)
-  await expect(lineOf(page, CHAIN).getByTestId('org-thread-parent-takeout')).toBeVisible()
+  await expect(lineOf(page, CHAIN).getByTestId('org-thread-undo-change')).toBeVisible()
   expect(errors).toEqual([])
 })
 
-test('a thread Walnut placed: the line says so, Ungroup is one click and the card stays', async ({ page, request }) => {
+test('a thread Walnut placed: the line says so, Undo is one click and the card stays', async ({ page, request }) => {
   const errors: string[] = []
   page.on('pageerror', (err) => errors.push(err.message))
   await isolateUiPrefs(page)
   await pinPageFlags(page, VIEW)
   await loadHome(page)
   await openLead(page)
-  // Only Walnut's placements say so and offer Ungroup; the session's line names the parent alone.
+  // Walnut's placements say so; the session's line says its agent did.
   await expect(lineOf(page, TYRE)).toHaveText(PLACED)
   await expect(lineOf(page, CHAIN)).toHaveText(PLACED)
-  await expect(lineOf(page, BRAKES)).toHaveText(`${PARENT_LABEL}: Service the road bike`)
-  await expect(lineOf(page, BRAKES).getByTestId('org-thread-parent-takeout')).toHaveCount(0)
+  await expect(lineOf(page, BRAKES)).toHaveText(SAID)
   fs.mkdirSync(SHOTS, { recursive: true })
   await card(page, TYRE).screenshot({ path: `${SHOTS}/walnut-line.png` })
   await page.screenshot({ path: `${SHOTS}/walnut-placed-view.png` })
   // Nothing is drawn inside another card.
   expect(await page.locator('[data-testid="org-thread"] [data-testid="org-thread"]').count()).toBe(0)
 
-  // One click: the line goes, the card stays in its place; stored with no parent and his no on it.
+  // One click: the line says it is out, the card stays in its place; stored with no parent and his no on it.
   const before = await readIds(page)
   const top = (await card(page, CHAIN).boundingBox())!.y
-  await lineOf(page, TYRE).getByTestId('org-thread-parent-takeout').click()
-  await expect(lineOf(page, TYRE)).toHaveCount(0)
+  await lineOf(page, TYRE).getByTestId('org-thread-undo-change').click()
+  await expect(lineOf(page, TYRE)).toHaveText('No longer under \u201cService the road bike\u201d')
   await expect.poll(async () => (await stored(request, lead, TYRE))?.branchOf).toBeUndefined()
   expect((await stored(request, lead, TYRE))?.branchRefused?.apart).toEqual(expect.arrayContaining([P, CHAIN, BRAKES]))
   expect(await readIds(page)).toEqual(before)
   await expect(page.getByText('Taken out of')).toHaveCount(0)
-  // The card below did not move (the line above it went with its own, one line of height at most).
-  expect(Math.abs((await card(page, CHAIN).boundingBox())!.y - top)).toBeLessThanOrEqual(28)
+  // The page stays still: the line he pressed kept its room.
+  expect(Math.abs((await card(page, CHAIN).boundingBox())!.y - top)).toBeLessThanOrEqual(1)
   await page.screenshot({ path: `${SHOTS}/taken-out.png` })
-  // A mis-click is recoverable: mod+z puts it back as Walnut's placement and takes his stored no off.
-  await page.keyboard.press('ControlOrMeta+z')
-  await expect(lineOf(page, TYRE)).toHaveText(PLACED)
-  await expect.poll(async () => (await stored(request, lead, TYRE))?.branchOf).toMatchObject({ id: P, by: 'agent', via: 'walnut' })
-  expect((await stored(request, lead, TYRE))?.branchRefused).toBeUndefined()
   expect(errors).toEqual([])
 })
 
@@ -202,9 +196,9 @@ test('a branch whose parent he closed says it too, and takes out in one click', 
   await pinPageFlags(page, VIEW)
   await loadHome(page)
   await openLead(page)
-  await expect(lineOf(page, ROUTE)).toHaveText(new RegExp(`^${PARENT_LABEL}: Plan the spring tour\\s+\\u00b7\\s+grouped by Walnut\\s+\\u00b7\\s+Ungroup$`))
-  await lineOf(page, ROUTE).getByTestId('org-thread-parent-takeout').click()
-  await expect(lineOf(page, ROUTE)).toHaveCount(0)
+  await expect(lineOf(page, ROUTE)).toHaveText(new RegExp(`^${PARENT_LABEL}: Plan the spring tour\\s+\\u00b7\\s+grouped by Walnut\\s+\\u00b7\\s+Undo$`))
+  await lineOf(page, ROUTE).getByTestId('org-thread-undo-change').click()
+  await expect(lineOf(page, ROUTE)).toHaveText('No longer under \u201cPlan the spring tour\u201d')
   await expect(card(page, ROUTE)).toBeVisible()
   await expect.poll(async () => (await stored(request, lead, ROUTE))?.branchOf).toBeUndefined()
   expect((await stored(request, lead, ROUTE))?.branchRefused?.apart).toEqual(expect.arrayContaining([TOUR]))

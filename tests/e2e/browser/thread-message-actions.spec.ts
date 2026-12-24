@@ -361,6 +361,6 @@ test('ten minutes later the message asks to be read again, with no reload', asyn
 test('threads_keys_below off: the menu is as it was', async ({ page }) => {
   const it = await openCard(page, 1280, threadId(1280, OFF), { on: [], off: [SWITCH, REQUESTS] })
   const menu = await openMenu(page, boxOf(it, msg(1280, OFF, 1)))
-  await expect(menu.getByText(/^Split out/)).toBeVisible()
+  await expect(menu.getByText('Show in chat')).toBeVisible()
   await expect(menu.getByText(/snooze/i)).toHaveCount(0)
 })
