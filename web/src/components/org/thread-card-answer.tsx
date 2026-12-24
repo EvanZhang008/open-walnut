@@ -9,8 +9,9 @@ import { ICON_EYE, ICON_EYE_FILLED } from '@/components/common/Icons';
 import { ReplyComposer } from '@/components/chat/ReplyComposer';
 import type { ImageAttachment } from '@/api/chat';
 import { boxDraftKey, cardDraftKey, decisionDraftKey } from './thread-box-draft';
-import { AnswerFieldsContext, optionWithWords, useAnswerFields, withOption } from './answer-fields';
-import { useDecisionSend } from './card-field-slot';
+import { AnswerFieldsContext, useAnswerFields, withOption } from './answer-fields';
+import { optionWithWords } from './option-words';
+import { DecidedPick, useDecisionSend } from './card-field-slot';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import { useExperimental } from '@/hooks/useExperimental';
@@ -327,6 +328,8 @@ export function DecisionChoices({ t, onFollowUp, state, field }: { t: OrgThread;
   });
   const carded = useDecisionSend(field && onFollowUp ? { send: typed, placeholder: DECISION_FIELD, id: decisionDraftKey(t.id) } : null);
   const goesTo = otherOwner(t.owner, field?.owner);
+  // One he answered, the thread past it (thread-decided.ts): what he did is said in its last row.
+  const past = useContext(DecidedPick) !== undefined;
   if (!onFollowUp) return field ? <NoSessionReply owner={field.owner} /> : null;
   // The decision box's answer (thread-decision-box.tsx, actions/ask-card.css): one row per option, the recommended one blue, then its own field.
   return (
@@ -338,7 +341,7 @@ export function DecisionChoices({ t, onFollowUp, state, field }: { t: OrgThread;
         } />
         {goesTo && <GoesTo to={goesTo} />}
       </>)}
-      <ChoiceStatus c={choice} />
+      {!past && <ChoiceStatus c={choice} />}
     </>
   );
 }

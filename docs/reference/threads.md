@@ -2355,6 +2355,13 @@ the row). The row's room, the
 key's focus rule (`focusAfterClear`, `keepFocusAfterClear`, `letGoBy`, `pressLetGo`) and their tests
 are gone with it.
 
+- **A decision he answered stays where he answered it** (`threads_keys_below`, 2026-12-24, the user:
+  "just keep whatever it is, you just gray out"). `thread-decided.ts` keeps the decision box as the card
+  drew it at his press, in its place, for as long as a stay is on the card: what was over it stays over it,
+  all that comes since is under it, and what he did is said in its own last row, whose other parts keep
+  their room. The kept height of a card goes to one empty row over its field, never shared out between its
+  parts. The list holds what he reads on the card he answered, never his empty field
+  (`scroll-anchor-rows.ts` `lookedPart`). Read in every painted frame by `tests/e2e/browser/thread-decision-answered-still.spec.ts`.
 - **The row's two states** (`barRow`). With something in it (the sweep's count, a key), it is the
   list's bar: kept at the top of the list's scroller, on the pane's ground, marked
   `data-thread-list-bar` (`thread-focus.ts` `listBarOf`, the one lookup of what covers the list's

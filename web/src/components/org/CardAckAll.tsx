@@ -12,7 +12,8 @@
  * ThreadCard and PoppedThreadCard.tsx (tests/web/card-ack-all-guard.test.ts).
  */
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
-import { boxGreyed } from './ack-stay';
+import { boxGreyed, cardGreyed } from './ack-stay';
+import { answersDecision } from './thread-decided';
 import { ACK_ALL_MIN, ackAllNow, ackAnswersPatch, boxesAckAll, ackRepliesLabel, ackRequestsLabel } from './thread-card-ack';
 import type { CardLeave } from './useLeaveCard';
 import type { CardBoxes } from './thread-card-boxes-model';
@@ -78,6 +79,8 @@ export function CardAckAll({ t, boxes: card, compact, decides, onAck }: {
   if (!left && away.some((a) => !pressed(a))) return <LiveRoom primary all>{room}</LiveRoom>;
   // Every box greyed by his presses: the button is off in its place, and counts none.
   if (!left) return <button type="button" className="btn btn-sm btn-primary org-thread-ack-all" data-testid="org-thread-ack-all-off" disabled tabIndex={-1}>{inRoom('All acknowledged')}</button>;
+  // His answer to the decision beside it greyed the card: this key's room alone, so the field and the keys by it stand where they stood.
+  if (below && cardGreyed(m, t.id) && answersDecision(m.stays.get(t.id))) return <LiveRoom primary all>{room}</LiveRoom>;
   // A box whose answer is still written (card-live-thread.ts) has no answer to read yet: never read by the button (ackAllNow).
   const all = ackAllNow(t, boxes, opts, greyed);
   // Only answers still written are left: the button's room, counted, not the sticky row's key

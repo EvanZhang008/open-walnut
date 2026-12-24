@@ -51,6 +51,9 @@ export function useAckStaysNow(): () => AckStays {
   return useContext(AckStaysStoreContext).get;
 }
 
+/** The list the card is drawn in, as a key for what is kept per list (thread-decided.ts): it reads nothing of the set, and draws nothing when it changes. */
+export const useAckStaysList = (): AckStaysStore => useContext(AckStaysStoreContext);
+
 /** A press's key in `presses` is the card's id, or its id and the boxes it read (ack-stay.ts pressKey). */
 const ownPress = (key: string, id: string): boolean => key === id || key.startsWith(`${id}\n`);
 

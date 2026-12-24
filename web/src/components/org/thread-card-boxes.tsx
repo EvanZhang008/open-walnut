@@ -55,7 +55,7 @@ import { cardView, hisOpener, type CardView } from '@open-walnut/thread-view';
 import { REPLY_SNOOZE, type OrgThread, type OrgThreadMessage } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls';
 import { fullTime } from '@/utils/time';
-import type { CardLeave } from './useLeaveCard';
+import { ThreadCardId, type CardLeave } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
 import { bubblesOf, CardEarlierOpen, clock } from './thread-card-text';
 import { Bubble } from './thread-bubble';
@@ -74,9 +74,9 @@ import { useChatBeside } from './thread-chat-beside';
 import { installHoverTip } from '@/components/common/hover-tip';
 import { LiveRoom, LiveWhen, RowWords } from './card-live-words';
 import { liveBoxes } from './card-live-thread';
-import { AckStayDrawnContext } from './useAckStay';
-import { useAckStaysOf } from './ack-stay-store';
-import { AtPressRoot, BoxAloneContext, DecisionStayLabel, useBoxStay } from './stay-label';
+import { AckStayDrawnContext, useStayClear } from './useAckStay';
+import { useAckStaysList, useAckStaysOf } from './ack-stay-store';
+import { AtPressRoot, BoxAloneContext, DecisionStayLabel, StayLabel, useBoxStay } from './stay-label';
 import { ENTRY_ROWS } from './leave-motion-names';
 import { DECISION_BOX } from './ack-stay';
 import { withStayPictures } from './thread-box-pictures';
@@ -100,8 +100,10 @@ import { acksOf, requestBoxes } from './request-one-answer';
 import { headOfBox, inAskedOrder, requestHeads, runOfBox, runsOf } from './request-runs';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useThreadCompact } from './useThreadCompact';
-import { ConversationWord, useCardNames, useConversations, useStayHeld } from './ConversationStatus';
+import { ConversationWord, ConversationWordKept, useCardNames, useConversations, useStayHeld } from './ConversationStatus';
 import { STATUS_LOOK, boxSnoozeOf, cardBoxStatus, doneBox, greyBox, quietBox } from './conversation-status';
+import { isPast, placeDecided, type Decided, type LastDrawn, type Placed } from './thread-decided';
+import { STAY_GREYED } from '@/utils/stay-live';
 import { keepsTitle } from './thread-message-rows';
 import { ownDescriptionOf, withDescription, type ThreadDescription } from './thread-description';
 import { ThreadDescriptionRow } from './thread-description-row';
@@ -151,12 +153,26 @@ interface BoxProps {
   snooze: BoxSnooze | null;
 }
 
+/** What he did on the decision, said on its box: by the stay while his answer holds it, by the picture of it (`past`, thread-decided.ts) after. */
+function DecisionLabel({ threadId, past, place }: { threadId: string; past: Decided | undefined; place: 'start' | 'end' }) {
+  const clear = useStayClear();
+  if (!past) return <DecisionStayLabel threadId={threadId} place={place} />;
+  return <StayLabel on scope={ENTRY_ROWS} place={place} word={past.word} clear={clear} final />;
+}
+
 /**
  * The decision's box (thread-decision-box.tsx): the card's parts, its description the box's own words
  * when the card gives none, his messages first when the decision answers one of them. Its quiet head
  * (DECISION_HEAD) only when nothing else in it says what it decides.
  */
-function DecisionRow({ b, t, words: drawWords, parts, onShow, status, grey, reply, snooze, now, heads, onGo }: Pick<BoxProps, 'b' | 't' | 'status' | 'grey' | 'reply' | 'snooze' | 'now'> & { words: (b: Box) => ReactNode; parts: DecisionParts; onShow: ((m: OrgThreadMessage) => void) | null; /** The thread's Requests (threads_request_response): the one it decides is named over his words. */ heads: Heads | null; onGo: (id: string) => void }) {
+function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow, status, grey, reply, snooze, now, heads, onGo }: Pick<BoxProps, 'b' | 't' | 'status' | 'grey' | 'reply' | 'snooze' | 'now'> & { words: (b: Box) => ReactNode; parts: DecisionParts; onShow: ((m: OrgThreadMessage) => void) | null;
+  /** The thread's Requests (threads_request_response): the one it decides is named over his words. */
+  heads: Heads | null; onGo: (id: string) => void;
+  /** Where it stands on the card: one he answered is drawn from the thread he answered (thread-decided.ts), greyed by itself once the thread is past it. */
+  at?: Placed;
+}) {
+  const t = at?.decided?.row ?? live, parts = at?.decided?.parts ?? partsNow;
+  const decided = isPast(at) ? at?.decided : undefined;
   // The card's words for the decision (its held ask's description: the node's summary), else the box's own.
   const own = !parts.description?.trim();
   const words = own ? b.text : parts.description;
@@ -175,7 +191,14 @@ function DecisionRow({ b, t, words: drawWords, parts, onShow, status, grey, repl
   // A card another's write took holds no choice of his in its field: its label stands over the choices (stay-label.tsx GoneLabel).
   const { stayInField, ...open } = parts;
   const gone = useAckStaysOf((all) => !!all.stays.get(t.id)?.gone);
-  return <DecisionBox reply={useBoxReply(t, b, reply)} menu={snooze ? <CardBoxMenu label="More for this decision" onShow={null} splits={[]} snooze={snooze} /> : null} parts={stayInField && gone ? open : parts} description={description} lead={answers ? <>{lead}{answers}</> : lead} label={says ? null : DECISION_HEAD} status={status} when={b.asked ?? b.at ? clock((b.asked ?? b.at)!, now) : undefined} stay={{ attrs: { ...greyAttr(grey), ...attrs }, label: <DecisionStayLabel threadId={t.id} place={useKeysBelow() ? 'end' : 'start'} /> }} />;
+  // Words under one the thread is past are a reply here, never the answer to a question asked since.
+  const taken = useBoxReply(live, decided ? { ...b, kind: 'answer' } : b, reply);
+  const below = useKeysBelow(), place = below ? 'end' : 'start';
+  // His answer leaves nothing to put aside: the menu's key stays in its place, off, so his Reply beside it stands.
+  const hadMenu = useStayHeld(t.id, !!snooze) && below;
+  const stay = { attrs: decided ? STAY_GREYED : { ...greyAttr(grey), ...attrs }, label: <DecisionLabel threadId={t.id} past={decided} place={place} /> };
+  // One tree, answered or not: his words in its Reply and his focus in them outlive the moment the thread moves on.
+  return <DecisionBox reply={taken} menu={snooze || hadMenu ? <CardBoxMenu label="More for this decision" onShow={null} splits={[]} snooze={snooze} off={!snooze} /> : null} parts={stayInField && (gone || decided) ? open : parts} description={description} lead={answers ? <>{lead}{answers}</> : lead} label={says ? null : DECISION_HEAD} when={b.asked ?? b.at ? clock((b.asked ?? b.at)!, now) : undefined} status={status} stay={stay} past={decided && { pick: decided.pick ?? null }} />;
 }
 
 
@@ -222,6 +245,9 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
   const timed = !useContext(BoxAloneContext) || !!b.before;
   // threads_keys_below: its status beside its keys at its foot.
   const below = useKeysBelow();
+  // Read by his answer to the card's decision: its Acknowledge goes, and its room stays while he looks at the card.
+  const ackRoom = useStayHeld(t.id, !!ack && !live) && below;
+  const hadMenu = useStayHeld(t.id, !!snooze) && below;
   return (
     <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-at={b.asked ?? b.at ?? undefined} data-ack-id={ack ? b.ackId : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})} {...greyAttr(grey)} {...stay.attrs}>
       <AtPressRoot scope={ENTRY_ROWS}>
@@ -255,9 +281,9 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
           {ack && !live && <CardWriteFailure failure={leave.failure} box={ack.id} />}
           {reply.key}
           {stay.label}
-          {ack && live && <LiveRoom ack>Acknowledge</LiveRoom>}
+          {(ack ? live : ackRoom && !stay.label) && <LiveRoom ack>Acknowledge</LiveRoom>}
           {ack && !live && <button type="button" className={MESSAGE_KEYS.ack} data-testid="org-thread-entry-ack" onClick={() => void leave.patch(ackAnswersPatch(acksOf({ ack, also: b.also })), ack.id)}>Acknowledge</button>}
-          {!b.history && !b.part && (beside || splits.length > 0 || snooze) && <CardBoxMenu label={his ? 'More for this message' : 'More for this update'} onShow={beside ? () => show(his) : null} splits={splits} snooze={snooze} />}
+          {!b.history && !b.part && (beside || splits.length > 0 || snooze || hadMenu) && <CardBoxMenu label={his ? 'More for this message' : 'More for this update'} onShow={beside ? () => show(his) : null} splits={splits} snooze={snooze} off={!beside && !splits.length && !snooze} />}
         </span>
       </div>
       {reply.field}
@@ -442,10 +468,13 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   // A box whose answer stands whole in another one is read with it, so it says what that one says (request-one-answer.ts); one with a key of its own speaks for itself.
   const byKey = new Map<string, Line>([...boxes.open.map((b): [string, Line] => [b.key, { b, earlier: false }]), ...boxes.earlier.map((b): [string, Line] => [b.key, { b, earlier: true }])]);
   const shownAt = (b: Box, earlier: boolean): Line => (b.answeredWith && !b.ack ? byKey.get(b.answeredWith) : undefined) ?? { b, earlier };
-  const wordOf = (at: Box, was = false): ReactNode => {
+  // `kept`: with no word left, the room of the one it had at his press (ConversationWordKept).
+  const wordOf = (at: Box, was = false, kept = !!stay && at.kind !== 'decision'): ReactNode => {
     const { b, earlier } = shownAt(at, was);
     const s = conv && cardBoxStatus(conv, boxes, b, { earlier, below });
-    return s && (s.until || STATUS_LOOK[s.status].word !== headSays) ? <ConversationWord {...s} now={now} /> : null;
+    const said = s && (s.until || STATUS_LOOK[s.status].word !== headSays) ? s : null;
+    if (below && (said || (conv && kept))) return <ConversationWordKept id={t.id} s={said} now={now} />;
+    return said ? <ConversationWord {...said} now={now} /> : null;
   };
   // threads_keys_below: what the menu of a message, or of a Request over all its Responses, puts aside or brings back: exactly what makes it say so.
   const snoozeOf = (run: Line[]): BoxSnooze | null => {
@@ -469,8 +498,9 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const words = (b: Box) => <RowWords t={t} text={b.text ?? ''} source={sourceOfBox(b, t)} live={!!b.live} whole={keepsTitle({ ...b, ack: b.ack ?? { id: b.ackId, at: b.at } }, t.title)} />;
   const headAt = (b: Box) => (b.answeredWith && heads ? headOfBox(heads, byKey.get(b.answeredWith)?.b ?? b) : undefined);
   const withLink = (b: Box) => { const h = headAt(b); return h && <AnsweredWith h={h} onGo={goTo} />; };
+  const placeOf = (b: Box) => placed?.find((x) => x.b === b);
   const row = (b: Box, earlier = false) => (b.kind === 'decision'
-    ? <DecisionRow words={words} key={b.key} b={b} t={t} parts={parts ?? {}} onShow={beside ? (m) => showHis(m) : null} status={wordOf(b)} grey={greyOf(b, false)} reply={reply} snooze={snoozeOf([{ b, earlier: false }])} now={now} heads={heads} onGo={goTo} />
+    ? <DecisionRow words={words} key={placeOf(b)?.place ?? b.key} b={b} t={t} at={placeOf(b)} parts={parts ?? {}} onShow={beside ? (m) => showHis(m) : null} status={wordOf(b, false, isPast(placeOf(b)))} grey={greyOf(b, false)} reply={reply} snooze={snoozeOf([{ b, earlier: false }])} now={now} heads={heads} onGo={goTo} />
     : fold && !earlier && !b.part && b.key === fold.key ? (
     <ThreadCompactBox key={b.key} status={conv?.of ? wordOf(fold.parts[0]!) : null} fold={fold} t={t} now={now} leave={leave} tasks={tasks} card={{ boxes, compact: !!compact, decides, noKey: !!parts?.data?.['data-ask-id'] || !!(t.letter && t.owner) }} words={(x, text) => <RowWords t={t} text={text} source={sourceOfBox(x, t)} />} onShow={beside ? showHis : null} reply={reply} />
   ) : (
@@ -505,12 +535,19 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const inTime = boxesInTimeOrder({ decision, open });
   // Its picture is read off the drawing before the stay's (what he saw at his press), then kept per press.
   const lastDrawn = useRef<Box[] | null>(null);
-  const drawn = holdAbove(inTime, holds && !compact ? heldAboveOf(stay, inTime, lastDrawn.current, decision?.key) : null);
-  lastDrawn.current = drawn;
+  const held = holdAbove(inTime, holds && !compact ? heldAboveOf(stay, inTime, lastDrawn.current, decision?.key) : null);
+  lastDrawn.current = held;
+  // threads_keys_below: a decision he answered stays where it was, as it was, while a stay holds the card (thread-decided.ts).
+  const list = useAckStaysList();
+  const drawnAs = useId(), card = useContext(ThreadCardId) ?? drawnAs;
+  const lastPlaced = useRef<LastDrawn | null>(null);
+  const placed = below && !compact ? placeDecided(list, card, t, stay, held, parts ?? {}, lastPlaced.current) : null;
+  lastPlaced.current = placed && { placed, parts: parts ?? {} };
+  const drawn = placed ? placed.map((x) => x.b) : held;
   // The card's one field files a reply under the box he sees (review r2 finding 5): the boxes as drawn, in a list, never compact.
   const fieldSlot = useContext(CardFieldSlotContext);
   useKeysFoot(groundRef, useKeysBelow());
-  if (fieldSlot) fieldSlot.drawn.current = compact ? null : drawn;
+  if (fieldSlot) fieldSlot.drawn.current = compact ? null : held;
   // threads_keys_below: the status word says what hides, whatever the message is (doneLineOf). His decision and words he
   // is writing under a message stay in view (opened, they are in view anyway, and the control that folds them stays); so does what he has in front of him: it goes only as the card is drawn anew
   // (drawn-open.ts). An item shown alone (the Time view) hides nothing.
@@ -546,7 +583,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   if (!drawn.length && !boxes.earlier.length) return descriptionRow;
   return (<>
     {descriptionRow}
-    <div ref={groundRef} className={decision ? 'org-thread-boxes-ground has-decision' : 'org-thread-boxes-ground'} data-testid="org-thread-boxes" {...(formal ? { 'data-formal': '' } : {})}>
+    <div ref={groundRef} className={['org-thread-boxes-ground', (decision || drawn.some((b) => b.kind === 'decision')) && 'has-decision', placed?.some((x) => x.decided) && 'is-answered'].filter(Boolean).join(' ')} data-testid="org-thread-boxes" {...(formal ? { 'data-formal': '' } : {})}>
       {/* Load earlier at the top while earlier ones are hidden (the chat's words), the card's own fold
           control, its count and unread dot as the Earlier row's; while they show, the same control turned,
           "Hide earlier", and the dot the entry's alone (one signal per thing). */}

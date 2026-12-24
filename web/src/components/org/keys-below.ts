@@ -34,6 +34,8 @@ const GROUND = ':scope > .org-thread-boxes-ground, :scope.is-popped > .ask-card 
 const HEAD = ':scope > .org-thread-head, :scope > .ask-card > .ask-card-question';
 /** The card's own words in sight, at least, over its pinned row (px). */
 const WORDS_OVER = 140;
+/** A press of his holds the card where it stands: it is greyed, or live again past a decision he answered on it (thread-decided.ts). */
+const HELD = '[data-ack-stay], :has(.org-thread-box[data-kind="decided"])';
 const footOf = (card: HTMLElement): HTMLElement[] => Array.from(card.querySelectorAll<HTMLElement>(FOOT));
 
 /** What of a card stays pinned over its words now: how tall its head is there, and where its last rows start (the window's px; none: Infinity). */
@@ -65,7 +67,9 @@ const keepRoom = frameLater(() => {
     // What of the card stays over its pinned row: its head and a few lines of its words, or all of them.
     const over = card.querySelector<HTMLElement>(GROUND)?.offsetHeight ?? 0;
     const head = card.querySelector<HTMLElement>(HEAD)?.offsetHeight ?? 0;
-    return { card, drawn: card.offsetWidth > 0, room: { '--pin-room': Math.min(over, head + WORDS_OVER), '--keys-foot': stacked ? field + keys : Math.max(field, keys), '--keys-row': keys, '--keys-width': wide } };
+    // While a press of his holds the card the field keeps its width too: a key that goes gives its room to nothing under his eyes.
+    const kept = card.matches(HELD) ? Number.parseFloat(card.style.getPropertyValue('--keys-width')) || 0 : 0;
+    return { card, drawn: card.offsetWidth > 0, room: { '--pin-room': Math.min(over, head + WORDS_OVER), '--keys-foot': stacked ? field + keys : Math.max(field, keys), '--keys-row': keys, '--keys-width': Math.max(wide, kept) } };
   });
   for (const { card, drawn, room } of read) for (const [name, px] of Object.entries(room)) if ((px || (drawn && name === '--keys-width')) && card.style.getPropertyValue(name) !== `${px}px`) card.style.setProperty(name, `${px}px`);
 });

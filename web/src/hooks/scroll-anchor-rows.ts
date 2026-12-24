@@ -219,6 +219,10 @@ export function lookedPart(row: Element, look: PartLook, edge: number, view: num
     for (let k = list.length - 1; k >= 0; k--) if (fieldOf(list[k]!, look.parts) || !(at[k]!.bottom > 0 && at[k]!.top < view)) drop(k);
     const words = looked();
     if (words >= 0) add(words);
+    // That part may be drawn anew (the answer being written, once it is stored): the others in view hold then, the ones
+    // above it first, never his empty field, which the whole answer pushed down (2026-12-24: 185 to 365 px at 390).
+    for (let k = words - 1; k >= 0; k--) add(k);
+    for (let k = words + 1; k < list.length; k++) add(k);
     if (fieldOf(part, look.parts)!.value) holds.unshift(...typed);
     else holds.push(...typed);
   }

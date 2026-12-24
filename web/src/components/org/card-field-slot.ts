@@ -49,6 +49,9 @@ export interface CardFieldSlot {
 /** Provided by a card that draws its one field (null: none, each decision draws its own). */
 export const CardFieldSlotContext = createContext<CardFieldSlot | null>(null);
 
+/** Around the choices of a decision he answered that the thread is past (thread-decided.ts): the one he picked, null for words of his own. */
+export const DecidedPick = createContext<string | null | undefined>(undefined);
+
 /** A thread's decision drawn as an item of its own beside the List (the Time view by conversation): the words he began for it on its card come along, once, as it is drawn. Null: nowhere else. */
 export const DecisionAloneContext = createContext<{ id: string; decision: OpenDecision } | null>(null);
 
@@ -61,7 +64,9 @@ export function useDecisionSend(s: DecisionSend | null): boolean {
   // The newest send of each render, read at his press: the entry itself stays one object while drawn.
   const latest = useRef(s);
   latest.current = s;
-  const on = !!slot && !!s;
+  // One he answered takes no words: the card's field is the thread's again.
+  const past = useContext(DecidedPick) !== undefined;
+  const on = !!slot && !!s && !past;
   const placeholder = s?.placeholder ?? null;
   const id = s?.id ?? '';
   useLayoutEffect(() => {

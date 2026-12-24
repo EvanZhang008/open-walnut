@@ -43,9 +43,6 @@ export function useAnswerFields(own = false): AnswerFields {
   return own ? mine : around ?? mine;
 }
 
-/** What an answer in words says when it is an option and his own words with it. */
-export const optionWithWords = (label: string, words: string): string => (words.trim() ? `${label}\n\n${words.trim()}` : label);
-
 /** A decision's words send, which carries the option he pressed when one was. */
 export const withOption = (at: AnswerFields | null, send: WordsSend): WordsSend => (text, images, draft) => {
   const option = at?.option;

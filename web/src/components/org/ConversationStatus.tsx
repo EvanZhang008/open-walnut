@@ -107,7 +107,9 @@ export function useHeadStatus(t: OrgThread | undefined, boxes: Pick<CardBoxes, '
   const atPress = useStayHeld(id, now, { grey: true });
   const status = atPress === now ? now : heldHeadStatus(atPress, now);
   const back = below && c?.of && Object.values(c.of.status5.messages).includes('wait') ? (c.of.state === 'needs' ? 'decide' : 'read') : null;
-  const was = atPress && atPress !== status ? atPress : back;
+  // The room at his press (its word's, or the wider one kept for it) outlives the grey and what he put aside: with less of it the name wrapped anew (390 px: 23 px).
+  const room = useStayHeld(id, back ?? now);
+  const was = below && room && room !== status ? room : atPress && atPress !== status ? atPress : back;
   return useMemo(() => (status ? { status, ...(was && was !== status ? { was } : {}) } : null), [status, was]);
 }
 
@@ -140,14 +142,27 @@ export function useHeadBadge<B extends ThreadBadge | null>(badge: B, c: { status
   return (made ?? badge) as B;
 }
 
-/** A box's own status: its dot and word, a snoozed one with the time it comes back. The one element every card's box draws it with. */
-export function ConversationWord({ status, until, now }: NonNullable<ReturnType<typeof boxStatusOf>> & { now: number }) {
-  const look = STATUS_LOOK[status];
+type BoxStatus = NonNullable<ReturnType<typeof boxStatusOf>>;
+const boxWord = ({ status, until }: BoxStatus, now: number): string => (until ? `${STATUS_LOOK[status].word}, snoozed until ${pointInTime(until, { now })}` : STATUS_LOOK[status].word);
+
+/** A box's own status: its dot and word, a snoozed one with the time it comes back. The one element every card's box draws it with. `was`: the word whose room it takes. */
+export function ConversationWord({ now, was, ...s }: BoxStatus & { now: number; was?: BoxStatus }) {
+  const word = boxWord(s, now);
   return (
-    <span className="org-conversation-status" data-testid="org-conversation-status" data-status={status}>
-      <NoticeStatus tone={look.tone} whole>{until ? `${look.word}, snoozed until ${pointInTime(until, { now })}` : look.word}</NoticeStatus>
+    <span className="org-conversation-status" data-testid="org-conversation-status" data-status={s.status}>
+      <NoticeStatus tone={STATUS_LOOK[s.status].tone} whole>{was ? <span className="org-thread-state-stay" data-was={boxWord(was, now)}><span>{word}</span></span> : word}</NoticeStatus>
     </span>
   );
+}
+
+/**
+ * ConversationWord in its message's last row (threads_keys_below): while a stay is on card `id` the word it
+ * said at his press keeps its room, whatever it says now or with no word left, so the time beside it stands.
+ */
+export function ConversationWordKept({ id, s, now }: { id: string; s: BoxStatus | null; now: number }) {
+  const first = useStayHeld(id, s);
+  if (s) return <ConversationWord {...s} now={now} {...(first && first.status !== s.status ? { was: first } : {})} />;
+  return first && <span className="org-conversation-status" aria-hidden="true" data-live-room="" style={{ visibility: 'hidden' }}><NoticeStatus tone={STATUS_LOOK[first.status].tone} whole>{boxWord(first, now)}</NoticeStatus></span>;
 }
 
 /** The switch alone: every card's head names its thread with its title and TLDR (amendment 1), request data or not. */

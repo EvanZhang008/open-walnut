@@ -101,6 +101,24 @@ export function byConversation(threads: readonly OrgThread[], shared: ReadonlySe
   }).sort(byNewest);
 }
 
+/**
+ * `list` with the decisions he answered from it still items of it, each done with, while the list holds his press on its
+ * thread (`holds`): a thread that asks nothing now has no such conversation, and its item went from under his eyes with
+ * everything under it coming up. `was`: those kept so far, by item; `answered`: he answered the decision of that thread. Pure but for `was`.
+ */
+export function withAnswered(list: readonly Conversation[], was: Map<string, Conversation>, threads: readonly OrgThread[], answered: (id: string) => boolean, holds: (id: string) => boolean): Conversation[] {
+  for (const c of list) if (c.b?.kind === 'decision' && answered(c.t.id)) was.set(c.id, c);
+  const here = new Map(list.map((c) => [c.id, c]));
+  const kept = new Map<string, Conversation>();
+  for (const [id, c] of was) {
+    const t = holds(c.t.id) ? threads.find((x) => x.id === c.t.id && x.owner?.task_id === c.t.owner?.task_id) : undefined;
+    if (!t) was.delete(id);
+    // Its question of his may have an item of its own again, by the same name: the one he looks at stays.
+    else if (here.get(id)?.b?.kind !== 'decision') kept.set(id, { ...c, t, read: true });
+  }
+  return [...list.filter((c) => !kept.has(c.id)), ...kept.values()].sort(byNewest);
+}
+
 export interface Placed {
   order: string[];
   /** How many came in since the order was last made by time: drawn on top of the ones he had. */

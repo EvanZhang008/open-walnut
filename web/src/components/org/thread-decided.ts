@@ -1,0 +1,87 @@
+/**
+ * What he decided stays where he decided it (threads_keys_below; 2026-12-24, the user: "just keep whatever it
+ * is, you just gray out"). A decision ends as he answers it: the thread the server hands back holds no
+ * decision, so the box he pressed in went from the card, at the answer's arrival or in the middle of the
+ * session's turn, and what was under it came up under his eyes, or a box of new words was drawn over it.
+ *
+ * So a decision box he answered is a picture: the box and its parts as the card drew them at his press, kept
+ * on the card, in that place, for as long as the list holds any stay on it, whatever that stay turns into
+ * (greyed, live again with news, acknowledged): what was drawn above it then is above it, and everything
+ * else the card draws, however it is timed, is under it. The decision is drawn live again only when the
+ * thread still asks that very question with no answer of his holding it (his send was refused). The stay
+ * over (his Clear all, a card drawn anew), the card is what the thread says.
+ *
+ * Kept per drawn card, in its list (its store of stays): a card whose boxes are drawn anew in the stay finds it
+ * again, and a thread drawn as many items (the Time view) has it only in the one he pressed in.
+ */
+import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import { DECISION_BOX, type Stay } from './ack-stay';
+import type { AckStaysStore } from './ack-stay-store';
+import type { CardBox } from './thread-card-boxes-model';
+import type { DecisionParts } from './thread-decision-box';
+
+type Box = CardBox<OrgThreadMessage>;
+
+/** The stay is his answer to the card's decision: his Snooze and his × hold a card the same way, and answer nothing. Pure. */
+export const answersDecision = (s: Stay | undefined): boolean => !!s?.said && s.row.state === 'needs' && !s.snoozed && !s.folded && !s.gone;
+
+/** One decision he answered on a card: its box and parts as drawn at his press, from the row then. */
+export interface Decided {
+  row: OrgThread; box: Box; parts: DecisionParts;
+  /** The place it is drawn in, one element from before his press on: 'decision', then one a question asked after it. */
+  place: string;
+  /** The places of what was drawn above it. */
+  above: ReadonlySet<string>;
+  /** What the stay says he did, and the option he picked (none: his own words). */
+  word?: string; pick?: string;
+}
+/** A box as the card draws it, by its place; `decided`: the picture of one he answered, `live` while his answer still holds the card. */
+export interface Placed { place: string; b: Box; decided?: Decided; live?: boolean }
+/** What a card drew last: read as his press starts a stay, which can file his answer in the same commit. */
+export interface LastDrawn { placed: readonly Placed[]; parts: DecisionParts }
+
+/** One he answered that the thread is past: no question open, and no answer of his on its way. */
+export const isPast = (p: Placed | undefined): boolean => !!p?.decided && !p.live;
+
+/** Of each list, by the drawn card's own id (useLeaveCard.ts ThreadCardId). */
+const KEPT = new WeakMap<AckStaysStore, Map<string, Decided[]>>();
+
+/** The question a thread asks, told from every other one it asks. */
+const questionOf = (t: OrgThread): string => JSON.stringify([t.askId ?? null, t.ask_id ?? null, t.heldAsk?.id ?? null, t.needsAt ?? null, t.ask ?? null]);
+
+/** A decision he answered stands on the drawn card `card` of the list `store`: words he left in its Reply are still in sight there. */
+export const decidedStands = (store: AckStaysStore, card: string | undefined): boolean => !!card && !!KEPT.get(store)?.get(card)?.length;
+
+/** `drawn` with the decisions he answered on the drawn card `card` of thread `t` in their places. `before`: what the card drew before this. */
+export function placeDecided(store: AckStaysStore, card: string, t: OrgThread, stay: Stay | undefined, drawn: readonly Box[], parts: DecisionParts, before: LastDrawn | null): Placed[] {
+  let cards = KEPT.get(store);
+  if (!stay) cards?.delete(card);
+  const said = !!stay && answersDecision(stay);
+  let kept = (stay && cards?.get(card)) || [];
+  const place = (n: number): string => (n ? `${DECISION_BOX}:${n}` : DECISION_BOX);
+  // A press is one record (its row: a new press is a new row): the same question answered again, his first answer refused, stands as the card is now.
+  if (said && !kept.some((d) => d.row === stay.row)) {
+    const was: LastDrawn = before ?? { placed: drawn.map((b) => ({ place: b.key, b })), parts };
+    const i = was.placed.findIndex((x) => x.b.kind === 'decision' && !x.decided);
+    if (i >= 0) {
+      kept = kept.filter((d) => questionOf(d.row) !== questionOf(stay.row));
+      kept.push({ row: stay.row, box: was.placed[i]!.b, parts: was.parts, place: place(kept.length), above: new Set(was.placed.slice(0, i).map((x) => x.place)) });
+      if (!cards) KEPT.set(store, (cards = new Map()));
+      cards.set(card, kept);
+    }
+  }
+  const now = said ? kept.find((d) => questionOf(d.row) === questionOf(stay.row)) : undefined;
+  if (now) { now.word = stay!.word; now.pick = stay!.sent?.pick && stay!.sent.text; }
+  // Refused: the thread asks him that same question, and nothing of his answers it.
+  const asks = !said && t.state === 'needs' && !t.closed ? questionOf(t) : null;
+  const shown = kept.filter((d) => questionOf(d.row) !== asks);
+  const open = drawn.find((b) => b.kind === 'decision' && !now);
+  let out: Placed[] = drawn.flatMap((b) => (b.kind !== 'decision' ? [{ place: b.key, b }] : now ? [] : [{ place: place(shown.length), b }]));
+  for (const d of shown) {
+    const live = d === now;
+    // Its key names the words he left in its Reply: the question asked now has that name once there is one.
+    const b = live || (!open && d === shown.at(-1)) ? d.box : { ...d.box, key: `${d.place}:decided` };
+    out = [...out.filter((x) => d.above.has(x.place)), { place: d.place, b, decided: d, live }, ...out.filter((x) => !d.above.has(x.place))];
+  }
+  return out;
+}

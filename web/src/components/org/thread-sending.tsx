@@ -18,6 +18,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useHidesHighlights } from '@/hooks/useHidesHighlights';
 import { flat } from '../../../../src/core/org/thread-card-boxes';
+import { optionAndWords } from './option-words';
+import { isLocalWords } from './thread-drawn-now';
 
 export type SendingMark = 'Sending' | 'Sent';
 /** The card field's note: where his words go, his reply on its way (`mark`), or the room it keeps (hidden). */
@@ -29,9 +31,9 @@ export const newsOf = (t: CardNews): string => `${t.updatedAt ?? ''}\n${(t.messa
 
 interface Sending { text: string; before: ReadonlySet<string>; taken: string | null }
 
-/** The thread as drawn holds the words of the send `s`: a message it did not have at his Send says them. Pure. */
+/** The thread as drawn holds the words of the send `s`: a message it did not have at his Send says them, alone or under the option he picked with them (option-words.ts). Pure. */
 export const holdsWords = (t: CardNews, s: Pick<Sending, 'text' | 'before'>): boolean =>
-  (t.messages ?? []).some((m) => !s.before.has(m.id) && flat(m.text) === flat(s.text));
+  (t.messages ?? []).some((m) => !s.before.has(m.id) && [m.text, optionAndWords(m.text).words].some((said) => flat(said) === flat(s.text)));
 
 /** The send on its way from the card's field. `t`: the card's thread as drawn; `staying`: the card holds its place (useCardStaying). */
 export function useSending(t: CardNews, staying: boolean) {
@@ -48,9 +50,11 @@ export function useSending(t: CardNews, staying: boolean) {
   // The card's stay ends.
   const was = useRef(staying);
   useEffect(() => { if (was.current && !staying) set(null); was.current = staying; }, [staying]);
+  // Gone in the draw that draws the stored copy, never a frame after it.
+  const line = s && !holdsWords({ messages: (t.messages ?? []).filter((m) => !isLocalWords(m)) }, s) ? s : null;
   return {
-    mark: s ? (s.taken !== null ? 'Sent' : 'Sending') as SendingMark : null,
-    text: s?.text ?? null,
+    mark: line ? (line.taken !== null ? 'Sent' : 'Sending') as SendingMark : null,
+    text: line?.text ?? null,
     begin: (text: string) => {
       if (!on || !text.trim()) return;
       set({ text: text.trim(), before: new Set((now.current.t.messages ?? []).map((m) => m.id)), taken: null });

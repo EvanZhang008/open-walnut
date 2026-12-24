@@ -233,10 +233,10 @@ describe('his field drawn anew where he pressed: the box around it, still drawn,
 // 2026-12-23, "this page must be static": his question and then its answer, drawn above the field he sent it
 // from, pushed the words he had just read up 118 and 168 px, as the field was what held.
 describe('the field at a card\'s end, the card ending in view', () => {
-  const sent = (words: string) => {
+  const sent = (words: string, entryEnds = 240) => {
     const card = el('div', 'org-thread', -300, 640)
-    const entry = el('div', 'org-thread-entry', -260, 500)
-    const field = el('div', 'reply-composer', 262, 68)
+    const entry = el('div', 'org-thread-entry', -260, entryEnds + 260)
+    const field = el('div', 'reply-composer', entryEnds + 22, 68)
     const area = document.createElement('textarea') as unknown as HTMLTextAreaElement
     area.value = words
     field.appendChild(area)
@@ -247,8 +247,9 @@ describe('the field at a card\'s end, the card ending in view', () => {
       card.insertBefore(more, field)
       field.at.top += px
       card.at.height += px
+      return more
     }
-    return { area, grow, read: () => readAnchor(box, ROWS, card, look)! }
+    return { area, card, grow, read: () => readAnchor(box, ROWS, card, look)! }
   }
   it('holds the field while his words are in it', () => {
     const { grow, read } = sent('And the pump?')
@@ -265,5 +266,14 @@ describe('the field at a card\'s end, the card ending in view', () => {
     const read2 = read()
     grow(168)
     expect(partSeen(read2)?.moved).toBe(0)
+  })
+  it('the answer he watched being written, drawn anew once it is stored, leaves the message over it to hold, not his empty field', () => {
+    const { area, card, grow, read } = sent('And the pump?', 40)
+    area.value = ''
+    const writing = grow(240), held = read()
+    expect(held.holds?.[0]?.node, 'the message at the middle of what is in view').toBe(writing)
+    card.removeChild(writing)
+    grow(300)
+    expect(partSeen(held)?.moved).toBe(0)
   })
 })

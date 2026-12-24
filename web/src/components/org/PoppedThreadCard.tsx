@@ -91,7 +91,8 @@ import { STAY_LIVE } from '@/utils/stay-live';
 import { messageRowsOf, saysToHim, useRowWords } from './card-id-words';
 import { FollowUpRefused, replyBelow, type ThreadBox } from './thread-follow-up-send';
 import { replyFromBox, useDecisionWordsBack, type BoxReplyTo } from './thread-box-reply';
-import { AnswerFieldsContext, optionWithWords, useAnswerFields, withOption, type WordsSend } from './answer-fields';
+import { AnswerFieldsContext, useAnswerFields, withOption, type WordsSend } from './answer-fields';
+import { optionWithWords } from './option-words';
 import { CardFieldSlotContext, useCardFieldSlot } from './card-field-slot';
 import { randomId } from '@/utils/random-id';
 import { boxesBesideSent, filedAs } from './sent-in-place';
@@ -314,6 +315,9 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
     // His choice held greyed: what he sent and the stay's word stand where the field was (stay-said.tsx), not over the options.
     ...(letter || keysBelow ? {} : { stayInField: true as const }),
   } : undefined;
+  // The question a decision box said stays out of the head while his press holds the card: a row there would push down what he answered.
+  const askShown = !!askRow && !decision;
+  const askHeld = useStayHeld(t.id, askShown);
   const headBoxWords = useMemo(() => everyBoxText(boxed ? boxes : null), [boxed, boxes]);
   // Started folded by its word (threads_fold_by_state): its line says the news as the node's own cards' does.
   useCardOpen(t.id, fold.seen);
@@ -345,7 +349,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
         // With threads_conversation_status its head names its thread always (amendment 1): its title and TLDR, whatever it holds,
         // above its question row kept whole (its links; none with a decision box, which says its question); a TLDR the row says is not drawn twice.
         // Else its decision says its question in its own box (boxed), or the card's question line.
-        {...(names ? { question: <><CardHeadName t={t} title={readWhole ? true : state} {...(t.heldAsk?.ask ? { ask: t.heldAsk.ask } : {})} drawn={headDrawn} desc={desc} line={headLine} />{askRow && !decision ? <AgentText compact inline {...threadSummarySource(t)} text={askRow} shortLinks testId="org-thread-popped-ask" /> : null}</> } : decision ? {} : { question: <AgentText compact inline {...threadSummarySource(t)} text={askRow || t.title} shortLinks testId="org-thread-popped-ask" /> })}
+        {...(names ? { question: <><CardHeadName t={t} title={readWhole ? true : state} {...(t.heldAsk?.ask ? { ask: t.heldAsk.ask } : {})} drawn={headDrawn} desc={desc} line={headLine} />{(keysBelow ? askHeld && askRow : askShown) ? <AgentText compact inline {...threadSummarySource(t)} text={askRow} shortLinks testId="org-thread-popped-ask" /> : null}</> } : decision ? {} : { question: <AgentText compact inline {...threadSummarySource(t)} text={askRow || t.title} shortLinks testId="org-thread-popped-ask" /> })}
         detail={boxed
           ? <ThreadCardBoxes t={t} boxes={beside.boxes} description={description} decides={decides && !keysBelow} now={now} state={state} leave={leave} node={node} reply={boxReply} {...(tasks ? { tasks } : {})} {...(decision ? { decision } : {})} />
           : replyCard && replyBody && card

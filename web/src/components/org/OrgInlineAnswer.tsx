@@ -28,7 +28,7 @@ import { Checkbox } from '@/components/controls';
 import { KanbanCardPrompt } from '@/components/board/kanban/KanbanCardPrompt';
 import { ReplyComposer } from '@/components/chat/ReplyComposer';
 import { AnswerFieldsContext, pressOption, useAnswerFields, withOption, type WordsSend } from './answer-fields';
-import { useDecisionSend } from './card-field-slot';
+import { DecidedPick, useDecisionSend } from './card-field-slot';
 import { buildImageRefsPayload } from '@/api/image-upload';
 import type { ImageAttachment } from '@/api/chat';
 import { getLetterSnapshot, loadLetters, patchLetter, subscribeLetters } from '@/components/inbox/letter-store';
@@ -130,10 +130,11 @@ export function ThreadOptions({ thread, onAnswer }: {
   const [busy, setBusy] = useState<string | null>(null);
   // Held greyed by his choice or reply (useAckStay.tsx): drawn, the option he clicked marked, none after typed words.
   const stays = useAckStaysFor(thread.id);
-  const held = cardGreyed(stays, thread.id) || boxGreyed(stays, thread.id, DECISION_BOX);
+  const past = useContext(DecidedPick);
+  const held = past !== undefined || cardGreyed(stays, thread.id) || boxGreyed(stays, thread.id, DECISION_BOX);
   if (!options.length) return null;
   const recommended = options.find((o) => o.recommended)?.id;
-  const picked = held ? options.find((o) => o.label === pickedOf(stays, thread.id))?.id ?? '' : undefined;
+  const picked = held ? options.find((o) => o.label === (past !== undefined ? past : pickedOf(stays, thread.id)))?.id ?? '' : undefined;
   return (
     <AskOptions
       testId="org-thread-options"

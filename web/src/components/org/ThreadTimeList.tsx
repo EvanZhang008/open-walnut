@@ -34,6 +34,8 @@ import { COVER_LIST_PROPS } from './leave-motion-names';
 import { Bubble } from './thread-bubble';
 import { ThreadDecisionOnly, decidesAs, decisionOf } from './ThreadDecisionOnly';
 import { boxGreyed, cardGreyed, type AckStays } from './ack-stay';
+import { answersDecision } from './thread-decided';
+import { useKeysBelow } from './keys-below';
 import { useAckStaysNow, useAckStaysOf } from './ack-stay-store';
 import { BoxAloneContext } from './stay-label';
 import { releasedAt, releasedBoxAt } from './ack-stay-release';
@@ -44,7 +46,7 @@ import { DecisionAloneContext } from './card-field-slot';
 import { NewsDot, listToTop, useNews } from './thread-news';
 import { placeInView } from './thread-fold';
 import { ThreadCardId, useLeaveCard } from './useLeaveCard';
-import { byConversation, placed, type CardFacts, type Conversation, type Placed, type Sent } from './thread-time-model';
+import { byConversation, placed, withAnswered, type CardFacts, type Conversation, type Placed, type Sent } from './thread-time-model';
 import type { OrgThreadsState } from './useOrgThreads';
 import type { OnFollowUp } from './thread-follow-up-send';
 import '@/styles/thread-time.css';
@@ -180,7 +182,15 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
   const once = useExperimental('threads_request_response');
   const facts = useMemo(() => factsOf({ owner, shared, oneCard, askThreads }, everyAck, once), [everyAck, once, owner, shared, oneCard, askThreads]);
   const made = useMemo(() => new WeakMap<OrgThread, Conversation[]>(), [facts]); // eslint-disable-line react-hooks/exhaustive-deps -- the facts they were made with
-  const list = useMemo(() => byConversation(threads, shared, now, facts, made), [threads, shared, now, facts, made]);
+  const staysNow = useAckStaysNow();
+  // Those he answered here stay where he answered them while the list holds his press (its rows are made anew as a stay changes).
+  const answered = useRef(new Map<string, Conversation>());
+  const keepsAnswered = useKeysBelow();
+  const list = useMemo(() => {
+    const all = byConversation(threads, shared, now, facts, made);
+    const { stays } = staysNow();
+    return keepsAnswered ? withAnswered(all, answered.current, threads, (id) => answersDecision(stays.get(id)), (id) => stays.has(id)) : all;
+  }, [threads, shared, now, facts, made, keepsAnswered, staysNow]);
   // Back at what he read: the list as he left it, or what he had just written stood at the top and took him there.
   const [left] = useState(() => (from ? leftIn.get(name) : undefined));
   // What he sent from here since he was last at the top: each shows under the conversation he wrote it in.
@@ -199,7 +209,6 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
   const more = place.order.length > drawn.length;
   const whole = useRef(new Map<string, string | undefined>());
   const kept = useKept(whole);
-  const staysNow = useAckStaysNow();
   const itemOf = (id: string) => listRef.current?.querySelector<HTMLElement>(`${ITEM}[data-group="${CSS.escape(id)}"]`) ?? null;
   // What is new to him since the order was made, until he has had it in view (thread-news.tsx).
   const news = useMemo(() => list.map((c) => ({ id: c.id, said: c.said, quiet: c.read || c.his, decides: !c.b || c.b.kind === 'decision' })), [list]);

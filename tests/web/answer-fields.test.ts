@@ -6,7 +6,8 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { picksChoice } from '../../src/core/org/thread-return.js'
-import { optionWithWords, pressOption, withOption, type AnswerFields, type WordsSend } from '../../web/src/components/org/answer-fields'
+import { pressOption, withOption, type AnswerFields, type WordsSend } from '../../web/src/components/org/answer-fields'
+import { optionWithWords } from '../../web/src/components/org/option-words'
 
 const taken = async () => true
 /** A field that holds `text` and sends it by `send`, as a composer does. */

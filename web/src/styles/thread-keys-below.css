@@ -30,7 +30,9 @@
 
 /* --- the head: the thread's name at the left, its status at the right, its one line under it */
 /* One column: the parts that share a row (the name and its close key; the field and the keys at its right) are laid in one cell. */
-.org-thread.is-keys-below:not(.is-popped) { display: grid; grid-template-columns: minmax(0, 1fr); }
+/* The height a card keeps (thread-fold.tsx useKeptHeight) all goes to one empty row just above the field: shared out among
+   the rows, it came as a blank under the name and pushed down every part he reads (2026-12-24: up to 32 px). */
+.org-thread.is-keys-below:not(.is-popped) { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(58, auto) minmax(0, 1fr); }
 .org-thread.is-keys-below > .org-thread-head {
   grid-column: 1; grid-row: 1; position: sticky; top: var(--head-top, 0px); z-index: var(--over-foot); grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 12px; row-gap: 2px;
   margin-inline: -12px; width: calc(100% + 24px); padding: 12px 38px 10px 18px; background: var(--thread-ground);
@@ -120,16 +122,27 @@
 .org-thread.is-keys-below[data-ack-stay] > .ask-card > .ask-card-question { background-color: var(--ack-stay-ground) !important; }
 .org-thread.is-keys-below :is([data-ack-stay-box], [data-grey], [data-ack-stay] :not(:where([data-waits]))) > .org-thread-entry-meta::before { background: linear-gradient(transparent, var(--ack-stay-ground)) !important; }
 /* What he did stands in the row's own flow, where the keys were, and takes the status's place too: no hole, nothing over anything. */
-:is(.org-thread.is-keys-below, .thread-decision-only) .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label) > .org-conversation-status { display: none; }
+.org-thread.is-keys-below .org-thread-box:not(.is-decision) > .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label) > .org-conversation-status,
+.thread-decision-only .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label) > .org-conversation-status { display: none; }
+/* A decision he answered: all of its row stands where it was, what he did said in the free middle of it, before its Reply. */
+.org-thread.is-keys-below .org-thread-box.is-decision > .org-thread-entry-meta > .org-thread-box-end > .thread-ack-stay-label { order: -1; }
+.org-thread.is-keys-below .org-thread-box.is-decision > .org-thread-entry-meta > .org-thread-box-end > .org-thread-box-menu { display: inline-flex; }
 /* The card greyed whole: a message of it that is not the pressed one has no status and no key to read it by either, and what is left takes the place; the card's black key goes, its room to the field.
-   A card another's write took keeps their room instead (below): he pressed nothing, so nothing may move. */
-.org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) .org-thread-box-end > :is(.org-thread-entry-ack, .org-thread-box-menu),
-.org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) .org-thread-entry-meta:not(:where([data-waits] *)) > .org-conversation-status,
+   A card another's write took keeps their room instead (below): he pressed nothing, so nothing may move. So does a card
+   whose decision he answered: what he did is said in the decision's own row, so nothing takes the place of the others. */
+.org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) .org-thread-boxes-ground:not(.is-answered) .org-thread-box-end > :is(.org-thread-entry-ack, .org-thread-box-menu),
+.org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) .org-thread-boxes-ground:not(.is-answered) .org-thread-entry-meta:not(:where([data-waits] *)) > .org-conversation-status,
 .org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) :is(.org-thread-actions, .ask-card-answer) > .org-thread-ack-all { display: none; }
 /* A decision he answered keeps its choices, the one he picked marked (thread-stay-field.css), whatever stands after them. */
 .org-thread.is-keys-below .org-thread-box-choices .org-answer-options { visibility: visible; }
+/* So does one drawn by itself (the By conversation view), with the field that stood under them. */
+.thread-decision-only .org-thread-boxes-ground.is-answered .org-thread-box-choices .org-answer-options,
+.thread-decision-only .org-thread-boxes-ground.is-answered .org-thread-box-choices .org-answer-words { visibility: visible; }
+/* The field of a card he answered by a choice stays in sight in its place, greyed with the card: hidden, it left a hole beside its keys. */
+.org-thread.is-keys-below[data-ack-stay] .ask-card-answer .thread-stay-live .org-answer-words { visibility: visible; }
 /* The card's own row the same: the label in the place of the keys it stands for, and the field leaves it its width. */
-.org-thread.is-keys-below[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-start { position: static; transform: none; order: 2; margin-inline-start: auto; }
+.org-thread.is-keys-below[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-start { position: static; transform: none; order: 2; margin-block: 1px; margin-inline-start: auto; }
+.org-thread.is-keys-below[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-start .btn { margin-block: 0; }
 .org-thread.is-keys-below[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-start ~ :is(.btn, .ask-card-tools) { display: none; }
 /* The whole card greyed: its head's status too gives way to "Acknowledged" at its keys. */
 .org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) > .org-thread-head .org-thread-state,
@@ -186,6 +199,10 @@
 .org-thread.is-keys-below > .ask-card.org-thread-ask,
 .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer { position: sticky; bottom: calc(0px - var(--list-foot, 0px)); z-index: var(--over-row); margin: 0; padding: 8px 0 12px; background: var(--thread-ground); }
 .org-thread.is-keys-below > .org-thread-follow.is-card-field { grid-column: 1; grid-row: 60; padding-top: 4px; padding-inline-end: calc(var(--keys-width, 130px) + 8px); }
+/* Sent, the field keeps its height (ReplyComposer.tsx, the min-height it writes): so does the box he sees, its keys where he pressed them. */
+.org-thread.is-keys-below > .is-card-field .reply-composer[style*='min-height'] { display: flex; flex-direction: column; }
+.org-thread.is-keys-below > .is-card-field .reply-composer[style*='min-height'] > .chat-input-container { flex: 1 1 auto; }
+.org-thread.is-keys-below > .is-card-field .reply-composer[style*='min-height'] :is(.chat-input-row, .chat-input-box) { align-self: stretch; }
 .org-thread.is-keys-below > .org-thread-follow.is-card-field ~ :is(.ask-card-answer, .ask-card.org-thread-ask) { grid-column: 1; grid-row: 60; justify-self: end; align-content: flex-start; padding: 8px 0 12px; min-height: 58px; }
 /* It is pinned once some of the card's own words are in sight over it (--pin-room, keys-below.ts), so a card just coming
    in shows what it says before where to answer; and what goes on under it fades, so a choice cut there reads as cut. */
@@ -218,7 +235,9 @@
 /* One field, one look on every card: white, with a line around it. */
 .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer { --input-fill: var(--input-fill-on-ground); --input-edge: var(--input-edge-shown); }
 .org-thread.is-keys-below.is-keys-below.is-keys-below.is-keys-below > .org-thread-actions { position: sticky; margin: var(--pin-room, 0px) 0 0; padding: 8px 0 12px; border-radius: 0; }
-.org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer .org-answer-words { order: 1; flex: 1 1 200px; }
+/* What stands where the field was, his words sent from it, takes the field's own place: on a line of its own it sent the keys
+   beside it to a line under it (2026-12-24: 36 px at 1440). */
+.org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer :is(.org-answer-words, .thread-stay-field) { order: 1; flex: 1 1 200px; }
 /* What another's write did to the card reads across its last row, in the place of the keys that are gone from it, on the
    row's own ground; the field beside it keeps the rest (keys-below.ts useKeysFoot reads the width). */
 .org-thread.is-keys-below[data-ack-gone] > .org-thread-follow.is-card-field ~ .org-thread-actions { width: 62%; }
@@ -231,7 +250,8 @@
 .org-thread.is-keys-below[data-ack-gone] .org-thread-box > .org-thread-entry-meta > .org-thread-entry-by { order: -1; }
 /* Where his words go takes a line under the field; a message's last row stands above that line too. */
 .org-thread.is-keys-below.is-popped { --keys-foot: 84px; }
-.org-thread.is-keys-below .ask-card-answer :is(.org-thread-ack-all, .org-thread-ack-all-room) { order: 2; }
+/* As tall a line as the row has without it, so the keys beside it stand where they stood once it goes. */
+.org-thread.is-keys-below .ask-card-answer :is(.org-thread-ack-all, .org-thread-ack-all-room) { order: 2; margin-block: 1px; }
 /* The key of the card is ink, not the blue of an open choice above it: the family's primary key in the page's words and ground. */
 .org-thread.is-keys-below .org-thread-ack-all { --btn-primary-fill: var(--fg); --btn-primary-fill-hover: var(--fg-secondary); --on-accent: var(--bg); }
 
@@ -293,7 +313,7 @@
   .org-thread.is-keys-below[data-ack-gone] > .org-thread-follow.is-card-field ~ .org-thread-actions { width: auto; }
   .org-thread.is-keys-below.is-keys-below.is-keys-below.is-keys-below > .org-thread-actions { padding: 0 0 8px; }
   /* The field says whom it goes to: no line under it. */
-  .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer .org-answer-words { flex-basis: 100%; }
+  .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer :is(.org-answer-words, .thread-stay-field) { flex-basis: 100%; }
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer .org-thread-goes-to { display: none; }
 }
 /* Narrower still, a side panel: the status and the name no longer fit side by side, so on every card the name goes under it, on its own line. */

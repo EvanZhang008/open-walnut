@@ -1,7 +1,7 @@
 /** The Time view of a Threads list (web/src/components/org/thread-time-model.ts): made-up threads only. */
 import { describe, expect, it } from 'vitest';
 import type { OrgThread } from '@/api/org-threads';
-import { byConversation, placed, threadsByTime, wordsAt, type CardFacts, type Conversation } from '@/components/org/thread-time-model';
+import { byConversation, placed, threadsByTime, wordsAt, withAnswered, type CardFacts, type Conversation } from '@/components/org/thread-time-model';
 
 const NOW = Date.parse('2026-12-23T12:00:00.000Z');
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
@@ -202,5 +202,26 @@ describe('where a conversation is drawn', () => {
 
   it('drops one that is gone', () => {
     expect(placed(was, [list[0]!, list[2]!]).order).toEqual(['a', 'c']);
+  });
+});
+
+describe('a decision he answered in the By conversation view', () => {
+  const asks = thread('th-1', [said('m1', 60, 'Which bed?', 'The south bed.')], { state: 'needs', needsAt: ago(5), askId: 'ask-1', ask: 'Which day?' });
+  const past = thread('th-1', asks.messages as unknown as unknown[], { state: 'answered' });
+  const list = (t: OrgThread) => byConversation([t], NONE, NOW, FACTS);
+  const decision = (l: readonly Conversation[]) => l.filter((c) => c.b?.kind === 'decision');
+  it('stays an item, done with, while the list holds his press, and goes with it', () => {
+    const was = new Map<string, Conversation>();
+    const id = decision(withAnswered(list(asks), was, [asks], () => true, () => true))[0]!.id;
+    expect(decision(list(past)), 'the thread itself has none now').toEqual([]);
+    const kept = decision(withAnswered(list(past), was, [past], () => false, () => true));
+    expect(kept.map((c) => [c.id, c.t, c.read])).toEqual([[id, past, true]]);
+    expect(decision(withAnswered(list(past), was, [past], () => false, () => false))).toEqual([]);
+    expect(decision(withAnswered(list(past), was, [past], () => false, () => true)), 'once let go it does not come back').toEqual([]);
+  });
+  it('one he did not answer goes with its question', () => {
+    const was = new Map<string, Conversation>();
+    withAnswered(list(asks), was, [asks], () => false, () => true);
+    expect(decision(withAnswered(list(past), was, [past], () => false, () => true))).toEqual([]);
   });
 });

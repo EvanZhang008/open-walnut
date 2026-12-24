@@ -41,11 +41,13 @@ import { decisionOf, firstWords, lockOf, parsedLock, sameLock } from './card-fie
 import { boxReplyDraftKey, cardDraftKey, cardTargetKey } from './thread-box-draft';
 import { useKeysBelow } from './keys-below';
 import { MESSAGE_KEYS } from './message-keys';
+import { useAckStaysList, useAckStaysOf } from './ack-stay-store';
+import { decidedStands } from './thread-decided';
 import { filedAs, sentNow, type SentInPlace } from './sent-in-place';
 import { FollowUp } from './thread-card-answer';
 import { boxRefOf, type CardBox } from './thread-card-boxes-model';
 import type { ThreadBox } from './thread-follow-up-send';
-import type { CardLeave } from './useLeaveCard';
+import { ThreadCardId, type CardLeave } from './useLeaveCard';
 import { useSeenAtPress } from './stay-seen';
 import { asBegun, forgetBegun, moveBegun, noteBegun } from './words-begun';
 
@@ -96,8 +98,11 @@ export function useDecisionWordsBack(threadId: string, decision: { key: string }
   const last = useRef(decision?.key ?? 'decision');
   if (decision) last.current = decision.key;
   const open = !!decision;
+  // One he answered stands on the card yet: its words are where he wrote them, till the stay that holds it is over.
+  const stays = useAckStaysList(), card = useContext(ThreadCardId);
+  const held = useAckStaysOf((m) => m.stays.has(threadId));
   useEffect(() => {
-    if (open || answering.has(threadId)) return;
+    if (open || answering.has(threadId) || (held && decidedStands(stays, card))) return;
     const from = boxReplyDraftKey(threadId, last.current), to = cardDraftKey(threadId), words = shownDraft(from);
     if (!words.trim() || shownDraft(to).trim()) return;
     const begun = parsedLock(readDraftJson<unknown>(begunKey(from)));
@@ -106,7 +111,7 @@ export function useDecisionWordsBack(threadId: string, decision: { key: string }
     writeDraft(to, words);
     clearDraft(from);
     clearDraft(begunKey(from));
-  }, [threadId, open]);
+  }, [threadId, open, held, stays, card]);
 }
 
 /** The words he left in the card's own field for this decision, into its Reply as it opens; they stay while that field keeps something of its own (a picture, words for another question). */

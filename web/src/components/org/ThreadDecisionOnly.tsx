@@ -5,7 +5,7 @@
  * other box, so his choice reads nothing he cannot see here. Words the chat card says already (`said`)
  * are not said again; any other words of the decision are, in place of the card's own where those asked it.
  */
-import { useLayoutEffect, useMemo } from 'react';
+import { useContext, useLayoutEffect, useMemo } from 'react';
 import type { Task } from '@open-walnut/core';
 import { cardView } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
@@ -21,8 +21,9 @@ import { CardDecisionBoxes, decisionKindOf, type DecisionKind } from './thread-c
 import { useCardBoxes } from './thread-card-boxes';
 import { storedOfHeld } from './thread-card-boxes-model';
 import { heldDecisionOf } from './thread-decision-words';
-import { useAckStaysFor } from './ack-stay-store';
-import { useLeaveCard } from './useLeaveCard';
+import { useAckStaysFor, useAckStaysList } from './ack-stay-store';
+import { decidedStands } from './thread-decided';
+import { ThreadCardId, useLeaveCard } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
 
 const flat = (s: string | undefined): string => (s ?? '').replace(/\s+/gu, ' ').trim();
@@ -74,7 +75,9 @@ export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, 
   const says = !!asked && !!drawn?.trim() && !repeatsTitle(drawn, { title: t.title, question: t.heldAsk?.ask ?? t.ask })
     && sameAsk({ words: said, at: asked.at }, { words: drawn, at: held ? t.reportAsk?.at : t.needsAt });
   useLayoutEffect(() => { onSays?.({ says, ...(chose ? { chose } : {}) }); return () => onSays?.({ says: false }); }, [says, chose, onSays]);
-  if (!kind) return null;
+  // One he answered in this item stands where he answered it, though the thread asks nothing now (thread-decided.ts).
+  const stands = decidedStands(useAckStaysList(), useContext(ThreadCardId)) && !!stay;
+  if (!kind && !stands) return null;
   return (
     <div className="org-thread thread-decision-only" data-testid="thread-decision-only" {...(greyed ? STAY_GREYED : {})}>
       <CardDecisionBoxes kind={kind} t={t} owner={owner} boxes={boxes} {...(heldItem ? { heldItem } : {})} heldWords={heldWords} leave={leave} onFollowUp={onFollowUp} state={state}

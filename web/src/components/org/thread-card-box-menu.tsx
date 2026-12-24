@@ -36,14 +36,14 @@ export function boxMenuItems(onShow: (() => void) | null, splits: readonly BoxSp
   ];
 }
 
-export function CardBoxMenu({ label, onShow, splits, regroups, snooze = null }: { label: string; onShow: (() => void) | null; splits: readonly BoxSplit[]; regroups?: readonly BoxSplit[]; snooze?: BoxSnooze | null }) {
+export function CardBoxMenu({ label, onShow, splits, regroups, snooze = null, off }: { /** Nothing in it any more: it stands in its place, off. */ off?: boolean; label: string; onShow: (() => void) | null; splits: readonly BoxSplit[]; regroups?: readonly BoxSplit[]; snooze?: BoxSnooze | null }) {
   const anchor = useRef<HTMLSpanElement>(null);
   const button = useLeanCallback(() => anchor.current?.querySelector<HTMLButtonElement>('button') ?? null, []);
   const { menu, buttonProps, close } = useMenuButton(button);
   const items = useMemo(() => (menu ? boxMenuItems(onShow, splits, regroups, snooze) : []), [menu, onShow, splits, regroups, snooze]);
   return (
     <span ref={anchor} className="org-thread-box-menu" onPointerDown={(e) => e.stopPropagation()}>
-      <button type="button" className="btn btn-sm btn-ghost btn-icon org-thread-box-more" aria-label={label} title="More" data-testid="org-thread-box-more" {...buttonProps}>
+      <button type="button" className="btn btn-sm btn-ghost btn-icon org-thread-box-more" aria-label={label} title="More" data-testid="org-thread-box-more" disabled={off} {...buttonProps}>
         {ICON_MORE}
       </button>
       {menu && (

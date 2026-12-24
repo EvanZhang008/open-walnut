@@ -25,7 +25,7 @@ import { useChoiceHeld } from './useAckStay';
 import { cardGreyed } from './ack-stay';
 import { useAckStaysFor } from './ack-stay-store';
 import { DecisionStayLabel, UndoneWord, undoneLive } from './stay-label';
-import { sentOf } from './stay-sent';
+import { ownWords, sentOf, typedOf } from './stay-sent';
 import { SENT_WORD, SENDING_WORD, picturesWord } from './stay-words-sent';
 import '@/styles/thread-stay-field.css';
 
@@ -82,21 +82,26 @@ function heldPlace(box: HTMLElement | null, at: FieldAtPress | null): { said: CS
 }
 
 /** The decision's field, or, while the card is held by his choice, what he sent drawn in its box as he left it.
- * `live`: his choice is said in the decision's own row (threads_keys_below), so after a click the field stays the field.
+ * `live`: what he did is said in the decision's own row (threads_keys_below), so the field is held only for his words: after a click with none it is the field.
  * Inside the decision's box, a box that says it in its last row (StayInRow) leaves this one's place empty: said once. */
 export function HeldField({ threadId, field, live = false }: { threadId: string; field: ReactNode; live?: boolean }) {
   const inRow = useContext(StayInRow);
   const hint = useContext(AnswerPlaceholder);
   const m = useAckStaysFor(threadId);
   const sent = sentOf(m, threadId);
-  // Greyed alone with none of his words in this field, the decision's box says the stay's word: the field takes his next words.
-  const held = useChoiceHeld(threadId) && !(live && (sent ? sent.pick : !cardGreyed(m, threadId)));
+  const choiceHeld = useChoiceHeld(threadId);
+  // His words stand where he sent them from while the card stays greyed whole: the list's own record of them goes once the thread has them.
+  // Greyed alone, the decision's box says the stay's word and the field takes his next words.
+  const [last, setLast] = useState<typeof sent>();
+  const typed = cardGreyed(m, threadId) ? typedOf(m, threadId) ?? (live && !sent && choiceHeld ? last : undefined) : undefined;
+  if (live && last !== typed) setLast(typed);
+  const words = typed ?? null;
+  const held = choiceHeld && !(live && !words);
   const box = useRef<HTMLDivElement>(null);
   const said = useRef<HTMLDivElement>(null);
   // His textarea as it stood at his press: read at the press itself (the send empties it before the stay is drawn).
   const atPress = useRef<FieldAtPress | null>(null);
   const read = useLeanCallback((): void => { if (!held) atPress.current = fieldAtPress(box.current) ?? atPress.current; }, [held]);
-  const words = sent && !sent.pick ? sent : null;
   const [place, setPlace] = useState<ReturnType<typeof heldPlace>>(null);
   useLayoutEffect(() => { setPlace(held ? heldPlace(box.current, words ? atPress.current : null) : null); if (!held) atPress.current = null; }, [held]);
   // The same lines as at his press: the textarea's own scroll.
@@ -112,7 +117,7 @@ export function HeldField({ threadId, field, live = false }: { threadId: string;
         <div ref={said} className="thread-stay-said" data-testid={words ? 'thread-stay-said' : undefined} {...(place ? { style: place.said, 'data-placed': place.scrolled !== undefined ? 'press' : '' } : {})}>
           {/* He picked: the field stays the field, greyed, its own word in it, never an empty frame (2026-12-23, QA). */}
           {!words && inRow && <span className="thread-stay-said-pictures" aria-hidden="true">{hint}</span>}
-          {words?.text && <span data-testid="thread-stay-said-words">{words.text}</span>}
+          {words && ownWords(words) && <span data-testid="thread-stay-said-words">{ownWords(words)}</span>}
           {words && words.pictures > 0 && <span className="thread-stay-said-pictures" data-testid="thread-stay-said-pictures">{picturesWord(words.pictures)}</span>}
         </div>
         {/* One word for the result where the send key was; after a click, the stay's word in the empty box. */}
