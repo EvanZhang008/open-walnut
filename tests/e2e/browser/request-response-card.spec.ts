@@ -5,6 +5,7 @@
  * this one. Real server, his real clicks, invented greenhouse threads:
  *
  *  0. Every word written to him stands under its own Request, whatever it was marked.
+ *  0. One column at every width: the Request and its plain line, his words, each Response, a time under each.
  *  1. A question he asked twice is one card with both times he asked, each with its own Response; one that builds on
  *     it is a card of its own whose link goes to it; one with no answer says so; the card's key counts the cards.
  *  2. One Acknowledge reads a card, its Undo gives it back, and nothing moves.
@@ -224,7 +225,7 @@ const faults = (card: Locator) => card.evaluate((el) => {
   const out: string[] = []
   for (const box of Array.from(el.querySelectorAll('[data-request]'))) {
     const b = box.getBoundingClientRect()
-    const parts = Array.from(box.querySelectorAll('.org-request-name, .org-request-asks, .org-request-meta, .org-request-said > .org-request-when, .org-thread-bubble, .org-request-words'))
+    const parts = Array.from(box.querySelectorAll('.org-request-head, .org-request-meta, .org-request-said > .org-request-when, .org-thread-bubble, .org-request-words'))
     const said = (x: Element) => (x.textContent ?? '').slice(0, 30)
     for (const p of parts) { const r = p.getBoundingClientRect(); if (r.left < b.left || r.right > b.right) out.push(`"${said(p)}" is outside its card`) }
     for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) {
@@ -263,6 +264,9 @@ for (const w of WIDTHS) {
     await expect(card.getByTestId('org-thread-ack-all')).toHaveText('Acknowledge 3 requests')
     await expect(card.locator('.is-card-field textarea')).toHaveAttribute('placeholder', 'New request in this thread')
     expect(await faults(card)).toEqual([])
+    // One column at every width: his words and each Response start on one line down the card and have its whole width.
+    const edges = await card.locator('[data-request] :is(.org-request-head, .org-request-said .session-msg-user, .org-request-words)').evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(), b = el.closest('[data-request]')!.getBoundingClientRect(); return [Math.round(r.left - b.left), Math.round(b.right - r.right)].join() }))
+    expect([...new Set(edges)]).toHaveLength(1)
     await still(page, card, '1-card', w)
     await cardN(card, 2).getByTestId('org-request-follows').click()
     await expect(first.getByTestId('org-request-asks')).toBeInViewport()
