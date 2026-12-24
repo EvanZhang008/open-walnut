@@ -369,21 +369,29 @@ function ComposerControlsBarBody({ controls, className, handleRef, sessionId }: 
     const controlsRow = bar.parentElement;
     const rowGap = controlsRow ? parseFloat(getComputedStyle(controlsRow).columnGap) || 0 : 0;
     let directRoom = 0;
+    // What the buttons take as the row is drawn now, whatever this bar decided about them: each
+    // hides and shows itself by watching this bar (ComposerDirectControl), so for a moment after
+    // a fold it is still on the row, and after an unfold not yet on it.
+    let directDrawn = 0;
     for (const el of rowItems(controlsRow, DIRECT_BUTTON)) {
       const id = el.dataset.addControl ?? '';
-      if (!bar.querySelector(`${ownControl(id)} button`)) continue;
       const w = el.getBoundingClientRect().width;
+      if (w > 0) directDrawn += w + rowGap;
+      if (!bar.querySelector(`${ownControl(id)} button`)) continue;
       if (w > 0) directWidths.current.set(id, w);
       const known = directWidths.current.get(id);
       if (known) directRoom += known + rowGap;
     }
     // The room the row would have with the buttons folded: the same number
-    // whether they are folded now or not, so the decision cannot blink. Capped by
+    // whether they are folded now or not, so the decision cannot blink. Counted by what is drawn,
+    // not by `folded`: read in the commit that folded them, the room lacked theirs, and the model
+    // left the row it fits until a later frame (2026-12-24: 0.2 to 2 s on opening a narrow
+    // session). Capped by
     // what the row itself leaves once its other items are placed: in a row that
     // overflows, the bar's box cannot shrink below its contents and reports room
     // the row does not have, and folding would then take that room back and give
     // it again on every frame.
-    const roomFolded = Math.min(folded ? available : available + directRoom, rowRoom(bar, spacer ?? null, hint ?? null, rowGap));
+    const roomFolded = Math.min(available + directDrawn, rowRoom(bar, spacer ?? null, hint ?? null, rowGap));
     // The room is read first, as the row draws it now. Then every control is read at its natural
     // width: a control squeezed by its row (`.composer-control` may shrink, and on a phone the model
     // pill shrinks first) measured as its squeezed box, and that width then said the row fitted, so

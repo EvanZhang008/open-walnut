@@ -1,6 +1,6 @@
 {
   "suite": "playwright: chromium, chromium-host-fixture",
-  "count": 53,
+  "count": 52,
   "failures": [
     "agent-search-open-session.spec.ts :: done with zero rows keeps ONE header line with the button (no rows, no summary)",
     "ask-drawer-order.spec.ts :: a real board: the drawer equals GET /api/v1/asks, and rows hold still while it is open",
@@ -13,7 +13,6 @@
     "codex-mobile.spec.ts :: Homepage uses mobile session master/detail at 390x844",
     "codex-order-parity.spec.ts :: keeps mixed tool/text order on the Homepage at 1024x768",
     "codex-recovery.spec.ts :: ACP worker death cold-resumes without replay and converges across a mid-stream reload",
-    "composer-controls-overflow.webkit.spec.ts :: WebKit narrow composer shows Bypass and the short model name with the real percentage, then switches Rich to MD in the add menu",
     "context-inspector.spec.ts :: GET /api/context with no params still answers for the configured default",
     "custom-focus-tiers.spec.ts :: settings CRUD: create, rename, and the tier appears across the UI",
     "folder-registry-recovery.spec.ts :: that retry dies as well: the schedule keeps going until the name lands",
@@ -68,7 +67,6 @@
     "codex-mobile.spec.ts :: Homepage uses mobile session master/detail at 390x844": "Error: expect(locator).toBeVisible() failed",
     "codex-order-parity.spec.ts :: keeps mixed tool/text order on the Homepage at 1024x768": "Error: expect(locator).toHaveCount(expected) failed",
     "codex-recovery.spec.ts :: ACP worker death cold-resumes without replay and converges across a mid-stream reload": "Error: expect(received).toBeGreaterThan(expected)",
-    "composer-controls-overflow.webkit.spec.ts :: WebKit narrow composer shows Bypass and the short model name with the real percentage, then switches Rich to MD in the add menu": "Error: the controls wrapped onto 2 lines",
     "context-inspector.spec.ts :: GET /api/context with no params still answers for the configured default": "Error: section \"userProfile\" is missing",
     "custom-focus-tiers.spec.ts :: settings CRUD: create, rename, and the tier appears across the UI": "Error: expect(locator).toBeVisible() failed",
     "folder-registry-recovery.spec.ts :: that retry dies as well: the schedule keeps going until the name lands": "Error: expect(locator).toBeVisible() failed",

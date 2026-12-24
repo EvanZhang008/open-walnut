@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import {
   CTRL_SESSION, CTRL_FILLER, NARROW_WIDTH, COLUMN_NAME_ONLY, COLUMN_MODEL_IN_MENU,
   mockControlsSession, openControlsSession, clampColumn,
-  overflowBtn, controlOf, barOf, rowState, expectSingleRow, shootComposer,
+  overflowBtn, controlOf, barOf, rowState, expectSingleRow, shootComposer, recordRowShapes,
   addButton, addMenu, addRow, directControl, expectNoteAndBtwOnce,
   type SettingsWrites,
 } from './composer-controls-overflow-helpers';
@@ -100,6 +100,21 @@ test('narrow composer condenses the row: Bypass and the short model name with it
   await shootComposer(panel, 'narrow');
   // Note and btw gave their room up (or never needed to), and are still one tap away.
   await expectNoteAndBtwOnce(panel);
+});
+
+test('a narrow session opens with the model on its row in every frame, never moved into the menu and back', async ({ page }) => {
+  await mockControlsSession(page, CTRL_SESSION);
+  await mockControlsSession(page, CTRL_FILLER);
+  const shapes = await recordRowShapes(page);
+  const panel = await openControlsSession(page, { narrow: true });
+  // Settled: Note and btw folded, the short name with its percentage.
+  await expect(controlOf(panel, 'model').locator('button')).toHaveText(/^Fable\s*45%$/);
+  await expect(barOf(panel)).toHaveAttribute('data-direct-folded', 'true');
+  await expect(directControl(panel, 'btw')).toBeHidden();
+  const drawn = await shapes();
+  const first = drawn.findIndex((s) => s.includes('model'));
+  expect(first, `the model was drawn: ${drawn.join(' > ')}`).toBeGreaterThanOrEqual(0);
+  expect(drawn.slice(first).filter((s) => !s.includes('model')), `the row's shapes as drawn: ${drawn.join(' > ')}`).toEqual([]);
 });
 
 test('a tighter column keeps the model name and drops the percentage, which comes back with the room', async ({ page }) => {

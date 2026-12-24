@@ -134,6 +134,26 @@ export async function clampColumn(page: Page, px: number | null, opts: { exact?:
   throw new Error(`clampColumn: the controls row kept ${Math.round(m.row)} px, wanted ${room}`);
 }
 
+/**
+ * Record, from before the page loads, every shape the controls session's row is drawn in, one entry
+ * per change: `mode model` for the pills on the row. Read it with the function this returns.
+ */
+export async function recordRowShapes(page: Page): Promise<() => Promise<string[]>> {
+  await page.addInitScript((id) => {
+    const shapes: string[] = [];
+    (window as unknown as { __rowShapes: string[] }).__rowShapes = shapes;
+    const tick = () => {
+      const bar = [...document.querySelectorAll(`.main-page-session-column .session-panel[data-session-id="${id}"] .composer-controls-bar`)].pop();
+      const drawn = bar && [...bar.querySelectorAll<HTMLElement>(':scope > [data-control-id]')].filter((el) => el.dataset.hidden !== 'true' && el.getBoundingClientRect().width > 0);
+      const shape = drawn?.length ? drawn.map((el) => el.dataset.controlId).join(' ') : '';
+      if (shape && shape !== shapes[shapes.length - 1]) shapes.push(shape);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }, CTRL_SESSION);
+  return () => page.evaluate(() => (window as unknown as { __rowShapes: string[] }).__rowShapes);
+}
+
 export const barOf = (panel: Locator) => panel.locator('.composer-controls-bar').last();
 export const overflowBtn = (panel: Locator) => panel.getByTestId('composer-overflow-btn');
 export const controlOf = (panel: Locator, id: string) => barOf(panel).locator(`[data-control-id="${id}"]`);
