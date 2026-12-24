@@ -3,7 +3,7 @@ import { credentialValuesIn, maskValuesIn, withoutCredentials } from './credenti
 import { count, observe, timed } from './observability/metrics.js';
 import { companionSearchReady } from './search/companion-ready.js';
 import { isFollower } from './server-role.js';
-import { contentQueryTerms, countTermsInText, termHitsInText, termInText, termUnitsInText } from './cjk.js';
+import { contentQueryTerms, countTermsInText, termHitsInText, termInText, termUnitsReader } from './cjk.js';
 import { bus, EventNames } from './event-bus.js';
 import { taskStoreSnapshot } from './task-manager.js';
 import { sessionRowsWhere, isLaneSession } from './session-tracker.js';
@@ -237,29 +237,48 @@ export function completedLivenessPenalty(
 }
 
 export function titleMatchScore(title: string | undefined, query: string): number {
-  if (!title) return 0;
+  return titleScorer(query)(title);
+}
+
+/** titleMatchScore of one query against many titles: the query is read once, not once a title. */
+export function titleScorer(query: string): (title: string | undefined) => number {
   // Stopword-free terms: an agent-phrased query ("WHICH task removed THE star
   // rating system FROM tasks") is half glue, and glue words dilute the query-
   // side fraction below the threshold for exactly the paraphrase shape this
   // lane exists to catch.
   const terms = contentQueryTerms(query);
-  if (terms.length < TITLE_LANE_MIN_MATCHED) return 0;
-  const hay = title.toLowerCase();
-  const { units, matched } = termUnitsInText(hay, terms);
-  if (matched < TITLE_LANE_MIN_MATCHED) return 0;
-  // Bidirectional F1, not one-way query coverage. One-way breaks the
-  // cross-language paraphrase: an English query against the Chinese title
-  // "云端Walnut迁移架构调查+设计(plan)" can only ever match the title's TWO Latin
-  // tokens — 2/5 query coverage fails a flat threshold even though the query
-  // matched 100% of the title vocabulary it could. The title-side fraction
-  // tells those apart from a long title that happens to contain two common
-  // words (2/20 title coverage → F1 0.16, stays out).
-  const fq = matched / units;
-  const titleTermCount = Math.max(1, contentQueryTerms(title).length);
-  const ft = Math.min(1, matched / titleTermCount);
-  const f1 = (2 * fq * ft) / (fq + ft);
-  if (f1 < TITLE_LANE_MIN_F1) return 0;
-  return 0.6 + 0.4 * f1;
+  if (terms.length < TITLE_LANE_MIN_MATCHED) return () => 0;
+  const unitsIn = termUnitsReader(terms);
+  return (title) => {
+    if (!title) return 0;
+    const hay = title.toLowerCase();
+    const { units, matched } = unitsIn(hay);
+    if (matched < TITLE_LANE_MIN_MATCHED) return 0;
+    // Bidirectional F1, not one-way query coverage. One-way breaks the
+    // cross-language paraphrase: an English query against the Chinese title
+    // "云端Walnut迁移架构调查+设计(plan)" can only ever match the title's TWO Latin
+    // tokens — 2/5 query coverage fails a flat threshold even though the query
+    // matched 100% of the title vocabulary it could. The title-side fraction
+    // tells those apart from a long title that happens to contain two common
+    // words (2/20 title coverage → F1 0.16, stays out).
+    const fq = matched / units;
+    const titleTermCount = Math.max(1, contentQueryTerms(title).length);
+    const ft = Math.min(1, matched / titleTermCount);
+    const f1 = (2 * fq * ft) / (fq + ft);
+    if (f1 < TITLE_LANE_MIN_F1) return 0;
+    return 0.6 + 0.4 * f1;
+  };
+}
+
+/** The rows whose title the query rewords, best first. Only they get an object of their own. */
+export function titleHits<T extends { title?: string }>(rows: Iterable<T>, query: string): Array<{ row: T; score: number }> {
+  const scoreOf = titleScorer(query);
+  const hits: Array<{ row: T; score: number }> = [];
+  for (const row of rows) {
+    const score = scoreOf(row.title);
+    if (score > 0) hits.push({ row, score });
+  }
+  return hits.sort((a, b) => b.score - a.score);
 }
 
 /** Cap on rows the title lane may add per type — a broad two-word query
@@ -444,18 +463,16 @@ export function bm25ScoreSessions(
 
 const MIN_PARTIAL_REFERENCE_LENGTH = 8;
 
-function referenceMatchScore(
-  value: string | undefined,
-  query: string,
-  kind: 'id' | 'url' = 'id',
-): number {
-  if (!value) return 0;
-  const normalizedValue = value.toLowerCase();
-  if (normalizedValue === query) return 1;
-  if (query.length < MIN_PARTIAL_REFERENCE_LENGTH) return 0;
-  if (/\s/.test(query)) return 0;
-  if (kind === 'url' && !/^https?:\/\//.test(query)) return 0;
-  return normalizedValue.startsWith(query) ? 0.99 : 0;
+/** How well an id or a url is the one `query` (lowercased) names: whole 1, its start 0.99, else 0. */
+function referenceScorer(query: string, kind: 'id' | 'url' = 'id'): (value: string | undefined) => number {
+  const partial = query.length >= MIN_PARTIAL_REFERENCE_LENGTH && !/\s/.test(query)
+    && (kind !== 'url' || /^https?:\/\//.test(query));
+  return (value) => {
+    if (!value) return 0;
+    const normalized = value.toLowerCase();
+    if (normalized === query) return 1;
+    return partial && normalized.startsWith(query) ? 0.99 : 0;
+  };
 }
 
 /**
@@ -466,6 +483,8 @@ export function searchTaskReferences(tasks: readonly Task[], rawQuery: string): 
   const query = rawQuery.trim().toLowerCase();
   if (!query) return [];
 
+  const idScore = referenceScorer(query);
+  const urlScore = referenceScorer(query, 'url');
   const results: SearchResult[] = [];
   for (const task of tasks) {
     if (isMainAgentTask(task) && (query === 'ceo' || query === 'main')) {
@@ -474,26 +493,18 @@ export function searchTaskReferences(tasks: readonly Task[], rawQuery: string): 
         score: 0.99, matchField: 'org_name',
       });
     }
-    const candidates: Array<{ field: 'id' | 'session_id' | 'external_url'; value?: string }> = [
-      { field: 'id', value: task.id },
-      { field: 'session_id', value: task.session_id },
-      ...(task.session_ids ?? []).map((value) => ({ field: 'session_id' as const, value })),
-      { field: 'session_id', value: task.plan_session_id },
-      { field: 'session_id', value: task.exec_session_id },
-      { field: 'external_url', value: task.external_url },
-    ];
-
+    // No list of the candidates: this runs for every task of the store on every search.
     let best: { field: 'id' | 'session_id' | 'external_url'; value: string; score: number } | undefined;
-    for (const candidate of candidates) {
-      const score = referenceMatchScore(
-        candidate.value,
-        query,
-        candidate.field === 'external_url' ? 'url' : 'id',
-      );
-      if (candidate.value && score > (best?.score ?? 0)) {
-        best = { ...candidate, value: candidate.value, score };
-      }
-    }
+    const consider = (field: 'id' | 'session_id' | 'external_url', value: string | undefined): void => {
+      const score = field === 'external_url' ? urlScore(value) : idScore(value);
+      if (value && score > (best?.score ?? 0)) best = { field, value, score };
+    };
+    consider('id', task.id);
+    consider('session_id', task.session_id);
+    for (const value of task.session_ids ?? []) consider('session_id', value);
+    consider('session_id', task.plan_session_id);
+    consider('session_id', task.exec_session_id);
+    consider('external_url', task.external_url);
     if (!best) continue;
 
     results.push({
@@ -518,45 +529,49 @@ export function searchSessionReferences(
   const query = rawQuery.trim().toLowerCase();
   if (!query) return [];
 
-  return sessions
-    .map((session): SearchResult | null => {
-      const idScore = referenceMatchScore(session.claudeSessionId, query);
-      if (idScore > 0) {
+  const scoreOf = referenceScorer(query);
+  const refOf = (session: Readonly<SessionRecord>): SearchResult | null => {
+    const idScore = scoreOf(session.claudeSessionId);
+    if (idScore > 0) {
+      return {
+        type: 'session',
+        title: session.title || session.claudeSessionId,
+        snippet: session.claudeSessionId,
+        sessionId: session.claudeSessionId,
+        ...(session.taskId ? { taskId: session.taskId } : {}),
+        score: idScore,
+        matchField: 'session_id',
+      };
+    }
+    // Commit SHA lane (2026-08-15 star incident): commitShas is the
+    // structured commit→session→task link the indexer backfills. A pasted
+    // SHA must resolve deterministically — as an embedding input it is
+    // noise, and BM25 ranked the right session #7. Prefix match both ways
+    // (7-char short SHA query vs 40-char stored, and vice versa).
+    for (const sha of session.commitShas ?? []) {
+      const score = scoreOf(sha)
+        || (query.length >= MIN_PARTIAL_REFERENCE_LENGTH && sha.startsWith(query) ? 0.99 : 0)
+        || (sha.length >= 7 && query.startsWith(sha) && /^[0-9a-f]+$/.test(query) ? 0.99 : 0);
+      if (score > 0) {
         return {
           type: 'session',
           title: session.title || session.claudeSessionId,
-          snippet: session.claudeSessionId,
+          snippet: `commit ${sha}`,
           sessionId: session.claudeSessionId,
           ...(session.taskId ? { taskId: session.taskId } : {}),
-          score: idScore,
-          matchField: 'session_id',
+          score,
+          matchField: 'commit_sha',
         };
       }
-      // Commit SHA lane (2026-08-15 star incident): commitShas is the
-      // structured commit→session→task link the indexer backfills. A pasted
-      // SHA must resolve deterministically — as an embedding input it is
-      // noise, and BM25 ranked the right session #7. Prefix match both ways
-      // (7-char short SHA query vs 40-char stored, and vice versa).
-      for (const sha of session.commitShas ?? []) {
-        const score = referenceMatchScore(sha, query)
-          || (query.length >= MIN_PARTIAL_REFERENCE_LENGTH && sha.startsWith(query) ? 0.99 : 0)
-          || (sha.length >= 7 && query.startsWith(sha) && /^[0-9a-f]+$/.test(query) ? 0.99 : 0);
-        if (score > 0) {
-          return {
-            type: 'session',
-            title: session.title || session.claudeSessionId,
-            snippet: `commit ${sha}`,
-            sessionId: session.claudeSessionId,
-            ...(session.taskId ? { taskId: session.taskId } : {}),
-            score,
-            matchField: 'commit_sha',
-          };
-        }
-      }
-      return null;
-    })
-    .filter((result): result is SearchResult => result !== null)
-    .sort((a, b) => b.score - a.score);
+    }
+    return null;
+  };
+  const results: SearchResult[] = [];
+  for (const session of sessions) {
+    const result = refOf(session);
+    if (result) results.push(result);
+  }
+  return results.sort((a, b) => b.score - a.score);
 }
 
 /**
@@ -568,15 +583,17 @@ export function searchSessionTaskReferences(
   tasks: readonly Task[],
   sessions: ReadonlyArray<Readonly<SessionRecord>>,
   rawQuery: string,
+  sessionHits: readonly SearchResult[] = searchSessionReferences(sessions, rawQuery),
 ): SearchResult[] {
   const query = rawQuery.trim().toLowerCase();
   if (!query) return [];
 
+  if (sessionHits.length === 0) return [];
   const tasksById = new Map(tasks.map((task) => [task.id, task]));
   const bestByTask = new Map<string, SearchResult>();
   // Reuse the id + commit-SHA reference lanes: a hit on EITHER resolves to the
   // owning task, so "which task made commit X?" is a one-hop lookup.
-  for (const hit of searchSessionReferences(sessions, rawQuery)) {
+  for (const hit of sessionHits) {
     const session = sessions.find((s) => s.claudeSessionId === hit.sessionId);
     if (!session?.taskId) continue;
     const task = tasksById.get(session.taskId);
@@ -607,9 +624,10 @@ export function searchTaskAndSessionReferences(
   tasks: readonly Task[],
   sessions: ReadonlyArray<Readonly<SessionRecord>>,
   rawQuery: string,
+  sessionHits: readonly SearchResult[] = searchSessionReferences(sessions, rawQuery),
 ): SearchResult[] {
   const taskReferences = searchTaskReferences(tasks, rawQuery);
-  const sessionOwners = searchSessionTaskReferences(tasks, sessions, rawQuery);
+  const sessionOwners = searchSessionTaskReferences(tasks, sessions, rawQuery, sessionHits);
   const authoritativeSessionIds = new Set(
     sessionOwners
       .map((result) => result.sessionId?.toLowerCase())
@@ -1179,20 +1197,21 @@ async function searchInner(
   // the id lane above: this one also resolves exact `external_url` hits and
   // exact ids in a FOREIGN format (sync-plugin GUIDs, imported ids) that the
   // id lane's base36 shape check deliberately refuses to guess at.
+  // Both lists are the reference rows of the lanes below too, when none is exact.
+  const sessionReferences = types.includes('task') || types.includes('session')
+    ? searchSessionReferences(await getSessions(), normalizedQuery)
+    : [];
+  const taskReferences = types.includes('task')
+    ? searchTaskAndSessionReferences(await getTasks(), await getSessions(), normalizedQuery, sessionReferences)
+    : [];
   if (types.includes('task')) {
-    const allTasks = await getTasks();
-    const exactTasks = searchTaskAndSessionReferences(
-      allTasks,
-      await getSessions(),
-      normalizedQuery,
-    ).filter((result) => result.score === 1);
+    const exactTasks = taskReferences.filter((result) => result.score === 1);
     if (exactTasks.length > 0) {
       return exactTasks.slice(0, limit);
     }
   }
   if (types.includes('session')) {
-    const exactSessions = searchSessionReferences(await getSessions(), normalizedQuery)
-      .filter((result) => result.score === 1);
+    const exactSessions = sessionReferences.filter((result) => result.score === 1);
     if (exactSessions.length > 0) return exactSessions.slice(0, limit);
   }
 
@@ -1225,12 +1244,7 @@ async function searchInner(
     };
 
     const allTasks = await getTasks();
-    const referenceResults = searchTaskAndSessionReferences(
-      allTasks,
-      await getSessions(),
-      normalizedQuery,
-    );
-    for (const result of referenceResults) {
+    for (const result of taskReferences) {
       appendTaskResult(result);
     }
 
@@ -1241,22 +1255,19 @@ async function searchInner(
     // index serializer applies. Without this filter an AI-search artifact still
     // surfaces here — titled with the user's exact query — even though it is
     // correctly absent from search.sqlite.
-    const titleHits = allTasks
-      .filter((t) => !isSearchArtifact(t))
-      .map((t) => ({ task: t, score: titleMatchScore(t.title, normalizedQuery) }))
-      .filter((h) => h.score > 0)
-      .sort((a, b) => b.score - a.score)
+    const taskTitleHits = titleHits(allTasks, normalizedQuery)
+      .filter((h) => !isSearchArtifact(h.row))
       .slice(0, TITLE_LANE_MAX_ROWS);
-    for (const h of titleHits) {
+    for (const h of taskTitleHits) {
       appendTaskResult(titleRow({
         type: 'task',
-        title: h.task.title,
-        snippet: extractSnippet(h.task.title, normalizedQuery),
-        taskId: h.task.id,
-        parentTaskId: h.task.parent_task_id,
+        title: h.row.title,
+        snippet: extractSnippet(h.row.title, normalizedQuery),
+        taskId: h.row.id,
+        parentTaskId: h.row.parent_task_id,
         score: h.score,
         matchField: 'title',
-      }, h.task.project));
+      }, h.row.project));
     }
 
     // Exact references returned above. Partial references remain pinned first,
@@ -1299,33 +1310,31 @@ async function searchInner(
 
   // Session search: hybrid index over transcript-backed session docs.
   if (types.includes('session')) {
-    const referenceResults = searchSessionReferences(await getSessions(), normalizedQuery);
-    results.push(...referenceResults);
+    results.push(...sessionReferences);
 
     // Title-paraphrase lane, session leg (same rationale as the task leg).
     const seenForTitle = new Set(results.map((r) => r.sessionId).filter(Boolean));
     // Same bypass as the task title lane, plus lane sessions: sessionToDoc drops
     // those, so a side thread wearing a "Side: <query>" label must not reappear
     // through this lane either.
+    const reworded = titleHits(await getSessions(), normalizedQuery);
     const artifactTaskIds = new Set(
-      (await getTasks()).filter((t) => isSearchArtifact(t)).map((t) => t.id),
+      reworded.length > 0 ? (await getTasks()).filter((t) => isSearchArtifact(t)).map((t) => t.id) : [],
     );
-    const sessionTitleHits = (await getSessions())
-      .filter((s) => !isLaneSession(s) && !(s.taskId && artifactTaskIds.has(s.taskId)))
-      .map((s) => ({ s, score: titleMatchScore(s.title, normalizedQuery) }))
-      .filter((h) => h.score > 0 && !seenForTitle.has(h.s.claudeSessionId))
-      .sort((a, b) => b.score - a.score)
+    const sessionTitleHits = reworded
+      .filter(({ row: s }) => !isLaneSession(s) && !(s.taskId && artifactTaskIds.has(s.taskId))
+        && !seenForTitle.has(s.claudeSessionId))
       .slice(0, TITLE_LANE_MAX_ROWS);
     for (const h of sessionTitleHits) {
       results.push(titleRow({
         type: 'session',
-        title: h.s.title || h.s.claudeSessionId,
-        snippet: extractSnippet(h.s.title ?? '', normalizedQuery),
-        sessionId: h.s.claudeSessionId,
-        ...(h.s.taskId ? { taskId: h.s.taskId } : {}),
+        title: h.row.title || h.row.claudeSessionId,
+        snippet: extractSnippet(h.row.title ?? '', normalizedQuery),
+        sessionId: h.row.claudeSessionId,
+        ...(h.row.taskId ? { taskId: h.row.taskId } : {}),
         score: h.score,
         matchField: 'title',
-      }, h.s.project));
+      }, h.row.project));
     }
     // Dedup set for the lanes below: reference hits AND title-lane hits.
     const seenSessionIds = new Set(

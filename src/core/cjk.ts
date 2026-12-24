@@ -111,6 +111,45 @@ const COMPOUND_SEPARATOR = '[\\s_.\\-]{1,3}';
  * and the FTS index already stems (porter) — coverage counting must not be
  * stricter than the match lanes it re-ranks.
  */
+type TermMatcher = { cjk: true } | {
+  cjk: false;
+  re: RegExp;
+  /** Every match of `re` starts with this, so a text without it needs no `re`. A text with it may still not match. */
+  head: string;
+};
+
+/**
+ * The matchers built since this was last emptied, for the texts of a page of hits (snippets,
+ * coverage). A new one empties it first when the patterns in it are past MATCHERS_MAX_CHARS (a pasted
+ * text has hundreds of terms). A scan of a whole store holds its own (termUnitsReader).
+ */
+const matchers = { compound: new Map<string, TermMatcher>(), word: new Map<string, TermMatcher>(), chars: 0 };
+const MATCHERS_MAX_CHARS = 1_000_000;
+
+function termMatcher(term: string, splitCompound = true): TermMatcher {
+  const kept = splitCompound ? matchers.compound : matchers.word;
+  let m = kept.get(term);
+  if (!m) {
+    m = buildTermMatcher(term, splitCompound);
+    if (matchers.chars > MATCHERS_MAX_CHARS) {
+      matchers.compound.clear();
+      matchers.word.clear();
+      matchers.chars = 0;
+    }
+    kept.set(term, m);
+    matchers.chars += term.length + (m.cjk ? 0 : m.re.source.length);
+  }
+  return m;
+}
+
+/** Does `m`, the matcher of `term`, match in `text`? */
+function matcherHits(m: TermMatcher, text: string, term: string): boolean {
+  if (m.cjk) return text.includes(term);
+  if (!text.includes(m.head)) return false;
+  m.re.lastIndex = 0;
+  return m.re.test(text);
+}
+
 /**
  * The matcher `termInText` and `termMatchesInText` share.
  *
@@ -119,7 +158,7 @@ const COMPOUND_SEPARATOR = '[\\s_.\\-]{1,3}';
  * ranked for a term the snippet then failed to find, and the snippet silently
  * fell back to the head of the document — which is the title.
  */
-function termMatcher(term: string, splitCompound = true): { cjk: true } | { cjk: false; re: RegExp } {
+function buildTermMatcher(term: string, splitCompound: boolean): TermMatcher {
   if (CJK_CHAR_RE.test(term)) return { cjk: true };
   const stem = lightStem(term);
   const escaped = stem.replace(REGEX_ESCAPE_RE, '\\$&');
@@ -146,6 +185,7 @@ function termMatcher(term: string, splitCompound = true): { cjk: true } | { cjk:
   // stays Latin-only for the same reason.
   return {
     cjk: false,
+    head: splits.length > 0 ? stem.slice(0, COMPOUND_MIN_HALF) : stem,
     re: new RegExp(
       `(?<![a-zA-Z0-9])${word}[a-zA-Z]{0,${flex}}(?![a-zA-Z0-9])`,
       'gu',
@@ -192,28 +232,29 @@ export function countTermsInText(text: string, terms: readonly string[]): number
  * "2 of 3" terms of "dock hub sync" with no "sync" in it, and a wall of such
  * titles pushed the task actually titled "... Dock Hub KB sync" out of the lane.
  */
-export function termUnitsInText(text: string, terms: readonly string[]): { units: number; matched: number } {
-  let units = 0;
-  let matched = 0;
-  for (let i = 0; i < terms.length; i++) {
-    units++;
-    const joined = i + 1 < terms.length ? joinedTerm(terms[i], terms[i + 1]) : null;
-    if (joined && wordInText(text, joined)) {
-      matched++;
-      i++;
-      continue;
+export function termUnitsReader(terms: readonly string[]): (text: string) => { units: number; matched: number } {
+  // Held here, each built on its first use: a search reads about 18,000 titles with one reader. Built
+  // anew for each title they were about 110 MB of garbage a search, and 600 searches in 4 minutes
+  // took the server from 1.5 to 5.9 GB (2026-12-24).
+  const own: TermMatcher[] = [];
+  const joined = terms.map((term, i) => (i + 1 < terms.length ? joinedTerm(term, terms[i + 1]) : null));
+  const joinedOwn: TermMatcher[] = [];
+  return (text) => {
+    let units = 0;
+    let matched = 0;
+    for (let i = 0; i < terms.length; i++) {
+      units++;
+      const word = joined[i];
+      // Written as ONE word: without the two-word spelling.
+      if (word && matcherHits(joinedOwn[i] ??= termMatcher(word, false), text, word)) {
+        matched++;
+        i++;
+        continue;
+      }
+      if (matcherHits(own[i] ??= termMatcher(terms[i]), text, terms[i])) matched++;
     }
-    if (termInText(text, terms[i])) matched++;
-  }
-  return { units, matched };
-}
-
-/** `termInText` without the two-word spelling: is `term` written as one word? */
-function wordInText(text: string, term: string): boolean {
-  const m = termMatcher(term, false);
-  if (m.cjk) return text.includes(term);
-  m.re.lastIndex = 0;
-  return m.re.test(text);
+    return { units, matched };
+  };
 }
 
 /**
@@ -262,6 +303,7 @@ function termMatchesInText(text: string, term: string): Array<{ at: number; len:
     }
     return out;
   }
+  if (!text.includes(m.head)) return out;
   m.re.lastIndex = 0;
   for (const match of text.matchAll(m.re)) {
     if (match.index !== undefined) out.push({ at: match.index, len: match[0].length });
@@ -270,8 +312,5 @@ function termMatchesInText(text: string, term: string): Array<{ at: number; len:
 }
 
 export function termInText(text: string, term: string): boolean {
-  const m = termMatcher(term);
-  if (m.cjk) return text.includes(term);
-  m.re.lastIndex = 0;
-  return m.re.test(text);
+  return matcherHits(termMatcher(term), text, term);
 }
