@@ -1326,6 +1326,24 @@ describe('mac-share.sh (what the Mac half asks of the Mac before it takes anythi
 // recording waited 20 hours) goes to a GitHub macOS runner, but only with sources GitHub's main
 // holds: a task's unlanded work is never pushed to be tested.
 describe('a GitHub macOS runner', () => {
+  it('makes a plain iPhone on the newest runtime that has one, never a runtime of another shape of phone', () => {
+    const src = fs.readFileSync(REMOTE, 'utf8')
+    const picker = /simctl list -j runtimes available \| \/usr\/bin\/python3 -c '\n([\s\S]*?)'\)/.exec(src)?.[1] ?? ''
+    const runtime = (version: string, names: string[], id = version) => ({
+      platform: 'iOS', isAvailable: true, version, identifier: `iOS-${id}`,
+      supportedDeviceTypes: names.map((name) => ({ name, identifier: name.replaceAll(' ', '-'), productFamily: name.startsWith('iPad') ? 'iPad' : 'iPhone' })),
+    })
+    const pick = (...runtimes: unknown[]) => {
+      const r = spawnSync('python3', ['-c', picker], { input: JSON.stringify({ runtimes }), encoding: 'utf8' })
+      return r.stdout.trim() || r.stderr
+    }
+    const plain = ['iPhone 11', 'iPhone 17 Pro', 'iPhone 17', 'iPhone SE (3rd generation)', 'iPad Air']
+    // The xcode-27 image: its newest runtime is the iPhone Duo's own (iOS-27-2-iPhone19-4).
+    expect(pick(runtime('27.2', ['iPhone Duo'], '27-2-iPhone19-4'), runtime('27.1', plain), runtime('26.5', plain))).toBe('iOS-27.1 iPhone-17')
+    expect(pick(runtime('26.5', plain), runtime('26.10', plain))).toBe('iOS-26.10 iPhone-17')
+    expect(pick(runtime('27.2', ['iPhone Duo']))).toBe('iOS-27.2 iPhone-Duo')
+  })
+
   const ghBox = (url = 'https://github.com/o/r/actions/runs/7') => ({ host: 'gh-box', tags: ['linux'], result: { exit: 0, state: 'passed', url } })
   const starts = (r: ReturnType<typeof run>) => r.calls.filter((c) => c.op === 'host_exec' && c.args.background)
   const line = (c: { args: Record<string, unknown> }) => (c.args.argv as string[])[2]

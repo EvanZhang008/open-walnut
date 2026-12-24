@@ -286,15 +286,20 @@ sys.exit(0 if any(d["udid"] == sys.argv[1] for ds in json.load(sys.stdin)["devic
     read -r RUNTIME DEVTYPE < <(/usr/bin/xcrun simctl list -j runtimes available | /usr/bin/python3 -c '
 import json, re, sys
 rts = [r for r in json.load(sys.stdin)["runtimes"] if r.get("platform") == "iOS" and r.get("isAvailable")]
-rts.sort(key=lambda r: tuple(int(x) for x in r["version"].split(".")))
 if not rts: sys.exit(1)
-rt = rts[-1]
 # The device TYPE for simctl create: the newest plain iPhone ("iPhone 17" before "iPhone 17 Pro").
 def rank(t):
     m = re.match(r"iPhone (\d+)( Pro)?$", t["name"])
     return (int(m.group(1)), 0 if m.group(2) else 1) if m else (-1, 0)
-types = sorted((t for t in rt.get("supportedDeviceTypes", []) if t.get("productFamily") == "iPhone"), key=rank)
-print(rt["identifier"], (types or rt["supportedDeviceTypes"])[-1]["identifier"])') \
+def types(r):
+    return sorted((t for t in r.get("supportedDeviceTypes", []) if t.get("productFamily") == "iPhone"), key=rank)
+# The newest runtime that has a plain iPhone: the xcode-27 image of GitHub has a newer one for the iPhone Duo alone, whose
+# bars sit on its right side, and 13 of 24 UI tests failed there (2026-12-24).
+def order(r):
+    plain = any(rank(t)[0] >= 0 for t in types(r))
+    return (plain, tuple(int(x) for x in r["version"].split(".")))
+rt = max(rts, key=order)
+print(rt["identifier"], (types(rt) or rt["supportedDeviceTypes"])[-1]["identifier"])') \
       || refuse 69 "no iOS simulator runtime on this Mac (Xcode > Settings > Components)" missing
     UDID=$(/usr/bin/xcrun simctl create "$SIM_NAME" "$DEVTYPE" "$RUNTIME") || refuse 69 "could not create the test simulator" missing
     printf '%s\n' "$UDID" > "$SIM_FILE"
