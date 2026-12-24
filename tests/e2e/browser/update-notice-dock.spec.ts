@@ -197,11 +197,25 @@ test('the phone layout floats the notice above the bottom bar, centred', async (
   await page.setViewportSize({ width: 390, height: 844 })
   await loadApp(page)
   await expect(page.locator('body > .stale-build-pill')).toHaveCount(1)
+  // The notice stands above a composer on screen (the phone's Home draws the draft's): at rest before it is hit-tested.
+  await atRest(page)
   const box = (await page.locator('.stale-build-pill').boundingBox())!
   expect(Math.abs(box.x + box.width / 2 - 195)).toBeLessThanOrEqual(1)
   await expectHitWhereDrawn(page, action(page))
   await page.screenshot({ path: `${SHOTS}/phone-${test.info().project.name}.png` })
 })
+
+/** The floating notice where it stays: the same box on four reads in a row (it follows the composer as the page lays out). */
+async function atRest(page: Page): Promise<void> {
+  let last = ''
+  let same = 0
+  await expect.poll(async () => {
+    const now = JSON.stringify(await pill(page).boundingBox())
+    same = now === last ? same + 1 : 0
+    last = now
+    return same >= 3
+  }, { message: 'the notice came to rest', timeout: 15_000, intervals: [150] }).toBe(true)
+}
 
 /** The fixture's session with a transcript (stale-build-no-flash.spec.ts). */
 const PHONE_SESSION = 'pw-vscode-session'
@@ -232,6 +246,7 @@ test('the phone layout: on a task\'s page the notice floats above the composer, 
     return
   }
   await expect.poll(async () => { const b = await boxes(); return b.composer.y - (b.pill.y + b.pill.height) }, { message: 'the notice ends above the composer' }).toBeGreaterThanOrEqual(4)
+  await atRest(page)
   const at = await boxes()
   expect(at.composer.y - (at.pill.y + at.pill.height), 'right above it, not up the page').toBeLessThanOrEqual(10)
   expect(Math.abs(at.pill.x + at.pill.width / 2 - 195), 'centred as before').toBeLessThanOrEqual(1)
