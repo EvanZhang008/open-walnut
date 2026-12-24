@@ -74,6 +74,7 @@ import { ACK_PLACES, cardView, exchangesOf, hasThreadNews, hasUnseenAnswer, read
 import { readsNothingOnItsThread } from './reads-nothing.js';
 import { decisionBoxSeen } from './choice-reads.js';
 import { choiceSeenReadOn, repeatsSeen } from './choice-reads-seen.js';
+import { heldAskSeen } from './held-marks.js';
 import { choiceReadsNow } from './choice-reads-switch.js';
 import { boxFollowUpOn, namesBoxOf, takesBoxInput, withLiveRe } from './thread-box-follow-up.js';
 import { marksAskId } from './ask-id-words.js';
@@ -988,6 +989,13 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     const seen = t.messages.find((m) => (input.key && m.key === input.key) || (input.messageId && m.id === input.messageId));
     if (seen) return { file, thread: t, message: seen, created: false, duplicate: true };
   }
+  // His letter answer, filed as the letter ended with it (held-his-words.ts), read again from the row that brings it to
+  // the session: the one filing, whose session is stamped then. Once stamped, the same words again are another answer.
+  if (input.via === 'letter' && input.letter && input.threadId) {
+    const t = file.threads.find((x) => x.id === input.threadId);
+    const same = t?.messages.find((m) => m.via === 'letter' && m.letter === input.letter && !m.key && !m.sid && m.text.trim() === text.trim());
+    if (t && same) return { file, thread: t, message: same, created: false, duplicate: true };
+  }
   const message: ThreadMessage = {
     id: input.messageId && THREAD_MESSAGE_ID_RE.test(input.messageId) ? input.messageId : newThreadMessageId(),
     at: input.at, text, via: input.via,
@@ -1061,9 +1069,11 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   const boxSeen = !box || !live ? null
     : input.reReplies?.length ? replyBoxSeen(named!, box, input.reReplies, sharedAnswers(file.threads))
     : input.reAt !== undefined ? { id: box, at: input.reAt } : null;
+  // His words to the letter this thread holds answer the decision there, wherever he typed them (its card, the inbox).
+  const answersItsLetter = answerBeforeAskNow() && input.via === 'letter' && !!named?.letter && named.letter.id === input.letter;
   // His answer to the decision waiting on him, from its card (threads_choice_reads_box): it reads the
   // decision's own box alone (not sent live, only one written before he sent); never a box message, a chat message, a reopen.
-  const chose = !notHis && choiceReadsNow() && input.via === 'follow-up' && !inBox && !!named && named === target && isOpen(named) && !reopened && named.state === 'needs';
+  const chose = !notHis && choiceReadsNow() && (input.via === 'follow-up' || answersItsLetter) && !inBox && !!named && named === target && isOpen(named) && !reopened && named.state === 'needs';
   if (chose) { message.chose = true; message.notLive = true; message.readsNothing = true; }
   if (answerBeforeAskNow() && named && isOpen(named) && asksThere(named) && picksChoice(named, text)) message.picked = true;
   // A Follow up filed after the fact, or stated not live, may answer an older card than this thread now (ThreadMessage.notLive).
@@ -1123,7 +1133,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     const sentAt = input.notLive || input.filedLate ? input.at : undefined;
     const choiceSeen = chose ? decisionBoxSeen(target, sharedAnswers(file.threads), sentAt) : null;
     // Live from his card, it reads every entry the card showed at his press too (choice-reads-seen.ts).
-    const read = chose ? choiceSeenReadOn(rest, choiceSeen, [...repeatsSeen(target, sharedAnswers(file.threads), sentAt), ...(live ? input.cardSeen ?? [] : [])], input.at, sharedAnswers(file.threads)) : readsNothingOnItsThread(message) ? rest : reacted(rest);
+    const read = chose ? choiceSeenReadOn(rest, choiceSeen, [...repeatsSeen(target, sharedAnswers(file.threads), sentAt), ...heldAskSeen(target), ...(live ? input.cardSeen ?? [] : [])], input.at, sharedAnswers(file.threads)) : readsNothingOnItsThread(message) ? rest : reacted(rest);
     // Words of his on the task's own question, shown on this card, end it as they end the card's own (thread-return.ts).
     const added: OrgThread = { ...read, ...(named && !notHis && !keepsDecision && !(inBox && !answers) ? endedReportAsk(target) : {}), messages: [...read.messages, message], updatedAt: input.at, by: writer };
     // From one box (its box kept, or refused on a card that takes box fields no more or never named

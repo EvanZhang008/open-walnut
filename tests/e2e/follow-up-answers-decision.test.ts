@@ -300,6 +300,11 @@ describe('threads_answer_before_ask: what his question on a held decision leaves
       await vi.waitFor(async () => expect((await threadOf(id))?.state).toBe('needs'), { timeout: 20_000, interval: 200 })
       expect((await answerFollowUp({ taskId: lead.taskId, threadId: id, text: 'Which costs less to keep?', person: true }))?.kind).toBe('choice')
       await until(async () => expect((await threadOf(id))?.choice?.done).toBe(true))
+      const asked = (await threadOf(id))!
+      expect(asked.messages.map((m) => m.text), 'his question is his message, once').toEqual(['Which costs less to keep?'])
+      expect([asked.state, asked.closed]).toEqual(['working', undefined])
+      // The Board's prompt names the thread his words are on.
+      expect(queued.some((r) => r.sid === lead.sid && r.row.includes('Which costs less to keep?') && r.row.includes(`your thread ${id}`))).toBe(true)
       const answered = await node({ id, state: 'answered', reply: 'Gravel, about 20 a year. You asked for the cheaper one, so gravel goes down on Monday.' })
       expect(answered.ok, JSON.stringify(answered)).toBe(true)
       const t = (await threadOf(id))!

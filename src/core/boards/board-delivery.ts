@@ -78,7 +78,7 @@ function answeredBy(by: BoardWriter | undefined, name: string | undefined): stri
  * "answered in their own words, picking no option"), and the next step. Each part
  * names who wrote it: "the user", or the agent ("the CEO chose ...").
  */
-export async function buildChoicePrompt(html: string, choiceId: string, choice: BoardChoice): Promise<string> {
+export async function buildChoicePrompt(html: string, choiceId: string, choice: BoardChoice, threadId?: string): Promise<string> {
   const spec = own(choiceSpecs(html), choiceId);
   const options = spec?.options ?? [];
   const what = spec?.title ? ` for "${spec.title}"` : '';
@@ -104,12 +104,17 @@ export async function buildChoicePrompt(html: string, choiceId: string, choice: 
   } else {
     head = `On your Board ${writer} answered${what} ${where} in their own words, picking no option:\n\n${quote(words)}\n\n`;
     // The choice has gone from him with his words: the same one back, or acting on a question as on a yes, reads as his words ignored.
-    if (answerBeforeAskNow() && !choice.text_by) then = 'Those words end that choice, and only what they say yes to is a yes. Answer each thing they say first, in that section\'s thread; when the matter still waits on them after that, put a new choice there fitted to their words, else nobody raises it again. Then update that section';
+    if (answerBeforeAskNow() && !choice.text_by) {
+      // On their Threads page the words are their message on the choice's own thread (choice-threads.ts): answered there, never by a second card of one matter.
+      then = `Those words end that choice, and only what they say yes to is a yes. ${threadId
+        ? `Answer each thing they say first, on your thread ${threadId}, where their words are; when the matter still waits on them after that, the same reply there asks it again with choices fitted to their words (not a new choice on the Board, which would ask it twice)`
+        : 'Answer each thing they say first, in that section\'s thread; when the matter still waits on them after that, put a new choice there fitted to their words'}, else nobody raises it again. Then update that section`;
+    }
   }
   return head
     + `${then} with board_edit (and its project with board_project_set if the status changed); `
     + 'give the choice a summary="..." attribute, one line on what came of it: the user sees the answered choice folded to that line. '
-    + `If you need to tell the user something about it, post in that section's thread with ${op('board_post', { thread: '...', text: '...' })}; `
+    + (threadId && !choice.option ? '' : `If you need to tell the user something about it, post in that section's thread with ${op('board_post', { thread: '...', text: '...' })}; `)
     + `board_get shows every answer. ${NOT_AN_ORDER}`;
 }
 

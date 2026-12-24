@@ -129,6 +129,11 @@ const DOORS: Record<string, { walks: Walk[] } | { reason: string }> = {
   'src/core/org/thread-follow.ts': {
     walks: [{ state: 'needs-update', box: 'description', act: () => follow('String', { key: 'fu-b5moved', notLive: true }) }],
   },
+  // His own words to a decision letter or a Board choice, filed in the write that ends it (settleHeldInWords): live, on the item's thread
+  // (the item's own words read with it, and its letter's `via`: choice-thread-model.test.ts).
+  'src/core/org/held-his-words.ts': {
+    walks: [{ state: 'needs-update', box: 'description', act: () => follow('String, tied to the fence', { key: `${ID}:${at(20)}` }) }],
+  },
   'src/core/org/threads-store.ts': { reason: 'the store itself: fileThreadMessage, and its hop to the node a thread moved to, passing its caller\'s input on' },
   'src/web/routes/org-threads-v1.ts': { reason: 'a post on the node\'s own thread is filed `via: import` (an agent\'s or an import, never his answer from the card); his reply on a thread below goes through replyOnThread (thread-reply.ts)' },
 }
@@ -154,7 +159,7 @@ const ANSWER_INPUTS: Record<string, { helper: string; walks: Walk[]; reason: str
 const VIAS: Record<string, string> = {
   'follow-up': 'chose: a Follow up named on a thread in needs, from its card (DOORS)',
   chat: 'his words in the chat composer, or his answer from a chat\'s ask card (card-answer-thread.ts): not the thread\'s card, no box of it named; read as before (readsNothingNow)',
-  letter: 'the letter door: his note on a letter row in the chat; the card of a thread holding a live letter draws its decision apart (choice-reads.ts decisionApart), answered by the letter\'s own route, which files nothing here',
+  letter: 'the letter door: his note on a letter row in the chat; the card of a thread holding a live letter draws its decision apart (choice-reads.ts decisionApart), answered by the letter\'s own route. With threads_answer_before_ask on, his words to the letter the thread holds: chose (held-his-words.ts), reading the letter\'s own words',
   import: 'a post filed by the threads route for an agent or an import: never his answer',
   split: 'a message moved out of another thread (thread-layers.ts), never filed through fileMessage',
 }

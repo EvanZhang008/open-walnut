@@ -22,3 +22,14 @@ export function liveHeld(t: Marks, kind: HeldKind): boolean {
 export function holdsHeld(t: Holding, kind: HeldKind): boolean {
   return liveHeld(t, kind) && !t.closed && t.state === 'needs';
 }
+
+/**
+ * The words of what he answers on a thread that holds it (a decision letter, a Board choice): its first post, and a
+ * letter's summary written with it (letter-thread-model.ts openLetterThread). They ARE the item, so answering it reads
+ * them (2026-12-24: he wrote back on a letter and its own text stayed "Need you to read"). Pure.
+ */
+export function heldAskSeen(t: Holding & { opener?: { at?: string }; replyAt?: string }): Array<{ id: 'opener' | 'description'; at: string }> {
+  const at = t.opener?.at;
+  if (!at || !(holdsHeld(t, 'letter') || holdsHeld(t, 'choice'))) return [];
+  return [{ id: 'opener', at }, ...(t.replyAt === at ? [{ id: 'description' as const, at }] : [])];
+}

@@ -4,9 +4,14 @@
  * its choice ended, a field a hand edit cannot break, and the group rule his Threads and a Board
  * card read (thread-view.ts threadGroupOf / groupThreads / threadStateOf).
  */
-import { describe, expect, it } from 'vitest'
-import { choiceOutcome, choiceThreadId, holdsChoice, normalizeThreadChoice, openChoiceThread, settleChoiceThread } from '../../../src/core/org/choice-thread-model.js'
-import { emptyThreads, normalizeThreads, THREAD_ID_RE, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { choiceHisWords, choiceOutcome, choiceThreadId, holdsChoice, normalizeThreadChoice, openChoiceThread, settleChoiceThread } from '../../../src/core/org/choice-thread-model.js'
+import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
+import { setChoiceReads } from '../../../src/core/org/choice-reads-switch.js'
+import { settleHeldInWords } from '../../../src/core/org/held-his-words.js'
+import { openLetterThread } from '../../../src/core/org/letter-thread-model.js'
+import { stillWaits } from '../../../src/core/org/still-waits.js'
+import { emptyThreads, fileMessage, normalizeThreads, THREAD_ID_RE, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { groupThreads, threadGroupOf, threadStateOf } from '../../../src/core/org/thread-groups.js'
 
 const at = (m: number) => new Date(Date.UTC(2026, 10, 20, 9, m)).toISOString()
@@ -137,5 +142,57 @@ describe('the state groups of his Threads (brief_off)', () => {
     expect(threadStateOf([], NOW)).toBeNull()
     // A pointer a moved thread left behind is the other node's.
     expect(threadStateOf([thread({ id: 'gone', state: 'needs', movedTo: { task: 'x', title: 'X', at: at(1) } as never })], NOW)).toBeNull()
+  })
+})
+
+/**
+ * He answered in his own words (2026-12-24): his question on a Board choice stood on its card as "You answered: ..." and
+ * was on no card once the page was read again; a letter's card closed and opened again between two writes, and what
+ * stayed unread on it depended on which came first. One write now files his words and ends the item, both kinds.
+ */
+describe('his own words end a held item in the one write that files them (threads_answer_before_ask)', () => {
+  beforeEach(() => { setAnswerBeforeAsk(true); setChoiceReads(true) })
+  afterEach(() => { setAnswerBeforeAsk(false); setChoiceReads(false) })
+  const ASKS = 'Which of the two costs less to keep?'
+  const board = { option: '', at: at(5), text: ASKS }
+  const letterInput = { letter: { id: 'lt-path-1', subject: 'Gravel or bark on the path?', preview: 'Both are in stock.', detail: 'Both are in stock.', createdAt: Date.parse(at(1)), task: 'task-lead', options: [{ id: 'gravel', label: 'Gravel' }] }, by: 'task:task-lead' as const, at: at(1) }
+  const his = { text: ASKS, at: at(5), letter: 'lt-path-1', about: letterInput.letter.subject }
+  const kinds = [
+    ['a Board choice', () => { const r = open(); return settleHeldInWords(r.file, r.thread.id, 'choice', choiceOutcome(board), choiceHisWords('task-lead', 'plant-when', board, (n) => n), at(5))! }],
+    ['a letter', () => { const r = openLetterThread(emptyThreads('task-lead'), letterInput as never); return settleHeldInWords(r.file, r.thread.id, 'letter', { kind: 'his', words: `You wrote back: \u201c${ASKS}\u201d` }, his, at(5))! }],
+  ] as const
+  it.each(kinds)('%s: his message waits for its answer, the thread is at work, nothing quotes him and nothing of the item is left to read', (_name, end) => {
+    const { thread: t } = end()
+    expect([t.state, t.closed, (t.choice ?? t.letter)?.done]).toEqual(['working', undefined, true])
+    expect(t.messages.map((m) => m.text)).toEqual([ASKS])
+    expect(t.reply ?? '').not.toContain(ASKS)
+    expect(t.entriesRead?.opener, 'the item itself, read by answering it').toBeDefined()
+    expect(stillWaits(t, t.messages[0]!), 'he waits for an answer').toBe(true)
+    // Answered and asked again in one reply: his question no longer reads as waiting.
+    const again = { ...t, state: 'needs' as const, reply: 'Gravel, about 20 a year. Gravel or bark?', replyAt: at(8), needsAt: at(8) }
+    expect(stillWaits(again, again.messages[0]!), 'answered by the words that ask again').toBe(false)
+  })
+
+  it('a Board choice synced again files his words once', () => {
+    const [, end] = kinds[0]
+    const first = end()
+    expect(settleHeldInWords(first.file, first.thread.id, 'choice', choiceOutcome(board), choiceHisWords('task-lead', 'plant-when', board, (n) => n), at(6))).toBeNull()
+  })
+
+  it.each([['the letter ended first', true], ['its delivery came first', false]] as const)('a letter\'s words read from its delivery too are one message, the same card either way (%s)', (_name, endFirst) => {
+    const r = openLetterThread(emptyThreads('task-lead'), letterInput as never)
+    const id = r.thread.id
+    const deliver = (file: ThreadsFile) => fileMessage(file, { text: ASKS, via: 'letter', letter: 'lt-path-1', about: his.about, threadId: id, key: 'qm-row-1', sid: 's-1', at: at(5), newThreadId: 'th-00000000000a' }).file
+    const settle = (file: ThreadsFile) => settleHeldInWords(file, id, 'letter', { kind: 'his', words: `You wrote back: \u201c${ASKS}\u201d` }, his, at(5))!.file
+    const t = (endFirst ? deliver(settle(r.file)) : settle(deliver(r.file))).threads.find((x) => x.id === id)!
+    expect([t.state, t.letter?.done, t.messages.length, !!t.entriesRead?.opener, t.closed]).toEqual(['working', true, 1, true, undefined])
+  })
+
+  it('off, or an option picked, or answered for him: as before', () => {
+    const r = open()
+    expect(choiceHisWords('task-lead', 'plant-when', { ...board, option: 'later' }, (n) => n)).toBeUndefined()
+    expect(choiceHisWords('task-lead', 'plant-when', { ...board, text_by: 'task:task-cfo' }, (n) => n)).toBeUndefined()
+    setAnswerBeforeAsk(false)
+    expect(settleHeldInWords(r.file, r.thread.id, 'choice', choiceOutcome(board), choiceHisWords('task-lead', 'plant-when', board, (n) => n), at(5))!.thread).toMatchObject({ state: 'answered', messages: [], closed: { how: 'acked' } })
   })
 })

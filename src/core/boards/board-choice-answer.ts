@@ -9,6 +9,7 @@ import { getBoard } from './board-store.js'
 import { markChoiceDelivery, setBoardChoice } from './board-items.js'
 import { buildChoicePrompt, deliverBoardText, type BoardDelivery } from './board-delivery.js'
 import { boardWriterStamp, type BoardCaller } from './board-team.js'
+import { answerBeforeAskNow } from '../org/answer-before-ask-switch.js'
 import { briefOffNow } from '../org/brief-off.js'
 
 /** How long an answer waits for its choice's thread to settle (brief_off). */
@@ -42,7 +43,7 @@ export async function answerBoardChoice(
   else if (opts.inSession) delivery = { state: 'skipped', reason: 'in_session' }
   else {
     const board = await getBoard(boardTaskId)
-    const text = await picturesHeader(result.choice.images) + await buildChoicePrompt(board?.html ?? '', choiceId, result.choice)
+    const text = await picturesHeader(result.choice.images) + await buildChoicePrompt(board?.html ?? '', choiceId, result.choice, await wordsThread(boardTaskId, choiceId, result.choice))
     delivery = await deliverBoardText(boardTaskId, text, { choice: choiceId, option: result.choice.option },
       caller.kind === 'human' ? (opts.relayed ? { relayed: opts.relayed } : undefined) : { callerSid: caller.sessionId })
     result.choice = await markChoiceDelivery(boardTaskId, choiceId, result.choice, delivery.state !== 'stored')
@@ -54,6 +55,15 @@ export async function answerBoardChoice(
     let timer: ReturnType<typeof setTimeout> | undefined
     await Promise.race([sync, new Promise<void>((resolve) => { timer = setTimeout(resolve, CHOICE_THREAD_WAIT_MS); timer.unref?.() })])
     clearTimeout(timer)
+    // His own words are his message on that thread: it names the session they went to.
+    const sid = 'sessionId' in delivery ? delivery.sessionId : undefined
+    if (sid && result.choice && !result.choice.option) await (await import('./choice-threads.js')).noteChoiceWordsSent(boardTaskId, choiceId, result.choice, sid)
   }
   return { choice: result.choice, delivery }
+}
+
+/** The thread his words alone are filed on (choice-threads.ts), named to the session that answers them; undefined for a pick, an agent's words, or no such thread. */
+async function wordsThread(board: string, choiceId: string, choice: { option: string; text_by?: string }): Promise<string | undefined> {
+  if (choice.option || choice.text_by || !briefOffNow() || !answerBeforeAskNow()) return undefined
+  return (await import('./choice-threads.js')).choiceThreadOf(board, choiceId)
 }

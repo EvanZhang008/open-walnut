@@ -22,8 +22,11 @@
 import { log } from '../../logging/index.js';
 import { withReadScope } from '../read-scope.js';
 import type { Task } from '../types.js';
-import type { BoardFile } from './board-store.js';
-import { choiceOutcome, choiceThreadId, holdsChoice, openChoiceThread, settleChoiceThread, type ChoiceOutcome } from '../org/choice-thread-model.js';
+import path from 'node:path';
+import { IMAGES_DIR } from '../../constants.js';
+import { settleHeldInWords, type HisHeldWords } from '../org/held-his-words.js';
+import type { BoardChoice, BoardFile } from './board-store.js';
+import { choiceHisWords, choiceOutcome, choiceThreadId, choiceWordsKey, holdsChoice, openChoiceThread, type ChoiceOutcome } from '../org/choice-thread-model.js';
 import { heldAside, liveHeld } from '../org/held-thread-model.js';
 import { briefOffOn, briefOffFlag } from '../org/brief-off.js';
 import { forgetHeld, heldHolders, heldSeen, noteHeld, noteHolder, oneAtATime, startHeldThreads, writeHeldThread } from '../org/held-threads.js';
@@ -82,9 +85,10 @@ async function syncNow(owner: string, given?: readonly Task[]): Promise<ChoiceSy
   const { keepsThreads } = await import('../org/keeps-threads.js');
   const keeps = on && openTask(task) && keepsThreads(task);
   const at = new Date().toISOString();
-  const settle = async (node: string, threadId: string, outcome: ChoiceOutcome): Promise<void> => {
+  const { PICTURE_ALONE } = await import('./choice-follow-up.js');
+  const settle = async (node: string, threadId: string, outcome: ChoiceOutcome, words?: HisHeldWords): Promise<void> => {
     const done = await writeHeldThread(node, threadId, (cur) => {
-      const r = settleChoiceThread(cur, threadId, outcome, at);
+      const r = settleHeldInWords(cur, threadId, 'choice', outcome, words, at);
       return r && { file: r.file, changed: 'settled' as const };
     });
     if (!done) return;
@@ -115,7 +119,7 @@ async function syncNow(owner: string, given?: readonly Task[]): Promise<ChoiceSy
       if (!holder || !liveHeld(holder.thread, 'choice')) continue;
       // Answered on the Board or on the card (either one is the Board's record), or the experiment went off.
       const outcome: ChoiceOutcome = answer ? choiceOutcome(answer) : { kind: 'off' };
-      await settle(holder.node, threadId, outcome);
+      await settle(holder.node, threadId, outcome, answer && choiceHisWords(owner, id, answer.images?.length && answer.text === PICTURE_ALONE ? { ...answer, text: '' } : answer, (n) => path.join(IMAGES_DIR, n)));
       if (outcome.kind === 'off') await noteHeld(threadId, 'choice', `${owner}/${id}`, 'off');
       continue;
     }
@@ -145,6 +149,29 @@ async function syncNow(owner: string, given?: readonly Task[]): Promise<ChoiceSy
   const endedSet = new Set(ended);
   await forgetHeld((e) => e.kind === 'choice' && e.key.startsWith(`${owner}/`) && (endedSet.has(e.id) || !live.has(e.id)));
   return out;
+}
+
+/**
+ * The Board's prompt took his words to `sid`: his message on the choice's thread says so, as any message
+ * of his names the session it went to (its answer is read there). Nothing when he picked an option. Never throws.
+ */
+export async function noteChoiceWordsSent(board: string, id: string, answer: BoardChoice, sid: string): Promise<void> {
+  try {
+    const { noteSentToSession, threadHolder } = await import('../org/threads-store.js');
+    const holder = await threadHolder(board, choiceThreadId(board, id));
+    const key = choiceWordsKey(board, id, answer.text_at ?? answer.at);
+    const his = holder?.thread.messages.find((m) => m.key === key.slice(0, 80) && !m.sid);
+    if (holder && his) await noteSentToSession(holder.node, [his.id], sid);
+  } catch (err) {
+    log.task.warn('choice threads: the session his words went to is not noted', { taskId: board, choice: id, error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
+/** The thread of this node's that holds the live choice, where his words on it are filed; undefined for none. */
+export async function choiceThreadOf(board: string, id: string): Promise<string | undefined> {
+  const { threadHolder } = await import('../org/threads-store.js');
+  const holder = await threadHolder(board, choiceThreadId(board, id)).catch(() => null);
+  return holder?.node === board && holder.thread.choice && !holder.thread.choice.off ? holder.thread.id : undefined;
 }
 
 /**

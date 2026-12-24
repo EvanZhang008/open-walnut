@@ -19,6 +19,9 @@
  * him: answered, news; settled or archived: dropped). The experiment going off closes the open ones
  * (marked `off`); coming back on opens them again. Leader only: a replica keeps no Threads.
  */
+import path from 'node:path';
+import { IMAGES_DIR } from '../../constants.js';
+import { settleHeldInWords, type HisHeldWords } from '../org/held-his-words.js';
 import { credentialFreeText } from '../credential-text.js';
 import { log } from '../../logging/index.js';
 import { withReadScope } from '../read-scope.js';
@@ -58,6 +61,13 @@ export function letterThreadSkip(l: Pick<LetterRecord, 'type' | 'sender' | 'item
 
 // A code or a password never reaches the thread's outcome line (credential-text.ts).
 const clip = (s: string, max: number) => { const t = credentialFreeText(s).replace(/\s+/g, ' ').trim(); return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`; };
+
+/** The words he wrote back with, pressing no button: his message on the letter's thread (org/held-his-words.ts). Pure. */
+export function letterHisWords(l: Pick<LetterRecord, 'id' | 'subject' | 'answered' | 'thread'>): HisHeldWords | undefined {
+  const last = l.answered ? undefined : [...l.thread].reverse().find((t) => t.from === 'human');
+  if (!last || last.by?.sessionId || (!last.text.trim() && !last.images?.length)) return undefined;
+  return { text: last.text, at: new Date(last.at).toISOString(), letter: l.id, about: l.subject, ...(last.images?.length ? { images: last.images.map((n) => path.join(IMAGES_DIR, n)) } : {}) };
+}
 
 /** How the letter ended, as its thread says it; null while it still waits on him. Pure. */
 export function letterOutcome(l: LetterRecord, withdrawnId: string): LetterOutcome | null {
@@ -162,7 +172,7 @@ async function syncNow(seen: LetterRecord, taskId: string, tasks?: readonly Task
   const outcome: LetterOutcome | null = waits ? (on ? null : { kind: 'off' }) : letterOutcome(l, WITHDRAWN_ACTION_ID);
   if (!outcome) return null;
   const done = await writeHeldThread(holder.node, id, (cur) => {
-    const r = settleLetterThread(cur, id, outcome, at);
+    const r = settleHeldInWords(cur, id, 'letter', outcome, letterHisWords(l), at);
     return r && { file: r.file, changed: 'settled' as const };
   });
   if (!done) return null;

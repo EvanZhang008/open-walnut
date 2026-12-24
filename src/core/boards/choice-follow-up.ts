@@ -36,7 +36,7 @@ import type { InSession } from '../org/letter-follow-up.js';
 export interface ChoiceFollowUp { board: string; choiceId: string; threadId: string; option?: string }
 
 /** His answer when he sent a picture and no word: an answer with no text is none (board-items.ts setBoardChoice). */
-const PICTURE_ALONE = '(picture)';
+export const PICTURE_ALONE = '(picture)';
 
 /** What his words answer on this choice: an option, his note, or null (they stay a follow-up; never with `replyEnds`). Pure. */
 export function choiceWordsPick(text: string, choice: Pick<ThreadChoice, 'options' | 'recommended'>, replyEnds = false): { option: string } | { text: string } | null {
@@ -95,7 +95,9 @@ export async function answerChoiceOnThread(input: {
       if (!same) return null;
     } else {
       const { answerBoardChoice } = await import('./board-choice-answer.js');
-      await answerBoardChoice(t.choice.board, t.choice.id, { ...pick, ...(images ? { images } : {}) }, { kind: 'human' }, s ? { inSession: true } : input.relayed ? { relayed: input.relayed } : {});
+      const { choice } = await answerBoardChoice(t.choice.board, t.choice.id, { ...pick, ...(images ? { images } : {}) }, { kind: 'human' }, s ? { inSession: true } : input.relayed ? { relayed: input.relayed } : {});
+      // The session has these words already (nothing was delivered above): his message on the thread names it.
+      if (s && choice && !choice.option) await (await import('./choice-threads.js')).noteChoiceWordsSent(t.choice.board, t.choice.id, choice, s.sessionId);
     }
     const option = 'option' in pick ? pick.option : undefined;
     log.task.info('choice threads: his words answered the choice their thread holds', {
