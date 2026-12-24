@@ -312,8 +312,10 @@ await tm.setTaskSyncHold(keptTask.id, { state: 'chosen', by: 'user', target: 'tr
       return events.find((e) => e.name === 'session:result' && String(e.data?.result ?? '').includes('echo: ROUND three')) ?? null
     }, 120_000, 'the answer to the copy\'s first message').catch(failAbout(copy, s.sid))
     expect((await history(copy)).words, steps.say('the copy\'s history')).toEqual([...turn('one'), ...turn('three')])
-    const asked = hostServerLog().split('\n').filter((l) => l.includes('the leader, asked, read it as shared') && l.includes(s.sid))
-    expect(asked.length, `the host asked the Mac whether the conversation may be copied\n${about(copy, s.sid)}`).toBeGreaterThanOrEqual(1)
+    // A server writes its log file every 2 s (logging/logger.ts), and the mock CLI answers sooner: the line is
+    // waited for. Read once, right after the answer, it was not in the file yet about every other run (2026-12-24).
+    const asked = (): boolean => hostServerLog().split('\n').some((l) => l.includes('the leader, asked, read it as shared') && l.includes(s.sid))
+    await waitFor(async () => asked(), 30_000, 'the host\'s log line of its ask to the Mac whether the conversation may be copied').catch(failAbout(copy, s.sid))
     await offHost()
     await hostDidIt(s.sid, copy)
   }, 600_000)
