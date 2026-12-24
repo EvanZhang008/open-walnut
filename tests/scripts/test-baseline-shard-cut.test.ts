@@ -8,7 +8,8 @@
  * A tiny fixture tier (seven files that each log their own name) runs through
  * the real script with the real vitest, one leg at a time: each leg passes,
  * never reports a file outside its slice, and the legs together ran every file
- * exactly once.
+ * exactly once. A tier with recorded times (scripts/lib/timed-cut.mjs) is cut by
+ * them instead, held to the same rule.
  */
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
@@ -45,7 +46,7 @@ afterAll(() => {
 })
 
 /** The real script, real vitest, on one leg of the fixture tier. */
-function leg(shard: string): Promise<{ code: number; out: string }> {
+function leg(shard: string, baseline = 'baseline.json', log = 'ran.log'): Promise<{ code: number; out: string }> {
   // A nested vitest must not believe it is a worker of this one.
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('VITEST') && k !== 'NODE_OPTIONS'))
   return new Promise((resolve) => {
@@ -56,9 +57,9 @@ function leg(shard: string): Promise<{ code: number; out: string }> {
         ...env,
         TMPDIR: tmp,
         WALNUT_BASELINE_CONFIG: 'vitest.fixture.config.mjs',
-        WALNUT_BASELINE_FILE: 'baseline.json',
+        WALNUT_BASELINE_FILE: baseline,
         WALNUT_BASELINE_MIN_FILES: String(FILES.length),
-        SHARD_CUT_LOG: path.join(tmp, 'ran.log'),
+        SHARD_CUT_LOG: path.join(tmp, log),
       },
     }, (err, stdout, stderr) => {
       const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : 1) : 0
@@ -79,5 +80,19 @@ describe('the --shard cut matches vitest', () => {
     }
     const ran = fs.readFileSync(path.join(tmp, 'ran.log'), 'utf8').trim().split('\n').sort()
     expect(ran).toEqual([...FILES].sort())
+  }, 120_000)
+
+  it('a tier with recorded times is cut by them: the slow file has a leg of its own, and every file runs once', async () => {
+    fs.writeFileSync(path.join(tmp, 'known-failures-timed.json'), JSON.stringify({ count: 0, failures: [] }))
+    fs.writeFileSync(path.join(tmp, 'file-seconds-timed.json'), JSON.stringify({ otherSeconds: 2, files: { [FILES[3]]: 400 } }))
+    const ranBy: string[][] = []
+    for (const shard of ['1/2', '2/2']) {
+      const log = `timed-${shard[0]}.log`
+      const r = await leg(shard, 'known-failures-timed.json', log)
+      expect(r.code, `${shard}\n${r.out}`).toBe(0)
+      expect(r.out, shard).not.toContain('never reported')
+      ranBy.push(fs.readFileSync(path.join(tmp, log), 'utf8').trim().split('\n').sort())
+    }
+    expect(ranBy).toEqual([[FILES[3]], FILES.filter((f) => f !== FILES[3])])
   }, 120_000)
 })

@@ -34,6 +34,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { vitestCommand } from './bun-vitest.mjs';
 import { nameTestTimeout } from './lib/test-timeout-message.mjs';
+import { tierTimes, timedLeg } from './lib/timed-cut.mjs';
 import { judgeRun, offenderText, record as recordFlaky, standingText } from './flaky-log.mjs';
 
 const CONFIG = process.env.WALNUT_BASELINE_CONFIG ?? 'vitest.quick.config.ts';
@@ -45,6 +46,9 @@ if (!['record', 'check'].includes(mode)) {
   console.error('usage: bun scripts/test-baseline.mjs [record|check] [vitest options]');
   process.exit(2);
 }
+
+/** Options of the caller that take their value as the next argument. */
+const VALUE_OPTIONS = new Set(['--maxWorkers', '--minWorkers', '--retry', '--pool', '--project', '-t', '--testNamePattern', '--testTimeout', '--hookTimeout']);
 
 const TMP = process.env.TMPDIR ?? '/tmp';
 const reportFile = path.join(TMP, `walnut-baseline-${process.pid}.json`);
@@ -65,7 +69,8 @@ const fileKey = (abs) => {
  * gate instead of passing it. `vitest list` names the config's files (the
  * caller's filters apply; it ignores --shard), and a --shard i/n run gets the
  * slice vitest's BaseSequencer.shard cuts: files ordered by the sha1 of their
- * root-relative path, in ceil(total / n) slices.
+ * root-relative path, in ceil(total / n) slices. A tier with recorded times is cut
+ * by them instead (scripts/lib/timed-cut.mjs), and its leg runs its files by name.
  */
 function expectedFiles() {
   const out = path.join(TMP, `walnut-baseline-list-${process.pid}.json`);
@@ -83,6 +88,8 @@ function expectedFiles() {
   const shardArg = vitestArgs.map((a, i) => (a.startsWith('--shard=') ? a.slice(8) : a === '--shard' ? vitestArgs[i + 1] : null)).find(Boolean);
   if (!shardArg) return { total: all.length, files: all.map(fileKey) };
   const [index, count] = shardArg.split('/').map(Number);
+  const times = tierTimes(BASELINE);
+  if (times) return { total: all.length, files: timedLeg(all.map(fileKey), times, index, count), byName: true };
   const size = Math.ceil(all.length / count);
   const sha1 = (file) => createHash('sha1').update(`/${path.relative(process.cwd(), file).split(path.sep).join('/')}`).digest('hex');
   const files = all
@@ -119,7 +126,7 @@ const vitestRun = vitestCommand([
   CONFIG,
   // Callers may narrow tests or workers, but the JSON report remains owned by
   // this gate so its verdict cannot be accidentally bypassed.
-  ...vitestArgs,
+  ...(expected.byName ? [...rerunArgs(vitestArgs), ...expected.files] : vitestArgs),
   '--reporter=json',
   `--reporter=${ERRORS_REPORTER}`,
   `--outputFile=${reportFile}`,
@@ -319,8 +326,6 @@ if (fixed.length) {
   if (fixed.length > 15) console.log(`    … and ${fixed.length - 15} more`);
 }
 
-/** Options of the caller that take their value as the next argument. */
-const VALUE_OPTIONS = new Set(['--maxWorkers', '--minWorkers', '--retry', '--pool', '--project', '-t', '--testNamePattern', '--testTimeout', '--hookTimeout']);
 /** The caller's options for a run of named files: no --shard, no file filters of its own. */
 function rerunArgs(args) {
   const out = [];
