@@ -1286,6 +1286,9 @@ export interface Task {
   /** Its asks of the user it was told another place asks already (sessions/standing-asks.ts), one
    *  entry per pair. */
   standing_asks?: import('./sessions/task-record-types.js').StandingAsk[] | null;
+  /** Cards it pointed its decision at and was told of: his later words there reach it too
+   *  (sessions/card-answered.ts). */
+  card_follows?: import('./sessions/task-record-types.js').CardFollow[] | null;
   /** Triggers its session armed to watch its ask of the user or one of its letters
    *  (trigger_create `watches`): the 4-hour re-checks skip what a live one watches
    *  (sessions/recheck-watch.ts). */

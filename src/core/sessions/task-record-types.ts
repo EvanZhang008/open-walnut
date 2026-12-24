@@ -80,6 +80,20 @@ export interface MatterNews {
   told: string[];
 }
 
+// card-answered.ts
+
+/** A card the task pointed its decision at and was told of: his later words there reach it too. */
+export interface CardFollow {
+  /** The card: its task or Org node, and its id. */
+  node: string;
+  threadId: string;
+  /** The time of the newest word of his it was told. */
+  at: string;
+  /** The pointed decision: its id, when it had one, and the key of its words (card-pointer.ts). */
+  decision?: string;
+  key: string;
+}
+
 // standing-asks.ts
 
 export interface StandingAsk {

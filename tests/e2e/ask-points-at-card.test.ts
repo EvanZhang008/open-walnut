@@ -37,7 +37,7 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask, getTask, listTasks, updateTaskRaw } from '../../src/core/task-manager.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
-import { fileThreadMessage, writeThreadsFor } from '../../src/core/org/threads-store.js'
+import { fileThreadMessage, readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { replyOnThread } from '../../src/core/org/thread-reply.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
@@ -324,8 +324,15 @@ describe('where a pointer to a card stands (pure)', () => {
     const next = { ask: 'Peg the mesh down or use bricks?', askId: 'ask-pure0002', messages: [reply] }
     // Reworded while it waited, so it has waited since before the pointer: his later word is to the new one.
     expect(hisAnswersSince({ ...asked, ...next } as OrgThread, ref)).toEqual([])
-    // He answered first and the card came back with the next one: that word answered the pointed one.
-    expect(hisAnswersSince({ ...asked, ...next, needsAt: ago(2) } as OrgThread, ref)).toEqual(['Bark.'])
+    // Put before him again since his word: whether it answered the pointed one is not certain, so no.
+    expect(hisAnswersSince({ ...asked, ...next, needsAt: ago(2) } as OrgThread, ref)).toEqual([])
+    // Settled, still holding the pointed decision: it counts, whatever the card's state.
+    expect(hisAnswersSince({ ...asked, state: 'working', messages: [reply] } as unknown as OrgThread, ref)).toEqual(['Bark.'])
+    // An id the card minted for itself is no decision id a pointer holds: read as no id.
+    const { decisionId: _none, ...byWords } = ref
+    const minted = { ...reply, answers: { ask_id: 'ak-pure000002' } }
+    expect(hisAnswersSince({ ...asked, ...next, askId: 'ak-pure000002', messages: [minted] } as unknown as OrgThread, byWords)).toEqual([])
+    expect(hisAnswersSince({ ...asked, askId: 'ak-pure000001', messages: [minted] } as unknown as OrgThread, byWords)).toEqual(['Bark.'])
     // A card that says its question only in its summary reads other words once settled: still his answer.
     const { ask: _ask, askId: _id, ...bare } = asked
     const settled = { ...bare, state: 'answered', reply: 'Bark it is.', messages: [reply] } as OrgThread
@@ -375,17 +382,118 @@ describe('only his answer to the pointed decision tells the subtask', () => {
     expect((await getTask(s.id)).user_status?.state).toBe('needs')
   })
 
-  it('a question back is his reply: the subtask is told once with it, and not again for his next words', async () => {
+  it('a question back is his reply: the subtask is told with it and judges what it decides', async () => {
     const s = await pointing('Path bark', 'th-ca0d0031', 'ask-bark0001', 'Cover the path with bark or with gravel?')
     await answers('th-ca0d0031', 'ask-bark0001', 'What does bark cost?')
     await settle()
     await vi.waitFor(() => expect(sentTo(s.sid)).toHaveLength(1), { timeout: 5000 })
     expect(sentTo(s.sid)[0]!.text).toContain('He wrote there: "What does bark cost?"')
     expect(sentTo(s.sid)[0]!.text).toContain('ask it as a new decision')
-    await answers('th-ca0d0031', 'ask-bark0001', 'Bark then.')
-    await settle()
     await catchUp()
     expect(sentTo(s.sid)).toHaveLength(1)
+  })
+
+  /** The notes that name a card: the report a test writes draws other notes of Walnut's own. */
+  const notes = (s: { sid: string }) => sentTo(s.sid).filter((m) => m.text.includes('th-ca0d'))
+
+  /** His question back reaches the subtask; then its report is rewritten, so it holds no pointer. */
+  async function toldQuestion(title: string, threadId: string, askId: string, ask: string) {
+    const s = await pointing(title, threadId, askId, ask)
+    await answers(threadId, askId, 'What would each cost?')
+    await settle()
+    await vi.waitFor(() => expect(notes(s)).toHaveLength(1), { timeout: 5000 })
+    const r = await call('PUT', `/api/v1/tasks/${s.id}/report`, { state: 'working', now: 'pricing the two' }, s.sid)
+    expect(r.status, r.text).toBe(200)
+    await settle()
+    const t = await getTask(s.id)
+    expect(t.status_report?.decision_owner).toBeUndefined()
+    // It still follows that card, pointer or none.
+    expect(t.card_follows).toMatchObject([{ node: lead, threadId }])
+    return s
+  }
+
+  it('his answer after his question back reaches the subtask too: the new words alone, once', async () => {
+    const s = await toldQuestion('Cold frame', 'th-ca0d0040', 'ask-cold0001', 'Glaze the cold frame with glass or with plastic?')
+    expect((await readThreads(lead)).threads.find((t) => t.id === 'th-ca0d0040')?.state).toBe('working')
+    await answers('th-ca0d0040', 'ask-cold0001', 'Glass, the old panes.')
+    await catchUp()
+    expect(notes(s)).toHaveLength(2)
+    const second = notes(s)[1]!.text
+    expect(second).toContain('th-ca0d0040')
+    expect(second).toContain('Glass, the old panes.')
+    expect(second).not.toContain('What would each cost?')
+    await catchUp()
+    expect(notes(s)).toHaveLength(2)
+    // A later word with no decision id, typed on the same card: still to that decision.
+    await fileThreadMessage(lead, { text: 'Start with the small one.', images: [], via: 'follow-up', threadId: 'th-ca0d0040', at: new Date().toISOString(), key: 'cold-1' })
+    failNext.on = true
+    await catchUp()
+    expect(notes(s)).toHaveLength(2)
+    await catchUp()
+    expect(notes(s)).toHaveLength(3)
+    expect(notes(s)[2]!.text).toContain('Start with the small one.')
+    expect(notes(s)[2]!.text).not.toContain('Glass, the old panes.')
+  })
+
+  it('after the first note, a card closed or asking a new decision with no more words says nothing', async () => {
+    const closed = await toldQuestion('Rain gauge', 'th-ca0d0041', 'ask-rain0001', 'Fix the rain gauge to the post or the wall?')
+    const anew = await toldQuestion('Seed tin', 'th-ca0d0042', 'ask-tins0001', 'Keep the seed in tins or in paper?')
+    await changeCard(lead, 'th-ca0d0041', { state: 'answered', closed: closedMark() })
+    await changeCard(lead, 'th-ca0d0042', { state: 'needs', askId: 'ask-tins0002', ask: 'Label the tins by month or by bed?', needsAt: new Date().toISOString() })
+    await settle()
+    await catchUp()
+    expect(notes(closed)).toHaveLength(1)
+    expect(notes(anew)).toHaveLength(1)
+    // His answer to the new decision is not one more word on the old.
+    await answers('th-ca0d0042', 'ask-tins0002', 'By bed.')
+    await settle()
+    await catchUp()
+    expect(notes(anew)).toHaveLength(1)
+    for (const s of [closed, anew]) expect((await getTask(s.id)).card_follows ?? []).toEqual([])
+  })
+
+  it('a task the write check had pointed at the card gets one note for one answer', async () => {
+    const s = await pointing('Twine reel', 'th-ca0d0043', 'ask-twin0001', 'Tie the raspberries with twine or with clips?')
+    const { followed, runStandingEnded } = await import('../../src/core/sessions/standing-asks.js')
+    await setSwitches({ asks_once_across_org: true, asks_standing_tell: true })
+    await followed(s.id, { node: lead, threadId: 'th-ca0d0043', title: 'Tie the raspberries', ask: 'Tie the raspberries with twine or with clips?', at: ago(30), open: true } as never)
+    await answers('th-ca0d0043', 'ask-twin0001', 'Twine.')
+    await settle()
+    await vi.waitFor(() => expect(notes(s)).toHaveLength(1), { timeout: 5000 })
+    await call('PUT', `/api/v1/tasks/${s.id}/report`, { state: 'working', now: 'tying in the canes' }, s.sid)
+    await settle()
+    await runStandingEnded()
+    await catchUp()
+    expect(notes(s)).toHaveLength(1)
+    await setSwitches({ asks_once_across_org: false, asks_standing_tell: false })
+  })
+
+  it('his id-less answer to a second question in place is none to the pointed one, though a third is asked', async () => {
+    const s = await pointing('Compost lid', 'th-ca0d0044', 'ask-lids0001', 'Lid the compost bay with boards or with carpet?')
+    await changeCard(lead, 'th-ca0d0044', { askId: 'ask-lids0002', ask: 'Turn the heap this week or next?' })
+    await settle()
+    await fileThreadMessage(lead, { text: 'Next week.', images: [], via: 'follow-up', threadId: 'th-ca0d0044', at: new Date().toISOString(), key: 'lids-1' })
+    await changeCard(lead, 'th-ca0d0044', { state: 'needs', askId: 'ask-lids0003', ask: 'Add lime to the heap or leave it?', needsAt: new Date().toISOString() })
+    await settle()
+    await catchUp()
+    await noteless(s)
+    expect((await getTask(s.id)).user_status?.state).toBe('needs')
+  })
+
+  it('asked anew after his word and pointed at again: one note with what is still owed and his new answer', async () => {
+    const s = await toldQuestion('Water barrel', 'th-ca0d0045', 'ask-barl0001', 'Stand the water barrel by the shed or the gate?')
+    await answers('th-ca0d0045', 'ask-barl0001', 'Not by the gate.')
+    await changeCard(lead, 'th-ca0d0045', { state: 'needs', askId: 'ask-barl0002', ask: 'Raise the barrel on bricks or on a pallet?', needsAt: new Date().toISOString() })
+    const r = await pointAt(s, 'th-ca0d0045')
+    expect(r.status, r.text).toBe(200)
+    await pointsAt(s, 'th-ca0d0045')
+    await answers('th-ca0d0045', 'ask-barl0002', 'Bricks.')
+    await settle()
+    await catchUp()
+    expect(notes(s)).toHaveLength(2)
+    expect(notes(s)[1]!.text).toContain('Not by the gate. / Bricks.')
+    await catchUp()
+    expect(notes(s)).toHaveLength(2)
   })
 
   it('the lead\'s only open card is not taken for being the only one: refused with the card ids', async () => {

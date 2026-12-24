@@ -8,7 +8,7 @@ import { isDecisionId, oneDecision } from '../ask-decision.js';
 import { askKey, type RelativeAsk } from '../same-ask.js';
 import type { StatusReport } from '../user-status.js';
 import type { Task } from '../types.js';
-import type { OrgThread } from './threads-model.js';
+import type { OrgThread, ThreadMessage } from './threads-model.js';
 import { asksHim } from './ask-alike.js';
 import { shownAskId } from './ask-id-words.js';
 import { askThreadsServed } from './ask-threads.js';
@@ -63,7 +63,7 @@ function sameAsPointed(card: OrgThread, ref: DecisionPointer): boolean {
  * an `ask` of its own, or it was put before him again since the pointer was set. A summary alone that
  * reads otherwise (a settle's "Bark it is.") is no new question.
  */
-const goneOn = (card: OrgThread, ref: DecisionPointer): boolean => !sameAsPointed(card, ref)
+export const goneOn = (card: OrgThread, ref: DecisionPointer): boolean => !sameAsPointed(card, ref)
   && (!!card.ask?.trim() || (card.needsAt ?? '') > (ref.at ?? '') || (!!ref.decisionId && !!cardDecisionIdOf(card)));
 
 /**
@@ -72,20 +72,22 @@ const goneOn = (card: OrgThread, ref: DecisionPointer): boolean => !sameAsPointe
  * (the pointing task reads them and judges what they decide); never ones that name another decision
  * the card asked. A pointer with no decision id cannot be named by one, so a decision id counts only
  * while the card still asks the pointed words.
- * A reply that names no decision (a Follow up filed from a chat) is one to what the card asked then:
- * once the card has gone on, only one older than the moment it was last put before him (`needsAt`;
- * a reword in place leaves that older than the reply, which then does not count either).
+ * A reply that names no decision (a Follow up filed from a chat, or one naming only the id the card
+ * minted for itself) counts only while the card still holds the pointed one: once it holds another,
+ * which question such a reply answered is not certain, so it is read as no answer (2026-12-24).
  */
-export function hisAnswersSince(card: OrgThread, ref: DecisionPointer): string[] {
+export function hisRepliesSince(card: OrgThread, ref: DecisionPointer): ThreadMessage[] {
   const same = sameAsPointed(card, ref);
-  const wentOn = goneOn(card, ref);
-  const names = (id: string | undefined, at: string): boolean => (!id
-    ? !wentOn || at < (card.needsAt ?? '')
-    : ref.decisionId ? id.toLowerCase() === ref.decisionId.toLowerCase() : same || !isDecisionId(id));
-  return card.messages
-    .filter((m) => decisionReply(m) && (!ref.at || m.at >= ref.at) && names(m.answers?.ask_id, m.at))
-    .map((m) => m.text.replace(/\s+/g, ' ').trim());
+  const holds = !goneOn(card, ref);
+  const names = (id: string | undefined): boolean => (id && ref.decisionId
+    ? id.toLowerCase() === ref.decisionId.toLowerCase()
+    : isDecisionId(id) ? same : holds);
+  return card.messages.filter((m) => decisionReply(m) && (!ref.at || m.at >= ref.at) && names(m.answers?.ask_id));
 }
+
+/** hisRepliesSince as the words alone. */
+export const hisAnswersSince = (card: OrgThread, ref: DecisionPointer): string[] =>
+  hisRepliesSince(card, ref).map((m) => m.text.replace(/\s+/g, ' ').trim());
 
 /**
  * Where a pointer to a card stands: the card still asks that decision; else answered, when he
