@@ -85,6 +85,24 @@ describe('the stay model after his choice', () => {
     expect(cardGreyed(settleStays(m, [answered], listed(answered), true), t.id), 'the answer is news').toBe(false)
   })
 
+  // 2026-12-24: read between the two writes the card was closed, then open again, and the options went (65 px).
+  it.each([['greyed whole', false], ['its decision box alone', true]] as const)('a letter that closes with his words, then opens again as they are filed, moves nothing (%s)', (_name, owed) => {
+    const t = { ...decision('th-basil0000110'), options: undefined, letter: { id: 'lt-basil-2', task: 'task-basil' } } as unknown as Thread
+    const asks = 'Which bed is warmer?'
+    let m = stayChose(NO_STAYS, t, T0, 'Replied', owed, asks)
+    const ended = { ...t, state: 'answered', letter: { ...t.letter!, done: true }, reply: `You wrote back: \u201c${asks}\u201d`, replyAt: iso(1), reply_by: 'human', closed: { how: 'acked', at: iso(1), by: 'human' }, updatedAt: iso(1) } as unknown as Thread
+    const { closed: _c, reply: _r, replyAt: _a, reply_by: _b, ...open } = { ...filedRead(t, asks), letter: ended.letter } as Thread & Record<string, unknown>
+    const needs = (row: Thread) => row.state === 'needs' && !row.closed
+    for (const live of [ended, open as unknown as Thread]) {
+      m = settleStays(m, [live], live.closed ? new Set() : listed(live), true, new Set(), needs as never)
+      const drawn = drawStays([live], m)![0]!
+      expect([drawn.state, drawn.letter?.done, drawn.messages.length], live.closed ? 'closed' : 'open again').toEqual(['needs', undefined, t.messages.length])
+    }
+    const answered = { ...open, state: 'answered', reply: 'The sunny one.', replyAt: iso(3), reply_by: 'task:task-basil' } as unknown as Thread
+    expect(m.stays.get(t.id)?.said, 'his words hold it').toBeTruthy()
+    expect(settleStays(m, [answered], listed(answered), true, new Set(), (() => true) as never).stays.get(t.id)?.said, 'the answer is news').toBeUndefined()
+  })
+
   it('the decision box greyed alone keeps the card as at his answer while words are written on it; greyed whole, they are drawn', () => {
     const t = decision('th-basil0000108')
     // The node's update being written on the card meanwhile: its summary, newer than his answer.

@@ -91,7 +91,8 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     const changed = s.said ? newerForHim(row, s.row, s.base) : readBase(row) !== s.base;
     // Listed again after his choice was filed is no reopen: his words did it (news only by `changed`, above).
     const back = s.kept ? listed.has(id) && changed : !s.said && s.filed && listed.has(id);
-    const news = ((s.whole || !!s.said) && changed) || back || (s.done && !ackedNow(row));
+    // His answer closed it and his words, filed a moment later, open it again (a letter he wrote back on): his doing, no news.
+    const news = ((s.whole || !!s.said) && changed) || back || (!s.said && s.done && !ackedNow(row));
     if (news) { gone(); continue; }
     // A box he pressed as of a time he saw stays greyed as he saw it, whatever came on it since (its picture: seen).
     const boxes = s.whole ? s.boxes : new Set([...s.boxes].filter((b) => s.seen?.has(b) || !boxNews(b, s.row, row)));
