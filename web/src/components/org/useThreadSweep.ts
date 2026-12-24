@@ -45,7 +45,7 @@ import { SWEEP_ID, sweepWords, type SweepWords } from '../../../../src/core/org/
 import type { AckStays } from './ack-stay';
 import { listBarOf, scrollCardEndIntoView, scrollCardToTop } from './thread-focus';
 import { serverShows } from './thread-group-folds';
-import { SWEEP_LIST, inViewNow, markSweepFrame, pressable, saySweepKeys, sweepAckOf, sweepEndOf, sweepFoldedShowOf, sweepFrameOf, sweepOptionsOf, sweepRunKeyOf, unmarkSweepFrame } from './thread-sweep-frame';
+import { SWEEP_LIST, dropSweepRooms, inViewNow, markSweepFrame, pressable, saySweepKeys, sweepAckOf, sweepEndOf, sweepFoldedShowOf, sweepFrameOf, sweepOptionsOf, sweepRunKeyOf, unmarkSweepFrame } from './thread-sweep-frame';
 import { NOTHING_TO_ACK, NO_FRESH, NO_SWEEP, OPTIONS_FIRST, READ_FIRST, REFUSED_WATCH_MS, SWEEP_SETTLE_MS, failedPress, freshCount, heldBy, nextSweepCard, pageSweep, stepFresh, sweepDay, sweepKeyOf, sweepKeysArmed, sweepShownIn, type SweepFresh, type SweepPress, type SweepRun } from './thread-sweep-page-model';
 import { boxSeen, sweepBoxOf, sweepPullsBack, type BoxSeen } from './thread-sweep-pull-back';
 import type { WriteFailure } from './thread-write-failure';
@@ -316,10 +316,8 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     }) : null;
     mo?.observe(frame, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['disabled', 'aria-disabled', 'data-live-room'] });
     // The window losing the focus is not the card losing it: the mark stays for when he comes back.
-    // The focus leaving at his press elsewhere: the frame keeps its mark, and with it the room of its
-    // lines (thread-sweep.css), until that press is over and a task later, so nothing below moves
-    // before his click lands on the key he pressed (2026-12-20: a box's Acknowledge below a swept card
-    // moved 21 px up mid-press and sent nothing). A mouse moves the focus at pointerdown, in the middle
+    // The focus leaving at his press elsewhere: the frame keeps its mark until that press is over and a
+    // task later. (The room of its lines outlives the mark: thread-sweep-frame.tsx SWEEP_ROOM.) A mouse moves the focus at pointerdown, in the middle
     // of the press; a tap at its compatibility mousedown, after pointerup and in the same task as its
     // click: the release a task later comes after the click either way. A press whose end never comes
     // (a context menu, a drag, the window left) ends with those.
@@ -369,6 +367,7 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     if (!node || !t) return;
     const turn = ++jump.current;
     last.current = id;
+    if (root.current) dropSweepRooms(root.current, id);
     reveal(t);
     align(id);
     let frames = 0;

@@ -141,16 +141,40 @@ export function quietBox(c: ThreadConversations | null, boxes: Pick<CardBoxes, '
  * served status goes by acts per reply, the keys by the old read marks, and the two differ on a reply a
  * newer one replaced and on a note filed under no request: the head asked him to read with nothing to
  * press. A decision, and a snooze of the whole thread, stand. A closed thread is Done, as its status
- * and its group say; a message in it he has not read says so itself, with its key. Pure.
+ * and its group say; a message in it he has not read says so itself, with its key.
+ * `greyed`: his press in this visit greyed that Acknowledge. Its box is drawn as at the press, key and
+ * all, and asks him nothing any more; nor does an earlier update the same key read. Pure.
  */
-export function cardHeadStatus(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open' | 'earlier'>, { closed, cardKey }: { closed: boolean; cardKey: boolean }): HeadStatus {
+export function cardHeadStatus(c: ThreadConversations, drawn: Pick<CardBoxes, 'decision' | 'open' | 'earlier'>, { closed, cardKey, greyed }: { closed: boolean; cardKey: boolean; greyed?: (ack: { id: string; at: string }) => boolean }): HeadStatus {
   if (closed) return 'done';
+  const asks = (b: CardBoxes['open'][number]) => { const key = b.ack ?? readsWithOf(drawn, b); return !(key && greyed?.(key)); };
+  const boxes = greyed ? { ...drawn, open: drawn.open.filter(asks), earlier: drawn.earlier.filter(asks) } : drawn;
   const says = (earlier: boolean) => (b: CardBoxes['open'][number]) => cardBoxStatus(c, boxes, b, { earlier, below: true })?.status;
   const said = new Set([...(boxes.decision ? [boxes.decision] : []), ...boxes.open].map(says(false)).concat(boxes.earlier.map(says(true))));
   // The thread put aside whole waits; one snoozed message of it is less urgent than one to read.
   if (said.has('read')) return c.status === 'decide' || (c.status === 'wait' && !!c.of?.snoozed) ? c.status : 'read';
   if (c.status !== 'read' || cardKey) return c.status;
-  return 'wip';
+  // The read is over and the served status does not say so yet: what a message left on it says. With none, his press
+  // may still be out: the served word stands until the server says what comes next, never a WIP no one said.
+  if (said.has('wait') && !said.has('wip')) return 'wait';
+  return greyed && !said.has('wip') ? c.status : 'wip';
+}
+
+/** The statuses that ask something of him, the five-status' and today's rule's. */
+const ASKS_HIM: ReadonlySet<HeadStatus> = new Set<HeadStatus>(['decide', 'read', 'needs', 'fyi']);
+/** Those his own Acknowledge ends. */
+const TO_READ: ReadonlySet<HeadStatus> = new Set<HeadStatus>(['read', 'fyi']);
+
+/**
+ * What a card's head says while his press holds the card as it was: `was` is what it said at the press,
+ * `now` what it would say unheld (null: his press is still out, nothing says yet). Nothing new comes in under his hand: a status that asks something of him waits until
+ * the hold ends, and a decision he answered stays as at his press. But the head never goes on asking
+ * for what he has done: from to read to anything that asks nothing of him, it says that (2026-12-23: every
+ * message of a card Acknowledged but one snoozed, its head "Need you to read" until his Clear all). Pure.
+ */
+export function heldHeadStatus(was: HeadStatus | null, now: HeadStatus | null): HeadStatus | null {
+  if (!was || !now || ASKS_HIM.has(now)) return was;
+  return ASKS_HIM.has(was) && !TO_READ.has(was) ? was : now;
 }
 
 /**
@@ -215,8 +239,9 @@ const standsNow = (status: HeadStatus, group: ThreadBadge['group']): HeadStatus 
   (status !== 'wip' && status !== 'wait' ? status : group === 'working' ? 'wip' : group === 'waiting' ? 'wait' : status);
 
 /** The card head's badge with the thread's own status (its word and dot); the group, and all it drives, stays the list's. Pure. */
-export function headBadgeOf(badge: ThreadBadge, c: Pick<ThreadConversations, 'status'> | null): ThreadBadge {
+export function headBadgeOf(badge: ThreadBadge, c: { status: HeadStatus; was?: HeadStatus } | null): ThreadBadge {
   if (!c) return badge;
   const look = STATUS_LOOK[standsNow(c.status, badge.group)];
-  return { ...badge, label: look.word, dot: look.dot };
+  const was = c.was && STATUS_LOOK[standsNow(c.was, badge.group)].word;
+  return { ...badge, label: look.word, dot: look.dot, ...(was && was !== look.word ? { was } : {}) };
 }

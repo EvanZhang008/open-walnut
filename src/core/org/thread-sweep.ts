@@ -18,7 +18,7 @@
 import { cardSeenOf, owesHim, type AckSeen } from './thread-answer-ack.js';
 import { decisionPick, entrySeen, type DecisionShape } from './choice-reads.js';
 import { choiceReadsRead } from './reads-nothing.js';
-import { repeatsDecision } from './thread-card-boxes.js';
+import { decisionRepeats } from './thread-card-boxes.js';
 import { cardMessages, cardView, exchangesOf, holdingAckRead, inOneRead, isInterim, seenFrom, unreadReplyOf, type CardView, type ViewThread } from './thread-view.js';
 import { flat, type Described } from './thread-reply-view.js';
 import type { ThreadGroup } from './thread-groups.js';
@@ -62,10 +62,8 @@ function decisionOwn(t: SweepThread, card: CardView): AckSeen[] {
   if (t.state !== 'needs') return [];
   const drawn = decisionPick(t, card);
   const words = drawn?.words;
-  const out: AckSeen[] = [];
+  const out: AckSeen[] = decisionRepeats(t, card);
   for (const e of card.entries ?? []) {
-    if (e.kind !== 'exchange' && repeatsDecision(e.text, t)) out.push({ id: e.kind, at: e.at });
-    if (e.previous && repeatsDecision(e.previous.text, t)) out.push({ id: 'description', at: e.previous.at });
     const says = !!drawn && !choiceReadsRead() && e.kind === 'exchange' && (!!e.described || (!!words && flat(e.text) === flat(words)));
     const seen = (drawn && e === drawn.entry) || says ? entrySeen(e) : null;
     if (seen) out.push(seen);
@@ -206,6 +204,9 @@ export interface SweepWords { key: string | null; said: string | null; open: str
 /** Between two parts of the head's words: the middle dot U+00B7 with spaces, as the rest of the Threads UI writes it. */
 export const SWEEP_WORDS_GAP = ' \u00b7 ';
 
+/** "1 decision open" / "2 decisions open": the decisions key's words. */
+export const decisionsWords = (n: number): string => plural(n, 'decision open', 'decisions open');
+
 /**
  * The words of the head. `fresh`: how many of `recent` arrived after the count last stood at zero in
  * this visit (the page tracks it). Rules, exactly:
@@ -218,7 +219,7 @@ export const SWEEP_WORDS_GAP = ' \u00b7 ';
  * before the count key, or before `said` ("1 decision open", then "All recent seen · 18 older").
  */
 export function sweepWords(c: { recent: number; older: number; decisions: number; fresh: number }): SweepWords {
-  const open = c.decisions > 0 ? plural(c.decisions, 'decision open', 'decisions open') : null;
+  const open = c.decisions > 0 ? decisionsWords(c.decisions) : null;
   if (c.recent > 0) return { key: c.fresh === c.recent ? `${c.recent} new` : `${c.recent} to acknowledge`, said: null, open };
   return { key: null, said: c.older > 0 ? `All recent seen${SWEEP_WORDS_GAP}${c.older} older` : 'All seen', open };
 }

@@ -238,7 +238,8 @@ describe('the list after his choice', () => {
     const sized = [box?.getAttribute('data-was'), box?.getAttribute('title'), host.querySelectorAll('.org-thread-state-stay').length]
     await act(async () => { r.unmount() })
     expect(words).toEqual([stateWordOf(WORD), 'Needs you'])
-    expect(sized).toEqual(['Needs you', WORD, 1])
+    // A card's word stands in that box from the start, so his press swaps no box for another (2026-12-23: 1 px on a phone).
+    expect(sized).toEqual(['Needs you', WORD, 2])
   })
   it('the state word of a card whose decision box alone is greyed reads the group\'s while a box waits, "Chose" once none does, in the same box', async () => {
     const t = decision('th-basil0000114')
@@ -255,7 +256,7 @@ describe('the list after his choice', () => {
     const waits = await shown(chose)
     const read = await shown(stayBoxes(chose, t, [boxOf(t).id], T0 + 1_000, false, { [boxOf(t).id]: boxOf(t).at }))
     await act(async () => { r.unmount() })
-    expect(waits).toEqual(['Needs you', null])
+    expect(waits, 'the same box before his press is said').toEqual(['Needs you', 'Needs you'])
     expect(read).toEqual([stateWordOf(WORD), 'Needs you'])
   })
 })

@@ -14,7 +14,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { REQUEST_STATUSES, type RequestStatus, type ThreadReply } from '../../src/core/org/thread-requests';
-import { boxStatusOf, conversationsOf, headBadgeOf, mostUrgentOf, quietBox, STATUS_LOOK, threadStatusOf, URGENCY } from '../../web/src/components/org/conversation-status';
+import { boxStatusOf, cardHeadStatus, conversationsOf, headBadgeOf, heldHeadStatus, mostUrgentOf, quietBox, STATUS_LOOK, threadStatusOf, URGENCY } from '../../web/src/components/org/conversation-status';
 import { BOX_KINDS } from '../../web/src/components/org/thread-card-boxes-model';
 import { MESSAGE_STATUSES5, STATUS5_WORDS, status5Of, THREAD_STATUSES5, type MessageStatus5, type ThreadStatus5 } from '../../src/core/org/thread-status5';
 import type { OrgThread } from '../../web/src/api/org-threads';
@@ -198,3 +198,22 @@ describe('a box reads its message\'s served status', () => {
     expect(boxStatusOf(one([reply('A1', 50, 'answer', 'Netted.', read)]), { ...box, text: 'Netted.', ack: {} })).toEqual({ status: 'read' });
   });
 });
+
+describe('the head of a card his press greys', () => {
+  const key = { id: 'tm-poles0001', at: '2026-12-18T09:00:00.000Z' }
+  /** One answer to read, its box as at his press; `served`: what the server says of the thread now. */
+  const head = (served: 'read' | 'wait' | 'wip' | 'done', done: boolean) => {
+    const of = { id: 'th-poles0000001', title: 'Bean poles', state: 'answered', createdAt: key.at, updatedAt: key.at, status5: { thread: served, messages: {}, boxes: {} },
+      messages: [{ id: key.id, at: key.at, text: 'Are the poles up?', via: 'chat', answer: { text: 'All eight.', at: key.at } }] } as unknown as Parameters<typeof conversationsOf>[0]
+    const box = { key: key.id, ackId: key.id, kind: 'exchange', messages: of.messages, text: 'All eight.', at: key.at, ack: key }
+    const boxes = { decision: null, open: [box], earlier: [] } as unknown as Parameters<typeof cardHeadStatus>[1]
+    return cardHeadStatus(conversationsOf(of)!, boxes, { closed: false, cardKey: false, ...(done ? { greyed: () => true } : {}) })
+  }
+  it('says what the server says next, and holds its word till the server says it: never a WIP no one said', () => {
+    expect(head('read', false)).toBe('read')
+    expect(heldHeadStatus('read', head('read', true)), 'his press still out').toBe('read')
+    for (const next of ['wait', 'wip', 'done'] as const) expect(heldHeadStatus('read', head(next, true)), next).toBe(next)
+    expect(heldHeadStatus('read', head('read', false)), 'after his Undo').toBe('read')
+    expect(heldHeadStatus('decide', 'wip'), 'a decision he answered stays as at his press').toBe('decide')
+  })
+})

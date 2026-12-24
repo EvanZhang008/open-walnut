@@ -906,15 +906,15 @@ test('a refused "Acknowledge all before" is said inside its choice; an Undo says
   await expect(undone).toHaveCount(0)
   await p.getByTestId('thread-sweep-scope').locator('[data-scope="node"]').click()
   await expect(done).toContainText(`${ACK_WORD} 2 older cards`, { timeout: 30_000 })
-  // An Undo pressed after the server let the batch go (its 15 minutes): the line says so in plain words and the key goes.
+  // An Undo pressed after the server let the batch go (its 15 minutes): the line says so in plain words and the key stays, greyed, so nothing under it moves.
   const gone = (route: Route) => route.fulfill({ status: 410, contentType: 'application/json', body: JSON.stringify({ error: 'Too late to undo: that batch can no longer be taken back.', code: 'undo_gone' }) })
   await p.route('**/api/v1/org/threads-sweep/undo', gone)
   await done.getByTestId('thread-sweep-undo').click()
   await expect(rail(p).getByTestId('thread-sweep-failure')).toHaveText('Too late to undo.', { timeout: 30_000 })
-  await expect(done.getByTestId('thread-sweep-undo')).toHaveCount(0)
+  await expect(done.getByTestId('thread-sweep-undo')).toHaveAttribute('aria-disabled', 'true')
   await expect(done).toContainText(`${ACK_WORD} 2 older cards`)
-  // The key he pressed is gone: the line that says what happened has the focus, never the page.
-  await expect(done).toBeFocused()
+  // It keeps his focus: never the page.
+  await expect(done.getByTestId('thread-sweep-undo')).toBeFocused()
   await shot(p, 'light-1440-undo-too-late')
   await p.unroute('**/api/v1/org/threads-sweep/undo', gone)
 })

@@ -10,11 +10,21 @@
  * gone is skipped, and an answer that arrived after his press is never named, so it stays unread.
  * The decision's own box (choice-reads.ts decisionBoxSeen) is read beside them as before. With no
  * list (an older client), exactly what choiceReadOn reads: the decision's box alone. Pure.
+ *
+ * The node's words that only say the decision again are drawn in no box (thread-card-boxes.ts
+ * decisionRepeats), so no list names them: his answer reads them too, or they would come back as
+ * unread words once the decision is off the card.
  */
 import type { AckSeen } from './thread-answer-ack.js';
 import { ackAnswersOn } from './thread-answer-ack.js';
 import { choiceReadOn } from './choice-reads.js';
-import type { ViewMessage, ViewThread } from './thread-view.js';
+import { decisionRepeats } from './thread-card-boxes.js';
+import { cardView, type ViewMessage, type ViewThread } from './thread-view.js';
+
+/** The words of `t` that only said its decision again, to read with his answer; none for an answer sent at `sentAt`, before the card asked this. Pure. */
+export function repeatsSeen<M extends ViewMessage>(t: ViewThread<M> & { needsAt?: string }, shared: ReadonlySet<string>, sentAt?: string): AckSeen[] {
+  return sentAt !== undefined && !!t.needsAt && t.needsAt > sentAt ? [] : decisionRepeats(t, cardView(t, shared, { reply: true }));
+}
 
 /** `decision` first, then every entry of `seen` whose id it does not name already. Pure. */
 export function choiceSeenList(decision: AckSeen | null, seen: readonly AckSeen[]): AckSeen[] {

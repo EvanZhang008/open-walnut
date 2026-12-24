@@ -94,13 +94,13 @@
 /* In the card, above its answer row: what Enter does, only while Enter has something to press; else,
    on a card with options, which numbers choose (the frame's mark says which: thread-sweep-frame.tsx
    markSweepFrame).
-   Its room goes with the frame's mark, never with the focus alone: the focus leaves at the press of a
-   key elsewhere, and a line gone then moved every row below it in the middle of that press, so its
-   release met no key (2026-12-20: a box's Acknowledge below a swept card, 21 px up between pointerdown
-   and pointerup, sent nothing). The mark goes once the press is over (useThreadSweep.ts onBlur). */
+   Its room is the card's own from the first time the sweep stands on it until the sweep jumps on
+   (data-sweep-room: thread-sweep-frame.tsx SWEEP_ROOM), never the focus' or the key's: a line that went
+   with them moved every card below while he looked at it, and in the middle of a press its release met no
+   key (2026-12-20 and 2026-12-23). */
 .thread-sweep-keys { display: none; margin: 0; align-items: center; gap: 6px; font-size: var(--font-size-sm); color: var(--fg-secondary); }
-.org-thread[data-sweep-at='ack'] .thread-sweep-keys[data-keys='ack'],
-.org-thread[data-sweep-at='pick'] .thread-sweep-keys[data-keys='pick'] { display: flex; visibility: hidden; }
+.org-thread[data-sweep-room='ack'] .thread-sweep-keys[data-keys='ack'],
+.org-thread[data-sweep-room='pick'] .thread-sweep-keys[data-keys='pick'] { display: flex; visibility: hidden; }
 .org-thread[data-sweep-at='ack']:focus .thread-sweep-keys[data-keys='ack'],
 .org-thread[data-sweep-at='pick']:focus .thread-sweep-keys[data-keys='pick'] { visibility: visible; }
 /* Until the keys act (the settle time after the sweep lands: thread-sweep-frame.tsx SWEEP_KEYS) the
@@ -116,13 +116,13 @@
    (thread-sweep-frame.tsx SWEEP_OPTION). A pseudo-element of the option itself cannot hold it: its
    `::before` is its line of why (ask-card.css, `[data-detail]`) and on a phone its touch room
    (buttons.css), its `::after` says "Recommended" (inline-answer.css). */
-/* By the mark too, seen only with the focus: their room stays through a press elsewhere (above). */
-.org-thread[data-sweep-at] { counter-reset: sweep-option; }
-.org-thread[data-sweep-at] .org-answer-options .org-answer-option-n {
+/* By the card's room too, seen only with the focus: their room stays as the line's does (above). */
+.org-thread[data-sweep-room] { counter-reset: sweep-option; }
+.org-thread[data-sweep-room] .org-answer-options .org-answer-option-n {
   display: inline-block; order: -1; flex: none; box-sizing: border-box; min-width: 18px; padding: 0 4px;
   border: 1px solid currentColor; border-radius: var(--radius-xs);
   font-size: var(--font-size-xs); font-weight: 500; line-height: 16px; text-align: center; opacity: 0.75;
   visibility: hidden;
 }
 .org-thread[data-sweep-at]:focus .org-answer-options .org-answer-option-n { visibility: visible; }
-.org-thread[data-sweep-at] .org-answer-options .org-answer-option-n::before { counter-increment: sweep-option; content: counter(sweep-option); }
+.org-thread[data-sweep-room] .org-answer-options .org-answer-option-n::before { counter-increment: sweep-option; content: counter(sweep-option); }

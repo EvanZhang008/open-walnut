@@ -1,0 +1,178 @@
+/**
+ * Nothing he sees moves when he presses a key of the sweep, or a card beside the one it stands on
+ * (experiment threads_sweep; 2026-12-23, the user: the page is static, a thing he pressed only greys).
+ *
+ * Every card on screen is read each frame from just before the press until the page is at rest, at a
+ * phone's width and at a wide one, from the very top of the list (where no scroll can make up for a
+ * change of height above):
+ *  - "Acknowledge all before <day>" and its Undo: the line under the count is as tall whatever it says,
+ *    and it stays when the time for its Undo is over (only the Undo goes);
+ *  - the last open decision answered: its line of the row stays, saying so;
+ *  - the sweep on a decision, then the Acknowledge of another card in view: the card it leaves keeps
+ *    the room of its key hint until the next jump.
+ * Made-up threads only. Its own leads, one per width: no other spec reads them.
+ */
+import fs from 'node:fs'
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { removeTask, send } from './thread-reply-card-helpers'
+import { framesDrawn } from './thread-close-motion-helpers'
+import { PROD, cardSel, openLead, preparePage } from './thread-leave-stay-helpers'
+import { ago as at, asked, card, cardBase, cardBefore, decisionsKey, greyed, holdSweepMoment, rail, swept, threadsOf } from './thread-sweep-helpers'
+import { SWEEP_ID } from '../../../src/core/org/thread-sweep'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const OUT = process.env.SWEEP_OUT ?? 'test-results/thread-sweep-still'
+const ON = [...PROD, SWEEP_ID]
+const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_pop_up: true, threads_feed_stable: true, [SWEEP_ID]: true }
+const OPTIONS = [
+  { id: 'o-oak', label: 'Oak stakes', detail: 'Last ten years', recommended: true },
+  { id: 'o-ash', label: 'Ash stakes', detail: 'Cheaper, last four' },
+]
+const BEDS = ['Seed tray one', 'Seed tray two', 'Seed tray three', 'Seed tray four', 'Seed tray five', 'Seed tray six']
+/** Tall enough that a card and the one under it are in view, keys and all. */
+const VIEWS = [{ width: 390, height: 1600 }, { width: 1440, height: 1400 }, { width: 2504, height: 1400 }] as const
+const hx = (n: number) => n.toString(16).padStart(12, '0')
+const leads = VIEWS.map((v, i) => {
+  const id = (n: number) => `th-${hx(0xd5000 + i * 0x100 + n)}`
+  return { v, project: `Still beds ${v.width} ${STAMP}`, task: '', need: id(1), beds: BEDS.map((_, k) => id(0x10 + k)), old: [id(0x20), id(0x21)] }
+})
+const made: string[] = []
+let releaseServer: RestoreServerFlags | undefined
+let releaseMoment: ((later: APIRequestContext) => Promise<void>) | undefined
+
+test.describe.configure({ mode: 'default' })
+test.setTimeout(300_000)
+
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(400_000)
+  if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
+  const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+  releaseServer = await holdServerFlags(request, walnutHome, SERVER_ON)
+  releaseMoment = await holdSweepMoment(request, walnutHome)
+  fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
+  fs.mkdirSync(OUT, { recursive: true })
+  for (const l of leads) {
+    made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Bed work ${l.v.width} ${STAMP}`, project: l.project, source: 'local' })).task.id)
+    l.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: l.project })).task.id
+    made.push(l.task)
+    fs.writeFileSync(`${walnutHome}/org/threads/${l.task}.json`, JSON.stringify({ version: 1, taskId: l.task, threads: [
+      { ...cardBase(STAMP, l.need, 'Fruit cage', 'needs', 2), reply: 'Which stakes for the fruit cage?', replyAt: at(1), options: OPTIONS, messages: [asked(`tm-${l.need.slice(3)}`, 6, 'Plan the fruit cage.')] },
+      ...l.beds.map((id, k) => ({ ...cardBase(STAMP, id, BEDS[k]!, 'answered', 10 + k), messages: [asked(`tm-${id.slice(3)}`, 13 + k, 'Is the tray sown?', { text: `Yes: ${BEDS[k]!.toLowerCase()} is sown and under glass.`, minAgo: 10 + k })] })),
+      ...l.old.map((id, k) => cardBefore(STAMP, id, k ? 'The old cold frame' : 'The old water trough')),
+    ] }))
+    await expect.poll(async () => (await threadsOf(request, l.task)).some((t) => t.id === l.need), { timeout: 30_000 }).toBe(true)
+  }
+})
+
+test.afterAll(async ({ request }) => {
+  await releaseMoment?.(request)
+  await releaseServer?.(request)
+  for (const id of made) await removeTask(request, id)
+})
+
+/** Reads the top of every card on screen now, then each frame until the answer is asked for. */
+async function watch(p: Page): Promise<(what: string) => Promise<void>> {
+  await framesDrawn(p, 10)
+  await p.evaluate(() => {
+    const list = document.querySelector('[data-testid="org-rail"]')!
+    const tops = () => new Map([...list.querySelectorAll<HTMLElement>('[data-testid="org-thread"][data-thread-id]:not([data-copy])')].map((e) => [e.dataset.threadId!, e.getBoundingClientRect()] as const).filter(([, r]) => r.height > 0 && r.top < innerHeight && r.bottom > 0).map(([id, r]) => [id, r.top] as const))
+    const was = tops()
+    const rec = { cards: was.size, far: {} as Record<string, number>, frames: 0, stop: false }
+    ;(window as unknown as { __still: typeof rec }).__still = rec
+    const look = () => {
+      if (rec.stop) return
+      rec.frames++
+      const now = tops()
+      for (const [id, top] of was) { const d = now.has(id) ? now.get(id)! - top : NaN; if (Number.isNaN(d) || Math.abs(d) > Math.abs(rec.far[id] ?? 0)) rec.far[id] = Number.isNaN(d) ? 9999 : Math.round(d * 10) / 10 }
+      requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+  })
+  return async (what) => {
+    await framesDrawn(p, 30)
+    const rec = await p.evaluate(() => { const r = (window as unknown as { __still: { cards: number; far: Record<string, number>; frames: number; stop: boolean } }).__still; r.stop = true; return { cards: r.cards, far: r.far, frames: r.frames } })
+    expect(rec.cards, `${what}: cards on screen`).toBeGreaterThan(1)
+    expect(rec.frames, `${what}: frames read`).toBeGreaterThan(5)
+    const moved = Object.entries(rec.far).filter(([, d]) => Math.abs(d) > 1)
+    console.log(`still: ${what}: ${JSON.stringify(rec)}`)
+    expect.soft(moved, `${what}: no card on screen moves`).toEqual([])
+  }
+}
+
+for (const l of leads) {
+  test(`at ${l.v.width} px: no press of the sweep, nor of a card beside it, moves a card he sees`, async ({ page: p, request }) => {
+    // The end of the Undo's time comes when the test says so: the one timer that long is held.
+    await p.addInitScript(() => {
+      const real = window.setTimeout.bind(window)
+      const w = window as unknown as { __undoOver?: () => void; setTimeout: unknown }
+      w.setTimeout = (fn: () => void, ms?: number, ...args: unknown[]) => { if (ms === 15 * 60_000) { w.__undoOver = fn; return real(() => {}, 1e9) } return real(fn as TimerHandler, ms, ...args) }
+    })
+    await preparePage(p, { width: 1440, height: 1400, theme: 'light' }, ON)
+    await openLead(p, l.project, l.beds[0]!)
+    await p.setViewportSize(l.v)
+    const r = rail(p)
+    const shot = (name: string) => p.screenshot({ path: `${OUT}/${l.v.width}-${name}.png` })
+    await expect(r.getByTestId('thread-sweep-older-words')).toBeVisible({ timeout: 30_000 })
+    await framesDrawn(p, 60)
+    await shot('0-start')
+
+    await r.getByTestId('thread-sweep-older-ack').click()
+    const scope = p.getByTestId('thread-sweep-scope')
+    const yes = scope.locator('button[data-scope="node"]')
+    await expect(yes).toBeVisible()
+    let still = await watch(p)
+    await yes.click()
+    await expect(r.getByTestId('thread-sweep-older-done')).toBeVisible({ timeout: 30_000 })
+    await still('Acknowledge all before')
+    await shot('1-older-done')
+
+    still = await watch(p)
+    await r.getByTestId('thread-sweep-undo').click()
+    await expect(r.getByTestId('thread-sweep-older-words')).toBeVisible({ timeout: 30_000 })
+    await still('its Undo')
+
+    await r.getByTestId('thread-sweep-older-ack').click()
+    await yes.click()
+    await expect(r.getByTestId('thread-sweep-undo')).toBeVisible({ timeout: 30_000 })
+    still = await watch(p)
+    await p.evaluate(() => (window as unknown as { __undoOver: () => void }).__undoOver())
+    await expect(r.getByTestId('thread-sweep-undo')).toHaveAttribute('aria-disabled', 'true')
+    await still('the end of the time for its Undo')
+
+    // The sweep on the decision, then the Acknowledge of the next card in view.
+    await expect(card(p, l.need).getByTestId('org-answer-option')).toHaveCount(2, { timeout: 90_000 })
+    await decisionsKey(p).click()
+    await expect.poll(() => swept(p), { timeout: 30_000 }).toBe(l.need)
+    await framesDrawn(p, 60)
+    await shot('2-on-decision')
+    // On a phone the card he decides on fills the pane: he scrolls to the next one's key.
+    const inView = () => p.evaluate((ids) => ids.find((id) => { const k = document.querySelector(`[data-testid="org-rail"] [data-thread-id="${id}"] [data-testid="org-thread-entry-ack"]`)?.getBoundingClientRect(); return !!k && document.elementFromPoint(k.x + k.width / 2, k.y + k.height / 2)?.closest('[data-testid="org-thread-entry-ack"]') !== null && k.top > 0 && k.bottom < innerHeight }) ?? null, l.beds)
+    const pane = (await r.locator('.org-rail-body').boundingBox())!
+    await p.mouse.move(pane.x + pane.width / 2, pane.y + pane.height / 2)
+    let beside = await inView()
+    for (let i = 0; i < 12 && !beside; i++) { await p.mouse.wheel(0, 80); await framesDrawn(p, 20); beside = await inView() }
+    expect(beside, 'another card with its Acknowledge in view').not.toBeNull()
+    still = await watch(p)
+    await p.locator(cardSel(beside!)).getByTestId('org-thread-entry-ack').first().click()
+    await greyed(card(p, beside!))
+    await still('the Acknowledge of a card beside the one the sweep was on')
+    await shot('3-beside-acknowledged')
+
+    // The last open decision, answered by a click from the very top of the list.
+    const list = r.locator('.org-rail-body')
+    const over = (await list.boundingBox())!
+    await p.mouse.move(over.x + over.width / 2, over.y + over.height / 2)
+    for (let i = 0; i < 8 && (await list.evaluate((el) => el.scrollTop)) > 0; i++) { await p.mouse.wheel(0, -3000); await framesDrawn(p, 6) }
+    await framesDrawn(p, 60)
+    still = await watch(p)
+    await card(p, l.need).getByTestId('org-answer-option').nth(1).click()
+    await expect.poll(async () => (await threadsOf(request, l.task)).find((t) => t.id === l.need)?.messages.some((x) => x.text === OPTIONS[1]!.label), { timeout: 30_000 }).toBe(true)
+    await expect(decisionsKey(p)).toHaveText('0 decisions open', { timeout: 30_000 })
+    await expect(decisionsKey(p)).toHaveAttribute('aria-disabled', 'true')
+    await still('the last open decision answered')
+    await shot('4-decided')
+  })
+}

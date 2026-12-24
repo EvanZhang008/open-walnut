@@ -66,7 +66,7 @@ describe('the bar row of a Threads list: its height depends on its width and its
     expect(keys.body).toMatch(/\.thread-sweep-top > \.thread-sweep-open \+ \.thread-sweep-count \{\s*grid-column:\s*1 \/ -1;\s*\}/)
     expect(keys.body).not.toMatch(/grid-row:\s*2/)
     // The count's part is the element after the decisions key, and holds the count key (or the words) and the note.
-    expect(read('components/org/ThreadSweepBar.tsx')).toMatch(/\{words\.open && <span className="thread-sweep-open"[^\n]*\n(?:\s*\{\/\*[\s\S]*?\*\/\}\n)?\s*<span className="thread-sweep-count">/)
+    expect(read('components/org/ThreadSweepBar.tsx')).toMatch(/\{decisionsLine && <span className="thread-sweep-open"[^\n]*\n(?:\s*\{\/\*[\s\S]*?\*\/\}\n)?\s*<span className="thread-sweep-count">/)
     // The one line's block takes it back: one flex line in the first column, as under the keys' threshold, the count's part no box of its own.
     expect(one.body).toMatch(/\.thread-sweep > \.thread-sweep-top \{[^}]*grid-column:\s*1;[^}]*display:\s*flex/)
     expect(one.body).toMatch(/\.thread-sweep-top > \.thread-sweep-count \{\s*display:\s*contents;\s*\}/)

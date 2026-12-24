@@ -18,6 +18,14 @@
  *
  * A line that leaves with the key he pressed in it (the Undo, a line's Dismiss) hands the focus on,
  * never to the page (useThreadSweepLineLeft.ts).
+ *
+ * A line he has seen never leaves by itself or by his press, nor changes its height: the row stands
+ * above every card, so each px of it moves them all (2026-12-23, the user: the page is static, what he
+ * pressed only greys). So the decisions key and the older cards' line stay for the visit, greyed at
+ * none ("0 decisions open"), the line of an acknowledged batch is the older line with other words and its
+ * Undo in the key's place, and an Undo whose time is over stays, greyed. (A failure, and what an Undo
+ * could not bring back as it was, are news and have a line of their own.)
+ * Guard: tests/e2e/browser/thread-sweep-still.spec.ts.
  */
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
@@ -28,7 +36,7 @@ import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { log } from '@/utils/log';
-import { ackBeforeLabel, olderWords } from '../../../../src/core/org/thread-sweep';
+import { ackBeforeLabel, decisionsWords, olderWords } from '../../../../src/core/org/thread-sweep';
 import { ACK_WORD } from './stay-words';
 import { SWEEP_OLDER_KEY, SWEEP_RUN_KEY } from './thread-sweep-frame';
 import { NOTHING_TO_ACK, OLDER_SCOPE_NOTE, OLDER_UNDO_MS, REFUSED_BACK, ackOlderKey, countKeyName, olderCards, olderScopes, refusedWords, undoneWords } from './thread-sweep-page-model';
@@ -50,8 +58,22 @@ export function ThreadSweepBar({ sweep }: { sweep: ThreadSweep }) {
   return <SweepBar key={sweep.node} sweep={sweep} node={sweep.node} />;
 }
 
+/** `on` now, or at any draw before in this visit. */
+function useOnceDrawn(on: boolean): boolean {
+  const [was, setWas] = useState(on);
+  if (on && !was) setWas(true);
+  return on || was;
+}
+
 function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
   const { words } = sweep;
+  const decisionsLine = useOnceDrawn(!!words.open);
+  const olderLine = useOnceDrawn(sweep.older > 0);
+  // What an Undo brought back, said until the list has it: the line never reads 0 in between.
+  const [brought, setBrought] = useState(0);
+  if (brought && sweep.older) setBrought(0);
+  /** The older cards of this view when the batch was made: the batch may be every view's. */
+  const inView = useRef(0);
   const [batch, setBatch] = useState<Batch | null>(null);
   // Why the Undo of the batch did not go (the choice says its own failure inside itself: OlderLine).
   const [failure, setFailure] = useState<string | null>(null);
@@ -62,27 +84,24 @@ function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
   const barRef = useRef<HTMLDivElement>(null);
   // A line that leaves with the key he pressed in it: the focus goes on to what the bar draws now.
   const lineLeft = useThreadSweepLineLeft(barRef);
-  // The line of a batch stays as long as the server keeps the batch for its Undo, or until he leaves the view.
+  // Its Undo is his as long as the server keeps the batch; the line itself stays until he leaves the view.
   useEffect(() => {
-    if (!batch) return undefined;
-    const id = window.setTimeout(() => setBatch(null), OLDER_UNDO_MS);
+    if (!batch || batch.gone) return undefined;
+    const id = window.setTimeout(() => setBatch({ ...batch, gone: true }), OLDER_UNDO_MS);
     return () => window.clearTimeout(id);
   }, [batch]);
-  // The key he pressed is gone (the choice once the batch is made; the Undo once the server keeps the
-  // batch no more, when that dropped the focus): the line that says what happened takes the focus, never the page.
-  useEffect(() => {
-    const line = doneRef.current;
-    if (!batch || !line) return;
-    const active = line.ownerDocument.activeElement;
-    if (!batch.gone || !active || active === line.ownerDocument.body) line.focus({ preventScroll: true });
-  }, [batch]);
+  // The key he pressed is gone (the choice, once the batch is made): the line that says what happened
+  // takes the focus, never the page. (An Undo that can no longer be taken stays, greyed, with his focus.)
+  const batchId = batch?.id;
+  useEffect(() => { if (batchId) doneRef.current?.focus({ preventScroll: true }); }, [batchId]);
   const undo = async () => {
-    if (!batch || busy) return;
+    if (!batch || batch.gone || busy) return;
     setBusy(true);
     setFailure(null);
     try {
       const took = await undoSweepOlder(batch.id);
       setBatch(null);
+      setBrought(Math.min(took.cards, inView.current));
       setUndone(undoneWords(took.cards, took.gone, took.reopened));
       // The Undo left with its line: the cards it brought back have their line again, which takes the focus once drawn.
       lineLeft(took.cards > 0);
@@ -95,14 +114,16 @@ function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
       setBusy(false);
     }
   };
+  // Its Undo over and cards older again: the line is theirs, with a key to press (once he read why an Undo did not go).
+  const doneLine = batch && !(batch.gone && sweep.older > 0 && !failure) ? batch : null;
   return (
-    <div ref={barRef} className={words.open ? 'thread-sweep has-decisions' : 'thread-sweep'} data-testid="thread-sweep">
+    <div ref={barRef} className={decisionsLine ? 'thread-sweep has-decisions' : 'thread-sweep'} data-testid="thread-sweep">
       <div className="thread-sweep-top">
         {/* The decisions that are open: a key of their own and the first thing the row says, before
             the count key or the words that stand in its place. Always this one place in the row, so
             the key stays the same element (and keeps his focus) when the count key gives way to the
             words or comes back. */}
-        {words.open && <span className="thread-sweep-open" data-testid="thread-sweep-open"><DecisionsKey sweep={sweep} /></span>}
+        {decisionsLine && <span className="thread-sweep-open" data-testid="thread-sweep-open"><DecisionsKey sweep={sweep} /></span>}
         {/* The count and its note are one part of the line: in a row of the middle widths, under a
             decisions key, they are the line under it, the row's whole width (thread-list-bar.css). */}
         <span className="thread-sweep-count">
@@ -119,29 +140,29 @@ function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
           <NoticeClose onClose={() => { sweep.dismissRefused(); lineLeft(); }} label="Dismiss: the card keeps its own line" testId="thread-sweep-refused-close" />
         </p>
       )}
-      {batch ? (
-        <p ref={doneRef} className="thread-sweep-older" data-testid="thread-sweep-older-done" tabIndex={-1}>
-          <span className="thread-sweep-said thread-sweep-words" data-testid="thread-sweep-older-done-words">{ICON_CHECK}{ACK_WORD} {olderCards(batch.cards)}</span>
-          {!batch.gone && <button type="button" className="btn btn-sm" data-testid="thread-sweep-undo" disabled={busy} aria-busy={busy || undefined} onClick={() => void undo()}>Undo</button>}
+      {doneLine ? (
+        <p ref={doneRef} className="thread-sweep-older thread-sweep-older-ask" data-testid="thread-sweep-older-done" tabIndex={-1}>
+          <span className="thread-sweep-said thread-sweep-words" data-testid="thread-sweep-older-done-words">{ICON_CHECK}{ACK_WORD} {olderCards(doneLine.cards)}</span>
+          <button type="button" className="btn btn-link btn-link-inline" data-testid="thread-sweep-undo" aria-disabled={busy || doneLine.gone || undefined} aria-busy={busy || undefined} title={doneLine.gone ? 'Too late to undo' : undefined} onClick={() => void undo()}>Undo</button>
         </p>
-      ) : sweep.older > 0 && (
-        <OlderLine node={node} older={sweep.older} day={sweep.day} onPress={() => setUndone(null)} onDone={(b) => { setFailure(null); setBatch(b); }} />
+      ) : olderLine && (
+        <OlderLine node={node} older={sweep.older || brought} day={sweep.day} onPress={() => setUndone(null)} onDone={(b) => { inView.current = sweep.older; setFailure(null); setBatch(b); }} />
       )}
-      {undone && !batch && (
+      {undone && !doneLine && (
         <p className="thread-sweep-undone" role="status" data-testid="thread-sweep-undone">
           <span className="thread-sweep-words" data-testid="thread-sweep-undone-words">{undone}</span>
           <NoticeClose onClose={() => { setUndone(null); lineLeft(); }} testId="thread-sweep-undone-close" />
         </p>
       )}
       {/* Why the Undo above did not happen, in its place until the next press. */}
-      {failure && batch && <SweepFailure why={failure} testId="thread-sweep-failure" />}
+      {failure && doneLine && <SweepFailure why={failure} testId="thread-sweep-failure" />}
     </div>
   );
 }
 
-/** "1 decision open" (its words a span: the key gives way with an ellipsis in a line too narrow, thread-sweep.css): to the next card that waits on his decision, whatever is unseen on it (useThreadSweep.ts nextDecision). */
+/** "1 decision open", greyed at none (its words a span: the key gives way with an ellipsis in a line too narrow, thread-sweep.css): to the next card that waits on his decision, whatever is unseen on it (useThreadSweep.ts nextDecision). */
 function DecisionsKey({ sweep }: { sweep: ThreadSweep }) {
-  return <button type="button" className="btn btn-link btn-link-inline" data-testid="thread-sweep-decisions" {...{ [SWEEP_RUN_KEY]: 'decisions' }} onClick={sweep.nextDecision}><span className="thread-sweep-open-words">{sweep.words.open}</span></button>;
+  return <button type="button" className="btn btn-link btn-link-inline" data-testid="thread-sweep-decisions" {...{ [SWEEP_RUN_KEY]: 'decisions' }} aria-disabled={!sweep.words.open || undefined} onClick={sweep.nextDecision}><span className="thread-sweep-open-words">{sweep.words.open ?? decisionsWords(0)}</span></button>;
 }
 
 /** Why a press on the bar's line did not happen: one line under the Undo (its words a span, cut as every line of the row is: thread-sweep.css), whole inside the choice. */
@@ -216,7 +237,7 @@ function OlderLine({ node, older, day, onPress, onDone }: { node: string; older:
   return (
     <p className="thread-sweep-older thread-sweep-older-ask" data-testid="thread-sweep-older">
       <span className="thread-sweep-words thread-sweep-older-words" data-testid="thread-sweep-older-words">{olderWords(older)}</span>
-      <button ref={btnRef} type="button" className="btn btn-link btn-link-inline" data-testid="thread-sweep-older-ack" {...{ [SWEEP_OLDER_KEY]: '' }} aria-haspopup="dialog" aria-expanded={open} onClick={() => { onPress(); setOpen(!open); }}>{label}</button>
+      <button ref={btnRef} type="button" className="btn btn-link btn-link-inline" data-testid="thread-sweep-older-ack" {...{ [SWEEP_OLDER_KEY]: '' }} aria-haspopup="dialog" aria-expanded={open} aria-disabled={!older || undefined} onClick={() => { if (!older) return; onPress(); setOpen(!open); }}>{label}</button>
       {open && createPortal(
         <div ref={menuRef} className={`org-answer-menu thread-sweep-scope wn-overlay${phone ? ' is-phone-layer' : ''}`} role="dialog" aria-label={label} data-testid="thread-sweep-scope" style={menuPlacementStyle(placement)} onPointerDown={(e) => e.stopPropagation()}>
           <div className="thread-sweep-scope-label">{label}</div>

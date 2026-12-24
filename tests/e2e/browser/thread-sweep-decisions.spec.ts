@@ -316,7 +316,8 @@ test('the decisions that are open have a key: it lands on each in turn, a number
   await expect.poll(() => choseOn(request, lead2.task, round[2]!, third), { timeout: 30_000 }).toBe(true)
   await greyed(card(p, round[2]!))
   await expect(said(p)).toHaveText('All seen', { timeout: 30_000 })
-  await expect(decisionsKey(p)).toHaveCount(0)
+  await expect(decisionsKey(p)).toHaveText('0 decisions open')
+  await expect(decisionsKey(p)).toHaveAttribute('aria-disabled', 'true')
 })
 
 test('at 1280 light and 390 dark: the decisions key and a decision under the sweep\'s focus fit and read', async ({ page: p }) => {

@@ -36,7 +36,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObj
 import type { OrgThread } from '@/api/org-threads';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import { tellKeeperOf } from '@/hooks/scroll-jump';
+import { tellKeeperOf, tellKeepersMoved } from '@/hooks/scroll-jump';
 import { scrollBoxOf } from '@/utils/open-at-newest';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { usePageViewOf } from '@/utils/view-memory';
@@ -432,8 +432,8 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     // and under the list (which changes the box's range), then the place is read again and taken.
     const take = (): boolean => {
       if (box.querySelector(`[${PLACED_ATTR}]`)) return false;
-      // A view with a place saved that stands there already: nothing to write, no one to tell. (A view
-      // with none goes to its top, the keeper told: the room it kept above the list goes too.)
+      // A view with a place saved that stands there already: nothing to write. (A view with none goes to
+      // its top, the keeper told: the room it kept above the list goes too.)
       if (place && Math.abs(off()) < 0.5) return true;
       // The place is further down than the box can go: no write would move it, and the room the keeper
       // gives back only shortens the box's range, so the keeper keeps what it holds.
@@ -447,6 +447,10 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     // its place until they are in.
     const filling = (): boolean => asCards(shown) && !!place?.row && !!root.current?.querySelector(STAND_IN);
     const reached = take();
+    // The box's keeper still holds the place of a row as the view he left drew it: it reads its place
+    // again in this one, whether or not anything was written. Left alone it put the List 25 px down, by
+    // room at the box's top, for the Tree's hint line that went (2026-12-23, a phone, the list at its start).
+    if (reached) tellKeepersMoved(box);
     if ((reached && !filling()) || !place || !root.current) { unreached.current = null; return; }
     // The box cannot reach the place yet (the card he left is gone and the list's cards are drawn after
     // their titles), or the list still fills above it: it is taken again while the pane settles, by the

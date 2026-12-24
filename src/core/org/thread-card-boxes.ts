@@ -37,6 +37,7 @@
 import type { CardEntry, CardView, ThreadExchange, ViewMessage, ViewThread } from './thread-view.js';
 import { cardMessages, carriedNoteText, exchangesOf, hasNodeWords, hisOpener, holdingAckRead, isInterim, summaryAt, summaryUnread, toldWaits, unreadReplyOf } from './thread-view.js';
 import { descriptionOf, splitEarlier, summaryHost, type Described } from './thread-reply-view.js';
+import type { AckSeen } from './thread-answer-ack.js';
 import { askedAfterSummary, decisionApart, decisionEntryOf, decisionWordsOf, type DecisionShape } from './choice-reads.js';
 import { choiceReadsRead } from './reads-nothing.js';
 
@@ -361,6 +362,17 @@ export function repeatsTitle(text: string | undefined, said: { title?: string; q
   return !!n && [said.title, said.question].some((s) => !!s && sameWords(s) === n);
 }
 
+/**
+ * The node's words of `kind` that only say again what is `said`. An update that tells what the title or
+ * the question asks ("Rain stopped." under "Rain stopped?") is an answer, never the words again; a first post
+ * was written with the title, so its end mark says nothing. Pure.
+ */
+function saysAgain(kind: string, text: string | undefined, said: { title?: string; question?: string }): boolean {
+  if (!repeatsTitle(text, said)) return false;
+  const tells = kind !== 'opener' && /[.!\u3002\uff01]$/.test(text!.trim());
+  return !tells || ![said.title, said.question].some((s) => !!s && /[?\uff1f]$/.test(s.trim()) && repeatsTitle(text, { title: s }));
+}
+
 /** A thread as the words its decision is said with are read: its title and what it asks. */
 type Asks = { title?: string; ask?: string; heldAsk?: unknown };
 /** What a card that waits on his decision says of it in its own places: its title, and the question it asks. Pure. */
@@ -370,13 +382,30 @@ const decisionSaid = (t: Asks): { title?: string; question?: string } => ({ titl
  * The node's words `text` on `t`, a thread that waits on his decision, only say that decision again (its
  * title or its question; a Board choice's thread opens with its title as its first post). They are the
  * decision's own words: answered, never acknowledged. So no box draws them (boxesOfCard), read or not, and
- * the sweep never counts them (thread-sweep.ts decisionOwn): the one rule for both. Pure.
+ * the sweep never counts them (thread-sweep.ts decisionOwn), and his answer reads them
+ * (choice-reads-seen.ts): the one rule for all three. Pure.
  */
-export const repeatsDecision = (text: string | undefined, t: Asks): boolean => repeatsTitle(text, decisionSaid(t));
+export const repeatsDecision = (kind: 'opener' | 'description', text: string | undefined, t: Asks): boolean => saysAgain(kind, text, decisionSaid(t));
 
-/** The boxes without those of the node's words alone (an opener, an update) that only repeat what is `said` (P8). Pure. */
+/**
+ * The node's words on `t`, a thread that waits on his decision, that only say the decision again
+ * (repeatsDecision: a Board choice opens with its title). No box draws them, so the sweep never counts them
+ * (thread-sweep.ts decisionOwn) and his answer reads them (choice-reads-seen.ts). Words that carry an
+ * earlier note keep their box, whose Acknowledge is that note's only key. Pure.
+ */
+export function decisionRepeats<M extends ViewMessage>(t: Asks, card: Pick<CardView<M>, 'entries'>): AckSeen[] {
+  return (card.entries ?? []).flatMap((e) => [
+    ...(e.kind !== 'exchange' && !e.earlier && repeatsDecision(e.kind, e.text, t) ? [{ id: e.kind, at: e.at }] : []),
+    // The update an answer drawn after it replaced.
+    ...(e.previous && !e.earlier && repeatsDecision('description', e.previous.text, t) ? [{ id: 'description', at: e.previous.at }] : []),
+  ]);
+}
+
+/** The boxes without those of the node's words alone (an opener, an update) that only repeat what is `said` (P8). One that carries an earlier note stays: its Acknowledge is that note's only key. Pure. */
 function withoutRepeats<M extends ViewMessage>(b: CardBoxes<M>, said: { title?: string; question?: string }): CardBoxes<M> {
-  const says = (x: CardBox<M>) => !!x.messages.length || (x.kind !== 'opener' && x.kind !== 'update') || !repeatsTitle(x.text, said);
+  // The replaced update reads the unread note behind Earlier (carrierOf).
+  const noted = b.earlier.some((x) => x.key === NOTE_KEY && !!x.unread);
+  const says = (x: CardBox<M>) => !!x.messages.length || (x.kind !== 'opener' && x.kind !== 'update') || !!x.entry?.earlier || (!!x.history && noted) || !saysAgain(x.kind, x.text, said);
   return b.open.every(says) && b.earlier.every(says) ? b : { ...b, open: b.open.filter(says), earlier: b.earlier.filter(says) };
 }
 

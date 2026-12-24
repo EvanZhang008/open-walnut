@@ -304,11 +304,13 @@ function withoutHisWords(drawn: OrgThread, s: Stay): OrgThread {
  * (`left`, thread-left.ts), so the mark does not come only when the stay lets the card go: the lists
  * read a mark that comes as his own leave and draw no line where the card stood (thread-moves.ts
  * ackedBetween), and the stay's end is no leave of his (QA 2026-12-10: no line after a Follow up's
- * stay, where a Snooze left one). Pure.
+ * stay, where a Snooze left one); and with the status the server says of it now, which its head reads
+ * (ConversationStatus.tsx useHeadStatus holds it by its own rule). Pure.
  */
 function withLeft(picture: OrgThread, live: OrgThread): OrgThread {
-  if (live.left === picture.left) return picture;
-  const out = { ...picture };
+  const status5 = (t: OrgThread) => (t as { status5?: unknown }).status5;
+  if (live.left === picture.left && status5(live) === status5(picture)) return picture;
+  const out = { ...picture, ...(status5(live) ? { status5: status5(live) } : {}) } as OrgThread;
   if (live.left) out.left = live.left; else delete out.left;
   return out;
 }

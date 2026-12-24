@@ -116,6 +116,17 @@ const ALL = 14, ASKED = 15, SHORT = 16
 const CLEARED = 17
 /** A long answer and a short one; one more question from the card's field and one from a message's Reply, each answered by the session. */
 const ASKS = [18, 19] as const
+/** Three short answers to read and one he snoozed, no decision: what its head says as he reads them. */
+const HEAD = 20
+const headCard = (w: Width) => ({
+  ...base(threadId(w, HEAD), `Bean poles ${w}`), state: 'answered',
+  messages: [
+    message(msg(w, HEAD, 'short'), 1, 60, 'Are the poles up?', 'All eight, along the south bed.'),
+    message(msg(w, HEAD, 'snoozed'), 2, 50, 'When do we sow the beans?', 'In the middle of May.', {}, { snoozed: { until: new Date(now + 6 * 3_600_000).toISOString(), at: at(20), by: 'human' } }),
+    message(msg(w, HEAD, 'long'), 3, 40, 'Are they tied at the top?', 'Yes, with the green twine.'),
+    message(msg(w, HEAD, 'mine'), 4, 30, 'And the old poles?', 'Stacked behind the shed.'),
+  ],
+})
 const tallCard = (w: Width) => ({
   ...base(threadId(w, TALL), `Bulb rows ${w}`), state: 'answered',
   messages: [message(msg(w, TALL, 'short'), 1, 30, 'How do the rows go in the south bed?', LONG), message(msg(w, TALL, 'long'), 2, 20, 'And in the north bed?', LONG)],
@@ -147,7 +158,7 @@ test.beforeAll(async ({ request }) => {
   made.push(lead.task)
   lead.below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Prune the pears ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: lead.task })).task.id
   made.push(lead.below)
-  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [nodeCard(w, WALK, `Planting day ${w}`), nodeCard(w, REPLY, `Watering plan ${w}`), asideCard(w), readCard(w, ONE, 'Pond net'), readCard(w, TWO, 'Pond pump', 2), readCard(w, KEPT, 'Pond fence', 2), tallCard(w), readCard(w, WORDS, 'Pond heater', 2), readCard(w, LAST, 'Pond light', 2), readCard(w, SENT, 'Pond cover', 2), ...[ALL, ASKED, CLEARED].map((n) => ({ ...tallCard(w), ...base(threadId(w, n), `Bulb rows ${n} ${w}`), messages: tallCard(w).messages.map((m, i) => ({ ...m, id: msg(w, n, i ? 'long' : 'short') })) })), readCard(w, SHORT, 'Pond gate', 2), ...ASKS.map((n) => { const c = readCard(w, n, `Pond pipe ${n}`, 2); return { ...c, messages: [message(msg(w, n, 'short'), 1, 30, 'Is the pond net in place?', LONG), c.messages[1]!] } }), { ...tallCard(w), ...base(threadId(w, WHOLE), `Bulb order whole ${w}`), messages: [message(msg(w, WHOLE, 'short'), 1, 30, 'How do the rows go by the wall?', LONG)] }]).concat(PAIR.map(pairCard)))
+  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [nodeCard(w, WALK, `Planting day ${w}`), nodeCard(w, REPLY, `Watering plan ${w}`), asideCard(w), headCard(w), readCard(w, ONE, 'Pond net'), readCard(w, TWO, 'Pond pump', 2), readCard(w, KEPT, 'Pond fence', 2), tallCard(w), readCard(w, WORDS, 'Pond heater', 2), readCard(w, LAST, 'Pond light', 2), readCard(w, SENT, 'Pond cover', 2), ...[ALL, ASKED, CLEARED].map((n) => ({ ...tallCard(w), ...base(threadId(w, n), `Bulb rows ${n} ${w}`), messages: tallCard(w).messages.map((m, i) => ({ ...m, id: msg(w, n, i ? 'long' : 'short') })) })), readCard(w, SHORT, 'Pond gate', 2), ...ASKS.map((n) => { const c = readCard(w, n, `Pond pipe ${n}`, 2); return { ...c, messages: [message(msg(w, n, 'short'), 1, 30, 'Is the pond net in place?', LONG), c.messages[1]!] } }), { ...tallCard(w), ...base(threadId(w, WHOLE), `Bulb order whole ${w}`), messages: [message(msg(w, WHOLE, 'short'), 1, 30, 'How do the rows go by the wall?', LONG)] }]).concat(PAIR.map(pairCard)))
   writeLeadThreads(walnutHome, lead.below, WIDTHS.map(belowCard))
   await send(request, 'patch', `/api/tasks/${lead.below}`, { threads_on: true })
   // The lead's own session, on the stand-in CLI: where his replies go.
@@ -558,6 +569,30 @@ for (const width of WIDTHS) {
     await still(page, card, '5b-picked-with-words', width)
   })
 
+  test(`${width}: the head asks him to read while a message does, and stops with his last Acknowledge, not at his Clear all`, async ({ page }) => {
+    const card = await openCard(page, width, threadId(width, HEAD))
+    const head = card.getByTestId('org-thread-state').first()
+    const parts = ['short', 'long', 'mine'] as const
+    await expect(head).toHaveText('Need you to read')
+    for (const part of parts) {
+      await expect(head, `before his Acknowledge of ${part}`).toHaveText('Need you to read')
+      const box = boxOf(card, msg(width, HEAD, part))
+      await bring(box)
+      await box.getByTestId('org-thread-entry-ack').click()
+      await expect(box, `${part} greys in place`).toHaveAttribute('data-ack-stay-box', /.*/)
+    }
+    // Every one acknowledged, one snoozed: the greyed card still stands there, and its head says it waits.
+    await expect(card).toBeVisible()
+    await expect(head).toHaveText('Wait')
+    await still(page, card, '5c-head-all-read', width)
+    // His Undo of one brings its ask back at once, and his Acknowledge of it ends it again.
+    const last = boxOf(card, msg(width, HEAD, 'mine'))
+    await last.getByTestId('thread-ack-stay-undo').click()
+    await expect(head, 'after his Undo').toHaveText('Need you to read')
+    await last.getByTestId('org-thread-entry-ack').click()
+    await expect(head).toHaveText('Wait')
+  })
+
   test(`${width}: Reply on every status opens there, keeps his words through another Acknowledge, and is filed under that message`, async ({ page, request }) => {
     const id = threadId(width, REPLY)
     const card = await openCard(page, width, id)
@@ -796,16 +831,20 @@ for (const width of WIDTHS) {
     // Every frame from his press on: a copy that fades over the card, a message folded to a line, one of the two gone.
     await page.evaluate(({ id: of, keys }) => {
       const seen = { copies: 0, lines: 0, gone: 0 }, moves: string[] = [], from = performance.now()
-      Object.assign(window, { seen, moves, framesSeen: 0 })
-      let last = '', first = true
+      Object.assign(window, { seen, moves, framesSeen: 0, farthest: 0 })
+      let last: number[] | null = null
       const step = () => {
         const c = document.querySelector(`.main-page-session-column [data-testid="org-thread"][data-thread-id="${of}"]`)
         let list = c?.parentElement
         while (list && !(/(auto|scroll)/.test(getComputedStyle(list).overflowY) && list.scrollHeight > list.clientHeight)) list = list.parentElement
         // The card, and the message under the one he replied to: the field he wrote in keeps its place.
-        const y = [c, c?.querySelector(`[data-entry="${keys[1]}"]`)].map((el) => Math.round(el?.getBoundingClientRect().top ?? NaN)).join(' and ')
-        if (y !== last && !first) moves.push(`${Math.round(performance.now() - from)} ms: ${last} to ${y}, card ${c?.getBoundingClientRect().height}, scrolled ${list?.scrollTop} of ${list ? list.scrollHeight - list.clientHeight : ''}`)
-        last = y; first = false
+        const y = [c, c?.querySelector(`[data-entry="${keys[1]}"]`)].map((el) => el?.getBoundingClientRect().top ?? NaN)
+        // By the part of a pixel, not the whole ones: a place of 492.49 that reads 492.51 moved nothing he sees.
+        const far = Math.max(...y.map((n, i) => Math.abs(n - (last ?? y)[i]!)))
+        const w = window as never as { farthest: number }
+        w.farthest = Math.max(w.farthest, far)
+        if (!(far <= 1)) moves.push(`${Math.round(performance.now() - from)} ms: ${last?.join(' and ')} to ${y.join(' and ')}, card ${c?.getBoundingClientRect().height}, scrolled ${list?.scrollTop} of ${list ? list.scrollHeight - list.clientHeight : ''}`)
+        last ??= y
         seen.copies = Math.max(seen.copies, document.querySelectorAll('[data-leaving]').length)
         seen.lines = Math.max(seen.lines, c?.querySelectorAll('[data-testid="org-thread-box-line"], [data-testid="org-thread-folded"]').length ?? 0)
         if (keys.some((k) => !c?.querySelector(`[data-entry="${k}"]`))) seen.gone++
@@ -825,6 +864,7 @@ for (const width of WIDTHS) {
     await expect(card.locator('[data-testid="org-thread-entry"]', { hasText: words }).last(), 'what he sent is not acknowledged').toContainText(/WIP/)
     await page.screenshot({ path: `${STILLS}/reply-sent-${width}.png` })
     expect(await page.evaluate(() => (window as never as { seen: unknown }).seen)).toEqual({ copies: 0, lines: 0, gone: 0 })
+    console.log(`his Reply at ${width}: the farthest anything stood from its place: ${await page.evaluate(() => (window as never as { farthest: number }).farthest)} px`)
     expect(await page.evaluate(() => (window as never as { moves: string[] }).moves), 'the card stands where it stood, in every frame').toEqual([])
     expect(Math.abs((await card.boundingBox())!.y - head.y), 'and at the end').toBeLessThanOrEqual(1)
     expect(Math.abs((await box.boundingBox())!.y - first.y), 'and so does the message he replied to').toBeLessThanOrEqual(1)

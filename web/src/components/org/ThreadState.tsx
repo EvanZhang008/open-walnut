@@ -47,6 +47,8 @@ export function ThreadState({ badge, threadId, signal = false, was, unread = fal
   const now = useMinuteNow(!!stay?.gone);
   const gone = stay?.gone ? { word: goneState(stay.row, stay.gone, now) } : null;
   const word = gone ? gone.word : chose === undefined ? undefined : stateWordOf(chose);
+  // A card's word stands in its room from the start: a press that changes it changes no box, to the part of a pixel.
+  const room = was ?? badge.was ?? (threadId === undefined ? undefined : badge.label);
   const known = badge.group === 'known' && !unread;
   const dot = unread ? GROUP_DOT.needs : badge.dot;
   if (signal && badge.group === 'needs' && word === undefined) {
@@ -59,7 +61,7 @@ export function ThreadState({ badge, threadId, signal = false, was, unread = fal
   return (
     <span className="org-thread-state" data-testid="org-thread-state" data-group={badge.group} {...(unread ? { 'data-unread': 'true', title: UNREAD_REPLY_WORDS } : {})}>
       <i className={known ? 'is-known' : undefined} style={word === '' ? { opacity: 0 } : known ? undefined : { background: dot }} />
-      {word === undefined ? wordInRoom(badge.label, { was, own: was === badge.label }) : wordInRoom(word, { was: badge.label, title: gone ? undefined : chose })}
+      {word === undefined ? wordInRoom(badge.label, { was: room, own: room === badge.label }) : wordInRoom(word, { was: badge.was ?? badge.label, title: gone ? undefined : chose })}
     </span>
   );
 }

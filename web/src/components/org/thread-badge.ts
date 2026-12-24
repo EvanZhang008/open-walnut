@@ -26,7 +26,8 @@ export const GROUP_DOT: Record<ThreadGroup, string> = {
 };
 
 /** `stands`: drawn for him for an unread reply, its word where the work stands (threadGroupWhy): nothing on it is a result to close. */
-export interface ThreadBadge { group: ThreadGroup; label: string; dot: string; stands?: StandsGroup }
+/** `was`: the word it had at his press, whose room `label` keeps while the card is held (ThreadState.tsx). */
+export interface ThreadBadge { group: ThreadGroup; label: string; dot: string; stands?: StandsGroup; was?: string }
 
 /** A card's group, word and dot. `listed`: his view lists it now (listedForHim), as groupThreads reads it; `working`: the tasks he reads as Working now (useAtWork) and `node`: the task whose Threads these are, as its list reads them; `shared`: the answers shared among the node's own threads, as its list reads them (nodeShared). Pure. */
 export function threadBadge(t: GroupedThread & { forNow?: string }, listed: boolean, now: number, working?: WorkingTasks, node?: string, shared?: ReadonlySet<string>): ThreadBadge {

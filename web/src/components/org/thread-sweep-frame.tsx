@@ -48,7 +48,7 @@ export const sweepRunKeyOf = (root: Element, run: SweepRun): HTMLButtonElement |
  * when the list draws no card.
  */
 export function lineLeftTarget(bar: Element, wait: boolean): HTMLElement | null {
-  const older = bar.querySelector<HTMLElement>(`button[${SWEEP_OLDER_KEY}]`);
+  const older = bar.querySelector<HTMLElement>(`button[${SWEEP_OLDER_KEY}]:not([aria-disabled='true'])`);
   const count = bar.querySelector<HTMLElement>(`button[${SWEEP_RUN_KEY}="count"]`);
   const to = lineLeftFocus({ older: !!older, count: !!count }, wait);
   if (to === 'older') return older;
@@ -86,6 +86,19 @@ export function ThreadSweepFoot({ on }: { on: boolean }) {
 }
 
 /**
+ * On a card the sweep stands on or stood on: which of its foot's lines has room (thread-sweep.css). The
+ * room outlives the focus and the key itself: a card he looks at keeps its height when he presses
+ * its Acknowledge, or one on the card beside it (2026-12-23: the line went with the focus, and every card
+ * below moved up 26 px). It goes when the sweep jumps on (dropSweepRooms), which moves the list anyway.
+ */
+const SWEEP_ROOM = 'data-sweep-room';
+
+/** The sweep jumps to the card `to`: the cards it stood on before give back the room of their key hint. */
+export function dropSweepRooms(root: Element, to: string): void {
+  for (const el of root.querySelectorAll<HTMLElement>(`[${SWEEP_ROOM}]`)) if (el.dataset.threadId !== to) el.removeAttribute(SWEEP_ROOM);
+}
+
+/**
  * Marks `frame` as the one that has the sweep's focus with what its keys do now (SWEEP_AT), and
  * writes the last number into its foot's line when its numbers choose. Called again whenever what
  * the card draws changes while it has the focus: a write is made only when it differs.
@@ -94,6 +107,8 @@ export function markSweepFrame(frame: HTMLElement): void {
   const options = sweepOptionsOf(frame);
   const keys = footKeys({ ack: !!sweepAckOf(frame), options: options.some(pressable) });
   if (frame.getAttribute(SWEEP_AT) !== keys) frame.setAttribute(SWEEP_AT, keys);
+  // One line's room at most, and once given never taken while he may be looking: a key that went leaves it empty.
+  if (keys && frame.getAttribute(SWEEP_ROOM) !== keys) frame.setAttribute(SWEEP_ROOM, keys);
   const last = keys === 'pick' ? pickKeys(options.length)?.last ?? null : null;
   const cap = frame.querySelector<HTMLElement>(`[${PICK_LAST}]`);
   const to = frame.querySelector<HTMLElement>(`[${PICK_TO}]`);
@@ -104,7 +119,7 @@ export function markSweepFrame(frame: HTMLElement): void {
 /** Says on `frame` whether the sweep's keys act on it yet (SWEEP_KEYS). */
 export const saySweepKeys = (frame: HTMLElement, state: SweepKeysState): void => frame.setAttribute(SWEEP_KEYS, state);
 
-/** The sweep's focus left `frame`: its marks go. */
+/** The sweep's focus left `frame`: its marks go, the room of its key hint stays (SWEEP_ROOM). */
 export const unmarkSweepFrame = (frame: HTMLElement): void => { frame.removeAttribute(SWEEP_AT); frame.removeAttribute(SWEEP_KEYS); };
 
 /** The card's own frame for `id` in `root`: never its copy in Watching, its folded line or its stand-in. */

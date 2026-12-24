@@ -8,8 +8,9 @@ import type { OrgThread } from '@/api/org-threads';
 import { useExperimental } from '@/hooks/useExperimental';
 import { NoticeStatus } from '@/components/common/NoticeCard';
 import { pointInTime } from '@/utils/time';
-import { boxStatusOf, cardHeadStatus, conversationsOf, headBadgeOf, STATUS_LOOK, type HeadStatus, type ServedStatus5, type ThreadConversations } from './conversation-status';
+import { boxStatusOf, cardHeadStatus, conversationsOf, headBadgeOf, heldHeadStatus, STATUS_LOOK, type HeadStatus, type ServedStatus5, type ThreadConversations } from './conversation-status';
 import { placeOnly } from './ack-stay-place';
+import type { AckStays } from './ack-stay';
 import { useAckStaysOf } from './ack-stay-store';
 import type { ThreadBadge } from './thread-badge';
 import { boxesOfCard, type CardBoxes } from './thread-card-boxes-model';
@@ -56,25 +57,53 @@ export function useStayLive<L>(id: string, live: L | null): L | null {
   return said ? null : live;
 }
 
+const PENDING = 'pending';
+const WHOLE = 'whole';
+/**
+ * What his presses in this visit did on card `id`, for its head, as one string, so another card's press or
+ * another field of the stay draws no card anew: nothing (a card held for its place alone is drawn live: what it
+ * asks, it asks), his press still out, the card greyed whole, or the boxes greyed with the time each showed. Pure.
+ */
+function doneOn(m: AckStays, id: string): string {
+  const s = id ? m.stays.get(id) : undefined;
+  if (!s || placeOnly(s)) return '';
+  if (s.pending) return PENDING;
+  return s.whole ? WHOLE : [...s.boxes].map((b) => `${b}@${s.seen?.get(b) ?? ''}`).join(' ');
+}
+
+/** The thread's conversations as they are now (useConversations holds them through his stay). */
+function useConversationsNow(t: OrgThread | undefined): ThreadConversations | null {
+  const on = useExperimental('threads_conversation_status');
+  return useMemo(() => (on && t ? conversationsOf(t) : null), [on, t]);
+}
+
 /** The thread's conversations with the switch on and request data stored; else null (the card as before). Held while his stay greys it: an answer that came on a decision he asked about read "Need you to decide" till his next click (2026-12-22). */
 export function useConversations(t: OrgThread | undefined): ThreadConversations | null {
-  const on = useExperimental('threads_conversation_status');
-  const now = useMemo(() => (on && t ? conversationsOf(t) : null), [on, t]);
-  return useStayHeld(t?.id ?? '', now, { grey: true });
+  return useStayHeld(t?.id ?? '', useConversationsNow(t), { grey: true });
 }
 
 /**
  * The status a card's head says (cardHeadStatus), or null with none. `boxes`: the card's boxes as
  * drawn, null on a card that draws none; `cardKey`: it draws an Acknowledge of its own beside them
- * (CardBoxFootAck). Held while his stay greys the card, as its boxes.
+ * (CardBoxFootAck). While his stay greys the card or a box of it, held but for what he has done
+ * (heldHeadStatus): so it is read from the thread as it is now, never from the held conversations.
+ * `was`: what it said at his press, when that is another word: the new one takes its room (ThreadState).
  */
-export function useHeadStatus(t: OrgThread | undefined, boxes: Pick<CardBoxes, 'decision' | 'open' | 'earlier'> | null, cardKey = false): { status: HeadStatus } | null {
-  const c = useConversations(t);
+export function useHeadStatus(t: OrgThread | undefined, boxes: Pick<CardBoxes, 'decision' | 'open' | 'earlier'> | null, cardKey = false): { status: HeadStatus; was?: HeadStatus } | null {
+  const c = useConversationsNow(t);
   const below = useExperimental('threads_keys_below');
   const closed = !!t?.closed;
-  const now = useMemo(() => (c && below && c.of && boxes ? cardHeadStatus(c, boxes, { closed, cardKey }) : c?.status ?? null), [c, below, boxes, closed, cardKey]);
-  const status = useStayHeld(t?.id ?? '', now, { grey: true });
-  return useMemo(() => (status ? { status } : null), [status]);
+  const id = t?.id ?? '';
+  const done = useAckStaysOf((m) => doneOn(m, id));
+  const now = useMemo(() => {
+    if (!(c && below && c.of && boxes)) return c?.status ?? null;
+    if (done === PENDING) return null;
+    const read = done.split(' ');
+    return cardHeadStatus(c, boxes, { closed, cardKey: cardKey && done !== WHOLE, ...(done ? { greyed: (a: { id: string; at: string }) => done === WHOLE || read.includes(`${a.id}@${a.at}`) || read.includes(`${a.id}@`) } : {}) });
+  }, [c, below, boxes, closed, cardKey, done]);
+  const atPress = useStayHeld(id, now, { grey: true });
+  const status = atPress === now ? now : heldHeadStatus(atPress, now);
+  return useMemo(() => (status ? { status, ...(atPress && atPress !== status ? { was: atPress } : {}) } : null), [status, atPress]);
 }
 
 /**
@@ -98,10 +127,11 @@ export function useNamedStatus(t: OrgThread | undefined, shared: ReadonlySet<str
  * on every render: the memo reads its fields). With no conversations (the switch off, no request data,
  * or `null` handed in while a reply is written: the live word wins), the badge as it came.
  */
-export function useHeadBadge<B extends ThreadBadge | null>(badge: B, c: Pick<ThreadConversations, 'status'> | null): B {
+export function useHeadBadge<B extends ThreadBadge | null>(badge: B, c: { status: HeadStatus; was?: HeadStatus } | null): B {
   const status = badge && c ? c.status : null;
+  const was = c?.was;
   const { group, label, dot, stands } = badge ?? {};
-  const made = useMemo(() => (status && group && label !== undefined && dot !== undefined ? headBadgeOf({ group, label, dot, ...(stands ? { stands } : {}) }, { status }) : null), [group, label, dot, stands, status]);
+  const made = useMemo(() => (status && group && label !== undefined && dot !== undefined ? headBadgeOf({ group, label, dot, ...(stands ? { stands } : {}) }, { status, ...(was ? { was } : {}) }) : null), [group, label, dot, stands, status, was]);
   return (made ?? badge) as B;
 }
 

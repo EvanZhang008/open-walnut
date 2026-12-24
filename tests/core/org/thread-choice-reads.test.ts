@@ -106,6 +106,16 @@ describe('his choice on a decision of its own (asked after the update)', () => {
     })
   }
 
+  // No box draws them (thread-card-boxes.ts decisionRepeats), so no list his page sends names them.
+  it.each([['the title', 'Tomato stakes'], ['the question', 'Bamboo canes or steel spirals for the tomatoes?']])('a first post that only said %s is read with his answer, never back as unread words; the other boxes stay', async (_what, text) => {
+    const card = decisionCard(6)
+    await seed([{ ...card, opener: { ...card.opener, text } }, other])
+    expect(boxes(await read())).toEqual(['opener', M1, 'description'])
+    expect(boxes((await choose('Bamboo canes')).thread)).toEqual([M1, 'description'])
+    closeThreadsDb()
+    expect(boxes(await read())).toEqual([M1, 'description'])
+  })
+
   it('an Acknowledge of one box after it is a recorded press with the server\'s Undo, and "Acknowledge n replies" reads the rest', async () => {
     await seed([decisionCard(6)])
     await choose('Bamboo canes')

@@ -38,6 +38,8 @@ import type { OrgThread } from '../../src/core/org/threads-model'
 import { boxesOfCard, boxesWithDecision, readByCard, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
 import { ackOffer, cardAckDrawn, cardAckPatch, poppedCardAck } from '../../web/src/components/org/thread-card-ack'
 import { messageRowsOf, saysToHim } from '../../web/src/components/org/thread-message-rows'
+import { EARLIER_LABEL } from '../../src/core/org/thread-reply-view'
+import { decisionRepeats } from '../../src/core/org/thread-card-boxes'
 import { hisOpener } from '../../src/core/org/thread-view'
 import { threadBadge } from '../../web/src/components/org/thread-badge'
 import { serverShows } from '../../web/src/components/org/thread-group-folds'
@@ -295,6 +297,23 @@ describe.each(SWITCHES)('the sweep, the card and the server read one rule (gener
       expect([...boxes.open, ...boxes.earlier].map((b) => b.kind), name).not.toContain('opener')
     }
     expect(walked).toBe(12)
+  })
+
+  it('words that say the title again are the decision\'s own only when nothing new hangs on them: an earlier note keeps its row and is counted, and so is an answer to a title that asks', () => {
+    const update = (title: string, reply: string) => ({ id: 'th-000000a11002', title, state: 'needs', by: 'task:garden', createdAt: '2026-12-09T09:00:00.000Z', updatedAt: '2026-12-09T11:00:00.000Z', messages: [],
+      reply, replyAt: '2026-12-09T10:00:00.000Z', ask: 'Lift the cover?', needsAt: '2026-12-09T11:00:00.000Z' }) as unknown as T
+    const seen = (t: T) => ({ unseen: unseenOf(t).filter((u) => u.startsWith('description@')).length, rows: [...own(t).boxes.open, ...own(t).boxes.earlier].filter((b) => b.kind === 'update' && !!b.ack).length })
+    expect(seen(update('Rain stopped?', 'Rain stopped?'))).toEqual({ unseen: 0, rows: 0 })
+    expect(seen(update('Rain stopped', 'Rain stopped.'))).toEqual({ unseen: 0, rows: 0 })
+    expect(seen(update('Rain stopped?', 'Rain stopped.'))).toEqual({ unseen: 1, rows: 1 })
+    expect(seen(update('Rain stopped?', `Rain stopped?\n\n${EARLIER_LABEL.en} The gauge read two inches at noon.`))).toEqual({ unseen: 1, rows: 1 })
+  })
+
+  it('an update that repeats the decision is the decision\'s own when a newer answer carries it too (an entry\'s `previous`)', () => {
+    const at = '2026-12-09T10:00:00.000Z'
+    const under = (text: string) => ({ entries: [{ key: 'tm-q9', kind: 'exchange', text: 'Prune it in March.', at: '2026-12-09T11:00:00.000Z', previous: { text, at } }] }) as unknown as Parameters<typeof decisionRepeats>[1]
+    expect(decisionRepeats({ title: 'The north bed' }, under('The north bed.'))).toEqual([{ id: 'description', at }])
+    expect(decisionRepeats({ title: 'The north bed' }, under('The north bed is dug.'))).toEqual([])
   })
 
   it('a card he followed up on, drawn where he pressed in the results group with nothing unseen, is not counted: its own Acknowledge sends nothing while it owes him an answer', () => {

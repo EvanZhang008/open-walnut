@@ -73,7 +73,7 @@ import { cutEnd } from '../text-cut.js';
 import { ACK_PLACES, cardView, exchangesOf, hasThreadNews, hasUnseenAnswer, readAfter, readsWhatCameBefore, seenFrom, sharedAnswers, threadReactionAt, type AckPlaced } from './thread-view.js';
 import { readsNothingOnItsThread } from './reads-nothing.js';
 import { decisionBoxSeen } from './choice-reads.js';
-import { choiceSeenReadOn } from './choice-reads-seen.js';
+import { choiceSeenReadOn, repeatsSeen } from './choice-reads-seen.js';
 import { choiceReadsNow } from './choice-reads-switch.js';
 import { boxFollowUpOn, namesBoxOf, takesBoxInput, withLiveRe } from './thread-box-follow-up.js';
 import { marksAskId } from './ask-id-words.js';
@@ -1105,9 +1105,10 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     // Follow up typed on this card does, its mark kept for the node's other threads (reads-nothing.ts).
     // His choice reads the decision's box as his card drew it (choice-reads.ts); not sent live, that box
     // only when it was written before he sent and nothing newer was asked since (his send's own time).
-    const choiceSeen = chose ? decisionBoxSeen(target, sharedAnswers(file.threads), input.notLive || input.filedLate ? input.at : undefined) : null;
+    const sentAt = input.notLive || input.filedLate ? input.at : undefined;
+    const choiceSeen = chose ? decisionBoxSeen(target, sharedAnswers(file.threads), sentAt) : null;
     // Live from his card, it reads every entry the card showed at his press too (choice-reads-seen.ts).
-    const read = chose ? choiceSeenReadOn(rest, choiceSeen, live ? input.cardSeen : undefined, input.at, sharedAnswers(file.threads)) : readsNothingOnItsThread(message) ? rest : reacted(rest);
+    const read = chose ? choiceSeenReadOn(rest, choiceSeen, [...repeatsSeen(target, sharedAnswers(file.threads), sentAt), ...(live ? input.cardSeen ?? [] : [])], input.at, sharedAnswers(file.threads)) : readsNothingOnItsThread(message) ? rest : reacted(rest);
     // threads_answer_before_ask: his question takes the decision off the card until he asks for the choices (thread-held-ask.ts).
     const aside = !notHis && target.state === 'needs' && !keepsDecision && !reopened ? setAside(target, message) : null;
     const added: OrgThread = { ...read, messages: [...read.messages, message], updatedAt: input.at, by: writer, ...(aside ? { askAfterAnswer: aside } : {}) };
