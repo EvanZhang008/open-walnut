@@ -51,6 +51,7 @@ const ALLOWED: Record<string, string> = {
 
 /** The clock reads in an input event's listener that start nothing a limit is judged from: one place each, `file: text of the read`. */
 const CLOCK_IN_LISTENER: Record<string, string> = {
+  'tests/e2e/browser/chat-send-click-focus.spec.ts: cf.pressedAt = performance.now()': 'from when the frames after the click are numbered, printed; what is judged is the count of frames and keys off the field',
   'tests/e2e/browser/click-draws-page.ts: at: performance.now()': 'which draws came after the click; the click\'s times start at the guard\'s t0, read above it',
   'tests/e2e/browser/forced-layout-count.ts: start()': 'from which moment layouts are counted; the times from it are printed',
   'tests/e2e/browser/fullscreen-reading-place.ts: t0 = performance.now()': 'when each card was seen, printed; what is judged is the count of frames',

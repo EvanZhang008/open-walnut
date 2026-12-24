@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { parseHTML } from 'linkedom'
 import ts from 'typescript'
 
-const { caretBackOnMount, initComposerCaretKeep, keepsCaret } = await import('../../web/src/utils/composer-caret-keep')
+const { FINGER_KEEPS, caretBackOnMount, initComposerCaretKeep, keepsCaret } = await import('../../web/src/utils/composer-caret-keep')
 
 const { document, window } = parseHTML(`<!doctype html><html><body><div role="dialog">
   <div class="wn-input" id="box"><p id="pill">Water the beans</p><textarea id="words"></textarea>
@@ -76,6 +76,60 @@ describe('the press itself', () => {
       fresh.remove()
       stop()
     }
+  })
+})
+
+/**
+ * His own click on Send with the caret anywhere else starts the send from that Send's box: the send disables
+ * the key, and the caret would fall to the page (2026-12-24, the chat's box and a thread card's).
+ */
+describe('his click on Send', () => {
+  let stop = () => {}
+  afterEach(() => { stop(); el('box').removeAttribute(Object.keys(FINGER_KEEPS)[0]!); el('send').className = 'wn-input-send' })
+  /** Where the caret is after a press and its click on `at`, begun with the caret on `from`. */
+  const click = (from: Element | null, o: { at?: string; pointer?: string | null; own?: boolean; composing?: boolean } = {}) => {
+    let on: Element | null = from
+    Object.defineProperty(document, 'activeElement', { configurable: true, get: () => on ?? document.body })
+    for (const id of ['words']) Object.assign(el(id), { focus() { on = el(id) }, getClientRects: () => [{}] })
+    stop = initComposerCaretKeep({ doc: document as unknown as Document })
+    const at = el(o.at ?? 'send')
+    const fire = (to: Element, type: string, more: object = {}) => {
+      const e = new (window as unknown as { Event: typeof Event }).Event(type, { bubbles: true, cancelable: true })
+      for (const [k, v] of Object.entries(more)) Object.defineProperty(e, k, { value: v })
+      to.dispatchEvent(e)
+      return e
+    }
+    if (o.composing) fire(el('words'), 'compositionstart')
+    let kept = false
+    if (o.pointer !== null) {
+      fire(at, 'pointerdown', { pointerType: o.pointer ?? 'mouse' })
+      kept = fire(at, 'mousedown', { button: 0 }).defaultPrevented
+      // The browser's own way: a pressed key takes the caret.
+      if (!kept) on = at
+    }
+    fire(at, 'click', { isTrusted: o.own ?? true, detail: o.pointer === null ? 0 : 1 })
+    return { kept, on: on?.id ?? 'page' }
+  }
+  it.each([['the page', null], ['another box', 'plus']] as const)('from %s: the caret is in the box before the send', (_name, from) => {
+    expect(click(from && el(from))).toEqual({ kept: false, on: 'words' })
+  })
+  it('Enter on the key itself: the same', () => { expect(click(el('send'), { pointer: null }).on).toBe('words') })
+  it('a word still composed: the press is the browser\'s own, and the click puts the caret back', () => {
+    expect(click(el('words'), { composing: true })).toEqual({ kept: false, on: 'words' })
+  })
+  it('a click code makes for him moves nothing', () => { expect(click(el('plus'), { pointer: null, own: false }).on).toBe('plus') })
+  it('only Send: not another key of the box, nor the Stop that stands in its place', () => {
+    expect(click(null, { at: 'plus' }).on).toBe('plus')
+    el('send').className = 'chat-stop-btn-icon wn-input-send'
+    expect(click(null).on).toBe('send')
+  })
+  it('a finger: the keyboard goes as before, but in a box that says a finger keeps the caret', () => {
+    expect(click(el('words'), { pointer: 'touch' })).toEqual({ kept: false, on: 'send' })
+    stop()
+    el('box').setAttribute(Object.keys(FINGER_KEEPS)[0]!, '')
+    expect(click(el('words'), { pointer: 'touch' })).toEqual({ kept: true, on: 'words' })
+    stop()
+    expect(click(null, { pointer: 'touch' }).on).toBe('words')
   })
 })
 

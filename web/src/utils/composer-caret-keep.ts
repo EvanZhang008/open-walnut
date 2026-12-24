@@ -26,7 +26,11 @@
  * 2026-12-24, 5 keys on the body "after a click": a mouse press on a box's own Send, or on the empty
  * part of its frame (the row of keys under the words), took the caret out of the words, and what he typed
  * on was lost. Such a press leaves the caret where it is (keepsCaret), so a send by the mouse goes on as
- * one by Enter does.
+ * one by Enter does. The send empties the box, which disables its Send, and a disabled key that holds
+ * the focus drops it to the page: so his own press on Send that begins with the caret anywhere else (on
+ * the page, on that key, in another box) puts it in that Send's box before the send (intoOwnBox). A press
+ * code makes for him moves nothing. The one rule of every input box, a thread card's reply included
+ * (tests/web/reply-send-focus-guard.test.ts; in a browser: chat-send-click-focus.spec.ts, thread-send-click-focus.spec.ts).
  *
  * Only a caret code took away: a person who clicked, tapped, pressed Tab or Escape after typing
  * keeps their choice, and a remount after such a press (a Save that re-keys the composer) leaves
@@ -81,6 +85,11 @@ function caretOnNothing(doc: Document): boolean {
 const FRAME = '.wn-input';
 /** What sends the words of the box beside it: the frame's own Send, and any other key marked so (a Send under its box, a row of the send menu). tests/web/box-press-keeps-caret.test.ts finds a Send with neither. */
 const SEND = '.wn-input-send, [data-sends-words]';
+/** The Stop that stands in Send's place while a turn runs: no send, so a press on it brings no caret. */
+const STOP = '.chat-stop-btn-icon';
+/** A box whose Send keeps the caret under a finger too (a thread card's reply: ReplyComposer.tsx); elsewhere a finger's press puts the phone's keyboard away. */
+export const FINGER_KEEPS = { 'data-finger-keeps-caret': '' } as const;
+const FINGER_KEEPS_AT = '[data-finger-keeps-caret]';
 /** What a press inside a frame is for, when it is not the frame's empty part. */
 const CONTROL = 'button, a, input, textarea, select, label, summary, [role], [tabindex], [draggable="true"], [contenteditable="true"], img, .wn-overlay';
 /** Words drawn in the frame (why a file did not go, the quote he answers): a press there selects them. */
@@ -103,6 +112,12 @@ export function keepsCaret(target: Element | null, active: Element | null): bool
   if (!frame?.contains(active)) return false;
   if (control && control !== frame && frame.contains(control)) return false;
   return !hasWords(target!);
+}
+
+/** The box of the Send at `target`, which his own click on it sends from; null for any other key. */
+function boxOfSend(target: Element | null): HTMLTextAreaElement | null {
+  const key = target?.closest?.(SEND);
+  return key && !key.matches(STOP) ? key.closest(FRAME)?.querySelector('textarea') ?? null : null;
 }
 
 /** A box still on the page that can take text: enabled, writable, drawn, not inert. */
@@ -162,16 +177,29 @@ export function initComposerCaretKeep(opts: { now?: () => number; doc?: Document
   // the caret, so it never docked.
   // A finger's press is left as it is: on a phone it puts the keyboard away.
   let mouse = true;
+  // Letters an input method still composes are taken by the box as it loses the caret: that press keeps the
+  // browser's own way, and his click then puts the caret back (intoOwnBox).
+  let composing = false;
+  const onComposition = (e: Event) => { composing = e.type === 'compositionstart'; };
   const onPress = (e: Event) => {
+    const at = e.target as Element | null;
     if (e.type === 'pointerdown') mouse = (e as PointerEvent).pointerType === 'mouse';
     parked = null;
     const t = typed;
     // The caret stays in his words, so the box stays his too: one drawn anew by the send takes it back, as after Enter.
-    if (mouse && keepsCaret(e.target as Element | null, doc.activeElement)) {
-      if (e.type === 'mousedown' && (e as MouseEvent).button === 0) e.preventDefault();
+    if ((mouse || (!!boxOfSend(at) && !!at!.closest(FINGER_KEEPS_AT))) && keepsCaret(at, doc.activeElement)) {
+      if (e.type === 'mousedown' && (e as MouseEvent).button === 0 && !composing) e.preventDefault();
       return;
     }
     if (t && !t.box.contains(e.target as Node | null)) typed = null;
+  };
+  // His own click (or Enter, Space) on a Send, before the send runs: the caret into that box. Never under a
+  // finger where its press puts the keyboard away, and never for a click code makes (isTrusted).
+  const intoOwnBox = (e: Event) => {
+    const at = e.target as Element | null;
+    const box = e.isTrusted ? boxOfSend(at) : null;
+    if (!box || doc.activeElement === box || !canTakeCaret(box)) return;
+    if (mouse || (e as MouseEvent).detail === 0 || at!.closest(FINGER_KEEPS_AT)) box.focus({ preventScroll: true });
   };
   const onKey = (e: Event) => {
     const k = e as KeyboardEvent;
@@ -196,6 +224,9 @@ export function initComposerCaretKeep(opts: { now?: () => number; doc?: Document
   doc.addEventListener('pointerdown', onPress, true);
   doc.addEventListener('mousedown', onPress, true);
   doc.addEventListener('touchstart', onPress, true);
+  doc.addEventListener('click', intoOwnBox, true);
+  doc.addEventListener('compositionstart', onComposition, true);
+  doc.addEventListener('compositionend', onComposition, true);
   return () => {
     doc.removeEventListener('input', onInput, true);
     doc.removeEventListener('select', onInput, true);
@@ -203,6 +234,9 @@ export function initComposerCaretKeep(opts: { now?: () => number; doc?: Document
     doc.removeEventListener('pointerdown', onPress, true);
     doc.removeEventListener('mousedown', onPress, true);
     doc.removeEventListener('touchstart', onPress, true);
+    doc.removeEventListener('click', intoOwnBox, true);
+    doc.removeEventListener('compositionstart', onComposition, true);
+    doc.removeEventListener('compositionend', onComposition, true);
     typed = null;
     parked = null;
     installed = false;

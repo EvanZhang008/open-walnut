@@ -15,7 +15,7 @@ import type { ImageAttachment } from '@/api/chat';
 import { ChatInput } from './ChatInput';
 import { useSlashCommands } from '@/hooks/useSlashCommands';
 import { STAY_LIVE } from '@/utils/stay-live';
-import { canTakeCaret } from '@/utils/composer-caret-keep';
+import { FINGER_KEEPS } from '@/utils/composer-caret-keep';
 
 export interface ReplyComposerProps {
   placeholder: string;
@@ -115,31 +115,14 @@ export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId
     return ok;
   };
   const focused = () => { if (!used) setUsed(true); };
-  // His press on the Send key never takes the focus out of the field he writes in: he is in the middle of
-  // writing here, and what he types next goes into this same field. The send empties the field, which
-  // disables the key, and a disabled key that holds the focus drops it to the page: for 32 to 932 ms in
-  // Chromium until the list put it back, for 1.6 s and more in Linux WebKit, and the keys typed meanwhile
-  // were lost (2026-12-24). Safari gives a clicked key no focus and blurs the field instead; the same answer keeps
-  // it. So the pointer going down on the key moves no focus at all, and nothing has to be put back later.
+  // His press on the Send key leaves the focus in the field he writes in, and his own click on it starts the
+  // send from that field, wherever the focus was: the rule of every input box (utils/composer-caret-keep.ts), here under a finger too.
   const onSendKey = (target: EventTarget | null) => target instanceof Element && !!target.closest(`[data-testid="${sendTestId}"]`);
-  // Words still being composed (an input method's) are taken by the field as it loses the focus: that press keeps the browser's own way.
-  const composing = useRef(false);
-  const keepField = (e: { target: EventTarget | null; preventDefault: () => void }) => { if (onSendKey(e.target) && !composing.current) e.preventDefault(); };
-  // His own press on the key starts the send from the field, wherever the focus was: on the key itself
-  // (Enter or Space on it, an engine that focused it all the same), on nothing (the field blurred by the
-  // press), or in another card's field he was in before. A press made for him (an option that sends this
-  // field's words with it, answer-fields.tsx) moves no focus: his is on what he pressed.
-  const intoField = (own: boolean) => {
-    const field = box.current?.querySelector<HTMLTextAreaElement>('textarea');
-    if (own && field && document.activeElement !== field && canTakeCaret(field)) field.focus({ preventScroll: true });
-  };
   return (
-    <div ref={box} className="org-answer-words reply-composer" data-testid="reply-composer" {...(stayLive ? STAY_LIVE : {})} style={styled ? { minHeight: styled } : undefined}
+    <div ref={box} className="org-answer-words reply-composer" data-testid="reply-composer" {...FINGER_KEEPS} {...(stayLive ? STAY_LIVE : {})} style={styled ? { minHeight: styled } : undefined}
       onKeyDownCapture={(e) => { if (e.key === 'Enter') { answerField.sends(); pin(); } }}
       onInputCapture={answerField.typed}
-      onMouseDownCapture={keepField}
-      onClickCapture={(e) => { if (onSendKey(e.target)) { intoField(e.nativeEvent.isTrusted); pin(); } }}
-      onCompositionStartCapture={() => { composing.current = true; }} onCompositionEndCapture={() => { composing.current = false; }}
+      onClickCapture={(e) => { if (onSendKey(e.target)) pin(); }}
       onPointerDownCapture={() => { answerField.sends(); notePress(); }} onFocusCapture={focused}>
       <ChatInput
         light

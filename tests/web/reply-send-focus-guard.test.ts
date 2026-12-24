@@ -39,16 +39,24 @@ describe('a send that leaves the focus on a key takes his next words back', () =
 /**
  * A clicked Send never takes the focus out of the field he writes in (2026-12-24: the send disabled the
  * key that held the focus, which fell to the page: 32 to 932 ms in Chromium, for good in Linux WebKit,
- * and the keys he typed on were lost). The one composer of every card's field holds the rule, so a
- * card's field drawn any other way would be without it. In a browser: thread-send-click-focus.spec.ts.
+ * and the keys he typed on were lost). The rule is every input box's (utils/composer-caret-keep.ts, its
+ * cases: box-press-keeps-caret.test.ts); a card's field is that box through one composer, which says a
+ * finger's press keeps the caret there too. In a browser: thread-send-click-focus.spec.ts (a card's
+ * field), chat-send-click-focus.spec.ts (the chat's own).
  */
 describe('a clicked Send leaves the focus in the field he writes in', () => {
   const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '')
-  it('the composer of a card moves no focus as the pointer goes down on its Send, and starts a send from its field', () => {
-    const s = strip(fs.readFileSync(path.join(ROOT, 'chat/ReplyComposer.tsx'), 'utf8'))
-    expect(s).toMatch(/const keepField = [^\n]*onSendKey\(e\.target\)[^\n]*e\.preventDefault\(\)/)
-    expect(s).toMatch(/onMouseDownCapture=\{keepField\}/)
-    expect(s).toMatch(/onClickCapture=\{[^\n]*intoField\(e\.nativeEvent\.isTrusted\); pin\(\)/)
+  it('one rule holds it for every input box, and a card\'s composer has no copy of its own, only its word for a finger', () => {
+    const rule = strip(fs.readFileSync(path.resolve(ROOT, '../utils/composer-caret-keep.ts'), 'utf8'))
+    expect(rule).toMatch(/keepsCaret\(at, doc\.activeElement\)\) \{\n[^\n]*!composing\) e\.preventDefault\(\)/)
+    expect(rule).toMatch(/doc\.addEventListener\('click', intoOwnBox, true\)/)
+    const card = strip(fs.readFileSync(path.join(ROOT, 'chat/ReplyComposer.tsx'), 'utf8'))
+    expect(card).toMatch(/data-testid="reply-composer" \{\.\.\.FINGER_KEEPS\}/)
+    for (const f of ['chat/ReplyComposer.tsx', 'chat/ChatInput.tsx']) {
+      const s = strip(fs.readFileSync(path.join(ROOT, f), 'utf8'))
+      expect(s, `${f}: a second rule for the press on Send`).not.toMatch(/onMouseDown(Capture)?=[^\n]*(send|keepField)/i)
+      expect(s, `${f}: a second rule for the click on Send`).not.toMatch(/isTrusted/)
+    }
   })
   it('every field of a card, a letter or a decision is that composer, never the chat input drawn bare', () => {
     const bare = ['org', 'inbox', 'actions'].flatMap((d) => sources(path.join(ROOT, d)))
