@@ -6,7 +6,7 @@
  * one waiting on his decision, a TL;DR that is none, and a decision line goes by thread_update. An id
  * no node holds is left for the own-thread write, which refuses it. Made-up garden data.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-card-line-below'))
@@ -22,6 +22,7 @@ import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplySaid } from '../../../src/core/org/reply-said-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
+import { cardsWithWords, turnLines } from '../../../src/core/org/turn-words.js'
 import { closedWhy } from '../../../src/core/org/reply-card-decision.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
@@ -68,31 +69,73 @@ describe('a line for a thread another node holds', () => {
     expect((await holderOf(LEAD, id))?.node).toBe(CHILD)
   })
 
-  // 2026-12-24: a task handed a thread wrote each step above its working line, and each one took the
-  // place of the whole table the holder had just written, unread, as one more reply for him to read.
-  it('a reply whose line says working is no news: the holder\'s words stay, only the TL;DR moves; an update or a result is written', async () => {
+  describe('with the line\'s word on its reply in force', () => {
     const inForce = async (on: boolean) => {
       // Through the config too: a write reads the switches from it.
       await updateConfig({ experimental: { threads_one_matter: on, threads_reply_tag: on, threads_reply_is_card: on, threads_reply_said: on } } as never)
       setOneMatter(on); setReplyTag(on); setReplyIsCard(on); setReplySaid(on)
     }
-    await inForce(true)
-    try {
-      const table = 'All four ponds: two run, one is dry, one waits for its pump on Friday.'
+    beforeEach(() => inForce(true))
+    afterEach(() => inForce(false))
+    const table = 'All four ponds: two run, one is dry, one waits for its pump on Friday.'
+    const step = 'Two of the four pumps are checked, the third is open on the bench, and the last one follows after lunch; nothing has gone wrong so far and nothing is needed.'
+    const write = (cards: Array<Record<string, unknown>>, told: unknown[] = []) => linesForBelow({ id: LEAD }, 'sid-lead', cards as unknown as CardTag[], (...rs) => told.push(...rs), { at: at(9) })
+
+    // 2026-12-24: a task handed a thread wrote each step above its working line, and each one took the
+    // place of the whole table the holder had just written, unread, as one more reply for him to read.
+    it('a working or waiting line is no news: the holder\'s words stay, only the TL;DR moves; an update or a result is written', async () => {
       const id = await childThread({ state: 'answered', reply: table })
-      const step = 'Two of the four pumps are checked, the third is open on the bench, and the last one follows after lunch; nothing has gone wrong so far and nothing is needed.'
-      const line = (more: Record<string, unknown>) => linesForBelow({ id: LEAD }, 'sid-lead', [{ thread: id, part: step, latest: 'Pond pumps: two of four checked', ...more } as CardTag], () => {}, { at: at(9) })
       for (const state of ['working', 'waiting']) {
-        await line({ state })
+        const told: unknown[] = []
+        // No reply is written, so no word of its place is judged or told.
+        await write([{ thread: id, part: step, latest: `Pond pumps: two of four checked (${state})`, state, continues: [57] }], told)
         const t = await threadOf(CHILD, id)
         expect(t.reply, state).toBe(table)
-        expect(t.latest).toBe('Pond pumps: two of four checked')
+        expect(t.latest).toBe(`Pond pumps: two of four checked (${state})`)
+        expect(told).toEqual([])
       }
-      await line({ state: 'working', update: true })
+      // A progress line with only a summary says it as the TL;DR.
+      await write([{ thread: id, state: 'working', summary: 'Pond pumps: three of four checked' }])
+      expect(await threadOf(CHILD, id)).toMatchObject({ reply: table, latest: 'Pond pumps: three of four checked' })
+      await write([{ thread: id, part: step, state: 'working', update: true }])
       expect((await threadOf(CHILD, id)).reply).toContain(step)
-      await line({ state: 'answered', part: 'All four pumps run.' })
+      await write([{ thread: id, part: 'All four pumps run.', state: 'answered' }])
       expect((await threadOf(CHILD, id)).reply).toContain('All four pumps run.')
-    } finally { await inForce(false) }
+    })
+
+    it('a result said earlier in the turn is written when the turn ends on a working line', async () => {
+      for (const first of [{ state: 'answered' }, { state: 'working', update: true }]) {
+        const id = await childThread({ state: 'working' })
+        const file = await readThreads(LEAD)
+        const result = 'All four pumps run; the third got a new seal.'
+        const reads = [{ cards: [{ thread: id, part: result, ...first } as CardTag] }, { cards: [{ thread: id, part: 'Now tidying the bench.', state: 'working' } as CardTag] }]
+        const { cards } = cardsWithWords(file, [reads[1]!.cards[0]!], turnLines(file, reads))
+        expect(cards[0]).toMatchObject({ state: 'working', update: true })
+        await write(cards as unknown as Array<Record<string, unknown>>)
+        expect((await threadOf(CHILD, id)).reply).toContain(result)
+      }
+    })
+
+    it('a done line is a result he has not read: the Done check reads only the writer\'s own threads', async () => {
+      const id = await childThread({ state: 'working' })
+      await write([{ thread: id, part: 'All four pumps run now. Shall I also order a spare seal for you?', state: 'done' }])
+      const t = await threadOf(CHILD, id)
+      expect(t.reply).toContain('Shall I also order a spare seal')
+      expect(JSON.stringify(t)).not.toContain('"how":"done"')
+    })
+
+    it('a progress line on a thread Walnut settled within the day: a bare one moves its TL;DR, more words open it, the answer he read stays', async () => {
+      const settled = { how: 'acked', at: at(2), by: 'agent', settled: 'answered' }
+      const close = async (id: string) => writeThreadsFor(CHILD, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? { ...t, state: 'answered', reply: table, closed: settled } as unknown as OrgThread : t)) }, out: undefined }))
+      const bare = await childThread(); await close(bare)
+      await write([{ thread: bare, part: 'On it.', latest: 'Pond pump: a second look at the seal', state: 'working' }])
+      expect(await threadOf(CHILD, bare)).toMatchObject({ reply: table, latest: 'Pond pump: a second look at the seal', closed: { settled: 'answered' } })
+      const more = await childThread(); await close(more)
+      await write([{ thread: more, part: step, latest: 'Pond pump: the seal leaks again', state: 'working' }])
+      const t = await threadOf(CHILD, more)
+      expect(t).toMatchObject({ reply: table, latest: 'Pond pump: the seal leaks again', state: 'working' })
+      expect(t.closed).toBeUndefined()
+    })
   })
 
   it('a close and a merge on his words, which he wrote in the writer\'s chat, are written on the holder with his words carried there', async () => {

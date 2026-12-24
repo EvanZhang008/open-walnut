@@ -169,7 +169,7 @@ export function heldStateOf(node: string, threads: readonly OrgThread[], below: 
 }
 
 /** What a node's card line does to a thread of a task below, as to any node's (card-line-below.ts; 2026-12-19: any task writes any thread). */
-export const BELOW_WRITES = 'write there only its result or a decision; progress: its tldr (thread_update)';
+export const BELOW_WRITES = 'write there only a result or a decision; progress: its tldr (thread_update)';
 
 /** The inventory text, within THREADS_HELD_MAX_BYTES; null for a node with no open thread. Pure. */
 export function threadsHeldText(s: ThreadsHeldState): string | null {

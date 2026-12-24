@@ -18,7 +18,8 @@
  */
 import { writtenByTurn } from './turn-wrote.js';
 import { replyPartText } from './reply-part.js';
-import { replySaidNow, saidLinesNow } from './reply-said.js';
+import { replySaidNow, saidLinesNow, type SaidLine } from './reply-said.js';
+import { bareHold } from './thread-answer-facts.js';
 import { type SaidRefusal } from './thread-requests-said.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
 import type { CardTag } from '../../lib/card-tag.js';
@@ -32,19 +33,36 @@ import { carrierOf } from './turn-words.js';
 import type { Task } from '../types.js';
 
 /**
- * What a state line writes on another node's thread: its state as a thread's, its words, its TL;DR. Null
- * for a line that is not this kind. A reply whose line says working or waiting says it is no news for him
- * (threads_reply_said: news is `update`): its words stay in the writer's chat, only the state and the TL;DR
- * are written. Written there, a progress note was one more reply for him to read and took the place of the
- * whole one the holder had just written (2026-12-24).
+ * A line that says of itself it is no news for him: working or waiting, with no `update` (threads_reply_said).
+ * On another task's thread its words stay in the writer's chat and only the state and the TL;DR are written.
+ * Written there, a progress note was one more reply for him to read and took the place of the whole one the
+ * holder had just written (2026-12-24; docs/reference/threads.md, "Progress is one line").
  */
+const noNews = (c: CardTag): boolean => !c.merge && !c.words && !c.update && (c.state === 'working' || c.state === 'waiting') && replySaidNow();
+const wordsOf = (c: CardTag): string => replyPartText(c.part) || c.summary?.trim() || '';
+/** The line's TL;DR; a progress line that gives only a summary says it there. */
+const tldrOf = (c: CardTag): string | undefined => c.latest ?? (noNews(c) ? c.summary?.trim() || undefined : undefined);
+/** The line with no TL;DR to write. */
+const withoutTldr = (c: CardTag): CardTag => { const { latest: _l, summary, ...rest } = c; return { ...rest, ...(summary && !noNews(c) ? { summary } : {}) } as CardTag; };
+
+/**
+ * What the store is told of the reply a line writes there: the line's own word (reply-said.ts), under the id the
+ * thread has now. None when no reply is written. A `done` line is a result he has not read: whether it is
+ * finished with nothing new for him is the Done check's to say (done-turn-end.ts), which reads only the lines
+ * of the writer's own threads; a close on his words keeps it.
+ */
+function saidThere(c: CardTag, id: string, replied: boolean): SaidLine[] | undefined {
+  const said = replied ? saidLinesNow([{ ...c, thread: id }]) : undefined;
+  return closesNow(c) ? said : said?.map(({ done: _d, ...s }) => s);
+}
+
+/** What a state line writes on another node's thread: its state as a thread's, its words, its TL;DR. Null for a line that is not this kind. */
 export function belowPatch(c: CardTag): ThreadPatch | null {
   if (c.merge || !c.state || c.state === 'needs' || c.words) return null;
   const state = c.state === 'waiting' ? 'pending' : c.state === 'done' ? 'answered' : c.state;
-  const part = replyPartText(c.part);
-  const noNews = !!part && !c.update && (c.state === 'working' || c.state === 'waiting') && replySaidNow();
-  const words = noNews ? '' : part || c.summary?.trim() || '';
-  return { state, ...(words ? { reply: words } : {}), ...(c.latest ? { latest: c.latest } : {}) } as ThreadPatch;
+  const words = noNews(c) ? '' : wordsOf(c);
+  const latest = tldrOf(c);
+  return { state, ...(words ? { reply: words } : {}), ...(latest ? { latest } : {}) } as ThreadPatch;
 }
 
 /** The node that holds thread `id` now when it is not one of `taskId`'s own, with the thread that lives on; null for an id no node holds. */
@@ -64,7 +82,8 @@ export type BelowRefusal = { kind: 'closed'; why: string; standing: boolean } | 
 export function belowRefusal(t: OrgThread, c: CardTag, now: number = Date.now()): BelowRefusal | null {
   if (t.closed && !opensForLine(t, now)) return { kind: 'closed', why: closedWhy(t), standing: closedByHim(t) };
   if (closesNow(c)) return null;
-  const tldr = c.latest && !c.merge ? tldrRefusal(t, c.latest) : null;
+  const latest = c.merge ? undefined : tldrOf(c);
+  const tldr = latest ? tldrRefusal(t, latest) : null;
   return tldr ? { kind: 'tldr', why: tldr } : null;
 }
 
@@ -78,6 +97,8 @@ export function belowPatchOn(t: OrgThread, c: CardTag, now: number = Date.now())
   const p = belowPatch(c);
   if (!p) return null;
   if (t.closed) {
+    // A progress line opens it as the holder's own would (thread-closed-by.ts): with words that are more than a bare hold, and the answer he read stays.
+    if (noNews(c) && opensForLine(t, now)) return !bareHold(wordsOf(c)) ? { ...p, reopen: true } as ThreadPatch : p.latest ? { latest: p.latest } as ThreadPatch : null;
     if (!opensForLine(t, now) || c.state === 'done' || !p.reply?.trim() || p.reply.trim() === descriptionOf(t)?.trim()) return null;
     return { ...p, reopen: true } as ThreadPatch;
   }
@@ -124,12 +145,12 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
     const no = belowRefusal(t, c, now);
     if (no?.kind === 'closed') { refuse(refusal.gone(c, no.why, true, no.standing)); continue; }
     if (no) refuse({ kind: 'unread', key: `tldr:${c.thread}`, reason: no.why, thread: c.thread } as LineRefusal);
-    const line = no?.kind === 'tldr' ? (({ latest: _l, ...rest }) => rest as CardTag)(c) : c;
+    const line = no?.kind === 'tldr' ? withoutTldr(c) : c;
     // Each write is this task's, as its thread_update on that thread would be, and its turn wrote it.
     try {
       const hisWords = c.words ? await elsewhere.hisWordsOn(task.id, c.words) : undefined;
-      // What the line says of its reply goes with the write, as on a thread of its own: without it the store guessed news from the length.
-      const said = saidLinesNow([line]), saidOut: SaidRefusal[] = [];
+      // What the line says of its reply goes with the write (saidThere): without it the store guessed news from the length.
+      const saidOut: SaidRefusal[] = [];
       if (c.merge) {
         const file = await store.readThreads(node);
         const intoId = threadIdNow(file, c.merge);
@@ -143,11 +164,13 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
         }
         carried(c);
       } else if (closesNow(c)) {
+        const said = saidThere(line, t.id, true);
         const after = await writtenByTurn(mark, () => store.patchThread(node, t.id, { close: 'acked', user_words: c.words, ...closeReply(c) }, by, source, { ...(hisWords ? { hisWords } : {}), ...(said ? { said, saidOut } : {}) }));
         await tellHolder(node, task.id, t, after);
       } else {
         const patch = belowPatchOn(t, line, now);
         if (!patch || !Object.keys(patch).length) continue;
+        const said = saidThere(line, t.id, !!patch.reply);
         const after = await writtenByTurn(mark, () => store.patchThread(node, t.id, patch, by, source, { author: true, ...(said ? { said, saidOut } : {}) }));
         await tellHolder(node, task.id, t, after);
       }

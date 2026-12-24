@@ -131,9 +131,9 @@ describe('a named hand-off to a task of the team', () => {
     expect(mine[0].owner).toBeUndefined()
     expect((await readThreads(fence.taskId)).threads.some((t) => t.id === filed.id)).toBe(false)
     expect(await copiesOf(filed.id)).toEqual({ open: [vp.taskId], closed: [] })
-    // The handing message names the thread, where it lives and that the task's updates go there.
+    // The handing message names the thread, where it lives and that the task's result goes there.
     const handed = (queued.get(fence.sid) ?? []).find((m) => m.includes('He asked for the gate')) ?? ''
     expect(handed).toContain(`This work is thread ${filed.id}`)
-    expect(handed).toContain('on my Threads: write your updates')
+    expect(handed).toContain('on my Threads, never on a new one')
   }, 60_000)
 })

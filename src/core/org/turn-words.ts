@@ -128,7 +128,11 @@ const ownPiece = (p: TurnPiece): boolean => !p.c.merge && !!p.c.state && p.c.thr
 /** The state of a close or decision line left behind by a merge: its words keep that reading (reply-part-answers.ts). */
 const leftState = (p: TurnPiece): string | undefined => (!p.c.merge && p.c.state && p.c.thread !== p.to && !plainStateLine(p.c) ? p.c.state : undefined);
 
-/** Words that are news for him: an answer's, or an update's. A done line they join says nothing new only of its own words, so the card is his to read. */
+/**
+ * Words that are news for him: an answer's, or an update's. A done line they join says nothing new only of its own
+ * words, so the card is his to read; a working or waiting line they join makes them an update, news while the work
+ * goes on (2026-12-24: "answered", then "working" in one turn, lost the answer as holding words).
+ */
 const isNews = (p: TurnPiece): boolean => !p.c.merge && (p.c.state === 'answered' || !!p.c.update);
 
 /**
@@ -160,8 +164,9 @@ export function cardsWithWords(after: ThreadsFile, cards: readonly CardTag[], li
     const asks = into?.part?.trim() || own.find((p) => saysTheDecision(after.threads.find((t) => t.id === to), p.c))?.text;
     if (into && takesTurnWords({ ...into, part: asks })) {
       const { turnTotal: _t, ...rest } = into;
-      const news = into.state === 'done' && on.some(isNews);
-      out[k] = { ...rest, ...(news ? { state: 'answered' as const } : {}), ...joined(on), ...(into.state ? {} : carried) };
+      const news = on.some(isNews);
+      const said = !news ? {} : into.state === 'done' ? { state: 'answered' as const } : into.state === 'working' || into.state === 'waiting' ? { update: true as const } : {};
+      out[k] = { ...rest, ...said, ...joined(on), ...(into.state ? {} : carried) };
     } else if (into || others.length) {
       const words: CardTag = { thread: to, ...joined(on), ...carried };
       if (bare >= 0) out[bare] = words;
