@@ -8,8 +8,8 @@
  * the group's head; Enter twice on Acknowledge ended on a card off screen and took the view there
  * (2845 px at 1440 wide, 4592 px at 390).
  *
- * Also here (FOCUS_KEPT_WALKS has `followup`): his follow-up typed on a card he greyed with
- * Acknowledge is drawn on the card at once, in place.
+ * Also here, asked for by name (FOCUS_KEPT_WALKS=followup): his follow-up typed on a card he greyed
+ * with Acknowledge is drawn on the card at once, in place.
  *
  * Invented garden threads of a lead, every write to the real test server. Never production. Each walk
  * writes what it measured to FOCUS_KEPT_OUT/<label>-<walk>.json (the tables of the change's notes).
@@ -32,7 +32,8 @@ const OFF = ['inbox_needs_threads', 'threads_auto_merge', 'threads_request_view'
 const FLAGS = EXPERIMENTAL_FEATURES.map((f) => f.id as string).filter((id) => id.includes('thread') && !OFF.includes(id))
 const VIEWS = (process.env.FOCUS_KEPT_VIEWS ?? 'list,tree,time').split(',').filter(Boolean)
 const WIDTHS = (process.env.FOCUS_KEPT_WIDTHS ?? '1440,390').split(',').filter(Boolean).map(Number)
-const EXTRA = (process.env.FOCUS_KEPT_WALKS ?? 'followup').split(',').filter(Boolean)
+/** Walks beside the keys' own, by name: `followup` (his follow-up on a greyed card is drawn at once; its fix is thread-sending.tsx). */
+const EXTRA = (process.env.FOCUS_KEPT_WALKS ?? '').split(',').filter(Boolean)
 const WALKS = [...VIEWS.flatMap((v) => WIDTHS.map((w) => `${v}@${w}`)), ...EXTRA.map((k) => `${k}@1440`)]
 
 /**
