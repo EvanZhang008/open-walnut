@@ -9,6 +9,8 @@
  * so every refresh took rows out of the middle of what the reader was looking at.
  */
 import { log } from '../../logging/index.js'
+import { OUTAGE_REPEAT_WINDOW_MS } from '../../logging/outage-repeat.js'
+import { storedHistoryFailure, storedHistoryText } from '../history-remote/stored-history-words.js'
 import { getSessionByClaudeId } from '../session-tracker.js'
 import { readSessionHistoryRange, rewriteHistoryRemoteImages, type SessionHistoryMessage } from '../session-history.js'
 import type { SessionRecord } from '../types.js'
@@ -221,12 +223,46 @@ export async function readForkPrefix(record: SessionRecord, sessionId: string, a
   }))
   const read: { from: number; older?: { sid: string } } = at ? await sourcesAtForkPoint(fetched, at, shownBy) : { from: 0 }
   const kept = fetched.slice(read.from)
+  // The sources were read: a failure told of this fork before (forkSourcesUnread) is over.
+  sourcesUnread.delete(sessionId)
   return {
     messages: await inheritedRows(kept, record),
     windowed: kept.some((f) => f.windowed),
     finishedAgentIds: kept.flatMap((f) => f.finishedAgentIds),
     ...(read.older ? { older: read.older } : {}),
   }
+}
+
+/** What a fork's reader is told when its sources could not be read now and the failure names no cause a person can act on. */
+export const FORK_SOURCES_UNREAD = 'The original session could not be read. Its messages show here by themselves once it can be read.'
+const SOURCES_UNREAD_MAX = 200
+/** The forks whose sources could not be read at their last ask: the words their reader got, and when the failure was last told. */
+const sourcesUnread = new Map<string, { words: string; toldAt: number }>()
+
+/**
+ * A fork's sources could not be read now (their host away, their storage not answering, a read at
+ * the fork point that failed): the words for its reader, and whether this failure repeats one
+ * already told. The words are the storage's own sentence (stored-history-words.ts), else the
+ * host's (`away`: "Reconnecting to <host>"), else FORK_SOURCES_UNREAD: never the error's own
+ * text, which can be a whole ssh command.
+ * The page that shows the fork asks again every few seconds while this lasts
+ * (web/src/hooks/useSessionHistory.ts), so the route that logs the failure tells it once and
+ * writes its repeats below warn, as the logger does for the outages it knows
+ * (logging/outage-repeat.ts): the same words for the same fork, until a read of its sources works
+ * (readForkPrefix) or the logger's window is over.
+ */
+export function forkSourcesUnread(sessionId: string, err: unknown, away?: string, now = Date.now()): { reason: string; repeated: boolean } {
+  const reason = storedHistoryText(err) ?? away ?? FORK_SOURCES_UNREAD
+  // The sentence, not the raw reason some of the storage's failures carry after it: that part can differ at every ask.
+  const words = storedHistoryFailure(reason)?.words ?? reason
+  const told = sourcesUnread.get(sessionId)
+  const repeated = told?.words === words && now - told.toldAt < OUTAGE_REPEAT_WINDOW_MS
+  if (!repeated) {
+    sourcesUnread.delete(sessionId)
+    if (sourcesUnread.size >= SOURCES_UNREAD_MAX) sourcesUnread.delete(sourcesUnread.keys().next().value!)
+    sourcesUnread.set(sessionId, { words, toldAt: now })
+  }
+  return { reason, repeated }
 }
 
 /** Whether two runs of rows hold a row with the same id. */
@@ -318,9 +354,10 @@ registerMemoryHolder({
   read: () => ({ entries: sourceParts.size, chars: sourceParts.chars }),
 })
 
-/** Test seam: forget every part read at a fork point. */
+/** Test seam: forget every part read at a fork point, and every failed read told. */
 export function _resetSourcePartsForTests(): void {
   sourceParts.clear()
+  sourcesUnread.clear()
 }
 
 /**

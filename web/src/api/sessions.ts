@@ -232,6 +232,12 @@ export interface SessionHistoryResult {
   /** A fork's source whose transcript holds what is above the first of these rows: the next older
    *  page is asked of it (fetchSessionHistoryBefore `from`). Only on a whole list, never a tail of one. */
   olderFrom?: string;
+  /** A fork's sources could not be read now (their host away, the history storage not answering):
+   *  these are the fork's own rows alone, and this is why, in words for the person
+   *  (HistoryNotReadable `earlier`). Never beside `forkBoundaryIndex` or `earlierInSource`, and the
+   *  answer names no first message: a reader that holds an answer which says one of those keeps
+   *  it (hooks/history-merge.ts keptOverUnreadSources). */
+  earlierNotReadable?: string;
   /** The session this one was forked from (its rows come first in a whole read). */
   forkedFromSessionId?: string;
   /** Orphan finished-agent toolUseIds (inc-1786496042099): nested background
@@ -460,6 +466,7 @@ async function fetchSessionHistoryRaw(
     forkBoundaryIndex?: number;
     earlierInSource?: boolean;
     olderFrom?: unknown;
+    earlierNotReadable?: unknown;
     finishedAgentIds?: string[];
     cursor?: number;
     delta?: boolean;
@@ -503,6 +510,7 @@ async function fetchSessionHistoryRaw(
     forkBoundaryIndex: res.forkBoundaryIndex,
     ...(res.earlierInSource !== undefined ? { earlierInSource: res.earlierInSource } : {}),
     ...(typeof res.olderFrom === 'string' && res.olderFrom ? { olderFrom: res.olderFrom } : {}),
+    ...(typeof res.earlierNotReadable === 'string' && res.earlierNotReadable ? { earlierNotReadable: res.earlierNotReadable } : {}),
     finishedAgentIds: res.finishedAgentIds,
     cursor: res.cursor,
     delta: res.delta,

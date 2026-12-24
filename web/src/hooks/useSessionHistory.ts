@@ -8,6 +8,7 @@ import { takeSessionOpenHistory } from '@/api/session-open-prime';
 import { log } from '@/utils/log';
 import { keepEqual } from '@/utils/keep-equal';
 import { useHeldState } from './held-state';
+import { useLeanCallback } from './useLeanCallback';
 import { useSetOnChange } from './useSetOnChange';
 import type { SessionHistoryMessage } from '@/types/session';
 import {
@@ -17,7 +18,7 @@ import {
 } from '@/cache/session-cache';
 import { idbGetHistory } from '@/cache/history-idb';
 import { computeHistoryAnchor, collectUnsettledIds } from './history-anchor';
-import { planDeltaMerge, foldFullPayload, shiftedForkBoundary, prependOlderPage, mergeHistoryBackfill, sourceCountOf, cacheBehindScreen, copyBeatsScreen, heldForkPrefixIsStale, boundaryAfterFold, boundaryAfterDelta, earlierAfterFold, earlierAfterOlderPage, earlierAfterDelta, initialTextAfter, bindHeldStart, heldStartFor, bindOlderSource, olderSourceFor, type HeldFileStart, type HeldOlderSource } from './history-merge';
+import { planDeltaMerge, foldFullPayload, shiftedForkBoundary, prependOlderPage, mergeHistoryBackfill, sourceCountOf, cacheBehindScreen, copyBeatsScreen, heldForkPrefixIsStale, boundaryAfterFold, boundaryAfterDelta, earlierAfterFold, earlierAfterOlderPage, earlierAfterDelta, initialTextAfter, bindHeldStart, heldStartFor, bindOlderSource, olderSourceFor, keptOverUnreadSources, type HeldFileStart, type HeldOlderSource } from './history-merge';
 import { fillGap, gapIndex, liveGaps, type HistoryGap } from './history-gap';
 import { isPageHidden, visibleInterval } from '@/utils/page-visibility';
 import { personHasPressed } from '@/utils/press-served';
@@ -86,6 +87,12 @@ export interface UseSessionHistoryReturn {
   forkBoundaryIndex?: number;
   /** A fork whose earlier part is in its source and cannot be read from here (api/sessions.ts). */
   earlierInSource: boolean;
+  /** A fork whose sources could not be read now: why, in the server's words, while the rows held
+   *  are the fork's own alone (api/sessions.ts `earlierNotReadable`). The hook asks again by itself,
+   *  and what the fork inherited (or `earlierInSource`) takes its place once they can be read. */
+  earlierNotReadable: string | null;
+  /** Ask for them again now, not at the hook's next try ("Try again" on that line). */
+  retryEarlier: () => void;
   /** Messages that exist at the source but were NOT loaded (lazy tail load).
    *  0 = we hold the full history. */
   olderHidden: number;
@@ -260,6 +267,11 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   const [loadingFrom, setLoadingFrom] = useSetOnChange<string | null>(null);
   const [forkBoundaryIndex, forkBoundaryRef, setForkBoundaryIndex] = useHeldState<number | undefined>(undefined);
   const [earlierInSource, earlierInSourceRef, setEarlierInSource] = useHeldState(false);
+  // The rows held are a fork's own alone because its sources could not be read now: the answer's
+  // words for it. Set and cleared by the full answer that became the rows held (noteOlderSource).
+  const [earlierNotReadable, earlierNotReadableRef, setEarlierNotReadable] = useHeldState<string | null>(null);
+  /** The retry below, while it runs: "Try again" asks through it at once. */
+  const retryNowRef = useRef<(() => void) | null>(null);
 
   // Cursor = combined-message count the client has synced to. Advances on every
   // successful full/delta fetch; reset on session switch. Held in a ref so a
@@ -342,10 +354,27 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   const foldOpts = () => ({ acrossGap: true, gaps: gapsRef.current, heldBoundary: forkBoundaryRef.current });
   // A full answer that became the top of the rows held says which transcript holds what is above them
   // (`olderFrom`), or that none but the session's own does. Rows kept above it keep what was said of them.
+  // It also says whether the fork's sources could be read for it (`earlierNotReadable`): the next one
+  // that could ends the line.
   const noteOlderSource = (result: SessionHistoryResult, folded: { messages: SessionHistoryMessage[]; kept: number }) => {
     const sid = sessionIdRef.current;
     if (sid && folded.kept === 0) keepOlderSource(sid, bindOlderSource(folded.messages, result));
+    setEarlierNotReadable(result.earlierNotReadable ?? null);
   };
+  // Every full answer goes through here before it is folded in: one that could not read a fork's
+  // sources never replaces rows of an answer that did (history-merge.ts keptOverUnreadSources).
+  // Applied as the first line of the answer's own handler, never as a `.then` of its own: that runs
+  // the handler one step later, and a read that starts in between asks again for the rows this
+  // answer brought (tests/web/history-read-before-render.test.ts).
+  const keptOverUnread = (result: SessionHistoryResult): SessionHistoryResult => keptOverUnreadSources(result, {
+    forkBoundaryIndex: forkBoundaryRef.current,
+    earlierInSource: earlierInSourceRef.current,
+    initialUserText: initialUserTextRef.current,
+  });
+  // The fork's sources still cannot be read, for the same reason, and its own rows are the ones held.
+  const unreadAsHeld = (result: SessionHistoryResult): boolean => !!result.earlierNotReadable
+    && result.earlierNotReadable === earlierNotReadableRef.current
+    && keepEqual(messagesRef.current, result.messages) === messagesRef.current;
   // Held rows of an older server's [ancestors][window] fork answer never stay above a fresh one.
   const heldFor = (result: SessionHistoryResult): SessionHistoryMessage[] => {
     const sid = sessionIdRef.current;
@@ -376,6 +405,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
       setLoadingFrom(null);
       setForkBoundaryIndex(undefined);
       setEarlierInSource(false);
+      setEarlierNotReadable(null);
       cursorRef.current = 0;
       cursorKnownRef.current = false;
       baseOffsetRef.current = 0;
@@ -484,6 +514,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
         fetchJoiningLoad(sessionId, { tail: refreshTail(messagesRef.current.length), signal: controller.signal },
           (from) => { if (!cancelled) setLoadingFrom(from); }, () => cancelled)
           .then((full) => {
+            full = keptOverUnread(full);
             if (cancelled) return;
             setLoadingFrom(null);
             // A stale rebuild would replace a fresher local view with the
@@ -532,6 +563,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
         signal: controller.signal,
       })
         .then((result) => {
+          result = keptOverUnread(result);
           if (cancelled) return;
           endP2(`+${result.messages.length} msgs (delta=${result.delta})`);
           // A fetch that SUCCEEDED clears any previous failure. Without this the
@@ -639,6 +671,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     // turn's end, the fork divider left the chat until a reload (2026-12-23).
     setForkBoundaryIndex(undefined);
     setEarlierInSource(false);
+    setEarlierNotReadable(null);
 
     const stage = sessionOpenStageRecorder(sessionId);
     // Each full read speaks for the open waiting when it is SENT (a read held until Home shows goes
@@ -701,6 +734,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
       fetchJoiningLoad(sessionId, { tail: refreshTail(cached.messages.length), signal: controller.signal, interactive: personHasPressed() },
         (from) => { if (!cancelled) setLoadingFrom(from); }, () => cancelled)
         .then((result) => {
+          result = keptOverUnread(result);
           if (cancelled) return;
           endP2(`${result.messages.length} msgs`);
           if (hasReadableOpenRows(result.messages)) noteSessionOpenSource(sessionId, 'network');
@@ -871,6 +905,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
             }
           }, dropped)
             .then((result) => {
+              result = keptOverUnread(result);
               if (!dropped()) {
                 networkDrew = true;
                 endP2(`${result.messages.length} msgs`);
@@ -1080,8 +1115,13 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   // and clears the banner; a still-failing fetch degrades to stale again and we
   // keep waiting. Effect re-arms only when `stale` flips non-null → null → …,
   // so a persistent failure (e.g. bad SSH key) simply keeps polling every 10s.
+  //
+  // A fork whose sources could not be read now (`earlierNotReadable`) waits the same way, on the
+  // same retry: the rows shown are its own, with the line that says so above them, and the first
+  // full read that reads the sources brings what it inherited (or says that its earlier part is in
+  // its source). "Try again" on that line asks at once (retryEarlier).
   useEffect(() => {
-    if (!sessionId || !stale) return;
+    if (!sessionId || (!stale && !earlierNotReadable)) return;
     return whileShown(shownSignal, () => {
       let cancelled = false;
       const controller = new AbortController();
@@ -1098,8 +1138,11 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
         fetchJoiningLoad(sessionId, { tail: refreshTail(messagesRef.current.length), signal: controller.signal },
           (from) => { if (!cancelled) setLoadingFrom(from); }, () => cancelled)
           .then((result) => {
+            result = keptOverUnread(result);
             if (!cancelled) setLoadingFrom(null);
             if (cancelled) return;
+            // Asked for a fork's unread sources, and the read as a whole failed: told as at any other read.
+            if (result.stale && !stale) { setStale(result.staleReason ?? 'live read failed'); return; }
             // Still down: keep the banner, retry next tick. Only another cause of a storage failure is
             // another sentence: a reason that merely words itself anew would restart the early retries.
             if (result.stale) {
@@ -1107,6 +1150,8 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
               if (storedHistoryFailure(now)?.words !== storedHistoryFailure(stale)?.words) setStale(now);
               return;
             }
+            // The fork's sources still cannot be read and it has nothing new: what is shown stands.
+            if (!stale && unreadAsHeld(result)) return;
             // Live read recovered → adopt the fresh parse and drop the banner.
             setStale(null);
             const heldLen = messagesRef.current.length;
@@ -1138,9 +1183,11 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
       const early = STALE_EARLY_RETRY_MS.filter((t) => t < retryMs)
         .map((t) => setTimeout(() => { if (!isPageHidden()) tick(); }, t));
       const cancel = visibleInterval(tick, retryMs);
-      return () => { cancelled = true; controller.abort(); cancel(); early.forEach(clearTimeout); };
+      retryNowRef.current = tick;
+      return () => { cancelled = true; controller.abort(); cancel(); early.forEach(clearTimeout); if (retryNowRef.current === tick) retryNowRef.current = null; };
     }, { afterCommit: true });
-  }, [sessionId, stale, shownSignal]);
+  }, [sessionId, stale, earlierNotReadable, shownSignal]);
+  const retryEarlier = useLeanCallback(() => { retryNowRef.current?.(); }, []);
 
   // History past the lazy tail is fetched only when the reader asks for it.
   // The one deliberately unbounded fetch — user-initiated, so pinning a browser
@@ -1228,6 +1275,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     const heldAtStart = messagesRef.current;
     fetchSessionHistory(sessionId)
       .then((result) => {
+        result = keptOverUnread(result);
         if (sessionIdRef.current !== sessionId || result.stale) return;
         const current = messagesRef.current;
         const merged = current !== heldAtStart
@@ -1240,6 +1288,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
         setGaps(mergedGaps);
         // The whole list: its first row is the first held, and what is above it is where the answer says.
         keepOlderSource(sessionId, bindOlderSource(merged, result));
+        setEarlierNotReadable(result.earlierNotReadable ?? null);
         setForkBoundaryIndex(shiftedForkBoundary(result.forkBoundaryIndex, merged.length - result.messages.length));
         setEarlierInSource(!!result.earlierInSource);
         adoptInitialUserText(result);
@@ -1347,5 +1396,5 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
 
   // The storage said why it cannot be read: no blip to wait out, so its words show at once.
   const storedNow = stale && storedHistoryFailure(stale) ? stale : null;
-  return { messages, loading, phase2Pending, firstCheckPending, olderLoading, error, stale: storedNow ?? staleBanner, forkBoundaryIndex, earlierInSource, olderHidden, olderWindowed, olderUnavailable, olderUnavailableWhy, olderPageSeq, loadFullHistory, initialUserText, gaps: shownGaps, gapStatus, fillHistoryGap, loadingFrom };
+  return { messages, loading, phase2Pending, firstCheckPending, olderLoading, error, stale: storedNow ?? staleBanner, forkBoundaryIndex, earlierInSource, earlierNotReadable, retryEarlier, olderHidden, olderWindowed, olderUnavailable, olderUnavailableWhy, olderPageSeq, loadFullHistory, initialUserText, gaps: shownGaps, gapStatus, fillHistoryGap, loadingFrom };
 }

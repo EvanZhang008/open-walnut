@@ -62,7 +62,7 @@ import { AgentWaitNote } from './AgentWaitNote';
 import { HeldNotesLine } from './HeldNotesLine';
 import { EngineSignInNote, parseNotSignedIn } from './EngineSignInNote';
 import { HistoryGapDivider } from './HistoryGapDivider';
-import { EarlierInSourceLine, showsEarlierInSource } from './EarlierInSourceLine';
+import { EarlierInSourceLine, earlierLineOf } from './EarlierInSourceLine';
 import { gapIndex, type HistoryGap } from '@/hooks/history-gap';
 import { unloadedSpans } from '@/utils/unloaded-rows';
 import { typedUserText } from '@open-walnut/history-injected-banner';
@@ -1043,7 +1043,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // A reader shows the publisher's history; until the publisher's first commit it
   // is still loading (never an empty session).
   const history = readTimeline ? (shared?.history ?? { ...ownHistory, loading: true, firstCheckPending: true }) : ownHistory;
-  const { messages: historyRows, loading, phase2Pending, firstCheckPending, olderLoading, error, stale, loadingFrom, forkBoundaryIndex: loadedForkBoundary, earlierInSource, olderHidden, olderWindowed, olderUnavailable, olderUnavailableWhy, olderPageSeq, loadFullHistory, gaps, gapStatus, fillHistoryGap } = history;
+  const { messages: historyRows, loading, phase2Pending, firstCheckPending, olderLoading, error, stale, loadingFrom, forkBoundaryIndex: loadedForkBoundary, earlierInSource, earlierNotReadable, retryEarlier, olderHidden, olderWindowed, olderUnavailable, olderUnavailableWhy, olderPageSeq, loadFullHistory, gaps, gapStatus, fillHistoryGap } = history;
   // Rows still in Claude Code's queue have no place yet (stream/chat-order.ts):
   // the bubbles show them, after the live output, until the CLI takes them.
   const { rows: loadedMessages, queued: queuedRows } = useMemo(() => splitQueuedTail(historyRows), [historyRows]);
@@ -1116,7 +1116,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     : null),
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the fields, not the hook's fresh object
   [publishTimeline, ownHistory.messages, ownHistory.loading, ownHistory.phase2Pending, ownHistory.firstCheckPending, ownHistory.olderLoading, ownHistory.error,
-    ownHistory.stale, ownHistory.loadingFrom, ownHistory.forkBoundaryIndex, ownHistory.earlierInSource, ownHistory.olderHidden, ownHistory.olderWindowed,
+    ownHistory.stale, ownHistory.loadingFrom, ownHistory.forkBoundaryIndex, ownHistory.earlierInSource, ownHistory.earlierNotReadable, ownHistory.olderHidden, ownHistory.olderWindowed,
     ownHistory.olderUnavailable, ownHistory.olderUnavailableWhy, ownHistory.olderPageSeq, ownHistory.gaps, ownHistory.gapStatus,
     ownStream.blocks, ownStream.isStreaming, ownStream.completedLen]);
   useLayoutEffect(() => { if (published && publishTimeline) publishTimeline.set(published); }, [published, publishTimeline]);
@@ -4947,6 +4947,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // Kept in the history storage, which cannot be read now, and no copy to show: said in place of the rows
   // (above a message that waits to continue it, which is no copy of them).
   const notReadable = !error && !loadingFrom && messages.length === 0 && !isStreaming && chatEarlier.length === 0 && storedHistoryFailure(stale) ? stale : null;
+  // The one line at the top of a fork's rows that hold nothing it inherited (EarlierInSourceLine.tsx):
+  // its sources could not be read now, or its earlier part is in a source this chat cannot show.
+  const earlierLine = !onQuestionPage && forkSourceId
+    ? earlierLineOf({ notReadable: earlierNotReadable, earlierInSource, undrawnRows: hiddenOnPage, olderHidden, olderWindowed, olderUnavailable })
+    : null;
   // The one empty state below ("No conversation history found" or the caller's words).
   const showsEmpty = !error && !notReadable && !hasContent && !loading && !phase2Pending && !loadingFrom && chatEarlier.length === 0 && !earlierSessionsTaskId;
   const shownContent: boolean | null = hasContent || chatEarlier.length > 0 || !!earlierSessionsTaskId ? true
@@ -7737,10 +7742,13 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
             {olderUnavailableText(olderUnavailableWhy)}
           </div>
         )}
-        {/* The top of a fork's list that holds nothing it inherited. One line at most stands here: this one
-            when the earlier part is in a source this chat cannot show, and, in its place, the one for
-            sources that could not be read just now (the history route's `forkLoadFailed`). */}
-        {!onQuestionPage && forkSourceId && showsEarlierInSource({ earlierInSource, undrawnRows: hiddenOnPage, olderHidden, olderWindowed, olderUnavailable }) && (
+        {/* The top of a fork's list that holds nothing it inherited. One line at most stands here
+            (earlierLine): its sources could not be read just now, which the history hook asks again
+            by itself, or its earlier part is in a source this chat cannot show. */}
+        {earlierLine === 'not-readable' && earlierNotReadable && (
+          <HistoryNotReadable what="earlier" reason={earlierNotReadable} onRetry={retryEarlier} />
+        )}
+        {earlierLine === 'in-source' && forkSourceId && (
           <EarlierInSourceLine sourceId={forkSourceId} onSessionClick={onSessionClick} />
         )}
         {/* ── Stack page: the passage it exists for, then its own turns ──

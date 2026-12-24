@@ -45,7 +45,7 @@ import { promoteCompletedBlocks, buildIdOnlyEvidence, type DeltaEvidence } from 
 import { getFinishedAgentIds } from './finished-agents-store';
 import { noteSentBack } from '@/stream/sent-back';
 import { computeHistoryAnchor, collectUnsettledIds } from '@/hooks/history-anchor';
-import { planDeltaMerge, foldFullPayload, boundaryAfterFold, boundaryAfterDelta, earlierAfterFold, earlierAfterDelta, initialTextAfter } from '@/hooks/history-merge';
+import { planDeltaMerge, foldFullPayload, boundaryAfterFold, boundaryAfterDelta, earlierAfterFold, earlierAfterDelta, initialTextAfter, keptOverUnreadSources } from '@/hooks/history-merge';
 import type { HistoryGap } from '@/hooks/history-gap';
 import { recordFlight, trimStreamEvent } from '@/stream/flight-recorder';
 import { tracePhase } from '@/utils/main-thread-tracer';
@@ -662,6 +662,8 @@ function registerGlobalListeners(): void {
                 if (full.stale) return;
                 // A windowed tail must not drop the older pages the cache already holds.
                 const now = historyCache.get(sid) ?? cached;
+                // Nor an answer that could not read a fork's sources a copy that holds what it inherited.
+                if (keptOverUnreadSources(full, now).stale) return;
                 const folded = foldFullPayload(now.messages, full, { acrossGap: true, gaps: now.gaps, heldBoundary: now.forkBoundaryIndex });
                 historyCacheSet(sid, {
                   messages: folded.messages,
@@ -693,6 +695,8 @@ function registerGlobalListeners(): void {
           // Full payload (no cache yet, or since out of range → rebuild).
           // May be tail-sliced: cursor counts the messages we did NOT receive.
           const now = historyCache.get(sid) ?? cached;
+          // The copy kept stays when it holds what a fork inherited and this answer could not read its sources.
+          if (keptOverUnreadSources(r, now).stale) return;
           const folded = foldFullPayload(now?.messages ?? [], r, { acrossGap: true, gaps: now?.gaps, heldBoundary: now?.forkBoundaryIndex });
           historyCacheSet(sid, {
             messages: folded.messages,

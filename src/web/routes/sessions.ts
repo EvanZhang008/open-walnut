@@ -2303,6 +2303,9 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
     let firstMessageFrom = 0
     const firstMessageRows = () => (firstMessageFrom > 0 ? messages.slice(firstMessageFrom) : messages)
     let forkLoadFailed = false
+    // Why, in words for the reader, when the sources could not be read now: the full answer is then the
+    // fork's own rows, and says so (`earlierNotReadable`), never beside `earlierInSource` or a fork boundary.
+    let earlierNotReadable: string | undefined
     // A fork whose sources gave it no row: its own first row is a line it queued or the start of its copy,
     // which cannot be told from the conversation's first message.
     let nothingInherited = false
@@ -2361,11 +2364,15 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
             return
           }
           // The sources could not be read NOW (a host away, a storage that does not answer, a read at the
-          // fork point that failed): the answer is the fork's own rows, as before. This is where it is
-          // known; what the reader is told of it ("can't be loaded right now") is said from here.
+          // fork point that failed): the answer is the fork's own rows, and says why in words for the
+          // reader, whose page shows "Earlier messages can't be loaded right now" above them and asks
+          // again by itself. A page that holds what the fork inherited keeps it (web: history-merge.ts).
           forkLoadFailed = true
           forkLoadAway = await hostAwayAnswer(err, record.host)
-          log.web[hostReadFailureLevel(forkLoadAway ?? err)]('failed to load fork source history', {
+          const unread = (await import('../../core/sessions/fork-prefix.js')).forkSourcesUnread(sessionId, err, forkLoadAway?.message)
+          earlierNotReadable = unread.reason
+          // That page asks every few seconds while this lasts: told once, its repeats at info.
+          log.web[unread.repeated ? 'info' : hostReadFailureLevel(forkLoadAway ?? err)]('failed to load fork source history', {
             sessionId, forkedFrom: record.forkedFromSessionId,
             error: err instanceof Error ? err.message : String(err),
           })
@@ -2607,6 +2614,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       ...(forkedFromSessionId ? { forkedFromSessionId } : {}),
       ...(adjustedForkBoundary != null ? { forkBoundaryIndex: adjustedForkBoundary } : {}),
       ...(earlierInSource !== undefined ? { earlierInSource } : {}),
+      ...(earlierNotReadable !== undefined ? { earlierNotReadable } : {}),
       // Said of the list's first row: a tail slice does not begin with it, and its reader asks for the whole list first.
       ...(olderFrom !== undefined && dropped === 0 ? { olderFrom } : {}),
       ...(finishedAgentIds ? { finishedAgentIds } : {}),

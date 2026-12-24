@@ -1,6 +1,8 @@
 /**
  * The line at the top of a fork whose earlier part is in its source
  * (web/src/components/sessions/EarlierInSourceLine.tsx): when it shows, and what it opens.
+ * And the line that stands there while the fork's sources could not be read just now
+ * (HistoryNotReadable `earlier`): one line at most, never both, and "Try again" asks at once.
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -14,25 +16,45 @@ const did = vi.hoisted(() => [] as string[])
 vi.mock('../../web/src/components/sessions/EngineSwitch', () => ({ markOpenedOnPurpose: (id: string) => { did.push(`stay on ${id}`) } }))
 
 const { MemoryRouter, useLocation } = await import('../../web/node_modules/react-router-dom')
-const { EarlierInSourceLine, showsEarlierInSource } = await import('../../web/src/components/sessions/EarlierInSourceLine')
+const { EarlierInSourceLine, earlierLineOf } = await import('../../web/src/components/sessions/EarlierInSourceLine')
+const { HistoryNotReadable } = await import('../../web/src/components/sessions/HistoryNotReadable')
 
-describe('when the line shows', () => {
-  const top = { earlierInSource: true, undrawnRows: 0, olderHidden: 0, olderWindowed: false, olderUnavailable: false }
-  it('only when the server said so and nothing older is left to load or to draw', () => {
-    expect(showsEarlierInSource(top)).toBe(true)
-    expect(showsEarlierInSource({ ...top, earlierInSource: false })).toBe(false)
-    expect(showsEarlierInSource({ ...top, undrawnRows: 3 })).toBe(false)
-    expect(showsEarlierInSource({ ...top, olderHidden: 12 })).toBe(false)
-    expect(showsEarlierInSource({ ...top, olderWindowed: true })).toBe(false)
-    expect(showsEarlierInSource({ ...top, olderUnavailable: true })).toBe(false)
+describe('the line at the top of a fork\'s rows', () => {
+  const top = { notReadable: null, earlierInSource: true, undrawnRows: 0, olderHidden: 0, olderWindowed: false, olderUnavailable: false }
+  it('says where the earlier part is only when the server said so and nothing older is left to load or to draw', () => {
+    expect(earlierLineOf(top)).toBe('in-source')
+    expect(earlierLineOf({ ...top, earlierInSource: false })).toBeNull()
+    expect(earlierLineOf({ ...top, undrawnRows: 3 })).toBeNull()
+    expect(earlierLineOf({ ...top, olderHidden: 12 })).toBeNull()
+    expect(earlierLineOf({ ...top, olderWindowed: true })).toBeNull()
+    expect(earlierLineOf({ ...top, olderUnavailable: true })).toBeNull()
   })
 
-  it('never in the side-chat drawer, whose source is the chat beside it: the drawer names no source', () => {
+  it('says the sources could not be read now in its place, under the same rule: one line at most, never both', () => {
+    const unread = { ...top, earlierInSource: false, notReadable: 'Reconnecting to devbox' }
+    expect(earlierLineOf(unread)).toBe('not-readable')
+    // Both said at once: the read that failed is what is known now, and it is asked again.
+    expect(earlierLineOf({ ...unread, earlierInSource: true })).toBe('not-readable')
+    expect(earlierLineOf({ ...unread, undrawnRows: 3 })).toBeNull()
+    expect(earlierLineOf({ ...unread, olderHidden: 12 })).toBeNull()
+    expect(earlierLineOf({ ...unread, olderWindowed: true })).toBeNull()
+    expect(earlierLineOf({ ...unread, olderUnavailable: true })).toBeNull()
+    // No words, no line.
+    for (const notReadable of [null, undefined, '']) expect(earlierLineOf({ ...unread, notReadable })).toBeNull()
+  })
+
+  it('the chat draws each line only where it is the one picked, and neither in the side-chat drawer, whose source is the chat beside it', () => {
     const src = (file: string) => readFileSync(join(__dirname, '../../web/src/components/sessions', file), 'utf8')
     expect(src('SideQuestionDrawer.tsx')).toContain('<SessionChatHistory')
     expect(src('SideQuestionDrawer.tsx')).not.toContain('forkSourceId')
-    // The chat draws it only for a named source.
-    expect(src('SessionChatHistory.tsx')).toMatch(/forkSourceId && showsEarlierInSource\(/)
+    // The chat picks a line only for a named source, and draws the one picked.
+    const chat = src('SessionChatHistory.tsx')
+    expect(chat).toMatch(/const earlierLine = !onQuestionPage && forkSourceId\s*\? earlierLineOf\(\{ notReadable: earlierNotReadable, earlierInSource, /)
+    expect(chat).toMatch(/\{earlierLine === 'not-readable' && earlierNotReadable && \(\s*<HistoryNotReadable what="earlier" reason=\{earlierNotReadable\} onRetry=\{retryEarlier\} \/>/)
+    expect(chat).toMatch(/\{earlierLine === 'in-source' && forkSourceId && \(\s*<EarlierInSourceLine /)
+    // Nowhere else: a second place could draw one beside the other.
+    expect(chat.match(/<EarlierInSourceLine /g)).toHaveLength(1)
+    expect(chat.match(/what="earlier"/g)).toHaveLength(1)
     expect(src('SessionPanel.tsx')).toContain('forkSourceId={session?.forkedFromSessionId}')
   })
 })
@@ -88,5 +110,38 @@ describe('what the line opens', () => {
     await press(await draw())
     expect(did).toEqual(['stay on src-1'])
     expect(at).toBe('/sessions?id=src-1')
+  })
+})
+
+describe('the line while the sources could not be read just now', () => {
+  beforeAll(() => {
+    const dom = parseHTML('<html><body></body></html>')
+    Object.assign(globalThis, { window: dom.window, document: dom.document, IS_REACT_ACT_ENVIRONMENT: true })
+  })
+  let root: ReturnType<typeof createRoot> | undefined
+  afterEach(async () => { await act(async () => { root?.unmount() }); root = undefined })
+  async function draw(reason: string, onRetry: () => void): Promise<HTMLElement> {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    root = createRoot(host)
+    await act(async () => { root!.render(createElement(HistoryNotReadable, { what: 'earlier', reason, onRetry })) })
+    return host.querySelector('[data-testid="history-not-readable-earlier"]') as HTMLElement
+  }
+
+  it('says they cannot be loaded right now, with the server\'s reason, and "Try again" asks at once', async () => {
+    let asked = 0
+    const line = await draw('Reconnecting to devbox', () => { asked++ })
+    expect(line.querySelector('.empty-state-title')!.textContent).toBe('Earlier messages can\'t be loaded right now')
+    expect(line.querySelector('.empty-state-hint')!.textContent).toBe('Reconnecting to devbox')
+    const retry = line.querySelector('[data-testid="history-not-readable-retry"]')!
+    expect(retry.textContent).toBe('Try again')
+    await act(async () => { retry.dispatchEvent(new window.Event('click', { bubbles: true })) })
+    expect(asked).toBe(1)
+  })
+
+  it('the history storage\'s own sentence is the reason, and a raw cause after it is folded away', async () => {
+    const line = await draw('Walnut could not read this from your history storage. AccessDenied: s3://acme-history/x', () => {})
+    expect(line.querySelector('.empty-state-hint')!.textContent).toBe('Walnut could not read this from your history storage.')
+    expect(line.querySelector('details .empty-state-detail-text')!.textContent).toBe('AccessDenied: s3://acme-history/x')
   })
 })

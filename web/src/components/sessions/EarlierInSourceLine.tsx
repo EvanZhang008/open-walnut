@@ -4,18 +4,29 @@
  *
  * A source too long to read whole is read at the fork point and paged on from there
  * (src/core/sessions/fork-prefix.ts, the answers' `olderFrom`), so this line is left for a source
- * that cannot be read there at all: one that went back in place or keeps a journal, or whose
- * host is away. The person must not take what is in the source for lost.
+ * that cannot be read there at all: one that went back in place, keeps a journal, or is kept only
+ * in the history storage. The person must not take what is in the source for lost.
+ *
+ * Sources that could not be read just now (their host away, the storage not answering) are another
+ * case with another line, HistoryNotReadable `earlier`: the page asks again by itself, and what the
+ * fork inherited takes that line's place. earlierLineOf picks the one line, if any.
  */
 import { keepPress } from '@/components/controls/press-keeps-target';
 import { useStableNavigate } from '@/hooks/useStableNavigate';
 import { markOpenedOnPurpose } from './EngineSwitch';
 
-/** Shown only when the fork's own first row is the top of the chat: nothing older is held undrawn or left to load. */
-export function showsEarlierInSource(at: {
-  earlierInSource: boolean; undrawnRows: number; olderHidden: number; olderWindowed: boolean; olderUnavailable: boolean;
-}): boolean {
-  return at.earlierInSource && at.undrawnRows === 0 && at.olderHidden === 0 && !at.olderWindowed && !at.olderUnavailable;
+/**
+ * The line at the top of a fork's rows, one at most: `not-readable` while its sources could not be
+ * read now (`notReadable`, the hook's `earlierNotReadable`), else `in-source` when its earlier part
+ * is in a source this chat cannot show. None unless the fork's own first row is the top of the
+ * chat: nothing older is held undrawn or left to load.
+ */
+export function earlierLineOf(at: {
+  notReadable: string | null | undefined; earlierInSource: boolean;
+  undrawnRows: number; olderHidden: number; olderWindowed: boolean; olderUnavailable: boolean;
+}): 'not-readable' | 'in-source' | null {
+  if (at.undrawnRows !== 0 || at.olderHidden !== 0 || at.olderWindowed || at.olderUnavailable) return null;
+  return at.notReadable ? 'not-readable' : at.earlierInSource ? 'in-source' : null;
 }
 
 export function EarlierInSourceLine({ sourceId, onSessionClick }: { sourceId: string; onSessionClick?: (sessionId: string) => void }) {

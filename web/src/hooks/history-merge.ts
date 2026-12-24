@@ -439,3 +439,32 @@ export function initialTextAfter(result: { initialUserText?: string; earlierInSo
 export function earlierAfterOlderPage(page: { earlierInSource?: boolean }, held: boolean, added: number): boolean {
   return page.earlierInSource ?? (held && added === 0);
 }
+
+/** What a reader holds beside its rows that only an answer which read the fork's sources says. */
+export interface HeldForkAnswer { forkBoundaryIndex?: number; earlierInSource?: boolean; initialUserText?: string }
+
+/**
+ * Whether what a reader holds came from an answer that read the fork's sources. Such an answer
+ * says where the fork begins among its rows, or that its earlier part is in its source, or names
+ * the conversation's first message. One that could not read them (`earlierNotReadable`,
+ * api/sessions.ts) says none of the three, and neither does a fork's first screen.
+ */
+export function holdsSourcesRead(held: HeldForkAnswer): boolean {
+  return (held.forkBoundaryIndex ?? 0) > 0 || !!held.earlierInSource || !!held.initialUserText;
+}
+
+/**
+ * A full answer whose fork's sources could not be read now is the fork's own rows alone. A reader
+ * that holds an answer which read them keeps what it holds: the answer becomes a read that failed
+ * (stale, no rows, its words the reason), which every reader of a full answer keeps its rows
+ * through and asks again after. Only a reader that holds no such answer takes the rows, and shows
+ * above them why nothing earlier is there.
+ * 2026-12-24: such an answer replaced the rows held, so an open fork lost what it inherited and
+ * its divider while its source's host was away, and got them back at the next good read.
+ */
+export function keptOverUnreadSources<R extends { messages: unknown[]; stale?: boolean; staleReason?: string; earlierNotReadable?: string }>(
+  result: R, held: HeldForkAnswer | undefined,
+): R {
+  if (!result.earlierNotReadable || result.stale || !held || !holdsSourcesRead(held)) return result;
+  return { ...result, messages: [], stale: true, staleReason: result.earlierNotReadable, earlierNotReadable: undefined };
+}

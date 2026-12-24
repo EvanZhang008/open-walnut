@@ -77,7 +77,7 @@ import { sessionsRouter } from '../../../src/web/routes/sessions.js';
 import { errorHandler } from '../../../src/web/middleware/error-handler.js';
 import { createSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js';
 import { readSessionRichHistory } from '../../../src/core/sessions/session-lifecycle.js';
-import { joinForkPrefix, _resetSourcePartsForTests } from '../../../src/core/sessions/fork-prefix.js';
+import { joinForkPrefix, FORK_SOURCES_UNREAD, _resetSourcePartsForTests } from '../../../src/core/sessions/fork-prefix.js';
 import { WALNUT_HOME } from '../../../src/constants.js';
 
 function app() {
@@ -432,12 +432,14 @@ describe('a source too long to read whole, read at the fork point (2026-12-24)',
 
   it('a read of the source there that fails answers as a failed read of a source does: the fork\'s own rows, and no word that its earlier part is elsewhere', async () => {
     // Its host away, its storage not answering: not a source that cannot be read there at all, so no
-    // "Earlier messages are in the original session". (What the reader is told then is a change of its own.)
+    // "Earlier messages are in the original session". The reader is told it cannot be loaded right now
+    // (sessions-history-fork-unread.test.ts has the words for each cause).
     transcripts.set('fx-source', new Error('the host is away'));
     const res = await history({ tail: 400, ...pagesOn });
     expect(res.status).toBe(200);
     expect(ids(res)).toEqual(forkRows.map((m) => m.msgId));
     for (const gone of ['earlierInSource', 'olderFrom', 'windowed', 'forkBoundaryIndex']) expect(res.body, gone).not.toHaveProperty(gone);
+    expect(res.body.earlierNotReadable).toBe(FORK_SOURCES_UNREAD);
     // A turn's delta answers no rows in another cursor space: the page keeps its view and asks again.
     expect((await history({ since: 23, anchorMsgId: 'f43', anchorTail: 0, ...pagesOn })).status).toBe(503);
     // Readable again: the rows the fork inherited, by the next read.
