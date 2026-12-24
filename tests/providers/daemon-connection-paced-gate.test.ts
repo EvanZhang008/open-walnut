@@ -31,12 +31,17 @@
  *   - P13: a manifest too slow for one frame at the pace (about 3 MB at 21 KB/s) goes in chunks and
  *     is delivered, never refused as too slow alone;
  *   - P14: a chunked upload's clock starts with its first chunk: one that cannot start fails alone
- *     at the gate (PacedGateWaitError), and the bulk channel and its uploads are not cut.
+ *     at the gate (PacedGateWaitError), and the bulk channel and its uploads are not cut;
+ *   - P16: a big answer goes in chunks, so a tool list asked for while it goes up arrives first, and
+ *     the big one whole after it (2026-12-24: one 1.1 MB answer held a dev host's link for 80 s and
+ *     every tool list behind it was late); P17: a second big one is judged behind the first, and
+ *     one beside a chunked upload by the pace they share.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import { gunzipSync } from 'node:zlib'
 import { fileURLToPath } from 'node:url'
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'
 import { _setBulkForwardForTesting } from '../../src/providers/stream-lane.js'
@@ -57,6 +62,8 @@ const statics = DaemonConnection as unknown as Statics
 interface Inner {
   bulkQueuedUp(): number
   pacedGate: { waiting: number }
+  chunkTurns: { bytesLeft: number }
+  answerTurns: { bytesLeft: number }
   bulkWs: { send: (m: unknown, ...rest: unknown[]) => void }
   sendGatewayResult(reply: Record<string, unknown>, relayId: number, kept?: { reply: Promise<Record<string, unknown>> }, about?: { answerBy?: number; instanceId?: string }): Promise<boolean>
 }
@@ -410,6 +417,68 @@ describe('DaemonConnection: an answer goes ahead of a big upload already going u
     expect(daemon.getFramesFor('attachments.sync')[0]!.chunks).toBeGreaterThan(5)
     expect(forwards).toHaveLength(1)
   }, 45_000)
+
+  async function connectPaced(): Promise<Inner> {
+    _setBulkForwardForTesting(async () => {
+      const f = await proxyForward(daemon.port)
+      forwards.push(f)
+      return pacedForward(f, { bytesPerSec: pace, burstBytes: 8 * KB })
+    })
+    conn = new DaemonConnection('big-answer-host', TARGET)
+    await conn.connectDirect(`ws://127.0.0.1:${daemon.port}`)
+    await waitFor(() => conn.bulkChannelActive, 5_000, 'bulk channel up')
+    daemon.clearCommandHistory()
+    return conn as unknown as Inner
+  }
+  /** Random, so gzipped it stays about 400 KB: 12 s or more at the pace. */
+  const big = (relayId: number) => ({ relayId, result: { blob: crypto.randomBytes(300 * KB).toString('base64') } })
+  const small = (kept: Record<string, unknown>) => (Object.keys(kept).length > 0 ? kept : null)
+
+  it('P16: a tool list asked for while a big answer goes up arrives first; the big answer comes whole after', async () => {
+    const link = await connectPaced()
+    const wanted = big(31)
+    const first = link.sendGatewayResult(wanted, 31, undefined, { answerBy: Date.now() + 60_000 })
+    await waitFor(() => link.bulkQueuedUp() > 0, 5_000, 'the big answer going up')
+    await new Promise((r) => setTimeout(r, 1_000))
+    const kept = { reply: Promise.resolve({}) as Promise<Record<string, unknown>> }
+    // Its caller waits 10 s: behind the whole big answer it would need about 14 s.
+    expect(await link.sendGatewayResult(answer(32), 32, kept, { answerBy: Date.now() + 10_000 })).toBe(true)
+    expect(small(await kept.reply)).toBeNull()
+    expect(daemon.getCommandHistoryFor('gateway-result').map((c) => c.payload.relayId)).toEqual([32])
+    expect(await first).toBe(true)
+    const [, whole] = daemon.getCommandHistoryFor('gateway-result')
+    expect(whole!.payload.relayId).toBe(31)
+    expect(whole!.payload.errorCode).toBeUndefined()
+    const got = whole!.payload.resultGz !== undefined
+      ? JSON.parse(gunzipSync(Buffer.from(String(whole!.payload.resultGz), 'base64')).toString('utf8')) : whole!.payload.result
+    expect(got).toEqual(wanted.result)
+    expect(daemon.getFramesFor('gateway-result').map((f) => f.chunks !== undefined)).toEqual([false, true])
+    expect(forwards).toHaveLength(1)
+  }, 60_000)
+
+  it('P17: a big answer is judged behind the big one before it, and by the pace it shares with an upload', async () => {
+    const link = await connectPaced()
+    const first = link.sendGatewayResult(big(41), 41, undefined, { answerBy: Date.now() + 60_000 })
+    await waitFor(() => link.answerTurns.bytesLeft > 0, 5_000, 'the big answer going up')
+    // Alone it needs about 13 s, behind the first about 26 s: its caller waits 18 s.
+    const second = { reply: Promise.resolve({}) as Promise<Record<string, unknown>> }
+    await link.sendGatewayResult(big(42), 42, second, { answerBy: Date.now() + 18_000 })
+    expect(small(await second.reply)).toMatchObject({ relayId: 42, errorCode: 'bad_request', detail: { tooSlow: true } })
+    expect(await first).toBe(true)
+    expect(link.answerTurns.bytesLeft).toBe(0)
+    const manifest = conn.send('attachments.sync', { home: '/h', entries, asOf: Date.now() }, 60_000)
+    await waitFor(() => link.chunkTurns.bytesLeft > 0, 5_000, 'the manifest going up')
+    // Sharing the pace with the manifest it needs about twice its own time.
+    const beside = { reply: Promise.resolve({}) as Promise<Record<string, unknown>> }
+    await link.sendGatewayResult(big(43), 43, beside, { answerBy: Date.now() + 18_000 })
+    expect(small(await beside.reply)).toMatchObject({ relayId: 43, detail: { tooSlow: true } })
+    // With time for both, it arrives beside the upload, not after all of it.
+    const real = { reply: Promise.resolve({}) as Promise<Record<string, unknown>> }
+    expect(await link.sendGatewayResult(big(44), 44, real, { answerBy: Date.now() + 60_000 })).toBe(true)
+    expect(small(await real.reply)).toBeNull()
+    await manifest
+    expect(daemon.getCommandHistoryFor('attachments.sync')[0]!.payload.entries).toEqual(entries)
+  }, 120_000)
 
   it('P12: to a daemon without chunks the manifest goes in one frame, and the answer is the small error at once', async () => {
     daemon.omitCapabilities([FRAME_CHUNKS_CAPABILITY, ...QUIET_LINK])

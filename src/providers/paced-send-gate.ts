@@ -12,7 +12,8 @@
  *   - a frame that alone takes longer than FRAME_ALONE_MAX_SECS to go up is never written: its
  *     sender gets why at once, and nothing else on the connection is cut;
  *   - a relay's answer (`first`) never waits behind frames not written yet: its sender judges
- *     whether it can arrive in time (relayAnswerSecs) and answers a small error when not;
+ *     whether it can arrive in time (relayAnswerSecs) and answers a small error when not. A big
+ *     one goes as chunks like an upload, so it never holds the smaller ones (paced-chunk-send.ts);
  *   - any other upload is written only once what is still going up ahead of it is a few seconds
  *     of the pace (AHEAD_MAX_SECS), so an answer written later waits behind one frame at most;
  *     it waits in order, as long as the bytes ahead keep moving. A big upload goes as chunks

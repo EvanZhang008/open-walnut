@@ -11,26 +11,37 @@
  *
  * So, to a daemon that takes chunks (frame-chunks-v1), an upload bigger than CHUNK_SECS of the pace
  * goes as chunks of about that much, each one admitted by the gate like any upload. An answer a
- * caller waits for (ANSWERS_FIRST) is never cut and never waits in the gate: it goes between two
- * chunks, behind at most the few seconds the gate lets ahead plus one chunk. A daemon without the
+ * caller waits for (ANSWERS_FIRST) never waits in the gate: it goes whole between two chunks,
+ * behind at most the few seconds the gate lets ahead plus one chunk. A daemon without the
  * capability, or an unpaced connection, gets every frame whole, as before.
+ *
+ * Except a big answer, over ANSWER_WHOLE_MAX_SECS of the pace: it goes as chunks too, so the smaller
+ * answers after it pass between them (2026-12-24, 13.7 KB/s to a dev host: one task's whole Threads,
+ * 1.1 MB packed, went up as one frame for 80 s, and every tool list and answer behind it was late).
  *
  * tests/providers/paced-chunk-send.test.ts holds the rules; tests/providers/daemon-connection-paced-gate.test.ts
  * holds DaemonConnection to them on a real paced forward.
  */
 import { abortChunkFrame, frameChunks } from './frame-chunks.js'
 import { markLinkFailure } from './link-failure.js'
+import { fitsAlone, upSecs } from './paced-send-gate.js'
 
 /** A chunk is about this much time at the pace: what an answer written after it waits for at most. */
 export const CHUNK_SECS = 1
 export const CHUNK_MIN_BYTES = 16 * 1024
 export const CHUNK_MAX_BYTES = 256 * 1024
+/**
+ * The longest an answer may hold the connection as one frame. A tool list (about 90 KB, 7 s at a dev
+ * host's pace, its caller waits 20 s) is under it and keeps going whole and first.
+ */
+export const ANSWER_WHOLE_MAX_SECS = 10
 
 /**
  * The commands that carry an answer a caller on the host waits for. Each goes on the paced
- * connection whole and ahead of the uploads waiting there (the gate's `first`), and its sender
- * judges whether it arrives in time. Every answer command this Mac sends a host that can ride the
- * bulk channel is here (tests/providers/paced-chunk-send.test.ts, the class guard).
+ * connection whole and ahead of the uploads waiting there (the gate's `first`), a big one as chunks
+ * (chunkPlan), and its sender judges whether it arrives in time. Every answer command this Mac sends
+ * a host that can ride the bulk channel is here (tests/providers/paced-chunk-send.test.ts, the class
+ * guard).
  */
 export const ANSWERS_FIRST: ReadonlySet<string> = new Set(['gateway-result'])
 
@@ -40,8 +51,10 @@ export function chunkBytesAt(bytesPerSec: number): number {
 }
 
 /**
- * How big the chunks of a frame of `bytes` for `cmd` are, or null: it goes whole (an answer, an
- * unpaced connection, a daemon without chunks, or a frame that fits in one chunk).
+ * How big the chunks of a frame of `bytes` for `cmd` are, or null: it goes whole (an answer that is
+ * not a big one, an unpaced connection, a daemon without chunks, or a frame that fits in one chunk).
+ * An answer too slow for one frame at the pace stays whole, so the gate refuses it as before: nobody
+ * waits that long for it.
  *
  * The order contract: a chunked message runs on the host only once its last chunk came, so a
  * smaller upload sent after it may run first. Every sender that rides the bulk channel awaits each
@@ -50,7 +63,8 @@ export function chunkBytesAt(bytesPerSec: number): number {
  * sessions.discoverExternal; checked 2026-12-11): keep it so for a new one.
  */
 export function chunkPlan(o: { cmd: string; bytes: number; pace: number | null; takesChunks: boolean }): number | null {
-  if (o.pace === null || !o.takesChunks || ANSWERS_FIRST.has(o.cmd)) return null
+  if (o.pace === null || !o.takesChunks) return null
+  if (ANSWERS_FIRST.has(o.cmd) && (upSecs(o.bytes, o.pace) <= ANSWER_WHOLE_MAX_SECS || !fitsAlone(o.bytes, o.pace))) return null
   const size = chunkBytesAt(o.pace)
   return o.bytes > size ? size : null
 }
@@ -58,10 +72,13 @@ export function chunkPlan(o: { cmd: string; bytes: number; pace: number | null; 
 /**
  * One chunked message at a time per bulk socket, in the order they came: big uploads keep their
  * order among themselves (they shared one stream before too, so it costs nothing), and the daemon
- * holds at most one message's chunks. A smaller upload or an answer still goes between its chunks.
+ * holds at most one message's chunks of them. A smaller upload or an answer still goes between its
+ * chunks. Big answers have turns of their own: one shares the pace with an upload, chunk by chunk.
  */
 export class ChunkTurns {
   private tail: Promise<void> = Promise.resolve()
+  /** Bytes of the messages here (going up and in line) not written yet. */
+  bytesLeft = 0
   /** Resolves when it is this message's turn, with the release to call once its chunks are written or failed. */
   turn(): Promise<() => void> {
     let release!: () => void
@@ -100,6 +117,9 @@ export interface ChunkWrite {
  * some chunks went, an abort tells the daemon to drop them. The command never runs half.
  */
 export async function writeChunks(o: ChunkWrite): Promise<void> {
+  let left = Buffer.byteLength(o.message)
+  const wrote = (bytes: number) => { left -= bytes; o.turns.bytesLeft -= bytes }
+  o.turns.bytesLeft += left
   const release = await o.turns.turn()
   let i = 0
   try {
@@ -120,9 +140,10 @@ export async function writeChunks(o: ChunkWrite): Promise<void> {
       if (turn) await turn
       stop()
       o.write(chunk)
+      wrote(Math.min(left, o.chunkBytes))
     }
   } catch (err) {
     if (i > 0 && o.socketOpen()) { try { o.write(abortChunkFrame(o.key)) } catch { /* the socket went meanwhile */ } }
     throw err
-  } finally { release() }
+  } finally { wrote(left); release() }
 }

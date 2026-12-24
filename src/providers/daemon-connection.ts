@@ -1290,6 +1290,8 @@ export class DaemonConnection {
   private _pacedGate: PacedSendGate | null = null
   /** Big uploads on the own paced connection go as chunks one message at a time (paced-chunk-send.ts). */
   private readonly chunkTurns = new ChunkTurns()
+  /** The big relay answers' own: one goes up beside a chunked upload, never behind all of it. */
+  private readonly answerTurns = new ChunkTurns()
   private get pacedGate(): PacedSendGate { return (this._pacedGate ??= new PacedSendGate(this.hostKey, this.pacedLink())) }
   /** Bytes written to the own bulk connection that its pacer has not let go up yet: what a new request waits behind. */
   private bulkQueuedUp(): number {
@@ -4258,7 +4260,7 @@ export class DaemonConnection {
     const chunkBytes = ownUp && upload && !inProcess
       ? chunkPlan({ cmd, bytes: wireBytes, pace: this.pacedLink().bytesPerSec(), takesChunks: this.hasCapability(FRAME_CHUNKS_CAPABILITY) })
       : null
-    const gateOpts = { what: cmd, first: ANSWERS_FIRST.has(cmd), stallMs: timeoutMs, maxMs: DaemonConnection.UPLOAD_PROGRESS_CEILING_MS }
+    const gateOpts = { what: cmd, first: chunkBytes === null && ANSWERS_FIRST.has(cmd), stallMs: timeoutMs, maxMs: DaemonConnection.UPLOAD_PROGRESS_CEILING_MS }
     if (ownUp && upload && !inProcess) {
       // Chunked, each chunk is judged alone by the gate (the host hears every chunk, so its keepalive
       // never waits for the whole); the command's own ceiling (UPLOAD_PROGRESS_CEILING_MS) still holds.
@@ -4398,7 +4400,7 @@ export class DaemonConnection {
         // Each chunk counts as written once it is (what an answer then waits behind).
         const socketOpen = () => this.bulkWs === bulkSocket && bulkSocket.readyState === WebSocket.OPEN
         void writeChunks({
-          message, key: id, chunkBytes, what: cmd, turns: this.chunkTurns,
+          message, key: id, chunkBytes, what: cmd, turns: ANSWERS_FIRST.has(cmd) ? this.answerTurns : this.chunkTurns,
           admit: (bytes) => this.pacedGate.admit(bytes, { ...gateOpts, yieldable: true }),
           socketOpen,
           // A binary part goes only to the daemon instance it was built for, as a whole one does (rawFor
@@ -5156,6 +5158,8 @@ export class DaemonConnection {
    * rides another socket, or the link is unpaced). Judged as the frame would go: behind the bytes
    * already written to the connection, plus the chunk it waits for once a chunked upload held the
    * head long enough (paced-send-gate.ts answerWaitsBehind); never behind other frames not written yet.
+   * A big one goes as chunks (paced-chunk-send.ts): behind the big answers before it, and sharing the
+   * pace with a chunked upload.
    */
   private lateRelayAnswer(packed: Record<string, unknown>, answerBy: number | undefined): LateAnswer | null {
     if (answerBy === undefined || !DaemonConnection.isUpload('gateway-result', packed)) return null
@@ -5166,7 +5170,9 @@ export class DaemonConnection {
     let json = ''
     try { json = JSON.stringify(packed) } catch { return null }
     const bytes = Buffer.byteLength(json) + 128
-    const behind = this.pacedGate.answerWaitsBehind()
+    const inChunks = chunkPlan({ cmd: 'gateway-result', bytes, pace, takesChunks: this.hasCapability(FRAME_CHUNKS_CAPABILITY) }) !== null
+    const answers = this.answerTurns.bytesLeft
+    const behind = inChunks ? answers + Math.min(this.chunkTurns.bytesLeft, answers + bytes) : this.pacedGate.answerWaitsBehind()
     const need = relayAnswerSecs(link, bytes, behind)
     if (pace === null || need === null) return null
     const left = (answerBy - Date.now()) / 1000 - DaemonConnection.RELAY_ANSWER_SPARE_SECS

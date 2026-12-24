@@ -14,16 +14,19 @@
  *     clock starts when it becomes the head, and a whole frame is never yielded to; at the lowest
  *     pace too, a chunked upload moves under a stream of answers that never stops (C4c);
  *   - C5: the class guard: every answer command this Mac sends a host that can ride the bulk
- *     channel is an ANSWERS_FIRST one (a source scan, with a sample that proves it catches a miss).
+ *     channel is an ANSWERS_FIRST one (a source scan, with a sample that proves it catches a miss);
+ *   - C6: the class guard for size: at any pace, no message to a daemon that takes chunks holds a
+ *     later one longer than ANSWER_WHOLE_MAX_SECS, an answer included, and big answers' bytes not
+ *     written yet are counted (2026-12-24: a 1.1 MB answer in one frame held a dev host's link 80 s).
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import {
-  ANSWERS_FIRST, CHUNK_MAX_BYTES, CHUNK_MIN_BYTES, CHUNK_SECS, ChunkTurns, chunkBytesAt, chunkPlan, writeChunks, type ChunkWrite,
+  ANSWER_WHOLE_MAX_SECS, ANSWERS_FIRST, CHUNK_MAX_BYTES, CHUNK_MIN_BYTES, CHUNK_SECS, ChunkTurns, chunkBytesAt, chunkPlan, writeChunks, type ChunkWrite,
 } from '../../src/providers/paced-chunk-send.js'
 import {
-  AHEAD_MAX_SECS, PacedSendGate, relayAnswerSecs, YIELD_MAX_SECS, type PacedLink,
+  AHEAD_MAX_SECS, FRAME_ALONE_MAX_SECS, PacedSendGate, relayAnswerSecs, YIELD_MAX_SECS, type PacedLink,
 } from '../../src/providers/paced-send-gate.js'
 import { FrameChunkAssembler, FRAME_CHUNK_HEADER_BYTES } from '../../src/providers/frame-chunks.js'
 import { linkFailureKind } from '../../src/providers/link-failure.js'
@@ -55,7 +58,8 @@ describe('paced chunk send', () => {
     const manifest = 1150 * KB
     expect(chunkPlan({ cmd: 'attachments.sync', bytes: manifest, pace, takesChunks: true })).toBe(chunkBytesAt(pace))
     // An answer goes whole (and first); so does everything on an unpaced link, to an older daemon, or of one chunk.
-    expect(chunkPlan({ cmd: 'gateway-result', bytes: manifest, pace, takesChunks: true })).toBeNull()
+    // An answer goes whole, unless it is a big one (C6).
+    expect(chunkPlan({ cmd: 'gateway-result', bytes: 90 * KB, pace, takesChunks: true })).toBeNull()
     expect(chunkPlan({ cmd: 'attachments.sync', bytes: manifest, pace: null, takesChunks: true })).toBeNull()
     expect(chunkPlan({ cmd: 'attachments.sync', bytes: manifest, pace, takesChunks: false })).toBeNull()
     expect(chunkPlan({ cmd: 'fs.writePart', bytes: chunkBytesAt(pace), pace, takesChunks: true })).toBeNull()
@@ -232,6 +236,36 @@ function answersBehindBulk(cmds: string[], isUpload: (cmd: string, params: Recor
   const big = { relayId: 1, result: { blob: 'x'.repeat(4 * 1024 * KB) }, text: 'x'.repeat(4 * 1024 * KB) }
   return cmds.filter((cmd) => (isUpload(cmd, big) || isUpload(cmd, {})) && !first.has(cmd))
 }
+
+describe('C6: a big answer never holds the link for the smaller ones after it', () => {
+  it.each([...ANSWERS_FIRST, 'attachments.sync'])('%s: what one frame of it holds, at any pace and size', (cmd) => {
+    for (const pace of [6 * KB, 13.7 * KB, 21.8 * KB, 64 * KB, 512 * KB]) {
+      for (let bytes = 64 * KB; bytes <= 16 * KB * KB; bytes = Math.round(bytes * 1.3)) {
+        // Too slow for one frame: refused by the gate, never written (an answer nobody waits that long for).
+        if (ANSWERS_FIRST.has(cmd) && bytes / pace > FRAME_ALONE_MAX_SECS) continue
+        const chunk = chunkPlan({ cmd, bytes, pace, takesChunks: true })
+        expect((chunk ?? bytes) / pace, `${cmd} ${bytes} bytes at ${pace}/s`).toBeLessThanOrEqual(ANSWER_WHOLE_MAX_SECS)
+      }
+    }
+  })
+
+  it('an answer nobody waits long enough for stays one frame, so the gate refuses it', () => {
+    const pace = 13.7 * KB
+    expect(chunkPlan({ cmd: 'gateway-result', bytes: pace * (FRAME_ALONE_MAX_SECS + 5), pace, takesChunks: true })).toBeNull()
+    expect(chunkPlan({ cmd: 'gateway-result', bytes: 1.1 * KB * KB, pace, takesChunks: true })).toBe(chunkBytesAt(pace))
+  })
+
+  it('the bytes of its messages not written yet are counted, and none are left once they ended either way', async () => {
+    const turns = new ChunkTurns()
+    const seen: number[] = []
+    const a = write({ message: 'a'.repeat(40 * KB), key: 1, turns, write: () => { seen.push(turns.bytesLeft) } })
+    const b = write({ message: 'b'.repeat(20 * KB), key: 2, turns, stopped: (i) => (i === 1 ? 'the upload channel to dev-host dropped' : null), write: () => { seen.push(turns.bytesLeft) } }).catch(() => {})
+    expect(turns.bytesLeft).toBe(60 * KB)
+    await Promise.all([a, b])
+    expect(seen.slice(0, 4)).toEqual([60 * KB, 44 * KB, 28 * KB, 20 * KB])
+    expect(turns.bytesLeft).toBe(0)
+  })
+})
 
 describe('C5: every answer a caller waits for that can ride the bulk channel goes first', () => {
   const source = fs.readFileSync(fileURLToPath(new URL('../../src/providers/daemon-connection.ts', import.meta.url)), 'utf8')
