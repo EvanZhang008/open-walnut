@@ -292,6 +292,14 @@ final class OrgKeysBelowTests: XCTestCase {
         XCTAssertEqual(line(ask), "That question is no longer open: this goes as a reply to the newest message")
     }
 
+    func testALineThatNamesAMessageNeverShowsAPassword() {
+        XCTAssertEqual(OrgKeysBelow.firstWords("password: hunter2024"), "password: \(CredentialText.mask)")
+        XCTAssertEqual(OrgKeysBelow.firstWords("482913"), CredentialText.standIn)
+        XCTAssertEqual(OrgKeysBelow.firstWords(""), "")
+        XCTAssertEqual(OrgKeysBelow.fieldLine(.decision, lock: OrgKeysBelow.decisionLock("q"), newest: nil, question: "code: 482913"),
+                       "Answers: code: \(CredentialText.mask)")
+    }
+
     /// Walk of 2026-12-23: after his option his words stood in the greyed field still "sends these words too".
     func testTheLineUnderTheGreyedFieldSaysHisWordsAreSentInTheSameHeight() {
         let ask = OrgKeysBelow.decisionLock("Which colour?")

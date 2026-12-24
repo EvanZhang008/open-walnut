@@ -24,6 +24,7 @@ const RULE = /\bCredentialText\.(?:credentialFreeText|credentialFreeHead|without
 /** Each phone writer, and the function there that applies the rule. */
 const CHOKE_POINTS: Array<[file: string, fn: string]> = [
   ['ios-native/Walnut/Views/Org/OrgThreadModel.swift', 'quote'],
+  ['ios-native/Walnut/Views/Org/OrgKeysBelow.swift', 'firstWords'],
   ['ios-native/Walnut/Views/Sessions/SavedMessagesStrip.swift', 'oneLine'],
   ['ios-native/Walnut/Views/Shared/ReplyBox.swift', 'clip'],
   ['ios-native/Walnut/Talk/TalkSession.swift', 'preview'],
@@ -39,6 +40,7 @@ const NOT_A_MESSAGE_COPY: Record<string, string> = {
   'ios-native/Walnut/Views/Chat/MessageRow.swift#clipBubbleText': 'the bubble of the message itself, cut only for layout; Copy copies it whole',
   'ios-native/Walnut/Views/Org/OrgThreadModel.swift#oneLine': 'flattens a text its only caller, quote, has already cleaned',
   'ios-native/Walnut/Views/Org/OrgThreadModel.swift#preview': 'a folded answer drawn in its own card, Expand shows the same text whole; a short answer shows whole unfolded (the web folds by height)',
+  'ios-native/Walnut/Views/Org/OrgKeysBelow.swift#sentLine': "swaps the last line of fieldLine's text for \"Sent\"; the words of a message in it come from firstWords, which has cleaned them",
   'ios-native/Walnut/Views/Settings/RoutineGroups.swift#oneLine': "a routine's run error or delivery summary, not a chat message",
   'ios-native/Walnut/Views/Tasks/GlobalSearchSection.swift#normalizedSnippetText': "only compares the server's search snippet (search.ts extractSnippet masks it) with the title",
   'ios-native/Walnut/Stores/SessionSentRuns.swift#thinkingLine': "a thinking step's first line, in its own turn (the web exempts the same)",

@@ -492,6 +492,7 @@ const MASKERS: Record<string, string> = {
   'src/core/sessions/worker-question.ts': 'short-lived: a request title until it is answered',
   'src/core/approvals/summary.ts': 'short-lived: an approval summary until it is decided',
   'src/core/team-reader.ts': 'kept with its source: a team inbox gist beside the message',
+  'src/core/org/thread-unfinished.ts': "kept with its source: one line on what an unfinished thread left, in the same record as the thread's whole copy",
   'src/core/sessions/thread-takeaway.ts': "kept with its source: a side thread's takeaway beside its answer",
   // On a host (the daemon's bundle), where no original is kept: each says why a better rule still reaches what it masks
   // (HOST_MASKERS below checks the daemon's own list).

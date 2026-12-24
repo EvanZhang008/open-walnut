@@ -190,8 +190,9 @@ enum OrgKeysBelow {
         return (line.components(separatedBy: "\n").dropLast() + [choice ? "Sent with your choice" : "Sent"]).joined(separator: "\n")
     }
 
+    /// The first words of a message or a question, for a line that names it. Never a code or a password (CredentialText).
     static func firstWords(_ text: String, _ n: Int = 6) -> String {
-        let words = text.split(whereSeparator: \.isWhitespace)
+        let words = CredentialText.credentialFreeHead(text).split(whereSeparator: \.isWhitespace)
         return words.prefix(n).joined(separator: " ") + (words.count > n ? "\u{2026}" : "")
     }
 }

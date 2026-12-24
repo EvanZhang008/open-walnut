@@ -15,6 +15,7 @@
  * - A reply lock stays a reply when a question opens meanwhile.
  */
 import type { ViewMessage } from '@open-walnut/thread-view';
+import { withoutCredentials } from '../../../../src/core/credential-text';
 import { replyBoxOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
 /**
@@ -85,9 +86,9 @@ export function filesUnderOf<M extends ViewMessage>(s: SendTarget<M>): string {
   return s.to === 'box' ? s.box.key : s.to;
 }
 
-/** The first few words of a question, one line. */
+/** The first few words of a question, one line; a password or key in it is masked. */
 export function firstWords(text: string, n = 6): string {
-  const words = text.replace(/[*_`#>]+/g, ' ').split(/\s+/).filter(Boolean);
+  const words = withoutCredentials(text).replace(/[*_`#>]+/g, ' ').split(/\s+/).filter(Boolean);
   return words.length > n ? `${words.slice(0, n).join(' ')}…` : words.join(' ');
 }
 
