@@ -61,6 +61,16 @@ enum OrgThreadsPerf {
         #endif
     }
 
+    /// The DEBUG driver moves the list as his finger would, never the page by itself: the list then builds
+    /// and holds as it does for him (2026-12-24 review: its runs had measured the page's own scroll).
+    @MainActor static var movesAsHis: Bool {
+        #if DEBUG
+        return Driver.shared.moves
+        #else
+        return false
+        #endif
+    }
+
     /// The list whose empty spaces the frames look for.
     @MainActor static func watch(_ cards: OrgCardWindow) {
         #if DEBUG
@@ -173,6 +183,7 @@ enum OrgThreadsPerf {
         private weak var scroll: UIScrollView?
         private var link: CADisplayLink?
         private var armed = false
+        var moves: Bool { link != nil }
         private var startAt: CFTimeInterval = 0
         private var last: CFTimeInterval = 0
         private var down = true

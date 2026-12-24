@@ -117,6 +117,8 @@ final class OrgThreadFeedHold {
     /// A scroll the page runs (a reveal, a fold's, a dot's jump) or a pull to refresh: never corrected
     /// mid-way; the row at the top is picked again once it ends.
     private var quietUntil = Date.distantPast
+    /// It moved the scroll itself by so much, so that what he sees stays: no speed of his.
+    var shifted: (CGFloat) -> Void = { _ in }
     /// A glide the list runs (rows leaving): the first correction meanwhile glides with it.
     private var glide: (until: Date, seconds: TimeInterval)?
 
@@ -335,6 +337,7 @@ final class OrgThreadFeedHold {
         let moved = y - scroll.contentOffset.y
         offset = y
         if let v = view { view = (v.lowerBound + moved)...(v.upperBound + moved) }
+        shifted(moved)
         let to = CGPoint(x: scroll.contentOffset.x, y: y)
         if let g = glide, g.until > Date() {
             // The rows above glide away (SwiftUI easeInOut): the scroll glides with them, so what he
@@ -421,7 +424,7 @@ final class OrgThreadFeedHold {
         let moved = scrolledAt.map { abs(self.offset - $0) > 0.5 } ?? true
         scrolledAt = self.offset
         // Not his finger and not our own write: the page scrolls itself; hold off till it ends.
-        if moved, abs(self.offset - ours) > 0.5, let s = scroll, s.window != nil, !s.isTracking, !s.isDecelerating { pageScrolls(0.3) }
+        if moved, abs(self.offset - ours) > 0.5, let s = scroll, s.window != nil, !s.isTracking, !s.isDecelerating, !OrgThreadsPerf.movesAsHis { pageScrolls(0.3) }
         if moved || anchor == nil { pickAnchor() }
         // His own scroll: from here on he reads, and nothing he sees moves.
         if scroll?.isTracking == true { backUntil = .distantPast }

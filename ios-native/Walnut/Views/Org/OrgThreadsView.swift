@@ -303,6 +303,7 @@ struct OrgThreadsView: View {
             guard feedOn else { return }
             if !firstDraw.whole { cardWindow.opens = true }
             cardWindow.isPaging = { [weak feed] in feed?.isPaging == true }
+            feed.shifted = { [weak cardWindow] in cardWindow?.shifted(by: $0) }
             cardWindow.grewAbove = { [weak feed] in feed?.grewAbove(in: $0, by: $1) }
         }()
         let first = firstDraw.draw(firstDraw.whole ? [] : firstDrawOrder(sections, now: now), focus: cameBack || owesFocus ? focusThreadId : store.leftAt ?? focusThreadId)

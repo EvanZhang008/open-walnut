@@ -191,10 +191,18 @@ final class OrgCardWindowTests: XCTestCase {
 
         let slots = layOut(120)
         try await settle(slots)
-        for _ in 0..<20 {
-            scroll.contentOffset.y += 150
-            cards.scrolled()
+        var at = Date()
+        for i in 0..<20 {
             try await Task.sleep(for: .milliseconds(16))
+            let now = Date()
+            // Rows above grew and the list's keeper moved the scroll with them: no speed of his.
+            if i % 5 == 4 {
+                scroll.contentOffset.y += 1600
+                cards.shifted(by: 1600)
+            }
+            scroll.contentOffset.y += 9000 * now.timeIntervalSince(at)
+            at = now
+            cards.scrolled()
         }
         let sees = Int(scroll.contentOffset.y / height)
         XCTAssertNil(slots[sees + 3].blank, "on his way at 9000 points a second: \(built(slots)), he sees \(sees)")

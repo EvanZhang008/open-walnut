@@ -203,6 +203,9 @@ final class OrgCardWindow {
         look()
     }
 
+    /// The list's keeper moved the scroll by `dy` as rows above changed height: he did not.
+    func shifted(by dy: CGFloat) { movedTo? += dy }
+
     /// Another look is on its way (the unit tests wait for none).
     var isLooking: Bool { next != nil }
 
@@ -270,7 +273,8 @@ final class OrgCardWindow {
                 // What he is about to see of it comes with it: a look later it would show empty.
                 if slot.card == nil, let top = slot.frame?.minY {
                     for part in slots.values where part.card == key {
-                        guard let h = part.blank, let y = part.within else { continue }
+                        // (Not one never laid out: it says how much it grew only once it stood in the list as a guess.)
+                        guard !part.guess, let h = part.blank, let y = part.within else { continue }
                         if Self.screens(CGRect(x: 0, y: top + y, width: 1, height: h), from: view) <= reach.close { part.blank = nil }
                     }
                 }
