@@ -329,8 +329,9 @@ describe('every decision is one box: its question, description, choices and own 
     expect(choices).toMatch(/placeholder=\{DECISION_FIELD\}/)
     expect(choices).toMatch(/draft=\{decisionDraftKey\(t\.id\)\}/)
     // Its pictures counted for the stay's picture of what he sent (stay-said.tsx), and what his card showed
-    // at his press sent with it (stay-seen.ts), so the server reads that, not the card as it is when the send lands.
-    expect(choices).toMatch(/leave\.words\('reply', text, \(\) => onFollowUp!?\(t\.id, text, images, undefined, undefined, seen\), images\?\.length \?\? 0\)/)
+    // at his press sent with it (stay-seen.ts), so the server reads that, not the card as it is when the send lands;
+    // the page greys the same (useAckStay.tsx hold).
+    expect(choices).toMatch(/leave\.words\('reply', text, \(\) => onFollowUp!?\(t\.id, text, images, undefined, undefined, seen\), images\?\.length \?\? 0, seen\)/)
     // On a card that draws its one field (threads_box_input) that same send takes the card's field's words, and draws no field of its own.
     expect(choices).toMatch(/useDecisionSend\(field && onFollowUp \? \{ send: typed, placeholder: DECISION_FIELD, id: decisionDraftKey\(t\.id\) \} : null\)/)
     expect(choices).toMatch(/\{field && !carded && \(/)
