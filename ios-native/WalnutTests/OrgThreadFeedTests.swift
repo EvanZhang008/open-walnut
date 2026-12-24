@@ -490,4 +490,18 @@ final class OrgThreadFeedTests: XCTestCase {
         speaking.letGo { _ in true }
         XCTAssertEqual(speaking.keep(after, now: now).open.count, 1, "his take was cut")
     }
+
+    /// Walk of 2026-12-23: his Reopen sent the card off to a folded group, out of his sight.
+    func testACardHeReopensStaysWhereItIs() throws {
+        let at = "2026-12-04T09:00:00.000Z", clock = WalnutTask.parseISO("2026-12-04T10:00:00.000Z")!, feed = OrgThreadFeedHold()
+        var t = try thread("th-aaaaa1", updated: at, changed: at)
+        t.closed = .init(how: "human", at: at, by: "human")
+        XCTAssertEqual(feed.keep(OrgThreadModel.sections([t], now: clock), now: clock).closed.count, 1)
+        feed.stands(t.id)
+        t.closed = nil
+        let kept = feed.keep(OrgThreadModel.sections([t], now: clock), now: clock)
+        XCTAssertEqual(kept.closed.map(\.id), [t.id], "it left as he reopened it")
+        XCTAssertNil(kept.closed[0].closed, "it still reads closed")
+        XCTAssertTrue(kept.open.isEmpty, "it is drawn twice")
+    }
 }

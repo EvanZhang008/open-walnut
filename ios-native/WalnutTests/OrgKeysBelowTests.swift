@@ -292,6 +292,25 @@ final class OrgKeysBelowTests: XCTestCase {
         XCTAssertEqual(line(ask), "That question is no longer open: this goes as a reply to the newest message")
     }
 
+    /// Walk of 2026-12-23: after his option his words stood in the greyed field still "sends these words too".
+    func testTheLineUnderTheGreyedFieldSaysHisWordsAreSentInTheSameHeight() {
+        let ask = OrgKeysBelow.decisionLock("Which colour?")
+        let before = OrgKeysBelow.fieldLine(.decision, lock: ask, newest: nil, question: "Which colour?", options: true)
+        XCTAssertEqual(OrgKeysBelow.sentLine(before, choice: true), "Answers: Which colour?\nSent with your choice")
+        XCTAssertEqual(OrgKeysBelow.sentLine("Answers: Which colour?", choice: false), "Sent")
+        XCTAssertNil(OrgKeysBelow.sentLine(nil, choice: true), "a line appears and the card grows")
+    }
+
+    /// The same walk: both its conversations said "Followed up" and "WIP", its head still "Need you to read".
+    func testTheHeadSaysWIPOnceHisFollowUpAnsweredTheLastThatAsked() {
+        func head(_ served: String, followed: Bool) -> OrgKeysBelow.Status? {
+            OrgKeysBelow.headStatus(served: served, boxes: nil, closed: false, snoozed: false, cardKey: false, whole: true, followed: followed)
+        }
+        XCTAssertEqual(head("read", followed: true), .wip)
+        XCTAssertEqual(head("read", followed: false), .read)
+        XCTAssertEqual(head("decide", followed: true), .decide, "its decision is still his")
+    }
+
     func testWhereHisWordsGoIsKeptWithTheirDraft() {
         let card = "thread-follow-up:test/\(UUID().uuidString)"
         XCTAssertNil(OrgThreadFollowUpDraft.lock(card: card))

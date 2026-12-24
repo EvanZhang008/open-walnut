@@ -611,10 +611,10 @@ struct OrgThreadBoxRow: View {
         let time = timed && box.messages.isEmpty ? OrgThreadBoxes.foot(box, earlier: true, state: thread.state) { orgBoxClock($0, now: now) } : nil
         // On a card greyed whole a question of his still at work says so.
         if boxStayed || (stayed && status(k) != .wip) {
-            // A decision he answered: his choice is marked among its choices; words he typed say "Replied".
+            // A decision he answered: "Chose" (which, is marked among its choices), or "Replied" for words he typed.
             if box.kind == .decision {
                 let replied = choseWord == OrgAckStay.repliedWord
-                OrgConversationStatus(status: .acknowledged, word: replied ? choseWord : nil, time: time)
+                OrgConversationStatus(status: .acknowledged, word: choseWord.map(OrgAckStay.stateWord), time: time)
                     .accessibilityIdentifier(replied ? "org.thread.acked" : "org.thread.box.status")
             } else {
                 OrgConversationStatus(status: .acknowledged, word: boxFollowed ? OrgLeaveMotion.followedWord : nil, time: time)

@@ -59,9 +59,10 @@ enum OrgKeysBelow {
     /// The card's own status: the server's (`status5`), made to agree with its conversations: it asks
     /// him to read exactly when one of them does, or the card draws an Acknowledge of its own
     /// (`cardKey`). `decided`: he answered its decision just now, and the row still says as before his
-    /// press. `whole`: the server judged each conversation too (`status5.boxes`), so its word stands. Nil: the server serves none, so the card keeps its old word (web cardHeadStatus). Pure.
-    static func headStatus(served: String?, boxes: OrgThreadBoxes.Boxes?, closed: Bool, snoozed: Bool, cardKey: Bool, decided: Bool = false, whole: Bool = false) -> Status? {
+    /// press. `followed`: he wrote on in the last conversation that asked, and the row is kept as it was. `whole`: the server judged each conversation too (`status5.boxes`), so its word stands. Nil: the server serves none, so the card keeps its old word (web cardHeadStatus). Pure.
+    static func headStatus(served: String?, boxes: OrgThreadBoxes.Boxes?, closed: Bool, snoozed: Bool, cardKey: Bool, decided: Bool = false, whole: Bool = false, followed: Bool = false) -> Status? {
         guard let said = served.flatMap(Status.init(rawValue:)) else { return nil }
+        if followed, said == .read { return .wip }
         if whole, !decided { return said }
         if boxes?.decision != nil, !closed, !decided { return .decide }
         let asks = !closed && (boxes?.open.contains { $0.ack != nil } ?? false)
@@ -179,6 +180,14 @@ enum OrgKeysBelow {
             if b.key == lock, b.key != newest { return "Reply to: \(firstWords(b.messages.first?.text ?? b.text ?? ""))" }
             return lock.hasPrefix(decisionLock(nil)) ? "That question is no longer open: this goes as a reply to the newest message" : "Reply to the newest message"
         }
+    }
+
+    /// The same line once the words went with his answer (`choice`: an option he pressed): they still stand in
+    /// the greyed field, and nothing else says they are sent. It takes the last line's place, so the card
+    /// keeps its height. Pure.
+    static func sentLine(_ line: String?, choice: Bool) -> String? {
+        guard let line else { return nil }
+        return (line.components(separatedBy: "\n").dropLast() + [choice ? "Sent with your choice" : "Sent"]).joined(separator: "\n")
     }
 
     static func firstWords(_ text: String, _ n: Int = 6) -> String {

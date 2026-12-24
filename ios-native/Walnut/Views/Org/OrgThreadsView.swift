@@ -756,6 +756,8 @@ struct OrgThreadsView: View {
     private func sendEdit(_ t: OrgThread, _ edit: OrgThreadEdit, card: Bool, leaving: Bool, stayed: Bool) {
         guard !leaving, !stayed else { return }
         noteAct(t.id, edit)
+        // Reopened, it is his to go on with where he pressed it.
+        if case .reopen = edit { feed.stands(t.id) }
         // It goes where his press sends it; one that greys where it stands goes with its grey.
         let sent = if case .snooze = edit { true } else { !ackStaysOn && OrgAckStay.isAcknowledge(edit) }
         if sent { feed.letGo { $0 == t.id } }
@@ -1741,7 +1743,7 @@ struct OrgThreadCard: View {
         if holdsWords || refused { return false }
         if compact { return true }
         if !approvals.isEmpty { return false }
-        return ackStayed ? !choiceHeld : OrgKeysBelow.lineCard(status, answered: choiceHeld, writing: live != nil)
+        return ackStayed ? !choiceHeld : OrgKeysBelow.lineCard(status, answered: choiceHeld || followedAll, writing: live != nil)
     }
 
     private func show() {
@@ -1752,8 +1754,10 @@ struct OrgThreadCard: View {
     /// The card's status: the server's, agreeing with its conversations. Nil when the server serves none.
     private var cardStatus: OrgKeysBelow.Status? {
         OrgKeysBelow.headStatus(served: t.status5?.thread, boxes: boxes, closed: closed, snoozed: snoozed, cardKey: cardAckDrawn,
-                                decided: keysBelow && choiceHeld, whole: t.status5?.boxes != nil)
+                                decided: keysBelow && choiceHeld, whole: t.status5?.boxes != nil, followed: followedAll)
     }
+    /// His Follow up answered the last of its conversations that asked for him; greyed, it keeps its place.
+    private var followedAll: Bool { !ackFollowedBoxes.isEmpty && othersWait == false }
 
     /// Where its line says more than its status: when a snoozed one comes back, or an older server's word.
     private func lineNote(_ status: OrgKeysBelow.Status?) -> String? {
@@ -2353,7 +2357,7 @@ struct OrgThreadCard: View {
             pickedKey = choices
             pickedId = o.id
             sentWords = ComposerRefs.inline(words).body
-            sentLine = fieldLine
+            sentLine = OrgKeysBelow.sentLine(fieldLine, choice: true)
             let ok = await onPick(.init(label: o.label, words: words, images: images, owed: owed, draftKey: draft))
             // Not sent: he can press again.
             if !ok { pickedKey = nil }
@@ -2718,7 +2722,7 @@ struct OrgThreadCard: View {
                 return await sendToBox(b, ref: ref, text: text, images: images)
             }
             sentWords = waitsOnHim ? ComposerRefs.inline(text).body : nil
-            sentLine = fieldLine
+            sentLine = OrgKeysBelow.sentLine(fieldLine, choice: false)
             return await onFollowUp(text, images, waitsOnHim ? DecisionAnswer(owed: othersWait) : nil, nil)
         }
         // They stood for that answer: a later press on the card shows none of them.

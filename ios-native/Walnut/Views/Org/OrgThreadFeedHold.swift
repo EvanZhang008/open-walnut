@@ -87,6 +87,8 @@ final class OrgThreadFeedHold {
     private var writingIn: String? { typing ? wroteLast : nil }
     /// The keyboard, or his voice, is in card `id`.
     func writes(in id: String) { wrote.insert(id); wroteLast = id }
+    /// Card `id` stands where it is as well: he goes on with it there (his Reopen).
+    func stands(_ id: String) { wrote.insert(id) }
     /// `s` with the cards he wrote in where they stood (`OrgThreadFeed.keep`); one that is gone from `s`
     /// goes once he is out of it.
     func keep(_ s: OrgThreadModel.Sections, now: Date) -> OrgThreadModel.Sections {
