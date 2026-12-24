@@ -377,12 +377,16 @@ export function credentialFreeTitles(file: ThreadsFile, lang: LetterLang = 'en')
     const held = t.titleHeld ? credentialFreeTitle(t.titleHeld.title, first, lang) : undefined;
     // A merged thread's record keeps the title of the thread it went into, as it was then.
     const into = t.mergedInto ? credentialFreeTitle(t.mergedInto.title, undefined, lang) : undefined;
-    if (title === t.title && held === t.titleHeld?.title && into === t.mergedInto?.title) return t;
+    // So do the titles of the threads merged into this one.
+    const was = Object.entries(t.wasBy ?? {}).map(([id, w]) => [id, w.title ? { ...w, title: credentialFreeTitle(w.title, undefined, lang) } : w] as const);
+    const wasSame = was.every(([id, w]) => w.title === t.wasBy![id]!.title);
+    if (title === t.title && held === t.titleHeld?.title && into === t.mergedInto?.title && wasSame) return t;
     changed = true;
     return {
       ...t, title,
       ...(t.titleHeld && held !== undefined ? { titleHeld: { ...t.titleHeld, title: held } } : {}),
       ...(t.mergedInto && into !== undefined ? { mergedInto: { ...t.mergedInto, title: into } } : {}),
+      ...(wasSame ? {} : { wasBy: Object.fromEntries(was) }),
     };
   });
   return changed ? { ...file, threads } : file;
@@ -598,7 +602,7 @@ function normalizeThread(t: unknown): OrgThread | null {
   }
   if (next.wasBy !== undefined) {
     const by = typeof next.wasBy === 'object' && next.wasBy ? Object.entries(next.wasBy).filter(([id, v]) => next.was?.includes(id) && isStr(v?.by) && isStr(v?.at)) : [];
-    if (by.length) next.wasBy = Object.fromEntries(by); else delete next.wasBy;
+    if (by.length) next.wasBy = Object.fromEntries(by.map(([id, v]) => { const { title, ...rest } = v; return [id, isStr(title) ? { ...rest, title } : rest]; })); else delete next.wasBy;
   }
   if (!validMove(next.movedFrom)) delete next.movedFrom;
   // A keep older than the thread's last move came along with it (an older version moves it and keeps
@@ -752,17 +756,29 @@ export function threadIdNow(file: Pick<ThreadsFile, 'threads'>, id: string): str
  * merged, or came back), one already kept, a thread it joined that is not here, and a list
  * already full. `into` is read as it names a thread now, so a thread merged on since still takes
  * it. Nothing else of the thread changes: this is a record, not news. Pure.
+ *
+ * With `was` (the title the merged thread had, who merged it and when, from its record), a kept id
+ * that has no title takes it, so a merge made before 2026-12-24 is found by that title too.
  */
-export function keepMergedIds(file: ThreadsFile, joined: ReadonlyArray<{ id: string; into: string }>): { file: ThreadsFile; added: Array<{ id: string; into: string }> } {
+export interface MergedId { id: string; into: string; was?: { by: ThreadWriter; at: string; title: string } }
+export function keepMergedIds(file: ThreadsFile, joined: readonly MergedId[]): { file: ThreadsFile; added: Array<{ id: string; into: string }> } {
   let threads = file.threads;
   const added: Array<{ id: string; into: string }> = [];
   for (const j of joined) {
-    if (threads.some((t) => t.id === j.id || (Array.isArray(t.was) && t.was.includes(j.id)))) continue;
+    const holder = threads.find((t) => Array.isArray(t.was) && t.was.includes(j.id));
+    if (holder) {
+      if (!j.was?.title || holder.wasBy?.[j.id]?.title) continue;
+      const titled: OrgThread = { ...holder, wasBy: { ...holder.wasBy, [j.id]: { ...j.was, ...holder.wasBy?.[j.id] } } };
+      threads = threads.map((x) => (x === holder ? titled : x));
+      added.push({ id: j.id, into: holder.id });
+      continue;
+    }
+    if (threads.some((t) => t.id === j.id)) continue;
     const into = threadIdNow({ threads }, j.into);
     const t = threads.find((x) => x.id === into);
     if (!t || (t.was?.length ?? 0) >= THREAD_WAS_MAX) continue;
     // Older than any merge that kept its id: after them.
-    const next: OrgThread = { ...t, was: [...(t.was ?? []), j.id] };
+    const next: OrgThread = { ...t, was: [...(t.was ?? []), j.id], ...(j.was ? { wasBy: { ...t.wasBy, [j.id]: j.was } } : {}) };
     threads = threads.map((x) => (x === t ? next : x));
     added.push({ id: j.id, into });
   }
@@ -2132,9 +2148,10 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   const turnWrites = mergedTurnWrites(into.turnWrites, from.turnWrites);
   const next: OrgThread = {
     ...into, messages, updatedAt: at, by,
-    // Its id, and the ids merged into it before, name the target from now on (threadIdNow).
+    // Its id, and the ids merged into it before, name the target from now on (threadIdNow), and its title finds
+    // it (OrgThread.wasBy); a chat message joined with no record and no title of its own is found by its words.
     was: wasIds,
-    wasBy: Object.fromEntries(Object.entries({ ...from.wasBy, ...into.wasBy, [fromId]: { by, at } }).filter(([id]) => wasIds.includes(id))),
+    wasBy: Object.fromEntries(Object.entries({ ...from.wasBy, ...into.wasBy, [fromId]: { by, at, ...(from.titled || opts.record !== false ? { title: from.title } : {}) } }).filter(([id]) => wasIds.includes(id))),
     ...(watched ? { watched } : {}),
     ...(needsBuzzedAt ? { needsBuzzedAt } : {}),
     ...(needsAt ? { needsAt } : {}),

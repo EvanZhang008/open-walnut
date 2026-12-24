@@ -33,6 +33,7 @@ import {
   ackSeenFor, checkMovable, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, withHisWordsFrom, closeAskOf, credentialFreeTitles, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markUnseenTold, markRechecked, mergeThreads, movedAway, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
   type HandQuoteMark, type QuoteKept,
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type OrgThread, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadUnseenTold, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
+  type MergedId,
 } from './threads-model.js';
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
 import { withRequests, type NamedReply, type RequestActs } from './thread-requests-write.js';
@@ -1379,7 +1380,7 @@ export async function markMergedThere(taskId: string, threadId: string, into: { 
 }
 
 /** Ids of threads merged into this node's threads before a merge kept them, written into those threads (threads-model.ts keepMergedIds). */
-export async function keepMergedIdsOn(taskId: string, joined: ReadonlyArray<{ id: string; into: string }>): Promise<Array<{ id: string; into: string }>> {
+export async function keepMergedIdsOn(taskId: string, joined: readonly MergedId[]): Promise<Array<{ id: string; into: string }>> {
   return mutateThreads(taskId, (cur) => {
     const r = keepMergedIds(cur, joined);
     return { file: r.file, out: r.added };

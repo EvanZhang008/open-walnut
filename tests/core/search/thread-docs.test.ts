@@ -74,6 +74,18 @@ describe('threadToDocs', () => {
     expect(threadToDocs(movedOn, NODE)).toEqual([])
   })
 
+  it('finds the thread by the title of each thread merged into it, and the hit opens the thread it is in now', () => {
+    const into = { ...numbered(), was: ['th-garden00009'], wasBy: { 'th-garden00009': { by: 'task:node-garden', at: '2026-12-08T10:00:00.000Z', title: 'Do we answer Rowan about the hedge?' } } } as unknown as OrgThread
+    const doc = threadToDocs(into, NODE).find((d) => d.title === 'Do we answer Rowan about the hedge?')
+    expect(doc?.note).toBe(`Merged into "${into.title}"`)
+    const hit = threadHitOf(doc!.ref, doc!.meta)
+    expect(hit).toMatchObject({ node: 'node-garden', threadId: into.id, closed: false, done: false })
+    expect(hit?.messageId).toBeUndefined()
+    // A merge with no title kept, or of the same title, adds nothing.
+    const same = { ...into, wasBy: { a: { by: 'human', at: '2026-12-08T10:00:00.000Z' }, b: { by: 'human', at: '2026-12-08T10:00:00.000Z', title: into.title } } } as unknown as OrgThread
+    expect(threadToDocs(same, NODE)).toHaveLength(threadToDocs(numbered(), NODE).length)
+  })
+
   it('marks a closed thread, and its hit reads closed and done', () => {
     const closed = numbered({ closed: { how: 'ack', at: '2026-12-08T11:00:00.000Z', by: 'user' } } as Partial<OrgThread>)
     const [doc] = threadToDocs(closed, NODE)

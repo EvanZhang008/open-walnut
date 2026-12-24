@@ -16,10 +16,14 @@
  * one task before 2026-11-27 left no pointer at all and cannot be found again. A closed pointer is
  * deleted after its week, so from then on the pass only reads (review 2026-11-29: it can go once
  * no install still holds such pointers).
+ *
+ * 2026-12-24: it also writes the title of each merged thread whose record is still here onto the
+ * thread it joined (OrgThread.wasBy), for the merges made before a merge kept it: the record goes
+ * after its week, and he looks for the matter by that title (search/thread-docs.ts).
  */
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { log } from '../../logging/index.js';
-import { keepMergedIds } from './threads-model.js';
+import { keepMergedIds, type MergedId } from './threads-model.js';
 
 /** How long after the start the pointers are read: the start's own work goes first. */
 const AFTER_START_MS = 30_000;
@@ -32,13 +36,18 @@ export async function keepOldMergedIds(): Promise<{ tasks: number; added: number
   // Threads off as a whole (the experiment threads): what is kept is left as it is.
   if (homeWritesStopped() || !(await import('./keeps-threads.js')).threadsOnNow()) return { tasks: 0, added: 0 };
   const store = await import('./threads-store.js');
-  const joined = new Map<string, Array<{ id: string; into: string }>>();
+  const joined = new Map<string, MergedId[]>();
   for (const node of await store.threadTaskIds()) {
     const file = await store.readThreads(node).catch(() => null);
     for (const t of file?.threads ?? []) {
+      const m = t.mergedInto;
       const to = t.movedTo;
-      if (!to?.merged || !to.task || to.task === node) continue;
-      joined.set(to.task, [...(joined.get(to.task) ?? []), { id: t.id, into: to.merged }]);
+      const elsewhere = to?.merged && to.task && to.task !== node ? to : undefined;
+      const task = elsewhere?.task ?? (m ? m.task ?? node : undefined);
+      const into = elsewhere?.merged ?? m?.id;
+      if (!task || !into) continue;
+      const { by, at } = m ?? elsewhere!;
+      joined.set(task, [...(joined.get(task) ?? []), { id: t.id, into, was: { by, at, title: t.title } }]);
     }
   }
   let tasks = 0;

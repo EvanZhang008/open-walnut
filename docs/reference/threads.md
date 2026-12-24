@@ -702,6 +702,22 @@ bug among them, all three decisions opened beside an answered thread.
 - **An older release** never opens `cache/thread-search.sqlite` (it does not know the name), so the
   file sits unused in `cache/` until this version's next sweep; it never asks for kind `thread`.
 
+### A merged thread is found by the title it had (2026-12-24)
+
+A thread that asked him whether to answer a colleague was merged into a wider one while he still
+thought about it. He looked for it by its title two days later and found nothing: the search has no
+document for a merged thread's record, and the record goes after its week. So a merge keeps the title
+beside the id on the thread it went into (`OrgThread.wasBy`, `threads-model.ts` `mergeThreads`; a chat
+message joined with no record and no title of its own keeps none), and the search has one document per
+such title (`thread-docs.ts` `mergedTitleDoc`): the hit reads the old title, says "Merged into" and
+opens the thread it is in now. Merges made before take the title from their record at the next start
+(`thread-merged-ids.ts`), as long as that record is still there.
+
+How many threads were merged or closed while something in them was not finished is counted by
+`POST /api/v1/org/threads-unfinished`, read with `GET` (`thread-unfinished.ts`): the fast model reads
+each on the server, no thread changes, and a copy of each unfinished one is kept in
+`org/threads-backup/unfinished/`. A thread he closed himself is his decision and is not judged.
+
 ## A reply is linked to the threads its turn wrote (`reply_turn_threads`, 2026-12-09)
 
 A turn the user did not start (a subtask's reply, a notice, a trigger, a background command ending)

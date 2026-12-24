@@ -7,9 +7,11 @@
  * the thread, the request's number and its status. A thread holding no request (a node's own thread
  * with only its summary) is one thread-level document. A merged or moved thread's pointer holds no
  * conversation and has no document: its requests are documents of the thread that holds them now.
+ * Each thread merged into this one is a document under the title it had (OrgThread.wasBy), which
+ * opens this thread: he looks for a matter by the title he read, and the merge took it off the card.
  *
  * The key (`ref`) is `<node>/<thread>/<head>`, the head being the request's first message id or
- * `opener` (the node's first post) or `thread`. A merge, move or split re-keys a request: the
+ * `opener` (the node's first post), `thread`, or `was-<id>` for the title of a merged thread. A merge, move or split re-keys a request: the
  * node's sync (thread-index.ts) writes the node's documents and removes every other of its keys.
  *
  * Pure: no store, no index.
@@ -21,6 +23,8 @@ import { STATUS5_WORDS } from '../org/thread-status5.js';
 import { USER_STATE_LABELS } from '../user-status.js';
 
 export const THREAD_DOC_KIND = 'thread';
+/** The head of a document that is a merged thread's title (threadDocRef). */
+const MERGED_HEAD = 'was-';
 /**
  * The prefix of a thread doc's machine record, the one meta token threadHitOf reads back. Letters
  * only: change its last letter when the document shape changes (it salts every thread doc's content
@@ -140,7 +144,22 @@ export function threadToDocs(t: OrgThread, node: ThreadNode): Doc[] {
   if (!requests.length && summary) {
     docs.push(requestDoc(t, node, null, 'thread', [], [summary], t.replyAt ?? t.updatedAt));
   }
+  for (const [id, was] of Object.entries(t.wasBy ?? {})) if (was.title?.trim() && was.title.trim() !== t.title?.trim()) docs.push(mergedTitleDoc(t, node, id, was.title, was.at));
   return docs;
+}
+
+/** The title of a thread merged into `t`, found by it: the hit reads that title, says where it went and opens `t`. */
+function mergedTitleDoc(t: OrgThread, node: ThreadNode, id: string, title: string, at: string): Doc {
+  return {
+    kind: THREAD_DOC_KIND,
+    ref: threadDocRef(node.taskId, t.id, `${MERGED_HEAD}${id}`),
+    title,
+    summary: '',
+    note: `Merged into "${t.title ?? ''}"`,
+    meta: sep([node.title ? `Agent: ${node.title}` : undefined, t.closed ? 'Closed' : undefined, machineRecord('none', !!t.closed, undefined, at)]),
+    updatedAt: ms(at) || ms(t.updatedAt),
+    identifiers: [id],
+  };
 }
 
 function requestDoc(t: OrgThread, node: ThreadNode, v: ThreadRequestView | null, head: string, words: string[], replies: string[], at: string): Doc {
@@ -179,7 +198,7 @@ export function threadHitOf(ref: string, meta: string | undefined): ThreadHit | 
     node,
     threadId,
     ...(m?.[3] ? { req: Number(asDigits(m[3])) } : {}),
-    ...(head !== 'opener' && head !== 'thread' ? { messageId: head } : {}),
+    ...(head !== 'opener' && head !== 'thread' && !head.startsWith(MERGED_HEAD) ? { messageId: head } : {}),
     ...(status ? { status } : {}),
     closed,
     done: closed || status === 'done',

@@ -242,8 +242,12 @@ export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, R
    * given, and five of its card lines in a day were refused as naming no thread of its own.
    */
   was?: string[];
-  /** Who merged each id of `was` into it, and when (a later write's `by` is not the merger: threads-held.ts). */
-  wasBy?: Record<string, { by: ThreadWriter; at: string }>;
+  /**
+   * Who merged each id of `was` into it, when (a later write's `by` is not the merger: threads-held.ts), and
+   * the title it had: the merged thread's record goes after its week, and he still looks for the matter by
+   * that title (search/thread-docs.ts; 2026-12-24, the user: "I can't seem to find it").
+   */
+  wasBy?: Record<string, { by: ThreadWriter; at: string; title?: string }>;
   /**
    * When its one message was taken out of another thread (splitThreadMessage): he, the node or one
    * of Walnut's checks said it is its own subject, so no rule of Walnut's puts it back under

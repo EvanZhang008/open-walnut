@@ -89,6 +89,17 @@ describe('a merge leaves a closed record', () => {
     expect(sweepClosed(merged, later).file.threads.some((t) => t.id === b)).toBe(false)
   })
 
+  it('its title outlives the record on the thread it went into, through every merge since, and reads back from disk', () => {
+    const { f, a, b } = two()
+    const merged = mergeThreads(f, b, a, NODE, at(250)).file
+    const third = fileMessage(merged, { text: 'and the hedge needs a cut by the fence', via: 'chat', at: at(600) })
+    const again = mergeThreads(third.file, a, third.thread.id, NODE, at(610)).file
+    const later = new Date(T0 + 610 * 60_000 + CLOSED_KEEP_MS + 60_000).toISOString()
+    const kept = normalizeThreads(JSON.parse(JSON.stringify(sweepClosed(again, later).file)), TASK)
+    expect(kept.threads.map((t) => t.id)).toEqual([third.thread.id])
+    expect(Object.values(kept.threads[0]!.wasBy ?? {}).map((w) => w.title).sort()).toEqual(['the fence posts by the gate are loose too', 'the orchard fence leans to the north'])
+  })
+
   it('a thread made only to carry one message on (thread_split with merge_into) leaves none', () => {
     const { f, a } = two()
     const withRemark = fileMessage(f, { text: 'the fence paint is peeling', via: 'chat', threadId: a, at: at(260) }).file

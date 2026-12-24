@@ -3725,6 +3725,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   app.use('/api/v1', (await import('./routes/thread-one-record-v1.js')).threadOneRecordV1Router)
   // What the thread reminder's next pass would send, counted and never sent (core/org/thread-note-count.ts).
   app.use('/api/v1', (await import('./routes/thread-note-count-v1.js')).threadNoteCountV1Router)
+  app.use('/api/v1', (await import('./routes/thread-unfinished-v1.js')).threadUnfinishedV1Router)
   // A thread's message fields set by id: a reply's TL;DR, reply-to, snooze, the artifacts (experiment threads_requests, core/org/thread-message-numbers.ts).
   app.use('/api/v1', (await import('./routes/thread-items-v1.js')).threadItemsV1Router)
   app.use('/api/v1', (await import('./routes/org-threads-v1.js')).orgThreadsV1Router)

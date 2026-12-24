@@ -92,6 +92,19 @@ describe('keepMergedIds: an id merged here before merges kept it', () => {
     expect(r.file).toBe(full)
   })
 
+  it('writes the title a merged thread had onto the id kept without one, and never over one that is kept', () => {
+    const was = { by: 'task:shed', at: iso(12), title: 'Do we answer the neighbour about the fence?' } as const
+    const kept = file('shed', [
+      asked('th-b00001', 'the shed door sticks', { was: ['th-a00001'], wasBy: { 'th-a00001': { by: 'task:shed', at: iso(11) } } }),
+      // The merged thread's own record, still here for its week.
+      { ...pointer('th-a00001', 'shed', 'shed'), movedTo: undefined, mergedInto: { id: 'th-b00001', title: 'the shed door sticks', by: 'task:shed', at: iso(11) } } as OrgThread,
+    ])
+    const r = keepMergedIds(kept, [{ id: 'th-a00001', into: 'th-b00001', was }])
+    expect(r.file.threads[0]!.wasBy).toEqual({ 'th-a00001': { by: 'task:shed', at: iso(11), title: was.title } })
+    expect(r.file.threads[0]!.updatedAt).toBe(iso(5))
+    expect(keepMergedIds(r.file, [{ id: 'th-a00001', into: 'th-b00001', was: { ...was, title: 'other words' } }]).file).toBe(r.file)
+  })
+
   it('takes several ids for one thread and for different threads in one pass', () => {
     const r = keepMergedIds(here, [{ id: 'th-a00001', into: 'th-b00001' }, { id: 'th-a00002', into: 'th-b00001' }, { id: 'th-a00003', into: 'th-b00002' }])
     expect(r.added).toHaveLength(3)
@@ -150,6 +163,8 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('kee
     expect(await keepOldMergedIds()).toEqual({ tasks: 1, added: 3 })
     expect(await wasOf('shed', 'th-b00001')).toEqual(['th-a00001', 'th-a00002'])
     expect(await wasOf('shed', 'th-b00002')).toEqual(['th-c00001'])
+    // With the title each had, which its pointer loses after a week.
+    expect((await store.readThreads('shed')).threads.find((t) => t.id === 'th-b00001')?.wasBy?.['th-a00001']?.title).toBe('moved on')
     const now = await store.readThreads('shed')
     expect(threadIdNow(now, 'th-a00001')).toBe('th-b00001')
     expect(threadIdNow(now, 'th-a00002')).toBe('th-b00001')

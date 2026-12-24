@@ -23,6 +23,8 @@
  *   organize-merge  the Organize key's merge action: how sure two cards are one subject, why, and what he
  *            keeps (organize/merge.action.ts): with no answer nothing is proposed.
  *   describe  a thread's description, written as a task's (thread-describe.ts): with no answer it stays as it is.
+ *   unfinished  whether a merged or closed thread still held something not finished (thread-unfinished.ts): a count,
+ *            with no answer the thread is counted unread.
  * Each read has its own test seam; a read with none makes no call under a test run or while
  * background AI is off (callFastModel refuses there too). A call that fails or times out answers
  * null: the check goes on without it. Once a leader switch's stop began (lib/leader-clocks.ts), no
@@ -40,7 +42,7 @@ const THREAD_AUDIT_SOURCE = 'thread-audit';
 /** A read's budget on a direct call (a CLI or a local model gets more: fastCallBudgetMs). */
 const DIRECT_MS = 30_000;
 
-export type AuditRead = 'propose' | 'join' | 'whole' | 'confirm' | 'ask' | 'kind' | 'words' | 'matter' | 'file' | 'group' | 'compact' | 'organize-close' | 'organize-merge' | 'describe';
+export type AuditRead = 'propose' | 'join' | 'whole' | 'confirm' | 'ask' | 'kind' | 'words' | 'matter' | 'file' | 'group' | 'compact' | 'organize-close' | 'organize-merge' | 'describe' | 'unfinished';
 /** `call`: what the read asked of the model beside its words (a test reads it to see the read's own cap went out). */
 type Seam = (input: string, call?: { maxTokens?: number }) => Promise<string>;
 const seams: Partial<Record<AuditRead, Seam>> = {};
