@@ -86,7 +86,7 @@ export const DELIVERABLE_CHECK_RULE =
 
 /** Which decisions are the user's, as both defaults say it. */
 const USER_KINDS_RULE =
-  'Only the user\'s own kinds go to them (How we work lists them); when you bring one, say which kind (Walnut checks).';
+  'Just the user\'s own kinds go to them (How we work lists them); when you bring one, say which kind (Walnut checks).';
 
 /** Deciding in the user's place what a task below asks them, as both defaults say it. */
 const ANSWERS_ASK_RULE =
