@@ -41,7 +41,7 @@
 /* What he did, beside its keys: on the narrowest list its check mark says it, and no key leaves the item. */
 .thread-time-item .org-thread-entry-meta { container: time-foot / inline-size; }
 /* What he did takes the status's place, as on a card with its keys below (thread-keys-below.css): hidden, it still kept 115 px. */
-.thread-time-item .org-thread-entry-meta:has(.thread-ack-stay-label) > .org-conversation-status { display: none; }
+.thread-time-item .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label) > .org-conversation-status { display: none; }
 /* The red dot before its name says it is not read: said again at its foot it ran into the keys at 320 px. */
 .thread-time-item .org-thread-entry-meta > .org-conversation-status[data-status='read'] { display: none; }
 @container time-foot (max-width: 309.98px) {
@@ -50,7 +50,7 @@
 /* By thread: the order goes by the time, so a narrow card's head says it too, under its status (thread-keys-below.css keeps that place for who wrote). */
 @container thread-cards (max-width: 640px) {
   .is-by-time .org-thread.is-keys-below > .org-thread-head > .org-thread-meta.org-thread-meta { display: block; width: auto; text-align: end; font-size: var(--font-size-xs); line-height: 20px; }
-  .is-by-time .org-thread.is-keys-below > .org-thread-head > .org-thread-meta > :not(.org-thread-time, .org-thread-writer) { display: none; }
+  .is-by-time .org-thread.is-keys-below > .org-thread-head > .org-thread-meta > :is(.org-thread-watch, .org-thread-from, .org-thread-back, .org-thread-meta-dot) { display: none; }
   .is-by-time .org-thread.is-keys-below > .org-thread-head > .org-thread-meta > .org-thread-time { display: block; }
   .is-by-time .org-thread.is-keys-below > .org-thread-head > .org-thread-meta ~ .org-thread-tldr { grid-column: 1; }
 }

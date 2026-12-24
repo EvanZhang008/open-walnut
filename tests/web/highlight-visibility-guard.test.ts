@@ -186,6 +186,7 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   // The number beside each option of that card: generated content in a key's own badge.
   'web/src/styles/thread-sweep.css :: .org-thread[data-sweep-room] .org-answer-options .org-answer-option-n': CONTROL,
   // "Chose ..." gives way to the notice that this answer was not delivered: a state's label, no words of a message.
+  'web/src/styles/thread-time.css :: .thread-time-head > .task-unread-dot.is-gone': 'the room of an unread dot: it holds no words',
   'web/src/styles/top-thread-row.css :: [data-undelivered] .thread-ack-stay-label': CONTROL,
   // The same greyed card's actions rows: the stuck row itself stays painted (it lies over the card's words), the keys and field a row holds are hidden.
   'web/src/styles/org-threads.css :: .org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > :not(.thread-ack-stay-label)': CONTROL,
