@@ -31,6 +31,8 @@ const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const MEASURE = process.env.PLACE_MEASURE ?? ''
 const LIMIT_PX = 1
+/** PLACE_ONLY=<surface>:<walk> (pane:other): only those walks, for one more look at a part of the table. */
+const [ONLY_SURFACE, ONLY_WALK] = (process.env.PLACE_ONLY ?? '').split(':')
 const ALL_FLAGS = [...FLAGS, 'threads_time_view']
 const WIDE = { width: 1440, height: 900, theme: 'light' as const }
 const PHONE = { width: 390, height: 844, theme: 'light' as const }
@@ -228,6 +230,14 @@ async function leaveAndBack(page: Page, scope: Scope, walk: Walk, phone: boolean
     await expect(list).toBeVisible({ timeout: 30_000 })
     return 'side bar: Org, then Home'
   }
+  // A chat with its Threads open stands full screen over the task list: he leaves full screen first.
+  const panel = page.locator(panelOf(pane.sid))
+  const isFull = () => panel.evaluate((el) => el.classList.contains('open-walnut-fullscreen'))
+  const full = await isFull()
+  if (full) {
+    await panel.locator('.session-panel-expand').click()
+    await expect(panel).not.toHaveClass(/open-walnut-fullscreen/)
+  }
   // Another task's session, found the way he finds it (the task list's search), then this one again.
   await openTask(page, aside)
   const left = (await list.count()) === 0
@@ -237,7 +247,12 @@ async function leaveAndBack(page: Page, scope: Scope, walk: Walk, phone: boolean
   const closed = (await chip.getAttribute('aria-pressed')) !== 'true'
   if (closed) await chip.click()
   await expect(list).toBeVisible({ timeout: 30_000 })
-  return `another task from the task list's search, then this one (${left ? 'the pane left the page' : 'the pane stayed on the page'}${closed ? ', and was opened again by its chip' : ''})`
+  // Full screen again, as he read it.
+  if (full && !(await isFull())) {
+    await page.locator(panelOf(pane.sid)).locator('.session-panel-expand').click()
+    await expect(page.locator(panelOf(pane.sid))).toHaveClass(/open-walnut-fullscreen/)
+  }
+  return `${full ? 'full screen left, ' : ''}another task from the task list's search, then this one (${left ? 'the pane left the page' : 'the pane stayed on the page'}${closed ? ', and was opened again by its chip' : ''})`
 }
 
 /** A task's chat opened from the task list's search, by its title. */
@@ -254,9 +269,11 @@ async function openTask(page: Page, t: { task: string; sid: string; title: strin
 
 /** Every view and every way out and back on one list. */
 async function walkAll(page: Page, scope: Scope, size: { width: number; height: number }, phone: boolean): Promise<void> {
+  test.skip(!!ONLY_SURFACE && ONLY_SURFACE !== scope.name, 'PLACE_ONLY names another surface')
   const where = `${size.width}x${size.height}`
   for (const view of VIEWS) {
     for (const walk of WALKS) {
+      if (ONLY_WALK && walk !== ONLY_WALK) continue
       const blank = { surface: scope.name, size: where, view, walk, how: '', card: null, before: null, after: null, diff: null, scrollBefore: -1, scrollAfter: -1, viewAfter: '' }
       try {
         await pick(page, scope, view)
