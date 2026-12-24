@@ -147,7 +147,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
   // down about 20 px at the first word he dictated). The words it would show, so it is as tall as they are.
   const room = { text: kept && staying ? kept : targetLineOf(true, lock, open, target) ?? '', hidden: true };
   return (
-    <FollowUp threadId={t.id} title={t.title} owner={owner} cardOwner={t.owner} failure={leave.failure} stayLive
+    <FollowUp threadId={t.id} title={t.title} owner={owner} cardOwner={t.owner} failure={leave.failure} stayLive held={places.length > 0}
       {...(open ? { placeholder: slot.placeholder ?? DECISION_FIELD } : {})}
       filesUnder={filesUnderOf(target)}
       quietFailure={() => said.current}

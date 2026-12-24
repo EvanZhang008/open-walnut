@@ -82,7 +82,7 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
   answers?: () => boolean;
   /** The card's one field's note slot (thread-sending.tsx FieldNote): where its words go, his reply on its way, or its kept room; its "Not sent" takes the same slot. */
   note?: FieldNoteOf | null;
-  /** Its own part of the card stays greyed in place (a box, a decision): with the card greyed whole, the box keeps its height at his send. */
+  /** Its own part of the card stays greyed in place (a box, a decision), or what he sent stands under it (thread-card-field.tsx): with the card greyed whole, the box keeps its height at his send. */
   held?: boolean;
   /**
    * The card's one reply place, drawn and usable on the card greyed in its stay (thread-ack-stay.css), as

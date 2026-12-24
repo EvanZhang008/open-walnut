@@ -33,6 +33,26 @@ describe('the words he sent from a Reply', () => {
       expect(beside.said.has(s)).toBe(said)
     })
   }
+  // 2026-12-24: questions in a row wait in one box, and the second drew them both under the field that said them.
+  describe('questions in a row, waiting in one box', () => {
+    const fern = sentNow(thread, 'And the fern.', 80, false)
+    const row = (more: Partial<Box> = {}) => box('b', 'Water it.', { messages: [message('b', 'Water it.'), message('c', 'And the fern.')], ...more })
+    it('each said by its place: the box is left out', () => {
+      const beside = boxesBesideSent(card(old, row()), [s, fern])
+      expect(beside.boxes.open.map((b) => b.key)).toEqual(['a'])
+      expect([...beside.said]).toEqual([])
+    })
+    it('an answer on them: the box says them both, and neither place does', () => {
+      const beside = boxesBesideSent(card(old, row({ kind: 'answer', text: 'Watered, the fern too.' })), [s, fern])
+      expect(beside.boxes.open.map((b) => b.key)).toEqual(['a', 'b'])
+      expect([...beside.said]).toEqual([s, fern])
+    })
+    it('one he asked before and the one he sent: the box keeps what it had, by the same name', () => {
+      const beside = boxesBesideSent(card(old, row()), [fern])
+      expect(beside.boxes.open.map((b) => [b.key, b.messages.map((m) => m.id)])).toEqual([['a', ['a']], ['b', ['b']]])
+      expect(beside.said.has(fern)).toBe(false)
+    })
+  })
   it('pictures are drawn by their box as soon as it is there', () => {
     const p = sentNow(thread, '', 80, true)
     expect(boxesBesideSent(card(old, box('b', '')), [p]).said.has(p)).toBe(true)

@@ -21,18 +21,23 @@ const startOf = (words: string) => words.trim().slice(0, 1000);
 export const filedAs = (s: SentInPlace, m: OrgThreadMessage): boolean => !s.had.has(m.id) && startOf(m.text) === startOf(s.words);
 
 /** Nothing but his words in it, waiting. */
-const onlyWords = (b: CardBox<OrgThreadMessage>) => b.messages.length === 1 && !b.text && !b.live && !b.handedTo?.length && b.waits !== false;
+const onlyWords = (b: CardBox<OrgThreadMessage>) => !b.text && !b.live && !b.handedTo?.length && b.waits !== false;
 
 /** The boxes a card draws with `sent` standing on it, and those of `sent` a box says. `boxes` itself with none left out. Pure. */
 export function boxesBesideSent(boxes: CardBoxes<OrgThreadMessage>, sent: readonly SentInPlace[]): { boxes: CardBoxes<OrgThreadMessage>; said: ReadonlySet<SentInPlace> } {
   if (!sent.length) return { boxes, said: NONE_SAID };
-  const said = new Set<SentInPlace>(), out = new Set<CardBox<OrgThreadMessage>>();
+  const said = new Set<SentInPlace>(), less = new Map<CardBox<OrgThreadMessage>, CardBox<OrgThreadMessage>[]>();
   for (const b of [...boxes.open, ...boxes.earlier]) {
-    const s = sent.find((x) => b.messages.some((m) => filedAs(x, m)));
-    if (!s) continue;
-    if (!s.pictures && onlyWords(b)) out.add(b); else said.add(s);
+    const of = b.messages.map((m) => sent.find((x) => filedAs(x, m)));
+    if (!of.some(Boolean)) continue;
+    // Questions in a row wait in one box: the last ones, each said by its place, are left out of it, and the box with them once nothing else is in it.
+    let n = of.length;
+    while (n && of[n - 1] && !of[n - 1]!.pictures) n--;
+    if (onlyWords(b) && !of.slice(0, n).some(Boolean)) less.set(b, n ? [{ ...b, messages: b.messages.slice(0, n) }] : []);
+    else for (const s of of) if (s) said.add(s);
   }
-  return { said, boxes: out.size ? { ...boxes, open: boxes.open.filter((b) => !out.has(b)), earlier: boxes.earlier.filter((b) => !out.has(b)) } : boxes };
+  const rest = (b: CardBox<OrgThreadMessage>) => less.get(b) ?? [b];
+  return { said, boxes: less.size ? { ...boxes, open: boxes.open.flatMap(rest), earlier: boxes.earlier.flatMap(rest) } : boxes };
 }
 export const NONE_SAID: ReadonlySet<SentInPlace> = new Set();
 /** `t` as the card draws it: without the messages of his that a place says (`sent`, but for those a box says: `said`). `t` itself with none. Pure. */
