@@ -1,12 +1,14 @@
 /**
- * A card he replied on keeps its place when the answer ends its grey, till his next input elsewhere in a
- * Threads list (experiment threads_ack_stays with threads_fold_by_state; web/src/components/org/useAckStay.tsx
- * letPlacesGo, ack-stay-draw.ts releaseAtTimer, turn-groups.ts useTurnGroups `placed`). Before
- * (2026-12-12): the answer took the card from Needs you to the For your information group at the list's
- * end, 7,870 px under him, for a row the lead's list no longer held, as it was read on its own and
- * appended (stay-row-read.ts). News takes the grey off and is drawn where the card stands; his next
- * input outside the card lets it go where its state puts it, an input inside it never; the timer no
- * longer moves it. A card with no news is unchanged: greyed in place, it leaves at the timer.
+ * A card he replied on is one stay, kept where it was drawn (experiment threads_ack_stays with
+ * threads_fold_by_state; web/src/components/org/useAckStay.tsx, ack-stay-draw.ts settleStays, turn-groups.ts
+ * useTurnGroups `placed`). News never moves it (2026-12-12: the answer took the card from Needs you to the
+ * list's end, 7,870 px under him). The answer ends its grey only when the card needs him again (the server
+ * has it in one of his groups): then it is drawn live where it stands; else it stays greyed there, the
+ * answer drawn on it (the user, 2026-12-23: "what I clicked is clicked, grey it out"; before, a card that
+ * did not need him stood live in Needs you with no word).
+ * What lets it go: where he has the Clear all key (threads_ack_clear) only that key, never his input
+ * elsewhere and never the clock; without the key, as before: a card drawn live after news at his next
+ * input outside it, a greyed one at the list's timer.
  * Real React on a DOM; frames run by hand. Invented garden data.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -14,15 +16,16 @@ import { parseHTML } from 'linkedom'
 import { createElement as h, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
-const page = vi.hoisted(() => ({ read: new Map<string, unknown>(), changed: null as ((data: unknown) => void) | null }))
-vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => id === 'threads_ack_stays', experimentalOn: () => false }))
+const page = vi.hoisted(() => ({ read: new Map<string, unknown>(), changed: null as ((data: unknown) => void) | null, clear: false }))
+vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => id === 'threads_ack_stays' || (id === 'threads_ack_clear' && page.clear), experimentalOn: () => false }))
 vi.mock('../../web/src/hooks/useSessionStatus', () => ({ useSessionStatusOf: (_sid: unknown, select: (s: unknown) => unknown) => select(null) }))
 vi.mock('../../web/src/hooks/useWebSocket', () => ({ useEvent: (name: string, cb: (data: unknown) => void) => { if (name === 'org-threads:changed') page.changed = cb } }))
 vi.mock('../../web/src/api/org-threads', () => ({ fetchOrgThread: async (_node: string, id: string) => page.read.get(id) ?? null }))
 
 const { useAckStay } = await import('../../web/src/components/org/useAckStay')
 const { useTurnGroups, keepTurnGroups, drawnAt } = await import('../../web/src/components/org/turn-groups')
-const { ACK_STAY_MS, placeOnly, cardGreyed } = await import('../../web/src/components/org/ack-stay')
+const { ACK_STAY_MS, cardGreyed } = await import('../../web/src/components/org/ack-stay')
+const { heldIds } = await import('../../web/src/components/org/ack-stay-draw')
 type State = import('../../web/src/components/org/useOrgThreads').OrgThreadsState
 type Thread = import('../../web/src/api/org-threads').OrgThread
 
@@ -40,6 +43,9 @@ const ANSWERED = {
   ...ASKS, state: 'answered', updatedAt: iso(3), options: undefined,
   messages: [{ id: 'tm-mulch000011', at: iso(1), text: 'Pine bark, a hand from the stems.', via: 'follow-up', answer: { text: 'Done: the bark is down.', at: iso(3) } }],
 } as unknown as Thread
+/** The node's own decision and its answer, unread: his again (To read), where the task's above is not listed for him. */
+const OWN = { ...ASKS, owner: undefined } as unknown as Thread
+const OWN_ANSWERED = { ...ANSWERED, owner: undefined } as unknown as Thread
 /** Another decision below it in Needs you, and a result in For your information. */
 const CHIVES = { ...ASKS, id: 'th-chive0000001', title: 'chives by the door', updatedAt: iso(-12), needsAt: iso(-12), owner: undefined } as unknown as Thread
 const PEAS = { id: 'th-peas00000001', title: 'pea netting', state: 'answered', createdAt: iso(-30), updatedAt: iso(-6), messages: [] } as unknown as Thread
@@ -58,8 +64,8 @@ function List({ given }: { given: State }) {
   out = list
   const rows = list.state.threads ?? []
   const groups = { needs: rows.filter((t) => t.state === 'needs'), read: rows.filter((t) => t.state === 'answered'), working: [], waiting: [], known: [], finished: [], done: [], archived: [] }
-  // The cards that hold only their place (as OrgThreads reads them from the list's stays).
-  const placed = new Set([...list.greyed.stays].filter(([, s]) => placeOnly(s)).map(([id]) => id))
+  // Every card a stay holds, greyed or live (as OrgThreads reads them from the list's stays).
+  const placed = new Set(heldIds(list.greyed))
   const kept = useTurnGroups(groups as never, rows, placed) as unknown as Record<string, Thread[]>
   shown = Object.fromEntries(Object.entries(kept).filter(([, l]) => l.length).map(([k, l]) => [k, l.map((t) => t.id)]))
   return list.provide(h('div', null)) as never
@@ -102,6 +108,7 @@ beforeEach(() => {
   frames.length = 0
   page.read.clear()
   page.changed = null
+  page.clear = false
   update.mockClear()
   const host = document.createElement('div')
   document.body.appendChild(host)
@@ -113,23 +120,32 @@ afterEach(async () => {
   vi.useRealTimers()
 })
 
-/** His reply on ASKS at the top of Needs you, then the answer to it on the list: the grey ends. */
-async function answeredInList(): Promise<Record<string, string[]>> {
-  expect(await draw([ASKS, CHIVES, PEAS])).toEqual({ needs: [ASKS.id, CHIVES.id], read: [PEAS.id] })
-  await replyOn(ASKS.id)
-  expect(cardGreyed(out!.greyed, ASKS.id), 'greyed whole at his reply').toBe(true)
-  expect(await draw([ASKS, CHIVES, PEAS])).toEqual({ needs: [ASKS.id, CHIVES.id], read: [PEAS.id] })
-  const after = await draw([ANSWERED, CHIVES, PEAS])
-  expect(cardGreyed(out!.greyed, ASKS.id), 'the answer ends the grey').toBe(false)
-  expect(out!.state.threads!.find((t) => t.id === ASKS.id), 'drawn live: the answer on it').toBe(ANSWERED)
-  return after
+const SAME = { needs: [ASKS.id, CHIVES.id], read: [PEAS.id] }
+/** His reply on `asks` at the top of Needs you, then the answer to it on the list. */
+async function answeredInList(asks: Thread, answered: Thread): Promise<Record<string, string[]>> {
+  expect(await draw([asks, CHIVES, PEAS])).toEqual(SAME)
+  await replyOn(asks.id)
+  expect(cardGreyed(out!.greyed, asks.id), 'greyed whole at his reply').toBe(true)
+  expect(await draw([asks, CHIVES, PEAS])).toEqual(SAME)
+  return draw([answered, CHIVES, PEAS])
 }
+const drawn = (id: string) => out!.state.threads!.find((t) => t.id === id)!
+const answerOn = (id: string) => drawn(id).messages.some((m) => m.answer?.text === 'Done: the bark is down.')
 
-describe('the answer to his reply ends the grey, never the place', () => {
-  it('under the grouped list: the card stays first in Needs you, the answer on it', async () => {
-    expect(await answeredInList()).toEqual({ needs: [ASKS.id, CHIVES.id], read: [PEAS.id] })
+describe('the answer to his reply never moves the card', () => {
+  it('the card needs him again: the grey ends, drawn live first in Needs you, the answer on it', async () => {
+    expect(await answeredInList(OWN, OWN_ANSWERED)).toEqual(SAME)
+    expect(cardGreyed(out!.greyed, OWN.id), 'the answer ends the grey').toBe(false)
+    expect(drawn(OWN.id), 'drawn live').toBe(OWN_ANSWERED)
     // Read again, the same: nothing moves by itself.
-    expect(await draw([ANSWERED, CHIVES, PEAS])).toEqual({ needs: [ASKS.id, CHIVES.id], read: [PEAS.id] })
+    expect(await draw([OWN_ANSWERED, CHIVES, PEAS])).toEqual(SAME)
+  })
+
+  it('the card does not need him: it stays greyed where it stands, the answer drawn on it', async () => {
+    expect(await answeredInList(ASKS, ANSWERED)).toEqual(SAME)
+    expect(cardGreyed(out!.greyed, ASKS.id), 'still greyed').toBe(true)
+    expect(answerOn(ASKS.id), 'the answer is readable').toBe(true)
+    expect(await draw([ANSWERED, CHIVES, PEAS])).toEqual(SAME)
   })
 
   it('for a row the list no longer holds (read on its own): it stays where the card was, not at the list\'s end', async () => {
@@ -143,42 +159,48 @@ describe('the answer to his reply ends the grey, never the place', () => {
     page.read.set(ASKS.id, ANSWERED)
     await act(async () => { page.changed?.({ taskId: NODE }) })
     expect(await draw([CHIVES, PEAS])).toEqual({ needs: [CHIVES.id, ASKS.id], read: [PEAS.id] })
-    expect(cardGreyed(out!.greyed, ASKS.id), 'the answer ended the grey').toBe(false)
-    expect(out!.state.threads!.find((t) => t.id === ASKS.id), 'the answer on it').toEqual(ANSWERED)
-  })
-
-  it('the list\'s timer does not move it: only his input does', async () => {
-    await answeredInList()
-    await act(async () => { vi.advanceTimersByTime(ACK_STAY_MS + 1_000) })
-    expect(await draw([ANSWERED, CHIVES, PEAS])).toEqual({ needs: [ASKS.id, CHIVES.id], read: [PEAS.id] })
+    expect(out!.greyed.stays.has(ASKS.id), 'still held').toBe(true)
+    expect(answerOn(ASKS.id), 'the answer on it').toBe(true)
   })
 })
 
-describe('his next input elsewhere in a Threads list lets it go', () => {
-  it('a press inside the card keeps it; a press in another card lets it go the frame after its end, never at its start', async () => {
-    await answeredInList()
-    const keys = cardsOf(ASKS.id, CHIVES.id)
-    await pressOn(keys[ASKS.id]!)
-    expect(await draw([ANSWERED, CHIVES, PEAS]), 'his press inside it').toEqual({ needs: [ASKS.id, CHIVES.id], read: [PEAS.id] })
+for (const clear of [false, true]) describe(clear ? 'where he has the Clear all key, nothing but it lets a held card go' : 'without the Clear all key, his next input elsewhere in a Threads list lets a card drawn live go', () => {
+  beforeEach(() => { page.clear = clear })
+
+  it('the list\'s timer does not move a card drawn live after news', async () => {
+    await answeredInList(OWN, OWN_ANSWERED)
+    await act(async () => { vi.advanceTimersByTime(ACK_STAY_MS + 1_000) })
+    expect(await draw([OWN_ANSWERED, CHIVES, PEAS])).toEqual(SAME)
+  })
+
+  it(clear ? 'a press inside the card and a press in another card both keep it, live in its place' : 'a press inside the card keeps it; a press in another card lets it go the frame after its end, never at its start', async () => {
+    await answeredInList(OWN, OWN_ANSWERED)
+    const keys = cardsOf(OWN.id, CHIVES.id)
+    await pressOn(keys[OWN.id]!)
+    expect(await draw([OWN_ANSWERED, CHIVES, PEAS]), 'his press inside it').toEqual(SAME)
     await fire(keys[CHIVES.id]!, 'pointerdown')
     await fire(keys[CHIVES.id]!, 'pointerup')
-    expect(await draw([ANSWERED, CHIVES, PEAS]), 'never under his press').toEqual({ needs: [ASKS.id, CHIVES.id], read: [PEAS.id] })
+    expect(await draw([OWN_ANSWERED, CHIVES, PEAS]), 'never under his press').toEqual(SAME)
     await run(flush)
-    expect(await draw([ANSWERED, CHIVES, PEAS]), 'where its state puts it').toEqual({ needs: [CHIVES.id], read: [ASKS.id, PEAS.id] })
-    expect(out!.greyed.stays.has(ASKS.id), 'no stay is left of it').toBe(false)
+    if (clear) {
+      expect(await draw([OWN_ANSWERED, CHIVES, PEAS]), 'still where it was drawn').toEqual(SAME)
+      expect(out!.greyed.stays.has(OWN.id), 'its stay is kept').toBe(true)
+      return
+    }
+    expect(await draw([OWN_ANSWERED, CHIVES, PEAS]), 'where its state puts it').toEqual({ needs: [CHIVES.id], read: [OWN.id, PEAS.id] })
+    expect(out!.greyed.stays.has(OWN.id), 'no stay is left of it').toBe(false)
   })
-})
 
-describe('a card with no news is unchanged', () => {
-  it('greyed in place through his input elsewhere, and it leaves at the timer', async () => {
-    expect(await draw([ASKS, CHIVES, PEAS])).toEqual({ needs: [ASKS.id, CHIVES.id], read: [PEAS.id] })
+  it(clear ? 'a card with no news: greyed in place through his input elsewhere and past the timer' : 'a card with no news: greyed in place through his input elsewhere, and it leaves at the timer', async () => {
+    expect(await draw([ASKS, CHIVES, PEAS])).toEqual(SAME)
     await replyOn(ASKS.id)
     const keys = cardsOf(ASKS.id, CHIVES.id)
     await pressOn(keys[CHIVES.id]!)
-    expect(await draw([ASKS, CHIVES, PEAS])).toEqual({ needs: [ASKS.id, CHIVES.id], read: [PEAS.id] })
+    expect(await draw([ASKS, CHIVES, PEAS])).toEqual(SAME)
     expect(cardGreyed(out!.greyed, ASKS.id), 'still greyed').toBe(true)
     await act(async () => { vi.advanceTimersByTime(ACK_STAY_MS + 1_000) })
-    expect(out!.greyed.stays.size, 'the timer let it go').toBe(0)
+    if (clear) expect(cardGreyed(out!.greyed, ASKS.id), 'no clock takes it').toBe(true)
+    else expect(out!.greyed.stays.size, 'the timer let it go').toBe(0)
   })
 })
 
