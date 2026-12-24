@@ -23,7 +23,9 @@ import { withAfterPick } from '../helpers/choice-card.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-human-inbox-routes'))
 
 /** Captured deliveries — hoisted so the mock factory can close over it. */
-const { deliveries, hold, holdRecord } = vi.hoisted(() => ({
+const { deliveries, hold, holdRecord, answerBySeen } = vi.hoisted(() => ({
+  /** The deadline each human-reply write ran under (lib/answer-by.ts). */
+  answerBySeen: [] as Array<number | undefined>,
   deliveries: [] as Array<{ sessionId: string; message: string; source?: string }>,
   /** Set to a promise to hold the NEXT delivery open until it settles. */
   hold: { next: null as Promise<void> | null },
@@ -37,6 +39,7 @@ vi.mock('../../src/core/human-inbox/store.js', async (importOriginal) => {
   return {
     ...actual,
     humanReplyTurn: async (...args: Parameters<typeof actual.humanReplyTurn>) => {
+      answerBySeen.push((await import('../../src/lib/answer-by.js')).ambientAnswerBy())
       const wait = holdRecord.next
       holdRecord.next = null
       if (wait) await wait
@@ -588,6 +591,24 @@ describe('replies in both directions', () => {
       hold.next = null
       releaseWrite?.()
       releaseDelivery?.()
+    }
+  })
+
+  it('the work behind a route knows when the route itself gives up, with or without a later caller deadline', async () => {
+    const id = await sendLetter({ subject: 'Route limit', type: 'review', markdown: 'x' }, SENDER_SID)
+    setRouteDeadlineForTests(5_000)
+    try {
+      for (const header of [{}, { 'x-walnut-answer-by': String(Date.now() + 60_000) }]) {
+        answerBySeen.length = 0
+        const res = await fetch(url(`/api/v1/human-inbox/${id}/human-reply`), {
+          method: 'POST', headers: { 'Content-Type': 'application/json', ...header }, body: JSON.stringify({ text: `Limit ${Object.keys(header).length}` }),
+        })
+        expect(res.ok, await res.clone().text()).toBe(true)
+        expect(answerBySeen[0]).toBeGreaterThan(0)
+        expect(answerBySeen[0]).toBeLessThanOrEqual(Date.now() + 5_000)
+      }
+    } finally {
+      setRouteDeadlineForTests(undefined)
     }
   })
 

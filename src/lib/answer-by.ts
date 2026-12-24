@@ -104,7 +104,14 @@ export function answerByHeader(own?: number): Record<string, string> {
 /**
  * Run a route's handler under the deadline its request carries (ANSWER_BY_HEADER), answered by that
  * deadline only (`fresh`). Return the handler's promise from `fn`: the scope is live while it runs.
+ *
+ * `routeMs`: how long the route itself waits before it answers a timeout. A route with such a limit
+ * passes it, and the earlier of the two holds. 2026-12-24: a decision letter waited on three model
+ * reads of 6 s each while the model did not answer; the inbox route gave up at its own 12 s, which
+ * the reads did not know, so its sender was told it failed 6 s before the letter was sent.
  */
-export function withCallerAnswerBy<T>(headers: Record<string, string | string[] | undefined>, fn: () => T): T {
-  return withAnswerBy(parseAnswerBy(headers[ANSWER_BY_HEADER]), fn, { fresh: true })
+export function withCallerAnswerBy<T>(headers: Record<string, string | string[] | undefined>, fn: () => T, routeMs?: number): T {
+  const caller = parseAnswerBy(headers[ANSWER_BY_HEADER])
+  const own = routeMs === undefined ? undefined : Date.now() + routeMs
+  return withAnswerBy(caller === undefined ? own : own === undefined ? caller : Math.min(caller, own), fn, { fresh: true })
 }

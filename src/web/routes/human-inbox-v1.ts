@@ -137,8 +137,8 @@ function asLetterError(err: unknown): LetterErrorLike | null {
 /**
  * Run one handler under the route deadline, translating store errors into the
  * frozen shape. `next` still funnels genuinely unexpected failures. The handler
- * runs under its request's own deadline too (lib/answer-by.ts): a decision letter
- * waits on the same-ask and whole-card reads, which let go before the caller stops waiting.
+ * runs under the earlier of its request's deadline and this route's own (lib/answer-by.ts): a
+ * decision letter waits on the same-ask and whole-card reads, which let go before either ends.
  */
 async function guard(
   req: Request,
@@ -153,7 +153,7 @@ async function guard(
     timer.unref?.()
   })
   try {
-    const outcome = await Promise.race([withCallerAnswerBy(req.headers, fn).then(() => 'done' as const), deadline])
+    const outcome = await Promise.race([withCallerAnswerBy(req.headers, fn, routeDeadlineMs).then(() => 'done' as const), deadline])
     if (outcome === 'timeout' && !res.headersSent) {
       log.notif.warn('human-inbox: route deadline exceeded', { route: label })
       // Only a route that recorded nothing yet gets here with a delivering

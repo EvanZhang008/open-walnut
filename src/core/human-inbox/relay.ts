@@ -36,6 +36,7 @@ import {
   sentAnswer,
 } from './letter-ops.js';
 import type { AgentReplyInput, NewLetter } from './types.js';
+import { withAnswerBy } from '../../lib/answer-by.js';
 
 export { LetterError };
 
@@ -49,6 +50,12 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '');
  * reply the primary already threaded.
  */
 const RELAY_DELIVERY_WAIT_MS = 7_000;
+/**
+ * How long a relayed letter's send may take: the replica's route gives up at the same 12s, the way
+ * here and back included, and a decision letter waits on model reads that let go before this moment
+ * (lib/answer-by.ts), so the replica is never told a letter failed that is sent afterwards.
+ */
+const RELAY_SEND_MS = 10_000;
 
 function requireId(p: Record<string, unknown>): string {
   const id = str(p.id).trim();
@@ -145,7 +152,7 @@ export async function handleHumanInboxRelayAction(
       if (filed) return filedAnswer(filed) as unknown as Record<string, unknown>;
       // The away thread (away-thread.ts) and the info rule (info-letter-rule.ts) answer the same
       // through a replica as on the primary.
-      return sentAnswer(await sendLetterAsCallerOnce(input as unknown as Omit<NewLetter, 'sender'>, sid));
+      return sentAnswer(await withAnswerBy(Date.now() + RELAY_SEND_MS, () => sendLetterAsCallerOnce(input as unknown as Omit<NewLetter, 'sender'>, sid), { fresh: true }));
     }
     case 'reply': {
       // The replica stamps callerSid from its request header (human-inbox-v1.ts), never from the body,

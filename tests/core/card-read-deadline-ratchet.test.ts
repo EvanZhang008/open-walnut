@@ -52,7 +52,7 @@ const WRAPPED: Record<string, RegExp> = {
   // The whole handler is `answer`, what shapes the answer included, and only `run` (that handler) is run.
   'src/web/routes/org-threads-v1.ts': /function route\(fn[^\n]*\) \{\s*return \(req: Request, res: Response\) => \{\s*const answer = async \(\) => \{(?:(?!\n {4}\})[\s\S])*?\n\s*await fn\(req, res\)\n\s*\}\n\s*const run = req\.method === 'GET' \? \(\) => withReadScope\(answer\) : answer\n\s*withCallerAnswerBy\(req\.headers, run\)/,
   'src/web/routes/board-v1.ts': /export function route\(fn: Handler\) \{[\s\S]{0,200}?await withCallerAnswerBy\(req\.headers, \(\) => fn\(req, res\)\)/,
-  'src/web/routes/human-inbox-v1.ts': /async function guard\(\s*req: Request,[\s\S]*?withCallerAnswerBy\(req\.headers, fn\)/,
+  'src/web/routes/human-inbox-v1.ts': /async function guard\(\s*req: Request,[\s\S]*?withCallerAnswerBy\(req\.headers, fn, routeDeadlineMs\)/,
   'src/web/routes/task-v1.ts': /withCallerAnswerBy\(req\.headers, \(\) => setTaskReport\(/,
   // Every handler of the sweep's routes is wrapped by org-threads-v1.ts `route` (above): none is registered bare.
   'src/web/routes/org-threads-sweep-v1.ts': /import \{[^}]*\broute\b[^}]*\} from '\.\/org-threads-v1\.js'(?:(?!orgThreadsSweepV1Router\.\w+\('[^']+', (?!route\())[\s\S])*$/,
@@ -132,6 +132,21 @@ describe('a route that waits on a card read runs under its caller\'s deadline', 
     expect(found, 'a new route reaches a card read: run its handler in withCallerAnswerBy (lib/answer-by.ts) and list it in WRAPPED, or say in EXEMPT why it waits on no read')
       .toEqual([...Object.keys(WRAPPED), ...Object.keys(EXEMPT)].sort())
     for (const [f, proof] of Object.entries(WRAPPED)) expect(code(f), f).toMatch(proof)
+  })
+
+  // 2026-12-24: the inbox route answered 504 at its own 12 s while three reads of 6 s ran on behind it, and the letter it called failed was sent.
+  it('a route that gives up at a limit of its own tells its reads that limit', () => {
+    const limited = Object.keys(WRAPPED).filter((f) => /\b(?:ROUTE_DEADLINE_MS|routeDeadlineMs)\b|route deadline exceeded/.test(code(f)))
+    expect(limited).toContain('src/web/routes/human-inbox-v1.ts')
+    for (const f of limited) {
+      const calls = [...code(f).matchAll(/withCallerAnswerBy\(req\.headers, [^\n]*/g)].map((m) => m[0])
+      expect(calls.length, f).toBeGreaterThan(0)
+      for (const c of calls) expect(c, `${f}: pass the route's own limit as the third argument of withCallerAnswerBy`).toMatch(/, \w*deadline\w*\)/i)
+    }
+    // A letter sent through a replica is written here for it, inside the replica route's same limit.
+    const sends = [...code('src/core/human-inbox/relay.ts').matchAll(/[^\n]*\bsendLetterAsCallerOnce\([^\n]*/g)].map((m) => m[0])
+    expect(sends.length).toBeGreaterThan(0)
+    for (const s of sends) expect(s).toMatch(/withAnswerBy\(Date\.now\(\) \+ RELAY_SEND_MS, \(\) => sendLetterAsCallerOnce\(/)
   })
 
   it('the executor sends its own deadline on every call, and the reads honour it', () => {
