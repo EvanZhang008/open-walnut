@@ -444,8 +444,8 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
 
   // threads_leave_at_once: the store's mark draws the thread as the server files it on every other
   // surface at once; this list holds the card of his choice, never takes it away (no `card` passed on).
-  const leave = useLeanCallback((threadId: string, how: LeaveHow, words?: string, card?: string, pictures?: number): LeaveSettle => {
-    const undo = hold(threadId, how, words, pictures);
+  const leave = useLeanCallback((threadId: string, how: LeaveHow, words?: string, card?: string, pictures?: number, left?: boolean): LeaveSettle => {
+    const undo = hold(threadId, how, words, pictures, left);
     const settle = given.leave!(threadId, how, words, undo ? undefined : card);
     return (ok, saved, why) => { undo?.(ok); settle(ok, saved, why); };
   }, [given.leave, hold]);

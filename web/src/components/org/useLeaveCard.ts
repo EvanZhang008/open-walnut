@@ -72,7 +72,7 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string, owner?: s
     words: async (how, words, send, pictures, left) => {
       // His own close (threads_close_motion, leave-motion.ts): never held for a card under the pointer.
       const undo = noteOwnLeave(threadId, motion);
-      const settle = on ? state.leave!(threadId, how, words, card, pictures) : null;
+      const settle = on ? state.leave!(threadId, how, words, card, pictures, left) : null;
       // Off: a list that holds its cards greys this one for the stay all the same (useAckStay.tsx hold).
       const held = settle ? undefined : state.hold?.(threadId, how, words, pictures, left);
       // The send re-renders the chat (its bubble): after the frame that shows the card gone.

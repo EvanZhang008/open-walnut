@@ -38,7 +38,7 @@ export interface OrgThreadsState {
    * his sight now, on every surface of the node; settle it with the write's outcome (a failure brings
    * it back with `why`). The one way in is useLeaveCard.ts.
    */
-  leave?: (threadId: string, how: LeaveHow, words?: string, card?: string, pictures?: number) => LeaveSettle;
+  leave?: (threadId: string, how: LeaveHow, words?: string, card?: string, pictures?: number, left?: boolean) => LeaveSettle;
   /**
    * Only a list that holds its cards (useAckStay.tsx): his choice `how` on this thread's decision (a
    * choice, a reply, an answer; `words`: what he chose or typed, `pictures`: how many went with them) greys
