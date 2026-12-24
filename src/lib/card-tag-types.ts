@@ -85,6 +85,8 @@ export interface CardTag {
    * messages, were this many characters and `part` holds them cut to the card's cap (the newest whole).
    */
   turnTotal?: number;
+  /** Set by core/org/turn-words.ts cardsWithWords only, on a close that ends what earlier lines of its thread said this turn: this line's words, theirs too, are filed with it. */
+  close?: 'files';
   /**
    * Set by core/org/turn-words.ts cardsWithWords only: the state of the close or decision line (done, needs) whose words
    * this line with no state carries to the thread his message is on after its thread's merge. Those words keep

@@ -130,6 +130,7 @@ const WRITERS: Record<string, string[]> = {
   'src/core/org/thread-unmerge.ts': ['state:new'],
   'src/core/org/threads-model.ts': ['state:new', 'state:working', 'closed.how:acked', 'closed.by:agent', 'closed.by:human', 'closed.onHisWord', 'closed.merged', 'movedTo:carried there', 'snoozed.by:agent', 'snoozed.by:human'],
   'src/core/org/threads-store.ts': ['state:answered', 'state:pending', 'state:working', 'askOwner'],
+  'src/core/org/turn-words.ts': ['state:answered'], // a card line of a turn that gave him news first, written by the state lines' own rule
   'src/core/sessions/status-thread-line.ts': ['state:answered', 'state:working'],
   'src/core/sessions/status-threads.ts': ['state:working'],
 }

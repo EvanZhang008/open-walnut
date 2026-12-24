@@ -145,8 +145,6 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
   const t = e.t;
   // Done over a decision he has not made would end it unseen: its reply is his to read, as a result's is.
   if (said?.done && before && asksHim(before)) { const { done: _d, ...rest } = said; said = rest; }
-  // A reply this turn filed from the card's words (its description, its decision), known by its session and when it was filed (AskedBy), never by its words.
-  const thisTurn = (r: ThreadReply): boolean => !!asked && r.from !== 'answer' && r.from !== 'opener' && (!r.acted || r.acted.how === 'done') && (!r.sid || r.sid === asked.sid) && r.filedAt >= asked.since;
   // The place the line named, checked (thread-requests-said.ts validateSaid): for the words this
   // write put there (a slot it wrote, the summary it changed), never a decision; else today's rule.
   const placed = (ev: Filing): Filing => (place ? { ...ev, ...(place.for ? { for: place.for } : {}), ...(place.replaces ? { replaces: place.replaces } : {}) } : ev);
@@ -166,12 +164,10 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
   // Answer slots not filed yet, grouped by the answer: one answer on several requests is one reply.
   const byAnswer = new Map<string, { keys: string[]; at: number[]; ev: Filing; placed?: true }>();
   e.uniqueNames();
-  const answers = e.msgs.filter((m) => m.req !== undefined && !!m.answer?.text?.trim() && wroteSlot(m) && m.answerFiled !== answerMark(m.answer));
-  const texts = [...new Set(answers.map((m) => m.answer!.text))];
-  for (const m of answers) {
-    const words = m.answer!.text;
-    cardReplyToItsQuestion(e, requestKey(m.req!, m.reqNode), words, m.at, { at: m.answer!.at, msgId: m.answer!.msgId, write: wrote.write }, thisTurn, m === answers.at(-1) ? texts : [], texts);
-  }
+  // threads_reply_is_card: the reply this turn's line filed takes its own words and place first.
+  const written = e.msgs.filter((m) => m.req !== undefined && !!m.answer?.text?.trim() && wroteSlot(m));
+  if (asked) placeCardReply(e, asked, written, place);
+  else for (const m of written) if (m.answerFiled !== answerMark(m.answer!)) askToItsQuestion(e, requestKey(m.req!, m.reqNode), m.answer!.text, m.at, { at: m.answer!.at, msgId: m.answer!.msgId, write: wrote.write });
   const known = repliesByRequest(e);
   e.msgs.forEach((m, i) => {
     const own = m.req !== undefined ? requestKey(m.req, m.reqNode) : m.reactsTo ? requestKey(m.reactsTo.req, m.reactsTo.reqNode) : null;
@@ -189,7 +185,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     const old = m.answerFiled === undefined && !wroteSlot(m);
     const head = e.head(key);
     // Said for another message of his is not said for this one, but by one write.
-    const forThis = (r: ThreadReply) => key !== own || !r.placed || !head?.replies().includes(r) || head.home(r) === i || sameWrite(r, { at: a.at, msgId: a.msgId, ...(wroteSlot(m) ? { write: wrote.write } : {}) }) || (wroteSlot(m) && thisTurn(r));
+    const forThis = (r: ThreadReply) => key !== own || !r.placed || !head?.replies().includes(r) || head.home(r) === i || sameWrite(r, { at: a.at, msgId: a.msgId, ...(wroteSlot(m) ? { write: wrote.write } : {}) });
     const held = have.find((r) => says(r.text, a.text) && forThis(r));
     if (held || (old && have.some((r) => norm(r.text).includes(norm(a.text))))) {
       e.setMessage(i, { answerFiled: mark });
@@ -239,7 +235,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     }
     const asks = t.state === 'needs' && !t.closed && (!!t.ask || !!t.options?.length);
     // Asked now, or asked while nothing kept it (a thread numbered now, a decision put while the switch was off).
-    if (asks && (base.state !== 'needs' || base.askId !== t.askId || base.ask !== t.ask || optionsSig(base) !== optionsSig(t) || !holdsAsk(e))) {
+    if (asks && !sameAskRenamed(e, base, words === prev) && (base.state !== 'needs' || base.askId !== t.askId || base.ask !== t.ask || optionsSig(base) !== optionsSig(t) || !holdsAsk(e))) {
       // A letter's or a Board choice's thread keeps no `needsAt`: asked when its first post was.
       push(latest, { at: t.needsAt ?? (before ? undefined : e.opener?.at) ?? at, text: descriptionOf(t) ?? t.ask ?? '', kind: 'ask', from: 'ask', ...wrote, ...askOf(t, 'ask') });
     }
@@ -253,6 +249,25 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       if (ev.kind === 'ask') askedHere(e, key, ev, at);
     }
   }
+}
+
+/**
+ * This write only gave the decision he is asked its lasting id: a card's write mints one (card-decision.ts
+ * giveOwnCardsDecisions), and the line's own mark then names the decision it carries (thread-report-ask.ts
+ * markThreadDecision). The reply that asks it takes the id: filed again it stood twice under his request (2026-12-24).
+ */
+function sameAskRenamed(e: Edit, base: OrgThread, sameWords: boolean): boolean {
+  const t = e.t;
+  if (base.state !== 'needs' || !base.askId || !t.askId || base.askId === t.askId || !sameWords || base.ask !== t.ask || optionsSig(base) !== optionsSig(t) || base.needsAt !== t.needsAt) return false;
+  const its = (r: ThreadReply): boolean => r.kind === 'ask' && r.askId === base.askId && !actSettlesDecision(r.acted?.how);
+  let hit = false;
+  for (const k of e.keys()) {
+    const head = e.head(k);
+    if (!head?.replies().some(its)) continue;
+    head.set({ replies: head.replies().map((r) => (its(r) ? { ...r, askId: t.askId } : r)) });
+    hit = true;
+  }
+  return hit;
 }
 
 /**
@@ -299,38 +314,74 @@ function sameWords(a: string, b: string): boolean {
   return shared >= SAME_WORDS_MIN && shared * 2 >= Math.min(x.size, y.size);
 }
 
-/** The session whose turn ends, and since when a reply it filed is that turn's (reply-card.ts: when its end began, or when a held reply's decision was stored). */
-export interface AskedBy { sid: string; since: string }
+/**
+ * What the reply a card's line wrote on its thread holds once its turn's answers are filed (reply-part-answers.ts
+ * noteCardReply): `text`, under the messages `under` when their answers are filed now (none: where it stands). `ask`: the
+ * line put a decision to him.
+ */
+export interface CardReply { ask: boolean; text: string; under: string[] }
+/**
+ * The session whose turn ends, and which replies its card lines filed: one filed since `began` (the turn's end), a decision
+ * since `since` (when a held reply's was stored, else `began`). `replies`: by thread, what that reply holds now.
+ */
+export interface AskedBy { sid: string; began: string; since: string; replies: ReadonlyMap<string, CardReply> }
 
 /**
- * The reply a turn filed from its card's words is its question's answer: the two hold one text, `words`, the answer
- * filed now under his message of `key` (asked at `asked`). The card has all the turn's words (turn-words.ts), a
- * question those of its own when the turn answered several (`texts`, this write's answers), and a decision stored
- * while its reply was held that reply's alone. So this turn's reply (`thisTurn`) there takes the answer's words when it
- * stands in them, or is made of this write's answers alone: each then stands once, under its question.
- *
- * A decision is filed under his newest request there. His question of the same turn joins a thread that waits on him
- * only once the decision stands (thread-chat-first.ts joinBeforeLines), so it was filed under the request before it: a
- * decision asked after his question goes under it, as filed (its id, its question, its choices), with those words.
- * `union`: `texts` for the newest question answered, which such a decision of several answers goes under.
+ * The reply a turn's line filed from its card's words is its question's answer. It was filed with all the turn's words
+ * under the newest request there, before the answers were (reply-card.ts); a decision before his question of the same
+ * turn joined the thread at all (thread-chat-first.ts joinBeforeLines). Now each piece of those words goes with one of his
+ * messages, so that reply takes the words and the place it was given (`CardReply`), a decision with its id, its question
+ * and its choices: the answer stands once, under its question. Which reply it is, is known by its turn (AskedBy), and what
+ * it says by the turn's pieces: no text is compared. `written`: the answers of his this write put. A place the line named
+ * (`place`) is where that reply was filed, and keeps it.
  */
-function cardReplyToItsQuestion(e: Edit, key: string, words: string, asked: string, from: { at: string; msgId?: string; write?: string }, thisTurn: (r: ThreadReply) => boolean, union: readonly string[], texts: readonly string[]): void {
+function placeCardReply(e: Edit, asked: AskedBy, written: readonly Msg[], place: SaidPlace | null): void {
+  const mine = asked.replies.get(e.t.id);
+  if (!mine) return;
+  const its = (r: ThreadReply): boolean => (r.kind === 'ask') === mine.ask && r.from !== 'answer' && r.from !== 'opener' && (!r.acted || r.acted.how === 'done')
+    && (!r.sid || r.sid === asked.sid) && r.filedAt >= (mine.ask ? asked.since : asked.began);
+  let was: { key: string; i: number; r: ThreadReply } | undefined;
+  for (const key of e.keys()) (e.head(key)?.replies() ?? []).forEach((r, i) => { if (its(r) && (!was || r.filedAt >= was.r.filedAt)) was = { key, i, r }; });
+  if (!was) return;
+  const from = e.head(was.key)!;
+  const on = written.filter((m) => mine.under.includes(m.id));
+  const last = on.at(-1);
+  const key = last && !place ? requestKey(last.req!, last.reqNode) : was.key;
   const to = e.head(key);
-  if (!to) return;
-  const own = to.replies();
-  const here = findLast(own, (r) => thisTurn(r) && (standsIn(r.text, words) || onlyCarried(r.text, texts)));
-  if (here >= 0) { if (own[here]!.text !== words) to.set({ replies: own.map((r, j) => (j === here ? { ...r, text: words } : r)) }); return; }
-  if (e.t.state !== 'needs') return;
-  for (const k of e.keys()) {
+  if (!last || place || !to) { from.set({ replies: from.replies().map((r, j) => (j === was!.i ? { ...r, text: mine.text } : r)) }); return; }
+  // One answer to several of his requests is one reply, under the last, and says which others it answers.
+  const others = [...new Set([...(was.r.for ?? []), ...on.filter((m) => (m.reqNode ?? '') === (last.reqNode ?? '')).map((m) => m.req!)])].filter((no) => no !== last.req);
+  const { for: _f, ...rest } = was.r;
+  const reply = { ...rest, text: mine.text, ...(others.length ? { for: others } : {}) };
+  const at = e.msgs.indexOf(last);
+  if (key === was.key) {
+    from.set({ replies: from.replies().map((r, j) => (j === was!.i ? reply : r)) }, reply.placed ? new Map([[reply.name, at]]) : undefined);
+  } else {
+    // The asking it replaced stays where it was put: `replaces` names a reply of that request alone.
+    const { name: _n, replaces: _r, ...moved } = reply;
+    from.set({ replies: from.replies().filter((_, j) => j !== was!.i) });
+    const { name } = fileCarried(to, e.round(key, FIRST_ROUND), moved);
+    to.set({ replies: to.replies() }, new Map([[name, at]]));
+  }
+  for (const m of on) e.setMessage(e.msgs.indexOf(m), { answerFiled: answerMark(m.answer!) });
+}
+
+/**
+ * The same for a write of another door, which knows no turn of the card's (placeCardReply): a decision whose words are
+ * his question's answer (`words`, asked at `asked`, before the decision, both of one write: `from`) goes under that
+ * question, as filed (its id, its #n and its words): it is asked there, and the words stand once.
+ */
+function askToItsQuestion(e: Edit, key: string, words: string, asked: string, from: { at: string; msgId?: string; write?: string }): void {
+  // Same words alone never move a reply: only its own turn names it (sameWrite).
+  const to = e.head(key);
+  for (const k of to ? e.keys() : []) {
     const under = k === key ? null : e.head(k);
     const replies = under?.replies() ?? [];
-    // Same words alone never move a reply: only its own turn names it (sameWrite, thisTurn).
-    const i = findLast(replies, (r) => r.kind === 'ask' && !r.acted && r.at >= asked && (thisTurn(r) ? standsIn(r.text, words) || (union.length > 1 && onlyCarried(r.text, union)) : sameWrite(r, from) && norm(r.text) === norm(words)));
-    if (!under || i < 0) continue;
-    // The asking it replaced stays where it was put: `replaces` names a reply of that request alone.
+    const i = findLast(replies, (r) => r.kind === 'ask' && !r.acted && r.at >= asked && sameWrite(r, from) && norm(r.text) === norm(words));
+    if (!to || !under || i < 0) continue;
     const { name: _n, replaces: _r, ...ask } = replies[i]!;
     under.set({ replies: replies.filter((_, j) => j !== i) });
-    fileCarried(to, e.round(key, FIRST_ROUND), { ...ask, text: words });
+    fileCarried(to, e.round(key, FIRST_ROUND), ask);
     return;
   }
 }

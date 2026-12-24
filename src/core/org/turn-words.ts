@@ -11,7 +11,7 @@
  * said by "Note the frost"). Pure.
  */
 import type { CardTag } from '../../lib/card-tag.js';
-import { joinTurnWords, takesTurnWords } from '../../lib/card-turn.js';
+import { closesNow, joinTurnWords, takesTurnWords } from '../../lib/card-turn.js';
 import { plainStateLine } from '../../lib/card-merge-line.js';
 import { cardsNow, lineSlot, mergeDoneAlready } from './reply-card-decision.js';
 import { REPLY_PART_MAX, replyPartText } from './reply-part.js';
@@ -134,8 +134,10 @@ const isNews = (p: TurnPiece): boolean => !p.c.merge && (p.c.state === 'answered
 /**
  * `cards` (the lines to write, one per thread besides its merge lines) with the turn's words: each line has every piece
  * that lands on its thread, whatever its state. Pieces that land where no line takes them (takesTurnWords: a decision with
- * no words of its own keeps the description it has; no line at all) are a line of that thread with no state, his
- * question's answer and nothing else. Only a close on his words files no part: `dropped` names what meets it. Pure.
+ * no words of its own keeps the description it has; no line at all) are one line of that thread with no state, his
+ * question's answer and nothing else. A close on his words ends what the turn's earlier lines of its thread said: it is
+ * made, and files those words with its own (CardTag `close` files). Words of another thread that meet a close file no
+ * part: `dropped` names them. Pure.
  */
 export function cardsWithWords(after: ThreadsFile, cards: readonly CardTag[], lines: readonly TurnLine[], merged?: ReadonlySet<string>): { cards: CardTag[]; dropped: Array<{ thread: string; under: string }> } {
   const out = [...cards];
@@ -144,19 +146,27 @@ export function cardsWithWords(after: ThreadsFile, cards: readonly CardTag[], li
   for (const to of new Set(pieces.map((p) => p.to))) {
     const on = pieces.filter((p) => p.to === to);
     const own = on.filter(ownPiece);
-    const k = cards.findIndex((c) => !c.merge && c.thread === to);
-    const into = cards[k];
     const others = on.filter((p) => !ownPiece(p));
-    if (into && (!others.length || takesTurnWords({ ...into, part: own.length ? own[0]!.text : '' }))) {
-      const { turnTotal: _t, ...rest } = into;
-      const left = into.state ? undefined : on.map(leftState).find(Boolean);
-      const news = into.state === 'done' && on.some(isNews);
-      out[k] = { ...rest, ...(news ? { state: 'answered' as const } : {}), ...joined(on), ...(left ? { carriedState: left } : {}) };
-    } else if (into?.state === 'done') {
+    const line = (stated: boolean) => cards.findIndex((c) => !c.merge && c.thread === to && !!c.state === stated);
+    const [k, bare] = line(true) >= 0 ? [line(true), line(false)] : [line(false), -1];
+    const into = cards[k];
+    if (into && closesNow(into)) {
       for (const thread of new Set(others.map((p) => p.c.thread))) dropped.push({ thread, under: to });
-    } else if (others.length) {
-      const left = on.map(leftState).find(Boolean);
-      out.push({ thread: to, ...joined(on), ...(left ? { carriedState: left } : {}) });
+      if (own.some((p) => !closesNow(p.c))) out[k] = { ...into, ...joined(own), close: 'files' };
+      continue;
+    }
+    const left = on.map(leftState).find(Boolean);
+    const carried = left ? { carriedState: left } : {};
+    // A decision's own words are those of a line that asks: a line before it that goes on says nothing of what he decides.
+    const asks = into?.part?.trim() || own.find((p) => p.c.state === 'needs')?.text;
+    if (into && takesTurnWords({ ...into, part: asks })) {
+      const { turnTotal: _t, ...rest } = into;
+      const news = into.state === 'done' && on.some(isNews);
+      out[k] = { ...rest, ...(news ? { state: 'answered' as const } : {}), ...joined(on), ...(into.state ? {} : carried) };
+    } else if (into || others.length) {
+      const words: CardTag = { thread: to, ...joined(on), ...carried };
+      if (bare >= 0) out[bare] = words;
+      else out.push(words);
     }
   }
   return { cards: out, dropped };

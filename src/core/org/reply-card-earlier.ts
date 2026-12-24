@@ -64,6 +64,8 @@ export function partsFromTurn(cards: readonly CardTag[], messages: readonly stri
   let wholeTaken = false;
   const turned = cards.map((c) => {
     if (!wordless(c) || c.merge) return c;
+    // A decision takes them only from a line that asks (turn-words.ts cardsWithWords): "Looking into it" is no description of what he decides.
+    if (c.state === 'needs' && !byMessage.some((r) => r.cards.some((x) => x.thread === c.thread && x.state === 'needs' && !!replyPartText(x.part)))) return c;
     // The turn's words for its thread, by the turn's one rule (lib/card-turn.ts joinTurnWords).
     const { words, total } = turnWordsOf(byMessage, c.thread, { max: REPLY_PART_MAX });
     return replyPartText(words) ? { ...c, part: words, ...(total !== undefined ? { turnTotal: total } : {}) } : c;

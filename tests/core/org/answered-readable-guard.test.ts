@@ -377,7 +377,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/held-threads.ts': [1, 'a held ledger entry\'s state (LedgerState), not a thread'],
   'src/core/org/line-threads.ts': [1, 'a line as the status answer gives it, written through the line plan (readablePlan)'],
   'src/core/org/recent-work.ts': [2, 'a recent work line\'s copy of the state, never stored'],
-  'src/core/org/reply-card-decision.ts': [1, 'patchThread: updateThread\'s rule; a nothing_to_read there leaves the old card and the decision opens'],
+  'src/core/org/reply-card-decision.ts': [2, 'patchThread: updateThread\'s rule; a nothing_to_read there leaves the old card and the decision opens; unclosed: a line, written by the state lines\' own rule'],
   'src/core/org/reply-card.ts': [1, 'a card line, written through the line plan (readablePlan)'],
   'src/core/org/thread-ack-outcome.ts': [1, 'the user\'s state read from a stored row, never written to a thread'],
   'src/core/org/thread-ack.ts': [1, 'an acknowledged card shown again: it holds the result he acknowledged'],

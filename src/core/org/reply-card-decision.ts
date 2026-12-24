@@ -256,10 +256,23 @@ export { closesNow } from '../../lib/card-turn.js';
 /** One close line as its own words: the same line again is the same write. */
 export const closeKey = (c: CardTag): string => JSON.stringify(['close', c.thread, c.words ?? '', c.summary ?? '']);
 
+/** What a close files on its card: its summary, else the words of the answer it ends (CardTag `close` files). Pure. */
+export function closeReply(c: CardTag): Pick<ThreadPatch, 'reply' | 'reply_is'> {
+  if (c.summary?.trim()) return { reply: c.summary };
+  const words = c.close === 'files' ? replyPartText(c.part) : '';
+  return words ? { reply: words, reply_is: 'reply' } : {};
+}
+
+/** A line that ends an answer (CardTag `close` files) whose close was not made: that answer, its words filed as any line's. Pure. */
+export function unclosed(c: CardTag): CardTag {
+  const { words: _w, close: _c, ...line } = c;
+  return { ...line, state: 'answered' };
+}
+
 /**
  * Write one close line the way thread_update does (close with user_words: the store reads his words
- * against what he wrote, threads-store.ts patchThread), its summary on the closed card when it gives
- * one. Throws the store's own refusal. `saidOut`: gets the line's places the store refused (threads_reply_said).
+ * against what he wrote, threads-store.ts patchThread), with what it files on the closed card
+ * (closeReply). Throws the store's own refusal. `saidOut`: gets the line's places the store refused (threads_reply_said).
  */
 export async function applyCloseCard(taskId: string, sessionId: string, card: CardTag, saidOut?: SaidRefusal[]): Promise<void> {
   const store = await import('./threads-store.js');
@@ -268,7 +281,7 @@ export async function applyCloseCard(taskId: string, sessionId: string, card: Ca
   const { resolveThreadCaller } = await import('./thread-caller.js');
   const { source } = await resolveThreadCaller(sessionId).catch(() => ({ source: undefined }));
   const said = saidLinesNow([card]);
-  await store.patchThread(taskId, card.thread, { close: 'acked', user_words: card.words, ...(card.summary?.trim() ? { reply: card.summary } : {}) }, `task:${taskId}`, source, said ? { said, ...(saidOut ? { saidOut } : {}) } : {});
+  await store.patchThread(taskId, card.thread, { close: 'acked', user_words: card.words, ...closeReply(card) }, `task:${taskId}`, source, said ? { said, ...(saidOut ? { saidOut } : {}) } : {});
 }
 
 /** The decision was asked before his words on the card had their answer (threads_answer_before_ask): the session is asked for that answer, not for the line alone. */

@@ -22,7 +22,7 @@ import { refusal, type LineRefusal } from './reply-card-told.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import { movedAway, threadIdNow, type OrgThread, type ThreadPatch, type ThreadsFile } from './threads-model.js';
 import { tldrRefusal } from './thread-tldr-check.js';
-import { closedWhy, closesNow, needsPatch, notOpenReason } from './reply-card-decision.js';
+import { closedWhy, closeReply, closesNow, needsPatch, notOpenReason } from './reply-card-decision.js';
 import { mergeLineRefused, mergeLineRefusal } from './thread-agent-files-switch.js';
 import { closedByHim, opensForLine } from './thread-closed-by.js';
 import { descriptionOf } from './thread-reply-view.js';
@@ -131,7 +131,7 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
         }
         carried(c);
       } else if (closesNow(c)) {
-        const after = await writtenByTurn(mark, () => store.patchThread(node, t.id, { close: 'acked', user_words: c.words, ...(c.summary?.trim() ? { reply: c.summary } : {}) }, by, source, hisWords ? { hisWords } : {}));
+        const after = await writtenByTurn(mark, () => store.patchThread(node, t.id, { close: 'acked', user_words: c.words, ...closeReply(c) }, by, source, hisWords ? { hisWords } : {}));
         await tellHolder(node, task.id, t, after);
       } else {
         const patch = belowPatchOn(t, line, now);
@@ -192,7 +192,7 @@ export async function belowAtStop(taskId: string, there: { node: string; thread:
       model.mergeThreads(file, id, intoId, by, at, c.words ? { userWords: c.words } : {});
     } else {
       if (his) file = model.withHisWordsFrom(file, id, c.words, his);
-      model.updateThread(file, id, { close: 'acked', user_words: c.words, ...(c.summary?.trim() ? { reply: c.summary } : {}) }, by, at);
+      model.updateThread(file, id, { close: 'acked', user_words: c.words, ...closeReply(c) }, by, at);
     }
     return null;
   } catch (err) {

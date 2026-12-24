@@ -127,6 +127,7 @@ export const ASK_ID_WRITERS: Readonly<Record<string, { how: 'words' | 'certain' 
  */
 export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 'sentence' | 'other'; why: string }>> = {
   'src/core/org/thread-requests-replies.ts#fileReplies': { how: 'own', why: 'a card\'s own ask changed since its last reply: a new reply' },
+  'src/core/org/thread-requests-replies.ts#sameAskRenamed': { how: 'own', why: 'a write that changed only the card\'s own id: the reply that asks it follows' },
   'src/core/org/thread-requests-replies.ts#holdsAsk': { how: 'own', why: 'the card\'s own ask is among its replies' },
   'src/core/org/thread-requests-replies.ts#askOf': { how: 'own', why: 'the reply event names the ask its card shows' },
   'src/core/org/thread-requests-replies.ts#fileOne': { how: 'other', why: 'a reply record against an event of the same card' },

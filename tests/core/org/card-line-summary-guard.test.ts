@@ -91,7 +91,8 @@ const EXEMPT: Record<string, string> = {
   'src/core/sessions/status-thread-line.ts linePatch: reply#2': 'a subject the node opened itself and now calls done is closed: the card leaves his view, the words its last note',
   'src/core/sessions/status-thread-line.ts linePatch: reply#3': 'a done line that moves the card to answered with words that do not fit above the node\'s picture: the words go on alone and the session is told the picture is gone (picture_lost, reply-card-told.ts lostPictureText)',
   'src/core/sessions/status-thread-line.ts planThreadWrites: reply: words': 'he reacted to its answer in his own words: the done line closes it as acknowledged',
-  'src/core/org/reply-card-decision.ts applyCloseCard: reply: card.summary': 'he asked to close it in his own words (user_words): the card closes on his word',
+  'src/core/org/reply-card-decision.ts closeReply: reply: c.summary': 'he asked to close it in his own words (user_words): the card closes on his word',
+  'src/core/org/reply-card-decision.ts closeReply: reply: words': 'the same close, on a line that also held an answer of the reply (CardTag close files): that answer is filed as the card closes on his word',
 }
 
 /** Every summary set in a line's patch: `file fn: expression`, a repeated expression in one function numbered. */

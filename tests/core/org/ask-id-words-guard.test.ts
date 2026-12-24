@@ -25,6 +25,7 @@ const NOT_CARD: Readonly<Record<string, string>> = {
   'core/sessions/turn-end-ask.ts#admitTurnEndAsk': 'a log line',
   'core/sessions/ask-answer.ts#decisionOfAsk': 'an answer to a task\'s ask names it',
   'thread-requests-replies.ts#askOf': 'a request\'s reply event names the ask it shows',
+  'thread-requests-replies.ts#sameAskRenamed': 'a request\'s reply that asks the card\'s own decision follows its id',
   'thread-requests.ts#derivedOf': 'a request\'s reply view names the ask it shows',
   'reflection/inputs.ts#threadsFromRecords': 'the reflection\'s read of a card, never written back',
   'thread-requests-write.ts#openAsks': 'a request\'s open ask names the card\'s id',
