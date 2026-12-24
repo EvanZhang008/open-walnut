@@ -168,8 +168,8 @@ describe('the server takes a box\'s words in every open state; the card draws on
     // the box he pressed in (its picture draws the field: thread-box-held-above.ts newPartOf), a kind that takes one (BOX_INPUT).
     const model = codeAlone(read(`${ORG_DIR}/thread-card-boxes-model.ts`))
     expect(fnBody(model, 'drawsBoxField').match(/return ([^;]*);/)?.[1]?.split('&&').map((x) => x.trim())).toEqual(['!earlier', '!b.part', 'BOX_INPUT[b.kind] === true'])
-    // A send from the card's one field with no open decision: the newest live box that takes words (newestBox).
-    expect(fnBody(model, 'replyBoxOf')).toMatch(/return newestBox\(b\.open\.filter\(\(x\) => drawsBoxField\(x\)\)\) \?\? null;/)
+    // A send from the card's one field with no open decision: the newest live box that takes words (drawsBoxField).
+    expect(fnBody(model, 'replyBoxOf')).toMatch(/return b\.open\.filter\(\(x\) => drawsBoxField\(x\)\)\.at\(-1\) \?\? null;/)
     // No box draws a field; every decision kind draws the card's one field in the one place after its boxes (card-field-slot.ts takes its words).
     expect(boxes).not.toMatch(/<FollowUp |<BoxField /)
     expect(blankComments(read(`${ORG_DIR}/thread-card-decision.tsx`))).toMatch(/<ThreadCardBoxes [^\n]*\/>\s*\{field\}\s*\{foot\}/)

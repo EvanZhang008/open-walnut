@@ -82,7 +82,7 @@ import { DECISION_BOX } from './ack-stay';
 import { withStayPictures } from './thread-box-pictures';
 import { heldAboveOf, holdAbove } from './thread-box-held-above';
 import { CardFieldSlotContext } from './card-field-slot';
-import { boxFootOf, foldLineOf, openerFirst, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, readsWithOf, earlierName, earlierNew, earlierNewTitle, loadEarlierName, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { boxFootOf, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, readsWithOf, earlierName, earlierNew, earlierNewTitle, loadEarlierName, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { useBoxesInSight } from './thread-card-boxes-sight';
 import { useKeysBelow, useKeysFoot } from './keys-below';
@@ -195,7 +195,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
   };
   const his = b.messages[b.messages.length - 1];
   // His messages it draws (bubblesOf): its Split menu lists only these, never one not drawn.
-  const bubbles = bubblesOf(b.messages, t, !!b.text?.trim() || live, !!b.opens);
+  const bubbles = bubblesOf(b.messages, t, !!b.text?.trim() || live);
   const splits = (t.messages.length > 1 || !!t.opener) && !t.closed
     ? splitItemsOf({ messages: [...bubbles] }).map((x) => ({ key: x.id, label: x.label, onSelect: () => void state.split(t.id, x.id) }))
     : [];
@@ -428,13 +428,12 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   if (fieldSlot) fieldSlot.drawn.current = compact ? null : drawn;
   // A formal thread: ONE time line (timeLineOf), only its read boxes older than every box shown behind
   // Load earlier; elsewhere every read box is behind Earlier, under the drawn ones.
-  // The thread's own first post heads it either way, read or not (`head`, timeLineOf / foldLineOf); compact keeps its one box.
-  const timeLine = formal ? timeLineOf(drawn, boxes.earlier) : compact ? { head: null, hidden: boxes.earlier, shown: drawn.map((b) => ({ b, earlier: false })) } : foldLineOf(drawn, boxes.earlier);
+  const timeLine = formal ? timeLineOf(drawn, boxes.earlier) : { hidden: boxes.earlier, shown: drawn.map((b) => ({ b, earlier: false })) };
   // threads_keys_below: a card opened with everything read still shows its newest message, whole; Load earlier has only what came before it.
   const ruled = below && !compact ? withNewest(timeLine) : timeLine;
   // What he has in front of him stays as drawn: a message folds, or goes behind Load earlier, only as the card is first drawn (drawn-open.ts).
   if (folds) first = firstDrawn(t.id, { open: drawn, earlier: boxes.earlier }, (b, earlier) => quietBox(conv, boxes, b, earlier), ruled.hidden.map((b) => b.key));
-  const { head, hidden, shown } = first ? keepShown(ruled, first.past) : ruled;
+  const { hidden, shown } = first ? keepShown(ruled, first.past) : ruled;
   const newestRead = shown.length === 1 && shown[0]!.earlier ? shown[0]!.b : null;
   // What Earlier holds that he has not read (the carried earlier note while its summary is unread).
   const fresh = earlierNew({ earlier: hidden });
@@ -453,8 +452,6 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   return (<>
     {descriptionRow}
     <div ref={groundRef} className={decision ? 'org-thread-boxes-ground has-decision' : 'org-thread-boxes-ground'} data-testid="org-thread-boxes" {...(formal ? { 'data-formal': '' } : {})}>
-      {/* The thread's own first post, above everything else, never folded (QA round 2 of 2026-12-20). */}
-      {head && <ol className="org-thread-boxes is-head" data-testid="org-thread-head-box">{row(head.b, head.earlier)}</ol>}
       {/* Load earlier at the top while earlier ones are hidden (the chat's words), the card's own fold
           control, its count and unread dot as the Earlier row's; while they show, the same control turned,
           "Hide earlier", and the dot the entry's alone (one signal per thing). */}
@@ -486,7 +483,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
           </DisclosureButton>
         </div>
       )}
-      {!formal && earlierRow && earlierOpen && <ol id={earlierId} className="org-thread-boxes is-earlier" data-testid="org-thread-earlier-boxes">{openerFirst(hidden).map((b) => row(b, true))}</ol>}
+      {!formal && earlierRow && earlierOpen && <ol id={earlierId} className="org-thread-boxes is-earlier" data-testid="org-thread-earlier-boxes">{hidden.map((b) => row(b, true))}</ol>}
     </div>
   </>);
 }

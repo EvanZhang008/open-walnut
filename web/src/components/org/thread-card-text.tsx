@@ -138,12 +138,10 @@ export function titleOnly(m: Pick<OrgThreadMessage, 'text' | 'images'>, t: Pick<
  * every bubble: his message that opened the thread is the conversation (review r1 of 2026-12-19:
  * "Order compost for the bed" opened a thread titled so, and the box showed only its time). The box's
  * Split menu lists only these (thread-card-boxes.tsx), never a message not drawn. A row that draws no
- * title (his words sent under a chat card) never asks. `opens`: the box of his own first message on a
- * thread that took in older ones by a merge, drawn first (thread-card-boxes-model.ts): its words that
- * are only the title are the title, read once, in talk too (review r1 of QA round 2, finding 8). Pure.
+ * title (his words sent under a chat card) never asks. Pure.
  */
-export function bubblesOf<M extends Pick<OrgThreadMessage, 'text' | 'images'>>(messages: readonly M[], t: Pick<OrgThread, 'ask' | 'title' | 'heldAsk' | 'reportAsk' | 'closed' | 'known'>, others: boolean, opens = false): readonly M[] {
-  if (!opens && !t.closed && !t.known) return messages;
+export function bubblesOf<M extends Pick<OrgThreadMessage, 'text' | 'images'>>(messages: readonly M[], t: Pick<OrgThread, 'ask' | 'title' | 'heldAsk' | 'reportAsk' | 'closed' | 'known'>, others: boolean): readonly M[] {
+  if (!t.closed && !t.known) return messages;
   const kept = messages.filter((m) => !titleOnly(m, t));
   return kept.length || others ? kept : messages;
 }

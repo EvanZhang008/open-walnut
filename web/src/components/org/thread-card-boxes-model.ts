@@ -35,7 +35,7 @@ import type { ViewMessage } from '@open-walnut/thread-view';
 import { hasNodeWords, holdingAckRead } from '@open-walnut/thread-view';
 import { askedAfterSummary } from '../../../../src/core/org/choice-reads';
 import { NO_ANSWER_YET, STILL_WAITING, STILL_WORKING } from '../../../../src/core/org/thread-card-words';
-import { flat, openerFirst, opensThread, type BoxKind, type CardBox, type CardBoxes, type OpenerShape } from '../../../../src/core/org/thread-card-boxes';
+import { flat, type BoxKind, type CardBox, type CardBoxes } from '../../../../src/core/org/thread-card-boxes';
 
 // Which boxes a card has is one rule for the page and the server (core/org/thread-card-boxes.ts):
 // what is below is only what the drawing adds to it.
@@ -98,23 +98,11 @@ export function drawsBoxField<M extends ViewMessage>(b: Pick<CardBox<M>, 'kind' 
 /**
  * The box a send from the card's one field files under when no open decision takes it (2026-12-20, the
  * task owner: the one field is the card's, at its end; his reply to the newest answer goes there, as on
- * 2026-12-07): the newest live box that takes words (drawsBoxField, newestBox). Read at his send, so a
+ * 2026-12-07): the newest live box that takes words (drawsBoxField). Read at his send, so a
  * newer box that came while he typed takes it (card-field-target.ts sendTargetOf). None: a plain Follow up of the card. Pure.
  */
 export function replyBoxOf<M extends ViewMessage>(b: Pick<CardBoxes<M>, 'open'>): CardBox<M> | null {
-  return newestBox(b.open.filter((x) => drawsBoxField(x))) ?? null;
-}
-
-/**
- * The newest of boxes in drawn order: the last, unless the thread's own first post heads them only
- * because it is drawn first (openerFirst) and is newer than the last (a thread that took in his older
- * messages by a merge: review r1 B1, his one field and the chat card's Reply then went under an older
- * merged box). Pure.
- */
-export function newestBox<B extends { at: string } & OpenerShape>(xs: readonly B[]): B | undefined {
-  const last = xs[xs.length - 1];
-  const head = xs[0];
-  return head && last && head !== last && opensThread(head) && !!head.at && head.at > last.at ? head : last;
+  return b.open.filter((x) => drawsBoxField(x)).at(-1) ?? null;
 }
 
 /**
@@ -124,15 +112,10 @@ export function newestBox<B extends { at: string } & OpenerShape>(xs: readonly B
  * it is the newest: last. On a card with no other box it is the first and only one. Pure.
  */
 export function boxesInTimeOrder<M extends ViewMessage>(b: Pick<CardBoxes<M>, 'decision' | 'open'>): CardBox<M>[] {
-  // The thread's own first post heads the card as drawn (openerFirst); the model's list stays in time order.
-  const open = openerFirst(b.open);
-  const d = b.decision;
+  const { open, decision: d } = b;
   if (!d) return open;
-  // The decision its first post asks heads the card, as that post does.
-  if (opensThread(d)) return [d, ...open];
   if (!d.at) return [...open, d];
-  // Never above the thread's own first post.
-  const i = open.findIndex((x) => !opensThread(x) && (x.asked ?? x.at) > d.at);
+  const i = open.findIndex((x) => (x.asked ?? x.at) > d.at);
   return i < 0 ? [...open, d] : [...open.slice(0, i), d, ...open.slice(i)];
 }
 
@@ -142,33 +125,28 @@ export function boxesInTimeOrder<M extends ViewMessage>(b: Pick<CardBoxes<M>, 'd
  * he acknowledged at 12:00 sat above one from 09:00 he had not read, and the newest could hide behind
  * Load earlier). The boxes he read (`earlier`) take their place among the drawn ones by when they were
  * asked; read-ness never reorders. Only the read ones older than every drawn box hide behind Load
- * earlier (`hidden`, a prefix of the line after its head); with no drawn box every read one does. A read
+ * earlier (`hidden`, a prefix of the line); with no drawn box every read one does. A read
  * box with no time is the oldest; a drawn one with no time the newest. `drawn` keeps its own order.
  *
- * The thread's own first post (opensThread: the node's opener, or his own first message on a thread
- * that took in older ones by a merge) is the line's `head`, drawn first and never behind Load earlier,
- * read or not (QA round 2 of 2026-12-20: 18 of 44 merged cards drew their own first message nowhere,
- * every box read and the line all behind Load earlier); Load earlier sits under it. Pure.
+ * The thread's first post is one message of the line like any other, his or the node's: placed by its
+ * time, hidden once read (2026-12-23, the user: "there is nothing special about the first sentence"; the
+ * title, the TLDR and the Description say what the thread is about). Pure.
  */
-export function timeLineOf<B extends { asked?: string; at: string } & OpenerShape>(drawn: readonly B[], earlier: readonly B[]): TimeLine<B> {
+export function timeLineOf<B extends { asked?: string; at: string }>(drawn: readonly B[], earlier: readonly B[]): TimeLine<B> {
   const when = (b: B): string => b.asked ?? b.at;
-  // His messages a merge brought in from before the first post come after it, in time order (2026-12-19).
-  const opener = [...drawn, ...earlier].find(opensThread);
   // Stable: two read boxes of the same time keep the order the model gave them.
-  const read = earlier.filter((b) => b !== opener).map((b, i) => ({ b, i })).sort((x, y) => when(x.b).localeCompare(when(y.b)) || x.i - y.i).map((x) => x.b);
+  const read = earlier.map((b, i) => ({ b, i })).sort((x, y) => when(x.b).localeCompare(when(y.b)) || x.i - y.i).map((x) => x.b);
   const line: Array<{ b: B; earlier: boolean }> = [];
   let i = 0;
   for (const d of drawn) {
-    if (d === opener) continue;
     const k = when(d);
     while (i < read.length && (!k || when(read[i]!) <= k)) line.push({ b: read[i++]!, earlier: true });
     line.push({ b: d, earlier: false });
   }
   while (i < read.length) line.push({ b: read[i++]!, earlier: true });
-  // A first post drawn as unread is a drawn box older than all: nothing after it hides.
-  const cut = opener && !earlier.includes(opener) ? 0 : line.findIndex((x) => !x.earlier);
+  const cut = line.findIndex((x) => !x.earlier);
   const n = cut < 0 ? line.length : cut;
-  return { head: opener ? { b: opener, earlier: earlier.includes(opener) } : null, hidden: line.slice(0, n).map((x) => x.b), shown: line.slice(n) };
+  return { hidden: line.slice(0, n).map((x) => x.b), shown: line.slice(n) };
 }
 
 /** The Acknowledge of the update an earlier one is carried by: it reads both. Pure. */
@@ -181,19 +159,8 @@ export function carriedShown<M extends ViewMessage>(b: Pick<CardBoxes<M>, 'decis
   return b.earlier.filter((x) => x.unread && !x.ack && (at.open || (at.inLine && !hidden.includes(x)))).length;
 }
 
-/** A card's boxes as drawn: its own first post first, the ones behind its fold, the rest in order. */
-export interface TimeLine<B> { head: { b: B; earlier: boolean } | null; hidden: B[]; shown: Array<{ b: B; earlier: boolean }> }
-
-/**
- * The boxes of a card that is no formal thread (its read ones behind Earlier, under the drawn ones), with
- * the thread's own first post drawn first even when he read it (timeLineOf's head, same QA): only the
- * box of his own first message on a merged thread (`opens`); a node's opener he read stays behind
- * Earlier there, first of what it opens (openerFirst), as before. Pure.
- */
-export function foldLineOf<B extends OpenerShape>(drawn: readonly B[], earlier: readonly B[]): TimeLine<B> {
-  const own = earlier.find((b) => !!b.opens);
-  return { head: own ? { b: own, earlier: true } : null, hidden: own ? earlier.filter((b) => b !== own) : [...earlier], shown: drawn.map((b) => ({ b, earlier: false })) };
-}
+/** A card's boxes as drawn: the ones behind its fold, the rest in order. */
+export interface TimeLine<B> { hidden: B[]; shown: Array<{ b: B; earlier: boolean }> }
 
 /** What a send from box `b` names (core/org/thread-box-follow-up.ts BoxRef): its ack id, and its Acknowledge's time when it draws one. Pure. */
 export function boxRefOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'ackId' | 'ack'>): { re: string; at?: string } {
