@@ -12,7 +12,8 @@
  * that name before it in the same file), leaves out what it hands to requestAnimationFrame, frameLater
  * or a same-file helper that waits a frame, adds the same-file functions it calls (two calls deep),
  * and fails on a new one that writes a style, a CSS variable, a class, an attribute or `hidden`. It
- * does not follow imports or functions passed in as arguments, and it counts writers per file, so a
+ * does not follow imports or functions passed in as arguments (the one writer known to hide there, the
+ * scroll keeper's room, has its own case at the end), and it counts writers per file, so a
  * listed writer swapped for a new one in the same file passes:
  * tests/e2e/browser/resize-observer-loop.webkit.spec.ts checks the pages themselves.
  *
@@ -261,3 +262,51 @@ describe('ResizeObserver callbacks that write layout wait a frame', () => {
     expect(writersIn("const read = () => setOpen(true)\nconst ro = new ResizeObserver(read)\nconst read = () => { box.classList.add('x') }\nconst ro2 = new ResizeObserver(read)")).toBe(1)
   })
 })
+
+/**
+ * The scroll keeper (web/src/hooks/useScrollAnchor.ts) writes inside its observer's delivery, through a
+ * function from another file that the reading above does not follow (scroll-anchor-rows.ts edgeRoom): the
+ * room for the row being read, a padding of its scroll BOX, which sits above the children it was told
+ * about. A frame later the row would be drawn moved and then put back, so the write stays; what keeps the
+ * delivery whole is that nobody observes that box's content box, the only box a padding changes
+ * (2026-12-22 and 2026-12-23, the live Home page: the pane's box was left undelivered).
+ */
+describe('a scroll box the keeper may pad is observed by its border box', () => {
+  /** A box found by the shared finders of a list's scroll box, and the name it is kept under. */
+  const FOUND = /(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=[^;\n]*\b(?:scrollBoxOf|scrollerOf)\(/g
+  /** Files that observe such a box with no size of it in mind (another observer kind), with why. */
+  const NOT_A_SIZE: Record<string, string> = {}
+  /** Observers of a keeper's box handed to them, not found: each named here, with the name it observes. */
+  const HANDED: Record<string, string> = { 'web/src/hooks/useHeldInWindow.ts': 'box' }
+
+  const bare = (src: string, name: string): string[] => [...code(src).matchAll(new RegExp(`\\.observe\\(\\s*${name.replace(/\$/g, '\\$')}\\s*\\)`, 'g'))].map((m) => m[0])
+
+  it('the keeper still writes its room inside its observer, by a function this file does not read', () => {
+    const src = readFileSync(join(WEB, 'hooks/useScrollAnchor.ts'), 'utf8')
+    expect(src).toMatch(/new ResizeObserver\(\(\) => keep\(box, 'mark'\)\)/)
+    expect(src).toMatch(/room\.(top|bottom)\.set\(box,/)
+    expect(readFileSync(join(WEB, 'hooks/scroll-anchor-rows.ts'), 'utf8')).toMatch(/box\.style\[side\] = /)
+  })
+
+  it('no observer watches the content box of a box the shared finders gave it', () => {
+    const found: string[] = []
+    for (const file of files(WEB)) {
+      const rel = relative(ROOT, file)
+      if (rel in NOT_A_SIZE) continue
+      const src = readFileSync(file, 'utf8')
+      if (!/new\s+ResizeObserver\s*\(/.test(src)) continue
+      const names = new Set([...code(src).matchAll(FOUND)].map((m) => m[1]!))
+      if (HANDED[rel]) names.add(HANDED[rel]!)
+      for (const name of names) for (const call of bare(src, name)) found.push(`${rel}: ${call}`)
+    }
+    expect(found, "observe it as `.observe(box, { box: 'border-box' })`: the keeper's room is a padding of that box, written inside an observer's delivery").toEqual([])
+  })
+
+  it('reads the calls it judges', () => {
+    expect(bare("const box = scrollBoxOf(el)\nro.observe(box)", 'box')).toEqual(['.observe(box)'])
+    expect(bare("ro.observe(box, { box: 'border-box' })", 'box')).toEqual([])
+    expect(bare("mo.observe(box, { childList: true })", 'box')).toEqual([])
+    expect([...code("const view = on ? scrollBoxOf(el) : null").matchAll(FOUND)].map((m) => m[1])).toEqual(['view'])
+  })
+})
+

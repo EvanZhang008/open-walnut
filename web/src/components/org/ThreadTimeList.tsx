@@ -235,7 +235,8 @@ export function ConversationList({ threads, root, handle, from, ...item }: Omit<
     box.addEventListener('scroll', read, { passive: true });
     // Shown again, or taller than what is drawn: its end is near with no scroll of his.
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(read);
-    ro?.observe(box);
+    // Its border box: the keeper's room in it is a padding (useScrollAnchor.ts), which shows nothing again.
+    ro?.observe(box, { box: 'border-box' });
     return () => { ro?.disconnect(); box.removeEventListener('scroll', read); };
   }, [root, count, total, byId, unseen]); // eslint-disable-line react-hooks/exhaustive-deps -- itemOf reads the list's element alone
 

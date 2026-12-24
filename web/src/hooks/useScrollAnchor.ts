@@ -513,6 +513,12 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     box.addEventListener(SCROLL_HOLD_EVENT, onHold);
     // Fires after layout and before paint, so a correction from here is never drawn as a jump. A
     // scroll changes no size, so the correction cannot feed this observer back.
+    // The keep writes inside this delivery, before the paint: the scroll, and the room for the row read, a
+    // padding of the BOX (edgeRoom), which sits above the children delivered here. A frame later it would be
+    // drawn as a jump and back. So whoever observes a keeper's box observes its border box, which a padding
+    // leaves as it is (2026-12-22 and 2026-12-23, the live Home page: "ResizeObserver loop completed with
+    // undelivered notifications", the list told about and the pane's box left over; guard:
+    // tests/web/resize-observer-writes-ratchet.test.ts).
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => keep(box, 'mark'));
     // Observed once each (observing a target again restarts it and costs a callback per commit), and
     // let go once it leaves the box.

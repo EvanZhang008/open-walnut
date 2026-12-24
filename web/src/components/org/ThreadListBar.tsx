@@ -75,7 +75,8 @@ export function ThreadListBar({ sweep, children, line }: ThreadListBarProps) {
     if (typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(read);
     ro.observe(el);
-    ro.observe(view);
+    // The view's border box: the keeper's room in it is a padding (useScrollAnchor.ts), no new view.
+    ro.observe(view, { box: 'border-box' });
     return () => ro.disconnect();
   }, [row, keysBelow]);
   const keptAtTop = row === 'bar' && atTop;

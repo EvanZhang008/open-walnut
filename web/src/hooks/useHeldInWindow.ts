@@ -46,7 +46,9 @@ export function useHeldInWindow(boxRef: RefObject<HTMLElement | null>, notices: 
       scrollTo(box.scrollTop + by);
     });
     box.addEventListener('scroll', onScroll, { passive: true });
-    ro.observe(box);
+    // Its border box: the room the list's keeper keeps in this box is a padding, written inside an observer's
+    // delivery (useScrollAnchor.ts), and it changes the content box alone.
+    ro.observe(box, { box: 'border-box' });
     held.current = { box, stop: () => { ro.disconnect(); box.removeEventListener('scroll', onScroll); } };
   });
   useEffect(() => () => { held.current?.stop(); held.current = null; }, []);
