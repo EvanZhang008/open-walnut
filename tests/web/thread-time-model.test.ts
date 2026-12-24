@@ -46,6 +46,25 @@ describe('an answer the node wrote on the thread', () => {
     expect(lock({})[1]!.id).toBe(itemsOf(thread('lock', [one], { reply: 'It sticks.', replyAt: ago(20) }))[0]!.id);
   });
 
+  it('its answer comes into that item, and the first keeps its own; so too while the thread asks him something', () => {
+    const one = asked('m7', 30, 'Is the lock mended?', [reply('A1', 20, 'It sticks.')]);
+    const two = (replies: unknown[]) => asked('m9', 10, 'Then call someone', replies);
+    const now = (messages: unknown[], more: Record<string, unknown>) => itemsOf(thread('lock', messages, more));
+    const said = (list: Conversation[]) => list.map((c) => [c.b?.messages.map((m) => m.text) ?? [], c.b?.text, c.read, c.his]);
+    const waiting = now([one, two([])], { state: 'working', reply: 'It sticks.', replyAt: ago(20) });
+    const done = now([one, two([reply('B1', 5, 'He comes at three.')])], { reply: 'He comes at three.', replyAt: ago(5) });
+    expect(said(done)).toEqual([[['Then call someone'], 'He comes at three.', false, false], [['Is the lock mended?'], 'It sticks.', true, false]]);
+    expect(done.map((c) => c.id)).toEqual(waiting.map((c) => c.id));
+    // A decision asked after his words is what they wait on now: read, as on the card.
+    const asks = now([one, two([])], { state: 'needs', needsAt: ago(3), ask: 'Which locksmith?', reply: 'Which locksmith?', replyAt: ago(3) });
+    expect(said(asks.filter((c) => c.b?.kind !== 'decision'))).toEqual([[['Then call someone'], undefined, true, true], [['Is the lock mended?'], 'It sticks.', true, false]]);
+  });
+
+  it('words after it that ask nothing are read, and wait for nothing', () => {
+    const list = itemsOf(thread('lock', [asked('m7', 30, 'Is the lock mended?', [reply('A1', 20, 'Yes, since noon.')]), said('m9', 5, 'ok, thanks')], { reply: 'Yes, since noon.', replyAt: ago(20) }));
+    expect(list.filter((c) => c.b?.messages.some((m) => m.text === 'ok, thanks')).map((c) => c.read)).toEqual([true]);
+  });
+
   it('is under the question it was written for, when an older one was answered in the same words', () => {
     const list = itemsOf(thread('bulb', [asked('m1', 90, 'Change the hall bulb', [reply('A1', 80, 'Done.')]), said('m2', 60, 'Which size was it?', 'A small one.', true), asked('m3', 20, 'Change the attic bulb', [reply('B1', 5, 'Done.')])], { reply: 'Done.', replyAt: ago(5) }));
     expect(list[0]).toMatchObject({ at: ago(5), read: false });
