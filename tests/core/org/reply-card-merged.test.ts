@@ -31,6 +31,12 @@ describe('after the turn\'s merges, only the line that carries the answer moves 
     expect(out.cards).toEqual([{ thread: HEAP, state: 'answered', part: words, continues: [2] }, mergeLine])
   })
 
+  it('what a line says of his message is the target\'s own line\'s, and the moved one\'s only where it says none', () => {
+    const moved: CardTag = { ...answered, asks: 'How often in winter?', follows: [2] }
+    const own: CardTag = { thread: HEAP, state: 'working', asks: 'How often is the heap turned?', same: [1] }
+    expect(linesAfterMerges(after, [moved, mergeLine, own], merged).cards.at(-1)).toMatchObject({ thread: HEAP, part: words, asks: 'How often is the heap turned?', same: [1], follows: [2] })
+  })
+
   it('a close line and a decision line of the merged thread keep their own id: a close never closes the target', () => {
     const close: CardTag = { thread: WINTER, state: 'done', words: 'that is all, thanks' }
     const needs: CardTag = { thread: WINTER, state: 'needs', ask: 'Cover it or not?', options: ['Cover it', 'Leave it'] }

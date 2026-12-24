@@ -136,7 +136,7 @@ export const refusal = {
   thin: (thread: string, note: string): LineRefusal => ({ kind: 'thin', thread, key: `thin:${thread}:${note}`, reason: note }),
   /** Written as a result, yet its own words ask him something its work waits on (card-ask.ts, threads_ask_is_needs): its own ride, never the gap's. */
   asks: (thread: string, note: string): LineRefusal => ({ kind: 'asks', thread, key: `asks:${thread}:${note}`, reason: note }),
-  /** A place a line named for its reply (continues, replaces) the server refused (threads_reply_said, thread-requests-said.ts): the line was written, its reply filed by the rule. */
+  /** A place a line named for its reply (continues, replaces) the server refused (threads_reply_said, thread-requests-said.ts): the line was written, its reply filed by the rule. Or its same (request-words-write.ts): nothing grouped. */
   said: (r: SaidRefusal): LineRefusal => ({ kind: 'said', thread: r.thread, key: `said:${r.thread}:${r.what}:${r.code}`, reason: r.text, rideApart: r.what }),
   /** threads_explicit_open: written, but its thread has no description (thread-label-check.ts): told once while it has none. */
   described: (thread: string): LineRefusal => ({ kind: 'described', thread, key: `described:${thread}`, reason: `${thread}: your line was written; the thread has no description yet: ${describeCall(thread)}.`, standing: true }),

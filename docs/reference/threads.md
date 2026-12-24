@@ -381,6 +381,18 @@ yet. "Every experiment on" turns it on.
   card a separate summary, the chat's answer read files the whole reply under the message the turn
   answered, where no line's place reaches (review of stage 3b, 2026-12-10). Without it the reader
   refuses the attributes and the store hears no word, as with the switch off.
+- **What each message of his asks** (`threads_request_response`, its own switch, off; in force only with
+  the line's word above): each question of his is a Request and the reply to it its Response. A card line
+  may say of his newest message there that the reply saw: `asks="..."`, the question in one plain line;
+  `same="#57"` (one or several), it asks those again; `follows="#57"`, it builds on the answer to that one.
+  Only the agent says it; nothing reads his words for it. Stored on his message (`asks`, `sameAs`,
+  `followsTo`) by one write of its own at the turn's end (`request-words-write.ts` writeRequestWords),
+  after the turn's replies are filed: his words, his numbers and every answer stay where they are, so
+  taking a word off (`same=""`, `follows=""`) gives back what was there. A number that is no message of
+  his on the thread refuses that attribute alone, held once at the Stop check and told once, as a refused
+  place; one in a form nothing can read is left out, and the line stands. `same-question.ts` headsOf is
+  the one reading of `sameAs` (a pointer to a message not on the thread, or in a circle, joins nothing),
+  for the card's drawing alone: every status, count and Acknowledge goes by each stored request.
 - **What agents are taught** (stage 3d, 2026-12-10), only while it is in force with numbered
   requests on: `update` among the card rules' states and one sentence right after them
   (`thread-rules.ts` `SAID_STATES`, `SAID_RULE`, `session-context.ts` `withSaid`; 204 bytes, on top

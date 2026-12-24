@@ -15,6 +15,8 @@ export interface CardReadOptions {
   under?: boolean; reply?: boolean;
   /** threads_reply_said is on: a line may say which requests it continues and which answer it replaces. */
   said?: boolean;
+  /** threads_request_response is on: a line may say what his newest message there asks: a question of his again, a follow-up to one, and the question in one plain line. */
+  request?: boolean;
   /** threads_followup_joins is on: a line's under may carry apart, why a separate piece of work hangs there (core/org/thread-followup-joins.ts). */
   underApart?: boolean;
   /**
@@ -66,6 +68,12 @@ export interface CardTag {
   continues?: number[];
   /** With CardReadOptions `said`: the request whose answer this reply corrects, and the reply it names there, if any. */
   replaces?: { req: number; name?: string };
+  /** With CardReadOptions `request`: his messages his newest one there asks the same question as, by number; empty, that grouping is taken off. */
+  same?: number[];
+  /** With `request`: the message of his his newest one there goes on from, by number; empty, it goes on from none. */
+  follows?: number[];
+  /** With `request`: what his newest message there asks, in one plain line of the agent's (ASKS_MAX). */
+  asks?: string;
   /**
    * Read with CardReadOptions `reply` only: the reply's text this line stands under, raw (card lines
    * out, trimmed; the server takes its other internal lines out: core/org/reply-part.ts). '' for a

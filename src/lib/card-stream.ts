@@ -26,7 +26,7 @@ const HEAD = '<walnut-card';
 // tests/lib/card-tag-readers-guard.test.ts pins it equal to CARD_SHOW_READ by pairs, less `underApart`
 // (threads_followup_joins): the phone's port reads the same cases (tests/fixtures/card-stream/cases.json),
 // so the live card takes under with apart only together with that port.
-export const CARD_STREAM_READ: Readonly<CardReadOptions> = { under: true, said: true, reply: true };
+export const CARD_STREAM_READ: Readonly<CardReadOptions> = { under: true, said: true, request: true, reply: true };
 
 /** One thread's words of a turn that may still stream: `closed` once its end line came (threads_card_stream). */
 export interface CardStreamPart { thread: string; words: string; closed: boolean }

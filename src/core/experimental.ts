@@ -1143,6 +1143,15 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_request_response',
+    name: 'Requests and responses in a thread',
+    description: 'Each question you ask on a thread is a Request, and the reply to it is its Response. The agent that answers says, on the line it ends its reply with, what you asked in one plain line, whether you ask an earlier question again, or whether you go on from one. Only the agent decides it, Walnut never guesses it from your words, and your own words stay as you typed them. For now it is only written down with your message; the cards do not show it yet. Needs the agent\'s word on its reply (threads_reply_said). "Every experiment on" does not turn this on: it changes how a card reads, so it keeps its own switch. Off: nothing of it is asked or stored, as before.',
+    summary: 'The agent notes what each message of yours asks, and which earlier one it repeats or follows.',
+    default: false,
+    inThreadsSet: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_node_closes_finished',
     name: 'Finished threads close without your click',
     description: 'A node (Main, a lead, a task) may close a thread of its own that is finished or no longer valid without waiting for your Acknowledge, saying in one line why it is over. It goes to your Done group with that line, still readable with its result; nothing is marked as read for you. It is refused while the thread waits on your decision or holds a question of yours without its answer, and a node never closes another node\'s thread this way. An answer you asked for and should read stays in Needs you. Off: a node closes a thread only after you reacted to it, as before.',

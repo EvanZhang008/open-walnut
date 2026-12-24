@@ -53,6 +53,8 @@ const SWITCHES: Record<string, { setter: string; id: string }> = {
   followUpJoinsNow: { setter: 'setFollowUpJoins', id: 'threads_followup_joins' },
   // Stage 3d: the line's word on its reply is one sentence of the card rules (session-context.ts withSaid).
   replySaidNow: { setter: 'setReplySaid', id: 'threads_reply_said' },
+  // His messages the agent says are one question: one sentence after the one above (thread-rules.ts REQUEST_RULE).
+  requestResponseNow: { setter: 'setRequestResponse', id: 'threads_request_response' },
   threadsRequestsNow: { setter: 'setThreadsRequests', id: 'threads_requests' },
   // The card read: while on, the card rules leave out the sentences it catches (thread-rules.ts withCardRead).
   cardFullNow: { setter: 'setCardFull', id: 'threads_card_full' },

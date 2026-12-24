@@ -102,7 +102,7 @@ import { CLI_VALUE_RE } from '../../providers/host-start-core.js'
 import { AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS } from './agent-memory-limits.js'
 import { askThreadsNow, keepsThreads, threadsOnNow, threadsOnlyFor } from '../org/keeps-threads.js'
 import { withNodeCloses } from '../org/thread-node-close.js'
-import { PROOF_IN_PLACE_RULE, proofInPlaceRule, THREAD_ONE_PLACE_RULE, THREAD_ONE_PLACE_KEPT_RULE, THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, THREADS_MOVE_RULE, THREADS_TAG_RULE, THREADS_KEPT_RULE_ONE, ONE_MATTER_OP_RULE, oneMatterHead, threadsOneTagRules, ONE_TAG_ORG_LAST, ONE_TAG_TASK_LAST, THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE, ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER, ONE_MATTER_OP_RULE_UNDER, ONE_MATTER_TAG_RULE_JOINS, ONE_MATTER_OP_RULE_JOINS, AGENT_OPENS_TAG_RULE, ONE_TAG_HEAD_NOTE, SAID_AT, SAID_RULE, SAID_STATES, withCardRead, type ReplyRule } from '../org/thread-rules.js'
+import { PROOF_IN_PLACE_RULE, proofInPlaceRule, THREAD_ONE_PLACE_RULE, THREAD_ONE_PLACE_KEPT_RULE, THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, THREADS_MOVE_RULE, THREADS_TAG_RULE, THREADS_KEPT_RULE_ONE, ONE_MATTER_OP_RULE, oneMatterHead, threadsOneTagRules, ONE_TAG_ORG_LAST, ONE_TAG_TASK_LAST, THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE, ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER, ONE_MATTER_OP_RULE_UNDER, ONE_MATTER_TAG_RULE_JOINS, ONE_MATTER_OP_RULE_JOINS, AGENT_OPENS_TAG_RULE, ONE_TAG_HEAD_NOTE, SAID_AT, SAID_RULE, SAID_STATES, REQUEST_RULE, withCardRead, type ReplyRule } from '../org/thread-rules.js'
 import { cardFullNow } from '../org/card-full-switch.js'
 import { followUpJoinsNow, threadsLayersNow } from '../org/thread-layers-switch.js'
 import { STATUS_QUESTION } from '../../lib/internal-lines.js'
@@ -110,6 +110,7 @@ import { threadsKeptNow } from '../org/threads-kept.js'
 import { replyTagNow } from '../org/reply-card-switch.js'
 import { replyIsCardNow } from '../org/reply-is-card-switch.js'
 import { replySaidNow } from '../org/reply-said-switch.js'
+import { requestResponseNow } from '../org/request-response-switch.js'
 import { threadsRequestsNow } from '../org/thread-requests-switch.js'
 import { cardStreamNow } from '../org/card-stream-switch.js'
 import { oneMatterNow } from '../org/thread-one-matter.js'
@@ -693,13 +694,13 @@ export const withAgentFiles = (text: string): string => {
  * The line's own word on its reply (experiment threads_reply_said, in force only with the reply as the
  * card, and with numbered requests on, which the store needs: threads-store.ts mutateThreads): update
  * one of the card rules' states (thread-rules.ts SAID_STATES) and one sentence (SAID_RULE) right after
- * them, only while both are on; byte for byte the text when off. A form of the rules with no card
+ * them, and REQUEST_RULE after it with threads_request_response, only while both are on; byte for byte the text when off. A form of the rules with no card
  * states takes none.
  */
 export const withSaid = (text: string): string =>
   // split/join, never a replacement string: a `$` in a rule's words would be read as a pattern.
   replySaidNow() && threadsRequestsNow() && text.includes(SAID_AT)
-    ? text.split(SAID_AT).join(SAID_RULE + SAID_AT).split(SAID_STATES.from).join(SAID_STATES.to)
+    ? text.split(SAID_AT).join(SAID_RULE + (requestResponseNow() ? REQUEST_RULE : '') + SAID_AT).split(SAID_STATES.from).join(SAID_STATES.to)
     : text
 
 /**

@@ -1586,6 +1586,84 @@
     ]
   },
   {
+    "label": "a line grouping his messages closes its words",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\" same=\"#1, #2\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "a line taking a grouping off closes its words",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" same=\"\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "a line saying what he asks and what it goes on from closes its words",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" follows=\"#1\" asks=\"How much soil does the bed take?\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "a follows of two messages closes its words",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" follows=\"#1 #2\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "a same naming no message number is left out, its words closed",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" same=\"57\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "a same of seven messages closes its words",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" same=\"#1 #2 #3 #4 #5 #6 #7\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
     "label": "an empty continues is no card line",
     "texts": [
       "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" continues=\" , \"/>"

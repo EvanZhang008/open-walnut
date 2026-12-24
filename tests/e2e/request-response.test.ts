@@ -1,0 +1,113 @@
+/**
+ * What a card line says of his message (experiment threads_request_response), on a real server with only
+ * the CLI faked: written at the turn's end (src/core/org/request-words-write.ts through reply-card.ts),
+ * served by the threads route.
+ *   (a) three questions, the third answered with same naming the others: the pointers stored, every
+ *       number, answer and status where it was;
+ *   (b) same="#9" is no message of his there: told once, the rest of the line (its follows and asks) written;
+ *   (c) he says they were two questions, the agent answers with same="": the pointers gone, the answers untouched;
+ *   (d) the switch off: the line may not say it, and nothing new is stored.
+ * Invented garden data. Mocked: constants, the daemon file reader, the CLI, the side question's answer.
+ */
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { createMockConstants } from '../helpers/mock-constants.js'
+import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-request-response'))
+vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+
+import { readThreads } from '../../src/core/org/threads-store.js'
+import { requestsOf } from '../../src/core/org/thread-requests.js'
+import { requestResponseNow } from '../../src/core/org/request-response-switch.js'
+import { headsOf } from '../../src/core/org/same-question.js'
+import { pendingRiding } from '../../src/core/sessions/status-riding.js'
+import { cardOf, cliTakes, flow, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+
+const SID = '5e55104a-0000-4000-8000-0000000f0c41'
+const FLAGS = { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_reply_said: true, threads_conversation_status: true, threads_request_response: true }
+type Served = { id: string; messages: Array<{ id: string; req?: number; sameAs?: string; answer?: { text: string } }>; status5?: { thread: string; boxes: Record<string, string> } }
+
+const stored = async (id: string) => of((await readThreads(flow.taskId)).threads, id)!
+const requests = async (id: string) => requestsOf(await stored(id)).map((r) => r.no)
+/** How many of his messages each question holds. */
+const questions = async (id: string) => {
+  const ms = (await stored(id)).messages as Array<{ id: string; req?: number }>
+  const heads = headsOf(ms)
+  const n = new Map<string, number>()
+  for (const m of ms) { const k = heads.get(m.id) ?? m.id; n.set(k, (n.get(k) ?? 0) + 1) }
+  return [...n.values()]
+}
+const served = async (id: string): Promise<Served> => {
+  const res = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads`)
+  expect(res.status).toBe(200)
+  return ((await res.json()) as { threads: Served[] }).threads.find((t) => t.id === id)!
+}
+/** He asks on the thread, and the reply ends on its line. */
+async function answers(id: string, text: string, words: string, more = ''): Promise<void> {
+  await say(text, id)
+  const rows = await cliTakes()
+  await questionAfter(await turnEnds(rows, `${words}\n\n<walnut-card thread="${id}" state="answered"${more}/>`))
+  await vi.waitFor(async () => { expect((await stored(id)).messages.at(-1)!.answer?.text).toContain(words) }, { timeout: 10_000, interval: 200 })
+}
+
+beforeAll(async () => {
+  await startFlow({ sid: SID, title: 'Bulb planting helper', project: 'Garden' })
+  await setTag(true, FLAGS)
+  await vi.waitFor(() => { expect(requestResponseNow()).toBe(true) }, { timeout: 5000 })
+  flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Planting bulbs.'
+}, 180_000)
+afterAll(stopFlow)
+
+describe('one question asked three times', () => {
+  let id = ''
+  const DEPTH = 'Plant them 15 cm deep, pointed end up.'
+
+  it('(a) the third answer says so: one request, three messages, each answer where it was', async () => {
+    await say('How deep do the tulip bulbs go?')
+    const first = await cliTakes()
+    id = await cardOf(first[0]!)
+    await questionAfter(await turnEnds(first, `About 15 cm.\n\n<walnut-card thread="${id}" state="answered" asks="How deep do tulip bulbs go?"/>`))
+    await vi.waitFor(async () => { expect((await stored(id)).messages[0]!.answer?.text).toContain('About 15 cm') }, { timeout: 10_000, interval: 200 })
+    await answers(id, 'What depth for the tulips?', 'Fifteen centimetres, as for the first bed.')
+    expect(await questions(id)).toEqual([1, 1])
+    await answers(id, 'So how deep, for tulips?', DEPTH, ' same="#1 #2"')
+    await vi.waitFor(async () => { expect(await questions(id)).toEqual([3]) }, { timeout: 10_000, interval: 200 })
+    expect(await requests(id)).toEqual([1, 2, 3])
+    const t = await served(id)
+    // His numbers and every answer are stored where they were; only the pointers are new.
+    expect(t.messages.map((m) => m.req)).toEqual([1, 2, 3])
+    expect(t.messages.map((m) => m.answer?.text.split(/[ ,]/)[0])).toEqual(['About', 'Fifteen', 'Plant'])
+    expect(t.messages.map((m) => !!m.sameAs)).toEqual([false, true, true])
+    expect(t.status5!.thread).toBe('read')
+  }, 120_000)
+
+  it('(b) a number that is no message of his there is told, and groups nothing', async () => {
+    await answers(id, 'And the daffodils, how deep?', 'Daffodils go 12 cm deep.', ' same="#9" follows="#1" asks="How deep do daffodils go?"')
+    await vi.waitFor(() => { expect(pendingRiding(SID)?.text).toContain(`same="#9" was not applied (#9 is no request of ${id}; its requests: #1, #2, #3, #4)`) }, { timeout: 10_000, interval: 200 })
+    expect(await questions(id)).toEqual([3, 1])
+    expect((await stored(id)).state).toBe('answered')
+    // The rest of the line stands: a new request that goes on from #1, headed by its one line; his first keeps its own.
+    const ms = (await served(id)).messages as Array<{ id: string; asks?: string; followsTo?: string }>
+    expect(ms.map((m) => m.asks)).toEqual(['How deep do tulip bulbs go?', undefined, undefined, 'How deep do daffodils go?'])
+    expect(ms[3]!.followsTo).toBe(ms[0]!.id)
+  }, 90_000)
+
+  it('(c) same="" takes it off: each request its own again, its answers untouched', async () => {
+    const before = (await stored(id)).messages.map((m) => [m.id, m.answer?.text])
+    await answers(id, 'No, the second one was about the pots.', 'Right: in pots, 10 cm.', ' same=""')
+    await vi.waitFor(async () => { expect(await questions(id)).toEqual([1, 1, 1, 1, 1]) }, { timeout: 10_000, interval: 200 })
+    const t = await stored(id)
+    expect(t.messages.some((m) => (m as { sameAs?: string }).sameAs)).toBe(false)
+    expect(t.messages.slice(0, 4).map((m) => [m.id, m.answer?.text])).toEqual(before)
+  }, 90_000)
+
+  it('(d) off, the line may not say it and nothing is stored', async () => {
+    await setTag(true, { ...FLAGS, threads_request_response: false })
+    await vi.waitFor(() => { expect(requestResponseNow()).toBe(false) }, { timeout: 5000 })
+    await say('The pots again: how deep?', id)
+    await questionAfter(await turnEnds(await cliTakes(), `In pots, 10 cm.\n\n<walnut-card thread="${id}" state="answered" same="#5" asks="How deep in pots?"/>`))
+    await vi.waitFor(async () => { expect((await stored(id)).messages).toHaveLength(6) }, { timeout: 10_000, interval: 200 })
+    expect((await stored(id)).messages.at(-1)).not.toMatchObject({ asks: expect.anything() })
+    expect(await questions(id)).toEqual([1, 1, 1, 1, 1, 1])
+  }, 90_000)
+})

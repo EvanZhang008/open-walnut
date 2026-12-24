@@ -1,6 +1,6 @@
 /**
  * A card line's word on its reply (CardReadOptions `said`, threads_reply_said): the form of its `continues` and
- * `replaces` (card-tag.ts stateLine reads them). Moved out of card-tag.ts to keep it under 500 lines.
+ * `replaces`, and of its words on his message (requestPlaces, CardReadOptions `request`, threads_request_response; card-tag.ts stateLine reads them). Moved out of card-tag.ts to keep it under 500 lines.
  */
 import type { CardTag } from './card-tag-types.js';
 /** A request's number as a line names it: "#57". */
@@ -20,6 +20,40 @@ export function requestNumbers(words: string | readonly string[]): number[] | nu
   const nos = list.map((w) => REQUEST_NO.exec(w)?.[1]);
   if (!list.length || nos.some((n) => n === undefined)) return null;
   return [...new Set(nos.map(Number))];
+}
+
+/** What takes a grouping or a follow-up off, beside an empty value. */
+const NONE = 'none';
+/** What his message asks in one line, at most this long (longer is cut at a word). */
+export const ASKS_MAX = 160;
+
+/** One line of plain words, cut at ASKS_MAX. Pure. */
+export function asksLine(v: string): string {
+  const flat = v.replace(/\s+/gu, ' ').trim();
+  if ([...flat].length <= ASKS_MAX) return flat;
+  const cut = [...flat].slice(0, ASKS_MAX - 1).join('');
+  const space = cut.lastIndexOf(' ');
+  return `${(space > ASKS_MAX / 2 ? cut.slice(0, space) : cut).trimEnd()}\u2026`;
+}
+
+/**
+ * What a line says of his newest message there (CardReadOptions `request`): `same`, his messages it asks
+ * again; `follows`, the one it goes on from as a new question (an empty value, or "none", takes either
+ * off); `asks`, the question in one plain line. Extra words on a line that carries a reply: one in a form
+ * this cannot read is left out, and never costs the line its state and words. Whether each number is a
+ * message of his on the thread is the store's check (core/org/request-words-write.ts). Pure.
+ */
+export function requestPlaces(same: string | undefined, follows?: string, asks?: string): Pick<CardTag, 'same' | 'follows' | 'asks'> {
+  const card: Pick<CardTag, 'same' | 'follows' | 'asks'> = {};
+  for (const [name, v, max] of [['same', same, CONTINUES_MAX], ['follows', follows, 1]] as const) {
+    if (v === undefined) continue;
+    const off = !v.trim() || v.trim() === NONE;
+    const list = off ? [] : (requestNumbers(v) ?? []).slice(0, max);
+    if (off || list.length) card[name] = list;
+  }
+  const line = asks && asksLine(asks);
+  if (line) card.asks = line;
+  return card;
 }
 
 /**

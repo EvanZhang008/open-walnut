@@ -9,9 +9,10 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { THREADS_RULE_VARIANTS, THREADS_RULE_VARIANTS_ONLY, THREADS_RULE_VARIANTS_REPLY, THREADS_RULE_VARIANTS_STREAM, withSaid } from '../../../src/core/sessions/session-context.js'
-import { CARD_READ_SWAPS, ONE_MATTER_TAG_RULE, SAID_AT, SAID_RULE, SAID_STATES, SAY_ONCE, THREADS_TAG_RULE, withCardRead } from '../../../src/core/org/thread-rules.js'
+import { CARD_READ_SWAPS, ONE_MATTER_TAG_RULE, SAID_AT, SAID_RULE, SAID_STATES, SAY_ONCE, REQUEST_RULE, THREADS_TAG_RULE, withCardRead } from '../../../src/core/org/thread-rules.js'
 import { setCardFull } from '../../../src/core/org/card-full-switch.js'
 import { setReplySaid } from '../../../src/core/org/reply-said-switch.js'
+import { setRequestResponse } from '../../../src/core/org/request-response-switch.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { withNodeCloses } from '../../../src/core/org/thread-node-close.js'
 import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
@@ -280,6 +281,24 @@ describe('with the agent\'s word on its reply, the block grows by its states and
     const line = '<walnut-card thread="th-aaaaaaaaaaaa" state="update" latest="Bed 3 planted" continues="#57"/>'
     expect(readCardTags(`Bed 3 planted.\n${line}`, { reply: true, said: true })).toMatchObject({ errors: [], cards: [{ state: 'working', update: true, continues: [57] }] })
     expect(readCardTags(`Plant 15 cm, not 10.\n<walnut-card thread="th-aaaaaaaaaaaa" state="answered" latest="15 cm" replaces="#57"/>`, { reply: true, said: true }).errors).toEqual([])
+  })
+
+  // threads_request_response: what his newest message asks, with its why, right after SAID_RULE.
+  it('with his questions headed, two sentences more, and none without its switch or the contract', () => {
+    expect(bytes(REQUEST_RULE)).toBeLessThanOrEqual(290)
+    inForce()
+    for (const [name, text] of variants()) {
+      setRequestResponse(false)
+      const was = withSaid(text)
+      expect(was, name).not.toContain('asks=')
+      setRequestResponse(true)
+      expect(withSaid(text), name).toBe(was.replace(SAID_RULE, () => SAID_RULE + REQUEST_RULE))
+    }
+    setReplySaid(false)
+    for (const [name, text] of variants()) expect(withSaid(text), name).toBe(text)
+    setRequestResponse(false)
+    const read = (v: string) => readCardTags(`15 cm.\n<walnut-card thread="th-aaaaaaaaaaaa" state="answered" latest="15 cm" ${v}/>`, { reply: true, said: true, request: true })
+    for (const [, v] of REQUEST_RULE.matchAll(/((?:same|follows|asks)="[^"]*")/g)) expect(read(v!).errors, v).toEqual([])
   })
 
   it('every keeper\'s prompt carries it once with the contract in force, and none with it off', () => {

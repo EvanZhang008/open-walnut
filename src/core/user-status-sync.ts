@@ -2052,6 +2052,8 @@ async function experimentSwitched(): Promise<boolean> {
   (await import('./org/conversation-status-switch.js')).setConversationStatus(experimentalEnabled(flags, 'threads_conversation_status'));
   // The agent's own word on a reply's kind and request (org/reply-said.ts): read by the card line reader and every threads write.
   (await import('./org/reply-said-switch.js')).setReplySaid(experimentalEnabled(flags, 'threads_reply_said'));
+  // His messages the agent says are one question (org/same-question.ts): read by the line reader and every reading of a thread's requests.
+  (await import('./org/request-response-switch.js')).setRequestResponse(experimentalEnabled(flags, 'threads_request_response'));
   (await import('./org/thread-readable-switch.js')).setThreadsReadable(experimentalEnabled(flags, 'threads_request_readable'));
   // The chat's held-notes line (sessions/held-notices-store.ts heldChanged): off, no change is scanned or sent.
   (await import('./sessions/held-notes-switch.js')).setHeldNotesVisible(experimentalEnabled(flags, 'held_notes_visible'));

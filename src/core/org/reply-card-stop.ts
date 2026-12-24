@@ -21,7 +21,7 @@
  *    decision line, so a session never needs a thread_update to close what he asked to close;
  *  - with threads_reply_said in force (and threads_requests), a line's continues or replaces the turn
  *    end's write would refuse (thread-requests-said.ts validateSaid, the same check on the threads as
- *    they stand: saidRefusedNow): held ONCE for that attribute as written (a new wrong value on a later
+ *    they stand: saidRefusedNow; its same: request-words-write.ts requestWordsRefusedNow): held ONCE for that attribute as written (a new wrong value on a later
  *    turn is held again), with the thread's numbers or where the request is now. Nothing of the line is
  *    written here: it is held as written for the turn's end (holdCards), so an end that cannot see this
  *    message (wordless, or only the last message) still writes it, a close on his words too. The
@@ -74,6 +74,7 @@ import { DONE_SAYS, type DoneKind } from './done-has-result.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
 import { saidRefusedNow, type SaidRefusal } from './thread-requests-said.js';
 import { saidLinesNow } from './reply-said.js';
+import { requestWordsRefusedNow } from './request-words-write.js';
 import { threadsRequestsNow } from './thread-requests-switch.js';
 import { doneInTime, sentAtStop, startDoneRead, stopCheckEnded, stopCheckHeard } from './done-read.js';
 import { turnBound } from './reply-card-op.js';
@@ -189,7 +190,9 @@ export const CARD_STOP_LINES = {
   under: (thread: string, why: string) => `${thread} was not put under another thread: ${period(why)} Give it a line with its own state, or under="th-..." naming an open thread.`,
   /** An answered or done line whose summary would show him nothing new (done-has-result.ts): asked once, never judged on its next line. */
   /** A line's continues or replaces the turn end's write would refuse (thread-requests-said.ts validateSaid): `why` names the thread's numbers, or where the request is now. */
-  said: (r: Pick<SaidRefusal, 'thread' | 'what' | 'attr' | 'why'>) => `the line for ${r.thread} names a place for its reply that Walnut cannot take: ${r.attr} (${r.why}). Its line again with ${r.what}="..." naming one that holds, or without ${r.what} for Walnut to place the reply itself.`,
+  said: (r: Pick<SaidRefusal, 'thread' | 'what' | 'attr' | 'why'>) => (r.what === 'same' || r.what === 'follows'
+    ? `the line for ${r.thread} names messages of his Walnut cannot take: ${r.attr} (${r.why}). Its line again with ${r.what}="..." naming his messages there, or without it.`
+    : `the line for ${r.thread} names a place for its reply that Walnut cannot take: ${r.attr} (${r.why}). Its line again with ${r.what}="..." naming one that holds, or without ${r.what} for Walnut to place the reply itself.`),
   nothing: (thread: string, kind: DoneKind) => `the line for ${thread} would put a Done card before him that ${DONE_SAYS[kind]}. If nothing is in for him yet, its line with state="waiting" (a team or something outside has it) or state="working"; ${underNow() ? `if it serves the work of another open thread, ${joinWords(thread)}; if a separate question of it, add under="th-..."` : `if it is the same matter as another open thread, ${joinWords(thread)}`}; if it asks him, its decision line (state="needs" with ask and options); if the result is in, ${replyIsCardNow() ? 'say it in the reply above the same line, with its proof\'s path or link' : 'the same line again with summary="<the result, with its proof\'s path or link>"'}.`,
 } as const;
 export type CardStopKind = keyof typeof CARD_STOP_LINES;
@@ -231,14 +234,14 @@ export function noteUnreadDecisions(taskId: string, file: ThreadsFile, unread: R
 export const saidNudgeKey = (r: Pick<SaidRefusal, 'thread' | 'what' | 'attr'>): string => `said:${r.thread}:${r.what}:${r.attr}`;
 
 /**
- * The places a line names that the turn end's write would refuse, on the file as it stands: none with
+ * The places a line names, and the messages of his its same groups, that the turn end's write would refuse, on the file as it stands: none with
  * threads_reply_said or threads_requests off (the line is read and held as before), and none for a
  * decision line (see the header). Pure but for the switches.
  */
 export function placeRefusedAtStop(file: ThreadsFile, c: CardTag): SaidRefusal[] {
   if (c.state === 'needs' || !threadsRequestsNow()) return [];
   const said = saidLinesNow([c])?.[0];
-  return said ? saidRefusedNow(file.threads, said) : [];
+  return [...(said ? saidRefusedNow(file.threads, said) : []), ...requestWordsRefusedNow(file.threads, c)];
 }
 
 async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: boolean }): Promise<CardStop | null> {

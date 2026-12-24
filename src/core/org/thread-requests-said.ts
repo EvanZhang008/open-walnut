@@ -29,15 +29,15 @@ import { Edit } from './thread-requests-edit.js';
 import type { SaidLine } from './reply-said.js';
 
 /** Why a line's place was not applied. */
-export type SaidRefusalCode = 'closed' | 'moved' | 'unknown' | 'elsewhere' | 'branched' | 'noreply' | 'decision' | 'opener' | 'nothing' | 'needs';
+export type SaidRefusalCode = 'closed' | 'moved' | 'unknown' | 'elsewhere' | 'branched' | 'noreply' | 'decision' | 'opener' | 'nothing' | 'needs' | 'own';
 
 /**
  * One attribute of a line that was not applied, and the words the session is told at the turn's end
  * (`text`). `attr`: the attribute as the line wrote it; `why`: the reason alone, which names the
  * corrected place (the thread's numbers, or where the request is now), for the Stop check's own text
- * before anything is filed (reply-card-stop.ts CARD_STOP_LINES.said).
+ * before anything is filed (reply-card-stop.ts CARD_STOP_LINES.said). `same`, `follows`: request-words-write.ts.
  */
-export interface SaidRefusal { thread: string; what: 'continues' | 'replaces'; code: SaidRefusalCode; attr: string; why: string; text: string }
+export interface SaidRefusal { thread: string; what: 'continues' | 'replaces' | 'same' | 'follows'; code: SaidRefusalCode; attr: string; why: string; text: string }
 
 /** Where the words a line's write put on its thread are filed: under `key`, naming `for`, correcting `replaces`. */
 export interface SaidPlace { key: string; for?: number[]; replaces?: string }
@@ -63,20 +63,23 @@ function label(key: string): string {
   return node ? `#${req} (from ${node})` : `#${req}`;
 }
 
+/** The attributes that place a reply. */
+type Place = Exclude<SaidRefusal['what'], 'same' | 'follows'>;
+
 /** The line's attribute as it was written. */
-function written(s: SaidLine, what: SaidRefusal['what']): string {
+function written(s: SaidLine, what: Place): string {
   if (what === 'continues') return `continues="${(s.reqs ?? []).map((n) => `#${n}`).join(' ')}"`;
   return `replaces="#${s.replaces!.req}${s.replaces!.name ? ` ${s.replaces!.name}` : ''}"`;
 }
 
 /** `under`: the request the reply went under all the same (a continues that held beside a refused replaces); none, the rule's place. */
-const refusalOf = (s: SaidLine, what: SaidRefusal['what'], code: SaidRefusalCode, why: string, under: string | null = null): SaidRefusal => ({
+const refusalOf = (s: SaidLine, what: Place, code: SaidRefusalCode, why: string, under: string | null = null): SaidRefusal => ({
   thread: s.thread, what, code, attr: written(s, what), why,
   text: `${s.thread}: its line's ${written(s, what)} was not applied (${why}), so its reply was filed ${under ? `under ${label(under)}` : 'where Walnut places it by itself'}.`,
 });
 
 /** The request `n` names on this thread: its own number first, else another node's of that number. Pure. */
-function keyOf(e: Edit, n: number): string | null {
+export function keyOf(e: Edit, n: number): string | null {
   const keys = e.keys();
   const own = requestKey(n);
   if (keys.includes(own)) return own;
@@ -100,7 +103,7 @@ export function continuedMessageIds(t: OrgThread, reqs: readonly number[] | unde
 }
 
 /** Why `n` is not a request of this thread: on another thread (a sub-thread of it, or any), or none. Pure. */
-function notHere(e: Edit, n: number, homes: () => RequestHomes): { code: SaidRefusalCode; why: string } {
+export function notHere(e: Edit, n: number, homes: () => RequestHomes): { code: SaidRefusalCode; why: string } {
   const where = homes().get(n);
   if (where && where.id !== e.t.id) {
     return where.branchOf?.id === e.t.id
@@ -161,7 +164,7 @@ export function validateSaid(e: Edit, said: SaidLine, before: OrgThread | undefi
   if (!asks.length) return { place: null, refused: [] };
   if (e.t.movedTo) return { place: null, refused: asks.map((w) => refusalOf(said, w, 'moved', `${e.t.id} moved to ${e.t.movedTo!.task}: it takes no place of yours`)) };
   if (e.t.closed && before?.closed) return { place: null, refused: asks.map((w) => refusalOf(said, w, 'closed', `${e.t.id} is closed`)) };
-  const refused: Array<{ what: SaidRefusal['what']; code: SaidRefusalCode; why: string }> = [];
+  const refused: Array<{ what: Place; code: SaidRefusalCode; why: string }> = [];
   // continues: every number on this thread, or the whole attribute is dropped.
   let cont: string[] | null = null;
   // A decision stays under his newest request (thread-requests-replies.ts): a needs line's continues

@@ -9,6 +9,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { CONTINUES_MAX, readCardTags } from '../../src/lib/card-tag.js'
+import { ASKS_MAX } from '../../src/lib/card-said-places.js'
 
 const BED = 'th-1a2b3c4d5e6f'
 const WORDS = 'The bulbs go 15 cm deep.'
@@ -86,6 +87,34 @@ describe('with the switch on', () => {
     const read = on('merge="th-0f9e8d7c6b5a" continues="#3"')
     expect(read.cards).toEqual([])
     expect(read.errors[0]).toContain('merge goes alone')
+  })
+
+  it('same names his messages that ask one question, or none to take that off, on every state', () => {
+    const same = (attrs: string) => readCardTags(line(attrs), { said: true, request: true })
+    for (const [v, want] of [['#57', [57]], ['#56, #57 #57', [56, 57]], ['', []], [' ', []], ['none', []]] as const) {
+      expect(same(`state="answered" same="${v}"`).cards, v).toEqual([{ thread: BED, state: 'answered', same: want }])
+    }
+    for (const state of ['working', 'waiting', 'done', 'update'] as const) expect(same(`state="${state}" same="#3"`).cards[0]).toMatchObject({ same: [3] })
+    expect(same('state="needs" ask="Plant them now?" same="#3" continues="#2"').cards[0]).toMatchObject({ state: 'needs', same: [3], continues: [2] })
+    // Extra words never cost the line its reply: a form nothing can read is left out, past the most the rest are.
+    for (const v of ['57', '#0', 'the tulip one', '#5x']) expect(same(`state="answered" same="${v}"`), v).toMatchObject({ cards: [{ thread: BED, state: 'answered' }], errors: [] })
+    expect(same(`state="answered" same="${Array.from({ length: CONTINUES_MAX + 1 }, (_, i) => `#${i + 1}`).join(' ')}"`).cards[0]!.same).toHaveLength(CONTINUES_MAX)
+    expect(same('merge="th-0f9e8d7c6b5a" same="#3"').errors[0]).toContain('merge goes alone')
+    // Its own switch: with threads_reply_said alone it is no attribute, and the line is refused as one naming any unknown word.
+    expect(on('state="answered" same="#3"').errors[0]).toMatch(/^"same" is no attribute of a card line/)
+  })
+
+  it('follows names one message of his, or none; asks is one plain line, cut at a word', () => {
+    const read = (attrs: string) => readCardTags(line(attrs), { said: true, request: true })
+    expect(read('state="answered" follows="#57" asks=" How deep?  "').cards).toEqual([{ thread: BED, state: 'answered', follows: [57], asks: 'How deep?' }])
+    for (const v of ['', 'none']) expect(read(`state="working" follows="${v}"`).cards[0], v).toMatchObject({ follows: [] })
+    expect(read('state="answered" asks=" "').cards).toEqual([{ thread: BED, state: 'answered' }])
+    expect(read('state="answered" follows="#1 #2"').cards[0]).toMatchObject({ follows: [1] })
+    expect(read('state="answered" follows="57"')).toMatchObject({ cards: [{ thread: BED, state: 'answered' }], errors: [] })
+    const long = read(`state="answered" asks="${'How deep do they go '.repeat(20)}"`).cards[0]!.asks!
+    expect([...long].length).toBeLessThanOrEqual(ASKS_MAX)
+    expect(long).toMatch(/(How|deep|do|they|go)\u2026$/)
+    for (const attr of ['follows="#3"', 'asks="How deep?"']) expect(on(`state="answered" ${attr}`).errors[0], attr).toMatch(/is no attribute of a card line/)
   })
 
   it('a line that says neither reads exactly as with the switch off', () => {

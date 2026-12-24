@@ -103,6 +103,12 @@ export interface RequestFields extends ItemFields {
   req?: number;
   /** The node that gave the number, when the thread came from another node (thread_move): numbers are per node. */
   reqNode?: string;
+  /** His message asks the same question as this one of his (threads_request_response): the agent's word, read by same-question.ts headsOf alone. */
+  sameAs?: string;
+  /** His message is a new question that builds on the answer to this one of his (threads_request_response): the agent's word. */
+  followsTo?: string;
+  /** What his message asks, in one plain line of the agent's (threads_request_response): the head of its Request on the card; his own words stay as typed. */
+  asks?: string;
   /** On the request's head only: its round letter in its thread (A, B, ...). */
   round?: string;
   /** On the request's head only: the node's replies to it, oldest first. */

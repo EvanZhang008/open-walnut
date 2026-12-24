@@ -117,6 +117,9 @@ const END_LINES: Record<Attr, string> = {
   latest: tag(`thread="${A}" state="answered" latest="Seeds are in"`),
   continues: tag(`thread="${A}" state="answered" continues="#3"`),
   replaces: tag(`thread="${A}" state="answered" replaces="#3"`),
+  same: tag(`thread="${A}" state="answered" same="#3"`),
+  follows: tag(`thread="${A}" state="answered" follows="#3"`),
+  asks: tag(`thread="${A}" state="answered" asks="How deep do the seeds go?"`),
 };
 const STATE_LINES = [...CARD_STATES.filter((s) => s !== 'needs').map((s) => end(A, s)), end(A, SAID_STATE), END_LINES.ask];
 

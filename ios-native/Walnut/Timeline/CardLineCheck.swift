@@ -5,7 +5,7 @@ import Foundation
 /// it names and its state, for the turn's pieces (`CardPairs.pieces`). Read as the live card reads
 /// a turn (`readCardTurn(msgs, CARD_STREAM_READ)`, `src/lib/card-stream.ts`): every attribute a switch
 /// may allow (`latest`, `under`, and the line's word on its reply: state="update", `continues`,
-/// `replaces`; stage 3d, 2026-12-10). A line the server refuses is no card, so it adds no words and
+/// `replaces`, `same`; stage 3d, 2026-12-10). A line the server refuses is no card, so it adds no words and
 /// counts for no thread.
 enum CardLineCheck {
     private static let head = "<\(CardTagLines.name)"
@@ -16,7 +16,7 @@ enum CardLineCheck {
     /// The server's `ATTRIBUTES`, every switched one read as the live card reads them.
     private static let known: Set<String> = ["thread", "state", "title", "summary", "merge", "seen", "ask", "options",
                                              "kind", "why", "since", "decision", "words", "apart", "under", "latest",
-                                             "continues", "replaces"]
+                                             "continues", "replaces", "same", "follows", "asks"]
     private static let aliases = ["since_you_wrote": "since", "user_kind": "kind", "user_kind_why": "why", "user_words": "words"]
     private static let needsOnly = ["ask", "options", "kind", "why", "since", "decision"]
     /// The server's `CARD_STATES` and its `SAID_STATE` ("update", read as working).
@@ -78,11 +78,7 @@ enum CardLineCheck {
     /// A line's `continues` and `replaces` in the server's form (`saidPlaces`): their form only; whether
     /// each number is a request of the thread is the store's check. `said`: the state as written. Pure.
     private static func placesRead(said: String, continues: String?, replaces: String?) -> Bool {
-        if let continues {
-            let nos = pieces(continues, splitBy: listGaps)
-            guard !nos.isEmpty, nos.allSatisfy({ InternalLines.test(requestNo, $0) }) else { return false }
-            guard Set(nos.map { Int($0.dropFirst()) ?? 0 }).count <= continuesMax else { return false }
-        }
+        if let continues, !requestsRead(continues) { return false }
         if let replaces {
             let named = pieces(replaces, splitBy: spaces)
             guard (1...2).contains(named.count), InternalLines.test(requestNo, named[0]),
@@ -91,6 +87,13 @@ enum CardLineCheck {
             guard !["working", "waiting", "needs"].contains(said) else { return false }
         }
         return true
+    }
+
+    /// His request numbers as a line names them, "#56 #57", at most `continuesMax` (the server's `requestNumbers`). Pure.
+    private static func requestsRead(_ v: String) -> Bool {
+        let nos = pieces(v, splitBy: listGaps)
+        guard !nos.isEmpty, nos.allSatisfy({ InternalLines.test(requestNo, $0) }) else { return false }
+        return Set(nos.map { Int($0.dropFirst()) ?? 0 }).count <= continuesMax
     }
 
     /// `v` split on `gaps`, empty pieces dropped (JavaScript's `split(re).filter(Boolean)`). Pure.

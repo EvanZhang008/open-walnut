@@ -254,6 +254,14 @@ const ONE_TAG_CARD_STREAM = cardReply(true);
 export const SAID_MARK = 'A reply or late result for an earlier request than his newest:';
 export const SAID_RULE = SAID_MARK + ' continues="#57"; '
   + 'fixing a wrong answer there: replaces="#57". ';
+/**
+ * Said right after SAID_RULE while threads_request_response is in force (request-response-switch.ts): what
+ * his newest message there asks, by the numbers SAID_RULE names (request-words-write.ts). Tried on the model
+ * sessions run on, invented garden talks: a question asked again named the first one 27 of 27 times, one that
+ * builds on an answer 11 of 11, a thanks wrote no question 5 of 5 (2026-12-23).
+ */
+export const REQUEST_RULE = 'Each question of his is headed by one plain line, its answers under it, so he finds them again. Write it for his newest there: '
+  + 'asks="<his question, no quote marks>"; same="#57" too if it asks #57 again, follows="#57" if it builds on your answer to #57 (same="" or follows="" undoes). ';
 /** The card rules' states, and the same with update one of them (session-context.ts withSaid). */
 export const SAID_STATES = {
   from: 'state: working (you are on it), waiting',

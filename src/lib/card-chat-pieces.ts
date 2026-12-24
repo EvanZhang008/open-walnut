@@ -213,7 +213,7 @@ type CardPiece = Extract<ChatPiece, { kind: 'card' }>;
  * with every line counting, written out with no spread (tests/core/org/reply-writers-guard.test.ts) and pinned equal to it
  * (tests/lib/card-chat-pieces.test.ts).
  */
-export const REPLY_READ: Readonly<CardReadOptions> = { reply: true, under: true, said: true, underApart: true, mergeCloses: true, mergeRides: true };
+export const REPLY_READ: Readonly<CardReadOptions> = { reply: true, under: true, said: true, request: true, underApart: true, mergeCloses: true, mergeRides: true };
 
 /**
  * The merges the reply's own lines make, merged thread to target: the merge lines the whole reply's read keeps

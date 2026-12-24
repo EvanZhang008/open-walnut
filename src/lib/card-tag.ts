@@ -54,6 +54,10 @@
  *            is its place, core/org/reply-said.ts). Read only with CardReadOptions `said` (threads_reply_said)
  *   replaces the request whose answer this reply corrects, and the reply it replaces when not the newest
  *            one there: "#57", or "#57 A2"; with answered, done or update only. Read only with `said`
+ *   same     the message(s) of his his newest one there asks again, by number: "#57"; "" takes that
+ *            grouping off (core/org/same-question.ts). Read only with CardReadOptions `request` (threads_request_response)
+ *   follows  the message of his his newest one there goes on from, a new question: "#57"; "" takes it off. Read only with `request`
+ *   asks     what his newest message there asks, in one plain line: the head of its Request on the card. Read only with `request`
  * With threads_reply_is_card on (CardReadOptions `reply`) the reply itself is the card: a line is read
  * wherever it stands (no tail rule), and each line carries its part of the reply (CardTag `part`): the
  * text between the line before it (or the reply's start) and it, so a reply for several threads puts
@@ -78,7 +82,7 @@ import { memoByText } from './bounded-cache.js';
 import { outsideFence } from '../core/org/message-about.js';
 import { openingOf, cardPairs, carryActive } from './card-pairs.js';
 import { openingStartsAt, openingsAlone } from './card-open-inline.js';
-import { CONTINUES_MAX, saidPlaces } from './card-said-places.js';
+import { CONTINUES_MAX, requestPlaces, saidPlaces } from './card-said-places.js';
 import { addTailLines, mergeLine, namedTwice, onePerThread, plainRefused, setParts, type LineRead, type TailLine } from './card-merge-line.js';
 import type { CardFault, CardRead, CardReadOptions, CardTag, CardUnread } from './card-tag-types.js';
 
@@ -112,18 +116,18 @@ const CARD_OPEN = /^ {0,3}<walnut-card(?:\s+[a-z_]+="|\s*$)/u;
 const CARD_CLOSE = />\s*$/u;
 const ATTRIBUTE = /\s+([a-z_]+)="([^"]*)"/uy;
 const THREAD_ID = /^th-[0-9a-f]{6,32}$/u;
-const ATTRIBUTES = ['thread', 'state', 'title', 'summary', 'merge', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'words', 'apart', 'under', 'latest', 'continues', 'replaces'] as const;
+const ATTRIBUTES = ['thread', 'state', 'title', 'summary', 'merge', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'words', 'apart', 'under', 'latest', 'continues', 'replaces', 'same', 'follows', 'asks'] as const;
 type Attribute = (typeof ATTRIBUTES)[number];
 /** Every attribute a card line may carry (guards that need a case per kind read them: tests/e2e/thread-closed-lines.test.ts, reply-answer-once-guard.test.ts). */
 export const CARD_ATTRIBUTES: readonly Attribute[] = ATTRIBUTES;
 /** The attributes a switch must be on for (CardReadOptions): without it each is no attribute, refused as before the switch existed. */
-const SWITCHED: Readonly<Partial<Record<Attribute, keyof CardReadOptions>>> = { under: 'under', latest: 'reply', continues: 'said', replaces: 'said' };
+const SWITCHED: Readonly<Partial<Record<Attribute, keyof CardReadOptions>>> = { under: 'under', latest: 'reply', continues: 'said', replaces: 'said', same: 'request', follows: 'request', asks: 'request' };
 /**
  * How a page reads lines only to hide or show them (no write follows: the web's hidden lines): every
  * attribute a switch may allow, so a line the server reads is never shown as raw text.
  * A server reader asks the switches instead (core/org/card-read-now.ts cardReadNow).
  */
-export const CARD_SHOW_READ: Readonly<CardReadOptions> = { under: true, said: true, underApart: true, mergeCloses: true, mergeRides: true };
+export const CARD_SHOW_READ: Readonly<CardReadOptions> = { under: true, said: true, request: true, underApart: true, mergeCloses: true, mergeRides: true };
 /**
  * The thread_update fields a decision line stands for, by the op's own name: the store's refusals
  * name these (2026-11-25, a live session told "Pass since_you_wrote" wrote since_you_wrote="..." in
@@ -235,7 +239,8 @@ function stateLine(thread: string, got: ReadonlyMap<Attribute, string>, opts: Ca
   const options = (best > 0 ? [choices[best], ...choices.slice(0, best), ...choices.slice(best + 1)] : choices).map((o) => o.label);
   const places = saidPlaces(thread, said, got.get('continues'), got.get('replaces'));
   if ('error' in places) return places;
-  const card: CardTag = { thread, state: state as CardState, ...(update ? { update: true as const } : {}), ...places.card };
+  const request = requestPlaces(got.get('same'), got.get('follows'), got.get('asks'));
+  const card: CardTag = { thread, state: state as CardState, ...(update ? { update: true as const } : {}), ...places.card, ...request };
   for (const name of ['title', 'summary', 'ask', 'kind', 'why', 'since', 'words', 'apart', 'under', 'latest'] as const) {
     const v = got.get(name);
     if (v) card[name] = v;
