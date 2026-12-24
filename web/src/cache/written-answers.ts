@@ -45,25 +45,26 @@ function put(sessionId: string, entry: Entry, list: readonly WrittenAnswer[]): v
   tell(sessionId);
 }
 
-/** Sessions whose chat drew its replies as thread cards when it was last on this page. */
-const cardChats = new Set<string>();
-const CARD_CHATS_MAX = 200;
-/** A chat of the session reads its replies as written now, or does not (its reader says so as it draws). */
+/** Sessions whose chat is known to read nothing as written: drawn plain when it was last on this page. */
+const plainChats = new Set<string>();
+const PLAIN_CHATS_MAX = 500;
+/** A chat of the session reads its replies as written, or is known not to. Not said while it cannot tell (its task is not known yet). */
 export function noteChatReadsWritten(sessionId: string, reads: boolean): void {
-  cardChats.delete(sessionId);
-  if (!reads) return;
-  cardChats.add(sessionId);
-  if (cardChats.size > CARD_CHATS_MAX) cardChats.delete(cardChats.values().next().value!);
+  plainChats.delete(sessionId);
+  if (reads) return;
+  plainChats.add(sessionId);
+  if (plainChats.size > PLAIN_CHATS_MAX) plainChats.delete(plainChats.values().next().value!);
 }
 
 /**
- * Whether the session's chat reads its replies as written, so that its open brings them. Hidden parts
- * in place are every chat's. Thread cards are a chat's own choice, plain until picked
- * (chat-cards-mode.ts), so only a chat that has said it draws them: a click on one not on this page
- * yet asks its first screen without, and its whole read, asked once the chat is there, brings them.
+ * Whether the open of a session brings its replies as written. Hidden parts in place are every chat's.
+ * Thread cards are a chat's own choice (chat-cards-mode.ts), known once the session's record has named
+ * its task: on a page's first open of it the whole read may go out before that. Then it brings them:
+ * a chat that turns out plain has a larger answer once, a chat that draws cards would have waited for
+ * two more reads (2026-12-24: the slow opens were all such first opens).
  */
 export function chatReadsWritten(sessionId: string): boolean {
-  return experimentalOn('chat_hidden_parts') || (experimentalOn('threads_chat_cards') && cardChats.has(sessionId));
+  return experimentalOn('chat_hidden_parts') || (experimentalOn('threads_chat_cards') && !plainChats.has(sessionId));
 }
 
 /**

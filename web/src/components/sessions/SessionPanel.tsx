@@ -233,6 +233,7 @@ import '@/styles/session-scroll-glass.css';
 import { IslandHostContext, type IslandHost } from '@/components/chat/island-host';
 import { MessageAboutContext } from './message-about';
 import { ReplyThreadContext, type ReplyThreadHost } from './reply-thread-line';
+import { noteChatReadsWritten } from '@/cache/written-answers';
 import { ChatCardReplyRow } from './chat-card-reply-row';
 import { ThreadRefCard } from '@/components/org/ThreadRefCard';
 import { backingNode } from '@open-walnut/thread-groups';
@@ -2117,6 +2118,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     if (ownKeeps) return { chat: ownId, showOwn: showOwnThreads, backing: ownBacking, replyField: ChatCardReplyRow, refCard: ThreadRefCard };
     return null;
   }, [ownId, outerReplyHost, ownKeeps, ownBacking, showOwnThreads]);
+  // A task that keeps no Threads has no cards: its chat's opens need not bring its replies as written.
+  useLayoutEffect(() => { if (ownId && !replyHost) noteChatReadsWritten(sessionId, false); }, [ownId, replyHost, sessionId]);
   // A link asked for this task's Threads (a thread push): open them once the task shows them on.
   // The ask is taken first, so one already answered (the view is up) never reopens it later.
   const threadsAskTick = useThreadsViewAskTick();

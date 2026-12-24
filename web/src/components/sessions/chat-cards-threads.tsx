@@ -17,7 +17,7 @@ import { ReplyThreadContext } from './reply-thread-line';
 export function ChatCardsThreads(): null {
   const host = useContext(ReplyThreadContext);
   const on = useChatCardsOn();
-  useOrgThreads(host?.chat, on && !!host);
+  useOrgThreads(host?.chat, on === true);
   return null;
 }
 

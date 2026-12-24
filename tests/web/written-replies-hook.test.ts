@@ -12,7 +12,7 @@ import { createElement, act, useEffect } from '../../web/node_modules/react/inde
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
 /** What the chat draws: hidden parts in place, its replies as thread cards. */
-const on = vi.hoisted(() => ({ hidden: true, cards: false }))
+const on = vi.hoisted(() => ({ hidden: true, cards: false as boolean | undefined }))
 const tailRead = vi.fn()
 const pageRead = vi.fn()
 vi.mock('../../web/src/api/sessions', () => ({ fetchSessionHistory: (...a: unknown[]) => tailRead(...a), fetchSessionHistoryBefore: (...a: unknown[]) => pageRead(...a) }))
@@ -249,8 +249,11 @@ describe("what the chat's own open brings (cache/written-answers.ts)", () => {
   const DURATION = { who: 'engine', kind: 'system:turn_duration', text: '136 s', after: true }
   const closed = (rows: Row[]) => served(rows).map((m, i) => (i === rows.length - 1 ? { ...m, asides: [DURATION] } : m)) as unknown as Answered
 
-  it('a chat says whether it reads them, before its own reads go out: one that draws cards does, one drawn plain does not', async () => {
-    on.hidden = false; on.cards = true
+  it('a chat says whether it reads them, before its own reads go out: one that draws cards does, one drawn plain does not, one whose task is not known yet leaves it open', async () => {
+    on.hidden = false; on.cards = undefined
+    await draw('s-unknown', chat(0, 2))
+    expect(chatReadsWritten('s-unknown')).toBe(true)
+    on.cards = true
     let atFetch: boolean | undefined
     // The chat's history hook asks in an effect after the commit, as this one.
     function Chat() { useWrittenReplies('s-cards', [], 'Claude Code', true, undefined, undefined, on.cards); useEffect(() => { atFetch = chatReadsWritten('s-cards') }, []); return null }
@@ -261,6 +264,9 @@ describe("what the chat's own open brings (cache/written-answers.ts)", () => {
     expect(chatReadsWritten('s-plain')).toBe(false)
     await act(async () => { root!.render(createElement(Chat)) })
     expect(chatReadsWritten('s-cards'), 'drawn plain now').toBe(false)
+    on.cards = undefined
+    await draw('s-cards', chat(0, 2))
+    expect(chatReadsWritten('s-cards'), 'what was known of it stands').toBe(false)
   })
 
   it('a saved first screen that answers after the whole read takes nothing away: it may be from before the last lines were written', async () => {

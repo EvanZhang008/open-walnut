@@ -180,16 +180,19 @@ const NO_ROWS: ReadRows = { written: NONE, asides: new Map() };
  * session it draws (undefined: no window drawn yet, nothing is read; null: read every row): a
  * window still growing (a step a frame after an open) is read once, for every row it will draw.
  * `cards`: the chat draws thread cards (chat-cards-mode.ts useChatCardsOn, read once by the chat):
- * they read the replies as written too (chat-thread-card.tsx), with nothing drawn in place.
+ * they read the replies as written too (chat-thread-card.tsx), with nothing drawn in place. Undefined
+ * while its task is not known: read as no cards, and never taken for a plain chat.
  * Null with the experiment off and no cards.
  * `unread`: told, at every draw, whether rows the chat shows still wait for their read (a ref: the
  * answer itself draws the rows; a kept place that lands waits on it, useReadingPlace `loading`).
  */
-export function useWrittenReplies(sessionId: string | null | undefined, rows: readonly WrittenRow[], engineName: string, quiet = true, drawnFrom?: { sid: string; id: string | null }, unread?: { current: boolean }, cards = false): WrittenReplies | null {
+export function useWrittenReplies(sessionId: string | null | undefined, rows: readonly WrittenRow[], engineName: string, quiet = true, drawnFrom?: { sid: string; id: string | null }, unread?: { current: boolean }, cards?: boolean): WrittenReplies | null {
   const inPlace = useExperimental('chat_hidden_parts');
-  const on = inPlace || cards;
+  const on = inPlace || cards === true;
   // Before the chat's own reads go out (they are asked after the commit), so that they bring what it reads.
-  useLayoutEffect(() => { if (sessionId) noteChatReadsWritten(sessionId, on); }, [sessionId, on]);
+  // Nothing is said while its task is not known: a chat not known to be plain brings them.
+  const reads = on ? true : cards;
+  useLayoutEffect(() => { if (sessionId && reads !== undefined) noteChatReadsWritten(sessionId, reads); }, [sessionId, reads]);
   // Read once for the chat, not by every row.
   const engine = useHiddenPartsEngine();
   const unseen = useHiddenPartsUnseen();

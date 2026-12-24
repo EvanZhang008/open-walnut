@@ -59,6 +59,10 @@ export const net = {
   histories: new Map<string, FakeRow[]>(),
   /** A session whose transcript is too long to read whole (longAnswer); a history of its own is set too. */
   long: new Map<string, LongChat>(),
+  /** The experiments the server's config holds: none until a test sets one. */
+  experimental: {} as Record<string, boolean>,
+  /** An answer waits for this first, by the request's address (none: it is answered at once). */
+  hold: null as null | ((url: string) => Promise<void> | undefined),
   /** The `ui` block of the server's config: empty until a test sets a key or the page writes one. */
   ui: {} as Record<string, unknown>,
 }
@@ -82,6 +86,8 @@ export function resetNet(): void {
   net.linked = null
   net.histories.clear()
   net.long.clear()
+  net.experimental = {}
+  net.hold = null
   net.ui = {}
 }
 
@@ -126,7 +132,7 @@ const TABLE: Record<string, () => unknown> = {
   // that key). Answered as `{}` until 2026-12-22, every read of the config failed here, so no
   // switch of the `ui` block was ever read (web/src/hooks/ui-flag.ts) and what a row does once
   // one is could not be seen on this rig.
-  '/api/config': () => ({ config: { ui: { ...net.ui } } }),
+  '/api/config': () => ({ config: { ui: { ...net.ui }, ...(Object.keys(net.experimental).length ? { experimental: { ...net.experimental } } : {}) } }),
   // The drafts the server holds, asked for as the draft sync starts: none.
   '/api/drafts': () => ({ drafts: {} }),
   '/api/quiet': () => ({}),
@@ -248,6 +254,7 @@ export const fakeFetch = async (input: unknown, init?: { method?: string; body?:
     const sent = JSON.parse(init.body) as { ui?: Record<string, unknown> }
     if (sent.ui) net.ui = { ...sent.ui }
   }
+  await net.hold?.(url)
   return new Response(JSON.stringify(answer(url)), { status: 200, headers: { 'content-type': 'application/json' } })
 }
 

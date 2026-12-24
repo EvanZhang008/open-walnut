@@ -43,10 +43,13 @@ export function chatCardsOn(experiment: boolean, hostTask: string | null | undef
   return experiment && !!hostTask && view === 'cards';
 }
 
-/** This chat draws thread cards now: the choice of the chat's own task (its thread host names it). */
-export function useChatCardsOn(): boolean {
+/**
+ * This chat draws thread cards now: the choice of the chat's own task (its thread host names it).
+ * Undefined while the chat has no thread host: its task is not known yet, or keeps no Threads.
+ */
+export function useChatCardsOn(): boolean | undefined {
   const on = useExperimental('threads_chat_cards');
   const host = useContext(ReplyThreadContext);
   const [view] = useChatCardsView(host?.chat ?? '');
-  return chatCardsOn(on, host?.chat, view);
+  return host?.chat ? chatCardsOn(on, host.chat, view) : undefined;
 }
