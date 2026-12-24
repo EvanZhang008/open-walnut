@@ -214,7 +214,16 @@ test('Follow up files under the thread; once answered Acknowledge closes it, Reo
   await expect(c1.getByTestId('org-thread-follow-open')).toHaveCount(0)
   await expect(c1.getByTestId('org-thread-follow')).toHaveAttribute('aria-label', `Follow up on \u201cOrg: Threads view ${STAMP}\u201d`)
   const follow = `also show pictures in the thread ${STAMP}`
-  await c1.getByTestId('org-thread-follow-input').fill(follow)
+  // Typed key by key: his press in the field leaves the card where it is, in the ones in progress (2026-12-24: it drew
+  // the card anew in the list above, and his caret and his keys went with the old field).
+  const box = c1.getByTestId('org-thread-follow-input')
+  const listOf = () => c1.evaluate((el) => el.closest<HTMLElement>('.org-thread-list')?.dataset.show ?? null)
+  expect(await listOf(), 'the lead is on it: in progress').toBe('hidden')
+  await box.click()
+  await page.keyboard.type(follow)
+  await expect(box, 'every key in the field').toHaveValue(follow)
+  await expect(box, 'his caret still in it').toBeFocused()
+  expect(await listOf(), 'in the list he typed in').toBe('hidden')
   await shot(page, 'follow-up')
   await c1.getByTestId('org-thread-follow-send').click()
   await expect(c1.getByTestId('org-thread-follow-input')).toHaveValue('', { timeout: 20_000 })

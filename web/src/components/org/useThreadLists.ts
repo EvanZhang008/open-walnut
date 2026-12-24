@@ -40,13 +40,19 @@ export function listedNow(list: readonly OrgThread[], at: number, writing: Reado
   return list.filter((t) => listed.has(t) || (writing.has(t.id) && !t.closed && !snoozedNow(t, at) && !inPendingTriage(t, list, at)));
 }
 
-export function useThreadLists(all: readonly OrgThread[] | null, now: number, tick: number, writingKey = ''): ThreadLists {
+export function useThreadLists(all: readonly OrgThread[] | null, now: number, tick: number, writingKey = '', belowKey = ''): ThreadLists {
   // The page's clock ticks once a minute; the re-read at a snooze's end (useOrgThreads) must not wait for it.
-  return useMemo(() => threadLists(all ?? [], Math.max(now, Date.now()), new Set(writingKey ? writingKey.split(' ') : [])), [all, now, tick, writingKey]);
+  return useMemo(() => threadLists(all ?? [], Math.max(now, Date.now()), idsOf(writingKey), idsOf(belowKey)), [all, now, tick, writingKey, belowKey]);
 }
+const idsOf = (key: string): ReadonlySet<string> => new Set(key ? key.split(' ') : []);
 
-/** The lists of `list` at time `at`, with `writing` the ids of the cards being written (listedNow). Pure but for Pending triage's merged records (thread-triage.ts wasInTriage). */
-export function threadLists(list: readonly OrgThread[], at: number, writing: ReadonlySet<string>): ThreadLists {
+/**
+ * The lists of `list` at time `at`, with `writing` the ids of the cards being written (listedNow). `below`: the cards he
+ * replies on in the ones in progress (thread-reply-held.ts repliedIn): drawn there while he types, whatever would list
+ * them for him, for a card drawn in another list is a new field and his keys go nowhere. Only where it is drawn is held:
+ * the ids and the counts say it as it is. Pure but for Pending triage's merged records (thread-triage.ts wasInTriage).
+ */
+export function threadLists(list: readonly OrgThread[], at: number, writing: ReadonlySet<string>, below: ReadonlySet<string> = new Set()): ThreadLists {
   const order = orderedForHim<OrgThread>;
   // The list the header and the tab count (thread-view.ts listedForHim), so they agree; with a card being written (listedNow).
   const listed = listedNow(list, at, writing);
@@ -61,10 +67,10 @@ export function threadLists(list: readonly OrgThread[], at: number, writing: Rea
   return {
     clock: at, triage, triageIds: new Set(triage.map((t) => t.id)), triageNext: mergedEnds.length ? Math.min(...mergedEnds) : null,
     // A watch moves nothing here; the top of the chat steps in this order too.
-    open: order(forHim),
+    open: order(below.size ? forHim.filter((t) => !below.has(t.id)) : forHim),
     listedIds: new Set(listed.map((t) => t.id)),
     forHimIds: new Set(forHim.map((t) => t.id)),
-    hidden: order(list.filter((t) => !t.closed && !snoozedNow(t, at) && !shownSet.has(t) && !inTriage.has(t))),
+    hidden: order(list.filter((t) => !t.closed && !snoozedNow(t, at) && (!shownSet.has(t) || below.has(t.id)) && !inTriage.has(t))),
     snoozed: list.filter((t) => snoozedNow(t, at)).sort((a, b) => a.snoozed!.until.localeCompare(b.snoozed!.until)),
   };
 }

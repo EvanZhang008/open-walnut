@@ -51,6 +51,18 @@ export function replyRows(rows: OrgThread[] | null, held: readonly OrgThread[], 
   return waits(rows, h, now) ? heldRows(rows, [drawn?.find((r) => same(r, h)) ?? h], drawn) : rows;
 }
 
+/**
+ * The plain list each card he replies on (`held`) keeps, by id: `below` for one drawn in the ones in progress as he began
+ * (`hidden`: those last drawn), `listed` for any other, kept with the cards listed for him though its news would put it in
+ * progress (useThreadLists.ts listedNow). 2026-12-24: every one was kept listed, so a press in the field of a card in
+ * progress drew the card anew in the list above, and his caret and every key of his went with the old field. Pure.
+ */
+export function repliedIn(held: readonly OrgThread[], hidden: readonly OrgThread[]): { listed: string; below: string } {
+  const isBelow = (h: OrgThread) => hidden.some((t) => same(t, h));
+  const ids = (rows: readonly OrgThread[]) => rows.map((t) => t.id).join(' ');
+  return { listed: ids(held.filter((h) => !isBelow(h))), below: ids(held.filter(isBelow)) };
+}
+
 /** The card of `root`'s list he is replying on (none, or one: the caret is in one field), as it was when he began. `left`: the list's own marks of the cards he takes away. */
 export function useReplyHeld(rootRef: RefObject<HTMLElement | null>, rows: readonly OrgThread[] | null, left: LeftMarks): readonly OrgThread[] {
   const { isLeft, subscribeLeft } = left;

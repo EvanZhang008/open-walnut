@@ -10,6 +10,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { threadLists, type ThreadLists } from '../../web/src/components/org/useThreadLists'
+import { repliedIn } from '../../web/src/components/org/thread-reply-held'
 import { inPendingTriage } from '../../web/src/components/org/thread-triage'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
@@ -64,4 +65,26 @@ describe('a card being written keeps the list it is drawn in, except in progress
     expect(written.listedIds.has(CARDS.triage.id)).toBe(false)
     expect(written.forHimIds.has(CARDS.triage.id)).toBe(false)
   })
+
+  // 2026-12-24: a press in the reply field of a card in progress listed the card for him, so it was drawn anew in the
+  // list above and his keys went nowhere. A card he replies on keeps the list it is drawn in, whatever comes on it.
+  for (const [name, card] of Object.entries(CARDS)) {
+    it(`${name}: his caret in its reply field moves it to no other list, with news on it or none`, () => {
+      const still = threadLists(ALL, NOW, new Set())
+      const before = placesOf(still, card.id)
+      const { listed, below } = repliedIn([card], still.hidden)
+      const ids = (key: string) => new Set(key ? key.split(' ') : [])
+      const held = threadLists(ALL, NOW, ids(listed), ids(below))
+      expect(placesOf(held, card.id)).toEqual(before)
+      for (const other of ALL.filter((t) => t !== card)) expect(placesOf(held, other.id)).toEqual(placesOf(still, other.id))
+      if (!before.includes('hidden') && !before.includes('open')) return
+      // Its answer comes, or the node works on: in the plain list only where he stands in it is held, never what it says.
+      for (const state of ['needs', 'working'] as const) {
+        const rows = ALL.map((t) => (t === card ? { ...t, state } as OrgThread : t))
+        const news = threadLists(rows, NOW, ids(listed), ids(below))
+        expect(placesOf(news, card.id), `then ${state}`).toEqual(before)
+        if (state === 'needs') expect(news.listedIds.has(card.id), 'counted as his all the same').toBe(true)
+      }
+    })
+  }
 })

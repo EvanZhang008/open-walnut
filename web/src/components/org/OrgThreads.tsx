@@ -154,7 +154,7 @@ import { firstAsk, latestLine, openCardLatest } from './thread-reply-card-model'
 import { useOpenerFrom, useOtherWriter } from './thread-opener-from';
 import { pressProps, ThreadTitle } from './thread-words-edit';
 import { heldRows, holdWritten, useHeldRows } from './thread-words-held';
-import { replyRows, useReplyHeld } from './thread-reply-held';
+import { repliedIn, replyRows, useReplyHeld } from './thread-reply-held';
 import { CardIdWordsOf, useRowWords, messageRowsOf, saysToHim } from './card-id-words';
 import { headSaysUnread } from './request-unread-in-view';
 import { requestBoxes } from './request-one-answer';
@@ -800,7 +800,11 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // Each list newest change first (useThreadLists.ts); threads_feed_stable holds what he sees still.
   const stable = useExperimental('threads_feed_stable');
   const keysBelow = useKeysBelow();
-  const { open: openAll, listedIds, forHimIds, hidden: hiddenAll, snoozed: snoozedAll, clock, triage: triageAll, triageIds, triageNext } = useThreadLists(all, now, tick, [useLiveIdsKey(true), ...replying.map((t) => t.id)].filter(Boolean).join(' '));
+  // The card he replies on keeps the list it is drawn in as he begins (thread-reply-held.ts repliedIn).
+  const drawnHidden = useRef<readonly OrgThread[]>(NO_THREADS);
+  const replied = useMemo(() => repliedIn(replying, drawnHidden.current), [replying]);
+  const { open: openAll, listedIds, forHimIds, hidden: hiddenAll, snoozed: snoozedAll, clock, triage: triageAll, triageIds, triageNext } = useThreadLists(all, now, tick, [useLiveIdsKey(true), replied.listed].filter(Boolean).join(' '), replied.below);
+  useLayoutEffect(() => { drawnHidden.current = hiddenAll; }, [hiddenAll]);
   const closedAll = useMemo(() => { const l = (all ?? []).filter((t) => !!t.closed && !triageIds.has(t.id)); return orderedForHim(l); }, [all, triageIds]);
   // What this page drew in Pending triage: a merged record keeps that place only for one that was there.
   useEffect(() => { noteInTriage(triageAll.filter((t) => !t.closed).map((t) => t.id)); }, [triageAll]);

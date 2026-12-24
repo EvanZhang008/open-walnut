@@ -9,7 +9,7 @@ import { parseHTML } from 'linkedom'
 import { act, createElement as h, useLayoutEffect } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
-const { replyRows, useReplyHeld, useReplyOnShow } = await import('../../web/src/components/org/thread-reply-held')
+const { repliedIn, replyRows, useReplyHeld, useReplyOnShow } = await import('../../web/src/components/org/thread-reply-held')
 const { noteReleased } = await import('../../web/src/components/org/ack-stay-release')
 const { holdWritten } = await import('../../web/src/components/org/thread-words-held')
 const { placesIn } = await import('../../web/src/components/org/stay-places')
@@ -35,7 +35,16 @@ describe('where the card stands', () => {
     const open = (writing: string[]) => threadLists([PEAS, row(BEANS.id, { state: 'working' } as Partial<Thread>)], NOW, new Set(writing)).open.map((t) => t.id)
     expect(open([])).not.toContain(BEANS.id)
     expect(open([BEANS.id])).toContain(BEANS.id)
-    expect(fs.readFileSync('web/src/components/org/OrgThreads.tsx', 'utf8')).toMatch(/useThreadLists\(all, now, tick, \[useLiveIdsKey\(true\), \.\.\.replying\.map\(\(t\) => t\.id\)\]/)
+    expect(fs.readFileSync('web/src/components/org/OrgThreads.tsx', 'utf8')).toMatch(/useThreadLists\(all, now, tick, \[useLiveIdsKey\(true\), replied\.listed\]\.filter\(Boolean\)\.join\(' '\), replied\.below\)/)
+  })
+
+  // Drawn in another list the card is a new field: his caret and his keys go with the old one (2026-12-24).
+  it('in the plain list one in progress keeps its place there, one of a task below told apart from this node\'s under the same id', () => {
+    const below = { ...BEANS, owner: { task_id: 'mbelow01-0001', title: 'Fence' } } as unknown as Thread
+    expect(repliedIn([BEANS], [PEAS, BEANS])).toEqual({ listed: '', below: BEANS.id })
+    expect(repliedIn([BEANS], [PEAS])).toEqual({ listed: BEANS.id, below: '' })
+    expect(repliedIn([BEANS], [below]), 'the other card of that id').toEqual({ listed: BEANS.id, below: '' })
+    expect(repliedIn([], [PEAS])).toEqual({ listed: '', below: '' })
   })
 
   it('what waits is the card as last drawn, the answer he replies to on it; another task\'s card of that id is another card', () => {
