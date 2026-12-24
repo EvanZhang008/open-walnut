@@ -466,9 +466,10 @@ function burstNotKept(info: { rssMb: number; riseMb: number }, reason: string, m
   return false;
 }
 
-/** The line that names a burst's profile and the functions it spent its time in. */
+/** The line that names a burst's profile and the functions it spent its time in: a detail of the
+ * `memory burst` warn line (memory-ledger.ts), so info. */
 function tellBurst(burst: BurstInfo, file: string, top: ReturnType<typeof profileTopFrames>): void {
-  log.obs.warn('memory burst profile', { ...burst, file, samples: top.samples, self: top.self, total: top.total });
+  log.obs.info('memory burst profile', { ...burst, file, samples: top.samples, self: top.self, total: top.total });
 }
 
 /** Write one burst window, and log the functions it spent its time in. */

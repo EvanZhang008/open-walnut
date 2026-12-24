@@ -137,7 +137,7 @@ describe('profile windows', () => {
 
   // 2026-11-24: the live heap grew 2 GB in 36 s with no stall, so no profile said what ran.
   it('a memory burst keeps the window before it and the one it fell in, once per ten minutes', async () => {
-    const warn = vi.spyOn(log.obs, 'warn').mockImplementation(() => {})
+    const info = vi.spyOn(log.obs, 'info').mockImplementation(() => {})
     await _rotateNowForTest()
     expect(keepProfileForBurst({ rssMb: 1000, riseMb: 500 })).toBe(false)
     expect(keepProfileForBurst({ rssMb: 3000, riseMb: 1500 })).toBe(true)
@@ -145,7 +145,7 @@ describe('profile windows', () => {
     await _rotateNowForTest()
     const files = await waitForFiles(2)
     expect(files.filter((f) => f.startsWith('stall-burst-'))).toHaveLength(2)
-    const lines = warn.mock.calls.filter((c) => c[0] === 'memory burst profile')
+    const lines = info.mock.calls.filter((c) => c[0] === 'memory burst profile')
     expect(lines.map((c) => (c[1] as { self: Array<[string, number]> }).self[0]![0]).sort()).toEqual(['window1:1', 'window2:1'])
   })
 
@@ -376,10 +376,10 @@ describe('a burst keeps its profile', () => {
   // 2026-12-23: a climb to 5,098 MB came 397 s after one that had kept its profile and kept nothing.
   it('a climb over 4 GB always is: soon after another, past the hourly cap, in a window a stall claimed', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stall-burst-'))
-    const warn = vi.spyOn(log.obs, 'warn').mockImplementation(() => {})
+    vi.spyOn(log.obs, 'warn').mockImplementation(() => {})
     const info = vi.spyOn(log.obs, 'info').mockImplementation(() => {})
     vi.spyOn(log.web, 'warn').mockImplementation(() => {})
-    const kept = (mb: number) => warn.mock.calls.filter((c) => c[0] === 'memory burst profile' && (c[1] as { rssMb: number }).rssMb === mb)
+    const kept = (mb: number) => info.mock.calls.filter((c) => c[0] === 'memory burst profile' && (c[1] as { rssMb: number }).rssMb === mb)
     try {
       await startStallRecorder({ force: true, dir, windowMs: 3_600_000, postStallMs: 3_600_000, maxPerHour: 1, profiler: fakeProfiler().driver, systemContext: false })
       const t0 = Date.now()

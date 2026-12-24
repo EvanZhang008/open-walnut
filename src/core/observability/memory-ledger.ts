@@ -361,7 +361,7 @@ async function takePendingHeapWalk(now: number, rssMb: number): Promise<void> {
   if (!j) { pendingHeapWalk = null; return; }
   pendingHeapWalk = null;
   const heap = walkHeap(j, now, rssMb);
-  log.obs.warn('memory burst heap', { burstAt: new Date(p.since).toISOString(), burstRssMb: p.rssMb, readingMb: rssMb, waitedMs: now - p.since, heap });
+  log.obs.info('memory burst heap', { burstAt: new Date(p.since).toISOString(), burstRssMb: p.rssMb, readingMb: rssMb, waitedMs: now - p.since, heap });
 }
 
 /** Health-tick hook (every 30 s): log what was in flight when the footprint jumped. */
@@ -408,6 +408,9 @@ async function checkMemoryBurst(now: number, rssMb: number): Promise<boolean> {
     pendingHeapWalk = null;
     heap = walkHeap(j, now, rssMb);
   }
+  // The one warn line of a burst. Its profile, heap walk and footprint are details of the same
+  // event and log at info: the health monitor counts each kind of warn line on its own, so a
+  // detail at warn raises a second alarm and a second fix task for one burst (2026-12-24).
   log.obs.warn('memory burst', {
     // lowMb, riseMb and readingMb are the footprint where it can be read (memoryReadingMb).
     ...processMemoryMb(), readingMb: rssMb, lowMb: low, riseMb: rssMb - low, uptimeSec: Math.round(process.uptime()),
@@ -419,7 +422,7 @@ async function checkMemoryBurst(now: number, rssMb: number): Promise<boolean> {
   if (rssMb >= BURST_FOOTPRINT_MB && now - lastBurstFootprintAt >= BURST_FOOTPRINT_EVERY_MS && footprintRunner) {
     lastBurstFootprintAt = now;
     void footprintRunner(process.pid)
-      .then((text) => { log.obs.warn('memory burst footprint', { rssMb, categories: footprintCategories(text) }); })
+      .then((text) => { log.obs.info('memory burst footprint', { rssMb, categories: footprintCategories(text) }); })
       .catch((err) => { log.obs.warn('memory burst footprint unreadable', { error: err instanceof Error ? err.message : String(err) }); });
   }
   return true;

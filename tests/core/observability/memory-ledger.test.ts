@@ -368,6 +368,7 @@ describe('watchMemoryBurst', () => {
 
   it('a peak past BURST_FOOTPRINT_MB names the region kinds holding the memory, once an hour', async () => {
     const warn = vi.spyOn(log.obs, 'warn').mockImplementation(() => {});
+    const info = vi.spyOn(log.obs, 'info').mockImplementation(() => {});
     const pids: number[] = [];
     _setFootprintRunnerForTesting(async (pid) => { pids.push(pid); return [
       '  Dirty      Clean  Reclaimable    Regions    Category',
@@ -380,9 +381,9 @@ describe('watchMemoryBurst', () => {
       const t = 30_000_000;
       await watchMemoryBurst(t, 2000);
       expect(await watchMemoryBurst(t + 30_000, BURST_FOOTPRINT_MB)).toBe(true);
-      await vi.waitFor(() => expect(warn.mock.calls.some((c) => c[0] === 'memory burst footprint')).toBe(true));
+      await vi.waitFor(() => expect(info.mock.calls.some((c) => c[0] === 'memory burst footprint')).toBe(true));
       expect(pids).toEqual([process.pid]);
-      expect(warn.mock.calls.find((c) => c[0] === 'memory burst footprint')?.[1]).toEqual({
+      expect(info.mock.calls.find((c) => c[0] === 'memory burst footprint')?.[1]).toEqual({
         rssMb: BURST_FOOTPRINT_MB,
         categories: [['JS VM Gigacage', 2560, 0], ['app-specific tag 1', 1500, 591], ['page table', 1, 0]],
       });
@@ -392,7 +393,7 @@ describe('watchMemoryBurst', () => {
       await watchMemoryBurst(t + 60_000 + BURST_FOOTPRINT_EVERY_MS, 2000);
       expect(await watchMemoryBurst(t + 90_000 + BURST_FOOTPRINT_EVERY_MS, BURST_FOOTPRINT_MB)).toBe(true);
       expect(pids).toHaveLength(2);
-    } finally { _setFootprintRunnerForTesting(null); warn.mockRestore(); }
+    } finally { _setFootprintRunnerForTesting(null); warn.mockRestore(); info.mockRestore(); }
   });
 
   it('reads a footprint table, skipping its headers', () => {
@@ -447,7 +448,8 @@ describe('watchMemoryBurst', () => {
     const { __resetBackgroundTurnsForTest } = await import('../../../src/core/background-turns.js');
     const { PERSON_PRESENT_MS } = await import('../../../src/core/observability/gc-nudge-gate.js');
     const warn = vi.spyOn(log.obs, 'warn').mockImplementation(() => {});
-    const lines = (m: string) => warn.mock.calls.filter((c) => c[0] === m).map((c) => c[1] as Record<string, unknown>);
+    const info = vi.spyOn(log.obs, 'info').mockImplementation(() => {});
+    const lines = (m: string) => [...warn.mock.calls, ...info.mock.calls].filter((c) => c[0] === m).map((c) => c[1] as Record<string, unknown>);
     __resetBackgroundTurnsForTest();
     try {
       const t = Date.now();
@@ -460,7 +462,7 @@ describe('watchMemoryBurst', () => {
       expect(lines('memory burst heap')).toHaveLength(0);
       await watchMemoryBurst(t + PERSON_PRESENT_MS, BURST_HEAP_WALK_MB);
       expect(lines('memory burst heap')).toHaveLength(1);
-    } finally { warn.mockRestore(); resetUserActivityForTest(); }
+    } finally { warn.mockRestore(); info.mockRestore(); resetUserActivityForTest(); }
   });
 
   it.runIf(!!process.versions.bun)('a walk put off for the person is taken at a later check nobody waits on, and dropped after BURST_HEAP_WALK_MAX_DEFER_MS', async () => {
@@ -476,7 +478,8 @@ describe('watchMemoryBurst', () => {
     __resetSleepLedgerForTest({ now: () => wall, monoNow: () => mono });
     const pass = (ms: number) => { wall += ms; mono += ms; return wall; };
     const warn = vi.spyOn(log.obs, 'warn').mockImplementation(() => {});
-    const lines = (m: string) => warn.mock.calls.filter((c) => c[0] === m).map((c) => c[1] as Record<string, unknown>);
+    const info = vi.spyOn(log.obs, 'info').mockImplementation(() => {});
+    const lines = (m: string) => [...warn.mock.calls, ...info.mock.calls].filter((c) => c[0] === m).map((c) => c[1] as Record<string, unknown>);
     try {
       await watchMemoryBurst(pass(0), 2000);
       let end = noteAppRequest();
@@ -494,7 +497,7 @@ describe('watchMemoryBurst', () => {
       await watchMemoryBurst(pass(5_000), BURST_HEAP_WALK_MB);
       expect(lines('memory burst heap')).toHaveLength(1);
       // A person who never stops waiting: the put-off walk is dropped, never forced.
-      warn.mockClear();
+      warn.mockClear(); info.mockClear();
       await watchMemoryBurst(pass(2 * 60 * 60_000), 2000);
       end = noteAppRequest();
       expect(await watchMemoryBurst(pass(30_000), BURST_HEAP_WALK_MB * 2)).toBe(true);
@@ -504,7 +507,7 @@ describe('watchMemoryBurst', () => {
       await watchMemoryBurst(pass(5_000), BURST_HEAP_WALK_MB * 2);
       expect(lines('memory burst heap')).toHaveLength(0);
     } finally {
-      warn.mockRestore();
+      warn.mockRestore(); info.mockRestore();
       __resetSleepLedgerForTest(null);
       __resetBackgroundTurnsForTest();
     }
