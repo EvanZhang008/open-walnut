@@ -90,6 +90,25 @@ describe('the last save of a text is kept until the server has it', () => {
     ]);
   });
 
+  // The shared editor skips one change of its `content` after an edit of the person's (NotesEditor
+  // isSourceRef). Text from anywhere else that only went into the state was therefore taken as the base
+  // of the next save and never shown, and the next key saved the old text over it. It goes through the
+  // hook's one function that puts it in the live editor too.
+  it('text from outside the editor is shown in the live editor, not only in the state', () => {
+    for (const [f, show, own] of [
+      ['hooks/useNoteContent.ts', 'showBody', ['editorMd']], // what this editor's save just wrote
+      ['hooks/useGlobalNotes.ts', 'showBody', ['md', 'md', 'md', 'md']], // as above; held as typed; the closed editor's own text, twice
+      ['hooks/useFieldContent.ts', 'show', ['md']], // what this editor's save just wrote
+    ] as const) {
+      const src = files.find((x) => x.f === f)!.src;
+      const helper = new RegExp(`const ${show} = \\((?:body|text): [^)]*\\)(?:: void)? => \\{\\n(?:.*\\n)*?  \\};\\n`).exec(src)?.[0] ?? '';
+      expect(helper, `${f}: ${show}`).toMatch(/showInEditor\(\w+, \w+\);\n    setContent\(\w+\);/);
+      const rest = src.replace(helper, '').split('\n').filter((l) => !/^\s*(?:\/\/|\*)/.test(l)).join('\n');
+      const states = [...rest.matchAll(/\bsetContent\(([^;]*)\);/g)].map((m) => m[1]).filter((a) => a !== 'null').sort();
+      expect(states, `${f}: pass outside text to ${show}; list only the editor's own text here`).toEqual([...own]);
+    }
+  });
+
   it('a kept one swallows no failure of a save', () => {
     for (const [f, how] of Object.entries(KNOWN)) {
       if (how !== 'kept') continue;

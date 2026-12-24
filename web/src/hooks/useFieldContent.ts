@@ -87,6 +87,16 @@ export function useFieldContent(
   const DEBOUNCE_MS = 500;
 
   const showPending = (next: PendingExternalChange | null) => { pendingRef.current = next; setPendingExternal(next); };
+  /**
+   * Show text that did not come from the editor. In the editor at once: its own content sync skips one
+   * change after an edit of the person's, and the text it then kept was saved over this one. It is no
+   * edit: the editor reports none, and nothing is saved.
+   */
+  const show = (text: string | null) => {
+    const ed = editorRef.current;
+    if (text !== null && ed && !ed.isDestroyed) showInEditor(ed, text);
+    setContent(text);
+  };
   /** The editor's text now, or null when none can say. */
   const editorText = (): string | null => {
     const ed = editorRef.current;
@@ -100,9 +110,13 @@ export function useFieldContent(
     const base = savedRef.current;
     const hash = hashRef.current;
     const seq = ++sendSeqRef.current;
-    sentRef.current.add(md.trim());
+    const sent = sentRef.current;
+    sent.add(md.trim());
     keepSaving(saveKey(field)!, md, 'a text field', () => write(md, hash))
       .then((res) => {
+        // A text of this editor held meanwhile (an earlier visit's save gave up) is in the one that landed.
+        const held = heldDraft(saveKey(field)!);
+        if (held && sent.has(held.md.trim())) forgetHeld(saveKey(field)!);
         // The answer can come long after (a restart): the editor may show another field by then.
         if (keyRef.current !== field) return;
         const next = (res as { contentHash?: string } | undefined)?.contentHash;
@@ -155,7 +169,7 @@ export function useFieldContent(
     if (!merge.ok) {
       dirtyRef.current = false;
       setHeld(saveKey(field)!, { md: ours, base: savedRef.current, hash: hashRef.current ?? null, stillThere: true });
-      setContent(ours);
+      show(ours);
       setSaveStatus('idle');
       if (!pendingRef.current) showPending({ kind: 'conflict', path: field });
       return;
@@ -165,9 +179,7 @@ export function useFieldContent(
     savedRef.current = theirs;
     hashRef.current = hash;
     dirtyRef.current = merge.merged !== theirs;
-    const ed = editorRef.current;
-    if (ed && !ed.isDestroyed) showInEditor(ed, merge.merged);
-    setContent(merge.merged);
+    show(merge.merged);
     if (dirtyRef.current) { setSaveStatus('saving'); send(merge.merged, save); } else setSaveStatus('saved');
   }, []);
 
@@ -181,18 +193,18 @@ export function useFieldContent(
       if (news && ours != null) reconcile(ours);
       return;
     }
+    if (key !== keyRef.current) editorRef.current = null; // the other field's editor: nothing of this one goes into it
     keyRef.current = key;
     dirtyRef.current = false;
     if (pendingRef.current) showPending(null);
-    sentRef.current = new Set();
-    editorRef.current = null;
     const sending = unsavedText(saveKey(key));
+    sentRef.current = new Set(sending === undefined ? [] : [sending.trim()]); // shown, so what is typed contains it
     const held = key && sending === undefined ? heldDraft(saveKey(key)!) : undefined;
     savedRef.current = held?.base ?? initial;
     hashRef.current = held ? held.hash ?? undefined : now.hash;
     setSaveStatus('idle');
     if (held) { reconcile(held.md); return; }
-    setContent(key ? sending ?? initial : null);
+    show(key ? sending ?? initial : null);
   }, [key, initial, opts.contentHash]);
 
   const saveSoon = useLeanCallback(() => {
@@ -238,7 +250,7 @@ export function useFieldContent(
     dirtyRef.current = false;
     savedRef.current = latestRef.current.text;
     hashRef.current = latestRef.current.hash;
-    setContent(latestRef.current.text);
+    show(latestRef.current.text);
     setSaveStatus('idle');
   }, []);
 

@@ -356,4 +356,33 @@ test.describe('one memory document, two write paths', () => {
     await expect.poll(() => readMemory(TOPIC), { timeout: 15_000 }).toContain(typed)
     expect(await readMemory(TOPIC)).toContain(external)
   })
+
+  // The editor skips one change of its content after a key, so a key typed and undone hid the next
+  // outside write from it, and the key after that saved the old text over it.
+  test('an outside write after a key typed and undone is shown, and the next words keep it', async ({ page }) => {
+    await putMemory(TOPIC, original)
+    await page.setContent(`<a href="${API}/">Open Walnut</a>`)
+    await page.getByRole('link', { name: 'Open Walnut' }).click()
+    await page.waitForLoadState('load')
+    await page.getByTestId('sidebar-core-app-settings').click()
+    await page.locator('[data-testid="settings-nav-memory"]').click()
+    await page.locator('.memory-tree-panel .memory-tree-item', { hasText: 'search-architecture' }).click()
+    const editor = page.locator('.memory-detail-pane .notes-editor .tiptap')
+    await expect(editor).toContainText('BM25', { timeout: 15_000 })
+    await editor.locator('p').first().click()
+    await page.keyboard.press('End')
+    await page.keyboard.type('x')
+    await page.keyboard.press('Backspace')
+    await page.waitForTimeout(1_500) // past the autosave, which finds nothing to save
+    expect(await readMemory(TOPIC)).toBe(original)
+
+    const external = `AFTER_AN_UNDONE_KEY_${Date.now()}`
+    await putMemory(TOPIC, `${original.trimEnd()}\n\n${external}\n`)
+    await expect(editor).toContainText(external, { timeout: PROPAGATE_MS })
+    const typed = `TYPED_AFTER_${Date.now()}`
+    await editor.locator('p', { hasText: external }).first().click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(` ${typed}`)
+    await expect.poll(() => readMemory(TOPIC), { timeout: 15_000 }).toContain(`${external} ${typed}`)
+  })
 })

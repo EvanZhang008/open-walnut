@@ -111,6 +111,15 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
   const showPending = useLeanCallback((next: PendingExternalChange | null) => { pendingRef.current = next; setPendingExternal(next); }, []);
   /** The held text is what this editor shows. */
   const holding = () => pendingRef.current?.kind === 'deleted' && heldDraft(NOTE_PATH) !== undefined;
+  /**
+   * Show a body that did not come from the editor. In the editor at once: its own content sync skips
+   * one change after an edit of the person's, and the text it then kept was saved over this version.
+   */
+  const showBody = (body: string) => {
+    const ed = editorRef.current;
+    if (ed && !ed.isDestroyed) showInEditor(ed, body);
+    setContent(body);
+  };
   /** Show `text`, unsaved elsewhere than in this editor, with the version it was typed on. */
   const showWithBase = (t: { text: string; base: string | null; hash: string | null }) => {
     const { frontmatter, body } = splitFrontmatter(t.text);
@@ -118,7 +127,7 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
     landedBodyRef.current = t.base == null ? null : splitFrontmatter(t.base).body;
     contentHashRef.current = t.hash;
     dirty.current = false;
-    setContent(body);
+    showBody(body);
   };
   const showHeld = useLeanCallback(() => {
     const held = heldDraft(NOTE_PATH);
@@ -192,10 +201,7 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
     leftRef.current = null;
     deferredWsHashRef.current = null; // we now hold the latest: nothing deferred
     dirty.current = text !== theirs.content;
-    // In the editor at once: its own content sync skips one change after an edit of the person's, and
-    // the text it then kept was saved over this version.
-    if (ed) showInEditor(ed, shown.body);
-    setContent(shown.body);
+    showBody(shown.body);
     if (held) dropHeld(NOTE_PATH);
     if (pendingRef.current?.kind === 'deleted') showPending(null); // merged, or saved or let go on the Notes page
     setLoadError(null);

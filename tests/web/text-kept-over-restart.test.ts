@@ -160,7 +160,7 @@ const { useChat } = await import('../../web/src/hooks/useChat');
 const { moveUnsavedText, saveDepartedNote } = await import('../../web/src/components/notes/departed-note-save');
 const { MarkdownEditorPanel } = await import('../../web/src/components/notes/MarkdownEditorPanel');
 const { flushRawNote } = await import('../../web/src/components/notes/raw-note-flush');
-const { heldDraft, holdDepartedText } = await import('../../web/src/hooks/useNoteGone');
+const { forgetHeld, heldDraft, holdDepartedText, setHeld } = await import('../../web/src/hooks/useNoteGone');
 const { KEEP_SAVING_LIMIT_MS, keepSaving } = await import('../../web/src/api/keep-saving');
 const { WriteSuperseded } = await import('../../web/src/api/write-retry');
 const { listUnsavedWork } = await import('../../web/src/utils/unsaved-work');
@@ -1029,6 +1029,162 @@ describe('the scratchpad, a field and a session note changed elsewhere while tex
     await wait(5_000);
     expect(server.sessionNotes.get('sy')).toBe('typed');
     await again.close();
+  });
+});
+
+describe('text from elsewhere reaches the open field\'s editor', () => {
+  /** Fields in the real panel; `at` is the one shown. */
+  const fieldPage = async (key: string, disks: Record<string, string>) => {
+    const box = doc().createElement('div');
+    doc().body.appendChild(box);
+    const root = createRoot(box);
+    let field!: ReturnType<typeof useFieldContent>;
+    const saves: string[] = [];
+    const saveOf = Object.fromEntries(Object.keys(disks).map((k) => [k, async (body: string) => { answer(); saves.push(body); disks[k] = body; return {}; }]));
+    const Page = ({ k, text }: { k: string; text: string }) => {
+      field = useFieldContent(k, text, saveOf[k]!);
+      return createElement(MarkdownEditorPanel as never, { content: field.content, onEditorUpdate: field.onEditorUpdate, saveStatus: field.saveStatus, docId: k, pendingExternal: field.pendingExternal } as never);
+    };
+    const show = async (k: string) => { await act(async () => { root.render(createElement(Page as never, { k, text: disks[k] } as never)); }); await wait(0); };
+    await show(key);
+    return {
+      show, saves,
+      field: () => field,
+      text: () => server.editors.at(-1)!.md,
+      type: (t: string) => act(async () => { server.editors.at(-1)!.type(t); }),
+      close: () => act(async () => { root.unmount(); }),
+    };
+  };
+
+  it('a key typed and undone, then the field changed elsewhere: shown, not saved by that, and the next key keeps both', async () => {
+    const disks = { undone: 'one\n\ntwo\n\nthree\n' };
+    const page = await fieldPage('undone', disks);
+    await page.type('one\n\ntwo\n\nthreex\n');
+    await wait(100);
+    await page.type('one\n\ntwo\n\nthree\n');
+    await wait(2_000);
+    disks.undone = 'one, agent\n\ntwo\n\nthree\n';
+    await page.show('undone');
+    expect(page.text()).toBe('one, agent\n\ntwo\n\nthree\n');
+    await wait(2_000);
+    expect(page.saves, 'showing it is not typing').toEqual([]);
+    // The same text comes round twice, and the state has it already the second time.
+    await page.type('one, agent\n\ntwo\n\nthreex\n');
+    await page.type('one, agent\n\ntwo\n\nthree\n');
+    await wait(2_000);
+    disks.undone = 'one, agent again\n\ntwo\n\nthree\n';
+    await page.show('undone');
+    await page.type(page.text().replace('three', 'three mine'));
+    await wait(2_000);
+    expect(disks.undone).toBe('one, agent again\n\ntwo\n\nthree mine\n');
+    await page.close();
+  });
+
+  it('"Load latest" within half a second of a key shows the latest, and the next key keeps it', async () => {
+    const disks = { latest: 'old\n' };
+    const page = await fieldPage('latest', disks);
+    await page.type('mine\n');
+    disks.latest = 'theirs\n';
+    await page.show('latest');
+    await wait(2_000);
+    expect(page.field().pendingExternal).toMatchObject({ kind: 'conflict' });
+    await page.type('mine!\n');
+    await wait(100);
+    await act(async () => { page.field().applyExternalChange(); });
+    expect(page.text()).toBe('theirs\n');
+    await wait(2_000);
+    expect(page.saves).toEqual([]);
+    await page.type('theirs+\n');
+    await wait(2_000);
+    expect(disks.latest).toBe('theirs+\n');
+    await page.close();
+  });
+
+  it('another field opened: its text never goes into the editor of the one before', async () => {
+    const disks = { left: 'left text\n', next: 'next text\n' };
+    const page = await fieldPage('left', disks);
+    await page.type('left typed\n');
+    const before = server.editors.at(-1)!;
+    await page.show('next');
+    expect(before.md).toBe('left typed\n');
+    expect(page.text()).toBe('next text\n');
+    await wait(2_000);
+    expect(disks).toEqual({ left: 'left typed\n', next: 'next text\n' });
+    await page.close();
+  });
+
+  it('a field closed in an outage, opened again and typed in: the text held when the first save gave up is let go once the newer one lands', async () => {
+    const disks = { gaveup: 'old\n' };
+    const page = await fieldPage('gaveup', disks);
+    await page.type('first\n');
+    server.up = false;
+    await page.close();
+    await wait(1_000);
+    const again = await fieldPage('gaveup', disks);
+    expect(again.text()).toBe('first\n');
+    await wait(KEEP_SAVING_LIMIT_MS + 1_000);
+    expect(heldDraft('field:gaveup')).toMatchObject({ md: 'first\n' });
+    server.up = true;
+    await again.type('first and more\n');
+    await wait(2_000);
+    expect(disks.gaveup).toBe('first and more\n');
+    expect(heldDraft('field:gaveup')).toBeUndefined();
+    await again.close();
+  });
+
+  it('a save lets go of its own field\'s earlier text only: words held from another view stay', async () => {
+    const disks = { other: 'old\n' };
+    const page = await fieldPage('other', disks);
+    await page.type('mine\n');
+    setHeld('field:other', { md: 'words of another view\n', base: 'old\n', hash: null, stillThere: true });
+    await wait(2_000);
+    expect(disks.other).toBe('mine\n');
+    expect(heldDraft('field:other')).toMatchObject({ md: 'words of another view\n' });
+    forgetHeld('field:other');
+    await page.close();
+  });
+
+  it('a session note closed in an outage, opened again and typed in: the older held text is let go too', async () => {
+    const first = mount(useSessionNote);
+    await first.show('sz', 'old');
+    await act(async () => { first.out.current.handleChange('first'); });
+    server.up = false;
+    await first.close();
+    await wait(1_000);
+    const again = mount(useSessionNote);
+    await again.show('sz', 'old');
+    expect(again.out.current.note).toBe('first');
+    await wait(KEEP_SAVING_LIMIT_MS + 1_000);
+    expect(heldDraft('session-note:sz')).toMatchObject({ md: 'first' });
+    server.up = true;
+    await act(async () => { again.out.current.handleChange('first and more'); });
+    await wait(3_000);
+    expect(server.sessionNotes.get('sz')).toBe('first and more');
+    expect(heldDraft('session-note:sz')).toBeUndefined();
+    await again.close();
+  });
+
+  it('scratchpad: a text another view could not save is shown in an editor typed in before', async () => {
+    const G = 'global-notes.md';
+    server.notes.set(G, 'old\n');
+    const pad = mount(useGlobalNotes);
+    await pad.show();
+    const ed = {
+      md: 'old\n', isDestroyed: false, on: () => {}, storage: { markdown: { getMarkdown: () => ed.md } },
+      state: { selection: { from: 0, to: 0 }, doc: { content: { size: 0 } } },
+      commands: { setContent: (text: string) => { ed.md = text; }, setTextSelection: () => {} },
+    };
+    await act(async () => { pad.out.current.onEditorUpdate(ed as never); }); // a key typed and undone
+    await wait(2_000);
+    holdDepartedText(G, { md: 'held\n', base: 'old\n', hash: hashOf('old\n'), stillThere: true });
+    server.notes.set(G, 'theirs\n');
+    await act(async () => { server.events.get('notes:updated')!({ source: 'notes/global-notes', contentHash: hashOf('theirs\n') }); });
+    await wait(2_000);
+    expect(pad.out.current.pendingExternal).toMatchObject({ kind: 'deleted' });
+    expect(ed.md).toBe('held\n');
+    expect(server.notes.get(G)).toBe('theirs\n');
+    forgetHeld(G);
+    await pad.close();
   });
 });
 

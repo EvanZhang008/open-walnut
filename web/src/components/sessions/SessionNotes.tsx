@@ -26,6 +26,8 @@ export function tidyNote(value: string): string {
 }
 
 const saveKey = (sessionId: string) => `session-note:${sessionId}`;
+/** The text of an earlier visit still on its way: shown, so what is typed next contains it. */
+const onItsWay = (sessionId: string) => { const t = unsavedText(saveKey(sessionId)); return new Set(t === undefined ? [] : [t]); };
 
 export interface SessionNoteState {
   note: string;
@@ -49,7 +51,8 @@ export function useSessionNote(sessionId: string, initialNote?: string, onNoteCh
   const sendingRef = useRef<string | null>(null);
   /** Every value this hook sent for this session: the server's echo of one of them
    *  is not news, and must not replace what the user typed since. */
-  const sentRef = useRef(new Set<string>());
+  const sentRef = useRef<Set<string>>(null as never);
+  sentRef.current ??= onItsWay(sessionId);
   const sessionRef = useRef(sessionId);
   const goneRef = useRef(false);
 
@@ -72,7 +75,7 @@ export function useSessionNote(sessionId: string, initialNote?: string, onNoteCh
       return;
     }
     sessionRef.current = sessionId;
-    sentRef.current = new Set();
+    sentRef.current = onItsWay(sessionId);
     setNote(unsavedText(saveKey(sessionId)) ?? next);
     lastSavedRef.current = next;
     setSaveStatus('idle');
@@ -85,11 +88,15 @@ export function useSessionNote(sessionId: string, initialNote?: string, onNoteCh
   const saveNote = useCallback(async (value: string) => {
     if (value === lastSavedRef.current || value === sendingRef.current) return;
     sendingRef.current = value;
-    sentRef.current.add(value);
+    const sent = sentRef.current;
+    sent.add(value);
     setSaveStatus('saving');
     const base = lastSavedRef.current;
     try {
       await keepSaving(saveKey(sessionId), value, 'a session note', () => updateSession(sessionId, { human_note: value }));
+      // A text of this note held meanwhile (an earlier visit's save gave up) is in the one that landed.
+      const held = heldDraft(saveKey(sessionId));
+      if (held && sent.has(held.md)) forgetHeld(saveKey(sessionId));
       // The answer can come long after (a restart): the panel may show another session by then.
       if (sessionRef.current !== sessionId) return;
       lastSavedRef.current = value;

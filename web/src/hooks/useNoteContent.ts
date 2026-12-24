@@ -134,6 +134,15 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     setDoc({ path: currentPathRef.current, body, protection: noteProtectionOf(frontmatterRef.current, body) ?? undefined });
   }, []);
   const editorRef = useRef<Editor | null>(null);
+  /**
+   * Show a body that did not come from the editor. In the editor at once: its own content sync skips
+   * one change after an edit of the person's, and the text it then kept was saved over this version.
+   */
+  const showBody = (body: string): void => {
+    const editor = editorRef.current;
+    if (editor && !editor.isDestroyed) showInEditor(editor, body);
+    setContent(body);
+  };
   const contentHashRef = useRef<string | null>(null);
   /**
    * The current note's verbatim YAML frontmatter block (`---\n…\n---\n`), kept
@@ -183,7 +192,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       // The read's own hash, so a save once the hold ends never writes over a note made meanwhile.
       contentHashRef.current = draft.hash ?? UNREAD_HASH;
       dirtyRef.current = true;
-      setContent(body);
+      showBody(body);
       setUpdatedAt(null);
     },
   });
@@ -374,12 +383,8 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     frontmatterRef.current = shown.frontmatter;
     if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
     dirtyRef.current = text !== theirs.content;
-    // In the editor at once: its own content sync skips one change after an edit of the person's, and
-    // the text it then kept was saved over this version.
-    const editor = editorRef.current;
-    const live = !!editor && !editor.isDestroyed;
-    if (live) showInEditor(editor, shown.body);
-    setContent(shown.body);
+    const live = !!editorRef.current && !editorRef.current.isDestroyed;
+    showBody(shown.body);
     setUpdatedAt(theirs.updatedAt ?? null);
     setSaveStatus('idle');
     if (pendingExternalRef.current?.kind !== 'kept') showPending(null);
@@ -630,6 +635,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     if (!wasDeleted && !heldPrev && dirtyRef.current && prevPath) saveUnsavedWords(prevPath);
 
     visitRef.current++;
+    editorRef.current = null; // the other note's editor: nothing of this one goes into it
     sentRef.current = [];
     leftRef.current = null;
     mergeTriesRef.current = 0;
@@ -654,7 +660,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       frontmatterRef.current = frontmatter;
       lastWrittenRef.current = c;
       contentHashRef.current = contentHash;
-      setContent(body);
+      showBody(body);
       setUpdatedAt(u);
     };
 
@@ -667,7 +673,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       if (mayCreateRef.current?.(notePath)) {
         frontmatterRef.current = '';
         lastWrittenRef.current = '';
-        setContent('');
+        showBody('');
         return;
       }
       setContent(null);
@@ -684,7 +690,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       frontmatterRef.current = frontmatter;
       lastWrittenRef.current = left.base;
       contentHashRef.current = left.hash;
-      setContent(body);
+      showBody(body);
       setUpdatedAt(null);
       showLeft(left);
       return;
