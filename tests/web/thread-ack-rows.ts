@@ -219,5 +219,6 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
   },
   'web/src/components/org/ThreadGroupHead.tsx': {
     'org-thread-group-unread': row('a folded head\'s unread dot: inside the head\'s own line, it changes no height'),
+    'org-thread-group-related': row('the Tree head\'s "+ N related" beside its count: inside the head\'s own line, it changes no height; an acknowledge that takes the last relative out of a group drops the words, never a line'),
   },
 }
