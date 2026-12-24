@@ -311,9 +311,10 @@ describe.each(SWITCHES)('the sweep, the card and the server read one rule (gener
 
   it('an update that repeats the decision is the decision\'s own when a newer answer carries it too (an entry\'s `previous`)', () => {
     const at = '2026-12-09T10:00:00.000Z'
-    const under = (text: string) => ({ entries: [{ key: 'tm-q9', kind: 'exchange', text: 'Prune it in March.', at: '2026-12-09T11:00:00.000Z', previous: { text, at } }] }) as unknown as Parameters<typeof decisionRepeats>[1]
-    expect(decisionRepeats({ title: 'The north bed' }, under('The north bed.'))).toEqual([{ id: 'description', at }])
-    expect(decisionRepeats({ title: 'The north bed' }, under('The north bed is dug.'))).toEqual([])
+    const bed = { title: 'The north bed', messages: [] } as unknown as Parameters<typeof decisionRepeats>[0]
+    const under = (text: string) => ({ summary: { text: 'Prune it in March.', whole: false }, entries: [{ key: 'tm-q9', kind: 'exchange', text: 'Prune it in March.', at: '2026-12-09T11:00:00.000Z', previous: { text, at } }] }) as unknown as Parameters<typeof decisionRepeats>[1]
+    expect(decisionRepeats(bed, under('The north bed.'))).toEqual([{ id: 'description', at }])
+    expect(decisionRepeats(bed, under('The north bed is dug.'))).toEqual([])
   })
 
   it('a card he followed up on, drawn where he pressed in the results group with nothing unseen, is not counted: its own Acknowledge sends nothing while it owes him an answer', () => {

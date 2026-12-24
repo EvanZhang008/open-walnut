@@ -30,6 +30,11 @@ import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { forgetChoiceReads, setChoiceReads } from '../../../src/core/org/choice-reads-switch.js'
 import { setHoldingAck } from '../../../src/core/org/holding-ack-switch.js'
+import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
+import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
+import { status5Of } from '../../../src/core/org/thread-status5.js'
+import type { ThreadReply } from '../../../src/core/org/thread-requests.js'
+import { boxesOfCard } from '../../../src/core/org/thread-card-boxes.js'
 
 const NODE = 'node-choice-reads'
 const T0 = Date.now() - 60 * 60_000
@@ -247,5 +252,96 @@ describe('where the card is listed after his choice, with a box it left unread',
     setChoiceReads(false)
     expect(boxes(await read())).toEqual(['opener'])
     expect(await placed()).toMatchObject({ listed: false, group: 'working', counted: 0 })
+  })
+})
+
+describe.each([['any reply of his ends a decision', true], ['only a choice, clicked or in words, ends it', false]] as const)('his answer reads the decision itself on a numbered thread, and nothing beside it (%s)', (_how, endsAny) => {
+  const Q = 'One big pot or three small ones for the basil?'
+  const WHY = 'The big one holds nine litres and costs forty. I recommend the big pot.'
+  const NEWS = 'The basil seeds came in on Tuesday, two bags of the large leaf kind.'
+  /** A decision of the node's with `post` as its first post and `drawn` as the words its box draws. */
+  const pots = (post: string, drawn?: string, extra: object = {}) => ({
+    id: ID, title: 'Basil pots', titled: true, state: 'needs', createdAt: at(0), updatedAt: at(6), needsAt: at(6), by: NODE_BY, messages: [],
+    opener: { text: post, at: at(0), from: 'node', by: NODE_BY }, ...(drawn ? { reply: drawn, replyAt: at(6), reply_by: NODE_BY } : {}),
+    ask: Q, options: [{ id: 'o-a', label: 'One big pot' }, { id: 'o-b', label: 'Three small pots' }], ...extra,
+  })
+  const asked = (text: string, minute: number) => ({ messages: [{ id: M1, at: at(1), text: 'Which pot?', via: 'chat', readsNothing: true, answer: { text, at: at(minute) } }] })
+  const statusOf = (t: OrgThread) => status5Of(t as never, Date.parse(at(60)))
+  /** The node's words on `t` that still say "Need you to read". */
+  const unread = (t: OrgThread) => {
+    const s = statusOf(t).messages
+    const heads = [t.opener, ...t.messages] as Array<{ id?: string; replies?: ThreadReply[] } | undefined>
+    return heads.flatMap((m) => (m?.replies ?? []).filter((r) => s[(r.id ?? m?.id)!] === 'read').map((r) => r.text))
+  }
+  /** `card` as his thread stands on the node: numbered by a write before he answers. */
+  const numbered = async (card: object) => {
+    await seed([card])
+    await store.patchThread(NODE, ID, { title: 'Basil pots on the sill' }, 'human')
+    return read()
+  }
+
+  beforeEach(async () => { await updateConfig({ experimental: { threads_requests: true, threads_answer_before_ask: endsAny } } as never); setThreadsRequests(true); setAnswerBeforeAsk(endsAny) })
+  afterEach(() => { setThreadsRequests(false); setAnswerBeforeAsk(false) })
+
+  const WORDS = [['an option', 'One big pot'], ['his own words that decide it', 'Go with the big pot, it dries slowly']] as const
+  const SAYS_IT: Array<[string, object]> = [
+    ['the question', pots(Q, Q)],
+    ['the question, with no other words', pots(Q)],
+    ['the question, over its background', pots(Q, WHY)],
+    ['the question and the background, as the box does', pots(`${Q}\n\n${WHY}`, `${Q}\n\n${WHY}`)],
+    ['the question and the background the box draws', pots(`${Q}\n\n${WHY}`, WHY)],
+    ['both on one line', pots(`${Q} ${WHY}`, WHY)],
+    ['the background, then the question', pots(`${WHY}\n\n${Q}`, WHY)],
+    ['the background the box draws', pots(WHY, WHY)],
+  ]
+  for (const [how, words] of WORDS) {
+    it.each(SAYS_IT)(`${how}: a first post that says %s is read, and the thread is the node's turn`, async (_says, card) => {
+      const before = await numbered(card)
+      expect(statusOf(before).thread).toBe('decide')
+      // No box beside the decision draws it.
+      expect(boxesOfCard(before as never, cardView(before, new Set(), { reply: true }) as never, new Set(), true).open).toEqual([])
+      const { thread } = await choose(words)
+      expect(unread(thread)).toEqual([])
+      expect(statusOf(thread).thread).toBe('wip')
+      expect(boxes(thread)).toEqual([])
+      closeThreadsDb()
+      expect(statusOf(await read()).thread).toBe('wip')
+    })
+
+    it.each<[string, string, object]>([
+      ['the question and other news', `${Q}\n\n${NEWS}`, pots(`${Q}\n\n${NEWS}`, WHY)],
+      ['the question, the background and other news', `${Q}\n\n${WHY}\n\n${NEWS}`, pots(`${Q}\n\n${WHY}\n\n${NEWS}`, WHY)],
+      ['other news', NEWS, pots(NEWS, Q)],
+      ['a background no part of the decision draws', `${Q}\n\n${WHY}`, pots(`${Q}\n\n${WHY}`)],
+    ])(`${how}: a first post that says %s stays his to read`, async (_says, post, card) => {
+      await numbered(card)
+      const { thread } = await choose(words)
+      expect(unread(thread)).toEqual([post])
+      expect(statusOf(thread).thread).toBe('read')
+      expect(boxes(thread)).toEqual(['opener'])
+    })
+
+    it(`${how}: an answer beside the decision stays unread; the one the decision is drawn from is read`, async () => {
+      await numbered(pots(Q, Q, asked(NEWS, 3)))
+      const beside = (await choose(words)).thread
+      expect(unread(beside)).toEqual([NEWS])
+      expect(boxes(beside)).toEqual([M1])
+      closeThreadsDb()
+      await numbered(pots(Q, WHY, asked(WHY, 6)))
+      const own = (await choose(words)).thread
+      expect(unread(own)).toEqual([])
+      expect(boxes(own)).toEqual([])
+    })
+  }
+
+  it('words that do not choose: read with the decision when they end it, else both stay as they were until he answers', async () => {
+    await numbered(pots(Q, WHY, asked(NEWS, 3)))
+    const { thread } = await choose('Which one dries out first in July?')
+    expect(statusOf(thread).thread).toBe(endsAny ? 'read' : 'decide')
+    expect(unread(thread)).toEqual(endsAny ? [NEWS] : [Q, NEWS])
+    if (endsAny) return
+    const after = (await choose('One big pot', 30)).thread
+    expect(unread(after)).toEqual([NEWS])
+    expect(statusOf(after).thread).toBe('read')
   })
 })

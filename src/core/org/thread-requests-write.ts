@@ -25,9 +25,12 @@
  */
 import { askInWords } from './thread-status5.js';
 import { actMarked, movedAway, type OrgThread, type ThreadsFile } from './threads-model.js';
-import { exchangesOf, heldForHisAct, sharedAnswers, summaryUnread } from './thread-view.js';
+import { cardView, exchangesOf, heldForHisAct, sharedAnswers, summaryUnread } from './thread-view.js';
 import { says, standsIn } from './thread-text-stands.js';
-import { descriptionOf, splitEarlier } from './thread-reply-view.js';
+import { descriptionOf, flat, splitEarlier } from './thread-reply-view.js';
+import { decisionPick } from './choice-reads.js';
+import { repeatsDecision } from './thread-card-boxes.js';
+import { isOpenerCopy, type ItemStamps } from './thread-message-fields.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
 import { decidesInWords } from './thread-decision-words.js';
 import { optionNamedBy } from '../ask-options.js';
@@ -39,7 +42,6 @@ import type { TurnWrite } from './turn-write-mark.js';
 import { saidFor, type SaidLine } from './reply-said.js';
 import { newestOfChain, requestHomes, validateSaid, type RequestHomes, type SaidRefusal } from './thread-requests-said.js';
 import { numberItems } from './thread-message-numbers.js';
-import type { ItemStamps } from './thread-message-fields.js';
 
 /** The next numbers a node gives: a request's and a thread's. */
 export interface NumberMarks { req: number; thread: number }
@@ -185,6 +187,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
       if (e && acting(e) && before) actOnPress(e, before, o.acts.seen, o.at, !!o.acts.agent, shared);
     }
     for (const e of live) if (acting(e)) keepDecisions(e, curThreads.get(e.t.id), o.at);
+    for (const e of live) if (acting(e)) readWithDecision(e, curThreads.get(e.t.id), cur);
   }
   // Each message's number in its thread and each reply's id, on everything the write left (a move too; a merge's closed record says where its first post went).
   numberItems(edits, cur, { node: o.node, at: o.at, acting, live: liveRecord, curThreadOf, curMsgs, stamps: o.items ?? null });
@@ -254,6 +257,47 @@ function decideInWords(e: Edit, before: OrgThread): void {
   const { key, r } = open[0]!;
   const m = said.find((x) => x.at >= r.at && decidesInWords(x.text, (r.options ?? []).map((label) => ({ label }))));
   if (m) actOnAskReply(e, key, r.name, m.at);
+}
+
+/**
+ * His reply or choice that ended the decision `before` waited on reads the decision's own words wherever
+ * the thread holds them: the first post, and a summary, that only say it again (repeatsDecision, the rule
+ * his answer reads the card's entries by), and the answer its box is drawn from (decisionPick). Left
+ * unread, the first post of a decision asked in the same words said "Need you to read" once he had chosen.
+ * Any other reply beside it stays his to read, and so does everything while the decision still stands.
+ */
+function readWithDecision(e: Edit, before: OrgThread | undefined, cur: ThreadsFile): void {
+  if (!e.changed || !before || isPointerThread(before) || before.closed) return;
+  const acted = decisionEnded(e, before);
+  if (!acted) return;
+  const card = cardView(before, sharedAnswers(cur.threads), { reply: true });
+  const repeats = repeatsDecision(before, card);
+  // The answer under his message that the decision's box is drawn from.
+  const own = decisionPick(before, card)?.entry;
+  const ownKeys = own?.kind === 'exchange' && own.ackId ? exchangeKeys(e, own.ackId) : [];
+  for (const key of e.keys()) {
+    const head = e.head(key);
+    const replies = head?.replies();
+    if (!head || !replies?.length) continue;
+    const mine = (r: ThreadReply) => !r.acted && r.kind !== 'ask' && r.at <= acted.at &&
+      (isOpenerCopy(r) ? repeats('opener', r.text) : r.from === 'summary' ? repeats('description', r.text) : ownKeys.includes(key) && flat(r.text) === flat(own!.text));
+    if (replies.some(mine)) head.set({ replies: replies.map((r) => (mine(r) ? { ...r, acted } : r)) });
+  }
+}
+
+/** How this write of his ended the decision `before` waited on: his choice on it or, with threads_answer_before_ask on, any reply that took the thread out of needs (thread-return.ts); null while it stands. */
+function decisionEnded(e: Edit, before: OrgThread): ThreadReply['acted'] | null {
+  const was = new Edit(before);
+  const chose = (r: ThreadReply) => r.kind === 'ask' && r.acted?.how === 'choice';
+  for (const key of e.keys()) {
+    const had = was.head(key)?.replies() ?? [];
+    const now = e.head(key)?.replies().find((r) => chose(r) && !had.some((x) => x.name === r.name && chose(x)) && (!r.askId || !before.askId || r.askId === before.askId));
+    if (now) return now.acted;
+  }
+  if (!answerBeforeAskNow() || e.t.by !== 'human' || before.state !== 'needs' || e.t.state === 'needs') return null;
+  const known = new Set(before.messages.map((m) => m.id));
+  const m = e.msgs.find((x) => !known.has(x.id) && !x.inBox && !x.re && !(before.needsAt && before.needsAt > x.at));
+  return m ? { at: m.at, how: 'reply' } : null;
 }
 
 /** Whether this write put an answer on a message of the thread that `before` did not hold. Pure. */

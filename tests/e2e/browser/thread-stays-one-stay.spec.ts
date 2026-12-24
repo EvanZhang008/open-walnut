@@ -282,6 +282,8 @@ for (const WIDTH of WIDTHS) if (WALKS.includes('clear')) test(`clear at ${WIDTH}
     const g = document.querySelector('[data-testid="org-rail"] [data-testid="org-thread-groups"]')!.getBoundingClientRect().top
     return c ? { count: c.closest('[data-testid="org-thread-group"]')?.querySelector('[data-testid="org-thread-group-count"]')?.textContent?.trim() ?? null, top: Math.round(c.getBoundingClientRect().top - g), height: Math.round(c.getBoundingClientRect().height), greyed: c.hasAttribute('data-ack-stay'), group: c.closest<HTMLElement>('[data-testid="org-thread-group"]')?.dataset.group ?? null, label: (c.querySelector<HTMLElement>('[data-testid="thread-ack-stay-label"]')?.innerText ?? '').trim() } : null
   }), [w.pot, w.hose, trays])
+  // Numbered by a write before he chooses, as the threads of a node that is at work are.
+  await send(page.request, 'patch', `/api/v1/tasks/${w.lead}/threads/${trays}`, { title: `Seed trays for the sill ${STAMP}` })
   await openCard(page, w.hose)
   const start = await tops()
   await page.locator(cardSel(w.pot)).getByTestId('org-answer-option').first().click()
@@ -319,8 +321,13 @@ for (const WIDTH of WIDTHS) if (WALKS.includes('clear')) test(`clear at ${WIDTH}
   const cleared = await tops()
   console.log(`[clear] after Clear all ${JSON.stringify(cleared)}`)
   await shot(page, `clear-${WIDTH}-3-cleared`)
-  // Let go: no longer greyed. Where it goes is the server's word: gone from the heading, or still under it while
-  // the thread's own question stands unread on it ("Need you to read"), then counted again.
+  // His choice read the decision wherever the thread holds it: its first post, in the same words, asks nothing more.
+  for (const id of [w.pot, w.hose]) {
+    const t = await threadOf(page.request, w.lead, id) as { opener: { id: string }; status5: { thread: string; messages: Record<string, string> } }
+    expect.soft(t.status5.messages[t.opener.id], `the first post of ${id} after his choice`).toBe('acknowledged')
+    expect.soft(t.status5.thread, `${id} after his choice`).not.toMatch(/decide|read/)
+  }
+  // Let go: no longer greyed.
   for (const i of [0, 1]) expect.soft(!cleared[i] || !cleared[i]!.greyed, `card ${i} let go at his Clear all`).toBe(true)
   await expect(rail.getByTestId('thread-ack-stay-clear'), 'nothing greyed is left to clear').toHaveCount(0)
 })
