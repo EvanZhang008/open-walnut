@@ -50,6 +50,9 @@ export interface DaemonChangesDeps {
   /** The runtime's sessions, read only: a running or just-ended session keeps its parse state. */
   sessions: { get(sid: string): { state: string; exitedAt: number | null } | undefined }
   logMsg: DaemonLog
+  /** The disk-write ledger of the server's process this runs in (daemon-runtime-types.ts). */
+  noteDiskWrite?: (file: string, bytes: number) => void
+  noteDiskAppend?: (file: string, bytes: number) => void
 }
 
 /** One session's full changes output, keyed on its transcript's stat. */
@@ -233,7 +236,7 @@ export function createDaemonChanges<W>(deps: DaemonChangesDeps) {
       indexDir: path.join(DAEMON_DIR, 'usage-scan-index'),
     }
     const run = () => {
-      const work = usageScanInflight.catch(() => {}).then(() => scanHostUsage(request))
+      const work = usageScanInflight.catch(() => {}).then(() => scanHostUsage(request, { noteWrite: deps.noteDiskWrite, noteAppend: deps.noteDiskAppend }))
       usageScanInflight = work.then(() => {}, () => {})
       return work
     }

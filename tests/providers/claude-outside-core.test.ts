@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { claudeSessionMetas, outsideSessionIds } from '../../src/providers/claude-outside-core.js';
@@ -43,7 +43,7 @@ describe('claudeSessionMetas', () => {
     expect(outsideSessionIds(again).sort()).toEqual(['terminal', 'walnut-run']);
   });
 
-  it('reads a transcript once: the answer is kept in the index folder, and a vanished file leaves it', async () => {
+  it('reads a transcript once: the answer is kept in the index folder, and a vanished file is no longer listed', async () => {
     await transcript('p1/one.jsonl', 'cli', ['a']);
     await claudeSessionMetas(root, index);
     const cache = path.join(index, 'claude-session-meta.json');
@@ -52,8 +52,36 @@ describe('claudeSessionMetas', () => {
     await transcript('p1/one.jsonl', 'sdk-cli', ['a']);
     expect((await claudeSessionMetas(root, index)).get('one')!.entrypoint).toBe('cli');
     await rm(path.join(root, 'p1/one.jsonl'));
+    expect((await claudeSessionMetas(root, index)).size).toBe(0);
+    // Another transcript in its place later is read, not answered from what the gone one said.
+    await transcript('p1/one.jsonl', 'sdk-cli', ['a']);
+    for (let i = 0; i < 2; i++) expect((await claudeSessionMetas(root, index)).get('one')!.entrypoint).toBe('sdk-cli');
+  });
+
+  // 2026-12-24: 4.8 MB for 31,700 transcripts was written whole each time one session had started.
+  it('adds the sessions it has just met to the kept answers, folds them now and then, and passes over a torn line', async () => {
+    const cache = path.join(index, 'claude-session-meta.json');
+    for (let i = 0; i < 300; i++) await transcript(`p0/kept-${i}.jsonl`, 'sdk-cli', ['a']);
     await claudeSessionMetas(root, index);
-    expect(JSON.parse(await readFile(cache, 'utf8'))).toEqual({});
+    const whole = (await readFile(cache)).length;
+    const noted: number[] = [];
+    const scan = () => claudeSessionMetas(root, index, { noteAppend: (_file, bytes) => { noted.push(bytes); } });
+    for (let i = 0; i < 5; i++) {
+      await transcript(`p1/new-${i}.jsonl`, 'cli', ['a']);
+      if (i === 3) await appendFile(cache, '\n{"p1/new-9.jsonl":["cl');
+      expect((await scan()).size).toBe(300 + i + 1);
+      await transcript(`p1/new-${i}.jsonl`, 'sdk-cli', ['a']); // rewritten: only a kept answer still says cli
+    }
+    expect(noted).toHaveLength(5);
+    expect(noted.reduce((a, b) => a + b)).toBeLessThan(500);
+    expect((await readFile(cache)).length).toBeLessThan(whole + 600);
+    expect([...(await scan()).values()].filter(m => m.entrypoint === 'cli').map(m => m.sessionId).sort()).toEqual([0, 1, 2, 3, 4].map(i => `new-${i}`));
+    expect(noted).toHaveLength(5);
+    // Past the limit it is one line again, of the transcripts still there.
+    await appendFile(cache, '\n' + JSON.stringify({ 'p1/x.jsonl': ['cli', 'y'.repeat(1 << 20)] }));
+    await transcript('p1/last.jsonl', 'cli', ['a']);
+    await scan();
+    expect(Object.keys(JSON.parse(await readFile(cache, 'utf8'))).filter(k => !k.startsWith('p0/')).sort()).toEqual(['p1/last.jsonl', ...[0, 1, 2, 3, 4].map(i => `p1/new-${i}.jsonl`)]);
   });
 
   it('finds the entrypoint behind a long first line', async () => {

@@ -6927,7 +6927,7 @@ const fsWrite = createDaemonFsWrite<ServerWebSocket<WsData>>({ daemonEnv, HOME_D
 const git = createDaemonGit<ServerWebSocket<WsData>>({ daemonEnv, HOME_DIR, execFileCb })
 
 // ── Session changes, usage scans, session commit (daemon-changes.ts) ──
-const sessionChanges = createDaemonChanges<ServerWebSocket<WsData>>({ daemonEnv, HOME_DIR, DAEMON_DIR, SERVICE_MODE, DAEMON_STATE_DIR, CLAUDE_CONFIG_HOME, childUse, spawn, daemonCommands, sessions, logMsg })
+const sessionChanges = createDaemonChanges<ServerWebSocket<WsData>>({ daemonEnv, HOME_DIR, DAEMON_DIR, SERVICE_MODE, DAEMON_STATE_DIR, CLAUDE_CONFIG_HOME, childUse, spawn, daemonCommands, sessions, logMsg, noteDiskWrite: options.noteDiskWrite, noteDiskAppend: options.noteDiskAppend })
 const { computeChangesCached, releaseIdleChangesState, CHANGES_RELEASE_AFTER_MS } = sessionChanges
 
 // ── One-shot claude runs, workspace transfer, host facts (daemon-host-transfer.ts) ──

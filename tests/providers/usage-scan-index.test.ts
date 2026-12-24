@@ -212,13 +212,13 @@ describe('what a scan writes to the index file', () => {
     made = _entryLinesMadeForTesting();
     expect((await both()).scan).toMatchObject({ mode: 'incremental', indexBytesWritten: 0 });
     expect(_entryLinesMadeForTesting() - made).toBe(0);
-    // The horizon moving past every file's responses changes every entry: all are written again, and
-    // the file read back gives the same answers and needs nothing more.
+    // The horizon moving past every file's responses writes nothing: a reader folds them by itself,
+    // and gives the same answers.
     const later = NOW + INDEX_HORIZON_MS + 86_400_000;
     const window = { now: later, since: new Date(later - 3 * 3_600_000).toISOString(), until: new Date(later).toISOString() };
     made = _entryLinesMadeForTesting();
     expect((await both(window)).scan.mode).toBe('incremental');
-    expect(_entryLinesMadeForTesting() - made).toBe(40);
+    expect(_entryLinesMadeForTesting() - made).toBe(0);
     made = _entryLinesMadeForTesting();
     expect((await both(window)).scan).toMatchObject({ mode: 'incremental', indexBytesWritten: 0 });
     expect(_entryLinesMadeForTesting() - made).toBe(0);
@@ -233,23 +233,103 @@ describe('what a scan writes to the index file', () => {
     expect((await both()).scan).toMatchObject({ mode: 'incremental', files: 2, indexBytesWritten: 0 });
   });
 
-  it('is written whole once it would pass one and a half times its live lines, and stays bounded', async () => {
+  // 2026-12-24: 35 of a morning's 49 scans wrote all 80 MB of the Mac's index, and the rest 10 MB. One
+  // running conversation near the start of the list counted as "half of the index" against the entries
+  // passed so far, and one more response wrote its whole line again. What a scan writes follows what
+  // the transcripts gained, whatever the store and the conversation hold; a save that grows with
+  // either fails here.
+  it('writes what the transcripts gained, not the conversation or the store', async () => {
+    const calls = (from: number, n: number) => Array.from({ length: n }, (_, i) => reply(`big-${from + i}`, at(9, Math.floor((from + i) / 60) % 60, (from + i) % 60)));
+    await write('a/big.jsonl', calls(0, 3000));
+    const first = await seed(260);
+    expect(first.text.length).toBeGreaterThan(1_000_000);
+    // Every run is a server that has just started: the index is loaded from the file each time.
+    let written = 0;
+    for (let round = 0; round < 4; round++) {
+      await appendFile(file('a/big.jsonl'), calls(3000 + round * 2, 2).map(line).join(''));
+      await appendFile(file('p/s7.jsonl'), line(reply(`small-${round}`, at(11, round))));
+      const scan = (await both()).scan;
+      expect(scan).toMatchObject({ mode: 'incremental', filesReread: 0 });
+      written += scan.indexBytesWritten!;
+    }
+    expect(written).toBeLessThan(4 * 4_000);
+    const after = await indexFile();
+    expect(after.ino).toBe(first.ino);
+    expect(after.text.length - first.text.length).toBe(written);
+  });
+
+  it('adds a transcript that is large but not half of the file, wherever it comes in the list', async () => {
+    _setIndexGrowSlackForTesting(0);
+    const first = await seed(300);
+    for (const name of ['a/new.jsonl', 'z/new.jsonl']) await write(name, Array.from({ length: 60 }, (_, i) => reply(`${name}-${i}`, at(10, 0, i))));
+    const scan = (await both()).scan;
+    expect((await indexFile()).ino).toBe(first.ino);
+    expect(scan.indexBytesWritten).toBeLessThan(first.text.length / 2);
+  });
+
+  it('reads growth back as the transcript itself: a response continued, one gone to history, a copy of it', async () => {
+    await seed(6);
+    // The same response again with more output, over several scans.
+    for (const [i, output] of [10, 20, 30].entries()) {
+      await appendFile(file('p/s1.jsonl'), line(reply('r1-2', at(11, i), {}, { output_tokens: output })));
+      expect((await both()).scan.mode).toBe('incremental');
+    }
+    // Growth that is history already (a fork stamping an old response again) joins the hashes.
+    const old = '2026-10-10T09:00:00.000Z';
+    await appendFile(file('p/s2.jsonl'), line(reply('last-week', old)));
+    await both();
+    await appendFile(file('p/s3.jsonl'), line(reply('last-week', at(11, 30))));
+    expect((await both()).records.map(r => r.responseId)).not.toContain('last-week');
+    // The horizon passes all of it while one transcript keeps growing.
+    const later = NOW + INDEX_HORIZON_MS + 86_400_000;
+    const window = { now: later, since: new Date(later - 3 * 3_600_000).toISOString(), until: new Date(later).toISOString() };
+    await both(window);
+    await appendFile(file('p/s4.jsonl'), line(reply('today', new Date(later - 3_600_000).toISOString())) + line(reply('r5-1', new Date(later - 3_500_000).toISOString())));
+    for (let i = 0; i < 2; i++) expect((await both(window)).records.map(r => r.responseId)).toEqual(['today']);
+    expect((await indexFile()).text).toContain('"g":');
+  });
+
+  it('keeps a response as history once the horizon passed it, when its own transcript stamps it again later', async () => {
+    await seed(6);
+    const later = NOW + INDEX_HORIZON_MS + 86_400_000;
+    const window = { now: later, since: new Date(later - 3 * 3_600_000).toISOString(), until: new Date(later).toISOString() };
+    const ago = (ms: number) => new Date(later - ms).toISOString();
+    // A batch that closes with the new horizon, then the old id again in the same file, then plain growth.
+    await appendFile(file('p/s4.jsonl'), line(reply('today', ago(7_000_000))));
+    await both(window);
+    await appendFile(file('p/s1.jsonl'), line(reply('r1-1', ago(6_000_000))));
+    await both(window);
+    await appendFile(file('p/s1.jsonl'), line(reply('more', ago(5_000_000))));
+    for (let i = 0; i < 2; i++) expect((await both(window)).records.map(r => r.responseId).sort()).toEqual(['more', 'today']);
+  });
+
+  it('names what it wrote for the disk ledger', async () => {
+    await write('p/a.jsonl', [reply('a1', at(10))]);
+    const noted: [string, string, number][] = [];
+    const scan = async () => (await scanCanonicalUsageIndexed({ projectsDir: path.join(root, 'projects'), since: SINCE, until: UNTIL, indexPath, now: NOW,
+      notes: { noteWrite: (f, bytes) => { noted.push(['whole', f, bytes]); }, noteAppend: (f, bytes) => { noted.push(['added', f, bytes]); } } })).scan.indexBytesWritten!;
+    const wrote = [await scan()];
+    await appendFile(file('p/a.jsonl'), line(reply('a2', at(11))));
+    wrote.push(await scan(), await scan());
+    expect(wrote[2]).toBe(0);
+    expect(noted).toEqual([['whole', indexPath, wrote[0]], ['added', indexPath, wrote[1]]]);
+  });
+
+  it('is written whole once it would pass one and a half times its last whole write, and stays bounded', async () => {
     _setIndexGrowSlackForTesting(0);
     const first = await seed(4);
     let wholeWrites = 0;
-    for (let round = 0; round < 12; round++) {
+    let wholeBytes = first.text.length;
+    for (let round = 0; round < 24; round++) {
       await appendFile(file('p/s0.jsonl'), line(reply(`grow-${round}`, at(11, round))));
       const before = await indexFile();
       await both();
       const after = await indexFile();
-      if (after.ino !== before.ino) wholeWrites++;
-      const live = after.text.split('\n').filter(Boolean).reduce((m, l) => { const r = JSON.parse(l); return r.p ? m.set(r.p, l.length + 1) : m; }, new Map<string, number>());
-      const liveBytes = [...live.values()].reduce((a, b) => a + b, 0);
-      expect(after.text.length).toBeLessThanOrEqual(1.5 * liveBytes + 200);
+      if (after.ino !== before.ino) { wholeWrites++; wholeBytes = after.text.length; }
+      expect(after.text.length).toBeLessThanOrEqual(1.5 * wholeBytes);
     }
     expect(wholeWrites).toBeGreaterThan(0);
-    expect(wholeWrites).toBeLessThan(12);
-    expect(first.text.length).toBeGreaterThan(0);
+    expect(wholeWrites).toBeLessThan(8);
   });
 
   it('a whole write that never closed is not this module\'s file: the index is built again', async () => {
@@ -261,14 +341,14 @@ describe('what a scan writes to the index file', () => {
     expect((await both()).scan).toMatchObject({ mode: 'incremental', indexBytesWritten: 0 });
   });
 
-  it('opens an index an older version wrote, and writes it whole in the new layout', async () => {
+  it.each([1, 2])('opens an index version %i wrote, and writes it whole in the new layout', async (version) => {
     const first = await seed(5);
     const rows = first.text.split('\n').filter(Boolean).map(l => JSON.parse(l));
-    const old = [{ ...rows[0], v: 1 }, ...rows.filter(r => r.p)].map(r => JSON.stringify(r) + '\n').join('');
+    const old = [{ ...rows[0], v: version }, ...rows.slice(1).filter(r => version === 2 || r.p)].map(r => JSON.stringify(r) + '\n').join('');
     await writeFile(indexPath, old);
     const scan = (await both()).scan;
     expect(scan).toMatchObject({ mode: 'incremental', filesUnchanged: 5 });
-    expect(JSON.parse((await indexFile()).text.split('\n')[0]!).v).toBe(2);
+    expect(JSON.parse((await indexFile()).text.split('\n')[0]!).v).toBe(3);
     expect((await both()).scan).toMatchObject({ mode: 'incremental', indexBytesWritten: 0 });
   });
 
@@ -278,7 +358,7 @@ describe('what a scan writes to the index file', () => {
     await both();
     const good = await indexFile();
     // A save that died part way: an entry line and half of another, no closing line.
-    const lastEntry = good.text.split('\n').filter(l => l.includes('"p":')).pop()!;
+    const lastEntry = good.text.split('\n').filter(l => l.includes('"g":')).pop()!;
     await appendFile(indexPath, lastEntry.replace('"z":', '"z":1') + '\n' + lastEntry.slice(0, 40));
     const scan = (await both()).scan;
     expect(scan.mode).toBe('incremental');

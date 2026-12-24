@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { scanCanonicalUsage, scanCostState } from './usage-scan-core.js';
-import { scanCanonicalUsageIndexed, usageIndexPath } from './usage-scan-index.js';
+import { scanCanonicalUsageIndexed, usageIndexPath, type DiskNotes } from './usage-scan-index.js';
 import { scanProxyUsage, reconcileUsageAsync } from './usage-reconcile-core.js';
 import { setImmediate } from 'node:timers/promises';
 import { priceUsage } from '../core/usage/pricing.js';
@@ -22,7 +22,8 @@ export interface UsageScanRequest {
 
 const NEAR_MS = 10 * 60_000;
 
-export async function scanHostUsage(request: UsageScanRequest) {
+/** `notes`: the disk-write ledger of the server this runs in; the scan's own files are named there. */
+export async function scanHostUsage(request: UsageScanRequest, notes?: DiskNotes) {
   const since = request.since === undefined ? undefined : Date.parse(request.since);
   const until = Date.parse(request.until);
   if ((since !== undefined && !Number.isFinite(since)) || !Number.isFinite(until)
@@ -42,7 +43,7 @@ export async function scanHostUsage(request: UsageScanRequest) {
     } catch { /* Missing evidence stays unverified. */ }
   }
   // Sessions Walnut did not start: their ids join the ones asked for (the proxy evidence too), and the page says how each began.
-  const metas = request.outside ? await claudeSessionMetas(request.projectsDir, request.indexDir) : undefined;
+  const metas = request.outside ? await claudeSessionMetas(request.projectsDir, request.indexDir, notes) : undefined;
   // (No session list at all already reads every session.)
   const sessionIds = metas && request.sessionIds ? [...new Set([...request.sessionIds, ...outsideSessionIds(metas)])] : request.sessionIds;
   const upstream = await scanProxyUsage({ files, sessionIds });
@@ -65,7 +66,7 @@ export async function scanHostUsage(request: UsageScanRequest) {
   };
   window.sessionIds = sessionIds;
   const indexed = request.indexDir && !request.lifetime
-    ? await scanCanonicalUsageIndexed({ ...window, indexPath: usageIndexPath(request.indexDir, request.projectsDir) })
+    ? await scanCanonicalUsageIndexed({ ...window, indexPath: usageIndexPath(request.indexDir, request.projectsDir), notes })
     : undefined;
   const scanned = indexed ?? await scanCanonicalUsage(window);
   // A transcript whose first lines could not be read is an unreadable file of this pass, so the server reads it in full again.

@@ -13,6 +13,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { gunzipChunks, isArchivedLog } from './usage-scan-core.js';
+import type { DiskNotes } from './usage-scan-index.js';
 
 /** Entrypoints of Walnut's own helper calls: counted from Walnut's call records, never as outside work. */
 export const WALNUT_ENTRYPOINTS: ReadonlySet<string> = new Set(['walnut-utility']);
@@ -88,17 +89,50 @@ async function readHead(file: string): Promise<{ entrypoint: string; cwd: string
 /** [entrypoint, cwd] and, for a file read up to the limit with no entrypoint found, the size it had then. */
 type Cache = Record<string, [string, string] | [string, string, number]>;
 
-async function loadCache(file: string | undefined): Promise<Cache> {
-  if (!file) return {};
-  try { return JSON.parse(await fs.readFile(file, 'utf8')) as Cache; } catch { return {}; }
+type Learned = Record<string, Cache[string] | null>;
+
+/** Lines added past this many bytes, and past half the first line, are folded into one again. */
+const CACHE_ADDED_MAX_BYTES = 1 << 20;
+
+/**
+ * The cache file: one JSON object, then one more for each pass that learned something, the later
+ * entry of a transcript winning (null: it is gone, and one that comes back is read anew). A pass adds the few it read (2026-12-24: 4.8 MB for 31,700
+ * transcripts was written whole each time one session had started). A line a dead write left torn
+ * is passed over.
+ */
+async function loadCache(file: string | undefined): Promise<{ cache: Cache; foldBytes: number; addedBytes: number }> {
+  const cache: Cache = {};
+  let foldBytes = 0, addedBytes = 0;
+  if (file) {
+    try {
+      const [first = '', ...added] = (await fs.readFile(file, 'utf8')).split('\n');
+      Object.assign(cache, JSON.parse(first));
+      foldBytes = Buffer.byteLength(first);
+      for (const line of added) {
+        addedBytes += Buffer.byteLength(line) + 1;
+        try { Object.assign(cache, JSON.parse(line)); } catch { /* torn: its transcripts are read again */ }
+      }
+    } catch { return { cache: {}, foldBytes: 0, addedBytes: 0 }; }
+  }
+  for (const key in cache) if (!cache[key]) delete cache[key];
+  return { cache, foldBytes, addedBytes };
 }
 
-async function saveCache(file: string, cache: Cache): Promise<void> {
+async function saveCache(file: string, next: Cache, learned: Learned, was: { foldBytes: number; addedBytes: number }, notes?: DiskNotes): Promise<void> {
   try {
     await fs.mkdir(path.dirname(file), { recursive: true });
+    const line = '\n' + JSON.stringify(learned);
+    const added = was.addedBytes + Buffer.byteLength(line);
+    if (was.foldBytes && added <= Math.max(CACHE_ADDED_MAX_BYTES, was.foldBytes / 2)) {
+      await fs.appendFile(file, line);
+      notes?.noteAppend?.(file, Buffer.byteLength(line));
+      return;
+    }
     const tmp = `${file}.${process.pid}.tmp`;
-    await fs.writeFile(tmp, JSON.stringify(cache));
+    const text = JSON.stringify(next);
+    await fs.writeFile(tmp, text);
     await fs.rename(tmp, file);
+    notes?.noteWrite?.(file, Buffer.byteLength(text));
   } catch { /* the cache is an optimisation only */ }
 }
 
@@ -107,12 +141,13 @@ async function saveCache(file: string, cache: Cache): Promise<void> {
  * A subagent transcript belongs to its parent session and is not listed. A file with no entrypoint line yet
  * (a session that has just begun) is listed with an empty entrypoint and read again next time.
  */
-export async function claudeSessionMetas(projectsDir: string, indexDir?: string): Promise<Map<string, ClaudeSessionMeta> & { unreadable: number }> {
+export async function claudeSessionMetas(projectsDir: string, indexDir?: string, notes?: DiskNotes): Promise<Map<string, ClaudeSessionMeta> & { unreadable: number }> {
   const cacheFile = indexDir ? path.join(indexDir, CACHE_FILE) : undefined;
-  const cache = await loadCache(cacheFile);
+  const { cache, ...was } = await loadCache(cacheFile);
   const next: Cache = {};
+  // What this pass read and the file does not hold yet.
+  const learned: Learned = {};
   const out = Object.assign(new Map<string, ClaudeSessionMeta>(), { unreadable: 0 });
-  let dirty = false;
   let seen = 0;
   let projects: string[] = [];
   try { projects = await fs.readdir(projectsDir); } catch { return out; }
@@ -143,7 +178,7 @@ export async function claudeSessionMetas(projectsDir: string, indexDir?: string)
           const pending = !!head && !head.complete && head.size < HEAD_MAX_BYTES;
           const settled = pending && Date.now() - (await fs.stat(file)).mtimeMs > 10 * 60_000;
           if (pending && !settled) out.unreadable++;
-          if (head && (head.complete || head.size >= HEAD_MAX_BYTES || settled)) { hit = head.entrypoint ? [head.entrypoint, head.cwd] : ['', head.cwd, head.size]; dirty = true; }
+          if (head && (head.complete || head.size >= HEAD_MAX_BYTES || settled)) { hit = head.entrypoint ? [head.entrypoint, head.cwd] : ['', head.cwd, head.size]; learned[key] = hit; }
         } catch { out.unreadable++; /* unreadable now: listed without an entrypoint, read again next time, and the pass says so */ }
       }
       if (hit) next[key] = hit;
@@ -151,7 +186,8 @@ export async function claudeSessionMetas(projectsDir: string, indexDir?: string)
       if (++seen % YIELD_EVERY === 0) await setImmediate();
     }
   }
-  if (cacheFile && (dirty || Object.keys(cache).length !== Object.keys(next).length)) await saveCache(cacheFile, next);
+  for (const key in cache) if (!next[key]) learned[key] ??= null;
+  if (cacheFile && (Object.keys(learned).length || !was.foldBytes)) await saveCache(cacheFile, next, learned, was, notes);
   return out;
 }
 
