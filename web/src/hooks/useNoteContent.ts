@@ -1,6 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import { dropHeld, heldDraft, holdDepartedText, trackSave, useNoteGone } from '@/hooks/useNoteGone';
+import { dropHeld, hasHeldText, heldDraft, holdDepartedText, trackSave, useNoteGone } from '@/hooks/useNoteGone';
 import { fetchNoteContent, saveNoteContent } from '@/api/notes-v2';
 import { useEvent } from '@/hooks/useWebSocket';
 import {
@@ -28,8 +28,24 @@ const DEBOUNCE_MS = 500;
 const MAX_MERGES = 3;
 /** How long a delete waits for the note's last words to be saved. */
 const DELETE_WAIT_MS = 8_000;
-const NOT_DELETED = 'Not deleted: the last words typed in this note could not be saved. They are still in it. Try again in a moment.';
-const NOT_DELETED_HELD = 'Not deleted: this note has words that are not saved. Open it and settle the notice above its text first.';
+/** A note's name in a message: a folder's delete says which of its notes is meant. */
+const noteLabel = (path: string): string => `\u201c${path.replace(/^.*\//, '').replace(/\.md$/i, '')}\u201d`;
+
+/** A note whose last words are saved (beforeDelete): it may be deleted now. */
+export interface DeletePass {
+  /** The delete failed: what is typed is saved as usual again. */
+  undo: () => void;
+  /** It is deleted. True: words were typed while that was out, and are held (its tab stays, with the banner). */
+  done: () => boolean;
+}
+
+/** A save this editor has out. `settled`: whoever sent it is through with its answer. Never rejects. */
+type EditorSave = OutSave & { path: string; settled: Promise<void> };
+function outSave(path: string, md: string, result: OutSave['result']): { out: EditorSave; settle: () => void } {
+  let settle!: () => void;
+  const settled = new Promise<void>((r) => { settle = r; });
+  return { out: { path, md, result, settled }, settle };
+}
 /** Reads of the old path, a second apart, after a rename's move answered unclearly. */
 const MOVE_PROBES = 3;
 
@@ -222,8 +238,8 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
    */
   const surfaceIdRef = useRef(`notes-editor-${Math.random().toString(36).slice(2)}`);
   /**
-   * The open note the person is deleting (beforeDelete): no save may bring it back.
-   * Cleared by the path-change effect, or when the delete failed.
+   * The open note the person is deleting (beforeDelete): this editor sends nothing by itself meanwhile.
+   * Cleared when the note is left, or when the delete failed.
    */
   const deletingRef = useRef<string | null>(null);
   /**
@@ -288,8 +304,8 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
   /** Texts of this visit sent and not answered: one of them found in the note is no one else's change. */
   const sentRef = useRef<SentText[]>([]);
   const noteSent = (md: string): void => { if (sentRef.current.at(-1)?.landed !== md) sentRef.current.push({ text: md, landed: md }); };
-  /** The save doSave has out. */
-  const outRef = useRef<(OutSave & { path: string }) | null>(null);
+  /** The save this editor has out (doSave, beforeDelete). */
+  const outRef = useRef<EditorSave | null>(null);
   /** Counts the saves of this editor that landed: a read that went out before one is not the note any more. */
   const landedRef = useRef(0);
   /**
@@ -457,13 +473,12 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
   const hasUnsavedEdits = useLeanCallback(() => dirtyRef.current || !!timerRef.current || savingRef.current, []);
 
   /**
-   * Call RIGHT BEFORE deleting `path`. For the open note: what is typed is saved first (a deleted note's
-   * last words are in its history), and from then on nothing is sent, so no save brings the note back.
-   * Rejects, in words to show, when the words could not be saved within DELETE_WAIT_MS: the note is then
-   * not deleted, and they stay in the editor and are saved as usual again. Call the function it answers
-   * with when the delete itself failed: the same.
+   * Call RIGHT BEFORE deleting `path`: its last words are saved first, so they are in its history. For the
+   * open note that is what is typed; left meanwhile, the words go on without the editor as always
+   * (saveLeftText) and are waited for. Rejects, in words to show, when they could not be saved within
+   * DELETE_WAIT_MS: the note is then not deleted, and they stay in it.
    */
-  const beforeDelete = useLeanCallback(async (path: string): Promise<() => void> => {
+  const beforeDelete = useLeanCallback(async (path: string): Promise<DeletePass> => {
     const until = Date.now() + DELETE_WAIT_MS;
     const inTime = <T,>(step: Promise<T>): Promise<T> => Promise.race([step, new Promise<never>((_ok, no) => { setTimeout(() => no(new Error('no answer in time')), Math.max(0, until - Date.now())); })]);
     const open = () => currentPathRef.current === path;
@@ -472,21 +487,24 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       deletingRef.current = null;
       if (open() && dirtyRef.current) saveSoon();
     };
-    if (open()) deletingRef.current = path;
     try {
-      const left = leftText(path);
-      if (left) await inTime(left.done);
-      const out = outRef.current;
-      if (out?.path === path) await inTime(out.result.then(() => {}, () => {})); // doSave settles what it says
-      for (let tries = 0; open() && dirtyRef.current && !gone.isHeld(path); tries++) {
+      for (let merges = 0; ;) {
+        if (Date.now() >= until) throw new Error('no answer in time');
+        if (open()) deletingRef.current = path; // again: leaving the note and coming back cleared it
+        const left = leftText(path);
+        if (left) { await inTime(left.done); continue; }
+        if (outRef.current?.path === path) { await inTime(outRef.current.settled); continue; }
+        const md = open() ? departingMarkdown(path) : null; // read first: it brings in the raw view's last keys
+        if (md == null || !dirtyRef.current || gone.isHeld(path)) break;
         if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
-        const md = departingMarkdown(path);
-        if (md == null) break;
         const seq = editSeqRef.current;
+        const visit = visitRef.current;
         noteSent(md);
+        const { out, settle } = outSave(path, md, trackSave(path, saveNoteContent(path, md, contentHashRef.current ?? undefined, surfaceIdRef.current)));
+        outRef.current = out;
         try {
-          const r = await inTime(saveNoteContent(path, md, contentHashRef.current ?? undefined, surfaceIdRef.current));
-          if (!open()) break;
+          const r = await inTime(out.result);
+          if (visitRef.current !== visit) continue; // left meanwhile: its words went on by themselves
           contentHashRef.current = r.contentHash;
           lastWrittenRef.current = md;
           sentRef.current = [];
@@ -494,17 +512,32 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
           mergeTriesRef.current = 0;
           dirtyRef.current = editSeqRef.current !== seq;
         } catch (err) {
+          if (visitRef.current !== visit) continue;
           // Changed elsewhere meanwhile: merged, and the merge is what is saved before the delete.
-          if ((err as { status?: unknown } | null)?.status !== 409 || tries >= MAX_MERGES || !(await inTime(mergeAfterConflict(path, err as { body?: unknown })))) throw err;
+          if ((err as { status?: unknown } | null)?.status !== 409 || merges++ >= MAX_MERGES || !(await inTime(mergeAfterConflict(path, err as { body?: unknown })))) throw err;
+        } finally {
+          if (outRef.current === out) outRef.current = null;
+          settle();
         }
       }
     } catch (err) {
       log.warn('notes', 'A note was not deleted: its last words are not saved', { path, error: err instanceof Error ? err.message : String(err) });
       undo();
-      throw new Error(NOT_DELETED);
+      throw new Error(`Not deleted: the last words typed in ${noteLabel(path)} could not be saved. They are still in it. Try again in a moment.`);
     }
-    if (heldDraft(path) || (open() && inConflict(path))) { undo(); throw new Error(NOT_DELETED_HELD); }
-    return undo;
+    if (heldDraft(path) || (open() && inConflict(path))) {
+      undo();
+      throw new Error(`Not deleted: ${noteLabel(path)} has words that are not saved. Open it and settle the notice above its text first.`);
+    }
+    const done = (): boolean => {
+      if (!open() || deletingRef.current !== path) return hasHeldText(path); // left meanwhile: a save of its words is refused, and holds them
+      const md = departingMarkdown(path);
+      if (md == null || !dirtyRef.current || md === lastWrittenRef.current) return false;
+      deletingRef.current = null;
+      gone.holdDeleted(path, md, lastWrittenRef.current, contentHashRef.current);
+      return true;
+    };
+    return { undo, done };
   }, []);
 
   // ── Listen for external notes updates via WebSocket ──
@@ -644,8 +677,8 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       savedFadeTimerRef.current = null;
     }
 
-    // The previous note was deleted by the person (beforeDelete): nothing is written to it any more.
-    const wasDeleted = prevPath != null && deletingRef.current === prevPath;
+    // Left while it is being deleted: beforeDelete waits for its words, or once it is deleted their save
+    // is refused (it names a hash, so it never brings the note back) and holds them.
     deletingRef.current = null;
 
     // The previous note's unsaved words go on without this editor. No timer need be pending: one that
@@ -654,7 +687,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
-    if (!wasDeleted && !heldPrev && dirtyRef.current && prevPath) saveUnsavedWords(prevPath);
+    if (!heldPrev && dirtyRef.current && prevPath) saveUnsavedWords(prevPath);
 
     visitRef.current++;
     editorRef.current = null; // the other note's editor: nothing of this one goes into it
@@ -816,7 +849,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     // saveNoteContent announces the write on the shared doc-saved signal (and registers its hash), so
     // every other mounted view of this note converges without waiting for the server's echo.
     const result = trackSave(pathToSave, saveNoteContent(pathToSave, md, sentHash ?? undefined, surfaceIdRef.current));
-    const out = { path: pathToSave, md, result };
+    const { out, settle } = outSave(pathToSave, md, result);
     outRef.current = out;
     try {
       const saved = await result;
@@ -930,6 +963,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     } finally {
       savingRef.current = false;
       if (outRef.current === out) outRef.current = null;
+      settle();
       endDocSave(docKey);
       // If new dirty content arrived while we were saving (in this note, or in the one opened
       // since: its own timer found this save still out), schedule another save.
@@ -1105,7 +1139,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       // Deleted under its text: held for when the person comes back, never sent.
       else if (!gone.keepIfHeld(path, path ? departingMarkdown(path) : null)) {
         holdConflict(path);
-        if (dirtyRef.current && path && deletingRef.current !== path) saveUnsavedWords(path);
+        if (dirtyRef.current && path) saveUnsavedWords(path);
       }
       visitRef.current++;
       leftRef.current = null;
@@ -1148,7 +1182,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     applyExternalChange,
     /** Dismiss the affordance and keep editing (used for the external, non-conflict case). */
     dismissExternalChange,
-    /** Call BEFORE deleting a note: its last words are saved, or it rejects. Answers with the undo for a delete that failed. */
+    /** Call BEFORE deleting a note: its last words are saved, or it rejects. Say then how the delete went (DeletePass). */
     beforeDelete,
     /** Rename the open note in place, keeping its editor (see renameOpenNote above). */
     renameOpenNote,

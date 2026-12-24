@@ -4,7 +4,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useLocation, useNavigationType } from 'react-router-dom';
 import { useSearchParamsNow } from '@/hooks/useSearchParamsNow';
 import { useNotesTree, isNotesTreeCacheCurrent } from '@/hooks/useNotesTree';
-import { useNoteContent } from '@/hooks/useNoteContent';
+import { useNoteContent, type DeletePass } from '@/hooks/useNoteContent';
 import { prefetchNoteOnHover } from '@/stores/note-content-cache';
 import { useFavorites } from '@/hooks/useFavorites';
 import { useDragGesture } from '@/hooks/useDragGesture';
@@ -745,6 +745,9 @@ export function NotesPage() {
   // note shown loaded counts (a note opened by Back after it was deleted was counted as having
   // loaded, and its tab closed under the person writing it again).
   useEffect(() => {
+    // Shown as not here: the person is looking at that on purpose. It was read from the cache first when
+    // it was deleted a moment ago (Back), so it counts as loaded, and the next tree closed it under them.
+    if (activeNotePath && missing) existedRef.current.delete(activeNotePath);
     if (activeNotePath && updatedAt && !contentLoading && !missing) {
       existedRef.current.add(activeNotePath);
       // Made (or found): from now on a 404 for it means deleted, never "open it empty".
@@ -777,7 +780,7 @@ export function NotesPage() {
       fetchNoteContent(tab.path).then(() => undefined, (err) => {
         if (cancelled || err?.status !== 404) return;
         // Held meanwhile, or a save of it still out (refused, 410, it holds its text): the tab stays.
-        if (hasHeldText(tab.path)) return;
+        if (hasHeldText(tab.path) || !existedRef.current.has(tab.path)) return; // held, or shown as not here meanwhile
         // Words typed into it and not saved yet stay on screen: their save is refused (410), and
         // the editor offers to save them as a new note.
         if (tab.path === activeNotePath && hasUnsavedEdits()) return;
@@ -1036,11 +1039,12 @@ export function NotesPage() {
       forgetAutoName(notePath);
       // Its last words are saved first, or it is not deleted (the tree shows why). No save of the open note
       // may come after the rm and re-create it; a delete that failed undoes that.
-      const undo = await beforeDelete(notePath);
-      try { await removeNote(notePath); } catch (err) { undo(); throw err; }
+      const pass = await beforeDelete(notePath);
+      try { await removeNote(notePath); } catch (err) { pass.undo(); throw err; }
       dropUnsavedEdits((p) => p === notePath);
       choseTabs();
-      dropTabs((t) => t.path === notePath);
+      // Typed in while it was being deleted: the tab stays and offers to save the words as a new note.
+      if (!pass.done()) dropTabs((t) => t.path === notePath);
     },
     [removeNote, beforeDelete, dropTabs],
   );
@@ -1061,13 +1065,14 @@ export function NotesPage() {
       const prefix = folderPath.replace(/\/+$/, '') + '/';
       // As for one note: a save after the rm would re-create the note AND its parents.
       // The open note last: it alone has something to undo when another one cannot be settled.
-      let undo = () => {};
       const others = unsavedNotesUnder(prefix).filter((p) => p !== activeNotePath);
-      for (const p of activeNotePath?.startsWith(prefix) ? [...others, activeNotePath] : others) undo = await beforeDelete(p);
-      try { await removeFolder(folderPath); } catch (err) { undo(); throw err; }
+      const passes: Array<DeletePass & { path: string }> = [];
+      for (const p of activeNotePath?.startsWith(prefix) ? [...others, activeNotePath] : others) passes.push({ path: p, ...(await beforeDelete(p)) });
+      try { await removeFolder(folderPath); } catch (err) { for (const p of passes) p.undo(); throw err; }
       dropUnsavedEdits((p) => p.startsWith(prefix));
       choseTabs();
-      dropTabs((t) => t.path.startsWith(prefix));
+      const kept = passes.filter((p) => p.done()).map((p) => p.path);
+      dropTabs((t) => t.path.startsWith(prefix) && !kept.includes(t.path));
     },
     [removeFolder, activeNotePath, beforeDelete, dropTabs],
   );

@@ -85,19 +85,19 @@ const MAX_MERGES = 3;
  * the text there now). An earlier save of the same editor found there (`ours`: its answer was lost, or it
  * was still out) is no one else's change: the save goes on from it. Another writer's text is merged in
  * here only when no editor shows this one any more (`alone`); an open editor merges what is typed by now,
- * so the refusal goes to it. Resolves to the answer and the text that landed.
+ * so the refusal goes to it. Resolves to the answer, the text that landed and the version it landed on (`over`).
  */
 export async function keepSavingOver<T>(
   key: string, edit: { text: string; base: string; hash: string | undefined }, where: string,
   write: (text: string, expectedHash: string | undefined) => Promise<T>,
   who: { ours: (text: string) => boolean; alone: () => boolean },
-): Promise<{ answer: T; text: string }> {
+): Promise<{ answer: T; text: string; over: string | undefined }> {
   const giveUpAt = Date.now() + KEEP_SAVING_LIMIT_MS;
   let { text, base, hash } = edit;
   for (let merges = 0; ; merges++) {
     const saving = keepSaving(key, text, where, () => write(text, hash), giveUpAt);
     const mine = newest.get(key);
-    try { return { answer: await saving, text }; }
+    try { return { answer: await saving, text, over: hash }; }
     catch (err) {
       const theirs = movedText(err);
       if (!theirs) throw err;

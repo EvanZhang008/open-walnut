@@ -783,7 +783,7 @@ describe('a note left right after typing, or changed elsewhere meanwhile', () =>
     await page.close();
   });
 
-  it('a delete saves the last words first; one that cannot is refused and gives the words back, one that works brings nothing back', async () => {
+  it('a delete saves the last words first; one that cannot is refused and gives the words back, and words typed while it is out are held', async () => {
     server.notes.set('doomed.md', 'old\n');
     server.notes.set('other.md', 'other\n');
     const page = await openPage('doomed.md', 'rendered');
@@ -797,25 +797,30 @@ describe('a note left right after typing, or changed elsewhere meanwhile', () =>
     server.up = true;
     await wait(5_000);
     expect(server.notes.get('doomed.md')).toBe('typed and more\n');
-    let undo!: () => void;
-    await act(async () => { undo = await page.note().beforeDelete('doomed.md'); });
+    let pass!: Awaited<ReturnType<ReturnType<typeof useNoteContent>['beforeDelete']>>;
+    await act(async () => { pass = await page.note().beforeDelete('doomed.md'); });
     await page.type('typed and more words\n');
     await wait(3_000);
-    await act(async () => { undo(); }); // the delete could not reach the server
+    await act(async () => { pass.undo(); }); // the delete could not reach the server
     await wait(5_000);
     expect(server.notes.get('doomed.md')).toBe('typed and more words\n');
     await page.type('typed and the end\n');
-    await act(async () => { await page.note().beforeDelete('doomed.md'); });
+    await act(async () => { pass = await page.note().beforeDelete('doomed.md'); });
     expect(server.notes.get('doomed.md'), 'the last words are in its history').toBe('typed and the end\n');
     server.notes.delete('doomed.md');
     await page.type('typed after\n');
     await wait(1_000);
+    let kept = false;
+    await act(async () => { kept = pass.done(); });
+    expect(kept, 'its tab stays').toBe(true);
+    expect(page.note().pendingExternal).toMatchObject({ kind: 'deleted', path: 'doomed.md' });
     await page.show('other.md');
     await wait(5_000);
     expect(server.notes.has('doomed.md')).toBe(false);
     expect(server.created.size).toBe(0);
     await page.show('doomed.md');
-    expect(page.note().missing, 'no text of it is held either').toBe(true);
+    expect(page.text()).toBe('typed after\n');
+    forgetHeld('doomed.md');
     await page.close();
   });
 
@@ -824,7 +829,7 @@ describe('a note left right after typing, or changed elsewhere meanwhile', () =>
     const page = await openPage('d1.md', 'rendered');
     await page.type('one\n\ntwo\n\nthree, mine\n');
     server.notes.set('d1.md', 'one, theirs\n\ntwo\n\nthree\n');
-    await act(async () => { (await page.note().beforeDelete('d1.md'))(); });
+    await act(async () => { (await page.note().beforeDelete('d1.md')).undo(); });
     expect(server.notes.get('d1.md')).toBe('one, theirs\n\ntwo\n\nthree, mine\n');
     await page.type('one, mine\n\ntwo\n\nthree, mine\n');
     server.notes.set('d1.md', 'one, theirs again\n\ntwo\n\nthree, mine\n');
@@ -840,6 +845,71 @@ describe('a note left right after typing, or changed elsewhere meanwhile', () =>
     await act(async () => { page.note().applyExternalChange(); });
     await wait(1_000);
     await act(async () => { await page.note().beforeDelete('d1.md'); });
+    await page.close();
+  });
+
+  for (const how of ['another note opened', 'the page left']) {
+    for (const end of ['fails', 'lands', 'gets no answer']) {
+      it(`a delete waiting for a save that ${end}, words typed on, then ${how}: they are in the note before it goes, or it stays`, async () => {
+        server.notes.set('w.md', 'old\n');
+        server.notes.set('other.md', 'other\n');
+        const page = await openPage('w.md', 'rendered');
+        await page.type('one\n');
+        let answerIt = () => {};
+        const spy = vi.spyOn(await import('@/api/notes-v2'), 'saveNoteContent').mockImplementationOnce(async (p, text) => {
+          await new Promise<void>((r) => { answerIt = r; });
+          if (end === 'fails') throw new TypeError('Failed to fetch');
+          server.notes.set(p, text);
+          return { updatedAt: '', contentHash: hashOf(text) };
+        });
+        let result: unknown = null;
+        await act(async () => { void page.note().beforeDelete('w.md').then(() => { result = server.notes.get('w.md'); }, (e: unknown) => { result = e; }); });
+        await page.type('one two\n');
+        if (how === 'another note opened') await page.show('other.md'); else await page.close();
+        await wait(100);
+        expect(result, 'it waits').toBeNull();
+        if (end === 'gets no answer') {
+          await wait(9_000);
+          expect(String(result)).toContain('Not deleted');
+        }
+        await act(async () => { answerIt(); });
+        await wait(5_000);
+        if (end !== 'gets no answer') expect(result, 'the note as it is deleted').toBe('one two\n');
+        expect(server.notes.get('w.md')).toBe('one two\n');
+        expect(heldDraft('w.md')).toBeUndefined();
+        spy.mockRestore();
+        if (how === 'another note opened') await page.close();
+      });
+    }
+  }
+
+  it('words typed while the delete itself is out, then another note opened: held, and the deleted note is not brought back', async () => {
+    server.notes.set('w2.md', 'old\n');
+    server.notes.set('other.md', 'other\n');
+    const page = await openPage('w2.md', 'rendered');
+    let pass!: Awaited<ReturnType<ReturnType<typeof useNoteContent>['beforeDelete']>>;
+    await act(async () => { pass = await page.note().beforeDelete('w2.md'); });
+    await page.type('late\n');
+    server.notes.delete('w2.md');
+    await page.show('other.md');
+    await wait(2_000);
+    expect(pass.done()).toBe(true);
+    expect(server.notes.has('w2.md')).toBe(false);
+    expect(heldDraft('w2.md')).toMatchObject({ md: 'late\n' });
+    forgetHeld('w2.md');
+    await page.close();
+  });
+
+  it('a refused delete names the note', async () => {
+    server.notes.set('folder/Cause.md', 'old\n');
+    const page = await openPage('folder/Cause.md', 'rendered');
+    await page.type('typed\n');
+    server.up = false;
+    let why: unknown;
+    await act(async () => { why = await page.note().beforeDelete('folder/Cause.md').catch((e: unknown) => e); });
+    expect(String(why)).toContain('\u201cCause\u201d');
+    server.up = true;
+    await wait(2_000);
     await page.close();
   });
 
@@ -1259,6 +1329,78 @@ describe('a save already sent never goes over what another writer wrote meanwhil
     expect(disk.text).toBe('one two');
     expect(field.out.current).toMatchObject({ content: 'one two', saveStatus: 'saved', pendingExternal: null });
     await field.close();
+  });
+
+  it('two saves of a field out at once settle on Saved', async () => {
+    const disk = { text: 'old' };
+    const gates: Array<() => void> = [];
+    const save = async (body: string, expected?: string) => {
+      await new Promise<void>((r) => { gates.push(r); });
+      judge(disk.text, body, expected);
+      disk.text = body;
+      return { contentHash: computeContentHashClient(body) };
+    };
+    const field = mount(() => useFieldContent('v-two', 'old', save, { contentHash: computeContentHashClient('old') }));
+    await field.show();
+    const ed = liveEditor('old');
+    for (const text of ['one', 'one two']) {
+      ed.md = text;
+      await act(async () => { field.out.current.onEditorUpdate(ed as never); });
+      await wait(600);
+    }
+    for (let i = 0; i < 6; i++) { await act(async () => { gates.shift()?.(); }); await wait(700); }
+    expect(disk.text).toBe('one two');
+    expect(field.out.current.saveStatus).toBe('saved');
+    await field.close();
+  });
+
+  for (const next of ['a key', 'Done', 'the panel closing']) {
+    it(`a session note: ${next} between a refused save and the merged text on screen keeps the agent's words`, async () => {
+      server.sessionNotes.set('v5', lines('one', 'three'));
+      const note = mount(useSessionNote);
+      await note.show('v5', lines('one', 'three'));
+      await act(async () => { note.out.current.handleChange(lines('one', 'three, mine')); });
+      server.sessionNotes.set('v5', lines('one, agent', 'three'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000); // refused; nothing is drawn before this act ends
+        if (next === 'a key') note.out.current.handleChange(lines('one', 'three, mine!'));
+        if (next === 'Done') note.out.current.finish();
+        if (next === 'the panel closing') void note.close();
+      });
+      await wait(5_000);
+      expect(server.sessionNotes.get('v5')).toBe(lines('one, agent', next === 'a key' ? 'three, mine!' : 'three, mine'));
+      if (next !== 'the panel closing') await note.close();
+    });
+  }
+
+  it('a session note and a field closed in an outage, opened again and typed on, meet an agent\'s text once: no line twice', async () => {
+    const disk = { text: '' };
+    server.sessionNotes.set('v6', '');
+    server.up = false;
+    const first = mount(useSessionNote);
+    await first.show('v6', '');
+    await act(async () => { first.out.current.handleChange('hello'); });
+    await first.close();
+    const f1 = await openTaskField('v-twice', disk);
+    await f1.type('hello');
+    await f1.field.close();
+    const again = mount(useSessionNote);
+    await again.show('v6', '');
+    const f2 = await openTaskField('v-twice', disk);
+    expect([again.out.current.note, f2.field.out.current.content]).toEqual(['hello', 'hello']);
+    await act(async () => { again.out.current.handleChange('hello world'); });
+    await f2.type('hello world');
+    server.sessionNotes.set('v6', 'agent');
+    disk.text = 'agent';
+    server.up = true;
+    await wait(30_000);
+    const all = server.sessionNotes.get('v6')!;
+    expect([all.split('hello').length, all.split('agent').length]).toEqual([2, 2]);
+    expect(disk.text).not.toMatch(/hello[^]*hello/);
+    expect(f2.field.out.current.content).toContain('hello world');
+    await again.close();
+    await f2.field.close();
+    forgetHeld('field:v-twice');
   });
 
   it('an older version read late, after the merge with it landed, takes nothing out of what is typed since', async () => {

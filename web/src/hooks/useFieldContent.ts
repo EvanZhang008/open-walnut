@@ -76,6 +76,8 @@ export function useFieldContent(
   const sentRef = useRef(new Set<string>());
   /** Versions this editor was already past: one that comes in as `initial` is a late read, not a change. */
   const pastRef = useRef(new Set<string>());
+  /** The text shown is one an earlier visit left, still on its way: the first edit takes it back. */
+  const earlierRef = useRef(false);
   /** Counts the sends: only the newest says what the field's state is. */
   const sendSeqRef = useRef(0);
   const onConflictRef = useRef(opts.onConflict);
@@ -123,7 +125,7 @@ export function useFieldContent(
     sent.add(md.trim());
     const gone = () => goneRef.current || keyRef.current !== field;
     keepSavingOver(saveKey(field)!, { text: md, base, hash }, 'a text field', write, { ours: (t) => sent.has(t.trim()), alone: gone })
-      .then(({ answer: res, text: landed }) => {
+      .then(({ answer: res, text: landed, over }) => {
         // A text of this editor held meanwhile (an earlier visit's save gave up) is in the one that landed.
         const held = heldDraft(saveKey(field)!);
         if (held && sent.has(held.md.trim())) forgetHeld(saveKey(field)!);
@@ -132,7 +134,9 @@ export function useFieldContent(
         const next = (res as { contentHash?: string } | undefined)?.contentHash;
         const newest = sendSeqRef.current === seq;
         if (!newest && !next) return;
-        if (next && hashRef.current !== hash && hashRef.current !== next) return; // a newer version came in meanwhile
+        if (next && ![hash, over, next].includes(hashRef.current)) return; // a newer version came in meanwhile
+        // Merged while another field was shown, and this one is open again on the text before that.
+        if (landed !== md) { reconcile(editorText() ?? md, { text: landed, hash: next ?? hashRef.current }); return; }
         moveTo(landed, next ?? hashRef.current);
         // Typed on meanwhile: still unsaved, and its own save is out or due.
         if (!newest || timerRef.current) return;
@@ -144,8 +148,7 @@ export function useFieldContent(
         // change consumes it), so leaving state on the pre-edit seed meant the
         // FIRST write from another surface was applied here and then swallowed by
         // the editor — stale text that the next autosave wrote back over it.
-        if (landed === md) setContent(md);
-        else show(landed); // merged while another field was shown
+        setContent(md);
       })
       .catch((err) => {
         if (err instanceof WriteSuperseded) return;
@@ -217,6 +220,7 @@ export function useFieldContent(
     if (pendingRef.current) showPending(null);
     const sending = unsavedText(saveKey(key));
     sentRef.current = new Set(sending === undefined ? [] : [sending.trim()]); // shown, so what is typed contains it
+    earlierRef.current = sending !== undefined;
     const held = key && sending === undefined ? heldDraft(saveKey(key)!) : undefined;
     pastRef.current = new Set();
     savedRef.current = held?.base ?? initial;
@@ -241,6 +245,7 @@ export function useFieldContent(
   const onEditorUpdate = useCallback((editor: Editor) => {
     if (keyRef.current === null) return;
     editorRef.current = editor;
+    if (earlierRef.current) { earlierRef.current = false; stopSaving(saveKey(keyRef.current)!); }
     dirtyRef.current = true;
     setSaveStatus('saving');
     saveSoon();

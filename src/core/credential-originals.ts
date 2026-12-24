@@ -388,6 +388,15 @@ export function keepMasked(ref: MaskedRef, text: string, how: MaskHow, standInGi
   }
 }
 
+/** The text keepMasked would store for an `upstream` field, with no original kept or dropped: for judging a write first. */
+export function maskedPreview(ref: MaskedRef, text: string): string {
+  try {
+    const row = rowOf(ref);
+    const original = originalOf(text, row, 'upstream', true);
+    return applyMask('upstream', original, upstreamLines(text, original, row));
+  } catch { return text; }
+}
+
 /**
  * A field redone on every read (a thread's written title): what it shows under the current rule, from its kept
  * original when the stored text is one of the forms it was handed; the row itself is not moved.

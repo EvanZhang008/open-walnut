@@ -19,7 +19,7 @@
  *
  * Real clicks and keys only; the prefs are this page's own (notes-gone-helpers.ts ownPrefs).
  */
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
+import { test, expect, type APIRequestContext, type Page, type Route } from '@playwright/test'
 import { TABS_KEY, notePath, editor, tabLabels, readNote, ownPrefs, watchNote, openApp, slowableScheduler, NEGATIVE_WAIT_MS, uniqueStamp, notesTestHooks } from './notes-gone-helpers'
 
 test.setTimeout(120_000)
@@ -63,6 +63,17 @@ async function backToDeleted(page: Page, request: APIRequestContext, stamp: stri
   return target
 }
 
+/** Hands a save to the server and notes its status. A test may end with a last save on its way: the page closing is not a fault. */
+async function passSave(route: Route, saves: number[]): Promise<void> {
+  try {
+    const res = await route.fetch()
+    saves.push(res.status())
+    await route.fulfill({ response: res })
+  } catch (err) {
+    if (!/has been closed/.test(String(err))) throw err
+  }
+}
+
 /**
  * Opens `target` (and `other` in a second tab), types into `target` while its save is held,
  * deletes it on the server and lets the save go: it is refused (410) and the banner shows.
@@ -86,9 +97,7 @@ async function deleteUnderTyping(page: Page, request: APIRequestContext, target:
   await page.route((u) => decodeURIComponent(u.pathname) === `/api/notes-v2/content/${target}`, async (route) => {
     if (route.request().method() !== 'PUT') return route.fallback()
     if (saves.length === 0) await deletedFirst
-    const res = await route.fetch()
-    saves.push(res.status())
-    await route.fulfill({ response: res })
+    await passSave(route, saves)
   })
   const firstSave = page.waitForRequest((r) => r.method() === 'PUT' && decodeURIComponent(new URL(r.url()).pathname) === `/api/notes-v2/content/${target}`)
   await editor(page).click()
@@ -119,6 +128,38 @@ test('Back to a deleted note shows it as not there, never as an editor to type i
   await editor(page).click()
   await page.keyboard.type(`Again ${stamp}`, { delay: 15 })
   await expect.poll(() => readNote(request, target), { timeout: 20_000 }).toContain(`Again ${stamp}`)
+})
+
+test('a note shown from the cache by Back, deleted meanwhile, stays on screen as not here when the tree hears of it', async ({ page, request }) => {
+  const stamp = uniqueStamp()
+  await ownPrefs(page, {})
+  const target = `Cached B ${stamp}.md`
+  await makeNote(request, target, `Target ${stamp}\n`)
+  await makeNote(request, `Cached A ${stamp}.md`, `Links to [[Cached B ${stamp}]]\n`)
+  await openApp(page)
+  await page.locator('.sidebar-nav a[href^="/notes"]').first().click()
+  await treeRow(page, target).click()
+  await expect(editor(page)).toContainText(`Target ${stamp}`)
+  await page.locator('.notes-backlinks-toggle').click()
+  await page.locator('.notes-backlink-item').filter({ hasText: `Cached A ${stamp}` }).first().click()
+  await expect(editor(page)).toContainText('Links to')
+  // Its read after Back, and the tree's, answer only once each is let go: the order of a slow machine.
+  const gate = () => { let open!: () => void; const wait = new Promise<void>((r) => { open = r }); return { wait, open } }
+  const read = gate()
+  const tree = gate()
+  await page.route((url) => decodeURI(url.pathname) === `/api/notes-v2/content/${target}`, async (route) => { await read.wait; await route.continue() })
+  await page.route((url) => url.pathname === '/api/notes-v2', async (route) => { await tree.wait; await route.continue() })
+  await page.goBack()
+  await expect(editor(page), 'the cached text first').toContainText(`Target ${stamp}`)
+  expect((await request.delete(notePath(target))).ok()).toBe(true)
+  read.open()
+  await expect(missingState(page)).toBeVisible({ timeout: 15_000 })
+  const heard = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/notes-v2')
+  tree.open()
+  await heard
+  await expect(treeRow(page, target)).toHaveCount(0)
+  await page.waitForTimeout(NEGATIVE_WAIT_MS)
+  await expect(missingState(page)).toBeVisible()
 })
 
 test('a note written by someone while it shows as not here opens by itself', async ({ page, request }) => {
@@ -269,9 +310,7 @@ test('a save still out when the person moves to another tab keeps its text once 
   await page.route((u) => decodeURIComponent(u.pathname) === `/api/notes-v2/content/${target}`, async (route) => {
     if (route.request().method() !== 'PUT') return route.fallback()
     if (saves.length === 0) await gate
-    const res = await route.fetch()
-    saves.push(res.status())
-    await route.fulfill({ response: res })
+    await passSave(route, saves)
   })
   const firstSave = page.waitForRequest((r) => r.method() === 'PUT' && decodeURIComponent(new URL(r.url()).pathname) === `/api/notes-v2/content/${target}`)
   await editor(page).click()
@@ -287,7 +326,9 @@ test('a save still out when the person moves to another tab keeps its text once 
   await page.waitForTimeout(NEGATIVE_WAIT_MS)
   await expect(tab(page, `Out ${stamp}`), 'the tab of a note with a save out stays').toHaveCount(1)
   release()
-  await expect.poll(() => saves, { timeout: 15_000 }).toEqual([410])
+  // On a slow machine the held save passes the client's own 15 s and is sent again: refused as well.
+  await expect.poll(() => saves.length, { timeout: 15_000 }).toBeGreaterThan(0)
+  expect(saves.every((status) => status === 410), `saves: ${saves}`).toBe(true)
   await tab(page, `Out ${stamp}`).click()
   await expect(editor(page)).toContainText(`and words ${stamp}`, { timeout: 15_000 })
   await expect(deletedBanner(page)).toBeVisible()

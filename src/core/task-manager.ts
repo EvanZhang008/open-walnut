@@ -1,4 +1,4 @@
-import { keepMasked, type MaskedStore } from './credential-originals.js';
+import { keepMasked, maskedPreview, type MaskedStore } from './credential-originals.js';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import { hasUnstoredRows, unstoredGeneration, unstoredTasks } from './unstored-rows.js';
@@ -7248,8 +7248,7 @@ export async function updateNote(idPrefix: string, content: string, opts: { keep
     let moved: string | undefined;
     let refused: TextMovedError | null = null;
     ({ task: written } = await updateTaskRaw(target.id, (current) => {
-      // The stored text is the masked one: a repeat of a save finds that.
-      refused = textMoved(current.note, next, opts.expectedHash) && textMoved(current.note, maskTaskText(target.id, 'note', next), opts.expectedHash);
+      refused = maskedTextMoved(target.id, 'note', current.note, next, opts.expectedHash);
       if (refused) return null;
       if (opts.keepEntries && (current.note ?? '') !== base) { moved = current.note ?? ''; return null; }
       return { note: maskTaskText(target.id, 'note', next), updated_at: new Date().toISOString() };
@@ -7366,9 +7365,9 @@ export async function updateSummary(idPrefix: string, content: string, source: {
     const t = matches[0];
     runPluginContentValidation(t, 'summary', content);
     // Only a real text change names a writer (or clears one): the same words keep their author.
-    content = maskTaskText(t.id, 'summary', content);
-    const refused = textMoved(t.summary, content, source.expectedHash);
+    const refused = maskedTextMoved(t.id, 'summary', t.summary, content, source.expectedHash);
     if (refused) throw refused;
+    content = maskTaskText(t.id, 'summary', content);
     if (t.summary !== content) {
       const sid = source.sessionId?.trim();
       if (sid) t.summary_session_id = sid;
@@ -11001,6 +11000,11 @@ const TASK_MASKED_FIELDS = { title: 'written', note: 'upstream', summary: 'upstr
 
 function maskTaskText(id: string, field: keyof typeof TASK_MASKED_FIELDS, text: string): string {
   return keepMasked({ kind: 'task', key: id, field }, text, TASK_MASKED_FIELDS[field]);
+}
+
+/** textMoved for a masked field. The stored text is the masked one, so a repeat of a save finds that; nothing is kept or dropped here. */
+function maskedTextMoved(id: string, field: 'note' | 'summary', current: string | undefined, next: string, expectedHash: unknown): TextMovedError | null {
+  return textMoved(current, next, expectedHash) && textMoved(current, maskedPreview({ kind: 'task', key: id, field }, next), expectedHash);
 }
 
 /** The task store's masked fields, for credential-originals.ts to redo when the rule changes. */

@@ -1,7 +1,7 @@
-import { useRef, useEffect, useCallback, useMemo } from 'react';
+import { useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'react';
 import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { updateSession } from '@/api/sessions';
-import { keepSavingOver, movedText, unsavedText } from '@/api/keep-saving';
+import { keepSavingOver, movedText, stopSaving, unsavedText } from '@/api/keep-saving';
 import { WriteSuperseded } from '@/api/write-retry';
 import { forgetHeld, heldDraft, setHeld } from '@/hooks/useNoteGone';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -61,6 +61,10 @@ export function useSessionNote(sessionId: string, initialNote?: string, onNoteCh
     pastRef.current.delete(text);
     lastSavedRef.current = text;
   };
+  /** A text merged with a newer version of the note, not in the box yet. */
+  const meetingRef = useRef<{ text: string; version: string } | null>(null);
+  /** The text shown is one an earlier visit left, still on its way: the first edit takes it back. */
+  const earlierRef = useRef(sentRef.current.size > 0);
   const sessionRef = useRef(sessionId);
   const goneRef = useRef(false);
 
@@ -68,9 +72,17 @@ export function useSessionNote(sessionId: string, initialNote?: string, onNoteCh
   // has no other place to hold them, so the other text goes under what is typed.
   const meet = useLeanCallback((base: string, ours: string, theirs: string) => {
     const merge = threeWayMerge(base, ours, theirs);
-    moveTo(theirs);
-    handleChange(merge.ok ? merge.merged : `${tidyNote(ours)}\n\n${theirs}`);
+    const both = merge.ok ? merge.merged : `${tidyNote(ours)}\n\n${theirs}`;
+    handleChange(both, theirs);
+    if (both === noteRef.current) moveTo(theirs);
+    else meetingRef.current = { text: both, version: theirs };
   }, []);
+  // The version moves only as the box shows the text made from it: a key, a blur or the panel closing
+  // before that still has the old text, and would be saved over the other writer's words.
+  useLayoutEffect(() => {
+    const met = meetingRef.current;
+    if (met && note === met.text) { meetingRef.current = null; moveTo(met.version); }
+  });
 
   // Sync when the session changes, or when the note changed elsewhere.
   useEffect(() => {
@@ -86,6 +98,8 @@ export function useSessionNote(sessionId: string, initialNote?: string, onNoteCh
     sessionRef.current = sessionId;
     sentRef.current = onItsWay(sessionId);
     pastRef.current = new Set();
+    meetingRef.current = null;
+    earlierRef.current = sentRef.current.size > 0;
     setNote(unsavedText(saveKey(sessionId)) ?? next);
     lastSavedRef.current = next;
     setSaveStatus('idle');
@@ -95,13 +109,13 @@ export function useSessionNote(sessionId: string, initialNote?: string, onNoteCh
     if (held && (initialNote !== undefined || !held.base)) { forgetHeld(saveKey(sessionId)); meet(held.base ?? '', held.md, next); }
   }, [sessionId, initialNote]);
 
-  const saveNote = useCallback(async (value: string) => {
-    if (value === lastSavedRef.current || value === sendingRef.current) return;
+  /** `base`: the version `value` was made from, when the box may not show it yet (a merge). */
+  const saveNote = useCallback(async (value: string, base = lastSavedRef.current) => {
+    if (value === base || value === sendingRef.current) return;
     sendingRef.current = value;
     const sent = sentRef.current;
     sent.add(value);
     setSaveStatus('saving');
-    const base = lastSavedRef.current;
     const gone = () => goneRef.current || sessionRef.current !== sessionId;
     try {
       const { text: landed } = await keepSavingOver(saveKey(sessionId), { text: value, base, hash: computeContentHashClient(base) }, 'a session note',
@@ -111,8 +125,8 @@ export function useSessionNote(sessionId: string, initialNote?: string, onNoteCh
       if (held && sent.has(held.md)) forgetHeld(saveKey(sessionId));
       // The answer can come long after (a restart): the panel may show another session by then.
       if (sessionRef.current !== sessionId) return;
-      moveTo(landed);
-      if (landed !== value && noteRef.current === value) setNote(landed); // merged while another session was shown
+      if (landed === value) { meetingRef.current = null; pastRef.current.add(base); moveTo(landed); }
+      else meet(lastSavedRef.current, noteRef.current, landed); // merged while another session was shown
       setSaveStatus('saved');
       clearTimeout(savedIndicatorRef.current);
       savedIndicatorRef.current = setTimeout(() => setSaveStatus('idle'), 2000);
@@ -133,10 +147,12 @@ export function useSessionNote(sessionId: string, initialNote?: string, onNoteCh
     }
   }, [sessionId, onNoteChanged]);
 
-  const handleChange = useCallback((value: string) => {
+  const handleChange = useCallback((value: string, madeFrom?: string) => {
+    if (earlierRef.current) { earlierRef.current = false; stopSaving(saveKey(sessionId)); }
+    meetingRef.current = null;
     setNote(value);
     clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => saveNote(value), 1000);
+    debounceRef.current = setTimeout(() => saveNote(value, madeFrom), 1000);
   }, [saveNote]);
 
   const finish = useLeanCallback(() => {

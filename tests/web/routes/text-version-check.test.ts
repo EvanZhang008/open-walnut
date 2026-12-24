@@ -6,6 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import { createMockConstants } from '../../helpers/mock-constants.js';
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-text-version'));
@@ -20,6 +21,8 @@ import { addTask, getTask, updateNote, _resetForTesting } from '../../../src/cor
 import { closeDb } from '../../../src/core/task-db.js';
 import { closeDb as closeSessionDb } from '../../../src/core/session-db.js';
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js';
+import { closeOriginals, maskRemembering } from '../../../src/core/credential-originals.js';
+import Database from '../../../src/lib/sqlite.js';
 import { computeContentHash } from '../../../src/utils/file-ops.js';
 import { WALNUT_HOME } from '../../../src/constants.js';
 
@@ -33,6 +36,7 @@ app.use(errorHandler);
 const reset = async () => {
   closeDb();
   closeSessionDb();
+  closeOriginals();
   _resetSessionTrackerForTesting();
   _resetForTesting();
   await fs.rm(WALNUT_HOME, { recursive: true, force: true });
@@ -118,6 +122,25 @@ it('a note written by an agent between the read and the save is not taken out', 
   const res = await request(app).put(`/api/tasks/${task.id}/note`).send({ content: 'read, mine', expectedHash: computeContentHash('read') });
   expect(res.status).toBe(409);
   expect((await getTask(task.id)).note).toContain('added by the agent');
+});
+
+it.each(['note', 'summary'] as const)('a refused save leaves the kept original of a masked line in the stored %s', async (field) => {
+  const originals = () => {
+    const d = new Database(path.join(WALNUT_HOME, 'credential-originals.sqlite'), { readonly: true });
+    try { return d.prepare('SELECT field, original, masked FROM originals').all(); } finally { d.close(); }
+  };
+  const { task } = await addTask({ title: 'A task' });
+  const save = (content: string, expectedHash?: string) => request(app).put(`/api/tasks/${task.id}/${field}`).send({ content, expectedHash });
+  await save('old');
+  const invented = 'Larch-Oak-42!';
+  const masked = maskRemembering(`the login password: ${invented} for staging`);
+  expect(masked).not.toContain(invented);
+  await save(masked);
+  const kept = originals();
+  expect(kept).toHaveLength(1);
+  expect((await save('old, mine', computeContentHash('old'))).status).toBe(409);
+  expect((await getTask(task.id))[field]).toBe(masked);
+  expect(originals()).toEqual(kept);
 });
 
 describe('a session patch', () => {
