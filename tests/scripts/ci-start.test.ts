@@ -369,6 +369,20 @@ else { process.stderr.write('unexpected ' + args.join(' ')); process.exit(1) }
     })
   })
 
+  it('a run that ended past the walk is still followed: its leg that got no Mac runs again', () => {
+    // 2026-12-24: 128 commits landed while CI run 51481309346 went; it ended with three required
+    // legs that never got a Mac, no ask found it, and none of them ran.
+    const far = 'f'.repeat(40)
+    const ended = run(1, far, 'completed', { conclusion: 'failure' })
+    const jobs = [{ id: 12, name: 'Release rehearsal (macos-26)', conclusion: 'cancelled', runner_name: '', steps: [] }]
+    withState({ head: HEAD, chain: [HEAD, MID], bySha: {}, lists: { 'ci.yml': [ended] }, byId: { 1: ended }, jobs: { 1: jobs }, rerun: { ...ended, status: 'queued', conclusion: null }, dispatched: fresh() }, (go, calls) => {
+      const r = go()
+      expect(r.code, r.out).toBe(0)
+      expect(calls().filter((c) => c.includes('/rerun'))).toEqual(['-X POST repos/{owner}/{repo}/actions/jobs/12/rerun'])
+      expect(dispatches(calls())).toEqual([])
+    })
+  })
+
   it('never dispatches again while the runs index lags behind the run it started', () => {
     // The index would show main idle (2026-10-05: six hours stale); the fake refuses every list
     // from it, so only the per-commit query and the run itself can answer.

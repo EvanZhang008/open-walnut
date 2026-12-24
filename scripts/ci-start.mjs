@@ -241,16 +241,19 @@ function lastRuns(head) {
 }
 
 /**
- * Runs of main going on a commit the walk did not reach, each read again by id. The walk reads
+ * The newest run of main, and any going, on a commit the walk did not reach, each read again by id.
+ * The walk reads
  * `CHAIN_DEPTH` of main's commits, and on 2026-12-03 103 landed within the hour CI run 47119279787
  * waited for macOS machines: the walk missed it, and a second run started beside it (47130483839).
  * GitHub's list of the workflow's runs (no branch or status filter: those the stale index answers)
- * names the newest; each is read again by id, as the list may still call an ended run going.
+ * names the newest; each is read again by id, as the list may still call an ended run going. The
+ * newest counts ended too: on 2026-12-24, 128 commits landed while CI run 51481309346 went, and once
+ * it ended its legs that got no Mac were not run again, as no ask found it.
  */
-function goingPastTheWalk(runs) {
+function pastTheWalk(runs) {
   const seen = new Set(runs.map((r) => String(r.id)))
   const listed = gh([`repos/{owner}/{repo}/actions/workflows/${CI_WORKFLOW}/runs?per_page=30&page=1`]).workflow_runs ?? []
-  return mainRuns(listed).filter((r) => GOING.has(r.status) && !seen.has(String(r.id)))
+  return mainRuns(listed).sort(newestFirst).filter((r, i) => (i === 0 || GOING.has(r.status)) && !seen.has(String(r.id)))
     .map((r) => gh([`repos/{owner}/{repo}/actions/runs/${r.id}`]))
 }
 
@@ -372,7 +375,9 @@ function main() {
 
 /** What follows the runs of main, a leg that got no machine, then the next run of CI. */
 function ciTurn(head, dryRun, own) {
-  const runs = lastRuns(head)
+  const walked = lastRuns(head)
+  // A run going anywhere on main holds the next one, reached by the walk or not.
+  const runs = [...walked, ...own('listing the newest runs of CI', () => pastTheWalk(walked), [])]
   const ended = endedRun(runs)
   own('dispatching what follows the runs of main', () => follow(ended, dryRun, lastNightlySha()), undefined)
   // Reading the ended run's legs asks GitHub nothing: when that fails, nothing runs again and the
@@ -381,8 +386,7 @@ function ciTurn(head, dryRun, own) {
   // HTTP 502 every time, and every ask stopped here, so main's new head got no run.)
   const plan = own(`reading the legs of CI run ${ended?.id}`, () => retryPlan(ended), null)
   if (own(`running a leg of CI run ${ended?.id} again`, () => retry(ended, plan, dryRun), true)) return
-  // A run going anywhere on main holds the next one, reached by the walk or not.
-  const verdict = decide({ head, runs: [...runs, ...own('listing the newest runs of CI', () => goingPastTheWalk(runs), [])] })
+  const verdict = decide({ head, runs })
   console.log(verdict.reason)
   if (!verdict.start || dryRun) return
   // Listed on its commit: main's head when it was dispatched, which may have moved since.
