@@ -366,7 +366,10 @@ export function setQuerySegmentObserver(observer: QuerySegmentObserver | null): 
 
 /** A hybrid query slower than this logs ONE warn line with its segments. Under
  *  the 150ms embed deadline plus the keyword lanes, anything past half a second
- *  means the machine (or the pool) is the problem, and the split says which. */
+ *  means the machine (or the pool) is the problem, and the split says which. A caller that gave its
+ *  semantic half longer than this (an agent's 2.5 s) and got it within that time is not slow: those
+ *  lines raised a health alarm for searches that did what they were asked (2026-12-24). One that
+ *  waited and still went without is logged from here on, whatever it gave. */
 export const SLOW_QUERY_LOG_MS = 500;
 /**
  * Minimum gap between two slow-query warn lines.
@@ -1081,7 +1084,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
         try {
           searchOptions.onSemantic?.(semantic);
         } catch { /* same rule for the caller's hook */ }
-        if (seg.totalMs > SLOW_QUERY_LOG_MS) {
+        if (seg.totalMs > (seg.semantic === 'timeout' ? SLOW_QUERY_LOG_MS : Math.max(SLOW_QUERY_LOG_MS, deadline))) {
           const at = Date.now();
           if (at - slowLoggedAt < SLOW_QUERY_LOG_MIN_GAP_MS) {
             slowSuppressed++;

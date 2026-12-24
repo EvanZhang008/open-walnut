@@ -344,6 +344,40 @@ describe('query segment instrumentation', () => {
     }
   });
 
+  it('a search answered within the time its caller gave it is not slow; one that went without its semantic half is', async () => {
+    const lines: string[] = [];
+    const index = createSearchIndex({
+      dbPath: ':memory:', kinds: KINDS,
+      logger: (_level, msg) => { if (msg.includes('slow query')) lines.push(msg); },
+    });
+    index.upsert({ kind: 'task', ref: 't1', title: 'retry timeout fix', updatedAt: 1 });
+    let seen: { totalMs: number; semantic: string } = { totalMs: 700, semantic: 'ok' };
+    setQuerySegmentObserver((seg) => { Object.assign(seg, seen); });
+    try {
+      await index.searchSemantic('retry timeout', { semanticDeadlineMs: 2_500 });
+      expect(lines).toHaveLength(0);
+      seen = { totalMs: 700, semantic: 'timeout' };
+      await index.searchSemantic('retry timeout', { semanticDeadlineMs: 2_500 });
+      expect(lines).toHaveLength(1);
+    } finally {
+      setQuerySegmentObserver(null);
+      index.close();
+    }
+    const other = createSearchIndex({
+      dbPath: ':memory:', kinds: KINDS,
+      logger: (_level, msg) => { if (msg.includes('slow query')) lines.push(msg); },
+    });
+    seen = { totalMs: 2_501, semantic: 'ok' };
+    setQuerySegmentObserver((seg) => { Object.assign(seg, seen); });
+    try {
+      await other.searchSemantic('retry timeout', { semanticDeadlineMs: 2_500 });
+      expect(lines).toHaveLength(2);
+    } finally {
+      setQuerySegmentObserver(null);
+      other.close();
+    }
+  });
+
   it('a storm of slow lanes collapses into ONE line that carries the suppressed count', async () => {
     // The threshold fires per LANE (one /api/search = three legs; the agent lane
     // fans out variants), and it fires exactly when the machine is loaded — so
