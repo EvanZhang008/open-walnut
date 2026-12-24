@@ -173,8 +173,13 @@ const TO_READ: ReadonlySet<HeadStatus> = new Set<HeadStatus>(['read', 'fyi']);
  * message of a card Acknowledged but one snoozed, its head "Need you to read" until his Clear all). Pure.
  */
 export function heldHeadStatus(was: HeadStatus | null, now: HeadStatus | null): HeadStatus | null {
-  if (!was || !now || ASKS_HIM.has(now)) return was;
-  return ASKS_HIM.has(was) && !TO_READ.has(was) ? was : now;
+  if (!was || !now) return was;
+  // A decision he answered stays as at his press, whatever else asks.
+  if (ASKS_HIM.has(was) && !TO_READ.has(was)) return was;
+  // His Undo: the message asks to be read again, also on a card drawn anew since the press (List, Tree, List), whose
+  // `was` is already the word after it. An answer that is news ends the hold itself (ack-stay-draw.ts settleStays).
+  if (TO_READ.has(now)) return now;
+  return ASKS_HIM.has(now) ? was : now;
 }
 
 /**

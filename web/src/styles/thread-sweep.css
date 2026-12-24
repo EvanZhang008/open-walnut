@@ -67,8 +67,18 @@
    row's own threshold (thread-list-bar.css) both stand on one line. */
 .thread-sweep > .thread-sweep-older-ask { flex-direction: column; align-items: flex-start; gap: 4px; }
 .thread-sweep-older:focus { outline: none; }
-/* What an Undo could not bring back: quiet words under the line. */
-.thread-sweep > .thread-sweep-undone { padding: 0 0 0 10px; color: var(--fg-secondary); }
+/* The news of the row (an Acknowledge the server refused, an Undo that failed or could not bring
+   everything back): over the top of the list, under the row, so no card moves when it comes or goes.
+   One line each, cut as every line of the sweep is, with a ground and an edge of its own. */
+/* Placed by the row in a short pane and on a phone too, where the row is not kept at the top (thread-list-bar.css). */
+.thread-list-bar:has(> .thread-sweep > .thread-sweep-news):not([data-thread-list-bar]) { position: relative; z-index: 1; }
+.thread-sweep-news { position: absolute; z-index: 1; top: 100%; left: 0; right: 0; display: flex; flex-direction: column; gap: 4px; }
+.thread-sweep-news > p {
+  display: flex; align-items: center; flex-wrap: nowrap; gap: 8px; min-width: 0; min-height: 44px; box-sizing: border-box; margin: 0; padding: 6px 10px;
+  background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow-md);
+}
+.thread-sweep-news > p > .thread-sweep-words { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-sweep-news > p > .btn { flex: none; white-space: nowrap; }
 
 /* Which cards "Acknowledge all before" reads: two rows of a menu (the family's quiet full-width key
    with role=menuitem: lit where the keyboard or the pointer is, the whole width to press), each what

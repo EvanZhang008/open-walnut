@@ -214,6 +214,8 @@ describe('the head of a card his press greys', () => {
     expect(heldHeadStatus('read', head('read', true)), 'his press still out').toBe('read')
     for (const next of ['wait', 'wip', 'done'] as const) expect(heldHeadStatus('read', head(next, true)), next).toBe(next)
     expect(heldHeadStatus('read', head('read', false)), 'after his Undo').toBe('read')
+    expect(heldHeadStatus('wait', head('read', false)), 'after his Undo on a card drawn anew since his press').toBe('read')
+    expect(heldHeadStatus('decide', 'read'), 'a decision he answered, another message unread').toBe('decide')
     expect(heldHeadStatus('decide', 'wip'), 'a decision he answered stays as at his press').toBe('decide')
   })
 })

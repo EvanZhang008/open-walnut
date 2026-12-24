@@ -13,7 +13,7 @@
  * Made-up threads only. Its own leads, one per width: no other spec reads them.
  */
 import fs from 'node:fs'
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Page, type Route } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
@@ -134,9 +134,28 @@ for (const l of leads) {
     await expect(r.getByTestId('thread-sweep-older-words')).toBeVisible({ timeout: 30_000 })
     await still('its Undo')
 
-    await r.getByTestId('thread-sweep-older-ack').click()
-    await yes.click()
-    await expect(r.getByTestId('thread-sweep-undo')).toBeVisible({ timeout: 30_000 })
+    // An Undo that fails, then one that could not bring every card back: what each says lies over the list.
+    const UNDO = '**/api/v1/org/threads-sweep/undo'
+    const again = async () => { await r.getByTestId('thread-sweep-older-ack').click(); await yes.click(); await expect(r.getByTestId('thread-sweep-undo')).toBeVisible({ timeout: 30_000 }) }
+    const refuse = (route: Route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'The disk is full.' }) })
+    const partly = async (route: Route) => { const res = await route.fetch(); await route.fulfill({ response: res, json: { ...((await res.json()) as object), cards: 1, gone: 1 } }) }
+    await again()
+    for (const [what, answer, news] of [['an Undo that fails', refuse, 'thread-sweep-failure'], ['an Undo that left a card closed', partly, 'thread-sweep-undone']] as const) {
+      await p.route(UNDO, answer)
+      still = await watch(p)
+      await r.getByTestId('thread-sweep-undo').click()
+      await expect(r.getByTestId(news)).toBeVisible({ timeout: 30_000 })
+      await still(what)
+      expect(await r.getByTestId(news).evaluate((el) => { const b = el.getBoundingClientRect(), bar = el.closest('[data-testid="thread-list-bar"]')!.getBoundingClientRect(); return b.top - bar.bottom }), `what ${what} says stands under the row`).toBeLessThan(6)
+      await shot(news)
+      await p.unroute(UNDO, answer)
+      still = await watch(p)
+      await r.getByTestId(`${news}-close`).click()
+      await expect(r.getByTestId(news)).toHaveCount(0)
+      await still(`the close of what ${what} says`)
+    }
+
+    await again()
     still = await watch(p)
     await p.evaluate(() => (window as unknown as { __undoOver: () => void }).__undoOver())
     await expect(r.getByTestId('thread-sweep-undo')).toHaveAttribute('aria-disabled', 'true')

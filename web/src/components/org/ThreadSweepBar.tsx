@@ -24,7 +24,7 @@
  * pressed only greys). So the decisions key and the older cards' line stay for the visit, greyed at
  * none ("0 decisions open"), the line of an acknowledged batch is the older line with other words and its
  * Undo in the key's place, and an Undo whose time is over stays, greyed. (A failure, and what an Undo
- * could not bring back as it was, are news and have a line of their own.)
+ * could not bring back as it was, are news: they lie over the top of the list and move nothing in it.)
  * Guard: tests/e2e/browser/thread-sweep-still.spec.ts.
  */
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
@@ -133,13 +133,6 @@ function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
           <span className="thread-sweep-note" role="status" data-testid="thread-sweep-note">{sweep.note && <>{sweep.note}{sweep.note !== NOTHING_TO_ACK && <>{' · '}<kbd className="wn-key">Space</kbd> scrolls</>}</>}</span>
         </span>
       </div>
-      {sweep.refused && (
-        <p className="thread-sweep-refused" role="alert" data-testid="thread-sweep-refused">
-          <span className="org-thread-error thread-sweep-words thread-sweep-refused-words" data-testid="thread-sweep-refused-words" title={sweep.refused.title}>{refusedWords(sweep.refused.title, sweep.refused.press)}</span>
-          <button type="button" className="btn btn-sm" data-testid="thread-sweep-refused-back" onClick={sweep.back}>{REFUSED_BACK}</button>
-          <NoticeClose onClose={() => { sweep.dismissRefused(); lineLeft(); }} label="Dismiss: the card keeps its own line" testId="thread-sweep-refused-close" />
-        </p>
-      )}
       {doneLine ? (
         <p ref={doneRef} className="thread-sweep-older thread-sweep-older-ask" data-testid="thread-sweep-older-done" tabIndex={-1}>
           <span className="thread-sweep-said thread-sweep-words" data-testid="thread-sweep-older-done-words">{ICON_CHECK}{ACK_WORD} {olderCards(doneLine.cards)}</span>
@@ -148,14 +141,27 @@ function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
       ) : olderLine && (
         <OlderLine node={node} older={sweep.older || brought} day={sweep.day} onPress={() => setUndone(null)} onDone={(b) => { inView.current = sweep.older; setFailure(null); setBatch(b); }} />
       )}
-      {undone && !doneLine && (
-        <p className="thread-sweep-undone" role="status" data-testid="thread-sweep-undone">
-          <span className="thread-sweep-words" data-testid="thread-sweep-undone-words">{undone}</span>
-          <NoticeClose onClose={() => { setUndone(null); lineLeft(); }} testId="thread-sweep-undone-close" />
-        </p>
+      {/* What went wrong or came back otherwise is news, not a line of the row: it lies over the top of the list
+          till he closes it or presses there again, and no card gives way to it (thread-sweep.css). */}
+      {(sweep.refused || (undone && !doneLine) || (failure && doneLine)) && (
+        <div className="thread-sweep-news">
+          {sweep.refused && (
+            <p className="thread-sweep-refused" role="alert" data-testid="thread-sweep-refused">
+              <span className="org-thread-error thread-sweep-words thread-sweep-refused-words" data-testid="thread-sweep-refused-words" title={sweep.refused.title}>{refusedWords(sweep.refused.title, sweep.refused.press)}</span>
+              <button type="button" className="btn btn-sm" data-testid="thread-sweep-refused-back" onClick={sweep.back}>{REFUSED_BACK}</button>
+              <NoticeClose onClose={() => { sweep.dismissRefused(); lineLeft(); }} label="Dismiss: the card keeps its own line" testId="thread-sweep-refused-close" />
+            </p>
+          )}
+          {undone && !doneLine && (
+            <p className="thread-sweep-undone" role="status" data-testid="thread-sweep-undone">
+              <span className="thread-sweep-words" data-testid="thread-sweep-undone-words">{undone}</span>
+              <NoticeClose onClose={() => { setUndone(null); lineLeft(); }} testId="thread-sweep-undone-close" />
+            </p>
+          )}
+          {/* Why the Undo did not happen, until his next press or its close. */}
+          {failure && doneLine && <SweepFailure why={failure} testId="thread-sweep-failure" onClose={() => { setFailure(null); lineLeft(); }} />}
+        </div>
       )}
-      {/* Why the Undo above did not happen, in its place until the next press. */}
-      {failure && doneLine && <SweepFailure why={failure} testId="thread-sweep-failure" />}
     </div>
   );
 }
@@ -166,8 +172,8 @@ function DecisionsKey({ sweep }: { sweep: ThreadSweep }) {
 }
 
 /** Why a press on the bar's line did not happen: one line under the Undo (its words a span, cut as every line of the row is: thread-sweep.css), whole inside the choice. */
-function SweepFailure({ why, testId, className = '' }: { why: string; testId: string; className?: string }) {
-  return <p className={`org-thread-error ${className}`.trim()} role="alert" data-testid={testId}><span className="thread-sweep-words">{why}</span></p>;
+function SweepFailure({ why, testId, className = '', onClose }: { why: string; testId: string; className?: string; onClose?: () => void }) {
+  return <p className={`org-thread-error ${className}`.trim()} role="alert" data-testid={testId}><span className="thread-sweep-words">{why}</span>{onClose && <NoticeClose onClose={onClose} testId={`${testId}-close`} />}</p>;
 }
 
 /** Up and Down move the focus between the rows of the choice, as in every menu. */

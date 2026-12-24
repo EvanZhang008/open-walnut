@@ -591,6 +591,15 @@ for (const width of WIDTHS) {
     await expect(head, 'after his Undo').toHaveText('Need you to read')
     await last.getByTestId('org-thread-entry-ack').click()
     await expect(head).toHaveText('Wait')
+    // The same after the List was drawn anew: to the Tree and back.
+    const way = (to: 'tree' | 'list') => page.locator('.main-page-session-column').getByTestId(`org-threads-view-${to}`).click()
+    await way('tree')
+    await expect(page.locator('.main-page-session-column').getByTestId('org-threads-tree')).toBeVisible()
+    await way('list')
+    await expect(head).toHaveText('Wait')
+    await bring(last)
+    await last.getByTestId('thread-ack-stay-undo').click()
+    await expect(head, 'after his Undo in a List drawn anew').toHaveText('Need you to read')
   })
 
   test(`${width}: Reply on every status opens there, keeps his words through another Acknowledge, and is filed under that message`, async ({ page, request }) => {
