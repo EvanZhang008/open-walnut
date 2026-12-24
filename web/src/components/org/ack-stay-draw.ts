@@ -11,7 +11,7 @@ import type { StayHold } from './thread-moves';
 import { REPLIED_WORD } from './stay-words';
 import { answersReadOn, type AckSeen } from './thread-left';
 import { leftOnPress } from './thread-pressed';
-import { DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, greyedAgain, hisDoing, newerForHim, placeAfterUndo, placeOf, placeOnly, readBase, readOf, rowOf, unreadAnswerLeft, undoAnswered, undoAtOnce, undoRefused, undoStay, type AckStays, type FiledPress, type Stay } from './ack-stay';
+import { DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, greyedAgain, hisDoing, newerForHim, placeAfterUndo, placeOf, placeOnly, readBase, readOf, rowOf, unreadAnswerLeft, undoAnswered, undoAtOnce, undoRefused, undoStay, withSummaryOf, type AckStays, type FiledPress, type Stay } from './ack-stay';
 
 /** `id` is no longer greyed, its card and its boxes: news on it. The timer goes on for the others, and ends with the last. Pure. */
 export function dropStay(m: AckStays, id: string): AckStays {
@@ -330,7 +330,7 @@ export function greyedLive(live: OrgThread, s: Stay): OrgThread {
   const fields = s.said || s.gone ? CHOICE_FIELDS : PLACE_FIELDS;
   // His words from a box's own field (`drawn`) are shown by no field: drawn as filed, never hidden till the stay's end.
   if (s.drawn) return inPlace(asAtPress(live, s.row), s.row, fields);
-  return withoutHisWords(inPlace(asAtPress(s.said ? withoutOwed(live, s) : live, s.row), s.row, fields), s);
+  return withoutHisWords(inPlace(asAtPress(s.said ? withoutOwed(withSummaryOf(live, s.row), s) : live, s.row), s.row, fields), s);
 }
 
 /**

@@ -321,10 +321,23 @@ export function headWordOf(m: AckStays, id: string, acks: readonly { id: string;
 }
 
 /**
- * Something newer for him on `now` than on `was` (his row at his choice): his own words filed since,
- * waiting for an answer, left out. Pure.
+ * `now` with the summary `was` (his row at his press) had, when what stands there since is his own words
+ * ("You wrote back: ...": how the letter or Board choice he answered ended) or nothing: his press did
+ * that, and drawn under his hand it said his words a second time and made the card grow (2026-12-24, 55 px). Pure.
  */
-export function newerForHim(now: OrgThread, was: OrgThread, base: string): boolean {
+export function withSummaryOf(now: OrgThread, was: OrgThread): OrgThread {
+  if ((now.reply_by !== 'human' && now.reply?.trim()) || (now.reply === was.reply && now.replyAt === was.replyAt)) return now;
+  const { reply: _r, replyAt: _a, reply_by: _b, ...rest } = now;
+  const { reply, replyAt, reply_by } = was;
+  return { ...rest, ...(reply !== undefined ? { reply } : {}), ...(replyAt !== undefined ? { replyAt } : {}), ...(reply_by !== undefined ? { reply_by } : {}) };
+}
+
+/**
+ * Something newer for him on `now` than on `was` (his row at his choice): his own words filed since,
+ * waiting for an answer, left out, and so is the line of how the letter he wrote back on ended. Pure.
+ */
+export function newerForHim(row: OrgThread, was: OrgThread, base: string): boolean {
+  const now = withSummaryOf(row, was);
   const had = new Set(was.messages.map((x) => x.id));
   const own = now.messages.some((x) => !had.has(x.id) && !x.answer);
   return readBase(own ? { ...now, messages: now.messages.filter((x) => had.has(x.id) || !!x.answer) } : now) > base;

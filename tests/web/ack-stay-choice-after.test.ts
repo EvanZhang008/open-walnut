@@ -66,6 +66,25 @@ describe('the stay model after his choice', () => {
     expect(drawStays([answered], m)![0]!.messages.map((x) => x.id), 'a real answer is drawn').toEqual([...t.messages.map((x) => x.id), his.id])
   })
 
+  // 2026-12-24: the letter ended with his words and its line said them again, as news, and the options went.
+  it('a letter he wrote back on stays as at his press: the line of how it ended is no news and is not drawn', () => {
+    const options = [{ id: 'a', label: 'The sunny bed' }, { id: 'b', label: 'The shady bed' }]
+    const t = { ...decision('th-basil0000109'), options: undefined, letter: { id: 'lt-basil-1', task: 'task-basil', options }, reply: 'Both beds are dug.', replyAt: iso(-10) } as unknown as Thread
+    const asks = 'Which bed is warmer?'
+    const m = stayChose(NO_STAYS, t, T0, 'Replied', false, asks)
+    const filed = filedRead(t, asks)
+    const ended = { ...filed, letter: { ...t.letter!, done: true }, reply: `You wrote back: \u201c${asks}\u201d`, replyAt: iso(1), reply_by: 'human' } as unknown as Thread
+    const said = { ...ended, reply: undefined, replyAt: undefined, reply_by: undefined } as unknown as Thread
+    for (const [name, live] of [['its line on the card', ended], ['his message says it instead', said]] as const) {
+      const now = settleStays(m, [live], listed(live), true)
+      expect(cardGreyed(now, t.id), name).toBe(true)
+      const drawn = drawStays([live], now)![0]!
+      expect([drawn.reply, drawn.letter?.done, drawn.messages.length], name).toEqual([t.reply, undefined, t.messages.length])
+    }
+    const answered = { ...ended, reply: 'The sunny one, by two degrees.', replyAt: iso(3), reply_by: 'task:task-basil' } as unknown as Thread
+    expect(cardGreyed(settleStays(m, [answered], listed(answered), true), t.id), 'the answer is news').toBe(false)
+  })
+
   it('the decision box greyed alone keeps the card as at his answer while words are written on it; greyed whole, they are drawn', () => {
     const t = decision('th-basil0000108')
     // The node's update being written on the card meanwhile: its summary, newer than his answer.
