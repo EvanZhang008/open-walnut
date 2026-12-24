@@ -26,6 +26,7 @@
  * one statement behind it.
  */
 import { RESCORE_BUDGET_MS, type Embedder, type RecallHit } from './embedder.js';
+import type { VectorReads } from './vector-reads.js';
 
 /** Docs a borrower's recall reads at most, newest first. */
 export const BORROWED_RECALL_MAX_DOCS = 5_000;
@@ -55,8 +56,9 @@ export function embedderLoanOf(index: object): EmbedderLoan | undefined {
   return loans.get(index);
 }
 
-/** The lender's embedder as the borrower at `dbPath` sees it (no dbPath: in-thread rescore, no recall). */
-export function borrowedEmbedder(loan: EmbedderLoan, dbPath: string | undefined, recallIds?: RecallIds): Embedder {
+/** The lender's embedder as the borrower at `dbPath` sees it (no dbPath: in-thread rescore, no recall).
+ *  `reads`: the borrower's own file read without an embed worker (vector-reads.ts). */
+export function borrowedEmbedder(loan: EmbedderLoan, dbPath: string | undefined, recallIds?: RecallIds, reads?: VectorReads): Embedder {
   const own = loan.embedder;
   let disposed = false;
   /** The borrower's best `k` docs by meaning; none when its worker cannot read them in time. */
@@ -65,7 +67,7 @@ export function borrowedEmbedder(loan: EmbedderLoan, dbPath: string | undefined,
     if (!own.recallRead || !dbPath || !recallIds) return none;
     const ids = recallIds(BORROWED_RECALL_MAX_DOCS);
     if (ids.length === 0) return none;
-    const read = await own.recallRead(vec, ids, RESCORE_BUDGET_MS, BORROWED_RECALL_WORK_MS, dbPath);
+    const read = await own.recallRead(vec, ids, RESCORE_BUDGET_MS, BORROWED_RECALL_WORK_MS, dbPath, reads);
     if (!read || disposed) return none;
     const hits = [...read.best].sort((a, b) => b[1] - a[1]).slice(0, k).map(([docId, cos]) => ({ docId, cos }));
     return { hits, partial: read.partial };
@@ -80,19 +82,28 @@ export function borrowedEmbedder(loan: EmbedderLoan, dbPath: string | undefined,
         vec: reply.vec,
         recall: recall.hits,
         ...(reply.source ? { source: reply.source } : {}),
+        ...(reply.by ? { by: reply.by } : {}),
         ...(recall.partial ? { recallPartial: true } : {}),
       };
     },
-    embedPassages(texts) {
-      if (disposed) return Promise.reject(new Error('borrowed embedder released'));
-      return own.embedPassages(texts);
+    // The doc is not passed on: another machine keeps a copy of the LENDER's docs, never of these,
+    // so who may read them there is not known, and these texts stay here (embedder.ts embedPassages).
+    async embedPassages(texts, doc) {
+      if (disposed) throw new Error('borrowed embedder released');
+      const since = Date.now();
+      const rows = await own.embedPassages(doc ? texts.slice(0, 1) : texts);
+      doc?.embedded?.('local', rows.length, Date.now() - since);
+      return rows;
     },
     ...(own.rescore && dbPath
-      ? { rescore: async (vec: Int8Array, ids: number[], budgetMs: number) => (disposed ? null : own.rescore!(vec, ids, budgetMs, dbPath)) }
+      ? { rescore: async (vec: Int8Array, ids: number[], budgetMs: number) => (disposed ? null : own.rescore!(vec, ids, budgetMs, dbPath, reads)) }
       : {}),
     async suspend() { /* the lender's workers */ },
     resume() { /* the lender's workers */ },
     isSuspended: () => disposed || own.isSuspended(),
+    elsewhere: () => ({ query: !disposed && own.elsewhere().query, passages: false }),
+    embedCounts: () => own.embedCounts(),
+    space: own.space,
     available: () => own.available(),
     running: () => (disposed ? { query: false, passage: false } : own.running()),
     // The lender's worker: its cold load is the one a borrowed query waits on.

@@ -58,6 +58,9 @@ export function backfillBatchLogFields(
     ...(result.spares ? { spares: result.spares } : {}),
     // Which kinds the passages belong to: without it the log could not say what the worker embeds.
     ...(result.passagesByKind ? { kinds: result.passagesByKind } : {}),
+    // Who embedded them, and how long each took of the batch: this machine, or a follower for it.
+    ...(result.passagesBy ? { by: Object.fromEntries(Object.entries(result.passagesBy).map(([who, c]) => [who, { passages: c.passages, ms: Math.round(c.ms) }])) } : {}),
+    ...(result.waiting ? { waiting: result.waiting.docs } : {}),
     ms: Math.round(elapsedMs),
     yielded: result.yielded ?? null,
     passEmbedded: ctx.passEmbedded,

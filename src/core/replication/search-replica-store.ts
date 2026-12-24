@@ -277,7 +277,7 @@ export function searchReplicaStatus(body: Record<string, unknown>): Promise<Repl
     else publishReady()
     if (!was) log.memory.info('search replica: on', { reason, totalMb, docs: map.size })
     return {
-      ok: true, enabled: true, reason, totalMb, needMb: MODEL_FOOTPRINT_MB, autoMinMb: AUTO_MIN_TOTAL_MB, model,
+      ok: true, enabled: true, reason, totalMb, cpus: os.cpus().length, needMb: MODEL_FOOTPRINT_MB, autoMinMb: AUTO_MIN_TOTAL_MB, model,
       digest: map.digest, inSync, syncedAt: s.syncedAt,
       // From the stamps, not a COUNT over doc_vec (a walk of ~100 MB of pages).
       docs: map.size, vectored: map.countValues((v) => !v.endsWith('n')),
@@ -347,6 +347,13 @@ async function forgetSearchMemo(): Promise<void> {
     const { clearSearchResultCache } = await import('../search.js')
     clearSearchResultCache()
   } catch { /* the memo expires on its own */ }
+}
+
+/** This box's copy, when it is on and open: what embeds for the leader (search-embed-follower.ts). It opens nothing. */
+export async function searchCopyIndex(): Promise<SearchIndex | null> {
+  if (!isFollower() || !enabled) return null
+  const w = await wiring()
+  return w.searchV2IndexOpen() ? w.getSearchV2Index() : null
 }
 
 /** The bodies step: docs as the primary has them, vectors included. */

@@ -190,7 +190,7 @@ describe('nothing of a task kept local reaches a host: the session rows a start 
 })
 
 /** The calls of host-private.ts that build what a host takes. */
-const FILTERS = /\b(hostPrivacyNow|hostPrivacyOf|hostManifest|keptOffHost|keptOffHostNow|ownedRowKept|searchKeyKeptFromHosts|keptVaultFolders|textKeptFromHosts)\(/
+const FILTERS = /\b(hostPrivacyNow|hostPrivacyOf|hostManifest|keptOffHost|keptOffHostNow|ownedRowKept|searchKeyKeptFromHosts|keptVaultFolders|textKeptFromHosts|searchCopyFilterFor)\(/
 
 /** Whether module `f` calls the filter (outside its comments), not only imports it. */
 function callsFilter(f: string): boolean {

@@ -94,8 +94,9 @@ export function confirmRetryMs(tries: number): number {
  * `purge` (WP4): the host's choice turned a copy kind off, the follower drops
  * that kind's store (replication/kinds/gate.ts). A kind without one answers
  * `400 unknown_op`, as an older follower does.
+ * `embed`: the kind 'search' alone, which stores nothing (search-embed-wire.ts).
  */
-export const OPS = ['status', 'sync', 'put', 'purge'] as const
+export const OPS = ['status', 'sync', 'put', 'purge', 'embed'] as const
 export type ReplicaOp = (typeof OPS)[number]
 
 /**

@@ -38,8 +38,11 @@ import { refOfReplicaKey, replicaKey } from '../search/replica-refs.js'
 import { DigestMap } from './search-digest.js'
 import { localFaultSince, noteLocalFault, noteLocalFaultEnded, noteRoundFailure, noteRoundReached, noteWriteTaken } from './round-outage.js'
 import { companionKeepOf } from './companion-keep.js'
-import { keepsAllSearch, searchKeyKept, searchNoteKeyPrefix, type SearchKeep } from './search-replica-keep.js'
-import { hostPrivacyNow, leavesOutPrivate, onHostPrivacyChange, searchKeyKeptFromHosts, type HostPrivacy } from './host-private.js'
+import { searchNoteKeyPrefix } from './search-replica-keep.js'
+import { onHostPrivacyChange } from './host-private.js'
+import { searchCopyFilterFor, type SearchCopyFilterDeps } from './search-copy-filter.js'
+import { createSearchEmbedLeader } from './search-embed-leader.js'
+import { setSearchEmbedElsewhere } from '../search/embed-elsewhere.js'
 import {
   companionSearchMode, manifestValue, type CompanionSearchMode, type CompanionSearchReason, type WireDoc,
 } from './search-replica-wire.js'
@@ -69,7 +72,7 @@ export const EXPORT_BATCH = 16
 /** A follower that does not know kind 'search' is asked again after this. */
 const UNSUPPORTED_REST_MS = 30 * 60_000
 
-export interface SearchReplicaDeps {
+export interface SearchReplicaDeps extends SearchCopyFilterDeps {
   /** This Mac's index, or null when it has none (search off). */
   index: () => SearchIndex | null
   /** Its semantic lane's model; null = keyword only, nothing worth copying. */
@@ -80,12 +83,6 @@ export interface SearchReplicaDeps {
   targets: () => ReplicaTarget[]
   /** Wait between slices of a walk (the event loop's turn). */
   pause?: () => Promise<void>
-  /** What a follower keeps (its notes, memory and skills choices); null or absent: everything. */
-  keep?: (target: ReplicaTarget) => Promise<SearchKeep | null>
-  /** Where note keys start, for the notes a follower leaves out (search-replica-keep.ts). */
-  notePrefix?: string | null
-  /** What a host never holds (host-private.ts): the docs of a task kept local. Absent: hostPrivacyNow. */
-  privacy?: () => Promise<HostPrivacy>
   /**
    * The least time between two synced rounds of one follower (0 or absent: every round).
    * A host follower rests HOST_REST_MS: its copy answers searches only while the Mac is
@@ -113,6 +110,8 @@ export interface FollowerSearchStatus {
   state: 'unavailable' | 'unsupported' | 'mac-keyword-only' | 'off' | 'memory' | 'model' | 'syncing' | 'ready' | 'error'
   reason?: CompanionSearchReason
   totalMb?: number
+  /** Absent from an older follower. */
+  cpus?: number
   needMb?: number
   autoMinMb?: number
   docs?: number
@@ -431,24 +430,21 @@ async function round(deps: SearchReplicaDeps, target: ReplicaTarget, urgent = fa
   try {
     // Shared by every follower; after the first one it reads only what changed meanwhile.
     await refreshMap(index, deps.home, pause)
-    // A follower that leaves notes, memory or skills out gets only the docs it keeps.
-    const keep = deps.keep ? await deps.keep(target) : null
-    const filter = keepsAllSearch(keep) ? null : keep
-    const notePrefix = deps.notePrefix ?? null
-    // A host never holds a kept-local task's docs (host-private.ts); they go as the choice's do.
-    const privacy = leavesOutPrivate(target) ? await (deps.privacy ?? (() => hostPrivacyNow()))() : null
+    // A follower gets only the docs its copy may hold; what it holds of the others goes.
+    const { mayHold } = await searchCopyFilterFor(deps, target)
     const snapshot = new Map<string, string>()
     const dropped = new Set<string>()
     for (const e of map.entries()) {
-      if (searchKeyKept(e.key, filter, notePrefix) && !(privacy && searchKeyKeptFromHosts(e.key, privacy))) snapshot.set(e.key, e.value)
+      if (mayHold(e.key)) snapshot.set(e.key, e.value)
       else dropped.add(e.key)
     }
-    const manifestDigest = filter || dropped.size > 0 ? map.digestWhere((k) => snapshot.has(k)) : map.digest
+    const manifestDigest = dropped.size > 0 ? map.digestWhere((k) => snapshot.has(k)) : map.digest
     const reply = await step(target, { op: 'status', mode, model, digest: manifestDigest })
     noteRoundReached(log.memory, 'search replica', target.id)
     const info = {
       reason: reply.reason as CompanionSearchReason | undefined,
       totalMb: Number(reply.totalMb) || undefined,
+      cpus: Number(reply.cpus) || undefined,
       needMb: Number(reply.needMb) || undefined,
       autoMinMb: Number(reply.autoMinMb) || undefined,
       syncedAt: typeof reply.syncedAt === 'number' ? reply.syncedAt : null,
@@ -555,12 +551,27 @@ export function startSearchReplicaSync(given?: SearchReplicaDeps): { stop: () =>
   let deps: SearchReplicaDeps | null = given ?? null
   const unlisten: Array<() => void> = []
   let wired = false
+  // The followers whose copy is on embed for this index too (search-embed-leader.ts); none is known
+  // before the first round, and until then the index embeds everything itself.
+  const embedFrom = (d: SearchReplicaDeps): void => {
+    unlisten.push(setSearchEmbedElsewhere(createSearchEmbedLeader({
+      targets: d.targets,
+      statuses: followerSearchStatuses,
+      off: async () => (await d.mode()) === 'off',
+      filterFor: (target) => searchCopyFilterFor(d, target),
+      storedPassages: (limit, allow) => d.index()?.storedPassages(limit, allow) ?? [],
+      home: d.home,
+    })))
+  }
   const run = (urgent = false): void => {
     if (stopped) return
     void (async () => {
       deps ??= await defaultDeps()
-      if (!wired && !given) {
-        wired = true
+      if (stopped) return
+      const starting = !wired
+      wired = true
+      if (starting) embedFrom(deps)
+      if (starting && !given) {
         unlisten.push((await import('../search/wiring.js')).onSearchIndexDocChange(noteSearchDocChange))
         unlisten.push((await import('./replica-targets.js')).onReplicaTargetsChanged(soonRound))
         // A task kept or no longer kept: its docs leave or return now, past a host's rest (host-private.ts).

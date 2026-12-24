@@ -16,9 +16,12 @@
 
 import { fork, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { cosineInt8, type RecallRead } from './doc-vec-cosine.js';
+import { createQueryElsewhere, embedSpaceOf, type EmbedElsewhere, type EmbedSpace, type PassageSource } from './embed-elsewhere.js';
 import type { LogFn, WorkerLauncher } from './index.js';
+import { withinMs, type VectorReads } from './vector-reads.js';
 
 export { cosineInt8 };
 
@@ -47,6 +50,10 @@ export interface EmbedderRuntimeConfig {
   workerLauncher?: WorkerLauncher;
   /** Where the worker imports the model library from (index.ts EmbedderConfig). */
   moduleUrl?: () => string | null | undefined;
+  /** Another machine that embeds for this one (index.ts EmbedderConfig). */
+  elsewhere?: () => EmbedElsewhere | null;
+  /** Niceness of the passage worker (index.ts EmbedderConfig). */
+  passageNice?: number;
 }
 
 /** One semantic-recall candidate from the worker's doc-level KNN. */
@@ -62,8 +69,10 @@ export interface QueryEmbedding {
   /** How this reply was served — instrumentation only, never scoring input.
    *  'worker' = fresh inference; 'cache' = LRU hit, no worker round-trip;
    *  'cache-vec' = the worker missed its deadline and a cached vector rescued
-   *  the rescore (recall dropped). */
-  source?: 'worker' | 'cache' | 'cache-vec';
+   *  the rescore (recall dropped);
+   *  'elsewhere' = another machine made the vector (embed-elsewhere.ts), `by` names it. */
+  source?: 'worker' | 'cache' | 'cache-vec' | 'elsewhere';
+  by?: string;
   /** The recall stopped at its time before reading every doc (a borrower's, borrowed-embedder.ts). */
   recallPartial?: boolean;
 }
@@ -88,14 +97,23 @@ export interface RescoreStats {
   failed: number;
 }
 
+/** What was embedded since the open, by who did it ('local', or a name of embed-elsewhere.ts): texts and the time they took. */
+export interface EmbedCounts {
+  query: Record<string, { texts: number; ms: number }>;
+  passage: Record<string, { texts: number; ms: number }>;
+}
+
 export interface Embedder {
   /** Embed one query (optionally with doc-level KNN recall). Resolves null
    *  when the deadline expires or the worker is unavailable — callers degrade
    *  to keyword-only. */
   embedQuery(text: string, deadlineMs?: number, recallK?: number): Promise<QueryEmbedding | null>;
   /** Embed passages (backfill path, no deadline). Throws on worker failure so
-   *  the backfill loop can stop instead of writing garbage. */
-  embedPassages(texts: string[]): Promise<Int8Array[]>;
+   *  the backfill loop can stop instead of writing garbage. With `doc` (the doc they are of), the
+   *  vectors of the first of them, at least one: another machine that may read the doc is asked
+   *  first (embed-elsewhere.ts), else this machine's worker takes one. Without `doc` nothing leaves
+   *  this machine. */
+  embedPassages(texts: string[], doc?: PassageSource): Promise<Int8Array[]>;
   /** The semantic rescore's vector read, done by the QUERY worker on its own
    *  readonly connection so the host thread never pays its cold I/O: max
    *  cosine of `vec` per doc of `ids` (a doc with no usable vector is absent).
@@ -103,12 +121,13 @@ export interface Embedder {
    *  `budgetMs` ran out; the caller then keeps keyword order, never reading the
    *  vectors itself. Present only when the index is a file the worker can open
    *  (config.dbPath). `dbPath` reads another index file instead (a borrower's,
-   *  borrowed-embedder.ts): ids are that file's doc ids. */
-  rescore?(vec: Int8Array, ids: number[], budgetMs: number, dbPath?: string): Promise<Map<number, number> | null>;
+   *  borrowed-embedder.ts): ids are that file's doc ids. A vector made elsewhere, with no warm
+   *  query worker here, is read through `reads` (default this index's own, vector-reads.ts). */
+  rescore?(vec: Int8Array, ids: number[], budgetMs: number, dbPath?: string, reads?: VectorReads): Promise<Map<number, number> | null>;
   /** A borrower's own recall over its file (borrowed-embedder.ts), in the same worker: each doc's
    *  first passage only, the worker reading for at most `workMs` and answering what it has then
    *  (`partial`), yielding between statements to the jobs behind it. Null as rescore's is. */
-  recallRead?(vec: Int8Array, ids: number[], budgetMs: number, workMs: number, dbPath: string): Promise<RecallRead | null>;
+  recallRead?(vec: Int8Array, ids: number[], budgetMs: number, workMs: number, dbPath: string, reads?: VectorReads): Promise<RecallRead | null>;
   /** How the rescores of this process ended (present with rescore). */
   rescoreStats?(): Readonly<RescoreStats>;
   /** Give the model memory back (machine memory pressure): stop both workers
@@ -117,6 +136,11 @@ export interface Embedder {
   suspend(): Promise<void>;
   resume(): void;
   isSuspended(): boolean;
+  /** What another machine can embed for this one now (embed-elsewhere.ts), whatever runs here. */
+  elsewhere(): { query: boolean; passages: boolean };
+  embedCounts(): EmbedCounts;
+  /** The space of its vectors. */
+  readonly space: EmbedSpace;
   /** The model library is on this machine (config.moduleUrl did not answer null). */
   available(): boolean;
   /** The cold load a search counts on now: the longest of the last three timed (DEFAULT_COLD_LOAD_MS before one). */
@@ -160,8 +184,10 @@ export const EMBED_WORKER_CONFIG_ENV = 'HYBRID_SEARCH_EMBED_WORKER_CONFIG';
  *  - terminated   a stop ended the run (shutdown, memory pressure, idle reap)
  *  - crashed      the worker process died while the job was in flight
  *  - replied      the worker answered with an error for this job
+ *  - busy         another machine embeds for this one and has no room now (nothing was tried here)
+ *  - kept         the model is away here, and no other machine that answers may read this doc
  */
-export type EmbedFailureKind = 'unavailable' | 'terminated' | 'crashed' | 'replied';
+export type EmbedFailureKind = 'unavailable' | 'terminated' | 'crashed' | 'replied' | 'busy' | 'kept';
 
 function embedError(message: string, kind: EmbedFailureKind): Error {
   return Object.assign(new Error(message), { embedFailure: kind });
@@ -284,6 +310,8 @@ export interface EmbedderOptions {
   coldLoads?: readonly number[];
   /** Told the kept cold loads, oldest first, each time a cold load is timed. */
   onColdLoad?: (loads: number[]) => void;
+  /** Reads of this index's vectors without an embed worker (vector-reads.ts), for vectors made elsewhere. */
+  vectorReads?: VectorReads;
 }
 
 /**
@@ -443,6 +471,10 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
         return null;
       }
       worker = w;
+      // Passages for another machine never take the CPU from what this one is for (its threads inherit it).
+      if (role === 'passage' && config.passageNice && w.pid !== undefined) {
+        try { os.setPriority(w.pid, config.passageNice); } catch { /* it runs at the host's own priority */ }
+      }
       let markClosed!: () => void;
       closedOf.set(w, new Promise<void>((resolve) => { markClosed = resolve; }));
       w.on('message', (msg: WorkerMessage) => {
@@ -607,6 +639,15 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
   const queryCache = new Map<string, CachedQuery>();
   const recallFreshMs = config.recallFreshMs ?? DEFAULT_RECALL_FRESH_MS;
   const inflight = new Map<string, Promise<WorkerReply>>();
+  /** The recall depths asked so far: a text's cached vector is under any of them. */
+  const recallDepths = new Set<number>();
+  const keyOf = (depth: number, prefixed: string): string => `${depth}\u0000${prefixed}`;
+  const counts: EmbedCounts = { query: {}, passage: {} };
+  const count = (role: keyof EmbedCounts, by: string, texts: number, ms: number): void => {
+    const c = (counts[role][by] ??= { texts: 0, ms: 0 });
+    c.texts += texts;
+    c.ms += ms;
+  };
   function remember(key: string, entry: CachedQuery): void {
     queryCache.delete(key);
     queryCache.set(key, entry);
@@ -698,6 +739,25 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
    */
   const lateJobs = new WeakSet<Promise<WorkerReply>>();
 
+  const space = embedSpaceOf(config);
+  const elsewhereNow = (): EmbedElsewhere | null => (disposed ? null : config.elsewhere?.() ?? null);
+  const away = config.elsewhere ? createQueryElsewhere({
+    elsewhere: elsewhereNow,
+    space,
+    reads: config.dbPath ? options.vectorReads : undefined,
+    cachedVec: (prefixed) => {
+      for (const depth of recallDepths) {
+        const hit = queryCache.get(keyOf(depth, prefixed));
+        if (hit) return hit.vec;
+      }
+      return undefined;
+    },
+    remember: (key, entry) => { if (!disposed) remember(key, entry); },
+    counted: (by, ms) => count('query', by, 1, ms),
+  }) : null;
+  /** The query worker holds a loaded model: it answers in its usual time. */
+  const queryWarm = (): boolean => queryLane.running() && loadingSince === null;
+
   const rescoreStats: RescoreStats = { ok: 0, suspended: 0, disposed: 0, unavailable: 0, timeout: 0, failed: 0 };
   /** Fallback reasons already warned about (a failure by its message, at most a few kept). */
   const rescoreWarned = new Set<string>();
@@ -714,21 +774,32 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
   }
 
   /** Embedder.rescore: one job on the query lane, given up at budgetMs. */
-  async function rescore(vec: Int8Array, ids: number[], budgetMs: number, dbPath?: string): Promise<Map<number, number> | null> {
+  async function rescore(vec: Int8Array, ids: number[], budgetMs: number, dbPath?: string, reads?: VectorReads): Promise<Map<number, number> | null> {
     if (ids.length === 0 && !disposed && !suspended) return new Map();
-    return (await vecReadJob(vec, ids, budgetMs, dbPath))?.best ?? null;
+    return (await vecReadJob(vec, ids, budgetMs, dbPath, undefined, reads))?.best ?? null;
   }
 
   /** Embedder.recallRead: the same job, told to read first passages until its stop time. */
-  function recallRead(vec: Int8Array, ids: number[], budgetMs: number, workMs: number, dbPath: string): Promise<RecallRead | null> {
-    return vecReadJob(vec, ids, budgetMs, dbPath, { stopAt: Date.now() + workMs });
+  function recallRead(vec: Int8Array, ids: number[], budgetMs: number, workMs: number, dbPath: string, reads?: VectorReads): Promise<RecallRead | null> {
+    return vecReadJob(vec, ids, budgetMs, dbPath, { stopAt: Date.now() + workMs }, reads);
   }
 
   /** A vector read on the query lane (rescore, or a borrower's recall), given up at budgetMs. */
   async function vecReadJob(
     vec: Int8Array, ids: number[], budgetMs: number, dbPath?: string, recall?: { stopAt: number },
+    reads: VectorReads | undefined = dbPath ? undefined : options.vectorReads,
   ): Promise<RecallRead | null> {
     if (disposed) return rescoreMiss('disposed');
+    // No warm worker here and another machine embeds: read without one, so a search by meaning
+    // neither ends for a suspended worker nor starts one.
+    if (reads && !queryWarm() && (away?.madeElsewhere(vec) || away?.ready(Infinity))) {
+      if (ids.length === 0) return { best: new Map(), partial: false };
+      const read = await reads.cosines(vec, ids, budgetMs, recall ? Math.max(0, recall.stopAt - Date.now()) : undefined);
+      if (disposed) return rescoreMiss('disposed');
+      if (!read) return rescoreMiss('timeout');
+      rescoreStats.ok += 1;
+      return read;
+    }
     if (suspended) return rescoreMiss('suspended');
     // Waiting after a failed load: a rescore starts no worker either (it would load the model untimed).
     if (holdingOff()) return rescoreMiss('unavailable');
@@ -765,7 +836,8 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
       const prefixed = (config.queryPrefix ?? '') + text.slice(0, MAX_EMBED_CHARS);
       // Recall requires a real db file the worker can open on its own.
       const wantRecall = config.dbPath ? recallK : undefined;
-      const cacheKey = `${wantRecall ?? 0}\u0000${prefixed}`;
+      recallDepths.add(wantRecall ?? 0);
+      const cacheKey = keyOf(wantRecall ?? 0, prefixed);
       const cached = queryCache.get(cacheKey);
       if (cached && Date.now() - cached.at < recallFreshMs) {
         queryCache.delete(cacheKey);
@@ -775,6 +847,23 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
       /** Cached vector as the fallback when the worker can't answer in time. */
       const rescue = (): QueryEmbedding | null =>
         (cached ? { vec: cached.vec, recall: [], source: 'cache-vec' } : null);
+      // No warm worker here: another machine first, inside this caller's own wait. Suspended, nothing
+      // here can answer, so it is asked even when its answer will only serve the next search.
+      if (!disposed && away && !queryWarm() && away.ready(suspended ? Infinity : deadlineMs)) {
+        const until = Date.now() + deadlineMs;
+        const ask = away.ask(cacheKey, text.slice(0, MAX_EMBED_CHARS), prefixed, wantRecall);
+        let answered = false;
+        const got = await withinMs(ask.then((r) => { answered = true; return r; }), deadlineMs);
+        if (disposed) return null;
+        if (got) return got;
+        // Late: its answer lands in the cache for the next lane or search; no model is loaded here for it.
+        if (!answered) {
+          const vec = (queryCache.get(cacheKey) ?? cached)?.vec;
+          return vec ? { vec, recall: [], source: 'cache-vec' } : null;
+        }
+        // Refused: this machine's own worker, as when nobody else embeds, in the time left.
+        deadlineMs = Math.max(0, until - Date.now());
+      }
       // One inference per text in flight. A caller that gives up at its
       // deadline leaves the job running and its answer still lands in the
       // cache, so the next lane of the same request (and the next request)
@@ -790,9 +879,11 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
         const job = queryLane.submit({ texts: [prefixed], ...(wantRecall ? { recallK: wantRecall } : {}) });
         if (!job) return rescue();
         if (cold) timeLoad(job.promise);
+        const since = Date.now();
         job.promise.catch((err: unknown) => noteQueryFailure(err, cold));
         promise = job.promise.then((msg) => {
           const reply = embedReply(msg, 1);
+          count('query', 'local', 1, Date.now() - since);
           if (!disposed) remember(cacheKey, { vec: reply.rows[0], recall: reply.recall, at: Date.now() });
           return reply;
         });
@@ -830,12 +921,33 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
       }
     },
 
-    async embedPassages(texts) {
+    async embedPassages(texts, doc) {
+      const from = doc && !disposed ? elsewhereNow() : null;
+      if (doc && from) {
+        const since = Date.now();
+        const got = await from.passages(texts.map((t) => t.slice(0, MAX_EMBED_CHARS)), doc, space);
+        if (disposed) throw embedError('embed worker unavailable', 'unavailable');
+        if (got === 'busy') throw embedError('the machine that embeds for this one has no room now', 'busy');
+        if (got === 'kept' && suspended) throw embedError('the model is away, and no other machine may read this doc', 'kept');
+        if (got && got !== 'kept') {
+          const ms = Date.now() - since;
+          count('passage', got.by, got.rows.length, ms);
+          doc.embedded?.(got.by, got.rows.length, ms);
+          return got.rows;
+        }
+      }
+      // A doc's passages one at a time here: a batch buys nothing on a CPU, and a query waits behind it.
+      if (doc) texts = texts.slice(0, 1);
+      const since = Date.now();
       const prefixed = texts.map((t) => (config.passagePrefix ?? '') + t.slice(0, MAX_EMBED_CHARS));
       const job = passageLane.submit({ texts: prefixed });
       if (!job) return Promise.reject(embedError('embed worker unavailable', 'unavailable'));
       try {
-        return embedReply(await job.promise, prefixed.length).rows;
+        const { rows } = embedReply(await job.promise, prefixed.length);
+        const ms = Date.now() - since;
+        count('passage', 'local', rows.length, ms);
+        doc?.embedded?.('local', rows.length, ms);
+        return rows;
       } finally {
         armPassageReaper();
       }
@@ -865,6 +977,15 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
     isSuspended() {
       return suspended;
     },
+
+    elsewhere() {
+      const from = elsewhereNow();
+      return { query: from?.queryReady(Infinity) === true, passages: from?.passagesReady() === true };
+    },
+
+    embedCounts: () => structuredClone(counts),
+
+    space,
 
     coldLoadMs: coldLoadEstimate,
 

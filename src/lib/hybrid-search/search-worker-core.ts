@@ -14,6 +14,8 @@
  * holds no read mark between searches and never holds a checkpoint back.
  */
 import Database from '../sqlite.js';
+import { createDocMatrix, type DocMatrix } from './doc-matrix.js';
+import { readMaxCosines, readRecallCosinesNow, type RecallRead } from './doc-vec-cosine.js';
 import { docCards, readStoredDoc, type DocCard, type SearchDb, type StoredDoc } from './db.js';
 import { allowedDocIds, keywordHits, VOCAB_DDL, type KeywordHit, type KeywordSearchOptions } from './query.js';
 import { exportReplicaDocs, type ReplicaDoc } from './replica.js';
@@ -29,7 +31,12 @@ export type SearchOp =
   /** The stored rows of these docs, null where absent. */
   | { op: 'docs'; keys: Array<{ kind: string; ref: string }> }
   /** A copy's export of these docs (replica.ts exportReplicaDocs), absent ones skipped. */
-  | { op: 'export'; keys: Array<{ kind: string; ref: string }> };
+  | { op: 'export'; keys: Array<{ kind: string; ref: string }> }
+  /** Max cosine of `vec` per doc of `ids` (doc-vec-cosine.ts); with `firstOnlyUntil`, of each doc's first
+   *  passage, stopping at that time (epoch ms). Asked of the vector worker only (vector-reads.ts). */
+  | { op: 'cosines'; vec: Int8Array; ids: number[]; firstOnlyUntil?: number }
+  /** The index's `k` docs nearest to `vec` (doc-matrix.ts). The vector worker's too. */
+  | { op: 'recall'; vec: Int8Array; k: number };
 
 export interface KeywordAnswer { hits: KeywordHit[]; scopeIds: number[] | null }
 
@@ -37,7 +44,19 @@ export type SearchOpAnswer<O extends SearchOp> =
   O extends { op: 'keyword' } ? KeywordAnswer
     : O extends { op: 'cards' } ? DocCard[]
       : O extends { op: 'export' } ? ReplicaDoc[]
-        : Array<StoredDoc | null>;
+        : O extends { op: 'cosines' } ? RecallRead
+          : O extends { op: 'recall' } ? Array<{ docId: number; cos: number }>
+            : Array<StoredDoc | null>;
+
+/** A connection's matrix (doc-matrix.ts), by vector length. */
+const matrices = new WeakMap<SearchDb, { dims: number; matrix: DocMatrix }>();
+function matrixOf(db: SearchDb, dims: number): DocMatrix {
+  const held = matrices.get(db);
+  if (held?.dims === dims) return held.matrix;
+  const matrix = createDocMatrix(dims);
+  matrices.set(db, { dims, matrix });
+  return matrix;
+}
 
 /** One request's answer, every read on `db` (a worker's connection, or an index no other thread can open). */
 export function answerSearchOp<O extends SearchOp>(db: SearchDb, req: O): SearchOpAnswer<O> {
@@ -53,6 +72,12 @@ export function answerSearchOp<O extends SearchOp>(db: SearchDb, req: O): Search
       return req.keys.map((k) => readStoredDoc(db, k.kind, k.ref)) as SearchOpAnswer<O>;
     case 'export':
       return exportReplicaDocs(db, req.keys) as SearchOpAnswer<O>;
+    case 'cosines':
+      return (req.firstOnlyUntil !== undefined
+        ? readRecallCosinesNow(db, req.vec, req.ids, req.firstOnlyUntil)
+        : { best: readMaxCosines(db, req.vec, req.ids), partial: false }) as SearchOpAnswer<O>;
+    case 'recall':
+      return matrixOf(db, req.vec.length).topK(db, req.vec, req.k) as SearchOpAnswer<O>;
   }
 }
 
@@ -139,6 +164,7 @@ export function serveSearchWorker(port: SearchWorkerPort, file: string, drop?: S
       // Idle: the connection's page cache and this thread's garbage go; the thread and its compiled
       // code stay, so the next search pays no start.
       try { conn.exec('PRAGMA shrink_memory'); } catch { /* closed */ }
+      matrices.delete(db);
       (globalThis as { Bun?: { gc?: (force: boolean) => void } }).Bun?.gc?.(true);
       return;
     }

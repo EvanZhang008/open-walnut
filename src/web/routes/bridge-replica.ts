@@ -10,6 +10,8 @@
  * Kind 'search' is the copy of the search index (core/replication/
  * search-replica-store.ts; the steps are listed in search-replica-wire.ts):
  *   {op:'status'|'sync'|'put', kind:'search', …}
+ * and, storing nothing, the vectors of a few texts for the primary (search-embed-wire.ts):
+ *   {op:'embed', kind:'search', …}
  *
  * Kind 'devices', on a host server only (host-server/device-copy.ts): the
  * hashes of the primary's phone and browser tokens, the whole list each time:
@@ -44,17 +46,19 @@ export function registerBuiltinReplicaKinds(): Promise<void> {
 /** The kinds every follower serves, registered once (core/replication/kind-follower.ts). */
 function builtinKinds(): Promise<void> {
   builtins ??= (async () => {
-    const [{ registerFollowerKind }, tasks, search] = await Promise.all([
+    const [{ registerFollowerKind }, tasks, search, { createFollowerEmbed }] = await Promise.all([
       import('../../core/replication/kind-follower.js'),
       import('../../core/replication/task-replica-store.js'),
       import('../../core/replication/search-replica-store.js'),
+      import('../../core/replication/search-embed-follower.js'),
     ])
+    const embed = createFollowerEmbed({ index: search.searchCopyIndex })
     tasks.registerTaskFollowerKinds()
     ;(await import('../../core/replication/kinds/index.js')).registerCopyFollowerKinds()
     registerFollowerKind({
       kind: 'search',
       schemaVersion: 1,
-      step: (op, body) => (op === 'status' ? search.searchReplicaStatus(body) : op === 'sync' ? search.searchReplicaSync(body) : op === 'put' ? search.searchReplicaPut(body) : { ok: false, status: 400, error: 'unknown_op' }),
+      step: (op, body) => (op === 'status' ? search.searchReplicaStatus(body) : op === 'sync' ? search.searchReplicaSync(body) : op === 'put' ? search.searchReplicaPut(body) : op === 'embed' ? embed(body) : { ok: false, status: 400, error: 'unknown_op' }),
     })
   })().catch((err) => { builtins = null; throw err })
   return builtins

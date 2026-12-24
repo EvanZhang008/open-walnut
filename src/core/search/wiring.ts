@@ -27,6 +27,7 @@ import {
   type BackfillVectorsResult,
   type Doc,
   type DocChangeListener,
+  type EmbedCounts,
   type EmbedderConfig,
   type IndexWriteCounts,
   type MissingVecCursor,
@@ -60,6 +61,7 @@ import { backfillBatchLogFields, crossedProgressMilestone } from './backfill-log
 import { startThreadIndexing } from './thread-index.js';
 import { lendSharedSearchIndex } from './thread-search-index.js';
 import { setSearchFirstPassPending } from './first-pass.js';
+import { searchEmbedElsewhere } from './embed-elsewhere.js';
 import { SEARCH_WORKER_WARM_AFTER_MS, searchLaneOn, type SearchLaneOptions, type SearchV2Hit } from './search-lane.js';
 
 /**
@@ -132,6 +134,8 @@ const EMBED_MODELS: Record<string, Omit<EmbedderConfig, 'workerPath'>> = {
   },
 };
 const DEFAULT_EMBED_MODEL = 'qwen3-0.6b';
+/** Niceness of a follower's passage worker: it embeds for the leader, never for the box's own user. */
+const FOLLOWER_PASSAGE_NICE = 10;
 
 export function embedWorkerCandidates(
   here: string,
@@ -200,6 +204,9 @@ function buildEmbedderConfig(): EmbedderConfig | undefined {
   return {
     ...model, workerPath, cacheDir: embedModelCacheDir(),
     moduleUrl: embeddingModuleUrl,
+    // The leader's followers embed for it (core/replication/search-embed-leader.ts sets who), and on
+    // a follower those passages run behind everything the box is for.
+    ...(isFollower() ? { passageNice: FOLLOWER_PASSAGE_NICE } : { elsewhere: searchEmbedElsewhere }),
     ...(Number.isFinite(idle) && idle >= 0 ? { queryIdleMs: idle } : {}),
     ...(launch.execPath ? { workerLauncher: { execPath: launch.execPath, execArgv: launch.execArgv } } : {}),
   };
@@ -262,6 +269,23 @@ registerSampleNote('searchRescore', () => {
   const s = handle?.rescoreStats();
   return s ? `ok=${s.ok} suspended=${s.suspended} disposed=${s.disposed} unavailable=${s.unavailable} timeout=${s.timeout} failed=${s.failed}` : '';
 });
+// What was embedded since the last sample, by who did it: `query companion=12/3400ms local=3/420ms`.
+registerSampleNote('searchEmbeds', () => searchEmbedsSince());
+let embedsMark: { of: SearchIndex | null; counts: EmbedCounts | null } = { of: null, counts: null };
+export function searchEmbedsSince(): string {
+  const counts = handle?.embedCounts() ?? null;
+  const was = embedsMark.of === handle ? embedsMark.counts : null;
+  embedsMark = { of: handle, counts };
+  if (!counts) return '';
+  const parts: string[] = [];
+  for (const role of ['query', 'passage'] as const) {
+    const by = Object.entries(counts[role])
+      .map(([who, c]) => ({ who, texts: c.texts - (was?.[role][who]?.texts ?? 0), ms: c.ms - (was?.[role][who]?.ms ?? 0) }))
+      .filter((c) => c.texts > 0);
+    if (by.length > 0) parts.push(`${role} ${by.map((c) => `${c.who}=${c.texts}/${Math.round(c.ms)}ms`).join(' ')}`);
+  }
+  return parts.join(' ');
+}
 // What the index's writes did since the last sample, per kind: changed/touched/same/removed (touched:
 // only its time moved, five pages; same: nothing written), and the spelling verdict rows written.
 // 2026-12-19: search.sqlite wrote 163 to 309 MB an hour and nothing said which writes.
@@ -1068,6 +1092,11 @@ const FILE_SWEEP_INTERVAL_MS = 10 * 60_000;
  * passages, keeps what it embedded, and the next one starts after that pause.
  */
 export const VEC_BATCH_BUDGET_MS = 15_000;
+/** Between two batches a follower embeds: this machine's event loop, and a turn for its writes. */
+const ELSEWHERE_BATCH_PAUSE_MS = 250;
+/** After a follower had no room (its own user searches, or it asked for a longer rest). */
+const ELSEWHERE_BUSY_PAUSE_MS = 3_000;
+const FOLLOWER_WARM_WAIT_MS = 20_000;
 /**
  * The least time between two syncs of one session's document. Thirty minutes since 2026-12-11
  * (ten before): a session at work is read and indexed again each time this opens, a 50 KB
@@ -1354,10 +1383,14 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
    *  person's gap counts their inference as the walk's. */
   const threadPace = (last: BackfillVectorsResult | null): number => {
     if (last === null) return personWaitMs();
-    if (last.passages) lastInferenceAt = Date.now();
+    if (last.passagesBy?.local) lastInferenceAt = Date.now();
     return vecBatchPauseMs();
   };
   const vecBatchPauseMs = (): number => {
+    // A follower embeds this index's passages: a batch costs this machine a request and a few row
+    // writes, so neither its memory nor its CPU holds the walk; the follower's own pace does
+    // (search-embed-leader.ts).
+    if (index.elsewhere().passages) return ELSEWHERE_BATCH_PAUSE_MS;
     // Memory pressure: the model is released (below) and the walk holds its
     // place; look again in a minute instead of spinning on a suspended worker.
     if (memoryPressureShedding()) return 60_000;
@@ -1388,6 +1421,8 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
   /** Floor for the pass in flight. Both phases of one pass share it. */
   let vecFloor: number | null = null;
   let vecScanned = 0;
+  /** Docs this pass went past that still wait for their vectors (kept off every follower that answers). */
+  let vecWaiting = 0;
   /** A pass is in flight. Tracked on its own: a yielded batch hands back a
    *  null cursor in the light phase too, and that is not a new pass. */
   let vecPassOpen = false;
@@ -1439,7 +1474,13 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
             budgetMs: VEC_BATCH_BUDGET_MS,
           });
           const { embedded, drained, cursor, scanned } = result;
-          if (result.passages) lastInferenceAt = Date.now();
+          // Only an inference on this machine is felt by the person at work on it.
+          if (result.passagesBy?.local) lastInferenceAt = Date.now();
+          // Docs passed over (no machine that embeds now may read them): the next pass reaches down to them.
+          if (result.waiting) {
+            vectorPass.observeUpsert(result.waiting.lowestUpdatedAt);
+            vecWaiting += result.waiting.docs;
+          }
           const totalBefore = vecTotal;
           vecCursor = cursor;
           // Where a stop now would hand the walk on from (the light phase drained: the whole phase).
@@ -1476,8 +1517,10 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
             if (vecTotal > 0 || full) {
               log.memory.info('search-v2 vector backfill drained', {
                 embedded: vecTotal, docsScanned: vecScanned, fullPass: full, ...(full && fullWhy ? { fullWhy } : {}),
+                ...(vecWaiting > 0 ? { waiting: vecWaiting } : {}),
               });
             }
+            vecWaiting = 0;
             vecTotal = 0;
             vecCursor = null; // next pass starts fresh (floor decided by the planner)
             vecPhase = 'light';
@@ -1499,7 +1542,7 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
           if (crossedProgressMilestone(totalBefore, vecTotal)) {
             log.memory.info('search-v2 vector backfill progress', { embedded: vecTotal });
           }
-          scheduleVectorBackfill(vecBatchPauseMs());
+          scheduleVectorBackfill(Math.max(vecBatchPauseMs(), result.yielded === 'busy' ? ELSEWHERE_BUSY_PAUSE_MS : 0));
         } catch (err) {
           log.memory.warn('search-v2 vector backfill failed — retrying next sweep interval', {
             error: err instanceof Error ? err.message : String(err),
@@ -1523,6 +1566,8 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
     if (shedding) {
       void index.suspendEmbedder().then(() => {
         log.memory.warn('search-v2: embedding model released under memory pressure', { level });
+        // A follower that embeds the queries meanwhile loads its model now, not at the first search.
+        void index.warmQueryWorker(FOLLOWER_WARM_WAIT_MS).catch(() => { /* the first search asks again */ });
       }).catch(() => { /* suspend never throws; a dispose race is fine */ });
     } else {
       index.resumeEmbedder();

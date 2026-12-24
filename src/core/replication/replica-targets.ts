@@ -24,7 +24,8 @@ export interface ReplicaTarget {
   kind: FollowerKind
   /** For Settings: "Cloud companion", a host's label. */
   label: string
-  post(payload: Record<string, unknown>, opts?: { timeoutMs?: number }): Promise<CloudReplicaReply>
+  /** `urgent`: someone waits for the answer (a search's query): not behind the copies' own uploads, and not sent twice. */
+  post(payload: Record<string, unknown>, opts?: { timeoutMs?: number; urgent?: boolean }): Promise<CloudReplicaReply>
   /** Set up and reachable enough to build a manifest for. */
   available(): Promise<boolean>
   /**

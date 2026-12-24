@@ -70,7 +70,10 @@ import { keptReader, readFallback, ReaderClosedError } from '../sqlite-read-work
 import { searchReader as createSearchReader, SearchWorkerError } from './search-reader.js';
 import { isSqliteBusy } from '../sqlite.js';
 import { lateIndexBuild } from '../sqlite-late-index.js';
-import { createEmbedder, embedFailureKind, RESCORE_BUDGET_MS, type Embedder, type RescoreStats } from './embedder.js';
+import { createEmbedder, embedFailureKind, RESCORE_BUDGET_MS, type EmbedCounts, type Embedder, type RescoreStats } from './embedder.js';
+import type { EmbedElsewhere, EmbedSpace, PassageSource } from './embed-elsewhere.js';
+import { createVectorReads } from './vector-reads.js';
+import { sampleStoredPassages, type StoredPassage } from './stored-passages.js';
 import { readMaxCosines } from './doc-vec-cosine.js';
 import { borrowedEmbedder, embedderLoanOf, registerEmbedderLoan } from './borrowed-embedder.js';
 import { SCOPED_RECALL_MAX_DOCS, scopedRecall } from './scoped-recall.js';
@@ -86,7 +89,10 @@ export type { Doc, DocChangeListener, MissingVecCursor, UpsertResult, IndexStats
 export type { ReplicaDoc, ReplicaImportResult, ReplicaStateRow, ReplicaTagRow, ReplicaVecState } from './replica.js';
 export { tokenize, TOKENIZER_VERSION, DEFAULT_DF_THRESHOLD, MISSING_VEC_SCAN_LIMIT };
 export { cosineInt8, createEmbedder } from './embedder.js';
-export type { RescoreStats } from './embedder.js';
+export type { EmbedCounts, RescoreStats } from './embedder.js';
+export { MAX_EMBED_CHARS } from './embedder.js';
+export type { EmbedElsewhere, EmbedSpace, PassagesElsewhere, PassageSource } from './embed-elsewhere.js';
+export type { StoredPassage } from './stored-passages.js';
 export { docStampsOfKind, writeWithoutWaiting } from './db.js';
 export {
   passagesForDoc,
@@ -156,6 +162,12 @@ export interface EmbedderConfig {
    *  null (not on this machine yet: no worker starts, nothing counts as a
    *  crash, and the backfill holds its place until it is). */
   moduleUrl?: () => string | null | undefined;
+  /** Another machine that embeds with this same model (embed-elsewhere.ts), asked at every use; null
+   *  or omitted: everything is embedded here. It gives a query its vector while no warm worker is
+   *  here, and passages before this machine's own passage worker. */
+  elsewhere?: () => EmbedElsewhere | null;
+  /** Niceness (0 to 19) of the passage worker's process. Omitted: the host's own. */
+  passageNice?: number;
 }
 
 export interface WorkerLauncher {
@@ -237,10 +249,17 @@ export interface BackfillVectorsResult {
   spares?: number;
   /** `passages` by the kind of their doc (absent when it ran none). */
   passagesByKind?: Record<string, number>;
+  /** `passages` by who embedded them ('local', or another machine's name), with the time they took. */
+  passagesBy?: Record<string, { passages: number; ms: number }>;
   /** Why the call stopped before its docs were done: a live query wanted the
-   *  worker, or the call used up `budgetMs`. The cursor is then the one passed
+   *  worker, the call used up `budgetMs`, or the machine that embeds for this one had no
+   *  room (`busy`). The cursor is then the one passed
    *  in, and the next call resumes where this one stopped. */
-  yielded?: 'query' | 'budget';
+  yielded?: 'query' | 'budget' | 'busy';
+  /** Docs passed over: the model is away here and no other machine that answers may read them.
+   *  They still miss vectors, though the walk went past them: the caller's next walk must reach
+   *  down to `lowestUpdatedAt` again. */
+  waiting?: { docs: number; lowestUpdatedAt: number };
   /** The embed worker is not working (it cannot start, or a probe after a
    *  failure did not answer). No doc was blamed; try again later. */
   stalled?: true;
@@ -325,7 +344,9 @@ export interface QuerySegments {
    *  vector was obtained at all: either the step was skipped or the worker
    *  missed its deadline — `semantic` says which ('skipped'/'disabled' vs
    *  'timeout'). */
-  embedSource: 'worker' | 'cache' | 'cache-vec' | 'none';
+  embedSource: 'worker' | 'cache' | 'cache-vec' | 'elsewhere' | 'none';
+  /** Who embedded it, when another machine did. */
+  embedBy?: string;
   /** Keyword pool size handed to the rescore (before the recall union). */
   poolSize: number;
   /** Docs the semantic recall union added to the pool. */
@@ -486,6 +507,25 @@ export interface SearchIndex {
     query(text: string, deadlineMs: number): Promise<Int8Array | null>;
     passages(texts: string[]): Promise<Int8Array[]>;
   };
+  /** This index's model for another machine's index of the same model (embed-elsewhere.ts, its
+   *  other side). Unlike embedShortTexts it starts a worker; whether to is the caller's call. */
+  embedForOthers: {
+    /** Null: no model here (none configured, its library missing, closed). */
+    space(): EmbedSpace | null;
+    /** The model was given back for memory pressure: nothing here embeds. */
+    suspended(): boolean;
+    query(text: string, deadlineMs: number): Promise<Int8Array | null>;
+    passage(text: string): Promise<Int8Array>;
+    /** When a query last wanted the model here (epoch ms, 0: never), its own users' and others'. */
+    lastQueryAt(): number;
+  };
+  /** What another machine can embed for this index now (both false without one). */
+  elsewhere(): { query: boolean; passages: boolean };
+  /** What was embedded since the open, by who did it; null without an embedder. */
+  embedCounts(): EmbedCounts | null;
+  /** Up to `limit` stored passages with their vectors, newest docs first, of docs `allow` takes: to
+   *  compare another machine's vectors with (a few row reads). */
+  storedPassages(limit: number, allow: (doc: { kind: string; ref: string }) => boolean): StoredPassage[];
   /** Index-to-index copy (replica.ts): the source's states and exports, the
    *  copy's import and stamps. Writes go through the same change listener. */
   readonly replica: {
@@ -517,6 +557,10 @@ const noopLog: LogFn = () => {};
 /** A tiny passage any healthy worker embeds: the control in the backfill's
  *  blame rule (see backfillVectors). */
 export const EMBED_HEALTH_PROBE_TEXT = 'search index health check';
+
+/** Passages of one doc handed to the embedder at once. This machine's worker takes the first alone;
+ *  another machine takes as many as it likes (a request each would cost a round trip per passage). */
+export const PASSAGES_PER_ASK = 8;
 
 /** A stamp read (stampsOffLoop) not answered by then is read on the loop instead. */
 const STAMP_READ_DEADLINE_MS = 10_000;
@@ -666,6 +710,8 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
     log('info', 'hybrid-search: re-tokenized FTS from stored docs', { reindexed });
   }
 
+  /** Reads of this file's vectors with no embed worker (vector-reads.ts); its thread starts with the first one. */
+  const vectorReads = model && options.dbPath !== ':memory:' ? createVectorReads(db) : undefined;
   const embedder: Embedder | null = options.embedder
     ? createEmbedder({
       ...options.embedder,
@@ -673,6 +719,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       // possible for a real file (a :memory: db is invisible across threads).
       dbPath: options.dbPath !== ':memory:' ? options.dbPath : undefined,
     }, log, {
+      vectorReads,
       queryIdleMs: options.embedder.queryIdleMs,
       coldLoads: storedColdLoads(getMeta(db, hostMetaKey(COLD_LOADS_META_KEY)) ?? null, hostname()),
       // Best effort, from the loop: another connection writing the file (the passage worker's
@@ -688,7 +735,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
     : loan ? borrowedEmbedder(loan, options.dbPath !== ':memory:' ? options.dbPath : undefined, (max) => (
       // The borrower's recall candidates: its docs with vectors, newest first (two index reads, no vector).
       db.prepare('SELECT id FROM doc WHERE id IN (SELECT doc_id FROM doc_vec WHERE seq = 0) ORDER BY updated_at DESC LIMIT ?')
-        .all(max) as Array<{ id: number }>).map((r) => r.id)) : null;
+        .all(max) as Array<{ id: number }>).map((r) => r.id), vectorReads) : null;
   let closed = false;
   const whenUnlocked = async <T>(write: () => T): Promise<T> => {
     const since = Date.now();
@@ -762,7 +809,8 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
     }
   }
   /**
-   * One passage, with the blame decision a failure needs. The doc is the cause
+   * The first of `texts` (one doc's passages; more when another machine takes them), with the blame
+   * decision a failure needs. The doc is the cause
    * only when the SAME passage fails twice in a row and the worker answers a
    * probe after each failure: a worker that is down, crashing on everything
    * or unable to load the model fails the probe, and a run that was stopped or
@@ -770,16 +818,17 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
    * unrelated kill) costs one probe and one retry, and the doc is embedded.
    */
   async function embedJudged(
-    text: string,
-  ): Promise<{ vec: Int8Array } | { fault: 'doc' | 'worker'; error: string }> {
+    texts: string[],
+    from: PassageSource,
+  ): Promise<{ vecs: Int8Array[] } | { fault: 'doc' | 'worker' | 'busy' | 'kept'; error: string }> {
     let error = '';
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const [vec] = await embedder!.embedPassages([text]);
-        return { vec: vec! };
+        return { vecs: await embedder!.embedPassages(texts, from) };
       } catch (err) {
         error = err instanceof Error ? err.message : String(err);
         const kind = embedFailureKind(err);
+        if (kind === 'busy' || kind === 'kept') return { fault: kind, error };
         if (kind !== 'crashed' && kind !== 'replied') return { fault: 'worker', error };
         if (!(await workerAnswers())) return { fault: 'worker', error };
       }
@@ -1018,6 +1067,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
         totalMs: 0,
         semantic: 'unknown',
         embedSource: 'none' as QuerySegments['embedSource'],
+        embedBy: undefined as string | undefined,
         poolSize: 0,
         recallAdded: 0,
       };
@@ -1086,6 +1136,9 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       seg.poolSize = pool.length;
       // Dropped while the keyword search ran: no embedding for an answer nobody reads.
       if (searchOptions.signal?.aborted) throw searchOptions.signal.reason;
+      /** Why no rescore: a suspended embedder (memory pressure) skipped it on purpose, unless another
+       *  machine embeds for this one (then it was late, and the same search again finds its vector). */
+      const missed = (): string => (embedder.isSuspended() && !embedder.elsewhere().query ? 'skipped' : 'timeout');
       /** Keyword order, labelled why the rescore did not run. */
       const keywordOrder = (why: string) => pool.slice(0, Math.min(limit, seg.poolSize)).map((h) => toScored(h, why));
       // Closed while the probes were read: nothing below may touch the handle.
@@ -1100,10 +1153,10 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       const reply = await embedder.embedQuery(query, deadline, scoped ? undefined : recallK);
       seg.embedMs = performance.now() - tEmbed;
       seg.embedSource = reply?.source ?? 'none';
+      if (reply?.by) seg.embedBy = reply.by;
       lastQueryAt = Date.now();
       if (!reply || closed) {
-        // A suspended embedder (memory pressure) skipped the rescore on purpose.
-        const why = embedder.isSuspended() ? 'skipped' : 'timeout';
+        const why = missed();
         return publish(why, keywordOrder(why));
       }
       if (reply.recallPartial) {
@@ -1119,7 +1172,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
         lastQueryAt = Date.now();
         if (!read || closed) {
           seg.rescoreMs = performance.now() - tRescore;
-          const why = embedder.isSuspended() ? 'skipped' : 'timeout';
+          const why = missed();
           return publish(why, keywordOrder(why));
         }
         recall = read.hits;
@@ -1203,7 +1256,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
         lastQueryAt = Date.now();
         if (!best || closed) {
           seg.rescoreMs = performance.now() - tRescore;
-          const why = embedder.isSuspended() ? 'skipped' : 'timeout';
+          const why = missed();
           return publish(why, keywordOrder(why));
         }
         bestCos = best;
@@ -1296,7 +1349,8 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       // where it is. Not drained, and no doc is touched, so nothing is
       // quarantined for a missing worker.
       const hold = () => ({ embedded: 0, drained: false, cursor: backfillOptions.cursor ?? null });
-      const workerAway = () => embedder.isSuspended() || embedderStopped || !embedder.available();
+      const workerAway = () => embedderStopped
+        || ((embedder.isSuspended() || !embedder.available()) && !embedder.elsewhere().passages);
       if (workerAway()) return hold();
       const batchDocs = backfillOptions.batchDocs ?? 16;
       const { docs, cursor, drained, scanned } = writer.listDocsMissingVectors(
@@ -1323,15 +1377,32 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       /** Passages handed to the worker in this call, embedded or not: what
        *  the budget counts, so a batch whose docs all fail still stops. */
       let judged = 0;
+      const by: NonNullable<BackfillVectorsResult['passagesBy']> = {};
+      /** Docs passed over because no machine that embeds now may read them (BackfillVectorsResult.waiting). */
+      let waiting: BackfillVectorsResult['waiting'];
+      const passOver = (updatedAt: number) => {
+        waiting = { docs: (waiting?.docs ?? 0) + 1, lowestUpdatedAt: Math.min(waiting?.lowestUpdatedAt ?? Infinity, updatedAt) };
+      };
+      const sourceOf = (doc: { kind: string; ref: string }): PassageSource => ({
+        kind: doc.kind, ref: doc.ref,
+        embedded: (who, passages, ms) => {
+          const c = (by[who] ??= { passages: 0, ms: 0 });
+          c.passages += passages;
+          c.ms += ms;
+          passagesRun += passages;
+          byKind[doc.kind] = (byKind[doc.kind] ?? 0) + passages;
+        },
+      });
       const shape = () => ({
         scanned, docs: docs.length, passages: passagesRun,
         ...(sparesPlaced ? { spares: sparesPlaced } : {}),
-        ...(passagesRun ? { passagesByKind: { ...byKind } } : {}),
+        ...(passagesRun ? { passagesByKind: { ...byKind }, passagesBy: { ...by } } : {}),
+        ...(waiting ? { waiting } : {}),
       });
       // A yield hands back the INCOMING cursor: the next call re-lists the same
       // window, where the docs finished here are vectored (the probe skips them)
       // and a half-done doc resumes from its stored seqs.
-      const yieldNow = (why: 'query' | 'budget') => ({
+      const yieldNow = (why: 'query' | 'budget' | 'busy') => ({
         embedded, drained: false, cursor: backfillOptions.cursor ?? null, ...shape(), yielded: why,
       });
       /** The worker is not working: stop here, blame no doc. */
@@ -1408,18 +1479,18 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
           const why = mustYield();
           if (why) return yieldNow(why);
           judged++;
-          const out = await embedJudged(passages[0]);
+          const out = await embedJudged([passages[0]!], sourceOf(doc));
           if (closed) return { embedded, drained: true, cursor, scanned };
           if ('fault' in out) {
+            if (out.fault === 'busy') return yieldNow('busy');
+            if (out.fault === 'kept') { passOver(doc.updatedAt); continue; }
             if (out.fault === 'worker') return stall(out.error);
             await quarantine(doc, out.error);
             continue;
           }
-          passagesRun++;
-          byKind[doc.kind] = (byKind[doc.kind] ?? 0) + 1;
           // False: an upsert replaced the text meanwhile; its new text is
           // listed again on its own.
-          if (await whenUnlocked(() => writer.writeVectors(doc.id, [out.vec], doc.hash, keys))) embedded++;
+          if (await whenUnlocked(() => writer.writeVectors(doc.id, [out.vecs[0]!], doc.hash, keys))) embedded++;
           continue;
         }
         // Multi-passage: persist progress on every yield instead of throwing
@@ -1430,26 +1501,32 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
         // kept because their text did not change (vector-reuse.ts).
         const done = writer.heldPassages(doc.id, keys);
         const computed = new Map<number, Int8Array>();
-        let yielded: 'query' | 'budget' | null = null;
-        let failure: { fault: 'doc' | 'worker'; error: string } | null = null;
+        let yielded: 'query' | 'budget' | 'busy' | null = null;
+        let failure: { fault: 'doc' | 'worker' | 'kept'; error: string } | null = null;
         // Cover seqs first, digest last.
-        const order = [...passages.keys()].filter((s) => s !== 0).concat(0);
-        for (const seq of order) {
+        const todo: number[] = [];
+        for (const seq of [...passages.keys()].filter((s) => s !== 0).concat(0)) {
           if (done.has(seq)) continue;
           const kept = spareOf(seq);
           if (kept) {
             sparesPlaced++;
             computed.set(seq, kept);
-            continue;
-          }
+          } else todo.push(seq);
+        }
+        const from = sourceOf(doc);
+        while (todo.length > 0) {
           yielded = mustYield();
           if (yielded) break;
           judged++;
-          const out = await embedJudged(passages[seq]);
-          if ('fault' in out) { failure = out; break; }
-          passagesRun++;
-          byKind[doc.kind] = (byKind[doc.kind] ?? 0) + 1;
-          computed.set(seq, out.vec);
+          const asked = todo.slice(0, PASSAGES_PER_ASK);
+          const out = await embedJudged(asked.map((seq) => passages[seq]!), from);
+          if ('fault' in out) {
+            if (out.fault === 'busy') yielded = 'busy';
+            else failure = { fault: out.fault, error: out.error };
+            break;
+          }
+          out.vecs.forEach((vec, i) => computed.set(asked[i]!, vec));
+          todo.splice(0, out.vecs.length);
         }
         if (closed) return { embedded, drained: true, cursor, scanned };
         // Keep what this attempt finished, whatever ended it: a deploy stops
@@ -1461,6 +1538,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
         if (complete) embedded++;
         if (yielded) return yieldNow(yielded);
         if (failure?.fault === 'worker') return stall(failure.error);
+        if (failure?.fault === 'kept') { passOver(doc.updatedAt); continue; }
         if (failure) await quarantine(doc, failure.error);
       }
       return { embedded, drained, cursor, ...shape() };
@@ -1515,12 +1593,32 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
     releasePassageWorker: async () => (embedder ? embedder.releasePassageWorker() : false),
     resumeEmbedder: () => { embedder?.resume(); },
     warmQueryWorker: async (deadlineMs = 60_000) => {
-      if (!embedder || closed || embedder.isSuspended() || !embedder.available()) return false;
+      // Suspended: the worker that is warmed is the one of the machine that embeds for this one.
+      if (!embedder || closed || ((embedder.isSuspended() || !embedder.available()) && !embedder.elsewhere().query)) return false;
       // A query cache entry older than its freshness window goes back to the
       // worker, so a periodic warm restarts the idle clock every time.
       const reply = await embedder.embedQuery(EMBED_HEALTH_PROBE_TEXT, deadlineMs);
-      return reply?.source === 'worker' || reply?.source === 'cache';
+      return reply?.source === 'worker' || reply?.source === 'cache' || reply?.source === 'elsewhere';
     },
+    embedForOthers: {
+      space: () => (embedder && !closed && !embedderStopped && embedder.available() ? embedder.space : null),
+      suspended: () => embedder?.isSuspended() ?? false,
+      query: async (text, deadlineMs) => {
+        if (!embedder || closed || embedderStopped) return null;
+        lastQueryAt = Date.now();
+        const reply = await embedder.embedQuery(text, deadlineMs);
+        lastQueryAt = Date.now();
+        return reply?.vec ?? null;
+      },
+      passage: async (text) => {
+        if (!embedder || closed || embedderStopped) throw new Error('no embedder');
+        return (await embedder.embedPassages([text]))[0]!;
+      },
+      lastQueryAt: () => lastQueryAt,
+    },
+    elsewhere: () => (embedder && !closed ? embedder.elsewhere() : { query: false, passages: false }),
+    embedCounts: () => embedder?.embedCounts() ?? null,
+    storedPassages: (limit, allow) => (closed || !model ? [] : sampleStoredPassages(db, passagesOf, model.dims, limit, allow)),
     embedShortTexts: {
       running: () => (embedder && !closed && !embedderStopped ? embedder.running() : { query: false, passage: false }),
       // The check and the submit run in one tick (the embed calls submit before their first
@@ -1552,6 +1650,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       searchReader.close();
       exportReader.close();
       stampReader.close();
+      vectorReads?.close();
       void embedder?.dispose();
       // The spelling verdicts confirmed since their rows were written: once, so a restart keeps them.
       saveConfirmedSpelling(db);

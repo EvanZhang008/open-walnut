@@ -21,7 +21,7 @@ export function cosineInt8(a: Int8Array, b: Int8Array): number {
 }
 
 /** The one statement shape the rescore reads (better-sqlite3 API, src/lib/sqlite.ts). */
-interface VecReader {
+export interface VecReader {
   prepare(sql: string): { all(...params: unknown[]): unknown[] };
 }
 
@@ -62,6 +62,17 @@ export interface RecallRead {
   partial: boolean;
 }
 
+/** The recall read below, statement by statement: a `yield` before every one after the first. */
+function* firstPassageRead(db: VecReader, query: Int8Array, ids: readonly number[], stopAt: number): Generator<void, RecallRead> {
+  const best = new Map<number, number>();
+  for (let from = 0; from < ids.length; from += IDS_PER_STATEMENT) {
+    if (from > 0) yield;
+    if (Date.now() >= stopAt) return { best, partial: true };
+    readChunkInto(db, query, ids.slice(from, from + IDS_PER_STATEMENT), best, true);
+  }
+  return { best, partial: false };
+}
+
 /**
  * The recall read of an index whose worker keeps no matrix of it (a borrower's, borrowed-embedder.ts):
  * cosine of `query` against each doc's FIRST passage only (seq 0, one vector per doc, the vector the
@@ -76,11 +87,19 @@ export async function readRecallCosines(
   stopAt: number,
   between: () => Promise<void> = async () => {},
 ): Promise<RecallRead> {
-  const best = new Map<number, number>();
-  for (let from = 0; from < ids.length; from += IDS_PER_STATEMENT) {
-    if (from > 0) await between();
-    if (Date.now() >= stopAt) return { best, partial: true };
-    readChunkInto(db, query, ids.slice(from, from + IDS_PER_STATEMENT), best, true);
+  const read = firstPassageRead(db, query, ids, stopAt);
+  for (;;) {
+    const step = read.next();
+    if (step.done) return step.value;
+    await between();
   }
-  return { best, partial: false };
+}
+
+/** The same read in one go, for a thread that serves nothing else meanwhile (vector-reads.ts). */
+export function readRecallCosinesNow(db: VecReader, query: Int8Array, ids: readonly number[], stopAt: number): RecallRead {
+  const read = firstPassageRead(db, query, ids, stopAt);
+  for (;;) {
+    const step = read.next();
+    if (step.done) return step.value;
+  }
 }

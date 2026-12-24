@@ -47,6 +47,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import Database, { type Database as SqliteDb } from '../sqlite.js';
+import { createDocMatrix } from './doc-matrix.js';
 import { readMaxCosines, readRecallCosines } from './doc-vec-cosine.js';
 
 const requireModule = createRequire(import.meta.url);
@@ -243,18 +244,9 @@ function quantize(row: Float32Array): Int8Array {
   return out;
 }
 
-// ── semantic recall: cached doc-level vector matrix + brute-force cosine ──
+// ── semantic recall (doc-matrix.ts) ──
 
-const MATRIX_TTL_MS = 30_000;
-
-interface VecMatrix {
-  ids: number[];
-  /** n × dims, row-major. */
-  mat: Int8Array;
-  loadedAt: number;
-}
-
-let matrix: VecMatrix | null = null;
+const matrix = createDocMatrix(config.dims);
 
 /**
  * The worker's READONLY connections, one per index file, kept open across jobs:
@@ -285,32 +277,6 @@ function dropIndexDb(dbPath = config.dbPath): void {
   if (!dbPath) return;
   try { indexConns.get(dbPath)?.db.close(); } catch { /* reopened on the next job either way */ }
   indexConns.delete(dbPath);
-}
-
-function loadMatrix(): VecMatrix | null {
-  if (!config.dbPath) return null;
-  if (matrix && Date.now() - matrix.loadedAt < MATRIX_TTL_MS) return matrix;
-  try {
-    const db = indexDb();
-    if (!db) return null;
-    const rows = db.prepare(
-      'SELECT doc_id, vec FROM doc_vec WHERE seq = 0',
-    ).all() as Array<{ doc_id: number; vec: Buffer }>;
-    const ids: number[] = [];
-    const mat = new Int8Array(rows.length * config.dims);
-    let n = 0;
-    for (const row of rows) {
-      if (row.vec.byteLength !== config.dims) continue; // model changed mid-flight
-      mat.set(new Int8Array(row.vec.buffer, row.vec.byteOffset, config.dims), n * config.dims);
-      ids.push(row.doc_id);
-      n++;
-    }
-    matrix = { ids, mat: mat.subarray(0, n * config.dims), loadedAt: Date.now() };
-    return matrix;
-  } catch {
-    dropIndexDb();
-    return null; // recall is an enhancement — no matrix, no recall
-  }
 }
 
 interface RescoreJob { id: number; rescore: { vec: ArrayBuffer; ids: number[]; dbPath?: string; recall?: { stopAt: number } } }
@@ -348,36 +314,15 @@ function rescore(job: RescoreJob): object {
   }
 }
 
-/** Top-K doc ids by cosine against the level-0 matrix. Quarantined zero
- *  vectors score 0 and never surface. */
+/** The nearest docs of this worker's own index. Recall is an enhancement: no index, or a failed read, is no recall. */
 function recallTopK(queryVec: Int8Array, k: number): Array<{ docId: number; cos: number }> {
-  const m = loadMatrix();
-  if (!m || m.ids.length === 0) return [];
-  const dims = config.dims;
-  let qNorm = 0;
-  for (let i = 0; i < dims; i++) qNorm += queryVec[i] * queryVec[i];
-  if (qNorm === 0) return [];
-  const top: Array<{ docId: number; cos: number }> = [];
-  for (let r = 0; r < m.ids.length; r++) {
-    const off = r * dims;
-    let dot = 0;
-    let dNorm = 0;
-    for (let i = 0; i < dims; i++) {
-      const d = m.mat[off + i];
-      dot += queryVec[i] * d;
-      dNorm += d * d;
-    }
-    if (dNorm === 0) continue;
-    const cos = dot / Math.sqrt(qNorm * dNorm);
-    if (top.length < k) {
-      top.push({ docId: m.ids[r], cos });
-      if (top.length === k) top.sort((a, b) => a.cos - b.cos);
-    } else if (cos > top[0].cos) {
-      top[0] = { docId: m.ids[r], cos };
-      top.sort((a, b) => a.cos - b.cos);
-    }
+  try {
+    const db = indexDb();
+    return db ? matrix.topK(db, queryVec, k) : [];
+  } catch {
+    dropIndexDb();
+    return [];
   }
-  return top.sort((a, b) => b.cos - a.cos);
 }
 
 /**

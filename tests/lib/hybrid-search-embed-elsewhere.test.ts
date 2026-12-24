@@ -1,0 +1,197 @@
+/**
+ * Another machine embeds for this index (EmbedderConfig.elsewhere, embed-elsewhere.ts): a query while
+ * no warm query worker is here, and passages before this machine's passage worker.
+ *
+ * Most indexes below name a worker file that does not exist and count what they would start: a
+ * search that ranks by meaning there read its vectors, its recall and its rescore with no worker.
+ */
+import { afterEach, describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createSearchIndex, type EmbedElsewhere, type PassageSource, type SearchIndex } from '../../src/lib/hybrid-search/index.js';
+import { drainBackfill, makeTempDir, paragraphs, TEXT_KINDS } from './text-embed-index.js';
+
+const TEXT_WORKER = new URL('./fixtures/text-embed-worker.cjs', import.meta.url).pathname;
+
+/** Two topics, one axis each: the query shares no word with the doc it means. */
+const CAT = /kitten|feline/i;
+const vecOf = (text: string): Int8Array => (CAT.test(text) ? Int8Array.from([127, 3, 0, 0]) : Int8Array.from([3, 127, 0, 0]));
+
+interface Fake extends EmbedElsewhere { queries: string[]; asked: Array<{ texts: string[]; doc: PassageSource }>; up: boolean }
+function fake(over: Partial<EmbedElsewhere> = {}): Fake {
+  const f: Fake = {
+    queries: [], asked: [], up: true,
+    queryReady: () => f.up,
+    query: async (text) => { f.queries.push(text); return { vec: vecOf(text), by: 'other' }; },
+    passagesReady: () => f.up,
+    passages: async (texts, doc) => { f.asked.push({ texts, doc }); return { rows: texts.map(vecOf), by: 'other' }; },
+    ...over,
+  };
+  return f;
+}
+
+let dir = '';
+const open: SearchIndex[] = [];
+function make(elsewhere: EmbedElsewhere | null, opts: { worker?: string; warnings?: string[] } = {}): SearchIndex {
+  dir ||= makeTempDir('wn-elsewhere-');
+  const index = createSearchIndex({
+    dbPath: path.join(dir, `s${open.length}.sqlite`), kinds: TEXT_KINDS,
+    logger: (level, msg) => { if (level === 'warn' || level === 'error') opts.warnings?.push(msg); },
+    embedder: {
+      modelId: 'fake/text:' + JSON.stringify({ logFile: path.join(dir, 'local.log') }), dims: 4,
+      workerPath: opts.worker ?? path.join(dir, 'no-such-worker.js'), elsewhere: () => elsewhere,
+    },
+  });
+  open.push(index);
+  return index;
+}
+const localTexts = (): number => (fs.existsSync(path.join(dir, 'local.log')) ? fs.readFileSync(path.join(dir, 'local.log'), 'utf8').split('\n').filter(Boolean).length : 0);
+
+afterEach(async () => {
+  for (const i of open.splice(0)) { await i.stopEmbedder().catch(() => {}); i.close(); }
+  if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  dir = '';
+});
+
+function seed(index: SearchIndex): void {
+  index.upsert({ kind: 'note', ref: 'cat', title: 'A kitten naps on the couch', updatedAt: 1_000 });
+  index.upsert({ kind: 'note', ref: 'bill', title: 'Quarterly invoice totals', updatedAt: 2_000 });
+}
+
+describe('a machine that gave its model back', () => {
+  it('still embeds new text and finds by meaning, and starts no worker', async () => {
+    const warnings: string[] = [];
+    const other = fake();
+    const index = make(other, { warnings });
+    seed(index);
+    await index.suspendEmbedder();
+    expect(await drainBackfill(index)).toMatchObject({ embedded: 2 });
+    const states: string[] = [];
+    const hits = await index.searchSemantic('sleeping feline', { semanticDeadlineMs: 20_000, onSemantic: (s) => states.push(s) });
+    expect(states).toEqual(['ok']);
+    expect(hits[0]?.ref).toBe('cat');
+    expect(index.embedShortTexts.running()).toEqual({ query: false, passage: false });
+    // A worker that was asked for would have warned: its file does not exist.
+    expect(warnings).toEqual([]);
+    expect(index.embedCounts()).toMatchObject({ query: { other: { texts: 1 } }, passage: { other: { texts: 2 } } });
+  });
+
+  it('asks once for a text however its searches differ, and reads a cached one with no worker', async () => {
+    const other = fake();
+    const index = make(other);
+    seed(index);
+    await index.suspendEmbedder();
+    await drainBackfill(index);
+    for (const kinds of [undefined, ['note'], ['task', 'note']]) {
+      expect((await index.searchSemantic('sleeping feline', { semanticDeadlineMs: 20_000, kinds }))[0]?.ref).toBe('cat');
+    }
+    expect(other.queries).toEqual(['sleeping feline']);
+  });
+
+  it('passes over a doc no other machine may read, tells how far down it waits, and quarantines nothing', async () => {
+    const warnings: string[] = [];
+    const other = fake();
+    const take = other.passages;
+    other.passages = async (texts, doc, space) => (doc.ref === 'cat' ? 'kept' : take(texts, doc, space));
+    const index = make(other, { warnings });
+    seed(index);
+    await index.suspendEmbedder();
+    const r = await index.backfillVectors({});
+    expect(r).toMatchObject({ embedded: 1, passagesBy: { other: { passages: 1 } }, waiting: { docs: 1, lowestUpdatedAt: 1_000 } });
+    expect(r.stalled).toBeUndefined();
+    expect(index.db.prepare('SELECT count(*) AS n FROM doc_vec').get()).toEqual({ n: 1 });
+    expect(warnings).toEqual([]);
+  });
+
+  it('holds its place while the other machine has no room, and with none at all does what it did before', async () => {
+    const other = fake({ passages: async () => 'busy' });
+    const index = make(other);
+    seed(index);
+    await index.suspendEmbedder();
+    expect(await index.backfillVectors({})).toMatchObject({ embedded: 0, drained: false, yielded: 'busy', cursor: null });
+    other.up = false;
+    expect(await index.backfillVectors({})).toEqual({ embedded: 0, drained: false, cursor: null });
+    const states: string[] = [];
+    await index.searchSemantic('kitten', { semanticDeadlineMs: 20_000, onSemantic: (s) => states.push(s) });
+    expect(states).toEqual(['skipped']);
+  });
+});
+
+describe('a machine whose model may load', () => {
+  it('waits no longer than its caller for a slow answer, loads nothing meanwhile, and keeps the answer', async () => {
+    let answer: (v: { vec: Int8Array; by: string }) => void = () => {};
+    const other = fake({ query: () => new Promise((resolve) => { answer = resolve; }) });
+    const index = make(other, { worker: TEXT_WORKER });
+    seed(index);
+    await drainBackfill(index);
+    await index.releasePassageWorker();
+    const states: string[] = [];
+    const search = () => index.searchSemantic('sleeping feline', { semanticDeadlineMs: 60, onSemantic: (s) => states.push(s) });
+    await search(); // the answer never came: only its own wait can have ended it
+    expect(states).toEqual(['timeout']);
+    expect(index.embedShortTexts.running().query).toBe(false);
+    answer({ vec: vecOf('feline'), by: 'other' });
+    const late = await index.searchSemantic('sleeping feline', { semanticDeadlineMs: 20_000 });
+    expect(late[0]?.ref).toBe('cat');
+    expect(index.embedShortTexts.running().query).toBe(false);
+  });
+
+  it('embeds here when the other machine refuses, query and passages, as with no other machine', async () => {
+    const other = fake({ query: async () => null, passages: async () => null });
+    const index = make(other, { worker: TEXT_WORKER });
+    seed(index);
+    await drainBackfill(index);
+    expect(localTexts()).toBe(2);
+    const states: string[] = [];
+    await index.searchSemantic('kitten', { semanticDeadlineMs: 20_000, onSemantic: (s) => states.push(s) });
+    expect(states).toEqual(['ok']);
+    expect(index.embedShortTexts.running().query).toBe(true);
+    // Warm now: the other machine is not asked.
+    other.query = async () => { throw new Error('asked while warm'); };
+    await index.searchSemantic('invoice', { semanticDeadlineMs: 20_000, onSemantic: (s) => states.push(s) });
+    expect(states).toEqual(['ok', 'ok']);
+  });
+
+  it('gives a long doc the same rows as its own worker, taking what comes in parts', async () => {
+    const { createRequire } = await import('node:module');
+    const { textVec } = createRequire(import.meta.url)('./fixtures/text-vec.cjs') as { textVec: (t: string) => Int8Array };
+    const doc = { kind: 'note', ref: 'long', title: 'Long', note: paragraphs('long', 12), updatedAt: 5 };
+    const sizes: number[] = [];
+    const parts = fake({ passages: async (texts) => { sizes.push(texts.length); return { rows: texts.slice(0, 3).map(textVec), by: 'other' }; } });
+    const [there, here] = [make(parts), make(null, { worker: TEXT_WORKER })];
+    for (const index of [there, here]) { index.upsert(doc); await drainBackfill(index); }
+    const rows = (i: SearchIndex) => i.db.prepare('SELECT seq, hex(vec) AS vec, pkey FROM doc_vec ORDER BY seq').all();
+    expect(rows(there)).toEqual(rows(here));
+    expect(rows(there).length).toBeGreaterThan(8);
+    expect(sizes[0]).toBe(8);
+  });
+
+  it('never offers the passages of an index that only borrows this model', async () => {
+    const other = fake();
+    const lender = make(other, { worker: TEXT_WORKER });
+    const borrower = createSearchIndex({ dbPath: path.join(dir, 'borrower.sqlite'), kinds: TEXT_KINDS, borrowEmbedder: lender });
+    open.push(borrower);
+    seed(borrower);
+    await drainBackfill(borrower);
+    expect(other.asked).toEqual([]);
+    expect(localTexts()).toBe(2);
+    // Its queries are the lender's, and with the lender's worker away its own file is still read.
+    await lender.suspendEmbedder();
+    const states: string[] = [];
+    await borrower.searchSemantic('sleeping feline', { semanticDeadlineMs: 20_000, onSemantic: (s) => states.push(s) });
+    expect(states).toEqual(['ok']);
+    expect(other.queries).toEqual(['sleeping feline']);
+  });
+});
+
+describe('stored passages to compare with', () => {
+  it('gives texts with the vectors stored for exactly them, only of docs the caller allows', async () => {
+    const index = make(fake());
+    seed(index);
+    await drainBackfill(index);
+    const got = index.storedPassages(4, (d) => d.ref === 'cat');
+    expect(got).toHaveLength(1);
+    expect(got[0]).toMatchObject({ kind: 'note', ref: 'cat' });
+    expect([...got[0]!.vec]).toEqual([...vecOf(got[0]!.text)]);
+  });
+});
