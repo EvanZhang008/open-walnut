@@ -7,9 +7,13 @@
  * answered before keeps it too, and an answer the server refused is said on the card he still looks at.
  *
  * Without that key (a greyed card could only wait out the list's timer) the next thread that waits comes
- * up at once, whatever else on the answered card he had not read; an answer the server refused brings
- * its card back and says so, also after he acknowledged a box of that card first and after its record
- * changed meanwhile; what is not sent stays said over a later answer until he goes to it.
+ * up at once when his answer greys the card whole; an answer the server refused brings its card back and
+ * says so, also after he acknowledged a box of that card first and after its record changed meanwhile;
+ * what is not sent stays said over a later answer until he goes to it.
+ *
+ * His press greys only the part he pressed (2026-12-24): with another answer on the card he has not read
+ * his choice greys the decision's box alone and the card stays on show, with or without the key, until he
+ * has read that answer too. A choice the server refused there puts the card back as it was and is told.
  * Invented garden data.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -31,22 +35,24 @@ type Thread = import('../../web/src/api/org-threads').OrgThread
 const T0 = Date.parse('2026-12-23T09:00:00.000Z')
 const iso = (min: number) => new Date(T0 + min * 60_000).toISOString()
 /** A thread that waits on his decision, with another answer of its own he has not read. */
-const row = (id: string, more: object = {}): Thread => ({
+const unread = (id: string, more: object = {}): Thread => ({
   id, title: id, state: 'needs', ask: `Shall we mend ${id}?`, askId: `ak-${id}`, needsAt: iso(-5), createdAt: iso(-60), updatedAt: iso(-5),
   options: [{ id: 'o-0', label: 'Yes' }, { id: 'o-1', label: 'No' }],
   messages: [{ id: `tm-${id.slice(3)}`, at: iso(-10), text: 'How is it?', via: 'chat', answer: { text: 'It leaks.', at: iso(-9) } }], ...more,
 }) as unknown as Thread
+/** A thread that waits on his decision alone: the answer on it he has read. */
+const row = (id: string, more: object = {}): Thread => unread(id, { messages: [{ id: `tm-${id.slice(3)}`, at: iso(-10), text: 'How is it?', via: 'chat', answer: { text: 'It leaks.', at: iso(-9), readAt: iso(-8) } }], ...more })
 const [A, B, C] = ['th-000000000a01', 'th-000000000b01', 'th-000000000c01']
 
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null
-let now: { state: State; at: string | undefined; note: { id: string; word: string } | null; stays: ReadonlyMap<string, unknown>; go: (to: number) => void }
+let now: { state: State; at: string | undefined; note: { id: string; word: string } | null; stays: ReadonlyMap<string, unknown>; refused: readonly string[]; go: (to: number) => void }
 function Top({ threads }: { threads: Thread[] }) {
   const { state, provide, greyed, refused } = useAckStay({ threads, error: null, update: async () => true, split: async () => true, heard: () => {} } as unknown as State, 'top:garden')
   const list = state.threads ?? []
   const [at, setAt] = useState<string>(A)
   const i = list.findIndex((t) => t.id === at)
   const { note, clear } = useOnwardOnceAnswered(list, { i, t: list[i], step: (to: number) => setAt(list[to]!.id), show: setAt } as never, greyed, refused)
-  now = { state, at: list[i]?.id, note, stays: greyed.stays, go: (to) => { clear(); setAt(list[to]!.id) } }
+  now = { state, at: list[i]?.id, note, stays: greyed.stays, refused, go: (to) => { clear(); setAt(list[to]!.id) } }
   return provide(createElement('div', null)) as never
 }
 const draw = (threads: Thread[]) => act(async () => { root!.render(createElement(Top, { threads })) })
@@ -92,7 +98,7 @@ describe('his answer above a chat, with his Clear all key (threads_ack_clear)', 
   })
 
   it('his Acknowledge of a card whose decision he answered before keeps it on show too', async () => {
-    await draw([row(A), row(B)])
+    await draw([unread(A), row(B)])
     // An answer to the ask the card holds, with another answer on it unread: then the card's own Acknowledge.
     let settle: ((ok?: boolean) => void) | undefined
     await act(async () => { settle = now.state.hold!(A, 'answer', 'Yes') })
@@ -100,6 +106,14 @@ describe('his answer above a chat, with his Clear all key (threads_ack_clear)', 
     await act(async () => { await now.state.update(A, { close: 'acked' }) })
     expect((now.stays.get(A) as { whole?: boolean } | undefined)?.whole, 'his Acknowledge greys the card whole').toBe(true)
     expect(now.at).toBe(A)
+    expect(now.note).toBeNull()
+  })
+
+  it('with another answer on the card unread his choice greys the decision alone, and the card stays on show', async () => {
+    await draw([unread(A), row(B)])
+    await (await choose(A))(true)
+    expect(now.at).toBe(A)
+    expect(now.stays.get(A), 'the decision he answered is held greyed').toMatchObject({ whole: false })
     expect(now.note).toBeNull()
   })
 
@@ -115,7 +129,7 @@ describe('his answer above a chat, with his Clear all key (threads_ack_clear)', 
 
 describe('his answer above a chat, with no Clear all key', () => {
   it('his Acknowledge of a card whose decision he answered before moves on, as his answer does', async () => {
-    await draw([row(A), row(B)])
+    await draw([unread(A), row(B)])
     let settle: ((ok?: boolean) => void) | undefined
     await act(async () => { settle = now.state.hold!(A, 'answer', 'Yes') })
     await act(async () => { settle!(true) })
@@ -123,7 +137,7 @@ describe('his answer above a chat, with no Clear all key', () => {
     expect(now.at).toBe(B)
   })
 
-  it('brings the next card at once and says what he chose, with another answer on the card unread', async () => {
+  it('brings the next card at once and says what he chose', async () => {
     await draw([row(A), row(B), row(C)])
     await (await choose(A))(true)
     expect(now.at).toBe(B)
@@ -132,8 +146,20 @@ describe('his answer above a chat, with no Clear all key', () => {
     expect(now.note).toBeNull()
   })
 
+  it('with another answer on the card unread he stays on it, its decision greyed alone, and a refused choice puts it back and is told', async () => {
+    await draw([unread(A), row(B)])
+    const told = await choose(A)
+    expect(now.at, 'something on the card is still his to read').toBe(A)
+    expect(now.stays.get(A), 'the decision he answered is held greyed').toMatchObject({ whole: false })
+    expect(now.note).toBeNull()
+    await told(false)
+    expect(now.at).toBe(A)
+    expect(now.stays.has(A), 'the card is back as it was before his choice').toBe(false)
+    expect(now.refused, 'the refusal is told to the card he still looks at').toEqual([A])
+  })
+
   it('refused after he acknowledged another box of the card: the card comes back', async () => {
-    await draw([row(A), row(B)])
+    await draw([unread(A), row(B)])
     await act(async () => { await now.state.update(A, { ack_answers: [{ id: `tm-${A.slice(3)}`, at: iso(-9) }] }, undefined, { box: `tm-${A.slice(3)}` }) })
     expect(now.stays.has(A), 'the box he acknowledged is held greyed').toBe(true)
     expect(now.at).toBe(A)

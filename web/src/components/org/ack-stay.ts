@@ -278,6 +278,14 @@ export function othersWait(m: AckStays, id: string, acks: readonly { id: string;
 }
 
 /**
+ * Something on the card `id` besides what he presses now is still his to read: its boxes as drawn (othersWait), or, on a
+ * card that draws none, its row's answers (unreadAnswerLeft) but those his presses greyed before: the row a stay holds is
+ * the row as at that press, which still says them unread. The one question every press on a part asks. Pure.
+ */
+export const elseWaits = (m: AckStays, id: string, acks: readonly { id: string; at: string }[] | undefined, row: OrgThread): boolean =>
+  othersWait(m, id, acks) ?? unreadAnswerLeft(row, m.stays.get(id)?.boxes);
+
+/**
  * What a card greyed by his choice says: "Chose <label>" for an option he clicked (an answer whose
  * words are one of the card's options too), else "Replied" for words he typed. Pure.
  */

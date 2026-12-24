@@ -27,7 +27,7 @@ import { cardMoves, patchLeaves, type AckSeen, type LeaveHow } from './thread-le
 import { ackAnswersPatch } from './thread-card-ack';
 import { APPROVED_WORD, DENIED_WORD, FOLLOWED_WORD, REPLIED_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
-import { DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFolds, placeOnly, pressWordsOn, stayFolded, approvalNews, othersWait, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayFollowedCard, stayLastBox, staySnoozed, stayApproved, undoOf, undoWaits, unreadAnswerLeft, type AckStays, type FiledPress, rowOf } from './ack-stay';
+import { DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFolds, placeOnly, pressWordsOn, stayFolded, approvalNews, elseWaits, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayFollowedCard, stayLastBox, staySnoozed, stayApproved, undoOf, undoWaits, unreadAnswerLeft, type AckStays, type FiledPress, rowOf } from './ack-stay';
 import { pressRecordOf } from './ack-stay-place';
 export { pressRecordOf };
 import { cameSince, clearPast, dropStay, drawStays, greyedCount, letPlacesGo, placedIds, releaseAtTimer, settleStays, undoStillOut, undoSteps } from './ack-stay-draw';
@@ -369,7 +369,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
       // From a box with nothing to read (his own question still waiting): his press all the same, on a list that holds
       // every press. The card greys whole "Followed up" where it stands, as from its own field (hold); with something
       // else on it still his, the words are only told to the stay it has, which they must not end (hisActSince).
-      const owed = othersWait(latest.current, threadId, drawnAcks.current.get(threadId)) ?? unreadAnswerLeft(row);
+      const owed = elseWaits(latest.current, threadId, drawnAcks.current.get(threadId), row);
       setHeld((h) => ({ key: h.key, m: owed ? pressWordsOn(h.m, threadId, words ?? '') : sentInBox ? stayChose(h.m, row, Date.now(), FOLLOWED_WORD, false, words ?? '') : stayFollowedCard(h.m, row, Date.now(), words ?? '') }));
     }
     given.heard(threadId, saved, words, box);
@@ -399,7 +399,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     // choice, his typed reply, an answer): while another box still waits for him the decision's box greys alone, the
     // rest stays live, each box with its own Acknowledge, and his press reads none of them (stay-seen.ts).
     // His Follow up from the card's own field is no press on a box: the server reads the card with it, so it greys whole as before.
-    const owed = !followUp && (came || (othersWait(latest.current, threadId, drawnAcks.current.get(threadId)) ?? unreadAnswerLeft(row)));
+    const owed = !followUp && (came || elseWaits(latest.current, threadId, drawnAcks.current.get(threadId), row));
     // His words from the card's field keep the focus in a text field (he goes on typing in the card he writes in); a key goes on as his Acknowledge's does.
     const typed = how === 'follow-up' || how === 'reply' ? wordsPressOf(threadId) : null;
     if (typed) focusAfterWords(threadId, typed); else focusOnward(threadId, owed ? ENTRY_ROWS : CARD_ROWS, onward, owed);
@@ -434,7 +434,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     if (!row) return undefined;
     const s = now.stays.get(threadId);
     const choiceOpen = row.state === 'needs' && !row.closed && !s?.said;
-    const owed = others || choiceOpen || (othersWait(now, threadId, drawnAcks.current.get(threadId)) ?? unreadAnswerLeft(row));
+    const owed = others || choiceOpen || elseWaits(now, threadId, drawnAcks.current.get(threadId), row);
     focusOnward(threadId, owed ? APPROVAL_ROWS : CARD_ROWS, onward, owed);
     const box = approvalBox(approvalId);
     setHeld((h) => ({ key: h.key, m: stayApproved(h.m, row, Date.now(), approvalId, how === 'deny' ? DENIED_WORD : APPROVED_WORD, owed) }));
