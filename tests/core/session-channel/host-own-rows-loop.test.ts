@@ -29,27 +29,12 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { _resetServerRoleForTesting } from '../../../src/core/server-role.js'
 import { LOOP_SQLITE_BUDGET_MS } from '../../../src/core/sqlite-loop-budget.js'
 import { fillHostReplicaSessions, HOST_JUDGED_ROWS, REPLICA_HOST, rng, size, text } from '../../helpers/real-size-home.js'
-import { threadCpuIsPrecise, threadCpuMs } from '../../helpers/thread-cpu.js'
+import { longestTurn } from '../../helpers/longest-turn.js'
+import { threadCpuIsPrecise } from '../../helpers/thread-cpu.js'
 
 const ENV = ['WALNUT_ROLE', 'WALNUT_HOST_KEY'] as const
 const savedEnv = Object.fromEntries(ENV.map((k) => [k, process.env[k]]))
 const PROMPT_CHARS = 20_000
-
-/** The longest turn of the loop, in its thread's CPU, while `run` runs. */
-async function longestTurn<T>(run: () => Promise<T>): Promise<{ value: T; turnMs: number; turns: number }> {
-  let last = threadCpuMs()!
-  let turnMs = 0
-  let turns = 0
-  const tick = () => { const now = threadCpuMs()!; turnMs = Math.max(turnMs, now - last); last = now; turns++ }
-  const probe = setInterval(tick, 1)
-  try {
-    const value = await run()
-    tick()
-    return { value, turnMs, turns }
-  } finally {
-    clearInterval(probe)
-  }
-}
 
 beforeAll(async () => {
   if (process.platform !== 'linux') return

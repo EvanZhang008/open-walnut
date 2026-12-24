@@ -135,6 +135,8 @@ export interface StartHostSessionsOptions {
  */
 export async function ownSessionRows(hostKey: string, only?: ReadonlySet<string>): Promise<SessionRecord[]> {
   const { sessionRowsWhere, cloneSession, withPromptFields } = await import('../session-tracker.js')
+  // The list of them counts in the turn's slice too: it looks at every row of the store.
+  if (startLoopBudget.over()) await startLoopBudget.yieldTurn()
   // The store's own rows, read only: a row is copied only once taken (its whole read is a copy already).
   const listed = await sessionRowsWhere((r) => (!only || only.has(r.claudeSessionId)) && rowOwnedHere(r, hostKey))
   const rows: SessionRecord[] = []

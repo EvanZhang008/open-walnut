@@ -34,34 +34,13 @@ import { _resetServerRoleForTesting } from '../../../src/core/server-role.js'
 import { LOOP_SQLITE_BUDGET_MS } from '../../../src/core/sqlite-loop-budget.js'
 import type { SessionRecord } from '../../../src/core/types.js'
 import { fillHostReplicaSessions, HOST_JUDGED_ROWS, REPLICA_HOST } from '../../helpers/real-size-home.js'
-import { threadCpuIsPrecise, threadCpuMs } from '../../helpers/thread-cpu.js'
+import { longestTurn } from '../../helpers/longest-turn.js'
+import { threadCpuIsPrecise } from '../../helpers/thread-cpu.js'
 
 const ENV = ['WALNUT_ROLE', 'WALNUT_HOST_KEY'] as const
 const savedEnv = Object.fromEntries(ENV.map((k) => [k, process.env[k]]))
 let own: SessionRecord[] = []
 let dir = ''
-
-/**
- * The longest turn of the loop, in its thread's CPU, while `run` runs. The heap is collected first:
- * the fixture leaves 150 MB or more behind, and its full collection, when it fell in a part measured
- * here, was counted as the work's (2026-12-24, on a busy host: the longest turn of 60 parts, 16.4 ms
- * of an 8 ms slice, held one; collected first, 12.4 ms). What `run` allocates is still collected in it.
- */
-async function longestTurn<T>(run: () => Promise<T>): Promise<{ value: T; turnMs: number; turns: number }> {
-  (globalThis as { Bun?: { gc(force: boolean): void } }).Bun?.gc(true)
-  let last = threadCpuMs()!
-  let turnMs = 0
-  let turns = 0
-  const tick = () => { const now = threadCpuMs()!; turnMs = Math.max(turnMs, now - last); last = now; turns++ }
-  const probe = setInterval(tick, 1)
-  try {
-    const value = await run()
-    tick()
-    return { value, turnMs, turns }
-  } finally {
-    clearInterval(probe)
-  }
-}
 
 beforeAll(async () => {
   if (process.platform !== 'linux') return
