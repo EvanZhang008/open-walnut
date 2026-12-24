@@ -28,7 +28,7 @@ async function write(lines: string[]) {
   await fs.mkdir(path.dirname(guidanceFileOf(vp.id)), { recursive: true })
   await fs.writeFile(guidanceFileOf(vp.id), renderGuidance('Marina VP', lines.map((text) => ({ text, from: 'x', date: '2026-12-01' }))))
 }
-const quiet = { send: async () => true, callModel: async () => '{"lost":[]}' }
+const quiet = { send: async () => true, callModel: async () => '{"limits":[],"lost":[]}' }
 
 // Invented lines: two of the reflection's on one subject, one the node puts back, one quoting the user.
 const A = 'Before you list what waits on the user, check its live state and say when you checked it.'
@@ -95,7 +95,7 @@ describe('a line the node wrote or put back', () => {
     await tellLostGuidance(vp, quiet, NOW + 60_000)
     const asked: string[] = []
     const callModel = async (system: string, user: string) => {
-      if (system === EDIT_CHECK_SYSTEM) return '{"lost":[]}'
+      if (system === EDIT_CHECK_SYSTEM) return '{"limits":[],"lost":[]}'
       expect(system).toBe(COMPACT_SYSTEM)
       asked.push(user)
       const n = (t: string) => user.split('\n').findIndex((l) => l.includes(t)) - 2 // the line's number in the prompt
@@ -115,7 +115,7 @@ describe('a line the node wrote or put back', () => {
     await write(all)
     await markGuidanceSeen(vp.id, NOW)
     const callModel = async (system: string, user: string) => {
-      if (system === EDIT_CHECK_SYSTEM) return '{"lost":[]}'
+      if (system === EDIT_CHECK_SYSTEM) return '{"limits":[],"lost":[]}'
       const n = (t: string) => user.split('\n').findIndex((l) => l.includes(t)) - 2
       return JSON.stringify({ edits: [{ lines: [n(A), n(B)], text: MERGED }] })
     }

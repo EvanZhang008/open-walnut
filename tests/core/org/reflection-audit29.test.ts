@@ -6,27 +6,38 @@
  * the ask joins the first list.
  */
 import { describe, it, expect } from 'vitest'
+import { limitsAnswer } from '../../helpers/reflection-limits.js'
 
 describe('a limit said in other words is kept only limit by limit, with the words that keep it', () => {
-  it('puts back a line of several limits when another line keeps only some of them', async () => {
-    const { limitsKeptElsewhere } = await import('../../../src/core/org/reflection/guidance-lost.js')
-    const LINE = 'Never guess a cause; never close a card he has not seen; never resend a card.'
-    const file = ['Check a cause at its source; a guess is never told.']
-    const asked: string[] = []
-    const model = (kept: unknown[]) => async (_s: string, user: string) => { asked.push(user); return JSON.stringify({ kept }) }
-    // Each limit is asked on its own; one kept of three keeps nothing, so the line goes back.
-    expect((await limitsKeptElsewhere([LINE], file, model([{ line: 1, words: 'a guess is never told' }, 0, 0]), 'n1')).size).toBe(0)
-    expect(asked[0]).toMatch(/1\. Never guess a cause\n2\. never close a card he has not seen\n3\. never resend a card/)
-    // One "never" claimed for all three keeps one of them: the line goes back.
-    const one = { line: 1, words: 'a guess is never told' }
-    expect((await limitsKeptElsewhere([LINE], file, model([one, one, one]), 'n1')).size).toBe(0)
-    // Pieces of the same words keep nothing more either (review r2).
-    const pieces = [one, { line: 1, words: 'guess is never told' }, { line: 1, words: 'is never told' }]
-    expect((await limitsKeptElsewhere([LINE], file, model(pieces), 'n1')).size).toBe(0)
-    // Each kept by words of its own standing in a line: kept, by those lines.
-    const wide = ['A guess is never told as a cause.', 'Leave unread cards open, never shutting them; never send one twice.']
-    const each = [{ line: 1, words: 'A guess is never told' }, { line: 2, words: 'never shutting them' }, { line: 2, words: 'never send one twice' }]
-    expect([...(await limitsKeptElsewhere([LINE], wide, model(each), 'n1'))]).toEqual([[LINE, `${wide[0]} | ${wide[1]}`]])
+  const LINE = 'Never guess a cause; never close a card he has not seen; never resend a card.'
+  const LIMITS = ['Never guess a cause', 'never close a card he has not seen', 'never resend a card']
+  const wide = ['A guess is never told as a cause.', 'Leave unread cards open, never shutting them; never send one twice.']
+  const model = (limits: unknown) => async () => JSON.stringify({ lines: [{ line: 1, limits }] })
+  const by = (...x: Array<[number, string]>) => LIMITS.map((limit, i) => ({ limit, keptBy: x[i]?.[0] ?? 0, words: x[i]?.[1] ?? '' }))
+
+  it('names each limit and the line that keeps it; words that do not stand in that line keep nothing', async () => {
+    const { limitsLeft } = await import('../../../src/core/org/reflection/guidance-check.js')
+    expect((await limitsLeft([LINE], wide, model(by([1, 'A guess is never told'], [2, 'never shutting them'], [2, 'never send one twice'])), 'n1'))?.get(LINE)?.map((x) => x.by)).toEqual([wide[0], wide[1], wide[1]])
+    expect((await limitsLeft([LINE], wide, model(by([1, 'A guess is never told'], [1, 'never shutting them'])), 'n1'))?.get(LINE)?.map((x) => x.by)).toEqual([wide[0], '', ''])
+    // A line that sets none is not answered.
+    expect((await limitsLeft([LINE], wide, model([]), 'n1'))?.size).toBe(0)
+  })
+
+  it('asks about many lines a few at a time, with room for the answer', async () => {
+    const { limitsLeft } = await import('../../../src/core/org/reflection/guidance-check.js')
+    const many = Array.from({ length: 40 }, (_, i) => `Never paint pier ${i}.`)
+    const rooms: Array<number | undefined> = []
+    const got = await limitsLeft(many, wide, async (_s, user, _n, o) => { rooms.push(o?.maxTokens); return limitsAnswer(user, Object.fromEntries(many.map((t) => [t, [{ limit: t }]]))) }, 'n1')
+    expect([...got!.keys()]).toEqual(many)
+    expect(rooms).toHaveLength(5)
+    expect(Math.min(...rooms.map((x) => x ?? 0))).toBeGreaterThanOrEqual(8000)
+  })
+
+  it('knows nothing when the call fails, or its answer leaves a line out', async () => {
+    const { limitsLeft } = await import('../../../src/core/org/reflection/guidance-check.js')
+    for (const bad of [async () => 'not json', async () => '{}', async () => '{"lines":[]}', model(['never resend a card']), model([{ rule: 'never resend a card' }]),
+      async () => JSON.stringify({ lines: [{ line: 1, limits: by() }, { line: 1, limits: [] }] }), async () => { throw new Error('down') }])
+      expect(await limitsLeft([LINE], wide, bad, 'n1')).toBeNull()
   })
 })
 

@@ -21,9 +21,7 @@ import { checkCached, checkStepOf, verdictOf } from './step-gate.js';
 import { hisRecordedWords, quotesSomeone } from './guidance-merge.js';
 import { QUOTE_SPAN_RE } from './guidance-budget.js';
 import { appendDayNote, guidanceFileOf, readGuidanceStrict, restoreGuidanceLines, waitingFileOf, type GuidanceLine } from './records.js';
-import { keepsLimit, limitCoresOf } from './guidance-limits.js';
-import { limitsKeptElsewhere } from './guidance-check.js';
-export { limitsKeptElsewhere } from './guidance-check.js';
+import { limitsLeft as readLimitsLeft, type LimitLeft } from './guidance-check.js';
 import { localDate, noteTeamWrote, readReflectionState, SET_ASIDE_MAX, updateReflectionState } from './state.js';
 import { readOrgRules } from '../org-rules-store.js';
 import type { TidyDeps } from './guidance-tidy.js';
@@ -40,20 +38,11 @@ export function clausesLeft(before: readonly string[], after: readonly string[])
     .map((x) => x.trim().replace(/\s+\(from [^)]*\)\s*$/, '').replace(/[.,;:\s\u3002\uff0c\uff1b]+$/, '')).filter((x) => normalizeForQuote(x).length >= (/[\u4e00-\u9fff]/.test(x) ? 2 : 4) && !file.includes(normalizeForQuote(x)));
 }
 
-/**
- * The lines of the mark that left the file with a limit ("never", "do not") no line of `kept` keeps (guidance-limits.ts):
- * the check the reflection's own compaction and merges pass, run on a rewrite by the node or anyone else (2026-12-15
- * audit: a node shortened its guidance itself, and seven limits left with no record of them). Pure.
- */
-export function limitLinesLost(before: readonly string[], kept: readonly string[]): string[] {
-  const file = kept.join('\n');
-  const keys = new Set(kept.map((t) => normalizeForQuote(t)));
-  return before.filter((t) => !keys.has(normalizeForQuote(t)) && limitCoresOf(t).some((c) => !keepsLimit(c, file)));
-}
-
 /** A line quoting someone (his own words): never weighed by the model clause by clause (rewriteLeft guards it whole). */
 const HIS_WORDS_RE = /["\u201c\u300c\u300e]/;
 
+/** Passes in a row whose question on what the lost lines forbid had no readable answer, before each counts as gone. */
+export const LIMITS_UNREAD_MAX = 3;
 /** Lost sentences named in one note; guidance-more.md holds them all. */
 const LEFT_NAMED_MAX = 20;
 /** Lines kept as the mark. */
@@ -157,11 +146,13 @@ const LOST_ASK_KEEP_MS = 6 * 3600_000;
  * (review of the 2026-12-23 change: a node with no session to tell, or whose note failed, asked the model at every pass
  * and wrote the same day note each time). `fresh`: asked now.
  */
-async function askedOnce<T>(nodeId: string, kind: string, input: readonly unknown[], nowMs: number, ask: () => Promise<T[]>): Promise<{ value: T[]; fresh: boolean }> {
+async function askedOnce<T>(nodeId: string, kind: string, input: readonly unknown[], nowMs: number, ask: () => Promise<T[] | null>): Promise<{ value: T[]; fresh: boolean }> {
   const key = createHash('sha256').update(JSON.stringify(input)).digest('hex').slice(0, 16);
   const had = (await readReflectionState(nodeId, nowMs)).lostAsks?.[kind];
   if (had?.key === key && nowMs - Date.parse(had.at) < LOST_ASK_KEEP_MS) return { value: had.value as T[], fresh: false };
   const value = await ask();
+  // No readable answer is not kept: the next pass asks again.
+  if (!value) return { value: [], fresh: true };
   await updateReflectionState(nodeId, (s) => { (s.lostAsks ??= {})[kind] = { key, at: new Date(nowMs).toISOString(), value }; }, nowMs);
   return { value, fresh: true };
 }
@@ -254,18 +245,35 @@ export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' |
   // word for word, once (a server brake); any other is set aside whole with the rest of what the rewrite dropped.
   const hisLine = new Map((seen.his ?? []).map((x) => [x.key, x]));
   const putOnce = new Set(state.limitsRestored ?? []);
-  const limitsLeft = limitLinesLost(before.filter((t) => !isHeld(t) && !his(t)), keptTexts)
+  // What a line forbids, and whether another line still does, is the model's to read, in any words or language. Each kept
+  // elsewhere is said in the day's record with its line. A call with no readable answer leaves the mark where it is and
+  // the next pass asks again; after LIMITS_UNREAD_MAX of them each line counts as gone: his go back, the rest are set
+  // aside whole (review, 12-24: one that never reads would have stopped this check for good).
+  const leftLines = before.filter((t) => !isHeld(t) && !his(t) && !kept.has(normalizeForQuote(t)))
     .filter((t) => !(putOnce.has(normalizeForQuote(t)) && hisLine.has(normalizeForQuote(t))));
-  // The words check cannot read a limit said in other words or another language: the model names a line that still
-  // forbids it, and only a line with a limit of its own keeps it (limitsKeptElsewhere); the rest go back. Each kept so
-  // is said in the day's record with its line. A failed or missing call puts each back.
-  const asked = limitsLeft.length && deps.callModel
-    ? await askedOnce(node.id, 'limits', [limitsLeft, keptTexts], nowMs, async () => [...await limitsKeptElsewhere(limitsLeft, keptTexts, deps.callModel, node.id)])
-    : { value: [] as Array<[string, string]>, fresh: false };
-  const keptBy = new Map(asked.value);
-  // Only its limit is kept there: what such a line says besides is weighed like any clause that left (review of the
+  let unread = 0;
+  const asked = leftLines.length && deps.callModel
+    ? await askedOnce(node.id, 'lineLimits', [leftLines, keptTexts], nowMs, async () => {
+      const got = await readLimitsLeft(leftLines, keptTexts, deps.callModel!, node.id);
+      unread = await updateReflectionState(node.id, (s) => {
+        if (got) delete s.limitsUnread; else s.limitsUnread = (s.limitsUnread ?? 0) + 1;
+        return s.limitsUnread ?? 0;
+      }, nowMs);
+      if (got) return [...got];
+      if (unread < LIMITS_UNREAD_MAX) return null;
+      await updateReflectionState(node.id, (s) => { delete s.limitsUnread; }, nowMs);
+      return leftLines.map((t): [string, LimitLeft[]] => [t, [{ limit: t, by: '' }]]);
+    })
+    : { value: [] as Array<[string, LimitLeft[]]>, fresh: false };
+  if (unread) log.task.warn('reflection: what a rewrite forbids no longer could not be read', { nodeId: node.id, lines: leftLines.length, tries: unread, next: unread < LIMITS_UNREAD_MAX ? 'asked again on a later pass' : 'every line counts as gone' });
+  if (unread && unread < LIMITS_UNREAD_MAX) return false;
+  const limitsOf = new Map(asked.value);
+  const limitsLeft = [...limitsOf.keys()];
+  const keptBy = new Map([...limitsOf].filter(([, x]) => x.every((l) => l.by)).map(([t, x]) => [t, [...new Set(x.map((l) => l.by))].join(' | ')]));
+  // Only its limits are kept there: what such a line says besides is weighed like any clause that left (review of the
   // 2026-12-23 change: "never X; do Y" with X kept elsewhere lost Y without a word).
-  const besideLimit = [...keptBy.keys()].flatMap((t) => clausesLeft([t], keptTexts).filter((x) => !limitCoresOf(x).length));
+  const saysLimit = (x: string, t: string) => limitsOf.get(t)!.some((l) => { const [a, b] = [normalizeForQuote(x), normalizeForQuote(l.limit)]; return a.includes(b) || b.includes(a); });
+  const besideLimit = [...keptBy.keys()].flatMap((t) => clausesLeft([t], keptTexts).filter((x) => !saysLimit(x, t)));
   const lostLimits = limitsLeft.filter((t) => !keptBy.has(t) && hisLine.has(normalizeForQuote(t)));
   const limitsAside = limitsLeft.filter((t) => !keptBy.has(t) && !hisLine.has(normalizeForQuote(t)));
   if (keptBy.size && asked.fresh) await appendDayNote(node.id, nodeName, localDate(nowMs), `Limits said in other words: ${keptBy.size} guidance line${keptBy.size === 1 ? '' : 's'} that set a limit left the file and ${keptBy.size === 1 ? 'is' : 'are'} kept by another line, not put back: ${[...keptBy].map(([t, by]) => `"${t.slice(0, 400)}" by "${by.slice(0, 200)}"`).join('; ')}.`, nowMs).catch(() => {});

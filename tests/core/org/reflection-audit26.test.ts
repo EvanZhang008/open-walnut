@@ -75,7 +75,7 @@ async function waiting(lessons: readonly string[], at = NOW - DAY_MS): Promise<v
 function model(brief = false): MergeDeps {
   return {
     callModel: async (system, user) => {
-      if (system === EDIT_CHECK_SYSTEM) return '{"lost":[]}'
+      if (system === EDIT_CHECK_SYSTEM) return '{"limits":[],"lost":[]}'
       const listed = [...user.matchAll(/^(\d+)\. (.+?)( \(kept as it is\))?$/gm)].map((m) => ({ n: Number(m[1]), text: m[2]!, kept: !!m[3] }))
       if (system === COMPACT_SYSTEM) {
         const free = listed.filter((l) => !l.kept)

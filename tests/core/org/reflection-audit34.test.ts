@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
+import { withLimits } from '../../helpers/reflection-limits.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('reflection-audit34'))
 
@@ -73,6 +74,15 @@ describe('the step check', () => {
       expect([...code.matchAll(/\.(?:test|match|matchAll)\(/g)].length, f).toBeLessThanOrEqual(3)
     }
   })
+
+  // 2026-12-24: what a guidance line forbids is the model's to read too (guidance-check.ts), never a list of negative words.
+  it('nor has the check of a guidance rewrite', async () => {
+    expect(await fs.readdir(REF)).not.toContain('guidance-limits.ts')
+    const code = (await fs.readFile(path.join(REF, 'guidance-check.ts'), 'utf8')).replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '')
+    expect(code).not.toMatch(/new RegExp|String\.raw|\.(?:test|match|matchAll)\(|\\u4e0d/)
+    for (const f of (await fs.readdir(REF)).filter((x) => /^guidance-/.test(x)))
+      expect(await fs.readFile(path.join(REF, f), 'utf8'), f).not.toMatch(/limitCores|keepsLimit/)
+  })
 })
 
 describe('a held correction', () => {
@@ -116,10 +126,10 @@ describe('a rewrite that dropped a rule', () => {
     await markGuidanceSeen(vp.id, NOW)
     await write([`${A[1]}\uff1b${A[2]}\u3002`, 'Read the log first; keep the deck dry in winter.'])
     const sent: string[] = []
-    const callModel = async (_s: string, user: string) => {
+    const callModel = withLimits(async (_s: string, user: string) => {
       const [asked, file] = user.split('NEW FILE') as [string, string]
       return JSON.stringify({ lost: asked.split('\n').flatMap((l) => { const m = /^(\d+)\. (.*)$/.exec(l); return m && !normalizeForQuote(file).includes(normalizeForQuote(m[2]!)) ? [Number(m[1])] : [] }) })
-    }
+    })
     await tellLostGuidance(vp, { send: async (_t, text) => { sent.push(text); return true }, callModel }, NOW + 60_000)
     const named = sent[0]!.split('\n').filter((l) => l.startsWith('- '))
     expect(named.sort()).toEqual([`- ${A[0]}`, `- ${B[1]}`].sort())

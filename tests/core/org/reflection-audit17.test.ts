@@ -126,7 +126,7 @@ describe('a line quoting the user that left the guidance', () => {
 
 describe('the compaction\'s edit check', () => {
   it('refuses an edit that keeps a rule\'s aim but drops two or more of its steps', () => {
-    expect(EDIT_CHECK_SYSTEM).toContain('drops two or more of the steps, orders or limits that line sets')
-    expect(EDIT_CHECK_SYSTEM).toContain('nor is one lesser rule of an old line that the general line no longer states')
+    expect(EDIT_CHECK_SYSTEM).toContain('drops two or more of the steps or orders that line sets')
+    expect(EDIT_CHECK_SYSTEM).toContain('nor is one lesser step of an old line that the general line no longer states')
   })
 })

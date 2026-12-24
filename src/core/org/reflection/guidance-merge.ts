@@ -29,10 +29,9 @@ import fsp from 'node:fs/promises';
 import type { Task } from '../../types.js';
 import { log } from '../../../logging/index.js';
 import { normalizeForQuote, type CallModel } from './judge.js';
-import { keepsLimit, limitCoresOf, limitShownOf } from './guidance-limits.js';
 import { screenSkillWrite } from '../../memory-safety.js';
 import { addGuidance, appendDayNote, dayNoteSaid, readDayEntries, readGuidance, reflectionDayFileOf, replaceGuidanceLines, ruleLine, type GuidanceLine } from './records.js';
-import { EDIT_CHECK_SYSTEM, editCheckPrompt, limitsKeptElsewhere, readEditCheck } from './guidance-check.js';
+import { EDIT_CHECK_SYSTEM, editCheckPrompt, readEditCheck } from './guidance-check.js';
 import { GUIDANCE_LINE_MAX, GUIDANCE_LINES_MAX, lineMaxFor, quotesSomeone } from './guidance-budget.js';
 import { BACKFILL_CARRIED_MAX, localDate, readReflectionState, teamKeptLines, updateReflectionState, type ReflectionState } from './state.js';
 import { guidanceRoomLeft, quotedRoomLeft } from './team-guidance-hint.js';
@@ -275,17 +274,13 @@ async function tryMerge(
       await updateReflectionState(node.id, (s) => { if (s.merges?.date === date && s.merges.count > 0) s.merges = { date, count: s.merges.count - 1 }; }, nowMs);
       return { kind: 'failed', why: roomLeft ? 'the rewrite would push a line out of the sessions\' hint' : ROOM_TIGHT };
     }
-    // The rule the compaction keeps holds for a merge too: a limit of the line is never said away (review of the 12-14
-    // diff: a merge at no room is where a line is most often squeezed).
-    // Said in other words is kept, when the model copies the words of the rewrite that still forbid it (guidance-check.ts
-    // limitsKeptElsewhere; 2026-12-23, a real run: "does not match, do not send it" for "when it does not match, never
-    // send it first" was refused six times). Every one lost is named, so a second try mends them together.
-    const lost = [...new Set(limitCoresOf(old.text).filter((c) => !keepsLimit(c, r.text)).map((c) => limitShownOf(old.text, c)))];
-    if (lost.length && !(await limitsKeptElsewhere([old.text], [r.text], deps.callModel, node.id)).has(old.text))
-      return { kind: 'failed', why: `the rewrite drops a limit of the line: ${lost.map((x) => `"${x}"`).join(', ')}` };
-    const checked = readEditCheck(await deps.callModel(EDIT_CHECK_SYSTEM, editCheckPrompt([{ old: [old.text], text: r.text }]), node.id).catch(() => ''), 1);
+    // What the line forbids is kept too, as in the compaction (review of the 12-14 diff: a merge at no room is where a
+    // line is most often squeezed): the check names each limit lost, so a second try mends them together.
+    const asked = [{ old: [old.text], text: r.text }];
+    const checked = readEditCheck(await deps.callModel(EDIT_CHECK_SYSTEM, editCheckPrompt(asked), node.id).catch(() => ''), asked);
     if (!checked) return { kind: 'failed', why: 'the rewrite could not be checked' };
-    if (checked.has(1)) return { kind: 'failed', why: `the rewrite acts against the line: ${checked.get(1)}` };
+    const loss = checked.get(1);
+    if (loss) return { kind: 'failed', why: loss.startsWith('the rewrite drops') ? loss : `the rewrite acts against the line: ${loss}` };
     // The new line is the reflection's before it is in the file: cut off between the two, it is never read
     // as a line the user wrote (guidance-compact.ts does the same).
     const had = state.written.includes(into);

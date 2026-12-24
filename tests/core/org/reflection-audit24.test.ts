@@ -69,7 +69,7 @@ function merger(): { deps: MergeDeps; calls: string[] } {
   let next = 0
   const deps: MergeDeps = {
     callModel: async (system, user) => {
-      if (system === EDIT_CHECK_SYSTEM) return '{"lost":[]}'
+      if (system === EDIT_CHECK_SYSTEM) return '{"limits":[],"lost":[]}'
       calls.push(user)
       const lesson = user.split('THE NEW LESSON:\n')[1]?.trim() ?? ''
       const nums = [...user.matchAll(/^(\d+)\. (.+?)( \(kept as it is\))?$/gm)].filter((m) => !m[3]).map((m) => ({ n: Number(m[1]), text: m[2]! }))

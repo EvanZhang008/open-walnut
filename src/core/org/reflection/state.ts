@@ -103,6 +103,8 @@ export interface ReflectionState {
   readTo?: string;
   /** The model's last answers on what a rewrite dropped (guidance-lost.ts askedOnce), by question: the same one is not asked every pass. */
   lostAsks?: Record<string, { key: string; at: string; value: unknown }>;
+  /** Passes in a row whose question on what the lost lines forbid had no readable answer (guidance-lost.ts LIMITS_UNREAD_MAX). */
+  limitsUnread?: number;
   /** When each moment's session first could not be read (by key), until it can be: UNREAD_WAIT_MAX_MS counts from here. */
   unreadSince?: Record<string, string>;
   /** When a judge call last failed: the node judges nothing for JUDGE_PAUSE_MS after it. */
@@ -394,6 +396,7 @@ function normalize(raw: unknown, nowMs: number): ReflectionState {
     ...(r.unreadSince && typeof r.unreadSince === 'object' ? { unreadSince: Object.fromEntries(Object.entries(r.unreadSince as Record<string, unknown>)
       .filter((e): e is [string, string] => typeof e[1] === 'string' && nowMs - Date.parse(e[1]) < SEEN_KEEP_MS).slice(-LEFT_KEPT)) } : {}),
     ...(typeof r.readTo === 'string' && Number.isFinite(Date.parse(r.readTo)) ? { readTo: r.readTo } : {}),
+    ...(Number.isInteger(r.limitsUnread) ? { limitsUnread: r.limitsUnread } : {}),
     ...(r.lostAsks && typeof r.lostAsks === 'object' ? { lostAsks: Object.fromEntries(Object.entries(r.lostAsks as Record<string, unknown>)
       .filter(([, v]) => !!v && typeof (v as { key?: unknown }).key === 'string' && typeof (v as { at?: unknown }).at === 'string' && Array.isArray((v as { value?: unknown }).value))) as ReflectionState['lostAsks'] } : {}),
     ...(Array.isArray(r.heldNoted) ? { heldNoted: r.heldNoted.filter((s): s is string => typeof s === 'string').slice(-1000) } : {}),

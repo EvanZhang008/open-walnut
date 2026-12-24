@@ -34,7 +34,7 @@ describe('the compaction with no verdict kept', () => {
     await fs.mkdir(path.dirname(guidanceFileOf(vp.id)), { recursive: true })
     await fs.writeFile(guidanceFileOf(vp.id), renderGuidance('Marina VP', [LINE, ...Array.from({ length: 24 }, (_, i) => filler(i))].map((text) => ({ text, from: 'x', date: '2026-12-01' }))))
     const callModel = async (system: string, user: string) => {
-      if (system === EDIT_CHECK_SYSTEM) return '{"lost":[]}'
+      if (system === EDIT_CHECK_SYSTEM) return '{"limits":[],"lost":[]}'
       const n = (t: string) => user.split('\n').findIndex((l) => l.endsWith(t)) - 2
       // The call tries to say his rule line with a filler line, shorter.
       return JSON.stringify({ edits: [{ lines: [n(LINE), n(filler(0))], text: 'Automated CRs auto-merge; cards stay short.' }] })
@@ -70,7 +70,7 @@ describe('the compaction never rewrites a line that rests on his rule', () => {
     await updateReflectionState(vp.id, (s) => { s.stepChecked = { [stepCheckKey(LINE)]: { steps: [], why: 'x', settled: [{ step: 'in_his_name', rule: CRS }] } } }, NOW)
     const prompts: string[] = []
     const callModel = async (system: string, user: string) => {
-      if (system === EDIT_CHECK_SYSTEM) return '{"lost":[]}'
+      if (system === EDIT_CHECK_SYSTEM) return '{"limits":[],"lost":[]}'
       expect(system).toBe(COMPACT_SYSTEM)
       prompts.push(user)
       const n = (t: string) => user.split('\n').findIndex((l) => l.endsWith(t)) - 2

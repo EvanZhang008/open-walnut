@@ -7,6 +7,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
+import { withLimits } from '../../helpers/reflection-limits.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reflection-audit13'))
 
@@ -45,7 +46,7 @@ describe('a line said shorter by hand that drops a rule of its own', () => {
     await write([NEW, 'Rewrite cards so they read alone.'])
     const sent: string[] = []
     const asked: string[] = []
-    const ok = await tellLostGuidance(vp, { send: async (_t, text) => { sent.push(text); return true }, callModel: async (_s, user) => { asked.push(user); return '{"lost":[1,2]}' } }, NOW + 60_000)
+    const ok = await tellLostGuidance(vp, { send: async (_t, text) => { sent.push(text); return true }, callModel: withLimits(async (_s, user) => { asked.push(user); return '{"lost":[1,2]}' }) }, NOW + 60_000)
     expect(ok).toBe(true)
     expect(asked[0]).toContain('\u5df2\u7ecf\u662f\u8fd9\u6837\u5c31\u7167\u505a\u5e76\u64a4\u5361')
     expect(sent[0]).toContain('\u622a\u6b62\u65f6\u95f4')

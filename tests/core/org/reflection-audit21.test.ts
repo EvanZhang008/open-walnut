@@ -9,6 +9,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
+import { withLimits } from '../../helpers/reflection-limits.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reflection-audit21'))
 
@@ -16,7 +17,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import type { Task } from '../../../src/core/types.js'
 import { guidanceFileOf, readGuidance, renderGuidance } from '../../../src/core/org/reflection/records.js'
 import { claimCandidate, cutClaims, readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
-import { limitsKeptElsewhere, markGuidanceSeen, tellLostGuidance } from '../../../src/core/org/reflection/guidance-lost.js'
+import { markGuidanceSeen, tellLostGuidance } from '../../../src/core/org/reflection/guidance-lost.js'
 import { checkCached, gateText, GATE_SYSTEM, readGateAnswer, type GateResult } from '../../../src/core/org/reflection/step-gate.js'
 import { hisMessagesFor, type Candidate, type ReflectDeps } from '../../../src/core/org/reflection/pipeline.js'
 import { askedOf, askedOfMessages, ASK_SETTLEABLE } from '../../../src/core/org/reflection/step-asked.js'
@@ -191,17 +192,10 @@ describe('review of 1fbbf25668', () => {
     expect(await hisMessagesFor(c, deps)).toEqual(['can you sign up the second attendee too?', 'what is the deadline?', 'fine'])
   })
 
-  it('a limit is kept by another line only when that line forbids something itself, and the record says so', async () => {
+  it('a limit another line keeps is not put back, and the record says so', async () => {
     const LIMIT = 'Never state a guess as the cause.'
     const ok = 'Check a cause at its source before you report it; a guess is never told as one.'
     const plain = 'Check a cause at its source before you report it.'
-    const keptAt = (line: number, words: string) => async () => JSON.stringify({ kept: [{ line, words }] })
-    expect([...(await limitsKeptElsewhere([LIMIT], [plain, ok], keptAt(2, 'a guess is never told as one'), vp.id))]).toEqual([[LIMIT, ok]])
-    expect((await limitsKeptElsewhere([LIMIT], [plain, ok], keptAt(1, 'Check a cause at its source'), vp.id)).size).toBe(0)
-    // Words that are not in the line it names, or a bare line number, keep nothing (2026-12-20 audit).
-    expect((await limitsKeptElsewhere([LIMIT], [plain, ok], keptAt(2, 'never state a guess'), vp.id)).size).toBe(0)
-    expect((await limitsKeptElsewhere([LIMIT], [plain, ok], async () => '{"kept":[2]}', vp.id)).size).toBe(0)
-    expect((await limitsKeptElsewhere([LIMIT], [plain, ok], async () => 'no json', vp.id)).size).toBe(0)
     // Through the pass: kept by the folded line, not put back, said in the day's record.
     await fs.mkdir(path.dirname(guidanceFileOf(vp.id)), { recursive: true })
     const render = (lines: string[]) => renderGuidance('Marina VP', lines.map((text) => ({ text, from: 'x', date: '2026-12-15' })))
@@ -209,7 +203,7 @@ describe('review of 1fbbf25668', () => {
     await updateReflectionState(vp.id, () => {}, NOW)
     await markGuidanceSeen(vp.id, NOW)
     await fs.writeFile(guidanceFileOf(vp.id), render([ok]))
-    const model = async (system: string) => (system.includes('forbids something') && system.includes('"kept"') ? JSON.stringify({ kept: [{ line: 1, words: 'a guess is never told as one' }] }) : '{"lost":[]}')
+    const model = withLimits(async () => '{"lost":[]}', { [LIMIT]: [{ limit: LIMIT, keptBy: 'a guess is never told as one' }] })
     await tellLostGuidance(vp, { send: async () => true, callModel: model }, NOW + 60_000)
     expect((await readGuidance(vp.id)).map((l) => l.text)).toEqual([ok])
     const day = await fs.readFile(path.join(path.dirname(guidanceFileOf(vp.id)), 'reflections', '2026-12-16.md'), 'utf-8')

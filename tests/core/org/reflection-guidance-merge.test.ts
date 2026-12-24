@@ -32,7 +32,7 @@ import { EDIT_CHECK_SYSTEM } from '../../../src/core/org/reflection/guidance-che
 import type { CallModel } from '../../../src/core/org/reflection/judge.js'
 
 /** The meaning check of a merge (guidance-check.ts) passes every rewrite, and is no call these tests count. */
-const passCheck = (fn: CallModel): CallModel => async (system, user, ...rest) => (system === EDIT_CHECK_SYSTEM ? '{"lost":[]}' : fn(system, user, ...rest))
+const passCheck = (fn: CallModel): CallModel => async (system, user, ...rest) => (system === EDIT_CHECK_SYSTEM ? '{"limits":[],"lost":[]}' : fn(system, user, ...rest))
 
 const NOW = Date.parse('2026-11-19T20:00:00Z')
 const DAY = localDate(NOW)
@@ -443,7 +443,7 @@ describe('what the sessions read', () => {
       // The rule check alone lets it through: the words are the old line's.
       expect(readMerge(JSON.stringify({ line: 1, text: SWAP }), one, CASE2)).toMatchObject({ kind: 'merged' })
       await fs.mkdir(path.dirname(guidanceFileOf(vp.id)), { recursive: true })
-      for (const answer of ['{"lost":[1],"why":{"1":"it deploys without asking"}}', 'not json']) {
+      for (const answer of ['{"limits":[],"lost":[1],"why":{"1":"it deploys without asking"}}', 'not json']) {
         await fs.writeFile(guidanceFileOf(vp.id), renderGuidance('Marina VP', one))
         const asked: Array<{ system: string; user: string }> = []
         const m: MergeDeps = { callModel: async (system, user) => { asked.push({ system, user }); return system === EDIT_CHECK_SYSTEM ? answer : JSON.stringify({ line: 1, text: SWAP }) }, replyLanguage: async () => null }
@@ -509,11 +509,12 @@ describe('what the sessions read', () => {
   })
 
   // Review of the 12-14 diff: a merge squeezing a line said a limit of it away, and only the model's check stood in the way.
-  it('a merge that drops a limit of its line is refused by rule, whatever the check says', async () => {
+  it('a merge that drops a limit of its line is refused, even when the check calls it no loss', async () => {
     const limit = 'Never post in his name; ask him first and wait for his yes before anything goes out.'
     await write([{ text: limit, from: 'x', date: DAY }])
     const dropped = 'Ask him first before anything goes out; a step that follows from what he already agreed to is yours.'
-    expect(await mergeGuidance(vp, 'Marina VP', lesson, md(JSON.stringify({ line: 1, text: dropped })).deps, NOW)).toEqual({ kind: 'failed', why: 'the rewrite drops a limit of the line: "Never post in his name"' })
+    const deps: MergeDeps = { replyLanguage: async () => null, callModel: async (system) => (system === EDIT_CHECK_SYSTEM ? JSON.stringify({ limits: [{ edit: 1, limit: 'Never post in his name', kept: '' }], lost: [] }) : JSON.stringify({ line: 1, text: dropped })) }
+    expect(await mergeGuidance(vp, 'Marina VP', lesson, deps, NOW)).toEqual({ kind: 'failed', why: 'the rewrite drops a limit: "Never post in his name"' })
     expect((await readGuidance(vp.id))[0].text).toBe(limit)
   })
 

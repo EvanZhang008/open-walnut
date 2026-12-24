@@ -9,6 +9,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
+import { withLimits } from '../../helpers/reflection-limits.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reflection-audit9'))
 
@@ -57,7 +58,7 @@ describe('his agent settings are a step of their own', () => {
 describe('what a guidance lost', () => {
   it('names only what is gone in meaning: a line said shorter is not named; a failed call names all', async () => {
     const left = ['Ask each decision once, in one place.', 'Report slow operations step by step.']
-    const model = async () => JSON.stringify({ lost: [2] })
+    const model = async () => JSON.stringify({ limits: [], lost: [2] })
     expect(await lostInMeaning(left, ['One card per matter.'], model, vp.id)).toEqual(['Report slow operations step by step.'])
     expect(await lostInMeaning(left, ['x'], async () => 'not json', vp.id)).toEqual(left)
     expect(await lostInMeaning(left, ['x'], async () => { throw new Error('down') }, vp.id)).toEqual(left)
@@ -66,7 +67,7 @@ describe('what a guidance lost', () => {
     await markGuidanceSeen(vp.id, NOW)
     await writeGuidance(['One card per matter.'])
     const { sent, send } = sentTo()
-    expect(await tellLostGuidance(vp, { send, callModel: async () => JSON.stringify({ lost: [2] }) }, NOW + 60_000)).toBe(true)
+    expect(await tellLostGuidance(vp, { send, callModel: withLimits(async () => JSON.stringify({ lost: [2] })) }, NOW + 60_000)).toBe(true)
     expect(sent[0]).toContain('say step by step where the time goes')
     expect(sent[0]).not.toContain('asked once')
   })
@@ -139,10 +140,10 @@ describe('the meaning check of what a guidance lost', () => {
     await markGuidanceSeen(vp.id, NOW)
     await writeGuidance(['Rewrite cards so they read alone.'])
     const { sent, send } = sentTo()
-    expect(await tellLostGuidance(vp, { send, callModel: async () => JSON.stringify({ lost: [] }) }, NOW + 60_000)).toBe(true)
+    expect(await tellLostGuidance(vp, { send, callModel: withLimits(async () => JSON.stringify({ lost: [] })) }, NOW + 60_000)).toBe(true)
     expect(sent[0]).toContain(his)
     expect(sent[0]).not.toContain('Report slow operations')
-    expect(await lostInMeaning(['a b c d', 'e f g h'], ['x'], async () => JSON.stringify({ lost: ['one'] }), vp.id)).toEqual(['a b c d', 'e f g h'])
-    expect(await lostInMeaning(['a b c d', 'e f g h'], ['x'], async () => JSON.stringify({ lost: ['2'] }), vp.id)).toEqual(['e f g h'])
+    expect(await lostInMeaning(['a b c d', 'e f g h'], ['x'], async () => JSON.stringify({ limits: [], lost: ['one'] }), vp.id)).toEqual(['a b c d', 'e f g h'])
+    expect(await lostInMeaning(['a b c d', 'e f g h'], ['x'], async () => JSON.stringify({ limits: [], lost: ['2'] }), vp.id)).toEqual(['e f g h'])
   })
 })

@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
+import { limitsAnswer, withLimits, type SaidLimits } from '../../helpers/reflection-limits.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('reflection-audit33'))
 
@@ -21,7 +22,7 @@ import { answerObject } from '../../../src/core/org/reflection/answer-json.js'
 import { normalizeForQuote, verifyFinding } from '../../../src/core/org/reflection/judge.js'
 import { quotesSomeone, GUIDANCE_LINE_MAX, GUIDANCE_LINES_MAX, GUIDANCE_WAITING_ROOM, lineMaxFor } from '../../../src/core/org/reflection/guidance-budget.js'
 import { LIMIT_KEPT_SYSTEM } from '../../../src/core/org/reflection/guidance-check.js'
-import { markGuidanceSeen, tellLostGuidance } from '../../../src/core/org/reflection/guidance-lost.js'
+import { LIMITS_UNREAD_MAX, markGuidanceSeen, tellLostGuidance } from '../../../src/core/org/reflection/guidance-lost.js'
 import { droppedLessons, MERGE_SYSTEM, mergeGuidance } from '../../../src/core/org/reflection/guidance-merge.js'
 import { writeWaitingFile } from '../../../src/core/org/reflection/guidance-waiting.js'
 import { reflectForNode, type ReflectDeps } from '../../../src/core/org/reflection/pipeline.js'
@@ -370,8 +371,7 @@ describe('a lesson learned while the guidance is full', () => {
     expect(good.length).toBeGreaterThan(GUIDANCE_LINE_MAX)
     const asked: string[] = []
     const model = async (system: string, user: string) => {
-      if (system === LIMIT_KEPT_SYSTEM) return '{"kept":[0]}'
-      if (system !== MERGE_SYSTEM) return '{"lost":[]}'
+      if (system !== MERGE_SYSTEM) return JSON.stringify({ limits: [{ edit: 1, limit: 'never state a guess as the cause', kept: user.split('NEW: ')[1]!.includes('never state a guess') ? 'never state a guess as the cause' : '' }], lost: [] })
       asked.push(user)
       return JSON.stringify({ line: 1, text: asked.length === 1 ? good.replace('never state a guess as the cause; ', '') : good })
     }
@@ -379,7 +379,7 @@ describe('a lesson learned while the guidance is full', () => {
     expect(r).toMatchObject({ kind: 'merged', text: good })
     expect(asked).toHaveLength(2)
     expect(asked[0]).not.toContain('REFUSED BEFORE')
-    expect(asked[1]).toContain('REFUSED BEFORE: your last answer was not taken: the rewrite drops a limit of the line')
+    expect(asked[1]).toContain('REFUSED BEFORE: your last answer was not taken: the rewrite drops a limit: "never state a guess as the cause"')
   })
 })
 
@@ -400,11 +400,11 @@ describe('a guidance its lead tidied', () => {
     const sent: string[] = []
     const rules = 'Dock page: "only ever use the blue one on the dock page".'
     // The model reads his plain line as gone, every other sentence as said by the short one.
-    const callModel = async (system: string, user: string) => {
+    const callModel = withLimits(async (system: string, user: string) => {
       if (!system.includes('"lost"')) return '{}'
       const n = user.split('\n').findIndex((l) => l.includes('plain English'))
       return JSON.stringify({ lost: n > 0 ? [n] : [] })
-    }
+    }, { [LIMIT]: [{ limit: LIMIT }], [HIS]: [{ limit: HIS }] })
     expect(await tellLostGuidance(node, { send: async (_t, text) => { sent.push(text); return true }, userRules: async () => rules, callModel }, NOW + 60_000)).toBe(true)
     const now = await readGuidance(node.id)
     expect(now[0]).toEqual({ text: SHORT, from: 'your team', date: '2026-12-22' })
@@ -470,12 +470,12 @@ describe('a guidance its lead tidied', () => {
   })
 })
 
-/** A sentence is gone when no line of NEW FILE holds it; a limit is said by line 1 when `keptWords` are in it. */
-const rewriteModel = (log: string[] = [], keptWords = '') => async (system: string, user: string) => {
+/** A sentence is gone when no line of NEW FILE holds it; `limits` are those the model reads in the old lines. */
+const rewriteModel = (log: string[] = [], limits: SaidLimits = {}) => async (system: string, user: string) => {
   log.push(system === LIMIT_KEPT_SYSTEM ? 'limits' : 'meaning')
-  if (system === LIMIT_KEPT_SYSTEM) return keptWords ? JSON.stringify({ kept: [{ line: 1, words: keptWords }] }) : '{"kept":[0]}'
+  if (system === LIMIT_KEPT_SYSTEM) return limitsAnswer(user, limits)
   const [asked, file] = user.split('NEW FILE') as [string, string]
-  return JSON.stringify({ lost: asked.split('\n').flatMap((l) => { const m = /^(\d+)\. (.*)$/.exec(l); return m && !normalizeForQuote(file).includes(normalizeForQuote(m[2]!)) ? [Number(m[1])] : [] }) })
+  return JSON.stringify({ limits: [], lost: asked.split('\n').flatMap((l) => { const m = /^(\d+)\. (.*)$/.exec(l); return m && !normalizeForQuote(file).includes(normalizeForQuote(m[2]!)) ? [Number(m[1])] : [] }) })
 }
 
 describe('a rewrite never takes a line without a trace', () => {
@@ -507,7 +507,7 @@ describe('a rewrite never takes a line without a trace', () => {
   it.each([[undefined], ['some task']])('what a line says beside a limit kept elsewhere is weighed too (source: %s)', async (from) => {
     const line = 'Never deploy on weekends; write every page title in plain English words.'
     const other = 'Friday releases are forbidden, do not start them.'
-    const r = await rewrite([{ text: line, ...(from ? { from, date: '2026-12-01' } : {}) }], [{ ...KEPT, text: other }], { callModel: rewriteModel([], 'do not start them') })
+    const r = await rewrite([{ text: line, ...(from ? { from, date: '2026-12-01' } : {}) }], [{ ...KEPT, text: other }], { callModel: rewriteModel([], { [line]: [{ limit: 'Never deploy on weekends', keptBy: 'do not start them' }] }) })
     if (from) expect(r.more).toContain('write every page title in plain English words')
     else expect(r.lines).toContain(line)
   })
@@ -534,14 +534,47 @@ describe('a rewrite never takes a line without a trace', () => {
     expect((await readReflectionState(node.id, NOW)).setAside?.map((x) => x.text.replace(/\.$/, ''))).toEqual([a.replace(/\.$/, '')])
   })
 
+  // What a rewrite forbids no longer could not be read: nothing is decided, and the next pass asks again.
+  it('waits when the model cannot say what left, and is settled once it can', async () => {
+    const line = 'Never deploy on weekends.'
+    const old = [{ text: line, from: 'x', date: '2026-12-01' }, KEPT]
+    const down = async () => { throw new Error('the link dropped') }
+    const r = await rewrite(old, [KEPT], { callModel: down })
+    expect(r.lines).toEqual([KEPT.text])
+    expect(r.more).not.toContain('Never deploy')
+    await tellLostGuidance(node, { send: async () => true, callModel: rewriteModel([], { [line]: [{ limit: line }] }) }, NOW + 5 * 60_000)
+    expect((await readReflectionState(node.id, NOW)).setAside?.map((x) => x.text)).toEqual([line])
+  })
+
+  // Review of the 12-24 change: an answer that never reads would have stopped the check for good.
+  it('is settled on the safe side when the model never says: his line goes back, another is set aside whole', async () => {
+    const mine = 'Never move the anchor list.'
+    const other = 'Never deploy on weekends.'
+    let calls = 0
+    const down = async () => { calls++; return 'cut off {"lines":[' }
+    await rewrite([{ text: mine }, { text: other, from: 'x', date: '2026-12-01' }, KEPT], [KEPT], { callModel: down })
+    for (let i = 2; i <= LIMITS_UNREAD_MAX; i++) {
+      expect((await readGuidance(node.id)).map((l) => l.text)).toEqual([KEPT.text])
+      await tellLostGuidance(node, { send: async () => true, callModel: down }, NOW + i * 5 * 60_000)
+    }
+    expect((await readGuidance(node.id)).map((l) => l.text)).toContain(mine)
+    const s = await readReflectionState(node.id, NOW)
+    expect(s.setAside?.map((x) => x.text)).toContain(other)
+    expect(s.limitsUnread).toBeUndefined()
+    const spent = calls
+    for (let i = 5; i < 9; i++) await tellLostGuidance(node, { send: async () => true, callModel: down }, NOW + i * 5 * 60_000)
+    expect(calls).toBe(spent)
+  })
+
+  const WEEKENDS: SaidLimits = { 'Never deploy on weekends.': [{ limit: 'Never deploy on weekends', keptBy: 'do not start them' }] }
   it.each([
     ['no session to tell', { confirmSend: async () => 'no_session' as const }],
     ['a note that fails', { send: async () => false }],
   ])('asks the model about one rewrite once, not at every pass: %s', async (_n, over) => {
     const log: string[] = []
-    await rewrite([{ text: 'Never deploy on weekends.', from: 'x', date: '2026-12-01' }, { text: 'Fold the sails before supper.', from: 'x', date: '2026-12-01' }], [{ ...KEPT, text: 'Friday releases are forbidden, do not start them.' }], { callModel: rewriteModel(log, 'do not start them'), ...over })
+    await rewrite([{ text: 'Never deploy on weekends.', from: 'x', date: '2026-12-01' }, { text: 'Fold the sails before supper.', from: 'x', date: '2026-12-01' }], [{ ...KEPT, text: 'Friday releases are forbidden, do not start them.' }], { callModel: rewriteModel(log, WEEKENDS), ...over })
     const first = log.length
-    for (let i = 2; i <= 10; i++) await tellLostGuidance(node, { send: async () => true, callModel: rewriteModel(log, 'do not start them'), ...over }, NOW + i * 5 * 60_000)
+    for (let i = 2; i <= 10; i++) await tellLostGuidance(node, { send: async () => true, callModel: rewriteModel(log, WEEKENDS), ...over }, NOW + i * 5 * 60_000)
     expect(log.length).toBe(first)
     expect((await dayText(node)).match(/Limits said in other words/g)).toHaveLength(1)
   })

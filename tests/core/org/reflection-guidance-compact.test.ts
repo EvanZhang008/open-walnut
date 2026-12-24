@@ -106,9 +106,9 @@ describe('the answer is checked before two lines become one', () => {
     expect(COMPACT_SYSTEM).toContain('drop the incident\'s detail, examples, dates, names and numbers')
     expect(COMPACT_SYSTEM).not.toMatch(/losing nothing|Every point/)
     expect(COMPACT_CHECK_SYSTEM).toContain('would act AGAINST what an old line tells them to do')
-    expect(COMPACT_CHECK_SYSTEM).toContain('nor is one lesser rule of an old line that the general line no longer states')
+    expect(COMPACT_CHECK_SYSTEM).toContain('nor is one lesser step of an old line that the general line no longer states')
     // 2026-12-12 audit: a line said shorter dropped five steps of one rule (who sees it first, one screen at a time).
-    expect(COMPACT_CHECK_SYSTEM).toContain('drops two or more of the steps, orders or limits that line sets')
+    expect(COMPACT_CHECK_SYSTEM).toContain('drops two or more of the steps or orders that line sets')
   })
 
   it('several edits of one answer are each checked, and a line is in one edit only', () => {
@@ -127,7 +127,7 @@ describe('a full guidance with lessons waiting', () => {
     const asked: string[] = []
     const checked: string[] = []
     const callModel = async (system: string, user: string, _n?: string, opts?: { maxTokens?: number }) => {
-      if (system === COMPACT_CHECK_SYSTEM) { checked.push(user); return '{"lost":[]}' }
+      if (system === COMPACT_CHECK_SYSTEM) { checked.push(user); return '{"limits":[],"lost":[]}' }
       expect(system).toBe(COMPACT_SYSTEM)
       expect(opts?.maxTokens).toBe(COMPACT_MAX_TOKENS)
       asked.push(user)
@@ -188,7 +188,7 @@ describe('a full guidance with lessons waiting', () => {
     let checks = 0
     // Each call says two of the long lines as one short rule.
     const callModel = async (system: string, user: string) => {
-      if (system === COMPACT_CHECK_SYSTEM) { checks++; return '{"lost":[]}' }
+      if (system === COMPACT_CHECK_SYSTEM) { checks++; return '{"limits":[],"lost":[]}' }
       edits++
       const nums = user.split('\n').flatMap((l) => (/^\d+\. Rule \d+: .*link the plan page/.test(l) ? [Number(l.split('.')[0])] : [])).slice(0, 2)
       return JSON.stringify({ edits: [{ lines: nums, text: `Rule ${100 + edits}: keep every card short and put the recommendation first.` }] })
@@ -216,7 +216,7 @@ describe('a full guidance with lessons waiting', () => {
     expect(guidanceRoomLeft('Marina VP', short.map((l) => l.text))).toBeGreaterThanOrEqual(COMPACT_ROOM_MIN)
     let calls = 0
     const callModel = async (system: string, user: string) => {
-      if (system === COMPACT_CHECK_SYSTEM) return '{"lost":[]}'
+      if (system === COMPACT_CHECK_SYSTEM) return '{"limits":[],"lost":[]}'
       calls++
       expect(user).toMatch(/NEEDED: at least \d+ lines? fewer/)
       // Each call joins two lines not yet rewritten: a line an edit just made is kept as it is (2026-12-09 audit).
@@ -237,7 +237,7 @@ describe('a full guidance with lessons waiting', () => {
     expect(guidanceRoomLeft('Marina VP', all.map((l) => l.text))).toBeLessThan(0)
     const asked: string[] = []
     const callModel = async (system: string, user: string) => {
-      if (system === COMPACT_CHECK_SYSTEM) return '{"lost":[]}'
+      if (system === COMPACT_CHECK_SYSTEM) return '{"limits":[],"lost":[]}'
       asked.push(user)
       const n = (t: string) => user.split('\n').findIndex((l) => l.endsWith(t)) - 2
       return JSON.stringify({ edits: [{ lines: [n(L1), n(L2), n(L3)], text: GENERAL }] })
@@ -299,7 +299,7 @@ describe('a full guidance with lessons waiting', () => {
 
   it('an edit the check call says loses a point is not made, and is named next time; an unreadable check makes none', async () => {
     const all = [{ text: A, from: 'x' }, ...Array.from({ length: 22 }, (_, i) => ({ text: filler(i), from: 'x' })), { text: B, from: 'x' }]
-    for (const check of ['{"lost":[1],"why":{"1":"the when-you-checked part"}}', 'not json']) {
+    for (const check of ['{"limits":[],"lost":[1],"why":{"1":"the when-you-checked part"}}', 'not json']) {
       await fs.rm(WALNUT_HOME, { recursive: true, force: true })
       await writeLines(all)
       const asked: string[] = []
@@ -315,13 +315,22 @@ describe('a full guidance with lessons waiting', () => {
       expect((await readGuidance(vp.id)).map((l) => l.text)).toContain(A)
       if (check !== 'not json') expect(asked[1]).toContain('it loses the when-you-checked part')
     }
-    expect(readEditCheck('{"lost":[2,9]}', 3)).toEqual(new Map([[2, 'it loses a point of a line']]))
+    expect(readEditCheck('{"limits":[],"lost":[2]}', [1, 2, 3].map((n) => ({ old: [`old ${n}`], text: `new ${n}` })))).toEqual(new Map([[2, 'it loses a point of a line']]))
+    // A loss that names no edit is still a loss said: the answer is not read as a pass.
+    for (const lost of [[2, 9], ['1'], [{ edit: 1 }]]) expect(readEditCheck(JSON.stringify({ limits: [], lost }), [1, 2, 3].map((n) => ({ old: [`old ${n}`], text: `new ${n}` })))).toBeNull()
+    // An answer that names no limits, or a limit of no edit, was not the check: no edit is made on it.
+    const one = [{ old: ['Never ring the bell; paint the pier.'], text: 'Paint the pier, no bell.' }]
+    expect(readEditCheck('{"lost":[]}', one)).toBeNull()
+    expect(readEditCheck('{"limits":[{"edit":4,"limit":"Never ring the bell","kept":"no bell"}],"lost":[]}', one)).toBeNull()
+    // A limit is kept only by words that stand in the new line, whatever `lost` says.
+    expect(readEditCheck('{"limits":[{"edit":1,"limit":"Never ring the bell","kept":"no bell"}],"lost":[]}', one)).toEqual(new Map())
+    for (const kept of ['never ring it', '', null]) expect(readEditCheck(JSON.stringify({ limits: [{ edit: 1, limit: 'Never ring the bell', kept }], lost: [] }), one)).toEqual(new Map([[1, 'the rewrite drops a limit: "Never ring the bell"']]))
   })
 
   it('a new line the step check holds is not written', async () => {
     await writeLines([{ text: A, from: 'x' }, ...Array.from({ length: 22 }, (_, i) => ({ text: filler(i), from: 'x' })), { text: B, from: 'x' }])
     const callModel = async (system: string, user: string) => {
-      if (system === COMPACT_CHECK_SYSTEM) return '{"lost":[]}'
+      if (system === COMPACT_CHECK_SYSTEM) return '{"limits":[],"lost":[]}'
       const n = (t: string) => user.split('\n').findIndex((l) => l.endsWith(t)) - 2
       return JSON.stringify({ edits: [{ lines: [n(A), n(B)], text: MERGED }] })
     }
@@ -377,7 +386,7 @@ describe('lines replaced in the file', () => {
     await updateReflectionState(vp.id, (s) => { s.written = [] }, NOW)
     const asked: string[] = []
     const callModel = async (system: string, user: string) => {
-      if (system === COMPACT_CHECK_SYSTEM) return '{"lost":[]}'
+      if (system === COMPACT_CHECK_SYSTEM) return '{"limits":[],"lost":[]}'
       asked.push(user)
       const n = (t: string) => user.split('\n').findIndex((l) => l.endsWith(t)) - 2
       return JSON.stringify({ edits: [{ lines: [n(A), n(B)], text: MERGED }] })

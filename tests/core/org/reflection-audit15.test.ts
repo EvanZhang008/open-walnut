@@ -55,7 +55,7 @@ describe('a line the reflection wrote or rewrote', () => {
     await markGuidanceSeen(vp.id, NOW)
     const asked: string[] = []
     const callModel = async (system: string, user: string) => {
-      if (system === EDIT_CHECK_SYSTEM) return '{"lost":[]}'
+      if (system === EDIT_CHECK_SYSTEM) return '{"limits":[],"lost":[]}'
       expect(system).toBe(COMPACT_SYSTEM)
       asked.push(user)
       // First A with B; then the model asks to fold that merge's output with C.
@@ -83,7 +83,7 @@ describe('a line the reflection wrote or rewrote', () => {
     expect(ownRecentLines(s, NOW + OWN_LINE_KEPT_MS + 60_000).size).toBe(0)
     const prompts: string[] = []
     const callModel = async (system: string, user: string) => {
-      if (system === EDIT_CHECK_SYSTEM) return '{"lost":[]}'
+      if (system === EDIT_CHECK_SYSTEM) return '{"limits":[],"lost":[]}'
       prompts.push(user)
       return JSON.stringify({ edits: [{ lines: [n(user, B), n(user, C)], text: ABC }] })
     }
@@ -152,7 +152,7 @@ describe('a busy node, the shape the audit saw', () => {
         await updateReflectionState(vp.id, (s) => { s.written.push(normalizeForQuote(lesson)) }, at)
       }
       const callModel = async (system: string, user: string) => {
-        if (system === EDIT_CHECK_SYSTEM) return '{"lost":[]}'
+        if (system === EDIT_CHECK_SYSTEM) return '{"limits":[],"lost":[]}'
         const free = user.split('\n').filter((l) => /^\d+\. /.test(l) && !l.endsWith('(kept as it is)')).map((l) => Number(l.split('.')[0]))
         if (free.length < 2) return '{"edits":[]}'
         return JSON.stringify({ edits: [{ lines: free.slice(0, 2), text: `Keep each card short, name its plan page, and say when you checked it (edit ${edit++}).` }] })

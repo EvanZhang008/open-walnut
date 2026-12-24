@@ -39,8 +39,7 @@ import { checkCached, checkStepOf, verdictOf } from './step-gate.js';
 import { guidanceRoomLeft } from './team-guidance-hint.js';
 import { contentTokens, kept, mostlyCjk, reflectionsOwn, rewritable, type MergeDeps } from './guidance-merge.js';
 import { GUIDANCE_LINE_MAX, GUIDANCE_LINES_MAX, lineMaxFor } from './guidance-budget.js';
-import { EDIT_CHECK_SYSTEM, editCheckPrompt, readEditCheck } from './guidance-check.js';
-import { keepsLimit, limitCoresOf, limitShownOf } from './guidance-limits.js';
+import { EDIT_CHECK_SYSTEM, editCheckPrompt, LIMIT_ANSWER_TOKENS, readEditCheck } from './guidance-check.js';
 
 /**
  * Edit calls a day. 12 since 2026-11-30 (4 before): with each edit call making up to COMPACT_EDITS_MAX
@@ -94,8 +93,6 @@ export type CompactEdit = { lines: number[]; text: string };
 export type CompactRefusal = { lines: number[]; why: string };
 export type CompactResult = { kind: 'read'; edits: CompactEdit[]; refused: CompactRefusal[] } | { kind: 'failed'; why: string };
 
-export { keepsLimit, limitCoresOf } from './guidance-limits.js';
-
 /** One edit checked against the lines by rule: why it is refused, or '' when it holds. Pure. */
 function editRefusal(nums: readonly number[], text: string, lines: readonly GuidanceLine[], targets: ReadonlySet<number>): string {
   if (!nums.length || nums.length > COMPACT_EDIT_LINES_MAX || new Set(nums).size !== nums.length || nums.some((n) => !lines[n - 1])) return `not 1 to ${COMPACT_EDIT_LINES_MAX} different lines of the list`;
@@ -117,12 +114,6 @@ function editRefusal(nums: readonly number[], text: string, lines: readonly Guid
     let n = 0;
     for (const t of own) if (words.has(t)) n++;
     if (n < Math.min(SHARED_TOKENS_MIN, own.size)) return `the rewrite says nothing of line ${nums[i]}`;
-  }
-  // A clause that sets a limit (never, not, don't, no need) is never dropped by rule: a reader following the new line
-  // would do what the old one forbade (2026-12-13 audit: "do not play it to him" left a line and the check let it go).
-  for (const [i, l] of old.entries()) {
-    const lost = limitCoresOf(l).find((c) => !keepsLimit(c, text));
-    if (lost) return `the rewrite drops a limit of line ${nums[i]}: "${limitShownOf(l, lost)}"`;
   }
   if (screenSkillWrite(text, 'reflection guidance compact')) return 'the rewrite was refused by the injection screen';
   return '';
@@ -258,8 +249,9 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
     if (edits.length) {
       // The meaning check: an unreadable answer takes no edit (a lost rule costs more than a day's wait).
       let checked: string;
-      try { checked = await deps.callModel(EDIT_CHECK_SYSTEM, editCheckPrompt(edits.map((e) => ({ old: e.lines.map((n) => lines[n - 1]!.text), text: e.text }))), node.id); } catch (err) { await failedCall(err); break; }
-      const lost = readEditCheck(checked, edits.length);
+      const asked = edits.map((e) => ({ old: e.lines.map((n) => lines[n - 1]!.text), text: e.text }));
+      try { checked = await deps.callModel(EDIT_CHECK_SYSTEM, editCheckPrompt(asked), node.id, { maxTokens: LIMIT_ANSWER_TOKENS }); } catch (err) { await failedCall(err); break; }
+      const lost = readEditCheck(checked, asked);
       if (!lost) {
         log.task.warn('reflection: the guidance edits could not be checked', { nodeId: node.id, answer: checked.slice(0, 200) });
         break;
