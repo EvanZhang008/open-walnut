@@ -186,7 +186,8 @@ describe('a start through the host\'s own server names the session\'s tool lists
       expect(named(config)).toBe(named(own.config))
       await session.gracefulStop(true).catch(() => {})
     } finally { installSessionPort(leader) }
-  })
+    // Two starts, the first of a run alone loading every module: 15 s was not enough on a busy host.
+  }, 60_000)
 })
 
 describe('a RUNNING process without the mount gets it before its next turn, with no restart', () => {
