@@ -6,11 +6,14 @@
  *  1. the card of a task below (threads_pop_up), its two follow-ups answered and unread: his
  *     "Acknowledge 2 replies" reads both and closes it, and the lead's list holds no closed thread of
  *     a task below (thread-view.ts listedAbove), so the page's next read of the list lacks its row.
- *     After that read the card is still drawn, greyed, saying "Acknowledged", until the stay's end;
+ *     After that read the card is still drawn, greyed, saying "Acknowledged", until his Clear all;
  *  2. a card placed in Waiting by the lead after his earlier Acknowledge (its task still to do:
  *     ack_means_known), with an answer of the node's to a later question of his, unread: his press on
  *     that box's own Acknowledge is filed as a new Acknowledge, so the server's row reads Known. The
- *     card stays in the group it was drawn in, greyed, until the stay's end, then leaves.
+ *     card stays in the group it was drawn in, greyed, until his Clear all, then leaves.
+ * Production's page switches give him the Clear all key (threads_ack_clear, on with every experiment), so
+ * no clock lets a greyed card go (main d5ae3ab7a9): each walk moves the page's clock past the stay's end,
+ * reads the card greyed still, and presses Clear all.
  * The shared fixture server holds only the switches its reads need, inside each test (beforeEach to
  * afterEach). Every wait is for an end value; no fixed sleeps. Never production.
  */
@@ -126,7 +129,7 @@ async function openCard(page: Page, card: Locator): Promise<void> {
   await framesDrawn(page, 6)
 }
 
-test('the card of a task below his press closes stays greyed through the read that drops its row, then leaves at the stay\'s end', async ({ page, request }) => {
+test('the card of a task below his press closes stays greyed through the read that drops its row, then leaves at his Clear all, never by the clock', async ({ page, request }) => {
   const id = tid(BELOW)
   await expect.poll(() => listedIds(request), { timeout: 30_000 }).toContain(id)
   await preparePage(page, V, PROD)
@@ -147,11 +150,17 @@ test('the card of a task below his press closes stays greyed through the read th
   await expect(card, 'the read without its row keeps it greyed in place').toHaveAttribute('data-ack-stay', '')
   await expect(card.getByTestId('thread-ack-stay-label').first()).toHaveText(ACK_WORD)
   expect((await card.boundingBox())!.height, 'its height as at his press').toBeCloseTo(height, 0)
+  // The page's clock past the stay's end: greyed still, its row long gone from the list.
   expect(await endTimer(page)).toBeGreaterThan(0)
-  await expect(card, 'gone at the stay\'s end').toHaveCount(0, { timeout: 15_000 })
+  await framesDrawn(page, 10)
+  await expect(card, 'no clock lets it go').toHaveAttribute('data-ack-stay', '')
+  // His Clear all lets it go (a card under his pointer keeps its section, so the pointer leaves it).
+  await card.getByTestId('thread-ack-stay-clear').first().click()
+  await page.mouse.move(5, 5)
+  await expect(card, 'gone at his Clear all').toHaveCount(0, { timeout: 15_000 })
 })
 
-test('a card placed in Waiting after his Acknowledge, its last box read, stays where it was drawn, greyed, until the stay\'s end', async ({ page, request }) => {
+test('a card placed in Waiting after his Acknowledge, its last box read, stays where it was drawn, greyed, until his Clear all, never by the clock', async ({ page, request }) => {
   const id = tid(WAITING)
   await expect.poll(() => listedIds(request), { timeout: 30_000 }).toContain(id)
   await preparePage(page, V, PROD)
@@ -180,6 +189,13 @@ test('a card placed in Waiting after his Acknowledge, its last box read, stays w
   await expect(card, 'greyed whole in place').toHaveAttribute('data-ack-stay', '')
   await expect(card.getByTestId('thread-ack-stay-label').first()).toHaveText(ACK_WORD)
   expect((await card.boundingBox())!.height, 'its height as at his press').toBeCloseTo(height, 0)
+  // The page's clock past the stay's end: greyed still, in the group it had at his press.
   expect(await endTimer(page)).toBeGreaterThan(0)
-  await expect(page.locator(`${RAIL} section[data-testid="org-thread-group"][data-group="${group}"] [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`), 'gone from its group at the stay\'s end').toHaveCount(0, { timeout: 15_000 })
+  await framesDrawn(page, 10)
+  await expect(card, 'no clock lets it go').toHaveAttribute('data-ack-stay', '')
+  expect(await groupAt(), 'in the group it had at his press, past the stay\'s end').toBe(group)
+  // His Clear all lets it go (a card under his pointer keeps its section, so the pointer leaves it).
+  await card.getByTestId('thread-ack-stay-clear').first().click()
+  await page.mouse.move(5, 5)
+  await expect(page.locator(`${RAIL} section[data-testid="org-thread-group"][data-group="${group}"] [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`), 'gone from its group at his Clear all').toHaveCount(0, { timeout: 15_000 })
 })
