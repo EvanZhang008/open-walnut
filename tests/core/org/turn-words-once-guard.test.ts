@@ -1,12 +1,13 @@
 /**
  * Class guard: every message of one agent turn keeps its words on the card, each exactly once, whatever line the
  * thread ends on and however its first message reached it (src/core/org/reply-card.ts applyReplyCards through the
- * real store; reply-card-merged.ts withCarriers).
+ * real store; turn-words.ts, the one join of a turn's words).
  *
  * 2026-12-24: a turn's first message held interim words that a merge line gave the thread, its second the answer above
  * the thread's decision or close line. The line was written with the answer alone and his question was answered with
  * both, so the answer stood in two replies, and the session was told its interim words were filed nowhere. With no
- * merge the same came of a decision stored while its reply was held (thread-requests-replies.ts `waits`).
+ * merge the same came of a decision stored while its reply was held (thread-requests-replies.ts askToItsQuestion).
+ * The review of that fix found the two joins (the card's, his question's) still apart in the shapes under "one join".
  * Invented garden data.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -24,7 +25,8 @@ import { setCardStream } from '../../../src/core/org/card-stream-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { applyReplyCards } from '../../../src/core/org/reply-card.js'
 import { cardReadNow } from '../../../src/core/org/card-read-now.js'
-import { needsPatch } from '../../../src/core/org/reply-card-decision.js'
+import { needsKey, needsPatch } from '../../../src/core/org/reply-card-decision.js'
+import { holdCards, noteAskedEarly } from '../../../src/core/org/reply-card-held.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplySaid } from '../../../src/core/org/reply-said-switch.js'
@@ -54,6 +56,14 @@ const FIRST: Record<string, { joins?: true; last?: (h: string, x: string) => str
   'the thread opened, no line, the second message held': { early: true, msg: (h) => `${tag(`open="${h}"`)}\n${INTERIM}` },
 }
 
+/** A held reply's decision stored before its turn ends (reply-held-decision.ts askHeldDecisions), its words that reply's alone. */
+async function askEarly(node: string, h: string, reply: string) {
+  const c = readCardTags(reply, cardReadNow(true)).cards.find((x) => x.state === 'needs')!
+  holdCards(`sid-${node}`, [])
+  noteAskedEarly(`sid-${node}`, h, needsKey(c), new Date().toISOString())
+  await store.patchThread(node, h, needsPatch((await store.readThreads(node)).threads.find((y) => y.id === h)!, c), `task:${node}`, { sid: `sid-${node}` })
+}
+
 let n = 0
 const iso = (minAgo: number) => new Date(Date.now() - minAgo * 60_000).toISOString()
 
@@ -74,7 +84,7 @@ async function turn(first: (typeof FIRST)[string], state: string, said: boolean)
     if (!first.last) await store.mergeThread(node, x, h, by)
   } else h = (await store.fileThreadMessage(node, { text: QUESTION, via: 'chat', at: iso(5) })).thread.id
   const second = `${tag(`open="${h}"`)}\n${ANSWER}\n${endLine(h, state)}${first.last?.(h, x) ?? ''}`
-  if (first.early && state === 'needs') await store.patchThread(node, h, needsPatch((await store.readThreads(node)).threads.find((y) => y.id === h)!, readCardTags(second, cardReadNow(true)).cards[0]!), by, { sid: `sid-${node}` })
+  if (first.early && state === 'needs') await askEarly(node, h, second)
   const out = await applyReplyCards({ task, sessionId: `sid-${node}`, reply: second, replies: [first.msg(h, x), second], endedAt: iso(0), turn: { after: iso(30), upTo: iso(0) } })
   const file = await store.readThreads(node)
   const t = file.threads.find((y) => y.id === h)!
@@ -107,5 +117,130 @@ describe.each([['on', true], ['off', false]] as const)('a turn of two messages, 
     expect(t).toMatchObject({ state: 'needs', ask: 'Open bed or cold frame for the leeks?' })
     expect(t.options?.map((o) => o.label)).toEqual(['Cold frame', 'Open bed'])
     expect(req.replies.filter((r) => r.kind === 'ask').map((r) => [r.ask, r.options])).toEqual([['Open bed or cold frame for the leeks?', ['Cold frame', 'Open bed']]])
+  })
+})
+
+const JOIN = ' words="join it with the bed question"'
+const merge = (h: string, x: string, words = '') => tag(`thread="${x}" merge="${h}"${words}`)
+const own = (id: string, state: string) => tag(`thread="${id}" state="${state}"`)
+const REASKED = 'ask="Open bed or cold frame for the leeks?" options="Cold frame under glass (recommended); Open bed" user_kind="user_own" user_kind_why="He picks the bed himself"'
+const STOOD = 'The cold frame is warm and dry, and the open bed has more room. Once you pick one, I sow the leeks there.'
+const MORE = 'The soil is still cold today.'
+const NOTE = `Note the frost. ${ANSWER}`
+const rows = (bed: string, count: number) => Array.from({ length: count }, (_, i) => `${bed} row ${i} is measured and dry.`).join(' ')
+
+interface Shape {
+  /** The turn's messages, oldest first. */
+  msgs: (h: string, x: string, state: string) => string[]
+  /** Each of these stands in exactly one reply on the node, once. */
+  once: string[]
+  /** Run on the threads before the turn ends (`x` is a thread of its own then). */
+  before?: (node: string, h: string, x: string, last: string) => Promise<unknown>
+  states?: string[]
+}
+const joinNow = (node: string, h: string, x: string) => store.mergeThread(node, x, h, `task:${node}`)
+const waits = (sid: string) => (node: string, h: string) => store.patchThread(node, h, { state: 'needs', ask: 'Open bed or cold frame for the leeks?', reply: STOOD, options: [{ label: 'Cold frame', recommended: true }, { label: 'Open bed' }], user_kind: 'user_own', user_kind_why: 'He picks the bed himself' } as never, `task:${node}`, { sid: `${sid}-${node}` })
+
+const SHAPES: Record<string, Shape> = {
+  'a short word is not said by the letters of another': { before: joinNow, once: ['No\n', 'Note the frost.', ANSWER], msgs: (h, x, st) => [`No\n\n${merge(h, x)}`, `${NOTE}\n${endLine(h, st)}`] },
+  'his thread\'s line, then its worded merge line, then the target\'s line': { once: [INTERIM, MORE, ANSWER], msgs: (h, x, st) => [`${INTERIM}\n\n${own(x, 'answered')}`, `${MORE}\n\n${merge(h, x, JOIN)}`, `${ANSWER}\n${endLine(h, st)}`] },
+  'two worded merge lines of a thread joined before the end': { before: joinNow, once: [INTERIM, MORE, ANSWER], msgs: (h, x, st) => [`${INTERIM}\n\n${merge(h, x)}`, `${MORE}\n\n${merge(h, x)}`, `${ANSWER}\n${endLine(h, st)}`] },
+  'interim words on the target\'s own line, the merge in the last message': { once: [INTERIM, ANSWER], msgs: (h, x, st) => [`${INTERIM}\n\n${own(h, 'working')}`, `${ANSWER}\n${endLine(h, st)}\n${merge(h, x, JOIN)}`] },
+  'interim words on the target\'s own line, joined before the end': { before: joinNow, once: [INTERIM, ANSWER], msgs: (h, x, st) => [`${INTERIM}\n\n${own(h, 'working')}`, `${ANSWER}\n${endLine(h, st)}\n${merge(h, x)}`] },
+  'words with no line, then the merge line alone': { states: ['answered'], once: [ANSWER], msgs: (h, x) => [ANSWER, merge(h, x, JOIN)] },
+  'a decision held on his older request, then his question joined': { states: ['needs'], once: [INTERIM, ANSWER], msgs: (h, x, st) => [`${INTERIM}\n\n${merge(h, x)}`, `${ANSWER}\n${endLine(h, st)}`], before: async (node, h, x, last) => { await askEarly(node, h, last); await store.mergeThread(node, x, h, `task:${node}`, { sameDecision: true }) } },
+}
+
+/** H answered an hour ago, his question on X; the shape's turn. */
+async function run(shape: Shape, state: string, said: boolean) {
+  setReplySaid(said)
+  setExperimentConfigReader(async () => ({ experimental: { threads_reply_tag: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_card_stream: true, threads_reply_said: said } }))
+  const node = `garden-${++n}`
+  const old = await store.fileThreadMessage(node, { text: 'How deep should the bed be dug?', via: 'chat', at: iso(60) })
+  await store.setThreadAnswers(node, new Map([[old.message.id, { text: 'Dig it a spade deep.', at: iso(59) }]]))
+  const h = old.thread.id
+  const x = (await store.fileThreadMessage(node, { text: QUESTION, via: 'chat', at: iso(5) })).thread.id
+  const msgs = shape.msgs(h, x, state)
+  await shape.before?.(node, h, x, msgs.at(-1)!)
+  // What `before` wrote itself is an earlier turn's (a held decision is told by its own note).
+  await new Promise((r) => setTimeout(r, 5))
+  const prevEndedAt = new Date().toISOString()
+  const task = { id: node, title: 'Kitchen garden', status: 'todo', phase: 'IN_PROGRESS', threads_on: true } as unknown as Task
+  const end = (replies: string[], after = iso(30)) => applyReplyCards({ task, sessionId: `sid-${node}`, reply: replies.at(-1)!, replies, endedAt: iso(0), prevEndedAt, turn: { after, upTo: iso(0) } })
+  const out = await end(msgs)
+  const read = async () => {
+    const file = await store.readThreads(node)
+    const t = file.threads.find((y) => y.id === h)!
+    // Undefined while his question stays on its own thread.
+    const req = requestsOf(t).find((r) => r.no === (t.messages.find((m) => m.text === QUESTION) as { req?: number } | undefined)?.req)!
+    return { t, req, all: file.threads.flatMap((y) => requestsOf(y).flatMap((r) => r.replies)) }
+  }
+  return { ...(await read()), out, end, read, node, h }
+}
+const times = (all: Array<{ text: string }>, words: string) => all.reduce((sum, r) => sum + `${r.text}\n`.split(words).length - 1, 0)
+
+describe.each([['on', true], ['off', false]] as const)('one join: the card and his question hold the same words, threads_reply_said %s', (_, said) => {
+  it.each(Object.keys(SHAPES).flatMap((how) => (SHAPES[how]!.states ?? ['answered', 'needs', 'done']).map((state) => [how, state] as const)))('%s, ending on a %s line', async (how, state) => {
+    const { t, req, all, out } = await run(SHAPES[how]!, state, said)
+    const shape = JSON.stringify(all.map((r) => [r.name, r.kind, r.from, r.text]))
+    for (const words of SHAPES[how]!.once) expect(times(all, words), `"${words}" once on the node, got ${shape}`).toBe(1)
+    expect(req.replies, `one reply on his question, got ${shape}`).toHaveLength(1)
+    // In the order the turn wrote them.
+    const at = SHAPES[how]!.once.map((w) => `${req.replies[0]!.text}\n`.indexOf(w))
+    expect(at, shape).toEqual([...at].sort((a, b) => a - b))
+    expect(JSON.stringify(out.refused)).not.toContain('one line per thread')
+    if (state !== 'needs') return
+    expect(t.state).toBe('needs')
+    expect(req.replies[0]).toMatchObject({ kind: 'ask', ask: 'Open bed or cold frame for the leeks?', options: ['Cold frame', 'Open bed'] })
+  })
+
+  it.each(['answered', 'needs', 'done'])('two questions of his answered in one turn, the second joined in: each has its own words, once (%s)', async (state) => {
+    const wide = 'And how wide?'
+    const { t, req, all } = await run({ once: [], before: async (node, h) => { await store.fileThreadMessage(node, { text: wide, via: 'chat', at: iso(6), threadId: h }) }, msgs: (h, x) => [`${MORE}\n\n${own(h, 'answered')}`, `${ANSWER}\n${endLine(h, state)}\n${merge(h, x, JOIN)}`] }, state, said)
+    const shape = JSON.stringify(all.map((r) => [r.name, r.kind, r.from, r.text]))
+    const first = requestsOf(t).find((r) => r.no === (t.messages.find((m) => m.text === wide) as { req?: number }).req)!
+    expect(first.replies.map((r) => r.text), shape).toEqual([MORE])
+    expect(req.replies.map((r) => [r.kind === 'ask', r.text]), shape).toEqual([[state === 'needs', ANSWER]])
+    // The card he reads holds the whole turn.
+    expect(t.reply).toBe(`${MORE}\n\n${ANSWER}`)
+  })
+
+  it('words with no line, then a merge line that merges nothing: his question has them on its own thread, once', async () => {
+    const { all, node, out } = await run({ once: [], msgs: (h, x) => [ANSWER, merge(h, x)] }, 'answered', said)
+    expect(times(all, ANSWER)).toBe(1)
+    const asked = (await store.readThreads(node)).threads.flatMap((y) => y.messages.map((m) => ({ on: y, m }))).find((y) => y.m.text === QUESTION)!
+    expect(asked.on.mergedInto).toBeUndefined()
+    expect(asked.m.answer).toMatchObject({ text: ANSWER, part: true })
+    expect(JSON.stringify(out.refused)).toContain(`its words were filed as ${asked.on.id}'s answer`)
+  })
+
+  it.each([['the same session', 'sid'], ['another session', 'other']])('a wordless decision asked again with other choices beside a merge line\'s words: asked with its new choices, the words once (asked before by %s)', async (_who, sid) => {
+    const words = 'Joined this with the bed question.'
+    const { t, all, out } = await run({ once: [], before: async (node, h, x) => { await joinNow(node, h, x); await waits(sid)(node, h) }, msgs: (h, x) => [`${words}\n\n${merge(h, x)}`, tag(`thread="${h}" state="needs" ${REASKED}`)] }, 'needs', said)
+    const shape = JSON.stringify(all.map((r) => [r.name, r.kind, r.from, r.text, r.options, !!r.acted]))
+    expect(JSON.stringify(out.refused)).not.toContain('Not handed to the user')
+    expect(t.state).toBe('needs')
+    expect(t.options?.map((o) => o.label)).toEqual(['Cold frame under glass', 'Open bed'])
+    expect(t.reply, 'the decision keeps its description').toBe(STOOD)
+    expect(all.filter((r) => r.kind === 'ask' && !r.acted).map((r) => r.options), shape).toEqual([['Cold frame under glass', 'Open bed']])
+    expect(times(all, words), shape).toBe(1)
+  })
+
+  it.each(['answered', 'needs', 'done'])('words over what a card holds: one reply, the newest whole, and the session is told (%s)', async (state) => {
+    const { req, all, out } = await run({ once: [], before: joinNow, msgs: (h, x) => [`${rows('North', 260)}\n\n${merge(h, x)}`, `${rows('South', 400)} ${ANSWER}\n${endLine(h, state)}`] }, state, said)
+    expect(times(all, ANSWER)).toBe(1)
+    expect(req.replies).toHaveLength(1)
+    expect(out.refused.filter((r) => /characters together/.test(r.reason ?? '')), JSON.stringify(out.refused)).toHaveLength(1)
+  })
+
+  it('a later turn that says an open decision\'s words again in more leaves that decision\'s text as it was asked', async () => {
+    const { h, end, read, node } = await run({ once: [], before: joinNow, msgs: (h) => [`${ANSWER}\n${endLine(h, 'needs')}`] }, 'needs', said)
+    const asked = (await read()).all.find((r) => r.kind === 'ask')!
+    expect(asked.text).toBe(ANSWER)
+    await store.fileThreadMessage(node, { text: 'Is the frame clean?', via: 'chat', at: iso(0), threadId: h })
+    await new Promise((r) => setTimeout(r, 5))
+    await end([`${ANSWER} The frame is clean too.\n${own(h, 'working')}`], iso(1))
+    const now = (await read()).all.filter((r) => r.kind === 'ask' && r.askId === asked.askId)
+    expect(now.map((r) => [r.text, r.at])).toEqual([[ANSWER, asked.at]])
   })
 })
