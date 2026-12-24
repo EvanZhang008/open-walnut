@@ -352,6 +352,22 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertTrue(bringIntoSight(app, input), "the card's field is not in sight")
         input.tap()
         try staysWhateverComes(app, input)
+
+        // The question stands at the card's top, over what he sees: the dot takes him there, his words kept.
+        let dot = element(app, "org.threads.feedTopDot")
+        XCTAssertTrue(dot.waitForExistence(timeout: 5), "nothing says a question came")
+        XCTAssertEqual(dot.label, "Go to new question")
+        dot.tap()
+        let option = element(app, "org.thread.option.o1")
+        XCTAssertTrue(poll { option.isHittable }, "the dot did not take him to the question")
+        XCTAssertTrue(poll { !dot.exists }, "the dot stayed")
+        shot(app, "5-at-the-question")
+        // He types on: his field comes back over the keyboard.
+        app.typeText(" now")
+        XCTAssertTrue(poll { input.exists && input.frame.maxY <= app.keyboards.element.frame.minY && input.frame.minY > app.navigationBars.element(boundBy: 0).frame.maxY },
+                      "he types out of sight at \(input.frame), the keyboard at \(app.keyboards.element.frame)")
+        XCTAssertTrue(waitForValue(input, "Fit it tonight now"))
+        shot(app, "6-back-at-his-words")
     }
 
     func testAReplysFieldStaysAsHeTypesWhateverComesToTheCard() throws {

@@ -49,11 +49,21 @@ enum KeyboardReveal {
         return max(0, min(needed, room))
     }
 
+    /// How far a page must move down so a cursor above what shows (at `caret`, over `shownTop`) is seen with the
+    /// words over it, from `top`: 0 when it shows. Never past the page's start (`room`).
+    nonisolated static func drop(top: CGFloat, caret: CGFloat, shownTop: CGFloat, margin: CGFloat, room: CGFloat) -> CGFloat {
+        guard caret < shownTop else { return 0 }
+        return max(0, min(shownTop + margin - top, room))
+    }
+
     /// Moves `view`'s nearest page scroller so the view's bottom clears the keyboard, when it is the
-    /// focused view and the keyboard covers it.
-    static func reveal(_ view: UIView) {
+    /// focused view and the keyboard covers it. `typed`: he typed in it, so it comes back from above what
+    /// shows as well (he had scrolled off to read, and wrote on blind).
+    static func reveal(_ view: UIView, typed: Bool = false) {
         guard view.isFirstResponder, let window = view.window, let screenFrame = keyboard,
               let scroller = pageScroller(of: view) else { return }
+        // Words that come as he speaks, or with his finger on the page, never take him from what he reads.
+        if typed, scroller.isTracking || (view as? UITextView).map(LetterReplyFieldController.isDictating) == true { return }
         // `from: nil`: the notification's screen frame read in the window's base coordinates.
         let cover = window.convert(screenFrame, from: nil)
         guard cover.height > 0, cover.minY < window.bounds.maxY else { return }
@@ -63,8 +73,16 @@ enum KeyboardReveal {
         let bottom = view.convert(view.bounds, to: window).maxY + ((view as? KeyboardRevealing)?.roomBelow ?? 0)
         let end = scroller.contentSize.height + scroller.adjustedContentInset.bottom - scroller.bounds.height
         let distance = lift(bottom: bottom, coverTop: coverTop, margin: margin, room: end - scroller.contentOffset.y)
-        guard distance > 0 else { return }
-        scroller.setContentOffset(CGPoint(x: scroller.contentOffset.x, y: scroller.contentOffset.y + distance), animated: true)
+        guard distance <= 0 else {
+            scroller.setContentOffset(CGPoint(x: scroller.contentOffset.x, y: scroller.contentOffset.y + distance), animated: true)
+            return
+        }
+        guard typed, let text = view as? UITextView, let at = text.selectedTextRange?.end else { return }
+        let caret = text.convert(text.caretRect(for: at), to: window).minY
+        // From the field's own top, unless it is taller than two lines over the cursor.
+        let back = drop(top: max(text.convert(text.bounds, to: window).minY, caret - 48), caret: caret, shownTop: scroller.convert(scroller.bounds, to: window).minY + scroller.adjustedContentInset.top,
+                        margin: margin, room: scroller.contentOffset.y + scroller.adjustedContentInset.top)
+        if back > 0 { scroller.setContentOffset(CGPoint(x: scroller.contentOffset.x, y: scroller.contentOffset.y - back), animated: true) }
     }
 
     /// The nearest ancestor that scrolls the page up and down: never a text view (its own text scroller).

@@ -37,6 +37,10 @@ final class OrgThreadFeedHold {
     private(set) var waiting: [(id: String, place: OrgThreadFeed.Place)] = []
     /// Cards for him that landed above the view, not in view since (the top dot names the first).
     private(set) var unseen: [String] = []
+    /// What each card asked him to decide at the last draw (`question`).
+    private var asked: [String: String] = [:]
+    /// The cards of `unseen` there for a new question of theirs, not as new cards.
+    private var asking: Set<String> = []
     /// How each entering card last landed, so a landing is logged once, not once a frame.
     private var logged: [String: OrgThreadFeed.Landing] = [:]
 
@@ -125,6 +129,27 @@ final class OrgThreadFeedHold {
     var waitingIDs: Set<String> { Set(waiting.map(\.id)) }
     var dots: [OrgThreadFeed.Dot] { OrgThreadFeed.dots(waiting) }
     var topDot: String? { unseen.first }
+    var topDotLabel: String { topDot.map(asking.contains) == true ? OrgThreadFeed.topQuestionLabel : OrgThreadFeed.topDotLabel }
+
+    /// The decision card `t` puts to him, as it is worded; nil: none. Pure.
+    static func question(_ t: OrgThread) -> String? {
+        t.state == "needs" && t.closed == nil ? ([t.ask ?? ""] + (t.options ?? []).map(\.label)).joined(separator: "\n") : nil
+    }
+
+    /// A question that comes to a card he reads or types in stands at the card's top: with that top above what
+    /// he sees, the top dot says so (2026-12-24: it came while he typed further down, and nothing showed it).
+    private func noteQuestions(_ all: [OrgThread], forHim: (OrgThread) -> Bool) {
+        for t in all where drawn != nil {
+            guard let q = Self.question(t), q != asked[t.id], forHim(t), let view, let r = rows[t.id],
+                  r.frame.minY < view.lowerBound - 1, r.frame.maxY > view.lowerBound + 1, !unseen.contains(t.id) else { continue }
+            unseen.append(t.id)
+            asking.insert(t.id)
+        }
+        asked = Dictionary(all.compactMap { t in Self.question(t).map { (t.id, $0) } }) { a, _ in a }
+        // Answered lower in the card, taken back, closed: nothing to go to.
+        let over = asking.filter { asked[$0] == nil }
+        unseen.removeAll { over.contains($0) }
+    }
 
     /// How many cards of section `key` wait (its head counts them).
     func waitingCount(_ key: String) -> Int { waiting.filter { $0.place.section == key }.count }
@@ -205,8 +230,10 @@ final class OrgThreadFeedHold {
         for (id, how) in decided.landed where how == .above && !unseen.contains(id) {
             if let t = all.first(where: { $0.id == id }), forHim(t) { unseen.append(id) }
         }
+        noteQuestions(all, forHim: forHim)
         let present = Set(all.map(\.id))
         unseen.removeAll { !present.contains($0) }
+        asking.formIntersection(unseen)
         logged = logged.filter { wait.contains($0.key) }
         // What he landed is drawn now: from here on it is a card like the rest (web useFeedHold).
         free = []

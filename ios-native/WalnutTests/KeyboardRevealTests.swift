@@ -17,4 +17,11 @@ final class KeyboardRevealTests: XCTestCase {
         XCTAssertEqual(KeyboardReveal.lift(bottom: 954, coverTop: 540, margin: 12, room: 100), 100)
         XCTAssertEqual(KeyboardReveal.lift(bottom: 954, coverTop: 540, margin: 12, room: -20), 0)
     }
+
+    /// He scrolled the box off the top and typed on: it comes back; one whose cursor shows stays.
+    func testABoxAboveWhatShowsComesBackDown() {
+        XCTAssertEqual(KeyboardReveal.drop(top: -200, caret: -180, shownTop: 150, margin: 12, room: 900), 362)
+        XCTAssertEqual(KeyboardReveal.drop(top: 120, caret: 152, shownTop: 150, margin: 12, room: 900), 0)
+        XCTAssertEqual(KeyboardReveal.drop(top: -200, caret: -180, shownTop: 150, margin: 12, room: 100), 100, "never past the page's start")
+    }
 }

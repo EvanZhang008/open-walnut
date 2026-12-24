@@ -412,7 +412,7 @@ struct OrgThreadsView: View {
             .overlay(alignment: .top) {
                 // A card for him that landed above the view, not seen since: one dot at the list's top edge.
                 if feedOn, let id = (feedTick >= 0 ? feed.topDot : nil) {
-                    OrgThreadFeedDot(label: OrgThreadFeed.topDotLabel, identifier: "org.threads.feedTopDot") { goToTopDot(id, proxy: proxy) }
+                    OrgThreadFeedDot(label: feed.topDotLabel, identifier: "org.threads.feedTopDot") { goToTopDot(id, proxy: proxy) }
                 }
             }
             .overlay(alignment: .bottom) {

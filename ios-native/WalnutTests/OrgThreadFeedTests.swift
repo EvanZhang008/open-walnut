@@ -71,6 +71,39 @@ final class OrgThreadFeedTests: XCTestCase {
         XCTAssertTrue(hold.waiting.isEmpty)
     }
 
+    /// A question stands at its card's top: come while he types further down, only the top dot tells him.
+    func testANewQuestionAboveWhatHeSeesIsNamedByTheTopDot() throws {
+        let was = try thread("th-ccccc1", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-04T09:00:00.000Z")
+        var asks = try thread("th-ccccc1", updated: "2026-12-05T09:00:00.000Z", changed: "2026-12-05T09:00:00.000Z", state: "needs")
+        asks.ask = "Which one?"
+        let hold = OrgThreadFeedHold()
+        _ = arrange(hold, [("needs", [was])], open: ["needs"])
+        head(hold, "needs", y: 0)
+        card(hold, "th-ccccc1", y: 42, height: 1200)
+        _ = hold.scrolled(offset: 500, view: 500...900)
+        _ = arrange(hold, [("needs", [was])], open: ["needs"])
+        XCTAssertNil(hold.topDot, "nothing new")
+        _ = arrange(hold, [("needs", [asks])], open: ["needs"])
+        XCTAssertEqual(hold.topDot, "th-ccccc1")
+        XCTAssertEqual(hold.topDotLabel, "Go to new question")
+        _ = arrange(hold, [("needs", [was])], open: ["needs"])
+        XCTAssertNil(hold.topDot, "answered lower in the card: nothing to go to")
+        _ = arrange(hold, [("needs", [asks])], open: ["needs"])
+        XCTAssertEqual(hold.topDot, "th-ccccc1", "asked again")
+        _ = hold.scrolled(offset: 20, view: 20...420)
+        XCTAssertNil(hold.topDot, "he sees it")
+        _ = hold.scrolled(offset: 500, view: 500...900)
+        _ = arrange(hold, [("needs", [asks])], open: ["needs"])
+        XCTAssertNil(hold.topDot, "the same question again is no news")
+        // Its top in view: he sees it come.
+        let other = OrgThreadFeedHold()
+        _ = arrange(other, [("needs", [was])], open: ["needs"])
+        card(other, "th-ccccc1", y: 42, height: 300)
+        _ = other.scrolled(offset: 2, view: 2...600)
+        _ = arrange(other, [("needs", [asks])], open: ["needs"])
+        XCTAssertNil(other.topDot)
+    }
+
     func testAThreadReadByItsIdKeepsTheTimeTheListReadGaveIt() throws {
         let row = try thread("th-aaaaa1", updated: "2026-12-05T09:00:00.000Z", changed: "2026-12-04T09:00:00.000Z")
         let whole = try thread("th-aaaaa1", updated: "2026-12-06T09:00:00.000Z", changed: nil)

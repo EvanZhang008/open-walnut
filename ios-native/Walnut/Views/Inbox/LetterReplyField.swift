@@ -131,6 +131,8 @@ struct LetterReplyField: UIViewRepresentable {
             if dropEcho(textView) { return }
             if parent.text != textView.text { parent.text = textView.text }
             reportCaret(textView)
+            // Scrolled out of his sight, it comes back to what he types; moved after this change is in.
+            DispatchQueue.main.async { [weak textView] in if let textView { KeyboardReveal.reveal(textView, typed: true) } }
         }
 
         func textViewDidChangeSelection(_ textView: UITextView) {
@@ -175,7 +177,7 @@ struct LetterReplyField: UIViewRepresentable {
 ///
 /// Focused inside a page's scroll view (a thread card's Follow up box), it keeps its bottom above
 /// the keyboard (`KeyboardReveal`): when it takes the focus, when the keyboard comes up or moves,
-/// and when it grows a line while the user types.
+/// when it grows a line while the user types, and at each thing he types (he had scrolled it out of sight).
 final class PictureTextView: UITextView, KeyboardRevealing {
     private var onPasteImages: (([UIImage]) -> Void)? {
         (delegate as? LetterReplyField.Coordinator)?.parent.onPasteImages
