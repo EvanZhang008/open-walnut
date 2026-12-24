@@ -162,8 +162,9 @@ async function taskRounds(deps?: TaskReplicaDeps): Promise<TaskReplicaRoundResul
         else results.push(named(s, { kind: 'tasks', action: 'unsupported' }))
       }
       if (ready.length === 0) break
-      const view = await d.view()
+      // Before the read: rows written while it is read are newer than the round says, never older.
       const asOf = Date.now()
+      const view = await d.view()
       // The store's row list is patched in place; the round works on its own copy of it.
       const manifests = {
         tasks: await buildKindManifest(TASKS_KIND, [...view.tasks]),

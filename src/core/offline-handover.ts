@@ -380,7 +380,7 @@ async function handover(conn: HandoverConnection): Promise<HandoverResult> {
   } finally {
     // Also when a round threw: an ack whose answer the link lost was still taken there, and the
     // redrain, with no record left, would send nothing.
-    if (result.records > 0) sendCopiesAgain(batch);
+    if (batch.ackSent) sendCopiesAgain(batch);
     // How full the host's journal got while this Mac was away: a Walnut Health item, never awaited.
     if (batch.fill) void noteJournalFill(conn.hostKey, batch.fill);
     // Also when a round threw after a conflict was durable (the ack's link dropped, a
@@ -498,6 +498,7 @@ async function drainRounds(
       // Also when its answer was lost: the host may have taken it, and holds the acked notes until a
       // copy round from after it.
       try {
+        if (acked.length) batch.ackSent = true;
         if (acked.length) await conn.send('offline.ack', { home: WALNUT_HOME, seqs: acked, now: Date.now() }, RPC_TIMEOUT_MS);
       } finally {
         await noteCopiesAcked(batch, records, acked);
@@ -508,6 +509,7 @@ async function drainRounds(
       // An old daemon acks by watermark: only the prefix before the first record that waits.
       let upTo = 0;
       for (const r of records) { if (!acked.includes(r.seq)) break; upTo = r.seq; }
+      if (upTo > 0) batch.ackSent = true;
       if (upTo > 0) await conn.send('offline.ack', { home: WALNUT_HOME, upTo }, RPC_TIMEOUT_MS);
     }
     if (nextKinds) batch.kinds = nextKinds;
@@ -551,6 +553,8 @@ interface Batch {
   leftOther: boolean;
   /** Note or memory records were acked (WP11, stage 4d): the host's copy goes again after the drain. */
   notesAcked?: boolean;
+  /** An ack went out, answered or not: every copy goes again after the drain (sendCopiesAgain). */
+  ackSent?: boolean;
   /** How full the host's journal got (its rounds' `fill` together; journal-fill.ts), or null from an older daemon. */
   fill?: JournalFill | null;
   /** The v2 kinds this drain names and takes (apply-v2.ts drainedV2Kinds), read when it starts; the companion's first answer may add one (drainRounds). */

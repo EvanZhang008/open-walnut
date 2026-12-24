@@ -423,7 +423,7 @@ const wholeOnly = new Set<string>()
  */
 export function forgetHostReplica(hostKey: string): void {
   const prefix = `${hostKey}\u0000`
-  for (const key of [...lastManifest.keys()]) if (key.startsWith(prefix)) lastManifest.delete(key)
+  for (const kind of REPLICA_KINDS) askAgain(`${prefix}${kind}`)
   for (const key of [...wholeOnly]) if (key.startsWith(prefix)) wholeOnly.delete(key)
   // A new process or box may answer otherwise (an empty copy takes anything): a held manifest goes
   // once more. The refusal count stays, so another refusal holds it again at once.
@@ -470,12 +470,16 @@ const heldReruns = new Map<string, ReturnType<typeof setTimeout>>()
  * after the ack stored them).
  */
 export function noteRecordsAcked(hostKey: string, kind: ReplicaKind = 'notes'): void {
-  const memoKey = `${hostKey}\u0000${kind}`
-  lastManifest.delete(memoKey)
-  acksNoted.set(memoKey, (acksNoted.get(memoKey) ?? 0) + 1)
+  askAgain(`${hostKey}\u0000${kind}`)
 }
-/** Acks noted per host and kind: a round under way at one read its rows before it, so it is not the round from after the ack. */
-const acksNoted = new Map<string, number>()
+
+/** How many times each host and kind was asked to go again: a round under way at an ask read its rows before it, so its manifest is not noted as taken. */
+const asks = new Map<string, number>()
+
+function askAgain(memoKey: string): void {
+  lastManifest.delete(memoKey)
+  asks.set(memoKey, (asks.get(memoKey) ?? 0) + 1)
+}
 
 function scheduleHeldRerun(target: ReplicaTarget, kind: ReplicaKind, held: number): void {
   if (heldReruns.has(target.hostKey)) return
@@ -555,7 +559,7 @@ async function syncKind(target: ReplicaTarget, kind: ReplicaKind, keep: HostKeep
     forgetTaken(memoKey)
     return { kind, action: 'dropped' }
   }
-  const acks = acksNoted.get(memoKey) ?? 0
+  const askedBefore = asks.get(memoKey) ?? 0
   let entries: ReplicaEntry[]
   let bodies: Map<string, string> | null = null
   let extras: Extras | null = null
@@ -669,7 +673,7 @@ async function syncKind(target: ReplicaTarget, kind: ReplicaKind, keep: HostKeep
   const skipped = put.skipped
   // A body that moved under us leaves the daemon one short: send the manifest again next round.
   // Keys an away write holds there (WP11) are not in the copy yet: the round runs again later.
-  if (skipped === 0 && held === 0 && (acksNoted.get(memoKey) ?? 0) === acks) lastManifest.set(memoKey, manifestHash)
+  if (skipped === 0 && held === 0 && (asks.get(memoKey) ?? 0) === askedBefore) lastManifest.set(memoKey, manifestHash)
   else lastManifest.delete(memoKey)
   if (held > 0) scheduleHeldRerun(target, kind, held)
   return { kind, action: 'synced', entries: entries.length, listed, sent, ...(held ? { held } : {}), ...(typeof reply.moved === 'number' && reply.moved > 0 ? { moved: reply.moved } : {}) }

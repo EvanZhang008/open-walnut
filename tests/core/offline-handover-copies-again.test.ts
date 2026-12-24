@@ -49,6 +49,13 @@ async function drainOnce(ack: () => Promise<Record<string, unknown>>): Promise<s
 }
 
 describe('the copies go again after a drain took records', () => {
+  it('not when nothing was acked: a drain that keeps failing before its ack sends no copy', async () => {
+    for (const kind of ['boards', 'tasks']) kindState(TARGET, kind).manifest = 'held'
+    await runOfflineHandover({ hostKey: 'marina', journalV2: true, send: async () => { throw new Error('the link closed') } }).catch(() => undefined)
+    await new Promise((r) => setImmediate(r))
+    expect(['boards', 'tasks'].map((k) => kindState(TARGET, k).manifest)).toEqual(['held', 'held'])
+  })
+
   for (const [name, ack] of [
     ['the ack is answered', async () => ({ ok: true })],
     ['the ack is taken and its answer lost', async () => { throw new Error('the link closed') }],

@@ -32,8 +32,8 @@ export interface KindState {
   /** The manifest hash the target last took whole (null: send it next round). */
   manifest: string | null
   /**
-   * When the kind was last asked to go again (forgetKindManifests, forgetTarget). A round under way
-   * then carries an earlier `asOf`, so it leaves `manifest` null at its end (`takenBy`): else the
+   * When this target was last asked to take it again (forgetTarget; every target: `askedKinds`). A
+   * round under way then carries an earlier `asOf`, so it leaves `manifest` null at its end (`takenBy`): else the
    * round that was asked for would find nothing changed and never go.
    */
   askedAt?: number
@@ -146,17 +146,16 @@ export function restedAsOlder(targetId: string, now = Date.now()): string | null
 /** Send these kinds' manifests again on every target (the sweep). */
 export function forgetKindManifests(kinds: readonly string[]): void {
   const want = new Set(kinds)
-  for (const t of targets.values()) for (const s of t.kinds.values()) if (want.has(s.kind)) askAgain(s)
+  for (const kind of want) askedKinds.set(kind, Date.now())
+  for (const t of targets.values()) for (const s of t.kinds.values()) if (want.has(s.kind)) s.manifest = null
 }
 
-function askAgain(s: KindState): void {
-  s.manifest = null
-  s.askedAt = Date.now()
-}
+/** When each kind was last asked to go again on every target: also one whose state a round under way makes only later. */
+const askedKinds = new Map<string, number>()
 
 /** What `manifest` is after a round of `asOf` was taken whole: null when the kind was asked to go again since. */
 export function takenBy(st: KindState, asOf: number, hash: string): string | null {
-  return asOf >= (st.askedAt ?? 0) ? hash : null
+  return asOf >= Math.max(st.askedAt ?? 0, askedKinds.get(st.kind) ?? 0) ? hash : null
 }
 
 /**
@@ -166,7 +165,8 @@ export function takenBy(st: KindState, asOf: number, hash: string): string | nul
  */
 export function forgetTarget(id: string): void {
   for (const s of targets.get(id)?.kinds.values() ?? []) {
-    askAgain(s)
+    s.manifest = null
+    s.askedAt = Date.now()
     s.restUntil = 0
     s.restWhy = undefined
     s.deltaRestUntil = undefined
@@ -251,4 +251,5 @@ export async function replicaStatuses(now = Date.now()): Promise<TargetStatus[]>
 export function _resetReplicaStatusForTesting(): void {
   targets.clear()
   sources.clear()
+  askedKinds.clear()
 }

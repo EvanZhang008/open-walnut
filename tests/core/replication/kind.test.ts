@@ -235,6 +235,16 @@ describe('targets and restarts', () => {
     expect(await round(f)).toMatchObject({ action: 'unchanged' })
   })
 
+  it('asked to go again before the round under way reached this target for the first time: the next round goes', async () => {
+    const f = memFollower()
+    const manifest = await buildKindManifest(KIND, leader, async () => {})
+    forgetKindManifests([KIND.kind]) // the round began before this, and makes the target's state after it
+    await runKindRound(KIND, manifest, memTarget('host:marina', f, { calls }), { asOf: Date.now() - 1_000 })
+    calls = []
+    expect(await round(f)).toMatchObject({ action: 'synced', sent: 0 })
+    expect(calls).toHaveLength(1)
+  })
+
   it('a follower restart, and a leader restart, ask for no row again', async () => {
     const f = memFollower()
     leader = rows(40)
