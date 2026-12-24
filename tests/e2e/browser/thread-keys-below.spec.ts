@@ -972,6 +972,12 @@ for (const width of WIDTHS) {
     const t = await stored(request, task, id), read = (m: string) => t.messages.find((x) => x.id === m)!.readAt
     expect(read(msg(width, joins, 'short')), 'unread in the store').toBeUndefined()
     expect(read(msg(width, on, 'short')), 'and what stood there is read').toBeDefined()
+    // The decision's box alone is greyed: the card's own field takes his next words.
+    await cardField(card).click()
+    await page.keyboard.type('And bring tea.')
+    await expect(cardField(card)).toHaveValue('And bring tea.')
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => (await stored(request, task, id)).messages.some((m) => m.text === 'And bring tea.'), { timeout: 30_000 }).toBe(true)
   })
   // 2026-12-23, QA: Clear all pressed at the end of a long greyed answer took the next one, in view, 2200 px up.
   test(`${width}: Clear all folds a long greyed message, and the next one stays where he reads it`, async ({ page }) => {

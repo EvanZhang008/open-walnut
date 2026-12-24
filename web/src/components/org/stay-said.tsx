@@ -22,6 +22,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { StayInRow } from './message-keys';
 import { AnswerPlaceholder } from './OrgInlineAnswer';
 import { useChoiceHeld } from './useAckStay';
+import { cardGreyed } from './ack-stay';
 import { useAckStaysFor } from './ack-stay-store';
 import { DecisionStayLabel, UndoneWord, undoneLive } from './stay-label';
 import { sentOf } from './stay-sent';
@@ -88,7 +89,8 @@ export function HeldField({ threadId, field, live = false }: { threadId: string;
   const hint = useContext(AnswerPlaceholder);
   const m = useAckStaysFor(threadId);
   const sent = sentOf(m, threadId);
-  const held = useChoiceHeld(threadId) && !(live && sent?.pick);
+  // Greyed alone with none of his words in this field, the decision's box says the stay's word: the field takes his next words.
+  const held = useChoiceHeld(threadId) && !(live && (sent ? sent.pick : !cardGreyed(m, threadId)));
   const box = useRef<HTMLDivElement>(null);
   const said = useRef<HTMLDivElement>(null);
   // His textarea as it stood at his press: read at the press itself (the send empties it before the stay is drawn).

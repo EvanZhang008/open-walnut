@@ -221,12 +221,15 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // Its own field: what he had before him as he began is what his words there read (words-begun.ts); a send on its way owns it.
   const fieldKey = draftKey('thread-follow', t.id);
   const onWay = useRef(false);
-  const fieldWords = (value: string) => { if (!onWay.current) noteBegun(fieldKey, value, null, seenNow()); };
+  const during = useRef('');
+  const fieldWords = (value: string) => { if (onWay.current) during.current = value; else noteBegun(fieldKey, value, null, seenNow()); };
   const fieldSend: WordsSend = async (text, images) => {
     onWay.current = true;
+    during.current = '';
     try {
       const ok = await decisionSend(text, images, fieldKey);
-      if (ok) forgetBegun(fieldKey);
+      // Words typed while it was on its way are begun now.
+      if (ok) { forgetBegun(fieldKey); noteBegun(fieldKey, during.current, null, seenNow()); }
       return ok;
     } finally { onWay.current = false; }
   };
