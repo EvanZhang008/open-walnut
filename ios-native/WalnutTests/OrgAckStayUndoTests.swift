@@ -120,7 +120,7 @@ final class OrgAckStayUndoTests: XCTestCase {
         u.pressFiled(row.id, rec("2026-12-09T09:10:00.000Z", []), key: kw)
         XCTAssertNil(u.undoOf(row.id), "a whole press still on its way offered an Undo")
         var v = S()
-        let ko = v.choose(row, word: OrgAckStay.repliedWord, owed: true, at: t0)
+        let ko = v.choose(row, word: OrgStatusWords.replied, owed: true, at: t0)
         v.pressFiled(row.id, rec("2026-12-09T09:10:00.000Z", [OrgAckStay.decisionBox]), key: ko)
         XCTAssertNil(v.undoOf(row.id, box: OrgAckStay.decisionBox), "the decision box offered an Undo")
     }
@@ -149,14 +149,14 @@ final class OrgAckStayUndoTests: XCTestCase {
         s.pressFiled(row.id, rec("2026-12-09T09:10:00.000Z", ["tm-1"]), key: k)
         s.beginUndo(row.id)
         let was = s.stays[row.id]
-        let kc = s.choose(row, word: OrgAckStay.repliedWord, owed: true, at: t0.addingTimeInterval(10))
+        let kc = s.choose(row, word: OrgStatusWords.replied, owed: true, at: t0.addingTimeInterval(10))
         s.undone(row.id, try XCTUnwrap(s.undoOf(row.id, box: "tm-1")))
         s.refuseChoice(row.id, was: was, press: kc)
         XCTAssertFalse(s.isUndoing(row.id), "the refused choice brought back an Undo that had come back already")
         XCTAssertTrue(s.isEmpty, "the refused choice greyed again the box his Undo had put back")
         // A box he acknowledged under his choice keeps its Undo when the choice is refused.
         var t = S()
-        let kt = t.choose(row, word: OrgAckStay.repliedWord, owed: true, at: t0)
+        let kt = t.choose(row, word: OrgStatusWords.replied, owed: true, at: t0)
         let kb = try XCTUnwrap(t.pressBoxes(row, ids: ["tm-2"], at: t0.addingTimeInterval(5)))
         t.pressFiled(row.id, rec("2026-12-09T09:10:05.000Z", ["tm-2"]), key: kb)
         t.refuseChoice(row.id, was: nil, press: kt)

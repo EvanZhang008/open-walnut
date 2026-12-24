@@ -2,7 +2,7 @@ import XCTest
 
 /// The phone's Threads match the web's three ways (experiments threads_close_settled and
 /// threads_done_group, and threads_reply_is_card): a result he still has to look at reads
-/// "Need you to read" under Needs you, the one group for him; a thread its agent marked done waits in its own
+/// "Needs you" too, in the one group for him; a thread its agent marked done waits in its own
 /// Done fold, folded until he opens it; and a card that draws several answers reads them all at
 /// once with "Acknowledge all · N", written as one `ack_answers` naming each answer as drawn.
 ///
@@ -268,5 +268,5 @@ final class ThreadsDoneGroupUITests: XCTestCase {
 /// The words the list reads (OrgThreadModel.Group, OrgThreadDoneKind.toReadLabel, which a UI test cannot import).
 enum OrgWord {
     static let needs = "Needs you"
-    static let toRead = "Need you to read"
+    static let toRead = "Needs you"
 }

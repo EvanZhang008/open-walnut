@@ -13,28 +13,24 @@ extension OrgAckStay {
         b.kind == .decision ? decisionBox : b.ack?.id ?? "\u{0}"
     }
 
-    /// "Chose", the word his tapped option goes under (web stay-words.ts CHOSE_WORD).
-    static let choseWordStem = "Chose"
-    /// His words typed in a decision's own field (web REPLIED_WORD).
-    static let repliedWord = "Replied"
     /// The longest option label a stay says whole; a longer one is cut (web CHOSE_LABEL_MAX).
     static let choseLabelMax = 40
 
     /// What a card greyed by his tap on an option says: "Chose <label>", the label cut at
-    /// `choseLabelMax` with an ellipsis (web stay-words.ts choseWord). Pure.
-    static func choseWord(_ label: String) -> String {
+    /// `max` with an ellipsis (web stay-words.ts choseWord). Pure.
+    static func choseWord(_ label: String, max: Int = choseLabelMax) -> String {
         let t = label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        guard !t.isEmpty else { return choseWordStem }
-        guard t.count > choseLabelMax else { return "\(choseWordStem) \(t)" }
-        var cut = String(t.prefix(choseLabelMax - 1))
+        guard !t.isEmpty else { return OrgStatusWords.chose }
+        guard t.count > max else { return "\(OrgStatusWords.chose) \(t)" }
+        var cut = String(t.prefix(max - 1))
         while cut.last == " " { cut.removeLast() }
-        return "\(choseWordStem) \(cut)\u{2026}"
+        return "\(OrgStatusWords.chose) \(cut)\u{2026}"
     }
 
     /// The card head's state word for his choice: "Chose" alone (the label is where the choices
     /// were), "Replied" as it is (web stay-words.ts stateWordOf). Pure.
     static func stateWord(_ word: String) -> String {
-        word == choseWordStem || word.hasPrefix("\(choseWordStem) ") ? choseWordStem : word
+        word == OrgStatusWords.chose || word.hasPrefix("\(OrgStatusWords.chose) ") ? OrgStatusWords.chose : word
     }
 
     /// Something on the card besides its decision still waits for him: a box drawn with its own

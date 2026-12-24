@@ -57,8 +57,8 @@ struct OrgPieSlice: Shape {
 
 /// On a greyed card, where its controls were: "Acknowledged" with a check, small-key size.
 struct OrgAckStayPill: View {
-    /// "Acknowledged", or "Followed up" on a box his Follow up from its own field read.
-    var word = "Acknowledged"
+    /// "Acknowledged", or "Replied" on a box his Follow up from its own field read.
+    var word = OrgStatusWords.acknowledged
     /// The check alone, its word read only by a screen reader: beside an Undo key at the largest text
     /// sizes, where the two whole would not fit the line's room (`OrgAckKeySlot`).
     var compact = false
@@ -114,7 +114,7 @@ extension EnvironmentValues {
     /// Inside one box (or entry) of a card standing greyed after his Acknowledge of it alone: its
     /// "Acknowledged" takes its Acknowledge's place in its foot.
     @Entry var orgAckStayedBox = false
-    /// That box was greyed by his Follow up from its own field: "Followed up" in its foot.
+    /// That box was greyed by his Follow up from its own field: "Replied" in its foot.
     @Entry var orgAckFollowedBox = false
     /// The card the reader's focus goes to after his Acknowledge greyed the card before it whole:
     /// `"<thread id>#<n>"`, a fresh `n` per press.
@@ -170,7 +170,7 @@ struct OrgAckFocus: ViewModifier {
 struct OrgAckStayBoxLook: ViewModifier {
     let on: Bool
     var fading = false
-    /// Greyed by his Follow up from its own field (threads_box_input): it says "Followed up".
+    /// Greyed by his Follow up from its own field (threads_box_input): it says "Replied".
     var followed = false
     var radius: CGFloat = Theme.Radius.md
     @Environment(\.colorScheme) private var colorScheme
@@ -192,7 +192,7 @@ struct OrgAckStayBoxLook: ViewModifier {
 /// "Acknowledged" where a greyed box's Acknowledge stood, in that key's room (`OrgAckKeySlot`), so
 /// the box keeps its height.
 struct OrgAckStayKeyRoom: View {
-    var word = "Acknowledged"
+    var word = OrgStatusWords.acknowledged
     /// The box's ack id: its Undo key, beside the word, when his Undo can take back the press that greyed it.
     var ackId: String? = nil
     @Environment(\.orgAckUndoBoxes) private var undoBoxes

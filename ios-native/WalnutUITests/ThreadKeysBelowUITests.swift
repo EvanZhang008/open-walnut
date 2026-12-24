@@ -271,9 +271,9 @@ final class ThreadKeysBelowUITests: XCTestCase {
 
     func testEachConversationSaysItsStatusAndOneKeyAcknowledgesWhatHeRead() throws {
         let app = try launch(at: Self.hose)
-        XCTAssertTrue(poll { self.labels(app, Self.hose, "org.thread.box.status") == ["Need you to read", "Need you to read", "WIP"] },
+        XCTAssertTrue(poll { self.labels(app, Self.hose, "org.thread.box.status") == ["Needs you", "Needs you", "WIP"] },
                       "the conversations say \(labels(app, Self.hose, "org.thread.box.status"))")
-        XCTAssertEqual(labels(app, Self.hose, "org.thread.status"), ["Need you to read"], "the card's own status")
+        XCTAssertEqual(labels(app, Self.hose, "org.thread.status"), ["Needs you"], "the card's own status")
         // The one at work is whole too: he looks for its answer there.
         XCTAssertEqual(labels(app, Self.hose, "org.thread.box.line"), [])
         XCTAssertEqual(labels(app, Self.hose, "org.thread.box.reply").count, 3)
@@ -458,9 +458,9 @@ final class ThreadKeysBelowUITests: XCTestCase {
 
     func testAReplyBesideADecisionNeverAnswersIt() throws {
         let app = try launch(at: Self.fence)
-        XCTAssertTrue(poll { self.labels(app, Self.fence, "org.thread.box.status") == ["Need you to decide", "Need you to read"] },
+        XCTAssertTrue(poll { self.labels(app, Self.fence, "org.thread.box.status") == ["Needs you", "Needs you"] },
                       "the conversations say \(labels(app, Self.fence, "org.thread.box.status"))")
-        XCTAssertEqual(labels(app, Self.fence, "org.thread.status"), ["Need you to decide"])
+        XCTAssertEqual(labels(app, Self.fence, "org.thread.status"), ["Needs you"])
         shot(app, "1-decision-card")
         let shop = reply(app, Self.fence, to: "When does the paint shop")
         XCTAssertTrue(bringIntoSight(app, shop), "the answer beside the decision has no Reply in sight")
@@ -505,8 +505,9 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertTrue(poll { self.labels(app, Self.fence, "org.thread.acked") == ["Chose Slate grey"] },
                       "the card says \(labels(app, Self.fence, "org.thread.acked"))")
         XCTAssertEqual(labels(app, Self.fence, "org.thread.option.left").count, 1, "the other option left its place")
-        XCTAssertFalse(labels(app, Self.fence, "org.thread.box.status").contains("Need you to decide"), "answered, and it still asks him to decide")
-        XCTAssertFalse(labels(app, Self.fence, "org.thread.status").contains("Need you to decide"), "the head still asks him to decide")
+        // The reply beside it is still his to read, so the card's own status goes on (`OrgKeysBelow.headStatus`: read, no more decide).
+        XCTAssertEqual(labels(app, Self.fence, "org.thread.box.status"), ["Chose", "Needs you"], "answered, and it still asks him to decide")
+        XCTAssertEqual(labels(app, Self.fence, "org.thread.status"), ["Needs you"])
         app.swipeDown()
         XCTAssertEqual(labels(app, Self.fence, "org.thread.acked"), ["Chose Slate grey"], "the decision he answered folded away")
         shot(app, "2-sent-as-one-answer")

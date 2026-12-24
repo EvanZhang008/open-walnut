@@ -126,8 +126,12 @@ struct OrgThreadReply: Codable, Equatable {
     var handedTo: [String]? = nil
     /// He acted on it: it is read.
     var acted: Acted? = nil
+    /// A decision's choices, by their labels.
+    var options: [String]? = nil
+    /// Put aside until a time.
+    var snoozed: OrgThread.Snoozed? = nil
 
-    private enum CodingKeys: String, CodingKey { case id, name, at, text, kind, from, sid, host, answers = "for", handedTo, acted }
+    private enum CodingKeys: String, CodingKey { case id, name, at, text, kind, from, sid, host, answers = "for", handedTo, acted, options, snoozed }
 }
 
 /// A message's `replies`, read leniently: one of another shape is dropped, never the thread.
@@ -164,6 +168,8 @@ struct OrgThread: Codable, Equatable, Identifiable {
         var replies: OrgThreadReplies? = nil
         var req: Int? = nil
         var reqNode: String? = nil
+        /// Put aside until a time, as a reply is.
+        var snoozed: Snoozed? = nil
         /// He wrote it himself: read from the start, no news for him (server hisOpener).
         var isHis: Bool { by == "human" }
     }

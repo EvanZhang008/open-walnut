@@ -142,7 +142,7 @@ enum OrgAckStay {
         var read: [String] = []
         var boxes: Set<String> = []
         /// The boxes among them his Follow up from the box's own field read, not its Acknowledge
-        /// (threads_box_input): they say "Followed up".
+        /// (threads_box_input): they say "Replied".
         var followed: Set<String> = []
         /// Such words read the card's last unread box: the card is the node's turn now and the server
         /// moves it, but it keeps its place (its place fields as at the press, `inPlace`) until the
@@ -239,7 +239,7 @@ enum OrgAckStay {
         }
 
         /// His Follow up from the box `id`'s own field (threads_box_input) read that box: it greys in
-        /// the card with "Followed up", never the card whole, his words being no Acknowledge of it.
+        /// the card with "Replied", never the card whole, his words being no Acknowledge of it.
         /// `last`: it was the card's last unread box, so the card keeps its place till the timer
         /// (web stayFollowed). Returns the press's key.
         @discardableResult
@@ -376,7 +376,7 @@ enum OrgAckStay {
             return s.boxes
         }
 
-        /// The greyed boxes his Follow up from their own field read: they say "Followed up". Pure.
+        /// The greyed boxes his Follow up from their own field read: they say "Replied". Pure.
         func followedBoxes(_ id: String) -> Set<String> {
             greyedBoxes(id).intersection(stays[id]?.followed ?? [])
         }

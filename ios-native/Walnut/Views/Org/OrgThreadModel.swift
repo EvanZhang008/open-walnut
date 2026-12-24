@@ -487,9 +487,9 @@ enum OrgThreadModel {
         if s.finished.contains(where: { $0.id == id }) { return nil }
         if s.open.contains(where: { $0.id == id }) { return nil }
         if let t = s.snoozed.first(where: { $0.id == id }) {
-            guard let sn = t.snoozed else { return "Snoozed" }
+            guard let sn = t.snoozed else { return OrgStatusWords.snoozed }
             // The words the snoozed row and the card use, so one moment reads one way.
-            return "Snoozed until \(backAt(sn.until, now: now))"
+            return OrgStatusWords.snoozedUntil(sn.until, now: now)
         }
         if s.working.contains(where: { $0.id == id }) { return "Moved to \(Group.working.label)" }
         if s.waiting.contains(where: { $0.id == id }) { return "Moved to \(Group.waiting.label)" }

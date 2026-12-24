@@ -13,7 +13,7 @@ enum OrgKeysBelowLook {
 /// when he must read, grey for the rest, with a check once acknowledged.
 struct OrgConversationStatus: View {
     let status: OrgKeysBelow.Status
-    /// "Followed up" in place of "Acknowledged" on one his own reply read.
+    /// In place of the status's own: "Replied" or "Chose" for "Acknowledged", "Snoozed until" its time, "Writing\u{2026}".
     var word: String? = nil
     /// Its time, where the conversation has no line of his words to carry it.
     var time: String? = nil

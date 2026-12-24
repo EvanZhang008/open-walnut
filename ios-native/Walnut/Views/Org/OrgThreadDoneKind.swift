@@ -3,7 +3,7 @@ import Foundation
 /// The two kinds of finished thread, the phone's side of the server's `src/core/org/thread-done-kind.ts`
 /// (pure; pinned in `OrgThreadDoneKindTests`):
 ///
-///   answered  the result is in and he has something to read or verify: Done, or "Need you to read" once
+///   answered  the result is in and he has something to read or verify: Done, or "Needs you" once
 ///             the finished kind has a group of its own;
 ///   done      finished, nothing for him to look at: the node's status line said done (`doneAt`),
 ///             stored as answered. With `threads_close_settled` on it counts for nothing and is drawn
@@ -25,7 +25,7 @@ enum OrgThreadDoneKind {
     struct Switches: Equatable {
         /// `threads_close_settled`: a done thread is its own kind, out of every count.
         var counts = false
-        /// `threads_done_group`: the look, its folded group and Done's tag reading "Need you to read".
+        /// `threads_done_group`: the look, its folded group and Done's tag reading "Needs you".
         var group = false
 
         static let off = Switches()
@@ -40,7 +40,7 @@ enum OrgThreadDoneKind {
             self.init(counts: isOn(OrgThreadDoneKind.closeSettledID), group: isOn(OrgThreadDoneKind.doneGroupID))
         }
 
-        /// The finished kind is drawn in its own folded group, and Done reads "Need you to read" (doneGroupShown).
+        /// The finished kind is drawn in its own folded group, and Done reads "Needs you" (doneGroupShown).
         var groupShown: Bool { counts && group }
     }
 
@@ -76,7 +76,7 @@ enum OrgThreadDoneKind {
     }
 
     /// The card still owes him an answer: a question of his there holds only holding words. Such a
-    /// card never reads finished: drawn in Done it reads "Need you to read" (server owesAnswer, web thread-badge.ts).
+    /// card never reads finished: drawn in Done it reads "Needs you" (server owesAnswer, web thread-badge.ts).
     static func owesAnswer(_ t: OrgThread) -> Bool {
         t.messages.contains { $0.answer?.interim == true }
     }

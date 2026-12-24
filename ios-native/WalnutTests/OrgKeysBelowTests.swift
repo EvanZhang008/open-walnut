@@ -15,8 +15,15 @@ final class OrgKeysBelowTests: XCTestCase {
     private func box(_ key: String, _ kind: OrgThreadBoxes.Kind = .answer, ack: Bool = true, waits: Bool = true) -> Box {
         var b = Box(key: key, kind: kind, messages: [], text: "Words", at: "2026-12-04T09:01:00.000Z")
         if ack { b.ack = seen(key) }
+        if kind == .waiting { b = asked(b) }
         b.waits = waits
         return b
+    }
+
+    /// `b` under words of his.
+    private func asked(_ b: Box) -> Box {
+        Box(key: b.key, kind: b.kind, messages: [try! JSONDecoder().decode(OrgThreadMessage.self, from: Data(#"{"id":"\#(b.key)","at":"2026-12-04T09:00:00.000Z","text":"How much light?"}"#.utf8))],
+            text: b.text, at: b.at, ack: b.ack)
     }
 
     private func boxes(_ open: [Box], decision: Box? = nil) -> OrgThreadBoxes.Boxes {
@@ -66,14 +73,48 @@ final class OrgKeysBelowTests: XCTestCase {
             }
         }
         XCTAssertEqual(OrgKeysBelow.status(box("tm-aaaa01", .waiting, ack: false), earlier: false, closed: false), .wip)
-        XCTAssertEqual(OrgKeysBelow.status(box("tm-aaaa01", .waiting, ack: false), earlier: false, closed: false, served: ["tm-aaaa01": "acknowledged"]), .wip,
-                       "what he sent and nobody answered is never Acknowledged")
+        // Whether he still waits there is the server's word, as on the page (2026-12-24: messages he had handled still said WIP).
+        let sent = box("tm-aaaa01", .waiting, ack: false), held = asked(box("tm-aaaa01", .holding, ack: false))
+        for b in [sent, held] {
+            XCTAssertEqual(OrgKeysBelow.status(b, earlier: false, closed: false, served: ["tm-aaaa01": "acknowledged"]), .acknowledged, "he is through with it")
+            XCTAssertEqual(OrgKeysBelow.status(b, earlier: false, closed: false, served: ["tm-aaaa01": "wip"]), .wip)
+            XCTAssertEqual(OrgKeysBelow.status(b, earlier: false, closed: false, served: ["tm-aaaa01": "read"]), .wip, "the answer that covers it is not read, and has its own key")
+            XCTAssertEqual(OrgKeysBelow.status(b, earlier: false, closed: false, served: ["tm-bbbb01": "acknowledged"]), .wip, "just sent: the server has no word yet")
+        }
+        XCTAssertEqual(OrgKeysBelow.status(sent, earlier: false, closed: false, served: ["tm-aaaa01": "acknowledged"], finished: true), .wip, "a finished thread, and nobody said a word to it")
+        XCTAssertEqual(OrgKeysBelow.status(held, earlier: false, closed: false, served: ["tm-aaaa01": "acknowledged"], finished: true), .acknowledged)
         XCTAssertEqual(OrgKeysBelow.status(box("tm-aaaa01", .waiting, ack: false), earlier: false, closed: false, served: ["tm-aaaa01": "wait"]), .wait, "handed on")
         XCTAssertEqual(OrgKeysBelow.status(box("tm-aaaa01", .waiting, ack: false, waits: false), earlier: false, closed: false), .acknowledged,
                        "the server marked it answered past")
         XCTAssertEqual(OrgKeysBelow.status(box("tm-aaaa01"), earlier: false, closed: false, writing: true), .wip, "still being written")
         XCTAssertEqual(OrgKeysBelow.status(box("decision", .decision, ack: false), earlier: false, closed: false), .decide)
         XCTAssertEqual(OrgKeysBelow.status(box("decision", .decision, ack: false), earlier: false, closed: true), .acknowledged)
+    }
+
+    /// The words he reads (2026-12-24): one for what asks him, to read or to decide; the server's keys stay as they were.
+    func testTheWordsOfEachStatus() throws {
+        let words = Dictionary(uniqueKeysWithValues: OrgKeysBelow.Status.allCases.map { ($0.rawValue, $0.word) })
+        XCTAssertEqual(words, ["decide": "Needs you", "read": "Needs you", "wip": "WIP", "wait": "Snoozed", "done": "Done", "acknowledged": "Acknowledged"])
+        let now = try XCTUnwrap(WalnutTask.parseISO("2026-12-24T10:00:00.000Z"))
+        XCTAssertEqual(OrgStatusWords.snoozedUntil(nil, now: now), "Snoozed")
+        XCTAssertEqual(OrgStatusWords.snoozedUntil("2026-12-24T09:00:00.000Z", now: now), "Snoozed", "its time has passed")
+        let until = "2026-12-26T10:00:00.000Z"
+        XCTAssertEqual(OrgStatusWords.snoozedUntil(until, now: now), "Snoozed until \(OrgThreadModel.backAt(until, now: now))")
+        XCTAssertEqual(OrgStatusWords.Did.replied.word(), "Replied")
+        XCTAssertEqual(OrgStatusWords.Did.chose("Slate grey").word(), "Chose Slate grey")
+        XCTAssertEqual(OrgStatusWords.Did.chose("The slate grey with a white frame").word(short: true), "Chose The slate grey\u{2026}")
+        XCTAssertEqual(OrgStatusWords.Did.chose(nil).word(), "Chose")
+    }
+
+    /// Holding words of the node with none of his over them are one message, never WIP.
+    func testAMessageAloneIsNeverAtWorkNorDone() {
+        XCTAssertEqual(OrgKeysBelow.status(box("rp-1", .holding, ack: false), earlier: false, closed: false), .acknowledged)
+        XCTAssertEqual(OrgKeysBelow.status(asked(box("tm-aaaa01", .holding, ack: false)), earlier: false, closed: false), .wip, "his question waits under them")
+        for own in ["decide", "read", "wait", "acknowledged"] {
+            var b = box("rp-1", ack: false)
+            b.status = own
+            XCTAssertEqual(OrgKeysBelow.status(b, earlier: false, closed: false).rawValue, own)
+        }
     }
 
     func testOnlyWhatAsksHimIsNotGrey() {
@@ -323,7 +364,7 @@ final class OrgKeysBelowTests: XCTestCase {
                        [nil, nil, "How much light does a fern\u{2026}", nil, nil], "one right after the other needs no name")
     }
 
-    /// The same walk: both its conversations said "Followed up" and "WIP", its head still "Need you to read".
+    /// The same walk: both its conversations said "Replied" and "WIP", its head still "Needs you".
     func testTheHeadSaysWIPOnceHisFollowUpAnsweredTheLastThatAsked() {
         func head(_ served: String, followed: Bool) -> OrgKeysBelow.Status? {
             OrgKeysBelow.headStatus(served: served, boxes: nil, closed: false, snoozed: false, cardKey: false, whole: true, followed: followed)

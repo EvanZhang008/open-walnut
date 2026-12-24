@@ -114,7 +114,7 @@ struct OrgThreadsView: View {
     /// Threads with parents (experiment threads_layers): a branch's card names its parent in one line.
     private var layersOn: Bool { ServerClientSettings.shared.isOn(OrgThreadLayers.experimentID) }
     private var layersAutoOn: Bool { ServerClientSettings.shared.isOn(OrgThreadLayers.autoExperimentID) }
-    /// The finished kind's switches (threads_close_settled, threads_done_group): its own folded Done, Done reading Need you to read.
+    /// The finished kind's switches (threads_close_settled, threads_done_group): its own folded Done, Done reading "Needs you".
     private var doneKinds: OrgThreadDoneKind.Switches { OrgThreadDoneKind.Switches(ServerClientSettings.shared.isOn) }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Cards leaving an open group: a grey box in their place for a moment (threads_close_motion).
@@ -649,7 +649,7 @@ struct OrgThreadsView: View {
                 noteAct(t.id, nil)
                 // His words in the field of a card waiting on his decision answer it: the card is held
                 // greyed as at his send, saying "Replied" (`holdChoice`); not sent, it is live again.
-                let undo: (() -> Void)? = ackStaysOn ? decision.map { holdChoice(t, word: OrgAckStay.repliedWord, owed: $0.owed) } : nil
+                let undo: (() -> Void)? = ackStaysOn ? decision.map { holdChoice(t, word: OrgStatusWords.replied, owed: $0.owed) } : nil
                 let ok = await store.followUp(t.id, sessionId: sessionId, text: text, images: images, staysInPlace: undo != nil, draftKey: draftKey)
                 if !ok { undo?() }
                 return ok
@@ -659,7 +659,7 @@ struct OrgThreadsView: View {
                 // Reply that reads nothing goes: he can reply to every conversation (threads_keys_below).
                 guard !stayed || (ref.at == nil && ServerClientSettings.shared.isOn(OrgKeysBelow.experimentID)), let sessionId else { return .notSent(nil) }
                 noteAct(t.id, nil)
-                // Once the server took it, the box it reads greys saying "Followed up", never the card
+                // Once the server took it, the box it reads greys saying "Replied", never the card
                 // whole, also from its last box: then the card keeps its place till the timer, his new
                 // question live in it (web stayFollowed). It keeps its place while it sends, and a
                 // send not sent greys nothing.
@@ -1202,7 +1202,7 @@ struct OrgThreadsView: View {
         return (pressed.whole, ids, pressed.key)
     }
 
-    /// His words from box `seen`'s own field were taken: that box greys "Followed up", the card never
+    /// His words from box `seen`'s own field were taken: that box greys "Replied", the card never
     /// whole; when his words take the card away (its last unread box: the node's turn, the store's
     /// own prediction of them) the card keeps its place till the timer. The focus stays in a field
     /// (onward is his Acknowledge's only).
@@ -1563,7 +1563,7 @@ struct OrgThreadCard: View {
     var ackStayedBoxes: Set<String> = []
     var ackFadingBoxes: Set<String> = []
     var ackQuietBoxes: Set<String> = []
-    /// The greyed boxes his Follow up from their own field read ("Followed up").
+    /// The greyed boxes his Follow up from their own field read ("Replied").
     var ackFollowedBoxes: Set<String> = []
     /// His choice on its decision greyed it whole (`OrgAckStay.Stays.choose`): what it says
     /// ("Chose <label>", "Replied"), where its choices were and, as one word, in its head.
@@ -1778,7 +1778,7 @@ struct OrgThreadCard: View {
 
     /// Where its line says more than its status: when a snoozed one comes back, or an older server's word.
     private func lineNote(_ status: OrgKeysBelow.Status?) -> String? {
-        if snoozed, let s = t.snoozed { return "Snoozed until \(OrgThreadModel.backAt(s.until, now: now))" }
+        if snoozed, let s = t.snoozed { return OrgStatusWords.snoozedUntil(s.until, now: now) }
         return status == nil ? OrgThreadTriage.tagLabel(t, inView: inView, now: now, doneKinds: doneKinds) : nil
     }
 
@@ -1791,7 +1791,7 @@ struct OrgThreadCard: View {
 
     /// A folded row's second line: when a snoozed thread comes back, else its state and age.
     private var rowLine: String {
-        if snoozed, let sn = t.snoozed { return "Snoozed until \(OrgThreadModel.backAt(sn.until, now: now))" }
+        if snoozed, let sn = t.snoozed { return OrgStatusWords.snoozedUntil(sn.until, now: now) }
         return "\(watched ? "Watching · " : "")\(OrgThreadTriage.tagLabel(t, inView: inView, now: now, doneKinds: doneKinds)) · \(timeAgo)"
     }
 
@@ -1846,7 +1846,7 @@ struct OrgThreadCard: View {
                     .padding(.horizontal, 4)
             }
             if snoozed, let s = t.snoozed {
-                Label("Snoozed until \(OrgThreadModel.backAt(s.until, now: now))", systemImage: "moon.zzz")
+                Label(OrgStatusWords.snoozedUntil(s.until, now: now), systemImage: "moon.zzz")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("org.thread.snoozedUntil")
@@ -2767,7 +2767,7 @@ struct OrgThreadCard: View {
                 Button("Unsnooze") { onEdit(.snooze("")) }
             }
         } label: {
-            WalnutMenuLabel(title: snoozed ? "Snoozed" : "Snooze")
+            WalnutMenuLabel(title: snoozed ? OrgStatusWords.snoozed : "Snooze")
         }
         .walnutMenuTouch()
         .buttonStyle(.walnut(.tool, size: .small))

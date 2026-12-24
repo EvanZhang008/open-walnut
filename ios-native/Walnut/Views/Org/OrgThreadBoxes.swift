@@ -71,6 +71,9 @@ enum OrgThreadBoxes {
         /// from a server that reads no reply by its own id.
         var status: String?
         var named: Named?
+        /// What he did on it where that was no plain Acknowledge, and when it comes back once put aside.
+        var did: OrgStatusWords.Did?
+        var snoozedUntil: String?
         var id: String { key }
 
         static func == (a: Box, b: Box) -> Bool {
@@ -78,7 +81,7 @@ enum OrgThreadBoxes {
                 && a.asked == b.asked && a.ack == b.ack && a.seen == b.seen && a.handedTo == b.handedTo
                 && a.history == b.history && a.before == b.before && a.unread == b.unread
                 && a.shared == b.shared && a.answer == b.answer && a.cut == b.cut && a.waits == b.waits
-                && a.status == b.status && a.named == b.named
+                && a.status == b.status && a.named == b.named && a.did == b.did && a.snoozedUntil == b.snoozedUntil
         }
     }
 

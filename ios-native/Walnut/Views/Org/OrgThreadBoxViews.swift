@@ -35,7 +35,7 @@ struct OrgThreadBoxStack: View {
     var stayedBoxes: Set<String> = []
     var fadingBoxes: Set<String> = []
     var quietBoxes: Set<String> = []
-    /// The greyed boxes his Follow up from their own field read: they say "Followed up".
+    /// The greyed boxes his Follow up from their own field read: they say "Replied".
     var followedBoxes: Set<String> = []
     /// His choice on the decision is held greyed (`OrgAckStay.Stays.choose`): what he chose, drawn
     /// where the decision's choices were, their room kept.
@@ -71,13 +71,13 @@ struct OrgThreadBoxStack: View {
     /// The boxes whose Acknowledge he pressed: their grey box says so (`OrgLeaveMotion.word`).
     @State private var acked: Set<String> = []
     /// The boxes his words from their own field are reading (sent, or on their way): their grey box
-    /// says "Followed up". Marked as the send starts, since the box leaves at the store's prediction,
+    /// says "Replied". Marked as the send starts, since the box leaves at the store's prediction,
     /// before the send's answer; unmarked when it read nothing.
     @State private var followed: Set<String> = []
 
     private func label(_ b: OrgThreadBoxes.Box) -> String {
         if acked.contains(b.key) { return OrgLeaveMotion.word(after: .ackAnswers([])) }
-        if followed.contains(b.key) { return OrgLeaveMotion.followedWord }
+        if followed.contains(b.key) { return OrgStatusWords.replied }
         return OrgLeaveMotion.word(after: nil)
     }
 
@@ -90,7 +90,7 @@ struct OrgThreadBoxStack: View {
         guard let below else { return nil }
         let quiet = boxes.open.filter { b in
             !stayed && !stayedBoxes.contains(OrgAckStay.stayKey(b))
-                && OrgKeysBelow.quiet(b, status: OrgKeysBelow.status(b, earlier: false, closed: below.closed, served: thread.status5?.boxes))
+                && OrgKeysBelow.quiet(b, status: OrgKeysBelow.status(b, earlier: false, closed: below.closed, served: thread.status5?.boxes, finished: thread.status5?.thread == "done"))
         }
         return drawnOpen.draw(thread.id, open: ([boxes.decision].compactMap { $0 } + boxes.open).map(\.key), earlier: boxes.earlier.map(\.key), newest: boxes.newestRead?.key, quiet: Set(quiet.map(\.key)))
     }
@@ -626,7 +626,8 @@ struct OrgThreadBoxRow: View {
     private var asked: String { orgBoxClock(box.asked ?? box.at, now: now) }
 
     private func status(_ k: OrgBoxBelow) -> OrgKeysBelow.Status {
-        carried != nil ? .read : OrgKeysBelow.status(box, earlier: earlier, closed: k.closed, writing: live?.writing == true, served: thread.status5?.boxes)
+        carried != nil ? .read : OrgKeysBelow.status(box, earlier: earlier, closed: k.closed, writing: live?.writing == true, served: thread.status5?.boxes,
+                                                      finished: thread.status5?.thread == "done")
     }
 
     @ViewBuilder
@@ -637,16 +638,29 @@ struct OrgThreadBoxRow: View {
         if boxStayed || (stayed && status(k) != .wip) {
             // A decision he answered: "Chose" (which, is marked among its choices), or "Replied" for words he typed.
             if box.kind == .decision {
-                let replied = choseWord == OrgAckStay.repliedWord
+                let replied = choseWord == OrgStatusWords.replied
                 OrgConversationStatus(status: .acknowledged, word: choseWord.map(OrgAckStay.stateWord), time: time)
                     .accessibilityIdentifier(replied ? "org.thread.acked" : "org.thread.box.status")
             } else {
-                OrgConversationStatus(status: .acknowledged, word: boxFollowed ? OrgLeaveMotion.followedWord : nil, time: time)
+                OrgConversationStatus(status: .acknowledged, word: boxFollowed ? OrgStatusWords.replied : boxStayed ? nil : box.did?.word(short: !timed), time: time)
                     .accessibilityIdentifier("org.thread.acked")
             }
         } else {
-            OrgConversationStatus(status: status(k), time: live?.writing == true ? "Writing\u{2026}" : time)
-                .accessibilityIdentifier(live?.writing == true ? "org.thread.box.writing" : "org.thread.box.status")
+            let writing = live?.writing == true, s = status(k)
+            OrgConversationStatus(status: s, word: statusWord(s, writing: writing, line: !timed),
+                                  time: writing ? (box.messages.isEmpty ? nil : "Writing\u{2026}") : s == .wait && box.snoozedUntil != nil ? nil : time)
+                .accessibilityIdentifier(writing ? "org.thread.box.writing" : "org.thread.box.status")
+        }
+    }
+
+    /// Where its status says more than its own word: what he did on it, when it comes back, or that the
+    /// node writes it now (a message alone is never WIP).
+    private func statusWord(_ s: OrgKeysBelow.Status, writing: Bool, line: Bool) -> String? {
+        if writing { return box.messages.isEmpty ? "Writing\u{2026}" : nil }
+        switch s {
+        case .acknowledged: return box.did?.word(short: line)
+        case .wait: return box.snoozedUntil.map { OrgStatusWords.snoozedUntil($0, now: now) }
+        default: return nil
         }
     }
 
@@ -680,7 +694,7 @@ struct OrgThreadBoxRow: View {
                 if !earlier, live == nil, boxStayed {
                     // Greyed after his Acknowledge of this box alone: the word in its key's place,
                     // in the key's room (the card keeps its height).
-                    (boxFollowed ? OrgAckStayKeyRoom(word: OrgLeaveMotion.followedWord) : OrgAckStayKeyRoom(ackId: box.ack?.id))
+                    (boxFollowed ? OrgAckStayKeyRoom(word: OrgStatusWords.replied) : OrgAckStayKeyRoom(ackId: box.ack?.id))
                 } else if !earlier, live == nil, let edit = OrgThreadBoxes.ackEdit(box) {
                     OrgAckKeySlot {
                         Button { OrgThreadsPerf.tapped(); onEdit(edit) } label: { Text("Acknowledge").lineLimit(1) }

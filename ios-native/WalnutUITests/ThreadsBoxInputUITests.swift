@@ -4,7 +4,7 @@ import XCTest
 /// 2026-12-07, the user: "every small card should have its own input box ... each one is self
 /// contained"). The card draws no field of its own; a box's field is slim at rest (no Send until
 /// it is used); a send names its box (`threadRe`, and `threadReAt` the time its Acknowledge drew);
-/// that box greys in place saying "Followed up" while the other box keeps its Acknowledge; his new
+/// that box greys in place saying "Replied" while the other box keeps its Acknowledge; his new
 /// question comes as a new box with its own field, and the focus goes there. A server that does not
 /// say it takes a box (`sendCapabilities`) is never sent one: the box says why and keeps his words.
 ///
@@ -201,8 +201,8 @@ final class ThreadsBoxInputUITests: XCTestCase {
         XCTAssertEqual(body["threadReAt"] as? String, Self.times["a1"])
 
         // That box greys in place, saying so; the other keeps its Acknowledge; his question is a new box.
-        XCTAssertTrue(poll { (try? self.moment()).map { $0.pills == ["Followed up"] && $0.keys == 1 } == true },
-                      "the box he followed up did not grey saying \"Followed up\", the other box keeping its Acknowledge")
+        XCTAssertTrue(poll { (try? self.moment()).map { $0.pills == ["Replied"] && $0.keys == 1 } == true },
+                      "the box he followed up did not grey saying \"Replied\", the other box keeping its Acknowledge")
         let newField = element(app, "org.thread.boxFollowUp.\(Self.boxed).tm-e1f000.input")
         XCTAssertTrue(newField.waitForExistence(timeout: 8), "his new question has no box with its own field")
         XCTAssertTrue(poll { self.hasFocus(newField) }, "the focus did not go to his new question's field")
@@ -227,16 +227,16 @@ final class ThreadsBoxInputUITests: XCTestCase {
         send.tap()
         XCTAssertTrue(poll { !self.state.all().isEmpty }, "the box's Follow up was not sent")
 
-        // That box greys saying "Followed up"; the card is never greyed whole, never "Acknowledged".
-        XCTAssertTrue(poll { (try? self.moment()).map { $0.pills == ["Followed up"] } == true },
-                      "the last box he followed up did not grey alone saying \"Followed up\": \((try? self.moment())?.pills ?? [])")
+        // That box greys saying "Replied"; the card is never greyed whole, never "Acknowledged".
+        XCTAssertTrue(poll { (try? self.moment()).map { $0.pills == ["Replied"] } == true },
+                      "the last box he followed up did not grey alone saying \"Replied\": \((try? self.moment())?.pills ?? [])")
         // His new question is a live box with its own field and the focus, at once.
         let newField = element(app, "org.thread.boxFollowUp.\(Self.boxed).tm-e1f000.input")
         XCTAssertTrue(newField.waitForExistence(timeout: 8), "his new question has no live box with its own field")
         XCTAssertTrue(poll { self.hasFocus(newField) }, "the focus did not go to his new question's field")
         // The server made it the node's turn: the card still stands in Needs you, Working has nothing.
         let held = try moment()
-        XCTAssertEqual(held.pills, ["Followed up"], "the card greyed whole as the list read the server's move")
+        XCTAssertEqual(held.pills, ["Replied"], "the card greyed whole as the list read the server's move")
         let readHead = try XCTUnwrap(held.root.first(id: "org.threads.group.needs"), "the card left Needs you at his words")
         let card = try XCTUnwrap(held.card)
         XCTAssertGreaterThan(card.frame.minY, readHead.frame.minY, "the card is not under Needs you's head")

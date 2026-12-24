@@ -20,14 +20,15 @@ import { DECISION_BOX } from '../../web/src/components/org/ack-stay'
 const root = path.resolve(import.meta.dirname, '../..')
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8')
 const CHOICE = read('ios-native/Walnut/Views/Org/OrgAckStayChoice.swift')
+const STATUS_WORDS = read('ios-native/Walnut/Views/Org/OrgStatusWords.swift')
 const STAY = read('ios-native/Walnut/Views/Org/OrgAckStay.swift')
 // The stay's model and its read side (settleStays) together.
 const WEB = read('web/src/components/org/ack-stay.ts') + read('web/src/components/org/ack-stay-draw.ts')
 
 describe('the phone holds his choice on a decision as the web does', () => {
   it('the same words and the same cut', () => {
-    expect(/static let choseWordStem = "([^"]+)"/.exec(CHOICE)?.[1]).toBe(CHOSE_WORD)
-    expect(/static let repliedWord = "([^"]+)"/.exec(CHOICE)?.[1]).toBe(REPLIED_WORD)
+    expect(/static let chose = "([^"]+)"/.exec(STATUS_WORDS)?.[1]).toBe(CHOSE_WORD)
+    expect(/static let replied = "([^"]+)"/.exec(STATUS_WORDS)?.[1]).toBe(REPLIED_WORD)
     expect(Number(/static let choseLabelMax = (\d+)/.exec(CHOICE)?.[1])).toBe(CHOSE_LABEL_MAX)
     // The cases the phone's unit tests pin (OrgAckStayChoiceTests testTheWordsMatchTheWeb) read the same on the web.
     expect(choseWord('  Sage   green ')).toBe('Chose Sage green')

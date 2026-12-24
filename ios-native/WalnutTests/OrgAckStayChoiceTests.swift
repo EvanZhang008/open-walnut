@@ -62,7 +62,7 @@ final class OrgAckStayChoiceTests: XCTestCase {
     func testAnotherBoxStillWaitingGreysOnlyTheDecisionBox() throws {
         let row = try decision()
         var s = S()
-        s.choose(row, word: OrgAckStay.repliedWord, owed: true, at: t0)
+        s.choose(row, word: OrgStatusWords.replied, owed: true, at: t0)
         XCTAssertFalse(s.greyed(row.id), "the card greyed whole with another box still waiting for him")
         XCTAssertEqual(s.greyedBoxes(row.id), [OrgAckStay.decisionBox])
         XCTAssertEqual(s.choseWord(row.id, box: true), "Replied")
@@ -138,7 +138,7 @@ final class OrgAckStayChoiceTests: XCTestCase {
         XCTAssertEqual(t.end, t0.addingTimeInterval(hold), "the refused choice's time was not taken back")
         // Only the decision box greyed, a box greyed since: the card live again, that box kept.
         var u = S()
-        let ku = u.choose(row, word: OrgAckStay.repliedWord, owed: true, at: t0)
+        let ku = u.choose(row, word: OrgStatusWords.replied, owed: true, at: t0)
         u.pressBoxes(row, ids: ["description"], at: t0.addingTimeInterval(10))
         u.refuseChoice(row.id, was: nil, press: ku)
         XCTAssertFalse(u.heldByChoice(row.id))
@@ -177,7 +177,7 @@ final class OrgAckStayChoiceTests: XCTestCase {
         var s = S()
         let first = s.choose(row, word: OrgAckStay.choseWord("Sage green"), owed: false, at: t0)
         let was = s.stays[row.id]
-        s.choose(row, word: OrgAckStay.repliedWord, owed: false, at: t0.addingTimeInterval(30))
+        s.choose(row, word: OrgStatusWords.replied, owed: false, at: t0.addingTimeInterval(30))
         s.refuseChoice(row.id, was: was, press: first)
         XCTAssertTrue(s.greyed(row.id), "an older choice's refusal undid the newer one")
         XCTAssertEqual(s.choseWord(row.id), "Replied")

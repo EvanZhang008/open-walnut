@@ -20,18 +20,18 @@ enum OrgKeysBelow {
 
     // MARK: - Status
 
-    /// The words of the server's five statuses (src/core/org/thread-status5.ts STATUS5_WORDS).
+    /// The server's statuses (src/core/org/thread-status5.ts), by its keys: `decide` and `read` choose
+    /// the keys he gets and read the same word (`OrgStatusWords`).
     enum Status: String, CaseIterable {
         case decide, read, wip, wait, done, acknowledged
 
         var word: String {
             switch self {
-            case .decide: return "Need you to decide"
-            case .read: return "Need you to read"
-            case .wip: return "WIP"
-            case .wait: return "Wait"
-            case .done: return "Done"
-            case .acknowledged: return "Acknowledged"
+            case .decide, .read: return OrgStatusWords.needsYou
+            case .wip: return OrgStatusWords.wip
+            case .wait: return OrgStatusWords.snoozed
+            case .done: return OrgStatusWords.done
+            case .acknowledged: return OrgStatusWords.acknowledged
             }
         }
 
@@ -42,11 +42,9 @@ enum OrgKeysBelow {
 
     /// What a conversation says of itself. It asks to be read exactly when it has the key to read it
     /// with (web cardBoxStatus). `writing`: its answer is being written now. `served`: the server's
-    /// word for it (`status5.boxes`), which wins over every rule here. Pure.
-    static func status(_ b: OrgThreadBoxes.Box, earlier: Bool, closed: Bool, writing: Bool = false, served: [String: String]? = nil) -> Status {
-        // What he sent and nobody answered is at work, whatever else on the card is his to read (web
-        // servedBoxStatus): never "Acknowledged". Handed on, it waits.
-        if !writing, !earlier, !closed, b.stillWaits, b.ack == nil { return served?[b.key] == "wait" ? .wait : .wip }
+    /// word for it (`status5.boxes`), which wins over every rule here. `finished`: the thread's own is Done. Pure.
+    static func status(_ b: OrgThreadBoxes.Box, earlier: Bool, closed: Bool, writing: Bool = false, served: [String: String]? = nil, finished: Bool = false) -> Status {
+        if !writing, !earlier, !closed, b.stillWaits, b.ack == nil { return waiting(b, served: served, finished: finished) }
         // The one message it draws says its own.
         if !writing, let own = b.status ?? (b.named == nil ? nil : "acknowledged") { return Status(rawValue: own) ?? .acknowledged }
         if !writing, let s = served?[b.key].flatMap(Status.init(rawValue:)) { return s }
@@ -54,6 +52,18 @@ enum OrgKeysBelow {
         if writing { return .wip }
         if !earlier, b.ack != nil { return .read }
         return .acknowledged
+    }
+
+    /// Words of his with no answer under them. Whether he still waits there is the server's to say (its
+    /// coveredIn, web servedBoxStatus): he is through once it says so of every one of them. Till then, and for
+    /// words it has not judged yet (just sent), they are at work; handed on, put aside. On a finished
+    /// thread its word is the thread's: words nobody said anything to still wait. Pure.
+    private static func waiting(_ b: OrgThreadBoxes.Box, served: [String: String]?, finished: Bool) -> Status {
+        // Holding words with none of his over them are one message, never at work.
+        guard !b.messages.isEmpty else { return .acknowledged }
+        let said = Set(b.messages.map { served?[$0.id] })
+        if said == ["acknowledged"] { return finished && b.kind == .waiting ? .wip : .acknowledged }
+        return said.isSubset(of: ["wait", "acknowledged"]) ? .wait : .wip
     }
 
     /// The card's own status: the server's (`status5`), made to agree with its conversations: it asks

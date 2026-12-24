@@ -92,6 +92,32 @@ final class OrgThreadItemsTests: XCTestCase {
         XCTAssertNil(b.open[1].ack)
     }
 
+    /// A message he is done with says what he did on it, and one put aside when it comes back.
+    func testAMessageSaysWhatHeDidOnItAndWhenItComesBack() throws {
+        func node(_ n: String, _ at: String, _ text: String, _ more: String) -> String {
+            #"{"id":"rp-0000000000\#(n)","name":"A\#(n)","at":"2026-12-23T\#(at):00.000Z","filedAt":"2026-12-23T\#(at):00.000Z","text":"\#(text)",\#(more)}"#
+        }
+        func acted(_ at: String, _ how: String) -> String { #""acted":{"at":"2026-12-23T\#(at):00.000Z","how":"\#(how)"}"# }
+        let ask = #""kind":"ask","from":"ask","options":["Slate grey","Sage green"],"#
+        let t = try thread("answered", "read", served: ["rp-000000000061": "acknowledged", "rp-000000000062": "acknowledged", "rp-000000000063": "acknowledged",
+                                                        "rp-000000000064": "acknowledged", "rp-000000000065": "wait"],
+                           his("dddd01", "09:00", "Paint the fence.", req: 1,
+                               node("61", "09:05", "Which colour?", ask + acted("09:06", "choice")), node("62", "09:10", "And the gate?", ask + acted("09:11", "choice")),
+                               node("63", "09:15", "The gate is bare wood.", #""kind":"update","from":"summary","# + acted("09:16", "reply")),
+                               node("64", "09:20", "The brush is new.", #""kind":"update","from":"summary","# + acted("09:21", "ack")),
+                               node("65", "09:25", "The shop has a sale.", #""kind":"update","from":"summary","snoozed":{"until":"2026-12-25T09:00:00.000Z","at":"2026-12-23T09:30:00.000Z","by":"human"}"#)),
+                           his("dddd02", "09:06", "Slate grey\\n\\nbut only the front", req: 2), his("dddd03", "09:11", "Leave it as it is", req: 3))
+        let b = boxes(t), all = b.earlier + b.open
+        func said(_ words: String) throws -> OrgThreadBoxes.Box { try XCTUnwrap(all.first { $0.text == words }, words) }
+        XCTAssertEqual(try said("Which colour?").did, .chose("Slate grey"), "the words he typed with it are not its name")
+        XCTAssertEqual(try said("And the gate?").did, .replied, "his own words, none of the options")
+        XCTAssertEqual(try said("The gate is bare wood.").did, .replied)
+        XCTAssertNil(try said("The brush is new.").did, "a plain Acknowledge")
+        XCTAssertEqual(try said("The shop has a sale.").snoozedUntil, "2026-12-25T09:00:00.000Z")
+        XCTAssertEqual(OrgThreadItems.afterWords(try thread("answered", "read", served: ["rp-000000000066": "read"], his("dddd04", "09:00", "And the shed?", req: 1, reply("66", "A1", "09:05", "It is dry."))),
+                                                on: "rp-000000000066", now: Self.stamp).messages[0].replies?.list[0].acted?.how, "reply", "said at once, never Acknowledged first")
+    }
+
     func testNewsBeforeADecisionStaysInSightWithItsOwnKey() throws {
         let t = try thread("needs", "decide", served: ["rp-000000000021": "read", "rp-000000000022": "decide"],
                            his("cccc01", "09:00", "Pick a colour with me.", req: 1,

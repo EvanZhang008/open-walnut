@@ -4,7 +4,7 @@ import XCTest
 /// Each live box of a thread card has its own Follow up field (threads_box_input, the web's
 /// `thread-card-boxes-model.ts` and the server's `thread-box-follow-up.ts`): which cards and boxes
 /// draw one, what a send names, the reading rule for such a message, the prediction, the drafts,
-/// the focus after a send, the "Followed up" grey and the server's capability.
+/// the focus after a send, the "Replied" grey and the server's capability.
 @MainActor
 final class OrgThreadBoxInputTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -140,12 +140,12 @@ final class OrgThreadBoxInputTests: XCTestCase {
         XCTAssertNil(OrgThreadBoxes.fieldAfterWords(["tm-aaaa02"], before: ["tm-aaaa01", "tm-aaaa02"], typed: "tm-aaaa01"), "never another box's field")
     }
 
-    func testABoxHisWordsReadSaysFollowedUp() throws {
+    func testABoxHisWordsReadSaysReplied() throws {
         let t = try thread()
         var s = OrgAckStay.Stays()
         let k = try XCTUnwrap(s.pressBoxes(t, ids: ["tm-aaaa01"], followed: true, at: now))
         XCTAssertEqual(s.followedBoxes(t.id), ["tm-aaaa01"])
-        // Not sent: its grey goes, and the box is no "Followed up" any more.
+        // Not sent: its grey goes, and the box is no "Replied" any more.
         s.refuse(t.id, boxes: ["tm-aaaa01"], press: k)
         XCTAssertTrue(s.isEmpty)
         // His Acknowledge of a box says "Acknowledged" even after a Follow up greyed another.
@@ -163,7 +163,7 @@ final class OrgThreadBoxInputTests: XCTestCase {
         var s = OrgAckStay.Stays()
         let k = try XCTUnwrap(s.pressFollowed(t, id: "tm-aaaa01", place: "open", last: true, at: now))
         XCTAssertFalse(s.greyed(t.id), "his words are no Acknowledge of the card: never greyed whole")
-        XCTAssertEqual(s.followedBoxes(t.id), ["tm-aaaa01"], "the box he typed in says Followed up")
+        XCTAssertEqual(s.followedBoxes(t.id), ["tm-aaaa01"], "the box he typed in says Replied")
         // The server made it the node's turn (Working): drawn live, in the place it had at his words.
         var live = try thread(state: "working", second: false)
         live.group = "working"

@@ -78,6 +78,8 @@ enum OrgThreadItems {
             var b = OrgThreadBoxes.Box(key: lines.first?.id ?? x.id, kind: kind(x.reply), messages: lines,
                                        text: x.reply?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? question, at: x.at, asked: lines.first?.at)
             b.status = closed ? "acknowledged" : x.status
+            if b.status == "acknowledged" { b.did = did(x.reply, in: t) }
+            if b.status == "wait" { b.snoozedUntil = (x.reply?.snoozed ?? (x.reply?.from == "opener" ? t.opener?.snoozed : nil))?.until }
             b.named = .init(re: x.head ?? "description", reply: x.reply?.name)
             b.answer = x.reply.map { .init(text: $0.text, at: $0.at, sid: $0.sid, host: $0.host, interim: working ? true : nil, handedTo: $0.handedTo) }
             b.handedTo = x.reply?.handedTo.flatMap { $0.isEmpty ? nil : $0 }
@@ -118,6 +120,17 @@ enum OrgThreadItems {
         return out
     }
 
+    /// What he did on the node's message `r`: his words in place of an option are a reply (the server stores
+    /// both as his answer, at the time of his message). Nil: a plain Acknowledge, or nothing.
+    static func did(_ r: OrgThreadReply?, in t: OrgThread) -> OrgStatusWords.Did? {
+        guard let r, let acted = r.acted else { return nil }
+        if acted.how == "reply" { return .replied }
+        guard acted.how == "choice" else { return nil }
+        guard let said = t.messages.first(where: { $0.at == acted.at })?.text else { return .chose(nil) }
+        // An option takes the words he typed with it: they stand under it in his message.
+        return r.options?.first { said == $0 || said.hasPrefix("\($0)\n") }.map { .chose($0) } ?? .replied
+    }
+
     private static func kind(_ r: OrgThreadReply?) -> OrgThreadBoxes.Kind {
         switch r?.kind {
         case "working": return .holding
@@ -144,11 +157,11 @@ enum OrgThreadItems {
 
     // MARK: - His Acknowledge, before the server answers
 
-    /// `t` with the replies `ids` read at `now`, each alone.
-    static func reading(_ t: OrgThread, ids: Set<String>, now: String) -> OrgThread {
+    /// `t` with the replies `ids` read at `now`, each alone, by his Acknowledge or his words (`how`).
+    static func reading(_ t: OrgThread, ids: Set<String>, now: String, how: String = "ack") -> OrgThread {
         func read(_ rs: inout OrgThreadReplies?) {
             for i in rs?.list.indices ?? 0..<0 where rs!.list[i].acted == nil && ids.contains(rs!.list[i].id ?? "") {
-                rs!.list[i].acted = .init(at: now, how: "ack")
+                rs!.list[i].acted = .init(at: now, how: how)
             }
         }
         var t = t
@@ -197,7 +210,7 @@ enum OrgThreadItems {
     /// The thread once the server took his words on the reply `id` (server boxFollowUpOn): that one read,
     /// and with nothing left to read it is the node's turn.
     static func afterWords(_ t: OrgThread, on id: String, now: String) -> OrgThread {
-        var t = reading(t, ids: [id], now: now)
+        var t = reading(t, ids: [id], now: now, how: "reply")
         if let left = left(t), left != "wait" { t.status5?.thread = left; return t }
         t.state = "working"
         t.status5?.thread = "wip"
