@@ -356,11 +356,11 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     await expect(card, 'the answer on it').toContainText('the pine bark is down on the south bed')
     const ack = card.getByTestId('org-thread-entry-ack').last()
     await expect(ack, 'an Acknowledge for the answer').toBeVisible()
-    // Its group is To read; its place is where the list's own order puts it, as for every placed card
+    // Its word is To read, its group Needs you; its place is where the list's own order puts it, as for every placed card
     // once its stay lets go (not asserted; the distance it moved is written with the numbers).
     await expect(card, 'drawn as To read').toHaveAttribute('data-group', 'read')
     const released = await placeOf(card)
-    if (lines.includes(GROUPED)) expect(released.group, 'in To read under the grouped list').toBe('read')
+    if (lines.includes(GROUPED)) expect(released.group, 'in Needs you under the grouped list').toBe('needs')
     const letGoMoved = Math.round(released.offset - placeAfter.offset)
     await shot(card, `${shotName}-4-let-go`)
     // His Acknowledge of the answer: the lead's list no longer lists it, and the card leaves the list:

@@ -228,16 +228,9 @@ async function still(target: Locator, name: string): Promise<void> {
   await target.screenshot({ path: `${STILLS}/${name}.png`, animations: 'disabled' })
 }
 
-/** The stay runs out now: the page's clock moves past its end, and the page is shown again. */
+/** The stay ends at his Clear all: with that key on (every_experiment here) no clock takes a greyed card away (useAckStay.tsx). */
 async function endStay(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    const ends = [...new Set(Array.from(document.querySelectorAll<HTMLElement>('[data-ack-until]')).map((e) => Number(e.dataset.ackUntil)))]
-    if (!ends.length) return
-    const w = window as unknown as { __ackReal?: () => number; __ackShift?: number }
-    if (!w.__ackReal) { const real = Date.now.bind(Date); w.__ackReal = real; w.__ackShift = 0; Date.now = () => real() + w.__ackShift! }
-    w.__ackShift! += Math.max(0, Math.max(...ends) + 50 - Date.now())
-    document.dispatchEvent(new Event('visibilitychange'))
-  })
+  await page.getByTestId('thread-ack-stay-clear').first().click()
 }
 
 type Stored = { state: string; closed?: unknown; messages: Array<{ id: string; text?: string; readAt?: string; re?: string; answer?: { text: string; at: string; interim?: boolean } }> }

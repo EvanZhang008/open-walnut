@@ -483,7 +483,7 @@ test('his words filed under the card\'s last unread box: that box "Followed up",
   // The one timer runs out: the card goes to the group its state puts it in.
   expect(await untils(page), 'one timer').toHaveLength(1)
   await endTimer(page)
-  await expect(view.locator(`[data-testid="org-thread-group"][data-group="${group}"] [data-testid="org-thread"][data-thread-id="${T.f}"]:not([data-copy])`)).toHaveCount(0, { timeout: 10_000 })
+  await expect(view.locator(`[data-testid="org-thread-group"][data-group="needs"] [data-testid="org-thread"][data-thread-id="${T.f}"]:not([data-copy])`)).toHaveCount(0, { timeout: 10_000 })
   const working = view.locator('[data-testid="org-thread-group"][data-group="working"]')
   await expect(working).toHaveCount(1)
   if ((await working.getAttribute('data-open')) !== 'true') await working.getByTestId('org-thread-group-head').click()

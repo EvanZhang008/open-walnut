@@ -106,9 +106,9 @@ async function runCell(page: Page, request: APIRequestContext, surface: 'pane' |
   // The last cell's cleanup drawn (a grown card short again) before the point is picked, for the same reason.
   await settled(page, box)
   await setPosition(page, box, pos)
-  const r = await pickReading(page, { box, presence, group: ch.readIn ?? (surface === 'rail' ? 'read' : null), scope: null })
+  const r = await pickReading(page, { box, presence, group: ch.readIn ?? (surface === 'rail' ? 'needs' : null), scope: null })
   if (!r || (ch.target && !r.above) || (ch.self && !r.stand)) return { ...cell, note: 'no card to read here with a card above it' }
-  const ctx: Ctx = ch.self ? { page, request, node, target: r.id, targetGroup: r.group, box } : { page, request, node, target: r.above, targetGroup: r.aboveGroup, box }
+  const ctx: Ctx = ch.self ? { page, request, node, target: r.id, targetGroup: r.kind, box } : { page, request, node, target: r.above, targetGroup: r.aboveKind, box }
   const card = page.locator(sel(box, r.id))
   // The card judged: the one he reads, or, when that one moves away, the place he read it.
   const judgedCard = ch.self ? page.locator(selRef(box, r.stand!)) : card
@@ -219,7 +219,7 @@ test.beforeAll(async ({ request }) => {
   await call(request, 'patch', `/api/tasks/${task.id}`, { threads_on: true })
   await call(request, 'post', '/api/sessions/quick-start', { cwd, message: 'snapshot-clean-turn:Started.', taskId: task.id })
   await expect.poll(async () => (ids.sid = (await (await request.get(`/api/tasks/${task.id}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
-  // The rail: a lead (a project with two teams) with Needs you, a long Done, and Waiting.
+  // The rail: a lead (a project with two teams) with a long Needs you, two of it decisions, and Waiting.
   made.push((await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Prune the pears ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
   ids.lead = (await call<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(ids.lead)
@@ -282,7 +282,7 @@ test('a new card above does not move the card he reads at the very top, or the b
   const card = page.locator(sel(box, r.id))
   const b = (await card.boundingBox())!
   await page.mouse.move(b.x + 6, b.y + 40, { steps: 8 })
-  await video.caption('At the very top, reading a Done card with the pointer on it')
+  await video.caption('At the very top, reading a Needs you card with the pointer on it')
   await video.hold(1500)
   const y0 = (await card.boundingBox())!.y
   const fresh = await nodeThread(request, lead, 'needs')
@@ -309,7 +309,7 @@ test('a new card above does not move the card he reads at the very top, or the b
   await video.stop('threads-hold-matrix-new-card-above')
 })
 
-/** The pointer on a Done card that has a card above it, the list at the very top. */
+/** The pointer on a Needs you card that has a card above it, the list at the very top. */
 async function readAtTop(page: Page, box: string) {
   await page.mouse.move(5, 5)
   await page.evaluate((b) => { document.querySelector<HTMLElement>(b)!.scrollTop = 0 }, box)
@@ -329,7 +329,7 @@ test('a card above leaving while he reads near the top does not move his card', 
   const box = await openRail(page)
   const lead = { task: ids.lead, sid: ids.leadSid }
   const { r, card } = await readAtTop(page, box)
-  await video.caption('Near the top, reading a Done card with the pointer on it')
+  await video.caption('Near the top, reading a Needs you card with the pointer on it')
   await video.hold(1500)
   const y0 = (await card.boundingBox())!.y
   await call(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${r.above}`, { state: 'pending' }, lead.sid)
@@ -354,7 +354,7 @@ test('a new card that came above while he read at the very top shows once he lea
   const box = await openRail(page)
   const lead = { task: ids.lead, sid: ids.leadSid }
   const { card } = await readAtTop(page, box)
-  await video.caption('At the very top, reading a Done card with the pointer on it')
+  await video.caption('At the very top, reading a Needs you card with the pointer on it')
   await video.hold(1500)
   const y0 = (await card.boundingBox())!.y
   const fresh = await nodeThread(request, lead, 'needs')
@@ -373,7 +373,7 @@ test('a new card that came above while he read at the very top shows once he lea
 
 /**
  * 2026-11-25, the review's item a: the pointer resting off the cards (a group's head) while a card
- * above changes group, and the pointer on a Needs you card he answers, which goes to Done; then the
+ * above changes group, and the pointer on a Needs you card that goes to Waiting; then the
  * earlier report, the pointer on a folded group's head under every card while a new card arrives.
  */
 test('a card changing group, or a new one, moves nothing he sees while the pointer rests on a group head', async ({ page, request }) => {
@@ -385,45 +385,51 @@ test('a card changing group, or a new one, moves nothing he sees while the point
   const ctx = (target: string, targetGroup: string | null): Ctx => ({ page, request, node: lead, target, targetGroup, box })
   const still = async (s: string, y0: number) => expect(Math.abs((await page.locator(s).boundingBox())!.y - y0)).toBeLessThan(1)
 
-  // The pointer on the head of Done, a Needs you card right above it: the list scrolled so that head
-  // stands at 40% of the view (Needs you can be taller than the view after the matrix ran).
+  // The pointer on the head of Waiting, opened, a Needs you card right above it: the list scrolled so
+  // that head stands at 40% of the view (Needs you is taller than the view).
   await freshAt(page, box, 'top')
+  const waitingHead = page.locator(`${box} [data-testid="org-thread-group"][data-group="waiting"] [data-testid="org-thread-group-head"]`)
+  await waitingHead.click()
+  await expect(waitingHead).toHaveAttribute('aria-expanded', 'true')
+  await settled(page, box)
   await page.evaluate((b) => {
     const el = document.querySelector<HTMLElement>(b)!
-    const head = el.querySelector('[data-testid="org-thread-group"][data-group="needs"] [data-testid="org-thread-group-head"]')!
+    const head = el.querySelector('[data-testid="org-thread-group"][data-group="waiting"] [data-testid="org-thread-group-head"]')!
     el.scrollTop += head.getBoundingClientRect().top - el.getBoundingClientRect().top - el.clientHeight * 0.4
   }, box)
   await settled(page, box)
   const a = (await pickReading(page, { box, presence: 'gap', group: null, scope: null }))!
   expect(a.aboveGroup).toBe('needs')
   await page.mouse.move(a.at!.x, a.at!.y, { steps: 10 })
-  // The pointer rests on Done's own head, no card and no other line.
-  expect(await page.evaluate((p) => document.elementFromPoint(p.x, p.y)?.closest<HTMLElement>('[data-testid="org-thread-group"]')?.dataset.group === 'needs' && !!document.elementFromPoint(p.x, p.y)?.closest('[data-testid="org-thread-group-head"]'), a.at!)).toBe(true)
-  await video.caption('The pointer rests on the head of Done, under a Needs you card')
+  // The pointer rests on Waiting's own head, no card and no other line.
+  expect(await page.evaluate((p) => document.elementFromPoint(p.x, p.y)?.closest<HTMLElement>('[data-testid="org-thread-group"]')?.dataset.group === 'waiting' && !!document.elementFromPoint(p.x, p.y)?.closest('[data-testid="org-thread-group-head"]'), a.at!)).toBe(true)
+  await video.caption('The pointer rests on the head of Waiting, under a Needs you card')
   await video.hold(1500)
   const ya = (await page.locator(sel(box, a.id)).boundingBox())!.y
-  const moved = await toOtherGroup(ctx(a.above!, 'needs'))
+  const moved = await toOtherGroup(ctx(a.above!, a.aboveKind))
   await expect.poll(moved.done, { timeout: 20_000 }).toBe(true)
   await page.waitForTimeout(600)
   await still(sel(box, a.id), ya)
-  await video.caption('That card went to Done, right under the head: the card he reads did not move')
+  await video.caption('That card went to Waiting, right under the head: the card he reads did not move')
   await video.hold(2500)
   await moved.cleanup!()
+  await waitingHead.click()
+  await expect(waitingHead).toHaveAttribute('aria-expanded', 'false')
 
-  // The pointer on a Needs you card he answers: it goes to Done, the card before it keeps his place.
+  // The pointer on a Needs you card that goes to Waiting: the card before it keeps his place.
   await freshAt(page, box, 'top')
   const b = (await pickReading(page, { box, presence: 'pointer', group: 'needs', scope: null }))!
   expect(b.group).toBe('needs')
   const bb = (await page.locator(sel(box, b.id)).boundingBox())!
   await page.mouse.move(bb.x + 6, bb.y + Math.min(48, bb.height / 2), { steps: 10 })
-  await video.caption('The pointer on a Needs you card, which he answers')
+  await video.caption('The pointer on a Needs you card')
   await video.hold(1500)
   const yb = (await page.locator(selRef(box, b.stand!)).boundingBox())!.y
-  const answered = await toOtherGroup(ctx(b.id, 'needs'))
+  const answered = await toOtherGroup(ctx(b.id, b.kind))
   await expect.poll(answered.done, { timeout: 20_000 }).toBe(true)
   await page.waitForTimeout(600)
   await still(selRef(box, b.stand!), yb)
-  await video.caption('It went to Done and left its line in its place: the cards above did not move')
+  await video.caption('It went to Waiting and left its line in its place: the cards above did not move')
   await video.hold(2500)
   await answered.cleanup!()
 
@@ -444,7 +450,7 @@ test('a card changing group, or a new one, moves nothing he sees while the point
 })
 
 /**
- * 2026-11-25, the lead: the list still moved at its end. His own card there goes to Needs you: the
+ * 2026-11-25, the lead: the list still moved at its end. His own card there leaves for a fold: the
  * card before it holds and the list keeps room at its bottom; his wheel up moves the cards by his
  * scroll alone as the room goes, and the end he scrolls back to is the list's own end. Away, the card
  * at the top of the view going to another group moves nothing either.
@@ -462,16 +468,16 @@ test('at the end of the list, his own card leaving or the top card changing grou
   const a = (await pickReading(page, { box, presence: 'pointer', group: 'needs', scope: null }))!
   const ab = (await page.locator(sel(box, a.id)).boundingBox())!
   await page.mouse.move(ab.x + 6, ab.y + Math.min(48, ab.height / 2), { steps: 10 })
-  await video.caption('At the end of the list, the pointer on a Done card')
+  await video.caption('At the end of the list, the pointer on a Needs you card')
   await video.hold(1500)
   const stand = selRef(box, a.stand!)
   const y0 = await yOf(stand)
-  const moved = await toOtherGroup(ctx(a.id, a.group))
+  const moved = await toOtherGroup(ctx(a.id, a.kind))
   await expect.poll(moved.done, { timeout: 20_000 }).toBe(true)
   await page.waitForTimeout(600)
   expect(Math.abs((await yOf(stand)) - y0)).toBeLessThan(1)
   expect((await state()).room).not.toBe('')
-  await video.caption('It went to Needs you: the card above it held, and the list keeps room at its end')
+  await video.caption('It went to Waiting: the card above it held, and the list keeps room at its end')
   await video.hold(2500)
   // Its line fades where it stood, at the end too: the card above still holds (else that fade could
   // also come in the middle of his wheel below, and the room it makes would be read as his).
@@ -505,7 +511,7 @@ test('at the end of the list, his own card leaving or the top card changing grou
   const yc = await yOf(below)
   await video.caption('Away from the list, at its end')
   await video.hold(1200)
-  const top = await toOtherGroup(ctx(c.id, c.group))
+  const top = await toOtherGroup(ctx(c.id, c.kind))
   await expect.poll(top.done, { timeout: 20_000 }).toBe(true)
   await page.waitForTimeout(600)
   expect(Math.abs((await yOf(below)) - yc)).toBeLessThan(1)

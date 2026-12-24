@@ -118,7 +118,19 @@ async function lineInView(page: Page, card: Locator): Promise<void> {
   await card.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   const line = folded(card)
   await expect(line).toBeVisible()
-  for (const id of ['org-thread-state', 'org-thread-folded-unread', 'org-thread-show']) await expect(card.getByTestId(id)).toBeInViewport({ ratio: 1 })
+  for (const id of ['org-thread-state', 'org-thread-show']) await expect(card.getByTestId(id)).toBeInViewport({ ratio: 1 })
+  // The unread reply is the state mark's own red dot; its words are for a screen reader only (ThreadState.tsx `unread`).
+  const mark = card.getByTestId('org-thread-state')
+  await expect(mark).toHaveAttribute('data-unread', 'true')
+  await expect(mark.locator('i')).toBeInViewport({ ratio: 1 })
+  expect(await mark.locator('i').evaluate((i) => {
+    const probe = i.ownerDocument.createElement('i')
+    probe.style.background = 'var(--error, #FF3B30)'
+    i.parentElement!.append(probe)
+    const red = getComputedStyle(probe).backgroundColor
+    probe.remove()
+    return getComputedStyle(i).backgroundColor === red
+  }), 'its dot is the red of what needs him').toBe(true)
   await expect(card.getByTestId('org-thread-latest')).toBeInViewport()
   const view = page.viewportSize()!
   const box = (await line.boundingBox())!
@@ -141,7 +153,7 @@ test('quiet cards start folded, his Show and x win and are kept, a card that nee
   await expect(wait).toHaveAttribute('data-unread', 'true')
   await expect(wait.getByTestId('org-thread-state')).toHaveText('Waiting')
   await expect(wait.getByTestId('org-thread-latest')).toHaveText(LATEST_WAIT)
-  await expect(wait.getByTestId('org-thread-folded-unread')).toBeVisible()
+  await expect(wait.getByTestId('org-thread-folded-unread')).toHaveText('A reply you have not read')
   await expect(head(wait)).toHaveCount(0)
   // 2. Needs you and the review card: open. 4. The old fold: still one line, by his choice.
   await expect(head(cardIn(rail, T.needs))).toBeVisible()
@@ -154,7 +166,7 @@ test('quiet cards start folded, his Show and x win and are kept, a card that nee
   const countBefore = await forHim.count() ? await forHim.textContent() : null
   await shot(rail, 'on-folded-1440')
   // The whole window, and the rail at 800 wide, with the folded Waiting lines in view: each part of
-  // the line (its title, its newest words, the unread dot, Show) is on screen, nothing cut off.
+  // the line (its title, its newest words, its red mark, Show) is on screen, nothing cut off.
   await lineInView(page, cardIn(rail, T.wait))
   await page.screenshot({ path: `${SHOTS}/on-folded-window-1440-full.png` })
   await page.setViewportSize({ width: 800, height: 900 })

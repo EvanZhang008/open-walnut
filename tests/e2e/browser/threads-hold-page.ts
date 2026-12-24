@@ -20,6 +20,8 @@ export function pickReading(page: Page, a: { box: string; presence: Presence; gr
     const br = box.getBoundingClientRect()
     const cards = [...box.querySelectorAll<HTMLElement>('[data-testid="org-thread"]:not([data-copy])')]
     const groupOf = (el: Element) => el.closest<HTMLElement>('[data-testid="org-thread-group"]')?.dataset.group ?? null
+    // The card's own word: under Needs you a decision is `needs`, a reply he has to read is `read`.
+    const kindOf = (el: HTMLElement) => el.dataset.group ?? null
     let pick = -1
     let at: { x: number; y: number } | null = null
     const shown = (el: Element) => el.getClientRects().length > 0
@@ -92,6 +94,7 @@ export function pickReading(page: Page, a: { box: string; presence: Presence; gr
     const stand = (a.presence === 'away' ? [all[k + 1], all[k - 1]] : [all[k - 1], all[k + 1]]).find((el) => el && shown(el))
     return {
       id: cards[pick].dataset.threadId!, group: groupOf(cards[pick]), above: above?.dataset.threadId ?? null, aboveGroup: above ? groupOf(above) : null, at,
+      kind: kindOf(cards[pick]), aboveKind: above ? kindOf(above) : null,
       stand: stand ? { id: stand.dataset.threadId!, copy: stand.dataset.copy ?? null } : null,
     }
   }, a)

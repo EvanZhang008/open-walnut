@@ -23,6 +23,7 @@ export const NET_ASK = `Net the row now or in May? ${STAMP} Birds took a third o
 let n = 0
 
 export interface Node { task: string; sid: string }
+/** `targetGroup`: the target card's own word (`needs` a decision, `read` a reply to read), as both stand under Needs you. */
 export interface Ctx { page: Page; request: APIRequestContext; node: Node; target: string | null; targetGroup: string | null; box: string }
 /** A card on the page: its id, and the Watching copy it is (null for the card in its own group). */
 export interface CardRef { id: string; copy: string | null }
@@ -59,7 +60,7 @@ export async function call<T>(request: APIRequestContext, method: 'post' | 'put'
 
 export const longReply = (k: number, lines = 4) => Array.from({ length: lines }, (_, i) => `Row ${k}, check ${i + 1}: the soil is moist, the seedlings are up and the netting holds against the birds.`).join('\n')
 
-/** The node opens a thread for him: answered (Done), needs (Needs you) or working. */
+/** The node opens a thread for him: answered (his to read), needs (his to decide) or working. */
 export async function nodeThread(request: APIRequestContext, node: Node, state: 'answered' | 'needs' | 'working' = 'answered', title = `Row ${++n} ${STAMP}`): Promise<string> {
   const reply = state === 'needs' ? NET_ASK : longReply(n, state === 'answered' ? 4 : 1)
   const { thread } = await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${node.task}/threads/open`, { title, text: state === 'needs' ? `${title}: ${NET_ASK}` : `${title}: where it stands.`, from: 'node', state: state === 'working' ? 'answered' : state, ...(state === 'needs' ? NEEDS : { reply }) }, node.sid)
@@ -77,13 +78,12 @@ export const sel = (box: string, id: string) => `${box} [data-testid="org-thread
 export const selRef = (box: string, r: CardRef) => (r.copy ? `${box} [data-testid="org-thread"][data-thread-id="${r.id}"][data-copy="${r.copy}"]` : sel(box, r.id))
 export const present = (c: Ctx, id: string) => async () => (await c.page.locator(sel(c.box, id)).count()) === 1
 export const gone = (c: Ctx, id: string) => async () => (await c.page.locator(sel(c.box, id)).count()) === 0
-/** The card a change moved away back in its own group, so the next cells read a list of the same density (the whole matrix drained Done). */
+/** The card a change moved away back in its own group, so the next cells read a list of the same density (the whole matrix drained it). */
 export const restore = async (c: Ctx, id: string) => {
   const own = c.targetGroup === 'needs' ? { ...NEEDS, reply: NET_ASK } : { state: 'answered', reply: longReply(n) }
   await patchThread(c, id, own)
-  const group = c.targetGroup === 'needs' ? 'needs' : 'read'
   const back = c.page.locator(`${c.box} [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
-  await expect.poll(async () => (await back.count()) === 1 && (c.targetGroup === null || (await back.evaluate((el, g) => !el.closest('[data-testid="org-thread-group"]') || el.closest<HTMLElement>('[data-testid="org-thread-group"]')!.dataset.group === g, group))), { timeout: 15_000 }).toBe(true)
+  await expect.poll(async () => (await back.count()) === 1 && (await back.evaluate((el) => (el.closest<HTMLElement>('[data-testid="org-thread-group"]')?.dataset.group ?? 'needs') === 'needs')), { timeout: 15_000 }).toBe(true)
 }
 
 /** Where a card stands in the box: in view or not, and the box's scroll. */
@@ -95,13 +95,19 @@ export const placeIn = (c: Ctx, id: string) => c.page.evaluate(({ box, s }) => {
   return { scrollTop: b.scrollTop, inView: !!r && r.bottom > br.top + 1 && r.top < br.bottom - 1, top: r?.top ?? NaN }
 }, { box: c.box, s: sel(c.box, id) })
 
-/** The card `c.target` goes from Needs you to Done, or from Done to Needs you. */
+/**
+ * The card `c.target` goes from Needs you to Waiting (what he decides and what he reads are one group,
+ * so an answer moves no card out of it). Folded or open, Waiting's head counts it.
+ */
 export async function toOtherGroup(c: Ctx): Promise<Run> {
-  const to = c.targetGroup === 'needs' ? 'answered' : 'needs'
-  await patchThread(c, c.target!, { state: to, ...(to === 'needs' ? { ...NEEDS, reply: NET_ASK } : { reply: longReply(n) }) })
-  const now = to === 'needs' ? 'needs' : 'read'
+  const inGroup = (g: string) => c.page.locator(`${c.box} [data-testid="org-thread-group"][data-group="${g}"]`)
+  const cardOf = (g: string) => inGroup(g).locator(`[data-thread-id="${c.target}"]:not([data-copy])`)
+  const waiting = async () => Number(await inGroup('waiting').getByTestId('org-thread-group-count').textContent())
+  expect(await cardOf('needs').count(), 'the card stands in Needs you before it moves').toBe(1)
+  const was = await waiting()
+  await patchThread(c, c.target!, { state: 'pending' })
   return {
-    done: async () => (await c.page.locator(`${c.box} [data-testid="org-thread-group"][data-group="${now}"] [data-thread-id="${c.target}"]:not([data-copy])`).count()) === 1,
+    done: async () => (await cardOf('needs').count()) === 0 && (await waiting()) === was + 1,
     cleanup: () => restore(c, c.target!),
   }
 }
@@ -177,7 +183,7 @@ export const CHANGES: Change[] = [
     name: 'a card above moves to another group', on: ['rail'], target: true,
     run: (c) => toOtherGroup(c),
   },
-  // 2026-11-25, a review: the card he reads (a Needs you card he answers) goes to Done, and with it
+  // 2026-11-25, a review: the card he reads leaves its group, and with it
   // the hold let go with no correction, so every card he saw moved by its new height. At the end of
   // the range the list gets shorter below the place he read: the box keeps room at its bottom.
   {
