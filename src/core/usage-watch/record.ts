@@ -467,6 +467,17 @@ function kindsNear(i: number): number {
  */
 let rowSink: ((rows: Array<{ hour: number; kind: UsageKind; name: string; agg: Agg }>) => void) | null = null
 
+/**
+ * Writes the problem events not on disk yet, and nothing else: an alarm's note reads them (runtime.ts).
+ * A whole flush there would count a minute as recorded for each alarm that rings (markAlive).
+ */
+export function flushEvents(): void {
+  if (rowSink) return
+  const evs = events
+  events = []
+  addEvents(evs)
+}
+
 /** Writes what this process counted since the last flush (also on shutdown). */
 export function flushUsage(now = Date.now()): void {
   settlePageFailures(now)

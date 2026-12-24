@@ -6,7 +6,7 @@
 import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js'
 import { log } from '../../logging/index.js'
 import { OWN_FAULT_CLASSES, type UsageKind } from './agg.js'
-import { flushUsage, setWatchedOps, startUsageRecorder, stopUsageRecorder } from './record.js'
+import { flushEvents, flushUsage, setWatchedOps, startUsageRecorder, stopUsageRecorder } from './record.js'
 import { eventsLine, routeUsageAlarm, sendDueNotes, type RouteDeps } from './route.js'
 import { usageTargetOf } from '../health-monitor/usage-alarms.js'
 import type { RouteAlarmInput, RouteAlarmResult } from '../health-monitor/types.js'
@@ -65,20 +65,27 @@ export const routeDeps: RouteDeps = {
  */
 const PROBLEMS_OF: Record<string, readonly string[]> = {
   'usage.cut': ['cut'], 'usage.errors': OWN_FAULT_CLASSES, 'usage.errors.watched': OWN_FAULT_CLASSES, 'usage.mount': OWN_FAULT_CLASSES,
-  'usage.bad_args': ['bad_args'], 'usage.slow': ['slow'], 'usage.server_errors': ['server_error'], 'usage.page': ['request_failed', 'error'],
+  'usage.bad_args': ['bad_args'], 'usage.slow': ['slow'], 'usage.server_errors': ['server_error'],
 }
 
-/** The events a share's alarm (a percentage, not a count) reads its codes from. */
+/** A share's alarm (a percentage, not a count) reads its codes from this many of the last day's events, the time its share is of. */
 const SHARE_EVENTS = 20
+const SHARE_MS = 24 * 3_600_000
+/** The alarm is judged up to a few minutes after its period ended. */
+const PERIOD_SLACK_MS = 5 * 60_000
 
 /** An alarm's line: its count, and what the calls it counted failed with. */
-export function alarmLine(input: Pick<RouteAlarmInput, 'def' | 'inst'>, target: { kind: UsageKind; name: string }): string {
+export function alarmLine(input: Pick<RouteAlarmInput, 'def' | 'inst'>, target: { kind: UsageKind; name: string }, now = Date.now()): string {
   const { def, inst } = input
-  const counted = `${inst.value ?? '?'} ${unitFor(def.unit, inst.value)} in the last ${def.periodMin >= 60 ? `${def.periodMin / 60} h` : `${def.periodMin} min`}`
-  const n = def.unit.startsWith('%') ? SHARE_EVENTS : Math.round(inst.value ?? 1)
+  const share = def.unit.startsWith('%')
+  const span = share ? '24 h' : def.periodMin >= 60 ? `${def.periodMin / 60} h` : `${def.periodMin} min`
+  const counted = `${inst.value ?? '?'} ${unitFor(def.unit, inst.value)} in the last ${span}`
+  const read = share
+    ? { counted: SHARE_EVENTS, since: now - SHARE_MS, sample: true }
+    : { counted: Math.round(inst.value ?? 1), since: now - def.periodMin * 60_000 - PERIOD_SLACK_MS }
   // The last minute's calls are in the count and not on disk yet.
-  flushUsage()
-  const detail = eventsLine(target.kind, target.name, PROBLEMS_OF[inst.defId] ?? [], n)
+  flushEvents()
+  const detail = eventsLine(target.kind, target.name, PROBLEMS_OF[inst.defId] ?? [], read)
   return detail ? `${counted}; ${clause(detail)}.` : `${counted}.`
 }
 
@@ -94,7 +101,7 @@ export async function routeHealthAlarm(input: RouteAlarmInput): Promise<RouteAla
   if (!target) return { handled: false, fallback: false, detail: 'not a real-use alarm' }
   return routeUsageAlarm({
     alarmId: inst.id, since: inst.since, title: def.title, kind: target.kind, name: target.name,
-    line: alarmLine(input, target),
+    line: () => alarmLine(input, target),
   }, routeDeps)
 }
 

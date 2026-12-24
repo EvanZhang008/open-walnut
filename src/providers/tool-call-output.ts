@@ -83,11 +83,16 @@ export function opFailureCode(message: string, fallback = 'op_failed', apiCode?:
   if (/^unknown op: /i.test(message)) return 'unknown_op'
   const api = /^Walnut API error \(([^)]+)\)/.exec(message)
   if (api && !/^\d+$/.test(api[1])) return api[1]
-  if (api) return apiCode && /^[a-z][a-z0-9_]{0,63}$/.test(apiCode) ? apiCode : `http_${api[1]}`
+  if (api) return apiCode && /^[a-z][a-z0-9_]{1,40}$/.test(apiCode) ? apiCode : `http_${api[1]}`
   if (message.startsWith('Walnut server not running')) return 'hub_unreachable'
   if (message.startsWith('Walnut request timed out')) return 'hub_timeout'
   if (message.startsWith('Walnut request failed')) return 'request_failed'
   return fallback
+}
+
+/** A failure's text for a client that shows words alone (the MCP mount): a 5xx's own code put before its number. */
+export function namedOpFailure(message: string, apiCode?: string): string {
+  return /^Walnut API error \(5\d\d\)/.test(message) && apiCode ? `walnut: ${opFailureCode(message, undefined, apiCode)}: ${message}` : message
 }
 
 /** A gateway code, with its catch-alls (`internal`, `bad_request`) named as the hub CLI names them. */

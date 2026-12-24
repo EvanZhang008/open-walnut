@@ -33,8 +33,8 @@ export interface UsageAlarm {
   title: string
   kind: UsageKind
   name: string
-  /** One line with the numbers. */
-  line: string
+  /** One line with the numbers, read only once someone is to be told. */
+  line: string | (() => string)
 }
 
 export interface NoteItem { key: string; title: string; name: string; target: string; line: string; at: number; shipped?: string; watch?: string; ownerTask?: string; ownerTitle?: string; ownerComplete?: boolean }
@@ -112,7 +112,7 @@ function enqueue(recipient: string, item: NoteItem, now: number): SendRow {
 /** The recipient of an alarm on (kind, name), and the note item for it. */
 async function ownerOf(a: UsageAlarm, deps: RouteDeps, now: number): Promise<{ recipient: string; item: NoteItem } | null> {
   const target = targetOf(a.kind, a.name)
-  const base: NoteItem = { key: `${a.alarmId}@${a.since}`, title: a.title, name: a.name, target, line: a.line, at: now }
+  const base: NoteItem = { key: `${a.alarmId}@${a.since}`, title: a.title, name: a.name, target, line: typeof a.line === 'string' ? a.line : a.line(), at: now }
   const watches = armedWatchesFor(a.kind, a.name, now, a.alarmId)
   const w: Watch | undefined = watches[0]
   if (w) {
@@ -223,11 +223,12 @@ const CODES_TOLD = 3
 
 /**
  * What an alarm line says beside its count, from the problem events it counted (`problems`, the
- * newest `counted` of them): the error codes, each with its share, or a cut's or a slow read's own
- * numbers (`27,446 characters through MCP`).
+ * newest `counted` of them since `since`): the error codes, each with its share, or a cut's or a slow
+ * read's own numbers (`27,446 characters through MCP`). `sample`: the events are a few of what it
+ * counted, so the codes come without counts.
  */
-export function eventsLine(kind: UsageKind, name: string, problems: readonly string[], counted = 1): string | null {
-  const events = readEvents({ kind, name, problems, limit: Math.max(1, counted) })
+export function eventsLine(kind: UsageKind, name: string, problems: readonly string[], o: { counted: number; since: number; sample?: boolean }): string | null {
+  const events = readEvents({ kind, name, problems, since: o.since, limit: Math.max(1, o.counted) })
   const [e] = events
   if (!e) return null
   if (e.problem === 'cut') {
@@ -241,7 +242,7 @@ export function eventsLine(kind: UsageKind, name: string, problems: readonly str
   if (!told.length) return null
   if (told.length === 1) return `error code ${told[0]![0]}`
   const left = told.length - CODES_TOLD
-  return `error codes ${told.slice(0, CODES_TOLD).map(([c, n]) => `${c} ${n}`).join(', ')}${left > 0 ? ` and ${left} more` : ''}`
+  return `error codes ${told.slice(0, CODES_TOLD).map(([c, n]) => (o.sample ? c : `${c} ${n}`)).join(', ')}${left > 0 ? ` and ${left} more` : ''}`
 }
 
 export function _sendsForTesting(): SendRow[] {

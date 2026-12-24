@@ -25,6 +25,7 @@ import { inGroup } from '../ops/op-help.js'
 import { LOCAL_ORIGIN } from '../lib/caller-origin.js'
 import { callIdFor, lostCallLines } from '../lib/op-call-id.js'
 import { toolAnswerContent } from '../lib/tool-answer-fit.js'
+import { namedOpFailure } from '../providers/tool-call-output.js'
 import { noteSessionAnswered, noteSessionFailure } from '../providers/session-no-answer.js'
 
 export { resolveApiBase }
@@ -143,7 +144,7 @@ async function runWithCallId(name: string, given: Record<string, unknown>, base:
     return ok(r.result, name)
   }
   if (r.result !== undefined) return { ...ok(r.result, name), isError: true }
-  const text = r.lost || r.unreachable ? [r.message, ...lostCallLines(name, args, callId)].join('\n') : r.message
+  const text = r.lost || r.unreachable ? [r.message, ...lostCallLines(name, args, callId)].join('\n') : namedOpFailure(r.message, r.code)
   // Kept, with the code its agent reads in this text, when no Walnut answered (providers/session-no-answer.ts).
   const { toolErrorCode } = await import('../core/usage-watch/normalize.js')
   noteSessionFailure(name, toolErrorCode(text), 'mcp')
