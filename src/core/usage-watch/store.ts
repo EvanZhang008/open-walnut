@@ -216,12 +216,13 @@ export function addEvents(events: readonly UsageEvent[]): void {
   })
 }
 
-export function readEvents(filter: { kind?: UsageKind; name?: string; since?: number; limit?: number } = {}): UsageEvent[] {
+export function readEvents(filter: { kind?: UsageKind; name?: string; problems?: readonly string[]; since?: number; limit?: number } = {}): UsageEvent[] {
   return withStore([], (d) => {
     const where = ['at >= ?']
     const args: unknown[] = [filter.since ?? 0]
     if (filter.kind) { where.push('kind = ?'); args.push(filter.kind) }
     if (filter.name) { where.push('name = ?'); args.push(filter.name) }
+    if (filter.problems) { where.push(`problem IN (${filter.problems.map(() => '?').join(', ')})`); args.push(...filter.problems) }
     const rows = d.prepare(`SELECT at, kind, name, problem, code, chars, ms FROM events WHERE ${where.join(' AND ')} ORDER BY at DESC LIMIT ?`)
       .all(...args, Math.min(filter.limit ?? 50, 500)) as Array<Record<string, unknown>>
     return rows.map((r) => ({

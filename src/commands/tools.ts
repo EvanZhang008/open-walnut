@@ -380,10 +380,10 @@ async function runToolsCommand(argv: string[], globals: GlobalOptions): Promise<
         }
         const lost = resp.error.code === 'hub_timeout'
         // The code printed below: kept when no Walnut answered (providers/session-no-answer.ts).
-        noteSessionFailure(name, gatewayFailureCode(resp.error.code, resp.error.message))
+        noteSessionFailure(name, gatewayFailureCode(resp.error.code, resp.error.message, resp.error.api))
         // A lost answer: the call's id and how to read it ride the one error (its notes and its detail); stdout stays empty.
         const lostDetail = lost && resp.error.detail === undefined ? lostCallDetail(name, callId) : undefined
-        fail(gatewayFailureCode(resp.error.code, resp.error.message), resp.error.message, errorToExitCode(resp.error.code), {
+        fail(gatewayFailureCode(resp.error.code, resp.error.message, resp.error.api), resp.error.message, errorToExitCode(resp.error.code), {
           notes: [...formatErrorLines(resp.error).slice(1), ...(lost ? lostLines().split('\n') : [])],
           detail: lostDetail ?? resp.error.detail,
           // The daemon relayed it: the server that answered judged it already.
@@ -476,9 +476,9 @@ async function runToolsCommand(argv: string[], globals: GlobalOptions): Promise<
       const waitDetail = wait !== undefined && r.result === undefined ? { retryAfterMs: wait } : undefined
       // No Walnut answered (the server and the daemon inside it restarting): the code printed below is
       // kept for the real-use monitor, told with the session's next answered call (providers/session-no-answer.ts).
-      noteSessionFailure(name, opFailureCode(r.message))
+      noteSessionFailure(name, opFailureCode(r.message, undefined, r.code))
       // An op's partial result keeps its place on stdout (with --json, it is the error's detail).
-      fail(opFailureCode(r.message), r.message, 1, { notes, detail: lostDetail ?? waitDetail, partial: r.result, asWritten: refusedAsWritten(r), answer: r.unreachable ? null : answerKey(r.status, r.code) })
+      fail(opFailureCode(r.message, undefined, r.code), r.message, 1, { notes, detail: lostDetail ?? waitDetail, partial: r.result, asWritten: refusedAsWritten(r), answer: r.unreachable ? null : answerKey(r.status, r.code) })
       return
     }
     // A 200 with an EMPTY body leaves result undefined, and JSON.stringify would

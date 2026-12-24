@@ -21,6 +21,9 @@ export const OUTCOME_SIDE: Record<Exclude<OutcomeClass, 'ok'>, 'own' | 'caller' 
   error: 'own', timeout: 'own', bad_args: 'caller', refused: 'caller', unreachable: 'neither',
 }
 
+/** The failed classes that are Walnut's own: what rings, what a failure rate counts, and what an alarm's note reads its codes from. */
+export const OWN_FAULT_CLASSES: readonly OutcomeClass[] = (Object.keys(OUTCOME_SIDE) as Array<keyof typeof OUTCOME_SIDE>).filter((c) => OUTCOME_SIDE[c] === 'own')
+
 /**
  * Codes by side for a row written before they were kept apart (or merged by an older version,
  * which keeps `codes` only): given only where the row's failures are all of one side, so a code

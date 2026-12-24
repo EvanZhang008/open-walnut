@@ -244,7 +244,7 @@ function clip(s: string, max: number): string {
  * `http_409`, never `internal` (2026-12-11: an agent read a refused dismiss as Walnut failing).
  */
 export function formatErrorLines(error: GatewayError): string[] {
-  const lines = [`walnut: ${gatewayFailureCode(error.code, error.message)}: ${error.message}`]
+  const lines = [`walnut: ${gatewayFailureCode(error.code, error.message, error.api)}: ${error.message}`]
   if (error.code === 'ambiguous_peer' && error.detail && typeof error.detail === 'object') {
     const candidates = (error.detail as { candidates?: PeerRow[] }).candidates
     if (Array.isArray(candidates) && candidates.length > 0) {
@@ -1276,7 +1276,7 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
     // a stopping daemon's {stopping} is no answer of the op's.
     // A run-id write sent again that failed leaves the first run unknown: the exit code says "may have run", never
     // the copy's own ("nothing reached the server").
-    return failCall(gatewayFailureCode(code, message), message, runUnknown ? EXIT_NO_ANSWER : errorToExitCode(code), {
+    return failCall(gatewayFailureCode(code, message, resp.error.api), message, runUnknown ? EXIT_NO_ANSWER : errorToExitCode(code), {
       notes, detail: shown, partial: stoppingAnswer(resp) ? undefined : detail, asWritten: false,
     })
   }

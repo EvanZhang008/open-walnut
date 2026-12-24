@@ -5,8 +5,9 @@
  */
 import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js'
 import { log } from '../../logging/index.js'
+import { OWN_FAULT_CLASSES, type UsageKind } from './agg.js'
 import { flushUsage, setWatchedOps, startUsageRecorder, stopUsageRecorder } from './record.js'
-import { lastEventLine, routeUsageAlarm, sendDueNotes, type RouteDeps } from './route.js'
+import { eventsLine, routeUsageAlarm, sendDueNotes, type RouteDeps } from './route.js'
 import { usageTargetOf } from '../health-monitor/usage-alarms.js'
 import type { RouteAlarmInput, RouteAlarmResult } from '../health-monitor/types.js'
 import { REJUDGE_UNKNOWN_MS, judgeWatch, listWatches, passedOnNoUse, putWatch, rejudgeEnded, type JudgeInputs, type Watch } from './watches.js'
@@ -57,10 +58,28 @@ export const routeDeps: RouteDeps = {
   },
 }
 
-/** The problem event an alarm's numbers come from. */
-const PROBLEM_OF: Record<string, string> = {
-  'usage.cut': 'cut', 'usage.errors': 'error', 'usage.errors.watched': 'error', 'usage.mount': 'error', 'usage.bad_args': 'bad_args',
-  'usage.slow': 'slow', 'usage.server_errors': 'server_error', 'usage.page': 'request_failed',
+/**
+ * The problem events an alarm counts, so its note names their codes. Every kind it counts, read from
+ * the rule the counter counts by: 2026-12-24, five browser calls that timed out rang "5 errors in the
+ * last 1 h" with no code, since only `error` events were read and a timeout is one of its own.
+ */
+const PROBLEMS_OF: Record<string, readonly string[]> = {
+  'usage.cut': ['cut'], 'usage.errors': OWN_FAULT_CLASSES, 'usage.errors.watched': OWN_FAULT_CLASSES, 'usage.mount': OWN_FAULT_CLASSES,
+  'usage.bad_args': ['bad_args'], 'usage.slow': ['slow'], 'usage.server_errors': ['server_error'], 'usage.page': ['request_failed', 'error'],
+}
+
+/** The events a share's alarm (a percentage, not a count) reads its codes from. */
+const SHARE_EVENTS = 20
+
+/** An alarm's line: its count, and what the calls it counted failed with. */
+export function alarmLine(input: Pick<RouteAlarmInput, 'def' | 'inst'>, target: { kind: UsageKind; name: string }): string {
+  const { def, inst } = input
+  const counted = `${inst.value ?? '?'} ${unitFor(def.unit, inst.value)} in the last ${def.periodMin >= 60 ? `${def.periodMin / 60} h` : `${def.periodMin} min`}`
+  const n = def.unit.startsWith('%') ? SHARE_EVENTS : Math.round(inst.value ?? 1)
+  // The last minute's calls are in the count and not on disk yet.
+  flushUsage()
+  const detail = eventsLine(target.kind, target.name, PROBLEMS_OF[inst.defId] ?? [], n)
+  return detail ? `${counted}; ${clause(detail)}.` : `${counted}.`
 }
 
 /** An alarm's unit for its count: one "confirmed cut", "error in 6 h"; a share stays as it is. */
@@ -73,11 +92,9 @@ export async function routeHealthAlarm(input: RouteAlarmInput): Promise<RouteAla
   const { def, inst } = input
   const target = usageTargetOf(inst.defId, inst.labels)
   if (!target) return { handled: false, fallback: false, detail: 'not a real-use alarm' }
-  const counted = `${inst.value ?? '?'} ${unitFor(def.unit, inst.value)} in the last ${def.periodMin >= 60 ? `${def.periodMin / 60} h` : `${def.periodMin} min`}`
-  const detail = lastEventLine(target.kind, target.name, PROBLEM_OF[inst.defId] ?? '')
   return routeUsageAlarm({
     alarmId: inst.id, since: inst.since, title: def.title, kind: target.kind, name: target.name,
-    line: detail ? `${counted}; ${clause(detail)}.` : `${counted}.`,
+    line: alarmLine(input, target),
   }, routeDeps)
 }
 

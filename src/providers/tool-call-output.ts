@@ -72,12 +72,18 @@ export function renderToolCallFailure(
   return { stdout, stderr: JSON.stringify({ ok: false, error }) + '\n' }
 }
 
-/** The code of an op failure that has a message only, read from the opening src/ops/executor.ts writes. */
-export function opFailureCode(message: string, fallback = 'op_failed'): string {
+/**
+ * The code of a failed op, read from the opening src/ops/executor.ts writes. A 5xx's message opens
+ * with its number, so the answer's own code comes beside it (`apiCode`: OpOutcome.code, or a relayed
+ * answer's `api.code`): an agent and the real-use record name one failure alike (2026-12-24: a
+ * browser timeout read as `http_504` in a session and `browser_timeout` in the alarm that counted it).
+ */
+export function opFailureCode(message: string, fallback = 'op_failed', apiCode?: string): string {
   if (message.startsWith('Invalid arguments for ')) return 'invalid_arguments'
   if (/^unknown op: /i.test(message)) return 'unknown_op'
   const api = /^Walnut API error \(([^)]+)\)/.exec(message)
-  if (api) return /^\d+$/.test(api[1]) ? `http_${api[1]}` : api[1]
+  if (api && !/^\d+$/.test(api[1])) return api[1]
+  if (api) return apiCode && /^[a-z][a-z0-9_]{0,63}$/.test(apiCode) ? apiCode : `http_${api[1]}`
   if (message.startsWith('Walnut server not running')) return 'hub_unreachable'
   if (message.startsWith('Walnut request timed out')) return 'hub_timeout'
   if (message.startsWith('Walnut request failed')) return 'request_failed'
@@ -85,8 +91,8 @@ export function opFailureCode(message: string, fallback = 'op_failed'): string {
 }
 
 /** A gateway code, with its catch-alls (`internal`, `bad_request`) named as the hub CLI names them. */
-export function gatewayFailureCode(code: string, message: string): string {
-  return code === 'internal' || code === 'bad_request' ? opFailureCode(message, code) : code
+export function gatewayFailureCode(code: string, message: string, api?: { code?: string }): string {
+  return code === 'internal' || code === 'bad_request' ? opFailureCode(message, code, api?.code) : code
 }
 
 export function splitToolsJsonFlag(args: readonly string[]): { args: string[]; json: boolean } {

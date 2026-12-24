@@ -218,17 +218,30 @@ export function noteText(items: readonly NoteItem[]): string {
   return out.join('\n')
 }
 
-/** The newest problem event's numbers for an alarm line (`27,446 characters through MCP`). */
-export function lastEventLine(kind: UsageKind, name: string, problem: string): string | null {
-  const [e] = readEvents({ kind, name, limit: 20 }).filter((x) => x.problem === problem)
+/** The most codes an alarm's line names, the most frequent first. */
+const CODES_TOLD = 3
+
+/**
+ * What an alarm line says beside its count, from the problem events it counted (`problems`, the
+ * newest `counted` of them): the error codes, each with its share, or a cut's or a slow read's own
+ * numbers (`27,446 characters through MCP`).
+ */
+export function eventsLine(kind: UsageKind, name: string, problems: readonly string[], counted = 1): string | null {
+  const events = readEvents({ kind, name, problems, limit: Math.max(1, counted) })
+  const [e] = events
   if (!e) return null
-  if (problem === 'cut') {
+  if (e.problem === 'cut') {
     const via = e.code === 'cut_cli' ? 'the walnut CLI' : e.code === 'cut_mcp' ? 'MCP' : 'an agent'
     return e.chars ? `Claude Code saved an answer of ${e.chars.toLocaleString("en-US")} ${e.code === "cut_cli" ? "bytes" : "characters"} to a file instead of passing it on (through ${via})` : `Claude Code saved an answer to a file instead of passing it on (through ${via})`
   }
-  if (problem === 'slow') return e.ms ? `the slowest took ${(e.ms / 1000).toFixed(1)} s` : null
-  if (e.code) return `last error code ${e.code}`
-  return null
+  if (e.problem === 'slow') { const ms = Math.max(...events.map((x) => x.ms ?? 0)); return ms ? `the slowest took ${(ms / 1000).toFixed(1)} s` : null }
+  const codes = new Map<string, number>()
+  for (const x of events) if (x.code) codes.set(x.code, (codes.get(x.code) ?? 0) + 1)
+  const told = [...codes].sort((a, b) => b[1] - a[1])
+  if (!told.length) return null
+  if (told.length === 1) return `error code ${told[0]![0]}`
+  const left = told.length - CODES_TOLD
+  return `error codes ${told.slice(0, CODES_TOLD).map(([c, n]) => `${c} ${n}`).join(', ')}${left > 0 ? ` and ${left} more` : ''}`
 }
 
 export function _sendsForTesting(): SendRow[] {

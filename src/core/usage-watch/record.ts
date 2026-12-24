@@ -10,7 +10,7 @@
  */
 import { count } from '../observability/metrics.js'
 import { reportGauge } from '../health-monitor/gauges.js'
-import { addCall, emptyAgg, heldMax, mergeAgg, type Agg, type OutcomeClass, type UsageKind } from './agg.js'
+import { OWN_FAULT_CLASSES, addCall, emptyAgg, heldMax, mergeAgg, type Agg, type OutcomeClass, type UsageKind } from './agg.js'
 import type { BudgetReport } from './client-budgets.js'
 import { addClientFailures, addEvents, addHours, addPageUses, addSlept, addToolErrors, clientFailureKnown, markAlive, pruneStore, readHours, readToolErrors, type ToolErrorRow, type UsageEvent } from './store.js'
 import { NO_ANSWER_CODES } from '../../lib/no-answer-report.js'
@@ -155,7 +155,7 @@ export function recordOpCall(call: OpCall): void {
   if (overLimit) agg.overLimit++
   if (c.spilled) agg.spilled++
   const labels = { op: labelValue(c.op) }
-  if (c.cls === 'error' || c.cls === 'timeout') {
+  if (OWN_FAULT_CLASSES.includes(c.cls)) {
     // A session's Walnut tools that did not start ring at the first, on their own alarm (usage.mount).
     count(c.op === MOUNT_OP ? 'usage.op.mount_failed' : 'usage.op.errors', 1, labels)
     if (watchedOps.has(c.op)) count('usage.op.watched_errors', 1, labels)

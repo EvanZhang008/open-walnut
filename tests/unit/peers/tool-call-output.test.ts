@@ -69,6 +69,9 @@ describe('the codes', () => {
     expect(opFailureCode('unknown op: nope — run `walnut tools list`')).toBe('unknown_op')
     expect(opFailureCode('Walnut API error (task_in_use): busy')).toBe('task_in_use')
     expect(opFailureCode('Walnut API error (404): Not Found')).toBe('http_404')
+    // A 5xx's message keeps its number; the answer's own code beside it names the failure.
+    expect(opFailureCode('Walnut API error (504): the page did not answer', undefined, 'browser_timeout')).toBe('browser_timeout')
+    expect(opFailureCode('Walnut API error (504): the page did not answer', undefined, 'Not A Code')).toBe('http_504')
     expect(opFailureCode('Walnut server not running at http://127.0.0.1:1')).toBe('hub_unreachable')
     expect(opFailureCode('Walnut request timed out after 10ms: GET /search')).toBe('hub_timeout')
     expect(opFailureCode('Walnut request failed: socket hang up')).toBe('request_failed')
@@ -79,6 +82,8 @@ describe('the codes', () => {
     expect(gatewayFailureCode('throttled', 'Invalid arguments for x')).toBe('throttled')
     expect(gatewayFailureCode('internal', 'Invalid arguments for search: q')).toBe('invalid_arguments')
     expect(gatewayFailureCode('internal', 'disk on fire')).toBe('internal')
+    expect(gatewayFailureCode('internal', 'Walnut API error (504): the page did not answer', { code: 'browser_timeout' })).toBe('browser_timeout')
+    expect(gatewayFailureCode('internal', 'Walnut API error (504): the page did not answer', {})).toBe('http_504')
     expect(gatewayFailureCode('bad_request', 'unknown op: nope — run `walnut tools list`')).toBe('unknown_op')
     expect(gatewayFailureCode('bad_request', 'tools.call requires a non-empty string "name"')).toBe('bad_request')
   })

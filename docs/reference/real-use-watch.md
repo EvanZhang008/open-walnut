@@ -68,7 +68,9 @@ page failures. Their action is `route` (`usage-watch/route.ts`): the armed watch
 latest owns the target; a complete owner's project lead hears it instead (an automated note never
 reopens a task); with no watch, the Walnut project's lead; with no lead, the fix-task way. A
 recipient gets the day's first note at once and the rest at most every 4 hours, each note row
-written before it is sent and marked sent only after the session took it.
+written before it is sent and marked sent only after the session took it. A note's line says the
+count and the codes of the calls it counted, each with its share (`usage-watch/runtime.ts`
+`alarmLine`; guard `tests/core/usage-watch/alarm-codes.test.ts`).
 
 A page failure rings only for one cause the page alone can see. A request that never reached the
 server never rings: one the page's connection queue gave up on (`rejected`), and one that failed
