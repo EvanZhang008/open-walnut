@@ -38,6 +38,7 @@ const WEB = join(ROOT, 'web/src')
 /** Files whose callbacks write inside the delivery without changing any watched box's size, with how many. */
 const SELF_ONLY: Record<string, { count: number; why: string }> = {
   'web/src/hooks/useRoomAbove.ts': { count: 1, why: 'a variable on the composer box that only its popovers read, as their max-height' },
+  'web/src/components/org/box-last.tsx': { count: 1, why: 'a variable on the observed box that its last row and the mark before it take as one margin and its opposite: where the row may stand, never the height of the box' },
   'web/src/components/org/TopThread.tsx': { count: 1, why: 'data-clipped on the observed blocks, which draws a mask and moves nothing' },
   'web/src/components/org/TopThreadRow.tsx': { count: 1, why: 'data-fit on the observed row, which shows or hides parts inside it: the row is one line tall and as wide as its column whatever it holds (min-width 0 up to the panel)' },
   'web/src/utils/strip-edges.ts': { count: 1, why: 'data-strip-more on the strip, which draws a mask and moves nothing' },
