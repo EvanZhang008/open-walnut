@@ -2442,6 +2442,8 @@ export interface OpenThreadInput {
   reply?: string;
   /** threads_explicit_open: what he asked and why (OrgThread.description; thread-label-check.ts). */
   description?: string;
+  /** With a description copied off another thread of his: whose words it is (OrgThread.descriptionBy). */
+  description_by?: 'human';
   /**
    * Walnut's own, never a route's: a thread whose conversation lives elsewhere (a topic's host
    * thread, topics/topic-post.ts) opens `pending` with this summary, out of his sight until the
@@ -2510,6 +2512,7 @@ export function openThread(file: ThreadsFile, input: OpenThreadInput, by: Thread
   if (quiet) { setReply(thread, quiet, by, source); thread.replyAt = at; }
   else if (isStr(input.reply) && input.reply.trim()) { setReply(thread, input.reply.trim(), by, source); thread.replyAt = at; }
   if (isStr(input.description)) applyDescription(thread, input.description);
+  if (input.description_by && thread.description) thread.descriptionBy = input.description_by;
   return { file: { ...file, threads: prune([...file.threads, thread], at) }, thread };
 }
 

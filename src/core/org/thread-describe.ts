@@ -12,6 +12,7 @@
  *   write   under the node's lock, only while the words it replaces are still there. It moves no time
  *           and no state and marks nothing: the card stays where it is, read or unread as it was. What
  *           stood there is kept on the thread (`describeWas`) from the first run on, for undescribeNode.
+ *           `written` rows say both, so the caller can read what changed.
  *
  * A run stops starting reads after DESCRIBE_RUN_MS and names the rest `later`: the caller runs it again.
  */
@@ -44,7 +45,7 @@ export const DESCRIBE_PROMPT = [
 const TITLE_ASK = 'Its title is only something the person typed. Write a title too: a few words in the same language that name the matter as a task is named, no question, no status.';
 const answerForm = (title: boolean): string => `Answer with JSON alone: {"description":"..."${title ? ',"title":"..."' : ''}}`;
 
-export type DescribeSkip = 'no_thread' | 'moved' | 'closed' | 'his' | 'done' | 'newer' | 'left' | 'nothing' | 'no_answer' | 'changed' | 'later';
+export type DescribeSkip = 'no_thread' | 'moved' | 'chat' | 'closed' | 'his' | 'done' | 'newer' | 'left' | 'nothing' | 'no_answer' | 'changed' | 'later';
 export interface DescribeRow { thread: string; from: { title: string; description?: string }; to: { title: string; description: string } }
 export interface DescribeRun { written: DescribeRow[]; skipped: Array<{ thread: string; why: DescribeSkip }> }
 export interface DescribeOptions {
@@ -69,6 +70,8 @@ export function titleIsHisWords(t: Pick<OrgThread, 'title' | 'messages'>): boole
 /** Why a run leaves `t`, or null. Pure. */
 export function describeSkip(t: OrgThread, o: Pick<DescribeOptions, 'ids' | 'leave' | 'before'>): DescribeSkip | null {
   if (t.movedTo) return 'moved';
+  // A thread of the chat turn now running: a write would keep it as a card (threads-store.ts chatOnlyAfterWrite).
+  if (t.chatOnly !== undefined || t.forNow !== undefined) return 'chat';
   if (o.leave?.includes(t.id)) return 'left';
   if (t.descriptionBy === 'human') return 'his';
   if (t.describeWas && !o.ids?.includes(t.id)) return 'done';
@@ -111,21 +114,26 @@ export function readDescribed(text: string | null, wantsTitle: boolean): { descr
 async function describeOne(taskId: string, t: OrgThread, by: ThreadWriter): Promise<DescribeRow | DescribeSkip> {
   const input = describeInput(t, newMarker());
   if (!input) return 'nothing';
-  const wantsTitle = titleIsHisWords(t);
+  // A card that waits on him keeps its title: other words there are read as another ask (ask-read-mark.ts).
+  const wantsTitle = t.state !== 'needs' && titleIsHisWords(t);
   const system = [DESCRIBE_PROMPT, ...(wantsTitle ? [TITLE_ASK] : []), answerForm(wantsTitle)].join('\n');
-  const said = readDescribed((await auditRead('describe', { system, input, taskId, maxTokens: READ_TOKENS, directMs: READ_MS })).text, wantsTitle);
+  const said = readDescribed((await auditRead('describe', { system, input, taskId, maxTokens: READ_TOKENS, directMs: READ_MS, capMs: READ_MS })).text, wantsTitle);
   if (!said) return 'no_answer';
   const at = new Date().toISOString();
   const { writeThreadsFor } = await import('./threads-store.js');
   return writeThreadsFor<DescribeRow | DescribeSkip>(taskId, (cur) => {
     const now = cur.threads.find((x) => x.id === t.id);
     if (!now || now.title !== t.title || now.description !== t.description || now.descriptionBy === 'human') return { file: cur, out: 'changed' };
+    // After an earlier run: what still stands as that run wrote it goes back to what stood before it, what a node wrote since to that.
+    const prev = now.describeWas;
+    const titleOurs = prev?.wrote.title !== undefined && prev.wrote.title === now.title;
+    const old = { ...(titleOurs ? { title: prev.was.title, titled: prev.was.titled } : { title: now.title, titled: now.titled }), description: prev && prev.wrote.description === now.description ? prev.was.description : now.description };
+    const title = said.title ?? (titleOurs ? now.title : undefined);
     const next: OrgThread = {
       ...now, description: said.description, ...(said.title ? { title: said.title, titled: true } : {}),
       describeWas: {
-        at, by, wrote: { description: said.description, ...(said.title ? { title: said.title } : {}) },
-        // A second run keeps what stood before the first.
-        was: now.describeWas?.was ?? { title: now.title, ...(now.titled ? { titled: true } : {}), ...(now.description ? { description: now.description } : {}) },
+        at, by, wrote: { description: said.description, ...(title ? { title } : {}) },
+        was: { title: old.title, ...(old.titled ? { titled: true } : {}), ...(old.description ? { description: old.description } : {}) },
       },
     };
     delete next.descriptionBy;

@@ -6,6 +6,7 @@
  *   - a title is written only where it was his message word for word;
  *   - a description he wrote in the page is never replaced, by a run or by a node's own write;
  *   - an answer that does not read, or words changed while the model read, leave the thread as it is;
+ *   - a thread of the chat turn now running, and the title of one that waits on him, are left;
  *   - the undo gives back the words of before the first run, never over words written since;
  *   - what stood before is in no read of the thread.
  * Invented garden data.
@@ -35,12 +36,15 @@ let base = ''
 let lead = ''
 
 const msg = (n: number, text: string, answer: string, read = false) => ({ id: `tm-00000000000${n}`, at: AT, text, via: 'chat', answer: { text: answer, at: AT, part: true }, ...(read ? { readAt: AT } : {}) })
+const NEEDS = 'th-0000000000a6', NOW = 'th-0000000000a7'
 const thread = (id: string, title: string, messages: unknown[], extra: object = {}) => ({ id, title, titled: true, state: 'answered', createdAt: AT, updatedAt: AT, by: 'task:lead', messages, ...extra }) as unknown as OrgThread
 const SEED = [
   thread(POND, 'Pond liner', [msg(1, 'Is the pond liner sound?', 'One small tear.')], { description: 'The liner is patched, shall I buy a new one?' }),
   thread(SEND, 'send', [msg(2, 'send', 'The seed order is sent.', true)]),
   thread(HIS, 'Apple harvest', [msg(3, 'When do we pick?', 'Saturday.', true)], { description: 'Picked on Saturday.' }),
   thread(SHUT, 'Hedge', [msg(4, 'Cut the hedge', 'It is cut.', true)], { description: 'Hedge cut.', closed: { how: 'acked', at: new Date().toISOString(), by: 'human' } }),
+  thread(NEEDS, 'order the peat', [msg(6, 'order the peat', 'Which one?')], { state: 'needs', reply: 'Decide: peat or bark.', replyAt: AT }),
+  thread(NOW, 'hi', [msg(7, 'hi', 'Hello.')], { forNow: 'turn-1' }),
   thread(SHUT_BARE, 'Shed', [msg(5, 'Paint the shed', 'Painted.', true)], { closed: { how: 'acked', at: new Date().toISOString(), by: 'human' } }),
 ]
 
@@ -85,7 +89,9 @@ describe('Walnut writes thread descriptions again', () => {
     says('Keep the pond watertight.', 'Seed order')
     const { status, json } = await run()
     expect(status).toBe(200)
-    expect(json.written.map((r: Json) => r.thread).sort()).toEqual([POND, SEND, SHUT].sort())
+    expect(json.written.map((r: Json) => r.thread).sort()).toEqual([POND, SEND, SHUT, NEEDS].sort())
+    expect((await stored(NEEDS)).title).toBe('order the peat')
+    expect(why(json, NOW)).toBe('chat')
     expect(why(json, HIS)).toBe('his')
     expect(why(json, SHUT_BARE)).toBe('closed')
     const after = await Promise.all([POND, SEND, SHUT].map(stored))
@@ -104,6 +110,12 @@ describe('Walnut writes thread descriptions again', () => {
     expect(why((await run({ ids: [POND], before: AT })).json, POND)).toBe('newer')
   })
 
+  it('a second run on a thread whose title it wrote keeps the way back to his words', async () => {
+    says('Order the seeds.', 'Never used')
+    expect((await run({ ids: [SEND] })).json.written).toHaveLength(1)
+    expect(await stored(SEND)).toMatchObject({ title: 'Seed order', description: 'Order the seeds.', describeWas: { was: { title: 'send' }, wrote: { title: 'Seed order' } } })
+  })
+
   it('no readable answer, or words changed meanwhile, leaves the thread', async () => {
     setAuditReadOverride('describe', async () => 'I cannot say.')
     expect(why((await run({ ids: [POND] })).json, POND)).toBe('no_answer')
@@ -116,7 +128,7 @@ describe('Walnut writes thread descriptions again', () => {
 
   it('the undo gives the first words back, never over newer ones', async () => {
     const { json } = await undo()
-    expect(json.restored.sort()).toEqual([POND, SEND].sort())
+    expect(json.restored.sort()).toEqual([POND, SEND, NEEDS].sort())
     expect(json.changed).toEqual([SHUT])
     expect(await stored(POND)).toMatchObject({ title: 'Pond liner', description: 'The liner is patched, shall I buy a new one?' })
     const send = await stored(SEND)

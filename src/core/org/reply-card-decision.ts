@@ -323,7 +323,7 @@ async function openNewDecision(taskId: string, before: OrgThread, card: CardTag,
     ...(card.options?.length ? { options: card.options.map((label, i) => ({ label, ...(i === 0 ? { recommended: true } : {}) })) } : {}),
     ...(patch.user_kind ? { user_kind: patch.user_kind } : {}), ...(patch.user_kind_why ? { user_kind_why: patch.user_kind_why } : {}),
     // threads_explicit_open: the new decision is the same request asked again, so it keeps what he asked and why (thread-label-check.ts).
-    ...(before.description?.trim() ? { description: before.description } : {}),
+    ...(before.description?.trim() ? { description: before.description, ...(before.descriptionBy ? { description_by: before.descriptionBy } : {}) } : {}),
     supersedes: [before.id],
   };
   // Every refusal of the new thread first: a refused decision leaves his message unanswered here,
