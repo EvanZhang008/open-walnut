@@ -49,6 +49,13 @@ import { _setHistoryPagingForTesting } from '../../../src/core/sessions/host-his
 import { hostHistoryLink } from '../../helpers/host-history-link.js'
 import { eventually } from '../../helpers/wall-clock-cures.js'
 
+/** How many requests waited on a read another one started (sharedHostRead, the only wait on a host this link does not make itself). */
+const joined = vi.hoisted(() => ({ n: 0 }))
+vi.mock('../../../src/core/remote-wait.js', async (orig) => {
+  const real = await orig<typeof import('../../../src/core/remote-wait.js')>()
+  return { ...real, meterRemoteWait: ((host, run) => { joined.n++; return real.meterRemoteWait(host, run) }) as typeof real.meterRemoteWait }
+})
+
 const HOST = 'devbox'
 const CWD = '/tmp/history-open-steps-project'
 const link = hostHistoryLink({ onHost, linkMs: 1, name: 'history-open-steps' })
@@ -208,8 +215,10 @@ it("an open that waits on a delta's read of the host: the host's time in that re
   const [line] = await stepLines(async () => {
     const delta = read(sid, { ...OPEN, since: '0' })
     await link.untilAsked(1)
+    const before = joined.n
     const open = read(sid)
-    await new Promise((r) => setTimeout(r, 50))
+    // Until the open waits on the delta's read: a fixed 50 ms let it come late on a busy machine and ask by itself.
+    await eventually('the open to join the delta\'s read', () => joined.n > before)
     release()
     await Promise.all([delta, open])
   })
