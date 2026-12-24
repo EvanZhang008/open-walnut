@@ -45,6 +45,17 @@ describe('requestOver on a stream that is already connected', () => {
     expect(s.destroyed).toBe(true)
   }, 10_000)
 
+  it('a stream closed before the call: rejected at once, with the error it closed with if any', async () => {
+    const sock = await listen('closed', (s) => { s.resume() })
+    const plain = await connect(sock)
+    plain.destroy()
+    await expect(requestOver(plain, 'POST', '/x', Buffer.from('{}'), 60_000)).rejects.toThrow(/closed before the request was written/)
+    const failed = await connect(sock)
+    failed.on('error', () => {})
+    failed.destroy(new Error('the link dropped'))
+    await expect(requestOver(failed, 'POST', '/x', Buffer.from('{}'), 60_000)).rejects.toThrow('the link dropped')
+  }, 10_000)
+
   it('a peer that reads the request and never answers: the same', async () => {
     const sock = await listen('reads', (s) => { s.resume() })
     const s = await connect(sock)

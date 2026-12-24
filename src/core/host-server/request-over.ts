@@ -39,6 +39,9 @@ export function requestOver(stream: Duplex, method: string, route: string, body:
 }
 
 function requestOverNow(stream: Duplex, method: string, route: string, body: Buffer | null, timeoutMs: number, headers?: Record<string, string>): Promise<Response> {
+  // Closed between its open and this call (the caller awaited something): http would hear no close
+  // and wait its whole bound for an answer.
+  if (stream.destroyed) return Promise.reject(stream.errored ?? new Error('the stream to the host server closed before the request was written'))
   return new Promise((resolve, reject) => {
     let settled = false
     let timer: ReturnType<typeof setTimeout> | null = null

@@ -300,6 +300,13 @@ describe('host server manager', () => {
     // One that lost its leave while the stream opened: asked once it is open, and nothing is written.
     await expect(targets[0]!.post!({ op: 'embed' }, { stillMay: async () => { expect(host.streams).toHaveLength(2); return false } })).rejects.toThrow('send_withdrawn')
     expect(posted).toHaveLength(1)
+    // One whose stream closed while it asked: failed at once, not after its whole time.
+    const open = host.openStream.bind(host)
+    let opened: Awaited<ReturnType<typeof open>> | undefined
+    host.openStream = async (to, purpose) => (opened = await open(to, purpose))
+    await expect(targets[0]!.post!({ op: 'embed' }, { stillMay: async () => { opened!.destroy(); return true } })).rejects.toThrow('closed before the request was written')
+    host.openStream = open
+    expect(posted).toHaveLength(1)
     // The host's choice of copied kinds (its Settings row) reaches the copy kinds, read at each round (WP4).
     expect(await targets[0]!.copies!()).toBeUndefined()
     settings = { ...settings, copies: { inbox_bodies: true, boards: false } }
