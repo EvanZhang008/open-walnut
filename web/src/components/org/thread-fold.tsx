@@ -11,7 +11,7 @@
  */
 import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import { keepAt, scrollerOf } from '@/hooks/scroll-jump';
+import { keepAt, placeInList, scrollerOf, type Place } from '@/hooks/scroll-jump';
 import { viewOf } from '@/utils/clip-ancestors';
 import type { OrgThread } from '@/api/org-threads';
 import { AskFoldLine, FOLD_WORDS, keepAskFolds, useAskFold } from '@/components/actions/AskFold';
@@ -230,13 +230,13 @@ const cardIn = (id: string, within: ParentNode) => within.querySelector<HTMLElem
  * card came under his pointer).
  */
 function useHeadKept(id: string, folded: boolean): { hold: () => void } {
-  const kept = useRef<{ list: Element; top: number; folded: boolean } | null>(null);
+  const kept = useRef<{ list: Element; at: Place; folded: boolean } | null>(null);
   useLayoutEffect(() => {
     const k = kept.current;
     if (!k || k.folded === folded) return;
     kept.current = null;
     const el = cardIn(id, k.list);
-    if (el) keepAt(el, k.top);
+    if (el) keepAt(el, k.at);
   }, [id, folded]);
   return { hold: () => {
     // His own press only: a click a program makes is a redraw, and the card he points at keeps its place then (list-scroll-keeper).
@@ -245,7 +245,7 @@ function useHeadKept(id: string, folded: boolean): { hold: () => void } {
     const card = from?.closest?.(`[data-thread-id="${CSS.escape(id)}"]`);
     const list = card && scrollerOf(card);
     const el = list && cardIn(id, list);
-    kept.current = el ? { list: list!, top: placeInView(el), folded } : null;
+    kept.current = el ? { list: list!, at: placeInList(el, placeInView(el)), folded } : null;
   } };
 }
 

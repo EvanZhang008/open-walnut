@@ -108,7 +108,7 @@ import { STAY_GREYED } from '@/utils/stay-live';
 import { keepsTitle } from './thread-message-rows';
 import { ownDescriptionOf, withDescription, type ThreadDescription } from './thread-description';
 import { ThreadDescriptionRow } from './thread-description-row';
-import { jumpTo, keepAt, scrollerOf } from '@/hooks/scroll-jump';
+import { jumpTo, keepAt, placeInList, scrollerOf, type Place } from '@/hooks/scroll-jump';
 import '@/styles/thread-card-boxes.css';
 import '@/styles/thread-keys-below.css';
 
@@ -417,20 +417,20 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   // The control he pressed stays, the same element, so his focus stays on it (review r1, P2: never on the page).
   // Folding with the open boxes out of view (he scrolled up past the loaded ones to reach the control),
   // the control is what is held instead: he stays where he pressed, not on boxes he was not reading.
-  const keep = useRef<{ el: HTMLElement | null; top: number } | null>(null);
+  const keep = useRef<{ el: HTMLElement; at: Place } | null>(null);
   const foldEarlier = (e: MouseEvent<HTMLButtonElement>) => {
     const open = groundRef.current?.querySelector<HTMLElement>(':scope > ol.org-thread-boxes:not(.is-earlier)') ?? null;
     // By status the open boxes and the earlier ones are one list (below): what is held is the first one that shows either way.
     const first = whole ? (open?.children[earlierOpen ? runsIn(whole.all).findIndex((run) => run.some((x) => x.b === shown[0]?.b)) : 0] as HTMLElement | undefined) ?? null : open;
     // No open box at all (every one behind it), or folding with them out of view: the control is held.
     const el = first && (!earlierOpen || inView(first)) ? first : e.currentTarget;
-    keep.current = { el, top: el?.getBoundingClientRect().top ?? 0 };
+    keep.current = { el, at: placeInList(el) };
     setEarlierOpen(!earlierOpen);
   };
   useLayoutEffect(() => {
     const k = keep.current;
     keep.current = null;
-    if (k?.el?.isConnected) keepAt(k.el, k.top);
+    if (k?.el.isConnected) keepAt(k.el, k.at);
     const to = going.current;
     going.current = null;
     if (!to) return undefined;

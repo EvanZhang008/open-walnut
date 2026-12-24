@@ -1,6 +1,7 @@
 /** A notice that comes or goes above a list scrolls the list by its height, so nothing he reads moves (web/src/hooks/useHeldInWindow.ts). */
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { heldShift, holdPays, payWindowShift } from '../../web/src/hooks/useHeldInWindow'
+import { keepAt, placeInList } from '../../web/src/hooks/scroll-jump'
 
 const at = (top: number, height: number, width = 900) => ({ top, height, width })
 
@@ -39,5 +40,39 @@ describe('the hold of a box asked to pay before its observer runs', () => {
     old()
     payWindowShift(box)
     expect(paid).toBe('new')
+  })
+})
+
+describe('keepAt, as a notice over the list comes or goes too', () => {
+  /** A list whose top is at `y.box` in the window, and a line `y.line` px down in what it scrolls. `pay`: useHeldInWindow's own step, run after layout. */
+  const made = () => {
+    vi.stubGlobal('getComputedStyle', () => ({ overflowY: 'auto', scrollPaddingTop: '0px' }))
+    const y = { box: 129, line: 900 }
+    const box = { scrollTop: 600, scrollHeight: 4000, clientHeight: 600, parentElement: null, dispatchEvent: () => true, getBoundingClientRect: () => ({ top: y.box }) } as unknown as HTMLElement
+    const line = { parentElement: box, getBoundingClientRect: () => ({ top: y.box + y.line - box.scrollTop }) } as unknown as Element
+    let paid = y.box
+    return { y, line, pay: () => { box.scrollTop += y.box - paid; paid = y.box }, shows: () => y.box + y.line - box.scrollTop }
+  }
+  afterEach(() => { vi.unstubAllGlobals() })
+  for (const [when, first] of [['in the same commit', false], ['in a commit before it in the same frame, not paid for yet as the place is read', true]] as const) {
+    it(`${when}: the notice is made up for once`, () => {
+      for (const by of [-35, 50]) {
+        const l = made(), stood = l.shows()
+        if (first) l.y.box += by
+        const was = placeInList(l.line)
+        if (!first) l.y.box += by
+        // A head 20 px taller above the line.
+        l.y.line += 20
+        keepAt(l.line, was)
+        l.pay()
+        expect(l.shows()).toBe(stood)
+      }
+    })
+  }
+  it('puts the line back at the place given for it', () => {
+    const l = made(), was = placeInList(l.line, 300)
+    l.y.line += 200
+    keepAt(l.line, was)
+    expect(l.shows()).toBe(300)
   })
 })

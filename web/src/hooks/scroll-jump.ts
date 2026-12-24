@@ -169,10 +169,26 @@ export function untilHisScroll(box: () => Element | null, end: () => void): { st
   return { stop };
 }
 
-/** Scroll the list `el` is in so `el` stands at `top` again (its place before what is above it changed its height by his press). */
-export function keepAt(el: Element, top: number): void {
+/** Where something showed before a change above it (keepAt), and where the list it is in stood then. */
+export interface Place { top: number; list: Element | null; listTop: number }
+
+/** The place of `el` as it is now, or `top` in its stead. */
+export function placeInList(el: Element, top = el.getBoundingClientRect().top): Place {
+  const list = scrollerOf(el);
+  return { top, list, listTop: list?.getBoundingClientRect().top ?? 0 };
+}
+
+/**
+ * Scroll the list `el` is in so `el` stands where `was` says again (its place before what is above it in the list
+ * changed its height). What moved the list itself, a notice that came, went or got shorter over it, is not made up for
+ * here: useHeldInWindow.ts scrolls the list by it before the paint, and by both the card he read went the notice's
+ * height the other way and stayed there (2026-12-24, 35 px at 1440 px, 17 px at 390 px). That hold is not asked to pay
+ * first (payWindowShift): a notice drawn earlier in the same frame is not paid for yet as `was` is read.
+ */
+export function keepAt(el: Element, was: Place): void {
   const box = scrollerOf(el);
-  const drift = box ? el.getBoundingClientRect().top - top : 0;
+  const moved = box && box === was.list ? box.getBoundingClientRect().top - was.listTop : 0;
+  const drift = box ? el.getBoundingClientRect().top - moved - was.top : 0;
   if (!box || Math.abs(drift) < 0.5) return;
   tellKeepers(box);
   markProgrammaticScroll(box);

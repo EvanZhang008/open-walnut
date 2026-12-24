@@ -25,7 +25,7 @@ import { resolveTaskSessionId } from '@/utils/session-status';
 import { fullTime, timeAgo } from '@/utils/time';
 import { scrollBoxOf } from '@/utils/open-at-newest';
 import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
-import { keepAt } from '@/hooks/scroll-jump';
+import { keepAt, placeInList, type Place } from '@/hooks/scroll-jump';
 import { FOCUS_MARK_MS, THREAD_ITEM, bringUnderBar } from './thread-focus';
 import { ThreadSweepFoot, sweepFrameAttrs } from './thread-sweep-frame';
 import { PLACES_MAX } from './thread-cards-tree-model';
@@ -273,13 +273,13 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
     listToTop(root.current);
   };
   // What he opens or folds stays where he pressed it; what he pointed at before does not hold the list then.
-  const pressed = useRef<{ id: string; top: number } | null>(null);
+  const pressed = useRef<{ id: string; at: Place } | null>(null);
   useLayoutEffect(() => {
     const p = pressed.current, el = p && itemOf(p.id);
     pressed.current = null;
-    if (el) keepAt(el, p!.top);
+    if (el) keepAt(el, p!.at);
   }, [opened]);
-  const onOpen = useLeanCallback((id: string, open: boolean) => { if (!open) whole.current.delete(id); const el = itemOf(id); pressed.current = el ? { id, top: placeInView(el) } : null; setOpened((s) => { const next = new Set(s); if (open) next.add(id); else next.delete(id); return next; }); }, []);
+  const onOpen = useLeanCallback((id: string, open: boolean) => { if (!open) whole.current.delete(id); const el = itemOf(id); pressed.current = el ? { id, at: placeInList(el, placeInView(el)) } : null; setOpened((s) => { const next = new Set(s); if (open) next.add(id); else next.delete(id); return next; }); }, []);
 
   // A jump to a thread from outside (the count's next, a chat's thread line): its newest conversation for him, marked a moment.
   const [goal, setGoal] = useState<string | null>(null);
