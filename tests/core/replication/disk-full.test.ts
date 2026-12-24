@@ -266,7 +266,10 @@ describe('every round driver that reports failures ends a disk-full state on a t
     const drivers = files.map((p) => ({ rel: path.relative(ROOT, p), src: fs.readFileSync(p, 'utf8') }))
       .filter((f) => f.rel !== 'src/core/replication/round-outage.ts' && /\bnoteRoundFailure\(/.test(f.src))
     expect(drivers.length).toBeGreaterThanOrEqual(6)
-    const missing = drivers.filter((f) => !/\bnoteWriteTaken\(/.test(f.src)).map((f) => f.rel)
+    // A step whose target stores nothing takes no write, so a disk-full state is not its to end.
+    const STORES_NOTHING = ['src/core/replication/search-embed-leader.ts'] // it answers vectors (search-embed-follower.ts), the leader keeps them
+    const missing = drivers.filter((f) => !/\bnoteWriteTaken\(/.test(f.src)).map((f) => f.rel).filter((f) => !STORES_NOTHING.includes(f))
+    expect(STORES_NOTHING.filter((f) => !drivers.some((d) => d.rel === f && !/\bnoteWriteTaken\(/.test(d.src))), 'gone, or it stores now: drop it').toEqual([])
     expect(missing, 'call noteWriteTaken(log, scope, target) when the target stores a write').toEqual([])
   })
 })

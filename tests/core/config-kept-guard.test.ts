@@ -31,6 +31,7 @@ const KEPT_READERS: Record<string, [number, string, string]> = {
 /** Switches whose on() may take the kept text: the file that makes each, and why it may lag a few polls. */
 const KEPT_SWITCHES: Record<string, [string, string]> = {
   threads_reply_tag: ['src/core/org/reply-card-switch.ts', 'whether a session is told to end with a thread card line: the layout of its reply'],
+  threads_working_by_task: ['src/core/org/thread-at-work-switch.ts', 'the group a thread is listed in: where his page and an agent\'s list of threads show it'],
   threads_apart_own_card: ['src/core/org/reply-card-apart-switch.ts', 'whether a card of its own stays apart'],
   threads_reply_is_card: ['src/core/org/reply-is-card-switch.ts', 'whether a reply is read as its card'],
   threads_choice_reads_box: ['src/core/org/choice-reads-switch.ts', 'how a choice on a decision is read'],

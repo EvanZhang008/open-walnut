@@ -552,7 +552,7 @@ const UNREAD_ARGS = new Map<string, { args: string[]; reason: string }>([
 ])
 
 /** Every function the guard reads at a conditional write in src/ today; one more or fewer changes it. */
-const CHECKED = 88
+const CHECKED = 90
 
 /** An argument as written, through `x as T`, `x satisfies T` and parentheses. */
 const unwrap = (e: ts.Expression): ts.Expression => {

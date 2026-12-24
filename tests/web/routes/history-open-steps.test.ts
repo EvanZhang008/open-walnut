@@ -242,9 +242,10 @@ it('an open left before its answer: one line, which says so', async () => {
       await eventually('the line of the open left', () => vi.mocked(log.web.info).mock.calls.some(([m]) => m === 'history open steps'))
       release()
       await _settleHistoryWarmupsForTesting()
-      await new Promise((r) => setTimeout(r, 100))
+      // A later open's line comes after anything the left one could still say.
+      await read(sid)
     })
-    expect(lines).toEqual([expect.objectContaining({ aborted: true, rows: 0 })])
+    expect(lines).toEqual([expect.objectContaining({ aborted: true, rows: 0 }), expect.not.objectContaining({ aborted: true })])
     expect(lines[0]!.marks).not.toHaveProperty('read')
   } finally { release(); server.closeAllConnections(); await new Promise((r) => server.close(r)) }
 })

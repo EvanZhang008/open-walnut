@@ -101,6 +101,8 @@ export const NO_ANSWER_SIGNATURES: ReadonlyArray<{ re: RegExp; producer: string;
   { re: /^Host network: the Walnut server on \S+ did not answer in time$/, producer: 'src/providers/daemon-connection.ts', literal: 'Host network: the Walnut server on ${this.hostKey} did not answer in time' },
   // host-server/request-over.ts: a host server's request that went quiet.
   { re: /^the host server did not answer within \d+(?: ms|s)$/, producer: 'src/core/host-server/request-over.ts', literal: 'the host server did not answer within ${say(timeoutMs)}' },
+  // The same: its stream was gone before the request went out.
+  { re: /^the stream to the host server closed before the request was written$/, producer: 'src/core/host-server/request-over.ts', literal: "'the stream to the host server closed before the request was written'" },
 ]
 
 /** True when a round's error says the target did not answer in time (NO_ANSWER_SIGNATURES). */

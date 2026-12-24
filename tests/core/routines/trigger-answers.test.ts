@@ -166,10 +166,17 @@ describe('every trigger message a session gets goes through the brake', () => {
     const EXEMPT: Record<string, string> = {
       // Audit text of a fire a host already delivered with its own envelope: the session never reads this copy.
       "src/core/routines/trigger-events.ts:        : buildTriggerMessage(job, fresh, promptOf(job), { deliveredAtMs: h.atMs });": 'host-delivered copy',
+      // The two forms of one fire: whoever asks for them (fireTextOf, below) wraps both.
+      "src/core/routines/trigger-fire-text.ts:    full: buildTriggerMessage(job, fires, prompt, opts),": 'inside fireTextOf',
+      "src/core/routines/trigger-fire-text.ts:    repeat: line.length < prompt.trim().length ? buildTriggerMessage(job, fires, line, opts) : null,": 'inside fireTextOf',
       // A host's own delivery while no server claims the fire: it holds no fire log.
       "src/providers/daemon-trigger-runs.ts:        : buildTriggerMessage({ name: entry.def.name }, batch.fires, spec.prompt, { deliveredAtMs: now })": 'built on a host',
     }
-    const unlisted = hits.map((l) => l.replace(/:\d+:/, ':')).filter((l) => !l.includes('await withAckStreakNote(job, buildTriggerMessage(') && !(l in EXEMPT))
+    const forms = execFileSync('git', ['grep', '-n', 'fireTextOf(', '--', 'src'], { encoding: 'utf8' }).trim().split('\n')
+      .filter((l) => !/^\S+:\d+:\s*(export|\*|\/\/)/.test(l))
+    expect(forms.length).toBeGreaterThan(0)
+    const bare = (l: string): boolean => !/await withAckStreakNote\(job, (?:buildTriggerMessage|fireTextOf)\(/.test(l)
+    const unlisted = [...hits, ...forms].map((l) => l.replace(/:\d+:/, ':')).filter((l) => bare(l) && !(l in EXEMPT))
     expect(unlisted, 'a new place builds a trigger message for a session: wrap it with withAckStreakNote (trigger-events.ts) or list why it cannot').toEqual([])
     const events = fs.readFileSync('src/core/routines/trigger-events.ts', 'utf8')
     expect(events).toContain('if (fire && fresh[0]) noteFireRow(messageId, job.id, fresh[0], fire.noted);')

@@ -51,7 +51,6 @@ const ROWS: Array<[string, number, string]> = [
   ['src/core/companion-memory.ts', 3, COPY],
   ['src/core/companion-notes.ts', 6, COPY],
   ['src/core/companion-sessions.ts', 1, COPY],
-  ['src/core/config-broadcast.ts', 1, BRANCH],
   ['src/core/control-queue.ts', 2, QUEUE],
   ['src/core/conversations.ts', 3, COPY],
   ['src/core/device-adoption.ts', 2, PAIR],

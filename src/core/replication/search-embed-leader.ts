@@ -25,6 +25,7 @@ import { log } from '../../logging/index.js'
 import { cosineInt8 } from '../../lib/hybrid-search/doc-vec-cosine.js'
 import type { EmbedElsewhere, EmbedSpace, PassageSource, PassagesElsewhere } from '../../lib/hybrid-search/embed-elsewhere.js'
 import type { StoredPassage } from '../../lib/hybrid-search/index.js'
+import { meteredWork } from '../observability/work-memory.js'
 import { replicaKey } from '../search/replica-refs.js'
 import type { CloudReplicaReply } from '../cloud-ingest.js'
 import type { ReplicaTarget } from './replica-targets.js'
@@ -207,11 +208,11 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
   }
 
   async function step(target: ReplicaTarget, role: EmbedRole, texts: string[], space: EmbedSpace, stillMay?: () => Promise<boolean>): Promise<StepOutcome> {
-    const r = await target.post(
+    const r = await meteredWork('copies search embed', () => target.post(
       { kind: 'search', op: 'embed', role, space, texts, ...(role === 'query' ? { waitMs: QUERY_WAIT_MS } : {}) },
       { timeoutMs: role === 'query' ? QUERY_WAIT_MS + 2_000 : PASSAGE_TIMEOUT_MS, direct: true, // Not readable just then is a no: nothing left, and the follower did nothing wrong.
         ...(stillMay ? { stillMay: () => stillMay().catch(() => false) } : {}) },
-    ).catch((err): CloudReplicaReply => ({ ok: false, outcome: 'failed', error: err instanceof Error ? err.message : String(err) }))
+    )).catch((err): CloudReplicaReply => ({ ok: false, outcome: 'failed', error: err instanceof Error ? err.message : String(err) }))
     if (r.ok) {
       const vectors = vectorsFromWire(r.reply.vectors, texts.length, space.dims)
       if (!vectors) { failed(target, { ok: false, outcome: 'failed', status: 200, error: 'its answer held no vectors of this space' }); return { ok: false, busy: false, failed: true } }

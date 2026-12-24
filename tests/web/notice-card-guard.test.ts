@@ -45,6 +45,7 @@ const KNOWN: Record<string, string> = {
   'web/src/focus-spaces/FocusBanner.tsx': 'inline: the one line on top of Home\'s task list while in a focus, part of its layout',
   'web/src/components/common/UnpairedNotice.tsx': 'page: the full-screen sign-in page',
   'web/src/components/common/update-notice-dock.ts': 'model: where the update notice docks (the sidebar), no UI',
+  'web/src/components/common/update-notice-float.ts': 'model: where the update notice floats while it is not docked, no UI',
   'web/src/components/common/update-notice-snooze.ts': 'model: the update notice\'s snooze, no UI',
   'web/src/components/inbox/item-receipt-model.ts': 'model: an inbox letter\'s read receipt, no UI',
   'web/src/components/common/ClosableNotice.tsx': 'model: a session notice\'s close state (its ×), draws nothing of its own',

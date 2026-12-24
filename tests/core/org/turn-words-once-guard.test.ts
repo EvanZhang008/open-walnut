@@ -307,7 +307,8 @@ describe.each([['on', true], ['off', false]] as const)('one join: the card and h
     const asked = (await read()).all.find((r) => r.kind === 'ask')!
     expect(asked.text).toBe(ANSWER)
     await store.fileThreadMessage(node, { text: 'Is the frame clean?', via: 'chat', at: iso(0), threadId: h })
-    await new Promise((r) => setTimeout(r, 5))
+    const filed = Date.now()
+    await vi.waitFor(() => expect(Date.now(), 'the turn ends at a later time than his message was filed').toBeGreaterThan(filed), { interval: 1 })
     await end([`${ANSWER} The frame is clean too.\n${own(h, 'working')}`], iso(1))
     const now = (await read()).all.filter((r) => r.kind === 'ask' && r.askId === asked.askId)
     expect(now.map((r) => [r.text, r.at])).toEqual([[ANSWER, asked.at]])
