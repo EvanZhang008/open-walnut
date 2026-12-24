@@ -73,6 +73,16 @@ const RECONNECT_SETTLE_MS = 5_000;
  */
 const HIDDEN_GRACE_MS = 20_000;
 /**
+ * Whether a hidden tab moves itself onto a newer build. Off: a reload takes more than typed text
+ * with it (where each list was scrolled, what was open, what a press greyed in place), and with a
+ * deploy every quarter of an hour the page reloaded at nearly every switch to another app (54
+ * reloads of one tab in a day), so the reader came back to a list at its top. The tab keeps its
+ * build; `StaleBuildPill` says a newer one is there and the reload is the reader's own press. A
+ * tab whose own files are gone still recovers (`initStaleAssetRecovery`). On again only once a
+ * reload puts the page back as it was.
+ */
+const RELOAD_HIDDEN_TAB = false;
+/**
  * How long drift must PERSIST before we tell the human about it. Long enough
  * that a tab which is about to be hidden (or which the shell is about to
  * recycle) heals silently first, short enough that an evening on a stale bundle
@@ -345,6 +355,8 @@ export interface StaleBuildUpgradeDeps {
   now: () => number;
   /** How long drift must persist before the human is told. */
   promptDelayMs: number;
+  /** Whether a hidden tab reloads itself onto the newer build (RELOAD_HIDDEN_TAB). */
+  reloadWhenHidden: boolean;
   /** Publish (or retract, with null) the drift. Defaults to the module store. */
   onPrompt: (state: StaleBuildState | null) => void;
 }
@@ -352,6 +364,7 @@ export interface StaleBuildUpgradeDeps {
 function resolveUpgradeDeps(deps?: Partial<StaleBuildUpgradeDeps>): StaleBuildUpgradeDeps {
   return {
     promptDelayMs: deps?.promptDelayMs ?? STALE_VISIBLE_PROMPT_MS,
+    reloadWhenHidden: deps?.reloadWhenHidden ?? RELOAD_HIDDEN_TAB,
     onPrompt: deps?.onPrompt ?? setStaleBuild,
     running: deps?.running ?? (() => runningBundleId()),
     served: deps?.served ?? fetchServedBundle,
@@ -514,7 +527,7 @@ export function initStaleBuildUpgrade(deps?: Partial<StaleBuildUpgradeDeps>): ()
       log.info('assets', 'server serves a newer build than this tab runs', { running, served, hidden: d.hidden() });
       // A tab that is hidden right now gets the same grace as one that hides
       // later: a reconnect can land mid ⌘-tab, seconds before the user is back.
-      armForHidden(served, running);
+      if (d.reloadWhenHidden) armForHidden(served, running);
       armPrompt({ running, served });
     } catch (err) {
       log.warn('assets', 'could not compare bundles after reconnect', { error: String((err as Error)?.message ?? err) });

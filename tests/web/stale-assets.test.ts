@@ -128,7 +128,7 @@ describe('stale-assets: reload rate limit', () => {
             running: () => 'OLD', served: () => Promise.resolve('NEW'), hidden: () => true,
             onReconnect: (cb) => { cb(); return () => {}; }, onVisibility: () => () => {},
             setTimeout: (fn) => { hiddenFor = fn; return 1; }, clearTimeout: () => {},
-            hasUnsaved: () => false, reload: () => { reloads++; }, now: () => now, onPrompt: () => {},
+            hasUnsaved: () => false, reload: () => { reloads++; }, now: () => now, onPrompt: () => {}, reloadWhenHidden: true,
           });
         }).not.toThrow();
         stopUpgrade();

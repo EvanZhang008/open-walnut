@@ -111,6 +111,8 @@ function harness(over?: Partial<StaleBuildUpgradeDeps>): Harness {
     reload,
     session: session as unknown as Storage,
     now: () => clock.t,
+    // The reload of a hidden tab is off by default (RELOAD_HIDDEN_TAB); its rules are still held here.
+    reloadWhenHidden: true,
     ...over,
   });
 
@@ -139,6 +141,23 @@ describe('stale-build upgrade', () => {
     h.timers.fire(HIDDEN_GRACE_MS);
     expect(h.reload).not.toHaveBeenCalled();
     h.teardown();
+  });
+
+  it('by default a hidden tab never reloads itself: the drift is only told', async () => {
+    const onPrompt = vi.fn();
+    const t = harness({ reloadWhenHidden: undefined, onPrompt });
+    t.state.hidden = true;
+    await t.reconnectAndSettle();
+    t.timers.fire(HIDDEN_GRACE_MS);
+    t.state.hidden = false;
+    t.visibilityChanged();
+    t.state.hidden = true;
+    t.visibilityChanged();
+    t.timers.fire(HIDDEN_GRACE_MS);
+    expect(t.reload, 'no reload, however long the tab is hidden').not.toHaveBeenCalled();
+    t.timers.fire(PROMPT_MS);
+    expect(onPrompt).toHaveBeenCalledWith({ running: 'OLD', served: 'NEW' });
+    t.teardown();
   });
 
   it('reloads once the tab has been hidden for the grace period', async () => {
