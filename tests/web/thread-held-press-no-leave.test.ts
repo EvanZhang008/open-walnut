@@ -21,7 +21,7 @@ type Thread = import('../../web/src/api/org-threads').OrgThread
 
 const row = (id: string): Thread => ({
   id, title: 'The bean poles', titled: true, state: 'answered', createdAt: '2026-12-10T08:00:00.000Z', updatedAt: '2026-12-10T08:30:00.000Z',
-  messages: [{ id: `tm-${id.slice(3, 11)}`, at: '2026-12-10T08:10:00.000Z', text: 'Are the poles in?', via: 'chat', readAt: '2026-12-10T08:40:00.000Z', answer: { text: 'All twelve are in.', at: '2026-12-10T08:30:00.000Z', readAt: '2026-12-10T08:40:00.000Z' } }],
+  messages: [{ id: `tm-${id.slice(3, 11)}`, at: '2026-12-10T08:10:00.000Z', text: 'Are the poles in?', via: 'chat', readAt: '2026-12-10T08:40:00.000Z', answer: { text: 'All twelve are in.', at: '2026-12-10T08:30:00.000Z' } }],
 } as unknown as Thread)
 
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null

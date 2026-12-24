@@ -118,7 +118,7 @@ function needs(id: string, title: string, min: number): Thread {
   } as unknown as Thread
 }
 /** `t` with its answer read: nothing on it is left unread by him. */
-const read = (t: Thread): Thread => ({ ...t, messages: t.messages.map((m) => ({ ...m, readAt: iso(-1), answer: { ...m.answer!, readAt: iso(-1) } })) }) as unknown as Thread
+const read = (t: Thread): Thread => ({ ...t, messages: t.messages.map((m) => ({ ...m, readAt: iso(-1) })) }) as unknown as Thread
 /** As the server files the press: his Follow up makes it the node's turn; his Snooze puts it aside. */
 function filed(t: Thread, how: 'follow-up' | 'snooze'): Thread {
   return {
@@ -306,7 +306,7 @@ describe('his Approve or Deny on the Threads list: one rule with the new screen 
     expect(cardGreyed(out!.greyed, vine.id), 'his Follow up greys it whole').toBe(true)
   })
   it('an answer on the card he has not read, or its decision, still his: only that approval greys', async () => {
-    const unread = { ...vine, messages: vine.messages.map((m) => ({ ...m, readAt: undefined, answer: { ...m.answer!, readAt: undefined } })) } as unknown as Thread
+    const unread = { ...vine, messages: vine.messages.map((m) => ({ ...m, readAt: undefined })) } as unknown as Thread
     const decides = { ...vine, state: 'needs', needsAt: iso(-5), ask: 'Which trellis?', options: [{ id: 'o-oak', label: 'Oak' }, { id: 'o-ash', label: 'Ash' }] } as unknown as Thread
     for (const t of [unread, decides]) {
       await draw([t], false, LIST)

@@ -75,7 +75,7 @@ export function pressedOn(t: OrgThread, pressed: Pressed, at: string): OrgThread
  * he has not read (2026-12-08, a card in Waiting). Holding words alone are no answer (waitsForAnswer). Pure.
  */
 const unreadBeforeNumbers = (t: OrgThread, but: ReadonlySet<string>): boolean =>
-  t.messages.some((m) => (m as { req?: number }).req === undefined && !but.has(m.id) && !waitsForAnswer(t, m) && !m.readAt && !(m.answer as { readAt?: string } | undefined)?.readAt);
+  t.messages.some((m) => (m as { req?: number }).req === undefined && !but.has(m.id) && !waitsForAnswer(t, m) && !m.readAt);
 
 /**
  * What his presses leave on the card `t`: the status of the thread as it will be once they are written

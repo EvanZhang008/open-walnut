@@ -40,8 +40,8 @@ const unread = (id: string, more: object = {}): Thread => ({
   options: [{ id: 'o-0', label: 'Yes' }, { id: 'o-1', label: 'No' }],
   messages: [{ id: `tm-${id.slice(3)}`, at: iso(-10), text: 'How is it?', via: 'chat', answer: { text: 'It leaks.', at: iso(-9) } }], ...more,
 }) as unknown as Thread
-/** A thread that waits on his decision alone: the answer on it he has read. */
-const row = (id: string, more: object = {}): Thread => unread(id, { messages: [{ id: `tm-${id.slice(3)}`, at: iso(-10), text: 'How is it?', via: 'chat', answer: { text: 'It leaks.', at: iso(-9), readAt: iso(-8) } }], ...more })
+/** A thread that waits on his decision alone: the answer on it he has read (the mark is the message's, as the record keeps it). */
+const row = (id: string, more: object = {}): Thread => unread(id, { messages: [{ id: `tm-${id.slice(3)}`, at: iso(-10), text: 'How is it?', via: 'chat', readAt: iso(-8), answer: { text: 'It leaks.', at: iso(-9) } }], ...more })
 const [A, B, C] = ['th-000000000a01', 'th-000000000b01', 'th-000000000c01']
 
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null

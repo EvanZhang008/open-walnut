@@ -29,7 +29,7 @@ const WORKING = { ...ASKS, state: 'working', updatedAt: iso(1), messages: [ASKED
 /** The node answered it: unread, his again. */
 const ANSWERED = { ...ASKS, state: 'answered', updatedAt: iso(3), messages: [{ ...ASKED, answer: { text: 'It fits: the sill is 24 cm deep.', at: iso(3) } }] } as unknown as OrgThread
 /** The answer read on another surface: the node waits for his decision no more than before, the server has it in Waiting. */
-const READ = { ...ANSWERED, state: 'pending', updatedAt: iso(4), messages: [{ ...ASKED, readAt: iso(4), answer: { text: 'It fits: the sill is 24 cm deep.', at: iso(3), readAt: iso(4) } }] } as unknown as OrgThread
+const READ = { ...ANSWERED, state: 'pending', updatedAt: iso(4), messages: [{ ...ASKED, readAt: iso(4), answer: { text: 'It fits: the sill is 24 cm deep.', at: iso(3) } }] } as unknown as OrgThread
 const NEXT = { id: 'tm-pots00000012', at: iso(6), text: 'And does it drain well?', via: 'follow-up' }
 const listed = (rows: OrgThread[]) => new Set(listedForHim(rows, T0 + 5 * 60_000).map((t) => t.id))
 /** The read of a list that holds every press; `needs`: the ids the server has in one of his groups. */
