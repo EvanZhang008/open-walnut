@@ -13,6 +13,7 @@ import nodeFs from 'node:fs'
 import nodePath from 'node:path'
 import ts from 'typescript'
 import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
+import { KILL_GUARD_DIRNAME } from '../../src/providers/kill-guard-core.js'
 import { sessionRegistryFile } from '../../src/providers/session-registry-path.js'
 
 const REPO_ROOT = nodePath.resolve(__dirname, '../..')
@@ -71,6 +72,8 @@ function runtime(o: { dir: string; stateDir?: string; service: boolean; env?: Re
     FALLBACK_DAEMON_DIR: `${HOME}/.cache/open-walnut`,
     PROD_STREAMS_DIR: `${HOME}/.open-walnut/tmp/streams`,
     HOME_DIR: HOME,
+    TASK_DIR_ROOT: `${HOME}/.local/state/open-walnut/tasks`,
+    KILL_GUARD_DIRNAME,
     handoverPrepared: false,
     KEEP_SESSIONS_ON_EXIT: false,
     // The runtime's options (a prewarm child's registryFile only) and the one registry resolver.

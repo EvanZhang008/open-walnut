@@ -30,6 +30,8 @@ const USES: Record<string, string> = {
   'src/core/answer-pictures.ts': 'person: reads and names the pictures of a stored turn by bare name under IMAGES_DIR; placePictureNamed writes through withRepairedFolder',
   'src/web/routes/human-inbox-turn-pictures.ts': 'person: reads and removes the pictures of one refused turn, by bare name under IMAGES_DIR',
   'src/web/routes/org-threads-v1.ts': 'person: the paths of the pictures a reply carries, under IMAGES_DIR',
+  'src/core/boards/choice-threads.ts': 'person: the paths of the pictures his answer to a Board choice carries, under IMAGES_DIR',
+  'src/core/human-inbox/letter-threads.ts': 'person: the paths of the pictures his answer to a letter carries, under IMAGES_DIR',
   'src/core/org/reflection/pain-record.ts': 'person: copies a picture out into a complaint; reads through realpath, so the link and the kept dir are one root',
   'src/core/remote-image-mirror.ts': 'name: tells a picture of this machine\'s store by its path and its name; REMOTE_IMAGES_DIR is the mirror cache, never aged',
   'src/web/routes/local-image.ts': 'name: serves a path, repairing the link through repairSentFolderWithin; the mirror cache is REMOTE_IMAGES_DIR',

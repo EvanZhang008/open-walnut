@@ -14,6 +14,8 @@ import { spawn, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { accountInfo } from '../../src/lib/account.ts'
+import { guardedPath } from '../setup/exec-guard-core.ts'
 
 const args = process.argv.slice(2)
 const arg = (name, or) => (args.includes(name) ? args[args.indexOf(name) + 1] : or)
@@ -71,7 +73,7 @@ async function run(shell, n) {
   const app = spawn(path.join(apps[shell], 'Contents', 'MacOS', 'Walnut'), shell === 'swift' ? [] : ['--use-mock-keychain', '--mute-audio', `--remote-debugging-port=${CDP}`], {
     stdio: ['ignore', log, log],
     env: {
-      HOME: home, CFFIXED_USER_HOME: home, USER: os.userInfo().username, TMPDIR: process.env.TMPDIR ?? '/tmp', LANG: 'en_US.UTF-8', PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+      HOME: home, CFFIXED_USER_HOME: home, USER: accountInfo().username, TMPDIR: process.env.TMPDIR ?? '/tmp', LANG: 'en_US.UTF-8', PATH: guardedPath([], '/usr/bin:/bin:/usr/sbin:/sbin'),
       WALNUT_DAEMON_DIR: path.join(dir, 'daemon'), WALNUT_DESKTOP_PORTS: String(PORT), WALNUT_UPDATE_FEED_URL: 'http://127.0.0.1:9/releases',
       WALNUT_DESKTOP_E2E_BACKGROUND: '1', WALNUT_DESKTOP_E2E_SCRIPT: pageScript,
     },

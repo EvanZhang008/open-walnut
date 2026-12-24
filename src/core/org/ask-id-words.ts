@@ -133,6 +133,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-take-back.ts#validTook': { how: 'own', why: 'the same record as read from disk' },
   'src/core/org/thread-take-back.ts#sameAsking': { how: 'own', why: 'the card still asks what his message ended: its id now against the one it had' },
   'src/core/org/thread-take-back.ts#decisionBack': { how: 'own', why: 'the card gets back the id it had, and its own reply of that id is open again' },
+  'web/src/components/org/thread-decided.ts#questionOf': { how: 'own', why: 'a key for the question one card asks now, told from every other it asked' },
   'src/core/org/thread-requests-replies.ts#fileReplies': { how: 'own', why: 'a card\'s own ask changed since its last reply: a new reply' },
   'src/core/org/thread-requests-replies.ts#sameAskRenamed': { how: 'own', why: 'a write that changed only the card\'s own id: the reply that asks it follows' },
   'src/core/org/thread-requests-replies.ts#holdsAsk': { how: 'own', why: 'the card\'s own ask is among its replies' },

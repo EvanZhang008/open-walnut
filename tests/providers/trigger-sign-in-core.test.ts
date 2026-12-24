@@ -14,6 +14,7 @@ import {
 } from '../../src/providers/trigger-sign-in-core.js'
 import { triggersSetHash, validateTriggerDef, type TriggerDef } from '../../src/providers/trigger-check-core.js'
 import { checkDefOf, compileTriggerDefs, type CheckJob } from '../../src/core/routines/trigger-push.js'
+import { growth } from '../helpers/wall-clock-cures.js'
 import { setTriggerSignIns, signInsForHost } from '../../src/core/routines/trigger-sign-ins.js'
 
 const SIGN_IN = { name: 'The work sign-in', check: 'probe-work', uses: ['planted-tool', '.planted/cookie'] }
@@ -117,9 +118,8 @@ describe('which checks read through a sign-in', () => {
       expect(await createSignInWatch(io).signedOut({ check: { run: 'python3 ~/t/disk.py' }, signIns: [SIGN_IN] }), text).toBeUndefined()
     }
     // Text with no closing bracket stays cheap to read.
-    const t0 = performance.now()
-    scriptPathsOf('$(dirname '.repeat(50_000) + 'join(a'.repeat(20_000), { home: '/home/u', cwd: '/w', dir: '/s' })
-    expect(performance.now() - t0).toBeLessThan(1_000)
+    const unclosed = (n: number) => '$(dirname '.repeat(5 * n) + 'join(a'.repeat(2 * n)
+    expect(await growth(unclosed, (text) => scriptPathsOf(text, { home: '/home/u', cwd: '/w', dir: '/s' }), 1_000)).toBeLessThan(3)
     // Only a file that is there counts toward the cap: names that are no file never push the real one out.
     const noise = Array.from({ length: 30 }, (_, i) => `curl "https://x.test" "/api/v${i}/items"`).join('\n')
     const { io } = fakeIo({ '/home/u/t/check.sh': `${noise}\nexec python3 "$(dirname "$0")/check.py"\n`, '/home/u/t/check.py': 'planted-tool\n' }, { 'probe-work': 1 })
