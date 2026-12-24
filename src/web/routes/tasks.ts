@@ -1822,9 +1822,10 @@ tasksRouter.post('/:id/complete', async (req: Request, res: Response, next: Next
     if (!owed.ok) { res.status(409).json({ error: owed.message, code: owed.code, items: owed.items }); return }
     // The person's own close is kept on the task (health-monitor never reopens it for an alarm).
     const byPerson = !callerSidOf(req.headers) && noSessionIsPerson(req)
+    const { writerOf } = await import('../../core/user-ask-park.js')
     const result = await closeWithSettle(owed.settle, null, () => completeTask(id, byPerson ? { byPerson } : undefined))
     log.web.info('task completed via REST', { taskId: id })
-    bus.emit(EventNames.TASK_COMPLETED, { task: result.task, fields: phaseWriteFields('COMPLETE') }, ['web-ui'], { source: 'api' })
+    bus.emit(EventNames.TASK_COMPLETED, { task: result.task, fields: phaseWriteFields('COMPLETE'), by: writerOf({ byPerson, actorSid: callerSidOf(req.headers) }) }, ['web-ui'], { source: 'api' })
     res.json(result)
   } catch (err) {
     next(err)

@@ -338,6 +338,8 @@ taskV1Router.post('/tasks/:id/complete', async (req: Request, res: Response, nex
       bus.emit(EventNames.TASK_COMPLETED, {
         task: result.task,
         fields: [...phaseWriteFields('COMPLETE'), ...(wroteReport ? ['result_report'] : [])],
+        // Who closed it rides the event, so the companion sends his close on as his (user-ask-park.ts).
+        by: (await import('../../core/user-ask-park.js')).writerOf({ byPerson, actorSid }),
       }, ['web-ui'], { source: 'api-v1' })
       // Open subtasks never block a completion; the caller is told which ones
       // keep running without it (additive, present only when there are any).

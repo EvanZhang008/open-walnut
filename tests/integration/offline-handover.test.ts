@@ -767,6 +767,31 @@ describe('runOfflineHandover over journal v2', () => {
     expect((await task(t2)).review_score).toMatchObject({ function: 7, ux: 8, ui: 9, at: scoredAt })
   })
 
+  it('a run he closed from his phone through a host, after he wrote to it, stays closed whichever record drains first; a session\'s close does not hold his message back', async () => {
+    const { createDevice, listDeviceRecords } = await import('../../src/core/device-auth.js')
+    await createDevice('closing-phone', 'phone')
+    const deviceId = (await listDeviceRecords()).find((x) => x.name === 'closing-phone')!.id
+    const { updateTaskRaw } = await import('../../src/core/task-manager.js')
+    const { updateSessionRecord } = await import('../../src/core/session-tracker.js')
+    const HOUR = 3_600_000
+    let n = 0
+    for (const [closer, first, ends] of [['phone', 'message', 'COMPLETE'], ['phone', 'close', 'COMPLETE'], ['session', 'close', 'NEED_ACTION']] as const) {
+      n++
+      const id = await newTask(`Closing order ${n}`)
+      const sid = `0ff1ce00-00c${n}-400a-800a-00000000000a`
+      await updateTaskRaw(id, { tags: ['walnut:plugin-run'], phase: 'IN_PROGRESS' }, { pluginRunMarker: true, fieldTimes: { at: new Date(Date.now() - 3 * HOUR).toISOString() } })
+      await createSessionRecord(sid, id, 'Acme', '/work', { host: 'devbox', title: `Closing order ${n}` })
+      await updateSessionRecord(sid, { process_status: 'stopped' })
+      const actor = closer === 'phone' ? { kind: 'device', deviceId, name: 'closing-phone' } : { kind: 'session', sid }
+      const close = v2(1, id, { phase: { base: 'IN_PROGRESS', value: 'COMPLETE' } }, { op: 'task_complete', opId: `op-closing-${n}`, at: Date.now() - HOUR, actor })
+      const message = { seq: 1, at: Date.now() - 2 * HOUR, kind: 'resume', sid, taskId: id, messageId: `qm-closing-${n}`, person: true }
+      for (const r of first === 'message' ? [message, close] : [close, message]) await runOfflineHandover(v2Daemon([r as never]).conn)
+      const t = await task(id)
+      expect(t, `closed by the ${closer}, the ${first} first`).toMatchObject({ phase: ends, ...(ends === 'COMPLETE' ? { completed_by_person: true } : { unread: true }) })
+      expect((t.tags as string[] | undefined) ?? []).toEqual([])
+    }
+  })
+
   it('v2 records apply beside old v1 records, the drain names its kinds, and acks by exact seqs', async () => {
     const t1 = await newTask('v1 and v2 together')
     const before = await task(t1)

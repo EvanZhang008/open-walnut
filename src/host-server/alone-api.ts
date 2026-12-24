@@ -23,6 +23,8 @@ import type { DeviceCopy } from './device-copy.js'
 import type { Route } from './route.js'
 import { escapeHintTags } from '../core/hints/hint-format.js'
 import { attachJudgeFirst } from '../core/session-channel/host-judged-lines.js'
+import { automatedClientIsAgentNow, automatedClientOf } from '../core/sessions/automated-client.js'
+import { callerMarkedNotPerson } from '../web/routes/person-caller.js'
 
 export const ALONE_PREFIX = '/_alone/'
 /** Text rows a transcript read shows (the phone's first page asks the same). */
@@ -120,6 +122,15 @@ export function createAloneApi(deps: AloneApiDeps) {
     return name
   }
 
+  /**
+   * The request is the person's own: a paired device's (requireDevice), unless it says itself that it is
+   * not (a session, an automation) or comes from a browser under automation (send-sent-by.ts routeIsPerson,
+   * whose origin rule needs the web server's middleware, which does not run here).
+   */
+  function isPerson(req: IncomingMessage): boolean {
+    return !callerMarkedNotPerson(req) && !(automatedClientIsAgentNow() && automatedClientOf(req.headers, req.url))
+  }
+
   async function call(cmd: string, params: Record<string, unknown>, what: string, timeoutMs?: number): Promise<Record<string, unknown>> {
     let r: Record<string, unknown>
     try {
@@ -144,7 +155,7 @@ export function createAloneApi(deps: AloneApiDeps) {
     })
   }
 
-  async function message(sid: string, body: Record<string, unknown>, device: string): Promise<Record<string, unknown>> {
+  async function message(sid: string, body: Record<string, unknown>, device: string, person: boolean): Promise<Record<string, unknown>> {
     const text = typeof body.text === 'string' ? body.text.trim() : ''
     if (!text) throw new AloneError(400, 'bad_request', 'Write a message first.')
     if (text.length > TEXT_MAX_CHARS) throw new AloneError(413, 'too_large', 'The message is too long.')
@@ -154,8 +165,8 @@ export function createAloneApi(deps: AloneApiDeps) {
     const words = text.startsWith('/') ? text : escapeHintTags(text)
     // A session this host judges: its runner watches the CLI before the line goes in (host-judged-lines.ts).
     await attachJudgeFirst(sid, 'alone.message')
-    // A paired device's own request (requireDevice): its words are kept for the leader's Threads (offline-host-core.ts deliverHuman).
-    const r = await call('follower.send', { sid, text: words, ...(messageId ? { messageId } : {}), person: true }, 'sending', 20_000)
+    // A person's words are kept for the leader's Threads and make the task his (offline-host-core.ts deliverHuman).
+    const r = await call('follower.send', { sid, text: words, ...(messageId ? { messageId } : {}), ...(person ? { person } : {}) }, 'sending', 20_000)
     deps.log('info', 'host server: a message sent while alone', { sid, device, messageId: r.messageId })
     return { status: 'delivered', sessionId: sid, messageId: r.messageId ?? messageId ?? null }
   }
@@ -192,7 +203,7 @@ export function createAloneApi(deps: AloneApiDeps) {
         const sid = rest[1]!
         if (!SID_RE.test(sid)) throw new AloneError(400, 'bad_request', 'Invalid session id.')
         if (req.method === 'GET' && rest[2] === 'transcript') { send(res, 200, await transcript(sid)); return true }
-        if (req.method === 'POST' && rest[2] === 'messages') { send(res, 200, await message(sid, await readBody(req), device)); return true }
+        if (req.method === 'POST' && rest[2] === 'messages') { send(res, 200, await message(sid, await readBody(req), device, isPerson(req))); return true }
         if (req.method === 'POST' && rest[2] === 'permission') { send(res, 200, await permission(sid, await readBody(req), device)); return true }
       }
       throw new AloneError(404, 'not_found', 'No such request here.')

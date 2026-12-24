@@ -375,7 +375,7 @@ export function defaultPrWatchDeps(): PrWatchDeps {
       const { task } = await completeTask(taskId, { source: PR_WATCH_SOURCE })
       // The record on the task, for whoever looks for why it closed (the session never hears it).
       await addNote(taskId, why, { walnutLine: true }).catch((err) => log.task.warn('pr-watch: completion note failed', { taskId, error: String(err) }))
-      bus.emit(EventNames.TASK_COMPLETED, { task, fields: (await import('../phase.js')).phaseWriteFields('COMPLETE') }, ['web-ui'], { source: PR_WATCH_SOURCE })
+      bus.emit(EventNames.TASK_COMPLETED, { task, fields: (await import('../phase.js')).phaseWriteFields('COMPLETE'), by: { kind: 'walnut' } }, ['web-ui'], { source: PR_WATCH_SOURCE })
     },
     async holdReason(task) {
       const { listOpenTaskViews } = await import('../task-manager.js')

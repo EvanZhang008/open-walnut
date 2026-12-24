@@ -6078,7 +6078,7 @@ export async function toggleComplete(idPrefix: string, opts?: { byPerson?: boole
   if (task.phase === 'COMPLETE') autoCompleteTaskSessions(task, undefined, oldPhase !== 'COMPLETE');
 
   const eventName = task.phase === 'COMPLETE' ? EventNames.TASK_COMPLETED : EventNames.TASK_UPDATED;
-  bus.emit(eventName, { task, fields: phaseWriteFields(task.phase) }, ['web-ui'], { source: 'internal' });
+  bus.emit(eventName, { task, fields: phaseWriteFields(task.phase), by: writerOf(opts) }, ['web-ui'], { source: 'internal' });
   emitPhaseChanged(task, oldPhase, 'api');
   return { task };
 }
@@ -10791,7 +10791,7 @@ function isDayPrecisionEcho(existing: string | undefined, incoming: unknown): bo
 function prepareRawUpdate(
   task: Task,
   updates: TaskRawPatch,
-  opts?: { reopenTerminal?: boolean; leaveHeld?: boolean; pulledTags?: boolean; pluginRunMarker?: boolean; source?: string; park?: Parameters<typeof parkOnUserAsk>[2] },
+  opts?: { reopenTerminal?: boolean; leaveHeld?: boolean; pulledTags?: boolean; pluginRunMarker?: boolean; source?: string; writer?: Parameters<typeof parkOnUserAsk>[2] },
 ): Partial<Task> | null {
   const { id: _ignoreId, ...safeUpdates } = updates as Record<string, unknown>;
   // A raw write never gives a task an outside service it was not on (2026-11-01: a move pushed
@@ -10908,6 +10908,11 @@ function prepareRawUpdate(
   if (!TERMINAL_PHASES.has(task.phase) && incomingPhase && TERMINAL_PHASES.has(incomingPhase) && safeUpdates.user_status === undefined) {
     (safeUpdates as Record<string, unknown>).user_status = { state: 'done' };
   }
+  // Who closed it (applyPhase's twin): a person's own close, as his close on the companion or through
+  // a host replays here. Only a write of this server's own says who wrote (`writer`).
+  if (opts?.writer?.person && !TERMINAL_PHASES.has(task.phase) && incomingPhase && TERMINAL_PHASES.has(incomingPhase)) {
+    safeUpdates.completed_by_person = true;
+  }
   // Held-phase guard (raw twin of updateTask's heldPhaseBlocks): a pull may
   // close a WAITING task, never wake it. The session machine passes leaveHeld:
   // a new turn or a prompt for the human is exactly the wait's exit.
@@ -10923,8 +10928,8 @@ function prepareRawUpdate(
   // (user-ask-park.ts; a phone's replayed pick names its source).
   // Judged only for a write of this server's own (updateTaskRaw), never a copy of rows another
   // server or service already wrote (updateTasksBulk: sync pulls, the follower's projection).
-  const userAskPark = opts?.park ? parkOnUserAsk(task, (safeUpdates.phase as TaskPhase | undefined)
-    ?? (safeUpdates.status ? phaseFromStatus(safeUpdates.status as TaskStatus) : undefined), opts.park) : null;
+  const userAskPark = opts?.writer ? parkOnUserAsk(task, (safeUpdates.phase as TaskPhase | undefined)
+    ?? (safeUpdates.status ? phaseFromStatus(safeUpdates.status as TaskStatus) : undefined), opts.writer) : null;
   if (userAskPark) {
     log.task.info('park not applied (raw): the task asks the user', { taskId: task.id, currentPhase: task.phase, source: opts?.source });
     // Its clock goes, and its unread mark stays as it was: a routine's fire turn ending here every
@@ -11137,8 +11142,9 @@ export async function updateTaskRaw(
 function rawPrepareOptions(opts: TaskRawWriteOptions | undefined): Parameters<typeof prepareRawUpdate>[2] {
   return {
     reopenTerminal: opts?.reopenTerminal, leaveHeld: opts?.leaveHeld, pulledTags: opts?.pulledTags, pluginRunMarker: opts?.pluginRunMarker, source: opts?.source,
-    // A park of a task that asks the user (user-ask-park.ts): every raw write of this server's own is judged.
-    park: { person: opts?.byPerson === true && !opts.actorSid, asksUser: opts?.asksUser },
+    // Who writes: a park of a task that asks the user (user-ask-park.ts) is judged by it, for every raw
+    // write of this server's own, and a close is kept as the person's own.
+    writer: { person: opts?.byPerson === true && !opts.actorSid, asksUser: opts?.asksUser },
   };
 }
 

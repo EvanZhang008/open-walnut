@@ -100,6 +100,52 @@ describe('the writer of a write', () => {
   })
 })
 
+describe('a close he makes on the companion is his on the Mac', () => {
+  /** The close routes of the console and the phone, over HTTP: the event each emits, the op the companion builds from it, and the Mac's row. */
+  it('from every close route, and only his: a session\'s close is not', async () => {
+    const [{ default: express }, { tasksRouter }, { taskV1Router }] = await Promise.all([import('express'), import('../../src/web/routes/tasks.js'), import('../../src/web/routes/task-v1.js')])
+    const app = express()
+    app.use(express.json())
+    app.use('/api/tasks', tasksRouter)
+    app.use('/api/v1', taskV1Router)
+    const server = await new Promise<import('node:http').Server>((ok) => { const s = app.listen(0, '127.0.0.1', () => ok(s)) })
+    const at = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+    const seen = new Map<string, { task: Task; fields?: string[]; by?: TaskWriter }>()
+    bus.subscribe('test-close-writer', (e) => { const d = e.data as { task?: Task; fields?: string[]; by?: TaskWriter }; if (d.task?.phase === 'COMPLETE' && d.fields?.includes('phase')) seen.set(d.task.id, d as never) }, { global: true, interest: ['task:updated', 'task:completed'] })
+    try {
+      const routes: Array<[string, (id: string) => [string, string, unknown?]]> = [
+        ['the phone\'s complete', (id) => ['POST', `/api/v1/tasks/${id}/complete`, {}]],
+        ['the console\'s complete', (id) => ['POST', `/api/tasks/${id}/complete`]],
+        ['the console\'s toggle', (id) => ['POST', `/api/tasks/${id}/toggle-complete`]],
+        ['a phase edit', (id) => ['PATCH', `/api/tasks/${id}`, { phase: 'COMPLETE' }]],
+        ['a batch', (id) => ['POST', '/api/v1/tasks/batch/phase', { task_ids: [id], phase: 'COMPLETE' }]],
+      ]
+      for (const [name, call] of routes) for (const his of [true, false]) {
+        const id = (await addTask({ title: 'Mulch the roses', project: 'Garden' })).task.id
+        const before = await getTask(id)
+        const [method, url, body] = call(id)
+        const res = await fetch(at + url, { method, headers: { 'content-type': 'application/json', ...(his ? {} : { 'x-walnut-caller-sid': 'sid-of-a-session' }) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) })
+        expect(res.status, `${name}: ${await res.clone().text()}`).toBeLessThan(300)
+        await vi.waitFor(() => expect(seen.has(id), name).toBe(true))
+        const ev = seen.get(id)!
+        // The Mac's own row, as it was: the same op reaches it as the companion's subscriber sends it.
+        const closedThere = ev.task
+        await updateTask(id, { phase: 'TODO' }, { source: 'api', byPerson: true })
+        await updateTaskRaw(id, { field_at: { ...(before.field_at ?? {}), phase: before.created_at } } as never)
+        noteKnownTaskRows([before])
+        const fields = companionFieldWrites({ ...closedThere, field_at: { ...(closedThere.field_at ?? {}), phase: new Date(Date.now() + 1000).toISOString() } } as Task, ev.fields)
+        await applyTaskOp(buildTaskOp({ type: 'update', task: closedThere, touched: ev.fields, ...(fields ? { fields } : {}), by: ev.by ?? { kind: 'walnut' } } as never))
+        const mac = await getTask(id)
+        expect(mac.phase, name).toBe('COMPLETE')
+        expect(mac.completed_by_person ?? false, `${name}, by ${his ? 'him' : 'a session'}`).toBe(his)
+      }
+    } finally {
+      bus.unsubscribe('test-close-writer')
+      await new Promise<void>((ok) => server.close(() => ok()))
+    }
+  }, 60_000)
+})
+
 describe('every way a task write is forwarded carries its writer', () => {
   const read = (f: string) => fss.readFileSync(path.join(ROOT, f), 'utf-8')
   const code = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
@@ -147,6 +193,18 @@ describe('every way a task write is forwarded carries its writer', () => {
     }
   })
 
+  it('every event that says a task was completed names who completed it', () => {
+    // 2026-12-24: the phone's complete and the console's toggle named nobody, so the companion sent
+    // his close as Walnut's own, and a late record of his message reopened what he had closed.
+    const emits = srcFiles().flatMap((f) => {
+      const text = code(read(f))
+      const named = /\beventName = [^\n]*TASK_COMPLETED/.test(text) ? /bus\.emit\((?:EventNames\.TASK_COMPLETED|eventName), \{[\s\S]*?\}, \[/g : /bus\.emit\(EventNames\.TASK_COMPLETED, \{[\s\S]*?\}, \[/g
+      return [...text.matchAll(named)].map((m) => ({ f, text: m[0] }))
+    })
+    expect(emits.length).toBeGreaterThan(5)
+    for (const e of emits) expect(e.text, e.f).toMatch(/\bby: /)
+  })
+
   it('the companion journal records a person\'s write as theirs, and never folds it into another writer\'s', () => {
     const journals = srcFiles().filter((f) => /\bjournalTaskFields\(\{/.test(code(read(f))))
     expect(journals).toEqual(['src/core/task-queue.ts'])
@@ -163,6 +221,6 @@ describe('every way a task write is forwarded carries its writer', () => {
     expect(outbox).toMatch(/byPerson: person \}\)/)
     expect(outbox).toMatch(/source: 'cloud-outbox', byPerson: person,/)
     expect(read('src/core/offline-merge/companion-op.ts')).toMatch(/opByPerson\(op\.by\) \? \{ person: true \} : \{\}/)
-    expect(read('src/core/offline-merge/apply-fields.ts')).toMatch(/record\.actor\?\.kind === 'device' \|\| record\.person === true \? \{ byPerson: true \} : \{\}/)
+    expect(read('src/core/offline-merge/apply-fields.ts')).toMatch(/const byPerson = record\.actor\?\.kind === 'device' \|\| record\.person === true;[\s\S]*\.\.\.\(byPerson \? \{ byPerson: true \} : \{\}\)/)
   })
 })

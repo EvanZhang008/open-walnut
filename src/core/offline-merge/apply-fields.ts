@@ -239,6 +239,9 @@ async function applyFieldsOnce(
   const nextPinOrder = hasPinFields(fields)
     ? (await tm.getPinnedTasks()).reduce((max, t) => Math.max(max, t.pin_order ?? 0), -1) + 1
     : 0;
+  // A device's write is a person's on his phone, and a companion op that names a person as
+  // its writer (companion-op.ts) is too: his park applies (user-ask-park.ts), his close is kept as his.
+  const byPerson = record.actor?.kind === 'device' || record.person === true;
   const brake = record.actor?.kind === 'session' ? await import('../sessions/task-title-brake.js') : null;
 
   // Set inside the lock callback (an object: a closure write does not narrow a local).
@@ -290,6 +293,8 @@ async function applyFieldsOnce(
           throw new RefusedWrite(`${err instanceof Error ? err.message : String(err)}; nothing of this write was applied`);
         }
       }
+      // He closed it too, though it reads complete here already (a sweep did it since): nobody reopens it for him.
+      if (byPerson && cur.phase === 'COMPLETE' && !cur.completed_by_person && (fields.phase?.value === 'COMPLETE' || fields.status?.value === 'done')) stored.completed_by_person = true;
       // A field the check dropped (a stray wait clock) is not written, and its time does not move.
       for (const f of asked) if (!(f in stored)) delete res.fieldTimes[f];
       // Only a field the write changes is stamped; the pair's halves share their time.
@@ -347,9 +352,7 @@ async function applyFieldsOnce(
       // Only this row is stamped at the record's time; what its events write stamps now.
       fieldTimes: { at: new Date(ctx.at).toISOString(), fields: fieldIso },
       ...(record.actor?.kind === 'session' ? { actorSid: record.actor.sid } : {}),
-      // A device's write is a person's on his phone, and a companion op that names a person as
-      // its writer (companion-op.ts) is too: his park applies (user-ask-park.ts).
-      ...(record.actor?.kind === 'device' || record.person === true ? { byPerson: true } : {}),
+      ...(byPerson ? { byPerson: true } : {}),
     });
   } catch (err) {
     ctx.conflicts.retract(committed);

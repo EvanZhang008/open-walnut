@@ -196,9 +196,9 @@ describe('every phase write goes through the rule', () => {
   it('updateTask and updateTaskRaw both judge a park; the bulk copy writes and the board items path do not', () => {
     const tm = read('src/core/task-manager.ts')
     expect(fnBody(tm, 'export async function updateTask(')).toMatch(/parkOnUserAsk\(task, updates\.phase, \{/)
-    expect(fnBody(tm, 'function prepareRawUpdate(')).toMatch(/opts\?\.park \? parkOnUserAsk\(/)
+    expect(fnBody(tm, 'function prepareRawUpdate(')).toMatch(/opts\?\.writer \? parkOnUserAsk\(/)
     // updateTaskRaw and updateTasksRaw (a status pass's chunks) judge their writes by the one rule.
-    expect(fnBody(tm, 'function rawPrepareOptions(')).toMatch(/park: \{ person: opts\?\.byPerson === true && !opts\.actorSid/)
+    expect(fnBody(tm, 'function rawPrepareOptions(')).toMatch(/writer: \{ person: opts\?\.byPerson === true && !opts\.actorSid/)
     expect(fnBody(tm, 'function judgeRawRow(')).toMatch(/prepareRawUpdate\(task, patch, rawPrepareOptions\(opts\)\)/)
     expect(fnBody(tm, 'export async function updateTaskRaw(')).toMatch(/judgeRawRow\(task, updates, opts\)/)
     expect(fnBody(tm, 'export async function updateTasksRaw(')).toMatch(/judgeRawRow\(task, row\.patch, /)

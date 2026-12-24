@@ -466,10 +466,14 @@ describe('a turn the companion delivered itself (inbox-reply-direct)', () => {
       const run = (await mac.tm.addTask({ title: `Order 3${n}`, project: 'Acme' } as never)).task.id
       await mac.tm.updateTaskRaw(run, { tags: ['walnut:plugin-run'] }, { pluginRunMarker: true })
       await mac.sessions.createSessionRecord(sid, run, 'Acme', '/tmp', { title: `Order 3${n}` })
+      // Stopped here: its host started it again for his answer, and nobody on this Mac heard that turn.
+      await mac.sessions.updateSessionRecord(sid, { process_status: 'stopped' })
+      const before = await mac.tm.getTask(run)
       const id = await ask(`Pick a berth for order 3${n}`)
       const rec = direct(1, { opId: `ia-direct-run-${n}`, letterId: id, op: 'answer', actionId: 'a' }, { sessionId: sid, messageId: `ltr-ia-direct-run-${n}`, ...(unconfirmed ? { unconfirmed } : {}) })
       expect(await drainHanded([rec], 1)).toEqual([1])
       expect((await mac.tm.getTask(run)).tags ?? []).toEqual(unconfirmed ? ['walnut:plugin-run'] : [])
+      expect(await mac.tm.getTask(run)).toMatchObject(unconfirmed ? { phase: before.phase } : { phase: 'NEED_ACTION', unread: true })
     }
     expect(delivered.sends).toEqual([])
   })

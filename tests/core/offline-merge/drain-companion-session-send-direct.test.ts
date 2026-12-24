@@ -330,6 +330,58 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
     expect(delivered.sends).toEqual([])
   })
 
+  it('a run he closed on his phone after he wrote stays closed, whichever of the two drains first; a close no person made does not hold his message back', async () => {
+    let n = 0
+    const newRun = async (stopped: boolean) => {
+      n++
+      const sid = `eeeeeeee-5555-4555-8555-0000000001${String(n).padStart(2, '0')}`
+      const id = (await mac.tasks.addTask({ title: `Order 4${n}`, project: 'Garden' })).task.id
+      await mac.tasks.updateTaskRaw(id, { tags: ['walnut:plugin-run'], phase: 'IN_PROGRESS' }, { pluginRunMarker: true, fieldTimes: { at: iso(Date.now() - 7_200_000) } })
+      await mac.sessions.createSessionRecord(sid, id, 'Garden', '/tmp', { title: `Order 4${n}` })
+      if (stopped) await mac.sessions.updateSessionRecord(sid, { process_status: 'stopped' })
+      return { id, sid, n }
+    }
+    type Run = Awaited<ReturnType<typeof newRun>>
+    const wrote = (r: Run, ago: number, k = 'a') => companion.sent.noteSentWithoutLeader({ sessionId: r.sid, messageId: `qm-mobile-sd00000010${r.n}${k}`, text: 'and the hedge', madeAt: Date.now() - ago, how: 'direct', person: true })
+    const closed = (r: Run, ago: number, person: boolean, base = 'IN_PROGRESS') => {
+      const at = Date.now() - ago
+      const out = companion.journal.journalTaskFields({ opId: `op-phone-close-${r.n}`, taskId: r.id, fields: { phase: { base, value: 'COMPLETE', at }, status: { base: 'in_progress', value: 'done', at } }, ...(person ? { person: true } : {}) })
+      expect(out?.ok).toBe(true)
+    }
+    const drain = async () => expect(await mac.drain.drainCompanionJournalNow()).toMatchObject({ failed: 0 })
+    const HOUR = 3_600_000
+    for (const stopped of [true, false]) for (const closeFirst of [true, false]) {
+      const r = await newRun(stopped)
+      const steps = [async () => { await wrote(r, HOUR) }, async () => { closed(r, HOUR / 2, true) }]
+      for (const step of closeFirst ? steps.reverse() : steps) { await step(); await drain() }
+      const says = `${stopped ? 'stopped' : 'live'} session, his ${closeFirst ? 'close' : 'message'} first`
+      const t = await mac.tasks.getTask(r.id)
+      expect(t, says).toMatchObject({ phase: 'COMPLETE', completed_by_person: true })
+      expect(t.tags ?? [], says).toEqual([])
+      // Written after he closed it: it works again, and is no longer closed by him.
+      await wrote(r, 60_000, 'b')
+      await drain()
+      expect((await mac.tasks.getTask(r.id)).phase, `${says}, then he wrote again`).toBe(stopped ? 'NEED_ACTION' : 'IN_PROGRESS')
+      expect((await mac.tasks.getTask(r.id)).completed_by_person, says).toBeFalsy()
+    }
+    // The Mac's own sweep closed the run before his close drained: the close is his too.
+    const swept = await newRun(true)
+    await mac.tasks.completeTask(swept.id, { source: 'program-run-idle' })
+    closed(swept, HOUR / 2, true)
+    await drain()
+    await wrote(swept, HOUR)
+    await drain()
+    expect(await mac.tasks.getTask(swept.id)).toMatchObject({ phase: 'COMPLETE', completed_by_person: true })
+    // A close no person made (Walnut's, a session's): the run is his to read.
+    const notHis = await newRun(true)
+    closed(notHis, HOUR / 2, false)
+    await drain()
+    expect((await mac.tasks.getTask(notHis.id)).completed_by_person).toBeFalsy()
+    await wrote(notHis, HOUR)
+    await drain()
+    expect(await mac.tasks.getTask(notHis.id)).toMatchObject({ phase: 'NEED_ACTION', unread: true })
+  })
+
   it('an agent\'s send is not saved as his, and a record without the person mark is not filed', async () => {
     const before = JSON.stringify(await leadThreads())
     await companion.sent.noteSentWithoutLeader({ sessionId: SID, messageId: 'qm-mobile-sd0000000008', text: 'an agent wrote this', madeAt: Date.now(), how: 'direct', person: false })

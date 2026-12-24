@@ -563,6 +563,9 @@ interface ApplySessionPhaseOpts {
   /** For 'session:result': a death whose result may have been lost (the health monitor's remote dead
    *  recovery), no clean turn end: a program's run is not filed read for it (readMarkerForPhase). */
   resultLost?: boolean
+  /** For a replay: when the edge happened (ms, this server's clock). The phase is stamped with it
+   *  (task-field-times.ts), so what a person did after it and drains later still wins. */
+  at?: number
 }
 
 /** The edges of a turn a quiet turn never moves a phase on. */
@@ -873,6 +876,7 @@ async function movePhase(
         // sync-pull one) and drop completed_at, which only that layer can do
         // consistently for both the phase and the timestamp.
         reopenTerminal: reopensTerminal,
+        ...(opts?.at !== undefined ? { fieldTimes: { at: new Date(opts.at).toISOString() } } : {}),
         // The session machine is the one background writer allowed to end a
         // WAITING: a new turn or a prompt for the human is exactly its exit.
         leaveHeld: true,

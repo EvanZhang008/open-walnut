@@ -173,8 +173,8 @@ const FOLLOWER_SEND_CALLS: Record<string, Skip> = {
   // follower.send: a host replica's own away write, and a host server alone.
   'src/replica/write-port.ts': { n: 1, input: HOST_RECORD_INPUT, daemon: true, passes: /call\('follower\.send', \{[^}]*threadId: opts\.threadId/, person: /call\('follower\.send', \{[^\n]*opts\?\.person \? \{ person: true \}/ },
   // The host server's own page has no thread cards: its words are filed from the record, by Walnut's pick.
-  // Reached only with a paired device's token (requireDevice): the person's.
-  'src/host-server/alone-api.ts': { n: 1, input: HOST_RECORD_INPUT, daemon: true, passes: null, person: /call\('follower\.send', \{[^\n]*person: true \}/ },
+  // Reached only with a paired device's token (requireDevice): the person's, unless the request says it is not.
+  'src/host-server/alone-api.ts': { n: 1, input: HOST_RECORD_INPUT, daemon: true, passes: null, person: /const r = await call\('follower\.send', \{[^\n]*\.\.\.\(person \? \{ person \} : \{\}\)[\s\S]*await message\(sid, await readBody\(req\), device, isPerson\(req\)\)/ },
 }
 
 /**

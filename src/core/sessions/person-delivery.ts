@@ -33,9 +33,9 @@ export function personRecord(r: { person?: unknown; words?: unknown }): boolean 
 }
 
 /**
- * `at`: when he sent it, on this leader's clock. What happened to the task after it stands: a phase it
- * took since is kept, and a task completed since stays complete (by when the close was asked for:
- * offline-merge/held-close.ts closeAskedAt), except a run that is still the program's and that no person
+ * `at`: when he sent it, on this leader's clock. What happened to the task after it stands, by the time
+ * its phase carries (task-field-times.ts: a replayed write's own, never the drain's), whichever record
+ * drains first: a phase it took since is kept, and a task completed since stays complete, except a run that is still the program's and that no person
  * closed: the program or its idle sweep did (sessions/plugin-run.ts), not knowing he had written.
  *
  * A session that reads ended here was started for his message on its host, and nobody here heard that
@@ -57,18 +57,19 @@ export async function personMessageDelivered(input: { sessionId: string; taskId?
     // A lead that handed its project over is not reopened by a late message (org/retired-lead.ts).
     if (await (await import('../org/retired-lead.js')).retiredLead(taskId)) return
     const { adoptOnInput, applySessionPhase } = await import('../phase.js')
-    const { closeAskedAt } = await import('../offline-merge/held-close.js')
     const { latestEnd } = await import('./turn-ends.js')
     const complete = task.phase === 'COMPLETE'
     const programs = isProgramRunTask(task)
     const heardEnd = (latestEnd(sessionId, record) ?? 0) > at
-    const movedSince = heardEnd || (Date.parse(task.phase_changed_at ?? '') || 0) > at
+    // At `at` itself: this message already moved it (its other record, or a drain run again).
+    const phaseAt = Date.parse(task.field_at?.phase ?? task.phase_changed_at ?? task.completed_at ?? '') || 0
+    const movedSince = heardEnd || phaseAt >= at
     const ended = record?.process_status === 'stopped' || record?.process_status === 'error'
-    const reopens = complete && (!(closeAskedAt(task) > at) || (programs && !task.completed_by_person))
+    const reopens = complete && (!(phaseAt > at) || (programs && !task.completed_by_person))
     if (reopens || (!complete && ended && !movedSince)) {
-      await applySessionPhase(taskId, 'session:input', via, { sessionId, sendSource: source, reopenTerminal: true })
+      await applySessionPhase(taskId, 'session:input', via, { sessionId, sendSource: source, reopenTerminal: true, at })
       // No session is named: a retry of another turn of it holds nothing back here.
-      if (ended || heardEnd) await applySessionPhase(taskId, 'reconciler', via, { newPhase: 'NEED_ACTION' })
+      if (ended || heardEnd) await applySessionPhase(taskId, 'reconciler', via, { newPhase: 'NEED_ACTION', at })
       return
     }
     await adoptOnInput(taskId, source, via, task)
