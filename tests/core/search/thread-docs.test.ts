@@ -7,7 +7,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
-import { threadHitOf, threadToDocs, THREAD_DOC_KIND } from '../../../src/core/search/thread-docs.js'
+import { mergedSnippet, threadHitOf, threadToDocs, THREAD_DOC_KIND } from '../../../src/core/search/thread-docs.js'
 import { tokenize } from '../../../src/lib/hybrid-search/index.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { drainBackfill, makeTempDir, openTextIndex, type TextIndexHandle } from '../../lib/text-embed-index.js'
@@ -79,7 +79,8 @@ describe('threadToDocs', () => {
     const doc = threadToDocs(into, NODE).find((d) => d.title === 'Do we answer Rowan about the hedge?')
     expect(doc?.note).toBe(`Merged into "${into.title}"`)
     const hit = threadHitOf(doc!.ref, doc!.meta)
-    expect(hit).toMatchObject({ node: 'node-garden', threadId: into.id, closed: false, done: false })
+    expect(hit).toMatchObject({ node: 'node-garden', threadId: into.id, closed: false, done: false, mergedId: 'th-garden00009' })
+    expect(mergedSnippet(`${doc!.title}\n${doc!.note}`)).toBe(`Merged into "${into.title}"`)
     expect(hit?.messageId).toBeUndefined()
     // A merge with no title kept, or of the same title, adds nothing.
     const same = { ...into, wasBy: { a: { by: 'human', at: '2026-12-08T10:00:00.000Z' }, b: { by: 'human', at: '2026-12-08T10:00:00.000Z', title: into.title } } } as unknown as OrgThread

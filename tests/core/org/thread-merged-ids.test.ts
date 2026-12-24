@@ -160,7 +160,9 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('kee
 
   it('writes each pointer\'s id on the thread it joined, open or closed, and the id then names that thread', async () => {
     expect(threadIdNow(await store.readThreads('shed'), 'th-a00001')).toBe('th-a00001')
-    expect(await keepOldMergedIds()).toEqual({ tasks: 1, added: 3 })
+    // Three ids, and the title of th-c00002, whose id its merge kept without one.
+    expect(await keepOldMergedIds()).toEqual({ tasks: 1, added: 4 })
+    expect((await store.readThreads('shed')).threads.find((t) => t.id === 'th-b00003')?.wasBy?.['th-c00002']?.title).toBe('moved on')
     expect(await wasOf('shed', 'th-b00001')).toEqual(['th-a00001', 'th-a00002'])
     expect(await wasOf('shed', 'th-b00002')).toEqual(['th-c00001'])
     // With the title each had, which its pointer loses after a week.
@@ -182,6 +184,15 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('kee
     const door = (await store.readThreads('shed')).threads.find((t) => t.id === 'th-b00001')!
     expect(door).toMatchObject({ state: 'working', updatedAt: iso(5), title: 'the shed door sticks' })
     expect(door.messages).toHaveLength(1)
+  })
+
+  it('a thread merged on its own task goes onto the thread it joined where that one lives now', async () => {
+    const merged = (id: string, into: string, title: string) => ({ ...pointer(id, 'hedge', 'hedge'), title, movedTo: undefined, mergedInto: { id: into, title: 'x', by: 'task:hedge', at: iso(12) } }) as unknown as OrgThread
+    // Merged into th-b00001 on `hedge`, whose copy moved to `shed` since and still lists it.
+    await seed('hedge', [merged('th-e00001', 'th-b00001', 'Do we answer Rowan?'), { ...pointer('th-b00001', 'hedge', 'shed'), was: ['th-e00001'] } as OrgThread])
+    await keepOldMergedIds()
+    expect((await store.readThreads('shed')).threads.find((t) => t.id === 'th-b00001')?.wasBy?.['th-e00001']?.title).toBe('Do we answer Rowan?')
+    expect((await store.readThreads('hedge')).threads.find((t) => t.id === 'th-b00001')?.wasBy).toBeUndefined()
   })
 
   it('a second pass writes nothing', async () => {

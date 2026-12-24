@@ -36,19 +36,27 @@ export async function keepOldMergedIds(): Promise<{ tasks: number; added: number
   // Threads off as a whole (the experiment threads): what is kept is left as it is.
   if (homeWritesStopped() || !(await import('./keeps-threads.js')).threadsOnNow()) return { tasks: 0, added: 0 };
   const store = await import('./threads-store.js');
-  const joined = new Map<string, MergedId[]>();
+  // Where each thread that is no longer on a node went: moved, merged there, or merged here.
+  const went = new Map<string, { task: string; id: string }>();
+  const merged: Array<{ task: string; id: string; was: NonNullable<MergedId['was']> }> = [];
   for (const node of await store.threadTaskIds()) {
     const file = await store.readThreads(node).catch(() => null);
     for (const t of file?.threads ?? []) {
-      const m = t.mergedInto;
-      const to = t.movedTo;
-      const elsewhere = to?.merged && to.task && to.task !== node ? to : undefined;
-      const task = elsewhere?.task ?? (m ? m.task ?? node : undefined);
-      const into = elsewhere?.merged ?? m?.id;
-      if (!task || !into) continue;
-      const { by, at } = m ?? elsewhere!;
-      joined.set(task, [...(joined.get(task) ?? []), { id: t.id, into, was: { by, at, title: t.title } }]);
+      const [to, m] = [t.movedTo, t.mergedInto];
+      if (to?.task && to.task !== node) went.set(`${node}/${t.id}`, { task: to.task, id: to.merged ?? t.id });
+      else if (m) went.set(`${node}/${t.id}`, { task: m.task ?? node, id: m.id });
+      else continue;
+      const at = m ?? (to?.merged ? to : undefined);
+      if (at) merged.push({ task: node, id: t.id, was: { by: at.by, at: at.at, title: t.title } });
     }
+  }
+  const joined = new Map<string, MergedId[]>();
+  for (const { task, id, was } of merged) {
+    // To the thread as it is now, through every move and merge since.
+    const seen = new Set<string>();
+    let end = { task, id };
+    for (let next = went.get(`${task}/${id}`); next && !seen.has(`${next.task}/${next.id}`); next = went.get(`${next.task}/${next.id}`)) { seen.add(`${next.task}/${next.id}`); end = next; }
+    if (end.id !== id) joined.set(end.task, [...(joined.get(end.task) ?? []), { id, into: end.id, was }]);
   }
   let tasks = 0;
   let added = 0;

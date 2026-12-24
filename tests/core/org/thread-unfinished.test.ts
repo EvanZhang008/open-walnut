@@ -30,6 +30,7 @@ const thread = (id: string, title: string, over: Partial<OrgThread> = {}): OrgTh
 const threads = (): OrgThread[] => [
   // The reply to Rowan was merged into the hedge thread while he still thought about it.
   thread('th-b00001', 'Trim the hedge', {
+    latest: 'Hedge: shears are ordered',
     was: ['th-a00001', 'th-a00002'],
     wasBy: { 'th-a00001': { by: `task:${NODE}`, at: iso(20), title: 'Do we answer Rowan about the fence?' }, 'th-a00002': { by: `task:${NODE}`, at: iso(21) } },
     messages: [
@@ -52,7 +53,20 @@ describe('which threads are judged', () => {
     const read = r.cases[0]!.parts.map(([n, t]) => `${n}: ${t}`).join('\n')
     expect(read).toContain('I want to understand it first')
     expect(read).toContain('which shears?')
-    expect(read).not.toContain('Trim the hedge in May')
+    expect(read).toContain('Hedge: shears are ordered')
+    expect(read).toContain('The person wrote, in the thread that was merged')
+  })
+
+  it('reads what the agent asked in a reply, a thread merged twice, and never the copy a move left behind', () => {
+    const [hedge] = threads()
+    // Merged on again: its messages carry the later thread's id now.
+    const twice = { ...hedge!, messages: hedge!.messages.map((m) => (m.mergedFrom ? { ...m, mergedFrom: 'th-z00001' } : m)) } as OrgThread
+    Object.assign(twice.messages[1]!, { replies: [{ id: 'rp-1', from: 'node', at: iso(12), text: 'Shall I send Rowan this answer?' }] })
+    const read = unfinishedCases(NODE, [twice]).cases[0]!.parts.map(([n, t]) => `${n}: ${t}`).join('\n')
+    expect(read).toContain('do not answer Rowan yet')
+    expect(read).toContain('Shall I send Rowan this answer?')
+    const left = { ...hedge!, closed: { how: 'dropped', at: iso(50), by: 'agent' }, movedTo: { task: 'other', title: 'x', at: iso(50), by: 'agent', kind: 'work' } } as OrgThread
+    expect(unfinishedCases(NODE, [left])).toMatchObject({ cases: [], mergedUntitled: 0 })
   })
 
   it('reads an answer of its form alone', () => {
@@ -86,8 +100,16 @@ describe('a run over the store', () => {
     expect(run.counts.merged).toEqual({ finished: 0, tracked: 0, lost: 1 })
     expect(run.counts.closed_by_agent).toEqual({ finished: 1, tracked: 0, lost: 0 })
     expect(run.rows).toEqual([expect.objectContaining({ id: 'th-a00001', into: 'th-b00001', kind: 'decision', left: 'Rowan waits for a reply.' })])
-    const copies = JSON.parse(await fsp.readFile(run.file!, 'utf-8')) as Array<{ id: string; thread: OrgThread }>
-    expect(copies.map((c) => [c.id, c.thread.id])).toEqual([['th-a00001', 'th-b00001']])
+    const copies = (await fsp.readFile(run.file!, 'utf-8')).trim().split('\n').map((l) => JSON.parse(l) as { rows: Array<{ id: string }>; thread: OrgThread })
+    expect(copies.map((c) => [c.rows.map((x) => x.id), c.thread.id])).toEqual([[['th-a00001'], 'th-b00001']])
     expect((await store.readThreads(NODE)).threads).toEqual(before)
+  })
+
+  it('a run that broke says so, never a whole count of nothing', async () => {
+    const spy = vi.spyOn(store, 'listThreadNodes').mockRejectedValueOnce(new Error('no store'))
+    const run = startUnfinishedCount()
+    await unfinishedRun()
+    expect(run).toMatchObject({ failed: 'no store', total: 0 })
+    spy.mockRestore()
   })
 })

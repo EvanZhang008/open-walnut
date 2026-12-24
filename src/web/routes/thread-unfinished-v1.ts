@@ -18,7 +18,7 @@ async function answer(req: Request, res: Response, start: boolean): Promise<void
     const c = start ? m.startUnfinishedCount() : m.unfinishedCount()
     if (!c) { res.json({ running: false, counted: false }); return }
     const { rows, ...numbers } = c
-    res.status(c.endedAt ? 200 : 202).json({ running: !c.endedAt, counted: !!c.endedAt, ...numbers, ...(req.query.rows === '1' ? { rows } : {}) })
+    res.status(c.endedAt ? 200 : 202).json({ running: !c.endedAt, counted: !!c.endedAt && !c.failed, ...numbers, ...(req.query.rows === '1' ? { rows } : {}) })
   } catch (err) { fail(req, res, err) }
 }
 

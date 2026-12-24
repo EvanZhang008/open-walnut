@@ -765,7 +765,8 @@ export function keepMergedIds(file: ThreadsFile, joined: readonly MergedId[]): {
   let threads = file.threads;
   const added: Array<{ id: string; into: string }> = [];
   for (const j of joined) {
-    const holder = threads.find((t) => Array.isArray(t.was) && t.was.includes(j.id));
+    // The copy a moved thread left behind is no holder: search reads the thread where it is now.
+    const holder = threads.find((t) => !movedAway(t) && Array.isArray(t.was) && t.was.includes(j.id));
     if (holder) {
       if (!j.was?.title || holder.wasBy?.[j.id]?.title) continue;
       const titled: OrgThread = { ...holder, wasBy: { ...holder.wasBy, [j.id]: { ...j.was, ...holder.wasBy?.[j.id] } } };
@@ -2409,14 +2410,30 @@ export function splitThreadMessage(file: ThreadsFile, threadId: string, messageI
   const { mergedFrom, ...moved } = withoutJoin(msg);
   const first = hisMessageThread(moved, { id: newId, title: fallbackTitle(msg.text, lang), createdAt: msg.at, updatedAt: at, by }, { split: at });
   const rest = cur.messages.filter((m) => m.id !== messageId && going.has(m.id)).map(withoutJoin);
-  const thread: OrgThread = rest.length ? { ...first, messages: [first.messages[0]!, ...rest].sort((a, b) => a.at.localeCompare(b.at)) } : first;
-  const settled = opts.keepOpen ? from : ackReaction(from, by, at);
+  // The last message of a merged thread takes that thread's id and title along (OrgThread.was, wasBy): they name the thread its words are in.
+  const left = new Set(from.messages.map((m) => m.mergedFrom));
+  const origins = new Set(cur.messages.filter((m) => going.has(m.id) && m.mergedFrom && !left.has(m.mergedFrom)).map((m) => m.mergedFrom!));
+  const ids = wasSplit(from, origins);
+  const thread: OrgThread = { ...first, ...ids.out, ...(rest.length ? { messages: [first.messages[0]!, ...rest].sort((a, b) => a.at.localeCompare(b.at)) } : {}) };
+  const settled = opts.keepOpen ? ids.kept : ackReaction(ids.kept, by, at);
   return {
     file: { ...file, threads: [...file.threads.map((t) => (t.id === threadId ? settled : t)), thread] },
     thread, from: settled, closedFrom: !cur.closed && !!settled.closed,
     // A message a merge brought in, taken back out alone: the merge is undone (ThreadMessage.mergedFrom).
     undo: !!mergedFrom && going.size === 1,
   };
+}
+
+/** The ids of `out` taken off `t` (`kept`), and the fields that put them on the thread their messages went to. Pure. */
+function wasSplit(t: OrgThread, out: ReadonlySet<string>): { kept: OrgThread; out: Pick<OrgThread, 'was' | 'wasBy'> } {
+  const goes = (t.was ?? []).filter((id) => out.has(id));
+  if (!goes.length) return { kept: t, out: {} };
+  const part = (ids: readonly string[]): Pick<OrgThread, 'was' | 'wasBy'> => {
+    const by = Object.entries(t.wasBy ?? {}).filter(([id]) => ids.includes(id));
+    return { ...(ids.length ? { was: [...ids] } : {}), ...(by.length ? { wasBy: Object.fromEntries(by) } : {}) };
+  };
+  const { was, wasBy: _by, ...rest } = t;
+  return { kept: { ...rest, ...part(was!.filter((id) => !out.has(id))) }, out: part(goes) };
 }
 
 /**

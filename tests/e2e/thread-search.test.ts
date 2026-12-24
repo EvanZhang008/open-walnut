@@ -106,6 +106,8 @@ describe('thread search on a real server', () => {
       const found = await threadRows('fig tree pruned')
       expect(found[0]?.thread?.threadId).toBe(blueberry)
       expect(found.some((r) => r.thread?.threadId === figId)).toBe(false)
+      // By the title it had: the row says where it went, by name, and opens that thread.
+      expect(found.find((r) => r.snippet.startsWith('Merged into "'))).toMatchObject({ title: expect.stringContaining('fig tree'), snippet: expect.stringMatching(/^Merged into ".+"$/), thread: { threadId: blueberry } })
     }, { timeout: 15_000, interval: 100 })
   }, 40_000)
 

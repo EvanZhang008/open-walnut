@@ -16,7 +16,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
-  CLOSED_KEEP_MS, emptyThreads, fileMessage, mergeThreads, normalizeThreads, splitMessageInto, sweepClosed, threadIdNow, THREAD_CLOSE_HOWS,
+  splitThreadMessage, CLOSED_KEEP_MS, emptyThreads, fileMessage, mergeThreads, normalizeThreads, splitMessageInto, sweepClosed, threadIdNow, THREAD_CLOSE_HOWS,
   type ThreadsFile,
 } from '../../../src/core/org/threads-model.js'
 import { releaseThreadsReader } from '../../helpers/release-threads-reader.js'
@@ -98,6 +98,16 @@ describe('a merge leaves a closed record', () => {
     const kept = normalizeThreads(JSON.parse(JSON.stringify(sweepClosed(again, later).file)), TASK)
     expect(kept.threads.map((t) => t.id)).toEqual([third.thread.id])
     expect(Object.values(kept.threads[0]!.wasBy ?? {}).map((w) => w.title).sort()).toEqual(['the fence posts by the gate are loose too', 'the orchard fence leans to the north'])
+  })
+
+  it('its id and title go with its last message when that one is split out, so they name the thread its words are in', () => {
+    const { f, a, b } = two()
+    const merged = mergeThreads(f, b, a, NODE, at(250))
+    const words = merged.thread.messages.find((m) => m.mergedFrom === b)!
+    const r = splitThreadMessage(merged.file, a, words.id, NODE, at(300))
+    expect(r.thread.wasBy?.[b]?.title).toBe('the fence posts by the gate are loose too')
+    expect(threadIdNow(r.file, b)).toBe(r.thread.id)
+    expect([r.from.was, r.from.wasBy]).toEqual([undefined, undefined])
   })
 
   it('a thread made only to carry one message on (thread_split with merge_into) leaves none', () => {

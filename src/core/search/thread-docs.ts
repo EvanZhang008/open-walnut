@@ -25,6 +25,9 @@ import { USER_STATE_LABELS } from '../user-status.js';
 export const THREAD_DOC_KIND = 'thread';
 /** The head of a document that is a merged thread's title (threadDocRef). */
 const MERGED_HEAD = 'was-';
+const MERGED_INTO = 'Merged into "';
+/** A merged title's hit says where the thread went, whole: a snippet cut around the matched title loses it. */
+export const mergedSnippet = (text: string): string => text.slice(Math.max(0, text.lastIndexOf(MERGED_INTO))).trim();
 /**
  * The prefix of a thread doc's machine record, the one meta token threadHitOf reads back. Letters
  * only: change its last letter when the document shape changes (it salts every thread doc's content
@@ -67,6 +70,8 @@ export interface ThreadHit {
   status?: RequestStatus;
   /** He or the node closed the thread. */
   closed: boolean;
+  /** The hit is the title a thread merged into this one had: that thread's id. */
+  mergedId?: string;
   /** The request's status is Done or the thread is closed. */
   done: boolean;
   /** The request's newest time (ISO). */
@@ -155,7 +160,7 @@ function mergedTitleDoc(t: OrgThread, node: ThreadNode, id: string, title: strin
     ref: threadDocRef(node.taskId, t.id, `${MERGED_HEAD}${id}`),
     title,
     summary: '',
-    note: `Merged into "${t.title ?? ''}"`,
+    note: `${MERGED_INTO}${t.title ?? ''}"`,
     meta: sep([node.title ? `Agent: ${node.title}` : undefined, t.closed ? 'Closed' : undefined, machineRecord('none', !!t.closed, undefined, at)]),
     updatedAt: ms(at) || ms(t.updatedAt),
     identifiers: [id],
@@ -199,6 +204,7 @@ export function threadHitOf(ref: string, meta: string | undefined): ThreadHit | 
     threadId,
     ...(m?.[3] ? { req: Number(asDigits(m[3])) } : {}),
     ...(head !== 'opener' && head !== 'thread' && !head.startsWith(MERGED_HEAD) ? { messageId: head } : {}),
+    ...(head.startsWith(MERGED_HEAD) ? { mergedId: head.slice(MERGED_HEAD.length) } : {}),
     ...(status ? { status } : {}),
     closed,
     done: closed || status === 'done',

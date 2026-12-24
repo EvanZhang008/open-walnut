@@ -14,7 +14,7 @@ import type { SessionRecord, Task } from './types.js';
 import type { QuerySegments } from '../lib/hybrid-search/index.js';
 import { foldWidth } from '../lib/hybrid-search/tokenizer.js';
 import { refNamesId } from '../lib/id-ref.js';
-import { threadHitOf, threadScopePrefixes, type ThreadHit } from './search/thread-docs.js';
+import { mergedSnippet, threadHitOf, threadScopePrefixes, type ThreadHit } from './search/thread-docs.js';
 import { onThreadIndexWritten } from './search/thread-index-written.js';
 
 import type { SearchType } from './search-types.js';
@@ -1430,7 +1430,7 @@ async function searchInner(
           results.push({
             type: 'thread',
             title: hit.title,
-            snippet: extractSnippet(hit.text, normalizedQuery),
+            snippet: thread.mergedId ? mergedSnippet(hit.text) : extractSnippet(hit.text, normalizedQuery),
             taskId: thread.node,
             thread,
             score: hit.score,

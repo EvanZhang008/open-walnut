@@ -22,7 +22,7 @@ import { WALNUT_HOME } from '../../constants.js';
 import { log } from '../../logging/index.js';
 import { withoutCredentials } from '../credential-text.js';
 import { auditRead, newMarker } from './thread-audit-call.js';
-import type { OrgThread, ThreadMessage } from './threads-model.js';
+import { sortedThreads, type OrgThread, type ThreadMessage } from './threads-model.js';
 
 const READS_AT_ONCE = 6;
 /** The model's thinking and one line (thread-describe.ts READ_TOKENS). */
@@ -61,42 +61,60 @@ export interface UnfinishedCount {
   mergedUntitled: number;
   counts: Record<UnfinishedCase['how'], Record<UnfinishedState, number>>;
   rows: UnfinishedRow[];
+  /** Why the run ended before its end; its numbers are not whole then. */
+  failed?: string;
   /** Where the copies are. */
   file?: string;
 }
 
 const cut = (s: string | undefined, max: number): string => { const x = (s ?? '').trim(); return x.length <= max ? x : `${x.slice(0, max)} [cut]`; };
-const said = (m: ThreadMessage): Array<[string, string]> => [[`The person wrote (${m.at})`, cut(m.text, 1200)], ['The agent answered', cut(m.answer?.text, 1500)]];
+/** The newest things said a read is shown. */
+const SAID_MAX = 24;
+type Said = { at: string; who: string; text: string };
+type Holder = { replies?: ReadonlyArray<{ text?: string; at?: string }> };
+const repliesOf = (h: unknown): Said[] => ((h as Holder | undefined)?.replies ?? []).flatMap((x) => (x?.text?.trim() ? [{ at: x.at ?? '', who: 'The agent wrote', text: x.text }] : []));
+const saidOn = (m: ThreadMessage, mark = ''): Said[] => [
+  { at: m.at, who: `The person wrote${mark}`, text: m.text ?? '' },
+  ...[...(m.answer?.text ? [{ at: m.answer.at, who: 'The agent wrote', text: m.answer.text }] : []), ...repliesOf(m)].map((x) => ({ ...x, who: `${x.who}${mark}` })),
+];
+/** Everything said, oldest first, each text once: an answer is filed as a reply too, and what the agent asked only as one. */
+function inOrder(all: Said[]): Array<[string, string]> {
+  const seen = new Set<string>();
+  return all.filter((x) => x.text.trim() && !seen.has(x.text.trim()) && !!seen.add(x.text.trim()))
+    .sort((x, y) => x.at.localeCompare(y.at)).slice(-SAID_MAX).map((x) => [`${x.who} (${x.at})`, cut(x.text, 1200)]);
+}
+const opened = (t: OrgThread): Said[] => [...(t.opener?.text ? [{ at: t.opener.at, who: 'The agent began with', text: t.opener.text }] : []), ...repliesOf(t.opener)];
 
 /** The threads of a node to judge, each with what the model reads of it; what is left out, counted. Pure. */
 export function unfinishedCases(node: string, threads: readonly OrgThread[]): { cases: Array<{ c: UnfinishedCase; t: OrgThread; parts: Array<[string, string]> }>; closedByHim: number; mergedUntitled: number } {
   const open = threads.filter((t) => !t.closed);
-  const names = (but?: string): [string, string] => ['Threads open now', open.filter((t) => t.id !== but).slice(0, OPEN_NAMES).map((t) => `- ${cut(t.title, 120)}${t.tldr ? `: ${cut(t.tldr, 120)}` : ''}`).join('\n')];
+  const names = (but?: string): [string, string] => ['Threads open now', sortedThreads(open).filter((t) => t.id !== but).slice(0, OPEN_NAMES).map((t) => `- ${cut(t.title, 120)}${t.latest ? `: ${cut(t.latest, 120)}` : ''}`).join('\n')];
   const cases: Array<{ c: UnfinishedCase; t: OrgThread; parts: Array<[string, string]> }> = [];
   let closedByHim = 0;
   let mergedUntitled = 0;
   for (const t of threads) {
+    // The copy a move left behind: the thread is judged where it is now.
+    if (t.movedTo) continue;
     for (const [id, was] of Object.entries(t.wasBy ?? {})) {
       if (!was.title) { if (t.messages.some((m) => m.mergedFrom === id && m.via !== 'chat')) mergedUntitled++; continue; }
-      const its = t.messages.filter((m) => m.mergedFrom === id);
-      const since = t.messages.filter((m) => m.mergedFrom !== id && m.at > was.at);
       cases.push({
         c: { node, id, title: was.title, how: 'merged', at: was.at, into: t.id }, t,
         parts: [
-          ['Title of the thread that was merged', was.title], ...its.slice(-6).flatMap(said),
-          [`It was merged (${was.at}) into the thread`, t.title], ...since.slice(-6).flatMap(said),
-          ['The newest card words of the thread it went into', cut([t.tldr, t.ask, t.reply].filter(Boolean).join('\n'), 2500)],
+          // The whole kept thread: a later merge writes over which message came from where, and what the agent asked is filed among its replies.
+          ['Title of the thread that was merged', was.title], [`It was merged (${was.at}) into the thread`, t.title],
+          ...inOrder([...opened(t), ...t.messages.flatMap((m) => saidOn(m, m.mergedFrom === id ? ', in the thread that was merged' : ''))]),
+          ['The newest card words of the thread it went into', cut([t.latest, t.ask, t.reply].filter(Boolean).join('\n'), 2500)],
           ...(t.closed ? [['That thread was closed too', t.closed.at] as [string, string]] : []), names(t.id),
         ],
       });
     }
-    if (!t.closed || t.movedTo || t.mergedInto) continue;
+    if (!t.closed || t.mergedInto) continue;
     if (t.closed.by === 'human' || t.closed.onHisWord) { closedByHim++; continue; }
     cases.push({
       c: { node, id: t.id, title: t.title, how: t.closed.by === 'agent' || t.closed.settled ? 'closed_by_walnut' : 'closed_by_agent', at: t.closed.at }, t,
       parts: [
-        ['Title', t.title], ['How it began, by the agent', cut(t.opener?.text, 2000)], ...t.messages.slice(-8).flatMap(said),
-        ['What it asked the person last', cut(t.ask ?? undefined, 500)], ['The newest words on its card', cut([t.tldr, t.reply].filter(Boolean).join('\n'), 2500)],
+        ['Title', t.title], ...inOrder([...opened(t), ...t.messages.flatMap((m) => saidOn(m))]),
+        ['What it asked the person last', cut(t.ask ?? undefined, 500)], ['The newest words on its card', cut([t.latest, t.reply].filter(Boolean).join('\n'), 2500)],
         [`It was closed (${t.closed.at})`, t.closed.why ?? t.closed.how], names(),
       ],
     });
@@ -135,6 +153,7 @@ export function startUnfinishedCount(): UnfinishedCount {
   };
   last = out;
   running = count(out).catch((err: unknown) => {
+    out.failed = err instanceof Error ? err.message : String(err);
     log.task.warn('unfinished threads: the count failed', { error: err instanceof Error ? err.message : String(err) });
   }).finally(() => { out.endedAt = new Date().toISOString(); running = null; });
   return out;
@@ -150,26 +169,27 @@ async function count(out: UnfinishedCount): Promise<void> {
     todo.push(...r.cases);
   }
   out.total = todo.length;
-  const copies: Array<UnfinishedRow & { thread: OrgThread }> = [];
+  const copies = new Map<OrgThread, UnfinishedRow[]>();
   const lane = async (): Promise<void> => {
     for (let x = todo.shift(); x !== undefined; x = todo.shift()) {
       const marker = newMarker();
       const input = [marker, ...x.parts.filter(([, text]) => text).map(([name, text]) => `${name}: ${text}`), marker].join('\n');
-      const a = readUnfinished((await auditRead('unfinished', { system: UNFINISHED_PROMPT, input, taskId: x.c.node, maxTokens: READ_TOKENS, directMs: READ_MS, capMs: READ_MS })).text);
+      const a = readUnfinished((await auditRead('unfinished', { system: UNFINISHED_PROMPT, input, taskId: x.c.node, maxTokens: READ_TOKENS, directMs: READ_MS })).text);
       if (!a) { out.unread++; continue; }
       out.read++;
       out.counts[x.c.how][a.state]++;
       if (a.state === 'finished') continue;
       const row = { ...x.c, ...a };
       out.rows.push(row);
-      copies.push({ ...row, thread: x.t });
+      copies.set(x.t, [...(copies.get(x.t) ?? []), row]);
     }
   };
   await Promise.all(Array.from({ length: READS_AT_ONCE }, lane));
-  if (copies.length) {
-    const file = path.join(WALNUT_HOME, 'org', 'threads-backup', 'unfinished', `${out.startedAt.replace(/[:.]/g, '-')}.json`);
+  if (copies.size) {
+    const file = path.join(WALNUT_HOME, 'org', 'threads-backup', 'unfinished', `${out.startedAt.replace(/[:.]/g, '-')}.jsonl`);
     await fsp.mkdir(path.dirname(file), { recursive: true });
-    await fsp.writeFile(file, JSON.stringify(copies), { mode: 0o600 });
+    // One line per thread, so no write holds the loop for all of them.
+    for (const [thread, rows] of copies) await fsp.appendFile(file, `${JSON.stringify({ rows, thread })}\n`, { mode: 0o600 });
     out.file = file;
   }
   log.task.info('unfinished threads: counted', { total: out.total, read: out.read, unread: out.unread, counts: out.counts, file: out.file });
