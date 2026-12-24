@@ -1,5 +1,5 @@
 import { INITIAL_HISTORY_TURNS } from '@open-walnut/history-turn-window';
-import { chatsReadWritten, writtenReadSent } from '@/cache/written-answers';
+import { chatReadsWritten, writtenReadSent } from '@/cache/written-answers';
 import { apiGet, apiPatch, apiPost, apiPut, ApiError, type FetchLane } from './client';
 import { SharedReads } from './shared-read';
 import { readSessionRecord, type SessionRecordReadOptions } from './session-record-read';
@@ -410,10 +410,10 @@ async function fetchSessionHistoryOnce(
     params.anchorTail = String(opts.anchorTail ?? 0);
   }
   if (opts?.raw) params.raw = '1';
-  // A chat's open (its first screen, its whole read) brings the replies as written with the rows while
-  // its chats read them, for the chat's reader of them alone (cache/written-answers.ts). `written`
+  // A chat's open (its first screen, its whole read) brings the replies as written with the rows when
+  // the chat reads them, for its reader of them alone (cache/written-answers.ts). `written`
   // names such a read: a `raw` one without it is the reader's own, or the raw view's.
-  else if (opts?.since === undefined && (opts?.tail ?? 0) >= HISTORY_TAIL_LIMIT && chatsReadWritten()) { params.raw = '1'; params.written = '1'; }
+  else if (opts?.since === undefined && (opts?.tail ?? 0) >= HISTORY_TAIL_LIMIT && chatReadsWritten(sessionId)) { params.raw = '1'; params.written = '1'; }
   if (opts?.reviseIds && opts.reviseIds.length > 0) params.revise = opts.reviseIds.join(',');
   if (opts?.rowLines && opts.since !== undefined) params.lines = opts.rowLines === 'wide' ? 'wide' : '1';
   // This client takes a read still arriving as `loading` (a full read joins it, a delta's 503

@@ -1,8 +1,8 @@
 /**
  * Which history reads ask for the replies as written (web/src/api/sessions.ts, `raw=1&written=1`):
- * a chat's open (its first screen, its whole read), and only while the page's chats read them. With
- * both experiments off every read is sent exactly as before, and a read that is no open is the same
- * either way. The rows handed on carry no raw field, whatever the answer was.
+ * a chat's open (its first screen, its whole read), and only when that chat reads them: every chat with
+ * hidden parts on, a chat that draws thread cards with only those on. Otherwise every read is sent
+ * exactly as before, and a read that is no open is the same either way. The rows handed on carry no raw field, whatever the answer was.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -12,7 +12,7 @@ vi.mock('@/stream/flight-recorder', () => ({ recordFlight: vi.fn() }))
 vi.mock('@/hooks/useExperimental', async (orig) => ({ ...(await orig<object>()), experimentalOn: (id: string) => mocks.on.has(id) }))
 
 import { fetchSessionHistory, fetchSessionHistoryBefore } from '@/api/sessions'
-import { HELD_SESSIONS, HOLD_MS, forgetWrittenAnswers, writtenAnswersOf } from '@/cache/written-answers'
+import { HELD_SESSIONS, HOLD_MS, forgetWrittenAnswers, noteChatReadsWritten, writtenAnswersOf } from '@/cache/written-answers'
 
 const SID = 'sess-garden'
 const NOTE = { who: 'walnut', kind: 'note', text: 'a note for the model' }
@@ -42,6 +42,7 @@ beforeEach(() => {
   mocks.apiGet.mockReset()
   mocks.apiGet.mockImplementation(async () => ({ messages: structuredClone(ROWS), cursor: 2 }))
   forgetWrittenAnswers()
+  noteChatReadsWritten(SID, false)
 })
 afterEach(() => { vi.useRealTimers() })
 
@@ -52,8 +53,16 @@ describe('which reads ask for the replies as written', () => {
     expect(writtenAnswersOf(SID)).toEqual({ list: [], waiting: false })
   })
 
-  it.each(['chat_hidden_parts', 'threads_chat_cards'].flatMap((id) => READS.map((r) => ({ id, ...r }))))('$id on: $what', async ({ id, ask, query, open }) => {
+  it.each(READS)('only thread cards on, and the chat drawn plain (as every chat until its choice is made): $what is sent as it always was', async ({ ask, query }) => {
+    mocks.on.add('threads_chat_cards')
+    noteChatReadsWritten('sess-another', true)
+    await ask()
+    expect(sent()).toEqual([query])
+  })
+
+  it.each(['chat_hidden_parts', 'threads_chat_cards'].flatMap((id) => READS.map((r) => ({ id, ...r }))))('$id on, in a chat that reads them: $what', async ({ id, ask, query, open }) => {
     mocks.on.add(id)
+    if (id === 'threads_chat_cards') noteChatReadsWritten(SID, true)
     await ask()
     const q = new URLSearchParams(sent()[0])
     expect([q.get('raw'), q.get('written')]).toEqual(open ? ['1', '1'] : [new URLSearchParams(query).get('raw'), null])
@@ -85,7 +94,7 @@ describe('what such an answer hands on', () => {
     mocks.apiGet.mockImplementation(async () => ({ messages: structuredClone(old), snapshot: 'x' }))
     await screen()
     expect(writtenAnswersOf(SID).list).toEqual([])
-    mocks.on.clear(); mocks.on.add('threads_chat_cards')
+    mocks.on.clear(); mocks.on.add('threads_chat_cards'); noteChatReadsWritten(SID, true)
     await screen()
     expect(writtenAnswersOf(SID).list).toHaveLength(1)
   })

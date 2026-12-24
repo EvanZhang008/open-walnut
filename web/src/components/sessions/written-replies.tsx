@@ -48,7 +48,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { log } from '@/utils/log';
 import type { HistoryAside, SessionHistoryMessage } from '@/types/session';
 import { forgetWrittenRead, keepWrittenRead, keptWrittenRead, touchWrittenRead, writtenReadGeneration } from '@/cache/written-replies-kept';
-import { useWrittenAnswers, writtenAnswersOf, type WrittenAnswer } from '@/cache/written-answers';
+import { noteChatReadsWritten, useWrittenAnswers, writtenAnswersOf, type WrittenAnswer } from '@/cache/written-answers';
 import { PAGE_HOPS, changedSince, heldByAnswer, marksAfter, marksOf, pageHop, readFrom, rowsToRead, settledBy, type WrittenRead, type WrittenRow } from './written-replies-model';
 import { ChatCardsThreads } from './chat-cards-threads';
 
@@ -186,6 +186,8 @@ const NO_ROWS: ReadRows = { written: NONE, asides: new Map() };
 export function useWrittenReplies(sessionId: string | null | undefined, rows: readonly WrittenRow[], engineName: string, quiet = true, drawnFrom?: { sid: string; id: string | null }, unread?: { current: boolean }, cards = false): WrittenReplies | null {
   const inPlace = useExperimental('chat_hidden_parts');
   const on = inPlace || cards;
+  // Before the chat's own reads go out (they are asked after the commit), so that they bring what it reads.
+  useLayoutEffect(() => { if (sessionId) noteChatReadsWritten(sessionId, on); }, [sessionId, on]);
   // Read once for the chat, not by every row.
   const engine = useHiddenPartsEngine();
   const unseen = useHiddenPartsUnseen();
@@ -293,7 +295,7 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
     const last = lastIdOf(rows);
     const ids: string[] = [];
     const got = { written: new Map<string, string>(), asides: new Map<string, readonly HistoryAside[] | null>() };
-    // The newest first: a row two answers hold is the newer one's.
+    // The best first: a row two answers hold is the later one's in the list.
     const seen = new Set<string>();
     for (const answer of [...answers.list].reverse()) {
       const had = taken.current.get(answer);
@@ -302,7 +304,9 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
       const fresh = new Set(heldByAnswer(marks, marksOf(answer.rows), answer.askedAt < endedAt.current ? last : undefined).filter((id) => {
         if (seen.has(id)) return false;
         seen.add(id);
-        return !mine.has(id) || read.current.entry !== entry || read.current.marks.get(id) !== marks.get(id);
+        // Once an answer has said what stands beside a row it says no more of it: what was read since is newer.
+        // A saved first screen says nothing of a row already read.
+        return !mine.has(id) && !(answer.saved && read.current.entry === entry && read.current.marks.get(id) === marks.get(id));
       }));
       if (fresh.size === 0) continue;
       const part = rowsRead(answer.rows.filter((m) => m.msgId && fresh.has(m.msgId)));

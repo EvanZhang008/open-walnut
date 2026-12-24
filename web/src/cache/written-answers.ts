@@ -22,9 +22,13 @@ export const HOLD_MS = 30_000;
 /** Sessions whose answers are held at once. */
 export const HELD_SESSIONS = 4;
 
-/** One answer of an open, with its rows' raw fields. `askedAt`: lines written since are not in it. */
-export interface WrittenAnswer { rows: readonly SessionHistoryMessage[]; askedAt: number }
-/** What a chat's reader sees: the answers held, oldest first, and whether one is on its way. */
+/**
+ * One answer of an open, with its rows' raw fields. `askedAt`: lines written since are not in it.
+ * `saved`: a first screen, maybe saved before the lines after its last row were written: it is read by
+ * only for a row nothing else was read for.
+ */
+export interface WrittenAnswer { rows: readonly SessionHistoryMessage[]; askedAt: number; saved: boolean }
+/** What a chat's reader sees: the answers held, the best one last (a saved first screen before any whole read, whichever came first), and whether one is on its way. */
 export interface WrittenAnswers { list: readonly WrittenAnswer[]; waiting: boolean }
 
 interface Entry { seen: WrittenAnswers; sent: number; timer?: ReturnType<typeof setTimeout> }
@@ -38,9 +42,25 @@ function put(sessionId: string, entry: Entry, list: readonly WrittenAnswer[]): v
   for (const listener of listeners) listener();
 }
 
-/** Whether the chats of this page read replies as written: hidden parts in place, or thread cards. Off: no open asks for them. */
-export function chatsReadWritten(): boolean {
-  return experimentalOn('chat_hidden_parts') || experimentalOn('threads_chat_cards');
+/** Sessions whose chat drew its replies as thread cards when it was last on this page. */
+const cardChats = new Set<string>();
+const CARD_CHATS_MAX = 200;
+/** A chat of the session reads its replies as written now, or does not (its reader says so as it draws). */
+export function noteChatReadsWritten(sessionId: string, reads: boolean): void {
+  cardChats.delete(sessionId);
+  if (!reads) return;
+  cardChats.add(sessionId);
+  if (cardChats.size > CARD_CHATS_MAX) cardChats.delete(cardChats.values().next().value!);
+}
+
+/**
+ * Whether the session's chat reads its replies as written, so that its open brings them. Hidden parts
+ * in place are every chat's. Thread cards are a chat's own choice, plain until picked
+ * (chat-cards-mode.ts), so only a chat that has said it draws them: a click on one not on this page
+ * yet asks its first screen without, and its whole read, asked once the chat is there, brings them.
+ */
+export function chatReadsWritten(sessionId: string): boolean {
+  return experimentalOn('chat_hidden_parts') || (experimentalOn('threads_chat_cards') && cardChats.has(sessionId));
 }
 
 /**
@@ -67,7 +87,7 @@ export function writtenReadSent(sessionId: string): (rows: readonly SessionHisto
         clearTimeout(entry.timer);
         entry.timer = setTimeout(() => put(sessionId, entry, []), HOLD_MS);
       }
-      put(sessionId, entry, usable ? [...entry.seen.list, { rows, askedAt }].slice(-2) : entry.seen.list);
+      put(sessionId, entry, usable ? [...entry.seen.list, { rows, askedAt, saved: what === 'screen' }].sort((a, b) => Number(b.saved) - Number(a.saved)).slice(-2) : entry.seen.list);
       for (const [sid, old] of entries) {
         if (entries.size <= HELD_SESSIONS) break;
         if (old !== entry && old.sent === 0) put(sid, old, []);

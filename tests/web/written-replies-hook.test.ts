@@ -8,19 +8,21 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
-import { createElement, act } from '../../web/node_modules/react/index.js'
+import { createElement, act, useEffect } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
+/** What the chat draws: hidden parts in place, its replies as thread cards. */
+const on = vi.hoisted(() => ({ hidden: true, cards: false }))
 const tailRead = vi.fn()
 const pageRead = vi.fn()
 vi.mock('../../web/src/api/sessions', () => ({ fetchSessionHistory: (...a: unknown[]) => tailRead(...a), fetchSessionHistoryBefore: (...a: unknown[]) => pageRead(...a) }))
-vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimental: (id: string) => id === 'chat_hidden_parts', useExperimentalFlags: () => ({}), experimentalOn: () => false }))
+vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimental: (id: string) => id === 'chat_hidden_parts' && on.hidden, useExperimentalFlags: () => ({}), experimentalOn: (id: string) => id === 'threads_chat_cards' }))
 vi.mock('../../web/src/hooks/useHiddenPartsEngine', () => ({ useHiddenPartsEngine: () => false }))
 vi.mock('../../web/src/hooks/useHiddenPartsUnseen', () => ({ useHiddenPartsUnseen: () => true }))
 vi.mock('../../web/src/utils/log', () => ({ log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } }))
 
 const { useWrittenReplies, __resetWrittenRepliesForTesting } = await import('../../web/src/components/sessions/written-replies')
-const { forgetWrittenAnswers, writtenReadSent } = await import('../../web/src/cache/written-answers')
+const { chatReadsWritten, forgetWrittenAnswers, writtenReadSent } = await import('../../web/src/cache/written-answers')
 const { WRITTEN_MARGIN_ROWS, WRITTEN_OVERLAP, windowFromId } = await import('../../web/src/components/sessions/written-replies-model')
 type Row = import('../../web/src/components/sessions/written-replies-model').WrittenRow
 type Replies = NonNullable<ReturnType<typeof useWrittenReplies>>
@@ -40,7 +42,7 @@ let out: Replies | null = null
 /** Rows the chat shows still wait for their read (the hook's `unread`). */
 const unread = { current: false }
 function Harness({ sid, rows, from, quiet }: { sid: string; rows: Row[]; from: string | null; quiet: boolean }) {
-  out = useWrittenReplies(sid, rows, 'Claude Code', quiet, { sid, id: from }, unread)
+  out = useWrittenReplies(sid, rows, 'Claude Code', quiet, { sid, id: from }, unread, on.cards)
   return null
 }
 async function draw(sid: string, rows: Row[], from: string | null = null, quiet = true) {
@@ -66,6 +68,7 @@ beforeEach(() => {
   // What a chat read is kept per session for the next chat of it: each test starts with none.
   __resetWrittenRepliesForTesting()
   forgetWrittenAnswers()
+  on.hidden = true; on.cards = false
   out = null
   root = createRoot(document.createElement('div'))
 })
@@ -240,5 +243,86 @@ describe("what the chat's own open brings (cache/written-answers.ts)", () => {
     await advance(300)
     expect(tailRead).toHaveBeenCalledTimes(1)
     expect(unread.current).toBe(false)
+  })
+
+  /** The line the engine writes after a turn's last row, some moments later. */
+  const DURATION = { who: 'engine', kind: 'system:turn_duration', text: '136 s', after: true }
+  const closed = (rows: Row[]) => served(rows).map((m, i) => (i === rows.length - 1 ? { ...m, asides: [DURATION] } : m)) as unknown as Answered
+
+  it('a chat says whether it reads them, before its own reads go out: one that draws cards does, one drawn plain does not', async () => {
+    on.hidden = false; on.cards = true
+    let atFetch: boolean | undefined
+    // The chat's history hook asks in an effect after the commit, as this one.
+    function Chat() { useWrittenReplies('s-cards', [], 'Claude Code', true, undefined, undefined, on.cards); useEffect(() => { atFetch = chatReadsWritten('s-cards') }, []); return null }
+    await act(async () => { root!.render(createElement(Chat)) })
+    expect(atFetch).toBe(true)
+    on.cards = false
+    await draw('s-plain', chat(0, 2))
+    expect(chatReadsWritten('s-plain')).toBe(false)
+    await act(async () => { root!.render(createElement(Chat)) })
+    expect(chatReadsWritten('s-cards'), 'drawn plain now').toBe(false)
+  })
+
+  it('a saved first screen that answers after the whole read takes nothing away: it may be from before the last lines were written', async () => {
+    const rows = chat(0, 20)
+    tailRead.mockImplementation(async () => ({ messages: closed(rows) }))
+    const screen = writtenReadSent('s-garden')
+    const whole = writtenReadSent('s-garden')
+    await draw('s-garden', rows)
+    await act(async () => { whole(closed(rows), 'current') })
+    expect(out!.asides.get('msg_19')).toEqual([DURATION])
+    // Saved before the turn's closing line was written, with the same rows.
+    await act(async () => { screen(brought(rows), 'screen') })
+    expect(out!.asides.get('msg_19')).toEqual([DURATION])
+    await advance(3000)
+    expect(out!.asides.get('msg_19')).toEqual([DURATION])
+    expect(tailRead).not.toHaveBeenCalled()
+  })
+
+  it('both answers in before the chat draws, in that order too: the whole read is the one read by', async () => {
+    const rows = chat(0, 20)
+    const screen = writtenReadSent('s-garden')
+    const whole = writtenReadSent('s-garden')
+    whole(closed(rows), 'current')
+    screen(brought(rows), 'screen')
+    await draw('s-garden', rows)
+    expect(out!.asides.get('msg_19')).toEqual([DURATION])
+  })
+
+  it("an answer says what stands beside a row once: the lines read since at the turn's end stay when the next message comes", async () => {
+    let rows = chat(0, 5)
+    // The host is slow from the second read on: what the first one brought must stand meanwhile.
+    tailRead.mockImplementationOnce(async () => ({ messages: closed(rows) })).mockImplementation(() => never())
+    await draw('s-garden', rows, null, false)
+    writtenReadSent('s-garden')(brought(rows), 'current')
+    await act(async () => {})
+    await advance(500)
+    await draw('s-garden', rows, null, true)
+    await advance(300)
+    expect(tailRead).toHaveBeenCalledTimes(1)
+    expect(out!.asides.get('msg_4'), "read at the turn's end").toEqual([DURATION])
+    rows = [...rows, { role: 'user', msgId: 'ask_5', text: 'and bed 5?', timestamp: at(5) }]
+    await draw('s-garden', rows, null, false)
+    expect(out!.asides.get('msg_4')).toEqual([DURATION])
+  })
+
+  it("a copy shown while its host is asked: the reader still asks for its rows once, and the open is done when the whole read is in", async () => {
+    const rows = chat(0, 40)
+    // The one read left: between the copy's answer and the page's next ask nothing is on its way. It is slow as the host is.
+    tailRead.mockImplementation(() => never())
+    const copy = writtenReadSent('s-garden')
+    await draw('s-garden', rows)
+    await act(async () => { copy(brought(rows), 'stopgap') })
+    expect(unread.current, 'a copy is not read by').toBe(true)
+    await advance(600)
+    expect(tailRead).toHaveBeenCalledTimes(1)
+    const whole = writtenReadSent('s-garden')
+    await advance(1000)
+    expect(unread.current).toBe(true)
+    await act(async () => { whole(brought(rows), 'current') })
+    expect(unread.current, 'every row is read, though that read never answered').toBe(false)
+    await advance(3000)
+    expect(tailRead).toHaveBeenCalledTimes(1)
+    expect(pageRead).not.toHaveBeenCalled()
   })
 })
