@@ -78,7 +78,7 @@ import { AckStayDrawnContext, useStayClear } from './useAckStay';
 import { useAckStaysList, useAckStaysOf } from './ack-stay-store';
 import { AtPressRoot, BoxAloneContext, DecisionStayLabel, StayLabel, useBoxStay } from './stay-label';
 import { ENTRY_ROWS } from './leave-motion-names';
-import { DECISION_BOX } from './ack-stay';
+import { DECISION_BOX, placeOnly } from './ack-stay';
 import { withStayPictures } from './thread-box-pictures';
 import { heldAboveOf, holdAbove } from './thread-box-held-above';
 import { shownDraft } from '@/utils/drafts';
@@ -468,10 +468,12 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   // A box whose answer stands whole in another one is read with it, so it says what that one says (request-one-answer.ts); one with a key of its own speaks for itself.
   const byKey = new Map<string, Line>([...boxes.open.map((b): [string, Line] => [b.key, { b, earlier: false }]), ...boxes.earlier.map((b): [string, Line] => [b.key, { b, earlier: true }])]);
   const shownAt = (b: Box, earlier: boolean): Line => (b.answeredWith && !b.ack ? byKey.get(b.answeredWith) : undefined) ?? { b, earlier };
+  // A message his press greyed (its box, or the card whole) keeps its own status word: the server's of it now, its greyed key no longer one to read it by.
+  const stayGreys = useMemo(() => (stay && !placeOnly(stay) ? (a: { id: string; at: string }) => stay.whole || (stay.boxes.has(a.id) && (stay.seen?.get(a.id) ?? a.at) === a.at) : null), [stay]);
   // `kept`: with no word left, the room of the one it had at his press (ConversationWordKept).
   const wordOf = (at: Box, was = false, kept = !!stay && at.kind !== 'decision'): ReactNode => {
     const { b, earlier } = shownAt(at, was);
-    const s = conv && cardBoxStatus(conv, boxes, b, { earlier, below });
+    const s = conv && cardBoxStatus(conv, boxes, b, { earlier, below, ...(stayGreys ? { greyed: stayGreys } : {}) });
     const said = s && (s.until || STATUS_LOOK[s.status].word !== headSays) ? s : null;
     if (below && (said || (conv && kept))) return <ConversationWordKept id={t.id} s={said} now={now} />;
     return said ? <ConversationWord {...said} now={now} /> : null;

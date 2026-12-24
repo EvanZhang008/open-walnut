@@ -122,14 +122,17 @@ export function boxStatusOf(c: ThreadConversations, b: BoxRef): { status: BoxSta
 /**
  * What a box of the card `boxes` says (boxStatusOf). `below` (threads_keys_below): it asks to be read
  * exactly when it has a key: its own Acknowledge, or the newest update's that reads this earlier one too
- * (readsWithOf). `earlier`: drawn as a read one, with no key of its own. Pure.
+ * (readsWithOf). `earlier`: drawn as a read one, with no key of its own. `greyed`: his press in this visit
+ * greyed that key (the stay draws the box as at his press, key and all): it asks him nothing any more, so
+ * the box says what the server says of it now, as the card's head reads it (cardHeadStatus). Pure.
  */
 export function cardBoxStatus(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], at: { earlier: boolean; below: boolean }): ReturnType<typeof boxStatusOf> {
   return boxStatusOf(c, refOf(boxes, b, at));
 }
 
-const refOf = (boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], { earlier, below }: { earlier: boolean; below: boolean }): BoxRef => {
-  const readKey = below && b.kind !== 'decision' ? !!((!earlier && b.ack) || readsWithOf(boxes, b)) : undefined;
+const refOf = (boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], { earlier, below, greyed }: { earlier: boolean; below: boolean; greyed?: (ack: { id: string; at: string }) => boolean }): BoxRef => {
+  const key = (!earlier && b.ack) || readsWithOf(boxes, b);
+  const readKey = below && b.kind !== 'decision' ? !!key && !greyed?.(key) : undefined;
   return { ...b, ...(boxes.decision && b.kind !== 'decision' ? { decisionApart: true } : {}), ...(readKey !== undefined ? { readKey } : {}) };
 };
 

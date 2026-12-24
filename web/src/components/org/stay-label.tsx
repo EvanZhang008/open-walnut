@@ -369,7 +369,8 @@ export function StayLabel({ on, scope, within, roots, place, word = ACK_WORD, sh
     const cls = `thread-ack-stay-label is-${place}${went ? ' is-went' : ''}`;
     // The word in its own element: a box's foot too narrow for word and keys draws the check mark alone (thread-ack-stay.css).
     const words = went ? <><span className="thread-ack-stay-word">{word}</span>{short && <span className="thread-ack-stay-short" aria-hidden="true">{short}</span>}</> : <>{ICON_CHECK}<span className="thread-ack-stay-said">{word}</span></>;
-    const marks = { ...(held ? AT_PRESS : {}), ...(rootless ? { 'data-stay-rootless': '' } : {}) };
+    // `data-stay-ack`: its word is "Acknowledged", which a message's own status beside it may say already (thread-keys-below.css: one word, once).
+    const marks = { ...(held ? AT_PRESS : {}), ...(rootless ? { 'data-stay-rootless': '' } : {}), ...(!went && word === ACK_WORD ? { 'data-stay-ack': '' } : {}) };
     // Its word alone: the same element (a span here) as the slot of keys below, so when its Undo comes React keeps
     // the element, and the focus on it (review ov6 r2 M2: a component here was replaced, the focus fell to the page).
     if (!keyed) return <span ref={r} {...marks} className={cls} data-testid="thread-ack-stay-label" role="status" {...(went ? { title: word } : {})}>{words}</span>;

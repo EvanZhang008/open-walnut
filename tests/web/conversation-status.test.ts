@@ -14,7 +14,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { REQUEST_STATUSES, type RequestStatus, type ThreadReply } from '../../src/core/org/thread-requests';
-import { boxStatusOf, cardHeadStatus, conversationsOf, headBadgeOf, heldHeadStatus, mostUrgentOf, quietBox, STATUS_LOOK, threadStatusOf, URGENCY } from '../../web/src/components/org/conversation-status';
+import { boxStatusOf, cardBoxStatus, cardHeadStatus, conversationsOf, headBadgeOf, heldHeadStatus, mostUrgentOf, quietBox, STATUS_LOOK, threadStatusOf, URGENCY } from '../../web/src/components/org/conversation-status';
 import { BOX_KINDS } from '../../web/src/components/org/thread-card-boxes-model';
 import { MESSAGE_STATUSES5, STATUS5_WORDS, status5Of, THREAD_STATUSES5, type MessageStatus5, type ThreadStatus5 } from '../../src/core/org/thread-status5';
 import type { OrgThread } from '../../web/src/api/org-threads';
@@ -228,5 +228,23 @@ describe('the head of a card his press greys', () => {
     // What his press leaves is known (thread-left.ts leftOnPress): the head says it, after a choice too (tests/web/thread-pressed.test.ts).
     expect(heldHeadStatus('decide', 'decide', 'read'), 'a decision he answered, another message unread: what is left').toBe('read')
     expect(heldHeadStatus('decide', 'decide', 'wip'), 'a decision he answered, nothing else his').toBe('wip')
+  })
+})
+
+describe('a message his press greys keeps its own status word', () => {
+  const key = { id: 'tm-poles0001', at: '2026-12-18T09:00:00.000Z' }
+  /** One answer, its box drawn as at his press (its Acknowledge still on it); `served`: what the server says of that message now. */
+  const word = (served: 'read' | 'acknowledged', greyed: boolean, more: Record<string, unknown> = {}) => {
+    const of = { id: 'th-poles0000001', title: 'Bean poles', state: 'answered', createdAt: key.at, updatedAt: key.at, status5: { thread: 'done', messages: { [key.id]: served }, boxes: {} },
+      messages: [{ id: key.id, at: key.at, text: 'Are the poles up?', via: 'chat', answer: { text: 'All eight.', at: key.at }, replies: [reply('A1', 5, 'answer', 'All eight.', { id: key.id })] }], ...more } as unknown as Parameters<typeof conversationsOf>[0]
+    const box = { key: key.id, ackId: key.id, kind: 'exchange', messages: of.messages, text: 'All eight.', at: key.at, ack: key }
+    const boxes = { decision: null, open: [box], earlier: [] } as unknown as Parameters<typeof cardBoxStatus>[1]
+    return cardBoxStatus(conversationsOf(of)!, boxes, boxes.open[0]!, { earlier: false, below: true, ...(greyed ? { greyed: (a: { id: string }) => a.id === key.id } : {}) })?.status
+  }
+  it('with its key live it asks to be read; greyed by his press it says what the server says of it, never "Need you to read"', () => {
+    expect(word('read', false)).toBe('read')
+    expect(word('acknowledged', false), 'drawn as at his press, key and all').toBe('read')
+    expect(word('acknowledged', true), 'his Acknowledge filed').toBe('acknowledged')
+    expect(word('read', true), 'his press still out: nothing asks him to read it').not.toBe('read')
   })
 })

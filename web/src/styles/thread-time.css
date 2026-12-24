@@ -71,8 +71,9 @@
 /* What he did, beside its keys: on the narrowest list its check mark says it, and no key leaves the item. A decision's foot
    too, which a card's own rule names for its keys (thread-ack-stay.css stay-foot). */
 .thread-time-item .org-thread-entry-meta { container: time-foot / inline-size !important; }
-/* What he did takes the status's place, as on a card with its keys below (thread-keys-below.css): hidden, it still kept 115 px. */
-.thread-time-item .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label) > .org-conversation-status { display: none; }
+/* A decision he answered says what he chose in the status's place, as on a card with its keys below (thread-keys-below.css):
+   hidden, it still kept 115 px. A greyed message keeps its status word there. */
+.thread-time-item .org-thread-box.is-decision > .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label) > .org-conversation-status { display: none; }
 /* The red dot before its name says it is not read: said again at its foot it ran into the keys at 320 px. */
 .thread-time-item .org-thread-entry-meta > .org-conversation-status[data-status='read'] { display: none; }
 @container time-foot (max-width: 309.98px) {

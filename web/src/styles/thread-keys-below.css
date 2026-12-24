@@ -121,17 +121,23 @@
 .org-thread.is-keys-below[data-ack-stay] > .org-thread-head,
 .org-thread.is-keys-below[data-ack-stay] > .ask-card > .ask-card-question { background-color: var(--ack-stay-ground) !important; }
 .org-thread.is-keys-below :is([data-ack-stay-box], [data-grey], [data-ack-stay] :not(:where([data-waits]))) > .org-thread-entry-meta::before { background: linear-gradient(transparent, var(--ack-stay-ground)) !important; }
-/* What he did stands in the row's own flow, where the keys were, and takes the status's place too: no hole, nothing over anything. */
-.org-thread.is-keys-below .org-thread-box:not(.is-decision) > .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label) > .org-conversation-status,
-.thread-decision-only .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label) > .org-conversation-status { display: none; }
+/* What he did stands in the row's own flow, where the keys were. A greyed message keeps its own status word where it stood,
+   left of its time, greyed with it: the server's word of that message with his press counted (conversation-status.ts
+   cardBoxStatus `greyed`), never a word of the page in its place. A decision drawn by itself says what he chose there
+   instead: its status was the question. */
+.thread-decision-only .org-thread-entry-meta:not(.org-thread-box:not(.is-decision) > .org-thread-entry-meta):has(> .org-thread-box-end > .thread-ack-stay-label) > .org-conversation-status { display: none; }
+:is(.org-thread.is-keys-below, .thread-decision-only, .thread-time-item) :is([data-ack-stay-box], [data-ack-stay] .org-thread-box):not(.is-decision) > .org-thread-entry-meta > .org-conversation-status { visibility: visible; }
+/* One word, once: beside a status that reads "Acknowledged" the key's place keeps the check mark and Undo, its word only read aloud. */
+:is(.org-thread.is-keys-below, .thread-decision-only, .thread-time-item) .org-thread-entry-meta:has(> .org-conversation-status[data-status='acknowledged']) .thread-ack-stay-label[data-stay-ack] .thread-ack-stay-said { position: absolute; width: 1px; height: 1px; overflow: clip; clip-path: inset(50%); white-space: nowrap; }
 /* A decision he answered: all of its row stands where it was, what he did said in the free middle of it, before its Reply. */
 .org-thread.is-keys-below .org-thread-box.is-decision > .org-thread-entry-meta > .org-thread-box-end > .thread-ack-stay-label { order: -1; }
 .org-thread.is-keys-below .org-thread-box.is-decision > .org-thread-entry-meta > .org-thread-box-end > .org-thread-box-menu { display: inline-flex; }
-/* The card greyed whole: a message of it that is not the pressed one has no status and no key to read it by either, and what is left takes the place; the card's black key goes, its room to the field.
+/* The card greyed whole: a message of it that is not the pressed one has no key to read it by (its status word stays), and what is left takes the place; the card's black key goes, its room to the field.
    A card another's write took keeps their room instead (below): he pressed nothing, so nothing may move. So does a card
-   whose decision he answered: what he did is said in the decision's own row, so nothing takes the place of the others. */
+   whose decision he answered: what he did is said in the decision's own row, so nothing takes the place of the others.
+   A decision's status gives its room back there, as it did before the messages kept theirs. */
 .org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) .org-thread-boxes-ground:not(.is-answered) .org-thread-box-end > :is(.org-thread-entry-ack, .org-thread-box-menu),
-.org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) .org-thread-boxes-ground:not(.is-answered) .org-thread-entry-meta:not(:where([data-waits] *)) > .org-conversation-status,
+.org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) .org-thread-boxes-ground:not(.is-answered) .org-thread-box.is-decision > .org-thread-entry-meta > .org-conversation-status,
 .org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) :is(.org-thread-actions, .ask-card-answer) > .org-thread-ack-all { display: none; }
 /* A decision he answered keeps its choices, the one he picked marked (thread-stay-field.css), whatever stands after them. */
 .org-thread.is-keys-below .org-thread-box-choices .org-answer-options { visibility: visible; }
