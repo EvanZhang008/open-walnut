@@ -341,3 +341,21 @@ test('a choice that did not reach the agent, thrown away: the card asks him agai
   await options.nth(1).click()
   await expect(again).toContainText('Chose 15 November', { timeout: 20_000 })
 })
+
+// 2026-12-24, QA: with the Threads pane closed, a press on a card's title changed only the name in the row above the chat.
+test('a press on a card\'s title opens that thread\'s card under the row above the chat, again after it was closed', async ({ page }) => {
+  const { card, end, panel } = await heldDecision(page, 'Titled', 'w')
+  end()
+  const float = page.getByTestId('top-thread-float')
+  await expect(panel.getByTestId('top-thread-row')).toBeVisible({ timeout: 60_000 })
+  await expect(float).toHaveCount(0)
+  await card.getByTestId('chat-thread-card-title').click()
+  await expect(float).toBeVisible()
+  await expect(float).toContainText('Tulip bulbs')
+  await expect(float).toContainText('Which day do we plant the bulbs?')
+  // Pressed again after it was closed, it opens again.
+  await page.keyboard.press('Escape')
+  await expect(float).toHaveCount(0)
+  await card.getByTestId('chat-thread-card-title').click()
+  await expect(float).toBeVisible()
+})

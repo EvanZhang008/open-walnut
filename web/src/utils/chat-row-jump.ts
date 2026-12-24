@@ -18,11 +18,9 @@ export function flashChatRow(row: Element): void {
 }
 
 /**
- * Show row `index` of the chat `history` (its `.session-history`): at once when drawn, else the chat
- * brings it in first (cut off above its window) and shows it then.
+ * Show row `index` of the chat `history` (its `.session-history`). The chat does it, drawn or not
+ * (SessionChatHistory.tsx jumpToRow): it alone can leave its live end, which it goes back to otherwise.
  */
 export function showChatRow(history: Element, index: number): void {
-  const row = history.querySelector(`[data-msg-index="${index}"]`);
-  if (row) flashChatRow(row);
-  else history.dispatchEvent(new CustomEvent('expand-to-message', { detail: { messageIndex: index }, bubbles: false }));
+  history.dispatchEvent(new CustomEvent('expand-to-message', { detail: { messageIndex: index }, bubbles: false }));
 }

@@ -127,7 +127,7 @@ export function useOpenReplyThread(): (t: ReplyThread) => void {
     const node = t.node ?? host.chat;
     log.info('reply-thread', 'thread line opened', { taskId: host.chat, node, threadId: t.id });
     // The thread on show above this chat (TopThread) steps to it there; any other opens its Threads.
-    if (node === host.chat && !asks) { askThreadFocus(node, t.id); if (!topShows(node, t.id)) host.showOwn(); return; }
+    if (node === host.chat && !asks) { askThreadFocus(node, t.id, { open: true }); if (!topShows(node, t.id)) host.showOwn(); return; }
     // threads_ref_cards: a thread of another task opens under this message, never leaving for that task.
     if (inPlace) { inPlace(t.id); return; }
     openThread(node, t.id);

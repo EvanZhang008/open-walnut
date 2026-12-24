@@ -173,8 +173,9 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, undel
   // Its card that leaves fades over the next one (threads_close_motion): one root for
   // every form of the top, so the card it shows going to its one line fades too.
   useLeaveMotion(rootRef, task.id, 'early');
-  // In the row an ask only names the thread: Show all's own ask (it opens the Threads view) is taken here too.
-  const focused = useFocusedThread(hidden ? undefined : task.id, list, rootRef, (x) => cursor.show(x.id));
+  // In the row an ask names the thread, and a press on the thread in the chat opens its card under the row (2026-12-24,
+  // QA: only the name changed there, so the press seemed to do nothing). Show all's own ask, taken here too, opens the Threads view.
+  const focused = useFocusedThread(hidden ? undefined : task.id, list, rootRef, (x, where) => { cursor.show(x.id); if (where.open) setPopoverOpen(true); });
   const tasks = useNamedTasks(t?.tasks);
   // The chat's host brings its own Threads into view (reply-thread-line.tsx): there the card reads whole.
   const host = useContext(ReplyThreadContext);

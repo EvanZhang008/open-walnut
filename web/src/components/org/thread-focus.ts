@@ -21,7 +21,11 @@ const TAKEN_MS = 3_000;
  * thread moved down there keeps a closed pointer here with the same id, so the id alone can pick the
  * pointer (the Tree's row of a task below names it, thread-cards-tree.tsx).
  */
-export interface FocusAt { owner?: string }
+export interface FocusAt {
+  owner?: string;
+  /** He pressed the thread itself in the chat: the one row above it opens its card (TopThread), where a name alone would change. */
+  open?: true;
+}
 const asks = new Map<string, { thread: string; at: number; seq: number; until: number; where: FocusAt }>();
 const listeners = new Set<() => void>();
 let tick = 0;

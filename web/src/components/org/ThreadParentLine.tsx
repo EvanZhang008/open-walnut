@@ -62,7 +62,7 @@ export function ThreadParentLine({ t, all, state, node, liveLink = false }: {
     if (!to) return;
     // Read away from its task: that task's list may not be on screen, so it opens here.
     if (elsewhere && openThreadHere(to, e.currentTarget)) return;
-    askThreadFocus(node, to);
+    askThreadFocus(node, to, { open: true });
     // The card on top of a chat: the Threads pane may be closed, and only it can show the card.
     if (host && host.chat === node && !topShows(node, to)) host.showOwn();
   };

@@ -1907,28 +1907,6 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     setTruncationOffset(messages.length - start + added);
   }, [olderPageSeq]);
 
-  // Listen for expand-to-message events from parent panels (when clicking a truncated message)
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const handler = (e: Event) => {
-      const { messageIndex } = (e as CustomEvent).detail;
-      // Off the live end, as every jump is: a window following the bottom would cut the row back out.
-      isAtBottom.current = false;
-      // The window moves to the target message.
-      showRows(messageIndex, messageIndex);
-      // After React re-render, scroll to the target
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          const target = el.querySelector(`[data-msg-index="${messageIndex}"]`);
-          if (target) flashChatRow(target);
-        });
-      });
-    };
-    el.addEventListener('expand-to-message', handler);
-    return () => el.removeEventListener('expand-to-message', handler);
-  }, [showRows]);
-
   // ── Thread tree ────────────────────────────────────────────────────────────
   // Derived from the loaded rows + the record's anchors. Memoised on exactly those
   // two: it walks the whole transcript, and this component re-renders on every
@@ -2514,6 +2492,34 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the anchor is one object for the component's life
   }, [messages, sessionId, quotePaint, olderHidden, olderWindowed, loadFullHistory, revealFolded, showRows, adoptPlace]);
+
+  // A row asked for by its place in the history (utils/chat-row-jump.ts: "my messages", a thread card's Show in chat)
+  // is the same jump as every other. Drawn already, it was scrolled to with nothing told: a chat following its end
+  // took the scroll back at once, and only the mark was seen (2026-12-24, QA: 5 of 5).
+  const jumpToRow = useLeanCallback((index: number) => {
+    const m = messages[index];
+    const id = m && (m.msgId ?? m.walnutMessageId);
+    if (id) { jumpToPlace(id, undefined, 'row'); return; }
+    // A row with no id of its own.
+    isAtBottom.current = false;
+    showRows(index, index);
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const target = containerRef.current?.querySelector(`[data-msg-index="${index}"]`);
+        if (!target) return;
+        isAtBottom.current = false;
+        lastUserInput.current = Date.now();
+        flashChatRow(target);
+      });
+    });
+  }, []);
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const handler = (e: Event) => jumpToRow((e as CustomEvent<{ messageIndex: number }>).detail.messageIndex);
+    el.addEventListener('expand-to-message', handler);
+    return () => el.removeEventListener('expand-to-message', handler);
+  }, [jumpToRow]);
 
   // The second half of a jump to an unloaded row: the full history has landed (or
   // the load ended without it). Keyed on `messages` because that is what the load

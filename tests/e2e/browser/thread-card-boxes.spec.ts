@@ -829,11 +829,14 @@ test('a click on his bubble shows that message in the chat beside the Threads', 
   const lit = chat.locator('.user-messages-highlight')
   await expect(lit).toHaveCount(1)
   await expect(lit).toContainText(JUMP_WORDS)
+  // Brought into view, never only marked: a chat at its end went straight back to it (2026-12-24).
+  await expect(lit).toBeInViewport({ ratio: 0.9 })
   // The mark goes after a moment; the menu's Show in chat does the same.
   await expect(lit).toHaveCount(0, { timeout: 5_000 })
   await j.getByTestId('org-thread-box-more').first().click()
   await page.getByTestId('org-thread-box-menu').getByRole('menuitem', { name: 'Show in chat' }).click()
   await expect(lit).toHaveCount(1)
+  await expect(lit).toBeInViewport({ ratio: 0.9 })
 })
 
 // With the live card on too (threads_card_stream; card-stream.ts): the words being written go in the
