@@ -481,7 +481,8 @@ leader answers).
   to the fastest follower whose copy may hold that doc (`search-copy-filter.ts`, the rounds' own
   rule), one batch at a time, while the leader sheds memory too. The follower's own user goes
   first, a small box asks for a rest as long as each batch, and a follower's vectors are compared
-  with a few the index already has (cosine 0.999) before its first ones are stored. An older
+  with a few the index already has (cosine 0.999) before its first ones are stored, and again each
+  day; an index with none yet makes its first ones itself. An older
   follower answers `unknown_op` and is left alone for 30 minutes, for this step only.
 - **The copy** lives in `cache/search-replica.sqlite` (machine-local, like the
   model cache) and survives a restart: it is opened at boot, before any round,
