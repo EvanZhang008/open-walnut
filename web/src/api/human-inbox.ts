@@ -16,7 +16,7 @@ import { apiGet, apiPost } from './client';
 import type { InboxLetterItem } from './human-inbox-items';
 import type { ImageAttachment } from './chat';
 import { buildImageRefsPayload } from './image-upload';
-import { awaitsUserDecision } from '../../../src/core/human-inbox/open-decision';
+import { awaitsUserDecision, decisionAnswered } from '../../../src/core/human-inbox/open-decision';
 
 export type LetterType = 'completion' | 'action_required' | 'review' | 'info';
 export type LetterBodyFormat = 'html' | 'markdown';
@@ -443,9 +443,19 @@ export function isDecisionWithoutOptions(l: LetterEnvelope): boolean {
   return l.type === 'action_required' && (l.actions?.length ?? 0) === 0 && !l.answered;
 }
 
-export const LETTER_TYPE_LABEL: Record<LetterType, string> = {
+const LETTER_TYPE_LABEL: Record<LetterType, string> = {
   completion: 'Completed',
   action_required: 'Action needed',
   review: 'Review',
   info: 'Info',
 };
+
+/**
+ * What a letter's badge says, and the kind its colour is of: its kind, or, for a decision that no longer
+ * waits, how it ended. "Action needed" over one he wrote back on told him to do what he had done (2026-12-24).
+ * The phone's copy: Letter.endedWord (ModelsInbox.swift).
+ */
+export function letterBadge(l: LetterEnvelope): { label: string; type: LetterType } {
+  const over = l.type === 'action_required' && (l.answered ? 'Answered' : l.settled ? 'Settled' : decisionAnswered(l) && 'Replied');
+  return over ? { label: over, type: 'info' } : { label: LETTER_TYPE_LABEL[l.type] ?? l.type, type: l.type };
+}

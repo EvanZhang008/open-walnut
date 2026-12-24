@@ -269,6 +269,14 @@ struct Letter: Codable, Identifiable, Equatable {
         replyEnds && wroteBackHimself ? [] : openActions
     }
 
+    /// How a decision that no longer waits ended, in the word its title and its row say; nil: it still waits, or
+    /// is no decision. "Action needed" over one the user wrote back on told them to do what they had done
+    /// (2026-12-24). The web's `letterBadge` (web/src/api/human-inbox.ts).
+    var endedWord: String? {
+        guard kind == .actionRequired else { return nil }
+        return answered != nil ? "Answered" : wroteBack ? "Replied" : nil
+    }
+
     /// Words back in the letter's thread that reached its task; never on a letter only a pick settles.
     var wroteBack: Bool { wordsBack { _ in true } }
     /// His own, not a task's in his place: that answer stays his to change.

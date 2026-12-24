@@ -29,7 +29,7 @@ import { formatRelative } from '@/contexts/notifications';
 import { log } from '@/utils/log';
 import {
   answerLetter, deliveryText, getLetter, humanReplyToLetter, isDecisionWithoutOptions,
-  LETTER_TYPE_LABEL, type LetterDetail, type LetterEnvelope,
+  letterBadge, type LetterDetail, type LetterEnvelope,
   answeredByName, letterOriginOf,
 } from '@/api/human-inbox';
 import { LetterBody } from './LetterBody';
@@ -301,6 +301,7 @@ export function LetterView({
 
   const replyEnds = useExperimental('threads_answer_before_ask');
   const answered = shown?.answered;
+  const badge = shown && letterBadge(shown);
   const actions = shown?.actions ?? [];
   // A task's answer for the user stays theirs to change.
   const canDecide = shown?.type === 'action_required' && actions.length > 0 && (!answered || !!answered.by)
@@ -342,13 +343,11 @@ export function LetterView({
         <div ref={fitLine} className="hib-reader-line" data-fit-header="" data-fit-top="">
           <div className="hib-reader-title" data-fit-title="">
             <span className="hib-reader-subject">{shown?.subject || 'Letter'}</span>
-            {shown && (settledNote ? (
-              <span className="badge hib-type hib-type--info">Settled</span>
-            ) : (
-              <span className={`${letterTypeBadge(shown.type)} hib-type hib-type--${shown.type}`}>
-                {LETTER_TYPE_LABEL[shown.type] ?? shown.type}
+            {badge && (
+              <span className={`${letterTypeBadge(badge.type)} hib-type hib-type--${badge.type}`} data-testid="letter-badge">
+                {badge.label}
               </span>
-            ))}
+            )}
           </div>
           <div className="hib-reader-tools" data-fit-actions="">
             {shown && (

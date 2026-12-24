@@ -65,6 +65,8 @@ final class InboxContractTests: XCTestCase {
         XCTAssertEqual(letter.openActions.map(\.id), ["a", "b"])
         // He wrote back: answered in words, so no to-do, and with the experiment on no button is left.
         XCTAssertFalse(letter.isAwaitingDecision)
+        XCTAssertEqual(LetterReaderView.title(for: letter), "Replied", "never Action needed over one that no longer waits")
+        XCTAssertFalse(LetterEnvelopeRow.showsTypeBadge(letter))
         XCTAssertTrue(letter.openActions(replyEnds: true).isEmpty)
         XCTAssertEqual(letter.openActions(replyEnds: false).count, 2)
         XCTAssertEqual(letter.threadEntries.count, 2)

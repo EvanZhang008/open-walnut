@@ -84,6 +84,8 @@ struct LetterEnvelopeRow: View {
                     if Self.showsTypeBadge(letter) { typeLabel }
                     if let answer = letter.answered {
                         WalnutBadge(text: answer.by.map { "Answered by \($0.displayName)" } ?? "Answered", tone: .success, systemImage: "checkmark")
+                    } else if let word = letter.endedWord {
+                        WalnutBadge(text: word, tone: .success, systemImage: "checkmark")
                     }
                     if Self.showsHost(letter) {
                         WalnutBadge(text: letter.hostLabel, systemImage: letter.hostLabel == "Mac" ? "laptopcomputer" : "server.rack")
@@ -121,10 +123,10 @@ struct LetterEnvelopeRow: View {
     }
 
     /// An answered decision no longer needs action, so its row shows "Answered"
-    /// alone, as the reader's title does (`LetterReaderView.title(for:)`).
+    /// (or "Replied") alone, as the reader's title does (`LetterReaderView.title(for:)`).
     /// Every other kind keeps its badge.
     static func showsTypeBadge(_ letter: Letter) -> Bool {
-        !(letter.kind == .actionRequired && letter.answered != nil)
+        letter.endedWord == nil
     }
 
     /// The host is worth a word only when it is known.

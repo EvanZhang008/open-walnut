@@ -11,7 +11,7 @@ import { LetterCardBody } from './LetterCardBody';
 import { AgentText } from '@/components/common/AgentText';
 import { DisclosureButton } from '@/components/controls';
 import { formatRelative } from '@/contexts/notifications';
-import { LETTER_TYPE_LABEL, answeredByName, letterOriginOf, type LetterEnvelope } from '@/api/human-inbox';
+import { letterBadge, answeredByName, letterOriginOf, type LetterEnvelope } from '@/api/human-inbox';
 import { LetterOriginBadge } from './LetterOriginBadge';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from '@/components/common/ContextMenu';
 import { copyTextRobust } from '@/utils/clipboard';
@@ -48,6 +48,7 @@ export const LetterEnvelopeRow = memo(function LetterEnvelopeRow({
   const sender = letter.sender ?? { sessionId: '', host: '' };
   const replies = letter.thread?.length ?? 0;
   const answered = letter.answered;
+  const badge = letterBadge(letter);
   // Right-click = the row's own buttons without hunting for them, plus the two
   // ids you need when following a letter into the logs or a session.
   const menu = useContextMenu<void>({ ignorePressSelection: true });
@@ -93,8 +94,8 @@ export const LetterEnvelopeRow = memo(function LetterEnvelopeRow({
 
       <div className="hib-row-subject-line">
         <button className="hib-subject hib-subject-open wn-title" onClick={(event) => { event.stopPropagation(); onOpen(); }}>{letter.subject || '(no subject)'}</button>
-        <span className={`${letterTypeBadge(letter.type)} hib-type hib-type--${letter.type} wn-fixed`}>
-          {LETTER_TYPE_LABEL[letter.type] ?? letter.type}
+        <span className={`${letterTypeBadge(badge.type)} hib-type hib-type--${badge.type} wn-fixed`} data-testid="letter-badge">
+          {badge.label}
         </span>
       </div>
 

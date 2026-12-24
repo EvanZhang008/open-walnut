@@ -98,11 +98,11 @@ struct LetterReaderView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     /// The reader's title: the letter's kind until it is answered, then the same
-    /// "Answered" the inbox row shows. "Action needed" over a letter whose action
+    /// "Answered" or "Replied" the inbox row shows. "Action needed" over a letter whose action
     /// was already taken told the reader to do something already done.
     static func title(for letter: Letter?) -> String {
         guard let letter else { return "Letter" }
-        return letter.answered != nil ? "Answered" : letter.kind.label
+        return letter.endedWord ?? letter.kind.label
     }
 
     var body: some View {
