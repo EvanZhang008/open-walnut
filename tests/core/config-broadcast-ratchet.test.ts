@@ -12,7 +12,7 @@
  *    carries anything but a `key` is allowed only in src/core/config-broadcast.ts,
  *    whose one emit wraps the config in `configForClients`;
  *  - the helper and the exit: `emitConfigChanged`, through the real bus, hands
- *    every subscriber the client view (the Mac's and a replica's), and
+ *    every subscriber the client view (one, on the Mac and on a replica), and
  *    `configChangedForClients`, which the WebSocket exit applies to every
  *    `config:changed` frame, turns a raw payload into that view.
  */
@@ -200,20 +200,21 @@ describe('the helper and the WebSocket exit hand out the client view', () => {
     return seen[0]
   }
 
-  it('on the Mac: every push token masked, its claims dropped, the rest as GET /api/config shows it', async () => {
+  it('on the Mac: every secret masked, claims dropped, the view GET /api/config answers with', async () => {
     box.cloud = false
     const input = raw()
     const text = await heard(() => emitConfigChanged(input, ['web-ui'], { source: 'test' }))
     expect(text).not.toContain(TOKEN)
     expect(text).not.toContain(CLAIM)
     expect(text).toContain(TOKEN.slice(-4))
-    expect(text).toContain(SECRET)
+    expect(text).not.toContain(SECRET)
+    expect(text).toContain(SECRET.slice(-4))
     expect(JSON.parse(text)).toEqual({ config: configForClients(raw()) })
     // The caller's object is untouched: the registry and the next write still see the real rows.
     expect(input).toEqual(raw())
   })
 
-  it('on a replica: every secret masked as well, the view its GET /api/config answers with', async () => {
+  it('on a replica: the same view', async () => {
     box.cloud = true
     try {
       const text = await heard(() => emitConfigChanged(raw(), ['web-ui']))

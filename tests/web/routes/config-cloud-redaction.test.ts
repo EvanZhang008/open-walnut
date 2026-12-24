@@ -3,8 +3,8 @@
  * provider secrets. config.yaml is git-synced to the public box and the route
  * is reachable by any paired-device token, so returning plaintext bearer
  * tokens / API keys / AWS secret keys there would hand a phone token holder the
- * Bedrock credentials. On the trusted-LAN Mac the values stay unmasked (covered
- * by config.test.ts) — this file locks the cloud path.
+ * Bedrock credentials. The Mac answers the same view (config-secrets-masked.test.ts);
+ * this file locks the cloud path.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs/promises';

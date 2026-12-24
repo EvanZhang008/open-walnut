@@ -6,6 +6,7 @@
  */
 import { SettingsDisclosure, SettingsRow } from '../../SettingsSection'
 import { KeyInput } from './KeyInput'
+import { SecretInput } from '../../inputs/SecretInput'
 import { SegmentedControl } from '../../inputs/SegmentedControl'
 import type { BackupDestinationConfig } from './backup-model'
 
@@ -46,7 +47,8 @@ export function R2Fields({ dest, onChange }: Props) {
         placeholder={dest.endpoint?.trim() ? 'Not needed with an endpoint' : '32 letters and digits'}
         help={dest.endpoint?.trim() ? undefined : 'Not needed when you set a custom endpoint under Advanced.'} />
       <TextRow id="backup-r2-bucket" label="Bucket" value={dest.bucket} onChange={(v) => set({ bucket: v })} placeholder="e.g. my-walnut-backup" />
-      <TextRow id="backup-r2-access-key" label="Access key ID" value={dest.access_key_id} onChange={(v) => set({ access_key_id: v })} />
+      <SettingsRow label="Access key ID" htmlFor="backup-r2-access-key"
+        control={<SecretInput id="backup-r2-access-key" plain value={dest.access_key_id ?? ''} onChange={(v) => set({ access_key_id: v })} />} />
       <SettingsRow
         label="Secret access key"
         htmlFor="backup-r2-secret"
@@ -133,10 +135,8 @@ export function S3Fields({ dest, onChange, profiles }: Props) {
         // One pair of key fields: with an endpoint they are that service's keys, without one AWS keys.
         <>
           <SettingsRow label="Access key ID" htmlFor="backup-s3-access-key" indent={!custom} control={
-            <input id="backup-s3-access-key" type="text" data-no-draft="autosave" autoComplete="off"
-              className="settings-input settings-input--short"
-              value={(custom ? dest.access_key_id : auth.aws_access_key_id) ?? ''}
-              onChange={(e) => custom ? set({ access_key_id: e.target.value }) : setAuth({ aws_access_key_id: e.target.value })} />
+            <SecretInput id="backup-s3-access-key" plain value={(custom ? dest.access_key_id : auth.aws_access_key_id) ?? ''}
+              onChange={(v) => custom ? set({ access_key_id: v }) : setAuth({ aws_access_key_id: v })} />
           } />
           <SettingsRow label="Secret access key" htmlFor="backup-s3-secret" indent={!custom} control={
             <KeyInput id="backup-s3-secret" value={(custom ? dest.secret_access_key : auth.aws_secret_access_key) ?? ''}

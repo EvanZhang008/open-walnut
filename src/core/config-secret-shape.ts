@@ -142,6 +142,52 @@ export function isSecretKey(key: string): boolean {
     || (w === 'key' && i > 0 && KEY_QUALIFIERS.has(words[i - 1])))
 }
 
+/** Token shapes the log redactor does not look for. */
+export const TOKEN_SHAPES = /\b(?:gh[oprsu]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{30,}|glpat-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{30,}|ASIA[A-Z0-9]{12,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/
+
+/** A string that is one well-known token and nothing else, so it is a secret whatever its key is called. */
+const WHOLE_TOKEN = new RegExp(`^(?:${TOKEN_SHAPES.source}|sk[-_](?=[A-Za-z_-]*[0-9])[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16})$`)
+
+/** A URL whose query carries a secret by its name (`https://host/v1?api_key=...`). */
+function secretInQuery(v: string): boolean {
+  return /^[a-z][a-z0-9+.-]*:\/\/\S+$/i.test(v)
+    && [...v.matchAll(/[?&]([\w.-]+)=[^&#\s]/g)].some((m) => isSecretKey(m[1]!))
+}
+
+/** A URL as a client may see it: masked whole when its query carries a secret, else with its password masked. */
+export function maskUrlSecrets(v: string): string {
+  return secretInQuery(v) ? maskSecretTail(v) : maskUrlPasswords(v)
+}
+
+/** A key whose string is a command line, or one part of it (`command`, `args`, `adapter_cmd`). */
+const COMMAND_KEY = /(?:^|_)(?:cmd|command|args)$/
+
+/** Whether `--flag value` hands over a secret: not a switch (`--no-token`), not a file that holds one. */
+function givesSecret(flag: string, value: string): boolean {
+  return isSecretKey(flag) && !/^no-|-(?:stdin|file|path|env)$/i.test(flag) && !/^(?:~|\.{1,2})?\//.test(value)
+}
+
+/** A command line that carries a secret: `run --token x`, or a header or pair the log redactor knows. */
+function secretInCommand(v: string): boolean {
+  return [...v.matchAll(/(?:^|\s)--?([A-Za-z][\w-]*)(?:=|\s+)(?!-)(\S+)/g)].some((m) => givesSecret(m[1]!, m[2]!)) || redactSensitiveText(v) !== v
+}
+
+/**
+ * The entries of a list that a command line's own flags name as secrets: the one after `--token`,
+ * and `--api-key=...` itself (`expose.command.args`, an engine's command).
+ */
+function secretArguments(list: readonly unknown[]): Set<number> {
+  const out = new Set<number>()
+  list.forEach((v, i) => {
+    const flag = typeof v === 'string' ? /^--?([A-Za-z][\w-]*)(?:=(.+))?$/.exec(v) : null
+    if (!flag) return
+    const next = list[i + 1]
+    if (flag[2] !== undefined) { if (givesSecret(flag[1]!, flag[2])) out.add(i) }
+    else if (typeof next === 'string' && !next.startsWith('-') && givesSecret(flag[1]!, next)) out.add(i + 1)
+  })
+  return out
+}
+
 /**
  * `scheme://user:password@address`, wherever it stands in a string: group 1 is
  * everything up to the password, group 2 the password, group 3 the address
@@ -194,6 +240,9 @@ const byShape: KeyJudge = (key) => (isSecretKey(key) ? 'secret' : null)
  *    so `api_keys: [{ name, key }]` keeps each name and masks each key.
  *  - A record `{ name, value }` whose name is a secret's (`{ name: 'GITHUB_TOKEN', value }`, an
  *    env list, a header list) has its `value` masked; the write-back pairs it by `name`.
+ *  - An argument of a command line that a flag names as a secret (`--token`, then it) is masked,
+ *    a command line that carries one is masked whole (`secretInCommand`), and so is any string
+ *    that is one well-known token (`WHOLE_TOKEN`) or a URL with a secret in its query.
  *  - Any other string keeps everything but the password of a URL in it (`maskUrlPasswords`).
  * Numbers, booleans and empty strings are never masked. `mask` is told where the string stands
  * (`MaskPlace`): an entry of a list, and whether that entry may show a tail.
@@ -215,12 +264,13 @@ function walk(
 ): unknown {
   if (typeof value === 'string') {
     if (value.length === 0) return value
-    if (named || inherited || (shaped && redactSensitiveText(value) !== value)) return mask(value, place)
+    if (named || inherited || WHOLE_TOKEN.test(value) || secretInQuery(value) || (COMMAND_KEY.test(path.at(-1) ?? '') && secretInCommand(value)) || (shaped && redactSensitiveText(value) !== value)) return mask(value, place)
     return maskUrlPasswords(value)
   }
   if (Array.isArray(value)) {
     const blind = listEntriesWithoutTail(value)
-    return value.map((v) => walk(v, path, isRecord(v) ? false : named, inherited, !isRecord(v) && shaped, mask, judge, { inList: true, blind: typeof v === 'string' && blind.has(v) }))
+    const args = secretArguments(value)
+    return value.map((v, i) => walk(v, path, isRecord(v) ? false : named || args.has(i), inherited, !isRecord(v) && shaped, mask, judge, { inList: true, blind: typeof v === 'string' && blind.has(v) }))
   }
   if (isRecord(value)) {
     const inner = inherited || named
@@ -241,8 +291,12 @@ export function maskSecretShapes<T>(value: T, mask: (v: string, place: MaskPlace
   return maskByKey(value, mask)
 }
 
-/** Eight bullets (U+2022) and the last 4 characters, or four bullets for a value of 4 characters or fewer. */
+/**
+ * Eight bullets (U+2022) and the last 4 characters, or four bullets for a value of 4 characters or
+ * fewer. A mask stays the mask it is: a view of a view is the same view.
+ */
 export function maskSecretTail(v: string): string {
+  if (MASKED_SHAPE.test(v)) return v
   return v.length > 4 ? BULLET.repeat(8) + v.slice(-4) : BULLET.repeat(4)
 }
 
@@ -301,8 +355,12 @@ export const PLUGIN_FORM_MASK = BULLET.repeat(6)
  * a call to that route, and it cannot read GET /api/config here.
  */
 export function maskPluginFormValues(values: Record<string, unknown>, opts: { listTails?: boolean } = {}): Record<string, unknown> {
-  const listTails = opts.listTails ?? false
-  return maskByKey(values, (v, place) => (listTails && place.inList ? maskSecretTailInPlace(v, place) : PLUGIN_FORM_MASK))
+  return maskByKey(values, pluginFormMask(opts))
+}
+
+/** How `maskPluginFormValues` shows one secret, for a value known as one by other means (its manifest). */
+export function pluginFormMask(opts: { listTails?: boolean } = {}): (v: string, place: MaskPlace) => string {
+  return (v, place) => (opts.listTails && place.inList ? maskSecretTailInPlace(v, place) : PLUGIN_FORM_MASK)
 }
 
 /**
@@ -635,7 +693,7 @@ function shows(sent: unknown, stored: unknown): boolean {
 }
 
 /** Whether a value has a mask anywhere in it. */
-function hasMask(v: unknown): boolean {
+export function hasMask(v: unknown): boolean {
   if (typeof v === 'string') return isMaskedSecret(v) || hasMaskedUrlPassword(v)
   if (Array.isArray(v)) return v.some(hasMask)
   if (isRecord(v)) return Object.values(v).some(hasMask)

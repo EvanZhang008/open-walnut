@@ -19,6 +19,7 @@
  */
 
 import { MaskedValueError, PLUGIN_FORM_MASK, isSecretKey, maskByKey, maskPluginFormValues, maskUrlPasswords, restoreMaskedSecrets } from '../config-secret-shape.js'
+import { visitDeclaredSecrets } from './plugin-secret-fields.js'
 import { KNOWN_FIELD_TYPES, KNOWN_SCHEMA_KEYWORDS, isSecretField, jsonTypeOf, validateConfigValue, type PluginFieldSchema } from './plugin-config-schema.js'
 
 export interface PluginSchemaInput {
@@ -68,35 +69,17 @@ const NOT_A_SETTING = new Set(['enabled'])
 /** A name every JS object already has (`constructor`, `toString`): never a setting's key. */
 const reservedName = (key: string): boolean => key === '__proto__' || key in Object.prototype
 
-/** Calls `visit` on every string of `value` that the schema marks secret, at any depth. */
-function walkSchemaSecrets(value: unknown, schema: PluginFieldSchema | undefined, secret: boolean, visit: (v: string) => string): unknown {
-  if (typeof value === 'string') return secret && value.length > 0 ? visit(value) : value
-  if (Array.isArray(value)) return value.map((v) => walkSchemaSecrets(v, schema?.items, secret, visit))
-  if (value && typeof value === 'object') {
-    const out: Record<string, unknown> = {}
-    for (const [k, v] of Object.entries(value)) {
-      const sub = own(schema?.properties, k) ?? (typeof schema?.additionalProperties === 'object' ? schema.additionalProperties : undefined)
-      Object.defineProperty(out, k, {
-        value: walkSchemaSecrets(v, sub, secret || sub?.format === 'password' || sub?.writeOnly === true, visit),
-        enumerable: true, writable: true, configurable: true,
-      })
-    }
-    return out
-  }
-  return value
-}
-
 /** One setting's value as an answer may show it: secrets by key and by schema masked. */
 function maskSetting(key: string, value: unknown, schema: PluginFieldSchema | undefined): unknown {
   const byKey = maskPluginFormValues({ [key]: value })[key]
-  return walkSchemaSecrets(byKey, schema, isSecretField(key, schema), () => PLUGIN_FORM_MASK)
+  return visitDeclaredSecrets(byKey, schema, isSecretField(key, schema), () => PLUGIN_FORM_MASK)
 }
 
 /** Every secret string in one setting's value (a URL with a password counts whole), for a multiset compare. */
 function secretsIn(key: string, value: unknown, schema: PluginFieldSchema | undefined): string[] {
   const out: string[] = []
   maskByKey({ [key]: value }, (v) => { out.push(v); return v })
-  walkSchemaSecrets(value, schema, isSecretField(key, schema), (v) => { out.push(v); return v })
+  visitDeclaredSecrets(value, schema, isSecretField(key, schema), (v) => { out.push(v); return v })
   const walkUrls = (v: unknown): void => {
     if (typeof v === 'string') { if (maskUrlPasswords(v) !== v) out.push(v); return }
     if (Array.isArray(v)) { v.forEach(walkUrls); return }

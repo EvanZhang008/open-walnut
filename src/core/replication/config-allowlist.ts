@@ -18,7 +18,7 @@
  * written: it would stand in for a secret the copy does not have.
  */
 
-import { isMaskedSecret, holdsEditedMask, isSecretKey } from '../config-secret-shape.js'
+import { TOKEN_SHAPES, isMaskedSecret, holdsEditedMask, isSecretKey } from '../config-secret-shape.js'
 import { SECRET_FIELDS } from '../config-redact.js'
 import { redactSensitiveText } from '../../logging/redact.js'
 import { hostRunsSessionsAny, hostsTurnedOn } from '../session-channel/switch.js'
@@ -276,9 +276,6 @@ export const CONFIG_COPY_RETIRED_FIELDS: Readonly<Record<string, Readonly<Record
 
 /** Field names that hold a credential and that the shape rule does not name. */
 const EXTRA_SECRET_KEYS = new Set(['credential_process', 'credentials', 'authorization', 'cookie', 'cookies'])
-
-/** Token shapes the log redactor does not look for. */
-const TOKEN_SHAPES = /\b(?:gh[oprsu]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{30,}|glpat-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{30,}|ASIA[A-Z0-9]{12,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/
 
 /** A long opaque run of mixed-case letters and digits: a key or a token, not a word, a path or a hash. */
 function opaqueToken(v: string): boolean {

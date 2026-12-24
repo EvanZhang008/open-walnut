@@ -16,7 +16,7 @@
  */
 
 import { holdsEditedMask, isSecretKey } from '../../../../src/core/config-secret-shape';
-import { fieldBounds, fieldKindFor, type PluginFieldSchema } from '../../../../src/core/plugins/plugin-config-schema';
+import { fieldBounds, fieldKindFor, isSecretField, type PluginFieldSchema } from '../../../../src/core/plugins/plugin-config-schema';
 
 // One reading of a field's schema for the form, the loader and the AI's plugin_settings_set.
 export { fieldBounds, fieldKindFor, type PluginFieldKind, type PluginFieldSchema } from '../../../../src/core/plugins/plugin-config-schema';
@@ -41,7 +41,7 @@ export function listTextFor(value: unknown): string {
  * end is still that hidden line. A secret never holds a line break.
  */
 export function isSecretListField(key: string, schema: PluginFieldSchema | undefined): boolean {
-  return fieldKindFor(schema) === 'list' && isSecretKey(key);
+  return fieldKindFor(schema) === 'list' && (isSecretField(key, schema) || isSecretField('', schema?.items));
 }
 
 /**

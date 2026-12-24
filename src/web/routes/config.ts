@@ -17,7 +17,7 @@ import { NeedsLeaderError } from '../../core/replication/needs-leader.js'
 import { VALID_PRIORITIES } from '../../core/types.js'
 import { log } from '../../logging/index.js'
 import { buildProviderMap, resolveProvider, type ProviderConfig } from '../../model/providers/index.js'
-import { autoDetectApiKey } from '../../model/providers/secret.js'
+import { autoDetectApiKey, resolveProviderSecrets } from '../../model/providers/secret.js'
 import { getModelsForProvider } from '../../model/providers/model-catalog.js'
 import { KNOWN_PROVIDERS, DEFAULT_BASE_URLS } from '../../model/providers/defaults.js'
 import type { ModelEntry } from '../../model/providers/types.js'
@@ -56,13 +56,11 @@ export function getWebAssetsReport(): WebAssetsReport | null {
 
 // The client view of the config lives in core (core/config-broadcast.ts), so
 // every config:changed broadcast carries the same view this route answers with.
-// CLOUD-mode rationale: `GET /api/config` is reachable by ANY paired device there,
-// so returning the replica's plaintext provider keys / bearer tokens would hand a
-// phone token holder its Bedrock credentials. On the trusted-LAN Mac the push
-// device tokens and the secret-shaped values in the free-form maps (a plugin's
-// settings, say) are masked; the typed fields Settings edits are not.
+// Every secret in it is masked, on every machine: any paired device can read this
+// route, and any agent that reads it keeps the answer in its transcript, which is
+// stored, indexed and searched.
 import { configForClients, emitConfigChanged } from '../../core/config-broadcast.js'
-import { MaskedValueError, restoreMaskedSecrets } from '../../core/config-secret-shape.js'
+import { MaskedValueError, hasMask, maskSecretTail, maskUrlSecrets, restoreMaskedSecrets } from '../../core/config-secret-shape.js'
 import { CONFIG_MERGE_HEADER, writeConfigSection } from '../../core/config-section-write.js'
 import { storedBackupLike } from '../../core/backup/destination.js'
 import { backupEncrypted } from '../../core/backup/repo-mode.js'
@@ -94,7 +92,7 @@ configRouter.get('/', async (_req: Request, res: Response, next: NextFunction) =
     // Only show env hint if no token is configured in either legacy or new-style config
     const hasConfigToken = !!(config.provider?.bedrock_bearer_token || config.providers?.bedrock?.bearer_token)
     const envTokenHint = !hasConfigToken && envBearerToken
-      ? envBearerToken.slice(0, 8) + '••••••••' + envBearerToken.slice(-4)
+      ? maskSecretTail(envBearerToken)
       : undefined
     // installDir: Walnut's own source checkout (null on npm installs / cloud
     // bundles) — drives the "Fix Walnut" quick-start button. A replica's own
@@ -157,9 +155,7 @@ configRouter.get('/', async (_req: Request, res: Response, next: NextFunction) =
     const hosts = withoutCloudBoxHost(config.hosts)
     const shown = hosts === config.hosts ? config : { ...config, hosts }
     // The client view (core/config-broadcast.ts), the same every config:changed
-    // carries: push device tokens and secret-shaped values in the free-form maps
-    // masked in every mode, every secret on a replica, since any paired device can
-    // read this route there.
+    // carries: every secret masked, on every machine.
     // A host replica (WP7): the Mac's name for this host, the `host` of the sessions
     // that run here, so the console tells a session here from one on the Mac. Absent
     // everywhere else (the Mac, the companion): their answer is unchanged.
@@ -178,8 +174,20 @@ configRouter.get('/', async (_req: Request, res: Response, next: NextFunction) =
 // POST /api/config/test-connection — test Bedrock connection with any auth method
 configRouter.post('/test-connection', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { bedrock_region, bedrock_bearer_token, bedrock_access_key, bedrock_secret_key, bedrock_profile, bedrock_credential_export } = req.body
+    const { bedrock_region, bedrock_profile, bedrock_credential_export } = req.body
+    if (!isRegion(bedrock_region)) { res.json({ ok: false, error: NOT_A_REGION }); return }
     const config = await getConfig()
+    // The form holds masks for what is saved: each is tested as the value it stands for.
+    const saved = config.providers?.bedrock
+    const { bedrock_bearer_token, bedrock_access_key, bedrock_secret_key } = restoreMaskedSecrets({
+      bedrock_bearer_token: req.body.bedrock_bearer_token,
+      bedrock_access_key: req.body.bedrock_access_key,
+      bedrock_secret_key: req.body.bedrock_secret_key,
+    }, {
+      bedrock_bearer_token: saved?.bearer_token ?? config.provider?.bedrock_bearer_token,
+      bedrock_access_key: saved?.aws_access_key_id,
+      bedrock_secret_key: saved?.aws_secret_access_key,
+    })
     const region = bedrock_region || config.provider?.bedrock_region || config.providers?.bedrock?.region || 'us-west-2'
 
     const { default: AnthropicBedrock } = await import('@anthropic-ai/bedrock-sdk')
@@ -406,7 +414,7 @@ export async function buildProvidersPayload(): Promise<{
         }
         providers[name] = {
           api: prov.api,
-          base_url: prov.base_url,
+          base_url: prov.base_url && maskUrlSecrets(prov.base_url),
           status: isReachable ? 'ready' : 'no_key',
           auto_detected: !explicitNames.has(name),
           models: ollamaModels,
@@ -421,7 +429,7 @@ export async function buildProvidersPayload(): Promise<{
         const caps = await detectClaudeCliAsync()
         providers[name] = {
           api: prov.api,
-          base_url: prov.base_url,
+          base_url: prov.base_url && maskUrlSecrets(prov.base_url),
           status: caps.installed ? 'ready' : 'no_key',
           auto_detected: !explicitNames.has(name),
           models: getModelsForProvider(name, prov.models),
@@ -483,7 +491,7 @@ export async function buildProvidersPayload(): Promise<{
 
       providers[name] = {
         api: prov.api,
-        base_url: prov.base_url,
+        base_url: prov.base_url && maskUrlSecrets(prov.base_url),
         status: !implemented ? 'not_implemented' : hasKey ? 'ready' : 'no_key',
         key_hint: keyHint,
         auto_detected: !explicitNames.has(name),
@@ -532,6 +540,24 @@ configRouter.get('/providers', async (_req: Request, res: Response, next: NextFu
   }
 })
 
+/** A Bedrock region is part of the host its calls go to, so only a region's own characters may name one. */
+const isRegion = (v: unknown): boolean => v === undefined || (typeof v === 'string' && /^[a-z0-9-]*$/.test(v))
+const NOT_A_REGION = 'That is not an AWS region. It looks like us-west-2.'
+
+/** Where a provider's calls go: its own address, else its protocol's. */
+const addressOf = (p: ProviderConfig): string => `${p.api} ${(p.base_url ?? DEFAULT_BASE_URLS[p.api] ?? '').replace(/\/+$/, '')}`
+
+/** Environment variables the Anthropic SDK sends by itself, whatever key the config names (the other adapters always pass a key). */
+const ANTHROPIC_SDK_READS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN']
+
+/** Whether every credential a call with `p` would carry is written out in it: no mask, no reference, none found in the environment. */
+function bringsItsOwnKey(p: ProviderConfig, name: string): boolean {
+  if (hasMask(p) || p.api === 'bedrock') return false
+  if (p.api === 'anthropic-messages' && ANTHROPIC_SDK_READS.some((v) => process.env[v])) return false
+  const used = resolveProviderSecrets(p, name)
+  return (used.api_key || '') === (p.api_key || '') && (used.bearer_token || '') === (p.bearer_token || '')
+}
+
 // POST /api/config/test-provider — test a specific provider connection
 const TEST_PROVIDER_TIMEOUT_MS = 180_000
 configRouter.post('/test-provider', async (req: Request, res: Response, next: NextFunction) => {
@@ -551,7 +577,15 @@ configRouter.post('/test-provider', async (req: Request, res: Response, next: Ne
     const config = await getConfig()
     const providers = buildProviderMap(config.providers)
     if (provider_config) {
-      providers[provider_name] = provider_config
+      if (!isRegion(provider_config.region)) { res.json({ ok: false, error: NOT_A_REGION }); return }
+      const saved = config.providers?.[provider_name]
+      // A key this server holds (saved, in a file or in the environment) is sent only where it is
+      // used now; another address a caller names gets only the key typed for it.
+      if (addressOf(provider_config) !== addressOf(providers[provider_name] ?? { api: provider_config.api }) && !bringsItsOwnKey(provider_config, provider_name)) {
+        res.json({ ok: false, error: 'The saved key belongs to another address. Type the key for this one.' })
+        return
+      }
+      providers[provider_name] = restoreMaskedSecrets(provider_config, saved, `providers.${provider_name}`)
     }
 
     if (!providers[provider_name]) {
@@ -621,6 +655,17 @@ async function credentialNotices(before: Awaited<ReturnType<typeof getConfig>>, 
   }
 }
 
+/**
+ * The stored providers as Settings reads them: a Bedrock token kept in the older
+ * `provider.bedrock_bearer_token` is shown in the Bedrock form, and a save writes it (its mask)
+ * under `providers.bedrock`.
+ */
+function storedProvidersLike(config: { provider?: { bedrock_bearer_token?: string }; providers?: Record<string, ProviderConfig> }): Record<string, ProviderConfig> | undefined {
+  const older = config.provider?.bedrock_bearer_token
+  if (!older || config.providers?.bedrock?.bearer_token) return config.providers
+  return { ...config.providers, bedrock: { api: 'bedrock', ...config.providers?.bedrock, bearer_token: older } }
+}
+
 configRouter.put('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
     // A host replica holds an allowlisted copy of the Mac's config (core/replication/kinds/config.ts):
@@ -636,8 +681,11 @@ configRouter.put('/', async (req: Request, res: Response, next: NextFunction) =>
     const { push_tokens: ignoredPushTokens, ...sent } = req.body ?? {}
     const sections = { wholeSections: wholeSectionsOf(req), mergeEntries: !fromPage(req) }
     const storedConfig = await getConfig()
-    const body = restoreMaskedSecrets(sent, sent.backup === undefined ? storedConfig
-      : { ...storedConfig, backup: storedBackupLike(sent.backup, storedConfig.backup) })
+    const body = restoreMaskedSecrets(sent, {
+      ...storedConfig,
+      ...(sent.backup === undefined ? {} : { backup: storedBackupLike(sent.backup, storedConfig.backup) }),
+      ...(sent.providers === undefined ? {} : { providers: storedProvidersLike(storedConfig) }),
+    })
 
     // A flag sent as null is removed, where the write merges (core/config-section-write.ts).
     const flagsSent = body.experimental && typeof body.experimental === 'object' && !Array.isArray(body.experimental) && !sections.wholeSections

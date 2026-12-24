@@ -146,7 +146,7 @@ describe('secretNeedsRetyping', () => {
 
 describe('destinationSummary', () => {
   it('says whether the saved bucket is the one in use', () => {
-    expect(destinationSummary({ ...r2, account_id: '0123456789abcdef0123456789abcdef' })).toMatch(/account \.\.\.cdef, key ID starting k\. Tested and in use\.$/);
+    expect(destinationSummary({ ...r2, account_id: '0123456789abcdef0123456789abcdef' })).toMatch(/account \.\.\.cdef, key ID ending k\. Tested and in use\.$/);
     expect(destinationSummary(r2, false)).toMatch(/Tested before\.$/);
   });
 });

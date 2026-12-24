@@ -10,7 +10,8 @@
 
 import { getConfig, editPluginConfig } from '../config-manager.js'
 import { emitConfigChanged } from '../config-broadcast.js'
-import { maskPluginFormValues } from '../config-secret-shape.js'
+import { maskPluginFormValues, pluginFormMask } from '../config-secret-shape.js'
+import { maskDeclaredSecrets } from './plugin-secret-fields.js'
 import { registry } from '../integration-registry.js'
 import { getUnconfiguredPlugins } from '../integration-loader.js'
 import type { RegisteredPlugin, UnconfiguredPlugin } from '../integration-types.js'
@@ -54,7 +55,7 @@ export async function pluginSettingsEntries(opts: { listTails?: boolean } = {}):
     missing: kind === 'needs-config' ? plugin.missing : [],
     configSchema: plugin.configSchema ?? null,
     uiHints: plugin.uiHints ?? null,
-    values: maskPluginFormValues(stored[plugin.id] ?? {}, opts),
+    values: maskPluginFormValues(maskDeclaredSecrets(plugin.id, stored[plugin.id] ?? {}, pluginFormMask(opts)), opts),
     plugin: kind === 'loaded' ? plugin : null,
   }))
 }

@@ -84,6 +84,13 @@ export async function makeStore(dest: BackupDestinationConfig, dataDir: string):
   });
 }
 
+/** The older S3 copy (`backup.bucket`, `backup.auth`) as the S3 destination its keys belong to; none without keys. */
+export function legacyS3Destination(stored: BackupConfig | undefined): BackupDestinationConfig | undefined {
+  return stored?.auth?.method === 'access_keys'
+    ? { type: 's3', bucket: stored.bucket, region: stored.region, auth: stored.auth }
+    : undefined;
+}
+
 /**
  * The stored backup section laid out like a write's: each sent destination slot
  * (`destination`, `other_destinations[i]`) faces the stored destination of the
@@ -98,6 +105,9 @@ export function storedBackupLike(sent: unknown, stored: BackupConfig | undefined
   const pool = [stored.destination, ...(stored.other_destinations ?? [])].filter(
     (d): d is BackupDestinationConfig => !!d && typeof d === 'object' && typeof d.type === 'string',
   );
+  // The older S3 copy's keys move into an S3 destination when the pane switches it to encrypted.
+  const older = legacyS3Destination(stored);
+  if (older && !pool.some((p) => p.type === 's3')) pool.push(older);
   const byType = (d: unknown): BackupDestinationConfig | undefined => {
     const type = d && typeof d === 'object' ? (d as { type?: unknown }).type : undefined;
     const same = pool.filter((p) => p.type === type);

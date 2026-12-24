@@ -330,8 +330,7 @@ function BedrockRows({ config, serverInfo, onSave, onAfterSave, onTest, testStat
       {method === 'keys' && (
         <>
           <SettingsRow indent label="Access key ID" htmlFor="bedrock-access-key" help={envHelp} control={
-            <input id="bedrock-access-key" type="text" data-no-draft="autosave" className="settings-input settings-input--short settings-input--mono" value={accessKey}
-              onChange={(e) => setAccessKey(e.target.value)} onBlur={commit} onKeyDown={onEnter} placeholder="AKIA..." autoComplete="off" />
+            <SecretInput id="bedrock-access-key" plain value={accessKey} onChange={setAccessKey} onBlur={commit} onEnter={commit} placeholder="AKIA..." />
           } />
           <SettingsRow indent label="Secret access key" htmlFor="bedrock-secret-key" control={
             <SecretInput id="bedrock-secret-key" value={secretKey} onChange={setSecretKey} onBlur={commit} placeholder="Secret access key" />

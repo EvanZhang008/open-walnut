@@ -3,10 +3,16 @@
  * (`saved`), it shows one status line `Saved in secrets, never synced.` with
  * `Replace` / `Remove` instead of a masked string. Without `saved` it is the
  * old password input, so existing callers keep working unchanged.
+ *
+ * A `value` that is a mask (GET /api/config sends one for every saved secret)
+ * shows as it is, `••••••••abcd`: it is saved, and there is nothing more to
+ * reveal. It stays selected whole, so typing or pasting replaces it
+ * (masked-secret.ts).
  */
 import { useEffect, useRef, useState } from 'react'
 import { SettingsButton } from './SettingsButton'
 import { InlineConfirmButton } from './InlineConfirmButton'
+import { editOverMask, isMaskedSecret } from './masked-secret'
 import '@/styles/settings-controls.css'
 
 interface SecretInputProps {
@@ -18,6 +24,8 @@ interface SecretInputProps {
   onEnter?: () => void
   placeholder?: string
   disabled?: boolean
+  /** An id, not a secret (an access key ID): shown as typed, though a saved one comes back masked. */
+  plain?: boolean
   /** A secret is stored server-side (the value itself is never sent back). */
   saved?: boolean
   /** Called when the user confirms Remove. Without it, no Remove button. */
@@ -36,6 +44,7 @@ export function SecretInput({
   onEnter,
   placeholder,
   disabled,
+  plain,
   saved,
   onRemove,
   'aria-label': ariaLabel,
@@ -45,6 +54,7 @@ export function SecretInput({
   const [visible, setVisible] = useState(false)
   const [replacing, setReplacing] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+  const masked = isMaskedSecret(value)
 
   useEffect(() => {
     if (replacing) inputRef.current?.focus()
@@ -71,11 +81,21 @@ export function SecretInput({
       <input
         ref={inputRef}
         id={id}
-        type={visible ? 'text' : 'password'}
+        type={plain || masked || visible ? 'text' : 'password'}
         data-no-draft="secret"
         value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={onEnter ? (e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); onEnter() } } : undefined}
+        onChange={(e) => onChange(masked
+          ? editOverMask(value, e.target.value, !!(e.nativeEvent as InputEvent).inputType?.startsWith('delete'))
+          : e.target.value)}
+        // The mask stays selected whole, before anything can land in it: a press puts no caret
+        // inside it, and a key or a paste after an arrow key still replaces all of it.
+        onMouseDown={masked ? (e) => { e.preventDefault(); e.currentTarget.focus(); e.currentTarget.select() } : undefined}
+        onPaste={masked ? (e) => e.currentTarget.select() : undefined}
+        onFocus={masked ? (e) => e.target.select() : undefined}
+        onKeyDown={(e) => {
+          if (masked && !e.metaKey && !e.ctrlKey && !e.altKey && e.key !== 'Tab') e.currentTarget.select()
+          if (onEnter && e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); onEnter() }
+        }}
         onBlur={() => {
           onBlur?.()
           if (saved && !inputRef.current?.value) setReplacing(false)
@@ -91,7 +111,7 @@ export function SecretInput({
       />
       {/* Inside the field, and only when there is something to reveal (F33): the
           field keeps the same width and right edge as every other input. */}
-      {value && (
+      {value && !masked && !plain && (
         <SettingsButton
           variant="text"
           className="secret-toggle"

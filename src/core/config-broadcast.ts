@@ -5,12 +5,8 @@
  * `config:changed` reaches the `web-ui` subscriber, which sends it as it is to
  * every connected web client (src/web/server.ts), and every global subscriber
  * on this server. A config it carries is therefore an answer like
- * `GET /api/config`, and gets the same view, which that route uses too. On
- * every box: push device tokens masked and their claims dropped, and every
- * secret-shaped value inside the free-form maps masked (a plugin's settings, a
- * provider's headers, a host server's build env, a tunnel's options, a hook
- * action). On a replica, where any paired device can read it: every secret, by
- * name or by shape. The server modules that act on the event read the config
+ * `GET /api/config`, and gets the same view, which that route uses too: every
+ * secret masked, on every machine (core/config-redact.ts). The server modules that act on the event read the config
  * from disk, never from the event. A mask a client saves back is put back to
  * its stored value (`restoreMaskedSecrets`, core/config-secret-shape.ts).
  *
@@ -21,17 +17,15 @@
  *    `config:changed` frame through `configChangedForClients`, so a relay that
  *    re-emits an event under a computed name cannot carry a raw config out.
  */
-import { CLOUD_MODE } from '../constants.js'
-import { maskForMacClients, redactConfig } from './config-redact.js'
+import { redactConfig } from './config-redact.js'
 import { bus, EventNames, type EmitOptions } from './event-bus.js'
 import { withoutCloudBoxHost } from './hosts/cloud-box-host.js'
 import { withSwitchAsItIs } from './approvals/ask-me.js'
 
 /** The config as a client may see it: the view `GET /api/config` answers with. */
 export function configForClients<T>(config: T): T {
-  return withSwitchAsItIs(CLOUD_MODE ? redactConfig(config) as T : maskForMacClients(config))
+  return withSwitchAsItIs(redactConfig(config) as T)
 }
-
 
 /** A `config:changed` payload as a client may see it: its `config`, if any, in the client view. */
 export function configChangedForClients(data: unknown): unknown {

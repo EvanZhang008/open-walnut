@@ -14,6 +14,7 @@
 
 import { Router, type Request, type Response } from 'express'
 import crypto from 'node:crypto'
+import { maskSecretTail } from '../../core/config-secret-shape.js'
 import { getConfig, updateConfig } from '../../core/config-manager.js'
 import { apiKeyMaker } from '../../core/device-auth.js'
 import { DeviceChangeRefused } from '../../core/device-actor.js'
@@ -89,7 +90,7 @@ authRouter.get('/keys', async (_req, res, next) => {
       keys.map((k) => ({
         name: k.name,
         created_at: k.created_at,
-        key_preview: k.key.slice(0, 12) + '...',
+        key_preview: maskSecretTail(k.key),
       }))
     )
   } catch (err) {

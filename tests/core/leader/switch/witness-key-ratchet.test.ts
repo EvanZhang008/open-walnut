@@ -118,10 +118,10 @@ describe('a witness key goes nowhere but where it belongs', () => {
   })
 
   it('every client view of the config masks the key with bullets only, and a view sent back keeps the stored key', async () => {
-    const { maskForMacClients, redactConfig } = await import('../../../../src/core/config-redact.js')
+    const { redactConfig } = await import('../../../../src/core/config-redact.js')
     const { restoreMaskedSecrets } = await import('../../../../src/core/config-secret-shape.js')
     const stored = { leader_switch: { witnesses: [{ id: 'w1', machine: 'm1', host: 'h1', key }, { id: 'w2', url: 'https://box/leader-witness', key: key.split('').reverse().join('') }, { id: 'w3', host: 'h3' }] } }
-    for (const view of [maskForMacClients(stored), redactConfig(stored) as typeof stored]) {
+    for (const view of [redactConfig(stored) as typeof stored]) {
       const text = JSON.stringify(view)
       expect(text).not.toContain(key)
       expect(text).not.toContain(key.slice(-4))

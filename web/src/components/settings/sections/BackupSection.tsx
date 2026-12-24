@@ -218,8 +218,8 @@ export function BackupSection({ config, onSave }: Props) {
   const draftIsKept = !!kept && sameDestination(draft, kept)
   const missing = missingFields(draft)
   const problem = fieldProblem(draft)
-    ?? (secretNeedsRetyping(draft, [savedDest, ...(saved.other_destinations ?? [])].filter((d): d is BackupDestinationConfig => !!d))
-      ? 'You changed where backups go, so type the secret key again.' : null)
+    ?? (secretNeedsRetyping(draft, [savedDest, ...(saved.other_destinations ?? []), ...(saved.auth ? [legacyToEncrypted(saved)] : [])].filter((d): d is BackupDestinationConfig => !!d))
+      ? `You changed where backups go, so type the ${type === 'gdrive' ? 'client secret' : 'access key ID and the secret key'} again.` : null)
 
   /**
    * The backup section to write, built on `base`. Until an encrypted destination
@@ -517,7 +517,7 @@ export function BackupSection({ config, onSave }: Props) {
 
   // Keys that are not AWS keys (AKIA.../ASIA...) sent to AWS: most likely MinIO or B2 without its endpoint.
   const endpointHint = type === 's3' && testResult && !testResult.ok && !(draft.endpoint ?? '').trim()
-    && !/^(AKIA|ASIA)/.test((draft.auth?.aws_access_key_id ?? draft.access_key_id ?? '').trim())
+    && !/^(AKIA|ASIA|\u2022)/.test((draft.auth?.aws_access_key_id ?? draft.access_key_id ?? '').trim())
     ? ' Using MinIO or Backblaze B2? Set its endpoint under Advanced.' : ''
   const connectionHelp = (): string => {
     if (legacyMode) return testHelp(testResult, true)

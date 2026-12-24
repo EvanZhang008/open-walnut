@@ -321,7 +321,9 @@ export function destinationSummary(d: BackupDestinationConfig, inUse = true): st
   if (d.type === 's3' && d.region && !d.endpoint) parts.push(d.region)
   if (d.endpoint) parts.push(`at ${d.endpoint.replace(/^https?:\/\//, '')}`)
   const keyId = d.access_key_id ?? d.auth?.aws_access_key_id
-  if (keyId) parts.push(`key ID starting ${keyId.slice(0, 6)}`)
+  // A saved ID comes back masked, its last 4 characters at the end (none for a short one).
+  const idTail = isMasked(keyId) ? keyId!.replace(/\u2022/g, '') : keyId?.slice(-4)
+  if (keyId) parts.push(idTail ? `key ID ending ${idTail}` : 'key ID saved')
   else if (d.auth?.method === 'profile') parts.push(`profile ${d.auth.profile ?? 'default'}`)
   return `${parts.filter(Boolean).join(', ')}. ${inUse ? 'Tested and in use.' : 'Tested before.'}`
 }

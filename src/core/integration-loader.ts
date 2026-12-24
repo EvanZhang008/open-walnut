@@ -94,6 +94,7 @@ import { parseTaskVisibility } from './plugins/plugin-task-visibility.js';
 import { credentialPlacesKnown, ownSignInRefusal } from './plugins/credential-places.js';
 import { pluginBackendElsewhere } from './plugins/backend-elsewhere.js';
 import type { PluginFieldSchema } from './plugins/plugin-config-schema.js';
+import { rememberPluginSchema } from './plugins/plugin-secret-fields.js';
 import { forgetBackendLoadState, holdsHere, loadSourceOf, pluginConfigsOf, releaseHeld, setLoadSource, settleStep, sourceCodeDirs, sourceTakes, type PluginLoadSource } from './plugins/backend-load.js';
 import type {
   PluginManifest,
@@ -1645,6 +1646,11 @@ export function validateManifest(raw: unknown, filePath: string): PluginManifest
   if (jobsParsed.jobs && !jobs) log.warn('Manifest jobs dropped: jobs need "apiVersion": 1 and a "server" entry', { filePath });
   // Closed set; an unknown word is dropped so the catalog or the derivation decides.
   const category = parsePluginCategory(obj.category);
+  const configSchema = obj.configSchema && typeof obj.configSchema === 'object'
+    ? obj.configSchema as Record<string, unknown>
+    : undefined;
+  // Every manifest read counts, a plugin that is off too: its stored settings are in GET /api/config.
+  rememberPluginSchema(obj.id, configSchema);
 
   return {
     id: obj.id,
@@ -1660,9 +1666,7 @@ export function validateManifest(raw: unknown, filePath: string): PluginManifest
     web,
     webview,
     capabilities,
-    configSchema: obj.configSchema && typeof obj.configSchema === 'object'
-      ? obj.configSchema as Record<string, unknown>
-      : undefined,
+    configSchema,
     uiHints: obj.uiHints && typeof obj.uiHints === 'object'
       ? obj.uiHints as Record<string, { label?: string; help?: string }>
       : undefined,

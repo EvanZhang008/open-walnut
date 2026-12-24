@@ -17,6 +17,7 @@
  */
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { getConfig } from '../../core/config-manager.js';
+import { MaskedValueError, isMaskedSecret, restoreMaskedSecrets } from '../../core/config-secret-shape.js';
 import { WALNUT_HOME } from '../../constants.js';
 import {
   enableBucketVersioning,
@@ -51,11 +52,25 @@ function bodyHasOwnAuth(auth: BackupAuthConfig | undefined): boolean {
 /**
  * Effective config for /test and /enable-versioning.
  * - Body with its own auth → use the body as-is (form's unsaved state).
+ * - Its keys may be the masks GET /api/config shows: they stand for the saved keys,
+ *   and only for the saved bucket.
  * - Body without auth → saved config only; body may tune non-target fields
  *   (region/prefix) but NOT retarget the saved credential at another bucket.
  */
 async function effectiveConfig(body: unknown): Promise<{ cfg: BackupConfig; error?: string }> {
   const fromBody = (body ?? {}) as Partial<BackupConfig>;
+  if (fromBody.auth && Object.values(fromBody.auth).some(isMaskedSecret)) {
+    const saved = (await getConfig()).backup ?? {};
+    if (fromBody.bucket && fromBody.bucket !== saved.bucket) {
+      return { cfg: saved, error: 'The saved keys are for another bucket. Save the new bucket first, or type its keys.' };
+    }
+    try {
+      fromBody.auth = restoreMaskedSecrets(fromBody.auth, saved.auth, 'backup.auth');
+    } catch (err) {
+      if (err instanceof MaskedValueError) return { cfg: saved, error: err.message };
+      throw err;
+    }
+  }
   if (bodyHasOwnAuth(fromBody.auth)) {
     return { cfg: { ...fromBody, auth: fromBody.auth } };
   }

@@ -54,8 +54,7 @@ export function LegacyS3Fields({ value, onChange, profiles, onSwitch }: Props) {
       {auth.method === 'access_keys' && (
         <>
           <SettingsRow label="Access key ID" htmlFor="backup-access-key" indent control={
-            <input id="backup-access-key" type="text" data-no-draft="autosave" autoComplete="off" className="settings-input settings-input--short settings-input--mono"
-              value={auth.aws_access_key_id ?? ''} onChange={(e) => setAuth({ aws_access_key_id: e.target.value })} />
+            <SecretInput id="backup-access-key" plain value={auth.aws_access_key_id ?? ''} onChange={(v) => setAuth({ aws_access_key_id: v })} />
           } />
           <SettingsRow label="Secret access key" htmlFor="backup-secret-key" indent control={
             <SecretInput id="backup-secret-key" value={auth.aws_secret_access_key ?? ''} onChange={(v) => setAuth({ aws_secret_access_key: v })} />

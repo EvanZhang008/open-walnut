@@ -18,7 +18,7 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import { cancelSwitch, requestSwitch } from '../../core/backup/restore-switch.js';
 import { WALNUT_HOME } from '../../constants.js';
 import { getConfig } from '../../core/config-manager.js';
-import { DEFAULT_DRIVE_FOLDER, engineOf } from '../../core/backup/destination.js';
+import { DEFAULT_DRIVE_FOLDER, engineOf, legacyS3Destination } from '../../core/backup/destination.js';
 import { backupEncrypted } from '../../core/backup/repo-mode.js';
 import {
   adoptEncryptedBackups, checkRecoveryKey, listEncryptedBackups, restoreEncryptedBackup, testDestination,
@@ -67,7 +67,7 @@ async function requestDestination(body: unknown): Promise<{ dest?: BackupDestina
   const same = Boolean(saved && sameTarget(saved, dest));
   // A masked key stands for the one saved for this service account: the destination in
   // use, or a service kept for later (other_destinations). Never another account's.
-  const owner = saved && sameAccount(saved, dest) ? saved : (cfg.other_destinations ?? []).find((o) => sameAccount(o, dest));
+  const owner = saved && sameAccount(saved, dest) ? saved : [...(cfg.other_destinations ?? []), legacyS3Destination(cfg)].find((o) => o && sameAccount(o, dest));
   const refuse = { cfg, error: 'The saved keys belong to another destination. Type the keys for this one.' };
   for (const k of SECRET_KEYS) {
     if (!masked(dest[k])) continue;

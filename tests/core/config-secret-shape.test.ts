@@ -25,7 +25,7 @@ import {
   BLIND_LIST_MASK, holdsEditedMask, isSecretKey, isMaskedSecret, listEntriesWithoutTail, maskPluginFormValues, maskSecretShapes, maskUrlPasswords,
   MaskedValueError, NOT_SECRET_KEYS, PLUGIN_FORM_MASK, restoreMaskedSecrets,
 } from '../../src/core/config-secret-shape.js'
-import { maskForMacClients, redactConfig } from '../../src/core/config-redact.js'
+import { redactConfig } from '../../src/core/config-redact.js'
 
 const ROOT = path.resolve(__dirname, '../..')
 const B = '\u2022'
@@ -177,9 +177,8 @@ describe('masking by shape', () => {
     const X = BLIND_LIST_MASK
     const shown = [X, X, tail('c,dd'), tail('ab c'), X, X, X, tail('5678'), X, X, X]
     expect(BLIND_LIST_MASK).toBe(B.repeat(8))
-    // Every view that shows tails shows these without one: the Mac's, the companion's, the console's form.
+    // Every view that shows tails shows these without one: the config's, the console's form.
     expect(maskSecretShapes({ api_keys: list })).toEqual({ api_keys: shown })
-    expect((maskForMacClients({ plugins: { acme: { api_keys: list } } }) as any).plugins.acme.api_keys).toEqual(shown)
     expect((redactConfig({ plugins: { acme: { api_keys: list } } }) as any).plugins.acme.api_keys).toEqual(shown)
     expect(maskPluginFormValues({ api_keys: list }, { listTails: true })).toEqual({ api_keys: shown })
     // A value at a key is not in a list: its tail shows as before.
@@ -233,11 +232,10 @@ const raw = (suffix: string) => JSON.stringify(richConfig()).match(new RegExp(`(
 const DB_URL = (password: string) => `postgres://acme:${password}@db.acme.invalid:5432/acme`
 
 describe('where each client view applies it', () => {
-  it('the Mac masks the free-form maps and the push tokens; the typed fields Settings edits stay', () => {
-    const out = maskForMacClients(richConfig())
+  it('the one view masks the free-form maps, the typed fields and the push tokens; everything else stays readable', () => {
+    const out = redactConfig(richConfig()) as ReturnType<typeof richConfig>
     const text = JSON.stringify(out)
-    for (const s of FREE_FORM_SECRETS) expect(text, s).not.toContain(raw(s))
-    for (const s of TYPED_SECRETS) expect(text, s).toContain(raw(s))
+    for (const s of [...FREE_FORM_SECRETS, ...TYPED_SECRETS]) expect(text, s).not.toContain(raw(s))
     expect(out.plugins['acme-sync']).toMatchObject({ client_id: 'acme-client', base_url: 'https://acme.invalid', project_key: 'ACME', client_secret: tail('eeee'), access_token: tail('ffff'), refresh_token: tail('gggg') })
     expect(out.plugins['acme-sync'].oauth).toEqual({ signing: { private_key: tail('hhhh') } })
     expect(out.plugins['acme-sync']).toMatchObject({ GITHUB_PAT: tail('pppp'), api_tokens: tail('qqqq'), stripe_key: tail('rrrr'), database_url: DB_URL(B.repeat(8)) })
@@ -255,7 +253,7 @@ describe('where each client view applies it', () => {
     expect(out.push_tokens[0]).not.toHaveProperty('claims')
   })
 
-  it('a replica and a bug report mask every secret, by name or by shape; names of map entries are never judged', () => {
+  it('names of map entries are never judged, and typed fields are masked by name or by shape', () => {
     const out = redactConfig(richConfig()) as ReturnType<typeof richConfig>
     const text = JSON.stringify(out)
     for (const s of [...FREE_FORM_SECRETS, ...TYPED_SECRETS]) expect(text, s).not.toContain(raw(s))
@@ -269,6 +267,43 @@ describe('where each client view applies it', () => {
     expect(out.engines.custom.env).toEqual({ ANTHROPIC_API_KEY: tail('oooo'), ANTHROPIC_BASE_URL: 'https://proxy.acme.invalid', DISABLE_TELEMETRY: null })
     expect(out.engines['secret-agent']).toEqual({ adapter_cmd: ['secret-agent', 'acp'] })
     expect(out.plugins['acme-sync'].database_url).toBe(DB_URL(B.repeat(8)))
+  })
+})
+
+describe('a secret no key names', () => {
+  it('a command line\'s own flags name it: the entry after --token, and --api-key=...', () => {
+    const args = ['tunnel', '--url', 'http://localhost:1', '--token', 'acme-tunnel-zz11', '--api-key=acme-zz22', '--password', '--verbose']
+    const shown = ['tunnel', '--url', 'http://localhost:1', '--token', tail('zz11'), tail('zz22'), '--password', '--verbose']
+    const stored = { expose: { command: { command: 'acme', args } } }
+    const view = redactConfig(stored)
+    expect(view).toEqual({ expose: { command: { command: 'acme', args: shown } } })
+    expect(restoreMaskedSecrets(view, stored)).toEqual(stored)
+  })
+
+  it('a command line in one string, a header argument and a URL query are masked whole; plain ones stay', () => {
+    const stored = {
+      expose: { command: { command: 'acme run --token acme-tunnel-zz11', args: ['-H', 'Authorization: Bearer acmeBearer12345zz22', 'run --verbose'] } },
+      providers: { acme: { api: 'openai-chat', base_url: 'https://acme.invalid/v1?region=west&api_key=acme-zz33' }, plain: { api: 'openai-chat', base_url: 'https://acme.invalid/v1?region=west&page_token=' } },
+      hooks: { defs: [{ id: 'a', note: 'run it with --token when asked' }] },
+    }
+    const view = redactConfig(stored)
+    expect(view).toEqual({
+      expose: { command: { command: tail('zz11'), args: ['-H', tail('zz22'), 'run --verbose'] } },
+      providers: { acme: { api: 'openai-chat', base_url: tail('zz33') }, plain: stored.providers.plain },
+      hooks: stored.hooks,
+    })
+    expect(restoreMaskedSecrets(view, stored)).toEqual(stored)
+  })
+
+  it('a switch, a key file and a name that only looks like a token stay readable', () => {
+    const plain = { expose: { command: { command: 'uvicorn --ssl-key /etc/acme/x.pem --no-token serve', args: ['--password-stdin', 'host', '--no-token', 'serve', '--ssl-key=./x.pem', '--private-key', '~/x.pem'] } }, acme: { branch: 'sk_feature_branch_for_the_settings_page' } }
+    expect(redactConfig(plain)).toEqual(plain)
+  })
+
+  it('a string that is one well-known token is masked under any key; words, ids and paths are not', () => {
+    const token = ['sk', 'madeup0madeup0madeup0madeup0abcd'].join('-')
+    const plain = { note: 'sk-ip the intro', id: 'a1b2c3d4-0000-4000-8000-000000000000', dir: '/srv/sk-files/acme', key_name: 'phone' }
+    expect(redactConfig({ acme: { voice: token, ...plain } })).toEqual({ acme: { voice: tail('abcd'), ...plain } })
   })
 })
 
@@ -626,8 +661,8 @@ describe('a mask written back keeps the stored value', () => {
     expect(Object.keys(masked)).toEqual(['__proto__', 'plugins'])
   })
 
-  it('a whole round trip of either view writes back exactly what was stored', () => {
-    const views: Array<(c: unknown) => unknown> = [maskForMacClients, redactConfig]
+  it('a whole round trip of the view writes back exactly what was stored', () => {
+    const views: Array<(c: unknown) => unknown> = [redactConfig]
     for (const view of views) {
       const stored = richConfig()
       const read = JSON.parse(JSON.stringify(view(stored))) as Record<string, unknown>
@@ -642,8 +677,7 @@ describe('a mask written back keeps the stored value', () => {
 
 describe('every free-form map in the Config type is accounted for', () => {
   /**
-   * Masked by shape on the Mac (maskFreeFormMaps in src/core/config-redact.ts), with a
-   * path to put a secret at. A new entry needs a line in maskFreeFormMaps too.
+   * Masked by shape (src/core/config-redact.ts), with a path to put a secret at.
    */
   const MASKED: Record<string, (secret: string) => Record<string, unknown>> = {
     plugins: (s) => ({ plugins: { acme: { client_secret: s } } }),
@@ -659,7 +693,7 @@ describe('every free-form map in the Config type is accounted for', () => {
    * config.yaml still carries them, so a secret in one stays masked.
    */
   const RETIRED_MASKED = new Set(['build_env'])
-  /** Maps whose values are typed (each field judged by name and, on a replica, by shape) or hold no secret. */
+  /** Maps whose values are typed (each field judged by name and by shape) or hold no secret. */
   const NOT_FREE_FORM: Record<string, string> = {
     providers: 'keyed by provider name; each value is a typed ProviderConfig',
     engines: 'keyed by engine id; each value is a typed EngineConfigEntry',
@@ -703,7 +737,7 @@ describe('every free-form map in the Config type is accounted for', () => {
     // `options` appears twice: under a host server's expose and under this server's expose.
     expect(found.filter((k) => k === 'options')).toHaveLength(2)
     const accounted = new Set([...Object.keys(MASKED).map((k) => k.replace(/^.*\./, '')), ...Object.keys(NOT_FREE_FORM)])
-    // A new map fails here: mask it in maskFreeFormMaps and add it to MASKED, or say in
+    // A new map fails here: add it to MASKED, or say in
     // NOT_FREE_FORM why it holds no secret.
     expect(found.filter((k) => !accounted.has(k))).toEqual([])
     expect([...new Set(found)].sort()).toEqual([...accounted].filter((k) => !RETIRED_MASKED.has(k)).sort())
@@ -728,10 +762,10 @@ describe('every free-form map in the Config type is accounted for', () => {
     expect(reads.filter((r) => !declared.has(r.split(' ')[0]!))).toEqual([])
   })
 
-  it('the Mac view masks a secret placed in each masked map', () => {
+  it('the view masks a secret placed in each masked map', () => {
     for (const [name, place] of Object.entries(MASKED)) {
       const secret = `acme-${name.replace(/\W/g, '')}-secret-zz`
-      expect(JSON.stringify(maskForMacClients(place(secret))), name).not.toContain(secret)
+      expect(JSON.stringify(redactConfig(place(secret))), name).not.toContain(secret)
     }
   })
 })
