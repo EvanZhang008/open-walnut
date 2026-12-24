@@ -91,7 +91,7 @@ function ChromeSetupSteps() {
       <li>On the Extensions page, turn on <b>Developer mode</b> (the switch at the top right). A row of buttons appears: <b>Load unpacked</b>, <b>Pack extension</b>, <b>Update</b>.</li>
       <li>
         Click <b>Load unpacked</b>. Chrome opens a window to pick a folder: {isMac()
-          ? <>press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>G</kbd>, paste the folder&apos;s path from step 1 (<kbd>⌘</kbd><kbd>V</kbd>), press <kbd>Return</kbd></>
+          ? <>press <kbd className="wn-key">⌘⇧G</kbd>, paste the folder&apos;s path from step 1 (<kbd className="wn-key">⌘V</kbd>), press <kbd className="wn-key">Return</kbd></>
           : <>paste the folder&apos;s path from step 1 into its address box</>}, then click <b>Select</b>.
       </li>
       <li>Walnut now shows in the list of extensions. Click the puzzle-piece icon in Chrome&apos;s toolbar, pin Walnut, click the Walnut icon, then <b>Connect</b>.</li>

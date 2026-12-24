@@ -6067,18 +6067,8 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
 /* A finger has no arrow keys: the line says which message, the "+" menu steps. The keys are
    wn-keyboard-only (overlay-family.css); a phone's width has no room for them either. */
 .session-panel.is-phone-layer .chat-recall-hint-keys { display: none; }
-.chat-recall-hint-keys kbd {
-  display: inline-block;
-  min-width: 16px;
-  margin-right: 3px;
-  padding: 0 3px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xs);
-  background: var(--bg-secondary);
-  font: inherit;
-  line-height: 15px;
-  text-align: center;
-}
+/* The arrows are the family's key cap (.wn-key, overlay-family.css): only their place is set here. */
+.chat-recall-hint-keys .wn-key { margin-right: 4px; }
 
 /* ── One-line composer (ChatInput `compact`) ──────────────────────────────────
    Text and send in ONE row, no controls row. For a lightweight spot where the

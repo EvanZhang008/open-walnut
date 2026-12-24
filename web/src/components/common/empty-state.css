@@ -207,15 +207,8 @@
   user-select: text;
 }
 
-/* A key named in a hint ("Press ⌘K"). */
-.empty-state kbd {
-  padding: 0 4px;
-  border: 1px solid var(--border);
-  border-radius: calc(var(--radius-sm) / 2);
-  background: var(--bg-secondary);
-  font-family: var(--font-mono, 'SF Mono', Menlo, monospace);
-  font-size: var(--font-size-xs);
-}
+/* A key named in a hint ("Press ⌘K") is the family's key cap (.wn-key, overlay-family.css):
+   nothing here draws it (tests/web/key-cap-guard.test.ts). */
 
 /* Inside a card's answer row (ask-card.css orders its parts): a state line goes after the tools,
    on a line of its own, like the row's other notes. */

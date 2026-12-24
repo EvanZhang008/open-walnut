@@ -39,7 +39,7 @@ const CAPS_AS_IS: Record<string, [number, string]> = {
   'pages/MainPage.tsx': [2, 'a column\'s number, drawn only while the jump modifier key is held'],
   'keyboard/ShortcutHint.tsx': [1, 'a button\'s key, drawn only while the switching modifier key is held'],
   'keyboard/ShortcutKeys.tsx': [1, 'the table of keys in the shortcuts help and in Settings: the page is about keys'],
-  'components/passwords/ExtensionInstall.tsx': [6, 'steps to take in another app on a Mac, not keys of this page'],
+  'components/passwords/ExtensionInstall.tsx': [3,'steps to take in another app on a Mac, not keys of this page'],
   'components/notes/CommandPalette.tsx': [1, '"Press Return to create": a touch keyboard\'s return key creates it too'],
   'components/quickbar/QuickBarFoot.tsx': [2, 'the quick bar\'s foot, not converted yet: its words follow its caps (it draws its key line only off the phone layout)'],
   'components/quickbar/QuickBarPicker.tsx': [3, 'the quick bar, as its foot'],

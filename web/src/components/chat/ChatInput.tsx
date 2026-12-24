@@ -2720,7 +2720,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
                     : `${recallShown.total - recallShown.index} of ${recallShown.total} back`}
             </span>
             <span className="chat-recall-hint-keys wn-keyboard-only" aria-hidden="true">
-              {recallShown.index > 0 && <><kbd>{'\u2191'}</kbd>older </>}<kbd>{'\u2193'}</kbd>newer
+              {recallShown.index > 0 && <><kbd className="wn-key">{'\u2191'}</kbd>older </>}<kbd className="wn-key">{'\u2193'}</kbd>newer
             </span>
           </span>
         )}
