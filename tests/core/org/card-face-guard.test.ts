@@ -85,8 +85,8 @@ const CANNOT_EXPLAIN = new Set([
   'm.id', 'm.via', 'm.images', 'm.at', 'm.delivery',
   // The Request card (RequestCard.tsx): the number of his question and the ids of the ones it was joined to or taken out of.
   'm.req', 'm.sameAs', 'm.apartFrom',
-  // The row of a card he acted on (useAckStay.tsx): its id and whether it still asks him say how the card greys, none is drawn.
-  'row.id', 'row.state', 'row.closed',
+  // The row of a card he acted on (useAckStay.tsx): its id says which group it is listed in, and is not drawn.
+  'row.id',
   // `e.ackId`: read by thread-card-ack.ts entryAckDrawn and ackSeenOfEntry, the one rule of the Acknowledge.
   'e.kind', 'e.at', 'e.key', 'e.described', 'e.exchange',
   'h.n', 'line.id', 'line.walnut',

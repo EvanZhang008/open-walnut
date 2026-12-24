@@ -99,7 +99,7 @@ const RECORD: Record<string, string> = {
   'src/core/sessions/user-asks-threads.ts': 'whether a task\'s ask is answered by the thread: a state of the ask',
   'src/web/routes/org-threads-v1.ts': '`hold_replaced`, which the phone reads as known: what is unread must not move with the fact',
   'web/src/components/org/ack-stay-draw.ts': 'whether his words filed after his choice are drawn on the held card yet (withoutOwed): what the record still owes him, never a line told to him',
-  'web/src/components/org/ack-stay.ts': 'an answer he has not read is left: what is unread',
+  'web/src/components/org/thread-pressed.ts': 'an answer he has not read is left: what is unread',
   'web/src/components/org/thread-fold-default.ts': 'whether a card\'s answer is on its way (inTurn) and whether the node changed it (nodeChanged): what the node still owes in the record, never a line told to him',
 }
 
