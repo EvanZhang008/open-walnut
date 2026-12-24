@@ -13,8 +13,9 @@
  *  - a card that waits on his decision: under that decision's own words, its question and buttons as
  *    they are. A reply of its own would stand in the decision's place, and mark its words read;
  *  - any other card: news while the work goes on, the card in working (a card that others have stays
- *    with them). Never answered: Walnut closes an answered card once he read it (thread-settle.ts),
- *    and what is left would be gone again;
+ *    with them). Not answered: Walnut closes an answered card once he read it (thread-settle.ts),
+ *    and what is left would be gone again (but with no reply kept by itself, a card with a result he
+ *    has not read stays answered: working would take that result out of his sight);
  *  - "none": no message. The old title still finds the thread (OrgThread.wasBy, search/thread-docs.ts).
  */
 import { log } from '../../logging/index.js';

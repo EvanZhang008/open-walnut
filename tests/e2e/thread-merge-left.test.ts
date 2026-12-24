@@ -18,6 +18,7 @@ import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { fileThreadMessage, readThreads } from '../../src/core/org/threads-store.js'
+import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { validReplies } from '../../src/core/org/thread-requests.js'
 import { joinLaterNow } from '../../src/core/org/thread-one-matter.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
@@ -85,6 +86,8 @@ async function start(): Promise<void> {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 }
 
+const setFlags = (more: Record<string, boolean>) => fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_one_matter: true, threads_join_later: true, ...more } }) })
+
 beforeAll(async () => {
   const lead = (await ensureProjectLead(PROJECT)).id
   parent = await node('Barn repairs', lead)
@@ -104,11 +107,13 @@ beforeAll(async () => {
   ])
   await writeThreads(child.id, [
     asked('th-e00006', 'fix the roof gutter on the north side'),
+    asked('th-e0000e', 'does the gutter hold', { state: 'answered', ...wrote('The gutter holds.') }),
+    asked('th-e0000f', 'gutter work', { state: 'answered', ...wrote('The ladder is here.\n\nEarlier on this card: The hooks came.') }),
     asked('th-e0000c', 'order roof tiles', wrote('Ordered.')),
     asked('th-e0000d', 'roof tiles', wrote('They come in May.')),
   ])
   await start()
-  await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_one_matter: true, threads_join_later: true, threads_requests: true } }) })
+  await setFlags({})
   await vi.waitFor(() => expect(joinLaterNow()).toBe(true), { timeout: 5000 })
 }, 60_000)
 
@@ -150,6 +155,8 @@ describe('a session that merges says what is left open', () => {
   })
 
   it('a join that waits for his decision keeps it, and writes it when the join is made', async () => {
+    await setFlags({ threads_requests: true })
+    await vi.waitFor(() => expect(threadsRequestsNow()).toBe(true), { timeout: 5000 })
     const asked1 = await api<{ error: { message: string } }>('PATCH', `/tasks/${parent.id}/threads/th-e0000a`, { merge_into: 'th-e0000b' }, parent.sid)
     expect(asked1.json.error.message).toContain('"left_open":"..."')
     const kept1 = await api<{ error: { message: string } }>('PATCH', `/tasks/${parent.id}/threads/th-e0000a`, { merge_into: 'th-e0000b', left_open: 'The ladder must go back to Ana.' }, parent.sid)
@@ -170,6 +177,8 @@ describe('a session that merges says what is left open', () => {
       expect(left[0]?.acted).toBeUndefined()
       expect(kept?.closed).toBeUndefined()
     }, { timeout: 5000 })
+    await setFlags({ threads_requests: false })
+    await vi.waitFor(() => expect(threadsRequestsNow()).toBe(false), { timeout: 5000 })
   })
 
   it('the id of a thread merged before asks the same of the thread it names now', async () => {
@@ -178,6 +187,15 @@ describe('a session that merges says what is left open', () => {
     expect(r.status).toBe(400)
     expect(r.json.error.message).toContain('thread_update {"id":"th-e0000d"')
     expect((await stored(child.id, 'th-e0000d'))?.closed).toBeUndefined()
+  })
+
+  it('written by another task with no reply kept by itself, every result on the card is still on it', async () => {
+    // The kept card holds two of its own words, the newer unread; the write comes from the task above.
+    expect(threadsRequestsNow()).toBe(false)
+    const r = await op('thread_update', { id: 'th-e0000e', merge_into: 'th-e0000f', left_open: 'The gutter bracket is still to buy.' }, parent.sid)
+    expect(r.result.merged_on).toMatchObject({ task: child.id })
+    const reply = (await stored(child.id, 'th-e0000f'))?.reply ?? ''
+    for (const words of ['The gutter bracket is still to buy.', 'The gutter holds.', 'The ladder is here.', 'The hooks came.']) expect(reply).toContain(words)
   })
 
   it('across tasks it is written on the kept card there', async () => {

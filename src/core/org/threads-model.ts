@@ -117,7 +117,7 @@ import { withoutOpeningTagsIn } from './thread-open-tags.js';
 import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused } from './thread-layers.js';
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
 import { applyDescription, applyLatest, closedLabelOnly, onlyLatestMoved, onlyWordsMoved, writeClosedLabel } from './thread-latest-write.js';
-import { asideStale, carriedNote, descriptionOf, replyKeyOf, withoutCarriedNote } from './thread-reply-view.js';
+import { asideStale, carriedNote, descriptionOf, flat, replyKeyOf, splitEarlier, withoutCarriedNote } from './thread-reply-view.js';
 import { answeredReadable, nothingToReadText } from './thread-answered-readable.js';
 import { replyEarlierOf, replyWithEarlier } from './reply-earlier.js';
 import { THREAD_REPLY_MAX, clipTo as clip } from './thread-answer-max.js';
@@ -1707,8 +1707,10 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     // and a wrong "same" must never replace what he has not read. Another node's words on this
     // node's card (any task writes any thread, 2026-12-19) always go above the unread result as an
     // update, whatever the switch says: they never replace the holder's answer he has not read.
+    // Words that bring the card's result in their own earlier note already (what a merge leaves open:
+    // thread-merge-left.ts leftWrite) stand as they are: a note made again here would hold the result alone.
     const earlier = earlierResultOf(cur);
-    if (earlier && earlier !== withoutEarlier(patch.reply) && !(covered && numberedHolds(cur, earlier))) patch = { ...patch, reply: withEarlierOf(patch.reply, cur, earlier, THREAD_REPLY_MAX) };
+    if (earlier && !flat(splitEarlier(patch.reply).note ?? '').includes(flat(earlier)) && earlier !== withoutEarlier(patch.reply) && !(covered && numberedHolds(cur, earlier))) patch = { ...patch, reply: withEarlierOf(patch.reply, cur, earlier, THREAD_REPLY_MAX) };
   }
   // Handed to the user: needs, from a state it was not in, or a closed thread reopened into it.
   if (handing) {
