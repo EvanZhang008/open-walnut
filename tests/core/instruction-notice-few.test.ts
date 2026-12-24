@@ -22,6 +22,7 @@ import { addTask, getTask, updateTask } from '../../src/core/task-manager.js';
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js';
 import { NOTICE_GAP_MS, instructionNoticeForHost, isWalnutNotesOnly, noteInstructionNoticeStatedByHook } from '../../src/core/sessions/instruction-notice.js';
 import { TEAM_CHARTER_NODE, TEAM_CHARTER_WORKER } from '../../src/core/team-charter.js';
+import { AT_ONCE_RULES } from '../../src/core/sessions/at-once-rules.js';
 import { WALNUT_PROMPT_MARK, buildSessionContext, defaultInstructions } from '../../src/core/sessions/session-context.js';
 import { enqueueMessage, markProcessing, removeProcessed, resetCache } from '../../src/core/session-message-queue.js';
 import { HOOK_CONTEXT_MAX } from '../../src/core/sessions/open-items.js';
@@ -38,7 +39,9 @@ beforeEach(async () => {
   resetCache();
 });
 
-const FORWARD = TEAM_CHARTER_WORKER.split('\n').find((l) => l.startsWith("- A message of the user's that belongs to another task"))!;
+/** Charter lines every role reads that hold no rule told at once (at-once-rules.ts): such a rule waits for no gap. */
+const CALM = TEAM_CHARTER_WORKER.split('\n').filter((l) => l.startsWith('- ') && l.length > 40 && TEAM_CHARTER_NODE.includes(l) && !AT_ONCE_RULES.some((r) => l.includes(r.opening)));
+const FORWARD = CALM[0]!;
 const NOTICE = 'Walnut changed your default instructions';
 
 /** A lead's session spawned before `drop` was added to its instructions. */
@@ -59,7 +62,7 @@ async function line(sid: string, ...texts: string[]): Promise<string> {
   return batch.map((r) => r.message).join('\n\n');
 }
 /** A charter line other than FORWARD. */
-const CHARTER_LINE = TEAM_CHARTER_WORKER.split('\n').find((l) => l.startsWith('- ') && l !== FORWARD && l.length > 40 && TEAM_CHARTER_NODE.includes(l))!;
+const CHARTER_LINE = CALM[1]!;
 /** The record forgets it was told `text`: as a deploy that rewords that rule looks to the session. */
 async function forget(sid: string, text: string) {
   const noted = (await getSessionByClaudeId(sid))!.taskRoutingNoted!;
