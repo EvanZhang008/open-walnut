@@ -14,7 +14,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parse as parseYaml } from 'yaml'
-import { GOING, decide, firstParentChain, startedRun } from '../../scripts/ci-start.mjs'
+import { GOING, IOS_BUILD_JOB, decide, firstParentChain, iosRetryPlan, startedRun } from '../../scripts/ci-start.mjs'
 import { MAIN_RUN_EVENTS, mainRunsOf } from '../../scripts/ci-gate.mjs'
 
 const ROOT = path.resolve(__dirname, '../..')
@@ -591,6 +591,29 @@ else { process.stderr.write('unexpected ' + args.join(' ')); process.exit(1) }
         expect(iosPosts(calls())).toEqual(['-X POST repos/{owner}/{repo}/actions/jobs/12/rerun'])
         expect(r.out).toContain('iOS app run 70 of main runs again')
       })
+    })
+
+    it('never runs a starved build again once a leg ran: GitHub would run every passed leg with it', () => {
+      const passed = (id: number, name: string) => ({ id, name, conclusion: 'success', runner_name: `GitHub Actions ${id}`, steps: [{ name: 'Set up job', conclusion: 'success' }] })
+      const never = (id: number, name: string) => ({ ...starved, id, name })
+      const build = never(1, IOS_BUILD_JOB)
+      expect(workflow('ios-app.yml').jobs['ios-build']).toMatchObject({ name: IOS_BUILD_JOB })
+      expect(iosRetryPlan([build, passed(2, 'iOS app (unit)')], 1).action).toBe('none')
+      expect(iosRetryPlan([build, passed(2, 'iOS app (unit)'), never(3, 'iOS app (ui 1/9)'), never(4, 'iOS app (ui 2/9)')], 1)).toMatchObject({ action: 'job', ids: [3] })
+      // Nothing ran: the build and all its legs go again. A build that ran is no matter here.
+      expect(iosRetryPlan([build, never(2, 'iOS app (unit)')], 1).action).toBe('failed')
+      expect(iosRetryPlan([passed(1, IOS_BUILD_JOB), never(3, 'iOS app (ui 1/9)'), never(4, 'iOS app (ui 2/9)')], 1).action).toBe('failed')
+      expect(iosRetryPlan([build, never(3, 'iOS app (ui 1/9)')], 5).action).toBe('none')
+    })
+
+    it('a head whose run used its last attempt with no Mac is not run again; one cancelled earlier is', () => {
+      for (const [run_attempt, started] of [[5, 0], [1, 1]] as const) {
+        const cut = run(70, HEAD, 'completed', { conclusion: 'cancelled', run_attempt })
+        withState({ head: HEAD, chain: [HEAD], bySha: ciGoing, lists: { 'ios-app.yml': [cut] }, iosDispatched: freshIos() }, (go, calls) => {
+          expect(go().code).toBe(0)
+          expect(iosPosts(calls())).toHaveLength(started)
+        })
+      }
     })
 
     it('has its turn when CI\'s failed', () => {

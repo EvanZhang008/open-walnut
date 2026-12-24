@@ -8,6 +8,12 @@ on:
   workflow_call:
   workflow_dispatch:
 
+# Two runs of main never go side by side, even when a dispatch reached GitHub twice: the second
+# waits. A pull request's is part of CI's run, in a group of its own.
+concurrency:
+  group: ios-app-${{ github.event_name == 'workflow_dispatch' && github.ref || github.run_id }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 

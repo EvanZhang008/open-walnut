@@ -36,7 +36,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { planRetry, requiredLegPatterns, startRetry } from './ci-runner-retry.mjs'
+import { MAX_ATTEMPT, neverRan, planRetry, requiredLegPatterns, startRetry } from './ci-runner-retry.mjs'
 import { isTransientGhFailure } from './lib/gh-transient.mjs'
 import { isMainRun } from './lib/main-runs.mjs'
 import { allJobs, jobsPage } from './lib/run-jobs.mjs'
@@ -139,6 +139,25 @@ export function catchUpDue(ciRuns, releases, nightlySha) {
 export function endedRun(runs) {
   const newest = mainRuns(runs).sort(newestFirst)[0]
   return newest && newest.status === 'completed' ? newest : null
+}
+
+/** The job of ios-app.yml every leg needs: GitHub runs them all again with it. */
+export const IOS_BUILD_JOB = 'iOS app (build)'
+
+/**
+ * What to run again of an ended run of the iOS app's tests. No gate job there, so no leg is a
+ * required one. A build that got no Mac is run again only when no leg ran: a leg without it builds
+ * for itself, and running it again would run all ten again, the passed ones too (2026-12-21, run
+ * 50840057378: the unit leg and six shards had passed). Then a leg at a time, as "every failed
+ * job" would take the build along.
+ */
+export function iosRetryPlan(legs, attempt) {
+  const rest = legs.filter((j) => j.name !== IOS_BUILD_JOB)
+  if (rest.length === legs.length || !legs.some((j) => j.name === IOS_BUILD_JOB && neverRan(j)) || rest.every(neverRan)) return planRetry(legs, [], attempt)
+  const plan = planRetry(rest, [], attempt)
+  if (plan.action !== 'failed') return plan
+  const leg = rest.find(neverRan)
+  return { action: 'job', ids: [leg.id], names: [leg.name], why: `${plan.names.length} legs never got a runner and neither did the build; one per attempt` }
 }
 
 /** A commit's runs that are runs of main, one copy each. */
@@ -381,10 +400,13 @@ function iosTurn(head, dryRun, own) {
   const runs = list().filter((r, i) => i === 0 || GOING.has(r.status)).map((r) => gh([`repos/{owner}/{repo}/actions/runs/${r.id}`]))
   const ended = runs.some((r) => GOING.has(r.status)) ? null : endedRun(runs)
   // Read even when the run passed: a UI leg may fail without failing it (continue-on-error), so
-  // one that never got a Mac may leave it green. No gate job here, so no leg is a required one.
-  const plan = own(`reading the legs of iOS app run ${ended?.id}`, () => (ended ? planRetry(legsOf(ended), [], ended.run_attempt ?? 1) : null), null)
+  // one that never got a Mac may leave it green.
+  const plan = own(`reading the legs of iOS app run ${ended?.id}`, () => (ended ? iosRetryPlan(legsOf(ended), ended.run_attempt ?? 1) : null), null)
   if (own(`running a leg of iOS app run ${ended?.id} again`, () => retry(ended, plan, dryRun, 'iOS app'), true)) return
-  const verdict = decide({ head, runs, name: 'iOS app' })
+  // Cancelled with its last attempt used is GitHub short of Macs five times over: the head had its
+  // run, and another would meet the same. `decide` runs a head again only for a cancel before that.
+  const spent = (r) => r.conclusion === 'cancelled' && (r.run_attempt ?? 1) >= MAX_ATTEMPT
+  const verdict = decide({ head, runs: runs.map((r) => (spent(r) ? { ...r, conclusion: 'out of attempts' } : r)), name: 'iOS app' })
   console.log(verdict.reason)
   if (verdict.start && !dryRun) start(IOS_WORKFLOW, 'iOS app', list)
 }
