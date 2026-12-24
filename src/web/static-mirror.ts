@@ -39,33 +39,33 @@
  *
  * ── Retention ──
  *
- * Oldest generations are evicted until all of these hold, except that the newest
- * MIN_GENERATIONS are never evicted whatever their age (that exception is what
- * keeps a slow deploy cadence from evicting the build a window is running):
+ * The rule is planEviction (static-mirror-eviction.ts). A build an open window runs is kept,
+ * whatever its age and however many builds came after it: an open window is not reloaded for a
+ * newer build, so it loads its own build's chunks for hours or days. The builds no window runs are
+ * evicted oldest first until all of these hold, except that the newest MIN_GENERATIONS are never
+ * evicted whatever their age:
  *   · at most MAX_GENERATIONS exist,
- *   · none landed more than RETENTION_MS ago,
- *   · everything older than the newest holds at most MAX_PREVIOUS_BYTES.
+ *   · none was stamped more than RETENTION_MS ago,
+ *   · all but the current one hold at most MAX_PREVIOUS_BYTES.
+ * And the whole mirror holds at most MAX_MIRROR_BYTES: over it, the builds no window runs go first
+ * and a build in use last, which the server logs at warn.
  *
- * A window older than all of that still gets the loud 404 and the client-side
- * reload — the backstop stays.
+ * A generation's stamp is its directory's mtime: when it went live, and from then on the last pass
+ * that saw a window on it. The current build's stamp is always the newest.
+ *
+ * Only a caller that sees the windows evicts: the server, in a pass RECONNECT_GRACE_MS after its
+ * start (its windows have connected again by then) and every EVICT_EVERY_MS after. The start's own
+ * refresh and scripts/web-swap.mjs copy the build in and evict nothing.
+ *
+ * A window whose build is gone all the same (it was closed or asleep past the retention) still gets
+ * the loud 404 and the client-side reload: the backstop stays.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { cloneOrCopyFile } from '../lib/clone-file.js'
+import { planEviction, type Eviction } from './static-mirror-eviction.js'
 
-/** A build stays servable this long after it went live (subject to MIN_GENERATIONS). */
-export const RETENTION_MS = 72 * 60 * 60 * 1000
-/**
- * Builds kept at most. A build of Walnut is 38 MB, of which about 16 MB differ from the build
- * before; files that do not are hard links (copyTree). So MAX_PREVIOUS_BYTES is reached first, at
- * about 16 older builds: 4 hours of a restart every 15 minutes (2026-12-23), in which a window left
- * on screen still finds its own build's files. Smaller changes keep more, up to this many.
- */
-export const MAX_GENERATIONS = 32
-/** Builds kept regardless of age — the current one plus what it replaced. */
-export const MIN_GENERATIONS = 2
-/** Upper bound on every generation except the newest, a file two builds share counted once. */
-export const MAX_PREVIOUS_BYTES = 256 * 1024 * 1024
+export { RETENTION_MS, MAX_GENERATIONS, MIN_GENERATIONS, MAX_PREVIOUS_BYTES, MAX_MIRROR_BYTES, RECONNECT_GRACE_MS, EVICT_EVERY_MS } from './static-mirror-eviction.js'
 
 /** Where the per-build copies live inside the mirror dir. */
 const GENS_DIR = 'gens'
@@ -98,6 +98,11 @@ export interface MirrorRefreshResult {
   previousBytes: number
   /** Generations deleted this pass. */
   evicted: number
+  /** The builds deleted this pass, and why each. */
+  evictions: Eviction[]
+  /** Builds kept that a window runs, and the bytes of the whole mirror (0 when no eviction pass ran). */
+  inUse: number
+  mirrorBytes: number
   /** Non-fatal problems, for the log. */
   warnings: string[]
 }
@@ -109,6 +114,16 @@ export interface MirrorRefreshOptions {
   retentionMs?: number
   maxGenerations?: number
   maxPreviousBytes?: number
+  maxMirrorBytes?: number
+  /**
+   * False: copy the build in and evict nothing. For a caller that cannot see the open windows (a
+   * script, a server that just started), which would evict the build one of them runs.
+   */
+  evict?: boolean
+  /** Open windows by the build each runs (webWindowBundles), asked when the pass decides. None when omitted. */
+  windows?: () => ReadonlyMap<string, number>
+  /** How long the server has run: nothing is evicted before RECONNECT_GRACE_MS of it. */
+  sinceStartMs?: () => number
   /**
    * The generations a request may be served from, newest first, each time that set changes: first
    * the ones already whole; then, after the copy is renamed in and the size of every generation is
@@ -122,7 +137,8 @@ export interface MirrorRefreshOptions {
 interface Generation {
   id: string
   dir: string
-  landedAt: number
+  /** The directory's mtime: when it went live, or when a pass last saw a window on it. */
+  stampedAt: number
   bytes: number
 }
 
@@ -169,10 +185,22 @@ async function listTree(root: string): Promise<Tree> {
  * and six generations). tests/web/static-mirror-start-loop.test.ts holds it.
  */
 export function refreshStaticMirror(opts: MirrorRefreshOptions): Promise<MirrorRefreshResult> {
+  return inTurn(opts, true)
+}
+
+/**
+ * One eviction pass over the mirror, with no copy: the builds open windows run are stamped and kept,
+ * the rest judged by planEviction. The server's timer calls it; it waits its turn behind a refresh.
+ */
+export function evictStaticMirror(opts: MirrorRefreshOptions): Promise<MirrorRefreshResult> {
+  return inTurn(opts, false)
+}
+
+function inTurn(opts: MirrorRefreshOptions, copy: boolean): Promise<MirrorRefreshResult> {
   // One refresh of a mirror at a time in this process: a server stopped and started again in one
   // process (tests, a leader switch) must not copy into or sweep the staging of the one before.
   const key = path.resolve(opts.mirrorDir)
-  const run = (refreshing.get(key) ?? Promise.resolve()).then(() => refreshNow(opts))
+  const run = (refreshing.get(key) ?? Promise.resolve()).then(() => refreshNow(opts, copy))
   const tail = run.then(() => {}, () => {})
   refreshing.set(key, tail)
   void tail.then(() => { if (refreshing.get(key) === tail) refreshing.delete(key) })
@@ -183,15 +211,12 @@ export function refreshStaticMirror(opts: MirrorRefreshOptions): Promise<MirrorR
 const refreshing = new Map<string, Promise<void>>()
 let stagingSeq = 0
 
-async function refreshNow(opts: MirrorRefreshOptions): Promise<MirrorRefreshResult> {
+async function refreshNow(opts: MirrorRefreshOptions, copy: boolean): Promise<MirrorRefreshResult> {
   const { staticDir, mirrorDir } = opts
   const now = (opts.now ?? Date.now)()
-  const retentionMs = opts.retentionMs ?? RETENTION_MS
-  const maxGenerations = opts.maxGenerations ?? MAX_GENERATIONS
-  const maxPreviousBytes = opts.maxPreviousBytes ?? MAX_PREVIOUS_BYTES
   const result: MirrorRefreshResult = {
     roots: [], indexRoot: null, ready: false, copied: false,
-    generations: 0, previousBytes: 0, evicted: 0, warnings: [],
+    generations: 0, previousBytes: 0, evicted: 0, evictions: [], inUse: 0, mirrorBytes: 0, warnings: [],
   }
   const publish = (gens: Generation[]) => { opts.onRoots?.(gens.map((g) => g.dir)) }
 
@@ -211,11 +236,11 @@ async function refreshNow(opts: MirrorRefreshOptions): Promise<MirrorRefreshResu
   } catch (err) { primaryError = err }
 
   // What a request may be served from while the copy runs: the generations already whole.
-  try { publish(await listGenerations(mirrorDir, currentId, false)) } catch { /* nothing listed yet */ }
+  try { publish(await listGenerations(mirrorDir, currentId)) } catch { /* nothing listed yet */ }
   // The start waits for that listing alone, and goes on in this turn: the copy starts in a later one.
   await new Promise<void>((resolve) => setImmediate(resolve))
 
-  try {
+  if (copy) try {
     if (primaryError) throw primaryError
     const dest = path.join(mirrorDir, GENS_DIR, currentId!)
     if (!(await isUsableGeneration(dest))) {
@@ -225,7 +250,7 @@ async function refreshNow(opts: MirrorRefreshOptions): Promise<MirrorRefreshResu
       await fs.promises.mkdir(path.dirname(dest), { recursive: true })
       const staging = `${dest}.partial-${process.pid}-${++stagingSeq}`
       await fs.promises.rm(staging, { recursive: true, force: true })
-      const before = (await listGenerations(mirrorDir, currentId, false))[0]
+      const before = (await listGenerations(mirrorDir, currentId))[0]
       await copyTree(staticDir, staging, before?.dir)
       // Publish by rename, so neither this server's requests nor another
       // process ever see a partial tree under the real name.
@@ -240,11 +265,21 @@ async function refreshNow(opts: MirrorRefreshOptions): Promise<MirrorRefreshResu
   }
 
   try {
-    const kept = await evictGenerations({ mirrorDir, now, retentionMs, maxGenerations, maxPreviousBytes, currentId, publish })
-    result.evicted = kept.evicted
-    result.roots = kept.generations.map((g) => g.dir)
-    result.generations = kept.generations.length
-    result.previousBytes = kept.generations.slice(1).reduce((n, g) => n + g.bytes, 0)
+    let gens: Generation[]
+    if (opts.evict === false) {
+      gens = await listGenerations(mirrorDir, currentId)
+      publish(gens)
+    } else {
+      const kept = await evictGenerations({ opts, now, currentId, publish })
+      gens = kept.generations
+      result.evictions = kept.evictions
+      result.evicted = kept.evictions.length
+      result.inUse = kept.inUse
+      result.previousBytes = gens.slice(1).reduce((n, g) => n + g.bytes, 0)
+      result.mirrorBytes = gens.reduce((n, g) => n + g.bytes, 0)
+    }
+    result.roots = gens.map((g) => g.dir)
+    result.generations = gens.length
     result.indexRoot = result.roots[0] ?? null
     result.ready = result.indexRoot !== null
   } catch (err) {
@@ -348,13 +383,18 @@ async function exists(p: string): Promise<boolean> {
 /** A directory name in gens/ that is no generation: a copy being made, or one being deleted. */
 const isWorkDir = (name: string) => name.includes('.partial-') || name.includes('.evicting-')
 
+/** The current build first, then the newest stamp first. */
+function sortGenerations(gens: Generation[], currentId: string | null): Generation[] {
+  return gens.sort((a, b) => Number(b.id === currentId) - Number(a.id === currentId) || b.stampedAt - a.stampedAt)
+}
+
 /**
- * Every usable generation: the primary's current build first, then newest landing
- * first. Landing time alone cannot rank the current build: two refreshes in one
+ * Every usable generation: the primary's current build first, then newest stamp
+ * first. The stamp alone cannot rank the current build: two refreshes in one
  * millisecond tie, and a clock stepped back between deploys stamps the new build
  * older than the one it replaced, so a new load would get the old index.html.
  */
-async function listGenerations(mirrorDir: string, currentId: string | null, withBytes: boolean): Promise<Generation[]> {
+async function listGenerations(mirrorDir: string, currentId: string | null): Promise<Generation[]> {
   const gensDir = path.join(mirrorDir, GENS_DIR)
   let names: string[]
   try { names = await fs.promises.readdir(gensDir) } catch { return [] }
@@ -362,20 +402,22 @@ async function listGenerations(mirrorDir: string, currentId: string | null, with
   for (const id of names) {
     const dir = path.join(gensDir, id)
     if (isWorkDir(id)) continue
-    let landedAt: number
+    let stampedAt: number
     try {
       const st = await fs.promises.stat(dir)
       if (!st.isDirectory()) continue
-      landedAt = st.mtimeMs
+      stampedAt = st.mtimeMs
     } catch { continue }
     if (!(await isUsableGeneration(dir))) continue
-    gens.push({ id, dir, landedAt, bytes: 0 })
+    gens.push({ id, dir, stampedAt, bytes: 0 })
   }
-  gens.sort((a, b) => Number(b.id === currentId) - Number(a.id === currentId) || b.landedAt - a.landedAt)
-  // Newest first, each file once: what an older build adds to the disk, and so what evicting it frees.
+  return sortGenerations(gens, currentId)
+}
+
+/** Each generation's bytes, in the list's order, each file once: what a build adds to the disk beside the ones before it. */
+async function measureGenerations(gens: Generation[]): Promise<void> {
   const counted = new Set<string>()
-  if (withBytes) for (const g of gens) g.bytes = await dirBytes(g.dir, counted)
-  return gens
+  for (const g of gens) g.bytes = await dirBytes(g.dir, counted)
 }
 
 /** The bytes under `dir` of files not yet in `counted` (a hard link shares its file's number). */
@@ -395,49 +437,88 @@ async function dirBytes(dir: string, counted: Set<string>): Promise<number> {
   return total
 }
 
+/** Whether the process that named a work dir (`<id>.partial-<pid>-<n>`) still runs: its copy may be under way. */
+function workDirOwnerRuns(name: string): boolean {
+  const pid = Number(/\.(?:partial|evicting)-(\d+)-\d+$/.exec(name)?.[1])
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false
+  // Signal 0 sends nothing: it only asks whether the process exists.
+  try { process.kill(pid, 0); return true } catch (err) { return (err as NodeJS.ErrnoException).code === 'EPERM' }
+}
+
+/** Passes over one listing at most: each after the first re-reads the sizes the pass before changed. */
+const MAX_EVICTION_ROUNDS = 4
+
 /**
- * Evict oldest-first until count, age and size all fit — but never below
- * MIN_GENERATIONS, whatever their age. Nothing here reads the primary, so a
- * swept or half-copied stage can never authorize a deletion.
+ * One eviction pass: stamp the builds in use, then evict what planEviction names. Nothing here
+ * reads the primary, so a swept or half-copied stage can never authorize a deletion.
  *
  * A victim leaves the servable set first, then its directory is renamed out of the way in one
  * step and only then deleted: a request finds the whole generation or none of it, never some of
  * its files (a file already open keeps reading after the rename and the unlink).
  */
 async function evictGenerations(args: {
-  mirrorDir: string; now: number; retentionMs: number; maxGenerations: number; maxPreviousBytes: number
-  currentId: string | null; publish: (gens: Generation[]) => void
-}): Promise<{ generations: Generation[]; evicted: number }> {
-  // Sweep any staging or deleting dir a killed server left behind, so it cannot accumulate.
-  const gensDir = path.join(args.mirrorDir, GENS_DIR)
+  opts: MirrorRefreshOptions; now: number; currentId: string | null; publish: (gens: Generation[]) => void
+}): Promise<{ generations: Generation[]; evictions: Eviction[]; inUse: number }> {
+  const { opts, now } = args
+  const windows = (): ReadonlyMap<string, number> => opts.windows?.() ?? new Map()
+  // Sweep any staging or deleting dir a killed server left behind, so it cannot accumulate. One
+  // whose process still runs is that process's copy under way (scripts/web-swap.mjs): left alone.
+  const gensDir = path.join(opts.mirrorDir, GENS_DIR)
   try {
     for (const name of await fs.promises.readdir(gensDir)) {
-      if (!isWorkDir(name)) continue
+      if (!isWorkDir(name) || workDirOwnerRuns(name)) continue
       await fs.promises.rm(path.join(gensDir, name), { recursive: true, force: true })
     }
   } catch { /* nothing to sweep */ }
 
-  const gens = await listGenerations(args.mirrorDir, args.currentId, true)
+  let gens = await listGenerations(opts.mirrorDir, args.currentId)
+  // The stamps, before anything is ranked by them: a build a window runs was in use just now, and
+  // the first in the list (the current build) a moment later, so it stays the newest: the one a
+  // page is served from when the primary is gone, and the one the next build's files link to.
+  const seen = windows()
+  const stamp = async (g: Generation, at: number): Promise<void> => {
+    try { const t = new Date(at); await fs.promises.utimes(g.dir, t, t); g.stampedAt = at } catch { /* best effort */ }
+  }
+  for (const [i, g] of gens.entries()) {
+    if (i === 0) { if (g.stampedAt < now) await stamp(g, now) } else if ((seen.get(g.id) ?? 0) > 0 && g.stampedAt < now - 1) await stamp(g, now - 1)
+  }
+  sortGenerations(gens, gens[0]?.id ?? null)
+  await measureGenerations(gens)
   args.publish(gens)
-  let evicted = 0
-  // The count cap can never push below the floor, however it was configured.
-  const maxCount = Math.max(args.maxGenerations, MIN_GENERATIONS)
-  const tooOld = () => {
-    const oldest = gens[gens.length - 1]
-    return !!oldest && args.now - oldest.landedAt > args.retentionMs
-  }
-  const tooBig = () => gens.slice(1).reduce((n, g) => n + g.bytes, 0) > args.maxPreviousBytes
 
-  while (gens.length > maxCount || (gens.length > MIN_GENERATIONS && (tooOld() || tooBig()))) {
-    const victim = gens.pop()
-    if (!victim) break
-    args.publish(gens)
-    try {
-      const away = `${victim.dir}.evicting-${process.pid}-${++stagingSeq}`
-      await fs.promises.rename(victim.dir, away)
-      evicted++
-      await fs.promises.rm(away, { recursive: true, force: true })
-    } catch { /* best effort */ }
+  const evictions: Eviction[] = []
+  for (let round = 0; round < MAX_EVICTION_ROUNDS; round++) {
+    const plan = planEviction({
+      generations: gens, windows: windows(), now,
+      ...(opts.sinceStartMs ? { sinceStartMs: opts.sinceStartMs() } : {}),
+      ...(opts.retentionMs !== undefined ? { retentionMs: opts.retentionMs } : {}),
+      ...(opts.maxGenerations !== undefined ? { maxGenerations: opts.maxGenerations } : {}),
+      ...(opts.maxPreviousBytes !== undefined ? { maxPreviousBytes: opts.maxPreviousBytes } : {}),
+      ...(opts.maxMirrorBytes !== undefined ? { maxMirrorBytes: opts.maxMirrorBytes } : {}),
+    })
+    const before = gens.map((g) => g.id)
+    const removed: string[] = []
+    for (const step of plan) {
+      const at = gens.findIndex((g) => g.id === step.id)
+      const victim = gens[at]
+      // A window that opened on it since the plan: it is in use now, and the next pass judges it.
+      if (!victim || at === 0 || (!step.inUse && (windows().get(victim.id) ?? 0) > 0)) continue
+      gens = gens.filter((g) => g !== victim)
+      args.publish(gens)
+      try {
+        const away = `${victim.dir}.evicting-${process.pid}-${++stagingSeq}`
+        await fs.promises.rename(victim.dir, away)
+        evictions.push(step)
+        removed.push(victim.id)
+        await fs.promises.rm(away, { recursive: true, force: true })
+      } catch { /* best effort */ }
+    }
+    // A victim with a kept build after it in the list: that build's size counted only the files no
+    // build before it held, and the victim was one of those. Read the sizes again and judge again.
+    const lastKept = before.indexOf(gens[gens.length - 1]?.id ?? '')
+    if (!removed.some((id) => before.indexOf(id) < lastKept)) break
+    await measureGenerations(gens)
   }
-  return { generations: gens, evicted }
+  const used = windows()
+  return { generations: gens, evictions, inUse: gens.filter((g) => (used.get(g.id) ?? 0) > 0).length }
 }

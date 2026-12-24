@@ -667,13 +667,20 @@ gone from the server (the recovery above, never over unsaved text), one whose pr
 that holds too much memory. One exception stands: the Mac app on WebKit loads the console's root again
 in its open page when a server it owns restarts, without asking about unsaved text
 (`desktop/main.swift` `loadWebUI`); the Mac app on Chromium leaves the page to connect again. A name no build ever had still 404s: the client's reload recovery needs that to stay
-loud. Two traps the mirror's shape encodes: eviction counts BUILDS (keep the newest 32, floor 2, then
+loud. **A build an open window runs is never evicted** (`src/web/static-mirror-eviction.ts`
+`planEviction`, 2026-12-24): the windows are `webWindowBundles()`, each socket's `?bundle=`, forgotten
+when the socket closes or misses a 30 s ping; the count, age and size rules below judge only the builds
+no window runs, oldest stamp first (a build's stamp is when it went live or when a pass last saw a
+window on it). The whole mirror is capped at 2 GiB (`MAX_MIRROR_BYTES`); over it a build in use goes
+last, logged at warn with its id. The start only copies the build in: the server evicts 5 minutes
+later, once its windows have connected again (`RECONNECT_GRACE_MS`), then every 30 minutes, and
+`scripts/web-swap.mjs`, which cannot see the windows, never evicts. Two traps the mirror's shape encodes: eviction counts BUILDS (keep the newest 32, floor 2, then
 72h / 256MB, which is reached first at about 16 builds, a file two builds share being one hard link counted once), never file mtimes, because `cpSync` stamps copy time and an mtime clock deletes a
 build's chunks in the very refresh that makes them previous; and eviction NEVER consults the primary,
 because the failure this mirror exists for (a deploy stage swept from under a live server) removes
 FILES while the directory still lists, and a pruner diffing against that would delete almost
 everything including the mirror's own `index.html`. Ratchets:
-`tests/web/static-mirror-{retention,previous-build}.test.ts`,
+`tests/web/static-mirror-{retention,previous-build,eviction}.test.ts`,
 `tests/web/stale-build-upgrade.test.ts`, `tests/e2e/browser/stale-build-no-flash.spec.ts`,
 `tests/desktop/no-self-reload-for-new-build.test.ts`.
 Note when testing: the Playwright fixture serves the SPA through Vite in DEV mode, so it has NO

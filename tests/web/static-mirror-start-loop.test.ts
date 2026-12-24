@@ -9,8 +9,9 @@
  * 875 to 1,406 files and 40 to 88 MB).
  *
  * This runs a real startServer on a new build of 875 files (40 MB) and a mirror of 6 earlier
- * generations of the same size, so the start copies one build in, walks 7 and evicts 1. A CPU
- * profile of the start (the in-process inspector, src/core/stall-recorder-profiler.ts) names the
+ * generations of the same size, so the start copies one build in, and the eviction pass the server
+ * runs once its windows have connected again (static-mirror-eviction.ts; run here right after the
+ * start) walks 7 and evicts 1. A CPU profile of both (the in-process inspector, src/core/stall-recorder-profiler.ts) names the
  * mirror's own stretches of code: runs of samples with a frame of static-mirror.ts on the stack.
  * A probe timer reads the loop thread's CPU clock (tests/helpers/thread-cpu.ts) at each turn, and
  * each stretch is charged the smaller of its length and the CPU of the turns it lies in. A stretch
@@ -114,6 +115,9 @@ describe('the web-asset mirror in a server start', () => {
     try {
       await startServer({ port: 0, dev: false })
       await _startStepsSettledForTesting()
+      // The server's own pass comes RECONNECT_GRACE_MS after the start: the same call, now.
+      const { evictStaticMirror } = await import('../../src/web/static-mirror.js')
+      await evictStaticMirror({ staticDir, mirrorDir, windows: () => new Map() })
       tick()
     } finally {
       clearInterval(probe)
@@ -173,7 +177,7 @@ describe('the web-asset mirror in a server start', () => {
     const heaviest = held.slice(0, 3).map((r) => `${r.ms.toFixed(1)} ms at ${Math.round(r.from)} ms (${r.samples} samples)`).join('; ')
     console.log(`[mirror start] ${ms} ms to the mirror settled; ${runs.length} stretches of the mirror's code, the longest held ${longest.toFixed(1)} ms of loop CPU (heaviest: ${heaviest})`)
 
-    // The start did what it did before: the new build is a whole generation, the oldest is gone.
+    // The start and the pass did what the start did before: the new build is a whole generation, the oldest is gone.
     const gens = fs.readdirSync(path.join(mirrorDir, 'gens')).sort()
     expect(gens).toEqual(['NEWBUILD', 'OLD1', 'OLD2', 'OLD3', 'OLD4', 'OLD5'])
     expect(countFiles(path.join(mirrorDir, 'gens', 'NEWBUILD'))).toBe(FILES)
