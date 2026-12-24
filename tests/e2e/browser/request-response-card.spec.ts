@@ -353,6 +353,9 @@ for (const w of WIDTHS) {
 
 test('one answer to two questions is said once and read once; a question joined by mistake is separated, and put back', async ({ page }) => {
   const card = await openCard(page, 1280, threadId(1280, ONCE))
+  // The first question's answer stands in the third: with nothing of its own to read, it is behind Load earlier.
+  await expect(card.locator('[data-request]')).toHaveCount(2)
+  await card.getByTestId('org-thread-history').click()
   await expect(card.locator('[data-request]')).toHaveCount(3)
   await expect(card.getByText(BOTH)).toHaveCount(1)
   // In the order he asked, though the first was answered last.
