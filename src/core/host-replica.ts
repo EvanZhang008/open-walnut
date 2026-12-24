@@ -21,8 +21,8 @@
  * sends those bodies in batches. An unchanged manifest is not sent again on the
  * same connection, and a changed one goes as its changes since the one the host
  * took last (sentManifest): an edit of one note was the whole list of 2,000 to
- * 6,600 notes to each of nine hosts, about 280 times an hour (2026-11-16). Every read here is async: a first round reads ~13 MB of notes
- * (the measured vault), later rounds only stat, and hash what changed.
+ * 6,600 notes to each of nine hosts, about 280 times an hour (2026-11-16). Every read here is async: a round only stats the notes
+ * and reads what changed, the first one after a restart too (keptNoteRows).
  *
  * The cloud companion gets the same rounds over HTTPS (syncCompanionHostReplica,
  * host key `companion`; its side is core/companion-host-replica.ts). Only the
@@ -120,7 +120,7 @@ export function hostKeepFor(config: Config, hostKey: string, opts: { companion?:
 
 export interface ReplicaEntry { k: string; h: string; n: number; m?: Record<string, unknown> }
 
-interface NoteCacheRow { mtimeMs: number; size: number; h: string; m: Record<string, unknown> }
+interface NoteCacheRow { mtimeMs: number; ctimeMs: number; size: number; /** The text was as `h` says at this time or later. */ readAt: number; h: string; m: Record<string, unknown> }
 const noteCache = new Map<string, NoteCacheRow>()
 /** Notes the last walk of a root left out for their size (WP11: a host refuses away writes to them). */
 const tooBigByRoot = new Map<string, string[]>()
@@ -129,6 +129,9 @@ const tooBigByRoot = new Map<string, string[]>()
 export function notesTooBig(root = notesRoot()): string[] {
   return tooBigByRoot.get(root) ?? []
 }
+
+/** Raise it when noteMeta or noteTitle reads a note another way: rows kept by an older build are read again. */
+const NOTE_META_RULE = 1
 
 function noteTitle(rel: string, content: string, data: Record<string, unknown>): string {
   if (typeof data.title === 'string' && data.title.trim()) return data.title.trim()
@@ -144,25 +147,79 @@ async function noteMeta(rel: string, content: string, mtimeMs: number): Promise<
   return { title: noteTitle(rel, content, data), updatedAt: new Date(mtimeMs).toISOString(), ...(id ? { id } : {}) }
 }
 
+/** Walks (their key) that ended since this server started: the notes they keep are in noteCache. */
+const walkedOnce = new Set<string>()
+/**
+ * A file's ctime counts as before a read only when it is this much older: some disks keep times by
+ * 2 seconds, and a second edit in the same 2 seconds shows in no time at all.
+ */
+const COARSE_TIME_MS = 3_000
+
+/** A note as a manifest holds it, and when the walk that manifest is of began. */
+interface KeptNoteRow { entry: ReplicaEntry; walkedAt: number }
+
+/**
+ * What the hosts' manifests on disk say of the notes, by key. A start knows no note yet, and reading
+ * the whole vault for the same hashes and titles as before the restart was about 3 s of the main
+ * thread and 470 MB of garbage (measured on 7,000 made-up notes of 162 MB, 2026-12-24).
+ */
+async function keptNoteRows(): Promise<Map<string, KeptNoteRow>> {
+  const rows = new Map<string, KeptNoteRow>()
+  await loadTaken()
+  const ids = new Set([...takenOnDisk].filter(([memoKey]) => isNotesKey(memoKey)).map(([, id]) => id))
+  for (const id of ids) {
+    const read = noteReadOf.get(id)
+    if (read?.rule !== NOTE_META_RULE) continue
+    try {
+      for (const entry of (await readTaken(id)).entries.values()) {
+        if ((rows.get(entry.k)?.walkedAt ?? 0) < read.walkedAt) rows.set(entry.k, { entry, walkedAt: read.walkedAt })
+      }
+    } catch { /* gone or cut short: its notes are read */ }
+  }
+  return rows
+}
+
+/**
+ * The kept row, when the note is as that walk found it: size and time the same, and by its ctime
+ * nothing touched the file since before the walk (a tool can put size and time back, not the ctime).
+ */
+function rowFromKept(kept: KeptNoteRow | undefined, st: import('node:fs').Stats): NoteCacheRow | undefined {
+  const m = kept?.entry.m
+  if (!kept || !m || kept.entry.n !== st.size || m.updatedAt !== new Date(st.mtimeMs).toISOString()) return undefined
+  if (st.ctimeMs >= kept.walkedAt - COARSE_TIME_MS) return undefined
+  return { mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, size: st.size, readAt: kept.walkedAt, h: kept.entry.h, m }
+}
+
 /** Walks in progress: the hosts' rounds a note edit starts together share one walk of the vault. */
-const walking = new Map<string, Promise<ReplicaEntry[]>>()
+const walking = new Map<string, Promise<NoteWalk>>()
+interface NoteWalk { entries: ReplicaEntry[]; startedAt: number }
 
 /**
  * Every note this host may keep: `.md` files, no dot folders, no attachment folder, none left out.
  * In the one tree (notes_unified) the vault is the whole artifacts folder: Walnut's own memory and
  * skills there (memory/, skills/, projects/<p>/memory|skills/) are their own kinds, never notes.
  */
-export function noteEntries(exclude: string[], root = notesRoot()): Promise<ReplicaEntry[]> {
+export async function noteEntries(exclude: string[], root = notesRoot()): Promise<ReplicaEntry[]> {
+  return (await noteWalk(exclude, root)).entries
+}
+
+function noteWalk(exclude: string[], root = notesRoot()): Promise<NoteWalk> {
   const tree = noteMoves() !== null
   const key = JSON.stringify([root, exclude, tree])
   const running = walking.get(key)
   if (running) return running
-  const p = walkNotes(exclude, root, tree).finally(() => walking.delete(key))
+  const startedAt = Date.now()
+  const p = (async () => {
+    const kept = root === notesRoot() && !walkedOnce.has(key) ? await keptNoteRows() : null
+    const entries = await walkNotes(exclude, root, tree, kept)
+    walkedOnce.add(key)
+    return { entries, startedAt }
+  })().finally(() => walking.delete(key))
   walking.set(key, p)
   return p
 }
 
-async function walkNotes(exclude: string[], root: string, tree: boolean): Promise<ReplicaEntry[]> {
+async function walkNotes(exclude: string[], root: string, tree: boolean, kept: Map<string, KeptNoteRow> | null): Promise<ReplicaEntry[]> {
   const out: ReplicaEntry[] = []
   const seen = new Set<string>()
   const tooBig: string[] = []
@@ -184,10 +241,14 @@ async function walkNotes(exclude: string[], root: string, tree: boolean): Promis
       if (st.size > MAX_NOTE_BYTES) { if (tooBig.length < 5_000) tooBig.push(rel); continue }
       seen.add(abs)
       let row = noteCache.get(abs)
-      if (!row || row.mtimeMs !== st.mtimeMs || row.size !== st.size) {
-        let content: string
-        try { content = await fsp.readFile(abs, 'utf8') } catch { continue }
-        row = { mtimeMs: st.mtimeMs, size: st.size, h: sha12(content), m: await noteMeta(rel, content, st.mtimeMs) }
+      if (!row || row.mtimeMs !== st.mtimeMs || row.size !== st.size || row.ctimeMs !== st.ctimeMs || row.ctimeMs >= row.readAt - COARSE_TIME_MS) {
+        row = rowFromKept(kept?.get(rel), st)
+        if (!row) {
+          const readAt = Date.now()
+          let content: string
+          try { content = await fsp.readFile(abs, 'utf8') } catch { continue }
+          row = { mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, size: st.size, readAt, h: sha12(content), m: await noteMeta(rel, content, st.mtimeMs) }
+        }
         noteCache.set(abs, row)
       }
       out.push({ k: rel, h: row.h, n: row.size, m: row.m })
@@ -337,6 +398,11 @@ const sentManifest = new Map<string, { id: string; entries: Map<string, ReplicaE
 const takenDir = (): string => path.join(WALNUT_HOME, 'cache', 'host-replica')
 const TAKEN_INDEX = 'taken.json'
 const takenOnDisk = new Map<string, string>()
+/** Kept in the index beside the hosts' keys (an older build skips it, it is no manifest id): of each notes manifest, the NOTE_META_RULE it was read by and when its walk began. */
+const TAKEN_NOTE_READS = '#note-reads'
+const noteReadOf = new Map<string, { rule: number; walkedAt: number }>()
+const isNotesKey = (memoKey: string): boolean => memoKey.endsWith('\u0000notes')
+const takenFile = (id: string): string => path.join(takenDir(), `${id}.json`)
 let takenLoaded: Promise<void> | null = null
 let takenSaving: Promise<void> = Promise.resolve()
 
@@ -345,9 +411,31 @@ function loadTaken(): Promise<void> {
     try {
       const raw = JSON.parse(await fsp.readFile(path.join(takenDir(), TAKEN_INDEX), 'utf8')) as Record<string, unknown>
       for (const [k, id] of Object.entries(raw)) if (typeof id === 'string' && /^[0-9a-f]{12}$/.test(id)) takenOnDisk.set(k, id)
+      for (const [id, r] of Object.entries((raw[TAKEN_NOTE_READS] ?? {}) as Record<string, { rule?: unknown; walkedAt?: unknown } | null>)) {
+        if (typeof r?.rule === 'number' && typeof r.walkedAt === 'number') noteReadOf.set(id, { rule: r.rule, walkedAt: r.walkedAt })
+      }
     } catch { /* none kept yet */ }
   })()
   return takenLoaded
+}
+
+type TakenManifest = { id: string; entries: Map<string, ReplicaEntry> }
+const readingTaken = new Map<string, Promise<TakenManifest>>()
+
+/** A manifest as it was kept on disk: one copy in memory for the hosts that took the same, read once when they ask together. */
+function readTaken(id: string): Promise<TakenManifest> {
+  for (const held of sentManifest.values()) if (held.id === id) return Promise.resolve(held)
+  let reading = readingTaken.get(id)
+  if (!reading) {
+    reading = (async () => {
+      const list = JSON.parse(await fsp.readFile(takenFile(id), 'utf8')) as ReplicaEntry[]
+      const entries = new Map<string, ReplicaEntry>()
+      for (const e of list) if (e && typeof e.k === 'string' && !entries.has(e.k)) entries.set(e.k, e)
+      return { id, entries }
+    })().finally(() => readingTaken.delete(id))
+    readingTaken.set(id, reading)
+  }
+  return reading
 }
 
 /** The manifest `memoKey`'s host took last: in memory, else as this server kept it before a restart. */
@@ -358,10 +446,7 @@ async function lastTaken(memoKey: string): Promise<{ id: string; entries: Map<st
   const id = takenOnDisk.get(memoKey)
   if (!id) return undefined
   try {
-    const list = JSON.parse(await fsp.readFile(path.join(takenDir(), `${id}.json`), 'utf8')) as ReplicaEntry[]
-    const entries = new Map<string, ReplicaEntry>()
-    for (const e of list) if (e && typeof e.k === 'string' && !entries.has(e.k)) entries.set(e.k, e)
-    const got = { id, entries }
+    const got = await readTaken(id)
     sentManifest.set(memoKey, got)
     return got
   } catch {
@@ -378,13 +463,15 @@ async function writeAtomic(file: string, data: string): Promise<void> {
 
 /** Keep the index (and a new manifest's file) on disk; drop the files no host took. */
 function saveTaken(manifest?: { id: string; entries: Map<string, ReplicaEntry> }): void {
-  const index = JSON.stringify(Object.fromEntries(takenOnDisk))
-  const keep = new Set([...takenOnDisk.values()].map((id) => `${id}.json`))
+  const ids = new Set(takenOnDisk.values())
+  for (const id of noteReadOf.keys()) if (!ids.has(id)) noteReadOf.delete(id)
+  const index = JSON.stringify({ ...Object.fromEntries(takenOnDisk), [TAKEN_NOTE_READS]: Object.fromEntries(noteReadOf) })
+  const keep = new Set([...ids].map((id) => `${id}.json`))
   takenSaving = takenSaving.then(async () => {
     const dir = takenDir()
     await fsp.mkdir(dir, { recursive: true })
     if (manifest) {
-      const file = path.join(dir, `${manifest.id}.json`)
+      const file = takenFile(manifest.id)
       const there = await fsp.access(file).then(() => true, () => false)
       if (!there) await writeAtomic(file, JSON.stringify([...manifest.entries.values()]))
     }
@@ -397,10 +484,14 @@ function saveTaken(manifest?: { id: string; entries: Map<string, ReplicaEntry> }
   })
 }
 
-function rememberTaken(memoKey: string, manifest: { id: string; entries: Map<string, ReplicaEntry> }): void {
+/** `walkedAt`: a notes manifest's own, when its walk began. */
+function rememberTaken(memoKey: string, manifest: { id: string; entries: Map<string, ReplicaEntry> }, walkedAt?: number): void {
   sentManifest.set(memoKey, manifest)
-  if (takenOnDisk.get(memoKey) === manifest.id) return
+  // The same list again keeps its first time: a later one would only spare a read of the notes edited just before it.
+  const readAnew = walkedAt !== undefined && noteReadOf.get(manifest.id)?.rule !== NOTE_META_RULE
+  if (takenOnDisk.get(memoKey) === manifest.id && !readAnew) return
   takenOnDisk.set(memoKey, manifest.id)
+  if (readAnew) noteReadOf.set(manifest.id, { rule: NOTE_META_RULE, walkedAt })
   saveTaken(manifest)
 }
 
@@ -501,6 +592,9 @@ export function _resetHostReplicaForTesting(): void {
   wholeOnly.clear()
   // As a restart leaves it: what is on disk stays (a test removes the dir for a clean slate).
   takenOnDisk.clear()
+  noteReadOf.clear()
+  noteCache.clear()
+  walkedOnce.clear()
   takenLoaded = null
   companionMemoAt = 0
   _resetAttachmentReplicaForTesting()
@@ -564,9 +658,12 @@ async function syncKind(target: ReplicaTarget, kind: ReplicaKind, keep: HostKeep
   let bodies: Map<string, string> | null = null
   let extras: Extras | null = null
   let kept: string[] = []
+  let walkedAt: number | undefined
   if (kind === 'notes') {
     // The walk first: hosts that start a round together share it.
-    entries = await noteEntries(keep.notesExclude)
+    const walk = await noteWalk(keep.notesExclude)
+    entries = walk.entries
+    walkedAt = walk.startedAt
     kept = await keptFoldersFor(target)
     if (kept.length > 0) entries = entries.filter((e) => !leftOut(e.k, kept))
   } else {
@@ -666,7 +763,7 @@ async function syncKind(target: ReplicaTarget, kind: ReplicaKind, keep: HostKeep
   guard.accepted()
   const took = new Map<string, ReplicaEntry>()
   for (const e of entries) if (!took.has(e.k)) took.set(e.k, e)
-  rememberTaken(memoKey, { id: manifestHash, entries: took })
+  rememberTaken(memoKey, { id: manifestHash, entries: took }, walkedAt)
   const held = typeof reply.held === 'number' ? reply.held : 0
   const put = await putNeed(reply)
   const sent = bridgeSent + put.sent

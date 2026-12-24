@@ -9,6 +9,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
+import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -372,6 +373,122 @@ describe('a changed manifest goes as its changes since the one the host took', (
     const kept = fs.readdirSync(path.join(WALNUT_HOME, 'cache', 'host-replica')).sort()
     expect(kept).toContain('taken.json')
     expect(kept.filter((f) => f !== 'taken.json')).toHaveLength(3)
+  })
+
+  describe('the first walk after a restart', () => {
+    /** The notes whose text a walk read. */
+    const readsOf = async (run: () => Promise<unknown>): Promise<string[]> => {
+      const spy = vi.spyOn(fsp, 'readFile')
+      try {
+        await run()
+        return spy.mock.calls.map(([f]) => String(f)).filter((f) => f.startsWith(NOTES_DIR)).map((f) => path.relative(NOTES_DIR, f)).sort()
+      } finally { spy.mockRestore() }
+    }
+    const index = path.join(WALNUT_HOME, 'cache', 'host-replica', 'taken.json')
+    type Index = Record<string, string> & { '#note-reads'?: Record<string, { rule: number; walkedAt: number }> }
+    const readIndex = () => JSON.parse(fs.readFileSync(index, 'utf8')) as Index
+    const restart = async () => { await _hostReplicaSavedForTesting(); _resetHostReplicaForTesting() }
+    /** Notes written long before the walk, as nearly all are: these tests write theirs moments before it. */
+    const asIfWalkedLater = async () => {
+      await _hostReplicaSavedForTesting()
+      const kept = readIndex()
+      for (const r of Object.values(kept['#note-reads']!)) r.walkedAt = Date.now() + 3_001
+      fs.writeFileSync(index, JSON.stringify(kept))
+      // What is written from here on is written after that walk.
+      vi.spyOn(fsp, 'stat').mockImplementation((async (f: string) => {
+        const st = fs.statSync(f)
+        if (touched.has(String(f))) st.ctimeMs += 60_000
+        return st
+      }) as never)
+    }
+    const touched = new Set<string>()
+    const writeAfter = (rel: string, text: string) => { write(rel, text); touched.add(path.join(NOTES_DIR, rel)) }
+    /** New text of the same length, the file's time put back. */
+    const swapText = (rel: string, from: string, to: string) => {
+      const abs = path.join(NOTES_DIR, rel)
+      const st = fs.statSync(abs)
+      fs.writeFileSync(abs, fs.readFileSync(abs, 'utf8').replace(from, to))
+      fs.utimesSync(abs, st.atime, st.mtime)
+      touched.add(abs)
+      return sha12(fs.readFileSync(abs, 'utf8'))
+    }
+    /** Runs with a clock 10 seconds on: what was written before it is old by then. */
+    const asLongAgo = async <T>(run: () => Promise<T>): Promise<T> => {
+      const real = Date.now
+      const ahead = vi.spyOn(Date, 'now').mockImplementation(() => real() + 10_000)
+      try { return await run() } finally { ahead.mockRestore() }
+    }
+    const hashOf = async (rel: string) => (await noteEntries([])).find((e) => e.k === rel)!.h
+    afterEach(() => { touched.clear(); vi.restoreAllMocks() })
+
+    it('reads the notes that changed while it was down, and no other', async () => {
+      await syncHostReplica(target)
+      const before = await noteEntries([])
+      await asIfWalkedLater()
+      await restart()
+      writeAfter('Projects/Retro.md', '# Retro two\nThe build broke twice, and again.')
+      writeAfter('Projects/New.md', '# New\nWritten while it was down.')
+      let after: Awaited<ReturnType<typeof noteEntries>> = []
+      expect(await readsOf(async () => { after = await noteEntries([]) })).toEqual(['Projects/New.md', 'Projects/Retro.md'])
+      expect(after.find((e) => e.k === 'Projects/Retro.md')!.m).toMatchObject({ title: 'Retro two' })
+      const same = (e: { k: string }) => !/Retro|New/.test(e.k)
+      expect(after.filter(same)).toEqual(before.filter(same))
+      // A host that keeps other folders walks for itself, and reads no note again either.
+      await restart()
+      await noteEntries(['Projects'])
+      expect(await readsOf(() => noteEntries([]))).not.toContain('Projects/Release plan.md')
+    })
+
+    it('reads a note whose text changed under the same size and time while it was down', async () => {
+      await syncHostReplica(target)
+      await asIfWalkedLater()
+      await restart()
+      const now = swapText('Projects/Retro.md', 'twice', 'later')
+      expect(await hashOf('Projects/Retro.md')).toBe(now)
+    })
+
+    it('sees such a change while it runs, so no manifest keeps the old hash', async () => {
+      const abs = path.join(NOTES_DIR, 'Projects/Retro.md')
+      // Whole seconds, so putting the time back puts back all of it.
+      fs.utimesSync(abs, 1_700_000_000, 1_700_000_000)
+      await asLongAgo(() => noteEntries([]))
+      expect(await asLongAgo(() => readsOf(() => noteEntries([])))).toEqual([])
+      const now = swapText('Projects/Retro.md', 'twice', 'later')
+      expect(fs.statSync(abs).mtimeMs).toBe(1_700_000_000_000)
+      expect(await asLongAgo(() => hashOf('Projects/Retro.md'))).toBe(now)
+    })
+
+    it('reads a note again until a read falls well after its last edit: a coarse disk shows no second edit', async () => {
+      await noteEntries([])
+      expect(await readsOf(() => noteEntries([]))).toContain('Projects/Retro.md')
+    })
+
+    it('trusts a manifest from when its walk began, not from when the host had taken it', async () => {
+      const began = Date.now()
+      let answered = 0
+      afterSync = () => { answered ||= Date.now() + 1; const until = answered + 5; while (Date.now() < until) { /* the host is slow */ } }
+      await syncHostReplica(target)
+      await _hostReplicaSavedForTesting()
+      const [read] = Object.values(readIndex()['#note-reads']!)
+      expect(read!.walkedAt).toBeGreaterThanOrEqual(began)
+      expect(read!.walkedAt).toBeLessThan(answered)
+    })
+
+    it('reads every note once when an older build kept the manifest, or its file is broken', async () => {
+      await syncHostReplica(target)
+      await restart()
+      const kept = readIndex()
+      delete kept['#note-reads']
+      fs.writeFileSync(index, JSON.stringify(kept))
+      expect(new Set(await readsOf(() => syncHostReplica(target))).size).toBe(3)
+      // The same manifest again, now known to be this build's: the next start reads none.
+      await asIfWalkedLater()
+      await restart()
+      expect(await readsOf(() => noteEntries([]))).toEqual([])
+      await restart()
+      fs.writeFileSync(path.join(path.dirname(index), `${readIndex()['devbox\u0000notes']}.json`), '[{"k":')
+      expect((await readsOf(() => noteEntries([]))).length).toBe(3)
+    })
   })
 
   it('a daemon from before it refuses the changes without touching its copy, and gets whole lists from then on', async () => {
