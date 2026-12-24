@@ -23,6 +23,7 @@ import { WALNUT_HOME } from '../../constants.js'
 import { withoutOpeningTagsIn } from './thread-open-tags.js'
 import { withLiveRe } from './thread-box-follow-up.js'
 import { CLOSED_KEEP_MS, closedKept, closedSinceMs, liftLegacyWatch, ThreadError, withoutErrorAnswer, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js'
+import { normalizeRequestFields } from './thread-requests.js'
 import { expandAnswerRefs, storedMessages } from './thread-answer-refs.js'
 
 /**
@@ -289,8 +290,10 @@ export function loadNode(node: string, opts: { all?: boolean; rows?: NodeRows } 
     const thread = liftLegacyWatch(JSON.parse(r.body) as OrgThread)
     const texts = byThread.get(r.id) ?? []
     // A reply stored once reads back under every message it answers (thread-answer-refs.ts).
-    // An answer stored as an engine's error line reads as none (threads-model.ts withoutErrorAnswer).
-    thread.messages = expandAnswerRefs(texts.map((t) => JSON.parse(t) as ThreadMessage)).map(withoutErrorAnswer)
+    // An answer stored as an engine's error line reads as none (threads-model.ts withoutErrorAnswer). A reply is
+    // read in today's shape, whatever build stored it, as a file's is (thread-requests.ts saysAsKept).
+    thread.messages = expandAnswerRefs(texts.map((t) => JSON.parse(t) as ThreadMessage)).map((m) => normalizeRequestFields(withoutErrorAnswer(m)))
+    if (thread.opener) thread.opener = normalizeRequestFields(thread.opener)
     // A raw opening tag stored before the readers took inline ones reads as none (thread-open-tags.ts).
     withoutOpeningTagsIn(thread)
     // A box id naming nothing on its thread any more goes, the message still reading nothing (thread-box-follow-up.ts withLiveRe), as the file's normalizer does.
