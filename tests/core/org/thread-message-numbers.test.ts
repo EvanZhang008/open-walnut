@@ -164,7 +164,7 @@ describe('review round 1 (stage 1)', () => {
     let f = write(file([]), (x) => put(x, thread(A, 1, [msg('tm-a00031', 1, 'Are the bulbs in?')], { by: 'human' })), 1)
     f = write(f, (x) => put(x, { ...get(x, A), messages: get(x, A).messages.map((m) => ({ ...m, answer: { text: 'On it.', at: at(2), interim: true, sid: 'garden-1' } })) }), 2)
     const held = replies(get(f, A))[0]!
-    expect(held.kind).toBe('working')
+    expect([held.kind, held.told]).toEqual(['update', true])
     f = write(f, (x) => x, 3, { items: { thread: A, by: 'human', replies: [{ id: held.id!, tldr: 'On it', snooze: { until: at(30) } }] } })
     expect(replies(get(f, A))[0]).toMatchObject({ tldr: 'On it', snoozed: { until: at(30) } })
     // The result lands in the same answer slot: the same words with more after them, the same reply.

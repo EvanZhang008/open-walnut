@@ -140,10 +140,10 @@ describe('one reply stays one', () => {
     expect(said(f)).toEqual([['A1', `${SECOND}\n\n${FIRST}`]])
   })
 
-  it('holding words and the result of one write are both kept, the held ones as the working reply', () => {
+  it('holding words and the result of one write are both kept, the held ones told, nothing to press', () => {
     let f = write(asked(), summary('On it.', 5), 5, { row: 'msg-1' })
     f = write(f, answer('tm-a00001', SECOND, 5.1), 5.1, { row: 'msg-1' })
-    expect(requestsOf(get(f))[0]!.replies.map((r) => [r.name, r.kind, r.text])).toEqual([['A1', 'working', 'On it.'], ['A2', 'answer', SECOND]])
+    expect(requestsOf(get(f))[0]!.replies.map((r) => [r.name, r.kind, r.told === true, r.text])).toEqual([['A1', 'update', true, 'On it.'], ['A2', 'answer', false, SECOND]])
   })
 
   it('two texts too long for one reply are two', () => {
