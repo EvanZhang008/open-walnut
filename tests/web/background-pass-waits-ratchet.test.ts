@@ -31,6 +31,7 @@ const WEB = join(ROOT, 'web/src')
  *  surface shows. The page switch guard lists the ones it meets in its window (a chat's 2 Hz checks);
  *  one that goes over what it lists goes through the wait. Only shrinks. */
 const TIMER_READS: Record<string, { count: number; why: string }> = {
+  'web/src/components/actions/SessionActionStrip.tsx': { count: 1, why: 'the room the row above the chat left, taken away 150 ms after his scroll stopped, once, and only while such room is kept' },
   'web/src/hooks/useMenuPlacement.ts': { count: 1, why: 'an open menu placed again once its lost anchor had time to come back' },
   'web/src/hooks/useThreadMarks.ts': { count: 1, why: 'a chat\'s first passage marks, in the task after its rows mount' },
   'web/src/hooks/useThreadLanding.ts': { count: 1, why: 'the landing place saved 300 ms after his scroll stopped' },

@@ -164,5 +164,5 @@ function replyStanding(replies: readonly SentReply[], going: PendingReply | null
   if (!going && (!last || last.undelivered)) return null;
   const [testId, words] = going ? (going.id ? ['chat-thread-card-waits', WAITING_WORDS] : ['chat-thread-card-sending', SENDING_WORD])
     : last!.waits ? ['chat-thread-card-waits', WAITING_WORDS] : ['chat-thread-card-answered', ANSWERED_WORDS];
-  return <span className="org-thread-entry-by chat-thread-card-waits" data-testid={testId} title={words}>{words}</span>;
+  return <span className="org-thread-entry-by chat-thread-card-waits" data-testid={testId}>{words}</span>;
 }
