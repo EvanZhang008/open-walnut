@@ -109,7 +109,7 @@ describe('the two things the payload must never write', () => {
   })
 
   it('typed next to a hidden line: a stray space at an end is trimmed away, anything else is refused before any request, with the server\'s message', () => {
-    const stored = { ring_keys: ['rk-one-1111', 'rk-two-2222', 'rk-three-3333'] }
+    const stored = { ring_keys: ['rk-one-a-1111', 'rk-two-b-2222', 'rk-three-3333'] }
     const read = (maskPluginFormValues(stored, { listTails: true }) as { ring_keys: string[] }).ring_keys
     const [r0, r1, r2] = read as [string, string, string]
     const text = read.join('\n')
@@ -145,7 +145,7 @@ describe('the two things the payload must never write', () => {
 
   it('a secret with a comma, typed in full over a bullets-only line as a refusal asks, is saved as one value', () => {
     // Two entries with the same last 4 (one with a comma) are both shown as bullets only (gate r9 M-1).
-    const stored = { pair_keys: ['tok-a,b-QZ12', 'tok-cd-QZ12'] }
+    const stored = { pair_keys: ['tok-a,b-QZ12', 'tok-c-d-QZ12'] }
     const read = maskPluginFormValues(stored, { listTails: true }) as { pair_keys: string[] }
     expect(read.pair_keys).toEqual([B8, B8])
     // Delete the second line, type the first in full over its line.

@@ -1,6 +1,6 @@
 /**
- * Editing a field that shows a saved secret as the server sends it: a mask (eight bullets and the
- * last 4 characters, src/core/config-secret-shape.ts), never the value.
+ * Editing a field that shows a saved secret as the server sends it: a mask (eight bullets, and the
+ * last 4 characters of a long one, src/core/config-secret-shape.ts), never the value.
  *
  * A mask is one piece, never text to edit: the field keeps all of it selected (SecretInput), so what
  * the person types or pastes replaces it whole, and Delete empties the field, which removes the

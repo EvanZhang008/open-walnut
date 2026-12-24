@@ -83,6 +83,18 @@ describe('GET /api/config on the Mac', () => {
     expect(res.body.config.tts.elevenlabs_api_key).toMatch(/^\u2022{8}\d{4}$/)
   })
 
+  it('shows a short password as set and none of its characters, keeps it on a save, and takes a new one', async () => {
+    await write({ version: 1, hotspot_password: 'plum-jam', providers: { acme: { api: 'openai-chat', api_key: 'pear-orchid' } } })
+    const read = (await request(app()).get('/api/config')).body.config
+    expect([read.hotspot_password, read.providers.acme.api_key]).toEqual([MASK, MASK])
+    const list = await request(app()).get('/api/config/providers')
+    expect([list.status, list.text.includes('chid'), list.text.includes('orch')]).toEqual([200, false, false])
+    await request(app()).put('/api/config').send({ hotspot_password: read.hotspot_password, providers: read.providers, ui: { theme: 'dark' } }).expect(200)
+    expect([(await stored()).hotspot_password, (await stored()).providers.acme.api_key]).toEqual(['plum-jam', 'pear-orchid'])
+    await request(app()).put('/api/config').send({ hotspot_password: 'cherry' }).expect(200)
+    expect((await stored()).hotspot_password).toBe('cherry')
+  })
+
   it('shows the environment\'s Bedrock token as a mask too', async () => {
     await write({ version: 1 })
     vi.stubEnv('AWS_BEARER_TOKEN_BEDROCK', 'made-up-environment-token-9911')

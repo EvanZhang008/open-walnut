@@ -60,7 +60,7 @@ export function getWebAssetsReport(): WebAssetsReport | null {
 // route, and any agent that reads it keeps the answer in its transcript, which is
 // stored, indexed and searched.
 import { configForClients, emitConfigChanged } from '../../core/config-broadcast.js'
-import { MaskedValueError, hasMask, maskSecretTail, maskUrlSecrets, restoreMaskedSecrets } from '../../core/config-secret-shape.js'
+import { MaskedValueError, hasMask, maskSecretTail, maskUrlSecrets, mayShowTail, restoreMaskedSecrets } from '../../core/config-secret-shape.js'
 import { CONFIG_MERGE_HEADER, writeConfigSection } from '../../core/config-section-write.js'
 import { storedBackupLike } from '../../core/backup/destination.js'
 import { backupEncrypted } from '../../core/backup/repo-mode.js'
@@ -475,7 +475,7 @@ export async function buildProvidersPayload(): Promise<{
 
       // Mask key: show last 4 chars
       const rawKey = prov.api_key || prov.bearer_token || envKey
-      const keyHint = rawKey && rawKey.length > 4 ? `...${rawKey.slice(-4)}` : undefined
+      const keyHint = rawKey && mayShowTail(rawKey) ? `...${rawKey.slice(-4)}` : undefined
 
       // Build credential source label for Bedrock
       let credentialSource: string | undefined

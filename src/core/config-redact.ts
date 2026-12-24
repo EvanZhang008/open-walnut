@@ -5,7 +5,7 @@
  * SECRET_FIELDS or has a secret's shape (config-secret-shape.ts), wherever it
  * stands, and a plugin setting its manifest marks secret
  * (plugins/plugin-secret-fields.ts), gets its value replaced with a stub of
- * bullets and its last 4 characters.
+ * bullets, and its last 4 characters when it has 12 or more.
  *
  * There is no second, looser view. Until 2026-12-24 the Mac answered its typed
  * fields (every provider, voice and pairing key) as they are stored, because

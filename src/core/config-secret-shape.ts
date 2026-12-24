@@ -286,22 +286,30 @@ function walk(
   return value
 }
 
-/** The shape rule with `maskSecret`'s look: eight bullets (U+2022) and the last 4 characters. */
+/** The shape rule with `maskSecretTail`'s look: eight bullets (U+2022) and a long value's last 4 characters. */
 export function maskSecretShapes<T>(value: T, mask: (v: string, place: MaskPlace) => string = maskSecretTailInPlace): T {
   return maskByKey(value, mask)
 }
 
+/** The shortest value whose mask shows a tail: 4 characters of a shorter one would give too much of it away. */
+const MIN_LENGTH_WITH_TAIL = 12
+
+/** Whether a value is long enough for its mask to show the last 4 characters. */
+export function mayShowTail(v: string): boolean {
+  return v.length >= MIN_LENGTH_WITH_TAIL
+}
+
+/** The mask of a value that may show no tail: eight bullets (U+2022), nothing else. */
+export const BLIND_LIST_MASK = BULLET.repeat(8)
+
 /**
- * Eight bullets (U+2022) and the last 4 characters, or four bullets for a value of 4 characters or
- * fewer. A mask stays the mask it is: a view of a view is the same view.
+ * Eight bullets (U+2022) and the last 4 characters, or the bullets alone for a value shorter than
+ * 12 characters. A mask stays the mask it is: a view of a view is the same view.
  */
 export function maskSecretTail(v: string): string {
   if (MASKED_SHAPE.test(v)) return v
-  return v.length > 4 ? BULLET.repeat(8) + v.slice(-4) : BULLET.repeat(4)
+  return mayShowTail(v) ? BLIND_LIST_MASK + v.slice(-4) : BLIND_LIST_MASK
 }
-
-/** What a list entry that may show no tail is shown as: eight bullets (U+2022), nothing else. */
-export const BLIND_LIST_MASK = BULLET.repeat(8)
 
 /** `maskSecretTail`, except a list entry that may show no tail (`BLIND_LIST_MASK`). */
 export function maskSecretTailInPlace(v: string, place: MaskPlace = NOT_IN_LIST): string {
@@ -318,8 +326,8 @@ export function maskSecretTailInPlace(v: string, place: MaskPlace = NOT_IN_LIST)
 const UNSAFE_TAIL = new RegExp(`[\\r\\n${BULLET}]|\\s$`)
 
 /**
- * The string entries of a list that a view shows without a tail: one of 4
- * characters or fewer (nothing to show), one whose last 4 characters hold a
+ * The string entries of a list that a view shows without a tail: one shorter
+ * than 12 characters (`mayShowTail`), one whose last 4 characters hold a
  * line break or a bullet or end in whitespace (`UNSAFE_TAIL`), and one whose
  * last 4 characters another entry ends with too (a tail that names neither). A
  * comma or a space inside the tail is an ordinary character: the form splits a
@@ -329,8 +337,8 @@ const UNSAFE_TAIL = new RegExp(`[\\r\\n${BULLET}]|\\s$`)
 export function listEntriesWithoutTail(list: readonly unknown[]): Set<string> {
   const strings = list.filter((v): v is string => typeof v === 'string' && v.length > 0)
   const tails = new Map<string, number>()
-  for (const v of strings) if (v.length > 4) tails.set(v.slice(-4), (tails.get(v.slice(-4)) ?? 0) + 1)
-  return new Set(strings.filter((v) => v.length <= 4 || UNSAFE_TAIL.test(v.slice(-4)) || (tails.get(v.slice(-4)) ?? 0) > 1))
+  for (const v of strings) if (mayShowTail(v)) tails.set(v.slice(-4), (tails.get(v.slice(-4)) ?? 0) + 1)
+  return new Set(strings.filter((v) => !mayShowTail(v) || UNSAFE_TAIL.test(v.slice(-4)) || (tails.get(v.slice(-4)) ?? 0) > 1))
 }
 
 /**
@@ -365,7 +373,7 @@ export function pluginFormMask(opts: { listTails?: boolean } = {}): (v: string, 
 
 /**
  * A value a client view put in place of a secret: `maskSecretTail`'s (eight
- * bullets and a tail of 4, or four bullets) or the plugin settings forms' six
+ * bullets, and a tail of 4 for a long value; four bullets in an older view) or the plugin settings forms' six
  * bullets. A run of at least four bullets (U+2022), then at most four other
  * characters.
  */

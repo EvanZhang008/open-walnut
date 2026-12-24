@@ -124,7 +124,7 @@ describe('masking by shape', () => {
       labels: ['plain'],
       credentials: [tail('8888')],
       // `tokens` is a map of tokens: all of it, its scheme name too (display only, a write restores it).
-      oauth: { tokens: { access_token: tail('9999'), token_type: tail('arer') } },
+      oauth: { tokens: { access_token: tail('9999'), token_type: BLIND_LIST_MASK } },
     })
   })
 
@@ -160,7 +160,7 @@ describe('masking by shape', () => {
     // A list of secrets is edited as a whole, so in the console's form each entry shows its tail (as
     // GET /api/config does): a save after deleting one says which ones are left. A record in a list
     // keeps the form's mask.
-    const values = { api_keys: ['sk-acme-1111', 'sk-acme-2222'], secrets: [{ name: 'NPM_TOKEN', value: 'v-npm-3333' }] }
+    const values = { api_keys: ['sk-acme-1111', 'sk-acme-2222'], secrets: [{ name: 'NPM_TOKEN', value: 'v-npmjs-3333' }] }
     expect(maskPluginFormValues(values, { listTails: true }))
       .toEqual({ api_keys: [tail('1111'), tail('2222')], secrets: [{ name: 'NPM_TOKEN', value: B.repeat(6) }] })
     // Without `listTails` (GET /api/v1/integrations/settings, which the companion can forward): no tails.
@@ -170,10 +170,27 @@ describe('masking by shape', () => {
     expect(restoreMaskedSecrets(maskPluginFormValues(values, { listTails: true }), values)).toEqual(values)
   })
 
+  it('a value shorter than 12 characters shows no character of its own, in any view, and comes back whole', () => {
+    // Made-up values of 1 to 11 characters, and the first length that shows a tail.
+    const short = Array.from({ length: 11 }, (_, i) => 'made-up-wor'.slice(0, i + 1))
+    for (const v of short) {
+      const config = { hotspot_password: v, plugins: { acme: { client_secret: v, api_tokens: [v, 'made-up-long-1234'] } } }
+      const view = redactConfig(config)
+      expect(view, v).toEqual({ hotspot_password: BLIND_LIST_MASK, plugins: { acme: { client_secret: BLIND_LIST_MASK, api_tokens: [BLIND_LIST_MASK, tail('1234')] } } })
+      expect(restoreMaskedSecrets(view, config), v).toEqual(config)
+    }
+    expect(redactConfig({ hotspot_password: 'made-up-word' })).toEqual({ hotspot_password: tail('word') })
+    // Several short ones in a list pair in order beside a new entry; one taken out of them is refused, never guessed.
+    const stored = { plugins: { acme: { api_tokens: ['plum', 'pear-tree'] } } }
+    const sent = (api_tokens: string[]) => ({ plugins: { acme: { api_tokens } } })
+    expect(restoreMaskedSecrets(sent([BLIND_LIST_MASK, BLIND_LIST_MASK, 'made-up-new']), stored)).toEqual(sent(['plum', 'pear-tree', 'made-up-new']))
+    expect(() => restoreMaskedSecrets(sent([BLIND_LIST_MASK]), stored)).toThrow(expect.objectContaining({ reason: 'ambiguous' }))
+  })
+
   it('a list entry whose tail would not tell it apart, or that a mask could not carry, shows bullets only; a comma or a space inside the tail is an ordinary character, whitespace at its end is not', () => {
-    const list = ['sk-dup-a-1111', 'sk-dup-b-1111', 'sk-tail-c,dd', 'sk-sp-ab c', 'sk-end-abc ', 'abcd', 'q7', 'sk-solo-5678', 'sk-dot-\u2022xyz', 'sk-nl-ab\ncd', 'sk-cr-ab\rcd']
+    const list = ['sk-dup-a-1111', 'sk-dup-b-1111', 'sk-tail-c,dd', 'sk-space-ab c', 'sk-ending-abc ', 'abcd', 'q7', 'sk-solo-5678', 'sk-dotted-\u2022xyz', 'sk-newline-ab\ncd', 'sk-return-ab\rcd']
     // The form trims each line of a list of secrets, so a tail that ends in whitespace would come back without it.
-    expect([...listEntriesWithoutTail(list)].sort()).toEqual(['abcd', 'q7', 'sk-cr-ab\rcd', 'sk-dot-\u2022xyz', 'sk-dup-a-1111', 'sk-dup-b-1111', 'sk-end-abc ', 'sk-nl-ab\ncd'].sort())
+    expect([...listEntriesWithoutTail(list)].sort()).toEqual(['abcd', 'q7', 'sk-return-ab\rcd', 'sk-dotted-\u2022xyz', 'sk-dup-a-1111', 'sk-dup-b-1111', 'sk-ending-abc ', 'sk-newline-ab\ncd'].sort())
     const X = BLIND_LIST_MASK
     const shown = [X, X, tail('c,dd'), tail('ab c'), X, X, X, tail('5678'), X, X, X]
     expect(BLIND_LIST_MASK).toBe(B.repeat(8))
@@ -367,9 +384,9 @@ describe('a mask written back keeps the stored value', () => {
     expect(() => restoreMaskedSecrets({ keys: [B.repeat(6), B.repeat(6)] }, stored)).toThrow(expect.objectContaining({ field: 'keys[0]' }))
     expect(() => restoreMaskedSecrets({ keys: [B.repeat(8) + 'zzzz'] }, stored)).toThrow(MaskedValueError)
     // Records with no id or name: each takes the one stored record it shows unchanged.
-    const hosts = { list: [{ url: 'h1', token: 't-1111' }, { url: 'h2', token: 't-2222' }] }
-    expect(restoreMaskedSecrets({ list: [{ url: 'h2', token: tail('t-2222') }] }, hosts)).toEqual({ list: [{ url: 'h2', token: 't-2222' }] })
-    expect(() => restoreMaskedSecrets({ list: [{ url: 'h3', token: tail('t-2222') }] }, hosts)).toThrow(MaskedValueError)
+    const hosts = { list: [{ url: 'h1', token: 'tok-host-1111' }, { url: 'h2', token: 'tok-host-2222' }] }
+    expect(restoreMaskedSecrets({ list: [{ url: 'h2', token: tail('tok-host-2222') }] }, hosts)).toEqual({ list: [{ url: 'h2', token: 'tok-host-2222' }] })
+    expect(() => restoreMaskedSecrets({ list: [{ url: 'h3', token: tail('tok-host-2222') }] }, hosts)).toThrow(MaskedValueError)
   })
 
   it('a masked URL password takes the password of the stored URL with the same address, never by position', () => {
@@ -451,7 +468,7 @@ describe('a mask written back keeps the stored value', () => {
   })
 
   it('a `{ name, value }` entry renamed with its value hidden is refused, so the value never shows under the new name', () => {
-    const stored = { header: { name: 'GITHUB_TOKEN', value: 'v-gh-1111' }, defs: [{ id: 'x', name: 'GITHUB_TOKEN', value: 'v-gh-2222' }] }
+    const stored = { header: { name: 'GITHUB_TOKEN', value: 'v-github-1111' }, defs: [{ id: 'x', name: 'GITHUB_TOKEN', value: 'v-github-2222' }] }
     expect(() => restoreMaskedSecrets({ header: { name: 'GITHUB_NOTE', value: tail('1111') } }, stored, 'plugins.acme'))
       .toThrow(expect.objectContaining({ field: 'plugins.acme.header.name', reason: 'renamed' }))
     // Paired by its id in a list, the same.
@@ -522,7 +539,7 @@ describe('a mask written back keeps the stored value', () => {
     // Sent back with their tail (a view read before they were shown without one): still that one secret.
     expect(restoreMaskedSecrets({ copy_keys: [tail('1111'), tail('5678')] }, { copy_keys })).toEqual({ copy_keys: ['sk-same-1111', 'sk-solo-5678'] })
     // A comma in its tail: shown, and paired by it like any other tail.
-    const comma_keys = ['sk-one-1111', 'sk-gate-c,dd', 'sk-three-3333']
+    const comma_keys = ['sk-one-a-1111', 'sk-gate-c,dd', 'sk-three-3333']
     expect(maskSecretShapes({ comma_keys }).comma_keys).toEqual([tail('1111'), tail('c,dd'), tail('3333')])
     expect(restoreMaskedSecrets({ comma_keys: [tail('c,dd'), tail('3333')] }, { comma_keys })).toEqual({ comma_keys: ['sk-gate-c,dd', 'sk-three-3333'] })
     // A view with no tails at all (six bullets): one back pairs with the one stored; more is ambiguous.
@@ -533,8 +550,8 @@ describe('a mask written back keeps the stored value', () => {
   })
 
   it('a `{ name, value }` entry with no `id` renamed, or with its name removed, while its value is hidden is refused as renamed', () => {
-    const env = [{ name: 'GITHUB_TOKEN', value: 'v-gh-1111' }, { name: 'REGION', value: 'us-west-2' }]
-    const stored = { env, header: { name: 'GITHUB_TOKEN', value: 'v-hdr-2222' } }
+    const env = [{ name: 'GITHUB_TOKEN', value: 'v-github-1111' }, { name: 'REGION', value: 'us-west-2' }]
+    const stored = { env, header: { name: 'GITHUB_TOKEN', value: 'v-header-2222' } }
     const renamed = expect.objectContaining({ field: 'env[0].name', reason: 'renamed', message: expect.stringMatching(/Type the full value of env\[0\]\.value /) })
     expect(() => restoreMaskedSecrets({ env: [{ name: 'GITHUB_NOTE', value: tail('1111') }, env[1]] }, stored)).toThrow(renamed)
     expect(() => restoreMaskedSecrets({ env: [{ name: 'GITHUB_NOTE', value: tail('1111') }] }, stored)).toThrow(renamed)
@@ -553,7 +570,7 @@ describe('a mask written back keeps the stored value', () => {
   })
 
   it('a hidden value moved onto the name of another entry (one the same write drops, or a swap) is refused as renamed', () => {
-    const env = [{ name: 'GITHUB_TOKEN', value: 'v-gh-5555' }, { name: 'NPM_TOKEN', value: 'v-npm-6666' }]
+    const env = [{ name: 'GITHUB_TOKEN', value: 'v-github-5555' }, { name: 'NPM_TOKEN', value: 'v-npmjs-6666' }]
     const moved = expect.objectContaining({ field: 'env[0].name', reason: 'renamed', message: expect.stringMatching(/Type the full value of env\[0\]\.value /) })
     // The first renamed to the second's name, the second dropped (gate r9 L-2): the mask shows the first's tail.
     expect(() => restoreMaskedSecrets({ env: [{ name: 'NPM_TOKEN', value: tail('5555') }] }, { env })).toThrow(moved)
@@ -567,7 +584,7 @@ describe('a mask written back keeps the stored value', () => {
     expect(restoreMaskedSecrets({ env: [{ name: 'NPM_TOKEN', value: PLUGIN_FORM_MASK }] }, { env })).toEqual({ env: [env[1]] })
     // Two entries whose values end alike, both sent back as read with a third added: each keeps its own
     // (a tail that shows the namesake's value is never refused, even when another entry ends alike).
-    const alike = [{ name: 'GITHUB_TOKEN', value: 'v-gh-7777' }, { name: 'NPM_TOKEN', value: 'v-npm-7777' }]
+    const alike = [{ name: 'GITHUB_TOKEN', value: 'v-github-7777' }, { name: 'NPM_TOKEN', value: 'v-npmjs-7777' }]
     const added = { name: 'PYPI_TOKEN', value: 'v-pypi-typed' }
     expect(restoreMaskedSecrets({ env: [{ name: 'GITHUB_TOKEN', value: tail('7777') }, { name: 'NPM_TOKEN', value: tail('7777') }, added] }, { env: alike }))
       .toEqual({ env: [...alike, added] })
@@ -595,7 +612,7 @@ describe('a mask written back keeps the stored value', () => {
   })
 
   it('a string that still holds a run of bullets after the pairing is refused as edited_mask wherever it stands, and nothing with a mask in it is written', () => {
-    const api_keys = ['sk-one-1111', 'sk-two-2222', 'sk-three-3333']
+    const api_keys = ['sk-one-a-1111', 'sk-two-b-2222', 'sk-three-3333']
     const read = maskSecretShapes({ api_keys }).api_keys as string[]
     expect(read).toEqual([tail('1111'), tail('2222'), tail('3333')])
     const edited = (field: string) => expect.objectContaining({ name: 'MaskedValueError', code: 'masked_value_unmatched', field, reason: 'edited_mask' })
@@ -631,7 +648,7 @@ describe('a mask written back keeps the stored value', () => {
     expect(restoreMaskedSecrets({ note: `a ${B.repeat(4)} b` }, { note: `a ${B.repeat(4)} b` })).toEqual({ note: `a ${B.repeat(4)} b` })
     expect(restoreMaskedSecrets({ notes: ['new', `a ${B.repeat(4)} b`] }, { notes: [`a ${B.repeat(4)} b`] })).toEqual({ notes: ['new', `a ${B.repeat(4)} b`] })
     // A record in a changed list with no mask left in it, but an edited one: refused at the string.
-    const env = [{ name: 'GITHUB_TOKEN', value: 'v-gh-5555' }, { name: 'REGION', value: 'us-west-2' }]
+    const env = [{ name: 'GITHUB_TOKEN', value: 'v-github-5555' }, { name: 'REGION', value: 'us-west-2' }]
     expect(() => restoreMaskedSecrets({ env: [{ name: 'GITHUB_TOKEN', value: `${tail('5555')}, v-new` }, env[1]] }, { env })).toThrow(edited('env[0].value'))
     expect(() => restoreMaskedSecrets({ env: [env[1], { name: 'NOTE', value: `${B.repeat(8)} v-new` }] }, { env })).toThrow(edited('env[1].value'))
     // A stored record with bullets in it, sent back unchanged in a changed list: not an edit.

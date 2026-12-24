@@ -51,9 +51,9 @@ describe('storedBackupLike', () => {
     const view = (redactConfig({ backup: stored }) as { backup: BackupConfig }).backup;
     const text = JSON.stringify(view);
     for (const secret of [r2.secret_access_key, drive.client_secret, s3.auth.aws_secret_access_key]) expect(text).not.toContain(secret);
-    expect(view.destination!.access_key_id).toBe('\u2022\u2022\u2022\u2022');
+    expect(view.destination!.access_key_id).toBe('\u2022'.repeat(8));
     expect(view.destination!.bucket).toBe(r2.bucket);
-    expect(view.other_destinations![1].auth!.aws_access_key_id).toBe('\u2022\u2022\u2022\u2022');
+    expect(view.other_destinations![1].auth!.aws_access_key_id).toBe('\u2022'.repeat(8));
     // Sent back as read: every key is the stored one again.
     expect(roundTrip(view, stored)).toEqual(stored);
   });
