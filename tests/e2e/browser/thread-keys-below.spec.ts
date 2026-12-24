@@ -289,8 +289,9 @@ const betweenFaults = (card: Locator) => card.evaluate((el) => {
 /**
  * What is wrong with one message as it is drawn: its row of status and keys is not its last part, a key is
  * outside that row (its choices aside), a choice is not above it, or two parts of the row lie on each other.
+ * `says`: it has a status word of its own; his question that waits has none (WIP is the thread's word).
  */
-const messageFaults = (box: Locator) => box.evaluate((el) => {
+const messageFaults = (box: Locator, says = true) => box.evaluate((el, says) => {
   const out: string[] = []
   const seen = (x: Element) => { const r = x.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(x).visibility === 'visible' }
   const words = (x: Element) => (x.textContent ?? '').trim().slice(0, 30)
@@ -299,8 +300,8 @@ const messageFaults = (box: Locator) => box.evaluate((el) => {
   const f = foot.getBoundingClientRect(), b = el.getBoundingClientRect()
   if (Array.from(el.children).filter(seen).pop() !== foot) out.push('its row is not its last part')
   if (Math.abs(b.bottom - f.bottom) > 2) out.push(`its row ends ${Math.round(b.bottom - f.bottom)} px above its bottom`)
-  if (!foot.querySelector('[data-testid="org-conversation-status"]')) out.push('no status in its row')
-  if (el.querySelectorAll('[data-testid="org-conversation-status"]').length !== 1) out.push('its status is not said once')
+  if (says && !foot.querySelector('[data-testid="org-conversation-status"]')) out.push('no status in its row')
+  if (el.querySelectorAll('[data-testid="org-conversation-status"]').length !== (says ? 1 : 0)) out.push(says ? 'its status is not said once' : 'it says a status of its own')
   for (const k of Array.from(el.querySelectorAll('button.btn, [data-testid="org-thread-box-more"], [data-testid="org-answer-option"]')).filter(seen)) {
     const choice = k.closest('.org-thread-box-choices')
     if (choice && k.getBoundingClientRect().bottom > f.top + 1) out.push(`choice "${words(k)}" is not above its row`)
@@ -313,7 +314,7 @@ const messageFaults = (box: Locator) => box.evaluate((el) => {
     if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1) out.push(`"${words(parts[i]!)}" lies on "${words(parts[j]!)}"`)
   }
   return out
-})
+}, says)
 
 /** The card ends with its field, then "Acknowledge n replies": at its right, or under it at 390. */
 async function endsWithFieldThenBatch(card: Locator, width: Width): Promise<void> {
@@ -519,7 +520,7 @@ for (const width of WIDTHS) {
       const says = STATUS[part]
       if (says) await expect(word, part).toHaveAttribute('data-status', says)
       else await expect(word, part).toHaveCount(0)
-      expect(await messageFaults(box), part).toEqual([])
+      expect(await messageFaults(box, !!STATUS[part]), part).toEqual([])
     }
     const decide = decisionBox(card)
     await bring(decide, 'end')
@@ -714,7 +715,7 @@ for (const width of WIDTHS) {
     for (const part of ['old', 'short', 'snoozed'] as const) {
       const box = boxOf(card, msg(width, BELOW, part))
       await bring(box, 'end')
-      expect(await messageFaults(box), part).toEqual([])
+      expect(await messageFaults(box, !!STATUS[part]), part).toEqual([])
     }
     await bring(decisionBox(card), 'end')
     await expect(decisionBox(card).getByTestId('org-answer-option')).toHaveCount(CHOICES.length)
