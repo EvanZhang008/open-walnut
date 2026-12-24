@@ -27,7 +27,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
-import { PROD, endTimer } from './thread-leave-stay-helpers'
+import { PROD } from './thread-leave-stay-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -173,6 +173,9 @@ test('3. a card taller than its list: the last line of its last box is never und
   expect(keyTop).toBeGreaterThanOrEqual(lastBottom - 0.5)
 })
 
+/** What his press greyed is held till his own Clear all (threads_ack_clear): no clock lets it go. */
+const clearGreyed = (card: Locator) => card.getByTestId('thread-ack-stay-clear').first().click()
+
 test('4. his press on a box\'s Acknowledge keeps that box in the list\'s view and the focus in the card', async ({ page, request }) => {
   const view = await openThreadsOnly(page, request)
   const card = await reach(view, T.ack)
@@ -199,8 +202,8 @@ test('4. his press on a box\'s Acknowledge keeps that box in the list\'s view an
     }, T.ack)
     expect(focus.body, `${which}: focus on the page: ${focus.what}`).toBe(false)
     expect(focus.inCard, `${which}: focus in the card: ${focus.what}`).toBe(true)
-    // The stay runs out: the box he read takes its read place; the card and the focus stay where he is.
-    await endTimer(page)
+    // His Clear all ends the stay: the box he read takes its read place; the card and the focus stay where he is.
+    await clearGreyed(card)
     await expect(card.locator('[data-ack-stay-box]')).toHaveCount(0, { timeout: 10_000 })
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 300)))))
     await still(page, view, `4-after-${which}-stay`)
@@ -318,8 +321,8 @@ for (const width of [390, 800] as const) {
     expect(slots, 'the slot went line, sending, sent, then the stored message').toEqual(expect.arrayContaining(['line', 'sending Sending']))
     expect(moved.bottom, `the card's bottom moved ${moved.bottom} px across ${all.length} frames (${slots.join(' > ')})`).toBeLessThanOrEqual(1)
     expect(moved.next, `the next card's top moved ${moved.next} px across ${all.length} frames`).toBeLessThanOrEqual(1)
-    // The card's stay ends (the card holds its place after news till then): the stored message is drawn, the line gone.
-    await endTimer(page)
+    // His Clear all ends the card's stay (it holds its place after news till then): the stored message is drawn, the line gone.
+    await clearGreyed(card)
     // Where the card is once it may move (its send makes it work: another state group). A card that moved while he
     // reads waits behind the list's new-cards dot (nothing moves under his eyes): he presses it, so the walk does.
     // If it is still gone, what the list holds.

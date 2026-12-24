@@ -13,10 +13,11 @@
  * row drawn where the boxes start: the card gets shorter by the box in the commit of his press and
  * taller by that line in a second layout step of the same frame (the line is a child's own render).
  *
- * The card's top stays where it was and the list's scroll is never written: only what stood below
- * the box in the card rises. On a real list at 1256 x 775 (2026-12-21) the scroll keeper read the
- * second step as news, held the box in the middle of his view and wrote the scroll 32 px on: the
- * card's top went up by the Earlier line's height (web/src/hooks/scroll-anchor-changes.ts watchHisAct,
+ * The message he reads past the cleared one stays where it was on every painted frame, and the list's
+ * scroll takes the cleared one's room in one step (keep-past-clear.ts; 2026-12-23: a fold above him took
+ * the message in his view 2200 px up). Till then the card's top stayed and that message rose. On a real list
+ * at 1256 x 775 (2026-12-21) the scroll keeper read the second step as news and held another part:
+ * what he read moved by the Earlier line's height (web/src/hooks/scroll-anchor-changes.ts watchHisAct,
  * useScrollAnchor.ts). Read on every frame for at least 3 s after the press, in the frame's own callback and
  * again in a task after it: a read in the callback sees the layout before that frame's resize
  * observers ran, the read after it what the frame painted. His Acknowledge by the mouse and by the
@@ -52,11 +53,7 @@ const MOTIONS = ['off', 'full'] as const
 type Motion = (typeof MOTIONS)[number]
 /**
  * The walks: each width, his Acknowledge by the mouse and by the keys, with the motion off. Clear all
- * is pressed by the keys in every walk (its key stands out of his view), and with full motion a
- * Clear all by the keys lets the close motion's own rule write the list's scroll as the box leaves the
- * flow (leave-motion-parts.ts readsBelow: the scroll takes the box's room and the card's top comes
- * down by it), which is not the keeper's step read here. Seen on 2026-12-21: 155 px at 1256 px and
- * 135 px at 390 px in Chromium, 220 to 250 ms after the press, the same with and without watchHisAct.
+ * is pressed by the keys in every walk (its key stands out of his view).
  */
 const WALKS = SHAPES.flatMap((shape) => WAYS.flatMap((way) => MOTIONS.filter((motion) => motion === 'off').map((motion) => ({ shape, way, motion }))))
 /** One lead per walk: each presses a card nobody pressed before. */
@@ -153,11 +150,11 @@ const shapeOf = (page: Page) => page.evaluate(({ rail, sel }): Shape => {
   }
 }, { rail: RAIL, sel: cardSel(TALL) })
 
-/** One read of the card after the press: ms since the watch began, its top from the list's top edge, its height, the list's scroll. */
-interface Read { at: number; top: number | null; height: number | null; scroll: number }
+/** One read of the card after the press: ms since the watch began, its top from the list's top edge, its height, the top of the message he reads past the cleared one, the list's scroll. */
+interface Read { at: number; top: number | null; height: number | null; next: number | null; scroll: number }
 interface Watched {
-  /** The card's top and height and the list's scroll as the watch began. */
-  top: number; height: number; scroll: number
+  /** The card's top and height, the message he reads past the cleared one and the list's scroll as the watch began. */
+  top: number; height: number; next: number; scroll: number
   /** Read in each frame's callback (before that frame's resize observers), and in a task after each frame (what it painted). */
   frames: Read[]; painted: Read[]
   /** Every write of the list's scroll by a script: what wrote it, the value, ms since the watch began. */
@@ -172,17 +169,18 @@ type Rec = Watched & { stop: boolean; undo: () => void }
  * and every write of the list's scroll (scrollTop set, scrollTo, scrollBy, scroll, and a scrollIntoView
  * of anything inside the list).
  */
-async function watch(page: Page): Promise<void> {
-  await page.evaluate(({ rail, sel }) => {
+async function watch(page: Page, nextAck: string): Promise<void> {
+  await page.evaluate(({ rail, sel, nextAck }) => {
     const box = document.querySelector<HTMLElement>(`${rail} .org-rail-body`)!
-    const read = (): { top: number | null; height: number | null; scroll: number } => {
-      const r = document.querySelector<HTMLElement>(sel)?.getBoundingClientRect()
-      return { top: r ? r.top - box.getBoundingClientRect().top : null, height: r ? r.height : null, scroll: box.scrollTop }
+    const read = (): { top: number | null; height: number | null; next: number | null; scroll: number } => {
+      const card = document.querySelector<HTMLElement>(sel), r = card?.getBoundingClientRect(), v = box.getBoundingClientRect().top
+      const n = card?.querySelector<HTMLElement>(`[data-testid="org-thread-entry"][data-ack-id="${nextAck}"]`)?.getBoundingClientRect()
+      return { top: r ? r.top - v : null, height: r ? r.height : null, next: n ? n.top - v : null, scroll: box.scrollTop }
     }
     const since = performance.now()
     const ms = () => Math.round(performance.now() - since)
     const first = read()
-    const rec: Rec = { top: first.top!, height: first.height!, scroll: first.scroll, frames: [], painted: [], writes: [], steps: [], stop: false, undo: () => undefined }
+    const rec: Rec = { top: first.top!, height: first.height!, next: first.next!, scroll: first.scroll, frames: [], painted: [], writes: [], steps: [], stop: false, undo: () => undefined }
     ;(window as unknown as { __cut: Rec }).__cut = rec
     const own = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')!
     Object.defineProperty(box, 'scrollTop', { configurable: true, get() { return own.get!.call(this) }, set(v: number) { rec.writes.push(`scrollTop=${Math.round(v * 10) / 10} at ${ms()} ms`); own.set!.call(this, v) } })
@@ -211,16 +209,16 @@ async function watch(page: Page): Promise<void> {
       requestAnimationFrame(tick)
     }
     requestAnimationFrame(tick)
-  }, { rail: RAIL, sel: cardSel(TALL) })
+  }, { rail: RAIL, sel: cardSel(TALL), nextAck })
 }
 const watched = (page: Page) => page.evaluate((): Watched => {
   const rec = (window as unknown as { __cut: Rec }).__cut
   rec.stop = true
   rec.undo()
-  return { top: rec.top, height: rec.height, scroll: rec.scroll, frames: rec.frames, painted: rec.painted, writes: rec.writes, steps: rec.steps }
+  return { top: rec.top, height: rec.height, next: rec.next, scroll: rec.scroll, frames: rec.frames, painted: rec.painted, writes: rec.writes, steps: rec.steps }
 })
-/** The most the card's top strayed from where it stood (px), over the reads that drew it. */
-const strayed = (w: Watched, reads: Read[]) => Math.max(0, ...reads.map((f) => (f.top === null ? Infinity : Math.abs(f.top - w.top))))
+/** The most the message he reads strayed from where it stood (px), over the reads. */
+const strayed = (w: Watched, reads: Read[]) => Math.max(0, ...reads.map((f) => (f.next === null ? Infinity : Math.abs(f.next - w.next))))
 /** Each change of a value over the reads, as "ms: value". */
 const changes = (reads: Read[], of: (f: Read) => number | null) => reads.flatMap((f, i) => (i === 0 || Math.round((of(f) ?? NaN) * 10) !== Math.round((of(reads[i - 1]!) ?? NaN) * 10) ? [`${f.at}: ${of(f) === null ? 'gone' : Math.round(of(f)! * 10) / 10}`] : [])).join(', ')
 
@@ -262,7 +260,7 @@ async function pressOn(page: Page, way: Way, sel: string, before?: () => Promise
 }
 
 for (const { shape, way, motion } of WALKS) {
-  test(`${shape.name}, his Acknowledge by the ${way}, motion ${motion}: Clear all on the first card, cut by the list's top with its cleared box under the bar row, leaves the card's top and the list's scroll where they were`, async ({ page }) => {
+  test(`${shape.name}, his Acknowledge by the ${way}, motion ${motion}: Clear all on the first card, cut by the list's top with its cleared box under the bar row, leaves the message he reads past it where it was`, async ({ page }) => {
     // At 390 px the page opens wide (its sidebar leads to the node), then narrows, as a phone's would.
     await preparePage(page, { width: shape.width < 500 ? 1440 : shape.width, height: shape.height < 800 ? shape.height : 775, theme: 'light' }, ON, ['threads_organize'])
     await page.addInitScript((motion) => { try { localStorage.setItem('walnut.motion', motion) } catch { /* storage blocked */ } }, motion)
@@ -319,7 +317,7 @@ for (const { shape, way, motion } of WALKS) {
     expect(greyed.earlier, 'no Earlier line while the greyed box stays').toBeNull()
 
     // His Clear all on the greyed bed, by the keys (it stands out of his view, below), the watch on from just before it.
-    await pressOn(page, 'keys', `${cardSel(BED)} [data-testid="thread-ack-stay-clear"]`, () => watch(page))
+    await pressOn(page, 'keys', `${cardSel(BED)} [data-testid="thread-ack-stay-clear"]`, () => watch(page, cut.boxes[1]!.ack!))
     // Read until the box has gone behind the Earlier line, frames were drawn after that, and WATCH_MS have passed.
     await expect(card.getByTestId('org-thread-history'), 'the Earlier line comes').toBeVisible({ timeout: 30_000 })
     await expect(card.locator('[data-ack-stay-box]'), 'the greyed box lets go').toHaveCount(0, { timeout: 30_000 })
@@ -328,7 +326,7 @@ for (const { shape, way, motion } of WALKS) {
     const w = await watched(page)
     const after = await shapeOf(page)
     console.log(`clear-all-cut-card: ${shape.width} px, ${way}, motion ${motion}, Clear all: the card's top ${Math.round(w.top * 10) / 10} px, height ${Math.round(w.height)} px, the scroll ${w.scroll} px; ${w.frames.length} frames, ${w.painted.length} painted reads`
-      + `; top painted [${changes(w.painted, (f) => f.top)}]; top in the frame [${changes(w.frames, (f) => f.top)}]; height painted [${changes(w.painted, (f) => f.height)}]; scroll painted [${changes(w.painted, (f) => f.scroll)}]; writes ${JSON.stringify(w.writes)}; steps ${JSON.stringify(w.steps)}; after: ${JSON.stringify(after)}`)
+      + `; the next message painted [${changes(w.painted, (f) => f.next)}]; top painted [${changes(w.painted, (f) => f.top)}]; top in the frame [${changes(w.frames, (f) => f.top)}]; height painted [${changes(w.painted, (f) => f.height)}]; scroll painted [${changes(w.painted, (f) => f.scroll)}]; writes ${JSON.stringify(w.writes)}; steps ${JSON.stringify(w.steps)}; after: ${JSON.stringify(after)}`)
 
     await expect(page.locator(cardSel(BED)), 'the greyed bed lets go').toHaveCount(0)
     expect(after.boxes.map((b) => b.ack), 'the cleared box is no live box of the card').not.toContain(ackId)
@@ -337,12 +335,11 @@ for (const { shape, way, motion } of WALKS) {
     expect(after.earlier!.top, 'the Earlier line stands above the boxes left').toBeLessThan(after.boxes[0]!.top)
     expect(w.painted.length, 'painted frames read').toBeGreaterThanOrEqual(FRAMES_READ)
     const line = Math.round(after.earlier!.height)
-    expect(strayed(w, w.painted), `the card's top on every painted frame for ${w.painted[w.painted.length - 1]!.at} ms (px; the Earlier line is ${line} px): [${changes(w.painted, (f) => f.top)}]`).toBeLessThanOrEqual(1)
-    expect(Math.abs(after.top - w.top), `the card's top at the end (px; the Earlier line is ${line} px)`).toBeLessThanOrEqual(1)
-    expect(changes(w.painted, (f) => f.scroll), 'the list\'s scroll on every painted frame, every change (ms: px)').toBe(`${w.painted[0]!.at}: ${Math.round(w.scroll * 10) / 10}`)
-    expect(after.scroll, 'the list\'s scroll at the end (px)').toBe(w.scroll)
-    expect(w.writes, 'nothing wrote the list\'s scroll').toEqual([])
-    // Only what stood below the box in the card rose.
-    expect(after.bottom, 'the card got shorter: what stood below the box rose').toBeLessThan(greyed.bottom - 100)
+    expect(strayed(w, w.painted), `the message he reads on every painted frame for ${w.painted[w.painted.length - 1]!.at} ms (px; the Earlier line is ${line} px): [${changes(w.painted, (f) => f.next)}]`).toBeLessThanOrEqual(1)
+    expect(Math.abs(after.boxes[0]!.top - w.next), `and at the end (px; the Earlier line is ${line} px)`).toBeLessThanOrEqual(1)
+    // The list's scroll takes the cleared message's room, less the line drawn in it, in one painted step.
+    expect(new Set(w.painted.map((f) => f.scroll).filter((s) => s !== w.scroll)).size, `the list's scroll on every painted frame, every change (ms: px): [${changes(w.painted, (f) => f.scroll)}]`).toBe(1)
+    expect(Math.abs((w.scroll - after.scroll) - (after.top - w.top)), 'by as much as the card\'s top came down (px)').toBeLessThanOrEqual(1)
+    expect(Math.abs(after.bottom - greyed.bottom), 'what stands below it in the card stays too (px)').toBeLessThanOrEqual(1)
   })
 }
