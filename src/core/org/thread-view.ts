@@ -157,7 +157,7 @@ export interface ViewThread<M extends ViewMessage = ViewMessage> {
    */
   entriesRead?: { opener?: string; description?: string };
   /** He put it aside until `until` (threads-model.ts ThreadSnoozed). */
-  snoozed?: { until: string; at: string };
+  snoozed?: { until: string; at: string; by?: string };
   /** He (or the node) watches it: it is in his Watching group too (threads-model.ts ThreadWatched). */
   watched?: { at: string; by?: string };
   /** The node's summary, when it was last rewritten (`replyAt`; absent on threads written before 2026-11-07). */
@@ -834,12 +834,21 @@ export function sharedAnswers(threads: ReadonlyArray<{ id: string; messages: rea
  * Is this thread put aside now? Until its date, unless real news came since he snoozed it: a
  * message of his, or an answer of the node's (2026-11-02, the user: "in thread has a snoozed
  * section, also a snoozed button"). A move to needs or answered takes the snooze off in the model.
+ * A node's own wait (thread-wait-time.ts) puts nothing away that he has not read: until he does, the card
+ * stands where it would with no snooze. His own press puts it aside, read or not.
  */
 export function snoozedNow(t: ViewThread, now: number = Date.now()): boolean {
   const s = t.snoozed;
   if (!s || t.closed || !(Date.parse(s.until) > now)) return false;
-  return !newsSince(t, s.at);
+  if (newsSince(t, s.at)) return false;
+  return !s.by || s.by === 'human' || !(hasUnreadReply(t, {}, now) || choiceLeftUnread(t) || newsLeft(t));
 }
+
+/** A numbered reply says something for him (a result or news, however short) and he has not acted on it (thread-requests.ts). */
+export const newsOpen = (replies: readonly unknown[] | undefined): boolean =>
+  !!replies?.some((r) => { const { kind, acted } = r as { kind?: unknown; acted?: unknown }; return !acted && (kind === 'answer' || kind === 'update'); });
+const newsLeft = (t: { opener?: unknown; messages: readonly unknown[] }): boolean =>
+  [t.opener, ...t.messages].some((h) => newsOpen((h as { replies?: readonly unknown[] } | undefined)?.replies));
 
 /** Open here and not waiting on him already: a thread the task's own ask can go on (thread-report-ask.ts), or the status question asks about (status-threads.ts). */
 export function openNotWaiting(t: { closed?: unknown; movedTo?: unknown; state: string }): boolean {

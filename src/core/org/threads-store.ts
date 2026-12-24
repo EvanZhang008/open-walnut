@@ -29,6 +29,7 @@ import type { OrgThreadsChangedEvent } from '../event-types.js';
 import { isFollower } from '../server-role.js';
 import { threadsOnNow } from './keeps-threads.js';
 import { noteSnoozes } from './thread-snooze-times.js';
+import { withWaitTime } from './thread-wait-time.js';
 import { walnutLetterLanguage as letterLang } from '../human-inbox/walnut-letters/languages.js';
 import {
   ackSeenFor, checkMovable, markSnoozesEnded, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, withHisWordsFrom, closeAskOf, credentialFreeTitles, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markUnseenTold, markRechecked, mergeThreads, movedAway, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
@@ -867,7 +868,8 @@ export async function openNodeThread(taskId: string, input: OpenThreadInput, by:
   const thread = await mutateThreads(taskId, (cur) => {
     const made = openThread(cur, input, by, at, source);
     // Under the lock no model is asked: the card as written here against the one read above, which keeps its mark.
-    const marked = by !== 'human' ? stillWhole(taskId, made.thread, judged, made.file.threads) : made.thread;
+    const whole = by !== 'human' ? stillWhole(taskId, made.thread, judged, made.file.threads) : made.thread;
+    const marked = opts.author ? withWaitTime(whole, by, at) : whole;
     const r = marked === made.thread ? made : { file: { ...made.file, threads: made.file.threads.map((t) => (t.id === marked.id ? marked : t)) }, thread: marked };
     // The one place a superseding decision folds the answered card it replaces (threads_decision_one_card):
     // after every refusal, in the open's own write, so a refused decision folds nothing.
@@ -1152,6 +1154,8 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       const { askOwner: _gone, ...kept } = next;
       next = kept;
     }
+    // The session's own word that it waits: it has a time (thread-wait-time.ts).
+    if (door.author) next = withWaitTime(next, by, at, before ?? undefined);
     const file = next === r.thread ? r.file : { ...r.file, threads: r.file.threads.map((t) => (t.id === id ? next : t)) };
     // threads_layers: the thread it branched from, checked against the file as it is now;
     // what is below it goes with it (thread-layers.ts withBranch).
@@ -1815,6 +1819,10 @@ export async function writeOwnThreads(
     if (placed === r.file) return r;
     return { file: placed, out: [...new Set([...r.out, ...threadsMoved(r.file, placed)])] };
   }, { spoke, ...(said ? { said, ...(out?.said ? { saidOut: out.said } : {}) } : {}) });
+  /** A line that says it waits has a time (thread-wait-time.ts). */
+  function waitTimed(file: ThreadsFile, id: string, was?: OrgThread): ThreadsFile {
+    return { ...file, threads: file.threads.map((t) => (t.id === id ? withWaitTime(t, by, at, was) : t)) };
+  }
   function writeOwn(cur: ThreadsFile): { file: ThreadsFile; out: string[] } {
     const { writes, opens } = plan(cur);
     spoke.clear();
@@ -1832,7 +1840,7 @@ export async function writeOwnThreads(
         // `line`: the state it moves is the answer's own (lineState), so a later answer may move it again.
         try {
           const was = file.threads.find((t) => t.id === w.id);
-          file = updateThread(file, w.id, p, by, at, undefined, { line: true }).file;
+          file = waitTimed(updateThread(file, w.id, p, by, at, undefined, { line: true }).file, w.id, was);
           const now = file.threads.find((t) => t.id === w.id);
           if (out?.made && was && now) out.made.set(w.id, { before: was, after: now });
           if (p.reply?.trim()) spoke.add(w.id);
@@ -1855,7 +1863,7 @@ export async function writeOwnThreads(
         const empty = o.state === 'answered' && answeredEmpty(r.thread);
         if (empty) refused.push({ id: r.thread.id, patch: { state: 'answered' }, code: 'nothing_to_read', text: nothingToReadText(r.thread.id) });
         const state = empty ? 'working' : o.state;
-        file = state === 'answered' ? r.file : updateThread(r.file, r.thread.id, { state }, by, at, undefined, { line: true }).file;
+        file = state === 'answered' ? r.file : waitTimed(updateThread(r.file, r.thread.id, { state }, by, at, undefined, { line: true }).file, r.thread.id);
         done.push(r.thread.id);
         opened++;
       } catch (err) { if (!(err instanceof ThreadError)) throw err; }

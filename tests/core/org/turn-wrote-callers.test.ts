@@ -50,6 +50,7 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/org/thread-explicit-open.ts mergeThread': [1, INSIDE_OPEN],
   'src/core/org/reply-card-merged.ts mergeThread': [1, MERGE],
   'src/core/org/reply-card.ts patchThread': [1, PLACE],
+  'src/core/org/reply-card-until.ts patchThread': [2, 'quiet: the time a snoozed line waits until, alone: the line\'s own write, inside writtenByTurn, links it'],
   'src/core/org/thread-reply.ts fileThreadMessage': [1, HIS],
   'src/core/org/thread-reply.ts updateReplyDeliveries': [8, BOOK],
   'src/core/org/thread-settle-run.ts writeThreadsFor': [2, SETTLE],

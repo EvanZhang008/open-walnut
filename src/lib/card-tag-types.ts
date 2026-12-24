@@ -37,8 +37,10 @@ export interface CardReadOptions {
 export interface CardTag {
   thread: string;
   state?: CardState;
-  /** With waiting: when the wait ends, as written ("4h", an ISO time). */
+  /** With waiting or `aside`: when the wait ends, as written ("4h", an ISO time). */
   until?: string;
+  /** With `update`: the line said snoozed, not wip, so its thread waits once he has read these words. */
+  aside?: true;
   title?: string;
   summary?: string;
   /** The open thread this one joins. */

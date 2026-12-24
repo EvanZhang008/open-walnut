@@ -11,7 +11,7 @@
  * session goes on writing: a new pair is read as the older word that does the same, an older word as it always was.
  *
  *   wip       working     and with needs="you"       update   (news for him, the work goes on)
- *   snoozed   waiting     and with needs="you"       update   (he reads it; the thread is at work until it is written again)
+ *   snoozed   waiting     and with needs="you"       update   (marked `aside`: once he read it, the thread is snoozed)
  *   done      answered    and with needs="nothing"   done     (or words=, his own word that it is over)
  *   any, with ask or options                         needs    (he decides)
  * `done` is an older word too, and said "nothing for him": alone it now asks him to read, from an older session as well.

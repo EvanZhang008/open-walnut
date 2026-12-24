@@ -13,8 +13,9 @@
  * session in a turn is not told: that turn may close or answer the thread, so it is judged again a minute
  * later. One that failed and may come back (a host, a retry) has its snooze wait for it. Where the threads of the
  * holding task are off nobody can write on the card, so nobody is woken.
- *   - His own snooze on a card that is back in his sight (a decision, a result he has not read): nobody,
- *     the next move is his.
+ *   - His own snooze wakes it too (2026-12-24, the user: when it runs out the session is told to check it
+ *     again). A card that still holds something for him is back in his sight by itself, and the note says so:
+ *     the session looks whether it still holds.
  *   - Nobody can be woken and the card is not back in his sight: it says so in a message of its own, unread, so
  *     it stands where his other ended snoozes come back, and never stays put aside unknown to anyone. What
  *     the card said before stays on it.
@@ -108,16 +109,17 @@ export const NO_WAKE_WORDS: ByLang<Readonly<Record<NoWake, string>>> = {
   },
 };
 
-/** One thread whose time came, on the node that holds it. */
-export interface EndedSnooze { node: string; thread: OrgThread }
+/** One thread whose time came, on the node that holds it; `shown`: he put it aside himself, and it is back in his sight. */
+export interface EndedSnooze { node: string; thread: OrgThread; shown?: true }
 
 /** The note's line for one thread, as the session `target` reads it. Pure. */
-export function snoozeLine({ node, thread: t }: EndedSnooze, target: string, nowMs: number): string {
+export function snoozeLine({ node, thread: t, shown }: EndedSnooze, target: string, nowMs: number): string {
   const s = t.snoozed!;
   const who = s.by === `task:${target}` ? 'you' : s.by === 'human' ? 'he' : 'another task';
   const task = node === target ? '' : `"task":"${node}",`;
-  return `- ${t.id} ${JSON.stringify(t.title)}${t.latest ? ` (${t.latest})` : ''}: ${who} put it aside ${agoWords(nowMs - Date.parse(s.at))}, until now. `
-    + `Go on with it, then write where it stands: thread_update {${task}"id":"${t.id}","state":"answered","reply":"<the result>"}. Still too early: the same call with "snooze":"<until when>" instead, and you are woken again then.`;
+  const head = `- ${t.id} ${JSON.stringify(t.title)}${t.latest ? ` (${t.latest})` : ''}: ${who} put it aside ${agoWords(nowMs - Date.parse(s.at))}, until now. `;
+  if (shown) return `${head}It is in front of him again. Check whether what it says still holds: if not, bring it up to date with thread_update {${task}"id":"${t.id}"}; if it does, leave it, for writing it again would only repeat it to him.`;
+  return `${head}Go on with it, then write where it stands: thread_update {${task}"id":"${t.id}","state":"done","reply":"<the result>"}. Still too early: the same call with "state":"snoozed","snooze":"<until when>" instead, and you are woken again then.`;
 }
 
 /** The note a session is woken with: its threads whose time came. Pure. */
@@ -195,8 +197,6 @@ export async function runSnoozeWakes(all: readonly Task[], nowMs = Date.now()): 
         const dueAt = snoozeDueAt(t);
         if (dueAt === null || dueAt > nowMs) continue;
         if (Date.parse(t.snoozed!.until) < tooOld) { done.push(t); continue; }
-        // Back in his sight, and he put it aside himself: the next move is his.
-        if (t.snoozed!.by === 'human' && shownToHim(t, shared, nowMs)) { done.push(t); continue; }
         const { taskId, found } = await wokenFor(node, t, all, stoppedTeams);
         if ('later' in found) later = true;
         else if ('target' in found) {
@@ -204,7 +204,7 @@ export async function runSnoozeWakes(all: readonly Task[], nowMs = Date.now()): 
           const note = t.snoozed!.ended?.note;
           const key = note ?? taskId;
           const wake = wakes.get(key) ?? { taskId, target: found.target, due: [], ...(note ? { note } : {}) };
-          wake.due.push({ node, thread: t });
+          wake.due.push({ node, thread: t, ...(t.snoozed!.by === 'human' && shownToHim(t, shared, nowMs) ? { shown: true as const } : {}) });
           wakes.set(key, wake);
         } else {
           if (!shownToHim(t, shared, nowMs)) await sayNobody(node, t, found.why);

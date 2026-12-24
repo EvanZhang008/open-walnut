@@ -204,6 +204,7 @@ function parseCardLine(raw: string, opts: CardReadOptions = {}): LineRead {
   const until = got.get('until');
   if (until !== undefined && (older.state === 'needs' || !['snoozed', 'waiting'].includes(got.get('state') ?? ''))) return { error: `${got.get('thread') ?? 'a card line'}: until (when the wait ends) goes with state="snoozed" only` };
   if (until !== undefined && !UNTIL.test(until)) return { error: `${got.get('thread') ?? 'a card line'}: until is a duration ("4h", "3d"), a date or an ISO time, not "${until}"` };
+  const aside = older.state === SAID_STATE && got.get('state')?.trim().toLowerCase() === 'snoozed';
   if (older.state) got.set('state', older.state);
   const thread = got.get('thread') ?? '';
   if (!THREAD_ID.test(thread)) {
@@ -220,7 +221,7 @@ function parseCardLine(raw: string, opts: CardReadOptions = {}): LineRead {
     return mergeLine(thread, merge, got, opts, NEEDS_ONLY, (id, ends) => stateLine(id, ends as ReadonlyMap<Attribute, string>, opts));
   }
   const read = stateLine(thread, got, opts);
-  return 'card' in read ? { cards: [read.card] } : read;
+  return 'card' in read ? { cards: [aside ? { ...read.card, aside } : read.card] } : read;
 }
 
 /** A line with no merge, its attributes read (parseCardLine): its state and what goes with it. Pure. */

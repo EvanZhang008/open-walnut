@@ -53,9 +53,9 @@ export const THREADS_KEPT_RULE_ONE = 'Walnut keeps your Threads from your chat' 
  * 2026-12-23: what he picked, carried out, came back as a card to read, so he acknowledged his own choice. 2026-12-24:
  * a card read finished for six days while what he had chosen was done by nobody.
  */
-export const LINE_FACTS = 'state: where it stands: wip, snoozed (on others or a time) or done; only started or waiting on him is not done: he would think it over. '
+export const LINE_FACTS = 'state: wip, snoozed (on others or a time; until="4h" wakes you then) or done; only started or waiting on him is not done: he would think it over. '
   + 'A done line asks him to read, so no answer goes unseen; needs="nothing" on it only for what he knows: what he picked, done as he picked, or a result he acknowledged. '
-  + 'Plain wip or snoozed counts as handled once written, he never sees it: a result there says needs="you". ';
+  + 'Plain wip or snoozed counts as handled, he never sees it: a result there says needs="you". ';
 /**
  * The same with threads_reply_tag on too (reply-card-switch.ts; 2026-11-25, the user, translated: "in
  * what it returns, it adds this tag. Then it is both its reply to me and its reply to the thread"):

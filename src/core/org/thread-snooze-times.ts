@@ -49,12 +49,12 @@ export const nextSnoozeEnd = (): number | null => (ends.size ? Math.max(heldUnti
 export function onSnoozeSet(fn: (() => void) | null): void { sooner = fn; }
 
 /**
- * When the soonest snooze this task set on a thread ends (ISO), while the timer that wakes it then runs here; null
- * for none: a clock of its own, as a parked task's (user-status.ts carrierOf).
+ * When the soonest snooze that wakes this task ends (ISO), one it set on a thread or the user's on a thread it
+ * holds, while the timer that wakes it then runs here; null for none: a clock of its own, as a parked task's (user-status.ts carrierOf).
  */
 export function snoozeWakesTask(taskId: string): string | null {
   if (!sooner) return null;
-  const soonest = Math.min(...[...setters.values()].map((by) => by.get(`task:${taskId}`) ?? Infinity));
+  const soonest = Math.min(...[...setters].flatMap(([node, by]) => [by.get(`task:${taskId}`) ?? Infinity, node === taskId ? by.get('human') ?? Infinity : Infinity]));
   return Number.isFinite(soonest) ? new Date(soonest).toISOString() : null;
 }
 

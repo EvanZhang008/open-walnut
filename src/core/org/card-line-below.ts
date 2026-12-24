@@ -29,6 +29,9 @@ import { mergeLineRefused, mergeLineRefusal } from './thread-agent-files-switch.
 import { closedByHim, opensForLine } from './thread-closed-by.js';
 import { descriptionOf } from './thread-reply-view.js';
 import { carrierOf } from './turn-words.js';
+import { untilError } from './reply-card-until.js';
+import { snoozeRaisedNote } from './thread-snooze-times.js';
+import { WAIT_HOURS, waitNote } from './thread-wait-time.js';
 import type { Task } from '../types.js';
 
 /**
@@ -53,13 +56,13 @@ function saidThere(c: CardTag, id: string, replied: boolean): SaidLine[] | undef
   return closesNow(c) ? said : said?.map(({ done: _d, ...s }) => s);
 }
 
-/** What a state line writes on another node's thread: its state as a thread's, its words, its TL;DR. Null for a line that is not this kind. */
+/** What a state line writes on another node's thread: its state as a thread's, its words, its TL;DR, its wait's end. Null for a line that is not this kind. */
 export function belowPatch(c: CardTag): ThreadPatch | null {
   if (c.merge || !c.state || c.state === 'needs' || c.words) return null;
-  const state = c.state === 'waiting' ? 'pending' : c.state === 'done' ? 'answered' : c.state;
+  const state = c.state === 'waiting' || c.aside ? 'pending' : c.state === 'done' ? 'answered' : c.state;
   const words = noNews(c) ? '' : wordsOf(c);
   const latest = tldrOf(c);
-  return { state, ...(words ? { reply: words } : {}), ...(latest ? { latest } : {}) } as ThreadPatch;
+  return { state, ...(words ? { reply: words } : {}), ...(latest ? { latest } : {}), ...(c.until ? { snooze: c.until } : {}) } as ThreadPatch;
 }
 
 /** The node that holds thread `id` now when it is not one of `taskId`'s own, with the thread that lives on; null for an id no node holds. */
@@ -159,10 +162,15 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
         const after = await writtenByTurn(mark, () => store.patchThread(node, t.id, { close: 'acked', user_words: c.words, ...closeReply(c) }, by, source, { ...(hisWords ? { hisWords } : {}), ...(said ? { said, saidOut } : {}) }));
         await tellHolder(node, task.id, t, after);
       } else {
-        const patch = belowPatchOn(t, c, now);
+        const wrong = c.until ? untilError(c.until, mark.at) : null;
+        const patch = belowPatchOn(t, wrong ? { ...c, until: undefined } : c, now);
         if (!patch || !Object.keys(patch).length) continue;
         const said = saidThere(c, t.id, !!patch.reply);
         const after = await writtenByTurn(mark, () => store.patchThread(node, t.id, patch, by, source, { author: true, ...(said ? { said, saidOut } : {}) }));
+        if (wrong) refuse(refusal.until(c, wrong, after.snoozed?.until));
+        else if (waitNote(after, patch, by)) refuse(refusal.noUntil(c, WAIT_HOURS));
+        const raised = snoozeRaisedNote(after, patch.snooze, by);
+        if (raised) refuse(refusal.shortUntil(c, raised));
         await tellHolder(node, task.id, t, after);
       }
       refuse(...saidOut.map(refusal.said));

@@ -45,7 +45,7 @@ import { replyIsCardNow } from './reply-is-card-switch.js';
 import type { SaidRefusal } from './thread-requests-said.js';
 import { LINE_TOLD, LINE_TOLD_ALWAYS, lineWordsCurrentNow, toldReason, type LineOutcome, type LineUnwrittenReason } from '../sessions/status-thread-line.js';
 
-export type RefusalKind = 'unread' | 'opening' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'asks' | 'cut' | 'newer' | 'turnunread' | 'said' | 'notapplied';
+export type RefusalKind = 'until' | 'unread' | 'opening' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'asks' | 'cut' | 'newer' | 'turnunread' | 'said' | 'notapplied';
 
 /** A card line that was not written. */
 export interface LineRefusal {
@@ -105,6 +105,12 @@ export const refusal = {
   merge: (c: CardTag, err: unknown, words?: 'nowhere' | { on: string }): LineRefusal => ({ kind: 'merge', thread: c.thread, key: `merge:${c.thread}:${c.merge}`, reason: `${errorText(err)}${words === 'nowhere' ? `; the words above its merge line were filed on no card: give them on a line of ${c.thread} or ${c.merge}` : words ? `; the words above its merge line were filed as ${words.on}'s answer, not ${c.thread}'s` : ''}` }),
   /** `standing`: the thread it names is closed by him (thread-under.ts underHisClose): told once, not every turn the line comes again. */
   under: (c: CardTag, err: unknown, standing = false): LineRefusal => ({ kind: 'under', thread: c.thread, key: `under:${c.thread}:${c.under}`, reason: errorText(err), ...(standing ? { standing: true as const } : {}) }),
+  /** A snoozed line whose until the store refused: its state is written, and it waits until `runs`. */
+  until: (c: CardTag, err: unknown, runs?: string): LineRefusal => ({ kind: 'until', thread: c.thread, key: `until:${c.thread}:${c.until ?? ''}`, reason: `${c.thread}: the time you gave (until="${c.until ?? ''}") is not set: ${errorText(err)} ${runs ? `You are woken at ${runs} instead` : 'Nothing wakes you for it'}; give its snoozed line again with until="4h" or a time still to come to change that.` }),
+  /** A snoozed line whose time is shorter than a session's snooze may be: the store made it longer (snoozeRaisedNote). */
+  shortUntil: (c: CardTag, words: string): LineRefusal => ({ kind: 'until', thread: c.thread, key: 'until:short', reason: `${c.thread}: ${words}`, standing: true }),
+  /** A snoozed line with no time: said once per session (`standing`), its thread is only the first it happened on. */
+  noUntil: (c: CardTag, hours: number): LineRefusal => ({ kind: 'until', thread: c.thread, key: 'until:none', reason: `${c.thread} is snoozed with no time given: you are woken in ${hours} h to look at it again, as for every snoozed line without one, so nothing waits forgotten. Say until="2d" on the line to choose.`, standing: true }),
   /** `standing`: as gone's (a thread he closed himself): told once, not every turn the line comes again. */
   close: (c: CardTag, err: unknown, standing = false): LineRefusal => ({ kind: 'close', thread: c.thread, key: `close:${closeKey(c)}`, reason: errorText(err), ...(standing ? { standing: true as const } : {}) }),
   /** `standing`: as gone's (a thread he closed himself): told once, not every turn the line comes again. */
@@ -258,6 +264,7 @@ export async function refusalText(r: LineRefusal): Promise<string> {
     case 'nothing': return nothingText(t, !!r.undone);
     case 'unwritten': return unwrittenText(t, r.why, r.store, r.room);
     case 'opening':
+    case 'until':
     case 'thin':
     case 'asks':
     case 'cut':

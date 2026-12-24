@@ -5,8 +5,7 @@
  *
  * On the real store with a clock the test holds: who is woken (the task that set it, the holder when that
  * one is complete), once a snooze, one note for several; nobody after a close, an unsnooze, his message or
- * an answer, nor for his own snooze of a card that is his to act on; a card nobody can go on with is back in
- * his sight; and the timer runs at the snooze's end, not at the next pass.
+ * an answer; his own snooze wakes the session too; a card nobody can go on with is back in his sight; and the timer runs at the snooze's end, not at the next pass.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { existsSync } from 'node:fs'
@@ -167,18 +166,20 @@ describe('a snooze that ends', () => {
     expect(sends[1].text).toContain('another task put it aside')
   })
 
-  it('his own snooze of a card that is his to read wakes nobody: the card is back; of one the session works on, the session goes on', async () => {
+  it('his own snooze wakes the session too: it checks a card that is back in his sight, and goes on with one it works on', async () => {
     const his = await answered('garden', 'roses')
     const works = await working('garden', 'tulips')
     now(1)
     await snooze('garden', his, 30, 'human')
     await snooze('garden', works, 60, 'human')
-    expect(await run(30)).toEqual([])
+    expect(await run(30)).toEqual(['garden'])
     expect(shownToHim(await thread('garden', his), undefined, T0 + 30 * MIN)).toBe(true)
-    expect(await run(60)).toEqual(['garden'])
-    expect(sends).toHaveLength(1)
     expect(sends[0].text).toContain('he put it aside')
-    expect(sends[0].text).not.toContain(his)
+    expect(sends[0].text).toContain('Check whether what it says still holds')
+    expect(await run(60)).toEqual(['garden'])
+    expect(sends).toHaveLength(2)
+    expect(sends[1].text).toContain('Go on with it')
+    expect(sends[1].text).not.toContain(his)
   })
 
   it.each([

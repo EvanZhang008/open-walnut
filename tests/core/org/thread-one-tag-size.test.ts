@@ -164,7 +164,7 @@ describe('with the reply as the card, the block says so in no more bytes', () =>
   // 2026-12-22: the lead's last line says a thread handed on stays put (ONE_TAG_ORG_LAST), 27 bytes shorter.
   // 2026-12-23: what a new question does to the one before, and when not to ask again, 57 and 61 bytes.
   // 2026-12-24: a thread's status in his page's words, 4 bytes more: the other words of the card rules paid for it.
-  const TODAY = { task: { tag: 2_253 }, org: { tagOn: 2_158, tagOff: 2_141 } } as const
+  const TODAY = { task: { tag: 2_250 }, org: { tagOn: 2_155, tagOff: 2_138 } } as const
   // The reply form alone says where words go and why (SAY_ONCE): the rest of a session's Threads rules paid for it
   // (docs/reference/threads.md, "Said once": 2,393 to 2,382 bytes with every switch on).
   // 2026-12-24: when to write no reply but the tldr, with its why, 119 more.
@@ -233,7 +233,7 @@ describe('with the reply as the card, the block says so in no more bytes', () =>
 describe('with the agent\'s word on its reply, the block grows by its states and its one sentence only', () => {
   const SAID_MAX = 221
   const said = () => bytes(SAID_RULE)
-  const TODAY = { task: { tag: 2_542 }, org: { tagOn: 2_447, tagOff: 2_430 } } as const
+  const TODAY = { task: { tag: 2_539 }, org: { tagOn: 2_444, tagOff: 2_427 } } as const
   const variants = (): Array<[string, string]> => [
     ...(['task', 'org'] as const).flatMap((who) => Object.keys(TODAY[who]).flatMap((kind) => [
       [`${who}.${kind}`, (THREADS_RULE_VARIANTS_REPLY[who].one as Record<string, string>)[kind]],

@@ -13,7 +13,6 @@ describe('a card line in the few words', () => {
     ['state="wip"', 'state="working"'],
     ['state="wip" needs="you"', 'state="update"'],
     ['state="snoozed"', 'state="waiting"'],
-    ['state="snoozed" needs="you"', 'state="update"'],
     // Forgotten, it costs him a press, never an answer he does not see.
     ['state="done"', 'state="answered"'],
     ['state="done" needs="you"', 'state="answered"'],
@@ -26,6 +25,10 @@ describe('a card line in the few words', () => {
   ])('%s reads as %s', (few, older) => {
     expect(card(few)).toBeDefined()
     expect(card(few)).toEqual(card(older))
+  })
+
+  it('a snoozed line he has to read is the same news, marked to wait once he has', () => {
+    expect(card('state="snoozed" needs="you"')).toEqual({ ...card('state="update"')!, aside: true })
   })
 
   it('done with nothing for him, by the word or by his own quoted ones, is the older done', () => {
@@ -54,7 +57,7 @@ describe('the status question\'s line says the same facts', () => {
 describe('until says when a snoozed line\'s wait ends', () => {
   it.each(['4h', '3d', '90m', '2026-12-25', '2026-12-25T09:00:00Z'])('%s is read and kept', (until) => {
     expect(card(`state="snoozed" until="${until}"`)).toMatchObject({ state: 'waiting', until })
-    expect(card(`state="snoozed" needs="you" until="${until}"`)).toMatchObject({ update: true, until })
+    expect(card(`state="snoozed" needs="you" until="${until}"`)).toMatchObject({ update: true, aside: true, until })
   })
   it('on another state, a decision, or in words that are no time, the line comes back', () => {
     for (const attrs of ['state="wip" until="4h"', 'state="done" until="4h"', `state="snoozed" needs="you" until="4h" ${ASK}`]) expect(JSON.stringify(read(attrs)), attrs).toContain('when the wait ends')

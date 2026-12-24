@@ -2776,7 +2776,9 @@ unread stayed under Waiting with nobody told.
   session is out. A session that failed and may come back keeps its snooze and is
   tried again every 10 minutes; for one that failed for good the holder is asked, then the card says so.
 - **Not at all**: a thread closed, unsnoozed, written in by him or answered since (`newsSince`, the rule that
-  ends a snooze early), and his own snooze of a card that is his to read or decide: the next move is his.
+  ends a snooze early).
+- **His own snooze** wakes the session too. When the card is back in front of him, the note asks it only to check
+  that what the card says still holds, and to leave it if so: writing it again would repeat it to him.
 - **Once**: `snoozed.ended` is written on the snooze before the note goes (`pending` until it went, tried
   again after 10 minutes, with the same note and id: the queue takes an id once); a new snooze has none.
   Several due for one session are one note. The note ends a parked task's wait.
@@ -2792,6 +2794,17 @@ unread stayed under Waiting with nobody told.
   ends the same turn, with words or none, so a line needs no time of its own. A needs line, or an answered one with a result, is news and ends it.
 - **A clock of its own**: while a snooze it set has yet to end, the session's task reads as waiting till then
   (`user-status.ts` `carrierOf`), and it is not told that nothing will wake it (`sessions/nothing-wakes.ts`).
+- **From a card line**: `<walnut-card thread="th-..." state="snoozed" until="4h" .../>` (a duration, a date or
+  an ISO time; `until` goes with `snoozed` only) writes the same snooze after the line's state and words
+  (`reply-card-until.ts`), on another task's thread too. "4h" counts from the turn's end. A time the store
+  refuses (passed, over a year) is told to the session, and the thread gets the default.
+- **A session's wait always has a time** (`thread-wait-time.ts`): a thread a session writes as snoozed (`pending`),
+  by whatever door, keeps the time that runs, else ends in 4 hours, and the receipt says so (a card line's once a
+  session). A thread that waited from before has no time until the session's next write on it, so no crowd wakes.
+  A wip line after its own snoozed line ends that wait.
+- **Unread words stay in sight**: a session's own snooze hides nothing he has not read (`snoozedNow`), so
+  `state="snoozed" needs="you"` shows him the words first and is put aside once he read them. His own press puts
+  the card aside read or not.
 - **From before this**: a snooze that ended more than three days (`SNOOZE_LATE_MS`) before this first ran on the
   store (`org/thread-snooze-wake.json`, written once) is only marked. Every later one wakes its session, however
   long the server was off.

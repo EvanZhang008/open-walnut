@@ -19,7 +19,7 @@
  * Browser-safe and pure. Additive fields only: an older build spreads them through untouched.
  */
 import type { ReadableVersion, ThreadWriter } from './thread-message-types.js';
-import { exchangesOf, type ViewMessage, type ViewThread } from './thread-view.js';
+import { exchangesOf, newsOpen, type ViewMessage, type ViewThread } from './thread-view.js';
 import { descriptionOf } from './thread-reply-view.js';
 import { standsIn } from './thread-text-stands.js';
 import { REPLY_NAME } from './box-ref.js';
@@ -288,7 +288,7 @@ export function stillHis(t: RequestThread): boolean {
   const heads = [t.opener, ...t.messages] as Array<{ replies?: unknown } | undefined>;
   return heads.some((h) => {
     const rs = validReplies(h?.replies);
-    return !!standingAsk(rs, t) || rs.some((r) => !r.acted && (r.kind === 'answer' || r.kind === 'update'));
+    return !!standingAsk(rs, t) || newsOpen(rs);
   });
 }
 
@@ -419,7 +419,7 @@ export function requestStatus(replies: readonly ThreadReply[], t: Pick<RequestTh
   const lastAsk = last('ask');
   const lastAnswer = last('answer');
   if (standingAsk(replies, t)) return 'needs';
-  if (open.some((r) => r.kind === 'update' || r.kind === 'answer')) return 'fyi';
+  if (newsOpen(open)) return 'fyi';
   if (lastAnswer >= 0 && replies[lastAnswer]!.acted && lastAnswer >= lastAsk) return 'done';
   return 'working';
 }

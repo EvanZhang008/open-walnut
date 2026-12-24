@@ -63,4 +63,8 @@ export const INSTRUCTION_CHANGES: readonly InstructionChange[] = [
   { on: '2026-12-24', meaning: 'ed12fb2ae59f', why: 'wip, snoozed and done are the words he sees; the older ones are still taken' },
   { on: '2026-12-24', wording: ['8d65799c6cf6', '57c7878db790'] },
   { on: '2026-12-25', meaning: '4f6d78ce4039', why: 'a pressed "I do it" was read as the user doing it, and the agent waited six days' },
+  // A wait is a snooze with a time (org/thread-wait-time.ts).
+  { on: '2026-12-25', meaning: '401eb1e60950', why: 'a snoozed thread with no time was looked at by nobody again; now you are woken at its time' },
+  { on: '2026-12-25', meaning: 'b04204bf2ad5', why: 'a snoozed thread with no time was looked at by nobody again; now you are woken at its time' },
+  { on: '2026-12-25', wording: ['2a4e188b80b6', 'b8bc934939ed'] },
 ];

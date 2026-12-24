@@ -5,7 +5,7 @@
  * card line that ends the same turn leaves the snooze standing. A test
  * server is ephemeral, so its timer never starts: the pass the timer calls is run by hand.
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi, onTestFinished } from 'vitest'
 import fs from 'node:fs/promises'
 import type { Server } from 'node:http'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -15,7 +15,7 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { executeOp } from '../../src/ops/index.js'
-import { fileThreadMessage, readThreads } from '../../src/core/org/threads-store.js'
+import { fileThreadMessage, patchThread, readThreads } from '../../src/core/org/threads-store.js'
 import { runThreadRecheck, THREAD_RECHECK_SOURCE } from '../../src/core/org/thread-recheck.js'
 import { applyReplyCards } from '../../src/core/org/reply-card.js'
 import { SNOOZE_RETRY_MS } from '../../src/core/org/thread-snooze-times.js'
@@ -136,9 +136,103 @@ describe('a snooze thread_update set in a turn stands after the card line that e
       // The turn ends later than the call.
       await new Promise((r) => setTimeout(r, 20))
       await applyReplyCards({ task: await getTask(task), sessionId: sid, reply: `${words}<walnut-card thread="${id}" state="${state}" summary="The first coat dries."/>`, endedAt: new Date().toISOString() } as never)
-      expect(snoozedNow(await thread(), until - 1)).toBe(true)
+      // It stands: no news ended it. Read as his own, for a session's hides no words he has not read (thread-view.ts snoozedNow).
+      const now = await thread()
+      expect(snoozedNow({ ...now, snoozed: { ...now.snoozed!, by: 'human' } }, until - 1)).toBe(true)
       expect(await runThreadRecheck(until)).toContain(task)
       expect(await wakesOf(sid)).toHaveLength(1)
     }, 30_000)
   }
+})
+const experiments = async (experimental: Record<string, boolean>) => {
+  const res = await fetch(`${root}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental }) })
+  expect(res.status).toBe(200)
+}
+/** The end of a turn of the task's session with these words. */
+const turnEnds = async (task: string, sid: string, reply: string, endedAt = new Date().toISOString()) =>
+  applyReplyCards({ task: await getTask(task), sessionId: sid, reply, endedAt } as never)
+const newTask = async (n: number) => {
+  const task = (await addTask({ title: `Shed ${n}`, project: `Shed${n}`, source: 'local' } as never)).task.id
+  await updateTaskRaw(task, { threads_on: true } as never)
+  const sid = `until-task-${n}`
+  await createSessionRecord(sid, task, `Shed${n}`)
+  await updateSessionRecord(sid, { process_status: 'stopped' } as never)
+  const id = (await fileThreadMessage(task, { text: 'paint the shed when it is dry', via: 'chat', at: new Date(Date.now() - 60_000).toISOString() })).thread.id
+  return { task, sid, id, thread: async () => (await readThreads(task)).threads.find((t) => t.id === id)! }
+}
+
+it('a snoozed line with until puts the thread aside to then, and the session is woken then', async () => {
+  const { task, sid, id, thread } = await newTask(1)
+  const endedAt = new Date().toISOString()
+  await turnEnds(task, sid, `The paint needs four hours to dry. I look at it again then.\n\n<walnut-card thread="${id}" state="snoozed" until="4h" latest="The first coat dries"/>`, endedAt)
+  const until = Date.parse(endedAt) + 4 * 3_600_000
+  expect((await thread()).snoozed).toMatchObject({ until: new Date(until).toISOString(), by: `task:${task}` })
+  expect((await thread()).state).toBe('pending')
+  expect(snoozedNow(await thread(), until - 1)).toBe(true)
+  // A later snoozed line with no time leaves the first one standing.
+  await turnEnds(task, sid, `Still drying.\n\n<walnut-card thread="${id}" state="snoozed" latest="Still drying"/>`)
+  await runThreadRecheck(until - 1)
+  expect(await wakesOf(sid)).toHaveLength(0)
+  expect(await runThreadRecheck(until)).toContain(task)
+  const sent = await wakesOf(sid)
+  expect(sent).toHaveLength(1)
+  expect(sent[0].message).toContain(id)
+})
+
+it('a snoozed line with no time, or one already passed, waits four hours; no time is said once, a wrong one each time', async () => {
+  const { task, sid, id, thread } = await newTask(2)
+  const line = (more: string) => `The paint dries.\n\n<walnut-card thread="${id}" state="snoozed"${more} latest="The first coat dries"/>`
+  const hours = async () => (Date.parse((await thread()).snoozed!.until) - Date.now()) / 3_600_000
+  const first = await turnEnds(task, sid, line(''))
+  expect((await thread()).state).toBe('pending')
+  expect(await hours()).toBeCloseTo(4, 1)
+  expect(first.refused).toContainEqual(expect.objectContaining({ thread: id, reason: expect.stringContaining('you are woken in 4 h') }))
+  const until = (await thread()).snoozed!.until
+  // The time it has stands, and nothing is said again.
+  expect((await turnEnds(task, sid, line(''))).refused ?? []).toEqual([])
+  expect((await thread()).snoozed!.until).toBe(until)
+  const wrong = await turnEnds(task, sid, line(' until="2026-01-01T10:00:00Z"'))
+  expect(await hours()).toBeCloseTo(4, 1)
+  expect(wrong.refused).toContainEqual(expect.objectContaining({ thread: id, reason: expect.stringContaining('is not set') }))
+})
+
+it('the older word waiting is read the same, and thread_update with no time says when it wakes', async () => {
+  const { task, sid, id, thread } = await newTask(3)
+  await turnEnds(task, sid, `The paint dries.\n\n<walnut-card thread="${id}" state="waiting" until="2h" latest="The first coat dries"/>`)
+  expect((await thread()).state).toBe('pending')
+  expect((Date.parse((await thread()).snoozed!.until) - Date.now()) / 3_600_000).toBeCloseTo(2, 1)
+  const other = await newTask(4)
+  const out = await executeOp('thread_update', { id: other.id, title: 'Shed', state: 'snoozed' }, { apiBase: root, origin: '__local__', callerMode: 'session', callerSid: other.sid })
+  expect(out.ok).toBe(true)
+  expect(JSON.stringify(out)).toContain('you are woken in 4 h')
+  expect((await other.thread()).state).toBe('pending')
+})
+
+it.each([['with a time', ' until="2h"', 2], ['with none', '', 4]] as const)('a snoozed line that has something for him, %s: his to read first, then put aside, and the session is woken', async (_name, more, hours) => {
+  // News beside work is a message of its own he reads (threads_requests), as on his page.
+  await experiments({ threads_requests: true, threads_card_boxes: true, threads_holding_ack: true })
+  onTestFinished(() => experiments({ threads_requests: false, threads_card_boxes: false, threads_holding_ack: false }))
+  const { task, sid, id, thread } = await newTask(hours + 10)
+  await turnEnds(task, sid, `The first coat is on, in the green you chose. The second waits until it is dry.\n\n<walnut-card thread="${id}" state="snoozed" needs="you"${more} latest="The first coat dries"/>`)
+  const t = await thread()
+  expect(t.state).toBe('pending')
+  const until = Date.parse(t.snoozed!.until)
+  expect((until - Date.now()) / 3_600_000).toBeCloseTo(hours, 1)
+  expect(snoozedNow(t)).toBe(false)
+  // His Acknowledge, as the page sends it.
+  await patchThread(task, id, { ack_answers: [{ id: t.messages[0].id, at: t.messages[0].answer!.at }] }, 'human')
+  expect(snoozedNow(await thread())).toBe(true)
+  expect(await runThreadRecheck(until)).toContain(task)
+  expect(await wakesOf(sid)).toHaveLength(1)
+})
+
+it('a wip line after a snoozed one ends the wait: nobody is woken for it', async () => {
+  const { task, sid, id, thread } = await newTask(20)
+  await turnEnds(task, sid, `The paint dries.\n\n<walnut-card thread="${id}" state="snoozed" latest="The first coat dries"/>`)
+  const until = Date.parse((await thread()).snoozed!.until)
+  await turnEnds(task, sid, `It dried early, so I paint the second coat now.\n\n<walnut-card thread="${id}" state="wip" latest="The second coat goes on"/>`)
+  expect(await thread()).toMatchObject({ state: 'working' })
+  expect((await thread()).snoozed).toBeUndefined()
+  await runThreadRecheck(until)
+  expect(await wakesOf(sid)).toHaveLength(0)
 })
