@@ -12,8 +12,8 @@ import { leftOnPress, type Pressed } from './thread-pressed';
 /** The boxes his presses greyed on a card, as its head is told them (ConversationStatus.tsx doneOn: `<box id>@<time shown>`), as presses. Pure. */
 const pressedOf = (boxes: readonly string[]): Pressed => boxes.map((b) => { const i = b.lastIndexOf('@'); const at = b.slice(i + 1); return { id: b.slice(0, i), ...(at ? { at } : {}) }; });
 
-/** The status the head of card `t` says for what his presses left on it: `boxes` as doneOn names them, `card` for the whole card by his words; null with none, or not known. Pure but for the clock. */
-export function headLeft(t: OrgThread, boxes: readonly string[] | 'card' | null): HeadStatus | null {
+/** The status the head of card `t` says for what his presses left on it: `boxes` as doneOn names them, `card` for the whole card by his words, `acks` by its own Acknowledge; null with none, or not known. Pure but for the clock. */
+export function headLeft(t: OrgThread, boxes: readonly string[] | 'card' | 'acks' | null): HeadStatus | null {
   if (!boxes) return null;
-  return leftOnPress(t, boxes === 'card' ? 'card' : pressedOf(boxes)).status;
+  return leftOnPress(t, typeof boxes === 'string' ? boxes : pressedOf(boxes)).status;
 }

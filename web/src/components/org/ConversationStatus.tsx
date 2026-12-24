@@ -58,18 +58,21 @@ export function useStayLive<L>(id: string, live: L | null): L | null {
   return said ? null : live;
 }
 
-const PENDING = 'pending';
-const WHOLE = 'whole';
+/** The card greyed whole: by his words on it, by its own Acknowledge, or by another press (a Snooze, an Approve, its ×), which leaves the thread where it stood. */
+const WHOLE = { card: 'whole card', acks: 'whole acks', other: 'whole' } as const;
+const isWhole = (done: string): boolean => done === WHOLE.card || done === WHOLE.acks || done === WHOLE.other;
+/** Before the boxes of a card whose last press is still out. */
+const OUT = 'out ';
 /**
  * What his presses in this visit did on card `id`, for its head, as one string, so another card's press or
  * another field of the stay draws no card anew: nothing (a card held for its place alone is drawn live: what it
- * asks, it asks), his press still out, the card greyed whole, or the boxes greyed with the time each showed. Pure.
+ * asks, it asks), the card greyed whole (WHOLE), or the boxes greyed with the time each showed, his press on the last still out or not (OUT). Pure.
  */
 function doneOn(m: AckStays, id: string): string {
   const s = id ? m.stays.get(id) : undefined;
   if (!s || placeOnly(s)) return '';
-  if (s.pending) return PENDING;
-  return s.whole ? WHOLE : [...s.boxes].map((b) => `${b}@${s.seen?.get(b) ?? ''}`).join(' ');
+  if (s.whole) return s.said && s.pressWords?.length ? WHOLE.card : s.word || s.snoozed || s.folded || s.gone ? WHOLE.other : WHOLE.acks;
+  return (s.pending ? OUT : '') + [...s.boxes].map((b) => `${b}@${s.seen?.get(b) ?? ''}`).join(' ');
 }
 
 /** The thread's conversations as they are now (useConversations holds them through his stay). */
@@ -99,21 +102,23 @@ export function useHeadStatus(t: OrgThread | undefined, boxes: Pick<CardBoxes, '
   const closed = !!t?.closed;
   const id = t?.id ?? '';
   const done = useAckStaysOf((m) => doneOn(m, id));
+  const whole = isWhole(done), out = done.startsWith(OUT);
+  const pressed = useMemo(() => (done && !whole ? done.slice(out ? OUT.length : 0).split(' ') : null), [done, whole, out]);
+  // What his presses leave on it, from the one status list (stay-head-part.ts): the head says it from his press on, his
+  // Acknowledge of the last message or of the whole card too, before the server has answered.
+  const left = useMemo(() => (t && c?.of && below ? headLeft(t, done === WHOLE.card ? 'card' : done === WHOLE.acks ? 'acks' : pressed) : null), [t, c, below, done, pressed]);
   const now = useMemo(() => {
     if (!(c && below && c.of && boxes)) return c?.status ?? null;
-    if (done === PENDING) return null;
-    const read = done.split(' ');
-    return cardHeadStatus(c, boxes, { closed, cardKey: cardKey && done !== WHOLE, ...(done ? { greyed: (a: { id: string; at: string }) => done === WHOLE || read.includes(`${a.id}@${a.at}`) || read.includes(`${a.id}@`) } : {}) });
-  }, [c, below, boxes, closed, cardKey, done]);
+    // Read by his press, the served word still asks him to read till the server has filed it: what is left stands for it.
+    // Never over an Acknowledge the card draws for words no box shows: that one is live yet.
+    const said = c.status === 'read' && left && left !== 'decide' && (whole || !cardKey) ? { ...c, status: left } : c;
+    return cardHeadStatus(said, boxes, { closed, cardKey: cardKey && !whole, ...(done ? { greyed: (a: { id: string; at: string }) => whole || !!pressed && (pressed.includes(`${a.id}@${a.at}`) || pressed.includes(`${a.id}@`)) } : {}) });
+  }, [c, below, boxes, closed, cardKey, done, whole, pressed, left]);
   const atPress = useStayHeld(id, now, { grey: true });
-  // What his presses leave on it, from the one status list (stay-head-part.ts): the head says it from his press on.
-  // The whole card by his words (a choice, a reply, a Follow up): a Snooze or an Approve files none and leaves the thread where it stood.
-  const words = useAckStaysOf((m) => { const s = id ? m.stays.get(id) : undefined; return !!s?.said && !!s.pressWords?.length; });
-  const left = useMemo(() => (t && c?.of && below ? headLeft(t, done === WHOLE ? (words ? 'card' : null) : done && done !== PENDING ? done.split(' ') : null) : null), [t, c, below, done, words]);
   const held = atPress === now && !left ? now : heldHeadStatus(atPress, now, left);
-  // His press on the card's last box is out (nothing says yet): the head goes on saying what it said, never the word from before an earlier press.
+  // His press is out and what it leaves is not known: the head goes on saying what it said, never the word from before an earlier press.
   const [last, setLast] = useState(held);
-  const status = done === PENDING ? last ?? held : held;
+  const status = out && !left ? last ?? held : held;
   if (last !== status) setLast(() => status);
   const back = below && c?.of && Object.values(c.of.status5.messages).includes('wait') ? (c.of.state === 'needs' ? 'decide' : 'read') : null;
   // The room at his press (its word's, or the wider one kept for it) outlives the grey and what he put aside: with less of it the name wrapped anew (390 px: 23 px).

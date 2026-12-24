@@ -11,8 +11,8 @@ import { DECISION_KEY, messageStatus, status5Of, statusItemsOf, type Status5Thre
 import { heardOn } from './thread-drawn-now';
 import { answersReadOn, type AckSeen } from './thread-left';
 
-/** His presses on a card: the boxes pressed, each by its id as the card gives it and the time it showed; `card`: the whole card, by his words on it. */
-export type Pressed = readonly Press[] | 'card';
+/** His presses on a card: the boxes pressed, each by its id as the card gives it and the time it showed; `card`: the whole card, by his words on it; `acks`: every message of it to read, by the card's own Acknowledge. */
+export type Pressed = readonly Press[] | 'card' | 'acks';
 export interface Press { id: string; at?: string }
 
 /** What his presses leave on a card: the thread's status then (null: not known), and whether a message of it is still his (to read or to decide). */
@@ -39,9 +39,12 @@ const standing = (t: OrgThread, pressed: readonly Press[]): readonly Press[] => 
  */
 export function pressedOn(t: OrgThread, pressed: Pressed, at: string): OrgThread | null {
   const card = pressed === 'card';
-  const on = card ? [] : standing(t, pressed);
-  const ids = new Set(on.map((p) => p.id));
   const items = statusItemsOf(t as unknown as Status5Thread);
+  // His Acknowledge of the whole card reads every box that has words to read; with none the list names, what it leaves is not known.
+  const toRead = pressed === 'acks' ? new Set(items.flatMap((x) => (x.item.author === 'node' && !x.item.acted && !x.item.decision ? x.boxes ?? [] : []))) : null;
+  if (toRead && !toRead.size) return null;
+  const on = card ? [] : toRead ? [...toRead].map((id): Press => ({ id })) : standing(t, pressed as readonly Press[]);
+  const ids = new Set(on.map((p) => p.id));
   const hit = items.filter((x) => x.item.author === 'node' && !x.item.acted && (card || x.boxes?.some((b) => ids.has(b))));
   const answered = card || ids.has(DECISION_KEY);
   const reads = on.filter((p) => p.id !== DECISION_KEY);
@@ -86,8 +89,8 @@ const unreadBeforeNumbers = (t: OrgThread, but: ReadonlySet<string>): boolean =>
 export function leftOnPress(t: OrgThread, pressed: Pressed, now: number = Date.now()): PressLeft {
   const after = pressedOn(t, pressed, new Date(now).toISOString());
   const s = (after ?? t) as unknown as Status5Thread;
-  const ids = new Set(pressed === 'card' ? [] : standing(t, pressed).map((p) => p.id));
-  const left = s.closed || (!after && pressed === 'card') ? [] : statusItemsOf(s).filter((x) => after || !x.boxes?.some((b) => ids.has(b))).map((x) => messageStatus(x.item, now));
-  const his = left.some((m) => m === 'read' || m === 'decide') || (pressed !== 'card' && !s.closed && unreadBeforeNumbers(after ?? t, ids));
+  const ids = new Set(typeof pressed === 'string' ? [] : standing(t, pressed).map((p) => p.id));
+  const left = s.closed || (!after && typeof pressed === 'string') ? [] : statusItemsOf(s).filter((x) => after || !x.boxes?.some((b) => ids.has(b))).map((x) => messageStatus(x.item, now));
+  const his = left.some((m) => m === 'read' || m === 'decide') || (typeof pressed !== 'string' && !s.closed && unreadBeforeNumbers(after ?? t, ids));
   return { status: after ? status5Of(s, now).thread : left.includes('decide') ? 'decide' : null, his };
 }
