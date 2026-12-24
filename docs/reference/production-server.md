@@ -25,7 +25,7 @@ either: the queue's runner builds it at once, outside the gap, and swaps it unde
 (`scripts/deploy-web.sh`, `scripts/web-swap.mjs`, 2026-11-27: 22% of the deploys that restarted).
 The swap copies the new build into the stage tree the server serves from, additively (an open window
 keeps its old chunks) and index.html last; the server names the new bundle within 60 s and pushes
-`web:bundle`, and each window moves to it as `stale-assets.ts` allows. Such a commit counts as live
+`web:bundle`, and each open window says a newer build is there and moves to it at the reader's press (`stale-assets.ts`). Such a commit counts as live
 while production serves that web app: its bundle and the mark the swap leaves (`.walnut-web-swap`, the
 web id, `dq_config_line`, `dq_runtime_same`); a tree unpacked again or a rollback serves the file's own; one that cannot be swapped (no stage tree, a
 bundle that does not match) restarts after the gap. The host servers' Linux files keep the web app
@@ -656,13 +656,15 @@ bundle and 404s the first time it reaches for a chunk it had not loaded yet. Tha
 inside a click (opening a `.go` file asks for its CodeMirror grammar), `vite:preloadError` fires,
 and `stale-assets.ts` reloads the page ON TOP of the click: the 2026-09-03 Mac app report,
 "I click a path, the page flashes, nothing opens; the second click works". The Mac app is the
-only surface that hits this, because its window is the one that lives across every deploy (its own
-page-process recycle deliberately waits for the user to go idle). Two answers, in
+only surface that hits this, because its window is the one that lives across every deploy. Two answers, in
 `src/web/static-mirror.ts` + `web/src/utils/stale-assets.ts`: the durable asset mirror now keeps
 ONE DIRECTORY PER BUILD (`<mirror>/gens/<entryHash>/`, newest served first, all of them mounted as
 fallthrough static roots), so a replaced build's chunks stay fetchable; and a window whose bundle no
-longer matches the server's reloads itself only while HIDDEN for 20s, never with unsaved text, never
-on an unknown. A name no build ever had still 404s: the client's reload recovery needs that to stay
+longer matches the server's is never loaded again for that alone, by the page or by either Mac app
+shell (a reload loses the reader's place): the page shows "Walnut updated · Reload" and the reload is
+the reader's press. Only a page that needs it is loaded again by the app: one whose own chunks are
+gone from the server (the recovery above, never over unsaved text), one whose process ended, and one
+that holds too much memory. A name no build ever had still 404s: the client's reload recovery needs that to stay
 loud. Two traps the mirror's shape encodes: eviction counts BUILDS (keep the newest 32, floor 2, then
 72h / 256MB, which is reached first at about 16 builds, a file two builds share being one hard link counted once), never file mtimes, because `cpSync` stamps copy time and an mtime clock deletes a
 build's chunks in the very refresh that makes them previous; and eviction NEVER consults the primary,
@@ -670,7 +672,8 @@ because the failure this mirror exists for (a deploy stage swept from under a li
 FILES while the directory still lists, and a pruner diffing against that would delete almost
 everything including the mirror's own `index.html`. Ratchets:
 `tests/web/static-mirror-{retention,previous-build}.test.ts`,
-`tests/web/stale-build-upgrade.test.ts`, `tests/e2e/browser/stale-build-no-flash.spec.ts`.
+`tests/web/stale-build-upgrade.test.ts`, `tests/e2e/browser/stale-build-no-flash.spec.ts`,
+`tests/desktop/no-self-reload-for-new-build.test.ts`.
 Note when testing: the Playwright fixture serves the SPA through Vite in DEV mode, so it has NO
 hashed chunks: the hashed half can only be pinned against a real `startServer({dev:false})`.
 

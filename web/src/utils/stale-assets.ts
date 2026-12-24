@@ -36,8 +36,8 @@
  *    moment nobody is looking: a deploy restarts the server, every tab
  *    reconnects its WebSocket, and a tab whose bundle no longer matches the
  *    server's reloads only while HIDDEN (and with no unsaved text). A visible
- *    tab waits for the next time it is hidden. The Mac app's shell covers the
- *    visible-but-idle case on its own (WebContentWatchdog, `stale_bundle`).
+ *    tab waits for the next time it is hidden. The Mac app's shells load nothing
+ *    for a newer build (desktop/WebContentPolicy.swift, desktop/electron/src/page-rules.ts).
  *
  * Waiting for a hidden moment is not enough on its own. The Mac app's window
  * stays VISIBLE for hours, so "wait until nobody is looking" can mean "never":

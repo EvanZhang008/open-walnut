@@ -309,7 +309,7 @@ function bootApp(start: BootStart): void {
   // module, next to the sign-in gate.)
   initStaleBuildUpgrade();
   // The Mac app shell asks this before it swaps the page process for a fresh one
-  // (memory watchdog / newer bundle), so it applies the same unsaved-text rule.
+  // (its memory watchdog), so it applies the same unsaved-text rule.
   installDesktopBridge();
   // No login form anywhere in Walnut — suppress password-manager autofill popups
   // (iCloud Passwords etc.) on every input/textarea, present and future.
