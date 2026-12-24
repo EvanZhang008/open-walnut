@@ -985,3 +985,96 @@ test('R3, at the very top with the pointer on the second card: the first card gr
   await still(page, box, 'r3-new-card-held-pointer-on-card')
   await call(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: false })
 })
+
+// The same finding for a card the node MOVES out of what waits on him (it takes its ask back and works
+// on) while he is away: on a hidden page the card went at the node's write with no line left and the
+// next card came 315 px up into its place; on a shown page it shrank to one line and the card above
+// came 263 px down, and five minutes on that line went too. With his switches on the card stays where
+// it stood, greyed, saying where it went, until his Clear all: whether the page is shown, hidden or its
+// window unfocused, with the motion a person's browser has (full), by no clock.
+for (const away of ['he looks at the list', 'the page hidden then shown', 'the window unfocused then focused'] as const) {
+  test(`while ${away} the node moves a card he sees out of what waits on him: it stays greyed in its place, nothing moves at his return or seven minutes on, and it leaves at his Clear all`, async ({ page, request }) => {
+    for (const id of needsMade.splice(0)) await ackHim(request, lead, id)
+    for (let i = 0; i < 4; i++) await nodeThread(request, lead, 'answered')
+    const moved = await nodeThread(request, lead, 'needs')
+    const upper = await nodeThread(request, lead, 'needs')
+    needsMade.push(upper)
+    await isolateUiPrefs(page)
+    // The motion a person's browser has: under automation nothing plays, and the leave this guards against never ran.
+    await page.addInitScript(() => { try { localStorage.setItem('walnut.motion', 'full') } catch { /* no storage */ } })
+    await pinPageFlags(page, [...FLAGS, 'threads_ack_stays', 'threads_ack_clear'])
+    await keepSocket(page)
+    await call(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
+    await seedColumns(page, [lead.sid])
+    await loadHome(page)
+    const box = '[data-testid="threads-only-view"]'
+    await expect(page.locator(sel(box, moved))).toBeVisible({ timeout: 30_000 })
+    await settled(page, box)
+    await page.locator(box).evaluate((el, id) => {
+      const card = el.querySelector(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)!
+      el.scrollTop += card.getBoundingClientRect().top - (el.getBoundingClientRect().top + 60)
+    }, moved)
+    await settled(page, box)
+    await page.mouse.move(5, 5)
+    const shown = await inView(page, box)
+    expect(shown).toContain(moved)
+    expect(shown.length).toBeGreaterThan(2)
+    const read = () => page.evaluate(({ box, ids }) => ids.map((id) => {
+      const el = document.querySelector<HTMLElement>(`${box} [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
+      const r = el && !el.closest('[data-leaving]') && el.getClientRects().length ? el.getBoundingClientRect() : null
+      return r ? { top: r.top, height: r.height, group: el!.closest<HTMLElement>('section[data-group]')?.dataset.group ?? '' } : null
+    }), { box, ids: shown })
+    const at = shown.indexOf(moved)
+    const t0 = await read()
+    expect(t0.every((c) => c !== null)).toBe(true)
+    const card = page.locator(sel(box, moved))
+    let t1: Awaited<ReturnType<typeof read>> = []
+    const write = async () => {
+      await call(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${moved}`, { state: 'working' }, lead.sid)
+      await expect(card).toHaveAttribute('data-ack-stay', '', { timeout: 15_000 })
+      await page.waitForTimeout(1_500)
+      t1 = await read()
+    }
+    if (away === 'the page hidden then shown') await awayAndBack(page, write)
+    else if (away === 'the window unfocused then focused') {
+      await page.evaluate(() => { document.hasFocus = () => false; window.dispatchEvent(new Event('blur')) })
+      await write()
+      await page.evaluate(() => { delete (document as unknown as Record<string, unknown>).hasFocus; window.dispatchEvent(new Event('focus')) })
+    } else await write()
+    // The node's write: the card stands where it stood, in the group it stood in, greyed, saying where it went.
+    expect(t1[at], 'the moved card is still drawn').not.toBeNull()
+    expect(Math.abs(t1[at]!.top - t0[at]!.top), 'the moved card keeps its place').toBeLessThanOrEqual(1)
+    expect(t1[at]!.group).toBe(t0[at]!.group)
+    await expect(card.locator('.thread-ack-stay-label').first()).toContainText('Moved to')
+    await expect(page.locator(`${box} [data-testid="org-thread-move-note"]`), 'no line in its place while it stays').toHaveCount(0)
+    // Its own height follows what it draws (the keys of a card that waits on him went, its label came); the
+    // cards below it moved by exactly that, the cards above it not at all.
+    const grew = t1[at]!.height - t0[at]!.height
+    test.info().annotations.push({ type: 'moved-card-height-change-px', description: String(grew) })
+    shown.forEach((id, k) => {
+      if (k === at) return
+      expect(t1[k], `card ${id} is still drawn`).not.toBeNull()
+      const by = t1[k]!.top - t0[k]!.top
+      expect(Math.abs(by - (t0[k]!.top > t0[at]!.top ? grew : 0)), `card ${id} at the node's write (the moved card's height changed by ${grew} px)`).toBeLessThanOrEqual(1)
+    })
+    // His return, then seven minutes of the page's clock on (what a stay's clock reads): nothing he sees moves or leaves.
+    await settled(page, box)
+    const t2 = await read()
+    await page.evaluate(() => { const real = Date.now.bind(Date); Date.now = () => real() + 7 * 60_000; document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus')) })
+    await page.waitForTimeout(1_500)
+    await settled(page, box)
+    const t3 = await read()
+    shown.forEach((id, k) => {
+      for (const [when, t] of [['at his return', t2], ['seven minutes on', t3]] as const) {
+        expect(t[k], `card ${id} ${when}`).not.toBeNull()
+        expect(Math.abs(t[k]!.top - t1[k]!.top), `card ${id} ${when}`).toBeLessThanOrEqual(1)
+        expect(Math.abs(t[k]!.height - t1[k]!.height), `card ${id}'s height ${when}`).toBeLessThanOrEqual(1)
+      }
+    })
+    await expect(card).toHaveAttribute('data-ack-stay', '')
+    await still(page, box, `away-moved-${away.startsWith('he looks') ? 'shown' : away.startsWith('the page') ? 'hidden' : 'unfocused'}`)
+    // It leaves at his Clear all, the key on the card itself (the only greyed card of the list).
+    await card.getByTestId('thread-ack-stay-clear').click()
+    await expect(card).toHaveCount(0, { timeout: 15_000 })
+  })
+}

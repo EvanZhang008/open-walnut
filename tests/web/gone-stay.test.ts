@@ -11,7 +11,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { ACK_STAY_MS, NO_STAYS, cardGreyed, stayAcked, stayChose } from '../../web/src/components/org/ack-stay'
 import { drawStays, releaseIds, settleStays } from '../../web/src/components/org/ack-stay-draw'
-import { goneBetween, goneGroup, goneKey, goneState, goneWords, stayGone } from '../../web/src/components/org/gone-stay'
+import { goneBetween, goneGroup, goneKey, goneShort, goneState, goneWords, stayGone } from '../../web/src/components/org/gone-stay'
+import { threadsForHim } from '../../src/core/org/thread-groups'
 import { setDoneKindRead } from '../../src/core/org/thread-groups'
 import { groupStayed, ringTitle, stayedWords } from '../../web/src/components/org/ThreadGroupHead'
 import { REPLIED_WORD, RING_AFTER_ACK, RING_AFTER_GONE, RING_AFTER_PRESS } from '../../web/src/components/org/stay-words'
@@ -43,8 +44,27 @@ describe('which cards stay', () => {
     expect(goneBetween([BEANS, SHED], [by(BEANS), SHED], () => true, T0 + 90_000)).toEqual([[BEANS, by(BEANS)]])
     expect(goneBetween([BEANS, SHED], [by(BEANS, 'human'), SHED], () => true, T0 + 90_000)).toEqual([])
   })
-  it('never a card still open in the list: its state changed, or it moved to a task below that he reads here', () => {
-    expect(goneBetween([BEANS], [{ ...BEANS, state: 'working', updatedAt: iso(1) } as OrgThread], () => true, T0 + 90_000)).toEqual([])
+  it('a card that waited on him and by another\'s write waits on him no more (the node works on): it left what he reads', () => {
+    const at = T0 + 90_000
+    const works = { ...BEANS, state: 'working', by: 'task:lead-1', updatedAt: iso(1) } as OrgThread
+    expect(threadsForHim([BEANS], at), 'the fixture waits on him').toEqual([BEANS])
+    expect(threadsForHim([works], at), 'and no more once the node works on').toEqual([])
+    expect(goneBetween([BEANS, SHED], [works, SHED], () => true, at)).toEqual([[BEANS, works]])
+    // Never by his own write, nor one he could not see, nor a read that changed nothing on it.
+    expect(goneBetween([BEANS], [{ ...works, by: 'human' } as OrgThread], () => true, at)).toEqual([])
+    expect(goneBetween([BEANS], [works], () => false, at)).toEqual([])
+    expect(goneBetween([works], [{ ...works }], () => true, at)).toEqual([])
+    // What it says, greyed in its place: where it went and who moved it; one word on a narrow row.
+    expect(goneWords(works, W, at, BEANS)).toBe('Moved to Working by Garden lead')
+    expect(goneShort(works, at, BEANS)).toBe('Moved')
+    expect(goneKey(works, at), 'nothing to take back: the card offers Clear all itself (stay-label.tsx GoneLabel)').toBeNull()
+    // With no row saying where it went (the row before stands for it), the plain words.
+    expect(goneWords(BEANS, W, at, BEANS)).toBe('No longer in this list')
+  })
+  it('never a card still open in the list that still waits on him: its state changed, or it moved to a task below that he reads here', () => {
+    const asks = { ...BEANS, state: 'needs', by: 'task:lead-1', updatedAt: iso(1) } as OrgThread
+    expect(threadsForHim([asks], T0 + 90_000)).toEqual([asks])
+    expect(goneBetween([BEANS], [asks], () => true, T0 + 90_000)).toEqual([])
     const below = { ...BEANS, owner: { task_id: 'seeds-1', title: 'Seed orders' } } as unknown as OrgThread
     expect(goneBetween([BEANS], [moved(BEANS), below], () => true, T0 + 90_000)).toEqual([])
   })

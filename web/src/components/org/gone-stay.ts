@@ -10,7 +10,10 @@
  * completing every few minutes kept his acknowledged cards greyed for ever); with none running it starts
  * one of ACK_STAY_MS. Only a card he could see stays: drawn for him to read in the last read (open in the
  * List, its row in the Tree: useAckStay.tsx useCardOpen), not snoozed, not in a folded group. His own act stays by its own press, and a card still open for him in this list
- * (moved to a task below, its state changed) has not left it. The card is drawn as it stood before, in
+ * (moved to a task below, its state changed among what waits on him) has not left it; one that waited on him
+ * and, by another's write, waits on him no more (the node took its ask back and works on) has left what he
+ * reads, so it stays too (2026-12-24: such a card went at the node's write, on a hidden page with no line
+ * left, and the next card came up into its place). The card is drawn as it stood before, in
  * the group it left; its state word is the one it has now (Merged or Moved for one that lives on elsewhere), and one key takes it back or goes there.
  *
  * When the stay ends the cards leave in one read, so each leaves its "Moved to Done" line and more
@@ -18,7 +21,7 @@
  * row back is news on it (settleStays), and the card is drawn live where its state puts it. Pure.
  */
 import { wentWord } from './went-word';
-import { closedAsFinished, doneGroupShown, groupLabel } from '@open-walnut/thread-groups';
+import { FOR_HIM_GROUPS, closedAsFinished, doneGroupShown, groupLabel, threadGroupOf, threadsForHim } from '@open-walnut/thread-groups';
 import { snoozedNow } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import { ACK_STAY_MS, placeOnly, pressKey, readBase, rowOf, takenBy, type AckStays } from './ack-stay';
@@ -32,17 +35,26 @@ import { CLOSED_WORD, GONE_SHORT, GONE_WORD, MERGED_SHORT, MOVED_SHORT, MOVED_WO
  * before, the row now]. The first read of a list (`was` null) brings none: he never saw them open. Only one
  * he could see then: not snoozed, and `seen` by the list (drawn for him to read: open in the List or its row in the Tree, never in a folded group:
  * OrgThreads.tsx). A thread of a task below that the list holds no more has no row to say why: the row
- * before stands for it till its own read is in (stay-row-read.ts), which may say it was his own act (ack-stay.ts hisDoing). Pure.
+ * before stands for it till its own read is in (stay-row-read.ts), which may say it was his own act (ack-stay.ts hisDoing).
+ * A card still open that waited on him in `was` (threadsForHim: Needs you) and by another's write waits on
+ * him no more is taken too: no clock, no hidden page and no motion decides it, only the two reads. Pure.
  */
 export function goneBetween(was: readonly OrgThread[] | null, now: readonly OrgThread[] | null, seen: (t: OrgThread) => boolean = () => true, at: number = Date.now()): Array<readonly [OrgThread, OrgThread]> {
   if (!was || !now) return [];
   const out: Array<readonly [OrgThread, OrgThread]> = [];
+  // What waited on him then and what does now, read only when a card still open changed by another's write.
+  let his: { was: ReadonlySet<OrgThread>; now: ReadonlySet<OrgThread> } | null = null;
+  const leftHim = (prev: OrgThread, t: OrgThread): boolean => {
+    his ??= { was: new Set(threadsForHim(was, at)), now: new Set(threadsForHim(now, at)) };
+    return his.was.has(prev) && !his.now.has(t);
+  };
   for (const prev of was) {
     if (prev.closed || snoozedNow(prev, at) || !seen(prev)) continue;
     const t = rowOf(now, prev);
     if (!t) { if (prev.owner && !prev.left) out.push([prev, prev]); continue; }
     const by = takenBy(t, at);
-    if (by !== undefined && by !== 'human') out.push([prev, t]);
+    if (by !== undefined) { if (by !== 'human') out.push([prev, t]); continue; }
+    if (t !== prev && t.updatedAt !== prev.updatedAt && t.by !== 'human' && leftHim(prev, t)) out.push([prev, t]);
   }
   return out;
 }
@@ -72,8 +84,19 @@ export const closedHere = (t: OrgThread): boolean => !!t.closed && !t.mergedInto
 /** The group a closed card is drawn in: Done for one closed as finished, Closed for any other, or while Done is not drawn (thread-groups.ts groupOf). */
 export const goneGroup = (t: OrgThread): 'finished' | 'done' => (closedAsFinished(t) && doneGroupShown() ? 'finished' : 'done');
 
-/** What a card that left the list says: "Closed by Garden lead: <reason>. Moved to Done", "Moved to Seeds by Garden lead", "Snoozed until <time> by Garden lead". Pure but for the Done switch. */
-export function goneWords(t: OrgThread, w: Writers, now: number): string {
+/** The group a card still open that waits on him no more is drawn in now; null where its row does not say it went anywhere (closed, snoozed, still his). Pure. */
+export function movedGroup(t: OrgThread, now: number): ReturnType<typeof threadGroupOf> | null {
+  if (t.closed || snoozedNow(t, now)) return null;
+  const g = threadGroupOf(t, false, now);
+  return FOR_HIM_GROUPS.includes(g) ? null : g;
+}
+
+/**
+ * What a card that left the list says: "Closed by Garden lead: <reason>. Moved to Done", "Moved to Seeds by Garden lead",
+ * "Snoozed until <time> by Garden lead", "Moved to Working by Garden lead". `row`: the card as it stood (the stay's row);
+ * the same row as `t` means nothing says where it went. Pure but for the Done switch.
+ */
+export function goneWords(t: OrgThread, w: Writers, now: number, row?: OrgThread): string {
   if (closedHere(t)) {
     const why = closedReason(t, w);
     return `${why}${/[.!?\u2026]$/.test(why) ? '' : '.'} ${MOVED_WORD} ${groupLabel(goneGroup(t))}`;
@@ -81,17 +104,19 @@ export function goneWords(t: OrgThread, w: Writers, now: number): string {
   // A merge names who made it already, and the task that took the thread itself is named once.
   if (t.closed) return t.mergedInto || t.movedTo!.by === `task:${t.movedTo!.task}` ? closedReason(t, w) : `${closedReason(t, w)} by ${whoDid(t.movedTo!.by, w)}`;
   if (snoozedNow(t, now)) return `${SNOOZED_WORD} until ${backAt(t.snoozed!.until, now)} by ${whoDid(t.snoozed!.by, w)}`;
-  return GONE_WORD;
+  const to = row && row !== t ? movedGroup(t, now) : null;
+  return to ? `${MOVED_WORD} ${groupLabel(to)} by ${whoDid(t.by, w)}` : GONE_WORD;
 }
 
 /**
  * The same in one word, for a row with one line and no room for the sentence (a narrow row of the Tree: its greyed row
  * is as tall as it was, so nothing under it moves): "Closed", "Merged", "Moved", "Snoozed". Never who, why or where. Pure.
  */
-export function goneShort(t: OrgThread, now: number): string {
+export function goneShort(t: OrgThread, now: number, row?: OrgThread): string {
   if (closedHere(t)) return CLOSED_WORD;
   if (t.closed) return t.mergedInto ? MERGED_SHORT : MOVED_SHORT;
-  return snoozedNow(t, now) ? SNOOZED_WORD : GONE_SHORT;
+  if (snoozedNow(t, now)) return SNOOZED_WORD;
+  return row && row !== t && movedGroup(t, now) ? MOVED_SHORT : GONE_SHORT;
 }
 
 /** A gone card has no key to read a box with: its head is read as a card with none (cardHeadStatus). */

@@ -188,11 +188,15 @@ export function CardStayLabel({ threadId }: { threadId: string }) {
  * What a card another's write took out of the list says while it stays greyed (gone-stay.ts): who did what
  * and where it went, with its one key (Reopen, Unsnooze, Show). Drawn where the card's own label stands on
  * every surface (AckStayLabel): a row of its own was hidden in the card above a chat with little room
- * (2026-12-23 review). No Clear all here: beside its key it cut the words to a few at the side rail's
+ * (2026-12-23 review). No Clear all beside a key of its own: there it cut the words to a few at the side rail's
  * narrowest (2026-12-11 picture review); a card he acknowledged in the same list offers it, and it lets this one go too.
+ * A card with no key of its own (the node moved it on: nothing to take back) offers Clear all itself: with his Clear
+ * all key no clock lets it go, so a list whose only greyed card it is must hold the key.
  */
 function GoneLabel({ threadId, gone, place, wordsOnly = false }: { threadId: string; gone: OrgThread; place: 'start' | 'end'; wordsOnly?: boolean }) {
   const given = useContext(StayWritersContext);
+  const row = useAckStaysFor(threadId).stays.get(threadId)?.row;
+  const clear = useStayClear();
   // The task that wrote, by its own name where the list was not given it (the card above a chat knows its own task alone).
   const now = useMinuteNow(true);
   const by = takenBy(gone, now);
@@ -214,7 +218,7 @@ function GoneLabel({ threadId, gone, place, wordsOnly = false }: { threadId: str
     if (node && (here || !openThreadHere(key.to.id, from))) openThread(node, key.to.id, here ? node : undefined);
   };
   // A card's one line is one line at every width: narrow, it says the one word of what happened, the sentence being its label's hover and name.
-  return <StayLabel on scope={CARD_ROWS} place={place} word={goneWords(gone, writers, now)} {...(wordsOnly ? { short: goneShort(gone, now) } : {})} went clear={null} {...(key ? { act: { word: key.word, press } } : {})} />;
+  return <StayLabel on scope={CARD_ROWS} place={place} word={goneWords(gone, writers, now, row)} {...(wordsOnly ? { short: goneShort(gone, now, row) } : {})} went clear={found ? null : clear} {...(key ? { act: { word: key.word, press } } : {})} />;
 }
 
 /** The same on a card with no label of its own for his press: an old card answered by a letter's or a choice's own keys (OrgThreads.tsx). Null for any other stay. */
