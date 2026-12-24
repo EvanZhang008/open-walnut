@@ -803,7 +803,7 @@ for (const width of WIDTHS) {
       await page.screenshot({ path: `${STILLS}/read-reload-${n}-${width}.png` })
       await card.getByTestId('org-thread-show').click()
       await expect(card.getByTestId('org-thread-boxes')).toBeVisible()
-      await openLines(card)
+      await showEarlier(card)
       const box = boxOf(card, msg(width, n, n === TWO ? 'long' : 'short'))
       await replyKey(box).click()
       await replyField(box).pressSequentially('Take it off in March.')
