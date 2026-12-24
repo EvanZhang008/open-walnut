@@ -540,7 +540,7 @@ test('pane: a decision that becomes something to read, and back, keeps its place
   }
   for (const [word, data] of [
     ['read', { state: 'answered', reply: 'The frost came last night, so the mulch goes on after it. The bags stand under the eaves.' }],
-    ['needs', { state: 'needs', reply: 'The frost is gone again. Mulch the roses now or wait for the next one?', user_kind: 'user_own', user_kind_why: 'It is his own garden.' }],
+    ['needs', { state: 'needs', reply: 'The frost is gone again. Mulch the roses now or wait for the next one?', user_kind: 'user_own', user_kind_why: 'It is his own garden.', options: [{ label: 'Mulch now', recommended: true }, { label: 'Wait for the next frost' }] }],
   ] as const) {
     await says(data)
     await expect(card).toHaveAttribute('data-group', word, { timeout: 30_000 })

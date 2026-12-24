@@ -127,6 +127,7 @@ test.beforeAll(async ({ request }) => {
   ids.opened = (await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.lead}/threads/open`, {
     title: OPENED, text: 'Should the quick menu get a global shortcut? I would use Cmd+K.', from: 'node',
     user_kind: 'user_own', user_kind_why: 'He asked to pick the quick menu shortcut himself.',
+    options: [{ label: 'Cmd+K', recommended: true }, { label: 'No shortcut' }],
   }, ids.leadSid)).thread.id
 })
 
