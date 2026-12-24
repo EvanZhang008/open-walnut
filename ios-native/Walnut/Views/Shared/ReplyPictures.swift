@@ -141,11 +141,7 @@ struct ReplyPictureStrip: View {
                         HStack(spacing: 8) {
                             ForEach(images) { image in
                                 ZStack(alignment: .topTrailing) {
-                                    Image(uiImage: image.thumbnail)
-                                        .resizable()
-                                        .scaledToFill()
-                                        .frame(width: size, height: size)
-                                        .clipShape(Theme.Radius.shape(Theme.Radius.md))
+                                    ComposerPicture(image: image, size: size, shape: Theme.Radius.shape(Theme.Radius.md))
                                         .accessibilityLabel("Attached picture")
                                         .accessibilityIdentifier("\(idPrefix).picture")
                                     Button {

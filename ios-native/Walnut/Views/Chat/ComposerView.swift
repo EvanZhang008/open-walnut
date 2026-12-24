@@ -1271,11 +1271,9 @@ struct ComposerBar: View {
             HStack(spacing: 8) {
                 ForEach(selectedImages) { image in
                     ZStack(alignment: .topTrailing) {
-                        Image(uiImage: image.thumbnail)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: 64, height: 64)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        ComposerPicture(image: image, size: 64, shape: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .accessibilityLabel("Attached picture")
+                            .accessibilityIdentifier("chat.image")
                         Button {
                             drafts.setImages(
                                 selectedImages.filter { $0.id != image.id }, key: draftKey

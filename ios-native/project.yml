@@ -258,6 +258,8 @@ targets:
       - path: Shared/Share
       - path: Shared/ExtensionPairing.swift
       - path: Shared/SelectedImage.swift
+      - path: Shared/ComposerPicture.swift
+      - path: Shared/ImageViewer.swift
       - path: Shared/TestRunMark.swift
       - path: Shared/Vault/VaultKeychain.swift
       - path: Walnut/Core/Theme.swift

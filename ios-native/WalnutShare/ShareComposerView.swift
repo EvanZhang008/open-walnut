@@ -82,11 +82,7 @@ struct ShareComposerView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Theme.Space.sm) {
                 ForEach(Array(model.images.enumerated()), id: \.element.id) { index, image in
-                    Image(uiImage: image.thumbnail)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 88, height: 88)
-                        .clipShape(Theme.Radius.shape(Theme.Radius.md))
+                    ComposerPicture(image: image, size: 88, shape: Theme.Radius.shape(Theme.Radius.md))
                         .overlay(alignment: .topTrailing) {
                             if model.phase == .ready {
                                 Button { model.removeImage(image.id) } label: {
