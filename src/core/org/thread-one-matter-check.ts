@@ -30,6 +30,7 @@ import { auditRead, auditReadSpawns, newMarker } from './thread-audit-call.js';
 import { candidatesIn, subjectIndex, treeOpenThreads, type TreeThreads } from './thread-same-subject.js';
 import { cardCheckOn, takesNewCard } from './thread-one-matter.js';
 import { sameMatterWords, type DupSource } from './thread-dup-words.js';
+import { aboveOf } from './thread-layers-view.js';
 import { SEPARATE_REASON_MIN } from './thread-supersede.js';
 import { threadsLayersNow as underNow } from './thread-layers-switch.js';
 
@@ -94,11 +95,12 @@ const linkedTasks = (t: Pick<OrgThread, 'tasks'>, node: string): string[] => (t.
  */
 export function matterCandidates(taskId: string, tree: readonly TreeThreads[], card: NewCard, now: number): RepeatSide[] {
   const named = new Set(card.tasks ?? []);
-  // The thread it opens under, and the parent that thread hangs under itself (layers are one level deep).
-  const parent = card.opensUnder ? tree.find((b) => b.task.id === taskId)?.threads.find((t) => t.id === card.opensUnder || (t.was ?? []).includes(card.opensUnder!)) : undefined;
+  // The thread it opens under, and every thread above that one.
+  const own = card.opensUnder ? tree.find((b) => b.task.id === taskId)?.threads ?? [] : [];
+  const parent = own.find((t) => t.id === card.opensUnder || (t.was ?? []).includes(card.opensUnder!));
   const taken = {
     supersedes: card.supersedes ?? [],
-    under: card.opensUnder ? [card.opensUnder, ...(parent?.branchOf?.id ? [parent.branchOf.id] : [])] : [],
+    under: card.opensUnder ? [card.opensUnder, ...(parent ? aboveOf(parent, new Map(own.map((t) => [t.id, t] as const))) : [])] : [],
     decision: (card.state ?? 'needs') === 'needs',
   };
   const sides: RepeatSide[] = [];

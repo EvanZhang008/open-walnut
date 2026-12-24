@@ -1175,9 +1175,9 @@ export async function dbThreadNodes(): Promise<string[]> {
 /** The sweep's delete of a node's closed threads past their week, which no read loads. */
 export async function dbDropExpired(node: string, now: number): Promise<number> {
   await syncFromJson(node)
-  const n = dropExpired(node, now)
-  if (n) { noteThreadsWrite(); dropCache(node); markDirty(node); changed(node) }
-  return n
+  const { dropped, marked } = dropExpired(node, now)
+  if (dropped || marked) { noteThreadsWrite(); dropCache(node); markDirty(node); changed(node) }
+  return dropped
 }
 
 /** For tests: the minimum time between two writes of one node's file (undefined: the default). */

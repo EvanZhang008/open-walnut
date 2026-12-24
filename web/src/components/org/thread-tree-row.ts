@@ -8,8 +8,8 @@ import { createContext, useContext, useSyncExternalStore } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { threadOrigin } from './thread-origin';
 
-/** What the Tree says of one row: one indent in, the named parent said above it, the row he came from. */
-export interface TreeRowLook { child: boolean; nameAbove?: string; current: boolean }
+/** What the Tree says of one row: how many levels in (0: a top row), the named parent said above it, the row he came from. */
+export interface TreeRowLook { level: number; nameAbove?: string; current: boolean }
 
 /** What the rows of one Tree read, as it stands now (TreeFrame writes it on each draw of the list). */
 export interface TreeRowsNow {
@@ -48,7 +48,7 @@ export const useTreeRow = (): TreeRow | null => useContext(TreeRowContext);
 const NOT_IN_TREE = 'x';
 const noTree = (): (() => void) => () => {};
 /** One row's look as one string: the same string, no new draw. */
-const lookKey = (l: TreeRowLook): string => `${l.child ? 1 : 0}${l.current ? 1 : 0}${l.nameAbove === undefined ? '' : `:${l.nameAbove}`}`;
+const lookKey = (l: TreeRowLook): string => `${l.level}${l.current ? '*' : ''}${l.nameAbove === undefined ? '' : `:${l.nameAbove}`}`;
 
 /** What the Tree says of thread `t`'s row, read so that only a change of it draws the row again; null in the List. */
 export function useTreeRowLook(t: OrgThread): (TreeRowLook & { tree: TreeRow }) | null {

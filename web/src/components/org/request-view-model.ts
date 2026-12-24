@@ -42,12 +42,6 @@ export const threadNo = (t: OrgThread): string | null => {
   return Number.isSafeInteger(n) && n! >= 1 ? `T${n}` : null;
 };
 
-/** A thread record the Tree draws: the node's own, live (no merged or moved copy, no pointer, no task's thread popped up here). */
-export function liveHere(t: OrgThread): boolean {
-  if (t.owner || t.mergedInto || t.movedTo) return false;
-  return !!t.messages.length || !!t.opener;
-}
-
 /**
  * The thread as its requests are read: on a numbered thread, his words drawn before the server files
  * them (thread-drawn-now.ts heardOn) are left out. They carry no number yet, so the old reading would

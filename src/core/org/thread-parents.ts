@@ -36,8 +36,8 @@ export async function renameThreadParent(taskId: string, parentId: string, name:
   await refuseOff();
   const at = new Date().toISOString();
   return writeThreadsFor(taskId, (cur) => {
-    const file = withLayerErrors(() => renameParent(cur, parentId, name, by, at));
-    const threads = file.threads.filter((t) => t.branchOf?.id === parentId);
-    return { file, out: { parent: { id: parentId, name: threads[0]!.branchOf!.name! }, threads }, changed: { kind: 'updated', threadId: threads[0]!.id } };
+    const { file, parent } = withLayerErrors(() => renameParent(cur, parentId, name, by, at));
+    const threads = file.threads.filter((t) => t.branchOf?.id === parent.id);
+    return { file, out: { parent, threads }, changed: { kind: 'updated', threadId: threads[0]?.id ?? parent.id } };
   });
 }

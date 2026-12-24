@@ -35,6 +35,7 @@
 import { extractJson } from '../ai/ai-prompt.js';
 import { clip } from './thread-audit-rules.js';
 import { nameParent, rootOf, WALNUT_PLACES, withBranch, WALNUT_WRITER, type ThreadBranchOf } from './thread-layers.js';
+import { isGroupThread, layerTree, rootsOf } from './thread-layers-view.js';
 import { threadIdNow, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { holdsHisWords } from './thread-agent-files.js';
 
@@ -82,8 +83,8 @@ export function layerCard(t: OrgThread, n: number, marker: string, parentNo?: nu
 /** The cards of `threads`, numbered from 1 in order, each naming the number of the thread it already hangs under when that one is listed. Pure. */
 function cards(threads: readonly OrgThread[], marker: string, from = 1): string {
   const no = new Map(threads.map((t, i) => [t.id, i + from] as const));
-  const byId = new Map(threads.map((t) => [t.id, t] as const));
-  return threads.map((t, i) => layerCard(t, i + from, marker, no.get(rootOf(t, byId)?.id ?? ''))).join('\n');
+  const roots = rootsOf(layerTree(threads));
+  return threads.map((t, i) => layerCard(t, i + from, marker, no.get(roots.get(t.id)?.id ?? ''))).join('\n');
 }
 
 /** The group read's input: the node's open threads, oldest first. Pure. */
@@ -185,6 +186,17 @@ const byIdOf = (file: Pick<ThreadsFile, 'threads'>) => new Map(file.threads.map(
 /** A thread of this node a read may hold: open, its own (not a task's below). Pure. */
 export const readable = (t: OrgThread): boolean => !t.closed && !(t as { owner?: unknown }).owner && !t.movedTo;
 
+/** A parent Walnut may place under: a readable thread, or one that only groups (closed by its nature). It always places at depth 1, right under a top. Pure. */
+const takesPlaced = (t: OrgThread): boolean => readable(t) || isGroupThread(t);
+
+/** The top of the chain a parent named by a read is in now, itself when it is one. Pure. */
+function topNow(file: Pick<ThreadsFile, 'threads'>, parent: string): string {
+  const id = threadIdNow(file, parent);
+  const byId = byIdOf(file);
+  const t = byId.get(id);
+  return (t && rootOf(t, byId)?.id) ?? id;
+}
+
 /** Another thread hangs under this one: it is a parent. Pure. */
 const isParentNow = (file: Pick<ThreadsFile, 'threads'>, id: string): boolean => file.threads.some((t) => t.branchOf?.id === id);
 
@@ -221,8 +233,8 @@ export type AutoPlan = { under: string; threads: string[]; why: string } | { nam
 
 /** The threads under `parent` now (its rows), and the parent itself when it is a thread. Pure. */
 function matterMembers(file: Pick<ThreadsFile, 'threads'>, parent: string): string[] {
-  const byId = byIdOf(file);
-  return [...(byId.has(parent) ? [parent] : []), ...file.threads.filter((t) => rootOf(t, byId)?.id === parent).map((t) => t.id)];
+  const roots = rootsOf(layerTree(file.threads));
+  return [...(file.threads.some((t) => t.id === parent) ? [parent] : []), ...file.threads.filter((t) => roots.get(t.id)?.id === parent).map((t) => t.id)];
 }
 
 /** Of `want`, the ones that may go under `parent` beside what hangs there already, none kept apart from another (rule 10). Pure. */
@@ -249,7 +261,7 @@ export function planFile(file: Pick<ThreadsFile, 'threads'>, madeId: string, und
   if (!under || !readable(under) || !mayAutoPlace(file, byId.get(madeId))) return null;
   const parent = rootOf(under, byId)?.id ?? under.id;
   const root = byId.get(parent);
-  if (root && !readable(root)) return null;
+  if (root && !takesPlaced(root)) return null;
   if (parent === madeId) return null;
   const threads = placeable(file, [madeId], parent);
   return threads.length ? { under: parent, threads, why } : null;
@@ -275,7 +287,7 @@ export function planGroups(file: Pick<ThreadsFile, 'threads'>, groups: readonly 
     const parent = matters[0] ?? (rootId && members.includes(rootId) ? rootId : null);
     if (parent) {
       const root = byId.get(parent);
-      if (root && !readable(root)) continue;
+      if (root && !takesPlaced(root)) continue;
       const threads = placeable(file, members, parent);
       if (threads.length) plans.push({ under: parent, threads, why: g.why });
       continue;
@@ -295,10 +307,12 @@ export function planGroups(file: Pick<ThreadsFile, 'threads'>, groups: readonly 
 export function applyAutoPlans(file: ThreadsFile, plans: readonly AutoPlan[], at: string): { file: ThreadsFile; placed: Array<{ parent: string; name?: string; threads: string[] }> } {
   let next = file;
   const placed: Array<{ parent: string; name?: string; threads: string[] }> = [];
-  for (const p of plans) {
+  for (const plan of plans) {
+    // Read as it is now: a named parent from before may be a thread by this write, and a top may hang under another (always depth 1).
+    const p = 'under' in plan ? { ...plan, under: topNow(next, plan.under) } : plan;
     if ('under' in p) {
       const parent = byIdOf(next).get(p.under);
-      if (parent && !readable(parent)) continue;
+      if (parent && !takesPlaced(parent)) continue;
       const threads = placeable(next, p.threads, p.under);
       if (!threads.length) continue;
       const name = parent ? parent.title : next.threads.find((t) => t.branchOf?.id === p.under)?.branchOf?.name;

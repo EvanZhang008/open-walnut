@@ -47,6 +47,7 @@ import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { experimentCache } from '../experimental-cache.js';
 import { auditRead, newMarker } from './thread-audit-call.js';
 import { threadsLayersOn } from './thread-layers-switch.js';
+import { rootOf } from './thread-layers-view.js';
 import {
   agreedGroups, agreedUnder, applyAutoPlans, fileCandidates, fileInput, groupInput, groupSet, LAYERS_AUTO_SYSTEM, markRead, mayAutoPlace, planFile, planGroups, readable, readFileAnswer, readGroupAnswer,
 } from './thread-layers-auto-rules.js';
@@ -153,7 +154,7 @@ export async function fileUnderOpen(taskId: string, threadId: string, opts: { de
     if (!open.length) return 'skipped';
     const capMs = opts.deadlineMs ?? envMs('WALNUT_LAYERS_AUTO_DEADLINE_MS', FILE_DEADLINE_MS);
     const byId = new Map(file.threads.map((t) => [t.id, t] as const));
-    const rootIdOf = (n: number) => { const t = open[n - 1]!; return byId.get(t.id)?.branchOf?.id ?? t.id; };
+    const rootIdOf = (n: number) => { const t = open[n - 1]!; return rootOf(t, byId)?.id ?? t.id; };
     const read = await unanimous('file', (m) => fileInput(made, open, m), (text) => readFileAnswer(text, open.length),
       (x, y) => ({ under: agreedUnder(x.under, y.under, rootIdOf), why: x.why || y.why }), (x) => x.under === null, { taskId, maxTokens: 1024, capMs });
     const base = { taskId, read: 'file', threadId, threads: open.map((t) => t.id), ms: read.ms, calls: read.calls };

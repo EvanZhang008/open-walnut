@@ -22,7 +22,7 @@
  */
 import { splitThreadMessage, ThreadError, type OrgThread, type ThreadMessage, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import { requestsOf, type RequestThread } from './thread-requests.js';
-import { branchSetOf, isSubThread } from './thread-branch-set.js';
+import { branchSetOf } from './thread-branch-set.js';
 import { BRANCH_OUT, REPLY_NAME } from './box-ref.js';
 import { branchFor, withBranch } from './thread-layers.js';
 import type { BranchFrom } from './thread-layers-view.js';
@@ -35,9 +35,6 @@ export const asksBranchOut = (replies: readonly string[] | undefined): boolean =
 
 /** Why a request is not branched out: it opened the thread, so it is the thread itself. */
 export const FIRST_REQUEST_STAYS = 'This request opened the thread: it is the thread itself, so it does not branch out. Branch out a later request, or one reply.';
-
-/** Why nothing branches out of a sub-thread: one level is stored, so it would hang on the root, not under it. */
-export const NESTED_STAYS = 'This thread is a sub-thread already: one level of sub-threads is kept, so nothing branches out of it. Branch out from its parent instead.';
 
 /**
  * Why a request's Branch out is refused with threads_layers off: it would be a thread of its own
@@ -103,7 +100,6 @@ export function branchOutRequest(file: ThreadsFile, threadId: string, messageId:
   if (!ids.length) throw new ThreadError('no_message', 404, `No message ${messageId} in thread ${threadId}.`);
   if (first) throw new ThreadError('first_request', 409, FIRST_REQUEST_STAYS);
   if (asking) throw new ThreadError('bad_input', 409, DECISION_STAYS);
-  if (o.hang && isSubThread(file.threads, t)) throw new ThreadError('bad_input', 409, NESTED_STAYS);
   const split = splitThreadMessage(file, threadId, ids[0]!, by, at, o.newId, o.lang ?? 'en', { keepOpen: true, along: ids.slice(1) });
   const title = branchTitleOf(split.thread);
   let next: ThreadsFile = title ? { ...split.file, threads: split.file.threads.map((x) => (x.id === split.thread.id ? { ...x, title } : x)) } : split.file;

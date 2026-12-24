@@ -237,7 +237,7 @@ export function unmergeThread(cur: ThreadsFile, intoRaw: string, fromId: string,
   // A reply-to that named the first post where the merge filed it names it at home, on whichever thread the reply-to is.
   const home = taken.length ? new Set(taken) : null;
   const to = post?.id && !idHeld ? { thread: fromId, id: post.id } : null;
-  // What hung under the merged thread hangs under it again (thread-layers.ts), one level deep.
+  // What hung under the merged thread hangs under it again (thread-layers.ts), at any depth.
   const threads = branchesAfterUnmerge(home ? placed.map((t) => repointed(t, home, intoId, to)) : placed, fromId, intoId, new Set(kept?.branches ?? []));
   return { file: { ...cur, threads }, thread: threads.find((t) => t.id === fromId) ?? thread, messages: going.map((m) => m.id), into: intoId, taken };
 }

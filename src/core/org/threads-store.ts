@@ -83,7 +83,7 @@ import { noteTurnMarked, onlyMarksMoved, turnMarkedBy, turnWritingNow, withTurnW
 import { THREADS_MARKED } from '../../lib/threads-change.js';
 import { identityChange, type IdentityChange } from './thread-identity-change.js';
 import { asksBranchOut } from './thread-branch-out.js';
-import { branchFor, openedForBranch, splitBranch, THREADS_LAYERS_OFF, threadsLayersNow, threadsLayersOn, WALNUT_PLACES, WALNUT_UNDONE_LOG, walnutPlacementsUndone, withBranch, withLayerErrors, type BranchActor } from './thread-layers.js';
+import { branchFor, openedForBranch, parentsKept, splitBranch, THREADS_LAYERS_OFF, threadsLayersNow, threadsLayersOn, WALNUT_PLACES, WALNUT_UNDONE_LOG, walnutPlacementsUndone, withBranch, withLayerErrors, type BranchActor } from './thread-layers.js';
 
 function emit(event: OrgThreadsChangedEvent): void {
   // reply_turn_threads: a change a session's turn marked names that session (turn-wrote.ts turnMarkedBy).
@@ -312,6 +312,13 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     const followed = mutate;
     mutate = (cur) => { const r = followed(cur); return { ...r, file: chatOnlyAfterWrite(cur, r.file) }; };
   }
+  // The node's parents as every write leaves them (thread-layers.ts parentsKept): a named parent from
+  // before is a thread, and a closed parent with a thread under it is kept. Before the write's own step
+  // too, so a named parent whose last thread this write takes out is a thread by then, and stays.
+  // `hidden`: the stored threads the write does not see (stepCore), read for what holds a parent.
+  const laidOut = mutate;
+  let hidden: readonly OrgThread[] = [];
+  mutate = (cur) => { const r = laidOut(parentsKept(cur, threadsLayersNow(), reqAt, hidden)); const file = parentsKept(r.file, threadsLayersNow(), reqAt, hidden); return file === r.file ? r : { file, out: freshOut(r.out, file) as R }; };
   // A code or a password never stays in a title, whoever wrote it (threads-model.ts credentialFreeTitle).
   const latestKept = mutate;
   const titleLang = await letterLang();
@@ -363,7 +370,8 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   const stepCore = (read: ThreadsFile): ThreadsFile => {
     // ask_threads off: the threads no reader sees are unknown to the write too, and kept as they are
     // (ask-threads.ts askThreadsWriteView). Guard: tests/core/org/ask-threads-view-guard.test.ts.
-    const { view, back } = askThreadsWriteView(read);
+    const { view, back, hidden: unseen } = askThreadsWriteView(read);
+    hidden = unseen;
     // A summary from before replyAt gets its time before anything else moves (stampLegacyReplyAt).
     const cur = stampLegacyReplyAt(view);
     const res = mutate(cur);
@@ -1076,8 +1084,8 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       next = kept;
     }
     const file = next === r.thread ? r.file : { ...r.file, threads: r.file.threads.map((t) => (t.id === id ? next : t)) };
-    // threads_layers: the thread it branched from, checked against the file as it is now, its own
-    // branches hung on the new root in the same write (thread-layers.ts withBranch, one level).
+    // threads_layers: the thread it branched from, checked against the file as it is now;
+    // what is below it goes with it (thread-layers.ts withBranch).
     if (branchTo === undefined) return { file, out: next };
     // Walnut's key (thread-layers.ts WALNUT_PLACES) goes only to a person's Undo of taking out a row
     // Walnut placed: the thread under no parent now, its no naming the parent it goes back to. Any
@@ -1088,7 +1096,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     const was = branchWas?.via === 'walnut' && !walnutsUndo ? undefined : branchWas;
     const actor: BranchActor = walnutsUndo ? { by, at, walnut: WALNUT_PLACES } : { by, at };
     // A card Walnut closed opens again for the session's new sub-card under it (thread-layers.ts openedForBranch).
-    const hung = openedForBranch(withLayerErrors(() => withBranch(file, id, branchFor(file, id, { id: branchTo, ...(branchName ? { name: branchName } : {}), via: was?.via ?? (by === 'human' ? 'moved' : 'said') }, was?.by ?? by, was?.at ?? at), actor)), id, at);
+    const hung = openedForBranch(withLayerErrors(() => withBranch(file, id, branchFor(file, id, { id: branchTo, ...(branchName ? { name: branchName } : {}), via: was?.via ?? (by === 'human' ? 'moved' : 'said'), ...(was ? { back: true } : {}) }, was?.by ?? by, was?.at ?? at), actor)), id, at);
     const laid = hung.file;
     branchOpened.parent = hung.opened;
     undone.push(...walnutPlacementsUndone(file.threads, laid.threads));

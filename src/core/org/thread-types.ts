@@ -276,6 +276,12 @@ export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, R
   foldedUnder?: ThreadFoldedUnder;
   /** It branched out of that thread or named parent of the same matter (experiment threads_layers, thread-layers.ts); stored by threads-store.ts, never by updateThread. An older version keeps it unread. */
   branchOf?: ThreadBranchOf;
+  /** It only groups the threads under it (thread-layers.ts groupThread): Done by itself while no message is on it. */
+  group?: true;
+  /** Closed with a thread under it (thread-layers.ts parentsKept): kept past its week, so no chain loses its middle. */
+  holds?: true;
+  /** Closed, when the last thread under it left (parentsKept): its week runs from then, so an Undo of that finds it. */
+  heldUntil?: string;
   /** He took it out of a parent or moved it elsewhere, or anyone did so with a parent Walnut placed (thread-layers.ts withBranch): Walnut never places it again, nor groups it with `apart` (thread-layers-auto-rules.ts). An older version keeps it unread. */
   branchRefused?: ThreadBranchRefused;
   /** When Walnut's reading judged this one (experiment threads_layers_auto, thread-layers-auto.ts: the read of a new thread, or of the node's open threads for groups): a set it judged is not read again. An older version keeps it unread. */

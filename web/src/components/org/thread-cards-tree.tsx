@@ -6,7 +6,7 @@
  *   Tree   the same list, every card as its one folded line (thread-fold.tsx ThreadFoldedItem: its
  *          state's dot and word, its title, its line, the task it names), in the same groups and the
  *          same order, drawn by the list's own components (OrgThreadsByState, OrgThreadsFlat); each
- *          sub-thread stands under its parent, one indent in (thread-cards-tree-model.ts inFamilies).
+ *          sub-thread stands under its parent, one more indent in for each level (thread-cards-tree-model.ts inFamilies).
  *          A family stays together, so a group also draws relatives: members the List draws in
  *          another group (relativeIn). The group's head says its own count as the List does, then
  *          how many relatives stand with it ("26 + 16 related"); their rows are as every other row.
@@ -37,7 +37,7 @@
  * sweep) shows the list first (`toList`), so the card it asks for is there to show. A list with no
  * task of its own has no card a row could bring into view: no switch there.
  */
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -189,7 +189,7 @@ function rowsNow(nav: TreeNav, name: string, families: Pick<Families<string>, 'c
     name, open: nav.open,
     look: (t) => {
       const nameAbove = families?.named.get(t);
-      return { child: !!families?.child.has(t), current: nav.current(t), ...(nameAbove !== undefined ? { nameAbove } : {}) };
+      return { level: families?.child.get(t) ?? 0, current: nav.current(t), ...(nameAbove !== undefined ? { nameAbove } : {}) };
     },
   };
 }
@@ -210,6 +210,8 @@ export function TreeFrame({ treeRef, nav, name, families, hint, children }: {
   children: ReactNode;
 }) {
   const now = useMemo(() => rowsNow(nav, name, families), [nav, name, families]);
+  // How deep the Tree goes: a narrow one makes each step smaller for it, so every level still stands further in (org-requests.css).
+  const deepest = useMemo(() => { let d = 1; for (const level of families?.child.values() ?? []) d = Math.max(d, level); return d; }, [families]);
   // Read by the rows drawn in this commit; the rows not drawn again are told once it is on the page.
   const latest = useRef(now);
   latest.current = now;
@@ -217,7 +219,7 @@ export function TreeFrame({ treeRef, nav, name, families, hint, children }: {
   useLayoutEffect(() => { store.set(now); }, [store, now]);
   return (
     <TreeRowContext.Provider value={store}>
-      <div ref={treeRef} className={TREE_FRAME_CLASS} data-testid="org-threads-tree">
+      <div ref={treeRef} className={TREE_FRAME_CLASS} style={{ '--tree-deepest': deepest } as CSSProperties} data-testid="org-threads-tree">
         {/* What a row does, said once above the rows: it leaves the Tree for the thread's card. */}
         {hint && <p className="org-request-note org-threads-tree-hint" data-testid="org-threads-tree-hint">{TREE_HINT}</p>}
         {children}

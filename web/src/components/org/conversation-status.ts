@@ -18,7 +18,7 @@
  * only derived) gets none here, and the card keeps today's word. Pure.
  */
 import { REQUEST_STATUSES, standingAsk, type RequestStatus, type ThreadReply, type ThreadRequestView } from '../../../../src/core/org/thread-requests';
-import { decidesNow, DECISION_KEY, MESSAGE_STATUSES5, messageStatus, STATUS5_WORDS, THREAD_STATUSES5, type MessageStatus5, type Status5, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
+import { decidesNow, DECISION_KEY, MESSAGE_STATUSES5, messageStatus, moreUrgent5, STATUS5_WORDS, THREAD_STATUSES5, type MessageStatus5, type Status5, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
 import { REPLY_ID_RE } from '../../../../src/core/org/thread-message-fields';
 import { hisOpener } from '@open-walnut/thread-view';
 import type { NoticeTone } from '@/components/common/NoticeCard';
@@ -65,7 +65,7 @@ export function mostUrgentOf(statuses: readonly RequestStatus[]): RequestStatus 
 }
 
 /** A thread as the server serves it with threads_conversation_status on: its five-status beside it. */
-export type ServedStatus5 = { status5?: Status5 };
+export type ServedStatus5 = { status5?: Status5; /** The most urgent of itself and everything below it, only when that is another (thread-layers-served.ts): the Tree's word, treeBadgeOf. */ treeStatus?: ThreadStatus5 };
 
 /**
  * The thread's status: the five-status the server served (`status5`), else today's rule, the most
@@ -344,4 +344,19 @@ export function headBadgeOf(badge: ThreadBadge, c: { status: HeadStatus; was?: H
   const look = STATUS_LOOK[standsNow(c.status, badge.group)];
   const was = c.was && STATUS_LOOK[standsNow(c.was, badge.group)].word;
   return { ...badge, label: look.word, dot: look.dot, ...(was && was !== look.word ? { was } : {}) };
+}
+
+/**
+ * The badge of a row whose threads below are in sight (the Tree): THE one place that says the most urgent
+ * of everything below it (`treeStatus`). Everywhere else a card says its own: it is grouped and counted
+ * by that one, and the thread below that waits for him stands in the List itself, so a parent saying it
+ * too would show one decision twice. Its own word stays while that is as urgent: a message whose snooze
+ * just ended is judged on the page before the server's next answer (thread-drawn-now.ts waitsEnded).
+ * The group, and all it drives, stays the list's. Pure.
+ */
+export function treeBadgeOf(badge: ThreadBadge, t: OrgThread & ServedStatus5): ThreadBadge {
+  const own = t.status5?.thread;
+  if (!t.treeStatus || !own || badge.went || moreUrgent5(own, t.treeStatus) === own) return badge;
+  const look = STATUS_LOOK[t.treeStatus];
+  return { ...badge, label: look.word, dot: look.dot };
 }

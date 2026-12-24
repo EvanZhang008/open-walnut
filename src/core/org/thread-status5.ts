@@ -13,15 +13,15 @@
  * decision stands (thread-requests.ts standingAsk) and where the node says the thread stands
  * (nodeStands). Only seeing changes nothing: on a numbered thread no read or seen mark
  * of the old layer (`readAt`, `known`, `entriesRead`, card seen marks) is read here
- * (tests/core/org/thread-status5-seen-guard.test.ts). A snoozed thread (thread-view.ts snoozedNow) is
- * Wait for itself and everything below it until its time: nothing reads above Wait.
+ * (tests/core/org/thread-status5-seen-guard.test.ts). An open snoozed thread (thread-view.ts snoozedNow) is
+ * Wait until its time; what is below it says its own.
  *
  * A thread written before numbers reads through its derived requests (requestsOf), as every reader of
  * the requests does: there a reply's act is derived from the old layer's marks of his acts (`known`
  * among them: thread-requests.ts answerReply's `legacy`), exactly what its next write stores as that
  * reply's `acted`, so the thread reads the same before and after it is numbered.
- * Nesting (a parent's status from its children) is stage 4: `threadStatus` takes the children's
- * statuses as given and walks no tree. Browser-safe and pure.
+ * Nesting: `status5Of` takes the children's statuses as given and walks no tree; `statusTree` walks it, once,
+ * and keeps a thread's own status apart from the most urgent of everything below it. Browser-safe and pure.
  */
 import { liveHeld, type HeldKind, type HeldMark } from './held-marks.js';
 import { hisOwnAct, isPointerThread, requestKey, requestsOf, standingAsk, validReplies, type ReplyKind, type RequestThread, type ThreadReply } from './thread-requests.js';
@@ -30,6 +30,7 @@ import { atWork, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from
 import { isKnown, placedSinceAck, resultOver } from './thread-known.js';
 import { hisOpener, snoozedNow } from './thread-view.js';
 import { reachedAt } from './thread-reply-standing.js';
+import { isGroupThread, layerTree, standsHere, type LayerTree, type ThreadBranchOf } from './thread-layers-view.js';
 
 /** A message's status, most urgent first. */
 export const MESSAGE_STATUSES5 = ['decide', 'read', 'wait', 'acknowledged'] as const;
@@ -282,8 +283,9 @@ function nodeStands(t: Status5Thread, { working, backing }: Work5): ThreadStatus
 
 /**
  * The thread's status and each message's at `now` (ms): the most urgent of its messages, the node's
- * own word (nodeStands), and `children` (stage 4's roll-up; none now). A thread
- * snoozed now is Wait. A thread record that holds no conversation here (a
+ * own word (nodeStands), and `children` (what is right below it: statusTree). In this order: a closed
+ * thread is Done, whatever he has not read in it; then `children`, so a decision below it is never hidden;
+ * then an open thread snoozed now is Wait. A thread record that holds no conversation here (a
  * merge's or a move's pointer) is Done. Pure.
  */
 export function status5Of(t: Status5Thread, now: number, children: readonly ThreadStatus5[] = [], work: Work5 = {}): Status5 {
@@ -302,7 +304,7 @@ export function status5Of(t: Status5Thread, now: number, children: readonly Thre
     const says: BoxStatus5 = owed ? (onItsWay && !t.closed ? 'wip' : waitsOn) : m;
     for (const b of drawn ?? []) boxes[b] = boxWith(boxes[b], says);
     const c = COUNTS[m];
-    // A closed thread is Done, whatever in it he has not read: its messages keep their own status.
+    // A closed thread is Done by itself, whatever in it he has not read: its messages keep their own status.
     if (c && !t.closed) s = moreUrgent5(s, c);
   }
   for (const c of children) s = moreUrgent5(s, c);
@@ -315,4 +317,43 @@ export function status5Of(t: Status5Thread, now: number, children: readonly Thre
 /** The thread's status alone (status5Of). Pure. */
 export function threadStatus(t: Status5Thread, now: number, children: readonly ThreadStatus5[] = [], work: Work5 = {}): ThreadStatus5 {
   return status5Of(t, now, children, work).thread;
+}
+
+/** A thread's two statuses: its own, which every list, group and count reads, and the most urgent of itself and everything below it, said only where what is below is in sight. */
+export interface TreeStatus5 { own: Status5; tree: ThreadStatus5 }
+
+/**
+ * Both statuses of every thread at `now` (ms), read over the node's whole list. One pass over the tree,
+ * bottom up, each thread judged by itself: with something more urgent right below it, it says that.
+ * Only one that waits is judged once more, with that as `children`: put aside, it waits whatever is
+ * below it (status5Of), and nothing else in its own answer tells which wait it is. A snooze is on the
+ * card he pressed, never on what hangs under it: each thread below says its own, and the threads above
+ * the snoozed one count them past it. A parent that only groups (isGroupThread) has nothing of its own:
+ * Done, or what is below it.
+ * `judge` answers nothing for a record it cannot read, which then counts only for what is below it.
+ * Pure but for `judge`.
+ */
+export function statusTree<T extends Status5Thread & { id: string; group?: unknown; branchOf?: ThreadBranchOf }>(
+  threads: readonly T[], now: number, work: Work5 = {}, { up, order }: Pick<LayerTree, 'up' | 'order'> = layerTree(threads),
+  judge: (t: T, children: readonly ThreadStatus5[]) => Status5 | undefined = (t, children) => status5Of(t, now, children, work),
+): Map<string, TreeStatus5> {
+  const byId = new Map(threads.map((t) => [t.id, t] as const));
+  const out = new Map<string, TreeStatus5>();
+  // The most urgent thing under each parent, so far.
+  const below = new Map<string, ThreadStatus5>();
+  for (let i = order.length - 1; i >= 0; i--) {
+    const id = order[i]!;
+    const t = byId.get(id)!;
+    // Only a thread that is here has a place in the Tree (standsHere): what hangs under a pointer stands at the top there, so no thread above says it.
+    const here = standsHere(t);
+    const under = (here && below.get(id)) || 'done';
+    const group = isGroupThread(t);
+    const own: Status5 | undefined = group ? { thread: 'done', messages: {}, boxes: {} } : judge(t, []);
+    const tree = !own || group ? under : RANK[under] >= RANK[own.thread] ? own.thread : own.thread === 'wait' ? judge(t, [under])?.thread ?? 'wait' : under;
+    if (own) out.set(id, { own, tree });
+    const parent = up.get(id)?.id;
+    // What is below goes on up whatever this one says of it: a snoozed one hides nothing from those above it.
+    if (parent && here) below.set(parent, moreUrgent5(below.get(parent) ?? 'done', moreUrgent5(tree, under)));
+  }
+  return out;
 }

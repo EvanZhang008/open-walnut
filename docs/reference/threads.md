@@ -398,8 +398,9 @@ yet. "Every experiment on" turns it on.
   `snooze_replies: [{ id: 'rp-...', for: '10m' }]` (`for: null` takes it off), read as the items door
   reads `replies[].snooze`, every check before any write: alone it is the items door's one write
   (`thread-items-v1.ts` writeItemStamps) on the node that holds the thread, with other fields it rides
-  patchThread's write (`ThreadDoor.items`, refused under the lock). Nesting's roll-up is stage 4
-  (`threadStatus` takes the children's statuses, walks no tree).
+  patchThread's write (`ThreadDoor.items`, refused under the lock). What is below a
+  parent is a status of its own beside this one (`treeStatus`, by `statusTree`: one pass over the node's list),
+  said in the Tree alone; every list and count reads the thread's own (`org-and-inbox.md`, "Threads under a parent").
 - **His Snooze of one message** (stage 3, with `threads_keys_below`): Snooze 10 min, then End snooze, in the
   "..." of a message that asks him to read it or to decide, on a Request (every Response its Acknowledge reads) and on a card
   of a task below too. It names exactly the stored replies that make the box say its status
@@ -611,7 +612,7 @@ and replies are `threads_requests`'s.
 - **Branch out** (with `threads_layers` on; `src/core/org/thread-branch-out.ts`): a request that is not
   its thread's first moves with its follow-ups into a new sub-thread through the split door with
   `request: true` (`POST .../split`, op `thread_split` `request`; refused 409 for the first request, a
-  moving set holding a decision waiting on him, a sub-thread's request, or `threads_layers` off). His
+  moving set holding a decision waiting on him, or `threads_layers` off). His
   words sent as a Reply whose box also names `BRANCH_OUT` (`Z0`, `box-ref.ts`) are filed as that Reply,
   then moved into a sub-thread under the thread (`branchOf.from`). A server says it does this by
   `thread-branch-v1` (`THREAD_BRANCH_CAP`) in its config's `sendCapabilities`. A session branches out
@@ -1912,6 +1913,12 @@ each click; with none drawn the button is disabled and says "No other thread und
 adds "grouped by Walnut" and a one-click Ungroup on that line. The parent's own card says nothing of
 its branches. Detail: `org-and-inbox.md`, "Threads under a parent".
 
+A closed parent is kept while anything hangs under it, and for a week after the last one left
+(`parentsKept`; a question of the task that no reader sees while `ask_threads` is off counts too). **After
+going back to the previous release this no longer holds**: that release deletes a closed parent more than a
+week old, with its messages, even with something under it. The threads under it stay; the parent does not
+come back when this version is installed again.
+
 A parent merged into its own branch leaves no branch out of its layer: that branch is the parent now
 and the other branches hang under it (`thread-layers.ts` `branchesAfterMerge`). Every merge that is
 not his own carries the moving card's summary (newer first, the other as the earlier note:
@@ -2319,11 +2326,15 @@ decision scattered with no mark. Now there is one row, one grouping and one orde
   together, so the order held while he reads is held in the Tree too
   (`tests/web/threads-hold.test.ts`).
 - Every thread is the one folded line the List draws for a folded card (`thread-fold.tsx`
-  `ThreadFoldedItem`): its state's dot and word (from `status5.thread` with
-  `threads_conversation_status`), its title, its line. A row that needs him is red because its card
+  `ThreadFoldedItem`): its state's dot and word (with
+  `threads_conversation_status` the most urgent of itself and everything below it, else `status5.thread`), its title, its line. A row that needs him is red because its card
   is. The row also names the task its card names (the task below it came from, or the task it was
   moved from) and carries no number of its own. Its Show goes to the card in the List.
-- A sub-thread stands under its parent with one more indent (`inFamilies`). A family stands where its
+- A sub-thread stands under its parent with one more indent, at any depth (`inFamilies`, which reads the
+  tree by `thread-layers-view.ts` `layerTree`; `data-depth` on the row; past ten levels the indent stays).
+  A parent that only groups is a row like any other parent. What is a parent here is one rule,
+  `standsHere`, for the row's place and for the status a parent says: one moved to another task is none, so
+  what hung under it stands at the top and those above it say nothing of it. A family stands where its
   FIRST member stands in the List's order: the parent's place, unless a sub-thread stands earlier (one
   that needs him while its parent is at work), so nothing the List shows first is drawn lower in the
   Tree. A family's group never depends on what is folded: a fold hides a group's rows and moves none

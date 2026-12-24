@@ -26,6 +26,7 @@ import { readThreads, writeThreadsFor } from '../../core/org/threads-store.js'
 import { livesOn } from '../../core/org/thread-id-place.js'
 import { threadsRequestsNow, threadsRequestsOn } from '../../core/org/thread-requests-switch.js'
 import { ITEM_TLDR_MAX, REPLY_ID_RE, THREAD_ARTIFACTS_MAX, artifactsOf, itemsRefusal, stampsHeld, validItemRef, validTldr, type ItemRef, type ItemStamps } from '../../core/org/thread-message-fields.js'
+import { inItsTree } from '../../core/org/thread-layers-served.js'
 import { body, RouteError } from './board-v1.js'
 import { callerOf, nodeTask, route } from './org-threads-v1.js'
 
@@ -163,5 +164,5 @@ threadItemsV1Router.post('/org/thread-items', route(async (req, res) => {
   if (b.check === true) { refuseItems((await readThreads(node)).threads, stamps); res.json({ ok: true }); return }
   const thread = await writeItemStamps(node, stamps)
   log.task.info('org thread items set', { taskId: node, threadId: id, by, artifacts: stamps.artifacts === undefined ? undefined : stamps.artifacts?.length ?? 0, replies: stamps.replies?.length ?? 0, messages: stamps.messages?.length ?? 0 })
-  res.json({ thread })
+  res.json({ thread: await inItsTree(node, thread) })
 }))

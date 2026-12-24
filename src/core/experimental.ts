@@ -613,7 +613,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_layers',
     name: 'Say which thread a thread belongs to',
-    description: 'Threads that branched out of one matter say so: every thread stays its own card in its own place, and a thread under another carries one quiet line, "Parent: <parent title>", the title a button to the parent\'s card (a folded group it sits in opens first; a parent that is only a name goes to another card under it). Nothing is nested and nothing else of the parent shows. An agent names the thread a new one branched from, and the card menu puts a thread under another ("Move under...") or takes it out. Counts and badges count threads. Off: no line, as before; the parents stay stored.',
+    description: 'Threads that branched out of one matter say so: every thread stays its own card in its own place, and a thread under another carries one quiet line, "Parent: <parent title>", the title a button to the parent\'s card (a folded group it sits in opens first; a parent that is only a name goes to another card under it). Nothing is nested in the list and nothing else of the parent shows. A parent may have a parent, at any depth; in the Tree it says the most urgent of everything below it. An agent names the thread a new one branched from, and the card menu puts a thread under another ("Move under...") or takes it out. Counts and badges count threads. Off: no line, as before; the parents stay stored.',
     summary: 'A thread under another says so in one quiet line; its parent title is a link. Nothing is nested.',
     default: false,
     inThreadsSet: true,

@@ -115,6 +115,7 @@ import { endedInHisWords } from './held-thread-model.js';
 import { closedByHim, closeStillOpens, opensForLine, reopened, reopenedState, settledUpdate } from './thread-closed-by.js';
 import { withoutOpeningTagsIn } from './thread-open-tags.js';
 import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused } from './thread-layers.js';
+import { parentIds } from './thread-layers-view.js';
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
 import { applyDescription, applyLatest, closedLabelOnly, onlyLatestMoved, onlyWordsMoved, writeClosedLabel } from './thread-latest-write.js';
 import { asideStale, carriedNote, descriptionOf, flat, replyKeyOf, splitEarlier, withoutCarriedNote } from './thread-reply-view.js';
@@ -187,7 +188,8 @@ export function holdsHisWords(t: Pick<OrgThread, 'messages'>): boolean {
 
 /**
  * A closed thread no prune, cap or sweep takes, whatever its age (prune, threads-db.ts closedAt): one
- * holding a reply of his on its way (holdsHisWords), and one its node closed as finished with its
+ * holding a reply of his on its way (holdsHisWords), one with a thread under it (`holds`:
+ * thread-layers.ts parentsKept), and one its node closed as finished with its
  * reason (closed.why, thread-node-close.ts, thread-complete-close.ts) holding an answer or a summary he
  * has not read (hasUnseenAnswer, hasThreadNews: a summary that covers the answer is his to read too):
  * nothing of his unread vanishes. Once he read it, it goes as any closed thread. Known limit: opening a
@@ -195,19 +197,19 @@ export function holdsHisWords(t: Pick<OrgThread, 'messages'>): boolean {
  * records it). It still shows Done for a day, then Archived (thread-groups.ts archivedNow). Pure.
  */
 export function closedKept(t: OrgThread): boolean {
-  return holdsHisWords(t) || (!!t.closed?.why && t.closed.by !== 'human' && (hasUnseenAnswer(t) || hasThreadNews(t)));
+  return holdsHisWords(t) || (!!t.closed?.why && t.closed.by !== 'human' && (hasUnseenAnswer(t) || hasThreadNews(t))) || !!t.holds;
 }
 
 /**
  * When a closed thread's week (CLOSED_KEEP_MS) runs from, or null: open, kept (closedKept) or no
- * readable close time. The stored close time (threads-db.ts) and the database cache's expiry
+ * readable close time. Its close, or when the last thread under it left, the later (`heldUntil`). The stored close time (threads-db.ts) and the database cache's expiry
  * (threads-sync.ts keepCache) both read it: 2026-12-17 05:00Z on the Mac a node holding a kept thread
  * closed over a week before expired its cache at every read, and its threads were loaded from the
  * store 854 times in ten minutes (417 MB of text). Pure.
  */
 export function closedSinceMs(t: OrgThread): number | null {
   if (!t.closed || closedKept(t)) return null;
-  const ms = Date.parse(t.closed.at);
+  const ms = Math.max(Date.parse(t.closed.at), t.heldUntil ? Date.parse(t.heldUntil) : -Infinity);
   return Number.isFinite(ms) ? ms : null;
 }
 
@@ -557,6 +559,9 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.foldedUnder !== undefined) { const f = normalizeFoldedUnder(next.foldedUnder); if (f) next.foldedUnder = f; else delete next.foldedUnder; }
   if (next.wordsOver !== undefined) { const w = normalizeWordsOver(next.wordsOver); if (w) next.wordsOver = w; else delete next.wordsOver; }
   if (next.branchOf !== undefined) { const b = normalizeBranchOf(next.branchOf, next.id); if (b) next.branchOf = b; else delete next.branchOf; }
+  if (next.group !== undefined && next.group !== true) delete next.group;
+  if (next.holds !== undefined && next.holds !== true) delete next.holds;
+  if (next.heldUntil !== undefined && !(isStr(next.heldUntil) && Number.isFinite(Date.parse(next.heldUntil)))) delete next.heldUntil;
   if (next.branchRefused !== undefined) { const r = normalizeBranchRefused(next.branchRefused); if (r) next.branchRefused = r; else delete next.branchRefused; }
   if (next.layersRead !== undefined && !(isStr(next.layersRead) && Number.isFinite(Date.parse(next.layersRead)))) delete next.layersRead;
   if (next.fullTold !== undefined) { const f = normalizeFullTold(next.fullTold); if (f) next.fullTold = f; else delete next.fullTold; }
@@ -706,10 +711,13 @@ export function sortedThreads(threads: readonly OrgThread[]): OrgThread[] {
 /** Drop the closed threads past their week (and past the cap), as of `at`. */
 function prune(threads: OrgThread[], at: string): OrgThread[] {
   const now = Date.parse(at);
-  const expired = (t: OrgThread) => Number.isFinite(now) && now - Date.parse(t.closed!.at) > CLOSED_KEEP_MS;
-  // A closed thread still holding a reply of his on its way, or a finished close he has not read, stays (closedKept).
-  const closed = threads.filter((t) => !isOpen(t) && !closedKept(t)).sort((a, b) => b.closed!.at.localeCompare(a.closed!.at));
-  const drop = new Set([...closed.filter(expired), ...closed.slice(CLOSED_KEPT)].map((t) => t.id));
+  const expired = (t: OrgThread) => { const since = closedSinceMs(t); return since !== null && now - since > CLOSED_KEEP_MS; };
+  // A closed thread still holding a reply of his on its way, or a finished close he has not read, stays (closedKept);
+  // so does one a thread hangs under, read off the links here: a delete is for good, so no stored mark decides it.
+  const parents = parentIds(threads);
+  const closed = threads.filter((t) => !isOpen(t) && !closedKept(t) && !parents.has(t.id)).sort((a, b) => b.closed!.at.localeCompare(a.closed!.at));
+  // The cap takes none that held a thread this week: his Undo of that puts it back under one that is here.
+  const drop = new Set([...closed.filter(expired), ...closed.filter((t) => !t.heldUntil).slice(CLOSED_KEPT)].map((t) => t.id));
   return drop.size ? threads.filter((t) => !drop.has(t.id)) : threads;
 }
 
@@ -2148,7 +2156,7 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   if (carry?.raises && carried && next.state !== 'needs' && turn.state !== 'working') next.state = 'answered';
   // It stays as a closed record pointing at the thread it went into (thread-merged-record.ts).
   // Its branches hang under the thread it went into (thread-layers.ts).
-  let threads = branchesAfterMerge(threadsAfterMerge(file.threads, from, next, by, at, opts.record !== false), fromId, intoId);
+  let threads = branchesAfterMerge(threadsAfterMerge(file.threads, from, next, by, at, opts.record !== false), from, intoId);
   const kept = threads.find((t) => t.id === intoId) ?? next;
   if (opts.undo && opts.record !== false) {
     // The merged thread with his reading made marks (preserveReaction: its messages carry them on), and the kept

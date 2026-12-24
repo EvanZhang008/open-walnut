@@ -389,14 +389,25 @@ export function replaceNode(node: string, file: ThreadsFile, mark: JsonMark): vo
   setJsonMark(node, mark, { clearDirty: true })
 }
 
-/** Delete a node's closed threads past their week (the sweep): how many. */
-export function dropExpired(node: string, now = Date.now()): number {
+/**
+ * Delete a node's closed threads past their week (the sweep): how many went. One anything hangs under
+ * is kept, by the links threads-model.ts prune reads (thread-layers-view.ts parentIds). A row stored
+ * before a write marked it (`holds`: thread-layers.ts parentsKept), or by an older release, is marked
+ * here first (`marked`), before anything under it goes: it is read again, and its week starts when the
+ * last one leaves.
+ */
+export function dropExpired(node: string, now = Date.now()): { dropped: number; marked: number } {
   const h = threadsDb()
   const cut = now - CLOSED_KEEP_MS
+  const due = h.prepare('SELECT id FROM threads WHERE node = ? AND closed = 1 AND closed_at < ?').pluck()
   return h.transaction(() => {
-    const ids = h.prepare('SELECT id FROM threads WHERE node = ? AND closed = 1 AND closed_at < ?').pluck().all(node, cut) as string[]
+    if (due.get(node, cut) === undefined) return { dropped: 0, marked: 0 }
+    const marked = h.prepare(`UPDATE threads SET closed_at = NULL, body = json_set(body, '$.holds', json('true'))
+      WHERE node = ? AND closed = 1 AND json_extract(body, '$.holds') IS NULL
+        AND id IN (SELECT json_extract(body, '$.branchOf.id') FROM threads WHERE node = ?)`).run(node, node).changes
+    const ids = due.all(node, cut) as string[]
     const del = statements(h)
     for (const id of ids) { del.dropThread.run(node, id); del.dropMessagesFrom.run(node, id, 0) }
-    return ids.length
+    return { dropped: ids.length, marked }
   })()
 }

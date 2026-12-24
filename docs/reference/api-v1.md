@@ -1312,15 +1312,20 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
 - Threads under a parent (additive, 2026-12-02, experiment `threads_layers`): a thread may carry
   `branchOf: { id, name?, by, at, via? }` (stored): `id` the thread (`th-...`) or named parent
   (`tp-...`) it branched from, `name` a named parent's name (for a thread, its title then), `by` the
-  writer, `via` `said` (a session), `moved` (the user) or `split`. With the experiment on, each thread
-  of `GET .../threads` under a parent also carries `parent: { id, title, named }` (projected: the
-  root, one level only, `title` the parent thread's title or the named parent's name). `PATCH
+  writer, `via` `said` (a session), `moved` (the user) or `split`. Parents nest without limit (2026-12-22): `branchOf` is the thread right above.
+  With the experiment on, each thread an answer carries under a parent also carries `parent: { id,
+  title, named }` and `rootOf: { id, name }` (projected: the top of its chain, `title` and `name` that
+  thread's title), so a client that draws one level reads `rootOf` in place of `branchOf`; and with
+  `threads_conversation_status` `treeStatus`, the most urgent of itself and everything below it, whatever the
+  list left out, only when that differs from its own `status5.thread` (which every list and count reads). `PATCH
   .../threads/:thread` takes `branch_of` (a `th-` or `tp-` id; `""` takes it out) and `branch_name`
   (a named parent's name, for an Undo of its last branch); `POST .../threads/open` takes `branch_of`.
-  A branch of a branch is stored under its root; a thread under its own branch answers `409
+  A thread under itself answers `400`, under anything below it `409
   bad_input`, an unknown id `404 no_thread`, a closed thread `409 thread_closed`, a malformed id
   `400`. `POST /api/v1/tasks/:id/thread-parents { name, threads: [th-...] }` names a parent over them
-  (`201 { task_id, parent: { id, name }, threads }`), `PATCH /api/v1/tasks/:id/thread-parents/:parent
+  (`201 { task_id, parent: { id, name }, threads }`): a closed thread with no message, marked `group`
+  (`th-...`; one stored before 2026-12-22 is a name on its branches, `tp-...`, until the node's next
+  write makes it a thread, which that old id still names), `PATCH /api/v1/tasks/:id/thread-parents/:parent
   { name }` renames it (`404 no_thread` for one no thread carries). Moving or merging carries
   `branchOf` with the thread; the merged thread's branches hang under the thread it went into.
 - Walnut's own placements (additive, 2026-12-02, experiment `threads_layers_auto`): `branchOf.via`

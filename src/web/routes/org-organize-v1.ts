@@ -53,6 +53,7 @@ import { log } from '../../logging/index.js'
 import { isFollower } from '../../core/server-role.js'
 import { THREAD_ID_RE, threadIdNow } from '../../core/org/threads-model.js'
 import { patchThread, readThreads } from '../../core/org/threads-store.js'
+import { inItsTree } from '../../core/org/thread-layers-served.js'
 import { OrganizeGuardError } from '../../core/org/organize/guards.js'
 import { actionList, isOrganizeActionId, ORGANIZE_ACTIONS, organizeAction } from '../../core/org/organize/registry.js'
 import { effectivePrompt, OrganizePromptError, resetPrompt, savePrompt } from '../../core/org/organize/prompts.js'
@@ -222,7 +223,7 @@ orgOrganizeV1Router.post('/org/organize/merges/apply', route(async (req, res) =>
   const { from, into } = pairOf(b)
   const { by } = await callerOf(req)
   const thread = await refusals(() => applyMerge(task.id, from, into, by))
-  res.json({ merged: from, thread })
+  res.json({ merged: from, thread: await inItsTree(task.id, thread) })
 }))
 
 orgOrganizeV1Router.post('/org/organize/merges/skip', route(async (req, res) => {
@@ -244,7 +245,7 @@ orgOrganizeV1Router.post('/org/organize/merges/split-back', route(async (req, re
   const { by } = await callerOf(req)
   const out = await refusals(() => splitBack(task.id, into, from, by))
   if (!out.thread) throw new RouteError(409, 'not_merged', 'That thread holds no message a merge of the other brought in: there is nothing to split back.', { thread: into, from })
-  res.json({ thread: out.thread, messages: out.messages })
+  res.json({ thread: await inItsTree(task.id, out.thread), messages: out.messages })
 }))
 
 orgOrganizeV1Router.post('/org/organize/reopen', route(async (req, res) => {
@@ -260,7 +261,7 @@ orgOrganizeV1Router.post('/org/organize/reopen', route(async (req, res) => {
   const out = await refusals(() => reopenOrganizeClose(task.id, id, at, by))
   if ('missing' in out) throw new RouteError(404, 'no_thread', 'That thread is not on this node.', { thread: id })
   if ('now' in out) throw new RouteError(409, 'not_organize_close', notOrganizeCloseWords(out.now), { thread: id, now: out.now, title: out.title })
-  res.json({ thread: out.thread })
+  res.json({ thread: await inItsTree(task.id, out.thread) })
 }))
 
 orgOrganizeV1Router.post('/org/organize/outdated', route(async (req, res) => {
@@ -283,5 +284,5 @@ orgOrganizeV1Router.post('/org/organize/outdated', route(async (req, res) => {
   // The thread's own write, with the flag alone: nothing else of the card moves, nothing is marked read.
   const thread = await patchThread(task.id, id, { outdated: why }, by, source)
   log.task.info('organize: a card flagged outdated', { taskId: task.id, threadId: id, by, on: !!why })
-  res.json({ thread })
+  res.json({ thread: await inItsTree(task.id, thread) })
 }))

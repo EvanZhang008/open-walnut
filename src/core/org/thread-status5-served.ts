@@ -14,12 +14,16 @@ export { conversationStatusOn } from './conversation-status-switch.js';
 /** What one served thread gains. */
 export type Status5Field = { status5?: Status5 };
 
-/** `{ status5 }` of one thread at `now`, or nothing for a record the rule cannot read (logged, never thrown: a read never fails on it). */
-export function status5Field(t: object, now: number, work: Work5 = {}): Status5Field {
+/**
+ * `{ status5 }` of one thread at `now`, or nothing for a record the rule cannot read (logged, never
+ * thrown: a read never fails on it). A thread judged in its tree already (thread-layers-served.ts, which
+ * asks with `children`: what is right below it says) keeps the one it has.
+ */
+export function status5Field(t: object, now: number, work: Work5 = {}, children: readonly ThreadStatus5[] = []): Status5Field {
   try {
     const x = t as Status5Thread;
-    if (!Array.isArray(x.messages)) return {};
-    return { status5: status5Of(x, now, [], work) };
+    if ('status5' in t || !Array.isArray(x.messages)) return {};
+    return { status5: status5Of(x, now, children, work) };
   } catch (err) {
     log.task.warn('org thread status5: not judged', { threadId: (t as { id?: unknown }).id, error: err instanceof Error ? err.message : String(err) });
     return {};

@@ -185,14 +185,16 @@ export function askThreadsView(file: ThreadsFile, on = askThreadsNow()): Threads
  * (threads-store.ts mutateThreads, the one write every write by id goes through): off, the threads
  * askThreadsView leaves out are taken out before the write, so an update, a close, a merge, a split,
  * a move, a message naming one, a card line or a place finds no such id, exactly as for an id that
- * does not exist; `back` puts them again where they were, untouched. On, or nothing hidden: the file
- * itself, and `back` returns what was written. Pure.
+ * does not exist; `back` puts them again where they were, untouched. `hidden`: those threads, for a rule
+ * about what is stored (a closed parent one of them hangs under stays: thread-layers.ts parentsKept). On, or
+ * nothing hidden: the file itself, and `back` returns what was written. Pure.
  */
-export function askThreadsWriteView(stored: ThreadsFile, on = askThreadsNow()): { view: ThreadsFile; back: (written: ThreadsFile) => ThreadsFile } {
+export function askThreadsWriteView(stored: ThreadsFile, on = askThreadsNow()): { view: ThreadsFile; hidden: readonly OrgThread[]; back: (written: ThreadsFile) => ThreadsFile } {
   const view = askThreadsView(stored, on);
-  if (view === stored) return { view, back: (written) => written };
+  if (view === stored) return { view, hidden: [], back: (written) => written };
   return {
     view,
+    hidden: stored.threads.filter(walnutsOwnAskThread),
     back: (written) => {
       if (written === view) return stored;
       const ids = new Set(written.threads.map((t) => t.id));

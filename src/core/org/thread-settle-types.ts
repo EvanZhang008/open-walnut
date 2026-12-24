@@ -18,6 +18,8 @@ export interface SettleOpts {
   tasks?: ReadonlyMap<string, SettleTask>;
   /** Per thread id, what the node's view adds (nodeView): read with the stored thread. */
   extras?: ReadonlyMap<string, ThreadExtras>;
+  /** The threads with an open sub-card (thread-layers-view.ts withOpenSubCards), read once for a pass over the list. Absent: asked for the one thread. */
+  openBelow?: ReadonlySet<string>;
   awayMs?: number;
   /**
    * Only his messages up to this time count (the end of the turn being settled): a message he sent

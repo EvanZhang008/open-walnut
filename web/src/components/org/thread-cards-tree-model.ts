@@ -11,13 +11,15 @@
  *   group's rows and never moves one (a family that went to another group when he folded or opened
  *   one changed two counts under his press). The List's order puts what is for him first and what is
  *   over last, so a family with a member that is for him stands in a group that is for him, and a
- *   live parent never stands in a group of what is over. The parent leads, its sub-threads follow in
- *   the List's order, one indent in.
+ *   live parent never stands in a group of what is over. The parent leads, and right under each thread
+ *   stands what is below it, at any depth, one more indent in for each level, in the List's order at
+ *   each. A parent that only groups (thread-layers.ts groupThread) is a row like any other parent: its
+ *   title and the status of what is below it.
  *   A member of a family that the List draws in another list is a RELATIVE where the Tree draws it
  *   (relativeIn): it stands there only to stay with its family. A list's head counts its own cards, as
  *   the List's head does, and says the relatives beside that number ("9 + 5 related"); a relative's
- *   row is drawn as every other row, with its own state's word.
- *   Sub-threads of a named parent (a name a session gave siblings, no thread of its own) stand
+ *   row is drawn as every other row.
+ *   Sub-threads of a named parent from before it was a thread (a name on its branches only) stand
  *   together where the first of them stands, under that name.
  *   One row per thread id: a thread moved to a task below leaves a closed pointer here under the same
  *   id as its record that came up from below, and the Tree draws the record (where its work is).
@@ -27,17 +29,17 @@
  */
 import { parentLines, type ParentLine } from '@open-walnut/thread-groups';
 import type { OrgThread } from '@/api/org-threads';
+import { layerTree, rootsOf, standsHere } from '../../../../src/core/org/thread-layers-view';
 import { decidesHere } from '@open-walnut/thread-view';
-import { liveHere } from './request-view-model';
 
 /**
  * Each live thread's parent here, by thread id: its line (parentLines, as the cards' "Parent:" line
- * reads it) when the parent is a named parent or a live thread of this node; a parent no longer here
- * leaves the thread at the top. Pure.
+ * reads it) when the parent is a named parent or a live thread of this node (standsHere, the rule the
+ * statuses read too); a parent no longer here leaves the thread at the top. Pure.
  */
 export function parentsHere(all: readonly OrgThread[], walnutOn: boolean): Map<string, ParentLine> {
   const lines = parentLines(all, walnutOn);
-  const live = new Set(all.filter(liveHere).map((t) => t.id));
+  const live = new Set(all.filter(standsHere).map((t) => t.id));
   const out = new Map<string, ParentLine>();
   for (const [id, line] of lines) if (live.has(id) && (line.named || live.has(line.id))) out.set(id, line);
   return out;
@@ -46,8 +48,8 @@ export function parentsHere(all: readonly OrgThread[], walnutOn: boolean): Map<s
 /** The List's lists with each family together (see the header). */
 export interface Families<K extends string> {
   lists: Record<K, OrgThread[]>;
-  /** The rows drawn one indent in: a sub-thread under its parent, or under its named parent's name. */
-  child: ReadonlySet<OrgThread>;
+  /** The rows drawn indented, with how many levels in: 1 right under a top parent or a named parent's name, one more for each level below. */
+  child: ReadonlyMap<OrgThread, number>;
   /** The first sub-thread of a named parent, with that name: said on a line above its row. */
   named: ReadonlyMap<OrgThread, string>;
   /** The rows drawn in a list that is not their own (relativeIn): there only with their family. */
@@ -90,49 +92,41 @@ export function inFamilies<K extends string>(lists: Readonly<Record<K, readonly 
   // The node's own threads by id: only they have a parent here, or are one.
   const own = new Map<string, OrgThread>();
   for (const { t } of rows) if (!t.owner && !own.has(t.id)) own.set(t.id, t);
-  // The family a thread is in, by its head's id: its parent's (a parent of a parent: the topmost, so no
-  // row is drawn twice), a named parent's name id, or none (a thread alone, or a parent not drawn here).
-  const familyOf = (t: OrgThread): { id: string; name?: string } | null => {
-    if (t.owner || own.get(t.id) !== t) return null;
-    let line = parents.get(t.id);
-    for (let hops = 0; line && !line.named && hops < 8; hops++) {
-      const up = own.has(line.id) ? parents.get(line.id) : undefined;
-      if (!up) break;
-      line = up;
-    }
-    if (!line) return null;
-    if (line.named) return { id: line.id, name: line.title };
-    return own.has(line.id) && line.id !== t.id ? { id: line.id } : null;
-  };
-  const under = new Map<string, OrgThread[]>();
+  // Each thread right under its parent when that one is drawn here, or under a named parent (a parent not
+  // drawn leaves it at the top): the one read of the tree (thread-layers-view.ts layerTree), a ring opened.
   const names = new Map<string, string>();
-  for (const { t } of rows) {
-    const f = familyOf(t);
-    if (!f) continue;
-    (under.get(f.id) ?? under.set(f.id, []).get(f.id)!).push(t);
-    if (f.name !== undefined) names.set(f.id, f.name);
+  const tree = layerTree([...own.values()].map((t) => {
+    const p = parents.get(t.id);
+    if (p?.named) names.set(p.id, p.title);
+    return { id: t.id, ...(p && (p.named || own.has(p.id)) ? { branchOf: { id: p.id, by: '', at: '' } } : {}) };
+  }));
+  const roots = rootsOf(tree);
+  const familyOf = (id: string): string => roots.get(id)?.id ?? id;
+  // Each family's rows as they stand: every thread, then what is below it, in the List's order at each level.
+  const family = new Map<string, OrgThread[]>();
+  const child = new Map<OrgThread, number>();
+  for (const id of tree.order) {
+    const t = own.get(id)!;
+    const f = familyOf(id);
+    (family.get(f) ?? family.set(f, []).get(f)!).push(t);
+    const up = tree.up.get(id);
+    if (up) child.set(t, (own.has(up.id) ? child.get(own.get(up.id)!) ?? 0 : 0) + 1);
   }
   const out = Object.fromEntries(order.map((k) => [k, [] as OrgThread[]])) as Record<K, OrgThread[]>;
-  const child = new Set<OrgThread>();
   const named = new Map<OrgThread, string>();
   const relative = new Set<OrgThread>();
   const placed = new Set<OrgThread>();
   for (const { k, t } of rows) {
     if (placed.has(t)) continue;
-    const f = familyOf(t);
-    const key = f?.id ?? (own.get(t.id) === t ? t.id : null);
-    const subs = key === null ? [] : under.get(key) ?? [];
-    // The family's head: the parent's own row (none for a named parent, and none for a thread alone but itself).
-    const head = f ? (names.has(f.id) ? null : own.get(f.id)!) : t;
-    for (const m of [...(head ? [head] : []), ...subs]) {
-      // Once each, whatever the stored parents say (a ring of parents in old data).
-      if (placed.has(m)) continue;
+    const f = !t.owner && own.get(t.id) === t ? familyOf(t.id) : null;
+    const members = f === null ? [t] : family.get(f)!;
+    for (const m of members) {
       placed.add(m);
       out[k].push(m);
-      if (m !== head) child.add(m);
       if (relativeIn(ownList.get(m) ?? k, k)) relative.add(m);
     }
-    if (f && !head && subs[0]) named.set(subs[0], names.get(f.id)!);
+    const name = f === null ? undefined : names.get(f);
+    if (name !== undefined) named.set(members[0]!, name);
   }
   return { lists: out, child, named, relative };
 }

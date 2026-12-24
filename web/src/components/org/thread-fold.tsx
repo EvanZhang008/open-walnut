@@ -9,7 +9,7 @@
  * (thread-fold-default.ts): his Show or × wins and is kept, and its line says when a reply waits
  * unread (the unread dot) with the newest words.
  */
-import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { keepAt, scrollerOf } from '@/hooks/scroll-jump';
 import { viewOf } from '@/utils/clip-ancestors';
@@ -41,7 +41,7 @@ import { useAckStaysOf } from './ack-stay-store';
 import { foldHeld, readHeld } from './ack-stay';
 import { useKeysBelow } from './keys-below';
 import { cardFolds, useDrawnOpen } from './drawn-open';
-import type { HeadStatus } from './conversation-status';
+import { treeBadgeOf, type HeadStatus } from './conversation-status';
 import { AtPressRoot, FoldedStayLabel } from './stay-label';
 import { CARD_ROWS } from './leave-motion-names';
 import { STAY_GREYED, STAY_LIVE } from '@/utils/stay-live';
@@ -334,7 +334,7 @@ export const THREAD_CLOSE_LABEL = 'Fold it to one line in this list: the thread 
  * card's head never does, nor a sentence of its boxes' words (`boxWords`, the open card's everyBoxText): folded and open, the card says the same line.
  *
  * In the Tree (thread-tree-row.ts) this same row is every thread's row: its Show goes to the card in
- * the List, a sub-thread is one indent in, the row he came from is marked, and it names the task the
+ * the List, a sub-thread is one indent in for each level it is down, the row he came from is marked, and it names the task the
  * card names in the List (the task below it came from, or the one it was moved from).
  */
 export const ThreadFoldedItem = memo(function ThreadFoldedItem({ t, badge, onShow, latest: given, desc, description, boxWords, unread = false, byDefault = false, writing = false }: { t: OrgThread; badge: ThreadBadge; onShow: () => void; latest?: string | null; desc?: { at?: string } | null; description?: string | null; boxWords?: readonly (string | null | undefined)[]; unread?: boolean; byDefault?: boolean; writing?: boolean }) {
@@ -355,7 +355,10 @@ export const ThreadFoldedItem = memo(function ThreadFoldedItem({ t, badge, onSho
   // Held by his Acknowledge alone: narrow, its check mark says so without the word (thread-keys-below.css); any other word is drawn.
   const acked = useAckStaysOf((m) => readHeld(m, t.id));
   const li = useRef<HTMLLIElement>(null);
-  const child = !!row?.child;
+  const level = row?.level ?? 0;
+  // The threads below it are drawn right under it here, so it says the most urgent of them (as its card's word is said: by the one switch).
+  const rolls = !!row && names;
+  const said = useMemo(() => (rolls ? treeBadgeOf(badge, t) : badge), [rolls, badge, t]);
   const above = row?.nameAbove;
   // The task the row names: among its words, after its line, where it gives way before the title does (org-requests.css). A greyed row says its stay there instead.
   const from = row && !held ? taskLabelOf(t, row.tree.now().name) : null;
@@ -370,10 +373,10 @@ export const ThreadFoldedItem = memo(function ThreadFoldedItem({ t, badge, onSho
   : <span className={FOLD_WORDS} data-testid="org-thread-title">{title}</span>;
   return (<>
     {above !== undefined && <li className="org-thread-tree-name" data-testid="org-thread-tree-name">{above}</li>}
-    <li ref={li} className={`org-thread-folded${oneLine || row ? ' is-one-line' : ''}${child ? ' is-branch' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-owner={t.owner?.task_id} data-state={t.closed ? 'closed' : t.state} data-group={badge.group} data-user-folded="true" data-fold-default={byDefault ? 'true' : undefined} data-unread={unread ? 'true' : undefined} data-writing={writing ? 'true' : undefined} {...(held ? { ...stay, ...STAY_GREYED, ...(acked ? { 'data-stay-ack': '' } : {}) } : {})} {...(row ? { 'data-depth': child ? 1 : 0, 'aria-current': row.current ? 'true' as const : undefined } : {})}>
+    <li ref={li} className={`org-thread-folded${oneLine || row ? ' is-one-line' : ''}${level ? ' is-branch' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-owner={t.owner?.task_id} data-state={t.closed ? 'closed' : t.state} data-group={badge.group} data-user-folded="true" data-fold-default={byDefault ? 'true' : undefined} data-unread={unread ? 'true' : undefined} data-writing={writing ? 'true' : undefined} {...(held ? { ...stay, ...STAY_GREYED, ...(acked ? { 'data-stay-ack': '' } : {}) } : {})} {...(row ? { 'data-depth': level, ...(level ? { style: { '--tree-level': level } as CSSProperties } : {}), 'aria-current': row.current ? 'true' as const : undefined } : {})}>
       <AtPressRoot scope={CARD_ROWS}>
       <AskFoldLine testId="org-thread-folded" showTestId="org-thread-show" onShow={row ? () => row.tree.now().open(t, li.current) : onShow} title={row ? TREE_ROW_TITLE : "Show this thread's card"} {...(row ? { goesTo: treeRowLabel(title) } : {})}
-        mark={held ? <></> : <ThreadState badge={badge} threadId={t.id} unread={unread} />} words={words}
+        mark={held ? <></> : <ThreadState badge={said} threadId={t.id} unread={unread} />} words={words}
         {...(held ? { live: STAY_LIVE } : {})}
         extra={held ? <FoldedStayLabel threadId={t.id} /> : (<>
           {writing && <span className="session-working-label org-thread-folded-writing" data-testid="org-thread-folded-writing">Writing</span>}

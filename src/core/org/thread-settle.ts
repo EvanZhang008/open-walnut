@@ -36,7 +36,7 @@ import { actMarked, answerShareable, markSeen, ThreadError, type OrgThread, type
 import { doneDayPassed, proofsIn, setDoneKindRead } from './thread-done-kind.js';
 import { closedByHim, reopened, settledByWalnut } from './thread-closed-by.js';
 import { branchKeepsParentNow } from './thread-layers-switch.js';
-import { hasOpenSubCard, openSubCards } from './thread-layers-view.js';
+import { hasOpenSubCard, openSubCards, withOpenSubCards } from './thread-layers-view.js';
 import type { SettleOpts } from './thread-settle-types.js';
 export type { SettleTask, ThreadExtras, SettleOpts } from './thread-settle-types.js';
 
@@ -129,7 +129,7 @@ export function cardAsksHim(t: Pick<OrgThread, 'reply' | 'messages'>): boolean {
  * him, an open sub-card hangs under it (threads_branch_keeps_parent), or what he read is not plainly
  * its answer (answerUnseen). Pure but for that switch.
  */
-export function waitsOnHim(stored: OrgThread, file: ThreadsFile, opts: Pick<SettleOpts, 'now' | 'tasks' | 'extras'>): SettleStay | null {
+export function waitsOnHim(stored: OrgThread, file: ThreadsFile, opts: Pick<SettleOpts, 'now' | 'tasks' | 'extras' | 'openBelow'>): SettleStay | null {
   const x = opts.extras?.get(stored.id);
   const t = x ? { ...stored, ...x } as OrgThread : stored;
   if (t.state === 'needs' || t.options?.length) return 'needs';
@@ -147,7 +147,7 @@ export function waitsOnHim(stored: OrgThread, file: ThreadsFile, opts: Pick<Sett
   // threads_branch_keeps_parent: a matter card with an open sub-card under it stays while that work
   // runs (2026-12-12, r27: a card a session's sub-card opened again was settled in the same turn end;
   // review r27 M1: the day clock closed it too).
-  if (branchKeepsParentNow() && hasOpenSubCard(file.threads, t.id)) return 'running';
+  if (branchKeepsParentNow() && (opts.openBelow ? opts.openBelow.has(t.id) : hasOpenSubCard(file.threads, t.id))) return 'running';
   return answerUnseen(t, file);
 }
 
@@ -293,6 +293,9 @@ export function settledThread(t: OrgThread, seenAt: string, at: string, why: Thr
   return { ...rest, updatedAt: at, by: 'agent', closed: { how: 'acked', at, by: 'agent', settled: why } };
 }
 
+/** `opts` for a pass over every thread of `file`: what is asked of its tree is read once. */
+const passOver = <O extends object>(file: ThreadsFile, opts: O): O & Pick<SettleOpts, 'openBelow'> => (branchKeepsParentNow() ? { ...opts, openBelow: withOpenSubCards(file.threads) } : opts);
+
 /**
  * Every done thread of `file` (thread-done-kind.ts) a day after its newest answer, he having done
  * nothing: closed, "Done, a day passed". One he watches or snoozed, or one that holds anything of
@@ -302,8 +305,9 @@ export function doneDayFile(file: ThreadsFile, opts: Pick<SettleOpts, 'now' | 't
   const now = opts.now;
   const at = new Date(now).toISOString();
   const closed: string[] = [];
+  const pass = passOver(file, opts);
   const threads = file.threads.map((t) => {
-    if (t.opener || t.movedTo || !doneDayPassed(t, now) || waitsOnHim(t, file, opts)) return t;
+    if (t.opener || t.movedTo || !doneDayPassed(t, now) || waitsOnHim(t, file, pass)) return t;
     closed.push(t.id);
     return settledThread(t, at, at, 'day');
   });
@@ -314,9 +318,10 @@ export function doneDayFile(file: ThreadsFile, opts: Pick<SettleOpts, 'now' | 't
 export function settleFile(file: ThreadsFile, opts: SettleOpts & { except?: ReadonlySet<string> }): { file: ThreadsFile; closed: string[] } {
   const at = new Date(opts.now).toISOString();
   const closed: string[] = [];
+  const pass = passOver(file, opts);
   const threads = file.threads.map((t) => {
     if (opts.except?.has(t.id)) return t;
-    const v = settleVerdict(t, file, opts);
+    const v = settleVerdict(t, file, pass);
     if (!v.closes) return t;
     closed.push(t.id);
     return settledThread(t, v.seenAt, at);

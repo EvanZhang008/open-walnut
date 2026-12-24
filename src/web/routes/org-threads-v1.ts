@@ -81,6 +81,7 @@ import { isLineThreadId, lineThreads } from '../../core/org/line-threads.js'
 import { fileThreadMessage, mergeThread, nodeView, openNodeThread, patchThread, readThreads, threadHolder, type AckSkipped, splitThread } from '../../core/org/threads-store.js'
 import { keepWent, lastWentFor, wentWordsFor, wordlessRecord, type WentWords } from '../../core/org/thread-went-words.js'
 import { nodeThreadsView } from '../../core/org/node-view.js'
+import { inItsTree, inTheirTree, layerFields } from '../../core/org/thread-layers-served.js'
 import { opTurn, writtenByTurn } from '../../core/org/turn-wrote.js'
 import { resolveThreadAnswers } from '../../core/org/thread-answers.js'
 import { answerReplacedInRequests } from '../../core/org/thread-answer-replaced.js'
@@ -481,7 +482,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
     if (!entries) return 'entered' in t ? { ...fields, ...kept, entered: undefined } : { ...fields, ...kept }
     return { ...fields, ...kept, entered: isBelow ? entries.other(t, listedSet!.has(t)) : entries.own(t.id) ?? entries.other(t, listedSet!.has(t)) }
   }
-  const parents = await layerParents(all)
+  const layers = await layerFields(task.id, all, now, threads.map((t) => t.id))
   // threads_card_stream: the node's turn ends whose card lines are written, by session (org/turn-cards-read.ts).
   const cardsRead = cardStreamNow() ? turnCardsRead(task.id) : undefined
   // threads_card_stream: his messages each session's running turn does not answer, so the live words go to the one it took (org/turn-queued.ts).
@@ -496,7 +497,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   const went = await wentP
   const out = inViewMemo(vm, () => [
     ...threads.map((t) => ({
-      ...(parents?.has(t.id) ? { parent: parents.get(t.id) } : {}),
+      ...layers?.get(t.id),
       ...markShared(answerMax === undefined ? t : clipAnswers(t, shared, answerMax, replyIsCard), shared, t),
       // A done thread (thread-done-kind.ts) counts for nothing, so a client that lists by `shown` (the
       // phone groups by state and has no Done group of its own) lists it out of his open cards too:
@@ -563,18 +564,6 @@ function clipAnswers(t: OrgThread, shared: ReadonlySet<string>, max: number, rep
 
 /** Each message whose answer is one reply shared with another thread says so (`shared`), judged
  *  over all of them: a client that reads part of the list, or cut answers, cannot tell by itself. */
-/**
- * threads_layers: the parent each thread hangs under, read over all of the node's own
- * (core/org/thread-layers-view.ts); null when off. With threads_layers_auto off, Walnut's own
- * placements are left out (branchesDrawn): the thread is its own card again, nothing rewritten.
- */
-async function layerParents(mine: readonly OrgThread[]) {
-  const { threadsLayersOn } = await import('../../core/org/thread-layers-switch.js')
-  if (!await threadsLayersOn()) return null
-  const [{ threadParents, branchesDrawn }, { layersAutoFlag }] = await Promise.all([import('../../core/org/thread-layers-view.js'), import('../../core/org/thread-layers-auto.js')])
-  return threadParents(branchesDrawn(mine, await layersAutoFlag.on()))
-}
-
 function markShared(t: OrgThread, shared: ReadonlySet<string>, whole: OrgThread = t): OrgThread & { reply_of?: string } {
   const replyOf = replyOfFor(whole)
   const replaced = replacedHolds(whole)
@@ -685,12 +674,12 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
   // This answer holds every message of the thread uncut: his replies on their way in it are seen,
   // before it goes, so the caller's next write already finds them so.
   await ownerSees(req, task.id, thread)
-  const parent = (await layerParents(all))?.get(thread.id)
+  const layers = await layerFields(task.id, all, undefined, [thread.id])
   const now = Date.now()
   const groupOf = await threadGroupFields(task, now)
   const listedOne = () => listedForHim(all, now).includes(thread)
   const went = (await wentP).get(thread.id)
-  res.json({ task_id: task.id, ...mergedFrom, thread: { ...(parent ? { parent } : {}), ...markShared(thread, shared), shown: shownToHim(thread, shared, now), counted: threadsForHim(all).includes(thread), ...(groupOf ? groupOf(thread, listedOne(), shared) : {}), ...(await enteredOne(task.id, thread, listedOne, now)), ...(went ? { went } : {}) } })
+  res.json({ task_id: task.id, ...mergedFrom, thread: { ...layers?.get(thread.id), ...markShared(thread, shared), shown: shownToHim(thread, shared, now), counted: threadsForHim(all).includes(thread), ...(groupOf ? groupOf(thread, listedOne(), shared) : {}), ...(await enteredOne(task.id, thread, listedOne, now)), ...(went ? { went } : {}) } })
 }))
 
 orgThreadsV1Router.post('/tasks/:id/threads', route(async (req, res) => {
@@ -727,7 +716,7 @@ orgThreadsV1Router.post('/tasks/:id/threads', route(async (req, res) => {
     const boxed = box ? await (await import('../../core/org/thread-capture.js')).boxFields({ threadId: thread!, box, ...(notLive ? { fileOnly: true } : {}) }) : {}
     const r = await replyOnThread({ viewer: task.id, node: there.node, threadId: thread!, text, images, by, at: atIso, ...(notLive ? { notLive: true as const } : {}), ...(cardSeen ? { cardSeen } : {}), ...boxed, ...(str(b, 'ask_id') ? { askId: str(b, 'ask_id') } : {}), ...(str(b, 'key') ? { key: str(b, 'key') } : {}) })
     const owner = (await poppedOne({ node: r.node, thread: r.thread })).owner
-    res.status(r.created ? 201 : 200).json({ task_id: task.id, thread: r.thread, message: r.message, created: r.created, duplicate: r.duplicate, owner, delivery: r.message.delivery })
+    res.status(r.created ? 201 : 200).json({ task_id: task.id, thread: await inItsTree(r.node, r.thread), message: r.message, created: r.created, duplicate: r.duplicate, owner, delivery: r.message.delivery })
     return
   }
   // Freedom first (the user, 12-21): a filing always goes through on its first call, whatever is open.
@@ -745,7 +734,7 @@ orgThreadsV1Router.post('/tasks/:id/threads', route(async (req, res) => {
       return choices.length ? { open_threads: open.chatChoiceLines(choices, undefined, work), words: open.chatChoiceWords(choices.length, out.thread.id).trim() } : {}
     }))
     : {}
-  res.status(out.created ? 201 : 200).json({ task_id: task.id, thread: out.thread, message: out.message, created: out.created, duplicate: out.duplicate, ...others })
+  res.status(out.created ? 201 : 200).json({ task_id: task.id, thread: await inItsTree(task.id, out.thread), message: out.message, created: out.created, duplicate: out.duplicate, ...others })
 }))
 
 /** The paths of the pictures a reply carries as uploads or inline, saved in the images folder. */
@@ -961,11 +950,11 @@ async function otherAsks(nodeId: string, by: ThreadWriter, put: boolean, thread:
   return note ? { other_asks: note } : {}
 }
 
-/** One thread just written, as the reads return it (with `askedIn` and `awaits`; `status5` by the one serializer), so a client's copy stays the same. */
+/** One thread just written, as the reads return it (with `askedIn` and `awaits`, and its place in the tree: inItsTree), so a client's copy stays the same. */
 async function projected(taskId: string, thread: OrgThread): Promise<OrgThread> {
   // As the node's list reads it (its shared view), so the client's copy is the list's.
   const read = (await nodeThreadsView(taskId, { reader: 'web' })).threads.find((t) => t.id === thread.id)
-  return (await withKnownAwaits([read ?? thread]))[0] ?? thread
+  return inItsTree(taskId, (await withKnownAwaits([read ?? thread]))[0] ?? thread)
 }
 
 orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) => {
@@ -1166,7 +1155,7 @@ orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', route(async (req, re
     const { writeWithinThread } = await import('../../core/org/request-apart.js')
     const thread = await writeWithinThread(node, id, message, b.within)
     log.task.info('org thread question taken apart', { taskId: task.id, ...(node !== task.id ? { owner: node } : {}), threadId: id, message, within: b.within })
-    res.json({ task_id: task.id, thread, within: b.within })
+    res.json({ task_id: task.id, thread: await inItsTree(node, thread), within: b.within })
     return
   }
   const by = await writerOf(req)
@@ -1177,8 +1166,9 @@ orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', route(async (req, re
   // Additive: `from_closed` when the source closed with it (nothing was left open on it), `merged_into`
   // when the message went straight into that thread (`thread` is then that thread, not a new one),
   // `already_split` when Walnut had taken it out before this call (thread-join-check.ts splitWhereItIs).
+  const [thread, from] = await inTheirTree(node, [out.thread, out.from])
   res.status(mergeInto || out.already ? 200 : 201).json({
-    task_id: task.id, thread: out.thread, from: out.from,
+    task_id: task.id, thread, from,
     ...(out.closedFrom ? { from_closed: true } : {}), ...(mergeInto ? { merged_into: mergeInto } : {}),
     ...(out.already ? { already_split: true } : {}),
   })
@@ -1197,7 +1187,7 @@ orgThreadsV1Router.post('/tasks/:id/threads/:thread/move', route(async (req, res
   const { moveThreadTo } = await import('../../core/org/thread-follow.js')
   const from = node === task.id ? task : (await (await import('../../core/task-manager.js')).listTasksByIds([node]))[0] ?? task
   const out = await moveThreadTo({ from, threadId: id, to, by, ...(str(b, 'why') ? { why: str(b, 'why') } : {}) })
-  res.json({ task_id: task.id, thread: out.thread, moved_to: out.to })
+  res.json({ task_id: task.id, thread: await inItsTree(out.to.task, out.thread), moved_to: out.to })
 }))
 
 /**
