@@ -312,7 +312,7 @@ const head = (c: Locator) => c.locator('[data-testid="org-thread-state"]').first
 for (const width of WIDTHS) {
   test(`${width}: his Reply on a question that waits leaves the card's open decision his`, async ({ page, request }) => {
     const id = idOf(width, 'own', 'asks'), waits = `${id.replace('th-', 'tm-').slice(0, -1)}2`, c = await openCard(page, width, id, HIS)
-    const box = c.locator(`[data-testid="org-thread-entry"][data-ack-id="${waits}"]`), decision = c.locator('[data-decision-box]'), words = 'slow:1500 The path side first'
+    const box = c.locator(`[data-testid="org-thread-entry"][data-entry="${waits}"]`), decision = c.locator('[data-decision-box]'), words = 'slow:1500 The path side first'
     await inMiddle(page, box.getByTestId('org-thread-box-reply'))
     await box.getByTestId('org-thread-box-reply').click()
     await box.getByTestId('org-thread-box-reply-field').locator('textarea').fill(words)
@@ -356,7 +356,9 @@ for (const width of WIDTHS) {
     await expect(c, 'the card is not greyed whole').not.toHaveAttribute('data-ack-stay')
     await expect(boxAck(c, older), 'the older one keeps its Acknowledge').toBeVisible()
     await expect(head(c)).toHaveText(/Need you to read/)
-    await expect(c.getByText(said).and(page.locator(':visible')), 'his line is on the card once').toHaveCount(1)
+    // Under the card, with whether the task has read it; with no decision held, it is a request of its own among the boxes too.
+    await expect(c.getByTestId('org-thread-popped-sent').getByText(said), 'his line stands under the card once').toHaveCount(1)
+    if (act === 'after') await expect(c.getByText(said).and(page.locator(':visible')), 'and nowhere else on it').toHaveCount(1)
     if (act === 'after') await expect(decision.locator('[data-chosen]'), 'and so is the option he picked').toHaveText(DAYS[1]!)
     expect(Math.abs((await c.evaluate((el) => el.getBoundingClientRect().top)) - top), 'the card stands where it stood').toBeLessThanOrEqual(1)
   })
