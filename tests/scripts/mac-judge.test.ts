@@ -113,6 +113,27 @@ describe('judgeMacGate', () => {
     expect(v.refuse).toEqual([])
     expect(v.wait.join(' ')).toMatch(re)
   })
+  // 2026-12-24: a window went by on `walnut-cloud run` clients at 0% CPU (their command runs on clouddev). Rows: [pid, ppid, command].
+  const others = (rows: Array<[number, number, string]>) => {
+    const ps = rows.map(([pid, ppid, cmd]) => `  ${pid}  ${ppid} Thu Dec  4 10:00:00 2026   501 ??       ${cmd}`).join('\n')
+    return judgeMacGate(gate({ ps: `${PS_PROD}\n${ps}` })).wait.map((w) => Number(/^another run is going: pid (\d+) /.exec(w)?.[1] ?? -1))
+  }
+  const CLIENT = '/bin/bash /Users/sam/.local/bin/walnut-cloud run ab12 --from /w -- bun run test:focus tests/a.test.ts'
+  it.each<[string, Array<[number, number, string]>]>([
+    ['the Mac side of walnut-cloud run', [[410, 1, CLIENT]]],
+    ['its own copies and its ssh', [[410, 1, CLIENT], [411, 410, CLIENT], [412, 411, '/usr/bin/ssh devbox cd /w && bun run test:focus']]],
+    ['the shell, the timeout and the session that wait for it', [[407, 1, '/Users/sam/.local/share/claude/versions/9.9.9 -p fix the vitest failure'], [408, 407, `-zsh -lc cd /w && timeout 900 ${CLIENT}`], [409, 408, `timeout 900 ${CLIENT}`], [410, 409, CLIENT]]],
+    ['a client started by name, or by a shell with options', [[410, 1, 'walnut-cloud run ab12 -- bun run test'], [411, 1, 'bash -x walnut-cloud run ab12 -- bun run test']]],
+  ])('does not wait for %s', (_n, rows) => { expect(others(rows)).toEqual([]) })
+  it.each<[string, Array<[number, number, string]>, number[]]>([
+    ['a real run beside a client', [[410, 1, CLIENT], [420, 1, 'bun run test:quick']], [420]],
+    ['a real run below the session that also waits for a client', [[407, 1, '/Users/sam/.local/share/claude/versions/9.9.9 -p go'], [410, 407, CLIENT], [420, 407, 'bun run test:quick']], [420]],
+    ['a shell between a build and its tests (no program of it names a run yet)', [[420, 1, '/bin/zsh -c cd /w && bun run build && bun run test'], [421, 420, 'node /w/node_modules/.bin/tsup']], [420]],
+    ['an ssh client with no walnut-cloud above it', [[420, 1, '/usr/bin/ssh devbox cd /w && bun run test']], [420]],
+    ['a script run by name', [[420, 1, '/bin/bash /w/scripts/run-ui-tests.sh -c a']], [420]],
+    ['another walnut-cloud verb', [[420, 1, '/bin/bash /Users/sam/.local/bin/walnut-cloud webkit playwright test']], [420]],
+    ['a program that only names the client later in its text', [[420, 1, 'bun run test:focus tests/walnut-cloud run ']], [420]],
+  ])('still waits for %s', (_n, rows, pids) => { expect(others(rows)).toEqual(pids) })
   it('a load of 3 per core is not a wait (the Mac sits at 2 to 4 per core all day with the CPU idle)', () => { expect(judgeMacGate(gate({ load: 42, ncpu: 14 })).verdict).toBe('go') })
   // 2026-12-23: load 231 on 14 cores with 21% idle, nearly all of it threads of other programs; a load line would never have opened.
   it('a high load alone is not a wait while enough CPU is idle', () => {

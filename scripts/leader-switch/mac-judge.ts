@@ -120,6 +120,22 @@ const parsePsRows = parsePs
 /** Processes that are somebody's own test run or build on a Mac (the iOS line runs on Evan's Mac every day): the rehearsal waits for them. */
 const BUSY_RE = /\b(xcodebuild|maestro|vitest|swift-build|swiftc|run-ui-tests|ios-fleet-test)\b|simctl (boot|install|launch|spawn)|playwright (test|install)|bun (run )?test|walnut-pw|--ephemeral/
 
+/** The Mac's side of `walnut-cloud run <task> --from <dir> -- CMD`: CMD runs on clouddev, and this process waits for it. */
+const CLOUD_CLIENT_RE = /^(?:(?:\/\S*\/)?(?:ba|z)?sh (?:-\S+ )*)?(?:\S*\/)?walnut-cloud run /
+/**
+ * Somebody else's test runs and builds on this Mac. Left out: each `walnut-cloud run` client, what it started, and what waits above it
+ * (the shell or script that called it), which all name CMD in their text and do no work here. On 2026-12-24 the rehearsal waited 17
+ * minutes, the last of them for such clients at 0% CPU, until the person was back. A shell or an ssh with no such client is
+ * counted by its text as before: its run may be between two programs (a build before its tests).
+ */
+export function otherRuns<R extends { pid: number; ppid: number; cmd: string }>(rows: readonly R[]): R[] {
+  const byPid = new Map(rows.map((r) => [r.pid, r]))
+  const chain = (r: R): R[] => { const out: R[] = []; for (let p = byPid.get(r.ppid); p && p.pid > 1 && !out.includes(p) && p !== r; p = byPid.get(p.ppid)) out.push(p); return out }
+  const clients = new Set(rows.filter((r) => CLOUD_CLIENT_RE.test(r.cmd)))
+  const above = new Set([...clients].flatMap(chain))
+  return rows.filter((r) => BUSY_RE.test(r.cmd) && !clients.has(r) && !above.has(r) && !chain(r).some((p) => clients.has(p)))
+}
+
 /** The run id of a run root (/private/tmp/wrb-<run>); null for the placeholder root of a first gate (wrb-none) or anything else. */
 export function runOfRoot(root: string | null): string | null {
   const m = /^\/private\/tmp\/wrb-([A-Za-z0-9]+)$/.exec(root ?? '')
@@ -236,7 +252,7 @@ export function judgeMacGate(f: GateFacts, o: { ownPids?: number[]; run?: string
   check('wait', 'playwright-lease', f.pwLease.length > 0, () => `a Playwright lease is held (${f.pwLease.slice(0, 2).join(', ')})`, { n: f.pwLease.length })
   check('wait', 'simulator-lock', !!f.simLock, () => `the iOS simulator lock is held (${f.simLock.split('\n')[0]!.slice(0, 80)})`)
   const own = new Set([...(o.ownPids ?? []), ...gateOwnPids(f)])
-  const busy = f.rows.filter((r) => !own.has(r.pid) && BUSY_RE.test(r.cmd)).slice(0, 4)
+  const busy = otherRuns(f.rows).filter((r) => !own.has(r.pid)).slice(0, 4)
   checks.push({ name: 'no-other-run', ok: busy.length === 0, kind: 'wait', ...(busy.length ? { pids: busy.map((r) => r.pid) } : {}) })
   for (const r of busy) wait.push(`another run is going: pid ${r.pid} ${r.cmd.slice(0, 80)}`)
   // A deploy of the Mac's production under way at the gate (the deploy tool's own processes, the same classifier the production verdict uses) is
