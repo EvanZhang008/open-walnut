@@ -19,6 +19,8 @@ let held: Config | undefined;
 /** The newest ask: an answer to an older one says nothing. */
 let asked = 0;
 let asking = false;
+/** The last ask failed: `held` may be old, so the next view asks again. */
+let missed = false;
 let bound = false;
 const views = new Set<() => void>();
 /** The value each reader last got: an equal part of a newer config is the same value, so no view draws for it. */
@@ -29,10 +31,10 @@ function ask(): void {
   asking = true;
   fetchConfig().then((c) => {
     if (mine !== asked) return;
-    asking = false;
+    asking = missed = false;
     held = c;
     for (const tell of [...views]) tell();
-  }, () => { if (mine === asked) asking = false; });
+  }, () => { if (mine === asked) { asking = false; missed = true; } });
 }
 
 /** The held answer may be old: asked again for the views on the page, dropped with none. */
@@ -47,7 +49,7 @@ function subscribe(tell: () => void): () => void {
     bound = true;
     for (const name of ['config:changed', '_ws:reconnected']) wsClient.onEvent(name, outdated);
   }
-  if (!held && !asking) ask();
+  if ((!held || missed) && !asking) ask();
   return () => { views.delete(tell); };
 }
 
@@ -64,5 +66,5 @@ export function useConfigPart<T>(pick: (c: Config) => T, unread: T): T {
 
 /** Tests start with nothing held. */
 export function resetConfigPartForTest(): void {
-  held = undefined; asked++; asking = false; views.clear(); last.clear();
+  held = undefined; asked++; asking = missed = false; views.clear(); last.clear();
 }

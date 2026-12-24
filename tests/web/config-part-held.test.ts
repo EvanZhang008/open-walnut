@@ -86,4 +86,18 @@ describe('a part of the config', () => {
     await mount()
     expect(net.asks).toHaveLength(1)
   })
+
+  it('a read after a change that failed: the views keep what they show, and the next view asks for the new one', async () => {
+    const draws = await mount()
+    await answer(CONFIG)
+    await tell('config:changed')
+    await act(async () => { net.asks.shift()!.fail() })
+    expect(draws.at(-1)).toBe('codex plan+accept {}')
+    const later = await mount()
+    expect(net.asks).toHaveLength(1)
+    await answer({ ...CONFIG, defaults: { engine: 'claude' } })
+    expect([draws.at(-1), later.at(-1)]).toEqual(['claude plan+accept {}', 'claude plan+accept {}'])
+    await mount()
+    expect(net.asks).toHaveLength(0)
+  })
 })

@@ -807,7 +807,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // The card he replies on keeps the list it is drawn in as he begins (thread-reply-held.ts repliedIn).
   const drawnHidden = useRef<readonly OrgThread[]>(NO_THREADS);
   const replied = useMemo(() => repliedIn(replying, drawnHidden.current), [replying]);
-  const { open: openAll, listedIds, forHimIds, hidden: hiddenAll, snoozed: snoozedAll, clock, triage: triageAll, triageIds, triageNext } = useThreadLists(all, now, tick, [useLiveIdsKey(true), replied.listed].filter(Boolean).join(' '), replied.below);
+  const { open: openAll, listedIds, forHimIds, hidden: hiddenAll, snoozed: snoozedAll, clock, triage: triageAll, triageIds, triageNext } = useThreadLists(all, now, tick, [useLiveIdsKey(true), replied.listed].filter(Boolean).join(' '), replied.below, replying.filter((t) => !!state.failureOf?.(t.id)).map((t) => t.id).join(' '));
   useLayoutEffect(() => { drawnHidden.current = hiddenAll; }, [hiddenAll]);
   const closedAll = useMemo(() => { const l = (all ?? []).filter((t) => !!t.closed && !triageIds.has(t.id)); return orderedForHim(l); }, [all, triageIds]);
   // What this page drew in Pending triage: a merged record keeps that place only for one that was there.

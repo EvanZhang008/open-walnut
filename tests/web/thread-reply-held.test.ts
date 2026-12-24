@@ -35,7 +35,7 @@ describe('where the card stands', () => {
     const open = (writing: string[]) => threadLists([PEAS, row(BEANS.id, { state: 'working' } as Partial<Thread>)], NOW, new Set(writing)).open.map((t) => t.id)
     expect(open([])).not.toContain(BEANS.id)
     expect(open([BEANS.id])).toContain(BEANS.id)
-    expect(fs.readFileSync('web/src/components/org/OrgThreads.tsx', 'utf8')).toMatch(/useThreadLists\(all, now, tick, \[useLiveIdsKey\(true\), replied\.listed\]\.filter\(Boolean\)\.join\(' '\), replied\.below\)/)
+    expect(fs.readFileSync('web/src/components/org/OrgThreads.tsx', 'utf8')).toMatch(/useThreadLists\(all, now, tick, \[useLiveIdsKey\(true\), replied\.listed\]\.filter\(Boolean\)\.join\(' '\), replied\.below, /)
   })
 
   // Drawn in another list the card is a new field: his caret and his keys go with the old one (2026-12-24).
@@ -45,6 +45,12 @@ describe('where the card stands', () => {
     expect(repliedIn([BEANS], [PEAS])).toEqual({ listed: BEANS.id, below: '' })
     expect(repliedIn([BEANS], [below]), 'the other card of that id').toEqual({ listed: BEANS.id, below: '' })
     expect(repliedIn([], [PEAS])).toEqual({ listed: '', below: '' })
+  })
+
+  it('a refused send takes it to the list above only when its own state puts it there: one that was at work as he sent stays', () => {
+    const open = (state: string) => threadLists([row(BEANS.id, { state } as Partial<Thread>)], NOW, new Set([BEANS.id]), new Set([BEANS.id]), new Set([BEANS.id])).open.map((t) => t.id)
+    expect(open('working')).toEqual([])
+    expect(open('needs')).toEqual([BEANS.id])
   })
 
   it('what waits is the card as last drawn, the answer he replies to on it; another task\'s card of that id is another card', () => {

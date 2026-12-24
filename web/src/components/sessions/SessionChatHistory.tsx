@@ -6060,6 +6060,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const view = viewNow();
     if (view) readerHold.at ??= view.anchor;
   }
+  const keepsOpened = (key: string, rows: readonly SessionHistoryMessage[]) => {
+    if (takesOpenedRow(rows, committedLiveRows.current)) openTurnFoldAsDrawn(key);
+  };
+  /** An answer's reasoning, folded above it: the fold holds that alone, none of the answer's calls. */
+  const thoughtOf = (answer: Item | undefined): SessionHistoryMessage[] => (answer ? [{ ...headOf(answer.part).m, tools: undefined }] : []);
   const meetReader = (key: string, items: readonly Item[]) => {
     const rows = new Set<SessionHistoryMessage>();
     for (const { part } of items) {
@@ -6067,7 +6072,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       for (const m of rowsOf(part)) rows.add(m);
     }
     foldRowsNow.set(key, rows);
-    if (takesOpenedRow([...rows], committedLiveRows.current)) openTurnFoldAsDrawn(key);
+    keepsOpened(key, [...rows]);
     const joined = joinedRows(rows, committedFoldRows.current.get(key));
     if (joined.length === 0 || isAtBottom.current) return;
     // Rows last commit did not hold at all (an older page just loaded) were not
@@ -6123,6 +6128,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const head = headOf(answer.part);
     const turnOf = (g: number) => turnOfIndex.get(g);
     const startAt = lastVisible && turnOf(lastVisible.g) && turnOf(lastVisible.g) === turnOf(head.globalIndex) ? lastVisible.at : head.m.timestamp;
+    keepsOpened(turnFoldKey(id), thoughtOf(answer));
     pageRows.push(
       <div key={`turn-${id}`} data-turn-fold-index={head.globalIndex} {...threadWrapperProps(head.m.msgId ?? head.m.walnutMessageId, 'session-msg-bare')}>
         <ProcessFoldRow foldId={id} foldKey={turnFoldKey(id)} testId="turn-fold" findMembers={findMembersAttr([head.m])}
@@ -6194,6 +6200,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     }
     markAll(items, turnFoldKey(id));
     meetReader(turnFoldKey(id), items);
+    if (answerThinking) keepsOpened(turnFoldKey(id), thoughtOf(next));
     const failed = failedOf(items.map((x) => x.part));
     const steps = [...(carry ? envelopeSteps(carry.riders) : []), ...items.flatMap((x) => foldStepsOf(x.part))];
     if (answerThinking) steps.push({ kind: 'thought' });

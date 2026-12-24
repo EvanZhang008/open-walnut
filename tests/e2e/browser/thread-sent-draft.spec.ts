@@ -207,6 +207,28 @@ test('a refused Follow up: the card is back with his words in the box, the Not s
   sends.fail = false
 })
 
+test('a refused Follow up on a card in progress: it keeps its place, and he goes on typing in the same field', async ({ page, request }) => {
+  const sends = await openPane(page)
+  await openInProgress(page)
+  const id = await thread(request, 'medlar trees', 'working')
+  const card = cardOf(page, id)
+  const place = card.locator('xpath=ancestor::*[starts-with(@data-testid, "org-thread-list")][1]')
+  await expect(place).toHaveAttribute('data-testid', 'org-thread-list-hidden', { timeout: 30_000 })
+  sends.fail = true
+  const words = `Pick them after the frost ${STAMP}`
+  await followUp(page, id, words)
+  await expect(card.getByTestId('org-thread-follow-failed')).toBeVisible({ timeout: 15_000 })
+  await expect(boxOf(card)).toHaveValue(words)
+  // He leaves the field, comes back to it and adds to his words.
+  await boxOf(card).blur()
+  await boxOf(card).click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' please')
+  await expect(boxOf(card)).toHaveValue(`${words} please`)
+  await expect(place).toHaveAttribute('data-testid', 'org-thread-list-hidden')
+  sends.fail = false
+})
+
 test('a refused Follow up with words typed during it: both come back, the refused ones first', async ({ page, request }) => {
   const sends = await openPane(page)
   await openInProgress(page)
