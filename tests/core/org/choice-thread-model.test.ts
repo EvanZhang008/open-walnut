@@ -77,10 +77,10 @@ describe('the thread says how its choice ended', () => {
     expect(holdsChoice(again.thread)).toBe(true)
   })
 
-  it('a thread its node moved on (no longer in needs) is left as it is', () => {
+  it('a thread its node moved on (no longer in needs) is left as it is, only its choice reads ended', () => {
     const r = open()
     const moved: ThreadsFile = { ...r.file, threads: [{ ...r.thread, state: 'working' }] }
-    expect(settleChoiceThread(moved, r.thread.id, { kind: 'moot', words: 'Gone' }, at(5))).toBeNull()
+    expect(settleChoiceThread(moved, r.thread.id, { kind: 'moot', words: 'Gone' }, at(5))!.thread).toEqual({ ...moved.threads[0], choice: { ...moved.threads[0]!.choice, done: true } })
   })
 })
 

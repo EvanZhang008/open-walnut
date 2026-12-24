@@ -281,6 +281,9 @@ describe('threads_answer_before_ask: what his question on a held decision leaves
       const id = letterThreadId(letter)
       expect((await answerFollowUp({ taskId: lead.taskId, threadId: id, text: 'Does it hurt the tree?', person: true }))?.kind).toBe('letter')
       await until(async () => expect((await threadOf(id))?.letter?.done, 'the letter ended with his words').toBe(true))
+      // His words are on the card once: his message, never also the line of how the letter ended.
+      await until(async () => expect((await threadOf(id))?.messages.map((m) => m.text)).toContain('Does it hurt the tree?'))
+      expect((await threadOf(id))?.reply ?? '').not.toContain('Does it hurt the tree?')
       const answered = await node({ id, state: 'answered', reply: 'No: it sleeps in winter, so the cuts heal before spring.' })
       expect(answered.ok, JSON.stringify(answered)).toBe(true)
       const asked = await node({ id, state: 'needs', decision: 'same', reply: 'Prune the old quince tree this month? It does not hurt the tree in winter. I would prune it now.', user_kind: 'user_own', user_kind_why: 'It is his own garden' })

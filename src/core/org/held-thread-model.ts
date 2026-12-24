@@ -59,6 +59,12 @@ export type HeldOutcome =
 
 const REPLY_MAX = 2000;
 
+/** The summary is how the item ended in his own words (letter-threads.ts letterOutcome: quoted, long ones cut), and they are `text`. Pure. */
+export function endedInHisWords(t: Pick<OrgThread, 'reply' | 'reply_by'>, text: string): boolean {
+  const words = text.replace(/\s+/g, ' ').trim();
+  return t.reply_by === 'human' && !!words && !!t.reply?.includes(words.length > 200 ? `\u201c${words.slice(0, 200)}` : `\u201c${words}\u201d`);
+}
+
 /**
  * The item no longer waits on him: its thread, while it still waits on him for it (holdsHeld),
  * says how it ended. A thread that left needs (his words on it made it working, its node moved it

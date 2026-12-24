@@ -105,7 +105,7 @@ describe('the thread says how its letter ended', () => {
     const { file, thread } = open()
     const working = { ...file, threads: file.threads.map((t) => ({ ...t, state: 'working' as const })) }
     const ended = settleLetterThread(working, thread.id, { kind: 'his', words: 'x' }, at(5))!.file
-    const again = (more: object) => updateThread(ended, thread.id, { state: 'needs', decision: 'same', reply: 'Buy the 72-cell trays or the 128-cell ones? The dense ones dry out sooner. I would buy the 72-cell trays.', user_kind: 'user_own', user_kind_why: 'It is his own garden budget', ...more }, 'task:task-orchard', at(6)).thread
+    const again = (more: object) => updateThread(ended, thread.id, { state: 'needs', decision: 'same', reply: 'Buy the 72-cell trays or the 128-cell ones? The dense ones dry out sooner. I would buy the 72-cell trays. Once you pick, I order them today.', user_kind: 'user_own', user_kind_why: 'It is his own garden budget', ...more }, 'task:task-orchard', at(6)).thread
     expect(again({}).options).toEqual([{ id: 'a', label: '72 cells' }, { id: 'b', label: '128 cells', detail: 'Denser' }])
     expect(holdsLetter(again({}))).toBe(false)
     expect(again({ options: [{ label: 'Only 72' }] }).options?.map((o) => o.label)).toEqual(['Only 72'])

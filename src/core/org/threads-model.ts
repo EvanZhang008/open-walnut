@@ -113,6 +113,7 @@ export { fileAnswer, letterAnswerMissing, setAnswers, THREAD_ANSWER_MAX, verifie
 // A reply he wrote himself: one rule, kept with the answer facts (thread-answer-facts.ts personsReply).
 export { answerShareable, personsReply } from './thread-answer-facts.js';
 import { cardAsksHim, closeSettles, namingOpenSubCards, reopenSettled, settledByWalnut } from './thread-settle.js';
+import { endedInHisWords } from './held-thread-model.js';
 import { closedByHim, closeStillOpens, opensForLine, reopened, reopenedState, settledUpdate } from './thread-closed-by.js';
 import { withoutOpeningTagsIn } from './thread-open-tags.js';
 import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused } from './thread-layers.js';
@@ -1022,7 +1023,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   // settled it). A card merged or moved away lives on elsewhere: his words go there (the store follows
   // the id first: threads-store.ts fileThreadMessage; thread-capture.ts sends a moved one on).
   // His words with a letter answer open the letter's thread too, whether the letter settled it before they came or
-  // after (held-thread-model.ts settleHeldThread leaves a working thread alone): the session still owes him the
+  // after (held-thread-model.ts settleHeldThread only ends the letter on a working thread): the session still owes him the
   // work. A bare button pick files no words (thread-row-words.ts letterWords), so it stays settled and closed.
   const reopened = !!named && !!named.closed && !named.movedTo && !named.mergedInto;
   // Only the agent files his chat message (thread-agent-files.ts): no join for its timing or for a quote.
@@ -1117,6 +1118,8 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     const { snoozed: _s, closed: _c, options: _o, ...unasked } = target;
     // Opened again: its done mark and the status answer's state mark go with the close (thread-closed-by.ts reopened).
     if (reopened) { delete unasked.doneAt; delete unasked.lineState; }
+    // The letter it held ended with these words and says so in its summary: now his message says them, once.
+    if (reopened && endedInHisWords(unasked, message.text)) { delete unasked.reply; delete unasked.replyAt; delete unasked.reply_by; }
     const rest = keepsDecision && target.options ? { ...unasked, options: target.options } : unasked;
     // A message that reads nothing there writes no receipt on what came before it (readsNothingNow); a
     // Follow up typed on this card does, its mark kept for the node's other threads (reads-nothing.ts).
