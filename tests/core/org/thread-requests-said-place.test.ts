@@ -254,7 +254,7 @@ describe('the Stop check\'s dry run refuses what the turn end\'s write refuses (
   for (const [name, before, line] of lines) {
     it(name, () => {
       const f = before()
-      // The turn's end writes a line naming requests on another thread as that thread's (cardsNowRead, requestThreadOf).
+      // The turn's end writes a line on the thread cardsNowRead gives it (requestThreadOf).
       const home = requestThreadOf(f.threads, line.thread, saidNumbers(line))
       const wrote = run(f, summary(DEPTH, 9), 9, [home ? { ...line, thread: home } : line]).refused
       expect(saidRefusedNow(f.threads, line)).toEqual(wrote)
@@ -269,28 +269,28 @@ describe('the Stop check\'s dry run refuses what the turn end\'s write refuses (
   })
 })
 
-// 2026-12-21: Walnut knows where a request lives, so a reply naming one that lives on another thread (a
-// sub-thread too) is filed there, on that thread, not refused (reply-card-decision.ts cardsNowRead).
-describe('a line naming requests that live on another thread is that thread\'s line', () => {
-  const branched = (x: ThreadsFile) => put(x, { ...get(x, OTHER), branchOf: { id: T, by: 'human', at: at(4), via: 'moved' } } as OrgThread)
-  it('requestThreadOf names the thread every number lives on; a number here, a mix or an unknown one keeps the line where it is', () => {
+// 2026-12-24: a line that named one thread and a number of another was written on that other card, over its latest. The
+// thread a line names is where its reply goes while it is open; only a thread closed or gone gives the line to the one its requests live on.
+describe('a line stays on the open thread it names, whatever number stands in it', () => {
+  const closed = (x: ThreadsFile) => put(x, { ...get(x, T), closed: { how: 'acked', at: at(4), by: 'human' } } as OrgThread)
+  it('requestThreadOf: undefined on an open thread; with it closed or gone, the thread every number lives on', () => {
     const f = garden()
-    expect(requestThreadOf(f.threads, T, [2])).toBe(OTHER)
-    expect(requestThreadOf(write(f, branched, 4).threads, T, [2]), 'a sub-thread too').toBe(OTHER)
-    expect(requestThreadOf(f.threads, T, [1])).toBeUndefined()
-    expect(requestThreadOf(f.threads, T, [1, 2])).toBeUndefined()
-    expect(requestThreadOf(f.threads, T, [9])).toBeUndefined()
-    expect(requestThreadOf(f.threads, T, [])).toBeUndefined()
+    for (const reqs of [[2], [1], [1, 2], [9], []]) expect(requestThreadOf(f.threads, T, reqs), String(reqs)).toBeUndefined()
+    const shut = write(f, closed, 4).threads
+    expect(requestThreadOf(shut, T, [2])).toBe(OTHER)
+    expect(requestThreadOf(shut, 'th-eeeeee000099', [2])).toBe(OTHER)
+    expect(requestThreadOf(shut, 'th-eeeeee000099', [9])).toBeUndefined()
   })
-  it('the turn\'s lines name that thread, and its place is filed there with no refusal', () => {
+  it('the turn\'s line keeps its thread, and the number it got wrong is told', () => {
     const f = garden()
-    const line: CardTag = { thread: T, state: 'answered', continues: [2], summary: 'The mulch is fine at 5 cm.' }
-    expect(cardsNowRead(f, [line]).cards).toEqual([{ ...line, thread: OTHER }])
-    expect(cardsNowRead(f, [{ thread: T, state: 'answered', replaces: { req: 2 } }]).cards.map((c) => c.thread)).toEqual([OTHER])
-    expect(saidRefusedNow(f.threads, said('answer', { reqs: [2] }))).toEqual([])
-    const mulch = (x: ThreadsFile) => put(x, { ...get(x, OTHER), state: 'answered', reply: 'The mulch is fine at 5 cm.', replyAt: at(9) } as OrgThread)
-    const r = run(f, mulch, 9, [said('answer', { reqs: [2] }, OTHER)])
-    expect(r.refused).toEqual([])
-    expect(shape(r.file, OTHER)[0]!.replies.length).toBeGreaterThan(0)
+    for (const place of [{ continues: [2] }, { replaces: { req: 2 } }]) {
+      expect(cardsNowRead(f, [{ thread: T, state: 'answered', ...place } as CardTag]).cards.map((c) => c.thread)).toEqual([T])
+    }
+    expect(saidRefusedNow(f.threads, said('answer', { replaces: { req: 2 } })).map((r) => [r.thread, r.code])).toEqual([[T, 'elsewhere']])
+  })
+  it('a number that is an item of this thread (thread_get\'s n) is told with the request that item is under', () => {
+    const f = garden()
+    const threads = f.threads.map((t) => t.id === T ? { ...t, messages: t.messages.map((m) => m.id === 'tm-f00011' ? { ...m, n: 105 } : m) } as OrgThread : t)
+    expect(saidRefusedNow(threads, said('answer', { replaces: { req: 105 } })).map((r) => [r.thread, r.code, r.why.includes('under #1 here, so name #1')])).toEqual([[T, 'unknown', true]])
   })
 })

@@ -11,9 +11,9 @@
  *
  * continues: each number is a request of the line's thread (its own number first, when another node's
  * request with the same number sits there too). The place is the newest named; the others are named
- * in `for`. A line whose numbers all live on one other thread of the node (a sub-thread too) is that
+ * in `for`. A line on a thread closed or gone whose numbers all live on one other thread of the node is that
  * thread's line (requestThreadOf, read where the turn's lines are named: reply-card-decision.ts
- * cardsNowRead); a mix of numbers here and elsewhere is refused naming that thread, an unknown one with
+ * cardsNowRead); on an open thread a number of another is refused naming that thread, an unknown one with
  * the thread's numbers.
  * replaces: the request as above, then the reply it corrects: the one named (a name replaced already
  * is the newest of its chain), else the node's newest answer or news there. Never a decision (changed
@@ -87,6 +87,16 @@ export function keyOf(e: Edit, n: number): string | null {
 }
 
 /**
+ * The words that end a refusal where `n` is also an item's number on this thread (thread_get's `n`: every message and
+ * reply of it, counted from 1): the request that item is of. The two numbers look alike to an agent, so it is told, never guessed. Pure.
+ */
+function itemWords(e: Edit, n: number): string {
+  const m = e.msgs.find((x) => x.n === n) ?? (e.opener?.n === n ? e.opener : undefined);
+  const key = e.keys().find((k) => e.head(k)?.replies().some((x) => x.n === n)) ?? (m?.req !== undefined ? requestKey(m.req, m.reqNode) : undefined);
+  return key ? `; ${n} is thread_get's own number (n) of an item under ${label(key)} here, so name ${label(key)} if you meant that one` : '';
+}
+
+/**
  * The ids of his messages on `t` that belong to the requests a line's continues names (`reqs`), as
  * validateSaid takes the attribute: each number read by keyOf, and none at all when one of them is no
  * request there (the whole attribute is refused and told), or the thread is closed, moved or a pointer.
@@ -107,11 +117,11 @@ export function notHere(e: Edit, n: number, homes: () => RequestHomes): { code: 
   const where = homes().get(n);
   if (where && where.id !== e.t.id) {
     return where.branchOf?.id === e.t.id
-      ? { code: 'branched', why: `#${n} is on ${where.id} now, a sub-thread of ${e.t.id}: say it in ${where.id}'s line` }
-      : { code: 'elsewhere', why: `#${n} is on ${where.id}: say it in ${where.id}'s line` };
+      ? { code: 'branched', why: `#${n} is on ${where.id} now, a sub-thread of ${e.t.id}: say it in ${where.id}'s line${itemWords(e, n)}` }
+      : { code: 'elsewhere', why: `#${n} is on ${where.id}: say it in ${where.id}'s line${itemWords(e, n)}` };
   }
   const keys = e.keys();
-  return { code: 'unknown', why: keys.length ? `#${n} is no request of ${e.t.id}; its requests: ${keys.map(label).join(', ')}` : `#${n} is no request of ${e.t.id}, which has no numbered request yet` };
+  return { code: 'unknown', why: keys.length ? `#${n} is no request of ${e.t.id}; its requests: ${keys.map(label).join(', ')}${itemWords(e, n)}` : `#${n} is no request of ${e.t.id}, which has no numbered request yet` };
 }
 
 /** A reply that is the node's own words for him, not a decision nor the first post. */
@@ -194,16 +204,14 @@ export function validateSaid(e: Edit, said: SaidLine, before: OrgThread | undefi
 }
 
 /**
- * The thread the requests a line names live on, when that is another thread of the node (a sub-thread
- * too): none of them is a request of the line's own thread, and every one is on that thread. The line
- * is that thread's (2026-12-21: Walnut knows where a request lives, so a reply naming it is filed
- * there). Undefined when the line names none, one of them is on its own thread, or they are on no one
- * other thread (validateSaid names why). Pure.
+ * The thread a line is written on when the one it names is not open here (closed, moved away, or gone): the one
+ * other thread of the node every request it names lives on. An open thread keeps its own line, whatever number
+ * stands in it (2026-12-24: an answer for one thread went onto another card and wrote its latest over, for a number
+ * read off the thread itself): a number of another thread is refused there and told (validateSaid). Undefined when
+ * the line keeps its thread. Pure.
  */
 export function requestThreadOf(threads: readonly OrgThread[], thread: string, reqs: readonly number[]): string | undefined {
-  if (!reqs.length) return undefined;
-  const t = threads.find((x) => x.id === thread && !isPointerThread(x) && !movedAway(x));
-  if (t) { const e = new Edit(t); if (reqs.some((n) => keyOf(e, n))) return undefined; }
+  if (!reqs.length || threads.some((x) => x.id === thread && !isPointerThread(x) && !movedAway(x) && !x.closed)) return undefined;
   const homes = requestHomes(threads);
   const where = [...new Set(reqs.map((n) => homes.get(n)?.id))];
   return where.length === 1 && where[0] && where[0] !== thread ? where[0] : undefined;
@@ -220,7 +228,7 @@ export const saidNumbers = (s: { reqs?: readonly number[]; replaces?: { req: num
  * threads_requests, numbered whole by its node's next write) is left to that write: none here. Pure.
  */
 export function saidRefusedNow(threads: readonly OrgThread[], given: SaidLine): SaidRefusal[] {
-  // A line naming requests that live on another thread is that thread's (requestThreadOf), as the turn's end writes it.
+  // Written where the turn's end writes it (requestThreadOf).
   const home = requestThreadOf(threads, given.thread, saidNumbers(given));
   const said = home ? { ...given, thread: home } : given;
   const t = threads.find((x) => x.id === said.thread && !isPointerThread(x));

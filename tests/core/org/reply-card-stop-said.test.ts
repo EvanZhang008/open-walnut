@@ -42,9 +42,9 @@ describe('a place the turn end would refuse, found at the Stop hook', () => {
     expect(CARD_STOP_LINES.said(refused[0]!)).toBe(`the line for ${T} names a place for its reply that Walnut cannot take: continues="#9" (#9 is no request of ${T}; its requests: #1, #3). Its line again with continues="..." naming one that holds, or without continues for Walnut to place the reply itself.`)
   })
 
-  it('C5: a number on another thread makes the line that thread\'s (2026-12-21), nothing held; a mix of here and there names that thread, a close on his words too', () => {
+  it('C5: a number on another thread never moves the line there (2026-12-24): it is held, naming that thread, a mix of here and there and a close on his words too', () => {
     inForce(true, true)
-    expect(placeRefusedAtStop(FILE, { thread: T, state: 'done', words: 'close it', continues: [2] } as CardTag)).toEqual([])
+    expect(placeRefusedAtStop(FILE, { thread: T, state: 'done', words: 'close it', continues: [2] } as CardTag).map((r) => r.code)).toEqual(['elsewhere'])
     expect(placeRefusedAtStop(FILE, { thread: T, state: 'done', words: 'close it', continues: [1, 2] } as CardTag).map((r) => r.why)).toEqual([`#2 is on ${OTHER}: say it in ${OTHER}'s line`])
   })
 

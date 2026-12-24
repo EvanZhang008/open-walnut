@@ -33,8 +33,8 @@ const cut = (s: string, max: number) => s.slice(0, cutEnd(s, max));
 
 /**
  * The cards as they name threads now: an id a merge put under another thread names that thread
- * (threads-model.ts threadIdNow, linesNow), and a line naming requests that all live on another
- * thread names that one (thread-requests-said.ts requestThreadOf), so a session that keeps the id it
+ * (threads-model.ts threadIdNow, linesNow), and a line on a thread closed or gone names the
+ * one its requests live on (thread-requests-said.ts requestThreadOf), so a session that keeps the id it
  * was given writes where the subject lives. A merge whose two ends are one thread now, through such an id, is done
  * already: left out. One line per thread still: where two name one thread now, a decision stays
  * before a state line, then the one that wrote the thread's own id, then the last (`dropped` names
@@ -53,7 +53,7 @@ export function cardsNowRead(file: ThreadsFile, cards: readonly CardTag[]): { ca
   const open: Array<{ c: CardTag; i: number }> = [];
   cards.forEach((c, i) => {
     const merge = c.merge ? threadIdNow(file, c.merge) : undefined;
-    // A line naming requests that live on another thread is that thread's line (thread-requests-said.ts requestThreadOf).
+    // A line on a thread closed or gone is the line of the thread its requests live on (thread-requests-said.ts requestThreadOf).
     const home = c.merge ? undefined : requestThreadOf(file.threads, threadIdNow(file, c.thread), saidNumbers({ reqs: c.continues, replaces: c.replaces }));
     if (!mergeDoneAlready(file, c)) open.push({ c: merge && merge !== c.merge ? { ...c, merge } : home ? { ...c, thread: home } : c, i });
   });
