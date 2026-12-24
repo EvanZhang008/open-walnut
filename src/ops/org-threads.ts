@@ -317,13 +317,13 @@ const UPDATE_INPUT = {
   // One enum, not a union: a union's schema costs every load (tests/core/org/thread-op-size.test.ts).
   state: z.enum([...THREAD_STATES, 'waiting', 'done']).optional().describe('working (you are on it), needs (waits on him), answered (his to read), done (what he picked, done so: nothing to read; never an answer, failure or news) or pending (or waiting: handed off, hidden); a reply with no state sets answered'),
   ...ASK_INPUT,
-  ask_owner: z.string().max(128).optional().describe('A team task whose Needs you already asks him this decision: the thread reads pending (askedIn) and waits on him again once that task stops asking; "" takes it off'),
+  ask_owner: z.string().max(128).optional().describe('A team task already asking him this decision: pending (askedIn) until that task stops asking; "" takes it off'),
   reply: z.string().max(2000).optional().describe('Words for his card, never what your chat reply says: he would read it twice. With needs: what he decides; Markdown ("" clears it)'),
-  covers: z.string().max(40).optional().describe('With reply, when it says everything his unread older ones here say: the time of the newest one it holds (its at in thread_get, or reply_at). Then their words are not repeated under it. What it leaves out he would never see, so read them first. With user_words quoting his message that asks for one reply, the older ones are read too; without it they stay his to read'),
+  covers: z.string().max(40).optional().describe('Time of the newest unread one (its at) when reply says all they say: their text is not kept under it, so he never sees what it omits. With user_words asking for it they are read'),
   // threads_explicit_open: the thread's own one line and description (core/org/thread-explicit-open.ts); tldr is stored as `latest`.
   tldr: z.string().max(LATEST_MAX * 4).optional().describe(`The thread in one short line (${LATEST_MAX} characters): what it is, where it stands`),
   description: z.string().max(THREAD_DESCRIPTION_MAX).optional().describe(DESCRIPTION_FIELD),
-  since_you_wrote: z.string().max(600).optional().describe('Back to needs after he wrote here: one line on what you did about his message, never in place of the answer he is owed'),
+  since_you_wrote: z.string().max(600).optional().describe('Back to needs after he wrote here: one line on what you did about it, never in place of his answer'),
   decision: z.enum(['same', 'new']).optional().describe('Only over live buttons of a letter or Board choice: "same" asks it again, "new" is refused (thread_create it). With merge_into, "same": both cards ask him one decision'),
   supersedes: SUPERSEDES_ARG,
   separate_reason: SEPARATE_REASON_ARG,
@@ -331,7 +331,7 @@ const UPDATE_INPUT = {
   tasks: z.array(z.string().min(1)).max(12).optional().describe('Every task it went to (replaces the list)'),
   add_tasks: z.array(z.string().min(1)).max(12).optional().describe('Tasks to add to it'),
   // `true` reads as "all" (2026-11-23: a node sent known: true and was refused bad_request).
-  known: z.union([z.string().regex(/^(tm-[a-f0-9]{6,32}|all)$/), z.literal(true)]).optional().describe('He reacted to your answers through this message (tm-...) or "all" (or true): they leave the card. Refused before he reacted'),
+  known: z.union([z.string().regex(/^(tm-[a-f0-9]{6,32}|all)$/), z.literal(true)]).optional().describe('He reacted to your answers through this message (tm-...) or "all": they leave the card. Refused before he reacted'),
   ack_answer: z.string().max(40).optional().describe('He read the answer to this tm-...: only it leaves his card'),
   // His Acknowledge by reply name: an agent's too, on his word.
   // Kept small (thread-op-size.test.ts): the route checks each item (thread-requests.ts parseAckReplies).
@@ -339,11 +339,11 @@ const UPDATE_INPUT = {
   answer_off: z.string().max(40).optional().describe('His message (tm-...) with a wrong answer from Walnut: it comes off for good'),
   close: z.enum(['acked', 'dropped']).optional().describe('acked (finished) or dropped (no longer wanted); before he reacted, only with user_words or close_why'),
   close_why: z.string().max(200).optional().describe('With close: why it is over; no reaction of his needed (if on)'),
-  user_words: z.string().max(500).optional().describe('His exact words. With close: asking for it, from his latest message here, after all else said in it (merge the thread holding them first). With merge_into: asking to combine them, from any message of his'),
+  user_words: z.string().max(500).optional().describe('His exact words. With close: asking for it, from his latest message here, after all else said in it (merge the thread holding them first). With merge_into: asking to combine them'),
   reopen: z.boolean().optional().describe('Reopen a closed thread'),
-  place: z.enum(ACK_PLACES).optional().describe('After his Acknowledge, when his card asks where it goes: closed (over), waiting (on something outside) or working (its work runs). Only with place_why'),
-  place_why: z.string().max(PLACE_WHY_MAX).optional().describe('With place: one line his card shows (what it waits on, or why it is over)'),
-  snooze: z.string().max(40).optional().describe('Hide it (Snoozed) until an ISO time, a date or a duration ("4h", "3d"), at most a year (back sooner on news); "" ends it'),
+  place: z.enum(ACK_PLACES).optional().describe('After his Acknowledge, when his card asks where it goes: closed (over), waiting (on something outside) or working. Only with place_why'),
+  place_why: z.string().max(PLACE_WHY_MAX).optional().describe('With place: what it waits on, or why it is over'),
+  snooze: z.string().max(40).optional().describe('Hide it until a time, a date or a duration ("4h", "3d"), at most a year (news brings it back); "" ends it'),
   watch: z.boolean().optional().describe('true adds it to his Watching group, false takes it off; never unwatch or close his'),
   watch_at: z.string().max(40).optional().describe('Its place in Watching (ISO time, oldest first)'),
   // The Organize key's stale request (core/org/organize/outdated.ts). A plain string, no union (thread-op-size.test.ts).
@@ -352,7 +352,7 @@ const UPDATE_INPUT = {
   artifacts: z.array(z.object({ kind: z.enum(['link', 'file', 'cr']), ref: z.string(), title: z.string().optional() })).max(20).optional().describe('What it produced: links, files, CRs (replaces the list; [] clears)'),
   merge_into: THREAD_ID.optional().describe('Put this thread under that open one (same subject); alone in its call'),
   branch_of: BRANCH_OF_ARG,
-  branch_name: z.string().max(120).optional().describe('With branch_of a tp- id no thread carries now: its name'),
+  branch_name: z.string().max(120).optional().describe('With branch_of a tp- id no thread carries: its name'),
   task: TASK_ARG,
 }
 
