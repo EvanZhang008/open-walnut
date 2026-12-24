@@ -133,6 +133,13 @@ describe('his clicked Send on a box: the focus goes to his new box', () => {
     focusAfterWords(ID, press)
     await frames()
     expect(active, 'his Reply, opened again as he types on').toBe(c.field)
+    // Sent from the card's own field by a clicked Send, that Reply left open and empty: the field takes the focus back.
+    active = cards
+    const fromCard = boxPressOf(ID, 'tm-plums00001')
+    active = c.head
+    focusAfterWords(ID, fromCard)
+    await frames()
+    expect(active, 'the field he sent from').toBe(cards)
     c.list.remove()
   })
   it('the server\'s record taking the place of the drawn box: the focus follows into it', async () => {

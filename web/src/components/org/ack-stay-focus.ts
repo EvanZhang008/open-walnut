@@ -242,7 +242,7 @@ const saidIn = (el: Element): string[] => Array.from(el.querySelectorAll<HTMLEle
  * as the field empties, so the focus fell to the page and the list put it on the card's head
  * (OrgThreadsByState keepFocusHome), and his words' box was drawn already, so no box read as new.
  */
-export interface BoxPress { typed: HTMLElement; /** From a message's own Reply. */ reply?: true; key: string; card: HTMLElement; before: ReadonlySet<string>; said: ReadonlySet<string> }
+export interface BoxPress { typed: HTMLElement; /** From a message's own Reply: the focus is in that message (its Send put it on its key); the card's own field files under the same key. */ reply?: true; key: string; card: HTMLElement; before: ReadonlySet<string>; said: ReadonlySet<string> }
 
 /**
  * The press on the box `key` of the card `threadId` now (BoxPress), found by that box's key, never by
@@ -268,7 +268,7 @@ export function boxPressOf(threadId: string, key?: string): BoxPress | null {
       // The card's one field files under the box `key` (thread-card-field.tsx): it is the field he typed in.
       const field = Array.from(c.querySelectorAll<HTMLElement>(BOX_FIELDS)).find((f) => keyOf(f) === key) ?? ownFieldOf(c);
       const holder = field?.closest(BOX_ROW) ?? field?.closest('[data-testid="org-thread-follow"]');
-      if (field) { card = c; typed = active && holder?.contains(active) ? active : field; reply = !!field.closest(BOX_REPLY); break; }
+      if (field) { card = c; typed = active && holder?.contains(active) ? active : field; reply = !!field.closest(BOX_REPLY) && !!active && !!holder?.contains(active); break; }
     }
   }
   if (!typed || !card) return null;

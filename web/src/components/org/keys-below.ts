@@ -65,9 +65,7 @@ const keepRoom = frameLater(() => {
     // What of the card stays over its pinned row: its head and a few lines of its words, or all of them.
     const over = card.querySelector<HTMLElement>(GROUND)?.offsetHeight ?? 0;
     const head = card.querySelector<HTMLElement>(HEAD)?.offsetHeight ?? 0;
-    // A Reply open and the field away, the keys' row is the whole row: the width the field leaves them is still the one from before.
-    const alone = !!on && on.offsetWidth === 0 && card.offsetWidth > 0;
-    return { card, drawn: card.offsetWidth > 0, room: { '--pin-room': Math.min(over, head + WORDS_OVER), '--keys-foot': stacked ? field + keys : Math.max(field, keys), '--keys-row': keys, ...(alone ? {} : { '--keys-width': wide }) } };
+    return { card, drawn: card.offsetWidth > 0, room: { '--pin-room': Math.min(over, head + WORDS_OVER), '--keys-foot': stacked ? field + keys : Math.max(field, keys), '--keys-row': keys, '--keys-width': wide } };
   });
   for (const { card, drawn, room } of read) for (const [name, px] of Object.entries(room)) if ((px || (drawn && name === '--keys-width')) && card.style.getPropertyValue(name) !== `${px}px`) card.style.setProperty(name, `${px}px`);
 });
