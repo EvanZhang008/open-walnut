@@ -1286,6 +1286,10 @@ export interface PluginConnection {
  * Put `authKind` on an error you throw from a sync method and Walnut reacts to the
  * class, not the text: 'sign-in-required' tells the human once, with a Sign in button;
  * 'unreachable' is retried quietly; 'not-configured' points at Settings.
+ *
+ * On an error an op's handler throws, 'sign-in-required' answers the caller
+ * `sign_in_required` in your words, and Walnut counts it with the sign-in the human is
+ * already asked for, never as your tool being broken.
  */
 export type PluginAuthFailureKind = 'sign-in-required' | 'unreachable' | 'not-configured'
 

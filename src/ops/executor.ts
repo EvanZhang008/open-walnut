@@ -77,7 +77,8 @@ import { capOverCounts, countCapNote } from './count-cap.js'
 import { TASK_DIR_VAR, opTmpPathNote } from '../lib/tmp-draft-path.js'
 import { opLinkNotes } from '../lib/missing-links.js'
 import { GATE_SETTING_PATH, REPLY_LANGUAGE_CODE, gateSettingFor, replyLanguageRefusal } from './reply-language-gate.js'
-import { API_ERROR_OPENING, LOCAL_ONLY_CODE, OwnRefusalError, SHORTENED_TEXT_CODE, ownRefusal } from './own-refusal.js'
+import { API_ERROR_OPENING, LOCAL_ONLY_CODE, OwnRefusalError, SHORTENED_TEXT_CODE, SIGN_IN_REQUIRED, ownRefusal } from './own-refusal.js'
+import { signInFailureOf } from '../core/integration-types.js'
 import { codedRefusalOf, isBadArgumentStatus } from '../lib/coded-refusal.js'
 import { MCP_TOOL_HEADER, noteMcpToolCall } from '../core/sessions/loaded-tools.js'
 import { idempotentByRunId } from '../providers/host-exec-run-id.js'
@@ -130,6 +131,12 @@ export type OpOutcome =
        * neither side's, for real use only. Never `unreachable`, which a CLI answers by asking its host's daemon.
        */
       away?: true
+      /**
+       * A sign-in on this machine (its host key) ran out, and the op cannot work until the user
+       * signs in there: said by the code that threw (`authKind`, integration-types.ts), never read
+       * from words. Real use counts it with the open sign-in letter (usage-watch/gateway-record.ts).
+       */
+      signIn?: string
       /** How long it said to wait before trying again (its `retryAfter`, seconds), in ms. */
       retryAfterMs?: number }
 
@@ -882,6 +889,7 @@ async function withEarlierWrites(outcome: Extract<OpOutcome, { ok: false }>, bas
     ...(outcome.code !== undefined ? { code: outcome.code } : {}),
     ...(outcome.fault ? { fault: true as const } : {}),
     ...(outcome.away ? { away: true as const } : {}),
+    ...(outcome.signIn ? { signIn: outcome.signIn } : {}),
     ...(outcome.retryAfterMs !== undefined ? { retryAfterMs: outcome.retryAfterMs } : {}),
   }
 }
@@ -928,6 +936,9 @@ async function runOp(
       const message = op.resultError?.(result)
       return message ? { ok: false, message, result, ...resultErrorFields(op, result), ...(reachedNoServer(prov) ? { unreachable: true as const } : {}) } : { ok: true, result }
     } catch (err) {
+      // A sign-in that ran out, as whoever threw it says: one answer for every op that needs one.
+      const signIn = signInFailureOf(err)
+      if (signIn) return ownRefusal(SIGN_IN_REQUIRED, signIn.message, { status: 409, signIn: signIn.host })
       // The handler's own refusal under a code (an `api` write of a shortened read): nothing ran.
       // One it came to because no server answered (a read of the caller that came back empty) is
       // the server being away, never the caller's argument.

@@ -279,6 +279,7 @@ export interface PluginConnection {
 // A plugin says WHY a call failed by putting `authKind` on the error it throws.
 // Duck-typed on purpose: an external plugin need not import anything to speak
 // it, and core never has to learn a provider's own error classes.
+// A sync method's reaches plugin-sync-health.ts; an op handler's, the op executor (signInFailureOf).
 export type PluginAuthFailureKind = 'sign-in-required' | 'unreachable' | 'not-configured';
 
 export interface PluginAuthFailure {
@@ -290,6 +291,18 @@ export interface PluginAuthFailure {
    * cannot run itself (a command in their terminal). Shown on the sign-in card.
    */
   authHint?: string;
+}
+
+/**
+ * A sign-in that ran out, as the error itself says (`authKind: 'sign-in-required'`): its words and
+ * the machine whose sign-in it is (`authHost`, set when another machine's answer is passed on; else
+ * this one). Null for every other error, its words never read.
+ */
+export function signInFailureOf(err: unknown): { message: string; host: string } | null {
+  const auth = pluginAuthFailureOf(err);
+  if (auth?.authKind !== 'sign-in-required') return null;
+  const host = (err as { authHost?: unknown }).authHost;
+  return { message: auth.message, host: typeof host === 'string' && host ? host : '__local__' };
 }
 
 const AUTH_FAILURE_KINDS = new Set<string>(['sign-in-required', 'unreachable', 'not-configured']);

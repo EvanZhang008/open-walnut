@@ -217,6 +217,15 @@ describe('a placed plugin\'s agent tools, forwarded', () => {
     expect(ops.map((o) => o.name).sort()).toEqual(['acme_book', 'acme_hello', 'acme_nested', 'acme_wipe'])
     expect(ops.find((o) => o.name === 'acme_hello')!.inputSchema).toMatchObject({ type: 'object', properties: { name: { type: 'string' } } })
     expect(await callBackendOp(slow, 'acme', 'acme_hello', { name: 'marina' }, { readonly: true })).toMatchObject({ hello: 'marina', from: 'machine-a' })
+    // A sign-in that ran out there is that machine's, not the leader's (real use looks for its letter).
+    const signedOut = definePluginOp('acme', {
+      name: 'acme_signed_out', title: 'Signed out', description: 'Its sign-in ran out.', input: {},
+      handler: async () => { throw Object.assign(new Error('Sign in again.'), { authKind: 'sign-in-required' }) },
+      tags: { readonly: true, remote: 'allow' },
+    })
+    try {
+      await expect(callBackendOp(slow, 'acme', 'acme_signed_out', {}, { readonly: true })).rejects.toMatchObject({ message: 'Sign in again.', authKind: 'sign-in-required', authHost: slow.heldOn('acme') })
+    } finally { signedOut.dispose() }
     // Never an op the plugin does not own there.
     await expect(callBackendOp(slow, 'acme', 'task_get', { id: 'x' }, { readonly: true })).rejects.toThrow(/acme has no op task_get on this machine/)
   })

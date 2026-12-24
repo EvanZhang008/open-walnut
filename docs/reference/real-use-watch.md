@@ -115,7 +115,12 @@ refusal by design: `same_ask`, `reply_language`, `user_kind`, a conflict, a stop
 reported apart: `caller_side` on each target and report row, a "not failures" line in the verdict,
 the report's `caller_side` list, and the bad-arguments alarm (`usage-watch/agg.ts` `ownFaults`,
 `callerSide`; 2026-11-25: a watch failed `task_report_set` at 21.7% on agents' wrong arguments
-alone). A host away (`unreachable`, `asleep`) is neither. An op that answers its failure inside
+alone). A host away (`unreachable`, `asleep`) is neither. A tool that fails because a sign-in ran
+out says so where it throws (`authKind: 'sign-in-required'`; the words are never read) and answers
+`sign_in_required`: neither while an open letter asks the user for that machine's sign-in, since the
+letter is where it is told, and a fault under that code once no letter does, so a tool that still
+fails after the user signed in rings as before (`usage-watch/sign-in-asked.ts`; 2026-12-24: a chat
+tool rang "A tool keeps failing" for a sign-in the user already had a letter about). An op that answers its failure inside
 its result names whose it is (`resultErrorKind`, read from the result): a `task_create` whose
 start was refused by design (`hosts_full`, the start needs the Mac, the running-subtask cap, the
 start route's own refusal) is the caller's side under that code, a server away or none answering

@@ -23,7 +23,7 @@ export interface GatewayCaller { sid?: string; host: string; taskOf?: (sid: stri
 
 export { NO_SESSION_SID } from './record.js'
 
-export function recordGatewayCall(op: string, client: unknown, r: { ok: boolean; result?: unknown; message?: string; invalidArgs?: boolean; unreachable?: boolean; away?: boolean; lost?: boolean; fault?: boolean; status?: number; code?: string }, ms: number, whole = false, uncapped = false, who?: GatewayCaller): void {
+export function recordGatewayCall(op: string, client: unknown, r: { ok: boolean; result?: unknown; message?: string; invalidArgs?: boolean; signIn?: string; unreachable?: boolean; away?: boolean; lost?: boolean; fault?: boolean; status?: number; code?: string }, ms: number, whole = false, uncapped = false, who?: GatewayCaller): void {
   try {
     const c = isToolClient(client) ? client : 'unknown'
     if (r.ok) {
@@ -33,8 +33,13 @@ export function recordGatewayCall(op: string, client: unknown, r: { ok: boolean;
       recordOpCall({ op, client: c, cls: 'ok', size, overLimit, ...(spilled ? { spilled } : {}), ...(whole || c === PROGRAM_CLIENT ? { whole: true } : {}), ...(uncapped ? { uncapped: true } : {}), ms })
       return
     }
-    const f = failureClass(r)
     const size = (r.message?.length ?? 0) + (r.result === undefined ? 0 : (JSON.stringify(r.result)?.length ?? 0))
+    if (r.signIn) {
+      // Whose it is turns on the letters open now (sign-in-asked.ts), read before it is counted.
+      trackInFlight(keeping, keepSignIn({ op, client: c, size, overLimit: false, ms, now: Date.now() }, { ...r, signIn: r.signIn }))
+      return
+    }
+    const f = failureClass(r)
     recordOpCall({ op, client: c, cls: f.cls, code: f.code, size, overLimit: false, ms })
     if (f.cls === 'bad_args' && who) {
       const kept = keepBadArgs(op, c, f.code === 'invalid_args' ? BAD_ARGS_CODE : f.code, who)
@@ -43,11 +48,20 @@ export function recordGatewayCall(op: string, client: unknown, r: { ok: boolean;
   } catch { /* recording never fails a call */ }
 }
 
-/** Bad-argument rows being written (the caller's task is looked up first); never rejects. */
+/** Failures being written after a lookup (a bad argument's caller, a sign-in's letter); never rejects. */
 const keeping = new Set<Promise<void>>()
-/** Resolves once every bad-argument call recorded so far is kept as a row (a test waits on this, not a clock). */
+/** Resolves once every such failure so far is recorded (a test waits on this, not a clock). */
 export async function badArgsKeptSettled(): Promise<void> {
   while (keeping.size) await Promise.all([...keeping])
+}
+
+async function keepSignIn(call: Omit<Parameters<typeof recordOpCall>[0], 'cls' | 'code'>, r: Parameters<typeof failureClass>[0] & { signIn: string }): Promise<void> {
+  try {
+    const { signInAsked } = await import('./sign-in-asked.js')
+    // Letters that cannot be read ask for nothing: the failure counts, never goes unheard.
+    const f = failureClass({ ...r, signInAsked: await signInAsked(r.signIn).catch(() => false) })
+    recordOpCall({ ...call, cls: f.cls, code: f.code })
+  } catch { /* recording never fails a call */ }
 }
 
 async function keepBadArgs(op: string, client: string, code: string, who: GatewayCaller): Promise<void> {

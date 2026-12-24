@@ -27,6 +27,7 @@ import { ENGINE_CONFIG_CODE, isCodexEngineConfigError } from './codex-engine-con
 import { clause } from '../utils/format.js';
 import { TRIAL_DIAL_REFUSED } from './daemon-dial-gate.js';
 import { isOwnMachineHost, thisMachine } from '../core/own-machine.js';
+import { SIGN_IN_REQUIRED } from '../ops/own-refusal.js';
 
 export type DeliveryFailureKind = 'permanent' | 'transient';
 
@@ -258,7 +259,7 @@ export function holderPidOf(text: unknown): number | undefined {
 }
 
 /** The code every answer gives a refusal for want of an engine's sign-in. */
-export const SIGN_IN_REQUIRED = 'sign_in_required' as const;
+export { SIGN_IN_REQUIRED };
 
 /** The kind a message refused for want of an engine's sign-in waits on (QueuedMessage.waitsFor). */
 export const ENGINE_SIGN_IN_WAIT = 'engine_sign_in';

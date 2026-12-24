@@ -21,6 +21,9 @@ export const API_ERROR_OPENING = 'Walnut API error ('
  */
 export const LOCAL_ONLY_CODE = 'local_only'
 
+/** A sign-in that ran out: an engine's on a host, or the one an op needs on this machine (executor.ts `signIn`). */
+export const SIGN_IN_REQUIRED = 'sign_in_required' as const
+
 /** A text a read shortened, sent back to be stored (answer.ts cutTextRefusal): the rest would be deleted. */
 export const SHORTENED_TEXT_CODE = 'shortened_text'
 
@@ -71,7 +74,7 @@ export function refusalWords(message: string, code: string | undefined): string 
  * the answer is of an op the handler called on its own (unwrap), so its bad arguments are not the
  * caller's.
  */
-export function refusalOfAnswer(answer: { message?: string; code?: unknown; status?: unknown }, o: { nested?: boolean } = {}): Error {
+export function refusalOfAnswer(answer: { message?: string; code?: unknown; status?: unknown; signIn?: unknown }, o: { nested?: boolean } = {}): Error {
   const message = typeof answer.message === 'string' ? answer.message : 'the op failed'
   const code = typeof answer.code === 'string' ? answer.code : undefined
   const status = answer.status
@@ -79,7 +82,9 @@ export function refusalOfAnswer(answer: { message?: string; code?: unknown; stat
   // never its caller's bad argument: a fault, bare.
   if (o.nested && (status === 400 || status === 422)) return new Error(message)
   if (code && typeof status === 'number' && ((status >= 400 && status <= 499) || status === 501)) {
-    return Object.assign(new Error(refusalWords(message, code)), { status, code })
+    // A sign-in that ran out stays one, of the same machine, through whoever passes it on (integration-types.ts signInFailureOf).
+    const signIn = typeof answer.signIn === 'string' && answer.signIn ? { authKind: 'sign-in-required', authHost: answer.signIn } : {}
+    return Object.assign(new Error(refusalWords(message, code)), { status, code, ...signIn })
   }
   return new Error(message)
 }

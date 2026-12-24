@@ -5,6 +5,7 @@
  * message, path segment, file name or stack.
  */
 import { base, shellCommands, unwrap, type ShellCommand } from './shell-words.js'
+import { SIGN_IN_REQUIRED } from '../../ops/own-refusal.js'
 
 /** An error code an API or the gateway answered: a short identifier, never free text. */
 const CODE_RE = /^[a-z][a-z0-9_]{0,47}$/
@@ -341,11 +342,16 @@ function printsOnItsOwn(c: ShellCommand): boolean {
 export const ASLEEP_CODE = 'asleep'
 
 /** How a failed op call ended, from what the op answered (executor.ts OpOutcome). */
-export function failureClass(r: { invalidArgs?: boolean; unreachable?: boolean; away?: boolean; lost?: boolean; fault?: boolean; status?: number; code?: string; result?: unknown }): { cls: 'refused' | 'bad_args' | 'error' | 'timeout' | 'unreachable'; code: string } {
+export function failureClass(r: { invalidArgs?: boolean; signIn?: string; signInAsked?: boolean; unreachable?: boolean; away?: boolean; lost?: boolean; fault?: boolean; status?: number; code?: string; result?: unknown }): { cls: 'refused' | 'bad_args' | 'error' | 'timeout' | 'unreachable'; code: string } {
   const code = safeCode(r.code)
   // Words the reply-language send gate held back (ops/reply-language-gate.ts): a refusal of its own, counted apart from bad arguments.
   if (code === 'reply_language') return { cls: 'refused', code }
   if (r.invalidArgs) return { cls: 'bad_args', code: code ?? 'invalid_args' }
+  // A sign-in ran out (OpOutcome.signIn). While an open letter asks the user for it, that letter is
+  // where it is told: neither side's. With none open it is a fault: the sign-in is back and the tool
+  // still fails, or nobody has asked for it (2026-12-24: a chat tool rang "A tool keeps failing" for a
+  // sign-in an open letter already asked for).
+  if (r.signIn) return { cls: r.signInAsked ? 'unreachable' : 'error', code: code ?? SIGN_IN_REQUIRED }
   // `away`: the op answered, and a server it needed was away (WalnutOp.resultErrorKind).
   if (r.unreachable || r.away) return { cls: 'unreachable', code: code ?? 'unreachable' }
   if (r.lost) return { cls: 'timeout', code: code ?? 'lost' }

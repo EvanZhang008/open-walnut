@@ -167,7 +167,9 @@ export async function callBackendOp(
   const { status, json } = await postJson(deps, pluginId, BACKEND_OP_PATH, { pluginId, opName, args, ...(o.caller ? { caller: o.caller } : {}), ...(o.origin ? { origin: o.origin } : {}), ...(o.callId ? { callId: o.callId } : {}) }, o.readonly ? 'GET' : 'POST')
   if (status === 200 && json.ok === true) return json.result
   // A refusal there is the same refusal here, under its status and code (own-refusal.ts refusalOfAnswer).
-  throw refusalOfAnswer({ ...json, message: typeof json.message === 'string' ? json.message : typeof json.error === 'string' ? json.error : `${opName} failed on the other machine (${status})` })
+  // Its own sign-in (`__local__` there) is that machine's, not this one's.
+  const signIn = json.signIn === '__local__' ? deps.heldOn(pluginId) ?? json.signIn : json.signIn
+  throw refusalOfAnswer({ ...json, signIn, message: typeof json.message === 'string' ? json.message : typeof json.error === 'string' ? json.error : `${opName} failed on the other machine (${status})` })
 }
 
 /** The production deps: the runner's answer, the host-server link, the registry's names. */
