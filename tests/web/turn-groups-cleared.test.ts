@@ -11,8 +11,8 @@ import { parseHTML } from 'linkedom'
 import { createElement as h, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
-const page = vi.hoisted(() => ({ live: '' }))
-vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: () => true, experimentalOn: () => false }))
+const page = vi.hoisted(() => ({ live: '', clear: true }))
+vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => id !== 'threads_ack_clear' || page.clear, experimentalOn: () => false }))
 vi.mock('../../web/src/hooks/useSessionStatus', () => ({ useSessionStatusOf: (_sid: unknown, select: (s: unknown) => unknown) => select(null) }))
 vi.mock('../../web/src/components/org/card-stream', async (original) => ({ ...(await original<Record<string, unknown>>()), useLiveForKey: () => page.live, useCardStreamSession: () => undefined }))
 
@@ -67,6 +67,7 @@ beforeAll(() => {
 })
 beforeEach(() => {
   frames.length = 0
+  page.clear = true
   const host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
@@ -108,6 +109,14 @@ describe('his Clear all on a card the node moved while it wrote on it', () => {
     expect(stays.size).toBe(2)
     expect(await draw([WORKS, CHIVES_WORKS], NONE, live)).toEqual({ working: [ASKS.id, CHIVES.id] })
     expect(await draw([WORKS, CHIVES_WORKS], NONE), 'and when the turn ends').toEqual({ working: [ASKS.id, CHIVES.id] })
+  })
+
+  it('without the Clear all key a stay that ends takes no card its session still writes on', async () => {
+    page.clear = false
+    const stays = await movedInTurn()
+    const live = `${ASKS.id} ${CHIVES.id}`
+    expect(stays.size).toBe(2)
+    expect(await draw([WORKS, CHIVES_WORKS], NONE, live), 'still in its turn: where it was drawn').toEqual(BOTH_IN_NEEDS)
   })
 
   it('a card past its turn that no stay held keeps its group at a press inside it, and goes at a press in another card', async () => {

@@ -19,8 +19,8 @@
  *                                             node's next change of it (nodeChanged: a close after its
  *                                             answer): a stored group that differs (a reply that ends
  *                                             Working) moves then, never under his press (2026-12-12 reviews)
- *   a stay held it and let it go (his      --> where its row puts it, at once: no turn holds it a second time
- *   Clear all, the stay's clock)               (freedByStay), wherever his pointer rests or his press landed
+ *   a stay held it and let it go at his    --> where its row puts it, at once: no turn holds it a second time
+ *   Clear all (threads_ack_clear)              (freedByStay), wherever his pointer rests or his press landed
  */
 import { useEffect, useMemo, useState } from 'react';
 import { THREAD_GROUPS, type ThreadGroup } from '@open-walnut/thread-groups';
@@ -29,6 +29,7 @@ import { useCardStreamSession, useLiveForKey } from './card-stream';
 import { inTurn, keptMarkOf, keptStep } from './thread-fold-default';
 import { useSessionRunning } from './thread-fold';
 import { useLetGoOnInput } from './let-go-input';
+import { useExperimental } from '@/hooks/useExperimental';
 
 /** The cards held past their turn: '' while in it, then the card's keptMarkOf as it ended. */
 type Past = ReadonlyMap<string, string>;
@@ -70,7 +71,7 @@ const NO_IDS: ReadonlySet<string> = new Set();
 
 /**
  * The cards a stay held and let go (`seen`: the cards stays held at the last read, `placed`: those they hold
- * now), by his Clear all or the stay's clock: each goes where its row puts it, and no turn holds it a second time
+ * now), by his Clear all (threads_ack_clear, where nothing else ends a stay): each goes where its row puts it, and no turn holds it a second time
  * (kept-order.ts Entered `stayed`, the same rule for the section it is drawn in). His Clear all is a press inside
  * the card when he presses the key on it, and a press inside a card past its turn keeps that card (useLetGoOnInput):
  * so the card he cleared stayed, drawn live in the group it had left, while every other greyed card of the list
@@ -113,7 +114,10 @@ export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly Or
   const fresh = useMemo(() => (sid ? freshAsks(asks, asked, was) : NO_IDS), [sid, asks, asked, was]);
   // A card a stay held and let go is in no turn here: it goes where its row puts it (freedByStay).
   const [stays, setStays] = useState<{ seen: ReadonlySet<string>; freed: ReadonlySet<string> }>({ seen: placed, freed: NO_IDS });
-  const freed = useMemo(() => freedByStay(stays.freed, stays.seen, placed, now, past), [stays, placed, now, past]);
+  // Only where he has the Clear all key (threads_ack_clear): there a stay ends by his Clear all alone. Without it a stay
+  // also ends at his input elsewhere (letPlacesGo), which must not take a card its session still writes on.
+  const clearOn = useExperimental('threads_ack_clear');
+  const freed = useMemo(() => (clearOn ? freedByStay(stays.freed, stays.seen, placed, now, past) : NO_IDS), [clearOn, stays, placed, now, past]);
   // By what they hold, not by the set: a caller may hand a new set of the same cards at each render.
   if (stays.freed !== freed || stays.seen.size !== placed.size || [...placed].some((id) => !stays.seen.has(id))) setStays({ seen: placed, freed });
   const inTurnNow = useMemo(() => idsWithout(now, freed), [now, freed]);
