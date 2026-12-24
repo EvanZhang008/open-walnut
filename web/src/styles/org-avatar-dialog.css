@@ -4,7 +4,7 @@
 .org-avatar-head { display: flex; align-items: center; gap: 10px; padding: 14px var(--dialog-inset) 6px; }
 .org-avatar-head h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .org-avatar-close { flex: none; width: 28px; height: 28px; border: none; border-radius: var(--radius-full); background: none; color: var(--fg-secondary); font-size: var(--font-size-xl); cursor: pointer; }
-.org-avatar-close:hover { background: var(--bg-secondary); color: var(--fg); }
+.org-avatar-close:hover { background: var(--bg-hover); color: var(--fg); }
 .org-avatar-who { display: flex; gap: 14px; align-items: center; padding: 6px var(--dialog-inset) 4px; }
 .org-avatar-now { flex: none; width: 64px; height: 64px; border-radius: var(--radius-lg); }
 .org-avatar-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; font-size: var(--font-size-sm); color: var(--fg-secondary); }
@@ -17,7 +17,7 @@
 .org-avatar-cell { display: flex; align-items: center; justify-content: center; padding: 3px; border: 2px solid transparent; border-radius: var(--radius-lg); background: none; cursor: pointer; }
 .org-avatar-cell img { display: block; border-radius: var(--radius-md); }
 .org-avatar-cell.is-big img { border-radius: 18px; }
-.org-avatar-cell:hover { background: var(--bg-secondary); }
+.org-avatar-cell:hover { background: var(--bg-hover); }
 .org-avatar-cell.is-on { border-color: var(--accent); }
 .org-avatar-colors { display: flex; flex-wrap: wrap; gap: 7px; margin: 12px 0 2px; }
 .org-avatar-swatch { position: relative; width: 24px; height: 24px; border: 2px solid transparent; border-radius: 50%; cursor: pointer; box-shadow: inset 0 0 0 2px rgba(255,255,255,.35); }

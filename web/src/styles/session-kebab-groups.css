@@ -62,7 +62,7 @@
   cursor: pointer;
 }
 .task-pin-more:hover,
-.task-pin-more.open { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg); }
+.task-pin-more.open { background: var(--bg-hover); color: var(--fg); }
 .task-pin-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* The dot says the task is pinned to a tier that is not on the row. Its slot is always
    there, so lighting it moves nothing. */

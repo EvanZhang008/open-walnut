@@ -1169,7 +1169,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   background: none; border: none; padding: 0; cursor: pointer;
   color: var(--fg-muted); border-radius: var(--radius-full);
 }
-.task-phase-icon-btn:hover { background: var(--bg-tertiary); }
+.task-phase-icon-btn:hover { background: var(--bg-hover); }
 .phase-hook-indicator { margin-left: 4px; font-size: var(--font-size-xs); opacity: 0.7; cursor: help; }
 
 
@@ -3740,7 +3740,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   font-size: var(--font-size-sm);
 }
 .bg-task-row--compact:last-child { border-bottom: 0; }
-.bg-task-row--compact:hover { background: color-mix(in srgb, var(--fg) 4%, transparent); }
+.bg-task-row--compact:hover { background: var(--bg-hover); }
 .bg-task-row--compact.bg-task-row--selected,
 .bg-task-row--compact.bg-task-row--selected:hover {
   background: var(--accent-subtle);
@@ -4113,7 +4113,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 }
 
 .memory-tree-item:hover {
-  background: var(--bg-tertiary);
+  background: var(--bg-hover);
 }
 
 .memory-tree-item-selected {
@@ -4145,7 +4145,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 }
 
 .memory-tree-folder:hover {
-  background: var(--bg-tertiary);
+  background: var(--bg-hover);
 }
 
 .memory-tree-folder-name {
@@ -4457,7 +4457,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 }
 
 .chat-compaction-details-toggle:hover {
-  background: var(--bg-secondary);
+  background: var(--bg-hover);
   color: var(--fg);
 }
 
@@ -5529,7 +5529,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   color: var(--fg-muted);
   text-align: left;
 }
-.task-group-prompt-toggle:hover { background: var(--bg-tertiary); }
+.task-group-prompt-toggle:hover { background: var(--bg-hover); }
 
 .task-group-prompt-title {
   font-weight: 600;
@@ -5796,7 +5796,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
 }
 
 .session-plan-card-header:hover {
-  background: rgba(0, 0, 0, 0.02);
+  background: var(--bg-hover);
 }
 
 .session-plan-card-body {
@@ -5818,9 +5818,6 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
       0 1px 3px rgba(0, 0, 0, 0.12),
       0 4px 12px rgba(0, 0, 0, 0.2);
   }
-  :root:not([data-theme]) .session-plan-card-header:hover {
-    background: rgba(255, 255, 255, 0.03);
-  }
 }
 
 [data-theme="dark"] .session-plan-card {
@@ -5828,10 +5825,6 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
     0 0 0 0.5px rgba(255, 255, 255, 0.08),
     0 1px 3px rgba(0, 0, 0, 0.12),
     0 4px 12px rgba(0, 0, 0, 0.2);
-}
-
-[data-theme="dark"] .session-plan-card-header:hover {
-  background: rgba(255, 255, 255, 0.03);
 }
 
 .session-plan-write-muted {
@@ -8630,7 +8623,7 @@ body.walnut-dragging {
 
 .filter-toolbar-toggle:hover {
   color: var(--fg);
-  background: var(--bg-tertiary);
+  background: var(--bg-hover);
 }
 
 .filter-toolbar-toggle.has-active {
@@ -10240,7 +10233,7 @@ body.walnut-dragging {
   border-radius: var(--radius-sm);
 }
 .tag-pills-menu-row:hover {
-  background: var(--bg-secondary);
+  background: var(--bg-hover);
 }
 
 /* Inline title editing (contentEditable — same element, no layout shift) */
@@ -11254,7 +11247,7 @@ body.walnut-dragging {
 
 .todo-panel-toggle-completed:hover {
   color: var(--fg);
-  background: var(--bg-tertiary);
+  background: var(--bg-hover);
 }
 
 .todo-panel-toggle-completed.active {
@@ -12559,7 +12552,7 @@ html .task-kebab-section-label.wn-menu-heading {
   cursor: pointer;
   transition: background 0.1s, border-color 0.1s;
 }
-.dp-trigger:hover { background: var(--bg-tertiary); }
+.dp-trigger:hover { background: var(--bg-hover); }
 .dp-trigger-has-date { background: var(--bg-tertiary); color: var(--fg); }
 /* Empty secondary date (calendar-style: due/end is usually unset) — borderless
    "+ Due" ghost that only firms up on hover, so an empty field reads as
@@ -13791,7 +13784,7 @@ html .task-kebab-section-label.wn-menu-heading {
 }
 
 .command-palette-refresh:hover:not(:disabled) {
-  background: var(--bg-tertiary);
+  background: var(--bg-hover);
   color: var(--fg);
 }
 
@@ -16577,7 +16570,7 @@ a.tag-chip:hover .tag-chip-value,
 }
 
 .triage-session-header:hover {
-  background: var(--bg-secondary);
+  background: var(--bg-hover);
 }
 
 .triage-session-index {
@@ -16627,7 +16620,7 @@ a.tag-chip:hover .tag-chip-value,
 }
 
 .triage-session-summary:hover {
-  background: var(--bg-secondary);
+  background: var(--bg-hover);
 }
 
 .triage-session-expanded {
@@ -16743,7 +16736,7 @@ a.tag-chip:hover .tag-chip-value,
 }
 
 .dock-chat-item:hover {
-  background: var(--bg-tertiary);
+  background: var(--bg-hover);
 }
 
 .dock-chat-icon {
@@ -19087,7 +19080,7 @@ html .notes-chat-switcher-group-first.wn-menu-heading {
 }
 
 .edit-diff-expand:hover {
-  background: var(--bg-tertiary);
+  background: var(--bg-hover);
 }
 
 .edit-diff-pre {
@@ -21623,7 +21616,7 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   white-space: nowrap;
 }
 .session-diff-tree-dir:hover,
-.session-diff-tree-file:hover { background: var(--bg-tertiary); }
+.session-diff-tree-file:hover { background: var(--bg-hover); }
 .session-diff-tree-file.is-selected { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .session-diff-tree-file.is-selected .session-diff-tree-name { color: var(--accent-text); font-weight: 600; }
 
@@ -22924,7 +22917,7 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   cursor: pointer;
 }
 .trigger-audit-line:disabled { cursor: default; }
-.trigger-audit-line:hover:not(:disabled) { background: var(--bg-secondary); }
+.trigger-audit-line:hover:not(:disabled) { background: var(--bg-hover); }
 /* On a phone (there the flyout is a phone layer): a small family key's 44 px target reaches 13 px
    past it, so each has that room inside the box that clips it (the flyout's top edge, the history
    list's end) and clear of the fold under the keys' row; a history line is a finger tall. */
@@ -22980,7 +22973,7 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px;
   background: transparent; cursor: pointer; text-align: left;
 }
-.devices-target:hover { background: var(--bg-secondary); }
+.devices-target:hover { background: var(--bg-hover); }
 
 .devices-qr-block {
   display: flex; flex-direction: column; align-items: center; gap: 10px;
@@ -23010,7 +23003,7 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px;
   background: transparent; cursor: pointer; text-align: left;
 }
-.cloud-provider-card:hover { background: var(--bg-secondary); }
+.cloud-provider-card:hover { background: var(--bg-hover); }
 .cloud-provider-active { border-color: var(--accent); background: var(--accent-subtle); }
 
 .cloud-provider-label { font-size: 14px; font-weight: 600; }
@@ -23858,7 +23851,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
 }
 
 .cal-month-daynum:hover {
-  background: var(--bg-secondary);
+  background: var(--bg-hover);
 }
 
 .cal-month-cell-today .cal-month-daynum {
@@ -24755,7 +24748,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
 }
 
 .cal-when-time-wrap:hover {
-  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  background: var(--bg-hover);
 }
 
 .cal-when-time::-webkit-calendar-picker-indicator {
@@ -24766,7 +24759,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
 .cal-when-time:hover,
 .cal-when-time:focus {
   outline: none;
-  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  background: var(--bg-hover);
 }
 
 .cal-when-dash {

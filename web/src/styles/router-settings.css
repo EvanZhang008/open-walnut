@@ -58,7 +58,7 @@
   display: flex; align-items: flex-start; gap: 8px; min-width: 0; padding: 4px 10px 4px 8px; margin: 0 4px;
   border-radius: var(--radius-sm); font-size: var(--font-size-md); color: var(--fg); cursor: pointer;
 }
-.router-folder:hover { background: var(--bg-secondary); }
+.router-folder:hover { background: var(--bg-hover); }
 .router-folder.is-on { color: var(--fg); }
 .router-folder-note { margin: 0; padding: 6px 10px; font-size: var(--font-size-sm); color: var(--fg-secondary); }
 .router-folder-note.is-error { color: var(--error); }

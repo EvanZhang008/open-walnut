@@ -21,7 +21,7 @@
 }
 
 .tiptap .notes-math-block:hover {
-  background: var(--bg-secondary);
+  background: var(--bg-hover);
 }
 
 /* While the source is being edited, the preview sits right under it. */
@@ -45,7 +45,7 @@
 }
 
 .tiptap .notes-math-inline:hover {
-  background: var(--bg-secondary);
+  background: var(--bg-hover);
 }
 
 .tiptap .notes-math-block .katex-display {

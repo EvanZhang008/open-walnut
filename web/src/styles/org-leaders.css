@@ -29,7 +29,7 @@
    is 13px down the row; every mark below is placed on it. The 20px inset is where a row's own fold stood
    before Directors were one level (2026-11-24), so the rows keep their place. */
 .org-leader { display: flex; align-items: flex-start; min-width: 0; padding-left: 20px; border-radius: var(--radius-xs); }
-.org-leader:hover { background: color-mix(in srgb, var(--fg) 5%, transparent); }
+.org-leader:hover { background: var(--bg-hover); }
 .org-leader-open {
   flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 6px; padding: 2px 2px 2px 1px;
   border: 0; background: transparent; color: var(--fg); font: inherit; font-size: var(--font-size-sm); text-align: left; cursor: pointer;

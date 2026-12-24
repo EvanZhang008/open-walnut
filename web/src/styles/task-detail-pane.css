@@ -95,7 +95,7 @@
   cursor: pointer;
   transition: background 0.12s;
 }
-.tdp .tdp-row:hover { background: var(--bg-tertiary); }
+.tdp .tdp-row:hover { background: var(--bg-hover); }
 .tdp .tdp-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .tdp-row-line {
   display: flex;
@@ -301,7 +301,7 @@
   border-radius: var(--radius-xs); /* shape: a search result row */
   cursor: pointer;
 }
-.tdp-dep-result:hover { background: var(--bg-secondary); }
+.tdp-dep-result:hover { background: var(--bg-hover); }
 /* The same small heading as the section's own, a little apart from the rows above it. */
 .tdp-dependents-label { margin: 10px 0 2px; }
 .tdp-note-add {

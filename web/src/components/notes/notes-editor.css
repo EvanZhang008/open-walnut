@@ -660,7 +660,7 @@ html .notes-slash-group.wn-menu-heading {
 }
 .notes-tab:hover .notes-tab-close,
 .notes-tab[aria-selected='true'] .notes-tab-close { opacity: 1; }
-.notes-tab-close:hover { background: var(--bg-tertiary); color: var(--fg); }
+.notes-tab-close:hover { background: var(--bg-hover); color: var(--fg); }
 
 /* "+" is the shared icon key (.btn.btn-icon.btn-ghost): placement only. */
 .notes-tab-new {

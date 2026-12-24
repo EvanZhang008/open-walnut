@@ -69,7 +69,7 @@
 }
 
 .session-cost-model-row:hover {
-  background: var(--bg-secondary);
+  background: var(--bg-hover);
 }
 
 /* A model's name wraps in full (.wn-title); its counts and price stay level with its first line. */

@@ -99,7 +99,7 @@ html .org-rail.open-walnut-fullscreen .org-brief-body { max-height: none; overfl
   width: 100%; min-height: 28px; display: flex; align-items: center; gap: 6px; padding: 4px 6px;
   border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--fg); font: inherit; font-size: var(--font-size-md); text-align: left; cursor: pointer;
 }
-.org-task-row:hover { background: var(--bg-secondary); }
+.org-task-row:hover { background: var(--bg-hover); }
 /* The circle borrows .task-phase-icon-btn for its colour and size, without its own hover (the row is the button). */
 .org-task-row > .org-task-circle { pointer-events: none; }
 .org-task-row > .org-task-circle svg { width: 12px; height: 12px; }
@@ -115,7 +115,7 @@ html .org-rail.open-walnut-fullscreen .org-brief-body { max-height: none; overfl
 .org-alerts { display: flex; flex-direction: column; }
 /* The cards with only something to read, folded into one row after the asks (2026-11-18). */
 .org-to-look { display: flex; align-items: baseline; gap: 6px; width: 100%; padding: 7px 12px; border: 0; border-bottom: 1px solid var(--border); background: none; color: var(--fg-secondary); font: inherit; font-size: var(--font-size-md); text-align: left; cursor: pointer; }
-.org-to-look:hover { background: var(--bg-secondary); }
+.org-to-look:hover { background: var(--bg-hover); }
 .org-to-look:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .org-to-look-note { color: var(--fg-muted); }
 .org-ask { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
@@ -156,7 +156,7 @@ html .org-rail.open-walnut-fullscreen .org-brief-body { max-height: none; overfl
   border: 0; border-radius: var(--radius-full); background: transparent; color: var(--fg-muted); cursor: pointer; opacity: 0;
 }
 .org-task-item:hover .org-watch-toggle, .org-ask:hover .org-watch-toggle, .org-watch-toggle:focus-visible, .org-watch-toggle.is-on { opacity: 1; }
-.org-watch-toggle:hover { background: var(--bg-secondary); color: var(--fg); }
+.org-watch-toggle:hover { background: var(--bg-hover); color: var(--fg); }
 .org-watch-toggle.is-on { color: var(--accent-text); }
 .org-ask-tools .org-watch-toggle { width: 20px; height: 18px; padding: 0; }
 /* Touch screens have no hover: the eye is always there. */

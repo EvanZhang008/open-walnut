@@ -103,7 +103,7 @@
   color: var(--fg);
 }
 .oc-card-btn { flex: 1; align-items: center; gap: 10px; padding: 2px 4px; border-radius: var(--radius-sm); /* shape: the main area of an org chart card, a card not a key */ }
-.oc-card-btn:hover { background: var(--bg-secondary); }
+.oc-card-btn:hover { background: var(--bg-hover); }
 /* An avatar's state dot stands 2 px past its corner: its ring takes the sheet's own surface, and the
    card's 10 px gap keeps it clear of the name beside it. */
 .org-sheet .org-state-dot { border-color: var(--bg-elevated, var(--card-bg)); }
@@ -203,7 +203,7 @@
   text-align: left;
   cursor: pointer;
 }
-.oc-project-btn:hover { background: var(--bg-secondary); }
+.oc-project-btn:hover { background: var(--bg-hover); }
 /* The row is its name, whole: it wraps, never cut off. */
 .oc-project-name { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; font-weight: 500; line-height: 1.35; color: var(--fg); }
 .oc-project.is-open > .oc-project-btn .oc-project-name { font-weight: 600; }
@@ -225,7 +225,7 @@
   text-align: left;
   cursor: pointer;
 }
-.oc-task:hover { background: var(--bg-secondary); }
+.oc-task:hover { background: var(--bg-hover); }
 .oc-task:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* The icons the task list's sections wear, in their colours. */
 .oc-task-icon { flex: none; display: inline-flex; margin-top: 1px; color: var(--fg-muted); }
