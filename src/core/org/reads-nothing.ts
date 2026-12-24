@@ -165,3 +165,9 @@ export function boxAskWaits(t: Omit<StandingThread, 'messages'> & { state?: stri
   // A message that asks nothing keeps only its answer's time, never his time as a question.
   return replyStanding({ ...t, messages: t.messages.map((m) => (asksAnswer(m) ? m : { ...m, at: '', arrivedAt: '' })) }).unanswered;
 }
+
+/** threads_conversation_status in force: what needs him goes by his acts on each message (thread-status5.ts), for the list, the group, the counts and the word alike. */
+let statusInForce: () => boolean = () => false;
+/** Hand the switch's reader in (conversation-status-switch.ts on the server, at-work-switch.ts in the web). */
+export function setStatusReads(fn: () => boolean): void { statusInForce = fn; }
+export const statusReads = (): boolean => statusInForce();

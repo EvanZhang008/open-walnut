@@ -48,13 +48,31 @@ function oracleMessage(kind: ReplyKind, acted: ReplyAct | null, snooze: typeof S
   return waits ? 'wait' : 'read'
 }
 /** Closed, or its result is in and read: Done. Handed to someone: Wait. Else the node's work. */
-function oracleThread(m: MessageStatus5, state: string, closed: boolean): ThreadStatus5 {
+function oracleThread(kind: ReplyKind, m: MessageStatus5, state: string, closed: boolean): ThreadStatus5 {
   // Closed is Done, whatever in it he has not read.
   if (closed) return 'done'
-  const own: ThreadStatus5 = state === 'answered' ? 'done' : state === 'pending' ? 'wait' : 'wip'
+  // One that says needs with no question on record still asks him.
+  const own: ThreadStatus5 = state === 'answered' ? 'done' : state === 'pending' ? 'wait' : state === 'needs' && kind !== 'ask' ? 'decide' : 'wip'
   const fromMessage: ThreadStatus5 | null = m === 'acknowledged' ? null : m
   return fromMessage && RANK(fromMessage) < RANK(own) ? fromMessage : own
 }
+
+describe('a thread that says needs, with a question in words', () => {
+  const words = (extra: Partial<ThreadReply> = {}) => reply('ask', { options: undefined, ask: 'How deep do the roots go?', ...extra })
+  const answer = (extra: Partial<ThreadReply> = {}) => reply('answer', { name: 'A2', id: 'rp-aaaaaaaaaaa2', n: 3, at: at(7), filedAt: at(7), ...extra })
+  const status = (replies: ThreadReply[]) => status5Of(thread([his(replies)], { state: 'needs' }), NOW).thread
+
+  it('stays his while only the answer beside it is acknowledged, till he acts on the question itself', () => {
+    const acked = { acted: { at: at(9), how: 'ack' as const } }
+    expect(status([words(), answer(acked)])).toBe('decide')
+    expect(status([words({ askId: 'ask-older', ...acked }), words({ name: 'A3', id: 'rp-aaaaaaaaaaa3', n: 4 }), answer(acked)])).toBe('decide')
+    expect(status([words(acked), answer(acked)])).not.toBe('decide')
+  })
+
+  it('is his with no question stored at all', () => {
+    expect(status([])).toBe('decide')
+  })
+})
 
 describe('the table: every reply kind x act x snooze x state x closed', () => {
   const rows: Array<[string, ThreadStatus5, MessageStatus5, ThreadStatus5, MessageStatus5]> = []
@@ -66,7 +84,7 @@ describe('the table: every reply kind x act x snooze x state x closed', () => {
     const t = thread([his([r])], { state, ...(closed ? { closed: { how: 'acked', at: at(8), by: 'human' } } : {}) } as Partial<OrgThread>)
     const got = status5Of(t, NOW)
     const wantM = oracleMessage(kind, acted, snooze, state, closed)
-    rows.push([`${kind} acted=${acted} snooze=${snooze} state=${state} closed=${closed}`, got.thread, got.messages[r.id!]!, oracleThread(wantM, state, closed), wantM])
+    rows.push([`${kind} acted=${acted} snooze=${snooze} state=${state} closed=${closed}`, got.thread, got.messages[r.id!]!, oracleThread(kind, wantM, state, closed), wantM])
   }
 
   it('enumerates every combination', () => {
@@ -136,12 +154,12 @@ describe('beyond the table', () => {
     expect(status5Of(letterOf([]), NOW).thread, 'a letter with no button').toBe('decide')
   })
 
-  it('only the newest decision after the last result stands; an older one is history', () => {
+  it('only the newest decision after the last result stands as a message; the thread still asks him till he acts on that question', () => {
     const old = reply('ask', { name: 'A1', id: 'rp-aaaaaaaaaaa1' })
     const result = reply('answer', { name: 'A2', id: 'rp-aaaaaaaaaaa2', at: at(6), filedAt: at(6), acted: { at: at(7), how: 'ack' } })
     const s = status5Of(thread([his([old, result])], { state: 'needs' }), NOW)
     expect(s.messages['rp-aaaaaaaaaaa1']).toBe('acknowledged')
-    expect(s.thread).toBe('wip')
+    expect(s.thread).toBe('decide')
   })
 
   it('a decision another decision replaced (another id) no longer stands', () => {
@@ -182,7 +200,7 @@ describe('beyond the table', () => {
   })
 
   it('a new thread is WIP until the node writes; with all read, the node\'s word says: its result in is Done, handed on is Wait, else WIP; closed is Done', () => {
-    const want: Record<string, ThreadStatus5> = { answered: 'done', pending: 'wait' }
+    const want: Record<string, ThreadStatus5> = { answered: 'done', pending: 'wait', needs: 'decide' }
     for (const state of THREAD_STATES) expect(threadStatus(thread([his([])], { state } as Partial<OrgThread>), NOW), state).toBe(want[state] ?? 'wip')
     expect(threadStatus(thread([his([reply('answer', { acted: { at: at(6), how: 'ack' } })])], { state: 'answered', closed: { how: 'acked', at: at(8), by: 'human' } } as Partial<OrgThread>), NOW)).toBe('done')
   })

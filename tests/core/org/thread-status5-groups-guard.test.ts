@@ -6,7 +6,8 @@
  * the old read marks (threadGroupWhy `stands`), so it is asked only for the word it stands on.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { threadGroupWhy, threadStateOf, setDoneKindRead, setWorkingByTaskRead, type ThreadGroup } from '../../../src/core/org/thread-groups.js'
+import { listedForHim } from '../../../src/core/org/thread-view.js'
+import { threadGroupWhy, threadStateOf, setDoneKindRead, setStatusReads, setWorkingByTaskRead, type ThreadGroup } from '../../../src/core/org/thread-groups.js'
 import { threadStatus, type ThreadStatus5 } from '../../../src/core/org/thread-status5.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { NOW, ago, threadShapes } from './thread-shapes'
@@ -41,6 +42,23 @@ describe('one status, one group', () => {
       if (!GROUPS_OF[status].includes(group)) wrong.push(`${name} at work=${working ? working.size : 'unknown'}: ${status} in ${group}`)
     }
     expect([...new Set(wrong)]).toEqual([])
+  })
+
+  it('with the switch on, holds for every shape, unread ones too, listed or not, and lists what needs him', () => {
+    setStatusReads(() => true)
+    try {
+      const all = [...rows, ...threadShapes().filter((x) => x.listed).map((x) => ({ name: x.name, t: x.t }))]
+        // The same threads as a lead's list holds them: of a task below.
+        .flatMap((x) => [x, { name: `${x.name}, of a task below`, t: { ...x.t, owner: { task_id: 'task-shed', title: 'Shed', at: ago(1e6) } } as unknown as OrgThread }])
+      const wrong: string[] = []
+      for (const { name, t } of all) for (const working of WORK) for (const listed of [true, false]) {
+        const status = threadStatus(t, NOW, [], { working })
+        const { group } = threadGroupWhy(t, listed, NOW, working)
+        if (!GROUPS_OF[status].includes(group)) wrong.push(`${name} at work=${working ? working.size : 'unknown'}: ${status} in ${group}`)
+        if (!t.owner && !t.closed && (status === 'read' || status === 'decide') !== (listedForHim([t], NOW).length > 0)) wrong.push(`${name}: ${status}, listed ${listedForHim([t], NOW).length}`)
+      }
+      expect([...new Set(wrong)]).toEqual([])
+    } finally { setStatusReads(() => false) }
   })
 
   it('gives a Board card no state from a result he acknowledged, as the server groups it', () => {

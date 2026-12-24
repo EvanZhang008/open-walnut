@@ -21,7 +21,7 @@ const open = (b: unknown): B[] => (b as { open: B[] }).open
 /** Every answer the thread keeps stands under the message it answers, once (2026-12-24, QA on his threads). */
 describe('the boxes of a card drawn as Requests', () => {
   const at = (h: number) => `2026-01-01T${String(h).padStart(2, '0')}:00:00.000Z`
-  const reply = (text: string, h: number, kind = 'answer') => ({ name: 'A1', at: at(h), filedAt: 'x', kind, text, from: 'summary' })
+  const reply = (text: string, h: number, kind = 'answer') => ({ name: 'A1', at: at(h), filedAt: 'x', ...(kind === 'working' ? { kind: 'update', told: true } : { kind }), text, from: 'summary' })
   const msg = (id: string, h: number, replies: unknown[] = []) => ({ id, at: at(h), text: `asks ${id}`, replies })
   const thread = (...messages: unknown[]) => ({ id: 'th-1', title: 'Tulips', state: 'answered', messages }) as never
   const said = (b: unknown) => { const c = b as { open: B[]; earlier: B[] }; return [...c.earlier, ...c.open].map((x) => [x.messages.map((m) => m.id).join('+'), x.text ?? null]) }

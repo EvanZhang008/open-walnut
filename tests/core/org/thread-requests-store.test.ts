@@ -104,6 +104,18 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(requestsOf(t).map((r) => r.status)).toEqual(['done', 'done'])
   })
 
+  it('the agent says he went on from its last answer: that answer is acted on by his words, an earlier one stays his to read', async () => {
+    const q1 = await store.fileThreadMessage(NODE, { text: 'When do I prune the plum?', via: 'chat', at: ago(40) })
+    await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: 'In summer, on a dry day.', at: ago(39) }]]))
+    const q2 = await store.fileThreadMessage(NODE, { text: 'And the pear?', via: 'chat', at: ago(38), threadId: q1.thread.id })
+    await store.setThreadAnswers(NODE, new Map([[q2.message.id, { text: 'In winter.', at: ago(30) }]]))
+    // His words after it, on another matter's thread: what the agent reads as going on.
+    await store.fileThreadMessage(NODE, { text: 'Fine, winter then. Where are the loppers?', via: 'chat', at: ago(-30) })
+    await store.patchThread(NODE, q1.thread.id, { known: 'all' }, NODE)
+    const t = await read(q1.thread.id)
+    expect(requestsOf(t).map((r) => r.replies.map((x) => x.acted?.how))).toEqual([[undefined], ['reply']])
+  })
+
   it('a session names replies none of whose words is unread: refused, nothing read', async () => {
     const q1 = await store.fileThreadMessage(NODE, { text: 'Is the frost cloth dry?', via: 'chat', at: ago(30) })
     await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: 'Yes, folded in the shed.', at: ago(29) }]]))

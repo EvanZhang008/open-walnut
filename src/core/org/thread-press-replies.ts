@@ -35,7 +35,9 @@ export function pressedReplies<M extends ViewMessage>(t: ViewThread<M> & { id?: 
   // The last of what the thread has for him: his press names the boxes too, so it ends the card as any last Acknowledge does.
   const named = new Set(replies.map((x) => `${x.node ?? ''}#${x.req}/${x.name}`));
   const left = requests.some((r) => r.replies.some((x) => unread(x) && !isTold(x) && !named.has(`${r.node ?? ''}#${r.no}/${x.name}`)));
-  return { answers: left ? answers : [...seen], replies };
+  // A message with no answer slot (its answer came by a card line) has nothing the old marks could read: named, it refuses the whole press.
+  const slot = new Set(t.messages.flatMap((m) => (m.answer ? [m.id] : [])));
+  return { answers: left ? answers : seen.filter((s) => s.id === 'opener' || s.id === 'description' || slot.has(s.id)), replies };
 }
 
 /** `t` with those replies acted on at `at`, as the server will store them. Pure. */

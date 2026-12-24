@@ -14,6 +14,8 @@ import { STATUS5_WORDS } from './status-words.js';
 import { inAcknowledged, isKnown, placedSinceAck, resultOver } from './thread-known.js';
 import { doneGroupShown, doneKind, doneKindCounts } from './thread-done-kind.js';
 import { atWork, backingNode, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
+import { threadStatus, type Status5Thread } from './thread-status5.js';
+import { statusReads } from './reads-nothing.js';
 import type { ThreadEntered } from './thread-entered.js';
 
 // The web reads a thread he acknowledged at work (isKnown) through this module (@open-walnut/thread-groups), the one it groups by.
@@ -24,6 +26,8 @@ export { ackCardLine, backFromKnown, inAcknowledged, isKnown, placedSinceAck, re
 export { DONE_DAY_MS, doneGroupShown, doneKind, doneKindCounts, setDoneKindRead } from './thread-done-kind.js';
 // A thread whose task is working is drawn in Working (experiment threads_working_by_task, thread-at-work.ts).
 export { atWork, backingNode, handedWorkOf, nodeWorks, setHandedWorkRead, setWorkingByTaskRead, threadTaskIds, withTasks, workingByTaskOn, workingTaskIds, type HandedWorkOf, type WorkingTasks } from './thread-at-work.js';
+// A thread's group is its status's group (experiment threads_conversation_status, thread-status5.ts).
+export { setStatusReads } from './reads-nothing.js';
 // Threads under a parent (experiment threads_layers): the one rule of the line a card carries and of the menu's places (thread-layers-view.ts).
 export { branchesDrawn, moveTargets, parentLines, parentTarget, threadParents, type BranchFrom, type BranchVia, type LayerParent, type ParentLine, type ParentTarget, type ThreadBranchOf } from './thread-layers-view.js';
 
@@ -125,6 +129,7 @@ export const WORK_REASONS = {
   task_working: 'one of the tasks it is with is working now',
   node_working: 'its node is a task that works itself and is working now, and the thread says working (a lead, Main or a VP, never backs a thread by being in a turn)',
   placed_working: 'the node took it on again after his Acknowledge',
+  still_owed: 'the node said the result is in, and a question of his has only holding words',
   own_word: 'the node says working and has no task to check it against (or no task lookup was given)',
 } as const;
 export type WorkReason = keyof typeof WORK_REASONS;
@@ -169,6 +174,7 @@ const only = (group: Exclude<ThreadGroup, 'waiting' | 'working' | 'read'>): Grou
  * listedAbove does. Pure but for the switch.
  */
 export function threadGroupWhy(t: GroupedThread, listed: boolean, now: number = Date.now(), working?: WorkingTasks, node?: string, shared?: ReadonlySet<string>): GroupWhy {
+  if (statusReads() && !t.closed) return statusGroupWhy(t, now, working, node);
   const by = stateGroupWhy(t, listed, now, working, node);
   // A reply to his own words he has not read is his to read, whatever the state (thread-view.ts
   // hasUnreadReply): in his view (listed) and not put aside (snoozed) nor asked elsewhere, it is
@@ -182,6 +188,25 @@ export function threadGroupWhy(t: GroupedThread, listed: boolean, now: number = 
   // its state's word (working, waiting), never Acknowledged (review S1).
   const stands = by.group === 'working' || by.group === 'waiting' ? by.group : STANDS_OF_STATE[t.state];
   return { ...forHim, ...(stands ? { stands } : {}) };
+}
+
+/**
+ * The group of an open thread by its status (threads_conversation_status), so its word, its group and the keys on it
+ * are one rule: what he has not acted on is Needs you, whatever the work beside it; else where the node says it
+ * stands, for a reason. The old read marks are asked only through the replies derived from them (thread-status5.ts). Pure.
+ */
+function statusGroupWhy(t: GroupedThread, now: number, working?: WorkingTasks, node?: string): GroupWhy {
+  const status = threadStatus(t as unknown as Status5Thread, now, [], { ...(working ? { working } : {}), ...(node ? { backing: node } : {}) });
+  const stands = stateGroupWhy(t, false, now, working, node);
+  // A completed task's decision is never his to answer there (decidesHere).
+  if (stands.why === 'done_task_needs') return stands;
+  if (status === 'decide') return only('needs');
+  if (status === 'read') return reads(t.state === 'answered' ? 'result_in' : 'unread_reply');
+  if (status === 'wip' && stands.group === 'working') return stands;
+  if (status === 'wip') return t.state === 'answered' ? works('still_owed') : works('own_word');
+  // Its one answer put aside: the thread waits with it.
+  if (status === 'wait') return stands.group === 'waiting' ? stands : waits('snoozed');
+  return only('finished');
 }
 
 /** The group its state and its tasks give a thread (threadGroupWhy before an unread reply). */

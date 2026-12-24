@@ -1291,7 +1291,8 @@ async function undoAckPress(taskId: string, id: string, patch: ThreadPatch, by: 
  * or the whole card he acknowledged or closed. The write marks them only where it changed what a
  * press changes. One rule for his press and a session's (round 3, N6): the boxes an Acknowledge names
  * (`ack_answers`, `ack_answer`) mark their requests whether or not `ack_replies` rides with them; a
- * session's marks no holding words he must read himself (`agent`), and its close reads nothing of his.
+ * session's marks no holding words he must read himself (`agent`), and its close reads nothing of his. A known mark
+ * (`known`: he went on from what was said) marks what it read as he read it, by his words.
  */
 function pressActs(id: string, rest: ThreadPatch, by: ThreadWriter, replies?: ThreadPatch['ack_replies'], namedSeen?: AckSeen[] | null): WriteOpts {
   const human = by === 'human';
@@ -1301,10 +1302,11 @@ function pressActs(id: string, rest: ThreadPatch, by: ThreadWriter, replies?: Th
   // his Acknowledge that was the card's last read, its close: every request on it.
   if (replies?.length) return { acts: { thread: id, seen: rest.close === 'acked' && human ? 'all' : namedSeen ?? [], replies, ...agent } };
   const seen = ackSeenOf(rest);
-  if (seen?.length) return { acts: { thread: id, seen, ...agent } };
+  const known = rest.known !== undefined ? { known: true as const } : {};
+  if (seen?.length) return { acts: { thread: id, seen, ...known, ...agent } };
   // A drop is no read of what it held; his Acknowledge of the card is.
   if (rest.close === 'acked' && human) return { acts: { thread: id, seen: 'all' } };
-  return {};
+  return rest.known !== undefined ? { acts: { thread: id, seen: [], ...known, ...agent } } : {};
 }
 
 /** A write's answer as a reader gets it: a thread in it (by itself, as `thread`, or a file's) with its records shown (recordsShown). */

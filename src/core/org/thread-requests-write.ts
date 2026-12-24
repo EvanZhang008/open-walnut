@@ -62,6 +62,8 @@ export interface NamedReply { req: number; node?: string; name: string; ask?: tr
  */
 export interface RequestActs {
   thread: string; seen: ReadonlyArray<{ id: string; at?: string }> | 'all'; replies?: readonly NamedReply[];
+  /** The write's known mark (`known`): what it read, he answered in his own words. */
+  known?: true;
   /** A session's press on his word: it marks no holding words he must read himself (heldReply), as the old rules let it read none. */
   agent?: true;
 }
@@ -189,6 +191,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
       const e = live.find((x) => x.t.id === o.acts!.thread);
       const before = curThreads.get(o.acts.thread);
       if (e && acting(e) && o.acts.replies?.length) actOnNamed(e, o.acts.replies, o.at);
+      if (e && acting(e) && o.acts.known) actOnKnown(e, !!o.acts.agent, shared);
       if (e && acting(e) && before) actOnPress(e, before, o.acts.seen, o.at, !!o.acts.agent, shared);
     }
     for (const e of live) if (acting(e)) keepDecisions(e, curThreads.get(e.t.id), o.at);
@@ -644,6 +647,19 @@ function pressWritten(before: OrgThread, after: OrgThread): boolean {
 function actOnPress(e: Edit, before: OrgThread, seen: RequestActs['seen'], at: string, agent: boolean, shared: () => ReadonlySet<string>): void {
   if (!pressWritten(before, e.t)) return;
   actOn(e, seen, at, e.t.closed && !agent ? 'close' : 'ack', shared, agent ? (r) => !heldReply(r) : undefined);
+}
+
+/**
+ * The known mark of a write (a line's seen="yes", `known`): the answers it read (threads-model.ts: his own mark every one
+ * up to it, the node's that one alone) have their replies marked acted on as a press marks them, with the way they were
+ * read, `reply`: his words went on from them. Its read marks alone left them unread on his page (2026-12-24, a review).
+ */
+function actOnKnown(e: Edit, agent: boolean, shared: () => ReadonlySet<string>): void {
+  const through = e.t.messages.findIndex((m) => m.id === e.t.known?.through);
+  const one = e.t.messages[through]?.answer;
+  e.t.messages.forEach((m, i) => {
+    if (m.answer && m.readAt && (agent ? m.answer.at === one?.at && m.answer.text === one.text : i <= through)) actOn(e, [{ id: m.id, at: m.answer.at }], m.readAt, 'reply', shared, agent ? (r) => !heldReply(r) : undefined);
+  });
 }
 
 /**

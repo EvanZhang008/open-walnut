@@ -32,7 +32,7 @@ export { setAnswerReplacedRead } from './thread-answer-replaced.js';
 import { NO_ANSWER_YET } from './thread-card-words.js';
 import { oneReplyOf } from './one-reply.js';
 import { openerAnswered } from './opener-answered.js';
-import { boxAskWaits, choiceReadsRead, readsNothingOnItsThread, replyCardRead } from './reads-nothing.js';
+import { boxAskWaits, choiceReadsRead, readsNothingOnItsThread, replyCardRead, statusReads } from './reads-nothing.js';
 import { newestChoice, olderUnreadPossible, onCardAtChoice } from './choice-card-at.js';
 // The card is the conversation (threads_reply_is_card, phase 2): its unread entries, oldest first.
 export { cardEntriesOf, messagesOnEntries, type CardEntry } from './thread-card-entries.js';
@@ -369,9 +369,11 @@ export interface ViewMemo {
   chose: WeakMap<object, Map<ReadonlySet<string>, boolean>>;
   /** The thread as his card shows it (cardOnly), one object per thread in a read, so the memo above holds for it too. */
   card: WeakMap<object, object>;
+  /** The readings of other files (keptReading), per thread, by the reading. */
+  readings: WeakMap<object, Map<object, unknown>>;
 }
 let memo: ViewMemo | null = null;
-export const newViewMemo = (): ViewMemo => ({ ex: new WeakMap(), unread: new WeakMap(), host: new WeakMap(), chose: new WeakMap(), card: new WeakMap() });
+export const newViewMemo = (): ViewMemo => ({ ex: new WeakMap(), unread: new WeakMap(), host: new WeakMap(), chose: new WeakMap(), card: new WeakMap(), readings: new WeakMap() });
 /** `fn` with `m` as the memo of the view work it does (synchronous: the memo ends with it). */
 export function inViewMemo<T>(m: ViewMemo, fn: () => T): T {
   const prev = memo;
@@ -412,6 +414,25 @@ export function exchangesOf<M extends ViewMessage>(t: ViewThread<M>): ThreadExch
     }
   } else out = exchangesOfNow(t);
   memo?.ex.set(t, out as ThreadExchange<ViewMessage>[]);
+  return out;
+}
+
+/**
+ * A pure reading of a thread by another file, kept as exchangesOf keeps its own: once per thread in a read, and across
+ * reads for a read-only thread under the same switches. `read` is the reading and its key: one function, made once.
+ */
+export function keptReading<T extends object, R>(t: T, read: { of: (t: T) => R; kept: WeakMap<object, { switches: string; out: R }> }): R {
+  const mine = memo?.readings.get(t);
+  if (mine?.has(read)) return mine.get(read) as R;
+  let out: R;
+  if (isReadOnlyThread(t)) {
+    const switches = switchesRead();
+    const was = read.kept.get(t);
+    if (was && was.switches === switches) out = was.out;
+    else { out = freezeKept(read.of(t)); read.kept.set(t, { switches, out }); }
+  } else out = read.of(t);
+  if (mine) mine.set(read, out);
+  else memo?.readings.set(t, new Map([[read, out]]));
   return out;
 }
 
@@ -856,8 +877,13 @@ export function newsSince(t: ViewThread, at: string): boolean {
   return t.messages.some((m) => m.at > at || (!!m.answer && !isInterim(m) && !m.answer.forAct && m.answer.at > at));
 }
 
+let hisByActs: (t: ViewThread & { state: string }, now: number) => boolean | undefined = () => undefined;
+/** The status rule (thread-status5.ts, which reads this file) hands in whether an open thread has anything he has not acted on; undefined with its switch off. */
+export function setHisByActs(fn: typeof hisByActs): void { hisByActs = fn; }
+
 /**
- * Does his Threads view show this thread? Only when it has something for him: he must decide
+ * Does his Threads view show this thread? With threads_conversation_status, whenever its status is Needs you: his acts
+ * on its messages say so, never a read mark beside them (thread-status5.ts). Without: only when it has something for him: he must decide
  * (needs) or the result is in (answered). A new thread, one he just wrote in (working) and one in
  * progress are the node's move, out of his sight with the node's chat answer on it too (2026-11-01,
  * the user: "if i reply to a thread, it shoud go out of the thread immediately instead of just show
@@ -867,6 +893,8 @@ export function newsSince(t: ViewThread, at: string): boolean {
 export function shownToHim<M extends ViewMessage>(t: ViewThread<M> & { state: string }, shared: ReadonlySet<string> = NONE, now: number = Date.now()): boolean {
   if (t.closed) return false;
   if (snoozedNow(t, now)) return false;
+  const byActs = hisByActs(t, now);
+  if (byActs !== undefined) return byActs;
   if (t.state === 'needs') return true;
   // A reply to his own words he has not read keeps the card in his sight whatever its state, the
   // work going on beside it (threads_reply_is_card, hasUnreadReply).
@@ -893,13 +921,20 @@ export function hasUnreadReply(t: ViewThread & { closed?: unknown }, opts: { onC
   return unreadReplies(t, opts, now).length > 0;
 }
 
+/** Whether he has not acted on some of the replies stored under `messages`: his acts are the one record of it, a read mark beside them counts only where none is stored (undefined). */
+function unreadByActs(messages: readonly ViewMessage[]): boolean | undefined {
+  if (!statusReads()) return undefined;
+  const said = messages.flatMap((m) => (m as { replies?: ReadonlyArray<{ kind: string; acted?: unknown }> }).replies ?? []).filter((r) => r.kind !== 'ask');
+  return said.length ? said.some((r) => !r.acted && r.kind !== 'working') : undefined;
+}
+
 /**
  * The exchanges hasUnreadReply finds: each a reply for him under his words he has not read
  * (unreadReplyOf), oldest first; none with the switch off or the thread closed. Pure but for the switch.
  */
 export function unreadReplies<M extends ViewMessage>(t: ViewThread<M> & { closed?: unknown }, opts: { onCard?: boolean } = {}, now: number = Date.now()): ThreadExchange<M>[] {
   if (!replyCardRead() || t.closed) return [];
-  return exchangesOf(cardOnly(t, now)).filter((x) => unreadReplyOf(x) && (!opts.onCard || x.messages.some((m) => m.via === 'follow-up' && personsReply(m))));
+  return exchangesOf(cardOnly(t, now)).filter((x) => (unreadByActs(x.messages) ?? unreadReplyOf(x)) && (!opts.onCard || x.messages.some((m) => m.via === 'follow-up' && personsReply(m))));
 }
 
 /**

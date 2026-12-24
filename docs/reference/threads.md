@@ -393,7 +393,10 @@ yet. "Every experiment on" turns it on.
   answer of its own (`coveredIn`, in `boxes`, which the web asks too) when he acted on the newest words under it, or when an
   answer elsewhere covers it: a reply naming its number (`for`), or, once the node handed the thread back, the
   first full answer after it to a message he sent no earlier. One covered by an answer says what that answer says,
-  so an unread answer never makes it Acknowledged. His Acknowledge reads a question in words
+  so an unread answer never makes it Acknowledged. The list, the group, the word and the keys go by this one rule: an open
+  thread is listed for him (`shownToHim`) and grouped (`thread-groups.ts` statusGroupWhy) by its status, and a box of a Request has a key
+  exactly while a reply it says is not acted on (`request-unread-in-view.ts`); a read mark counts only for words no reply records.
+  His Acknowledge reads a question in words
   (an ask with no choices) like any reply for him; one with choices only his choice reads
   (`thread-requests-ack.ts`). His Snooze of the node's messages rides the thread PATCH:
   `snooze_replies: [{ id: 'rp-...', for: '10m' }]` (`for: null` takes it off), read as the items door

@@ -40,6 +40,7 @@ const REASON_WORDS: Record<WaitReason | WorkReason, string> = {
   task_working: 'a task of it is working',
   node_working: 'its node works on it',
   placed_working: 'he placed it in WIP',
+  still_owed: 'a question of his is still open',
   own_word: 'the node says working',
 };
 

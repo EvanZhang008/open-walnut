@@ -43,7 +43,23 @@ function card(which: Card, title: string, minAgo: number, ask: string, say: { ki
     }],
   }
 }
+/** Unread words an old read mark or the thread's state said were read: his act alone says so (2026-12-24, QA on his threads: 41 heads that said another word than their group). `told`: words that only tell ask nothing. */
+const UNREAD = { news: 'th-0000000f0060', later: 'th-0000000f0070', told: 'th-0000000f0080' } as const
+function unread(which: keyof typeof UNREAD, title: string, minAgo: number, says: Array<{ kind: 'told' | 'update' | 'answer'; text: string; acted?: true }>, more: Record<string, unknown>) {
+  const n = UNREAD[which].slice(-4)
+  const replies = says.map((r, i) => {
+    const when = at(minAgo - 3 - i * 2)
+    return { name: `A${i + 1}`, id: `rp-0000000f${n.slice(0, 3)}${i + 1}`, at: when, filedAt: when, ...(r.kind === 'told' ? { kind: 'update', told: true } : { kind: r.kind }), text: r.text, from: r.kind === 'answer' ? 'answer' : 'summary', placed: true,
+      ...(r.acted ? { acted: { how: 'ack', at: at(minAgo - 4 - i * 2) } } : r.kind === 'told' ? { acted: { how: 'told', at: when } } : {}) }
+  })
+  const answer = replies.find((r) => r.from === 'answer'), last = replies[replies.length - 1]!
+  return { id: UNREAD[which], title: `${title} ${STAMP}`, titled: true, createdAt: at(minAgo), updatedAt: last.at, reply: last.text, replyAt: last.at, latest: last.text, ...more,
+    messages: [{ id: `tm-0000000f${n}`, at: at(minAgo), text: title, asks: title, via: 'chat', req: Number(n), round: 'A', readsNothing: true, replies, ...(answer ? { readAt: at(1), answer: { text: answer.text, at: answer.at, part: true } } : {}) }] }
+}
 const threads = () => [
+  unread('news', 'Dig the new beds', 24, [{ kind: 'told', text: 'On it.' }, { kind: 'update', text: 'The first bed is dug; the clay is deep.' }], { state: 'working' }),
+  unread('later', 'Move the beehive', 26, [{ kind: 'answer', text: 'It can move in March.', acted: true }, { kind: 'update', text: 'The keeper says February is safer.' }], { state: 'pending' }),
+  unread('told', 'Repair the greenhouse roof', 28, [{ kind: 'answer', text: 'Two panes are cracked.', acted: true }, { kind: 'told', text: 'Both panes are in and the roof holds the rain.' }], { state: 'answered' }),
   card('decide', 'Prune the pear trees', 20, 'When do we prune the pears?', { kind: 'ask', text: 'Both weekends are dry; the first is colder.' },
     { state: 'needs', ask: 'Which weekend do we prune?', askId: 'ak-0000000f01', needsAt: at(17), options: choiceOptions('The first weekend', 'The second weekend'), latest: 'Two dry weekends, one to pick' }),
   card('read', 'Labels for the rows', 30, 'Are the row labels up?', { kind: 'answer', text: 'All twelve are up, on the north side of each post.' }, { state: 'answered', latest: 'All twelve labels are up' }),
@@ -95,6 +111,19 @@ test('the four words, on the cards and on the heads of their groups; one red dot
     const group = view.locator('[data-testid="org-thread-group"]').filter({ has: page.locator(`[data-thread-id="${ID[which]}"]`) })
     await expect(group.locator('.org-thread-group-label'), `${which}: its group`).toHaveText(STATUS5_WORDS[which])
   }
+  // Words he has not acted on put their card in Needs you, and are in view with a key.
+  for (const [which, words] of [['news', 'The first bed is dug'], ['later', 'The keeper says February']] as const) {
+    const it = view.locator(`[data-thread-id="${UNREAD[which]}"]:not([data-copy])`).first()
+    await expect(it.getByTestId('org-thread-state').first(), which).toHaveText(STATUS5_WORDS.read)
+    await expect(view.locator('[data-testid="org-thread-group"]').filter({ has: page.locator(`[data-thread-id="${UNREAD[which]}"]`) }).locator('.org-thread-group-label'), `${which}: its group`).toHaveText(STATUS5_WORDS.read)
+    const box = it.getByTestId('org-thread-entry').filter({ hasText: words })
+    await expect(box, `${which}: its words`).toBeVisible()
+    await expect(box.getByTestId('org-thread-entry-ack'), `${which}: their key`).toBeVisible()
+  }
+  fs.mkdirSync(STILLS, { recursive: true })
+  await view.locator(`[data-thread-id="${UNREAD.later}"]:not([data-copy])`).first().screenshot({ path: `${STILLS}/unread-news-1440.png`, animations: 'disabled' })
+  const told = view.locator('[data-testid="org-thread-group"]').filter({ has: page.locator(`[data-thread-id="${UNREAD.told}"]`) })
+  await expect(told.locator('.org-thread-group-label'), 'words that only tell: its group').toHaveText(STATUS5_WORDS.done)
   const red = await dot('decide')
   expect(await dot('read'), 'one dot for one word').toBe(red)
   for (const which of ['wip', 'wait', 'done'] as const) expect(await dot(which), which).not.toBe(red)

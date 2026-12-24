@@ -24,11 +24,12 @@
  * and keeps a thread's own status apart from the most urgent of everything below it. Browser-safe and pure.
  */
 import { liveHeld, type HeldKind, type HeldMark } from './held-marks.js';
-import { hisOwnAct, isPointerThread, isTold, requestKey, requestsOf, standingAsk, validReplies, type ReplyKind, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { actSettlesDecision, hisOwnAct, isPointerThread, isTold, requestKey, requestsOf, standingAsk, validReplies, type ReplyKind, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { isOpenerCopy, type ReplySnooze } from './thread-message-fields.js';
 import { atWork, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
 import { isKnown, placedSinceAck, resultOver } from './thread-known.js';
-import { hisOpener, snoozedNow } from './thread-view.js';
+import { statusReads } from './reads-nothing.js';
+import { hisOpener, keptReading, setHisByActs, snoozedNow } from './thread-view.js';
 import { reachedAt } from './thread-reply-standing.js';
 import { isGroupThread, layerTree, standsHere, type LayerTree, type ThreadBranchOf } from './thread-layers-view.js';
 
@@ -174,27 +175,30 @@ function coveredIn(t: Status5Thread, requests: readonly RequestView[], onItsWay:
   return { also, heard };
 }
 
-/** Every message of `t`. Pure. */
-export function statusItemsOf(t: Status5Thread): Served5[] {
+const NOTHING_COVERED: Covered = { also: new Map(), heard: new Set() };
+const NO_PLACES: ReturnType<typeof placesOf> = { answers: () => false, drawnIn: () => [] };
+
+/** Every message of `t`. `boxes` false: for the thread's own status alone, which no box changes, and which every list asks of every thread. Pure. */
+export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { boxes?: boolean } = {}): Served5[] {
   if (isPointerThread(t)) return [];
   const out: Served5[] = [];
-  for (const m of t.messages) out.push({ key: m.id, item: { author: 'him' } });
+  if (withBoxes) for (const m of t.messages) out.push({ key: m.id, item: { author: 'him' } });
   const opener = t.opener as (Status5Thread['opener'] & { id?: string; snoozed?: ReplySnooze }) | undefined;
   let standing = false;
   const wayOf = new Map(t.messages.map((m) => [m.id, (m as { delivery?: { state?: string } }).delivery?.state]));
   const requests = requestsOf(t);
   const isOnItsWay = (id: string) => { const way = wayOf.get(id); return way === 'pending' || way === 'claimed'; };
-  const { also, heard } = coveredIn(t, requests, isOnItsWay);
+  const { also, heard } = withBoxes ? coveredIn(t, requests, isOnItsWay) : NOTHING_COVERED;
   const covered = new Set([...heard, ...[...also.values()].flat()]);
   for (const v of requests) {
     const stood = standingAsk(v.replies, t);
     const boxes = v.messageIds.length ? v.messageIds : [OPENER_KEY];
-    const { answers, drawnIn } = placesOf(t, v, boxes);
+    const { answers, drawnIn } = withBoxes ? placesOf(t, v, boxes) : NO_PLACES;
     // The boxes that say what `r` says: those its words are drawn in, and those of his messages elsewhere it answers.
     const saidIn = (r: ThreadReply): readonly string[] => [...drawnIn(r), ...(also.get(r) ?? [])];
     const news = v.replies.filter((r) => !isTold(r));
     // Each box of his, before the node's words in it: he waits for an answer there until one says more than "on it", or he is through with it (coveredIn).
-    boxes.forEach((b, i) => {
+    if (withBoxes) boxes.forEach((b, i) => {
       const way = v.messageIds.length ? wayOf.get(b) : undefined;
       const owed = v.messageIds.length > 0 && !covered.has(b) && !news.some((r) => way === 'dropped' || answers(r, i));
       out.push({ item: { author: 'him' }, boxes: [b], owed, ...(owed && isOnItsWay(b) ? { onItsWay: true } : {}) });
@@ -219,7 +223,10 @@ export function statusItemsOf(t: Status5Thread): Served5[] {
   // A decision held on the thread with no reply of its own (a task's held ask read onto it, an older
   // writer's choices): the node waits on his answer. One asked in a task is answered there.
   if (!standing && !t.closed && t.state === 'needs' && !(t.askedIn && !t.askedIn.answered)) {
-    if (t.options?.length || holdsChoices(t) || t.heldAsk) out.push({ key: DECISION_KEY, item: { author: 'node', kind: 'ask', decision: true }, boxes: [DECISION_KEY] });
+    // His until he acts on that very question, whatever the stored state still says: a choice he made leaves the thread at work at
+    // once. One with no choices, or no record, on the thread is his just the same.
+    const over = requests.some((v) => v.replies.some((r) => r.kind === 'ask' && r.askId === t.askId && (hisOwnAct(r.acted?.how) || actSettlesDecision(r.acted?.how)) && r.acted!.at >= ((t as { needsAt?: string }).needsAt ?? '')));
+    if (!over) out.push({ key: DECISION_KEY, item: { author: 'node', kind: 'ask', decision: true }, boxes: [DECISION_KEY] });
   }
   return out;
 }
@@ -271,6 +278,19 @@ function nodeStands(t: Status5Thread, { working, backing }: Work5): ThreadStatus
   return goesOn || (live && placedSinceAck(t)?.to !== 'waiting') ? 'wip' : 'wait';
 }
 
+/** The messages a thread's own status is of (statusItemsOf without boxes), kept per thread: the list, its groups and its counts each ask it. No time is in them. */
+const OWN_ITEMS = { of: (t: Status5Thread): readonly StatusItem[] => statusItemsOf(t, { boxes: false }).map((x) => x.item), kept: new WeakMap<object, { switches: string; out: readonly StatusItem[] }>() };
+
+const isPointer = (t: Status5Thread): boolean => isPointerThread(t) || !!t.movedTo || !!t.mergedInto;
+
+/** Where the node says `t` stands (`s`) with what its messages and what is below it say. */
+function withAll(t: Status5Thread, s: ThreadStatus5, messages: readonly MessageStatus5[], now: number, children: readonly ThreadStatus5[]): ThreadStatus5 {
+  // A closed thread is Done by itself, whatever in it he has not read: its messages keep their own status.
+  if (!t.closed) for (const m of messages) { const c = COUNTS[m]; if (c) s = moreUrgent5(s, c); }
+  for (const c of children) s = moreUrgent5(s, c);
+  return !isPointer(t) && !t.closed && snoozedNow(t, now) ? 'wait' : s;
+}
+
 /**
  * The thread's status and each message's at `now` (ms): the most urgent of its messages, the node's
  * own word (nodeStands), and `children` (what is right below it: statusTree). In this order: a closed
@@ -280,7 +300,7 @@ function nodeStands(t: Status5Thread, { working, backing }: Work5): ThreadStatus
  */
 export function status5Of(t: Status5Thread, now: number, children: readonly ThreadStatus5[] = [], work: Work5 = {}): Status5 {
   const messages: Record<string, MessageStatus5> = {};
-  const pointer = isPointerThread(t) || !!t.movedTo || !!t.mergedInto;
+  const pointer = isPointer(t);
   let s: ThreadStatus5 = pointer ? 'done' : nodeStands(t, work);
   const boxes: Record<string, BoxStatus5> = {};
   const items = pointer ? [] : statusItemsOf(t).map((x) => ({ ...x, m: messageStatus(x.item, now) }));
@@ -293,21 +313,25 @@ export function status5Of(t: Status5Thread, now: number, children: readonly Thre
     // A message still on its way is work to come, whatever the node said before it.
     const says: BoxStatus5 = owed ? (onItsWay && !t.closed ? 'wip' : waitsOn) : m;
     for (const b of drawn ?? []) boxes[b] = boxWith(boxes[b], says);
-    const c = COUNTS[m];
-    // A closed thread is Done by itself, whatever in it he has not read: its messages keep their own status.
-    if (c && !t.closed) s = moreUrgent5(s, c);
   }
-  for (const c of children) s = moreUrgent5(s, c);
-  if (!pointer && snoozedNow(t, now) && !t.closed) s = 'wait';
+  s = withAll(t, s, items.map((x) => x.m), now, children);
   // A message of his that opened no request (an ok, a choice) asks for nothing.
   if (!pointer) for (const m of t.messages) boxes[m.id] ??= 'acknowledged';
   return { thread: s, messages, boxes };
 }
 
-/** The thread's status alone (status5Of). Pure. */
+/** The thread's status alone, the one status5Of gives it, without the boxes: every list and count asks it of every thread. Pure. */
 export function threadStatus(t: Status5Thread, now: number, children: readonly ThreadStatus5[] = [], work: Work5 = {}): ThreadStatus5 {
-  return status5Of(t, now, children, work).thread;
+  if (isPointer(t)) return withAll(t, 'done', [], now, children);
+  return withAll(t, nodeStands(t, work), keptReading(t, OWN_ITEMS).map((x) => messageStatus(x, now)), now, children);
 }
+
+// What his view lists is what needs him by this rule (thread-view.ts shownToHim): one answer for the list, the group and the word.
+setHisByActs((t, now) => {
+  if (!statusReads()) return undefined;
+  const own = t as unknown as Status5Thread;
+  return !isPointer(own) && keptReading(own, OWN_ITEMS).some((x) => { const m = messageStatus(x, now); return m === 'decide' || m === 'read'; });
+});
 
 /** A thread's two statuses: its own, which every list, group and count reads, and the most urgent of itself and everything below it, said only where what is below is in sight. */
 export interface TreeStatus5 { own: Status5; tree: ThreadStatus5 }
