@@ -22,7 +22,7 @@ const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once', 'threads_keys_below', 'threads_node_closes_finished', 'threads_ack_clear', 'threads_organize']
 const SERVER_ON = Object.fromEntries(['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_box_input', 'threads_card_boxes', 'threads_conversation_status', 'threads_requests', 'threads_pop_up', 'threads_ack_stays', 'threads_done_group', 'threads_node_closes_finished', 'threads_one_card', 'threads_layers'].map((k) => [k, true]))
 const shot = shotTo(process.env.SENT_STILLS ?? 'test-results/sent-on')
-/** Longer than a write of this page's own is remembered (own-thread-writes.ts OWN_MOVE_MS). */
+/** Longer than a write of this page's own is remembered (own-thread-writes.ts OWN_MOVE_MS, read off Date.now, which the page's clock moves). */
 const PAST_OWN_WRITE = 8_500
 
 const WIDTHS = [{ width: 1440, height: 1000, tag: 'a' }, { width: 390, height: 844, tag: 'b' }] as const
@@ -71,6 +71,8 @@ test.afterAll(async ({ request }) => {
 })
 
 async function openList(page: Page, w: Walk): Promise<Locator> {
+  // The page's own clock, which `clears` moves on: it runs as time does until then.
+  await page.clock.install()
   await page.setViewportSize({ width: w.width, height: w.height })
   await isolateUiPrefs(page)
   await pinPageFlags(page, PAGE_ON)
@@ -102,7 +104,7 @@ async function typeAndSend(field: Locator, words: string): Promise<void> {
 async function clears(page: Page, view: Locator, w: Walk, c: Card, it: Locator): Promise<void> {
   const label = it.getByTestId('thread-ack-stay-label').first()
   await expect(label, 'greyed in its place').toBeVisible({ timeout: 15_000 })
-  await page.waitForTimeout(PAST_OWN_WRITE)
+  await page.clock.runFor(PAST_OWN_WRITE)
   await expect(cardIn(group(view, 'needs'), w, c), 'in its place while it is greyed').toHaveCount(1)
   await shot(view, `${c}-greyed-${w.width}`)
   const clear = it.getByTestId('thread-ack-stay-clear').first()
@@ -144,11 +146,14 @@ for (const w of WIDTHS) {
       await typeAndSend(cardField(same), 'Use the old tap')
       // The page here has read it: the card shows his words, or has left already.
       await expect.poll(async () => (await it.count()) === 0 || (await it.getByText('Use the old tap').count()) > 0, { timeout: 20_000 }).toBe(true)
-      // While its answer is on its way a card keeps its place till his next input elsewhere in the list (turn-groups.ts).
-      await cardIn(view, w, 'rest').evaluate((el) => {
-        for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true }))
-      })
-      await expect(cardIn(group(view, 'needs'), w, 'tab'), 'gone from Needs you on the page he sent nothing from').toHaveCount(0, { timeout: 20_000 })
+      // While its answer is on its way a card keeps its place, then till his next input elsewhere in the list
+      // (turn-groups.ts): he presses on another card now and then, and it goes once the answer's turn is over.
+      await expect.poll(async () => {
+        await cardIn(view, w, 'rest').evaluate((el) => {
+          for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true }))
+        })
+        return cardIn(group(view, 'needs'), w, 'tab').count()
+      }, { timeout: 40_000, intervals: [1_000], message: 'gone from Needs you on the page he sent nothing from' }).toBe(0)
       await tab.close()
       await underWorking(view, w, 'tab')
     })
