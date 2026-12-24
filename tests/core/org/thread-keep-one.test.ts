@@ -129,6 +129,23 @@ describe('keepOneIn', () => {
     expect(unread(out.file.threads[0]!)).toEqual(['The whole story: turned, and ready on Friday.'])
   })
 
+  it('reads a result said after his message only when the later reply kept covers it, and again on a thread it cleared before', () => {
+    const early = { at: day(3, 1), text: WORD.text }
+    const once = keepOneIn(filed(three()), [{ thread: T, covers: day(4, 5) }], AT, NOW, early)
+    expect(once.kept).toMatchObject([{ kept: M3 }])
+    // The node writes one more whole reply on the thread already cleared.
+    const again = { ...once.file, threads: once.file.threads.map((t) => ({ ...t, messages: [...t.messages, ask('tm-0000000e0014', day(7), 'And now?', { text: 'All of it again, with the bean bed.', at: day(7, 5) })] })) }
+    const f = withRequests(once.file, again as ThreadsFile, { node: NODE, marks: { req: 50, thread: 50 }, at: AT }).file
+    expect(keepOneIn(f, [{ thread: T }], AT, NOW, early).skipped).toEqual([{ thread: T, why: 'newer' }])
+    // Named by the reply he had in mind: when another came since, it covers nothing.
+    expect(keepOneIn(f, [{ thread: T, covers: day(4, 5) }], AT, NOW, early).skipped).toEqual([{ thread: T, why: 'newer' }])
+    const out = keepOneIn(f, [{ thread: T, covers: day(7, 5) }], AT, NOW, early)
+    expect(out.kept).toMatchObject([{ kept: 'tm-0000000e0014' }])
+    expect(unread(out.file.threads[0]!)).toEqual(['All of it again, with the bean bed.'])
+    // Never the other way round: an older reply kept covers nothing later.
+    expect(keepOneIn(f, [{ thread: T, keep: M3, covers: day(4, 5) }], AT, NOW, early).skipped).toEqual([{ thread: T, why: 'newer' }])
+  })
+
   it('takes the kept reply\'s own copy, which carries an earlier note, for the same reply', () => {
     const words = 'The whole story: the heap was turned on Monday and it is ready to spread on Friday.'
     const f = filed(thread([
@@ -163,5 +180,5 @@ describe('keepOneIn', () => {
 
 it('parseKeepOne takes only named threads', () => {
   expect(parseKeepOne([{ thread: T }, { thread: T, keep: 'description' }])).toHaveLength(2)
-  for (const bad of [undefined, [], [T], [{ thread: 'x' }], [{ thread: T, keep: 'all' }]]) expect(parseKeepOne(bad)).toBeNull()
+  for (const bad of [undefined, [], [T], [{ thread: 'x' }], [{ thread: T, keep: 'all' }], [{ thread: T, covers: true }]]) expect(parseKeepOne(bad)).toBeNull()
 })

@@ -14,7 +14,11 @@
  * result is checked before it is written: exactly one thing unread on both, or the thread stays as it
  * was (`mixed`). A thread that waits on his decision is never touched (`decides`): his options stay.
  * What came after his message is not what he spoke of: a result said since is his to read, so a thread
- * where one would be read is left alone (`newer`); only the node's "on it" lines go with the rest. A
+ * where one would be read is left alone (`newer`); only the node's "on it" lines go with the rest. The
+ * one way past it is his own rule ("each thread only has 1 message and explain all the remaining thing"):
+ * the node wrote a later reply that holds everything the earlier ones said, and says so, naming that
+ * reply by its time (`covers`). Then what he reads holds it, and only replies older than it go; when
+ * another reply came since, so the one kept is not the one named, nothing is covered. A
  * thread with a reply he snoozed is left alone too (`snoozed`): it is to come back.
  *
  * No state, no close, no time a list sorts by: a card neither moves nor closes. Pure.
@@ -43,8 +47,8 @@ export type KeepOneSkip = typeof KEEP_ONE_SKIPS[number];
 
 /** The message of his a call rests on; absent when he presses it himself. */
 export interface HisWord { at: string; text: string }
-/** One thread to leave with one reply: `keep` names the box kept (a message of his tm-..., "opener", "description"); left out, the newest. */
-export interface KeepOneAsk { thread: string; keep?: string }
+/** One thread to leave with one reply: `keep` names the box kept (a message of his tm-..., "opener", "description"); left out, the newest. `covers`: the time of the reply kept, whose writer says it holds everything the older ones say. */
+export interface KeepOneAsk { thread: string; keep?: string; covers?: string }
 export interface KeptOne { thread: string; kept: string; keptAt: string; read: number }
 
 type Kept = { ok: true; thread: OrgThread; kept: SweepUnseen; acks: SweepUnseen[]; read: number } | { ok: false; why: KeepOneSkip };
@@ -92,7 +96,8 @@ function actAllBut(t: OrgThread, kept: ThreadReply | undefined, at: string, word
 }
 
 /** `t` with one reply left for him to read. Pure. */
-export function keepOne(t: OrgThread, shared: ReadonlySet<string>, at: string, now: number, word: HisWord | undefined, keep?: string): Kept {
+export function keepOne(t: OrgThread, shared: ReadonlySet<string>, at: string, now: number, word: HisWord | undefined, ask: Pick<KeepOneAsk, 'keep' | 'covers'> = {}): Kept {
+  const { keep, covers } = ask;
   if (t.closed || t.movedTo || t.mergedInto) return { ok: false, why: 'closed' };
   if (waitsOnHim(t)) return { ok: false, why: 'decides' };
   const unseen = sweepUnseen(t, now, shared);
@@ -112,8 +117,10 @@ export function keepOne(t: OrgThread, shared: ReadonlySet<string>, at: string, n
   let why: KeepOneSkip = 'mixed';
   for (const kept of may) {
     const rest = boxes.filter((x) => x !== kept);
-    // Said after his message and not the kept reply itself.
-    const since = (saidAt: string, text: string): boolean => !!word && Date.parse(saidAt) > Date.parse(word.at) && !sameWords(text, kept.words);
+    const holds = !!covers && Date.parse(covers) === Date.parse(kept.u.at) && kept.reply?.kind !== 'working';
+    // Said after his message, not the kept reply itself, and not held by it.
+    const since = (saidAt: string, text: string): boolean => !!word && Date.parse(saidAt) > Date.parse(word.at) && !sameWords(text, kept.words)
+      && !(holds && Date.parse(saidAt) < Date.parse(kept.u.at));
     if (rest.some((x) => x.reply?.kind !== 'working' && since(x.u.at, x.words)) || all.some((r) => readable(r) && r.kind !== 'working' && r !== kept.reply && since(r.at, r.text))) { why = 'newer'; continue; }
     const next = actAllBut(readOlder(t, rest.map((x) => x.u), at, shared), kept.reply, at, word);
     const left = sweepUnseen(next, now, shared);
@@ -140,7 +147,7 @@ export function keepOneIn(file: ThreadsFile, asks: readonly KeepOneAsk[], at: st
   for (const a of asks) {
     const t = file.threads.find((x) => x.id === a.thread);
     if (!t || next.has(a.thread)) { if (!t) skipped.push({ thread: a.thread, why: 'no_thread' }); continue; }
-    const r = keepOne(t, shared, at, now, word, a.keep);
+    const r = keepOne(t, shared, at, now, word, a);
     if (!r.ok) { skipped.push({ thread: t.id, why: r.why }); continue; }
     const { ackUndo: _was, ...before } = t;
     const { ackUndo: _now, ...after } = r.thread;
@@ -153,15 +160,16 @@ export function keepOneIn(file: ThreadsFile, asks: readonly KeepOneAsk[], at: st
   return next.size ? { file: { ...file, threads: file.threads.map((t) => next.get(t.id) ?? t) }, kept, skipped, read } : { file, kept, skipped, read };
 }
 
-/** `ask.threads` of a call, or null when it is not one: 1 to KEEP_ONE_MAX items, each `{ thread, keep? }`. Pure. */
+/** `ask.threads` of a call, or null when it is not one: 1 to KEEP_ONE_MAX items, each `{ thread, keep?, covers? }`. Pure. */
 export function parseKeepOne(v: unknown): KeepOneAsk[] | null {
   if (!Array.isArray(v) || !v.length || v.length > KEEP_ONE_MAX) return null;
   const out: KeepOneAsk[] = [];
   for (const x of v) {
-    const { thread, keep } = (x && typeof x === 'object' ? x : {}) as { thread?: unknown; keep?: unknown };
+    const { thread, keep, covers } = (x && typeof x === 'object' ? x : {}) as { thread?: unknown; keep?: unknown; covers?: unknown };
     if (typeof thread !== 'string' || !/^th-[a-f0-9]{6,32}$/.test(thread)) return null;
     if (keep !== undefined && !(typeof keep === 'string' && /^(tm-[a-f0-9]{6,32}|opener|description)$/.test(keep))) return null;
-    out.push({ thread, ...(keep !== undefined ? { keep } : {}) });
+    if (covers !== undefined && !(typeof covers === 'string' && covers.length <= 40 && Number.isFinite(Date.parse(covers)))) return null;
+    out.push({ thread, ...(keep !== undefined ? { keep } : {}), ...(covers !== undefined ? { covers } : {}) });
   }
   return out;
 }

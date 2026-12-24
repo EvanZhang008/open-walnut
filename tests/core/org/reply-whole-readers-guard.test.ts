@@ -88,6 +88,7 @@ describe('a reply whole is read only through descriptionOf', () => {
  * small model, an agent's answer or a push would grow it eight times.
  */
 const CALLERS: Record<string, [number, string]> = {
+  'src/core/org/thread-keep-one.ts descriptionOf': [1, 'the summary box of a card matched to the stored reply it is, word for word: the cut text of a long one would match none, and the reply he keeps would be read with the rest; compared only, never handed on'],
   'src/core/org/thread-one-body.ts descriptionOf': [3, 'the opening write\'s one message, and whether a later write asks it in other words: compared on the server and never handed on'],
   'src/core/org/thread-one-record.ts descriptionOf': [2, 'the one conversion: which entry an older card drew as its decision, and the summary filed as the message it is'],
   'src/core/org/answered-since.ts descriptionOf': [1, 'whether the summary\'s own words only hold the work (onlyHoldsWork): read whole, never handed on'],

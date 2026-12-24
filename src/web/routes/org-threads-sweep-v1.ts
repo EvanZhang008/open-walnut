@@ -5,7 +5,7 @@
  *   POST /api/v1/org/threads-sweep/start                              -> { since: <ISO> | null }
  *   GET  /api/v1/org/threads-sweep/older?node=<task id>               -> { since, node, all, partial? }
  *   POST /api/v1/org/threads-sweep/ack-older  { scope: 'node' | 'all', node? } -> { batch, cards, answers, by, threads, partial? }
- *   POST /api/v1/org/threads-sweep/keep-one   { node, threads: [{ thread, keep? }], user_words } -> { batch, kept, skipped, by, threads }
+ *   POST /api/v1/org/threads-sweep/keep-one   { node, threads: [{ thread, keep?, covers? }], user_words } -> { batch, kept, skipped, by, threads }
  *   POST /api/v1/org/threads-sweep/undo       { batch }               -> { cards, answers, gone, reopened, by, threads }
  *
  * `threads`: the ids of the cards the write read or took back, so the page that sent it treats those
@@ -34,7 +34,7 @@
  * the box `keep` names; every other one is read, none deleted. A session quotes the message he asked
  * for it in (`user_words`, his whole message or a whole sentence of it, written in the last 24 hours in the node's Threads or chat, or
  * the caller's own); with none, or words that are not his, 409 user_words and nothing is written. A thread that waits on his
- * decision, where a result came after his message, or that would not end with exactly one, is skipped and named. Its `batch` is taken back by the same `undo`.
+ * decision, where a result came after his message (unless `covers` names the kept reply's time: it is newer and holds all that one says), or that would not end with exactly one, is skipped and named. Its `batch` is taken back by the same `undo`.
  *
  * The user and a session call these alike; each write names its caller in its answer and in the log (`by`). Every
  * handler runs under its caller's deadline (org-threads-v1.ts route); the reads over every node go a
@@ -243,7 +243,7 @@ orgThreadsSweepV1Router.post('/org/threads-sweep/keep-one', route(async (req, re
   const node = await nodeOf(b.node)
   primaryOnly()
   const asks = parseKeepOne(b.threads)
-  if (!asks) throw new RouteError(400, 'bad_request', `threads must be 1 to ${KEEP_ONE_MAX} items, each { "thread": "th-...", "keep"?: "tm-..." | "opener" | "description" }`)
+  if (!asks) throw new RouteError(400, 'bad_request', `threads must be 1 to ${KEEP_ONE_MAX} items, each { "thread": "th-...", "keep"?: "tm-..." | "opener" | "description", "covers"?: "<the kept reply's time>" }`)
   const { by } = await callerOf(req)
   let word: HisWord | undefined
   if (by !== 'human') {
@@ -268,7 +268,11 @@ orgThreadsSweepV1Router.post('/org/threads-sweep/keep-one', route(async (req, re
   const batch = `sb-${randomUUID().replace(/-/g, '').slice(0, 16)}`
   await keepSweepBatch({ id: batch, at: Date.now(), by, read: out!.read })
   log.task.info('threads: one reply left to read on his word', { batch, taskId: node, by, ...(word ? { wordAt: word.at } : {}), kept: out!.kept, skipped: out!.skipped })
-  res.json({ batch, kept: out!.kept, skipped: out!.skipped, by, threads: out!.kept.map((k) => k.thread) })
+  const newer = out!.skipped.some((s) => s.why === 'newer')
+  res.json({
+    batch, kept: out!.kept, skipped: out!.skipped, by, threads: out!.kept.map((k) => k.thread),
+    ...(newer ? { hint: 'newer: a result written after his message would be read unseen. Only when the reply you keep is later and holds everything that one says, send that thread again with "covers": "<that reply\'s own time, as thread_get gives it>"; else write one reply that does, first.' } : {}),
+  })
 }))
 
 orgThreadsSweepV1Router.post('/org/threads-sweep/undo', route(async (req, res) => {
