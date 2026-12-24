@@ -85,7 +85,7 @@ export function readOlder(t: OrgThread, acks: ReadonlyArray<{ id: string; at: st
     const read = ackAnswersOn(cur, entries, at, shared);
     if (read.ok && !read.none && read.entriesRead) cur = { ...cur, entriesRead: read.entriesRead };
   }
-  return cur !== t && w.requests ? pressActsOn(t, cur, acks, at, !!w.by && w.by !== 'human') : cur;
+  return cur !== t && w.requests ? pressActsOn(t, cur, acks, at, !!w.by && w.by !== 'human', () => shared) : cur;
 }
 
 /**

@@ -8,6 +8,8 @@
  * keeping its numbers, and the ONE status rule. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
+import { ackAnswersOn } from '../../../src/core/org/thread-answer-ack.js'
+import { boxFollowUpOn } from '../../../src/core/org/thread-box-follow-up.js'
 import { slowerBy } from '../../helpers/wall-clock-cures.js'
 import type { OrgThread, ThreadMessage, ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { parseAckReplies, requestCounts, requestsOf, requestStatus, roundLetter, type ThreadReply } from '../../../src/core/org/thread-requests.js'
@@ -210,10 +212,79 @@ describe('acts: the one way a reply is read', () => {
 
   it('a reply he typed in the box reads that box and opens the next round', () => {
     const f = answered()
-    const r = write(f, (x) => put(x, { ...get(x, 'th-ffffff000001'), messages: [...get(x, 'th-ffffff000001').messages, msg('tm-g00002', 30, 'Which side of the bed?', { re: 'tm-g00001' } as Partial<ThreadMessage>)] }), M, 30)
+    const r = write(f, (x) => put(x, boxFollowUpOn({ ...get(x, 'th-ffffff000001'), messages: [...get(x, 'th-ffffff000001').messages, msg('tm-g00002', 30, 'Which side of the bed?', { re: 'tm-g00001' } as Partial<ThreadMessage>)] }, { id: 'tm-g00001', at: at(5) }, at(30), new Set())), M, 30)
     const reqs = requestsOf(get(r.file, 'th-ffffff000001'))
     expect(reqs.map((q) => [q.round, q.status])).toEqual([['A', 'done'], ['B', 'working']])
     expect(reqs[0]!.replies[0]!.acted?.how).toBe('reply')
+  })
+
+  // 2026-12-24, the user's card: he replied to one answer, and the update beside it said Acknowledged with no press of his.
+  describe('a reply to one box leaves every other box he has not read unread', () => {
+    const T = 'th-ffffff000009', Q = 'tm-g00091'
+    const ANSWER = 'By the wall, where the frost comes last.', UPDATE = 'The bed by the wall is dug, and holds twelve bulbs.'
+    const acts = (f: ThreadsFile) => Object.fromEntries(requestsOf(get(f, T)).flatMap((q) => q.replies.map((r) => [r.text, r.acted?.how ?? null])))
+    /** An answer under his question, then an update of the node's (its summary) that no message asked for. */
+    const card = () => {
+      let f = write(file([]), (x) => put(x, thread(T, 1, [msg(Q, 1, 'Where do the tulips go?')]))).file
+      f = write(f, (x) => put(x, answeredOn(withAnswer(get(x, T), [Q], ANSWER, 5))), M, 5).file
+      return write(f, (x) => put(x, { ...get(x, T), reply: UPDATE, replyAt: at(6) }), M, 6).file
+    }
+    /** His Reply from box `re`, that box read as its own Acknowledge reads it (thread-box-follow-up.ts). */
+    const reply = (f: ThreadsFile, re: string, seenAt: number) => write(f, (x) => {
+      const t = get(x, T), next = { ...t, messages: [...t.messages, msg('tm-g00092', 30, 'Which wall?', { re, inBox: true, notLive: true, readsNothing: true } as Partial<ThreadMessage>)] }
+      return put(x, boxFollowUpOn(next, { id: re, at: at(seenAt) }, at(30), new Set()))
+    }, M, 30).file
+
+    it('from the answer: the update beside it is his to read', () => {
+      expect(acts(reply(card(), Q, 5))).toEqual({ [ANSWER]: 'reply', [UPDATE]: null })
+    })
+    it('from the update: the answer beside it is his to read', () => {
+      expect(acts(reply(card(), 'description', 6))).toEqual({ [ANSWER]: null, [UPDATE]: 'reply' })
+    })
+    it('his Acknowledge of one is the same: the update from before the answer is his to read', () => {
+      let f = write(file([]), (x) => put(x, thread(T, 1, [msg(Q, 1, 'Where do the tulips go?')]))).file
+      f = write(f, (x) => put(x, { ...get(x, T), reply: UPDATE, replyAt: at(3) }), M, 3).file
+      f = write(f, (x) => put(x, answeredOn(withAnswer(get(x, T), [Q], ANSWER, 5))), M, 5).file
+      const seen = [{ id: Q, at: at(5) }]
+      const r = write(f, (x) => { const read = ackAnswersOn(get(x, T), seen, at(20), new Set()); if (!read.ok) throw new Error('refused'); return put(x, { ...get(x, T), messages: read.messages }) }, M, 20, { thread: T, seen })
+      expect(acts(r.file)).toEqual({ [ANSWER]: 'ack', [UPDATE]: null })
+    })
+    it('the update repeats the answer in its first words: the one he replied to is read, the other is not', () => {
+      const longer = `${ANSWER} ${UPDATE}`
+      const f = write(card(), (x) => put(x, { ...get(x, T), reply: longer, replyAt: at(8) }), M, 8).file
+      expect(acts(reply(f, Q, 5))).toMatchObject({ [ANSWER]: 'reply', [longer]: null })
+    })
+    it('the answer changed after he saw it: the new words are his to read', () => {
+      const f = write(card(), (x) => put(x, withAnswer(get(x, T), [Q], 'By the pond, not the wall.', 9)), M, 9).file
+      expect(acts(reply(f, Q, 5))).toMatchObject({ 'By the pond, not the wall.': null })
+    })
+    it('an answer another thread shares stands there: no card of this one could read it, so it is read here', () => {
+      const S = 'tm-g00093'
+      let f = write(file([]), (x) => put(x, thread(T, 1, [msg(S, 1, 'And the crocus?'), msg(Q, 2, 'Where do the tulips go?')]))).file
+      f = write(f, (x) => put(put(x, withAnswer(withAnswer(answeredOn(get(x, T)), [S], 'Both in the bed.', 5), [Q], ANSWER, 6)), withAnswer(answeredOn(thread('th-ffffff000010', 3, [msg('tm-g00094', 3, 'The crocus bed?')])), ['tm-g00094'], 'Both in the bed.', 5)), M, 6).file
+      expect(acts(reply(f, Q, 6))).toEqual({ 'Both in the bed.': 'reply', [ANSWER]: 'reply' })
+    })
+    it('two questions of one request answered in one turn, at one time: each reads its own answer, and one said first as the update too', () => {
+      const P = 'tm-g00095', POND = 'The pond net goes on in October.'
+      const two = () => write(file([]), (x) => put(x, thread(T, 1, [msg(Q, 1, 'Where do the tulips go?'), msg(P, 2, 'And the pond net?')]))).file
+      const f = write(two(), (x) => put(x, withAnswer(withAnswer(answeredOn(get(x, T)), [Q], ANSWER, 5), [P], POND, 5)), M, 5).file
+      expect(acts(reply(f, Q, 5))).toEqual({ [ANSWER]: 'reply', [POND]: null })
+      expect(acts(reply(f, P, 5))).toEqual({ [ANSWER]: null, [POND]: 'reply' })
+      let g = write(two(), (x) => put(x, withAnswer(answeredOn(get(x, T)), [Q], ANSWER, 5)), M, 5).file
+      g = write(g, (x) => put(x, { ...get(x, T), reply: POND, replyAt: at(6) }), M, 6).file
+      g = write(g, (x) => put(x, withAnswer(get(x, T), [P], POND, 6)), M, 7).file
+      expect(acts(reply(g, Q, 7))).toEqual({ [ANSWER]: 'reply', [POND]: null })
+    })
+    it('an update a newer one took the place of is no part of the answer, and the update\'s own Acknowledge reads both', () => {
+      let f = write(card(), (x) => put(x, { ...get(x, T), reply: 'The soil is good.', replyAt: at(8) }), M, 8).file
+      expect(acts(reply(f, Q, 5))).toEqual({ [ANSWER]: 'reply', [UPDATE]: null, 'The soil is good.': null })
+      f = reply(f, 'description', 8)
+      expect(acts(f)).toEqual({ [ANSWER]: null, [UPDATE]: 'reply', 'The soil is good.': 'reply' })
+    })
+    it('an update the newest words carry as their earlier note is his to read too', () => {
+      const f = write(card(), (x) => put(x, { ...get(x, T), reply: 'Looking at the soil now.', replyAt: at(8), replyEarlier: UPDATE } as OrgThread), M, 8).file
+      expect(acts(reply(f, Q, 5))).toMatchObject({ [ANSWER]: 'reply', [UPDATE]: null })
+    })
   })
 
   it('his choice reads the decision; the request goes In progress until the node answers', () => {

@@ -293,10 +293,10 @@ describe('with threads_requests in force', () => {
     const seen = [{ id: 'tm-0000000d0011', at: OLD_A }]
     const read = { ...t, messages: t.messages.map((m) => ({ ...m, readAt: AT })) } as OrgThread
     const viaStore = withRequests(f, { ...f, threads: [read] }, { node: NODE, marks: { req: 50, thread: 50 }, at: AT, acts: { thread: OLD, seen } }).file.threads[0]
-    expect(pressActsOn(t, read, seen, AT)).toEqual(viaStore)
+    expect(pressActsOn(t, read, seen, AT, false, () => new Set())).toEqual(viaStore)
     expect(repliesOf(viaStore!).map((r) => r.acted)).toEqual([{ at: AT, how: 'ack' }])
     // A press that moved no read mark marks no reply.
-    expect(pressActsOn(t, t, seen, AT)).toBe(t)
+    expect(pressActsOn(t, t, seen, AT, false, () => new Set())).toBe(t)
   })
 
   it('a thread no write numbered yet is due its numbers before the batch reads it', () => {

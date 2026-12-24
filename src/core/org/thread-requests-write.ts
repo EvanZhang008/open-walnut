@@ -25,7 +25,8 @@
  */
 import { askInWords } from './thread-status5.js';
 import { actMarked, movedAway, type OrgThread, type ThreadsFile } from './threads-model.js';
-import { exchangesOf, heldForHisAct } from './thread-view.js';
+import { exchangesOf, heldForHisAct, sharedAnswers } from './thread-view.js';
+import { says, standsIn } from './thread-text-stands.js';
 import { descriptionOf } from './thread-reply-view.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
 import { decidesInWords } from './thread-decision-words.js';
@@ -174,12 +175,14 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
       if (checked) refused.push(...checked.refused);
       fileReplies(e, before && !isPointerThread(before) ? before : undefined, madeHere, o.at, reshaped.get(e) ?? null, line, o.said != null, checked?.place ?? null, o.turn ?? null, curThreads);
     }
-    for (const e of live) if (acting(e)) boxReplies(e, curMsgs);
+    let sharedNow: ReadonlySet<string> | undefined;
+    const shared = () => (sharedNow ??= sharedAnswers(next.threads));
+    for (const e of live) if (acting(e)) boxReplies(e, curMsgs, shared);
     if (o.acts) {
       const e = live.find((x) => x.t.id === o.acts!.thread);
       const before = curThreads.get(o.acts.thread);
       if (e && acting(e) && o.acts.replies?.length) actOnNamed(e, o.acts.replies, o.at);
-      if (e && acting(e) && before) actOnPress(e, before, o.acts.seen, o.at, !!o.acts.agent);
+      if (e && acting(e) && before) actOnPress(e, before, o.acts.seen, o.at, !!o.acts.agent, shared);
     }
     for (const e of live) if (acting(e)) keepDecisions(e, curThreads.get(e.t.id), o.at);
   }
@@ -518,12 +521,12 @@ function boxKey(e: Edit, box: string): string | null {
 /**
  * His new words typed in a box: each reads that box. A Reply from one card of the retired request view
  * (`reReplies`) reads those replies of the box's request and nothing else (a newer reply of the same
- * request stays his to read); any other box every reply of its request said by then.
+ * request stays his to read); any other box the words it says (actOn).
  */
-function boxReplies(e: Edit, curMsgs: ReadonlySet<string>): void {
+function boxReplies(e: Edit, curMsgs: ReadonlySet<string>, shared: () => ReadonlySet<string>): void {
   for (const m of e.msgs) {
     if (curMsgs.has(m.id) || m.reactsTo || !m.re) continue;
-    if (!m.reReplies?.length) { actOn(e, [{ id: m.re, at: m.at }], m.at, 'reply'); continue; }
+    if (!m.reReplies?.length) { actOn(e, [{ id: m.re, at: m.at }], m.at, 'reply', shared); continue; }
     const key = boxKey(e, m.re);
     if (key) actOnNamedKey(e, key, new Set(m.reReplies), m.at, 'reply');
   }
@@ -581,9 +584,9 @@ function pressWritten(before: OrgThread, after: OrgThread): boolean {
  * and its close reads as an Acknowledge. The ONE rule for a press the store names (`acts.seen`,
  * withRequests) and for one a write of Walnut's own makes on his word (pressActsOn).
  */
-function actOnPress(e: Edit, before: OrgThread, seen: RequestActs['seen'], at: string, agent: boolean): void {
+function actOnPress(e: Edit, before: OrgThread, seen: RequestActs['seen'], at: string, agent: boolean, shared: () => ReadonlySet<string>): void {
   if (!pressWritten(before, e.t)) return;
-  actOn(e, seen, at, e.t.closed && !agent ? 'close' : 'ack', agent ? (r) => !heldReply(r) : undefined);
+  actOn(e, seen, at, e.t.closed && !agent ? 'close' : 'ack', shared, agent ? (r) => !heldReply(r) : undefined);
 }
 
 /**
@@ -595,9 +598,9 @@ function actOnPress(e: Edit, before: OrgThread, seen: RequestActs['seen'], at: s
  * gets none here: its replies are filed, read marks and all, by the write's own numbering
  * (withRequests). `after` itself when no reply was marked. Pure but for the switch heldReply reads.
  */
-export function pressActsOn(before: OrgThread, after: OrgThread, seen: ReadonlyArray<{ id: string; at?: string }>, at: string, agent = false): OrgThread {
+export function pressActsOn(before: OrgThread, after: OrgThread, seen: ReadonlyArray<{ id: string; at?: string }>, at: string, agent: boolean, shared: () => ReadonlySet<string>): OrgThread {
   const e = new Edit(after);
-  actOnPress(e, before, seen, at, agent);
+  actOnPress(e, before, seen, at, agent, shared);
   return e.changed ? e.t : after;
 }
 
@@ -613,17 +616,36 @@ export function numbersDue(t: OrgThread): boolean {
 }
 
 /**
- * Mark the replies he acted on: `all` (the whole card), or each box he named: a message of his (its
- * request), `opener` (the first post's request), `description` (the summary's replies); only replies
- * said by the time he saw (`at`).
+ * Mark the replies he acted on: `all` (the whole card), or each box he named: a message of his, `opener`
+ * (the first post), `description` (the summary's replies); only replies said by the time he saw (`at`).
+ * A message's box reads the words it shows, not all its request holds (saidIn; 2026-12-24, the user's card: his reply
+ * to one answer marked the update beside it, which then said Acknowledged with no press of his).
  */
-function actOn(e: Edit, seen: RequestActs['seen'], at: string, how: ReplyAct, only?: (r: ThreadReply) => boolean): void {
+function actOn(e: Edit, seen: RequestActs['seen'], at: string, how: ReplyAct, shared: () => ReadonlySet<string>, only?: (r: ThreadReply) => boolean): void {
   if (seen === 'all') { for (const key of e.keys()) stampRequest(e, key, undefined, at, how, only); return; }
   for (const s of seen) {
     const upTo = s.at || undefined;
-    if (s.id === 'description') { for (const key of e.keys()) stampRequest(e, key, upTo, at, how, (r) => r.from === 'summary' && (!only || only(r))); continue; }
-    for (const key of exchangeKeys(e, s.id)) stampRequest(e, key, upTo, at, how, only);
+    const said = s.id === 'description' ? (r: ThreadReply) => r.from === 'summary' : saidIn(e.t, s.id, shared);
+    for (const key of s.id === 'description' ? e.keys() : exchangeKeys(e, s.id)) stampRequest(e, key, upTo, at, how, (r) => said(r) && (!only || only(r)));
   }
+}
+
+/**
+ * Whether a reply is what the box `box` of `t` says: its answer (the same reply by the one rule, standsIn), or older
+ * words of the node there that no other box's answer says (holding words it took the place of). Words kept from another
+ * place, a summary or the first post, only when they are that answer's own. An answer that stands on another thread's
+ * card (`shared`) has no box here to read it by, so it is read with the rest. A close reads all of it. Pure.
+ */
+function saidIn(t: OrgThread, box: string, shared: () => ReadonlySet<string>): (r: ThreadReply) => boolean {
+  if (t.closed) return () => true;
+  const all = exchangesOf(t);
+  const mine = all.find((x) => (box === 'opener' ? !!x.opener : !!x.answer && x.messages.some((m) => m.id === box)));
+  if (!mine) return () => false;
+  const own = mine.opener ?? mine.answer!, from = mine.opener ? 'opener' : 'answer';
+  const inOther = (text: string) => all.some((x) => x !== mine && !!x.answer && same(text, x.answer.text) && !x.messages.some((m) => shared().has(m.id)));
+  const same = (a: string, b: string): boolean => standsIn(a, b) || standsIn(b, a);
+  return (r) => says(r.text, own.text) || says(own.text, r.text)
+    || (r.from === from && (same(r.text, own.text) || (r.at <= own.at && !inOther(r.text))));
 }
 
 /**
