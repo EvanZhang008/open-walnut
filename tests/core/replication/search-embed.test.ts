@@ -342,14 +342,15 @@ describe('a text that ends the follower\'s passage worker', () => {
         const r = await l.passages(['POISON'], doc('poison'), crashSpace)
         got.push(r)
         expect(l.queryReady(Infinity)).toBe(true)
-        expect(l.passagesReady()).toBe(false)
-        clock += 30_000
+        // Known to be the text's fault, its follower rests no longer.
+        expect(l.passagesReady()).toBe(r === 'kept')
         if (r !== null) break
+        clock += 30_000
       }
       return got
     }
     expect(await pass()).toEqual([null, 'kept'])
-    // Left for the rest of this pass without another try; the docs after it are embedded.
+    // Left for the rest of this pass without another try; the docs after it are embedded, with no wait.
     const tries = () => sent.filter((s) => (s.body.texts as string[])[0] === 'POISON').length
     expect(await l.passages(['POISON'], doc('poison'), crashSpace)).toBe('kept')
     expect(tries()).toBe(2)

@@ -311,6 +311,7 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
     let kept = false
     let busy = false
     let failed = false
+    const crashed: Follower[] = []
     const key = `${doc.kind} ${doc.ref}`
     const left = now() < (docsLeft.get(key)?.until ?? 0)
     for (const target of ready('passage')) {
@@ -340,8 +341,13 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
       }
       busy ||= r.busy
       failed ||= r.failed === true
+      if (f.recheck) crashed.push(f)
     }
-    if (failed && docFailed(key)) kept = true
+    if (failed && docFailed(key)) {
+      kept = true
+      // The text's fault, not theirs: the docs after it go on at once, once the worker proved itself again.
+      for (const f of crashed) f.restUntil.passage = 0
+    }
     return busy ? 'busy' : kept ? 'kept' : null
   }
 
