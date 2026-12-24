@@ -260,10 +260,13 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const fold = useThreadFold(t, badge, foldable, { focused: focused && foldByState, place: foldPlace, status: headStatus?.status, boxKeys: useMemo(() => boxKeysOf(boxed ? boxes : null), [boxed, boxes]) });
   // Greyed in place after his Acknowledge, in a list (threads_ack_stays, useAckStay.tsx).
   const stays = useAckStaysFor(t.id);
-  // His choice on its decision held greyed: the card drawn as at his press, so no "Sent" line is added to it (ack-stay-draw.ts pictureOf).
+  // His choice on its decision held greyed: the card drawn as at his press, none of his words since on it (ack-stay-draw.ts pictureOf).
   const choiceHeld = useChoiceHeld(t.id);
   // Greyed whole after his reply: its field keeps its height at the send, so nothing below it moves.
   const cardHeld = useCardGreyed(t.id);
+  // The card says what he sent already: greyed whole, his words stand in its field; an option he clicked is marked. Its decision
+  // greyed alone (something came as he typed) shows them nowhere else.
+  const saidOnIt = cardHeld || (choiceHeld && !!sent?.chose);
   const mayHold = useHoldsPresses();
   // Where his words go: that task's session, not this node's (both of the card's boxes say it). Beside the
   // decision's held field, never in it: the field keeps only its own room (stay-said.tsx HeldField).
@@ -340,7 +343,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           {t.can_answer_now === false && <p className="org-thread-stand-in-note" data-testid="org-thread-not-now">{below.found ? below.title : 'The task below'} is not running now: your reply is kept and goes to it when it is back.</p>}
           <TaskChips t={t} state={state} words={t.reply} />
           {approvals}
-          <ThreadSentWords t={notThere} owner={below.title} justSent={choiceHeld || (sent && saidThere(sent)) ? null : sent} />
+          <ThreadSentWords t={notThere} owner={below.title} justSent={saidOnIt || (sent && saidThere(sent)) ? null : sent} />
           {shownFailure && <p className="org-thread-error" role="alert" data-testid="org-thread-popped-failed">{shownFailure}</p>}
           {/* Inside the card, above its answer row, where the node's own card has it. */}
           <ThreadSweepFoot on={sweepOn} />

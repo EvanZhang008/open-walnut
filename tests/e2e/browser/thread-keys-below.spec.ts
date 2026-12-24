@@ -127,6 +127,8 @@ const CHANGES = [24, 25] as const
 const ANSWERED = 26, JOINS = 27
 /** The same on a card of a task below. */
 const BELOW_TOO = 28, BELOW_JOINS = 29
+/** The same in the field of a card of his own. */
+const OWN_TOO = 30, OWN_JOINS = 31
 const headCard = (w: Width) => ({
   ...base(threadId(w, HEAD), `Bean poles ${w}`), state: 'answered',
   messages: [
@@ -177,7 +179,7 @@ test.beforeAll(async ({ request }) => {
   made.push(lead.task)
   lead.below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Prune the pears ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: lead.task })).task.id
   made.push(lead.below)
-  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [nodeCard(w, WALK, `Planting day ${w}`), nodeCard(w, ANSWERED, `Digging day ${w}`), readCard(w, JOINS, 'Watering can'), nodeCard(w, REPLY, `Watering plan ${w}`), asideCard(w), headCard(w), doneCard(w), readCard(w, ANEW, 'Gate hinge', 2), readCard(w, ONE, 'Pond net'), readCard(w, TWO, 'Pond pump', 2), readCard(w, KEPT, 'Pond fence', 2), tallCard(w), readCard(w, WORDS, 'Pond heater', 2), readCard(w, LAST, 'Pond light', 2), readCard(w, SENT, 'Pond cover', 2), readCard(w, ON, 'Pond steps', 2), ...CHANGES.map((n) => ({ ...readCard(w, n, `Pond path ${n}`), reply: 'The path is raked.', replyIs: 'reply', replyAt: at(5) })), ...[ALL, ASKED, CLEARED].map((n) => ({ ...tallCard(w), ...base(threadId(w, n), `Bulb rows ${n} ${w}`), messages: tallCard(w).messages.map((m, i) => ({ ...m, id: msg(w, n, i ? 'long' : 'short') })) })), readCard(w, SHORT, 'Pond gate', 2), ...ASKS.map((n) => { const c = readCard(w, n, `Pond pipe ${n}`, 2); return { ...c, messages: [message(msg(w, n, 'short'), 1, 30, 'Is the pond net in place?', LONG), c.messages[1]!] } }), { ...tallCard(w), ...base(threadId(w, WHOLE), `Bulb order whole ${w}`), messages: [message(msg(w, WHOLE, 'short'), 1, 30, 'How do the rows go by the wall?', LONG)] }]).concat(PAIR.map(pairCard)))
+  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [nodeCard(w, WALK, `Planting day ${w}`), nodeCard(w, ANSWERED, `Digging day ${w}`), readCard(w, JOINS, 'Watering can'), nodeCard(w, OWN_TOO, `Mulch day ${w}`), readCard(w, OWN_JOINS, 'Mulch sacks'), nodeCard(w, REPLY, `Watering plan ${w}`), asideCard(w), headCard(w), doneCard(w), readCard(w, ANEW, 'Gate hinge', 2), readCard(w, ONE, 'Pond net'), readCard(w, TWO, 'Pond pump', 2), readCard(w, KEPT, 'Pond fence', 2), tallCard(w), readCard(w, WORDS, 'Pond heater', 2), readCard(w, LAST, 'Pond light', 2), readCard(w, SENT, 'Pond cover', 2), readCard(w, ON, 'Pond steps', 2), ...CHANGES.map((n) => ({ ...readCard(w, n, `Pond path ${n}`), reply: 'The path is raked.', replyIs: 'reply', replyAt: at(5) })), ...[ALL, ASKED, CLEARED].map((n) => ({ ...tallCard(w), ...base(threadId(w, n), `Bulb rows ${n} ${w}`), messages: tallCard(w).messages.map((m, i) => ({ ...m, id: msg(w, n, i ? 'long' : 'short') })) })), readCard(w, SHORT, 'Pond gate', 2), ...ASKS.map((n) => { const c = readCard(w, n, `Pond pipe ${n}`, 2); return { ...c, messages: [message(msg(w, n, 'short'), 1, 30, 'Is the pond net in place?', LONG), c.messages[1]!] } }), { ...tallCard(w), ...base(threadId(w, WHOLE), `Bulb order whole ${w}`), messages: [message(msg(w, WHOLE, 'short'), 1, 30, 'How do the rows go by the wall?', LONG)] }]).concat(PAIR.map(pairCard)))
   writeLeadThreads(walnutHome, lead.below, WIDTHS.flatMap((w) => [belowCard(w), { ...nodeCard(w, BELOW_TOO, `Pear crop ${w}`), by: `task:${lead.below}` }, { ...readCard(w, BELOW_JOINS, 'Pear ladder'), by: `task:${lead.below}` }]))
   await send(request, 'patch', `/api/tasks/${lead.below}`, { threads_on: true })
   // The lead's own session, on the stand-in CLI: where his replies go.
@@ -950,8 +952,8 @@ for (const width of WIDTHS) {
     await expect(ackKey(box), 'greyed: its room kept, no key').toBeHidden()
     await expect.poll(async () => ((await stored(request, lead.task, id)) as unknown as typeof t).entriesRead?.description, { timeout: 30_000 }).toBe(t.replyAt)
   })
-  for (const [where, on, joins] of [['Reply', ANSWERED, JOINS], ['card', BELOW_TOO, BELOW_JOINS]] as const) test(`${width}: an answer that comes on the card as he types his decision in the ${where === 'Reply' ? 'decision\'s Reply' : 'field of a card of a task below'} stays unread, and what stood there greys`, async ({ page, request }) => {
-    const id = threadId(width, on), card = await openCard(page, width, id), words = 'Saturday, if it stays dry.', task = where === 'Reply' ? lead.task : lead.below
+  for (const [where, on, joins] of [['Reply', ANSWERED, JOINS], ['own', OWN_TOO, OWN_JOINS], ['card', BELOW_TOO, BELOW_JOINS]] as const) test(`${width}: an answer that comes on the card as he types his decision in the ${{ Reply: 'decision\'s Reply', own: 'field of its card', card: 'field of a card of a task below' }[where]} stays unread, and what stood there greys`, async ({ page, request }) => {
+    const id = threadId(width, on), card = await openCard(page, width, id), words = 'Saturday, if it stays dry.', task = where === 'card' ? lead.below : lead.task
     const decision = decisionBox(card), came = boxOf(card, msg(width, joins, 'short')), stood = boxOf(card, msg(width, on, 'short'))
     const field = where === 'Reply' ? replyField(decision) : cardField(card)
     await bring(decision, 'end')
