@@ -19,7 +19,7 @@ import { gates, sayDirective } from './card-stream-helpers'
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const OUT = process.env.REPLY_ONE_OUT ?? 'test-results/thread-reply-greys-one'
 /** The switches he runs with: every Threads one but those he keeps off (thread-stays-one-stay.spec.ts), the Request cards among them (a card per question, off by default). */
-const OFF = ['inbox_needs_threads', 'threads_auto_merge', 'threads_request_view', 'threads_request_response']
+const OFF = ['inbox_needs_threads', 'threads_auto_merge', 'threads_request_view']
 const FLAGS = EXPERIMENTAL_FEATURES.map((f) => f.id as string).filter((id) => id.includes('thread') && !OFF.includes(id))
 const VIEWS = (process.env.REPLY_ONE_VIEWS ?? 'list,time').split(',')
 const WIDTHS = (process.env.REPLY_ONE_WIDTHS ?? '1440,390').split(',').map(Number)
@@ -49,7 +49,9 @@ test.beforeAll(async ({ request }) => {
     walks.set(`${view}@${width}`, { id, first: a.id, second: b.id })
     return thread(id, `Orchard row ${i + 1}`, [a, b], 10 + i)
   }).concat(WIDTHS.map((width, i) => {
-    const id = `th-0fa${i.toString(16)}`.padEnd(15, '0')
+    // An id no thread of the look's own seed has (thread-look-helpers.ts T: th-0fa1 is its first card): two threads under one id
+    // are read as one card that another's write keeps moving, greyed anew at every read.
+    const id = `th-0f7${i.toString(16)}`.padEnd(15, '0')
     doneWalks.set(width, id)
     // His request the node carried out and called done (as thread-done-group.spec.ts seeds one): the thread is Done and open,
     // in its own folded group. One whose answer he read in the chat would close by itself (thread-settle.ts) and have no field.
@@ -238,12 +240,20 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: his Reply to 
   expect.soft(all.state, 'the head still says a status').toBeTruthy()
 
   // 4. His Clear all puts the greyed away.
+  // Every card of the list that stands greyed, whole or in a box, as he sees it: which, by whose act, with which keys.
+  const greyedNow = () => page.evaluate((rail) => Array.from(document.querySelectorAll<HTMLElement>(`${rail} [data-testid="org-thread"]:not([data-copy])`)).filter((c) => c.hasAttribute('data-ack-stay') || !!c.querySelector('[data-ack-stay-box]') || !!c.querySelector('[data-testid="thread-ack-stay-clear"]')).map((c) => ({
+    id: c.dataset.threadId ?? '', whole: c.hasAttribute('data-ack-stay'), gone: c.getAttribute('data-ack-gone'), boxes: c.querySelectorAll('[data-ack-stay-box]').length, clear: c.querySelectorAll('[data-testid="thread-ack-stay-clear"]').length,
+    says: Array.from(c.querySelectorAll<HTMLElement>('.thread-ack-stay-label')).map((e) => (e.innerText ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 3),
+  })), RAIL)
+  const atPress = await greyedNow()
+  console.log(`[${name}] 4 before his Clear all (${new Date().toISOString()}): ${JSON.stringify(atPress)}`)
   const clear = page.locator(`${RAIL} [data-testid="thread-ack-stay-clear"]`).first()
   await clear.scrollIntoViewIfNeeded()
   await clear.click()
   await expect(page.locator(`${RAIL} [data-testid="org-thread"][data-thread-id="${w.id}"]:not([data-copy])[data-ack-stay], ${RAIL} [data-testid="org-thread"][data-thread-id="${w.id}"]:not([data-copy]) [data-ack-stay-box]`), 'what was greyed is put away').toHaveCount(0)
-  // On this card: another card of the list the node moved meanwhile is greyed by that move and keeps its own Clear all.
-  await expect(page.locator(`${RAIL} [data-testid="org-thread"][data-thread-id="${w.id}"]:not([data-copy]) [data-testid="thread-ack-stay-clear"]`), 'nothing greyed is left to clear on it').toHaveCount(0)
+  // Everything that stood greyed in the list at his press is put away, on every card: no Clear all key is left.
+  await expect.soft(page.locator(`${RAIL} [data-testid="thread-ack-stay-clear"]`), 'nothing greyed is left to clear in the list').toHaveCount(0)
+  console.log(`[${name}] 4 after his Clear all (${new Date().toISOString()}): ${JSON.stringify(await greyedNow())}`)
   await framesDrawn(page, 8)
   await shot('4-cleared')
 })

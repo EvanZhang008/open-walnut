@@ -86,8 +86,9 @@
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) img:not(:where([data-waits] *)) { opacity: 0.55; }
 /* What his press did is the greyed part's one status: the word it had before is not said beside it, its room kept. */
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-conversation-status:not(:where([data-waits] *)) { visibility: hidden; }
-/* On a card greyed whole a message whose first row is that word alone keeps it, greyed: hidden, it left a blank row of 46 px. */
-.org-thread[data-ack-stay] .org-thread-box-label > .org-conversation-status:only-child { visibility: visible; }
+/* A greyed message whose first row is that word alone keeps it, greyed, on a card greyed whole and in a box greyed alone:
+   hidden, it left a blank row (46 px on a card, 36 px over a decision he answered). */
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-box-label > .org-conversation-status:only-child { visibility: visible; }
 /* What he could do on it is gone, its room kept: no Acknowledge, no x. */
 .org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer, .org-thread-box-end, .org-thread-follow, .org-thread-close, .ask-card-close) {
   visibility: hidden;
