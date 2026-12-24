@@ -141,8 +141,9 @@ describe('every box for an AI takes pictures', () => {
     // The decision's field (alone, or with the option he picked), and the card's own field: his answer while it waits on him, else a Follow up.
     expect(card).toMatch(/const decisionSend = withOption\(answers, \(text, images, draft\) => reply\('reply', text, images, undefined, draft\)\)/)
     expect(card).toMatch(/const pickSend = \(label: string, words: string, images\?: ImageAttachment\[\]\) => reply\('choice', optionWithWords\(label, words\), images, label\)/)
-    expect(card).toMatch(/onSend=\{group === 'needs' \? decisionSend : \(text, images\) => reply\('follow-up', text, images\)\}/)
-    expect(read('components/org/answer-fields.tsx')).toMatch(/return send\(text, images\);[\s\S]*?return option\(text, images\);/)
+    expect(card).toMatch(/const fieldSend: WordsSend = async \(text, images\) => \{[\s\S]{0,120}?await decisionSend\(text, images, fieldKey\)/)
+    expect(card).toMatch(/onSend=\{group === 'needs' \? fieldSend : \(text, images\) => reply\('follow-up', text, images\)\}/)
+    expect(read('components/org/answer-fields.tsx')).toMatch(/return send\(text, images, draft\);[\s\S]*?return option\(text, images\);/)
     expect(card).toMatch(/replyBelow\(\{[^}]*\}, keys\.current, text, images, from\)/)
     // The one sender of a card of a task below (a reference card's too).
     const sender = read('components/org/thread-follow-up-send.ts')
