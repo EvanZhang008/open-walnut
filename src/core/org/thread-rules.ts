@@ -214,10 +214,17 @@ const EACH_WORDS_STREAM = `Open each thread's words with ${CARD_OPEN_FORM}, end 
  * second write does to him, and that progress is only its news (cards retold whole for one new line). It was "Answer
  * once, in the chat" and left the prompt while threads_card_full was on, but that read sees the card alone, never
  * the chat, so nothing said it. Trial and counts: docs/reference/threads.md, "Said once".
+ *
+ * 2026-12-24: one matter has one card too. Two cards asked him about one change; he answered one, and the same
+ * news was then written on both, three parts for him to read. So the sentence says one card, that thread_update
+ * only takes back the ask his words made void, and that handed work is written by the task that took it. It did
+ * not grow: each word it gained it paid for.
+ * Its reason names only what saying a thing twice hides: "and which card needs him" after it made a long watch
+ * session ask him to decide in 22 of 70 trial runs, against 2 of 60 (docs/reference/threads.md, "Said once").
  */
-export const SAY_ONCE = 'Say a thing once, in your reply: it goes on the card, so thread_update carries no reply for it. '
-  + 'Each write is a new message there, and words said again hide what is new. '
-  + 'An answer or decision is whole, read alone (what each thing named is, the proof\'s path or URL); progress only what is new. ';
+export const SAY_ONCE = 'Say a thing once, in your reply, on one card: thread_update adds no words, only ends asks his words void elsewhere; '
+  + 'a handed task writes it. Twice hides what\'s new. '
+  + 'Answers, decisions read alone (what each thing named is, the proof\'s path or URL); progress only news. ';
 /**
  * ONE_TAG_CARD with threads_reply_is_card on (reply-is-card-switch.ts; reply-part.ts writes it): the
  * reply itself is its thread's card, whole, so it is written to be read alone; said one way (review

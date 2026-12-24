@@ -2848,3 +2848,33 @@ A trial on the model sessions run on, invented garden transcripts, 10 runs each,
 | He picked, and nothing changed | asked again | 0 | 0 |
 | He picked, then its price rose | asked again, as it should be | 7 | 10 |
 | His question in the chat | a whole answer, once | 9 | 10 |
+
+### One matter, one card (2026-12-24)
+
+Two cards asked the user about one change: whether to send it out, and a design question. He answered the second.
+The session then wrote "being changed" on the first card, the same in its reply on the second, and the task it
+handed the change to wrote it a third time. No text had told it to write on the first card.
+
+The same sentence now says one card per matter, that `thread_update` only takes back an ask his words made void,
+and that a handed task writes its own work. `handedTaskLine` is as it was: in the trial the receiving task wrote
+on the handed thread only: once, but for one of ten runs at its start, where it wrote nothing. The block did not grow.
+
+A trial on the model sessions run on, made-up garden conversations, 10 runs each unless a count says otherwise
+("before" is main's sentence: on the same day's rules for the first two rows and the last two, on the rules of
+earlier that day, before the `thread_update` description changed, for the others):
+
+| Case | Counted | Before | After |
+|---|---|---|---|
+| He answers card Q in a way that voids card P's ask | the same news on both cards | 10 | 1 (2 of 20 over two rounds) |
+| The same | P's ask taken back with no reply written on P (most with a one-line tldr or an outdated mark) | 0 | 9 |
+| The same, with the work handed to a task | the same news on both cards | 8 | 0 |
+| The handed task reports back | the lead writes it again | 2 | 0 |
+| News on two different matters | both cards written | 10 | 10 |
+| An open ask his words do not touch | left as it is | 10 | 10 |
+| A long watch session correcting its own earlier claims | it asks him to decide | 2 of 60 | 0 of 60 |
+| The same | it repeats the last card | 6 of 60 | 5 of 60 |
+
+The sentence once ended its reason with "and which card needs him". With those words the long watch case asked him
+to decide in 22 of 70 runs, against 2 of 60 before: a reason that names him needing something reads as a push to ask.
+The reason is now only that saying a thing twice hides what is new. Another wording that spelled the void ask out
+("it only ends an ask elsewhere that his words void") wrote the same news on both cards in 7 of 10 runs: not used.

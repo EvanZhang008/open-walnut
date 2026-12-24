@@ -113,7 +113,7 @@ describe('the one-matter card-line block stays short', () => {
     for (const text of [THREADS_RULE_VARIANTS_REPLY.task.one.tag, THREADS_RULE_VARIANTS_STREAM.task.one.tag]) {
       // The card read sees the card, never the chat: only this sentence says a thing once (2026-12-23), so it stays.
       expect(withCardRead(text, true)).toContain('Say a thing once, in your reply')
-      expect(withCardRead(text, true)).toContain('whole, read alone (the proof')
+      expect(withCardRead(text, true)).toContain('Answers, decisions read alone (the proof')
     }
     // Through the prompt: the switch read as the prompt reads it.
     setOneMatter(true); setReplyTag(true); setThreadsKept(true)
@@ -184,6 +184,8 @@ describe('with the reply as the card, the block says so in no more bytes', () =>
     for (const text of [THREADS_RULE_VARIANTS_REPLY.task.one.tag, THREADS_RULE_VARIANTS_REPLY.org.one.tagOn, THREADS_RULE_VARIANTS_REPLY.org.one.tagOff]) {
       expect(text).toContain(ONE_MATTER_TAG_RULE)
       expect(text).toContain(SAY_ONCE)
+      // 2026-12-24: one matter, one card: the other card's void ask is taken back without words, handed work is its task's.
+      expect(text).toContain('on one card: thread_update adds no words, only ends asks his words void elsewhere; a handed task writes it.')
       // Said one way (review round 1, S5): each thread's words, then its line; every line carries latest.
       expect(text).toContain('Each thread\'s words, then its line (one thread: the reply, then its line); every line carries latest')
       expect(text).not.toContain('each under its own part')
@@ -224,7 +226,7 @@ describe('with the reply as the card, the block says so in no more bytes', () =>
 describe('with the agent\'s word on its reply, the block grows by its states and its one sentence only', () => {
   const SAID_MAX = 221
   const said = () => bytes(SAID_RULE) + bytes(SAID_STATES.to) - bytes(SAID_STATES.from)
-  const TODAY = { task: { tag: 2_195 }, org: { tagOn: 2_103, tagOff: 2_086 } } as const
+  const TODAY = { task: { tag: 2_170 }, org: { tagOn: 2_078, tagOff: 2_061 } } as const
   const variants = (): Array<[string, string]> => [
     ...(['task', 'org'] as const).flatMap((who) => Object.keys(TODAY[who]).flatMap((kind) => [
       [`${who}.${kind}`, (THREADS_RULE_VARIANTS_REPLY[who].one as Record<string, string>)[kind]],
