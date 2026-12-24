@@ -50,8 +50,10 @@
  * does not adopt it either, and neither does a session's that works another plugin's run; a session
  * that calls a person's own route (POST /sessions/:id/messages, the chat routes: 'api-agent',
  * send-sent-by.ts routeSource) is another task's message and adopts no program run; and a host's
- * replayed delivery with no sender into a plugin's run counts as the program's (programRunDelivery),
- * so a person's message from the phone while the Mac was away does not adopt it.
+ * replayed delivery with no sender and no person's mark into a plugin's run counts as the program's
+ * (programRunDelivery): a job's, or a person's from a host older than 2026-12-04, which kept no mark.
+ * A person's message a host or the companion delivered while the Mac was away carries that mark and
+ * adopts the run when it is drained (person-delivery.ts).
  */
 import { log } from '../../logging/index.js'
 import { PLUGIN_RUN_TAG, isPluginRunTask, isProgramRunTask, type Task } from '../types.js'
@@ -135,13 +137,12 @@ export async function programStartSource(from: CallOrigin, taskId: string | unde
 
 /**
  * A host's recorded delivery made while the Walnut that leads was away (offline-handover.ts) is the
- * program's own by the sender the host recorded:
+ * program's own by the sender the host recorded. Never asked for one that carries the person's mark
+ * (person-delivery.ts personRecord): that is the person's, and adopts.
  *   - `external` or `plugin:<id>`: as online (isProgramCall), into any program run;
- *   - '' (follower.send: a person's message from the phone, or a job's sent through its host's replica):
- *     the program's only in a plugin's run (PLUGIN_RUN_TAG), where nearly everything written while the
- *     Mac was away is that job's follow-up; in an imported program run it is someone else's and adopts,
- *     as on main. Only the sender is read here; offline-handover.ts files the words such a record
- *     carries in Threads as the person's;
+ *   - '' (follower.send without that mark: a job's, sent through its host's replica): the program's
+ *     only in a plugin's run (PLUGIN_RUN_TAG); in an imported program run it is someone else's and
+ *     adopts;
  *   - the sid of a session working a program's run (worksProgramRun): the program's, into any program run;
  *   - any other session's sid or an unknown one: someone else's, a task's (phase.ts
  *     OFFLINE_PEER_DELIVERY_SOURCE), which adopts no program run.

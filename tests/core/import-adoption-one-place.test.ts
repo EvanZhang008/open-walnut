@@ -32,8 +32,10 @@ describe('adoption of an imported task happens in one place', () => {
     expect(adoptOnInputBody()).toMatch(/if \(isExternalImportTask\(task\)\) \{[\s\S]*adoptImportedTask\(taskId, via, /)
     const entry = phase.slice(phase.indexOf('export async function applySessionPhase('), phase.indexOf('export async function adoptOnInput('))
     expect(entry).toMatch(/if \(trigger === 'session:input' && seen\) await adoptOnInput\(taskId, opts\?\.sendSource \?\? source, source, seen\)/)
-    // Its callers: applySessionPhase, and a host's replayed delivery into a task that is not complete.
-    expect(src.filesWith(/(?<!function )\badoptOnInput\(/)).toEqual(['src/core/offline-handover.ts', 'src/core/phase.ts'])
+    // Its callers: applySessionPhase, a host's replayed delivery into a task that is not complete, and a
+    // person's message a host's resume or the companion delivered without this leader.
+    expect(src.filesWith(/(?<!function )\badoptOnInput\(/)).toEqual(['src/core/offline-handover.ts', 'src/core/phase.ts', 'src/core/sessions/person-delivery.ts'])
+    expect(src.code('src/core/sessions/person-delivery.ts')).toMatch(/if \(task\.phase === 'COMPLETE' && [^\n]*\) \{\s*await applySessionPhase\(taskId, 'session:input',[^\n]*\n\s*\} else \{\s*await adoptOnInput\(taskId, source, via, task\)/)
     expect(src.code('src/core/offline-handover.ts')).toMatch(/if \(task\.phase !== 'COMPLETE'\) \{\s*await adoptOnInput\(/)
   })
 
@@ -48,7 +50,7 @@ describe('adoption of an imported task happens in one place', () => {
   it('every session:input edge goes through applySessionPhase, which only phase.ts can bypass', () => {
     const inputs = src.files.flatMap((f) => [...src.code(f).matchAll(/(\w+)\(\s*[^,()]+(?:\([^()]*\))?\s*,\s*'session:input'/g)].map((m) => `${f}: ${m[1]}`))
     // The two send handlers, a drained message, a trigger's delivery, the router's reopen.
-    for (const f of ['src/providers/claude-code-session.ts', 'src/core/offline-handover.ts', 'src/core/routines/trigger-events.ts', 'src/core/router/service.ts']) {
+    for (const f of ['src/providers/claude-code-session.ts', 'src/core/offline-handover.ts', 'src/core/sessions/person-delivery.ts', 'src/core/routines/trigger-events.ts', 'src/core/router/service.ts']) {
       expect(inputs.some((line) => line.startsWith(`${f}: applySessionPhase`)), f).toBe(true)
     }
     expect(inputs.filter((line) => !line.endsWith(': applySessionPhase') && !line.endsWith(': waitExitCause'))).toEqual([])

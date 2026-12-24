@@ -386,10 +386,10 @@ export const PROGRAM_RUN_SEND_SOURCE = 'program-run'
  * The source of a host's delivery replayed after the leading server was away (offline-handover.ts)
  * whose recorded sender is a session that does not work a program's run: another task's message. It
  * never adopts a program run, and into an imported one it keeps it a program's run (adoptOnInput).
- * A replayed delivery with no recorded sender keeps the source 'offline-handover': it adopts an
- * imported program run (inputAdoptsImportedProgramRun), and into a plugin's run it is the program's
- * (sessions/plugin-run.ts programRunDelivery, which reads the sender only). Apart from that,
- * offline-handover.ts files the words such a record carries in Threads as the person's.
+ * One that carries the person's mark goes with a person's source (sessions/person-delivery.ts) and
+ * adopts either kind of run. One with no recorded sender and no mark keeps the source
+ * 'offline-handover': it adopts an imported program run (inputAdoptsImportedProgramRun), and into a
+ * plugin's run it is the program's (sessions/plugin-run.ts programRunDelivery).
  */
 export const OFFLINE_PEER_DELIVERY_SOURCE = 'offline-handover-peer'
 

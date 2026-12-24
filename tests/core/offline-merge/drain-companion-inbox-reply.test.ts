@@ -460,6 +460,20 @@ describe('a turn the companion delivered itself (inbox-reply-direct)', () => {
     expect(delivered.sends).toEqual([])
   })
 
+  it('an answer its session has makes a plugin\'s program run his, as an online answer does; one not confirmed waits for his Retry', async () => {
+    for (const [n, unconfirmed] of [[1, false], [2, true]] as const) {
+      const sid = `dddddddd-4444-4444-8444-00000000000${n}`
+      const run = (await mac.tm.addTask({ title: `Order 3${n}`, project: 'Acme' } as never)).task.id
+      await mac.tm.updateTaskRaw(run, { tags: ['walnut:plugin-run'] }, { pluginRunMarker: true })
+      await mac.sessions.createSessionRecord(sid, run, 'Acme', '/tmp', { title: `Order 3${n}` })
+      const id = await ask(`Pick a berth for order 3${n}`)
+      const rec = direct(1, { opId: `ia-direct-run-${n}`, letterId: id, op: 'answer', actionId: 'a' }, { sessionId: sid, messageId: `ltr-ia-direct-run-${n}`, ...(unconfirmed ? { unconfirmed } : {}) })
+      expect(await drainHanded([rec], 1)).toEqual([1])
+      expect((await mac.tm.getTask(run)).tags ?? []).toEqual(unconfirmed ? ['walnut:plugin-run'] : [])
+    }
+    expect(delivered.sends).toEqual([])
+  })
+
   it('one whose delivery answer was lost is recorded not confirmed, and never sent again by the drain', async () => {
     const id = await ask('Pick a search box for the marina page')
     const rec = direct(1, { opId: 'ir-direct-lost', letterId: id, op: 'reply', text: 'The wide one', clientId: 'ios-d2' }, { messageId: 'ltr-ir-direct-lost', unconfirmed: true })

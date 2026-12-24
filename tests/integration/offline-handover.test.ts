@@ -418,8 +418,8 @@ describe('runOfflineHandover', () => {
 
   it("a host's replayed delivery is the program's by the sender it recorded, complete or not", async () => {
     // core/sessions/plugin-run.ts programRunDelivery: `external` (a job online) is the program's in any
-    // program run; no sender ('', follower.send) is the program's in a plugin's run only; a session's is
-    // the program's only when its own task is a program run.
+    // program run; no sender and no person's mark ('', a job's follower.send) is the program's in a
+    // plugin's run only; a session's is the program's only when its own task is a program run.
     const res = await fetch(`${root()}/api/v1/tasks`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-walnut-caller-sid': 'external' },
@@ -448,7 +448,7 @@ describe('runOfflineHandover', () => {
     await runOfflineHandover({ hostKey: 'devbox', send: drainOnce('qm-offline-job', 'external', R, run) as never })
     expect((await task(run)).phase).toBe('IN_PROGRESS')
     expect(await tags(run)).toEqual(['walnut:plugin-run'])
-    // Not complete, no sender into the plugin's run: the phase stays, and it is still the program's.
+    // Not complete, no sender and no person's mark into the plugin's run: the phase stays, and it is still the program's.
     await runOfflineHandover({ hostKey: 'devbox', send: drainOnce('qm-offline-follower', '', R, run) as never })
     expect(await tags(run)).toEqual(['walnut:plugin-run'])
     // No sender into an imported program run: someone else's, adopted as on main.
@@ -471,6 +471,66 @@ describe('runOfflineHandover', () => {
     await runOfflineHandover({ hostKey: 'devbox', send: drainOnce('qm-offline-peer', A, R, run) as never })
     expect((await task(run)).phase).toBe('IN_PROGRESS')
     expect(await tags(run)).toEqual(['walnut:plugin-run'])
+  })
+
+  it('a person\'s message a host delivered while no server led makes the plugin\'s run his, whether its session was live or stopped', async () => {
+    // The mark is the online judgment (send-sent-by.ts routeIsPerson), kept by offline-host-core.ts deliverHuman;
+    // `words` alone says the same on a record from a host older than the mark. A plugin job's send has neither.
+    let n = 0
+    const newRun = async (o: { complete?: boolean } = {}) => {
+      n++
+      const res = await fetch(`${root()}/api/v1/tasks`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-walnut-caller-sid': 'external' },
+        body: JSON.stringify({ title: `Order ${n}`, project: 'Acme', tags: ['walnut:plugin-run'] }),
+      })
+      expect(res.status).toBe(201)
+      const id = ((await res.json()) as { task: { id: string } }).task.id
+      const sid = `0ff1ce00-00a${n}-400a-800a-00000000000a`
+      await createSessionRecord(sid, id, 'Acme', '/work', { host: 'devbox', title: `Order ${n}` })
+      if (o.complete) await api('POST', `/api/v1/tasks/${id}/complete`)
+      return { id, sid }
+    }
+    const tags = async (id: string) => ((await task(id)).tags as string[] | undefined) ?? []
+    let seq = 500
+    const drain = async (records: Array<Record<string, unknown>>) => {
+      let drained = false
+      await runOfflineHandover({ hostKey: 'devbox', send: (async (cmd: string) => {
+        if (cmd !== 'offline.drain') return { ok: true, remaining: 0 }
+        if (drained) return { ok: true, records: [] }
+        drained = true
+        return { ok: true, records: records.map((r) => ({ seq: ++seq, at: Date.now(), ...r })), more: false }
+      }) as never })
+    }
+    const live = await newRun()
+    const older = await newRun()
+    const liveDone = await newRun({ complete: true })
+    const stopped = await newRun()
+    const stoppedDone = await newRun({ complete: true })
+    const closedAfter = await newRun({ complete: true })
+    const jobLive = await newRun()
+    const jobStopped = await newRun({ complete: true })
+    const d = (r: { sid: string }, id: string, more: Record<string, unknown>) => ({ kind: 'delivery', fromSessionId: '', toSessionId: r.sid, messageId: id, ...more })
+    const s = (r: { id: string; sid: string }, id: string, more: Record<string, unknown>) => ({ kind: 'resume', sid: r.sid, taskId: r.id, messageId: id, ...more })
+    await drain([
+      // The mark alone: the host dropped the oldest words, never the mark.
+      d(live, 'qm-person-1', { person: true }),
+      d(older, 'qm-person-2', { words: 'look at the north gate too' }),
+      d(liveDone, 'qm-person-3', { person: true, words: 'one more thing' }),
+      s(stopped, 'qm-person-4', { person: true, words: 'start again please' }),
+      s(stoppedDone, 'qm-person-5', { person: true, words: 'start again please' }),
+      s(closedAfter, 'qm-person-6', { at: Date.now() - 3_600_000, person: true, words: 'an hour ago' }),
+      d(jobLive, 'qm-job-1', {}),
+      s(jobStopped, 'qm-job-2', {}),
+    ])
+    for (const r of [live, older, liveDone, stopped, stoppedDone, closedAfter]) expect(await tags(r.id), r.sid).toEqual([])
+    // A run complete when he wrote works again; one completed after he wrote stays complete, and is his.
+    expect((await task(liveDone.id)).phase).toBe('IN_PROGRESS')
+    expect((await task(stoppedDone.id)).phase).toBe('IN_PROGRESS')
+    expect((await task(closedAfter.id)).phase).toBe('COMPLETE')
+    // A job's own message, live or as the resume of its stopped session: still the program's.
+    for (const r of [jobLive, jobStopped]) expect(await tags(r.id), r.sid).toEqual(['walnut:plugin-run'])
+    expect((await task(jobStopped.id)).phase).toBe('COMPLETE')
   })
 
   it('a queued park carrying the retired wait_report lands; a refusal is the caller\'s, a Walnut failure carries its session', async () => {

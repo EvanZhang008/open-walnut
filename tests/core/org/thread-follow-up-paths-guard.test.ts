@@ -133,7 +133,12 @@ const BANK_WRITERS: Record<string, { n: number; re: RegExp }> = {
 
 // ── 3. Deliveries that skip the leader: each journals the send for the leader, or says why not ──
 
-type Skip = { n: number } & (
+/**
+ * `input`: where the leader makes the delivery its task's input when it drains it, as the online send
+ * is (sessions/person-delivery.ts), so a plugin's program run he wrote to becomes his: a carrier with
+ * none leaves his message counted as the program's (2026-12-24: four ways did).
+ */
+type Skip = { n: number; input: Record<string, RegExp> } & (
   /**
    * A `noteSentWithoutLeader` call in the same file records each delivery that went (`journals`),
    * with the route's judgment of whether the words are the person's (`person`, send-sent-by.ts routeIsPerson).
@@ -150,22 +155,26 @@ type Skip = { n: number } & (
   /** Not carried yet: `why` (a follow-up owes it). */
   | { owed: string })
 
+const SEND_DIRECT_INPUT = { 'src/core/offline-merge/apply-session-send-direct.ts': /personMessageDelivered\(\{ sessionId, at,/ }
+/** A host's record: of a live session (`delivery`) and of a stopped one it started again (`resume`). */
+const HOST_RECORD_INPUT = { 'src/core/offline-handover.ts': /const input = person \? PERSON_DELIVERY_SOURCE[\s\S]*case 'resume': \{[\s\S]*if \(personRecord\(record\)\) await personMessageDelivered\(/ }
+
 const DIRECT_CALLS: Record<string, Skip> = {
   // deliverDirectToHost: the host's daemon takes the words with no leader behind it.
-  'src/web/routes/cloud-send-direct.ts': { n: 1, journals: true, person: /noteSentWithoutLeader\(\{[^}]*person: ctx\.person === true/ },
-  'src/core/send-queue-sweep.ts': { n: 1, journals: true, person: /noteSentWithoutLeader\(\{[^}]*person: op\.person === true/ },
-  'src/web/routes/human-inbox-takeover.ts': { n: 1, none: 'a letter\'s turn, journaled as inbox-reply-direct and recorded on its letter by the leader' },
+  'src/web/routes/cloud-send-direct.ts': { n: 1, input: SEND_DIRECT_INPUT, journals: true, person: /noteSentWithoutLeader\(\{[^}]*person: ctx\.person === true/ },
+  'src/core/send-queue-sweep.ts': { n: 1, input: SEND_DIRECT_INPUT, journals: true, person: /noteSentWithoutLeader\(\{[^}]*person: op\.person === true/ },
+  'src/web/routes/human-inbox-takeover.ts': { n: 1, input: { 'src/core/offline-merge/apply-inbox-reply.ts': /personMessageDelivered\(\{ sessionId: delivered\.sessionId, source: 'human-inbox'/ }, none: 'a letter\'s turn, journaled as inbox-reply-direct and recorded on its letter by the leader' },
 }
 const HOST_CALLS: Record<string, Skip> = {
   // sendViaHost: a session its host judges, the leader away, queued on that host.
-  'src/web/routes/cloud-session-send.ts': { n: 1, journals: true, person: /noteSentWithoutLeader\(\{[^}]*person: sent\.person === true/ },
+  'src/web/routes/cloud-session-send.ts': { n: 1, input: SEND_DIRECT_INPUT, journals: true, person: /noteSentWithoutLeader\(\{[^}]*person: sent\.person === true/ },
 }
 const FOLLOWER_SEND_CALLS: Record<string, Skip> = {
   // follower.send: a host replica's own away write, and a host server alone.
-  'src/replica/write-port.ts': { n: 1, daemon: true, passes: /call\('follower\.send', \{[^}]*threadId: opts\.threadId/, person: /call\('follower\.send', \{[^\n]*opts\?\.person \? \{ person: true \}/ },
+  'src/replica/write-port.ts': { n: 1, input: HOST_RECORD_INPUT, daemon: true, passes: /call\('follower\.send', \{[^}]*threadId: opts\.threadId/, person: /call\('follower\.send', \{[^\n]*opts\?\.person \? \{ person: true \}/ },
   // The host server's own page has no thread cards: its words are filed from the record, by Walnut's pick.
   // Reached only with a paired device's token (requireDevice): the person's.
-  'src/host-server/alone-api.ts': { n: 1, daemon: true, passes: null, person: /call\('follower\.send', \{[^\n]*person: true \}/ },
+  'src/host-server/alone-api.ts': { n: 1, input: HOST_RECORD_INPUT, daemon: true, passes: null, person: /call\('follower\.send', \{[^\n]*person: true \}/ },
 }
 
 /**
@@ -202,6 +211,8 @@ function checkSkips(table: Record<string, Skip>, found: Record<string, number>, 
     if ('journals' in how) expect((callCounts(/\bnoteSentWithoutLeader\(/)[file] ?? 0), `${file} (${what}) journals each delivery`).toBeGreaterThanOrEqual(how.n)
     if ('daemon' in how && how.passes) expect(read(file), `${file} (${what}) hands the daemon the thread`).toMatch(how.passes)
     if ('person' in how) expect(read(file), `${file} (${what}) says whether the person sent it`).toMatch(how.person)
+    expect(Object.keys(how.input), `${file} (${what}): where does the leader make it the task's input?`).not.toEqual([])
+    for (const [at, re] of Object.entries(how.input)) expect(code(read(at)), `${file} (${what}): ${at} makes it the task's input when it drains`).toMatch(re)
   }
 }
 
@@ -343,7 +354,7 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     expect(read('src/providers/follower-entry-core.ts')).toMatch(/deliverHuman\(home, t\.sid, cmd\.text, cmd\.messageId, \{ threadId: cmd\.threadId, person: cmd\.person, threadRe: cmd\.threadRe, threadReAt: cmd\.threadReAt, threadReplies: cmd\.threadReplies, handOff: cmd\.handOff, handOffFrom: cmd\.handOffFrom \}\)/)
     // Only a person's send keeps its words there, and each record that keeps them runs the bound (the newest kept).
     expect(human.slice(0, 3000)).toMatch(/const keep = sender\.person === true\n/)
-    expect(human.slice(0, 3000)).toMatch(/const heard = keep \? \{ words: body/)
+    expect(human.slice(0, 3000)).toMatch(/const heard = keep \? \{ person: true as const, words: body/)
     // After his words only the start's hand-off, which keeps no words of his (handOffFields: the send's own, bounded apart).
     expect(human.slice(0, 6000)).toMatch(/kind: 'resume'[^\n]*\.\.\.heard, \.\.\.handOffFields\(handOff\) \}\)\n\s*if \(keep\) keptWordsBound\(home\)/)
     expect(human.slice(0, 6000)).toMatch(/kind: 'delivery'[^\n]*\.\.\.heard, \.\.\.handOffFields\(handOff\) \}\)\n\s*if \(keep\) keptWordsBound\(home\)/)

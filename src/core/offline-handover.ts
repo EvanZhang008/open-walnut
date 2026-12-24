@@ -1348,14 +1348,17 @@ async function applyDelivery(record: OfflineRecord & { kind: 'delivery' }, offse
     await tellRetiredLead(retired, record.toSessionId, record.fromSessionId);
     return;
   }
-  // Whose message it is, by the sender the host recorded, as online: a plugin's own message into a
-  // program run (sessions/plugin-run.ts programRunDelivery) is the program's; another session's is a
-  // task's (OFFLINE_PEER_DELIVERY_SOURCE), which never makes a program run a regular task; no sender
-  // may be a person's from the phone ('offline-handover', phase.ts adoptOnInput).
+  // Whose message it is, as online: the person's by the mark on the record (sessions/person-delivery.ts),
+  // else by the sender the host recorded: a plugin's own message into a program run
+  // (sessions/plugin-run.ts programRunDelivery) is the program's; another session's is a task's
+  // (OFFLINE_PEER_DELIVERY_SOURCE), which never makes a program run a regular task; one with neither is
+  // 'offline-handover' (phase.ts adoptOnInput).
   const { adoptOnInput, applySessionPhase, PROGRAM_RUN_SEND_SOURCE, OFFLINE_PEER_DELIVERY_SOURCE } = await import('./phase.js');
   const { programRunDelivery } = await import('./sessions/plugin-run.js');
-  const programs = await programRunDelivery(record.fromSessionId, task);
-  const input = programs ? PROGRAM_RUN_SEND_SOURCE : record.fromSessionId?.trim() ? OFFLINE_PEER_DELIVERY_SOURCE : 'offline-handover';
+  const { personRecord, PERSON_DELIVERY_SOURCE } = await import('./sessions/person-delivery.js');
+  const person = !record.fromSessionId?.trim() && personRecord(record);
+  const programs = !person && await programRunDelivery(record.fromSessionId, task);
+  const input = person ? PERSON_DELIVERY_SOURCE : programs ? PROGRAM_RUN_SEND_SOURCE : record.fromSessionId?.trim() ? OFFLINE_PEER_DELIVERY_SOURCE : 'offline-handover';
   // A task that is not complete keeps its phase (its session's own turn moved it on the host), but
   // whose task it is changes as online (adoptOnInput, phase.ts).
   if (task.phase !== 'COMPLETE') {
@@ -1580,6 +1583,9 @@ async function applyRecord(
     case 'resume': {
       // A person's message that started it again: filed as a delivery's is.
       if (typeof record.words === 'string') await fileHostDelivery(record.sid, record, offset);
+      // And it is its task's input, as a delivery's is (a fire's or a peer's resume carries no mark).
+      const { personRecord, personMessageDelivered } = await import('./sessions/person-delivery.js');
+      if (personRecord(record)) await personMessageDelivered({ sessionId: record.sid, ...(record.taskId ? { taskId: record.taskId } : {}), at: record.at + offset, via: 'offline-handover' });
       // A session's task start that resumed it with its message hands its thread on, as a delivery's does.
       if (record.handOff) await handOffOfDelivery(host, record, offset);
       // The host started a stopped session again to hand it a trigger fire no

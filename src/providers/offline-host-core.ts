@@ -256,7 +256,9 @@ export type OfflineRecord =
   /**
    * A person's message while no server leads (`fromSessionId` ''): `words` as the session got them and
    * the `threadId` a Follow up named, so the server files them in the node's Threads when it drains
-   * (org/delivered-send-filing.ts). An older server reads the record without them.
+   * (org/delivered-send-filing.ts). An older server reads the record without them. `person`: the
+   * server that took it judged the sender the person (never a plugin job's or an agent's send): it
+   * stays when the words are dropped (keptWordsBound), so the task is still his (core/sessions/person-delivery.ts).
    */
   /**
    * `handOff`: a session's send this host delivered by itself that hands work on (a thread named, a
@@ -270,7 +272,7 @@ export type OfflineRecord =
    * `unsure`: the session was started for the message and its write broke off part way, so it may or
    * may not have it (startForMessage): recorded as sent, so no retry, hold or replay sends it again.
    */
-  | { seq: number; at: number; online?: true; kind: 'delivery'; fromSessionId: string; toSessionId: string; toTaskId?: string; messageId: string; requestId?: string; reply?: boolean; routingTold?: string; words?: string; threadId?: string; peerOpen?: string; peerWords?: string; handOff?: RecordHandOff; handOffText?: string; unsure?: true }
+  | { seq: number; at: number; online?: true; kind: 'delivery'; fromSessionId: string; toSessionId: string; toTaskId?: string; messageId: string; requestId?: string; reply?: boolean; routingTold?: string; person?: true; words?: string; threadId?: string; peerOpen?: string; peerWords?: string; handOff?: RecordHandOff; handOffText?: string; unsure?: true }
   /**
    * `base`: the copy's updated_at for that task when the write was queued (the server's clock).
    * `trigger`: for a trigger created, paused, resumed or deleted here, the trigger as this host
@@ -305,7 +307,7 @@ export type OfflineRecord =
    * it looks at the session again and takes the running CLI back.
    */
   /** `words`/`threadId`: a person's message that resumed it (as on `delivery`); `handOff`: a start's, as on `delivery`. */
-  | { seq: number; at: number; online?: true; kind: 'resume'; sid: string; taskId?: string; messageId: string; words?: string; threadId?: string; handOff?: RecordHandOff; handOffText?: string }
+  | { seq: number; at: number; online?: true; kind: 'resume'; sid: string; taskId?: string; messageId: string; person?: true; words?: string; threadId?: string; handOff?: RecordHandOff; handOffText?: string }
 
 /**
  * Journal v2 kinds (offline-journal-core.ts). New names on purpose: an old Mac's drain
@@ -5038,7 +5040,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       const thread = sender.threadId
       const keep = sender.person === true
       // With the thread, the box of its card it was typed in (threads_box_input), so the server files it reading nothing more.
-      const heard = keep ? { words: body, ...(typeof thread === 'string' && /^th-[a-f0-9]{6,32}$/.test(thread) ? { threadId: thread, ...boxWire(boxOfWire(sender)) } : {}) } : {}
+      const heard = keep ? { person: true as const, words: body, ...(typeof thread === 'string' && /^th-[a-f0-9]{6,32}$/.test(thread) ? { threadId: thread, ...boxWire(boxOfWire(sender)) } : {}) } : {}
       // A session's task start that continued a session here (replica/away-starts.ts): the work it hands
       // on rides the record, named by the session that started it, a session of this Walnut here, so the
       // server hands its thread on when it drains it, as its start route does (handOffOfHostDelivery).

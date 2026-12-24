@@ -3,7 +3,8 @@
  * could not take it (core/sessions/sent-without-leader.ts). The words are in the session already;
  * here they are filed in the node's Threads as this Mac's send path would have filed them, under the
  * thread a Follow up named or by Walnut's pick, at the time they were sent (org/delivered-send-filing.ts).
- * Idempotent by the message id. Nothing is delivered. Logs name ids and lengths only.
+ * It is also the task's input, as his online send is (sessions/person-delivery.ts): a plugin's program
+ * run he wrote to is his. Idempotent by the message id. Nothing is delivered. Logs name ids and lengths only.
  */
 import { log } from '../../logging/index.js';
 import { RefusedWrite, WaitsApart } from './patch-check.js';
@@ -28,6 +29,9 @@ export async function applySessionSendDirect(ctx: V2Context, record: V2Record): 
   const { boxOfWire } = await import('../org/box-ref.js');
   const box = thread ? boxOfWire(record as { threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown }) : undefined;
   const at = typeof madeAt === 'number' && Number.isFinite(madeAt) && madeAt > 0 ? madeAt + ctx.offset : ctx.at;
+  // First, so a filing that fails leaves the task his. A session not known here yet is no task's: asked again below.
+  const { personMessageDelivered } = await import('../sessions/person-delivery.js');
+  await personMessageDelivered({ sessionId, at, via: 'companion-send-direct' });
   const { fileDeliveredSend } = await import('../org/delivered-send-filing.js');
   // Pictures the host saved beside the words (the host route: sent-without-leader.ts `pictures`).
   const pictures = (record as { pictures?: unknown }).pictures;

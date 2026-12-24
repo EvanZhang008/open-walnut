@@ -33,7 +33,9 @@
  *
  * `inbox-reply-direct` is a turn the companion already handed to the letter's session while
  * this Mac was away (replica takeover, core/replica-takeover.ts): recorded on its letter the
- * same way, with the delivery it had, and never delivered again (directOutcome).
+ * same way, with the delivery it had, and never delivered again (directOutcome). One its session
+ * confirmed is that task's input too, as an online answer is (sessions/person-delivery.ts); one not
+ * confirmed is when his Retry delivers it.
  */
 
 import { log } from '../../logging/index.js';
@@ -113,6 +115,10 @@ export async function applyInboxReply(ctx: V2Context, record: V2Record): Promise
   // The human's words: never skipped quietly.
   if (!readable) throw new RefusedWrite(`${what}: the record could not be read`);
   const since = typeof madeAt === 'number' && Number.isFinite(madeAt) && madeAt > 0 ? madeAt + ctx.offset : ctx.at;
+  if (delivered?.status === 'queued' && delivered.sessionId) {
+    const { personMessageDelivered } = await import('../sessions/person-delivery.js');
+    await personMessageDelivered({ sessionId: delivered.sessionId, source: 'human-inbox', at: since, via: 'companion-letter-direct' });
+  }
   const { humanReplyAndDeliver, answerLetterAndDeliver, deliverPendingAnswer, LetterError } = await import('../human-inbox/letter-ops.js');
   const { getLetter, repeatsRecordedTurn, boundThreadText } = await import('../human-inbox/store.js');
   try {

@@ -21,6 +21,8 @@
  *   - a filing only: a thread moved to another node, or one of a task below, gets the message where
  *     it lives now and no session is sent anything, on a redrain either;
  *   - no log row carries his words;
+ *   - a plugin's program run he wrote to is his from then on, and one complete when he wrote works
+ *     again (sessions/person-delivery.ts); a record without the mark leaves it the program's;
  *   - a Follow up on a thread holding a live decision letter answers it once with his words (it no
  *     longer waits on him, its turn names the delivery the words had), nothing is delivered, nothing
  *     is filed as a follow-up, and a redrain is the same answer (org/follow-up-answer.ts).
@@ -295,6 +297,30 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
     const asks = (await mac.asks.readUserAsks(workerId)).asks.filter((a) => a.text === 'use the clay pots')
     expect(asks).toEqual([expect.objectContaining({ state: 'open', key: 'qm-mobile-sd0000000006', sid: WORKER_SID })])
     expect(Date.parse(asks[0].at)).toBeLessThan(Date.now() - 100_000) // wall-clock-ok: a stamp of when it was sent, 200 s back, not a span
+    expect(delivered.sends).toEqual([])
+  })
+
+  it('a plugin\'s program run he wrote to is his: the marker comes off, a run complete when he wrote reopens; without his mark it stays the program\'s', async () => {
+    const run = async (sid: string, title: string, complete = false) => {
+      const id = (await mac.tasks.addTask({ title, project: 'Garden' })).task.id
+      await mac.tasks.updateTaskRaw(id, { tags: ['walnut:plugin-run'] }, { pluginRunMarker: true })
+      expect((await mac.tasks.getTask(id)).tags).toEqual(['walnut:plugin-run'])
+      await mac.sessions.createSessionRecord(sid, id, 'Garden', '/tmp', { title })
+      if (complete) await mac.tasks.completeTask(id)
+      return id
+    }
+    const [A, B, C] = ['eeeeeeee-5555-4555-8555-00000000000a', 'eeeeeeee-5555-4555-8555-00000000000b', 'eeeeeeee-5555-4555-8555-00000000000c']
+    const open = await run(A, 'Order 21')
+    const done = await run(B, 'Order 22', true)
+    const programs = await run(C, 'Order 23')
+    await companion.sent.noteSentWithoutLeader({ sessionId: A, messageId: 'qm-mobile-sd0000000021', text: 'check the north bed too', madeAt: Date.now() + 1, how: 'direct', person: true })
+    await companion.sent.noteSentWithoutLeader({ sessionId: B, messageId: 'qm-mobile-sd0000000022', text: 'one more bed', madeAt: Date.now() + 1, how: 'host', person: true })
+    companion.journal.appendForMac({ kind: 'session-send-direct', sessionId: C, messageId: 'qm-mobile-sd0000000023', text: 'unjudged words', madeAt: Date.now(), how: 'direct' }, { opId: 'sd-unjudged-2', limit: true, coalesce: false })
+    expect(await mac.drain.drainCompanionJournalNow()).toMatchObject({ failed: 0 })
+    expect((await mac.tasks.getTask(open)).tags ?? []).toEqual([])
+    expect(await mac.tasks.getTask(done)).toMatchObject({ phase: 'IN_PROGRESS' })
+    expect((await mac.tasks.getTask(done)).tags ?? []).toEqual([])
+    expect((await mac.tasks.getTask(programs)).tags).toEqual(['walnut:plugin-run'])
     expect(delivered.sends).toEqual([])
   })
 

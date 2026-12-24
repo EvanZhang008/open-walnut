@@ -104,7 +104,7 @@ describe('deliverHuman', () => {
     await h.host.deliverHuman(HOME, LIVE, 'plain words', 'qm-alone-th2', { threadId: 'th-NOT', person: true })
     const recs = h.host.drain(HOME).records
     expect(recs[0]).toMatchObject({ kind: 'delivery', messageId: 'qm-alone-th1', words: 'and the roses', threadId: 'th-0a1b2c3d4e5f' })
-    expect(recs[1]).toMatchObject({ kind: 'delivery', messageId: 'qm-alone-th2', words: 'plain words' })
+    expect(recs[1]).toMatchObject({ kind: 'delivery', messageId: 'qm-alone-th2', person: true, words: 'plain words' })
     expect('threadId' in recs[1]).toBe(false)
   })
 
@@ -123,7 +123,7 @@ describe('deliverHuman', () => {
     expect(await h.host.deliverHuman(HOME, LIVE, 'an older server sent this', 'qm-alone-ag2')).toMatchObject({ ok: true })
     const recs = h.host.drain(HOME).records
     expect(recs.map((r) => r.kind)).toEqual(['delivery', 'delivery'])
-    for (const r of recs) { expect('words' in r).toBe(false); expect('threadId' in r).toBe(false) }
+    for (const r of recs) { expect('person' in r).toBe(false); expect('words' in r).toBe(false); expect('threadId' in r).toBe(false) }
   })
 
   it('keeps a person\'s words on the newest maxKeptWords waiting records: past it the oldest loses them, the record stays', async () => {
@@ -139,6 +139,8 @@ describe('deliverHuman', () => {
     expect(before.map((r) => (r as { words?: string }).words)).toEqual([undefined, undefined, 'row 2 of the beans', 'row 3 of the beans'])
     expect(before[0]).toMatchObject({ kind: 'delivery', toSessionId: LIVE, wordsEvicted: true })
     expect('threadId' in before[0]).toBe(false)
+    // Never the mark that he wrote it: its task is his whatever became of the words (core/sessions/person-delivery.ts).
+    expect(before.map((r) => (r as { person?: true }).person)).toEqual([true, undefined, true, true])
     expect('wordsEvicted' in before[1]).toBe(false)
     expect(logs.filter((m) => /bound is reached/.test(m))).toHaveLength(1)
     expect(h.delivered.map((d) => d.text)).toHaveLength(4)
