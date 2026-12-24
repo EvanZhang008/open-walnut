@@ -1,8 +1,10 @@
 /**
- * Looks at each console window's page once a minute and does what page-rules.ts says: loads a newer
- * build at a quiet moment, gives a page that has grown too large a new process, or shows the card
- * that asks (desktop/WebContentWatchdog.swift). What it does goes to desktop.log and to the server's
- * log, so `scripts/walnut-logs.sh desktop` shows both apps.
+ * Looks at each console window's page once a minute and does what page-rules.ts says: gives a page
+ * that has grown too large a new process, or shows the card that asks
+ * (desktop/WebContentWatchdog.swift). It never loads a page again for a newer build of the console:
+ * that would lose the reader's place, so the page says it and the reload is the reader's press. The
+ * build the server serves is read for the log, and to know that the server answers. What it does goes
+ * to desktop.log and to the server's log, so `scripts/walnut-logs.sh desktop` shows both apps.
  */
 import { app, dialog, ipcMain, powerMonitor, type BrowserWindow, type WebContents } from 'electron'
 import { because } from './page-loads'
@@ -10,8 +12,6 @@ import { showMemoryCard, type MemoryCard } from './notice-card'
 import { bundleOf, memoryWords, PAGE_RULES, PageJudge, type PageRules, type PageSample, type Reason, type Unsaved, type Verdict } from './page-rules'
 import { BACKGROUND, log } from './shell-state'
 import { nativeWindow } from './titlebar'
-
-const RELOAD_DEADLINE = 60_000
 
 interface Host {
   port(): number | null
@@ -26,9 +26,6 @@ const rules: PageRules = ((): PageRules => {
   // A test copy may hurry: WALNUT_DESKTOP_PAGE_RULES='{"sampleMs":500}'.
   try { return { ...PAGE_RULES, ...(BACKGROUND ? JSON.parse(process.env.WALNUT_DESKTOP_PAGE_RULES ?? '{}') as Partial<PageRules> : {}) } } catch { return PAGE_RULES }
 })()
-
-/** The page reloads by itself: a guard of its own (beforeunload) keeps it, and asks nobody. */
-export const reloadsItself = new WeakSet<BrowserWindow>()
 
 let served: string | null = null
 let servedBroken = false
@@ -81,7 +78,7 @@ class PageCare {
 
   constructor(readonly win: BrowserWindow, private readonly host: Host) {
     const wc = win.webContents
-    wc.on('did-navigate', () => { this.bundle = null; this.since = Date.now(); reloadsItself.delete(win) })
+    wc.on('did-navigate', () => { this.bundle = null; this.since = Date.now() })
     wc.on('did-finish-load', () => {
       if (!host.showsConsole(win)) return
       void wc.executeJavaScript(`[...document.scripts].map((s) => s.src).join(' ')`).then((src: string) => { this.bundle = bundleOf(src) }).catch(() => {})
@@ -180,24 +177,13 @@ class PageCare {
     }
     this.said = ''
     this.dropCard()
-    const how = reason === 'stale_bundle' ? 'reload' : 'new_process'
+    // Always a new process: memory is the one reason (page-rules.ts), and a reload in place frees none.
+    const how = 'new_process'
     log('webcontent_recycled', this.fields({ reason, how, asked }))
     report(this.host, 'warn', `page process recycled (${reason})`, this.fields({ reason, how, asked }))
-    if (how === 'new_process') {
-      this.judge.swapped(Date.now(), !asked)
-      because(wc, asked ? 'memory_card' : 'memory')
-      return this.host.restart(this.win)
-    }
-    this.judge.reloaded()
-    this.since = Date.now()
-    reloadsItself.add(this.win)
-    because(wc, 'new_build')
-    wc.reload()
-    // A page can hang on its way out: then it gets a new process.
-    setTimeout(() => {
-      if (this.win.isDestroyed()) return
-      if (reloadsItself.delete(this.win) && wc.isLoading()) this.host.restart(this.win)
-    }, RELOAD_DEADLINE)
+    this.judge.swapped(Date.now(), !asked)
+    because(wc, asked ? 'memory_card' : 'memory')
+    this.host.restart(this.win)
   }
 
   private async pressed(button: 'reload' | 'later'): Promise<void> {

@@ -10,7 +10,8 @@
  * for that request: a server that answers in time is never touched.
  *
  * After a deploy the kept page is the build before. The server still has that build's code, and
- * page-care.ts loads the new one at a quiet moment, as for a window left open.
+ * nothing loads the new one by itself, as for a window left open: the page finds the newer build
+ * at its own check and says so, and the reload is the reader's press.
  */
 import { app, type WebContents } from 'electron'
 import fs from 'node:fs'

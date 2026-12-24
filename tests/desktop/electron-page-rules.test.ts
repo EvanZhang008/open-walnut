@@ -17,19 +17,21 @@ describe('a page that stays open for days', () => {
     expect(new PageJudge().verdict(page({ idleMs: 60 * MIN }), T)).toEqual({ act: 'hold' })
   })
 
-  it('takes a newer build only at a real break: another app in front is none', () => {
+  it('stays as it is when the server has a newer build: touched or left for an hour, on screen or off it', () => {
     const j = new PageJudge()
-    expect(j.verdict(page({ stale: true, idleMs: 299_000 }), T)).toEqual(wait('stale_bundle', 'user_active'))
-    expect(j.verdict(page({ stale: true, idleMs: 300_000 }), T)).toEqual(go('stale_bundle'))
-    expect(j.verdict(page({ stale: true, visible: false }), T)).toEqual(wait('stale_bundle', 'user_active'))
-    expect(j.verdict(page({ stale: true, visible: false, idleMs: 300_000 }), T)).toEqual(go('stale_bundle'))
-    expect(j.verdict(page({ stale: true, visible: false, ageMs: MIN }), T)).toEqual(wait('stale_bundle', 'too_young'))
+    for (const idleMs of [0, 299_000, AWAY, 60 * MIN]) {
+      for (const visible of [true, false]) expect(j.verdict(page({ stale: true, idleMs, visible }), T), `idle ${idleMs} visible ${visible}`).toEqual({ act: 'hold' })
+    }
+    // Large enough to be logged as high, under the size that gets a new process.
+    expect(j.verdict(page({ mb: PAGE_RULES.recycleMB - 1, stale: true, visible: false, idleMs: 60 * MIN }), T)).toEqual({ act: 'hold' })
   })
 
   it('gives a large page a new process only off screen and at a break; a very large one on screen too', () => {
     const j = new PageJudge()
     expect(j.verdict(page({ mb: 2300, idleMs: 60 * MIN }), T)).toEqual(wait('footprint', 'waits_hidden'))
-    expect(j.verdict(page({ mb: 2300, idleMs: 60 * MIN, stale: true }), T)).toEqual(go('stale_bundle'))
+    // A newer build changes nothing: on screen the page still waits, and off it the reason is its memory.
+    expect(j.verdict(page({ mb: 2300, idleMs: 60 * MIN, stale: true }), T)).toEqual(wait('footprint', 'waits_hidden'))
+    expect(j.verdict(page({ mb: 2300, visible: false, idleMs: AWAY, stale: true }), T)).toEqual(go('footprint'))
     expect(j.verdict(page({ mb: 2300, visible: false }), T)).toEqual(wait('footprint', 'waits_hidden'))
     expect(j.verdict(page({ mb: 2300, visible: false, idleMs: AWAY }), T)).toEqual(go('footprint'))
     expect(j.verdict(page({ mb: 3600, visible: false, idleMs: 3000 }), T)).toEqual(wait('footprint_forced', 'user_active'))
@@ -41,7 +43,6 @@ describe('a page that stays open for days', () => {
     j.swapped(T, false)
     for (let i = 0; i < 3; i++) j.swapped(T + i, true)
     expect(j.verdict(page({ mb: 2300, visible: false, idleMs: AWAY }), T + MIN)).toEqual(wait('footprint', 'rate_limited'))
-    expect(j.verdict(page({ stale: true, visible: false, idleMs: AWAY }), T + MIN)).toEqual(go('stale_bundle'))
     expect(j.verdict(page({ mb: 2300, visible: false, idleMs: AWAY }), T + 61 * MIN)).toEqual(go('footprint'))
   })
 
@@ -113,7 +114,6 @@ describe('the card about memory', () => {
     run(j, 0, 3 * MIN, 3600, held)
     j.cardPutOff()
     expect(run(j, 4 * MIN, 60 * MIN, 3600, held)).not.toContain(true)
-    j.reloaded()
     expect(run(j, 61 * MIN, 90 * MIN, 3600, held)).not.toContain(true)
     expect(run(j, 91 * MIN, 95 * MIN, 7100, held)).toContain(true)
     j.swapped(T, true)

@@ -5,8 +5,8 @@ import { clickMenu, consolePage, electronBinary, launchElectron, opened, pageSer
 
 /**
  * The parts of the Mac app on Chromium beside its window: the quick bar's panel with the console's
- * real /quickbar page, `open-walnut://` links, Reduce Transparency, and how a page that stays open
- * is kept fresh. The system-wide key is never registered in a test copy: a press is an event here.
+ * real /quickbar page, `open-walnut://` links, Reduce Transparency, and when a page that stays open
+ * is loaded again. The system-wide key is never registered in a test copy: a press is an event here.
  */
 test.skip(process.platform !== 'linux' || !electronBinary(), 'Electron is not installed in desktop/electron')
 test.setTimeout(120_000)
@@ -206,22 +206,23 @@ test('Reduce Transparency takes the blur from every page at once, and is kept', 
   } finally { server.close() }
 })
 
-test('a newer build of the console loads by itself, but never over text a reload would lose', async () => {
+test('a newer build of the console never loads by itself: the page stays as it is, and the log names both builds', async () => {
   let build = 'aaa'
-  const server = await pageServer(() => `<title>Walnut</title><p id="here">${build}</p><script src="/assets/index-${build}.js"></script><script>window.__walnutDesktop = { hasUnsavedWork: () => !!window.typed }</script>`)
+  const server = await pageServer(() => `<title>Walnut</title><p id="here">${build}</p><script src="/assets/index-${build}.js"></script><script>window.__walnutDesktop = { hasUnsavedWork: () => false }</script>`)
   try {
+    // Nobody at the Mac (awayMs 0) and nothing typed: all the old rule waited for.
     const a = await launch(server.port, { WALNUT_DESKTOP_PAGE_RULES: JSON.stringify({ sampleMs: 300, minAgeMs: 0, awayMs: 0 }) })
     const page = await a.firstWindow()
     await expect(page.locator('#here')).toHaveText('aaa')
-    await page.evaluate(() => { Object.assign(window, { typed: 'words' }) })
+    await page.evaluate(() => { Object.assign(window, { mine: 'kept' }) })
     build = 'bbb'
-    await expect.poll(log).toContain('"why":"unsaved_work"')
+    // The shell saw the newer build, over several of its looks at the page.
+    await expect.poll(() => log().match(/"bundle":"aaa","servedBundle":"bbb"/g)?.length ?? 0, { timeout: 20_000 }).toBeGreaterThanOrEqual(2)
     await expect(page.locator('#here')).toHaveText('aaa')
-    await page.evaluate(() => { Object.assign(window, { typed: '' }) })
-    await expect(page.locator('#here')).toHaveText('bbb')
-    // Every whole load of a page names its reason.
-    expect(log().split('\n').filter((l) => l.includes('page_load')).map((l) => /"why":"(\w+)"/.exec(l)?.[1])).toEqual(['console_opened', 'new_build'])
-    expect(log().match(/webcontent_recycled/g)).toHaveLength(1)
+    expect(await page.evaluate(() => (window as unknown as { mine?: string }).mine)).toBe('kept')
+    // Every whole load of a page names its reason: there was the first one only.
+    expect(log().split('\n').filter((l) => l.includes('page_load')).map((l) => /"why":"(\w+)"/.exec(l)?.[1])).toEqual(['console_opened'])
+    expect(log()).not.toContain('webcontent_recycled')
   } finally { server.close() }
 })
 

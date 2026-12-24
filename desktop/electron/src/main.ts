@@ -19,7 +19,7 @@ import { beforeConsole, moveDraftsIn, stopMove, tell } from './move/move-in'
 import { installMenuBar, showContextMenu } from './menus'
 import { answerNotice } from './notices'
 import { because, noteLoads } from './page-loads'
-import { careForPage, reloadsItself } from './page-care'
+import { careForPage } from './page-care'
 import { isAgentReference, isAppOrigin, isLoopback, isOwnPage, isSameWindowTarget, linkVerdict, reloadDelay, usableBounds, windowColor, zoomStep } from './policy'
 import { QuickBar } from './quickbar'
 import { startInstalled, type Installed } from './server/installed'
@@ -210,7 +210,6 @@ function makeWindow(place: Electron.BrowserWindowConstructorOptions): BrowserWin
   // Chromium keeps a page that asks to be kept, and says nothing: ask the person.
   wc.on('will-prevent-unload', (e) => {
     if (shutdown) return e.preventDefault()
-    if (reloadsItself.delete(win)) return
     if (discarded.has(win)) return e.preventDefault()
     const go = dialog.showMessageBoxSync(win, { type: 'warning', message: 'Leave this page and discard unsaved work?', buttons: ['Stay', 'Discard'], defaultId: 0, cancelId: 0 })
     if (go === 1) return e.preventDefault()

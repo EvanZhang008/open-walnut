@@ -1,11 +1,13 @@
 /**
  * When a page that stays open for days is loaded again: the rules of desktop/WebContentPolicy.swift
  * and WebContentHolds.swift, which hold the measurements behind each number. A page that is open stays
- * as it is: another app in front, a window that comes back and a Mac that wakes load nothing. Only
- * once nobody touched the Mac for a while (`awayMs`) does a newer build of the console load, or a page
- * that has grown too large get a new process; one that cannot, because of unsaved text, says so on a
- * card, once. (The Swift app also did both as soon as another window covered this one, so the person
- * came back to a page that was loading.)
+ * as it is: another app in front, a window that comes back, a Mac that wakes and a newer build of the
+ * console load nothing. A reload loses the reader's place in a long list, so a newer build is the
+ * page's own line to say and the reload is the reader's press (StaleBuildPill); `stale` is here for
+ * the log. Only memory loads a page again: once nobody touched the Mac for a while (`awayMs`) a page
+ * that has grown too large gets a new process, which comes up on the build the server serves; one
+ * that cannot, because of unsaved text, says so on a card, once. (The Swift app did that as soon as
+ * another window covered this one, so the person came back to a page that was loading.)
  * No Electron in here: tests/desktop/electron-page-rules.test.ts runs it.
  */
 const MINUTE = 60_000
@@ -37,8 +39,13 @@ export const PAGE_RULES: PageRules = {
   unansweredMs: 10 * MINUTE, spikeMs: 150_000, quietMs: 5 * MINUTE,
 }
 
-export interface PageSample { mb: number; ageMs: number; idleMs: number; visible: boolean; stale: boolean }
-export type Reason = 'stale_bundle' | 'footprint' | 'footprint_forced'
+export interface PageSample {
+  mb: number; ageMs: number; idleMs: number; visible: boolean
+  /** The server serves a newer build than the page runs: written to the log, never a reason to load the page again. */
+  stale: boolean
+}
+/** Why a page gets a new process: its memory, and nothing else. */
+export type Reason = 'footprint' | 'footprint_forced'
 export type Verdict = { act: 'hold' } | { act: 'go'; reason: Reason } | { act: 'wait'; reason: Reason; why: string }
 /** `stuck`: no answer in time, which is not the same as a page that says it holds text. */
 export type Unsaved = boolean | 'stuck'
@@ -69,21 +76,21 @@ export class PageJudge {
 
   verdict(s: PageSample, now: number): Verdict {
     const v = this.wanted(s, now)
-    if (v.act === 'hold' || v.reason === 'stale_bundle') this.unansweredSince = null
+    if (v.act === 'hold') this.unansweredSince = null
     return v.act === 'go' && now < this.heldUntil ? { act: 'wait', reason: v.reason, why: this.heldWhy } : v
   }
 
   private wanted(s: PageSample, now: number): Verdict {
     const r = this.rules
-    const reason: Reason | null = s.mb >= r.forceMB ? 'footprint_forced' : s.mb >= r.recycleMB ? 'footprint' : s.stale ? 'stale_bundle' : null
+    const reason: Reason | null = s.mb >= r.forceMB ? 'footprint_forced' : s.mb >= r.recycleMB ? 'footprint' : null
     if (!reason) return HOLD
     const wait = (why: string): Verdict => ({ act: 'wait', reason, why })
     if (now - this.wokeAt < r.settleMs) return wait('just_woke')
     if (s.ageMs < r.minAgeMs) return wait('too_young')
     const away = s.idleMs >= r.awayMs
-    if (reason === 'footprint' && (s.visible || !away)) return s.stale && away ? { act: 'go', reason: 'stale_bundle' } : wait('waits_hidden')
+    if (reason === 'footprint' && (s.visible || !away)) return wait('waits_hidden')
     if (!away) return wait('user_active')
-    if (reason !== 'stale_bundle' && this.swaps.filter((t) => now - t < 60 * MINUTE).length >= r.maxSwapsPerHour) return wait('rate_limited')
+    if (this.swaps.filter((t) => now - t < 60 * MINUTE).length >= r.maxSwapsPerHour) return wait('rate_limited')
     return { act: 'go', reason }
   }
 
@@ -136,11 +143,8 @@ export class PageJudge {
 
   cardPutOff(): void { this.shown = false; this.largeSince = null }
 
-  /** The same process shows the page again: what it holds is asked anew, a card put off stays so. */
-  reloaded(): void { this.cardPutOff(); this.clearHold() }
-
-  /** Another process shows the page, however it came: the card may show again. How many swaps there were stays. */
-  newProcess(): void { this.reloaded(); this.spentTier = -1 }
+  /** Another process shows the page, however it came: what it holds is asked anew and the card may show again. How many swaps there were stays. */
+  newProcess(): void { this.cardPutOff(); this.clearHold(); this.spentTier = -1 }
 
   swapped(now: number, counts: boolean): void {
     this.newProcess()
