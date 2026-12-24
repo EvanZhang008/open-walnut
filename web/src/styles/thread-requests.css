@@ -43,7 +43,9 @@
   .org-request-said { width: 100%; max-width: 100%; flex-direction: column; align-items: flex-end; gap: 2px; }
   .org-request-line + .org-request-said > .org-request-when { position: absolute; top: 0; right: 0; }
   .org-request-response { display: block; }
-  .org-request-words, .org-request-words :is(.org-thread-desc, .org-thread-summary) { display: block; }
+  /* A block of its own: the margins of what is in it never pull it over "Response". */
+  .org-request-words { display: flow-root; }
+  .org-request-words :is(.org-thread-desc, .org-thread-summary) { display: block; }
 }
 
 /* A finger's link (buttons.css: 44 px tall there) takes no room of its own between the plain line and his words. */
