@@ -252,6 +252,23 @@ test('the typing record names a composer that lost the caret and cannot take it 
   expect(after.offBoxAt.some((at) => at.includes('(box disabled)'))).toBe(true)
 })
 
+test('the typing record tells a box taken away with the focus put elsewhere by code from one gone after his own click', async ({ page }) => {
+  test.setTimeout(120_000)
+  await seedColumns(page, ['pw-normal-session'])
+  await loadHome(page)
+  const box = page.locator(`${REAL_PANEL} textarea.chat-input-textarea`).first()
+  await expect(box).toBeVisible({ timeout: 30_000 })
+  await page.evaluate(() => { const b = document.createElement('button'); b.dataset.testid = 'pw-fold'; b.textContent = 'fold'; b.style.cssText = 'position:fixed;top:4px;left:50%;z-index:99999'; document.body.append(b) })
+  await box.click()
+  await page.keyboard.type('hello', { delay: 0 })
+  await box.evaluate((old) => { const next = document.querySelector<HTMLElement>('[data-testid="pw-fold"]')!; old.remove(); (function takesTheFocus() { next.focus() })() })
+  await page.keyboard.type('abc', { delay: 0 })
+  expect((await integrity(page)).offBoxAt.at(-1)).toMatch(/^button\[pw-fold\] \(box replaced, focus by .+\)$/)
+  await page.getByTestId('pw-fold').click()
+  await page.keyboard.type('d', { delay: 0 })
+  expect((await integrity(page)).offBoxAt.at(-1)).toBe('button[pw-fold] (box replaced, after a click)')
+})
+
 test('the typing record names a handler that eats keys and code that cuts typed text', async ({ page }) => {
   test.setTimeout(120_000)
   await seedColumns(page, ['pw-normal-session'])

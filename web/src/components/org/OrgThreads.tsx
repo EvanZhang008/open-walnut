@@ -153,6 +153,7 @@ import { firstAsk, latestLine, openCardLatest } from './thread-reply-card-model'
 import { useOpenerFrom, useOtherWriter } from './thread-opener-from';
 import { pressProps, ThreadTitle } from './thread-words-edit';
 import { heldRows, holdWritten, useHeldRows } from './thread-words-held';
+import { replyRows, useReplyHeld } from './thread-reply-held';
 import { CardIdWordsOf, useRowWords, messageRowsOf, saysToHim } from './card-id-words';
 import { requestBoxes } from './request-one-answer';
 import { ackAnswersPatch, cardAckDrawn, cardAckPatch, cardDrawn, everyBoxAck, everyCardAckSeen } from './thread-card-ack';
@@ -503,7 +504,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   return (
     <CardHeadLine.Provider value={headLine}>
     <CardEarlierOpen.Provider value={earlier}>
-    <li ref={copy ? copy.setNodeRef : fold.cardRef} style={copy?.style} className={`org-thread${closed ? ' is-closed' : ''}${open ? ' is-open' : ''}${snoozed ? ' is-snoozed' : ''}${watched ? ' is-watched' : ''}${copy?.dragging ? ' is-dragging' : ''}${focused ? ' is-focused' : ''}${known ? ' is-known' : ''}${close ? ' has-close' : ''}${boxed ? ' is-boxed' : ''}${below ? ` ${KEYS_BELOW_CARD}` : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={closed ? 'closed' : head.state} data-group={badge.group} data-acked-at-work={known ? 'true' : undefined} data-back-from-known={back ? 'true' : undefined} data-snoozed={snoozed ? 'true' : undefined} data-watched={watched ? 'true' : undefined} data-copy={copy ? 'watching' : undefined} data-folded={folded ? 'true' : undefined} data-asked-in={asked ? t.askedIn!.task : undefined} data-held-ask={held ? held.id : undefined} {...stayAttrs} {...sweepFrameAttrs(sweepOn)}>
+    <li ref={copy ? copy.setNodeRef : fold.cardRef} style={copy?.style} className={`org-thread${closed ? ' is-closed' : ''}${open ? ' is-open' : ''}${snoozed ? ' is-snoozed' : ''}${watched ? ' is-watched' : ''}${copy?.dragging ? ' is-dragging' : ''}${focused ? ' is-focused' : ''}${known ? ' is-known' : ''}${close ? ' has-close' : ''}${boxed ? ' is-boxed' : ''}${below ? ` ${KEYS_BELOW_CARD}` : ''}`} data-testid="org-thread" data-thread-id={t.id} data-owner={t.owner?.task_id} data-focused={focused ? 'true' : undefined} data-state={closed ? 'closed' : head.state} data-group={badge.group} data-acked-at-work={known ? 'true' : undefined} data-back-from-known={back ? 'true' : undefined} data-snoozed={snoozed ? 'true' : undefined} data-watched={watched ? 'true' : undefined} data-copy={copy ? 'watching' : undefined} data-folded={folded ? 'true' : undefined} data-asked-in={asked ? t.askedIn!.task : undefined} data-held-ask={held ? held.id : undefined} {...stayAttrs} {...sweepFrameAttrs(sweepOn)}>
       {/* Its slot for a stay label drawn at his press: a plain child of the card, so it leaves with it (stay-label.tsx). */}
       <AtPressRoot scope={CARD_ROWS}>
       {below && inList && <KeepReading t={t} head={headRef} says={[t, headLine, writer, badge.label]} />}
@@ -779,9 +780,13 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // The node that may back its own threads: not an org lead, which only its tasks back (thread-at-work.ts backingNode).
   const backing = backingNode(owner);
   // A card whose title or Description he is writing stays as and where it is, in every list below (thread-words-held.ts).
-  const writing = useHeldRows();
+  const edited = useHeldRows();
+  // So does the place of one he is replying on, its news drawn (thread-reply-held.ts).
+  const rootRef = useRef<HTMLDivElement>(null);
+  const replying = useReplyHeld(rootRef, state.threads);
+  const writing = useMemo(() => (replying.length ? [...edited, ...replying] : edited), [edited, replying]);
   const drawnRows = useRef<OrgThread[] | null>(null);
-  const all = useMemo(() => heldRows(state.threads, writing, drawnRows.current), [state.threads, writing]);
+  const all = useMemo(() => replyRows(heldRows(state.threads, edited, drawnRows.current), replying, drawnRows.current), [state.threads, edited, replying]);
   useLayoutEffect(() => { drawnRows.current = all; }, [all]);
   // Every card a stay holds, greyed or live after news: kept in the group and at the place it was drawn in, whatever its row says (turn-groups.ts).
   const placedKey = heldIds(greyed).join('\n');
@@ -793,7 +798,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // Each list newest change first (useThreadLists.ts); threads_feed_stable holds what he sees still.
   const stable = useExperimental('threads_feed_stable');
   const keysBelow = useKeysBelow();
-  const { open: openAll, listedIds, forHimIds, hidden: hiddenAll, snoozed: snoozedAll, clock, triage: triageAll, triageIds, triageNext } = useThreadLists(all, now, needsFirst, tick, useLiveIdsKey(true));
+  const { open: openAll, listedIds, forHimIds, hidden: hiddenAll, snoozed: snoozedAll, clock, triage: triageAll, triageIds, triageNext } = useThreadLists(all, now, needsFirst, tick, [useLiveIdsKey(true), ...replying.map((t) => t.id)].filter(Boolean).join(' '));
   const closedAll = useMemo(() => { const l = (all ?? []).filter((t) => !!t.closed && !triageIds.has(t.id)); return orderedForHim(l); }, [all, triageIds]);
   // What this page drew in Pending triage: a merged record keeps that place only for one that was there.
   useEffect(() => { noteInTriage(triageAll.filter((t) => !t.closed).map((t) => t.id)); }, [triageAll]);
@@ -826,7 +831,6 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const snoozedIds = useMemo(() => new Set(snoozedAll.map((t) => t.id)), [snoozedAll]);
   // A chat message's thread line asked for one of these (thread-focus.ts): its section opens, and
   // it is brought into view and marked a moment.
-  const rootRef = useRef<HTMLDivElement>(null);
   // List or Tree (threads_cards_tree, with threads_layers): the tree stands in place of the cards (thread-cards-tree.tsx).
   const cardsTree = useCardsTree(foldNode, owner?.id, all, rootRef, place);
   // A thread link to a card of this list goes to that card (experiment threads_ref_cards).

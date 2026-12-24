@@ -31,7 +31,7 @@ const FLAGS = [
   'threads_decision_one_card', 'threads_fold_by_state', 'threads_layers', 'threads_modes', 'threads_one_card', 'threads_one_matter', 'threads_pop_up',
   'threads_reply_is_card', 'threads_reply_tag', 'threads_ack_every_card', 'threads_keys_below', 'threads_chat_cards', 'threads_feed_stable',
 ]
-const T = { own: 'th-00000000e101', fold: 'th-00000000e102', below: 'th-00000000e103', plain: 'th-00000000e104', chat: 'th-00000000e105', fresh: 'th-00000000e106' }
+const T = { own: 'th-00000000e101', fold: 'th-00000000e102', below: 'th-00000000e103', plain: 'th-00000000e104', chat: 'th-00000000e105', fresh: 'th-00000000e106', shut: 'th-00000000e108' }
 const LONG = `Which of the climbing beans go up the south fence this year, and which ones stay in the pots by the kitchen door ${STAMP.slice(-4)}`
 const DESC = 'The beans need a place before the last frost. See https://example.com/beans for the kinds.'
 const made: string[] = []
@@ -64,6 +64,7 @@ test.beforeAll(async ({ request }) => {
   for (const id of [ids.below, ids.chat]) await send(request, 'patch', `/api/tasks/${id}`, { threads_on: true })
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   writeLeadThreads(walnutHome, ids.lead, [thread(T.own, LONG), thread(T.fold, `Oil the garden gate ${STAMP}`), thread(T.plain, `Sharpen the shears ${STAMP}`, { description: undefined }),
+    thread(T.shut, `Rake the gravel ${STAMP}`),
     // His new subject, not placed by the agent yet: in Pending triage.
     thread(T.fresh, `Paint the bird house ${STAMP}`, { state: 'working', forNow: new Date().toISOString(), messages: [{ id: 'tm-00000000e106', at: at(1), text: 'WE_ASK paint the bird house', via: 'chat', sid: MOCK_SESSION_ID }] })])
   writeLeadThreads(walnutHome, ids.chat, [thread(T.chat, LONG)])
@@ -219,6 +220,9 @@ for (const s of SURFACES) {
   }
 }
 
+/** The group the card is drawn in, 'gone' with none: read in one step, as a card that leaves between two would be waited for. */
+const groupNow = (card: Locator) => card.evaluateAll(([el]) => (el ? el.closest('[data-testid="org-thread-group"]')?.getAttribute('data-group') ?? 'none' : 'gone'))
+
 for (const s of SURFACES.slice(0, 2)) {
   test(`${s.name}: an update while he types takes neither his words nor the card's place`, async ({ page, request }) => {
     const card = await s.card(page)
@@ -243,10 +247,35 @@ for (const s of SURFACES.slice(0, 2)) {
     expect(await group()).toBe(was)
     await field(card, 'title').press('Escape')
     // The news is drawn once he is done.
-    await expect.poll(async () => ((await card.count()) ? await group() : 'gone'), { timeout: 15_000 }).not.toBe(was)
+    await expect.poll(() => groupNow(card), { timeout: 15_000 }).not.toBe(was)
     await send(request, 'patch', `/api/v1/tasks/${nodeOf(s.id)}/threads/${s.id}`, { title, snooze: '' })
   })
 }
+
+// A card he replies on that left the list took his field with it, and the next keys were lost (2026-12-24).
+// (An update that moves it to another group waits behind a dot: useFeedHold.ts.)
+test('the update that closes a card comes while he replies: every key stays in his Reply, and the card goes once he is done', async ({ page, request }) => {
+  const card = await openList(page, T.shut)
+  const group = () => groupNow(card)
+  const was = await group()
+  await card.getByTestId('org-thread-box-reply').first().click()
+  const box = card.locator('[data-testid="org-thread-box-reply-field"] textarea')
+  await expect(box).toBeFocused()
+  await page.keyboard.type('Use the tall')
+  const read = page.waitForResponse((r) => /\/api\/v1\/tasks\/[^/]+\/threads(\?|$)/.test(r.url()) && r.request().method() === 'GET' && r.ok())
+  await send(request, 'patch', `/api/v1/tasks/${ids.lead}/threads/${T.shut}`, { close: 'dropped', close_why: 'Raked this morning.' })
+  await read
+  for (const c of ' canes by the wall') { await page.keyboard.press(c === ' ' ? 'Space' : c); await framesDrawn(page, 4) }
+  await expect(box).toHaveValue('Use the tall canes by the wall')
+  await expect(box).toBeFocused()
+  expect(await group()).toBe(was)
+  await card.screenshot({ path: `${SHOTS}/reply-held.png` })
+  const lost = await page.evaluate(() => (window as unknown as { __walnutTypingIntegrity: () => { offBox: number; dropped: number } }).__walnutTypingIntegrity())
+  expect({ offBox: lost.offBox, dropped: lost.dropped }).toEqual({ offBox: 0, dropped: 0 })
+  await box.fill('')
+  await box.press('Escape')
+  await expect.poll(group, { timeout: 15_000 }).not.toBe(was)
+})
 
 test('in Pending triage: the agent places the card while he writes, an Escape of the IME and a step from title to Description lose nothing', async ({ page, request }) => {
   const card = await openList(page, T.fresh)
@@ -276,7 +305,7 @@ test('in Pending triage: the agent places the card while he writes, an Escape of
   await expect(page.locator(`[data-testid="org-thread"][data-thread-id="${T.fresh}"]:not([data-copy])`)).toHaveCount(1)
   await card.screenshot({ path: `${SHOTS}/triage-placed-while-writing.png` })
   await field(card, 'description').press('ControlOrMeta+Enter')
-  await expect.poll(async () => ((await card.count()) ? await group() : 'gone'), { timeout: 15_000 }).not.toBe('triage')
+  await expect.poll(() => groupNow(card), { timeout: 15_000 }).not.toBe('triage')
   expect(await stored(request, T.fresh)).toMatchObject({ title: 'Paint it sky blue', description: 'Half a thought' })
 })
 

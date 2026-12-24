@@ -110,6 +110,29 @@ describe('composer caret keep', () => {
   })
 })
 
+describe('a box taken away with the focus put on a button in its place', () => {
+  const taken = (press: boolean) => {
+    const doc = new FakeDoc()
+    let t = 0
+    stop = initComposerCaretKeep({ doc: doc as unknown as Document, now: () => t })
+    const old = new FakeBox(doc, 'reply:a')
+    doc.fire('input', old)
+    old.isConnected = false
+    const head = { tagName: 'BUTTON' }
+    if (press) doc.fire('pointerdown', head)
+    doc.activeElement = head
+    const fresh = new FakeBox(doc, 'reply:a')
+    doc.querySelectorAll = (() => [fresh]) as unknown as FakeDoc['querySelectorAll']
+    t = 100
+    doc.fire('keydown', head, { key: 'a' })
+    return fresh.focused
+  }
+  it('the next letter goes to the box that took its place, unless he pressed that button', () => {
+    expect(taken(false)).toBe(true)
+    expect(taken(true)).toBe(false)
+  })
+})
+
 describe('a send that leaves the focus on a key (parkAfterSend)', () => {
   /** His Enter in a card's Reply at 0 ms, then `then`, then `key` at `at` ms: how often the field was opened again, and whether it has the caret. */
   function typedOn(opts: { key?: string; at?: number; mod?: object; then?: (doc: FakeDoc) => void }) {

@@ -16,6 +16,7 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { ThreadAskCard, useHeldAskThread } from '@/components/org/ThreadAskCard';
 import { TopThread, useTopCursor, useTopThreads, type TopCursor } from '@/components/org/TopThread';
+import { useReplyOnShow } from '@/components/org/thread-reply-held';
 import { useKeptOnShow, useOnwardOnceAnswered, useShowUndelivered } from '@/components/org/top-onward';
 import { useCardOver } from '@/components/org/card-over-chat';
 import { undeliveredNote, withUndelivered, type UndeliveredAnswer } from '@/components/org/undelivered-answers';
@@ -506,7 +507,11 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float, undelivered 
   // One list and one clock for both: what the top shows and what the strip leaves to it.
   const { at, list: forHim } = useTopThreads(threads);
   // The card he greyed on show keeps its place through news of its node (top-onward.tsx useKeptOnShow).
-  const { list, follow } = useKeptOnShow(useMemo(() => withUndelivered(forHim, threads.threads, undelivered), [forHim, threads.threads, undelivered]), threads.threads, greyed);
+  // So does one he is replying on (thread-reply-held.ts).
+  const topRef = useRef<HTMLElement | null>(null);
+  const shownAt = useRef(-1);
+  const given = useMemo(() => withUndelivered(forHim, threads.threads, undelivered), [forHim, threads.threads, undelivered]);
+  const { list, follow } = useKeptOnShow(useReplyOnShow(topRef, given, threads.threads, shownAt), threads.threads, greyed);
   const paged = useTopCursor(list);
   follow(paged);
   // A decision a listed thread holds is drawn there, once (on another thread, the top's bar points to
@@ -522,6 +527,7 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float, undelivered 
   const [hidden, setHidden] = useTopHidden();
   const room = useTopRoom(shown, float, useExperimental('threads_close_motion'));
   useRowsStayAsItGoes(room, shown);
+  useLayoutEffect(() => { topRef.current = room.current; shownAt.current = paged.i; });
   // Paging changes the card and nothing under it: the top keeps the height it had (top-held-height.ts).
   const moves: TopCursor = { ...paged, step: (to) => { if (room.current) holdHeight(room.current); paged.step(to); } };
   const { note, clear } = useOnwardOnceAnswered(list, moves, greyed, refused);

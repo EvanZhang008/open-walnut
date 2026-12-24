@@ -82,6 +82,12 @@ function isPrintable(e: KeyboardEvent): boolean {
   return e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing && e.keyCode !== 229;
 }
 
+/** Which control it is: one class serves many (2026-12-24: a fold button nobody could place). */
+function testIdOf(el: Element | null): string {
+  const id = (el as HTMLElement | null)?.dataset?.testid;
+  return id ? `[${id}]` : '';
+}
+
 function describe(el: Element | null): string {
   if (!el) return 'none';
   const cls = typeof el.className === 'string' ? el.className.trim().split(/\s+/).slice(0, 2).join('.') : '';
@@ -209,11 +215,16 @@ export function initTypingIntegrity(overrides: Partial<TypingIntegrityDeps> = {}
   let lastPressAt = -Infinity;
   /** The last time a text box lost the caret to nothing, and the code that did it. */
   let lastBlur: { at: number; by: string } | null = null;
+  /** The last time the focus went to a control that takes no text soon after typing, and the code that put it there. */
+  let focusBy: { at: number; by: string } | null = null;
   /** Why the box typed in last no longer holds the caret. */
   const whyOff = (): string => {
     const b = lastBox as HTMLTextAreaElement | null;
     if (!b) return '';
-    if (!b.isConnected) return ' (box replaced)';
+    if (!b.isConnected) {
+      if (lastPressAt >= lastTypedAt) return ' (box replaced, after a click)';
+      return focusBy && focusBy.at >= lastTypedAt && focusBy.by ? ` (box replaced, focus by ${focusBy.by})` : ' (box replaced)';
+    }
     if (b.disabled) return ' (box disabled)';
     if (b.readOnly) return ' (box read-only)';
     if (b.closest?.('[inert]')) return ' (box inert)';
@@ -269,7 +280,7 @@ export function initTypingIntegrity(overrides: Partial<TypingIntegrityDeps> = {}
     const rescued = !isTextBox(k.target) && isTextBox(doc.activeElement);
     if (!isTextBox(k.target) && !rescued) {
       // Typing went on, but the caret is no longer in a box.
-      if (t - lastTypedAt < OFF_BOX_MS) { w.offBox++; note(w.offBoxAt, `${describe(doc.activeElement)}${whyOff()}`); }
+      if (t - lastTypedAt < OFF_BOX_MS) { w.offBox++; note(w.offBoxAt, `${describe(doc.activeElement)}${testIdOf(doc.activeElement)}${whyOff()}`); }
       return;
     }
     const box = (rescued ? doc.activeElement : k.target) as EventTarget;
@@ -342,6 +353,13 @@ export function initTypingIntegrity(overrides: Partial<TypingIntegrityDeps> = {}
     const frames = (new Error().stack ?? '').split('\n').filter((l) => l.trim() && !/^Error\b/.test(l.trim()));
     lastBlur = { at: deps.now(), by: frames.length > 1 ? callerOf(frames.slice(1).join('\n')) : '' };
   };
+  const onFocusIn = (e: Event) => {
+    const t = deps.now();
+    if (isTextBox(e.target) || t - lastTypedAt >= OFF_BOX_MS) return;
+    const frames = (new Error().stack ?? '').split('\n').filter((l) => l.trim() && !/^Error\b/.test(l.trim()));
+    focusBy = { at: t, by: frames.length > 1 ? callerOf(frames.slice(1).join('\n')) : '' };
+  };
+  doc.addEventListener('focusin', onFocusIn, true);
   doc.addEventListener('keydown', onKeyCapture, true);
   doc.addEventListener('input', onInput, true);
   doc.addEventListener('pointerdown', onPress, true);
@@ -349,6 +367,7 @@ export function initTypingIntegrity(overrides: Partial<TypingIntegrityDeps> = {}
   doc.addEventListener('focusout', onFocusOut, true);
   const timer = win.setInterval(() => tick(deps.now()), SETTLE_MS);
   return () => {
+    doc.removeEventListener('focusin', onFocusIn, true);
     doc.removeEventListener('keydown', onKeyCapture, true);
     doc.removeEventListener('input', onInput, true);
     doc.removeEventListener('pointerdown', onPress, true);

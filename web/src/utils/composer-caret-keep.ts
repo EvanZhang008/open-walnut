@@ -79,11 +79,15 @@ export function canTakeCaret(box: HTMLTextAreaElement): boolean {
   return box.getClientRects().length > 0;
 }
 
-/** The person typed in a box a moment ago and the caret is now on nothing: the box they lost. */
+/**
+ * The person typed in a box a moment ago and the caret is now on nothing: the box they lost. A box that
+ * is gone is lost too when code put the focus on a button in its place (2026-12-24: 5 keys on a
+ * fold button in the typing record); a press of theirs forgets the box (onPress).
+ */
 function lostBox(doc: Document, now: number): Typed | null {
   const t = typed;
-  if (!t || now - t.at > KEEP_MS || !caretOnNothing(doc)) return null;
-  return t;
+  if (!t || now - t.at > KEEP_MS) return null;
+  return caretOnNothing(doc) || (!t.box.isConnected && !isTypingPlace(doc.activeElement)) ? t : null;
 }
 
 /** The person's box is gone and they typed in it a moment ago: the draft key it had. */
