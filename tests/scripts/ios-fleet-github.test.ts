@@ -797,6 +797,24 @@ describe('ios-fleet.yml', () => {
   })
 })
 
+describe('archive-unsigned.sh (the TestFlight build a runner compiles and a Mac signs)', () => {
+  const ARCHIVE = path.join(ROOT, 'ios-native/tests/fleet/archive-unsigned.sh')
+  it('runs on a GitHub runner only, with a build number', () => {
+    const run = (args: string[], env: Record<string, string>) => spawnSync('bash', [ARCHIVE, ...args], { encoding: 'utf8', env: { PATH: process.env.PATH, FLEET_OUT: '/nonexistent', ...env } })
+    expect(run(['348'], {}).stderr).toContain('for a GitHub runner only')
+    expect(run(['34x'], { GITHUB_ACTIONS: 'true' }).stderr).toContain('must be digits')
+  })
+
+  it('every entitlements file is named after the bundle it is for, as the Mac that signs reads it', () => {
+    const doc = parseYaml(fs.readFileSync(path.join(ROOT, 'ios-native/project.yml'), 'utf8')) as { targets: Record<string, { settings?: { base?: Record<string, string> } }> }
+    const asked = Object.entries(doc.targets).flatMap(([name, t]) => (t.settings?.base?.CODE_SIGN_ENTITLEMENTS ? [[name, path.basename(t.settings.base.CODE_SIGN_ENTITLEMENTS)]] : []))
+    expect(asked.length).toBeGreaterThan(2)
+    for (const [name, file] of asked) expect(file).toBe(`${name}.entitlements`)
+    // The script lists them by this line's shape: one target, one line.
+    expect((fs.readFileSync(path.join(ROOT, 'ios-native/project.yml'), 'utf8').match(/^\s*CODE_SIGN_ENTITLEMENTS: \S+$/gm) ?? []).length).toBe(asked.length)
+  })
+})
+
 describe('screen-out.py', () => {
   const png = (extra: Buffer) => {
     const chunk = (type: string, data: Buffer) => {
@@ -820,6 +838,15 @@ describe('screen-out.py', () => {
     walk(dest)
     return { ...r, got, notes: got['out/SCREENED.txt']?.toString() ?? '' }
   }
+
+  it('keeps the unsigned archive under its own name alone, and only a gzip', () => {
+    const gz = Buffer.from([0x1f, 0x8b, 8, 0, 1, 2, 3])
+    const kept = screen({ 'unsigned-archive.tgz': gz, 'other.tgz': gz }, '{"exit":0}')
+    expect(Object.keys(kept.got).sort()).toEqual(['out/SCREENED.txt', 'out/unsigned-archive.tgz', 'result.json'])
+    expect(kept.got['out/unsigned-archive.tgz']!.equals(gz)).toBe(true)
+    fs.rmSync(path.join(dir, 'ios-fleet-out'), { recursive: true })
+    expect(Object.keys(screen({ 'unsigned-archive.tgz': Buffer.from('not one') }, '{"exit":0}').got)).not.toContain('out/unsigned-archive.tgz')
+  })
 
   it('keeps the summary, the attachments and the recording, screened, and never the result bundle', () => {
     const r = screen({

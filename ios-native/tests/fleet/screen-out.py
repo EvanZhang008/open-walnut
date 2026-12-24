@@ -7,6 +7,8 @@ to download:
     e-mail addresses, private host names and addresses are redacted in place);
   - images the tests attached: PNG or JPEG only, their metadata chunks removed;
   - run.mp4, the simulator's screen recording of the test data, kept as recorded (an MP4 only);
+  - unsigned-archive.tgz, the app as these public sources build it, with no signature
+    (archive-unsigned.sh), kept as made (a gzip only);
   - nothing else (never the result bundle: build logs, the runner's environment), and at most
     MAX_BYTES in all, the attachments going first and the recording last.
 The run's result line (FLEET_RESULT's JSON) is screened the same way into result.json. Matched text
@@ -60,6 +62,8 @@ def screen_file(src, rel, notes, counts):
     name = os.path.basename(rel)
     if rel == "run.mp4":
         return (data, "video") if is_mp4(data) else (None, "not an MP4")
+    if rel == "unsigned-archive.tgz":
+        return (data, "archive") if data[:2] == b"\x1f\x8b" else (None, "not a gzip")
     kind = ev.image_kind(name, data)
     if kind:
         clean = ev.strip_png(data) if kind == "png" else ev.strip_jpeg(data)

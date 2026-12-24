@@ -21,7 +21,7 @@
 #          to tests/ui/mid-turn-stub-server.mjs (tests/ui/with-ui-stub.sh, its log out/stub.log);
 #          with --video it builds first and records only the tests
 #   build  xcodebuild build-for-testing ARGS
-#   run    ARGS is a command, run in ios-native with WALNUT_SIM_UDID set
+#   run    ARGS is a command, run in ios-native with WALNUT_SIM_UDID and FLEET_OUT (the run's out/) set
 #
 # --look: the run checks how the app works and looks, never its speed. Once nobody touched this Mac for
 # 10 minutes its load line is 6 per CPU (84 on 14), here and in the lent queue, which ends the run when
@@ -330,7 +330,7 @@ if [ "$RUNNER" = 1 ] && [ -f tests/wait-sim-visible.sh ]; then
   bash tests/wait-sim-visible.sh "$UDID" || refuse 1 "xcodebuild never listed the simulator $UDID" failed
 fi
 
-export WALNUT_SIM_UDID=$UDID
+export WALNUT_SIM_UDID=$UDID FLEET_OUT=$OUT
 POLITE=(nice -n 10 /usr/sbin/taskpolicy -c utility)
 # xcodebuild itself: nice, utility QoS, at most 4 compile jobs, one simulator (tests/xcodebuild-bounded.sh).
 XCBB=(bash tests/xcodebuild-bounded.sh)
