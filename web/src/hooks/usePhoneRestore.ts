@@ -1,7 +1,7 @@
 /**
  * Back where you were after a reload (spec 4.5 "R", C80). iOS throws a hidden
- * tab away, and stale-assets reloads one that was hidden for 20 s after a
- * deploy, so on a phone the first return after a deploy is a cold start. On
+ * tab away, and the press on the update notice reloads the page (stale-assets
+ * does it alone only when a chunk it needs is gone), so on a phone a return is often a cold start. On
  * `pagehide` and on visibility hidden the open session and the home list's
  * scrollTop are written to sessionStorage['walnut.phoneRestore']; the next boot
  * reopens the session through the deep-link rule (base entry replaced, layer

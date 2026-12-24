@@ -7,8 +7,7 @@
  * gets them. That costs nothing the person can see while the page is young and they have not
  * touched it (nothing of theirs is on it yet), so it happens at once then. Otherwise a remount
  * would move the page under them (scroll, open menus, a half-read panel): it waits until the
- * page has been hidden for a while, the moment a stale build's reload waits for too
- * (stale-assets.ts), and never with unsaved text, nor in a document whose page took a value off
+ * page has been hidden for a while, and never with unsaved text, nor in a document whose page took a value off
  * its own URL (url-taken.ts: the second mount could not read it again). Until it happens, a component still showing
  * its default may save it again: with no press, key or scroll since the merge that write is the
  * default, and the merged value is put straight back (ui-prefs-sync.ts queue), so neither the

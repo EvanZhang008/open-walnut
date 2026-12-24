@@ -10,8 +10,8 @@
  *
  * The server reads its static files from disk on every request and re-reads index.html's entry
  * bundle on a 60 s timer (src/web/server.ts refreshBundle), which /api/config reports as
- * webAssets.bundle and pushes to open windows (web:bundle), whose stale-assets check then moves
- * them to it when it can (web/src/utils/stale-assets.ts). So the swap copies every changed file of
+ * webAssets.bundle and pushes to open windows (web:bundle), whose stale-assets check then tells
+ * the reader a newer build is there (web/src/utils/stale-assets.ts). So the swap copies every changed file of
  * the new build into the served dir ADDITIVELY (a window still on the old build keeps fetching its
  * old chunks), each through a temp file and a rename (no reader sees half a file), and index.html
  * LAST, then leaves a marker naming the web app's commit (.walnut-web-swap: a dotfile, never served)

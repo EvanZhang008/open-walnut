@@ -154,7 +154,7 @@ export class QuickBar {
     wc.setZoomMode('isolated')
     wc.on('did-navigate', () => wc.setZoomFactor(1))
     wc.setWindowOpenHandler(() => ({ action: 'deny' }))
-    // Its own reload only (a new build, the error screen's button); it says again when it is ready.
+    // Its own reload only (a chunk of its build that is gone, the error screen's button); it says again when it is ready.
     const own = `http://localhost:${port}/quickbar`
     wc.on('will-navigate', (e) => { if (e.url.split(/[?#]/)[0] !== own) e.preventDefault() })
     wc.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument && this.win === win) this.ready = false })

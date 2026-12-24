@@ -5,7 +5,7 @@
  * console load nothing. A reload loses the reader's place in a long list, so a newer build is the
  * page's own line to say and the reload is the reader's press (StaleBuildPill); `stale` is here for
  * the log. Only memory loads a page again: once nobody touched the Mac for a while (`awayMs`) a page
- * that has grown too large gets a new process, which comes up on the build the server serves; one
+ * that has grown too large gets a new process, which loads the page again; one
  * that cannot, because of unsaved text, says so on a card, once. (The Swift app did that as soon as
  * another window covered this one, so the person came back to a page that was loading.)
  * No Electron in here: tests/desktop/electron-page-rules.test.ts runs it.

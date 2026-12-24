@@ -78,7 +78,7 @@ struct WebContentPolicyTests {
             }
         }
         // Memory rules are the same with a newer bundle: off screen the page gets its new process
-        // (which runs the new bundle), on screen it waits for the window.
+        // (which loads the page again), on screen it waits for the window.
         precondition(policy.verdict(for: sample(2_300, idle: 400, visible: false, stale: true), state: state, now: now)
                      == .recycle(.footprint))
         precondition(policy.verdict(for: sample(2_300, idle: 400, stale: true), state: state, now: now)

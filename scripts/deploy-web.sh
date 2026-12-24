@@ -7,7 +7,7 @@
 # (scripts/web-swap.mjs), which keeps serving with its sockets, host links and sessions untouched
 # (2026-11-27: 22% of the deploys that restarted production changed only web/; each restart drops
 # every window's socket and every host's link for seconds). Open windows learn of the new bundle
-# and reload when they can (web/src/utils/stale-assets.ts).
+# and say so; the reload is the reader's press (web/src/utils/stale-assets.ts).
 #
 # Exit 0 swapped, 75 refused (the swap cannot be made here: deploy-committed.sh deploys with a
 # restart instead), anything else failed. Writes the new web id to <clone>/.walnut-web-swap-bundle.

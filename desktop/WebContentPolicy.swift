@@ -18,7 +18,9 @@ import Foundation
 // Memory is the only reason. A newer bundle on the server never loads the page
 // again: a reload loses the reader's place in a long list, so the page says a
 // newer build is there and the reload is the reader's press. `bundleStale` is
-// kept for the log; the new process a memory swap starts runs the new bundle.
+// kept for the log. The new process a memory swap starts loads the page again:
+// from the server, or at the root URL from the cache when the server is slow to
+// answer (main.swift loadConsole), which can still be the older bundle.
 //
 // Foundation only: `scripts/test-desktop.sh` compiles this file into a plain
 // test binary, so nothing here may touch AppKit or WebKit.

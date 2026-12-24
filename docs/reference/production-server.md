@@ -664,7 +664,9 @@ longer matches the server's is never loaded again for that alone, by the page or
 shell (a reload loses the reader's place): the page shows "Walnut updated · Reload" and the reload is
 the reader's press. Only a page that needs it is loaded again by the app: one whose own chunks are
 gone from the server (the recovery above, never over unsaved text), one whose process ended, and one
-that holds too much memory. A name no build ever had still 404s: the client's reload recovery needs that to stay
+that holds too much memory. One exception stands: the Mac app on WebKit loads the console's root again
+in its open page when a server it owns restarts, without asking about unsaved text
+(`desktop/main.swift` `loadWebUI`); the Mac app on Chromium leaves the page to connect again. A name no build ever had still 404s: the client's reload recovery needs that to stay
 loud. Two traps the mirror's shape encodes: eviction counts BUILDS (keep the newest 32, floor 2, then
 72h / 256MB, which is reached first at about 16 builds, a file two builds share being one hard link counted once), never file mtimes, because `cpSync` stamps copy time and an mtime clock deletes a
 build's chunks in the very refresh that makes them previous; and eviction NEVER consults the primary,
