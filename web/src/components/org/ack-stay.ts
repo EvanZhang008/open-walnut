@@ -342,11 +342,23 @@ export function withSummaryOf(now: OrgThread, was: OrgThread): OrgThread {
 }
 
 /**
+ * `now` with the time of its ask as `was` had it, once he answered that very decision: a decision its task holds is drawn
+ * on the row with no `needsAt`, and the write of his answer stores when it was asked. That time is older than his answer
+ * but newer than all he had read, so it read as news and ended the grey of his own reply (2026-12-24). Asked again, or
+ * another decision: its own time stands. Pure.
+ */
+function withAskTimeOf(now: OrgThread, was: OrgThread): OrgThread {
+  if (now.state === 'needs' || !was.askId || now.askId !== was.askId || now.needsAt === was.needsAt) return now;
+  const { needsAt: _n, ...rest } = now;
+  return was.needsAt ? { ...rest, needsAt: was.needsAt } : rest;
+}
+
+/**
  * Something newer for him on `now` than on `was` (his row at his choice): his own words filed since,
  * waiting for an answer, left out, and so is the line of how the letter he wrote back on ended. Pure.
  */
 export function newerForHim(row: OrgThread, was: OrgThread, base: string): boolean {
-  const now = withSummaryOf(row, was);
+  const now = withAskTimeOf(withSummaryOf(row, was), was);
   const had = new Set(was.messages.map((x) => x.id));
   const own = now.messages.some((x) => !had.has(x.id) && !x.answer);
   return readBase(own ? { ...now, messages: now.messages.filter((x) => had.has(x.id) || !!x.answer) } : now) > base;

@@ -66,6 +66,22 @@ describe('the stay model after his choice', () => {
     expect(drawStays([answered], m)![0]!.messages.map((x) => x.id), 'a real answer is drawn').toEqual([...t.messages.map((x) => x.id), his.id])
   })
 
+  // 2026-12-24, thread-decision-card.spec.ts: a decision its task holds is drawn with no time of its ask, and the write of
+  // his answer stores that time. Newer than all he had read, it read as news and his reply's grey went at once.
+  it('the time of the ask he answered, stored with his answer, is no news; the same ask put to him again, or another one, is', () => {
+    const drawn = { ...decision('th-basil0000103'), askId: 'ask-basil1', needsAt: undefined } as unknown as Thread
+    const filed = { ...filedRead(drawn, NOW), askId: 'ask-basil1', needsAt: iso(-1) } as unknown as Thread
+    for (const needs of [null, () => true]) for (const owed of [false, true]) {
+      const m = stayChose(NO_STAYS, drawn, T0, 'Replied', owed, NOW)
+      const after = settleStays(m, [filed], listed(filed), true, new Set(), needs)
+      expect(after.stays.get(drawn.id), `whole: ${!owed}`).toMatchObject({ word: 'Replied', said: true, whole: !owed })
+      for (const again of [{ state: 'needs', needsAt: iso(3) }, { askId: 'ask-basil2', needsAt: iso(3) }]) {
+        const now = { ...filed, ...again } as unknown as Thread
+        expect(settleStays(m, [now], listed(now), true, new Set(), needs).stays.get(drawn.id), JSON.stringify(again)).not.toMatchObject({ said: true })
+      }
+    }
+  })
+
   // 2026-12-24: the letter ended with his words and its line said them again, as news, and the options went.
   it('a letter he wrote back on stays as at his press: the line of how it ended is no news and is not drawn', () => {
     const options = [{ id: 'a', label: 'The sunny bed' }, { id: 'b', label: 'The shady bed' }]
