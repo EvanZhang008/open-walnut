@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net'
 import { BASES_MAX, _resetThreadsDeltaForTesting, answerDeltaWhenAsked, deltaAnswer } from '../../src/web/routes/threads-delta-answer.js'
 import { answerUnchangedWhenKnown } from '../../src/web/routes/threads-known-digest.js'
 
-type Row = { id: string; title: string; n: number; words?: string }
+type Row = { id: string; title: string; n: number; words?: string; cards_read?: Record<string, number> }
 type Body = { task_id: string; title: string; threads: Row[]; closed_count: number }
 const server = vi.hoisted(() => ({ body: {} as unknown, asks: [] as Array<Record<string, string>>, sent: [] as unknown[] }))
 
@@ -17,7 +17,7 @@ vi.mock('@/api/client', async () => {
   return {
     apiGet: async (_p: string, params: Record<string, string>) => {
       server.asks.push(params)
-      const said = JSON.parse(JSON.stringify(params.delta === '1' ? answer(server.body as Record<string, unknown>, params.known!) ?? server.body : server.body)) as unknown
+      const said = JSON.parse(JSON.stringify(params.delta === '1' ? answer(server.body as Record<string, unknown>, params.known!, { each: params.each === '1' }) ?? server.body : server.body)) as unknown
       server.sent.push(said)
       return said
     },
@@ -59,6 +59,28 @@ describe('what the server answers', () => {
     expect(deltaAnswer({ error: 'x' }, '')).toBeNull()
   })
 
+  it('a fact of the node that every thread carries is sent once, and changing it sends no thread', () => {
+    const list = (count: number, over: Partial<Row>[] = [{}, {}, {}]) => {
+      const cards_read = { 'sid-garden': count }
+      return body(over.map((o, i) => ({ ...row(i), cards_read, ...o })))
+    }
+    const ask = (b: Body, known: string) => deltaAnswer(b as unknown as Record<string, unknown>, known, { each: true }) as ReturnType<typeof said> & { each?: unknown }
+    const first = ask(list(1), '')
+    expect(first.threads).toEqual(list(1).threads)
+    expect(first.each).toBeUndefined()
+    expect(ask(list(1), first.digest)).toEqual({ unchanged: true, digest: first.digest })
+    const next = ask(list(2), first.digest)
+    expect(next).toMatchObject({ base: first.digest, threads: [], each: { cards_read: { 'sid-garden': 2 } } })
+    // A thread that changed as well comes whole; one that gains or loses the field is a changed one.
+    expect(ask(list(3, [{}, { n: 8 }, {}]), next.digest).threads!.map((t) => t.id)).toEqual([row(1).id])
+    expect(ask(list(2, [{}, { cards_read: undefined }, {}]), next.digest).threads!.map((t) => t.id)).toEqual([row(1).id])
+    // One thread with an object of its own there: no fact of the node, each thread says its own.
+    expect(ask(list(2, [{}, { cards_read: { 'sid-garden': 2 } }, {}]), next.digest).each).toBeUndefined()
+    // A page from before `each` reads every thread whole.
+    const old = said(list(1), '')
+    expect(said(list(2), old.digest).threads).toHaveLength(3)
+  })
+
   it('a page that reads 40 changed lists again after a reconnect gets none of them whole', () => {
     const lead = (n: number, v: number) => body([row(n, v), row(n + 1000)], { task_id: `n${n}` })
     const held = Array.from({ length: 40 }, (_, n) => said(lead(n, 0), '').digest)
@@ -78,20 +100,37 @@ describe('what the server answers', () => {
 })
 
 describe('what the page draws', () => {
+  it('has a moved fact of the node on every thread that carries it, and the same objects where nothing moved', async () => {
+    forgetHeldThreads()
+    const list = (count: number, n = 0) => { const cards_read = { 'sid-garden': count }; return [{ ...row(1, n), cards_read }, { ...row(2), cards_read }, row(3)] }
+    server.body = body(list(1))
+    const first = await fetchOrgThreads('n1')
+    server.body = body(list(2))
+    const moved = await fetchOrgThreads('n1')
+    expect(moved).toEqual(list(2))
+    expect((server.sent.at(-1) as { threads: unknown[] }).threads).toEqual([])
+    expect(moved[2]).toBe(first[2])
+    server.body = body(list(2, 5))
+    const one = await fetchOrgThreads('n1')
+    expect(one).toEqual(list(2, 5))
+    expect(one[1]).toBe(moved[1])
+  })
+
   it('is the whole list after any run of changes, with the threads that did not change the same objects', async () => {
     let seed = 7
-    const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n }
+    const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return (seed >> 12) % n }
     let rows = Array.from({ length: 30 }, (_, i) => row(i))
     let nextId = 30
     let held: unknown[] = []
     for (let step = 0; step < 300; step++) {
-      const kind = rnd(7)
+      const kind = rnd(8)
       if (kind === 0 && rows.length) rows = rows.filter((_, i) => i !== rnd(rows.length))
       else if (kind === 1) rows = [row(nextId++), ...rows]
       else if (kind === 2) rows = [...rows].reverse()
       else if (kind === 3) _resetThreadsDeltaForTesting()
       else if (kind === 4) rows = []
       else if (kind === 5) rows = rows.map((r, i) => (i === 0 ? { ...r, n: r.n + 1 } : r))
+      else if (kind === 6) { const cards_read = { 'sid-garden': rnd(5), 'sid-other': 1 }; rows = rows.map((r, i) => (i % 5 === 4 ? r : { ...r, cards_read: rnd(20) ? cards_read : { 'sid-own': i } })) }
       if (rows.length === 0 && rnd(2)) rows = Array.from({ length: 12 }, () => row(nextId++))
       server.body = body(rows, { closed_count: rnd(2) })
       const before = new Map((held as Row[]).map((r) => [r.id, r]))
@@ -99,11 +138,12 @@ describe('what the page draws', () => {
       const got = await fetchOrgThreads('n1')
       expect(got).toEqual(rows)
       const last = server.sent.at(-1) as { order?: string[]; threads?: Row[] }
-      if (last.order) for (const r of got as unknown as Row[]) if (!last.threads!.some((t) => t.id === r.id)) expect(r).toBe(before.get(r.id))
+      if (last.order && !(last as { each?: unknown }).each) for (const r of got as unknown as Row[]) if (!last.threads!.some((t) => t.id === r.id)) expect(r).toBe(before.get(r.id))
       expect(server.asks.length - wasWhole).toBe(1)
       held = got
     }
     expect(server.sent.filter((s) => (s as { order?: unknown }).order).length).toBeGreaterThan(100)
+    expect(server.sent.filter((s) => (s as { each?: unknown }).each).length).toBeGreaterThan(20)
   })
 
   it('reads whole once when the answer is built on a list it does not hold', async () => {

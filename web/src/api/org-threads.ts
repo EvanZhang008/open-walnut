@@ -218,23 +218,29 @@ const held = new Map<string, { digest: string; threads: OrgThread[] }>();
 /** Nodes kept at most: a node read again after this many others is read whole once. */
 const HELD_MAX = 40;
 
-type ThreadsAnswer = { threads?: OrgThread[]; digest?: string; unchanged?: boolean; base?: string; order?: string[] };
+type ThreadsAnswer = { threads?: OrgThread[]; digest?: string; unchanged?: boolean; base?: string; order?: string[]; each?: Partial<OrgThread> };
 
 /**
  * The whole list from an answer that brings only what changed (`order`, src/web/routes/threads-delta-answer.ts):
- * the threads it brings, and the held ones for the rest, the same objects. Null when it is built on another list.
+ * the threads it brings, and the held ones for the rest, the same objects unless a fact of the node that
+ * each thread carries moved (`each`: the threads that have the field get it). Null when it is built on another list.
  */
 function wholeFrom(res: ThreadsAnswer, kept: { digest: string; threads: OrgThread[] } | undefined): OrgThread[] | null {
   if (!kept || res.base !== kept.digest) return null;
   const by = new Map([...kept.threads, ...(res.threads ?? [])].map((t) => [t.id, t] as const));
-  const whole = res.order!.map((id) => by.get(id));
+  const each = Object.entries(res.each ?? {}).map(([key, value]) => [key, value, JSON.stringify(value)] as const);
+  const now = (t: OrgThread | undefined): OrgThread | undefined => {
+    const moved = t && each.filter(([key, , text]) => key in t && JSON.stringify(t[key as keyof OrgThread]) !== text);
+    return moved?.length ? { ...t!, ...Object.fromEntries(moved.map(([key, value]) => [key, value])) } : t;
+  };
+  const whole = res.order!.map((id) => now(by.get(id)));
   return whole.every((t) => t !== undefined) ? whole as OrgThread[] : null;
 }
 
 /** Every read of a node's Threads list on this page (guard: tests/web/org-threads-known-digest.test.ts). */
 export async function fetchOrgThreads(taskId: string): Promise<OrgThread[]> {
   const kept = held.get(taskId);
-  const ask = (known: string) => apiGet<ThreadsAnswer>(base(taskId), { known, delta: '1' }, { quietStatuses: [404, 409, 501] });
+  const ask = (known: string) => apiGet<ThreadsAnswer>(base(taskId), { known, delta: '1', each: '1' }, { quietStatuses: [404, 409, 501] });
   let res = await ask(kept?.digest ?? '');
   if (res.unchanged) {
     if (kept && res.digest === kept.digest) {

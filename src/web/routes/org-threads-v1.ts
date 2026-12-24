@@ -7,7 +7,7 @@
  *   GET   /api/v1/tasks/:id/threads[?open=1|closed=1][&limit=N][&answer_max=N][&known=<digest>]
  *                                                        (`known`, opt-in: the same bytes as the client holds answer { unchanged: true, digest },
  *                                                          else the answer with `digest` first: threads-known-digest.ts;
- *                                                          with `&delta=1` only the threads that changed: threads-delta-answer.ts)
+ *                                                          with `&delta=1` only the threads that changed, and with `&each=1` a fact they all carry once: threads-delta-answer.ts)
  *                                                          (`rows=lean|whole`, opt-in: one page of it, cut here: threads-page-answer.ts)
  *                                                        { task_id, threads, closed_count, shown_count }  (with threads_layers on, each
  *                                                          thread under a parent carries `parent` { id, title, named }; open first; each message with

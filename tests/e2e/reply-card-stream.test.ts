@@ -27,6 +27,7 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-card-stream'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
+import { noteTurnCardsRead } from '../../src/core/org/turn-cards-read.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { cardStreamNow } from '../../src/core/org/card-stream-switch.js'
@@ -104,6 +105,14 @@ describe('a reply that opens its threads', () => {
     // The server's word that this turn's lines are written (review round 2, L2): the live card waits for it.
     const sid = (JSON.parse(body) as { threads: Array<{ cards_read?: Record<string, number> }> }).threads[0]?.cards_read
     expect(sid && Object.values(sid)[0]).toBeGreaterThanOrEqual(1)
+    // The next turn end moves that count on every thread: the page is told the count, and is sent no thread again.
+    type Delta = { digest: string; base?: string; threads: unknown[]; each?: { cards_read?: Record<string, number> } }
+    const page = async (known: string) => await (await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads?known=${known}&delta=1&each=1`)).json() as Delta
+    const held = await page('')
+    const [session, count] = Object.entries(sid!)[0]
+    noteTurnCardsRead(flow.taskId, session)
+    const next = await page(held.digest)
+    expect(next).toMatchObject({ base: held.digest, threads: [], each: { cards_read: { [session]: count + 1 } } })
   }, 90_000)
 
   it('R1: three threads opened, then every end line at the end: each card holds exactly its own words', async () => {
