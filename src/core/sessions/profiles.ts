@@ -149,8 +149,9 @@ export function personaBuiltBesideSessionContext(systemPrompt: string | undefine
   if (!systemPrompt || !systemPrompt.includes(PERSONA_PRECEDENCE_OPENING)) return false
   return !systemPrompt.includes(TEAM_CHARTER_OPENING)
 }
-// The charter's first sentence: its heading alone could be the user's own words in USER.md.
-const TEAM_CHARTER_OPENING = TEAM_CHARTER.split('\n').find((l) => l.length > 40)!
+// How the charter's first sentence has opened in every version, written out: a persona stored before a rewording
+// still holds its charter. Its heading alone could be the user's own words in USER.md.
+export const TEAM_CHARTER_OPENING = 'We are a startup: everyone has real power and we move fast.'
 
 /** A block of the persona after its head ('' when there is none). */
 const blockOf = (text: string | undefined): string => (text?.trim() ? `${text.trim()}\n\n` : '')

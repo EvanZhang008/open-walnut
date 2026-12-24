@@ -19,7 +19,7 @@
  */
 import { parseNoteSections } from './note-sections.js'
 
-export const SCOPE_KEPT_RULE = 'Doing less than the user asked (a phase, part or platform of what they set) is their decision, never yours, however reasonable: what you leave out they believe is done. Ask it in needs (user_kind user_own) with your pick, or as a subtask ask your lead, who puts it to them and never decides it; keep doing every part you can meanwhile; no answer is not a yes. A compaction\'s summary copies your note\'s User Request word for word and writes each cut you made as your own call they have not agreed to, else it reads as the goal later.'
+export const SCOPE_KEPT_RULE = 'Doing less than the user asked (a phase, part or platform of what they set) is their decision, never yours, however reasonable or doable later: what you leave out they believe is done. Ask it in needs (user_kind user_own) with your pick, or as a subtask ask your lead, who puts it to them and never decides it; keep doing every part you can meanwhile; no answer is not a yes. A compaction\'s summary copies your note\'s User Request word for word and writes each cut you made as your own call they have not agreed to, else it reads as the goal later.'
 
 /** The sentence of the charter's done line that the ratchet holds. */
 export const NOT_DONE_BY_NAME = 'anything not done goes in not_done, each phase or part left by name: nobody follows up a line in your text.'

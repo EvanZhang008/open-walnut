@@ -15,7 +15,7 @@ process.env.WALNUT_FLEET_PROMPT_REFRESH = '0'
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { contextHoldsRouting, hasWalnutContext } from '../../../src/core/sessions/personal-ai-lane.js'
 import { WALNUT_PROMPT_MARK, defaultInstructions } from '../../../src/core/sessions/session-context.js'
-import { consoleAgentPersona, personalAiPersona } from '../../../src/core/sessions/profiles.js'
+import { consoleAgentPersona, personalAiPersona, TEAM_CHARTER_OPENING } from '../../../src/core/sessions/profiles.js'
 import { TEAM_CHARTER } from '../../../src/core/team-charter.js'
 import { WORK_PLACE_RULE } from '../../../src/core/work-place.js'
 import { TASK_ROUTING_CONTRACT } from '../../../src/core/task-routing-contract.js'
@@ -25,6 +25,8 @@ const besideContext = personalAiPersona('Avery', '', '', { withSessionContext: t
 const besideMain = personalAiPersona('Avery', '', '', { withSessionContext: true, routingInContext: true }).systemPrompt
 const mainContext = defaultInstructions({ org_role: 'main', walnut_agent: true, project: 'Ask Walnut' })
 const whole = personalAiPersona('Avery', '', '').systemPrompt
+/** The charter as 2026-11 to 2026-12-24 stored it: its first sentence went on. */
+const wholeOld = whole.replace('No approval chains, no ceremony.', 'No approval chains, no ceremony, no messages for their own sake.')
 const mentorBeside = consoleAgentPersona({ id: 'mentor', name: 'Mentor' }, '', '', { withSessionContext: true }).systemPrompt
 const context = defaultInstructions({ walnut_agent: true, project: 'Ask Walnut' })
 
@@ -34,6 +36,7 @@ describe('hasWalnutContext: every kind of session', () => {
     ['a quick-start ask a moment after its mint, nothing stored yet', { profile: { systemPrompt: besideContext } }, true],
     ['an ask of another console agent, nothing stored yet', { profile: { systemPrompt: mentorBeside } }, true],
     ['an adopted AI search session (claimSession stores no spawn prompt)', { profile: { systemPrompt: whole } }, false],
+    ['the same, its persona stored before the charter was reworded', { profile: { systemPrompt: wholeOld } }, false],
     ['a session whose stored prompt is a caller\'s own', { appliedAppendSystemPrompt: 'You answer in haiku.', profile: { systemPrompt: besideContext } }, false],
     ['a stored prompt of null', { appliedAppendSystemPrompt: null, profile: { systemPrompt: whole } }, false],
     ['a record with no profile and nothing stored', {}, false],
@@ -44,6 +47,8 @@ describe('hasWalnutContext: every kind of session', () => {
   it('the two persona forms differ by the charter, the evidence it reads', () => {
     expect(besideContext).not.toContain(TEAM_CHARTER)
     expect(whole).toContain(TEAM_CHARTER)
+    expect(wholeOld).not.toBe(whole)
+    expect(TEAM_CHARTER).toContain(TEAM_CHARTER_OPENING)
   })
 })
 

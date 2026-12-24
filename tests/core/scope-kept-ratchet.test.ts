@@ -44,7 +44,7 @@ function task(over: Partial<Task>): Task {
 describe('the three rules', () => {
   it('(a) a cut is the user\'s decision, asked in needs, and silence is not a yes', () => {
     for (const mark of SCOPE_KEPT_MARKS) expect(SCOPE_KEPT_RULE).toContain(mark)
-    expect(SCOPE_KEPT_RULE).toMatch(/Doing less than the user asked \(a phase, part or platform of what they set\) is their decision, never yours, however reasonable: what you leave out they believe is done\. Ask it in needs/)
+    expect(SCOPE_KEPT_RULE).toMatch(/Doing less than the user asked \(a phase, part or platform of what they set\) is their decision, never yours, however reasonable or doable later: what you leave out they believe is done\. Ask it in needs/)
     expect(SCOPE_KEPT_RULE).toMatch(/Ask it in needs \(user_kind user_own\) with your pick/)
     expect(SCOPE_KEPT_RULE).toMatch(/or as a subtask ask your lead, who puts it to them and never decides it/)
     expect(SCOPE_KEPT_RULE).toMatch(/keep doing every part you can meanwhile; no answer is not a yes/)

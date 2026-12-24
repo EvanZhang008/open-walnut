@@ -47,7 +47,7 @@ describe('the charter itself', () => {
       /Ship fast, skip needless steps: a wait costs more than a slip you can revert\. A simple change \(a small UI change, copy, CSS, docs, a revert\) takes minutes: see it work once, then ship; no tests, agent, review or video\. Otherwise run only the tests it touches, a few minutes at most, have an agent really use it once and one reviewer read it once, then ship\. Big tests, the full walk and video come after it is live and never hold it\. Stopping processes or touching user data or permissions is never simple, for no revert undoes it: tests pass first, more reviewers may join\. Try a restart, recovery or guard change first on real commands and real-size data: a break stops many tasks\. A look or feature new to the user is shown first; the rest goes on\. Only a blocker brings another review, one reviewer on the fix; at most 3 rounds, then fix once and ship; only the user's own words raise it\./,
       /A coding task starts in plan mode only if the user asks/,
       /A project lead assigns work, coordinates across teams and unblocks; it reads a team's work only when an outcome looks wrong\. Main sets direction with the user; it does not review implementation details\./,
-      /A message, a rule or a check costs every later reader: send one only when the receiver must act on it, add one only when it is needed, and drop it when it did not help\./,
+      /A message, a rule or a check costs every later reader: send one only when the receiver must act on it, add one only when it is needed, and drop one of yours that did not help\./,
       /the conclusion first in plain, full sentences, then the decision needed or the next owner/,
       /long detail in a file by its path/,
       /what needs their action or changes their picture of the work, the answer first/,
@@ -57,7 +57,7 @@ describe('the charter itself', () => {
 
   it('never costs a failure report, and grants nothing new', () => {
     expect(TEAM_CHARTER).toMatch(/never leave out a failure, a safety limit or a risk: they act on your word/)
-    expect(TEAM_CHARTER).toMatch(/An answer someone is waiting for is always sent: a reply to a request, an answer in a board thread, a letter the user asked for/)
+    expect(TEAM_CHARTER).toMatch(/An answer someone waits for is always sent: a reply to a request, a board thread, a letter the user asked for/)
     expect(TEAM_CHARTER).toMatch(/Standing rules you were given still apply\./)
     expect(MESSAGE_TEXT_HINT).toMatch(/always send an answer someone is waiting for/)
     expect(MESSAGE_TEXT_HINT).toMatch(/Only the user's own decisions go to them \(outward steps and anything in their name or involving other people, spending, credentials, permissions, cloud deletes, a hard-to-reverse choice no rule covers, a fact only they have\)/)
@@ -67,7 +67,7 @@ describe('the charter itself', () => {
     expect(TEAM_CHARTER).toMatch(/Before you report done or complete a task, re-read its description and every request you hold and check each item; anything not done goes in not_done, each phase or part left by name: nobody follows up a line in your text\./)
     // 2026-11-16: a look that found a bill handed the payment decision to its lead and closed.
     expect(TEAM_CHARTER).toMatch(/A look that turned into work changed the goal: write it in your note's User Request as a pivot\. Done means it happened, not that it was handed on: while the user's answer or the step after it is left, the task stays open/)
-    expect(TEAM_CHARTER).toMatch(/Never use a broader role \(an infrastructure or admin credential\) to get past an application's own access control, which is its owner's decision; stop and tell them\./)
+    expect(TEAM_CHARTER).toMatch(/Never use a broader role \(an infrastructure or admin credential\) to get past an application's own access control; stop and tell its owner, whose decision it is\./)
   })
 
   it('is plain ASCII English with no dash punctuation and no personal name', () => {

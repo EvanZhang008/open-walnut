@@ -459,7 +459,7 @@ describe('buildSessionContext (identity note)', () => {
       expect(systemPrompt).toMatch(/It does not park this task: pass wait:true only once nothing is left for the user to read, never when answering them \(a parked task leaves their list\); the fire brings it back/)
       // 2026-10-30, the user: park only on an outside wait; the user's move is Needs you.
       expect(systemPrompt).toMatch(/waits on something outside Walnut and the user/i)
-      expect(systemPrompt).toMatch(/when the next move is the user's \(input, a review, a decision\), it is Needs you \(NEED_ACTION\), the list they act from, never Waiting/i)
+      expect(systemPrompt).toMatch(/when the next move is the user's \(input, a review, a decision\), it is Needs you \(NEED_ACTION\), never Waiting/i)
       expect(systemPrompt).not.toMatch(/receipt/i)
     }
   })

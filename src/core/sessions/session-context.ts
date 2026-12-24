@@ -1044,7 +1044,7 @@ export function composeInstructions(task: InstructionTask | undefined, state: Pr
     + 'wait_until for when you expect it; when the clock '
     + `runs out first, ${leads ? 'have the thing checked and read the trigger' : 'check the thing and the trigger'} before parking again. `
     + 'When the next move is the '
-    + 'user\'s (input, a review, a decision), it is Needs you (NEED_ACTION), the list they act from, never Waiting.\n\n')
+    + 'user\'s (input, a review, a decision), it is Needs you (NEED_ACTION), never Waiting.\n\n')
     // The inbox (see 6b above).
     + 'The user\'s inbox is only for what needs them: send a letter (human_inbox_send) '
     + 'when you are blocked on their decision, something needs their review, or they asked '
@@ -1090,7 +1090,7 @@ export function composeInstructions(task: InstructionTask | undefined, state: Pr
   c.add('how-we-work', mainAgent || projectLead ? TEAM_CHARTER_NODE : pureLeader ? TEAM_CHARTER_PURE_LEADER
     : ask || (task && leadsOthersNow(task)) ? TEAM_CHARTER : TEAM_CHARTER_WORKER)
   // Pure leader (org/pure-leader.ts): the user's switch for this task, a versioned block after every
-  // rule it lifts in part (the work rules, the charter's ask before splitting), so "the rules above" names
+  // rule it lifts in part (the work rules), so "the rules above" names
   // them all; a running session hears it turned on, and gone when turned off.
   // The charter ends with no blank line: the block opens on its own, as the user's profile does.
   c.add('pure-leader', task ? userBlock(pureLeaderBlock(task)) : '')

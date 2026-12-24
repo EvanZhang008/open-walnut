@@ -39,7 +39,7 @@ describe('the rule', () => {
   })
 
   it('never copies a secret into another chat', () => {
-    expect(MISPLACED_MESSAGE_RULE).toMatch(/A password or other secret is never copied into another chat, where others read it: tell the owner where it is \(your task id and the message time\)/)
+    expect(MISPLACED_MESSAGE_RULE).toMatch(/A password or other secret is never copied into another chat, whose record keeps it: tell the owner where it is \(your task id and the message time\)/)
     expect(MISPLACED_MESSAGE_RULE).toMatch(/saves it to Walnut Passwords itself/)
   })
 

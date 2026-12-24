@@ -228,6 +228,10 @@ describe('the defaults of Main and a VP', () => {
     // 2026-12-23: this rule grew Main's default past ORG_INSTRUCTIONS_MAX, so no word of it could be saved again.
     for (const text of Object.values(DEFAULT_ORG_INSTRUCTIONS)) expect(ORG_INSTRUCTIONS_MAX - text.length).toBeGreaterThanOrEqual(200)
   })
+
+  it('a lead decides a team\'s question and does not hand it to the user for being unsure', () => {
+    expect(DEFAULT_ORG_INSTRUCTIONS.lead).toContain('being unsure is no reason to pass it up: the user knows less of it than you do.')
+  })
 })
 
 describe('the guard reads what it should', () => {
