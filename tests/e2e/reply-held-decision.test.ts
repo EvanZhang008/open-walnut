@@ -61,6 +61,12 @@ async function ends(rows: Parameters<typeof turnEnds>[0], reply: string): Promis
   await vi.waitFor(() => expect(holdsCards(flow.sid)).toBe(false), { timeout: 10_000, interval: 50 })
   expect(await cardsWritten(flow.sid)).toBe(true)
 }
+/** His words are the thread's last message, and the decision they answered asks him no more. */
+const answeredWith = (id: string, words: string) => vi.waitFor(async () => {
+  const t = await thread(id)
+  expect(t.messages.at(-1)?.text).toBe(words)
+  expect(t.state).not.toBe('needs')
+}, { timeout: 10_000, interval: 50 })
 const stored = (id: string) => vi.waitFor(async () => expect((await thread(id)).state).toBe('needs'), { timeout: 10_000, interval: 50 })
 
 beforeAll(async () => {
@@ -97,7 +103,7 @@ describe('a held reply\'s decision', () => {
     const { rows } = await decides(id, `\n${BROKEN(id)}`)
     await stored(id)
     await say('1 November', id)
-    await vi.waitFor(async () => expect((await thread(id)).state).not.toBe('needs'), { timeout: 10_000, interval: 50 })
+    await answeredWith(id, '1 November')
     await streamMessage(last(id))
     await ends(rows, last(id))
     expect((await thread(id)).state).not.toBe('needs')
@@ -121,7 +127,7 @@ describe('a held reply\'s decision', () => {
     expect((await stopHook(reply)).decision).toBe('block')
     expect(await cardsWritten(flow.sid)).toBe(true)
     await say('15 November', id)
-    await vi.waitFor(async () => expect((await thread(id)).state).not.toBe('needs'), { timeout: 10_000, interval: 50 })
+    await answeredWith(id, '15 November')
     await noticeTurnEnds('A note from another task: the shed is open.', reply)
     await vi.waitFor(() => expect(holdsCards(flow.sid)).toBe(false), { timeout: 10_000, interval: 50 })
     expect(await cardsWritten(flow.sid)).toBe(true)
@@ -138,7 +144,7 @@ describe('a held reply\'s decision', () => {
     const reply = `${WORDS}\n\n${line(id)}${held ? `\n${BROKEN(id)}` : ''}`
     await streamMessage(reply)
     await say('15 November', id)
-    await vi.waitFor(async () => expect((await thread(id)).state).not.toBe('needs'), { timeout: 10_000, interval: 50 })
+    await answeredWith(id, '15 November')
     expect((await stopHook(reply)).decision).toBe(held ? 'block' : undefined)
     expect(await cardsWritten(flow.sid)).toBe(true)
     expect((await thread(id)).state, 'the early write asks nothing').not.toBe('needs')
@@ -174,7 +180,7 @@ describe('a held reply\'s decision', () => {
     const { rows } = await decides(id, `\n${BROKEN(id)}`)
     await stored(id)
     await say('1 November', id)
-    await vi.waitFor(async () => expect((await thread(id)).state).not.toBe('needs'), { timeout: 10_000, interval: 50 })
+    await answeredWith(id, '1 November')
     const other = 'Who waters the pots in the holidays?'
     const last = `The pots need water twice a week. Once you pick, I write to them.\n\n<walnut-card thread="${id}" state="needs" decision="new" since="Set the planting day aside, as it is his to pick." title="Holiday watering" ask="${other}" options="The neighbour; A timer" kind="user_own" why="only you know the neighbour" latest="Pick who waters"/>`
     await streamMessage(last)

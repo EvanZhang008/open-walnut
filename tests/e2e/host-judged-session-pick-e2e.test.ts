@@ -171,6 +171,6 @@ describe.skipIf(!RUN)('a model or effort pick of a host-judged session is kept b
     await waitFor(() => restoredBy(hostServerLog()) || null, 30_000, 'the host to say it moved the session back')
       .catch((err) => { throw new Error(`${String(err)}\n${modelLines()}`) })
     // The only one-turn pick of this file is this one, so the Mac's log holds no restore at all.
-    expect(h.c.logs({ whole: true }).mac.includes('model restore: back on its own model'), 'the Mac moved a session it does not judge').toBe(false)
+    expect(h.c.logs({ whole: true }).mac, 'the Mac moved a session it does not judge').not.toContain('model restore: back on its own model')
   }, 900_000)
 })

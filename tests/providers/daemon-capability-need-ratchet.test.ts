@@ -39,6 +39,7 @@ const NOT_A_NEED: Array<{ file: string; near: string; why: string }> = [
   { file: 'src/core/sessions/session-supervision.ts', near: "!conn.hasCapability('cron-supervision-v1'))", why: 'cron-supervision-v1 is said by how the daemon starts (a managed service), never by its build (daemon-shared.ts HOST_DEPENDENT_CAPABILITIES)' },
   { file: 'src/core/diagnostics/host-probes.ts', near: "!conn?.hasCapability('preflight-v1')) return null", why: 'an optional probe: the caller runs the same preflight in-process (local-probes.ts)' },
   { file: 'src/core/hosts/host-script.ts', near: '!conn.hasCapability(HOST_SCRIPT_DETACH_CAPABILITY)', why: 'a rollback on the host: the build that brings it just failed there, and asking for it again would fight the rollback' },
+  { file: 'src/providers/daemon-connection.ts', near: "!this.hasCapability('stream-lane-v1')) return null", why: 'a fallback that works: with no lane the streams ride the control link, as before it' },
   { file: 'src/replica/away-triggers.ts', near: 'if (!hasCap()) return', why: 'a host replica asking its own local daemon, which its leader updates; no DaemonConnection of this server' },
 ]
 

@@ -92,7 +92,7 @@ describe('the line of his reply on its way ends; it is never left standing', () 
     await act(async () => { api.begin(WORDS) })
     expect(seen()).toEqual({ text: null, mark: null })
   })
-  it('the card field starts it only for a send that answers no decision, and ends it on every way the send ends', () => {
+  it('the card field starts it for every send but a decision\'s answer in a list that keeps no greyed card, and ends it on every way the send ends', () => {
     const src = fs.readFileSync('web/src/components/org/thread-card-field.tsx', 'utf8')
     expect(src).toMatch(/const d = to\.to === 'decision' \? slot\.decision\(\) : null;[\s\S]*?if \(!d \|\| holds\) reply\.begin\(text\);/)
     expect(src).toMatch(/if \(ok\) reply\.taken\(\); else reply\.failed\(\);/)

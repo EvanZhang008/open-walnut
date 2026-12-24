@@ -557,6 +557,7 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['src/core/org/turn-unpaired.ts', 'readCardTurn', 'texts', 'the same messages (turnReplyTexts), for the text outside every part (ReplyTurn.unpaired)'],
     ['src/core/org/reply-card-stop.ts', 'readCardTags', 'tail', 'the Stop hook\'s shape, tags whole'],
     ['src/core/org/reply-card-stop.ts', 'readCardTurn', 'texts', 'the turn\'s whole messages so far as the stream gave them (peekTurnReplies), each holding a tag'],
+    ['src/core/org/reply-held-decision.ts', 'readCardTags', 'reply', 'the held reply whole, as the Stop check read it'],
     ['src/core/org/reply-card-earlier.ts', 'readCardTurn', 'messages', 'each whole message of the turn, as the stream gave it'],
     ['src/core/org/thread-answer-rows.ts', 'readCardTags', 'row.hidden', 'a transcript row\'s hidden lines, whole (an opening among them?)'],
     ['src/core/org/thread-for-now.ts', 'readCardTurn', 'turnReplyTexts', 'each whole message of the turn, the reply last, read as the turn end\'s write reads them (a placing line in any of them, wherever it stands)'],

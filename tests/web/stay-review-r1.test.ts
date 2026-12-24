@@ -1,7 +1,8 @@
 /**
  * The old-card stay after review r1 (2026-12-10), pure cases on invented garden data:
  * M1 news on a card greyed by his x keeps it open till the stay ends; M2 his question after an
- * Approve, or a second question after a box Follow up, ends the stay; M3 a message a merge brought in
+ * Approve, or a second question after a box Follow up, is one more press on the stay (it ended it before
+ * 2026-12-23, and still does with no Clear all key); M3 a message a merge brought in
  * is no act of his; M4 a card whose place alone is held is drawn as it is now once its node closed it;
  * m1 a snooze news ended says where the card went; m2 a press his Undo took back holds only its place, its
  * move a plain line; UI 1 a copy keeps the stay's end its card had.
@@ -40,26 +41,39 @@ describe('M1: news on a card greyed by his x', () => {
   })
 })
 
+/**
+ * His own act on a held card. With his Clear all key it is one more press on the same stay: greyed whole where
+ * it stands, the row now read (2026-12-23: one stay till his Clear all). With none (`needs` null) nothing would
+ * let such a grey go, so the stay ends at once.
+ */
+function greysOrEnds(m: AckStays, live: ReturnType<typeof row>[]) {
+  const held = settleStays(m, live, listed, true).stays.get('th-leek')
+  expect(held, 'greyed where it stands till his Clear all').toBeDefined()
+  expect(placeOnly(held!), 'greyed, not live in a kept place').toBe(false)
+  expect(held!.row, 'his act is on the card').toBe(live[0])
+  expect(settleStays(m, live, listed, true, new Set(), null).stays.has('th-leek'), 'no Clear all key: his act ends it').toBe(false)
+}
+
 describe('M2: his own act after a press that filed no words of his', () => {
   it('his question from the chat after an Approve with nothing else owed ends the stay at once', () => {
     const m = stayApproved(NO_STAYS, t, 1_000, 'ap-hoe', 'Approved', false)
     expect(m.stays.get('th-leek')?.whole).toBe(true)
     const live = [row({ messages: [...msgs, ask('tm-leek2', 'And the onions?')], state: 'working' })]
-    expect(settleStays(m, live, listed, true).stays.has('th-leek')).toBe(false)
+    greysOrEnds(m, live)
   })
   it('a box Follow up: its own words end nothing, a second question of his ends the stay', () => {
     const m = stayFollowed(NO_STAYS, t, 'tm-leek1', 1_000, true, 'Water them too?')
     const own = [row({ messages: [...msgs, ask('tm-leek2', 'Water them too?', { re: 'tm-leek1' })], state: 'working' })]
     expect(settleStays(m, own, listed, true).stays.has('th-leek'), 'his Follow up is the press').toBe(true)
     const again = [row({ messages: [...msgs, ask('tm-leek2', 'Water them too?', { re: 'tm-leek1' }), ask('tm-leek3', 'And the onions?')], state: 'working' })]
-    expect(settleStays(m, again, listed, true).stays.has('th-leek'), 'his second question is his act').toBe(false)
+    greysOrEnds(m, again)
   })
 })
 
 describe('M3: a message a merge or a split brought in', () => {
   it('his question posted through the API (via import) is still his act', () => {
     const live = [row({ messages: [...msgs, ask('tm-leek2', 'And the onions?', { via: 'import' })] })]
-    expect(settleStays(staySnoozed(NO_STAYS, t, 1_000, ''), live, listed, true).stays.has('th-leek')).toBe(false)
+    greysOrEnds(staySnoozed(NO_STAYS, t, 1_000, ''), live)
   })
   it('is no act of his: the stay holds, its grey ends as news', () => {
     const m = staySnoozed(NO_STAYS, t, 1_000, '')
