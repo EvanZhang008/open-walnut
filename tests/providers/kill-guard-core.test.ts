@@ -682,7 +682,8 @@ describe('its files and variables', () => {
   it('what another server wrote over it is written back, and an untouched guard is not written again', () => {
     const shims = path.join(root, 'kept-bin'), dir = path.join(root, 'kept', 'kill-guard')
     const wrote: string[] = []
-    const keep = killGuardKeeper(fs, shims, dir, (f) => wrote.push(path.basename(f)))
+    const repairs: string[][] = []
+    const keep = killGuardKeeper(fs, shims, dir, (f) => wrote.push(path.basename(f)), (f) => repairs.push(f.map((x) => path.basename(x)).sort()))
     expect(keep()).toBe(true)
     const files = killGuardFiles(shims, dir)
     expect(wrote).toHaveLength(files.length)
@@ -694,7 +695,27 @@ describe('its files and variables', () => {
     wrote.length = 0
     expect(keep()).toBe(true)
     expect(wrote.sort()).toEqual([KILL_GUARD_SCRIPT, 'node.cjs', 'shell.sh'].sort())
+    expect(repairs).toEqual([[KILL_GUARD_SCRIPT, 'node.cjs', 'shell.sh'].sort()])
     for (const f of files) expect(fs.readFileSync(f.path, 'utf8'), f.path).toBe(f.text)
+  })
+  it('a guard another server writes in the middle of a look is met by the next one, and a full disk leaves the guard on', () => {
+    const shims = path.join(root, 'gap-bin'), dir = path.join(root, 'gap', 'kill-guard'), script = path.join(dir, KILL_GUARD_SCRIPT)
+    const full = () => { throw Object.assign(new Error('no space'), { code: 'ENOSPC' }) }
+    let between: (() => void) | null = null, disk = true
+    const io = { ...fs, writeFileSync: ((...a: Parameters<typeof fs.writeFileSync>) => (disk ? fs.writeFileSync(...a) : full())) as typeof fs.writeFileSync,
+      // Right after the last file was compared or put in place.
+      statSync: ((...a: Parameters<typeof fs.statSync>) => { const b = between; between = null; b?.(); return fs.statSync(...a) }) as typeof fs.statSync }
+    const keep = killGuardKeeper(io, shims, dir)
+    expect(killGuardKeeper({ ...io, writeFileSync: full as never }, shims, dir)(), 'nothing there and nothing can be written').toBe(false)
+    keep()
+    between = () => fs.writeFileSync(script, 'older')
+    for (let i = 0; i < 3; i++) keep()
+    expect(fs.readFileSync(script, 'utf8')).not.toBe('older')
+    fs.writeFileSync(script, 'older')
+    disk = false
+    expect(keep(), 'an older guard is still a guard').toBe(true)
+    disk = true
+    expect([keep(), fs.readFileSync(script, 'utf8') === 'older']).toEqual([true, false])
   })
   it('off takes its files away, so what already names them loads nothing', () => {
     const shim = path.join(root, 'off', 'launch-bin'), dir = path.join(root, 'off', 'kill-guard')

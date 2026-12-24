@@ -419,11 +419,14 @@ dropKillGuard()
 dropGuardVars(daemonEnv)
 /** Its files are there as this build writes them, written again when something took or changed them. */
 let keepKillGuard: (() => boolean) | null = null
+let killGuardMissing = false
 function killGuardReady(): boolean {
   if (!killGuardOn) return false
-  keepKillGuard ??= killGuardKeeper(fs, LAUNCH_SHIM_DIR, KILL_GUARD_DIR, options.noteDiskWrite)
+  keepKillGuard ??= killGuardKeeper(fs, LAUNCH_SHIM_DIR, KILL_GUARD_DIR, options.noteDiskWrite,
+    (files) => logMsg('warn', 'kill guard written back: something else changed or took its files', { files }))
   const there = keepKillGuard()
-  if (!there) logMsg('warn', 'kill guard write failed', { dir: KILL_GUARD_DIR })
+  if (!there && !killGuardMissing) logMsg('warn', 'kill guard write failed', { dir: KILL_GUARD_DIR })
+  killGuardMissing = !there
   return there
 }
 /** What loads the kill guard in a process whose env would have been `base`. */

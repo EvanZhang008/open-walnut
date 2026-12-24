@@ -788,23 +788,30 @@ export function writeKillGuard(fs: GuardFs, shimDir: string, guardDir: string, n
 
 /**
  * Keeps the files as this server wrote them. Each call looks at them (a stat each) and writes what is
- * missing or changed again; false when they cannot be had, for Node and Bun do not start without a file
- * they were given. A changed one is another server's: 2026-12-24, a test of an update started an older
+ * missing or changed again, telling `onRepair` which; false when one is not there and cannot be written
+ * (Node and Bun do not start without a file they were given), so a full disk leaves an older guard on.
+ * A changed one is another server's: 2026-12-24, a test of an update started an older
  * build under the account's own HOME, which wrote its older check over the host's, with the path of its
  * own shims, a temp folder gone a minute later. A build of today keeps its own (daemon-standalone.ts
  * KILL_GUARD_DIR); one already released writes there at every start.
  */
-export function killGuardKeeper(fs: GuardFs & Pick<typeof import('node:fs'), 'statSync'>, shimDir: string, guardDir: string, noteWrite?: (file: string, bytes: number) => void): () => boolean {
+export function killGuardKeeper(fs: GuardFs & Pick<typeof import('node:fs'), 'statSync'>, shimDir: string, guardDir: string, noteWrite?: (file: string, bytes: number) => void, onRepair?: (files: string[]) => void): () => boolean {
   let paths: string[] | null = null
-  let asWritten = ''
+  let asWritten = '', before = false
   const look = () => {
     paths ??= killGuardFiles(shimDir, guardDir).map((f) => f.path)
     try { return paths.map((p) => { const s = fs.statSync(p); return `${s.ino}:${s.size}:${s.mtimeMs}` }).join(' ') } catch { return '' }
   }
   return () => {
-    if (asWritten && look() === asWritten) return true
-    if (!writeKillGuard(fs, shimDir, guardDir, noteWrite)) return false
-    asWritten = look()
+    const seen = look()
+    if (asWritten && seen === asWritten) return true
+    const wrote: string[] = []
+    if (!writeKillGuard(fs, shimDir, guardDir, (f, bytes) => { wrote.push(f); noteWrite?.(f, bytes) })) return look() !== ''
+    // Only what was looked at before its text was read and found right counts as this server's: a file
+    // another one put there in between is met by the next call.
+    asWritten = wrote.length ? '' : seen
+    if (wrote.length && before) onRepair?.(wrote)
+    before = true
     return true
   }
 }
