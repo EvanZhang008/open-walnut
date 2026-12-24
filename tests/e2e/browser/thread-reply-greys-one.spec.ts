@@ -209,7 +209,7 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: his Reply to 
   expect.soft(acked.greyed || acked.boxStays.length === 2, 'everything he acted on is greyed').toBe(true)
   expect.soft(acked.acks, 'no Acknowledge is left').toEqual([])
   expect.soft(acked.state ?? '', 'a card with nothing unread still says its status in its head').toMatch(/\S/)
-  expect.soft(acked.state ?? '', 'and asks him nothing any more').not.toMatch(/Need you to/)
+  expect.soft(acked.state ?? '', 'and asks him nothing any more').not.toMatch(/Needs you/)
   expect.soft(Math.abs(acked.top - before.top), 'the card stands where it stood at his Acknowledge').toBeLessThanOrEqual(1)
   // The message he acknowledged keeps its status word too, and so does the one greyed before it.
   expect.soft(wordOf(acked, w.second).word ?? '', `the acknowledged message keeps its status word in sight: ${JSON.stringify(acked.words)}`).toMatch(/\S/)
@@ -249,7 +249,7 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: his Reply to 
   expect.soft(all.acks, 'no Acknowledge is left').toEqual([])
   expect.soft(all.greyed || all.boxStays.includes(third), 'the answer he read is greyed').toBe(true)
   expect.soft(all.state ?? '', 'the head still says a status').toMatch(/\S/)
-  expect.soft(all.state ?? '', 'and asks him nothing any more').not.toMatch(/Need you to/)
+  expect.soft(all.state ?? '', 'and asks him nothing any more').not.toMatch(/Needs you/)
 
   // 4. His Clear all puts the greyed away.
   // Every card of the list that stands greyed, whole or in a box, as he sees it: which, by whose act, with which keys.
@@ -432,7 +432,7 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: a line from t
   const after = await seen(card)
   expect.soft(after.greyed, 'never the card whole').toBe(false)
   expect.soft(after.acks, 'the other answer keeps its Acknowledge').toEqual([w.first])
-  expect.soft(after.state, 'the head keeps its status word').toMatch(/Need you to read/)
+  expect.soft(after.state, 'the head keeps its status word').toMatch(/Needs you/)
   // The answer is no longer words of his on their way: it comes as a message of the card, and each of his lines still stands once.
   GATES.open(gate)
   await expect(card.getByText(MULCHED).first(), 'the answer is drawn').toBeVisible({ timeout: 60_000 })

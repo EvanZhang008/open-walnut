@@ -387,12 +387,12 @@ for (const width of WIDTHS) {
     await page.screenshot({ path: `${STILLS}/${width}-asks-1-replied.png` })
     expect((await filed(request, task.lead, id)).state, 'the server has the decision open').toBe('needs')
     await expect(c, 'the card is not greyed whole').not.toHaveAttribute('data-ack-stay')
-    await expect(head(c)).toHaveText(/Need you to decide/)
+    await expect(head(c)).toHaveText(/Needs you/)
     await expect(decision.locator('.thread-ack-stay-label:visible'), 'nothing says the decision is done').toHaveCount(0)
     await inMiddle(page, decision.getByTestId('org-answer-option').nth(1))
     await decision.getByTestId('org-answer-option').nth(1).click()
     await expect(decision.locator('[data-chosen]'), 'and he can answer it').toHaveText(DAYS[1]!)
-    await expect(head(c)).not.toHaveText(/Need you to/)
+    await expect(head(c)).not.toHaveText(/Needs you/)
   })
 
   for (const act of ['lines', 'after'] as const) test(`${width}: a line in the field of a card of a task below${act === 'after' ? ', after he picked an option,' : ''} reads the newest answer alone`, async ({ page, request }) => {
@@ -420,7 +420,7 @@ for (const width of WIDTHS) {
     expect(isRead(server, older), 'and not the older one').toBe(false)
     await expect(c, 'the card is not greyed whole').not.toHaveAttribute('data-ack-stay')
     await expect(boxAck(c, older), 'the older one keeps its Acknowledge').toBeVisible()
-    await expect(head(c)).toHaveText(/Need you to read/)
+    await expect(head(c)).toHaveText(/Needs you/)
     // Under the card, with whether the task has read it; with no decision held, it is a request of its own among the boxes too.
     await expect(c.getByTestId('org-thread-popped-sent').getByText(said), 'his line stands under the card once').toHaveCount(1)
     if (act === 'after') await expect(c.getByText(said).and(page.locator(':visible')), 'and nowhere else on it').toHaveCount(1)
