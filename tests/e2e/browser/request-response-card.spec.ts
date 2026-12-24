@@ -9,7 +9,10 @@
  *  2. One Acknowledge reads a card, its Undo gives it back, and nothing moves.
  *  3. The page drawn anew: what he read is behind Load earlier, and opened from there each of his messages has its
  *     Response under it, an answer the thread keeps only as a reply included.
- *  4. The switch off: one box per message, as before.
+ *  4. One answer filed under two of his questions is said once and read once; a question joined by mistake is separated
+ *     from its card's menu and put back.
+ *  5. The link of a follow-up brings its first question out of Load earlier into view; by conversation it goes to the card.
+ *  6. The switch off: one box per message, as before.
  *
  * Stills of each step: test-results/request-response/<step>-<width>.png.
  */
@@ -28,7 +31,7 @@ const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const PROJECT = `Greenhouse requests ${STAMP}`
 const STILLS = process.env.REQUEST_STILLS ?? 'test-results/request-response'
 const SWITCH = 'threads_request_response'
-const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once', 'threads_keys_below']
+const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once', 'threads_keys_below', 'threads_time_view', 'threads_choice_reads_box']
 const SERVER_ON = { threads_kept_by_walnut: true, threads_card_stream: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_box_input: true, threads_card_boxes: true, threads_conversation_status: true, threads_requests: true, threads_holding_ack: true, threads_ack_stays: true, threads_reply_said: true, threads_request_response: true }
 const WIDTHS = [1280, 390] as const
 type Width = (typeof WIDTHS)[number]
@@ -74,6 +77,34 @@ const seedlings = (w: Width) => ({
   ],
 })
 
+/** Two of his messages with another between them, answered once (the thread files the answer under both), and one joined to the first by mistake. */
+const ONCE = 3
+const BOTH = 'Water both beds at dusk, ten minutes each.'
+const watering = () => {
+  const m = (n: number) => msg(1280, ONCE, n)
+  const one = (x: Record<string, unknown>) => ({ ...x, answer: { text: BOTH, at: at(30), part: true }, replies: [] })
+  return {
+    id: threadId(1280, ONCE), title: `Watering the beds ${STAMP}`, titled: true, state: 'answered', createdAt: at(90), updatedAt: at(20), latest: 'Both beds at dusk',
+    messages: [
+      one(asked(m(1), 1, 80, 'when do I water the north bed', BOTH, { asks: 'When is the north bed watered?' })),
+      asked(m(2), 2, 70, 'is the hose long enough', 'Yes, by two metres.', { asks: 'Is the hose long enough?' }),
+      one(asked(m(3), 3, 60, 'and the south bed', BOTH, { asks: 'When is the south bed watered?' })),
+      asked(m(4), 4, 50, 'does the hose leak', 'No, it was checked today.', { asks: 'Does the hose leak?', sameAs: m(2) }),
+    ],
+  }
+}
+
+/** A follow-up at the end of a long thread whose first question he has read. */
+const LAMPS = 4
+const lamps = (w: Width) => ({
+  id: threadId(w, LAMPS), title: `The grow lamps ${STAMP}`, titled: true, state: 'answered', createdAt: at(900), updatedAt: at(3), latest: 'On at six, off at ten',
+  messages: [
+    asked(msg(w, LAMPS, 1), 1, 800, 'which lamps do we need', 'Two of 60 watts, one over each bench.', { asks: 'Which lamps do we need?' }, { read: true }),
+    ...[2, 3, 4, 5].map((n) => asked(msg(w, LAMPS, n), n, 100 - n * 10, `what about bench ${n}`, Array.from({ length: 6 }, (_, i) => `Bench ${n}, point ${i + 1}: the lamp hangs 40 cm over the leaves and is moved up as they grow.`).join('\n\n'), { asks: `What does bench ${n} need?` })),
+    asked(msg(w, LAMPS, 6), 6, 8, 'and when are those two on', 'From six in the morning to ten at night.', { asks: 'When are the lamps on?', followsTo: msg(w, LAMPS, 1) }),
+  ],
+})
+
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
 
@@ -85,7 +116,7 @@ test.beforeAll(async ({ request }) => {
   made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Greenhouse ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
   lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead.task)
-  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [heater(w), seedlings(w)]))
+  writeLeadThreads(walnutHome, lead.task, [...WIDTHS.flatMap((w) => [heater(w), seedlings(w), lamps(w)]), watering()])
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead.task })
   await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
   await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
@@ -132,8 +163,6 @@ const faults = (card: Locator) => card.evaluate((el) => {
   for (const box of Array.from(el.querySelectorAll('[data-request]'))) {
     const b = box.getBoundingClientRect()
     const parts = Array.from(box.querySelectorAll('.org-request-name, .org-request-asks, .org-request-meta, .org-request-said > .org-request-when, .org-thread-bubble, .org-request-words'))
-      // Narrow, an answer runs round its label on purpose.
-      .filter((x) => !(x.matches('.org-request-words') && getComputedStyle(x.parentElement!).display === 'flow-root'))
     const said = (x: Element) => (x.textContent ?? '').slice(0, 30)
     for (const p of parts) { const r = p.getBoundingClientRect(); if (r.left < b.left || r.right > b.right) out.push(`"${said(p)}" is outside its card`) }
     for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) {
@@ -192,11 +221,67 @@ for (const w of WIDTHS) {
     await still(page, card, '4-earlier', w)
     // Everything read and drawn anew: the first Request keeps its head and his words, though they are the thread's title.
     await cardN(card, 3).getByTestId('org-thread-entry-ack').click()
-    await expect(cardN(card, 3)).toHaveAttribute('data-ack-stay-box', '')
+    // The last one to read: the whole card is greyed.
+    await expect(cardN(card, 3)).toContainText('Acknowledged')
     const anew = await openCard(page, w, threadId(w, OLD))
     if (!(await cardN(anew, 1).count())) await anew.getByTestId('org-thread-history').click()
     await expect(cardN(anew, 1).getByTestId('org-request-line')).toHaveText(/^Request 1/)
     await expect(cardN(anew, 1)).toContainText(`Moving the seedlings ${STAMP}`)
+  })
+}
+
+test('one answer to two questions is said once and read once; a question joined by mistake is separated, and put back', async ({ page }) => {
+  const card = await openCard(page, 1280, threadId(1280, ONCE))
+  await expect(card.locator('[data-request]')).toHaveCount(3)
+  await expect(card.getByText(BOTH)).toHaveCount(1)
+  // In the order he asked, though the first was answered last.
+  expect(await card.locator('[data-request]').evaluateAll((els) => els.map((el) => el.getAttribute('data-n')))).toEqual(['1', '2', '3'])
+  await expect(cardN(card, 1).getByTestId('org-request-with')).toHaveText('Answered with Request 3')
+  await expect(cardN(card, 1).getByTestId('org-thread-entry-ack')).toHaveCount(0)
+  await expect(card.getByTestId('org-thread-ack-all')).toHaveText('Acknowledge 2 requests')
+  await still(page, card, '5-answered-once', 1280)
+
+  await expect(cardN(card, 2)).toContainText('Asked twice')
+  await cardN(card, 2).getByTestId('org-thread-box-more').click()
+  await page.getByRole('menuitem', { name: 'Make a separate request: "does the hose leak"' }).click()
+  await expect(card.locator('[data-request]')).toHaveCount(4)
+  await expect(cardN(card, 4).getByTestId('org-request-asks')).toHaveText('Does the hose leak?')
+  await expect(cardN(card, 4)).toContainText('it was checked today')
+  await expect(cardN(card, 2)).not.toContainText('Asked twice')
+  await still(page, card, '6-separated', 1280)
+  await cardN(card, 4).getByTestId('org-thread-box-more').click()
+  await page.getByRole('menuitem', { name: 'Put back into Request 2' }).click()
+  await expect(card.locator('[data-request]')).toHaveCount(3)
+  await expect(cardN(card, 2)).toContainText('Asked twice')
+
+  // One press on Request 3 reads the answer for both.
+  await cardN(card, 3).getByTestId('org-thread-entry-ack').click()
+  await expect(cardN(card, 3)).toHaveAttribute('data-ack-stay-box', '')
+  await expect(cardN(card, 1)).toHaveAttribute('data-grey', '')
+  await expect(cardN(card, 1)).not.toContainText('Need you to read')
+  const anew = await openCard(page, 1280, threadId(1280, ONCE))
+  await expect(anew.locator('[data-request]')).toHaveCount(1)
+  await expect(cardN(anew, 2)).toBeVisible()
+})
+
+for (const w of WIDTHS) {
+  test(`"Follow-up to Request 1" goes there from Load earlier, and by conversation to its card (${w})`, async ({ page }) => {
+    const card = await openCard(page, w, threadId(w, LAMPS))
+    await expect(card.locator('[data-request]')).toHaveCount(5)
+    await cardN(card, 6).getByTestId('org-request-follows').click()
+    await expect(cardN(card, 1)).toBeInViewport()
+    // It stays there once the list has settled.
+    await page.waitForTimeout(1_000)
+    await expect(cardN(card, 1).getByTestId('org-request-asks')).toBeInViewport()
+
+    const view = page.locator('.main-page-session-column').getByTestId('threads-only-view')
+    await view.getByTestId('org-threads-view-time').click()
+    await view.getByTestId('org-threads-time-conversation').click()
+    const item = view.getByTestId('thread-time-item').filter({ has: page.locator(`[data-request="${msg(w, LAMPS, 6)}"]`) })
+    await expect(item).toHaveCount(1)
+    await still(page, item, '7-by-conversation', w)
+    await item.getByTestId('org-request-follows').click()
+    await expect(view.locator(`[data-testid="org-thread"][data-thread-id="${threadId(w, LAMPS)}"]:not([data-copy])`)).toBeInViewport({ timeout: 15_000 })
   })
 }
 

@@ -18,6 +18,8 @@ export interface OrgThreadsState {
   update: (threadId: string, patch: OrgThreadPatch, card?: string, opts?: WriteOpts) => Promise<boolean>;
   /** One message out into its own thread; `request`: its whole request, a sub-thread (Branch out), `made` hearing the thread it made. */
   split: (threadId: string, messageId: string, opts?: { request?: boolean; made?: (t: OrgThread) => void }) => Promise<boolean>;
+  /** One of his questions out of the Request it was joined to (`apart`), or `back` in it; `went` hears the write before the list is read. */
+  regroup: (threadId: string, messageId: string, within: 'apart' | 'back', went: () => void) => Promise<boolean>;
   /**
    * His reply on a thread went (a card's box, a choice, a Follow up): the thread is drawn as the
    * server files it at once (his message makes it working, out of Needs you), `saved` when the

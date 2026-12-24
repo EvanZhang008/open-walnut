@@ -11,6 +11,7 @@ import { owesHim } from '../../../../src/core/org/thread-answer-ack';
 import { showsAcknowledge } from './thread-card-actions';
 import { cardAckKept, hasBoxAck, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { ackEveryCard } from './ack-every-card';
+import { acksOf } from './request-one-answer';
 
 /**
  * The one patch that reads several answers as he saw them (`{ id, at }` each, as drawn): the card's
@@ -85,8 +86,8 @@ export const ackRepliesLabel = (n: number): string => `Acknowledge ${n} ${n === 
  */
 export function boxesAckAll(t: { closed?: unknown }, boxes: Pick<CardBoxes, 'decision' | 'open'>, opts: { compact?: boolean; decides?: boolean; greyed?: (ack: { id: string; at: string }) => boolean; min?: number } = {}): { n: number; patch: OrgThreadPatch } | null {
   if (opts.compact || opts.decides || t.closed) return null;
-  const acks = [...(boxes.decision ? [boxes.decision] : []), ...boxes.open].flatMap((b) => (b.ack && !opts.greyed?.(b.ack) ? [b.ack] : []));
-  return acks.length >= (opts.min ?? ACK_ALL_MIN) && acks.length > 0 ? { n: acks.length, patch: ackAnswersPatch(acks) } : null;
+  const acks = [...(boxes.decision ? [boxes.decision] : []), ...boxes.open].filter((b) => b.ack && !opts.greyed?.(b.ack));
+  return acks.length >= (opts.min ?? ACK_ALL_MIN) && acks.length > 0 ? { n: acks.length, patch: ackAnswersPatch(acks.flatMap(acksOf)) } : null;
 }
 
 /**

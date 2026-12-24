@@ -18,6 +18,7 @@
  * guard).
  */
 import ts from 'typescript';
+import { MESSAGE_KEYS } from '../../web/src/components/org/message-keys';
 
 export type KeySize = 'icon24' | 'icon28' | 'text24' | 'text28';
 export interface MixedLine { line: number; parent: string; keys: string[]; why: string }
@@ -43,6 +44,9 @@ export function keySize(cls: string): KeySize | undefined {
 /** The classes a `className` writes as plain words; undefined when a condition picks a size class. */
 export function plainClasses(el: El): string | undefined {
   const v = attr(el, 'className')?.initializer;
+  // A message's two keys take their look by name (web/src/components/org/message-keys.ts): read as the classes it says.
+  const named = v && ts.isJsxExpression(v) ? /^MESSAGE_KEYS\.(\w+)$/.exec(v.expression?.getText() ?? '')?.[1] : undefined;
+  if (named) return (MESSAGE_KEYS as Record<string, string>)[named];
   if (!v) return undefined;
   if (ts.isStringLiteral(v)) return v.text;
   const e = ts.isJsxExpression(v) ? v.expression : undefined;

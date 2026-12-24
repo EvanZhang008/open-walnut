@@ -29,7 +29,7 @@ import { Edit } from './thread-requests-edit.js';
 import type { SaidLine } from './reply-said.js';
 
 /** Why a line's place was not applied. */
-export type SaidRefusalCode = 'closed' | 'moved' | 'unknown' | 'elsewhere' | 'branched' | 'noreply' | 'decision' | 'opener' | 'nothing' | 'needs' | 'own';
+export type SaidRefusalCode = 'closed' | 'moved' | 'unknown' | 'elsewhere' | 'branched' | 'noreply' | 'decision' | 'opener' | 'nothing' | 'needs' | 'own' | 'apart';
 
 /**
  * One attribute of a line that was not applied, and the words the session is told at the turn's end

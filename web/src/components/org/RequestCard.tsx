@@ -14,17 +14,20 @@ import type { Task } from '@open-walnut/core';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { fullTime } from '@/utils/time';
 import { boxGreyed } from './ack-stay';
-import { useAckStaysFor } from './ack-stay-store';
+import { useAckStaysOf } from './ack-stay-store';
 import { LiveRoom, LiveWhen } from './card-live-words';
 import { ENTRY_ROWS } from './leave-motion-names';
+import { MESSAGE_KEYS } from './message-keys';
 import { askedWord, headOfBox, type RequestHead } from './request-runs';
+import { regroupDrawn } from './drawn-open';
+import { acksOf } from './request-one-answer';
 import { AtPressRoot, useBoxStay } from './stay-label';
 import { Bubble } from './thread-bubble';
 import { useBoxReply, type BoxReplyTo } from './thread-box-reply';
 import { useBoxSeen } from './thread-box-seen';
 import { ackAnswersPatch } from './thread-card-ack';
 import { CardBoxMenu } from './thread-card-box-menu';
-import { splitItemsOf, type CardBox } from './thread-card-boxes-model';
+import { opening, splitItemsOf, type CardBox } from './thread-card-boxes-model';
 import { clock } from './thread-card-text';
 import { useChatBeside } from './thread-chat-beside';
 import { HandedTo } from './thread-handed-to';
@@ -36,6 +39,9 @@ import '@/styles/thread-requests.css';
 type Box = CardBox<OrgThreadMessage>;
 export type Heads = ReadonlyMap<string, RequestHead>;
 type Show = (m: OrgThreadMessage, b?: Box) => void;
+
+/** The stored number of the request a message is in. */
+const reqOf = (m: OrgThreadMessage & { req?: number }): number | undefined => m.req;
 
 /** "Request 2", what he asks, and what says how it hangs together with the others. `first`: the Request's first message stands here. */
 function RequestLine({ h, first, onGo }: { h: RequestHead; first: boolean; onGo: (id: string) => void }) {
@@ -81,7 +87,11 @@ interface RequestCardProps {
   status: ReactNode;
   /** It asks him nothing and waits for nothing: grey. */
   grey: boolean;
+  /** The Acknowledge of the card that shows this one's answer, when that reads this one too. */
+  readWith: { id: string; at: string } | null;
   words: (b: Box) => ReactNode;
+  /** The Request whose card shows this box's answer whole, when it is not this box (request-one-answer.ts). */
+  answeredIn: (b: Box) => RequestHead | undefined;
   onShow: Show;
   onGo: (id: string) => void;
   reply: BoxReplyTo | null;
@@ -89,7 +99,7 @@ interface RequestCardProps {
   fold?: ReactNode;
 }
 
-export function RequestCard({ run, heads, t, now, state, leave, tasks, status, grey, words, onShow, onGo, reply: to, fold }: RequestCardProps) {
+export function RequestCard({ run, heads, t, now, state, leave, tasks, status, grey: isGrey, readWith, words, answeredIn, onShow, onGo, reply: to, fold }: RequestCardProps) {
   const beside = useChatBeside();
   const last = run[run.length - 1]!.b;
   // What its one Acknowledge reads: every Response he has not read, as each is drawn.
@@ -97,20 +107,30 @@ export function RequestCard({ run, heads, t, now, state, leave, tasks, status, g
   // One still being written is no Response to read yet: the newest finished one is what the press reads.
   const lead = [...reads].reverse().find((b) => !b.live) ?? reads[reads.length - 1];
   const stay = useBoxStay(t.id, lead?.ack?.id, lead?.ack?.at);
-  const stays = useAckStaysFor(t.id);
   // Read in this visit: its own words grey while the card still holds something for him (a time he asked that has no Response yet).
-  const greyed = (b: Box) => !!b.ack && boxGreyed(stays, t.id, b.ack.id, b.ack.at);
+  // Asked as one word, so a press on another card draws nothing here (tests/web/threads-pane-press-draws.test.ts).
+  const greys = useAckStaysOf((all) => reads.filter((b) => boxGreyed(all, t.id, b.ack!.id, b.ack!.at)).map((b) => b.key).join('\n')).split('\n');
+  const greyed = (b: Box) => greys.includes(b.key);
   const open = last !== lead && (!!last.live || (last.kind === 'waiting' && last.waits !== false));
+  const readThere = useAckStaysOf((all) => !!readWith && boxGreyed(all, t.id, readWith.id, readWith.at));
+  const grey = isGrey || (readThere && !open);
   const reply = useBoxReply(t, last, to);
   // His words always, the title's own too: they are what the Request is, and its head line stands over them.
   const bubbles = run.map(({ b }) => b.messages);
   const splits = (t.messages.length > 1 || !!t.opener) && !t.closed
-    ? splitItemsOf({ messages: bubbles.flat() }).map((x) => ({ key: x.id, label: x.label, onSelect: () => void state.split(t.id, x.id) }))
+    ? splitItemsOf({ messages: bubbles.flat() }).map((x) => ({ key: x.id, label: x.label.replace(/^Split out/, 'Split out to a new thread'), onSelect: () => void state.split(t.id, x.id) }))
     : [];
   const h = headOfBox(heads, run[0]!.b)!;
+  // The agent says which of his messages ask one thing; where it was wrong he takes the later one out here, and puts it back.
+  const keysWith = (m: OrgThreadMessage) => run.filter(({ b }) => b.messages.some((x) => x.id === m.id || (reqOf(m) !== undefined && reqOf(x) === reqOf(m)))).map(({ b }) => b.key);
+  const regroups = t.closed ? [] : run.flatMap(({ b }) => b.messages.flatMap((m) => {
+    if (m.sameAs) return [{ key: m.id, label: `Make a separate request: "${opening(m.text)}"`, onSelect: () => void state.regroup(t.id, m.id, 'apart', () => keysWith(m).forEach((k) => regroupDrawn(t.id, k))) }];
+    const was = m.apartFrom ? heads.get(m.apartFrom) : undefined;
+    return was ? [{ key: m.id, label: `Put back into Request ${was.n}`, onSelect: () => void state.regroup(t.id, m.id, 'back', () => keysWith(m).forEach((k) => regroupDrawn(t.id, k, was.id))) }] : [];
+  }));
   const live = !!lead?.live || (stay.on && reads.some((b) => b.live));
   // `lead`, the newest of them, is what the press is named by; one he greyed before is read already.
-  const acks = reads.filter((b) => b === lead || (!b.live && !greyed(b))).map((b) => b.ack!);
+  const acks = reads.filter((b) => b === lead || (!b.live && !greyed(b))).flatMap(acksOf);
   // The newest Response is what he reads; the ones over it are a step lighter.
   const newest = run.reduce((n, { b }, i) => (b.text || b.live ? i : n), 0);
   const { b: his } = run[run.length - 1]!;
@@ -121,12 +141,12 @@ export function RequestCard({ run, heads, t, now, state, leave, tasks, status, g
         {run.map(({ b, earlier }, i) => (
           <Asked key={b.key} b={b} earlier={earlier} t={t} now={now} state={state} old={i < newest} read={open && greyed(b)}>
             <RequestAsked bubbles={bubbles[i]!} heads={heads} {...(i ? { shown: h.id } : {})} t={t} now={now} onShow={beside ? (m) => onShow(m, b) : null} onGo={onGo} />
-            <Response b={b} t={t} now={now} tasks={tasks} words={words} />
+            <Response b={b} t={t} now={now} tasks={tasks} words={words} within={h} at={answeredIn(b)} onGo={onGo} />
           </Asked>
         ))}
         <i className="org-thread-box-last" aria-hidden="true" />
         <div className="org-thread-entry-meta" data-replies={reply.key ? '' : undefined}>
-          {status}
+          {readThere && !open ? null : status}
           {/* Always drawn: narrow, it keeps the status's line as his press takes the status away (thread-keys-below.css). */}
           <span className="org-thread-entry-by">{last.shared ? 'one reply to this and another thread' : ''}</span>
           <span className="org-thread-box-end">
@@ -134,8 +154,8 @@ export function RequestCard({ run, heads, t, now, state, leave, tasks, status, g
             {reply.key}
             {stay.label}
             {live && <LiveRoom ack>Acknowledge</LiveRoom>}
-            {lead && !live && !(open && stay.on) && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch(ackAnswersPatch(acks), lead.ack!.id)}>Acknowledge</button>}
-            {(beside || splits.length > 0) && <CardBoxMenu label="More for this request" onShow={beside ? () => onShow(his.messages[his.messages.length - 1]!, his) : null} splits={splits} />}
+            {lead && !live && !(open && stay.on) && <button type="button" className={MESSAGE_KEYS.ack} data-testid="org-thread-entry-ack" onClick={() => void leave.patch(ackAnswersPatch(acks), lead.ack!.id)}>Acknowledge</button>}
+            {(beside || splits.length > 0 || regroups.length > 0) && <CardBoxMenu label="More for this request" onShow={beside ? () => onShow(his.messages[his.messages.length - 1]!, his) : null} splits={splits} regroups={regroups} />}
           </span>
         </div>
         {reply.field}
@@ -152,14 +172,16 @@ function Asked({ b, earlier, t, state, old, read, children }: { b: Box; earlier:
 }
 
 /** What was answered that time: "Response", when, and the words; "No response yet" while it waits for them. */
-function Response({ b, t, now, tasks, words }: { b: Box; t: OrgThread; now: number; tasks: readonly Task[]; words: (b: Box) => ReactNode }) {
+function Response({ b, t, now, tasks, words, within, at, onGo }: { b: Box; t: OrgThread; now: number; tasks: readonly Task[]; words: (b: Box) => ReactNode; within: RequestHead; at: RequestHead | undefined; onGo: (id: string) => void }) {
   const says = !!b.text || !!b.live;
+  // The same answer under a later time he asked: it stands there, for both.
+  if (at?.id === within.id) return null;
   if (!says && !b.handedTo && b.waits === false) return null;
   return (
     <div className="org-request-response" data-testid="org-request-response">
       <span className="org-request-name">Response{says && <span className="org-request-when" title={b.at ? fullTime(b.at) : undefined}><LiveWhen t={t} live={!!b.live}>{b.at ? clock(b.at, now) : ''}</LiveWhen></span>}</span>
       <div className="org-request-words">
-        {says ? words(b) : !b.handedTo && <span className="org-request-none">No response yet</span>}
+        {at ? <button type="button" className="btn btn-link btn-link-quiet btn-link-inline org-request-with" data-testid="org-request-with" onClick={() => onGo(at.id)}>Answered with Request {at.n}</button> : says ? words(b) : !b.handedTo && <span className="org-request-none">No response yet</span>}
         {b.handedTo && <div className="org-thread-box-handed"><HandedTo ids={b.handedTo} tasks={tasks} /></div>}
       </div>
     </div>

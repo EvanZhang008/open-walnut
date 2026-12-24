@@ -4,6 +4,7 @@
       "card": {
         "AckStayLabel": 5,
         "AgentText": 8,
+        "Asked": 4,
         "AtPressDrawn": 8,
         "AtPressRoot": 8,
         "BoxesGround": 4,
@@ -12,7 +13,6 @@
         "Bubble": 4,
         "CardAckAll": 4,
         "CardBoxMenu": 4,
-        "CardBoxRow": 4,
         "CardDecisionBoxes": 4,
         "CardField": 4,
         "CardHeadName": 4,
@@ -35,6 +35,7 @@
         "FoldStayHead": 5,
         "FollowUp": 4,
         "HisOwnWords": 4,
+        "KeepReading": 4,
         "LiveWhen": 4,
         "MenuCaret": 4,
         "MicButton": 4,
@@ -42,6 +43,10 @@
         "OrgThreadSnooze": 4,
         "RegionErrorBoundary": 4,
         "ReplyComposer": 4,
+        "RequestAsked": 4,
+        "RequestCard": 4,
+        "RequestLine": 4,
+        "Response": 4,
         "RowWords": 4,
         "StayLabel": 8,
         "StayWord": 4,
@@ -60,8 +65,7 @@
         "ThreadTitle": 4,
         "ThreadTools": 4,
         "TopicThreadBadge": 4,
-        "Words": 4,
-        "KeepReading": 4
+        "Words": 4
       },
       "others": {
         "AckStayLabel": 59,
@@ -100,6 +104,7 @@
       "card": {
         "AckStayLabel": 5,
         "AgentText": 8,
+        "Asked": 4,
         "AtPressDrawn": 8,
         "AtPressRoot": 8,
         "BoxesGround": 4,
@@ -108,7 +113,6 @@
         "Bubble": 4,
         "CardAckAll": 4,
         "CardBoxMenu": 4,
-        "CardBoxRow": 4,
         "CardDecisionBoxes": 4,
         "CardField": 4,
         "CardHeadName": 4,
@@ -131,6 +135,7 @@
         "FoldStayHead": 5,
         "FollowUp": 4,
         "HisOwnWords": 4,
+        "KeepReading": 4,
         "LiveWhen": 4,
         "MenuCaret": 4,
         "MicButton": 4,
@@ -138,6 +143,10 @@
         "OrgThreadSnooze": 4,
         "RegionErrorBoundary": 4,
         "ReplyComposer": 4,
+        "RequestAsked": 4,
+        "RequestCard": 4,
+        "RequestLine": 4,
+        "Response": 4,
         "RowWords": 4,
         "StayLabel": 8,
         "StayWord": 4,
@@ -156,19 +165,18 @@
         "ThreadTitle": 4,
         "ThreadTools": 4,
         "TopicThreadBadge": 4,
-        "Words": 4,
-        "KeepReading": 4
+        "Words": 4
       },
       "others": {
         "AckStayLabel": 64,
         "AgentText": 10,
+        "Asked": 5,
         "AtPressDrawn": 5,
         "AtPressRoot": 5,
         "BoxStayLabel": 10,
         "Bubble": 5,
         "CardAckAll": 5,
         "CardBoxMenu": 5,
-        "CardBoxRow": 5,
         "CardStayLabel": 5,
         "CardStayTools": 64,
         "CardWords": 5,
@@ -178,6 +186,10 @@
         "FoldStayHead": 64,
         "HisOwnWords": 5,
         "LiveWhen": 5,
+        "RequestAsked": 5,
+        "RequestCard": 5,
+        "RequestLine": 5,
+        "Response": 5,
         "RowWords": 5,
         "StayLabel": 74,
         "StayWord": 10,
@@ -217,6 +229,7 @@
       "card": {
         "AckStayLabel": 6,
         "AgentText": 30,
+        "Asked": 15,
         "AtPressDrawn": 19,
         "AtPressRoot": 19,
         "BoxesGround": 5,
@@ -224,7 +237,6 @@
         "Bubble": 15,
         "CardAckAll": 5,
         "CardBoxMenu": 15,
-        "CardBoxRow": 15,
         "CardDecisionBoxes": 4,
         "CardField": 4,
         "CardHeadName": 4,
@@ -247,6 +259,7 @@
         "FoldStayHead": 6,
         "FollowUp": 4,
         "HisOwnWords": 15,
+        "KeepReading": 4,
         "LiveWhen": 15,
         "MenuCaret": 4,
         "MicButton": 4,
@@ -254,6 +267,10 @@
         "OrgThreadSnooze": 4,
         "RegionErrorBoundary": 4,
         "ReplyComposer": 4,
+        "RequestAsked": 15,
+        "RequestCard": 15,
+        "RequestLine": 15,
+        "Response": 15,
         "RowWords": 15,
         "StayLabel": 6,
         "StayWord": 5,
@@ -272,8 +289,7 @@
         "ThreadTitle": 4,
         "ThreadTools": 4,
         "TopicThreadBadge": 4,
-        "Words": 15,
-        "KeepReading": 4
+        "Words": 15
       },
       "others": {
         "AckStayLabel": 59,
@@ -337,6 +353,7 @@
       "card": {
         "AckStayLabel": 1,
         "AgentText": 2,
+        "Asked": 1,
         "AtPressDrawn": 2,
         "AtPressRoot": 2,
         "BoxesGround": 1,
@@ -344,7 +361,6 @@
         "Bubble": 1,
         "CardAckAll": 1,
         "CardBoxMenu": 1,
-        "CardBoxRow": 1,
         "CardDecisionBoxes": 1,
         "CardField": 1,
         "CardHeadName": 1,
@@ -366,6 +382,7 @@
         "FoldStayHead": 1,
         "FollowUp": 1,
         "HisOwnWords": 1,
+        "KeepReading": 1,
         "LiveWhen": 1,
         "MenuCaret": 1,
         "MicButton": 1,
@@ -373,6 +390,10 @@
         "OrgThreadSnooze": 1,
         "RegionErrorBoundary": 1,
         "ReplyComposer": 1,
+        "RequestAsked": 1,
+        "RequestCard": 1,
+        "RequestLine": 1,
+        "Response": 1,
         "RowWords": 1,
         "StayLabel": 1,
         "ThreadApprovals": 1,
@@ -390,8 +411,7 @@
         "ThreadTitle": 1,
         "ThreadTools": 1,
         "TopicThreadBadge": 1,
-        "Words": 1,
-        "KeepReading": 1
+        "Words": 1
       },
       "others": {
         "ThreadLayerMenu": 59
@@ -1714,6 +1734,156 @@
       "from": 0,
       "to": 1,
       "why": "draws nothing but in the Time view by thread, where it is the line's time: a part of its own, so the clock redraws the times and never a row"
+    },
+    {
+      "at": "acknowledge a card's last box > card > Asked",
+      "from": 0,
+      "to": 4,
+      "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
+    },
+    {
+      "at": "acknowledge a card's last box > card > RequestAsked",
+      "from": 0,
+      "to": 4,
+      "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
+    },
+    {
+      "at": "acknowledge a card's last box > card > RequestCard",
+      "from": 0,
+      "to": 4,
+      "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
+    },
+    {
+      "at": "acknowledge a card's last box > card > RequestLine",
+      "from": 0,
+      "to": 4,
+      "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
+    },
+    {
+      "at": "acknowledge a card's last box > card > Response",
+      "from": 0,
+      "to": 4,
+      "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > Asked",
+      "from": 0,
+      "to": 4,
+      "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > RequestAsked",
+      "from": 0,
+      "to": 4,
+      "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > RequestCard",
+      "from": 0,
+      "to": 4,
+      "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > RequestLine",
+      "from": 0,
+      "to": 4,
+      "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > Response",
+      "from": 0,
+      "to": 4,
+      "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > others > Asked",
+      "from": 0,
+      "to": 5,
+      "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > others > RequestAsked",
+      "from": 0,
+      "to": 5,
+      "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > others > RequestCard",
+      "from": 0,
+      "to": 5,
+      "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > others > RequestLine",
+      "from": 0,
+      "to": 5,
+      "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > others > Response",
+      "from": 0,
+      "to": 5,
+      "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
+    },
+    {
+      "at": "acknowledge all of a card > card > Asked",
+      "from": 0,
+      "to": 15,
+      "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
+    },
+    {
+      "at": "acknowledge all of a card > card > RequestAsked",
+      "from": 0,
+      "to": 15,
+      "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
+    },
+    {
+      "at": "acknowledge all of a card > card > RequestCard",
+      "from": 0,
+      "to": 15,
+      "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
+    },
+    {
+      "at": "acknowledge all of a card > card > RequestLine",
+      "from": 0,
+      "to": 15,
+      "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
+    },
+    {
+      "at": "acknowledge all of a card > card > Response",
+      "from": 0,
+      "to": 15,
+      "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > Asked",
+      "from": 0,
+      "to": 1,
+      "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > RequestAsked",
+      "from": 0,
+      "to": 1,
+      "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > RequestCard",
+      "from": 0,
+      "to": 1,
+      "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > RequestLine",
+      "from": 0,
+      "to": 1,
+      "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > Response",
+      "from": 0,
+      "to": 1,
+      "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
     }
   ]
 }

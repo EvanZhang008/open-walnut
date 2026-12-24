@@ -4,6 +4,7 @@
  * served by the threads route.
  *   (a) three questions, the third answered with same naming the others: the pointers stored, every
  *       number, answer and status where it was;
+ *   (a2) he takes the third out by the thread's split route (within), and puts it back;
  *   (b) same="#9" is no message of his there: told once, the rest of the line (its follows and asks) written;
  *   (c) he says they were two questions, the agent answers with same="": the pointers gone, the answers untouched;
  *   (d) the switch off: the line may not say it, and nothing new is stored.
@@ -80,6 +81,19 @@ describe('one question asked three times', () => {
     expect(t.messages.map((m) => !!m.sameAs)).toEqual([false, true, true])
     expect(t.status5!.thread).toBe('read')
   }, 120_000)
+
+  it('(a2) he takes the third one out: a request of its own there, one joined through it stays, and back puts it back', async () => {
+    const within = async (message: string, how: string) => fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${id}/split`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message, within: how }) })
+    const [first, , third] = (await stored(id)).messages
+    const answersBefore = (await stored(id)).messages.map((m) => m.answer?.text)
+    expect((await within(third!.id, 'apart')).status).toBe(200)
+    expect(await questions(id)).toEqual([2, 1])
+    expect((await stored(id)).messages.map((m) => m.answer?.text)).toEqual(answersBefore)
+    expect((await within(third!.id, 'back')).status).toBe(200)
+    expect(await questions(id)).toEqual([3])
+    expect((await within(first!.id, 'apart')).status, 'the one that asked it first').toBe(409)
+    expect((await within(third!.id, 'sideways')).status).toBe(400)
+  }, 60_000)
 
   it('(b) a number that is no message of his there is told, and groups nothing', async () => {
     await answers(id, 'And the daffodils, how deep?', 'Daffodils go 12 cm deep.', ' same="#9" follows="#1" asks="How deep do daffodils go?"')

@@ -1,0 +1,52 @@
+/**
+ * A question joined to an earlier one that asks something else, taken apart again, and put back
+ * (experiment threads_request_response). The agent says which of his messages ask one question
+ * (request-words-write.ts); when it joined two that are not, he takes the later one out in its card's menu,
+ * or an agent does as he says so (the card line's same=""). It becomes a Request of its own on the same
+ * thread: his words, its number and its answers stay where they are, only the pointer goes, and where it
+ * pointed is kept (`apartFrom`), so "back" puts it exactly where it was. Pure but for the write.
+ */
+import { headsOf } from './same-question.js';
+import { Edit, type Msg } from './thread-requests-edit.js';
+import { isPointerThread, requestKey } from './thread-requests.js';
+import { ThreadError, type OrgThread } from './threads-model.js';
+
+export type Within = 'apart' | 'back';
+
+const keyIn = (m: Msg): string | null => (m.req === undefined || m.reactsTo ? null : requestKey(m.req, m.reqNode));
+
+/** `t` with the question of message `id` a Request of its own (`apart`), or joined again where it was (`back`). Itself when it stands so already. Pure. */
+export function withinThread(t: OrgThread, id: string, how: Within): OrgThread {
+  if (t.closed) throw new ThreadError('thread_closed', 409, `Thread ${t.id} is closed.`);
+  const e = new Edit(t);
+  const key = keyIn(e.msgs.find((m) => m.id === id) ?? ({} as Msg));
+  if (!key) throw new ThreadError('no_message', 404, `${id} is no question of his on ${t.id}.`);
+  const own = e.msgs.flatMap((m, i) => (keyIn(m) === key ? [{ m, i }] : []));
+  if (how === 'back') {
+    const was = own.find(({ m }) => m.apartFrom);
+    if (was && !own.some(({ m }) => m.sameAs) && e.msgs.some((m) => m.id === was.m.apartFrom)) e.setMessage(was.i, { sameAs: was.m.apartFrom, apartFrom: undefined });
+    return e.t;
+  }
+  const joined = own.find(({ m }) => m.sameAs);
+  if (!joined) {
+    if (headsOf(e.msgs).has(id)) throw new ThreadError('first_request', 409, `${id} asked it first: take the later one out instead.`);
+    return t;
+  }
+  const to = joined.m.sameAs!;
+  // One joined through it stays with the question it is asked again of, not with this one.
+  const ids = new Set(own.map(({ m }) => m.id));
+  e.msgs.forEach((m, i) => { if (m.sameAs && ids.has(m.sameAs) && !ids.has(m.id)) e.setMessage(i, { sameAs: to }); });
+  e.setMessage(joined.i, { sameAs: undefined, apartFrom: to });
+  return e.t;
+}
+
+/** The same, written on `taskId`'s thread; answers the thread as it stands now. */
+export async function writeWithinThread(taskId: string, threadId: string, message: string, how: Within): Promise<OrgThread> {
+  const { writeThreadsFor } = await import('./threads-store.js');
+  return writeThreadsFor(taskId, (cur) => {
+    const t = cur.threads.find((x) => x.id === threadId && !isPointerThread(x));
+    if (!t) throw new ThreadError('no_thread', 404, `No thread ${threadId} on ${taskId}.`);
+    const out = withinThread(t, message, how);
+    return out === t ? { file: cur, out } : { file: { ...cur, threads: cur.threads.map((x) => (x === t ? out : x)) }, out, changed: { kind: 'updated' as const, threadId } };
+  });
+}

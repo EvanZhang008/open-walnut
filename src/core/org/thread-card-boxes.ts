@@ -86,6 +86,10 @@ export interface CardBox<M extends ViewMessage = ViewMessage> {
   waits?: false;
   /** Only the new words of a box held above the box he pressed in (thread-box-held-above.ts newPartOf): none of his bubbles, no field, no Acknowledge, no menu. */
   part?: true;
+  /** One answer to several of his messages, shown whole in the box of this key alone (web request-one-answer.ts): this box names it. */
+  answeredWith?: string;
+  /** On that box: the same answer as its other messages hold it, read by this box's one Acknowledge. */
+  also?: Array<{ id: string; at: string }>;
 }
 
 export interface BoxesInput<M extends ViewMessage> {

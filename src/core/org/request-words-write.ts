@@ -94,6 +94,8 @@ function withSameQuestion(t: OrgThread, same: readonly number[], saw: Saw, homes
     const key = keyOf(e, n);
     if (!key) return notHere(e, n, homes);
     if (!e.msgs.some((m) => keyIn(m) === key)) return { code: 'opener', why: `#${n} is the first post of ${t.id}, not a message of his` };
+    // He took it out of that question himself: his word stands over the agent's (request-apart.ts).
+    if (key !== own && takenOutOf(e, own, key)) return { code: 'apart', why: `he made #${splitRequestKey(own).req} a request of its own, apart from #${n}` };
     if (key !== own) named.push(key);
   }
   if (!named.length) return { code: 'own', why: `#${splitRequestKey(own).req} is that message itself: name the earlier one it asks again` };
@@ -115,6 +117,13 @@ const firstOf = (e: Edit, key: string): Msg => e.msgs.find((m) => keyIn(m) === k
 function rootOf(e: Edit, key: string): string {
   const head = headsOf(e.msgs).get(firstOf(e, key).id);
   return head === undefined ? key : keyIn(e.msgs.find((m) => m.id === head)!)!;
+}
+
+/** He took request `own` out of the question request `key` stands in. */
+function takenOutOf(e: Edit, own: string, key: string): boolean {
+  const heads = headsOf(e.msgs);
+  const from = e.msgs.find((m) => keyIn(m) === own && m.apartFrom && !m.sameAs)?.apartFrom;
+  return !!from && (heads.get(from) ?? from) === (heads.get(firstOf(e, key).id) ?? firstOf(e, key).id);
 }
 
 /** Request `key` holds one pointer: `from`, a message of it, at message `to`. */

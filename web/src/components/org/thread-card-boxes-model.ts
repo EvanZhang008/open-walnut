@@ -64,13 +64,17 @@ export function boxFootOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'kind' | 'a
   return b.at ? clock(b.at) : b.before ? `before ${clock(b.before)}` : '';
 }
 
+/** The first words of a message of his, as a menu row names it. Pure. */
+export function opening(text: string): string {
+  const words = flat(text);
+  return words.length > 32 ? `${words.slice(0, 32).replace(/\s+\S*$/, '')}…` : words;
+}
+
 /** A box's Split out: his messages in it, each named by its first words when there are several. Pure. */
 export function splitItemsOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'messages'>): Array<{ id: string; label: string }> {
   if (b.messages.length <= 1) return b.messages.map((m) => ({ id: m.id, label: 'Split out' }));
   return b.messages.map((m) => {
-    const words = flat(m.text);
-    const head = words.length > 32 ? `${words.slice(0, 32).replace(/\s+\S*$/, '')}…` : words;
-    return { id: m.id, label: `Split out "${head}"` };
+    return { id: m.id, label: `Split out "${opening(m.text)}"` };
   });
 }
 

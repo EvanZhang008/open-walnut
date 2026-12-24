@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { firstDrawn } from '../../web/src/components/org/drawn-open'
-import { askedWord, headOfBox, requestHeads, runOfBox, runsOf, withStoredReplies } from '../../web/src/components/org/request-runs'
+import { askedWord, headOfBox, inAskedOrder, requestHeads, runOfBox, runsOf, withStoredReplies } from '../../web/src/components/org/request-runs'
 import type { CardBox, CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
 
 type Box = CardBox<OrgThread['messages'][number]>
@@ -40,6 +40,14 @@ describe('the Requests of a thread', () => {
   })
   it('words on their way to the thread are a Request of their own', () => {
     expect(requestHeads(thread([m('m1', 57), m('m2', undefined)])).get('m2')).toMatchObject({ n: 2 })
+  })
+})
+
+describe('the order of a card\'s runs', () => {
+  it('goes by when each was first asked, words of the node by when they came', () => {
+    const x = (id: string, asked: string | null, at: string) => ({ b: { key: id, at, messages: asked ? [{ id, at: asked }] : [] } })
+    const runs = [[x('m2', '02', '03')], [x('u1', null, '04')], [x('m1', '01', '09'), x('m5', '05', '06')]]
+    expect(inAskedOrder(runs).map((r) => r[0]!.b.key)).toEqual(['m1', 'm2', 'u1'])
   })
 })
 

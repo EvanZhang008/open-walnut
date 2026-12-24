@@ -115,7 +115,7 @@ function OpenItem({ c, onOpen, owner, shared, state, onFollowUp: send, tasks, no
         {b.messages.map((m) => <Bubble key={m.id} m={m} t={t} onShow={null} />)}
         <DecisionAloneContext.Provider value={alone}><ThreadDecisionOnly t={t} owner={owner} shared={shared} state={state} onFollowUp={onFollowUp!} now={now} tasks={tasks} said="" /></DecisionAloneContext.Provider>
       </>)
-      : <ThreadCardBoxes t={t} boxes={boxes} now={now} state={state} leave={leave} tasks={tasks} description={null} describedAbove unfolded decides={false} reply={reply} chatSid={owner ? resolveTaskSessionId(owner) : null} {...(owner ? { node: owner.id } : {})} />}
+      : <ThreadCardBoxes t={t} boxes={boxes} now={now} state={state} leave={leave} tasks={tasks} description={null} describedAbove unfolded toCard={() => toCard(t)} decides={false} reply={reply} chatSid={owner ? resolveTaskSessionId(owner) : null} {...(owner ? { node: owner.id } : {})} />}
   </>);
 }
 
@@ -171,7 +171,7 @@ const keepLeft = (list: string, left: Left): void => {
 export interface TimeListHandle { /** Brings a thread's newest conversation for him into view; false: it has none here. */ show: (threadId: string) => boolean }
 
 /** What the model asks of a card here. */
-const factsOf = (a: Parameters<typeof decisionOf>[1], everyAck: boolean): CardFacts => ({ everyAck, decision: (t) => { const d = decisionOf(t, a); return { stored: d.stored, decides: decidesAs(d.kind) }; } });
+const factsOf = (a: Parameters<typeof decisionOf>[1], everyAck: boolean, once: boolean): CardFacts => ({ everyAck, once, decision: (t) => { const d = decisionOf(t, a); return { stored: d.stored, decides: decidesAs(d.kind) }; } });
 
 export function ConversationList({ threads, root, handle, from, name, ...item }: Omit<ItemProps, 'c' | 'open' | 'kept' | 'onOpen' | 'onWrote'> & {
   threads: readonly OrgThread[]; root: RefObject<HTMLElement | null>; handle: Ref<TimeListHandle>; /** The conversation he read as he left this view: drawn to at once when he is back. */ from?: string; /** Which list this is: its node, and what of it he picked to see. */ name: string; whole: (t: OrgThread) => ReactNode;
@@ -185,7 +185,8 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
   const oneCard = useExperimental('threads_one_card');
   const askThreads = useExperimental('ask_threads');
   const everyAck = useExperimental('threads_ack_every_card');
-  const facts = useMemo(() => factsOf({ owner, shared, oneCard, askThreads }, everyAck), [everyAck, owner, shared, oneCard, askThreads]);
+  const once = useExperimental('threads_request_response');
+  const facts = useMemo(() => factsOf({ owner, shared, oneCard, askThreads }, everyAck, once), [everyAck, once, owner, shared, oneCard, askThreads]);
   const made = useMemo(() => new WeakMap<OrgThread, Conversation[]>(), [facts]); // eslint-disable-line react-hooks/exhaustive-deps -- the facts they were made with
   const list = useMemo(() => byConversation(threads, shared, now, facts, made), [threads, shared, now, facts, made]);
   // Back at what he read: the list as he left it, or what he had just written stood at the top and took him there.

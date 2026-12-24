@@ -4,7 +4,7 @@
  */
 import './reads-nothing-switch';
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
-import { fetchOrgThreads, forgetHeldThreads, patchOrgThread, splitOrgThread, type OrgThread, type OrgThreadPatch } from '@/api/org-threads';
+import { fetchOrgThreads, forgetHeldThreads, patchOrgThread, regroupRequest, splitOrgThread, type OrgThread, type OrgThreadPatch } from '@/api/org-threads';
 import { onlyRowOwner, ownerField } from '@/api/thread-owner';
 import { useEvent } from '@/hooks/useWebSocket';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -603,6 +603,24 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     }
   }, [taskId, load]);
 
+  // threads_request_response: one of his questions out of the Request it was joined to, or back in it; `went` hears it before the list is read.
+  const regroup = useLeanCallback(async (threadId: string, messageId: string, within: 'apart' | 'back', went: () => void): Promise<boolean> => {
+    if (!taskId) return false;
+    const node = nodeOf(taskId);
+    if (node.failures.delete(threadId)) notifyLeft();
+    try {
+      await regroupRequest(taskId, threadId, messageId, within);
+      went();
+      void load('split');
+      return true;
+    } catch (err) {
+      log.warn('org-threads', 'question regroup failed', { taskId, threadId, messageId, within, error: err instanceof Error ? err.message : String(err) });
+      node.failures.set(threadId, { how: 'split', why: failureWords(err) });
+      notifyLeft();
+      return false;
+    }
+  }, [taskId, load]);
+
   const heard = useLeanCallback((threadId: string, saved?: OrgThread, words?: string, box?: HeardBox): void => {
     if (!taskId) return;
     const node = nodeOf(taskId);
@@ -655,5 +673,5 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
 
   const catchUp = useThreadsCatchUp(enabled ? taskId : undefined);
   // Kept while nothing in it changed: the Threads list is drawn again only when it does (OrgThreads is memo).
-  return useMemo(() => ({ threads, error, update, split, heard, leave, failureOf, isLeft, subscribeLeft, catchUp }), [threads, error, update, split, heard, leave, failureOf, isLeft, subscribeLeft, catchUp]);
+  return useMemo(() => ({ threads, error, update, split, regroup, heard, leave, failureOf, isLeft, subscribeLeft, catchUp }), [threads, error, update, split, regroup, heard, leave, failureOf, isLeft, subscribeLeft, catchUp]);
 }

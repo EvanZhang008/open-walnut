@@ -10,6 +10,8 @@
   .thread-list-bar.has-line .thread-sweep-top > .thread-sweep-open + .thread-sweep-count { grid-column: 1; }
 }
 
+/* What an item has room for is read from this list, as a card's is from its own (thread-keys-below.css). */
+.org-threads .thread-time-list { container: thread-cards thread-list / inline-size; }
 .thread-time-list { display: flex; flex-direction: column; gap: 8px; }
 .thread-time-item { scroll-margin-block: calc(var(--list-bar, 0px) + 8px) 12px; list-style: none; min-width: 0; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); }
 .thread-time-item.is-line { padding: 0; border-color: transparent; background: none; }

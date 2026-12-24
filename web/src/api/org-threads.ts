@@ -62,6 +62,8 @@ export interface OrgThreadMessage {
   /** threads_request_response: what it asks in the agent's one plain line, and the messages it asks again (`sameAs`) or builds on (`followsTo`). */
   asks?: string;
   sameAs?: string;
+  /** He took it out of the question it was joined to (this one): a Request of its own, which he can put back. */
+  apartFrom?: string;
   followsTo?: string;
 }
 
@@ -323,6 +325,11 @@ export async function replyOnOrgThread(taskId: string, threadId: string, text: s
   // `box`: the box of the card he typed in, in a send's own two fields (src/core/org/box-ref.ts).
   const res = await apiPost<{ thread: OrgThread; message?: OrgThreadMessage }>(base(taskId), { text, thread: threadId, ...(askId ? { ask_id: askId } : {}), ...(key ? { key } : {}), ...pictures, ...(seen?.length ? { card_seen: seen } : {}), ...boxWire(box), ...ownerField(owner, taskId) });
   return { thread: res.thread, ...(res.message ? { message: res.message } : {}) };
+}
+
+/** A question joined to an earlier one on its thread by mistake, a Request of its own again (`apart`); `back` undoes that. Nothing leaves the thread. */
+export async function regroupRequest(taskId: string, threadId: string, messageId: string, within: 'apart' | 'back'): Promise<OrgThread> {
+  return (await apiPost<{ thread: OrgThread }>(`${base(taskId)}/${encodeURIComponent(threadId)}/split`, { message: messageId, within })).thread;
 }
 
 /**

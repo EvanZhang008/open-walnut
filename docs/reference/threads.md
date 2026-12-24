@@ -402,6 +402,12 @@ yet. "Every experiment on" turns it on.
   there it shows its Responses, one stored only as a reply under his message included. What he has in front of him
   never regroups: a box that joins later stays apart until the card is drawn anew (`drawn-open.ts` `runs`). His
   "ok, thanks" and a decision keep their own box; words with no `asks` (older threads) show "Request 2" alone.
+  One answer the thread files under several of his messages is whole in one box, the newest he has not read; the
+  others say "Answered with Request 3" and have no key, and that one Acknowledge names it in every place it is
+  filed (`request-one-answer.ts`; in Time by conversation the messages stand together over it, one item). Two
+  questions joined by mistake come apart by the agent's `same=""` as he says so, or in the card's "...": "Make a
+  separate request" takes the pointer off and keeps where it pointed (`apartFrom`), "Put back into Request 1"
+  restores it (`request-apart.ts`; POST `/tasks/:id/threads/:thread/split` with `within`: `apart` or `back`).
 - **What agents are taught** (stage 3d, 2026-12-10), only while it is in force with numbered
   requests on: `update` among the card rules' states and one sentence right after them
   (`thread-rules.ts` `SAID_STATES`, `SAID_RULE`, `session-context.ts` `withSaid`; 204 bytes, on top

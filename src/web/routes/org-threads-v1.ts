@@ -29,6 +29,7 @@
  *                                                          one that stays open; 409 first_request for the request that opened it,
  *                                                          409 with threads_layers off (nothing moves): core/org/thread-branch-out.ts;
  *                                                          `sendCapabilities` on /api/config lists thread-branch-v1 where it is known)
+ *                                                          (within: 'apart' keeps it in the thread, a Request of its own again, 'back' undoes it: request-apart.ts)
  *                                                          (201), or with merge_into goes straight into that open thread (200,
  *                                                          `merged_into`); `from_closed` when the source closed with it (nothing
  *                                                          was left open on it), which keep_open: true prevents
@@ -1132,6 +1133,15 @@ orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', route(async (req, re
   if (b.keep_open !== undefined && typeof b.keep_open !== 'boolean') throw new RouteError(400, 'bad_request', 'keep_open must be true or false.')
   if (b.request !== undefined && typeof b.request !== 'boolean') throw new RouteError(400, 'bad_request', 'request must be true or false.')
   if (b.request === true && mergeInto) throw new RouteError(400, 'bad_request', 'request branches the request out into a sub-thread of its own: leave merge_into out.')
+  if (b.within !== undefined && b.within !== 'apart' && b.within !== 'back') throw new RouteError(400, 'bad_request', 'within must be apart or back.')
+  if (b.within !== undefined) {
+    if (mergeInto || b.request === true) throw new RouteError(400, 'bad_request', 'within keeps the message in its thread: leave merge_into and request out.')
+    const { writeWithinThread } = await import('../../core/org/request-apart.js')
+    const thread = await writeWithinThread(node, id, message, b.within)
+    log.task.info('org thread question taken apart', { taskId: task.id, ...(node !== task.id ? { owner: node } : {}), threadId: id, message, within: b.within })
+    res.json({ task_id: task.id, thread, within: b.within })
+    return
+  }
   const by = await writerOf(req)
   const turn = mergeInto ? await callerTurn(req, task, by) : undefined
   // reply_turn_threads: the calling session's turn is linked to the thread it made (core/org/turn-wrote.ts).

@@ -116,6 +116,8 @@ export interface RequestFields extends ItemFields {
   sameAs?: string;
   /** His message is a new question that builds on the answer to this one of his (threads_request_response): the agent's word. */
   followsTo?: string;
+  /** He (or an agent for him) took it out of the question it was joined to: the message it pointed at, so it can go back (request-apart.ts). */
+  apartFrom?: string;
   /** What his message asks, in one plain line of the agent's (threads_request_response): the head of its Request on the card; his own words stay as typed. */
   asks?: string;
   /** On the request's head only: its round letter in its thread (A, B, ...). */

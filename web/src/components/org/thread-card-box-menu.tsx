@@ -15,22 +15,26 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 const ICON_CHAT = <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2.5 2.5h11v8.5H6l-3.5 3V2.5z" /></svg>;
 const ICON_SPLIT = <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 12.5V3.5" /><polyline points="4.5 7 8 3.5 11.5 7" /><path d="M3 13.5h10" /></svg>;
 
+const ICON_APART = <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="4" rx="1.2" /><rect x="2.5" y="9.5" width="11" height="4" rx="1.2" /></svg>;
+
 export interface BoxSplit { key: string; label: string; onSelect: () => void }
 
 /** The menu's rows. Pure. */
-export function boxMenuItems(onShow: (() => void) | null, splits: readonly BoxSplit[]): ContextMenuItem[] {
+export function boxMenuItems(onShow: (() => void) | null, splits: readonly BoxSplit[], regroups: readonly BoxSplit[] = []): ContextMenuItem[] {
   return [
     // Only with the chat on screen beside the card (thread-chat-beside.ts).
     ...(onShow ? [{ key: 'show-in-chat', label: 'Show in chat', icon: ICON_CHAT, title: 'Show this message in the chat', onSelect: onShow }] : []),
+    // threads_request_response: a question the agent joined to an earlier one, a Request of its own, or back (RequestCard.tsx).
+    ...regroups.map((x) => ({ key: `regroup-${x.key}`, label: x.label, icon: ICON_APART, title: 'Stays in this thread, with its answers', onSelect: x.onSelect })),
     ...splits.map((x) => ({ key: `split-out-${x.key}`, label: x.label, icon: ICON_SPLIT, title: 'This message is about something else: make it its own thread', onSelect: x.onSelect })),
   ];
 }
 
-export function CardBoxMenu({ label, onShow, splits }: { label: string; onShow: (() => void) | null; splits: readonly BoxSplit[] }) {
+export function CardBoxMenu({ label, onShow, splits, regroups }: { label: string; onShow: (() => void) | null; splits: readonly BoxSplit[]; regroups?: readonly BoxSplit[] }) {
   const anchor = useRef<HTMLSpanElement>(null);
   const button = useLeanCallback(() => anchor.current?.querySelector<HTMLButtonElement>('button') ?? null, []);
   const { menu, buttonProps, close } = useMenuButton(button);
-  const items = useMemo(() => (menu ? boxMenuItems(onShow, splits) : []), [menu, onShow, splits]);
+  const items = useMemo(() => (menu ? boxMenuItems(onShow, splits, regroups) : []), [menu, onShow, splits, regroups]);
   return (
     <span ref={anchor} className="org-thread-box-menu" onPointerDown={(e) => e.stopPropagation()}>
       <button type="button" className="btn btn-sm btn-ghost btn-icon org-thread-box-more" aria-label={label} title="More" data-testid="org-thread-box-more" {...buttonProps}>

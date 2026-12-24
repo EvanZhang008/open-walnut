@@ -5,7 +5,7 @@
      Response 9:14 AM   what was answered that time
 
    The left column names the part, the words start on one line down the card. Narrow (the list, never the window),
-   the plain line takes a row of its own, his time stands at the end of the first row, and an answer runs round its label. */
+   the plain line takes a row of its own, his time stands at the end of the first row, and an answer starts under its label. */
 .org-thread-box.is-request { --request-label: 128px; }
 .org-request-asked { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .org-request-asked + .org-request-asked { margin-top: 6px; }
@@ -40,8 +40,7 @@
   .org-request-meta { order: 2; }
   .org-request-said { width: 100%; max-width: 100%; flex-direction: column; align-items: flex-end; gap: 2px; }
   .org-request-line + .org-request-said > .org-request-when { position: absolute; top: 0; right: 0; }
-  .org-request-response { display: flow-root; }
-  .org-request-response > .org-request-name { float: left; margin-right: 8px; }
+  .org-request-response { display: block; }
   .org-request-words, .org-request-words :is(.org-thread-desc, .org-thread-summary) { display: block; }
 }
 
