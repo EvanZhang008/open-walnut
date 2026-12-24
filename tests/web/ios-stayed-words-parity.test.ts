@@ -20,9 +20,10 @@ describe('the phone says greyed cards as the web does', () => {
     expect(SWIFT).toMatch(/joined\(separator: ", "\)/)
   })
 
+  // The phone keeps a Snooze's words apart from the stay's own word (its Undo puts back what stood before).
   it('handled is a card greyed whole by a press with a word, as the web counts it', () => {
     const web = fs.readFileSync(path.resolve(import.meta.dirname, '../../web/src/components/org/ThreadGroupHead.tsx'), 'utf8')
     expect(web).toMatch(/!!s\?\.whole && !s\.gone && !!s\.word/)
-    expect(SWIFT).toMatch(/handledIDs: Set<String> \{ Set\(stays\.filter \{ \$0\.value\.whole && \$0\.value\.word != nil \}\.keys\) \}/)
+    expect(SWIFT).toMatch(/handledIDs: Set<String> \{ Set\(stays\.filter \{ \$0\.value\.whole && \(\$0\.value\.word != nil \|\| \$0\.value\.snoozed != nil\) \}\.keys\) \}/)
   })
 })
