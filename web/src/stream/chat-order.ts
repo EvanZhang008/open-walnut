@@ -69,6 +69,8 @@ export interface OrderBubble {
   queueId?: string;
   /** pending / received: never reached the CLI. */
   status?: string;
+  /** The message the session was launched with: its live blocks all answer it. */
+  launch?: boolean;
 }
 
 /**
@@ -85,6 +87,7 @@ export function bubbleIndexOf(
   const taken = (bubble.userUuid ? lines.at.get(bubble.userUuid) : undefined)
     ?? (bubble.queueId ? lines.rowAt.get(bubble.queueId) : undefined);
   if (taken !== undefined) return taken;
+  if (bubble.launch && bubble.status === 'delivered') return 0;
   // Not taken yet: it waits in the queue, below everything written so far.
   if (lines.reports || bubble.status === 'pending' || bubble.status === 'received') return blocksLength;
   return Math.min(sentAt ?? blocksLength, blocksLength);

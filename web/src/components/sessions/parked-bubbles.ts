@@ -19,6 +19,7 @@ export interface ParkableBubble {
   queueId: string;
   status: 'pending' | 'received' | 'delivered' | 'failed';
   launch?: boolean;
+  fork?: boolean;
   parked?: boolean;
   serverUndelivered?: boolean;
   failedError?: string;
@@ -47,9 +48,10 @@ export function markBubblesFailed<T extends ParkableBubble>(
   });
 }
 
-/** Whether a bubble heads the conversation as its launch prompt: a delivered one, never a refused one. */
+/** Whether a bubble heads the conversation as its launch prompt: a delivered one, never a refused one,
+ *  and never a fork's, which stands below the history the fork inherited. */
 export function headsAsLaunch(m: ParkableBubble): boolean {
-  return !!m.launch && m.status !== 'failed';
+  return !!m.launch && !m.fork && m.status !== 'failed';
 }
 
 /**

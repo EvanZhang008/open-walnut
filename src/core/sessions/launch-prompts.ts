@@ -23,6 +23,7 @@
  */
 import { bus, eventData } from '../event-bus.js';
 import { launchNamingText } from './launch-naming.js';
+import { isSideThreadLane } from './side-thread-fork.js';
 
 export interface LaunchPrompt {
   /** Stable per session, so a re-read never mints a second bubble. */
@@ -31,6 +32,9 @@ export interface LaunchPrompt {
   text: string;
   /** ISO time the launch was recorded. */
   at: string;
+  /** The session is a fork: its history opens with what it inherited, so this message stands
+   *  below those rows, and the first user row of the history is not its row. */
+  fork?: true;
 }
 
 /** The first turn is long over by then; the cap only bounds a session whose
@@ -47,10 +51,10 @@ export function launchPromptId(sessionId: string): string {
   return `launch-${sessionId}`;
 }
 
-export function noteLaunchPrompt(sessionId: string, text: string, now = Date.now()): void {
+export function noteLaunchPrompt(sessionId: string, text: string, now = Date.now(), fork = false): void {
   if (!sessionId || !text.trim() || text.length > MAX_TEXT_CHARS) return;
   entries.delete(sessionId);
-  entries.set(sessionId, { id: launchPromptId(sessionId), text, at: new Date(now).toISOString(), expiresAt: now + TTL_MS });
+  entries.set(sessionId, { id: launchPromptId(sessionId), text, at: new Date(now).toISOString(), ...(fork ? { fork: true as const } : {}), expiresAt: now + TTL_MS });
   // Map order is insertion order: the first key is the oldest launch.
   while (entries.size > MAX_ENTRIES) {
     const oldest = entries.keys().next().value;
@@ -66,7 +70,7 @@ export function launchPromptFor(sessionId: string, now = Date.now()): LaunchProm
     entries.delete(sessionId);
     return undefined;
   }
-  return { id: e.id, text: e.text, at: e.at };
+  return { id: e.id, text: e.text, at: e.at, ...(e.fork ? { fork: true as const } : {}) };
 }
 
 export function forgetLaunchPrompt(sessionId: string): void {
@@ -81,9 +85,15 @@ export function clearLaunchPrompts(): void {
 /**
  * Which starts have a prompt worth holding. Only a start whose session id is
  * known up front (the native engine's pre-assigned id; ACP engines issue their
- * own), and never a fork or a side-thread lane: a fork's transcript already
- * holds the parent's user rows, and a lane's prompts are plumbing that history
- * hides on purpose.
+ * own), and never a chat lane's, whose prompts are plumbing that history hides
+ * on purpose. A side thread is a lane too, but its first message is the question
+ * the person asked.
+ *
+ * A fork is held like any other start, and marked. Forks were left out until
+ * 2026-12-24, because the panel took the history's first user row for the launch's
+ * own and a fork's history opens with its parent's: every fork (a task's, a side
+ * thread, a move to another host) showed "Claude Code is working…" with the message
+ * just sent nowhere, until the CLI had booted and written it.
  */
 export function launchPromptOfStart(data: {
   message: string;
@@ -91,10 +101,10 @@ export function launchPromptOfStart(data: {
   preassignedSessionId?: string;
   forkedFromSessionId?: string;
   lane?: string;
-}): { sessionId: string; text: string } | null {
-  if (!data.preassignedSessionId || data.forkedFromSessionId || data.lane) return null;
+}): { sessionId: string; text: string; fork?: true } | null {
+  if (!data.preassignedSessionId || (data.lane && !isSideThreadLane(data.lane))) return null;
   const text = launchNamingText(data.message ?? '', data.namingMessage);
-  return text.trim() ? { sessionId: data.preassignedSessionId, text } : null;
+  return text.trim() ? { sessionId: data.preassignedSessionId, text, ...(data.forkedFromSessionId ? { fork: true as const } : {}) } : null;
 }
 
 /**
@@ -108,7 +118,7 @@ export function startLaunchPromptRegistry(): void {
     switch (event.name) {
       case 'session:start': {
         const hit = launchPromptOfStart(eventData<'session:start'>(event));
-        if (hit) noteLaunchPrompt(hit.sessionId, hit.text);
+        if (hit) noteLaunchPrompt(hit.sessionId, hit.text, Date.now(), hit.fork);
         return;
       }
       // By the end of the first turn the transcript holds the prompt, and the

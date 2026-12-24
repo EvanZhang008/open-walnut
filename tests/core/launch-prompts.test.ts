@@ -54,11 +54,23 @@ describe('which starts are recorded', () => {
     expect(launchPromptOfStart({ message: 'plain', preassignedSessionId: SID })).toEqual({ sessionId: SID, text: 'plain' });
   });
 
-  it('not an ACP start (no id yet), a fork, a side-thread lane, or an init-only spawn', () => {
+  it('not an ACP start (no id yet), a chat lane, or an init-only spawn', () => {
     expect(launchPromptOfStart({ message: 'hi' })).toBeNull();
-    expect(launchPromptOfStart({ message: 'hi', preassignedSessionId: SID, forkedFromSessionId: 'parent' })).toBeNull();
-    expect(launchPromptOfStart({ message: 'hi', preassignedSessionId: SID, lane: 'side:parent:q1' })).toBeNull();
+    expect(launchPromptOfStart({ message: 'hi', preassignedSessionId: SID, lane: 'personal:general:c1' })).toBeNull();
     expect(launchPromptOfStart({ message: '', preassignedSessionId: SID })).toBeNull();
+    expect(launchPromptOfStart({ message: '', preassignedSessionId: SID, forkedFromSessionId: 'parent' })).toBeNull();
+  });
+
+  it('every kind of fork, marked as one: a task fork, a move, a side thread', () => {
+    const fork = { sessionId: SID, text: 'hi', fork: true };
+    expect(launchPromptOfStart({ message: 'hi', preassignedSessionId: SID, forkedFromSessionId: 'parent' })).toEqual(fork);
+    expect(launchPromptOfStart({ message: 'hi', preassignedSessionId: SID, forkedFromSessionId: 'parent', lane: 'side:parent:q1' })).toEqual(fork);
+  });
+
+  it('hands the panel the fork mark', () => {
+    startLaunchPromptRegistry();
+    bus.emit(EventNames.SESSION_START, { taskId: 't1', message: 'new words', preassignedSessionId: SID, forkedFromSessionId: 'parent' }, ['session-runner']);
+    expect(launchPromptFor(SID)).toMatchObject({ text: 'new words', fork: true });
   });
 });
 

@@ -10,10 +10,12 @@
  */
 import { describe, it, expect } from 'vitest';
 import { dedupeOptimisticMessages, launchRowIndex } from '@/components/sessions/optimistic-dedup';
+import { headsAsLaunch } from '@/components/sessions/parked-bubbles';
 import { launchBubbleOf } from '@/hooks/useSessionSend';
+import { bubbleIndexOf } from '@/stream/chat-order';
 
-type Row = { role: 'user' | 'assistant'; text: string; injected?: boolean };
-type Bubble = { text: string; status: string; queueId: string; launch?: boolean };
+type Row = { role: 'user' | 'assistant'; text: string; injected?: boolean; timestamp?: string };
+type Bubble = { text: string; status: string; queueId: string; launch?: boolean; fork?: boolean; timestamp?: string };
 
 const launch = (text: string): Bubble => ({ text, status: 'delivered', queueId: 'launch-sid-1', launch: true });
 const sent = (text: string, queueId: string): Bubble => ({ text, status: 'received', queueId });
@@ -87,7 +89,61 @@ describe('launch bubble absorption', () => {
   });
 });
 
+describe('a fork: its history opens with the rows it inherited', () => {
+  const AT = '2026-12-24T10:00:00.000Z';
+  const at = (s: number) => new Date(Date.parse(AT) + s * 1000).toISOString();
+  const forkLaunch = (text: string): Bubble => ({ ...launch(text), fork: true, timestamp: AT });
+  const parent: Row[] = [
+    { role: 'user', text: 'the parent ask', timestamp: at(-600) },
+    { role: 'assistant', text: 'the parent answer', timestamp: at(-590) },
+  ];
+  const own: Row[] = [{ role: 'user', text: 'preamble\n\nmine', timestamp: at(7) }, { role: 'assistant', text: 'ok', timestamp: at(9) }];
+  const left = (rows: Row[], o: Parameters<typeof dedupeOptimisticMessages>[3], bubbles = [forkLaunch('mine')]) =>
+    ids(dedupeOptimisticMessages(bubbles, rows, rows.length, o));
+
+  it('stays while history holds only the inherited rows, also in a window', () => {
+    expect(left(parent, { forkBoundaryIndex: 2 })).toEqual(['launch-sid-1']);
+    expect(left(parent, {})).toEqual(['launch-sid-1']);
+    expect(left(parent, { historyFromStart: false })).toEqual(['launch-sid-1']);
+  });
+
+  it('is absorbed by the first typed row of the fork\'s own part, whatever its words or its clock', () => {
+    expect(left([...parent, ...own], { forkBoundaryIndex: 2 })).toEqual([]);
+    const behind = own.map((r) => ({ ...r, timestamp: at(-300) }));
+    expect(left([...parent, ...behind], { forkBoundaryIndex: 2 })).toEqual([]);
+  });
+
+  it('with no boundary (a window of its own transcript) it is told by time', () => {
+    expect(left([...parent, ...own], { historyFromStart: false })).toEqual([]);
+  });
+
+  it('a window that begins after the launch holds it no more', () => {
+    const later: Row[] = [{ role: 'assistant', text: 'step 400', timestamp: at(900) }];
+    expect(left(later, { historyFromStart: false })).toEqual([]);
+  });
+
+  it('the parent\'s same words do not stand for it, nor its row for a later send', () => {
+    const same: Row[] = [{ role: 'user', text: 'mine', timestamp: at(-5) }, { role: 'assistant', text: 'a', timestamp: at(-3) }];
+    expect(left(same, { forkBoundaryIndex: 2 })).toEqual(['launch-sid-1']);
+    const landed: Row[] = [...parent, { role: 'user', text: 'mine', timestamp: at(7) }];
+    expect(left(landed, { forkBoundaryIndex: 2 }, [forkLaunch('mine'), { ...sent('mine', 'qm-2'), timestamp: at(8) }])).toEqual(['qm-2']);
+  });
+
+  it('does not head the conversation, and stands before every live block', () => {
+    expect(headsAsLaunch(forkLaunch('mine') as Parameters<typeof headsAsLaunch>[0])).toBe(false);
+    expect(headsAsLaunch(launch('mine') as Parameters<typeof headsAsLaunch>[0])).toBe(true);
+    for (const reports of [false, true]) {
+      const lines = { at: new Map(), rowAt: new Map(), indices: [], reports } as Parameters<typeof bubbleIndexOf>[1];
+      expect(bubbleIndexOf(forkLaunch('mine'), lines, 5, 5)).toBe(0);
+    }
+  });
+});
+
 describe('launchBubbleOf', () => {
+  it('keeps the fork mark', () => {
+    expect(launchBubbleOf({ id: 'launch-s', text: 'hi', at: 'x', fork: true })).toMatchObject({ launch: true, fork: true });
+  });
+
   it('builds a delivered launch bubble with the display text', () => {
     const b = launchBubbleOf({ id: 'launch-s', text: 'hello there', at: '2026-09-28T00:00:00.000Z' });
     expect(b).toMatchObject({ role: 'user', text: 'hello there', queueId: 'launch-s', status: 'delivered', launch: true, timestamp: '2026-09-28T00:00:00.000Z' });

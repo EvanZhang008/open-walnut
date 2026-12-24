@@ -363,6 +363,9 @@ export interface OptimisticMessage extends SessionHistoryMessage {
    *  the conversation, above every persisted row, until the first typed user row
    *  history shows absorbs it (optimistic-dedup.ts). */
   launch?: boolean;
+  /** With `launch`: the session is a fork. Its message stands below the rows it inherited and
+   *  above everything its own turn writes, until its own row shows. */
+  fork?: boolean;
   /** The server holds this row behind a line it is still confirming (read back
    *  from session:get-queue on load, so a reload keeps the waiting note). */
   heldReason?: string;
@@ -3635,7 +3638,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // queueIds for the lifetime of this session view (cleared on session switch).
   const visibleOptimistic = allOptimistic.filter(m => !consumedQueueIds.current.has(m.queueId));
   const deduped = dedupeOptimisticMessages(visibleOptimistic, loadedMessages, turnWatermark.current,
-    { historyFromStart, gaps, claimed: consumedRowKeys.current });
+    { historyFromStart, gaps, claimed: consumedRowKeys.current, forkBoundaryIndex: loadedForkBoundary });
   if (deduped.length !== visibleOptimistic.length) {
     const keptIds = new Set(deduped.map(m => m.queueId));
     for (const m of visibleOptimistic) {
@@ -3682,6 +3685,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // must not leave it pinned under the answer.
   // A refused launch prompt is no head: it is the message that was not sent, drawn in
   // the timeline with its Retry and waiting words (parked-bubbles.ts headsAsLaunch).
+  // Nor is a fork's: it stands below the rows the fork inherited, before every live
+  // block (stream/chat-order.ts bubbleIndexOf), since they all answer it.
   const launchHead = deduped.filter(headsAsLaunch);
   const timelineOptimistic = launchHead.length > 0 ? deduped.filter(m => !headsAsLaunch(m)) : deduped;
   // A reader takes the publisher's anchor (timeline-share.ts sentAt): it may have mounted

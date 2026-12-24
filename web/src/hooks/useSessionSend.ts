@@ -299,10 +299,10 @@ export function stripSendPrefixes(message: string): string {
  * starts 'delivered'. `launch` is what lets history absorb it by position rather
  * than by text: see optimistic-dedup.ts.
  */
-export function launchBubbleOf(p: { id: string; text: string; at: string }): OptimisticMessage | null {
+export function launchBubbleOf(p: { id: string; text: string; at: string; fork?: boolean }): OptimisticMessage | null {
   const text = stripSendPrefixes(p.text);
   if (!p.id || !text.trim()) return null;
-  return { role: 'user', text, timestamp: p.at, queueId: p.id, status: 'delivered', launch: true };
+  return { role: 'user', text, timestamp: p.at, queueId: p.id, status: 'delivered', launch: true, ...(p.fork ? { fork: true } : {}) };
 }
 
 /**
@@ -436,7 +436,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
       const sid = activeSessionId;
       wsClient.sendRpc<{
         messages: QueueRowWire[];
-        launchPrompt?: { id: string; text: string; at: string };
+        launchPrompt?: { id: string; text: string; at: string; fork?: boolean };
       }>(
         'session:get-queue',
         { sessionId: activeSessionId }

@@ -55,6 +55,8 @@ interface OptimisticLike {
   timestamp?: string;
   /** The session's launch prompt (see launchRowIndex). */
   launch?: boolean;
+  /** With `launch`: the session is a fork (see forkLaunchRowIndex). */
+  fork?: boolean;
   /** qm-… once the send RPC resolved; client tempId before that. */
   queueId?: string;
   /** Text the server actually enqueued, when it differs from `text` (image refs
@@ -201,6 +203,23 @@ export function launchRowIndex(messages: readonly PersistedLike[]): number {
   return messages.findIndex((m) => m.role === 'user' && !m.injected && typedUserText(m.text).trim().length > 0);
 }
 
+/**
+ * Where a FORK's history holds its launch prompt. The rows it inherited come first, so its row is
+ * the first typed one of the fork's own part (`forkBoundaryIndex`, where the server joined the two).
+ * A window of the fork's own transcript has no boundary (the copy the CLI made of the parent is in
+ * it): there it is the first typed row not older than the launch, minus the clock slack. The copied
+ * rows keep the times they were first written.
+ */
+export function forkLaunchRowIndex(messages: readonly PersistedLike[], launchedAt: string | undefined, forkBoundaryIndex?: number): number {
+  const floor = tsMs(launchedAt);
+  return messages.findIndex((m, i) => {
+    if (m.role !== 'user' || m.injected || typedUserText(m.text).trim().length === 0) return false;
+    if (forkBoundaryIndex !== undefined) return i >= forkBoundaryIndex;
+    const ms = tsMs(m.timestamp);
+    return floor !== undefined && ms !== undefined && ms >= floor - BUBBLE_CLOCK_SLACK_MS;
+  });
+}
+
 /** Window start for the dedup scan. Exported for direct edge-case tests. */
 export function dedupScanStart(prevMsgLen: number, messagesLen: number): number {
   if (messagesLen < prevMsgLen) return 0; // shrink: rewritten history, scan all
@@ -250,13 +269,15 @@ export function dedupeOptimisticMessages<T extends OptimisticLike>(
   /** false when `messages` is a tail window with older rows unloaded: the
    *  launch row then sits before it (see launchRowIndex). `gaps`: stretches
    *  of the transcript missing from INSIDE `messages` (history-gap.ts). */
-  { historyFromStart = true, gaps, claimed }: {
+  { historyFromStart = true, gaps, claimed, forkBoundaryIndex }: {
     historyFromStart?: boolean;
     gaps?: readonly GapSpan[];
     /** Rows (dedupRowKey) that stood for a bubble an earlier call hid: never anyone's
      *  twin again. The keys of the rows this call takes are added. The caller keeps it
      *  as long as its sticky consumption (SessionChatHistory: per session view). */
     claimed?: Set<string>;
+    /** Where a fork's own part begins in `messages`, when the server said so. */
+    forkBoundaryIndex?: number;
   } = {},
 ): T[] {
   // This runs on every render of the timeline; with nothing to absorb there is
@@ -443,11 +464,17 @@ export function dedupeOptimisticMessages<T extends OptimisticLike>(
   // window's first user row is some later message: the launch row is above the
   // window, and the panel's Initial Prompt row stands for it.
   const launchAt = optimistic.findIndex((m) => m.launch && m.status !== 'failed');
-  const launchFound = launchAt >= 0 && historyFromStart ? launchRowIndex(messages) : -1;
+  // A fork's message is looked for below what it inherited, in a window too: the rows above the
+  // window are its parent's, so a window that does not hold its row proves nothing (only one that
+  // begins after the launch does, pass 5).
+  const launch = launchAt >= 0 ? optimistic[launchAt] : undefined;
+  const launchFound = !launch ? -1
+    : launch.fork ? forkLaunchRowIndex(messages, launch.timestamp, forkBoundaryIndex)
+      : historyFromStart ? launchRowIndex(messages) : -1;
   // A row a bubble's uuid already claimed is that bubble's, never the launch's.
   const launchRow = uuidClaimed.has(launchFound) ? -1 : launchFound;
   if (launchRow >= 0) { retireRow(launchRow); tookRows.push({ row: launchRow, by: launchAt }); }
-  const launchAbsorbed = !historyFromStart || launchRow >= 0;
+  const launchAbsorbed = (!historyFromStart && !launch?.fork) || launchRow >= 0;
 
   // The exact evidence first, for every bubble, so the rows it names are out of the
   // multisets before any text match runs.
@@ -593,7 +620,7 @@ export function dedupeOptimisticMessages<T extends OptimisticLike>(
   // and among the loaded rows a missing one is a real mismatch that must stay visible.
   const spans = unloadedSpans(messages, historyFromStart, gaps);
   for (let i = 0; spans.length > 0 && i < optimistic.length; i++) {
-    if (state[i] !== 'open' || optimistic[i].status !== 'delivered' || optimistic[i].launch) continue;
+    if (state[i] !== 'open' || optimistic[i].status !== 'delivered' || (optimistic[i].launch && !optimistic[i].fork)) continue;
     const ms = floorOf(optimistic[i]);
     if (ms !== undefined && isUnloadedAt(ms + BUBBLE_CLOCK_SLACK_MS, spans)) state[i] = 'window';
   }
