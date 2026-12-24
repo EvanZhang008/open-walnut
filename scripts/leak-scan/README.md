@@ -34,6 +34,18 @@ core.hooksPath`, `HUSKY=0`). Strict mode (the maintainer's machines, where
 gitleaks. A range is judged by its BASE commit's own `scripts/leak-scan` and `.gitleaks.toml`,
 so a change cannot loosen the scan that judges it.
 
+A push of someone else's project from our fork carries upstream commits we did not write (after
+a rebase, all of them since the last push). A hit in one is left out only when GitHub, asked
+without credentials, says the pushed repository is a fork of a public repository of another
+account and that repository's default branch holds the commit, and neither its author nor its
+committer is us. A local remote named `upstream` proves nothing and is not read; a pull request's
+ref is not the default branch; rebase onto upstream rather than merge it (a merge commit is ours,
+and shows upstream's lines as added by us); no answer means every hit stands. Our own commits are judged in
+full, and so is every push of Walnut itself.
+
+The maintainer's public signature passes in the author and committer fields only, whole and
+exact; the same words in a file or a message are judged.
+
 History hits found when a rule is added are fixed forward, never rewritten: their
 fingerprints sit in the private rules' baseline (`build-rules.mjs --baseline`) and gitleaks'
 in `.gitleaksignore`, both bound to the old commit, so only new commits are judged in full.
@@ -45,6 +57,7 @@ in `.gitleaksignore`, both bound to the old commit, so only new commits are judg
 | `core.mjs` | Matching: regex rules for shapes, hashed term rules for exact words. |
 | `leak-scan.mjs` | The CLI. Scans files and directories, opens `.tgz`/`.tar`/`.zip`/`.gz` (and mounts a `.dmg` on macOS), reads binaries through their printable runs. Exit 0 clean, 1 hits, 2 error. `--redact` prints the rule and the place, never the text. |
 | `scan-git.mjs` | The git gate (above). Exit 0 clean, 1 hits, 2 could not check. |
+| `public-upstream.mjs` | Asks GitHub which commits of a fork's push its public upstream already holds. |
 | `scan-push.sh` | The pre-push half: reads a pre-push hook's refs and runs `scan-git.mjs` on each pushed range and tag. |
 | `check-on-github.sh` | The pre-push step that gets a commit its "Scan new commits" status from the Leak gate on main before it becomes main (above). |
 | `shapes.tsv` | Committed shape rules (credential formats), for everyone, contributors and forks included. |

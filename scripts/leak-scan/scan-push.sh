@@ -14,6 +14,13 @@ scanner="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/scan-git.mjs"
 [ -f "$scanner" ] || { echo "Push blocked: $scanner is missing, so this push cannot be scanned for leaks." >&2; exit 1; }
 command -v bun >/dev/null 2>&1 || { echo "Push blocked: bun is not installed, so this push cannot be scanned for leaks." >&2; exit 1; }
 
+# the objects a push sends, never what a replace ref or a graft shows in their place
+export GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null/none
+
+# Bun reads the bunfig.toml (a preload is code) and .env of the folder it starts in: start it
+# outside the repository, whose files the push may have changed. Every path below is absolute.
+scan() { (cd / && bun "$scanner" --repo "$top" "$@"); }
+
 refs=$(cat)
 have_listed=0 have=""
 rc=0
@@ -25,7 +32,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   if [ "$(git cat-file -t "$local_sha" 2>/dev/null)" = tag ]; then
     msg=$(mktemp "${TMPDIR:-/tmp}/scan-push-tag.XXXXXX")
     git cat-file tag "$local_sha" | sed '1,/^tagger /{/^tagger /!d;}' > "$msg"
-    bun "$scanner" --repo "$top" --message-file "$msg" || rc=1
+    scan --message-file "$msg" || rc=1
     rm -f "$msg"
   fi
   if [ -z "$tip" ]; then
@@ -56,7 +63,13 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   [ "$base" != "$tip" ] || continue
   if [ "$base" = "$ZERO" ]; then n=$(git rev-list --count "$tip"); else n=$(git rev-list --count "$base..$tip"); fi
   echo "Scanning $local_ref for leaks ($n new commit(s))…"
-  bun "$scanner" --repo "$top" --range "$base..$tip" || rc=1
+  # A repository without this scanner may be our fork of someone else's: say where the push goes,
+  # so a hit in a commit already public in its upstream is not held against us. Walnut, and any
+  # fork of it, gets no such exception.
+  pushed=()
+  if [ -n "${2:-}" ] && ! git cat-file -e "$tip:scripts/leak-scan/scan-git.mjs" 2>/dev/null \
+    && ! git cat-file -e "$base:scripts/leak-scan/scan-git.mjs" 2>/dev/null; then pushed=(--pushed-to "$2"); fi
+  scan --range "$base..$tip" ${pushed[@]+"${pushed[@]}"} || rc=1
 done <<< "$refs"
 
 if [ $rc != 0 ]; then

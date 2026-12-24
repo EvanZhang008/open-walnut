@@ -31,6 +31,9 @@
  *
  * Options: --redact (the rule and the place, never the text: public logs), --repo <dir>,
  * --fingerprints (history: print each new hit's fingerprint, for the baseline).
+ * --pushed-to <url> (a range, from scan-push.sh): when that GitHub repository is a fork, a hit in
+ * a commit its public upstream already holds and we did not write is not ours; GitHub is asked,
+ * and only when something hit (public-upstream.mjs). No answer: every hit stands.
  * There is no option to skip a check, and none will be added: a hit is fixed by rewording.
  * Exit: 0 clean, 1 hits, 2 could not check.
  */
@@ -42,6 +45,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseSource } from './build-rules.mjs'
 import { binaryHits, compileRules, decodeRules, loadRules, printableRuns, scanText } from './core.mjs'
+import { publicCommits } from './public-upstream.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ZERO = /^0+$/
@@ -55,6 +59,15 @@ const ASSET_DIRS = /^(site\/assets|docs|web\/public|ios\/assets|desktop(-windows
 const PRIVATE_DATA = /(^|\/)\.open-walnut\/|(^|\/)\.claude\/projects\/|(^|\/)\.walnut\/(tasks|sessions|memory|notes)/
 const STORE_FILE = /(^|\/)(tasks|sessions|chat-history[a-z-]*|conversations|human-inbox[a-z-]*)\.json$|\.jsonl$/
 const FIXTURES = /^tests\/(fixtures|setup)\//
+
+// what profile-leak-rules.mjs calls its rules
+const PROFILE_LABEL = 'user-profile-text'
+// sha256 of each "Name <address>" the maintainer signs public commits with
+const PUBLIC_SIGNATURES = new Set([
+  '8192efaa888ebb0819b04e13ea1c04d92cce25a1421556c640cd91c6b3d3cf63',
+  '10e98fa5ad229c32ecb65e15de8881779df6a43b96c09efe8f12f857aa9129fb',
+])
+const signatureIn = (known, text) => known.has(createHash('sha256').update(text).digest('hex'))
 
 export const FIX = 'Replace the flagged text with neutral invented words (or move the file), then commit again. No flag skips this scan.'
 
@@ -82,9 +95,10 @@ export function findPrivate(opts, repo, env = process.env, strict = false) {
     const raw = env[opts.rulesEnv]
     return raw && raw.trim() ? decodeRules(raw) : null
   }
-  const file = opts.rules
+  // a relative path is the repository's: scan-push.sh starts this from /
+  const file = path.resolve(repo, opts.rules
     || (gitOut(repo, ['config', ...(strict ? ['--global'] : []), '--path', '--get', 'walnut.leakRules'], { ok: true }) || '').trim()
-    || path.join(os.homedir(), '.config/walnut-leak/leak-rules.json')
+    || path.join(os.homedir(), '.config/walnut-leak/leak-rules.json'))
   return fs.existsSync(file) ? decodeRules(fs.readFileSync(file, 'utf8')) : null
 }
 
@@ -340,14 +354,14 @@ function fingerprint(commit, where, label) {
 }
 
 function hitOf(commit, label, where, snip) {
-  return { label, where: `${where}${commit ? ` (commit ${commit.slice(0, 10)})` : ''}`, snip, fp: fingerprint(commit, where, label) }
+  return { label, commit, where: `${where}${commit ? ` (commit ${commit.slice(0, 10)})` : ''}`, snip, fp: fingerprint(commit, where, label) }
 }
 
 /**
  * The hits of one unit's text: [{ label, where, snip, fp }]. The files whose bytes must be read
  * (their size, a binary's text) go on `pending` as { commit, path, blob, binary }.
  */
-export function checkUnit(unit, { ruleSets, privateRules, pending }) {
+export function checkUnit(unit, { ruleSets, privateRules, pending, publicSignatures = PUBLIC_SIGNATURES }) {
   const hits = []
   const add = (label, where, snip) => hits.push(hitOf(unit.commit, label, where, snip))
   for (const f of unit.files) {
@@ -360,10 +374,15 @@ export function checkUnit(unit, { ruleSets, privateRules, pending }) {
     const lines = unit.message.split('\n').map((t, i) => [i + 1, t])
     for (const h of scanLines(ruleSets, lines)) add(h.label, `commit message line ${h.line}`, h.snip)
   }
-  // identities: only the private rules (a work address); a contributor's own address is theirs to publish
+  // identities: only the private rules (a work address); a contributor's own address is theirs to
+  // publish. The maintainer's public signature is a line of their private profile too: here, whole
+  // and exact, it is no leak; the same words in a file or a message still are.
   if (privateRules) {
     for (const [who, text] of [['author', unit.author], ['committer', unit.committer]]) {
-      if (text) for (const h of scanLines([privateRules], [[0, text]])) add(h.label, `commit ${who}`, h.snip)
+      if (text) for (const h of scanLines([privateRules], [[0, text]])) {
+        if (h.label === PROFILE_LABEL && signatureIn(publicSignatures, text)) continue
+        hits.push({ ...hitOf(unit.commit, h.label, `commit ${who}`, h.snip), identity: true })
+      }
     }
   }
   return hits
@@ -470,6 +489,7 @@ export function runGitleaks({ repo, mode, logOpts, configRev, env = process.env 
     return {
       hits: found.map((f) => ({
         label: `gitleaks:${f.RuleID}`,
+        commit: mode === 'staged' ? null : f.Commit || null,
         where: `${f.File}:${f.StartLine}${f.Commit && mode !== 'staged' ? ` (commit ${f.Commit.slice(0, 10)})` : ''}`,
         snip: f.Match || '',
         fp: f.Fingerprint || '',
@@ -483,7 +503,7 @@ export function runGitleaks({ repo, mode, logOpts, configRev, env = process.env 
 // ── Running ─────────────────────────────────────────────────────────────────
 
 function parseArgs(argv) {
-  const o = { mode: null, arg: null, rules: null, rulesEnv: null, strict: false, redact: false, repo: process.cwd(), fingerprints: false }
+  const o = { mode: null, arg: null, rules: null, rulesEnv: null, strict: false, redact: false, repo: process.cwd(), fingerprints: false, pushedTo: null }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--staged') o.mode = 'staged'
@@ -497,6 +517,7 @@ function parseArgs(argv) {
     else if (a === '--redact') o.redact = true
     else if (a === '--repo') o.repo = argv[++i]
     else if (a === '--fingerprints') o.fingerprints = true
+    else if (a === '--pushed-to') o.pushedTo = argv[++i]
     else throw new Error(`unknown option ${a} (there is no option to skip a check)`)
   }
   if (!o.mode) throw new Error('pass --staged, --range <A>..<B>, --history [<rev>], --message-file <f> or --text <path>')
@@ -554,6 +575,10 @@ export async function run(argv, { env = process.env, log = console.log, err = co
   let o
   try { o = parseArgs(argv) } catch (e) { err(`scan-git: ${e.message}`); return 2 }
   o.repo = path.resolve(o.repo)
+  // Read the objects a push sends: a replace ref or a graft shows this clone another commit in
+  // their place, and git pushes the real one.
+  process.env.GIT_NO_REPLACE_OBJECTS = '1'
+  process.env.GIT_GRAFT_FILE = '/dev/null/none' // no such file: an empty one makes git print a hint
   const again = reexecFromBase(o, argv)
   if (again !== null) return again
   const strict = isStrict(o, env)
@@ -573,9 +598,14 @@ export async function run(argv, { env = process.env, log = console.log, err = co
 
   const hits = []
   let units = 0
+  const signed = [] // who signed each commit, for --pushed-to
   const pending = []
   const ctx = { ruleSets, privateRules, pending }
-  const onUnit = (u) => { units++; for (const h of checkUnit(withRawOnly(u), ctx)) hits.push(h) }
+  const onUnit = (u) => {
+    units++
+    if (o.pushedTo) signed.push({ commit: u.commit, author: u.author, committer: u.committer })
+    for (const h of checkUnit(withRawOnly(u), ctx)) hits.push(h)
+  }
   try {
     if (o.mode === 'message') {
       // everything git may keep (a comment character or cleanup mode can keep '#' lines); not the
@@ -622,7 +652,17 @@ export async function run(argv, { env = process.env, log = console.log, err = co
   }
 
   const known = hits.filter((h) => baseline.has(h.fp))
-  const fresh = hits.filter((h) => !baseline.has(h.fp))
+  let fresh = hits.filter((h) => !baseline.has(h.fp))
+  if (fresh.length && o.pushedTo && o.mode === 'range') {
+    try {
+      const [a, b] = o.arg.split('..')
+      const { upstream, commits } = await publicCommits({ repo: o.repo, pushUrl: o.pushedTo, range: ZERO.test(a) ? b : o.arg, units: signed, isOurs: (who) => signatureIn(PUBLIC_SIGNATURES, who) })
+      // an identity a private rule names may be ours under another address: it always stands
+      const left = fresh.filter((h) => h.identity || !commits.has(h.commit))
+      if (left.length < fresh.length) log(`scan-git: ${fresh.length - left.length} hit(s) left out: in commits already public in ${upstream.repo} (${upstream.branch} at ${upstream.sha.slice(0, 10)}, GitHub says) and not signed by us`)
+      fresh = left
+    } catch (e) { err(`scan-git: note: no commit counts as already public upstream: ${e.message}`) }
+  }
   for (const h of fresh) {
     log(`scan-git: BLOCKED ${h.label} at ${h.where}${o.redact ? '' : `: ${JSON.stringify(h.snip)}`}`)
     if (o.fingerprints) log(`scan-git: fingerprint ${h.fp}`)

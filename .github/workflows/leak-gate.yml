@@ -114,6 +114,8 @@ jobs:
           UPSTREAM: ${{ github.repository == 'EvanZhang008/open-walnut' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
         run: |
           set -euo pipefail
+          # bun runs the bunfig.toml preload of the folder it starts in: not the scanned commit's
+          repo=$PWD; cd /
           rules=()
           if [ -n "$LEAK_SCAN_RULES" ]; then rules=(--rules-env LEAK_SCAN_RULES); export WALNUT_LEAK_STRICT=1
           elif [ "$UPSTREAM" = true ]; then echo "::error::The LEAK_SCAN_RULES secret is not set (scripts/leak-scan/README.md)"; exit 1
@@ -121,11 +123,11 @@ jobs:
           if [ "$PART" = "full history" ] && [ -n "$COMMIT" ]; then
             echo "A commit checked before its push: its new commits are the check (the full history runs on the push of main)."
           elif [ "$PART" = "full history" ]; then
-            bun "$RUNNER_TEMP/judge/scripts/leak-scan/scan-git.mjs" --repo . --history "$HEAD_SHA" --redact "${rules[@]}"
+            bun "$RUNNER_TEMP/judge/scripts/leak-scan/scan-git.mjs" --repo "$repo" --history "$HEAD_SHA" --redact "${rules[@]}"
           elif [ -z "$BASE" ] || [ "$BASE" = "$HEAD_SHA" ]; then
             echo "No new commits to scan."
           else
-            bun "$RUNNER_TEMP/judge/scripts/leak-scan/scan-git.mjs" --repo . --range "$BASE..$HEAD_SHA" --redact "${rules[@]}"
+            bun "$RUNNER_TEMP/judge/scripts/leak-scan/scan-git.mjs" --repo "$repo" --range "$BASE..$HEAD_SHA" --redact "${rules[@]}"
           fi
       - name: Report the check on the commit
         if: always() && inputs.commit != '' && matrix.part == 'new commits' && github.ref == 'refs/heads/main'

@@ -91,7 +91,7 @@ describe('every path to GitHub runs the leak scan', () => {
   it('the scanner offers no skip: only its documented options exist', () => {
     const src = read('scripts/leak-scan/scan-git.mjs')
     const opts = [...src.matchAll(/a === '(--[a-z-]+)'/g)].map((m) => m[1]).sort()
-    expect(opts).toEqual(['--fingerprints', '--history', '--message-file', '--range', '--redact', '--repo', '--rules', '--rules-env', '--staged', '--strict', '--text'])
+    expect(opts).toEqual(['--fingerprints', '--history', '--message-file', '--pushed-to', '--range', '--redact', '--repo', '--rules', '--rules-env', '--staged', '--strict', '--text'])
   })
 
   it('the private push scanner path in the pre-push hook still runs after the committed scan', () => {
@@ -116,11 +116,20 @@ describe('the Leak gate workflow scans every push and pull request, new commits 
     expect(wf.on.pull_request).toBeNull()
   })
 
+  it('starts bun outside the scanned checkout, whose bunfig.toml preload would run first', () => {
+    const run = scan.run!
+    expect(run.indexOf('repo=$PWD; cd /')).toBeGreaterThan(-1)
+    expect(run.indexOf('repo=$PWD; cd /')).toBeLessThan(run.indexOf('bun "$RUNNER_TEMP'))
+    // the push scan has one place that starts bun, the same way
+    const push = read('scripts/leak-scan/scan-push.sh').split('\n').filter((l) => /\bbun "/.test(l))
+    expect(push).toEqual(['scan() { (cd / && bun "$scanner" --repo "$top" "$@"); }'])
+  })
+
   it('scans the new commits and the whole history, redacted, with the full clone', () => {
     expect(job.strategy?.matrix?.part).toEqual(['new commits', 'full history'])
     expect(steps.find((s) => s.uses?.startsWith('actions/checkout'))?.with?.['fetch-depth']).toBe(0)
-    expect(scan.run).toMatch(/judge\/scripts\/leak-scan\/scan-git\.mjs" --repo \. --history "\$HEAD_SHA" --redact "\$\{rules\[@\]\}"/)
-    expect(scan.run).toMatch(/judge\/scripts\/leak-scan\/scan-git\.mjs" --repo \. --range "\$BASE\.\.\$HEAD_SHA" --redact "\$\{rules\[@\]\}"/)
+    expect(scan.run).toMatch(/judge\/scripts\/leak-scan\/scan-git\.mjs" --repo "\$repo" --history "\$HEAD_SHA" --redact "\$\{rules\[@\]\}"/)
+    expect(scan.run).toMatch(/judge\/scripts\/leak-scan\/scan-git\.mjs" --repo "\$repo" --range "\$BASE\.\.\$HEAD_SHA" --redact "\$\{rules\[@\]\}"/)
     // judged by the base commit's scanner, never the pushed one
     const judge = steps.find((s) => (s.name ?? '').startsWith('The scanner that judges'))!
     expect(judge.run).toMatch(/git archive "\$from" scripts\/leak-scan/)
