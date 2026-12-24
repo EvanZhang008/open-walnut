@@ -166,6 +166,19 @@ test('he chooses while the turn still goes on: the card says what he chose, and 
     expect(await cards.last().textContent(), 'said on its own card alone').not.toContain('Chose')
     expect(await chosen.getByTestId('chat-thread-card-foot-line').count(), 'and adds no line to it').toBe(0)
   }, 3_000)
+  // Its choices take no second one, whoever has the focus: a row drawn anew once left them on for the keyboard.
+  const stood = () => chosen.evaluate((e) => ({
+    tall: Math.round(e.getBoundingClientRect().height),
+    title: Math.round(e.querySelector('[data-testid="chat-thread-card-title"]')!.getBoundingClientRect().left - e.getBoundingClientRect().left),
+    off: [...e.querySelectorAll<HTMLButtonElement>('[data-testid="org-answer-option"]')].map((b) => [b.disabled, getComputedStyle(b).backgroundColor]),
+  }))
+  const one = await stood()
+  expect(one.off.map(([off]) => off)).toEqual([true, true])
+  // A second message on the thread draws the row anew: it stands as it did.
+  await say([`<walnut-card open="${id}"/>`, HOSE, `<walnut-card thread="${id}" state="answered" latest="Watered in"/>`], await open('p5'), 'are they watered?')
+  await expect(cards.last()).toContainText('Watered in', { timeout: 90_000 })
+  await expect(cards.last()).toHaveAttribute('data-foot', 'ack', { timeout: 60_000 })
+  await holdsStill(page, async () => expect(await stood(), 'as it stood').toEqual(one), 4_000)
   // His Reply from it: how it stands is said in that same row, so it keeps its height. Read in the frame that says it:
   // the next turn's reply folds the card here, as the mock session keeps no row of his between the two.
   const before = await chosen.evaluate((e) => Math.round(e.getBoundingClientRect().height))

@@ -134,9 +134,13 @@ const pageKeys = () => {
 const askedHere = pageKeys();
 /** Those of them he chose on: such a card says so for good, its thread's newer cards below or not. */
 const chosenHere = pageKeys();
-/** The words a card said when he chose on it, by the same key: the turn's end joins what its reply said on the thread later. */
-const chosenWords = new Map<string, string>();
-const CHOSEN_WORDS_MAX = 200;
+/**
+ * How a card stood when he chose on it, by the same key: its words (the turn's end joins what its reply said on the
+ * thread later), its head's word, whose room the new one takes, and its foot's status, whose room stays. A row is drawn
+ * anew as its turn or a later one ends, and read from the thread then, the card came back in another size.
+ */
+const chosenLook = new Map<string, { words: string; head: string | undefined; status: ReturnType<typeof boxStatusOf> | null }>();
+const CHOSEN_LOOK_MAX = 200;
 
 export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowStreaming, scope, streaming, md }: {
   piece: Extract<ChatPiece, { kind: 'card' }>;
@@ -213,8 +217,10 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   // Its words as drawn under the title, never saying the title again (thread-tldr.ts bodyWithoutTitle).
   // Once he chose, those it said then stay over its decision, and what the turn said on the thread after them stands under it.
   const askKey = `${at.id}\n${piece.tag?.ask ?? words}`;
-  const wordsThen = chosenWords.get(askKey);
-  const saidThen = wordsThen && words.startsWith(wordsThen) ? wordsThen : words;
+  // Only this card's own: the same question asked again later is another card, with words of its own.
+  const lookKept = chosenLook.get(askKey);
+  const lookThen = lookKept && (lookKept.words ? words.startsWith(lookKept.words) : !words) ? lookKept : undefined;
+  const saidThen = lookThen?.words || words;
   const saidSince = words.slice(saidThen.length).trim();
   const shown = bodyWithoutTitle(saidThen, title);
   const merged = at.id !== piece.thread && !at.gone;
@@ -358,9 +364,15 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   useLayoutEffect(() => { if (decides) askedHere.add(askKey); }, [decides, askKey]);
   // His choice holds the chat where it stands, as his Reply from a card does: his words, a new row at its end, moved the card he pressed on.
   const holdAtCard = useContext(ChatCardHoldContext);
-  const wordsNow = useRef(words);
-  wordsNow.current = words;
-  useLayoutEffect(() => { if (chose === undefined || chosenHere.has(askKey)) return; holdAtCard?.(); if (chosenWords.size >= CHOSEN_WORDS_MAX) chosenWords.clear(); chosenWords.set(askKey, wordsNow.current); chosenHere.add(askKey); }, [chose, askKey, holdAtCard]);
+  const lookNow = useRef({ words, head: lookThen?.head, status: lookThen?.status ?? null });
+  const lookIsKept = !!lookThen;
+  useLayoutEffect(() => {
+    if (chose === undefined) return;
+    if (!lookIsKept) { if (chosenLook.size >= CHOSEN_LOOK_MAX) chosenLook.clear(); chosenLook.set(askKey, lookNow.current); }
+    if (chosenHere.has(askKey)) return;
+    holdAtCard?.();
+    chosenHere.add(askKey);
+  }, [chose, askKey, holdAtCard, lookIsKept]);
   // Nor under a light row of its thread while it asks, or says what he chose.
   // Nor while his words sent from it wait for an answer: what he asked stays in sight till it is answered (2026-12-23).
   // One that asked or was held whole on this page stays whole there: the end of the hold never folds it under his eyes.
@@ -400,8 +412,10 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   const grey = cardGreyOf(kind, { replied: reply.replied, pressed: !!press, read: standing?.foot === 'read', acknowledged: standing?.how === 'acknowledged', mark: mark ?? null, earlier, boxFiledAt: standing?.foot === 'ack' ? standing.filedAt ?? null : null });
   const greyed = !!grey;
   // The head's word as it read before his press or his choice: the new one takes its room, so the title beside it wraps as it did.
-  const [wordWas, setWordWas] = useState<string>();
-  if (!greyed && chose === undefined && badge && badge.label !== wordWas) setWordWas(badge.label);
+  // One he chose on, drawn anew: as it stood at his press (chosenLook), unless its thread asks him this again.
+  const settled = chose !== undefined || (!!lookThen && !decides);
+  const [wordWas, setWordWas] = useState(lookThen?.head);
+  if (!greyed && !settled && badge && badge.label !== wordWas) setWordWas(badge.label);
   // Done asked him nothing, so his press leaves it: a longer word in its place (Closed) moved the title 8 px.
   const headBadge = badge && greyed && wordWas === STATUS_LOOK.done.word ? { ...badge, label: wordWas } : badge && greyedHead(badge, grey);
   // The message's own status, in the row of its keys as in the list, where the head does not say that very word:
@@ -409,9 +423,10 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   // press say theirs in their own places.
   const says = said && !bare && (said.until || !headBadge || STATUS_LOOK[said.status].word !== headBadge.label) ? said : null;
   // Once they do, it leaves its room: the row's keys wrap as they did (a second row gone moved every card below).
-  const saidWas = useRef<typeof said>(null);
-  const plain = !greyed && chose === undefined;
+  const saidWas = useRef<typeof said>(lookThen?.status ?? null);
+  const plain = !greyed && !settled;
   if (plain) saidWas.current = says;
+  lookNow.current = { words, head: wordWas, status: saidWas.current };
   const ownStatus = plain
     ? says && <span className="chat-thread-card-status" data-testid="chat-thread-card-conversation"><ConversationWord {...says} now={now} /></span>
     : saidWas.current && <span className="chat-thread-card-status" aria-hidden="true"><ConversationWord {...saidWas.current} now={now} /></span>;

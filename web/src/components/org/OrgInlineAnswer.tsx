@@ -73,7 +73,7 @@ export function AskOptions({ options, recommended, onPick, testId, disabled, cho
   testId: string;
   /** Its answer is on its way, or went: no second one. */
   disabled?: boolean;
-  /** The one he picked, while its card stays greyed with his choice: marked, so his choice stays in sight. */
+  /** The one he picked, while its card stays greyed with his choice: marked, so his choice stays in sight, and none of them takes a second one, by the keyboard either. */
   chosen?: string;
 }) {
   const oneCard = useExperimental('threads_one_card');
@@ -99,7 +99,7 @@ export function AskOptions({ options, recommended, onPick, testId, disabled, cho
           {...(oneCard && o.value === best ? { 'data-recommended': 'true' } : {})}
           {...(o.title || o.value === best ? { 'aria-description': o.title ?? RECOMMENDED_WORD } : {})}
           {...(oneCard && o.title ? { title: o.title, 'data-detail': o.title } : {})}
-          {...(disabled ? { disabled: true } : {})}
+          {...(disabled || chosen !== undefined ? { disabled: true } : {})}
           {...(chosen !== undefined ? { 'aria-pressed': o.value === chosen, ...(o.value === chosen ? { 'data-chosen': 'true' } : {}) } : {})}
           onClick={() => pressOption(alone ? null : fields, (words, images) => onPick(o.value, words, images))}
         >{sweep && <span className="org-answer-option-n" aria-hidden="true" />}{oneCard ? o.text : o.label}</button>
