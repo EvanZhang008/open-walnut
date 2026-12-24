@@ -271,7 +271,7 @@ describe('the Stop check\'s dry run refuses what the turn end\'s write refuses (
 describe('a line is always the thread\'s it names, whatever number stands in it', () => {
   const closed = (x: ThreadsFile) => put(x, { ...get(x, T), closed: { how: 'acked', at: at(4), by: 'human' } } as OrgThread)
   it('closed, or held by another node: the line stays its own there too', () => {
-    const shut = write(garden(), closed, 4).file
+    const shut = write(garden(), closed, 4)
     for (const thread of [T, 'th-eeeeee000099']) for (const place of [{ state: 'answered', continues: [2] }, { state: 'answered', replaces: { req: 2 } }, { state: 'done', words: 'close it', continues: [2] }]) {
       expect(cardsNowRead(shut, [{ thread, ...place } as CardTag]).cards.map((c) => c.thread), JSON.stringify(place)).toEqual([thread])
     }
