@@ -312,7 +312,18 @@ test.describe('turn end keeps the tail of the reply on screen', () => {
       for (let i = 1; i <= subtasks; i++) await task(`${TASK_ID}-sub${i}`, { parent_task_id: TASK_ID });
       await expect(panel.getByTestId('session-workers-toggle')).toHaveText(`${subtasks} subtasks are working\u2026`);
     }
-    await page.waitForTimeout(1500);
+    /** The chat is still: nothing in it moved or grew for a second of frames. */
+    const still = () => history.evaluate((h) => new Promise<void>((done) => {
+      let last = '', same = 0;
+      const tick = () => {
+        const now = `${h.scrollTop} ${h.scrollHeight}`;
+        same = now === last ? same + 1 : 0;
+        last = now;
+        if (same >= 60) done(); else requestAnimationFrame(tick);
+      };
+      tick();
+    }));
+    await still();
     await expect(panel.getByTestId('session-line-room'), 'a chat opened at rest has no empty place').toHaveCount(0);
 
     /** The words' place in every frame until `stop`: how far they travelled. */
@@ -344,7 +355,7 @@ test.describe('turn end keeps the tail of the reply on screen', () => {
       running = true;
       for (const d of deltasOf(text)) {
         await injectEvent(page, 'session:text-delta', { sessionId: SESSION_ID, taskId: TASK_ID, delta: d, msgId: `t${n}-a` });
-        await page.waitForTimeout(12);
+        await page.evaluate(() => new Promise((next) => requestAnimationFrame(next)));
       }
       await expect(history).toContainText(words);
       await expect(panel.locator('.session-working-indicator')).toHaveCount(1);
@@ -354,7 +365,7 @@ test.describe('turn end keeps the tail of the reply on screen', () => {
         await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
         await page.mouse.wheel(0, -900);
       }
-      await page.waitForTimeout(700);
+      await still();
       const lineH = await panel.getByTestId('session-line-room').evaluate((el) => el.getBoundingClientRect().height);
 
       const needle = reading ? await history.evaluate((h) => {
@@ -370,7 +381,8 @@ test.describe('turn end keeps the tail of the reply on screen', () => {
       );
       await injectEvent(page, 'session:result', { sessionId: SESSION_ID, taskId: TASK_ID, result: 'done', isError: false });
       await expect(panel.locator('.session-working-indicator')).toHaveCount(0, { timeout: 5000 });
-      await page.waitForTimeout(1500);
+      await expect(history.locator('[data-msg-ts]:not([data-stream-reply])', { hasText: words }), 'the saved answer took over').toHaveCount(1);
+      await still();
       const moved = await travelled();
       const room = panel.getByTestId('session-line-room');
       await expect(room, 'one place, whatever the number of turns').toHaveCount(1);
