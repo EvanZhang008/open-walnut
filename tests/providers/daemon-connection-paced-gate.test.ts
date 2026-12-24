@@ -440,8 +440,8 @@ describe('DaemonConnection: an answer goes ahead of a big upload already going u
     const link = await connectPaced()
     const wanted = big(31)
     const first = link.sendGatewayResult(wanted, 31, undefined, { answerBy: Date.now() + 60_000 })
-    await waitFor(() => link.bulkQueuedUp() > 0, 5_000, 'the big answer going up')
-    await new Promise((r) => setTimeout(r, 1_000))
+    // A few seconds of it are on the connection and its next chunk waits at the gate.
+    await waitFor(() => link.pacedGate.waiting > 0, 5_000, 'the big answer going up')
     const kept = { reply: Promise.resolve({}) as Promise<Record<string, unknown>> }
     // Its caller waits 10 s: behind the whole big answer it would need about 14 s.
     expect(await link.sendGatewayResult(answer(32), 32, kept, { answerBy: Date.now() + 10_000 })).toBe(true)
@@ -509,8 +509,8 @@ describe('DaemonConnection: an answer goes ahead of a big upload already going u
       const link = await connectPaced()
       const kept = { reply: Promise.resolve({}) as Promise<Record<string, unknown>> }
       const first = link.sendGatewayResult(big(61), 61, kept, { answerBy: Date.now() + 80_000 })
-      await waitFor(() => link.answerTurns.bytesLeft > 0, 5_000, 'the big answer going up')
-      await new Promise((r) => setTimeout(r, 2_000))
+      // Past the few seconds written at once: chunks of it reached the host, and most are still to go.
+      await waitFor(() => link.answerTurns.bytesLeft > 0 && link.answerTurns.bytesLeft < 250 * KB, 15_000, 'the big answer halfway up')
       forwards[0]!.cut()
       expect(await first).toBe(false)
       expect(small(await kept.reply)).toBeNull()

@@ -76,6 +76,7 @@ function replies(ws: WebSocket): Array<Record<string, unknown>> {
 
 interface PacedInner {
   bulkQueuedUp(): number
+  pacedGate: { waiting: number }
   sendGatewayResult(reply: Record<string, unknown>, relayId: number, kept?: { reply: Promise<Record<string, unknown>> }, about?: { answerBy?: number }): Promise<boolean>
 }
 /** Runs `run` on a DaemonConnection to the daemon over a real paced forward, once what it pushed at connect went up. */
@@ -168,7 +169,7 @@ describe.skipIf(!testBun())('frame chunks on the real daemon', () => {
     const order: string[] = []
     const part = conn.send('fs.writePart', { path: target, offset: 0, data: body.toString('base64'), final: true, size: body.length, sha256: sha(body) }, 60_000)
       .then((r) => { order.push('part'); return r })
-    await waitFor(() => inner.bulkQueuedUp() > 0, 5_000, 'the part going up')
+    await waitFor(() => inner.bulkQueuedUp() > 0, 20_000, 'the part going up')
     await new Promise((r) => setTimeout(r, 1_000))
     const kept = { reply: Promise.resolve({}) as Promise<Record<string, unknown>> }
     // No relay of this id waits on the daemon: it acks the answer and drops it. Its caller would wait 10 s;
@@ -189,8 +190,8 @@ describe.skipIf(!testBun())('frame chunks on the real daemon', () => {
     const big = { relayId: 525251, result: { blob: crypto.randomBytes(300 * KB).toString('base64') } }
     const bigKept = { reply: Promise.resolve({}) as Promise<Record<string, unknown>> }
     const first = inner.sendGatewayResult(big, big.relayId, bigKept, { answerBy: Date.now() + 80_000 }).then((ok) => { order.push('big'); return ok })
-    await waitFor(() => inner.bulkQueuedUp() > 0, 5_000, 'the big answer going up')
-    await new Promise((r) => setTimeout(r, 1_000))
+    // A few seconds of it are on the connection and its next chunk waits at the gate.
+    await waitFor(() => inner.pacedGate.waiting > 0, 20_000, 'the big answer going up')
     const kept = { reply: Promise.resolve({}) as Promise<Record<string, unknown>> }
     const list = { relayId: 525252, result: { blob: crypto.randomBytes(54 * KB).toString('base64') } }
     expect(await inner.sendGatewayResult(list, list.relayId, kept, { answerBy: Date.now() + 10_000 }).then((ok) => { order.push('list'); return ok })).toBe(true)
