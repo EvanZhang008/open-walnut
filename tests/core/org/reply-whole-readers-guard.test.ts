@@ -94,7 +94,7 @@ const CALLERS: Record<string, [number, string]> = {
   'src/core/org/thread-answered-readable.ts descriptionOf': [1, 'whether a card holds something to read: never answered with nothing to read (its description whole, or an answer)'],
   'src/core/org/thread-requests.ts descriptionOf': [1, 'threads_requests: a decision from before numbers read as its ask reply, the words the card shows for it'],
   'src/core/org/thread-requests-write.ts descriptionOf': [1, 'threads_requests: the summaries of the threads a merge or split moved messages between, so a carried note is no new reply'],
-  'src/core/org/thread-requests-replies.ts descriptionOf': [3, 'threads_requests: the summary filed as a reply (its words, and whether a write changed them) and a decision\'s words as its ask reply, capped like an answer'],
+  'src/core/org/thread-requests-replies.ts descriptionOf': [4, 'threads_requests: the summary filed as a reply (its words, and whether a write changed them), the card a carried note\'s words are found on, for its time and its session, and a decision\'s words as its ask reply, capped like an answer'],
   'src/core/org/thread-reply-view.ts descriptionOf': [3, 'replyDescription: the card view\'s description (cardView with the reply option); summaryHost: which answer the description is, compared whole; summaryIsMessage: whether it is a message filed again, compared whole, for the head line only'],
   'src/core/org/reply-is-card-switch.ts descriptionOf': [1, 'descriptionNow itself'],
   'src/core/org/reply-earlier-of.ts descriptionOf': [1, 'the earlier part itself, one level only, as the note it keeps (bounded to EARLIER_MAX)'],

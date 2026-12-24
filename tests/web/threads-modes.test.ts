@@ -161,7 +161,8 @@ describe('Pending triage (2026-12-01, the user: "put it first in pending triage 
     // Both layouts get the one Pending triage OrgThreads makes.
     expect(threads.match(/<ThreadTriageGroup\b/g)?.length).toBe(1)
     expect(render).toMatch(/<OrgThreadsByState triage=\{triageGroup\}/)
-    expect(render).toMatch(/<OrgThreadsFlat [^\n]*triage=\{triageGroup\}/)
+    expect(render).toMatch(/<OrgThreadsFlat [^\n]*triage=\{time \? null : triageGroup\}/)
+    // The Time view has no groups, so it draws none of them.
     // The flat list (OrgThreadsFlat.tsx): his open cards (Needs you, then the results), Pending triage,
     // then the folds; with every group folding (threads_fold_by_state, 2026-12-06), Pending triage last.
     const flat = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreadsFlat.tsx`, 'utf8')

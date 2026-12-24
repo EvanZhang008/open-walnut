@@ -28,6 +28,7 @@ const ORG = join(ROOT, 'web/src/components/org')
 const NOT_A_FOLD: Record<string, string> = {
   'web/src/components/org/thread-card-boxes.tsx:org-thread-earlier-answers': 'the compact card above a chat: its line opens the thread whole in another view (the Threads view, or the chat\'s Threads), where it folds by its own controls',
   'web/src/components/org/thread-reply-entries.tsx:org-thread-earlier-answers': 'the same line on the card without boxes: it opens the thread whole in another view',
+  'web/src/components/org/ThreadTimeList.tsx:thread-time-line': 'the one line of a read conversation: opened, its item is drawn whole with a Show less at its head (thread-time-fold) that folds it back',
 }
 
 interface Tag { file: string; at: number; tag: string; testid: string | null; expanded: string | null; onClick: string | null }

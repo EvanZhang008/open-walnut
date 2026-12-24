@@ -80,6 +80,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/sessions/letter-recheck.ts': [1, CLOCK],
   'src/core/sessions/needs-recheck.ts': [1, CLOCK],
   'src/core/sessions/owed-to-user.ts': [2, ROUTE],
+  'src/core/sessions/owed-waits.ts': [1, `read by owed-to-user.ts alone: ${ROUTE}`],
   'src/core/sessions/promise-alarm.ts': [1, CLOCK],
   'src/core/sessions/prompt-refresh-respawn.ts': [1, 'a host hands it the task as the leader said it stands (leader-prompt.ts `open`), never a missing one'],
   'src/core/sessions/reply-handoff.ts': [1, ROUTE],

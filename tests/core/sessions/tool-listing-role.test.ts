@@ -210,6 +210,8 @@ describe('every op a message hint names is listed for the roles that get it', ()
     brief: { roles: ORG, inputs: [{ config: null, record: null, brief: { at: null, stale: true, words: '2 lines moved since', key: 'k' } }] },
     'user-words': { roles: ALL_ROLES, inputs: [{ config: null, record: null, userWords: `What the user said in this task. ${readWholeCall('ua-1')}` }] },
     'role-rules': { roles: ORG, inputs: (['main', 'lead'] as const).map((r) => ({ config: null, record: null, roleRules: `${defaultOrgInstructions(r)}\n${LEAD_AFTER_COMPACTION}` })) },
+    // A Pure leader hears it too, whatever its role; it names no op.
+    'still-lead': { roles: ALL_ROLES, inputs: [{ config: null, record: null, role: 'lead' }] },
     'hand-on': { roles: ORG, inputs: [{ config: null, record: null, role: 'main' }, { config: null, record: null, role: 'lead' }] },
   }
 

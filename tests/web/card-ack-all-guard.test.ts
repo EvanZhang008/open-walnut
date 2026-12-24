@@ -61,6 +61,7 @@ const MOUNTS: Record<string, { draws: boolean; why: string }> = {
   [`${ORG}/OrgThreads.tsx`]: { draws: true, why: 'the node\'s own card, in every list and above a chat (compact: refused by the model)' },
   [`${ORG}/PoppedThreadCard.tsx`]: { draws: true, why: 'a thread of a task below, never compact' },
   [`${ORG}/ThreadDecisionOnly.tsx`]: { draws: false, why: 'the decision alone, in a chat card that waits on him: its choices answer it, the chat card draws no Acknowledge beside it' },
+  [`${ORG}/ThreadTimeList.tsx`]: { draws: false, why: 'one conversation of a thread in the Time view: one box, which has its own Acknowledge' },
   [`${ORG}/thread-card-decision.tsx`]: { draws: false, why: 'the decision body of a card waiting on his decision: its choices answer it, the card draws no button there' },
 }
 // The boxes' doors: ThreadCardBoxes, and CardDecisionBoxes that every boxed node card draws them through.

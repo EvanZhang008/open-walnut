@@ -38,7 +38,7 @@ export const STAY_END_WATCH_MS = 12_000
  * (2026-12-17: a screen's request cards in view counted as none). tests/web/stay-look-guard-rows.test.ts holds
  * this list to every row the product reads a list's place by (threads-search-place.ts LIST_PLACE_ROWS).
  */
-export const LIST_ROWS = '[data-testid="org-thread"], [data-testid="org-thread-soon"], [data-testid="org-thread-folded"], [data-testid="org-thread-move-note"]'
+export const LIST_ROWS = '[data-testid="org-thread"], [data-testid="org-thread-soon"], [data-testid="org-thread-folded"], [data-testid="org-thread-move-note"], [data-testid="thread-time-item"]'
 /** The groups whose foot ends a list's content: the Threads list's. */
 export const LIST_GROUPS = '[data-testid="org-thread-group"]'
 

@@ -82,7 +82,7 @@ export class Edit {
       let top = Math.max(0, ...at.flatMap((i) => this.repliesAt(i).map((r) => replyPlace(r.name))));
       for (const i of at) {
         const l = this.repliesAt(i);
-        const own = l.map((r) => { const twice = used.has(r.name); const name = twice ? r.name.replace(/\d+$/, String(++top)) : r.name; used.add(name); return twice ? { ...r, name } : r; });
+        const own = l.map((r) => { const twice = used.has(r.name); const name = twice ? r.name.replace(/\d+$/, () => String(++top)) : r.name; used.add(name); return twice ? { ...r, name } : r; });
         if (own.every((r, k) => r === l[k])) continue;
         if (i < 0) this.setOpener({ replies: own }); else this.setMessage(i, { replies: own });
       }

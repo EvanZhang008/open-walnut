@@ -30,7 +30,6 @@ const STALE_RETRY = 'the history is stale on purpose: its banner\'s retry reads 
 const HELD = 'holds and lets go the read the real session\'s turn end makes; it changes no row'
 /** `file|trimmed flip line` and why its read is not one the scan can see. */
 const KEPT: Record<string, string> = {
-  'tests/e2e/browser/chat-open-kept-slot.spec.ts|firstScreenAt = 0': 'a time the route records, not the rows it answers; the open that follows is the read',
   'tests/e2e/browser/stale-history-reconnect.spec.ts|sshDown = false;': STALE_RETRY,
   'tests/e2e/browser/stale-history-reconnect.spec.ts|hostBack = true': STALE_RETRY,
   'tests/e2e/browser/stale-history-reconnect.spec.ts|down = false': STALE_RETRY,
@@ -39,7 +38,7 @@ const KEPT: Record<string, string> = {
 }
 
 /** What makes the page read history (see the header). */
-const READS = /['"](?:session:(?:result|batch-completed|error|text-delta|thinking-delta|tool-use|permission-request))['"]|_ws:reconnected|\.(?:click|dblclick|goto|reload|press|fill|type|tap)\(/
+const READS = /['"](?:session:(?:result|batch-completed|error|text-delta|thinking-delta|tool-use|permission-request))['"]|_ws:reconnected|\.(?:click|dblclick|goto|reload|press|fill|type|tap)\(|\bopenBeside\(/
 
 /** Each flip of a history mock in `src` with no read before the next expect: its trimmed line. */
 export function unreadFlips(src: string): string[] {

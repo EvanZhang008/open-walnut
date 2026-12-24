@@ -30,6 +30,7 @@ import { jumpTo, tellKeeperOf } from '@/hooks/scroll-jump';
 import { FOCUS_MARK_MS, bringUnderBar } from './thread-focus';
 import { listTopOf } from './shows-new-at-top';
 import { ThreadCardBoxes } from './thread-card-boxes';
+import { COVER_LIST_PROPS } from './leave-motion-names';
 import { Bubble } from './thread-bubble';
 import { ThreadDecisionOnly, decidesAs, decisionOf } from './ThreadDecisionOnly';
 import { boxGreyed, cardGreyed, type AckStays } from './ack-stay';
@@ -277,7 +278,7 @@ export function ConversationList({ threads, root, handle, from, ...item }: Omit<
   if (!list.length) return <EmptyState size="section" title="No conversations yet" />;
   return (<>
     {unseen.size > 0 && <div className="thread-feed-layer" data-feed-layer=""><TopDot root={root} id={[...unseen][0]!} onGo={toTop} /></div>}
-    <ul ref={listRef} className="org-thread-list thread-time-list" data-testid="thread-time-list">
+    <ul ref={listRef} className="org-thread-list thread-time-list" {...COVER_LIST_PROPS} data-testid="thread-time-list">
       {drawn.map((c) => <Item key={c.id} c={c} open={opened.has(c.id)} kept={!opened.has(c.id) && kept(c)} onOpen={onOpen} onWrote={onWrote} {...item} />)}
     </ul>
     {more && <LoadingState size="section" title="Loading earlier" className="thread-time-end" testId="thread-time-end" />}

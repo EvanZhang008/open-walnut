@@ -19,6 +19,7 @@ import { HOST_KEY, waitFor } from '../../helpers/replica-cluster.js'
 import { startHostJudgeCluster, type HostJudgeCluster } from '../../helpers/host-judge-cluster.js'
 import { startFakeTunnel, type FakeTunnel } from './replica-tunnel.js'
 import { CHAT_VISIBLE_KEY } from './draft-helpers.js'
+import { taskRowFromSearch } from './home-search-open.js'
 import { wheel } from './voice-selection-helpers.js'
 
 test.use({ viewport: { width: 1280, height: 800 } })
@@ -90,9 +91,7 @@ test('the newest reply is last at the first open and after a reload; the old one
   await page.goto(`http://127.0.0.1:${tunnel!.port}/`)
   await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 120_000 })
   let read = wholeRead(page, sid)
-  const row = page.locator(`.todo-panel-item[data-task-id="${task}"]`).first()
-  await page.locator('.todo-search-input').fill(title)
-  await expect(row).toBeVisible({ timeout: 30_000 })
+  const row = await taskRowFromSearch(page, title, task)
   await row.locator('.todo-item-title').click()
   await expectNewestLast(page, sid, read)
   fs.mkdirSync(SHOTS, { recursive: true })
