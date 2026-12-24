@@ -156,6 +156,13 @@ export interface PageTally {
   /** Of those, the ones asked of the host behind the read (started, or joined when a fetch of the
    *  same picture runs). No read waits for them. */
   imageAsks: number
+  /** The transcript's size, as the side that read it saw it (none: the read never looked). */
+  fileBytes?: number
+  /** The steps of the reader that ran, here or on its host: ms from its entry (history-read-marks.ts). */
+  readMarks?: () => Record<string, number>
+  /** What the host said it spent on the reads asked or joined: reading, and writing the answer (none: it said nothing). */
+  hostReadMs?: number
+  hostEncodeMs?: number
 }
 
 const tallyStore = new AsyncLocalStorage<PageTally>()

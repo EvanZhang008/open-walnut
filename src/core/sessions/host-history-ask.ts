@@ -8,7 +8,7 @@
 import type { HostHistoryRead } from '../session-channel/host-calls.js'
 import { hostHoldsNoneErr } from '../session-channel/host-api.js'
 import type { SessionHistoryMessage } from '../session-history.js'
-import type { HistoryAnswer, HistoryReadTag } from './host-history-answer.js'
+import type { HistoryAnswer, HistoryReadTag, HostAnswerTiming } from './host-history-answer.js'
 import { HOST_READ_SLOW_MS, HOST_READ_STEPS_MS, askHostRead, logSlowRead, newReadSteps } from './host-history-delta.js'
 import { forgetKeptAnswer, keptOnDisk, saveKeptAnswer, touchKeptAnswer } from './host-history-kept-disk.js'
 import { fromWire, heldForAsk, keep, kept, staleLoad, type KeptAnswer, type PendingKept } from './host-history-kept.js'
@@ -66,7 +66,7 @@ export async function drawsHiddenParts(): Promise<boolean> {
   }
 }
 
-export async function readOnHost(sid: string, host: string, member: HostHistoryRead, extra: unknown[], key: string, io: AskIo): Promise<unknown> {
+export async function readOnHost(sid: string, host: string, member: HostHistoryRead, extra: unknown[], key: string, io: AskIo, spent: HostAnswerTiming[]): Promise<unknown> {
   const { deadlineMs, unavailable } = io
   const enteredAt = Date.now()
   // The change count this read begins at: a read begun later that kept its answer first is not undone,
@@ -102,7 +102,7 @@ export async function readOnHost(sid: string, host: string, member: HostHistoryR
   }
   const call = (m: string, args: unknown[], read?: HistoryReadTag) =>
     (withDeadline(io.caller()!(host, { sid, target: 'history', member: m, args, ...(read ? { read } : {}) }, deadlineMs), deadlineMs) as Promise<HistoryAnswer>)
-      .then(async (a) => { if (pending && (a.k === 'same' || a.k === 'delta')) await settle(); return a })
+      .then(async (a) => { if ('t' in a && a.t) spent.push(a.t); if (pending && (a.k === 'same' || a.k === 'delta')) await settle(); return a })
   // Each row's asides cross only while this server draws hidden parts (host-history-answer.ts).
   const asides = (await drawsHiddenParts()) ? { asides: true as const } : {}
   const startedAt = Date.now()

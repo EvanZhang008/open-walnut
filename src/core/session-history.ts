@@ -1975,6 +1975,7 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
           mtimeMs = statResult.mtimeMs;
           statSize = statResult.size;
           statEpoch = statResult.epoch;
+          countForPage((t) => { t.fileBytes = statSize; t.readMarks = () => marks.fields().marks as Record<string, number>; });
           // The stat SUCCEEDED — the transcript file exists on disk, whatever the
           // parse yields. Every return below this point inherits that fact.
           sourceFound = true;

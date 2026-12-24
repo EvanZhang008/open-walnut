@@ -62,6 +62,7 @@ import type { HostHistoryRead } from '../session-channel/host-calls.js'
 import { registerMemoryHolder } from '../observability/memory-ledger.js'
 import { getSessionByClaudeId } from '../session-tracker.js'
 import { withoutRowAsides } from '../../lib/raw-reply.js'
+import { newPageTally, runWithPageTally } from '../hosts/read-progress.js'
 import { log } from '../../logging/index.js'
 import { HOST_ANSWER_MAX_CHARS, ONE_OFF_READS, ROW_HASH_WORDS, findRowDelta, putRowHash, slowLineDue, versionHash, versionOf, versionOfValueJson } from './host-history-delta.js'
 import { _forgetAnswerBasesForTesting, answeredRowsOf, baseOwnerOf, noteAnswered } from './host-history-bases.js'
@@ -103,9 +104,11 @@ export type HistoryAnswer =
  * What the host spent on one answer, in ms: its read (the reader, its caches and the file) and its
  * encoding (version, hashes, pages); and by the host's clock when the call reached this answer
  * (`inAt`) and when its answer left it (`outAt`), so the leader's slow-read line can split the
- * link's time into the way here and the way back (a host before them sends neither).
+ * link's time into the way here and the way back (a host before them sends neither). An answer
+ * with rows says the transcript's size and the reader's own steps too (hosts/read-progress.ts PageTally);
+ * a `same` does not, so it stays a few bytes.
  */
-export interface HostAnswerTiming { readMs: number; encodeMs: number; inAt?: number; outAt?: number }
+export interface HostAnswerTiming { readMs: number; encodeMs: number; inAt?: number; outAt?: number; fileBytes?: number; readMarks?: Record<string, number> }
 
 /**
  * What a leader sends beside the arguments of one read: its id (for a cancel and its pages), the
@@ -335,8 +338,9 @@ export async function answerHistoryRead(sid: string, member: string, args: reado
   // The session's row, before the read: after a restart it can wait on the store's load.
   const rowMs = readAt - now
   let value: unknown
+  const tally = newPageTally()
   try {
-    value = await READS[member as HostHistoryRead](row, args.map((a) => (a === null ? undefined : a)))
+    value = await runWithPageTally(tally, () => READS[member as HostHistoryRead](row, args.map((a) => (a === null ? undefined : a))))
   } catch (err) {
     if ((err as { code?: unknown })?.code === 'bad_request') return { ok: false, error: 'bad_request' }
     throw err
@@ -361,6 +365,7 @@ export async function answerHistoryRead(sid: string, member: string, args: reado
     && !(tag.id && cancelled.has(tag.id)) && e.chars <= MAX_CHARS
   const base = deltaAsked ? await answeredRowsOf(tag!.known!) : undefined
   const answer = answerOf(e, value, tag, now, t, base)
+  if (answer.k !== 'same' && tally.readMarks) Object.assign(t, { fileBytes: tally.fileBytes, readMarks: tally.readMarks() })
   // Only the readers a page polls keep their rows' hashes (a one-off page is never asked again), and a `same` keeps its own fresh.
   // Each base belongs to its read (session, reader, arguments): a read keeps its newest few (host-history-bases.ts).
   if ((answer.k === 'full' || answer.k === 'paged' || answer.k === 'delta' || answer.k === 'same') && !ONE_OFF_READS.has(member)) noteAnswered(answer.version, e.rowHashes, baseOwnerOf(sid, member, args))

@@ -254,7 +254,7 @@ async function viaHost<T>(sid: string, host: string, member: HostHistoryRead, ex
     if (back && (await wayOf(sid, host, extra)) === 'host') return viaHost(sid, host, member, extra, here)
     return await unavailable(sid, host, key, member, `the host ${host} does not answer reads now`, true, { gateShut: true }) as T
   }
-  const read = () => sharedHostRead(key, host, () => readOnHost(sid, host, member, extra, key, askIo()),
+  const read = () => sharedHostRead(key, host, (spent) => readOnHost(sid, host, member, extra, key, askIo(), spent),
     async (got) => (got === READ_HERE_MARK ? await inTranscriptReadOf(sid, here) : got) as T, sid)
   // A whole answer of moments ago, to a read begun after the session last changed, with no turn in
   // flight: it is the host's answer now too (host-history-inflight.ts freshHostAnswer).

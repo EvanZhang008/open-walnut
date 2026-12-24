@@ -9,6 +9,7 @@ import { isFollower, role } from '../../core/server-role.js'
 import { historyTurnWindowLimit, INITIAL_HISTORY_TURNS, isHistoryUserTurn, isQuestionTurnRow, mainLineRows, questionTurnIds, type HistoryQuestionAnchor, type HistoryRowIds, type HistoryTurnRow } from '../../lib/history-turn-window.js'
 import { NATIVE_PEER_TAGS } from '../../lib/history-session-envelope.js'
 import { jsonUnlessHeld } from './history-answer-tag.js'
+import { countedRead, openStepsOf, type CountedRead } from './history-open-steps.js'
 import {
   emitSessionStatusChanged,
   getRecentSessions,
@@ -1600,12 +1601,14 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       res.status(400).json({ error: 'turns must be an integer between 0 and 100' })
       return
     }
+    const steps = openStepsOf(req, res, sessionId)
     // Look up session record to get cwd
     const record = await getSessionByClaudeId(sessionId)
     // The thread line under each message in a chat that keeps Threads (experiment reply_thread_line).
     const replyChat = await (await import('../../core/org/reply-thread-index.js')).replyThreadChat(record)
     // reply_turn_threads: this history serves `wrote` too (the threads each reply's turn wrote).
     if (replyChat) (await import('./reply-threads-json.js')).replyThreadsOnJson(res, { ...replyChat, turnThreads: true })
+    steps?.mark('record')
     // The turns a window counts are the main conversation's: an Ask here
     // question's turns fold under one row each (history-turn-window.ts).
     const questionIds = questionTurnIds(record?.threadAnchors)
@@ -1968,7 +1971,8 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       // pulled the whole 9.5 MB remote JSONL over SSH on every cold panel open).
       // A host still connecting answers at once from the caches below, or
       // degraded: this request never waits out a dial (remote-read-bound.ts).
-      const readHistory = async () => {
+      let ownRead: CountedRead | undefined
+      const readHistory = () => countedRead(async () => {
         const readAt = Date.now()
         const history = await readProviderSessionHistory(sessionId, record, record?.host, true, coldRead)
         const readMs = Date.now() - readAt
@@ -2010,7 +2014,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
           })
         }
         return history
-      }
+      }, (c) => { ownRead = c })
       // A full read is shared: one still arriving when this request had to
       // answer ("Still loading") goes on, and the client's next request joins
       // it rather than starting over. A delta (?since=) is always fresh.
@@ -2046,11 +2050,11 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
           return await boundSharedHostRead(record?.host, readKey, readHistory, ceiling())
         }
       }
-      const history = fromRemote
-        ? await fromRemote.L.withRemoteLoading(readKey, fromRemote.remote, readHistory)
-        : req.query.since === undefined
-          ? await sharedRead()
-          : await boundHostRead(record?.host, readHistory, ceiling())
+      const loading = fromRemote
+      const wholeRead = () => (loading ? loading.L.withRemoteLoading(readKey, loading.remote, readHistory) : sharedRead())
+      const history = req.query.since === undefined
+        ? await (steps ? steps.read(wholeRead, () => ownRead) : wholeRead())
+        : await boundHostRead(record?.host, readHistory, ceiling())
       messages = history.messages
       historySourceAvailable = history.sourceAvailable
       historyWindowed = history.windowed
@@ -2206,6 +2210,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
     // Rewrite remote image paths to local paths for remote sessions
     if (record?.host) {
       messages = await rewriteHistoryRemoteImages(messages, record.host, sessionId, record.cwd)
+      steps?.mark('images')
     }
 
     // Fork-aware: the ancestors' history goes above the fork's own (history-fork-prefix.ts),
@@ -2434,6 +2439,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       // Fall through to full payload (unresolvable split point → rebuild).
     }
 
+    if (forkedFromSessionId) steps?.mark('fork')
     const sliced = sliceHistory(messages)
     // Adjust forkBoundaryIndex for the sliced window. `dropped` is clamped at 0:
     // a tail LARGER than the transcript drops nothing, and the raw `total - tail`
@@ -2456,6 +2462,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         forkBoundaryIndex: adjustedForkBoundary, initialUserText, finishedAgentIds,
       }, viewRead)
     }
+    steps?.mark('shaped')
     jsonUnlessHeld(res, {
       // Full payloads carry the flag too — a client that first loads mid-flight must
       // know which rows to re-ask for on its next delta.

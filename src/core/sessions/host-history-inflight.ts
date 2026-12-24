@@ -18,6 +18,7 @@
  */
 import { bus, EventNames, type BusEvent } from '../event-bus.js'
 import { countForPage, currentReadAsk } from '../hosts/read-progress.js'
+import type { HostAnswerTiming } from './host-history-answer.js'
 import { slowJoinWaitMs } from '../hosts/polled-read-wait.js'
 import { meterRemoteWait } from '../remote-wait.js'
 
@@ -26,6 +27,20 @@ const inflight = new Map<string, Promise<unknown>>()
 const inflightAt = new Map<Promise<unknown>, number>()
 /** The change count when each host read in flight began (historyChangeSeq). */
 const inflightSeq = new Map<Promise<unknown>, number>()
+/** What the host said it spent on each answer to a read in flight, as they come. */
+const inflightSpent = new WeakMap<Promise<unknown>, HostAnswerTiming[]>()
+
+/** The host's own time in a read, for the page that started it and each that joined it (none said: none counted). */
+function countHostTime(spent: HostAnswerTiming[]): void {
+  if (spent.length > 0) countForPage((page) => {
+    for (const t of spent) {
+      page.hostReadMs = (page.hostReadMs ?? 0) + t.readMs
+      page.hostEncodeMs = (page.hostEncodeMs ?? 0) + t.encodeMs
+      if (t.fileBytes !== undefined) page.fileBytes = t.fileBytes
+      if (t.readMarks) page.readMarks = () => t.readMarks!
+    }
+  })
+}
 
 /** Changes counted this run; each change of a session or a host takes the next number. */
 let changes = 0
@@ -190,9 +205,9 @@ export function historyChangeSeq(sid: string, host: string): number {
 /**
  * The read of `key`: joins the one in flight (for `sid`, only one begun after its last change), else
  * starts it with `start`; `finish` turns its result into the caller's answer, and the read stays
- * joinable until the starter's `finish` ends.
+ * joinable until the starter's `finish` ends. `start` notes in `spent` what the host said of its time.
  */
-export async function sharedHostRead<T>(key: string, host: string, start: () => Promise<unknown>, finish: (got: unknown) => Promise<T>, sid?: string): Promise<T> {
+export async function sharedHostRead<T>(key: string, host: string, start: (spent: HostAnswerTiming[]) => Promise<unknown>, finish: (got: unknown) => Promise<T>, sid?: string): Promise<T> {
   watchChanges()
   const inFlight = inflight.get(key)
   const shared = inFlight && (sid === undefined || (inflightSeq.get(inFlight) ?? -1) >= historyChangeSeq(sid, host)) ? inFlight : undefined
@@ -204,16 +219,20 @@ export async function sharedHostRead<T>(key: string, host: string, start: () => 
       return finish(await meterRemoteWait(host, () => joinRead(shared, host)))
     } finally {
       countForPage((t) => { t.joins++; t.joinMs += Date.now() - joinedAt })
+      countHostTime(inflightSpent.get(shared) ?? [])
     }
   }
   const seq = changes
-  const run = start()
+  const spent: HostAnswerTiming[] = []
+  const run = start(spent)
   inflight.set(key, run)
   inflightAt.set(run, Date.now())
   inflightSeq.set(run, seq)
+  inflightSpent.set(run, spent)
   try {
     return await finish(await run)
   } finally {
+    countHostTime(spent)
     inflightAt.delete(run)
     inflightSeq.delete(run)
     if (inflight.get(key) === run) inflight.delete(key)
