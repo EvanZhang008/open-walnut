@@ -256,6 +256,6 @@ describe('member 4: a decision line yields to the op\'s decision card of the sam
     expect(stop).toMatch(/if \(!put\.yielded\) asked\.push\(needsKey\(c\)\)/)
     const end = src('reply-card.ts')
     expect(end).toMatch(/applyNeedsCard\(task\.id, sessionId, c, bound(?:, saidOut)?\)/)
-    expect(end).toMatch(/if \(r\.yielded\) \{ refuse\(refusal\.yielded\(c, !bound\.since\)\)/)
+    expect(end).toMatch(/if \(r\.yielded\) \{ refuse\(refusal\.yielded\(c, !bound\.since, r\.question\)\)/)
   })
 })

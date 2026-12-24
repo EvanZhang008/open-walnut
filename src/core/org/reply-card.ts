@@ -369,7 +369,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean) 
       }
       try {
         const r = await applyNeedsCard(task.id, sessionId, c, bound, saidOut);
-        if (r.yielded) { refuse(refusal.yielded(c, !bound.since)); yielded.push(c.thread); continue; }
+        if (r.yielded) { refuse(refusal.yielded(c, !bound.since, r.question)); yielded.push(c.thread); continue; }
         applied.push(c.thread);
         if (replyIsCardNow()) refuse(...latestOver(c));
         // A new decision is its own thread: named, so the status question after this turn lists it.

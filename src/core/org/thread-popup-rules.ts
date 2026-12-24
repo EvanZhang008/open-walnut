@@ -80,15 +80,14 @@ export function stampAskIds(before: ThreadsFile, after: ThreadsFile): ThreadsFil
  *    gets a new id: a teammate folded under the first decision is shown it
  *    again, and his answer to the second is never read as an answer to the first (review
  *    2026-11-25, N1: the fence height kept its id after the thread asked the gate colour).
- * `named`: a thread whose write only names the question of the decision it already asks
- * (reply-card-decision.ts giveLineQuestion), so it keeps its id. Pure but for the new id.
+ * Pure but for the new id.
  */
-export function keepThreadDecisions(before: ThreadsFile, after: ThreadsFile, mint: () => string = mintAskId, named?: string): ThreadsFile {
+export function keepThreadDecisions(before: ThreadsFile, after: ThreadsFile, mint: () => string = mintAskId): ThreadsFile {
   const was = new Map(before.threads.map((t) => [t.id, t] as const));
   let changed = false;
   const threads = after.threads.map((t) => {
     const prev = was.get(t.id);
-    if (!prev || t.closed || t.state !== 'needs' || !isDecisionId(t.askId) || t.askId !== prev.askId || t.id === named) return t;
+    if (!prev || t.closed || t.state !== 'needs' || !isDecisionId(t.askId) || t.askId !== prev.askId) return t;
     const stayed = !prev.closed && prev.state === 'needs';
     if (stayed) {
       if (!asksAnother(prev, t)) return t;

@@ -11,6 +11,7 @@
  *    through thread_create's own path (threads-store.ts openNodeThread, `supersedes` naming the old
  *    one), so no tool call is asked of a session whose one send-back a turn is a card line.
  */
+import { pointsElsewhere } from '../ask-decision.js';
 import { cutEnd } from '../text-cut.js';
 import type { CardRead, CardTag } from '../../lib/card-tag.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
@@ -19,7 +20,7 @@ import { onlyHoldsWork } from './thread-summary-content.js';
 import { linesNow, patchHandsToUser, THREAD_ASK_MAX, THREAD_TITLE_MAX, threadIdNow, ThreadError, type OrgThread, type ThreadPatch, type ThreadsFile } from './threads-model.js';
 import { closedByHim, opensForLine } from './thread-closed-by.js';
 import { noteLineWrote, opWroteThisTurn, type TurnBound } from './reply-card-op.js';
-import { replyIsCardNow } from './reply-is-card-switch.js';
+import { descriptionNow, replyIsCardNow } from './reply-is-card-switch.js';
 import { replyPartText } from './reply-part.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { queuedLines, queuedUnread } from './reply-queued.js';
@@ -228,18 +229,22 @@ const sameChoices = (t: Pick<OrgThread, 'options'>, c: Pick<CardTag, 'options'>)
  * A line that yields to the op still says what the card asks: a card the op put before him with no
  * question of its own takes the line's, under the same choices. Without it the task's own ask worded
  * as the line is no decision of that card, and is shown beside it. Nothing the op wrote is replaced.
+ * A question that names another order, review or link than the card's description is another decision's
+ * (pointsElsewhere), and is not written: he would approve one while he reads the other. Answers the
+ * question it wrote, so the session is told what the card asks now.
  */
-async function giveLineQuestion(taskId: string, card: CardTag): Promise<void> {
+async function giveLineQuestion(taskId: string, card: CardTag): Promise<string | undefined> {
   const ask = cut(card.ask ?? '', THREAD_ASK_MAX).trim();
-  if (!ask || !card.options?.length) return;
+  if (!ask || !card.options?.length) return undefined;
   const [{ writeThreadsFor }, { askNowOnThread }] = await Promise.all([import('./threads-store.js'), import('./thread-report-ask.js')]);
   const wrote = await writeThreadsFor(taskId, (cur) => {
     const t = cur.threads.find((x) => x.id === card.thread);
-    if (!t || !asksHim(t) || t.ask?.trim() || !sameChoices(t, card)) return { file: cur, out: false };
+    if (!t || !asksHim(t) || t.ask?.trim() || !sameChoices(t, card) || pointsElsewhere(descriptionNow(t) ?? '', ask)) return { file: cur, out: false };
     return { file: { ...cur, threads: cur.threads.map((x) => (x === t ? { ...t, ask } : x)) }, out: true, changed: { kind: 'updated', threadId: t.id } };
-  }, { named: card.thread }).catch(() => false);
+  }).catch(() => false);
   // The task's own ask, when its report asks it in these words already, is the card's from now on.
   if (wrote) await askNowOnThread(taskId);
+  return wrote ? ask : undefined;
 }
 
 /** The line's decision is up already: on its thread, or (a new decision) on the thread Walnut opened for it. Pure. */
@@ -287,18 +292,19 @@ async function readAllSinceAsk(t: OrgThread, sessionId: string): Promise<boolean
  * Write one decision line the way thread_update does; a new decision opens its own thread. Throws
  * the store's own refusal (ThreadError). Answers the
  * thread Walnut opened, if any. `op`: the turn's bound (reply-card-op.ts): when the session's own
- * op wrote the thread this turn, nothing is written and it answers `yielded` (2026-12-02: a
+ * op wrote the thread this turn, it answers `yielded` and writes nothing but a question the op gave none
+ * of (`question`: giveLineQuestion) (2026-12-02: a
  * decision line of the same turn would replace the op's summary, and its choices with their detail
  * lines); the same decision again never reaches here (upAlready). Both callers pass it. `saidOut`: as applyCloseCard's.
  */
-export async function applyNeedsCard(taskId: string, sessionId: string, card: CardTag, op?: TurnBound, saidOut?: SaidRefusal[]): Promise<{ opened?: string; yielded?: true }> {
+export async function applyNeedsCard(taskId: string, sessionId: string, card: CardTag, op?: TurnBound, saidOut?: SaidRefusal[]): Promise<{ opened?: string; yielded?: true; question?: string }> {
   const store = await import('./threads-store.js');
   const file = await store.readThreads(taskId);
   const why = notOpenReason(file, card.thread);
   if (why) throw new Error(why);
   if (opWroteThisTurn(file.threads.find((t) => t.id === card.thread)!, op)) {
-    await giveLineQuestion(taskId, card);
-    return { yielded: true };
+    const question = await giveLineQuestion(taskId, card);
+    return { yielded: true, ...(question ? { question } : {}) };
   }
   const { resolveThreadCaller } = await import('./thread-caller.js');
   const { source } = await resolveThreadCaller(sessionId).catch(() => ({ source: undefined }));

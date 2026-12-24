@@ -11,7 +11,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reply-card-told'))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { lostResultText, readRefusals, refusal, refusalText, resetToldRefusals, tellRefusals, threadIn, yieldedText } from '../../../src/core/org/reply-card-told.js'
+import { lostResultText, readRefusals, refusal, refusalText, resetToldRefusals, tellRefusals, threadIn, yieldedQuestionText, yieldedText } from '../../../src/core/org/reply-card-told.js'
 import { readCardTurn } from '../../../src/lib/card-turn.js'
 import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
 import { clearRiding, pendingRiding, ridingKeys } from '../../../src/core/sessions/status-riding.js'
@@ -154,6 +154,18 @@ describe('told once', () => {
     expect(await refusalText(r)).toBe(yieldedText(FENCE))
     expect(yieldedText(FENCE)).toContain('your thread_update of this turn stands')
     expect(yieldedText(FENCE)).toContain(`thread_update {"id":"${FENCE}"`)
+  })
+
+  it('a line that yielded but gave the card its question says that, never that nothing of it was written', async () => {
+    const asks = 'Cedar or steel for the trellis?'
+    for (const unbounded of [false, true]) {
+      const r = refusal.yielded(card({ state: 'needs', ask: asks }), unbounded, asks)
+      expect(r).toMatchObject({ kind: 'yielded', thread: FENCE, key: refusal.yielded(card()).key })
+      expect(r.reason).toContain('only the question of its line was written')
+      expect(await refusalText(r)).toBe(yieldedQuestionText(FENCE, asks))
+    }
+    expect(yieldedQuestionText(FENCE, asks)).toContain(`"${asks}"`)
+    expect(yieldedQuestionText(FENCE, asks)).not.toMatch(/not written|this turn/)
   })
 
   it('two refusals of one thread share its row, and both stop riding when it is told', async () => {

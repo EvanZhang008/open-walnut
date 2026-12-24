@@ -27,6 +27,7 @@ import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import { cliStarts, cliTakes, filedUnderNow, flow, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { yieldedQuestionText, yieldedText } from '../../src/core/org/reply-card-told.js'
 import { choiceOptions, withAfterPick } from '../helpers/choice-card.js'
 import type { QueuedMessage } from '../../src/core/session-message-queue.js'
 
@@ -119,8 +120,8 @@ async function oneCard(card: string, before: string[], alreadyUp: string[]): Pro
   expect(await ownAskItems()).toEqual([])
 }
 
-/** His press on a choice of the card (the chat card's send): it reaches the session as this card's answer. */
-async function presses(card: string, label: string): Promise<void> {
+/** His press on a choice of the card (the chat card's send): it reaches the session as this card's answer. Answers what the session reads. */
+async function presses(card: string, label: string): Promise<string> {
   await say(label, card)
   const rows = await cliTakes()
   expect(await filedUnderNow(rows[0]!)).toBe(card)
@@ -132,6 +133,7 @@ async function presses(card: string, label: string): Promise<void> {
   const endedAt = await turnEnds(rows, `Now: ordering it.\n\n<walnut-card thread="${card}" state="answered"/>`)
   await questionAfter(endedAt)
   expect(await waiting()).not.toContain(card)
+  return rows[0]!.message
 }
 
 describe('a decision a card of the turn puts to him is shown once', () => {
@@ -149,12 +151,36 @@ describe('a decision a card of the turn puts to him is shown once', () => {
 
     await oneCard(card, before, alreadyUp)
     const t = of((await readThreads(taskId)).threads, card)!
-    // The id it got when the op put it up, kept when the line named its question.
+    // The id it got when the op put it up; the question in other words has a new one, so a press on the old picture is no yes to it.
     expect(isDecisionId(upId), `the card's decision id ${upId}`).toBe(true)
-    expect(t.askId).toBe(upId)
-    // The line yields to the op; the question the op did not give is the line's.
-    expect(t.ask).toBe('Short hose ($20) or long hose ($45)?')
-    await presses(card, 'Short hose')
+    expect(isDecisionId(t.askId), `the card's decision id ${t.askId}`).toBe(true)
+    expect(t.askId).not.toBe(upId)
+    // The line yields to the op; the question the op did not give is the line's, and the session reads that beside his answer, once.
+    const asks = 'Short hose ($20) or long hose ($45)?'
+    expect(t.ask).toBe(asks)
+    const read = await presses(card, 'Short hose')
+    expect(read.split(yieldedQuestionText(card, asks))).toHaveLength(2)
+    expect(read).not.toContain('was not written')
+  }, 90_000)
+
+  it('a card line that asks about another order than the card describes: the card keeps the op\'s decision, and the session is told so', async () => {
+    const labels: [string, string] = ['Approve', 'Not now']
+    const { rows, card } = await opens('Can you order the tulips?', 'Tulips for the front bed')
+    const summary = 'Approve order GDN-101, 30 dollars of tulips? My pick: approve, they arrive before the frost.'
+    await putsUp(card, summary, labels)
+    const up = of((await readThreads(taskId)).threads, card)!
+    flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Waiting for his choice on the card.'
+    const other = 'Approve order GDN-202, a 900 dollar greenhouse?'
+    await questionAfter(await turnEnds(rows, `Both orders are ready.\n\n${line(card, other, labels)}`))
+
+    // His Approve is for what the card describes: the other order's question is never put over it.
+    const t = of((await readThreads(taskId)).threads, card)!
+    expect(t.ask ?? '').toBe('')
+    expect(t.reply).toContain('GDN-101')
+    expect(t.askId).toBe(up.askId)
+    const read = await presses(card, 'Approve')
+    expect(read).toContain(yieldedText(card))
+    expect(read).not.toContain('GDN-202')
   }, 90_000)
 
   it('the status answer in the card line\'s own words, naming no id, lands on that card', async () => {

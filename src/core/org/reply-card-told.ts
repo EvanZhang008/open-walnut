@@ -70,6 +70,8 @@ export interface LineRefusal {
   room?: number;
   /** yielded with no earlier turn end known (reply-card-op.ts): the op may be older than this turn. */
   unbounded?: true;
+  /** yielded, but the op gave the card no question, so it asks this line's now (reply-card-decision.ts giveLineQuestion). */
+  question?: string;
   /** One of several refusals of one kind on one thread that each ride on their own (said: continues and replaces). */
   rideApart?: string;
   /** Its reason stands whatever the turn (a thread he closed himself): told once by its key, not once per turn end (saidKey). */
@@ -112,7 +114,7 @@ export const refusal = {
     ...(standing ? { standing: true as const } : {}),
   }),
   /** The turn's own thread_update wrote the thread, and the line says another state or summary (reply-card.ts cardLines). */
-  yielded: (c: Pick<CardTag, 'thread'>, unbounded = false): LineRefusal => ({ kind: 'yielded', thread: c.thread, key: `yielded:${c.thread}`, reason: `${c.thread}: the thread_update ${unbounded ? 'it holds' : 'of this turn'} stands, its line was not written`, ...(unbounded ? { unbounded: true as const } : {}) }),
+  yielded: (c: Pick<CardTag, 'thread'>, unbounded = false, question?: string): LineRefusal => ({ kind: 'yielded', thread: c.thread, key: `yielded:${c.thread}`, reason: `${c.thread}: the thread_update ${unbounded ? 'it holds' : 'of this turn'} stands, ${question ? 'only the question of its line was' : 'its line was not'} written`, ...(unbounded ? { unbounded: true as const } : {}), ...(question ? { question } : {}) }),
   /**
    * A line of a turn end read after a newer one (turn-end-late.ts): what was written on its thread
    * since that turn ended stands. `ask`: it was a decision line (state needs), which then was NOT put
@@ -204,6 +206,10 @@ export const yieldedText = (thread: string): string =>
 export const yieldedUnboundedText = (thread: string): string =>
   `${thread}: the summary your thread_update wrote on it stands, so this card line (its state and summary) was not written. To change it, write it with thread_update {"id":"${thread}","reply":"...","state":"..."}.`;
 
+/** The same, when the op gave the card no question and the line's was written: his answer is to that question. */
+export const yieldedQuestionText = (thread: string, question: string): string =>
+  `${thread}: your thread_update stands but gave no question, so only this card line's question was written, and his answer there is to it: "${oneLine(question)}"`;
+
 /** The thread a reader's error names, if any. */
 export const threadIn = (error: string): string | undefined => /\bth-[0-9a-f]{6,32}\b/.exec(error)?.[0];
 
@@ -254,7 +260,7 @@ export async function refusalText(r: LineRefusal): Promise<string> {
     case 'under': return L.under(t, r.reason);
     case 'close': return L.close(t, r.reason);
     case 'needs': return L.needs(t, r.reason);
-    case 'yielded': return r.unbounded ? yieldedUnboundedText(t) : yieldedText(t);
+    case 'yielded': return r.question ? yieldedQuestionText(t, r.question) : r.unbounded ? yieldedUnboundedText(t) : yieldedText(t);
     case 'nothing': return `${L.nothing(t, r.done ?? 'unsure')} ${r.undone ? DONE_UNDONE_TAIL : r.done === 'handed' ? DONE_HANDED_LATE_TAIL : DONE_LATE_TAIL}`;
     case 'unwritten': return unwrittenText(t, r.why, r.store, r.room);
     case 'opening':
