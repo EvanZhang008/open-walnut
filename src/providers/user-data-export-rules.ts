@@ -30,6 +30,7 @@
  * file, a variable set in one command and written in the next, a pipe into an interpreter that
  * writes (python, awk, sed).
  */
+import { EXPORT_INSTEAD } from './cli-export-brake.js'
 
 /** Set to 0 on the server: new sessions get no hook and host_exec judges nothing. */
 export const EXPORT_GUARD_ENV = 'WALNUT_USER_DATA_EXPORT_GUARD'
@@ -82,7 +83,7 @@ export const COPY_ADVICE = 'it would send the user\'s Walnut data (a Walnut home
   + 'Their data stays on the machine Walnut runs on: run the walk or test there, on a copy that stays there, and bring back only results that show none of it; '
   + 'a test on another machine makes its data up there.'
 export const EXPORT_ADVICE = 'it would save an answer of Walnut (the user\'s tasks, sessions, notes, Threads or settings) to a file on this machine, which does not hold their data. '
-  + 'Read the answer where it lands (pipe it to jq or head) and never into a file; a test here makes its data up. '
+  + EXPORT_INSTEAD + ' '
   + 'If the file holds nothing of theirs, write it in a command of its own.'
 
 const OPS = ';&|<>()\n`$'

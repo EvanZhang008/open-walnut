@@ -57,6 +57,11 @@ export function stdoutFile(procFd = '/proc/self/fd/1'): string | null {
   }
 }
 
+/** What to do instead of saving an answer, with the reason: both brakes say it the same way. */
+export const EXPORT_INSTEAD = 'Read the answer where it lands (pipe it to jq or head) and never into a file: a copy left here outlives the task that made it. '
+  + 'To count or compare many, run that on the machine Walnut runs on (host_exec with host "__local__"), leave its files there and bring back only numbers and findings. '
+  + 'A test here makes its data up.'
+
 /** Why this call must not run, or null: in a session, stdout a file in a work place that is not the engine's capture, on a machine without the data. */
 export function cliExportRefusal(env: NodeJS.ProcessEnv, stdout: string | null, dataHere: boolean, placesOf: () => WorkPlaces): string | null {
   if (env.WALNUT_USER_DATA_EXPORT_GUARD === '0' || !env.WALNUT_SESSION_ID || stdout === null || dataHere) return null
@@ -67,5 +72,5 @@ export function cliExportRefusal(env: NodeJS.ProcessEnv, stdout: string | null, 
   const places = placesOf()
   if (under(outFile, places.temp) || !places.keep.some((d) => under(outFile, d))) return null
   return `Walnut refused this call: its answer would go into a file on this machine (${outFile}), which does not hold the user's data, and an answer of Walnut is their data. `
-    + 'Nothing was sent. Read the answer where it lands (pipe it to jq or head) and never into a file; a test here makes its data up.'
+    + 'Nothing was sent. ' + EXPORT_INSTEAD
 }
