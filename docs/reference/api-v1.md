@@ -1526,6 +1526,11 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   answers `{ taskId, ran, why?, rows: [{ date, row }] }` (`ran: false, why: "off"` with the experiment off; `202
   { running: true }` past 8 s, or sooner when the caller's `x-walnut-answer-by` is sooner). Both are leader only
   (`503 primary_only` on a replica); the read answers `503 busy` past 5 s. Op `thread_benchmark`.
+- The plain line of an older question (additive, 2026-12-24): `POST /api/v1/tasks/:id/threads/:thread/question-lines
+  { lines: [{ message, asks }], undo? }` puts one plain line (at most 160 characters) at the head of a question he asked before
+  `threads_request_response` was on, and answers `{ task_id, thread, written, left: [{ message, why }] }`. It adds that
+  line only (`core/org/request-asks-fill.ts`); a question whose Request has a line already is left (`has_line`). `undo: true` takes off
+  exactly these lines, on a closed thread and with the experiment off too. A write answers `409 request_response_off` while the experiment is off.
 - One record per message, counted (additive, 2026-12-23): `GET /api/v1/org/threads-one-record[?all=1]` answers
   `{ report }`: what reading the Threads store as one record per message would do to it, counted once by the leader some
   minutes after a start and never written to a thread (`core/org/one-record-look.ts`); null before it was made. No other reader uses that reading yet.

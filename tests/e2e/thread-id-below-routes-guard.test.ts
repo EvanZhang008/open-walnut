@@ -41,6 +41,8 @@ import { getTask } from '../../src/core/task-manager.js'
 import { orgThreadsV1Router } from '../../src/web/routes/org-threads-v1.js'
 import { orgThreadsCompactV1Router } from '../../src/web/routes/org-threads-compact-v1.js'
 import { threadItemsV1Router } from '../../src/web/routes/thread-items-v1.js'
+import { threadQuestionLinesV1Router } from '../../src/web/routes/thread-question-lines-v1.js'
+import { requestResponseNow } from '../../src/core/org/request-response-switch.js'
 import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import type { OrgThread, ThreadMessage } from '../../src/core/org/threads-model.js'
 
@@ -354,6 +356,26 @@ const CASES: Record<string, () => Promise<void>> = {
       expect(r.json.thread.id).toBe(gone.y)
     })
   },
+  'POST /tasks/:id/threads/:thread/question-lines': async () => {
+    await requestResponseOn(async () => {
+      const f = await fixture()
+      // Its messages are numbered by the write of a store that keeps numbers; named on either node, the line goes on X below.
+      const lines = [{ message: f.messages[1]!.id, asks: 'How many trays for the west rows?' }]
+      const asksOf = async (node: string, x: string) => (await threadOn(node, x))?.messages.map((m) => (m as { asks?: string }).asks ?? null)
+      await yUntouched(f, async () => {
+        const r = await api<{ task_id: string; written: string[] }>('POST', `/tasks/${ids.vp}/threads/${f.x}/question-lines`, { lines })
+        expect(r.status, JSON.stringify(r.json)).toBe(200)
+        expect(r.json).toMatchObject({ task_id: ids.trays, written: [f.messages[1]!.id] })
+      })
+      expect(await asksOf(ids.trays, f.x)).toEqual([null, lines[0]!.asks])
+      // Open here and below: the VP's own record, as an id with no owner reads.
+      const two = await twoOpen()
+      await belowUntouched(two.x, async () => {
+        const r = await api('POST', `/tasks/${ids.vp}/threads/${two.x}/question-lines`, { lines: [{ message: two.messages[0]!.id, asks: 'How many trays for the east rows?' }] })
+        expect(r.status, JSON.stringify(r.json)).toBe(200)
+      })
+    })
+  },
 }
 
 beforeAll(async () => {
@@ -385,6 +407,17 @@ async function compactOn(call: () => Promise<void>): Promise<void> {
   try { await call() } finally { await set(false) }
 }
 
+/** Requests with their Responses (threads_request_response) and the switches it needs, on for the call only. */
+async function requestResponseOn(call: () => Promise<void>): Promise<void> {
+  const set = async (on: boolean) => {
+    const r = await fetch(`http://127.0.0.1:${port}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_requests: on, threads_reply_tag: on, threads_one_matter: on, threads_box_input: on, threads_card_boxes: on, threads_reply_is_card: on, threads_reply_said: on, threads_request_response: on } }) })
+    expect(r.status).toBe(200)
+    await vi.waitFor(() => expect([threadsRequestsNow(), requestResponseNow()]).toEqual([on, on]), { timeout: 5000 })
+  }
+  await set(true)
+  try { await call() } finally { await set(false) }
+}
+
 /** Numbered requests (threads_requests), which the items door needs, on for the call only. */
 async function requestsOn(call: () => Promise<void>): Promise<void> {
   const set = async (on: boolean) => {
@@ -400,9 +433,9 @@ type Layer = { route?: { path: string; methods: Record<string, boolean> } }
 const routesOf = (stack: unknown, keep: (p: string) => boolean): string[] => (stack as Layer[]).flatMap((l) => (l.route && keep(l.route.path)
   ? Object.keys(l.route.methods).filter((m) => l.route!.methods[m]).map((m) => `${m.toUpperCase()} ${l.route!.path}`) : []))
 
-/** Every route of the threads router, the Compact router and the items door, as `METHOD path`: a new one, with a thread id in its path or its body, is no case yet. */
+/** Every route of the threads router, the Compact router, the items door and the question lines, as `METHOD path`: a new one, with a thread id in its path or its body, is no case yet. */
 function threadRoutes(): string[] {
-  return [...routesOf(orgThreadsV1Router.stack, () => true), ...routesOf(orgThreadsCompactV1Router.stack, () => true), ...routesOf(threadItemsV1Router.stack, () => true)].sort()
+  return [...routesOf(orgThreadsV1Router.stack, () => true), ...routesOf(orgThreadsCompactV1Router.stack, () => true), ...routesOf(threadItemsV1Router.stack, () => true), ...routesOf(threadQuestionLinesV1Router.stack, () => true)].sort()
 }
 
 /** The route whose body names the thread (a reply on a card): its own case below. */
@@ -437,7 +470,7 @@ describe('an id the VP\'s list draws from a task below is written there, or refu
     const dir = path.resolve(import.meta.dirname, '../../src/web/routes')
     const takers: string[] = []
     for (const name of await fs.readdir(dir)) {
-      if (!name.endsWith('.ts') || name === 'org-threads-v1.ts' || name === 'org-threads-compact-v1.ts' || name === 'thread-items-v1.ts') continue
+      if (!name.endsWith('.ts') || name === 'org-threads-v1.ts' || name === 'org-threads-compact-v1.ts' || name === 'thread-items-v1.ts' || name === 'thread-question-lines-v1.ts') continue
       const src = await fs.readFile(path.join(dir, name), 'utf8')
       // A `:thread…` path param (`:threadId` too), the shared id rule or a hand-made `^th-` test, a Follow up's thread.
       if (/['"`][^'"`\n]*\/:thread\w*/.test(src) || /\bTHREAD_ID_RE\b|\bfollowUpThreadOf\b|\^th-/.test(src)) takers.push(name)
