@@ -195,6 +195,19 @@ describe('launch and messages', () => {
     expect((await hints.prepareStartHints({ taskId: 'task-other', message: 'm' })).data).toMatchObject({ hinted: true })
   })
 
+  it('the names of a start\'s tool lists are the leader\'s, from its bundle: a host names none itself (2026-12-24)', async () => {
+    const { p, bundles } = port()
+    const names = ['0123456789abcdef', 'fedcba9876543210']
+    bundles.put('start-l', 'task-l', { toolLists: [...names, '../elsewhere'], hintsApplied: true })
+    const { toolListingNamesForSpawn, WALNUT_MCP_LISTING_ENV } = await p.launch.loadToolListingKey()
+    expect(WALNUT_MCP_LISTING_ENV).toBe('WALNUT_MCP_LISTING')
+    expect(await toolListingNamesForSpawn({ sid: 'sid-l', taskId: 'task-l' })).toEqual(names)
+    // A session this host brings back on its own, or a start from a leader that names none.
+    expect(await toolListingNamesForSpawn({ sid: 'sid-o', taskId: 'task-other' })).toEqual([])
+    bundles.put('start-m', 'task-m', { hintsApplied: true })
+    expect(await toolListingNamesForSpawn({ sid: 'sid-m', taskId: 'task-m' })).toEqual([])
+  })
+
   it('a bundle a start never cleared goes after its safety bound, never while a start of a few minutes runs', async () => {
     let now = 1000
     const bundles = new StartBundles(() => now)

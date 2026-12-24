@@ -75,6 +75,8 @@ export interface StartBundle {
   place?: { cwd: string; host?: string }
   /** The session profile (persona, MCP mounts minus the secrets the host has itself). */
   profile?: SessionProfile
+  /** The names of the Walnut tool lists this session may start with, the best first (tool-listing-key.ts): the hub's to give, never the host's. */
+  toolLists?: string[]
   /** The leader already ran prepareStartHints on the message: the host adds none. */
   hintsApplied?: boolean
   /**

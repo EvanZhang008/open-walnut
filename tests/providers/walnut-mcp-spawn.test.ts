@@ -86,13 +86,13 @@ async function spawnMcpConfig(
 }
 
 /**
- * The host mount as spawned: hostWalnutMcpServer, and the name of the session's tool list in its env
- * (core/sessions/tool-listing-key.ts), so a new session starts with the host's list of that name.
+ * The host mount as spawned: hostWalnutMcpServer, and the names of the session's tool lists in its env
+ * (core/sessions/tool-listing-key.ts), so a new session starts with the host's list of one of them.
  */
 function expectHostMount(walnut: unknown): void {
   const { env, ...server } = walnut as { env?: Record<string, string> }
   expect(server).toEqual(hostWalnutMcpServer())
-  expect(env).toEqual({ WALNUT_MCP_LISTING: expect.stringMatching(/^[0-9a-f]{16}$/) })
+  expect(env).toEqual({ WALNUT_MCP_LISTING: expect.stringMatching(/^[0-9a-f]{16}(,[0-9a-f]{16})*$/) })
 }
 
 beforeAll(async () => { daemon = await createMockDaemon() })
@@ -157,6 +157,35 @@ describe('a session created without the Walnut mount gets it at its next spawn',
     const { config, session } = await spawnMcpConfig('t-old-daemon')
     expect(config).toBeNull()
     await session.gracefulStop(true).catch(() => {})
+  })
+})
+
+/**
+ * The class: whoever starts the process, its MCP server knows the names of its tool lists. 2026-12-17
+ * to 12-24 the starts a host's own server makes named none (host-port.ts answered null), and every
+ * test here started as the leader does: no new session on any host began with the host's kept list.
+ */
+describe('a start through the host\'s own server names the session\'s tool lists as the leader\'s start does', () => {
+  it('the names of the leader\'s bundle are in the mount the host spawns with', async () => {
+    const { sessionPort, installSessionPort } = await import('../../src/core/sessions/session-port.js')
+    const { createHostSessionPort, StartBundles } = await import('../../src/core/session-channel/host-port.js')
+    const { startBundle } = await import('../../src/providers/host-start-bundle.js')
+    const leader = sessionPort()
+    // What the leader sends for this start, and what its own spawn of the task would name.
+    const bundle = JSON.parse(JSON.stringify(await startBundle({ taskId: 't-host-start', message: 'hello' } as Parameters<typeof startBundle>[0]))) as Awaited<ReturnType<typeof startBundle>>
+    const own = await spawnMcpConfig('t-host-start')
+    const named = (c: typeof own.config) => (c!.mcpServers.walnut as { env: Record<string, string> }).env.WALNUT_MCP_LISTING
+    await own.session.gracefulStop(true).catch(() => {})
+    daemon.clearCommandHistory()
+    const bundles = new StartBundles()
+    installSessionPort(createHostSessionPort({ hostKey: 'marina-box', bundles, api: async () => null, base: leader }))
+    try {
+      bundles.put('start-1', 't-host-start', bundle)
+      const { config, session } = await bundles.run('start-1', () => spawnMcpConfig('t-host-start'))
+      expectHostMount(config?.mcpServers.walnut)
+      expect(named(config)).toBe(named(own.config))
+      await session.gracefulStop(true).catch(() => {})
+    } finally { installSessionPort(leader) }
   })
 })
 

@@ -1,16 +1,18 @@
 /**
- * Class guard: a host MCP server starts a new session with the host's last whole tool list of the
- * same name (walnut-mcp-stdio.ts readHost), so two sessions the hub would give different lists must
- * never share a name. Every input that decides a session's list on the hub (a router's own ops, a
+ * Class guard: a host MCP server starts a new session with the host's last whole tool list of one of
+ * the names it was given (walnut-mcp-stdio.ts readHost), its own first, so two sessions the hub would
+ * give different lists must never share a name. Every input that decides a session's list on the hub (a router's own ops, a
  * role, its task's plugin, the threads switch, the session's host being the Walnut's own machine, and
- * any field a listing gains later) changes the key, as does the Walnut that answers (its home and
- * build: one host server serves several); and the spawner names a session by its own task and
- * profile, never by a record that may not be written yet.
+ * any field a listing gains later) changes the key, as does the Walnut that answers (its home: one
+ * host server serves several), and never its build (a release left every host with no list for each
+ * role, 2026-12-24); the names after a session's own are lists that cover it before ones that do not,
+ * and a router gets none; and the spawner names a session by its own task and profile, never by a
+ * record that may not be written yet.
  *
  * MACHINE SAFETY: pure functions and the gateway router with stand-in deps; no file, socket or process.
  */
 import { describe, expect, it } from 'vitest'
-import { toolListingKey, toolListingKeyForSpawn, type ListingWalnut } from '../../../src/core/sessions/tool-listing-key.js'
+import { thisWalnut, toolListingKey, toolListingNames, toolListingNamesForSpawn, type ListingWalnut } from '../../../src/core/sessions/tool-listing-key.js'
 import { toolListingOfTask } from '../../../src/core/sessions/tool-listing-role.js'
 import { ROUTER_AREA_OPS } from '../../../src/core/router/gateway-policy.js'
 import { handleGatewayCapability, type CapabilityRouterDeps } from '../../../src/core/peers/capability-router.js'
@@ -18,7 +20,7 @@ import { PeerThrottle } from '../../../src/core/peers/peer-throttle.js'
 import type { ToolListing } from '../../../src/ops/op-groups.js'
 
 const CALLER = 'a1b2c3d4-1111-2222-3333-444455556666'
-const W: ListingWalnut = { home: '/home/a/.open-walnut', build: '1.0.0' }
+const W: ListingWalnut = { home: '/home/a/.open-walnut' }
 const LISTINGS: Array<ToolListing | undefined> = [
   undefined,
   { role: 'worker' },
@@ -39,14 +41,15 @@ describe('the name of a session\'s tool list', () => {
       toolListingKey(new Set(['task_get', 'task_send']), undefined, W),
       // A router's ops decide its list, whatever its role would list.
       toolListingKey(new Set(['task_get', 'task_send', 'org_get']), { role: 'org' }, W),
-      // Another Walnut on the same host server, or another build of it.
+      // Another Walnut on the same host server.
       toolListingKey(undefined, { role: 'worker' }, { ...W, home: '/tmp/ephemeral-1/.open-walnut' }),
-      toolListingKey(undefined, { role: 'worker' }, { ...W, build: '1.0.1' }),
     ]
     expect(new Set(keys).size).toBe(keys.length)
     for (const k of keys) expect(k).toMatch(/^[0-9a-f]{16}$/)
     expect(toolListingKey(undefined, { role: 'worker', plugins: ['b', 'a'] }, W)).toBe(toolListingKey(undefined, { role: 'worker', plugins: ['a', 'b'] }, W))
     expect(toolListingKey(new Set(['b', 'a']), undefined, W)).toBe(toolListingKey(new Set(['a', 'b']), undefined, W))
+    // An update keeps the names: the last build's list stands in until the new one comes.
+    expect(Object.keys(thisWalnut()).sort()).toEqual(['home', 'local'])
     // A field a listing gains later names another list too.
     expect(toolListingKey(undefined, { role: 'worker', extra: 1 } as unknown as ToolListing, W)).not.toBe(toolListingKey(undefined, { role: 'worker' }, W))
   })
@@ -80,18 +83,51 @@ describe('the name of a session\'s tool list', () => {
     const lead = { id: 't-lead', org_role: 'lead' }
     const listing = { flagOn: async () => true, task: async () => lead }
     const policy = { readAreas: async () => ({ version: 1 as const, areas: [], routers: [], items: [] }), task: async () => lead, sessionsForTask: async () => [] }
+    const deps = { policy, listing, walnut: W, legacyOf: noLegacy }
     // The tracker has no record of this session yet: only the spawn's own task can name its list.
-    expect(await toolListingKeyForSpawn({ sid: 'sess-new', taskId: 't-lead' }, { policy, listing, walnut: W, legacyOf: noLegacy })).toBe(toolListingKey(undefined, toolListingOfTask(lead), W))
-    expect(await toolListingKeyForSpawn({ sid: 'sess-new', taskId: 't-lead' }, { policy, listing, walnut: W, legacyOf: noLegacy })).not.toBe(toolListingKey(undefined, undefined, W))
+    const names = await toolListingNamesForSpawn({ sid: 'sess-new', taskId: 't-lead' }, deps)
+    expect(names).toEqual(toolListingNames(undefined, toolListingOfTask(lead), W))
+    expect(names[0]).toBe(toolListingKey(undefined, toolListingOfTask(lead), W))
+    // A start whose session has no id yet (a host mints it) is named the same.
+    expect(await toolListingNamesForSpawn({ sid: null, taskId: 't-lead' }, deps)).toEqual(names)
     // A router task is named by its router ops.
     const router = { id: 't-router', org_role: 'router' }
-    expect(await toolListingKeyForSpawn({ sid: 'sess-r', taskId: 't-router' }, { policy: { ...policy, task: async () => router }, listing: { ...listing, task: async () => router }, walnut: W, legacyOf: noLegacy }))
-      .toBe(toolListingKey(ROUTER_AREA_OPS, undefined, W))
+    expect(await toolListingNamesForSpawn({ sid: 'sess-r', taskId: 't-router' }, { ...deps, policy: { ...policy, task: async () => router }, listing: { ...listing, task: async () => router } }))
+      .toEqual([toolListingKey(ROUTER_AREA_OPS, undefined, W)])
     // A router known only by the legacy task its older record names gets the hub's router key too.
     const legacyRouter = { ...policy, task: async (id: string) => (id === 't-old-router' ? { id, org_role: 'router' } : { id: 't-new' }) }
-    expect(await toolListingKeyForSpawn({ sid: 'sess-l', taskId: 't-new' }, { policy: legacyRouter, listing: { ...listing, task: async () => ({ id: 't-new' }) }, walnut: W, legacyOf: async () => 't-old-router' }))
-      .toBe(toolListingKey(ROUTER_AREA_OPS, undefined, W))
-    expect(await toolListingKeyForSpawn({ sid: 'sess-x', taskId: null }, { policy, listing, walnut: W, legacyOf: noLegacy })).toBeNull()
-    expect(await toolListingKeyForSpawn({ sid: '', taskId: 't-lead' }, { policy, listing, walnut: W, legacyOf: noLegacy })).toBeNull()
+    expect(await toolListingNamesForSpawn({ sid: 'sess-l', taskId: 't-new' }, { policy: legacyRouter, listing: { ...listing, task: async () => ({ id: 't-new' }) }, walnut: W, legacyOf: async () => 't-old-router' }))
+      .toEqual([toolListingKey(ROUTER_AREA_OPS, undefined, W)])
+    expect(await toolListingNamesForSpawn({ sid: 'sess-x', taskId: null }, deps)).toEqual([])
+  })
+
+  it('after its own list, a role\'s session may start with one that covers it, then the nearest; never a router\'s, never another Walnut\'s', async () => {
+    const opsOf = async (listing: ToolListing | undefined): Promise<Set<string>> => {
+      const deps: CapabilityRouterDeps = { throttle: new PeerThrottle(), cloudMode: false, listingRole: async () => listing }
+      const r = await handleGatewayCapability('tools.list', CALLER, { schemas: true, listing: 'role' }, 'devbox', deps)
+      if (!r.ok) throw new Error('no list')
+      return new Set((r.result.ops as Array<{ name: string }>).map((o) => o.name))
+    }
+    const byKey = new Map(await Promise.all(LISTINGS.map(async (l) => [toolListingKey(undefined, l, W), await opsOf(l)] as const)))
+    for (const listing of LISTINGS) {
+      const names = toolListingNames(undefined, listing, W)
+      expect(names[0]).toBe(toolListingKey(undefined, listing, W))
+      expect(new Set(names).size).toBe(names.length)
+      // Every session of a role has a stand-in; one with no role is given everything, and nothing covers that.
+      if (!listing) { expect(names).toHaveLength(1); continue }
+      expect(names.length).toBeGreaterThanOrEqual(3)
+      // Each name is one the hub gives this Walnut's sessions, with the same threads switch.
+      for (const n of names) {
+        const list = byKey.get(n) ?? await opsOf({ role: 'thread_keeper', threads: false })
+        expect(list.size, JSON.stringify(listing)).toBeGreaterThan(0)
+      }
+    }
+    // A worker's first stand-in lacks none of its tools.
+    const worker = byKey.get(toolListingKey(undefined, { role: 'worker' }, W))!
+    const standIn = byKey.get(toolListingNames(undefined, { role: 'worker' }, W)[1])!
+    expect([...worker].filter((n) => !standIn.has(n))).toEqual([])
+    // A plugin's task looks at the org list first, which holds every plugin's tools.
+    expect(toolListingNames(undefined, { role: 'worker', plugins: ['listing-sync'] }, W)[1]).toBe(toolListingKey(undefined, { role: 'org' }, W))
+    expect(toolListingNames(new Set(['task_get']), { role: 'org' }, W)).toEqual([toolListingKey(new Set(['task_get']), undefined, W)])
   })
 })

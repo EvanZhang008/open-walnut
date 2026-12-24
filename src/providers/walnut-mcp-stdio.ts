@@ -138,8 +138,8 @@ export interface WalnutMcpDeps {
   log?: (line: string) => void
   /** The last whole list this session was given, kept across its processes (fileToolListCache). */
   listCache?: ToolListCache
-  /** The name of this session's list, from its spawner (tool-listing-key.ts, env WALNUT_MCP_LISTING); none: no host list is read. */
-  listingKey?: string
+  /** The names of the lists this session may start with, its own first, from its spawner (tool-listing-key.ts, env WALNUT_MCP_LISTING); none: no host list is read. */
+  listingKeys?: readonly string[]
   /** Overrides mcpListAnswerMs() (tests). */
   listAnswerMs?: number
   /** The wall clock the suspend watch reads, and its pace (tests); default Date.now and MCP_SUSPEND_*. */
@@ -164,8 +164,8 @@ export interface ToolListCache {
   write(tools: McpTool[], key?: string): void
   /**
    * The host's last whole list of this name, whichever session of the host was given it: what a new
-   * session of the same name starts with, the hub's own list following. Only of the same name, so
-   * never a list of another role, router or plugin (tool-listing-key.ts says what makes one).
+   * session given that name starts with, the hub's own list following (tool-listing-key.ts says what
+   * makes a name, and which names a session is given).
    */
   readHost?(key: string): McpTool[] | null
 }
@@ -365,7 +365,7 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
   // A process that ends before the whole list comes tells nothing: such a gap is not counted.
   // A kept list shorter than the hub's whole one (written before an upgrade, or a plugin added tools)
   // is not counted as short: the gap lasts until the hub answers, and it ran without them before too.
-  let short: { at: number; given: number; why: ShortWhy } | null = null
+  let short: { at: number; given: ReadonlySet<string>; why: ShortWhy } | null = null
   /** The list the client was last given in a tools/list answer: a later whole one is told only when it differs. */
   let given: McpTool[] | null = null
   const answerList = (id: JsonRpcRequest['id'], tools: McpTool[]) => {
@@ -373,15 +373,17 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
     return replyOk(id, { tools })
   }
   const answerShort = (id: JsonRpcRequest['id'], tools: McpTool[], why: ShortWhy) => {
-    short ??= { at: Date.now(), given: tools.length, why }
+    short ??= { at: Date.now(), given: new Set(tools.map((t) => String(t.name))), why }
     return answerList(id, tools)
   }
-  const tellShort = (full: number) => {
+  const tellShort = (full: McpTool[]) => {
     const s = short
     short = null
-    if (!s || s.given >= full) return
+    // Of its own tools, not of any: another role's list may be as long and still lack some.
+    const had = s ? full.filter((t) => s.given.has(String(t.name))).length : 0
+    if (!s || had >= full.length) return
     // A word for the monitor, never waited on: an older hub ignores `report` and answers its catalog.
-    void deps.request('tools.list', { report: { short_list: { given: s.given, full, ms: Date.now() - s.at, why: s.why } } }, MCP_SHORT_REPORT_MS).catch(() => {})
+    void deps.request('tools.list', { report: { short_list: { given: had, full: full.length, ms: Date.now() - s.at, why: s.why } } }, MCP_SHORT_REPORT_MS).catch(() => {})
   }
   /** A whole list arrived: it is the list from now on, and kept for this session's next process. */
   const gotFull = (tools: McpTool[], key?: string) => {
@@ -389,7 +391,7 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
     // Whatever whole list this host's hub gave (a follower's may be smaller than the leader's) is kept,
     // and as the host's last list of its name when the hub named it.
     deps.listCache?.write(tools, key)
-    tellShort(tools.length)
+    tellShort(tools)
   }
   /**
    * Ask again later: soon for a hub still loading its plugins, else first within seconds and twice
@@ -454,15 +456,19 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
    * notify), it waits for the hub.
    */
   const firstList = async (id: JsonRpcRequest['id']): Promise<JsonRpcReply> => {
-    // A new session has none of its own: the host's last whole list of its own name (its spawner
-    // named it, listingKey) answers, as a kept one does; a session not named gets none
+    // A new session has none of its own: the host's last whole list of the first of its names it has
+    // (listingKeys, from its spawner) answers, as a kept one does; a session not named gets none
     // (2026-12-17 07:03Z: two new sessions on a dev box got none while the leader's answer could not
     // go up in time after its cold start, though other sessions there held the whole list).
-    const named = deps.listingKey
-    const kept = deps.notify ? deps.listCache?.read() ?? (named ? deps.listCache?.readHost?.(named) : null) : null
-    if (kept?.length) {
+    const own = deps.notify ? deps.listCache?.read() ?? null : null
+    const [first, ...others] = deps.listingKeys ?? []
+    const hostList = (key: string | undefined) => (key && deps.notify ? deps.listCache?.readHost?.(key) ?? null : null)
+    const kept = own ?? hostList(first)
+    const standIn = kept ? null : others.reduce<McpTool[] | null>((found, key) => found ?? hostList(key), null)
+    if (kept?.length || standIn?.length) {
       void fetchList().then(settle).catch(() => scheduleRetry())
-      return answerList(id, kept)
+      // Another role's list that lacks some of this session's tools is told as short once its own came.
+      return kept?.length ? answerList(id, kept) : answerShort(id, standIn!, 'short')
     }
     const fetching = fetchList()
     // No answer within the client's patience: answer now, and take the late list when it lands.

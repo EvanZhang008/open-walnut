@@ -12267,9 +12267,9 @@ export class ClaudeCodeSession {
   }
 
   /**
-   * The host MCP server learns the name of its session's tool list (tool-listing-key.ts) in this
+   * The host MCP server learns the names of its session's tool lists (tool-listing-key.ts) in this
    * spawn's args only, never the record's profile: a new session then starts with the host's last
-   * whole list of that name while the leader cannot answer yet, and never another session's list.
+   * whole list of one of them while the leader cannot answer yet, and never a list of another name.
    * Unread, the server starts with none, as before.
    */
   private async withListingKey(
@@ -12281,10 +12281,10 @@ export class ClaudeCodeSession {
     const sid = this.claudeSessionId
     const { isHostWalnutMount } = await sessionPort().launch.loadWalnutMcpMount()
     if (!walnut || !sid || !isHostWalnutMount(walnut)) return mcpServers
-    const { toolListingKeyForSpawn, WALNUT_MCP_LISTING_ENV } = await sessionPort().launch.loadToolListingKey()
+    const { toolListingNamesForSpawn, WALNUT_MCP_LISTING_ENV } = await sessionPort().launch.loadToolListingKey()
     // From what this spawn holds (its task and profile), not a record that may not be written yet.
-    const key = await toolListingKeyForSpawn({ sid, taskId: this.taskId, profile, host })
-    return key ? { ...mcpServers, walnut: { ...walnut, env: { ...(walnut.env ?? {}), [WALNUT_MCP_LISTING_ENV]: key } } } : mcpServers
+    const names = await toolListingNamesForSpawn({ sid, taskId: this.taskId, profile, host })
+    return names.length ? { ...mcpServers, walnut: { ...walnut, env: { ...(walnut.env ?? {}), [WALNUT_MCP_LISTING_ENV]: names.join(',') } } } : mcpServers
   }
 
   /** The live mount of one process: the attempt in flight (shared by every writer), and how many ran. */

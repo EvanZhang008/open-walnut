@@ -95,6 +95,23 @@ How the role reaches each server:
   mount (an ordinary task on the old opt-in mount, an ACP engine) has no role and lists everything,
   and `--core` wins over a role.
 
+A list never waits on a slow link where the host has one. The order in which a session's first
+`tools/list` is answered (`src/providers/walnut-mcp-stdio.ts` `firstList`):
+
+1. the list this session was last given (its own file on the host);
+2. the host's last whole list of the session's own name (role, plugins, threads switch, a router's
+   ops, the Walnut's home: `src/core/sessions/tool-listing-key.ts`), then of the other names the
+   leader gave it, a list that covers its own first. The names go in the start's bundle
+   (`src/providers/host-start-bundle.ts`), since each host's own server starts its sessions, and
+   from there to the MCP server's env `WALNUT_MCP_LISTING`. They hold no release version: the last
+   release's list stands in until the new one comes, and the client is then told;
+3. the hub's answer, waited for only when the host has none of these.
+
+A whole catalog too slow for its caller still goes up, one copy at a time, so the host has it for the
+next ask (`src/providers/daemon-connection.ts` `catalogsGoingUp`). Two cases can still begin with no
+Walnut tool: a host that was never given any of a session's lists, and a router whose own list the
+host does not have (nothing stands in for a router's).
+
 A session keeps the list it read at its MCP server's start: turning the experiment on or off
 reaches it at its next start. A stored profile from before this change has no `WALNUT_MCP_ROLE`,
 so a long-running Main lists everything until its lane profile is built again.

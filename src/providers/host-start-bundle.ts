@@ -20,12 +20,15 @@ export interface StartData {
   /** The engine split's default subagent model this start sets (claude-session-settings.ts subagentModelEnv). */
   subagentModel?: string
   largePromptFile?: { localPath: string; originalLength: number }
+  /** The session's id when the start names one. */
+  preassignedSessionId?: string
 }
 
 /**
  * The leader's data a host needs to assemble this start (host-api.ts StartBundle): the task, its
- * project's metadata, the session context the leader builds, the place, the profile, and what the
- * leader's start check read of a copied session's scope (`read`). A part that fails is left out;
+ * project's metadata, the session context the leader builds, the place, the profile, the names of its
+ * Walnut tool lists, and what the leader's start check read of a copied session's scope (`read`). A
+ * part that fails is left out;
  * the host then answers it from its own copies.
  */
 export async function startBundle(data: StartData, read: { sourceScope?: 'shared' } = {}): Promise<StartBundle> {
@@ -48,6 +51,15 @@ export async function startBundle(data: StartData, read: { sourceScope?: 'shared
     }
   }
   const native = !isAcpEngine(data.engine)
+  if (native && data.taskId) {
+    try {
+      const { toolListingNamesForSpawn } = await sessionPort().launch.loadToolListingKey()
+      const names = await toolListingNamesForSpawn({ sid: data.preassignedSessionId ?? null, taskId: data.taskId, profile: data.profile, host: data.host })
+      if (names.length) bundle.toolLists = names
+    } catch (err) {
+      log.session.warn('host start: the tool list names were left out of the start bundle', { taskId: data.taskId, error: err instanceof Error ? err.message : String(err) })
+    }
+  }
   if (native && !data.profile?.slim && data.appendSystemPromptExact === undefined) {
     try {
       const { buildSessionContext } = await sessionPort().launch.loadSessionContext()

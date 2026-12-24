@@ -337,6 +337,11 @@ describe('a host-judged session', () => {
     expect(sent[0].body.largePromptPath).toBe(spill)
     expect(await fsp.stat(spill).then(() => true, () => false)).toBe(false)
     expect(sent[0].body.startBundle).toMatchObject({ hintsApplied: true, task: { id: 'gate-task-b' } })
+    // The names of its Walnut tool lists go with it: only the hub can name them (tool-listing-key.ts).
+    const { toolListingNamesForSpawn } = await import('../../src/core/sessions/tool-listing-key.js')
+    const lists = (sent[0].body.startBundle as { toolLists?: string[] }).toolLists
+    expect(lists?.length).toBeGreaterThan(0)
+    expect(lists).toEqual(await toolListingNamesForSpawn({ sid: null, taskId: 'gate-task-b', host: 'devbox' }))
     expect(sent[0].body.busSource).toBe('test')
     // The new session is the host's at once, before its row arrives.
     expect(isRemoteJudgedSession(h.runner.findSessionByClaudeId('started-on-host'))).toBe(true)
