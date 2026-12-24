@@ -45,7 +45,8 @@ extension LetterReplyUITests {
         let cell = app.images.matching(NSPredicate(format: "identifier == 'PXGGridLayout-Info'")).firstMatch
         XCTAssertTrue(cell.waitForExistence(timeout: 30), "the photo picker shows no picture")
         cell.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        let done = app.buttons.matching(NSPredicate(format: "label IN {'Add', 'Done'}")).firstMatch
+        // By its identifier: the composer's own `+`, behind the picker, is labelled "Add" too.
+        let done = app.buttons.matching(identifier: "Add").firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 10), "no Add in the photo picker")
         done.tap()
         try await opensAndCloses(app, stub, thumbnail: element(app, "chat.image"), "chat") {
