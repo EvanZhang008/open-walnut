@@ -183,18 +183,23 @@ export function waitingIn(root: HTMLElement | null, sections: FeedSections, draw
 }
 
 /**
- * `landed` (the cards he landed himself) with the cards he just acted on (api/own-thread-writes.ts):
- * none of them waits. `letterOf`: the letter a card holds, so his answer to that letter is a write
- * to its card. Only the card his write named: no write of his frees another card.
+ * `landed` (the cards he landed himself) with the cards he just acted on: none of them waits. Known by this
+ * page's own writes (api/own-thread-writes.ts), and by what the list read of the card (`sent`: his words on
+ * the thread, whichever way they went, sent-on.ts, or a stay of it that ended). `letterOf`: the letter a card
+ * holds, so his answer to that letter is a write to its card. Only the card his act named: no act of his
+ * frees another card.
  */
-export const orHisOwn = (landed: ReadonlySet<string>, now?: number, letterOf?: (id: string) => string | undefined): Pick<ReadonlySet<string>, 'has'> => ({ has: (id) => landed.has(id) || ownMove(id, now, letterOf?.(id)) });
+export const orHisOwn = (landed: ReadonlySet<string>, now?: number, letterOf?: (id: string) => string | undefined, sent?: (id: string) => boolean): Pick<ReadonlySet<string>, 'has'> => ({ has: (id) => landed.has(id) || ownMove(id, now, letterOf?.(id)) || !!sent?.(id) });
 
-/** The letter the card `id` of `sections` holds, if it holds one. */
-export function letterIn(sections: FeedSections | null, id: string): string | undefined {
+/** The card `id` of `sections`, if one of them holds it. */
+function cardIn(sections: FeedSections | null, id: string): OrgThread | undefined {
   if (!sections) return undefined;
-  for (const list of Object.values(sections.lists)) { const t = list.find((x) => x.id === id); if (t) return t.letter?.id; }
+  for (const list of Object.values(sections.lists)) { const t = list.find((x) => x.id === id); if (t) return t; }
   return undefined;
 }
+
+/** The letter the card `id` of `sections` holds, if it holds one. */
+export const letterIn = (sections: FeedSections | null, id: string): string | undefined => cardIn(sections, id)?.letter?.id;
 
 /** One dot for each place where cards wait. */
 export interface FeedDot { key: string; ids: string[]; place: Place }
@@ -213,14 +218,14 @@ export interface FeedHold {
 
 const sig = (m: ReadonlyMap<string, Place>) => [...m.keys()].sort().join(',');
 
-export function useFeedHold(on: boolean, rootRef: RefObject<HTMLElement | null>, sections: FeedSections | null, forHim: (t: OrgThread) => boolean, atTop?: () => boolean): FeedHold {
+export function useFeedHold(on: boolean, rootRef: RefObject<HTMLElement | null>, sections: FeedSections | null, forHim: (t: OrgThread) => boolean, atTop?: () => boolean, goesNow: (t: OrgThread) => boolean = () => false): FeedHold {
   // What the last commit drew in each open section (null before the first: nothing waits then).
   const drawnRef = useRef<Map<string, Set<string>> | null>(null);
   const [free, setFree] = useState<ReadonlySet<string>>(() => new Set());
   const [unseen, setUnseen] = useState<readonly string[]>([]);
   const [, setLook] = useState(0);
   // Read in render: the page as the last commit laid it out is where a new card would land.
-  const decided = on && sections ? waitingIn(rootRef.current, sections, drawnRef.current, orHisOwn(free, undefined, (id) => letterIn(sections, id)), atTop) : { waiting: new Map<string, Place>(), landed: new Map<string, Landing>() };
+  const decided = on && sections ? waitingIn(rootRef.current, sections, drawnRef.current, orHisOwn(free, undefined, (id) => letterIn(sections, id), (id) => { const t = cardIn(sections, id); return !!t && goesNow(t); }), atTop) : { waiting: new Map<string, Place>(), landed: new Map<string, Landing>() };
   const waitSig = sig(decided.waiting);
   const latest = useRef({ sections, decided, waitSig, atTop });
   latest.current = { sections, decided, waitSig, atTop };

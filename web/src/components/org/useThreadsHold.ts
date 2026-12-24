@@ -38,7 +38,8 @@ import { usePointerHold } from './hold-order';
 import { useFeedHold, viewOf, type FeedHold, type FeedSections } from './useFeedHold';
 import { ownMove } from '@/api/own-thread-writes';
 import { snoozedNow } from '@open-walnut/thread-view';
-import { useKeptOrder } from './kept-order';
+import { enteredIn, useKeptOrder, type Entered } from './kept-order';
+import { sentOnSince } from './sent-on';
 import type { ThreadListFolds } from './useThreadListFolds';
 import { isTypingField } from '@/utils/focus-unless-typing';
 import { scrollBoxOf } from '@/utils/open-at-newest';
@@ -48,6 +49,7 @@ import { useShowsNewAtTop } from './shows-new-at-top';
 /** The plain list's sections that fold, each with its fold line (OrgThreadsFlat.tsx). */
 const FLAT_FOLDS = { snoozed: 'org-threads-snoozed', hidden: 'org-threads-hidden', closed: 'org-threads-closed' } as const;
 const NO_FOR_HIM = () => false;
+const NO_STAYS: ReadonlySet<string> = new Set();
 
 /** What the plain list draws below his open cards (OrgThreadsFlat.tsx), for the feed's sections. */
 export interface FlatRest { hidden: readonly OrgThread[]; snoozed: readonly OrgThread[]; closed: readonly OrgThread[]; folds: Pick<ThreadListFolds, 'hidden' | 'snoozed' | 'closed'> }
@@ -144,13 +146,12 @@ export function readCard(root: HTMLElement | null, pointer: { x: number; y: numb
 
 /**
  * The cards he is in: the one holding his focus or under his pointer, and the one across the middle of what he
- * sees of the list (a phone has no pointer; a wheel leaves it behind). None he just acted on himself
- * (ownMove): where that goes is his own doing.
+ * sees of the list (a phone has no pointer; a wheel leaves it behind).
  */
 export function cardsHeIsIn(root: HTMLElement | null, pointer: { x: number; y: number } | null, doc: Pick<Document, 'activeElement' | 'body' | 'elementFromPoint'> = document): ReadonlySet<string> {
   const out = new Set<string>();
   if (!root) return out;
-  const add = (el: Element | null | undefined) => { const id = el?.closest(THREAD_CARD_ROWS)?.getAttribute('data-thread-id'); if (id && root.contains(el!) && !ownMove(id)) out.add(id); };
+  const add = (el: Element | null | undefined) => { const id = el?.closest(THREAD_CARD_ROWS)?.getAttribute('data-thread-id'); if (id && root.contains(el!)) out.add(id); };
   add(readFocus(root, doc));
   if (pointer) add(doc.elementFromPoint(pointer.x, pointer.y));
   const view = viewOf(root);
@@ -231,7 +232,7 @@ export interface ThreadsHoldHandlers {
  * `feedOf.never`: nothing new is ever drawn in view above what he looks at, at the very top too (the
  * Time view's conversations: ThreadTimeList.tsx puts them on top and says so with its dot).
  */
-export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement | null>, open: readonly OrgThread[], groups: Readonly<Record<G, readonly OrgThread[]>> | null, feedOf?: { shown: ReadonlySet<string>; flat: FlatRest; forHim: (t: OrgThread) => boolean; rows?: boolean; never?: boolean } | null): {
+export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement | null>, open: readonly OrgThread[], groups: Readonly<Record<G, readonly OrgThread[]>> | null, feedOf?: { shown: ReadonlySet<string>; flat: FlatRest; forHim: (t: OrgThread) => boolean; rows?: boolean; never?: boolean; stays: ReadonlySet<string> } | null): {
   open: readonly OrgThread[];
   groups: Record<G, OrgThread[]> | null;
   /** The plain list's lists below its open cards, in the order they are drawn (with threads_feed_stable, kept-order.ts). */
@@ -246,26 +247,32 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
   const stable = !!feedOf;
   const rows = useMemo(() => (stable ? [] : groups ? (Object.values(groups) as OrgThread[][]).flat() : [...open]).map((t) => ({ key: t.id })), [open, groups, stable]);
   const hold = usePointerHold(rows);
-  const { shown, flat: given } = feedOf ?? {};
+  const { shown, flat: given, stays = NO_STAYS } = feedOf ?? {};
   // Each list in the order this visit drew it, a new card entering by the true order (kept-order.ts).
   const lists = useMemo((): Readonly<Record<string, readonly OrgThread[]>> => groups ?? { open, hidden: given?.hidden ?? [], snoozed: given?.snoozed ?? [], closed: given?.closed ?? [] }, [groups, open, given?.hidden, given?.snoozed, given?.closed]);
   // Where the pointer is over the list, and the card it was last over: a new card under it is a new
   // card he reads, picked again at once (no scroll or commit would pick it).
   const pointer = useRef<{ x: number; y: number } | null>(null);
+  // Where a card goes after his own act is his doing: his words or his Acknowledge on the thread since it came into the
+  // section it is drawn in (sent-on.ts), a stay that held it there and let it go (his Clear all), or a write of this page's
+  // a moment ago that leaves neither (ownMove).
+  const entered = useRef<ReadonlyMap<string, Entered<OrgThread>>>(new Map());
+  const goesNow = useRef((t: OrgThread): boolean => { const e = entered.current.get(t.id); return !!e && (e.stayed || sentOnSince(e.row, t)); }).current;
   // One closed or put aside left the open cards: another task's write of that is a stay (gone-stay.ts), his own on another screen takes it away.
   const inside = useRef((moved: readonly OrgThread[]): ReadonlySet<string> => {
-    const open = moved.filter((t) => !t.closed && !snoozedNow(t, Date.now()));
-    const his = open.length ? cardsHeIsIn(rootRef.current, pointer.current) : null;
-    return new Set(his ? open.filter((t) => his.has(t.id)).map((t) => t.id) : []);
+    const open = moved.filter((t) => !t.closed && !snoozedNow(t, Date.now()) && !ownMove(t.id, undefined, t.letter?.id) && !goesNow(t));
+    const there = open.length ? cardsHeIsIn(rootRef.current, pointer.current) : null;
+    return new Set(there ? open.filter((t) => there.has(t.id)).map((t) => t.id) : []);
   }).current;
   // The one rule of this list, read by its order, its feed and its keeper alike.
   const top = useShowsNewAtTop(stable, rootRef);
   const kept = useKeptOrder(stable, lists, inside);
+  useLayoutEffect(() => { entered.current = stable ? enteredIn(kept, entered.current, stays) : new Map(); }, [stable, kept, stays]);
   const keptOpen = groups ? open : kept.open!;
   const flat = useMemo(() => (given && !groups ? { ...given, hidden: kept.hidden!, snoozed: kept.snoozed!, closed: kept.closed! } : given), [given, groups, kept]);
   const sections = useMemo(() => (shown && flat ? feedSections(keptOpen, groups ? kept : null, shown, { hidden: flat.hidden, snoozed: flat.snoozed, closed: flat.closed, folds: { hidden: { open: flat.folds.hidden.open }, snoozed: { open: flat.folds.snoozed.open }, closed: { open: flat.folds.closed.open } } }) : null), [keptOpen, groups, kept, shown, flat?.hidden, flat?.snoozed, flat?.closed, flat?.folds.hidden.open, flat?.folds.snoozed.open, flat?.folds.closed.open]);
   const feedOn = feedHoldOn(stable, !!feedOf?.rows);
-  const feed = useFeedHold(feedOn, rootRef, sections, feedOf?.forHim ?? NO_FOR_HIM, top.free);
+  const feed = useFeedHold(feedOn, rootRef, sections, feedOf?.forHim ?? NO_FOR_HIM, top.free, goesNow);
   const held = useMemo(() => {
     if (stable) return { open: keptOpen, groups: (groups ? kept : null) as Record<G, OrgThread[]> | null };
     const at = new Map(hold.shown.map((r, i) => [r.key, i]));

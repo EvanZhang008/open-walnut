@@ -496,7 +496,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
     <li ref={copy ? copy.setNodeRef : fold.cardRef} style={copy?.style} className={`org-thread${closed ? ' is-closed' : ''}${open ? ' is-open' : ''}${snoozed ? ' is-snoozed' : ''}${watched ? ' is-watched' : ''}${copy?.dragging ? ' is-dragging' : ''}${focused ? ' is-focused' : ''}${known ? ' is-known' : ''}${close ? ' has-close' : ''}${boxed ? ' is-boxed' : ''}${below ? ` ${KEYS_BELOW_CARD}${fieldSlot.away}` : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={closed ? 'closed' : head.state} data-group={badge.group} data-acked-at-work={known ? 'true' : undefined} data-back-from-known={back ? 'true' : undefined} data-snoozed={snoozed ? 'true' : undefined} data-watched={watched ? 'true' : undefined} data-copy={copy ? 'watching' : undefined} data-folded={folded ? 'true' : undefined} data-asked-in={asked ? t.askedIn!.task : undefined} data-held-ask={held ? held.id : undefined} {...stayAttrs} {...sweepFrameAttrs(sweepOn)}>
       {/* Its slot for a stay label drawn at his press: a plain child of the card, so it leaves with it (stay-label.tsx). */}
       <AtPressRoot scope={CARD_ROWS}>
-      {below && inList && <KeepReading id={t.id} head={headRef} says={[t, headLine, writer, badge.label]} />}
+      {below && inList && <KeepReading t={t} head={headRef} says={[t, headLine, writer, badge.label]} />}
       {copy && <WatchGrip title={t.title} copy={copy} />}
       {close && <NoticeClose onClose={close} label={THREAD_CLOSE_LABEL} testId="org-thread-close" className="org-thread-close" />}
       {close && !copy && <FoldStayHead threadId={t.id} />}
@@ -846,7 +846,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // While he reads, the cards hold their order and the one he reads its place; with threads_feed_stable every card in view (useThreadsHold.ts).
   // In the Tree no card waits behind the feed's dot: its hold is off there (`rows`), and `hold.feed` is null.
   const plain = time === 'conversation' ? NO_THREADS : byTime ?? open;
-  const hold = useThreadsHold(rootRef, plain, groups, stable ? { shown, flat: byTime ? { ...NO_LISTS, folds } : { hidden, snoozed, closed, folds }, forHim: (t) => serverShows(t, listedIds.has(t.id)), rows: cardsTree.tree || time === 'conversation', never: time === 'conversation' } : null);
+  const hold = useThreadsHold(rootRef, plain, groups, stable ? { shown, flat: byTime ? { ...NO_LISTS, folds } : { hidden, snoozed, closed, folds }, forHim: (t) => serverShows(t, listedIds.has(t.id)), rows: cardsTree.tree || time === 'conversation', never: time === 'conversation', stays: placed } : null);
   // The flat list's snoozed and in-progress lists opened for a card on them: this visit only, never
   // his kept show-this choice (those change only by his own click).
   // The fold or the list a thread is drawn in opens for this visit (plain state, never kept).

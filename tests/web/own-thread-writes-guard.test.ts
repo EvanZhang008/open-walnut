@@ -53,7 +53,7 @@ describe('his writes to a thread are known in one place', () => {
   })
   it('the feed reads them in its one free path', () => {
     const feed = blankComments(read('components/org/useFeedHold.ts'))
-    expect(feed).toContain('waitingIn(rootRef.current, sections, drawnRef.current, orHisOwn(free, undefined, (id) => letterIn(sections, id)), atTop)')
-    expect(feed).toMatch(/orHisOwn = [^\n]*ownMove\(id, now, letterOf\?\.\(id\)\)/)
+    expect(feed).toContain('waitingIn(rootRef.current, sections, drawnRef.current, orHisOwn(free, undefined, (id) => letterIn(sections, id), (id) => { const t = cardIn(sections, id); return !!t && goesNow(t); }), atTop)')
+    expect(feed).toMatch(/orHisOwn = [^\n]*ownMove\(id, now, letterOf\?\.\(id\)\) \|\| !!sent\?\.\(id\)/)
   })
 })

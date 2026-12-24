@@ -188,12 +188,11 @@ for (const w of WIDTHS) {
     await step('split', () => write(request, w, 'split', { message: msgId(w, 'split', 2) }, '/split'), async (it) => { await expect(it.getByText('And who can help?')).toHaveCount(0, { timeout: 15_000 }) })
     await step('reply', () => write(request, w, 'reply', { state: 'answered', reply: LADDER }), async (it) => { await expect(it.getByText(LADDER).first()).toBeAttached({ timeout: 15_000 }) })
 
-    // The one worked on waits on him no more: it stays greyed where it is until his Clear all. Once he left it, the
-    // next read puts it in its group. His next visit draws the list in its true order.
+    // The one worked on waits on him no more: it stays greyed where it is until his Clear all, and
+    // goes at that press, his pointer still on it. His next visit draws the list in its true order.
     const worked = card(view, w, 'work')
     await expect(worked).toHaveAttribute('data-ack-stay', '')
     await worked.getByTestId('thread-ack-stay-clear').click()
-    await page.mouse.move(5, 5)
     await expect(worked).toHaveCount(0, { timeout: 15_000 })
     const order = async (l: Locator, c: Card) => (await l.locator('[data-testid="org-thread"]:not([data-copy])').evaluateAll((els) => els.map((el) => el.getAttribute('data-thread-id')))).indexOf(threadId(w, c))
     expect(await order(view, 'line'), 'in this visit, where it was').toBeLessThan(await order(view, 'reply'))

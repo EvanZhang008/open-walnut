@@ -14,7 +14,8 @@
  *    when it would land among the cards he sees, drawn at once when its place is out of his view.
  *  - a card he is in (`inside`) stays in the section it was drawn in as well: a decision a task takes back to work on, or a
  *    Working card it answers, would go to another group from under his eyes. It goes at the next read after he left it.
- *    One closed or put aside goes at once (a task's own such write is held by gone-stay.ts).
+ *    One closed or put aside goes at once (a task's own such write is held by gone-stay.ts), so does one he sent on himself (sent-on.ts), and
+ *    one a stay held there and lets go (his Clear all).
  * The list's true order (newest change first, core/org/thread-view.ts orderedForHim) is what a new
  * visit draws: the list mounted again (the view opened again, another task, a reload).
  */
@@ -78,4 +79,20 @@ export function useKeptOrder<L extends Readonly<Record<string, readonly T[]>>, T
     drawn.current = on ? new Map(Object.entries(kept).map(([key, list]) => [key, list.map((t) => t.id)] as const)) : new Map();
   }, [on, kept]);
   return kept;
+}
+
+/**
+ * A card as it was when it came into the section it is drawn in: what his own act since then is read against (sent-on.ts).
+ * `stayed`: a stay held it there (greyed: ack-stay.ts). When that stay lets it go, by his Clear all or its clock, it goes:
+ * nothing holds it a second time.
+ */
+export interface Entered<T> { key: string; row: T; stayed: boolean }
+
+/** `was` after a commit drew `lists`, the cards of `stays` held by a stay: a card still in its section keeps the row it came in with, one new to its section has the row it is drawn with. Pure. */
+export function enteredIn<T extends { id: string }>(lists: Readonly<Record<string, readonly T[]>>, was: ReadonlyMap<string, Entered<T>>, stays: ReadonlySet<string>): Map<string, Entered<T>> {
+  return new Map(Object.entries(lists).flatMap(([key, list]) => list.map((t) => {
+    const e = was.get(t.id);
+    const here = e?.key === key ? e : { key, row: t, stayed: false };
+    return [t.id, here.stayed || !stays.has(t.id) ? here : { ...here, stayed: true }] as const;
+  })));
 }

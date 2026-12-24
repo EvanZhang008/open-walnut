@@ -3,14 +3,16 @@
  * the pinned head taller, a box comes in above (2026-12-23: a new line on a long card moved his words 19 px on
  * a phone). The list's own keeper holds whole cards, by their tops; this holds the line he reads. Its top is read
  * just before the page changes and put back in the same commit, so nothing is drawn moved. Only while the card's
- * own top is above his view, and never for his own write (ownMove): his press has its own holds (useAckStay.tsx).
+ * own top is above his view, and never for his own act (ownMove, sent-on.ts): it has its own holds (useAckStay.tsx).
  */
 import { Component, type RefObject } from 'react';
+import type { OrgThread } from '@/api/org-threads';
 import { ownMove } from '@/api/own-thread-writes';
 import { keepAt, scrollerOf } from '@/hooks/scroll-jump';
+import { sentOnSince } from './sent-on';
 
-/** `id`: the thread. `head`: its card's head. `says`: everything above his words that can change their place; with none of it new, nothing is read. */
-interface Props { id: string; head: RefObject<HTMLElement | null>; says: readonly unknown[] }
+/** `t`: the thread. `head`: its card's head. `says`: everything above his words that can change their place; with none of it new, nothing is read. */
+interface Props { t: OrgThread; head: RefObject<HTMLElement | null>; says: readonly unknown[] }
 /** The line he reads and the box it is in; a box may be drawn anew (a decision taken back is a plain one), so the line is also known by its words. */
 interface Held { card: Element; box: Element; line: { el: Element; top: number } | null; top: number }
 
@@ -41,8 +43,8 @@ function heldNow({ card, box, line, top }: Held): { el: Element; top: number } |
 
 export class KeepReading extends Component<Props> {
   override getSnapshotBeforeUpdate(was: Props): Held | null {
-    const { id, head, says } = this.props;
-    return head.current && says.some((s, i) => s !== was.says[i]) && !ownMove(id) ? readNow(head.current) : null;
+    const { t, head, says } = this.props;
+    return head.current && says.some((s, i) => s !== was.says[i]) && !ownMove(t.id) && !sentOnSince(was.t, t) ? readNow(head.current) : null;
   }
 
   override componentDidUpdate(_was: Props, _state: unknown, was: Held | null): void {

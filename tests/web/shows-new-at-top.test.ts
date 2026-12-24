@@ -154,7 +154,7 @@ describe('both walls of the Threads list read the one rule', () => {
     // The order asks nothing of where he is: what this visit drew is kept (kept-order.ts).
     expect(hold).toContain('const kept = useKeptOrder(stable, lists, inside);')
     // `feedOn`: the feed's hold runs on the List's cards only (feedHoldOn), and still reads the one rule.
-    expect(hold).toMatch(/useFeedHold\(feedOn, rootRef, sections, [^\n]*, top\.free\);/)
+    expect(hold).toMatch(/useFeedHold\(feedOn, rootRef, sections, [^\n]*, top\.free, goesNow\);/)
     expect(hold).toContain('const topFree = feedOf?.never ? undefined : top.free;')
     expect(hold).toMatch(/useScrollAnchor\([^\n]*\(\) => readCard\(rootRef\.current, pointer\.current\)[^\n]*, topFree\);/)
     for (const src of [feed, hold]) expect(src).not.toMatch(/scrollTop\s*(<=|===|<)\s*[01]\b/)
