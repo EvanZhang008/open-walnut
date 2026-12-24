@@ -120,6 +120,7 @@ import { withoutCredentials } from '../credential-text.js';
 import { randomUUID } from 'node:crypto';
 import { SessionControlError, assertMayCopy } from './session-controls.js';
 import { readProviderSessionHistory } from './session-lifecycle.js';
+import { queuedAboveCopy } from './fork-join.js';
 import { bus, EventNames } from '../event-bus.js';
 import { log } from '../../logging/index.js';
 import type { SessionHistoryMessage } from '../session-history.js';
@@ -239,14 +240,16 @@ export const REWIND_KEEPS_NO_ROW = 'none';
  * sent together are one line, and all of it goes). Any row counts, a notice
  * too: the line before the target is the one the CLI resumes at whatever it
  * is, and in place its row stays as well. A row still queued has no id that
- * lasts (`queue-…`), so it is never the one.
+ * lasts (`queue-…`), so it is never the one; nor is a line a fork queued above
+ * its copy (fork-join.ts queuedAboveCopy): it stands above the target in the
+ * file and below the copy, or nowhere, in what the fork shows.
  *
  * Nothing before the target: REWIND_KEEPS_NO_ROW when `whole` (the rows are the
  * whole history), undefined when they are a window of a long one, whose earlier
  * rows are not known here (the read then looks for the line's uuid, as before).
  */
 export function lastRowKeptByRewind(
-  messages: ReadonlyArray<Pick<SessionHistoryMessage, 'msgId' | 'lineUuid' | 'queued'>>,
+  messages: ReadonlyArray<Pick<SessionHistoryMessage, 'msgId' | 'lineUuid' | 'queued'> & Partial<Pick<SessionHistoryMessage, 'role' | 'timestamp'>>>,
   target: Pick<SessionHistoryMessage, 'msgId' | 'lineUuid'>,
   whole = true,
 ): string | undefined {
@@ -256,7 +259,7 @@ export function lastRowKeptByRewind(
   if (first < 0) return undefined;
   for (let i = first - 1; i >= 0; i--) {
     const m = messages[i];
-    if (m.msgId && !m.queued) return m.msgId;
+    if (m.msgId && !m.queued && !queuedAboveCopy(m, messages[first])) return m.msgId;
   }
   return whole ? REWIND_KEEPS_NO_ROW : undefined;
 }

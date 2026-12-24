@@ -13,6 +13,7 @@ import { getSessionByClaudeId } from '../session-tracker.js'
 import { rewriteHistoryRemoteImages, type SessionHistoryMessage } from '../session-history.js'
 import type { SessionRecord } from '../types.js'
 import { joinParsedRows } from '../history-parse.js'
+import { joinFork, type ForkJoin } from './fork-join.js'
 
 export interface ForkPrefix {
   messages: SessionHistoryMessage[]
@@ -22,6 +23,8 @@ export interface ForkPrefix {
 }
 
 const MAX_FORK_DEPTH = 5 // backstop against pathological/cyclic chains
+
+type Queued = ForkJoin<SessionHistoryMessage>['queued']
 
 /** The sessions a fork descends from, its parent first: a lookup per hop, no transcript read. */
 export async function forkAncestorsOf(
@@ -55,9 +58,10 @@ export interface ChainRead {
  * kind of fork (a side thread, a chat's copy, a task's fork, a moved session, a rewind's copy),
  * so that what the fork shows before its first turn is what its CLI holds, each row once.
  *
- * Each ancestor is joined as it shows itself, by the join its own panel gets (joinForkPrefix).
- * One that is a fork and ran a turn already holds what it inherited (the CLI copies the resumed
- * prefix into its transcript), and one made by a rewind inherited only up to its rewind point.
+ * Each ancestor is joined as it shows itself, by the join its own panel gets (joinForkPrefix),
+ * read whole or as a window. One that is a fork and ran a turn already holds what it inherited
+ * (the CLI copies the resumed prefix into its transcript), and one made by a rewind inherited
+ * only up to its rewind point.
  * 2026-12-23: the ancestors' transcripts were laid end to end, whole, and only the newest rewind
  * point cut them. Until its first turn a fork of a fork showed its grandparent twice, with the
  * turns its parent's rewind had taken back.
@@ -69,10 +73,15 @@ export interface ChainRead {
  */
 export async function inheritedRows(chain: readonly ChainRead[], fork: ChainRead['record']): Promise<SessionHistoryMessage[]> {
   const { cutAncestorHistoryAtRewindPoint, rewindCutRowOf } = await import('./session-rewind.js')
-  /** What `heir` keeps of the history above it. */
-  const keptBy = (rows: SessionHistoryMessage[], heir: ChainRead['record']): SessionHistoryMessage[] => {
+  /** What `heir` keeps of the history above it: `rows`, as the session it was made from shows them. */
+  const keptBy = (rows: SessionHistoryMessage[], heir: ChainRead['record'], queued?: Queued): SessionHistoryMessage[] => {
     if (!heir.rewoundAtMessageUuid || rows.length === 0) return rows
-    const cut = cutAncestorHistoryAtRewindPoint(rows, rewindCutRowOf(heir))
+    const row = rewindCutRowOf(heir)
+    // A copy made before 2026-12-24 could name, as the last row it keeps, a line its source had
+    // queued above its own copy (session-rewind.ts lastRowKeptByRewind): the source shows that
+    // line below its copy or not at all, so the copy keeps what the source shows above its transcript.
+    if (row !== undefined && queued?.ids.includes(row)) return rows.slice(0, queued.above)
+    const cut = cutAncestorHistoryAtRewindPoint(rows, row)
     if (!cut.found) {
       log.session.warn('rewind: rewind point not found in the ancestor transcript — history may show rewound turns', {
         sessionId: heir.claudeSessionId, rewoundAt: heir.rewoundAtMessageUuid, row: heir.rewoundAtRowId, ancestorMessages: rows.length,
@@ -85,36 +94,15 @@ export async function inheritedRows(chain: readonly ChainRead[], fork: ChainRead
     return cut.messages
   }
   let shown: SessionHistoryMessage[] = []
+  /** The lines the session that shows `shown` queued above its copy. */
+  let queued: Queued
   for (const member of chain) {
     if (member.messages.length === 0) continue
-    const inherited = keptBy(shown, member.record)
-    shown = member.windowed ? underWindow(inherited, member.messages) : joinForkPrefix(inherited, member.messages).messages
+    const joined = joinForkPrefix(keptBy(shown, member.record, queued), member.messages, { window: member.windowed })
+    shown = joined.messages
+    queued = joined.queued
   }
-  return keptBy(shown, fork)
-}
-
-/**
- * What a session shows when its transcript was read as a window (a later stretch of it): what it
- * inherited, then the window. Its transcript starts as the copy of what it inherited, so a window
- * that begins inside that copy takes over at the first row both hold, each row there once. One
- * that begins later leaves the rows between unread (the join says it is windowed). What it
- * inherited stays above either way: a fork of it that went back to one of those rows is cut there.
- *
- * At that first shared row: a read begins at any line and a reply of several lines is one row, so
- * a window that BEGINS with the row may hold only the end of a reply, and the inherited row is
- * the whole one. A window that holds rows above it reaches further up than what was inherited
- * (the source went on after the fork, and a read of it begins later): the window is kept whole.
- */
-function underWindow(inherited: SessionHistoryMessage[], window: SessionHistoryMessage[]): SessionHistoryMessage[] {
-  if (inherited.length === 0) return window
-  const place = new Map<string, number>()
-  inherited.forEach((m, i) => { if (m.msgId) place.set(m.msgId, i) })
-  const first = window.findIndex((m) => m.msgId !== undefined && place.has(m.msgId))
-  if (first < 0) return joinParsedRows(inherited, window)
-  const at = place.get(window[first]!.msgId!)!
-  return first === 0
-    ? joinParsedRows(inherited.slice(0, at + 1), window.slice(1))
-    : joinParsedRows(inherited.slice(0, at), window)
+  return keptBy(shown, fork, queued)
 }
 
 /**
@@ -151,35 +139,22 @@ export async function readForkPrefix(record: SessionRecord, sessionId: string): 
 }
 
 /**
- * Where the ancestors already sit inside the fork's own rows, or -1. `claude --resume X
- * --fork-session` COPIES the resumed prefix into the fork's JSONL (uuids kept), so a fork that
- * ran a turn already contains its ancestors: prepending them again showed the parent twice.
- * Returns the index of the fork's first own row.
+ * A fork's ancestors and rows of its own transcript as one history, and where its own part
+ * begins: the one rule of fork-join.ts, with rows joined as one parse of both reads them.
+ *   - `window`: the rows are a later stretch of the fork's transcript (an ancestor read as a window);
+ *   - `page`: the rows may stop before the fork's copy does (an older page that reached the start);
+ *     `next` names the row its reader holds after them.
+ * A reader holding only a later stretch of the fork it SHOWS never calls this: the ancestors are
+ * older than everything in it, one "Load earlier" away.
  */
-export function embeddedForkBoundary(prefix: readonly SessionHistoryMessage[], own: readonly SessionHistoryMessage[]): number {
-  if (prefix.length === 0 || own.length === 0) return -1
-  for (let a = prefix.length - 1; a >= 0 && a >= prefix.length - 3; a--) {
-    const anchorId = prefix[a]?.msgId
-    if (!anchorId) continue
-    const idx = own.findIndex((m) => m.msgId === anchorId)
-    // A boundary past the rows means the copy's end is not among them (an older page).
-    if (idx >= 0) { const at = idx + (prefix.length - 1 - a) + 1; return at <= own.length ? at : -1 }
-  }
-  return -1
-}
-
-/**
- * Join the ancestors to rows read from the START of the fork's own transcript: the rows, and
- * where the fork's own part begins. Callers holding only a later window of the fork never call
- * this: the ancestors are older than everything in it, one "Load earlier" away.
- */
-export function joinForkPrefix(prefix: readonly SessionHistoryMessage[], own: SessionHistoryMessage[]): { messages: SessionHistoryMessage[]; forkBoundaryIndex?: number } {
-  const embedded = embeddedForkBoundary(prefix, own)
-  if (embedded >= 0) return { messages: own, forkBoundaryIndex: embedded }
-  // The rows open with the ancestors' own first rows: the fork copied them, and the end of the
-  // copy lies past these rows (an older page of a long fork). Nothing to join, no boundary here.
-  const headIds = new Set(prefix.slice(0, 3).map((m) => m.msgId).filter(Boolean))
-  if (own.slice(0, 3).some((m) => m.msgId && headIds.has(m.msgId))) return { messages: own }
-  if (prefix.length === 0) return { messages: own }
-  return { messages: joinParsedRows(prefix, own), forkBoundaryIndex: prefix.length }
+export function joinForkPrefix(
+  prefix: readonly SessionHistoryMessage[], own: SessionHistoryMessage[],
+  o: { window?: boolean; page?: boolean; next?: string } = {},
+): ForkJoin<SessionHistoryMessage> {
+  return joinFork(prefix, own, {
+    ...o,
+    // Rows standing for the fork's parse (`of`) are no array a parse made, so nothing is kept
+    // beside them: what that parse could not place goes to the reply above it first.
+    join: (earlier, later, of) => joinParsedRows(of ? joinParsedRows(earlier, of).slice(0, earlier.length) : earlier, later),
+  })
 }

@@ -1895,7 +1895,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
             const { readForkPrefix, joinForkPrefix } = await import('../../core/sessions/fork-prefix.js')
             // Shared, under the request's ceiling: the page asked again joins the ancestors' read.
             const prefix = await boundSharedHostRead(record.host, `fork-prefix\u0000${sessionId}`, () => readForkPrefix(record, sessionId), ceiling())
-            const joined = joinForkPrefix(prefix.messages, rows)
+            const joined = joinForkPrefix(prefix.messages, rows, { page: true, ...(beforeId ? { next: beforeId } : {}) })
             rows = joined.messages
             forkBoundary = joined.forkBoundaryIndex
           } catch (err) {

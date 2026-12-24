@@ -121,7 +121,7 @@ describe('joinForkPrefix', () => {
     expect(joinForkPrefix([], forkTail)).toEqual({ messages: forkTail });
     // An older page of a long fork: the start of its copy of the parent, the copy's end not on it.
     const pageOfCopy = [parent[0]!, parent[1]!];
-    expect(joinForkPrefix(parent, pageOfCopy)).toEqual({ messages: pageOfCopy });
+    expect(joinForkPrefix(parent, pageOfCopy, { page: true })).toEqual({ messages: pageOfCopy });
   });
 });
 

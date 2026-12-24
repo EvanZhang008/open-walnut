@@ -1,0 +1,258 @@
+/**
+ * A fork's history: what it inherits from its sources, then its own rows. ONE rule joins the two,
+ * for every reader and every kind of fork. It imports one pure rule and nothing else, so it can be
+ * run on the rows of real forks outside the server exactly as the server runs it.
+ *
+ * `claude --resume <source> --fork-session` copies the conversation the CLI holds into the fork's
+ * transcript, ids kept, when the fork takes its first line. So a fork that ran holds, in file
+ * order: the lines it queued before the copy was written, the copy, its own turns. The copy is
+ * not what the source's panel shows:
+ *   - it starts at the source's last compaction, not at its first row;
+ *   - it leaves out what the CLI's own chain leaves out and the panel shows: a message taken
+ *     mid-turn (shown at its queue line, which is not copied) and replies the chain dropped;
+ *   - a line the CLI drained from several sends is one row in the copy and one row per send in
+ *     the source, whose queue lines say where each send ends;
+ *   - the source goes on after the fork, and those rows are not the fork's.
+ *
+ * The rule, by the ids the two share:
+ *   1. nothing shared (the fork ran no turn, or its rows are a later stretch of its transcript):
+ *      all that is inherited, then the fork's rows;
+ *   2. else the fork reads as its source reads up to the last row it copied, and as its own
+ *      transcript reads after it:
+ *      - what is inherited before the first copied row comes first;
+ *      - from there the fork's rows follow in their own order, and an inherited row the fork did
+ *        not copy stays after the row it followed;
+ *      - nothing a source holds after the last copied row is the fork's: the source wrote it
+ *        after the fork was made, or the fork took it back (a rewind), or it still waits there;
+ *      - one message under two ids is one row: a send and the line it was drained into, a queue
+ *        line of the source and a line of the copy with its words that is no older than it (a
+ *        send is drained at or after it is queued);
+ *      - a line the fork queued above its copy opens the fork's own part, or goes when the first
+ *        messages there are those lines, delivered (each as it was sent, or several drained into
+ *        one line).
+ * No message is there under two ids, and no row a source shows up to the fork's last copied row
+ * is left out.
+ *
+ * Known gaps, each one a row NOT shown that the fork's model may hold:
+ *   - a message the source took mid-turn right before the fork was made, when no row of the copy
+ *     follows it: the ids cannot tell it from a turn a rewind took back, and the copy keeps no
+ *     line a parse draws for it;
+ *   - a fork too long to read whole is read as its end and older pages, and only the page that
+ *     reaches its start is joined with its sources: a row the fork did not copy is shown there up
+ *     to the row its reader holds next (`next`; none past the page's last copied row when the
+ *     reader does not name it), and one further down the copy is on no page.
+ *
+ * 2026-12-23: three cases stood here (the copy found by the sources' last three rows, else by
+ * their first three, else the two laid end to end), and a fourth for a source read as a window. A
+ * fork of a compacted source that went on matched neither test: 15 forks on one machine showed
+ * their sources whole, later turns included, and then their copy again.
+ */
+import { joinedRun } from '../drained-sends.js'
+
+/** A history row as the join reads it. */
+export interface ForkRow {
+  msgId?: string
+  role?: string
+  text?: string
+  timestamp?: string
+  /** A send the CLI drained into one line with others, shown as its own row: that line's id. */
+  lineUuid?: string
+  /** A user line nobody sent (the CLI's own). */
+  injected?: boolean
+}
+
+export interface ForkJoinOptions<T> {
+  /**
+   * Two runs of rows as one parse of both reads them (history-parse.ts joinParsedRows). `of` is
+   * given when `later` is not an array a parse made: the fork's rows with others put between
+   * them, standing for the parse `of`.
+   */
+  join: (earlier: readonly T[], later: readonly T[], of?: readonly T[]) => T[]
+  /** `own` is a later stretch of the fork's transcript: its first row may hold only the end of a reply. */
+  window?: boolean
+  /** `own` may stop before the fork's copy does (an older page): no row moves, and a boundary at its very end is not known. */
+  page?: boolean
+  /**
+   * With `page`: the id of the row that follows `own` in the fork's transcript (the first one its
+   * reader holds). When the fork copied that row too, the copy goes on past the page: what the
+   * fork did not copy between the two closes the page, and the own part does not begin in it.
+   */
+  next?: string
+}
+
+export interface ForkJoin<T> {
+  messages: T[]
+  /** Where the fork's own part begins in `messages`; absent when nothing is inherited or it is not known. */
+  forkBoundaryIndex?: number
+  /**
+   * The lines the fork queued above its copy, by id, and where the rows of its transcript begin
+   * in `messages`. None of them is a row above the copy in what the fork shows, so a rewind that
+   * named one as the last row it keeps (session-rewind.ts) keeps what is above that place.
+   */
+  queued?: { ids: string[]; above: number }
+}
+
+/** A user row shown at the line that queued it: history-parse.ts names it so, and a copy holds no such line. */
+const queueLine = (m: ForkRow): boolean => m.role === 'user' && !!m.msgId?.startsWith('queue-')
+const timeOf = (m: ForkRow | undefined): number => (m?.timestamp ? Date.parse(m.timestamp) : NaN)
+const wordsOf = (m: ForkRow): string | undefined => (m.role === 'user' && m.text ? m.text.trim() : undefined)
+
+/**
+ * A line a fork queued before its copy was written: a queue line above a row of the copy and
+ * newer than it. In a transcript that is no fork's, no line is newer than one below it.
+ */
+export const queuedAboveCopy = (line: ForkRow, below: ForkRow): boolean => queueLine(line) && timeOf(line) > timeOf(below)
+
+/** Messages by their words, each with its time: one put in answers once, for a line no newer than it. */
+function byWords(): { add: (words: string | undefined, at: number) => void; take: (words: string | undefined, since: number) => boolean } {
+  const left = new Map<string, number[]>()
+  return {
+    add: (words, at) => {
+      if (words === undefined) return
+      const times = left.get(words)
+      if (times) times.push(at)
+      else left.set(words, [at])
+    },
+    // A time that is not known holds nothing back.
+    take: (words, since) => {
+      const times = words === undefined ? undefined : left.get(words)
+      const k = times ? times.findIndex((at) => !(at < since)) : -1
+      if (k >= 0) times!.splice(k, 1)
+      return k >= 0
+    },
+  }
+}
+
+/**
+ * The queued lines (`lines`, in queue order) that are NOT among `firsts`, the first messages that
+ * follow them: one is delivered as a message with its words, and a run of them as the one line
+ * the CLI drained them into (drained-sends.ts joinedRun).
+ */
+function undelivered(lines: readonly string[], firsts: readonly string[]): number[] {
+  const left = lines.map((_, k) => k)
+  for (const said of firsts) {
+    const one = left.findIndex((k) => lines[k] === said)
+    if (one >= 0) { left.splice(one, 1); continue }
+    const run = joinedRun(left.map((k) => lines[k]!), said)
+    if (run) left.splice(run[0], run[1] - run[0] + 1)
+  }
+  return left
+}
+
+export function joinFork<T extends ForkRow>(inherited: readonly T[], own: T[], o: ForkJoinOptions<T>): ForkJoin<T> {
+  if (inherited.length === 0) return { messages: own }
+  const place = new Map<string, number>()
+  inherited.forEach((m, i) => { if (m.msgId !== undefined) place.set(m.msgId, i) })
+  /** Where each of the fork's rows sits in what is inherited, or -1: the rows it copied. */
+  const placeOf = own.map((m) => (m.msgId !== undefined ? place.get(m.msgId) ?? -1 : -1))
+  const copied = new Set<string>()
+  const ownAt = new Map<number, number>()
+  let first = -1
+  let last = -1
+  let lo = -1
+  let hi = -1
+  let newest = -Infinity
+  placeOf.forEach((p, i) => {
+    if (p < 0) return
+    copied.add(own[i]!.msgId!)
+    ownAt.set(p, i)
+    if (first < 0) first = i
+    last = i
+    if (lo < 0 || p < lo) lo = p
+    if (p > hi) hi = p
+    const t = timeOf(own[i])
+    if (t > newest) newest = t
+  })
+  if (last < 0) return { messages: o.join(inherited, own), forkBoundaryIndex: inherited.length }
+
+  // The lines the fork queued before the CLI wrote its copy: queue lines above it, newer than all of it.
+  const queued: number[] = []
+  for (let i = 0; i < first; i++) if (queueLine(own[i]!) && timeOf(own[i]) > newest) queued.push(i)
+  const queuedAt = queued.length > 0 ? timeOf(own[queued[0]!]) : NaN
+  // An older page whose reader holds a copied row next: the copy goes on past the page, and
+  // that row is the copy's too (a send drained into it is held by it).
+  const nextAt = o.page && o.next !== undefined ? place.get(o.next) ?? -1 : -1
+  if (nextAt >= 0) copied.add(o.next!)
+  // The copy can end past the last row the two share (lines its source shows under other ids, or
+  // not at all): what follows and is older than the fork's first queued line is still the copy.
+  // With nothing queued, what is older than the newest row copied is: the fork's own rows are
+  // newer than all of it (a compaction's kept rows stand after it in the copy).
+  const copyUntil = queued.length > 0 ? queuedAt : newest
+  let ownStart = nextAt >= 0 ? own.length : last + 1
+  while (ownStart < own.length && timeOf(own[ownStart]) < copyUntil) ownStart++
+
+  // The fork's queued lines open its own part, unless that part begins with them, delivered: as
+  // many of its first messages as it queued. An older page may end before the copy does, so
+  // there they stay where they are.
+  const isQueued = new Set(queued)
+  const moved = o.page ? new Set<number>() : isQueued
+  const opening: T[] = []
+  if (moved.size > 0) {
+    const firsts: string[] = []
+    for (let i = ownStart; i < own.length && firsts.length < queued.length; i++) {
+      const said = own[i]!.injected ? undefined : wordsOf(own[i]!)
+      if (said !== undefined) firsts.push(said)
+    }
+    for (const k of undelivered(queued.map((i) => wordsOf(own[i]!) ?? ''), firsts)) opening.push(own[queued[k]!]!)
+  }
+
+  // One message under two ids is one row: an inherited row is held by the copy when the copy has
+  // its id, the line its send was drained into, or (a queue line) its words under an id of the
+  // copy's own, on a line no older than it.
+  const words = byWords()
+  for (let i = 0; i < ownStart; i++) if (placeOf[i]! < 0 && !isQueued.has(i)) words.add(wordsOf(own[i]!), timeOf(own[i]))
+  const heldByCopy = (row: T): boolean =>
+    (row.msgId !== undefined && copied.has(row.msgId))
+    || (row.lineUuid !== undefined && copied.has(row.lineUuid))
+    || (queueLine(row) && words.take(wordsOf(row), timeOf(row)))
+
+  // The inherited rows the fork did not copy, up to the last one it copied (an older page: up to
+  // the copied row its reader holds next). Those before the first copied row come first (`head`);
+  // each of the others goes after the fork's row it followed: the furthest of the rows copied
+  // before it, since a compaction's kept rows stand after it in the copy and before it in the source.
+  const head: T[] = []
+  const after = new Map<number, T[]>()
+  let followed = -1
+  for (let p = 0, end = Math.max(hi, nextAt); p < end; p++) {
+    const mine = ownAt.get(p)
+    if (mine !== undefined) { followed = Math.max(followed, mine); continue }
+    const row = inherited[p]!
+    if (heldByCopy(row)) continue
+    if (p < lo) { head.push(row); continue }
+    const rows = after.get(followed)
+    if (rows) rows.push(row)
+    else after.set(followed, [row])
+  }
+
+  // What is inherited can begin later than the fork's rows do (a source read as a later stretch
+  // of its transcript): then it goes before the first row the two share, not above rows older
+  // than all of it.
+  let above = -1
+  for (let i = 0; i < first && above < 0; i++) if (!isQueued.has(i)) above = i
+  const headLate = head.length > 0 && above >= 0 && timeOf(own[above]) < timeOf(head[0])
+  // A window that begins with a copied reply may hold only the end of it: the inherited row is
+  // the whole one. A message of the user's is one line, never cut, and the source may show the
+  // sends drained into it as rows of their own.
+  const wholeFirst = !!o.window && placeOf[0]! >= 0 && own[0]!.role !== 'user'
+
+  const before = headLate ? [] : head
+  const named = queued.length > 0 ? { queued: { ids: queued.map((i) => own[i]!.msgId!), above: before.length } } : {}
+  /** No boundary for an older page that ends before the fork's own part begins. */
+  const known = (boundary: number): { forkBoundaryIndex?: number } => (o.page && ownStart >= own.length ? {} : { forkBoundaryIndex: boundary })
+  if (moved.size === 0 && after.size === 0 && !wholeFirst && !headLate) {
+    return { messages: head.length === 0 ? own : o.join(head, own), ...known(head.length + ownStart), ...named }
+  }
+  const body: T[] = []
+  let ownPart = -1
+  const openOwnPart = (): void => { ownPart = body.length; body.push(...opening) }
+  own.forEach((m, i) => {
+    if (i === first && headLate) body.push(...head)
+    if (i === ownStart) openOwnPart()
+    if (moved.has(i)) return
+    body.push(i === 0 && wholeFirst ? inherited[placeOf[0]!]! : m)
+    const more = after.get(i)
+    if (more) body.push(...more)
+  })
+  if (ownPart < 0) openOwnPart()
+  return { messages: o.join(before, body, own), ...known(before.length + ownPart), ...named }
+}
