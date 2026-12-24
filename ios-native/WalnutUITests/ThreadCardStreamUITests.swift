@@ -283,6 +283,25 @@ final class ThreadCardStreamUITests: XCTestCase {
         shot(app, "2-stored-answer-once")
     }
 
+    /// Two answers of one turn, an update and then the result, stand under that turn's question, each once
+    /// (2026-12-23: the later one took the earlier one's place).
+    func testTwoAnswersOfOneTurnStandUnderItsQuestion() throws {
+        try startFixture(stream: true)
+        let app = try launchPaired()
+        let card = try openCardAndStartTurn(app)
+        // By their words: a finished piece is no longer the box's live text.
+        func drawn(_ words: String) -> Int { labelled(app, containing: words).count }
+        func line(_ state: String) -> String { "\n<walnut-card thread=\"\(Self.threadID)\" state=\"\(state)\" latest=\"Soil\"/>" }
+        try push("text-delta", ["delta": Self.openLine + "Measuring the bed first." + line("working")])
+        XCTAssertTrue(poll(10) { drawn("Measuring the bed first.") > 0 }, "the update is not on the card")
+        try push("tool", ["toolUseId": "toolu_fixture1", "name": "Bash", "detail": "Measure the bed"])
+        try push("text-delta", ["delta": Self.openLine + "It takes " + Self.firstPhrase + "."])
+        XCTAssertTrue(poll(10) { drawn(Self.firstPhrase) > 0 }, "the result is not on the card")
+        XCTAssertGreaterThan(drawn("Measuring the bed first."), 0, "the result took the update's place")
+        XCTAssertEqual(inside(card, "org.thread.box.bubble").count, 1, "they are not under his one question")
+        shot(app, "1-two-answers-of-one-turn")
+    }
+
     /// A thread push taken before the server's flags arrive opens the task's Threads sheet; once they
     /// say Threads only, the page is the threads, and the sheet over it would draw the card twice
     /// (CI run 49105992644: two copies of the answer, the sheet's and the page's). The flags are held
