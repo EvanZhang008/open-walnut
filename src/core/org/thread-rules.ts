@@ -366,11 +366,11 @@ export const THREAD_ONE_PLACE_KEPT_RULE =
  * prompt (its budget, prompt-blocks-guard.test.ts): the thread ops carry it, and the refusal teaches it.
  */
 export const THREADS_OPTIONS_RULE =
-  'A thread in needs that asks him to pick among choices carries them as options (thread_update or thread_create: 1 to 5, '
-  + 'each a short label and a line of detail, the recommended one first with recommended: true). With his one-card setting on '
-  + '(threads_one_card) his card shows them as buttons, his click is his answer, filed in the thread, and Walnut refuses a needs write '
+  'A thread in needs that asks him to pick among choices carries them as options (1 to 5, '
+  + 'each a short label and a line of detail, your pick first with recommended: true). With his one-card setting on '
+  + '(threads_one_card) they are buttons on his card and his click is his answer; Walnut refuses a needs write '
   + 'whose words list choices (A:, B:, 1., 2.) without options. '
-  + 'When he types instead: words naming an option, or a clear yes ("ok", "K") to the recommended one, are that option. Anything else (a question, '
+  + 'When he types instead: words naming an option, or a clear yes ("ok", "K") to your pick, are that option. Anything else (a question, '
   + 'another idea) is answered first; when the matter still waits on him after it, the same reply asks again with choices fitted to his words, else nobody raises it again.';
 
 /**
