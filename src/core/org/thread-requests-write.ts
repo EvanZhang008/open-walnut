@@ -112,6 +112,8 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
     if (o.move?.from && o.move.from !== o.node) return back || e.msgs.some((m) => !curMsgs.has(m.id)) ? o.move.from : null;
     const mf = e.t.movedFrom;
     if (!mf?.task || mf.task === o.node) return null;
+    // A merge taken back brings the thread home as it was, its earlier move with it: it came from nowhere in this write.
+    if (was?.mergeKept && was.mergeKept.from.movedFrom?.at === mf.at) return null;
     return back || was!.movedFrom?.at !== mf.at ? mf.task : null;
   };
   const movedIn = new Set<Edit>();

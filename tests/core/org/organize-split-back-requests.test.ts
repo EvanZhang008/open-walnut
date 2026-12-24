@@ -185,6 +185,26 @@ describe('a merge Organize applied, taken back with the requests layer on', () =
     expect(repliesOf(kept).find(([id]) => id === NEW)![1]).toEqual([])
   }, 60_000)
 
+  // 2026-12-24, QA on a copy of real data: 3 of 12 threads came back from Split back under a new thread number. Each had once moved here from another task.
+  it('a thread that had moved here from another task comes back under its own numbers', async () => {
+    const node = 'node-split-back-moved'
+    const dir = path.join(WALNUT_HOME, 'org', 'threads')
+    await fsp.mkdir(dir, { recursive: true })
+    const [from, into] = seedOf(node)
+    const moved = { movedFrom: { task: 'task-greenhouse', title: 'Greenhouse', at: at(2), by: 'human' }, opener: { text: 'The heater tripped.', at: at(1), from: 'task', by: 'task:task-greenhouse' } }
+    await fsp.writeFile(path.join(dir, `${node}.json`), JSON.stringify({ version: 1, taskId: node, threads: [{ ...from, ...moved }, { ...into, opener: { text: 'The greenhouse heater trips at night.', at: at(4), from: 'task', by: `task:${node}` } }] }))
+    await store.writeThreadsFor(node, (cur) => ({ file: cur, out: null }))
+    const was = (await threads(node)).find((t) => t.id === FROM)!
+    expect(was.tno).toEqual(expect.any(Number))
+    await store.mergeThread(node, FROM, INTO, `task:${node}`, { carry: true, undo: true })
+    await splitBack(node, INTO, FROM, `task:${node}`)
+    const back = (await threads(node)).find((t) => t.id === FROM)!
+    expect(back.tno).toBe(was.tno)
+    expect(requestsShape(back)).toEqual(requestsShape(was))
+    const ofOpener = (t: OrgThread) => { const o = t.opener as unknown as { req?: number; reqNode?: string }; return [o.req, o.reqNode] }
+    expect(ofOpener(back)).toEqual(ofOpener(was))
+  }, 60_000)
+
   it('a first post of the merged thread is on its own thread again, once: the reply the merge filed for it on the kept thread is gone', async () => {
     const node = 'node-split-back-first-post'
     const dir = path.join(WALNUT_HOME, 'org', 'threads')
