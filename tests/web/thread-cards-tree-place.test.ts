@@ -16,7 +16,8 @@ import { describe, it, expect } from 'vitest'
 import { parseHTML } from 'linkedom'
 import { createElement } from '../../web/node_modules/react/index.js'
 import { renderToStaticMarkup } from '../../web/node_modules/react-dom/server.node.js'
-import { PLACES_MAX, firstShown, forgetPlaces, inFamilies, keepPlace, parentsHere, placesOf, restoredTop } from '../../web/src/components/org/thread-cards-tree-model'
+import { PLACES_MAX, firstShown, inFamilies, parentsHere, restoredTop } from '../../web/src/components/org/thread-cards-tree-model'
+import { forgetPlaces, keepPlace, placesOf } from '../../web/src/components/org/thread-place-store'
 import { TreeFrame } from '../../web/src/components/org/thread-cards-tree'
 import { ThreadFoldedItem } from '../../web/src/components/org/thread-fold'
 import { threadBadge } from '../../web/src/components/org/thread-badge'
@@ -126,12 +127,12 @@ describe('each view keeps its own place', () => {
     const hook = file.slice(file.indexOf('export function useCardsTree'))
     // A place in a ref of the list goes with the list (a look at another tab put it back at its top).
     expect(hook).not.toMatch(/useRef<ViewPlaces/)
-    expect(hook).toMatch(/keepPlace\(node, shown,/)
-    expect(hook).toMatch(/return \(\) => \{ stop\(\); leave\(\); \};/)
+    expect(hook).toMatch(/keepPlace\(list, shown,/)
+    expect(hook).toMatch(/return \(\) => \{ his\.stop\(\); stop\(\); leave\(\); \};/)
     // As it leaves it stores the place read at rest and reads no box: the page is dirty in that commit,
     // and each read there laid the new page out (home-to-org-commit-reads.ts, Org > Home).
     const leave = hook.slice(hook.indexOf('const leave = useLeanCallback('), hook.indexOf('const leaveFor = useLeanCallback'))
-    expect(leave).toMatch(/keepPlace\(node, shown, at\.place\)/)
+    expect(leave).toMatch(/keepPlace\(list, shown, at\.place\)/)
     for (const read of ['readPlace(', 'scrollBoxOf(', 'getBoundingClientRect', 'getComputedStyle', 'clientHeight', 'scrollTop', 'rowRead(', 'listTopIn(', 'root.current']) expect(leave.includes(read), `${read} as the list leaves`).toBe(false)
     expect(hook).toMatch(/afterScrollOf\(\(\) => root\.current, note\)/)
     expect(hook).toMatch(/if \(back\(\)\) entering\.current = \{ view: shown, restore: true \};/)

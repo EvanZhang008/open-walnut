@@ -130,6 +130,28 @@ export function untilHisInput(end: () => void): { restart: () => void; stop: () 
   return { restart: () => { if (j) j = { el: null, x: null, y: null }; }, stop };
 }
 
+/** The inputs that scroll a list, and the keys among them. */
+const HIS_SCROLL_EVENTS = ['wheel', 'touchmove', 'keydown'] as const;
+const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']);
+
+/**
+ * Until he scrolls by himself: a wheel, a finger's move or a key that scrolls, anywhere on the page.
+ * For a place still to be taken once a list is drawn (thread-cards-tree.tsx): a scroll of his own
+ * before that is where he reads, and nothing is written under it. Narrower than untilHisInput: a
+ * pointer's move or a press scrolls nothing. `end` runs once; `stop` ends the watch.
+ */
+export function untilHisScroll(end: () => void): { stop: () => void } {
+  if (typeof window === 'undefined') return { stop: () => {} };
+  const stop = () => { for (const t of HIS_SCROLL_EVENTS) window.removeEventListener(t, on, true); };
+  const on = (e: Event) => {
+    if (e.type === 'keydown' && !SCROLL_KEYS.has((e as KeyboardEvent).key)) return;
+    stop();
+    end();
+  };
+  for (const t of HIS_SCROLL_EVENTS) window.addEventListener(t, on, { capture: true, passive: true });
+  return { stop };
+}
+
 /** Scroll the list `el` is in so `el` stands at `top` again (its place before what is above it changed its height by his press). */
 export function keepAt(el: Element, top: number): void {
   const box = scrollerOf(el);

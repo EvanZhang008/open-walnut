@@ -825,7 +825,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // it is brought into view and marked a moment.
   const rootRef = useRef<HTMLDivElement>(null);
   // List or Tree (threads_cards_tree, with threads_layers): the tree stands in place of the cards (thread-cards-tree.tsx).
-  const cardsTree = useCardsTree(foldNode, owner?.id, all, rootRef);
+  const cardsTree = useCardsTree(foldNode, owner?.id, all, rootRef, place);
   // A thread link to a card of this list goes to that card (experiment threads_ref_cards).
   useThreadLinkInList(rootRef, owner?.id, all);
   const inGroups = useMemo(() => (allGroups ? origin.onlyGroups(allGroups) : null), [allGroups, origin]);

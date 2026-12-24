@@ -21,12 +21,14 @@
  * are drawn at once and the rest after, never every card of the list in the commit of his press. The last row he went to a card
  * from is marked as the list's selected row (`aria-current`) until he goes from another.
  *
- * The places are kept by node for as long as the page lives (thread-cards-tree-model.ts placesOf), not
- * by the list: the list leaves the page whenever he looks at another tab of the rail or at another
- * node, its place is saved as it goes, and it comes back in the view he left, at that place, by the
- * same way back as the switch's. A reload starts fresh. The place saved as the list goes is the one
- * read last while the page was at rest (after each scroll of its box, scrolled-at-rest.ts): the list
- * leaves inside the commit of a page switch, where a read of a box lays the whole new page out.
+ * The places are kept for the tab (thread-place-store.ts placesOf), by list (its node and where on the
+ * page it is drawn), not in the list: the list leaves the page whenever he looks at another tab of the
+ * rail, another node, another task or another page, and a reload takes the whole page. Either way it
+ * comes back in the view he left, at that place, by the same way back as the switch's, once its
+ * threads are read; a scroll of his own before that drops the place saved (it is never written under
+ * him). The place kept is the one read last while the page was at rest (after each scroll of its box,
+ * scrolled-at-rest.ts), kept as it is read: a reload gives no moment to save it, and the list leaves
+ * inside the commit of a page switch, where a read of a box lays the whole new page out.
  *
  * The choice is kept per node (view-memory.ts, REQUEST_VIEW_PAGE). Any jump to a card (a chat's thread line, a Parent link, the
  * sweep) shows the list first (`toList`), so the card it asks for is there to show. A list with no
@@ -36,7 +38,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObj
 import type { OrgThread } from '@/api/org-threads';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import { tellKeeperOf, tellKeepersMoved } from '@/hooks/scroll-jump';
+import { tellKeeperOf, tellKeepersMoved, untilHisScroll } from '@/hooks/scroll-jump';
 import { scrollBoxOf } from '@/utils/open-at-newest';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { usePageViewOf } from '@/utils/view-memory';
@@ -45,7 +47,8 @@ import { REQUEST_VIEW_PAGE } from './request-view-model';
 import { isTimeWay, type TimeWay } from './thread-time-model';
 import { PLACED_ATTR } from './leave-scroll';
 import { afterScrollOf } from './scrolled-at-rest';
-import { firstShown, inFamilies, keepPlace, parentsHere, placesOf, restoredTop, rowCard, type Families, type PlacedView, type RowCard, type ViewPlace } from './thread-cards-tree-model';
+import { firstShown, inFamilies, parentsHere, restoredTop, rowCard, type Families, type PlacedView, type RowCard, type ViewPlace } from './thread-cards-tree-model';
+import { keepPlace, listKeyOf, placesOf } from './thread-place-store';
 import { CARD_HEAD, askThreadFocus, listBarOf, threadFocusAsk, whileSettling } from './thread-focus';
 import { STAND_IN, cardKey, useSoon } from './cards-soon';
 import { TREE_FRAME_CLASS, TreeRowContext, treeRowStore, type TreeRowsNow } from './thread-tree-row';
@@ -297,9 +300,12 @@ export function useDrawnLists<G extends string>(tree: Pick<CardsTree, 'tree' | '
 /**
  * `node`: what the choice is kept by (the list's fold node); `owner`: the task
  * whose cards a row brings into view (none: no switch); `all`: the node's threads (null: not read
- * yet); `root`: the list's own element, by which the box both views scroll in is found.
+ * yet); `root`: the list's own element, by which the box both views scroll in is found; `surface`:
+ * where on the page the list is drawn (a task's pane, the Org page's rail), each read at its own place.
  */
-export function useCardsTree(node: string, owner: string | undefined, all: readonly OrgThread[] | null, root: RefObject<HTMLElement | null>): CardsTree {
+export function useCardsTree(node: string, owner: string | undefined, all: readonly OrgThread[] | null, root: RefObject<HTMLElement | null>, surface?: string): CardsTree {
+  // Which list this is, for its places (thread-place-store.ts).
+  const list = listKeyOf(node, surface);
   const switchOn = useExperimental('threads_cards_tree');
   const layersOn = useExperimental('threads_layers');
   const walnutOn = useExperimental('threads_layers_auto');
@@ -315,7 +321,7 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
   const shown: PlacedView = tree ? 'tree' : time ? `time-${way}` : 'list';
   // The views drawn as cards, a few a frame (cards-soon.tsx): each comes back at the card he read.
   const asCards = (v: PlacedView): boolean => v === 'list' || v === 'time-thread';
-  // The view he is on his way to; each view's place in the one box both are drawn in is kept by node (model: placesOf).
+  // The view he is on his way to; each view's place in the one box both are drawn in is kept by list (thread-place-store.ts placesOf).
   const entering = useRef<{ view: PlacedView; restore: boolean } | null>(null);
   // A saved place the box could not reach (the restore below), with where that left the list in the
   // box: still the view's place while the list stands there.
@@ -336,34 +342,38 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     // A place the box never reached is the place he leaves while the list stands where the restore
     // left it: the short scroll written meanwhile never replaces it. Once he moved the list, what he sees is.
     const short = unreached.current;
-    const held = short && short.node === node && short.view === shown && Math.abs(seen - short.at) < 1 ? short.place : null;
+    const held = short && short.node === list && short.view === shown && Math.abs(seen - short.at) < 1 ? short.place : null;
     // The row the place is read by: the Tree's, the row he pressed; any other's, the card or conversation he reads.
     // Not a List at its very start (what lands above its first card while he is away shows when he
     // is back), nor one that stands where a restore fell short (the place kept is the one he left).
     const by = row?.key ? { id: row.id, offset: row.key.getBoundingClientRect().top - edge, ...(row.owner ? { owner: row.owner } : {}) }
       : !held && box.scrollTop > 0.5 && root.current ? rowRead(shown, root.current, edge) : null;
     return { ...(held ?? { root: seen }), ...(by ? { row: by } : {}) };
-  }, [shown, node]);
-  // The place read last while the page was at rest, with the node and view it is of: what the list
-  // stores as it goes off the page. Read after each scroll of its box (his, or the restore's below),
-  // the only thing that moves a place.
+  }, [shown, list]);
+  // The place read last while the page was at rest, with the list and view it is of. Read after each
+  // scroll of its box (his, or the restore's below), the only thing that moves a place, and kept as it
+  // is read: a reload of the page takes the list with no leave. Not while a saved place is still to be
+  // taken (the list is back and its threads are not read yet): what the box shows then is not his place.
   const atRest = useRef<{ node: string; view: PlacedView; place: ViewPlace } | null>(null);
   const note = useLeanCallback(() => {
+    if (entering.current?.restore && entering.current.view === shown) return;
     const place = readPlace();
-    if (place) atRest.current = { node, view: shown, place };
-  }, [shown, node, readPlace]);
+    if (!place) return;
+    atRest.current = { node: list, view: shown, place };
+    keepPlace(list, shown, place);
+  }, [shown, list, readPlace]);
   // The list goes off the page (another tab of the rail, another node, another page): its place is
   // the one read at rest, and nothing is read here, in the commit that takes the list away. None read
   // (the box never scrolled since the list came): the place it came back to stays the one kept.
   const leave = useLeanCallback(() => {
     const at = atRest.current;
-    if (at && at.node === node && at.view === shown) keepPlace(node, shown, at.place);
-  }, [shown, node]);
+    if (at && at.node === list && at.view === shown) keepPlace(list, shown, at.place);
+  }, [shown, list]);
   // Every way out of a view by his press goes through here: the place of the view he leaves is kept,
   // read in the press itself (the page is laid out there, and it needs the row he pressed).
   const leaveFor = useLeanCallback((to: PlacedView, row?: RowLeft, forCard = false) => {
     const place = readPlace(row);
-    if (place) keepPlace(node, shown, place);
+    if (place) keepPlace(list, shown, place);
     // What is kept now is this read: an older one at rest never replaces it.
     atRest.current = null;
     unreached.current = null;
@@ -372,10 +382,10 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     // The List, or Time by thread, comes back at a card (cards-soon.tsx reopen): the one asked for (its ask names it), or
     // by the switch the card he left at.
     // With no card saved (he left it at its start, or the card is not known) it comes back as a new list.
-    const left = forCard ? null : placesOf(node)[to];
+    const left = forCard ? null : placesOf(list)[to];
     if (asCards(to) && (forCard || left)) cards?.reopen(left?.row ? cardKey(left.row.id) : undefined, !!left && !left.row);
     if (row) setPicked({ node, id: row.id, ...(row.owner ? { owner: row.owner } : {}) });
-  }, [shown, node, cards, readPlace]);
+  }, [shown, node, list, cards, readPlace]);
   const go = useLeanCallback<Go>((to, row, forCard) => {
     const at = to === 'time' ? `time-${way}` as const : to;
     if (at === shown) return;
@@ -390,13 +400,16 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
   // The list comes on the page (the rail's tab picked again, his node picked again) in the view it
   // was left in, at the place kept for it: the same way back as by the switch. Not when a card was
   // asked for meanwhile (a chat's thread line): that card's own jump places the list.
-  const back = (): ViewPlace | undefined => (threadFocusAsk(owner) ? undefined : placesOf(node)[shown]);
+  const back = (): ViewPlace | undefined => (threadFocusAsk(owner) ? undefined : placesOf(list)[shown]);
   // Before its first cards take their places: the List comes back AT the card he read (cards-soon.tsx reopen).
   useState(() => { const at = asCards(shown) ? back()?.row : undefined; if (at) cards?.reopen(cardKey(at.id)); });
   useLayoutEffect(() => {
     if (back()) entering.current = { view: shown, restore: true };
+    // His own scroll before that place is taken (the threads are still being read): where he scrolled
+    // to is his place, and the saved one is not taken.
+    const his = untilHisScroll(() => { if (entering.current?.restore) entering.current = { view: entering.current.view, restore: false }; });
     const stop = afterScrollOf(() => root.current, note);
-    return () => { stop(); leave(); };
+    return () => { his.stop(); stop(); leave(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as the list comes and goes: `note` and `leave` read the view and node of the moment (useLeanCallback)
   }, []);
   // A jump to a card shows the list first; on the list it changes nothing.
@@ -416,7 +429,7 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     const box = come.restore ? scrollBoxOf(root.current) : null;
     // A close in motion holds the box: its copies are placed by the scroll (leave-scroll.ts), so the view stays where it is.
     if (!box || box.querySelector(`[${PLACED_ATTR}]`)) return;
-    const place = placesOf(node)[shown];
+    const place = placesOf(list)[shown];
     const rowNow = (): number | null => {
       if (!place?.row) return null;
       const line = shown === 'tree'
@@ -457,18 +470,18 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     // one rule for that (thread-focus.ts whileSettling: his input ends it, and it ends by itself once
     // the list is drawn), and `go` saves it, not the short scroll, if he leaves with the list still
     // where this left it.
-    const short = (): void => { unreached.current = { node, view: shown, place, at: listTopIn(box, root.current) }; };
+    const short = (): void => { unreached.current = { node: list, view: shown, place, at: listTopIn(box, root.current) }; };
     if (reached) unreached.current = null; else short();
     const stop = whileSettling(root.current, () => {
       if (!box.isConnected) { stop(); return; }
       if (take()) { unreached.current = null; if (!filling()) stop(); } else short();
     }, undefined, [box]);
     return stop;
-  }, [shown, ready, node, cards]);
+  }, [shown, ready, list, cards]);
   // Drawn again only when what they show changed, never with every draw of the list around them.
   const key = useMemo(() => (on || timeOn ? (
     <SegmentedControl<CardsView> key="cards-view" size="sm" aria-label="Show threads as" value={time ? 'time' : tree ? 'tree' : 'list'} onChange={(v) => go(v)} options={OPTIONS.filter((o) => (o.value === 'tree' ? on : o.value === 'time' ? timeOn : true))} />
   ) : null), [on, timeOn, time, tree, go]);
   const wayKey = useMemo(() => (time ? <SegmentedControl<TimeWay> size="sm" aria-label="Order by time" value={way} onChange={goWay} options={WAYS} /> : null), [time, way, goWay]);
-  return { key, tree, time: time ? way : null, readAt: placesOf(node)['time-conversation']?.row?.id, wayKey, treeRef, nav, families, toList };
+  return { key, tree, time: time ? way : null, readAt: placesOf(list)['time-conversation']?.row?.id, wayKey, treeRef, nav, families, toList };
 }
