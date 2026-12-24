@@ -39,6 +39,7 @@ import type { SessionRecord, Task } from '../types.js'
 import type { EngineCapabilities } from '../agents/engine-registry.js'
 import { withDeadline } from '../../lib/with-deadline.js'
 import { log } from '../../logging/index.js'
+import { isStandingLineKind } from '../hints/standing-lines.js'
 import { PROMPT_LAYERS, promptStartOf, splitByMatch, splitByRecord, type LayerSlice } from './prompt-layers.js'
 
 /** A part beside the prompt, as Walnut would send it now. */
@@ -272,7 +273,7 @@ async function messageParts(record: SessionRecord): Promise<SessionContextLayers
   }
   const carried = new Set(carriedHints.map((h) => h.kind))
   const told = Object.entries(record.hintState?.told ?? {})
-    .filter(([kind, t]) => !carried.has(kind) && !!t.at && Date.parse(t.at) > 0)
+    .filter(([kind, t]) => !carried.has(kind) && !isStandingLineKind(kind) && !!t.at && Date.parse(t.at) > 0)
     .map(([kind, t]) => ({ kind, name: name(kind), at: t.at }))
     .sort((a, b) => b.at.localeCompare(a.at))
   // What a message's own words decide: the preview plans none of them. Not named while the hints'

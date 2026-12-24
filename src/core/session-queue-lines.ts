@@ -75,6 +75,7 @@ export async function removeTaken(sessionId: string, ids: string[], opts?: { ran
   log.session.debug('taken messages removed from queue', { sessionId, count: found.length });
   // A cancelled fire was never read: a trigger's prompt only it carried is said whole again.
   if (!ran) for (const m of found) if (isTriggerFireMessageId(m.id)) await (await import('./routines/trigger-fire-text.js')).forgetFireRow(sessionId, m.id);
+  if (!ran) await (await import('./hints/standing-lines.js')).forgetStandingLines(sessionId);
   // The CLI took a line led by the instruction notice: the session has now been told its lines.
   const messages = ran ? found.map((m) => m.message) : [];
   if (messages.some(carriesNotice)) {

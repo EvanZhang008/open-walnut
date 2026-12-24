@@ -425,3 +425,14 @@ _Moved from the root `AGENTS.md` on 2026-11-11; the root file keeps a one-line s
 ### Text Walnut adds to every message, or every few, costs every session on every turn
 
 - **Text Walnut adds to every message, or every few, costs every session on every turn** (a hint, a hook's `additionalContext`, a notice; 2026-11-06, the user: "especially one every message or every a few message very expensive"; a day of the VP's messages carried 820 KB of hints, 7.3 KB on each of the user's own messages, 63% of it rules the prompt already had). Add one only when nothing else can carry it, never repeat a rule the system prompt has, keep it to a line or two, prefer session start, after compaction and on change, and measure its bytes per message before landing.
+
+## Standing lines: a notice's fixed sentence goes whole once
+
+A notice that closes or opens with the same sentence every time registers it with a short form
+(`standingLine(key, full, short)` in `src/core/hints/standing-lines.ts`; the status note's close is
+the first). The conversation reads the whole sentence once, again after a compaction and every 20
+messages, and the short form between those. What was told is kept in `hintState.told` under
+`line:<key>`, so it follows the same rules as a hint: a fork's hook statement never counts, a new
+conversation under the same record, an in-place rewind and a row removed unread all bring the whole
+sentence back. Only a whole line is swapped, so words that quote the sentence stay as written. A
+new fixed sentence in a notice is registered here; no builder keeps a record of its own.

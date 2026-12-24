@@ -18,6 +18,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { log } from '../../logging/index.js';
 import { addToEnvelopeBody, buildWalnutMessage as buildMessage } from '../peers/walnut-message-tag.js';
+import { standingLine } from '../hints/standing-lines.js';
 
 /** A ride-along item older than this is dropped unread: the live list has moved on. */
 export const RIDE_MAX_MS = 3 * 24 * 60 * 60_000;
@@ -244,6 +245,12 @@ export function rideNotice(sid: string, taskId: string, kind: RideNoticeKind, te
 /** The closing line of every status note. */
 export const LIVE_STATE_CLOSE = 'Live state, which can lag the task (an ask the user has since done is no longer theirs): task_get before you tell the user a task moved on; nothing here asks you to act.';
 
+/** What stands for the close once the conversation read it whole (hints/standing-lines.ts). */
+export const LIVE_STATE_CLOSE_SHORT = 'Live state, which can lag: task_get first; nothing here asks you to act.';
+const ABOVE = (s: string): string => s.replace(/nothing here asks you to act\.$/, 'nothing above asks you to act.');
+standingLine('status-live-state', LIVE_STATE_CLOSE, LIVE_STATE_CLOSE_SHORT);
+standingLine('status-live-state', ABOVE(LIVE_STATE_CLOSE), ABOVE(LIVE_STATE_CLOSE_SHORT));
+
 /** The head of the lines that ask the session for a word: after the status lines' close, never under it. */
 export const ASKS_HEAD = 'Asks your word, in the thread lines of your next reply (no turn of its own):';
 /** The status note's note attribute when a line in it asks for a word. */
@@ -255,7 +262,7 @@ export function pushBody(lines: readonly string[], asks: readonly string[] = [])
     lines.length === 1 ? 'A task you follow changed its status (Walnut\'s record, not a report):' : `${lines.length} tasks you follow changed their status (Walnut's record, not a report):`,
     ...lines,
     // One sentence (2026-11-29, the org reflection: it closed every notice, 21 of them in one night).
-    asks.length ? LIVE_STATE_CLOSE.replace(/nothing here asks you to act\.$/, 'nothing above asks you to act.') : LIVE_STATE_CLOSE,
+    asks.length ? ABOVE(LIVE_STATE_CLOSE) : LIVE_STATE_CLOSE,
     ...(asks.length ? [ASKS_HEAD, ...asks] : []),
   ].join('\n');
 }

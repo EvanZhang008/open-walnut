@@ -29,6 +29,7 @@ import { trailingVoiceBlockAt, voiceReplyBlocks } from '../sessions/voice-reply.
 import { effectiveHints, hintApplies, needsTaskForAudience, type EffectiveHint, type HintTarget } from './hint-registry.js';
 import { dueReasons } from './hint-schedule.js';
 import { HOOK_RACE_MS, heldStatement, hookStatementVoid } from '../sessions/hook-statement.js';
+import { swapStandingLines } from './standing-lines.js';
 import { ROLE_RULES_HINT, USER_WORDS_HINT } from './hint-origin.js';
 import { withAskSent } from '../sessions/ask-unanswered.js';
 import type { AwayState } from '../org/user-away.js';
@@ -659,7 +660,9 @@ async function hintedSendInScope(
     opts.clock?.mark('hints.orgRules')
     // A message composed upstream (the companion's voice hint) keeps those blocks.
     const upstream = opts.upstreamBlocks?.length ? splitHinted(message, opts.upstreamBlocks) : null;
-    const words = upstream ? upstream.text : message;
+    // A notice's fixed sentence this conversation already holds goes as its short form (standing-lines.ts).
+    const standing = swapStandingLines(upstream ? upstream.text : message, opts.sentBy === 'person' ? null : record);
+    const words = standing.text;
     const requested = sentFromRequested(opts.requested, opts.sentBy === 'person' ? (opts.sentFrom !== undefined ? opts.sentFrom : requestSentFrom()) : null, upstream?.kinds);
     // A test run's words are never the user's (test-run.ts): no Thread, no ask kept for them.
     const usersWords = opts.sentBy === 'person' && opts.threads !== false && ambientTestRun() === undefined;
@@ -726,7 +729,7 @@ async function hintedSendInScope(
         const ask = plan.carried.find((h) => h.kind === 'question' && h.arg);
         const askName = ask ? /<walnut-ask thread="[^"]*"(?: name="([^"]*)")?>/.exec(ask.text)?.[1] ?? '' : '';
         await writeHintState(sid, (cur) => ({
-          hintState: advanceHintState(cur.hintState, cur, plan.told, { now: at, ...(plan.part ? { part: plan.part } : {}) }),
+          hintState: advanceHintState(cur.hintState, cur, { ...plan.told, ...standing.told }, { now: at, ...(plan.part ? { part: plan.part } : {}) }),
           ...(ask?.arg ? { asksSent: withAskSent(cur.asksSent, { thread: ask.arg, name: askName, words: body, at }) } : {}),
           // Kept for a rollback: the release before the registry reads its rich edge here.
           ...(plan.told['rich-output'] ? { output_mode_injected: plan.told['rich-output'] === 'rich' ? 'rich' : 'markdown' } : {}),

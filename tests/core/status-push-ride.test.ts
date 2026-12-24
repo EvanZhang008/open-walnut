@@ -12,11 +12,13 @@ vi.mock('../../src/constants.js', async (importOriginal) => {
   return { ...actual, ...createMockConstants('walnut-status-ride') }
 })
 
-import { resetCache, sendMessageToSession, getQueue } from '../../src/core/session-message-queue.js'
-import { createSessionRecord, _resetSessionTrackerForTesting } from '../../src/core/session-tracker.js'
+import { resetCache, sendMessageToSession, getQueue, deleteMessage } from '../../src/core/session-message-queue.js'
+import { createSessionRecord, updateSessionRecord, _resetSessionTrackerForTesting } from '../../src/core/session-tracker.js'
+import { LIVE_STATE_CLOSE, LIVE_STATE_CLOSE_SHORT } from '../../src/core/sessions/status-riding.js'
 import { _rideForTest, pendingStatusNote, stopStatusPush } from '../../src/core/sessions/status-push.js'
 
 const SID = 'aaaaaaaa-1111-4222-8333-444444444444'
+const LINES_SID = 'bbbbbbbb-1111-4222-8333-444444444444'
 
 beforeEach(async () => {
   await stopStatusPush()
@@ -37,5 +39,30 @@ describe('the ride-along status line', () => {
     const second = await sendMessageToSession(SID, 'again', { source: 'ui' })
     expect(second.message).not.toContain('outcome="status"')
     expect((await getQueue(SID)).length).toBe(2)
+  })
+
+  // hints/standing-lines.ts: the note's closing sentence is whole once per conversation, then short.
+  it('closes with the whole sentence once, then its short form, and whole again after a compaction or a removed row', async () => {
+    // A session of its own: the store on disk outlives the test above.
+    await createSessionRecord(LINES_SID, 't-asker-2', 'Acme', '/tmp')
+    let n = 0
+    const ride = async (): Promise<{ id: string; message: string }> => {
+      _rideForTest(LINES_SID, `t-w${++n}`, `- "Sign-in worker ${n}" (t-w${n}): Needs you \u2192 Working at 17:00 UTC.`)
+      const row = await sendMessageToSession(LINES_SID, `hello ${n}`, { source: 'ui' })
+      expect(pendingStatusNote(LINES_SID)).toBeNull()
+      return row
+    }
+    const whole = (m: string): boolean => m.includes(LIVE_STATE_CLOSE)
+    const short = (m: string): boolean => m.includes(LIVE_STATE_CLOSE_SHORT) && !whole(m)
+    expect(whole((await ride()).message)).toBe(true)
+    expect(short((await ride()).message)).toBe(true)
+    // A compaction: the conversation no longer holds it.
+    await updateSessionRecord(LINES_SID, { lastCompactUuid: 'c-1', lastCompactAt: new Date().toISOString() })
+    const afterCompact = await ride()
+    expect(whole(afterCompact.message)).toBe(true)
+    expect(short((await ride()).message)).toBe(true)
+    // The row that carried it whole is removed unread: the next one says it whole.
+    await deleteMessage(LINES_SID, afterCompact.id)
+    expect(whole((await ride()).message)).toBe(true)
   })
 })

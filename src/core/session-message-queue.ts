@@ -541,6 +541,10 @@ export async function sendMessageToSession(
     // front (sessions/person-words-first.ts: 2026-12-03, a status notice in front of his words twice
     // read as the whole line, and the lead answered only the agent-ack line).
     // The App state notes ("Background, not a request") among them.
+    // A fixed sentence of a note this conversation already holds rides as its short form (hints/standing-lines.ts).
+    const ridingNotes = [digest, statusNote, heldNotes] as Array<{ text: string } | null | undefined>;
+    const standing = scopedArea || !ridingNotes.some((n) => n?.text) ? null : await import('./hints/standing-lines.js').then((m) => m.standingFor(sessionId));
+    if (standing) for (const note of ridingNotes) if (note?.text) note.text = standing.swap(note.text);
     const notes = [appState?.notes, place?.text, folderMoved?.text, restart?.text, digest?.text, statusNote?.text, heldNotes?.text, withdrawn?.text, waitNote, retiredNote].map(rider).filter(Boolean) as string[];
     // What leads every line, his too: an App's AI-only briefs (an AI-only flag counts only at a line's
     // head, so the brief stays hidden from every reader) and the conversation an engine switch carried
@@ -548,7 +552,7 @@ export async function sendMessageToSession(
     const leads = [appState?.briefs, switchContext?.text].map(rider) as (string | undefined)[];
     const enqueueText = bare ? body : composeLine({ appState: leads[0], notes, switchContext: leads[1], body, personFirst: hisWords });
     /** Mark told each note `carrier` (stored as row `rowId`) holds; App state and held notices it does not are put back. */
-    const tellCarried = async (carrier: string, rowId?: string): Promise<void> => {
+    const tellCarried = async (carrier: string, rowId?: string, unread = false): Promise<void> => {
       // Each note as the row holds it (framed where it had loose words).
       const holds = (t: string): boolean => !!t && carrier.includes(rider(t)!);
       // A place note leads a line that carries no person's words, and follows his words in one that does.
@@ -558,6 +562,8 @@ export async function sendMessageToSession(
       if (folderMoved && holds(folderMoved.text)) await folderMoved.markTold();
       if (switchContext && holds(switchContext.text)) await switchContext.markTold();
       if (statusNote && holds(statusNote.text)) statusNote.markTold();
+      // A parked row is not read yet: a later message may enter the turn first and must not go short on its word.
+      if (standing && carrier && !unread) await standing.told(carrier);
       if (withdrawn && holds(withdrawn.text)) await withdrawn.markTold();
       if (appState) {
         // Its briefs lead the line and its notes may follow his words: told when the row holds both.
@@ -655,7 +661,7 @@ export async function sendMessageToSession(
       void import('./org/team-asks.js').then((m) => m.noteTeamAsk(sessionId, message, rawBody, opts?.source, msg.id)).catch(() => {});
     }
     // A repeat collapsed onto the row already queued: only the row that holds the note counts.
-    await tellCarried(msg.message, msg.id);
+    await tellCarried(msg.message, msg.id, msg.status === 'parked');
     if (outputMode && msg.message.includes(outputMode.enqueueText)) await outputMode.commit();
 
     // Ask Walnut drift repair — AWAITED before SESSION_SEND is emitted, because
@@ -1102,6 +1108,7 @@ export async function editMessage(
   if (ok && droppedBrief) forgetBriefsTold(sessionId);
   // Its words may not hold the trigger's prompt any more: the next fire says it whole.
   if (ok && isTriggerFireMessageId(messageId)) await (await import('./routines/trigger-fire-text.js')).forgetFireRow(sessionId, messageId);
+  if (ok) await (await import('./hints/standing-lines.js')).forgetStandingLines(sessionId);
   // The "Prompt is too long" recovery resends a row as it reaches the session: the edited words.
   if (ok && stored !== undefined) {
     const text = stored;
@@ -1176,6 +1183,8 @@ export async function deleteMessage(sessionId: string, messageId: string, opts?:
   if (deleted && droppedBrief) forgetBriefsTold(sessionId);
   // Nor did a trigger's prompt a fire's row carried: its next fire says it whole again.
   if (deleted && isTriggerFireMessageId(messageId)) await (await import('./routines/trigger-fire-text.js')).forgetFireRow(sessionId, messageId);
+  // Nor a notice's fixed sentence it carried whole (hints/standing-lines.ts).
+  if (deleted) await (await import('./hints/standing-lines.js')).forgetStandingLines(sessionId);
   if (keptEarly && (!deleted || !keep)) await dropKeptSwitchContext(sessionId);
   return deleted;
 }

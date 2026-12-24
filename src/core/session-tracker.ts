@@ -83,6 +83,7 @@ import { copyCallerCounter, registerBurstContext, registerMemoryHolder, register
 import type { MaskedStore } from './credential-originals.js';
 import { sameStreamEpoch } from '../providers/stream-epoch-core.js';
 import { keepStoreWork } from '../lib/kept-work.js';
+import { withoutStandingLines } from './hints/standing-lines.js';
 import { noteStoreWorkStart } from '../lib/store-open-failures.js';
 import {
   assertOutsideHistoryImport, assertSessionHistoryWrite, isHistoryRefusal, sessionHistoryWriteNeedsCheck,
@@ -3705,6 +3706,8 @@ export async function renameSessionId(
       session.claudeSessionId = newClaudeSessionId;
       // A new conversation: it holds no trigger's prompt (routines/trigger-fire-text.ts).
       delete session.triggerPromptsTold;
+      // Nor a notice's fixed sentence (hints/standing-lines.ts).
+      session.hintState = withoutStandingLines(session.hintState);
       // NOTE: this bypasses the consumedOffset monotonic arbitration that
       // applyUpdateToSession() enforces (NaN/negative/regression/MAX_SAFE_INTEGER
       // rejection) — `updates` is applied directly via Object.assign, with no
@@ -3798,6 +3801,7 @@ export async function stageAcpSessionIdMigration(
         ...oldRecord,
         // A new thread: it holds no trigger's prompt (routines/trigger-fire-text.ts).
         triggerPromptsTold: undefined,
+        hintState: withoutStandingLines(oldRecord.hintState),
         ...withoutStatusVersionOverrides(updates ?? {}),
         claudeSessionId: newClaudeSessionId,
         archived: false,

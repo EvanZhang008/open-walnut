@@ -552,6 +552,8 @@ export async function executeCompactSession(
   // Walnut sets the execution's mode here, chosen or not: an import's placeholder is gone (imported-mode.ts).
   // The injected boundary drops every trigger's prompt the session was told (routines/trigger-fire-text.ts).
   await updateSessionRecord(actualPlanSessionId, { mode: execMode, ...pickedModeFields(sourceRecord), ...(input.mode ? { modeChosen: true } : {}), triggerPromptsTold: undefined });
+  // Nor does it hold a notice's fixed sentence any more (hints/standing-lines.ts).
+  await (await import('../hints/standing-lines.js')).forgetStandingLines(actualPlanSessionId);
   const planMessage = buildPlanExecutionMessage(planResult.planFile, planResult.content, input.instructions);
   const { sendMessageToSession } = await import('../session-message-queue.js');
   await sendMessageToSession(actualPlanSessionId, planMessage, {
