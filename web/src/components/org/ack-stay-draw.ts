@@ -285,13 +285,17 @@ function rowDrawn(t: OrgThread, s: Stay): OrgThread {
  * what he looks at still when that height changes (useScrollAnchor.ts). A row his own press closed
  * is drawn as at the press (a closed card draws no grey); the words his choice or reply filed wait for the
  * stay's end (withoutHisWords). His words from a box's own field are drawn at once (drawStays).
- * Pure.
+ * A card another's write took out of what waits on him (`gone`: the node took its ask back) keeps its decision
+ * as it stood the same way his own choice does (CHOICE_FIELDS): the write that moved it took its choices off the
+ * row, and drawn without them the greyed card got shorter and its neighbours moved (2026-12-24, QA: 54 px at
+ * 1440 wide, 94 and 117 px at 390). Pure.
  */
 export function greyedLive(live: OrgThread, s: Stay): OrgThread {
   if (live.closed && !s.row.closed) return withLeft(s.row, live);
+  const fields = s.said || s.gone ? CHOICE_FIELDS : PLACE_FIELDS;
   // His words from a box's own field (`drawn`) are shown by no field: drawn as filed, never hidden till the stay's end.
-  if (s.drawn) return inPlace(asAtPress(live, s.row), s.row, s.said ? CHOICE_FIELDS : PLACE_FIELDS);
-  return withoutHisWords(inPlace(asAtPress(s.said ? withoutOwed(live, s) : live, s.row), s.row, s.said ? CHOICE_FIELDS : PLACE_FIELDS), s);
+  if (s.drawn) return inPlace(asAtPress(live, s.row), s.row, fields);
+  return withoutHisWords(inPlace(asAtPress(s.said ? withoutOwed(live, s) : live, s.row), s.row, fields), s);
 }
 
 /**
