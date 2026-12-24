@@ -67,12 +67,13 @@ describe('an answer read before the event, arriving after it', () => {
   it('an opened mail keeps the route the event said while its own read was on the way', async () => {
     const row = { ...message(), route: receipt(10, 'routing') };
     patch({ messages: [row] });
-    let answer!: (r: Response) => void;
+    let answer: ((r: Response) => void) | undefined;
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((done) => { answer = done; })));
     const opened = openMailMessage(row.accountId, row.messageId);
+    await vi.waitFor(() => { expect(answer, 'its read is on the way').toBeDefined(); });
     onMailRouteChanged(event(receipt(20, 'unknown')));
     expect(getMailSnapshot().open!.message!.route).toEqual(receipt(20, 'unknown'));
-    answer(new Response(JSON.stringify({ message: row, body: { format: 'text', text: 'Hello', bytes: 5, truncated: false } }),
+    answer!(new Response(JSON.stringify({ message: row, body: { format: 'text', text: 'Hello', bytes: 5, truncated: false } }),
       { status: 200, headers: { 'Content-Type': 'application/json' } }));
     await opened;
     expect(getMailSnapshot().open!.body).toMatchObject({ text: 'Hello' });
