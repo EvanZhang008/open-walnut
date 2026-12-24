@@ -45,6 +45,7 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { useHiddenPartsEngine } from '@/hooks/useHiddenPartsEngine';
 import { useHiddenPartsUnseen } from '@/hooks/useHiddenPartsUnseen';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { afterPaintOrSoon } from '@/utils/after-paint';
 import { log } from '@/utils/log';
 import type { HistoryAside, SessionHistoryMessage } from '@/types/session';
 import { forgetWrittenRead, keepWrittenRead, keptWrittenRead, touchWrittenRead, writtenReadGeneration } from '@/cache/written-replies-kept';
@@ -251,7 +252,8 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
   // reads that failed in a row. Rows that arrive meanwhile are looked at when it ends: a read is
   // never cut short for them, or a busy turn would never see one finish.
   // `gaveUp`: rows settled with no answer (failed, unreachable): not kept for the next chat, which asks again.
-  const work = useRef<{ timer?: ReturnType<typeof setTimeout>; ac?: AbortController; fails: Fails; gaveUp: Set<string> }>({ fails: { tail: 0, page: 0 }, gaveUp: new Set() });
+  // `taking`: what the open brought is taken once the next frame is painted.
+  const work = useRef<{ timer?: ReturnType<typeof setTimeout>; ac?: AbortController; taking?: boolean; fails: Fails; gaveUp: Set<string> }>({ fails: { tail: 0, page: 0 }, gaveUp: new Set() });
   const [again, setAgain] = useState(0);
   // Moves with every read that settled: the marks changed, though what the rows draw may not have.
   const [settled, setSettled] = useState(0);
@@ -296,6 +298,8 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
     for (const id of w.gaveUp) keptMarks.delete(id);
     const keptHeld = w.gaveUp.size ? { ...next, read: new Set(keptMarks.keys()) } : next;
     keepWrittenRead<Kept>(sid, { marks: keptMarks, said, floor: read.current.floor, held: keptHeld, last: lastIdOf(at.rows) }, charsOf(keptHeld), at.entry.generation);
+    // Until the draw this asks for, what is still to be read is not known: that draw asks (`settled`).
+    needRef.current = null;
     setSettled((n) => n + 1);
     setState(own.current);
   }, []);
@@ -321,14 +325,28 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
     }
     if (now.size) settle(entry.sid, { marks }, [...now.keys()], got, (id) => now.get(id)!);
   }, []);
-  // Before the rows it brought are painted.
-  useLayoutEffect(() => { take(); }, [entry, rows, turnEnds, take]);
+  // The rows an open brings are drawn first, and what their replies hold as written after that paint. Taken
+  // as the answer came in, it drew the rows of before once more, with every card, ahead of the new ones
+  // (seen in a profile of an open, 2026-12-24).
+  const takeLater = useLeanCallback((sessionId: string) => {
+    const w = work.current;
+    if (w.taking || writtenAnswersOf(sessionId).list.length === 0) return;
+    w.taking = true;
+    afterPaintOrSoon(() => {
+      // Another session's work now, or the read about to be asked took it.
+      if (work.current !== w || !w.taking) return;
+      w.taking = false;
+      take();
+    });
+  }, []);
   // Asks for what is still to be read, after a moment; nothing while one of the open's own reads is on its way.
   const ask = useLeanCallback((sessionId: string) => {
     const w = work.current;
     if (!needRef.current || w.timer !== undefined || w.ac || writtenAnswersOf(sessionId).waiting) return;
     w.timer = setTimeout(() => {
       w.timer = undefined;
+      // What the open brought comes before any read of its own: what that leaves is asked once it is drawn (`settled`).
+      if (w.taking) { w.taking = false; take(); }
       const want = needRef.current;
       // The open's own read went out meanwhile: what it does not bring is asked when it is in.
       if (!want || writtenAnswersOf(sessionId).waiting) return;
@@ -367,11 +385,6 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
     }, SETTLE_MS);
   }, []);
   useEffect(() => { if (sessionId && needKey) ask(sessionId); }, [sessionId, needKey, again, settled, ask]);
-  // An answer of the open came in (or failed) with no row changed: its rows are read, and what it left is asked for.
-  useEffect(() => {
-    if (!on || !sessionId) return;
-    return onWrittenAnswers(sessionId, () => { take(); ask(sessionId); });
-  }, [on, sessionId, take, ask]);
   // Another session, the experiment off, or the chat gone: its read ends there.
   useEffect(() => () => {
     const w = work.current;
@@ -379,6 +392,13 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
     w.ac?.abort();
     work.current = { fails: { tail: 0, page: 0 }, gaveUp: new Set() };
   }, [sessionId, on]);
+  // Rows drawn, or an answer of the open in (or failed) with no row changed: what it brought is taken, and what it left is asked for.
+  // After the effect above: its cleanup starts the next session's work anew.
+  useEffect(() => { if (on && sessionId) takeLater(sessionId); }, [on, sessionId, entry, rows, turnEnds, takeLater]);
+  useEffect(() => {
+    if (!on || !sessionId) return;
+    return onWrittenAnswers(sessionId, () => { takeLater(sessionId); ask(sessionId); });
+  }, [on, sessionId, takeLater, ask]);
   // A chat of a session another chat read shows that read at once, until its own reads add to it.
   const held = entry && state.entry === entry ? state.held : seeded;
   return useMemo(() => (on ? writtenReplies(held, live.current, { engine, unseen }, engineName, inPlace) : null), [on, held, engine, unseen, engineName, inPlace]);

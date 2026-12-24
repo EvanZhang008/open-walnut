@@ -39,9 +39,12 @@ const never = (signal?: AbortSignal) => new Promise((_, reject) => signal?.addEv
 
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null
 let out: Replies | null = null
+/** How often the chat was drawn: each draw of a real one draws its rows and their cards. */
+let draws = 0
 /** Rows the chat shows still wait for their read (the hook's `unread`). */
 const unread = { current: false }
 function Harness({ sid, rows, from, quiet }: { sid: string; rows: Row[]; from: string | null; quiet: boolean }) {
+  draws++
   out = useWrittenReplies(sid, rows, 'Claude Code', quiet, { sid, id: from }, unread, on.cards)
   return null
 }
@@ -60,6 +63,8 @@ beforeAll(() => {
   g.document = dom.document
   g.Node = dom.window.Node
   g.IS_REACT_ACT_ENVIRONMENT = true
+  // A frame every 16 ms of the test's clock.
+  g.requestAnimationFrame = (fn: () => void) => setTimeout(fn, 16)
 })
 beforeEach(() => {
   vi.useFakeTimers({ now: T0 })
@@ -189,7 +194,7 @@ type Answered = Parameters<ReturnType<typeof writtenReadSent>>[0]
 const brought = (rows: Row[]) => served(rows) as unknown as Answered
 
 describe("what the chat's own open brings (cache/written-answers.ts)", () => {
-  it('while its read is on its way nothing is asked; what it holds is read by it, in the draw that shows it', async () => {
+  it('while its read is on its way nothing is asked; what it holds is read by it, once its rows are painted', async () => {
     const rows = chat(0, 40)
     const done = writtenReadSent('s-garden')
     await draw('s-garden', rows)
@@ -197,11 +202,35 @@ describe("what the chat's own open brings (cache/written-answers.ts)", () => {
     expect(tailRead).not.toHaveBeenCalled()
     expect(unread.current, 'its rows still wait').toBe(true)
     await act(async () => { done(brought(rows), 'current') })
+    await advance(50)
     expect(unread.current).toBe(false)
     expect(out!.byId.get('msg_0')).toBe('Bed 0 is weeded.')
     await advance(3000)
     expect(tailRead).not.toHaveBeenCalled()
     expect(pageRead).not.toHaveBeenCalled()
+  })
+
+  it('its answer draws nothing by itself: the rows it brings are drawn once with no text, and their text after that frame is painted', async () => {
+    const before = chat(0, 20)
+    const after = chat(0, 21)
+    const screen = writtenReadSent('s-garden')
+    await draw('s-garden', before)
+    await act(async () => { screen(brought(before), 'screen') })
+    await advance(50)
+    expect(unread.current).toBe(false)
+    const whole = writtenReadSent('s-garden')
+    const drawn = draws
+    await act(async () => { whole(brought(after), 'current') })
+    expect(draws, 'the rows of before are not drawn again ahead of the new ones').toBe(drawn)
+    await draw('s-garden', after)
+    expect(draws, 'the new rows, in one draw').toBe(drawn + 1)
+    expect(out!.byId.has('msg_20')).toBe(false)
+    expect(unread.current, 'and the chat still says it waits for their text').toBe(true)
+    await advance(50)
+    expect(out!.byId.get('msg_20')).toBe('Bed 20 is weeded.')
+    expect(unread.current).toBe(false)
+    await advance(3000)
+    expect(tailRead).not.toHaveBeenCalled()
   })
 
   it('a read that failed leaves the rows to the reader, as before', async () => {
@@ -210,6 +239,7 @@ describe("what the chat's own open brings (cache/written-answers.ts)", () => {
     const done = writtenReadSent('s-garden')
     await draw('s-garden', rows)
     await act(async () => { done([], 'stopgap') })
+    await advance(50)
     await advance(300)
     expect(tailRead).toHaveBeenCalledTimes(1)
     expect(out!.byId.get('msg_4')).toBe('Bed 4 is weeded.')
@@ -222,6 +252,7 @@ describe("what the chat's own open brings (cache/written-answers.ts)", () => {
     const older = rows.map((m) => (m.msgId === 'msg_39' ? { ...m, text: 'reply 39, cut sho' } : m))
     writtenReadSent('s-garden')(brought(older.slice(-20)), 'current')
     await draw('s-garden', rows)
+    await advance(50)
     expect(unread.current, 'rows wait: the measure of an open counts them').toBe(true)
     expect(out!.read.has('msg_38')).toBe(true)
     expect(out!.read.has('msg_39'), 'other words').toBe(false)
@@ -238,6 +269,7 @@ describe("what the chat's own open brings (cache/written-answers.ts)", () => {
     await advance(500)
     await draw('s-garden', rows, null, true)
     await act(async () => { done(brought(rows), 'current') })
+    await advance(50)
     expect(out!.read.has('msg_3')).toBe(true)
     expect(unread.current).toBe(true)
     await advance(300)
@@ -276,9 +308,11 @@ describe("what the chat's own open brings (cache/written-answers.ts)", () => {
     const whole = writtenReadSent('s-garden')
     await draw('s-garden', rows)
     await act(async () => { whole(closed(rows), 'current') })
+    await advance(50)
     expect(out!.asides.get('msg_19')).toEqual([DURATION])
     // Saved before the turn's closing line was written, with the same rows.
     await act(async () => { screen(brought(rows), 'screen') })
+    await advance(50)
     expect(out!.asides.get('msg_19')).toEqual([DURATION])
     await advance(3000)
     expect(out!.asides.get('msg_19')).toEqual([DURATION])
@@ -292,6 +326,7 @@ describe("what the chat's own open brings (cache/written-answers.ts)", () => {
     whole(closed(rows), 'current')
     screen(brought(rows), 'screen')
     await draw('s-garden', rows)
+    await advance(50)
     expect(out!.asides.get('msg_19')).toEqual([DURATION])
   })
 
@@ -321,6 +356,7 @@ describe("what the chat's own open brings (cache/written-answers.ts)", () => {
     await draw('s-garden', rows, null, true)
     // Asked before the turn ended: it says nothing of what follows the last row, which the reader reads.
     await act(async () => { whole(brought(rows), 'current') })
+    await advance(50)
     await advance(300)
     expect(out!.asides.get('msg_4')).toEqual([DURATION])
     rows = [...rows, { role: 'user', msgId: 'ask_5', text: 'and bed 5?', timestamp: at(5) }]
@@ -345,6 +381,7 @@ describe("what the chat's own open brings (cache/written-answers.ts)", () => {
     expect(out!.asides.get('msg_4'), 'in the first draw').toEqual([DURATION])
     // The host is away: only the copy held of it comes.
     await act(async () => { back(brought(rows), 'stopgap') })
+    await advance(50)
     expect(out!.asides.get('msg_4')).toEqual([DURATION])
     expect(unread.current, 'the last row is asked for again, as at any open').toBe(true)
   })
@@ -369,12 +406,14 @@ describe("what the chat's own open brings (cache/written-answers.ts)", () => {
     const copy = writtenReadSent('s-garden')
     await draw('s-garden', first)
     await act(async () => { copy(brought(first), 'stopgap') })
+    await advance(50)
     await advance(300)
     expect(tailRead).toHaveBeenCalledTimes(1)
     // Asked later, in first: more rows, and the turn's closing line.
     const whole = writtenReadSent('s-garden')
     await act(async () => { whole(closed(all), 'current') })
     await draw('s-garden', all, null)
+    await advance(50)
     expect(unread.current).toBe(false)
     await act(async () => { answer(end === 'answers') })
     expect(unread.current, 'every row stays read').toBe(false)
@@ -392,6 +431,7 @@ describe("what the chat's own open brings (cache/written-answers.ts)", () => {
     const copy = writtenReadSent('s-garden')
     await draw('s-garden', rows)
     await act(async () => { copy(brought(rows), 'stopgap') })
+    await advance(50)
     expect(unread.current, 'a copy is not read by').toBe(true)
     await advance(600)
     expect(tailRead).toHaveBeenCalledTimes(1)
@@ -399,6 +439,7 @@ describe("what the chat's own open brings (cache/written-answers.ts)", () => {
     await advance(1000)
     expect(unread.current).toBe(true)
     await act(async () => { whole(brought(rows), 'current') })
+    await advance(50)
     expect(unread.current, 'every row is read, though that read never answered').toBe(false)
     await advance(3000)
     expect(tailRead).toHaveBeenCalledTimes(1)
