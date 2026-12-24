@@ -8,7 +8,7 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
-import { createElement, act, useEffect } from '../../web/node_modules/react/index.js'
+import { createElement, act, useEffect, useLayoutEffect } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
 /** What the chat draws: hidden parts in place, its replies as thread cards. */
@@ -43,9 +43,12 @@ let out: Replies | null = null
 let draws = 0
 /** Rows the chat shows still wait for their read (the hook's `unread`). */
 const unread = { current: false }
+/** What runs once, right after a commit and before its effects: a task the browser puts between the two. */
+let afterCommit: (() => void) | undefined
 function Harness({ sid, rows, from, quiet }: { sid: string; rows: Row[]; from: string | null; quiet: boolean }) {
   draws++
   out = useWrittenReplies(sid, rows, 'Claude Code', quiet, { sid, id: from }, unread, on.cards)
+  useLayoutEffect(() => { const run = afterCommit; afterCommit = undefined; run?.() })
   return null
 }
 async function draw(sid: string, rows: Row[], from: string | null = null, quiet = true) {
@@ -238,6 +241,47 @@ describe("what the chat's own open brings (cache/written-answers.ts)", () => {
     expect(unread.current).toBe(false)
     await advance(3000)
     expect(tailRead).not.toHaveBeenCalled()
+  })
+
+  it('a wait that began before the rows were drawn ends with them: their text comes two frames after they do, never at once', async () => {
+    const rows = chat(0, 20)
+    await draw('s-garden', [])
+    await act(async () => { writtenReadSent('s-garden')(brought(rows), 'current') })
+    // One frame on; the second comes right after the rows are drawn, before anything counts from them.
+    await advance(17)
+    afterCommit = () => { vi.advanceTimersByTime(20) }
+    await draw('s-garden', rows)
+    expect(out!.byId.size, 'the rows are drawn by their words first').toBe(0)
+    expect(unread.current).toBe(true)
+    let noted = -1
+    requestAnimationFrame(() => requestAnimationFrame(() => { noted = out!.byId.size }))
+    await advance(17)
+    await advance(16)
+    expect(noted, 'none in the frame an open\'s first screen is noted in').toBe(0)
+    await advance(50)
+    expect(out!.byId.get('msg_19')).toBe('Bed 19 is weeded.')
+    expect(unread.current).toBe(false)
+    await advance(3000)
+    expect(tailRead).not.toHaveBeenCalled()
+  })
+
+  it('a host that is still sending answers the whole read with "still loading" a few times: nothing more is asked meanwhile, nor after', async () => {
+    const rows = chat(0, 20)
+    let whole = writtenReadSent('s-garden')
+    await draw('s-garden', rows)
+    for (let k = 0; k < 5; k++) {
+      await advance(1500)
+      // The answer holds what the server had; the chat's history asks again at once (useSessionHistory.ts fetchJoiningLoad).
+      await act(async () => { whole(brought(rows.slice(0, 5)), 'stopgap'); whole = writtenReadSent('s-garden') })
+    }
+    await advance(1500)
+    expect(out!.byId.size, 'rows shown while the host is asked say nothing of what was written').toBe(0)
+    await act(async () => { whole(brought(rows), 'current') })
+    await advance(50)
+    expect(out!.byId.get('msg_19')).toBe('Bed 19 is weeded.')
+    await advance(5000)
+    expect(tailRead).not.toHaveBeenCalled()
+    expect(pageRead).not.toHaveBeenCalled()
   })
 
   it('a read that failed leaves the rows to the reader, as before', async () => {

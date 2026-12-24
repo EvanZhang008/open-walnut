@@ -336,7 +336,9 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
   // between the two would hold that frame up. New rows count anew (`fresh`).
   const takeLater = useLeanCallback((sessionId: string, fresh: boolean) => {
     const w = work.current;
-    if ((w.taking && !fresh) || writtenAnswersOf(sessionId).list.length === 0) return;
+    if (w.taking && !fresh) return;
+    w.taking = undefined;
+    if (writtenAnswersOf(sessionId).list.length === 0) return;
     const mine = {};
     w.taking = mine;
     afterPaintOrSoon(() => afterPaintOrSoon(() => {
@@ -347,6 +349,9 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
       ask(sessionId);
     }));
   }, []);
+  // A wait that began before these rows ends as they are committed: over between the commit and the effect below,
+  // it took their text in the frame that first drew them (seen in recorded opens, 2026-12-24).
+  useLayoutEffect(() => { const w = work.current; if (w.taking) w.taking = {}; }, [rows]);
   // Asks for what is still to be read, after a moment; nothing while one of the open's own reads is on its way.
   const ask = useLeanCallback((sessionId: string) => {
     const w = work.current;
