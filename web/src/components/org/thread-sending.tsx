@@ -12,6 +12,9 @@
  * his words, so they are never nowhere), when the thread already holds his words at the moment it is taken,
  * when the card's stay ends, and at a failure (the field has his words back, never lost, never twice). A
  * send that answers a decision draws none: the decision box draws its own answered line.
+ * Each send ends by these on its own: one he sends while an earlier one of his has no other place on the
+ * card yet stands beside it, both in that one line, so nothing moves (2026-12-24: two questions in a row on
+ * a card that held its place, and only the second was left on it).
  * Guard: tests/e2e/browser/thread-card-round2.spec.ts (6), tests/web/thread-sending.test.ts.
  */
 import { useEffect, useRef, useState } from 'react';
@@ -22,23 +25,26 @@ import { optionAndWords } from './option-words';
 import { isLocalWords } from './thread-drawn-now';
 
 export type SendingMark = 'Sending' | 'Sent';
-/** The card field's note: where his words go, his reply on its way (`mark`), or the room it keeps (hidden). */
-export interface FieldNoteOf { text: string; hidden?: boolean; mark?: SendingMark }
+/** The card field's note: where his words go, his reply on its way (`mark`; `earlier`: the ones before it with no other place on the card), or the room it keeps (hidden). */
+export interface FieldNoteOf { text: string; hidden?: boolean; mark?: SendingMark; earlier?: readonly SentLine[] }
+export interface SentLine { text: string; mark: SendingMark }
 
 interface CardNews { updatedAt?: string; messages?: readonly { id: string; text: string }[] }
 /** What a card's thread says now, as far as his reply goes: when it changed, and its messages' words. */
 export const newsOf = (t: CardNews): string => `${t.updatedAt ?? ''}\n${(t.messages ?? []).map((m) => `${m.id}:${flat(m.text)}`).join('\n')}`;
 
 interface Sending { text: string; before: ReadonlySet<string>; taken: string | null }
+const lineOf = (s: Sending): SentLine => ({ text: s.text, mark: s.taken !== null ? 'Sent' : 'Sending' });
 
 /** The thread as drawn holds the words of the send `s`: a message it did not have at his Send says them, alone or under the option he picked with them (option-words.ts). Pure. */
 export const holdsWords = (t: CardNews, s: Pick<Sending, 'text' | 'before'>): boolean =>
   (t.messages ?? []).some((m) => !s.before.has(m.id) && [m.text, optionAndWords(m.text).words].some((said) => flat(said) === flat(s.text)));
 
-/** The send on its way from the card's field. `t`: the card's thread as drawn; `staying`: the card holds its place (useCardStaying). */
+/** The sends on their way from the card's field: `text` and `mark` the newest, `earlier` the ones before it. `t`: the card's thread as drawn; `staying`: the card holds its place (useCardStaying). */
 export function useSending(t: CardNews, staying: boolean) {
   const on = useExperimental('threads_one_card');
-  const [s, set] = useState<Sending | null>(null);
+  const [sends, set] = useState<readonly Sending[]>([]);
+  const newest = useRef<Sending | null>(null);
   const news = newsOf(t);
   const now = useRef({ news, t });
   now.current = { news, t };
@@ -46,25 +52,35 @@ export function useSending(t: CardNews, staying: boolean) {
   // press (ack-stay-draw.ts), so an update there may bring no words of his: the line stays, their one place
   // on the card, till the card as drawn holds them or its stay ends (2026-12-24: his follow-up on a card he
   // had acknowledged was nowhere on it till his Clear all).
-  useEffect(() => { if (s && s.taken !== null && news !== s.taken && (!staying || holdsWords(t, s))) set(null); }, [news, s, staying]);
+  useEffect(() => {
+    const over = (s: Sending) => s.taken !== null && news !== s.taken && (!staying || holdsWords(t, s));
+    if (sends.some(over)) set((all) => all.filter((s) => !over(s)));
+  }, [news, sends, staying]);
   // The card's stay ends.
   const was = useRef(staying);
-  useEffect(() => { if (was.current && !staying) set(null); was.current = staying; }, [staying]);
+  useEffect(() => { if (was.current && !staying) set([]); was.current = staying; }, [staying]);
   // Gone in the draw that draws the stored copy, never a frame after it.
-  const line = s && !holdsWords({ messages: (t.messages ?? []).filter((m) => !isLocalWords(m)) }, s) ? s : null;
+  const stored = sends.length ? { messages: (t.messages ?? []).filter((m) => !isLocalWords(m)) } : t;
+  const earlier = sends.filter((s) => !holdsWords(stored, s)).map(lineOf);
+  const line = earlier.pop();
   return {
-    mark: line ? (line.taken !== null ? 'Sent' : 'Sending') as SendingMark : null,
+    mark: line?.mark ?? null,
     text: line?.text ?? null,
+    earlier: earlier as readonly SentLine[],
     begin: (text: string) => {
+      newest.current = null;
       if (!on || !text.trim()) return;
-      set({ text: text.trim(), before: new Set((now.current.t.messages ?? []).map((m) => m.id)), taken: null });
+      const s: Sending = { text: text.trim(), before: new Set((now.current.t.messages ?? []).map((m) => m.id)), taken: null };
+      newest.current = s;
+      set((all) => [...all, s]);
     },
-    taken: () => set((x) => {
-      if (!x) return x;
+    // The field sends one at a time (its composer waits for the answer): these are about the newest.
+    taken: () => {
+      const s = newest.current;
       // The thread holds his words already (the stored copy came before the answer): drawn there, no line.
-      return holdsWords(now.current.t, x) ? null : { ...x, taken: now.current.news };
-    }),
-    failed: () => set(null),
+      set((all) => all.flatMap((x) => (x !== s ? [x] : holdsWords(now.current.t, x) ? [] : [{ ...x, taken: now.current.news }])));
+    },
+    failed: () => { const s = newest.current; set((all) => all.filter((x) => x !== s)); },
   };
 }
 
@@ -79,10 +95,17 @@ export function FieldNote({ note, failure }: { note: FieldNoteOf | null | undefi
   if (!note) return null;
   if (note.mark) {
     return (
-      <span className="org-answer-note org-thread-field-target org-thread-sending" data-testid="org-thread-sending" aria-live="polite" title={note.text}>
-        <span className="org-thread-sending-words">{note.text}</span>
-        {' \u00b7 '}
-        <span className="org-thread-sending-mark" data-testid="org-thread-sending-mark">{note.mark}</span>
+      <span className="org-answer-note org-thread-field-target org-thread-sending" data-testid="org-thread-sending" aria-live="polite" title={[...(note.earlier ?? []), note].map((s) => s.text).join('\n')}>
+        {note.earlier?.map((s, i) => (
+          <span key={i} className="org-thread-sending-one" data-testid="org-thread-sending-earlier">
+            <span className="org-thread-sending-words">{s.text}</span>
+            <span className="org-thread-sending-end">{' \u00b7 '}<span className="org-thread-sending-mark">{s.mark}</span></span>
+          </span>
+        ))}
+        <span className="org-thread-sending-one">
+          <span className="org-thread-sending-words">{note.text}</span>
+          <span className="org-thread-sending-end">{' \u00b7 '}<span className="org-thread-sending-mark" data-testid="org-thread-sending-mark">{note.mark}</span></span>
+        </span>
       </span>
     );
   }

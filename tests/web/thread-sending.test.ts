@@ -80,6 +80,22 @@ describe('the line of his reply on its way ends; it is never left standing', () 
     await draw(T0, false)
     expect(seen()).toEqual({ text: null, mark: null })
   })
+  // 2026-12-24: two questions in a row on a card that held its place, and only the second was left on it.
+  it('two sends in a row on a card that holds its place: both stand, each till the card draws it; a failed one goes alone', async () => {
+    const SECOND = 'And who turns the heap?'
+    await draw(T0, true)
+    for (const words of [WORDS, SECOND]) { await act(async () => { api.begin(words) }); await act(async () => { api.taken() }) }
+    const both = () => [...api.earlier, ...(api.text ? [{ text: api.text, mark: api.mark }] : [])]
+    expect(both()).toEqual([{ text: WORDS, mark: 'Sent' }, { text: SECOND, mark: 'Sent' }])
+    await act(async () => { api.begin('And when?') })
+    expect(both().map((s) => s.mark)).toEqual(['Sent', 'Sent', 'Sending'])
+    await act(async () => { api.failed() })
+    expect(both().map((s) => s.text)).toEqual([WORDS, SECOND])
+    await draw(stored, true)
+    expect(both()).toEqual([{ text: SECOND, mark: 'Sent' }])
+    await draw(stored, false)
+    expect(both()).toEqual([])
+  })
   // 2026-12-24: his follow-up on a card he had greyed with Acknowledge was nowhere on it till his Clear all.
   // The greyed card is drawn as at his press, so its update brings no words of his: the line is their one place.
   it('on a card that holds its place the line stays through an update that brings none of his words', async () => {
@@ -101,12 +117,12 @@ describe('the line of his reply on its way ends; it is never left standing', () 
   // The class: every way the line can end names where his words are then. A new way to end it joins this list.
   it('every end of the line is one of the known ones: a failure, the stay\'s end, or his words drawn by the card', () => {
     const src = fs.readFileSync('web/src/components/org/thread-sending.tsx', 'utf8')
-    const ends = src.match(/set\(null\)|\? null :/g) ?? []
+    const ends = src.match(/set\(\[\]\)|set\(\(all\) => all\.(?:filter|flatMap)\(/g) ?? []
     expect(ends.length, 'a new end of the line: say where his words are drawn after it, then count it here').toBe(4)
-    expect(src).toMatch(/news !== s\.taken && \(!staying \|\| holdsWords\(t, s\)\)\) set\(null\)/)
-    expect(src).toMatch(/if \(was\.current && !staying\) set\(null\)/)
-    expect(src).toMatch(/holdsWords\(now\.current\.t, x\) \? null :/)
-    expect(src).toMatch(/failed: \(\) => set\(null\)/)
+    expect(src).toMatch(/news !== s\.taken && \(!staying \|\| holdsWords\(t, s\)\);\s+if \(sends\.some\(over\)\) set\(\(all\) => all\.filter\(\(s\) => !over\(s\)\)\)/)
+    expect(src).toMatch(/if \(was\.current && !staying\) set\(\[\]\)/)
+    expect(src).toMatch(/holdsWords\(now\.current\.t, x\) \? \[\] :/)
+    expect(src).toMatch(/failed: \(\) => \{ const s = newest\.current; set\(\(all\) => all\.filter\(\(x\) => x !== s\)\); \}/)
   })
   it('a failure takes it away at once', async () => {
     await draw(T0)
@@ -127,7 +143,7 @@ describe('the line of his reply on its way ends; it is never left standing', () 
     expect(src).toMatch(/catch \(e\) \{ reply\.failed\(\); throw e; \}/)
     // In the note's one slot, never a row of its own above the field.
     // His reply first while the field is empty (it still counts his words as his until the send settles), then where new words go.
-    expect(src).toMatch(/note=\{reply\.text && reply\.mark && !showing \? \{ text: reply\.text, mark: reply\.mark \} : line \? \{ text: line \} : room\}/)
+    expect(src).toMatch(/note=\{reply\.text && reply\.mark && !showing \? \{ text: reply\.text, mark: reply\.mark, earlier: reply\.earlier \} : line \? \{ text: line \} : room\}/)
     // Nothing to say: the slot's room, hidden, never no slot (the first word moves nothing below).
     expect(src).toMatch(/const room = \{ text: [^\n]*hidden: true \};/)
     expect(fs.readFileSync('web/src/components/org/thread-card-answer.tsx', 'utf8')).not.toMatch(/SendingLine|useSending/)
