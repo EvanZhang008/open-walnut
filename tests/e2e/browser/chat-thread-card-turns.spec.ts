@@ -177,6 +177,7 @@ test('his Reply from a card stands in the chat once, from his Enter on, and neve
   }, words)
   await card.getByTestId('org-thread-box-follow-input').press('Enter')
   await expect(card.getByTestId('chat-thread-card-waits').or(card.getByTestId('chat-thread-card-answered'))).toBeVisible({ timeout: 30_000 })
-  await page.waitForTimeout(4_000)
-  expect(await page.evaluate(() => (window as unknown as { __said: string[] }).__said)).toEqual(['chat 0, card 0', 'chat 1, card 0'])
+  // Its answer drawn, his row has gone from sent to answered; then every frame while the turn's end is read again.
+  await expect(page.locator('.session-history .session-msg-assistant').filter({ hasText: `processed your message: ${words}` }).first()).toBeVisible({ timeout: 60_000 })
+  await holdsStill(page, async () => expect(await page.evaluate(() => (window as unknown as { __said: string[] }).__said)).toEqual(['chat 0, card 0', 'chat 1, card 0']), 2_000)
 })
