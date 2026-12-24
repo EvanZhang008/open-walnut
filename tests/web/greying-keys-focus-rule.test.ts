@@ -1,0 +1,62 @@
+/**
+ * Every key that greys a card or a box on a Threads list has a focus rule: the control he pressed goes
+ * or is disabled at his press, so without one the focus falls to the page, and a list's fallback may put
+ * it on another card (2026-12-24: Enter on a card's ×, then on its Acknowledge twice, took the focus and
+ * the view to a card far below).
+ *
+ * The class, read from the source: every model function that greys (web/src/components/org/ack-stay.ts,
+ * `stay*` and boxPressMoved) is called in useAckStay.tsx from a callback that also calls one of the focus
+ * rules (ack-stay-focus.ts). A new greying function, or a new callback that greys with no rule, fails here.
+ * And the one rule itself never names another card: focusOnwardFrom reads nothing of the list.
+ */
+import { describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+
+const read = (p: string) => fs.readFileSync(p, 'utf8')
+const HOOK = read('web/src/components/org/useAckStay.tsx')
+const MODEL = read('web/src/components/org/ack-stay.ts')
+const FOCUS = read('web/src/components/org/ack-stay-focus.ts')
+
+/** The focus rules a greying callback may call. */
+const RULES = ['focusOnward', 'focusAfterWords', 'focusHomeAgain'] as const
+/** Each greying function of the model and the rule its callback calls. A new one joins this list with its rule. */
+const GREYS: Readonly<Record<string, (typeof RULES)[number]>> = {
+  stayAcked: 'focusOnward', stayBoxes: 'focusOnward', stayLastBox: 'focusOnward', staySnoozed: 'focusOnward',
+  stayChose: 'focusOnward', stayApproved: 'focusOnward', stayFolded: 'focusOnward',
+  stayFollowed: 'focusAfterWords', stayFollowedCard: 'focusAfterWords', boxPressMoved: 'focusHomeAgain',
+}
+
+/** The hook's callbacks, each from its `useLeanCallback(` to the next one. */
+const callbacks = HOOK.split(/\n\s*const \w+ = useLeanCallback\(/).slice(1)
+
+describe('every key that greys a card has a focus rule', () => {
+  it('every greying function of the model is in the list', () => {
+    const exported = [...MODEL.matchAll(/^export function (stay[A-Z]\w*|boxPressMoved)\(/gm)].map((m) => m[1]!)
+    const used = [...new Set([...HOOK.matchAll(/\b(stay[A-Z]\w*|boxPressMoved)\(h\.m/g)].map((m) => m[1]!))]
+    // stayGone greys a card another's write took (no press of his, no key that held the focus).
+    const his = [...new Set([...exported, ...used])].filter((n) => n !== 'stayGone')
+    expect(his.filter((n) => !(n in GREYS)), 'a new greying function: give its key a focus rule in useAckStay.tsx, then list it here').toEqual([])
+  })
+
+  for (const [grey, rule] of Object.entries(GREYS)) {
+    it(`${grey} greys only where ${rule} places the focus`, () => {
+      const at = callbacks.filter((c) => new RegExp(`\\b${grey}\\(`).test(c))
+      expect(at.length, `${grey} is called from a callback of the hook`).toBeGreaterThan(0)
+      for (const c of at) expect(RULES.some((r) => c.includes(`${r}(`)), `the callback that calls ${grey} places the focus (${rule})`).toBe(true)
+    })
+  }
+
+  it('the rule keeps the focus in the pressed card: it reads no other card and no head of the list', () => {
+    const body = FOCUS.slice(FOCUS.indexOf('export function focusOnwardFrom('), FOCUS.indexOf('/** What on a greyed card\'s own label takes the focus'))
+    expect(body.length).toBeGreaterThan(100)
+    expect(body, 'no other card').not.toMatch(/o\.cards|o\.list|o\.head|closest\(o\./)
+    expect(body, 'the card\'s own label, else the card').toMatch(/\(o\.home \?\? focusOwnLabel\)\(card,/)
+  })
+
+  it('the list\'s fallback for a focus on the page puts it back in the card while the card is still drawn', () => {
+    const list = read('web/src/components/org/OrgThreadsByState.tsx')
+    const body = list.slice(list.indexOf('function keepFocusHome('), list.indexOf('/** The line a card left in its place'))
+    expect(body.indexOf('focusBackIn(same)'), 'before any other card or head takes it').toBeGreaterThan(0)
+    expect(body.indexOf('focusBackIn(same)')).toBeLessThan(body.indexOf('org-thread-move-note'))
+  })
+})

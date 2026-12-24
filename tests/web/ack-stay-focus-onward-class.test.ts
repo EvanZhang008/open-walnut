@@ -6,9 +6,10 @@
  * took the next card and found no head to focus. Now:
  *  - a box greyed while the card stays his (`stays`: its decision still waits) keeps the focus in that
  *    card: the next live Acknowledge in it, else the greyed box's own label (its Undo);
- *  - otherwise the next card's head, and where that card draws none (each NEXT_KINDS member without a
- *    head), the pressed card's own label; a focus on the pressed card itself (the sweep's frame) stays
- *    there, so a second Enter never lands on its Undo;
+ *  - a card greyed whole keeps the focus too (2026-12-24: it went on to the next card's head, and a second
+ *    Enter took the view there): its own label, else the card itself where it draws none; a focus on the
+ *    pressed card itself (the sweep's frame) stays there, so a second Enter never lands on its Undo;
+ *  - a focus the list finds on the page while the card is still drawn goes back into it (focusBackIn);
  *  - a box press the server files as moving the card greys it whole: the card's own label takes the
  *    focus the box's label held (focusHomeAgain).
  * Each card kind a Threads list draws is one member of NEXT_KINDS: a new kind added there is checked by
@@ -17,7 +18,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
 
-const { focusHomeAgain, focusOnwardFrom, LIST_ONWARD } = await import('../../web/src/components/org/ack-stay-focus')
+const { focusBackIn, focusHomeAgain, focusOnwardFrom, LIST_ONWARD } = await import('../../web/src/components/org/ack-stay-focus')
 
 /** The card he presses: an opener box with its own Acknowledge, and a decision box with none. */
 const PRESSED = `<li data-testid="org-thread" data-thread-id="th-orch0001" class="org-thread is-popped"><ol>
@@ -76,27 +77,59 @@ describe('focusOnwardFrom on a Threads list: never the page', () => {
       expect(d.document.activeElement, 'the greyed box\'s own Undo').toBe(d.$('undo'))
     })
 
-    it(`a box whose press takes the card: the next card's head, else the box's own label, next: ${next.kind}`, () => {
+    it(`a box whose press takes the card keeps the focus in that card, on the box's own label, next: ${next.kind}`, () => {
       const d = drawn(next.html)
       d.set(d.$('ack-opener'))
       focusOnwardFrom(d.$('opener'), d.card, LIST_ONWARD, false)
       d.grey()
       for (let i = 0; i < 3; i++) frame()
-      expect(d.document.activeElement).toBe(next.head ? d.$('next-head') : d.$('undo'))
+      expect(d.document.activeElement, 'the box\'s own label, never the next card').toBe(d.$('undo'))
       expect(d.document.activeElement).not.toBe(d.document.body)
     })
 
-    it(`a card greyed whole: the next card's head, else its own label, next: ${next.kind}`, () => {
+    // 2026-12-24: the focus went on to the next card's head, wherever in the list it was; his second Enter
+    // opened that card and took the view there (2845 px at 1440 wide). It stays in the card he greyed.
+    it(`a card greyed whole keeps the focus in itself, on its own label, next: ${next.kind}`, () => {
       const d = drawn(next.html)
       d.set(d.$('ack-opener'))
       focusOnwardFrom(d.card, d.card, LIST_ONWARD)
       d.greyWhole()
       for (let i = 0; i < 3; i++) frame()
-      expect(d.document.activeElement).toBe(next.head ? d.$('next-head') : d.$('card-undo'))
+      expect(d.document.activeElement).toBe(d.$('card-undo'))
+      expect(d.card.contains(d.document.activeElement as unknown as Node), 'in the same card').toBe(true)
+    })
+
+    it(`a card greyed whole that draws no label takes the focus itself, never the page, next: ${next.kind}`, () => {
+      const d = drawn(next.html)
+      d.set(d.$('ack-opener'))
+      focusOnwardFrom(d.card, d.card, LIST_ONWARD)
+      d.card.setAttribute('data-ack-stay', '')
+      d.$('ack-opener').remove()
+      for (let i = 0; i < 25; i++) frame()
+      expect(d.document.activeElement).toBe(d.card)
+      expect(d.card.getAttribute('tabindex'), 'never a Tab stop').toBe('-1')
+    })
+
+    it(`the focus found on the page with the card still drawn goes back into it (focusBackIn), next: ${next.kind}`, () => {
+      const d = drawn(next.html)
+      d.greyWhole()
+      focusBackIn(d.card)
+      for (let i = 0; i < 3; i++) frame()
+      expect(d.document.activeElement).toBe(d.$('card-undo'))
     })
   }
 
-  for (const next of NEXT_KINDS.filter((k) => !k.head)) {
+  it('a focus he moved to another card meanwhile is left where he put it', () => {
+    const d = drawn(NEXT_KINDS[0]!.html)
+    d.set(d.$('ack-opener'))
+    focusOnwardFrom(d.card, d.card, LIST_ONWARD)
+    d.greyWhole()
+    d.set(d.$('next-head'))
+    for (let i = 0; i < 25; i++) frame()
+    expect(d.document.activeElement).toBe(d.$('next-head'))
+  })
+
+  for (const next of NEXT_KINDS) {
     it(`the sweep's frame greyed whole keeps the focus, next: ${next.kind}`, () => {
       const d = drawn(next.html)
       d.set(d.card)
