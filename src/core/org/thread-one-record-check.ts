@@ -16,7 +16,7 @@ import { hisOwnAct } from './thread-requests.js';
 import type { ThreadsFile } from './threads-model.js';
 
 type Raw = Record<string, unknown>;
-interface Reply extends Raw { name?: string; id?: string; at: string; filedAt?: string; kind?: string; text: string; from?: string; ask?: string; options?: unknown[]; choices?: Array<{ label?: string; detail?: string }>; askId?: string; handedTo?: string[]; acted?: { at: string; how: string } }
+interface Reply extends Raw { name?: string; id?: string; at: string; filedAt?: string; kind?: string; text: string; from?: string; ask?: string; options?: unknown[]; choices?: Array<{ label?: string; detail?: string }>; askId?: string; handedTo?: string[]; acted?: { at: string; how: string; word?: unknown } }
 export interface Checked { faults: Record<string, number>; left: Record<string, number>; /** The shape of what a fault is of, in fixed words and sizes. */ why: Record<string, number> }
 
 const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
@@ -189,7 +189,8 @@ export function checkThread(a: Raw, b: Raw): Checked {
     }
     if (r.kind === 'ask' && r.keptOpen && a.state !== 'needs' && near.some((x) => x.r.kind === 'ask' && !ended(x.r))) fault('a question his reply ended still waits');
     // A press of his stands, unless its message is unread now because fuller words stand in its place, those words or a part of them were said again after it, or the message is the decision that waits. On a question that is over it is the time that stands. (A first post that went to the Description with its write's reply is read there.)
-    const stood = !HIS(r) || near.some((x) => same(x.r.acted, r.acted) || (HIS(x.r) && x.r.acted!.at >= r.acted!.at) || (x.r.kind === 'ask' && (!x.r.acted || (x.r.acted.how === 'legacy' && x.r.acted.at === r.acted!.at))));
+    // One an agent made on his words (`word`) gives way to any act that stands on the message the two are now.
+    const stood = !HIS(r) || near.some((x) => same(x.r.acted, r.acted) || (!!r.acted!.word && !!x.r.acted) || (HIS(x.r) && x.r.acted!.at >= r.acted!.at) || (x.r.kind === 'ask' && (!x.r.acted || (x.r.acted.how === 'legacy' && x.r.acted.at === r.acted!.at))));
     if (near.length && !stood && !said && !there && !(byReply(r, on, head) && near.some((x) => !x.r.acted)) && !(near.some((x) => !x.r.acted) && [...texts, { text: typeof a.replyEarlier === 'string' ? a.replyEarlier : '', at: '' }].some((x) => ((stands(x.text, head) || cutOf(x.text, head)) && (x.at > r.acted!.at || line(x.text) !== line(head))) || (x.at > r.acted!.at && (stands(head, x.text) || cutOf(head, x.text)))))) {
       fault('a press of his is gone');
       because(`press gone: ${told(r)}, ${a.closed ? 'closed' : 'open'}, ${it ? 'it is' : 'one with'} ${near.map((x) => `${told(x.r)}${line(x.w) === line(head) ? '' : ', other words'}`).join(' and ')}; ${beside(head, near.map((x) => [told(x.r), x.w]))}`);

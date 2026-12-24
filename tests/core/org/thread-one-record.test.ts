@@ -615,9 +615,14 @@ describe('shapes the look found', () => {
     const word = { at: ago(6), text: 'Yes, clear the rest of them' }
     const by = { at: ago(5), how: 'ack', word }
     const own = { at: ago(20), how: 'ack' }
-    const made = (one: object, two: object) => listAfter({ ...base, id: 'th-00000000000d', title: 'The gate', state: 'working', updatedAt: ago(1), messages: [
+    const gate = (one: object, two: object) => ({ ...base, id: 'th-00000000000d', title: 'The gate', state: 'working', updatedAt: ago(1), messages: [
       his('01', 110, 'Is the gate mended?', { req: 1, round: 'A', readAt: ago(5), answer: { text: HINGE, at: ago(82) }, answerFiled: 'x', replies: [rp('A1', 82, HINGE, one), rp('A2', 82, HINGE, two)] }),
-    ] } as unknown as OrgThread).made.messages[0]!.replies!.map((r) => r.acted)
+    ] }) as unknown as OrgThread
+    const faults = (t: OrgThread) => ([...lookAtNode({ version: 1, taskId: NODE, threads: [t] } as ThreadsFile, { req: 2, thread: 1 }, ago(0))].find((r) => typeof r === 'object' && !!r) as LookRow | undefined)?.faults
+    const made = (one: object, two: object) => {
+      expect(faults(gate(one, two)), 'the look finds no press of his gone').toBeUndefined()
+      return listAfter(gate(one, two)).made.messages[0]!.replies!.map((r) => r.acted)
+    }
     expect(made({ acted: own }, { acted: by })).toEqual([own])
     expect(made({ acted: by }, { acted: own })).toEqual([own])
     expect(made({ acted: by }, { acted: { at: ago(4), how: 'legacy' } })).toEqual([by])
