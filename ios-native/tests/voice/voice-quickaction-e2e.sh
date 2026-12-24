@@ -51,6 +51,8 @@ UDID="${1:-}"
 REPO="$(cd "$(dirname "$0")/../../.." && pwd)"
 BUNDLE="dev.openwalnut.ios"
 PORT=3459
+# shellcheck source=../../../scripts/lib/sim-device.sh
+. "$REPO/scripts/lib/sim-device.sh"
 STUB_PORT=3461
 WORK=/tmp/t54-voice-qa
 HOME_DIR="$WORK/server-home"
@@ -148,7 +150,7 @@ curl -sf "http://localhost:$PORT/api/v1/status" >/dev/null \
   || { log "server did not come up — see $WORK/server.log"; exit 1; }
 
 # ── simulator: fresh install, mic GRANTED, pointed at the isolated server ────
-xcrun simctl bootstatus "$UDID" -b >/dev/null 2>&1 || true
+walnut_sim_boot "$UDID" || true
 xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
 [ -d "$APP" ] || { log "app not built at $APP"; exit 1; }
 xcrun simctl install "$UDID" "$APP"

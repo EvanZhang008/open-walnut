@@ -31,6 +31,10 @@ for name in Sonoma "Radial Sky Blue"; do
   src="/System/Library/Desktop Pictures/$name.heic"
   [ -f "$src" ] && sips -s format jpeg -Z 2400 "$src" --out "$OUT/media/${name// /-}.jpg" >/dev/null 2>&1
 done
+# Its caller normally booted it; one that is down is booted here and shut down again at the end.
+# shellcheck source=../../../scripts/lib/sim-device.sh
+. "$ROOT/scripts/lib/sim-device.sh"
+walnut_sim_boot "$SIM_UDID" || true
 ls "$OUT"/media/*.jpg >/dev/null 2>&1 && xcrun simctl addmedia "$SIM_UDID" "$OUT"/media/*.jpg
 
 cd "$ROOT/ios-native" || exit 1

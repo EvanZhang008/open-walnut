@@ -9,6 +9,9 @@ Once the run's pid is gone it gives back a simulator lease the owner's queue len
 (<lock dir>/started: "<pid> <udid>") and frees the lock if it is still the run's. Each file
 counts only when it names the run's pid: a run that took the lock since wrote its own. When
 the max time passes with the run still alive, it touches nothing: the run's own trap does it.
+scripts/lib/sim-device.sh's walnut_sim_boot starts it the same way for the simulator a script
+booted (a record of its own, "<pid>" and "<pid> <udid>", with no lease). WALNUT_SIM_XCRUN names
+the xcrun it runs (a test's stand-in), /usr/bin/xcrun by default.
 """
 import os
 import subprocess
@@ -37,6 +40,15 @@ def gone(pid):
     return st.stdout.strip().startswith("Z")
 
 
+def step(cmd, env=None):
+    """One clean-up step, 2 minutes at most; one that hangs or cannot start never stops the rest
+    (the lock would stay taken)."""
+    try:
+        subprocess.run(cmd, env=env, capture_output=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
 def main():
     pid, lock = int(sys.argv[1]), sys.argv[2]
     end = time.monotonic() + (float(sys.argv[3]) if len(sys.argv) > 3 else 3 * 3600)
@@ -46,11 +58,10 @@ def main():
         time.sleep(2)
     lowner, lqueue, llane = (read(os.path.join(lock, "lease")).split("\n") + ["", "", ""])[:3]
     if lqueue and lowner == str(pid):
-        subprocess.run(["/bin/bash", lqueue, "release", "--pid", str(pid)],
-                       env=dict(os.environ, SIM_LANE=llane), capture_output=True, timeout=120)
+        step(["/bin/bash", lqueue, "release", "--pid", str(pid)], env=dict(os.environ, SIM_LANE=llane))
     owner, udid = (read(os.path.join(lock, "started")).split() + ["", ""])[:2]
     if udid and owner == str(pid):
-        subprocess.run(["/usr/bin/xcrun", "simctl", "shutdown", udid], capture_output=True, timeout=120)
+        step([os.environ.get("WALNUT_SIM_XCRUN") or "/usr/bin/xcrun", "simctl", "shutdown", udid])
     if read(os.path.join(lock, "pid")).strip() == str(pid):
         subprocess.run(["/bin/rm", "-rf", lock])
 

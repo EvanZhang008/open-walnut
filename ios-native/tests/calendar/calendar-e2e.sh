@@ -27,6 +27,8 @@ UDID="${1:-}"
 REPO="$(cd "$(dirname "$0")/../../.." && pwd)"
 BUNDLE="dev.openwalnut.ios"
 PORT=3519
+# shellcheck source=../../../scripts/lib/sim-device.sh
+. "$REPO/scripts/lib/sim-device.sh"
 WORK=/tmp/ios-calendar
 HOME_DIR="$WORK/server-home"
 APP="$WORK/dd/Build/Products/Debug-iphonesimulator/Walnut.app"
@@ -98,7 +100,7 @@ seed "Cal E2E timed today" "${TODAY}T09:30:00"
 seed "Cal E2E next month" "$NEXT_MONTH"
 
 # ── simulator: install fresh, reset calendar permission, point at server ─────
-xcrun simctl bootstatus "$UDID" -b >/dev/null 2>&1 || true
+walnut_sim_boot "$UDID" || true
 xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
 [ -d "$APP" ] || { log "app not built at $APP"; exit 1; }
 xcrun simctl install "$UDID" "$APP"

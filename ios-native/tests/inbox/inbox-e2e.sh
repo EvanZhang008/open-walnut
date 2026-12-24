@@ -92,7 +92,7 @@ if lsof -nP -iTCP:$PORT -sTCP:LISTEN >/dev/null 2>&1; then
 fi
 
 # ── simulator ────────────────────────────────────────────────────────────────
-xcrun simctl bootstatus "$UDID" -b >/dev/null 2>&1 || true
+walnut_sim_boot "$UDID" || true
 
 # ── isolated Walnut server ───────────────────────────────────────────────────
 # env -i + fake HOME so it can never read real credentials or ~/.open-walnut.

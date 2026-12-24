@@ -157,8 +157,7 @@ for runtime in d.values():
 ")"
 [ -n "$DEVICE_NAME" ] || fail "simulator $UDID not found (or not available)"
 
-xcrun simctl bootstatus "$UDID" -b >/dev/null 2>&1 || xcrun simctl boot "$UDID" >/dev/null 2>&1
-xcrun simctl bootstatus "$UDID" -b >/dev/null 2>&1
+walnut_sim_boot "$UDID"
 
 step "installing + launching on $DEVICE_NAME ($UDID)"
 xcrun simctl terminate "$UDID" "$APP_ID" >/dev/null 2>&1

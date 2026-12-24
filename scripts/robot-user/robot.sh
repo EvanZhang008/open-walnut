@@ -80,17 +80,12 @@ DEVICE_NAME="${DEVICE_INFO%%$'\t'*}"
 DEVICE_STATE="${DEVICE_INFO##*$'\t'}"
 echo "device: $DEVICE_NAME ($DEVICE) state=$DEVICE_STATE"
 
-if [ "$DEVICE_STATE" != "Booted" ]; then
-  echo "booting $DEVICE_NAME ..."
-  xcrun simctl boot "$DEVICE" >/dev/null 2>&1 || true
-  for _ in $(seq 1 30); do
-    sleep 2
-    st="$(xcrun simctl list devices -j | jq -r --arg u "$DEVICE" '[.devices[][] | select((.udid|ascii_downcase)==($u|ascii_downcase))] | .[0].state // ""')"
-    [ "$st" = "Booted" ] && break
-  done
-  st="$(xcrun simctl list devices -j | jq -r --arg u "$DEVICE" '[.devices[][] | select((.udid|ascii_downcase)==($u|ascii_downcase))] | .[0].state // ""')"
-  [ "$st" = "Booted" ] || die "simulator $DEVICE did not reach Booted state"
-fi
+# One it boots here is shut down again however the episode ends (scripts/lib/sim-device.sh). It goes
+# through the helper even when booted: a killed run's watcher may be about to shut that one down.
+# shellcheck source=../lib/sim-device.sh
+. "$HERE/../lib/sim-device.sh"
+[ "$DEVICE_STATE" = "Booted" ] || echo "booting $DEVICE_NAME ..."
+walnut_sim_boot "$DEVICE" 60 || die "simulator $DEVICE did not reach Booted state"
 
 # ── app must already be installed — never auto-install ───────────────────────
 if ! xcrun simctl get_app_container "$DEVICE" "$APP_ID" >/dev/null 2>&1; then
@@ -124,7 +119,15 @@ trap forward INT TERM
 
 wait "$NODE_PID"
 STATUS=$?
-trap - INT TERM
+# A signal ends that wait at once, while the episode still finishes its step on the simulator: wait
+# for the episode itself, so a simulator booted here is shut down only after it. The run still ends
+# with the signal's status, as it did before.
+while kill -0 "$NODE_PID" 2>/dev/null; do
+  wait "$NODE_PID" || true
+done
+# A signal from here on exits, so the EXIT trap still shuts down what this script booted.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 . "$(dirname "$0")/../lib/evidence-dir.sh"
 LATEST="$(ls -dt "$(walnut_evidence_dir walnut-robot)"/*-seed"$SEED" 2>/dev/null | head -1)"

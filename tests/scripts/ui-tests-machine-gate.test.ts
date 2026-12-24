@@ -86,10 +86,11 @@ describe('a calm machine before every xcodebuild of a test lane', () => {
 
   it('RATCHET: every xcodebuild and simulator boot run-ui-tests.sh starts is right after the gate', () => {
     const lines = fs.readFileSync(RUNNER, 'utf8').split('\n')
-    // xcodebuild runs bare or through the bounded wrapper ($XCBB, ios-native/tests/xcodebuild-bounded.sh).
+    // xcodebuild runs bare or through the bounded wrapper ($XCBB, ios-native/tests/xcodebuild-bounded.sh);
+    // the boot goes through scripts/lib/sim-device.sh's walnut_sim_boot (sim-boot-shutdown.test.ts).
     expect(lines.some((l) => /^XCBB="\$IOS\/tests\/xcodebuild-bounded\.sh"$/.test(l))).toBe(true)
     const runs = lines.map((l, i) => ({ l, i })).filter(({ l }) =>
-      /^\s*(run_heavy\s+)?(xcodebuild\b|bash\s+"\$XCBB"\s)/.test(l) || /^\s*xcrun\s+simctl\s+(boot\b|bootstatus\b.*\s-b\b)/.test(l))
+      /^\s*(run_heavy\s+)?(xcodebuild\b|bash\s+"\$XCBB"\s)/.test(l) || /^\s*(xcrun\s+simctl\s+(boot\b|bootstatus\b.*\s-b\b)|walnut_sim_boot\b)/.test(l))
     expect(runs.length).toBeGreaterThanOrEqual(3)
     for (const { i } of runs) expect(lines[i - 1], `line ${i + 1}`).toMatch(/^\s*uitest_machine_gate "\$UDID" /)
     expect(lines.some((l) => /^\. .*machine-gate-wait\.sh"$/.test(l))).toBe(true)
