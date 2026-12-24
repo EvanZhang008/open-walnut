@@ -1740,6 +1740,49 @@ describe('notifyRequesterFallback — a message that has not reached its target'
     expect(sendMessageToSession).toHaveBeenCalledTimes(2);
   });
 
+  it('an asker told "not delivered" of a row that says it goes by itself: the row never goes after, and neither keeps that promise', async () => {
+    // 2026-12-24: the mark went alone, so the remake's own end found no row and it stood under "it goes by itself".
+    const { mutateStore, getStore } = await import('../../src/core/session-queue-store.js');
+    const { endFolderWaits, FOLDER_WAIT_ENDED } = await import('../../src/core/sessions/folder-wait.js');
+    const { FOLDER_COMING_REASON } = await import('../../src/core/sessions/folder-gone-words.js');
+    const { notifyParkedRequests } = await import('../../src/core/sessions/undelivered-requests.js');
+    const waiting = async (over: object = {}) => {
+      const request = await arm();
+      const row = rowFor(request.id, { status: 'parked', parkedReason: FOLDER_COMING_REASON, parkedCode: 'cwd_missing', folderWait: true, ...over });
+      await mutateStore((s) => { s.queues[TARGET] = [structuredClone(row) as never]; });
+      getQueue.mockResolvedValue([row]);
+      return { request, row };
+    };
+    let told = 0;
+    const endedWhole = async () => {
+      const row = (await getStore()).queues[TARGET]![0]!;
+      expect(row.folderWait).toBeUndefined();
+      expect(row.parkedReason).toContain('Working directory no longer exists');
+      expect(sendMessageToSession).toHaveBeenCalledTimes(++told);
+      const body = parseWalnutMessage(deliveredText(told - 1))!.body;
+      expect(body).toContain('Your message was NOT DELIVERED');
+      expect(body).not.toContain('goes by itself');
+      // The remake's own end comes after: nothing left to end, nobody told twice.
+      expect(await endFolderWaits(TARGET, FOLDER_WAIT_ENDED.notMade)).toBe(0);
+      expect(sendMessageToSession).toHaveBeenCalledTimes(told);
+    };
+    // Its task is completed while the folder is still being made: told, so it must not go when the folder comes.
+    const closed = await waiting();
+    expect(await notifyRequesterFallback(closed.request, 'completed', { phase: 'COMPLETE' })).toBe(true);
+    await endedWhole();
+    remakeBack.value = false;
+    try {
+      const failed = await waiting();
+      expect(await notifyRequesterFallback(failed.request, 'error', { phase: 'NEED_ACTION' })).toBe(true);
+      await endedWhole();
+      // The state an older version left on disk: the promise, no mark.
+      await notifyParkedRequests([(await waiting({ folderWait: undefined })).row as never]);
+      await endedWhole();
+    } finally {
+      remakeBack.value = true;
+    }
+  });
+
   it('the same park by an older Walnut (no mark) is reported not delivered at park time', async () => {
     const request = await arm();
     const old = rowFor(request.id, { status: 'parked', parkedReason: 'Working directory no longer exists on devbox: /work/ws', parkedCode: 'cwd_missing' });

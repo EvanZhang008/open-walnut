@@ -165,4 +165,18 @@ describe('a gone folder Walnut brings back is a wait, never a failure (2026-12-2
   it('every queue view shows it as waiting', () => {
     for (const f of ['src/web/routes/session-chat.ts', 'src/core/sessions/host-queue-rows.ts']) expect(read(f), f).toMatch(/presentFolderWait\(presentAfterTurn\(r\)\)/)
   })
+
+  it('the mark is dropped only where the words of the park go with it', () => {
+    // 2026-12-24: a reader dropped the mark alone, and the row stood under "it goes by itself" with nothing to send it.
+    expect(callsOf(/delete \w+\.folderWait\b|folderWait: undefined|\.folderWait = (?!true)/, /^$/), 'end the wait through dropFolderWait (sessions/folder-wait.ts), which rewrites the reason in the same write').toEqual({
+      // parkRow (a new reason) and leaveParked (the row is parked no more).
+      'src/core/queue-held-spans.ts': 2,
+      'src/core/sessions/folder-wait.ts': 1,
+    })
+    const text = fs.readFileSync(path.join(ROOT, 'src/core/sessions/folder-wait.ts'), 'utf8')
+    const drop = text.slice(text.indexOf('export async function dropFolderWait('))
+    expect(drop.slice(0, drop.indexOf('\n}\n'))).toContain('if (m.parkedReason === FOLDER_COMING_REASON) parkRow(m, gone)')
+    // A read of the user's status ends no wait: it would tell nobody (the remake's end and the clock do).
+    expect(fs.readFileSync(path.join(ROOT, 'src/core/user-status-sync.ts'), 'utf8')).toContain('if (m.parkedReason === FOLDER_COMING_REASON || await waitsForFolderNow(m)) continue;')
+  })
 })

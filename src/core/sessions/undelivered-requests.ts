@@ -174,14 +174,14 @@ export async function notifyParkedRequests(rows: readonly QueuedMessage[]): Prom
       // tells an asker or drops a mark. Keep it so if requests ever move.
       if (!request || request.status !== 'pending') continue;
       // Told it was not delivered (a folder of the user's own that went): never sent by itself after.
-      if (!retried) await noteToldUndelivered(row);
+      const why = retried ? row.parkedReason : await noteToldUndelivered(row);
       const { notifyRequesterFallback } = await import('./session-request-notify.js');
-      const told = await notifyRequesterFallback(request, 'error', retried ? {} : { notDelivered: row.parkedReason });
+      const told = await notifyRequesterFallback(request, 'error', retried ? {} : { notDelivered: why });
       // The ledger says its asker was told (sessions/undelivered-tell.ts leaves such a park to this).
       const { recordSenderTold } = await import('./delivery-ledger.js');
       if (told) void recordSenderTold({
         id: row.id, sessionId: row.sessionId, told: request.fromSessionId, via: 'request',
-        why: `its request ${id} was answered: ${retried ? 'not delivered yet, Walnut tries again' : 'not delivered'}: ${row.parkedReason ?? ''}`,
+        why: `its request ${id} was answered: ${retried ? 'not delivered yet, Walnut tries again' : 'not delivered'}: ${why ?? ''}`,
       });
     } catch (err) {
       log.session.warn('parked request: notifying the asker failed', {

@@ -511,9 +511,9 @@ async function gateRequest(
     } else if (row?.status === 'parked') {
       // A park that cannot say whether the line ran (the CLI never acknowledged it) is no proof.
       if (parkMeansNeverRan(row.parkedReason) || parkByStop(row.parkedReason)) {
-        undelivered = { why: row.parkedReason || 'the message could not be delivered', stillQueued: false };
         // Told it was not delivered: a row that waited on its folder is never sent by itself after.
-        await (await import('./folder-wait.js')).noteToldUndelivered(row);
+        const why = await (await import('./folder-wait.js')).noteToldUndelivered(row);
+        undelivered = { why: why || 'the message could not be delivered', stillQueued: false };
       }
     } else if (row) {
       // Its task was completed with the message still queued: no turn will run on it

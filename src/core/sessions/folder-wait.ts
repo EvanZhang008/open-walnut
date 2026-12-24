@@ -29,8 +29,10 @@
  *
  * Who is told: nobody hears "not delivered" of a marked row while its folder is one Walnut makes
  * again (waitsForFolderNow). A folder of the user's own that went is reported as before (to an asker,
- * and in the user's status), and the row then loses its mark (noteToldUndelivered); a row past its day, or whose remake failed, loses its mark
- * and its asker hears it once (endFolderWaits).
+ * and in the user's status), and the row then loses its mark (noteToldUndelivered). A wait on one Walnut
+ * makes again ends whole in one place (endFolderWaits: other words, and its asker, its chat and its task
+ * hear it once), called by the remake's end and by the clock; a read of the user's status ends none
+ * (2026-12-24: one dropped a mark alone, and the row stood under "it goes by itself", nobody told).
  *
  * The rule itself imports only the folder-gone words (the queue's park reads it); the clock's look
  * loads the session machinery when it runs.
@@ -232,36 +234,54 @@ export async function walnutBringsBack(sessionId: string): Promise<boolean> {
 }
 
 /**
- * A reader just told someone (an asker, or the user's status) that `row` was not delivered. A row
- * that would have waited by the rule, but on a folder Walnut does not make again (the user's own),
- * then loses its mark: told it failed, it never goes by itself after, so words typed again are not
- * sent twice when that folder comes back (review round two, N2). A row that does not wait by the
- * rule now (a Stop pending or after it) keeps its mark: the release paths already leave it alone.
+ * The caller tells someone (an asker, or the user) that `row` was not delivered: from here on it never
+ * goes by itself, so words typed again are not sent twice when that folder comes back (review round two,
+ * N2). A row that does not wait by the rule now (a Stop pending or after it) keeps its mark: the release
+ * paths already leave it alone. One that reads "waiting" (FOLDER_COMING_REASON) ends its wait whole
+ * (endFolderWaits), whatever the rule says of it: that promise never outlives the news. Answers why it was
+ * not delivered, for the asker: never the promise.
  */
-export async function noteToldUndelivered(row: WaitRow & { id: string; sessionId: string }, now: number = Date.now()): Promise<void> {
-  if (row.status !== 'parked' || row.folderWait !== true) return
+export async function noteToldUndelivered(row: WaitRow & { id: string; sessionId: string }, now: number = Date.now()): Promise<string | undefined> {
+  if (row.status !== 'parked') return row.parkedReason
+  if (row.parkedReason === FOLDER_COMING_REASON) {
+    await endFolderWaits(row.sessionId, FOLDER_WAIT_ENDED.notMade, [row.id], { askerTold: true }).catch(() => 0)
+    return goneWordsOf(row.sessionId)
+  }
+  if (row.folderWait !== true) return row.parkedReason
   const fence = await stopFenceOf(row.sessionId)
-  if (fence === undefined || !waitsForFolder(row, fence, now)) return
-  await dropFolderWait(row.sessionId, [row.id]).catch(() => [])
+  if (fence !== undefined && waitsForFolder(row, fence, now)) await dropFolderWait(row.sessionId, [row.id]).catch(() => [])
+  return row.parkedReason
+}
+
+/**
+ * Whether this parked row says it goes by itself while the clock never sends it: it has no mark (a Walnut
+ * before 2026-12-24 could drop the mark alone) or a Stop came after it. `fence`: the settled one.
+ */
+export function promisesInVain(row: WaitRow, fence: string | null, now: number): boolean {
+  return row.status === 'parked' && row.parkedReason === FOLDER_COMING_REASON && !waitsForFolder(row, fence, now)
 }
 
 interface DroppedWait { id: string; sessionId: string; message: string; parkedReason?: string }
 
 /**
  * Drops the mark of these parked rows of `sessionId` (all its marked ones when `ids` is left out):
- * they no longer go by themselves. The rows whose mark this call dropped, each once. `gone`: the
- * words a row that only read "waiting" gets now.
+ * they no longer go by themselves. The rows whose mark this call dropped, each once. The one place that
+ * drops it, so a row that only read "waiting" says the folder is gone from the same write on.
  */
-export async function dropFolderWait(sessionId: string, ids?: readonly string[], o: { gone?: string } = {}): Promise<DroppedWait[]> {
+export async function dropFolderWait(sessionId: string, ids?: readonly string[]): Promise<DroppedWait[]> {
+  const { parkRow } = await import('../queue-held-spans.js')
+  const gone = await goneWordsOf(sessionId)
   const { mutateStore } = await import('../session-queue-store.js')
   return mutateStore((s) => {
     const dropped: DroppedWait[] = []
     for (const m of s.queues[sessionId] ?? []) {
-      if (m.status !== 'parked' || m.folderWait !== true || (ids && !ids.includes(m.id))) continue
-      delete m.folderWait
+      // One that still promises to go by itself with no mark (an older version dropped the mark alone) ends too.
+      if (m.status !== 'parked' || (m.folderWait !== true && m.parkedReason !== FOLDER_COMING_REASON) || (ids && !ids.includes(m.id))) continue
       dropped.push({ id: m.id, sessionId, message: m.message, ...(m.parkedReason ? { parkedReason: m.parkedReason } : {}) })
-      // In the same write, so no crash leaves a row that promises to go by itself and never does.
-      if (o.gone && m.parkedReason === FOLDER_COMING_REASON) m.parkedReason = o.gone
+      // In the same write, so no crash leaves a row that promises to go by itself and never does. It is
+      // parked anew: it failed now, not when it began to wait (the user's status goes by that time).
+      if (m.parkedReason === FOLDER_COMING_REASON) parkRow(m, gone)
+      delete m.folderWait
     }
     return dropped
   })
@@ -271,6 +291,7 @@ export async function dropFolderWait(sessionId: string, ids?: readonly string[],
 export const FOLDER_WAIT_ENDED = {
   tooOld: "its session's working folder was not back within 24 hours, so Walnut no longer sends it by itself",
   notMade: "its session's working folder could not be made again",
+  inVain: "it waited for its session's working folder, and Walnut no longer sends it by itself",
 } as const
 
 /**
@@ -278,18 +299,18 @@ export const FOLDER_WAIT_ENDED = {
  * one): their mark is dropped, and each asker hears once that its message was not delivered, also
  * one told at its deadline that it was on its way (review S2: that promise must not lapse quietly).
  * A row that only read "waiting" (FOLDER_COMING_REASON) fails now: its reason says the folder is
- * gone, and the chat and the task hear it.
+ * gone, and the chat and the task hear it. `askerTold`: the caller tells the asker itself.
  */
-export async function endFolderWaits(sessionId: string, why: string, ids?: readonly string[]): Promise<number> {
-  const gone = await goneWordsOf(sessionId)
-  const dropped = await dropFolderWait(sessionId, ids, { gone })
+export async function endFolderWaits(sessionId: string, why: string, ids?: readonly string[], o: { askerTold?: true } = {}): Promise<number> {
+  const dropped = await dropFolderWait(sessionId, ids)
   if (dropped.length === 0) return 0
+  const gone = await goneWordsOf(sessionId)
   const { log } = await import('../../logging/index.js')
   log.session.info('folder wait ended: these rows go by themselves no more', { sessionId, rows: dropped.map((r) => r.id), why })
   const { requestIdOf } = await import('./undelivered-requests.js')
   const { getSessionRequest } = await import('../session-requests.js')
   const { notifyRequesterFallback, notifyFolderWaitEnded } = await import('./session-request-notify.js')
-  for (const row of dropped) {
+  for (const row of o.askerTold ? [] : dropped) {
     const id = requestIdOf(row)
     if (!id) continue
     try {

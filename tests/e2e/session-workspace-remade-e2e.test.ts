@@ -36,8 +36,9 @@ import { encodeProjectPath } from '../../src/core/session-file-reader.js'
 import { localClaudeProjectsDir } from '../../src/core/claude-config-dir.js'
 import { requestWorkspace } from '../../src/core/workspaces/manager.js'
 import { __setWorkspaceConnectionForTesting } from '../../src/core/workspaces/daemon-client.js'
-import { remakeForGoneFolder } from '../../src/core/workspaces/remake.js'
+import { kickRemake, remakeBringsBack, remakeForGoneFolder } from '../../src/core/workspaces/remake.js'
 import { localTaskDirRoot } from '../../src/core/sessions/task-dir-place.js'
+import { FOLDER_COMING_REASON } from '../../src/core/sessions/folder-gone-words.js'
 import { getDirectDaemonConnection } from '../../src/providers/daemon-connection.js'
 import type { Task } from '../../src/core/types.js'
 
@@ -251,6 +252,27 @@ describe('a woken task whose workspace a cleanup removed', () => {
     }, { timeout: 60_000 })
     await vi.waitFor(async () => { resetCache(); expect(await getQueue(sid)).toEqual([]) }, { timeout: 15_000 })
     await vi.waitFor(async () => expect((await getTask(taskId)).workspace?.remade).not.toHaveProperty('pressed'), { timeout: 15_000 })
+  }, 150_000)
+
+  it('a failed try still followed keeps what waits; once it failed for good, the waiting words end', async () => {
+    const own = await makeRepo('doomed-repo-waiting')
+    const { taskId, sid, cwd } = await taskInWorkspace('Repo deleted while a message waits', own)
+    await completeAndClean(taskId, cwd)
+    await fs.rm(own, { recursive: true, force: true })
+    await parkOnGoneFolder(sid, cwd, 'Waits on the remake')
+    await mutateStore((s) => { s.queues[sid]![0]!.parkedReason = FOLDER_COMING_REASON })
+    // A first try failed and nothing follows it: no folder comes.
+    await updateTaskRaw(taskId, { workspace: { ...(await getTask(taskId)).workspace!, state: 'failed' } } as never, { source: 'test' })
+    expect(await remakeBringsBack(sid)).toBe(false)
+    // Followed, the same state is a try to be made again (2026-12-24: read as failed for good, it dropped the row's mark).
+    expect(await kickRemake(taskId, sid, cwd, '__local__')).toBe(true)
+    expect(await remakeBringsBack(sid)).toBe(true)
+    await vi.waitFor(async () => {
+      resetCache()
+      expect((await getQueue(sid))[0]).toMatchObject({ status: 'parked', parkedReason: expect.stringContaining('no longer exists') })
+    }, { timeout: 60_000 })
+    expect((await getQueue(sid))[0]!.folderWait).toBeUndefined()
+    await vi.waitFor(async () => expect(await remakeBringsBack(sid)).toBe(false), { timeout: 15_000 })
   }, 150_000)
 
   it('a remake that fails leaves the folder-gone way on, and the move says so', async () => {

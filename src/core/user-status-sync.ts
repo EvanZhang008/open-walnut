@@ -857,12 +857,14 @@ export async function readStatusFacts(tasks: readonly Task[], allIds: readonly s
     const { getQueue } = await import('./session-message-queue.js');
     const { parkMeansNeverRan } = await import('./sessions/undelivered-requests.js');
     const { waitsForFolderNow, noteToldUndelivered } = await import('./sessions/folder-wait.js');
+    const { FOLDER_COMING_REASON } = await import('./sessions/folder-gone-words.js');
     for (const sid of new Set([...sessionIds, ...sessions.keys()])) {
       for (const m of await getQueue(sid)) {
         // Only a park that proves the message never ran: a Stop's park is the user's choice. One that
         // waits on its gone folder goes by itself once the folder is back (folder-wait.ts): no failure.
         if (m.status !== 'parked' || !m.parkedAt || !parkMeansNeverRan(m.parkedReason)) continue;
-        if (await waitsForFolderNow(m)) continue;
+        // The remake's end or the clock ends that wait, never this read.
+        if (m.parkedReason === FOLDER_COMING_REASON || await waitsForFolderNow(m)) continue;
         // Shown to the user as not delivered: it never goes by itself after (he may type it again).
         await noteToldUndelivered(m);
         const prev = undelivered.get(sid);

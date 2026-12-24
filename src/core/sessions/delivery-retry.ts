@@ -37,7 +37,7 @@ import { log } from '../../logging/index.js';
 import { bus, EventNames } from '../event-bus.js';
 import { HOLD_REASONS, STOP_PARKED_REASON } from '../relay-fates.js';
 import { leaveParked } from '../queue-held-spans.js';
-import { _resetFolderLooksForTesting, endFolderWaits, FOLDER_WAIT_ENDED, FOLDER_WAIT_MAX_AGE_MS, folderIsBackFor, waitsForFolder } from './folder-wait.js';
+import { _resetFolderLooksForTesting, endFolderWaits, FOLDER_WAIT_ENDED, FOLDER_WAIT_MAX_AGE_MS, folderIsBackFor, promisesInVain, waitsForFolder } from './folder-wait.js';
 import { mutateStore, readQueueFileFresh, type QueuedMessage } from '../session-queue-store.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { HOLD_MAX_MS } from './held-notices-store.js';
@@ -337,6 +337,9 @@ async function retrySession(sessionId: string, rows: QueuedMessage[], now: numbe
   // dropped and its asker hears once that it was not delivered (it was promised it goes by itself).
   const lapsed = rows.filter((r) => r.status === 'parked' && r.folderWait === true && now - (Date.parse(r.enqueuedAt) || now) >= FOLDER_WAIT_MAX_AGE_MS)
   if (lapsed.length > 0) await endFolderWaits(sessionId, FOLDER_WAIT_ENDED.tooOld, lapsed.map((r) => r.id)).catch(() => 0);
+  // One that still says it goes by itself and does not (promisesInVain) says so no more, and its asker hears it.
+  const inVain = rows.filter((r) => promisesInVain(r, fence, now) && !lapsed.includes(r));
+  if (inVain.length > 0) await endFolderWaits(sessionId, FOLDER_WAIT_ENDED.inVain, inVain.map((r) => r.id)).catch(() => 0);
   // A row parked on a gone folder is due by the same clock, once its folder is there again however it
   // came back (folder-wait.ts); the clock's growing wait keeps a refusal the folder check contradicts
   // from looping.

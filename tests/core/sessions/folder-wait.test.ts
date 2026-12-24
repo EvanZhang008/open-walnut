@@ -37,6 +37,7 @@ import { mutateStore } from '../../../src/core/session-queue-store.js'
 import { createSessionRecord, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js'
 import { RETRY_BACKOFF_MS, stopDeliveryRetry, sweepDeliveryRetries } from '../../../src/core/sessions/delivery-retry.js'
 import { FOLDER_WAIT_MAX_AGE_MS, noteToldUndelivered } from '../../../src/core/sessions/folder-wait.js'
+import { FOLDER_COMING_REASON } from '../../../src/core/sessions/folder-gone-words.js'
 import { sendFolderWaiting } from '../../../src/core/sessions/folder-gone.js'
 import { classifyDeliveryFailure } from '../../../src/providers/delivery-failure.js'
 import { CwdMissingError } from '../../../src/providers/cwd-check.js'
@@ -150,6 +151,29 @@ describe('with nothing going out, the clock sends them once the folder is there'
     expect(await sweepDeliveryRetries(later)).toEqual([])
     resetCache()
     expect((await getQueue(SID)).map((m) => [m.status, m.folderWait])).toEqual([['parked', undefined]])
+    expect(sends).toEqual([])
+  })
+})
+
+describe('a row that says it goes by itself and does not', () => {
+  it('the clock ends that promise: no mark, or a Stop after it; one that really waits is left', async () => {
+    // 2026-12-24: such a row stood for good, its sender never told.
+    const rows = [await parkedOnFolder('no mark'), await parkedOnFolder('before a stop'), await parkedOnFolder('waits')]
+    await mutateStore((s) => {
+      for (const m of s.queues[SID]!) m.parkedReason = FOLDER_COMING_REASON
+      delete s.queues[SID]![0]!.folderWait
+      s.queues[SID]![1]!.stopFence = 'an-older-stop'
+    })
+    resetCache()
+    const before = rows[0]!.parkedAt!
+    expect(await sweepDeliveryRetries(Date.now())).toEqual([])
+    resetCache()
+    const after = await getQueue(SID)
+    expect(after.map((m) => [m.message, m.folderWait, m.parkedReason === FOLDER_COMING_REASON])).toEqual([
+      ['no mark', undefined, false], ['before a stop', undefined, false], ['waits', true, true],
+    ])
+    // It failed now, so the user's status counts it from now.
+    expect(Date.parse(after[0]!.parkedAt!)).toBeGreaterThanOrEqual(Date.parse(before))
     expect(sends).toEqual([])
   })
 })

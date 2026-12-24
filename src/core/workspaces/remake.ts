@@ -147,6 +147,7 @@ export async function remadeHolds(taskId: string, cwd: string, host: string | nu
 
 /** Remakes followed after a refusal, one per task and folder, with every session that waits on it. */
 const kicked = new Map<string, Set<string>>()
+const kickKey = (taskId: string, cwd: string): string => `${taskId}\0${cwd}`
 
 /**
  * A refusal found `cwd` gone (noteFolderGone): when it is inside the task's workspace, the
@@ -159,7 +160,7 @@ export async function kickRemake(taskId: string, sessionId: string, cwd: string,
   if (!covers(ws, cwd, host) || !(await madeHere(ws))) return false
   // A ready workspace counts only when its whole folder is gone, not one sub-folder of it.
   if (isLaunchReady(ws) && !setupHoldsLaunch(ws) && strip(ws.root!) !== strip(cwd) && await folderState(ws.root!, host) !== 'gone') return false
-  const key = `${taskId}\0${cwd}`
+  const key = kickKey(taskId, cwd)
   const waiting = kicked.get(key)
   if (waiting) {
     waiting.add(sessionId)
@@ -180,7 +181,8 @@ export async function kickRemake(taskId: string, sessionId: string, cwd: string,
       await endFolderWaits(sid, FOLDER_WAIT_ENDED.notMade).catch(() => 0)
     }
   })().catch((err) => log.web.warn('workspace remake failed', { taskId, cwd, error: errText(err) }))
-    .finally(() => kicked.delete(key))
+    // Only its own entry: a later refusal may follow a new remake by now.
+    .finally(() => { if (kicked.get(key) === sessions) kicked.delete(key) })
   return true
 }
 
@@ -266,7 +268,7 @@ export function workspaceRemadeText(ws: Pick<TaskWorkspace, 'root' | 'anchor' | 
 
 /**
  * Whether Walnut makes `sessionId`'s gone folder again, or is making it: the folder is in its task's
- * workspace, which this Walnut made, and no remake of it failed. A message waiting on such a folder is
+ * workspace, which this Walnut made, and no remake of it failed for good. A message waiting on such a folder is
  * on its way, never "not delivered" (sessions/folder-wait.ts waitsForFolderNow).
  */
 export async function remakeBringsBack(sessionId: string): Promise<boolean> {
@@ -276,7 +278,8 @@ export async function remakeBringsBack(sessionId: string): Promise<boolean> {
   const record = await getSessionByClaudeId(sessionId)
   if (!record?.taskId || record.archived || !record.cwd) return false
   const ws = (await deps.getTask(record.taskId))?.workspace
-  return covers(ws, record.cwd, record.host) && ws.state !== 'failed' && await madeHere(ws)
+  // One failed try of a remake still followed is tried again (remakeForGoneFolder): its end says it failed.
+  return covers(ws, record.cwd, record.host) && (ws.state !== 'failed' || !!kicked.get(kickKey(record.taskId, record.cwd))?.has(sessionId)) && await madeHere(ws)
 }
 
 /** The notice a session whose workspace was removed hears once, on its next message (session-message-queue.ts). */
