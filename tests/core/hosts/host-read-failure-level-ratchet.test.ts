@@ -30,7 +30,9 @@ const PLAIN_WARNS: Record<string, number> = {
   'src/core/session-vscode-embed.ts': 0,
   'src/core/sessions/ensure-cwd.ts': 0,
   'src/core/sessions/host-history-probe-keep.ts': 0,
-  'src/core/sessions/session-controls.ts': 8,
+  // The ninth (assertMayCopy, 2026-12-24) follows no host read: copy-scope.ts reads the task from
+  // this server's stores, and on a host's replica asks its leader; once per copy someone asked for.
+  'src/core/sessions/session-controls.ts': 9,
   'src/core/sessions/session-extras.ts': 5,
   'src/core/sessions/task-dir-place.ts': 0,
   // The cost cache's refresh warn: readSessionScan turns a host-away read into an unavailable
