@@ -214,7 +214,7 @@ async function recheckPass(nowMs: number): Promise<string[]> {
         await sendMessageToSession(target.claudeSessionId, buildWalnutMessage({
           kind: 'trigger',
           attrs: { from: 'Walnut: re-check', note: choice ? 'is the choice on your Board still needed' : 'is what you asked the user still needed' },
-          body: choice ? choiceRecheckBody(choice, ask, task, task.user_status!.checkedAt, nowMs) : recheckBody(ask, task.user_status!.checkedAt, nowMs, decision),
+          body: choice ? choiceRecheckBody(choice, ask, task, task.user_status!.checkedAt, nowMs) : [await cardEndedLine(task), recheckBody(ask, task.user_status!.checkedAt, nowMs, decision)].filter(Boolean).join('\n'),
         // A Board owner asked about a choice only gives words: its own wait comes back (task-wait-resume.ts).
         }), { source: choice ? 'choice-recheck' : WAIT_UNTIL_SEND_SOURCE, taskId: owner.id, messageId });
         woken.push(task.id);
@@ -228,6 +228,9 @@ async function recheckPass(nowMs: number): Promise<string[]> {
   }
   return woken;
 }
+
+/** Why its own ask is on him, when the card it had left it to ended (card-end.ts). */
+const cardEndedLine = async (task: Task): Promise<string> => (await import('./card-end.js')).pointerEndLine(task).catch(() => '');
 
 let bootTimer: ReturnType<typeof setTimeout> | null = null;
 

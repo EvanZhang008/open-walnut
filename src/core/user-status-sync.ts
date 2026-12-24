@@ -2189,8 +2189,8 @@ function onEvent(event: { name: string; data: unknown; source?: string; late?: t
       // threads_reply_tag: a fold under a decision its thread carries reads that thread (org/thread-held-decision.ts).
       // A pointer to a card reads that card whatever the experiment.
       if (typeof d.taskId === 'string') for (const id of foldedUnder.get(d.taskId) ?? []) mark(id);
-      // His later words there reach the tasks that follow that card (sessions/card-answered.ts).
-      if (typeof d.taskId === 'string') void import('./sessions/card-answered.js').then((m) => m.tellCardFollowers(d.taskId, typeof d.threadId === 'string' ? d.threadId : undefined)).catch(() => {});
+      // His later words there reach the tasks that follow that card (sessions/card-answered.ts). A merge names the card that stays.
+      if (typeof d.taskId === 'string') void import('./sessions/card-answered.js').then((m) => m.tellCardFollowers(d.taskId, typeof d.threadId === 'string' && d.kind !== 'merged' ? d.threadId : undefined)).catch(() => {});
       // letters_as_threads: whether a thread still holds a letter decides whether the letter counts.
       if (lettersAsThreadsNow() && (typeof d.threadId !== 'string' || isLetterThread(d.threadId))) dropSlow('letters');
       // brief_off: whether a thread still holds a Board choice decides whether the choice counts.

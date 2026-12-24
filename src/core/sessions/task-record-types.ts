@@ -92,6 +92,8 @@ export interface CardFollow {
   /** The pointed decision: its id, when it had one, and the key of its words (card-pointer.ts). */
   decision?: string;
   key: string;
+  /** Told that nobody asks him there any more, the card still open: not told that again until he writes there. */
+  quiet?: true;
 }
 
 // standing-asks.ts

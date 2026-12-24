@@ -467,6 +467,7 @@ const MASKERS: Record<string, string> = {
   'src/core/handed-asks.ts': 'exit: an agent readback',
   'src/core/sessions/matter-news.ts': 'exit: an agent readback',
   'src/core/sessions/standing-asks.ts': 'exit: an agent readback',
+  'src/core/sessions/card-end.ts': 'exit: an agent readback, the titles of a card and its task cut on each note, which both keep as written',
   'src/core/sessions/card-answered.ts': 'exit: an agent readback, his words on a card cut on each note from the card, which keeps them as he wrote them',
   'src/core/sessions/user-words-readback.ts': 'exit: an agent readback, cut on each read from the ask record, which keeps his words as he wrote them',
   'src/core/sessions/open-items.ts': 'exit: an agent readback, the owed messages cut on each read from the same record',

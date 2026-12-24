@@ -432,7 +432,8 @@ export async function sameAskQuestionFor(taskId: string): Promise<string> {
     return '';
   }
   // Its own decision first: the id it keeps across rewordings (ask-decision.ts).
-  const own = askDecisionQuestion(self?.status_report);
+  const ended = await (await import('./sessions/card-end.js')).pointerEndLine(self).catch(() => '');
+  const own = `${askDecisionQuestion(self?.status_report)}${ended && `\n\n${ended}`}`;
   // A stored fold names its task only when that task is known and in the same area (one stored
   // before the area mark, or naming a task gone from the store, is left out).
   const stored = self?.user_status?.sameAsk;
