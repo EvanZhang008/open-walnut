@@ -21,6 +21,8 @@ import { removeTask, send } from './thread-reply-card-helpers'
 export const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 export const MEASURE = process.env.PLACE_MEASURE ?? ''
 export const LIMIT_PX = 1
+/** PLACE_ROWS=<count>: how many threads the read task has (36: a list of some 15,000 px; 400 for a list a place far down is slow to reach). */
+const ROWS = Math.max(8, Number(process.env.PLACE_ROWS ?? 36) || 36)
 export const ALL_FLAGS = [...FLAGS, 'threads_time_view']
 export const WIDE = { width: 1440, height: 900, theme: 'light' as const }
 export const PHONE = { width: 390, height: 844, theme: 'light' as const }
@@ -47,7 +49,8 @@ async function taskWithThreads(request: APIRequestContext, s: { made: string[] }
   s.made.push(task.id)
   await send(request, 'patch', `/api/tasks/${task.id}`, { threads_on: true })
   const now = Date.now()
-  const ago = (min: number) => new Date(now - min * 60_000).toISOString()
+  // Each thread's last words are older than the one's before it, however many there are.
+  const ago = (min: number) => new Date(now - (min + Math.max(0, count - 100)) * 60_000).toISOString()
   const threads = Array.from({ length: count }, (_, i) => ({
     id: `th-0e${i.toString(16).padStart(2, '0')}`.padEnd(15, '0'), title: `Row ${i + 1}: confirm the sowing date`, titled: true, state: 'answered', createdAt: ago(900 + i), updatedAt: ago(100 + i),
     messages: [{ id: `tm-0e00${(i + 1).toString(16).padStart(6, '0')}`, at: ago(200 - i), text: `When is row ${i + 1} sown?`, via: 'chat', readsNothing: true, answer: { text: `Row ${i + 1} is sown next week, after the frost.`, at: ago(199 - i), part: true } }],
@@ -73,11 +76,11 @@ export async function seedPlaces(request: APIRequestContext, stamp: string, { th
   const { fixtureRoot, walnutHome } = await discoverBrowserFixture(TEST_PORT)
   const cwd = `${fixtureRoot}/projects/walnut`
   const task = (title: string, count: number) => taskWithThreads(request, { made }, look.project, `${title} ${stamp}`, count, walnutHome, cwd)
-  const pane = await task('Sow the rows', 36)
+  const pane = await task('Sow the rows', ROWS)
   if (only) await send(request, 'patch', `/api/tasks/${pane.task}`, { threads_only: true })
   const aside = await task('Mend the gate', 2)
   const none = { task: '', sid: '', title: '' }
-  return { look, other, pane, aside, third: third ? await task('Prune the vine', 2) : none, sheet: only ? await task('Stake the beans', 36) : none, made }
+  return { look, other, pane, aside, third: third ? await task('Prune the vine', 2) : none, sheet: only ? await task('Stake the beans', ROWS) : none, made }
 }
 
 export async function cleanPlaces(request: APIRequestContext, s: Seeded | undefined): Promise<void> {
