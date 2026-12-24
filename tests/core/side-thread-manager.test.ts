@@ -35,6 +35,19 @@ vi.mock('../../src/core/session-message-queue.js', () => ({
   sendMessageToSession: mocks.sendMessageToSession,
 }))
 
+/**
+ * What this server reads of the parent's task. A side thread is a copy of the parent's conversation,
+ * so the fork asks the copy rule first (core/sessions/copy-scope.ts), and the test home holds no
+ * task: each test says what the read gives. Only the read of a task is stood in for; the rule
+ * itself runs, so a parent that names no task never reaches this.
+ */
+type TaskRead = { sharing: 'shared' | 'scoped' } | { sharing: 'unreadable'; why: string }
+const scope = vi.hoisted(() => ({ read: { sharing: 'shared' } as TaskRead, asked: 0 }))
+vi.mock('../../src/core/router/context-sharing.js', async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  taskContextSharing: async () => { scope.asked++; return scope.read },
+}))
+
 import { bus, EventNames, type BusEvent } from '../../src/core/event-bus.js'
 import { WALNUT_HOME } from '../../src/constants.js'
 import {
@@ -77,6 +90,8 @@ beforeEach(async () => {
   mocks.terminateSession.mockClear()
   mocks.markExpectedTeardown.mockClear()
   mocks.sendMessageToSession.mockClear()
+  scope.read = { sharing: 'shared' }
+  scope.asked = 0
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
   const [sessionDb, sessionTracker] = await Promise.all([
@@ -160,6 +175,47 @@ describe('standby prewarm', () => {
     await settle()
     expect(mocks.terminateSession).toHaveBeenCalledWith(stale, { force: true })
     expect((await getSessionByClaudeId(stale!))?.archived).toBe(true)
+  })
+})
+
+describe('the copy rule at the side-thread door', () => {
+  const refused = (code: string) => ({ statusCode: 409, extra: { code } })
+
+  /** No standby, no thread, no start and no row left for a later message to turn into the copy. */
+  async function nothingWasMade(): Promise<void> {
+    await settle()
+    expect(started).toHaveLength(0)
+    expect(await listSideQuestions(PARENT)).toHaveLength(0)
+    expect((await sideThreadManager.listThreads(PARENT)).threads).toHaveLength(0)
+    expect(mocks.sendMessageToSession).not.toHaveBeenCalled()
+  }
+
+  it('a parent whose task cannot be read gets no standby and no thread', async () => {
+    scope.read = { sharing: 'unreadable', why: 'No exact task task-77' }
+    await expect(sideThreadManager.ensureStandby(PARENT)).rejects.toMatchObject(refused('scope_unreadable'))
+    await expect(sideThreadManager.createThread(PARENT, { question: 'why?' })).rejects.toMatchObject(refused('scope_unreadable'))
+    await nothingWasMade()
+  })
+
+  it('a router\'s parent gets no standby and no thread', async () => {
+    scope.read = { sharing: 'scoped' }
+    await expect(sideThreadManager.ensureStandby(PARENT)).rejects.toMatchObject(refused('area_scoped'))
+    await expect(sideThreadManager.createThread(PARENT, { question: 'why?' })).rejects.toMatchObject(refused('area_scoped'))
+    await nothingWasMade()
+  })
+
+  it('a parent that names no task opens a thread, and no task is read for it', async () => {
+    // A session with no task (a side thread, a chat's session) shares its conversation by the rule
+    // itself: the read of a task, which says "unreadable" here, is never asked.
+    const TASKLESS = '22222222-2222-4222-8222-222222222222'
+    await createSessionRecord(TASKLESS, '', 'proj', '/repo/walnut', {
+      title: 'No task', cliModel: 'opus[1m]', outputFile: '/tmp/streams/taskless.jsonl',
+    })
+    scope.read = { sharing: 'unreadable', why: 'never asked' }
+    const thread = await sideThreadManager.createThread(TASKLESS, { question: 'what broke?' })
+    expect(started).toHaveLength(1)
+    expect(started[0]!.lane).toBe(`side:${TASKLESS}:${thread.id}`)
+    expect(scope.asked).toBe(0)
   })
 })
 
