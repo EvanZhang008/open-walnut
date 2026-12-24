@@ -31,7 +31,7 @@ describe('an option and his words', () => {
     expect(answer.mock.calls.map((c) => (c as unknown[])[0])).toEqual(['only when dry'])
     expect(words).not.toHaveBeenCalled()
     void send('later words')
-    expect(words).toHaveBeenCalledWith('later words', undefined)
+    expect(words).toHaveBeenCalledWith('later words', undefined, undefined)
   })
 
   it('sends nothing when the field cannot send (an upload that failed)', () => {
