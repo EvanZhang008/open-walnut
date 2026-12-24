@@ -1601,7 +1601,9 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       if (!embedder || closed || ((embedder.isSuspended() || !embedder.available()) && !embedder.elsewhere().query)) return false;
       // A query cache entry older than its freshness window goes back to the
       // worker, so a periodic warm restarts the idle clock every time.
-      const reply = await embedder.embedQuery(EMBED_HEALTH_PROBE_TEXT, deadlineMs);
+      // Another machine's is reached only by a text no cache holds, here or there.
+      const text = embedder.elsewhere().query ? `${EMBED_HEALTH_PROBE_TEXT} ${Date.now()}` : EMBED_HEALTH_PROBE_TEXT;
+      const reply = await embedder.embedQuery(text, deadlineMs);
       return reply?.source === 'worker' || reply?.source === 'cache' || reply?.source === 'elsewhere';
     },
     embedForOthers: {

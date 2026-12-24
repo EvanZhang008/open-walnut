@@ -205,6 +205,18 @@ describe('a machine whose model may load', () => {
   });
 });
 
+describe('the warm-up of a machine that gave its model back', () => {
+  it('reaches the other machine every time, never a cache', async () => {
+    const other = fake();
+    const index = make(other);
+    await index.suspendEmbedder();
+    expect(await index.warmQueryWorker(20_000)).toBe(true);
+    await expect.poll(async () => { await index.warmQueryWorker(20_000); return new Set(other.queries).size; }).toBeGreaterThanOrEqual(2);
+    // No text twice: the other machine keeps a cache of its own.
+    expect(new Set(other.queries).size).toBe(other.queries.length);
+  });
+});
+
 describe('a model given back while the other machine takes nothing', () => {
   it('holds the walk where it is: no stall, which would wait for the next sweep', async () => {
     const warnings: string[] = [];
