@@ -100,7 +100,7 @@ const NO_SHARED: ReadonlySet<string> = new Set();
 const ALWAYS = () => true;
 
 /** A reply of his this card sent: `m` as the server filed it, or his words while they are on their way (`sending`). */
-interface SentHere { m: OrgThreadMessage; sending?: true; whole?: true }
+interface SentHere { m: OrgThreadMessage; sending?: true; whole?: boolean }
 
 export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, snoozed, listed, foldable = true, approvals, foldPlace, focused = false, readWhole }: {
   node: string;
@@ -193,7 +193,6 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const [sent, setSent] = useState<readonly SentHere[]>([]);
   const recorded = sent.some((x) => t.messages.some((m) => m.id === x.m.id));
   useEffect(() => { if (recorded) setSent((was) => was.filter((x) => !t.messages.some((m) => m.id === x.m.id))); }, [recorded, t.messages]);
-  const wholeNow = useRef(false);
   // His words (typed, or a choice's label clicked) go to the task that owns the thread, with the
   // pictures he put with them in the same request (2026-11-25, the user: "why can't I send
   // pictures for this thread?"). A retry of the same words and pictures keeps its key; anything
@@ -208,7 +207,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const post = async (text: string, images: ImageAttachment[] | undefined, from: { seen?: ReturnType<typeof seenNow>; box?: ThreadBox }): Promise<OrgThread> => {
     const out: SentHere | null = from.box ? null : { m: { id: `sending-${randomId()}`, at: new Date().toISOString(), text }, sending: true };
     if (out) setSent((was) => [...was, out]);
-    const settled = (m?: OrgThreadMessage) => setSent((was) => [...was.filter((x) => x !== out), ...(m ? [{ m, ...(wholeNow.current ? { whole: true as const } : {}) }] : [])]);
+    const settled = (m?: OrgThreadMessage) => setSent((was) => { const mine = was.find((x) => x.m.id === out?.m.id); return [...was.filter((x) => x !== mine), ...(m ? [{ m, ...(mine?.whole === undefined ? {} : { whole: mine.whole }) }] : [])]; });
     try {
       const back = await replyBelow({ viewer: node, owner: owner.task_id, threadId: t.id, askId: t.ask_id }, keys.current, text, images, from);
       settled(back.message);
@@ -275,7 +274,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // Greyed whole after his reply: its field keeps its height at the send, so nothing below it moves, and says his words. The
   // decision greyed alone (something came as he typed it): the field is free, so his words are said as sent (ThreadSentWords).
   const cardHeld = useCardGreyed(t.id);
-  wholeNow.current = cardHeld;
+  // Which press sent it is known as soon as it is drawn, never by a later press.
+  useEffect(() => { if (sent.some((x) => x.whole === undefined)) setSent((was) => was.map((x) => (x.whole === undefined ? { ...x, whole: cardHeld } : x))); }, [sent, cardHeld]);
   // One on its way is said only where nothing else says it: its decision greyed alone.
   const justSent = sent.filter((x) => (x.sending ? choiceHeld && !cardHeld : !(cardHeld && x.whole)) && !saidThere(x.m)).map((x) => (x.sending ? { ...x.m, sending: true as const } : x.m));
   const mayHold = useHoldsPresses();
