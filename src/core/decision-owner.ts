@@ -10,7 +10,7 @@ import { sameTaskArea } from './router/same-area.js';
 import { reportDecision } from './ask-decision.js';
 import { THREAD_ID_RE, type OrgThread } from './org/threads-model.js';
 import { askThreadsServed } from './org/ask-threads.js';
-import { cardAsk, cardPointed, cardStillAsks, cardsFor, openCardsOf, pointerTo, type DecisionPointer, type PointedAsk } from './org/card-pointer.js';
+import { cardAsk, cardPointed, cardStillAsks, cardsFor, goneOn, openCardsOf, pointerTo, type DecisionPointer, type PointedAsk } from './org/card-pointer.js';
 import { decisionOnThread, holderThreadsOf, type HolderThreads, type ThreadDecision } from './org/thread-held-decision.js';
 import { namesFollowed, standingHeld, standingPlaceFor } from './sessions/standing-pointer.js';
 
@@ -170,7 +170,7 @@ const pointedThreads = (tasks: readonly Task[]) => holderThreadsOf(tasks, undefi
  */
 export async function bindDecisionOwnerNow(task: Task, report: StatusReport, all: readonly Task[]): Promise<StatusReport | null> {
   if (!report.same_as || report.state !== 'needs') return report;
-  const named = report.same_as.toLowerCase();
+  let named = report.same_as.toLowerCase();
   // The place the standing pass told it to leave its decision to, first: one note tells it how that ends.
   const place = await standingPlaceFor(task, named, report.ask ?? '', all);
   if (place) {
@@ -182,14 +182,17 @@ export async function bindDecisionOwnerNow(task: Task, report: StatusReport, all
   }
   // The card pointer it already holds stays when the session's own write is carried over a turn end,
   // when it names that card again while it still reads it (it asks, or is set aside for his question),
-  // and while his answer there has not reached it (sessions/card-answered.ts). Told and asked anew:
-  // a fresh one.
+  // and while his answer there has not reached it (sessions/card-answered.ts). Told, and that card
+  // asks him the same decision now: a fresh one, never the told one carried over, so the pick he makes
+  // now is one it waits for.
   const prev = task.status_report?.decision_owner;
   if (prev?.thread && (named === prev.thread || report.same_as === prev.taskId)) {
     const owners = await pointedThreads(all.filter((t) => t.id === prev.taskId));
     const now = resolveDecisionOwner(task, prev.taskId, all, prev, (id) => owners.get(id));
     const carried = report.decision_owner?.thread === prev.thread;
-    if (now && (carried || (!prev.told_at && (named === prev.thread || now.answered)))) return { ...report, same_as: prev.taskId, decision_owner: prev };
+    const card = owners.get(prev.taskId)?.threads.find((t) => t.id === prev.thread);
+    if (carried && prev.told_at && card && cardStillAsks(card) && !goneOn(card, prev)) named = prev.thread;
+    else if (now && (carried || (!prev.told_at && (named === prev.thread || now.answered)))) return { ...report, same_as: prev.taskId, decision_owner: prev };
   }
   if (THREAD_ID_RE.test(named)) {
     const found = await cardInReach(task, named, all);

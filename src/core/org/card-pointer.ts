@@ -79,9 +79,8 @@ export const goneOn = (card: OrgThread, ref: DecisionPointer): boolean => !sameA
 export function hisRepliesSince(card: OrgThread, ref: DecisionPointer): ThreadMessage[] {
   const same = sameAsPointed(card, ref);
   const holds = !goneOn(card, ref);
-  const names = (id: string | undefined): boolean => (id && ref.decisionId
-    ? id.toLowerCase() === ref.decisionId.toLowerCase()
-    : isDecisionId(id) ? same : holds);
+  const names = (id: string | undefined): boolean => (!!id && id.toLowerCase() === ref.decisionId?.toLowerCase())
+    || (isDecisionId(id) ? !ref.decisionId && same : holds);
   return card.messages.filter((m) => decisionReply(m) && (!ref.at || m.at >= ref.at) && names(m.answers?.ask_id));
 }
 

@@ -82,7 +82,7 @@ export interface MatterNews {
 
 // card-answered.ts
 
-/** A card the task pointed its decision at and was told of: his later words there reach it too. */
+/** A card the task pointed its decision at and was told of: his later words there reach it too, while it holds that decision. */
 export interface CardFollow {
   /** The card: its task or Org node, and its id. */
   node: string;
