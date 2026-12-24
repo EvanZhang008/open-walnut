@@ -155,11 +155,18 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
     }, CARD)
     expect(at.nextIn, 'the next card\'s head is in view').toBe(true)
 
-    // Six words on one line, every frame from before the first key until 2 s after the last.
+    // Six words on one line, every frame from before the first key until the page has been at rest for a second.
     await startFrames(page)
     await page.waitForTimeout(200)
     await page.keyboard.type(SIX, { delay: 45 })
-    await page.waitForTimeout(2_000)
+    // The recording ends once the page is at rest: his six words in the field, the line drawn, and a second of frames in which nothing moved.
+    await expect.poll(() => page.evaluate(({ cards, six }) => {
+      const frames = (window as Window & { noteFrames?: Array<{ t: number; own: number; next: number; line: string }> }).noteFrames ?? []
+      const last = frames.at(-1)
+      if (!last || last.line !== 'line' || frames[0]!.t > last.t - 1_000) return false
+      if (document.querySelector<HTMLTextAreaElement>(`${cards}[data-note-own] .org-thread-follow.is-card-field textarea`)?.value !== six) return false
+      return frames.filter((f) => f.t >= last.t - 1_000).every((f) => f.own === last.own && f.next === last.next)
+    }, { cards: CARD, six: SIX }), { message: 'his words are in, the line is drawn, and nothing moved for a second', timeout: 20_000 }).toBe(true)
     const one = await stopFrames(page)
     await expect(field).toHaveValue(SIX)
     const lineAt = one.find((f) => f.line === 'line')
