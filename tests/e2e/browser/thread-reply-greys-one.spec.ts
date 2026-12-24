@@ -1,0 +1,333 @@
+/**
+ * A press on one part of a card greys that part alone. A card under "Needs you" with two answers he has not read:
+ * his Reply from the first answer's own key greys that answer's box, the other keeps its Acknowledge and stays his
+ * to read, the card's head keeps its status word and dot ("Need you to read") and the card stands where it was. The
+ * card greys whole only once nothing on it is unread; its head still says its status then. Clear all puts away what
+ * is greyed. Walked in the List and in the Time view by thread, at a desk's width and a phone's, on made-up garden
+ * threads (thread-look-helpers.ts), every write to the real test server. Never production.
+ */
+import fs from 'node:fs'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { framesDrawn } from './thread-close-motion-helpers'
+import { RAIL, openLead, preparePage } from './thread-leave-stay-helpers'
+import { T, cleanLook, seedLook, type Look } from './thread-look-helpers'
+import { EXPERIMENTAL_FEATURES } from '../../../src/core/experimental'
+import { gates, sayDirective } from './card-stream-helpers'
+
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const OUT = process.env.REPLY_ONE_OUT ?? 'test-results/thread-reply-greys-one'
+/** The switches he runs with: every Threads one but those he keeps off (thread-stays-one-stay.spec.ts), the Request cards among them (a card per question, off by default). */
+const OFF = ['inbox_needs_threads', 'threads_auto_merge', 'threads_request_view', 'threads_request_response']
+const FLAGS = EXPERIMENTAL_FEATURES.map((f) => f.id as string).filter((id) => id.includes('thread') && !OFF.includes(id))
+const VIEWS = (process.env.REPLY_ONE_VIEWS ?? 'list,time').split(',')
+const WIDTHS = (process.env.REPLY_ONE_WIDTHS ?? '1440,390').split(',').map(Number)
+const WALKS = VIEWS.flatMap((view) => WIDTHS.map((width) => ({ view, width })))
+const WORDS = 'Then mulch the bed before the frost'
+/** What the task answers his Reply with, once the spec lets it (the mock holds its turn at the gate). */
+const MULCHED = 'The bed is mulched, four fingers deep.'
+const ANSWER = [`[[gate]] ${MULCHED}`, '<walnut-card thread="{thread}" state="answered" latest="The bed is mulched"/>']
+const GATES = gates(`reply-one-${Date.now().toString(36)}`)
+
+interface Walk { id: string; first: string; second: string }
+const walks = new Map<string, Walk>()
+/** The Done cards (nothing on them unread), one per width. */
+const doneWalks = new Map<number, string>()
+const MORE = 'One more thing: oil the shears too'
+let look: Look | undefined
+let release: RestoreServerFlags | undefined
+
+test.describe.configure({ mode: 'default' })
+test.setTimeout(240_000)
+
+test.beforeAll(async ({ request }) => {
+  look = await seedLook(request, 'Orchard rows', STAMP, ({ q, thread }) => WALKS.map(({ view, width }, i) => {
+    const a = q(30 - i, `Is row ${i + 1} pruned?`, `Row ${i + 1} is pruned, the cuttings are stacked by the gate.`) as { id: string }
+    const b = q(20 - i, `And is row ${i + 1} watered?`, `Row ${i + 1} is watered, the butt is half empty now.`) as { id: string }
+    const id = `th-0f9${i.toString(16)}`.padEnd(15, '0')
+    walks.set(`${view}@${width}`, { id, first: a.id, second: b.id })
+    return thread(id, `Orchard row ${i + 1}`, [a, b], 10 + i)
+  }).concat(WIDTHS.map((width, i) => {
+    const id = `th-0fa${i.toString(16)}`.padEnd(15, '0')
+    doneWalks.set(width, id)
+    // His request the node carried out and called done (as thread-done-group.spec.ts seeds one): the thread is Done and open,
+    // in its own folded group. One whose answer he read in the chat would close by itself (thread-settle.ts) and have no field.
+    const said = `Shears ${i + 1} are sharpened and hung by the door.`
+    const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+    return { ...thread(id, `Shears ${i + 1}`, [q(60 - i, `Are shears ${i + 1} sharpened?`, said)], 40 + i), reply: said, replyAt: at(59 - i), doneAt: at(58 - i) }
+  })))
+  release = await holdServerFlags(request, (await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))).walnutHome, Object.fromEntries(FLAGS.map((f) => [f, true])))
+  fs.mkdirSync(OUT, { recursive: true })
+})
+test.afterAll(async ({ request }) => { GATES.clear(); await release?.(request); await cleanLook(request, look) })
+
+type Stored = { id: string; state?: string; status5?: { thread?: string }; messages: Array<{ id: string; text: string; readAt?: string; answer?: { text: string; readAt?: string } }> }
+const stored = async (request: APIRequestContext, id: string): Promise<Stored> =>
+  (((await (await request.get(`/api/v1/tasks/${look!.lead}/threads`)).json()) as { threads?: Stored[] }).threads ?? []).find((t) => t.id === id)!
+/** Each answer's read state as the route the page reads serves it. */
+const reads = (t: Stored) => t.messages.map((m) => ({ id: m.id, text: m.text.slice(0, 24), read: !!m.readAt || !!m.answer?.readAt, answer: !!m.answer }))
+
+const boxOf = (card: Locator, ack: string) => card.locator(`[data-testid="org-thread-entry"][data-ack-id="${ack}"]`).first()
+const groupsTop = (page: Page) => page.evaluate((rail) => document.querySelector(`${rail} .org-rail-body`)?.scrollTop ?? 0, RAIL)
+
+/** What he reads of the card now. */
+async function seen(card: Locator) {
+  return card.evaluate((el) => {
+    const c = el as HTMLElement
+    const state = c.querySelector<HTMLElement>('[data-testid="org-thread-head"] [data-testid="org-thread-state"], [data-testid="org-thread-state"]')
+    const shown = (e: HTMLElement | null) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden' && Number(getComputedStyle(e).opacity) > 0
+    const dot = state?.querySelector<HTMLElement>('.status-dot, [class*="dot"], i, svg') ?? null
+    return {
+      greyed: c.hasAttribute('data-ack-stay'),
+      boxStays: Array.from(c.querySelectorAll<HTMLElement>('[data-ack-stay-box]')).map((b) => b.dataset.ackId ?? b.dataset.entry ?? ''),
+      // The boxes whose Acknowledge he can see and press.
+      // Each message's own status word as he can read it (null: none in sight), and how it is greyed.
+      words: Array.from(c.querySelectorAll<HTMLElement>('[data-testid="org-thread-entry"]')).map((b) => {
+        const w = b.querySelector<HTMLElement>('.org-thread-entry-meta [data-testid="org-conversation-status"]')
+        return { id: b.dataset.ackId ?? b.dataset.entry ?? '', word: shown(w) ? (w!.innerText ?? '').replace(/\s+/g, ' ').trim() : null, status: w?.dataset.status ?? null, stay: b.hasAttribute('data-ack-stay-box'), grey: b.hasAttribute('data-grey') }
+      }),
+      acks: Array.from(c.querySelectorAll<HTMLElement>('[data-testid="org-thread-entry"]')).filter((b) => shown(b.querySelector<HTMLElement>('[data-testid="org-thread-entry-ack"]'))).map((b) => b.dataset.ackId ?? ''),
+      state: shown(state) ? (state!.innerText || state!.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim() : null,
+      stateGroup: state?.dataset.group ?? null,
+      dot: shown(dot),
+      head: (c.querySelector<HTMLElement>('[data-testid="org-thread-head"]')?.innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 160),
+      labels: Array.from(c.querySelectorAll<HTMLElement>('[data-testid="thread-ack-stay-label"], [data-testid="thread-ack-stay-final"], .thread-ack-stay-word')).map((e) => (e.innerText ?? '').replace(/\s+/g, ' ').trim()),
+      top: c.getBoundingClientRect().top,
+    }
+  })
+}
+
+for (const { view, width } of WALKS) test(`${view} at ${width} px: his Reply to one answer greys that answer alone, the other stays his to read, the head keeps its status`, async ({ page, request }) => {
+  const w = walks.get(`${view}@${width}`)!
+  const name = `${view}-${width}`
+  const shot = (step: string) => page.screenshot({ path: `${OUT}/${name}-${step}.png` })
+  // What the page sends with his presses: a list that marks other boxes read would show here.
+  const sent: string[] = []
+  page.on('request', (r) => { if (r.method() !== 'GET' && /\/api\//.test(r.url()) && /thread/i.test(`${r.url()} ${r.postData() ?? ''}`)) sent.push(`${r.method()} ${new URL(r.url()).pathname.replace(look!.lead, '<lead>')} ${(r.postData() ?? '').slice(0, 400)}`) })
+  await preparePage(page, { width: Math.max(width, 800), height: 900, theme: 'light' }, FLAGS, OFF)
+  await openLead(page, look!.project, T.pond)
+  if (view === 'time') {
+    await page.locator(`${RAIL} [data-testid="org-threads-view-time"]`).click()
+    await page.locator(`${RAIL} [data-testid="org-threads-time-thread"]`).click()
+  }
+  if (width < 800) await page.setViewportSize({ width, height: 844 })
+  const card = page.locator(`${RAIL} [data-testid="org-thread"][data-thread-id="${w.id}"]:not([data-copy])`).first()
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  await card.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  if (await card.getByTestId('org-thread-folded').count()) await card.getByTestId('org-thread-show').click()
+  await framesDrawn(page, 8)
+  const first = boxOf(card, w.first), second = boxOf(card, w.second)
+  await expect(first.getByTestId('org-thread-entry-ack'), 'the first answer is unread, with its own Acknowledge').toBeVisible()
+  await expect(second.getByTestId('org-thread-entry-ack'), 'the second answer is unread, with its own Acknowledge').toBeVisible()
+  const start = await seen(card)
+  console.log(`[${name}] 1 before: ${JSON.stringify(start)}`)
+  expect(start.state, 'the head says its status before his press').toBeTruthy()
+  await shot('1-before')
+
+  // 2. His Reply from the first answer's own key.
+  await first.getByTestId('org-thread-box-reply').click()
+  const field = first.getByTestId('org-thread-box-reply-field').locator('textarea')
+  const gate = await GATES.make(name)
+  await field.fill(`${sayDirective(ANSWER, gate)} ${WORDS}`)
+  await framesDrawn(page, 8)
+  const typed = await seen(card)
+  const scrolled = await groupsTop(page)
+  await field.press('Enter')
+  await expect.poll(async () => (await stored(request, w.id)).messages.some((m) => m.text.includes(WORDS)), { timeout: 30_000 }).toBe(true)
+  await page.waitForLoadState('networkidle').catch(() => undefined)
+  await page.waitForTimeout(2_500)
+  const server = await stored(request, w.id)
+  console.log(`[${name}] 2 server after his Reply: state ${server.state}, status5 ${JSON.stringify(server.status5)}, reads ${JSON.stringify(reads(server))}`)
+  console.log(`[${name}] 2 the page sent: ${JSON.stringify(sent)}`)
+  const replied = await seen(card)
+  console.log(`[${name}] 2 replied: ${JSON.stringify(replied)}`)
+  await shot('2-replied')
+  expect.soft(server.messages.find((m) => m.id === w.second)?.answer?.readAt ?? server.messages.find((m) => m.id === w.second)?.readAt, 'the server holds the second answer unread').toBeUndefined()
+  expect.soft(replied.greyed, 'never the card whole').toBe(false)
+  expect.soft(replied.boxStays, 'the answer he replied to greys, alone').toEqual([w.first])
+  expect.soft(replied.labels.join(' '), 'the greyed box says what he did').toMatch(/Replied|Followed up/)
+  expect.soft(replied.acks, 'the other answer keeps its Acknowledge').toEqual([w.second])
+  expect.soft(await card.evaluate((el, words) => (el as HTMLElement).innerText.split(words).length - 1, WORDS), 'his words are drawn once').toBe(1)
+  expect.soft(replied.state, 'the head keeps its status word').toMatch(/Need you to read/)
+  expect.soft(replied.dot, 'and its dot').toBe(start.dot)
+  expect.soft(Math.abs(replied.top - typed.top) + Math.abs((await groupsTop(page)) - scrolled), 'the card stands where it stood').toBeLessThanOrEqual(1)
+
+  // 2b. More words of his on the thread, from elsewhere (his chat with the node): a part of the card is still unread,
+  // so they grey nothing more. Before, any words of his the stay did not know greyed the whole card "Replied",
+  // its head's status and every Acknowledge gone.
+  const more = await request.post(`/api/v1/tasks/${look!.lead}/threads`, { data: { thread: w.id, text: 'And net the row against the birds' } })
+  expect(more.ok(), `his words from elsewhere: ${more.status()}`).toBe(true)
+  await expect(card.getByText('And net the row against the birds').first()).toBeVisible({ timeout: 30_000 })
+  await page.waitForTimeout(2_500)
+  const elsewhere = await seen(card)
+  console.log(`[${name}] 2b his words from elsewhere: ${JSON.stringify(elsewhere)}\n[${name}] 2b server: ${JSON.stringify(reads(await stored(request, w.id)))}`)
+  await shot('2b-more-words')
+  expect.soft(elsewhere.greyed, 'still never the card whole').toBe(false)
+  expect.soft(elsewhere.boxStays, 'the answer he replied to is still the one greyed part').toEqual([w.first])
+  expect.soft(elsewhere.acks, 'the other answer still has its Acknowledge').toEqual([w.second])
+  expect.soft(elsewhere.state, 'the head still says what is left for him').toMatch(/Need you to read/)
+  expect.soft(Math.abs(elsewhere.top - replied.top), 'the card stands where it stood').toBeLessThanOrEqual(1)
+
+  // 3. He acknowledges the other answer: nothing on the card is unread now, so it may grey whole. Its head still says a status.
+  // On a phone's width its key is under the fold: he scrolls to it himself, before his press.
+  await second.getByTestId('org-thread-entry-ack').scrollIntoViewIfNeeded()
+  await framesDrawn(page, 8)
+  const before = await seen(card)
+  await second.getByTestId('org-thread-entry-ack').click()
+  await page.waitForLoadState('networkidle').catch(() => undefined)
+  await page.waitForTimeout(2_500)
+  const acked = await seen(card)
+  console.log(`[${name}] 3 acknowledged: ${JSON.stringify(acked)}\n[${name}] 3 server: ${JSON.stringify(reads(await stored(request, w.id)))}, status5 ${JSON.stringify((await stored(request, w.id)).status5)}`)
+  await shot('3-acknowledged')
+  expect.soft(acked.greyed || acked.boxStays.length === 2, 'everything he acted on is greyed').toBe(true)
+  expect.soft(acked.acks, 'no Acknowledge is left').toEqual([])
+  expect.soft(acked.state, 'a card with nothing unread still says its status in its head').toBeTruthy()
+  expect.soft(Math.abs(acked.top - before.top), 'the card stands where it stood at his Acknowledge').toBeLessThanOrEqual(1)
+
+  // 3b. The task answers his Reply: news on the card. The new answer is live with its Acknowledge, the head asks him
+  // to read again, and the card stands where it stood. How the answers he acted on are drawn then (greyed, or put
+  // away) is the rule of each box's own status (conversation-status.ts quietBox), not asserted here.
+  const tops = () => card.evaluate((el, ids) => ids.map((id) => el.querySelector(`[data-testid="org-thread-entry"][data-ack-id="${id}"]`)?.getBoundingClientRect().top ?? NaN), [w.first, w.second])
+  const quiet = { card: await seen(card), boxes: await tops() }
+  GATES.open(gate)
+  await expect.poll(async () => (await stored(request, w.id)).messages.find((m) => m.answer?.text.includes(MULCHED))?.id ?? '', { timeout: 90_000 }).not.toBe('')
+  await expect(card.getByText(MULCHED).first()).toBeVisible({ timeout: 30_000 })
+  await page.waitForTimeout(2_500)
+  const news = await seen(card)
+  console.log(`[${name}] 3b the task answered: ${JSON.stringify(news)}, boxes ${JSON.stringify(await tops())} from ${JSON.stringify(quiet.boxes)}\n[${name}] 3b server: ${JSON.stringify(reads(await stored(request, w.id)))}, status5 ${JSON.stringify((await stored(request, w.id)).status5?.thread)}`)
+  await shot('3b-task-answered')
+  expect.soft(news.greyed, 'the card is live again: something on it is his to read').toBe(false)
+  // The new answer's box is named by the page (one box may hold several of his messages with their one answer).
+  const third = news.acks[0] ?? ''
+  expect.soft(news.acks.length, `only the new answer has an Acknowledge: ${news.acks.join(' ')}`).toBe(1)
+  expect.soft([w.first, w.second], 'and it is neither of the two he acted on').not.toContain(third)
+  await expect.soft(boxOf(card, third), 'it is the box that says the answer').toContainText(MULCHED)
+  expect.soft(news.state, 'the head asks him to read again').toMatch(/Need you to read/)
+  expect.soft(Math.abs(news.top - quiet.card.top), 'the card stands where it stood when the answer came').toBeLessThanOrEqual(1)
+  // He reads it: nothing is unread now.
+  await boxOf(card, third).getByTestId('org-thread-entry-ack').scrollIntoViewIfNeeded()
+  await boxOf(card, third).getByTestId('org-thread-entry-ack').click()
+  await page.waitForLoadState('networkidle').catch(() => undefined)
+  await page.waitForTimeout(2_500)
+  const all = await seen(card)
+  console.log(`[${name}] 3c he read the new answer: ${JSON.stringify(all)}`)
+  await shot('3c-read-the-answer')
+  expect.soft(all.acks, 'no Acknowledge is left').toEqual([])
+  expect.soft(all.greyed || all.boxStays.includes(third), 'the answer he read is greyed').toBe(true)
+  expect.soft(all.state, 'the head still says a status').toBeTruthy()
+
+  // 4. His Clear all puts the greyed away.
+  const clear = page.locator(`${RAIL} [data-testid="thread-ack-stay-clear"]`).first()
+  await clear.scrollIntoViewIfNeeded()
+  await clear.click()
+  await expect(page.locator(`${RAIL} [data-testid="org-thread"][data-thread-id="${w.id}"]:not([data-copy])[data-ack-stay], ${RAIL} [data-testid="org-thread"][data-thread-id="${w.id}"]:not([data-copy]) [data-ack-stay-box]`), 'what was greyed is put away').toHaveCount(0)
+  // On this card: another card of the list the node moved meanwhile is greyed by that move and keeps its own Clear all.
+  await expect(page.locator(`${RAIL} [data-testid="org-thread"][data-thread-id="${w.id}"]:not([data-copy]) [data-testid="thread-ack-stay-clear"]`), 'nothing greyed is left to clear on it').toHaveCount(0)
+  await framesDrawn(page, 8)
+  await shot('4-cleared')
+})
+
+/** Where the card and the cards under it stand, and what its head says. */
+async function place(page: Page, id: string) {
+  return page.evaluate(([rail, id]) => {
+    const cards = Array.from(document.querySelectorAll<HTMLElement>(`${rail} [data-testid="org-thread"]:not([data-copy])`))
+    const i = cards.findIndex((c) => c.dataset.threadId === id)
+    const card = cards[i]
+    if (!card) return null
+    const shown = (e: HTMLElement | null) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden' && Number(getComputedStyle(e).opacity) > 0
+    const state = card.querySelector<HTMLElement>('[data-testid="org-thread-state"]')
+    return {
+      top: Math.round(card.getBoundingClientRect().top * 10) / 10,
+      height: Math.round(card.getBoundingClientRect().height * 10) / 10,
+      below: cards.slice(i + 1, i + 4).map((c) => Math.round(c.getBoundingClientRect().top * 10) / 10),
+      scroll: document.querySelector(`${rail} .org-rail-body`)?.scrollTop ?? 0,
+      state: shown(state) ? (state!.innerText || state!.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim() : null,
+      greyed: card.hasAttribute('data-ack-stay'),
+      boxStays: card.querySelectorAll('[data-ack-stay-box]').length,
+      labels: Array.from(card.querySelectorAll<HTMLElement>('[data-testid="thread-ack-stay-label"], [data-testid="thread-stay-sent"]')).map((e) => (e.innerText ?? '').replace(/\s+/g, ' ').trim()),
+    }
+  }, [RAIL, id] as const)
+}
+type Place = NonNullable<Awaited<ReturnType<typeof place>>>
+
+/** The card as it stands once `ready` holds and three reads in a row, 300 ms apart, find the same. */
+async function settled(page: Page, id: string, ready: (p: Place) => boolean = () => true): Promise<Place> {
+  let last = ''
+  let same = 0
+  let seen: Place | null = null
+  await expect.poll(async () => {
+    seen = await place(page, id)
+    const now = seen && ready(seen) ? JSON.stringify(seen) : ''
+    same = now && now === last ? same + 1 : 0
+    last = now
+    return same >= 2
+  }, { message: 'the card stands still', timeout: 30_000, intervals: [300] }).toBe(true)
+  return seen!
+}
+
+for (const width of WIDTHS) test(`a Done card at ${width} px: his words from its foot field put WIP in its head at his send, drawn once, nothing moves`, async ({ page, request }) => {
+  // NOT RUNNING YET: the seed below is served "Need you to read" (its done reply is stored unread), so the walk has no Done card
+  // to start from. It needs a reply stored as the node's done line stores it (src/core/org/thread-done-marks.ts: acted.how "done"),
+  // or a thread_update with state done before the page opens. The fix it is for has its unit test: tests/web/stay-head-words-out.test.ts.
+  test.fixme(true, "the seed is not a Done card yet: its done reply is served unread")
+  const id = doneWalks.get(width)!
+  const name = `done-${width}`
+  await preparePage(page, { width: Math.max(width, 800), height: 900, theme: 'light' }, FLAGS, OFF)
+  await openLead(page, look!.project, T.pond)
+  if (width < 800) await page.setViewportSize({ width, height: 844 })
+  const card = page.locator(`${RAIL} [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`).first()
+  // A thread with nothing for him is in a folded group (Done, or Closed): he opens it.
+  for (const g of ['finished', 'done']) {
+    const group = page.locator(`${RAIL} [data-testid="org-thread-group"][data-group="${g}"]`)
+    if (!(await card.count()) && (await group.count()) && (await group.getAttribute('data-open')) !== 'true') {
+      await group.getByTestId('org-thread-group-head').click()
+      await expect(group).toHaveAttribute('data-open', 'true')
+      await framesDrawn(page, 8)
+    }
+  }
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  await card.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  if (await card.getByTestId('org-thread-folded').count()) await card.getByTestId('org-thread-show').click()
+  const field = card.locator('textarea').last()
+  await expect(field, 'the card has its foot field').toBeVisible()
+  console.log(`[${name}] 0 the Done card: ${await card.getByTestId('org-thread-entry-ack').count()} Acknowledge key(s) on it, served ${JSON.stringify((await stored(request, id)).status5)}`)
+  expect((await stored(request, id)).status5?.thread, 'the server says Done').toBe('done')
+  // His send is held on its way: what the page says before the server answered is what it says at his send.
+  let letGo = () => {}
+  const out = new Promise<void>((r) => { letGo = r })
+  let held = 0
+  await page.route((url) => url.pathname.includes('/api/'), async (route) => {
+    const r = route.request()
+    if (r.method() !== 'GET' && (r.postData() ?? '').includes(MORE)) { held += 1; await out }
+    await route.continue()
+  })
+  const gate = await GATES.make(name)
+  await field.fill(`${sayDirective(ANSWER, gate)} ${MORE}`)
+  const before = await settled(page, id)
+  console.log(`[${name}] 1 before his send: ${JSON.stringify(before)}`)
+  expect(before.state, 'its head says Done before his send').toMatch(/Done/)
+  await page.screenshot({ path: `${OUT}/${name}-1-before.png` })
+  await field.press('Enter')
+  await expect.poll(() => held, { message: 'his send is on its way', timeout: 15_000 }).toBeGreaterThan(0)
+  const atSend = await settled(page, id)
+  const once = () => card.evaluate((el, words) => (el as HTMLElement).innerText.split(words).length - 1, MORE)
+  const wordsAtSend = await once()
+  console.log(`[${name}] 2 at his send, the write still out: ${JSON.stringify(atSend)}, his words drawn ${wordsAtSend} time(s)`)
+  await page.screenshot({ path: `${OUT}/${name}-2-at-send.png` })
+  expect.soft(atSend.state, 'the head says WIP at his send').toMatch(/WIP/)
+  expect.soft(wordsAtSend, 'his words are drawn at once, once').toBe(1)
+  expect.soft(Math.abs(atSend.top - before.top) + Math.abs(atSend.scroll - before.scroll), 'the card stands where it stood').toBeLessThanOrEqual(1)
+  expect.soft(Math.max(0, ...atSend.below.map((y, i) => Math.abs(y - before.below[i]!))), 'the cards below stand where they stood').toBeLessThanOrEqual(1)
+  letGo()
+  await expect.poll(async () => (await stored(request, id)).messages.some((m) => m.text.includes(MORE)), { timeout: 30_000 }).toBe(true)
+  await page.waitForLoadState('networkidle').catch(() => undefined)
+  const filed = await settled(page, id)
+  const server = await stored(request, id)
+  console.log(`[${name}] 3 filed: ${JSON.stringify(filed)}, his words drawn ${await once()} time(s); server status5 ${JSON.stringify(server.status5)}`)
+  await page.screenshot({ path: `${OUT}/${name}-3-filed.png` })
+  expect.soft(filed.state, 'the head still says WIP once the server holds his words').toMatch(/WIP/)
+  expect.soft(await once(), 'his words are drawn once').toBe(1)
+  expect.soft(Math.abs(filed.top - before.top) + Math.abs(filed.scroll - before.scroll), 'the card stands where it stood').toBeLessThanOrEqual(1)
+  expect.soft(Math.max(0, ...filed.below.map((y, i) => Math.abs(y - before.below[i]!))), 'the cards below stand where they stood').toBeLessThanOrEqual(1)
+})

@@ -198,17 +198,18 @@ afterEach(async () => {
 })
 
 describe('the list after his choice', () => {
-  it('M1 (amended 2026-12-11): his choice greys the card whole, its other box too, and the live row is drawn as at his choice: his filed words left out, the reads undone', async () => {
+  it('M1 (amended 2026-12-24): his choice on a card with another box unread greys the decision box alone, and the live row is drawn as at his choice: his filed words left out, the reads undone', async () => {
     const t = decision('th-basil0000111')
     await draw([t])
     await act(async () => { out!.state.hold!(t.id, 'choice', NOW) })
-    // His choice reads the whole card: no live Acknowledge is left beside the greyed decision.
-    expect(cardGreyed(out!.greyed, t.id)).toBe(true)
-    expect(boxGreyed(out!.greyed, t.id, boxOf(t).id), 'no box greyed apart: the card is').toBe(false)
+    // His choice reads the decision alone: the other box keeps its Acknowledge beside the greyed decision.
+    expect(cardGreyed(out!.greyed, t.id), 'never the whole card').toBe(false)
+    expect(boxGreyed(out!.greyed, t.id, DECISION_BOX)).toBe(true)
+    expect(boxGreyed(out!.greyed, t.id, boxOf(t).id), 'the unread box still his').toBe(false)
     await draw([filedRead(t, NOW)])
     const s = out!.state.threads!.find((x) => x.id === t.id)
     expect(out!.greyed.stays.has(t.id), 'the stay goes on').toBe(true)
-    expect(choseWordOf(out!.greyed, t.id), 'the card keeps his word').toBe(WORD)
+    expect(choseWordOf(out!.greyed, t.id, DECISION_BOX), 'the box keeps his word').toBe(WORD)
     expect(s, 'drawn as at his choice, from the live row').toEqual(t)
   })
 

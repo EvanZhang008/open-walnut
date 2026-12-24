@@ -395,7 +395,11 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     const had = (d: AckSeen) => !!saw?.some((s) => s.id === d.id && s.at === d.at);
     const came = !!saw && still.some((d) => !had(d));
     const read = came ? still.filter(had) : [];
-    const owed = came || how === 'answer' && (othersWait(latest.current, threadId, drawnAcks.current.get(threadId)) ?? unreadAnswerLeft(row));
+    // The whole card greys only when nothing else on it is unread by him, whatever his press on its decision was (a
+    // choice, his typed reply, an answer): while another box still waits for him the decision's box greys alone, the
+    // rest stays live, each box with its own Acknowledge, and his press reads none of them (stay-seen.ts).
+    // His Follow up from the card's own field is no press on a box: the server reads the card with it, so it greys whole as before.
+    const owed = !followUp && (came || (othersWait(latest.current, threadId, drawnAcks.current.get(threadId)) ?? unreadAnswerLeft(row)));
     // His words from the card's field keep the focus in a text field (he goes on typing in the card he writes in); a key goes on as his Acknowledge's does.
     const typed = how === 'follow-up' || how === 'reply' ? wordsPressOf(threadId) : null;
     if (typed) focusAfterWords(threadId, typed); else focusOnward(threadId, owed ? ENTRY_ROWS : CARD_ROWS, onward, owed);
@@ -404,8 +408,9 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     const was = latest.current.stays.get(threadId);
     const word = choiceWord(row, how, words);
     // What he sent, drawn where the field was from his send on (stay-sent.ts): his words, or the option he clicked marked.
-    // Only on a card greyed whole: the decision box greyed alone keeps its own answer row.
-    const sent = !owed && holdsChoice(how) && (words?.trim() || pictures) ? { text: words?.trim() ?? '', pictures, ...(word !== REPLIED_WORD ? { pick: true as const } : {}) } : null;
+    // With the decision box greyed alone too (his choice or his typed reply: else the field stood empty and greyed, his
+    // words nowhere on the card). An answer to the ask the card holds keeps its own answer row there.
+    const sent = (!owed || how !== 'answer') && holdsChoice(how) && (words?.trim() || pictures) ? { text: words?.trim() ?? '', pictures, ...(word !== REPLIED_WORD ? { pick: true as const } : {}) } : null;
     setHeld((h) => { const next = withRead(stayChose(h.m, row, Date.now(), word, owed, words ?? ''), row, read); return { key: h.key, m: sent ? withSent(next, threadId, sent) : next }; });
     const end = beginOut(out.current, threadId);
     // Held in place, the card goes nowhere at his press: a move meanwhile is the node's (heldNoLeave).

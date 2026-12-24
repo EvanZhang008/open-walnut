@@ -105,6 +105,9 @@ const ALWAYS = () => true;
 /** A reply of his this card sent: `m` as the server filed it, or his words while they are on their way (`sending`). */
 interface SentHere { m: OrgThreadMessage; sending?: true; whole?: boolean }
 
+/** No words of his to say under the card. */
+const NONE_SENT: never[] = [];
+
 export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, snoozed, listed, foldable = true, approvals, foldPlace, focused = false, readWhole }: {
   node: string;
   /** Drawn in a bound room (the top of a chat): its title is not renamed there, as the node's own card's. */
@@ -282,7 +285,10 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // Which press sent it is known as soon as it is drawn, never by a later press.
   useEffect(() => { if (sent.some((x) => x.whole === undefined)) setSent((was) => was.map((x) => (x.whole === undefined ? { ...x, whole: cardHeld } : x))); }, [sent, cardHeld]);
   // One on its way is said only where nothing else says it: its decision greyed alone.
-  const justSent = sent.filter((x) => (x.sending ? choiceHeld && !cardHeld : !(cardHeld && x.whole)) && !saidThere(x.m)).map((x) => (x.sending ? { ...x.m, sending: true as const } : x.m));
+  // The decision greyed alone holds what he sent in its own box (the stay's `sent`: his words where the field was, the option he
+  // picked marked): said there, so never a second time under the card (2026-12-24: the card grew 65 to 82 px at his reply).
+  const saidInBox = choiceHeld && !cardHeld && !!stays.stays.get(t.id)?.sent;
+  const justSent = saidInBox ? NONE_SENT : sent.filter((x) => (x.sending ? choiceHeld && !cardHeld : !(cardHeld && x.whole)) && !saidThere(x.m)).map((x) => (x.sending ? { ...x.m, sending: true as const } : x.m));
   const mayHold = useHoldsPresses();
   // Where his words go: that task's session, not this node's (both of the card's boxes say it). Beside the
   // decision's held field, never in it: the field keeps only its own room (stay-said.tsx HeldField).

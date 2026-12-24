@@ -144,9 +144,7 @@
 .org-thread.is-keys-below[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-start { position: static; transform: none; order: 2; margin-block: 1px; margin-inline-start: auto; }
 .org-thread.is-keys-below[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-start .btn { margin-block: 0; }
 .org-thread.is-keys-below[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-start ~ :is(.btn, .ask-card-tools) { display: none; }
-/* The whole card greyed: its head's status too gives way to "Acknowledged" at its keys. */
-.org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) > .org-thread-head .org-thread-state,
-.org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) > .ask-card > .ask-card-title > .org-thread-state { visibility: hidden; }
+/* The whole card greyed: its head keeps its status word and dot, greyed with it; what he did is said at its keys. */
 /* What the keyboard reaches in a message scrolls clear of the pinned name and of the pinned last rows. */
 .org-thread.is-keys-below .org-thread-box .btn,
 .org-thread.is-keys-below .org-thread-box a[href],

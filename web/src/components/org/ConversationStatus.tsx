@@ -10,6 +10,7 @@ import { NoticeStatus } from '@/components/common/NoticeCard';
 import { pointInTime } from '@/utils/time';
 import { boxStatusOf, cardHeadStatus, conversationsOf, headBadgeOf, heldHeadStatus, STATUS_LOOK, withSnoozesOf, type HeadStatus, type ServedStatus5, type ThreadConversations } from './conversation-status';
 import { placeOnly } from './ack-stay-place';
+import { headLeft } from './stay-head-part';
 import type { AckStays } from './ack-stay';
 import { useAckStaysOf } from './ack-stay-store';
 import type { ThreadBadge } from './thread-badge';
@@ -105,7 +106,15 @@ export function useHeadStatus(t: OrgThread | undefined, boxes: Pick<CardBoxes, '
     return cardHeadStatus(c, boxes, { closed, cardKey: cardKey && done !== WHOLE, ...(done ? { greyed: (a: { id: string; at: string }) => done === WHOLE || read.includes(`${a.id}@${a.at}`) || read.includes(`${a.id}@`) } : {}) });
   }, [c, below, boxes, closed, cardKey, done]);
   const atPress = useStayHeld(id, now, { grey: true });
-  const status = atPress === now ? now : heldHeadStatus(atPress, now);
+  // What his presses leave on it, from the one status list (stay-head-part.ts): the head says it from his press on.
+  // The whole card by his words (a choice, a reply, a Follow up): a Snooze or an Approve files none and leaves the thread where it stood.
+  const words = useAckStaysOf((m) => { const s = id ? m.stays.get(id) : undefined; return !!s?.said && !!s.pressWords?.length; });
+  const left = useMemo(() => (t && c?.of && below ? headLeft(t, done === WHOLE ? (words ? 'card' : null) : done && done !== PENDING ? done.split(' ') : null) : null), [t, c, below, done, words]);
+  const held = atPress === now && !left ? now : heldHeadStatus(atPress, now, left);
+  // His press on the card's last box is out (nothing says yet): the head goes on saying what it said, never the word from before an earlier press.
+  const [last, setLast] = useState(held);
+  const status = done === PENDING ? last ?? held : held;
+  if (last !== status) setLast(() => status);
   const back = below && c?.of && Object.values(c.of.status5.messages).includes('wait') ? (c.of.state === 'needs' ? 'decide' : 'read') : null;
   // The room at his press (its word's, or the wider one kept for it) outlives the grey and what he put aside: with less of it the name wrapped anew (390 px: 23 px).
   const room = useStayHeld(id, back ?? now);

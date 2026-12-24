@@ -230,10 +230,17 @@ const TO_READ: ReadonlySet<HeadStatus> = new Set<HeadStatus>(['read', 'fyi']);
  * `now` what it would say unheld (null: his press is still out, nothing says yet). Nothing new comes in under his hand: a status that asks something of him waits until
  * the hold ends, and a decision he answered stays as at his press. But the head never goes on asking
  * for what he has done: from to read to anything that asks nothing of him, it says that (2026-12-23: every
- * message of a card Acknowledged but one snoozed, its head "Need you to read" until his Clear all). Pure.
+ * message of a card Acknowledged but one snoozed, its head "Need you to read" until his Clear all).
+ * `left`: what his presses leave on the card, the thread's status once they are written (thread-pressed.ts leftOnPress,
+ * from the one status list). Known, the head says it from the press on, after a choice too, while the card still says
+ * the decision he has just answered or the word it had at his press (the server has said nothing new of it yet):
+ * "Need you to read" while another answer is unread, the node's work once nothing is his (his words on a Done card: WIP
+ * at his send). What the card says now stands as soon as a message with a live key asks him to read, or it is another
+ * word than at his press that asks nothing of him. A press that did not go ends the hold: the old word is back. Pure.
  */
-export function heldHeadStatus(was: HeadStatus | null, now: HeadStatus | null): HeadStatus | null {
+export function heldHeadStatus(was: HeadStatus | null, now: HeadStatus | null, left: HeadStatus | null = null): HeadStatus | null {
   if (!was || !now) return was;
+  if (left) return TO_READ.has(now) || (!ASKS_HIM.has(now) && now !== was) ? now : left;
   // A decision he answered stays as at his press, whatever else asks.
   if (ASKS_HIM.has(was) && !TO_READ.has(was)) return was;
   // His Undo: the message asks to be read again, also on a card drawn anew since the press (List, Tree, List), whose

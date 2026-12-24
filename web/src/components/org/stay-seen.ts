@@ -1,24 +1,23 @@
 /**
- * What his card showed at his press, for the server to read with his choice or reply on its decision
- * (src/core/org/choice-reads-seen.ts): every box the card draws with its own Acknowledge, as its list
- * was last told (useAckStay.tsx AckStayDrawnOfContext), the same list "Acknowledge all" sends. Read at
- * the press, before the card greys: an answer that came after it is never in it. Undefined outside a
- * list that holds its cards (threads_ack_stays off): the server then reads as it did.
+ * What his choice or reply on a card's decision reads beside the decision itself: nothing. His press reads
+ * the one thing he pressed, so every other box of the card he has not read keeps its own Acknowledge and
+ * stays unread, the ones that stood there as he began to type too: the card greys whole only when nothing
+ * else on it is his (useAckStay.tsx hold). So the page names no other box with his press (none: []), and
+ * the server reads the decision's box alone (src/core/org/choice-reads-seen.ts with an empty list:
+ * choice-reads.ts choiceReadOn). Undefined outside a list that holds its cards (threads_ack_stays off):
+ * the server then reads as it did.
+ * Before, it named every box the card drew with its own Acknowledge as he began his words (words-begun.ts
+ * cardAsBegun), and his answer read them all and greyed the card whole over answers he had not read.
  */
 import { useContext } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { AckStayDrawnOfContext } from './useAckStay';
 import type { AckSeen } from './thread-left';
-import { cardAsBegun } from './words-begun';
 
-/**
- * The read of what the card `threadId` shows now, called at his press (none on it: []; not known: undefined);
- * `draft`: words he typed there read only what stood on it as he began them (words-begun.ts).
- */
+const NONE: AckSeen[] = [];
+
+/** The read of what his press on the decision of card `threadId` names beside it, called at his press: none (not known outside a holding list: undefined). */
 export function useSeenAtPress(threadId: string): (draft?: string) => AckSeen[] | undefined {
   const drawnOf = useContext(AckStayDrawnOfContext);
-  return useLeanCallback((draft?: string): AckSeen[] | undefined => {
-    const drawn = drawnOf?.(threadId);
-    return drawn && cardAsBegun(draft, drawn).map(({ id, at }) => ({ id, at }));
-  }, [drawnOf, threadId]);
+  return useLeanCallback((_draft?: string): AckSeen[] | undefined => (drawnOf?.(threadId) ? NONE : undefined), [drawnOf, threadId]);
 }

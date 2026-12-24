@@ -24,7 +24,7 @@ const OUT = process.env.STAYS_OUT ?? 'test-results/thread-stays'
 /** The switches he runs with: every Threads one but the three he keeps off. */
 const OFF = ['inbox_needs_threads', 'threads_auto_merge', 'threads_request_view']
 const FLAGS = EXPERIMENTAL_FEATURES.map((f) => f.id as string).filter((id) => id.includes('thread') && !OFF.includes(id))
-const WALKS = (process.env.STAYS_WALKS ?? 'foot,box,unread,clear').split(',')
+const WALKS = (process.env.STAYS_WALKS ?? 'foot,box,unread,clear,part').split(',')
 const WIDTHS = (process.env.STAYS_WIDTHS ?? '1560').split(',').map(Number)
 const made: string[] = []
 let restore: RestoreServerFlags | null = null
@@ -65,6 +65,8 @@ test.beforeAll(async ({ request }) => {
       decision(hose, 'Garden hose', 'A long hose or two short ones for the beds?', 'One long hose', 'Two short hoses', 20),
       decision(`th-${`0e${i.toString(16)}a3`.padStart(12, '0')}`, 'Seed trays', 'Peat trays or plastic ones for the seedlings?', 'Peat trays', 'Plastic trays', 30),
     ]
+    // The `part` walk: an answer he has not read stands above the decision, a box with its own Acknowledge.
+    if (walk.startsWith('part')) (threads[0] as { messages: unknown[] }).messages = [{ id: `tm-${`0e${i.toString(16)}b1`.padStart(12, '0')}`, at: at(40), text: 'Is the sill sunny enough for basil?', by: 'human', via: 'follow-up', answer: { text: 'Yes: it gets six hours of sun.', at: at(35) } }]
     fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, JSON.stringify({ version: 1, taskId: lead, threads }))
     await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead })
     walks.set(walk, { project, lead, sid: '', pot, hose })
@@ -173,7 +175,7 @@ const ANSWER2 = ['Yes: it has three holes and a saucer, so basil roots do not si
 /** Drawn under the same heading (thread-groups.ts headOf: To read is drawn under Needs you). */
 const sameGroup = (a: string | null, b: string | null) => a === b || (!!a && !!b && headOf(a as ThreadGroup) === headOf(b as ThreadGroup))
 
-for (const WIDTH of WIDTHS) for (const kind of WALKS.filter((w) => w !== 'clear')) {
+for (const WIDTH of WIDTHS) for (const kind of WALKS.filter((w) => w !== 'clear' && w !== 'part')) {
   const walk = `${kind}@${WIDTH}`
   test(`${kind} at ${WIDTH} px: his next words on a card his reply holds grey it where it stands`, async ({ page, request }) => {
     const { w } = await open(page, walk, WIDTH)
@@ -330,4 +332,44 @@ for (const WIDTH of WIDTHS) if (WALKS.includes('clear')) test(`clear at ${WIDTH}
   // Let go: no longer greyed.
   for (const i of [0, 1]) expect.soft(!cleared[i] || !cleared[i]!.greyed, `card ${i} let go at his Clear all`).toBe(true)
   await expect(rail.getByTestId('thread-ack-stay-clear'), 'nothing greyed is left to clear').toHaveCount(0)
+})
+
+for (const WIDTH of WIDTHS) if (WALKS.includes('part')) test(`part at ${WIDTH} px: his choice on a card with an answer he has not read greys the decision's box alone, and the card stays his to read where it is`, async ({ page }) => {
+  // The whole card greys only when nothing on it is unread by him (2026-12-24). Before, his choice greyed the card
+  // whole, hid the unread answer's Acknowledge and read it for him, and the head said nothing till Clear all.
+  const { rail, w } = await open(page, `part@${WIDTH}`, WIDTH)
+  const card = await openCard(page, w.pot)
+  const answer = card.locator('[data-testid="org-thread-entry"][data-kind="answer"]')
+  const decision = card.locator('[data-testid="org-thread-entry"][data-kind="decision"]')
+  const head = card.getByTestId('org-thread-state').first()
+  const at = () => card.evaluate((el) => ({ top: Math.round(el.getBoundingClientRect().top - document.querySelector('[data-testid="org-rail"] [data-testid="org-thread-groups"]')!.getBoundingClientRect().top), group: el.closest<HTMLElement>('[data-testid="org-thread-group"]')?.dataset.group ?? null }))
+  await expect(answer.getByTestId('org-thread-entry-ack'), 'the answer above the decision is unread, with its own Acknowledge').toBeVisible()
+  await expect(head).toContainText('Need you to decide')
+  const was = await at()
+  await shot(page, `part-${WIDTH}-1-before`)
+  // He chooses.
+  await decision.getByTestId('org-answer-option').first().click()
+  await expect(decision, 'the decision box greys').toHaveAttribute('data-ack-stay-box', '')
+  await expect(card, 'never the card whole').not.toHaveAttribute('data-ack-stay', '')
+  await expect(card.locator('[data-ack-stay-box]'), 'no other box greys').toHaveCount(1)
+  await expect(head, 'the head says what is left for him, at his press').toContainText('Need you to read')
+  await expect(head).toBeVisible()
+  await expect(answer.getByTestId('org-thread-entry-ack'), 'the unread answer keeps its own Acknowledge').toBeVisible()
+  await page.waitForLoadState('networkidle').catch(() => undefined)
+  await still(page, w.pot, 4)
+  expect.soft(await at(), 'the card where it was at his choice').toEqual(was)
+  await expect(answer.getByTestId('org-thread-entry-ack'), 'his choice read nothing else: still unread once the server filed it').toBeVisible()
+  await shot(page, `part-${WIDTH}-2-chose`)
+  // His Clear all puts away the greyed box only.
+  await rail.getByTestId('thread-ack-stay-clear').first().click()
+  await expect(card.locator('[data-ack-stay-box]'), 'the greyed box is put away').toHaveCount(0)
+  await expect(rail.getByTestId('thread-ack-stay-clear')).toHaveCount(0)
+  await still(page, w.pot, 4)
+  await expect(card, 'the card never left').toHaveCount(1)
+  const now = await at()
+  expect.soft(now.top - was.top, 'the card moved at his Clear all').toBe(0)
+  expect.soft(sameGroup(now.group, was.group), `still under its heading: ${now.group}`).toBe(true)
+  await expect(head).toContainText('Need you to read')
+  await expect(answer.getByTestId('org-thread-entry-ack'), 'the unread answer is still his to read').toBeVisible()
+  await shot(page, `part-${WIDTH}-3-cleared`)
 })

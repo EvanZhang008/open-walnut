@@ -285,14 +285,15 @@ const DECISION_ROOTS = [DECISION_ROWS, CARD_ROWS] as const;
  * The label is one element whether its keys are drawn or not, and carries the focus it holds into the slot, so
  * the focus on it (ack-stay-focus.ts focusOwnLabel) is never dropped to the page by a redraw (review ov6 r2 M2).
  */
-export function StayLabel({ on, scope, roots, place, word = ACK_WORD, short, undo, act, went = false, clear, final = false }: { on: boolean; scope: string; roots?: readonly string[]; place: 'start' | 'end' | 'tools' | 'head'; word?: string; /** `went`: the one word drawn in its place where a row has no room for the sentence (thread-keys-below.css); the sentence stays the label's name. */ short?: string; undo?: () => void; act?: { word: string; press: (from: HTMLElement) => void }; went?: boolean; clear: StayClear | null | undefined; final?: boolean }) {
+export function StayLabel({ on, scope, within, roots, place, word = ACK_WORD, short, undo, act, went = false, clear, final = false }: { on: boolean; scope: string; /** The one part of `scope` the label quiets, when it greys that part alone and stands outside it (a decision's box, its word in the card's tools row): the rest of the card stays live. */ within?: string; roots?: readonly string[]; place: 'start' | 'end' | 'tools' | 'head'; word?: string; /** `went`: the one word drawn in its place where a row has no room for the sentence (thread-keys-below.css); the sentence stays the label's name. */ short?: string; undo?: () => void; act?: { word: string; press: (from: HTMLElement) => void }; went?: boolean; clear: StayClear | null | undefined; final?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
   const presses = useContext(StayKeysInViewContext);
   useLayoutEffect(() => {
     // A decision drawn with no card around it (the chat's, a conversation's): its own box.
-    const host = ref.current?.closest<HTMLElement>(scope) ?? ref.current?.closest<HTMLElement>(DECISION_ROWS);
+    const around = ref.current?.closest<HTMLElement>(scope) ?? ref.current?.closest<HTMLElement>(DECISION_ROWS);
+    const host = within ? around?.querySelector<HTMLElement>(within) : around;
     return host ? quietControls(host) : undefined;
-  }, [on, scope]);
+  }, [on, scope, within]);
   // A press no Undo takes back says so in words where the Undo would be.
   const noted = !!presses && final && !undo && !act;
   // Drawn as a slot of keys, or as its word alone, in one element either way (draw).
@@ -417,7 +418,13 @@ function ClearKey({ clear }: { clear: StayClear }) {
  */
 export function CardStayTools({ threadId }: { threadId: string }) {
   const m = useAckStaysFor(threadId);
-  if (!cardGreyed(m, threadId) || !typedOf(m, threadId)) return null;
+  const clear = useStayClear();
+  if (!typedOf(m, threadId)) return null;
+  // His typed reply greyed the decision's box alone (something else on the card is still unread by him): its word stands
+  // here too, as on a card greyed whole: his words fill the held field, which says only "Sent" (2026-12-24). It quiets
+  // the decision's box alone (`within`): every other key of the card stays live, the unread answer's Acknowledge first.
+  if (!cardGreyed(m, threadId) && boxGreyed(m, threadId, DECISION_BOX)) return <StayLabel on scope={CARD_ROWS} within={DECISION_ROWS} place="tools" word={choseWordOf(m, threadId, DECISION_BOX) ?? ACK_WORD} clear={clear} final={pressFinal(m, threadId, DECISION_BOX)} />;
+  if (!cardGreyed(m, threadId)) return null;
   return <TypedStayLabel m={m} threadId={threadId} place="tools" />;
 }
 

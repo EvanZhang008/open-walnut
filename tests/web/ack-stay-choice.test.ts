@@ -125,16 +125,18 @@ describe('his choice on a decision', () => {
     expect(cardGreyed(out!.greyed, t.id)).toBe(false)
   })
 
-  it('greys the card whole, every box of it, also when another answer on the card is still unread (amended 2026-12-11: his choice reads the whole card)', async () => {
+  it('greys the decision box alone when another answer on the card is still unread: the whole card greys only when nothing else on it is unread (2026-12-24)', async () => {
     const t = decision('th-basil0000003', true)
     await draw([t])
     await act(async () => { out!.state.leave!(t.id, 'choice', NOW, 'card-1') })
-    expect(leave).toHaveBeenCalledWith(t.id, 'choice', NOW, undefined)
-    expect(cardGreyed(out!.greyed, t.id)).toBe(true)
-    expect(choseWordOf(out!.greyed, t.id)).toBe(choseWord(NOW))
+    expect(leave, 'his choice names no other box: the server reads the decision alone').toHaveBeenCalledWith(t.id, 'choice', NOW, undefined)
+    expect(cardGreyed(out!.greyed, t.id), 'never the whole card').toBe(false)
+    expect(boxGreyed(out!.greyed, t.id, DECISION_BOX)).toBe(true)
+    expect(choseWordOf(out!.greyed, t.id, DECISION_BOX)).toBe(choseWord(NOW))
     // Filed at work: the card keeps its group and its decision as he saw it until the timer.
     await draw([filed(t, NOW)])
-    expect(cardGreyed(out!.greyed, t.id)).toBe(true)
+    expect(boxGreyed(out!.greyed, t.id, DECISION_BOX)).toBe(true)
+    expect(cardGreyed(out!.greyed, t.id)).toBe(false)
     expect(drawn(t.id)!.state).toBe('needs')
     expect(drawn(t.id)!.options).toEqual(t.options)
     await advance(ACK_STAY_MS)
@@ -161,12 +163,14 @@ describe('his choice on a decision', () => {
     await draw([u], false, { [u.id]: [] })
     await act(async () => { out!.state.hold!(u.id, 'answer', 'Wait two weeks') })
     expect(cardGreyed(out!.greyed, u.id)).toBe(true)
-    // A typed reply on the thread's own decision of a card with an unread box greys it whole (it sends `seen`).
+    // A typed reply on the thread's own decision of a card with an unread box follows the same rule (2026-12-24).
     await advance(ACK_STAY_MS)
     const v = decision('th-basil0000017', true)
     await draw([v], false, { [v.id]: [{ id: v.messages[1]!.id, at: iso(-12) }] })
     await act(async () => { out!.state.hold!(v.id, 'reply', 'Plant half now') })
-    expect(cardGreyed(out!.greyed, v.id)).toBe(true)
+    expect(cardGreyed(out!.greyed, v.id)).toBe(false)
+    expect(boxGreyed(out!.greyed, v.id, DECISION_BOX)).toBe(true)
+    expect(boxGreyed(out!.greyed, v.id, v.messages[1]!.id), 'the unread box still his').toBe(false)
   })
 
   it('a refused choice brings the card back live', async () => {
@@ -204,14 +208,15 @@ describe('his choice on a decision', () => {
     expect(drawn(t.id)).toBeUndefined()
   })
 
-  it('a card of a task below with an answer still unread greys whole and stays drawn as at his press when its row leaves the lead\'s list', async () => {
+  it('a card of a task below with an answer still unread greys its decision box and stays drawn as at his press when its row leaves the lead\'s list', async () => {
     const t = decision('th-basil0000008', true, 'task-below-1')
     await draw([t])
     await act(async () => { out!.state.leave!(t.id, 'choice', NOW, 'card-1') })
-    expect(cardGreyed(out!.greyed, t.id)).toBe(true)
+    expect(boxGreyed(out!.greyed, t.id, DECISION_BOX)).toBe(true)
+    expect(cardGreyed(out!.greyed, t.id), 'the answer is still his to read').toBe(false)
     // His words filed on the task below: the lead's list holds the thread no more.
     await draw([])
-    expect(cardGreyed(out!.greyed, t.id), 'the card still greyed').toBe(true)
+    expect(boxGreyed(out!.greyed, t.id, DECISION_BOX), 'the box still greyed').toBe(true)
     expect(drawn(t.id), 'its card still drawn as at his press').toEqual(t)
     await advance(ACK_STAY_MS)
     expect(drawn(t.id)).toBeUndefined()
@@ -223,7 +228,7 @@ describe('his choice on a decision', () => {
       await draw([t])
       await act(async () => { out!.state.leave!(t.id, 'choice', NOW, 'card-1') })
       await draw([filedRead(t, NOW)])
-      expect(cardGreyed(out!.greyed, t.id), `${owner ?? 'own'}: the card greyed whole`).toBe(true)
+      expect(boxGreyed(out!.greyed, t.id, DECISION_BOX), `${owner ?? 'own'}: the decision box greyed`).toBe(true)
       expect(drawn(t.id), `${owner ?? 'own'}: drawn as at his press`).toEqual(t)
       // His row with another id, and the old one gone (a thread of a task below filed anew): the old card stays as at his press.
       await draw([{ ...filedRead(t, NOW), id: `${t.id.slice(0, 12)}new` } as Thread])
@@ -232,12 +237,13 @@ describe('his choice on a decision', () => {
     }
   })
 
-  it('greys the whole card also when the card draws another box with its own Acknowledge, and when it draws none', async () => {
-    // Its answers all read on the row, but a node update box on the card still carries its Acknowledge: his choice reads it too.
+  it('greys the decision box alone when the card draws another box with its own Acknowledge, and the whole card when it draws none', async () => {
+    // Its answers all read on the row, but a node update box on the card still carries its Acknowledge: it stays his to read.
     const t = decision('th-basil0000011')
     await draw([t], true, { [t.id]: [{ id: 'description', at: iso(-11) }] })
     await act(async () => { out!.state.leave!(t.id, 'choice', NOW, 'card-1') })
-    expect(cardGreyed(out!.greyed, t.id), 'the whole card, no live Acknowledge left in it').toBe(true)
+    expect(cardGreyed(out!.greyed, t.id), 'not the whole card: a live Acknowledge is left in it').toBe(false)
+    expect(boxGreyed(out!.greyed, t.id, DECISION_BOX)).toBe(true)
     await advance(ACK_STAY_MS)
     // An answer the row reads as unread, read on the card as drawn (its known mark): no box carries an Acknowledge, so the card greys whole.
     const u = decision('th-basil0000012', true)

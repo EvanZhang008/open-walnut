@@ -22,6 +22,7 @@ import { useMinuteNow } from '@/utils/minute-clock';
 import { AckStayDrawnOfContext } from './useAckStay';
 import { useAckStaysFor } from './ack-stay-store';
 import { stateWordOf } from './stay-words';
+import { useKeysBelow } from './keys-below';
 import { STATUS5_WORDS } from '../../../../src/core/org/thread-status5';
 
 /**
@@ -42,7 +43,10 @@ export const UNREAD_REPLY_WORDS = 'A reply you have not read';
 export function ThreadState({ badge, threadId, signal = false, was, unread = false }: { badge: ThreadBadge; threadId?: string; signal?: boolean; /** The word it had at his press, on a card outside a list's stay: its room is kept. */ was?: string | undefined; unread?: boolean }) {
   const stays = useAckStaysFor(threadId ?? '');
   const drawnOf = useContext(AckStayDrawnOfContext);
-  const chose = threadId === undefined || !stays.stays.has(threadId) ? undefined : headWordOf(stays, threadId, drawnOf?.(threadId));
+  // threads_keys_below: the head says the thread's status at all times, greyed or not (the badge: the status list's word
+  // through conversation-status.ts heldHeadStatus), and what he did is said where he did it (stay-label.tsx), never in its place.
+  const below = useKeysBelow();
+  const chose = below || threadId === undefined || !stays.stays.has(threadId) ? undefined : headWordOf(stays, threadId, drawnOf?.(threadId));
   // Another's write took it out of the list: the state it has now, never the one it stood in, or no word (gone-stay.ts), in
   // the room of the word it had, so its title wraps as it did.
   const stay = threadId === undefined ? undefined : stays.stays.get(threadId);

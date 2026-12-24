@@ -285,8 +285,12 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     expect((await noteBoxes(card)).containers, 'the decision\'s field has its controls row drawn').toBeGreaterThan(0)
     await decision.getByTestId('org-thread-popped-send').click()
     await posted
-    // B: his words where the field was, at once, with "Sent"; the whole card greyed.
-    await expect(card, 'greyed whole in place').toHaveAttribute('data-ack-stay', '')
+    // B: his words where the field was, at once, with "Sent". The answer above the decision is unread, so the decision's
+    // box greys alone (the whole card greys only when nothing on it is unread by him, 2026-12-24) and the head keeps its status word.
+    await expect(decision, 'the decision\'s box greyed in place').toHaveAttribute('data-ack-stay-box', '')
+    await expect(card, 'never the card whole while an answer on it is unread').not.toHaveAttribute('data-ack-stay', '')
+    await expect(card.locator('[data-ack-stay-box]'), 'no other box greys').toHaveCount(1)
+    await expect(card.getByTestId('org-thread-state').first(), 'the head keeps its status word').toHaveText(/\S/)
     const said = card.getByTestId('thread-stay-said')
     await expect(said, 'his words on the card').toBeVisible()
     await expect(said, 'his own words, whole').toHaveText(words)
@@ -309,8 +313,8 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
       await expect(options.nth(i), `option ${i + 1} out of the keyboard's way`).toHaveAttribute('aria-disabled', 'true')
       await expect(options.nth(i), `option ${i + 1} not marked`).not.toHaveAttribute('data-chosen', 'true')
     }
-    // E (amended): no live Acknowledge in a card he replied on.
-    await expect(first.getByTestId('org-thread-entry-ack'), 'no live Acknowledge above it').not.toBeVisible()
+    // E (2026-12-24): the answer he has not read keeps its own Acknowledge, live, in a card he replied on.
+    await expect(first.getByTestId('org-thread-entry-ack'), 'the unread answer above it keeps its Acknowledge').toBeVisible()
     await framesDrawn(page, 4)
     const reply = await heldWell(page, card, before.height, 'right after his reply')
     // The field is kept under the held box (one tree): its parts and every other part of the card keep their boxes.
@@ -325,7 +329,7 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     await touchLead(request)
     await page.waitForResponse((r) => new URL(r.url()).pathname === `/api/v1/tasks/${ids.lead}/threads/${id}` && r.ok(), { timeout: 30_000 })
     await framesDrawn(page, 4)
-    await expect(card).toHaveAttribute('data-ack-stay', '')
+    await expect(decision, 'the decision\'s box still greyed').toHaveAttribute('data-ack-stay-box', '')
     await expect(said).toBeVisible()
     // C: the answer to his reply comes: the grey ends at once, the card in its place, his words and the answer on it.
     const top = (await card.boundingBox())!.y
@@ -390,7 +394,11 @@ test(`${STAY_KINDS.choice!.walk}: the option he clicked marked, no blank, no dea
   expect((await noteBoxes(card)).containers, 'the decision\'s field has its controls row drawn').toBeGreaterThan(0)
   await decisionOf(card).getByTestId('org-answer-option').filter({ hasText: 'Leaf compost' }).click()
   await posted
-  await expect(card).toHaveAttribute('data-ack-stay', '')
+  // The answer above the decision is unread: his choice greys the decision's box alone, and that answer keeps its Acknowledge (2026-12-24).
+  await expect(decisionOf(card), 'the decision\'s box greyed in place').toHaveAttribute('data-ack-stay-box', '')
+  await expect(card, 'never the card whole while an answer on it is unread').not.toHaveAttribute('data-ack-stay', '')
+  await expect(card.locator('[data-ack-stay-box]'), 'no other box greys').toHaveCount(1)
+  await expect(card.getByTestId('org-thread-entry-ack').first(), 'the unread answer above it keeps its Acknowledge').toBeVisible()
   await expect(card.getByTestId('thread-ack-stay-label')).toHaveText(choseWord('Leaf compost'))
   await expect(decisionOf(card).locator('[data-testid="org-answer-option"][data-chosen="true"]'), 'the one he clicked marked').toHaveText(/Leaf compost/)
   await expect(card.getByTestId('thread-stay-said'), 'no words of his for a click').toHaveCount(0)
@@ -609,7 +617,9 @@ for (const { width, k } of WIDTHS) {
       expect(lines.every((l) => l.seen), 'it is drawn').toBe(true)
       await lineShot(card, `long-name-${width}-1-before`)
       await card.getByTestId('org-thread-popped-send').click()
-      await expect(card, 'greyed whole in place').toHaveAttribute('data-ack-stay', '')
+      // The answer above the decision is unread: the decision's box greys alone (2026-12-24).
+      await expect(decisionOf(card), 'the decision\'s box greyed in place').toHaveAttribute('data-ack-stay-box', '')
+      await expect(card, 'never the card whole while an answer on it is unread').not.toHaveAttribute('data-ack-stay', '')
       await framesDrawn(page, 4)
       await lineShot(card, `long-name-${width}-2-after-reply`)
       const after = await goesToLines(card)

@@ -117,6 +117,8 @@ function needs(id: string, title: string, min: number): Thread {
     messages: [{ id: `tm-${id.slice(3, 11)}`, at: iso(-40), text: `How is the ${title}?`, via: 'chat', answer: { text: `The ${title} has two dead limbs.`, at: iso(min) } }],
   } as unknown as Thread
 }
+/** `t` with its answer read: nothing on it is left unread by him, so his words from its own field grey it whole (2026-12-24: with an answer unread they grey nothing, below). */
+const read = (t: Thread): Thread => ({ ...t, messages: t.messages.map((m) => ({ ...m, readAt: iso(-1), answer: { ...m.answer!, readAt: iso(-1) } })) }) as unknown as Thread
 /** As the server files the press: his Follow up makes it the node's turn; his Snooze puts it aside. */
 function filed(t: Thread, how: 'follow-up' | 'snooze'): Thread {
   return {
@@ -184,7 +186,8 @@ afterEach(async () => {
 for (const atOnce of [true, false]) {
   describe(`the Threads list, ${atOnce ? 'through the store\'s leave' : 'the list\'s hold'}`, () => {
     it.each(KEYS.map((k) => [k.how, k] as const))('%s greys the card in place, drawn as at his press, till the stay ends', async (_how, key) => {
-      const rows = [needs('th-apple000001', 'apple tree', -5), needs('th-pear0000001', 'pear tree', -10), needs('th-plum0000001', 'plum tree', -20)]
+      const pear = needs('th-pear0000001', 'pear tree', -10)
+      const rows = [needs('th-apple000001', 'apple tree', -5), key.how === 'follow-up' ? read(pear) : pear, needs('th-plum0000001', 'plum tree', -20)]
       const mid = rows[1]!
       await draw(rows, atOnce, LIST)
       await act(async () => { await key.run(out!.state, mid) })
@@ -246,7 +249,7 @@ describe('his Undo of a new time on a card snoozed already (review M1)', () => {
 
 describe('a folded group\'s news dot on a card he pressed (review M2)', () => {
   it('stays dark while the card is greyed, and lights at once when news ends its grey', async () => {
-    const rows = [needs('th-apple000001', 'apple tree', -5), needs('th-pear0000001', 'pear tree', -10)]
+    const rows = [needs('th-apple000001', 'apple tree', -5), read(needs('th-pear0000001', 'pear tree', -10))]
     const pear = rows[1]!
     await draw(rows, false, LIST)
     await act(async () => { await KEYS[0]!.run(out!.state, pear) })

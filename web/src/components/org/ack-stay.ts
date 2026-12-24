@@ -403,11 +403,13 @@ export function boxPressMoved(m: AckStays, row: OrgThread, owed: boolean, now: n
  * An answer of the node's that he has not read is left on `t` (the server's row after his press).
  * Closed by his press, nothing is left: a read that closes the card is filed as his Acknowledge's
  * close, with no read mark on its answers. Holding words alone are no answer (waitsForAnswer: the
- * record's reading, never the told one (still-waits.ts), as every reader of what is unread). Pure.
+ * record's reading, never the told one (still-waits.ts), as every reader of what is unread).
+ * `but`: the boxes his presses greyed, each the message it reads (a box's Acknowledge names its message's id): read
+ * by him already, whatever a list that read before his press was filed still says. Pure.
  */
-export function unreadAnswerLeft(t: OrgThread): boolean {
+export function unreadAnswerLeft(t: OrgThread, but?: ReadonlySet<string>): boolean {
   if (t.closed) return false;
-  return t.messages.some((m) => !waitsForAnswer(t, m) && !m.readAt && !(m.answer as { readAt?: string } | undefined)?.readAt);
+  return t.messages.some((m) => !but?.has(m.id) && !waitsForAnswer(t, m) && !m.readAt && !(m.answer as { readAt?: string } | undefined)?.readAt);
 }
 
 /** The stay as it was before his press on the last box (stayLastBox): its `kept` only if it had it. Pure. */

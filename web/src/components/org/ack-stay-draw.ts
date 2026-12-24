@@ -9,7 +9,9 @@ import { summaryAt, waitsForAnswer } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import type { StayHold } from './thread-moves';
 import { REPLIED_WORD } from './stay-words';
-import { DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, greyedAgain, hisDoing, newerForHim, placeAfterUndo, placeOf, placeOnly, readBase, readOf, rowOf, undoAnswered, undoAtOnce, undoRefused, undoStay, type AckStays, type FiledPress, type Stay } from './ack-stay';
+import { answersReadOn, type AckSeen } from './thread-left';
+import { leftOnPress } from './thread-pressed';
+import { DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, greyedAgain, hisDoing, newerForHim, placeAfterUndo, placeOf, placeOnly, readBase, readOf, rowOf, unreadAnswerLeft, undoAnswered, undoAtOnce, undoRefused, undoStay, type AckStays, type FiledPress, type Stay } from './ack-stay';
 
 /** `id` is no longer greyed, its card and its boxes: news on it. The timer goes on for the others, and ends with the last. Pure. */
 export function dropStay(m: AckStays, id: string): AckStays {
@@ -58,7 +60,16 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     // that is not his ends nothing more than the grey. A stay his own words made reads them below.
     if (s.gone && hisDoing(s.gone === s.row, row)) { edit().delete(id); continue; }
     // On a list that holds every press his act from elsewhere is one more press on the same stay: greyed where it stands.
-    if (hisActSince(s, row)) { if (every && needs && !s.gone) edit().set(id, greyedAgain(row, s, s.word ?? REPLIED_WORD)); else edit().delete(id); continue; }
+    // A card with only parts greyed greys whole for it only when no answer on it is left unread beside them (partLeft, the
+    // reading every press asks: useAckStay.tsx hold, heard): else what he greyed stays greyed, the rest stays live with its keys, and his
+    // words are that stay's (2026-12-24: his Reply to one answer, his words filed, greyed the whole card "Replied" with another
+    // answer unread, its Acknowledge gone).
+    if (hisActSince(s, row)) {
+      if (!every || !needs || s.gone) edit().delete(id);
+      else if (!s.whole && partLeft(row, s)) edit().set(id, withHisWords(s, row));
+      else edit().set(id, greyedAgain(row, s, s.word ?? REPLIED_WORD));
+      continue;
+    }
     // Only its place is held (news ended its grey): it stays till his next input (letPlacesGo), drawn live, its newest row kept for when the list lets it go.
     // A read of the same row (a new object, the thread not changed since) changes nothing: the model stays the same.
     if (placeOnly(s)) {
@@ -138,6 +149,30 @@ export function hisActSince(s: Stay, now: OrgThread): boolean {
   const texts = new Set(fresh.map((x) => x.text.trim()));
   const left = fresh.filter((x) => !sent.includes(x.text.trim()));
   return left.length > sent.filter((w) => !texts.has(w)).length;
+}
+
+/**
+ * An answer on `now` is still unread beside the boxes his presses greyed (`s.boxes`, each as he saw it): the row with
+ * those boxes read as the server reads them (thread-left.ts answersReadOn: a list that read before his press was filed
+ * still shows them unread), then the one reading of an unread answer (ack-stay.ts unreadAnswerLeft), a box he greyed
+ * never counted (one with nothing the server reads, his own question, is his press all the same). Pure but for the clock.
+ */
+function partLeft(now: OrgThread, s: Stay): boolean {
+  const seen = [...s.boxes].map((id) => ({ id, at: s.seen?.get(id) })) as unknown as AckSeen[];
+  if (unreadAnswerLeft((seen.length ? answersReadOn(now, seen, new Date().toISOString()) : null) ?? now, s.boxes)) return true;
+  // Or a message the status list still holds as his: the first post, a decision that stands (no answer under a message of his).
+  return !!leftOnPress(now, seen)?.his;
+}
+
+/**
+ * The stay `s` with every message of his that `now` holds and its row did not counted as its own press (`pressWords`):
+ * his act greyed nothing more (settleStays: an answer on the card is still unread), so it ends nothing either. Pure.
+ */
+function withHisWords(s: Stay, now: OrgThread): Stay {
+  const had = new Set(s.row.messages.map((x) => x.id));
+  const sent = new Set(s.pressWords ?? []);
+  const more = now.messages.filter((x) => !had.has(x.id) && !x.answer && !broughtIn(x) && !sent.has(x.text.trim())).map((x) => x.text.trim());
+  return more.length ? { ...s, pressWords: [...(s.pressWords ?? []), ...more] } : s;
 }
 
 /**

@@ -225,5 +225,8 @@ describe('the head of a card his press greys', () => {
     expect(heldHeadStatus('wait', head('read', false)), 'after his Undo on a card drawn anew since his press').toBe('read')
     expect(heldHeadStatus('decide', 'read'), 'a decision he answered, another message unread').toBe('decide')
     expect(heldHeadStatus('decide', 'wip'), 'a decision he answered stays as at his press').toBe('decide')
+    // What his press leaves is known (thread-left.ts leftOnPress): the head says it, after a choice too (tests/web/thread-pressed.test.ts).
+    expect(heldHeadStatus('decide', 'decide', 'read'), 'a decision he answered, another message unread: what is left').toBe('read')
+    expect(heldHeadStatus('decide', 'decide', 'wip'), 'a decision he answered, nothing else his').toBe('wip')
   })
 })

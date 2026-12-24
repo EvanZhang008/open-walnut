@@ -1,0 +1,116 @@
+/**
+ * What his presses leave on a card, read from the one status list (web/src/components/org/thread-pressed.ts
+ * pressedOn, leftOnPress; src/core/org/thread-status5.ts): the head's word at his press and "is anything else
+ * on the card still his" are both this reading (stay-head-part.ts headLeft; conversation-status.ts
+ * heldHeadStatus). A press reads the one box pressed: every other unread message stays his. Invented orchard data.
+ */
+import { describe, expect, it } from 'vitest'
+import { leftOnPress, pressedOn } from '../../web/src/components/org/thread-pressed'
+import { headLeft } from '../../web/src/components/org/stay-head-part'
+import { heldHeadStatus } from '../../web/src/components/org/conversation-status'
+import { status5Of, type Status5Thread } from '../../src/core/org/thread-status5'
+import type { OrgThread } from '../../web/src/api/org-threads'
+
+const T0 = Date.parse('2026-12-24T09:00:00.000Z')
+const iso = (min: number) => new Date(T0 + min * 60_000).toISOString()
+const PRUNED = 'tm-0a0000000001', WATERED = 'tm-0a0000000002'
+/** Two answers he has not read, kept the old way (an answer under his message, no reply of its own). */
+const OLD = {
+  id: 'th-0a0000000000', title: 'Orchard row 1', state: 'answered', createdAt: iso(-60), updatedAt: iso(-10),
+  messages: [
+    { id: PRUNED, at: iso(-40), text: 'Is the row pruned?', via: 'chat', answer: { text: 'Pruned, the cuttings are by the gate.', at: iso(-35) } },
+    { id: WATERED, at: iso(-20), text: 'And is it watered?', via: 'chat', answer: { text: 'Watered, the butt is half empty.', at: iso(-15) } },
+  ],
+} as unknown as OrgThread
+const reply = (id: string, min: number, kind: string, text: string, more: Record<string, unknown> = {}) => ({ id, name: id, at: iso(min), filedAt: iso(min), kind, text, from: 'answer', ...more })
+/** The same two answers as stored replies with their own ids, and a decision that stands under the second. */
+const STORED = {
+  id: 'th-0a0000000010', title: 'Orchard row 2', state: 'needs', createdAt: iso(-60), updatedAt: iso(-10), options: [{ label: 'Net it' }, { label: 'Leave it' }],
+  messages: [
+    { id: PRUNED, at: iso(-40), text: 'Is the row pruned?', via: 'chat', req: 1, replies: [reply('rp-0a0000000001', -35, 'answer', 'Pruned, the cuttings are by the gate.')] },
+    { id: WATERED, at: iso(-20), text: 'And is it watered?', via: 'chat', req: 2, replies: [reply('rp-0a0000000002', -15, 'update', 'Watered, the butt is half empty.'), reply('rp-0a0000000003', -12, 'ask', 'Net it against the birds?', { options: ['Net it', 'Leave it'] })] },
+  ],
+} as unknown as OrgThread
+const DECISION = 'decision'
+const statusOf = (t: OrgThread) => status5Of(t as unknown as Status5Thread, T0).thread
+
+describe('what his presses leave on a card', () => {
+  it('the fixtures ask what they are meant to: two answers to read, and a decision over them', () => {
+    expect(statusOf(OLD)).toBe('read')
+    expect(statusOf(STORED)).toBe('decide')
+  })
+
+  it('an Acknowledge of one answer leaves the other his: the head still asks him to read', () => {
+    for (const t of [OLD, { ...STORED, state: 'answered', options: undefined, messages: STORED.messages.map((m, i) => (i ? { ...m, replies: (m as unknown as { replies: unknown[] }).replies.slice(0, 1) } : m)) } as unknown as OrgThread]) {
+      expect(leftOnPress(t, [{ id: PRUNED }], T0), t.id).toEqual({ status: 'read', his: true })
+      const both = leftOnPress(t, [{ id: PRUNED }, { id: WATERED }], T0)
+      expect(both?.his, t.id).toBe(false)
+      expect(both?.status, t.id).not.toBe('read')
+    }
+  })
+
+  it('his choice with answers unread leaves them his: the head says "Need you to read", never the decision he answered', () => {
+    expect(leftOnPress(STORED, [{ id: DECISION }], T0)).toEqual({ status: 'read', his: true })
+    expect(leftOnPress(STORED, [{ id: DECISION }, { id: PRUNED }], T0)).toEqual({ status: 'read', his: true })
+  })
+
+  it('his choice with nothing else unread leaves the node its work', () => {
+    expect(leftOnPress(STORED, [{ id: DECISION }, { id: PRUNED }, { id: WATERED }], T0)).toEqual({ status: 'wip', his: false })
+    expect(leftOnPress(STORED, 'card', T0)).toEqual({ status: 'wip', his: false })
+  })
+
+  it('an Acknowledge beside a decision that stands leaves the decision his', () => {
+    expect(leftOnPress(STORED, [{ id: PRUNED }, { id: WATERED }], T0)).toEqual({ status: 'decide', his: true })
+  })
+
+  it('marks only what is drawn in the pressed box, and the thread as given is not changed', () => {
+    const before = JSON.stringify(STORED)
+    const after = pressedOn(STORED, [{ id: PRUNED }], iso(1))!
+    const acted = (t: OrgThread) => t.messages.flatMap((m) => ((m as unknown as { replies?: Array<{ id: string; acted?: unknown }> }).replies ?? []).filter((r) => r.acted).map((r) => r.id))
+    expect(acted(after)).toEqual(['rp-0a0000000001'])
+    expect(JSON.stringify(STORED)).toBe(before)
+  })
+
+  it('a box id is passed as the card gives it, never taken apart: one the status list does not draw marks nothing', () => {
+    expect(leftOnPress(STORED, [{ id: 'rp-0a0000000001' }], T0)).toEqual({ status: 'decide', his: true })
+    expect(leftOnPress(STORED, [{ id: 'approval:ap-1' }, { id: DECISION }], T0)).toEqual({ status: 'read', his: true })
+    expect(headLeft(STORED, ['description@', `${DECISION}@`]), 'the decision he answered is settled all the same').toBe('read')
+  })
+
+  it('the thin call says the same: the head\'s word', () => {
+    expect(headLeft(STORED, [`${DECISION}@`])).toBe('read')
+    expect(headLeft(STORED, [`${DECISION}@`, `${PRUNED}@${iso(-35)}`, `${WATERED}@${iso(-15)}`])).toBe('wip')
+    expect(headLeft(STORED, 'card')).toBe('wip')
+    expect(headLeft(STORED, null)).toBeNull()
+  })
+})
+
+describe('the head of a held card says what is left at his press', () => {
+  it('after a choice: what is left to read, then the node\'s work, never the decision he answered', () => {
+    expect(heldHeadStatus('decide', 'decide', 'read'), 'another answer unread, his write still out').toBe('read')
+    expect(heldHeadStatus('decide', 'read', 'read'), 'the same once the server said so').toBe('read')
+    expect(heldHeadStatus('decide', 'decide', 'wip'), 'nothing else his, his write still out').toBe('wip')
+    expect(heldHeadStatus('decide', 'wip', 'wip')).toBe('wip')
+  })
+
+  it('what the card says now stands once it is another word that asks nothing of him', () => {
+    expect(heldHeadStatus('read', 'wait', 'wip')).toBe('wait')
+    expect(heldHeadStatus('read', 'done', 'wip')).toBe('done')
+  })
+
+  it('a message with a live key asks him to read whatever the status list says of it (a box the list does not draw)', () => {
+    expect(heldHeadStatus('read', 'read', 'wip'), 'an Acknowledge of one answer, the summary unread').toBe('read')
+    expect(heldHeadStatus('decide', 'read', 'wip'), 'after a choice, once the server answered').toBe('read')
+  })
+
+  it('an Acknowledge of one answer keeps "Need you to read" while another is unread; a decision that stands stays', () => {
+    expect(heldHeadStatus('read', 'read', 'read')).toBe('read')
+    expect(heldHeadStatus('decide', 'decide', 'decide')).toBe('decide')
+  })
+
+  it('with nothing known of what is left, the rule is as it was', () => {
+    expect(heldHeadStatus('decide', 'wip')).toBe('decide')
+    expect(heldHeadStatus('read', 'wip')).toBe('wip')
+    expect(heldHeadStatus('read', null, 'wip'), 'his press still out').toBe('read')
+  })
+})
