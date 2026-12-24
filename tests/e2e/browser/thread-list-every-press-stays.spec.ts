@@ -62,6 +62,20 @@ const framesWithout = (page: Page, sel: string, ms = 1_500): Promise<number> => 
   const tick = () => { if (!document.querySelector(sel)) without++; if (performance.now() < end) requestAnimationFrame(tick); else done(without) }
   requestAnimationFrame(tick)
 }), [sel, ms] as const)
+/** Resolves once what `sel` names has kept the same box for 30 frames running (a glide is 260 ms); false when it never did in 5 s. */
+const boxAtRest = (page: Page, sel: string): Promise<boolean> => page.evaluate((sel) => new Promise<boolean>((done) => {
+  let was = ''
+  let same = 0
+  const end = performance.now() + 5_000
+  const tick = () => {
+    const r = document.querySelector(sel)?.getBoundingClientRect()
+    const now = r ? [r.x, r.y, r.width, r.height].join() : ''
+    same = now && now === was ? same + 1 : 0
+    was = now
+    if (same >= 30) done(true); else if (performance.now() < end) requestAnimationFrame(tick); else done(false)
+  }
+  requestAnimationFrame(tick)
+}), sel)
 /**
  * How long a "Moved to" line stands (web/src/components/org/thread-moves.ts MOVE_NOTE_MS; that module is
  * not loaded here). Read in the test that waits on it, so a rename fails that test, never the spec's load.
@@ -438,7 +452,7 @@ for (const width of WIDTHS) {
           const elsewhere = async () => { await page.locator(cardSel(next)).click({ position: { x: 4, y: 4 } }); await page.mouse.move(5, 5) }
           await elsewhere()
           await expect(card, 'its grey is over').not.toHaveAttribute('data-ack-stay', '')
-          await page.waitForTimeout(1_000)
+          expect(await boxAtRest(page, cardSel(next)), 'the card below it is at rest').toBe(true)
           await expect(inFrom, 'it stands where he wrote on it').toHaveCount(1)
           await elsewhere()
           await expect(inFrom, 'it leaves its group at his next press elsewhere').toHaveCount(0, { timeout: 10_000 })
