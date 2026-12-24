@@ -199,7 +199,8 @@ export async function walk(h) {
     logs: all.map((l) => ({ atMs: l.t - startedAt, text: l.text, data: l.data })),
     sent: await p.sends(), cuts: run.cuts, transcribed: run.transcribed, stopClips: run.stopClips.map((c) => ({ atMs: c.at - startedAt, ms: c.ms, text: c.text, n: c.n })),
     // The clips the stop word's listener cut, with the delay it worked on (stop-probe.mjs).
-    listenerClips: ((await p.ev('window.__listenerClips')) ?? []).map((c) => ({ atMs: c.t - startedAt, lagMs: c.lagMs, ms: c.ms })),
+    listenerClips: ((await p.ev('window.__listenerClips')) ?? []).map((c) => ({ atMs: c.t - startedAt, lagMs: c.lagMs, ms: c.ms, behindMs: c.behindMs })),
+    listenerFalls: ((await p.ev('window.__listenerFalls')) ?? []).map((c) => ({ atMs: c.t - startedAt, behindMs: c.behindMs })),
     guard, unreadClips: run.unreadClips, errors: run.errors, fatal: run.fatal ?? null,
   }
   fs.writeFileSync(path.join(h.out, 'walk.json'), `${JSON.stringify(out, null, 1)}\n`)

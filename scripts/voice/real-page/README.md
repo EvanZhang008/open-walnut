@@ -26,9 +26,10 @@ A run in which `app-init.js` had to refuse something ends there and writes no re
   `VOICE_CHROME` names another browser file; with none, an installed Chrome or Chromium is taken, else
   the newest Chromium that Playwright fetched.
 - bun (the harness and its small servers run on it) and python3.
-- For `make-speech.sh`: an ffmpeg with the flite voices (`ffmpeg -filters | grep flite`). Many builds for
-  macOS have none. Then make the files on another machine and copy `www/audio` and `tts-cache` into the
-  work folder.
+- For `make-speech.sh`: an ffmpeg with the flite voices (`ffmpeg -filters | grep flite`), or, where
+  that ffmpeg has none, the `flite` program beside any ffmpeg. Many builds for macOS have neither. Then
+  make the files on another machine and copy `www/audio` and `tts-cache` into the work folder. The
+  Chinese answer (`--answer zh`) is spoken by `espeak-ng`; without it that one answer gets no files.
 - An isolated Walnut built from the commit you test, on the same machine.
 - For the stop word: a Walnut with a speech engine of its own. Its draft route keeps nothing.
 
@@ -113,7 +114,10 @@ every run): use it for the stop word, whose listener has to follow the delay.
 The page's own listeners see a longer delay than the loop's: Chrome's output and input add theirs.
 With delay 0 the stop word's listener worked on 90 to 117 ms in most takes and on 140 to 180 ms in
 the others, where it heard a lone "Stop." less often. A take's `listenerClips` has that delay for
-every clip cut (`lagMs`).
+every clip cut (`lagMs`), and beside it how far the page itself says its audio had fallen behind the
+clock when it cut the clip (`behindMs`, `web/src/voice/audio-behind.ts`); `listenerFalls` has each fall
+the page told. The number decides nothing in the page: it is there so a run, and the voice log of real
+use, says whether the machine's audio kept up.
 
 To move the delay on purpose while an answer plays:
 
@@ -252,6 +256,8 @@ acknowledgement's sentence (the server writes it with a model, which a test mach
 | `b` | a sentence near the microphone, 3 s into the answer |
 | `n-keys` | keys typed near the microphone (control) |
 | `n-cough` | a cough near the microphone (control): the answer may pause, and must read on |
+| `n-cough10`, `n-cough16`, `n-keys10`, `n-keys16` | the same noises 10 and 16 s into the answer, over other words of it |
+| `w-okay6`, `w-yes6`, `w-right6`, `w-start6`, `w-still6` | another short word, which does not ask to stop, 6 s into the answer; needs `--stt`, not in the record |
 | `b-stop6`, `b-stopslow6` | a lone "Stop.", quick or slow, 6 s into the answer; needs `--stt` |
 | `d-stop`, `d-stopslow` | the same with headphones, 3 s into the answer; needs `--muted`, `--bed` and `--stt` (without the bed the loop device gives exact zeros, and the listener waits for a microphone that has begun) |
 | `d-near`, `d-mid`, `d-far` | a sentence with headphones at three levels; needs `--muted`, not in the record |
@@ -260,10 +266,16 @@ acknowledgement's sentence (the server writes it with a model, which a test mach
 
 The rest of the list is `SCENARIOS` in `harness.mjs`. Ids with a number of takes: `a:5,b:3`.
 
+`--answer <id>` has another answer read aloud (`answers.mjs`): `repo` (the one every take had, and the
+only one the record and the walk use), `report`, and four that hold the stop words themselves or words
+that sound like them: `halt`, `still`, `words` and `zh` (Chinese). What is left of an answer after the
+subtraction goes to a speech engine, so what the engine makes of it depends on the answer's own words.
+A take's result names its answer.
+
 ## Files
 
-`run.sh` starts and ends everything. `harness.mjs` drives the takes (`cdp.mjs` talks to Chrome) and
-`heard-runs.mjs` counts them; `page-scripts.mjs` has what the page under test runs before its own
+`run.sh` starts and ends everything. `harness.mjs` drives the takes (`cdp.mjs` talks to Chrome),
+`answers.mjs` has the answers and `heard-runs.mjs` counts the takes; `page-scripts.mjs` has what the page under test runs before its own
 scripts; `walk.mjs` is the whole round and `video.mjs` the recording;
 `audio-clock.mjs` reads how far the page's audio fell behind the clock, `stop-probe.mjs` reads the
 stop word's listener from outside the app, `stream-delay.mjs` reads the streams it kept and

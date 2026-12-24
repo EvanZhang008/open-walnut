@@ -22,6 +22,7 @@
 //     --bed                  the room's own noise (room-noise.wav, in a loop, gain 1) sounds in the room for the whole
 //                            take: from before the app's mic opens until after the take
 //     --video=<file.mp4>     the page of a take as a video (video.mjs); with more takes than one, each its own file
+//     --answer=<id>          which answer is read aloud (answers.mjs); the first one when not named
 //     --walk                 no scenarios: one whole round, step by step (walk.mjs), into <out>/walk.json
 //     --delay-jump=<ms>@<s>  the Linux loop's delay grows by <ms>, <s> seconds into each take's answer (loop-jump.mjs)
 //     --dump-streams         with --stop-word: each take's two streams as the listener gets them, in <out>/streams; never counted (stop-probe.mjs)
@@ -38,6 +39,7 @@ import { audioClock, clockScript } from './audio-clock.mjs'
 import { dumpSwitchScript, listenerScript, loopGain, saveStreams, soundContexts } from './stop-probe.mjs'
 import { endRecordings, ffmpegFound, recordPage } from './video.mjs'
 import { walk } from './walk.mjs'
+import { ANSWERS } from './answers.mjs'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -98,7 +100,12 @@ const CONTROL_WINDOW_MS = 6000
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const load = () => os.loadavg().map((x) => Math.round(x))
 
-const ANSWER = 'Here is what I found in the repository. The voice mode keeps one microphone open for the whole conversation, and it reads every answer aloud through the speaker. While it reads, the microphone hears the speaker too, so the page has to tell the answer from the person. The first change asks the browser to cancel the sound it plays itself. The second change keeps listening while the session is still working.'
+/** Which answer a take has read aloud (answers.mjs). */
+const ANSWER_ID = args.answer ?? 'repo'
+if (!Object.hasOwn(ANSWERS, ANSWER_ID)) refuse(`--answer=${ANSWER_ID}: one of ${Object.keys(ANSWERS).join(', ')}`)
+if (ANSWER_ID !== 'repo' && args.walk) refuse('--walk with --answer: the walk has its own answers')
+if (ANSWER_ID !== 'repo' && args.runs) refuse('--runs with --answer: the record is made with the first answer only')
+const ANSWER = ANSWERS[ANSWER_ID]
 
 // ---------- the room (browser B) ----------
 const VOICE_FILES = {
@@ -107,6 +114,11 @@ const VOICE_FILES = {
   'cough-near': 'noise-cough.wav', 'keys-near': 'noise-keys.wav',
   'stop-near': 'person-rms-stop.wav', 'stopslow-near': 'person-rms-stop-slow.wav',
 }
+/** Other short words a person says while an answer is read (the `w-*` scenarios): none of them asks to stop. */
+const WORDS = ['okay', 'yes', 'right', 'start', 'still']
+/** Their files are decoded only for a run that names such a scenario: a work folder made before them has none. */
+const WORD_FILES = Object.fromEntries(WORDS.map((w) => [`${w}-near`, `person-rms-${w}.wav`]))
+const WORDS_WANTED = (args.scenarios ?? '').split(',').some((x) => x.startsWith('w-'))
 /** The person's voice as a room gives it, at three distances (a sentence, a lone "Stop.", a slow "Stop."). */
 const ROOM_STEMS = ['sentence', 'stop', 'stopslow'].flatMap((w) => ['near', '1m', '3m'].map((d) => `room-${w}-${d}`))
 /** The room's own noise under the whole take. */
@@ -143,12 +155,12 @@ const room = await B.page()
 await room.send('Page.addScriptToEvaluateOnNewDocument', { source: ROOM_SCRIPT })
 await room.goto(`${ROOM}/room.html`)
 // Every file decoded before the first take, so a call to play() starts the sound at once.
-for (const f of new Set([...Object.values(VOICE_FILES), ...ROOM_STEMS.map((x) => `${x}.wav`), ...(BED ? [BED_FILE] : []), ...(args.files ? args.files.split(',') : [])])) await room.evaluate(`(async () => { playCtx ??= await loopContext(); await playCtx.resume(); await load(playCtx, '/audio/${f}') })()`)
+for (const f of new Set([...Object.values(VOICE_FILES), ...(WORDS_WANTED ? Object.values(WORD_FILES) : []), ...ROOM_STEMS.map((x) => `${x}.wav`), ...(BED ? [BED_FILE] : []), ...(args.files ? args.files.split(',') : [])])) await room.evaluate(`(async () => { playCtx ??= await loopContext(); await playCtx.resume(); await load(playCtx, '/audio/${f}') })()`)
 /** Until when (Node's clock) something the room started still sounds. */
 let airBusyUntil = 0
 /** The person: a file into the loop device. `t` is the time of the call. */
 function voice(level, phrase = 'flow', named = null) {
-  const file = named ?? VOICE_FILES[`${phrase}-${level}`]
+  const file = named ?? VOICE_FILES[`${phrase}-${level}`] ?? WORD_FILES[`${phrase}-${level}`]
   if (!file) throw new Error(`no file for ${phrase}-${level}`)
   const rec = { t: Date.now(), file, startEpoch: null, ms: null, error: null }
   rec.done = room.evaluate(`(async () => { const r = await play('/audio/${file}', 1); return { ms: r.ms, epoch: Math.round(performance.timeOrigin + r.at) } })()`)
@@ -302,6 +314,10 @@ const SCENARIOS = [
   { id: 'c-mid', leak: 1, voice: 'mid', what: 'answer', atMs: 3000 },
   { id: 'n-cough', leak: 1, voice: 'near', phrase: 'cough', what: 'answer', atMs: 3000, noWords: true },
   { id: 'n-keys', leak: 1, voice: 'near', phrase: 'keys', what: 'answer', atMs: 3000, noWords: true },
+  // The same noises later in the answer, over other words of it.
+  ...[10, 16].flatMap((s) => ['cough', 'keys'].map((noise) => ({ id: `n-${noise}${s}`, leak: 1, voice: 'near', phrase: noise, what: 'answer', atMs: s * 1000, noWords: true }))),
+  // A short word that does not ask to stop, 6 s into the answer: the answer reads on.
+  ...WORDS.map((w) => ({ id: `w-${w}6`, leak: 1, voice: 'near', phrase: w, what: 'answer', atMs: 6000, stt: { text: `${w[0].toUpperCase()}${w.slice(1)}.`, draft: w } })),
   { id: 'b-2nd', leak: 1, voice: 'near', what: 'answer', atMs: 3000, second: true },
   { id: 'b-stop', leak: 1, voice: 'near', phrase: 'stop', what: 'answer', atMs: 3000 },
   { id: 'b-stop-2nd', leak: 1, voice: 'near', phrase: 'stop', what: 'answer', atMs: 3000, second: true },
@@ -454,7 +470,7 @@ async function takeOne(mic, set, sc, rep) {
   let answerSince = Number.MAX_SAFE_INTEGER
   let answerAt = null
   let voiceRec = null
-  const result = { mic, set, scenario: sc.id, rep, leak: MUTED ? 0 : sc.leak, muted: MUTED, answerGain: ANSWER_GAIN, portA: PORT_A, bed: BED, file: sc.file ?? null, voice: sc.voice, phrase: sc.phrase ?? 'flow', what: sc.what, airBusyMs, at: new Date().toISOString(), load: loadAt, onsetMs: ONSET_MS }
+  const result = { mic, set, scenario: sc.id, answer: ANSWER_ID, rep, leak: MUTED ? 0 : sc.leak, muted: MUTED, answerGain: ANSWER_GAIN, portA: PORT_A, bed: BED, file: sc.file ?? null, voice: sc.voice, phrase: sc.phrase ?? 'flow', what: sc.what, airBusyMs, at: new Date().toISOString(), load: loadAt, onsetMs: ONSET_MS }
   const save = async (outcome, more = {}) => {
     await Promise.allSettled(voices.map((v) => v.done))
     await logsReady()
@@ -504,7 +520,9 @@ async function takeOne(mic, set, sc, rep) {
     // With the stop word on: the loop's gain as the page sees it, and the clips its listener cut (stop-probe.mjs).
     // Not in a take that broke off on a text with no speech file: `speech()` would throw here again.
     if (STOP_WORD && answerAt !== null && !run.fatal) result.rawMicAnswer = loopGain(series, answerAt, run.speaks.filter((x) => x.t >= answerAt - 50).map((x) => ({ ms: x.ms, wav: speech(x.text).wav })))
-    result.listenerClips = ((await ev('window.__listenerClips')) ?? []).map((c) => ({ at: c.t - t0, lagMs: c.lagMs, ms: c.ms }))
+    result.listenerClips = ((await ev('window.__listenerClips')) ?? []).map((c) => ({ at: c.t - t0, lagMs: c.lagMs, ms: c.ms, behindMs: c.behindMs }))
+    // The page's own count of its audio falling behind the clock: each fall its worker told.
+    result.listenerFalls = ((await ev('window.__listenerFalls')) ?? []).map((c) => ({ at: c.t - t0, behindMs: c.behindMs }))
     // How far the audio fell behind the clock under the answer: up to the voice that is said over it; in a
     // control, which has none (or only a noise), over the whole answer, by the 6 s of it that lost the most.
     await clock.stop()

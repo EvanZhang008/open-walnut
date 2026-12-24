@@ -1,6 +1,9 @@
 #!/bin/bash
-# Makes every sound file of the self-test: made-up speech with ffmpeg's flite voices (the answer slt,
+# Makes every sound file of the self-test: made-up speech with the flite voices (the answer slt,
 # a woman's voice; the person rms, a man's voice), a room made of numbers, and noises. It plays nothing.
+# The voices come from ffmpeg's flite filter, or, where that ffmpeg has none, from the `flite` program.
+# An answer that is not English (answers.mjs has a Chinese one) is spoken by `espeak-ng`; without it
+# that answer gets no files, and a take that asks for it ends with "no speech file".
 # Near voices and the answer have the same mean level, -23 dBFS RMS. No file of it goes into the repo.
 # usage: make-speech.sh [--work <folder>]     (default $TMPDIR/walnut-voice-real-page, as run.sh)
 # It writes <work>/www/audio/*.wav (the room's sounds) and <work>/tts-cache/<hash>.wav (the answer, one
@@ -20,7 +23,8 @@ while [ $# -gt 0 ]; do
 done
 WORK="$(python3 -c 'import os, sys; print(os.path.abspath(sys.argv[1]))' "$WORK")"
 case "$WORK/" in "$REPO"/*) refuse "--work $WORK is inside the repo: sound files stay out of it" ;; esac
-case "$(ffmpeg -hide_banner -filters 2> /dev/null)" in *" flite "*) ;; *) refuse "this ffmpeg has no flite voices (a build with --enable-libflite is needed)" ;; esac
+FLITE=filter
+case "$(ffmpeg -hide_banner -filters 2> /dev/null)" in *" flite "*) ;; *) FLITE=program; command -v flite > /dev/null || refuse "this ffmpeg has no flite voices (a build with --enable-libflite), and there is no flite program either" ;; esac
 
 A="$WORK/www/audio"; TTS="$WORK/tts-cache"; mkdir -p "$A" "$TTS"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/walnut-voice-speech.XXXXXX")"; trap 'rm -rf "$TMP"' EXIT
@@ -33,7 +37,9 @@ level() { # in out mean|max target_db: a 48 kHz mono 16 bit copy at that level
   gain="$(awk -v m="$now" -v t="$4" 'BEGIN{printf "%.2f", t-m}')"
   ff -i "$1" -af "volume=${gain}dB" -ar 48000 -ac 1 -c:a pcm_s16le "$2"
 }
-speak() { ff -f lavfi -i "flite=textfile=$1:voice=$2" "$3"; } # text file, voice, out
+speak() { # text file, voice, out
+  if [ $FLITE = filter ]; then ff -f lavfi -i "flite=textfile=$1:voice=$2" "$3"; else flite -voice "$2" -f "$1" -o "$3"; fi
+}
 quieter() { ff -i "$1" -af "volume=-$3dB" -c:a pcm_s16le "$2"; } # in out dB
 
 # The person: one unbroken sentence, one with a pause, and a lone "Stop.", quick and slow (0.6 of the speed).
@@ -49,6 +55,12 @@ level stopslow-raw.wav "$A/person-rms-stop-slow.wav" max -9
 quieter "$A/person-rms-p2.wav" "$A/person-rms-p2-mid.wav" 10
 quieter "$A/person-rms-p2.wav" "$A/person-rms-p2-far.wav" 20
 quieter "$A/voice-near.wav" "$A/voice-far.wav" 20
+# Other short words a person says while an answer is read, none of which asks to stop (the `w-*` scenarios).
+for w in okay yes right start still; do
+  printf '%s' "$(printf '%s' "$w" | cut -c1 | tr a-z A-Z)$(printf '%s' "$w" | cut -c2-)." > $w.txt
+  speak $w.txt rms $w-raw.wav
+  level $w-raw.wav "$A/person-rms-$w.wav" max -9
+done
 
 # Noises: two bursts of dull noise and the start of a third (a cough), and 13 clicks (keys).
 ff -f lavfi -i "anoisesrc=color=pink:sample_rate=48000:duration=1.9:seed=1" -af "lowpass=f=2500,volume='between(mod(t,0.7),0.3,0.6)':eval=frame" cough-raw.wav
@@ -86,16 +98,29 @@ room 1m 0 6
 room 3m -5 14
 
 # The answer: one file per piece of text, named by a hash of it (harness.mjs, speech()). The pieces of
-# speech-texts.json, and those a run with --collect found since.
+# speech-texts.json, and those a run with --collect found since. And each piece's tails: an answer that
+# a sound held goes on from the start of the clause it was in, so the page then asks for the rest of
+# that piece from there (after a comma or the end of a sentence), which no run can list beforehand.
 python3 - "$D/speech-texts.json" "$TTS/texts.json" << 'PY'
-import hashlib, json, os, sys
+import hashlib, json, os, re, sys
+texts = set()
 for file in sys.argv[1:]:
     for text in (json.load(open(file, encoding='utf-8')).values() if os.path.exists(file) else ()):
-        with open('say-' + hashlib.sha256(text.encode()).hexdigest()[:16] + '.txt', 'w', encoding='utf-8') as f: f.write(text)
+        texts.add(text)
+        for m in re.finditer(r'[,.;:?!]\s+|[\uff0c\u3002\uff1b\uff1a\uff1f\uff01\u3001]', text):
+            if text[m.end():].strip(): texts.add(text[m.end():])
+for text in texts:
+    with open('say-' + hashlib.sha256(text.encode()).hexdigest()[:16] + '.txt', 'w', encoding='utf-8') as f: f.write(text)
 PY
 for t in say-*.txt; do
   hash="${t#say-}"; hash="${hash%.txt}"
-  speak "$t" slt answer-raw.wav
+  if LC_ALL=C grep -q '[^ -~]' "$t"; then
+    # Not English: flite has no voice for it.
+    command -v espeak-ng > /dev/null || { echo "make-speech.sh: no espeak-ng: no speech for the text $hash, which is not English" >&2; continue; }
+    espeak-ng -v cmn -f "$t" -w answer-raw.wav
+  else
+    speak "$t" slt answer-raw.wav
+  fi
   level answer-raw.wav "$TTS/$hash.wav" mean -23
 done
 

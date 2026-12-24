@@ -11,7 +11,9 @@ export const dumpSwitchScript = 'window.__dumpStreams = true'
 
 /**
  * Runs in the page before its own scripts: notes each clip a worker hands over, with the delay (speaker
- * to microphone, ms) it was cut on. That only listens to what the worker tells the page anyway.
+ * to microphone, ms) it was cut on and how far the worker says the audio had fallen behind the clock
+ * (`behindMs`), and each fall the worker tells with no clip. That only listens to what the worker tells
+ * the page anyway.
  * With `--dump-streams`, and only then, it also keeps the unprocessed microphone and the played sound
  * exactly as the audio thread hands them to the worker. The app gives the worker a line straight from
  * the audio thread, which the page cannot read; so the worker gets a line from the page instead, and the
@@ -22,9 +24,10 @@ export const dumpSwitchScript = 'window.__dumpStreams = true'
 export const listenerScript = `(() => {
   const Orig = window.Worker
   window.__listenerClips = []
+  window.__listenerFalls = []
   window.__listenerLines = []
   window.Worker = class extends Orig {
-    constructor(...a) { super(...a); this.addEventListener('message', (e) => { const d = e.data; if (d && d.clip && 'lagMs' in d) window.__listenerClips.push({ t: Math.round(performance.timeOrigin + performance.now()), lagMs: d.lagMs, ms: Math.round(d.clip.length / 16) }) }) }
+    constructor(...a) { super(...a); this.addEventListener('message', (e) => { const d = e.data; const t = Math.round(performance.timeOrigin + performance.now()); if (d && d.clip && 'lagMs' in d) window.__listenerClips.push({ t, lagMs: d.lagMs, ms: Math.round(d.clip.length / 16), behindMs: d.behindMs ?? null }); else if (d && typeof d.behindMs === 'number') window.__listenerFalls.push({ t, behindMs: d.behindMs }) }) }
     postMessage(msg, transfer) {
       if (!window.__dumpStreams || !msg || typeof msg.rate !== 'number' || !(msg.port instanceof MessagePort)) return super.postMessage(msg, transfer)
       const on = new MessageChannel(), line = { rate: msg.rate, at: [], chunks: [] }

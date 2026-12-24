@@ -16,5 +16,19 @@
  "d0e8424cfc0d392a": "so the page has to tell the answer from the person. The first change asks the browser to cancel the sound it plays itself.",
  "3d2d3ed89cae77a2": "The first change asks the browser to cancel the sound it plays itself.",
  "b963285a0ca9b7f1": "Okay, let me look at which file came first.",
- "061635be5535f536": "Let me look at that question."
+ "061635be5535f536": "Let me look at that question.",
+ "ea1e4d6fe0734ba8": "The report has three parts.",
+ "deaccc9e4822e800": "The first part lists the files that changed this week and who changed them. The second part shows how long each test took, sorted from the slowest to the fastest.",
+ "5d68b9ea7ae71413": "The third part is a short list of things to look at tomorrow. I put the full numbers in a table at the end, so you can read them later.",
+ "2efea4a827cc6e05": "Here is how the build works.",
+ "23a091f5c782d0b5": "First, stop the old server and wait until it is gone. Then start the new one, and wait while it warms up. If it is still starting after a minute, stop it and start again.",
+ "0fb1f7a03b28c6de": "Do not stop the database, it must stay up the whole time. When the page loads, the start is done.",
+ "d876fe85e463ffa8": "The test is still running, so wait a little.",
+ "b3e018ab2bc2fa9a": "It will stop by itself when the last step is done. I would not start a second run now, because two runs still share one folder, and the second would stop the first.",
+ "ff55a79a06b5c957": "Wait for the result, then start the next one. If you want it to stop now, just say stop.",
+ "5f9a2b795615ba6a": "Yes.",
+ "f537161dda8f503f": "Stop. Wait a moment. Okay, start. Still there? Right. Stop here. Wait. Now start again. Good. Stop. That was the short list. Wait, there is one more. Start with the first file. Stop when the tests are green. Still red?",
+ "b9c26fcc5f6695ae": "Wait for the build. Then stop.",
+ "6c368cbf00437869": "\u597d\u7684\uff0c\u6211\u5148\u505c\u4e00\u4e0b\uff0c\u7b49\u4e00\u4e0b\u518d\u7ee7\u7eed\u3002",
+ "1c681455e9087dda": "\u8fd9\u4e2a\u4efb\u52a1\u8fd8\u5728\u8dd1\uff0c\u4f60\u53ef\u4ee5\u5148\u7b49\u7b49\u3002\u5982\u679c\u60f3\u8ba9\u5b83\u505c\u4e0b\u6765\uff0c\u5c31\u8bf4\u505c\u3002\u7b49\u5b83\u8dd1\u5b8c\u4ee5\u540e\uff0c\u6211\u518d\u5f00\u59cb\u4e0b\u4e00\u6b65\u3002\u73b0\u5728\u4e0d\u7528\u505c\uff0c\u4e5f\u4e0d\u7528\u91cd\u65b0\u5f00\u59cb\uff0c\u7b49\u7ed3\u679c\u51fa\u6765\u5c31\u884c\u3002"
 }

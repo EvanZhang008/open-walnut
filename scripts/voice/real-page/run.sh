@@ -19,6 +19,7 @@
 #   --gain <x>          the answer's level, over 0 and at most 1
 #   --bed               the room's own noise under every take
 #   --collect           learn the pieces of text the page asks to be spoken (README.md)
+#   --answer <id>       which answer is read aloud (answers.mjs: repo, report, halt, still, words, zh). Default repo
 #   --video <file.mp4>  the page of a take as a video (needs ffmpeg)
 #   --walk              no scenarios: one whole round of voice mode, step by step (README.md)
 #   --delay-jump <ms>@<s>  the Linux loop's delay grows by <ms>, <s> seconds into each take's answer (README.md)
@@ -49,7 +50,7 @@ while [ $# -gt 0 ]; do
     work) WORK="$V" ;;
     out) OUT="$V" ;;
     calibrate) CALIBRATE=1 ;;
-    scenarios|sets|reps|runs|commit|muted|gain|bed|collect|video|walk|delay-jump|dump-streams) MORE+=("--$K=$V") ;;
+    scenarios|sets|reps|runs|commit|muted|gain|bed|collect|video|walk|delay-jump|dump-streams|answer) MORE+=("--$K=$V") ;;
     *) refuse "unknown argument --$K (see --help)" ;;
   esac
 done
