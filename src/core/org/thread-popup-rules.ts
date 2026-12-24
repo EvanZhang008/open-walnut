@@ -6,7 +6,7 @@
 import crypto from 'node:crypto';
 import { experimentalEnabled } from '../experimental.js';
 import { switchesMoved } from '../switch-epoch.js';
-import { isDecisionId, mintAskId, pointsElsewhere, sameOwnDecision } from '../ask-decision.js';
+import { isDecisionId, mintAskId, pointsElsewhere, oneDecision } from '../ask-decision.js';
 import { threadAskText } from './thread-task-ask.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 
@@ -26,26 +26,27 @@ export async function threadsPopUpOn(): Promise<boolean> {
   return popUp;
 }
 
-/** A thread's question and choices, as one task's decision is compared (ask-decision.ts sameOwnDecision). */
-const questionOf = (t: OrgThread) => ({ ask: threadAskText(t), ...(t.options?.length ? { options: t.options.map((o) => o.label) } : {}) });
-
 /**
- * A thread still in needs asks him another question now. One only in its summary (no `ask` written
- * one of the times) is judged by its choices alone: a summary's first line is no stable question.
+ * A thread still in needs asks him another question now. One whose newer write names no `ask` is
+ * judged by its choices alone: a summary's first line is no stable question. Else it is the same
+ * question only while its content words are (oneDecision): buttons such as "Approve" and "Not now" fit
+ * any question, and his press under the old one must never approve the new (2026-12-24). A question
+ * worded anew costs him a second look; the other way costs his consent.
  */
 function asksAnother(prev: OrgThread, t: OrgThread): boolean {
   const labels = (x: OrgThread) => (x.options ?? []).map((o) => o.label.trim()).sort().join('\n');
-  if (!prev.ask?.trim() || !t.ask?.trim()) return !!prev.options?.length && !!t.options?.length && labels(prev) !== labels(t);
-  const was = questionOf(prev);
-  const now = questionOf(t);
+  if ((!prev.ask?.trim() || !t.ask?.trim()) && prev.options?.length && t.options?.length && labels(prev) !== labels(t)) return true;
+  if (!t.ask?.trim()) return false;
   const about = (x: OrgThread) => `${x.ask ?? ''}\n${x.reply ?? ''}`;
   if (pointsElsewhere(about(prev), about(t))) return true;
-  return (was.ask ?? '').trim() !== (now.ask ?? '').trim() && !sameOwnDecision(was, now);
+  const was = threadAskText(prev)?.trim();
+  const now = t.ask.trim();
+  return was !== now && !oneDecision({ ask: was }, { ask: now });
 }
 
 /**
  * Each thread that entered needs gets a new decision id; one still in needs keeps its id while
- * its ask is only reworded (2026-11-09, one decision shows once), and gets a new one when another
+ * its ask keeps its words (2026-11-09, one decision shows once), and gets a new one when another
  * question takes its place: his press on the old one is never read as an answer to the new. Pure but for the random ids.
  */
 export function stampAskIds(before: ThreadsFile, after: ThreadsFile): ThreadsFile {
@@ -75,8 +76,8 @@ export function stampAskIds(before: ThreadsFile, after: ThreadsFile): ThreadsFil
  * writes.
  *  - A thread that enters needs again leaves the old id behind; the write that puts a decision up
  *    names its id again.
- *  - A thread that stays in needs and now asks another question (its `ask`; not the same decision in one
- *    task's words rule) gets a new id: a teammate folded under the first decision is shown it
+ *  - A thread that stays in needs and now asks another question (asksAnother)
+ *    gets a new id: a teammate folded under the first decision is shown it
  *    again, and his answer to the second is never read as an answer to the first (review
  *    2026-11-25, N1: the fence height kept its id after the thread asked the gate colour).
  * Pure but for the new id.

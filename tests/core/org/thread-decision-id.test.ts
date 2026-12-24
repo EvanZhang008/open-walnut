@@ -141,15 +141,46 @@ for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as 
       expect(after.askId).not.toBe(D)
     })
 
-    it('the same question reworded with the same worded choices keeps the id; other choices on another question do not', async () => {
+    it('the same words in another order keep the id under the same choices; a question worded anew, or other choices, does not', async () => {
       setReplyTag(true)
       const options = [{ label: 'Two metres', recommended: true }, { label: 'Three metres' }]
       await fence('th-c0b1d012', { options })
       const n = `${node}-th-c0b1d012`
-      await set(n, 'th-c0b1d012', { ask: 'Two metres or three for the orchard fence?' })
+      await set(n, 'th-c0b1d012', { ask: 'Orchard fence: two metres tall, or three?' })
       expect((await read(n, 'th-c0b1d012')).askId).toBe(D)
       await set(n, 'th-c0b1d012', { ask: GATE, options: [{ label: 'Green', recommended: true }, { label: 'Brown' }] })
       expect((await read(n, 'th-c0b1d012')).askId).not.toBe(D)
+    })
+
+    it('a card whose question was only in its summary: a first ask on another matter gets a new id under the same buttons, the same question keeps it', async () => {
+      setReplyTag(true)
+      const options = [{ label: 'Approve', recommended: true }, { label: 'Not now' }]
+      for (const [id, ask, kept] of [
+        ['th-c0b1d015', GATE, false],
+        ['th-c0b1d016', FENCE, true],
+      ] as const) {
+        const n = `${node}-${id}`
+        await put(n, [thread(id, { state: 'needs', reply: `${FENCE} The posts arrive Friday.`, options })])
+        expect(await markThreadDecision(n, id, D)).toBe(true)
+        await set(n, id, { ask })
+        expect((await read(n, id)).askId === D).toBe(kept)
+      }
+      // The pop-up's own stamp follows the same rule.
+      setThreadsPopUp(true)
+      const n = `${node}-own`
+      await put(n, [thread('th-c0b1d017', { state: 'needs', reply: FENCE, options })])
+      const first = (await read(n, 'th-c0b1d017')).askId
+      expect(first).toMatch(/^ak-/)
+      await set(n, 'th-c0b1d017', { ask: GATE })
+      expect((await read(n, 'th-c0b1d017')).askId).not.toBe(first)
+    })
+
+    it('two questions that share words and buttons are two decisions: Approve under the first never answers the second', async () => {
+      setReplyTag(true)
+      await fence('th-c0b1d018', { options: [{ label: 'Approve', recommended: true }, { label: 'Not now' }] })
+      const n = `${node}-th-c0b1d018`
+      await set(n, 'th-c0b1d018', { ask: GATE })
+      expect((await read(n, 'th-c0b1d018')).askId).not.toBe(D)
     })
 
     it('Walnut\'s own writes (writeThreadsFor) and a merge into it are held to the same rule', async () => {
