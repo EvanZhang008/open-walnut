@@ -214,7 +214,7 @@ describe('Walnut in use holds restarts apart', () => {
         const r = await waitQuiet(env, f, { ms: 9500, to: 'idle' }, gapThenWait)
         expect(r.err).toMatch(/Someone is using Walnut/)
         expect(waited(r.err)).toBeGreaterThanOrEqual(5)
-      })
+      }, 60_000) // it waits about 16 s by design
 
       it('readings from before another wait count for nothing', async () => {
         const r = await waitQuiet(env, reading('idle'), undefined, 'dq_quiet_watch; DQ_QUIET_SINCE=0; DQ_QUIET_SEEN=5; SECONDS=60; dq_wait_quiet')

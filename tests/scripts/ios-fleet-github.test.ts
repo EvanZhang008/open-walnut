@@ -407,9 +407,9 @@ describe('github-run.sh', () => {
     fs.rmSync(path.join(dir, '.cache'), { recursive: true, force: true })
     for (const f of fs.readdirSync(dir)) if (f.startsWith('turn-') || f === 'gh-calls.jsonl') fs.rmSync(path.join(dir, f))
     const t0 = Date.now()
-    const queued = await stopWhen(fakeGh({ views: [{ status: 'queued' }] }), 'queued', { IOS_FLEET_GH_POLL_SECS: '30', IOS_FLEET_GH_ADOPT_SECS: '2' })
+    const queued = await stopWhen(fakeGh({ views: [{ status: 'queued' }] }), 'queued', { IOS_FLEET_GH_POLL_SECS: '30', IOS_FLEET_GH_ADOPT_SECS: '3' })
     expect(queued.calls.filter((c) => c[1] === 'cancel')).toEqual([['run', 'cancel', '7', '-R', 'o/r']])
-    expect(Date.now() - t0).toBeGreaterThan(1800)
+    expect(Date.now() - t0).toBeGreaterThan(1900) // the script counts whole seconds: 3 of them last over 2
   })
 
   it('a stop before the run was found still cancels it, found by its name', async () => {
