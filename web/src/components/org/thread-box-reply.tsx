@@ -171,6 +171,9 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
     if (!ok) back(); else if (!holds()) setOpen(false); else setSent(null);
     return ok;
   };
+  // Once the card draws his words as the thread files them (a live card; a greyed one holds them back till its stay
+  // lets go: ack-stay-draw.ts greyedLive), this line is over: his words are drawn once, never here and in their own box.
+  const filed = !!sent && t.messages.some((m) => m.text.trim() === sent.words.trim());
   return {
     key: <button ref={keyRef} type="button" className="btn btn-sm btn-ghost org-thread-box-reply-key" data-testid="org-thread-box-reply" aria-expanded={open} data-on={open ? 'true' : undefined} {...STAY_LIVE} onClick={press}>Reply</button>,
     field: open ? (
@@ -180,7 +183,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
           {...(decides ? { answers: answersIt, quietFailure: () => !!slot?.decision()?.saysFailure, onWords } : {})} />
         {gone && <span className="org-answer-note">{GONE}</span>}
       </div>
-    ) : sent ? (
+    ) : sent && !filed ? (
       <div className="org-thread-box-sent" data-testid="org-thread-box-reply-sent" style={{ height: sent.height }}>{sent.words}</div>
     ) : null,
   };

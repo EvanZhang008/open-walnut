@@ -12,6 +12,7 @@ import { cardSel, endTimer, openCard, preparePage, resting } from './thread-leav
 import { loadHome } from './draft-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { EXPERIMENTAL_FEATURES } from '../../../src/core/experimental'
+import { headOf, type ThreadGroup } from '../../../src/core/org/thread-groups'
 import { gates, sayDirective } from './card-stream-helpers'
 
 const GATES = gates(`undecided-${Date.now().toString(36)}`)
@@ -119,6 +120,11 @@ async function look(page: Page, id: string) {
       below: Array.from(document.querySelectorAll<HTMLElement>('[data-testid="org-rail"] [data-testid="org-thread"]:not([data-copy])')).filter((c) => c !== card).map((c) => Math.round(c.getBoundingClientRect().top - (document.querySelector('[data-testid="org-rail"] [data-testid="org-thread-groups"]')?.getBoundingClientRect().top ?? 0))),
       drain: (card.innerText ?? '').includes('drain well'),
       sill: (card.innerText ?? '').includes('how heavy is it'),
+      // How many times his words are drawn on the card (a line cut short by an ellipsis still holds them).
+      drainN: (card.innerText ?? '').split('drain well').length - 1,
+      // Where they are drawn: the innermost elements that hold them.
+      drainAt: Array.from(card.querySelectorAll<HTMLElement>('*')).filter((e) => (e.innerText ?? '').includes('drain well') && !Array.from(e.children).some((c) => ((c as HTMLElement).innerText ?? '').includes('drain well'))).map((e) => `${e.dataset.testid ?? e.className}<${e.closest<HTMLElement>('[data-testid="org-thread-entry"]')?.dataset.entry ?? 'card'}`),
+      sillN: (card.innerText ?? '').split('how heavy is it').length - 1,
       note: (card.querySelector<HTMLElement>('[data-testid="org-thread-follow-note"], .follow-up-note, [data-testid="thread-sending"]')?.innerText ?? '').slice(0, 80),
       until: card.dataset.ackUntil ?? null,
       state: card.dataset.state ?? null,
@@ -148,8 +154,8 @@ async function shot(page: Page, name: string): Promise<void> {
 }
 
 const ANSWER2 = ['Yes: it has three holes and a saucer, so basil roots do not sit in water.', '<walnut-card thread="{thread}" state="answered" latest="The big pot drains well"/>']
-const FOR_HIM = ['needs', 'read']
-const sameGroup = (a: string | null, b: string | null) => a === b || (FOR_HIM.includes(a ?? '') && FOR_HIM.includes(b ?? ''))
+/** Drawn under the same heading (thread-groups.ts headOf: To read is drawn under Needs you). */
+const sameGroup = (a: string | null, b: string | null) => a === b || (!!a && !!b && headOf(a as ThreadGroup) === headOf(b as ThreadGroup))
 
 for (const WIDTH of WIDTHS) for (const kind of WALKS.filter((w) => w !== 'clear')) {
   const walk = `${kind}@${WIDTH}`
@@ -180,7 +186,7 @@ for (const WIDTH of WIDTHS) for (const kind of WALKS.filter((w) => w !== 'clear'
     const asked = await say('2 asked')
     await shot(page, `${kind}-${WIDTH}-2-asked`)
     expect.soft(moved('2 asked', asked).below.every((y) => y === 0), 'the cards below at his question').toBe(true)
-    expect.soft(asked.sill, 'his question is drawn').toBe(true)
+    expect.soft(asked.sillN, 'his question is drawn, once').toBe(1)
     expect.soft(asked.greyed, 'greyed at his question').toBe(true)
     expect.soft(asked.top - first.top, 'top at his question').toBe(0)
     // 3. The node answers his question.
@@ -191,12 +197,18 @@ for (const WIDTH of WIDTHS) for (const kind of WALKS.filter((w) => w !== 'clear'
     expect.soft(sameGroup(answered.group, first.group), `group after the answer: ${answered.group}`).toBe(true)
     expect.soft(answered.top - first.top, 'top after the answer').toBe(0)
     if (kind !== 'unread') {
-      // 3b. The answer is read on another surface, once the turn that wrote it is over.
+      // 3b. Read on another surface, once the turn that wrote the answer is over: every box the card draws with its own
+      // Acknowledge (the answer, and the thread's own question, which a card draws unread till he reads it).
       await expect.poll(async () => {
         const t = await threadOf(request, w.lead, w.pot)
-        const now = ((t?.messages ?? []) as Array<{ id: string; answer?: { at: string; readAt?: string } }>).filter((m) => m.answer && !m.answer.readAt).map((m) => ({ id: m.id, at: m.answer!.at }))
-        if (!now.length) return 200
-        return (await request.patch(`/api/v1/tasks/${w.lead}/threads/${w.pot}`, { data: { ack_answers: now } })).status()
+        const drawn = await here.locator('[data-testid="org-thread-entry"][data-ack-id]:has([data-testid="org-thread-entry-ack"])').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.ackId!))
+        if (!drawn.length) return 200
+        const answers = ((t?.messages ?? []) as Array<{ id: string; answer?: { at: string } }>).filter((m) => m.answer && drawn.includes(m.id)).map((m) => ({ id: m.id, at: m.answer!.at }))
+        const opener = drawn.includes('opener') ? [{ id: 'opener', at: (t?.opener as { at: string }).at }] : []
+        const r = await request.patch(`/api/v1/tasks/${w.lead}/threads/${w.pot}`, { data: { ack_answers: [...answers, ...opener] } })
+        console.log(`[${walk}] read elsewhere ${JSON.stringify([...answers, ...opener])}: ${r.status()} ${(await r.text()).slice(0, 200)}`)
+        // Read again until the card draws no Acknowledge.
+        return 0
       }, { timeout: 60_000, intervals: [1_500] }).toBe(200)
       await expect(here.getByTestId('org-thread-entry-ack')).toHaveCount(0, { timeout: 30_000 })
       await page.waitForTimeout(1_500)
@@ -233,7 +245,7 @@ for (const WIDTH of WIDTHS) for (const kind of WALKS.filter((w) => w !== 'clear'
     expect.soft(after.top - before.top, 'top after his words').toBe(0)
     expect.soft(after.greyed || after.boxStays.length > 0, 'greyed after his words').toBe(true)
     expect.soft(after.labels.join(' '), 'label after his words').toMatch(/Replied|Followed up/)
-    expect.soft(after.drain, 'his words are drawn').toBe(true)
+    expect.soft(after.drainN, 'his words are drawn, once').toBe(1)
     expect.soft(after.moved, 'no moved line').toEqual([])
     // 5. The node's next answer.
     await expect.poll(async () => ((await threadOf(request, w.lead, w.pot))?.messages as Array<{ answer?: { text: string } }> | undefined)?.some((m) => m.answer?.text.includes('three holes')) ?? false, { timeout: 90_000 }).toBe(true)
@@ -291,5 +303,8 @@ for (const WIDTH of WIDTHS) if (WALKS.includes('clear')) test(`clear at ${WIDTH}
   const cleared = await tops()
   console.log(`[clear] after Clear all ${JSON.stringify(cleared)}`)
   await shot(page, `clear-${WIDTH}-3-cleared`)
-  for (const i of [0, 1]) expect.soft(!cleared[i] || (!cleared[i]!.greyed && cleared[i]!.group !== start[i]?.group), `card ${i} left at his Clear all`).toBe(true)
+  // Let go: no longer greyed. Where it goes is the server's word: gone from the heading, or still under it while
+  // the thread's own question stands unread on it ("Need you to read"), then counted again.
+  for (const i of [0, 1]) expect.soft(!cleared[i] || !cleared[i]!.greyed, `card ${i} let go at his Clear all`).toBe(true)
+  await expect(rail.getByTestId('thread-ack-stay-clear'), 'nothing greyed is left to clear').toHaveCount(0)
 })

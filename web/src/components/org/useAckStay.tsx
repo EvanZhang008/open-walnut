@@ -16,7 +16,7 @@
  */
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { listedForHim, snoozedNow } from '@open-walnut/thread-view';
-import { threadGroupOf } from '@open-walnut/thread-groups';
+import { FOR_HIM_GROUPS, threadGroupOf } from '@open-walnut/thread-groups';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useMinuteNow } from '@/utils/minute-clock';
@@ -25,13 +25,14 @@ import { onlyRowOwner } from '@/api/thread-owner';
 import type { HeardBox, LeaveSettle, OrgThreadsState, WriteOpts } from './useOrgThreads';
 import { cardMoves, patchLeaves, type AckSeen, type LeaveHow } from './thread-left';
 import { ackAnswersPatch } from './thread-card-ack';
-import { APPROVED_WORD, DENIED_WORD, REPLIED_WORD } from './stay-words';
+import { APPROVED_WORD, DENIED_WORD, FOLLOWED_WORD, REPLIED_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
 import { DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFolds, placeOnly, pressWordsOn, stayFolded, approvalNews, othersWait, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayFollowedCard, stayLastBox, staySnoozed, stayApproved, undoOf, undoWaits, unreadAnswerLeft, type AckStays, type FiledPress, rowOf } from './ack-stay';
 import { pressRecordOf } from './ack-stay-place';
 export { pressRecordOf };
 import { clearPast, dropStay, drawStays, greyedCount, letPlacesGo, placedIds, releaseAtTimer, settleStays, undoStillOut, undoSteps } from './ack-stay-draw';
 import { cardsWriting, useWritingHold } from './stay-writing';
+import { useKeysBelow } from './keys-below';
 import { useLetGoOnInput } from './let-go-input';
 import { noteReleased, type StayClear } from './ack-stay-release';
 import { holdPastClear } from './keep-past-clear';
@@ -151,6 +152,8 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   const drawnOnly = !!opts?.drawnOnly;
   const on = useExperimental('threads_ack_stays');
   const clearOn = useExperimental('threads_ack_clear');
+  // threads_keys_below: a box's own Reply keeps what he sent drawn where he wrote it (thread-box-reply.tsx), so the stay need not draw it.
+  const sentInBox = useKeysBelow();
   const [held, setHeld] = useState<{ key: string; m: AckStays; left?: OrgThread[] | null }>({ key, m: NO_STAYS });
   if (held.key !== key) setHeld({ key, m: NO_STAYS });
   // His answers the server did not take, by thread, in order: what a list that moved on after one goes back to (top-onward.tsx).
@@ -172,7 +175,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     const b = gone.length ? stayGone(base, gone, Date.now()) : base;
     if (!b.stays.size || !live) return b;
     const listed = new Set(listedForHim(live, minute).map((t) => t.id));
-    return settleStays(b, live, listed, every, away, (row) => FOR_HIM.has(threadGroupOf(row, listed.has(row.id), minute)));
+    return settleStays(b, live, listed, every, away, (row) => FOR_HIM_GROUPS.includes(threadGroupOf(row, listed.has(row.id), minute)));
   }, [base, left, given.threads, live, away, minute, every]);
   if (m !== base) setHeld({ key, m, left: given.threads });
   useLayoutEffect(() => { lastRead.current = { key, rows: given.threads }; });
@@ -353,10 +356,10 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
       // every press. The card greys whole "Followed up" where it stands, as from its own field (hold); with something
       // else on it still his, the words are only told to the stay it has, which they must not end (hisActSince).
       const owed = othersWait(latest.current, threadId, drawnAcks.current.get(threadId)) ?? unreadAnswerLeft(row);
-      setHeld((h) => ({ key: h.key, m: owed ? pressWordsOn(h.m, threadId, words ?? '') : stayFollowedCard(h.m, row, Date.now(), words ?? '') }));
+      setHeld((h) => ({ key: h.key, m: owed ? pressWordsOn(h.m, threadId, words ?? '') : sentInBox ? stayChose(h.m, row, Date.now(), FOLLOWED_WORD, false, words ?? '') : stayFollowedCard(h.m, row, Date.now(), words ?? '') }));
     }
     given.heard(threadId, saved, words, box);
-  }, [given.heard, live, every]);
+  }, [given.heard, live, every, sentInBox]);
 
   // His choice on a decision (a choice, a reply in its field, an answer): the card greys in place saying
   // what he chose, drawn from the row as the list shows it now (stayChose). Its settle takes the write's
@@ -521,9 +524,6 @@ export function filedPress(t: OrgThread | undefined, boxes: readonly string[]): 
   const r = t?.ackUndo?.at(-1);
   return r && r.boxes.length === boxes.length && r.boxes.every((b) => boxes.includes(b)) ? { at: r.at, boxes: r.boxes } : undefined;
 }
-
-/** The groups whose cards need him (the server's `needs` and `read`, drawn under one heading). */
-const FOR_HIM: ReadonlySet<string> = new Set(['needs', 'read']);
 
 /** The Clear all a list offers: none with nothing greyed (built at module level: it keeps no render alive, useLeanCallback.ts). */
 const clearOf = (n: number, run: StayClear['run']): StayClear | null => (n > 0 ? { n, run } : null);
