@@ -60,9 +60,10 @@ async function savedField(request: APIRequestContext, key: string): Promise<stri
   return prefs[key]?.v ?? ''
 }
 
+// On screen, left to right: a column keeps its place in the document when it changes sides (sessionColumns.ts columnDomOrder).
 async function stripIds(page: Page): Promise<string[]> {
   return page.locator('.main-page-session-column .session-panel[data-session-id]').evaluateAll(
-    (els) => els.map((el) => `${el.getAttribute('data-session-id')}${el.querySelector('.session-panel-lock.is-locked') ? '*' : ''}`),
+    (els) => els.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map((el) => `${el.getAttribute('data-session-id')}${el.querySelector('.session-panel-lock.is-locked') ? '*' : ''}`),
   )
 }
 

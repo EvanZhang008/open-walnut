@@ -36,8 +36,9 @@ const undoToast = (page: Page) => page
   .filter({ has: page.locator('.notification-toast-action', { hasText: 'Undo' }) })
 const undoButton = (page: Page) => undoToast(page).locator('.notification-toast-action', { hasText: 'Undo' })
 
+// On screen, left to right: a column keeps its place in the document when it changes sides (sessionColumns.ts columnDomOrder).
 async function order(page: Page): Promise<string[]> {
-  return homeColumns(page).evaluateAll((els) => els.map((el) => el.getAttribute('data-column-id') ?? ''))
+  return homeColumns(page).evaluateAll((els) => els.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map((el) => el.getAttribute('data-column-id') ?? ''))
 }
 async function widths(page: Page): Promise<Record<string, number>> {
   return homeColumns(page).evaluateAll((els) => Object.fromEntries(els.map((el) => [el.getAttribute('data-column-id') ?? '', el.getBoundingClientRect().width])))

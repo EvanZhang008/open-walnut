@@ -63,8 +63,9 @@ async function openViaFinder(page: Page, query: string, sid: string): Promise<vo
 
 /** Session ids of the real columns, in strip order. */
 async function stripIds(page: Page): Promise<string[]> {
+  // On screen, left to right: a column keeps its place in the document when it changes sides (sessionColumns.ts columnDomOrder).
   return page.locator('.main-page-session-column .session-panel[data-session-id]').evaluateAll(
-    (els) => els.map((el) => el.getAttribute('data-session-id') ?? ''),
+    (els) => els.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map((el) => el.getAttribute('data-session-id') ?? ''),
   )
 }
 

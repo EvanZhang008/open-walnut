@@ -151,7 +151,7 @@ test('a click that changes nothing a chat shows draws no chat, at the user\'s pa
     if (bodies + histories > 0) why(k, c, true)
   }
   /** The chats on Home, by column, as they are now (a chat opened from the taskbar takes a column). */
-  const chatsShown = () => page.locator(REAL_PANEL).evaluateAll((els) => els.map((e) => e.closest('[data-session-id]')?.getAttribute('data-session-id') ?? ''))
+  const chatsShown = () => page.locator(REAL_PANEL).evaluateAll((els) => els.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map((e) => e.closest('[data-session-id]')?.getAttribute('data-session-id') ?? ''))
   /** One chat's full screen is not the others': neither their histories nor their bodies run for it. */
   const othersDrewNothing = (k: string, c: Click, others: string[]) => {
     const histories = sum(c.draws, others.map(chatKey))

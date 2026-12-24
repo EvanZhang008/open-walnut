@@ -99,7 +99,8 @@ async function caretColumn(page: Page): Promise<string | null> {
   })
 }
 /** The strip's column ids, left to right. */
-const stripIds = (page: Page) => homeColumns(page).evaluateAll((els) => els.map((el) => el.getAttribute('data-column-id')))
+// On screen, left to right: a column keeps its place in the document when it changes sides (sessionColumns.ts columnDomOrder).
+const stripIds = (page: Page) => homeColumns(page).evaluateAll((els) => els.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map((el) => el.getAttribute('data-column-id')))
 /** The task row in the list that holds the caret (a row, not a box in a column), if any. */
 async function caretRow(page: Page): Promise<string | null> {
   return page.evaluate(() => {

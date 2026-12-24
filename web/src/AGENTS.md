@@ -245,6 +245,13 @@ show inline after the open ones, other completed hits that show the query fold i
 - Optimistic bubble dedup is two-tier (`optimistic-dedup.ts`): non-committed messages only dedup
   against history since the turn watermark; committed against all. Id-first
   (`walnutMessageId`), then count-based multiset text matching.
+- Home's session columns keep their order in the document and stand on screen by their flex
+  `order` (`pages/sessionColumns.ts` `columnDomOrder`, MainPage): a change of sides (a click on an
+  open task, a pin, an address) moves no element. Never list them in screen order: React moves a
+  keyed child by taking it out of the document, which puts every scroll box in it back at its top
+  with nothing unmounted. Code and specs that need the columns left to right read the strip's
+  state or sort by `getBoundingClientRect().left`, never the document's order
+  (`tests/web/session-column-dom-order.test.ts`, `tests/e2e/browser/thread-place-kept-swap.spec.ts`).
 - Sessions render in TWO home surfaces: the session columns (`SessionPanel.tsx`) and the chat
   slot. The dedicated `/sessions` page was removed; `/sessions?id=…` deep links reroute to the
   home columns (`SessionsRedirect` in `App.tsx` + `utils/open-session.ts`). The chat spot is

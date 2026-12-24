@@ -76,7 +76,8 @@ async function measureStrip(page: Page) {
   return page.evaluate(() => {
     const area = document.querySelector('.main-page-sessions-area') as HTMLElement
     const ar = area.getBoundingClientRect()
-    const cols = Array.from(area.querySelectorAll(':scope > .main-page-session-column')) as HTMLElement[]
+    // On screen, left to right: a column keeps its place in the document when it changes sides (sessionColumns.ts columnDomOrder).
+    const cols = (Array.from(area.querySelectorAll(':scope > .main-page-session-column')) as HTMLElement[]).sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)
     return {
       strip: { x: ar.x, width: ar.width, right: ar.right },
       cols: cols.map((c) => {
@@ -636,9 +637,10 @@ test('a change made in Settings shows up in the session kebab', async ({ page })
  */
 async function visibleSessionIds(page: Page): Promise<string[]> {
   return page.evaluate(() =>
+    // On screen, left to right: a column keeps its place in the document when it changes sides.
     Array.from(
       document.querySelectorAll('.main-page-sessions-area > .main-page-session-column .session-panel'),
-    ).map((el) => el.getAttribute('data-session-id') || '?'),
+    ).sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map((el) => el.getAttribute('data-session-id') || '?'),
   )
 }
 

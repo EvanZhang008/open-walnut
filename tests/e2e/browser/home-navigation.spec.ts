@@ -53,8 +53,9 @@ const tierBoxesPastTheirRows = (page: Page) => navigation(page).evaluate(nav => 
   })
   .filter((entry): entry is string => entry !== null));
 /** The home session columns' sessions, left to right. */
+// On screen, left to right: a column keeps its place in the document when it changes sides (sessionColumns.ts columnDomOrder).
 const sessionColumnOrder = (page: Page) => page.locator('.main-page-session-column').evaluateAll(cols =>
-  cols.map(col => col.querySelector('[data-session-id]')?.getAttribute('data-session-id') ?? null));
+  cols.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map(col => col.querySelector('[data-session-id]')?.getAttribute('data-session-id') ?? null));
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
 const right = async (page: Page, selector: string) => page.locator(selector).first().evaluate(el => el.getBoundingClientRect().left);
 // Pinned cards these tests make leave the shared Focus tier when the test ends: left there, they push
