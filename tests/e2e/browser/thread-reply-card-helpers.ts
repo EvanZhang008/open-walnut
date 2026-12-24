@@ -31,6 +31,15 @@ export async function send<R>(request: APIRequestContext, method: 'post' | 'patc
   return (await res.json()) as R
 }
 
+/** The node's own words on its thread, from its session: a PATCH that names no session is his own words, which are never his to read. */
+export async function nodeSays(request: APIRequestContext, node: string, thread: string, patch: { reply: string; state: string }): Promise<void> {
+  let sid = ''
+  await expect.poll(async () => (sid = (await (await request.get(`/api/tasks/${node}`)).json()).task?.session_id ?? ''), { timeout: 60_000 }).not.toBe('')
+  const url = `/api/v1/tasks/${node}/threads/${thread}`
+  const res = await request.patch(url, { data: patch, headers: { 'x-walnut-caller-sid': sid } })
+  expect(res.ok(), `${url}: ${await res.text()}`).toBe(true)
+}
+
 export async function removeTask(request: APIRequestContext, id: string): Promise<void> {
   const task = (await (await request.get(`/api/tasks/${id}`)).json()).task as { session_id?: string } | undefined
   if (task?.session_id) await request.post(`/api/v1/sessions/${task.session_id}/terminate`, { data: { force: true } })

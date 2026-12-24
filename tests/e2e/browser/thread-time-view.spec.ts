@@ -10,7 +10,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { RAIL, openLead, preparePage } from './thread-leave-stay-helpers'
-import { send } from './thread-reply-card-helpers'
+import { nodeSays, send } from './thread-reply-card-helpers'
 import { FLAGS as LOOK_FLAGS, T, barBottom, cleanLook, scroller, seedLook, setScroll, shot, type Look } from './thread-look-helpers'
 
 /** With what a card of today is drawn by, beside the helper's own list: every message's keys at its foot, each card its Acknowledge. */
@@ -226,7 +226,7 @@ test('words begun on a decision wait there; Clear all leaves one line; what he o
   const count = page.locator(RAIL).getByRole('tab', { name: /^Threads/ })
   const threadsBefore = (await count.textContent())!
   const { thread: late } = await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${look!.lead}/threads`, { text: 'Is the hose mended?' })
-  await send(request, 'patch', `/api/v1/tasks/${look!.lead}/threads/${late.id}`, { reply: 'The hose is mended.', state: 'answered' })
+  await nodeSays(request, look!.lead, late.id, { reply: 'The hose is mended.', state: 'answered' })
   // The List keeps it above, behind its own dot; the tab's count says it is here.
   await expect(count).not.toHaveText(threadsBefore, { timeout: 30_000 })
   await at(page, 'org-threads-view-time').click()
@@ -257,7 +257,7 @@ test('an answer written on the thread is in the question it answers; what he loo
   const lock = items(page).and(page.locator(`[data-thread-id="${thread.id}"]`))
   await expect(lock.first()).toBeAttached({ timeout: 30_000 })
   const say = async (reply: string, state: string) => {
-    await send(request, 'patch', `${base}/${thread.id}`, { reply, state })
+    await nodeSays(request, look!.lead, thread.id, { reply, state })
     await expect(lock.filter({ hasText: reply })).toHaveCount(1, { timeout: 30_000 })
     await framesDrawn(page, 10)
   }
@@ -396,7 +396,7 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
     await expect(gateCard).toBeAttached({ timeout: 30_000 })
     await framesDrawn(page, 10)
     expect(Math.abs((await card.boundingBox())!.y - stands), 'by thread, a new card came in: his card stands still').toBeLessThan(2)
-    await send(request, 'patch', `/api/v1/tasks/${look!.lead}/threads/${gate.id}`, { reply: 'The shed is locked.', state: 'answered' })
+    await nodeSays(request, look!.lead, gate.id, { reply: 'The shed is locked.', state: 'answered' })
     await expect(gateCard).toContainText('The shed is locked.', { timeout: 30_000 })
     await framesDrawn(page, 10)
     await shot(page, at(page, 'org-threads').first(), `${tag}-by-thread-new`)
@@ -431,7 +431,7 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
       await expect(items(page).and(page.locator(`[data-thread-id="${thread.id}"]`))).toHaveCount(1, { timeout: 30_000 })
       await framesDrawn(page, 10)
       expect(Math.abs((await held.boundingBox())!.y - y), `a new one came in (${n}): his card stands still`).toBeLessThan(2)
-      await send(request, 'patch', `/api/v1/tasks/${look!.lead}/threads/${thread.id}`, { reply: `Gate ${n} is painted green.`, state: 'answered' })
+      await nodeSays(request, look!.lead, thread.id, { reply: `Gate ${n} is painted green.`, state: 'answered' })
       await expect(at(page, 'thread-feed-top-dot')).toBeVisible({ timeout: 30_000 })
       await framesDrawn(page, 10)
       expect(Math.abs((await held.boundingBox())!.y - y), `its reply came (${n}): his card stands still`).toBeLessThan(2)

@@ -29,7 +29,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
 import { afterRest } from './thread-close-motion-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
-import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
+import { nodeSays, removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { PROD } from './thread-leave-stay-helpers'
 import { holdsStill } from './holds-still-helpers'
 import { onShownPage } from './shown-page-helpers'
@@ -949,7 +949,7 @@ for (const width of WIDTHS) {
     if (from === 'Reply') { await bring(box, 'end'); await replyKey(box).click() }
     await field.click()
     await page.keyboard.type('Which rake')
-    await send(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${id}`, { reply: 'The path is raked, and the steps are loose.', state: 'answered' })
+    await nodeSays(request, lead.task, id, { reply: 'The path is raked, and the steps are loose.', state: 'answered' })
     await expect(box, 'the new words, as he types').toContainText('the steps are loose', { timeout: 30_000 })
     await page.keyboard.type(' was it?')
     await expect(field).toHaveValue('Which rake was it?')
