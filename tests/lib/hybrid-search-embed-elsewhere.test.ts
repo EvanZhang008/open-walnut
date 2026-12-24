@@ -252,7 +252,7 @@ describe('stored passages to compare with', () => {
     let turns = 0;
     let closed = false;
     const scan = () => sampleStoredPassages(index.db, (d) => [d.title], 4, 4, () => false, {
-      now: () => (clock += 1), turn: async () => { turns++; if (turns === 3) closed = true; }, closed: () => closed,
+      now: () => (clock += 0.4), turn: async () => { turns++; if (turns === 3) closed = true; }, closed: () => closed,
     });
     await scan();
     // Ended at its third turn, not at the 20th doc.

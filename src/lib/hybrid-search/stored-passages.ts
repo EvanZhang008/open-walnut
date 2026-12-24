@@ -19,8 +19,8 @@ const DOCS_SCANNED = 150;
 /** A doc's whole text is read and split on the host's thread: short ones, or with none of those the
  *  shortest long one, so an index of long docs alone is compared too. */
 const SHORT_PASSAGES = 4;
-/** The scan gives the event loop its turn after this long (9 to 27 ms in one go on a loaded machine). */
-const SLICE_MS = 5;
+/** The scan gives the event loop its turn after this long (8 to 27 ms in one go on a loaded machine). */
+const SLICE_MS = 2;
 
 export async function sampleStoredPassages(
   db: SearchDb,
