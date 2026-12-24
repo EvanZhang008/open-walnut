@@ -70,7 +70,7 @@
   white-space: nowrap;
 }
 .draft-workspace-off:hover { background: var(--bg-hover); color: var(--fg); }
-.draft-workspace-off:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 1px; }
+.draft-workspace-off:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .draft-workspace-body {
   display: flex;
   flex-wrap: wrap;

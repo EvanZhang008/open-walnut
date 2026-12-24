@@ -1880,7 +1880,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 .session-notes.is-editing .session-notes-action { color: var(--accent-text); font-weight: 500; }
 .session-notes-action:hover { background: var(--bg-hover); color: var(--fg); }
 .session-notes-action:focus-visible,
-.session-notes-toggle:focus-visible { outline: 1px solid var(--fg-muted); outline-offset: 2px; }
+.session-notes-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .session-notes-toggle {
   display: block;

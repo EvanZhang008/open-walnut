@@ -483,7 +483,7 @@ with one line under the master saying why. A control is never shown on when what
 off. `tests/e2e/browser/choice-controls-dependent.spec.ts` walks every Settings section and fails on
 a master that is off while a control it names is not disabled.
 
-Every button and choice control keeps a visible 2 px `--accent` focus ring for the keyboard (a text field shows only its edge, above). A page's pick of tab,
+Every button and choice control keeps a visible 2 px `--accent` focus ring for the keyboard, at full strength (`tests/web/keyboard-ring-guard.test.ts`; a text field shows only its edge, above). A page's pick of tab,
 filter or mode is kept with `usePageView` (`tests/web/view-memory-guard.test.ts`).
 
 `tests/web/choice-controls-ratchet.test.ts` finds every tab, segmented control, switch, selectable

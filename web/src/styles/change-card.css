@@ -171,7 +171,7 @@
 .change-card .change-card-seg[data-now="true"] { padding-block: 4px; }
 .change-card .change-card-seg[data-open="true"] { outline: 1.5px solid var(--fg-secondary); outline-offset: -4px; border-radius: var(--radius-xs); }
 .change-card .change-card-seg:hover { padding-block: 5px; }
-.change-card .change-card-seg:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 2px; }
+.change-card .change-card-seg:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .change-card .change-card-stages,
 .change-card .change-card-steps,
@@ -196,7 +196,7 @@
   transition: background-color 120ms ease;
 }
 .change-card .change-card-stage-row:hover { background: var(--bg-hover); }
-.change-card .change-card-stage-row:focus-visible { background: var(--bg-hover); outline: 2px solid color-mix(in srgb, var(--accent) 50%, transparent); outline-offset: -2px; }
+.change-card .change-card-stage-row:focus-visible { background: var(--bg-hover); outline: 2px solid var(--accent); outline-offset: -2px; }
 .change-card .change-card-stage[data-open="true"] > .change-card-stage-row { background: color-mix(in srgb, var(--fg) 7%, transparent); }
 .change-card .change-card-stage-mark,
 .change-card .change-card-step-mark { display: flex; justify-content: center; color: var(--change-tone, var(--change-quiet)); }
