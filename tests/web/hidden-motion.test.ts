@@ -295,6 +295,22 @@ describe('endless motion out of view is held', () => {
     expect(io.watching.has(dot)).toBe(true);
   });
 
+  it('one in view that left the page is let go of at the next look, not kept until some animation starts or ends', () => {
+    const { chat, dot } = page();
+    const io = watching();
+    dot.start();
+    frame();
+    io.say(true, dot);
+    vi.runAllTimers();
+    io.say(true, dot);
+    dot.isConnected = false;
+    const before = io.asked.length;
+    send('scroll', chat);
+    vi.runAllTimers();
+    expect(io.asked.slice(before)).toEqual([]);
+    expect(io.watching.size).toBe(0);
+  });
+
   it('what is held is always watched, also when two answers come together', () => {
     const { dot } = page();
     const io = watching();

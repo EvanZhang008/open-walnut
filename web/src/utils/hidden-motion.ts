@@ -191,8 +191,9 @@ let startedFrame = 0;
 /** Where each scroller last stood. */
 const stood = new WeakMap<Element, { top: number; left: number }>();
 
-/** Has the observer say where each running one is now. */
+/** Has the observer say where each running one is now. One that left the page is dropped: it is not watched, so nothing else tells. */
 function askRunning(): void {
+  prune();
   for (const el of watched) if (!outOfView.has(el)) view?.observe(el);
 }
 
