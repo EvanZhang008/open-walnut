@@ -1212,6 +1212,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const promptRefetchFired = useRef(false);
   const promptRefetchTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const chatCardsOn = useChatCardsOn();
+  /** Whose Threads this chat's threads are (reply-thread-line.tsx). */
+  const replyHost = useContext(ReplyThreadContext);
   const optimisticCountRef = useRef(optimisticMessages?.length ?? 0);
   optimisticCountRef.current = optimisticMessages?.length ?? 0;
   const isStreamingRefForPrompt = useRef(isStreaming);
@@ -1585,7 +1587,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     }
   });
 
-  useTurnWroteRefresh(sessionId, bumpHistory, linesAsk, instanceUid.current, messagesRef);
+  useTurnWroteRefresh(sessionId, bumpHistory, linesAsk, instanceUid.current, messagesRef, replyHost?.chat);
 
   // Batch delivery failed (e.g. SSH/daemon down): mark the matching optimistic
   // messages 'failed' so they keep their text + show Retry. Crucially we do NOT
@@ -2024,7 +2026,6 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // The thread line (reply-thread-line.tsx): each answer goes with the thread of the message it
   // answers, read here from the rows before it when the row itself was served without one.
   // A sent message that arrived says nothing more under it ("Delivered" goes): its line says where it went.
-  const replyHost = useContext(ReplyThreadContext);
   const threadLineOn = useReplyThreadLineOn() && !!replyHost;
   const answerThreadAt = useMemo(() => (threadLineOn ? answerThreads(messages, (m) => m.thread) : null), [threadLineOn, messages]);
   const currentKey = stackMode ? stack.currentKey : ROOT_THREAD_KEY;

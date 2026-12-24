@@ -16,26 +16,24 @@
  * A hidden tab reads once when shown (runWhenVisible), a column off screen when it shows (the
  * history's own hold). One read per change, coalesced with the turn's own bumps; nothing on a timer.
  */
-import { useContext, useRef, type MutableRefObject } from 'react';
+import { useRef, type MutableRefObject } from 'react';
 import { useEvent } from '@/hooks/useWebSocket';
 import { runWhenVisible } from '@/utils/page-visibility';
 import type { RowLinesAsk } from '@/hooks/useSessionHistory';
 import { turnWroteAsk, type LinedRow } from '../../../../src/lib/threads-change';
-import { ReplyThreadContext } from './reply-thread-line';
 
 /** This chat's ask for the held rows' lines, kept for its life. */
 export function useRowLinesAsk(): { current: RowLinesAsk } {
   return useRef<RowLinesAsk>({ asked: 0, served: 0 });
 }
 
-/** `key`: this mount's own (two chats of one session each read); `rows`: the rows the chat holds now. */
-export function useTurnWroteRefresh(sessionId: string | null | undefined, bump: () => void, ask: { current: RowLinesAsk }, key: string, rows: MutableRefObject<readonly LinedRow[]>): void {
-  const host = useContext(ReplyThreadContext);
+/** `key`: this mount's own (two chats of one session each read); `rows`: the rows the chat holds now; `hostTask`: the task whose Threads this chat's threads are. */
+export function useTurnWroteRefresh(sessionId: string | null | undefined, bump: () => void, ask: { current: RowLinesAsk }, key: string, rows: MutableRefObject<readonly LinedRow[]>, hostTask: string | undefined): void {
   // A hidden tab keeps one job per key: a wide ask heard while hidden stays wide whatever comes after it.
   const widePending = useRef(false);
   useEvent('org-threads:changed', (data) => {
     if (!sessionId) return;
-    const how = turnWroteAsk(data, sessionId, host?.chat || undefined, rows.current);
+    const how = turnWroteAsk(data, sessionId, hostTask || undefined, rows.current);
     if (how === 'none') return;
     const wide = how === 'wide';
     if (wide) widePending.current = true;
