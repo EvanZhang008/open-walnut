@@ -25,6 +25,11 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-side-mgr'))
+// The parent's task is no real one: every copy asks whether it shares its conversations (copy-scope.ts).
+vi.mock('../../src/core/router/context-sharing.js', async (orig) => ({
+  ...(await orig<object>()),
+  taskContextSharing: async () => ({ sharing: 'shared' as const }),
+}))
 vi.mock('../../src/core/sessions/session-lifecycle.js', () => ({
   terminateSession: mocks.terminateSession,
 }))
