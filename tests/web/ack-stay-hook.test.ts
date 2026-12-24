@@ -332,7 +332,7 @@ describe('a box he acknowledges while its card stays', () => {
     await draw([read1])
     expect(drawn(PLOT.id)).toBe(read1)
   })
-  it('the keyboard goes on to the card\'s other box with an Acknowledge, then to the next card', async () => {
+  it('the keyboard goes on to the card\'s other box with an Acknowledge, and never on to the next card', async () => {
     const list = document.createElement('ul')
     list.setAttribute('data-testid', 'org-threads')
     list.innerHTML = `<li data-testid="org-thread" data-thread-id="${PLOT.id}">`
@@ -351,12 +351,13 @@ describe('a box he acknowledges while its card stays', () => {
     await draw([PLOT, SHED])
     await act(async () => { await out!.state.update(PLOT.id, BOX1, 'card-1') })
     expect(focused).toHaveBeenLastCalledWith('box 2')
-    // Box 2 pressed with box 1 greyed: no live box is left, the next card's head takes the focus.
+    // Box 2 pressed with box 1 greyed: no live box is left. The focus stays in the card he greyed, never on to
+    // the next card's head (2026-12-24: a second Enter there opened a card far below and took the view to it).
     list.querySelector('[data-ack-id="tm-plot0000001"]')!.setAttribute('data-ack-stay-box', '')
     active = key2!
     await draw([read1, SHED])
     await act(async () => { await out!.state.update(PLOT.id, BOX2, 'card-1') })
-    expect(focused).toHaveBeenLastCalledWith('next card')
+    expect(focused).not.toHaveBeenCalledWith('next card')
     Object.defineProperty(document, 'activeElement', { configurable: true, get: () => document.body })
   })
   it('a quiet seen write is no press of his: nothing stays', async () => {

@@ -417,8 +417,8 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
 
   // His press of `keys` on the focused card (its Acknowledge, every box's own on a card with none of
   // its own, or an option): on to the next card of the run that brought him here, unless none is
-  // left. Then the focus stays on this frame: the list's own rule may have moved it on with the press
-  // (ack-stay-focus.ts focusOnward, to the next card's head), so it is taken back.
+  // left. Then the focus stays on this frame: the list's own rule may have moved it with the press
+  // (ack-stay-focus.ts focusOnward, to the card's own label), so it is taken back.
   const press = useLeanCallback((at: Held, keys: readonly HTMLButtonElement[]) => {
     for (const key of keys) key.click();
     const to = nextSweepCard(latest.current.sweep, at.run, at.id, at.id);
