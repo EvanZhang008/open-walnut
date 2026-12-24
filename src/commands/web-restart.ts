@@ -13,6 +13,7 @@
  */
 
 import fs from 'node:fs'
+import { exitLeavingWals } from '../lib/exit-leaving-wals.js'
 
 /** config.yaml `updates.auto` (the startup update and the restart loop read it). */
 export async function readConfigAuto(): Promise<boolean | undefined> {
@@ -64,13 +65,13 @@ export interface LiveRestartOptions {
   beginTeardown: () => boolean
 }
 
-/** stopServer() within the shutdown's bail; false when it did not end in time. */
-async function teardown(stopServer: LiveRestartOptions['stopServer'], bailMs: number): Promise<boolean> {
+/** stopServer() within the shutdown's bail; `late` when it did not end in time, `failed` when it threw. */
+async function teardown(stopServer: LiveRestartOptions['stopServer'], bailMs: number): Promise<'done' | 'failed' | 'late'> {
   let timer: ReturnType<typeof setTimeout> | undefined
-  const bail = new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), bailMs) })
+  const bail = new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), bailMs) })
   try {
     // An open window's keep-alive socket would hold the close past the bail: they go now.
-    return await Promise.race([stopServer({ dropConnections: true, reason: 'self-update', bailMs, endsProcess: true }).then(() => true as const, () => true as const), bail])
+    return await Promise.race([stopServer({ dropConnections: true, reason: 'self-update', bailMs, endsProcess: true }).then(() => 'done' as const, () => 'failed' as const), bail])
   } finally {
     clearTimeout(timer)
   }
@@ -89,7 +90,8 @@ export async function registerLiveRestart(o: LiveRestartOptions): Promise<void> 
     const signals = recordSignals()
     const done = await teardown(o.stopServer, o.bailMs)
     const code = signals.received() ? 0 : RESTART_EXIT_CODE
-    trace(code === RESTART_EXIT_CODE ? `restarting into an update (exit ${code}${done ? '' : `, teardown bail after ${o.bailMs}ms`})` : 'stopped during a restart')
+    trace(code === RESTART_EXIT_CODE ? `restarting into an update (exit ${code}${done !== 'late' ? '' : `, teardown bail after ${o.bailMs}ms`})` : 'stopped during a restart')
+    if (done === 'done' && code === RESTART_EXIT_CODE) exitLeavingWals(code)
     process.exit(code)
   })
 }

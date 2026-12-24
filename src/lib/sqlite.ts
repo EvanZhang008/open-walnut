@@ -751,8 +751,33 @@ let walOffLoop = false
 /** Files whose checkpoints off the loop failed: SQLite checkpoints them itself, a connection opened later too. */
 const walOwnCheckpoint = new Set<string>()
 
+/**
+ * While `when` answers true, close() of a WAL connection that writes keeps SQLite's own connection open
+ * until the process ends: the last close of a file copies its whole WAL into it, which a server about
+ * to be restarted leaves to the next one (lib/exit-leaving-wals.ts, 2026-12-24).
+ */
+export function leaveWalDatabasesOpen(when: () => boolean): void { leaveOpen = when }
+let leaveOpen: () => boolean = () => false
+/** Closed for their stores, open for SQLite, whose locks they still hold. Kept here so no garbage collection closes them. */
+const leftOpen = new Set<SqliteDatabase>()
+
+/** Where the -wal of every file this thread has open through SQLite is (or would be), a left-open one's too. */
+export function walFilesOpen(): string[] {
+  const names = new Set<string>()
+  for (const ref of fileConnections.keys()) {
+    const db = ref.deref()
+    if (db && (db.open || leftOpen.has(db))) names.add(path.resolve(db.name))
+  }
+  return [...names].map((name) => `${name}-wal`)
+}
+
+function isWalConnection(db: SqliteDatabase): boolean {
+  for (const ref of walConnections) if (ref.deref() === db) return true
+  return false
+}
+
 function noteWalConnection(db: SqliteDatabase): void {
-  for (const ref of walConnections) if (ref.deref() === db) return
+  if (isWalConnection(db)) return
   walConnections.add(new WeakRef(db))
   if (walOffLoop && !walOwnCheckpoint.has(db.name)) db.walCheckpointsOffLoop(true)
 }
@@ -817,7 +842,7 @@ export function sqliteHasOpenIds(file: string, fileIds: readonly (string | null)
   const ids = new Set(fileIds.filter((id): id is string => id !== null))
   for (const [ref, id] of fileConnections) {
     const db = ref.deref()
-    if (!db?.open) { fileConnections.delete(ref); continue }
+    if (!db?.open && !(db && leftOpen.has(db))) { fileConnections.delete(ref); continue }
     if ((id !== null && ids.has(id)) || names.has(path.resolve(db.name))) return true
   }
   return false
@@ -1148,7 +1173,8 @@ class SqliteDatabase {
       this.isOpen = false
       for (const ref of this.statements) ref.deref()?.finalize()
       this.statements.clear()
-      this.db.close()
+      if (leaveOpen() && isWalConnection(this)) leftOpen.add(this)
+      else this.db.close()
     }
     return this
   }

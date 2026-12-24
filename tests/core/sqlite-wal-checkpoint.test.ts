@@ -11,7 +11,7 @@ import path from 'node:path'
 import Database, { setWalCheckpointsOffLoop, walCheckpointsOnLoopFor, walConnectionsNow, type Database as Db } from '../../src/lib/sqlite.js'
 import { shmLockHolder, lockProbeAvailable } from '../helpers/sqlite-lock-probe.js'
 import { _resetDiskWritesForTesting, diskWritesSince } from '../../src/core/observability/disk-writes.js'
-import { checkpointRound, checkpointOffThread, FAILS_BEFORE_FALLBACK, HARD_CAP_FACTOR, startWalCheckpointer, stopWalCheckpointer, VM_PAGE_BYTES, walCheckpointsRunning, walCheckpointStats, walCopyGroups, walFramesPending, walShmReadersHeld } from '../../src/core/sqlite-wal-checkpoint.js'
+import { checkpointRound, checkpointOffThread, FAILS_BEFORE_FALLBACK, HARD_CAP_FACTOR, startWalCheckpointer, stopWalCheckpointer, VM_PAGE_BYTES, walCheckpointsRunning, walCheckpointStats, walCopyGroups, walFramesPending, walLeftAtOpen, walShmReadersHeld } from '../../src/core/sqlite-wal-checkpoint.js'
 
 const dirs: string[] = []
 const open: Db[] = []
@@ -353,10 +353,24 @@ describe('WAL checkpoints off the event loop', () => {
     expect(walConnectionsNow()).not.toContain(ro)
   })
 
-  it('a stopped server gives SQLite its own checkpoint back', () => {
+  it('a stopped server gives SQLite its own checkpoint back, unless its process ends', () => {
     const server = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'src', 'web', 'server.ts'), 'utf8')
     const stop = server.slice(server.indexOf('export async function stopServer('))
-    expect(stop).toMatch(/stopWalCheckpointer\(\)/)
+    expect(stop).toMatch(/stopWalCheckpointer\(\{ endsProcess: opts\.endsProcess === true \}\)/)
+  })
+
+  it('a WAL a restart left is left at the open too, unless copies are not spaced or it outgrew the rounds', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wal-ckpt-'))
+    const file = path.join(dir, 'a.sqlite')
+    try {
+      expect(walLeftAtOpen(file, 1000, 60_000)).toBe(false)
+      fs.writeFileSync(`${file}-wal`, '')
+      fs.truncateSync(`${file}-wal`, HARD_CAP_FACTOR * 1000 * 4120)
+      expect(walLeftAtOpen(file, 1000, 60_000)).toBe(true)
+      expect(walLeftAtOpen(file, 1000, 0)).toBe(false)
+      fs.truncateSync(`${file}-wal`, 2 * HARD_CAP_FACTOR * 1000 * 4120)
+      expect(walLeftAtOpen(file, 1000, 60_000)).toBe(false)
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
   })
 
   it('the server starts the checkpointer at boot', () => {

@@ -41,6 +41,7 @@ import { copyCallerCounter } from './observability/memory-ledger.js';
 import { LEAD_MIN_BYTES, paddedPayload, type StoredPayload } from './session-payload-layout.js';
 import { textSerial, varintBytes } from '../lib/sqlite-row-pad.js';
 import { noteStoreOpenFailure } from '../lib/store-open-failures.js';
+import { walLeftAtOpen } from './sqlite-wal-checkpoint.js';
 
 /** SQLite file path. Sits next to the legacy sessions.json in WALNUT_HOME. */
 export const SESSION_DB_PATH = path.join(WALNUT_HOME, 'sessions.sqlite');
@@ -294,7 +295,7 @@ function openShared(): DatabaseType {
 
     // Truncate the WAL on open (see task-db.ts:128 — same rationale).
     let checkpoint: unknown = null;
-    if (!copy) {
+    if (!copy && !walLeftAtOpen(SESSION_DB_PATH)) {
       try {
         checkpoint = handle.pragma('wal_checkpoint(TRUNCATE)');
       } catch (err) {

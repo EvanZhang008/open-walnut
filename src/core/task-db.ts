@@ -31,6 +31,7 @@ import { INBOX_PROJECT, isInboxProject, projectOrInbox } from './inbox-project.j
 import type { ExtIndexSpec } from './integration-types.js';
 import { TASK_CHANGE_LOG_TABLE, TASK_DB_MAX_SUPPORTED_VERSION, TASK_DB_SCHEMA_VERSION } from './task-db-version.js';
 import { noteStoreOpenFailure } from '../lib/store-open-failures.js';
+import { walLeftAtOpen } from './sqlite-wal-checkpoint.js';
 
 /** SQLite file path. Sits next to the legacy tasks.json in the same dir. */
 export const TASK_DB_PATH = path.join(TASKS_DIR, 'tasks.sqlite');
@@ -217,6 +218,8 @@ export async function truncateWalBeforeOpen(): Promise<void> {
   const wal = fs.statSync(`${TASK_DB_PATH}-wal`, { throwIfNoEntry: false });
   // No WAL, or an empty one: nothing to move, and the open's own TRUNCATE has no frame to copy.
   if (!wal || wal.size === 0 || !fs.existsSync(TASK_DB_PATH)) return;
+  // Left to the periodic checkpoint, and the open is told so: it never asks again and truncates on the loop.
+  if (walLeftAtOpen(TASK_DB_PATH)) { walTruncatedBeforeOpen = { left: true }; return; }
   repairStats.truncations += 1;
   let result: Awaited<ReturnType<typeof import('./sqlite-wal-checkpoint.js')['checkpointOffThread']>>;
   try {
@@ -306,7 +309,7 @@ function openShared(): DatabaseType {
       // a worker just before (truncateWalBeforeOpen).
       if (truncatedBefore) {
         checkpoint = truncatedBefore;
-      } else {
+      } else if (!walLeftAtOpen(TASK_DB_PATH)) {
         try {
           checkpoint = handle.pragma('wal_checkpoint(TRUNCATE)');
         } catch (err) {

@@ -255,6 +255,7 @@
   "src/lib/demo-terminal-dir.ts": 1,
   "src/lib/durable-json.ts": 3,
   "src/lib/entry-runtime.ts": 1,
+  "src/lib/exit-leaving-wals.ts": 1,
   "src/lib/github-commit-check.ts": 1,
   "src/lib/no-answer-report.ts": 1,
   "src/lib/sleep-ledger.ts": 1,

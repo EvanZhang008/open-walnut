@@ -468,7 +468,9 @@ file lock is free: each of the rewrite's batches can wait up to 10 s for it, as 
 worker's connection just before the open when there is a WAL; when another connection still reads
 the WAL the worker waits its 5 s and answers busy, which counts for this start (a warning with the
 frames left; the periodic checkpoint and the next start move the rest). A failed worker, or one
-past its deadline, counts the same way: the open runs no truncation of its own on the loop. The Inbox migration's plan reads through the
+past its deadline, counts the same way: the open runs no truncation of its own on the loop. On Apple silicon a WAL a
+restart left (`src/lib/exit-leaving-wals.ts`) is not truncated at the open at all; the periodic
+checkpoint takes it in its turn (`walLeftAtOpen`). The Inbox migration's plan reads through the
 `tasks_project` index, the JSON migration asks for one row instead of a count, and the projects
 seed first looks on a worker, before any lock and with a 5 s deadline, whether anything is missing
 (nothing missing: no lock, no transaction; missing, or the look failed: the seed's transaction on

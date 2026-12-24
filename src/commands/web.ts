@@ -16,6 +16,8 @@ import { SESSION_IDENTITY_KEYS } from '../providers/session-env.js'
 import { fillAccountEnv } from '../lib/account-env.js'
 import { takeServerEngineEnv } from '../lib/server-engine-env.js'
 import { SWITCH_STOP_REASON } from '../core/leader/stop-notice.js'
+import { serverStopWords } from '../core/server-stopping.js'
+import { exitLeavingWals } from '../lib/exit-leaving-wals.js'
 
 /** How long a SIGTERMed server may spend in stopServer() before it exits anyway. */
 export const SHUTDOWN_BAIL_MS = 7_000
@@ -258,6 +260,8 @@ export async function runWeb(options: {
     // Bounded (1 s): the new server takes over the moment it hears it, and this process exits.
     // A stop that threw says no released: the new server waits for this exit instead.
     if (handingOver) await finishHandover({ stopFinished })
+    // A restart follows (a deploy, an update): the databases' WALs are left to the next server.
+    if (stopFinished && !forSwitch && serverStopWords()) exitLeavingWals(exitCode)
     process.exit(exitCode)
   }
   // The switch stop is an API call to this server (routes/leader-switch.ts), never a signal.

@@ -30,6 +30,10 @@
  * start, and a server that restarts every 20 minutes checkpointed each file once more right after every
  * start. 25 minutes of the live server's page numbers: the WALs took 202 MB and the copies 205 MB,
  * because the search and notes indexes touch pages far apart, 16 KB each.
+ *
+ * A restart copies nothing either (2026-12-24): the stopping server leaves its WALs (lib/exit-leaving-wals.ts)
+ * and the next one's opens leave them to these rounds (walLeftAtOpen). Until then the close at each stop
+ * and the TRUNCATE at each open copied every file, whatever the gap.
  */
 import fs from 'node:fs'
 import os from 'node:os'
@@ -37,7 +41,8 @@ import { log } from '../logging/index.js'
 import { heldPaths, readHeld, releaseStaleHeld } from '../lib/held-file-handle.js'
 import { homeWritesStopped } from '../lib/leader-clocks.js'
 import { setAwakeTimeout } from '../lib/awake-deadline.js'
-import { setWalCheckpointsOffLoop, walCheckpointsOnLoopFor, walConnectionsNow, sqliteWorker, type Database } from '../lib/sqlite.js'
+import { leaveWalDatabasesOpen, setWalCheckpointsOffLoop, walCheckpointsOnLoopFor, walConnectionsNow, sqliteWorker, type Database } from '../lib/sqlite.js'
+import { serverStopWords } from './server-stopping.js'
 import { noteDiskWrite, VM_PAGE_BYTES } from './observability/disk-writes.js'
 
 export { VM_PAGE_BYTES }
@@ -268,6 +273,17 @@ async function writtenAt(file: string): Promise<number> {
   } catch { return 0 }
 }
 
+/**
+ * Whether a store that empties its WAL at its open (`wal_checkpoint(TRUNCATE)`, so it never grows without
+ * end) leaves this one to the rounds above: where copies are spaced, and it holds under twice what a round lets
+ * a WAL of `pages` reach. A bigger one was left by a server whose checkpoints failed.
+ */
+export function walLeftAtOpen(file: string, pages = 1000, gap = gapMs): boolean {
+  if (gap <= 0) return false
+  const wal = fs.statSync(`${file}-wal`, { throwIfNoEntry: false })
+  return !!wal && wal.size < 2 * HARD_CAP_FACTOR * pages * (4096 + 24)
+}
+
 async function walBytes(file: string): Promise<number> {
   try { return (await fs.promises.stat(`${file}-wal`)).size } catch { return 0 }
 }
@@ -354,15 +370,22 @@ async function oneRound(): Promise<void> {
 export function startWalCheckpointer(opts: { everyMs?: number; gapMs?: number } = {}): void {
   if (timer) return
   gapMs = opts.gapMs ?? CHECKPOINT_GAP_MS
+  leaveWalDatabasesOpen(() => false)
   setWalCheckpointsOffLoop(true)
   timer = setInterval(() => { void checkpointRound().catch((err) => log.web.warn('sqlite: a WAL checkpoint pass threw', { error: String(err) })) }, opts.everyMs ?? CHECK_EVERY_MS)
   timer.unref?.()
 }
 
-/** Stops the rounds and gives every connection SQLite's own checkpoint back. */
-export function stopWalCheckpointer(): void {
+/**
+ * Stops the rounds and gives every connection SQLite's own checkpoint back. Not in a process that is
+ * ending (`endsProcess`): the stop's next commit would copy each WAL over its threshold, on the loop,
+ * just before the end leaves it to the next server or copies it anyway. There, once the stop is known
+ * to be a restart's, a store's own close leaves its file to the next server too.
+ */
+export function stopWalCheckpointer(opts: { endsProcess?: boolean } = {}): void {
   if (timer) { clearInterval(timer); timer = null }
-  setWalCheckpointsOffLoop(false)
+  if (!opts.endsProcess) setWalCheckpointsOffLoop(false)
+  else if (CHECKPOINT_GAP_MS > 0) leaveWalDatabasesOpen(() => serverStopWords() !== '')
   files.clear()
   walSeen.clear()
   // Kept handles stay: one closed while its database is open would drop SQLite's locks on it.

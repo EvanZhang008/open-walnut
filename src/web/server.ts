@@ -9030,8 +9030,8 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   leaderLoopHandle = null
   // The duty clocks (reflection's pass) stop with the server, so a restart in one process starts them again.
   shutdownWork('org duties', () => import('../core/org/duties/registry.js').then((m) => m.stopOrgDuties()))
-  // WAL checkpoints go back to SQLite's own, so a later server or test in this process starts from SQLite's defaults.
-  shutdownWork('wal checkpointer', () => import('../core/sqlite-wal-checkpoint.js').then((m) => m.stopWalCheckpointer()))
+  // Unless the process ends, WAL checkpoints go back to SQLite's own, so a later server or test in this process starts from SQLite's defaults.
+  shutdownWork('wal checkpointer', () => import('../core/sqlite-wal-checkpoint.js').then((m) => m.stopWalCheckpointer({ endsProcess: opts.endsProcess === true })))
   // Before the first await: every awaited step below runs through shutdownStep (shutdown-steps.ts),
   // named for the bail and bounded to fit inside the caller's bail when it has one; work it does not
   // wait for runs through shutdownWork.
