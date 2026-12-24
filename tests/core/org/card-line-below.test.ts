@@ -104,7 +104,7 @@ describe('a line for a thread another node holds', () => {
     })
 
     it('a result said earlier in the turn is written when the turn ends on a working line', async () => {
-      for (const first of [{ state: 'answered' }, { state: 'working', update: true }]) {
+      for (const first of [{ state: 'answered' }, { state: 'done' }, { state: 'needs', ask: 'Order a spare seal?' }, { state: 'working', update: true }]) {
         const id = await childThread({ state: 'working' })
         const file = await readThreads(LEAD)
         const result = 'All four pumps run; the third got a new seal.'

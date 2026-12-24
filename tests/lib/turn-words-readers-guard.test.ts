@@ -33,6 +33,7 @@ const LISTED: Record<string, Why> = {
   'src/core/org/reply-card-earlier.ts:earlierLines': { why: 'the state and latest of the newest line per thread; its caller joins the words (reply-card-merged.ts turnWordsNow)' },
   'src/core/org/reply-card-apart.ts:apartFirst': { why: 'renames the thread each message\'s lines speak for after his tangent left for its own card (threads_apart_own_card); reads no words' },
   'src/core/org/turn-words.ts:withGivenWords': { why: 'adds a message of words with no line of its own as one more line; the readers of the lines join them' },
+  'src/core/org/turn-words.ts:saysOfAll': { why: 'the state a line says once it holds the turn\'s words (an answer before a working line is news): states alone; cardsWithWords joins the words' },
   'src/core/org/turn-words.ts:linesByMessage': { why: 'gives each line its place in the turn, its words as read' },
   'src/core/org/turn-words.ts:turnPieces': { why: 'the join\'s own input: each line\'s words and the thread they land on, which joined joins' },
   'src/core/org/reply-card.ts:applyReplyCards': { handsTo: 'src/core/org/reply-card-merged.ts:turnWordsNow', why: 'its lines come back with the turn\'s words (turn-words.ts cardsWithWords)' },

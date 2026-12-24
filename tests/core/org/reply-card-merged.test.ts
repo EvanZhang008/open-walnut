@@ -56,7 +56,7 @@ describe('after the turn\'s merges, only the line that carries the answer moves 
     const own: CardTag = { thread: HEAP, state: 'working', latest: 'Turning the heap' }
     const out = linesAfterMerges(after, [answered, mergeLine, own], merged)
     expect(out.dropped).toEqual([])
-    expect(out.cards).toEqual([mergeLine, { thread: HEAP, state: 'working', latest: 'Turning the heap', part: words, continues: [2] }])
+    expect(out.cards).toEqual([mergeLine, { thread: HEAP, state: 'working', latest: 'Turning the heap', part: words, continues: [2], update: true }]) // an answer's words are news, whatever the last line says
   })
 
   it('a wordless moved line meeting the target\'s own line is left out, nothing told', () => {
