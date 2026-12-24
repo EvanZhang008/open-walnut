@@ -36,10 +36,11 @@ extension LetterReplyUITests {
         ])
         let hex = kept.map { String(format: "%02x", $0) }.joined()
         let app = try launchPaired(["-walnut.showWalnutAdditions.v1", "<\(hex)>"])
-        XCTAssertTrue(app.tab(.chat).waitForExistence(timeout: 60), "the tab bar never appeared")
-        app.tab(.chat).tap()
+        // The app opens on the Chat page. Another page put back from a run before: its tab, which a wide
+        // phone draws at the side, no tab bar.
         let field = element(app, "chat.composer")
-        XCTAssertTrue(field.waitForExistence(timeout: 30), "no composer on the Chat tab")
+        if !field.waitForExistence(timeout: 60), app.tab(.chat).exists { app.tab(.chat).tap() }
+        XCTAssertTrue(field.waitForExistence(timeout: 30), "no composer on the Chat page")
         let words = "Does this look right?"
         field.tap()
         field.typeText(words)
