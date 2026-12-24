@@ -1329,8 +1329,12 @@ test('390 px wide and dark, the list scrolled: the menu stays in view; stills of
   const card = await openCard(page, T.seeds)
   await expect(card.getByTestId('org-thread-outdated')).toBeVisible()
   // Its still is of what the window shows: the card's line brought into it (the window is tall here, and the card below it).
-  await card.getByTestId('org-thread-outdated').evaluate((el) => el.scrollIntoView({ block: 'center' }))
-  await framesDrawn(page, 6)
+  // The cards the undo reopened may still come in, and the list then holds its place against a scroll no hand made: scrolled till it stands.
+  await expect.poll(async () => {
+    await card.getByTestId('org-thread-outdated').evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await framesDrawn(page, 12)
+    return (await inWindow(page, card.getByTestId('org-thread-outdated'))).ok
+  }, { timeout: 15_000 }).toBe(true)
   await still(page, card, 'outdated-390-dark')
 })
 

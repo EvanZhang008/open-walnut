@@ -48,7 +48,8 @@ export async function seedFolder(litter: Litter, tag: string): Promise<SeededFol
     const res = await fetch(`${API}/api/tasks`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: `Folder member ${n} ${suffix}`, source: 'local', project }),
+      // Off the board: the All view lists a pinned task, and its folder, only in its tier.
+      body: JSON.stringify({ title: `Folder member ${n} ${suffix}`, source: 'local', pinned: false, project }),
     })
     if (!res.ok) throw new Error(`task create failed: ${res.status} ${await res.text()}`)
     const body = (await res.json()) as { task: { id: string } }
