@@ -66,12 +66,15 @@ export const OPEN_GROUPS: readonly ThreadGroup[] = ['read', 'needs'];
 
 /**
  * Whether a card with this word starts folded where it is drawn (`held`: his press holds it in its list's
- * stay; `status`: the thread's own status, given with threads_keys_below on: neither to read nor to decide,
- * it has nothing for him and is one line, whatever group it is in). Pure but for the switch.
+ * stay; `status`: what its head says, given with threads_keys_below on, alone decides: to read or to decide it is
+ * open, else it has nothing for him and is one line, whatever group it is in). By its group, a Working card read
+ * "Need you to read" and was one line (2026-12-24, the user: "why is there this one that auto collapses in the
+ * middle"; 2026-12-23: only his Acknowledge folds, never what he has not read). Pure but for the switch.
  */
 export function cardStartsFolded(b: ThreadBadge, place: FoldPlace = {}, held = false, status?: string | null): boolean {
   if (place.approval || (place.stay && held)) return false;
-  if (status && status !== 'read' && status !== 'decide') return true;
+  // One rule with what its head says: what he has to read or decide is open, whatever group its work puts it in.
+  if (status) return status !== 'read' && status !== 'decide';
   if (place.triage) return false;
   if ((holdingAckRead() || ackEveryCard()) && OPEN_GROUPS.includes(b.group)) return false;
   return CARD_STARTS[cardWord(b)] === 'folded';

@@ -20,24 +20,30 @@ const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const PATH_THREAD = 'th-0ff500000000'
 /** Two he acknowledged and closed, one per size. */
 const CLOSED = ['th-0ff600000000', 'th-0ff700000000']
+/** At work, with an update he has not read, and one at work with nothing for him. */
+const AT_WORK = { news: 'th-0ff800000000', quiet: 'th-0ff900000000' }
 let look: Look | undefined
 test.setTimeout(240_000)
 let release: RestoreServerFlags | undefined
 test.beforeAll(async ({ request }) => {
   look = await seedLook(request, 'Time view', STAMP, ({ q, thread }) => [{ ...thread(PATH_THREAD, 'Greenhouse path', [q(150, 'Gravel path or brick path?', 'Both fit. My pick is brick.')], 60), state: 'needs', needsAt: new Date(Date.now() - 60 * 60_000).toISOString(), ask: 'Gravel path or brick path?', options: [{ id: 'o1', label: 'Brick path', recommended: true }, { id: 'o2', label: 'Gravel path' }] },
+    { ...thread(AT_WORK.news, 'Pond pump', [{ ...q(170, 'Is the pump ordered?', 'The pump came and runs. The filter is next.'), req: 1, round: 'A', replies: [{ name: 'A1', id: 'rp-0ff8000001', at: new Date(Date.now() - 40 * 60_000).toISOString(), filedAt: new Date(Date.now() - 40 * 60_000).toISOString(), kind: 'update', text: 'The pump came and runs. The filter is next.', from: 'answer' }] }], 40), state: 'working' },
+    { ...thread(AT_WORK.quiet, 'Tool shed', [q(171, 'Is the shed painted?', 'One coat is on.', true)], 41), state: 'working' },
     ...CLOSED.map((id, i) => ({ ...thread(id, `Compost bin ${i + 1}`, [q(240 - i, `Is bin ${i + 1} turned?`, `Bin ${i + 1} is turned.`, true)], 120), closed: { how: 'acked', at: new Date(Date.now() - 100 * 60_000).toISOString(), by: 'user' } }))])
-  // The server keeps what an Acknowledge changed, so his Undo can name it.
-  release = await holdServerFlags(request, (await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))).walnutHome, { threads_ack_stays: true })
+  // The server keeps what an Acknowledge changed, so his Undo can name it; and serves each thread's status, which the cards go by.
+  release = await holdServerFlags(request, (await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))).walnutHome, { threads_ack_stays: true, threads_conversation_status: true })
 })
 test.afterAll(async ({ request }) => { await release?.(request); await cleanLook(request, look) })
 
 const at = (page: Page, id: string) => page.locator(`${RAIL} [data-testid="${id}"]`)
 const items = (page: Page) => at(page, 'thread-time-item')
 /** Whether `sel` is wholly inside the list's view, under its bar row. */
-const inView = (page: Page, words: string) => at(page, 'org-threads').getByText(words, { exact: true }).first().evaluate((el) => {
-  const box = el.closest('.org-rail-body')!, bar = box.querySelector('[data-thread-list-bar]')?.getBoundingClientRect().bottom ?? box.getBoundingClientRect().top
-  const r = el.getBoundingClientRect(); return r.top >= bar - 1 && r.bottom <= box.getBoundingClientRect().bottom + 1
-})
+/** His words are in sight, where he sent them or in their own item: one gives way to the other as the server's copy comes. */
+const inView = (page: Page, words: string) => scroller(page).evaluate((box, words) => {
+  const all = [...box.querySelectorAll<HTMLElement>('[data-testid="org-threads"] *')].filter((el) => !el.children.length && el.textContent?.trim() === words)
+  const bar = box.querySelector('[data-thread-list-bar]')?.getBoundingClientRect().bottom ?? box.getBoundingClientRect().top
+  return all.some((el) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.top >= bar - 1 && r.bottom <= box.getBoundingClientRect().bottom + 1 })
+}, words)
 
 test('a decision answered in his own words: greyed where it stands, his words in it', async ({ page }) => {
   await preparePage(page, { width: 1440, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
@@ -65,6 +71,21 @@ test('a decision answered in his own words: greyed where it stands, his words in
     expect(await held.locator('.thread-stay-foot').evaluate((el) => el.clientWidth), '"Sent" has its room').toBeGreaterThan(20)
     expect(Math.abs(now.y - was.y) + Math.abs(now.height - was.height), 'the item stands where it was').toBeLessThan(2)
   }
+})
+
+test('a thread at work with an update he has not read is open; one with nothing for him is a line', async ({ page }) => {
+  await preparePage(page, { width: 1440, height: 900, theme: 'light' }, [...FLAGS, 'threads_conversation_status', 'threads_time_view'])
+  await openLead(page, look!.project, T.pond)
+  await at(page, 'org-threads-view-time').click()
+  await at(page, 'org-threads-time-thread').click()
+  const row = (id: string) => at(page, 'org-threads').locator(`li[data-thread-id="${id}"]`).first()
+  await row(AT_WORK.news).scrollIntoViewIfNeeded()
+  await framesDrawn(page, 8)
+  await shot(page, at(page, 'org-threads').first(), 'at-work')
+  await expect(row(AT_WORK.news).getByText('Need you to read').first()).toBeVisible()
+  await expect(row(AT_WORK.news)).not.toHaveClass(/org-thread-folded/)
+  await expect(row(AT_WORK.news).getByText('The pump came and runs.').first()).toBeVisible()
+  await expect(row(AT_WORK.quiet)).toHaveClass(/org-thread-folded/)
 })
 
 test('what he acknowledged keeps its place and its height past the stay, both ways, and is a line when he comes back', async ({ page }) => {
@@ -279,7 +300,7 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
     await expect.poll(() => items(page).filter({ hasText: `Turn it once more ${tag}` }).first().getAttribute('data-group'), { timeout: 30_000 }).toMatch(/\/tm-/)
     await framesDrawn(page, 10)
     await shot(page, at(page, 'org-threads').first(), `${tag}-closed-replied`)
-    expect(await inView(page, `Turn it once more ${tag}`), 'his words on the closed thread are in sight').toBe(true)
+    await expect.poll(() => inView(page, `Turn it once more ${tag}`), { message: 'his words on the closed thread are in sight' }).toBe(true)
 
     // Acknowledge greys it where it stands.
     const bed = items(page).and(page.locator(`[data-thread-id="${T.beds[phone ? 6 : 5]!}"]`))
