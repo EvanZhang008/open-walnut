@@ -39,6 +39,7 @@ import { CardWriteFailure } from './thread-write-failure';
 import type { CardLeave } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
 import '@/styles/thread-requests.css';
+import { BoxLast } from './box-last';
 
 type Box = CardBox<OrgThreadMessage>;
 export type Heads = ReadonlyMap<string, RequestHead>;
@@ -147,7 +148,7 @@ export function RequestCard({ run, heads, t, now, state, leave, tasks, status, g
             <Response b={b} t={t} now={now} tasks={tasks} words={words} title={h.title} />
           </Asked>
         ))}
-        <i className="org-thread-box-last" aria-hidden="true" />
+        <BoxLast />
         <div className="org-thread-entry-meta" data-replies={reply.key ? '' : undefined}>
           {readWith && !open ? null : status}
           {/* Always drawn: narrow, it keeps the status's line as his press takes the status away (thread-keys-below.css). */}

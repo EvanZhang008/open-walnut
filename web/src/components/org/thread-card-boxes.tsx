@@ -111,6 +111,7 @@ import { ThreadDescriptionRow } from './thread-description-row';
 import { jumpTo, keepAt, placeInList, scrollerOf, type Place } from '@/hooks/scroll-jump';
 import '@/styles/thread-card-boxes.css';
 import '@/styles/thread-keys-below.css';
+import { BoxLast } from './box-last';
 
 type Box = CardBox<OrgThreadMessage>;
 /** A box as the card draws it: `earlier`, one he read. */
@@ -272,7 +273,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
       {b.text || live ? <RowWords t={t} text={own.text ?? ''} source={sourceOfBox(own, t)} live={live} decided={own.decided} his={b.kind === 'opener' && hisOpener(t.opener)} whole={keepsTitle({ ...own, ack }, t.title)} /> : null}
       <MoreWords list={after} t={t} now={now} words={otherWords} />
       {b.handedTo && <div className="org-thread-box-handed"><HandedTo ids={b.handedTo} tasks={tasks} /></div>}
-      {below && <i className="org-thread-box-last" aria-hidden="true" />}
+      {below && <BoxLast />}
       <div className="org-thread-entry-meta" data-replies={reply.key ? '' : undefined}>
         {below && status}
         {(timed || b.shared) && <span className="org-thread-entry-by" title={b.at ? fullTime(b.at) : undefined}>

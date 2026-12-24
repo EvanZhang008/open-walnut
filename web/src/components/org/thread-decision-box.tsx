@@ -20,6 +20,7 @@ import { AtPressRoot, DECISION_ROWS } from './stay-label';
 import { useCardIds } from './card-ids';
 import { useKeysBelow } from './keys-below';
 import { CardHeadStatus, CardReplyKey, StayInRow } from './message-keys';
+import { BoxLast } from './box-last';
 
 /**
  * His choice held greyed for the stay (useAckStay.tsx): the box's marks when only it is greyed, and
@@ -85,7 +86,7 @@ export function DecisionBox({ parts, description, lead, label, stay, status, rep
           {parts.status}
         </AnswerPlaceholder.Provider>
       {/* threads_keys_below: its status and time in its last row, beside its Reply, as every message's. */}
-      {below && <i className="org-thread-box-last" aria-hidden="true" />}
+      {below && <BoxLast />}
       {lastRow && <div className="org-thread-entry-meta" data-replies={reply?.key ? '' : undefined}>{below && status}{below && when && <span className="org-thread-entry-by">{when}</span>}{cardKey && <span className="org-thread-box-card-key">{cardKey}</span>}<span className="org-thread-box-end">{reply?.key}{inRow && stay?.label}{menu}</span></div>}
       {reply?.field}
       </AtPressRoot>

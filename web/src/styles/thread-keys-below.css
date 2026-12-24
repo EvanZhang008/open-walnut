@@ -88,12 +88,13 @@
 .org-thread-box-last { display: block; height: 0; }
 .org-thread.is-keys-below .org-thread-decision-question { font-size: var(--font-size-lg); line-height: 1.5; font-weight: 600; }
 /* Its last row: the status it has, when, and what he can do; it stands on the card's own last row while the
-   message is longer than the list, once 120 px of it are in view (the row's own top margin, given back by
-   the mark before it, holds it under the first words). */
-.org-thread.is-keys-below .org-thread-box > .org-thread-box-last { margin: 0 0 -126px; }
+   message is longer than the list, once 120 px of it and two lines of its answer are in view (the row's own top
+   margin, given back by the mark before it, holds it under them; box-last.tsx says where the answer starts). */
+.org-thread.is-keys-below .org-thread-box { --foot-under: max(120px, calc(var(--answer-from, 0px) + 48px)); }
+.org-thread.is-keys-below .org-thread-box > .org-thread-box-last { margin: 0 0 calc(-6px - var(--foot-under)); }
 .org-thread.is-keys-below .org-thread-box > .org-thread-entry-meta {
   position: sticky; bottom: calc(var(--keys-foot) - var(--list-foot, 0px)); z-index: var(--over-words); display: flex; align-items: center; gap: 10px; min-height: 46px;
-  margin: 120px -18px 0; padding: 8px 12px 8px 18px; background: var(--card-bg); border-radius: 0 0 var(--radius-md) var(--radius-md);
+  margin: var(--foot-under) -18px 0; padding: 8px 12px 8px 18px; background: var(--card-bg); border-radius: 0 0 var(--radius-md) var(--radius-md);
 }
 /* A message with choices pins no row of its own: his keys there are the choices, and a row over them hid the last one. */
 .org-thread.is-keys-below .org-thread-box.is-decision > .org-thread-box-last { margin: 0 0 -6px; }

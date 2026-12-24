@@ -46,6 +46,7 @@ import { useConversations } from './ConversationStatus';
 import { useBoxReply, type BoxReplyTo } from './thread-box-reply';
 import type { CardLeave } from './useLeaveCard';
 import '@/styles/thread-compact.css';
+import { BoxLast } from './box-last';
 
 type Box = CardBox<OrgThreadMessage>;
 
@@ -109,7 +110,7 @@ export function ThreadCompactBox({ status, fold, t, now, leave, tasks, card, wor
         </ol>
       )}
       {/* threads_keys_below: its status in its last row, beside its keys, as every message's. */}
-      {below && <i className="org-thread-box-last" aria-hidden="true" />}
+      {below && <BoxLast />}
       <div className="org-thread-entry-meta" data-replies={reply.key ? '' : undefined}>
         {below && status}
         <span className="org-thread-entry-by" title={newest.at ? fullTime(newest.at) : undefined}>{newest.at ? clock(newest.at, now) : ''}</span>

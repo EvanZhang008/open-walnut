@@ -168,6 +168,22 @@ const pump = (w: Width) => {
   }
 }
 
+/** Four messages of his that ask one thing, and one answer longer than the list under the last of them. */
+const LABELS = 7
+const labels = (w: Width) => {
+  const m = (n: number) => msg(w, LABELS, n)
+  const long = Array.from({ length: 30 }, (_, i) => `Row ${i + 1}: the label says the bed, the seed and the day it was sown, in capital letters.`).join('\n\n')
+  return {
+    id: threadId(w, LABELS), title: `Codes on the labels ${STAMP}`, titled: true, state: 'answered', createdAt: at(90), updatedAt: at(20), latest: 'All codes on one page',
+    messages: [
+      asked(m(1), 1, 80, 'which codes stand on the labels', null, { asks: 'Which codes stand on the labels?' }),
+      asked(m(2), 2, 79, 'and what does K3 mean', null, { sameAs: m(1) }),
+      asked(m(3), 3, 78, 'I mean capital letters, a fixed list', null, { sameAs: m(1) }),
+      asked(m(4), 4, 77, 'can you put them all on one page', long, { sameAs: m(1) }),
+    ],
+  }
+}
+
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
 
@@ -179,7 +195,7 @@ test.beforeAll(async ({ request }) => {
   made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Greenhouse ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
   lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead.task)
-  writeLeadThreads(walnutHome, lead.task, [...WIDTHS.flatMap((w) => [heater(w), seedlings(w), lamps(w), barrel(w), pump(w)]), watering(), chosen()])
+  writeLeadThreads(walnutHome, lead.task, [...WIDTHS.flatMap((w) => [heater(w), seedlings(w), lamps(w), barrel(w), pump(w), labels(w)]), watering(), chosen()])
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead.task })
   await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
   await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
@@ -453,5 +469,35 @@ for (const w of WIDTHS) {
     await expect(cardN(anew, 6)).toBeVisible()
     await anew.getByTestId('org-thread-history').click()
     await expect(word(anew, 4)).toHaveText('Acknowledged')
+  })
+}
+
+for (const w of WIDTHS) {
+  test(`Acknowledge comes only once the answer it acknowledges shows (${w})`, async ({ page }) => {
+    const card = await openCard(page, w, threadId(w, LABELS))
+    const box = card.locator('[data-request]')
+    await expect(box).toHaveCount(1)
+    // At every place of the list from his first message down: the key in sight means words of the answer in sight over it.
+    const seen = await box.evaluate(async (el) => {
+      const list = (() => { for (let n: HTMLElement | null = el.parentElement; n; n = n.parentElement) if (/(auto|scroll)/.test(getComputedStyle(n).overflowY) && n.scrollHeight > n.clientHeight + 1) return n; throw new Error('no list') })()
+      const frame = () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
+      const view = list.getBoundingClientRect()
+      list.scrollTop += el.getBoundingClientRect().top - (view.bottom - 60)
+      const out: { key: boolean; answer: number }[] = []
+      for (let i = 0; i < 40; i++) {
+        await frame()
+        const key = el.querySelector('[data-testid="org-thread-entry-ack"]')!.getBoundingClientRect()
+        const row = el.querySelector('.org-thread-entry-meta')!.getBoundingClientRect()
+        const words = [...el.querySelectorAll('[data-testid="org-thread-reply"]')].pop()!.getBoundingClientRect()
+        out.push({ key: key.bottom <= view.bottom && !!document.elementFromPoint(key.x + key.width / 2, key.y + key.height / 2)?.closest('[data-testid="org-thread-entry-ack"]'), answer: Math.round(Math.min(row.top, view.bottom) - words.top) })
+        list.scrollTop += 24
+      }
+      return out
+    })
+    expect(seen.filter((x) => x.key && x.answer < 20), 'the key over his own words alone').toEqual([])
+    const first = seen.findIndex((x) => x.key)
+    expect(first, 'it stands in the list while the answer goes on below').toBeGreaterThan(0)
+    expect(seen[first]!.answer, 'as the answer begins, not later').toBeLessThan(110)
+    await still(page, card, '9-key-with-answer', w)
   })
 }
