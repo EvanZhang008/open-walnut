@@ -13,7 +13,13 @@
  *    whole chat once for each layout read the switch makes, about 200 ms a time, four times a
  *    click (2026-12-10, a trace of fullscreen-enter on the heavy Home fixture).
  *
- * So: every custom property a script writes (style.setProperty, a style object's '--x' key) and
+ *  - The marker a chat's history animates as it enters the drawing (globals.css, session-history-drawn)
+ *    moved an empty custom property: being inherited, it restyled every element of every chat drawn in
+ *    the animation's first frame, and again as it ended (2026-12-24, in Chromium and in WebKit). It
+ *    moves outline-offset from 0 to 0 now, which is not inherited and does not change.
+ *
+ * So: every custom property a script writes (style.setProperty, a style object's '--x' key), every
+ * one a @keyframes moves (no exception: an animation writes it by itself, whatever its box holds) and
  * every one a full screen sheet's state declares is registered not inherited, or is listed in
  * WRITTEN_INHERITED with why it may stay inherited (a small box; read by the boxes inside it; set
  * once). A new one fails here until it is one or the other.
@@ -187,6 +193,14 @@ describe('custom properties that change at runtime', () => {
       if (registered(name)) continue
       expect(WRITTEN_INHERITED[name], `${name} is written by ${at.join(', ')} and inherited: every element under the box it is written on restyles when it changes. Register it (@property ${name} { syntax: '*'; inherits: false; }) and set it on each box whose rule reads it, or list it in WRITTEN_INHERITED with why`).toBeDefined()
     }
+  })
+
+  it('every one a @keyframes moves is registered not inherited', () => {
+    /** Each custom property a @keyframes block sets, with the block's name. */
+    const movedIn = (sheet: string) => [...sheet.matchAll(/@(?:-webkit-)?keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*)/g)]
+      .flatMap((k) => [...k[2]!.matchAll(/(?:^|[{;\s])(--[a-z][\w-]*)\s*:/g)].map((m) => [m[1]!, k[1]!] as const))
+    expect(movedIn('@keyframes a { from { --x: 0; } to { top: 0; --y: var(--z); } } .b { --w: 1 }'), 'what the scan reads').toEqual([['--x', 'a'], ['--y', 'a']])
+    for (const [name, by] of movedIn(css)) expect(registered(name), `${name} is moved by @keyframes ${by} and inherited: every element under the animated box restyles as it runs. Move a property that is not inherited, or register it (@property ${name} { ... inherits: false; })`).toBe(true)
   })
 
   it("every one a full screen sheet's state declares is registered not inherited", () => {
