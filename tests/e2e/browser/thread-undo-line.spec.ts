@@ -138,7 +138,14 @@ for (const w of WIDTHS) test(`${w.width} px wide: Undo on what the lead's sessio
   expect((await row(request, tid(w.key, '4')))?.branchOf).toBeUndefined()
 
   const out = await openCard(page, splitOut[w.key]!)
-  const line = out.locator('[data-testid="org-thread-undo-line"], [data-testid="org-thread-parent-line"]').first()
-  await undo(out, line, 'split', `Back in \u201cSeed order ${w.no}\u201d`)
+  await expect(out.getByTestId('org-thread-parent-line')).toContainText('split out by ')
+  await shot(out, 'split-before')
+  await out.getByTestId('org-thread-undo-change').click()
+  // The thread the split made is gone, and its card with it: both questions are on the one they came from.
+  await expect(out).toHaveCount(0)
+  const home = await openCard(page, tid(w.key, '5'))
+  await expect(home.getByTestId('org-thread-entry-ack')).toHaveCount(2)
+  await expect(home).toContainText('Who has the shed key?')
+  await shot(home, 'split-undone')
   expect((await row(request, tid(w.key, '5')))?.messages).toHaveLength(2)
 })

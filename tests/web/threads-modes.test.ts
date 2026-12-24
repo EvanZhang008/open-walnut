@@ -157,7 +157,7 @@ describe('Pending triage (2026-12-01, the user: "put it first in pending triage 
     // 2026-12-03, the user: "should be after the need before inprogress".
     const at = (src: string, re: RegExp) => { const m = re.exec(src); expect(m, String(re)).not.toBeNull(); return m!.index }
     const threads = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreads.tsx`, 'utf8')
-    const render = threads.slice(at(threads, /<ThreadLayersContext\.Provider value=/))
+    const render = threads.slice(at(threads, /<InTimeContext\.Provider value=/))
     // Both layouts get the one Pending triage OrgThreads makes.
     expect(threads.match(/<ThreadTriageGroup\b/g)?.length).toBe(1)
     expect(render).toMatch(/<OrgThreadsByState triage=\{triageGroup\}/)

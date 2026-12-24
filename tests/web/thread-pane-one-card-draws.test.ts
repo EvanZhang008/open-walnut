@@ -260,9 +260,10 @@ describe('a card keeps what it drew only by rules that cover it', () => {
     // Comments and the words of strings left out: each line that names the list itself.
     const code = body.split('\n').map((l) => l.replace(/\{\/\*.*?\*\/\}/g, '').replace(/\/\/.*$/, '').replace(/(['`"]).*?\1/g, ''))
     const reads = code.filter((l) => /(?<![\w.])all(?![\w:])/.test(l)).map((l) => l.trim().slice(0, 70))
-    // Its signature, then exactly the three readers below: a new one needs its rule in thread-item-same.ts.
-    expect(reads.length, reads.join(' | ')).toBe(4)
+    // Its signature, then exactly the readers below, the parent line's rule asked twice (whether the card has one, and the line): a new one needs its rule in thread-item-same.ts.
+    expect(reads.length, reads.join(' | ')).toBe(5)
     expect(body).toMatch(/all\.find\(\(x\) => x\.id === t\.follows\)/)
+    expect(body).toMatch(/useParentLine\(t, all\)/)
     expect(body).toMatch(/<ThreadParentLine t=\{t\} all=\{all\}/)
     expect(body).toMatch(/<ThreadApprovals t=\{t\} all=\{all\}/)
   })

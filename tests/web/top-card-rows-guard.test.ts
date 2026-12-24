@@ -37,6 +37,7 @@ const CARD: Record<string, Kind> = {
   ThreadIdMark: as('ids'),
   TopicThreadBadge: as('banner'),
   ThreadParentLine: as('banner'),
+  ThreadUndoLine: as('banner'),
   SnoozedUntil: never('the top draws no snoozed card (snoozed false)'),
   'p.org-thread-follows': as('banner'),
   'org-thread-moved-from': as('banner'),

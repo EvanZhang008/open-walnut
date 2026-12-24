@@ -11,7 +11,8 @@
  * merged thread's own row says it on its one line (MergedThreadRow.tsx).
  *
  * The page stays still: the line he pressed stays where it is and says what the thread is now, until
- * the card is drawn anew. A refusal is one sentence on the same line.
+ * the card is drawn anew. A split taken back leaves no thread of its own, so its card goes and its
+ * words are on the card they came from. A refusal is one sentence on the same line.
  */
 import { useState, useSyncExternalStore } from 'react';
 import type { UndoableChange } from '../../../../src/core/org/thread-undoable';

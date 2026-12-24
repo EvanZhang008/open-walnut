@@ -45,7 +45,6 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-thread-reopen': card('a closed card\'s Reopen, beside those words'),
     'span.ask-card-tools': card('an open card\'s Snooze and Watch: gone with its close, in the card\'s own row'),
     ThreadNews: card('the Time view\'s one dot at the top, out of the layout: his acknowledge moves nothing with it'),
-    'ThreadLayersContext.Provider': view('the list\'s root, handed to the greyed set of its cards (useAckStay.tsx provide): drawn with the list, never by an acknowledge'),
     CardWriteFailure: card('the line saying his write was refused (thread-write-failure.tsx): drawn by the refusal after the copy is put back, never by an acknowledge going through'),
     'org-thread-exchange': card('a row of the open conversation: the answer he read alone goes into Earlier, drawn here when it is open'),
     Exchange: card('a row of the open conversation, one per exchange: the answer he read alone joins it'),

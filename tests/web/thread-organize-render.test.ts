@@ -840,7 +840,7 @@ describe('the run panel', () => {
     expect(words(one(tid('thread-organize-close-key'), s2))).toBe('Reopen')
     expect(one(tid('thread-organize-close-since'), s2)).toBeNull()
     // What Undo all would take back now: the ten closes still Organize's.
-    expect(words(one(tid('thread-organize-undo-note')))).toMatch(/^Undoes 3 compacts and 10 closes;/)
+    expect(words(one(tid('thread-organize-undo-note')))).toMatch(/^Undoes 3 compacts, 10 closes, and 2 merges;/)
     expect(off(one(tid('thread-organize-undo-all')))).toBe(false)
     expect(handle.reopen).not.toHaveBeenCalled()
   })
@@ -976,7 +976,7 @@ describe('the run panel', () => {
     expect(one('button', c1)).toBeNull()
     // The rows beside them keep their keys.
     expect(words(one(tid('thread-organize-close-key'), closes()[1]!))).toBe('Reopen')
-    expect(words(one(tid('thread-organize-undo-note')))).toMatch(/^Undoes 2 compacts and 11 closes;/)
+    expect(words(one(tid('thread-organize-undo-note')))).toMatch(/^Undoes 2 compacts, 11 closes, and 2 merges;/)
     expect(handle.reopen).not.toHaveBeenCalled()
   })
 
