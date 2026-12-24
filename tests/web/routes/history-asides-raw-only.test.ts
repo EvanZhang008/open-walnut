@@ -27,6 +27,7 @@ import { startServer, stopServer } from '../../../src/web/server.js'
 import { createSessionRecord } from '../../../src/core/session-tracker.js'
 import { encodeProjectPath } from '../../../src/core/session-history.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
+import { withoutAssistantRawText } from '../../../src/lib/raw-reply.js'
 import { HIDDEN_FROM_CHAT_MARK, SENT_BACK_FOR_LANGUAGE } from '../../../src/lib/hidden-from-chat.js'
 
 const CWD = '/Users/test/history-asides'
@@ -131,6 +132,12 @@ describe('the lines no chat draws reach only the raw read', () => {
     expect(asides[1]!.text).toBe(NOTE)
     expect(asides[2]!.text).toContain('ASIDE_HOOK check-reply')
     expect(asides[3]!.text).toContain('"durationMs":136000')
+    // An open that brings its replies as written (`written=1`): the same answer, less the raw fields the page takes off.
+    for (const open of ['tail=400&turns=10&loadingOk=1', 'source=streams&screen=1&tail=400&turns=10']) {
+      const [brings, usual] = [await get(`/api/sessions/${SID}/history?${open}&raw=1&written=1`), await get(`/api/sessions/${SID}/history?${open}`)] as Array<{ messages: unknown[] }>
+      expect(asideKeys(brings), open).toEqual(['$.messages[1].asides'])
+      expect({ ...brings, messages: withoutAssistantRawText(brings!.messages) }, open).toEqual(usual)
+    }
     // Every other read still holds none, by key or by word: what a state line holds reaches the raw read only.
     for (const read of READS) {
       const other = await get(read)

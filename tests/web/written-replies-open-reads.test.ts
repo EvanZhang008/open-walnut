@@ -7,6 +7,8 @@
  * 2026-12-19 (task 9bceb9f2), on a test fixture: after an open the rows kept changing for 1.1 to
  * 3.0 s, with 4 to 7 more history requests. The read followed the window a step at a time, each
  * read carrying every row below it again, and every open of the same chat read it all anew.
+ * 2026-12-24: the open's own reads bring what it read, so it reads nothing (long transcripts and the
+ * caches: written-replies-open-brings.test.ts); what is left is a chat whose open could not bring it.
  * Review of the fix (F2): what an earlier chat of the session read must not hide the lines a turn
  * wrote after the last row while no chat of the session was open, nor draw what was read of a row
  * that changed since.
@@ -21,8 +23,12 @@ vi.mock('@/api/ws', async () => ({ wsClient: (await import('./helpers/panel-net'
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 // The experiment on (the server's config switches it), and the engine's own lines drawn.
 vi.mock('@/hooks/useExperimental', async (orig) => {
-  const real = await orig<{ useExperimental: (id: string) => boolean }>()
-  return { ...real, useExperimental: (id: string) => real.useExperimental(id) || id === 'chat_hidden_parts' }
+  const real = await orig<{ useExperimental: (id: string) => boolean; experimentalOn: (id: string) => boolean }>()
+  return {
+    ...real,
+    useExperimental: (id: string) => real.useExperimental(id) || id === 'chat_hidden_parts',
+    experimentalOn: (id: string) => real.experimentalOn(id) || id === 'chat_hidden_parts',
+  }
 })
 vi.mock('@/hooks/useHiddenPartsEngine', async (orig) => ({ ...(await orig<Record<string, unknown>>()), useHiddenPartsEngine: () => true }))
 
@@ -38,7 +44,6 @@ holdTimers(STEP_SPAN_MS)
 installPanelDom()
 const { loadPanelModules, mountPanelRig } = await import('./helpers/panel-rig')
 await loadPanelModules()
-const { WRITTEN_MARGIN_ROWS, WRITTEN_OVERLAP } = await import('../../web/src/components/sessions/written-replies-model')
 
 /** The chat's first draw (SessionChatHistory.tsx WINDOW_FIRST_ROWS): a window that grew drew more. */
 const FIRST_ROWS = 40
@@ -64,11 +69,11 @@ const DURATION = { who: 'engine', kind: 'system:turn_duration', text: '{"subtype
 
 let rig: PanelRig
 
-/** The tails of the raw reads of a session's tail (not its older pages) sent since `from` (net.fetched). */
+/** The tails of the reader's own reads of a session's tail (not its older pages, not the open's own reads) sent since `from` (net.fetched). */
 const rawReads = (sid: string, from: number) => net.fetched.slice(from)
   .filter((u) => u.includes(`/api/sessions/${sid}/history?`))
   .map((u) => new URLSearchParams(u.split('?')[1] ?? ''))
-  .filter((q) => q.get('raw') === '1' && !q.has('before'))
+  .filter((q) => q.get('raw') === '1' && q.get('written') !== '1' && !q.has('before'))
   .map((q) => Number(q.get('tail')))
 const panelOf = (sid: string) => rig.panel(`home:${sid}`)!
 /** How many rows from the end the chat draws: from its oldest drawn row on. */
@@ -95,7 +100,7 @@ afterAll(async () => {
 })
 
 describe("the chat's raw read, at an open of the chat and at the next one", () => {
-  it('one open reads the rows its window draws once it has grown, in one read', async () => {
+  it('one open reads nothing of its own, however far its window grows', async () => {
     const sid = 'sess-garden-tomato'
     addSession(sid, 'tomato')
     const rows = garden(sid, 30)
@@ -105,13 +110,11 @@ describe("the chat's raw read, at an open of the chat and at the next one", () =
     const drawn = drawnRows(sid, rows)
     expect(drawn, 'the window grew a step at a time past its first draw').toBeGreaterThan(FIRST_ROWS)
     const reads = rawReads(sid, from)
-    expect(reads, 'one read for the open').toHaveLength(1)
-    expect(reads[0], 'it covers every row drawn').toBeGreaterThanOrEqual(drawn)
-    expect(reads[0], 'and no more than the margin above them and the overlap').toBeLessThanOrEqual(drawn + WRITTEN_MARGIN_ROWS + WRITTEN_OVERLAP)
+    expect(reads, 'its rows came with their written text').toEqual([])
     await close()
   }, TEST_MS)
 
-  it('the next open of the chat draws what was read at once, and reads again only its last rows', async () => {
+  it('the next open of the chat draws what was read at once, and reads nothing of its own', async () => {
     const sid = 'sess-garden-bean'
     addSession(sid, 'bean')
     const rows = garden(sid, 30)
@@ -126,8 +129,7 @@ describe("the chat's raw read, at an open of the chat and at the next one", () =
     await rig.rest()
     expect(asides(sid, 'note')).toBe(1)
     const reads = rawReads(sid, from)
-    expect(reads, 'one read: the last row, for the lines after it').toHaveLength(1)
-    expect(reads[0]).toBeLessThanOrEqual(1 + WRITTEN_OVERLAP)
+    expect(reads, 'the lines after its last row came with it').toEqual([])
     await close()
   }, TEST_MS)
 
@@ -162,15 +164,13 @@ describe("the chat's raw read, at an open of the chat and at the next one", () =
     delete row.asides
     const from = net.fetched.length
     await rig.setColumnsNow([sid])
-    // The chat's own read has brought the row as it is now; the raw read waits out its quarter second.
+    // The chat's own read has brought the row as it is now, and what stands beside it.
     await act(async () => { await advance(100) })
     expect(rowText(sid, row.msgId), "the chat's own read landed").toContain('Then water it twice.')
     expect(asides(sid, 'note'), 'nothing drawn of what was read of the row before it changed').toBe(0)
     await rig.rest()
     expect(asides(sid, 'note')).toBe(0)
-    const reads = rawReads(sid, from)
-    expect(reads).toHaveLength(1)
-    expect(reads[0], 'the read covers the changed row').toBeGreaterThanOrEqual(9)
+    expect(rawReads(sid, from), 'the open brought the changed row as it is').toEqual([])
     await close()
   }, TEST_MS)
 })

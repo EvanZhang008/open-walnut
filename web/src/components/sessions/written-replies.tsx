@@ -33,16 +33,23 @@
  * read, and what a chat read is kept per session for the next open of it (2026-12-19, on a test
  * fixture: after an open the read followed the window a step at a time, 4 to 7 reads each
  * carrying every row below again, and read the same rows anew at every open).
+ *
+ * An open asks for none of it (2026-12-24): its own reads bring the replies as written with the rows
+ * (cache/written-answers.ts), and a row an answer holds as the chat draws it is read by that answer.
+ * While such a read is on its way none is asked here. What is left is read as above: rows no answer
+ * of this open held (kept from an earlier visit), a turn's new rows, the lines after the last row.
  */
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { fetchSessionHistory, fetchSessionHistoryBefore } from '@/api/sessions';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useHiddenPartsEngine } from '@/hooks/useHiddenPartsEngine';
 import { useHiddenPartsUnseen } from '@/hooks/useHiddenPartsUnseen';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { log } from '@/utils/log';
 import type { HistoryAside, SessionHistoryMessage } from '@/types/session';
 import { forgetWrittenRead, keepWrittenRead, keptWrittenRead, touchWrittenRead, writtenReadGeneration } from '@/cache/written-replies-kept';
-import { PAGE_HOPS, changedSince, marksAfter, pageHop, readFrom, rowsToRead, settledBy, type WrittenRead, type WrittenRow } from './written-replies-model';
+import { useWrittenAnswers, writtenAnswersOf, type WrittenAnswer } from '@/cache/written-answers';
+import { PAGE_HOPS, changedSince, heldByAnswer, marksAfter, marksOf, pageHop, readFrom, rowsToRead, settledBy, type WrittenRead, type WrittenRow } from './written-replies-model';
 import { ChatCardsThreads } from './chat-cards-threads';
 
 /** New rows of one turn arrive in a burst: one read for them. */
@@ -185,12 +192,15 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
   // Moves when a turn ends, and once more a moment later: the last row's mark carries it.
   const [turnEnds, setTurnEnds] = useState(0);
   const wasQuiet = useRef(quiet);
+  /** When the last row was last said to be read again: an answer asked before that lacks the lines after it. */
+  const endedAt = useRef(0);
   useEffect(() => {
     const ended = quiet && !wasQuiet.current;
     wasQuiet.current = quiet;
     if (!on || !ended) return;
-    setTurnEnds((n) => n + 1);
-    const late = setTimeout(() => setTurnEnds((n) => n + 1), LATE_LINES_MS);
+    const readLast = () => { endedAt.current = Date.now(); setTurnEnds((n) => n + 1); };
+    readLast();
+    const late = setTimeout(readLast, LATE_LINES_MS);
     return () => clearTimeout(late);
   }, [on, quiet]);
   // The chat's coming to its session (Entry), as state: set during the draw that shows the new
@@ -250,39 +260,68 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
   needRef.current = need;
   if (unread) unread.current = need !== null;
   const needKey = need?.key ?? '';
+  // An answer settles only the rows it covered (settledBy); the others stay to be read.
+  // `sid`: the session it was asked for (this function always runs the latest commit's, which may draw another).
+  const settle = useLeanCallback((sid: string, want: Pick<WrittenRead, 'before' | 'marks'>, ids: readonly string[], got: ReadRows, floor?: string) => {
+    const w = work.current;
+    const at = drawn.current;
+    // The chat drew another session since this read was asked (its cleanup, which aborts it, runs
+    // after that commit: a switch inside a transition leaves a few ms between them): it settles
+    // nothing, never this read's rows under the other session's entry, nor its generation.
+    if (!at.entry || at.entry.sid !== sid) return;
+    const before = read.current.entry === at.entry ? read.current : { marks: at.seedMarks, floor: at.entry.seed?.floor };
+    const marks = marksAfter(before.marks, want, ids);
+    read.current = { entry: at.entry, marks, floor: floor ?? before.floor };
+    w.fails = { ...w.fails, [kindOf(want)]: 0 };
+    for (const id of ids) { if (got === NO_ROWS) w.gaveUp.add(id); else w.gaveUp.delete(id); }
+    const next = heldAfter(own.current.entry === at.entry ? own.current.held : at.seeded, sid, marks, got);
+    own.current = { entry: at.entry, held: next };
+    // A row given up shows its fallback here; the next chat asks again first, and draws it in place.
+    const keptMarks = new Map(marks);
+    for (const id of w.gaveUp) keptMarks.delete(id);
+    const keptHeld = w.gaveUp.size ? { ...next, read: new Set(keptMarks.keys()) } : next;
+    keepWrittenRead<Kept>(sid, { marks: keptMarks, floor: read.current.floor, held: keptHeld, last: lastIdOf(at.rows) }, charsOf(keptHeld), at.entry.generation);
+    setSettled((n) => n + 1);
+    setState(own.current);
+  }, []);
+  // What the chat's own open brought, taken before the rows it brought are painted.
+  const answers = useWrittenAnswers(on ? sessionId : null);
+  const taken = useRef(new WeakMap<WrittenAnswer, { entry: Entry; ids: Set<string> }>());
+  useLayoutEffect(() => {
+    if (!entry || answers.list.length === 0) return;
+    const marks = marksOf(rows, turnEnds ? String(turnEnds) : '');
+    const last = lastIdOf(rows);
+    const ids: string[] = [];
+    const got = { written: new Map<string, string>(), asides: new Map<string, readonly HistoryAside[] | null>() };
+    // The newest first: a row two answers hold is the newer one's.
+    const seen = new Set<string>();
+    for (const answer of [...answers.list].reverse()) {
+      const had = taken.current.get(answer);
+      const mine = had?.entry === entry ? had.ids : new Set<string>();
+      taken.current.set(answer, { entry, ids: mine });
+      const fresh = new Set(heldByAnswer(marks, marksOf(answer.rows), answer.askedAt < endedAt.current ? last : undefined).filter((id) => {
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return !mine.has(id) || read.current.entry !== entry || read.current.marks.get(id) !== marks.get(id);
+      }));
+      if (fresh.size === 0) continue;
+      const part = rowsRead(answer.rows.filter((m) => m.msgId && fresh.has(m.msgId)));
+      for (const [id, text] of part.written) got.written.set(id, text);
+      for (const [id, list] of part.asides) got.asides.set(id, list);
+      for (const id of fresh) { ids.push(id); mine.add(id); }
+    }
+    if (ids.length) settle(entry.sid, { marks }, ids, got);
+  }, [entry, answers, rows, turnEnds, settle]);
   useEffect(() => {
     const w = work.current;
-    if (!sessionId || !needKey || w.timer !== undefined || w.ac) return;
-    // An answer settles only the rows it covered (settledBy); the others stay to be read.
-    const settle = (want: WrittenRead, ids: readonly string[], got: ReadRows, floor?: string) => {
-      const at = drawn.current;
-      // The chat drew another session since this read was asked (its cleanup, which aborts it, runs
-      // after that commit: a switch inside a transition leaves a few ms between them): it settles
-      // nothing, never this read's rows under the other session's entry, nor its generation.
-      if (!at.entry || at.entry.sid !== sessionId) return;
-      const before = read.current.entry === at.entry ? read.current : { marks: at.seedMarks, floor: at.entry.seed?.floor };
-      const marks = marksAfter(before.marks, want, ids);
-      read.current = { entry: at.entry, marks, floor: floor ?? before.floor };
-      w.fails = { ...w.fails, [kindOf(want)]: 0 };
-      for (const id of ids) { if (got === NO_ROWS) w.gaveUp.add(id); else w.gaveUp.delete(id); }
-      const next = heldAfter(own.current.entry === at.entry ? own.current.held : at.seeded, sessionId, marks, got);
-      own.current = { entry: at.entry, held: next };
-      // A row given up shows its fallback here; the next chat asks again first, and draws it in place.
-      const keptMarks = new Map(marks);
-      for (const id of w.gaveUp) keptMarks.delete(id);
-      const keptHeld = w.gaveUp.size ? { ...next, read: new Set(keptMarks.keys()) } : next;
-      let last: string | undefined;
-      for (let i = at.rows.length - 1; i >= 0 && last === undefined; i--) last = at.rows[i]!.msgId;
-      keepWrittenRead<Kept>(sessionId, { marks: keptMarks, floor: read.current.floor, held: keptHeld, last }, charsOf(keptHeld), at.entry.generation);
-      setSettled((n) => n + 1);
-      setState(own.current);
-    };
+    if (!sessionId || !needKey || w.timer !== undefined || w.ac || answers.waiting) return;
     w.timer = setTimeout(() => {
       w.timer = undefined;
       const want = needRef.current;
-      if (!want) return;
+      // The open's own read went out meanwhile: what it does not bring is asked when it is in.
+      if (!want || writtenAnswersOf(sessionId).waiting) return;
       // Only rows no read can reach are unread: they fall back, no request.
-      if (want.tail === 0 && !want.before) { settle(want, want.ids, NO_ROWS); return; }
+      if (want.tail === 0 && !want.before) { settle(sessionId, want, want.ids, NO_ROWS); return; }
       const ac = new AbortController();
       w.ac = ac;
       // Failed, or still loading (no row yet): asked again a few times, then the rows fall back
@@ -291,7 +330,7 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
       const kind = kindOf(want);
       const failed = () => {
         w.fails = { ...w.fails, [kind]: w.fails[kind] + 1 };
-        if (w.fails[kind] > (kind === 'page' ? PAGE_RETRIES : RETRIES)) { settle(want, kind === 'page' ? want.own ?? want.ids : want.ids, NO_ROWS); return; }
+        if (w.fails[kind] > (kind === 'page' ? PAGE_RETRIES : RETRIES)) { settle(sessionId, want, kind === 'page' ? want.own ?? want.ids : want.ids, NO_ROWS); return; }
         w.timer = setTimeout(() => { w.timer = undefined; setAgain((n) => n + 1); }, RETRY_MS);
       };
       readWritten(sessionId, want, ac.signal)
@@ -300,17 +339,11 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
           w.ac = undefined;
           // A page this session can never have (a journal, the record gone): no page reaches its rows.
           // Any other (`unreadable`: the host could not read it now) is a failed read.
-          if (res.unavailable) { if (FINAL_UNAVAILABLE.has(res.unavailable)) settle(want, want.ids, NO_ROWS); else failed(); return; }
+          if (res.unavailable) { if (FINAL_UNAVAILABLE.has(res.unavailable)) settle(sessionId, want, want.ids, NO_ROWS); else failed(); return; }
           if (res.messages.length === 0 && !want.before) { failed(); return; }
-          const written = new Map<string, string>();
-          const asides = new Map<string, readonly HistoryAside[] | null>();
-          for (const m of res.messages) {
-            if (!m.msgId) continue;
-            if (m.role === 'assistant' && m.rawText !== undefined) written.set(m.msgId, m.rawText);
-            asides.set(m.msgId, m.asides?.length ? m.asides : null);
-          }
-          const got = settledBy(want, new Set(asides.keys()), res);
-          settle(want, got.ids, { written, asides }, got.floor);
+          const rowsGot = rowsRead(res.messages);
+          const got = settledBy(want, new Set(rowsGot.asides.keys()), res);
+          settle(sessionId, want, got.ids, rowsGot, got.floor);
         })
         .catch((err: unknown) => {
           if (ac.signal.aborted) return;
@@ -319,7 +352,7 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
           failed();
         });
     }, SETTLE_MS);
-  }, [sessionId, needKey, again, settled]);
+  }, [sessionId, needKey, again, settled, answers.waiting, settle]);
   // Another session, the experiment off, or the chat gone: its read ends there.
   useEffect(() => () => {
     const w = work.current;
@@ -349,7 +382,25 @@ async function readWritten(sessionId: string, want: WrittenRead, signal: AbortSi
 }
 
 type Fails = { tail: number; page: number };
-const kindOf = (want: WrittenRead): keyof Fails => (want.before ? 'page' : 'tail');
+const kindOf = (want: Pick<WrittenRead, 'before'>): keyof Fails => (want.before ? 'page' : 'tail');
+
+/** What an answer's rows say of each id: the reply as written, and the lines beside it. */
+function rowsRead(messages: readonly SessionHistoryMessage[]): ReadRows {
+  const written = new Map<string, string>();
+  const asides = new Map<string, readonly HistoryAside[] | null>();
+  for (const m of messages) {
+    if (!m.msgId) continue;
+    if (m.role === 'assistant' && m.rawText !== undefined) written.set(m.msgId, m.rawText);
+    asides.set(m.msgId, m.asides?.length ? m.asides : null);
+  }
+  return { written, asides };
+}
+
+/** The id of the chat's last row that has one. */
+function lastIdOf(rows: readonly WrittenRow[]): string | undefined {
+  for (let i = rows.length - 1; i >= 0; i--) if (rows[i]!.msgId) return rows[i]!.msgId;
+  return undefined;
+}
 
 /**
  * What the chat holds after a read: the same object when the read changed nothing its rows draw

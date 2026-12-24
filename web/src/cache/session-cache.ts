@@ -52,6 +52,7 @@ import { tracePhase } from '@/utils/main-thread-tracer';
 import { runWhenVisible } from '@/utils/page-visibility';
 import { idbSetHistory, idbDeleteHistory } from './history-idb';
 import { forgetWrittenRead } from './written-replies-kept';
+import { forgetWrittenAnswers } from './written-answers';
 import { log } from '@/utils/log';
 import { registerPageVital } from '@/utils/page-vitals';
 import { retainedKB } from '@/utils/retained-size';
@@ -149,6 +150,7 @@ export function clearSessionCaches(sid: string): void {
   historyCache.delete(sid);
   streamStates.delete(sid);
   forgetWrittenRead(sid);
+  forgetWrittenAnswers(sid);
   void idbDeleteHistory(sid);
 }
 

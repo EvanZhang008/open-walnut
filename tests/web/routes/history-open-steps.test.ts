@@ -258,6 +258,11 @@ it('two opens at once: the one another read answered says so', async () => {
   expect(lines).toEqual([1, 2].map(() => expect.objectContaining({ asks: 1, hostReadMs: expect.any(Number) })))
 })
 
+it('an open that brings its replies as written is an open: one line, as any other', async () => {
+  const sid = await session({ turns: 30 })
+  expect(await stepLines(async () => { await read(sid, { ...OPEN, raw: '1', written: '1' }) })).toEqual([expect.objectContaining({ marks: expect.any(Object), readMs: expect.any(Number) })])
+})
+
 it('a delta, the raw view, a first screen, an older page and a few rows are no open', async () => {
   const sid = await session({ turns: 30 })
   const last = (await read(sid)).messages.at(-1)!

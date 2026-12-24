@@ -306,7 +306,7 @@ const wasCut = (sessionId: string, start: number, end: number): boolean =>
 /** The browser's own clock for the fetch's end may read a moment before the cut that ended it. */
 const CUT_SLACK_MS = 5;
 let watchingFetches = false;
-/** A history read that is an open's full read: no first screen, delta, raw read or older page. */
+/** A history read that is an open's full read: no first screen, delta, raw read or older page (`written`: the open's own, with the replies as written). */
 const FULL_READ = /\/api\/sessions\/([^/?#]+)\/history\?([^#]*)$/;
 function watchFullReads(): void {
   if (watchingFetches || typeof PerformanceObserver === 'undefined') return;
@@ -316,7 +316,7 @@ function watchFullReads(): void {
     new PerformanceObserver((list) => {
       for (const e of list.getEntries()) {
         const m = FULL_READ.exec(e.name);
-        if (!m || !/(^|&)loadingOk=1(&|$)/.test(m[2]!) || /(^|&)(source|since|raw|before)=/.test(m[2]!)) continue;
+        if (!m || !/(^|&)loadingOk=1(&|$)/.test(m[2]!) || /(^|&)(source|since|before)=/.test(m[2]!) || (/(^|&)raw=/.test(m[2]!) && !/(^|&)written=1(&|$)/.test(m[2]!))) continue;
         const r = e as PerformanceResourceTiming;
         let sid = m[1]!;
         try { sid = decodeURIComponent(sid); } catch { /* as it is */ }

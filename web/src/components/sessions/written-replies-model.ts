@@ -57,6 +57,39 @@ export interface WrittenRead {
 /** A row as last read: a row whose words or hidden lines changed since is read again. */
 const rowMark = (m: WrittenRow): string => `${(m.text ?? '').length}:${(m.hidden ?? '').length}`;
 
+/**
+ * Every row with an id as it stands. Two rows may share an id (one message at the seam of an older
+ * page): they are one mark, or the row whose mark lost would read as unread for ever, a read every
+ * quarter second. `tailStamp` rides the last one's (rowsToRead). Pure.
+ */
+export function marksOf(rows: readonly WrittenRow[], tailStamp = ''): Map<string, string> {
+  const marks = new Map<string, string>();
+  const last = lastWithId(rows);
+  rows.forEach((m, i) => {
+    if (!m.msgId) return;
+    const mark = i === last && tailStamp ? `${rowMark(m)}:${tailStamp}` : rowMark(m);
+    const before = marks.get(m.msgId);
+    marks.set(m.msgId, before === undefined ? mark : `${before}|${mark}`);
+  });
+  return marks;
+}
+function lastWithId(rows: readonly WrittenRow[]): number {
+  let i = rows.length - 1;
+  while (i >= 0 && !rows[i]!.msgId) i--;
+  return i;
+}
+/** A mark less the stamp the last row's carries. */
+const plainMark = (mark: string): string => mark.split('|').map((one) => one.split(':').slice(0, 2).join(':')).join('|');
+
+/**
+ * The rows of a chat (`marks`) an answer of its own open holds as they stand (`answer`: that answer's
+ * marks): read by it, with no read of their own. A row whose words or hidden lines differ is not.
+ * `last` is left out: the chat's last row, when a turn ended since the answer was asked. Pure.
+ */
+export function heldByAnswer(marks: ReadonlyMap<string, string>, answer: ReadonlyMap<string, string>, last?: string): string[] {
+  return [...marks].filter(([id, mark]) => id !== last && answer.get(id) === plainMark(mark)).map(([id]) => id);
+}
+
 /** A row cut in two keeps its own id on its first part only (tagged-reply-split.ts `~n`, `~an`): the row the chat holds. */
 const baseId = (id: string): string => id.replace(/~a?\d+$/, '');
 
@@ -82,18 +115,11 @@ export function readFrom(rows: readonly WrittenRow[], fromId: string | null): nu
  * no longer held is not among them. Pure.
  */
 export function changedSince(rows: readonly WrittenRow[], marks: ReadonlyMap<string, string>): Set<string> {
-  const now = new Map<string, string>();
-  for (const m of rows) {
-    if (!m.msgId) continue;
-    const before = now.get(m.msgId);
-    now.set(m.msgId, before === undefined ? rowMark(m) : `${before}|${rowMark(m)}`);
-  }
-  // A mark as rowsToRead made it, less the stamp the last row's carries.
-  const plain = (mark: string) => mark.split('|').map((one) => one.split(':').slice(0, 2).join(':')).join('|');
+  const now = marksOf(rows);
   const out = new Set<string>();
   for (const [id, mark] of marks) {
     const current = now.get(id);
-    if (current !== undefined && current !== plain(mark)) out.add(id);
+    if (current !== undefined && current !== plainMark(mark)) out.add(id);
   }
   return out;
 }
@@ -111,20 +137,13 @@ export function changedSince(rows: readonly WrittenRow[], marks: ReadonlyMap<str
  * answer held. Pure.
  */
 export function rowsToRead(rows: readonly WrittenRow[], read: ReadonlyMap<string, string>, tailStamp = '', floor?: string, from = 0): WrittenRead | null {
-  const marks = new Map<string, string>();
+  const marks = marksOf(rows, tailStamp);
   // The first and last row of each id: where a read for it starts, and the row after it.
   const firstAt = new Map<string, number>();
   const lastAt = new Map<string, number>();
-  let lastWithId = rows.length - 1;
-  while (lastWithId >= 0 && !rows[lastWithId]!.msgId) lastWithId--;
   rows.forEach((m, i) => {
     if (!m.msgId) return;
-    const mark = i === lastWithId && tailStamp ? `${rowMark(m)}:${tailStamp}` : rowMark(m);
-    // Two rows may share an id (one message at the seam of an older page): they are one mark,
-    // or the row whose mark lost would read as unread for ever, a read every quarter second.
-    const before = marks.get(m.msgId);
-    marks.set(m.msgId, before === undefined ? mark : `${before}|${mark}`);
-    if (before === undefined) firstAt.set(m.msgId, i);
+    if (!firstAt.has(m.msgId)) firstAt.set(m.msgId, i);
     lastAt.set(m.msgId, i);
   });
   const floorAt = floor === undefined ? undefined : firstAt.get(floor);

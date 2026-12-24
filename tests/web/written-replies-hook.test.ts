@@ -20,6 +20,7 @@ vi.mock('../../web/src/hooks/useHiddenPartsUnseen', () => ({ useHiddenPartsUnsee
 vi.mock('../../web/src/utils/log', () => ({ log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } }))
 
 const { useWrittenReplies, __resetWrittenRepliesForTesting } = await import('../../web/src/components/sessions/written-replies')
+const { forgetWrittenAnswers, writtenReadSent } = await import('../../web/src/cache/written-answers')
 const { WRITTEN_MARGIN_ROWS, WRITTEN_OVERLAP, windowFromId } = await import('../../web/src/components/sessions/written-replies-model')
 type Row = import('../../web/src/components/sessions/written-replies-model').WrittenRow
 type Replies = NonNullable<ReturnType<typeof useWrittenReplies>>
@@ -38,12 +39,12 @@ let root: { render: (n: unknown) => void; unmount: () => void } | null = null
 let out: Replies | null = null
 /** Rows the chat shows still wait for their read (the hook's `unread`). */
 const unread = { current: false }
-function Harness({ sid, rows, from }: { sid: string; rows: Row[]; from: string | null }) {
-  out = useWrittenReplies(sid, rows, 'Claude Code', true, { sid, id: from }, unread)
+function Harness({ sid, rows, from, quiet }: { sid: string; rows: Row[]; from: string | null; quiet: boolean }) {
+  out = useWrittenReplies(sid, rows, 'Claude Code', quiet, { sid, id: from }, unread)
   return null
 }
-async function draw(sid: string, rows: Row[], from: string | null = null) {
-  await act(async () => { root!.render(createElement(Harness, { sid, rows, from })) })
+async function draw(sid: string, rows: Row[], from: string | null = null, quiet = true) {
+  await act(async () => { root!.render(createElement(Harness, { sid, rows, from, quiet })) })
 }
 /** The clock moves in steps, each its own act: React runs the effects a timer's state change asks for between them. */
 async function advance(ms: number) {
@@ -64,6 +65,7 @@ beforeEach(() => {
   pageRead.mockReset()
   // What a chat read is kept per session for the next chat of it: each test starts with none.
   __resetWrittenRepliesForTesting()
+  forgetWrittenAnswers()
   out = null
   root = createRoot(document.createElement('div'))
 })
@@ -176,5 +178,67 @@ describe('the chat\'s raw read, as the hook runs it', () => {
     expect(tailRead).toHaveBeenCalledTimes(2)
     expect(tailRead.mock.calls[1]![0]).toBe('s-orchard')
     expect(out!.byId.get('msg_4')).toBe('Bed 4 is weeded.')
+  })
+})
+
+/** Rows as an open's own read answers them: each reply with its text as written. */
+type Answered = Parameters<ReturnType<typeof writtenReadSent>>[0]
+const brought = (rows: Row[]) => served(rows) as unknown as Answered
+
+describe("what the chat's own open brings (cache/written-answers.ts)", () => {
+  it('while its read is on its way nothing is asked; what it holds is read by it, in the draw that shows it', async () => {
+    const rows = chat(0, 40)
+    const done = writtenReadSent('s-garden')
+    await draw('s-garden', rows)
+    await advance(3000)
+    expect(tailRead).not.toHaveBeenCalled()
+    expect(unread.current, 'its rows still wait').toBe(true)
+    await act(async () => { done(brought(rows), 'current') })
+    expect(unread.current).toBe(false)
+    expect(out!.byId.get('msg_0')).toBe('Bed 0 is weeded.')
+    await advance(3000)
+    expect(tailRead).not.toHaveBeenCalled()
+    expect(pageRead).not.toHaveBeenCalled()
+  })
+
+  it('a read that failed leaves the rows to the reader, as before', async () => {
+    const rows = chat(0, 5)
+    tailRead.mockImplementation(async () => ({ messages: served(rows) }))
+    const done = writtenReadSent('s-garden')
+    await draw('s-garden', rows)
+    await act(async () => { done([], 'stopgap') })
+    await advance(300)
+    expect(tailRead).toHaveBeenCalledTimes(1)
+    expect(out!.byId.get('msg_4')).toBe('Bed 4 is weeded.')
+  })
+
+  it('a row it did not hold still waits for a read of its own, and so does one it held with other words', async () => {
+    const rows = chat(0, 40)
+    pageRead.mockImplementation(() => never())
+    tailRead.mockImplementation(() => never())
+    const older = rows.map((m) => (m.msgId === 'msg_39' ? { ...m, text: 'reply 39, cut sho' } : m))
+    writtenReadSent('s-garden')(brought(older.slice(-20)), 'current')
+    await draw('s-garden', rows)
+    expect(unread.current, 'rows wait: the measure of an open counts them').toBe(true)
+    expect(out!.read.has('msg_38')).toBe(true)
+    expect(out!.read.has('msg_39'), 'other words').toBe(false)
+    expect(out!.read.has('msg_0'), 'above what it held').toBe(false)
+    await advance(300)
+    expect(tailRead).toHaveBeenCalledTimes(1)
+  })
+
+  it('an answer asked before a turn ended does not say what was written after the last row: that row is read again', async () => {
+    const rows = chat(0, 5)
+    tailRead.mockImplementation(async () => ({ messages: served(rows) }))
+    await draw('s-garden', rows, null, false)
+    const done = writtenReadSent('s-garden')
+    await advance(500)
+    await draw('s-garden', rows, null, true)
+    await act(async () => { done(brought(rows), 'current') })
+    expect(out!.read.has('msg_3')).toBe(true)
+    expect(unread.current).toBe(true)
+    await advance(300)
+    expect(tailRead).toHaveBeenCalledTimes(1)
+    expect(unread.current).toBe(false)
   })
 })

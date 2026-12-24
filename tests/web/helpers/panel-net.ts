@@ -39,6 +39,13 @@ const minutesAgo = (n: number) => new Date(base() - n * 60_000).toISOString()
 let readings = 0
 const readAt = () => new Date(base() + ++readings * 1_000).toISOString()
 
+/**
+ * A long transcript as the server reads it: a read holds its last `tail` rows, and one that asks for
+ * turns (the chat's own) `older` rows above them as well, in one more window. `screen`: the saved
+ * first screen (its rows as they were read then; none: the last rows as they are).
+ */
+export interface LongChat { tail: number; older: number; screen?: FakeRow[] }
+
 export const net = {
   sessions: new Map<string, FakeSession>(),
   listeners: new Map<string, Set<(data: unknown) => void>>(),
@@ -50,6 +57,8 @@ export const net = {
   linked: null as string | null,
   /** A session's history as a test sets it; six rows of its own where none is set (historyOf). */
   histories: new Map<string, FakeRow[]>(),
+  /** A session whose transcript is too long to read whole (longAnswer); a history of its own is set too. */
+  long: new Map<string, LongChat>(),
   /** The `ui` block of the server's config: empty until a test sets a key or the page writes one. */
   ui: {} as Record<string, unknown>,
 }
@@ -72,6 +81,7 @@ export function resetNet(): void {
   net.queueSeq = 0
   net.linked = null
   net.histories.clear()
+  net.long.clear()
   net.ui = {}
 }
 
@@ -129,6 +139,24 @@ const TABLE: Record<string, () => unknown> = {
   '/api/v1/tasks/meta/tag-display': () => ({}),
 }
 
+/** A long transcript's answers: its first screen, an older page (twenty turns before a row), a whole read's window. */
+function longAnswer(set: FakeRow[], long: LongChat, q: URLSearchParams) {
+  const shown = (rows: FakeRow[]) => (q.get('raw') === '1' ? rows : rows.map(({ rawText: _w, asides: _a, ...row }) => row))
+  if (q.get('source') === 'streams') {
+    const screen = long.screen ?? set.slice(-(long.tail + long.older))
+    return { messages: shown(screen), total: screen.length, windowed: true, snapshot: minutesAgo(1), firstPaintSource: 'snapshot' }
+  }
+  if (q.has('before')) {
+    const end = set.findIndex((r) => r.msgId === q.get('beforeId'))
+    let start = Math.max(0, end)
+    for (let turns = 0; start > 0 && turns < 20;) if (set[--start]!.role === 'user') turns++
+    return { messages: shown(set.slice(start, Math.max(0, end))), reachedStart: start === 0 }
+  }
+  const held = long.tail + (Number(q.get('turns')) > 0 ? long.older : 0)
+  const rows = set.slice(-Math.min(held, Number(q.get('tail')) || held))
+  return { messages: shown(rows), total: rows.length, cursor: rows.length, windowed: true }
+}
+
 /**
  * A session's history: every row for the chat's own reads (with no `rawText` or `asides`), and for
  * the raw read (`raw=1`) the last `tail` rows with them, as the server answers it.
@@ -136,6 +164,8 @@ const TABLE: Record<string, () => unknown> = {
 function historyAnswer(s: FakeSession, q: URLSearchParams) {
   const set = net.histories.get(s.id)
   if (!set) { const messages = historyOf(s); return { messages, total: messages.length } }
+  const long = net.long.get(s.id)
+  if (long && !q.has('since')) return longAnswer(set, long, q)
   if (q.get('raw') !== '1') return { messages: set.map(({ rawText: _w, asides: _a, ...row }) => row), total: set.length }
   const tail = Number(q.get('tail'))
   const messages = tail > 0 ? set.slice(-tail) : set

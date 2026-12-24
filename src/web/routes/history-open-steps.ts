@@ -69,7 +69,8 @@ export interface OpenSteps {
 /** The steps of this request, when it is a page's whole read of a chat. Before anything else wraps `res.json`. */
 export function openStepsOf(req: Request, res: Response, sessionId: string): OpenSteps | undefined {
   const q = req.query
-  if (q.loadingOk !== '1' || q.since !== undefined || q.before !== undefined || q.raw === '1' || q.source !== undefined || !(Number(q.tail) >= CHAT_TAIL)) return undefined
+  // `written`: an open that brings its replies as written (`raw`) is an open; any other raw read is not.
+  if (q.loadingOk !== '1' || q.since !== undefined || q.before !== undefined || (q.raw === '1' && q.written !== '1') || q.source !== undefined || !(Number(q.tail) >= CHAT_TAIL)) return undefined
   const marks = new ReadMarks()
   const startedAt = Date.now()
   const cpu = readLoopCpuUs()

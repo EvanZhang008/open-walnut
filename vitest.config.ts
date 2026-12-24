@@ -57,6 +57,7 @@ export default defineConfig({
       '@open-walnut/brief-fresh': path.resolve(import.meta.dirname, 'src/core/sessions/brief-fresh.ts'),
       '@open-walnut/companion-keep': path.resolve(import.meta.dirname, 'src/core/replication/companion-keep.ts'),
       '@open-walnut/history-turn-window': path.resolve(import.meta.dirname, 'src/lib/history-turn-window.ts'),
+      '@open-walnut/raw-reply': path.resolve(import.meta.dirname, 'src/lib/raw-reply.ts'),
       '@open-walnut/transcript-sent-by': path.resolve(import.meta.dirname, 'src/core/sessions/transcript-sent-by.ts'),
       '@open-walnut/history-injected-banner': path.resolve(import.meta.dirname, 'src/lib/history-injected-banner.ts'),
       '@open-walnut/history-session-envelope': path.resolve(import.meta.dirname, 'src/lib/history-session-envelope.ts'),

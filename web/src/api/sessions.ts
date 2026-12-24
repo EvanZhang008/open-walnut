@@ -1,4 +1,5 @@
 import { INITIAL_HISTORY_TURNS } from '@open-walnut/history-turn-window';
+import { chatsReadWritten, writtenReadSent } from '@/cache/written-answers';
 import { apiGet, apiPatch, apiPost, apiPut, ApiError, type FetchLane } from './client';
 import { SharedReads } from './shared-read';
 import { readSessionRecord, type SessionRecordReadOptions } from './session-record-read';
@@ -409,6 +410,10 @@ async function fetchSessionHistoryOnce(
     params.anchorTail = String(opts.anchorTail ?? 0);
   }
   if (opts?.raw) params.raw = '1';
+  // A chat's open (its first screen, its whole read) brings the replies as written with the rows while
+  // its chats read them, for the chat's reader of them alone (cache/written-answers.ts). `written`
+  // names such a read: a `raw` one without it is the reader's own, or the raw view's.
+  else if (opts?.since === undefined && (opts?.tail ?? 0) >= HISTORY_TAIL_LIMIT && chatsReadWritten()) { params.raw = '1'; params.written = '1'; }
   if (opts?.reviseIds && opts.reviseIds.length > 0) params.revise = opts.reviseIds.join(',');
   if (opts?.rowLines && opts.since !== undefined) params.lines = opts.rowLines === 'wide' ? 'wide' : '1';
   // This client takes a read still arriving as `loading` (a full read joins it, a delta's 503
@@ -458,6 +463,7 @@ async function fetchSessionHistoryRaw(
   // most a probe ("Still loading", remote-read-bound.ts): the client waits
   // longer than that, or it would cut the answer it waits for.
   const timeoutMs = source === 'streams' ? 15_000 : (tail ? 90_000 : 150_000);
+  const written = params.written ? writtenReadSent(sessionId) : undefined;
   const res = await apiGet<{
     messages: SessionHistoryMessage[];
     revisedMessages?: SessionHistoryMessage[];
@@ -481,7 +487,9 @@ async function fetchSessionHistoryRaw(
     total?: number;
   }>(
     `/api/sessions/${sessionId}/history`, params, { signal, timeoutMs, atOnce: personHasPressed(), onCut: () => noteFullReadCut(sessionId), ...(lane ? { lane } : {}) },
-  );
+  ).catch((err: unknown) => { written?.([], 'stopgap'); throw err; });
+  // The only way out of an answer with the written text: from here on its rows are any read's rows.
+  const messages = written ? written(res.messages ?? [], res.stale || res.loading ? 'stopgap' : source ? 'screen' : 'current') : res.messages;
   if (res.historyUnavailable) {
     throw new Error(`HISTORY_UNAVAILABLE:${res.historyUnavailable}`);
   }
@@ -503,7 +511,7 @@ async function fetchSessionHistoryRaw(
   // absorption proof reaches the render filter no matter which path fetched.
   recordFinishedAgentIds(sessionId, res.finishedAgentIds);
   return {
-    messages: res.messages,
+    messages,
     revisedMessages: res.revisedMessages,
     ...(res.rowLines?.length ? { rowLines: res.rowLines } : {}),
     ...(res.rowLinesFrom ? { rowLinesFrom: res.rowLinesFrom } : {}),

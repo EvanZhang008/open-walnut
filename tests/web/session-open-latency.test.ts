@@ -751,6 +751,23 @@ describe('the chat-current budgets', () => {
     expect(rows('current')).toEqual([expect.objectContaining({ sentMs: 20, fetchStartMs: 420, requestStartMs: 470, responseEndMs: 760, fetches: 1, ms: 790 })]);
   });
 
+  it('an open whose read brings the replies as written is timed by that read all the same', () => {
+    const h = harness();
+    beginSessionOpen('cur-written', 'home-column');
+    stops.push(observeSessionOpen(h.panel, 'cur-written', () => 'claude'));
+    h.paint(20);
+    const read = sessionOpenCurrentRecorder('cur-written');
+    h.show(); h.paint(100); h.paint(116);
+    const url = (q: string) => `http://localhost/api/sessions/cur-written/history?${q}`;
+    timing.deliver([
+      { name: url('source=streams&screen=1&tail=400&turns=10&raw=1&written=1'), startTime: 5, responseEnd: 30 },
+      { name: url('tail=400&turns=10&raw=1&written=1&loadingOk=1'), startTime: 420, requestStart: 470, responseEnd: 760 },
+      { name: url('tail=84&turns=0&raw=1&loadingOk=1'), startTime: 500, responseEnd: 600 },
+    ]);
+    h.paint(790); read(change);
+    expect(rows('current')).toEqual([expect.objectContaining({ sentMs: 20, fetchStartMs: 420, requestStartMs: 470, responseEndMs: 760, fetches: 1, ms: 790 })]);
+  });
+
   it('a read cut for a first screen is timed from the ask that was answered, not from the one that was cut', () => {
     const h = harness();
     beginSessionOpen('cur-cut', 'home-column');

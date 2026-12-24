@@ -57,6 +57,7 @@
       "@open-walnut/brief-fresh": ["../src/core/sessions/brief-fresh"],
       "@open-walnut/companion-keep": ["../src/core/replication/companion-keep"],
       "@open-walnut/history-turn-window": ["../src/lib/history-turn-window"],
+      "@open-walnut/raw-reply": ["../src/lib/raw-reply"],
       "@open-walnut/transcript-sent-by": ["../src/core/sessions/transcript-sent-by"],
       "@open-walnut/history-injected-banner": ["../src/lib/history-injected-banner"],
       "@open-walnut/history-session-envelope": ["../src/lib/history-session-envelope"],
