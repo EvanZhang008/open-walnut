@@ -25,13 +25,14 @@ import { clearDraft, readDraft, readDraftJson, shownDraft, subscribeDraft, write
 import type { CardLeave } from './useLeaveCard';
 import type { useCardFieldSlot } from './card-field-slot';
 import { FollowUp, type OnFollowUp } from './thread-card-answer';
-import { boxRefOf, type CardBoxes } from './thread-card-boxes-model';
+import { boxRefOf, replyBoxOf, type CardBoxes } from './thread-card-boxes-model';
 import { cardDraftKey, cardMovedKey, cardTargetKey, gatherCardDraft } from './thread-box-draft';
 import { decisionOf, filesUnderOf, lockOf, parsedLock, sameLock, sendTargetOf, targetLineOf, type FieldLock, type OpenDecision } from './card-field-target';
 import { useDecisionWordsBack } from './thread-box-reply';
 import { useCardGreyed, useCardStaying, useChoiceHeld, useHoldsPresses } from './useAckStay';
 import { DECISION_FIELD } from './thread-decision-words';
 import { useSending } from './thread-sending';
+import { asBegun, forgetBegun, noteBegun } from './words-begun';
 
 /** The draft key of the field that holds the focus in this window, if any. */
 const focusedKey = (): string | null => (document.activeElement as HTMLElement | null)?.getAttribute?.('data-draft-key') ?? null;
@@ -153,6 +154,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
         // A send on its way owns its words' lock until it settles (the composer empties as it sends).
         if (sending.current) { during.current = has; if (has) setWords(true); return; }
         setWords(has);
+        noteBegun(key, value, replyBoxOf(drawnOr()));
         // From empty to words: what they are for is fixed now (as another window fixed it, when it did); emptied: free again.
         if (has && !now.current.lock) lockNow(parsedLock(stored()) ?? lockOf(now.current.open));
         else if (!has && now.current.lock) lockNow(null);
@@ -170,8 +172,8 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
         try {
           ok = await (d ? d.send(text, images)
             : to.to === 'box' ? (() => {
-              const ref = boxRefOf(to.box);
-              return leave.boxWords({ re: ref.re, seen: to.box.ack, key: to.box.key }, text, () => onFollowUp(t.id, text, images, ref));
+              const box = asBegun(key, to.box), ref = boxRefOf(box);
+              return leave.boxWords({ re: ref.re, seen: box.ack, key: box.key }, text, () => onFollowUp(t.id, text, images, ref));
             })()
             : leave.words('follow-up', text, () => onFollowUp(t.id, text, images)));
         } catch (e) { reply.failed(); throw e; } finally { sending.current = false; }
@@ -181,8 +183,9 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
           if (now.current.lock && stored() === undefined) writeDraftJson(toKey, now.current.lock);
           return ok;
         }
+        forgetBegun(key);
         // Words he typed while it was on its way are a new start: locked now, with their line.
-        if (during.current && shows.current.trim()) { setWords(true); lockNow(lockOf(now.current.open)); return ok; }
+        if (during.current && shows.current.trim()) { setWords(true); lockNow(lockOf(now.current.open)); noteBegun(key, shows.current, replyBoxOf(drawnOr())); return ok; }
         setWords(false);
         lockNow(null);
         if (greyedNow.current) setKept(shown);

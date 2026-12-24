@@ -1,0 +1,39 @@
+/**
+ * What of a box he had before him when he began to type a reply, kept beside the draft (`<draft>:seen`), so
+ * his send reads that much and no more. Words that came while he typed stay unread, white with their
+ * Acknowledge (2026-12-24, the user: what he read is read, what he did not read is not). The box is named by
+ * its key and the time its Acknowledge drew then (null: it had nothing to read); a send that goes to another
+ * box than the one before him then reads nothing there. A draft with no record (kept by an older version)
+ * reads the box as it is drawn.
+ */
+import { clearDraft, readDraftJson, writeDraftJson } from '@/utils/drafts';
+
+interface Seen { key: string; ack: { id: string; at: string } | null }
+type SeenBox = Pick<Seen, 'key' | 'ack'>;
+
+const seenKey = (draft: string): string => `${draft}:seen`;
+
+function begunWith(draft: string): { key: string; at: string | null } | null {
+  const v = readDraftJson<unknown>(seenKey(draft));
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  return typeof o.key === 'string' && (o.at === null || typeof o.at === 'string') ? { key: o.key, at: o.at } : null;
+}
+
+/** The field shows `value` now: its first words fix what he had before him; emptied, it is free again. */
+export function noteBegun(draft: string, value: string, box: SeenBox | null): void {
+  if (!value.trim()) forgetBegun(draft);
+  else if (!begunWith(draft)) writeDraftJson(seenKey(draft), { key: box?.key ?? '', at: box?.ack?.at ?? null });
+}
+
+export function forgetBegun(draft: string): void {
+  if (readDraftJson<unknown>(seenKey(draft)) !== undefined) clearDraft(seenKey(draft));
+}
+
+/** Box `b` as he had it before him when he began: what his send from `draft` names and reads. */
+export function asBegun<B extends SeenBox>(draft: string, b: B): B {
+  const was = begunWith(draft);
+  if (!was || !b.ack) return b;
+  if (was.key !== b.key || was.at === null) return { ...b, ack: null };
+  return was.at < b.ack.at ? { ...b, ack: { ...b.ack, at: was.at } } : b;
+}

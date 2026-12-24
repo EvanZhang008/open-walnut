@@ -162,7 +162,9 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   const reactions = numberRequests(live, marks, curThreads);
   // A write that only moves things files no reply and no act: neither does a thread moved in by any door.
   const acting = (e: Edit) => !o.move && !movedIn.has(e);
-  placeReactions(reactions, curMsgs, acting);
+  let sharedNow: ReadonlySet<string> | undefined;
+  const shared = () => (sharedNow ??= sharedAnswers(next.threads));
+  placeReactions(reactions, curMsgs, acting, shared);
   const refused: SaidRefusal[] = [];
   if (!o.move) {
     // Where the node's own numbers are now, read once, only when a line names one that is not on its thread.
@@ -177,8 +179,6 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
       if (checked) refused.push(...checked.refused);
       fileReplies(e, before && !isPointerThread(before) ? before : undefined, madeHere, o.at, reshaped.get(e) ?? null, line, o.said != null, checked?.place ?? null, o.turn ?? null, curThreads);
     }
-    let sharedNow: ReadonlySet<string> | undefined;
-    const shared = () => (sharedNow ??= sharedAnswers(next.threads));
     for (const e of live) if (acting(e)) boxReplies(e, curMsgs, shared);
     if (o.acts) {
       const e = live.find((x) => x.t.id === o.acts!.thread);
@@ -513,7 +513,7 @@ function reactionOf(m: Msg, spoke: boolean): Reaction['how'] | null {
  * that holds a reply. A new one (`acting`) acts on that request's replies; one read from before the
  * switch, or brought by a move, only names it.
  */
-function placeReactions(reactions: readonly Reaction[], curMsgs: ReadonlySet<string>, acting: (e: Edit) => boolean): void {
+function placeReactions(reactions: readonly Reaction[], curMsgs: ReadonlySet<string>, acting: (e: Edit) => boolean, shared: () => ReadonlySet<string>): void {
   const byEdit = new Map<Edit, Reaction[]>();
   for (const r of reactions) (byEdit.get(r.e) ?? byEdit.set(r.e, []).get(r.e)!).push(r);
   for (const [e, list] of byEdit) {
@@ -547,9 +547,10 @@ function placeReactions(reactions: readonly Reaction[], curMsgs: ReadonlySet<str
         if (r.ask && 'key' in r.ask) actOnAskReply(e, r.ask.key, r.ask.name, m.at, !!r.again);
         else actOnAsk(e, askId, m.at);
       }
-      // His "ok, thanks" typed in that box acts on it; one anywhere else never acts on holding words
-      // with real words, which only his own act on their box reads (heldReply; the read mark: recordReaction).
-      else stampRequest(e, key, m.at, m.at, 'reaction', m.re && boxKey(e, m.re) === key ? undefined : (x) => !heldReply(x));
+      // His "ok, thanks" typed in that box reads what a reply there reads (actOn); one anywhere else never acts on
+      // holding words with real words, which only his own act on their box reads (heldReply; the read mark: recordReaction).
+      else if (m.re && (m.re === 'description' || boxKey(e, m.re) === key)) actOn(e, [{ id: m.re, at: m.at }], m.at, 'reaction', shared);
+      else stampRequest(e, key, m.at, m.at, 'reaction', (x) => !heldReply(x));
     });
   }
 }
@@ -669,7 +670,7 @@ function actOn(e: Edit, seen: RequestActs['seen'], at: string, how: ReplyAct, sh
   if (seen === 'all') { for (const key of e.keys()) stampRequest(e, key, undefined, at, how, only); return; }
   for (const s of seen) {
     const upTo = s.at || undefined;
-    const said = s.id === 'description' ? (r: ThreadReply) => r.from === 'summary' : saidIn(e.t, s.id, shared);
+    const said = saidIn(e.t, s.id, shared);
     for (const key of s.id === 'description' ? e.keys() : exchangeKeys(e, s.id)) stampRequest(e, key, upTo, at, how, (r) => said(r) && (!only || only(r)));
   }
 }
@@ -682,6 +683,11 @@ function actOn(e: Edit, seen: RequestActs['seen'], at: string, how: ReplyAct, sh
  * here to read it by, so it is read with the rest. A close reads all of it. Pure.
  */
 function saidIn(t: OrgThread, box: string, shared: () => ReadonlySet<string>): (r: ThreadReply) => boolean {
+  if (box === 'description') {
+    // Up to the summary he saw: one that came while he typed is not read by his words (2026-12-24, the user: "he read it or he did not").
+    const read = t.closed ? undefined : t.entriesRead?.description ?? '';
+    return (r) => r.from === 'summary' && (read === undefined || r.at <= read);
+  }
   if (t.closed) return () => true;
   const all = exchangesOf(t);
   const mine = all.find((x) => (box === 'opener' ? !!x.opener : !!x.answer && x.messages.some((m) => m.id === box)));
