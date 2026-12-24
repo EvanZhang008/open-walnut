@@ -7,6 +7,7 @@ import { boxWire, type BoxRef } from '../../../src/core/org/box-ref';
 import { ackAnswersPatch } from '@/components/org/thread-card-ack';
 import { replyOfBox } from '../../../src/core/org/thread-requests';
 import type { ThreadOutdated } from '../../../src/core/org/organize/outdated';
+import type { UndoableChange } from '../../../src/core/org/thread-undoable';
 import type { WentWords } from '../../../src/core/org/thread-went-words';
 
 /** An Org node's Threads: the user's own requests to it (src/core/org/threads-model.ts, the shape the route returns). */
@@ -126,6 +127,8 @@ export interface OrgThread {
   movedTo?: OrgThreadMove;
   /** It came from this node with its work. */
   movedFrom?: OrgThreadMove;
+  /** What an agent or Walnut did to it that he can take back, newest first (core/org/thread-undoable.ts); absent when nothing. */
+  undoable?: UndoableChange[];
   /** Closed here as merged (core/org/thread-merged-record.ts): the thread it went into, its title then, who merged it and when; `task` when that thread is on another node. */
   mergedInto?: { id: string; title: string; at: string; by: string; task?: string; taskTitle?: string };
   /** His chat message opened it for now (experiment threads_one_matter, core/org/thread-for-now.ts): the turn that answers it has not placed it yet. */
@@ -315,13 +318,6 @@ export interface OrgThreadPatch {
   watch?: boolean;
   /** Its place on the Watching list (an ISO time; oldest first): a drag. */
   watch_at?: string;
-  merge_into?: string;
-  /** The thread (th-...) or named parent (tp-...) it hangs under; '' takes it out (threads_layers). */
-  branch_of?: string;
-  /** With branch_of a named parent no thread carries any more: its name (an Undo). */
-  branch_name?: string;
-  /** With branch_of, an Undo: who hung it there and how, kept as it was. */
-  branch_was?: { by: string; at: string; via?: BranchVia };
 }
 
 /** An entry his press named that the server did not read, and why (`thread_changed`: filed anew since he saw it). */
@@ -361,12 +357,8 @@ export async function regroupRequest(taskId: string, threadId: string, messageId
   return (await apiPost<{ thread: OrgThread }>(`${base(taskId)}/${encodeURIComponent(threadId)}/split`, { message: messageId, within })).thread;
 }
 
-/**
- * One message out into a thread of its own; `request`: its whole request with its follow-ups, a
- * sub-thread under this one (Branch out). A Branch out also says `keep_open`: a server that does not
- * know `request` splits only the message and still leaves the thread it came from open.
- */
-export async function splitOrgThread(taskId: string, threadId: string, messageId: string, opts: { request?: boolean } = {}): Promise<OrgThread> {
-  const res = await apiPost<{ thread: OrgThread }>(`${base(taskId)}/${encodeURIComponent(threadId)}/split`, { message: messageId, ...(opts.request ? { request: true, keep_open: true } : {}) });
-  return res.thread;
+/** One change an agent or Walnut made to a thread taken back (`change` as the list's `undoable` names it): the only write of a merge, a move or a split a person has. */
+export async function undoOrgThreadChange(taskId: string, threadId: string, change: Pick<UndoableChange, 'kind' | 'at' | 'thread'>, owner?: string): Promise<void> {
+  const { kind, at, thread } = change;
+  await apiPost(`${base(taskId)}/${encodeURIComponent(threadId)}/undo`, { kind, at, ...(thread ? { thread } : {}), ...ownerField(owner, taskId) });
 }

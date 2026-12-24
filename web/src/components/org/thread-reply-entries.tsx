@@ -54,7 +54,6 @@ import { DisclosureButton } from '@/components/controls';
 import { fullTime } from '@/utils/time';
 import { HandedTo } from './thread-handed-to';
 import type { CardLeave } from './useLeaveCard';
-import type { OrgThreadsState } from './useOrgThreads';
 import { PreviousSummary } from './thread-reply-card';
 import { Words, bubblesOf, clock } from './thread-card-text';
 import { threadAnswerSource, threadOpenerSource, threadSummarySource } from './thread-text-source';
@@ -76,8 +75,8 @@ import '@/styles/thread-reply-entries.css';
 // An entry as an Acknowledge sends it: one helper for the card and each entry (thread-card-ack.ts).
 export { ackSeenOfEntry };
 
-/** One message of his as the conversation numbers it: its number, the Follow up mark, his words, Split out. */
-export function ThreadMessageRow({ m, n, t, state }: { m: OrgThreadMessage; n: number; t: OrgThread; state: OrgThreadsState }) {
+/** One message of his as the conversation numbers it: its number, the Follow up mark, his words. */
+export function ThreadMessageRow({ m, n, t }: { m: OrgThreadMessage; n: number; t: OrgThread }) {
   return (
     <div className="org-thread-message" data-testid="org-thread-message" data-message-id={m.id}>
       <span className="org-thread-n" aria-hidden="true">{n}</span>
@@ -87,11 +86,6 @@ export function ThreadMessageRow({ m, n, t, state }: { m: OrgThreadMessage; n: n
         )}
         <Words m={m} t={t} />
       </div>
-      {(t.messages.length > 1 || !!t.opener) && !t.closed && (
-        <button type="button" className="org-thread-link org-thread-split" data-testid="org-thread-split" title="This message is about something else: make it its own thread" onClick={() => void state.split(t.id, m.id)}>
-          Split out
-        </button>
-      )}
     </div>
   );
 }
@@ -103,9 +97,9 @@ const when = clock;
  * acknowledged) one that is only the title is left out while the row says more, the rule the boxes
  * draw by (bubblesOf); the rest keep their numbers.
  */
-function messageRows(messages: readonly OrgThreadMessage[], n: number, t: OrgThread, state: OrgThreadsState, others: boolean) {
+function messageRows(messages: readonly OrgThreadMessage[], n: number, t: OrgThread, others: boolean) {
   const drawn = new Set(bubblesOf(messages, t, others));
-  return messages.map((m, i) => (drawn.has(m) ? <ThreadMessageRow key={m.id} m={m} n={n + i} t={t} state={state} /> : null));
+  return messages.map((m, i) => (drawn.has(m) ? <ThreadMessageRow key={m.id} m={m} n={n + i} t={t} /> : null));
 }
 
 /** A node entry's quiet head: its first post's source when it is another, the question of a decision waiting on him, or an update; never the card's own task again (thread-box-head.ts). */
@@ -133,10 +127,10 @@ function rowsOf(entries: readonly Entry[], holding: readonly Held[]): Row[] {
   return rows.map((r, i) => ({ r, i })).sort((a, b) => (a.r.at && b.r.at && a.r.at !== b.r.at ? a.r.at.localeCompare(b.r.at) : a.i - b.i)).map(({ r }) => r);
 }
 
-export function ThreadReplyEntries({ t, entries, holding = [], name, now, state, leave, ackEach, cardAck = false, decision, compact, tasks = [], cardTask }: {
+export function ThreadReplyEntries({ t, entries, holding = [], name, now, leave, ackEach, cardAck = false, decision, compact, tasks = [], cardTask }: {
   /** The task the card is of: an entry never names it again (thread-box-head.ts). */
   cardTask?: string | undefined;
-  t: OrgThread; entries: readonly Entry[]; name: string; now: number; state: OrgThreadsState; leave: CardLeave;
+  t: OrgThread; entries: readonly Entry[]; name: string; now: number; leave: CardLeave;
   /** His messages whose answer is only holding words (card view `waiting`, thread-view.ts isInterim). */
   holding?: readonly Held[];
   /** Each entry with a message to name has its own Acknowledge. */
@@ -180,7 +174,7 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
           const writing = isLive(h);
           return (
             <BoxStayRow key={h.messages[0]?.id ?? `n${h.n}`} threadId={t.id} ackId={ackId} className="org-thread-entry is-holding" data-testid="org-thread-entry-holding" data-entry={h.messages[0]?.id} data-ack-id={ackId} {...(handed ? { 'data-handed': '' } : {})}>
-              {messageRows(h.messages, h.n, t, state, !!h.answer!.text.trim())}
+              {messageRows(h.messages, h.n, t, !!h.answer!.text.trim())}
               {/* Holding words replace no result he read: no previous summary goes with them (the card's goes with an entry). */}
               <RowWords t={t} text={h.answer!.text.trim()} source={threadAnswerSource(h.answer!)} live={writing} />
               <div className="org-thread-entry-meta">
@@ -206,7 +200,7 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
         return (
           <BoxStayRow key={e.key} threadId={t.id} ackId={ackSeenOfEntry(e).id} className={`org-thread-entry is-${e.kind}`} data-testid="org-thread-entry" data-kind={e.kind} data-entry={e.key} data-ack-id={ackSeenOfEntry(e).id}>
             {e.kind === 'exchange'
-              ? messageRows(e.exchange!.messages, e.exchange!.n, t, state, !!e.text?.trim())
+              ? messageRows(e.exchange!.messages, e.exchange!.n, t, !!e.text?.trim())
               : (() => { const head = headOf(e, t, decision, from, cardTask); return head ? <div className="org-thread-entry-head" data-testid="org-thread-entry-head">{head}</div> : null; })()}
             <RowWords t={t} text={e.text} source={sourceOf(e, t)} live={writing} />
             <div className="org-thread-entry-meta">

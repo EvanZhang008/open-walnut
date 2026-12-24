@@ -8,7 +8,6 @@ import { isInterim, type ThreadExchange } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { EmptyState } from '@/components/common/EmptyState';
 import { answerIsDescription } from '../../../../src/core/org/thread-reply-view';
-import type { OrgThreadsState } from './useOrgThreads';
 import { Answer, hisWords } from './thread-card-text';
 import { AnswerIsDescription } from './thread-reply-card';
 import { ThreadMessageRow } from './thread-reply-entries';
@@ -35,7 +34,7 @@ function oneLine(text: string, max: number): string {
   return line.length <= max ? line : `${line.slice(0, max - 1).trimEnd()}…`;
 }
 
-export function Exchange({ x, t, name, state, now, shared, description }: { x: ThreadExchange<OrgThreadMessage>; t: OrgThread; name: string; state: OrgThreadsState; now: number; shared: boolean; description?: string | null }) {
+export function Exchange({ x, t, name, now, shared, description }: { x: ThreadExchange<OrgThreadMessage>; t: OrgThread; name: string; now: number; shared: boolean; description?: string | null }) {
   const closed = !!t.closed;
   const from = useOpenerFrom(x.opener ?? null);
   if (x.opener && t.opener) {
@@ -49,7 +48,7 @@ export function Exchange({ x, t, name, state, now, shared, description }: { x: T
   const held = isInterim(x);
   return (
     <li className={`org-thread-exchange${held ? ' is-held' : ''}`} data-testid="org-thread-exchange" data-n={x.n} data-known={x.known ? 'true' : 'false'} {...(held ? { 'data-held': '' } : {})}>
-      {x.messages.map((m, i) => <ThreadMessageRow key={m.id} m={m} n={x.n + i} t={t} state={state} />)}
+      {x.messages.map((m, i) => <ThreadMessageRow key={m.id} m={m} n={x.n + i} t={t} />)}
       {x.answer && description && answerIsDescription(x.answer.text, description, false) ? (
         // threads_reply_is_card: the description above is this answer, so its words are not drawn twice.
         // Only the same words: a reply that holds the description and more (its part for another thread) reads whole here.

@@ -6,7 +6,7 @@
  *    latch (a record Walnut wrote by itself is not drawn while he looks at the card), and tells the
  *    card's menu what it may offer. The server's rules are asked with the boxes the card drew
  *    (partsOfBoxes, compactDrawnOf, compactRefusalOf), so a card works its boxes out once per draw.
- *  - useCompactMenu: the card's menu (ThreadLayerMenu.tsx) asks what to offer and gets the two
+ *  - useCompactMenu: the card's menu (ThreadCardMenu.tsx) asks what to offer and gets the two
  *    calls. While one runs the rows are busy; nothing is drawn as done from its answer: the record
  *    comes with the node's next read of its threads, which the server's change starts. Undo names
  *    the record the card draws (its `at`): when Walnut combined the replies again since, the server
@@ -181,7 +181,7 @@ async function call(card: string, how: 'run' | 'undo'): Promise<void> {
   const failure: WriteFailure | null = why ? { how: 'other', why } : null;
   put(card, { busy: !why, failure, stale });
   if (!why) setTimeout(() => { if (cards.has(card)) put(card, { busy: false }); }, SETTLE_MS);
-  // Said until he opens the menu again (ThreadLayerMenu.tsx), and never for good: a card whose menu
+  // Said until he opens the menu again (ThreadCardMenu.tsx), and never for good: a card whose menu
   // has no row left has nothing to press that would take the line away.
   else setTimeout(() => { if (cards.get(card)?.failure === failure) put(card, { failure: null }); }, FAILURE_MS);
 }

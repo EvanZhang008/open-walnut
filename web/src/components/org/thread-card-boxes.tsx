@@ -84,7 +84,7 @@ import { heldAboveOf, holdAbove } from './thread-box-held-above';
 import { shownDraft } from '@/utils/drafts';
 import { boxReplyDraftKey } from './thread-box-draft';
 import { CardFieldSlotContext } from './card-field-slot';
-import { boxFootOf, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, doneLineOf, readsWithOf, earlierName, earlierNew, earlierNewTitle, loadEarlierName, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { boxFootOf, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, doneLineOf, readsWithOf, earlierName, earlierNew, earlierNewTitle, loadEarlierName, readByCard, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { useBoxesInSight } from './thread-card-boxes-sight';
 import { useKeysBelow, useKeysFoot } from './keys-below';
@@ -202,7 +202,7 @@ function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow
   const stay = { attrs: decided ? STAY_GREYED : { ...greyAttr(grey), ...attrs }, label: <DecisionLabel threadId={t.id} past={decided} place={place} /> };
   // `when`: the time the decision was put to him (`at`), never his message's it answers (`asked`: 2026-12-24).
   // One tree, answered or not: his words in its Reply and his focus in them outlive the moment the thread moves on.
-  return <DecisionBox reply={taken} menu={snooze || hadMenu ? <CardBoxMenu label="More for this decision" onShow={null} splits={[]} snooze={snooze} off={snooze ? null : hadMenu} /> : null} parts={stayInField && (gone || decided) ? open : parts} description={description} lead={answers ? <>{lead}{answers}</> : lead} label={says || heads ? null : DECISION_HEAD} when={b.at ? clock(b.at, now) : undefined} status={status} stay={stay} decided={at?.decided && { past: !!decided, typed: decided?.typed, ...(at.decided.pick ? { pick: at.decided.pick } : {}) }} />;
+  return <DecisionBox reply={taken} menu={snooze || hadMenu ? <CardBoxMenu label="More for this decision" onShow={null} snooze={snooze} off={snooze ? null : hadMenu} /> : null} parts={stayInField && (gone || decided) ? open : parts} description={description} lead={answers ? <>{lead}{answers}</> : lead} label={says || heads ? null : DECISION_HEAD} when={b.at ? clock(b.at, now) : undefined} status={status} stay={stay} decided={at?.decided && { past: !!decided, typed: decided?.typed, ...(at.decided.pick ? { pick: at.decided.pick } : {}) }} />;
 }
 
 
@@ -239,14 +239,11 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
     toast.show({ text: CHAT_ROW_GONE_TEXT, toastReason: 'failure', ms: 4000 });
   };
   const his = b.messages[b.messages.length - 1];
-  // His messages it draws (bubblesOf): its Split menu lists only these, never one not drawn.
+  // His messages it draws (bubblesOf).
   const bubbles = bubblesOf(reply.stands ? b.messages.filter((m) => m !== reply.stands) : b.messages, t, !!b.text?.trim() || live);
   const own = ownWords(b);
   const { before, after } = besideOwn(b);
   const otherWords = (x: Box) => <RowWords t={t} text={x.text!} source={sourceOfBox(x, t)} decided={x.decided} />;
-  const splits = (t.messages.length > 1 || !!t.opener) && !t.closed
-    ? splitItemsOf({ messages: [...bubbles] }).map((x) => ({ key: x.id, label: x.label, onSelect: () => void state.split(t.id, x.id) }))
-    : [];
   // Behind Earlier a message of his waits for nothing (a plain reaction, a question answered since): its time alone.
   // The carried earlier note has no time of its own: when it was, before the summary it sits under (review round 2 of 2026-12-06, F2).
   const foot = boxFootOf(b, { earlier, state: t.state, word: !!status }, (at) => clock(at, now));
@@ -292,7 +289,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
           {stay.label}
           {(ack ? live : ackRoom && !stay.label) && <LiveRoom ack>Acknowledge</LiveRoom>}
           {ack && !live && <button type="button" className={MESSAGE_KEYS.ack} data-testid="org-thread-entry-ack" onClick={() => void leave.patch(ackAnswersPatch(acksOf({ ack, also: b.also })), ack.id)}>Acknowledge</button>}
-          {!b.history && !b.part && (beside || splits.length > 0 || snooze || hadMenu) && <CardBoxMenu label={his ? 'More for this message' : 'More for this update'} onShow={beside ? () => show(his) : null} splits={splits} snooze={snooze} off={!beside && !splits.length && !snooze ? hadMenu : null} />}
+          {!b.history && !b.part && (beside || snooze || hadMenu) && <CardBoxMenu label={his ? 'More for this message' : 'More for this update'} onShow={beside ? () => show(his) : null} snooze={snooze} off={!beside && !snooze ? hadMenu : null} />}
         </span>
       </div>
       {reply.field}

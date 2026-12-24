@@ -27,8 +27,7 @@
  * reply here (org-threads-compact-v1.ts; a handed thread's task keeps no Threads of its own and is
  * never named itself); what its menu offers is what the server's rule says on that record, its
  * task's shared answers included (tests/e2e/thread-compact-below.test.ts); its tools row carries the thread's
- * menu with "Compact replies" and "Undo compact" (ThreadLayerMenu.tsx; nothing of the layers, which
- * move only the node's own threads); a call that did not go is said on the card's write-failure line
+ * menu with "Compact replies" and "Undo compact" (ThreadCardMenu.tsx); a call that did not go is said on the card's write-failure line
  * (tests/web/thread-compact-menu-guard.test.ts).
  */
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -85,7 +84,8 @@ import type { DecisionParts } from './thread-decision-box';
 import { cardView, decidesHere, isInterim, replyIsCardIn, unreadReplyAbove } from '@open-walnut/thread-view';
 import { replyUnreadOn } from './thread-group-folds';
 import { useExperimental, useExperimentalFlags } from '@/hooks/useExperimental';
-import { ThreadLayerMenu } from './ThreadLayerMenu';
+import { ThreadUndoLine } from './ThreadUndoLine';
+import { ThreadCardMenu } from './ThreadCardMenu';
 import { useCompactFailure } from './useThreadCompact';
 import { CardWriteFailure } from './thread-write-failure';
 import { STAY_LIVE } from '@/utils/stay-live';
@@ -381,9 +381,11 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
         detail={boxed
           ? <ThreadCardBoxes t={t} boxes={beside.boxes} description={description} decides={decides && !keysBelow} now={now} state={state} leave={leave} node={node} reply={boxReply} {...(tasks ? { tasks } : {})} {...(decision ? { decision } : {})} />
           : replyCard && replyBody && card
-          ? <ThreadReplyBody t={t} entries={card.entries ?? []} holding={card.waiting.filter(isInterim)} desc={card.summary.whole ? card.summary : null} name={below.title} now={now} state={state} leave={leave} ackEach={unreadReplyAbove(t, now)} cardAck={carriedAck} decision={decidesHere(t)} tasks={tasks} />
+          ? <ThreadReplyBody t={t} entries={card.entries ?? []} holding={card.waiting.filter(isInterim)} desc={card.summary.whole ? card.summary : null} name={below.title} now={now} leave={leave} ackEach={unreadReplyAbove(t, now)} cardAck={carriedAck} decision={decidesHere(t)} tasks={tasks} />
           : detailShown?.trim() ? <AgentText compact pictures {...threadSummarySource(t)} text={detailDrawn ?? ''} shortLinks testId="org-thread-popped-summary" /> : undefined}
         status={(<>
+          {/* What an agent did to it on its task's Threads: who, and one Undo there. */}
+          <ThreadUndoLine t={t} state={state} />
           {until && <SnoozedUntil until={until} now={now} />}
           {/* Its agent flagged its words as no longer holding (threads_organize): one line of why. */}
           <ThreadOutdated t={t} />
@@ -433,7 +435,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           {goesTo}
           {boxed && footKey && <CardBoxFootAck onAck={() => void leave.patch({ close: 'acked' })} />}
         </>)}</>}
-        tools={<><CardStayTools threadId={t.id} /><OrgThreadSnooze title={t.title} current={until} onSnooze={(until) => void leave.patch({ snooze: until })} /><ThreadLayerMenu t={t} /></>}
+        tools={<><CardStayTools threadId={t.id} /><OrgThreadSnooze title={t.title} current={until} onSnooze={(until) => void leave.patch({ snooze: until })} /><ThreadCardMenu t={t} /></>}
       />
       </AtPressRoot>
     </li>

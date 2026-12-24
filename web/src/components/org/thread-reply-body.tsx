@@ -9,7 +9,6 @@ import type { CardEntry, SummaryLine, ThreadExchange } from '@open-walnut/thread
 import type { Task } from '@open-walnut/core';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import type { CardLeave } from './useLeaveCard';
-import type { OrgThreadsState } from './useOrgThreads';
 import { ThreadReplyEntries } from './thread-reply-entries';
 import { PreviousSummary } from './thread-reply-card';
 import { RowWords } from './card-live-words';
@@ -17,13 +16,13 @@ import type { LiveMark } from './card-live-thread';
 import { splitEarlier } from '../../../../src/core/org/thread-reply-view';
 import { threadAnswerSource, threadSummarySource } from './thread-text-source';
 
-export function ThreadReplyBody({ t, entries, holding, desc, name, now, state, leave, ackEach, cardAck = false, decision, compact, tasks, node }: {
+export function ThreadReplyBody({ t, entries, holding, desc, name, now, leave, ackEach, cardAck = false, decision, compact, tasks, node }: {
   /** The task that keeps the thread: an entry never names it again (thread-box-head.ts). */
   node?: string;
   t: OrgThread; entries: readonly (CardEntry<OrgThreadMessage> & LiveMark)[]; holding: readonly (ThreadExchange<OrgThreadMessage> & LiveMark)[];
   /** The card view's summary when it is the description, whole (cardView with the reply option). */
   desc: (SummaryLine<OrgThreadMessage> & LiveMark) | null;
-  name: string; now: number; state: OrgThreadsState; leave: CardLeave;
+  name: string; now: number; leave: CardLeave;
   /** Each entry with a message to name has its own Acknowledge. */
   ackEach: boolean;
   /** The card draws its own Acknowledge (thread-reply-entries.tsx: a row's key is then never the primary one). */
@@ -36,7 +35,7 @@ export function ThreadReplyBody({ t, entries, holding, desc, name, now, state, l
   tasks?: readonly Task[];
 }) {
   if (entries.length > 0 || holding.length > 0) {
-    return <ThreadReplyEntries t={t} entries={entries} holding={holding} name={name} cardTask={t.owner?.task_id ?? node} now={now} state={state} leave={leave} ackEach={ackEach} cardAck={cardAck} decision={decision} tasks={tasks} {...(compact ? { compact } : {})} />;
+    return <ThreadReplyEntries t={t} entries={entries} holding={holding} name={name} cardTask={t.owner?.task_id ?? node} now={now} leave={leave} ackEach={ackEach} cardAck={cardAck} decision={decision} tasks={tasks} {...(compact ? { compact } : {})} />;
   }
   if (!desc) return null;
   // A note the older writers left inside the description is its earlier note, folded under it (U3).

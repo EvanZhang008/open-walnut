@@ -4,7 +4,7 @@
  */
 import './reads-nothing-switch';
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
-import { fetchOrgThreads, forgetHeldThreads, patchOrgThread, regroupRequest, splitOrgThread, type OrgThread, type OrgThreadPatch } from '@/api/org-threads';
+import { fetchOrgThreads, forgetHeldThreads, patchOrgThread, regroupRequest, undoOrgThreadChange, type OrgThread, type OrgThreadPatch } from '@/api/org-threads';
 import { onlyRowOwner, ownerField } from '@/api/thread-owner';
 import { useEvent } from '@/hooks/useWebSocket';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -28,7 +28,8 @@ import { leftByHimAt } from './leave-motion-parts';
 import { whenMotionReports, type MotionReport } from './leave-motion-report';
 import { FADE_MS, SETTLE_MAX_MS } from './close-motion';
 import { threadsWorkBegin } from './threads-work';
-import { CHANGED_WORDS, ELSEWHERE_WORDS, failureOfPatch, failureWords, wroteElsewhere } from './thread-write-failure';
+import type { UndoableChange } from '../../../../src/core/org/thread-undoable';
+import { CHANGED_WORDS, ELSEWHERE_WORDS, failureOfPatch, failureWords, takeBackWords, UNDO_LINE, wroteElsewhere } from './thread-write-failure';
 import type { LeaveSettle, LeftFailure, OrgThreadsState, WriteOpts } from './org-threads-state';
 import { marksOnly } from '../../../../src/lib/threads-change';
 
@@ -586,19 +587,18 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     }
   }, [taskId, tasks, load, leaveAtOnce]);
 
-  // `request`: Branch out of a whole request into a sub-thread (retired request view); `made` hears the thread it made.
-  const split = useCallback(async (threadId: string, messageId: string, opts: { request?: boolean; made?: (t: OrgThread) => void } = {}): Promise<boolean> => {
+  // One change an agent or Walnut made taken back (ThreadUndoLine.tsx): the list is read first, so the card says it as done with the change gone.
+  const takeBack = useLeanCallback(async (threadId: string, change: UndoableChange, owner?: string): Promise<boolean> => {
     if (!taskId) return false;
     const node = nodeOf(taskId);
     if (node.failures.delete(threadId)) notifyLeft();
     try {
-      const made = await splitOrgThread(taskId, threadId, messageId, opts.request ? { request: true } : {});
-      // Read first, then told: the page it opens is drawn with the thread in it (no list in between).
-      if (opts.made) { await load('split'); opts.made(made); } else void load('split');
+      await undoOrgThreadChange(taskId, threadId, change, owner);
+      await load('write');
       return true;
     } catch (err) {
-      log.warn('org-threads', 'thread split failed', { taskId, threadId, messageId, error: err instanceof Error ? err.message : String(err) });
-      node.failures.set(threadId, { how: 'split', why: failureWords(err) });
+      log.warn('org-threads', 'undo of an agent change failed', { taskId, threadId, kind: change.kind, error: err instanceof Error ? err.message : String(err) });
+      node.failures.set(threadId, { how: 'take-back', why: takeBackWords(err), box: UNDO_LINE });
       notifyLeft();
       return false;
     }
@@ -677,5 +677,5 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
 
   const catchUp = useThreadsCatchUp(enabled ? taskId : undefined);
   // Kept while nothing in it changed: the Threads list is drawn again only when it does (OrgThreads is memo).
-  return useMemo(() => ({ threads, error, update, split, regroup, heard, leave, failureOf, isLeft, subscribeLeft, catchUp }), [threads, error, update, split, regroup, heard, leave, failureOf, isLeft, subscribeLeft, catchUp]);
+  return useMemo(() => ({ threads, error, update, takeBack, regroup, heard, leave, failureOf, isLeft, subscribeLeft, catchUp }), [threads, error, update, takeBack, regroup, heard, leave, failureOf, isLeft, subscribeLeft, catchUp]);
 }

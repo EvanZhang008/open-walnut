@@ -5,6 +5,7 @@
 import type { OrgThread, OrgThreadPatch, OrgThreadSkip } from '@/api/org-threads';
 import type { LeaveHow } from './thread-left';
 import type { HeardBox } from './thread-drawn-now';
+import type { UndoableChange } from '../../../../src/core/org/thread-undoable';
 import type { WriteFailure } from './thread-write-failure';
 import type { ApprovalPress } from '@/components/approvals/ApprovalPrompts';
 
@@ -16,8 +17,8 @@ export interface OrgThreadsState {
   /** `box`: the box whose own control sent it (its ack id); none: the card's own control. Its failure is said there. */
   /** `skipped`: told what the server did not read of his press (an entry filed anew since he saw it), before it resolves. */
   update: (threadId: string, patch: OrgThreadPatch, card?: string, opts?: WriteOpts) => Promise<boolean>;
-  /** One message out into its own thread; `request`: its whole request, a sub-thread (Branch out), `made` hearing the thread it made. */
-  split: (threadId: string, messageId: string, opts?: { request?: boolean; made?: (t: OrgThread) => void }) => Promise<boolean>;
+  /** Takes back one change an agent or Walnut made to a thread (`undoable` on its row); false: refused, said on the card (failureOf, `box` UNDO_LINE). */
+  takeBack: (threadId: string, change: UndoableChange, owner?: string) => Promise<boolean>;
   /** One of his questions out of the Request it was joined to (`apart`), or `back` in it; `went` hears the write before the list is read. */
   regroup: (threadId: string, messageId: string, within: 'apart' | 'back', went: () => void) => Promise<boolean>;
   /**

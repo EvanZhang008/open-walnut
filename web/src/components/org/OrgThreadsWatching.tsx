@@ -21,7 +21,6 @@ import type { OrgThread } from '@/api/org-threads';
 import { watchReorder } from '../tasks/status-sections';
 import { isBoolean, usePageView } from '@/utils/view-memory';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import { ThreadLayersContext } from './thread-layers-context';
 import { ThreadGroupHead } from './ThreadGroupHead';
 import type { Fold } from './useThreadListFolds';
 import { COVER_LIST_PROPS } from './leave-motion-names';
@@ -90,8 +89,7 @@ export function OrgThreadsWatching({ threads, card, onReorder, fold, news = fals
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
           <SameOrderSortableContext items={ids} strategy={verticalListSortingStrategy}>
             <ul className="org-thread-list" {...COVER_LIST_PROPS} data-testid="org-thread-list" data-show="watching">
-              {/* A copy here draws no layers (no Move under menu): its own group's card has them. */}
-              <ThreadLayersContext.Provider value={null}>{threads.map((t) => <SortableCard key={t.id} t={t} card={card} />)}</ThreadLayersContext.Provider>
+              {threads.map((t) => <SortableCard key={t.id} t={t} card={card} />)}
             </ul>
           </SameOrderSortableContext>
         </DndContext>

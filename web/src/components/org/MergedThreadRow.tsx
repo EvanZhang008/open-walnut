@@ -3,8 +3,8 @@
  * quiet line, its title, then "Merged into" and the thread it went into as a link that opens that
  * thread where it is kept (useOpenThread, the way every link to a thread opens), who merged it and
  * when; with every card head naming its thread, its line under the title, from the thread it went into
- * (thread-tldr.ts headTldrOf over `went`). Nothing to act on: no Acknowledge, no reply box, no Snooze, no Reopen (its messages are in
- * the thread it went into). Its close key folds it to one line, as every card's does (thread-fold.tsx).
+ * (thread-tldr.ts headTldrOf over `went`). Its one act is the merge's Undo, while there is one (ThreadUndoLine.tsx): no Acknowledge,
+ * no reply box, no Snooze, no Reopen (its messages are in the thread it went into). Its close key folds it to one line, as every card's does (thread-fold.tsx).
  * Its own id follows its title for a developer who keeps hidden lines on screen (ThreadIdMark), as on every card:
  * a click on it opens this record in its node's Threads.
  */
@@ -20,16 +20,19 @@ import { openThreadHere } from '@/utils/thread-open-here';
 import { threadBadge } from './thread-badge';
 import { useAtWork } from './at-work-hooks';
 import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fold';
+import type { OrgThreadsState } from './org-threads-state';
+import { UndoKey, useTakeBack } from './ThreadUndoLine';
 import { ThreadIdMark } from './ThreadIdMark';
 import { CardHeadName } from './ConversationStatus';
 import { drawnOnFoldedRow, sameWords } from './thread-tldr';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { TitleWords } from './card-id-words';
 
-export function MergedThreadRow({ t, node, backing, name, tasks, now, listed = true, foldable = true }: {
+export function MergedThreadRow({ t, state, node, backing, name, tasks, now, listed = true, foldable = true }: {
   /** `backing`: the node that may back its own threads (backingNode), as every list passes it. */
-  t: OrgThread; node: string | undefined; backing?: string; name: string; tasks: ReadonlyArray<{ id: string; title: string }>; now: number; listed?: boolean; foldable?: boolean;
+  t: OrgThread; state: OrgThreadsState; node: string | undefined; backing?: string; name: string; tasks: ReadonlyArray<{ id: string; title: string }>; now: number; listed?: boolean; foldable?: boolean;
 }) {
+  const { held, press } = useTakeBack(t, state);
   const openThread = useOpenThread();
   const elsewhere = useContext(SeenElsewhere);
   const badge = threadBadge(t, listed, now, useAtWork(), backing);
@@ -38,6 +41,7 @@ export function MergedThreadRow({ t, node, backing, name, tasks, now, listed = t
   if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={() => pressKeepingFocus(fold.show)} />;
   const into = t.mergedInto!;
   const where = into.task ?? node;
+  const merge = held?.c ?? t.undoable?.find((c) => c.kind === 'merge');
   // A thread of the same name is named so, never by its title a second time on this row.
   const intoName = sameWords(into.title, t.title) ? 'the thread of the same name' : into.title;
   return (
@@ -54,6 +58,7 @@ export function MergedThreadRow({ t, node, backing, name, tasks, now, listed = t
           : <span data-testid="org-thread-merged-into">{intoName}</span>}
         {' '}by {whoDid(into.by, { name, node, tasks })}{' \u00b7 '}
         <span title={fullTime(into.at)}>{timeAgo(into.at, { now })}</span>
+        {merge && <UndoKey t={t} c={merge} state={state} busy={!!held} onPress={(c) => void press(c)} />}
       </p>
     </li>
   );

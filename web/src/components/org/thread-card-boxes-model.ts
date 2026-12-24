@@ -73,14 +73,6 @@ export function opening(text: string): string {
   return words.length > 32 ? `${words.slice(0, 32).replace(/\s+\S*$/, '')}…` : words;
 }
 
-/** A box's Split out: his messages in it, each named by its first words when there are several. Pure. */
-export function splitItemsOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'messages'>): Array<{ id: string; label: string }> {
-  if (b.messages.length <= 1) return b.messages.map((m) => ({ id: m.id, label: 'Split out' }));
-  return b.messages.map((m) => {
-    return { id: m.id, label: `Split out "${opening(m.text)}"` };
-  });
-}
-
 /**
  * Which kinds of live box take his words from the card's one field (threads_box_input): `true`, or why
  * not. A send from that field files under the newest box that takes them (replyBoxOf), and follows up

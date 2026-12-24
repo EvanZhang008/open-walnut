@@ -1,11 +1,12 @@
 /*
  * Threads under a parent (experiment threads_layers): nothing is nested, every thread is its own
  * card. A thread under another carries one quiet line, "Parent: <parent title>", the title a button to
- * the parent's own card, or another card under it (ThreadParentLine.tsx), and the ⋯ menu's Move under / Take out.
+ * the parent's own card, or another card under it (ThreadParentLine.tsx), with who
+ * put it there and one Undo. The line of any other change an agent made wears the same look (ThreadUndoLine.tsx).
  */
-/* Plain flowing text under the card's title: the parent's title is the only name of where the button goes, so it is never cut; a long one wraps inside the card, and the Walnut suffix follows it. */
+/* Plain flowing text under the card's title: the parent's title is the only name of where the button goes, so it is never cut; a long one wraps inside the card, and who put it there follows it. */
 .org-thread-parent-line { margin: 0; font-size: var(--font-size-sm); line-height: 1.45; color: var(--fg-muted); overflow-wrap: anywhere; }
-.btn-link.btn-link-inline.org-thread-parent-title, .org-thread-parent-by .btn-link.btn-link-inline { display: inline; }
+.org-thread-parent-line .btn-link.btn-link-inline { display: inline; }
 /* The parent title reads the same on every surface. Inside a chat, whose palette greys --accent-text
    (chat-palette.css), the line takes the theme's own link colour back (--chat-hue-accent-text, set on the
    root before the palette), so its links are the link colour there too; one that cannot be pressed is the
@@ -13,5 +14,5 @@
    were grey). A variable on the line, never a restyled key. */
 .org-thread-parent-line { --accent-text: var(--chat-hue-accent-text); }
 
-/* The ⋯ of Move under / Take out, at the end of a card's tools. */
-.org-thread-layer-anchor { display: inline-flex; align-items: center; gap: 2px; }
+/* The card's ⋯ menu (ThreadCardMenu.tsx), at the end of its tools. */
+.org-thread-menu-anchor { display: inline-flex; align-items: center; gap: 2px; }

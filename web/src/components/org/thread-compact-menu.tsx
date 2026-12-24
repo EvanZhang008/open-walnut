@@ -1,5 +1,5 @@
 /**
- * The Compact rows of a thread card's own menu (ThreadLayerMenu.tsx; experiment threads_compact):
+ * The Compact rows of a thread card's own menu (ThreadCardMenu.tsx; experiment threads_compact):
  * "Compact replies" where the thread has two or more replies he has not read, "Undo compact" while
  * its combined box is drawn (thread-compact-model.ts compactMenuOf). A press calls the server
  * (useThreadCompact.ts); while the call is out both rows are off and say so, and nothing on the card

@@ -122,8 +122,9 @@ import { heldDecisionOf, ownQuestionOf } from './thread-decision-words';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { backingNode, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, drawnGroups, groupThreads, handedWorkOf, inAcknowledged, isKnown, resultOver } from '@open-walnut/thread-groups';
 import { ThreadParentLine } from './ThreadParentLine';
-import { ThreadLayersContext, useThreadLayersValue } from './thread-layers-context';
 import './done-kind-switch';
+import { ThreadParentLine, useParentLine } from './ThreadParentLine';
+import { changeOnLine, ThreadUndoLine } from './ThreadUndoLine';
 import { NO_CHIPS, TaskChips, useTasksNamed } from './ThreadTaskChips';
 import { ThreadApprovals, useRevealApprovalThreads, useWaitingApprovals } from '@/components/approvals/ThreadApprovals';
 import { waitingOn } from '@/components/approvals/thread-approvals';
@@ -473,6 +474,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // A thread a task opened names that task, never its id (thread-opener-from.ts).
   const from = useOpenerFrom(t.opener);
   // Its last change was another task's (its title, its line, its state): the meta line names it.
+  const hasParent = !!useParentLine(t, all);
   // A card another's write took (gone-stay.ts) names who wrote before that: what took it is its own label's, and its head wraps as it did.
   const stoodBy = useAckStaysOf((m) => { const s = m.stays.get(t.id); return s?.gone ? s.row.by ?? '' : null; });
   const writer = useOtherWriter(stoodBy ?? t.by, owner?.id);
@@ -507,6 +509,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const latestShown = !!headLatest && !fold.latestHeld && !sameWords(headLatest.text, headLine) && !sameWords(headLatest.text, t.title);
   // threads_keys_below: a card moved here says from where, whole, on a line of its own under its name; beside the name it was cut.
   const movedLine = below && !folded && !closed && !!t.movedFrom;
+  // A move he can take back is said by the Undo's own line.
+  const movedSaid = changeOnLine(t, hasParent)?.kind === 'move';
   const close = (copy ? (copyOpen ? () => setCopyOpen(false) : undefined) : foldable ? fold.fold : undefined);
   // Its head's line, handed to every reply and answer drawn in it (CardHeadLine), around the card so its rows stay its own children.
   return (
@@ -551,10 +555,12 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       <TopicThreadBadge threadId={t.id} />
       {/* The thread it hangs under (threads_layers): one quiet line, its title a link to that card. */}
       <ThreadParentLine t={t} all={all} state={state} node={owner?.id} />
+      {/* What an agent or Walnut did to it besides: who, and one Undo. */}
+      <ThreadUndoLine t={t} state={state} parent={hasParent} />
       {snoozed && t.snoozed && <SnoozedUntil until={t.snoozed.until} now={now} />}
       {follows && <p className="org-thread-follows">Follow-up to “{follows.title}”</p>}
       {/* It came here with its work from another node (core/org/thread-follow.ts), or left for one. The agent's own why is on the hover: on the card it was a cut line he could not use (2026-12-23). */}
-      {!closed && t.movedFrom && <p className="org-thread-follows" data-testid="org-thread-moved-from" title={t.movedFrom.why}>Moved here from {t.movedFrom.title}</p>}
+      {!closed && t.movedFrom && !movedSaid && <p className="org-thread-follows" data-testid="org-thread-moved-from" title={t.movedFrom.why}>Moved here from {t.movedFrom.title}</p>}
       {/* A task named as the thread is named so, never by the title a second time on the card. */}
       {closed && t.movedTo && <p className="org-thread-follows" data-testid="org-thread-moved-to" title={t.movedTo.why}>Moved to {sameWords(t.movedTo.title, t.title) ? 'the task of the same name' : t.movedTo.title}</p>}
       {ackSays && <p className="org-thread-follows org-thread-ack-line" data-testid="org-thread-ack-line">{ackSays}</p>}
@@ -578,7 +584,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           {...(boxInput ? { slot: fieldSlot.slot, field: <CardField t={t} owner={owner} leave={leave} onFollowUp={onFollowUp!} boxes={boxes} slot={fieldSlot} /> } : {})} />
       ) : replyCard && (drawn || (bodyDesc && !asked && !held && !known)) ? (
         // The body every card draws the same (thread-reply-body.tsx): its entries (the live words the newest), or its description.
-        <ThreadReplyBody t={t} entries={entries} holding={holding} desc={bodyDesc} name={name} {...(owner ? { node: owner.id } : {})} now={now} state={state} leave={leave} ackEach={entryAcks(t, { entries: entries.length, holding: holding.length, needs })} cardAck={cardAck} decision={needs} tasks={tasks} {...(compact ? { compact } : {})} />
+        <ThreadReplyBody t={t} entries={entries} holding={holding} desc={bodyDesc} name={name} {...(owner ? { node: owner.id } : {})} now={now} leave={leave} ackEach={entryAcks(t, { entries: entries.length, holding: holding.length, needs })} cardAck={cardAck} decision={needs} tasks={tasks} {...(compact ? { compact } : {})} />
       ) : !asked && !held && !known && (card.summary.by === 'node'
         ? (<>
           {/* The summary opens on the machine of the session that last wrote it, never the node's current one. */}
@@ -626,7 +632,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       )}
       {!boxed && open && (
         <ol ref={conversationRef} id={`${domId}-conversation`} className="org-thread-conversation" data-testid="org-thread-messages">
-          {exchanges.map((x) => <Exchange key={x.messages[0]?.id ?? 'opener'} x={x} t={t} name={name} state={state} now={now} shared={x.messages.some((m) => shared.has(m.id))} description={drawn ? null : desc?.text} />)}
+          {exchanges.map((x) => <Exchange key={x.messages[0]?.id ?? 'opener'} x={x} t={t} name={name} now={now} shared={x.messages.some((m) => shared.has(m.id))} description={drawn ? null : desc?.text} />)}
         </ol>
       )}
       {/* Off (threads_one_card): the letter's buttons and box below the conversation, as before. */}
@@ -732,7 +738,7 @@ export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now
   if (useLeftNow(state, t.id, cardId)) return null;
   if (!drawn) return <ThreadSoon t={t} listed={listed} now={now} owner={owner} shared={shared} />;
   return (
-    <CardIdWordsOf id={t.id}>{t.closed && t.mergedInto ? <MergedThreadRow t={t} node={owner?.id} backing={backingNode(owner)} name={name} tasks={tasks} now={now} listed={listed} foldable={foldable} /> : (
+    <CardIdWordsOf id={t.id}>{t.closed && t.mergedInto ? <MergedThreadRow t={t} state={state} node={owner?.id} backing={backingNode(owner)} name={name} tasks={tasks} now={now} listed={listed} foldable={foldable} /> : (
     <ThreadCardId.Provider value={cardId}><KeysBelowPlace.Provider value={!compact || !!compact.keysBelow}>
       {t.owner && owner
         ? <PoppedThreadCard {...(onReadWhole ? { readWhole: true } : {})} node={owner.id} backing={backingNode(owner)} name={name} t={t} state={state} tasks={tasks} now={now} snoozed={snoozed} listed={listed} foldable={foldable} focused={focused} {...(foldPlace ? { foldPlace } : {})} approvals={<ThreadApprovals t={t} all={all} tasks={tasks} state={state} />} />
@@ -939,8 +945,6 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const cardsState = useCardsState(state);
   // `found`: drawn again over the list by its search (threads-found.tsx), outside the list: never focused, not `inList`.
   const card = (t: OrgThread, copy?: WatchingCopy, found = false) => <ListThreadItem key={t.id} t={t} all={all ?? []} shared={shared} tasks={tasks} state={cardsState} onFollowUp={onFollowUp} name={name} now={clock} snoozed={snoozedIds.has(t.id)} owner={owner} focused={focused === t.id && !copy && !found && (jumped.current?.id !== t.id || jumped.current.owner === t.owner?.task_id)} listed={listedIds.has(t.id)} foldPlace={{ triage: triageIds.has(t.id), approval: waiting.has(t.id), stay: true }} inList={!found} {...(copy ? { copy } : {})} />;
-  // Threads under a parent (threads_layers): what the card menu's Move under... reads. Every thread is its own card in its own list.
-  const layers = useThreadLayersValue(all, state);
   // A folded group's dot: only a card the server shows him counts (thread-group-folds.ts serverShows).
   // A card greyed whole is filed on the server already: no news; one drawn live in its stay is (ack-stay.ts newsShows).
   // The sweep (threads_sweep, useThreadSweep.ts): the count of the cards he has not seen, the jump to the next and the keys on it; its count is the left of the list's bar row (ThreadListBar.tsx).
@@ -965,7 +969,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const waitingHidden = waitingOn(flatDrawn.hidden, waiting);
   const waitingBelow = waitingHidden + waitingOn(flatDrawn.snoozed, waiting);
   return provide(
-    <ThreadLayersContext.Provider value={layers}>
+    <>
     <AtWorkProvider value={working}>
     <div ref={rootRef} className={`org-threads${stable ? ' is-feed-stable' : ''}${keysBelow ? ' is-keys-below-list' : ''}${time ? ' is-by-time' : ''}`} data-testid="org-threads" data-threads-node={owner?.id} {...sweep.rootProps} onClick={onEntityClick} {...hold.handlers}>
       {/* The feed's layer is out of the layout; before the bar, so the bar (the list's first row: the sweep's count at its left, the list's keys at its right) is drawn over its dots (thread-list-bar.css). */}
@@ -992,6 +996,6 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
     </div>
     <ThreadsFound node={owner?.id} threads={all} card={(t) => card(t, undefined, true)} onClick={onEntityClick} />
     </AtWorkProvider>
-    </ThreadLayersContext.Provider>
+    </>
   );
 }

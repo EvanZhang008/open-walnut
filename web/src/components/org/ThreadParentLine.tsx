@@ -10,8 +10,10 @@
  * too (the chat's `showOwn`), unless the card is itself on the top. A named parent (a name a session
  * gave sibling threads, no thread behind it), or one that is no thread here: the same click goes to
  * the first OTHER card under that parent, the next one on the next click; with none drawn the button
- * is disabled and says so. A thread Walnut put there by itself (threads_layers_auto) adds
- * " · grouped by Walnut · Ungroup" on the same line, the one-click undo (mod+z takes it back too).
+ * is disabled and says so. The same line says who put the thread there, with the one Undo a grouping
+ * has (" · grouped by Walnut · Undo"; 2026-12-24: grouping is the AI's, and can be undone): it goes
+ * back under the parent it had before, else out. A thread split out of its parent says "split out by",
+ * and its Undo puts its messages back. The line stays where it is after the press (ThreadUndoLine.tsx).
  * The rule of which line a card gets is core/org/thread-layers-view.ts `parentLines`; every surface
  * that draws a thread's card reads it here (the lists, the top of a chat).
  */
@@ -24,7 +26,7 @@ import { ReplyThreadContext } from '@/components/sessions/reply-thread-line';
 import { openThreadHere } from '@/utils/thread-open-here';
 import { askThreadFocus, topShows } from './thread-focus';
 import { SeenElsewhere } from './thread-origin';
-import { useThreadLayerMove } from './useThreadLayerMove';
+import { ChangeBy, changeWords, splitOfParent, UndoKey, useTakeBack } from './ThreadUndoLine';
 import type { OrgThreadsState } from './useOrgThreads';
 import '@/styles/thread-layers.css';
 
@@ -39,6 +41,13 @@ export function linesOf(all: readonly OrgThread[], walnutOn: boolean): Map<strin
   return slot[at]!;
 }
 
+/** The parent line `t` gets among `all`, or none: the switch is off, a task below keeps it, or it hangs under nothing. */
+export function useParentLine(t: OrgThread, all: readonly OrgThread[]): ParentLine | undefined {
+  const on = useExperimental('threads_layers');
+  const walnutOn = useExperimental('threads_layers_auto');
+  return on && !t.owner ? linesOf(all, walnutOn).get(t.id) : undefined;
+}
+
 export function ThreadParentLine({ t, all, state, node, liveLink = false }: {
   t: OrgThread; all: readonly OrgThread[]; state: OrgThreadsState | undefined;
   /** The node's task id: where the link goes. */
@@ -46,15 +55,15 @@ export function ThreadParentLine({ t, all, state, node, liveLink = false }: {
   /** The link stays live on a greyed card (stay-label.tsx [data-stay-live]): it only goes somewhere (a chat's card). */
   liveLink?: boolean;
 }) {
-  const on = useExperimental('threads_layers');
-  const walnutOn = useExperimental('threads_layers_auto');
-  const move = useThreadLayerMove(state);
+  const line = useParentLine(t, all);
+  const { held, press } = useTakeBack(t, state);
   const host = useContext(ReplyThreadContext);
   const elsewhere = useContext(SeenElsewhere);
-  const line = on && !t.owner ? linesOf(all, walnutOn).get(t.id) : undefined;
   // How many times the title was clicked: a named parent goes to the next other card on each (parentTarget).
   const clicks = useRef(0);
-  if (!line) return null;
+  // Taken back, and it hangs under nothing now: the line he pressed says so in its place.
+  if (!line) return held?.done ? <p className="org-thread-parent-line" data-testid="org-thread-parent-line" data-undone="">{changeWords(held.c).undone}</p> : null;
+  const c = held?.done ? undefined : held?.c ?? splitOfParent(t) ?? t.undoable?.find((x) => x.kind === 'group');
   const aim = parentTarget(line, clicks.current);
   const show = (e: MouseEvent<HTMLElement>) => {
     if (!node) return;
@@ -73,10 +82,10 @@ export function ThreadParentLine({ t, all, state, node, liveLink = false }: {
         type="button" className="btn btn-sm btn-link btn-link-inline org-thread-parent-title" data-testid="org-thread-parent-link" {...(liveLink ? { 'data-stay-live': '' } : {})} data-goes={'why' in aim ? 'nowhere' : aim.goes}
         disabled={!node || 'why' in aim} {...('why' in aim ? { title: aim.why } : {})} onClick={show}
       >{line.title}</button>
-      {line.walnut && (
+      {c && state && (
         <span className="org-thread-parent-by">
-          {' \u00b7 grouped by Walnut \u00b7 '}
-          <button type="button" className="btn btn-sm btn-link btn-link-inline" data-testid="org-thread-parent-takeout" title="Walnut read it as part of this matter: take it out from under it" onClick={() => { void move(t, null); }}>Ungroup</button>
+          {' \u00b7 '}{c.kind === 'split' ? 'split out' : 'grouped'} by <ChangeBy by={c.by} />
+          <UndoKey t={t} c={c} state={state} busy={!!held} onPress={(x) => void press(x)} />
         </span>
       )}
     </p>

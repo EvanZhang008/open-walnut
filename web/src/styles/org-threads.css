@@ -186,9 +186,6 @@
    the thread?" The top of a chat keeps its own bound around the card (top-thread.css). */
 .org-thread .markdown-body img.inline-image { max-height: 200px; margin: 4px 0; }
 .org-thread .inline-image-block { margin: 4px 0; }
-.org-thread-split { opacity: 0; transition: opacity 120ms ease-out; }
-.org-thread-message:hover .org-thread-split, .org-thread-split:focus-visible { opacity: 1; }
-@media (hover: none) { .org-thread-split { opacity: 1; } }
 
 .org-thread-answer {
   margin-left: 24px; padding: 4px 0 4px 12px; border-left: 2px solid var(--border); min-width: 0;

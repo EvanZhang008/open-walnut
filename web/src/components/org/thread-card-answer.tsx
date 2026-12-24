@@ -27,7 +27,7 @@ import { HeldField } from './stay-said';
 import { useSeenAtPress } from './stay-seen';
 import type { AckSeen } from './thread-left';
 import { DECISION_FIELD } from './thread-decision-words';
-import { ThreadLayerMenu } from './ThreadLayerMenu';
+import { ThreadCardMenu } from './ThreadCardMenu';
 
 import { FollowUpRefused, type OnFollowUp } from './thread-follow-up-send';
 import { STAY_LIVE } from '@/utils/stay-live';
@@ -221,8 +221,8 @@ export function ThreadTools({ t, snoozed, state, watched, snooze = true, onSnooz
       title={watched ? 'Watching \u00b7 click to take it off your Watching list' : 'Watch: keep it on your Watching list at the top, whatever its state; it stays in its own group too'}
       onClick={() => void state.update(t.id, { watch: !watched })}
     >{watched ? ICON_EYE_FILLED : ICON_EYE}</button>
-    {/* Move under a parent, or take out (threads_layers; nothing where the list draws no layers). */}
-    <ThreadLayerMenu t={t} />
+    {/* What is done to the whole thread (Compact). */}
+    <ThreadCardMenu t={t} />
   </>);
 }
 

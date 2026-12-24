@@ -6,13 +6,15 @@
  * every card control writes through that store, so every refusal and every lost connection lands
  * here (tests/web/thread-write-failure-guard.test.ts holds every card write to it):
  *
- *  - the card's own controls (Acknowledge, Snooze, Watch, Reopen, a move under a parent, a split):
+ *  - the card's own controls (Acknowledge, Snooze, Watch, Reopen):
  *    the line in the card's answer row (CardWriteFailure with no box);
  *  - a box's own Acknowledge: the line in that box's foot (CardWriteFailure with its ack id);
+ *  - an Undo of what an agent or Walnut did to the thread (ThreadUndoLine.tsx): on that Undo's line;
  *  - his words (a Follow up, a reply, a choice, an answer to its ask): their own "Not sent" line in
  *    their box (thread-card-answer.tsx), his words kept there.
  *
- * The words never repeat the server's own sentence (it names ids and times for an agent). A refusal
+ * The words never repeat the server's own sentence (it names ids and times for an agent), but for that
+ * Undo's, whose refusals are written for him (takeBackWords). A refusal
  * because the card changed while he read it says so: the page reads the thread again at once, so the
  * new version is what he sees under the sentence.
  */
@@ -23,10 +25,13 @@ import type { LeaveHow } from './thread-left';
 import { readsOnly } from './thread-card-ack';
 
 /** The control a write came from: his words (LeaveHow) or one of the card's own. */
-export type WriteHow = LeaveHow | 'drop' | 'watch' | 'reopen' | 'move' | 'split' | 'undo' | 'other';
+export type WriteHow = LeaveHow | 'drop' | 'watch' | 'reopen' | 'split' | 'undo' | 'take-back' | 'other';
 
 /** A write of his on a thread that did not go: which control, why in plain words, and the box it was (a box's own Acknowledge). */
 export interface WriteFailure { how: WriteHow; why: string; box?: string }
+
+/** The `box` a refused Undo of an agent's change is filed on: said on the line that holds it (ThreadUndoLine.tsx). */
+export const UNDO_LINE = 'undo-line';
 
 /** The refusal of a card that changed while he read it. English UI text. */
 export const CHANGED_WORDS = 'This changed while you were reading. Here is the new version.';
@@ -61,6 +66,11 @@ export const wroteElsewhere = (id: string, patch: OrgThreadPatch, saved: { id: s
 /** The server refused his Undo as too late: it holds no record of that press any more. Pure. */
 export const undoGone = (err: unknown): boolean => err instanceof ApiError && errorBodyCode(err.body) === 'undo_gone';
 
+/** What a refused Undo of an agent's change says (core/org/thread-change-undo.ts words every one of its refusals for a person). Pure. */
+export function takeBackWords(err: unknown): string {
+  return undoGone(err) ? (err as ApiError).message : failureWords(err);
+}
+
 /** What a failed write says to him, from what the server answered (or no answer at all). Pure. */
 export function failureWords(err: unknown): string {
   if (err instanceof Error && err.message === ELSEWHERE_WORDS) return ELSEWHERE_WORDS;
@@ -88,7 +98,6 @@ export function failureOfPatch(patch: OrgThreadPatch, why: string, box?: string)
     : patch.snooze !== undefined || patch.snooze_replies ? 'snooze'
     : patch.watch !== undefined || patch.watch_at !== undefined ? 'watch'
     : patch.reopen ? 'reopen'
-    : patch.branch_of !== undefined ? 'move'
     : 'other';
   return { how, why, ...(box !== undefined ? { box } : {}) };
 }
