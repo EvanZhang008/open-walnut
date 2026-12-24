@@ -14,7 +14,7 @@
 import { cardView, changedForHimAt, orderedForHim, snoozedNow } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { everyBoxAck } from './thread-card-ack';
-import { withStoredReplies, withUpdatesUnder } from './request-runs';
+import { storedAlone, withStoredReplies, withUpdatesUnder } from './request-runs';
 import { boxesOfCard, readsWithOf, type CardBox } from './thread-card-boxes-model';
 
 export type TimeWay = 'thread' | 'conversation';
@@ -57,7 +57,7 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
   const { stored, decides } = facts.decision(t);
   const made = boxesOfCard(stored, cardView(stored, shared, { reply: true }), shared, decides, now);
   const card = facts.everyAck ? everyBoxAck(made) : made;
-  const boxes = withStoredReplies(withUpdatesUnder(card, t), t);
+  const boxes = withStoredReplies(withUpdatesUnder(card, t), t, storedAlone(!!card.decision));
   const of = (b: CardBox<OrgThreadMessage>, earlier: boolean): Conversation => {
     // The earlier note its newest words carry is read with them (one Acknowledge for both): the card's update, before it is drawn in a question's item.
     const ack = b.ack ?? readsWithOf(card, b) ?? null;

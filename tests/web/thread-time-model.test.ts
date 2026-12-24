@@ -60,6 +60,29 @@ describe('an answer the node wrote on the thread', () => {
     expect(said(asks.filter((c) => c.b?.kind !== 'decision'))).toEqual([[['Then call someone'], undefined, true, true], [['Is the lock mended?'], 'It sticks.', true, false]]);
   });
 
+  it('holding words are its own too: the next question keeps its item when its answer comes', () => {
+    const one = asked('m7', 30, 'Is the lock mended?', [reply('A1', 20, 'On it, checking.', 'working')]);
+    const waiting = itemsOf(thread('lock', [one, asked('m9', 10, 'Then call someone', [])], { state: 'working', reply: 'On it, checking.', replyAt: ago(20) }));
+    const done = itemsOf(thread('lock', [one, asked('m9', 10, 'Then call someone', [reply('B1', 5, 'He comes at three.')])], { reply: 'He comes at three.', replyAt: ago(5) }));
+    expect(done.map((c) => c.id)).toEqual(waiting.map((c) => c.id));
+    expect(done.map((c) => [c.b?.messages.map((m) => m.text), c.b?.text])).toEqual([[['Then call someone'], 'He comes at three.'], [['Is the lock mended?'], 'On it, checking.']]);
+  });
+
+  it('a decision he has not made is said once, and the question it is stored under keeps the answer it had', () => {
+    const needs = { state: 'needs', needsAt: ago(3), ask: 'Which locksmith?', askId: 'a1', reply: 'The near one is cheaper.', replyAt: ago(3) };
+    const ask = { ...reply('B1', 3, 'The near one is cheaper.', 'ask'), ask: 'Which locksmith?', askId: 'a1' };
+    const only = itemsOf(thread('lock', [asked('m9', 10, 'Then call someone', [ask])], needs));
+    expect(only.filter((c) => c.b?.kind !== 'decision').map((c) => c.b?.text)).toEqual([undefined]);
+    const both = itemsOf(thread('lock', [asked('m9', 10, 'Then call someone', [reply('A1', 8, 'Two are near.'), ask])], needs));
+    expect(both.filter((c) => c.b?.kind !== 'decision').map((c) => c.b?.text)).toEqual(['Two are near.']);
+  });
+
+  it('a long answer he has not read stays unread and whole when a newer one keeps only its head', () => {
+    const long = 'The frame is wet, so the lock swells. '.repeat(14).trim();
+    const list = itemsOf(thread('lock', [asked('m7', 30, 'Is the lock mended?', [reply('A1', 20, long)]), asked('m9', 10, 'Then call someone', [reply('B1', 5, 'He comes at three.')])], { reply: `He comes at three.\n\n**Earlier on this card:** ${long.slice(0, 399).trimEnd()}\u2026`, replyAt: ago(5) }));
+    expect(list.map((c) => [c.b?.messages.map((m) => m.text), c.b?.text, c.read, !!c.b?.ack])).toEqual([[['Then call someone'], 'He comes at three.', false, true], [['Is the lock mended?'], long, false, true]]);
+  });
+
   it('words after it that ask nothing are read, and wait for nothing', () => {
     const list = itemsOf(thread('lock', [asked('m7', 30, 'Is the lock mended?', [reply('A1', 20, 'Yes, since noon.')]), said('m9', 5, 'ok, thanks')], { reply: 'Yes, since noon.', replyAt: ago(20) }));
     expect(list.filter((c) => c.b?.messages.some((m) => m.text === 'ok, thanks')).map((c) => c.read)).toEqual([true]);
