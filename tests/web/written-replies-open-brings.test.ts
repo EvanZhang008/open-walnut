@@ -132,6 +132,7 @@ describe("an open's own reads bring the replies as written", () => {
     const screen = garden(sid).slice(-10 * ROWS_PER_TURN).map(({ asides: _a, ...row }) => row)
     const asked = await openLong(sid, { tail: 3 * ROWS_PER_TURN, older: 0, screen })
     expect(asked.pages.length, 'the rows only the old copy held are asked for').toBeGreaterThan(0)
+    expect(asked.tails.map(String), 'at once by a page: a tail read holds no row the whole read did not').toEqual([])
     expect(notes(sid)).toBe(2)
     await rig.setColumns([])
   }, TEST_MS)

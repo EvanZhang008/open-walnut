@@ -314,6 +314,10 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
     const said = new Map(read.current.entry === entry ? read.current.said : entry.seed?.said);
     const now = new Map<string, number>();
     const got = { written: new Map<string, string>(), asides: new Map<string, readonly HistoryAside[] | null>() };
+    // The whole answer reaches at least as far as a tail read of the reader's own: the rows above it (a copy of
+    // before, from the browser) are for an older page at once.
+    const whole = list[list.length - 1]!;
+    const floor = whole.asked > 0 ? whole.rows.find((m) => m.msgId && marks.has(m.msgId))?.msgId : undefined;
     for (const answer of [...list].reverse()) {
       const fresh = new Set(heldByAnswer(marks, marksOf(answer.rows), answer.asked < endAt.current ? last : undefined)
         .filter((id) => answer.asked > (said.get(id) ?? -1)));
@@ -323,7 +327,7 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
       for (const [id, lines] of part.asides) got.asides.set(id, lines);
       for (const id of fresh) { said.set(id, answer.asked); now.set(id, answer.asked); }
     }
-    if (now.size) settle(entry.sid, { marks }, [...now.keys()], got, (id) => now.get(id)!);
+    if (now.size) settle(entry.sid, { marks }, [...now.keys()], got, (id) => now.get(id)!, floor);
   }, []);
   // The rows an open brings are drawn first, and what their replies hold as written after that paint. Taken
   // as the answer came in, it drew the rows of before once more, with every card, ahead of the new ones
