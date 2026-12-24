@@ -401,7 +401,8 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const formal = useCardNames() && !compact;
   // threads_request_response: each question of his is one card, a Request with its Responses (RequestCard.tsx); not on the one box above a chat.
   const below = useKeysBelow();
-  const asRequests = useExperimental('threads_request_response') && below && !compact;
+  const stacked = useExperimental('threads_request_response');
+  const asRequests = stacked && below && !compact;
   const heads = useMemo(() => (asRequests ? requestHeads(t) : null), [asRequests, t]);
   const { description, boxes } = useMemo(() => (formal ? withDescription(given, described) : { description: null, boxes: given }), [formal, given, described]);
   // Loading earlier ones above, or folding them again, keeps what he reads where it was (WebKit has no
@@ -588,7 +589,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   if (!drawn.length && !boxes.earlier.length) return descriptionRow;
   return (<>
     {descriptionRow}
-    <div ref={groundRef} className={['org-thread-boxes-ground', (decision || drawn.some((b) => b.kind === 'decision')) && 'has-decision', placed?.some((x) => x.decided) && 'is-answered'].filter(Boolean).join(' ')} data-testid="org-thread-boxes" {...(formal ? { 'data-formal': '' } : {})}>
+    <div ref={groundRef} className={['org-thread-boxes-ground', (decision || drawn.some((b) => b.kind === 'decision')) && 'has-decision', placed?.some((x) => x.decided) && 'is-answered', stacked && 'is-stacked'].filter(Boolean).join(' ')} data-testid="org-thread-boxes" {...(formal ? { 'data-formal': '' } : {})}>
       {/* Load earlier at the top while earlier ones are hidden (the chat's words), the card's own fold
           control, its count and unread dot as the Earlier row's; while they show, the same control turned,
           "Hide earlier", and the dot the entry's alone (one signal per thing). */}

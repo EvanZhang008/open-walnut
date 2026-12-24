@@ -1,38 +1,35 @@
-/* One Request of a thread as one white card (components/org/RequestCard.tsx; experiment threads_request_response):
+/* One Request of a thread as one white card (components/org/RequestCard.tsx; experiment threads_request_response),
+   one column at every width:
 
-     Request 1   What he asks, in one plain line           9:10 AM ( his own words )
-                 Asked twice
-     Response 9:14 AM   what was answered that time
+     Request 1  What he asks, in one plain line
+     [ his own words, on grey, the whole width ]
+     9:10 AM
+     what was answered
+     Response · 9:14 AM
 
-   The left column names the part, the words start on one line down the card. Narrow (the list, never the window),
-   the plain line takes a row of its own, his time stands at the end of the first row, and an answer starts under its label. */
-.org-thread-box.is-request { --request-label: 164px; }
-.org-request-asked { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.org-request-asked + .org-request-asked { margin-top: 6px; }
-.org-request-top { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 16px; min-width: 0; }
-.org-request-line { display: grid; grid-template-columns: var(--request-label) minmax(0, 1fr); align-items: baseline; flex: 1 1 300px; min-width: 0; }
-.org-request-name { font-size: var(--font-size-sm); line-height: 20px; font-weight: 500; color: var(--fg-muted); white-space: nowrap; }
-.org-request-asks { margin: 0; font-size: var(--font-size-lg); line-height: 20px; font-weight: 650; color: var(--fg); overflow-wrap: anywhere; }
-.org-request-meta { grid-column: 2; font-size: var(--font-size-sm); line-height: 18px; color: var(--fg-muted); }
+   No column of labels at the left and nothing side by side: every word has the whole width. */
+.org-thread-box.is-request { gap: 10px; }
+.org-request-asked { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.org-request-asked + .org-request-asked { margin-top: 4px; }
+.org-request-top { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.org-request-head { margin: 0; font-size: var(--font-size-lg); line-height: 22px; font-weight: 650; color: var(--fg); overflow-wrap: anywhere; }
+.org-request-name { margin-inline-end: 4px; font-weight: 500; color: var(--fg-muted); white-space: nowrap; }
+.org-request-meta { font-size: var(--font-size-sm); line-height: 18px; color: var(--fg-muted); }
 .org-request-meta .btn-link { font-size: inherit; color: inherit; }
 .org-request-meta .btn-link:hover { color: var(--fg); }
-.org-request-when { font-size: var(--font-size-sm); line-height: 20px; font-weight: 400; color: var(--fg-muted); white-space: nowrap; }
-/* "Response" and when: a time with its day ("Dec 20, 9:14 AM") goes under the word, never over the answer beside it. */
-.org-request-response > .org-request-name { display: flex; flex-wrap: wrap; column-gap: 6px; }
-.org-request-said { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; min-width: 0; max-width: 55%; }
-/* The bubble is as wide as its words, up to the room his side has, so the time stands beside it. */
-.org-thread-box.is-request .org-request-said .session-msg-user { max-width: 100%; }
-.org-request-said > .org-thread-q { min-width: 0; }
-.org-request-response { display: grid; grid-template-columns: var(--request-label) minmax(0, 1fr); align-items: baseline; }
+.org-request-when { font-size: var(--font-size-sm); line-height: 18px; font-weight: 400; color: var(--fg-muted); white-space: nowrap; }
+/* His words: grey, as wide as the card, on every card that draws them as boxes (the one above a chat and a decision's too). */
+.is-stacked .org-thread-box .session-msg-user { width: 100%; max-width: 100%; margin: 0; border-radius: var(--radius-sm); }
+.org-request-said, .org-request-response { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .org-request-words { min-width: 0; }
-/* A row of a list has its own padding; here it stands on the line of "Response", where the words will. */
+/* A row of a list has its own padding; here it stands where the words will. */
 .org-request-yet { margin: -8px -12px; }
 .org-request-words .org-thread-desc { margin: 0; padding: 0; }
 /* What a decision he made decided, over the words that asked it (request-decided.ts). */
 .org-thread-decided-question { margin: 0 0 4px; font-weight: 600; overflow-wrap: anywhere; }
-/* News on the way to an answer, behind one quiet row (request-updates.tsx): its chevron on the line where the answers start. */
+/* News on the way to an answer, behind one quiet row (request-updates.tsx). */
 .org-request-updates { color: var(--fg-muted); }
-.org-request-updates-key { grid-column: 2; justify-self: start; margin-inline-start: -4px; padding-inline-start: 0; }
+.org-request-updates-key { margin-inline-start: -4px; padding-inline-start: 0; }
 /* The earlier times he asked: a step lighter, whole. */
 .org-request-asked:is(.is-old, .is-read) :is(.org-thread-q, .org-request-words) { --fg: var(--fg-muted); }
 /* Read in this visit, on a card that still waits for an answer: this part alone takes the grey of his press. */
@@ -41,19 +38,6 @@
 .org-thread[data-ack-stay] .org-thread-box.is-request[data-waits] { color: var(--fg); }
 /* A press on "Follow-up to Request 1" brings that card clear of the pinned name. */
 .org-thread.is-keys-below .org-thread-box.is-request { scroll-margin-top: 96px; }
-
-@container thread-cards (max-width: 640px) {
-  .org-request-asked, .org-request-top { gap: 4px; position: relative; }
-  .org-request-line { display: flex; flex-wrap: wrap; column-gap: 8px; flex-basis: 100%; }
-  .org-request-asks { order: 1; flex: 1 0 100%; }
-  .org-request-meta { order: 2; }
-  .org-request-said { width: 100%; max-width: 100%; flex-direction: column; align-items: flex-end; gap: 2px; }
-  .org-request-line + .org-request-said > .org-request-when { position: absolute; top: 0; right: 0; }
-  .org-request-response { display: block; }
-  /* A block of its own: the margins of what is in it never pull it over "Response". */
-  .org-request-words { display: flow-root; }
-  .org-request-words :is(.org-thread-desc, .org-thread-summary) { display: block; }
-}
 
 /* A finger's link (buttons.css: 44 px tall there) takes no room of its own between the plain line and his words. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {

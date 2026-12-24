@@ -45,15 +45,15 @@ const each = (list: readonly Box[], t: OrgThread, whole: (b: Box) => ReactNode, 
   Array.isArray(x) ? <div key={`${t.id}/${x[0]!.at}/notes`} className="org-request-updates">{notes(x)}</div> : <div key={`${x.at}/${x.text!.length}`}>{whole(x)}</div>
 ));
 
-/** On a card that names its Responses: each beside "Response" and its time. */
+/** On a card that names its Responses: each over "Response" and its time. */
 export function MoreResponses(p: More) {
   const row = (name: string) => (b: Box) => (
     <div className="org-request-response" data-testid="org-request-response" data-more="">
-      <span className="org-request-name">{name}<span className="org-request-when" title={fullTime(b.at)}>{clock(b.at, p.now)}</span></span>
       <div className="org-request-words">{p.words(b)}</div>
+      <span className="org-request-when" title={fullTime(b.at)}>{name} {'\u00b7'} {clock(b.at, p.now)}</span>
     </div>
   );
-  return <>{each(useAsDrawn(p.list), p.t, row('Response'), (bs) => <Updates list={bs} t={p.t} now={p.now} named draw={row('Update')} />)}</>;
+  return <>{each(useAsDrawn(p.list), p.t, row('Response'), (bs) => <Updates list={bs} t={p.t} now={p.now} draw={row('Update')} />)}</>;
 }
 
 /** On a card of the node's own words: each under its time. */
@@ -62,13 +62,12 @@ export function MoreWords(p: More) {
   return <>{each(useAsDrawn(p.list), p.t, row, (bs) => <Updates list={bs} t={p.t} now={p.now} draw={(b) => <div key={b.at}>{row(b)}</div>} />)}</>;
 }
 
-function Updates({ list, t, now, named, draw }: { list: readonly Box[]; t: OrgThread; now: number; named?: boolean; draw: (b: Box) => ReactNode }) {
+function Updates({ list, t, now, draw }: { list: readonly Box[]; t: OrgThread; now: number; draw: (b: Box) => ReactNode }) {
   const [open, setOpen] = useRowDisclosure(`request-updates\n${t.id}\n${list[0]!.key}\n${list[0]!.at}`, false);
   const id = useId();
   const from = clock(list[0]!.at, now), to = clock(list[list.length - 1]!.at, now);
   return (<>
-    <div className={named ? 'org-request-response' : undefined}>
-      {named && <span aria-hidden="true" />}
+    <div>
       <DisclosureButton expanded={open} className="org-thread-toggle org-request-updates-key" data-testid="org-request-updates" aria-controls={id} onClick={() => setOpen(!open)}
         trailing={<span className="org-request-when">{`${from} to ${to}`}</span>}>{list.length} earlier updates</DisclosureButton>
     </div>
