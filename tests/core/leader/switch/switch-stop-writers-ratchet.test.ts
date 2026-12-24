@@ -77,6 +77,7 @@ const STOPS: Record<string, [Kind, string]> = {
   'threadBenchmarkHandle.stop': ['short', 'a pass in flight writes org/thread-benchmark.json once at its end; it checks homeWritesStopped() before each node and before that write'],
   'topicsHandle.stop': ['short', 'its live loop stops; a round in flight may write its topics store'],
   'budgetLettersHandle.stop': ['short', 'a runPeriodic sweep in flight writes letters'],
+  'staticMirrorEvictHandle.stop': ['short', 'a pass in flight removes old builds under cache/web-static (rebuildable) and stamps their directories'],
   'pinRetirementHandle.stop': ['short', 'a runPeriodic sweep in flight updates tasks'],
   'h.stop': ['short', 'the thread AI handles: a reply in flight writes its thread'],
   'endpointWaitHandle.stop': ['short', 'a session state machine: a step in flight updates a session'],

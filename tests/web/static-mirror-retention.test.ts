@@ -247,17 +247,20 @@ describe('the mirror after a refresh and an eviction pass', () => {
 
     const whole = (id: string) => ['assets/c' + id.slice(1) + '.js', `assets/index-${id}.js`, 'index.html'].sort();
     for (const set of seen) for (const [id, have] of set) expect(have, `${id} named while not whole`).toEqual(whole(id));
-    // First the builds already there (B5 not yet), then with B5 first, then without B1, then without B2.
+    // The copy: first the builds already there (B5 not yet), then with B5 first. The pass: the same
+    // set at its listing and again once it read the sizes, then without B1, then without B2.
     expect(seen.map((set) => set.map(([id]) => id))).toEqual([
       ['B4', 'B3', 'B2', 'B1'],
+      ['B5', 'B4', 'B3', 'B2', 'B1'],
+      ['B5', 'B4', 'B3', 'B2', 'B1'],
       ['B5', 'B4', 'B3', 'B2', 'B1'],
       ['B5', 'B4', 'B3', 'B2'],
       ['B5', 'B4', 'B3'],
     ]);
     // Each dropped build was still whole under its own name when the set without it was named.
-    expect(onDisk[2]!.B1, 'B1 was moved before the set without it was named').toEqual(whole('B1'));
-    expect(onDisk[3]!.B2, 'B2 was moved before the set without it was named').toEqual(whole('B2'));
-    expect(Object.keys(onDisk[3]!)).not.toContain('B1');
+    expect(onDisk[4]!.B1, 'B1 was moved before the set without it was named').toEqual(whole('B1'));
+    expect(onDisk[5]!.B2, 'B2 was moved before the set without it was named').toEqual(whole('B2'));
+    expect(Object.keys(onDisk[5]!)).not.toContain('B1');
     expect(r.roots.map((root) => path.basename(root))).toEqual(['B5', 'B4', 'B3']);
     expect(gens()).toEqual(['B3', 'B4', 'B5']);
   });
