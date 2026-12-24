@@ -209,8 +209,8 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
   const [unseen, unseenNow, setUnseen] = useHeldState<ReadonlySet<string>>(() => left?.unseen ?? new Set<string>(), (held, next) => (held.size === next.size && [...next].every((id) => held.has(id)) ? held : next));
   useLayoutEffect(() => {
     const before = seen.current;
-    seen.current = new Map(list.map((c) => [c.id, c.his ? '' : c.at]));
-    const news = before ? list.filter((c) => !c.read && !c.his && before.get(c.id) !== c.at).map((c) => c.id) : [];
+    seen.current = new Map(list.map((c) => [c.id, c.said]));
+    const news = before ? list.filter((c) => !c.read && !c.his && before.get(c.id) !== c.said).map((c) => c.id) : [];
     setUnseen(new Set([...unseenNow.current, ...news]));
   }, [list]);
   const whole = useRef(new Map<string, string | undefined>());

@@ -11,7 +11,7 @@
  * A conversation is a box of the thread's card (thread-card-boxes.ts boxesOfCard), never a second
  * reading of the messages: the two ways and the List can not say different things. Pure.
  */
-import { cardView, orderedForHim, snoozedNow } from '@open-walnut/thread-view';
+import { cardView, changedForHimAt, orderedForHim, snoozedNow } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { everyBoxAck } from './thread-card-ack';
 import { withStoredReplies, withUpdatesUnder } from './request-runs';
@@ -28,6 +28,8 @@ export interface Conversation {
   b: CardBox<OrgThreadMessage> | null;
   /** When its newest words came. */
   at: string;
+  /** When the node's newest words on it came; none on words of his with no answer yet. What is new to him goes by it, never by his own words. */
+  said: string;
   /** Nothing on it for him: one grey line until he opens it. */
   read: boolean;
   /** His words with no answer yet. */
@@ -51,16 +53,18 @@ export interface CardFacts { decision: (t: OrgThread) => { stored: OrgThread; de
 export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: number, facts: CardFacts): Conversation[] {
   const key = `${t.owner?.task_id ?? ''}/${t.id}`;
   // A thread of a task below is here for what it asks him: its card is one thing, as in the List.
-  if (t.owner) return [{ id: `${key}/card`, t, b: null, at: latest(t.replyAt, t.messages[t.messages.length - 1]?.at, t.opener?.at) || t.updatedAt, read: false, his: false }];
+  if (t.owner) return [{ id: `${key}/card`, t, b: null, at: changedForHimAt(t), said: latest(t.replyAt, t.needsAt, t.opener?.at, ...t.messages.map((m) => m.answer?.at)), read: false, his: false }];
   const { stored, decides } = facts.decision(t);
   const made = boxesOfCard(stored, cardView(stored, shared, { reply: true }), shared, decides, now);
-  const boxes = withStoredReplies(withUpdatesUnder(facts.everyAck ? everyBoxAck(made) : made, t), t);
+  const card = facts.everyAck ? everyBoxAck(made) : made;
+  const boxes = withStoredReplies(withUpdatesUnder(card, t), t);
   const of = (b: CardBox<OrgThreadMessage>, earlier: boolean): Conversation => {
-    // The earlier note its newest words carry is read with them (one Acknowledge for both).
-    const ack = b.ack ?? readsWithOf(boxes, b) ?? null;
+    // The earlier note its newest words carry is read with them (one Acknowledge for both): the card's update, before it is drawn in a question's item.
+    const ack = b.ack ?? readsWithOf(card, b) ?? null;
     return {
       id: `${key}/${b.key}`, t, b: ack === b.ack ? b : { ...b, ack },
       at: latest(b.at, b.asked, b.messages[b.messages.length - 1]?.at) || b.before || t.createdAt,
+      said: b.kind === 'waiting' ? '' : b.at,
       read: earlier && !b.unread,
       his: b.kind === 'waiting',
     };

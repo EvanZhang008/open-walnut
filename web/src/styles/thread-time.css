@@ -15,8 +15,6 @@
 .thread-time-item.is-line { padding: 0; border-color: transparent; background: none; }
 .thread-time-item.is-line + .thread-time-item.is-line { margin-top: -8px; }
 .thread-time-item.is-read { color: var(--fg-muted); }
-/* Its time is in its head, once (the whole of it on hover): at its foot too, it was cut to a digit beside the label's keys. */
-.thread-time-item .org-thread-entry-by { display: none; }
 /* Past the stay it keeps the stay's look (thread-ack-stay.css), so nothing on it changes but its keys. */
 .thread-time-item.is-kept .org-thread-words { color: var(--ack-stay-words); }
 .thread-time-item.is-kept .org-thread-bubble { background-color: var(--ack-stay-line); }

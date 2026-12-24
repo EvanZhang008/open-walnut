@@ -90,25 +90,47 @@ function storedUnder(m: Msg): ThreadReply | undefined {
   return (m.replies ?? []).filter((r) => r.kind !== 'working' && (r.text.trim() || r.ask?.trim())).sort((a, b) => a.at.localeCompare(b.at)).pop();
 }
 
+/** The message of his the node's words `u` are stored under: the reply written at their time, else the last that says the same. */
+function askedFor(u: Box, messages: readonly Msg[]): string | undefined {
+  const words = flat(u.text);
+  const same = messages.flatMap((m) => (m.replies ?? []).filter((r) => flat(r.text) === words).map((r) => ({ id: m.id, at: r.at })));
+  return (same.find((x) => x.at === u.at) ?? same.sort((a, b) => a.at.localeCompare(b.at)).pop())?.id;
+}
+
 /**
  * A question with no answer of its own and the node's update stored under it, as one box: the question's, with
  * the update's words, its time and its Acknowledge, where the update stood. For a view whose every box stands
- * alone (the Time view: 2026-12-24, a question read "WIP" under the update that answered it). An update under a
- * question that has its answer is more news, and stays a box of its own. Pure.
+ * alone (the Time view: 2026-12-24, a question read "WIP" under the update that answered it). His messages with
+ * no answer are one box however many they are, so it is cut after each one an update is stored under: what he
+ * asked after that waits, in a box of its own. An update under a question that has its answer is more news, and
+ * stays a box of its own. Pure.
  */
 export function withUpdatesUnder(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): CardBoxes<OrgThreadMessage> {
-  const byId = new Map((t.messages as readonly Msg[]).map((m) => [m.id, m]));
   const all = [...boxes.open, ...boxes.earlier];
-  const under = new Map<Box, Box>();
+  // Each question's updates, by the place of the message they are under; of two under one, the newer.
+  const under = new Map<Box, Map<number, Box>>();
   for (const u of all) {
     if (u.kind !== 'update' || !u.text?.trim()) continue;
-    const words = flat(u.text);
-    const q = all.find((b) => b.messages.length > 0 && !b.text?.trim() && !b.live && b.messages.some((m) => (byId.get(m.id)?.replies ?? []).some((r) => flat(r.text) === words)));
-    if (q && !under.has(q)) under.set(q, u);
+    const id = askedFor(u, t.messages as readonly Msg[]);
+    const q = id ? all.find((b) => !b.text?.trim() && !b.live && b.messages.some((m) => m.id === id)) : undefined;
+    if (!q) continue;
+    const cuts = under.get(q) ?? new Map<number, Box>();
+    const i = q.messages.findIndex((m) => m.id === id);
+    if ((cuts.get(i)?.at ?? '') <= u.at) cuts.set(i, u);
+    under.set(q, cuts);
   }
   if (!under.size) return boxes;
-  const asked = new Map([...under].map(([q, u]) => [u, q]));
-  const put = (list: readonly Box[]): Box[] => list.filter((b) => !under.has(b)).map((u) => { const q = asked.get(u); return q ? { ...u, key: q.key, kind: 'answer', messages: q.messages, ...(q.asked ? { asked: q.asked } : {}) } : u; });
+  const asked = new Map<Box, Box>();
+  const left = new Map<Box, Box | null>();
+  for (const [q, cuts] of under) {
+    let from = 0;
+    // The first keeps the question's key, so it stays the item he had.
+    const part = (to: number) => { const messages = q.messages.slice(from, to); const key = from ? messages[0]!.id : q.key; from = to; return { key, messages, ...(messages[0]!.at ? { asked: messages[0]!.at } : {}) }; };
+    for (const [i, u] of [...cuts].sort((a, b) => a[0] - b[0])) asked.set(u, { ...u, kind: 'answer', ...part(i + 1) });
+    const rest = from < q.messages.length ? part(q.messages.length) : null;
+    left.set(q, rest && { ...q, ...rest, at: rest.messages[0]!.at, ackId: rest.messages[rest.messages.length - 1]!.id, ...(q.exchange ? { exchange: { ...q.exchange, messages: rest.messages } } : {}) });
+  }
+  const put = (list: readonly Box[]): Box[] => list.flatMap((b) => { const x = left.has(b) ? left.get(b) : asked.get(b) ?? b; return x ? [x] : []; });
   return { ...boxes, open: put(boxes.open), earlier: put(boxes.earlier) };
 }
 

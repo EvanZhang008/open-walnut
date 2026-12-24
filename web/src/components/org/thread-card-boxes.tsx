@@ -76,7 +76,7 @@ import { LiveRoom, LiveWhen, RowWords } from './card-live-words';
 import { liveBoxes } from './card-live-thread';
 import { AckStayDrawnContext } from './useAckStay';
 import { useAckStaysOf } from './ack-stay-store';
-import { AtPressRoot, DecisionStayLabel, useBoxStay } from './stay-label';
+import { AtPressRoot, BoxAloneContext, DecisionStayLabel, useBoxStay } from './stay-label';
 import { ENTRY_ROWS } from './leave-motion-names';
 import { DECISION_BOX } from './ack-stay';
 import { withStayPictures } from './thread-box-pictures';
@@ -209,6 +209,8 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
   // Behind Earlier a message of his waits for nothing (a plain reaction, a question answered since): its time alone.
   // The carried earlier note has no time of its own: when it was, before the summary it sits under (review round 2 of 2026-12-06, F2).
   const foot = boxFootOf(b, { earlier, state: t.state }, (at) => clock(at, now));
+  // Alone in an item whose head says its time (the Time view): its foot says only what the head does not.
+  const timed = !useContext(BoxAloneContext) || !!b.before;
   // threads_keys_below: its status beside its keys at its foot.
   const below = useKeysBelow();
   return (
@@ -232,10 +234,10 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
       {below && <i className="org-thread-box-last" aria-hidden="true" />}
       <div className="org-thread-entry-meta" data-replies={reply.key ? '' : undefined}>
         {below && status}
-        <span className="org-thread-entry-by" title={b.at ? fullTime(b.at) : undefined}>
-          <LiveWhen t={t} live={live}>{foot}</LiveWhen>
-          {b.shared ? ' · one reply to this and another thread' : ''}
-        </span>
+        {(timed || b.shared) && <span className="org-thread-entry-by" title={b.at ? fullTime(b.at) : undefined}>
+          {timed && <LiveWhen t={t} live={live}>{foot}</LiveWhen>}
+          {b.shared ? `${timed ? ' · one' : 'One'} reply to this and another thread` : ''}
+        </span>}
         <span className="org-thread-box-end">
           {/* This box's own Acknowledge that did not go, and why (thread-write-failure.tsx). */}
           {ack && !live && <CardWriteFailure failure={leave.failure} box={ack.id} />}

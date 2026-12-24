@@ -32,6 +32,27 @@ describe('an answer the node wrote on the thread', () => {
     expect(itemsOf(thread('lock', [asked('m7', 30, 'Is the lock mended?', [])], { state: 'working' })).map((c) => c.id)).toEqual(list.map((c) => c.id));
   });
 
+  it('what he asked after it waits in an item of its own, whether he has read the answer or not', () => {
+    const one = asked('m7', 30, 'Is the lock mended?', [reply('A1', 20, 'It sticks.')]);
+    const two = said('m9', 5, 'Then call someone');
+    const lock = (more: Record<string, unknown>) => itemsOf(thread('lock', [one, two], { state: 'working', reply: 'It sticks.', replyAt: ago(20), ...more }));
+    for (const [more, read] of [[{}, false], [{ ackedAt: ago(10), entriesRead: { summary: ago(20) } }, true]] as const) {
+      const list = lock(more);
+      expect(list.map((c) => [c.b?.messages.map((m) => m.text), c.b?.text, c.his]), `read: ${read}`).toEqual([[['Then call someone'], undefined, true], [['Is the lock mended?'], 'It sticks.', false]]);
+      expect(list[0]).toMatchObject({ at: ago(5), read: false, said: '' });
+      expect(list[1]).toMatchObject({ at: ago(20), said: ago(20) });
+    }
+    // The first keeps the id it had alone, so it stays where he has it.
+    expect(lock({})[1]!.id).toBe(itemsOf(thread('lock', [one], { reply: 'It sticks.', replyAt: ago(20) }))[0]!.id);
+  });
+
+  it('is under the question it was written for, when an older one was answered in the same words', () => {
+    const list = itemsOf(thread('bulb', [asked('m1', 90, 'Change the hall bulb', [reply('A1', 80, 'Done.')]), said('m2', 60, 'Which size was it?', 'A small one.', true), asked('m3', 20, 'Change the attic bulb', [reply('B1', 5, 'Done.')])], { reply: 'Done.', replyAt: ago(5) }));
+    expect(list[0]).toMatchObject({ at: ago(5), read: false });
+    expect([list[0]!.b?.messages.map((m) => m.text), list[0]!.b?.text, !!list[0]!.b?.ack]).toEqual([['Change the attic bulb'], 'Done.', true]);
+    expect(list.filter((c) => !c.read && !c.his)).toHaveLength(1);
+  });
+
   it('under a question that has its answer it is more news: an item of its own', () => {
     const bed = thread('bed', [{ ...said('m8', 90, 'When is it planted?', 'Next week.', true), replies: [reply('A1', 89, 'Next week.'), reply('A2', 5, 'The frame is wet.')] }], { reply: 'The frame is wet.', replyAt: ago(5) });
     expect(itemsOf(bed).map((c) => c.b?.text)).toEqual(['The frame is wet.', 'Next week.']);
@@ -50,6 +71,13 @@ describe('by conversation', () => {
   it('knows what he read and what is his own word with no answer', () => {
     expect(list.map((c) => c.read)).toEqual([false, false, false, true]);
     expect(list.map((c) => c.his)).toEqual([false, true, false, false]);
+  });
+
+  it('says no news for words of his own on the card of a task below', () => {
+    const below = (messages: unknown[]) => byConversation([thread('gate', messages, { state: 'needs', reply: 'Oak or larch?', replyAt: ago(50), needsAt: ago(50), owner: { task_id: 'task-gate', title: 'Gate' } })], NONE, NOW, FACTS)[0]!;
+    const [before, after] = [below([said('m1', 60, 'Which wood?')]), below([said('m1', 60, 'Which wood?'), said('m2', 2, 'Let me think')])];
+    expect([before.said, after.said]).toEqual([ago(50), ago(50)]);
+    expect(after.at).toBe(ago(2));
   });
 
   it('gives an open decision its own item, at the time it was asked', () => {
