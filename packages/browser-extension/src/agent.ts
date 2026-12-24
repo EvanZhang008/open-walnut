@@ -526,6 +526,20 @@ let loopBeat = 0
  * agent alarm (once a minute) starts a new one, and the stuck one stops at its next turn.
  */
 export const LOOP_STUCK_MS = 3 * 60_000
+/**
+ * A loop that ended on a read that did not answer starts again by itself after these waits, one
+ * per loop that ended so in a row; after the last it is left to the alarms again, so a background
+ * whose reads never answer is still unloaded and loaded fresh. 2026-12-23, the user's Chrome with the Mac at load 180 to 245: the background
+ * ran only when the browser handed it an event, so its reads and its timers came due together at
+ * the next alarm. Where the alarm was handled first (a loop still running: nothing to start), the
+ * time limit then ended the loop, and no poll was open until the alarm after it, 15 to 30 s later:
+ * three of six failed steps of those ten minutes waited there. The reads of a background that
+ * runs again answer in milliseconds, so the loop asks at once and never waits for an alarm.
+ */
+export const UNREAD_AGAIN_MS = [0, 1000, 2000, 4000, 5000]
+let unreadTimes = 0
+/** The one start that waits: an alarm's loop that ends the same way meanwhile adds no second. */
+let unreadTimer: ReturnType<typeof setTimeout> | undefined
 /** Poll Walnut for work while agents are on and the extension is connected. */
 export async function agentLoop(): Promise<void> {
   if (running && Date.now() - loopBeat < LOOP_STUCK_MS) return
@@ -537,7 +551,7 @@ export async function agentLoop(): Promise<void> {
   // From its first poll on, a beat keeps the background loaded, in every browser (agent-alive.ts; a replaced loop's stops).
   let stopBeat: (() => void) | undefined
   let backoff = 1000
-  // A read that does not answer ends this loop (an alarm starts the next one), never holds it.
+  // A read that does not answer ends this loop, never holds it: the next one starts by itself (UNREAD_AGAIN_MS), or with an alarm.
   let unread = false
   const mayPoll = async (): Promise<boolean> => {
     const reach = await within(agentReach(), 10_000, undefined)
@@ -548,6 +562,7 @@ export async function agentLoop(): Promise<void> {
   try {
     while (gen === loopGen && await mayPoll()) {
       loopBeat = Date.now()
+      unreadTimes = 0
       stopBeat ??= startBeat(ext, () => gen === loopGen)
       try {
         const caps = [
@@ -590,7 +605,14 @@ export async function agentLoop(): Promise<void> {
   } finally {
     stopBeat?.()
     // Agents off or not connected: the background may be unloaded again (not after a read that did not answer).
-    if (gen === loopGen) { running = false; if (!unread) endBeat(ext) }
+    if (gen === loopGen) {
+      running = false
+      if (!unread) endBeat(ext)
+      else if (!unreadTimer && unreadTimes < UNREAD_AGAIN_MS.length) {
+        // Asked again by the loop itself (an alarm that comes first starts it, and this call finds it running).
+        unreadTimer = setTimeout(() => { unreadTimer = undefined; void agentLoop() }, UNREAD_AGAIN_MS[unreadTimes++])
+      }
+    }
   }
 }
 

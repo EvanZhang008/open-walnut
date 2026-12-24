@@ -72,7 +72,8 @@ export function startBeat(api: BeatApi, live: () => boolean): () => void {
 /**
  * The running loop ended because it should not poll (agents off, not connected): nothing loads the
  * background early any more. A loop that ended on a read that did not answer keeps the alarm: it
- * should be polling, and the alarm starts the next one within 30 s.
+ * should be polling. It starts again by itself a few times (agent.ts UNREAD_AGAIN_MS), and the
+ * alarm starts the next one within 30 s whatever came of those.
  */
 export function endBeat(api: BeatApi): void {
   void Promise.resolve().then(() => api.alarms.clear?.(BACK_ALARM)).catch(() => undefined)

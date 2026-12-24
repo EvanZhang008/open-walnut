@@ -32,6 +32,9 @@ const browser = {
   walnut: 'up' as 'up' | 'down' | 'refuses',
   /** A storage.local read that never answers. */
   localHangs: false,
+  /** A storage.local read that fails at once. */
+  localFails: false,
+  localReads: 0,
   alarm: ev<(a: { name: string }) => void>(),
   alarms: {} as Record<string, number>,
   cleared: [] as string[],
@@ -46,7 +49,7 @@ const browser = {
   deliver() { this.events++; this.unloadAt = Date.now() + SAFARI_UNLOAD_MS },
   /** Safari's own clock: it never asks the page. */
   tick() { if (!this.unloadedAt && Date.now() >= this.unloadAt) this.unloadedAt = Date.now() },
-  reset() { this.agentsOn = true; this.walnut = 'up'; this.localHangs = false; this.alarm.fns.length = 0; this.changed.fns.length = 0; this.alarms = {}; this.cleared = []; this.store = {}; this.unloadAt = Date.now() + SAFARI_UNLOAD_MS; this.unloadedAt = 0; this.events = 0; this.platformCalls = 0; this.polls = [] },
+  reset() { this.agentsOn = true; this.walnut = 'up'; this.localHangs = false; this.localFails = false; this.localReads = 0; this.alarm.fns.length = 0; this.changed.fns.length = 0; this.alarms = {}; this.cleared = []; this.store = {}; this.unloadAt = Date.now() + SAFARI_UNLOAD_MS; this.unloadedAt = 0; this.events = 0; this.platformCalls = 0; this.polls = [] },
 }
 
 const session = {
@@ -75,7 +78,7 @@ const session = {
   },
   storage: {
     session,
-    local: { get: () => (browser.localHangs ? new Promise<never>(() => {}) : Promise.resolve({ agentControl: browser.agentsOn })), set: async () => {}, remove: async () => {} },
+    local: { get: () => (browser.localReads++, browser.localFails ? Promise.reject(new Error('storage failed')) : browser.localHangs ? new Promise<never>(() => {}) : Promise.resolve({ agentControl: browser.agentsOn })), set: async () => {}, remove: async () => {} },
     onChanged: browser.changed,
   },
   tabs: { onCreated: ev(), onRemoved: ev(), onUpdated: ev(), get: async () => { throw new Error('No tab') }, query: async () => [], sendMessage: async () => null },
@@ -199,16 +202,21 @@ describe('the background outlives Safari\'s 30 s while the poll loop polls, and 
     expect(browser.unloadedAt).toBeGreaterThan(0)
   })
 
-  it('a read that does not answer ends the loop and keeps the early alarm, which starts the next one', async () => {
+  it('a read that does not answer ends the loop, which asks again by itself a few times, then leaves it to the early alarm', async () => {
     alive.watchBeat((globalThis as any).chrome, agent.agentLoop)
     void agent.agentLoop()
     await run(60_000)
     expect(browser.alarms[alive.BACK_ALARM]).toBe(0.5)
     browser.localHangs = true
-    // The poll in flight ends, then the read of the switch gives up after 10 s.
-    await run(26_000 + 16_000)
+    const reads = browser.localReads
+    // The poll in flight ends, the read of the switch gives up after 10 s, and so does each loop that starts by itself.
+    await run(26_000 + agent.UNREAD_AGAIN_MS.length * 16_000 + 16_000)
     const polls = browser.polls.length
-    await run(30_000)
+    expect(browser.localReads - reads).toBeGreaterThanOrEqual(agent.UNREAD_AGAIN_MS.length)
+    // Its own starts are used up: nothing asks until an alarm, so a background whose reads never answer is let go.
+    const asked = browser.localReads
+    await run(60_000)
+    expect(browser.localReads).toBe(asked)
     expect(browser.polls.length).toBe(polls)
     expect(browser.alarms[alive.BACK_ALARM]).toBe(0.5)
     expect(browser.cleared).toEqual([])
@@ -219,6 +227,51 @@ describe('the background outlives Safari\'s 30 s while the poll loop polls, and 
     browser.agentsOn = false
     await run(27_000)
     expect(browser.alarms[alive.BACK_ALARM]).toBeUndefined()
+  })
+
+  // 2026-12-23, the user's Chrome on a Mac at load 180 to 245: the background ran only when the
+  // browser handed it an event. At an alarm its reads and their time limits were due together;
+  // the alarm was handled first and found the loop running, the limit then ended the loop, and no
+  // poll was open until the alarm after it.
+  it('a background that got no time until an alarm polls again in that wake, not at the next alarm', async () => {
+    alive.watchBeat((globalThis as any).chrome, agent.agentLoop)
+    void agent.agentLoop()
+    await run(60_000)
+    // The poll in flight ends at 75 s and the loop reads the switch: no answer reaches it from here.
+    browser.localHangs = true
+    await run(20_000)
+    const polls = browser.polls.length
+    expect(Date.now() - browser.polls[polls - 1]).toBeGreaterThan(25_000)
+    // The wake: the alarm first (a loop is running, so it starts nothing), then the reads answer again.
+    for (const f of [...browser.alarm.fns]) f({ name: alive.BACK_ALARM })
+    browser.localHangs = false
+    const woke = Date.now()
+    // The pending read's time limit (due 5 s on) ends the loop, which starts again at once.
+    expect(agent.UNREAD_AGAIN_MS[0]).toBe(0)
+    await run(5250)
+    expect(browser.polls.length).toBe(polls + 1)
+    expect(Date.now() - woke).toBeLessThanOrEqual(5250)
+    browser.agentsOn = false
+    await run(27_000)
+    expect(browser.alarms[alive.BACK_ALARM]).toBeUndefined()
+  })
+
+  it('reads that fail at once: a handful of loops by itself, one more per alarm, never a chain per alarm', async () => {
+    alive.watchBeat((globalThis as any).chrome, agent.agentLoop)
+    browser.localFails = true
+    void agent.agentLoop()
+    await run(30_000)
+    // One loop from each alarm while its own starts wait or are used up.
+    const before = browser.localReads
+    for (let i = 0; i < 6; i++) { for (const f of [...browser.alarm.fns]) f({ name: alive.BACK_ALARM }); await run(500) }
+    const perAlarm = (browser.localReads - before) / 6
+    expect(perAlarm).toBeGreaterThan(0)
+    expect(perAlarm).toBeLessThanOrEqual(3)
+    // No alarm: nothing asks at all (a start left by each alarm would ask every few seconds for good).
+    const asked = browser.localReads
+    await run(5 * 60_000)
+    expect(browser.localReads).toBe(asked)
+    expect(browser.polls).toEqual([])
   })
 
   it('two lost beats still keep the page, and the early alarm is within Safari\'s 30 s', () => {
