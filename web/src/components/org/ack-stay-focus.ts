@@ -278,6 +278,8 @@ const BOX_FIELDS = '[data-testid="org-thread-box-follow-input"]';
 const BOX_REPLY = '[data-testid="org-thread-box-reply-field"]';
 /** The card's one reply field (thread-card-field.tsx CardField): his words from any box's place come from it. */
 const CARD_FIELD = '[data-testid="org-thread-follow-input"]';
+/** The holder of the card's one field and its Send (thread-card-field.tsx). */
+const CARD_FOLLOW = '[data-testid="org-thread-follow"]';
 /** A card's own field, never one of a card drawn inside it. */
 const ownFieldOf = (card: HTMLElement): HTMLElement | null => Array.from(card.querySelectorAll<HTMLElement>(CARD_FIELD)).find((f) => f.closest(CARD_ROWS) === card) ?? null;
 
@@ -333,12 +335,33 @@ export function boxPressOf(threadId: string, key?: string): BoxPress | null {
     for (const c of focused ? [focused, ...cards.filter((x) => x !== focused)] : cards) {
       // The card's one field files under the box `key` (thread-card-field.tsx): it is the field he typed in.
       const field = Array.from(c.querySelectorAll<HTMLElement>(BOX_FIELDS)).find((f) => keyOf(f) === key) ?? ownFieldOf(c);
-      const holder = field?.closest(BOX_ROW) ?? field?.closest('[data-testid="org-thread-follow"]');
+      const holder = field?.closest(BOX_ROW) ?? field?.closest(CARD_FOLLOW);
       if (field) { card = c; typed = active && holder?.contains(active) ? active : field; reply = !!field.closest(BOX_REPLY) && !!active && !!holder?.contains(active); break; }
     }
   }
   if (!typed || !card) return null;
   return { typed, ...(reply ? { reply: true as const } : {}), key: key ?? keyOf(typed), card, before: new Set(Array.from(card.querySelectorAll<HTMLElement>(BOX_ROW)).map((b) => b.dataset.entry ?? '')), said: new Set(saidIn(card)) };
+}
+
+/**
+ * His press that sends words typed in the card's own field (a Follow up, a reply), read as he presses,
+ * before the send: the field, or its Send a click focused; with the focus on the page (a clicked Send
+ * in WebKit focuses nothing) the field of the card as drawn, never one under a cover. Null when the
+ * focus is on anything else of the card (a choice, a key): that press is no words, its focus goes on
+ * as his Acknowledge's does (focusOnward). The focus then stays in a text field (focusAfterWords), so
+ * what he types next goes into the card he is writing in, never onto the label of what greyed.
+ */
+export function wordsPressOf(threadId: string): BoxPress | null {
+  if (typeof document === 'undefined' || typeof HTMLElement === 'undefined') return null;
+  const active = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+  if (active) {
+    const at = boxPressOf(threadId);
+    return at && (at.typed.matches('textarea, input, [contenteditable="true"]') || !!at.typed.closest(CARD_FOLLOW)) ? at : null;
+  }
+  const card = Array.from(document.querySelectorAll<HTMLElement>(`${CARD_ROWS}[data-thread-id="${threadId}"]:not([data-copy])`)).find((c) => !c.closest('[inert]') && !!ownFieldOf(c));
+  const typed = card ? ownFieldOf(card) : null;
+  if (!card || !typed) return null;
+  return { typed, key: keyOf(typed), card, before: new Set(Array.from(card.querySelectorAll<HTMLElement>(BOX_ROW)).map((b) => b.dataset.entry ?? '')), said: new Set(saidIn(card)) };
 }
 
 /**

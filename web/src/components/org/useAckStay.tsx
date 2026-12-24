@@ -43,7 +43,7 @@ import type { Writers } from './closed-reason';
 import { goneBetween, goneKey, stayGone } from './gone-stay';
 import { undoGone } from './thread-write-failure';
 import { CARD_ROWS, ENTRY_ROWS, heldNoLeave } from './leave-motion-parts';
-import { boxPressOf, focusAfterUndo, focusAfterWords, focusHomeAgain, focusOnward, focusPastClear, type BoxPress, type FocusOnward } from './ack-stay-focus';
+import { boxPressOf, focusAfterUndo, focusAfterWords, focusHomeAgain, focusOnward, focusPastClear, wordsPressOf, type BoxPress, type FocusOnward } from './ack-stay-focus';
 import type { ApprovalPress } from '@/components/approvals/ApprovalPrompts';
 import '@/styles/thread-ack-stay.css';
 
@@ -396,7 +396,9 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     const came = !!saw && still.some((d) => !had(d));
     const read = came ? still.filter(had) : [];
     const owed = came || how === 'answer' && (othersWait(latest.current, threadId, drawnAcks.current.get(threadId)) ?? unreadAnswerLeft(row));
-    focusOnward(threadId, owed ? ENTRY_ROWS : CARD_ROWS, onward, owed);
+    // His words from the card's field keep the focus in a text field (he goes on typing in the card he writes in); a key goes on as his Acknowledge's does.
+    const typed = how === 'follow-up' || how === 'reply' ? wordsPressOf(threadId) : null;
+    if (typed) focusAfterWords(threadId, typed); else focusOnward(threadId, owed ? ENTRY_ROWS : CARD_ROWS, onward, owed);
     if (!owed) boxSeen.current.delete(threadId);
     // The stay before his choice, put back as it was when the write did not go (refuseChoice).
     const was = latest.current.stays.get(threadId);
