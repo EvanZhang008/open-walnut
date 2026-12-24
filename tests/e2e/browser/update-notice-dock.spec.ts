@@ -11,6 +11,7 @@ import { loadApp } from './host-problems-fixture-helpers'
 import { healthyGitSync } from './host-attention-helpers'
 import { dismissUpdateNotice, peekUpdateNotice } from './update-notice-helpers'
 import { popoutFromKebab } from './session-kebab-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const SHOTS = 'test-results/update-notice-dock'
 const STATUS = /\/api\/system\/desktop-update(\?|$)/
@@ -200,6 +201,52 @@ test('the phone layout floats the notice above the bottom bar, centred', async (
   expect(Math.abs(box.x + box.width / 2 - 195)).toBeLessThanOrEqual(1)
   await expectHitWhereDrawn(page, action(page))
   await page.screenshot({ path: `${SHOTS}/phone-${test.info().project.name}.png` })
+})
+
+/** The fixture's session with a transcript (stale-build-no-flash.spec.ts). */
+const PHONE_SESSION = 'pw-vscode-session'
+const PHONE_TASK = 'pw-task-vscode'
+const OUT = process.env.UPDATE_PILL_OUT ?? SHOTS
+
+// 2026-12-24: at 390 wide on a task's page the floating notice stood on the composer's first line
+// (its placeholder was covered). It floats just above the composer, and follows it as it grows.
+test('the phone layout: on a task\'s page the notice floats above the composer, covering none of it', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await loadApp(page)
+  const row = await taskRowFromSearch(page, PHONE_SESSION, PHONE_TASK)
+  await row.click()
+  const panel = page.locator('.main-page-session-column.is-mobile-active .session-panel')
+  const composer = panel.locator('.session-panel-input')
+  const field = composer.locator('.chat-input-textarea').first()
+  await expect(field).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('body > .stale-build-pill')).toHaveCount(1)
+  const boxes = async () => ({ pill: (await pill(page).boundingBox())!, composer: (await composer.boundingBox())!, field: (await field.boundingBox())! })
+  // Where it stood before (the CSS place alone), for the picture: pinned over the measured place.
+  if (process.env.UPDATE_PILL_BEFORE) {
+    await page.addStyleTag({ content: '.stale-build-pill:not(.is-docked) { bottom: 76px !important; }' })
+    const was = await boxes()
+    fs.writeFileSync(`${OUT}/phone-task-before.json`, JSON.stringify(was))
+    await page.screenshot({ path: `${OUT}/phone-task-before.png` })
+    return
+  }
+  await expect.poll(async () => { const b = await boxes(); return b.composer.y - (b.pill.y + b.pill.height) }, { message: 'the notice ends above the composer' }).toBeGreaterThanOrEqual(4)
+  const at = await boxes()
+  expect(at.composer.y - (at.pill.y + at.pill.height), 'right above it, not up the page').toBeLessThanOrEqual(10)
+  expect(Math.abs(at.pill.x + at.pill.width / 2 - 195), 'centred as before').toBeLessThanOrEqual(1)
+  await expectHitWhereDrawn(page, action(page))
+  await expectHitWhereDrawn(page, later(page))
+  // The field's own line is his to click, everywhere across it.
+  for (const fx of [0.1, 0.5, 0.9]) {
+    const hit = await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.stale-build-pill'), [at.field.x + at.field.width * fx, at.field.y + at.field.height / 2])
+    expect(hit, `the notice over the field at ${fx}`).toBe(false)
+  }
+  fs.writeFileSync(`${OUT}/phone-task-after.json`, JSON.stringify(at))
+  await page.screenshot({ path: `${OUT}/phone-task-after.png` })
+  // The composer grows with what he types: the notice goes up with its top edge.
+  await field.fill(['one', 'two', 'three', 'four', 'five', 'six'].join('\n'))
+  await expect.poll(async () => (await boxes()).composer.height, { message: 'the composer grew' }).toBeGreaterThan(at.composer.height + 20)
+  await expect.poll(async () => { const b = await boxes(); return b.composer.y - (b.pill.y + b.pill.height) }, { message: 'the notice went up with the composer' }).toBeGreaterThanOrEqual(4)
+  await page.screenshot({ path: `${OUT}/phone-task-after-grown.png` })
 })
 
 test('a document popout scrolls its view above the bar; the bar stays on the window edge', async ({ page }) => {

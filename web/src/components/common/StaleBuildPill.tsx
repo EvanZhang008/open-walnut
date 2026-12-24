@@ -21,6 +21,7 @@ import { displayVersion, howToUpdateCommands, readSeenVersion, serverPillView, u
 import { useSystemHealth } from '@/hooks/useSystemHealth';
 import { log } from '@/utils/log';
 import { NoticeClose } from '@/components/common/NoticeClose';
+import { useFloatAboveComposer } from './update-notice-float';
 
 /** "Walnut updated to X" goes by itself once this window has been looked at this long. */
 const UPDATED_NOTICE_MS = 2 * 60_000;
@@ -200,6 +201,9 @@ export function StaleBuildPill() {
     setUpdateNoticeOccupied(visible && docked);
     return () => setUpdateNoticeOccupied(false);
   }, [visible, docked]);
+  // Floating (the phone layout, no slot): above the composer on screen, never on it.
+  const [pillEl, setPillEl] = useState<HTMLElement | null>(null);
+  useFloatAboveComposer(visible && !docked ? pillEl : null);
   const heading = kind === 'release' && shellAction !== 'install' ? 'Walnut update available'
     : kind === 'server' ? server!.heading
     : updatedTo && (kind === 'web' || kind === 'updated') ? `Walnut updated to ${displayVersion(updatedTo)}` : 'Walnut updated';
@@ -218,7 +222,7 @@ export function StaleBuildPill() {
 
   return <>
     {visible && createPortal(
-      <div className={`stale-build-pill${docked ? ' is-docked' : ''}${inRail ? ' is-rail' : ''}`} role="status" aria-live="polite"
+      <div ref={setPillEl} className={`stale-build-pill${docked ? ' is-docked' : ''}${inRail ? ' is-rail' : ''}`} role="status" aria-live="polite"
         data-served={state?.served} data-running={state?.running} data-update-kind={kind ?? undefined} data-status={dataStatus}
         {...(inRail ? railHandlers : null)}>
         <span className="stale-build-pill-text" title={headingTitle ?? (noAction ? tooltip : undefined)}>{heading}</span>
