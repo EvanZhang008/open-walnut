@@ -124,11 +124,17 @@ describe('judgeMacGate', () => {
     ['its own copies and its ssh', [[410, 1, CLIENT], [411, 410, CLIENT], [412, 411, '/usr/bin/ssh devbox cd /w && bun run test:focus']]],
     ['the shell, the timeout and the session that wait for it', [[407, 1, '/Users/sam/.local/share/claude/versions/9.9.9 -p fix the vitest failure'], [408, 407, `-zsh -lc cd /w && timeout 900 ${CLIENT}`], [409, 408, `timeout 900 ${CLIENT}`], [410, 409, CLIENT]]],
     ['a client started by name, or by a shell with options', [[410, 1, 'walnut-cloud run ab12 -- bun run test'], [411, 1, 'bash -x walnut-cloud run ab12 -- bun run test']]],
+    ['a shell of a Claude session that polls for a result', [[407, 1, 'claude -p --resume x'], [408, 407, '/bin/zsh -c while ! grep -q passed /tmp/playwright test.log; do sleep 5; done'], [409, 408, 'sleep 5']]],
+    ['the same below another shell of the session', [[407, 1, '/Users/sam/.local/share/claude/versions/9.9.9 --resume x'], [408, 407, '/bin/zsh -c bash /w/wait.sh'], [409, 408, '/bin/bash -o pipefail -c until grep vitest /tmp/a; do sleep 5; done']]],
+    ['a session whose prompt names a test, and readers of a test\'s log', [[407, 1, 'claude -p fix the vitest failure'], [408, 1, '/usr/bin/tail -f /tmp/vitest.log'], [409, 1, 'grep -c vitest /tmp/a']]],
   ])('does not wait for %s', (_n, rows) => { expect(others(rows)).toEqual([]) })
   it.each<[string, Array<[number, number, string]>, number[]]>([
     ['a real run beside a client', [[410, 1, CLIENT], [420, 1, 'bun run test:quick']], [420]],
     ['a real run below the session that also waits for a client', [[407, 1, '/Users/sam/.local/share/claude/versions/9.9.9 -p go'], [410, 407, CLIENT], [420, 407, 'bun run test:quick']], [420]],
     ['a shell between a build and its tests (no program of it names a run yet)', [[420, 1, '/bin/zsh -c cd /w && bun run build && bun run test'], [421, 420, 'node /w/node_modules/.bin/tsup']], [420]],
+    ['the tests such a shell of a session runs, not the shell', [[407, 1, 'claude -p --resume x'], [408, 407, '/bin/zsh -c cd /w && bun run build && bun run test'], [420, 408, 'node /w/node_modules/vitest/vitest.mjs run']], [420]],
+    ['a script a session runs by name', [[407, 1, 'claude -p --resume x'], [420, 407, '/bin/bash /w/scripts/run-ui-tests.sh -c a']], [420]],
+    ['a program whose path only holds a reader\'s or a session\'s name', [[420, 1, '/w/claude/node_modules/.bin/vitest run'], [421, 1, 'node /w/cat /w/node_modules/vitest/vitest.mjs']], [420, 421]],
     ['an ssh client with no walnut-cloud above it', [[420, 1, '/usr/bin/ssh devbox cd /w && bun run test']], [420]],
     ['a script run by name', [[420, 1, '/bin/bash /w/scripts/run-ui-tests.sh -c a']], [420]],
     ['another walnut-cloud verb', [[420, 1, '/bin/bash /Users/sam/.local/bin/walnut-cloud webkit playwright test']], [420]],

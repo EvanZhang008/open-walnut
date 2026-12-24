@@ -40,7 +40,7 @@ const row = (pid: number, ppid: number, cmd: string, start = 'Thu Dec  3 09:00:0
 const PROD = PS_PROD.replaceAll('/Users/sam', '/Users/x')
 const PERSON = [
   row(400, 1, `/Users/x/.local/share/claude/versions/2.1.0 --append-system-prompt "${PROMPT}" --resume ${UUID} --task ${SHORT}`),
-  row(401, 400, `/bin/zsh -c source ${TASK_PATH}/.env && cd ${TASK_PATH} && bun run test`),
+  row(401, 400, `node ${TASK_PATH}/node_modules/vitest/vitest.mjs run`),
   row(402, 1, `/usr/bin/osascript -e display dialog "${TITLE}"`),
   row(403, 1, `/usr/bin/vim ${TASK_PATH}/${TITLE}.md`, 'Thu Dec  3 09:00:00 2026', 'ttys002'),
   row(404, 1, `bash /Users/x/.local/share/walnut-clouddev/walnut-cloud deploy 916452676a ${UUID}`),

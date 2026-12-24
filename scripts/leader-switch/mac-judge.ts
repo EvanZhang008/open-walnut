@@ -122,18 +122,27 @@ const BUSY_RE = /\b(xcodebuild|maestro|vitest|swift-build|swiftc|run-ui-tests|io
 
 /** The Mac's side of `walnut-cloud run <task> --from <dir> -- CMD`: CMD runs on clouddev, and this process waits for it. */
 const CLOUD_CLIENT_RE = /^(?:(?:\/\S*\/)?(?:ba|z)?sh (?:-\S+ )*)?(?:\S*\/)?walnut-cloud run /
+/** A Claude session (its text may be a prompt about a test), and a shell given its command as text. */
+const SESSION_RE = /^(?:\S*\/)?claude(?: |$)|^\S*\/claude\/versions\/[^/ ]+(?: |$)/
+const SHELL_TEXT_RE = /^(?:\/\S*\/)?-?(?:ba|z)?sh (?:-o [^\s-]\S* |-[a-z]+ )*-[a-z]*c /
+/** A program that only reads or waits: a test's name in its text is a file or a pattern. */
+const READER_RE = /^(?:\S*\/)?(?:tail|grep|egrep|rg|cat|less|sed|awk|jq|sleep) /
 /**
  * Somebody else's test runs and builds on this Mac. Left out: each `walnut-cloud run` client, what it started, and what waits above it
  * (the shell or script that called it), which all name CMD in their text and do no work here. On 2026-12-24 the rehearsal waited 17
  * minutes, the last of them for such clients at 0% CPU, until the person was back. A shell or an ssh with no such client is
- * counted by its text as before: its run may be between two programs (a build before its tests).
+ * counted by its text as before: its run may be between two programs (a build before its tests). Not so a shell below a Claude
+ * session: agents leave such shells polling for a result for many minutes (3 of them on 2026-12-24, with only a sleep or a tail
+ * below), and what one of them runs has its own row. Should its tests start later, the run's own watch of free CPU and memory
+ * answers, and the shell's end is logged only (mac-other-work.ts: below the person's own session).
  */
 export function otherRuns<R extends { pid: number; ppid: number; cmd: string }>(rows: readonly R[]): R[] {
   const byPid = new Map(rows.map((r) => [r.pid, r]))
   const chain = (r: R): R[] => { const out: R[] = []; for (let p = byPid.get(r.ppid); p && p.pid > 1 && !out.includes(p) && p !== r; p = byPid.get(p.ppid)) out.push(p); return out }
   const clients = new Set(rows.filter((r) => CLOUD_CLIENT_RE.test(r.cmd)))
   const above = new Set([...clients].flatMap(chain))
-  return rows.filter((r) => BUSY_RE.test(r.cmd) && !clients.has(r) && !above.has(r) && !chain(r).some((p) => clients.has(p)))
+  const names = (r: R) => SESSION_RE.test(r.cmd) || READER_RE.test(r.cmd) || (SHELL_TEXT_RE.test(r.cmd) && chain(r).some((p) => SESSION_RE.test(p.cmd)))
+  return rows.filter((r) => BUSY_RE.test(r.cmd) && !names(r) && !clients.has(r) && !above.has(r) && !chain(r).some((p) => clients.has(p)))
 }
 
 /** The run id of a run root (/private/tmp/wrb-<run>); null for the placeholder root of a first gate (wrb-none) or anything else. */
