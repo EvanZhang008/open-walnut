@@ -275,6 +275,114 @@ test.describe('turn end keeps the tail of the reply on screen', () => {
     }
   });
 
+  // With subtasks at work their row stands under the line: it moved everything by 4 px at each turn's
+  // start and end while the line changed its place around it.
+  for (const subtasks of [0, 2]) test(`a turn's end moves nothing: the working line's place stays until the next line takes it (${subtasks} subtasks at work)`, async ({ page }) => {
+    // 2026-12-24: the line left with its turn and everything on screen fell back by its height (43 px),
+    // on every turn of every session. Each frame across the end is measured, for a reader at the end
+    // and for one who scrolled up, over three turns: one place, never one per turn.
+    const base = buildBase();
+    const said: Array<{ role: string; text: string; msgId: string; timestamp: string }> = [];
+    let running = false;
+    await page.route(`**/api/sessions/${SESSION_ID}/history**`, async (route) => {
+      const since = new URL(route.request().url()).searchParams.get('since');
+      const all = [...base, ...said];
+      const rows = since === null ? all : all.slice(Number(since));
+      await route.fulfill({ json: { messages: rows, cursor: all.length, delta: since !== null } });
+    });
+    await page.route(`**/api/sessions/${SESSION_ID}`, async (route, request) => {
+      if (request.url().includes('/history')) return route.fallback();
+      await route.fulfill({ json: { session: {
+        claudeSessionId: SESSION_ID, taskId: TASK_ID, project: 'Walnut', process_status: running ? 'running' : 'idle', mode: 'bypass',
+        startedAt: '2026-01-01T00:00:00.000Z', lastActiveAt: new Date().toISOString(), messageCount: base.length + said.length, title: 'Turn end moves nothing',
+      } } });
+    });
+    await page.goto(`/sessions?id=${SESSION_ID}`);
+    await page.waitForLoadState('networkidle');
+    await waitForWs(page);
+    const panel = page.locator(`.session-panel[data-session-id="${SESSION_ID}"]`);
+    const history = panel.locator('.session-history');
+    await expect(history).toContainText(`historical answer ${BASE_TURNS - 1}`, { timeout: 15000 });
+    if (subtasks) {
+      const at = new Date().toISOString();
+      const task = (id: string, more: object) => injectEvent(page, 'task:created', { task: {
+        id, title: id, project: 'Walnut', source: 'local', status: 'in_progress', phase: 'IN_PROGRESS', priority: 'none', created_at: at, updated_at: at, ...more,
+      } });
+      await task(TASK_ID, { session_id: SESSION_ID });
+      for (let i = 1; i <= subtasks; i++) await task(`${TASK_ID}-sub${i}`, { parent_task_id: TASK_ID });
+      await expect(panel.getByTestId('session-workers-toggle')).toHaveText(`${subtasks} subtasks are working\u2026`);
+    }
+    await page.waitForTimeout(1500);
+    await expect(panel.getByTestId('session-line-room'), 'a chat opened at rest has no empty place').toHaveCount(0);
+
+    /** The words' place in every frame until `stop`: how far they travelled. */
+    const watch = (needle: string) => history.evaluate((h, needle) => {
+      const w = window as any;
+      const seen: number[] = [];
+      w.__travel = seen;
+      const at = () => {
+        const walker = document.createTreeWalker(h, NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          const i = (n.textContent || '').indexOf(needle);
+          if (i < 0) continue;
+          const r = document.createRange();
+          r.setStart(n, i); r.setEnd(n, i + needle.length);
+          const b = r.getBoundingClientRect();
+          if (b.height > 0) return b.top;
+        }
+        return null;
+      };
+      const tick = () => { if (w.__travel !== seen) return; const y = at(); if (y !== null) seen.push(y); requestAnimationFrame(tick); };
+      tick();
+    }, needle);
+    const travelled = () => page.evaluate(() => { const s = (window as any).__travel as number[]; (window as any).__travel = null; return { frames: s.length, px: Math.max(...s) - Math.min(...s) }; });
+
+    for (const n of [1, 2, 3]) {
+      const reading = n === 3;
+      const words = `The answer of turn ${n} ends with these words`;
+      const text = `${'A paragraph that fills a line or two of the panel so the view has to follow it down. '.repeat(4)}\n\n${words}.`;
+      running = true;
+      for (const d of deltasOf(text)) {
+        await injectEvent(page, 'session:text-delta', { sessionId: SESSION_ID, taskId: TASK_ID, delta: d, msgId: `t${n}-a` });
+        await page.waitForTimeout(12);
+      }
+      await expect(history).toContainText(words);
+      await expect(panel.locator('.session-working-indicator')).toHaveCount(1);
+      await expect(panel.getByTestId('session-line-room').locator('.session-working-indicator'), 'the turn\'s line is in the one place').toHaveCount(1);
+      if (reading) {
+        const box = (await history.boundingBox())!;
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.wheel(0, -900);
+      }
+      await page.waitForTimeout(700);
+      const lineH = await panel.getByTestId('session-line-room').evaluate((el) => el.getBoundingClientRect().height);
+
+      const needle = reading ? await history.evaluate((h) => {
+        const top = h.getBoundingClientRect().top + 60;
+        const row = Array.from(h.querySelectorAll<HTMLElement>('p')).find((p) => p.getBoundingClientRect().top > top && /historical (question|answer) \d+/.test(p.textContent || ''));
+        return row!.textContent!.match(/historical (question|answer) \d+/)![0];
+      }) : words;
+      await watch(needle);
+      running = false;
+      said.push(
+        { role: 'user', text: `question ${n}`, msgId: `t${n}-u`, timestamp: `2026-01-01T0${2 + n}:00:00.000Z` },
+        { role: 'assistant', text, msgId: `t${n}-a`, timestamp: `2026-01-01T0${2 + n}:00:05.000Z` },
+      );
+      await injectEvent(page, 'session:result', { sessionId: SESSION_ID, taskId: TASK_ID, result: 'done', isError: false });
+      await expect(panel.locator('.session-working-indicator')).toHaveCount(0, { timeout: 5000 });
+      await page.waitForTimeout(1500);
+      const moved = await travelled();
+      const room = panel.getByTestId('session-line-room');
+      await expect(room, 'one place, whatever the number of turns').toHaveCount(1);
+      const roomH = await room.evaluate((el) => el.getBoundingClientRect().height);
+      console.log(`[tail] subtasks=${subtasks} turn ${n} end reading=${reading} needle=${JSON.stringify(needle)} moved=${JSON.stringify(moved)} line=${lineH} room=${roomH}`);
+      await page.screenshot({ path: `/tmp/turn-end-tail/room-${subtasks}-${n}.png` });
+      expect(Math.abs(roomH - lineH)).toBeLessThan(0.6);
+      expect(moved.frames).toBeGreaterThan(20);
+      expect(moved.px, 'nothing on screen moved when the turn ended').toBeLessThanOrEqual(1);
+    }
+  });
+
   test('a 40px late-layout growth is followed, and the reader\'s own 40px nudge is not', async ({ page }) => {
     // The small-gap shape from the screenshot: the last line ended up ~40px under
     // the composer glass with NO ↓ arrow. 40px is inside the 80px near-bottom

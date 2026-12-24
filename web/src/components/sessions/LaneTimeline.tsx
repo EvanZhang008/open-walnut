@@ -30,6 +30,7 @@ import {
   MergedHistoryToolRun, SystemGroupRun, systemGroupMemberFromHistory, type SystemGroupMember,
 } from './SessionMessage';
 import { WorkingIndicator, streamReplyText } from './StreamingBlockView';
+import { LineRoom } from './LineRoom';
 import { withoutSentBackRows } from '@/stream/sent-back';
 import { useReplyHoldScript } from '@/api/reply-language';
 import { askStepTranslations, stepLinesToAsk, useStepTranslations } from '@/stream/step-translate';
@@ -308,9 +309,9 @@ export function LaneHistoryTimeline({ messages, live, startedAt, agentLabel, ses
           <SessionMessage key={laneMessageKey(part.m) ?? `${part.m.role}:${part.m.timestamp}:${i}`} message={part.m} suppressTools={part.suppressTools} {...handlers} />
         );
       })}
-      {live && (
-        <WorkingIndicator label={agentLabel ?? 'Agent'} tokens={Math.round(countHistoryChars(messages) / 4)} startedAt={startedAt} />
-      )}
+      <LineRoom>
+        {live && <WorkingIndicator label={agentLabel ?? 'Agent'} tokens={Math.round(countHistoryChars(messages) / 4)} startedAt={startedAt} />}
+      </LineRoom>
     </>
   );
 }

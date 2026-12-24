@@ -234,11 +234,12 @@ test('open, the line keeps inside a narrow column by itself and inside the lead\
   await panel.getByTestId('session-workers-toggle').click()
   await expectList(panel, 'by itself')
 
-  // The lead's own turn runs: the line moves inside the working row.
+  // The lead's own turn runs: its working line stands above, in the same row.
   await panel.locator('.chat-input-textarea').click()
   await page.keyboard.type('compaction-test:10:2000')
   await page.keyboard.press('Enter')
-  await expect(panel.locator('.session-working-row .session-working-row[data-testid="session-workers-working"]')).toBeVisible({ timeout: 30_000 })
+  await expect(panel.getByTestId('session-line-room').locator('.session-working-indicator')).toBeVisible({ timeout: 30_000 })
+  await expect(panel.locator('.session-working-row .session-working-row[data-testid="session-workers-working"]')).toBeVisible()
   await expectList(panel, 'inside the live turn')
   await expect(panel.locator('.chat-input-textarea')).toBeInViewport()
 })
@@ -286,7 +287,8 @@ test('on a phone the open list folds with a tap on its line, by itself and insid
   await panel.locator('.chat-input-textarea').click()
   await page.keyboard.type('compaction-test:10:2000')
   await page.keyboard.press('Enter')
-  await expect(panel.locator('.session-working-row .session-working-row[data-testid="session-workers-working"]')).toBeVisible({ timeout: 30_000 })
+  await expect(panel.getByTestId('session-line-room').locator('.session-working-indicator')).toBeVisible({ timeout: 30_000 })
+  await expect(panel.locator('.session-working-row .session-working-row[data-testid="session-workers-working"]')).toBeVisible()
   await expect(line).toHaveAttribute('data-open', 'true')
   await expectTapsLand(panel, 'inside the live turn')
   await toggle.click()

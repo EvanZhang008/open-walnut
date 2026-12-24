@@ -4,7 +4,7 @@ import { useBackgroundRunning } from '@/hooks/useBackgroundRunning';
 import { useForegroundActive } from '@/stores/background-agents-store';
 import { openBackgroundPanel } from '@/stores/background-panel-store';
 import { backgroundAgentsOnly, backgroundRunningLabel } from './background-ledger';
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { useTaskListSelect, useTaskStoreActions } from '@/contexts/TasksContext';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import { DisclosureButton } from '@/components/controls';
@@ -14,6 +14,7 @@ import { ICON_CHEVRON_RIGHT } from '@/components/common/Icons';
 import { TeamUnlinkButton, releaseTitle } from '@/components/tasks/TeamUnlinkButton';
 import { log } from '@/utils/log';
 import { WORKERS_VIEW_ID, workersWorkingLabel, workersWorkingOf, type WorkingWorker } from './workers-working';
+import { LineRoom } from './LineRoom';
 import '@/styles/subtask-pill.css';
 import '@/styles/session-working.css';
 
@@ -36,59 +37,69 @@ import '@/styles/session-working.css';
  *    this, so messy"). A row opens its worker and ends in the team's unlink icon, which releases it
  *    from this task (TeamUnlinkButton.tsx).
  *
+ * The line's place stays when the line goes (LineRoom.tsx): a turn's end moves nothing on the page.
+ *
  * Every one opens the Background tasks panel; the session's ⋮ menu opens it too, also
  * after everything finished.
  */
-export function SessionWorkingIndicator({ sessionId, working }: {
+export function SessionWorkingIndicator({ sessionId, working, resuming }: {
   sessionId: string;
   /** The live turn's working line; without it, only the after-turn background line. */
   working?: Omit<WorkingIndicatorProps, 'note'>;
+  /** A sent message waits for its first words: its line, before the turn's. */
+  resuming?: boolean;
 }) {
   const status = useSessionStatus(sessionId);
   const foregroundActive = useForegroundActive(sessionId);
   const { tasks, running } = useBackgroundRunning(sessionId);
   const agents = backgroundAgentsOnly(tasks);
   const workers = useWorkersWorking(sessionId);
-  const workersRow = workers.length ? <WorkersWorkingRow sessionId={sessionId} workers={workers} /> : null;
   const backgroundOnly = status?.process_status === 'running' && !status.archived
     && !status.pendingPermissionTool && foregroundActive === false && agents.length > 0;
+  const label = backgroundRunningLabel(running);
 
+  let line: ReactNode = null;
   if (backgroundOnly) {
-    const agentsLine = (
+    line = (
       <BackgroundLine
         words={agents.length === 1 ? '1 subagent is working…' : `${agents.length} subagents are working…`}
         title="Open running background agents"
         onOpen={() => openBackgroundPanel(sessionId, agents[0].taskId)}
       />
     );
-    return workersRow ? <>{agentsLine}{workersRow}</> : agentsLine;
-  }
-
-  const label = backgroundRunningLabel(running);
-  if (working) {
-    // One wrapper whether or not a note rides it: swapping the element type at this
-    // spot remounts the working line and restarts its clock at 0s.
-    return (
-      <div className="session-working-row">
-        <WorkingIndicator {...working} note={label ? <button
-          type="button"
-          className="session-background-note"
-          data-testid="session-background-note"
-          onClick={() => openBackgroundPanel(sessionId)}
-          title="Open background tasks"
-        >
-          <span className="session-background-note-sep" aria-hidden="true">·</span>
-          {label} running<span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span>
-        </button> : undefined} />
-        {workersRow}
+  } else if (working) {
+    // One element whether or not a note rides it: another type at this spot remounts the working
+    // line and restarts its clock at 0s.
+    line = (
+      <WorkingIndicator {...working} note={label ? <button
+        type="button"
+        className="session-background-note"
+        data-testid="session-background-note"
+        onClick={() => openBackgroundPanel(sessionId)}
+        title="Open background tasks"
+      >
+        <span className="session-background-note-sep" aria-hidden="true">·</span>
+        {label} running<span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span>
+      </button> : undefined} />
+    );
+  } else if (resuming) {
+    // One line at a time: two would leave the place two lines high under the turn's one.
+    line = (
+      <div className="session-streaming-indicator">
+        <span className="session-streaming-dot" />
+        Waiting for response…
       </div>
     );
+  } else if (label) {
+    line = <BackgroundLine after words={`${label} still running in the background`} title="Open background tasks" onOpen={() => openBackgroundPanel(sessionId)} />;
   }
-  if (!label) return workersRow;
-  const backgroundRow = (
-    <BackgroundLine after words={`${label} still running in the background`} title="Open background tasks" onOpen={() => openBackgroundPanel(sessionId)} />
+  // The workers stand under the line's place, so neither moves when the line comes or goes.
+  return (
+    <div className="session-working-row">
+      <LineRoom>{line}</LineRoom>
+      {workers.length > 0 && <WorkersWorkingRow sessionId={sessionId} workers={workers} />}
+    </div>
   );
-  return workersRow ? <>{workersRow}{backgroundRow}</> : backgroundRow;
 }
 
 /** The task's workers at work, kept as one string in the list's select so it re-renders only on a change. */

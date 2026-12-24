@@ -21,6 +21,11 @@
   flex-wrap: wrap;
   column-gap: 6px;
 }
+/* The line's own place, kept when the line goes (LineRoom.tsx). With no line yet and no workers,
+   the row takes no gap of the column. */
+.session-line-room { flex: 1 1 100%; min-width: 0; }
+.session-line-room-inner { display: flex; flex-direction: column; }
+.session-working-row:empty { display: none; }
 .session-background-note {
   display: inline-flex;
   align-items: center;

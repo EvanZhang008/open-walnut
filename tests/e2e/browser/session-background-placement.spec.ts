@@ -189,8 +189,9 @@ test.describe('Session background work placement', () => {
 
     // 4. The turn ends with both still running: one quiet line in the working line's place.
     await inject(page, SID_BG, 'session:result', { result: 'Started the checks.', isError: false });
-    await expect(row).toHaveCount(0);
     await expect(panel.locator('.session-working-label', { hasText: 'is working…' })).toHaveCount(0);
+    await expect(row, 'the quiet line stands in the working line\'s own place').toHaveCount(1);
+    await expect(panel.getByTestId('session-line-room').locator('.session-working-label')).toHaveCount(1);
     await expect(note).toHaveCount(1);
     await expect(note).toHaveClass(/session-background-after/);
     await expect(note.locator('.session-working-label')).toHaveText('1 subagent, 1 command still running in the background');

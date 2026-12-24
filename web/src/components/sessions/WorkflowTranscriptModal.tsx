@@ -290,7 +290,7 @@ export function WorkflowTranscriptModal({
 }: { target: TranscriptTarget; sessionId: string; onClose: () => void }) {
   return (
     <TranscriptOverlay title={target.label || target.agentId} meta={target.meta} live={target.live === true} onClose={onClose}>
-      <TranscriptBody target={target} sessionId={sessionId} />
+      <TranscriptBody key={target.agentId} target={target} sessionId={sessionId} />
     </TranscriptOverlay>
   );
 }

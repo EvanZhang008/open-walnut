@@ -7116,30 +7116,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         </div>
       );
     }
-    if (item.kind === 'indicator') {
-      if (item.type === 'resuming') {
-        return (
-          <div key="ind-resuming" className="session-streaming-indicator">
-            <span className="session-streaming-dot" />
-            Waiting for response…
-          </div>
-        );
-      }
-      return (
-        <SessionWorkingIndicator key="ind-working" sessionId={sessionId} working={{
-          label: assistantLabel,
-          ...(workingText ? { text: workingText } : {}),
-          tokens: Math.round(countStreamChars(blocks, shownHiddenBlocks) / 4),
-          ...(walnutCompacting
-            ? { text: walnutCompacting === 'context' ? CONTEXT_COMPACTING_TEXT : IDLE_COMPACTING_TEXT }
-            // A compaction's progress row is open: the line says the same, not "is working".
-            : streamCompacting
-              ? { text: `${assistantLabel} is compacting the context\u2026` }
-              : {}),
-          waiting: blocks.some(isPendingPermissionBlock),
-        }} />
-      );
-    }
+    if (item.kind === 'indicator') return null; // drawn in its own place, below the rows (endLine)
 
     if (item.kind === 'block') {
       // An Agent spawn burst renders as one chip at the first anchor.
@@ -7295,6 +7272,28 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     streamRows.push(<div key={`live:${key}`} className={LIVE_ROW_CLASS}>{node}</div>);
   });
   const bodyRows = [...pageRows, boundaryEl, ...streamRows];
+  // The line at the end, one element for as long as this page of this session is open (LineRoom.tsx):
+  // the running turn's, on the page it answers, or what stands there after it. Not under an old row.
+  const endKind = timeline.find((t) => t.kind === 'indicator')?.type;
+  const endLine = rowsBelow === 0 && (
+    <SessionWorkingIndicator
+      key={`end-${sessionId}-${stackMode ? currentKey : ''}`}
+      sessionId={sessionId}
+      resuming={endKind === 'resuming' && streamVisible}
+      {...(endKind === 'working' && streamVisible ? { working: {
+        label: assistantLabel,
+        ...(workingText ? { text: workingText } : {}),
+        tokens: Math.round(countStreamChars(blocks, shownHiddenBlocks) / 4),
+        ...(walnutCompacting
+          ? { text: walnutCompacting === 'context' ? CONTEXT_COMPACTING_TEXT : IDLE_COMPACTING_TEXT }
+          // A compaction's progress row is open: the line says the same, not "is working".
+          : streamCompacting
+            ? { text: `${assistantLabel} is compacting the context\u2026` }
+            : {}),
+        waiting: blocks.some(isPendingPermissionBlock),
+      } } : {})}
+    />
+  );
   // A row wearing the bar among them: the outline knows in this render, not after the rows' refs.
   // One inside a fold (and inside a words row there) counts only for an outline whose box comes
   // with this render: the fold shuts on its own later. The rows are looked at only where an
@@ -7728,12 +7727,12 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
           </div>
         ))}
         {bodyRows}
+        {endLine}
         {/* The resolved / failed strip after the page's turns (spec 4, item 5),
             when the last answer has no Asked-from list to go before. */}
         {!stripPlaced && pageStrip}
         {/* What waits for this session's next message, unseen otherwise (experiment held_notes_visible). */}
         {heldNotesOn && !onQuestionPage && !readTimeline && rowsBelow === 0 && sessionId && <HeldNotesLine sessionId={sessionId} />}
-        {!isStreaming && rowsBelow === 0 && <SessionWorkingIndicator sessionId={sessionId} />}
         {/* Floating scroll-to-bottom arrow — sticky to bottom of scroll viewport */}
         {/* Phone: a prompt pill stacked over the jump pill (PhoneTimelinePills). */}
         <TimelineBottomPills containerRef={containerRef} arrow={scrollArrow} onJump={handleScrollToBottom} {...(sendKeepsPlaceOn ? { failedIds: failedDrawnIds } : {})} />

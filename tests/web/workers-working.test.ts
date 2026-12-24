@@ -87,10 +87,12 @@ describe('the workers line shows under every shape of the working line', () => {
   it('the workers are read whatever the session runs', () => {
     expect(body).toMatch(/useWorkersWorking\(sessionId\)/)
   })
-  it('every return that draws a line draws the workers line too', () => {
+  it('one return draws every shape: the line in its kept place, the workers under it', () => {
+    // 2026-12-24: a return per shape gave the workers another place in each, and they moved 4 px as
+    // a turn began and ended.
     const returns = body.split(/\n\s+return /).slice(1).map((r) => r.slice(0, r.indexOf(';\n')))
-    expect(returns.length).toBeGreaterThanOrEqual(3)
-    for (const r of returns) expect(r, r.slice(0, 120)).toMatch(/workersRow/)
+    expect(returns).toHaveLength(1)
+    expect(returns[0]).toMatch(/<LineRoom>\{line\}<\/LineRoom>\s*\{workers\.length > 0 && <WorkersWorkingRow /)
   })
 })
 
