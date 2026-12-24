@@ -17,7 +17,7 @@
  */
 import { ackAnswersOn, type AckSeen } from './thread-answer-ack.js';
 import { holdsHeld } from './held-marks.js';
-import { cardView, seenFrom, summaryAt, type CardEntry, type CardView, type ViewMessage, type ViewThread } from './thread-view.js';
+import { cardView, joinedNoteUnread, seenFrom, summaryAt, type CardEntry, type CardView, type ViewMessage, type ViewThread } from './thread-view.js';
 import { descriptionOf, flat, splitEarlier, type Described } from './thread-reply-view.js';
 
 /**
@@ -76,6 +76,7 @@ export function decisionEntryOf<M extends ViewMessage>(entries: readonly CardEnt
       if (e.described) return e;
       continue;
     }
+    if (e.joined) continue;
     return e;
   }
   return null;
@@ -127,7 +128,7 @@ export function decisionBoxSeen<M extends ViewMessage>(t: ViewThread<M> & Descri
  * Every other box stays as it was. Pure.
  */
 export function choiceReadOn<M extends ViewMessage, T extends ViewThread<M> & { id?: string }>(t: T, seen: AckSeen | null, at: string, shared: ReadonlySet<string>): T {
-  if (!seen) return t;
+  if (!seen || (seen.id === 'description' && joinedNoteUnread(t))) return t;
   const read = ackAnswersOn(t, [seen], at, shared);
   return read.ok ? { ...t, messages: read.messages, ...(read.entriesRead ? { entriesRead: read.entriesRead } : {}) } : t;
 }

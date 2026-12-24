@@ -77,6 +77,13 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
    */
   mergedFrom?: string;
   /**
+   * When that merge brought it here. His Acknowledge, his later message and the known mark on this card
+   * read only what stood on it then: one made before this never read this message's answer
+   * (thread-view.ts joinedCardAt). Taken off with `mergedFrom`. Absent on a merge made before
+   * 2026-12-24: read as it was. An older release keeps it as it is.
+   */
+  mergedAt?: string;
+  /**
    * A Follow up not sent live from a card showing the thread as it is now: filed after the fact (a
    * drained send, FileMessageInput.filedLate; a filing only, `fileOnly`), or one whose own time was
    * older than its arrival by more than LIVE_SEND_MS (FileMessageInput.notLive). His card may have

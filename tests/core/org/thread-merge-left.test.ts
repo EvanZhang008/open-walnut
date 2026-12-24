@@ -69,14 +69,14 @@ describe('where what is left is written on the kept card', () => {
   });
 
   it('with no reply kept by itself, the results on the card stay under it, and one he has not read stays in his sight', () => {
-    const t = card('th-b00001', { state: 'answered', reply: 'The beds are dug.\n\nEarlier on this card: The seeds came.', replyAt: '2026-12-01T11:00:00.000Z', replyBy: NODE } as Partial<OrgThread>);
+    const t = card('th-b00001', { state: 'answered', reply: 'The beds are dug.\n\n**Earlier on this card:** The seeds came.', replyAt: '2026-12-01T11:00:00.000Z', replyBy: NODE } as Partial<OrgThread>);
     const w = leftWrite(t, from, 'Which supplier is not decided.', false);
     expect(w?.patch.reply).toMatch(/^Which supplier is not decided\./);
     expect(w?.patch.reply).toContain('The beds are dug.');
-    expect(w?.patch.reply).toContain('The seeds came.');
+    expect(w?.note.text).toBe('The seeds came.');
     expect(w?.patch.state).toBe('answered');
     const needs = leftWrite({ ...t, state: 'needs', ask: 'Which bed?' }, from, 'Which supplier is not decided.', false);
-    expect(needs?.patch.reply).toContain('The seeds came.');
+    expect(needs?.note.text).toBe('The seeds came.');
   });
 
   it('"none" writes nothing; words that only start so are words', () => {

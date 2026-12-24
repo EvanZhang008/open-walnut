@@ -28,6 +28,7 @@
 import { sweepUnseen } from '../thread-sweep.js';
 import { waitsOnHim } from '../thread-settle.js';
 import { waitsOnHisDecision } from '../thread-one-matter.js';
+import { ackAsMarks } from '../thread-answer-ack.js';
 import { cardMessages, cardView, exchangesOf, inOneRead, sharedAnswers, unreadReplyOf } from '../thread-view.js';
 import { withoutEarlier } from '../reply-earlier-of.js';
 import { descriptionOf, earlierNoteOf, EARLIER_HEADS } from '../thread-reply-view.js';
@@ -162,7 +163,8 @@ export function readMarks(file: File): ReadMarks {
   inOneRead(() => {
     for (const t of file.threads) {
       out.threads.set(t.id, JSON.stringify([t.known ?? null, t.entriesRead ?? null, t.ackedAt ?? null, t.ackedResult ?? null, t.reactedAt ?? null, acted(t.opener?.replies)]));
-      for (const m of t.messages) {
+      // His Acknowledge of the card as the mark a merge makes of it on each answer (thread-answer-ack.ts ackAsMarks): the same read, never a new one.
+      for (const m of ackAsMarks(t).messages) {
         const mark = JSON.stringify([m.readAt ?? null, acted(m.replies)]);
         // An id the file holds twice (never written by Walnut): both marks, in the file's order.
         out.messages.set(m.id, out.messages.has(m.id) ? `${out.messages.get(m.id)}\n${mark}` : mark);

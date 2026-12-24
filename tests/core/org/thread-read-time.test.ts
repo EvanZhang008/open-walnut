@@ -127,8 +127,9 @@ describe('reading time', () => {
     // filed after the click with the turn's earlier end is unread again (unread-reply review r1, M1).
     // "Their own time" is when he could first see them (thread-view.ts seenFrom: a late end's words
     // are filed after the time they carry; review round 1 of the late-turn-end fix, S4).
+    // ackAsMarks: his Acknowledge of a whole card as marks on the answers it covered, as they move to another card.
     const ack = fs.readFileSync('src/core/org/thread-answer-ack.ts', 'utf8');
-    expect(ack.match(/\breadAt:\s[^,}]+/g)?.map((w) => w.trim())).toEqual(['readAt: markAt', 'readAt: t.known!.at ?? seenFrom(m.answer)']);
+    expect(ack.match(/\breadAt:\s[^,}]+/g)?.map((w) => w.trim())).toEqual(['readAt: markAt', 'readAt: t.known!.at ?? seenFrom(m.answer)', 'readAt: read']);
     expect(ack).toMatch(/const markAt = isInterim\(x\) \? seenFrom\(x\.answer\) : at;/);
     for (const other of fs.readdirSync('src/core/org').filter((f) => f.endsWith('.ts') && f !== 'threads-model.ts' && f !== 'thread-answer-ack.ts')) {
       const text = fs.readFileSync(`src/core/org/${other}`, 'utf8');

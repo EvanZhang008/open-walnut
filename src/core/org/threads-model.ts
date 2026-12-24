@@ -69,10 +69,10 @@ import { maskedView } from '../credential-originals.js';
 import { CREDENTIAL_TITLE_WORDS, PICTURE_TITLE_WORDS } from '../human-inbox/walnut-letters/receipt-words.js';
 import { CREDENTIAL_MASK, nothingLeft, withoutCredentials, writtenTitleWithoutCredentials } from '../credential-text.js';
 import { cutEnd } from '../text-cut.js';
-import { ACK_PLACES, cardView, exchangesOf, hasThreadNews, hasUnseenAnswer, newsSince, readAfter, readsWhatCameBefore, seenFrom, sharedAnswers, shownToHim, threadReactionAt, type AckPlaced } from './thread-view.js';
+import { ACK_PLACES, cardView, exchangesOf, hasThreadNews, hasUnseenAnswer, newsSince, joinedCardAt, shownOnlyAnswered, summaryReachedAt, readAfter, readsWhatCameBefore, seenFrom, sharedAnswers, shownToHim, threadReactionAt, type AckPlaced } from './thread-view.js';
 import { readsNothingOnItsThread } from './reads-nothing.js';
 import { decisionBoxSeen } from './choice-reads.js';
-import { choiceSeenReadOn, repeatsSeen } from './choice-reads-seen.js';
+import { choiceSeenReadOn, decisionReads, repeatsSeen } from './choice-reads-seen.js';
 import { heldAskSeen } from './held-marks.js';
 import { choiceReadsNow } from './choice-reads-switch.js';
 import { boxFollowUpOn, namesBoxOf, takesBoxInput, withLiveRe } from './thread-box-follow-up.js';
@@ -81,7 +81,7 @@ import { BRANCH_OUT } from './box-ref.js';
 import { isLateFor, placedByTime, withLateMessage } from './thread-late.js';
 import { readsAsPlainReaction, readsAsThanks } from './plain-reaction.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
-import { ackAnswersOn, ackOwedState, ackSeenOf, ownBoxPress, type AckSeen } from './thread-answer-ack.js';
+import { ackAnswersOn, ackAsMarks, ackOwedState, ackSeenOf, ownBoxPress, type AckSeen } from './thread-answer-ack.js';
 import { hisLastAt, reachedAt } from './thread-reply-standing.js';
 import { sameDecisionWords } from '../ask-decision.js';
 import crypto from 'node:crypto';
@@ -447,6 +447,7 @@ function normalizeMessage(m: unknown): ThreadMessage | null {
   if (next.readsNothing !== undefined && next.readsNothing !== true) delete next.readsNothing;
   if (next.arrivedAt !== undefined && !(isStr(next.arrivedAt) && Number.isFinite(Date.parse(next.arrivedAt)))) delete next.arrivedAt;
   if (next.mergedFrom !== undefined && !isStr(next.mergedFrom)) delete next.mergedFrom;
+  if (next.mergedAt !== undefined && !(next.mergedFrom && isStr(next.mergedAt) && Number.isFinite(Date.parse(next.mergedAt)))) delete next.mergedAt;
   if (next.notLive !== undefined && next.notLive !== true) delete next.notLive;
   if (next.inBox !== undefined && next.inBox !== true) delete next.inBox;
   if (next.chose !== undefined && next.chose !== true) delete next.chose;
@@ -1139,7 +1140,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     // it): that box read when kept, and the node's turn only once no unread box is left
     // (thread-box-follow-up.ts). His answer to a decision, or words that open a card again, move it as before;
     // his answer in the decision's own field reads the entries its box names too (round 4, D2).
-    const next: OrgThread = answers ? { ...boxFollowUpOn(added, boxSeen, input.at, sharedAnswers(file.threads)), state: 'working' as ThreadState }
+    const next: OrgThread = answers ? { ...boxFollowUpOn(added, decisionReads(added, boxSeen), input.at, sharedAnswers(file.threads)), state: 'working' as ThreadState }
       : box || (inBox && !reopened && target.state !== 'needs')
       ? boxFollowUpOn(added, boxSeen, input.at, sharedAnswers(file.threads))
       : keepsDecision ? added
@@ -1165,7 +1166,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
 function recordReaction(t: OrgThread, at: string): OrgThread {
   const reactedAt = threadReactionAt(t) > at ? threadReactionAt(t) : at;
   // Holding words with real words are read only by his act on their box (heldForHisAct), never by a later message.
-  const messages = t.messages.map((m) => m.answer && !heldForHisAct(m.answer) && readAfter(m.answer, at)
+  const messages = t.messages.map((m) => m.answer && !heldForHisAct(m.answer) && readAfter(m.answer, at) && at > joinedCardAt(m)
     ? { ...m, readAt: m.readAt && m.readAt > at ? m.readAt : at } : m);
   // The known mark covers the answers before the first one he could not have read yet.
   const firstUnread = messages.findIndex((m) => m.answer && !m.readAt && seenFrom(m.answer) <= at);
@@ -1361,7 +1362,7 @@ function checkClose(file: ThreadsFile, t: OrgThread, by: ThreadWriter, words?: s
   const lastIdx = t.messages.length - 1;
   const last = t.messages[lastIdx];
   // His Acknowledge kept it pending while its work ran (thread-ack.ts): his reaction to all said before it, until either wrote again.
-  if (t.ackedAt && t.state === 'pending' && (!last || last.at <= t.ackedAt) && nodeWordAt(t, lastIdx) <= t.ackedAt && (!t.replyAt || t.replyAt <= t.ackedAt)) return;
+  if (t.ackedAt && t.state === 'pending' && (!last || last.at <= t.ackedAt) && nodeWordAt(t, lastIdx) <= t.ackedAt && (!t.replyAt || summaryReachedAt(t) <= t.ackedAt)) return;
   if (!last) {
     // Only the node's own post: closed once he wrote to it after it (anywhere, the node's judgment).
     if (t.opener && reactedSince(file, t.opener)) return;
@@ -1575,8 +1576,11 @@ export function patchRewordsAsk(cur: Pick<OrgThread, 'state' | 'closed' | 'ask' 
     || (patch.options !== undefined && JSON.stringify(choiceShapes(patch.options)) !== JSON.stringify(choiceShapes(cur.options)));
 }
 
-/** updateThread's options. `answered`: the write comes with the answer to his words, a card line whose reply part is filed under them at the turn's end (reply-card-decision.ts). */
-export interface UpdateOpts { line?: boolean; nodeCloses?: boolean; author?: boolean; readTo?: string; answered?: boolean }
+/** A summary's earlier note made by the caller; `seen`: he had read all of it (OrgThread.seenNote). */
+export interface NoteMade { text: string; seen?: true }
+
+/** updateThread's options. `answered`: the write comes with the answer to his words, a card line whose reply part is filed under them at the turn's end (reply-card-decision.ts). `noteMade`: the note under these words, whole, as thread-merge-left.ts leftWrite made it ('' for none); no other is made. */
+export interface UpdateOpts { noteMade?: NoteMade; line?: boolean; nodeCloses?: boolean; author?: boolean; readTo?: string; answered?: boolean }
 
 /** New choices under new words and no `ask`: the question of the choices before goes with them, or he would answer it by the new buttons. Pure. */
 function withoutOldQuestion(t: OrgThread, patch: ThreadPatch, by: ThreadWriter): ThreadPatch {
@@ -1711,16 +1715,14 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   if (handing && !part && by !== 'human' && cardCheckNow() && isStr(patch.reply) && patch.reply.trim()) {
     const earlier = earlierResultOf(cur);
     if (earlier && earlier !== withoutEarlier(patch.reply) && !(covered && numberedHolds(cur, earlier))) patch = { ...patch, reply: withEarlierOf(patch.reply, cur, earlier, THREAD_REPLY_MAX) };
-  } else if (!handing && !part && by !== 'human' && !opts.line && !patch.close && (cardCheckNow() || otherNodeWrites(file, by)) && isStr(patch.reply) && patch.reply.trim() && cur.state === 'answered' && hasThreadNews(cur)) {
+  } else if (!handing && !part && opts.noteMade === undefined && by !== 'human' && !opts.line && !patch.close && (cardCheckNow() || otherNodeWrites(file, by)) && isStr(patch.reply) && patch.reply.trim() && cur.state === 'answered' && hasThreadNews(cur)) {
     // ...and a node's new summary over a result he has not read keeps that result under it: the
     // same-matter refusal sends a node's result to this card (thread-dup-words.ts sameMatterWords),
     // and a wrong "same" must never replace what he has not read. Another node's words on this
     // node's card (any task writes any thread, 2026-12-19) always go above the unread result as an
     // update, whatever the switch says: they never replace the holder's answer he has not read.
-    // Words that bring the card's result in their own earlier note already (what a merge leaves open:
-    // thread-merge-left.ts leftWrite) stand as they are: a note made again here would hold the result alone.
     const earlier = earlierResultOf(cur);
-    if (earlier && !flat(splitEarlier(patch.reply).note ?? '').includes(flat(earlier)) && earlier !== withoutEarlier(patch.reply) && !(covered && numberedHolds(cur, earlier))) patch = { ...patch, reply: withEarlierOf(patch.reply, cur, earlier, THREAD_REPLY_MAX) };
+    if (earlier && earlier !== withoutEarlier(patch.reply) && !(covered && numberedHolds(cur, earlier))) patch = { ...patch, reply: withEarlierOf(patch.reply, cur, earlier, THREAD_REPLY_MAX) };
   }
   // Handed to the user: needs, from a state it was not in, or a closed thread reopened into it.
   if (handing) {
@@ -1758,8 +1760,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     // A reply's part: kept whole, `reply` its bounded head (replyWhole beside it when longer).
     const full = patch.reply.trim() ? clip(patch.reply, THREAD_ANSWER_MAX) : undefined;
     // The result it replaces while he has not seen it stays beside it as one earlier note (reply-earlier.ts).
-    const earlier = full && whole ? replyEarlierOf(cur, full, handing && by !== 'human' && cardCheckNow()) : undefined;
-    const text = full && whole ? replyWithEarlier(full, earlier, THREAD_REPLY_MAX) : full;
+    const earlier = full && whole ? replyEarlierOf(cur, full, handing && by !== 'human' && cardCheckNow()) : (full && opts.noteMade?.text) || undefined;
+    const text = full && (whole || earlier) ? replyWithEarlier(full, earlier, THREAD_REPLY_MAX) : full;
     // A part compares with the whole it would replace; any other write with `reply`, as before the
     // experiment. Either way the summary's own words without the earlier note a write carried in are
     // the same words: sent again they keep the note and the summary's time, so a summary he read stays
@@ -1768,15 +1770,16 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     // The whole kept beside a part carries no note; else the summary less the note at its end (carriedNote).
     const own = cur.reply ? (desc !== cur.reply ? desc?.trim() : carriedNote(cur).head) : undefined;
     const same = !!full && full.trim() === own;
-    if (!same && (whole ? full !== desc : text !== cur.reply)) {
+    if (opts.noteMade || (!same && (whole ? full !== desc : text !== cur.reply))) {
       if (cur.reply && !cur.replyAt) next.replyAt = legacySummaryAt(cur);
       setReply(next, text, by, source);
-      if (text && whole) {
-        next.replyIs = 'reply';
+      if (text && (whole || earlier)) {
+        if (whole) next.replyIs = 'reply';
         if (full !== text) next.replyWhole = full;
         if (earlier) next.replyEarlier = earlier;
         // Tied to the `reply` they were written beside (thread-reply-view.ts replyKeyOf).
         if (next.replyWhole !== undefined || next.replyEarlier) next.replyKey = replyKeyOf(text);
+        if (earlier && opts.noteMade?.seen) next.seenNote = replyKeyOf(text);
       }
       if (text) next.replyAt = at; else delete next.replyAt;
       // Whose words the summary is now: a line's, or anyone else's (thread-known.ts ackHoldsResult).
@@ -2068,7 +2071,7 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   file = stampLegacyReplyAt(file);
   const fromFound = find(file, fromId);
   const intoFound = find(file, intoId);
-  const from = preserveReaction(fromFound);
+  const from = ackAsMarks(preserveReaction(fromFound));
   // A thread Walnut closed by itself takes a join of its subject: it opens again (thread-settle.ts reopenSettled).
   let into = preserveReaction(settledByWalnut(intoFound) ? reopenSettled(intoFound, at) : intoFound);
   // A closed subject asked again is a new thread that follows it, never a reopened one.
@@ -2111,16 +2114,11 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   const hisOwn = by === 'human' || !!opts.userWords;
   const carry = from.opener || (opts.carry ?? !hisOwn) ? mergeCarryOf(from, into) : null;
   const carried = carry ? carriedSummaryOf(from, into, carry) : null;
-  // Words he has not read are never cut by a merge he did not make: both do not fit on one card.
-  if (carried?.cutUnread && !hisOwn) {
-    const n = carried.cutUnread;
-    throw refuse('cut_unread', new ThreadError('bad_input', 409, `Thread ${fromId} carries ${n.from} characters and ${intoId} ${n.into}, more than one card holds whole (${THREAD_REPLY_MAX}), and he has not read all of them: merging would cut them. Keep them apart, or shorten one with thread_update first.`));
-  }
   // A watch goes with the messages: the thread he watches is the one they are in now (his watch wins).
   const watched = into.watched?.by === 'human' ? into.watched : from.watched?.by === 'human' ? from.watched : into.watched ?? from.watched;
   // His words reach `into` now; under a summary carried from `from` they are where they were.
   // Each says the thread it came out of: a split of it later is an undo (ThreadMessage.mergedFrom).
-  const moved = arrived(from, into, at, opts.replyTurn, carry?.top ?? 'into').map((m) => ({ ...m, mergedFrom: fromId }));
+  const moved = arrived(from, into, at, opts.replyTurn, carry?.top ?? 'into').map((m) => ({ ...m, mergedFrom: fromId, mergedAt: at }));
   const messages = [...into.messages, ...moved].sort((a, b) => a.at.localeCompare(b.at));
   const wasIds = [...new Set([fromId, ...(from.was ?? []), ...(into.was ?? [])])].filter((id) => id !== intoId).slice(0, THREAD_WAS_MAX);
   // The phone buzz either one gave this absence stays with the merged thread (push/thread-push.ts).
@@ -2151,12 +2149,24 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
     ...turn,
   };
   if (carry && carried) applyCarry(next, from, into, carry, carried);
+  // Unread words of the moving card, on top or in the note, are read by nothing he did on this card before they came (the summary's own time stays).
+  if ((carry?.raises || carry?.underUnread) && carried) {
+    next.replyJoined = { key: replyKeyOf(next.reply), at };
+    // Nor by his Acknowledge of the kept summary's own box: the box holds both now.
+    if (carry.top === 'into' && next.entriesRead?.description) { const { description: _d, ...rest } = next.entriesRead; if (rest.opener) next.entriesRead = rest; else delete next.entriesRead; }
+  }
   // The kept card's combined replies (thread-compact.ts) stand only while their parts do: one that
   // names the summary this merge just rewrote goes, so its words are never read for the new summary.
   // The moving card's own record never comes along (mergedRecord keeps none).
   if (carry && carried && next.compact?.parts.some((p) => p.id === 'description')) delete next.compact;
   // A result he has not read on top is in his sight, unless the card waits on his decision or his words wait for the node.
-  if (carry?.raises && carried && next.state !== 'needs' && turn.state !== 'working') next.state = 'answered';
+  // A card whose own work goes on stays working when that result is an unread reply, which keeps the card in his sight by
+  // itself (hasUnreadReply): as answered it would close once he read it, its work still open. Where it stands is its own
+  // line then too. A result that is no reply (a card the node opened) shows only on an answered card.
+  if (carry?.raises && carried && next.state !== 'needs' && turn.state !== 'working') {
+    if (into.state !== 'working' || shownOnlyAnswered(next)) next.state = 'answered';
+    else lineFrom(next, into);
+  }
   // A snooze goes with the kept thread (mergedSnooze), but takes nothing from his sight: a card in it (a decision, a reply he has not
   // read, whatever its state) gets none, and loses its own when what is his to see came with the merge.
   const inSight = (t: OrgThread, other: string): boolean => shownToHim(t, sharedAnswers(file.threads.map((x) => (x.id === t.id ? t : x)).filter((x) => x.id !== other)), Date.parse(at));
@@ -2199,6 +2209,13 @@ function arrived(from: OrgThread, into: OrgThread, at: string, turn: ReplyTurn |
   return from.messages.map((m) => (m.answer || m.at >= s || (m.arrivedAt ?? '') >= at || inReplyTurn(m, turn) || (over && reachedAt(m) <= over) ? m : { ...m, arrivedAt: at }));
 }
 
+/** `next` says where it stands in `card`'s line. */
+function lineFrom(next: OrgThread, card: OrgThread): void {
+  if (card.latest) next.latest = card.latest; else { delete next.latest; delete next.latest_at; }
+  if (card.latest_at) next.latest_at = card.latest_at;
+  if (card.latestCut !== undefined) next.latestCut = card.latestCut; else delete next.latestCut;
+}
+
 /**
  * The kept card takes the summary the carry composed (thread-merge-carry.ts): written by the writer
  * of the words on top, at their time; on the kept card's own words its time, its line mark and its
@@ -2223,10 +2240,14 @@ function applyCarry(next: OrgThread, from: OrgThread, into: OrgThread, plan: Mer
   if (s.seenNote) next.seenNote = replyKeyOf(s.reply);
   // The newest line stays: the top card's, or with the moving first post on top the moving card's when it has one, else the kept one's.
   const line = o && !from.latest ? into : top;
-  if (line.latest) { next.latest = line.latest; if (line.latest_at) next.latest_at = line.latest_at; if (line.latestCut !== undefined) next.latestCut = line.latestCut; else delete next.latestCut; }
+  if (line.latest) lineFrom(next, line);
   // The card is no longer the write a line's mark names (thread-words-over.ts): its result is the summary now.
   if (plan.top !== 'into' || heldResult(into) !== undefined) delete next.wordsOver;
-  if (plan.top === 'into') return;
+  if (plan.top === 'into') {
+    // When an earlier merge brought these words, still true of them with the note added.
+    if (into.replyJoined?.key === replyKeyOf(into.reply)) next.replyJoined = { ...into.replyJoined, key: replyKeyOf(next.reply) };
+    return;
+  }
   next.replyAt = o ? o.at : from.replyAt ?? from.updatedAt;
   if (!o && from.lineReplyAt) next.lineReplyAt = from.lineReplyAt; else delete next.lineReplyAt;
 }
@@ -2402,7 +2423,7 @@ export function splitThreadMessage(file: ThreadsFile, threadId: string, messageI
   // The first message names a thread Walnut titled: it follows the message that is now first.
   if (!from.titled && from.messages.length) from.title = fallbackTitle(from.messages[0].text, lang);
   // Out on its own, the question whether it belongs there is answered, and where it came from is its own thread now.
-  const { mergedFrom, ...moved } = withoutJoin(msg);
+  const { mergedFrom, mergedAt: _mergedAt, ...moved } = withoutJoin(msg);
   const first = hisMessageThread(moved, { id: newId, title: fallbackTitle(msg.text, lang), createdAt: msg.at, updatedAt: at, by }, { split: at });
   const rest = cur.messages.filter((m) => m.id !== messageId && going.has(m.id)).map(withoutJoin);
   // The last message of a merged thread takes that thread's id and title along (OrgThread.was, wasBy): they name the thread its words are in.

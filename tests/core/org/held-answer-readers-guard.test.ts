@@ -56,6 +56,7 @@ function readers(): Map<string, boolean> {
 
 /** Readers for which holding words are rightly "an answer is there", each with why. */
 const NOT_OWED: Record<string, string> = {
+  'src/core/org/thread-merge-carry.ts > summaryParts': 'whether a reply on the card already holds the summary\'s words, holding words too, so a merge never writes them twice; it decides nothing about his being owed one',
   'src/core/org/thread-take-back.ts > decisionBack': 'the same as wordsTakenBack: any answer under his words means they were read, so nothing is put back',
   'src/core/org/thread-take-back.ts > wordsTakenBack': 'whether anything was written under his words: any answer, holding or not, means they were read, so they are never marked taken back',
   'src/core/org/thread-describe.ts > finished': 'looks for a link in every word of the thread, holding words too: one he can still reach there is not said again; it decides nothing about his being answered',
@@ -86,6 +87,7 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-requests-write.ts > answerWritten': 'threads_requests: whether this write put an answer on a message, holding words too: a word of the node on where the thread stands, as the answer slots it files read it',
   'src/core/org/thread-requests-write.ts > reactionOf': 'threads_requests: a message the node answered with anything was taken as a request, so it is no reaction',
   'src/core/org/thread-requests-write.ts > saidIn': 'threads_requests: which box says a reply he acted on; it compares the words shown, holding words or not, and decides nothing on whether they answer him',
+  'src/core/org/thread-requests-write.ts > saidIn': 'which stored replies are the words of the box he acknowledged, by their text: holding words of that box too, as the box shows them; whether the question is still owed is not its call',
   'web/src/components/org/ack-stay.ts > newerForHim': 'a card greyed by his choice leaves out his own words filed since while nothing is under them; any words of the node under them, holding words too, are news on the card, as readBase reads it',
   'web/src/components/org/ack-stay.ts > readBase': 'what a greyed card is drawn from leaves out his own new question from a box while nothing is under it; any words of the node under it, holding words too, are news on the card that end the stay',
   'src/core/org/reply-queued.ts > fenceTurn': 'a reply turn names his messages still queued with no answer; one with any answer was read by the node, as sawMessage reads it',
@@ -115,7 +117,6 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-describe.ts > describeInput': 'what was said on the thread, handed to the model that writes its description: holding words are part of it',
   'web/src/components/org/sent-on.ts > sentOnSince': 'whether his new message has any reply yet, holding words too: with one, the card is its task\'s doing again, not one he just sent on',
   'src/core/org/thread-one-record.ts > readByChoice': 'which answers have a read time only his choice on a decision wrote: the read time comes off, holding words too, so none reads as seen by it',
-  'src/core/org/thread-requests-write.ts > saidIn': 'which stored replies are the words of the box he acknowledged, by their text: holding words of that box too, as the box shows them; whether the question is still owed is not its call',
   'src/core/org/thread-unfinished.ts > saidOn': 'every word written on a merged or closed thread, by whom, handed to the model that says whether something was left undone: holding words are part of it',
   'src/core/org/reflection/told-wrong.ts > toldSince': 'every text he could read since a time, for the daily count of things told wrong: holding words were read by him too',
   'src/core/org/thread-reply-standing.ts > replyStanding': 'the time of the node\'s newest word for "his last message has a reply": cardView and threadOverdue add the held fact beside it',
@@ -141,6 +142,7 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-settle-run.ts > actsWaitedOut': 'his act with no reply of any kind, holding words too: a card with one settles at its turn end or by its reply (QA r33)',
   'src/core/org/thread-settle-run.ts > touchedSince': 'whether his act has any reply yet, holding words too: its turn ran, so its card settles at that turn end',
   'src/core/org/threads-model.ts > recordReaction': 'read marks on what the node said before his reaction',
+  'src/core/org/thread-answer-ack.ts > ackAsMarks': 'his Acknowledge of the whole card, which reads holding words too (exchangesOf beforeAck), as a mark on each answer a merge moves',
   'src/core/org/threads-model.ts > preserveReaction': 'an old known mark gives read times to the answers it covered; holding words with real words are left to his own act there (heldForHisAct), and the held fact is asked when reading',
   'src/core/org/threads-model.ts > withoutErrorAnswer': 'an engine error kept as an answer comes off',
   'src/core/org/turn-queued.ts > queuedOnThreads': 'a message with any answer, holding words included, was taken by the CLI: never one its queue holds back nor one he took back unanswered',

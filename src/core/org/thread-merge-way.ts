@@ -54,7 +54,7 @@ import { LEFT_OPEN_ARG } from './thread-agent-files-switch.js';
  * enumerates the refusals in the source against it): a refusal added later with no case there fails it.
  */
 export const MERGE_REFUSALS = [
-  'same_thread', 'into_closed', 'from_closed', 'folded', 'two_decisions', 'stays', 'join', 'cut_unread',
+  'same_thread', 'into_closed', 'from_closed', 'folded', 'two_decisions', 'stays', 'join',
 ] as const;
 export type MergeRefusal = typeof MERGE_REFUSALS[number];
 

@@ -19,7 +19,7 @@
  */
 import { STATUS5_WORDS } from './status-words.js';
 import { owesAnswer } from './thread-done-kind.js';
-import { hasThreadNews, lineWordsSinceAck, readsAsReaction, snoozedNow, watchedNow, type AckPlace, type AckPlaced, type ViewThread } from './thread-view.js';
+import { hasThreadNews, lineWordsSinceAck, readsAsReaction, snoozedNow, summaryReachedAt, watchedNow, type AckPlace, type AckPlaced, type ViewThread } from './thread-view.js';
 
 /**
  * How long the node has to place a thread he acknowledged before Walnut does, and how long one
@@ -60,7 +60,7 @@ export function inAcknowledged(t: AckShape): boolean {
 }
 
 /** The node wrote more on it since his Acknowledge, in words of its own (a routine line's are none: thread-view.ts lineWordsSinceAck). Pure. */
-export const saidMoreSinceAck = (t: ViewThread): boolean => !!t.ackedAt && !!t.replyAt && t.replyAt > t.ackedAt && !lineWordsSinceAck(t);
+export const saidMoreSinceAck = (t: ViewThread): boolean => !!t.ackedAt && !!t.replyAt && summaryReachedAt(t) > t.ackedAt && !lineWordsSinceAck(t);
 
 /**
  * Its result is his and he owes nothing on it: over for him, Done at once (2026-12-23, the user: "if
@@ -138,7 +138,7 @@ export function knownStep(t: ViewThread & { state: string }, open: boolean, now:
  */
 export function ackHoldsResult(t: ViewThread & { state: string }): boolean {
   if (t.closed || !quietSinceAck(t) || t.ackedResult === false) return false;
-  return !(t.state === 'answered' && t.replyAt && t.replyAt > t.ackedAt! && !lineWordsSinceAck(t));
+  return !(t.state === 'answered' && t.replyAt && summaryReachedAt(t) > t.ackedAt! && !lineWordsSinceAck(t));
 }
 
 /** `lineReplyAt` once the summary is not a status line's own (threads-model.ts updateThread). */

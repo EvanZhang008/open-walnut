@@ -294,8 +294,8 @@ enum OrgThreadBoxes {
                 open.append(b)
                 continue
             }
-            // The node's own news, no question of his: an update; on a decision card, the question.
-            if x.decision && decision == nil {
+            // The node's own news, no question of his: an update; on a decision card, the question (never a result a merge brought).
+            if x.decision && decision == nil && !e.joined {
                 decision = Box(key: "decision", kind: .decision, messages: [], text: e.text, at: e.at)
                 continue
             }
@@ -378,10 +378,12 @@ enum OrgThreadBoxes {
             out.append(EarlierUpdate(key: "previous:\(e.key)", text: p.text.trimmingCharacters(in: .whitespacesAndNewlines), at: p.at,
                                      ack: OrgThreadAckSeen(id: "description", at: p.at), before: e.key))
         }
-        guard let note = OrgThreadEntries.carriedNoteText(t) else { return out }
+        // A result a merge brought that is an entry of its own is that box.
+        guard !entries.contains(where: \.joined), let note = OrgThreadEntries.carriedNoteText(t) else { return out }
         let said = [OrgThreadEntries.splitEarlier(OrgThreadEntries.descriptionOf(t)).head, t.opener?.text] + xs.map { $0.answer?.text } + out.map(\.text)
         if said.contains(where: { $0.map { saysNote($0, note) } ?? false }) { return out }
-        out.append(EarlierUpdate(key: noteKey, text: note, unread: OrgThreadEntries.descriptionUnread(t) && t.closed == nil,
+        out.append(EarlierUpdate(key: noteKey, text: note, unread: OrgThreadEntries.descriptionUnread(t) && t.closed == nil && !OrgThreadEntries.noteSeen(t)
+                                     && t.entriesRead?.description != OrgThreadEntries.summaryAt(t),
                                  under: OrgThreadEntries.summaryAt(t)))
         return out
     }

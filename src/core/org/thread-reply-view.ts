@@ -115,7 +115,7 @@ interface HostTimes { replyAt?: string; updatedAt?: string; by?: string }
 export const HOST_MS = 60_000;
 
 /** What a thread keeps beside its `reply` (threads-model.ts OrgThread): read only here. */
-export interface Described { reply?: string; replyWhole?: string; replyEarlier?: string; replyKey?: string; seenNote?: string }
+export interface Described { reply?: string; replyWhole?: string; replyEarlier?: string; replyKey?: string; seenNote?: string; replyJoined?: { key: string; at: string } }
 /** The whole and the note were written beside the `reply` it holds now. Pure. */
 const besideReply = (t: Described): boolean => !!t.replyKey && t.replyKey === replyKeyOf(t.reply);
 /** It holds a whole or a note written beside another `reply`: the next write drops them. Pure. */
@@ -164,6 +164,21 @@ export function withoutCarriedNote<T extends Described>(t: T, words: string): T 
 }
 
 /**
+ * `t` with `head` as its summary. A merge's marks (the note holds only words he had read, thread-view.ts
+ * summaryReadText; when it brought the summary) name the stored `reply`: they go on, rebased onto the
+ * summary sent; a stale one goes no further. Pure.
+ */
+function rebased<T extends Described>(t: T, head: string): T {
+  const [out, stored] = [{ ...t, reply: head }, replyKeyOf(t.reply)];
+  if (t.seenNote === stored) out.seenNote = replyKeyOf(head); else delete out.seenNote;
+  if (t.replyJoined?.key === stored) out.replyJoined = { ...t.replyJoined, key: replyKeyOf(head) }; else delete out.replyJoined;
+  return out;
+}
+
+/** The note under the summary holds only words he had read before a merge put it there (OrgThread.seenNote). Pure. */
+export const noteSeen = (t: Described): boolean => !!t.seenNote && t.seenNote === replyKeyOf(t.reply);
+
+/**
  * A thread as a client draws it (2026-12-05, one reply is one thing, point 7): the summary without the
  * earlier note a write carried into its end, and that note in its own field, `replyEarlier`, tied to
  * the summary sent (`replyKey`), so a client never draws it inside the summary and never compares it
@@ -175,14 +190,16 @@ export function withoutCarriedNote<T extends Described>(t: T, words: string): T 
  */
 export function drawnSummary<T extends Described>(t: T): T {
   if (!t.reply) return t;
+  // A summary longer than `reply` holds, with its note written into its end: the note is whole in the whole alone.
+  const long = t.replyWhole !== undefined && besideReply(t) && !earlierNoteOf(t) ? splitEarlier(t.replyWhole) : undefined;
   const { head, note } = carriedNote(t);
+  if (long?.note && long.head) {
+    const drawn = head && note ? head : t.reply;
+    return { ...rebased(t, drawn), replyWhole: long.head, replyEarlier: long.note, replyKey: replyKeyOf(drawn) };
+  }
   if (!note || !head) return t;
-  const out: T = { ...t, reply: head, replyEarlier: earlierNoteOf(t) ?? note, replyKey: replyKeyOf(head) };
+  const out: T = { ...rebased(t, head), replyEarlier: earlierNoteOf(t) ?? note, replyKey: replyKeyOf(head) };
   if (out.replyWhole !== undefined && !besideReply(t)) delete out.replyWhole;
-  // A merge's mark that the note holds only words he had read (thread-view.ts summaryReadText) names the
-  // stored `reply`: it goes on, rebased onto the summary sent; a stale one goes no further.
-  if (t.seenNote && t.seenNote === replyKeyOf(t.reply)) out.seenNote = replyKeyOf(head);
-  else delete out.seenNote;
   return out;
 }
 

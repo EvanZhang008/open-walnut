@@ -1582,6 +1582,349 @@
      "earlierNew": 1
     }
    }
+  },
+  {
+   "name": "merged: an answer from another card, older than his Acknowledge here, which he pressed before it came: still his to read",
+   "thread": {
+    "id": "th-00000000d1a",
+    "title": "Orchard rows",
+    "state": "answered",
+    "createdAt": "2026-12-05T20:00:00.000Z",
+    "updatedAt": "2026-12-05T20:20:00.000Z",
+    "messages": [
+     {
+      "id": "tm-00000d1a01",
+      "at": "2026-12-05T20:01:00.000Z",
+      "text": "Is the north row pruned?",
+      "via": "chat",
+      "readsNothing": true,
+      "answer": {
+       "text": "The north row was pruned on Friday and the cut wood is stacked.",
+       "at": "2026-12-05T20:02:00.000Z",
+       "part": true
+      },
+      "mergedFrom": "th-00000000d1b",
+      "mergedAt": "2026-12-05T20:20:00.000Z"
+     },
+     {
+      "id": "tm-00000d1a02",
+      "at": "2026-12-05T20:05:00.000Z",
+      "text": "Does the gate close?",
+      "via": "chat",
+      "readsNothing": true,
+      "answer": {
+       "text": "The gate hinge is oiled and it closes by itself.",
+       "at": "2026-12-05T20:06:00.000Z",
+       "part": true
+      },
+      "readAt": "2026-12-05T20:10:00.000Z"
+     }
+    ],
+    "reply": "The gate hinge is oiled and it closes by itself.",
+    "replyAt": "2026-12-05T20:06:00.000Z",
+    "replyIs": "reply",
+    "ackedAt": "2026-12-05T20:10:00.000Z",
+    "reactedAt": "2026-12-05T20:10:00.000Z"
+   },
+   "expected": {
+    "reply_of": "tm-00000d1a02",
+    "summaryUnread": false,
+    "listed": true,
+    "entries": [
+     {
+      "kind": "exchange",
+      "key": "tm-00000d1a01",
+      "ackId": "tm-00000d1a01"
+     }
+    ],
+    "heldOpen": [
+     false,
+     false
+    ],
+    "known": [
+     false,
+     true
+    ],
+    "drawn": {
+     "reply": "The gate hinge is oiled and it closes by itself.",
+     "replyEarlier": null
+    },
+    "boxes": {
+     "open": 1,
+     "earlierNew": 0
+    }
+   }
+  },
+  {
+   "name": "merged: the same answer, his Acknowledge pressed after it came: read",
+   "thread": {
+    "id": "th-00000000d1c",
+    "title": "Orchard rows",
+    "state": "answered",
+    "createdAt": "2026-12-05T20:00:00.000Z",
+    "updatedAt": "2026-12-05T20:20:00.000Z",
+    "messages": [
+     {
+      "id": "tm-00000d1a01",
+      "at": "2026-12-05T20:01:00.000Z",
+      "text": "Is the north row pruned?",
+      "via": "chat",
+      "readsNothing": true,
+      "answer": {
+       "text": "The north row was pruned on Friday and the cut wood is stacked.",
+       "at": "2026-12-05T20:02:00.000Z",
+       "part": true
+      },
+      "mergedFrom": "th-00000000d1b",
+      "mergedAt": "2026-12-05T20:20:00.000Z"
+     },
+     {
+      "id": "tm-00000d1a02",
+      "at": "2026-12-05T20:05:00.000Z",
+      "text": "Does the gate close?",
+      "via": "chat",
+      "readsNothing": true,
+      "answer": {
+       "text": "The gate hinge is oiled and it closes by itself.",
+       "at": "2026-12-05T20:06:00.000Z",
+       "part": true
+      },
+      "readAt": "2026-12-05T20:10:00.000Z"
+     }
+    ],
+    "reply": "The gate hinge is oiled and it closes by itself.",
+    "replyAt": "2026-12-05T20:06:00.000Z",
+    "replyIs": "reply",
+    "ackedAt": "2026-12-05T20:25:00.000Z",
+    "reactedAt": "2026-12-05T20:25:00.000Z"
+   },
+   "expected": {
+    "reply_of": "tm-00000d1a02",
+    "summaryUnread": false,
+    "listed": false,
+    "entries": [],
+    "heldOpen": [
+     false,
+     false
+    ],
+    "known": [
+     true,
+     true
+    ],
+    "drawn": {
+     "reply": "The gate hinge is oiled and it closes by itself.",
+     "replyEarlier": null
+    },
+    "boxes": {
+     "open": 0,
+     "earlierNew": 0
+    }
+   }
+  },
+  {
+   "name": "merged: a summary from another card, older than what he did here before it came: still his to read",
+   "thread": {
+    "id": "th-00000000d1d",
+    "title": "Orchard rows",
+    "state": "answered",
+    "createdAt": "2026-12-05T20:00:00.000Z",
+    "updatedAt": "2026-12-05T20:20:00.000Z",
+    "opener": {
+     "text": "The orchard round is planned.",
+     "at": "2026-12-05T20:00:00.000Z",
+     "from": "task"
+    },
+    "messages": [],
+    "reply": "The north row was pruned on Friday and the cut wood is stacked.",
+    "replyAt": "2026-12-05T20:02:00.000Z",
+    "ackedAt": "2026-12-05T20:10:00.000Z",
+    "reactedAt": "2026-12-05T20:10:00.000Z",
+    "replyJoined": {
+     "key": "c18363d4",
+     "at": "2026-12-05T20:20:00.000Z"
+    }
+   },
+   "expected": {
+    "reply_of": null,
+    "summaryUnread": true,
+    "listed": true,
+    "entries": [
+     {
+      "kind": "description",
+      "key": "description"
+     }
+    ],
+    "heldOpen": [],
+    "known": [
+     true
+    ],
+    "drawn": {
+     "reply": "The north row was pruned on Friday and the cut wood is stacked.",
+     "replyEarlier": null
+    },
+    "boxes": {
+     "open": 1,
+     "earlierNew": 0
+    }
+   }
+  },
+  {
+   "name": "merged: another card's result under a decision he had read: a box of its own, his to read",
+   "thread": {
+    "id": "th-00000000d1e",
+    "title": "Orchard rows",
+    "state": "needs",
+    "createdAt": "2026-12-05T20:00:00.000Z",
+    "updatedAt": "2026-12-05T20:20:00.000Z",
+    "messages": [
+     {
+      "id": "tm-00000d1e01",
+      "at": "2026-12-05T20:05:00.000Z",
+      "text": "Which wire do we take?",
+      "via": "chat",
+      "readsNothing": true,
+      "answer": {
+       "text": "Steel wire or cord for the north row?",
+       "at": "2026-12-05T20:06:00.000Z",
+       "part": true
+      },
+      "readAt": "2026-12-05T20:10:00.000Z"
+     }
+    ],
+    "reply": "Steel wire or cord for the north row?\n\n**Earlier on this card:** The gate hinge is oiled and it closes by itself, and the latch was moved up by a hand.",
+    "replyAt": "2026-12-05T20:06:00.000Z",
+    "reactedAt": "2026-12-05T20:10:00.000Z",
+    "replyJoined": {
+     "key": "6465a6ce",
+     "at": "2026-12-05T20:20:00.000Z"
+    }
+   },
+   "expected": {
+    "reply_of": "tm-00000d1e01",
+    "summaryUnread": true,
+    "listed": true,
+    "entries": [
+     {
+      "kind": "description",
+      "key": "description"
+     }
+    ],
+    "heldOpen": [
+     false
+    ],
+    "known": [
+     true
+    ],
+    "drawn": {
+     "reply": "Steel wire or cord for the north row?",
+     "replyEarlier": "The gate hinge is oiled and it closes by itself, and the latch was moved up by a hand."
+    },
+    "boxes": {
+     "open": 1,
+     "earlierNew": 0
+    }
+   }
+  },
+  {
+   "name": "merged: the same under a decision the node asked by itself",
+   "thread": {
+    "id": "th-00000000d1f",
+    "title": "Orchard rows",
+    "state": "needs",
+    "createdAt": "2026-12-05T20:00:00.000Z",
+    "updatedAt": "2026-12-05T20:20:00.000Z",
+    "opener": {
+     "text": "The wire is worn.",
+     "at": "2026-12-05T20:00:00.000Z",
+     "from": "task"
+    },
+    "messages": [],
+    "reply": "Steel wire or cord for the north row?\n\n**Earlier on this card:** The gate hinge is oiled and it closes by itself, and the latch was moved up by a hand.",
+    "replyAt": "2026-12-05T20:06:00.000Z",
+    "reactedAt": "2026-12-05T20:10:00.000Z",
+    "replyJoined": {
+     "key": "6465a6ce",
+     "at": "2026-12-05T20:20:00.000Z"
+    }
+   },
+   "expected": {
+    "reply_of": null,
+    "summaryUnread": true,
+    "listed": true,
+    "entries": [
+     {
+      "kind": "description",
+      "key": "description"
+     }
+    ],
+    "heldOpen": [],
+    "known": [
+     true
+    ],
+    "drawn": {
+     "reply": "Steel wire or cord for the north row?",
+     "replyEarlier": "The gate hinge is oiled and it closes by itself, and the latch was moved up by a hand."
+    },
+    "boxes": {
+     "open": 1,
+     "earlierNew": 0
+    }
+   }
+  },
+  {
+   "name": "merged: the same, acknowledged by its own key: read, the decision still open",
+   "thread": {
+    "id": "th-00000000d20",
+    "title": "Orchard rows",
+    "state": "needs",
+    "createdAt": "2026-12-05T20:00:00.000Z",
+    "updatedAt": "2026-12-05T20:20:00.000Z",
+    "messages": [
+     {
+      "id": "tm-00000d1e01",
+      "at": "2026-12-05T20:05:00.000Z",
+      "text": "Which wire do we take?",
+      "via": "chat",
+      "readsNothing": true,
+      "answer": {
+       "text": "Steel wire or cord for the north row?",
+       "at": "2026-12-05T20:06:00.000Z",
+       "part": true
+      },
+      "readAt": "2026-12-05T20:10:00.000Z"
+     }
+    ],
+    "reply": "Steel wire or cord for the north row?\n\n**Earlier on this card:** The gate hinge is oiled and it closes by itself, and the latch was moved up by a hand.",
+    "replyAt": "2026-12-05T20:06:00.000Z",
+    "reactedAt": "2026-12-05T20:10:00.000Z",
+    "replyJoined": {
+     "key": "6465a6ce",
+     "at": "2026-12-05T20:20:00.000Z"
+    },
+    "entriesRead": {
+     "description": "2026-12-05T20:06:00.000Z"
+    }
+   },
+   "expected": {
+    "reply_of": "tm-00000d1e01",
+    "summaryUnread": false,
+    "listed": true,
+    "entries": [],
+    "heldOpen": [
+     false
+    ],
+    "known": [
+     true
+    ],
+    "drawn": {
+     "reply": "Steel wire or cord for the north row?",
+     "replyEarlier": "The gate hinge is oiled and it closes by itself, and the latch was moved up by a hand."
+    },
+    "boxes": {
+     "open": 0,
+     "earlierNew": 0
+    }
+   }
   }
  ]
 }

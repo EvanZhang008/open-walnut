@@ -7,6 +7,7 @@
 import { log } from '../../logging/index.js';
 import { cardView, shownToHim, snoozedNow } from './thread-view.js';
 import { mergeThreads, threadIdNow, type OrgThread, type ThreadsFile, type ThreadState } from './threads-model.js';
+import { descriptionOf, earlierNoteOf } from './thread-reply-view.js';
 import { withoutEarlier } from './thread-one-matter.js';
 import { isOpen, notItsWords } from './thread-audit-rules.js';
 import type { DupReason } from './thread-dup-words.js';
@@ -71,10 +72,11 @@ export function losesNothing(from: OrgThread, into: OrgThread, now: number, acro
     return false;
   }
   const flat = (s: string | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
-  const shownNow = flat(merged.reply);
+  // Whole: what does not fit in one summary is kept beside it (thread-merge-carry.ts), and drawn.
+  const shownNow = flat([merged.reply, descriptionOf(merged), earlierNoteOf(merged)].filter(Boolean).join('\n'));
   for (const t of [from, into]) {
     // A card a status line's words went above a result he has not read: those words and that result (thread-words-over.ts).
-    for (const own of [flat(withoutEarlier(t.reply ?? '')), flat(heldResult(t))]) if (own && !shownNow.includes(own)) return false;
+    for (const own of [flat(withoutEarlier(descriptionOf(t) ?? '')), flat(heldResult(t))]) if (own && !shownNow.includes(own)) return false;
   }
   const unreadOf = (t: OrgThread) => cardView(t).unread.flatMap((x) => (x.answer ? [`${x.answer.at}\n${x.answer.text}`] : []));
   const after = new Set(unreadOf(merged));

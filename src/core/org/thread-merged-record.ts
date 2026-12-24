@@ -65,7 +65,7 @@ export function keptSig(v: unknown): string {
 export function mergeKeptOf(from: OrgThread, into: OrgThread, next: OrgThread, branches: readonly string[]): MergeKept {
   const { messages, mergeKept: _older, ...rest } = from;
   const marks: NonNullable<MergeKept['marks']> = {};
-  for (const m of messages) if (m.mergedFrom || m.arrivedAt) marks[m.id] = { ...(m.mergedFrom ? { mergedFrom: m.mergedFrom } : {}), ...(m.arrivedAt ? { arrivedAt: m.arrivedAt } : {}) };
+  for (const m of messages) if (m.mergedFrom || m.arrivedAt) marks[m.id] = { ...(m.mergedFrom ? { mergedFrom: m.mergedFrom, ...(m.mergedAt ? { mergedAt: m.mergedAt } : {}) } : {}), ...(m.arrivedAt ? { arrivedAt: m.arrivedAt } : {}) };
   const changed: Record<string, KeptField> = {};
   const [a, b] = [into as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>];
   for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
@@ -84,7 +84,7 @@ export function validMergeKept(v: unknown, id: string): MergeKept | undefined {
   const into: Record<string, KeptField> = {};
   for (const [k, f] of Object.entries(x.into)) if (obj(f) && isStr(f.left) && !INTO_OWN_RULE.has(k)) into[k] = { ...(f.was !== undefined ? { was: f.was } : {}), left: f.left };
   const marks: NonNullable<MergeKept['marks']> = {};
-  for (const [k, m] of Object.entries(obj(x.marks) ? x.marks : {})) if (obj(m)) marks[k] = { ...(isStr(m.mergedFrom) ? { mergedFrom: m.mergedFrom } : {}), ...(isStr(m.arrivedAt) ? { arrivedAt: m.arrivedAt } : {}) };
+  for (const [k, m] of Object.entries(obj(x.marks) ? x.marks : {})) if (obj(m)) marks[k] = { ...(isStr(m.mergedFrom) ? { mergedFrom: m.mergedFrom, ...(isStr(m.mergedAt) ? { mergedAt: m.mergedAt } : {}) } : {}), ...(isStr(m.arrivedAt) ? { arrivedAt: m.arrivedAt } : {}) };
   const branches = Array.isArray(x.branches) ? x.branches.filter(isStr) : [];
   const { messages: _none, ...from } = x.from as Record<string, unknown>;
   return { from: from as MergeKept['from'], ...(Object.keys(marks).length ? { marks } : {}), into, ...(branches.length ? { branches } : {}) };

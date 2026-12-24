@@ -142,13 +142,15 @@ enum OrgThreadEntries {
             let answer = first.answer
             var isKnown = false
             if let answer {
-                let later = m[j...].contains { readsWhatCameBefore($0) && readAfter(at: answer.at, text: answer.text, hisAt: $0.at) }
+                // On this card since: what he did here before a merge brought it never read it (server joinedCardAt).
+                let joined = first.mergedAt ?? ""
+                let later = m[j...].contains { readsWhatCameBefore($0) && $0.at > joined && readAfter(at: answer.at, text: answer.text, hisAt: $0.at) }
                 // His own Acknowledge of this answer (`ack_answer`) marks its message read.
                 let read = messages.contains { ($0.readAt.map { !$0.isEmpty && $0 >= seenFrom(answer) }) ?? false }
                 let marked = reacted == nil && !m.contains { !($0.readAt ?? "").isEmpty } && knownThrough >= i
-                    && (t.known?.at.map { $0 >= seenFrom(answer) } ?? true)
+                    && (t.known?.at.map { $0 >= seenFrom(answer) } ?? true) && (joined.isEmpty || (t.known?.at ?? "") > joined)
                 // His Acknowledge covers every answer given before it.
-                let beforeAck = t.ackedAt.map { $0 >= answer.at } ?? false
+                let beforeAck = t.ackedAt.map { $0 >= answer.at && $0 > joined } ?? false
                 // Holding words or a hand-off row the node's later result replaced: history (holdReplaced).
                 // Holding words filed before threads_holding_ack came on: read (heldBeforeSwitch); every
                 // later one is read by exactly the rules above, as an answer is.
@@ -218,10 +220,10 @@ enum OrgThreadEntries {
         return (whole ?? t.reply ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// The description is the head of a part the list read left whole out of (`replyWhole`), so the
+    /// The description is the head of a long one (a reply's part, two results a merge kept whole) the list read left whole out of (`replyWhole`), so the
     /// card reads the thread whole once (`OrgThreadsStore.loadWhole`).
     static func descriptionCut(_ t: OrgThread) -> Bool {
-        t.replyIs == "reply" && t.replyWhole == nil
+        t.replyWhole == nil
             && (t.reply?.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("\u{2026}") ?? false)
     }
 
@@ -287,11 +289,35 @@ enum OrgThreadEntries {
         t.messages.reduce(t.reactedAt ?? "") { last, m in readsWhatCameBefore(m) && m.at > last ? m.at : last }
     }
 
+    /// When a merge put the summary on this card, "" for one written here (server summaryJoinedAt).
+    static func summaryJoinedAt(_ t: OrgThread) -> String {
+        t.replyJoined.flatMap { $0.key == replyKeyOf(t.reply) ? $0.at : nil } ?? ""
+    }
+
+    /// The note under the summary holds only words he had read before a merge put it there (server noteSeen).
+    static func noteSeen(_ t: OrgThread) -> Bool {
+        guard let mark = t.seenNote, !mark.isEmpty else { return false }
+        return mark == replyKeyOf(t.reply)
+    }
+
+    /// A merge put a result he has not read under this summary, and he has not read it since (server joinedNoteUnread).
+    static func joinedNoteUnread(_ t: OrgThread) -> Bool {
+        let joined = summaryJoinedAt(t)
+        guard !joined.isEmpty, !noteSeen(t), let note = carriedNoteText(t), let at = describedAt(t),
+              t.entriesRead?.description != at else { return false }
+        let last = reactionAt(t)
+        if last > joined, readAfter(at: joined, text: note, hisAt: last) { return false }
+        if t.known?.by == "human", let k = t.known?.at, k > joined { return false }
+        return true
+    }
+
     /// Its summary is a status line's, written after he acknowledged its result with no word of his
     /// since: the node's routine words, never news for him (server lineWordsSinceAck). The line wrote
     /// it while `lineReplyAt` equals `replyAt`; before that mark existed, a line moved its state after the ack.
     static func lineWordsSinceAck(_ t: OrgThread) -> Bool {
         guard let acked = t.ackedAt, t.ackedResult != false, let replyAt = t.replyAt, replyAt > acked else { return false }
+        // A merge brought them here since: a result of another card, no routine words about this one's.
+        if summaryJoinedAt(t) > acked { return false }
         if t.messages.contains(where: { $0.at > acked && readsAsReaction($0) }) { return false }
         if let line = t.lineReplyAt { return line == replyAt }
         return t.lineState.map { $0 >= acked } ?? false
@@ -305,7 +331,8 @@ enum OrgThreadEntries {
         if t.reply_of != nil || mayHaveHost(t) {
             var his = t
             if let k = t.known, k.by != "human" { his.known = nil }
-            if let host = hostOf(his, exchanges(his)) { return !host.known && !isInterim(host) }
+            // Unless a merge put another card's result under it: that is read by its own Acknowledge.
+            if let host = hostOf(his, exchanges(his)) { return (!host.known && !isInterim(host)) || joinedNoteUnread(t) }
         }
         // A summary no answer holds (the node's own update) is read only by him: its own Acknowledge,
         // a whole-card press or his reaction after it; reading a later answer never reads it.
@@ -313,10 +340,13 @@ enum OrgThreadEntries {
         guard !reply.isEmpty, let summary = describedAt(t) else { return false }
         // He acknowledged this description on its own (its box): read while it is still the one of that time.
         if t.entriesRead?.description == summary { return false }
-        let reaction = reactionAt(t)
+        // What he did here before a merge brought it never read it (server summaryJoinedAt).
+        let joined = summaryJoinedAt(t)
+        let last = reactionAt(t)
+        let reaction = last > joined ? last : ""
         let reacted = readAfter(at: summary, text: summaryReadText(t), hisAt: reaction) ? reaction : ""
         var read = reacted
-        if t.known?.by == "human", let at = t.known?.at, !at.isEmpty, at > reacted { read = at }
+        if t.known?.by == "human", let at = t.known?.at, !at.isEmpty, at > joined, at > reacted { read = at }
         return summary > read && (t.replyAt != nil || (t.known == nil && t.reactedAt == nil)) && !lineWordsSinceAck(t)
     }
 
@@ -346,6 +376,8 @@ enum OrgThreadEntries {
         var described = false
         /// The result the description replaced before he saw it, folded under the entry.
         var earlier: String? = nil
+        /// A result a merge brought under the description, not its own words: never the decision (server `joined`).
+        var joined = false
         /// The description older than this answer, the newest drawn: what the card said before it.
         var previous: Previous? = nil
         /// The message to acknowledge this entry by (`ack_answer`); none on a node entry.
@@ -390,7 +422,13 @@ enum OrgThreadEntries {
         // A description no exchange answered (a thread_update's summary), while unread: its own entry
         // when newer than every answer drawn; older, the newest answer's previous summary.
         let at = describedAt(t)
-        if !description.isEmpty, host == nil, descriptionUnread(t) {
+        // A result a merge brought, where the description is an answer's or the decision's box: an entry of its own.
+        let joined = (host != nil || t.state == "needs") && joinedNoteUnread(t) ? carriedNoteText(t) : nil
+        if let joined {
+            var e = Entry(key: "description", kind: .description, exchange: nil, text: joined, at: at ?? "")
+            e.joined = true
+            out.append(e)
+        } else if !description.isEmpty, host == nil, descriptionUnread(t) {
             let newestIdx = out.indices.filter { out[$0].kind == .exchange }.max { out[$0].at < out[$1].at }
             if let i = newestIdx, let at, at < out[i].at {
                 out[i].previous = .init(text: description, at: at)
@@ -400,7 +438,7 @@ enum OrgThreadEntries {
         }
         // The earlier note goes with the description's entry, unless an entry already says it.
         let note = (descriptionUnread(t) ? earlierNote(t) : nil) ?? inlineNote
-        if let note, !out.contains(where: { answerIsDescription($0.text, note, isReply: true) }) {
+        if let note, joined == nil, !out.contains(where: { answerIsDescription($0.text, note, isReply: true) }) {
             let owner = out.firstIndex { $0.kind == .description || ($0.exchange != nil && host != nil && $0.exchange?.id == host?.id) }
                 ?? out.firstIndex { $0.previous != nil }
             if let owner { out[owner].earlier = note }

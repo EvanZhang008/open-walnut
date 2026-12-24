@@ -71,6 +71,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/thread-view.ts > readAfter': [1, 'the pass-through itself: the reading time of the words it is given'],
   'src/core/org/thread-view.ts > exchangesOfNow': [3, 'the first post and an answer, each its own words, against his reaction or a message after them'],
   'src/core/org/thread-view.ts > summaryUnreadNow': [1, 'the summary: summaryReadText'],
+  'src/core/org/thread-view.ts > joinedNoteUnread': [1, 'a result a merge put under the summary, its own words, since the merge'],
   'src/core/org/thread-settle.ts > answerUnseen': [1, 'the summary: summaryReadText'],
   'src/core/org/thread-settle.ts > settleVerdict': [1, 'the summary: summaryReadText'],
   'src/core/org/thread-reacted.ts > reactedSince': [1, 'the pass-through: a word of the node its caller gives, against his last reaction'],

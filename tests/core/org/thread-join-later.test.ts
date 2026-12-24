@@ -6,7 +6,7 @@
  * options, letter and choice):
  *   - his answer from the card (a button or his Follow up: fileMessage files it on the thread, which
  *     leaves needs for working and drops its options) -> joined while his card is out of his sight;
- *     an answered card of his he sees waits until the node answers the decision card, then joins;
+ *     so is an answered card of his he sees: what he had not read there stays unread on the card it joins, so in his sight;
  *   - the node settles it (updateThread state answered) -> joined;
  *   - a decision letter answered for him (settleLetterThread for_him: answered, letter done) -> joined;
  *     answered by him (kind his: the thread closes as acked) -> given up, the target closed;
@@ -116,10 +116,10 @@ describe('the refused join is kept on the moving thread', () => {
 })
 
 describe('the join is made when the decision ends, by each way it ends', () => {
-  type Outcome = 'joined' | 'waits' | 'target_set_aside'
+  type Outcome = 'joined' | 'target_set_aside'
   const ended: Array<[string, (f: ThreadsFile) => ThreadsFile, Outcome, Outcome]> = [
     // [way, the write that ends it, outcome with his card unanswered, outcome with his card answered]
-    ['his answer from the card (a button or his Follow up)', (f) => answerFromCard(f), 'joined', 'waits'],
+    ['his answer from the card (a button or his Follow up)', (f) => answerFromCard(f), 'joined', 'joined'],
     ['the node settles it', (f) => nodeAnswers(f), 'joined', 'joined'],
     // No word of his, and not set aside: the node took its question back and works on. His answered card joins it too: the
     // merge carries its summary onto the working card (every merge but his own carries), so the card stays in his sight.
@@ -139,13 +139,6 @@ describe('the join is made when the decision ends, by each way it ends', () => {
           expect(threadIdNow(due.file, HIS)).toBe(DEC)
           // A card he saw is still in his sight, merged.
           if (card === 'answered') expect(shownToHim(find(due.file, DEC), undefined, Date.parse(T2))).toBe(true)
-        } else if (outcome === 'waits') {
-          // His card stays in sight and keeps the mark; the node's answer on the decision card makes the join.
-          expect(due).toEqual({ file: kept, made: [], dropped: [] })
-          expect(shownToHim(find(kept, HIS), undefined, Date.parse(T2))).toBe(true)
-          const after = joinsDue(nodeAnswers(kept, T3), T3)!
-          expect(after.made).toEqual([{ from: HIS, into: DEC, waitedMs: expect.any(Number) }])
-          expect(shownToHim(find(after.file, DEC), undefined, Date.parse(T3))).toBe(true)
         } else {
           expect(due.made).toEqual([])
           expect(due.dropped).toMatchObject([{ from: HIS, into: DEC, reason: outcome }])

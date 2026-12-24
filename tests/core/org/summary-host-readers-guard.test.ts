@@ -53,7 +53,7 @@ const COMPARE = /===|!==|\.includes\(|startsWith\(|endsWith\(/
 const HOST_READERS: Record<string, RegExp | RegExp[]> = {
   'src/core/org/thread-reply-view.ts': /const host = summaryHost\(t, exchanges, shared\)/,
   // summaryUnread (read once), cardView's entries (drawn once), and cardHost (the list route's reply_of, over the card's messages).
-  'src/core/org/thread-view.ts': [/summaryHost\(t, his, NONE, true\)/, /host: summaryHost\(t, exchanges, shared, true\)/, /summaryHost\(card, exchanges, NONE, true\)/],
+  'src/core/org/thread-view.ts': [/summaryHost\(t, his, NONE, true\)/, /const host = summaryHost\(t, exchanges, shared, true\) \?\? null;/, /summaryHost\(card, exchanges, NONE, true\)/],
   'src/web/routes/org-threads-v1.ts': [/const host = cardHost\(t\)/, /return cardHost\(t\)\?\.messages\[0\]\?\.id/],
   'src/core/org/thread-card-boxes.ts': /const host = stored \? summaryHost\(t, exchanges, new Set\(\), true\) : undefined/,
 }

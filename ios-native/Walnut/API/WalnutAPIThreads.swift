@@ -99,6 +99,9 @@ struct OrgThreadMessage: Codable, Equatable, Identifiable {
     /// When it reached the thread it is in, stamped by a merge that brought it under a summary
     /// written before it came (server thread-reply-standing.ts reachedAt). Absent: when he wrote it.
     var arrivedAt: String? = nil
+    /// When a merge brought this message here (server ThreadMessage.mergedAt): what he did on this card
+    /// before it never read its answer. Additive; absent on a message that was always here.
+    var mergedAt: String? = nil
     /// The node's messages stored under it, each with its own id (additive, 2026-12-23: `OrgThreadItems`),
     /// the request it is part of, and whether it only reacts to one (an ok, a choice).
     var replies: OrgThreadReplies? = nil
@@ -318,6 +321,10 @@ struct OrgThread: Codable, Equatable, Identifiable {
     /// alone (server thread-view.ts summaryReadText). A later write of the summary leaves it stale by
     /// itself. Additive; absent on every card a merge did not write.
     var seenNote: String? = nil
+    /// When a merge put a result he had not read on top as this summary (`key`: replyKeyOf of that `reply`):
+    /// what he did on this card before never read it (server summaryUnread). Additive.
+    struct ReplyJoined: Codable, Equatable { let key: String; let at: String }
+    var replyJoined: ReplyJoined? = nil
     /// When a session's own title was taken (later titles from a session are not written).
     var titleTaken: String? = nil
     /// The node's own entries he read on their own (a boxed card's box, threads_card_boxes): each

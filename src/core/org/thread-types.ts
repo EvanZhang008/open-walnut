@@ -169,7 +169,7 @@ export interface KeptField { was?: unknown; left: string }
  */
 export interface MergeKept {
   from: Omit<OrgThread, 'messages'>;
-  marks?: Record<string, { mergedFrom?: string; arrivedAt?: string }>;
+  marks?: Record<string, { mergedFrom?: string; mergedAt?: string; arrivedAt?: string }>;
   into: Record<string, KeptField>;
   branches?: string[];
 }
@@ -298,6 +298,12 @@ export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, R
    * older version keeps it unread.
    */
   seenNote?: string;
+  /**
+   * When a merge put a result he had not read on top as this summary (`key`: replyKeyOf of that `reply`, so
+   * any other write of the summary leaves it stale by itself): what he did on this card before never read
+   * it (thread-view.ts summaryUnread). Its own time stays in `replyAt`. An older version reads it by `replyAt` alone.
+   */
+  replyJoined?: { key: string; at: string };
   /**
    * The session turns that wrote this thread for him (a new thread, summary, answered or needs), newest
    * last (experiment reply_turn_threads, turn-wrote.ts): the chat reply of each such turn shows its

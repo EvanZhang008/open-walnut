@@ -51,7 +51,7 @@ type Fields = Record<string, unknown>;
 
 /** The fields that are one summary: its words, their time and writer, its parts, its note, its latest line. They go back together or not at all. */
 const SUMMARY_FIELDS: ReadonlySet<string> = new Set([
-  'reply', 'replyAt', 'reply_by', 'reply_sid', 'reply_host', 'replyIs', 'replyWhole', 'replyEarlier', 'replyKey', 'seenNote',
+  'reply', 'replyAt', 'reply_by', 'reply_sid', 'reply_host', 'replyIs', 'replyWhole', 'replyEarlier', 'replyKey', 'seenNote', 'replyJoined',
   'latest', 'latest_at', 'latestCut', 'wordsOver', 'lineReplyAt', 'compact',
 ]);
 
@@ -166,7 +166,7 @@ export function unmergeThread(cur: ThreadsFile, intoRaw: string, fromId: string,
   const took: { ids: string[]; acted?: unknown } = { ids: [] };
   const held = post?.text ? threadWithoutFirstPost(into, post, took) : into;
   const back = held.messages.filter((m) => m.mergedFrom === fromId).map((m): ThreadMessage => {
-    const { mergedFrom: _from, arrivedAt, ...rest } = m;
+    const { mergedFrom: _from, mergedAt: _at, arrivedAt, ...rest } = m;
     // The arrival time the merge gave it goes; one it had before, or got since, stays.
     return { ...rest, ...(arrivedAt && arrivedAt !== mergedAt ? { arrivedAt } : {}), ...(kept?.marks?.[m.id] ?? {}) };
   });

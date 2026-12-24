@@ -19,7 +19,7 @@ import type { AckSeen } from './thread-answer-ack.js';
 import { ackAnswersOn } from './thread-answer-ack.js';
 import { choiceReadOn } from './choice-reads.js';
 import { decisionRepeats } from './thread-card-boxes.js';
-import { cardView, type ViewMessage, type ViewThread } from './thread-view.js';
+import { cardView, joinedNoteUnread, type ViewMessage, type ViewThread } from './thread-view.js';
 
 /** The words of `t` that only said its decision again, to read with his answer; none for an answer sent at `sentAt`, before the card asked this. Pure. */
 export function repeatsSeen<M extends ViewMessage>(t: ViewThread<M> & { needsAt?: string }, shared: ReadonlySet<string>, sentAt?: string): AckSeen[] {
@@ -33,12 +33,18 @@ export function choiceSeenList(decision: AckSeen | null, seen: readonly AckSeen[
   return out;
 }
 
+/** Of `seen`, what his answer to the decision of `t` reads: not the summary while a merge keeps a result he has not read folded under it. Pure. */
+export function decisionReads<M extends ViewMessage>(t: ViewThread<M>, seen: AckSeen | readonly AckSeen[] | null): AckSeen[] {
+  const list: readonly AckSeen[] = !seen ? [] : 'id' in seen ? [seen] : seen;
+  return joinedNoteUnread(t) ? list.filter((s) => s.id !== 'description') : [...list];
+}
+
 /**
  * `t` with the decision's box and every entry his card showed at his press (`seen`) read at `at`;
  * with no `seen`, choiceReadOn (the decision's box alone). Nothing readable: `t` as it was. Pure.
  */
 export function choiceSeenReadOn<M extends ViewMessage, T extends ViewThread<M> & { id?: string }>(t: T, decision: AckSeen | null, seen: readonly AckSeen[] | undefined, at: string, shared: ReadonlySet<string>): T {
   if (!seen?.length) return choiceReadOn(t, decision, at, shared);
-  const read = ackAnswersOn(t, choiceSeenList(decision, seen), at, shared);
+  const read = ackAnswersOn(t, decisionReads(t, choiceSeenList(decision, seen)), at, shared);
   return read.ok ? { ...t, messages: read.messages, ...(read.entriesRead ? { entriesRead: read.entriesRead } : {}) } : t;
 }

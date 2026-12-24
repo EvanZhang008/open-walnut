@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
 import { mergeThreads, normalizeThreads, openThread, emptyThreads, updateThread, type OrgThread, type ThreadsFile, type ThreadState, type ThreadWriter, type MergeOptions } from '../../../src/core/org/threads-model.js'
 import { cardSummaryOf } from '../../../src/core/org/thread-one-matter.js'
 import { hasThreadNews, summaryReadText, summaryUnread } from '../../../src/core/org/thread-view.js'
-import { descriptionOf, earlierNoteOf, replyKeyOf } from '../../../src/core/org/thread-reply-view.js'
+import { descriptionOf, earlierNoteOf, noteSeen, replyKeyOf } from '../../../src/core/org/thread-reply-view.js'
 import { planThreadWrites } from '../../../src/core/sessions/status-thread-line.js'
 
 const T0 = Date.parse('2026-11-01T00:00:00Z')
@@ -172,32 +172,36 @@ describe('a note a merge adds never makes a summary he read unread again', () =>
 
 describe('a merge never cuts words he has not read', () => {
   const kept = (n: number, o: Partial<OrgThread> = {}) => card('th-b0b0b0b0b0b1', { reply: LONG('Kept result', n), replyAt: at(10), reply_by: BY, ...o })
-  it('two unread results too long for one card: Walnut\'s and a node\'s merge are refused, naming both lengths', () => {
+  // No length refuses a merge (2026-12-24): what does not fit in one summary is whole beside it.
+  const whole = (t: OrgThread) => [descriptionOf(t), earlierNoteOf(t)].join('\n')
+  it('two unread results too long for one summary: every merge goes, the newer whole on top, the other whole beside it', () => {
     const from = card('th-a0a0a0a0a0a1', { reply: LONG('Moving result', 1900), replyAt: at(20), reply_by: BY })
     for (const [by, opts] of [['agent', { carry: true }], [BY, {}]] as const) {
-      expect(() => merge(from, kept(900), by, opts)).toThrow(`carries ${from.reply!.length} characters and th-b0b0b0b0b0b1 ${kept(900).reply!.length}, more than one card holds whole (2000)`)
+      const t = merge(from, kept(900), by, opts)
+      expect(descriptionOf(t)).toBe(from.reply)
+      expect(earlierNoteOf(t)).toBe(kept(900).reply)
+      expect(t.reply!.length).toBeLessThanOrEqual(2000)
+      expect(summaryUnread(t)).toBe(true)
     }
   })
-  it('the same with the moving card\'s first post newer and long (two cards the node opened)', () => {
+  it('the same with the moving card\'s first post newer and long (two cards the node opened), his own merge too', () => {
     const from = card('th-a0a0a0a0a0a3', { opener: { ...POST, text: LONG('Moving first post', 1700), at: at(20) } })
-    expect(() => merge(from, kept(1000, { opener: POST }), BY)).toThrow(`carries ${from.opener!.text.length} characters and th-b0b0b0b0b0b1 ${kept(1000).reply!.length},`)
+    for (const by of [BY, 'human'] as const) {
+      const t = merge(from, kept(1000, { opener: POST }), by, {})
+      expect(whole(t)).toContain(from.opener!.text)
+      expect(whole(t)).toContain(kept(1000).reply)
+    }
   })
-  it('his own merge goes through: the newer whole, as much of the older as fits, with a cut mark', () => {
+  it('his own merge of cards he asked carries nothing, as before', () => {
     const from = card('th-a0a0a0a0a0a1', { reply: LONG('Moving result', 1900), replyAt: at(20), reply_by: BY })
-    const t = merge(from, kept(900, { opener: POST }), 'human', {})
-    // His own merge of cards he asked carries nothing (as before): give it two node cards instead.
-    expect(t.reply).toBe(LONG('Kept result', 900))
-    const fromPost = card('th-a0a0a0a0a0a3', { opener: { ...POST, text: LONG('Moving first post', 1700), at: at(20) } })
-    const u = merge(fromPost, kept(1000, { opener: POST }), 'human', {})
-    expect(u.reply!.startsWith(`${LONG('Moving first post', 1700)}\n\n${HEAD} Kept result: `)).toBe(true)
-    expect(u.reply!.endsWith('\u2026')).toBe(true)
-    expect(u.reply!.length).toBeLessThanOrEqual(2000)
+    expect(merge(from, kept(900, { opener: POST }), 'human', {}).reply).toBe(LONG('Kept result', 900))
   })
-  it('a long result he already read may be cut under an unread one: the merge goes through', () => {
+  it('a long result he already read stays whole beside an unread one, and stays read', () => {
     const from = card('th-a0a0a0a0a0a1', { reply: LONG('Moving result', 1900), replyAt: at(20), reply_by: BY })
     const t = merge(from, kept(900, { ackedAt: at(12), known: { by: 'human', at: at(12) } }), 'agent', { carry: true })
-    expect(cardSummaryOf(t)).toBe(LONG('Moving result', 1900))
-    expect(t.reply!.endsWith('\u2026')).toBe(true)
+    expect(descriptionOf(t)).toBe(LONG('Moving result', 1900))
+    expect(earlierNoteOf(t)).toBe(LONG('Kept result', 900))
+    expect(noteSeen(t)).toBe(true)
   })
 })
 
@@ -206,7 +210,8 @@ describe('a moving unread result on top puts the card in his sight', () => {
   for (const state of ['pending', 'working'] as const) {
     it(`a ${state} kept card becomes answered`, () => {
       const t = merge(unread(), card('th-b0b0b0b0b0e1', { state, opener: POST, reply: 'Waiting for the overnight low.', replyAt: at(5), reply_by: BY }), state === 'pending' ? BY : 'agent', { carry: true })
-      expect(cardSummaryOf(t)).toBe('Frost hit -2 C; the tomatoes need covers tonight.')
+      // Its own first post, unread too, stays with it.
+      expect(cardSummaryOf(t)).toBe(`Frost hit -2 C; the tomatoes need covers tonight.\n\n${POST.text}`)
       expect(t.state).toBe('answered')
       expect(hasThreadNews(t)).toBe(true)
     })
@@ -251,7 +256,7 @@ describe('the reading time leaves out only a note of words he had read, or progr
   })
 })
 
-describe('only an unread result refuses a merge for its length', () => {
+describe('no merge is refused for its length', () => {
   const long = (o: Partial<OrgThread>) => card('th-b0b0b0b0b0f1', { opener: POST, reply: LONG('Kept result', 1972), replyAt: at(10), reply_by: BY, ...o })
   const progress = () => card('th-a0a0a0a0a0f1', { state: 'working', opener: { ...POST, text: 'Checking the compost temperature now.', at: at(30) } })
   const ways: Array<[string, ThreadWriter, MergeOptions]> = [['a status merge line', BY, {}], ['Walnut\'s merge', 'agent', { carry: true }], ['a node\'s merge_into', BY, {}]]
@@ -260,7 +265,8 @@ describe('only an unread result refuses a merge for its length', () => {
       it(`${name}: one line of a hidden card's progress under a 1972-character result he ${read ? 'read' : 'has not read'} goes through, the result whole`, () => {
         const into = long(read ? { ackedAt: at(15), known: { by: 'human', at: at(15) } } : {})
         const t = merge(progress(), into, by, opts)
-        expect(cardSummaryOf(t)).toBe(into.reply)
+        expect(descriptionOf(t)).toBe(into.reply)
+        expect(earlierNoteOf(t)).toContain('Checking the compost temperature now.')
         expect(t.replyAt).toBe(at(10))
         expect(summaryUnread(t)).toBe(!read)
       })

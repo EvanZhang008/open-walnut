@@ -54,7 +54,6 @@ const SHAPES: Record<Exclude<MergeRefusal, 'same_thread'>, Shape> = {
   // A card that keeps its place: waiting on his decision, the task's own question, a letter, a Board choice, or the node's first post.
   stays: (id, h) => card(id, h, { state: 'needs', title: ASK, ask: ASK, askId: `ask-${id.slice(3)}`, options: choices('March', 'April'), opener: opener('The pear buds are swelling.', h), reply: `${ASK} I recommend March.`, replyAt: at(h - 1), reply_by: BY }),
   join: (id, h) => card(id, h, { state: 'working', messages: [said(`tm-${id.slice(3)}`, 'the pear rows look ready', h, true)] as OrgThread['messages'] }),
-  cut_unread: (id, h) => card(id, h, { opener: opener('Pruning report.', h), reply: LONG(`Report ${id}`), replyAt: at(h - 1), reply_by: BY }),
 }
 /** More cards that keep their place by the rule `stays` (each pairs with every shape too). */
 const STAYS_TOO: Record<string, Shape> = {
@@ -142,13 +141,12 @@ function makeCall(file: ThreadsFile, refusal: { why: MergeRefusal | undefined; m
     const back = tryMerge(file, into.id, from.id)
     return back.ok || makeCall(file, back, into, from, depth + 1)
   }
-  // Named in words: reopen the closed card, or shorten the long summary; then the merge is tried again.
+  // Named in words: reopen the closed card; then the merge is tried again.
   const fix = (t: OrgThread): OrgThread => {
     if (refusal.why === 'from_closed') { const { closed: _c, ...rest } = t; return rest as OrgThread }
-    if (refusal.why === 'cut_unread') return { ...t, reply: 'Pruned.' }
     return t
   }
-  if (refusal.why === 'from_closed' || refusal.why === 'cut_unread') {
+  if (refusal.why === 'from_closed') {
     const fixed = fix(from)
     const f2 = fileOf(...file.threads.map((t) => (t.id === from.id ? fixed : t)))
     const again = tryMerge(f2, from.id, into.id)

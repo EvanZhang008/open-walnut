@@ -14,7 +14,7 @@
  *   summary onto this one (thread-merge-carry.ts), so then it is not known to have been on his card.
  * Unknown reads as "not on his card": the card is listed as it was before this experiment. Pure.
  */
-import type { CardEntry, ViewMessage } from './thread-view.js';
+import { joinedCardAt, type CardEntry, type ViewMessage } from './thread-view.js';
 
 /** What the rule reads of a thread: its messages and when each thread merged into it joined. */
 export interface ChoiceCardThread<M extends ViewMessage> {
@@ -57,12 +57,12 @@ export function olderUnreadPossible<M extends ViewMessage>(
   c: M, summary: string | undefined, seen: (a: NonNullable<M['answer']>) => string,
 ): boolean {
   const open = (at: string | undefined, read: boolean) => !!at && at < c.at && !read;
-  const acked = (at: string) => !!t.ackedAt && t.ackedAt >= at;
+  const acked = (at: string, joined = '') => !!t.ackedAt && t.ackedAt >= at && t.ackedAt > joined;
   if (t.opener && open(t.opener.at, t.entriesRead?.opener === t.opener.at || acked(t.opener.at))) return true;
   if (t.reply?.trim() && summary && open(summary, t.entriesRead?.description === summary)) return true;
   return t.messages.some((m) => {
     if (!m.answer) return false;
     const filed = seen(m.answer as NonNullable<M['answer']>);
-    return open(filed, (!!m.readAt && m.readAt >= filed) || acked(m.answer.at));
+    return open(filed, (!!m.readAt && m.readAt >= filed) || acked(m.answer.at, joinedCardAt(m)));
   });
 }

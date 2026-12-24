@@ -35,10 +35,11 @@ describe('Walnut\'s merge carries the moving card\'s summary', () => {
   })
   it('a merge loses nothing only when every summary and unread answer is still on the card', () => {
     expect(losesNothing(from, into, NOW, false)).toBe(true)
-    // A question of his still without its answer, a decision, or a summary too long to carry whole.
+    // A question of his still without its answer, or a decision.
     expect(losesNothing({ ...from, messages: [{ id: 'tm-m3', at: at(H), text: 'And the vents?', via: 'chat' }] as OrgThread['messages'] }, into, NOW, false)).toBe(false)
     expect(losesNothing({ ...from, state: 'needs' }, into, NOW, false)).toBe(false)
-    expect(losesNothing({ ...from, reply: 'w'.repeat(1990) }, into, NOW, false)).toBe(false)
+    // A summary too long for one with the other is kept whole beside it (2026-12-24).
+    expect(losesNothing({ ...from, reply: 'w'.repeat(1990) }, into, NOW, false)).toBe(true)
   })
   it('a merge across two nodes never goes by rule: its words leave the node he wrote to, so the second read decides', () => {
     expect(losesNothing(from, into, NOW, true)).toBe(false)

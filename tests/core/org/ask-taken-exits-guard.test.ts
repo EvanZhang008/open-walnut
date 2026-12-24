@@ -122,6 +122,8 @@ const WRITERS: Record<string, string[]> = {
   'src/core/org/thread-explicit-open.ts': ['state:working'],
   // A new thread that only groups others, made closed: no card that waited on him, no exit.
   'src/core/org/thread-layers.ts': [],
+  // What a merge leaves open: a card in needs gets the words with no state (leftWrite), so it stays in needs; these are for a card in no needs.
+  'src/core/org/thread-merge-left.ts': ['state:answered', 'state:pending', 'state:working'],
   'src/core/org/thread-merge-way.ts': ['state:working', 'askOwner'],
   'src/core/org/thread-merged-record.ts': ['closed.merged'],
   'src/core/org/thread-one-matter-check.ts': ['state:answered'],
@@ -144,8 +146,9 @@ const WRITERS: Record<string, string[]> = {
 }
 /** A write of a card out of needs, as the files above write one. */
 const WRITE = /state: '(?:new|working|answered|pending)'|closed: \{ how|const closed: ThreadClosed|\.snoozed = \{|const movedTo: ThreadMove|\baskOwner: (?!_)\w/
-/** Files under src/core whose matching writes are another store's states, never a thread's (ask-id-words.ts: askOwner named in a registry string). */
+/** Files under src/core whose matching writes are another store's states, never a thread's (ask-id-words.ts: askOwner named in a registry string; thread-view.ts: the shared view, which asks what the card would show in another state and writes nothing). */
 const NOT_THREADS = new Set([
+  'src/core/org/thread-view.ts',
   'src/core/org/ask-id-words.ts',
   'src/core/cloud-chat-outbox.ts', 'src/core/hosts/exec-grants.ts', 'src/core/hosts/host-exec-grant.ts', 'src/core/human-inbox/replica-state.ts',
   'src/core/leader/switch/home-sessions.ts', 'src/core/offline-handover.ts', 'src/core/peers/envelope-kit.ts', 'src/core/plugin-jobs/manager.ts',

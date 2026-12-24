@@ -2281,6 +2281,10 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   summary's own words alone are timed. A read that sends the note apart sends the mark rebased onto
   the `reply` it sends, and leaves out a stale one. An older client ignores `seenNote` and times
   what it has.
+  Additive, 2026-12-24: a message a merge brought from another thread carries `mergedAt`, when it did,
+  and a thread whose summary a merge put on top unread carries `replyJoined` (`key`: the digest of the
+  `reply` sent, `at`: when). His Acknowledge, his later message and the known mark on this card read
+  neither when they were made before that time. An older client ignores both and draws such words as read.
   Additive, 2026-12-03 (the same experiment): a thread written before 2026-12-21 may carry
   `titleTaken` and `titleFirst`, unread since (every title is written now; `PATCH` no longer answers
   `title_kept`). A message may carry `readsNothing: true`: a follow-up of his that is no

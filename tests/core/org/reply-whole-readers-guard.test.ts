@@ -52,8 +52,8 @@ describe('a reply whole is read only through descriptionOf', () => {
 
   it('the readers that need the reply itself ask descriptionOf; the store writes it in one place and drops it in setReply', () => {
     const view = code('src/core/org/thread-reply-view.ts')
-    // descriptionOf and its type, drawnSummary's whole kept beside the reply a client is sent (2).
-    expect(view.match(/\breplyWhole\b/g)?.length).toBe(6)
+    // descriptionOf and its type, drawnSummary's whole kept beside the reply a client is sent (2), and split from the note written into its end (3).
+    expect(view.match(/\breplyWhole\b/g)?.length).toBe(9)
     expect(view).toMatch(/return t\.replyWhole !== undefined && besideReply\(t\) \? t\.replyWhole : t\.reply;/)
     expect(code('src/core/org/thread-view.ts').match(/\breplyWhole\b/g)?.length).toBe(1)
     const model = code('src/core/org/threads-model.ts')
@@ -76,7 +76,7 @@ describe('a reply whole is read only through descriptionOf', () => {
       ['src/core/org/reply-card-op.ts', /words === descriptionNow\(t\)/],
       ['src/core/sessions/status-thread-line.ts', /const stands = \(t \? descriptionNow\(t\) : undefined\) \?\? ''/],
       ['src/core/sessions/status-thread-line.ts', /\(descriptionNow\(t\) \?\? ''\)\.trim\(\) === reply\.trim\(\)/],
-      ['src/core/org/threads-model.ts', /const desc = descriptionOf\(cur\);[\s\S]{0,400}if \(!same && \(whole \? full !== desc : text !== cur\.reply\)\) \{/],
+      ['src/core/org/threads-model.ts', /const desc = descriptionOf\(cur\);[\s\S]{0,400}if \(opts\.noteMade \|\| \(!same && \(whole \? full !== desc : text !== cur\.reply\)\)\) \{/],
     ] as const) expect(code(f), f).toMatch(re)
   })
 })
@@ -107,6 +107,8 @@ const CALLERS: Record<string, [number, string]> = {
   'src/core/org/choice-reads.ts descriptionOf': [1, 'the decision\'s own words when no unread entry holds them (decisionWordsOf): the description\'s head, the one pick the card and the server\'s read of his choice share'],
   'src/core/org/thread-box-follow-up.ts descriptionOf': [1, 'the few words of the summary box a box\'s Follow up follows, for the node\'s note (boxQuestionOf, cut)'],
   'src/core/org/thread-done-marks.ts descriptionOf': [1, 'whether the description is the words the node said are not for him (done), so its read mark goes with them'],
+  'src/core/org/thread-merge-left.ts descriptionOf': [1, 'the words of the decision a kept card waits on, whole, over what a merge leaves open (decisionWords)'],
+  'src/core/org/thread-audit-merge.ts descriptionOf': [2, 'losesNothing: whether both cards\' words are on the merged one, the part kept whole beside the summary counted (a compare, never handed on)'],
   'src/core/org/thread-merge-carry.ts descriptionOf': [1, 'a merge keeps the part whole of the card on top, beside the note the other card\'s words go into'],
   'web/src/components/org/thread-tldr.ts descriptionOf': [2, 'threads_conversation_status: a card head\'s line (tldrOf, headTldrOf\'s fallback), a sentence of the summary on one line (credential-free), drawn on the card only, never handed on'],
   'src/core/org/card-line-below.ts descriptionOf': [1, 'belowPatchOn: a line for another task\'s thread that says again what its summary says reopens nothing (a compare, never handed on)'],
@@ -186,7 +188,9 @@ describe('the earlier note beside a part has one writer and one reader', () => {
     expect(model).toMatch(/delete next\.replyWhole;\s*delete next\.replyEarlier;/)
     // The kept-result composes of the other doors never run on a part: its earlier result is the note, never inside it.
     expect(model).toMatch(/if \(handing && !part && by !== 'human' && cardCheckNow\(\)/)
-    expect(model).toMatch(/\} else if \(!handing && !part && by !== 'human' && !opts\.line/)
+    expect(model).toMatch(/\} else if \(!handing && !part && opts\.noteMade === undefined && by !== 'human' && !opts\.line/)
+    // A merge's own write of what it leaves open brings the note it made, whole (thread-merge-left.ts leftWrite).
+    expect(model.match(/opts\.noteMade\?\.text/g)?.length).toBe(1)
     expect(code('src/core/org/thread-view.ts')).toMatch(/const note = earlierNoteOf\(t\);\s*const earlier = note && summaryUnread\(t\) \? note : undefined;/)
     expect(code('src/core/org/thread-reply-view.ts')).toMatch(/return t\.replyEarlier\?\.trim\(\) && besideReply\(t\) \? t\.replyEarlier\.trim\(\) : undefined;/)
   })

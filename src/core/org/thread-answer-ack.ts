@@ -16,7 +16,7 @@
  * unseen (review round 2, S1). ackAnswersOn reads several at once ("Acknowledge all", one entry that
  * answers several messages): exactly the ones named, each as he saw it. Pure.
  */
-import { answerForHim, cardView, exchangesOf, heldForHisAct, hisOpener, holdingAckRead, isInterim, seenFrom, summaryAt, unreadReplyOf, type CardEntry, type CardView, type ViewMessage, type ViewThread } from './thread-view.js';
+import { answerForHim, cardView, exchangesOf, heldForHisAct, hisOpener, holdingAckRead, isInterim, joinedCardAt, seenFrom, summaryAt, unreadReplyOf, type CardEntry, type CardView, type ViewMessage, type ViewThread } from './thread-view.js';
 
 export type AnswerAck<M extends ViewMessage> =
   | { ok: true; messages: M[]; answer: { text: string; at: string }; last: boolean }
@@ -395,4 +395,15 @@ function legacyReadMarks<M extends ViewMessage>(t: ViewThread<M>): M[] {
   if (!t.known || t.reactedAt || t.messages.some((m) => m.readAt)) return t.messages;
   const through = t.messages.findIndex((m) => m.id === t.known!.through);
   return t.messages.map((m, i) => (i <= through && m.answer && !heldForHisAct(m.answer) && (!t.known!.at || seenFrom(m.answer) <= t.known!.at) ? { ...m, readAt: t.known!.at ?? seenFrom(m.answer) } : m));
+}
+
+/** His Acknowledge of the whole card `t` as a mark on each answer it covered (never one a merge brought here after it): those answers are about to stand on another card, which that press never named. Pure. */
+export function ackAsMarks<T extends { ackedAt?: string; messages: ViewMessage[] }>(t: T): T {
+  const ack = t.ackedAt;
+  if (!ack) return t;
+  return { ...t, messages: t.messages.map((m) => {
+    if (!m.answer || m.answer.at > ack || joinedCardAt(m) >= ack) return m;
+    const read = seenFrom(m.answer) > ack ? seenFrom(m.answer) : ack;
+    return m.readAt && m.readAt >= read ? m : { ...m, readAt: read };
+  }) };
 }

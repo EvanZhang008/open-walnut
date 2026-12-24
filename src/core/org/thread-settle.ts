@@ -31,7 +31,7 @@ import { experimentCache } from '../experimental-cache.js';
 import { awayAfterMs } from './away-after.js';
 import { heldWhy } from './thread-ended.js';
 import { asksQuestion } from './thread-question.js';
-import { exchangesOf, heldOpen, readAfter, seenFrom, summaryAt, summaryReadText, waitsForAnswer, threadReactionAt, uncheckedJoin, type ThreadExchange } from './thread-view.js';
+import { exchangesOf, heldOpen, onSummarySince, readAfter, seenFrom, summaryAt, summaryReadText, waitsForAnswer, threadReactionAt, uncheckedJoin, type ThreadExchange } from './thread-view.js';
 import { actMarked, answerShareable, markSeen, ThreadError, type OrgThread, type ThreadMessage, type ThreadSettled, type ThreadsFile } from './threads-model.js';
 import { doneDayPassed, proofsIn, setDoneKindRead } from './thread-done-kind.js';
 import { closedByHim, reopened, settledByWalnut } from './thread-closed-by.js';
@@ -173,7 +173,7 @@ function answerUnseen(t: OrgThread, file: ThreadsFile): SettleStay | null {
     if (others.some((o) => o.messages.some((m) => answerShareable(m.answer) && open.some((a) => answerShareable(a) && sameAnswer(a, m.answer!))))) return 'shared_answer';
   }
   const s = summaryAt(t);
-  const unread = !!s && !!t.reply?.trim() && !readAfter({ at: s, text: summaryReadText(t) }, threadReactionAt(t)) && !(t.known?.by === 'human' && !!t.known.at && t.known.at >= s);
+  const unread = !!s && !!t.reply?.trim() && !readAfter({ at: s, text: summaryReadText(t) }, onSummarySince(t, threadReactionAt(t))) && !(t.known?.by === 'human' && !!s && onSummarySince(t, t.known.at) >= s);
   if (unread) {
     const shown = t.messages.map((m) => m.answer?.text ?? '').join('\n');
     if (proofsIn(t.reply).some((p) => !shown.includes(p))) return 'proof_unseen';
@@ -278,8 +278,9 @@ export function settleVerdict(t: OrgThread, file: ThreadsFile, opts: SettleOpts)
   // A summary he has not read: seen by his reaction after it, a known mark written on it since (his, or the
   // node's seen mark on his words about it), or as the words a line wrote in reply to his act (forAct), in that same turn.
   const s = summaryAt(t);
-  const read = threadReactionAt(t);
-  const knownAt = t.known?.at ?? '';
+  // Neither counts from before a merge brought the summary here (onSummarySince).
+  const read = onSummarySince(t, threadReactionAt(t));
+  const knownAt = onSummarySince(t, t.known?.at);
   if (s && t.reply?.trim() && !readAfter({ at: s, text: summaryReadText(t) }, read) && !(knownAt && knownAt >= s)) {
     const actTurn = exchanges.some((x) => actsOnly(x) && !!x.answer?.forAct && s >= x.messages[0].at && Date.parse(s) - Date.parse(x.answer.at) <= SUMMARY_TURN_MS);
     if (!actTurn) return stay('not_seen_on_card');

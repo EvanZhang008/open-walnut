@@ -36,7 +36,7 @@
  */
 import type { CardEntry, CardView, ThreadExchange, ViewMessage, ViewThread } from './thread-view.js';
 import { cardMessages, carriedNoteText, exchangesOf, hasNodeWords, hisOpener, holdingAckRead, isInterim, summaryAt, summaryUnread, toldWaits, unreadReplyOf } from './thread-view.js';
-import { descriptionOf, splitEarlier, summaryHost, type Described } from './thread-reply-view.js';
+import { descriptionOf, noteSeen, splitEarlier, summaryHost, type Described } from './thread-reply-view.js';
 import type { AckSeen } from './thread-answer-ack.js';
 import { askedAfterSummary, decisionApart, decisionEntryOf, decisionPick, decisionWordsOf, type DecisionShape } from './choice-reads.js';
 import { standsIn } from './thread-text-stands.js';
@@ -316,7 +316,8 @@ export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<
  */
 export function decisionTakesSummary<M extends ViewMessage>(b: CardBoxes<M>): CardBoxes<M> {
   if (!b.decision || b.decision.text) return b;
-  const isSummary = (x: CardBox<M>) => x.key === 'description' && x.kind === 'update';
+  // Never a result a merge brought: it is another matter, and over the buttons it would read as what he decides.
+  const isSummary = (x: CardBox<M>) => x.key === 'description' && x.kind === 'update' && !x.entry?.joined;
   const summary = b.open.find(isSummary) ?? b.earlier.find(isSummary);
   if (!summary?.text) return b;
   return { decision: { ...b.decision, text: summary.text, ...(summary.entry ? { entry: summary.entry } : {}) }, open: b.open.filter((x) => x !== summary), earlier: b.earlier.filter((x) => x !== summary) };
@@ -452,7 +453,8 @@ export const NOTE_KEY = 'earlier-note';
  * `previous`: its own Acknowledge reads the description), and the earlier note a write carried with
  * the summary (thread-view.ts carriedNoteText), unless an answer or the summary there says those words
  * already. The note has no read state of its own and is never an open box: it is history behind
- * Earlier, `unread` while the summary is (the summary's box, whose Acknowledge reads both), never on a
+ * Earlier, `unread` while the summary is (the summary's box, whose Acknowledge reads both) unless a merge
+ * wrote it from words he had read (noteSeen) or he acknowledged it by itself, never on a
  * closed card (nothing there to acknowledge it with). Pure.
  */
 export function historyOf<M extends ViewMessage>(t: ViewThread<M> & Described & { closed?: unknown }, card: CardView<M>, exchanges: readonly ThreadExchange<M>[]): EarlierUpdate[] {
@@ -462,9 +464,10 @@ export function historyOf<M extends ViewMessage>(t: ViewThread<M> & Described & 
   }
   const note = carriedNoteText(t);
   const said = [splitEarlier(descriptionOf(t) ?? '').head, t.opener?.text, ...exchanges.map((x) => x.answer?.text), ...out.map((h) => h.text)];
-  if (!note || said.some((s) => !!s && saysNote(s, note))) return out;
+  // A result a merge brought that is an entry of its own (thread-card-entries.ts `joined`) is that box.
+  if (!note || card.entries?.some((e) => e.joined) || said.some((s) => !!s && saysNote(s, note))) return out;
   const at = summaryAt(t);
-  out.push({ key: NOTE_KEY, text: note, ...(at ? { under: at } : {}), ...(summaryUnread(t) && !t.closed ? { unread: true as const } : {}) });
+  out.push({ key: NOTE_KEY, text: note, ...(at ? { under: at } : {}), ...(summaryUnread(t) && !t.closed && !noteSeen(t) && t.entriesRead?.description !== at ? { unread: true as const } : {}) });
   return out;
 }
 

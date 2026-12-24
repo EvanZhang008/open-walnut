@@ -158,7 +158,7 @@ describe('generated pairs through Apply and Split back', () => {
         const have = new Set(wordsOf(after))
         for (const w of wordsOf(before)) expect(have.has(w), `${label}: ${w}`).toBe(true)
         // What the merged box held is there too: whole, or (a first post the box cut at its limit) as the beginning of the whole words.
-        for (const w of wordsOf(mid)) expect(have.has(w) || [...have].some((h) => h.length > w.length && h.startsWith(w.replace(/\u2026$/, '').trimEnd())), `${label}: ${w}`).toBe(true)
+        for (const w of wordsOf(mid)) expect(have.has(w) || [...have].some((h) => (h.length > w.length || w.endsWith('\u2026')) && h.startsWith(w.replace(/\u2026$/, '').trimEnd())), `${label}: ${w}`).toBe(true)
       }
       expect(refusedBack).toEqual([])
       // The run did merge, and did meet the case the review found: a moving thread whose own summary he had read.

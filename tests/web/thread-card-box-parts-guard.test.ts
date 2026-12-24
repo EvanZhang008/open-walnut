@@ -125,7 +125,7 @@ describe('a box draws his messages, one answer, its keys and its time line', () 
     // Behind Earlier, in time order: what he read, the read holding boxes of a card with something unread (threads_holding_ack), then the folded updates.
     expect(MODEL).toMatch(/earlier: \[\.\.\.byTime\(\[\.\.\.earlier, \.\.\.held\]\), \.\.\.folded\.map\(\(h\) => box\(h, null\)\)\]/)
     // The carried note never asks to be open: unread is a mark behind Earlier, nothing more.
-    expect(MODEL).toMatch(/out\.push\(\{ key: NOTE_KEY, text: note, \.\.\.\(at \? \{ under: at \} : \{\}\), \.\.\.\(summaryUnread\(t\) && !t\.closed \? \{ unread: true as const \} : \{\}\) \}\);/)
+    expect(MODEL).toMatch(/out\.push\(\{ key: NOTE_KEY, text: note, \.\.\.\(at \? \{ under: at \} : \{\}\), \.\.\.\(summaryUnread\(t\) && !t\.closed && !noteSeen\(t\) && t\.entriesRead\?\.description !== at \? \{ unread: true as const \} : \{\}\) \}\);/)
     expect(MODEL).not.toMatch(/leavesWith|openShown|besideItsLead/)
     // The compact card draws the newest open box alone, the others counted (the boxes as drawn: a greyed box he acknowledged stays among them, thread-box-pictures.ts).
     expect(VIEW).toMatch(/const pictured = useMemo\(\(\) => picturedBoxes\(boxes\.open, /)

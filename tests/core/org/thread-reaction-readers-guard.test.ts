@@ -85,6 +85,7 @@ const WROTE_AGAIN: Record<string, string> = {
 
 /** Readers of the newest receipt (threadReactionAt), each a "he read it" by construction. */
 const RECEIPT_READERS: Record<string, string> = {
+  'src/core/org/thread-view.ts > joinedNoteUnread': 'a result a merge put under the summary is read when his receipt came after the merge and he could read it',
   'src/core/org/thread-view.ts > summaryUnreadNow': 'the summary is read when his receipt came after he could read it',
   'src/core/org/threads-model.ts > recordReaction': 'a new receipt never moves the stored one back',
   'src/core/org/thread-view.ts > supersededBySummary': 'a summary older than his receipt never covers an answer that came after it',
