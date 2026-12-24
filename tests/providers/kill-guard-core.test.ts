@@ -107,6 +107,17 @@ const ROWS: Array<[pid: number, ppid: number, pgid: number, args: string, env?: 
   [P(225), 1, P(225), 'bun /h/open-walnut/tasks/task-other/wt/src/providers/daemon-standalone.ts --start'],
   [P(226), 1, P(226), '/h/.local/share/open-walnut/daemon/versions/a/daemon --service'],
   [P(227), 1, P(227), 'bun /h/open-walnut/tasks/task-mine/wt/dist/cli.js web --port 4000'],
+  // Another task runs my folder's code with a clean environment: below its shell, in its group, on data
+  // in its folder; and what stands below a trial server of mine with another's or a real one between.
+  [P(230), P(31), P(230), 'bun /h/open-walnut/tasks/task-mine/wt/src/providers/daemon-standalone.ts --start'],
+  [P(231), 1, P(215), 'bun /h/open-walnut/tasks/task-mine/wt/src/providers/daemon-standalone.ts --start'],
+  [P(232), 1, P(232), 'bun /h/open-walnut/tasks/task-mine/wt/src/providers/daemon-standalone.ts --start'],
+  [P(233), P(215), P(233), '/bin/bash -c z'],
+  [P(234), P(210), P(234), 'node on-real-data.js'],
+  [P(235), P(234), P(235), '/bin/bash -c z'],
+  [P(236), P(210), P(236), '/h/.local/share/open-walnut/daemon/versions/a/daemon --service'],
+  // The host's own server by its bare name, below an orphaned script of mine.
+  [P(237), P(70), P(237), 'walnut web --port 3456'],
   ...Array.from({ length: 200 }, (_, i): [number, number, number, string] => [P(1000 + i), 1, P(1000 + i), `svc-${i}`]),
 ]
 const ALL = ROWS.map((r) => r[0])
@@ -118,6 +129,7 @@ const PLACES: Record<number, [home: string, data?: string, run?: string]> = {
   216: ['/h', undefined, '/tmp/open-walnut'], 220: ['/h', undefined, '/tmp/open-walnut'], // the host's own server
   221: ['/h'], 222: [TRIAL, undefined, '/tmp/open-walnut'], // 223: cannot be read
   224: [TRIAL], 225: [TRIAL], 226: [TRIAL], 227: ['/h', undefined, '/tmp/rcl-b/run'],
+  230: [TRIAL], 231: [TRIAL], 232: ['/h/open-walnut/tasks/task-other/box/home'], 234: ['/h'], 237: ['/h'], // 236: cannot be read
 }
 
 /** The repo's scripts an agent runs that stop a process they did not start, each after its own check. */
@@ -296,21 +308,25 @@ describe('what a kill may reach', () => {
     // Where every environment can be read, one that names nobody is nobody's.
     for (const n of [70, 71, 72]) expect(ask(linux, P(n)), `linux P(${n})`).toBe(KILL_REFUSED_EXIT)
   })
-  it.each(['linux', 'macOS'])('%s: a trial server of its own folder may be stopped with what is below it, a real one never', (os) => {
+  it.each(['linux', 'macOS'])('%s: a trial server of its own folder may be stopped with what is below it, the host\'s own and another task\'s never', (os) => {
     const file = path.join(root, `servers-${os}.sh`)
     const text = fs.readFileSync(guard, 'utf8')
     fs.writeFileSync(file, os === 'linux' ? text.replace('else wk_near=1; fi', 'else wk_near=; fi') : text.replace('then wk_near=; else', 'then wk_near=1; else'))
     const run = (mode: string[], n: number, env: Record<string, string> = {}) => spawnSync('/bin/sh', [file, ...mode, String(P(n))], { env: taskEnv({ WALNUT_TASK_DIR: '/h/open-walnut/tasks/task-mine', ...env }), encoding: 'utf8' })
     const check = (n: number, env?: Record<string, string>) => run(['check', String(P(21)), '-TERM', '--'], n, env)
     for (const n of [210, 211, 212, 213, 214]) expect(check(n).status, `P(${n}) ${check(n).stderr}`).toBe(0)
-    const tree = run([STOP_TREE], 210)
-    expect(tree.stdout.match(/SENT -TERM -- (.*)/)?.[1].trim().split(' ').sort(), tree.stderr).toEqual([String(P(210)), String(P(211))])
+    const tree = run([STOP_TREE], 212)
+    expect(tree.stdout.match(/SENT -TERM -- (.*)/)?.[1].trim().split(' ').sort(), tree.stderr).toEqual([String(P(212)), String(P(213))])
     // The host's own server, wherever it stands, and whatever its caller says.
     const reason = { WALNUT_KILL_REASON: 'I started this one myself' }
-    for (const n of [216, 220, 226]) for (const env of [{}, reason]) expect(check(n, env), `P(${n})`).toMatchObject({ status: KILL_REFUSED_EXIT, stderr: expect.stringContaining('is a Walnut server') })
-    // My folder's code on real data, on data nobody can read, or started by another task; its code; another's below mine.
-    const wrong = os === 'linux' ? [221, 222, 223, 224, 225, 227, 215] : [224, 225, 215]
-    for (const n of wrong) expect(check(n).status, `P(${n})`).toBe(KILL_REFUSED_EXIT)
+    for (const n of [216, 220, 226, 236]) for (const env of [{}, reason]) expect(check(n, env), `P(${n})`).toMatchObject({ status: KILL_REFUSED_EXIT, stderr: expect.stringContaining('is a Walnut server') })
+    // Another task's: started by it, its code, its folder's data, and what it runs below mine.
+    for (const n of [215, 224, 225, 230, 231, 232, 233]) expect(check(n).status, `P(${n})`).toBe(KILL_REFUSED_EXIT)
+    expect(check(237).status, 'the host\'s own by its bare name').toBe(KILL_REFUSED_EXIT)
+    // Below mine but on real data, or behind a process that is; and my folder's code as an orphan on the
+    // person's data or on data nobody can read. On macOS an orphan that runs a script of my folder is mine
+    // with what it started (the test above), so there I may stop those.
+    for (const n of [234, 235, 221, 222, 223, 227]) expect(check(n).status, `P(${n})`).toBe(os === 'linux' ? KILL_REFUSED_EXIT : 0)
     expect(check(217).stderr).toContain('an engine\'s session')
     expect(run([STOP_TREE], 214)).toMatchObject({ status: KILL_REFUSED_EXIT, stdout: expect.not.stringContaining('SENT') })
   })
@@ -336,6 +352,8 @@ describe('what a kill may reach', () => {
       ['real', { HOME: '/tmp/../home/me' }],
       ['real', { HOME: '/tmp' }],
       ['other', { HOME: '/tmp/rcl-a/home', WALNUT_TASK_ID: 'T-2' }],
+      ['other', { HOME: '/home/me/.local/state/open-walnut/tasks/T-2/box/home' }],
+      ['other', { HOME: '/tmp/rcl-a/home', WALNUT_DAEMON_DIR: '/home/me/.local/state/open-walnut/tasks/T-12/run' }],
     ]
     const kids = cases.map(([, env]) => spawn(process.execPath, ['-e', 'process.stdin.resume().on("end", () => process.exit())'], { env: { PATH: guardedPath([]), ...env }, stdio: ['pipe', 'ignore', 'ignore'] }))
     try {

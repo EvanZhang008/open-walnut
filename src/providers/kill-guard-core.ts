@@ -264,6 +264,11 @@ wk_script_of() {
     { b = $2; sub(/^-/, "", b); sub(/.*\\//, "", b) }
     $2 ~ /^\\// && index($2, d) || b ~ /^((ba|z|da|k)?sh|node|bun|python[0-9.]*|perl|ruby)$/ && $3 ~ /^\\// && index($3, d) { print $1 }'
 }
+# Of these, the Walnut servers by command line.
+wk_server_of() {
+  [ $# -gt 0 ] || return 0
+  ${o.argsOf} "$@" | awk -v re=${shq(SERVER_ARGS)} '{ p = $1; sub(/^ *[0-9]+ +/, "") } $0 ~ re { print p }'
+}
 wk_places_of() {
   [ $# -gt 0 ] || return 0
   if [ -r /proc/self/environ ]; then
@@ -272,16 +277,16 @@ wk_places_of() {
     ps -Eww -o pid= -o command= -p "$(IFS=,; echo "$*")" 2>/dev/null | awk '{ for (i = 2; i <= NF; i++) if ($i ~ /^(HOME|OPEN_WALNUT_HOME|WALNUT_DAEMON_DIR)=/) print $1, $i }'
   fi
 }
-# On what data each of these runs, where its environment can be read: \`other\` it names another task,
-# \`trial\` made to be thrown away (its HOME is a throwaway folder, or both of its data folders are, and
-# none it names is anywhere else), \`real\` anything else, the host's own server first: its HOME is the
+# On what data each of these runs, where its environment can be read: \`other\` it names another task or
+# keeps its data in one's folder, \`trial\` made to be thrown away (its HOME is a throwaway folder, below
+# the temp folder or this task's, or both of its data folders are, and none it names is anywhere else), \`real\` anything else, the host's own server first: its HOME is the
 # person's. /tmp/open-walnut is that server's folder too, so it is no throwaway.
 wk_data_of() {
   { ${o.ownerOf} "$@" | awk '{ print $1, "OWNER=" $2 }'; ${o.placesOf} "$@"; } | awk '
     function away(v) {
       gsub(/\\/+/, "/", v)
       if (v ~ /\\/[.][.]?(\\/|$)/) return 0
-      if (v ~ /^\\/.*\\/open-walnut\\/tasks\\/[^\\/]+\\/./) return 1
+      if (match(v, /\\/open-walnut\\/tasks\\/[^\\/]+\\/./)) { v = substr(v, RSTART + 19, RLENGTH - 21); return v == ENVIRON["wk_id"] ? 1 : -1 }
       if (!sub(/^(\\/private)?(\\/var)?\\/tmp\\//, "", v) && !sub(/^(\\/private)?\\/var\\/folders\\/[^\\/]+\\/[^\\/]+\\/[^\\/]+\\//, "", v)) return 0
       return v != "" && v !~ /^open-walnut(\\/|$)/
     }
@@ -291,9 +296,9 @@ wk_data_of() {
         if (((p, "OWNER") in val) && val[p, "OWNER"] != ENVIRON["wk_id"]) { print p, "other"; continue }
         home = (p, "HOME") in val; data = (p, "OPEN_WALNUT_HOME") in val; run = (p, "WALNUT_DAEMON_DIR") in val
         if (!home && !data && !run) continue
-        ok = data && run || home && away(val[p, "HOME"])
-        if (data && !away(val[p, "OPEN_WALNUT_HOME"]) || run && !away(val[p, "WALNUT_DAEMON_DIR"])) ok = 0
-        print p, (ok ? "trial" : "real")
+        h = home ? away(val[p, "HOME"]) : 0; o = data ? away(val[p, "OPEN_WALNUT_HOME"]) : 0; r = run ? away(val[p, "WALNUT_DAEMON_DIR"]) : 0
+        if (h < 0 || o < 0 || r < 0) print p, "other"
+        else print p, ((h || data && run) && (!data || o) && (!run || r) ? "trial" : "real")
       }
     }'
 }
@@ -376,16 +381,22 @@ ${o.quick ? `  if [ -z "$wk_tree" ] && [ -r /proc/self/environ ] && [ $# -le 4 ]
     wk_split
     if [ -n "$wk_foreign" ] && [ -n "$wk_id" ]; then
       # A trial server of this task, started with an environment that names nobody: it runs code of this
-      # task's folder on trial data. It is this task's, with what is below it, but for a process there
-      # that names another task or runs on real data.
+      # task's folder on trial data. It is this task's, with what is below it. Whatever names another
+      # task wins: on itself, above it, or the leader of its group. Nor is it for a process below that
+      # runs on real data, or has such a one between, or is a server on data nobody can read.
       wk_around=$(printf '%s\\n' "$wk_out" | awk '$1 == "U" { print $2 } $1 == "A" || $1 == "S" { print $3 }' | sort -u)
       wk_code=$(wk_script_of $wk_around)
       if [ -n "$wk_code" ]; then
         wk_data=$(wk_data_of $wk_around)
-        export wk_code wk_data
+        wk_srv=$(wk_server_of $wk_foreign)
+        export wk_code wk_data wk_srv
         wk_mine="$wk_mine$(printf '%s\\n' "$wk_out" | awk 'BEGIN { n = split(ENVIRON["wk_data"], l, /[ \\n]+/); for (i = 1; i < n; i += 2) d[l[i]] = l[i + 1]
+            n = split(ENVIRON["wk_srv"], l, /[ \\n]+/); for (i = 1; i <= n; i++) if (!(l[i] in d)) d[l[i]] = "real"
             n = split(ENVIRON["wk_code"], l, /[ \\n]+/); for (i = 1; i <= n; i++) if (d[l[i]] == "trial") t[l[i]] = 1 }
-          $1 == "U" && ($2 in t) || ($1 == "A" || $1 == "S") && ($3 in t) && d[$2] != "real" && d[$2] != "other" { printf "%s ", $2 }') "
+          $1 == "U" { if ($2 in t) y[$2] = 1; if (d[$2] == "other" || d[$2] == "real") no[$2] = 1 }
+          # Nearest first, the leader of the group last.
+          $1 == "A" || $1 == "S" { if (d[$3] == "other") no[$2] = 1; if (!($2 in y)) { if ($3 in t) y[$2] = 1; else if (d[$3] == "real") no[$2] = 1 } }
+          END { for (q in y) if (!(q in no)) printf "%s ", q }') "
         wk_split
       fi
     fi
@@ -396,11 +407,13 @@ ${o.quick ? `  if [ -z "$wk_tree" ] && [ -r /proc/self/environ ] && [ $# -le 4 ]
       wk_script=$(wk_script_of $(printf '%s\\n' "$wk_out" | awk '$1 == "O" { print $3 }' | sort -u))
       if [ -n "$wk_script" ]; then
         wk_other=$(${o.ownerOf} $(printf '%s\\n' "$wk_out" | awk '$1 == "O" { print $2 } $1 == "A" || $1 == "G" { print $3 }' | sort -u) | awk '$2 != ENVIRON["wk_id"] { print $1 }')
-        # Nor the host's own server, should it stand below that script: its code is not of this folder.
-        wk_srv=$(${o.argsOf} $wk_foreign | grep -E -e ${shq(SERVER_ARGS)} | awk '{ print $1 }')
+        # Nor a server there, unless its code is of this folder or its data is trial; never on another task's data.
+        wk_srv=$(wk_server_of $wk_foreign)
         if [ -n "$wk_srv" ]; then
-          wk_code=$(wk_script_of $wk_srv); export wk_code
-          wk_other="$wk_other $(wk_data_of $wk_srv | awk 'BEGIN { n = split(ENVIRON["wk_code"], l, /[ \\n]+/); for (i = 1; i <= n; i++) c[l[i]] = 1 } $2 == "real" && !($1 in c) { print $1 }')"
+          wk_code=$(wk_script_of $wk_srv) wk_data=$(wk_data_of $wk_srv); export wk_code wk_data wk_srv
+          wk_other="$wk_other $(awk 'BEGIN { n = split(ENVIRON["wk_code"], l, /[ \\n]+/); for (i = 1; i <= n; i++) ok[l[i]] = 1
+            n = split(ENVIRON["wk_data"], l, /[ \\n]+/); for (i = 1; i < n; i += 2) { if (l[i + 1] == "trial") ok[l[i]] = 1; if (l[i + 1] == "other") delete ok[l[i]] }
+            n = split(ENVIRON["wk_srv"], l, /[ \\n]+/); for (i = 1; i <= n; i++) if (l[i] != "" && !(l[i] in ok)) print l[i] }')"
         fi
         export wk_script wk_other
         wk_mine="$wk_mine$(printf '%s\\n' "$wk_out" | awk 'BEGIN { n = split(ENVIRON["wk_script"], l, /[ \\n]+/); for (i = 1; i <= n; i++) s[l[i]] = 1; n = split(ENVIRON["wk_other"], l, /[ \\n]+/); for (i = 1; i <= n; i++) x[l[i]] = 1 }
