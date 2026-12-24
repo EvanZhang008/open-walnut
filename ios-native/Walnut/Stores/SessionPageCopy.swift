@@ -66,6 +66,10 @@ struct SessionPageCopy: Codable, Equatable {
         await DiskCache.loadNow(SessionPageCopy.self, key: key(server: server, sessionId: sessionId))
     }
 
+    static func isOnDisk(server: String, sessionId: String) async -> Bool {
+        await DiskCache.isOnDisk(key: key(server: server, sessionId: sessionId))
+    }
+
     @MainActor static func remove(server: String, sessionId: String) {
         let key = Self.key(server: server, sessionId: sessionId)
         heldCopies[key] = nil

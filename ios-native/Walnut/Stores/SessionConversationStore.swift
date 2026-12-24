@@ -603,7 +603,10 @@ final class SessionConversationStore {
         // Re-opening is an explicit user action: reactivate a store that a
         // pop-away onDisappear (close → isActive=false) left closed, or the
         // page comes back permanently dead (guards block every reconnect).
+        if viewClosed { SessionFirstRead.pageOpened(sessionId) }
         viewClosed = false
+        // The quick read begun as this page was built (`SessionFirstRead`): this open's, or nobody's.
+        let early = SessionFirstRead.take(sessionId)
         isActive = true
         owedReadsLeft = Self.owedReads
         LifecycleHub.shared.register(self)
@@ -628,7 +631,7 @@ final class SessionConversationStore {
         // the fresh read below reconciles over it as over rows a page kept (`SessionPageCopy`).
         // With it on screen the quick slim read adds nothing: its rows would only stand in
         // for the copy's richer ones until the fresh read put them back.
-        if !(await adoptPageCopy(firstOpen: firstOpen)), await loadTranscript(fresh: false, rich: false) {
+        if !(await adoptPageCopy(firstOpen: firstOpen)), await loadTranscript(fresh: false, rich: false, early: early) {
             SessionOpenClock.shared.reached(.firstRead, sessionId)
         }
         // Drawn with the history, not before it: alone on an empty page they
@@ -763,6 +766,7 @@ final class SessionConversationStore {
     /// retained by a dismissed screen would otherwise reconnect its SSE
     /// stream off-screen (the leak this batch exists to kill).
     func close() {
+        if !viewClosed { SessionFirstRead.pageClosed(sessionId) }
         viewClosed = true
         refreshVisible = nil
         suspend()
@@ -902,7 +906,8 @@ final class SessionConversationStore {
     /// An answer that starts past the page is joined with the page above it first
     /// (`reachingThePage`).
     @discardableResult
-    private func loadTranscript(fresh: Bool, rich: Bool, visible: Int? = nil) async -> Bool {
+    private func loadTranscript(fresh: Bool, rich: Bool, visible: Int? = nil,
+                                early: Task<SessionTranscript?, Error>? = nil) async -> Bool {
         guard isActive else { return false }
         let started = clock.now()
         do {
@@ -915,6 +920,9 @@ final class SessionConversationStore {
                 next = try await api.sessionTranscriptPage(
                     id: sessionId, before: nil, since: since, visible: visible ?? 0)
                 if since != nil { (next, headLeaderStamped) = await reachingThePage(next) }
+            } else if let early, let begun = try await withTaskCancellationHandler(
+                operation: { try await early.value }, onCancel: { early.cancel() }) {
+                next = begun
             } else {
                 next = try await api.sessionTranscript(id: sessionId, fresh: fresh, rich: rich)
             }

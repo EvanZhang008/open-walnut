@@ -106,6 +106,11 @@ enum DiskCache {
         return decode(type, key: key)
     }
 
+    /// Whether `key` is on disk, asked off the main thread.
+    static func isOnDisk(key: String) async -> Bool {
+        await Task.detached(priority: .userInitiated) { FileManager.default.fileExists(atPath: url(for: key).path) }.value
+    }
+
     /// Off-main read + decode for what a person waits on right now (a page opening): at the
     /// caller's priority and outside `ioQueue`, so it never waits behind queued writes and a
     /// directory trim. Safe beside them: every write lands whole (`.atomic`).

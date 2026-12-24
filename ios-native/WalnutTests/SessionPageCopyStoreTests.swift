@@ -22,6 +22,7 @@ final class SessionPageCopyStoreTests: XCTestCase {
     override func tearDown() {
         SessionPageCopy.forced = nil
         SessionPageCopy.forgetAll()
+        SessionFirstRead.forgetAll()
         super.tearDown()
     }
 

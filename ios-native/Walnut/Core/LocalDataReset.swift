@@ -234,6 +234,7 @@ enum LocalDataReset {
         DurableStore.eraseAll()
         DiskCache.clearAll()
         SessionPageCopy.forgetAll()
+        SessionFirstRead.forgetAll()
         AppLog.shared.discardLocalLogs()
 
         // 3. Everything else on disk that is ours.

@@ -37,6 +37,8 @@ final class MockSessionSendTransport: SessionSendTransport, @unchecked Sendable 
     /// Optional suspension for transcript reads (the single-flight tests hold a
     /// read open to see what arrives while it is in flight).
     var transcriptGate: CheckedContinuationGate?
+    /// Fails every whole-transcript read (not the page reads) while set.
+    var transcriptError: Error?
 
     var transcript = SessionTranscript(
         sessionId: "mock", exportedAt: "2026-08-18T00:00:00Z",
@@ -126,6 +128,7 @@ final class MockSessionSendTransport: SessionSendTransport, @unchecked Sendable 
         let gate = transcriptGate
         lock.unlock()
         if let gate { await gate.wait() }
+        if let transcriptError { throw transcriptError }
         return transcript
     }
 

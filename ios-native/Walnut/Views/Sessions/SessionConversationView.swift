@@ -118,6 +118,7 @@ struct SessionConversationView: View {
         self.restoredOrgPage = restoredOrgPage
         _coveredUntilPage = State(initialValue: restoredOrgPage != nil)
         let store = SessionConversationStore(session: session)
+        SessionFirstRead.begin(session.id, api: WalnutAPI())
         _store = State(initialValue: store)
         _pageOperations = State(initialValue: SessionPageOperations(store: store))
         _lifecycle = State(initialValue: SessionLifecycleController(sessionId: session.id))
