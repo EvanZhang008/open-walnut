@@ -729,9 +729,19 @@ test('a card with a part of a pixel in its height: nothing below moves at the cl
   const box = (await page.locator(CARD(target!)).boundingBox())!
   const pane = (await page.locator(PANE).boundingBox())!
   const below = { x: pane.x, y: box.y + box.height, width: pane.width, height: Math.min(pane.y + pane.height, 900) - (box.y + box.height) }
+  // Every picture is of the pane drawn whole again (on a layer of its own and back). Chromium draws again only what
+  // changed, and a curve drawn in part comes out up to 4 levels of 255 apart from the same curve drawn whole
+  // (2026-12-24: the same 19 pixels of the icons in about half of the runs, every card at the same place).
+  const drawnWhole = async () => {
+    for (const layer of ['opacity', '']) {
+      await page.locator(PANE).evaluate((el, v) => { (el as HTMLElement).style.willChange = v }, layer)
+      await framesDrawn(page, 2)
+    }
+    return page.screenshot({ clip: below })
+  }
   await framesDrawn(page, 2)
   // Before his click, and once its copy left the flow: nothing of the cards below changed.
-  const beforeClick = await page.screenshot({ clip: below })
+  const beforeClick = await drawnWhole()
   // The copy's clocks move only when the test moves them (thread-close-motion-clocks.ts): no frame
   // of a loaded host carries it past a moment the test reads (2026-12-05, Linux WebKit at load 20).
   await holdCopyClocks(page, PANE)
@@ -742,7 +752,7 @@ test('a card with a part of a pixel in its height: nothing below moves at the cl
   expect((await copy.boundingBox())!.height, 'its exact height').toBeCloseTo(h, 2)
   // At his click, its clocks held at their start (still in the flow): nothing below changed yet.
   await framesDrawn(page, 2)
-  const atClick = await page.screenshot({ clip: below })
+  const atClick = await drawnWhole()
   await drawnSame('click', beforeClick, atClick, below)
   // The fade starts at once (no hold since 2026-12-07), so it leaves the flow at once too: its clock
   // to do so (FLIP_AHEAD_MS before the fade, at least 0) ends now, every other clock held at its start.
@@ -757,7 +767,7 @@ test('a card with a part of a pixel in its height: nothing below moves at the cl
   // Out of the flow, its part of a pixel kept in it: the cards below moved by whole pixels, if at all.
   const keeper = page.locator(`${PANE} [data-testid="thread-leaving-keeper"]`)
   await expect(keeper).toHaveCount(1)
-  const after = await page.screenshot({ clip: below })
+  const after = await drawnWhole()
   await drawnSame('flip', atClick, after, below)
   await releaseCopyClocks(page)
   await untilGone(page)
