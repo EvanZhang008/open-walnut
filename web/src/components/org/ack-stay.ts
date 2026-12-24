@@ -94,8 +94,10 @@ export const ACK_STAY_MS = 300_000;
  * again before the answer comes, and that is his Undo, no news.
  * `news`: that place is held because news came on a card he pressed and it needs him again (ack-stay-draw.ts
  * settleStays): once it needs him no more it greys again where it stands (ack-stay-place.ts greyedAgain).
+ * `drawn`: the words that greyed it whole went from a box's own field (stayFollowedCard): no field of the card
+ * shows them, so they are drawn as the thread files them, a new box at the card's end (ack-stay-draw.ts greyedLive).
  */
-export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean; box: string }; lastBox?: string; word?: string; said?: true; taken?: readonly FiledPress[]; snoozed?: { was: string }; folded?: true; place?: true; answered?: ReadonlyMap<string, string>; gone?: OrgThread; sent?: StaySent; pressWords?: readonly string[]; ownClose?: true; undone?: true; undoOut?: true; undoing?: true; news?: true }
+export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean; box: string }; lastBox?: string; word?: string; said?: true; taken?: readonly FiledPress[]; snoozed?: { was: string }; folded?: true; place?: true; answered?: ReadonlyMap<string, string>; gone?: OrgThread; sent?: StaySent; pressWords?: readonly string[]; ownClose?: true; undone?: true; undoOut?: true; undoing?: true; news?: true; drawn?: true }
 
 /**
  * One press of his as the server filed it (OrgThread.ackUndo): its time and the boxes it named.
@@ -422,6 +424,16 @@ export function stayFollowed(m: AckStays, row: OrgThread, ackId: string, now: nu
   const next = stayBoxes(m, row, [ackId], now, true);
   const s = { ...next.stays.get(row.id)!, ...pressWordsWith(m.stays.get(row.id), words) };
   return { ...next, stays: new Map(next.stays).set(row.id, !last || s.kept ? s : { ...s, kept: true }) };
+}
+
+/**
+ * His Follow up from a box's own field with nothing to read in it (his own question still waiting there), on a list
+ * that holds every press: the card greys whole "Followed up" where it stands, as from its own field (stayChose), and
+ * his words are drawn on it as they are filed (`drawn`): the box's field closed at his send and shows none. Pure.
+ */
+export function stayFollowedCard(m: AckStays, row: OrgThread, now: number, words?: string): AckStays {
+  const next = stayChose(m, row, now, FOLLOWED_WORD, false, words);
+  return { ...next, stays: new Map(next.stays).set(row.id, { ...next.stays.get(row.id)!, drawn: true }) };
 }
 
 /** The card stands greyed whole. Pure. */

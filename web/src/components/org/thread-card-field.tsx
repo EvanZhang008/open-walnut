@@ -29,7 +29,7 @@ import { boxRefOf, type CardBoxes } from './thread-card-boxes-model';
 import { cardDraftKey, cardMovedKey, cardTargetKey, gatherCardDraft } from './thread-box-draft';
 import { decisionOf, filesUnderOf, lockOf, parsedLock, sameLock, sendTargetOf, targetLineOf, type FieldLock, type OpenDecision } from './card-field-target';
 import { useDecisionWordsBack } from './thread-box-reply';
-import { useCardGreyed, useCardStaying, useChoiceHeld } from './useAckStay';
+import { useCardGreyed, useCardStaying, useChoiceHeld, useHoldsPresses } from './useAckStay';
 import { DECISION_FIELD } from './thread-decision-words';
 import { useSending } from './thread-sending';
 
@@ -102,6 +102,9 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
   useEffect(() => { if (!staying) setKept(null); }, [staying]);
   // His reply in that slot from his Send on (the field emptied; words he types again take it back), marked, till the card's next update or its stay's end (thread-sending.tsx); a decision's answer draws its own line.
   const reply = useSending(t, staying);
+  // In a list that holds his presses his answer greys the card as it stood at his press: the decision draws no answered
+  // line there, so this field's note says his words for it too, or they were nowhere (the user, 2026-12-23).
+  const holds = useHoldsPresses();
   // Whether the field shows words now, any way they came: `words` holds his sent words' lock until the send settles.
   const [showing, setShowing] = useState(() => !!shownDraft(key).trim());
   // A reply he began for this decision elsewhere (the Inbox's ask, letter or Board choice field, under the
@@ -155,7 +158,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
         const shown = targetLineOf(true, at.lock, at.open, to);
         const d = to.to === 'decision' ? slot.decision() : null;
         said.current = !!d?.saysFailure;
-        if (!d) reply.begin(text);
+        if (!d || holds) reply.begin(text);
         sending.current = true;
         during.current = false;
         let ok = false;

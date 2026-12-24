@@ -280,6 +280,8 @@ function rowDrawn(t: OrgThread, s: Stay): OrgThread {
  */
 export function greyedLive(live: OrgThread, s: Stay): OrgThread {
   if (live.closed && !s.row.closed) return withLeft(s.row, live);
+  // His words from a box's own field (`drawn`) are shown by no field: drawn as filed, never hidden till the stay's end.
+  if (s.drawn) return inPlace(asAtPress(live, s.row), s.row, s.said ? CHOICE_FIELDS : PLACE_FIELDS);
   return withoutHisWords(inPlace(asAtPress(s.said ? withoutOwed(live, s) : live, s.row), s.row, s.said ? CHOICE_FIELDS : PLACE_FIELDS), s);
 }
 
