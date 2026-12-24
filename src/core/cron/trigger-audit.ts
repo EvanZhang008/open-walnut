@@ -141,6 +141,7 @@ export function checkedAuditEntry(input: {
   limitSeconds?: number;
   fault?: TriggerAuditEntry['fault'];
   unreadable?: true;
+  reportedLate?: true;
 }): TriggerAuditEntry {
   return compact({
     atMs: input.atMs,
@@ -153,6 +154,7 @@ export function checkedAuditEntry(input: {
     limitSeconds: input.limitSeconds,
     fault: input.fault,
     unreadable: input.unreadable,
+    reportedLate: input.reportedLate,
   });
 }
 

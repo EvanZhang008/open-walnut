@@ -136,6 +136,12 @@ export type TriggerAuditEntry = {
   /** Check errors only: the check ran and could not read its source (trigger-unreadable-core.ts): not counted. */
   unreadable?: true;
   /**
+   * Check errors only: the check ran while no server took its report (this machine slept, the link was
+   * down) and was reported afterwards: not counted. The latest one is run again when a server is back, and
+   * that run counts when it ends with a server connected (daemon-trigger-set.ts failedAway).
+   */
+  reportedLate?: true;
+  /**
    * A run's outcome that came before the row of the fire that started it (the run ended before
    * the fire was recorded): the run's ref (its task id), so that row folds it in when it is
    * written (trigger-audit.ts appendFireRow). Gone once folded.
@@ -161,6 +167,8 @@ export type TriggerLastCheck = {
   fault?: MachineFaultKind;
   /** An error that says the check could not read its source (trigger-unreadable-core.ts): not counted. */
   unreadable?: true;
+  /** An error reported after the fact, by a check that ran while no server took its report (TriggerAuditEntry): not counted. */
+  reportedLate?: true;
   /**
    * A quiet check whose script said nothing it watches is in flight now (`"idle": true`,
    * trigger-check-core.ts checkIdleOf). A watch of the task's own work counts as that work going on

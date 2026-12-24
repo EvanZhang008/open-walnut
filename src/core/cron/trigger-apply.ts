@@ -55,6 +55,28 @@ export function fireRetryWaitMs(failures: number): number {
   return FIRE_RETRY_BACKOFF_MS[failures - FIRE_DELIVERY_FAST_ATTEMPTS] ?? FIRE_RETRY_EVERY_MS;
 }
 
+/**
+ * Why a failed check is no strike against its script: the machine failed it, it could not read its source,
+ * or it ran while no server took its report (`reported_late`, cron/types.ts reportedLate).
+ */
+export type NotCountedReason = MachineFaultKind | 'unreadable' | 'reported_late';
+
+/** The reason, or undefined for an error that counts. `fault`: the machine's, after its one excuse (strainExcusedAtMs). */
+function notCountedReason(event: TriggerCheckedEvent, fault: MachineFaultKind | undefined): NotCountedReason | undefined {
+  if (event.outcome !== 'error') return undefined;
+  if (fault) return fault;
+  // A replay never carries the flag (the host's state file keeps none): its words say it, and it only shows.
+  if (event.unreadable === true || (event.replay === true && (event.error ?? '').startsWith(UNREADABLE_ERROR_PREFIX))) return 'unreadable';
+  return event.replay === true ? 'reported_late' : undefined;
+}
+
+/** The same reason as a stored row says it (the history row, the last check). */
+function reasonFields(why: NotCountedReason | undefined): { fault?: MachineFaultKind; unreadable?: true; reportedLate?: true } {
+  if (why === undefined) return {};
+  if (why === 'unreadable') return { unreadable: true };
+  return why === 'reported_late' ? { reportedLate: true } : { fault: why };
+}
+
 export interface TriggerCheckedApplied {
   found: boolean;
   /** True when this check crossed MAX_CONSECUTIVE_CHECK_ERRORS and was disabled. */
@@ -91,6 +113,8 @@ export interface TriggerCheckedApplied {
   recovered?: boolean;
   /** This error was the machine's (trigger-check-core.ts machineFaultOf, checkStrainOf): recorded, never counted. */
   fault?: MachineFaultKind;
+  /** Why this error is not counted toward the stop. Absent on a counted one. */
+  notCounted?: NotCountedReason;
   /**
    * What the machines recorded of themselves for this error (trigger-check-core.ts checkStrainOf): when
    * the check's host (`on: 'host'`, the daemon's word) or this server's machine (`on: 'server'`) woke and
@@ -347,7 +371,7 @@ function recordTriggerCheck(state: CronServiceState, event: TriggerCheckedEvent)
       const before = job.state.checkLog;
       job.state.checkLog = insertAuditByTime(before, checkedAuditEntry({
         atMs, outcome: event.outcome, reason: event.reason, durationMs, error, warnings: event.warnings, limitSeconds: limitS,
-        ...(isMachineFaultKind(event.fault) ? { fault: event.fault } : {}),
+        ...reasonFields(notCountedReason(event, isMachineFaultKind(event.fault) ? event.fault : undefined)),
       }), TRIGGER_CHECK_LOG_MAX);
       return { result: { found: true, disabled: false, ignored: true }, write: job.state.checkLog !== before ? 'routine' : 'none', events: [] };
     }
@@ -403,9 +427,8 @@ function recordTriggerCheck(state: CronServiceState, event: TriggerCheckedEvent)
     ...(load ? { load } : {}),
   };
   // The check ran and said it could not read (trigger-unreadable-core.ts): its source's fault, not its script's.
-  // A replay never carries the flag (the host's state file keeps none): its words say it, and it only shows.
-  const unreadable = event.outcome === 'error' && !fault
-    && (event.unreadable === true || (event.replay === true && (event.error ?? '').startsWith(UNREADABLE_ERROR_PREFIX)));
+  const whyNotCounted = notCountedReason(event, fault);
+  const unreadable = whyNotCounted === 'unreadable';
   // A run of them starts at its first; any other new outcome ends it (a replay changes nothing).
   if (!event.replay) {
     if (!fault) job.state.machineFaultSinceMs = undefined;
@@ -434,7 +457,8 @@ function recordTriggerCheck(state: CronServiceState, event: TriggerCheckedEvent)
   }
   // An error that is no strike against the script: one replayed from before (it may be the outage
   // itself), or the machine's.
-  const notCounted = event.outcome === 'error' && (event.replay === true || fault !== undefined || unreadable);
+  // Decided by its reason, so an error left out of the count always says why (the log line, the history row).
+  const notCounted = whyNotCounted !== undefined;
 
   if (event.outcome === 'error') {
     if (notCounted) {
@@ -472,8 +496,7 @@ function recordTriggerCheck(state: CronServiceState, event: TriggerCheckedEvent)
     durationMs,
     ...(killedAtLimit ? { killedAtLimit: true } : {}),
     limitSeconds: limitS,
-    ...(fault ? { fault } : {}),
-    ...(unreadable ? { unreadable: true as const } : {}),
+    ...reasonFields(whyNotCounted),
     // Nothing it watches is in flight (trigger-check-core.ts checkIdleOf); only a quiet run says so.
     ...(event.outcome === 'quiet' && event.idle === true ? { idle: true as const } : {}),
   };
@@ -482,7 +505,7 @@ function recordTriggerCheck(state: CronServiceState, event: TriggerCheckedEvent)
   // the daemon reports a fire through that path, never through checked.
   job.state.checkLog = appendAudit(
     job.state.checkLog,
-    checkedAuditEntry({ atMs, outcome: event.outcome, reason: event.reason, durationMs, error, warnings: event.warnings, limitSeconds: limitS, ...(killedAtLimit ? { killedAtLimit } : {}), ...(fault ? { fault } : {}), ...(unreadable ? { unreadable: true as const } : {}) }),
+    checkedAuditEntry({ atMs, outcome: event.outcome, reason: event.reason, durationMs, error, warnings: event.warnings, limitSeconds: limitS, ...(killedAtLimit ? { killedAtLimit } : {}), ...reasonFields(whyNotCounted) }),
     TRIGGER_CHECK_LOG_MAX,
   );
   const warnings = event.outcome === 'quiet' ? auditWarnings(event.warnings) : undefined;
@@ -566,6 +589,7 @@ function recordTriggerCheck(state: CronServiceState, event: TriggerCheckedEvent)
     ...(job.schedule.kind === 'every' ? { everyMs: job.schedule.everyMs } : {}),
     ...(warningsToTell ? { warningsToTell } : {}),
     ...(fault ? { fault } : {}),
+    ...(whyNotCounted ? { notCounted: whyNotCounted } : {}),
     ...(strain && Object.keys(strain).length > 0 ? { strain } : {}),
     ...(failedNearby > 0 ? { failedNearby } : {}),
     ...(recheckInMs ? { recheckInMs } : {}),

@@ -77,9 +77,13 @@ describe('a check that could not read its source', () => {
     const since = now.value
     expect(told(first)).toEqual([])
     expect(first.unreadable).toBe(true)
+    expect(first.notCounted).toBe('unreadable')
     expect(first.consecutiveErrors).toBe(0)
     const card = await stored(state, job.id)
     expect(card.state.lastCheck).toMatchObject({ outcome: 'error', unreadable: true, error: BLIND })
+    expect(checkLine(card.state.lastCheck as never)).toContain('error (not counted: could not read) at ')
+    expect(checkLine({ atMs: 1, outcome: 'error', error: 'x', reportedLate: true })).toContain('error (not counted: it ran while Walnut was away) at ')
+    expect(checkLine({ atMs: 1, outcome: 'error', error: 'x' }), 'a counted error says nothing more').toMatch(/^error at /)
     expect(card.state.lastError).toBe(BLIND)
     expect(card.state.checkLog?.[0]).toMatchObject({ outcome: 'error', unreadable: true })
     expect(checkLine(card.state.lastCheck as never)).toContain(BLIND)

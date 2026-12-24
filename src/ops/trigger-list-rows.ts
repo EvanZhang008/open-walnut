@@ -25,7 +25,7 @@ const ERROR_MAX = 160
 type AuditEntry = Record<string, unknown> & {
   atMs?: number; outcome?: string; reason?: string; items?: number; error?: string
   retryPending?: boolean; coalesced?: number; delivery?: { status?: string }; durationMs?: number; killedAtLimit?: boolean
-  limitSeconds?: number; answer?: string
+  limitSeconds?: number; answer?: string; fault?: string; unreadable?: true; reportedLate?: true
 }
 
 export type ListedJob = {
@@ -94,7 +94,9 @@ export function checkLine(check: AuditEntry | undefined, limitS?: number): strin
   }
   if (check.outcome === 'error') {
     const error = typeof check.error === 'string' && limitS ? checkErrorText(check.error, limitS) : check.error
-    return `error${when}${error ? `: ${clip(String(error), ERROR_MAX)}` : ''}`
+    // An error that is no strike says why, or a run of them beside a trigger that never stops reads as a broken count.
+    const why = check.fault ?? (check.reportedLate ? 'it ran while Walnut was away' : check.unreadable ? 'could not read' : '')
+    return `error${why ? ` (not counted: ${why})` : ''}${when}${error ? `: ${clip(String(error), ERROR_MAX)}` : ''}`
   }
   return `${check.outcome}${check.reason ? ` (${check.reason})` : ''}${when}`
 }

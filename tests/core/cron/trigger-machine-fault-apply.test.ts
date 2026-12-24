@@ -84,6 +84,7 @@ describe('a check the machine failed', () => {
       expect(told(a), `check ${i + 1}`).toEqual([])
       expect(a.consecutiveErrors).toBe(0)
       expect(a.fault).toBe(fault)
+      expect(a.notCounted).toBe(fault)
     }
     const stored = (await ops.list(state, { includeDisabled: true, recompute: false })).find((j) => j.id === job.id)!
     expect(stored.enabled).toBe(true)
@@ -127,6 +128,25 @@ describe('a check the machine failed', () => {
     expect(since).toBe(now.value)
     await applyTriggerChecked(state, checked(job.id, { outcome: 'quiet', reason: 'fire-false', replay: true }))
     expect((await ops.list(state, { includeDisabled: true, recompute: false })).find((j) => j.id === job.id)!.state.machineFaultSinceMs).toBe(since)
+  })
+
+  it('checks reported after the server was away are not counted and say so; the ones that fail with a server there still stop it', async () => {
+    // 2026-12-23 14:40Z to 16:09Z: 24 of 25 timeouts ran while the server's Mac slept, and their rows gave no reason.
+    const state = makeState()
+    const job = await addTrigger(state, { host: 'clouddev' })
+    for (let i = 0; i < MAX_CONSECUTIVE_CHECK_ERRORS + 3; i++) {
+      const late = await applyTriggerChecked(state, checked(job.id, { error: 'check timed out after 60s', replay: true }))
+      expect(late).toMatchObject({ notCounted: 'reported_late', consecutiveErrors: 0, disabled: false })
+    }
+    const rows = () => state.store!.jobs.find((j) => j.id === job.id)!.state.checkLog!
+    expect(rows().every((r) => r.reportedLate === true)).toBe(true)
+    expect(state.store!.jobs.find((j) => j.id === job.id)!.state.lastCheck).toMatchObject({ outcome: 'error', reportedLate: true })
+    for (let i = 1; i <= MAX_CONSECUTIVE_CHECK_ERRORS; i++) {
+      const live = await applyTriggerChecked(state, checked(job.id, { error: 'check timed out after 60s' }))
+      expect(live.notCounted).toBeUndefined()
+      expect(live).toMatchObject({ consecutiveErrors: i, disabled: i === MAX_CONSECUTIVE_CHECK_ERRORS })
+      expect(rows()[0]!.reportedLate).toBeUndefined()
+    }
   })
 
   it('an unknown fault from a newer daemon is a plain error, counted as before', async () => {

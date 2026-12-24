@@ -206,6 +206,7 @@ export async function handleTriggerChecked(host: string, event: TriggerCheckedEv
     ...(event.reason ? { reason: event.reason } : {}),
     ...(event.error ? { error: event.error } : {}),
     ...(applied.fault ? { fault: applied.fault } : {}),
+    ...(applied.notCounted ? { notCounted: applied.notCounted } : {}),
     ...(applied.strain ? { strain: applied.strain } : {}),
     ...(applied.failedNearby ? { failedNearby: applied.failedNearby } : {}),
     consecutiveErrors: applied.consecutiveErrors ?? 0,

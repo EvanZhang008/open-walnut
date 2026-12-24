@@ -217,7 +217,8 @@ describe('a replayed check older than the latest goes into the history in its pl
     }
     let s = await stored(state, job.id)
     expect(s.checkLog?.map((e) => e.atMs)).toEqual([at(7), at(3), at(2), at(1), at(0)])
-    expect(s.checkLog?.find((e) => e.atMs === at(2))).toMatchObject({ outcome: 'error', error: 'exit 1' })
+    expect(s.checkLog?.find((e) => e.atMs === at(2))).toMatchObject({ outcome: 'error', error: 'exit 1', reportedLate: true })
+    expect(s.checkLog?.find((e) => e.atMs === at(1))?.reportedLate, 'a quiet row says nothing of the count').toBeUndefined()
     expect(s.lastCheck).toMatchObject({ atMs: at(7), outcome: 'quiet' })
     expect(s.consecutiveErrors ?? 0, 'a replayed error is never counted').toBe(0)
     // History rows only (no count, no latest check): they share the routine write, as a boot
