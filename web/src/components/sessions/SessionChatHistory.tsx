@@ -1545,7 +1545,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       return next;
     });
     if (d.retryAt) onDeliveryWaiting?.(d.messageIds);
-    setSentNow((prev) => (d.messageIds!.some((id) => prev.has(id)) ? new Set([...prev].filter((id) => !d.messageIds!.includes(id))) : prev));
+    setSentNow((prev) => new Set([...prev].filter((id) => !d.messageIds!.includes(id))));
   });
 
   // Messages delivered to CLI: transition from grey (pending) to normal (delivered).

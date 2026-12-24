@@ -842,9 +842,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
   const handleDeliveryWaiting = useCallback((messageIds: string[]) => {
     const ids = new Set(messageIds);
     touch(messageIds);
-    setOptimisticMsgs((prev) => prev.some((m) => ids.has(m.queueId) && m.status === 'delivered')
-      ? prev.map((m) => (ids.has(m.queueId) && m.status === 'delivered' ? { ...m, status: 'received' as const } : m))
-      : prev);
+    setOptimisticMsgs((prev) => prev.map((m) => (ids.has(m.queueId) && m.status === 'delivered' ? { ...m, status: 'received' as const } : m)));
   }, [touch]);
 
   const handleBatchFailed = useCallback((messageIds: string[], error: string, info?: { parked?: boolean; waitsFor?: string }) => {
