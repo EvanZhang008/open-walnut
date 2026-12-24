@@ -12,7 +12,11 @@
  *   one changed two counts under his press). The List's order puts what is for him first and what is
  *   over last, so a family with a member that is for him stands in a group that is for him, and a
  *   live parent never stands in a group of what is over. The parent leads, its sub-threads follow in
- *   the List's order, one indent in. A group's count is of the rows drawn in it.
+ *   the List's order, one indent in.
+ *   A member of a family that the List draws in another list is a RELATIVE where the Tree draws it
+ *   (relativeIn): it stands there only to stay with its family. A list's head counts its own cards, as
+ *   the List's head does, and says the relatives beside that number ("9 + 5 related"); a relative's
+ *   row is drawn as every other row, with its own state's word.
  *   Sub-threads of a named parent (a name a session gave siblings, no thread of its own) stand
  *   together where the first of them stands, under that name.
  *   One row per thread id: a thread moved to a task below leaves a closed pointer here under the same
@@ -46,6 +50,27 @@ export interface Families<K extends string> {
   child: ReadonlySet<OrgThread>;
   /** The first sub-thread of a named parent, with that name: said on a line above its row. */
   named: ReadonlyMap<OrgThread, string>;
+  /** The rows drawn in a list that is not their own (relativeIn): there only with their family. */
+  relative: ReadonlySet<OrgThread>;
+}
+
+/**
+ * A row is a relative where the Tree draws it: the List draws it in another list (`own`: the list it
+ * stands in there, as the List made it, so whatever holds a card in its list while he reads holds
+ * here too), and it stands in `drawn` only because its family does. The ONE rule of it: the head's
+ * second number reads what inFamilies marks by it (`relative`). Pure.
+ */
+export const relativeIn = <K extends string>(own: K, drawn: K): boolean => own !== drawn;
+
+/**
+ * A list of the Tree as its head counts it: `own`, its cards that are no relatives (what the List's
+ * head counts, the very list when it holds no relative), and `related`, how many relatives stand
+ * with them. `relative`: inFamilies'; none (the List, the Time views): the list as it is. Pure.
+ */
+export function countedIn<T extends OrgThread>(list: readonly T[], relative: ReadonlySet<OrgThread> | null | undefined): { own: readonly T[]; related: number } {
+  if (!relative?.size) return { own: list, related: 0 };
+  const own = list.filter((t) => !relative.has(t));
+  return own.length === list.length ? { own: list, related: 0 } : { own, related: list.length - own.length };
 }
 
 /** The record from below stands for the record a move or a merge left here under its id. */
@@ -60,6 +85,8 @@ export function inFamilies<K extends string>(lists: Readonly<Record<K, readonly 
   const drawn = order.flatMap((k) => lists[k].map((t) => ({ k, t })));
   const below = new Set(drawn.filter(({ t }) => !!t.owner).map(({ t }) => t.id));
   const rows = drawn.filter(({ t }) => !isPointer(t, below));
+  // The list each row stands in as the List draws it: its own.
+  const ownList = new Map<OrgThread, K>(rows.map(({ k, t }) => [t, k]));
   // The node's own threads by id: only they have a parent here, or are one.
   const own = new Map<string, OrgThread>();
   for (const { t } of rows) if (!t.owner && !own.has(t.id)) own.set(t.id, t);
@@ -88,6 +115,7 @@ export function inFamilies<K extends string>(lists: Readonly<Record<K, readonly 
   const out = Object.fromEntries(order.map((k) => [k, [] as OrgThread[]])) as Record<K, OrgThread[]>;
   const child = new Set<OrgThread>();
   const named = new Map<OrgThread, string>();
+  const relative = new Set<OrgThread>();
   const placed = new Set<OrgThread>();
   for (const { k, t } of rows) {
     if (placed.has(t)) continue;
@@ -102,10 +130,11 @@ export function inFamilies<K extends string>(lists: Readonly<Record<K, readonly 
       placed.add(m);
       out[k].push(m);
       if (m !== head) child.add(m);
+      if (relativeIn(ownList.get(m) ?? k, k)) relative.add(m);
     }
     if (f && !head && subs[0]) named.set(subs[0], names.get(f.id)!);
   }
-  return { lists: out, child, named };
+  return { lists: out, child, named, relative };
 }
 
 /** Where a tree row goes: the card's thread id, and the task below whose record it is (none: the node's own). */

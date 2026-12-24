@@ -298,6 +298,9 @@
 .org-thread-group-head { display: inline-flex; align-items: baseline; gap: 6px; margin: 4px 0 0; font-size: var(--font-size-sm); font-weight: 600; color: var(--fg-secondary); }
 .org-thread-group-head:focus { outline: none; }
 .org-thread-group-count { font-weight: 400; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+/* The Tree: the rows that stand in a group only with their family, said after its count (ThreadGroupHead.tsx GroupCount):
+   plain quiet words, never a badge or a dot. */
+.org-thread-group-related { font-weight: 400; color: var(--fg-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* The card a chat message's thread line opened (sessions/reply-thread-line.tsx), marked a moment. */
 .org-thread.is-focused { box-shadow: 0 0 0 2px var(--accent); transition: box-shadow 0.3s ease; }
 

@@ -182,8 +182,10 @@ describe('source guard: every place that shows the number reads the one count', 
     expect(src('useThreadSweep.ts')).toMatch(/pageSweep\(\{ groups, rows, held: heldBy\(stays\), shown: \(t\) => serverShows\(t, listed\.has\(t\.id\)\), shared, triage \}, since, now\)/)
     expect(src('thread-needs-him.ts')).toMatch(/needsHim\(\{ groups, rows, held: heldBy\(stays\), shown: \(t\) => serverShows\(t, listed\.has\(t\.id\)\), shared, triage \}, now\)/)
     const heads = src('OrgThreadsByState.tsx')
-    expect(heads).toMatch(/needs && FOR_HIM_GROUPS\.includes\(g\) \? \{ needs: needsAmong\(list, needs\) \} : \{\}/)
-    expect(heads.match(/count=\{list\.length\} cards=\{list\} \{\.\.\.counted\}/g)).toHaveLength(2)
+    // A head counts its group's own cards: in the Tree the relatives a family brought there are left out of it and said after it (countedIn).
+    expect(heads).toMatch(/const \{ own, related \} = countedIn\(list, relatives\);/)
+    expect(heads).toMatch(/needs && FOR_HIM_GROUPS\.includes\(g\) \? \{ needs: needsAmong\(own, needs\) \} : \{\}/)
+    expect(heads.match(/count=\{own\.length\} cards=\{own\} \{\.\.\.counted\} related=\{related\}/g)).toHaveLength(2)
     expect(src('ThreadGroupHead.tsx')).toMatch(/data-testid="org-thread-group-count">\{needs \?\? count - greyed\}</)
   })
 })

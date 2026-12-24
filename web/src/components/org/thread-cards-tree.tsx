@@ -7,6 +7,9 @@
  *          state's dot and word, its title, its line, the task it names), in the same groups and the
  *          same order, drawn by the list's own components (OrgThreadsByState, OrgThreadsFlat); each
  *          sub-thread stands under its parent, one indent in (thread-cards-tree-model.ts inFamilies).
+ *          A family stays together, so a group also draws relatives: members the List draws in
+ *          another group (relativeIn). The group's head says its own count as the List does, then
+ *          how many relatives stand with it ("26 + 16 related"); their rows are as every other row.
  *          What needs him is the list's first group, red as on its card. A row opens its card: back
  *          to List, and the card brought into view and marked through the one jump every thread link
  *          takes (thread-focus.ts askThreadFocus), the focus moved into it (focusCardWhenDrawn).
@@ -273,8 +276,8 @@ type Below = Record<'snoozed' | 'hidden' | 'closed', readonly OrgThread[]>;
 /** What the list's hold hands out (useThreadsHold.ts): the lists in the order held while he reads. */
 export interface HeldLists<G extends string> { groups: Record<G, OrgThread[]> | null; open: readonly OrgThread[]; rest: Below | null }
 
-/** The lists as the view draws them: the groups (null: the plain list), the plain list's lists, and in the Tree which rows are indented. */
-export interface DrawnLists<G extends string> { groups: Record<G, OrgThread[]> | null; flat: Record<(typeof FLAT_LISTS)[number], readonly OrgThread[]>; families: Pick<Families<string>, 'child' | 'named'> | null }
+/** The lists as the view draws them: the groups (null: the plain list), the plain list's lists, and in the Tree which rows are indented and which stand in a group only with their family (the heads count those apart). */
+export interface DrawnLists<G extends string> { groups: Record<G, OrgThread[]> | null; flat: Record<(typeof FLAT_LISTS)[number], readonly OrgThread[]>; families: Pick<Families<string>, 'child' | 'named' | 'relative'> | null }
 
 /**
  * The lists the view draws, the ONE place that derives them, and only from the hold (`hold`: what

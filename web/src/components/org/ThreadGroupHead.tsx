@@ -11,6 +11,11 @@
  * leave together: "Needs you 5, 2 acknowledged, 1 handled" and the ring (groupStayed). With
  * none greyed (the switch off too) it is the count alone. Needs you counts its cards that still need
  * him while the list says which those are (`needs`, thread-needs-him.ts): the Threads tab's number.
+ *
+ * In the Tree a family stays together, so a group also draws relatives: rows the List draws in another
+ * group (thread-cards-tree-model.ts relativeIn). The count stays the group's own, as in the List, and
+ * the relatives are said after it in quiet words, never a second badge or dot: "26 + 16 related"
+ * (`related`). Their rows are drawn as every other row: each says its own state. With none (the List, the Time views, a group with no relative) nothing is added.
  */
 import { useContext, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import { DisclosureButton } from '@/components/controls';
@@ -29,9 +34,11 @@ interface Counted {
   cards?: readonly { id: string }[];
   /** How many of `cards` still need him (thread-needs-him.ts): the number a group for him shows, in place of its cards not greyed. */
   needs?: number;
+  /** The Tree: how many more rows stand in the group only with their family (never among `count` or `cards`). */
+  related?: number;
 }
 
-export function ThreadGroupHead({ open, count, cards, needs, news = false, onClick, children }: Counted & {
+export function ThreadGroupHead({ open, count, cards, needs, related, news = false, onClick, children }: Counted & {
   open: boolean;
   /** Folded with something for him in it: the unread dot after the count. */
   news?: boolean;
@@ -39,7 +46,7 @@ export function ThreadGroupHead({ open, count, cards, needs, news = false, onCli
   children: ReactNode;
 }) {
   const trailing = (<>
-    <GroupCount count={count} cards={cards} needs={needs} />
+    <GroupCount count={count} cards={cards} needs={needs} related={related} />
     {news && !open && <i className="task-unread-dot org-thread-group-unread" role="img" aria-label={GROUP_NEWS_LABEL} title={GROUP_NEWS_LABEL} data-testid="org-thread-group-unread" />}
   </>);
   return (
@@ -50,17 +57,24 @@ export function ThreadGroupHead({ open, count, cards, needs, news = false, onCli
 }
 
 /** The one count of a group's head (a folding one above, or a plain heading). */
-export function GroupCount({ count, cards = [], needs }: Counted) {
+export function GroupCount({ count, cards = [], needs, related = 0 }: Counted) {
   const m = useContext(AckStayContext);
   const greyed = stayedIn(cards, m);
   const shown = <span className="org-thread-group-count" data-testid="org-thread-group-count">{needs ?? count - greyed}</span>;
-  if (!greyed) return shown;
+  // After everything the group says of its own cards: the rows that are here only with their family.
+  const more = related > 0 ? <span className="org-thread-group-related" data-testid="org-thread-group-related" title={RELATED_TITLE}>{relatedWords(related)}</span> : null;
+  if (!greyed) return more ? <>{shown}{more}</> : shown;
   const { acked, ...took } = groupStayed(cards, m, greyed);
   const pressed = [...m.stays.values()].filter((s) => !s.gone);
   // The clock runs from his last press of any kind: "Acknowledge" only while every press of his is one.
   const title = ringTitle(pressed.length > 0, pressed.every((s) => !s.word && !s.followed?.size));
-  return <>{shown}<AckStayRing words={stayedWords(acked, took.closed, took.other, took.moved, took.snoozed)} title={title} deadline={m.deadline} /></>;
+  return <>{shown}<AckStayRing words={stayedWords(acked, took.closed, took.other, took.moved, took.snoozed)} title={title} deadline={m.deadline} />{more}</>;
 }
+
+/** What the head says of the rows that stand in its group only with their family, after its own count: "+ 16 related". Pure. */
+export const relatedWords = (related: number): string => `+ ${related} related`;
+/** Said on hover of those words. */
+export const RELATED_TITLE = 'Shown here with their parent or sub-thread. Each row says its own state.';
 
 /**
  * How a group's `greyed` cards (stayedIn) are said on its head. Cards another's write took out of the
