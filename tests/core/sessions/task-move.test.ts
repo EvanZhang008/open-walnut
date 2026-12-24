@@ -69,6 +69,8 @@ const W = vi.hoisted(() => {
     experimental: {} as Record<string, boolean>,
     /** fs.writePart of the move's transcript.md fails (a full disk on the target). */
     failTranscript: false,
+    /** Sessions that went back in place and wrote no line since: the point each went back to (copy-source.ts pendingCutOf). */
+    wentBack: {} as Record<string, { rewoundAtMessageUuid: string; rewoundAtRowId?: string }>,
   };
 });
 
@@ -146,6 +148,11 @@ vi.mock('../../../src/core/sessions/session-lifecycle.js', () => ({
     W.owner.delete(sid);
     return { status: 'terminated', sessionId: sid };
   },
+}));
+vi.mock('../../../src/core/sessions/copy-source.js', async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  // What the old session's host reads in its transcript (none went back, by default).
+  pendingCutOf: async (row: { claudeSessionId: string }) => W.wentBack[row.claudeSessionId],
 }));
 vi.mock('../../../src/core/session-changes.js', () => ({
   // The Changed tab's list for the old session (none by default: it changed nothing in the shared checkout).
@@ -323,7 +330,7 @@ beforeEach(async () => {
   W.owner.clear(); W.stopRefused.clear(); W.stopsAtStart.length = 0;
   __setOwnerViewForTesting(async (rec) => W.owner.get(rec.claudeSessionId) ?? null);
   W.starts.length = 0; W.stops.length = 0; W.failStart = false; W.failWith = null; W.stopAtStart = false; W.history = {}; W.changes = []; W.changesFail = false; W.packs = []; W.gate = null; W.failList = false; W.failApply = false; W.failTranscript = false;
-  W.claudeVersion = null; W.experimental = {};
+  W.claudeVersion = null; W.experimental = {}; W.wentBack = {};
   await mutateStore((st) => { st.queues = {}; }, false, true);
   __setTransferConnectionResolverForTesting(async (host) => (W.homes[host] ? [daemonFor(host)] : []));
   // Each host's daemon answers fs.stat for its own folders only (both live on this machine).
@@ -1799,6 +1806,8 @@ describe('task_move carrying Claude Code\'s own records (an org node following a
     const r = await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', source: 'leader-follow', carryRecords: true });
     expect(r.state).toBe('done');
     expect(W.starts.at(-1)?.forkedFromSessionId).toBe(SID);
+    // The old session did not go back: the fork is of its whole transcript.
+    expect(W.starts.at(-1)?.forkCut).toBeUndefined();
     const cloudDir = `${W.homes.cloud}/tasks/${taskId}`;
     const placed = path.join(W.homes.cloud, '.claude', 'projects', enc(cloudDir), `${SID}.jsonl`);
     expect(fs.readFileSync(placed, 'utf8')).toContain('"u1"');
@@ -1810,6 +1819,17 @@ describe('task_move carrying Claude Code\'s own records (an org node following a
     expect(ctx).toContain('watch CI');
     // The turns are the forked session's own: never repeated as text.
     expect(ctx).not.toContain('Noted: LARCH.');
+  }, 120_000);
+
+  it('the second tier: an old session that went back in place and wrote no line since is forked at the point it went back to', async () => {
+    // Its transcript still ends on the turns it took back: a fork of the whole of it would hold them.
+    W.experimental = { move_resumes_transcript: true };
+    W.claudeVersion = '2.1.322 (Claude Code)';
+    const { taskId } = await vpInTaskDir();
+    W.wentBack[SID] = { rewoundAtMessageUuid: 'u1', rewoundAtRowId: 'msg_the_last_row_kept' };
+    const r = await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', source: 'leader-follow', carryRecords: true });
+    expect(r.state).toBe('done');
+    expect(W.starts.at(-1)).toMatchObject({ forkedFromSessionId: SID, forkCut: { rewoundAtMessageUuid: 'u1', rewoundAtRowId: 'msg_the_last_row_kept' } });
   }, 120_000);
 
   it('a version not checked: the first tier, the conversation as text and no fork', async () => {

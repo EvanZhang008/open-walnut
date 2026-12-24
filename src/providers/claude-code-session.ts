@@ -15751,6 +15751,10 @@ export class SessionRunner {
     attributionSource?: string
     /** The uuid the first message's user line goes out under (task-start.ts firstLineUuid). */
     firstLineUuid?: string
+    /** With forkedFromSessionId: the line of that session's transcript the fork starts at (a move's fork of a session that went back in place). */
+    resumeSessionAtMessageUuid?: string
+    /** With it: the row of that session's history the fork's inherited history ends at. */
+    rewoundAtRowId?: string
   }, framedBy?: string,
   /** What the leader that handed this server the start read of it (its start bundle, session-channel/host-routes.ts): see assertCopySource. */
   handed: { sourceScope?: 'shared' } = {}): Promise<{ claudeSessionId: string; title: string }> {

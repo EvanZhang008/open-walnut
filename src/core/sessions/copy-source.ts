@@ -29,6 +29,11 @@ const HOST_LOOK_MS = 5_000;
  * answer that comes too late copies an unused copy as it is, and its start finds no conversation.
  */
 const TRANSCRIPT_LOOK_MS = 10_000;
+/**
+ * How long a door waits on all its looks together (a chain of copies nobody used is one look per
+ * session): past it the session is copied as it is. Under the 30 s a fork from the phone waits.
+ */
+const DOOR_MS = 25_000;
 
 /** Why no copy is made: nothing holds a conversation to copy, or the point it goes back to is gone. */
 export type NoCopy = 'nothing' | 'moved_on';
@@ -77,7 +82,7 @@ async function transcriptOf(row: SessionRecord, cwd: string): Promise<boolean | 
   }
   if (found !== undefined) return typeof found === 'string';
   // Said, so a copy whose start then finds no conversation shows which look could not answer.
-  log.session.info('copy source: whether the session wrote a transcript could not be told; it is copied as it is', {
+  log.session.info('copy source: whether the session wrote a transcript could not be told', {
     sessionId: row.claudeSessionId, host: readHostOf(row) ?? '__local__', why: untold.why ?? 'unnamed',
     ...(untold.detail ? { detail: untold.detail } : {}), ms: Date.now() - at,
   });
@@ -156,7 +161,15 @@ export async function pendingCutOf(row: SessionRecord): Promise<RewindCut | unde
  * why no copy is made, for the door to say before it makes anything. `holdsNone`: the caller
  * knows `source` holds no conversation (a chat no message reached).
  */
-export async function copySourceFor(source: SessionRecord, o: { holdsNone?: boolean } = {}): Promise<CopyFrom<SessionRecord> | { no: NoCopy }> {
+export function copySourceFor(source: SessionRecord, o: { holdsNone?: boolean } = {}): Promise<CopyFrom<SessionRecord> | { no: NoCopy }> {
+  return withDeadline<CopyFrom<SessionRecord> | { no: NoCopy }>(lookedUp(source, o), DOOR_MS, () => {
+    log.session.info('copy source: the looks on the host took too long; the session is copied as it is', { sessionId: source.claudeSessionId });
+    return { from: source.claudeSessionId, row: source };
+  });
+}
+
+/** The walk and the looks behind copySourceFor, each with its own clock. */
+async function lookedUp(source: SessionRecord, o: { holdsNone?: boolean }): Promise<CopyFrom<SessionRecord> | { no: NoCopy }> {
   const { getSessionByClaudeId } = await import('../session-tracker.js');
   const copy = await copySourceOf(source, {
     holds: async (row) => (o.holdsNone && row === source ? false : holdsConversation(row)),

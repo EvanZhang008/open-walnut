@@ -30,6 +30,8 @@ const scoped = vi.hoisted(() => new Set<string>())
 const looked = vi.hoisted(() => [] as string[])
 /** Sessions whose host answers the look for a transcript and then says nothing more. */
 const stalled = vi.hoisted(() => new Set<string>())
+/** Sessions whose host never answers the look for a transcript. */
+const silent = vi.hoisted(() => new Set<string>())
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-copy-source'))
 vi.mock('../../../src/core/fork-title.js', () => ({
@@ -47,6 +49,7 @@ vi.mock('../../../src/core/daemon-file-reader.js', async (orig) => {
     DaemonFileReader: class extends real.DaemonFileReader {
       override async probeSessionPath(sid: string): Promise<string | null | undefined> {
         looked.push(sid)
+        if (silent.has(sid)) return new Promise<never>(() => {})
         return transcripts.has(sid) ? transcripts.get(sid) : undefined
       }
       override async streamHeldConversation(paths: string[]): Promise<boolean | undefined> {
@@ -101,6 +104,7 @@ beforeEach(async () => {
   shown.clear()
   scoped.clear()
   stalled.clear()
+  silent.clear()
   unread.clear()
   looked.length = 0
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
@@ -399,14 +403,38 @@ describe('a host that answers the look for a transcript and then says nothing mo
     expect(await holdsConversation(row)).toBe(false)
     stalled.add(COPY)
     let answer: boolean | undefined | 'pending' = 'pending'
+    let waited = 0
     vi.useFakeTimers()
     try {
       void holdsConversation(row).then((a) => { answer = a })
-      for (let i = 0; i < 40 && answer === 'pending'; i++) await vi.advanceTimersByTimeAsync(500)
+      for (; waited < 20_000 && answer === 'pending'; waited += 500) await vi.advanceTimersByTimeAsync(500)
     } finally {
       vi.useRealTimers()
     }
     expect(answer).toBeUndefined()
+    // By the look's clock (5 s), not by an error that also reads as "not known".
+    expect(waited).toBeGreaterThanOrEqual(5_000)
+    expect(waited).toBeLessThanOrEqual(10_000)
+  })
+
+  it('a host that never answers: the door waits for all its looks together no longer than its own clock, and copies the session as it is', async () => {
+    await seedUnusedCopy()
+    const row = (await getSessionByClaudeId(COPY))!
+    // A first walk loads every module the door needs.
+    expect(await copySourceFor(row)).toMatchObject({ from: ROOT })
+    silent.add(COPY)
+    let answer: Awaited<ReturnType<typeof copySourceFor>> | 'pending' = 'pending'
+    let waited = 0
+    vi.useFakeTimers()
+    try {
+      void copySourceFor(row).then((a) => { answer = a })
+      for (; waited < 60_000 && answer === 'pending'; waited += 1_000) await vi.advanceTimersByTimeAsync(1_000)
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(answer).toMatchObject({ from: COPY, row: { claudeSessionId: COPY } })
+    expect(waited).toBeGreaterThanOrEqual(25_000)
+    expect(waited).toBeLessThanOrEqual(30_000)
   })
 })
 
