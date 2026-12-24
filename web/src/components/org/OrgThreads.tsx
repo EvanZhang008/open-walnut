@@ -792,14 +792,13 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // Every card a stay holds, greyed or live after news: kept in the group and at the place it was drawn in, whatever its row says (turn-groups.ts).
   const placedKey = heldIds(greyed).join('\n');
   const placed = useMemo(() => new Set(placedKey ? placedKey.split('\n') : []), [placedKey]);
-  const needsFirst = useExperimental('top_thread');
   // Bumped when a merged record's minute in Pending triage ends (below), so the lists are made again.
   const [tick, setTick] = useState(0);
   const shared = useMemo(() => sharedAnswers(all ?? []), [all]);
   // Each list newest change first (useThreadLists.ts); threads_feed_stable holds what he sees still.
   const stable = useExperimental('threads_feed_stable');
   const keysBelow = useKeysBelow();
-  const { open: openAll, listedIds, forHimIds, hidden: hiddenAll, snoozed: snoozedAll, clock, triage: triageAll, triageIds, triageNext } = useThreadLists(all, now, needsFirst, tick, [useLiveIdsKey(true), ...replying.map((t) => t.id)].filter(Boolean).join(' '));
+  const { open: openAll, listedIds, forHimIds, hidden: hiddenAll, snoozed: snoozedAll, clock, triage: triageAll, triageIds, triageNext } = useThreadLists(all, now, tick, [useLiveIdsKey(true), ...replying.map((t) => t.id)].filter(Boolean).join(' '));
   const closedAll = useMemo(() => { const l = (all ?? []).filter((t) => !!t.closed && !triageIds.has(t.id)); return orderedForHim(l); }, [all, triageIds]);
   // What this page drew in Pending triage: a merged record keeps that place only for one that was there.
   useEffect(() => { noteInTriage(triageAll.filter((t) => !t.closed).map((t) => t.id)); }, [triageAll]);

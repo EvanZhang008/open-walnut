@@ -32,10 +32,10 @@ describe('where the card stands', () => {
   })
 
   it('in the plain list its news leaves it among the open cards', () => {
-    const open = (writing: string[]) => threadLists([PEAS, row(BEANS.id, { state: 'working' } as Partial<Thread>)], NOW, false, new Set(writing)).open.map((t) => t.id)
+    const open = (writing: string[]) => threadLists([PEAS, row(BEANS.id, { state: 'working' } as Partial<Thread>)], NOW, new Set(writing)).open.map((t) => t.id)
     expect(open([])).not.toContain(BEANS.id)
     expect(open([BEANS.id])).toContain(BEANS.id)
-    expect(fs.readFileSync('web/src/components/org/OrgThreads.tsx', 'utf8')).toMatch(/useThreadLists\(all, now, needsFirst, tick, \[useLiveIdsKey\(true\), \.\.\.replying\.map\(\(t\) => t\.id\)\]/)
+    expect(fs.readFileSync('web/src/components/org/OrgThreads.tsx', 'utf8')).toMatch(/useThreadLists\(all, now, tick, \[useLiveIdsKey\(true\), \.\.\.replying\.map\(\(t\) => t\.id\)\]/)
   })
 
   it('what waits is the card as last drawn, the answer he replies to on it; another task\'s card of that id is another card', () => {

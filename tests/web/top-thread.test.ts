@@ -84,26 +84,22 @@ describe('the top steps through the Threads view\'s own list', () => {
     expect(topThreads(all, NOW).length).toBe(threadCounts(all, NOW).shown)
   })
 
-  it('orders the ones that need him, then the ones to read, each newest first; a watch moves nothing', () => {
-    const rest = topThreads(realNode(), NOW)
-    expect(rest.find((t) => t.watched)?.state).toBe('answered')
-    const firstRead = rest.findIndex((t) => t.state !== 'needs')
-    expect(rest.slice(0, firstRead).every((t) => t.state === 'needs')).toBe(true)
-    expect(rest.slice(firstRead).every((t) => t.state !== 'needs')).toBe(true)
-    for (const group of [rest.slice(0, firstRead), rest.slice(firstRead)]) {
-      const times = group.map((t) => t.updatedAt)
-      expect(times).toEqual([...times].sort().reverse())
-    }
-    // The thread of a task below that waits on him counts with the ones that need him.
-    expect(rest.slice(0, firstRead).some((t) => t.owner)).toBe(true)
+  it('orders decisions and words to read alike, newest change first, as the Threads view does; a watch moves nothing', () => {
+    const list = topThreads(realNode(), NOW)
+    const times = list.map((t) => t.updatedAt)
+    expect(times).toEqual([...times].sort().reverse())
+    expect(list.map((t) => t.id)).toEqual(orderedForHim(listedForHim(realNode(), NOW)).map((t) => t.id))
+    // The newest is one to read, though older ones wait on a decision of his.
+    expect(list[0]!.state).toBe('answered')
+    expect(list.some((t) => t.state === 'needs')).toBe(true)
   })
 
-  it('the Threads view orders the same way under the flag, and newest change first without it', () => {
-    const listed = listedForHim(realNode(), NOW)
-    expect(orderedForHim(listed, { needsFirst: true }).map((t) => t.id)).toEqual(topThreads(realNode(), NOW).map((t) => t.id))
-    const today = orderedForHim(listed)
-    const times = today.map((t) => t.updatedAt)
-    expect(times).toEqual([...times].sort().reverse())
+  it('a newer thread sorts in before the one on show and never replaces it', () => {
+    const before = topThreads(realNode(), NOW)
+    const shown = before[0]!
+    const after = topThreads([...realNode(), thread('needs', 119)], NOW)
+    expect(after[0]!.id).not.toBe(shown.id)
+    expect(after[topIndex(after, shown.id, 0)]!.id).toBe(shown.id)
   })
 
   it('a thread that leaves the list gives its place to the next one', () => {
@@ -180,7 +176,7 @@ describe('the top steps through the Threads view\'s own list', () => {
     expect(hiddenLine(list)).toBe('18 threads (3 need you)')
     expect(hiddenLine(list.filter((t) => t.state !== 'needs' || t.owner))).toBe('16 threads (1 needs you)')
     expect(hiddenLine(list.filter((t) => t.state !== 'needs'))).toBe('15 threads')
-    expect(hiddenLine(list.slice(-1))).toBe('1 thread')
+    expect(hiddenLine(list.filter((t) => t.state !== 'needs').slice(-1))).toBe('1 thread')
   })
 
   it('the hidden line names the thread that holds a decision, else the first waiting on him, else none', () => {

@@ -14,9 +14,10 @@ import type { OrgThread } from '@/api/org-threads';
 export const TOP_HIDDEN_VIEW = { page: 'session', name: 'topThread.hidden' } as const;
 
 /** The threads the top steps through, in its order: the ones that wait on him (threadsForHim, the
- *  header's count), the ones that need him first. Pure. */
+ *  header's count), newest change first as in every list. The one on show keeps its place when a
+ *  newer one comes in before it (topIndex). Pure. */
 export function topThreads(threads: readonly OrgThread[] | null, now: number): OrgThread[] {
-  return threads ? orderedForHim(threadsForHim(threads, now), { needsFirst: true }) : [];
+  return threads ? orderedForHim(threadsForHim(threads, now)) : [];
 }
 
 /**

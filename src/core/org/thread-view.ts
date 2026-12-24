@@ -1366,15 +1366,13 @@ export function listedForHim<T extends ViewThread & { id: string; state: string 
 }
 
 /**
- * The order his Threads list them in: newest change first. `needsFirst` (experiment top_thread):
- * the ones waiting on him lead, then the rest, each newest change first, so the top of the chat
- * shows the same first thread. A watch changes no place here: Watching is its own list (watchingOf). Pure.
+ * The one order of his Threads, in every list and above the chat (top_thread): newest change first,
+ * a decision and words to read alike (2026-12-24, the user: which of the two it is does not matter, it
+ * needs him). A watch changes no place here: Watching is its own list (watchingOf). Pure.
  */
-export function orderedForHim<T extends { state: string; updatedAt: string }>(threads: readonly T[], opts: { needsFirst?: boolean } = {}): T[] {
+export function orderedForHim<T extends { state: string; updatedAt: string }>(threads: readonly T[]): T[] {
   const at = new Map(threads.map((t) => [t, changedForHimAt(t)] as const));
-  const byChange = [...threads].sort((a, b) => at.get(b)!.localeCompare(at.get(a)!));
-  if (!opts.needsFirst) return byChange;
-  return [...byChange.filter((t) => t.state === 'needs'), ...byChange.filter((t) => t.state !== 'needs')];
+  return [...threads].sort((a, b) => at.get(b)!.localeCompare(at.get(a)!));
 }
 
 /** What of a thread his card shows, with its time: what moves it in his lists. */

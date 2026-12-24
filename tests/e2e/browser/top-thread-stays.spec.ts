@@ -6,7 +6,8 @@
  * bar's arrows change which card is drawn.
  *
  * One lead with three threads for him: a decision with two choices, and two answers he has not read.
- * A second lead with a decision, for news the node writes on a card that stands greyed. Invented
+ * A second lead with a decision, for news the node writes on a card that stands greyed.
+ * A third with an answer newer than its decision, for a newer card that comes in while he types. Invented
  * orchard data; the chat's rows and stream are mocked (mock-session-harness.ts).
  */
 import fs from 'node:fs'
@@ -27,12 +28,14 @@ const now = Date.now()
 const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
 const A = 'th-00000000fd01', B = 'th-00000000fd02', C = 'th-00000000fd03'
 const N = 'th-00000000fd11', N2 = 'th-00000000fd12'
+const L = 'th-00000000fd21', L2 = 'th-00000000fd22'
 const ROWS = Array.from({ length: 12 }, (_v, n) => ({
   role: n % 2 === 0 ? 'user' : 'assistant', msgId: `ts-${n}`, timestamp: at(90 - n),
   text: n % 2 === 0 ? `TS_ROW ${n}: how does the orchard stand?` : `Row ${n} is pruned; the ladders are back in the shed. TS_LAST`,
 }))
 const walk = { task: '', project: `Top stays ${STAMP}` }
 const news = { task: '', project: `Top stays news ${STAMP}` }
+const later = { task: '', project: `Top stays later ${STAMP}` }
 
 const decision = (id: string, title: string, ask: string, minAgo: number) => ({
   id, title: `${title} ${STAMP}`, titled: true, state: 'needs', ask, askId: `ak-${id.slice(3)}`, reply: 'The pickers can start on Monday; the crates are stacked by the gate.', replyAt: at(minAgo),
@@ -62,7 +65,8 @@ test.beforeAll(async ({ request }) => {
   await seed(walk, [decision(A, 'Pickers on Monday', 'TS_ASK May the pickers start on Monday?', 4), answered(B, 'The north rows', 8), answered(C, 'The cider press', 12)])
   await seed(news, [decision(N, 'Nets over the cherries', 'TS_ASK2 Do the nets go on this week?', 4), answered(N2, 'The south rows', 8)])
   // The news is written by the node, from its own session (the chat on the page stays the mocked one).
-  await startNode(request, news.task)
+  for (const lead of [news, later]) await startNode(request, lead.task)
+  await seed(later, [answered(L, 'The west rows', 4), decision(L2, 'Bees by the gate', 'TS_ASK4 Do the hives move to the gate?', 8)])
 })
 
 test.afterAll(async ({ request }) => { for (const id of made) await removeTask(request, id) })
@@ -253,4 +257,34 @@ test('news the node writes on a card that stands greyed never takes it away: it 
   await t.top.getByTestId('top-thread-next').click()
   await expect(t.top).toHaveAttribute('data-thread-id', N2)
   await expect(t.pos).toHaveText('1 / 1')
+})
+
+test('the newest card is on top, whatever it asks; a newer one that comes in while he types leaves the card and his words where they are', async ({ page, request }) => {
+  const t = await topOf(page, later, L)
+  // The answer is newer than the decision, so it leads (2026-12-24: only the time orders what needs him).
+  await expect(t.pos).toHaveText('1 / 2')
+  const field = t.card(L).locator('textarea').first()
+  await field.click()
+  await field.pressSequentially('TS_DRAFT and the ladders')
+  await settled(t.room)
+  const was = { card: await boxOf(t.card(L)), room: await boxOf(t.room) }
+  const watch = await watchCard(t, L)
+  await shot(page, 'top-f-before')
+  await nodeSays(request, later.task, L2, { reply: 'TS_LATER The third row has a torn net. A new one costs forty and comes on Friday; mending it takes a day.', state: 'needs', user_kind: 'user_info', user_kind_why: 'Only he knows what the net may cost him.', ask: 'TS_ASK5 Buy a new net for the third row?', options: [{ id: 'o-buy', label: 'Buy it' }, { id: 'o-mend', label: 'Mend it' }] })
+  // It took the first place in the list, so his card is the second now, and still the one on show.
+  await expect(t.pos).toHaveText('2 / 2', { timeout: 30_000 })
+  await settled(t.room)
+  await expect(t.top).toHaveAttribute('data-thread-id', L)
+  expect(await watch.node.evaluate((el) => el.isConnected), 'the card is the node it was').toBe(true)
+  expect(await watch.swaps(), 'no card node left or came').toEqual({ added: 0, removed: 0 })
+  expect({ card: await boxOf(t.card(L)), room: await boxOf(t.room) }, 'the card and the top did not move').toEqual(was)
+  await expect(field).toBeFocused()
+  await page.keyboard.type(' too')
+  await expect(field).toHaveValue('TS_DRAFT and the ladders too')
+  await shot(page, 'top-f-after')
+  // The newer one is his own arrow away.
+  await t.top.getByTestId('top-thread-prev').click()
+  await expect(t.top).toHaveAttribute('data-thread-id', L2)
+  await expect(t.card(L2)).toContainText('TS_ASK5')
+  await shot(page, 'top-f-newer')
 })

@@ -46,7 +46,7 @@ const NOT_HELD = () => null;
  * press. Pure but for what the lists read (Pending triage's merged records).
  */
 export function needsHimOfRows(rows: readonly OrgThread[], now: number): string[] {
-  const { listedIds, triageIds } = threadLists(rows, now, false, NO_WRITING);
+  const { listedIds, triageIds } = threadLists(rows, now, NO_WRITING);
   const groups = drawnGroups(groupThreads(rows.filter((t) => !triageIds.has(t.id)), now));
   return needsHim({ groups, rows, held: NOT_HELD, shown: (t) => serverShows(t, listedIds.has(t.id)), shared: sharedAnswers(rows), triage: triageIds }, now);
 }

@@ -83,7 +83,7 @@ test.beforeAll(async ({ request }) => {
     messages: [{ id: `tm-${id.slice(3)}`, at: at(minAgo + 5), text: 'How is it going?', via: 'chat', sid: MOCK_SESSION_ID, answer: { text: 'It is done for this week.', at: at(minAgo) } }],
   })
   const threads = [
-    { id: COMPOST, title: LONG, titled: true, state: 'needs', reply: 'TR_COMPOST The supplier holds the Saturday slot until Thursday; clearing the beds takes about a week. Should the compost come on Saturday, or after the beds are cleared?', createdAt: at(60), updatedAt: at(4), messages: [{ id: 'tm-00000000ee01', at: at(60), text: 'When should the compost come?', via: 'chat', sid: MOCK_SESSION_ID }] },
+    { id: COMPOST, title: LONG, titled: true, state: 'needs', reply: 'TR_COMPOST The supplier holds the Saturday slot until Thursday; clearing the beds takes about a week. Should the compost come on Saturday, or after the beds are cleared?', needsAt: at(4), createdAt: at(60), updatedAt: at(4), messages: [{ id: 'tm-00000000ee01', at: at(60), text: 'When should the compost come?', via: 'chat', sid: MOCK_SESSION_ID }] },
     answered(TOMATO, 8), answered(HERBS, 12), answered(SEEDS, 16),
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })

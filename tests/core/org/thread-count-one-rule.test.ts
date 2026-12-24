@@ -284,7 +284,7 @@ describe('source guard: one function counts a node\'s threads', () => {
     expect(found).toEqual(Object.keys(SURFACES).sort())
     // The top of the chat steps through the counted threads only, and its cursor moves on by itself.
     const top = fs.readFileSync(path.join(ROOT, 'web/src/components/org/top-thread-model.ts'), 'utf8')
-    expect(top).toMatch(/orderedForHim\(threadsForHim\(threads, now\), \{ needsFirst: true \}\)/)
+    expect(top).toMatch(/orderedForHim\(threadsForHim\(threads, now\)\)/)
     expect(top).not.toMatch(/listedForHim/)
     const strip = fs.readFileSync(path.join(ROOT, 'web/src/components/org/TopThread.tsx'), 'utf8')
     expect(strip).toMatch(/const i = topIndex\(list, atId, lastIndex\.current\)/)

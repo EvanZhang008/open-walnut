@@ -364,7 +364,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'top_thread',
     name: 'The first thread above the chat',
-    description: 'A chat whose task keeps Threads (Main, a VP, a lead, or a task with Threads on) shows the first of its Threads above the chat, the same card as in Threads with its own reply box: "1 / 16" and the arrows step through every one, the ones that need you first. Hide it to one line that counts them; Show brings it back. Asks that are not threads yet, like a permission prompt, still show above it.',
+    description: 'A chat whose task keeps Threads (Main, a VP, a lead, or a task with Threads on) shows the first of its Threads above the chat, the same card as in Threads with its own reply box: "1 / 16" and the arrows step through every one, the newest first. Hide it to one line that counts them; Show brings it back. Asks that are not threads yet, like a permission prompt, still show above it.',
     summary: 'A chat that keeps Threads shows the first one above the chat, with its own reply box and arrows to step through.',
     default: false,
     inThreadsSet: true,

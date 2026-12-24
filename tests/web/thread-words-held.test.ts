@@ -50,7 +50,7 @@ describe('the holds', () => {
   it('a held row is as it was but for its own words, in every list made of the rows', () => {
     const now = Date.parse(at) + 60_000
     const live = [PEAS, { ...BEANS, title: 'Runner beans', closed: { how: 'acked', at, by: 'human' }, snoozed: { until: '2026-12-09T09:00:00.000Z' } } as unknown as Thread]
-    const lists = (rows: readonly Thread[]) => { const l = threadLists(rows, now, false, new Set()); return Object.fromEntries((['open', 'hidden', 'snoozed', 'triage'] as const).map((k) => [k, l[k].some((t) => t.id === BEANS.id)])) }
+    const lists = (rows: readonly Thread[]) => { const l = threadLists(rows, now, new Set()); return Object.fromEntries((['open', 'hidden', 'snoozed', 'triage'] as const).map((k) => [k, l[k].some((t) => t.id === BEANS.id)])) }
     const rows = heldRows(live, [BEANS], live)!
     expect(rows[1]).toMatchObject({ title: 'Runner beans', description: 'Where the beans go.', updatedAt: at })
     expect(rows[1]!.closed).toBeUndefined()

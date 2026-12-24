@@ -68,7 +68,7 @@ function everyCard(): OrgThread[] {
 
 /** What the list hands the count for `rows`, with `stays` the cards his presses hold. */
 function drawnOf(rows: readonly OrgThread[], stays: ReadonlyMap<string, { whole?: boolean }> = new Map()) {
-  const { listedIds, triageIds } = threadLists(rows, NOW, false, new Set())
+  const { listedIds, triageIds } = threadLists(rows, NOW, new Set())
   const groups = drawnGroups(groupThreads(rows.filter((t) => !triageIds.has(t.id)), NOW))
   return { groups, rows, held: heldBy(stays), shown: (t: OrgThread) => serverShows(t, listedIds.has(t.id)), shared: sharedAnswers(rows), triage: triageIds }
 }

@@ -4,7 +4,7 @@
  * will show all ... also top can be hide, and when hide people can also have a button show it").
  *
  * Not a card of its own kind: the threads that wait on him (thread-groups.ts threadsForHim, in the
- * Threads view's needs-first order), one thread at a time, through the same card (OrgThreads
+ * Threads view's order, newest change first), one thread at a time, through the same card (OrgThreads
  * ThreadItem) with its own reply box. "1 / N" and the arrows step through all of them; N is the
  * count the header and the Threads tab show. A thread that leaves the list gives its place to the
  * next one by itself: his reply makes it the node's or the task's move at once, a card of a task
