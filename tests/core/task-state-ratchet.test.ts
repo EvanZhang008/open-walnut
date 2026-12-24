@@ -143,7 +143,7 @@ const PHASE_READERS: Record<string, number> = {
   // + one: the deriver itself, its open ask read before the phase branches (openAskOf): on
   // NEED_ACTION any wait its report names is the user's, elsewhere only one that names them.
   // + one: a needs report with no question on a task parked on its own wait reads its park (WAITING).
-  'src/core/user-status.ts': 8,
+  'src/core/user-status.ts': 7,
   // The importer's idle sweep closes a finished program run (its stored status decides) only from
   // NEED_ACTION or a stale IN_PROGRESS, never from a WAITING park: a gate on the phase write it makes.
   'src/core/sessions/external-session-import.ts': 1,

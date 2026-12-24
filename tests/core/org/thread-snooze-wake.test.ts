@@ -21,12 +21,14 @@ const unreadable = new Set<string>()
 /** Tasks whose session failed, and how. */
 const failed = new Map<string, { errorKind: 'infra' | 'terminal' }>()
 let sendFails = false
+/** How often a step or a pass looked at the tasks. */
+let looks = 0
 /** The queue takes the note, and the server dies before it could write that down. */
 let diesAfterSend = false
 let orgOn = true
 
 vi.mock('../../../src/constants.js', () => createMockConstants('thread-snooze-wake'))
-vi.mock('../../../src/core/task-manager.js', async (orig) => ({ ...await orig<object>(), listTasks: async () => [...tasks.values()] }))
+vi.mock('../../../src/core/task-manager.js', async (orig) => ({ ...await orig<object>(), listTasks: async () => { looks++; return [...tasks.values()] } }))
 vi.mock('../../../src/core/org/org-enabled.js', async (orig) => ({ ...await orig<object>(), isOrgEnabled: async () => orgOn }))
 vi.mock('../../../src/core/session-tracker.js', async (orig) => ({
   ...await orig<object>(),
@@ -221,6 +223,8 @@ describe('a snooze that ends', () => {
       await snooze('garden', id, 30)
       stopped.add('garden')
       await run(30)
+      // News for him, not words that only tell how the work goes (those are read by themselves).
+      expect(shownToHim(await thread('garden', id), undefined, T0 + 30 * MIN)).toBe(true)
       const said = JSON.stringify(await thread('garden', id))
       expect(said).toContain('You stopped its session')
       expect(said).toContain('The south bed needs lime first.')
@@ -401,10 +405,10 @@ describe('the timer', () => {
       vi.advanceTimersByTime(90_000)
       await until(() => sends.length > 0)
       expect(sends).toHaveLength(1)
-      expect(vi.getTimerCount()).toBeGreaterThan(0)
-      const passes = Date.now()
-      vi.advanceTimersToNextTimer()
-      expect(Date.now() - passes).toBeLessThanOrEqual(THREAD_RECHECK_SCAN_MS)
+      // The next pass comes within a few periods (one may find the step above still at work), never at the day-old plan.
+      const before = looks
+      for (let n = 0; n < 3 && looks === before; n++) { await real(200); vi.advanceTimersByTime(THREAD_RECHECK_SCAN_MS); await real(200) }
+      expect(looks).toBeGreaterThan(before)
     } finally { clock.stop() }
   })
 
