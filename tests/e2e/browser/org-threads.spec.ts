@@ -244,7 +244,8 @@ test('Follow up files under the thread; once answered Acknowledge closes it, Reo
   await expect(c1).not.toHaveAttribute('data-state', 'closed')
   // Reopened, it is where it stood before his Acknowledge: its result in, Acknowledge on it again.
   // (A reaction kept across a reopen: the next test, and the merged-record unit tests.)
-  await expect(c1.getByTestId('org-thread-state')).toHaveText('Done')
+  // A result he has not read is his to read: its word under the one Needs you head (main 0d5251e080), never Done.
+  await expect(c1.getByTestId('org-thread-state')).toHaveText('Need you to read')
   await expect(c1.getByTestId('org-thread-ack')).toBeVisible()
   await expect.poll(async () => (await threads(request)).find((t) => t.id === t1.id)?.closed, { timeout: 15_000 }).toBeUndefined()
 
