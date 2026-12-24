@@ -147,6 +147,33 @@ describe('the part he looks at, itself cut by the list\'s top edge, holds by its
     expect(lookedPart(card, look, 0, 420).part).toBe(field)
   })
 
+  // 2026-12-23, typing mid list: a card 855 px tall landed above the card he typed in, which was cut by the top
+  // edge with its end in view. Before the scroll was put back the card ended below the view, where the box pins
+  // the field he pressed in 157 px up in its card; read as the field's own move, the card was held 157 px lower.
+  it('a pinned field he pressed in is not read while its card ends below the view: what landed above moves the card nowhere', () => {
+    const card = el('div', 'org-thread', -31, 422)
+    const field = el('div', 'reply-composer', 310, 68)
+    const row = el('div', null, 310, 68)
+    row.setAttribute('data-position', 'sticky')
+    row.setAttribute('data-bottom', '0px')
+    row.appendChild(field)
+    card.appendChild(row)
+    const box = list(card, 673)
+    const held = readAnchor(box, ROWS, card, { parts: PARTS, pressed: [field] })!
+    expect(held.holds?.[0]?.node).toBe(field)
+    // 855 px land above: the card stands at 824, below the view, and the box pins its field 157 px up in it.
+    card.at.top = 824
+    field.at.top = row.at.top = 824 + 341 - 157
+    expect(partSeen(held, 0, 673)).toEqual({ moved: undefined, foot: held.foot })
+    expect(cutReadTop(-31, 422, 422, 673, false, partSeen(held, 0, 673))).toBe(-31)
+    // News inside the card itself, its end still in view: the field stands at its own place, and its move is read.
+    card.at.top = -31
+    card.at.height = 462
+    field.at.top = row.at.top = 350
+    expect(partSeen(held, 0, 673)?.moved).toBe(40)
+    expect(cutReadTop(-31, 422, 462, 673, false, partSeen(held, 0, 673))).toBe(-71)
+  })
+
   // Review of 9bceb9f2 round 2 (F3): the stay label (stay-label.tsx, thread-ack-stay.css: position
   // absolute in the box it greys, drawn at his press and gone after) lies over the part's words. Its
   // words are not the ones he reads, and they go with it: the line held is the part's own.

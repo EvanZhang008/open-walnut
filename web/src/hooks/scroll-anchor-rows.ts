@@ -254,15 +254,26 @@ function footOf(row: Element): Element | null {
   return null;
 }
 
-/** What `held` saw of itself (lookedPart) as cutReadTop reads it: how far the first of its holdings still drawn in it moved in it since it was read (undefined once none is), and whether its part was in its foot. Undefined when its parts are not known. */
-export function partSeen(held: Pick<Anchor, 'el' | 'holds' | 'foot'>): { moved: number | undefined; foot: boolean } | undefined {
+/**
+ * What `held` saw of itself (lookedPart) as cutReadTop reads it: how far the first of its holdings still drawn in it moved in it since it was read (undefined once none is), and whether its part was in its foot. Undefined when its parts are not known.
+ * `edge` and `view` (the box's top edge and height): read before the scroll is put back, so the row may
+ * stand where the change left it. While it ends below the view, a holding pinned at the box's bottom (or
+ * a line in one) stands where the box puts it, not where the row does (lookedPart's rule, at the keep
+ * too), and is not read: a card 855 px tall landed above the card he typed in, cut by the top edge, its
+ * end went below the view, the field he had pressed in was pinned 157 px up in its card, that was read
+ * as the field's own move, and the card was held 157 px lower for good (2026-12-23, typing mid list).
+ */
+export function partSeen(held: Pick<Anchor, 'el' | 'holds' | 'foot'>, edge = -Infinity, view = Infinity): { moved: number | undefined; foot: boolean } | undefined {
   if (held.foot === undefined) return undefined;
-  const rowTop = held.el.getBoundingClientRect().top;
+  const row = held.el.getBoundingClientRect();
+  const below = row.bottom > edge + view;
   for (const h of held.holds ?? []) {
     if (!h.node.isConnected || !held.el.contains(h.node) || (h.node.nodeType === 1 && !drawn(h.node as Element))) continue;
     if (h.typed && !(h.node as Element).querySelector('textarea')?.value) continue;
+    const el = h.node.nodeType === 1 ? (h.node as Element) : h.node.parentElement;
+    if (below && el && pinnedBelow(el, held.el)) continue;
     const at = lineTopOf(h.node, h.offset);
-    if (at !== null) return { moved: at - rowTop - h.top, foot: held.foot };
+    if (at !== null) return { moved: at - row.top - h.top, foot: held.foot };
   }
   return { moved: undefined, foot: held.foot };
 }
