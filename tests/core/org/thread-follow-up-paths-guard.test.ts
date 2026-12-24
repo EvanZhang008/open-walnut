@@ -157,7 +157,7 @@ type Skip = { n: number; input: Record<string, RegExp> } & (
 
 const SEND_DIRECT_INPUT = { 'src/core/offline-merge/apply-session-send-direct.ts': /personMessageDelivered\(\{ sessionId, at,/ }
 /** A host's record: of a live session (`delivery`) and of a stopped one it started again (`resume`). */
-const HOST_RECORD_INPUT = { 'src/core/offline-handover.ts': /const input = person \? PERSON_DELIVERY_SOURCE[\s\S]*case 'resume': \{[\s\S]*if \(personRecord\(record\)\) await personMessageDelivered\(/ }
+const HOST_RECORD_INPUT = { 'src/core/offline-handover.ts': /personRecord\(record\)\) \{\s*await personMessageDelivered\([\s\S]*case 'resume': \{[\s\S]*if \(personRecord\(record\)\) await personMessageDelivered\(/ }
 
 const DIRECT_CALLS: Record<string, Skip> = {
   // deliverDirectToHost: the host's daemon takes the words with no leader behind it.

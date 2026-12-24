@@ -401,7 +401,7 @@ describe('runOfflineHandover', () => {
       if (cmd !== 'offline.drain') return { ok: true, remaining: 0 }
       if (drained++) return { ok: true, records: [] }
       return { ok: true, records: [
-        { seq: 1, at: Date.now() - 2000, kind: 'delivery', fromSessionId: '', toSessionId: W, messageId: 'qm-alone-vine1', words: 'use the soft twine' },
+        { seq: 1, at: Date.now(), kind: 'delivery', fromSessionId: '', toSessionId: W, messageId: 'qm-alone-vine1', words: 'use the soft twine' },
         { seq: 2, at: Date.now() - 1000, kind: 'resume', sid: S, taskId: lead, messageId: 'qm-alone-vine2', words: 'Order more posts' },
       ], more: false }
     }
@@ -507,11 +507,36 @@ describe('runOfflineHandover', () => {
     const liveDone = await newRun({ complete: true })
     const stopped = await newRun()
     const stoppedDone = await newRun({ complete: true })
-    const closedAfter = await newRun({ complete: true })
+    const answered = await newRun()
+    const jobAnswered = await newRun()
     const jobLive = await newRun()
     const jobStopped = await newRun({ complete: true })
     const d = (r: { sid: string }, id: string, more: Record<string, unknown>) => ({ kind: 'delivery', fromSessionId: '', toSessionId: r.sid, messageId: id, ...more })
     const s = (r: { id: string; sid: string }, id: string, more: Record<string, unknown>) => ({ kind: 'resume', sid: r.sid, taskId: r.id, messageId: id, ...more })
+    // These two answered before the host's journal drained: a program's run is handed back read.
+    const { applySessionPhase } = await import('../../src/core/phase.js')
+    const { noteTurnEnd } = await import('../../src/core/sessions/turn-ends.js')
+    for (const r of [answered, jobAnswered]) {
+      await applySessionPhase(r.id, 'session:turn-start', 'test', { sessionId: r.sid })
+      await noteTurnEnd(r.sid, Date.now())
+      await applySessionPhase(r.id, 'session:result', 'test', { sessionId: r.sid })
+      expect(await task(r.id)).toMatchObject({ phase: 'NEED_ACTION', unread: false })
+    }
+    const { updateSessionRecord } = await import('../../src/core/session-tracker.js')
+    // Three days stopped: nothing looks at such a session again, so its task is never left at work for it.
+    for (const r of [stopped, stoppedDone, jobStopped]) await updateSessionRecord(r.sid, { process_status: 'stopped', last_status_change: new Date(Date.now() - 3 * 86_400_000).toISOString() })
+    const failed = await newRun()
+    await updateSessionRecord(failed.sid, { process_status: 'error', errorMessage: 'gone' })
+    const { completeTask, updateTask } = await import('../../src/core/task-manager.js')
+    // What happened to a task after he wrote an hour ago: he parked it, he closed it, the idle sweep closed it.
+    const parked = await newRun()
+    await updateTask(parked.id, { phase: 'WAITING' })
+    const closedByHim = await newRun()
+    await completeTask(closedByHim.id, { byPerson: true })
+    const swept = await newRun()
+    await completeTask(swept.id, { source: 'program-run-idle' })
+    for (const r of [parked, closedByHim, swept]) await updateSessionRecord(r.sid, { process_status: 'stopped' })
+    const hourAgo = Date.now() - 3_600_000
     await drain([
       // The mark alone: the host dropped the oldest words, never the mark.
       d(live, 'qm-person-1', { person: true }),
@@ -519,17 +544,27 @@ describe('runOfflineHandover', () => {
       d(liveDone, 'qm-person-3', { person: true, words: 'one more thing' }),
       s(stopped, 'qm-person-4', { person: true, words: 'start again please' }),
       s(stoppedDone, 'qm-person-5', { person: true, words: 'start again please' }),
-      s(closedAfter, 'qm-person-6', { at: Date.now() - 3_600_000, person: true, words: 'an hour ago' }),
+      d(answered, 'qm-person-6', { at: Date.now() - 3_600_000, person: true, words: 'an hour ago' }),
+      d(jobAnswered, 'qm-job-3', { at: Date.now() - 3_600_000 }),
+      s(failed, 'qm-person-7', { person: true }),
+      s(parked, 'qm-person-8', { at: hourAgo, person: true }),
+      s(closedByHim, 'qm-person-9', { at: hourAgo, person: true }),
+      s(swept, 'qm-person-10', { at: hourAgo, person: true }),
       d(jobLive, 'qm-job-1', {}),
       s(jobStopped, 'qm-job-2', {}),
     ])
-    for (const r of [live, older, liveDone, stopped, stoppedDone, closedAfter]) expect(await tags(r.id), r.sid).toEqual([])
-    // A run complete when he wrote works again; one completed after he wrote stays complete, and is his.
+    for (const r of [live, older, liveDone, stopped, stoppedDone, answered, failed, parked, closedByHim, swept]) expect(await tags(r.id), r.sid).toEqual([])
+    // A run complete when he wrote works again; the answer to him that ended before the drain is his to read.
     expect((await task(liveDone.id)).phase).toBe('IN_PROGRESS')
-    expect((await task(stoppedDone.id)).phase).toBe('IN_PROGRESS')
-    expect((await task(closedAfter.id)).phase).toBe('COMPLETE')
+    expect(await task(answered.id)).toMatchObject({ phase: 'NEED_ACTION', unread: true })
+    // A session that reads ended here was started for him there: handed back unread at once.
+    for (const r of [stopped, stoppedDone, failed, swept]) expect(await task(r.id), r.sid).toMatchObject({ phase: 'NEED_ACTION', unread: true })
+    // What he did after he wrote stands.
+    expect((await task(parked.id)).phase).toBe('WAITING')
+    expect((await task(closedByHim.id)).phase).toBe('COMPLETE')
     // A job's own message, live or as the resume of its stopped session: still the program's.
-    for (const r of [jobLive, jobStopped]) expect(await tags(r.id), r.sid).toEqual(['walnut:plugin-run'])
+    expect(await task(jobAnswered.id)).toMatchObject({ phase: 'NEED_ACTION', unread: false })
+    for (const r of [jobLive, jobStopped, jobAnswered]) expect(await tags(r.id), r.sid).toEqual(['walnut:plugin-run'])
     expect((await task(jobStopped.id)).phase).toBe('COMPLETE')
   })
 

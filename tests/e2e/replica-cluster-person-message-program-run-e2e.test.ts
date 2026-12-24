@@ -34,7 +34,7 @@ describe('a person\'s message into a program run while the Mac is away', () => {
     const ws = await connectWs(Number(fs.readFileSync(path.join(c.base, 'hd', 'daemon.port'), 'utf8').trim()))
     try { return await cmd(ws, body) } finally { ws.close() }
   }
-  const taskOf = async (n: Name) => (await c.mac('GET', `/api/tasks/${runs[n].task}`)).json.task as { phase: string; tags?: string[] }
+  const taskOf = async (n: Name) => (await c.mac('GET', `/api/tasks/${runs[n].task}`)).json.task as { phase: string; tags?: string[]; unread?: boolean }
   const say = async (n: Name, headers: Record<string, string> = {}) => {
     const r = await c.replica('POST', `/api/v1/sessions/${runs[n].sid}/messages`, { token, body: { text: words(n) }, headers })
     expect(r.status, `${n}: ${r.text}`).toBe(202)
@@ -86,8 +86,12 @@ describe('a person\'s message into a program run while the Mac is away', () => {
     await waitFor(async () => ((await daemon({ cmd: 'offline.drain', home: c.macData })).records as unknown[]).length === 0 || null, 120_000, 'the host\'s journal taken by the Mac')
     for (const n of ['live', 'stopped', 'done'] as const) expect((await taskOf(n)).tags ?? [], n).toEqual([])
     expect((await taskOf('script')).tags).toEqual([MARK])
-    // Its turn ended while the Mac was away: handed back to him, never left complete or at work.
-    await waitFor(async () => (await taskOf('done')).phase === 'NEED_ACTION' || null, 180_000, 'the reopened run to be handed back')
+    // Their turns ended while the Mac was away: each answer is his to read, never left complete or at work.
+    for (const n of ['live', 'stopped', 'done'] as const) {
+      await waitFor(async () => { const t = await taskOf(n); return (t.phase === 'NEED_ACTION' && t.unread === true) || null }, 180_000, `${n}: its answer to be his to read`)
+        .catch(async (err: Error) => { throw new Error(`${err.message}; ${JSON.stringify({ phase: (await taskOf(n)).phase, unread: (await taskOf(n)).unread })}`) })
+    }
+    expect((await taskOf('script')).unread ?? false).toBe(false)
     // Delivered once each: the Mac sent nothing again.
     for (const n of names) expect(turnsWith(c, runs[n].sid, words(n)), n).toBe(1)
   }, 600_000)

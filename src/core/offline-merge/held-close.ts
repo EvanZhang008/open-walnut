@@ -67,6 +67,16 @@ export interface HeldCloseCtx {
   unapplied: Array<{ callerSid: string; op: string; taskId: string; reason: string }>;
 }
 
+/** Closes this drain ran later than they were asked for: task id → the completed_at the run gave, and when the session asked. */
+const ranLate = new Map<string, { completedAt: string; askedAt: number }>();
+const RAN_LATE_MAX = 200;
+
+/** When a complete task's close was asked for: a held close's own time, else its completed_at (0: none). */
+export function closeAskedAt(task: { id: string; completed_at?: string }): number {
+  const late = ranLate.get(task.id);
+  return late && late.completedAt === task.completed_at ? late.askedAt : Date.parse(task.completed_at ?? '') || 0;
+}
+
 /** Whether a task lookup's error says the reference names no task (src/lib/id-ref.ts words), not that the read failed. */
 async function refStatus(err: unknown): Promise<400 | 404 | 409 | null> {
   const { idRefErrorStatus } = await import('../../lib/id-ref.js');
@@ -126,6 +136,11 @@ export async function replayHeldClose(record: OpRecord, c: HeldCloseCtx): Promis
   const { callId, ...ctx } = c.ctx;
   const r = await executeOp(record.op, record.args, { ...ctx, ...(callId ? { callId } : {}) });
   if (!r.ok) throw replayFailure(r);
+  const closed = task.phase === 'COMPLETE' ? null : await getTask(task.id).catch(() => null);
+  if (closed?.phase === 'COMPLETE' && closed.completed_at) {
+    if (ranLate.size >= RAN_LATE_MAX) ranLate.delete(ranLate.keys().next().value!);
+    ranLate.set(task.id, { completedAt: closed.completed_at, askedAt: record.at + c.offset });
+  }
   c.result.replayed++;
   log.session.info('offline handover: a held close was run as its session', { host: c.host, op: record.op, taskId: task.id, callerSid: record.callerSid, seq: record.seq, ...(task.phase === 'COMPLETE' ? { alreadyComplete: true } : {}) });
 }

@@ -306,20 +306,26 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
       await mac.tasks.updateTaskRaw(id, { tags: ['walnut:plugin-run'] }, { pluginRunMarker: true })
       expect((await mac.tasks.getTask(id)).tags).toEqual(['walnut:plugin-run'])
       await mac.sessions.createSessionRecord(sid, id, 'Garden', '/tmp', { title })
-      if (complete) await mac.tasks.completeTask(id)
+      if (complete) await mac.tasks.completeTask(id, { byPerson: true })
       return id
     }
     const [A, B, C] = ['eeeeeeee-5555-4555-8555-00000000000a', 'eeeeeeee-5555-4555-8555-00000000000b', 'eeeeeeee-5555-4555-8555-00000000000c']
     const open = await run(A, 'Order 21')
     const done = await run(B, 'Order 22', true)
     const programs = await run(C, 'Order 23')
+    const D = 'eeeeeeee-5555-4555-8555-00000000000d'
+    const closedAfter = await run(D, 'Order 24', true)
     await companion.sent.noteSentWithoutLeader({ sessionId: A, messageId: 'qm-mobile-sd0000000021', text: 'check the north bed too', madeAt: Date.now() + 1, how: 'direct', person: true })
     await companion.sent.noteSentWithoutLeader({ sessionId: B, messageId: 'qm-mobile-sd0000000022', text: 'one more bed', madeAt: Date.now() + 1, how: 'host', person: true })
+    // Sent an hour before the run was completed: this journal drains apart from the close, so the times decide.
+    await companion.sent.noteSentWithoutLeader({ sessionId: D, messageId: 'qm-mobile-sd0000000024', text: 'an hour ago', madeAt: Date.now() - 3_600_000, how: 'direct', person: true })
     companion.journal.appendForMac({ kind: 'session-send-direct', sessionId: C, messageId: 'qm-mobile-sd0000000023', text: 'unjudged words', madeAt: Date.now(), how: 'direct' }, { opId: 'sd-unjudged-2', limit: true, coalesce: false })
     expect(await mac.drain.drainCompanionJournalNow()).toMatchObject({ failed: 0 })
     expect((await mac.tasks.getTask(open)).tags ?? []).toEqual([])
     expect(await mac.tasks.getTask(done)).toMatchObject({ phase: 'IN_PROGRESS' })
     expect((await mac.tasks.getTask(done)).tags ?? []).toEqual([])
+    expect(await mac.tasks.getTask(closedAfter)).toMatchObject({ phase: 'COMPLETE' })
+    expect((await mac.tasks.getTask(closedAfter)).tags ?? []).toEqual([])
     expect((await mac.tasks.getTask(programs)).tags).toEqual(['walnut:plugin-run'])
     expect(delivered.sends).toEqual([])
   })

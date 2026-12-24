@@ -144,6 +144,7 @@ const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
 const NO_SESSION_PHASE_CALLS: Record<string, string> = {
   'src/core/router/service.ts': 'the router\'s start of a task, on the leader',
   'src/core/offline-merge/apply-session.ts': 'the leader applying what a host ran while it was away',
+  'src/core/sessions/person-delivery.ts': 'the leader taking a person\'s message a host or the companion delivered while it was away: the hand-back names none, so no retry of another turn holds it',
 }
 
 /** Task-manager writers that name a session and are no session link, with what keeps a host's own session off them. */

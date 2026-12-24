@@ -1348,17 +1348,20 @@ async function applyDelivery(record: OfflineRecord & { kind: 'delivery' }, offse
     await tellRetiredLead(retired, record.toSessionId, record.fromSessionId);
     return;
   }
-  // Whose message it is, as online: the person's by the mark on the record (sessions/person-delivery.ts),
-  // else by the sender the host recorded: a plugin's own message into a program run
+  // Whose message it is, as online. The person's, by the mark on the record:
+  const { personRecord, personMessageDelivered } = await import('./sessions/person-delivery.js');
+  if (!record.fromSessionId?.trim() && personRecord(record)) {
+    await personMessageDelivered({ sessionId: record.toSessionId, taskId, at: record.at + offset, via: 'offline-handover' });
+    return;
+  }
+  // Else by the sender the host recorded: a plugin's own message into a program run
   // (sessions/plugin-run.ts programRunDelivery) is the program's; another session's is a task's
   // (OFFLINE_PEER_DELIVERY_SOURCE), which never makes a program run a regular task; one with neither is
   // 'offline-handover' (phase.ts adoptOnInput).
   const { adoptOnInput, applySessionPhase, PROGRAM_RUN_SEND_SOURCE, OFFLINE_PEER_DELIVERY_SOURCE } = await import('./phase.js');
   const { programRunDelivery } = await import('./sessions/plugin-run.js');
-  const { personRecord, PERSON_DELIVERY_SOURCE } = await import('./sessions/person-delivery.js');
-  const person = !record.fromSessionId?.trim() && personRecord(record);
-  const programs = !person && await programRunDelivery(record.fromSessionId, task);
-  const input = person ? PERSON_DELIVERY_SOURCE : programs ? PROGRAM_RUN_SEND_SOURCE : record.fromSessionId?.trim() ? OFFLINE_PEER_DELIVERY_SOURCE : 'offline-handover';
+  const programs = await programRunDelivery(record.fromSessionId, task);
+  const input = programs ? PROGRAM_RUN_SEND_SOURCE : record.fromSessionId?.trim() ? OFFLINE_PEER_DELIVERY_SOURCE : 'offline-handover';
   // A task that is not complete keeps its phase (its session's own turn moved it on the host), but
   // whose task it is changes as online (adoptOnInput, phase.ts).
   if (task.phase !== 'COMPLETE') {

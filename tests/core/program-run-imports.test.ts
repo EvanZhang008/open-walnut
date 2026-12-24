@@ -772,10 +772,10 @@ describe('class guard 7c: every reader of "a program run" asks the one helper', 
       'src/core/task-manager.ts', 'src/core/types.ts', 'src/web/routes/api-v1.ts',
     ]);
     // Who reads "a program's run": the status, the read marker, org follow, status push, team notes, the importer,
-    // and who-sends-decides (plugin-run.ts).
+    // who-sends-decides (plugin-run.ts), and a person's message that came without this leader (person-delivery.ts).
     expect(src.filesWith(/\bisProgramRunTask\(/)).toEqual([
       'src/core/org/team-note.ts', 'src/core/phase.ts', 'src/core/sessions/external-session-import.ts', 'src/core/sessions/org-follow.ts',
-      'src/core/sessions/plugin-run.ts', 'src/core/sessions/status-push.ts', 'src/core/types.ts', 'src/core/user-status-sync.ts',
+      'src/core/sessions/person-delivery.ts', 'src/core/sessions/plugin-run.ts', 'src/core/sessions/status-push.ts', 'src/core/types.ts', 'src/core/user-status-sync.ts',
     ]);
   });
 });
