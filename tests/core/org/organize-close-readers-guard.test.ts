@@ -61,6 +61,7 @@ afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false);
 const READERS: Record<string, { n: number; how: Array<'his' | 'not-his' | 'agent' | 'copy'>; note: string }> = {
   'src/core/org/thread-one-record.ts': { n: 1, how: ['his'], note: 'the reading of an older thread: all that stood on a thread he closed with Acknowledge is read; a close by another reads nothing' },
   'src/core/org/thread-one-record-count.ts': { n: 1, how: ['his'], note: 'the count of that reading: the same rule, told apart as read at the close' },
+  'src/core/org/thread-unfinished.ts': { n: 2, how: ['his', 'agent'], note: 'the count of threads closed unfinished: his own close is not judged; Organize\'s, by agent, is judged and counted as closed by Walnut' },
   'src/core/org/thread-view.ts': { n: 1, how: ['his'], note: 'exchangesOf ackedByHim: every answer on a card he closed reads known' },
   'src/core/org/thread-subject-pairs.ts': { n: 1, how: ['his'], note: 'seenThereAt: his close of a task\'s thread is when he read its result' },
   'src/core/org/threads-model.ts': { n: 3, how: ['not-his', 'copy'], note: 'closedKept (a finished close kept while unread), normalizeThread twice (a missing writer reads human); his reply reopens a closed card whoever closed it, so fileMessage reads no writer' },
