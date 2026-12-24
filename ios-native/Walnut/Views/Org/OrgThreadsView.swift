@@ -2343,7 +2343,7 @@ struct OrgThreadCard: View {
             defer { OrgThreadFollowUpSends.shared.end(card) }
             pickedKey = choices
             pickedId = o.id
-            sentWords = words
+            sentWords = ComposerRefs.inline(words).body
             let ok = await onPick(.init(label: o.label, words: words, images: images, owed: owed, draftKey: draft))
             // Not sent: he can press again.
             if !ok { pickedKey = nil }
@@ -2679,7 +2679,7 @@ struct OrgThreadCard: View {
     }
 
     private var followUpBox: some View {
-        let key = followUpKey
+        let key = followUpKey, held = ackStayed || choiceHeld
         let target: OrgThreadBoxes.Box? = if case .conversation(let b, _) = fieldTarget { b } else { nil }
         // The web's words ("Follow up on this request") were cut on a 402 pt phone beside the
         // box's keys ("Follow up on this requ…", 2026-11-26): the short words fit whole.
@@ -2699,16 +2699,19 @@ struct OrgThreadCard: View {
             // Pressed Reply and left with no word: nothing is held for that conversation.
             onLeave: { if OrgThreadFollowUpDraft.lock(card: key) == nil { fieldLock = nil } },
             answers: answerFields,
-            sent: ackStayed || choiceHeld ? sentWords : nil
+            sent: held ? sentWords : nil
         ) { text, images in
             guard OrgThreadFollowUpSends.shared.begin(key) else { return false }
             defer { OrgThreadFollowUpSends.shared.end(key) }
             if case .conversation(let b, let ref) = fieldTarget {
+                sentWords = nil
                 return await sendToBox(b, ref: ref, text: text, images: images)
             }
-            sentWords = text
+            sentWords = waitsOnHim ? ComposerRefs.inline(text).body : nil
             return await onFollowUp(text, images, waitsOnHim ? DecisionAnswer(owed: othersWait) : nil, nil)
         }
+        // They stood for that answer: a later press on the card shows none of them.
+        .onChange(of: held) { _, held in if !held { sentWords = nil } }
     }
 
     /// "Snooze ▾" (or "Snoozed ▾"), the family's quiet tool as on the ask card.

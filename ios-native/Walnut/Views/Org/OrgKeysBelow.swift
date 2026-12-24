@@ -46,7 +46,7 @@ enum OrgKeysBelow {
     static func status(_ b: OrgThreadBoxes.Box, earlier: Bool, closed: Bool, writing: Bool = false, served: [String: String]? = nil) -> Status {
         // What he sent and nobody answered is at work, whatever else on the card is his to read (web
         // servedBoxStatus): never "Acknowledged". Handed on, it waits.
-        if !writing, !earlier, !closed, b.stillWaits, served?[b.key] != "wait" { return .wip }
+        if !writing, !earlier, !closed, b.stillWaits, b.ack == nil { return served?[b.key] == "wait" ? .wait : .wip }
         // The one message it draws says its own.
         if !writing, let own = b.status ?? (b.named == nil ? nil : "acknowledged") { return Status(rawValue: own) ?? .acknowledged }
         if !writing, let s = served?[b.key].flatMap(Status.init(rawValue:)) { return s }

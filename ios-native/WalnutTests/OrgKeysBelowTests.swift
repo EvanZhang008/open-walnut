@@ -65,6 +65,9 @@ final class OrgKeysBelowTests: XCTestCase {
             }
         }
         XCTAssertEqual(OrgKeysBelow.status(box("tm-aaaa01", .waiting, ack: false), earlier: false, closed: false), .wip)
+        XCTAssertEqual(OrgKeysBelow.status(box("tm-aaaa01", .waiting, ack: false), earlier: false, closed: false, served: ["tm-aaaa01": "acknowledged"]), .wip,
+                       "what he sent and nobody answered is never Acknowledged")
+        XCTAssertEqual(OrgKeysBelow.status(box("tm-aaaa01", .waiting, ack: false), earlier: false, closed: false, served: ["tm-aaaa01": "wait"]), .wait, "handed on")
         XCTAssertEqual(OrgKeysBelow.status(box("tm-aaaa01", .waiting, ack: false, waits: false), earlier: false, closed: false), .acknowledged,
                        "the server marked it answered past")
         XCTAssertEqual(OrgKeysBelow.status(box("tm-aaaa01"), earlier: false, closed: false, writing: true), .wip, "still being written")
