@@ -66,4 +66,19 @@ describe('the boxes of a card drawn as Requests', () => {
     const alone = { ...(boxes([], [{ ...box('m1', at(1), null), waits: false }]) as object), decision } as never
     expect(said(requestBoxes(alone, thread(own[0])))).toEqual([['m1', null]])
   })
+
+  it('a summary a newer one replaced before he read it is in view and asks to be read; the newest one\'s press reads it', () => {
+    const t = thread(msg('m1', 1, [reply('One.', 2)]), msg('m2', 3, [reply('Two.', 4)]))
+    const update = { key: 'description', ackId: 'description', kind: 'update', messages: [], text: 'Two.', at: at(4), ack: { id: 'description', at: at(4) } }
+    const asked = { ...box('m2', at(1), null), key: 'm1', messages: [msg('m1', 1), msg('m2', 3)], waits: false }
+    const out = requestBoxes(boxes([asked, update]), t)
+    expect(said(out)).toEqual([['m1', 'One.'], ['m2', 'Two.']])
+    expect(open(out).map((b) => [b.ack, readsWithOf(out, b as never)])).toEqual([[null, update.ack], [update.ack, null]])
+  })
+
+  it('an update that is only holding words answers nothing: the question still waits', () => {
+    const update = { key: 'description', ackId: 'description', kind: 'update', messages: [], text: 'On it.', at: at(10), ack: null }
+    const card = boxes([box('m1', at(9), null), update])
+    expect(requestBoxes(card, thread(msg('m1', 9, [reply('On it.', 10, 'working')])))).toBe(card)
+  })
 })

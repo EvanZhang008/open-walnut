@@ -454,7 +454,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     : fold && !earlier && !b.part && b.key === fold.key ? (
     <ThreadCompactBox key={b.key} status={conv?.of ? wordOf(fold.parts[0]!) : null} fold={fold} t={t} now={now} leave={leave} tasks={tasks} card={{ boxes, compact: !!compact, decides, noKey: !!parts?.data?.['data-ask-id'] || !!(t.letter && t.owner) }} words={(x, text) => <RowWords t={t} text={text} source={sourceOfBox(x, t)} />} onShow={beside ? showHis : null} reply={reply} />
   ) : (
-    <BoxLine key={b.key} b={b} t={t} now={now} quiet={quietOf(b, earlier)} status={wordOf(b, earlier)}>{(fold) => <CardBoxRow b={b} t={t} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} status={wordOf(b, earlier)} grey={greyOf(b, earlier) && !(heads && b.kind === 'waiting' && b.waits !== false && !earlier)} cardTask={t.owner?.task_id ?? node} reply={reply} readsWith={readsWith(b)} fold={fold} />}</BoxLine>
+    <BoxLine key={b.key} b={b} t={t} now={now} quiet={quietOf(b, earlier)} status={wordOf(b, earlier)}>{(fold) => <CardBoxRow b={b} t={t} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} status={wordOf(b, earlier)} grey={greyOf(b, earlier) && !(heads && b.kind === 'waiting' && b.waits !== false && !earlier)} cardTask={t.owner?.task_id ?? node} reply={reply} readsWith={b.readBy ? undefined : readsWith(b)} fold={fold} />}</BoxLine>
   ));
   // Its Requests: the boxes of one question are one card, in the place of the first of them, by what the card says of each now (drawn-open.ts keeps it while he looks).
   const runKey = (b: Box): string => (heads ? drawnRun(t.id, b.key) : undefined) ?? runOfBox(heads, b);

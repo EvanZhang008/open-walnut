@@ -61,7 +61,7 @@ export function oneAnswerOnce<B extends CardBoxes<OrgThreadMessage>>(boxes: B): 
  */
 export function requestBoxes(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): CardBoxes<OrgThreadMessage> {
   const stored = storedOwn(!!boxes.decision);
-  return oneAnswerOnce(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, t, stored), t, stored), t, stored));
+  return oneAnswerOnce(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, t, stored), t, { stored, requests: true }), t, stored));
 }
 
 /** The same for a list of conversations, one item each (thread-time-model.ts): his messages stand together over the one answer. */
