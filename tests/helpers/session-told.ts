@@ -19,8 +19,9 @@
  * keeps its id and is one telling. Recorded rows come first, in the order they were stored, then
  * queue rows no event named, in queue order.
  */
+import { expect, vi } from 'vitest'
 import { bus, EventNames, type BusEvent } from '../../src/core/event-bus.js'
-import { getQueue } from '../../src/core/session-message-queue.js'
+import { getQueue, markNextProcessing, removeProcessed } from '../../src/core/session-message-queue.js'
 
 /** A row as the queue stored it, with the queue row's own field names. */
 export interface ToldRow { id: string; sessionId: string; source?: string; message: string }
@@ -56,4 +57,19 @@ export function recordTold(): { rowsTo(sessionId: string): Promise<ToldRow[]>; t
     told: async (sessionId, match) => (await rowsTo(sessionId)).map((r) => r.message).filter((m) => !match || match(m)),
     stop: () => bus.unsubscribe(name),
   }
+}
+
+/**
+ * The note that tells session `sid` at once that a decision line of its last turn was not written
+ * (src/core/org/reply-card-told.ts), once it is queued, taken by the CLI the test plays by hand: its
+ * words. Only for a file whose runner takes no row (tests/core/hand-played-cli-guard.test.ts). Taken
+ * before he writes again, as a session's next turn reads it: left in the queue it is the row the
+ * test's CLI takes next, in place of his message.
+ */
+export async function decisionNoteTaken(sid: string): Promise<string> {
+  let rows: Awaited<ReturnType<typeof markNextProcessing>> = []
+  await vi.waitFor(async () => { rows = await markNextProcessing(sid); expect(rows, 'the note of a decision line that was not written').toHaveLength(1) }, { timeout: 20_000, interval: 100 })
+  await removeProcessed(sid, rows.map((r) => r.id))
+  expect(rows[0]!.message).toContain('outcome="card-line-late"')
+  return rows[0]!.message
 }

@@ -4,8 +4,10 @@
  * src/core/org/box-ref.ts BRANCH_OUT), the CLI played by hand:
  *
  *   #1 his question, answered (A1); #2 his question, then the decision put to him, either as the
- *   node's own thread_update (needs, an ask, two options) or as the task's own question carried on
- *   the thread by the turn's card line (its report asks, the card says needs).
+ *   node's own thread_update (needs, an ask, two options) or as the task's own question held on the
+ *   thread (its report asks). The turn's card line asks it there too but names no kind of decision,
+ *   so that line is not written and the session is told so at once (reply-card-told.ts); the report's
+ *   question is what waits on him.
  *
  * His words from A1's Branch out open a sub-thread under the thread starting at #1 A1, and the
  * decision still waits on him (the thread in needs, its options kept, #2 in needs, no reply of it
@@ -43,6 +45,7 @@ import { requestsOf } from '../../src/core/org/thread-requests.js'
 import { BRANCH_OUT } from '../../src/core/org/box-ref.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { opensHisChat } from '../helpers/reply-card-flow.js'
+import { decisionNoteTaken } from '../helpers/session-told.js'
 
 let SID = ''
 let sids = 0
@@ -170,6 +173,10 @@ describe.each([['the node\'s own thread_update', 'thread'], ['the task\'s own qu
       const report = await api('PUT', `/api/v1/tasks/${taskId}/report`, { state: 'needs', ask: 'Straw or bark?', ask_kind: 'single', ask_options: [{ id: 'straw', label: 'Straw', recommended: true }, { id: 'bark', label: 'Bark' }] })
       expect(report.status, JSON.stringify(report.json)).toBe(200)
       await turn(q2, `Either works.\n\n<walnut-card thread="${id}" state="needs" ask="Straw or bark?" options="Straw; Bark" latest="Straw or bark?"/>`)
+      // The note is the session's next line: taken before he writes again.
+      const told = await decisionNoteTaken(SID)
+      expect(told).toContain(`the decision on ${id} was not put to him.`)
+      expect(told).toContain('user_kind')
     } else {
       await turn(q2, `Either works.\n\n<walnut-card thread="${id}" state="answered" latest="Straw or bark."/>`)
       await vi.waitFor(async () => { expect((await all()).find((t) => t.id === id)!.messages[1]?.answer?.text).toContain('Either') }, { timeout: 20_000, interval: 300 })
