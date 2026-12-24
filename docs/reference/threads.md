@@ -1338,7 +1338,7 @@ unread reply stays his to read, and a decision still waits for his choice (`actS
 reply stored before 2026-12-23 stays as it was stored. A done card with nothing unread draws no
 Acknowledge at its foot either, on the web or the phone (`thread-card-ack.ts` `doneAndRead`). What is still his keeps a done answered: a decision
 not made, an earlier answer or update he has not read (`stillHis`, so no clock closes the card
-with it), a result an earlier message of the same turn gave there (`withTurnParts`), and words the Done
+with it), a result an earlier message of the same turn gave there (`cardsWithWords`, `src/core/org/turn-words.ts`), and words the Done
 check (`done-has-result.ts`, `doneReadKind`) read as asking him. The same words said again as a result are
 unread again. Words `thread_update` writes with `pending` or `waiting` are hidden from him, as a waiting line's are. Any
 other line or op state on it, or new words, ends the mark (`line_done: false`). The thread stays
