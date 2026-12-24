@@ -92,8 +92,9 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
   }), [toKey]);
   // The line his last send showed, its room kept (hidden) while the card stays where his press left it
   // (greyed whole, then live and held in its place after news till he lets it go), so nothing below
-  // moves; a send that greys a box only, or none (threads_ack_stays off), keeps no room (review r3 finding 5;
-  // 2026-12-21, thread-list-every-press-stays.spec.ts: news ended the grey and the card's end rose 22 px).
+  // moves (review r3 finding 5; 2026-12-21, thread-list-every-press-stays.spec.ts: news ended the grey and
+  // the card's end rose 22 px as that room went). The slot keeps its room at every other time too (`room`
+  // below), so no end of a stay takes any away.
   const [kept, setKept] = useState<string | null>(null);
   const greyed = useCardGreyed(t.id);
   const greyedNow = useRef(greyed);
@@ -132,13 +133,17 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
   const drawnOr = () => ({ open: slot.slot.drawn.current ?? boxes.open });
   const target = sendTargetOf(lock, open, drawnOr());
   const line = targetLineOf(words, lock, open, target);
+  // The note's room is always there under the field, hidden while there is nothing to say: the line his
+  // first word brings fills it in and moves nothing below (2026-12-23, the live page: the card below went
+  // down about 20 px at the first word he dictated). The words it would show, so it is as tall as they are.
+  const room = { text: kept && staying ? kept : targetLineOf(true, lock, open, target) ?? '', hidden: true };
   return (
     <FollowUp threadId={t.id} title={t.title} owner={owner} cardOwner={t.owner} failure={leave.failure} stayLive
       {...(open ? { placeholder: slot.placeholder ?? DECISION_FIELD } : {})}
       filesUnder={filesUnderOf(target)}
       quietFailure={() => said.current}
       answers={() => sendTargetOf(now.current.lock, now.current.open, drawnOr()).to === 'decision'}
-      note={reply.text && reply.mark && !showing ? { text: reply.text, mark: reply.mark } : line ? { text: line } : kept && staying ? { text: kept, hidden: true } : null}
+      note={reply.text && reply.mark && !showing ? { text: reply.text, mark: reply.mark } : line ? { text: line } : room}
       onWords={(value) => {
         // Any way words come (his keys, dictation, another window, the server's copy): review r3 finding 1.
         shows.current = value;

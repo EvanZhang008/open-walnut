@@ -127,6 +127,7 @@ const field = () => host.querySelector<HTMLTextAreaElement>('.org-thread-follow.
 const filesUnder = () => host.querySelector('.org-thread-follow.is-card-field')?.getAttribute('data-files-under')
 const targetLine = () => host.querySelector('[data-testid="org-thread-field-target"]:not([aria-hidden])')?.textContent ?? null
 const keptRoom = () => host.querySelector('[data-testid="org-thread-field-target"][aria-hidden]')
+const sendingLine = () => host.querySelector('[data-testid="org-thread-sending"]')
 const lockStored = () => { const v = readDraft(cardTargetKey(ID)); return v ? JSON.parse(v) as Record<string, unknown> : null }
 async function typeIn(el: HTMLTextAreaElement, text: string) {
   let proto: object | null = Object.getPrototypeOf(el)
@@ -251,26 +252,41 @@ describe('a reply begun in the Inbox moves into the card once per decision (revi
   })
 })
 
-describe('the hidden room of the last send\'s line (review r3 finding 5)', () => {
-  it('a follow-up that greys only its box keeps no room under the field', async () => {
+describe('the note\'s room under the field: always there, hidden while there is nothing to say (review r3 finding 5; the first word moves nothing below)', () => {
+  it('an empty field keeps the room of the line its first word brings: the same words, hidden', async () => {
+    await render('answer', recorder([]))
+    expect(targetLine(), 'nothing to read yet').toBeNull()
+    const room = keptRoom()
+    expect(room, 'the room is there before any word').toBeTruthy()
+    expect((room as HTMLElement).style.visibility).toBe('hidden')
+    const reserved = room!.textContent
+    field()!.focus()
+    await typeIn(field()!, 'Pine')
+    expect(targetLine(), 'the first word fills the room in with the words it reserved').toBe(reserved)
+    expect(host.querySelectorAll('[data-testid="org-thread-field-target"]').length, 'one slot, never a second row').toBe(1)
+  })
+
+  it('a follow-up that greys only its box: the line goes, its room stays, hidden', async () => {
     await render('answer', recorder([]))
     field()!.focus()
     await typeIn(field()!, 'Pine bark around the hedge too?')
     await pressSend()
     expect(targetLine()).toBeNull()
-    expect(keptRoom(), 'no empty line under the field').toBeNull()
+    // Hidden, or holding his reply on its way (thread-sending.tsx, the one-card switch): the slot is never gone.
+    expect(keptRoom() ?? sendingLine(), 'the room under the field stays').toBeTruthy()
   })
 
-  it('with threads_ack_stays off no send keeps room', async () => {
+  it('with threads_ack_stays off the room stays after a send too', async () => {
     flags.threads_ack_stays = false
     await render('answer', recorder([]))
     field()!.focus()
     await typeIn(field()!, 'Pine bark around the hedge too?')
     await pressSend()
-    expect(keptRoom()).toBeNull()
+    expect(targetLine()).toBeNull()
+    expect(keptRoom() ?? sendingLine()).toBeTruthy()
   })
 
-  it('kept while the card is greyed whole for its stay, gone when it turns white', async () => {
+  it('kept while the card is greyed whole for its stay, and when it turns white: the end of a stay takes no room away', async () => {
     const t = baseThread('answer')
     const greyed = stayAcked(NO_STAYS, t as never, NOW)
     await render('answer', recorder([]), greyed)
@@ -281,7 +297,8 @@ describe('the hidden room of the last send\'s line (review r3 finding 5)', () =>
     const sending = () => host.querySelector('[data-testid="org-thread-sending"]')
     expect(keptRoom() ?? sending(), 'its room kept while greyed').toBeTruthy()
     await render('answer', recorder([]), NO_STAYS)
-    expect(keptRoom(), 'white again: no room').toBeNull()
+    expect(keptRoom(), 'white again: the room is still there, hidden').toBeTruthy()
+    expect(targetLine(), 'white again: nothing to read in it').toBeNull()
     expect(sending(), 'white again: no reply line either').toBeNull()
   })
 })

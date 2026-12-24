@@ -7,7 +7,8 @@
  * - From empty to words, the field locks on what it would file under then: the open decision (its id and
  *   ask), else a reply to the thread's newest message. The lock is kept beside the card's draft
  *   (thread-box-draft.ts cardTargetKey), so a reload keeps it with his words; emptied or sent, it goes.
- * - While the field has words a quiet line under it says where they go (targetLineOf).
+ * - While the field has words a quiet line under it says where they go (targetLineOf); empty, the line's
+ *   room stays under the field, hidden (thread-card-field.tsx), so the first word moves nothing below.
  * - A decision lock whose decision is no longer the open one (answered, changed, a different question)
  *   is gone: the line says so, and the send files as a reply to the newest message, never as an answer
  *   to a question he did not see when he began.

@@ -403,9 +403,9 @@ describe('every thread card has one place to reply', () => {
     expect(sent.map((x) => x.text)).toEqual(['Pine bark around the hedge too?'])
     expect(sent[0]!.box?.re, 'filed under the newest box, not as the decision\'s answer').toBeTruthy()
     expect(targetLine(), 'sent: no words, no line to read').toBeNull()
-    // A follow-up greys only its box: no room kept, no empty line under the field (review r3 finding 5; the room
-    // kept while the card is greyed whole is guarded in thread-card-field-follows.test.ts).
-    expect(host.querySelector('[data-testid="org-thread-field-target"][aria-hidden]'), 'no room kept').toBeNull()
+    // The line goes and its room stays, hidden or holding his reply on its way (thread-sending.tsx): the slot is
+    // always there, so neither the first word nor a send moves what is below (guarded in thread-card-field-follows.test.ts).
+    expect(host.querySelector('[data-testid="org-thread-field-target"][aria-hidden], [data-testid="org-thread-sending"]'), 'the slot stays').toBeTruthy()
     expect(readDraft(cardTargetKey(ID)), 'the lock goes with the words').toBe('')
   })
 

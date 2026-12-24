@@ -94,12 +94,14 @@ describe('the line of his reply on its way ends; it is never left standing', () 
   })
   it('the card field starts it only for a send that answers no decision, and ends it on every way the send ends', () => {
     const src = fs.readFileSync('web/src/components/org/thread-card-field.tsx', 'utf8')
-    expect(src).toMatch(/const d = to\.to === 'decision' \? slot\.decision\(\) : null;[\s\S]*?if \(!d\) reply\.begin\(text\);/)
+    expect(src).toMatch(/const d = to\.to === 'decision' \? slot\.decision\(\) : null;[\s\S]*?if \(!d \|\| holds\) reply\.begin\(text\);/)
     expect(src).toMatch(/if \(ok\) reply\.taken\(\); else reply\.failed\(\);/)
     expect(src).toMatch(/catch \(e\) \{ reply\.failed\(\); throw e; \}/)
     // In the note's one slot, never a row of its own above the field.
     // His reply first while the field is empty (it still counts his words as his until the send settles), then where new words go.
-    expect(src).toMatch(/note=\{reply\.text && reply\.mark && !showing \? \{ text: reply\.text, mark: reply\.mark \} : line \? \{ text: line \} : kept && staying/)
+    expect(src).toMatch(/note=\{reply\.text && reply\.mark && !showing \? \{ text: reply\.text, mark: reply\.mark \} : line \? \{ text: line \} : room\}/)
+    // Nothing to say: the slot's room, hidden, never no slot (the first word moves nothing below).
+    expect(src).toMatch(/const room = \{ text: [^\n]*hidden: true \};/)
     expect(fs.readFileSync('web/src/components/org/thread-card-answer.tsx', 'utf8')).not.toMatch(/SendingLine|useSending/)
   })
 })
