@@ -98,7 +98,7 @@ describe('the guards of a Bash call in one shell', () => {
     for (const p of ['cat', 'awk', 'tr', 'grep', 'ps', 'sed']) {
       fs.writeFileSync(path.join(bin, p), `#!/bin/sh\necho ${p} >> '${log}'\nexec /usr/bin/env PATH=/usr/bin:/bin ${p} "$@"\n`, { mode: 0o755 })
     }
-    for (const c of SHARED) spawnSync('/bin/sh', ['-c', c], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'ls -la' } }), env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home } })
+    for (const c of SHARED) spawnSync('/bin/sh', ['-c', c], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'ls -la' } }), env: { PATH: guardedPath([bin], '/usr/bin:/bin'), HOME: home } })
     expect(fs.readFileSync(log, 'utf8').trim().split('\n')).toEqual(SHARED.map(() => 'cat'))
   })
 
