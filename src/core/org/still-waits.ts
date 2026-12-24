@@ -27,11 +27,15 @@ type Marked = Omit<HoldThread, 'messages'> & { messages: ReadonlyArray<Message &
  * before him after `since` count too: a card is handed back only by a write that answers what he said
  * (thread-return.ts), so his question under it read "WIP" over its own answer (2026-12-24). A decision
  * that waited already (he asked in one box of its card) answers nothing by being reworded: no hand-back,
- * so `needsAt` stands. undefined for none. Pure but for the switch.
+ * so `needsAt` stands. His pick on a decision takes back nothing it answered: at work again, or with
+ * words on that work since, the thread was still handed back to him then. undefined for none. Pure but
+ * for the switch.
  */
 function summaryResultAt(t: HoldThread, since: string): string | undefined {
-  const handedBack = t.state === 'needs' && answerBeforeAskNow() && !!t.needsAt && t.needsAt > since;
-  return t.state === 'answered' || handedBack ? ownResult(t)?.at : undefined;
+  const own = ownResult(t)?.at;
+  if (t.state === 'answered') return own;
+  if (!answerBeforeAskNow() || !t.needsAt || t.needsAt <= since) return undefined;
+  return t.state !== 'needs' && !!t.replyAt && t.replyAt > t.needsAt ? t.needsAt : own;
 }
 
 /**

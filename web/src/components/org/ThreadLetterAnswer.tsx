@@ -7,13 +7,14 @@
  * comes back with the reason when the server says no. A letter that no longer waits (answered in
  * the inbox a moment ago, its thread not settled yet) says so instead of offering a box.
  */
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useMinuteValue } from '@/utils/minute-clock';
 import type { OrgThread } from '@/api/org-threads';
 import { getLetterSnapshot, loadLetters, subscribeLetters } from '@/components/inbox/letter-store';
 import { AnswerHoldHeight, OrgInlineAnswer, type AnswerFailure } from './OrgInlineAnswer';
 import type { CardLeave } from './useLeaveCard';
 import { useCardGreyed, useChoiceHeld } from './useAckStay';
+import { DecidedPick } from './card-field-slot';
 import { openLetterFor } from './org-answer-shape';
 import type { OrgAlertView } from './org-channels-model';
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
@@ -27,6 +28,8 @@ export function ThreadLetterAnswer({ t, leave }: { t: OrgThread; leave?: CardLea
   const [sent, setSent] = useState(false);
   const held = useChoiceHeld(t.id);
   const greyed = useCardGreyed(t.id);
+  // One he answered stays on the card as he answered it, whatever came since (thread-decided.ts): its options with it.
+  const past = useContext(DecidedPick) !== undefined;
   const [failure, setFailure] = useState<AnswerFailure | undefined>(undefined);
   const letter = t.letter!;
   const snap = useSyncExternalStore(subscribeLetters, getLetterSnapshot, getLetterSnapshot);
@@ -42,8 +45,8 @@ export function ThreadLetterAnswer({ t, leave }: { t: OrgThread; leave?: CardLea
   const seen = useRef(false);
   if (open) seen.current = true;
   // Held greyed for the stay (useAckStay.tsx): its choices keep their room under the stay's word, no second line.
-  if (sent && !held) return <p className="org-thread-stand-in-note" data-testid="org-thread-letter-sent">Answer sent.</p>;
-  if (!open && !((held || greyed) && seen.current)) {
+  if (sent && !held && !past) return <p className="org-thread-stand-in-note" data-testid="org-thread-letter-sent">Answer sent.</p>;
+  if (!open && !((held || greyed || past) && seen.current)) {
     return (
       fresh
         ? <EmptyState size="row" title="This letter no longer waits for an answer" hint="It was answered or closed in the inbox. The thread updates in a moment." testId="org-thread-letter-gone" />
@@ -54,7 +57,7 @@ export function ThreadLetterAnswer({ t, leave }: { t: OrgThread; leave?: CardLea
   const alert: OrgAlertView = { taskId: letter.task, title: t.title, kind: 'needs', source: 'letter', ask, itemId: letter.id };
   return (
     <div className="org-thread-letter" data-testid="org-thread-letter" data-letter-id={letter.id}>
-      <AnswerHoldHeight.Provider value={held || greyed}>
+      <AnswerHoldHeight.Provider value={held || greyed || past}>
       <OrgInlineAnswer
         alert={alert}
         task={undefined}

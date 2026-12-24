@@ -208,6 +208,9 @@ describe('every decision is one box: its question, description, choices and own 
     const boxesSrc = read(`${ORG_DIR}/thread-card-boxes.tsx`)
     expect(fnBody(boxesSrc, 'BoxesGround')).toMatch(/b\.kind === 'decision'\s*\?\s*<DecisionRow /)
     expect(fnBody(boxesSrc, 'DecisionRow')).toMatch(/return <DecisionBox /)
+    // Its foot's time is when it was put to him; `asked` is his own message's time (2026-12-24: a decision asked 30 minutes ago showed when he wrote).
+    expect(fnBody(boxesSrc, 'DecisionRow')).toMatch(/when=\{b\.at \? clock\(b\.at, now\)/)
+    expect(fnBody(boxesSrc, 'DecisionRow')).not.toMatch(/\bb\.asked\b/)
     // The words the box says, or the summary when its parts say nothing (C4): the model decides (boxesWithDecision).
     expect(body).toMatch(/boxes=\{parts \? boxesWithDecision\(boxes, parts, said\) : boxes\}/)
     // The node's card: a boxed decision card draws CardDecisionBoxes; its own foot holds the tools alone.

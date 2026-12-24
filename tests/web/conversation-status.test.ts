@@ -208,6 +208,9 @@ describe('a box reads its message\'s served status', () => {
     const his = { ...box, kind: 'waiting', decisionApart: true };
     expect(boxStatusOf(c, his)).toEqual({ status: 'wip' });
     expect(boxStatusOf(c, { ...his, waits: false })).toEqual({ status: 'acknowledged' });
+    // He picked on it and the work goes on: what was answered stays answered.
+    const picked = one([reply('A1', 50, 'ask', 'About five feet, so netting. Green or white?', { acted: { at: at(40), how: 'chose' } } as Partial<ThreadReply>)], { state: 'working' });
+    expect(boxStatusOf(picked, { ...his, waits: false })).toEqual({ status: 'acknowledged' });
   });
 
   // 2026-12-24: 57 messages he had handled still said WIP on two lists of his.

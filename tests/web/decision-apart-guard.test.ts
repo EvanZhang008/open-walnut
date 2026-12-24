@@ -119,6 +119,7 @@ describe('the page draws by the rule with the switch on, as before with it off',
     setChoiceReadsRead(() => true)
     const b = two()
     expect(b.decision?.key).toBe('tm-dap0011')
+    expect(b.decision, 'its own time is when it was put to him, apart from when he wrote').toMatchObject({ at: at(40), asked: at(42) })
     expect(b.open.map((x) => [x.key, x.kind, x.ack])).toEqual([['tm-dap0012', 'answer', { id: 'tm-dap0012', at: at(20) }]])
   })
 })

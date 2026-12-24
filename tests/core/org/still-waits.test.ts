@@ -135,6 +135,11 @@ describe('stillWaits: a message waits until the node spoke a result after it', (
     try {
       expect(waits({ needsAt: at(TODAY, '10:05') })).toBe(false)
       expect(waits({ needsAt: at(TODAY, '09:00') }), 'he asked in one box of its card').toBe(true)
+      // He picked: the thread is at work, with the decision's words, then with a line on the work.
+      const picked = (extra: object) => { const t = { ...asked({ needsAt: at(TODAY, '10:05'), ...extra }), state: 'working' }; return stillWaits(t, t.messages[0]!) }
+      expect(picked({})).toBe(false)
+      expect(picked({ reply: 'Ordering it now.', replyAt: at(TODAY, '10:08'), lineReplyAt: at(TODAY, '10:08') })).toBe(false)
+      expect(picked({ needsAt: at(TODAY, '09:00') }), 'never handed back since he asked').toBe(true)
     } finally { setAnswerBeforeAsk(false) }
     expect(waits({ needsAt: at(TODAY, '10:05') }), 'off: as before').toBe(true)
   })

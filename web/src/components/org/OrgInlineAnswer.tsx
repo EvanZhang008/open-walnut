@@ -63,7 +63,7 @@ export type AnswerSettle = (failure?: AnswerFailure) => void;
  * the answer. With threads_one_card off (core/org/one-card.ts) the buttons read as before it: in
  * their own order, the recommended one only highlighted.
  */
-export function AskOptions({ options, recommended, onPick, testId, disabled, chosen, alone }: {
+export function AskOptions({ options, recommended, onPick, testId, disabled, chosen: given, alone }: {
   options: ReadonlyArray<{ value: string; label: string; title?: string }>;
   recommended?: string;
   /** The pick, with the words and pictures he left for this decision (answer-fields.tsx). */
@@ -78,6 +78,9 @@ export function AskOptions({ options, recommended, onPick, testId, disabled, cho
 }) {
   const oneCard = useExperimental('threads_one_card');
   const fields = useContext(AnswerFieldsContext);
+  // Of a decision he answered that the thread is past (thread-decided.ts), every kind alike: none takes a press, the one he picked marked.
+  const past = useContext(DecidedPick);
+  const chosen = given ?? (past !== undefined && !alone ? options.find((o) => o.label === past)?.value ?? '' : undefined);
   // A label that carries its own "(Recommended)" shows without it and is the recommended one,
   // unless the caller named another (option-label.ts; its value, the answer, stays as it is).
   const shown = options.map((o) => { const words = shownOptionLabel(o.label); return { ...o, text: words.text, marked: words.recommended }; });
