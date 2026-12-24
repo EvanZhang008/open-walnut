@@ -445,6 +445,78 @@ describe('telling the human when the tab cannot be healed quietly', () => {
     }
   });
 
+  it('a read that fails or names no bundle is made again a minute later, until it is answered', async () => {
+    const answers: Array<() => Promise<string | null>> = [
+      () => Promise.reject(new Error('timeout')),
+      () => Promise.resolve(null),
+      () => Promise.resolve('NEW'),
+    ];
+    const served = vi.fn(() => answers.shift()!());
+    // The page's start with the server stalled, in a hidden window, and no reconnect at all.
+    const t = harness({ served, reloadWhenHidden: undefined });
+    try {
+      t.state.hidden = true;
+      t.timers.fire(SETTLE_MS);
+      await flush();
+      for (const asked of [1, 2]) {
+        expect(served).toHaveBeenCalledTimes(asked);
+        expect(t.timers.countAt(MIN_FETCH_MS), `ask ${asked} got no answer: one more is waiting`).toBe(1);
+        expect(t.timers.countAt(PROMPT_MS)).toBe(0);
+        t.clock.t += MIN_FETCH_MS;
+        t.timers.fire(MIN_FETCH_MS);
+        await flush();
+      }
+      expect(served).toHaveBeenCalledTimes(3);
+      expect(t.timers.countAt(MIN_FETCH_MS), 'answered: nothing more to ask').toBe(0);
+      t.timers.fire(PROMPT_MS);
+      expect(getStaleBuild()).toEqual({ running: 'OLD', served: 'NEW' });
+      expect(t.reload).not.toHaveBeenCalled();
+    } finally {
+      t.teardown();
+    }
+  });
+
+  it('a page that does not know its own build asks nothing, and nothing again later', async () => {
+    const served = vi.fn(() => Promise.resolve('NEW' as string | null));
+    const t = harness({ served });
+    try {
+      t.state.running = null;
+      await t.reconnectAndSettle();
+      expect(served).not.toHaveBeenCalled();
+      expect(t.timers.countAt(MIN_FETCH_MS)).toBe(0);
+    } finally {
+      t.teardown();
+    }
+  });
+
+  it('a reconnect that settles while a read is in flight is asked again, not dropped', async () => {
+    let answer: (bundle: string | null) => void = () => {};
+    const served = vi.fn(() => new Promise<string | null>((resolve) => { answer = resolve; }));
+    const t = harness({ served });
+    try {
+      await t.reconnectAndSettle();
+      expect(served).toHaveBeenCalledTimes(1);
+      // A deploy lands and the socket bounces while the first read is still out.
+      await t.reconnectAndSettle();
+      expect(served).toHaveBeenCalledTimes(1);
+      expect(t.timers.countAt(MIN_FETCH_MS)).toBe(1);
+      // The read in flight answers with what the server served before the deploy.
+      answer('OLD');
+      await flush();
+      expect(t.timers.countAt(PROMPT_MS)).toBe(0);
+      t.clock.t += MIN_FETCH_MS;
+      t.timers.fire(MIN_FETCH_MS);
+      await flush();
+      expect(served).toHaveBeenCalledTimes(2);
+      answer('NEW');
+      await flush();
+      t.timers.fire(PROMPT_MS);
+      expect(getStaleBuild()).toEqual({ running: 'OLD', served: 'NEW' });
+    } finally {
+      t.teardown();
+    }
+  });
+
   it('asks the server at most once a minute, and defers the ask it skipped', async () => {
     const served = vi.fn(() => Promise.resolve('NEW' as string | null));
     const t = harness({ served });

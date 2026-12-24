@@ -44,7 +44,9 @@
  * from six deploys earlier all evening and rendered new wire formats wrong. The
  * reload of a hidden tab this file once made is off (RELOAD_HIDDEN_TAB), and
  * the Mac app's shells load nothing for a newer build either
- * (desktop/WebContentPolicy.swift, desktop/electron/src/page-rules.ts).
+ * (desktop/WebContentPolicy.swift, desktop/electron/src/page-rules.ts). One
+ * exception stands: the Mac app on WebKit loads the console again in its open
+ * page when a server it owns restarts (desktop/main.swift loadWebUI).
  */
 import { runningBundleId } from './running-bundle';
 import { bootGuard } from './boot-guard';
@@ -80,10 +82,9 @@ const HIDDEN_GRACE_MS = 20_000;
  */
 const RELOAD_HIDDEN_TAB = false;
 /**
- * How long drift must PERSIST before we tell the human about it. Long enough
- * that a tab which is about to be hidden (or which the shell is about to
- * recycle) heals silently first, short enough that an evening on a stale bundle
- * cannot happen. A deploy storm of several builds in a row does NOT restart this
+ * How long drift must PERSIST before we tell the human about it: not in the
+ * very seconds a deploy lands, and short enough that an evening on a stale
+ * bundle cannot happen. A deploy storm of several builds in a row does NOT restart this
  * clock — otherwise the pill would never appear during a busy deploy hour, and
  * would flash on and off once it had.
  */
@@ -92,8 +93,8 @@ const STALE_VISIBLE_PROMPT_MS = 3 * 60_000;
  * Re-check cadence. The reconnect hook only fires when the WS bounces, so a
  * deploy that leaves the socket up (or a tab that reconnected before the new
  * assets were live) would never be noticed. Only asks while the tab is visible:
- * a hidden tab is nobody's problem this second, and the reconnect path covers a
- * deploy that lands while it is away.
+ * nobody reads a hidden tab's notice, and it learns of a deploy from the
+ * reconnect or the server's `web:bundle` push.
  */
 const PERIODIC_CHECK_MS = 10 * 60_000;
 /** Never ask the server which bundle it serves more often than this. */
@@ -438,6 +439,8 @@ export function initStaleBuildUpgrade(deps?: Partial<StaleBuildUpgradeDeps>): ()
   /** Whether the human has been told (so a newer `served` refreshes in place). */
   let published = false;
   let lastFetchAt = 0;
+  /** The last read failed (its warning is said once, not every minute). */
+  let unread = false;
 
   const clearGrace = () => { if (graceTimer != null) { d.clearTimeout(graceTimer); graceTimer = null; } };
   const disarm = () => { clearGrace(); offVisibility?.(); offVisibility = null; };
@@ -499,18 +502,24 @@ export function initStaleBuildUpgrade(deps?: Partial<StaleBuildUpgradeDeps>): ()
     onChange();
   };
 
-  const check = async () => {
-    if (checking) return;
-    const startedAt = d.now();
-    if (startedAt - lastFetchAt < MIN_FETCH_INTERVAL_MS) {
-      // One /api/config per minute from this module, whoever asks. Deferred
-      // rather than dropped: the ask that gets squeezed out is usually the one
-      // that matters most (a deploy just bounced the WS).
-      if (refetchTimer == null) {
-        refetchTimer = d.setTimeout(() => { refetchTimer = null; void check(); }, MIN_FETCH_INTERVAL_MS);
-      }
-      return;
+  /**
+   * An ask that got no answer now is made again in a minute, never dropped: one held by the
+   * once-a-minute limit (usually the one that matters most, a deploy just bounced the WS), one
+   * that came while a read was in flight (that read may hold the answer from before it), and a
+   * read that failed or named no bundle (a server that stalls at the page's start: no reconnect
+   * follows a first connect, and the ten minute check skips a hidden window).
+   */
+  const askAgainLater = () => {
+    if (refetchTimer == null) {
+      refetchTimer = d.setTimeout(() => { refetchTimer = null; void check(); }, MIN_FETCH_INTERVAL_MS);
     }
+  };
+
+  const check = async () => {
+    if (checking) { askAgainLater(); return; }
+    const startedAt = d.now();
+    // One /api/config per minute from this module, whoever asks.
+    if (startedAt - lastFetchAt < MIN_FETCH_INTERVAL_MS) { askAgainLater(); return; }
     checking = true;
     try {
       const running = d.running();
@@ -519,7 +528,8 @@ export function initStaleBuildUpgrade(deps?: Partial<StaleBuildUpgradeDeps>): ()
       const served = await d.served();
       // Unknown: keep whatever we already knew. An offline second must not
       // cancel a pending upgrade, nor claim the tab is current.
-      if (!served) return;
+      if (!served) { askAgainLater(); return; }
+      unread = false;
       if (served === running) { disarm(); clearPrompt(); return; }
       log.info('assets', 'server serves a newer build than this tab runs', { running, served, hidden: d.hidden() });
       // A tab that is hidden right now gets the same grace as one that hides
@@ -527,7 +537,10 @@ export function initStaleBuildUpgrade(deps?: Partial<StaleBuildUpgradeDeps>): ()
       if (d.reloadWhenHidden) armForHidden(served, running);
       armPrompt({ running, served });
     } catch (err) {
-      log.warn('assets', 'could not compare bundles after reconnect', { error: String((err as Error)?.message ?? err) });
+      // Said once per run of failed reads: the ask repeats every minute while the server is away.
+      if (!unread) log.warn('assets', 'could not compare bundles; asking again each minute', { error: String((err as Error)?.message ?? err) });
+      unread = true;
+      askAgainLater();
     } finally {
       checking = false;
     }
