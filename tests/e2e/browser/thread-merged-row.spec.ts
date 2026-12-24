@@ -154,12 +154,12 @@ test.beforeAll(async ({ request }) => {
   // A thread with only the gist of his ask: its card shows Walnut's stand-in summary.
   await patch(request, ids.standIn, { title: `Garden beds ${STAMP}`, ask: 'Where the three new beds go and what is planted in each', state: 'answered' })
   // He puts the second remark under the first (the write his client sends: thread_update merge_into).
-  await patch(request, ids.merged, { merge_into: ids.target })
+  await patch(request, ids.merged, { merge_into: ids.target, left_open: 'none' })
   // A target with a title of about the longest kind, and a remark merged into it.
   ids.longTarget = await his(request, `Fix the north fence ${STAMP}`, 90)
   ids.longMerged = await his(request, `The fence by the orchard road leans as well ${STAMP}`, 80)
   await patch(request, ids.longTarget, { title: LONG_TITLE, reply: 'The fencer comes next week.', state: 'answered' })
-  await patch(request, ids.longMerged, { merge_into: ids.longTarget })
+  await patch(request, ids.longMerged, { merge_into: ids.longTarget, left_open: 'none' })
 })
 
 test.afterAll(async ({ request }) => {

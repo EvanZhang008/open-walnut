@@ -21,6 +21,8 @@
  *                                                          (branch_of: the thread or named parent it branched from, "" takes it out: core/org/thread-layers.ts)
  *                                                          (merge_into a thread on a task above or below this one that keeps Threads: this
  *                                                          thread moves there and is merged there, `merged_on` names that task)
+ *                                                          (left_open, a session's merge_into of a thread it wrote on needs it: what the merged thread leaves open, or "none";
+ *                                                          written on the kept thread, core/org/thread-merge-left.ts)
  *   POST  /api/v1/tasks/:id/threads/open                   { title, text, from, ref?, state?, reply?, options?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about?, same_ask_reason?, separate_reason?, tasks? } -> the node opens one itself (from "chat" with { title, tldr, description, into?, separate_reason? }: on a node with open threads the first call answers listed + open_threads and opens nothing; into puts his messages of this turn on that open thread; core/org/thread-explicit-open.ts); never refused for resembling another thread by its words: open_threads lists its other open ones and those of its tasks, same_matter says how to join one; with threads_card_check on, 409 same_subject when the thread check's model reads an open card as its matter (separate_reason opens it apart); 422 bad_input for state answered without reply (core/org/thread-answered-readable.ts), except the drain's replay of a held open, which opens working and answers nothing_to_read (core/offline-merge/held-replay-mark.ts)
  *                                                          (`options`: with needs, the choices he clicks, [{ id?, label, detail?, recommended? }], 1 to 5;
  *                                                          a card that waits on him with none answers 409 needs_options, unless user_kind is user_info)
@@ -71,6 +73,7 @@ import { withDeadline } from '../../lib/with-deadline.js'
 import { requestNumbers } from '../../lib/card-said-places.js'
 import { resolveThreadCaller, type ThreadCaller } from '../../core/org/thread-caller.js'
 import { heldAsChat } from '../../core/org/thread-agent-files-switch.js'
+import { beforeMerge, leftSaid, noteLeft, type LeftFrom } from '../../core/org/thread-merge-left.js'
 import { movedAway, replyUnread, ThreadError, THREAD_ID_RE, THREAD_MESSAGE_ID_RE, sortedThreads, type OpenThreadInput, type OrgThread, type ThreadPatch, type ThreadSource, type ThreadState, type ThreadWriter } from '../../core/org/threads-model.js'
 import { boxRefOf } from '../../core/org/box-ref.js'
 import { mergedAway, mergedEnd, mergedWords } from '../../core/org/thread-merged-record.js'
@@ -978,6 +981,9 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   // Checked before anything of this request is written. A merge of a thread another node holds is
   // merged there, or refused, by mergeElsewhere below (core/org/thread-elsewhere.ts).
   if (mergeInto && !THREAD_ID_RE.test(mergeInto)) throw new RouteError(400, 'bad_request', `Not a thread id: ${mergeInto}`)
+  // A session says what the merge leaves open (core/org/thread-merge-left.ts); his own merge asks nothing of him.
+  const leftOpen = leftSaid(str(b, 'left_open'))
+  if (leftOpen && !mergeInto) throw new ThreadError('bad_input', 400, 'left_open goes with merge_into: it says what the merged thread leaves open.')
   const patch: ThreadPatch = {}
   for (const k of ['title', 'ask', 'reply', 'state', 'close', 'known', 'ack_answer', 'ack_answer_at', 'snooze', 'user_kind', 'user_kind_why', 'user_kind_words', 'user_kind_about', 'same_ask_reason', 'ask_owner', 'user_words', 'close_why', 'place', 'place_why', 'since_you_wrote', 'covers', 'decision', 'separate_reason', 'answer_off', 'branch_of', 'branch_name', 'latest', 'description'] as const) {
     const v = str(b, k)
@@ -1103,30 +1109,41 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   if (joined) thread = joined.thread
   const merged = mergeInto || joined?.joined ? id : undefined
   let mergedOn: { task: string; title: string } | undefined
+  let leftFrom: LeftFrom = { id }
+  let leftUnsaid: string | undefined
   if (mergeInto) {
     // Both names are one thread now, through an id an earlier merge put under it: that merge is done.
     if (mergeInto === id && (threadIdOf(req) !== id || str(b, 'merge_into') !== id)) {
       const was = threadIdOf(req) !== id ? threadIdOf(req) : str(b, 'merge_into')
       throw new ThreadError('same_thread', 400, `Thread ${was} is under ${id} already (it was merged there): nothing to merge, write ${id}.`)
     }
+    const turn = await callerTurn(req, task, by)
+    const before = await beforeMerge({ writer: task.id, id, into: mergeInto, by, left: leftOpen, opts: { ...(combineWords ? { userWords: combineWords } : {}), ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) } })
+    if (before.refusal) throw before.refusal
+    leftFrom = before.from
     // A thread another node holds: merged there when the target lives there too, else refused (core/org/thread-elsewhere.ts).
-    const elsewhere = await (await import('../../core/org/thread-elsewhere.js')).mergeElsewhere({ writer: task.id, id, into: mergeInto, by, ...(combineWords ? { userWords: combineWords } : {}), ...(sameDecision ? { sameDecision: true } : {}) })
+    const elsewhere = await (await import('../../core/org/thread-elsewhere.js')).mergeElsewhere({ writer: task.id, id, into: mergeInto, by, ...(combineWords ? { userWords: combineWords } : {}), ...(sameDecision ? { sameDecision: true } : {}), ...(leftOpen ? { leftOpen } : {}) })
     if (elsewhere) {
       mergedOn = { task: elsewhere.node, title: elsewhere.title }
       thread = elsewhere.thread
     } else {
       // A target on another task of this task's tree: this thread moves there and is merged there (thread-tree-merge.ts).
       const { mergeAcrossNodes } = await import('../../core/org/thread-tree-merge.js')
-      const turn = await callerTurn(req, task, by)
       const across = await mergeAcrossNodes({ from: task, threadId: id, intoId: mergeInto, by, opts: { ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) } })
       if (across) mergedOn = across.on
-      thread = across ? across.thread : await mergeThread(task.id, id, mergeInto, by, { ...(combineWords ? { userWords: combineWords } : {}), ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) })
+      thread = across ? across.thread : await mergeThread(task.id, id, mergeInto, by, { ...(leftOpen ? { leftOpen } : {}), ...(combineWords ? { userWords: combineWords } : {}), ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) })
     }
+  }
+  if (mergeInto && leftOpen && thread) {
+    const on = mergedOn?.task ?? task.id
+    const noted = await noteLeft({ node: on, into: thread.id, from: leftFrom, left: leftOpen, by, source })
+    thread = noted.thread ?? thread
+    leftUnsaid = noted.unsaid
   }
   if (!thread) throw new RouteError(400, 'bad_request', 'Nothing to change: pass title, ask, ask_owner, state, reply, latest, description, options, tasks, add_tasks, known, ack_answer, ack_answers, ack_replies, close, reopen, snooze, snooze_replies, watch, watch_at or merge_into.')
   log.task.info('org thread updated', { taskId: task.id, threadId: id, by, fields: Object.keys(patch), mergeInto, mergedOn: mergedOn?.task, snoozed: snoozes?.replies.length })
   // Additive: `merged_on` names the task holding the merged thread when it is not this one.
-  res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(merged ? { merged } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...(merged || snoozeOnly ? {} : await cardRead(task.id, thread)), ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await updateToFix(by, patch, thread, gaps)), ...(await otherAsks(task.id, by, patch.state === 'needs', thread, patch)) })
+  res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(merged ? { merged } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...(leftUnsaid ? { card_note: leftUnsaid } : {}), ...(merged || snoozeOnly ? {} : await cardRead(task.id, thread)), ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await updateToFix(by, patch, thread, gaps)), ...(await otherAsks(task.id, by, patch.state === 'needs', thread, patch)) })
 }))
 
 orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', route(async (req, res) => {

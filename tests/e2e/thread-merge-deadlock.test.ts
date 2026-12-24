@@ -77,13 +77,13 @@ const askItem = (t: Task) => t.user_status?.actions?.find((i) => i.kind === 'ask
 
 /** The merge saying the two cards ask him one decision (thread_update decision "same"), through the real route. */
 async function statedMerge(id: string, sid: string, from: string, into: string): Promise<OrgThread> {
-  const r = await call(`/tasks/${id}/threads/${from}`, 'PATCH', { merge_into: into, decision: 'same' }, sid)
+  const r = await call(`/tasks/${id}/threads/${from}`, 'PATCH', { merge_into: into, left_open: 'none', decision: 'same' }, sid)
   expect(r.status, message(r)).toBe(200)
   expect(r.body.merged).toBe(from)
   return r.body.thread as OrgThread
 }
 /** The call a refusal names for the merge that says the two are one decision. */
-const statedCall = (from: string, into: string) => `thread_update {"id":"${from}","merge_into":"${into}","decision":"same"}`
+const statedCall = (from: string, into: string) => `thread_update {"id":"${from}","merge_into":"${into}","decision":"same","left_open":"..."}`
 
 /**
  * Every place the task's own question can sit (thread-merge-way.ts ASK_PLACES): the card Walnut opened
@@ -173,7 +173,7 @@ describe('the task\'s own question and a needs card about one decision', () => {
       // Each holds a decision of his under its own id: a plain merge is refused both ways, naming the
       // merge that says they are one decision (into the card that stays) and that two stay two cards.
       for (const [from, into] of [[card.id, place.id], [place.id, card.id]] as const) {
-        const plain = await call(`/tasks/${id}/threads/${from}`, 'PATCH', { merge_into: into }, SID)
+        const plain = await call(`/tasks/${id}/threads/${from}`, 'PATCH', { merge_into: into, left_open: 'none' }, SID)
         expect(plain.status, message(plain)).toBe(409)
         expect(message(plain)).toContain(statedCall(moving.id, keep.id))
         expect(message(plain)).toMatch(/stay two cards/)
@@ -181,7 +181,7 @@ describe('the task\'s own question and a needs card about one decision', () => {
       }
       expect((await readThreads(id)).threads.filter((t) => !t.closed && !t.movedTo).map((t) => t.id).sort()).toEqual([place.id, card.id].sort())
       // Said the other way round, the caller's word is refused, naming the call that goes.
-      const wrong = await call(`/tasks/${id}/threads/${keep.id}`, 'PATCH', { merge_into: moving.id, decision: 'same' }, SID)
+      const wrong = await call(`/tasks/${id}/threads/${keep.id}`, 'PATCH', { merge_into: moving.id, left_open: 'none', decision: 'same' }, SID)
       expect(wrong.status, message(wrong)).toBe(409)
       expect(message(wrong)).toContain(statedCall(moving.id, keep.id))
 
@@ -362,10 +362,10 @@ describe('one decision id, two cards opened at one time', () => {
     const b = card('th-72c72c72', 'Sow the radishes this week or next week?')
     await writeThreadsFor(id, (cur) => ({ file: { ...cur, threads: [...cur.threads, a, b] }, out: null }))
     // Of two opened at one time, the first by id stays: the other way is refused, naming this one.
-    const ab = await call(`/tasks/${id}/threads/${a.id}`, 'PATCH', { merge_into: b.id }, SID)
+    const ab = await call(`/tasks/${id}/threads/${a.id}`, 'PATCH', { merge_into: b.id, left_open: 'none' }, SID)
     expect(ab.status, message(ab)).toBe(409)
-    expect(message(ab)).toContain(`thread_update {"id":"${b.id}","merge_into":"${a.id}"}`)
-    const ba = await call(`/tasks/${id}/threads/${b.id}`, 'PATCH', { merge_into: a.id }, SID)
+    expect(message(ab)).toContain(`thread_update {"id":"${b.id}","merge_into":"${a.id}","left_open":"..."}`)
+    const ba = await call(`/tasks/${id}/threads/${b.id}`, 'PATCH', { merge_into: a.id, left_open: 'none' }, SID)
     expect(ba.status, message(ba)).toBe(200)
     const open = (await readThreads(id)).threads.filter((t) => !t.closed && !t.movedTo)
     expect(open.map((t) => t.id)).toEqual([a.id])
@@ -381,8 +381,8 @@ describe('two different decisions', () => {
     const { place, card, keep, moving } = await pairOf(where, id, SID,
       { ask: `Which bed do the beans of row ${k} go in: the south bed or the east bed?`, options: ['South bed', 'East bed'] },
       { id: `th-70b70b7${k}`, ask: `Bamboo or metal canes for the bean trellis of row ${k}?`, options: ['Bamboo', 'Metal'], minAgo: 90, opened: true })
-    const into = await call(`/tasks/${id}/threads/${place.id}`, 'PATCH', { merge_into: card.id }, SID)
-    const back = await call(`/tasks/${id}/threads/${card.id}`, 'PATCH', { merge_into: place.id }, SID)
+    const into = await call(`/tasks/${id}/threads/${place.id}`, 'PATCH', { merge_into: card.id, left_open: 'none' }, SID)
+    const back = await call(`/tasks/${id}/threads/${card.id}`, 'PATCH', { merge_into: place.id, left_open: 'none' }, SID)
     for (const r of [into, back]) {
       expect(r.status, message(r)).toBe(409)
       expect(message(r)).toMatch(/two different decisions/)
@@ -411,8 +411,8 @@ describe('two different decisions', () => {
     const a = card('th-70d70d70', 'Straw or wood chips under the squash?', ['Straw', 'Wood chips'], 60)
     const b = card('th-70e70e70', 'Pick the squash now or after the frost?', ['Now', 'After the frost'], 50)
     await writeThreadsFor(id, (cur) => ({ file: { ...cur, threads: [...cur.threads, a, b] }, out: null }))
-    const into = await call(`/tasks/${id}/threads/${a.id}`, 'PATCH', { merge_into: b.id }, SID)
-    const back = await call(`/tasks/${id}/threads/${b.id}`, 'PATCH', { merge_into: a.id }, SID)
+    const into = await call(`/tasks/${id}/threads/${a.id}`, 'PATCH', { merge_into: b.id, left_open: 'none' }, SID)
+    const back = await call(`/tasks/${id}/threads/${b.id}`, 'PATCH', { merge_into: a.id, left_open: 'none' }, SID)
     for (const r of [into, back]) {
       expect(r.status, message(r)).toBe(409)
       expect(message(r)).toMatch(/two different decisions/)
@@ -442,7 +442,7 @@ describe('decision beside merge_into on the route', () => {
     const a = needsCard(id, 'th-74a74a74', 'Turn the compost this week or next week?', ['This week', 'Next week'], 60)
     const b = needsCard(id, 'th-74b74b74', 'Wooden or plastic compost bins?', ['Wooden', 'Plastic'], 50)
     await writeThreadsFor(id, (cur) => ({ file: { ...cur, threads: [...cur.threads, a, b] }, out: null }))
-    const r = await call(`/tasks/${id}/threads/${b.id}`, 'PATCH', { merge_into: a.id, decision: 'new' }, SID)
+    const r = await call(`/tasks/${id}/threads/${b.id}`, 'PATCH', { merge_into: a.id, left_open: 'none', decision: 'new' }, SID)
     expect(r.status, message(r)).toBe(400)
     expect(message(r)).toMatch(/two decisions are not merged, they stay two cards/)
     expect(message(r)).not.toMatch(/goes alone/)
@@ -481,7 +481,7 @@ describe('two decisions with the same generic choices (review 2)', () => {
       { id: `th-73a73a7${k}`, ask: hedge, options: DAYS, minAgo: 90, opened: true })
     const askId = place.reportAsk!.id
     for (const [from, into] of [[place.id, card.id], [card.id, place.id]] as const) {
-      const r = await call(`/tasks/${id}/threads/${from}`, 'PATCH', { merge_into: into }, SID)
+      const r = await call(`/tasks/${id}/threads/${from}`, 'PATCH', { merge_into: into, left_open: 'none' }, SID)
       expect(r.status, message(r)).toBe(409)
       expect(message(r)).toMatch(/stay two cards/)
     }

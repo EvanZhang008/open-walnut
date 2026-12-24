@@ -259,7 +259,7 @@ for (const w of WALKS) {
     const ways: Array<{ g: Gone; data: Record<string, unknown>; tail?: string; words: RegExp; key: string | null }> = [
       { g: 'close', data: { close: 'acked', close_why: 'Every bed has its label' }, words: plain(`Closed by ${WRITER}: Every bed has its label. Moved to Done`), key: 'Reopen' },
       { g: 'snooze', data: { snooze: '3d' }, words: plain(`Snoozed until <when> by ${WRITER}`), key: 'Unsnooze' },
-      { g: 'merge', data: { merge_into: goneId(w, 'into') }, words: plain(`Merged into \u201c${TITLES.into}\u201d by ${WRITER}`), key: null },
+      { g: 'merge', data: { merge_into: goneId(w, 'into'), left_open: 'none' }, words: plain(`Merged into \u201c${TITLES.into}\u201d by ${WRITER}`), key: null },
       { g: 'move', data: { to: BESIDE, why: 'It is about the seed trays' }, tail: '/move', words: plain(`Moved to <when> by ${WRITER}`), key: null },
     ]
     // 2. Each write lands while the Tree shows: the row stays where it is, greyed, exactly as tall as it was, and no row under it moves.

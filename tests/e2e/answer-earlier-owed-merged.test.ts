@@ -101,7 +101,7 @@ describe('the owed-answer shapes QA found on the earlier-owed fill', () => {
   }, 180_000)
 
   it('(c) the question on the summarised thread, merged in by the node, gets the next full answer there (the turn\'s, then the node\'s own)', async () => {
-    const r = await op('thread_update', { id: other, merge_into: home })
+    const r = await op('thread_update', { id: other, merge_into: home, left_open: 'none' })
     expect(r.ok, JSON.stringify(r)).toBe(true)
     const moved = await msg(Q3)
     expect(moved.t).toBe(home)

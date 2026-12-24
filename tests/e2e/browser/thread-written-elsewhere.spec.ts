@@ -237,7 +237,7 @@ for (const w of WALKS) {
       { c: 'move', data: { to: BESIDE, why: 'It is about the glass house' }, tail: '/move', words: plain(`Moved to <when> by ${by}`), state: 'Moved', key: 'Show' },
       { c: 'close', data: { close: 'acked', close_why: 'The tap is in and holds water; nothing is left to do here before spring.' }, words: plain(`Closed by ${by}: The tap is in and holds water; nothing is left to do here before spring. Moved to Done`), state: 'Done', key: 'Reopen' },
       { c: 'split', data: { message: msgId(w, 'split', 2) }, tail: '/split', words: plain(`Split by ${by}. Moved to Closed`), state: 'Done', key: 'Reopen' },
-      { c: 'merge', data: { merge_into: threadId(w, 'into') }, words: plain(`Merged into \u201cGravel and edging\u201d by ${by}`), state: 'Merged', key: 'Show' },
+      { c: 'merge', data: { merge_into: threadId(w, 'into'), left_open: 'none' }, words: plain(`Merged into \u201cGravel and edging\u201d by ${by}`), state: 'Merged', key: 'Show' },
     ]
     for (const { c, data, tail, ...says } of ways) {
       it = await lookAt(page, view, w, c)

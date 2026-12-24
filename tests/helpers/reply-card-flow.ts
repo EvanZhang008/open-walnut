@@ -273,7 +273,7 @@ export async function cardsOf(rows: readonly QueuedMessage[]): Promise<string[]>
 export async function mergesThread(from: string, into: string, on: { base: string; taskId: string; sid: string } = flow): Promise<void> {
   const res = await fetch(`${on.base}/api/v1/tasks/${on.taskId}/threads/${from}`, {
     method: 'PATCH', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': on.sid },
-    body: JSON.stringify({ merge_into: into }),
+    body: JSON.stringify({ merge_into: into, left_open: 'none' }),
   })
   expect(res.status, await res.clone().text()).toBe(200)
 }

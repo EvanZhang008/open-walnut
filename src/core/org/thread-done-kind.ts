@@ -64,7 +64,7 @@ export function newestAnswerOf(t: DoneShape): string {
  * line's states to a node says it in this one clause (withDoneKinds). Off, every text is as before.
  */
 export const DONE_KINDS_CLAUSE = {
-  answered: 'the result is in and he has something to read or verify',
+  answered: 'all he asked for is in, for him to read or verify',
   done: 'finished and nothing for him to look at: what he picked, carried out as he picked, a link to it or not; he expects it done, so a card to read makes him acknowledge his own choice. Never done: an answer to his question, only started, failed, other than he picked, or news he does not have',
 } as const;
 /** Each older definition of the two words a node reads, and what it says with the switch on. */

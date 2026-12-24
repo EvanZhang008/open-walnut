@@ -171,7 +171,7 @@ describe('merge_into a thread on another task of the same tree', () => {
   it('a merge the target would refuse moves nothing', async () => {
     const r = await api<{ error?: { message?: string } }>('PATCH', `/tasks/${child}/threads/th-c00006`, { merge_into: 'th-c00007' })
     expect(r.status).toBe(409)
-    expect(r.json.error?.message).toContain('{"id":"th-c00007","merge_into":"th-c00006"}')
+    expect(r.json.error?.message).toContain('{"id":"th-c00007","merge_into":"th-c00006","left_open":"..."}')
     const kept = await stored(child, 'th-c00006')
     expect(kept?.closed).toBeUndefined()
     expect(await stored(parent, 'th-c00006')).toBeUndefined()

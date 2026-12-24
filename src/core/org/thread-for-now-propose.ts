@@ -43,7 +43,7 @@ const KEEP_MS = 3 * 24 * 60 * 60_000;
 export function proposalWords(t: Pick<OrgThread, 'id' | 'title' | 'state'>, into: Pick<OrgThread, 'id' | 'title'>, why = ''): string {
   const state: CardState = (CARD_STATES as readonly string[]).includes(t.state) && t.state !== 'needs' ? t.state as CardState : 'answered';
   const line = cardTagLine(t.id, state);
-  const join = joinWords(t.id, into.id);
+  const join = joinWords(t.id, into.id, true);
   // Replaced by function, so the text goes in literally (tests/unit/literal-replacement-ratchet.test.ts).
   const apart = line.replace(/\/>$/, () => ' apart="<why>"/>');
   const reason = why.trim().replace(/\s+/g, ' ').slice(0, PROPOSAL_WHY_MAX);

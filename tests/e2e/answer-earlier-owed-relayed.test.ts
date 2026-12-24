@@ -129,7 +129,7 @@ describe('shape (c) with his words through the lead\'s Threads', () => {
       expect(held.reason).not.toContain(`thread ${home} `)
     })
     expect((await msg(Q3)).t).toBe(other)
-    const r = await op('thread_update', { id: other, merge_into: home })
+    const r = await op('thread_update', { id: other, merge_into: home, left_open: 'none' })
     expect(r.ok, JSON.stringify(r)).toBe(true)
     const moved = await msg(Q3)
     expect(moved.t).toBe(home)

@@ -3,8 +3,9 @@
  * Walnut left it as two cards. ONE table, read by the Organize key's merge action
  * (organize/merge.action.ts), the pair rules (thread-audit-rules.ts) and the store's normalize
  * (thread-audit-store.ts). A new source or reason fails tests/core/org/thread-dup-words-guard.test.ts
- * until it has words here. Pure, no imports.
+ * until it has words here. Pure; it imports one module that imports nothing.
  */
+import { joinWords } from './thread-agent-files-switch.js';
 
 /** What nominated a pair for the judge, best first: a pair found two ways keeps the better one. */
 /** `made`: checked when the card was made (thread-one-matter-check.ts, experiment threads_card_check). */
@@ -94,6 +95,6 @@ export function sameMatterOpenedWords(made: { id: string; title: string }, c: Na
   const where = c.taskId ? ` on ${c.taskTitle ? quoted(c.taskTitle) : 'task'} (${c.taskId})` : '';
   const head = `Your new subject ${made.id} ${quoted(made.title)} is open as its own card; Walnut's check read it as the matter of ${c.id} ${quoted(c.title)}${where} (${why || CHECK_NO_REASON}). `;
   // threads_layers (`under`): a branch is node-local, so only for a card on this node.
-  if (under && !c.taskId) return `${head}Serves its work (how a part works, a why, an objection): thread_update {"id":"${made.id}","merge_into":"${c.id}"}. A separate question of it (a second decision or piece of work): thread_update {"id":"${made.id}","branch_of":"${c.id}"}. Another matter: leave both.`;
-  return `${head}If it is that matter, merge them: thread_update {"id":"${made.id}","merge_into":"${c.id}"}. If it is another matter, leave both.`;
+  if (under && !c.taskId) return `${head}Serves its work (how a part works, a why, an objection): ${joinWords(made.id, c.id, true)}. A separate question of it (a second decision or piece of work): thread_update {"id":"${made.id}","branch_of":"${c.id}"}. Another matter: leave both.`;
+  return `${head}If it is that matter, merge them: ${joinWords(made.id, c.id, true)}. If it is another matter, leave both.`;
 }

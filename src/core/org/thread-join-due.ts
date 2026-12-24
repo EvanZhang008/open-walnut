@@ -20,7 +20,7 @@
  *    view would not show yet: he tapped a button and the node is acting on it): the next write
  *    after the node answers makes it.
  */
-import { mergeThreads, movedAway, threadIdNow, ThreadError, type OrgThread, type ThreadsFile } from './threads-model.js';
+import { mergeThreads, movedAway, threadIdNow, ThreadError, type OrgThread, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import { shownToHim } from './thread-view.js';
 import { mergedAway } from './thread-merged-record.js';
 import { joinLaterNow, waitsOnHisDecision } from './thread-one-matter.js';
@@ -33,7 +33,9 @@ export type JoinGivenUp = 'moving_closed' | 'apart' | 'branched' | 'his_follow_u
 /** A mark older than this is given up: a join read one turn that long ago is no reading of the cards now. */
 export const JOIN_LATER_MAX_MS = 72 * 3600_000;
 
-export interface JoinMade { from: string; into: string; waitedMs: number }
+/** What the join leaves open, who said it and the title the merged thread had. */
+export interface LeftSaid { text: string; by: ThreadWriter; title: string }
+export interface JoinMade { from: string; into: string; waitedMs: number; left?: LeftSaid }
 export interface JoinDropped { from: string; into: string; reason: JoinGivenUp; detail?: string; waitedMs: number }
 export interface DueJoins { file: ThreadsFile; made: JoinMade[]; dropped: JoinDropped[] }
 
@@ -58,7 +60,7 @@ export function markJoinLater(file: ThreadsFile, join: RefusedJoin, at: string):
   const t = file.threads.find((x) => x.id === join.from);
   if (!t || !here(t)) return null;
   const at0 = t.joinAfter && t.joinAfter.into === join.into ? t.joinAfter.at : at;
-  const mark: ThreadJoinAfter = { into: join.into, at: at0, by: join.by, ...(join.turn ? { turn: join.turn } : {}), asked: true };
+  const mark: ThreadJoinAfter = { into: join.into, at: at0, by: join.by, ...(join.left ? { left: join.left } : {}), ...(join.turn ? { turn: join.turn } : {}), asked: true };
   return replaceThread(file, { ...t, joinAfter: mark });
 }
 
@@ -165,7 +167,7 @@ export function joinsDue(file: ThreadsFile, at: string): DueJoins | null {
     const kept = next.threads.find((x) => x.id === intoId);
     if (shownToHim(t, undefined, nowMs) && !(kept && shownToHim(kept, undefined, nowMs))) continue;
     cur = next;
-    made.push({ from: id, into: intoId, waitedMs });
+    made.push({ from: id, into: intoId, waitedMs, ...(mark.left ? { left: { text: mark.left, by: mark.by, title: t.title } } : {}) });
   }
   return { file: cur, made, dropped };
 }

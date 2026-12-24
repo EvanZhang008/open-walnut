@@ -517,7 +517,7 @@ describe('a thread the node opens itself', () => {
     f = fileMessage(f, { text: 'wait until Tuesday', via: 'chat', at: at(3) }).file
     const mine = f.threads.find((t) => t.id !== opened.id)!
     // The refusal names the call that goes through.
-    expect(() => mergeThreads(f, opened.id, mine.id, 'task:lead-1', at(4))).toThrow(`thread_update {"id":"${mine.id}","merge_into":"${opened.id}"}`)
+    expect(() => mergeThreads(f, opened.id, mine.id, 'task:lead-1', at(4))).toThrow(`thread_update {"id":"${mine.id}","merge_into":"${opened.id}","left_open":"..."}`)
     f = mergeThreads(f, mine.id, opened.id, 'task:lead-1', at(4)).file
     expect(f.threads.filter((t) => !t.mergedInto)).toHaveLength(1)
     const kept = f.threads.find((t) => t.id === opened.id)!
@@ -569,7 +569,7 @@ describe('a thread the node opens itself', () => {
     expect(ask.state).toBe('needs')
     f = openThread(f, { title: 'Release fix status', text: 'The fix is in review.', from: 'task', state: 'answered' }, 'task:lead-1', at(5)).file
     const status = f.threads.find((t) => t.id !== ask.id)!
-    expect(() => mergeThreads(f, ask.id, status.id, 'task:lead-1', at(6))).toThrow(`thread_update {"id":"${status.id}","merge_into":"${ask.id}"}`)
+    expect(() => mergeThreads(f, ask.id, status.id, 'task:lead-1', at(6))).toThrow(`thread_update {"id":"${status.id}","merge_into":"${ask.id}","left_open":"..."}`)
     const kept = mergeThreads(f, status.id, ask.id, 'task:lead-1', at(6)).thread
     expect(kept.state).toBe('needs')
     expect(kept.opener?.text).toBe('Ship on Monday or wait for the fix?')

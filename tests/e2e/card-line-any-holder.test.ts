@@ -229,11 +229,11 @@ describe('a task writes a thread another, unrelated task holds', () => {
 
   it('a merge by thread_update goes on the holder, and into a thread of another node too: the thread moves there first', async () => {
     const call = (args: Record<string, unknown>) => executeOp('thread_update', args, { apiBase: `${base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })
-    const r = await call({ id: REED1, merge_into: REED2 })
+    const r = await call({ id: REED1, merge_into: REED2, left_open: 'none' })
     expect(r.ok, JSON.stringify(r)).toBe(true)
     expect((await on(otherId, REED1)).mergedInto?.id).toBe(REED2)
     expect((await readThreads(taskId)).threads.some((t) => t.id === REED2)).toBe(false)
-    const across = await call({ id: FERN, merge_into: OWN })
+    const across = await call({ id: FERN, merge_into: OWN, left_open: 'none' })
     expect(across.ok, JSON.stringify(across)).toBe(true)
     expect((await on(taskId, OWN)).messages.map((m) => m.text)).toContain('Should the ferns by the bank be moved?')
     expect((await on(otherId, FERN)).movedTo?.task).toBe(taskId)
@@ -242,7 +242,7 @@ describe('a task writes a thread another, unrelated task holds', () => {
   // Review 2026-12-21: three nodes. The writer merges a thread of one task into a thread of another on his words,
   // said in the writer's chat: the merge lands there, and his words go with it, read where he wrote them.
   it('a merge on his words of one task\'s thread into a third task\'s: it lands there, his words with it', async () => {
-    const r = await executeOp('thread_update', { id: MOSS, merge_into: HEDGE, user_words: THIRD_WORDS }, { apiBase: `${base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })
+    const r = await executeOp('thread_update', { id: MOSS, merge_into: HEDGE, left_open: 'none', user_words: THIRD_WORDS }, { apiBase: `${base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })
     expect(r.ok, JSON.stringify(r)).toBe(true)
     const hedge = await on(thirdId, HEDGE)
     expect(hedge.messages.map((m) => m.text)).toEqual(expect.arrayContaining(['Is the moss on the pond stones a problem?', THIRD_WORDS]))

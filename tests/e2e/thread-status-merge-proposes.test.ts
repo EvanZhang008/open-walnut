@@ -94,7 +94,7 @@ describe('with no word from the chat, his new question is never merged', () => {
     expect(t.messages.map((m) => m.text)).toEqual([Q])
     expect((await thread(compost)).messages.map((m) => m.text)).not.toContain(Q)
     // What Walnut read is the session's to answer: one proposal, riding its next message.
-    expect(ridingLine(SID, `thread-for-now:${id}`)).toContain(`thread_update {"id":"${id}","merge_into":"${compost}"}`)
+    expect(ridingLine(SID, `thread-for-now:${id}`)).toContain(`thread_update {"id":"${id}","merge_into":"${compost}","left_open":"..."}`)
     expect(ridingLine(SID, `thread-for-now:${id}`)).toContain('the status answer read it as that subject')
     // It stays a card of its own with the title it shows, so no later turn end asks its title or offers the merge again.
     expect(t.titled).toBe(true)
@@ -102,7 +102,7 @@ describe('with no word from the chat, his new question is never merged', () => {
     // His "ok, thanks" on the compost card, and the node closes that card on his words: only that card.
     const ok = await asks('Ok, thanks.', compost)
     expect(ok.id).toBe(compost)
-    expect(ok.rows.map((r) => r.message).join('\n')).toContain(`thread_update {"id":"${id}","merge_into":"${compost}"}`)
+    expect(ok.rows.map((r) => r.message).join('\n')).toContain(`thread_update {"id":"${id}","merge_into":"${compost}","left_open":"..."}`)
     const next = await questionAfter(await turnEnds(ok.rows, `Glad it helps.\n\n<walnut-card thread="${compost}" state="done" words="Ok, thanks."/>`))
     await vi.waitFor(async () => expect((await thread(compost)).closed).toBeDefined(), { timeout: 20_000, interval: 100 })
     // The next status question lists it as a titled card of its own: no title asked, no merge offered beside it.

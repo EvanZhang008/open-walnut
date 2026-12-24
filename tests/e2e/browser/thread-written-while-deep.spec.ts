@@ -176,7 +176,7 @@ for (const w of WIDTHS) {
     await step('snooze', () => write(request, w, 'snooze', { snooze: '3d' }), state('Wait'))
     await step('decide', () => write(request, w, 'decide', { snooze: '3d' }), state('Wait'))
     await step('move', () => write(request, w, 'move', { to: BESIDE, why: 'It is about the glass house' }, '/move'), state('Moved'))
-    await step('merge', () => write(request, w, 'merge', { merge_into: threadId(w, 'into') }), state('Merged'))
+    await step('merge', () => write(request, w, 'merge', { merge_into: threadId(w, 'into'), left_open: 'none' }), state('Merged'))
     // A decision's one-line summary alone: the head names the task that wrote it.
     await step('line', () => write(request, w, 'line', { latest: 'The bench goes by the pond' }), async (it) => {
       await expect(it.getByTestId('org-thread-writer').filter({ visible: true })).toHaveText(`${w.width > 640 ? 'Updated ' : ''}by ${WRITER}`, { useInnerText: true, timeout: 15_000 })

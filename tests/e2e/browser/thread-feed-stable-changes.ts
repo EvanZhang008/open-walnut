@@ -85,7 +85,7 @@ export async function moveIn(c: FeedCtx, id: string): Promise<void> {
 }
 /** A thread merged into another of this node: kind `merged`. */
 export async function mergeInto(c: FeedCtx, id: string, into: string): Promise<void> {
-  await call(c.request, 'patch', `/api/v1/tasks/${c.node.task}/threads/${id}`, { merge_into: into }, c.node.sid)
+  await call(c.request, 'patch', `/api/v1/tasks/${c.node.task}/threads/${id}`, { merge_into: into, left_open: 'none' }, c.node.sid)
 }
 /** His message filed on a thread (so it has one to split out); answers its id. */
 async function hisMessageOn(c: FeedCtx, thread: string, text: string): Promise<string> {

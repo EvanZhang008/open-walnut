@@ -127,7 +127,7 @@ export async function hisThread(text: string, word: string): Promise<string> {
 
 /** `from` merged into `into` through the thread route: by the session when `sid` is given, else by him. Answers the route's body. */
 export async function mergeThread(from: string, into: string, sid?: string): Promise<{ merged_on?: { task: string } }> {
-  const res = await fetch(`${chat.base}/api/v1/tasks/${chat.leadId}/threads/${from}`, { method: 'PATCH', headers: { 'content-type': 'application/json', ...(sid ? { 'x-walnut-caller-sid': sid } : {}) }, body: JSON.stringify({ merge_into: into }) })
+  const res = await fetch(`${chat.base}/api/v1/tasks/${chat.leadId}/threads/${from}`, { method: 'PATCH', headers: { 'content-type': 'application/json', ...(sid ? { 'x-walnut-caller-sid': sid } : {}) }, body: JSON.stringify({ merge_into: into, left_open: 'none' }) })
   expect(res.status, await res.clone().text()).toBe(200)
   return await res.json() as { merged_on?: { task: string } }
 }

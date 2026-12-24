@@ -152,10 +152,11 @@ describe('Walnut\'s own doors know the layer', () => {
     const [a, b] = await pair(node)
     // b is the thread Walnut opened for his message, still unplaced: its join is a placement.
     await writeThreadsFor(node.id, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === b ? { ...t, forNow: new Date().toISOString() } : t)) }, out: undefined }))
-    const r = await nodeUpdate(node.id, b, { merge_into: a }, node.sid)
+    const r = await nodeUpdate(node.id, b, { merge_into: a, left_open: 'The new line is not spliced yet.' }, node.sid)
     expect(r.status, JSON.stringify(r.json)).toBe(200)
     const kept = await thread(a, node.id)
-    // The newer summary on top, the older under it: nothing of either is lost.
+    // What is left on top, then the newer summary and the older under it: nothing of either is lost.
+    expect(kept.reply).toMatch(/^The new line is not spliced yet\./)
     expect(kept.reply).toContain(`Three-strand nylon, as on ${a}.`)
     expect(kept.reply).toContain('The frayed line is off; a spare holds the boat until Friday.')
     const record = await thread(b, node.id)

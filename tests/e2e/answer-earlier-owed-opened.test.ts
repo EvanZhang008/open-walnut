@@ -95,7 +95,7 @@ describe('shape (c) in QA\'s order of writes', () => {
       for (const id of [home, other]) expect((await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${id}`)).status).toBe(200)
       await new Promise((r) => setTimeout(r, 1500))
     }
-    const r = await op('thread_update', { id: other, merge_into: home })
+    const r = await op('thread_update', { id: other, merge_into: home, left_open: 'none' })
     expect(r.ok, JSON.stringify(r)).toBe(true)
     const moved = await msg(Q3)
     expect(moved.t).toBe(home)

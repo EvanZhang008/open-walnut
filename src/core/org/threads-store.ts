@@ -75,7 +75,7 @@ import type { AskReadMark } from './ask-read-mark.js';
 import { askFaceFor, askFaceIn, faceFlagsNow } from './card-face.js';
 import { decisionOneCardKnown, decisionOneCardNow, joinLaterNow } from './thread-one-matter.js';
 import { mergeFullTold } from './card-full-told.js';
-import { laterOnRefusal, withJoinsLater, type DueJoins, type JoinsLater } from './thread-join-due.js';
+import { laterOnRefusal, withJoinsLater, type DueJoins, type JoinsLater, type LeftSaid } from './thread-join-due.js';
 import { foldSuperseded, withFoldsKept, type FoldEnd, type Folded } from './thread-decision-fold.js';
 import { lineWordsCurrentNow } from './thread-words-over.js';
 import { opensForLine } from './thread-closed-by.js';
@@ -428,7 +428,10 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
         .catch((err) => log.task.warn('readable version: not started', { taskId, error: err instanceof Error ? err.message : String(err) })));
     }
   }
-  if (later.due) reportJoinsDue(taskId, later.due);
+  if (later.due) {
+    reportJoinsDue(taskId, later.due);
+    for (const j of later.due.made) if (j.left) await sayLeft(taskId, j, j.left);
+  }
   for (const f of folds.ended) {
     if (f.how !== 'back') continue;
     log.task.info('thread folded under a decision back in his sight', { taskId, from: f.from, into: f.into, reason: f.reason });
@@ -451,6 +454,12 @@ function enteredStamped(cur: ThreadsFile, file: ThreadsFile, inputs: EntryInputs
     log.task.warn('thread entry times not stamped', { taskId: file.taskId, error: err instanceof Error ? err.message : String(err) });
     return file;
   }
+}
+
+/** What a join made later leaves open, as its session said when it asked it (thread-merge-left.ts): a write of its own, as after a merge made at once. */
+async function sayLeft(taskId: string, j: { from: string; into: string }, left: LeftSaid): Promise<void> {
+  const { noteLeft } = await import('./thread-merge-left.js');
+  await noteLeft({ node: taskId, into: j.into, from: { id: j.from, title: left.title }, left: left.text, by: left.by });
 }
 
 /** One info row per join made and per join given up, once the write is down (the write tells its merges: thread-identity-change.ts). */
@@ -1296,7 +1305,7 @@ export class ThreadChangedError extends ThreadError {
  * `when`: read inside the lock before the merge; false leaves the file as it is and throws
  * ThreadChangedError (a merge decided on an earlier read, thread-for-now.ts).
  */
-export async function mergeThread(taskId: string, fromId: string, intoId: string, by: ThreadWriter, opts: Pick<MergeOptions, 'userWords' | 'replyTurn' | 'record' | 'carry' | 'sameDecision' | 'undo'> & { when?: (cur: ThreadsFile) => boolean; hisWords?: ThreadDoor['hisWords'] } = {}): Promise<OrgThread> {
+export async function mergeThread(taskId: string, fromId: string, intoId: string, by: ThreadWriter, opts: Pick<MergeOptions, 'userWords' | 'replyTurn' | 'record' | 'carry' | 'sameDecision' | 'undo' | 'leftOpen'> & { when?: (cur: ThreadsFile) => boolean; hisWords?: ThreadDoor['hisWords'] } = {}): Promise<OrgThread> {
   const at = new Date().toISOString();
   const lang = opts.userWords ? await letterLang() : undefined;
   let joined = false;
@@ -1306,7 +1315,7 @@ export async function mergeThread(taskId: string, fromId: string, intoId: string
     if (opts.hisWords && opts.userWords) cur = withHisWordsFrom(cur, fromId, opts.userWords, opts.hisWords);
     // The thread Walnut opened for his message, joined by a session's or his own merge (Walnut's own judge logs its join itself, thread-for-now.ts).
     joined = by !== 'agent' && !!cur.threads.find((t) => t.id === fromId)?.forNow;
-    const r = mergeThreads(cur, fromId, intoId, by, at, { ...(opts.userWords ? { userWords: opts.userWords } : {}), ...(opts.replyTurn ? { replyTurn: opts.replyTurn } : {}), ...(opts.record === false ? { record: false } : {}), ...(opts.carry ? { carry: true } : {}), ...(opts.sameDecision ? { sameDecision: true } : {}), ...(opts.undo ? { undo: true } : {}) });
+    const r = mergeThreads(cur, fromId, intoId, by, at, { ...(opts.userWords ? { userWords: opts.userWords } : {}), ...(opts.replyTurn ? { replyTurn: opts.replyTurn } : {}), ...(opts.record === false ? { record: false } : {}), ...(opts.carry ? { carry: true } : {}), ...(opts.sameDecision ? { sameDecision: true } : {}), ...(opts.undo ? { undo: true } : {}), ...(opts.leftOpen ? { leftOpen: opts.leftOpen } : {}) });
     // His words asking to combine them, filed on a third thread, go under the one that keeps (carryHisWords).
     const file = opts.userWords ? carryHisWords(r.file, intoId, opts.userWords, by, at, lang, undefined, opts.replyTurn) : r.file;
     return { file, out: file.threads.find((t) => t.id === intoId) ?? r.thread };

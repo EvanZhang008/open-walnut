@@ -24,9 +24,12 @@ export function notOnHeldChat<T extends { id: string }>(threads: ReadonlyArray<{
  * user: the hidden line only files while chatting, the rest are calls). Every hint and Stop check that
  * names a join says it through this (tests/core/org/explicit-open-no-merge-line-guard.test.ts).
  */
-export const joinWords = (id: string, into = 'th-...'): string => `thread_update {"id":"${id}","merge_into":"${into}"}`;
+export const joinWords = (id: string, into = 'th-...', answered = false): string =>
+  `thread_update {"id":"${id}","merge_into":"${into}"${answered ? LEFT_OPEN_ARG : ''}}`;
+/** What a merge call of a thread the session already wrote on carries too (thread-merge-left.ts needsLeft): what it leaves open. */
+export const LEFT_OPEN_ARG = ',"left_open":"..."';
 /** A card line's merge= with no words of his merges nothing (reply-card-merged.ts turnWordsNow). Pure. */
 export const mergeLineRefused = (c: { merge?: string; words?: string }): boolean => !!c.merge && !c.words;
 /** What the session is told of such a line: nothing merged, and the one way that does. */
 export const mergeLineRefusal = (id: string, into: string): string =>
-  `Thread ${id}: a card line's merge= merges nothing, ${id} stays open with his message on it; only when it is the same matter as ${into} and his question there has its answer, join them by thread_update {"id":"${id}","merge_into":"${into}"}`;
+  `Thread ${id}: a card line's merge= merges nothing, ${id} stays open with his message on it; only when it is the same matter as ${into} and his question there has its answer, join them by ${joinWords(id, into, true)}`;

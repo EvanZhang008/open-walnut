@@ -249,7 +249,7 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   await expect.poll(async () => (await threadsOf(taskId)).length, { timeout: 20_000 }).toBe(2)
   const second = (await threadsOf(taskId)).find((t) => t.id !== thread.id)!
   await expect(triage.locator(`.org-thread[data-thread-id="${second.id}"]`)).toBeVisible({ timeout: 15_000 })
-  await api('PATCH', `/api/v1/tasks/${taskId}/threads/${second.id}`, { merge_into: thread.id }, { 'x-walnut-caller-sid': sessionId })
+  await api('PATCH', `/api/v1/tasks/${taskId}/threads/${second.id}`, { merge_into: thread.id, left_open: 'none' }, { 'x-walnut-caller-sid': sessionId })
   const merged = triage.locator(`.org-thread[data-thread-id="${second.id}"]`)
   await expect(merged.getByTestId('org-thread-merged-into')).toHaveText(thread.title, { timeout: 15_000 })
   await expect(fold).toHaveAttribute('aria-expanded', 'false')

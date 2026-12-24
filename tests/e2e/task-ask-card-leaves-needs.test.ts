@@ -243,9 +243,9 @@ describe('the card that took the question leaves needs without his answer', () =
     } as OrgThread
     await writeThreadsFor(id, (cur) => ({ file: { ...cur, threads: [...cur.threads, quiet] }, out: null }))
     // Into the quiet card is refused (the card waiting on him stays); the way the refusal names goes.
-    const refused = await call(`/tasks/${id}/threads/${card}`, 'PATCH', { merge_into: other, decision: 'same' }, sid)
+    const refused = await call(`/tasks/${id}/threads/${card}`, 'PATCH', { merge_into: other, left_open: 'none', decision: 'same' }, sid)
     expect(refused.status, message(refused)).toBe(409)
-    const m = await call(`/tasks/${id}/threads/${other}`, 'PATCH', { merge_into: card, decision: 'same' }, sid)
+    const m = await call(`/tasks/${id}/threads/${other}`, 'PATCH', { merge_into: card, left_open: 'none', decision: 'same' }, sid)
     expect(m.status, message(m)).toBe(200)
     await expectNotAskedAgain(id, 'merged')
     expect(await waiting(id)).toEqual([card])

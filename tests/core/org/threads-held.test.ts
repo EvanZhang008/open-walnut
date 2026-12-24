@@ -299,7 +299,7 @@ describe('thread_create\'s answer', () => {
       `${row(2).id} [Need you to read] "Garden row 2" on task sub-task-1`,
       `${row(3).id} [Need you to decide] "Garden row 3"`,
     ])
-    expect(r.same_matter).toBe(`If the new thread is the same matter as one of these open threads, join them: thread_update {"id":"${row(1).id}","merge_into":"<that id>"}.`)
+    expect(r.same_matter).toBe(`If the new thread is the same matter as one of these open threads, join them: thread_update {"id":"${row(1).id}","merge_into":"<that id>","left_open":"..."}.`)
     // A session that writes card lines is named the call too: a line's merge= merges nothing.
     expect(createdAnswer(row(1).id, [row(2)])!.same_matter).not.toContain('<walnut-card')
   })

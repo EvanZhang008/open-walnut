@@ -176,7 +176,7 @@ describe('Threads under a parent', () => {
     const bedsAgain = await ask('Raised beds again: the north side')
     const north = await ask('North bed shade cloth')
     expect((await patch(north.id, { branch_of: bedsAgain.id })).status).toBe(200)
-    expect((await patch(bedsAgain.id, { merge_into: beds.id })).status).toBe(200)
+    expect((await patch(bedsAgain.id, { merge_into: beds.id, left_open: 'none' })).status).toBe(200)
     expect((await byId(north.id)).parent?.id).toBe(beds.id)
   })
 
@@ -185,7 +185,7 @@ describe('Threads under a parent', () => {
     const peas = await ask('Sow the peas along the fence')
     const hose = await ask('The garden hose has a split in it')
     const hoseMsg = hose.messages[0]!.id
-    expect((await patch(hose.id, { merge_into: peas.id })).status).toBe(200)
+    expect((await patch(hose.id, { merge_into: peas.id, left_open: 'none' })).status).toBe(200)
     expect((await byId(peas.id)).messages.find((m) => m.id === hoseMsg)?.mergedFrom).toBe(hose.id)
     const undo = await executeOp('thread_split', { id: peas.id, message: hoseMsg, keep_open: true }, asLead)
     expect(undo.ok, JSON.stringify(undo)).toBe(true)
@@ -211,8 +211,8 @@ describe('Threads under a parent', () => {
     const ladderMsg = ladder.messages[0]!.id
     const brushMsg = brush.messages[0]!.id
     // The ladder thread into the brush thread, then that one into the shed thread.
-    expect((await patch(ladder.id, { merge_into: brush.id })).status).toBe(200)
-    expect((await patch(brush.id, { merge_into: shed.id })).status).toBe(200)
+    expect((await patch(ladder.id, { merge_into: brush.id, left_open: 'none' })).status).toBe(200)
+    expect((await patch(brush.id, { merge_into: shed.id, left_open: 'none' })).status).toBe(200)
     for (const message of [ladderMsg, brushMsg]) {
       const split = await api('POST', `${threadsPath()}/${shed.id}/split`, { message, keep_open: true })
       expect(split.status).toBe(201)
@@ -225,7 +225,7 @@ describe('Threads under a parent', () => {
     try {
       const rake = await ask('Buy a new leaf rake')
       const gate = await ask('The side gate squeaks')
-      expect((await patch(gate.id, { merge_into: rake.id })).status).toBe(200)
+      expect((await patch(gate.id, { merge_into: rake.id, left_open: 'none' })).status).toBe(200)
       const own = await api('POST', threadsPath(), { text: 'a wide one, for the lawn', thread: rake.id })
       for (const message of [gate.messages[0]!.id, own.json.message.id]) {
         const split = await api('POST', `${threadsPath()}/${rake.id}/split`, { message, keep_open: true })

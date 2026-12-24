@@ -47,6 +47,7 @@ import { isDecisionId, sameTaskDecision, type DecisionWords } from '../ask-decis
 import type { OrgThread, ThreadWriter } from './threads-model.js';
 import { namedVerdict, writerTask } from './thread-named-verdict.js';
 import { certainAskId } from './ask-id-words.js';
+import { LEFT_OPEN_ARG } from './thread-agent-files-switch.js';
 
 /**
  * Every reason a merge is refused, one registry (tests/core/org/thread-merge-way-guard.test.ts
@@ -218,7 +219,7 @@ export function stayer(a: OrgThread, b: OrgThread): OrgThread | null {
 
 /** The merge call of `from` into `into`, saying they are one decision when `stated`. */
 const mergeCall = (from: string, into: string, stated: boolean): string =>
-  `thread_update {"id":"${from}","merge_into":"${into}"${stated ? ',"decision":"same"' : ''}}`;
+  `thread_update {"id":"${from}","merge_into":"${into}"${stated ? ',"decision":"same"' : ''}${LEFT_OPEN_ARG}}`;
 
 /** A refusal of the merge of `from` into `into` by what each holds, before the reverse is tried. */
 export interface WayVerdict { refusal: Extract<MergeRefusal, 'two_decisions' | 'stays'>; message: string }

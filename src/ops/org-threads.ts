@@ -332,7 +332,7 @@ const UPDATE_INPUT = {
   // Kept small (thread-op-size.test.ts): the route checks each item (thread-requests.ts parseAckReplies).
   ack_replies: z.array(z.object({ req: z.number(), node: z.string().optional(), name: z.string() })).max(ACK_REPLIES_MAX).optional().describe('Replies he read: request number, name (A1)'),
   answer_off: z.string().max(40).optional().describe('His message (tm-...) with a wrong answer from Walnut: it comes off for good'),
-  close: z.enum(['acked', 'dropped']).optional().describe('acked (finished) or dropped (no longer wanted); before he reacted, only with user_words or close_why'),
+  close: z.enum(['acked', 'dropped']).optional().describe('acked (finished) or dropped (no longer wanted), only with nothing left open: he cannot follow up what left his list; before he reacted, only with user_words or close_why'),
   close_why: z.string().max(200).optional().describe('With close: why it is over; no reaction of his needed (if on)'),
   user_words: z.string().max(500).optional().describe('His exact words. With close: asking for it, from his latest message here, after all else said in it (merge the thread holding them first). With merge_into: asking to combine them'),
   reopen: z.boolean().optional().describe('Reopen a closed thread'),
@@ -345,7 +345,8 @@ const UPDATE_INPUT = {
   outdated: z.string().max(200).optional().describe('Its words no longer hold: one line why ("" clears); it stays open'),
   // Its own route (routes/thread-items-v1.ts, threads_requests); bare types, the route checks each (thread-op-size.test.ts).
   artifacts: z.array(z.object({ kind: z.enum(['link', 'file', 'cr']), ref: z.string(), title: z.string().optional() })).max(20).optional().describe('What it produced: links, files, CRs (replaces the list; [] clears)'),
-  merge_into: THREAD_ID.optional().describe('Put this thread under that open one (same subject); alone in its call'),
+  merge_into: THREAD_ID.optional().describe('Put this thread into that open one: the same matter only, since its title leaves his list; a related one goes under it (branch_of). With left_open once you wrote here, and nothing else'),
+  left_open: z.string().optional().describe('With merge_into: what is still open here, a line each (a decision he has not made, a question, a reply owed, work going on), then its context; nothing open: "none" alone. It is written on the kept thread: what you leave out is lost with this title. A decision waiting on him moves with its buttons; one he wrote on but did not make does not: ask it there again'),
   branch_of: BRANCH_OF_ARG,
   branch_name: z.string().max(120).optional().describe('With branch_of a tp- id no thread carries: its name'),
   task: TASK_ARG,
@@ -358,7 +359,7 @@ defineOp({
     + 'words your chat reply does not say: {"id":"th-...","reply":"<words>","state":"answered"}; '
     + 'ask him: {"id":"th-...","state":"needs","reply":"<summary>","user_kind":"<kind>","user_kind_why":"<why>","options":[{"label":"<pick>","recommended":true},{"label":"<other>"}]}; '
     + 'after he reacted: known "<tm-id>" or "all", or close "acked" or "dropped" (user_words quoting him when he asked for it); '
-    + 'the same subject as another open thread: {"id":"th-...","merge_into":"th-..."} alone. '
+    + 'the same subject as another open thread: {"id":"th-...","merge_into":"th-...","left_open":"..."}. '
     + `A refusal names the call that goes through. Answers a receipt; thread_get reads the thread. ${RULES_IN_PROMPT} ${THREADS_OPTIONS_RULE}`,
   // 2026-11-23: names agents sent for these in real use (72 hours of sessions): read as the declared ones
   // (thread_id is read as id by every thread op: arg-hints.ts).
@@ -378,11 +379,11 @@ defineOp({
     // user_words ride a merge: his words asking to combine the threads; decision "same": the two cards
     // ask him one decision (core/org/thread-merge-way.ts), so a merge refused as two decisions goes.
     if (typeof patch.merge_into === 'string' && patch.decision === 'new') throw badInput('decision "new" with merge_into: two decisions are not merged, they stay two cards. Leave decision out, or send "same" when the two cards ask him one decision.')
-    const alone = given.filter((k) => k !== 'merge_into' && k !== 'user_words' && k !== 'decision')
+    const alone = given.filter((k) => k !== 'merge_into' && k !== 'left_open' && k !== 'user_words' && k !== 'decision')
     if (typeof patch.merge_into === 'string' && alone.length) {
       const rest = Object.fromEntries(alone.map((k) => [k, patch[k]]))
       throw badInput(`merge_into goes alone: this thread is gone after the merge, so ${Object.keys(rest).join(', ')} would be lost. `
-        + `Two calls: thread_update ${JSON.stringify({ id: threadId, merge_into: patch.merge_into })}, then thread_update ${callArgs({ id: patch.merge_into, ...rest })}.`)
+        + `Two calls: thread_update ${JSON.stringify({ id: threadId, merge_into: patch.merge_into, left_open: patch.left_open ?? '...' })}, then thread_update ${callArgs({ id: patch.merge_into, ...rest })}.`)
     }
     let body: PatchAnswer
     // One reply that holds the older ones: his quoted words are checked before it is written, the older ones read after it.
@@ -423,7 +424,7 @@ defineOp({
       body,
       body.merged ? `Thread ${body.merged} is now under ${body.thread.id} "${body.thread.title}"${body.merged_on ? ` on ${body.merged_on.title}'s Threads (${body.merged_on.task}; yours closed as moved)` : ''} (${body.thread.messages?.length ?? 0} messages).`
         : `${typeof patch.answer_off === 'string' ? `The answer under ${patch.answer_off} is off and never goes back; its question waits for your answer. ` : ''}Thread ${body.thread.id} "${body.thread.title}": ${was ? `was closed already (${[was.how, was.by ? `by ${was.by === 'human' ? 'the user' : was.by === 'agent' ? 'Walnut' : was.by}` : '', was.at ?? ''].filter(Boolean).join(', ')}); this call closed nothing and its ${CLOSE_WHY_FIELD} was not kept` : body.thread.closed ? `closed (${body.thread.closed.how})` : body.thread.state}${body.thread.snoozed && !body.thread.closed && Date.parse(body.thread.snoozed.until) > Date.now() ? `, snoozed until ${body.thread.snoozed.until}` : ''}${body.thread.watched && !body.thread.closed ? `, watched${body.thread.watched.by === 'human' ? ' by the user' : ''}` : ''}${body.thread.askedIn ? `, its decision asked in ${body.thread.askedIn.title} (${body.thread.askedIn.task})` : ''}${body.thread.ackPlaced && !body.thread.closed ? `, placed in ${body.thread.ackPlaced.to}` : ''}.`,
-      long ?? 'No further action is required.',
+      long ?? (body.merged ? 'Its title, tldr or description no longer say the whole matter? Rewrite them with a thread_update.' : 'No further action is required.'),
     )
   },
   answer: {

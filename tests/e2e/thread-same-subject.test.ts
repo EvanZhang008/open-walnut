@@ -79,7 +79,7 @@ describe('a thread that repeats an open one, word for word', () => {
       `${workerThread} [Need you to read] "Gamma auto failover switch for the west orchard" on task ${workerId}`,
     ]))
     expect(body.open_threads.some((l) => l.startsWith(second))).toBe(false)
-    expect(body.same_matter).toBe(`If the new thread is the same matter as one of these open threads, join them: thread_update {"id":"${second}","merge_into":"<that id>"}.`)
+    expect(body.same_matter).toBe(`If the new thread is the same matter as one of these open threads, join them: thread_update {"id":"${second}","merge_into":"<that id>","left_open":"..."}.`)
     expect((await readThreads(leadId)).threads.filter((t) => !t.closed && t.title === TITLE)).toHaveLength(2)
   })
 

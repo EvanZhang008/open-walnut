@@ -76,7 +76,7 @@ export const NODE_CLOSE_SWAPS: ReadonlyArray<readonly [string, string]> = [
   // over half (1,793 bytes to 1,001 with the card read on, 1,142 off), so this one sentence may say the
   // close in a few more bytes than the clause it extends.
   ['thread_update: split, move or tidy. ',
-    'thread_update: split, move, tidy; close one that is over (close_why). '],
+    'thread_update: split, move, tidy; close one with nothing left (close_why). '],
   // The op form (thread-rules.ts THREADS_KNOWN_RULE).
   ['Silence after your answer is NOT knowing, however clear the answer: the thread stays open in answered with your answer on its card, and you never mark it known or close it then (Walnut refuses). ',
     'Silence is NOT knowing: an answer he asked for and should read stays answered; one finished or no longer valid, nothing for him to decide, no question of his unanswered: close it with close_why. '],

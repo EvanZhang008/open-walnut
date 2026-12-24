@@ -232,17 +232,17 @@ describe('the replay\'s shape: the node opens a needs card for the task\'s quest
     // The take runs after the derive that read the card (fire and forget): wait for it, as the first case does,
     // or his request card still holds the question and the two read as two decisions (2026-12-15, a run under load).
     await cardTook(id, card, request, askId)
-    const stated = `thread_update {"id":"${request}","merge_into":"${card}","decision":"same"}`
+    const stated = `thread_update {"id":"${request}","merge_into":"${card}","decision":"same","left_open":"..."}`
     for (const [from, into] of [[card, request], [request, card]]) {
-      const plain = await call(`/tasks/${id}/threads/${from}`, 'PATCH', { merge_into: into }, sid)
+      const plain = await call(`/tasks/${id}/threads/${from}`, 'PATCH', { merge_into: into, left_open: 'none' }, sid)
       expect(plain.status, message(plain)).toBe(409)
       expect(message(plain)).toContain(stated)
     }
     // Said the other way round: the node's card stays, and the refusal names the way that goes.
-    const wrong = await call(`/tasks/${id}/threads/${card}`, 'PATCH', { merge_into: request, decision: 'same' }, sid)
+    const wrong = await call(`/tasks/${id}/threads/${card}`, 'PATCH', { merge_into: request, left_open: 'none', decision: 'same' }, sid)
     expect(wrong.status, message(wrong)).toBe(409)
     expect(message(wrong)).toContain(stated)
-    const ok = await call(`/tasks/${id}/threads/${request}`, 'PATCH', { merge_into: card, decision: 'same' }, sid)
+    const ok = await call(`/tasks/${id}/threads/${request}`, 'PATCH', { merge_into: card, left_open: 'none', decision: 'same' }, sid)
     expect(ok.status, message(ok)).toBe(200)
     expect(ok.body.merged).toBe(request)
     // One card: the node's, still waiting on him with its buttons, his words under it.
@@ -263,15 +263,15 @@ describe('the replay\'s shape: the node opens a needs card for the task\'s quest
       const { request, askId, ask } = await questionOnHisRequest('14', id, sid, 'courgettes')
       const card = await nodeCard(id, sid, '14', 'courgettes', ask)
       await cardTook(id, card, request, askId)
-      const plain = await call(`/tasks/${id}/threads/${request}`, 'PATCH', { merge_into: card }, sid)
+      const plain = await call(`/tasks/${id}/threads/${request}`, 'PATCH', { merge_into: card, left_open: 'none' }, sid)
       expect(plain.status, message(plain)).toBe(409)
       expect(message(plain)).toContain(`Walnut has kept this join and makes it by itself, with nothing more from you: after he answers on ${card}`)
       expect(message(plain)).toContain('Do not ask the join again')
       expect((await stored(id, request)).joinAfter?.into).toBe(card)
       // The other way is no join of his words: it names the stated merge, as with the switch off.
-      const other = await call(`/tasks/${id}/threads/${card}`, 'PATCH', { merge_into: request }, sid)
+      const other = await call(`/tasks/${id}/threads/${card}`, 'PATCH', { merge_into: request, left_open: 'none' }, sid)
       expect(other.status, message(other)).toBe(409)
-      expect(message(other)).toContain(`thread_update {"id":"${request}","merge_into":"${card}","decision":"same"}`)
+      expect(message(other)).toContain(`thread_update {"id":"${request}","merge_into":"${card}","decision":"same","left_open":"..."}`)
       // His answer on the node's card: the decision is made. The join waits until the card shows him
       // again (thread-join-due.ts joinsDue: never into a card his view would not show), so the node's
       // answer on it is the write that makes it.

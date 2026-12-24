@@ -241,7 +241,7 @@ describe('a reply is its thread\'s reply', () => {
     await turn(asRead, `${GATE_REPLY}\n\n<walnut-card thread="${gate}" state="answered" summary="The gate swings inward."/>`)
     await vi.waitFor(async () => { expect((await threadOf(gate)).messages[0]?.answer?.text).toBe(GATE_REPLY) }, { timeout: 20_000, interval: 300 })
     // Merges are calls: the session's thread_update merge_into (a merge= line with no words of his merges nothing).
-    const merged = await fetch(`${base}/api/v1/tasks/${leadId}/threads/${gate}`, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': LEAD_SID }, body: JSON.stringify({ merge_into: fence }) })
+    const merged = await fetch(`${base}/api/v1/tasks/${leadId}/threads/${gate}`, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': LEAD_SID }, body: JSON.stringify({ merge_into: fence, left_open: 'none' }) })
     expect(merged.status, await merged.clone().text()).toBe(200)
     await vi.waitFor(async () => {
       const all = await threads()

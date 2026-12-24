@@ -115,6 +115,8 @@ export interface ThreadJoinAfter {
   at: string;
   /** Who asked the join: the deferred merge is made as theirs, by the same rules. */
   by: ThreadWriter;
+  /** What the join leaves open, as the session said it with the merge (thread-merge-left.ts): written on the kept card when the join is made. */
+  left?: string;
   /** The reply's turn that asked it, so his words of that turn read answered as in the reply's own join (thread-question.ts mergedState). */
   turn?: ReplyTurn;
   /**

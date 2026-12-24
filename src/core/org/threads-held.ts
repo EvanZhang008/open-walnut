@@ -24,7 +24,7 @@ import { STATUS5_WORDS, THREAD_STATUSES5, type ThreadStatus5, type Work5 } from 
 import { pageStatusOf } from './thread-status5-served.js';
 import { followUpJoinsNow, threadsLayersNow } from './thread-layers-switch.js';
 import { nodeClosesNow } from './thread-node-close.js';
-import { heldAsChat } from './thread-agent-files-switch.js';
+import { heldAsChat, joinWords } from './thread-agent-files-switch.js';
 import { unreadReplies } from './thread-view.js';
 import { staleLine, stalePileOf, type StalePile } from './thread-tidy-stale.js';
 import { describeCall, labelGaps, labelMark, shortTldrCall, type LabelGap } from './thread-label-check.js';
@@ -329,7 +329,7 @@ export function createdAnswer(newId: string, rows: readonly HeldRow[]): { open_t
     used += l.length;
   }
   if (all.length > out.length) out.push(`and ${all.length - out.length} more: thread_list`);
-  const join = `thread_update {"id":"${newId}","merge_into":"<that id>"}`;
+  const join = joinWords(newId, '<that id>', true);
   // threads_layers: another question of one's matter hangs under it, never merged (thread-under.ts; a branch is node-local).
   // threads_followup_joins: a bare branch_of of his message's thread joins it, so only a separate piece of work named goes under (thread-followup-joins.ts).
   const under = followUpJoinsNow() ? `a separate piece of work of one: thread_update {"id":"${newId}","branch_of":"<that id>","separate_reason":"<why>"}` : `a separate question of one: thread_update {"id":"${newId}","branch_of":"<that id>"}`;

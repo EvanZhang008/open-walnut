@@ -46,6 +46,7 @@ const PERFORMERS: Record<string, string> = {
   'src/core/org/thread-join-check.ts splitWhereItIs mergeThreads': 'a node\'s split of a message the 3-minute filing join moved: the place the node asked for (filing at arrival is out of this class)',
   'src/core/org/thread-tree-merge.ts mergeAcrossNodes mergeThreads': 'a trial on a copy before a merge across nodes, which a branch cannot cross (branch_of is node-local)',
   'src/core/org/thread-tree-merge.ts mergeAcrossNodes mergeThread': 'the merge across nodes carried out as its caller asked; a branch cannot cross nodes (branch_of is node-local)',
+  'src/core/org/thread-merge-left.ts leftUnsaidRefusal mergeThreads': 'a try of the merge the session asked for, nothing written: only whether it goes, before it is asked what it leaves open',
   'src/core/org/threads-model.ts carryHisWords mergeThreads': 'his own words that close a thread, carried into it: no matter is read',
   'src/core/org/threads-model.ts mergeThreads mergeThreads': 'the merge\'s own try of the other way, on the same file, only so a refusal names a call that goes (thread-merge-way.ts): nothing of it is written',
   'src/core/org/threads-model.ts mergeThreads mergeThreads #2': 'the merge\'s own try of the merge that states one decision, on the same file, only so the join refusal names it when it goes: nothing of it is written',
@@ -61,14 +62,12 @@ const RULE_BESIDE = 'an always-loaded rule: with threads_layers on, session-cont
 const WORDS: Record<string, string> = {
   'src/core/org/thread-followup-joins.ts keptUnderWords': 'told after a line\'s under= was written as a branch (threads_followup_joins kept it under because the reply gives the parent its own words): it names the branch it left and offers merge_into as the next step, never another under',
   'src/core/org/thread-agent-files-switch.ts joinWords': 'the one form of a join each door that knows the layers names (cardLineWords, proposalWords, reply-card-told.ts nothingText): the call; the door says the branch beside it',
-  'src/core/org/thread-agent-files-switch.ts mergeLineRefusal': 'told when a card line\'s merge= with no words of his merged nothing; it names only the same two threads\' merge, which goes once his question there has its answer (never a new place for a matter)',
   'src/core/org/reply-card-told.ts LINE_TOLD_TEXTS.merge': KNOWS,
+  'src/core/org/thread-merge-left.ts leftOpenMissing': 'the merge the session chose itself, asked for what it leaves open: the way was chosen before',
   'src/core/org/threads-model.ts mergeThreads': 'the join refusal naming the merge that states his words are that decision, for the same two cards, only once a try of it goes: never a branch, his words join the decision card',
   'src/core/org/thread-merge-way.ts mergeCall': 'the merge a refusal names for the same two cards (the same merge reversed, or saying they are one decision), tried first with the same rule: never a new place for a matter, so no branch is named',
   'src/ops/org-threads.ts UPDATE_INPUT.decision': 'decision "same" beside merge_into says two cards ask him one decision: the same pair, no new place for a matter, so no branch fits',
   'src/core/org/thread-capture.ts threadHintText': KNOWS,
-  'src/core/org/thread-dup-words.ts sameMatterOpenedWords': KNOWS,
-  'src/core/org/threads-held.ts createdAnswer': KNOWS,
   'src/core/org/thread-rules.ts ONE_MATTER_OP_RULE_UNDER': KNOWS,
   'src/core/org/thread-rules.ts ONE_MATTER_OP_RULE_JOINS': KNOWS,
   'src/core/org/thread-rules.ts KEPT_BODY': RULE_BESIDE,
@@ -84,6 +83,7 @@ const WORDS: Record<string, string> = {
   'src/ops/org-thread-parents.ts op:thread_parent.description': 'the parents op itself: it names a merge only for two asks of the same question',
   'src/ops/org-threads.ts op:thread_update.description': 'the op\'s own schema: branch_of\'s argument says another question of a thread\'s matter (BRANCH_OF_ARG), and the branch paragraph rides the prompt while threads_layers is on',
   'src/ops/org-threads.ts op:thread_update.handler': 'the refusal of a merge_into sent with other fields: it goes alone',
+  'src/ops/org-threads.ts UPDATE_INPUT.left_open': 'what a merge leaves open; the way is chosen in merge_into, which names branch_of',
   'src/ops/org-threads.ts UPDATE_INPUT.user_words': 'his words asking to combine: a merge he asked for himself',
   'src/ops/org-threads.ts SPLIT_INPUT.title': 'a split\'s own arguments: one message moves, no matter is read',
   'src/ops/org-threads.ts op:thread_split.description': 'a split\'s own description: one message moves, no matter is read',
@@ -99,6 +99,8 @@ const WORDS: Record<string, string> = {
 /** Doors the source scan cannot see by their words (they name no merge call), proved to know the layers. */
 const NAMED: Array<{ file: string; decl: string; why: string }> = [
   { file: 'src/core/org/thread-one-matter.ts', decl: 'joinRefusal', why: 'a merge into his decision refused: the branch is offered' },
+  { file: 'src/core/org/thread-dup-words.ts', decl: 'sameMatterOpenedWords', why: 'a new subject opened though read as an open card\'s matter: the merge call comes from joinWords, the branch is offered beside it' },
+  { file: 'src/core/org/threads-held.ts', decl: 'createdAnswer', why: 'a new thread\'s receipt: the merge call comes from joinWords, the branch is offered beside it' },
   { file: 'src/core/org/thread-dup-words.ts', decl: 'sameMatterWords', why: 'thread_create refused as an open card\'s matter: the branch is offered' },
   { file: 'src/core/org/thread-audit-rules.ts', decl: 'repeatCandidates', why: 'the thread check never pairs one layer' },
 ]

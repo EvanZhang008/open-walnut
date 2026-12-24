@@ -139,7 +139,7 @@ describe('an executor refusal is read by its code everywhere', () => {
     expect(r).toMatchObject({ ok: false, invalidArgs: true, code: BAD_INPUT_CODE })
     if (r.ok) return
     expect(r.message).toContain('merge_into goes alone')
-    expect(r.message).toContain('thread_update {"id":"th-0123456789ab","merge_into":"th-ba9876543210"}')
+    expect(r.message).toContain('thread_update {"id":"th-0123456789ab","merge_into":"th-ba9876543210","left_open":"..."}')
     expect(failureClass(r as never)).toEqual({ cls: 'bad_args', code: BAD_INPUT_CODE })
     expect(clientCodes(r.message, 'bad_request')).toEqual({ cli: BAD_INPUT_CODE, cliRead: BAD_INPUT_CODE, mcpRead: BAD_INPUT_CODE })
     // An argument that says nothing to change: the same class on another op.

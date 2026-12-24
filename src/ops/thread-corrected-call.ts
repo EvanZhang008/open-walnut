@@ -120,7 +120,7 @@ export const CORRECTIONS: readonly Correction[] = [
   {
     name: 'last_message',
     when: (r) => r.code === 'last_message' && typeof r.given.merge_into === 'string',
-    offers: [{ op: 'thread_update', keep: ['id', 'merge_into'], then: ' (its only message moves with the whole thread)' }],
+    offers: [{ op: 'thread_update', keep: ['id', 'merge_into'], then: ' (its only message moves with the whole thread; add left_open when you wrote on it)' }],
   },
   { name: 'watched', when: (r) => r.code === 'watched_by_user', offers: [{ drop: ['watch', 'watch_at', 'close'] }], said: watchedSaid },
 ]

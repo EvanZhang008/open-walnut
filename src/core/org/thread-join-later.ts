@@ -43,7 +43,7 @@ export function normalizeJoinAfter(v: unknown): ThreadJoinAfter | undefined {
   const t = x.turn;
   const turn = t && typeof t === 'object' && isStr(t.sid) && validTime(t.upTo) && (t.after === undefined || validTime(t.after))
     ? { sid: t.sid, upTo: t.upTo, ...(t.after ? { after: t.after } : {}), ...(queuedOf(t.queued, t.queuedAll)) } : undefined;
-  return { into: x.into, at: x.at, by: x.by as ThreadWriter, ...(turn ? { turn } : {}), ...(x.asked === true ? { asked: true as const } : {}) };
+  return { into: x.into, at: x.at, by: x.by as ThreadWriter, ...(isStr(x.left) ? { left: x.left } : {}), ...(turn ? { turn } : {}), ...(x.asked === true ? { asked: true as const } : {}) };
 }
 
 const CARRIED = 'joinLater';

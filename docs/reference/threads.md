@@ -744,6 +744,32 @@ bug among them, all three decisions opened beside an answered thread.
 - **An older release** never opens `cache/thread-search.sqlite` (it does not know the name), so the
   file sits unused in `cache/` until this version's next sweep; it never asks for kind `thread`.
 
+### A session's merge says what it leaves open (2026-12-24)
+
+A merge moves his messages, the answers, and a decision while its thread still waits on it. Anything
+else that was open (a decision he wrote on but did not make, a question, a reply owed to someone, work
+going on) was known only to the session, and the title he would look for left his list. So
+`thread_update` `merge_into` takes `left_open`: what is still open there, then its context, or "none".
+
+- **Who must say it**: a session that merges a thread it wrote on (`needsLeft`). His own message nobody
+  answered moves whole and stays unanswered on the kept card, so nothing more is asked; nor is it of a
+  merge he makes. Without it nothing is merged and the refusal names the call and why. A merge the
+  model refuses for another reason gets that refusal only.
+- **Where it is written** (`leftWrite`): one ordinary message of that session on the kept card, what is
+  left first, `From "<old title>" (th-...)` last. The card reads working (one that others have stays
+  with them), never answered: an answered card closes once he read it. On a card that waits on his
+  decision it goes under that decision's words, its question and buttons as they were. It is filed under
+  his message that came with the merge, so it answers no other question on the card. Without
+  `threads_requests` the summary is all the card holds, so the results there stay under it.
+  It is a write after the merge, not part of it (a move files no reply); when it fails, the answer
+  says so with the words. The task that holds the kept card, when another merged, is told.
+- **A join that waits for his decision** (`threads_join_later`) keeps the words with it
+  (`joinAfter.left`) and writes them when Walnut makes that join.
+- **"none"** writes nothing. The old title is still found (below), and Closed keeps the record that
+  says where it went for a week.
+- **Not covered**: a card line's `merge=` that quotes his words asking for it, Organize's merge and
+  Walnut's own joins of a chat message. Code: `src/core/org/thread-merge-left.ts`.
+
 ### A merged thread is found by the title it had (2026-12-24)
 
 A thread that asked him whether to answer a colleague was merged into a wider one while he still

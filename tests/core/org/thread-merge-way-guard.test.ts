@@ -178,7 +178,7 @@ describe('the merge refusals, read from the source', () => {
   // tests/e2e/thread-merge-deadlock.test.ts; this guard's pairs run the store merge itself).
   it('every way in carries decision "same" beside merge_into to the merge as sameDecision', () => {
     const op = readFileSync(new URL('../../../src/ops/org-threads.ts', import.meta.url), 'utf8')
-    expect(op, 'the op lets decision ride with merge_into').toMatch(/k !== 'merge_into' && k !== 'user_words' && k !== 'decision'/)
+    expect(op, 'the op lets decision ride with merge_into').toMatch(/k !== 'merge_into' && k !== 'left_open' && k !== 'user_words' && k !== 'decision'/)
     const routes = readFileSync(new URL('../../../src/web/routes/org-threads-v1.ts', import.meta.url), 'utf8')
     const start = routes.indexOf("orgThreadsV1Router.patch('/tasks/:id/threads/:thread'")
     const patch = routes.slice(start, routes.indexOf('\n}))', start))
@@ -254,7 +254,7 @@ describe('every place a task\'s own question can sit has its merge cases', () =>
     const r = STAYS_TOO['the task\'s own question on his request']!('th-c5c5c5c5', 5)
     const n = SHAPES.stays('th-d5d5d5d5', 10)
     const file = fileOf(r, n)
-    const goes = `thread_update {"id":"${n.id}","merge_into":"${r.id}","decision":"same"}`
+    const goes = `thread_update {"id":"${n.id}","merge_into":"${r.id}","decision":"same","left_open":"..."}`
     for (const [f, i] of [[n.id, r.id], [r.id, n.id]] as const) {
       const plain = tryMerge(file, f, i)
       expect(plain.ok ? null : plain.why, `${f} into ${i} merged on likeness`).toBe('two_decisions')
@@ -349,7 +349,7 @@ describe('every ordered pair of shapes: one way merges, or what the refusals nam
     const q = STAYS_TOO['the task\'s own question']!('th-c0c0c0c0', 5)
     const n = SHAPES.stays('th-d0d0d0d0', 10)
     const file = fileOf(q, n)
-    const stated = `thread_update {"id":"${q.id}","merge_into":"${n.id}","decision":"same"}`
+    const stated = `thread_update {"id":"${q.id}","merge_into":"${n.id}","decision":"same","left_open":"..."}`
     for (const [f, i] of [[n.id, q.id], [q.id, n.id]] as const) {
       const r = tryMerge(file, f, i)
       expect(r.ok, `${f} into ${i} merged on likeness`).toBe(false)
@@ -448,7 +448,7 @@ describe('different decisions with the same generic choices are never fused on a
       const r = tryMerge(file, f, i)
       expect(r.ok ? null : r.why).toBe('two_decisions')
       if (!r.ok) {
-        expect(r.message).toContain(`thread_update {"id":"${q.id}","merge_into":"${n.id}","decision":"same"}`)
+        expect(r.message).toContain(`thread_update {"id":"${q.id}","merge_into":"${n.id}","decision":"same","left_open":"..."}`)
         expect(r.message).not.toMatch(/task_report_set/)
       }
     }

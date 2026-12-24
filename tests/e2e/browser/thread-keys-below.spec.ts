@@ -972,7 +972,7 @@ for (const width of WIDTHS) {
     if (where === 'Reply') await replyKey(decision).click()
     await field.click()
     await field.pressSequentially('Saturday')
-    await send(request, 'patch', `/api/v1/tasks/${task}/threads/${threadId(width, joins)}`, { merge_into: id })
+    await send(request, 'patch', `/api/v1/tasks/${task}/threads/${threadId(width, joins)}`, { merge_into: id, left_open: 'none' })
     await expect(ackKey(came), 'on the card, to read, before he sends').toBeVisible({ timeout: 30_000 })
     await field.focus()
     await page.keyboard.press('End')

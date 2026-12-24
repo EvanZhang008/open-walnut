@@ -176,7 +176,7 @@ describe('a merge reaches every line that pointed at the merged thread', () => {
     const heard: unknown[] = []
     bus.subscribe('test-merge-below', (e) => { heard.push(e.data) }, { global: true, interest: [EventNames.ORG_THREADS_CHANGED] })
     try {
-      const res = await fetch(`${chat.base}/api/v1/tasks/${below}/threads/${there}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ merge_into: kept }) })
+      const res = await fetch(`${chat.base}/api/v1/tasks/${below}/threads/${there}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ merge_into: kept, left_open: 'none' }) })
       expect(res.status, await res.clone().text()).toBe(200)
     } finally { bus.unsubscribe('test-merge-below') }
     expect(heard.map((e) => turnWroteAsk(e, SID, chat.leadId, wide)), JSON.stringify(heard)).toContain('wide')

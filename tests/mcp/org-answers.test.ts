@@ -296,7 +296,7 @@ describe('thread_split takes a title for the thread it makes (real use, 2026-11-
 describe('a thread refusal says the call that goes through', () => {
   it('merge_into with other keys: refused before any write, naming the two calls', async () => {
     const r = run('thread_update', { id: 'th-a0a0a0', merge_into: 'th-c0c0c0', state: 'working' }, {})
-    await expect(r).rejects.toThrow('Two calls: thread_update {"id":"th-a0a0a0","merge_into":"th-c0c0c0"}, then thread_update {"id":"th-c0c0c0","state":"working"}.')
+    await expect(r).rejects.toThrow('Two calls: thread_update {"id":"th-a0a0a0","merge_into":"th-c0c0c0","left_open":"..."}, then thread_update {"id":"th-c0c0c0","state":"working"}.')
   })
 
   it('needs without user_kind: the caller\'s call with the keys it lacks', async () => {
@@ -326,7 +326,7 @@ describe('a thread refusal says the call that goes through', () => {
   it('any other bad input lists the keys the op takes', async () => {
     const refusal = Object.assign(new Error('snooze: not a time.'), { status: 400, code: 'bad_input' })
     const r = run('thread_update', { id: 'th-a0a0a0', snooze: 'later' }, { 'PATCH /tasks/vp-1/threads/': () => { throw refusal } })
-    await expect(r).rejects.toThrow(/thread_update takes: id, title, ask, state, .*merge_into, branch_of, branch_name, task\./)
+    await expect(r).rejects.toThrow(/thread_update takes: id, title, ask, state, .*merge_into, left_open, branch_of, branch_name, task\./)
   })
 })
 

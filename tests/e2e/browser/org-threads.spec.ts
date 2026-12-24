@@ -178,7 +178,7 @@ test('a request becomes a thread the lead keeps; asks about one subject are one 
   await sendToLead(page, second)
   const t2 = async () => (await threads(request)).find((t) => t.messages[0]?.text === second)
   await expect.poll(async () => !!(await t2()), { timeout: 30_000 }).toBe(true)
-  await leadUpdates(request, (await t2())!.id, { merge_into: t1.id })
+  await leadUpdates(request, (await t2())!.id, { merge_into: t1.id, left_open: 'none' })
   await expect.poll(async () => (await threads(request)).find((t) => t.id === t1.id)?.messages.map((m) => [m.text, m.joined ?? '']), { timeout: 30_000 })
     .toEqual([[first, ''], [second, '']])
   expect((await openThreadsOf(request)).length).toBe(before + 1)
@@ -198,7 +198,7 @@ test('a request becomes a thread the lead keeps; asks about one subject are one 
   const split = (await openThreadsOf(request)).find((t) => t.messages[0]?.text === second)!
   await expect(card(page, split.id).getByTestId('org-thread-title')).toHaveText(second)
   // The lead merges it back (same subject after all).
-  await leadUpdates(request, split.id, { merge_into: t1.id })
+  await leadUpdates(request, split.id, { merge_into: t1.id, left_open: 'none' })
   await expect(card(page, split.id)).toHaveCount(0)
   await expect(c1.getByTestId('org-thread-message')).toHaveCount(2)
   await expect(c1.getByTestId('org-thread-count')).toHaveText(/^2 messages/)
@@ -982,7 +982,7 @@ test('he asks the lead in its chat to close a thread it opened: the lead closes 
   await sendToLead(page, ask)
   await expect.poll(async () => (await threads(request)).some((t) => t.messages.some((m) => m.text === ask)), { timeout: 30_000 }).toBe(true)
   const filed = (await threads(request)).find((t) => t.messages.some((m) => m.text === ask))!
-  if (filed.id !== opened.id) await leadUpdates(request, filed.id, { merge_into: opened.id })
+  if (filed.id !== opened.id) await leadUpdates(request, filed.id, { merge_into: opened.id, left_open: 'none' })
   await shot(page, 'close-asked')
   // A close that does not quote him is still refused: his message is not a short ok.
   const refused = await request.patch(`/api/v1/tasks/${ids.lead}/threads/${opened.id}`, { data: { close: 'dropped' }, headers: { 'x-walnut-caller-sid': ids.leadSid } })

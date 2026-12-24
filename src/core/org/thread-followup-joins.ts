@@ -109,7 +109,7 @@ export function targetHasOwnWords(file: Pick<ThreadsFile, 'threads'>, lines: rea
 /** What the session reads when (g) kept its branch, once. Pure. */
 export function keptUnderWords(threadId: string, target: string): string {
   return `Walnut left ${threadId} under ${target} as your line asked, not joined into it: your reply also gives ${target} its own words, so each answer stays on its own card. `
-    + `If it is his follow-up on ${target}'s matter, merge it next turn (thread_update merge_into); its answer stays filed on ${threadId}.`;
+    + `If it is his follow-up on ${target}'s matter, merge it next turn (thread_update merge_into with left_open); its answer stays filed on ${threadId}.`;
 }
 
 /**

@@ -52,6 +52,7 @@
  * Pure: every function takes the file and returns the next one, or throws ThreadError. The
  * store (threads-store.ts) runs them under the file lock.
  */
+import { LEFT_OPEN_ARG } from './thread-agent-files-switch.js';
 import type { ThreadVia } from './thread-row-words.js';
 import { mergedTurnWrites, normalizeTurnWrites } from './turn-write-mark.js';
 import { userKindVerdict, type UserKindInput } from './user-kind.js';
@@ -2035,6 +2036,8 @@ export interface MergeOptions {
    * on likeness of their words (thread-merge-way.ts).
    */
   sameDecision?: boolean;
+  /** What the merge leaves open, in the session's words (thread-merge-left.ts): kept with a join that waits for his decision, so it is written when that join is made. */
+  leftOpen?: string;
 }
 
 /**
@@ -2085,8 +2088,8 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   if (apart) {
     // Named only when that merge goes (a trial with the caller's word: nothing written).
     const sayIt = !opts.trial && (() => { try { mergeThreads(file, fromId, intoId, by, at, { ...opts, trial: true, sameDecision: true }); return true; } catch { return false; } })();
-    const words = sayIt ? `${apart} If his words there are about that decision, say so in the merge: thread_update {"id":"${fromId}","merge_into":"${intoId}","decision":"same"}.` : apart;
-    throw refuse('join', carryJoin(new ThreadError('bad_input', 409, words), { from: fromId, into: intoId, by, ...(opts.replyTurn ? { turn: opts.replyTurn } : {}) }));
+    const words = sayIt ? `${apart} If his words there are about that decision, say so in the merge: thread_update {"id":"${fromId}","merge_into":"${intoId}","decision":"same"${LEFT_OPEN_ARG}}.` : apart;
+    throw refuse('join', carryJoin(new ThreadError('bad_input', 409, words), { from: fromId, into: intoId, by, ...(opts.leftOpen ? { left: opts.leftOpen } : {}), ...(opts.replyTurn ? { turn: opts.replyTurn } : {}) }));
   }
   // The decision `from` waits on him for goes onto the card that stays: its needs and the task's own question.
   into = carriedDecision(into, from, { certain: stated || shareDecisionId(from, into), stated });

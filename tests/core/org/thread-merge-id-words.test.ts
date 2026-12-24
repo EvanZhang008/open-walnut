@@ -46,7 +46,7 @@ function tryMerge(file: ThreadsFile, from: string, into: string, stated = false)
 }
 /** The stated merge a refusal names: its `from` and `into`. */
 function statedCall(message: string): { from: string; into: string } | null {
-  const m = /thread_update \{"id":"([^"]+)","merge_into":"([^"]+)","decision":"same"\}/.exec(message)
+  const m = /thread_update \{"id":"([^"]+)","merge_into":"([^"]+)","decision":"same","left_open":"\.\.\."\}/.exec(message)
   return m ? { from: m[1]!, into: m[2]! } : null
 }
 
