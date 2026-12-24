@@ -19,7 +19,7 @@
  * In the pane: an Acknowledge greys the card, it stays, then leaves its group; a Follow up from a
  * box; a new answer arriving enters Needs you first and nothing in view moves. The feed's rules in the
  * grouped pane (useFeedHold.ts): a new card waits behind one dot at its place and a click or Enter
- * lands it (R1); the window focused or the page shown again lands it (R5); a chip pick leaves a new
+ * lands it (R1); the window focused or the page shown again lands nothing; a chip pick leaves a new
  * card waiting behind its dot (thread-origin.ts pickBrings). In Threads only: his
  * message in the box is a card in Pending triage at once. With the switch off: the flat list.
  * Invented garden data, written into the tasks' files before their first read (each reply with its
@@ -33,6 +33,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags, type PageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
+import { afterRest, framesDrawn } from './thread-close-motion-helpers'
 import { sessionComposer } from './session-composer'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -411,6 +412,8 @@ test('pane: Acknowledge greys the card where it stands, then it leaves its group
   await checkRuns(root)
 
   // A new answer arrives while he looks: nothing in view moves; it comes first in Needs you (every list is newest first, thread-view.ts orderedForHim).
+  // Read once the cards he cleared have left and their motion has ended: the cards under them still rise till then.
+  await afterRest(page)
   const before = await topsInView(root)
   const title = `Netting for the brassicas ${STAMP}`
   await openAsAgent(request, { title, text: `${title}: the net is up.`, reply: 'The net is up over the brassicas, pegged at every corner.' })
@@ -432,7 +435,7 @@ async function answered(request: APIRequestContext, words: string): Promise<stri
   return openAsAgent(request, { title, text: `${title}: done.`, reply: `${words}: done this morning.` })
 }
 
-test('pane, grouped: a new card waits behind one dot at its place (R1), his return lands it (R5), a chip pick leaves it waiting', async ({ page, request }) => {
+test('pane, grouped: a new card waits behind one dot at its place (R1), at his return too, and a chip pick leaves it waiting', async ({ page, request }) => {
   const { root } = await open(page, request, 'pane')
   await expect.poll(async () => (await drawn(root)).map((g) => g.group), { timeout: 30_000 }).toEqual(orderNow())
   // The head of Needs you is in view, so a card entering first there lands among rows he sees.
@@ -457,12 +460,17 @@ test('pane, grouped: a new card waits behind one dot at its place (R1), his retu
     await page.waitForTimeout(1500)
   }
 
+  /** Every card he saw then is where it was. */
+  const nothingMoved = async (tops: Record<string, number>) => {
+    const after = await topsInView(root)
+    for (const [id, y] of Object.entries(tops)) if (id in after) expect(Math.abs(after[id]! - y), `${id} did not move`).toBeLessThanOrEqual(2)
+  }
+
   // R1: the dot waits at its place, nothing he sees moves; his click lands it there.
   const tops = await topsInView(root)
   const one = await answered(request, 'Bean poles')
   await waits(one)
-  const after = await topsInView(root)
-  for (const [id, y] of Object.entries(tops)) if (id in after) expect(Math.abs(after[id]! - y), `${id} did not move`).toBeLessThanOrEqual(2)
+  await nothingMoved(tops)
   await dotOf(one).click()
   await firstInReview(one)
   await expect(anyDot).toHaveCount(0)
@@ -476,18 +484,22 @@ test('pane, grouped: a new card waits behind one dot at its place (R1), his retu
   await page.keyboard.press('Enter')
   await firstInReview(two)
 
-  // R5: the window focused again, then the page shown again, lands what waits.
+  // His return, the window focused again, then the page shown again: since 2026-12-23 it lands nothing and moves
+  // nothing (da216cf5b1: the feed's R5 is gone, a card waits for his click), and his click lands it as ever.
   await page.mouse.move(5, 5)
-  const three = await answered(request, 'Leek trench')
-  await waits(three)
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-  await firstInReview(three)
-  await expect(anyDot).toHaveCount(0)
-  const four = await answered(request, 'Onion sets')
-  await waits(four)
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-  await firstInReview(four)
-  await expect(anyDot).toHaveCount(0)
+  for (const [words, back] of [['Leek trench', () => window.dispatchEvent(new Event('focus'))], ['Onion sets', () => document.dispatchEvent(new Event('visibilitychange'))]] as const) {
+    const id = await answered(request, words)
+    await waits(id)
+    const were = await topsInView(root)
+    await page.evaluate(back)
+    await framesDrawn(page, 60)
+    await waits(id)
+    await nothingMoved(were)
+    await dotOf(id).click()
+    await firstInReview(id)
+    await expect(anyDot).toHaveCount(0)
+    await page.mouse.move(5, 5)
+  }
 
   // A chip pick lands what the pick brings back, never a new card waiting behind its dot.
   const chip = (o: string) => root.locator(`[data-testid="org-threads-origin-chip"][data-origin="${o}"]`)
