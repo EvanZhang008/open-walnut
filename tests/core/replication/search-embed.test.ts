@@ -369,9 +369,13 @@ describe('a text that ends the follower\'s passage worker', () => {
       return { ok: false, outcome: 'failed', status: 409, error: 'embed_failed' }
     })])
     const screen = Array.from({ length: 16 }, (_, i) => `POISON ${i}`)
-    // The walk asks for the screen from its first doc again after a hold, and goes on once none holds it.
+    // The walk starts the screen from its first doc again after a hold, and after its slice's 15 s are
+    // spent; it goes on once a slice reaches the screen's end.
     const pass = async (): Promise<boolean> => {
-      for (const text of screen) if (await l.passages([text], doc(text), SPACE) === null) return false
+      const start = clock
+      for (const text of screen) {
+        if (clock - start >= 15_000 || await l.passages([text], doc(text), SPACE) === null) return false
+      }
       return true
     }
     const from = clock
