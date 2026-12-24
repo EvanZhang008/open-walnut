@@ -256,8 +256,9 @@ test('on: the subtask\'s thread shows on its lead, and his reply there wakes the
   const side = page.getByRole('tablist', { name: /^Threads(, Tasks or Brief| or Tasks)$/ })
   await side.getByRole('tab', { name: /^Tasks/ }).click()
   const row = page.getByRole('button', { name: new RegExp(`^Task status foundation ${STAMP}`) }).first()
-  // Its turn on his words has ended, so it may sit in the folded Waiting group.
-  if (!(await row.isVisible())) await page.getByRole('button', { name: /^Snoozed\b/ }).last().click()
+  // Its turn on his words has ended, so it may sit in the folded Waiting group: the Tasks' own word
+  // (b727c5a89e names the groups of the Threads list Snoozed, not these).
+  if (!(await row.isVisible())) await page.getByRole('button', { name: /^Waiting\b/ }).last().click()
   await row.click()
   const chat = page.locator('.main-page-session-column, .session-panel').filter({ hasText: REPLY }).first()
   await expect(chat).toBeVisible({ timeout: 30_000 })
