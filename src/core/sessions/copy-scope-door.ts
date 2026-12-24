@@ -10,6 +10,9 @@ import { registerBackendLeaderRoute, type BackendLeaderAnswer } from '../plugins
 import { oneDaemonNow } from '../session-channel/revoked-hosts.js'
 import type { SessionRecord } from '../types.js'
 import { copyScopeOf, type CopyScopeAsk } from './copy-scope.js'
+// Loaded with this door, never inside an answer: the host that asks waits 5 s for it
+// (COPY_SCOPE_WAIT_MS), and the first ask about a copy paid for this module's first load.
+import { forkAncestorsOf } from './fork-prefix.js'
 import { execHostOf } from './session-row-owner.js'
 
 export async function answerHostCopyScope(hostKey: string, body: Partial<Record<keyof CopyScopeAsk, unknown>>): Promise<BackendLeaderAnswer> {
@@ -27,7 +30,6 @@ export async function answerHostCopyScope(hostKey: string, body: Partial<Record<
   if (!theirs && typeof copy === 'string' && copy) {
     const made = await getSessionByClaudeId(copy)
     if (made && runsThere(made)) {
-      const { forkAncestorsOf } = await import('./fork-prefix.js')
       theirs = (await forkAncestorsOf(made, copy)).some((a) => a.claudeSessionId === sessionId)
     }
   }
