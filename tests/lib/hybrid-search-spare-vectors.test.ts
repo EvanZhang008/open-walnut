@@ -204,11 +204,20 @@ describe('the keys and spares themselves', () => {
     const keys = keysOf(p);
     // seq 3 as an older build writes it: no key.
     createWriter(h.index.db).writeVectors(id, expectedRows(p).map((r) => Int8Array.from(r.vec)), undefined, keys.map((k, seq) => (seq === 3 ? undefined : k)) as string[]);
+    // A change to meta only: every row stays, the one without a key too.
     h.index.upsert({ ...big, meta: 'Host: elsewhere', updatedAt: 2 });
     const before = h.embedded().length;
     await drainBackfill(h.index);
-    expect(h.embedded().slice(before)).toEqual([keys[3]]);
-    expect(vecRows(h.index, id)).toEqual(expectedRows(p));
+    expect(h.embedded().slice(before)).toEqual([]);
+    // Its text changes: the row without a key cannot be told apart, the keyed ones stay.
+    const later: Doc = { ...big, note: `${big.note}\n\n${paragraphs('later', 1)}`, updatedAt: 3 };
+    h.index.upsert(later);
+    await drainBackfill(h.index);
+    const now = passagesOfDoc(later);
+    const lost = keysOf(now).filter((k) => k === keys[3] || !keys.includes(k));
+    expect(lost.length).toBeLessThan(now.length - 5);
+    expect(h.embedded().slice(before).sort()).toEqual(lost.sort());
+    expect(vecRows(h.index, id)).toEqual(expectedRows(now));
   });
 
   it('spares never outnumber SPARES_PER_DOC, and a doc that is not past the cap keeps none once complete', async () => {

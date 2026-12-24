@@ -199,9 +199,13 @@ describe('content change on a real index', () => {
     h.index.upsert(at);
     h.index.upsert(over);
     await drainBackfill(h.index);
-    // A change to meta only: every vector of the doc at the bound stays.
-    expect(h.index.upsert({ ...at, meta: 'Tags: x', updatedAt: 2 }).reusedVectors).toBe(passagesOfDoc(at).length);
-    expect(h.index.upsert({ ...over, meta: 'Tags: x', updatedAt: 2 }).reusedVectors).toBeUndefined();
+    // A change of the last character: the doc at the bound is split and keeps the rest (the digest
+    // waits for it), the one past the bound is not split.
+    const edited = <T extends { note: string }>(d: T): T => ({ ...d, note: `${d.note.slice(0, -1)}#`, updatedAt: 2 });
+    const kept = passagesOfDoc(edited(at)).filter((p) => passagesOfDoc(at).includes(p));
+    expect(kept.length).toBeGreaterThan(20);
+    expect(h.index.upsert(edited(at)).reusedVectors).toBe(kept.length - 1);
+    expect(h.index.upsert(edited(over)).reusedVectors).toBeUndefined();
   });
 
   it('a doc past the size bound is not split by its upsert (its upsert stays cheap), and loses no vector', async () => {
@@ -209,8 +213,13 @@ describe('content change on a real index', () => {
     const big = { kind: 'task', ref: 'big', title: 'big', note: paragraphs('wide', Math.ceil(BOUND / 900) + 2), updatedAt: 1 };
     const { docId } = h.index.upsert(big);
     await drainBackfill(h.index);
-    expect(h.index.upsert({ ...big, meta: 'Tags: x', updatedAt: 2 }).reusedVectors).toBeUndefined();
+    // A change to meta only keeps them where they are, however long the text.
+    expect(h.index.upsert({ ...big, meta: 'Tags: x', updatedAt: 2 }).reusedVectors).toBe(passagesOfDoc(big).length);
+    expect(vecRows(h.index, docId)).toEqual(expectedRows(passagesOfDoc(big)));
+    // Its text changes, and back.
+    expect(h.index.upsert({ ...big, note: `${big.note} later`, updatedAt: 3 }).reusedVectors).toBeUndefined();
     expect(vecRows(h.index, docId)).toEqual([]);
+    h.index.upsert({ ...big, updatedAt: 4 });
     // Its vectors wait as spares: the backfill places them all and embeds nothing.
     const beforeBig = h.embedded().length;
     await drainBackfill(h.index);

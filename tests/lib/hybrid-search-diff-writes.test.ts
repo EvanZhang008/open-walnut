@@ -311,6 +311,16 @@ function tailDocs(h: Handle): Set<string> {
 
 const docOf = (line: string): string => line.split(' | ')[0]!;
 
+/** Spare lines with each time as its place among its doc's times: the clock of a history moves at each
+ *  read, and since 2026-12-24 a change that leaves the text as it was reads none. */
+function byAge(lines: string[]): string[] {
+  const at = (l: string): string => l.split(' | ')[3]!;
+  return lines.map((l) => {
+    const times = [...new Set(lines.filter((x) => docOf(x) === docOf(l)).map(at))].sort();
+    return [...l.split(' | ').slice(0, 3), times.indexOf(at(l))].join(' | ');
+  });
+}
+
 function runHistories(): { states: Record<string, unknown[]>; tails: Record<string, Set<string>[]> } {
   const states: Record<string, unknown[]> = {};
   const tails: Record<string, Set<string>[]> = {};
@@ -343,7 +353,7 @@ describe('an upsert leaves the rows the delete-all writer left', () => {
         const tail = tails[name]![i]!;
         const was = steps[i] as { spare: string[] };
         const is = got[name]![i] as { spare: string[] };
-        const others = (lines: string[]) => lines.filter((l) => !tail.has(docOf(l)));
+        const others = (lines: string[]) => byAge(lines.filter((l) => !tail.has(docOf(l))));
         expect({ ...is, spare: others(is.spare) }, `${name}, step ${i}`).toEqual({ ...was, spare: others(was.spare) });
         for (const l of is.spare.filter((x) => tail.has(docOf(x)))) expect(was.spare, `${name}, step ${i}: a spare the delete-all writer did not keep`).toContain(l);
       }

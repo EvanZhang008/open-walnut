@@ -129,15 +129,18 @@ export function reusableVectors(
   return reusableVectorsByKey(oldPassages.map(passageKey), rows);
 }
 
+/** Whether rows at positions can be those of a doc of `n` passages (see reusableVectors). */
+function fitsLayout(n: number, rows: ReadonlyArray<{ seq: number }>): boolean {
+  return n > 0 && rows.length > 0 && !rows.some((r) => r.seq < 0 || r.seq >= n)
+    && (rows.length === n || !rows.some((r) => r.seq === 0));
+}
+
 /** reusableVectors, from the old passages' keys. */
 export function reusableVectorsByKey(
   oldKeys: string[],
   rows: StoredVecRow[],
 ): Map<string, Buffer> | null {
-  const n = oldKeys.length;
-  if (n === 0 || rows.length === 0) return null;
-  if (rows.some((r) => r.seq < 0 || r.seq >= n)) return null;
-  if (rows.some((r) => r.seq === 0) && rows.length !== n) return null;
+  if (!fitsLayout(oldKeys.length, rows)) return null;
   const out = new Map<string, Buffer>();
   for (const row of rows) {
     if (isZeroVector(row.vec)) continue;
@@ -346,6 +349,9 @@ export function createVectorReuse(db: SearchDb, passagesOf: PassagesOf, spares?:
       const text = { title: doc.title, summary: doc.summary ?? '', note: doc.note ?? '' };
       const bytes = (s: string): number => Buffer.byteLength(s);
       if (!selectSame.get(docId, bytes(text.note), bytes(text.summary), bytes(text.title), text.title, text.summary, text.note)) return false;
+      // Rows without a key are taken at their word only where their layout can be this text's.
+      const keyless = rows.filter((r) => !r.pkey);
+      if (keyless.length > 0 && !fitsLayout((keylessPassagesOf ?? passagesOf)({ kind: doc.kind, ...text }).length, keyless)) return false;
       const kept = keyCache.get(docId);
       if (kept && kept.hash === hash.was && kept.kind === doc.kind) keep(docId, doc.kind, hash.now, kept.keys);
       return true;

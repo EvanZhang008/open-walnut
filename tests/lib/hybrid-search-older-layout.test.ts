@@ -130,6 +130,18 @@ describe('a change to meta only', () => {
     expect(rowsOf(h.index, docId)).toEqual(before);
   });
 
+  it('embeds a doc again whose rows without a key cannot be of its text', async () => {
+    const h = open();
+    const v1 = docOf('task', 'meta');
+    const { docId } = h.index.upsert({ ...v1, meta: 'Project: one' });
+    const older = olderPassages(v1);
+    storeAsOlderBuild(h.index, docId, [...older, 'of a longer text'], [...older, ''].map((_, i) => i), false);
+    h.index.upsert({ ...v1, meta: 'Project: two', updatedAt: 2 });
+    expect(rowsOf(h.index, docId)).toEqual([]);
+    await drainBackfill(h.index);
+    expect(vecRows(h.index, docId)).toEqual(expectedRows(passagesOfDoc(v1)));
+  });
+
   it('keeps the passages an older build laid out, and embeds nothing', async () => {
     const h = open();
     const v1 = docOf('task', 'meta');
