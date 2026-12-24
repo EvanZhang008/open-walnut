@@ -325,15 +325,6 @@ export async function chatReadAfter(ended: number, name: string): Promise<void> 
   await vi.waitFor(() => { expect(turnEndRead(flow.taskId, ended), `${name}: the chat's read after the turn`).toBe(true) }, { timeout: 15_000, interval: 100 })
 }
 
-/** Every case, each failure kept with its name, so one run names every combination that breaks. */
-export async function runAll(cases: readonly Case[], home: string): Promise<void> {
-  const failed: string[] = []
-  for (const c of cases) {
-    try { await runCase(c, home) } catch (err) { failed.push(err instanceof Error ? err.message.split('\n')[0]! : String(err)) }
-  }
-  expect(failed).toEqual([])
-}
-
 /**
  * The runs of the cases, each with the switches it runs under. The config write merges the experiments
  * (configWrites: 'merge'), so as one file the off run kept threads_followup_joins on from the run before
@@ -395,9 +386,11 @@ export function sliceSuite(name: SliceName, extra?: () => void): void {
 
     if (name === 'reply-answer-once-guard') coverageTests()
 
-    it(`${TITLES[slice.run]}, part ${slice.part} of ${slice.parts}`, async () => {
-      await runAll(casesOf(name), home)
-    }, 1_800_000)
+    // One test per case, so one run names every combination that breaks, and a retry runs that case again, never its
+    // whole slice (2026-12-24: three cases that broke ran 37 cases three times, and two CI legs hit the job's limit).
+    describe(`${TITLES[slice.run]}, part ${slice.part} of ${slice.parts}`, () => {
+      for (const c of casesOf(name)) it(c.name, () => runCase(c, home), 180_000)
+    })
 
     extra?.()
   })

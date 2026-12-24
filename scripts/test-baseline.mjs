@@ -240,6 +240,13 @@ const filesInRun = new Set((report.testResults ?? []).map((file) => fileKey(file
 const testsRun = report.numTotalTests ?? 0;
 fs.rmSync(reportFile, { force: true });
 
+/** Seconds each file's tests took, slowest first: what a cut of the tier into even legs reads (the run's artifact holds it). */
+const seconds = Object.fromEntries((report.testResults ?? [])
+  .map((f) => [fileKey(f.name), Math.round((f.endTime - f.startTime) / 1000)])
+  .filter(([, s]) => Number.isFinite(s))
+  .sort((a, b) => b[1] - a[1]));
+console.log(`Slowest files: ${Object.entries(seconds).slice(0, 8).map(([f, s]) => `${f} ${s}s`).join(', ')}`);
+
 // A collection error or a crashed worker pool can produce a valid report that
 // is missing files, which would otherwise read as "no new failures" and pass
 // while those files tested NOTHING. Every file this run covers must be in it.
@@ -273,7 +280,7 @@ function writeRun(file) {
   const why = Object.fromEntries(sorted.map((k) => [k, reasons.get(k) ?? '']));
   fs.writeFileSync(
     file,
-    `${JSON.stringify({ config: CONFIG, count: sorted.length, failures: sorted, reasons: why }, null, 2)}\n`,
+    `${JSON.stringify({ config: CONFIG, count: sorted.length, failures: sorted, reasons: why, seconds }, null, 2)}\n`,
   );
   return { sorted, why };
 }

@@ -57,12 +57,12 @@ interface WsEvent {
   [key: string]: unknown;
 }
 
-function waitForWsEvent(ws: WebSocket, eventName: string, timeoutMs = 3000): Promise<WsEvent> {
+function waitForWsEvent(ws: WebSocket, eventName: string, timeoutMs = 3000, is: (frame: WsEvent) => boolean = () => true): Promise<WsEvent> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`Timed out waiting for ${eventName}`)), timeoutMs);
     const handler = (raw: WebSocket.RawData) => {
       const frame = JSON.parse(raw.toString()) as WsEvent;
-      if (frame.type === 'event' && frame.name === eventName) {
+      if (frame.type === 'event' && frame.name === eventName && is(frame)) {
         clearTimeout(timer);
         ws.off('message', handler);
         resolve(frame);
@@ -284,7 +284,8 @@ describe('Phase lifecycle E2E', () => {
     try {
       const task = await createTask('Phase test: WS event');
 
-      const eventPromise = waitForWsEvent(ws, 'task:updated');
+      // This task's own update: one of the test before it may still be on its way to a page that just connected.
+      const eventPromise = waitForWsEvent(ws, 'task:updated', 3000, (f) => (f.data as { task?: TaskResponse }).task?.id === task.id);
       // (WAIT removed 2026-08-18 — NEED_ACTION is the handed-back phase that
       // also derives in_progress, so the event shape under test is unchanged.)
       await updateTask(task.id, { phase: 'NEED_ACTION' });
