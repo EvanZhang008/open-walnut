@@ -142,6 +142,26 @@ export function cardTimesKept(prev: ReadonlyMap<string, readonly number[]> | nul
   return prev && sameCardTimes(prev, next) ? prev : next;
 }
 
+/** His words as one line: how a card finds them among the chat's rows. */
+export const flatWords = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim();
+
+/** A row of his as the card reads it: a history row filed on a thread (`thread`), or a send the page holds until its row comes. */
+interface OwnRow { role?: string | undefined; text?: string | undefined; thread?: { id: string } | undefined }
+
+/**
+ * What he said on a thread and this chat shows in rows of its own (`rows`: the history; `sends`: his sends
+ * on their way): a card's Reply is one of them, so his words stand there once, and the card says only how
+ * they stand (2026-12-23, his page: a dozen lines in the greyed card, and the same dozen right under it).
+ * `prev` itself while it says the same (cardTimesKept). Pure.
+ */
+export function ownWordsKept(prev: ReadonlySet<string> | null, rows: readonly OwnRow[], sends: readonly OwnRow[] = []): ReadonlySet<string> {
+  const next = new Set<string>();
+  for (const r of rows) if (r.role === 'user' && r.thread) next.add(flatWords(r.text));
+  for (const r of sends) next.add(flatWords(r.text));
+  next.delete('');
+  return prev && prev.size === next.size && [...next].every((w) => prev.has(w)) ? prev : next;
+}
+
 /** The time of the first row after `rowAt` with a card of any of `ids` (the thread now, the thread the part named); undefined: none. Pure. */
 export function nextCardAtOf(times: ReadonlyMap<string, readonly number[]> | null, ids: readonly string[], rowAt: string): string | undefined {
   const at = ms(rowAt);
@@ -216,8 +236,8 @@ export function sentRepliesOf(t: OrgThread, row: ReplyRow, cardKey: string, send
 
 /**
  * His words on their way from a card (pressKey), from his Enter until the stored thread holds them:
- * the field empties at his Enter (ChatInput's send), so the card draws them at once, as the Threads
- * list's held field says them ("Sending", stay-words-sent.ts) until the server took them (`id`, its
+ * the field empties at his Enter (ChatInput's send), and the chat draws them at once in a row of its
+ * own (hooks/chat-row-sends.ts); the card says "Sending" (stay-words-sent.ts) until the server took them (`id`, its
  * answer: then they wait for an answer as any Reply). A send that failed takes them away: the field
  * has them back with its "Not sent" line (2026-12-13: while the session's answer to the send was slow,
  * his words were nowhere for 20 s).
@@ -237,10 +257,6 @@ export function sendingFrom(key: string, now: number): boolean {
   return !!p && !p.id && now - Date.parse(p.at) < SENDING_HOLD_MS;
 }
 
-/** The bubble the card draws for its Reply on its way: none for pictures alone (the bubble draws words only; the "Sending" line still shows). Pure. */
-export function pendingBubbleOf(p: PendingReply | null | undefined, cardKey: string): OrgThreadMessage | null {
-  return p && p.text.trim() ? { id: `sending:${cardKey}`, at: p.at, text: p.text } as OrgThreadMessage : null;
-}
 
 /** Whether the card still draws its pending Reply: none of its Replies read from the stored threads is it. Pure. */
 export function pendingShown(p: PendingReply | undefined, replies: readonly SentReply[]): p is PendingReply {

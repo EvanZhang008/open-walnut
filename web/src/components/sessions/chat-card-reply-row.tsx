@@ -39,7 +39,9 @@ export function ChatCardReplyRow({ t, chat, target, rowAt, cardKey, open, opened
   const [refocus, setRefocus] = useState(0);
   const owner = useStoreTask(chat) ?? undefined;
   const sessionId = owner ? resolveTaskSessionId(owner) : null;
-  const { send } = useSessionSend(sessionId, { sendOnly: true });
+  const { send: sendIt } = useSessionSend(sessionId, { sendOnly: true });
+  // A message of this chat like any he types: its row stands there from his Enter (chat-row-sends.ts).
+  const send = useLeanCallback<typeof sendIt>((sid, text, images, opts) => sendIt(sid, text, images, { ...opts, chatRow: true }), [sendIt]);
   // threads_box_input off: the card's one field's send, naming no box (the server files it on the thread).
   const boxInput = useExperimental('threads_box_input');
   const re = boxInput ? target.re : null;

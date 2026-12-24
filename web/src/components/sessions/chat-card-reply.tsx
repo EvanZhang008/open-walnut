@@ -5,8 +5,8 @@
  * changes until he presses it. Its press opens one row under the foot, inside the card (`row`): the
  * field the panel hosting the chat gives (ReplyThreadHost.replyField, chat-card-reply-row.tsx). Escape,
  * Cancel or his Enter closes it and puts the focus back on the key; the send settling later moves
- * nothing he may have moved on to (another field, a row he opened again). Then his words, in the
- * list's own bubble, and "Waiting for an answer" until the thread holds an answer to them (`sent`:
+ * nothing he may have moved on to (another field, a row he opened again). Then his words stand
+ * in the chat as a row of its own (hooks/chat-row-sends.ts), and the card says "Waiting for an answer" until the thread holds an answer to them (`sent`:
  * SentReplies, read from the stored threads, so the same after a reload and in a second window), then
  * "Got an answer" in the same line's room (ANSWERED_WORDS), drawn
  * between the card's words and its foot, as a conversation reads: the foot stays the card's last line.
@@ -26,11 +26,13 @@ import { MESSAGE_KEYS } from '@/components/org/message-keys';
 import { Bubble } from '@/components/org/thread-bubble';
 import { deliveryNote } from '@/components/org/ThreadSentWords';
 import { SENDING_WORD } from '@/components/org/stay-words-sent';
-import { ANSWERED_WORDS, REPLY_WORDS, UNDELIVERED_OWNER, WAITING_WORDS, chatReplies, nextCardAtOf, pendingBubbleOf, pendingShown, sentRepliesOf, type ChatCardReplyFieldProps, type PendingReply, type ReplyTarget, type SentReply } from './chat-card-reply-model';
+import { ANSWERED_WORDS, REPLY_WORDS, UNDELIVERED_OWNER, WAITING_WORDS, chatReplies, flatWords, nextCardAtOf, pendingShown, sentRepliesOf, type ChatCardReplyFieldProps, type PendingReply, type ReplyTarget, type SentReply } from './chat-card-reply-model';
 import { repliedOn } from './chat-thread-card-grey';
 
 /** Each thread's card rows in the chat, oldest first (cardTimesOf), given by the chat history: a card's Reply span ends at its thread's next card. */
 export const ChatCardTimesContext = createContext<ReadonlyMap<string, readonly number[]> | null>(null);
+/** What he said on a thread in this chat's own rows (chat-card-reply-model.ts ownWordsKept), given by the chat history. */
+export const ChatOwnWordsContext = createContext<ReadonlySet<string> | null>(null);
 /** The chat history's hold on following its end while he acts on a card (SessionChatHistory holdAtCard): the row opens under the card and never moves it. */
 export const ChatCardHoldContext = createContext<(() => () => void) | null>(null);
 
@@ -97,7 +99,7 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
   // No Reply here: none of his words drawn, and none grey the card (it greys only where they show).
   if (!t || !chat || !field || !target) return { key: null, sent: null, row: null, replied: false, waits: false, goingAt: null };
   const last = replies[replies.length - 1];
-  const sent = <SentReplies t={t} replies={replies} going={going} cardKey={cardKey} />;
+  const sent = <SentReplies t={t} replies={replies} going={going} />;
   const Field = field;
   const key = (
     <button ref={keyRef} type="button" className={`${MESSAGE_KEYS.reply} chat-thread-card-reply-key`} data-testid="chat-thread-card-reply" data-stay-live=""
@@ -122,15 +124,19 @@ function useSentReplies(t: OrgThread | undefined, threads: readonly OrgThread[] 
   return { replies, going: pendingShown(p, replies) ? p : null, went };
 }
 
-/** His words sent from this card, each in the list's own bubble, and the grey line while the last waits. */
-function SentReplies({ t, replies, going, cardKey }: { t: OrgThread; replies: readonly SentReply[]; going: PendingReply | null; cardKey: string }) {
-  const goingMessage = useMemo(() => pendingBubbleOf(going, cardKey), [going, cardKey]);
+/**
+ * How his words sent from this card stand: the grey line while the last waits. The words themselves are
+ * a row of the chat (chat-row-sends.ts), so the card repeats none it holds (`own`); one the chat has no
+ * row of (sent into another session) or that never got there (undelivered) is drawn here, in the list's own bubble.
+ */
+function SentReplies({ t, replies, going }: { t: OrgThread; replies: readonly SentReply[]; going: PendingReply | null }) {
+  const own = useContext(ChatOwnWordsContext);
   if (!replies.length && !going) return null;
   const last = replies[replies.length - 1];
+  const inChat = (r: SentReply) => !r.undelivered && !!own?.has(flatWords(r.m.text));
   return (
     <div className="chat-thread-card-sent" data-testid="chat-thread-card-sent">
-      {replies.map((r) => <Bubble key={r.m.id} m={r.m} t={r.t} onShow={null} />)}
-      {goingMessage && <Bubble key={goingMessage.id} m={goingMessage} t={t} onShow={null} />}
+      {replies.filter((r) => !inChat(r)).map((r) => <Bubble key={r.m.id} m={r.m} t={r.t} onShow={null} />)}
       {/* On its way: the held field's word until the server took it, then the wait as any Reply. */}
       {going ? <p className="org-thread-entry-by chat-thread-card-waits" data-testid={going.id ? 'chat-thread-card-waits' : 'chat-thread-card-sending'}>{going.id ? WAITING_WORDS : SENDING_WORD}</p>
       /* Its way ended for good: said as the Threads list says it (ThreadSentWords), never "Waiting for an answer". */

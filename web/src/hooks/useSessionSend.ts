@@ -16,6 +16,7 @@ import { parseHinted } from '@open-walnut/hint-format';
 import { splitAttachmentHeaders } from '@open-walnut/attachment-headers';
 import { adoptSendAnswer, reconcileWithQueue, rehydrateFromQueue, rowVerdict } from './queue-reconcile';
 import { useQueueSync, type QueueSyncState } from './useQueueSync';
+import { onChatRow, tellChatRow, type ChatRowNews } from './chat-row-sends';
 import { queuedChangeResult, type QueuedChangeAnswer, type QueuedChangeKind } from '@/components/sessions/queued-change-words';
 import { adoptFailedDraft, bindDraftOrigin, forgetFailedDraft, settleRetriedDraft, type DraftOrigin } from '@/utils/drafts';
 import { newUserUuid } from '@/utils/thread-tree';
@@ -70,6 +71,8 @@ export interface SessionSendOptions {
    * message's `key`: core/hints/hint-send.ts rowId). A card's Branch out finds what this send made by it.
    */
   onAnswer?: (messageId: string) => void;
+  /** Sent outside the composer, yet a message of this session's chat: the panels drawing it show it from now on (chat-row-sends.ts). */
+  chatRow?: boolean;
   /** The composer draft the words came from. Kept on the bubble: a Retry accepted after a failed
    *  send settles that draft (utils/drafts.ts settleRetriedDraft). Only its `dictation` (ids and box text) is sent. */
   draftOrigin?: DraftOrigin;
@@ -391,6 +394,13 @@ export function useSessionSend(activeSessionId: string | null, options?: {
     setOptimisticMsgs((prev) => adoptSendAnswer(prev, clientId, res, adopted));
   }, [touch]);
 
+  // A send made on a card of this chat (chat-row-sends.ts): its bubble here, settled by its own answer.
+  useEffect(() => (activeSessionId && !sendOnly ? onChatRow(activeSessionId, (news) => {
+    if (news.kind === 'took') adoptAnswer(news.clientId, news.res);
+    else if (news.kind === 'sent') setOptimisticMsgs((prev) => [...prev, { ...news.bubble, adopted: true }]);
+    else setOptimisticMsgs((prev) => prev.filter((m) => m.queueId !== news.clientId));
+  }) : undefined), [activeSessionId, sendOnly, adoptAnswer]);
+
   // A refused send the server proves it kept after all (its queued event came late): accepted
   // like any other, so its words leave the composer it was restored to (utils/drafts.ts).
   useEffect(() => onKept((row) => {
@@ -513,6 +523,8 @@ export function useSessionSend(activeSessionId: string | null, options?: {
       ...(opts?.threadId ? { threadId: opts.threadId } : {}),
     };
     setOptimisticMsgs((prev) => [...prev, optimistic]);
+    const chatRow = (news: ChatRowNews) => { if (opts?.chatRow) tellChatRow(sessionId, news); };
+    chatRow({ kind: 'sent', bubble: optimistic });
     // A saved message's send that failed leaves no bubble: nothing may resend it by itself or offer
     // a second copy, and the saved one stays (useSavedMessages releases it).
     const dropFailedSaved = (savedId: string, err: Error): false => {
@@ -543,6 +555,8 @@ export function useSessionSend(activeSessionId: string | null, options?: {
       acked?.mark('rpc');
       // Accepted: what the answer changes below draws in the next frame, where the measure ends.
       acked?.done();
+      chatRow(res?.messageId && !(res.deliveredTo && res.deliveredTo !== sessionId) && !res.answeredLetter && !res.answeredChoice && !res.engineSwitch
+        ? { kind: 'took', clientId: tempId, res } : { kind: 'gone', clientId: tempId });
       if (followRedirect(res, tempId, sessionId)) return true;
       if (res?.answeredLetter) {
         // His words answered the letter its thread holds: the session gets them as its answer.
@@ -569,6 +583,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
       return true;
     } catch (e) {
       const err = e as Error;
+      chatRow({ kind: 'gone', clientId: tempId });
       if (opts?.draftOrigin?.saved) return dropFailedSaved(opts.draftOrigin.saved.id, err); // it stays saved
       // The connection was down: the bubble waits for it and goes out by itself (send-auto-retry.ts).
       const waits = autoResend && waitsForConnectionAfter(err.message, { userUuid: opts?.userUuid });

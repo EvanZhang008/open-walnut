@@ -7,7 +7,7 @@
  * checked against where his words really land. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { SENDING_HOLD_MS, cardTimesOf, chatReplies, nextCardAtOf, pendingBubbleOf, pendingShown, replyTargetOf, sendingFrom, sentRepliesOf } from '../../web/src/components/sessions/chat-card-reply-model'
+import { SENDING_HOLD_MS, cardTimesOf, chatReplies, nextCardAtOf, ownWordsKept, pendingShown, replyTargetOf, sendingFrom, sentRepliesOf } from '../../web/src/components/sessions/chat-card-reply-model'
 import { partStandingOf } from '../../web/src/components/sessions/chat-thread-card-model'
 import { threadNow } from '../../web/src/components/sessions/hidden-card-lines-model'
 import type { OrgThread } from '../../web/src/api/org-threads'
@@ -398,10 +398,18 @@ describe('his Reply on its way: drawn under the card from his Enter until the st
     chatReplies.went('card-fm', at(3))
     expect(chatReplies.pendingAll().has('card-fm')).toBe(false)
   })
+})
 
-  it('pictures alone on their way: no bubble is drawn (never an empty one); words draw theirs', () => {
-    expect(pendingBubbleOf({ text: '  ', at: at(5) }, 'card-fk')).toBeNull()
-    expect(pendingBubbleOf(null, 'card-fk')).toBeNull()
-    expect(pendingBubbleOf({ text: 'Water at dawn?', at: at(5) }, 'card-fk')).toMatchObject({ id: 'sending:card-fk', text: 'Water at dawn?' })
+describe('his words stand once: the chat shows them, the card does not repeat them', () => {
+  const mine = (text: string, thread = true) => ({ role: 'user', text, ...(thread ? { thread: { id: 'th-00000000ff01' } } : {}) })
+  it('holds what he said on a thread in the history, and every send on its way, spaces aside', () => {
+    const own = ownWordsKept(null, [mine('Water\n at dawn?'), mine('Typed in the chat', false), { role: 'assistant', text: 'At dawn.' }], [{ role: 'user', text: 'And the plum?' }])
+    expect([...own]).toEqual(['Water at dawn?', 'And the plum?'])
+  })
+  it('pictures alone say no words', () => { expect(ownWordsKept(null, [mine('  ')]).size).toBe(0) })
+  it('stays itself while it says the same, so no card draws again: a send turning into its row changes nothing', () => {
+    const sent = ownWordsKept(null, [], [{ role: 'user', text: 'And the plum?' }])
+    expect(ownWordsKept(sent, [mine('And the plum?')])).toBe(sent)
+    expect(ownWordsKept(sent, [mine('And the pear?')])).not.toBe(sent)
   })
 })

@@ -243,6 +243,7 @@ test('a send the page refuses: grey at his Enter, then white again with its Ackn
   await expect(bean).not.toHaveAttribute('data-ack-stay-box', '')
   await expect(bean.getByTestId('chat-thread-card-ack')).toBeVisible()
   await expect(bean.getByTestId('chat-thread-card-sent')).toHaveCount(0)
+  await expect(hist.locator('.session-msg-user').filter({ hasText: 'GN_FAIL' })).toHaveCount(0)
   const { frames, enter, from } = await s.stop()
   const greyAt = frames.find((f) => f.t >= enter && f.greyed)?.t ?? Number.NaN
   test.info().annotations.push({ type: 'refused', description: `grey ${round(greyAt - enter)} ms after Enter` })
@@ -277,12 +278,19 @@ test('his Reply greys the card at his Enter; nothing moves at the server\'s acce
   await expect(drip.getByTestId('thread-ack-stay-label')).toHaveText(REPLIED_WORD)
   await expect(drip.getByTestId('chat-thread-card-ack')).toBeHidden()
   await expect(drip.getByTestId('chat-thread-card-sending')).toBeVisible()
+  // His words stand in the chat already, once, never on the card too (hooks/chat-row-sends.ts).
+  const saidOnce = async () => {
+    await expect(hist.locator('.session-msg-user').filter({ hasText: 'GN_REPLY' })).toHaveCount(1)
+    await expect(drip.getByTestId('org-thread-bubble')).toHaveCount(0)
+  }
+  await saidOnce()
   await page.waitForTimeout(400)
   await shot(page, hist, drip, 'pending-1280')
   // The server's accept: the wait line, drawn only once it took the send.
   await expect(drip.getByTestId('chat-thread-card-waits')).toHaveText(WAITING_WORDS, { timeout: 30_000 })
   await expect(drip.getByTestId('chat-thread-card-reply-row')).toHaveCount(0, { timeout: 10_000 })
   await page.waitForTimeout(1_500)
+  await saidOnce()
   const { frames, enter, from } = await s.stop()
   await shot(page, hist, drip, 'accepted-1280')
   const left = await page.evaluate(() => (window as unknown as { __gnHold: { left: number } }).__gnHold.left)

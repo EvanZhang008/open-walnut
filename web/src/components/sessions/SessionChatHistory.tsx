@@ -123,8 +123,8 @@ import { RowDisclosureScope, disclosureIds, rowsOpened } from './row-disclosure'
 import { WrittenRepliesProvider, useWrittenReplies } from './written-replies';
 import { noteSessionRowsSettled } from '@/utils/session-open-latency';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import { ChatCardHoldContext, ChatCardTimesContext } from './chat-card-reply';
-import { cardTimesKept } from './chat-card-reply-model';
+import { ChatCardHoldContext, ChatCardTimesContext, ChatOwnWordsContext } from './chat-card-reply';
+import { cardTimesKept, ownWordsKept } from './chat-card-reply-model';
 import { DrawnCardsContext, TurnRunningContext, drawnCardsStore } from './chat-card-fold';
 import { windowFromId } from './written-replies-model';
 import { HiddenOnlyReply } from './hidden-card-lines';
@@ -6976,6 +6976,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // The same map while the times are the same (cardTimesKept): every card reads it, so a new one would draw every card again.
   const cardTimesRef = useRef<ReadonlyMap<string, readonly number[]> | null>(null);
   const cardTimes = useMemo(() => (cardTimesRef.current = cardTimesKept(cardTimesRef.current, messages)), [messages]);
+  // His words in rows of this chat, kept the same way: a card's Reply is said here once.
+  const ownWordsRef = useRef<ReadonlySet<string> | null>(null);
+  const ownWords = useMemo(() => (ownWordsRef.current = ownWordsKept(ownWordsRef.current, messages, optimisticMessages)), [messages, optimisticMessages]);
   // The cards this chat draws, one store per chat: an older card folds under its thread's newer one (chat-card-fold.ts).
   const drawnCards = useMemo(() => drawnCardsStore(), [sessionId]);
   // While a turn runs, the newest saved turn's rows: a card there whose part no turn's end filed yet is still being answered (chat-thread-card.tsx `inTurn`).
@@ -7279,6 +7282,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     <RowDisclosureScope.Provider value={sessionId}>
     <ChatDrawFirst marks={drawMarks} />
     <ChatCardTimesContext.Provider value={cardTimes}>
+    <ChatOwnWordsContext.Provider value={ownWords}>
     <DrawnCardsContext.Provider value={drawnCards}>
     <TurnRunningContext.Provider value={runningRows}>
     <ChatCardHoldContext.Provider value={holdAtCard}>
@@ -7710,6 +7714,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     </ChatCardHoldContext.Provider>
     </TurnRunningContext.Provider>
     </DrawnCardsContext.Provider>
+    </ChatOwnWordsContext.Provider>
     </ChatCardTimesContext.Provider>
     <ChatDrawLast marks={drawMarks} />
     </RowDisclosureScope.Provider>

@@ -15,6 +15,7 @@ import { parseHTML } from 'linkedom'
 const server = vi.hoisted(() => ({
   reads: [] as string[],
   sends: [] as Array<Record<string, unknown>>,
+  refuse: false,
   queue: [] as Array<Record<string, unknown>>,
   listeners: new Map<string, Set<(data: unknown) => void>>(),
 }))
@@ -30,6 +31,7 @@ vi.mock('@/api/ws', () => ({
       if (prop !== 'sendRpc') return () => () => {}
       return async (method: string, payload: Record<string, unknown>) => {
         if (method === 'session:get-queue') { server.reads.push(payload.sessionId as string); return { messages: server.queue } }
+        if (method === 'session:send' && server.refuse) throw new Error('Not sent: the garden gate is shut.')
         if (method === 'session:send') { server.sends.push(payload); return { messageId: `qm-${server.sends.length}` } }
         return {}
       }
@@ -101,6 +103,36 @@ describe('a session read by several hooks of one page', () => {
     await act(async () => { await hooks.sender!.send('s1', 'Follow up on the notes', undefined, { threadId: 'th-1' }) })
     expect(server.sends).toHaveLength(1)
     expect(server.sends[0]).toMatchObject({ sessionId: 's1', message: 'Follow up on the notes', threadId: 'th-1' })
+    await m.unmount()
+  })
+})
+
+describe('a send made on a card of the chat (chat-row-sends.ts)', () => {
+  const rows = (h: Hook | undefined) => h!.optimisticMsgs.map((m) => [m.text, m.queueId.startsWith('temp-') ? 'temp' : m.queueId, m.status, !!m.adopted])
+  it('is a row of the panel that draws the chat, under the server\'s id once it answered; a plain send elsewhere draws none', async () => {
+    const hooks: Record<string, Hook> = {}
+    const Panel = () => { hooks.panel = useSessionSend('s1', { autoResend: true }); return null }
+    const Card = () => { hooks.card = useSessionSend('s1', { sendOnly: true }); return null }
+    const m = mount(() => createElement('div', null, createElement(Panel), createElement(Card)))
+    await wait(50)
+    await act(async () => { await hooks.card!.send('s1', 'Said in the Threads list', undefined, { threadId: 'th-1' }) })
+    expect(rows(hooks.panel)).toEqual([])
+    await act(async () => { await hooks.card!.send('s1', 'Is the hose long enough?', undefined, { threadId: 'th-1', chatRow: true }) })
+    expect(rows(hooks.panel)).toEqual([['Is the hose long enough?', 'qm-2', 'received', true]])
+    await m.unmount()
+  })
+  it('one the server refuses leaves the chat: its words are back in the card\'s field', async () => {
+    const hooks: Record<string, Hook> = {}
+    const Panel = () => { hooks.panel = useSessionSend('s1', {}); return null }
+    const Card = () => { hooks.card = useSessionSend('s1', { sendOnly: true }); return null }
+    const m = mount(() => createElement('div', null, createElement(Panel), createElement(Card)))
+    await wait(50)
+    server.refuse = true
+    let ok = true
+    await act(async () => { ok = await hooks.card!.send('s1', 'Is the hose long enough?', undefined, { threadId: 'th-1', chatRow: true }) })
+    server.refuse = false
+    expect(ok).toBe(false)
+    expect(rows(hooks.panel)).toEqual([])
     await m.unmount()
   })
 })
