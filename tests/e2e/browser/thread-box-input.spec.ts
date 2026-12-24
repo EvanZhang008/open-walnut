@@ -196,7 +196,8 @@ test('a two-box card: one field, the card\'s after its boxes, none in a box; a s
   const third = boxesOf(a).nth(2)
   await expect(third.getByTestId('org-thread-bubble')).toHaveText('Can it prove in a basket?')
   await expect(third.locator('.org-thread-entry-by')).toContainText('No answer yet')
-  await expect.poll(() => filesUnder(a)).toBe(await third.getAttribute('data-entry'))
+  // Both read in one look: his message's box takes the name the server gave it (`local-...` till then), and the field follows.
+  await expect.poll(async () => { const under = await filesUnder(a); return !!under && under === (await third.getAttribute('data-entry')) }).toBe(true)
   await expect(fieldOf(a)).toHaveValue('')
   const now = await topsAbove(view, a)
   for (const [k, y] of Object.entries(before)) expect(now[k], `${k} stays where it was`).toBe(y)
@@ -229,20 +230,22 @@ test('a two-box card: one field, the card\'s after its boxes, none in a box; a s
   await expect(fieldBoxOf(a)).not.toHaveAttribute('inert', '')
   await expect(fieldOf(a)).toBeEditable()
   expect((await a.boundingBox())!.height).toBe(cardHeight)
-  // He types in the greyed card's field: his words go in, and nothing above them moves. The line saying where
-  // they go comes under the field, the one thing that grows the card: his follow-up greyed only its box, so it
-  // kept no hidden room for that line (review r3 finding 5; the room was an empty line under the field till now).
+  // He types in the greyed card's field: his words go in, and nothing moves, above them or below. The line saying
+  // where they go stands under the field in the room it always has there, hidden till now (since 2026-12-24,
+  // ac4ce2a838: the card below went down by that line at his first word before).
   const aboveField = await topsAbove(view, a)
   const fieldTop = (await fieldOf(a).boundingBox())!.y
+  const line = a.locator('[data-testid="org-thread-field-target"]:not([aria-hidden])')
+  await expect(line).toHaveCount(0)
   await fieldOf(a).click()
   await page.keyboard.type('And the crust?')
   await expect(fieldOf(a)).toHaveValue('And the crust?')
-  const line = a.locator('[data-testid="org-thread-field-target"]:not([aria-hidden])')
   await expect(line).toHaveText('Reply to the newest message')
   expect(await topsAbove(view, a), 'nothing above his words moved').toEqual(aboveField)
   expect((await fieldOf(a).boundingBox())!.y, 'the field where it was').toBe(fieldTop)
-  const gap = await fieldBoxOf(a).evaluate((el) => parseFloat(getComputedStyle(el).rowGap) || 0)
-  expect((await a.boundingBox())!.height, 'grown by its line alone').toBeCloseTo(cardHeight + (await line.boundingBox())!.height + gap, 2)
+  const [said, under] = [(await line.boundingBox())!, (await fieldBoxOf(a).locator('.chat-input-box').boundingBox())!]
+  expect(said.y, 'its line stands under the field').toBeGreaterThanOrEqual(under.y + under.height)
+  expect((await a.boundingBox())!.height, 'not grown by its line').toBe(cardHeight)
   await still(a, '3b-acknowledged-whole-1440-light')
 })
 

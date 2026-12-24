@@ -118,7 +118,15 @@ test('a decision asked again in other words asks once, the old asking kept', asy
   await preparePage(page, { width: 1440, height: 900, theme: 'light' }, FLAGS)
   await openLead(page, PROJECT, thread)
   const card = await openCard(page, thread)
-  await expect(card.getByText('The shop has no larger washer')).toHaveCount(1)
+  // Asked once: the decision's own box says it, and nothing else he sees on the card. The line under the card's field holds
+  // the same words unseen ("Answers: ...", hidden till he types there): its room, always kept since 2026-12-24 (ac4ce2a838).
+  const again = card.getByText('The shop has no larger washer')
+  await expect(again.filter({ visible: true })).toHaveCount(1)
+  await expect(card.locator('[data-testid="org-thread-entry"][data-kind="decision"]').getByText(AGAIN)).toBeVisible()
+  const unseen = again.filter({ visible: false })
+  await expect(unseen).toHaveCount(1)
+  await expect(unseen).toHaveAttribute('data-testid', 'org-thread-field-target')
+  await expect(unseen).toHaveAttribute('aria-hidden', 'true')
   await expect(card.getByText('The washer is too small')).toHaveCount(0)
   await still(page, 'asked-again')
 })

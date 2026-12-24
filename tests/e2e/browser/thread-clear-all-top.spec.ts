@@ -9,7 +9,7 @@
  *     lets both go in one motion, writes nothing, and the focus is on the head of a card that stays
  *     with no scroll for it (the list's scroll gives no more than the room of what left); a press still
  *     on its way to the server keeps its card through the clear;
- *  3. a list too short to scroll (1440 x 1000, V_SHORT): the card he presses, and the card above it,
+ *  3. a list too short to scroll (1440 x 1100, V_SHORT): the card he presses, and the card above it,
  *     stand where they stood after his Acknowledge and after his Clear all, read every frame for 4.5 s
  *     after each press, and the card that stays takes the focus.
  * Pictures go to CLEAR_OUT. Condition waits only. Never production.
@@ -37,7 +37,8 @@ const V: View = { width: 1440, height: 900, theme: 'light' }
  * title and one line under it (thread-tldr.ts headTldrOf: "never empty while the thread has words
  * other than its title"), the two filled 900 px with 14 px over, and the list scrolled.
  */
-const V_SHORT: View = { ...V, height: 1000 }
+/** Room for the two cards whole: each is 22 px taller since 2026-12-24 (ac4ce2a838: the line under its field always has its room). */
+const V_SHORT: View = { ...V, height: 1100 }
 const CLEAR_ID = 'threads_ack_clear'
 /** The Threads list as production draws it, with Clear all on; the sweep per test. */
 const ON = [...PROD, CLEAR_ID]

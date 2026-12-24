@@ -32,8 +32,8 @@ const OPTIONS = [
   { id: 'o-ash', label: 'Ash stakes', detail: 'Cheaper, last four' },
 ]
 const BEDS = ['Seed tray one', 'Seed tray two', 'Seed tray three', 'Seed tray four', 'Seed tray five', 'Seed tray six']
-/** Tall enough that a card and the one under it are in view, keys and all. */
-const VIEWS = [{ width: 390, height: 1600 }, { width: 1440, height: 1400 }, { width: 2504, height: 1400 }] as const
+/** Tall enough that a card and the one under it are in view, keys and all: on a phone the list has under half of it. */
+const VIEWS = [{ width: 390, height: 2000 }, { width: 1440, height: 1400 }, { width: 2504, height: 1400 }] as const
 const hx = (n: number) => n.toString(16).padStart(12, '0')
 const leads = VIEWS.map((v, i) => {
   const id = (n: number) => `th-${hx(0xd5000 + i * 0x100 + n)}`
@@ -186,8 +186,12 @@ for (const l of leads) {
     await p.mouse.move(over.x + over.width / 2, over.y + over.height / 2)
     for (let i = 0; i < 8 && (await list.evaluate((el) => el.scrollTop)) > 0; i++) { await p.mouse.wheel(0, -3000); await framesDrawn(p, 6) }
     await framesDrawn(p, 60)
+    // He presses what he sees: under the field that stays at the pane's end, the press itself would first scroll the list.
+    const option = card(p, l.need).getByTestId('org-answer-option').nth(1)
+    expect(await list.evaluate((el) => el.scrollTop), 'the very top of the list').toBe(0)
+    expect(await option.evaluate((el) => { const b = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)) }), 'the choice is in his view').toBe(true)
     still = await watch(p)
-    await card(p, l.need).getByTestId('org-answer-option').nth(1).click()
+    await option.click()
     await expect.poll(async () => (await threadsOf(request, l.task)).find((t) => t.id === l.need)?.messages.some((x) => x.text === OPTIONS[1]!.label), { timeout: 30_000 }).toBe(true)
     await expect(decisionsKey(p)).toHaveText('0 decisions open', { timeout: 30_000 })
     await expect(decisionsKey(p)).toHaveAttribute('aria-disabled', 'true')
