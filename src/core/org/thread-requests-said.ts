@@ -11,9 +11,9 @@
  *
  * continues: each number is a request of the line's thread (its own number first, when another node's
  * request with the same number sits there too). The place is the newest named; the others are named
- * in `for`. A line on a thread closed or gone whose numbers all live on one other thread of the node is that
- * thread's line (requestThreadOf, read where the turn's lines are named: reply-card-decision.ts
- * cardsNowRead); on an open thread a number of another is refused naming that thread, an unknown one with
+ * in `for`. A line is always
+ * the thread's it names (2026-12-24: moved to the thread its number lived on, an answer went onto another card and
+ * wrote its latest over): a number of another thread is refused naming that thread, an unknown one with
  * the thread's numbers.
  * replaces: the request as above, then the reply it corrects: the one named (a name replaced already
  * is the newest of its chain), else the node's newest answer or news there. Never a decision (changed
@@ -87,13 +87,13 @@ export function keyOf(e: Edit, n: number): string | null {
 }
 
 /**
- * The words that end a refusal where `n` is also an item's number on this thread (thread_get's `n`: every message and
+ * The words that begin a refusal where `n` is also an item's number on this thread (thread_get's `n`: every message and
  * reply of it, counted from 1): the request that item is of. The two numbers look alike to an agent, so it is told, never guessed. Pure.
  */
 function itemWords(e: Edit, n: number): string {
   const m = e.msgs.find((x) => x.n === n) ?? (e.opener?.n === n ? e.opener : undefined);
   const key = e.keys().find((k) => e.head(k)?.replies().some((x) => x.n === n)) ?? (m?.req !== undefined ? requestKey(m.req, m.reqNode) : undefined);
-  return key ? `; ${n} is thread_get's own number (n) of an item under ${label(key)} here, so name ${label(key)} if you meant that one` : '';
+  return key ? `${n} is thread_get's own number (n) of an item under ${label(key)} on this thread: name ${label(key)} if you meant that one; ` : '';
 }
 
 /**
@@ -112,16 +112,16 @@ export function continuedMessageIds(t: OrgThread, reqs: readonly number[] | unde
   return t.messages.filter((m) => m.req !== undefined && named.has(requestKey(m.req, m.reqNode))).map((m) => m.id);
 }
 
-/** Why `n` is not a request of this thread: on another thread (a sub-thread of it, or any), or none. Pure. */
+/** Why `n` is not a request of this thread: on another thread (a sub-thread of it, or any), or none. An item's number of this thread is told first. Pure. */
 export function notHere(e: Edit, n: number, homes: () => RequestHomes): { code: SaidRefusalCode; why: string } {
-  const where = homes().get(n);
+  const meant = itemWords(e, n), where = homes().get(n);
   if (where && where.id !== e.t.id) {
     return where.branchOf?.id === e.t.id
-      ? { code: 'branched', why: `#${n} is on ${where.id} now, a sub-thread of ${e.t.id}: say it in ${where.id}'s line${itemWords(e, n)}` }
-      : { code: 'elsewhere', why: `#${n} is on ${where.id}: say it in ${where.id}'s line${itemWords(e, n)}` };
+      ? { code: 'branched', why: `${meant}#${n} is on ${where.id} now, a sub-thread of ${e.t.id}: say it in ${where.id}'s line` }
+      : { code: 'elsewhere', why: `${meant}#${n} is on ${where.id}: say it in ${where.id}'s line` };
   }
   const keys = e.keys();
-  return { code: 'unknown', why: keys.length ? `#${n} is no request of ${e.t.id}; its requests: ${keys.map(label).join(', ')}${itemWords(e, n)}` : `#${n} is no request of ${e.t.id}, which has no numbered request yet` };
+  return { code: 'unknown', why: `${meant}${keys.length ? `#${n} is no request of ${e.t.id}; its requests: ${keys.map(label).join(', ')}` : `#${n} is no request of ${e.t.id}, which has no numbered request yet`}` };
 }
 
 /** A reply that is the node's own words for him, not a decision nor the first post. */
@@ -204,33 +204,13 @@ export function validateSaid(e: Edit, said: SaidLine, before: OrgThread | undefi
 }
 
 /**
- * The thread a line is written on when the one it names is not open here (closed, moved away, or gone): the one
- * other thread of the node every request it names lives on. An open thread keeps its own line, whatever number
- * stands in it (2026-12-24: an answer for one thread went onto another card and wrote its latest over, for a number
- * read off the thread itself): a number of another thread is refused there and told (validateSaid). Undefined when
- * the line keeps its thread. Pure.
- */
-export function requestThreadOf(threads: readonly OrgThread[], thread: string, reqs: readonly number[]): string | undefined {
-  if (!reqs.length || threads.some((x) => x.id === thread && !isPointerThread(x) && !movedAway(x) && !x.closed)) return undefined;
-  const homes = requestHomes(threads);
-  const where = [...new Set(reqs.map((n) => homes.get(n)?.id))];
-  return where.length === 1 && where[0] && where[0] !== thread ? where[0] : undefined;
-}
-
-/** The numbers a line's word names: its continues and the request its replaces corrects. Pure. */
-export const saidNumbers = (s: { reqs?: readonly number[]; replaces?: { req: number } }): number[] => [...(s.reqs ?? []), ...(s.replaces ? [s.replaces.req] : [])];
-
-/**
  * What validateSaid refuses of one line's word on the threads as they stand, before any write: the
  * Stop check's dry run (reply-card-stop.ts), the same check the turn's end's write runs, on the file
  * that write will start from. The line's own write adds no request and no reply of the node before
  * the check, so what holds here holds there. A thread with no numbered request yet (written before
  * threads_requests, numbered whole by its node's next write) is left to that write: none here. Pure.
  */
-export function saidRefusedNow(threads: readonly OrgThread[], given: SaidLine): SaidRefusal[] {
-  // Written where the turn's end writes it (requestThreadOf).
-  const home = requestThreadOf(threads, given.thread, saidNumbers(given));
-  const said = home ? { ...given, thread: home } : given;
+export function saidRefusedNow(threads: readonly OrgThread[], said: SaidLine): SaidRefusal[] {
   const t = threads.find((x) => x.id === said.thread && !isPointerThread(x));
   const e = t ? new Edit(t) : null;
   if (!e?.keys().length) return [];

@@ -418,10 +418,10 @@ yet. "Every experiment on" turns it on.
   node: the threads with words still to number and the marks the whole file leaves (on an invented
   node of 400 threads and 4,800 messages, 0.9 ms a send, where the whole file took 45 ms), and it
   lists `update` among the states: about 15 bytes a message. A needs line's `continues` is refused
-  and told (`validateSaid`, code `needs`): a decision stays under his newest request. A line stays on the
-  open thread it names, whatever number stands in it: a number of another thread is refused and told, with the request
-  meant when it is `thread_get`'s own `n` (2026-12-24: an answer went onto another card). Only a line on a thread closed
-  or gone goes to the thread its numbers live on (`thread-requests-said.ts` requestThreadOf, `reply-card-decision.ts` cardsNowRead). No reply names are given: `replaces` names the request, and Walnut takes the
+  and told (`validateSaid`, code `needs`): a decision stays under his newest request. A line is always the
+  thread's it names, whatever number stands in it: a number of another thread is refused and told, with the request
+  meant when it is `thread_get`'s own `n` (`validateSaid`; 2026-12-24: an answer went onto another card and wrote its
+  latest over, for a rule of 2026-12-21 that moved a line to the thread its number lived on). No reply names are given: `replaces` names the request, and Walnut takes the
   node's newest answer there. With this switch in force, the reply an answer slot was filed as, once a
   later reply replaces it, is history on the card that draws his messages with their answers too
   (`thread-answer-replaced.ts`, read by `thread-view.ts` exchangesOf), so it is drawn only under the

@@ -27,14 +27,13 @@ import { queuedLines, queuedUnread } from './reply-queued.js';
 import { asksHim } from './ask-alike.js';
 import { slotsAmong } from '../../lib/card-merge-line.js';
 import { saidLinesNow } from './reply-said.js';
-import { requestThreadOf, saidNumbers, type SaidRefusal } from './thread-requests-said.js';
+import { type SaidRefusal } from './thread-requests-said.js';
 
 const cut = (s: string, max: number) => s.slice(0, cutEnd(s, max));
 
 /**
  * The cards as they name threads now: an id a merge put under another thread names that thread
- * (threads-model.ts threadIdNow, linesNow), and a line on a thread closed or gone names the
- * one its requests live on (thread-requests-said.ts requestThreadOf), so a session that keeps the id it
+ * (threads-model.ts threadIdNow, linesNow), so a session that keeps the id it
  * was given writes where the subject lives. A merge whose two ends are one thread now, through such an id, is done
  * already: left out. One line per thread still: where two name one thread now, a decision stays
  * before a state line, then the one that wrote the thread's own id, then the last (`dropped` names
@@ -53,9 +52,7 @@ export function cardsNowRead(file: ThreadsFile, cards: readonly CardTag[]): { ca
   const open: Array<{ c: CardTag; i: number }> = [];
   cards.forEach((c, i) => {
     const merge = c.merge ? threadIdNow(file, c.merge) : undefined;
-    // A line on a thread closed or gone is the line of the thread its requests live on (thread-requests-said.ts requestThreadOf).
-    const home = c.merge ? undefined : requestThreadOf(file.threads, threadIdNow(file, c.thread), saidNumbers({ reqs: c.continues, replaces: c.replaces }));
-    if (!mergeDoneAlready(file, c)) open.push({ c: merge && merge !== c.merge ? { ...c, merge } : home ? { ...c, thread: home } : c, i });
+    if (!mergeDoneAlready(file, c)) open.push({ c: merge && merge !== c.merge ? { ...c, merge } : c, i });
   });
   // Each line as the slot rule reads it, by the thread it names now.
   const now = open.map((x) => ({ ...x.c, thread: threadIdNow(file, x.c.thread) }));

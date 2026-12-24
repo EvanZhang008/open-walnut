@@ -14,7 +14,7 @@ import type { OrgThread, ThreadMessage, ThreadsFile } from '../../../src/core/or
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
 import { withRequests, type NumberMarks } from '../../../src/core/org/thread-requests-write.js'
 import type { SaidLine } from '../../../src/core/org/reply-said.js'
-import { requestThreadOf, saidNumbers, saidRefusedNow } from '../../../src/core/org/thread-requests-said.js'
+import { saidRefusedNow } from '../../../src/core/org/thread-requests-said.js'
 import { cardsNowRead } from '../../../src/core/org/reply-card-decision.js'
 import type { CardTag } from '../../../src/lib/card-tag.js'
 
@@ -254,9 +254,7 @@ describe('the Stop check\'s dry run refuses what the turn end\'s write refuses (
   for (const [name, before, line] of lines) {
     it(name, () => {
       const f = before()
-      // The turn's end writes a line on the thread cardsNowRead gives it (requestThreadOf).
-      const home = requestThreadOf(f.threads, line.thread, saidNumbers(line))
-      const wrote = run(f, summary(DEPTH, 9), 9, [home ? { ...line, thread: home } : line]).refused
+      const wrote = run(f, summary(DEPTH, 9), 9, [line]).refused
       expect(saidRefusedNow(f.threads, line)).toEqual(wrote)
     })
   }
@@ -269,17 +267,14 @@ describe('the Stop check\'s dry run refuses what the turn end\'s write refuses (
   })
 })
 
-// 2026-12-24: a line that named one thread and a number of another was written on that other card, over its latest. The
-// thread a line names is where its reply goes while it is open; only a thread closed or gone gives the line to the one its requests live on.
-describe('a line stays on the open thread it names, whatever number stands in it', () => {
+// 2026-12-24: a line that named one thread and a number of another was written on that other card, over its latest.
+describe('a line is always the thread\'s it names, whatever number stands in it', () => {
   const closed = (x: ThreadsFile) => put(x, { ...get(x, T), closed: { how: 'acked', at: at(4), by: 'human' } } as OrgThread)
-  it('requestThreadOf: undefined on an open thread; with it closed or gone, the thread every number lives on', () => {
-    const f = garden()
-    for (const reqs of [[2], [1], [1, 2], [9], []]) expect(requestThreadOf(f.threads, T, reqs), String(reqs)).toBeUndefined()
-    const shut = write(f, closed, 4).threads
-    expect(requestThreadOf(shut, T, [2])).toBe(OTHER)
-    expect(requestThreadOf(shut, 'th-eeeeee000099', [2])).toBe(OTHER)
-    expect(requestThreadOf(shut, 'th-eeeeee000099', [9])).toBeUndefined()
+  it('closed, or held by another node: the line stays its own there too', () => {
+    const shut = write(garden(), closed, 4).file
+    for (const thread of [T, 'th-eeeeee000099']) for (const place of [{ state: 'answered', continues: [2] }, { state: 'answered', replaces: { req: 2 } }, { state: 'done', words: 'close it', continues: [2] }]) {
+      expect(cardsNowRead(shut, [{ thread, ...place } as CardTag]).cards.map((c) => c.thread), JSON.stringify(place)).toEqual([thread])
+    }
   })
   it('the turn\'s line keeps its thread, and the number it got wrong is told', () => {
     const f = garden()
@@ -291,6 +286,6 @@ describe('a line stays on the open thread it names, whatever number stands in it
   it('a number that is an item of this thread (thread_get\'s n) is told with the request that item is under', () => {
     const f = garden()
     const threads = f.threads.map((t) => t.id === T ? { ...t, messages: t.messages.map((m) => m.id === 'tm-f00011' ? { ...m, n: 105 } : m) } as OrgThread : t)
-    expect(saidRefusedNow(threads, said('answer', { replaces: { req: 105 } })).map((r) => [r.thread, r.code, r.why.includes('under #1 here, so name #1')])).toEqual([[T, 'unknown', true]])
+    expect(saidRefusedNow(threads, said('answer', { replaces: { req: 105 } })).map((r) => [r.thread, r.code, r.why.startsWith('105 is thread_get')])).toEqual([[T, 'unknown', true]])
   })
 })
