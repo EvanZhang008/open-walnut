@@ -17,8 +17,10 @@ import { scrollBoxOf } from '@/utils/open-at-newest';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { decisionOf } from './ThreadDecisionOnly';
 import { TopDot } from './FeedDots';
+import { CARD_ROWS } from './leave-motion-names';
 import { listTopOf } from './shows-new-at-top';
 import { PLACES_MAX } from './thread-cards-tree-model';
+import { bringUnderBar } from './thread-focus';
 import { newsAt } from './thread-time-model';
 import { viewOf } from './useFeedHold';
 
@@ -89,11 +91,28 @@ export function useNews(name: string, list: readonly NewsItem[], root: RefObject
   return { unseen, clear: () => setUnseen(new Set()) };
 }
 
-/** The list at its very top, its keeper told: his press on the dot. */
+/** The list at its very top, its keeper told: his press on the dot. Where the list's own first rows (its older cards' line) leave the first card no room to show whole, as on a phone, that card under the bar. */
 export function listToTop(root: HTMLElement | null): void {
   const box = scrollBoxOf(root);
   if (box) tellKeeperOf(box);
-  if (box) { markProgrammaticScroll(box); box.scrollTop = 0; }
+  if (!box) return;
+  markProgrammaticScroll(box);
+  box.scrollTop = 0;
+  // Once the new order is drawn, in the frame that shows it.
+  requestAnimationFrame(() => {
+    const first = root?.querySelector<HTMLElement>(`${CARD_ROWS}, .thread-time-item`);
+    if (first && first.getBoundingClientRect().bottom > viewOf(first).bottom) bringUnderBar(root!, first);
+    DOT_AT.set(box, box.scrollTop);
+  });
+}
+
+/** Where the dot's last press left each list: its top, to him, though the rows above its first card are out of view. */
+const DOT_AT = new WeakMap<Element, number>();
+
+/** He is at the list's top: its very top, or where the dot took him. */
+export function atListTop(root: HTMLElement | null): boolean {
+  const box = scrollBoxOf(root);
+  return listTopOf(root).atTop || (!!box && box.scrollTop <= (DOT_AT.get(box) ?? 0));
 }
 
 /**
@@ -103,7 +122,7 @@ export function listToTop(root: HTMLElement | null): void {
 export function useTimeTurn(root: RefObject<HTMLElement | null>, on: boolean): { n: number; toTop: () => void } {
   const [n, setTurn] = useState(0);
   const shown = useContext(RouteShownSignalContext);
-  useEffect(() => (on ? shown?.watch((here) => { if (!here && listTopOf(root.current).atTop) setTurn((x) => x + 1); }) : undefined), [shown, root, on]);
+  useEffect(() => (on ? shown?.watch((here) => { if (!here && atListTop(root.current)) setTurn((x) => x + 1); }) : undefined), [shown, root, on]);
   return { n, toTop: useLeanCallback(() => { setTurn((x) => x + 1); listToTop(root.current); }, []) };
 }
 

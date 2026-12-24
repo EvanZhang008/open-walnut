@@ -5,7 +5,7 @@
  * folded again each time he comes back; what he sends while scrolled down is in sight at once and moves
  * nothing else; Acknowledge greys it in place, with its Undo; the end of the list draws every one.
  */
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
@@ -24,6 +24,8 @@ const GATE_THREAD = 'th-0ffa00000000'
 const FENCE_THREAD = 'th-0ffb00000000'
 /** Two of it wait: the sweep goes from the one to the other. */
 const LID_THREAD = 'th-0ffc00000000'
+/** Taller than the view, the oldest of all, one per walk: words to read by thread, a decision by conversation. */
+const LONG_WALKS = [['the side pane', 1440, 'thread', 'th-0ffd00000000'], ['a phone', 390, 'thread', 'th-0ffe00000000'], ['the side pane', 1440, 'conversation', 'th-0fff00000000']] as const
 /** Near the top of the list however many threads the tests before added, so it is drawn when the page opens. */
 const NEAR_TOP = T.beds[38]!
 /** Two he acknowledged and closed, one per size. */
@@ -39,6 +41,7 @@ test.beforeAll(async ({ request }) => {
   look = await seedLook(request, 'Time view', STAMP, ({ q, thread }) => [{ ...thread(PATH_THREAD, 'Greenhouse path', [q(150, 'Gravel path or brick path?', 'Both fit. My pick is brick.')], 60), state: 'needs', needsAt: new Date(Date.now() - 60 * 60_000).toISOString(), ask: 'Gravel path or brick path?', options: [{ id: 'o1', label: 'Brick path', recommended: true }, { id: 'o2', label: 'Gravel path' }] },
     { ...thread(GATE_THREAD, 'Garden gate', [q(149, 'Oak or steel for the gate?', 'Both last. My pick is oak.')], 59), state: 'needs', needsAt: new Date(Date.now() - 59 * 60_000).toISOString(), ask: 'Oak or steel for the gate?', options: [{ id: 'o1', label: 'Oak gate', recommended: true }, { id: 'o2', label: 'Steel gate' }] },
     { ...thread(FENCE_THREAD, 'Fence colour', [q(148, 'White or green for the fence?', 'Both last. My pick is white.')], 58), state: 'needs', needsAt: new Date(Date.now() - 58 * 60_000).toISOString(), ask: 'White or green for the fence?', options: [{ id: 'o1', label: 'White fence', recommended: true }, { id: 'o2', label: 'Green fence' }] },
+    ...LONG_WALKS.map(([, , way, id], n) => ({ ...thread(id, `Attic list ${n + 1}`, [q(3000 + n, `What of attic ${n + 1} goes?`, Array.from({ length: 60 }, (_, i) => `- Box ${i + 1} holds seed trays and twine.`).join('\n'))], 2900), ...(way === 'conversation' ? { state: 'needs', needsAt: new Date(Date.now() - 2900 * 60_000).toISOString(), ask: `Which boxes of attic ${n + 1} go?`, options: [{ id: 'o1', label: 'The first ten', recommended: true }, { id: 'o2', label: 'None' }] } : {}) })),
     thread(LID_THREAD, 'Rain barrel lid', [q(146, 'Is the lid ordered?', 'The lid is ordered.')], 57),
     { ...thread(AT_WORK.news, 'Pond pump', [{ ...q(170, 'Is the pump ordered?', 'The pump came and runs. The filter is next.'), req: 1, round: 'A', replies: [{ name: 'A1', id: 'rp-0ff8000001', at: new Date(Date.now() - 40 * 60_000).toISOString(), filedAt: new Date(Date.now() - 40 * 60_000).toISOString(), kind: 'update', text: 'The pump came and runs. The filter is next.', from: 'answer' }] }], 40), state: 'working' },
     { ...thread(AT_WORK.quiet, 'Tool shed', [q(171, 'Is the shed painted?', 'One coat is on.', true)], 41), state: 'working' },
@@ -57,6 +60,15 @@ const inView = (page: Page, words: string) => scroller(page).evaluate((box, word
   const bar = box.querySelector('[data-thread-list-bar]')?.getBoundingClientRect().bottom ?? box.getBoundingClientRect().top
   return all.some((el) => { const words = document.createRange(); words.selectNodeContents(el); const r = words.getBoundingClientRect(); return r.height > 0 && r.top >= bar - 1 && r.bottom <= box.getBoundingClientRect().bottom + 1 })
 }, words)
+
+/** `el` is whole in the list's view, or starts right at its top. */
+async function wholeOrFromItsTop(page: Page, el: Locator): Promise<boolean> {
+  const view = (await scroller(page).boundingBox())!, box = (await el.boundingBox())!
+  // In a phone's short pane the bar row scrolls away with the list.
+  const pinned = page.locator(`${RAIL} [data-thread-list-bar]`)
+  const from = await pinned.count() ? Math.max(view.y, await barBottom(page)) : view.y
+  return box.y >= from - 1 && (box.y + box.height <= view.y + view.height + 1 || box.y - from < 24)
+}
 
 /** One right edge for every time, and one place every name starts at, whatever the row is. */
 async function oneEdge(page: Page): Promise<void> {
@@ -198,6 +210,15 @@ test('two conversations of one thread acknowledged: each has its own Undo, which
   }
 })
 
+/** His Clear all on `el`, once his Acknowledge of it is on the server (before that it stays: stay-clear-all.ts). */
+async function clearAll(el: Locator): Promise<void> {
+  await expect(async () => {
+    const key = el.getByRole('button', { name: /^Clear all/ }).first()
+    if (await key.isVisible()) await key.click({ timeout: 1_000 })
+    await expect(el).toHaveClass(/is-line|org-thread-folded/, { timeout: 1_000 })
+  }).toPass({ timeout: 30_000 })
+}
+
 test('words begun on a decision wait there; Clear all leaves one line; what he opens or folds stays where he pressed it', async ({ page, request }) => {
   await preparePage(page, { width: 1440, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
   await openLead(page, look!.project, NEAR_TOP)
@@ -235,8 +256,7 @@ test('words begun on a decision wait there; Clear all leaves one line; what he o
   await expect(one).toHaveClass(/is-greyed/)
   await framesDrawn(page, 10)
   expect(await nameAt(), 'greyed, its name stands where it stood, on as many lines').toEqual(was)
-  await one.getByRole('button', { name: /^Clear all/ }).click()
-  await expect(one).toHaveClass(/is-line/)
+  await clearAll(one)
   await expect(two.nth(1)).not.toHaveClass(/is-line|is-greyed/)
 
   // Deep in the list he writes in one, looks at the List and comes back: what he read is where it was.
@@ -337,6 +357,8 @@ for (const width of [1440, 390, 320]) {
     await fold.click()
     await expect(bed.getByTestId('org-thread-folded-time')).toBeVisible()
     await shot(page, at(page, 'org-threads').first(), `times-thread-folded-${width}`)
+    const ends = await at(page, 'org-threads').first().evaluate((list) => [...new Set([...list.querySelectorAll<HTMLElement>('[data-testid="org-thread-folded-time"], [data-testid="org-thread-time"]')].filter((el) => el.getClientRects().length).map((el) => Math.round(el.getBoundingClientRect().right)))])
+    expect(ends, 'by thread too the times end at one edge, a card\'s and a line\'s').toHaveLength(1)
     await bed.getByTestId('org-thread-show').click()
 
     await setScroll(page, 0)
@@ -450,6 +472,8 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
     await expect(at(page, 'thread-time-list')).toBeVisible()
     await framesDrawn(page, 8)
     await shot(page, at(page, 'org-threads').first(), `${tag}-by-conversation`)
+    const words = items(page).first().getByTestId('org-thread-bubble').first()
+    expect((await words.boundingBox())!.width, 'his words are a bubble as wide as they are, on a phone too').toBeLessThan((await items(page).first().boundingBox())!.width * 0.8)
     await expect(at(page, 'thread-time-list').locator('> li')).toHaveCount(20)
     // At the very top, the pointer away and then on the first item: what comes in goes above, and what he looks at stands still.
     const top = at(page, 'thread-time-list').locator('> li').first()
@@ -485,7 +509,8 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
       await at(page, 'thread-feed-top-dot').click()
       await expect(top).toHaveAttribute('data-thread-id', thread.id)
       await framesDrawn(page, 6)
-      expect(await scroller(page).evaluate((el) => el.scrollTop), 'the dot goes to the very top').toBeLessThanOrEqual(1)
+      if (phone) expect(await wholeOrFromItsTop(page, top), 'the dot shows the newest whole').toBe(true)
+      else expect(await scroller(page).evaluate((el) => el.scrollTop), 'the dot goes to the very top').toBeLessThanOrEqual(1)
       await expect(at(page, 'thread-feed-top-dot')).toHaveCount(0)
     }
     for (let i = 0; i < 12 && await at(page, 'thread-time-list').locator('xpath=following-sibling::*[@data-testid="thread-time-end"]').count(); i++) { await setScroll(page, 1e6); await framesDrawn(page, 4) }
@@ -591,8 +616,7 @@ test('Clear all far below a decision he just answered in words: what he reads st
   const y = async (l: typeof next) => Math.round((await l.boundingBox())!.y)
   const above = items(page).and(page.locator(`[data-thread-id="${T.beds[29]!}"]`)).first()
   const stood = await y(above)
-  await bed.getByRole('button', { name: /^Clear all/ }).click()
-  await expect(bed).toHaveClass(/is-line/)
+  await clearAll(bed)
   await expect(items(page).filter({ hasText: 'Oak, left untreated' }).first(), 'his words came in above').toBeAttached({ timeout: 30_000 })
   await framesDrawn(page, 12)
   await shot(page, at(page, 'org-threads').first(), 'cleared-below')
@@ -675,8 +699,7 @@ test('Clear all right under one he replied in: what he pressed it on stands wher
   await expect(bed).toHaveClass(/is-greyed/)
   await framesDrawn(page, 8)
   const stood = (await bed.boundingBox())!.y
-  await bed.getByRole('button', { name: /^Clear all/ }).click()
-  await expect(bed).toHaveClass(/is-line/)
+  await clearAll(bed)
   await framesDrawn(page, 40)
   await shot(page, at(page, 'org-threads').first(), 'cleared-under-reply')
   expect(Math.abs((await bed.boundingBox())!.y - stood), 'it stands where he pressed').toBeLessThan(2)
@@ -757,3 +780,32 @@ test('the bar row: no key covers the count, at every width', async ({ page }) =>
     if (width === 356) await shot(page, at(page, 'org-threads').first(), 'phone-bar')
   }
 })
+
+for (const [name, width, way, id] of LONG_WALKS) {
+  test(`${name}, by ${way}, one taller than the view: its line stays in sight at Clear all, and the dot shows the new card`, async ({ page, request }) => {
+    await preparePage(page, { width: width < 500 ? 1256 : width, height: width < 500 ? 775 : 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
+    await openLead(page, look!.project, NEAR_TOP)
+    if (width < 500) await page.setViewportSize({ width, height: 780 })
+    await at(page, 'org-threads-view-time').click()
+    await at(page, `org-threads-time-${way}`).click()
+    const row = (id: string) => (way === 'thread' ? at(page, 'org-thread') : items(page)).and(page.locator(`[data-thread-id="${id}"]`)).first()
+    const long = row(id)
+    await expect(async () => { await setScroll(page, 1e6); await expect(long).toBeAttached({ timeout: 500 }) }).toPass({ timeout: 40_000 })
+    const pick = way === 'thread' ? long.getByRole('button', { name: 'Acknowledge', exact: true }).last() : long.locator('.org-answer-options .btn').first()
+    await pick.scrollIntoViewIfNeeded()
+    await pick.click()
+    await clearAll(long)
+    await framesDrawn(page, 12)
+    await shot(page, at(page, 'org-threads').first(), `long-cleared-${way}-${width}`)
+    expect(await wholeOrFromItsTop(page, long), 'its line is in sight, not above the view').toBe(true)
+
+    // New words far above: the dot takes him to the card that has them, whole or from its top.
+    await nodeSays(request, look!.lead, T.beds[5]!, { reply: `Rain is due, so bed 6 waits (${name}, ${way}).`, state: 'answered' })
+    await expect(at(page, 'thread-feed-top-dot')).toBeVisible({ timeout: 30_000 })
+    await at(page, 'thread-feed-top-dot').click()
+    await framesDrawn(page, 14)
+    await shot(page, at(page, 'org-threads').first(), `dot-first-${way}-${width}`)
+    const first = row(T.beds[5]!)
+    expect(await wholeOrFromItsTop(page, first), 'the new card is whole in view, or from its top').toBe(true)
+  })
+}

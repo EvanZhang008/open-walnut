@@ -28,7 +28,6 @@ import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
 import { keepAt } from '@/hooks/scroll-jump';
 import { FOCUS_MARK_MS, THREAD_ITEM, bringUnderBar } from './thread-focus';
 import { ThreadSweepFoot, sweepFrameAttrs } from './thread-sweep-frame';
-import { listTopOf } from './shows-new-at-top';
 import { PLACES_MAX } from './thread-cards-tree-model';
 import { ThreadCardBoxes } from './thread-card-boxes';
 import { COVER_LIST_PROPS } from './leave-motion-names';
@@ -44,7 +43,7 @@ import { AckStayDrawnContext } from './useAckStay';
 import { replyFromBox, type BoxReplyTo } from './thread-box-reply';
 import { decisionOf as askedOf, firstWords } from './card-field-target';
 import { DecisionAloneContext } from './card-field-slot';
-import { NewsDot, listToTop, useNews } from './thread-news';
+import { NewsDot, atListTop, listToTop, useNews } from './thread-news';
 import { placeInView } from './thread-fold';
 import { ThreadCardId, useLeaveCard } from './useLeaveCard';
 import { byConversation, placed, withAnswered, type CardFacts, type Conversation, type Placed, type Sent } from './thread-time-model';
@@ -244,7 +243,7 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
     whole.current.clear();
     setOpened(new Set());
     // Left at the top: by the time again when he is back.
-    if (listTopOf(root.current).atTop) { was.current = null; seenAll(); }
+    if (atListTop(root.current)) { was.current = null; seenAll(); }
   }), [shown, root]);
   // Near the end more is drawn, until there is no more.
   const total = place.order.length;

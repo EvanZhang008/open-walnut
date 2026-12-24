@@ -19,7 +19,7 @@
 .org-request-meta .btn-link:hover { color: var(--fg); }
 .org-request-when { font-size: var(--font-size-sm); line-height: 18px; font-weight: 400; color: var(--fg-muted); white-space: nowrap; }
 /* His words: grey, as wide as the card, on every card that draws them as boxes (the one above a chat and a decision's too). */
-.is-stacked .org-thread-box .session-msg-user { width: 100%; max-width: 100%; margin: 0; border-radius: var(--radius-sm); }
+.org-thread-boxes-ground.is-stacked .org-thread-box .session-msg-user { width: 100%; max-width: 100%; margin: 0; border-radius: var(--radius-sm); }
 .org-request-said, .org-request-response { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .org-request-words { min-width: 0; }
 /* A row of a list has its own padding; here it stands where the words will. */
