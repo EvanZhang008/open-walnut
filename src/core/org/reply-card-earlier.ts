@@ -36,7 +36,7 @@ import { cardReadNow } from './card-read-now.js';
 import { readCardTurn, textAfterLastLine, turnOpensCards, turnWordsOf } from '../../lib/card-turn.js';
 import { withoutWalnutControl } from '../../lib/walnut-control-text.js';
 import { REPLY_PART_MAX, replyPartText } from './reply-part.js';
-import { cardsNow, lineSlot, turnLinesNow } from './reply-card-decision.js';
+import { cardsNow, lineSlot, saysTheDecision, turnLinesNow } from './reply-card-decision.js';
 import { cardStreamNow } from './card-stream-switch.js';
 import type { ThreadsFile } from './threads-model.js';
 
@@ -64,8 +64,10 @@ export function partsFromTurn(cards: readonly CardTag[], messages: readonly stri
   let wholeTaken = false;
   const turned = cards.map((c) => {
     if (!wordless(c) || c.merge) return c;
-    // A decision takes them only from a line that asks (turn-words.ts cardsWithWords): "Looking into it" is no description of what he decides.
-    if (c.state === 'needs' && !byMessage.some((r) => r.cards.some((x) => x.thread === c.thread && x.state === 'needs' && !!replyPartText(x.part)))) return c;
+    if (c.state === 'needs') {
+      const t = file?.threads.find((x) => x.id === c.thread);
+      if (!byMessage.some((r) => r.cards.some((x) => x.thread === c.thread && !x.merge && !!replyPartText(x.part) && saysTheDecision(t, x)))) return c;
+    }
     // The turn's words for its thread, by the turn's one rule (lib/card-turn.ts joinTurnWords).
     const { words, total } = turnWordsOf(byMessage, c.thread, { max: REPLY_PART_MAX });
     return replyPartText(words) ? { ...c, part: words, ...(total !== undefined ? { turnTotal: total } : {}) } : c;

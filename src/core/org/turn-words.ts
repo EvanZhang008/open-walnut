@@ -13,7 +13,7 @@
 import type { CardTag } from '../../lib/card-tag.js';
 import { closesNow, joinTurnWords, takesTurnWords } from '../../lib/card-turn.js';
 import { plainStateLine } from '../../lib/card-merge-line.js';
-import { cardsNow, lineSlot, mergeDoneAlready } from './reply-card-decision.js';
+import { cardsNow, lineSlot, mergeDoneAlready, saysTheDecision } from './reply-card-decision.js';
 import { REPLY_PART_MAX, replyPartText } from './reply-part.js';
 import { mergeLineRefused } from './thread-agent-files-switch.js';
 import { threadIdNow, type ThreadsFile } from './threads-model.js';
@@ -157,8 +157,7 @@ export function cardsWithWords(after: ThreadsFile, cards: readonly CardTag[], li
     }
     const left = on.map(leftState).find(Boolean);
     const carried = left ? { carriedState: left } : {};
-    // A decision's own words are those of a line that asks: a line before it that goes on says nothing of what he decides.
-    const asks = into?.part?.trim() || own.find((p) => p.c.state === 'needs')?.text;
+    const asks = into?.part?.trim() || own.find((p) => saysTheDecision(after.threads.find((t) => t.id === to), p.c))?.text;
     if (into && takesTurnWords({ ...into, part: asks })) {
       const { turnTotal: _t, ...rest } = into;
       const news = into.state === 'done' && on.some(isNews);

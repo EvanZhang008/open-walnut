@@ -21,7 +21,7 @@ import { linesNow, patchHandsToUser, THREAD_ASK_MAX, THREAD_TITLE_MAX, threadIdN
 import { closedByHim, opensForLine } from './thread-closed-by.js';
 import { noteLineWrote, opWroteThisTurn, type TurnBound } from './reply-card-op.js';
 import { descriptionNow, replyIsCardNow } from './reply-is-card-switch.js';
-import { replyPartText } from './reply-part.js';
+import { endsMatter, replyPartText } from './reply-part.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { queuedLines, queuedUnread } from './reply-queued.js';
 import { asksHim } from './ask-alike.js';
@@ -155,6 +155,15 @@ export function summaryIsTheDecisions(t: DecisionThread): boolean {
   const his = lastHisMessage({ messages: t.messages ?? [], options: t.options, letter: t.letter });
   return !!his && ms(his.at) > ms(t.needsAt) && ms(t.replyAt) <= ms(his.at);
 }
+
+/**
+ * Whether the words of `line`, a line of the turn on thread `t`, are what a decision line with no words of its own says
+ * under its question: those of a line that asks, or that brings him something. A line that only goes on ("Looking into it")
+ * says nothing of what he decides, so a thread that holds this decision's description keeps it; one that holds none takes
+ * those words too, for no other place takes them. The one rule of both readers (reply-card-earlier.ts, turn-words.ts). Pure.
+ */
+export const saysTheDecision = (t: DecisionThread | undefined, line: Pick<CardTag, 'state' | 'update'>): boolean =>
+  line.state === 'needs' || endsMatter(line.state) || !!line.update || !t || !summaryIsTheDecisions(t);
 
 /**
  * A decision line as the thread_update it stands for. Its question is never the card's summary

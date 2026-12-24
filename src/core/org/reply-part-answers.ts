@@ -191,10 +191,11 @@ function partAnswer(s: Pick<PartLine, 'state' | 'carriedState'>, kept: string, w
  * What the reply the card's line `c` wrote on its thread holds once the turn's answers are filed (CardReply): the newest
  * group's words, under the messages those answer, with the pieces no answer took (`filed`: the messages each group's line
  * was filed under). Known by the pieces, never read back from a text. None for a line that wrote no words of the reply:
- * one with no state, or with a summary of its own; nor when no answer is filed (the card's reply alone holds the words).
+ * one with no state, or a decision with a summary of its own (needsPatch; any other line's summary is its latest line:
+ * reply-part.ts partWords); nor when no answer is filed (the card's reply alone holds the words).
  */
 function noteCardReply(replies: Map<string, CardReply>, c: CardLine, groups: readonly PieceGroup[], filed: ReadonlyMap<PartLine, readonly string[]>): void {
-  if (!c.state || c.summary?.trim() || !filed.size) return;
+  if (!c.state || (c.state === 'needs' && c.summary?.trim()) || !filed.size) return;
   const newest = groups.at(-1)!;
   const under = filed.get(newest.line) ?? [];
   const kept = groups.filter((g) => g === newest || !filed.has(g.line)).flatMap((g) => g.pieces);
