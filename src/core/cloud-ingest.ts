@@ -25,6 +25,7 @@ import { fetchErrorCode, fetchErrorDetail, fetchErrorText, isFetchAbort } from '
 import { awakeTimeoutSignal } from '../lib/awake-deadline.js'
 import { thisMachine } from './own-machine.js'
 import { answered, noteRoundFailure, noteRoundReached, noteWriteTaken } from './replication/round-outage.js'
+import { SEND_WITHDRAWN, type SendLeave } from './replication/send-withdrawn.js'
 import { DISK_FULL_ERROR, DISK_FULL_STATUS } from './replication/disk-full.js'
 import { accountDoorsGuarded, assertOutwardDoor, outwardDoorRefusal } from './leader/switch/doors.js'
 import {
@@ -248,7 +249,7 @@ export async function cloudReplicaAvailable(): Promise<boolean> {
  * answers: in a slot, that left the transcripts and the copies one of the two. Who may read its texts
  * was asked just before, and a slot to wait for, or a second send, would leave that answer behind.
  */
-export async function postToCloudReplica(payload: Record<string, unknown>, opts: { timeoutMs?: number; direct?: boolean } = {}): Promise<CloudReplicaReply> {
+export async function postToCloudReplica(payload: Record<string, unknown>, opts: { timeoutMs?: number; direct?: boolean } & SendLeave = {}): Promise<CloudReplicaReply> {
   // The outward door: a machine without the write permission writes nothing into the companion's copy.
   const refused = accountDoorsGuarded() ? outwardDoorRefusal('companion-upload', 'replica') : null
   if (refused) return { ok: false, outcome: 'failed', error: refused }
@@ -267,6 +268,7 @@ export async function postToCloudReplica(payload: Record<string, unknown>, opts:
       body,
       signal: AbortSignal.timeout(opts.timeoutMs ?? timeoutMs),
     })
+    if (opts.stillMay && !await opts.stillMay()) return { ok: false, outcome: 'failed', error: SEND_WITHDRAWN }
     const res = await (opts.direct ? send() : sendStep(send))
     status = res.status
     const json = await res.json().catch(() => null) as Record<string, unknown> | null

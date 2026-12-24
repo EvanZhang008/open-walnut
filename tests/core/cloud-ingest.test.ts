@@ -377,6 +377,13 @@ describe('the documented limits', () => {
     expect((await Promise.all(embeds)).every((r) => r.ok)).toBe(true)
   })
 
+  it('a step that lost its leave before it was written is not sent', async () => {
+    point()
+    expect(await postToCloudReplica({ kind: 'search', op: 'embed' }, { direct: true, stillMay: async () => false })).toEqual({ ok: false, outcome: 'failed', error: 'send_withdrawn' })
+    expect(seen).toHaveLength(0)
+    expect(await postToCloudReplica({ kind: 'search', op: 'embed' }, { direct: true, stillMay: async () => true })).toMatchObject({ ok: true })
+  })
+
   it('a direct step whose connection breaks is not sent again', async () => {
     point()
     resets = 1

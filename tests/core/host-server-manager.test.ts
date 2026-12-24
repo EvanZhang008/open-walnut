@@ -6,6 +6,7 @@
  * host-server-target.test.ts, the real install and start of the compiled file in
  * host-server-file-e2e.test.ts; a whole host server in tests/e2e/host-server-e2e.test.ts.
  */
+import type { SendLeave } from '../../src/core/replication/send-withdrawn.js'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
 import http from 'node:http'
@@ -45,7 +46,7 @@ let settings: HostServerSettings
 let tunnelPort = 5555
 let released: string[] = []
 let held: string[] = []
-let targets: Array<{ id: string; post?: (body: Record<string, unknown>) => Promise<Response>; copies?: () => Promise<Record<string, boolean> | undefined> }> = []
+let targets: Array<{ id: string; post?: (body: Record<string, unknown>, opts?: SendLeave) => Promise<Response>; copies?: () => Promise<Record<string, boolean> | undefined> }> = []
 /** Each `ready` the copy target heard: `<host>` or `<host> restarted`. */
 let readies: string[] = []
 
@@ -296,6 +297,9 @@ describe('host server manager', () => {
     expect(await res.json()).toEqual({ ok: true, need: [] })
     expect(host.streams).toEqual(['follower:replica'])
     expect(posted).toEqual([{ url: '/bridge/replica', body: JSON.stringify({ op: 'sync', kind: 'tasks', entries: [] }) }])
+    // One that lost its leave while the stream opened: asked once it is open, and nothing is written.
+    await expect(targets[0]!.post!({ op: 'embed' }, { stillMay: async () => { expect(host.streams).toHaveLength(2); return false } })).rejects.toThrow('send_withdrawn')
+    expect(posted).toHaveLength(1)
     // The host's choice of copied kinds (its Settings row) reaches the copy kinds, read at each round (WP4).
     expect(await targets[0]!.copies!()).toBeUndefined()
     settings = { ...settings, copies: { inbox_bodies: true, boards: false } }

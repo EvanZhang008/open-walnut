@@ -30,6 +30,7 @@ import type { CloudReplicaReply } from '../cloud-ingest.js'
 import type { ReplicaTarget } from './replica-targets.js'
 import { noteRoundFailure, noteRoundReached } from './round-outage.js'
 import type { SearchCopyFilter } from './search-copy-filter.js'
+import { SEND_WITHDRAWN } from './send-withdrawn.js'
 import { EMBED_MAX_CHARS, EMBED_MAX_TEXTS, vectorsFromWire, type EmbedRole } from './search-embed-wire.js'
 
 const SCOPE = 'search embed'
@@ -114,7 +115,7 @@ interface Follower {
 }
 
 type StepOutcome = { ok: true; vectors: Int8Array[]; reply: Record<string, unknown> }
-  | { ok: false; busy: boolean; /** The step itself failed, whoever's fault. */ failed?: boolean; /** Its model was not loaded. */ cold?: boolean }
+  | { ok: false; busy: boolean; /** The step itself failed, whoever's fault. */ failed?: boolean; /** Its model was not loaded. */ cold?: boolean; /** Nothing was sent: it may not read these texts now. */ withdrawn?: boolean }
 
 const plainSleep = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms).unref?.() })
 
@@ -202,10 +203,11 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
     return times >= DOC_TRIES
   }
 
-  async function step(target: ReplicaTarget, role: EmbedRole, texts: string[], space: EmbedSpace): Promise<StepOutcome> {
+  async function step(target: ReplicaTarget, role: EmbedRole, texts: string[], space: EmbedSpace, stillMay?: () => Promise<boolean>): Promise<StepOutcome> {
     const r = await target.post(
       { kind: 'search', op: 'embed', role, space, texts, ...(role === 'query' ? { waitMs: QUERY_WAIT_MS } : {}) },
-      { timeoutMs: role === 'query' ? QUERY_WAIT_MS + 2_000 : PASSAGE_TIMEOUT_MS, direct: true },
+      { timeoutMs: role === 'query' ? QUERY_WAIT_MS + 2_000 : PASSAGE_TIMEOUT_MS, direct: true, // Not readable just then is a no: nothing left, and the follower did nothing wrong.
+        ...(stillMay ? { stillMay: () => stillMay().catch(() => false) } : {}) },
     ).catch((err): CloudReplicaReply => ({ ok: false, outcome: 'failed', error: err instanceof Error ? err.message : String(err) }))
     if (r.ok) {
       const vectors = vectorsFromWire(r.reply.vectors, texts.length, space.dims)
@@ -221,6 +223,7 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
       return { ok: true, vectors, reply: r.reply }
     }
     switch (r.error) {
+      case SEND_WITHDRAWN: return { ok: false, busy: false, withdrawn: true }
       case 'embed_busy': {
         if (role === 'passage') stateOf(target.id).paceUntil = now() + (Number(r.body?.retryMs) || 1_000)
         return { ok: false, busy: true, cold: r.body?.cold === true }
@@ -269,7 +272,10 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
       await waitForPace(f)
       sample = sample.filter(await readerOf(target))
       if (sample.length === 0) break
-      const r = await step(target, 'passage', sample.map((p) => p.text.slice(0, EMBED_MAX_CHARS)), space)
+      const sending = sample
+      const r = await step(target, 'passage', sample.map((p) => p.text.slice(0, EMBED_MAX_CHARS)), space, async () => sending.every(await readerOf(target)))
+      // One of them may not go there any more: asked again without it.
+      if (!r.ok && r.withdrawn) continue
       if (!r.ok) return r.busy ? 'busy' : 'no'
       pace(f, r.reply)
       r.vectors.forEach((vec, i) => { least = Math.min(least, cosineInt8(vec, sample[i]!.vec)) })
@@ -323,11 +329,12 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
       await waitForPace(f)
       const proof = await proven(target, space)
       if (proof !== 'yes') { busy ||= proof === 'busy'; continue }
-      // The last word on who may read it. From here nothing waits for a turn: the text goes out in this
-      // step (`direct`), after its address is looked up and its few KB are packed.
-      if (!(await readerOf(target))(doc)) { kept = true; continue }
+      // Asked before the way there is opened, and once more when it is, right before the text is written
+      // (`stillMay`: a host's stream can wait 25 s for its lane).
+      const mayRead = async (): Promise<boolean> => (await readerOf(target))(doc)
+      if (!await mayRead()) { kept = true; continue }
       const since = now()
-      const r = await step(target, 'passage', texts.slice(0, EMBED_MAX_TEXTS), space)
+      const r = await step(target, 'passage', texts.slice(0, EMBED_MAX_TEXTS), space, mayRead)
       if (r.ok) {
         pace(f, r.reply)
         // A cold one is its model's load, not its speed.
@@ -339,6 +346,7 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
         docsLeft.delete(key)
         return { rows: r.vectors, by: target.id }
       }
+      kept ||= r.withdrawn === true
       busy ||= r.busy
       failed ||= r.failed === true
       if (f.recheck) crashed.push(f)

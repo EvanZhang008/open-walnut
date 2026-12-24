@@ -13,6 +13,7 @@ import { createSearchEmbedLeader, type EmbedFollowerStatus, type SearchEmbedLead
 import { searchCopyFilterFor } from '../../../src/core/replication/search-copy-filter.js'
 import { hostPrivacyOf } from '../../../src/core/replication/host-private.js'
 import { _resetRoundOutagesForTesting } from '../../../src/core/replication/round-outage.js'
+import { SEND_WITHDRAWN } from '../../../src/core/replication/send-withdrawn.js'
 import type { ReplicaTarget } from '../../../src/core/replication/replica-targets.js'
 import type { CloudReplicaReply } from '../../../src/core/cloud-ingest.js'
 import { drainBackfill, makeTempDir } from '../../lib/text-embed-index.js'
@@ -396,6 +397,29 @@ describe('what a wait or a failed read leaves', () => {
     expect(await l.passages(['now private'], doc(PUBLIC), SPACE)).toBe('kept')
     expect(events).toContain('waited')
     expect(sent).toEqual([])
+  })
+
+  it('sends no text of a doc that was taken out while the way to a host opened, a compared one neither', async () => {
+    const written: string[][] = []
+    const notHeld = new Set<string>()
+    let during: () => void = () => {}
+    // As core/host-server/manager.ts posts: the stream opens first, then it asks, then it writes.
+    const host: ReplicaTarget = { ...target('host:big'), post: async (payload, opts) => {
+      during()
+      if (opts?.stillMay && !await opts.stillMay()) return { ok: false, outcome: 'failed', error: SEND_WITHDRAWN }
+      written.push(payload.texts as string[])
+      return right(payload)
+    } }
+    const second = { kind: 'task', ref: 'second', text: 'known too', vec: textVec('known too') }
+    const l = leader([host], { filterFor: async () => ({ mayHold: (key) => !notHeld.has(key) }), storedPassages: async (_n, allow) => [KNOWN, second].filter(allow) })
+    during = () => { notHeld.add('task:second') }
+    expect(await l.passages(['open text'], doc('fine'), SPACE)).toMatchObject({ by: 'host:big' })
+    expect(written).toEqual([[KNOWN.text], ['open text']])
+    during = () => { notHeld.add('task:now-private') }
+    expect(await l.passages(['private text'], doc('now-private'), SPACE)).toBe('kept')
+    expect(written).toHaveLength(2)
+    // No fault of the follower's: it does not rest.
+    expect(await l.passages(['more'], doc('fine'), SPACE)).toMatchObject({ by: 'host:big' })
   })
 
   it('asks nobody for 30 s after the filter could not be read, then again', async () => {

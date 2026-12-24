@@ -17,6 +17,7 @@ import type { CloudReplicaReply } from '../cloud-ingest.js'
 import type { FollowerKind } from '../server-role.js'
 import { onOutwardDoorsOpened } from '../leader/switch/doors.js'
 import { forgetTarget } from './replica-status.js'
+import type { SendLeave } from './send-withdrawn.js'
 
 export interface ReplicaTarget {
   /** 'companion' | `host:<hostKey>` */
@@ -25,7 +26,7 @@ export interface ReplicaTarget {
   /** For Settings: "Cloud companion", a host's label. */
   label: string
   /** `direct`: sent now and once, not behind the copies' own uploads (cloud-ingest.ts): texts to embed. */
-  post(payload: Record<string, unknown>, opts?: { timeoutMs?: number; direct?: boolean }): Promise<CloudReplicaReply>
+  post(payload: Record<string, unknown>, opts?: { timeoutMs?: number; direct?: boolean } & SendLeave): Promise<CloudReplicaReply>
   /** Set up and reachable enough to build a manifest for. */
   available(): Promise<boolean>
   /**

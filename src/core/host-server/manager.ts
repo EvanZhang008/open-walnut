@@ -67,6 +67,7 @@ import {
   walnutDirs, walnutDirsOf, walnutDirsScript,
 } from './install.js'
 import { DEFAULT_UPDATE_MAX_BEHIND_MS, DEFAULT_UPDATE_QUIET_MS, heldNotice, updateHold } from './update-hold.js'
+import { SEND_WITHDRAWN } from '../replication/send-withdrawn.js'
 import { requestOver } from './request-over.js'
 import { hostProgramRun, hostServerEnvOf, runsPluginBackends, withMachineWitnessDoor, withPluginBackends } from './replica-run.js'
 import { FOLLOWER_FLOORS, judgeFollowerRoom, roomProbeScript, type FollowerGateReason } from './eligibility.js'
@@ -1377,6 +1378,8 @@ export function createHostServerManager(deps: ManagerDeps) {
         const h = hosts.get(hostKey)
         if (!h?.connected) throw new Error('the host is not connected')
         const stream = await h.openStream('follower', 'replica')
+        // The stream may have waited for the lane or the link: a text no longer this host's stays here.
+        if (opts?.stillMay && !await opts.stillMay()) { stream.destroy(); throw new Error(SEND_WITHDRAWN) }
         return requestOver(stream, 'POST', '/bridge/replica', Buffer.from(JSON.stringify(body)), opts?.timeoutMs ?? 60_000)
       }, async () => (await deps.settingsOf(hostKey))?.copies)
       // Already running (a server that ran on through this Mac's restart): no phase change will say so.

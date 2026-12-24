@@ -278,7 +278,7 @@ export interface ManagerDeps {
   /** Copies for the follower (core/replication/replica-targets.ts); `ready` once its server answers. */
   registerTarget?(
     hostKey: string,
-    post: (body: Record<string, unknown>, opts?: { timeoutMs?: number }) => Promise<Response>,
+    post: (body: Record<string, unknown>, opts?: { timeoutMs?: number } & import('../replication/send-withdrawn.js').SendLeave) => Promise<Response>,
     /** The host's choice of copied kinds, read at each round (its Settings row). */
     copies?: () => Promise<Record<string, boolean> | undefined>,
   ): HostCopyTarget
