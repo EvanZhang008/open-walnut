@@ -24,6 +24,13 @@ describe('page vitals', () => {
     expect(Number.isFinite(v.imgMpx) && Number.isFinite(v.scrollMpx)).toBe(true)
   })
 
+  it('counts the animations held because they are out of view, not the ones a hidden box holds', () => {
+    const { document, window } = page('<i data-motion-held="view"></i><i data-motion-held="view"></i><i data-motion-held=""></i><i></i>')
+    const on = (el: Element) => ({ animationName: 'task-working-pulse', effect: { target: el } })
+    Object.assign(document, { getAnimations: () => [...Array.from(document.querySelectorAll('i')).map(on), { constructor: { name: 'Animation' }, effect: null }] })
+    expect(readPageVitals(document, window)).toMatchObject({ anims: 5, animsHeldOut: 2 })
+  })
+
   it('adds a store\'s own probe, and a probe that throws never breaks the sample', () => {
     const { document, window } = page('<div></div>')
     const off = registerPageVital('historyRows', () => 42)

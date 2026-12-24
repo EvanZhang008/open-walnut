@@ -17,6 +17,7 @@ import { log } from './log';
 import { collectLayerCandidates } from './page-layer-candidates';
 import { pressServed } from './press-served';
 import { installCanvasCensus, readCanvasCensus } from './canvas-census';
+import { heldOutOfView } from './hidden-motion';
 import { installFrameCensus, readFrameCensus } from './frame-census';
 
 const SAMPLE_MS = 5 * 60_000;
@@ -43,6 +44,8 @@ export interface PageVitals {
   msgRows: number;
   anims: number;
   topAnims: string;
+  /** Of `anims`, the endless ones held because they are out of view (utils/hidden-motion.ts). */
+  animsHeldOut: number;
   imgs: number;
   imgMpx: number;
   canvases: number;
@@ -62,11 +65,14 @@ export function readPageVitals(doc: Document = document, win: Window = window): 
   const canvases = Array.from(doc.getElementsByTagName('canvas'));
   const animNames = new Map<string, number>();
   let anims = 0;
+  let animsHeldOut = 0;
   try {
     for (const a of doc.getAnimations?.() ?? []) {
       anims++;
       const name = (a as Animation & { animationName?: string }).animationName || a.constructor.name;
       animNames.set(name, (animNames.get(name) ?? 0) + 1);
+      const on = (a.effect as KeyframeEffect | null)?.target;
+      if (on && heldOutOfView(on)) animsHeldOut++;
     }
   } catch { /* no Web Animations */ }
   let scrollMpx = 0;
@@ -81,6 +87,7 @@ export function readPageVitals(doc: Document = document, win: Window = window): 
     msgRows: doc.querySelectorAll('.session-msg').length,
     anims,
     topAnims: [...animNames].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([n, c]) => `${n}=${c}`).join(','),
+    animsHeldOut,
     imgs: imgs.length,
     imgMpx: round1(imgs.reduce((s, i) => s + mpx(i.naturalWidth, i.naturalHeight), 0)),
     canvases: canvases.length,
