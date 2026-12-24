@@ -23,7 +23,7 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { RAIL, openLead, preparePage } from './thread-leave-stay-helpers'
 import { T } from './thread-look-helpers'
-import { ALL_FLAGS, PHONE, VIEWS, WIDE, back, blankRow, cleanPlaces, openPane, openTask, panelOf, paneScope, railScope, readAtMiddle, record, rowOf, seedPlaces, setFull, showPane, walked, type Scope, type Seeded } from './thread-place-helpers'
+import { ALL_FLAGS, PHONE, VIEWS, WIDE, back, blankRow, cleanPlaces, openPane, openTask, panelOf, paneScope, railScope, readAtMiddle, record, rowOf, scrollsSeen, seedPlaces, setFull, showPane, walked, watchScrolls, type Scope, type Seeded } from './thread-place-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 /** PLACE_ONLY=<surface>:<walk> (pane:other): only those walks, for one more look at a part of the table. */
@@ -105,6 +105,7 @@ async function leaveAndBack(page: Page, scope: Scope, walk: Walk, phone: boolean
   await openTask(page, s!.pane)
   // The pane closed with its sheet or its chat: opened again by its chip, as he would (full screen again).
   const closed = await showPane(page, s!.pane)
+  await watchScrolls(page, scope)
   if (full) await setFull(page, s!.pane.sid, true)
   return `${full ? 'full screen left, ' : ''}another task from the task list's search, then this one (${left ? 'the pane left the page' : 'the pane stayed on the page'}${closed ? ', and was opened again by its chip' : ''})`
 }
@@ -121,7 +122,8 @@ async function walkAll(page: Page, scope: Scope, size: { width: number; height: 
         if (!was) return null
         const how = await leaveAndBack(page, scope, walk, phone)
         const { now, diff } = await back(page, scope, view, was)
-        return rowOf(blank, how, was, now, diff)
+        // Measuring: who moved a list that did not come back (the writes since it was drawn again).
+        return rowOf(blank, how, was, now, diff, diff === null || diff > 1 ? await scrollsSeen(page) : '')
       })
       // The next walk starts from the list's own page.
       if (scope.name === 'pane' && await page.getByTestId('org-page').isVisible().catch(() => false)) await page.locator('.sidebar-nav a[href="/"]').first().click().catch(() => {})

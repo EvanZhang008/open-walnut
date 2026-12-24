@@ -276,3 +276,37 @@ export const keptPlace = (page: Page, list: string, view: View): Promise<string>
     return at ? JSON.stringify(at[view] ?? null) : 'no place kept for this list'
   } catch (e) { return String(e) }
 }, { list, view })
+
+/**
+ * The measuring mode's own look at who moves a list: from now on every write of the scroll position
+ * of the box `scope` scrolls in is kept with where it came from (the page's own code is not changed:
+ * the write goes through as it was made). Each call starts the record again; a load of the page ends it.
+ */
+export async function watchScrolls(page: Page, scope: Scope): Promise<void> {
+  if (!MEASURE) return
+  await page.evaluate((sel) => {
+    const w = window as unknown as { __placeBox?: string; __placeWrites?: string[] }
+    w.__placeBox = sel
+    if (w.__placeWrites) { w.__placeWrites.length = 0; return }
+    const writes: string[] = (w.__placeWrites = [])
+    const own = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')!
+    Object.defineProperty(Element.prototype, 'scrollTop', {
+      configurable: true,
+      get: own.get,
+      set(this: Element, v: number) {
+        if (w.__placeBox && this.matches(w.__placeBox) && writes.length < 40) {
+          const from = (new Error().stack ?? '').split('\n').slice(2, 6).map((l) => l.trim().replace(/^at /, '').replace(/\(?https?:\/\/[^/]+\//, '').replace(/\?[^:)]*/, '').replace(/\)$/, '').slice(0, 80)).join(' < ')
+          writes.push(`${Math.round(own.get!.call(this) as number)} to ${Math.round(v)} by ${from}`)
+        }
+        own.set!.call(this, v)
+      },
+    })
+  }, scope.box)
+}
+
+/** The writes kept since watchScrolls, as text ('' outside the measuring mode, or after a load of the page). */
+export const scrollsSeen = async (page: Page): Promise<string> => {
+  if (!MEASURE) return ''
+  const seen = await page.evaluate(() => (window as unknown as { __placeWrites?: string[] }).__placeWrites ?? null).catch(() => null)
+  return seen === null ? 'writes: not watched (the page loaded again)' : `writes (${seen.length}): ${seen.join(' | ') || 'none'}`
+}

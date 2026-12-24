@@ -19,7 +19,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { setPanelMode } from './draft-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
-import { MEASURE, PHONE, VIEWS, WIDE, back, blankRow, cleanPlaces, keptPlace, openOnly, openTask, panelOf, readAtMiddle, rowOf, seedPlaces, walked, type Made, type Scope, type Seeded, type View } from './thread-place-helpers'
+import { MEASURE, PHONE, VIEWS, WIDE, back, blankRow, cleanPlaces, keptPlace, openOnly, openTask, panelOf, readAtMiddle, rowOf, scrollsSeen, seedPlaces, walked, watchScrolls, type Made, type Scope, type Seeded, type View } from './thread-place-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 let s: Seeded | undefined
@@ -57,7 +57,7 @@ const twoPanels = (page: Page) => () => setPanelMode(page, '2')
 
 /** What the tab kept for the pane's list, beside a row that did not come back (the measuring mode only). */
 const kept = async (page: Page, view: View, diff: number | null): Promise<string> =>
-  (MEASURE && (diff === null || diff > 1) ? `kept: ${await keptPlace(page, `threads-only/${s!.pane.task}`, view)}` : '')
+  (MEASURE && (diff === null || diff > 1) ? `kept: ${await keptPlace(page, `threads-only/${s!.pane.task}`, view)}; ${await scrollsSeen(page)}` : '')
 
 test('two chats side by side, 1440 x 900: a third task opened leaves the list at the row he read, in every view', async ({ page }) => {
   const scope = await openOnly(page, WIDE, [s!.pane, s!.aside], twoPanels(page))
@@ -72,6 +72,8 @@ test('two chats side by side, 1440 x 900: a third task opened leaves the list at
       const was = await readAtMiddle(page, scope, blank)
       if (!was) return null
       await markBox(page, scope)
+    await watchScrolls(page, scope)
+      await watchScrolls(page, scope)
       const chats = await page.locator('.main-page-session-column .session-panel[data-session-id]').count()
       await openTask(page, next)
       await framesDrawn(page, 20)
@@ -91,6 +93,7 @@ async function backWalk(page: Page, scope: Scope, view: View, walk: string, othe
     const was = await readAtMiddle(page, scope, blank)
     if (!was) return null
     await markBox(page, scope)
+    await watchScrolls(page, scope)
     const to = await other()
     await openTask(page, to)
     await framesDrawn(page, 20)
