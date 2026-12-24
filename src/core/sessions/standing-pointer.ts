@@ -9,6 +9,7 @@ import { asksOnceOn, privacyAllows } from '../ask-repeat.js';
 import { asksHim } from '../org/ask-alike.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { askKey } from '../same-ask.js';
+import { tasksByIdOf } from '../tasks-by-id.js';
 import type { Task } from '../types.js';
 import { endedHow, standingTellOn, standingPassKnownOff } from './standing-asks.js';
 import { followedPlace } from './standing-follow.js';
@@ -54,7 +55,7 @@ export async function standingPlaceFor(task: Task, named: string, ask: string, a
     && (!held.ended || (!!held.how && askKey(ask) === askKey(task.status_report?.ask)))) {
     return { node: prev.taskId, with: held.with, ...(prev.quiet ? { quiet: true } : {}) };
   }
-  const byId = new Map(all.map((t) => [t.id, t]));
+  const byId = tasksByIdOf(all);
   const threadsOf = async (node: string) => (await import('../org/threads-store.js')).readThreads(node).then((f) => f.threads, () => undefined);
   // The newest first: of two places of one node, the one it was told of last.
   for (const m of marks.filter((x) => follows(x, named)).reverse()) {
