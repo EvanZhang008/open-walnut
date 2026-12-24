@@ -91,6 +91,10 @@ enum LocalDataReset {
     /// rather than deleting files the log is about to append to.
     static let logFiles: Set<String> = ["walnut-applog.jsonl", "walnut-applog.cursor"]
 
+    static func keepsSupportEntry(_ name: String) -> Bool {
+        logFiles.contains(name) || isSystemOwned(name)
+    }
+
     #if DEBUG
     /// Tests only: where a disconnect inside a hosted test sweeps, so it cannot
     /// wipe the host app's own preferences.
@@ -159,8 +163,8 @@ enum LocalDataReset {
     /// The generation the caches on disk belong to (the persistent domain, never the argument's).
     static let uiTestGenerationSeenKey = "walnut.uiTestCacheGenerationSeen"
 
-    /// A UI test's first launch drops the copies of a server's data an earlier test left, before
-    /// any store reads one: Caches is swept as a disconnect sweeps it (the list copies behind
+    /// A UI test's first launch drops what an earlier test left on disk, before any store reads it:
+    /// the unsent work in Application Support, and the copies of a server's data: Caches is swept as a disconnect sweeps it (the list copies behind
     /// every store, letter bodies, session media, attachments, and whatever a later cache adds).
     /// A relaunch in the same test keeps its own. UI tests share one simulator and the same
     /// fixture ids, and a launch paints each store's copy before it asks the server, so a test of
@@ -171,7 +175,12 @@ enum LocalDataReset {
     static func eraseCachesForNewUITest(defaults: UserDefaults = .standard, locations explicit: Locations? = nil) -> [String]? {
         guard let generation = defaults.string(forKey: uiTestGenerationArgument), !generation.isEmpty,
               defaults.string(forKey: uiTestGenerationSeenKey) != generation else { return nil }
-        let removed = sweep((explicit ?? defaultLocations).caches, keep: keepsCacheEntry)
+        var removed = sweep((explicit ?? defaultLocations).caches, keep: keepsCacheEntry)
+        // Nor on what an earlier test's person committed and nothing delivered (`DurableStore`, the
+        // kept recordings, queued sends). CI run 51548800638: a take the voice tests recorded was
+        // sent again at the next test's launch, failed, and its "Not Sent" sheet covered the tab bar
+        // ViewMemoryUITests taps.
+        removed += sweep((explicit ?? defaultLocations).applicationSupport, keep: keepsSupportEntry)
         // Nor on the session an earlier test pushed over the chat (`ChatPlace`): kept views are
         // forgotten (ViewMemory), and this place is the Chat tab's, kept apart from them. CI run
         // 47130483839: a Threads test opened a session by push, and the next test's Chat tab
@@ -368,7 +377,7 @@ enum LocalDataReset {
 
     private static func sweepFolders(_ locations: Locations) -> [String] {
         var removed: [String] = []
-        removed += sweep(locations.applicationSupport, keep: { logFiles.contains($0) || isSystemOwned($0) })
+        removed += sweep(locations.applicationSupport, keep: keepsSupportEntry)
         removed += sweep(locations.caches, keep: keepsCacheEntry)
         removed += sweep(locations.temporary, keep: isSystemOwned)
         removed += sweep(locations.documents, keep: { _ in false })

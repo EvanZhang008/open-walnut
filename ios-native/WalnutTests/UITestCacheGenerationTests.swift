@@ -90,6 +90,27 @@ final class UITestCacheGenerationTests: XCTestCase {
         XCTAssertNotNil(locations.defaults.object(forKey: OrgBriefSeen.key), "a relaunch in the same test lost the Brief it read")
     }
 
+    /// CI run 51548800638: a recording an earlier test never sent was offered over the next test's tab bar.
+    func testANewTestForgetsTheUnsentWorkAnEarlierTestLeft() throws {
+        let (locations, defaults) = try scratch()
+        let store = locations.applicationSupport.appendingPathComponent("WalnutDurable", isDirectory: true)
+        let log = locations.applicationSupport.appendingPathComponent(try XCTUnwrap(LocalDataReset.logFiles.first))
+        func leave() throws {
+            try FileManager.default.createDirectory(at: store, withIntermediateDirectories: true)
+            try Data("[]".utf8).write(to: store.appendingPathComponent("\(TalkOutbox.storeKey).json"))
+        }
+        try leave()
+        try Data().write(to: log)
+        defaults.set("test-1", forKey: LocalDataReset.uiTestGenerationArgument)
+        _ = LocalDataReset.eraseCachesForNewUITest(defaults: defaults, locations: locations)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.path), "an earlier test's unsent take reached a new test")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: log.path), "the log's own file is the log's to empty")
+        // A relaunch inside the test keeps what it left unsent.
+        try leave()
+        _ = LocalDataReset.eraseCachesForNewUITest(defaults: defaults, locations: locations)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.path), "a relaunch in the same test lost its unsent take")
+    }
+
     func testALaunchOutsideAUITestErasesNothing() throws {
         let (locations, defaults) = try scratch()
         XCTAssertNil(LocalDataReset.eraseCachesForNewUITest(defaults: defaults, locations: locations))
