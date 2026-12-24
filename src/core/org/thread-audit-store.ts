@@ -45,8 +45,10 @@ export interface DayCounts {
   passes?: number; found?: KindCounts; reported?: KindCounts; fixed?: KindCounts; calls?: number; callMs?: number;
   /** Lines read by the Done check, per class it gave (result, handed, ...; none: no answer), and the reads' milliseconds. */
   done?: Record<string, number>; doneMs?: number;
-  /** Of those reads: verdicts that came after the Stop check stopped waiting (told at the turn's end), and reads with no answer by their cap. */
-  doneLate?: number; doneTimedOut?: number;
+  /** Of those reads: the ones with no answer by their cap. */
+  doneTimedOut?: number;
+  /** Older days only: verdicts that came after the Stop check stopped waiting, as they were written. */
+  doneLate?: number;
 }
 
 const isStr = (v: unknown): v is string => typeof v === 'string';

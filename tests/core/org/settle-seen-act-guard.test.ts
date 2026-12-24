@@ -60,7 +60,7 @@ const READERS: Record<string, string> = {
   'src/core/org/reply-part-answers.ts actsOn': 'the words under his act hold nothing for him (forAct, no holding words)',
   'src/core/org/thread-requests-write.ts reactionOf': 'his act is a reaction, never a numbered request',
   'src/core/org/act-reply-read.ts actWholeReply': 'a whole reply under his act is read by the Done check, and settles as no result',
-  'src/core/org/thread-ended.ts hisWordOpen': 'his act is no word of his left open (the sweeps and the settled rule hold no card for it)',
+  'src/core/org/thread-ended.ts hisOpenWords': 'his act is no word of his left open (the sweeps and the settled rule hold no card for it)',
   'src/core/org/thread-answer-facts.ts asksAnswer': 'his act asks no answer: the card face never draws it as a question with no answer yet',
 }
 /** Readings of his words that are no reading of the act. */
@@ -68,7 +68,7 @@ const TEXT_READS = /\b(readsAsPlainReaction|readsAsThanks|isPlainReaction|readsA
 /** The readers that keep an older text rule for messages with no mark (read after the mark). */
 const MARK_FIRST: Record<string, RegExp> = {
   'src/core/org/thread-requests-write.ts reactionOf': /\{\s*if \(actMarked\(m\)\) return 'reaction';/,
-  'src/core/org/thread-ended.ts hisWordOpen': /!actMarked\(m\) && !isPlainReaction\(m\.text\)/,
+  'src/core/org/thread-ended.ts hisOpenWords': /!actMarked\(m\) && !isPlainReaction\(m\.text\)/,
   'src/core/org/thread-answer-facts.ts asksAnswer': /m\.via !== 'letter' && !actMarked\(m\) && !\(m\.text !== undefined && readsAsPlainReaction\(m\.text\)\)/,
 }
 
@@ -240,7 +240,7 @@ describe('his act is read by its mark, decided once when filed', () => {
     // The chat's own composer: his thanks joined to the newest answer is his act too (QA r33).
     expect(acted).toContain('chat joined')
   })
-  // Review r33 r1, M1: the sweeps' and the settled rule's "word of his left open" (thread-ended.ts hisWordOpen)
+  // Review r33 r1, M1: the sweeps' and the settled rule's "word of his left open" (thread-ended.ts hisOpenWords)
   // used the older two-word rule, so his act in three phrases held the card as `word` for ever.
   it('by behaviour: his act in every form is no word left open, through the box, the card and the chat', () => {
     const T0 = Date.parse('2026-12-13T08:00:00.000Z')

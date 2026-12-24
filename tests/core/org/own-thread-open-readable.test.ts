@@ -83,11 +83,11 @@ describe('a status line\'s new subject, in the plan', () => {
     expect(plan([{ title: 'Compost bins', state: 'working', progress: WORDS }, { title: 'Rain barrel', state: 'waiting' }]).map((o) => o.state)).toEqual(['working', 'pending'])
   })
 
-  it('an answered one carries its readable words as its description, and none for words that point elsewhere', () => {
+  it('an answered one carries its words as its description as they are (no list of words judges them), and its title with none', () => {
     // A line state the parser does not give a new subject today: the plan and the store still hold the rule.
     const answered = (progress?: string) => ({ title: 'Compost bins', state: 'answered', ...(progress ? { progress } : {}) }) as unknown as StatusThreadNew
     expect(plan([answered(WORDS)])).toEqual([{ title: 'Compost bins', text: WORDS, state: 'answered', reply: WORDS }])
-    expect(plan([answered('See my reply above.')])).toEqual([{ title: 'Compost bins', text: 'Compost bins', state: 'answered' }])
+    expect(plan([answered('See my reply above.')])).toEqual([{ title: 'Compost bins', text: 'See my reply above.', state: 'answered', reply: 'See my reply above.' }])
     expect(plan([answered()])).toEqual([{ title: 'Compost bins', text: 'Compost bins', state: 'answered' }])
   })
 

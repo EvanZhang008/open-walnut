@@ -40,7 +40,6 @@ const totals = async (task?: string) => {
     out.calls += r.calls ?? 0
     out.callMs += r.callMs ?? 0
     if (r.done) { out.done = { ...out.done }; for (const [k, n] of Object.entries(r.done)) out.done[k] = (out.done[k] ?? 0) + n; out.doneMs = (out.doneMs ?? 0) + (r.doneMs ?? 0) }
-    if (r.doneLate) out.doneLate = (out.doneLate ?? 0) + r.doneLate
     if (r.doneTimedOut) out.doneTimedOut = (out.doneTimedOut ?? 0) + r.doneTimedOut
   }
   return out
@@ -64,11 +63,11 @@ describe('the Done check\'s reads between writes', () => {
   it('a read writes nothing, and the counts read hold it at once', async () => {
     const before = inode()
     noteDoneReads('nA', ['result', 'none'], 1_200, NOW)
-    noteDoneReads('nA', ['handed'], 300, NOW, { late: true })
+    noteDoneReads('nA', ['handed'], 300, NOW)
     noteDoneReads('nB', ['none'], 5_000, NOW, { timedOut: true })
     expect(inode()).toBe(before)
     expect(onDisk().days).toEqual({})
-    expect(await totals()).toMatchObject({ done: { result: 1, none: 2, handed: 1 }, doneMs: 6_500, doneLate: 1, doneTimedOut: 1 })
+    expect(await totals()).toMatchObject({ done: { result: 1, none: 2, handed: 1 }, doneMs: 6_500, doneTimedOut: 1 })
     expect(await totals('nB')).toMatchObject({ done: { none: 1 }, doneMs: 5_000, doneTimedOut: 1 })
     // The nodes are the file's own: only the day rows are a copy.
     expect((await readAudit()).nodes.nA).toEqual(emptyNode())
@@ -76,15 +75,15 @@ describe('the Done check\'s reads between writes', () => {
 
   it('the flush puts every gathered read in the file in one write, counted once', async () => {
     noteDoneReads('nA', ['result', 'none'], 1_200, NOW)
-    noteDoneReads('nA', ['handed'], 300, NOW, { late: true })
+    noteDoneReads('nA', ['handed'], 300, NOW)
     noteDoneReads('nB', ['none'], 5_000, NOW, { timedOut: true })
     const before = inode()
     await flushDoneReads()
     expect(inode()).not.toBe(before)
     const day = onDisk().days[dayOf(NOW)]
-    expect(day.nA).toMatchObject({ done: { result: 1, none: 1, handed: 1 }, doneMs: 1_500, doneLate: 1 })
+    expect(day.nA).toMatchObject({ done: { result: 1, none: 1, handed: 1 }, doneMs: 1_500 })
     expect(day.nB).toMatchObject({ done: { none: 1 }, doneMs: 5_000, doneTimedOut: 1 })
-    expect(await totals()).toMatchObject({ done: { result: 1, none: 2, handed: 1 }, doneMs: 6_500, doneLate: 1, doneTimedOut: 1 })
+    expect(await totals()).toMatchObject({ done: { result: 1, none: 2, handed: 1 }, doneMs: 6_500, doneTimedOut: 1 })
     // Nothing waits now: a second flush writes nothing.
     const after = inode()
     await flushDoneReads()

@@ -278,7 +278,10 @@ describe("Walnut's own settle of an acknowledged card (thread-ack.ts settleKnown
     expect(placed.state).toBe('working')
     const twoDays = Date.now() + 2 * 24 * 3600_000
     expect(threadOverdue(placed, twoDays)).toMatchObject({ why: 'reply' })
-    expect(threadsDueRecheck([placed], twoDays).map((d) => d.thread.id)).toEqual([ID])
+    const due = threadsDueRecheck([placed], twoDays)
+    expect(due.map((d) => d.thread.id)).toEqual([ID])
+    // The note ages it from when he asked the question left open, not from the answer filed after it.
+    expect(due[0]!.overdue).toMatchObject({ unanswered: true, hisAt: at(2) })
   })
 
   it('placed at work, the node is never told nothing is open, and no pass is due in the past (four passes)', async () => {

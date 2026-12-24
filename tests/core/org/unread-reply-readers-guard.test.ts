@@ -96,7 +96,7 @@ const NOT_SIGHT: Record<string, string> = {
   'src/core/org/answered-since.ts > heldOwed': 'holding words the node still owes, less those it answered past after his last message: the reminder\'s and the close\'s, never his sight',
   'src/core/org/answered-since.ts > owesNothingSince': 'a thread that owes nothing: the reminder skips it, never his sight',
   'src/core/sessions/status-thread-pick.ts > resultDue': 'the node owes a handed question its result now that its tasks stopped: which threads the status question asks first, never his sight',
-  'src/core/org/thread-ended.ts > hisWordOpen': 'his question is still open: owed, so never closed by itself',
+  'src/core/org/thread-ended.ts > hisOpenWords': 'his question is still open: owed, so never closed by itself',
   'src/core/org/thread-handed-on.ts > heldAfterHandOff': 'the writer: which replies under his quoted messages a moving hand-off holds (one already holding is left as it is)',
   'src/core/org/thread-handed-result.ts > handedFills': 'the writer: which held questions the result of their request fills',
   'src/core/org/thread-handed-settle.ts > settledFillsOf': 'the writer: which settled held questions a result standing there fills',

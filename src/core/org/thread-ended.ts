@@ -51,13 +51,18 @@ export type EndedWhy = 'work' | 'quiet' | 'replaced' | 'node_done';
  * mark first; the older two-word rule stays for the rest (review r33 r1, M1: the act held the card as `word`).
  */
 export function hisWordOpen(t: OrgThread): boolean {
+  return hisOpenWords(t).length > 0;
+}
+
+/** Those messages of his, in the order the thread holds them. Pure. */
+export function hisOpenWords(t: OrgThread): OrgThread['messages'] {
   // Holding words are no answer, whatever the state (thread-answer-facts.ts heldOpen): his question is still open.
   // Filed answers answer his messages up to the newest answered one, by his messages' own times
   // (answeredUpTo, the card's rule too). A summary the node wrote itself still answers what came
   // before it (ownResult; a line's routine summary never does).
   const own = ownResult(t)?.at ?? '';
   const upTo = answeredUpTo(t);
-  return t.messages.some((m) => heldOpen(t, m) || (!m.answer && m.at > upTo && m.at > own && !actMarked(m) && !isPlainReaction(m.text)));
+  return t.messages.filter((m) => heldOpen(t, m) || (!m.answer && m.at > upTo && m.at > own && !actMarked(m) && !isPlainReaction(m.text)));
 }
 
 /**

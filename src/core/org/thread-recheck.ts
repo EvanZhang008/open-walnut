@@ -32,6 +32,7 @@ import { log } from '../../logging/index.js';
 import type { SessionRecord, Task } from '../types.js';
 import { agoWords } from '../user-status.js';
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
+import { hisOpenWords } from './thread-ended.js';
 import { sharedAnswers, threadOverdue, type ThreadOverdue } from './thread-view.js';
 import { cutEnd } from '../text-cut.js';
 import { heldOwed, owesNothingSince } from './answered-since.js';
@@ -76,8 +77,11 @@ export function threadsDueRecheck(
     if (owesNothingSince(t)) continue;
     const o = threadOverdue(t, nowMs, undefined, work);
     const r = t.recheck;
-    if (!o || (!o.unanswered && !o.holding) || (r?.pending && nowMs - Date.parse(r.at) < RETRY_MS) || (r?.since === o.since && !r.pending)) continue;
-    out.push({ thread: t, overdue: o });
+    // A question he sent while a turn ran is older than the answer that turn filed to the one before it: the
+    // clock reads that answer as the last word, yet his question has none (2026-12-24: its reminder was lost).
+    const open = o && !o.unanswered && !o.holding ? hisOpenWords(t).map((m) => m.at).sort()[0] : undefined;
+    if (!o || (!o.unanswered && !o.holding && !open) || (r?.pending && nowMs - Date.parse(r.at) < RETRY_MS) || (r?.since === o.since && !r.pending)) continue;
+    out.push({ thread: t, overdue: open ? { ...o, unanswered: true, hisAt: open } : o });
     if (out.length >= MAX_PER_NOTE) break;
   }
   return out;
