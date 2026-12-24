@@ -59,6 +59,7 @@ const KINDS: Record<string, { stays: () => AckStays; live?: OrgThread; line: boo
   boxPressMoved: { stays: () => model.boxPressMoved(model.stayBoxes(S, PRESSED, [BOX], now), PRESSED, true, now), line: false, why: 'the server moved the card after his box press: it keeps its place' },
   stayFollowed: { stays: () => model.stayFollowed(S, PRESSED, BOX, now, true), line: false, why: 'his Follow up on its last box keeps the card in its place' },
   stayFollowedCard: { stays: () => model.stayFollowedCard(S, PRESSED, now, 'Tie it at dusk.'), line: false, why: 'his words sent from a box\'s own field grey the card whole' },
+  pressWordsOn: { stays: () => model.pressWordsOn(model.stayAcked(S, PRESSED, now), ID, 'Tie it at dusk.'), line: false, why: 'his words sent from a card a stay already holds are that stay\'s press: still greyed whole' },
   refusePress: { stays: () => model.refusePress(model.stayAcked(S, PRESSED, now), ID), line: false, why: 'his write refused: the card is live again, nothing moves at the release' },
   pressFiled: { stays: () => model.pressFiled(model.stayAcked(S, PRESSED, now), ID, { at: iso(0), boxes: [] }), line: false, why: 'the server filed his Acknowledge: still greyed whole' },
   undoStay: { stays: () => model.undoStay(model.pressFiled(model.stayAcked(S, PRESSED, now), ID, { at: iso(0), boxes: [] }), ID, { at: iso(0), boxes: [] }), line: false, why: 'his Undo puts the card back live: nothing moves at the release' },

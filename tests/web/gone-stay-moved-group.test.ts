@@ -44,7 +44,9 @@ describe('the moved line names the group the list draws the card in', () => {
     expect(goneShort(WORKS, at, BEANS, { working, node })).toBe('Moved')
   })
 
-  it('a card still his (no move to name) says no group', () => {
-    expect(movedGroup(BEANS, at, { working: new Set(), node: NODE })).toBeNull()
+  it('a card closed or snoozed names no group here: its own words say where it went', () => {
+    const by = { working: new Set([NODE]), node: NODE }
+    expect(movedGroup({ ...WORKS, closed: { how: 'acked', at: iso(1), by: `task:${NODE}` } } as OrgThread, at, by)).toBeNull()
+    expect(movedGroup({ ...WORKS, snoozed: { at: iso(1), until: iso(600), by: `task:${NODE}` } } as OrgThread, at, by)).toBeNull()
   })
 })
