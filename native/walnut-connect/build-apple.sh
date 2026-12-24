@@ -32,11 +32,14 @@ triple() {
   esac
 }
 
+# Homebrew's rustup is on no PATH of its own (keg-only), and GitHub's macOS runners have only that one.
+KEG_BINS=/opt/homebrew/opt/rustup/bin:/usr/local/opt/rustup/bin
+
 # Xcode's environment is for the app's platform; cargo's build scripts are built for this Mac.
 # Its SDK and deployment variables would point them at the iOS SDK, so they go.
 clean_env=(env -u SDKROOT -u IPHONEOS_DEPLOYMENT_TARGET -u MACOSX_DEPLOYMENT_TARGET -u PLATFORM_NAME -u ARCHS
   -u LD -u CC -u CXX -u LDFLAGS -u CFLAGS -u CPPFLAGS -u OTHER_LDFLAGS -u TOOLCHAINS
-  PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$HOME/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin")
+  PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$HOME/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin:$KEG_BINS:/opt/homebrew/bin:/usr/local/bin")
 
 # A build that ships: the real library or nothing.
 required() {

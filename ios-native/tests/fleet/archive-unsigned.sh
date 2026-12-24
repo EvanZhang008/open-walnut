@@ -18,7 +18,8 @@ OUT=${FLEET_OUT:?remote-run.sh sets it}
 cd "$(dirname "$0")/../.."
 WORK=$(mktemp -d "${RUNNER_TEMP:-/tmp}/archive.XXXXXX")
 
-# Walnut Connect's real library: a device Release build refuses the stub (native/walnut-connect/build-apple.sh).
+# Walnut Connect's real library: a device Release build refuses the stub (native/walnut-connect/build-apple.sh, which
+# finds the runner's Homebrew rustup).
 rustup target add aarch64-apple-ios
 sed -i '' -E "s/(CFBundleVersion: )\"[0-9]+\"/\1\"$BUILD\"/" project.yml
 [ "$(grep -cE 'CFBundleVersion:' project.yml)" = "$(grep -c "CFBundleVersion: \"$BUILD\"" project.yml)" ] \
