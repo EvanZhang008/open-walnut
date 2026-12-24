@@ -419,8 +419,6 @@ function landWait(wait: OpenWait, change: OpenCurrentChange, afterCommit?: (then
  *  the shown rows it kept by id (fewer kept = rows redrawn under the reader). */
 export interface OpenCurrentChange {
   rowsBefore: number; rowsAfter: number; keptRows: number; outcome: 'current' | 'stale' | 'error';
-  /** The answer said the rows the page kept are its rows, and sent none (hooks/history-answer-tag.ts). */
-  unchanged?: true;
   /** Up to 3 shown rows the read did not keep: where they sat and what they were, so a loss in
    *  the log names its rows (2026-11-17: 325 to 324 on a lead's session said only "one"). */
   lost?: Array<{ at: number; role?: string; msgId?: string; timestamp?: string }>;

@@ -29,7 +29,6 @@ vi.mock('@/api/client', async (importOriginal) => {
 vi.mock('@/stream/flight-recorder', () => ({ recordFlight: vi.fn() }));
 
 import { fetchSessionHistory, noteSessionHistoryMoved } from '@/api/sessions';
-import { recordFlight } from '@/stream/flight-recorder';
 
 interface Deferred {
   promise: Promise<unknown>;
@@ -67,25 +66,6 @@ describe('fetchSessionHistory coalescing', () => {
     calls[0].resolve({ ...RESPONSE, firstPaintSource: 'ready', snapshot: '2026-01-01T00:00:00Z' });
     expect(await read).toMatchObject({ firstPaintSource: 'ready', snapshot: '2026-01-01T00:00:00Z' });
     expect(mocks.apiGet.mock.calls[0][1]).toMatchObject({ source: 'streams', screen: '1' });
-  });
-
-  // hooks/history-answer-tag.ts: a page that lost the tag or the word here would show no rows at all, or never name one.
-  it("sends the tag of the rows the caller kept, on a full read only, and hands on the answer's tag and `unchanged`", async () => {
-    const calls = deferApiGet();
-    const first = fetchSessionHistory('tagged', { tail: 400, have: '', joinLoading: false });
-    calls[0].resolve({ ...RESPONSE, tag: 'tag-1' });
-    expect(await first).toMatchObject({ messages: RESPONSE.messages, tag: 'tag-1' });
-    expect(mocks.apiGet.mock.calls[0][1]).toMatchObject({ have: '' });
-    const again = fetchSessionHistory('tagged', { tail: 400, have: 'tag-1', joinLoading: false });
-    calls[1].resolve({ messages: [], cursor: 1, unchanged: true, tag: 'tag-1' });
-    expect(await again).toMatchObject({ messages: [], unchanged: true, tag: 'tag-1' });
-    expect(mocks.apiGet.mock.calls[1][1]).toMatchObject({ have: 'tag-1' });
-    // The flight record says why the second brought no rows.
-    const flights = vi.mocked(recordFlight).mock.calls.filter(([sid]) => sid === 'tagged').map(([, , d]) => d);
-    expect(flights).toEqual([expect.not.objectContaining({ unchanged: true }), expect.objectContaining({ got: 0, unchanged: true })]);
-    void fetchSessionHistory('tagged', { tail: 400, since: 1, have: 'tag-1' });
-    expect(mocks.apiGet.mock.calls[2][1]).not.toHaveProperty('have');
-    calls[2].resolve(RESPONSE);
   });
 
   // 2026-11-16 22:06Z: a chat's first-screen read waited 1.25 s for a connection behind draft saves.

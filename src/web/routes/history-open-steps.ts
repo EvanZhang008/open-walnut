@@ -9,7 +9,7 @@
  *               loop blocked before the route began is only in the page's own times.
  *               `record` the session's row, `read` the transcript (this side's or its host's, older turns
  *               included), `images`, `fork`, `shaped` the page's window cut out, `threads` the thread
- *               lines placed, `text` the raw fields off, the JSON, the tag and the send (in one go, so
+ *               lines placed, `text` the raw fields off, the JSON and the send (in one go, so
  *               all of it holds the main loop), `sent` the answer handed to the socket. A read that
  *               answered another way (stale, loading) has the steps it passed.
  *   aborted     the page left before its answer. The step it was waiting in is not in `marks` nor in
