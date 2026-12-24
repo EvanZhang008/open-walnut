@@ -1061,7 +1061,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const [writtenFrom, setWrittenFrom] = useState<{ sid: string; id: string | null } | undefined>(undefined);
   // Rows drawn whose reply as written is not read yet: their hidden lines still have to land.
   const writtenUnread = useRef(false);
-  const writtenReplies = useWrittenReplies(sessionId, history.messages, assistantLabel, !isStreaming, writtenFrom, writtenUnread);
+  const chatCardsOn = useChatCardsOn();
+  const writtenReplies = useWrittenReplies(sessionId, history.messages, assistantLabel, !isStreaming, writtenFrom, writtenUnread, chatCardsOn);
   const sentBackMsgIds = useSentBackMsgIds(sessionId);
   // A streaming reply whose words do not read in the user's language yet is not drawn until a tool
   // follows it or its turn ends (stream/sent-back.ts heldReplies): the check may send it back. A history
@@ -1211,7 +1212,6 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // Turn-start prompt refetch state (see the effect below the isStreaming edge).
   const promptRefetchFired = useRef(false);
   const promptRefetchTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const chatCardsOn = useChatCardsOn();
   /** Whose Threads this chat's threads are (reply-thread-line.tsx). */
   const replyHost = useContext(ReplyThreadContext);
   const optimisticCountRef = useRef(optimisticMessages?.length ?? 0);

@@ -43,7 +43,6 @@ import { log } from '@/utils/log';
 import type { HistoryAside, SessionHistoryMessage } from '@/types/session';
 import { forgetWrittenRead, keepWrittenRead, keptWrittenRead, touchWrittenRead, writtenReadGeneration } from '@/cache/written-replies-kept';
 import { PAGE_HOPS, changedSince, marksAfter, pageHop, readFrom, rowsToRead, settledBy, type WrittenRead, type WrittenRow } from './written-replies-model';
-import { useChatCardsOn } from './chat-cards-mode';
 import { ChatCardsThreads } from './chat-cards-threads';
 
 /** New rows of one turn arrive in a burst: one read for them. */
@@ -171,14 +170,14 @@ const NO_ROWS: ReadRows = { written: NONE, asides: new Map() };
  * `drawnFrom`: the id of the first row the chat's render window draws once it has grown, for the
  * session it draws (undefined: no window drawn yet, nothing is read; null: read every row): a
  * window still growing (a step a frame after an open) is read once, for every row it will draw.
- * Null with the experiment off.
+ * `cards`: the chat draws thread cards (chat-cards-mode.ts useChatCardsOn, read once by the chat):
+ * they read the replies as written too (chat-thread-card.tsx), with nothing drawn in place.
+ * Null with the experiment off and no cards.
  * `unread`: told, at every draw, whether rows the chat shows still wait for their read (a ref: the
  * answer itself draws the rows; a kept place that lands waits on it, useReadingPlace `loading`).
  */
-export function useWrittenReplies(sessionId: string | null | undefined, rows: readonly WrittenRow[], engineName: string, quiet = true, drawnFrom?: { sid: string; id: string | null }, unread?: { current: boolean }): WrittenReplies | null {
+export function useWrittenReplies(sessionId: string | null | undefined, rows: readonly WrittenRow[], engineName: string, quiet = true, drawnFrom?: { sid: string; id: string | null }, unread?: { current: boolean }, cards = false): WrittenReplies | null {
   const inPlace = useExperimental('chat_hidden_parts');
-  // The chat's thread cards read the replies as written too (chat-thread-card.tsx), with nothing drawn in place.
-  const cards = useChatCardsOn();
   const on = inPlace || cards;
   // Read once for the chat, not by every row.
   const engine = useHiddenPartsEngine();

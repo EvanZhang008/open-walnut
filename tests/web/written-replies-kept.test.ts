@@ -31,7 +31,6 @@ vi.mock('../../web/src/api/sessions', () => ({ fetchSessionHistory: (...a: unkno
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimental: (id: string) => id === 'chat_hidden_parts', useExperimentalFlags: () => ({}), experimentalOn: () => false }))
 vi.mock('../../web/src/hooks/useHiddenPartsEngine', () => ({ useHiddenPartsEngine: () => false }))
 vi.mock('../../web/src/hooks/useHiddenPartsUnseen', () => ({ useHiddenPartsUnseen: () => true }))
-vi.mock('../../web/src/components/sessions/chat-cards-mode', () => ({ useChatCardsOn: () => false }))
 vi.mock('../../web/src/utils/log', () => ({ log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } }))
 
 const { useWrittenReplies, __resetWrittenRepliesForTesting } = await import('../../web/src/components/sessions/written-replies')

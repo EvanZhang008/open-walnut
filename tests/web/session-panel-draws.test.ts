@@ -591,7 +591,7 @@ const HISTORY_CONTEXTS: Record<string, { reads: number; why: string }> = {
   'SessionPinsContext.ts#0': { reads: 1, why: 'its own panel\'s pinned messages (SessionPanel gives it)' },
   'SessionThreadsContext.ts#0': { reads: 1, why: 'its own panel\'s threads (SessionPanel gives it)' },
   'ThreadPanelToast.tsx#0': { reads: 1, why: 'its own panel\'s thread toast, a memo of two callbacks' },
-  'reply-thread-line.tsx#0': { reads: 3, why: 'its own panel\'s threads host (SessionPanel gives it, a memo)' },
+  'reply-thread-line.tsx#0': { reads: 2, why: 'its own panel\'s threads host (SessionPanel gives it, a memo)' },
   'tree-half-context.ts#0': { reads: 1, why: 'which half of its own panel\'s tree split it is in' },
   'useOpenTask.ts#0': { reads: 1, why: 'a popout window\'s own way to open a task: set by where it mounts' },
 }
@@ -646,14 +646,14 @@ const BODY_STORES: Record<string, number> = {
 
 const HISTORY_STORES: Record<string, number> = {
   '(body)': 17,
+  'useChatCardsOn': 1,
+  'useChatCardsOn>useChatCardsView>useView': 1,
   'useReleaseOffscreenLayers': 1,
   'useSessionStream': 3,
   'useThreadMapLayout>useThreadMapCollapsed': 1,
   'useThreadReviewPane>useReviewSidebar>usePageView>useView': 1,
   'useThreadReviewPane>useReviewSidebar>useReviewSidebarCollapsed': 1,
   'useWrittenReplies': 3,
-  'useWrittenReplies>useChatCardsOn': 1,
-  'useWrittenReplies>useChatCardsOn>useChatCardsView>useView': 1,
 }
 
 /**

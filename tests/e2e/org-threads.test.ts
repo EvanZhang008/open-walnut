@@ -453,7 +453,7 @@ describe('a phone Follow up sent through the companion: the relay frame carries 
   it('files the relayed words under the announced thread, which leaves his view; a retry is one message', async () => {
     await typeIntoChat(LEAD_SID, 'Move the sync button to the toolbar')
     const opened = (await threads()).find((t) => t.title === 'Move the sync button to the toolbar')!
-    expect((await patch(opened.id, { state: 'answered', reply: 'Moved it; the toolbar holds sync now.' })).status).toBe(200)
+    expect((await patch(opened.id, { state: 'answered', reply: 'Moved it; the toolbar holds sync now.' }, LEAD_SID)).status).toBe(200)
     const before = (await threads()).find((t) => t.id === opened.id) as OrgThread & { shown?: boolean }
     expect(before.shown, JSON.stringify(before)).toBe(true)
 
@@ -471,7 +471,7 @@ describe('a phone Follow up sent through the companion: the relay frame carries 
   it('the frame\'s thread files it with no announce (a held send, a leader restart in between); it wins over another announce', async () => {
     await typeIntoChat(LEAD_SID, 'Plant the beans by the fence')
     const beans = (await threads()).find((t) => t.title === 'Plant the beans by the fence')!
-    expect((await patch(beans.id, { state: 'answered', reply: 'Planted them along the fence.' })).status).toBe(200)
+    expect((await patch(beans.id, { state: 'answered', reply: 'Planted them along the fence.' }, LEAD_SID)).status).toBe(200)
     await typeIntoChat(LEAD_SID, 'Order more mulch for the beds')
     const mulch = (await threads()).find((t) => t.title === 'Order more mulch for the beds')!
     const count = (await threads()).length
