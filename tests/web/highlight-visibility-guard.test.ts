@@ -184,9 +184,9 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   // A card greyed by his choice: its group's old state word, generated content that only sizes the box his choice's word takes (ThreadState.tsx).
   'web/src/styles/thread-ack-stay.css :: .org-thread-state-stay::before': 'generated content that only sizes a box: no words in the page a painter marks',
   // The sweep's key hint on the card it holds (thread-sweep-frame.tsx SweepKeys), its room the card's own until the sweep jumps on, seen only with the focus.
-  'web/src/styles/thread-sweep.css :: .org-thread[data-sweep-room=\'ack\'] .thread-sweep-keys[data-keys=\'ack\'], .org-thread[data-sweep-room=\'pick\'] .thread-sweep-keys[data-keys=\'pick\']': CONTROL,
+  'web/src/styles/thread-sweep.css :: :is(.org-thread, .thread-time-item)[data-sweep-room=\'ack\'] .thread-sweep-keys[data-keys=\'ack\'], :is(.org-thread, .thread-time-item)[data-sweep-room=\'pick\'] .thread-sweep-keys[data-keys=\'pick\']': CONTROL,
   // The number beside each option of that card: generated content in a key's own badge.
-  'web/src/styles/thread-sweep.css :: .org-thread[data-sweep-room] .org-answer-options .org-answer-option-n': CONTROL,
+  'web/src/styles/thread-sweep.css :: :is(.org-thread, .thread-time-item)[data-sweep-room] .org-answer-options .org-answer-option-n': CONTROL,
   // "Chose ..." gives way to the notice that this answer was not delivered: a state's label, no words of a message.
   'web/src/styles/thread-time.css :: .thread-time-head > .task-unread-dot.is-gone': 'the room of an unread dot: it holds no words',
   'web/src/styles/top-thread-row.css :: [data-undelivered] .thread-ack-stay-label': CONTROL,

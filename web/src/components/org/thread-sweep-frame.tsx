@@ -13,7 +13,7 @@
  * either acts; and the one line of a card folded away, whose own Show the jump presses.
  */
 import { viewOf } from '@/utils/clip-ancestors';
-import { CARD_HEAD } from './thread-focus';
+import { CARD_HEAD, THREAD_ITEM } from './thread-focus';
 import { listRowOf } from './thread-list-bar-model';
 import { inTreeFrame } from './thread-tree-row';
 import { footKeys, lineLeftFocus, pickKeys, type SweepKeysState, type SweepRun } from './thread-sweep-page-model';
@@ -122,9 +122,9 @@ export const saySweepKeys = (frame: HTMLElement, state: SweepKeysState): void =>
 /** The sweep's focus left `frame`: its marks go, the room of its key hint stays (SWEEP_ROOM). */
 export const unmarkSweepFrame = (frame: HTMLElement): void => { frame.removeAttribute(SWEEP_AT); frame.removeAttribute(SWEEP_KEYS); };
 
-/** The card's own frame for `id` in `root`: never its copy in Watching, its folded line or its stand-in. */
+/** The card's own frame for `id` in `root`: never its copy in Watching, its folded line or its stand-in; in Time by conversation the one item a jump to the thread goes to (THREAD_ITEM). */
 export function sweepFrameOf(root: Element, id: string): HTMLElement | null {
-  return [...root.querySelectorAll<HTMLElement>(`[${SWEEP_FRAME}]:not([data-copy])`)].find((el) => el.dataset.threadId === id) ?? null;
+  return [...root.querySelectorAll<HTMLElement>(`[${SWEEP_FRAME}]:not([data-copy], .thread-time-item:not([${THREAD_ITEM}]))`)].find((el) => el.dataset.threadId === id) ?? null;
 }
 
 /** The mark of a frame's end (ThreadSweepFoot): the card's bottom edge. */

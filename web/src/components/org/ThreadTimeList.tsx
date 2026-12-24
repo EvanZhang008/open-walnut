@@ -27,7 +27,8 @@ import { scrollBoxOf } from '@/utils/open-at-newest';
 import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
 import { keepAt } from '@/hooks/scroll-jump';
 import { frameLater } from '@/utils/frame-later';
-import { FOCUS_MARK_MS, bringUnderBar } from './thread-focus';
+import { FOCUS_MARK_MS, THREAD_ITEM, bringUnderBar } from './thread-focus';
+import { ThreadSweepFoot, sweepFrameAttrs } from './thread-sweep-frame';
 import { listTopOf } from './shows-new-at-top';
 import { viewOf } from './useFeedHold';
 import { PLACES_MAX } from './thread-cards-tree-model';
@@ -116,8 +117,10 @@ function OpenItem({ c, onOpen, owner, shared, state, onFollowUp: send, tasks, no
 /** Greyed at his press, its Undo on it: read already, though drawn as it stood. */
 const greyedIn = (m: AckStays, c: Conversation): boolean => !!c.b && (cardGreyed(m, c.t.id) || boxGreyed(m, c.t.id, c.b.ack?.id, c.b.ack?.at));
 
-const Item = memo(function Item(p: ItemProps & { whole: (t: OrgThread) => ReactNode }) {
+const Item = memo(function Item(p: ItemProps & { whole: (t: OrgThread) => ReactNode; /** A jump to its thread goes to this one of its conversations. */ first: boolean }) {
   const { c, open } = p;
+  // Each can hold the sweep's focus, or a newer one of its thread would take it from the one he is on; the sweep goes to the first (sweepFrameOf).
+  const sweeps = useExperimental('threads_sweep');
   // What its menu says of a call is kept by this item (useThreadCompact.ts), as by a card.
   const cardId = useId();
   const greyed = useAckStaysOf((m) => greyedIn(m, c));
@@ -126,8 +129,9 @@ const Item = memo(function Item(p: ItemProps & { whole: (t: OrgThread) => ReactN
   // Done with: one line, but while it is what he had in front of him.
   const line = (c.read || greyed) && !open && !p.kept;
   return (
-    <li className={`thread-time-item${c.read ? ' is-read' : ''}${line ? ' is-line' : greyed ? ' is-greyed' : c.read && p.kept ? ' is-greyed is-kept' : ''}`} data-testid="thread-time-item" data-thread-id={c.t.id} data-group={c.id} data-kind={c.b.kind}>
+    <li className={`thread-time-item${c.read ? ' is-read' : ''}${line ? ' is-line' : greyed || c.read ? ' is-greyed' : ''}${open && !line ? ' is-open' : ''}`} data-testid="thread-time-item" data-thread-id={c.t.id} data-group={c.id} data-kind={c.b.kind} {...(p.first ? { [THREAD_ITEM]: '' } : {})} {...sweepFrameAttrs(sweeps && !line)}>
       {line ? <ReadLine c={c} onOpen={p.onOpen} now={p.now} /> : <BoxAloneContext.Provider value={true}><AckStayDrawnContext.Provider value={null}><ThreadCardId.Provider value={cardId}><OpenItem {...p} greyed={greyed} /></ThreadCardId.Provider></AckStayDrawnContext.Provider></BoxAloneContext.Provider>}
+      <ThreadSweepFoot on={sweeps && !line} />
     </li>
   );
 });
@@ -167,6 +171,14 @@ const keepLeft = (list: string, left: Left): void => {
   leftIn.set(list, left);
   if (leftIn.size > PLACES_MAX) leftIn.delete(leftIn.keys().next().value!);
 };
+
+/** The conversation of each thread that a jump to it goes to: its decision, else its newest unread one, else its newest. One he is done with (`done`: greyed at his press, drawn as it stood) waits for nothing; the one he is on (`on`) stays the one while it waits. */
+function firstsOf(list: readonly Conversation[], done: ReadonlySet<string>, on: string | undefined): ReadonlyMap<string, Conversation> {
+  const rank = (c: Conversation) => (c.read || done.has(c.id) ? 0 : c.id === on ? 3 : c.b?.kind === 'decision' ? 2 : c.his ? 0 : 1);
+  const out = new Map<string, Conversation>();
+  for (const c of list) { const had = out.get(c.t.id); if (!had || rank(c) > rank(had)) out.set(c.t.id, c); }
+  return out;
+}
 
 export interface TimeListHandle { /** Brings a thread's newest conversation for him into view; false: it has none here. */ show: (threadId: string) => boolean }
 
@@ -218,6 +230,8 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
   const byId = useMemo(() => new Map(list.map((c) => [c.id, c])), [list]);
   const drawn = place.order.slice(0, count + place.added).map((id) => byId.get(id)!);
   const more = place.order.length > drawn.length;
+  const greys = useAckStaysOf((m) => (m.stays.size ? list.filter((c) => greyedIn(m, c)).map((c) => c.id).join('\n') : ''));
+  const firsts = useMemo(() => firstsOf(list, new Set(greys.split('\n')), document.activeElement?.closest<HTMLElement>(ITEM)?.dataset.group), [list, greys]);
   const whole = useRef(new Map<string, string | undefined>());
   const kept = useKept(whole);
   const itemOf = (id: string) => listRef.current?.querySelector<HTMLElement>(`${ITEM}[data-group="${CSS.escape(id)}"]`) ?? null;
@@ -306,8 +320,7 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
   const [goal, setGoal] = useState<string | null>(null);
   useImperativeHandle(handle, () => ({
     show: (threadId) => {
-      const mine = list.filter((c) => c.t.id === threadId);
-      const c = mine.find((x) => x.b?.kind === 'decision') ?? mine.find((x) => !x.read && !x.his) ?? mine[0];
+      const c = firsts.get(threadId);
       if (!c) return false;
       const at = place.order.indexOf(c.id);
       setCount(Math.max(countNow.current, at + STEP));
@@ -329,7 +342,7 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
   return (<>
     <NewsDot list={news} unseen={unseen} root={root} onGo={toTop} />
     <ul ref={listRef} className="org-thread-list thread-time-list" {...COVER_LIST_PROPS} data-testid="thread-time-list">
-      {drawn.map((c) => <Item key={c.id} c={c} open={opened.has(c.id)} kept={!opened.has(c.id) && kept(c)} away={away.has(c.id)} onOpen={onOpen} onWrote={onWrote} {...item} />)}
+      {drawn.map((c) => <Item key={c.id} c={c} open={opened.has(c.id)} kept={!opened.has(c.id) && kept(c)} away={away.has(c.id)} first={firsts.get(c.t.id) === c} onOpen={onOpen} onWrote={onWrote} {...item} />)}
     </ul>
     {more && <LoadingState size="section" title="Loading earlier" className="thread-time-end" testId="thread-time-end" />}
   </>);

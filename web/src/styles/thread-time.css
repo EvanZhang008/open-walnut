@@ -10,6 +10,21 @@
   .thread-list-bar.has-line .thread-sweep-top > .thread-sweep-open + .thread-sweep-count { grid-column: 1; }
 }
 
+/* The view switch's third key is 44 px. Where the count stands beside the keys (from 304 px, no decision open) or the decisions
+   key does (from 428 px), what gives way first gives way sooner (thread-organize.css): the count's arrow, then Organize to its icon. */
+@container thread-list-bar (min-width: 304px) and (max-width: 403.98px) {
+  .has-three > .thread-sweep:not(.has-decisions) .thread-sweep-count > .btn > .thread-sweep-go { display: none; }
+}
+@container thread-list-bar (min-width: 304px) and (max-width: 383.98px) {
+  .has-three > .thread-sweep:not(.has-decisions) + .thread-list-bar-keys .org-organize-key > .btn-reserve { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+  .has-three > .thread-sweep:not(.has-decisions) + .thread-list-bar-keys .org-organize-key > .org-organize-icon { display: inline-flex; }
+}
+@container thread-list-bar (min-width: 428px) and (max-width: 503.98px) {
+  .has-three > .has-decisions .thread-sweep-count > .btn > .thread-sweep-go { display: none; }
+  .has-three > .has-decisions + .thread-list-bar-keys .org-organize-key > .btn-reserve { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+  .has-three > .has-decisions + .thread-list-bar-keys .org-organize-key > .org-organize-icon { display: inline-flex; }
+}
+
 /* What an item has room for is read from this list, as a card's is from its own (thread-keys-below.css). */
 .org-threads .thread-time-list { container: thread-cards thread-list / inline-size; }
 /* A wide row has room for both switches in one line: at the end of the count's own column, which holds the decisions key, the
@@ -29,14 +44,12 @@
 .thread-time-list { display: flex; flex-direction: column; gap: 8px; }
 .thread-time-item { scroll-margin-block: calc(var(--list-bar, 0px) + 8px) 12px; list-style: none; min-width: 0; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); }
 .thread-time-item.is-line { padding: 0; border-color: transparent; background: none; }
-.thread-time-item.is-line + .thread-time-item.is-line { margin-top: -8px; }
-.thread-time-item.is-read { color: var(--fg-muted); }
-/* Seen is grey, his words and the node's alike: opened again, greyed at his press, and past the stay (thread-ack-stay.css greys
-   only the box whose key he pressed, and lets it go with the stay). */
-.thread-time-item.is-read :is(.org-thread-words, .org-thread-summary) { color: var(--fg-muted); }
+.thread-time-item.is-line + :is(.thread-time-item.is-line, .thread-time-item.is-greyed.is-open) { margin-top: -8px; }
+/* Seen is grey, one grey for his words and the node's: opened again, greyed at his press, and past the stay (thread-ack-stay.css
+   greys only the box whose key he pressed, and lets it go with the stay). */
 .thread-time-item.is-greyed :is(.org-thread-words, .org-thread-summary) { color: var(--ack-stay-words); }
 .thread-time-item.is-greyed .org-thread-bubble { background-color: var(--ack-stay-line); }
-/* Greyed at his press: the whole item, never a grey block inside a white one. */
+/* The whole item, never a grey block inside a white one. */
 .thread-time-item.is-greyed { background: var(--ack-stay-ground); border-color: transparent; color: var(--ack-stay-words); }
 /* The mark a jump leaves a moment, as a card has it (org-threads.css .org-thread.is-focused): grey is what he read. */
 .thread-time-item.is-focused { box-shadow: 0 0 0 2px var(--accent); }
@@ -50,7 +63,7 @@
 .thread-time-name { flex: 1 1 0; min-width: 0; font-size: var(--font-size-lg); font-weight: 600; }
 /* Its chevron where the dot stands, so a name starts at one place, read or not, open or a line. (Two classes: the shared disclosure's sheet may load after this one.) */
 .thread-time-head > .thread-time-fold { flex: none; width: 24px; margin: 0 -16px 0 -4px; padding-inline: 4px; }
-.thread-time-item:not(.is-read, .is-greyed) .thread-time-name { color: var(--fg); }
+.thread-time-item:not(.is-greyed) .thread-time-name { color: var(--fg); }
 .thread-time-when { min-width: 52px; text-align: end; color: var(--fg-muted); font-size: var(--font-size-xs); white-space: nowrap; }
 
 /* Never cut to give the name room (header-fit.css cuts a subtitle): it is what this view goes by. */
@@ -100,7 +113,9 @@
 
 /* What he sent, where he wrote it: a bubble as tall as his words, in the room its field had, so nothing under it moves. (The
    stay takes every ground in a box he answered but a bubble's: thread-ack-stay.css.) */
-.is-by-time .org-thread-box-sent.org-thread-box-sent { box-sizing: border-box; padding: 0; overflow-y: auto; background: none; color: inherit; }
+.is-by-time .org-thread-box-sent.org-thread-box-sent { box-sizing: border-box; padding: 0; overflow: visible; background: none; color: inherit; }
+/* The bubble itself scrolls when his words are taller than that room: its corners stay whole. */
+.is-by-time .org-thread-box-sent > .org-thread-box-sent-words { box-sizing: border-box; max-height: 100%; overflow-y: auto; }
 .is-by-time .org-thread-box-sent:not([data-said]) > .org-thread-box-sent-words { width: fit-content; max-width: 85%; margin-left: auto; padding: 8px 14px; border-radius: var(--radius-lg); background: var(--ack-stay-line) !important; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* The one line of a task below's card starts its name where every other does; its dot says what its state's word would. */

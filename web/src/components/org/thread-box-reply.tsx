@@ -162,6 +162,8 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   const holds = () => !!fieldIn(root.current)?.value.trim() || !!root.current?.querySelector('img');
   const close = () => { setOpen(false); keyRef.current?.focus({ preventScroll: true }); };
   const press = () => {
+    // While his words are on their way they stand over the field: he wants to write more, so it is his again.
+    if (open && sent) { setSent(null); setPresses((n) => n + 1); return; }
     if (open) { if (holds()) goTo(fieldIn(root.current)); else close(); return; }
     // The decision's own field drawn in this box already (threads_keys_below off, a card of a task below): that one.
     const own = decides ? fieldIn(keyRef.current?.closest('[data-testid="org-thread-entry"]')) : null;
@@ -192,7 +194,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
       return fieldIn(root.current);
     });
     // Not taken: his words are in the field again, and so is the focus, unless he went on to type elsewhere.
-    const back = () => { setSent(null); if (!typingOutside(root.current)) fieldIn(root.current)?.focus({ preventScroll: true }); };
+    const back = () => { flushSync(() => setSent(null)); if (!typingOutside(root.current)) fieldIn(root.current)?.focus({ preventScroll: true }); };
     const answer = decides ? slot?.decision()?.send ?? to.answer : undefined;
     // One answer on its way at a time: words he types on and sends before it is taken are a reply to this box.
     const answers = !!answer && !answering.has(t.id) && answersIt();
@@ -206,17 +208,18 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
     if (!ok) back(); else if (!holds() && fieldIn(root.current) !== document.activeElement) setOpen(false); else setSent(null);
     return ok;
   };
+  // Over the field from his Send on, while the server is asked (it keeps the field, for his words if they do not go), then in its place.
+  const said = sent && <div className="org-thread-box-sent" data-testid="org-thread-box-reply-sent" data-said={elsewhere ? 'below' : undefined} style={open ? undefined : { height: sent.height }}><div className="org-thread-box-sent-words">{elsewhere ? SENT_BELOW : sent.words || (open ? 'Sending picture' : 'Picture sent')}</div></div>;
   return {
     key: <button ref={keyRef} type="button" className={`${MESSAGE_KEYS.reply} org-thread-box-reply-key`} data-testid="org-thread-box-reply" aria-expanded={open} data-on={open ? 'true' : undefined} {...STAY_LIVE} onClick={press}>Reply</button>,
     field: open ? (
-      <div ref={root} className="org-thread-box-reply" data-testid="org-thread-box-reply-field" style={sent ? { minHeight: sent.height } : undefined} {...STAY_LIVE}
+      <div ref={root} className="org-thread-box-reply" data-testid="org-thread-box-reply-field" data-sent={sent ? '' : undefined} style={sent ? { minHeight: sent.height } : undefined} {...STAY_LIVE}
         onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented && !holds()) { e.preventDefault(); e.stopPropagation(); close(); } }}>
-        <FollowUp threadId={t.id} title={t.title} owner={to.owner} cardOwner={t.owner} placeholder={'Reply\u2026'} box={{ key: b.key, name: firstWords(b.messages[0]?.text ?? b.text ?? '') }} draft={draft} stayLive onSend={send}
+        <div className="org-thread-box-field" inert={!!sent}><FollowUp threadId={t.id} title={t.title} owner={to.owner} cardOwner={t.owner} placeholder={'Reply\u2026'} box={{ key: b.key, name: firstWords(b.messages[0]?.text ?? b.text ?? '') }} draft={draft} stayLive onSend={send}
           onWords={onWords} {...(decides ? { answers: answersIt, quietFailure: () => !!slot?.decision()?.saysFailure } : {})} />
-        {gone && <span className="org-answer-note">{GONE}</span>}
+        {gone && <span className="org-answer-note">{GONE}</span>}</div>
+        {said}
       </div>
-    ) : sent ? (
-      <div className="org-thread-box-sent" data-testid="org-thread-box-reply-sent" data-said={elsewhere ? 'below' : undefined} style={{ height: sent.height }}><div className="org-thread-box-sent-words">{elsewhere ? SENT_BELOW : sent.words || 'Picture sent'}</div></div>
-    ) : null,
+    ) : said,
   };
 }

@@ -98,9 +98,9 @@
 /* The card that has the sweep's focus: the one ring on screen, the accent ring a thread line's jump
    marks its card with (org-threads.css .is-focused). Only the frame the sweep itself focused
    (data-sweep-at): a click on a card's words focuses its frame too, and draws nothing. */
-.org-thread[data-sweep-frame] { position: relative; }
-.org-thread[data-sweep-frame]:focus { outline: none; }
-.org-thread[data-sweep-at]:focus { box-shadow: 0 0 0 2px var(--accent); }
+:is(.org-thread, .thread-time-item)[data-sweep-frame] { position: relative; }
+:is(.org-thread, .thread-time-item)[data-sweep-frame]:focus { outline: none; }
+:is(.org-thread, .thread-time-item)[data-sweep-at]:focus { box-shadow: 0 0 0 2px var(--accent); }
 /* In the card, above its answer row: what Enter does, only while Enter has something to press; else,
    on a card with options, which numbers choose (the frame's mark says which: thread-sweep-frame.tsx
    markSweepFrame).
@@ -109,14 +109,14 @@
    with them moved every card below while he looked at it, and in the middle of a press its release met no
    key (2026-12-20 and 2026-12-23). */
 .thread-sweep-keys { display: none; margin: 0; align-items: center; gap: 6px; font-size: var(--font-size-sm); color: var(--fg-secondary); }
-.org-thread[data-sweep-room='ack'] .thread-sweep-keys[data-keys='ack'],
-.org-thread[data-sweep-room='pick'] .thread-sweep-keys[data-keys='pick'] { display: flex; visibility: hidden; }
-.org-thread[data-sweep-at='ack']:focus .thread-sweep-keys[data-keys='ack'],
-.org-thread[data-sweep-at='pick']:focus .thread-sweep-keys[data-keys='pick'] { visibility: visible; }
+:is(.org-thread, .thread-time-item)[data-sweep-room='ack'] .thread-sweep-keys[data-keys='ack'],
+:is(.org-thread, .thread-time-item)[data-sweep-room='pick'] .thread-sweep-keys[data-keys='pick'] { display: flex; visibility: hidden; }
+:is(.org-thread, .thread-time-item)[data-sweep-at='ack']:focus .thread-sweep-keys[data-keys='ack'],
+:is(.org-thread, .thread-time-item)[data-sweep-at='pick']:focus .thread-sweep-keys[data-keys='pick'] { visibility: visible; }
 /* Until the keys act (the settle time after the sweep lands: thread-sweep-frame.tsx SWEEP_KEYS) the
    line that names them reads as not yet: it stands where it will be, fainter, so nothing moves when
    they come on. */
-.org-thread[data-sweep-keys='arming']:focus .thread-sweep-keys { opacity: 0.4; }
+:is(.org-thread, .thread-time-item)[data-sweep-keys='arming']:focus .thread-sweep-keys { opacity: 0.4; }
 /* The card's end, for "read to the end first": its bottom edge, out of the layout (no row, no gap).
    An empty mark: it holds nothing to paint, so nothing hides it. */
 .thread-sweep-end { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; pointer-events: none; }
@@ -127,12 +127,12 @@
    `::before` is its line of why (ask-card.css, `[data-detail]`) and on a phone its touch room
    (buttons.css), its `::after` says "Recommended" (inline-answer.css). */
 /* By the card's room too, seen only with the focus: their room stays as the line's does (above). */
-.org-thread[data-sweep-room] { counter-reset: sweep-option; }
-.org-thread[data-sweep-room] .org-answer-options .org-answer-option-n {
+:is(.org-thread, .thread-time-item)[data-sweep-room] { counter-reset: sweep-option; }
+:is(.org-thread, .thread-time-item)[data-sweep-room] .org-answer-options .org-answer-option-n {
   display: inline-block; order: -1; flex: none; box-sizing: border-box; min-width: 18px; padding: 0 4px;
   border: 1px solid currentColor; border-radius: var(--radius-xs);
   font-size: var(--font-size-xs); font-weight: 500; line-height: 16px; text-align: center; opacity: 0.75;
   visibility: hidden;
 }
-.org-thread[data-sweep-at]:focus .org-answer-options .org-answer-option-n { visibility: visible; }
-.org-thread[data-sweep-room] .org-answer-options .org-answer-option-n::before { counter-increment: sweep-option; content: counter(sweep-option); }
+:is(.org-thread, .thread-time-item)[data-sweep-at]:focus .org-answer-options .org-answer-option-n { visibility: visible; }
+:is(.org-thread, .thread-time-item)[data-sweep-room] .org-answer-options .org-answer-option-n::before { counter-increment: sweep-option; content: counter(sweep-option); }

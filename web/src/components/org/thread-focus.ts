@@ -84,6 +84,9 @@ export function threadFocusAsk(node: string | undefined, now = Date.now()): stri
   return askOf(node, now)?.thread ?? null;
 }
 
+/** He went to another view by his own press since: the ask places nothing any more. */
+export function endThreadFocus(node: string | undefined): void { if (node) asks.delete(node); }
+
 /** A view took the ask: it is kept only a moment more, for a view the click is opening. */
 export function takeThreadFocus(node: string, thread: string, now = Date.now()): void {
   const ask = asks.get(node);
@@ -118,6 +121,8 @@ const HEAD_GAP = 8;
 export const CARD_HEAD = '[data-testid=org-thread-head]';
 /** On a row the list keeps at the top of its scroller over its cards (the list's bar row, ThreadListBar.tsx: the sweep's count, the list's keys). */
 export const LIST_BAR = 'data-thread-list-bar';
+/** On the one conversation of a thread that a jump to the thread goes to, where each is an item of its own (ThreadTimeList.tsx). */
+export const THREAD_ITEM = 'data-thread-item';
 /**
  * That row of the list `root`, or null: what is under it is covered, so a card's top and the view's
  * top are below it. The ONE lookup of it, and only among the root's own children: a list drawn inside
@@ -194,7 +199,7 @@ export function scrollCardEndIntoView(root: HTMLElement, id: string, floor?: num
 }
 
 /** A thread's own group's card, never its one-line copy in Watching (drawn first). */
-const cardOfThread = (id: string, owner?: string) => `[data-thread-id="${CSS.escape(id)}"]${owner ? `[data-owner="${CSS.escape(owner)}"]` : ''}:not([data-copy])`;
+const cardOfThread = (id: string, owner?: string) => `[data-thread-id="${CSS.escape(id)}"]${owner ? `[data-owner="${CSS.escape(owner)}"]` : ''}:not([data-copy], .thread-time-item:not([${THREAD_ITEM}]))`;
 /** The task below a record of the list is from (a thread popped up here), if any. */
 const ownerOf = (x: { id: string }): string | undefined => (x as { owner?: { task_id?: string } }).owner?.task_id;
 

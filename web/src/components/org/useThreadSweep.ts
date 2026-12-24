@@ -424,7 +424,13 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     const to = nextSweepCard(latest.current.sweep, at.run, at.id, at.id);
     if (to) { go(to, at.run); return; }
     if (at.frame.isConnected && at.frame.ownerDocument.activeElement !== at.frame) hold(at.id, at.frame, at.run);
-  }, [go, hold]);
+    // In Time by conversation another of this thread may wait still: the list says which once it has drawn his press.
+    const turn = jump.current;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const other = turn === jump.current && held.current?.frame === at.frame && root.current ? sweepFrameOf(root.current, at.id) : null;
+      if (other && other !== at.frame && (sweepAckOf(other) || sweepOptionsOf(other).some(pressable))) go(at.id, at.run);
+    }));
+  }, [go, hold, root]);
 
   const onKeyDown = useLeanCallback((e: KeyboardEvent<HTMLElement>) => {
     const at = held.current;

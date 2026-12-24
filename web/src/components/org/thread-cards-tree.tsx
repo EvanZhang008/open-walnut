@@ -52,7 +52,7 @@ import { PLACED_ATTR } from './leave-scroll';
 import { afterScrollOf } from './scrolled-at-rest';
 import { enteringNow, firstShown, inFamilies, parentsHere, restoredTop, rowCard, rowReadIn, type Entering, type Families, type PlacedView, type RowCard, type ViewPlace } from './thread-cards-tree-model';
 import { keepPlace, listKeyOf, placesOf } from './thread-place-store';
-import { CARD_HEAD, askThreadFocus, listBarOf, threadFocusAsk, whileSettling } from './thread-focus';
+import { CARD_HEAD, askThreadFocus, endThreadFocus, listBarOf, threadFocusAsk, whileSettling } from './thread-focus';
 import { STAND_IN, cardKey, useSoon } from './cards-soon';
 import { TREE_FRAME_CLASS, TreeRowContext, treeRowStore, type TreeRowsNow } from './thread-tree-row';
 // The Tree's hint, indent and named parents (org-requests.css).
@@ -161,8 +161,10 @@ const READ_BY: Record<PlacedView, { rows: (root: Element) => HTMLElement[]; id: 
 function rowRead(view: PlacedView, root: Element, edge: number, end: number): ViewPlace['row'] | null {
   const by = READ_BY[view];
   const below = listBarOf(root)?.getBoundingClientRect().bottom ?? edge;
-  const rows = by.rows(root).map((el) => { const r = el.getBoundingClientRect(); return { id: el.getAttribute(by.id)!, owner: ownerOfRow(el), top: r.top, bottom: r.bottom }; });
-  const row = rowReadIn(rows, below, end);
+  const rows = by.rows(root).map((el) => { const r = el.getBoundingClientRect(); return { el, id: el.getAttribute(by.id)!, owner: ownerOfRow(el), top: r.top, bottom: r.bottom }; });
+  // One he is writing in, its top in view, is the one he reads: another in view may come back shorter, and its field would move.
+  const writes = rows.find((r) => r.top >= below - 1 && r.top < end && [...r.el.querySelectorAll('textarea')].some((f) => f.value.trim()));
+  const row = writes ?? rowReadIn(rows, below, end);
   const from = firstShown(rows, below);
   return row ? { id: row.id, offset: row.top - edge, ...(row.owner ? { owner: row.owner } : {}), ...(from && from !== row ? { from: from.id } : {}) } : null;
 }
@@ -258,6 +260,8 @@ export function inTree(frame: Omit<Parameters<typeof TreeFrame>[0], 'children'> 
 export interface CardsTree {
   /** The List / Tree switch for the bar's keys; null with the switch off. */
   key: ReactNode;
+  /** The switch has Time (experiment threads_time_view). */
+  timeOn: boolean;
   /** Tree is picked (and the switch on): the list draws its lists inside a TreeFrame, every card as its row. */
   tree: boolean;
   /** Time is picked (experiment threads_time_view): what one item of it is; null in the List and the Tree. */
@@ -393,13 +397,15 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     unreached.current = null;
     // A view he comes to for a card is placed by that card's own jump, never by the place saved.
     entering.current = { view: to, restore: !forCard };
+    // By his switch: a card asked for a moment ago is no longer what he goes to.
+    if (!forCard) endThreadFocus(owner);
     // The List, or Time by thread, comes back at a card (cards-soon.tsx reopen): the one asked for (its ask names it), or
     // by the switch the card he left at.
     // With no card saved (he left it at its start, or the card is not known) it comes back as a new list.
     const left = forCard ? null : placesOf(list)[to];
     if (asCards(to) && (forCard || left)) cards?.reopen(left?.row ? cardKey(left.row.from ?? left.row.id) : undefined, !!left && !left.row);
     if (row) setPicked({ node, id: row.id, ...(row.owner ? { owner: row.owner } : {}) });
-  }, [shown, node, list, cards, readPlace]);
+  }, [shown, node, owner, list, cards, readPlace]);
   const go = useLeanCallback<Go>((to, row, forCard) => {
     const at = to === 'time' ? `time-${way}` as const : to;
     if (at === shown) return;
@@ -504,5 +510,5 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     <SegmentedControl<CardsView> key="cards-view" size="sm" aria-label="Show threads as" value={time ? 'time' : tree ? 'tree' : 'list'} onChange={(v) => go(v)} options={OPTIONS.filter((o) => (o.value === 'tree' ? on : o.value === 'time' ? timeOn : true))} />
   ) : null), [on, timeOn, time, tree, go]);
   const wayKey = useMemo(() => (time ? <SegmentedControl<TimeWay> size="sm" aria-label="Order by time" value={way} onChange={goWay} options={WAYS} /> : null), [time, way, goWay]);
-  return { key, tree, time: time ? way : null, readAt: placesOf(list)['time-conversation']?.row?.id, wayKey, treeRef, nav, families, toList };
+  return { key, timeOn, tree, time: time ? way : null, readAt: placesOf(list)['time-conversation']?.row?.id, wayKey, treeRef, nav, families, toList };
 }

@@ -19,9 +19,14 @@
 /* The field's own room in the answer row, the composer's (ask-card.css: 4 px above and below) and no more:
    its margins on the holder, none inside it (2026-12-11: they stacked, and a click grew the card 8 px). */
 .thread-stay-field { position: relative; min-width: 0; flex: 1 1 100%; order: 3; margin-block: 4px; }
-.thread-stay-under { visibility: hidden; }
+/* `opacity` too: a rule that shows a field again inside a held box (thread-keys-below.css) drew it through his words. */
+.thread-stay-under { visibility: hidden; opacity: 0; }
 /* The same wrappers while the field is live: no box of their own (stay-said.tsx keeps one tree). */
 .thread-stay-live { display: contents; }
+/* A Reply under a box, from his Send until the server took it (thread-box-reply.tsx): his words over the field, which keeps its room. */
+.org-thread-box-reply[data-sent] { position: relative; }
+.org-thread-box-reply[data-sent] > .org-thread-box-field { opacity: 0; }
+:is(.org-thread, .thread-time-item) .org-thread-box-reply[data-sent] > .org-thread-box-sent.org-thread-box-sent { position: absolute; inset: 0; margin: 0; }
 .thread-stay-under .org-answer-words { margin-block: 0; }
 /* The field's own box (styles/input-box.css .wn-input.is-line): his words where he typed them, the stay's
    word and "Sent" where the keys were; words longer than the kept room are cut at its edge. Its size is

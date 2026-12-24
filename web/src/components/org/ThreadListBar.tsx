@@ -37,6 +37,8 @@ export interface ThreadListBarProps {
   sweep?: ThreadSweep;
   /** The list's keys (a key that is not there is passed as null, never as an empty element). */
   children?: ReactNode;
+  /** The view switch has a third key, Time: the row's other keys give way sooner (thread-time.css). */
+  three?: boolean;
   /** A line of its own under the keys, whatever the row's width: the Time view's By thread / By conversation. */
   line?: ReactNode;
 }
@@ -44,7 +46,7 @@ export interface ThreadListBarProps {
 /** A row with nothing in it: watched by nothing (thread-sweep-stuck.ts reads the ref it is given once per ref). */
 const NO_ROW = { current: null };
 
-export function ThreadListBar({ sweep, children, line }: ThreadListBarProps) {
+export function ThreadListBar({ sweep, children, three, line }: ThreadListBarProps) {
   const swept = !!sweep && sweepDrawn(sweep);
   const more = Children.toArray(children);
   const row = barRow(swept, more.length);
@@ -103,7 +105,7 @@ export function ThreadListBar({ sweep, children, line }: ThreadListBarProps) {
   }, [keptAtTop]);
   if (row === 'none') return null;
   return (
-    <div ref={rowRef} className={line ? `${BAR_ROW} has-line` : BAR_ROW} data-testid="thread-list-bar" {...(keptAtTop ? { [LIST_BAR]: '' } : { 'data-scrolls-away': '' })}>
+    <div ref={rowRef} className={`${BAR_ROW}${three ? ' has-three' : ''}${line ? ' has-line' : ''}`} data-testid="thread-list-bar" {...(keptAtTop ? { [LIST_BAR]: '' } : { 'data-scrolls-away': '' })}>
       {swept && sweep && <ThreadSweepBar sweep={sweep} />}
       {more.length > 0 && <div className="thread-list-bar-keys" data-testid="thread-list-bar-keys">{more}</div>}
       {line && <div className="thread-list-bar-line">{line}</div>}

@@ -961,7 +961,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
       <FeedLayer root={rootRef} feed={hold.feed} sections={hold.sections} noTop={!!time} />
       {time === 'thread' && all !== null && <ThreadNews key={`${owner?.id ?? ''}/${origin.pick}`} name={`${owner?.id ?? ''}/${origin.pick}`} threads={hold.feed?.waiting.size ? flatDrawn.open.filter((t) => !hold.feed!.waiting.has(t.id)) : flatDrawn.open} root={rootRef} onGo={turn.toTop} forHim={(t) => serverShows(t, listedIds.has(t.id))} owner={owner} shared={shared} />}
       {/* The list's ONE bar row, drawn here with what Organize hands it (threads_organize; off, no key): the Organize key in the row's keys, after List / Tree. Under the row, the panel of an Organize run. */}
-      <ThreadOrganize node={owner?.id} state={state} bar={(key) => <ThreadListBar sweep={sweep} line={cardsTree.wayKey}>{cardsTree.key}{key}</ThreadListBar>} />
+      <ThreadOrganize node={owner?.id} state={state} bar={(key) => <ThreadListBar sweep={sweep} three={cardsTree.timeOn} line={cardsTree.wayKey}>{cardsTree.key}{key}</ThreadListBar>} />
       {state.error && <p className="org-thread-error" data-testid="org-threads-error">{state.error}</p>}
       {all === null && !state.error && <LoadingState size="section" title="Loading threads…" />}
       {/* His pick draws at once the cards it brings back (an empty list read as nothing); a new card held behind the feed's dot stays there (thread-origin.ts pickBrings). */}
