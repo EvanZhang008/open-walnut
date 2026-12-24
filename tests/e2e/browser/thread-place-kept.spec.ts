@@ -7,7 +7,7 @@
  * Threads of a node, and a task's Threads pane beside its chat. In each view (List, Tree, Time by
  * thread, Time by conversation) the list is scrolled to its middle with the wheel, the card at the top
  * of the view and its distance from the box's top are read, he leaves and comes back, and the same card
- * is read again. At 1440 x 900 and at 390 x 844 (a phone's layout has no side bar: there he leaves by
+ * is read again; a task's pane is also closed and opened again by its chip, its chat staying. At 1440 x 900 and at 390 x 844 (a phone's layout has no side bar: there he leaves by
  * the browser's own Back and Forward, and by the rail's Tasks tab). A phone draws no Threads pane
  * beside a chat (its cards page one at a time over the chat), so the pane is walked wide only.
  *
@@ -28,9 +28,9 @@ import { ALL_FLAGS, PHONE, VIEWS, WIDE, back, blankRow, cleanPlaces, openPane, o
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 /** PLACE_ONLY=<surface>:<walk> (pane:other): only those walks, for one more look at a part of the table. */
 const [ONLY_SURFACE, ONLY_WALK] = (process.env.PLACE_ONLY ?? '').split(':')
-type Walk = 'page' | 'other' | 'reload'
-const WALKS: readonly Walk[] = ['page', 'other', 'reload']
-const WALK_NAME: Record<Walk, string> = { page: 'another page', other: 'another task or node', reload: 'reload' }
+type Walk = 'page' | 'other' | 'reload' | 'again'
+const WALKS: readonly Walk[] = ['page', 'other', 'reload', 'again']
+const WALK_NAME: Record<Walk, string> = { page: 'another page', other: 'another task or node', reload: 'reload', again: 'closed and opened again' }
 
 let s: Seeded | undefined
 
@@ -53,6 +53,16 @@ async function leaveAndBack(page: Page, scope: Scope, walk: Walk, phone: boolean
     await page.reload()
     await expect(list).toBeVisible({ timeout: 60_000 })
     return 'page reload'
+  }
+  if (walk === 'again') {
+    // The pane closed by its chip and opened again: its chat stays, only the list leaves the page.
+    const chip = page.locator(panelOf(s!.pane.sid)).getByTestId('session-threads-chip')
+    await chip.click()
+    await expect(list).toHaveCount(0)
+    await chip.click()
+    await expect(list).toBeVisible({ timeout: 30_000 })
+    await watchScrolls(page, scope)
+    return 'the pane closed by its chip, then opened again by it'
   }
   if (walk === 'page' && phone) {
     // A phone's layout has no side bar: the browser's own Back and Forward.
@@ -115,7 +125,9 @@ async function walkAll(page: Page, scope: Scope, size: { width: number; height: 
   test.skip(!!ONLY_SURFACE && ONLY_SURFACE !== scope.name, 'PLACE_ONLY names another surface')
   for (const view of VIEWS) {
     for (const walk of WALKS) {
-      if (ONLY_WALK && walk !== ONLY_WALK) continue
+      if (ONLY_WALK && walk !== ONLY_WALK && !(ONLY_WALK === 'other' && walk === 'again')) continue
+      // Only a chat's pane is closed and opened by a chip (the Org page's tabs are its 'another node' walk).
+      if (walk === 'again' && scope.name !== 'pane') continue
       const blank = blankRow(scope.name, size, view, WALK_NAME[walk])
       await walked(page, scope, blank, async () => {
         const was = await readAtMiddle(page, scope, blank)

@@ -38,7 +38,7 @@ export const onlyScope = (sid: string): Scope => ({ name: 'only', box: `${panelO
 /** A made-up task with a session and threads of its own. */
 export interface Made { task: string; sid: string; title: string }
 /** What a spec file's walks are made on: two leads on the Org page, the task whose pane is read, and two more he looks at meanwhile. */
-export interface Seeded { look: Look; other: Look; pane: Made; aside: Made; third: Made; made: string[] }
+export interface Seeded { look: Look; other: Look; pane: Made; aside: Made; third: Made; sheet: Made; made: string[] }
 
 /** A task of `project` with a session and `count` answered threads of its own, its Threads on. */
 async function taskWithThreads(request: APIRequestContext, s: { made: string[] }, project: string, title: string, count: number, walnutHome: string, cwd: string): Promise<Made> {
@@ -61,7 +61,8 @@ async function taskWithThreads(request: APIRequestContext, s: { made: string[] }
 
 /**
  * The made-up leads and tasks of one spec file. `third`: a third task with a chat, for the walks with
- * two chats side by side; `only`: the task whose list is read shows as its Threads only.
+ * two chats side by side; `only`: the task whose list is read shows as its Threads only, and one more
+ * task with as many threads (`sheet`) keeps its Threads in the pane beside its chat.
  */
 export async function seedPlaces(request: APIRequestContext, stamp: string, { third = false, only = false } = {}): Promise<Seeded> {
   if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
@@ -74,7 +75,8 @@ export async function seedPlaces(request: APIRequestContext, stamp: string, { th
   const pane = await task('Sow the rows', 36)
   if (only) await send(request, 'patch', `/api/tasks/${pane.task}`, { threads_only: true })
   const aside = await task('Mend the gate', 2)
-  return { look, other, pane, aside, third: third ? await task('Prune the vine', 2) : { task: '', sid: '', title: '' }, made }
+  const none = { task: '', sid: '', title: '' }
+  return { look, other, pane, aside, third: third ? await task('Prune the vine', 2) : none, sheet: only ? await task('Stake the beans', 36) : none, made }
 }
 
 export async function cleanPlaces(request: APIRequestContext, s: Seeded | undefined): Promise<void> {
@@ -244,8 +246,10 @@ export async function showPane(page: Page, t: Made): Promise<boolean> {
 }
 
 /** Home with these chats side by side, and the Threads pane of the first one open beside its chat. */
-export async function openPane(page: Page, v: typeof WIDE, chats: readonly Made[], flags: readonly string[] = ALL_FLAGS): Promise<Scope> {
+export async function openPane(page: Page, v: typeof WIDE, chats: readonly Made[], flags: readonly string[] = ALL_FLAGS, before?: () => Promise<void>): Promise<Scope> {
   await preparePage(page, v, flags)
+  // What the walk sets before Home loads with its chats (how many stand side by side).
+  await before?.()
   await seedColumns(page, chats.map((c) => c.sid))
   await loadHome(page)
   await showPane(page, chats[0]!)

@@ -8,6 +8,8 @@
  *   Two chats side by side at 1440 x 900 (Settings: 2 panels): he opens a third task from the task
  *   list. Whichever column the third chat takes, the list he read stands where it stood: on the page
  *   still (its column may move to the other side), or once he opens its task again.
+ *   The same with a chat's Threads pane (a full screen sheet): he leaves the sheet, which closes the
+ *   pane while its chat stays on the page, opens a third task, and opens the pane again by its chip.
  *   The browser's Back after another task was opened, with one chat on the page and with two. Off a
  *   phone Home keeps its chats in the tab and writes the address in place, so Back goes to the page
  *   before Home; the list is where he read it when its chat is on the page again.
@@ -19,7 +21,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { setPanelMode } from './draft-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
-import { MEASURE, PHONE, VIEWS, WIDE, back, blankRow, cleanPlaces, keptPlace, openOnly, openTask, panelOf, readAtMiddle, rowOf, scrollsSeen, seedPlaces, walked, watchScrolls, type Made, type Scope, type Seeded, type View } from './thread-place-helpers'
+import { ALL_FLAGS, MEASURE, PHONE, VIEWS, WIDE, back, blankRow, cleanPlaces, keptPlace, openOnly, openPane, openTask, panelOf, readAtMiddle, rowOf, scrollsSeen, seedPlaces, setFull, showPane, walked, watchScrolls, type Made, type Scope, type Seeded, type View } from './thread-place-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 let s: Seeded | undefined
@@ -56,8 +58,14 @@ async function paneThere(page: Page, scope: Scope): Promise<void> {
 const panels = (page: Page, count: '1' | '2') => () => setPanelMode(page, count)
 
 /** What the tab kept for the pane's list, beside a row that did not come back (the measuring mode only). */
-const kept = async (page: Page, view: View, diff: number | null): Promise<string> =>
-  (MEASURE && (diff === null || diff > 1) ? `kept: ${await keptPlace(page, `threads-only/${s!.pane.task}`, view)}; ${await scrollsSeen(page)}` : '')
+const kept = async (page: Page, view: View, diff: number | null, list = `threads-only/${s!.pane.task}`): Promise<string> =>
+  (MEASURE && (diff === null || diff > 1) ? `kept: ${await keptPlace(page, list, view)}; ${await scrollsSeen(page)}` : '')
+/** The chat beside the one read is one of the two others: the one not on the page is the third task he opens. */
+async function thirdTask(page: Page): Promise<Made> {
+  const beside = (await onPage(page, s!.aside)) ? s!.aside : (await onPage(page, s!.third)) ? s!.third : null
+  if (!beside) await openTask(page, s!.aside)
+  return beside === s!.third ? s!.aside : s!.third
+}
 
 test('two chats side by side, 1440 x 900: a third task opened leaves the list at the row he read, in every view', async ({ page }) => {
   const scope = await openOnly(page, WIDE, [s!.pane, s!.aside], panels(page, '2'))
@@ -66,9 +74,7 @@ test('two chats side by side, 1440 x 900: a third task opened leaves the list at
     await walked(page, scope, blank, async () => {
       // Two chats on the page before each walk: the pane's, and one of the two others.
       await paneThere(page, scope)
-      const beside = (await onPage(page, s!.aside)) ? s!.aside : (await onPage(page, s!.third)) ? s!.third : null
-      if (!beside) await openTask(page, s!.aside)
-      const next = beside === s!.third ? s!.aside : s!.third
+      const next = await thirdTask(page)
       const was = await readAtMiddle(page, scope, blank)
       if (!was) return null
       await markBox(page, scope)
@@ -81,6 +87,33 @@ test('two chats side by side, 1440 x 900: a third task opened leaves the list at
       const how = `${chats} chats on the page, a third task opened from the task list's search: the pane's chat ${stayed ? 'stayed' : 'gave its column to it'}; ${await paneBack(page, scope)}`
       const { now, diff } = await back(page, scope, view, was)
       return rowOf(blank, how, was, now, diff, await kept(page, view, diff))
+    })
+  }
+})
+
+test('two chats side by side, 1440 x 900: the Threads pane left for a third task and opened again is at the row he read, in every view', async ({ page }) => {
+  const t = s!.sheet
+  const scope = await openPane(page, WIDE, [t, s!.aside], ALL_FLAGS, panels(page, '2'))
+  for (const view of VIEWS) {
+    const blank = blankRow('pane', WIDE, view, 'two chats, the sheet left, a third task opened')
+    await walked(page, scope, blank, async () => {
+      if (!(await onPage(page, t))) await openTask(page, t)
+      await showPane(page, t)
+      const next = await thirdTask(page)
+      const was = await readAtMiddle(page, scope, blank)
+      if (!was) return null
+      // The sheet covers the task list: left by its own key, which closes the pane and keeps the chat.
+      const full = await setFull(page, t.sid, false)
+      const chats = await page.locator('.main-page-session-column .session-panel[data-session-id]').count()
+      await openTask(page, next)
+      await framesDrawn(page, 20)
+      const stayed = await onPage(page, t)
+      if (!stayed) await openTask(page, t)
+      const closed = await showPane(page, t)
+      await watchScrolls(page, scope)
+      const how = `${full ? 'the sheet left by its key, ' : ''}${chats} chats on the page, a third task opened from the task list's search: the pane's chat ${stayed ? 'stayed' : 'gave its column to it and was opened again'}${closed ? ', the pane opened again by its chip' : ''}`
+      const { now, diff } = await back(page, scope, view, was)
+      return rowOf(blank, how, was, now, diff, await kept(page, view, diff, `chat-pane/${t.task}`))
     })
   }
 })
@@ -128,11 +161,7 @@ test('the browser\'s Back after another task, one chat on the page, 1440 x 900: 
 test('the browser\'s Back after a third task, two chats on the page, 1440 x 900: the list is at the row he read', async ({ page }) => {
   const scope = await openOnly(page, WIDE, [s!.pane, s!.aside], panels(page, '2'))
   for (const view of VIEWS) {
-    await backWalk(page, scope, view, 'a third task, then Back (two chats)', async () => {
-      const beside = (await onPage(page, s!.aside)) ? s!.aside : (await onPage(page, s!.third)) ? s!.third : null
-      if (!beside) await openTask(page, s!.aside)
-      return beside === s!.third ? s!.aside : s!.third
-    })
+    await backWalk(page, scope, view, 'a third task, then Back (two chats)', () => thirdTask(page))
   }
 })
 
