@@ -164,6 +164,18 @@ const places = (it: Locator) => it.evaluate((el) => Object.fromEntries(Array.fro
   .map((x, i) => { const r = x.getBoundingClientRect(); return [`${i} ${x.dataset.threadId ?? x.dataset.entry ?? (/ack-all/.test(x.className) ? 'the card\'s key' : x.dataset.testid ?? 'field')}`, [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(' ')] })))
 /** What every message of the card but `but` says, with its keys. */
 const others = (it: Locator, but: string) => it.locator(`[data-testid="org-thread-entry"]:not([data-entry="${but}"])`).evaluateAll((els) => els.map((el) => `${(el as HTMLElement).dataset.entry} ${el.hasAttribute('data-grey')} ${el.textContent}`))
+/** Those places once they stood the same through 20 painted frames. */
+async function placesAtRest(page: Page, it: Locator): Promise<Awaited<ReturnType<typeof places>>> {
+  let was = await places(it)
+  for (let same = 0; same < 10;) {
+    await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+    const now = await places(it)
+    same = JSON.stringify(now) === JSON.stringify(was) ? same + 1 : 0
+    was = now
+  }
+  return was
+}
+
 async function still(page: Page, it: Locator, name: string, width: Width): Promise<void> {
   fs.mkdirSync(STILLS, { recursive: true })
   const b = (await it.boundingBox())!, view = page.viewportSize()!
@@ -267,9 +279,8 @@ for (const [width, view] of [[1280, 1440], [390, 390]] as const) {
     const it = await openCard(page, width, threadId(width, TWO), { view })
     const [a, b] = [1, 2].map((n) => boxOf(it, msg(width, TWO, n))) as [Locator, Locator]
     await expect(it.getByTestId('org-thread-ack-all')).toHaveText('Acknowledge 2 replies')
-    // The card's last row has its size (keys-below.ts measures it a frame after the draw).
-    await page.waitForTimeout(500)
-    const was = await places(it)
+    // The card's last row takes its size a frame after the draw (keys-below.ts measures it).
+    const was = await placesAtRest(page, it)
     await press(page, a, 'Snooze 10 min')
     await expect(word(a)).toHaveText(AWAY)
     await expect(it.getByTestId('org-thread-ack-all')).toHaveText('Acknowledge 1 reply')
@@ -291,8 +302,7 @@ for (const [width, view] of [[1280, 1440], [390, 390]] as const) {
     const stored = async () => Object.values(await storedStatus(request, lead.task, threadId(width, DECIDE)))
     await expect(headWord(it)).toHaveText('Need you to decide')
     await box.evaluate((el) => el.scrollIntoView({ block: 'center' }))
-    await page.waitForTimeout(500)
-    const was = await places(it)
+    const was = await placesAtRest(page, it)
     const named = await press(page, box, 'Snooze 10 min')
     expect(named).toEqual([{ id: rp(msg(width, DECIDE, 9)), for: '10m', words: 'Which day do we plant?' }])
     await expect(word(box)).toHaveText(AWAY)
