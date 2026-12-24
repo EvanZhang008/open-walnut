@@ -6,7 +6,7 @@ import { constants as fsConstants } from 'node:fs'
 import fsp from 'node:fs/promises'
 import { jsonFileText, readJsonFileAndText, writeJsonText } from '../../utils/fs.js'
 import { deepFreeze, readJsonFileShaped } from '../../utils/json-kept.js'
-import { enterWrite, gated } from '../../utils/write-gate.js'
+import { enterWrite, gated, writesHeld } from '../../utils/write-gate.js'
 import { noteDiskAppend } from '../observability/disk-writes.js'
 import {
   CronStepsUnreadableError, STEPS_MAX_AGE_MS, STEPS_MAX_SHARE, STEPS_MIN_WHOLE_BYTES, STEP_FORMAT, applySteps, cronStepsPath, namedBy, wholeSteps,
@@ -148,7 +148,9 @@ export async function appendCronStep(storePath: string, held: CronSteps, change:
     const release = await enterWrite()
     let handle: fsp.FileHandle | undefined
     try {
-      if (!await unchanged()) return null
+      // A pull that still holds after the longest wait may be about to replace the whole file, and would not see
+      // a step beside it: a whole write it does see.
+      if (writesHeld() || !await unchanged()) return null
       // The first step starts the file anew; a later one goes on the file that is there, never on a new one.
       handle = await fsp.open(file, first ? 'w' : fsConstants.O_WRONLY | fsConstants.O_APPEND, 0o600)
       try { await handle.writeFile(line) } catch (err) {

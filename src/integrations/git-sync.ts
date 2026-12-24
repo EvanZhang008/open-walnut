@@ -30,7 +30,8 @@ import { GIT_TEMP_IGNORE_LINES, sweepGitTempLeftovers } from './git-sync-temp-le
 import { releasePrivateDataHolds } from './git-sync-private-data.js';
 import { carryLocalCommits, must, type CarryResult, type GitStatusRunner } from './git-sync-rewrite-carry.js';
 import { mergeRecords } from './git-sync-records.js';
-import { setWriteGateOverdueListener } from '../utils/write-gate.js';
+import { closeWrites, openWrites, setWriteGateOverdueListener } from '../utils/write-gate.js';
+import { writeDrainMsNow } from './git-sync-apply-journal.js';
 import { withFileLock } from '../utils/file-lock.js';
 import {
   applyInFlight, applyPending, applyTargetToWorktree, recoverInterruptedApply, type ApplyGit, type ApplyOutcome, type HeldPull,
@@ -3120,7 +3121,7 @@ async function integrateRemote(branch: string, opts: { before: string | null; me
   }
 
   if (!(await mergeTreeWriteTreeSupported(pullGit().run))) {
-    return legacyWorktreePull({ kind: 'merge', branch, localHead, remoteHead });
+    return legacyPullHoldingWrites({ kind: 'merge', branch, localHead, remoteHead });
   }
   const merged = await computeDivergence(localHead, remoteHead, remoteRef);
   if (!merged) return NOTHING_PULLED;
@@ -3138,8 +3139,12 @@ async function integrateRemote(branch: string, opts: { before: string | null; me
 async function foldCronStepsForPull(localHead: string, remoteHead: string): Promise<void> {
   const file = path.join(WALNUT_HOME, CRON_JOBS_FILE);
   if (isHostReplicaProgram() || !cronStepsWaitSync(file)) return;
-  const same = await pullGit().run(['diff', '--quiet', localHead, remoteHead, '--', CRON_JOBS_FILE]);
-  if (same.code !== 0) await withFileLock(file, () => foldCronSteps(file));
+  if (await otherCronJobs(localHead, remoteHead)) await withFileLock(file, () => foldCronSteps(file));
+}
+
+/** Whether two commits hold another cron-jobs.json (a git that cannot say: yes). */
+async function otherCronJobs(a: string, b: string): Promise<boolean> {
+  return (await pullGit().run(['diff', '--quiet', a, b, '--', CRON_JOBS_FILE])).code !== 0;
 }
 
 /**
@@ -3270,7 +3275,7 @@ async function moveWorktree(branch: string, oldHead: string, target: string, wha
     return false;
   }
   if (outcome.status === 'needs-git') {
-    return (await legacyWorktreePull({ kind: 'move', branch, oldHead, target, reason: outcome.reason })).pulled === 1;
+    return (await legacyPullHoldingWrites({ kind: 'move', branch, oldHead, target, reason: outcome.reason })).pulled === 1;
   }
   if (outcome.status === 'deferred') {
     if (outcome.reason === 'dirty' || outcome.reason === 'raced') {
@@ -3439,6 +3444,35 @@ export function dirtyFilesInRefusal(gitError: string): string[] {
 type LegacyPlan =
   | { kind: 'move'; branch: string; oldHead: string; target: string; reason: string }
   | { kind: 'merge'; branch: string; localHead: string; remoteHead: string };
+
+/**
+ * legacyWorktreePull with the app's own writes held while git works, as the apply holds them
+ * (git-sync-apply.ts). git refuses a file written since the commit, but a step beside cron-jobs.json
+ * (core/cron/definition-steps-file.ts) leaves that file as committed, so git would replace it and the step
+ * would count over nothing: a trigger added is gone, one removed is back. So one is looked for once no
+ * more can come, and the pull waits a tick (foldCronStepsForPull takes it in then). git's own time limits
+ * end the hold; a writer waits at most WRITE_GATE_WAIT_MAX_MS of it (write-gate.ts).
+ */
+async function legacyPullHoldingWrites(plan: LegacyPlan): Promise<PullResult> {
+  const [from, to] = plan.kind === 'move' ? [plan.oldHead, plan.target] : [plan.localHead, plan.remoteHead];
+  const replacesCronJobs = await otherCronJobs(from, to);
+  const deferred = (reason: string, files: string[]): PullResult => {
+    notePullStalled(reason, files);
+    log.git.warn('git-sync: a store changed while the pull was in flight — merge deferred to the next tick', {
+      what: plan.kind, branch: plan.branch, localHead: from, remoteHead: to, files, why: reason,
+    });
+    return NOTHING_PULLED;
+  };
+  if (!(await closeWrites(writeDrainMsNow()))) return deferred('the app\'s writes under way did not finish in time', []);
+  try {
+    if (replacesCronJobs && cronStepsWaitSync(path.join(WALNUT_HOME, CRON_JOBS_FILE))) {
+      return deferred('changes wait beside a store the pull replaces', [CRON_JOBS_FILE]);
+    }
+    return await legacyWorktreePull(plan);
+  } finally {
+    openWrites();
+  }
+}
 
 /**
  * The ONE place a pull lets git itself write the working tree (named by

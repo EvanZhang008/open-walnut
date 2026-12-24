@@ -21,9 +21,11 @@
  * the steps said; the other way round, a reader could pair the old file with steps already emptied.
  *
  * Going back: an older Walnut reads cron-jobs.json alone. The engine writes it whole when it stops, and at
- * most STEPS_MAX_AGE_MS after the first waiting step (store.ts). A crash, then an older Walnut on the same
- * home, misses that much: a trigger added in it is not there, one edited is as before, and one removed is
- * back, with no run state, so it can check and fire again. Only triggers can: a routine's change is always
+ * most STEPS_MAX_AGE_MS after the first waiting step (store.ts). A server that ended without that last write,
+ * then an older Walnut on the same home, misses that much. It is not only a crash: a stop cut short (its time
+ * limit, a kill), or one that could not get the store's lock in time or whose write failed, leaves the steps
+ * waiting too (a later start of this version still reads them). Missed is: a trigger added in that time is
+ * not there, one edited is as before, and one removed is back, with no run state, so it can check and fire again. Only triggers can: a routine's change is always
  * written whole (store.ts), so no routine or one-time reminder runs a second time that way. The older Walnut's
  * first write of the file ends the steps for good.
  *

@@ -37,6 +37,8 @@ import {
 } from '../../src/integrations/git-sync.js';
 import { mergeTreeWriteTreeSupported, setMergeTreeWriteTreeForTest } from '../../src/integrations/git-sync-merge.js';
 import { setApplyInterruptForTest } from '../../src/integrations/git-sync-apply.js';
+import { openWrites, renameGateState } from '../../src/utils/write-gate.js';
+import { appendCronStep, readCronStore } from '../../src/core/cron/definition-steps.js';
 import { WALNUT_HOME } from '../../src/constants.js';
 import { log } from '../../src/logging/index.js';
 
@@ -100,6 +102,8 @@ sub=""
 for a in "$@"; do case "$a" in -c|-*|*=*) ;; *) sub="$a"; break;; esac; done
 if [ "$sub" = fetch ] && [ -f "$B/write-on-fetch" ]; then cp "$B/payload" "$(cat "$B/write-on-fetch")"; rm -f "$B/write-on-fetch"; fi
 case " $* " in *" --abort "*) exec ${JSON.stringify(realGit)} "$@";; esac
+if [ -f "$B/step-match" ] && echo "$*" | grep -Eq "$(cat "$B/step-match")"; then cp "$B/payload" "$B/../${path.basename(home)}/cron-jobs.steps.jsonl"; rm -f "$B/step-match"; fi
+if [ -f "$B/slow-match" ] && echo "$*" | grep -Eq "$(cat "$B/slow-match")"; then rm -f "$B/slow-match"; for i in $(seq 100); do [ -f "$B/go-on" ] && break; sleep 0.1; done; fi
 if [ -f "$B/hang-match" ] && echo "$*" | grep -Eq "$(cat "$B/hang-match")"; then sleep 60; exit 1; fi
 if [ -n "$sub" ] && [ -f "$B/fail-$sub" ]; then echo "refused by the test" >&2; exit 1; fi
 if [ -n "$sub" ] && [ -f "$B/hang-$sub" ]; then
@@ -116,6 +120,10 @@ exec ${JSON.stringify(realGit)} "$@"
 });
 
 afterEach(async () => {
+  // Every way out of a pull lets the app's writes go on.
+  const gate = renameGateState();
+  openWrites();
+  expect(gate).toEqual({ inFlight: 0, closed: false });
   process.env.PATH = originalPath;
   setPullStepTimeoutForTest(null);
   setMergeTreeWriteTreeForTest(null);
@@ -504,5 +512,102 @@ describe('a held pull never stops sync for good (round 3 review)', () => {
     await fsp.rm(path.join(home, '.git', 'walnut-apply'), { recursive: true });
     expect(await stageAllForCommit()).not.toBeNull();
     expect(sh('git diff --cached --name-only', home)).toBe('b.md');
+  }, 60_000);
+});
+
+/**
+ * A change of triggers waits beside cron-jobs.json and leaves that file as committed, so git, which
+ * refuses to replace a file written since the commit, sees nothing (review of 2026-12-23): the two ways
+ * a pull lets git write the tree look for it with the app's writes held.
+ */
+describe('a pull only git can write, and a trigger changed while it runs', () => {
+  const job = (id: string, prompt = 'look at it') => ({ id, name: `Watch ${id}`, enabled: true, prompt, check: { run: `${id}.sh` } });
+  const jobsText = (jobs: unknown[]): string => `${JSON.stringify({ version: 2, jobs }, null, 2)}\n`;
+  const cronFile = path.join(home, 'cron-jobs.json');
+  const stepsFile = path.join(home, 'cron-jobs.steps.jsonl');
+  const mine = ['a', 'b', 'c', 'd', 'e'].map((id) => job(id));
+  /** One step over `text`: d removed, `waiting` added. */
+  const stepOver = (text: string): string =>
+    `${JSON.stringify({ v: 1, base: createHash('sha1').update(text).digest('hex'), n: 1, at: Date.now(), del: ['d'], set: [job('waiting')] })}\n`;
+  const idsNow = async (): Promise<string[]> => (await readCronStore(cronFile, { version: 2, jobs: [] })).store.jobs.map((j) => j.id);
+
+  /** The hub renames trigger a. `move`: this box only follows, and an attribute makes git write; `merge`: both sides have commits, and git is old. */
+  async function hubChanged(kind: 'move' | 'merge', jobs = mine): Promise<string> {
+    const text = jobsText(jobs);
+    await base({ '.gitattributes': '*.md text\n', 'data.md': 'v1\n', 'cron-jobs.json': text });
+    if (kind === 'merge') {
+      setMergeTreeWriteTreeForTest(false);
+      await write(home, 'notes/mine.md', 'mine\n');
+      commit(home, 'mac saves a note', 50);
+    }
+    await write(cloud, 'cron-jobs.json', text.replace('Watch a', 'Renamed a'));
+    await write(cloud, 'data.md', 'v2 from the hub\n');
+    // Attributes that change with the pull: only git itself can check it out (git-sync-apply-plan.ts).
+    if (kind === 'move') await write(cloud, '.gitattributes', '*.md text\n*.dat -text\n');
+    commit(cloud, 'cloud renames a trigger', 60);
+    sh('git push -q origin main', cloud);
+    return text;
+  }
+  /** A command the pull runs after it last took waiting steps in, and before git writes the tree. */
+  const between = { move: 'diff-tree -r -z', merge: 'merge-base [0-9a-f]{8}' };
+  const writesTree = { move: 'read-tree -m -u', merge: '^rebase origin|[^-]rebase origin' };
+
+  it.each(['move', 'merge'] as const)('%s: a step written right before git starts makes the pull wait, and both changes are kept', async (kind) => {
+    const text = await hubChanged(kind);
+    await fsp.writeFile(path.join(bin, 'payload'), stepOver(text));
+    await fsp.writeFile(path.join(bin, 'step-match'), between[kind]);
+    useWrapper();
+    const warn = vi.spyOn(log.git, 'warn');
+
+    expect((await sync()).pulled).toBe(0);
+    expect(fs.existsSync(path.join(bin, 'step-match'))).toBe(false); // the step did come during the pull
+    expect(await fsp.readFile(cronFile, 'utf-8')).toBe(text);
+    expect(await idsNow()).toEqual(['a', 'b', 'c', 'e', 'waiting']);
+    expect(gitCalls().some((c) => new RegExp(writesTree[kind]).test(c))).toBe(false);
+    expect(warn.mock.calls.filter(([, d]) => (d as { files?: string[] } | undefined)?.files?.includes('cron-jobs.json'))).toHaveLength(1);
+
+    for (let i = 0; i < 4 && !sh('git log --format=%s', home).includes('cloud renames'); i++) await sync();
+    expect(sh('git log --format=%s', home)).toContain('cloud renames a trigger');
+    expect(await idsNow()).toEqual(['a', 'b', 'c', 'e', 'waiting']);
+    expect(await fsp.readFile(cronFile, 'utf-8')).toContain('Renamed a');
+    expect(await fsp.readFile(stepsFile, 'utf-8')).toBe('');
+    expect(gitCalls().some((c) => new RegExp(writesTree[kind]).test(c))).toBe(true); // git did write it, not the apply
+  }, 60_000);
+
+  it.each(['move', 'merge'] as const)('%s: an append asked for while git writes the tree waits for it, and never lands beside a file it was not made for', async (kind) => {
+    const text = await hubChanged(kind, mine.map((j) => ({ ...j, prompt: 'x'.repeat(20_000) })));
+    const held = (await readCronStore(cronFile, { version: 2, jobs: [] })).steps!;
+    await fsp.writeFile(path.join(bin, 'slow-match'), writesTree[kind]);
+    useWrapper();
+    const pull = sync();
+    try {
+      await vi.waitFor(() => expect(gitCalls().some((c) => new RegExp(writesTree[kind]).test(c))).toBe(true), { timeout: 20_000 });
+      expect(renameGateState().closed).toBe(true);
+      const append = appendCronStep(cronFile, held, { set: [JSON.stringify(job('late'))], del: [] }, async () => await fsp.readFile(cronFile, 'utf-8') === text);
+      await fsp.writeFile(path.join(bin, 'go-on'), '');
+      // Null: the engine writes the whole file, which git sees.
+      expect(await append).toBeNull();
+      expect((await pull).pulled).toBe(1);
+    } finally { // a failed check never leaves the pull to the next test
+      await fsp.writeFile(path.join(bin, 'go-on'), '');
+      await pull;
+    }
+    expect(await fsp.readFile(cronFile, 'utf-8')).toContain('Renamed a');
+    expect(fs.existsSync(stepsFile)).toBe(false);
+  }, 60_000);
+
+  it.each(['move', 'merge'] as const)('%s: steps beside a file the pull leaves alone hold nothing up', async (kind) => {
+    const text = await hubChanged(kind);
+    // The hub takes its rename back: the pull changes other files only.
+    await write(cloud, 'cron-jobs.json', text);
+    commit(cloud, 'cloud takes it back', 40);
+    sh('git push -q origin main', cloud);
+    const waiting = stepOver(text);
+    await fsp.writeFile(stepsFile, waiting);
+    useWrapper();
+    expect((await sync()).pulled).toBe(1);
+    expect(await fsp.readFile(path.join(home, 'data.md'), 'utf-8')).toBe('v2 from the hub\n');
+    expect(await idsNow()).toEqual(['a', 'b', 'c', 'e', 'waiting']);
+    expect(await fsp.readFile(stepsFile, 'utf-8')).toBe(waiting);
   }, 60_000);
 });

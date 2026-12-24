@@ -38,23 +38,86 @@ function sources(dir: string): string[] {
 }
 /** The source without its comments: a block one only where it starts a line (a glob string holds its opening), a line one after a space (a URL). */
 const codeOf = (text: string): string => text.replace(/^[ \t]*\/\*[\s\S]*?\*\//gm, '').replace(/(^|\s)\/\/.*$/gm, '$1')
-// '.claude/scheduled_tasks.json' has a CRON_FILE of its own (transfer/engine-records.ts).
-const names = (code: string): boolean => /cron-jobs\.(json|steps)|\bCRON_JOBS_FILE\b|\bCRON_STEPS_FILE\b/.test(code)
-  || (/\bCRON_FILE\b/.test(code) && /\bCRON_FILE\b[^;]*from '[./]*constants\.js'/.test(code))
+const NAME = /\bCRON_FILE\b|\bCRON_JOBS_FILE\b|\bCRON_STEPS_FILE\b|cron-jobs\.(?:json|steps)/
+
+/** The names other modules export the file's name under: `export const X = CRON_JOBS_FILE`, `export { CRON_FILE as X }`. */
+function aliasesIn(code: string): string[] {
+  return [
+    ...[...code.matchAll(/\bexport const (\w+)\s*(?::[^=\n]+)?=[^;\n]*(?:\bCRON_FILE\b|\bCRON_JOBS_FILE\b|cron-jobs\.json)/g)].map((m) => m[1]!),
+    ...[...code.matchAll(/\bexport\s*\{([^}]*)\}/g)].flatMap((m) => [...m[1]!.matchAll(/\b(?:CRON_FILE|CRON_JOBS_FILE)\s+as\s+(\w+)/g)].map((a) => a[1]!)),
+  ]
+}
+const anyOf = (aliases: readonly string[]): RegExp => new RegExp([NAME.source, ...aliases.map((a) => `\\b${a}\\b`)].join('|'))
+
+/** Whether `code` names the file, however the name came in (an import of any form, a namespace, an alias). */
+function names(code: string, aliases: readonly string[] = []): boolean {
+  // A CRON_FILE of the file's own is another file (transfer/engine-records.ts: '.claude/scheduled_tasks.json').
+  const own = /^\s*const CRON_FILE\b/m.test(code)
+  return anyOf(aliases).test(own ? code.replace(/\bCRON_FILE\b/g, '') : code)
+}
+
+/** A read or write of the file by itself: an IO call whose arguments name it. */
+function ownIo(code: string, aliases: readonly string[] = []): string | null {
+  const io = String.raw`\b(?:readFile|readFileSync|writeFile|writeFileSync|appendFile|appendFileSync|copyFile|copyFileSync|open|openSync|createReadStream|createWriteStream|readJson\w*|writeJson\w*|updateJson\w*|writeText\w*|writeAtomic|JSON\.parse|Bun\.file|Bun\.write)`
+  return new RegExp(String.raw`${io}\s*(?:<[^(]*>)?\([^)]*(?:${anyOf(aliases).source})`).exec(code)?.[0] ?? null
+}
 
 describe('every use of cron-jobs.json under src/', () => {
-  const found = sources('src').filter((f) => !SHARED.includes(f)).map((f) => ({ f, code: codeOf(fs.readFileSync(path.join(ROOT, f), 'utf8')) })).filter(({ code }) => names(code))
+  const all = sources('src').filter((f) => !SHARED.includes(f)).map((f) => ({ f, code: codeOf(fs.readFileSync(path.join(ROOT, f), 'utf8')) }))
+  const aliases = all.filter(({ f }) => f !== 'src/constants.ts').flatMap(({ code }) => aliasesIn(code))
+  const found = all.filter(({ code }) => names(code, aliases))
 
   it('is listed here: a new one reads and writes through core/cron/definition-steps.ts', () => {
     expect(found.map(({ f }) => f).sort()).toEqual(Object.keys(NAMING).sort())
   })
 
-  it('goes through the shared module when it touches the file', () => {
+  it('goes through the shared module when it touches the file, and no listed file reads or writes it by itself', () => {
     for (const { f, code } of found) {
-      if (NAMING[f] !== 'shared') continue
-      expect(/from '[./\w-]*definition-steps(-file)?\.js'/.test(code), f).toBe(true)
-      // No read or write of its own on a path made from the file's name.
-      expect(code, f).not.toMatch(/(readFile|readFileSync|writeFile|writeFileSync|writeJsonFile|readJson\w*|JSON\.parse)\b[^\n]*(cron-jobs\.json|CRON_FILE|CRON_JOBS_FILE)/)
+      if (NAMING[f] === 'shared') expect(/from '[./\w-]*definition-steps(-file)?\.js'/.test(code), f).toBe(true)
+      expect(ownIo(code, aliases), f).toBeNull()
     }
+  })
+
+  it('knows the name a module exports it under', () => {
+    expect(aliases).toEqual(['CHECK_HOSTS_FILE'])
+    expect(aliasesIn("export { CRON_FILE as ROUTINES_FILE, WALNUT_HOME } from './constants.js'")).toEqual(['ROUTINES_FILE'])
+    expect(aliasesIn("export const jobsPath: string = path.join(home, 'cron-jobs.json')")).toEqual(['jobsPath'])
+  })
+})
+
+describe('what the guard catches', () => {
+  it.each([
+    ['a static import', "import { CRON_FILE } from '../constants.js'"],
+    ['a double-quoted import', 'import { CRON_FILE } from "../constants.js"'],
+    ['an import over several lines', "import {\n  CRON_FILE,\n  WALNUT_HOME,\n} from '../constants.js'"],
+    ['an import on demand', "const { CRON_FILE } = await import('../constants.js')"],
+    ['an import on demand under another name', "const { CRON_FILE: file } = await import('../constants.js')"],
+    ['a namespace import', "import * as c from '../constants.js'\nconst t = read(c.CRON_FILE)"],
+    ['another module\'s name for it', "import { CHECK_HOSTS_FILE } from './check-hosts.js'"],
+    ['the file\'s own name', "path.join(home, 'cron-jobs.json')"],
+  ])('%s names it', (_how, code) => {
+    expect(names(codeOf(code), ['CHECK_HOSTS_FILE'])).toBe(true)
+  })
+
+  it.each([
+    ['another file under that const', "const CRON_FILE = '.claude/scheduled_tasks.json'\nconst from = join(cwd, CRON_FILE)"],
+    ['a comment', "/** What cron-jobs.json holds. */\nconst a = 1 // CRON_FILE\n"],
+  ])('%s does not', (_how, code) => {
+    expect(names(codeOf(code), ['CHECK_HOSTS_FILE'])).toBe(false)
+  })
+
+  it.each([
+    ['readFile', "const raw = JSON.parse(await fsp.readFile(CRON_FILE, 'utf8'))"],
+    ['a read over two lines', "const raw = await fs.promises.readFile(\n  path.join(home, 'cron-jobs.json'),\n  'utf8',\n)"],
+    ['readJsonFile with a type', 'const s = await readJsonFile<{ jobs: unknown[] }>(CRON_FILE, { jobs: [] })'],
+    ['a namespace', "fs.readFileSync(c.CRON_FILE, 'utf8')"],
+    ['an alias', "fs.readFileSync(path.join(home, CHECK_HOSTS_FILE), 'utf8')"],
+    ['a write', 'await writeJsonFile(CRON_FILE, store)'],
+  ])('its own IO: %s', (_how, code) => {
+    expect(ownIo(code, ['CHECK_HOSTS_FILE'])).not.toBeNull()
+  })
+
+  it('a listed file that only hands the path on, or reads through the module, passes', () => {
+    expect(ownIo("fs.readFileSync(other, 'utf8')\nstoreOf({ storePath: CRON_FILE })\nconst d = await readCronDefinitions(CRON_FILE)\nfs.readFile(x)\ncopyPath(CRON_FILE)")).toBeNull()
   })
 })

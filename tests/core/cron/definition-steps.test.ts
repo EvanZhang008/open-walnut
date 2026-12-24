@@ -15,12 +15,12 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import {
   CronStepsUnreadableError, STEPS_MAX_AGE_MS, cronStepsPath, cronStepsWaitSync, foldCronStepsSync, readCronDefinitionsSync,
 } from '../../../src/core/cron/definition-steps-file.js'
-import { readCronDefinitions, readCronDefinitionsKept } from '../../../src/core/cron/definition-steps.js'
+import { appendCronStep, readCronDefinitions, readCronDefinitionsKept, readCronStore } from '../../../src/core/cron/definition-steps.js'
 import { definitionChange, diskStampOf, ensureLoaded, flushCronSteps, keepsStore, persist } from '../../../src/core/cron/store.js'
 import { syncExecutorFields } from '../../../src/core/cron/executor-compat.js'
 import * as ops from '../../../src/core/cron/ops.js'
 import { locked } from '../../../src/core/cron/timer.js'
-import { closeWrites, openWrites } from '../../../src/utils/write-gate.js'
+import { WRITE_GATE_WAIT_MAX_MS, closeWrites, openWrites } from '../../../src/utils/write-gate.js'
 import { _setRacyMsForTest } from '../../../src/utils/json-kept.js'
 import { _resetDiskWritesForTesting, diskWritesSince } from '../../../src/core/observability/disk-writes.js'
 import { resumeLeaderClocks, stopLeaderClocks } from '../../../src/lib/leader-clocks.js'
@@ -295,6 +295,20 @@ describe('another writer', () => {
     await waiting
     expect(idsOf(await loaded())).toEqual(defs(state).map((j) => (j as { id: string }).id))
     expect(idsOf(await loaded())).toContain('waited')
+  })
+
+  it('that still holds after an append waited its longest: no step goes beside the file it may replace', async () => {
+    await home()
+    const held = (await readCronStore(FILE, { version: 2, jobs: [] })).steps!
+    expect(await closeWrites(1_000)).toBe(true)
+    try {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+      const append = appendCronStep(FILE, held, { set: [JSON.stringify(trigger('late'))], del: [] }, async () => true)
+      await vi.advanceTimersByTimeAsync(WRITE_GATE_WAIT_MAX_MS + 1)
+      vi.useRealTimers()
+      expect(await append).toBeNull()
+    } finally { openWrites() }
+    expect(cronStepsWaitSync(FILE)).toBe(false)
   })
 
   it('left a step this version does not know: the steps before it count, the next write is whole', async () => {

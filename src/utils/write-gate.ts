@@ -173,6 +173,11 @@ export function openWrites(): void {
   gate?.open()
 }
 
+/** Whether a pull holds the writes now: a writer that waited its longest and went ahead finds it still on. */
+export function writesHeld(): boolean {
+  return renameGate !== null;
+}
+
 /** Told how long a writer waited when it went ahead through a gate held too long. */
 export function setWriteGateOverdueListener(fn: ((waitedMs: number) => void) | null): void {
   overdueListener = fn
