@@ -239,7 +239,9 @@ export function withUpdatesUnder(boxes: CardBoxes<OrgThreadMessage>, t: OrgThrea
   }
   if (!inPlace.size) return boxes;
   const put = (list: readonly Box[]): Box[] => list.flatMap((b) => inPlace.get(b) ?? [joined.get(b) ?? b]);
-  return { ...boxes, open: put(boxes.open), earlier: [...put(boxes.earlier), ...read] };
+  // One he has not read comes into view, though its question was behind Load earlier: the newest one's Acknowledge reads it, so he sees it first.
+  const unseen = new Set(boxes.earlier.flatMap((b) => (inPlace.get(b) ?? []).filter((x) => x.unread)));
+  return { ...boxes, open: [...put(boxes.open), ...unseen], earlier: [...put(boxes.earlier).filter((b) => !unseen.has(b)), ...read] };
 }
 
 /**

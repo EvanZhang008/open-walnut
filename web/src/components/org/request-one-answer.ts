@@ -46,7 +46,7 @@ function saidOnce(all: readonly Box[]): Box[][] {
 }
 
 /** Each box whose answer another box shows, with that box: the one asked last. */
-function shownIn(all: readonly Box[]): Map<Box, Box> {
+function shownIn(all: readonly Box[], open: readonly Box[]): Map<Box, Box> {
   const out = new Map<Box, Box>();
   for (const twins of saidOnce(all)) {
     if (twins.length < 2) continue;
@@ -55,7 +55,9 @@ function shownIn(all: readonly Box[]): Map<Box, Box> {
     // And on a message that asks, which has a Request to name; his "ok, thanks" has none.
     const asks = byAsked.filter((b) => !(b.messages as Array<OrgThreadMessage & { reactsTo?: unknown }>).every((m) => m.reactsTo));
     const from = asks.length ? asks : byAsked;
-    const whole = [...from].reverse().find((b) => !b.filed) ?? from[from.length - 1]!;
+    const last = [...from].reverse().find((b) => !b.filed) ?? from[from.length - 1]!;
+    // Words he has not read stand in view, never only behind Load earlier.
+    const whole = open.includes(last) ? last : [...from].reverse().find((b) => b.unread && open.includes(b)) ?? last;
     for (const b of twins) if (b !== whole) out.set(b, whole);
   }
   return out;
@@ -63,7 +65,7 @@ function shownIn(all: readonly Box[]): Map<Box, Box> {
 
 /** A card's boxes with each answer whole in one of them; the others name it (`answeredWith`). */
 export function oneAnswerOnce<B extends CardBoxes<OrgThreadMessage>>(boxes: B): B {
-  const at = shownIn([...boxes.earlier, ...boxes.open]);
+  const at = shownIn([...boxes.earlier, ...boxes.open], boxes.open);
   if (!at.size) return boxes;
   const also = new Map<Box, Array<{ id: string; at: string }>>();
   for (const [b, whole] of at) if (b.ack && whole.ack) also.set(whole, [...(also.get(whole) ?? []), b.ack]);

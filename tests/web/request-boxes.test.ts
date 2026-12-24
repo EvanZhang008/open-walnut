@@ -81,6 +81,24 @@ describe('the boxes of a card drawn as Requests', () => {
     expect(open(out).map((b) => [b.ack, readsWithOf(out, b as never)])).toEqual([[null, update.ack], [update.ack, null]])
   })
 
+  it('the same when its question was behind Load earlier: what he has not read is in view, never folded away', () => {
+    const t = thread(msg('m1', 1, [reply('One.', 2)]), msg('m2', 3, [reply('Two.', 4)]))
+    const update = { key: 'description', ackId: 'description', kind: 'update', messages: [], text: 'Two.', at: at(4), ack: { id: 'description', at: at(4) } }
+    const asked = { ...box('m2', at(1), null), key: 'm1', messages: [msg('m1', 1), msg('m2', 3)], waits: false }
+    const out = requestBoxes(boxes([update], [asked]), t) as unknown as { open: Array<B & { unread?: true }>; earlier: B[] }
+    expect(out.earlier.map((b) => b.text)).toEqual([])
+    expect(out.open.map((b) => [b.text, b.ack ?? readsWithOf(out as never, b as never)]).sort()).toEqual([['One.', update.ack], ['Two.', update.ack]])
+  })
+
+  it('one answer he has not read, that a card behind Load earlier has too, is said where it is in view', () => {
+    const t = thread(msg('m1', 1, [reply('One.', 2)]), msg('m2', 3, [reply('Two.', 4)]))
+    const update = { key: 'description', ackId: 'description', kind: 'update', messages: [], text: 'Two.', at: at(4), ack: { id: 'description', at: at(4) } }
+    const asked = { ...box('m2', at(1), null), key: 'm1', messages: [msg('m1', 1), msg('m2', 3)], waits: false }
+    const out = requestBoxes(boxes([update], [asked, box('m0', at(1), 'One.', at(2), true)]), t)
+    expect(open(out).find((b) => b.key === 'm1')).toMatchObject({ text: 'One.', unread: true })
+    expect(open(out).find((b) => b.key === 'm1')!.answeredWith).toBeUndefined()
+  })
+
   it('an update that is only holding words answers nothing: the question still waits', () => {
     const update = { key: 'description', ackId: 'description', kind: 'update', messages: [], text: 'On it.', at: at(10), ack: null }
     const card = boxes([box('m1', at(9), null), update])
