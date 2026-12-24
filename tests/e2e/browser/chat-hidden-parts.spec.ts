@@ -80,6 +80,17 @@ async function pinExperiment(page: Page, on: boolean, showHiddenLines = true, en
   });
 }
 
+/**
+ * A browser that was here before, as a person's is at every visit but its first: the page knows its switches before
+ * any answer (web/src/hooks/useExperimental.ts keeps them; a test-run window keeps none, so this one is not labelled one).
+ */
+async function hereBefore(page: Page, flags: Record<string, boolean>) {
+  await page.addInitScript((kept) => {
+    sessionStorage.setItem('walnut-test-run', '0');
+    localStorage.setItem('walnut:experimental-flags', JSON.stringify(kept));
+  }, flags);
+}
+
 /** `written`: each reply as the raw read gives it, this test's own copy; `hold`: a raw read waits for it; `asides`: the lines no chat draws, by the row they stand beside. */
 async function openChat(page: Page, rows: unknown[] = ROWS, written: Record<string, string> = { ...WRITTEN }, hold: { wait?: Promise<void> } = {}, asides: Record<string, unknown[]> = {}, newest?: number) {
   const errors: string[] = [];
@@ -106,6 +117,7 @@ const sequence = (reply: ReturnType<Page['locator']>) => reply.locator('.session
 
 test('on: a saved reply shows its hidden lines where they were written, in the hidden-mark colour', async ({ page }) => {
   await pinExperiment(page, true);
+  await hereBefore(page, { chat_hidden_parts: true });
   const { hist, errors, rawReads } = await openChat(page);
   const one = hist.locator('.session-msg', { hasText: 'HP_ONE' });
   await expect(one.getByTestId('hidden-thread-run')).toHaveCount(1, { timeout: 30_000 });
@@ -142,13 +154,33 @@ test('on: a saved reply shows its hidden lines where they were written, in the h
   // The words are the reply's words alone, and the fold of the developer switch is not drawn too.
   await expect(one.locator('.markdown-body')).not.toContainText('walnut-card');
   await expect(hist.getByTestId('hidden-lines-fold')).toHaveCount(0);
-  // One read brought the replies as written: the chat's own whole read (`written`), or, when that went out before the
-  // page had its switches, one of the reader's own, of exactly the chat's rows: no turn window on top of the tail.
+  // The chat's own whole read brought the replies as written: one read, and none more for them.
   expect(rawReads).toHaveLength(1);
-  const asked = new URLSearchParams(rawReads[0]);
-  expect(asked.get('written') ?? [asked.get('turns'), asked.get('tail')]).toEqual(asked.has('written') ? '1' : ['0', String(ROWS.length)]);
+  expect(new URLSearchParams(rawReads[0]).get('written')).toBe('1');
   await one.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/hidden-parts-on.png`, clip: (await hist.boundingBox())! }).catch(() => {});
+  expect(errors).toEqual([]);
+});
+
+test('on, in a browser that was never here: the whole read goes before the page has its switches, and one read of exactly the chat\'s rows brings the lines', async ({ page }) => {
+  await pinExperiment(page, true);
+  // The switches come only once the chat's whole read is out.
+  let out!: () => void;
+  const wholeOut = new Promise<void>((done) => { out = done; });
+  page.on('request', (r) => {
+    const url = new URL(r.url());
+    if (url.pathname.endsWith(`/sessions/${MOCK_SESSION_ID}/history`) && !['source', 'raw', 'since', 'before'].some((k) => url.searchParams.has(k))) out();
+  });
+  await page.route('**/api/config', async (route) => { await wholeOut; await route.fallback(); });
+  const { hist, errors, rawReads } = await openChat(page);
+  const one = hist.locator('.session-msg', { hasText: 'HP_ONE' });
+  await expect(one.getByTestId('hidden-thread-run')).toHaveCount(1, { timeout: 30_000 });
+  await expect.poll(() => sequence(one)).toEqual(['words:HP_ONE the l', LINES_AND_TASKS]);
+  // The reader's own, of exactly the chat's rows: no turn window on top of the tail.
+  expect(rawReads).toHaveLength(1);
+  const asked = new URLSearchParams(rawReads[0]);
+  expect(asked.has('written')).toBe(false);
+  expect([asked.get('turns'), asked.get('tail')]).toEqual(['0', String(ROWS.length)]);
   expect(errors).toEqual([]);
 });
 
