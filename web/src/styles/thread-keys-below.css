@@ -306,6 +306,14 @@
   /* Always two lines, its status and time over its keys, the first as tall with its time alone: wrapped by what the row held, it lost a
      line as a greyed card's keys and status went, and the cards under it moved (2026-12-23, QA: up to 36 px at 390). */
   .org-thread.is-keys-below .org-thread-box > .org-thread-entry-meta > .org-thread-box-end { flex: 1 0 100%; justify-content: flex-end; }
+  /* A decision greyed alone on a card that stays live (another part of it is unread): its row keeps its height to the pixel. The
+     keys' line is there only while it holds a key, so what he did, in the flow, made a line the row did not have (46 to 70 px at his
+     press, with a menu key 66 to 70). It stands out of the flow on the row's first line, in the room its hidden status keeps. */
+  .org-thread.is-keys-below:not([data-ack-stay]) .org-thread-box.is-decision[data-ack-stay-box] > .org-thread-entry-meta > .org-thread-box-end:has(> .thread-ack-stay-label) { position: static; }
+  .org-thread.is-keys-below:not([data-ack-stay]) .org-thread-box.is-decision[data-ack-stay-box] > .org-thread-entry-meta > .org-thread-box-end > .thread-ack-stay-label { position: absolute; inset: 9px auto auto 14px; transform: none; margin: 0; }
+  .org-thread.is-keys-below:not([data-ack-stay]) .org-thread-box.is-decision[data-ack-stay-box] > .org-thread-entry-meta > .org-thread-box-end:has(> .org-thread-box-menu) > .thread-ack-stay-label { top: 5px; }
+  /* The option he picked is marked among the choices above: its name, wider than the status's room, would stand over the time (2026-12-24: 10 px), so the check mark says it, the words read aloud. */
+  .org-thread.is-keys-below:not([data-ack-stay]) .org-thread-box.is-decision[data-ack-stay-box] > .org-thread-entry-meta > .org-thread-box-end > .thread-ack-stay-label[data-stay-chose] .thread-ack-stay-said { position: absolute; width: 1px; height: 1px; overflow: clip; clip-path: inset(50%); white-space: nowrap; }
   /* What took a card stands in that keys' line, as tall as the keys, its words on one line or two (2026-12-23: 4 px less, and every card under it moved). */
   .org-thread.is-keys-below[data-ack-gone] .org-thread-box > .org-thread-entry-meta > .org-thread-box-end:has(> .thread-ack-stay-label.is-went) { min-height: 28px; }
   .org-thread.is-keys-below .org-thread-box > .org-thread-entry-meta > :is(.org-conversation-status, .org-thread-entry-by) { min-height: 20px; line-height: 20px; }

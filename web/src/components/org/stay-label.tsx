@@ -5,7 +5,7 @@
  */
 import { Fragment, createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { ICON_CHECK } from '@/components/common/Icons';
-import { ACK_WORD, CLEAR_ALL_PARTS, FOLDED_WORD, FOLLOWED_WORD, NO_UNDO_WORDS, UNDONE_WORD, UNDO_WORD, clearAllName } from './stay-words';
+import { ACK_WORD, CHOSE_WORD, CLEAR_ALL_PARTS, FOLDED_WORD, FOLLOWED_WORD, NO_UNDO_WORDS, UNDONE_WORD, UNDO_WORD, clearAllName } from './stay-words';
 import { DECISION_BOX, boxFollowed, boxGreyed, cardGreyed, cardLabelBox, choseWordOf, foldHeld, pressFinal, snoozeHeld, takenBy, undoOf, type AckStays } from './ack-stay';
 import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
 import { AckTakeBackContext, AckUndoContext, StayWritersContext, useStayClear } from './useAckStay';
@@ -371,7 +371,8 @@ export function StayLabel({ on, scope, within, roots, place, word = ACK_WORD, sh
     // The word in its own element: a box's foot too narrow for word and keys draws the check mark alone (thread-ack-stay.css).
     const words = went ? <><span className="thread-ack-stay-word">{word}</span>{short && <span className="thread-ack-stay-short" aria-hidden="true">{short}</span>}</> : <>{ICON_CHECK}<span className="thread-ack-stay-said">{word}</span></>;
     // `data-stay-ack`: its word is "Acknowledged", which a message's own status beside it may say already (thread-keys-below.css: one word, once).
-    const marks = { ...(held ? AT_PRESS : {}), ...(rootless ? { 'data-stay-rootless': '' } : {}), ...(!went && word === ACK_WORD ? { 'data-stay-ack': '' } : {}) };
+    // `data-stay-chose`: its word names the option he picked, which the choices above it mark: a row with no room for it draws the check mark alone.
+    const marks = { ...(held ? AT_PRESS : {}), ...(rootless ? { 'data-stay-rootless': '' } : {}), ...(!went && word === ACK_WORD ? { 'data-stay-ack': '' } : {}), ...(!went && word.startsWith(`${CHOSE_WORD} `) ? { 'data-stay-chose': '' } : {}) };
     // Its word alone: the same element (a span here) as the slot of keys below, so when its Undo comes React keeps
     // the element, and the focus on it (review ov6 r2 M2: a component here was replaced, the focus fell to the page).
     if (!keyed) return <span ref={r} {...marks} className={cls} data-testid="thread-ack-stay-label" role="status" {...(went ? { title: word } : {})}>{words}</span>;
