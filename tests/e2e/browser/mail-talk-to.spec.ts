@@ -27,6 +27,8 @@ test.use({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
 test.setTimeout(240_000);
 
 test.beforeAll(async () => {
+  // The fixture's boot takes 43 s alone (2026-12-24); the file's test.setTimeout does not reach a hook, which had 60 s.
+  test.setTimeout(300_000);
   server = new MailFixtureServer();
   fixture = await server.start({ PW_MAIL_ROUTER: '1', PW_MAIL_DENSE: '1' }) as RoutedFixture;
   await fs.mkdir(SHOTS, { recursive: true });

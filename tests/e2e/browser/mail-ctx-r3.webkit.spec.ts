@@ -41,6 +41,8 @@ const server = new MailFixtureServer()
 let port = 0
 
 test.beforeAll(async () => {
+  // The fixture's boot takes 43 s alone (2026-12-24); the file's test.setTimeout does not reach a hook, which had 60 s.
+  test.setTimeout(300_000)
   await fs.mkdir(SHOTS, { recursive: true })
   port = (await server.start({ PW_MAIL_CTX: '1', PW_MAIL_DENSE: '' })).port
 })

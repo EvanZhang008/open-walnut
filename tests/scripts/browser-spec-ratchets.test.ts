@@ -2206,3 +2206,29 @@ describe('a Copy key read after its press', () => {
     expect(offendersIn("await expect(row.getByRole('button', { name: 'Copied' })).toHaveText('Copied')")).toEqual([])
   })
 })
+
+describe('a hook that boots a server of its own gives the boot its time', () => {
+  /** The beforeAll hooks of `text` that start a mail fixture and leave the hook its default time. */
+  const short = (text: string): number => [...text.matchAll(/\.beforeAll\(/g)].filter((m) => {
+    let depth = 0
+    let end = m.index! + m[0].length - 1
+    for (; end < text.length; end++) {
+      if (text[end] === '(') depth++
+      else if (text[end] === ')' && --depth === 0) break
+    }
+    const hook = text.slice(m.index!, end)
+    return /\bserver\.start\(|\bstartGroupsFixture\(/.test(hook) && !/\bsetTimeout\(/.test(hook)
+  }).length
+
+  it('every mail fixture boot sets its hook\'s time: a file-level test.setTimeout covers tests, never hooks', () => {
+    const boots = sources.filter(({ text }) => /MailFixtureServer|startGroupsFixture/.test(text))
+    expect(boots.length).toBeGreaterThan(30)
+    expect(boots.filter(({ text }) => short(text) > 0).map(({ file }) => file)).toEqual([])
+  })
+
+  it('reads the shapes', () => {
+    expect(short("test.setTimeout(240_000)\ntest.beforeAll(async () => { f = await server.start({ A: '1' }) })")).toBe(1)
+    expect(short("test.beforeAll(async () => { test.setTimeout(300_000); f = await server.start() })")).toBe(0)
+    expect(short("test.beforeAll(async () => { await mkdir(D) })\ntest('x', () => { setTimeout(() => {}, 1) })")).toBe(0)
+  })
+})
