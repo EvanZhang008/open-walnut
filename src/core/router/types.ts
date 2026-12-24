@@ -138,5 +138,11 @@ export const ROUTE_STATUS_SETTLED: Record<RouterRouteStatus, boolean> = {
 };
 /** A retry the router asked for (router_route retry) that was refused again. */
 export const RETRY_FAILED_PREFIX = 'Retry failed: ';
-/** A refusal an older build recorded is sent again only this long after it. */
-export const RETRY_WINDOW_MS = 24 * 60 * 60_000;
+/**
+ * What the router reads when a hand-off has no outcome yet. Why it is told not to keep a list: it
+ * copied one into every answer for weeks, long after each item was settled, and nobody reading it
+ * could tell (2026-12-24: four settled mails were reported twice as waiting to be sent again).
+ */
+export const OWED_NEXT = 'Nothing for you to do: Walnut takes it from here, sends it again itself, and hands it to a lead when nobody takes it. Do not keep it on a list or report it as waiting: you are not told when it is settled, so such a list only goes stale.';
+/** The same for an item that is no longer under the handle the router was given. */
+export const GONE_NEXT = 'If it was listed for you, it was moved (a mail filter files it in another folder) or removed since. One that still needs a decision is listed again under its new handle, so do not keep this one on a list or report it as waiting.';

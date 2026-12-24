@@ -8,7 +8,7 @@ import { routerAccess } from '../../core/router/access.js';
 import { routeItem, routeViews, RouterError } from '../../core/router/service.js';
 import { RouterAreaError, readRouterAreas, updateRouterAreas, normalizeRouterAreas, assertNoReassignment, sourceArea, ensureAreasDataVersion } from '../../core/router/areas.js';
 import { WALNUT_HOME } from '../../constants.js';
-import { ROUTER_SOURCE_KINDS, type RouterSource } from '../../core/router/types.js';
+import { OWED_NEXT, ROUTE_STATUS_SETTLED, ROUTER_SOURCE_KINDS, type RouterRoute, type RouterSource } from '../../core/router/types.js';
 import { sendV1Error } from './v1-control-relay.js';
 import { createRouterNode, updateRouterNode, type RouterNodePatch } from '../../core/router/nodes.js';
 import { setSelfRouter, clearSelfRouter } from '../../core/router/self-router.js';
@@ -328,6 +328,9 @@ routerV1Router.get('/router/context', async (req: Request, res: Response, next: 
   } catch (error) { failure(res, next, error); }
 });
 
+/** What to do about a hand-off with no outcome yet: nothing (redeliver.ts has it). */
+const owedNext = (route: Pick<RouterRoute, 'status'>) => (ROUTE_STATUS_SETTLED[route.status] ? {} : { next: OWED_NEXT });
+
 routerV1Router.post('/router/route', async (req: Request, res: Response, next: NextFunction) => {
   try {
     primary(true);
@@ -356,7 +359,7 @@ routerV1Router.post('/router/route', async (req: Request, res: Response, next: N
       const receipt = await routerStore(sourceArea(areas, source)!.id).getSource(source);
       if (receipt) {
         const [route] = await routeViews([receipt]);
-        res.status(200).json({ route, fresh: false });
+        res.status(200).json({ route, fresh: false, ...owedNext(receipt) });
         return;
       }
     }
@@ -390,6 +393,6 @@ routerV1Router.post('/router/route', async (req: Request, res: Response, next: N
     // knows nothing went to the person and does not try another way to reach them.
     const letter = result.withheld ? { letter: 'withheld' as const, withheld: result.withheld }
       : forUser && result.fresh ? { letter: 'sent' as const } : {};
-    res.status(result.route.status === 'routed' ? 202 : 200).json({ ...result, route, ...letter });
+    res.status(result.route.status === 'routed' ? 202 : 200).json({ ...result, route, ...letter, ...owedNext(result.route) });
   } catch (error) { failure(res, next, error); }
 });

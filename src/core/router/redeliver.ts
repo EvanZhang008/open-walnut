@@ -27,10 +27,16 @@ import { routerLeads } from './leads.js';
 import { announce, isRouterTask, routedText, SEND_REFUSED, sendAsRouter, sendRoute } from './service.js';
 import { readRouterItemForDelivery, resolveRouterItem } from './source-registry.js';
 import { routerKey, type OwedDelivery, type RouterStore } from './store.js';
-import { RETRY_WINDOW_MS, type RouterItem, type RouterRoute, type RouterSource } from './types.js';
+import { type RouterItem, type RouterRoute, type RouterSource } from './types.js';
 
-/** How long after each failed try the next one goes; after the last, the lead is woken. */
-export const REDELIVER_AFTER_MS: readonly number[] = [5 * 60_000, 15 * 60_000, 60 * 60_000];
+/** How long after each failed try the next one goes. With LEAD_AFTER_MS under an hour in all, the 5-minute checks included: within it somebody has the item or was told. */
+export const REDELIVER_AFTER_MS: readonly number[] = [5 * 60_000, 10 * 60_000, 15 * 60_000];
+/** How long after the last failed try the lead is woken. */
+export const LEAD_AFTER_MS = 5 * 60_000;
+/** With nobody above the owner to tell (Main's own), the tries go on this far apart. */
+const NO_LEAD_EVERY_MS = 60 * 60_000;
+/** An older build's hand-offs with no outcome told about in one pass, after this build's own: an install may hold many. */
+export const OLD_ROWS_PER_PASS = 5;
 /** A hand-off still under way: a send or a start may take this long. */
 export const DELIVERY_SETTLES_MS = 10 * 60_000;
 /** The queue forgets an id it took after a day (relay-fates.ts FATE_HORIZON_MS); past this, an unconfirmed send is not repeated. */
@@ -63,6 +69,7 @@ export interface RedeliverResult { arrived: number; sent: number; failed: number
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 32);
 
 const running = new Set<string>();
+const acted = (one: RedeliverResult) => one.sent + one.failed + one.toLead + one.stuck;
 const codeOf = (error: unknown): string => (error as { code?: string } | undefined)?.code ?? '';
 const wordsOf = (error: unknown): string => ((error as Error | undefined)?.message ?? String(error)).slice(0, 500);
 
@@ -75,24 +82,27 @@ export async function redeliverOwed(areaId: string, deps: RedeliverDeps = {}): P
     const home = deps.home ?? WALNUT_HOME;
     const now = deps.now ?? Date.now;
     const store = deps.store ?? (await import('./runtime.js')).routerStore(areaId, home);
+    let old = 0;
     for (const owed of await store.owedDeliveries()) {
-      if (!isDue(owed, now())) continue;
+      if (!isDue(owed, now()) || (owed.attempts === undefined && old >= OLD_ROWS_PER_PASS)) continue;
+      const before = acted(result);
       try { await one(owed, store, home, now, deps, result); } catch (error) {
         result.stuck += 1;
         if (codeOf(error) === 'throttled') break; // the Router's own send limit: the rest goes at the next check
         log.web.warn('router: a hand-off with no outcome could not be looked at; the next check tries again', { areaId, key: owed.route.key, error: String(error) });
       }
+      // One with nobody to tell stays as it is, and takes no other's place.
+      if (owed.attempts === undefined && acted(result) > before) old += 1;
     }
     if (result.arrived + result.sent + result.failed + result.toLead) log.web.info('router: hand-offs with no outcome', { areaId, ...result });
   } finally { running.delete(areaId); }
   return result;
 }
 
-/** Whether this row's next step is due. A row an older build made is sent again only when it was refused, and recently. */
+/** Whether this row's next step is due. A row an older build made counts no tries: it had one. */
 export function isDue({ route, attempts }: OwedDelivery, now: number): boolean {
   if (route.status === 'routing') return now - route.at >= DELIVERY_SETTLES_MS;
-  if (attempts === undefined) return now - route.at <= RETRY_WINDOW_MS;
-  return now - route.at >= (REDELIVER_AFTER_MS[Math.min(attempts, REDELIVER_AFTER_MS.length) - 1] ?? 0);
+  return now - route.at >= (REDELIVER_AFTER_MS[(attempts ?? 1) - 1] ?? ((attempts ?? 1) > REDELIVER_AFTER_MS.length + 1 ? NO_LEAD_EVERY_MS : LEAD_AFTER_MS));
 }
 
 async function one(owed: OwedDelivery, store: RouterStore, home: string, now: () => number, deps: RedeliverDeps, result: RedeliverResult): Promise<void> {
@@ -107,18 +117,22 @@ async function one(owed: OwedDelivery, store: RouterStore, home: string, now: ()
   const getTask = deps.getTask ?? (async (id: string) => (await (await import('../task-manager.js')).listTasksByIds([id]))[0]);
   const target = (await getTask(route.taskId!)) ?? undefined;
   const reachable = !!target && !isRouterTask(await readRouterAreas(home), target);
+  const above = (await (deps.leads ?? routerLeads)(target)).filter((lead) => lead.id !== route.taskId);
+  // An older build's hand-off left no receipt a queue could know it by, and may be weeks old: its lead
+  // looks, its owner gets no second copy. With nobody above, only one that was refused by an open owner goes there.
+  const old = owed.attempts === undefined;
+  if (old && !above.length && !(reachable && route.status === 'failed' && target!.phase !== 'COMPLETE')) return;
   const item = await resolveRouterItem(route.source).catch(() => undefined) ?? itemOf(route);
   const content = await readRouterItemForDelivery(route.source).catch(() => undefined);
   const send = deps.send ?? sendRoute;
-  const leads = async () => (await (deps.leads ?? routerLeads)(target)).filter((lead) => lead.id !== route.taskId);
   // It may be there already and nothing can tell: another copy is not the way to find out.
   const began = Date.parse(target?.last_start?.at ?? '');
-  const maybeThere = route.status !== 'failed' && (now() - route.at > ARRIVAL_KNOWN_MS || (target?.last_start?.state !== 'failed' && began >= route.createdAt));
-  const triesLeft = !maybeThere && (owed.attempts ?? 1) <= REDELIVER_AFTER_MS.length;
+  const maybeThere = route.status !== 'failed' && (old || now() - route.at > ARRIVAL_KNOWN_MS || (target?.last_start?.state !== 'failed' && began >= route.createdAt));
+  const triesLeft = !old && !maybeThere && owed.attempts! <= REDELIVER_AFTER_MS.length;
   // Finished since the decision, without this item: a resend would wake it (service.ts refuses the same at the decision).
   const finished = target?.phase === 'COMPLETE' && Date.parse(target.completed_at ?? '') >= route.createdAt;
-  // An owner with nobody above it (Main) keeps being tried, at the last interval: a second copy beats silence.
-  if (reachable && ((triesLeft && !finished) || !(await leads()).length)) {
+  // An owner with nobody above it (Main) keeps being tried, once an hour: a second copy beats silence.
+  if (reachable && ((triesLeft && !finished) || !above.length)) {
     // The claim: of two servers on one ledger, or a router's own retry meanwhile, one sends.
     if (!await store.redeliver(route.key, route.at, now())) return;
     try {
@@ -135,13 +149,13 @@ async function one(owed: OwedDelivery, store: RouterStore, home: string, now: ()
     }
     return;
   }
-  const why = reachable && maybeThere ? `whether it reached "${target!.title}" (${route.taskId}) was never confirmed (${route.error ?? 'no answer came back'})`
+  const why = reachable && maybeThere ? `whether it reached "${target!.title}" (${route.taskId}${target!.phase === 'COMPLETE' ? ', finished now' : ''}) on ${new Date(route.createdAt).toISOString().slice(0, 10)} was never confirmed (${route.error ?? 'no answer came back'})`
     : reachable && finished ? `"${target!.title}" (${route.taskId}) finished before it arrived`
-    : reachable ? `${owed.attempts} tries did not reach "${target!.title}" (${route.taskId}): ${route.error ?? 'no answer came back'}`
+    : reachable ? `${old ? 'the only try' : `${owed.attempts} tries`} did not reach "${target!.title}" (${route.taskId}): ${route.error ?? 'no answer came back'}`
     : target ? `"${target.title}" (${route.taskId}) is a router now` : `its owner task ${route.taskId} is gone`;
   const maybe = route.status === 'failed' ? '' : ' It may have arrived there after all: look before you act on it.';
   let last: unknown = new Error('no lead and no Main to hand it to');
-  for (const lead of await leads()) {
+  for (const lead of above) {
     try {
       const handed: RouterRoute = { ...route, taskId: lead.id, messageId: `qm-route-lead-${hash([route.key, route.messageId, lead.id])}`,
         reason: `The router could not hand it to its owner: ${clause(why)}.${maybe} Settle it now: give it to a task that takes it, or deal with it yourself.` };

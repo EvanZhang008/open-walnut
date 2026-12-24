@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { registerRouterSource, RouterSourceError, type RouterItemContent, type RouterNoiseOutcome, type RouterSourceAdapter } from '../../core/router/source-registry.js';
-import type { RouterItem, RouterSource } from '../../core/router/types.js';
+import { GONE_NEXT, type RouterItem, type RouterSource } from '../../core/router/types.js';
 import type { MailStore, MessageRow } from './store.js';
 import { MOVED_COPY_WAIT_MS, type MailMoveStore } from './store-moves.js';
 import { MailBodySnapshotError, type MailBodyStore } from './bodies.js';
@@ -131,7 +131,7 @@ export function registerMailRouterSource(store: MailStore, bodies: MailBodyStore
   } = {}): () => void {
   const rowFor = async (source: RouterItem['source']) => {
     const row = await store.getMessage(source.account, source.message);
-    if (!row) throw new RouterSourceError('source_missing', 'The exact email is not in the mail cache.');
+    if (!row) throw new RouterSourceError('source_missing', `The exact email is not in the mail cache. ${GONE_NEXT}`);
     if (source.version !== undefined && source.version !== mailRowDeliveryVersion(row)) {
       throw new RouterSourceError('source_changed', 'A later delivery replaced this email. Confirm the current delivery before reading or routing it.');
     }

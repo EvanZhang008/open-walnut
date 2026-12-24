@@ -1,5 +1,6 @@
 import { readRouterAreas, sourceArea, taskArea, activeRouter, RouterAreaError, type RouterAreasFile } from './areas.js';
 import type { RouterSource } from './types.js';
+import { GONE_NEXT } from './types.js';
 import { WALNUT_HOME } from '../../constants.js';
 
 export async function routerAccess(source: RouterSource, callerSid: string | undefined, home = WALNUT_HOME): Promise<RouterAreasFile> {
@@ -8,7 +9,7 @@ export async function routerAccess(source: RouterSource, callerSid: string | und
     throw new RouterAreaError('area_unassigned', 409, 'This email needs its exact confirmed delivery version.');
   }
   const area = sourceArea(file, source);
-  if (!area) throw new RouterAreaError('area_unassigned', 409, 'This item has no confirmed area. No router has read it.');
+  if (!area) throw new RouterAreaError('area_unassigned', 409, `This item has no confirmed area. No router has read it. ${GONE_NEXT}`);
   if (!callerSid?.trim()) return file;
   const { resolveCaller } = await import('../sessions/session-send-core.js');
   const caller = await resolveCaller(callerSid);

@@ -40,7 +40,6 @@ import {
   type RouterSettleResult,
   type RouterSource,
   type RouterSourceKind,
-  RETRY_WINDOW_MS,
   ROUTE_STATUS_SETTLED,
 } from './types.js'
 
@@ -608,16 +607,16 @@ export class RouterStore {
 
   /**
    * The hand-offs with no outcome yet, oldest first: every status but the settled ones (types.ts
-   * ROUTE_STATUS_SETTLED), until a lead took the item over. One an older build left uncertain is
-   * not among them: its message id was not kept, so nothing can tell whether it arrived.
+   * ROUTE_STATUS_SETTLED), until a lead took the item over. An older build's rows are among them
+   * (two stood on "unknown" for five weeks while they were left out), after this build's own.
    */
   async owedDeliveries(limit = 500): Promise<OwedDelivery[]> {
     const client = await this.open()
     const settled = ROUTE_STATUSES.filter((one) => ROUTE_STATUS_SETTLED[one])
     const rows = await client.all<RouterRow & { attempts: number | null; created_at: number }>(
       `SELECT ${COLUMNS}, attempts, created_at FROM router_items WHERE status NOT IN (SELECT value FROM json_each(?)) AND message_id IS NOT NULL AND lead_task_id IS NULL`
-      + " AND (attempts IS NOT NULL OR (status = 'failed' AND at >= ?)) ORDER BY at, key LIMIT ?",
-      [JSON.stringify(settled), Date.now() - RETRY_WINDOW_MS, limit],
+      + ' ORDER BY attempts IS NULL, at, key LIMIT ?',
+      [JSON.stringify(settled), limit],
     )
     return rows.map((row) => ({ route: rowToRoute(row, this.areaId), createdAt: Number(row.created_at), ...(row.attempts === null ? {} : { attempts: Number(row.attempts) }) }))
   }

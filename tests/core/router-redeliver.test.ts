@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { updateRouterAreas, type RouterAreasFile } from '../../src/core/router/areas.js'
-import { ARRIVAL_KNOWN_MS, DELIVERY_SETTLES_MS, noteUndecided, PASSED_OVER_MS, REDELIVER_AFTER_MS, redeliverOwed, UNDECIDED_MS, type RedeliverDeps } from '../../src/core/router/redeliver.js'
+import { ARRIVAL_KNOWN_MS, DELIVERY_SETTLES_MS, LEAD_AFTER_MS, noteUndecided, OLD_ROWS_PER_PASS, PASSED_OVER_MS, REDELIVER_AFTER_MS, redeliverOwed, UNDECIDED_MS, type RedeliverDeps } from '../../src/core/router/redeliver.js'
 import { PluginDatabaseClient } from '../../src/core/plugins/plugin-storage.js'
 import { RouterStore, routerKey } from '../../src/core/router/store.js'
 import { ROUTE_STATUS_SETTLED, type RouterRoute, type RouterRouteStatus, type RouterSource } from '../../src/core/router/types.js'
@@ -102,7 +102,7 @@ describe('a hand-off with no outcome', () => {
     await handOff(1)
     for (const wait of REDELIVER_AFTER_MS) { at += wait + TICK; expect(await r.run()).toMatchObject({ failed: 1, toLead: 0 }) }
     expect(r.sent).toEqual([])
-    at += REDELIVER_AFTER_MS.at(-1)! + TICK
+    at += LEAD_AFTER_MS + TICK
     expect(await r.run()).toMatchObject({ toLead: 1 })
     expect(r.sent).toHaveLength(1)
     expect(r.sent[0]).toMatchObject({ to: 'marina-lead' })
@@ -172,16 +172,68 @@ describe('a hand-off with no outcome', () => {
     expect(await Promise.all([store.redeliver(route.key, route.at, at), store.redeliver(route.key, route.at, at)])).toEqual(expect.arrayContaining([true, false]))
   })
 
-  it('made by an older build is sent again only when it was refused, and lately', async () => {
-    const r = rig()
-    await handOff(1, 'failed'); await handOff(2, 'unknown'); await handOff(3, 'routing')
+  const older = async (sql = 'UPDATE router_items SET attempts = NULL') => {
     const db = new PluginDatabaseClient(store.file)
-    await db.run('UPDATE router_items SET attempts = NULL')
-    expect((await store.owedDeliveries()).map((one) => one.route.subject)).toEqual(['Slip 1'])
-    await db.run('UPDATE router_items SET at = at - ?', [25 * 60 * MINUTE])
+    await db.run(sql)
     await db.dispose()
+  }
+
+  it('made by an older build is told to the lead once, never sent to its owner again, however lately it was made', async () => {
+    for (const [n, wait] of [[0, 12 * MINUTE], [10, 35 * 24 * 60 * MINUTE]] as const) {
+      const r = rig()
+      await handOff(n + 1, 'failed'); await handOff(n + 2, 'unknown'); await handOff(n + 3, 'routing')
+      await older()
+      at += wait
+      expect(await r.run()).toMatchObject({ sent: 0, toLead: 3, stuck: 0 })
+      expect(new Set(r.sent.map((one) => one.to))).toEqual(new Set(['marina-lead']))
+      // A lead must not take a weeks-old item for a new one.
+      expect(r.sent.filter((one) => one.text.includes(`on ${new Date(at - wait).toISOString().slice(0, 10)} was never confirmed`))).toHaveLength(2)
+      expect(await store.owedDeliveries()).toEqual([])
+      at += 24 * 60 * MINUTE
+      expect(await r.run()).toMatchObject({ sent: 0, toLead: 0 })
+    }
+  })
+
+  it('made by an older build with nobody above its owner goes to an open owner that refused it, and wakes no finished one', async () => {
+    const r = rig({ leads: async () => [] })
+    r.tasks.set('done', task('done', { phase: 'COMPLETE' }))
+    await handOff(1, 'failed'); await handOff(2, 'unknown'); await handOff(3, 'failed', 'done')
+    await older()
     at += 60 * MINUTE
-    expect(await r.run()).toMatchObject({ sent: 0, toLead: 0 })
+    expect(await r.run()).toMatchObject({ sent: 1, toLead: 0, stuck: 0 })
+    expect(r.sent.map((one) => one.to)).toEqual(['dock'])
+  })
+
+  it('many of an older build go a few in one pass, after this build\'s own', async () => {
+    const r = rig()
+    for (let n = 1; n <= OLD_ROWS_PER_PASS + 2; n += 1) await handOff(n, 'unknown')
+    await older()
+    await handOff(50)
+    at += REDELIVER_AFTER_MS[0]! + TICK
+    expect(await r.run()).toMatchObject({ sent: 1, toLead: OLD_ROWS_PER_PASS })
+    expect(r.sent[0]).toMatchObject({ to: 'dock', text: expect.stringContaining('Slip 50') })
+    expect(await r.run()).toMatchObject({ toLead: 2 })
+  })
+
+  it('of an older build with nobody to tell takes no other\'s place in the pass', async () => {
+    const r = rig({ leads: async (owner) => (owner?.id === 'main' ? [] : [task('marina-lead', { org_role: 'lead' })]) })
+    r.tasks.set('main', task('main', { org_role: 'main' }))
+    for (let n = 1; n <= OLD_ROWS_PER_PASS; n += 1) await handOff(n, 'unknown', 'main')
+    await handOff(50, 'unknown')
+    await older()
+    at += 60 * MINUTE
+    expect(await r.run()).toMatchObject({ sent: 0, toLead: 1, stuck: 0 })
+    expect(r.sent.map((one) => one.to)).toEqual(['marina-lead'])
+  })
+
+  it('is taken or a lead is told within an hour, the 5-minute checks included', async () => {
+    const r = rig()
+    r.refuse.add('dock')
+    await handOff(1)
+    const began = at
+    while (!r.sent.length && at - began < 24 * 60 * MINUTE) { at += 5 * MINUTE; await r.run() }
+    expect(r.sent.map((one) => one.to)).toEqual(['marina-lead'])
+    expect(at - began).toBeLessThanOrEqual(60 * MINUTE)
   })
 })
 
@@ -209,7 +261,7 @@ describe('a hand-off nobody can say arrived', () => {
     expect(await r.run()).toMatchObject({ toLead: 0, sent: 1 })
   })
 
-  it('of an owner with no lead above it is tried on at the last interval', async () => {
+  it('of an owner with no lead above it is tried on once an hour', async () => {
     const r = rig({ leads: async () => [task('dock')] })
     r.refuse.add('dock')
     await handOff(1)
