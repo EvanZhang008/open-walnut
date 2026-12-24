@@ -46,6 +46,10 @@ export const BACKGROUND_PASSES = {
     files: ['web/src/components/sessions/release-offscreen-layers.ts'],
     reads: 'planning a pass over a chat\'s rows, each batch it takes out, and the reader\'s place held after one comes back',
   },
+  'update notice': {
+    files: ['web/src/components/common/update-notice-float.ts'],
+    reads: 'the floating update notice\'s place above the composers on screen, read again after the page changed (the phone layout)',
+  },
 } as const;
 export type BackgroundPass = keyof typeof BACKGROUND_PASSES;
 

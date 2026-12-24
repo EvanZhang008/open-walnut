@@ -8,6 +8,7 @@
  * field and rides up with the keyboard. One read per change, never per frame.
  */
 import { useLayoutEffect } from 'react';
+import { whenPressServed } from '@/utils/press-served';
 
 /** Every chat composer's own wrapper (SessionPanel, the draft panels, the tree's split). */
 export const COMPOSERS = '.session-panel-input';
@@ -38,6 +39,7 @@ export function useFloatAboveComposer(pill: HTMLElement | null): void {
     const media = window.matchMedia(FLOAT_QUERY);
     let timer: number | undefined;
     let last = 0;
+    let gone = false;
     const place = () => {
       timer = undefined;
       last = Date.now();
@@ -54,7 +56,8 @@ export function useFloatAboveComposer(pill: HTMLElement | null): void {
     };
     const soon = () => {
       if (timer !== undefined) return;
-      timer = window.setTimeout(place, Math.max(0, READ_EVERY_MS - (Date.now() - last)));
+      // A page switch's commit is a change it watches: read before that page's first frame, it laid the page out there.
+      timer = window.setTimeout(() => whenPressServed('update notice', pill, () => { if (!gone) place(); }), Math.max(0, READ_EVERY_MS - (Date.now() - last)));
     };
     // A composer drawn, taken away or grown; the window or the keyboard resized.
     const drawn = new MutationObserver(soon);
@@ -65,6 +68,7 @@ export function useFloatAboveComposer(pill: HTMLElement | null): void {
     window.visualViewport?.addEventListener('resize', soon);
     media.addEventListener('change', soon);
     return () => {
+      gone = true;
       drawn.disconnect();
       sized?.disconnect();
       window.removeEventListener('resize', soon);
