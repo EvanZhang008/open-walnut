@@ -26,7 +26,7 @@ const WORKER_BULLETS = [
   'The user\'s word counts wherever Walnut\'s record shows',
   'A message costs every reader\'s context',
   'A message of the user\'s that belongs to another task',
-  'Ask the user each thing once',
+  'The user acts on what you write',
   'What the user reads is short',
   'None of this permits an outward step',
 ]

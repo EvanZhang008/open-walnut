@@ -23,6 +23,13 @@ describe('the answered-there rule', () => {
     expect(TELL_AND_ASK_RULE).toMatch(/drop the ask/)
     // Consent: agreeing to one thing never covers a step that touches others or cannot be undone.
     expect(TELL_AND_ASK_RULE).toMatch(/needs their own yes for that step, every time/)
+    // A rule he states is his yes ahead, in its words (2026-12-24: he said "once approved, merge", and a lead
+    // asked him again for each later change). One yes still covers one thing; money, people and deletes only when
+    // the rule names them (a first wording merged a change that handed out payment cards, unasked); and the rule
+    // goes in the note: after a compaction the note is the only place it lives.
+    expect(TELL_AND_ASK_RULE).toMatch(/A yes covers one thing; a rule they state is their yes ahead in its words \(money, people, deletes only if named\): keep it in your note\./)
+    // The sentence it replaced read as "his words are never a rule".
+    expect(TELL_AND_ASK_RULE).not.toMatch(/cover only what they were about/)
     expect(ANSWERED_THERE_RECHECK).toMatch(/close the thread or set it answered/)
   })
 
