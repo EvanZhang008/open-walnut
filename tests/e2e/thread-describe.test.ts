@@ -8,6 +8,7 @@
  *   - an answer that does not read, or words changed while the model read, leave the thread as it is;
  *   - a thread of the chat turn now running, and the title of one that waits on him, are left;
  *   - the undo gives back the words of before the first run, never over words written since;
+ *   - a link only the old description held stays on the new one;
  *   - a run over every node answers counts;
  *   - what stood before is in no read of the thread.
  * Invented garden data.
@@ -115,6 +116,14 @@ describe('Walnut writes thread descriptions again', () => {
     says('Order the seeds.', 'Never used')
     expect((await run({ ids: [SEND] })).json.written).toHaveLength(1)
     expect(await stored(SEND)).toMatchObject({ title: 'Seed order', description: 'Order the seeds.', describeWas: { was: { title: 'send' }, wrote: { title: 'Seed order' } } })
+  })
+
+  it('the label is in the language of the words, and a link only the old description held stays', async () => {
+    const { finished } = await import('../../src/core/org/thread-describe.js')
+    const t = thread(POND, 'Pond', [msg(8, 'see https://example.com/w/1', 'ok')], { description: 'Orders: https://example.com/w/1, https://example.com/w/2.' })
+    expect(finished(t, 'Keep it tight.\nDone when: no leak.')).toBe('Keep it tight.\nDone when: no leak.\nLinks: https://example.com/w/2')
+    // Chinese words with the English label.
+    expect(finished({ ...t, description: undefined } as OrgThread, '\u4fee\u6c60\u5858\nDone when: \u4e0d\u6f0f')).toBe('\u4fee\u6c60\u5858\n\u505a\u597d\u7684\u6837\u5b50\uff1a\u4e0d\u6f0f')
   })
 
   it('no readable answer, or words changed meanwhile, leaves the thread', async () => {

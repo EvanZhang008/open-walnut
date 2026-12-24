@@ -87,6 +87,26 @@ export function describeSkip(t: OrgThread, o: Pick<DescribeOptions, 'ids' | 'lea
 
 const cut = (s: string | undefined, max: number): string => { const x = (s ?? '').trim(); return x.length <= max ? x : `${x.slice(0, max)} [cut]`; };
 
+/** The words that stood on `t` before a run of Walnut's, where that run's still stand; else its own now. Pure. */
+export function stoodBefore(t: Pick<OrgThread, 'description' | 'describeWas'>): string | undefined {
+  return t.describeWas && t.describeWas.wrote.description === t.description ? t.describeWas.was.description : t.description;
+}
+
+const CJK = /[\u4e00-\u9fff]/;
+const LINK = /https?:\/\/[^\s<>()"'\u3000-\u303f\uff00-\uffef]+/g;
+
+/**
+ * The model's description as it goes on `t`: its last line's label in the language of its words, and
+ * the links that stood in the description before and are nowhere else on the thread, on a line of
+ * their own: he would lose the way to them (2026-12-23, a thread that kept its reviews only there). Pure.
+ */
+export function finished(t: OrgThread, description: string): string {
+  const words = CJK.test(description) ? description.replace(/^Done when:\s*/im, '\u505a\u597d\u7684\u6837\u5b50\uff1a') : description;
+  const elsewhere = [words, t.opener?.text, t.reply, t.latest, ...t.messages.flatMap((m) => [m.text, m.answer?.text]), ...(t.artifacts ?? []).map((a) => a.ref)].filter(Boolean).join('\n');
+  const links = [...new Set((stoodBefore(t)?.match(LINK) ?? []).map((l) => l.replace(/[.,;:]+$/, '')))].filter((l) => !elsewhere.includes(l));
+  return links.length ? `${words}\n${CJK.test(words) ? '\u94fe\u63a5\uff1a' : 'Links: '}${links.join(' ')}` : words;
+}
+
 /** What the model reads of a thread: its words on the card, how it began, his first messages and the newest ones. Null: nothing to describe it from. Pure. */
 export function describeInput(t: OrgThread, marker: string): string | null {
   const his = t.messages.filter((m) => m.text?.trim());
@@ -96,7 +116,7 @@ export function describeInput(t: OrgThread, marker: string): string | null {
     ['How it began, by the agent', cut(t.opener?.text, 3000)],
     ...shown.flatMap((m): Array<[string, string]> => [['The person wrote', cut(m.text, 1200)], ['The agent answered', cut(m.answer?.text, 1200)]]),
     ['The newest answer on the card', cut(t.reply, 2000)],
-    ['Its description so far, maybe only a status or a question', cut(t.description, 1500)],
+    ['Its description so far, maybe only a status or a question', cut(stoodBefore(t), 1500)],
   ];
   if (!parts.slice(1).some(([, text]) => text)) return null;
   return [marker, ...parts.filter(([, text]) => text).map(([name, text]) => `${name}: ${text}`), marker].join('\n');
@@ -124,6 +144,8 @@ async function describeOne(taskId: string, t: OrgThread, by: ThreadWriter): Prom
   const system = [DESCRIBE_PROMPT, ...(wantsTitle ? [TITLE_ASK] : []), answerForm(wantsTitle)].join('\n');
   const said = readDescribed((await auditRead('describe', { system, input, taskId, maxTokens: READ_TOKENS, directMs: READ_MS, capMs: READ_MS })).text, wantsTitle);
   if (!said) return 'no_answer';
+  said.description = finished(t, said.description);
+  if (said.description.length > THREAD_DESCRIPTION_MAX) return 'no_answer';
   const at = new Date().toISOString();
   const { writeThreadsFor } = await import('./threads-store.js');
   return writeThreadsFor<DescribeRow | DescribeSkip>(taskId, (cur) => {
