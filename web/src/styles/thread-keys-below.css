@@ -150,9 +150,10 @@
 .org-thread.is-keys-below[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-start .btn { margin-block: 0; }
 .org-thread.is-keys-below[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-start ~ :is(.btn, .ask-card-tools) { display: none; }
 /* The whole card greyed: its head keeps its status word and dot, greyed with it; what he did is said at its keys. */
-/* What the keyboard reaches in a message scrolls clear of the pinned name and of the pinned last rows. */
+/* What the keyboard or his Reply reaches in a message (its field too) scrolls clear of the pinned name and of the pinned last rows. */
 .org-thread.is-keys-below .org-thread-box .btn,
 .org-thread.is-keys-below .org-thread-box a[href],
+.org-thread.is-keys-below .org-thread-box textarea,
 .org-thread.is-keys-below .org-thread-box [tabindex] { scroll-margin-block: 96px calc(var(--keys-foot) + 56px); }
 
 /* --- a message with nothing for him: one grey line, lines in a row close together (thread-box-line.tsx) */

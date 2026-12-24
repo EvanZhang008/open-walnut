@@ -124,6 +124,7 @@
    a stuck field, never under it: it keeps the field's room (its note line included: up to about 130 px at 390 px). */
 .org-thread.is-boxed .org-thread-box .btn,
 .org-thread.is-boxed .org-thread-box a[href],
+.org-thread.is-boxed .org-thread-box textarea,
 .org-thread.is-boxed .org-thread-box [tabindex] { scroll-margin-bottom: 136px; }
 /* The card above a chat with little room (top-thread.css: lean, min, box): a card waiting on his decision
    keeps its decision box, and the box its question and its answer (its choices and its field): choices

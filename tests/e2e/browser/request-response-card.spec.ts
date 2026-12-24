@@ -501,3 +501,23 @@ for (const w of WIDTHS) {
     await still(page, card, '9-key-with-answer', w)
   })
 }
+
+for (const w of WIDTHS) {
+  test(`Reply on a message longer than the list opens its field in sight, never under the card's own (${w})`, async ({ page }) => {
+    const card = await openCard(page, w, threadId(w, LABELS))
+    const box = card.locator('[data-request]')
+    await expect(box).toHaveCount(1)
+    await box.getByTestId('org-thread-box-reply').last().click()
+    const field = box.locator('textarea')
+    await expect(field).toBeFocused()
+    await page.keyboard.type('Which bed is row 22?')
+    await expect(field).toHaveValue('Which bed is row 22?')
+    // What he types is what he sees: the top one at the field's first and last line, all of it in the list.
+    const seen = () => field.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      return [r.top + 4, r.bottom - 4].map((y) => document.elementFromPoint(r.x + r.width / 2, y) === el)
+    })
+    await expect.poll(seen, { message: 'his field is over everything' }).toEqual([true, true])
+    await still(page, card, '10-reply-in-sight', w)
+  })
+}
