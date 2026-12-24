@@ -1,14 +1,14 @@
 /**
  * A thread Walnut put under a parent by itself (experiment threads_layers_auto; `via` walnut,
  * web/src/components/org/ThreadParentLine.tsx) says so on the same quiet line that names its parent,
- * "Parent: <parent> · put here by Walnut · Take out", with a one-click Take out (2026-12-03: nothing
+ * "Parent: <parent> · grouped by Walnut · Ungroup", with a one-click Ungroup (2026-12-03: nothing
  * is nested, every thread is its own card):
- *  - only Walnut's placements say "put here by Walnut" and offer Take out; the line of one a session
+ *  - only Walnut's placements say "grouped by Walnut" and offer Ungroup; the line of one a session
  *    named shows the parent alone;
  *  - one click takes it out: the line goes, the card stays where it was, stored with no parent and
  *    his no on it (`branchRefused`, so Walnut never places it again); no toast says it again;
- *  - a branch whose parent he closed carries the same line and Take out;
- *  - the line stays inside the card at 800 wide (it may wrap), Take out in sight;
+ *  - a branch whose parent he closed carries the same line and Ungroup;
+ *  - the line stays inside the card at 800 wide (it may wrap), Ungroup in sight;
  *  - the switch off: Walnut's lines are gone at once (the session's stays), nothing stored changes;
  *    on again, they are back.
  * Real clicks only after the first load, in a node's grouped Threads (brief_off), at 1440x900. The
@@ -111,12 +111,12 @@ async function openLead(page: Page): Promise<void> {
 
 const card = (page: Page, id: string) => page.locator(`[data-testid="org-thread"][data-thread-id="${id}"]`).first()
 const lineOf = (page: Page, id: string) => card(page, id).getByTestId('org-thread-parent-line')
-const PLACED = new RegExp(`^${PARENT_LABEL}: Service the road bike\\s+\\u00b7\\s+put here by Walnut\\s+\\u00b7\\s+Take out$`)
+const PLACED = new RegExp(`^${PARENT_LABEL}: Service the road bike\\s+\\u00b7\\s+grouped by Walnut\\s+\\u00b7\\s+Ungroup$`)
 /** The ids of the cards Needs you draws, in order. */
 const readIds = (page: Page) => page.locator('section[data-testid="org-thread-group"][data-group="needs"] [data-testid="org-thread"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-thread-id')))
 
 // The two that take a thread out run last: they change what is stored, and the fixture is seeded once.
-test('at 800 wide the line stays inside the card with Take out in sight', async ({ page }) => {
+test('at 800 wide the line stays inside the card with Ungroup in sight', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 900 })
   await isolateUiPrefs(page)
   await pinPageFlags(page, VIEW)
@@ -159,14 +159,14 @@ test('the switch off drops Walnut\'s lines at once; on again, they are back', as
   expect(errors).toEqual([])
 })
 
-test('a thread Walnut placed: the line says so, Take out is one click and the card stays', async ({ page, request }) => {
+test('a thread Walnut placed: the line says so, Ungroup is one click and the card stays', async ({ page, request }) => {
   const errors: string[] = []
   page.on('pageerror', (err) => errors.push(err.message))
   await isolateUiPrefs(page)
   await pinPageFlags(page, VIEW)
   await loadHome(page)
   await openLead(page)
-  // Only Walnut's placements say so and offer Take out; the session's line names the parent alone.
+  // Only Walnut's placements say so and offer Ungroup; the session's line names the parent alone.
   await expect(lineOf(page, TYRE)).toHaveText(PLACED)
   await expect(lineOf(page, CHAIN)).toHaveText(PLACED)
   await expect(lineOf(page, BRAKES)).toHaveText(`${PARENT_LABEL}: Service the road bike`)
@@ -202,7 +202,7 @@ test('a branch whose parent he closed says it too, and takes out in one click', 
   await pinPageFlags(page, VIEW)
   await loadHome(page)
   await openLead(page)
-  await expect(lineOf(page, ROUTE)).toHaveText(new RegExp(`^${PARENT_LABEL}: Plan the spring tour\\s+\\u00b7\\s+put here by Walnut\\s+\\u00b7\\s+Take out$`))
+  await expect(lineOf(page, ROUTE)).toHaveText(new RegExp(`^${PARENT_LABEL}: Plan the spring tour\\s+\\u00b7\\s+grouped by Walnut\\s+\\u00b7\\s+Ungroup$`))
   await lineOf(page, ROUTE).getByTestId('org-thread-parent-takeout').click()
   await expect(lineOf(page, ROUTE)).toHaveCount(0)
   await expect(card(page, ROUTE)).toBeVisible()

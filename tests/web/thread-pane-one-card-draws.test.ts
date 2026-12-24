@@ -323,7 +323,7 @@ for (const [label, set] of SWITCHES) {
       api.list = (api.list as OrgThread[]).map((t) => (t.id === parent ? { ...t, title: 'Net the strawberry rows', updatedAt: new Date().toISOString() } as OrgThread : t))
       await emit('org-threads:changed', { taskId: NODE })
       await settle()
-      expect(cardOf(asker).textContent).toContain('Asks again about \u201cNet the strawberry rows\u201d')
+      expect(cardOf(asker).textContent).toContain('Follow-up to \u201cNet the strawberry rows\u201d')
       if (flags.threads_layers) expect(byTestId(cardOf(child), 'org-thread-parent-line')?.textContent).toContain('Net the strawberry rows')
     })
 

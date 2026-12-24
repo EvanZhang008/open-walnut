@@ -533,11 +533,11 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {/* The thread it hangs under (threads_layers): one quiet line, its title a link to that card. */}
       <ThreadParentLine t={t} all={all} state={state} node={owner?.id} />
       {snoozed && t.snoozed && <SnoozedUntil until={t.snoozed.until} now={now} />}
-      {follows && <p className="org-thread-follows">Asks again about “{follows.title}”</p>}
-      {/* It came here with its work from another node (core/org/thread-follow.ts), or left for one. */}
-      {!closed && t.movedFrom && <p className="org-thread-follows" data-testid="org-thread-moved-from" title={t.movedFrom.why}>Moved here from {t.movedFrom.title}{t.movedFrom.why ? `: ${t.movedFrom.why}` : ''}</p>}
+      {follows && <p className="org-thread-follows">Follow-up to “{follows.title}”</p>}
+      {/* It came here with its work from another node (core/org/thread-follow.ts), or left for one. The agent's own why is on the hover: on the card it was a cut line he could not use (2026-12-23). */}
+      {!closed && t.movedFrom && <p className="org-thread-follows" data-testid="org-thread-moved-from" title={t.movedFrom.why}>Moved here from {t.movedFrom.title}</p>}
       {/* A task named as the thread is named so, never by the title a second time on the card. */}
-      {closed && t.movedTo && <p className="org-thread-follows" data-testid="org-thread-moved-to" title={t.movedTo.why}>Moved to {sameWords(t.movedTo.title, t.title) ? 'the task of the same name' : t.movedTo.title}{t.movedTo.why ? `: ${t.movedTo.why}` : ''}</p>}
+      {closed && t.movedTo && <p className="org-thread-follows" data-testid="org-thread-moved-to" title={t.movedTo.why}>Moved to {sameWords(t.movedTo.title, t.title) ? 'the task of the same name' : t.movedTo.title}</p>}
       {ackSays && <p className="org-thread-follows org-thread-ack-line" data-testid="org-thread-ack-line">{ackSays}</p>}
       {overdue && <p className="org-thread-overdue" data-testid="org-thread-overdue">{overdue}</p>}
       {/* Its agent flagged its words as no longer holding (threads_organize): one line of why; nothing closes by itself. */}

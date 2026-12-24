@@ -29,6 +29,8 @@
 .thread-time-head { --fit-key: 22px; gap: 12px; margin-bottom: 6px; line-height: 22px; }
 .thread-time-head > .task-unread-dot { flex: none; margin: 8px -4px 0 0; }
 .thread-time-head > .task-unread-dot.is-gone { visibility: hidden; }
+/* Words to read: the grey of "Need you to read"; red is a decision. */
+.thread-time-head > .task-unread-dot.is-read { background: var(--fg-muted); }
 .thread-time-name { flex: 1 1 0; min-width: 0; font-size: var(--font-size-lg); font-weight: 600; }
 .thread-time-fold { flex: none; margin: 0 -10px 0 -8px; }
 .thread-time-item:not(.is-read, .is-greyed) .thread-time-name { color: var(--fg); }

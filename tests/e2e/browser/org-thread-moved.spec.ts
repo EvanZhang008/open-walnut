@@ -106,8 +106,8 @@ test('moving his thread by hand takes it to the other VP, and he follows it up t
   await page.getByTestId('org-threads-closed').click()
   const left = card(page, ids.thread)
   await expect(left.getByTestId('org-thread-closed')).toHaveText(/^Moved to /)
-  await expect(left.getByTestId('org-thread-state')).toHaveText('Closed')
-  await expect(left.getByTestId('org-thread-moved-to')).toContainText('moved it there')
+  await expect(left.getByTestId('org-thread-state')).toHaveText('Moved')
+  await expect(left.getByTestId('org-thread-moved-to')).toHaveAttribute('title', /moved it there/)
   await shot(page, '2-left')
 
   // On the other VP: the same thread, whole, saying where it came from.

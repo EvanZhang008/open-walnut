@@ -11,7 +11,7 @@
  * gave sibling threads, no thread behind it), or one that is no thread here: the same click goes to
  * the first OTHER card under that parent, the next one on the next click; with none drawn the button
  * is disabled and says so. A thread Walnut put there by itself (threads_layers_auto) adds
- * " · put here by Walnut · Take out" on the same line, the one-click undo (mod+z takes it back too).
+ * " · grouped by Walnut · Ungroup" on the same line, the one-click undo (mod+z takes it back too).
  * The rule of which line a card gets is core/org/thread-layers-view.ts `parentLines`; every surface
  * that draws a thread's card reads it here (the lists, the top of a chat).
  */
@@ -75,8 +75,8 @@ export function ThreadParentLine({ t, all, state, node, liveLink = false }: {
       >{line.title}</button>
       {line.walnut && (
         <span className="org-thread-parent-by">
-          {' \u00b7 put here by Walnut \u00b7 '}
-          <button type="button" className="btn btn-sm btn-link btn-link-inline" data-testid="org-thread-parent-takeout" title="Walnut read it as part of this matter: take it out" onClick={() => { void move(t, null); }}>Take out</button>
+          {' \u00b7 grouped by Walnut \u00b7 '}
+          <button type="button" className="btn btn-sm btn-link btn-link-inline" data-testid="org-thread-parent-takeout" title="Walnut read it as part of this matter: take it out from under it" onClick={() => { void move(t, null); }}>Ungroup</button>
         </span>
       )}
     </p>

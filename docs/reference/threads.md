@@ -1819,7 +1819,7 @@ each click; with none drawn the button is disabled and says "No other thread und
 (`ParentLine.held`, `ParentLine.siblings`, `thread-layers-view.ts` `parentLines`;
 `web/src/components/org/ThreadParentLine.tsx`; one focus path, `askThreadFocus`; spec
 `tests/e2e/browser/thread-parent-line.spec.ts`). One Walnut placed by itself
-adds "put here by Walnut" and a one-click Take out on that line. The parent's own card says nothing of
+adds "grouped by Walnut" and a one-click Ungroup on that line. The parent's own card says nothing of
 its branches. Detail: `org-and-inbox.md`, "Threads under a parent".
 
 A parent merged into its own branch leaves no branch out of its layer: that branch is the parent now

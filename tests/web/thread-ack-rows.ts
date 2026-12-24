@@ -54,7 +54,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-thread-writer': card('in the head: the other task that wrote last'),
     ThreadLatest: card('in the head: the latest line'),
     SnoozedUntil: card('when it comes back from a snooze'),
-    'p.org-thread-follows': card('"Asks again about"'),
+    'p.org-thread-follows': card('"Follow-up to"'),
     'org-thread-moved-from': card('it came here from another node'),
     'org-thread-moved-to': card('it left for another node'),
     'org-thread-ack-line': card('what his acknowledge left it waiting on: drawn once the reply after it is read'),

@@ -827,7 +827,7 @@ test('the card of a task below: one combined box, its fold, and the card\'s key 
     await expect(menu.getByRole('menuitem', { name: COMPACT_WORDS })).toHaveCount(0)
     await expect(menu.getByRole('menuitem', { name: UNDO_COMPACT_WORDS })).toHaveCount(1)
     // Nothing of the layers: they move only the lead's own threads.
-    await expect(menu.getByRole('menuitem', { name: /Move under|Take out/ })).toHaveCount(0)
+    await expect(menu.getByRole('menuitem', { name: /Move under|Ungroup/ })).toHaveCount(0)
     await page.keyboard.press('Escape')
     await expect(menu).toHaveCount(0)
     // The fold: the three replies whole, newest first, nothing to press inside.

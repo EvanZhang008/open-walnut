@@ -10,7 +10,7 @@
  * another card. Nothing is closed, merged, answered or hidden: the row is still on screen with its
  * title and latest line, a branch waiting on his decision is still drawn alone in Needs you
  * (thread-layers-view.ts rule 5), every count still counts it, and the row carries a one-click
- * "Take out" that is final (rule 10 below). A missed grouping costs nothing at all. So a reading
+ * "Ungroup" that is final (rule 10 below). A missed grouping costs nothing at all. So a reading
  * that is right about 9 times in 10 helps him, and every rule below leans to "apart".
  *
  * The rules (MATTER_RULES, the model's half; the code's half is mayAutoPlace, apartOf and the

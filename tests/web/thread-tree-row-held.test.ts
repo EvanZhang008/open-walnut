@@ -30,6 +30,7 @@ import { TreeFrame } from '../../web/src/components/org/thread-cards-tree'
 import { ThreadFoldedItem } from '../../web/src/components/org/thread-fold'
 import { UNREAD_REPLY_WORDS } from '../../web/src/components/org/ThreadState'
 import { GROUP_DOT, groupBadge, threadBadge, type ThreadBadge } from '../../web/src/components/org/thread-badge'
+import { STATUS5_WORDS } from '../../src/core/org/thread-status5'
 import type { ThreadGroup } from '../../src/core/org/thread-groups'
 import { AckStaysStoreContext } from '../../web/src/components/org/ack-stay-store'
 import { AckUndoContext } from '../../web/src/components/org/useAckStay'
@@ -169,7 +170,7 @@ describe('a row of the Tree has one key named Show, its own', () => {
   })
 })
 
-describe('a folded row has one dot, its state mark, red when a reply waits unread or it needs him', () => {
+describe('a folded row has one dot, its state mark, red when it needs his decision, or a reply waits unread beside a word that does not say so', () => {
   const GROUPS: ThreadGroup[] = ['needs', 'read', 'working', 'waiting', 'known', 'finished', 'done', 'archived']
   const RED = GROUP_DOT.needs
   /** The row's dots: every state mark's dot with its colour, and any other dot drawn. */
@@ -178,11 +179,11 @@ describe('a folded row has one dot, its state mark, red when a reply waits unrea
     others: doc.querySelectorAll('.task-unread-dot, .top-thread-dot').length,
   })
   const rowOf = (tree: boolean, badge: ThreadBadge, unread: boolean) => within(NO_STAYS, tree, createElement(ThreadFoldedItem, { t: ROW, badge, onShow: () => {}, unread }))
-  it.each([true, false])('in the Tree (%s) and in the List: unread, every group\'s row has one red dot and says so once; not unread, only Needs you is red', (tree) => {
+  it.each([true, false])('in the Tree (%s) and in the List: unread, every group\'s row has one dot and says so once, red but where its word is Need you to read; not unread, only Needs you is red', (tree) => {
     for (const badge of [...GROUPS.map(groupBadge), { ...groupBadge('read'), stands: 'waiting' as const }, { ...groupBadge('read'), label: 'Done' }]) {
       const what = `${badge.group}${badge.stands ? ' standing ' + badge.stands : ''} "${badge.label}"`
       const unread = rowOf(tree, badge, true)
-      expect(dots(unread), `${what}, unread`).toEqual({ marks: [RED], others: 0 })
+      expect(dots(unread), `${what}, unread`).toEqual({ marks: [badge.label === STATUS5_WORDS.read ? GROUP_DOT.read : RED], others: 0 })
       expect(unread.querySelector('li')!.getAttribute('data-unread')).toBe('true')
       const mark = unread.querySelector('[data-testid="org-thread-state"]')!
       expect(mark.getAttribute('data-unread')).toBe('true')

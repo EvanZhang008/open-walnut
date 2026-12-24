@@ -179,7 +179,7 @@ export interface ParentLine {
    * title is never a dead end: with none here it is disabled and says so.
    */
   siblings: string[];
-  /** Walnut put the thread there by itself (`via` walnut): the line offers a one-click Take out. */
+  /** Walnut put the thread there by itself (`via` walnut): the line offers a one-click Ungroup. */
   walnut: boolean;
 }
 

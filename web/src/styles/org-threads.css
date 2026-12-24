@@ -104,6 +104,8 @@
 .org-thread-from, .org-thread-writer, .org-thread-watch-who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .org-thread-watch-who { min-width: 0; }
 .org-thread-time { flex: none; }
+/* Another task wrote last: who and when, whole. Both names in one line were both cut (2026-12-23). */
+.org-thread-meta.has-writer > .org-thread-from, .org-thread-meta.has-writer > .org-thread-from + .org-thread-meta-dot { display: none; }
 /* Its id with the developer switch on (ThreadIdMark): on a line of its own under the head, at the
    right, outside the head's button (a control of its own); whole, never cut. Its "Copied" shows to
    its left, so the id never moves. */

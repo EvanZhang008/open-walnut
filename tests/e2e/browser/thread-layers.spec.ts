@@ -12,12 +12,12 @@
  *  - a click on the title brings the parent's card into view and marks it; a folded group it sits in
  *    (Working, Acknowledged) opens first; in the flat layout (the Brief on) the same for a folded list;
  *  - Acknowledge on a branch card leaves by the one leave path, alone: the parent stays;
- *  - the card menu's Move under... and Take out change the line and leave the card where it is, with no
+ *  - the card menu's Move under... and Ungroup change the line and leave the card where it is, with no
  *    toast; a named parent has no card to go to, its name is plain text;
  *  - a 90-character parent title is never cut: it wraps inside the card, in the same small type, and
  *    nothing of it sits over the card's close button or actions, at 1440 and 800 wide, light and dark;
  *  - off: no line anywhere and the stored parents are kept;
- *  - with the close motion on too (threads_close_motion): Move under and Take out change a card's line
+ *  - with the close motion on too (threads_close_motion): Move under and Ungroup change a card's line
  *    and never make it leave, so no grey copy is drawn in any frame.
  * The fixture is shared: this file makes its own projects and tasks; the switches that choose what
  * the page draws are pinned on its own pages (page-flags.ts), and the one the server acts on (the
@@ -186,9 +186,9 @@ async function openPlaces(page: Page, threadId: string) {
   return list
 }
 
-/** Pick `label` from the card's menu: a place from the Move under... list, or the Take out row. */
+/** Pick `label` from the card's menu: a place from the Move under... list, or the Ungroup row. */
 async function menuPick(page: Page, threadId: string, label: string): Promise<void> {
-  if (label === 'Take out') {
+  if (label === 'Ungroup') {
     const card = page.locator(`[data-testid="org-thread"][data-thread-id="${threadId}"]`).first()
     await card.scrollIntoViewIfNeeded()
     await card.getByTestId('org-thread-layer-menu-btn').click()
@@ -320,23 +320,23 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
   await menuPick(page, PLAIN, 'Office move')
   await expect(lineOf(page, PLAIN)).toHaveText(`${PARENT_LABEL}: Office move`)
   await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf?.id, { timeout: 15_000 }).toBe(NAMED)
-  await menuPick(page, PLAIN, 'Take out')
+  await menuPick(page, PLAIN, 'Ungroup')
   await expect(lineOf(page, PLAIN)).toHaveCount(0)
   await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf, { timeout: 15_000 }).toBeUndefined()
   expect(await cardsIn(page, 'needs')).toContain(PLAIN)
-  // mod+z takes the Take out back: the line returns under its named parent, and the card did not move.
+  // mod+z takes the Ungroup back: the line returns under its named parent, and the card did not move.
   await page.keyboard.press('ControlOrMeta+z')
   await expect(lineOf(page, PLAIN)).toHaveText(`${PARENT_LABEL}: Office move`)
   await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf?.id, { timeout: 15_000 }).toBe(NAMED)
   expect(await cardsIn(page, 'needs')).toContain(PLAIN)
-  await menuPick(page, PLAIN, 'Take out')
+  await menuPick(page, PLAIN, 'Ungroup')
   await expect(lineOf(page, PLAIN)).toHaveCount(0)
   await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf, { timeout: 15_000 }).toBeUndefined()
   // Moved under a thread of the list, its title is the link to that thread's card.
   await menuPick(page, PLAIN, P_TITLE)
   await expect(lineOf(page, PLAIN).getByTestId('org-thread-parent-link')).toHaveText(P_TITLE)
   await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf?.id, { timeout: 15_000 }).toBe(P)
-  await menuPick(page, PLAIN, 'Take out')
+  await menuPick(page, PLAIN, 'Ungroup')
   await expect(lineOf(page, PLAIN)).toHaveCount(0)
 
   // Off (said alone: every_experiment never turns an experiment on that he set off): no line anywhere, and the stored parents kept.
@@ -455,9 +455,9 @@ async function watchLeaving(page: Page): Promise<{ act: (what: string) => Promis
   }
 }
 
-// With the close motion on too: a thread whose line changed (Move under, Take out) stays the card it
+// With the close motion on too: a thread whose line changed (Move under, Ungroup) stays the card it
 // was, so no grey copy plays and nothing keeps its room.
-test('with the close motion on, Move under and Take out change a line and play no leave', async ({ page, request }, info) => {
+test('with the close motion on, Move under and Ungroup change a line and play no leave', async ({ page, request }, info) => {
   // A node of its own each run (a repeat starts from the threads as seeded).
   const project = `Catalogue motion ${STAMP} ${info.repeatEachIndex}`
   const lead = await seedLead(request, project)
@@ -483,8 +483,8 @@ test('with the close motion on, Move under and Take out change a line and play n
   await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf?.id, { timeout: 15_000 }).toBe(NAMED)
   await page.waitForTimeout(800)
   await rested()
-  await leaving.act('Take out')
-  await menuPick(page, PLAIN, 'Take out')
+  await leaving.act('Ungroup')
+  await menuPick(page, PLAIN, 'Ungroup')
   await expect(lineOf(page, PLAIN)).toHaveCount(0)
   await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf, { timeout: 15_000 }).toBeUndefined()
   await page.waitForTimeout(800)

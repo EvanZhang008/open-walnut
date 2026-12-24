@@ -1,8 +1,8 @@
 /**
- * Move under / Take out (experiment threads_layers): the card stays and its line changes, so no toast
+ * Move under / Ungroup (experiment threads_layers): the card stays and its line changes, so no toast
  * says it again, and its Undo stays on mod+z with the result visible (standard.md, "Toasts"). The
  * Undo puts the old relation back exactly, and for a thread Walnut placed it takes his stored no off
- * too, so the one-click Take out is recoverable.
+ * too, so the one-click Ungroup is recoverable.
  */
 import fs from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
@@ -23,7 +23,7 @@ describe('the Undo of a move puts the old relation back', () => {
   })
 })
 
-describe('Move under and Take out push one undo entry with no toast', () => {
+describe('Move under and Ungroup push one undo entry with no toast', () => {
   it('Move under: the entry is visible (mod+z only), keyed by the thread, and its undo restores the old parent', () => {
     const restore = vi.fn()
     const entry = layerMoveEntry(thread({ id: 'th-000000000009', by: 'human', at: AT, via: 'moved' }), { id: 'th-00000000000a', title: 'Fix the gate' }, restore)
@@ -33,7 +33,7 @@ describe('Move under and Take out push one undo entry with no toast', () => {
     entry.undo()
     expect(restore).toHaveBeenCalledWith({ branch_of: 'th-000000000009', branch_was: { by: 'human', at: AT, via: 'moved' } })
   })
-  it('Take out: the entry is visible and its undo hangs the thread under its parent again', () => {
+  it('Ungroup: the entry is visible and its undo hangs the thread under its parent again', () => {
     const restore = vi.fn()
     const entry = layerMoveEntry(thread({ id: 'th-000000000009', by: 'task:garden-lead', at: AT, via: 'said' }), null, restore)
     expect(entry.result).toBe('visible')
@@ -41,7 +41,7 @@ describe('Move under and Take out push one undo entry with no toast', () => {
     entry.undo()
     expect(restore).toHaveBeenCalledWith(expect.objectContaining({ branch_of: 'th-000000000009' }))
   })
-  it('the one-click Take out of a placement of Walnut\'s: its undo is the same entry, with Walnut as who placed it (his no is taken off by the route)', () => {
+  it('the one-click Ungroup of a placement of Walnut\'s: its undo is the same entry, with Walnut as who placed it (his no is taken off by the route)', () => {
     const restore = vi.fn()
     layerMoveEntry(thread({ id: 'th-000000000009', by: 'agent', at: AT, via: 'walnut' }), null, restore).undo()
     expect(restore).toHaveBeenCalledWith({ branch_of: 'th-000000000009', branch_was: { by: 'agent', at: AT, via: 'walnut' } })

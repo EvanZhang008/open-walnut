@@ -22,6 +22,7 @@ import { useMinuteNow } from '@/utils/minute-clock';
 import { AckStayDrawnOfContext } from './useAckStay';
 import { useAckStaysFor } from './ack-stay-store';
 import { stateWordOf } from './stay-words';
+import { STATUS5_WORDS } from '../../../../src/core/org/thread-status5';
 
 /**
  * `signal`: drawn on a row (a search hit, ThreadSearchRows), where Needs you is the row's one signal:
@@ -34,8 +35,9 @@ export const UNREAD_REPLY_WORDS = 'A reply you have not read';
 /**
  * `unread` (a folded row, thread-fold.tsx): a reply he has not read waits on it. The row has one dot, this mark's, and it
  * is the red of what needs him then, whatever group's word stands beside it (rule 17: unread or needs-you is one small red
- * dot; a second dot beside the mark made a whole column red, and with none an unread "Need you to read" row looked like a
- * Waiting one). Never on a card's head: no caller there passes it.
+ * dot; a second dot beside the mark made a whole column red). A row whose word already says Need you to read keeps that
+ * word's grey, as the card's head has it: red beside a word that asks him is a decision, in the List, the Tree and Time
+ * alike (2026-12-23, the user's three views said it three ways). Never on a card's head: no caller there passes it.
  */
 export function ThreadState({ badge, threadId, signal = false, was, unread = false }: { badge: ThreadBadge; threadId?: string; signal?: boolean; /** The word it had at his press, on a card outside a list's stay: its room is kept. */ was?: string | undefined; unread?: boolean }) {
   const stays = useAckStaysFor(threadId ?? '');
@@ -50,7 +52,7 @@ export function ThreadState({ badge, threadId, signal = false, was, unread = fal
   // A card's word stands in its room from the start: a press that changes it changes no box, to the part of a pixel.
   const room = was ?? badge.was ?? (threadId === undefined ? undefined : badge.label);
   const known = badge.group === 'known' && !unread;
-  const dot = unread ? GROUP_DOT.needs : badge.dot;
+  const dot = unread && badge.label !== STATUS5_WORDS.read ? GROUP_DOT.needs : badge.dot;
   if (signal && badge.group === 'needs' && word === undefined) {
     return (
       <span className="org-thread-state" data-testid="org-thread-state" data-group={badge.group} role="img" aria-label={badge.label} title={badge.label}>
