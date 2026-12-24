@@ -36,7 +36,7 @@ protocol WalnutTaskTransport {
     func taskDetail(id: String) async throws -> TaskDetail
     func deleteTask(id: String, force: Bool) async throws
     func toggleTaskStar(id: String) async throws -> Bool
-    func setTaskField(id: String, field: String, content: String) async throws
+    func setTaskField(id: String, field: String, content: String, expectedHash: String?) async throws -> String?
 
     // Focus pins + tiers
     func pinTask(id: String) async throws -> [String]

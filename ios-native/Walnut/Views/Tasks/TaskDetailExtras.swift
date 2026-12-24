@@ -263,7 +263,7 @@ struct TaskDetailExtras: View {
                 sectionHeader("Description")
                 Spacer()
                 Button {
-                    onEditField(TaskFieldEdit(field: .description, text: detail.description ?? ""))
+                    onEditField(controller.edit(.description))
                 } label: {
                     Text(detail.description?.isEmpty == false ? "Edit" : "Add")
                         .font(.caption.weight(.medium))
@@ -286,13 +286,14 @@ struct TaskDetailExtras: View {
 
     @ViewBuilder
     private func noteBlock(_ detail: TaskDetail) -> some View {
-        if let note = detail.note, !note.isEmpty {
+        let note = detail.note ?? ""
+        if !note.isEmpty || controller.unsaved[.note] != nil {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     sectionHeader("Note")
                     Spacer()
                     Button {
-                        onEditField(TaskFieldEdit(field: .note, text: note))
+                        onEditField(controller.edit(.note))
                     } label: {
                         Text("Edit")
                             .font(.caption.weight(.medium))

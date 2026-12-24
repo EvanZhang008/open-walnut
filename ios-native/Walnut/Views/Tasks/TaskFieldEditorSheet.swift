@@ -1,12 +1,14 @@
 import SwiftUI
 
-/// One open edit of a task's description or note: which field, and the text it opens with.
+/// One open edit of a task's description or note: which field, the text it opens with, and the task's
+/// text it is made from (the two differ when words of a save that failed are shown again).
 struct TaskFieldEdit: Identifiable, Equatable {
-    enum Field: Equatable { case description, note }
+    enum Field: String { case description, note }
 
     let id = UUID()
     let field: Field
     let text: String
+    let from: String
 
     var title: String { field == .description ? "Description" : "Note" }
     var identifier: String { field == .description ? "task.descriptionEditor" : "task.noteEditor" }
@@ -18,7 +20,8 @@ struct TaskFieldEdit: Identifiable, Equatable {
 /// text field takes focus, so the first tap lost the keyboard (the project picker showed it).
 ///
 /// Save is optimistic: the editor closes immediately, the readback text already shows the new
-/// content, and a failure reverts it and shows the error line (never a blocked Save button).
+/// content, and a failure reverts it, shows the error line and keeps the words for the next Edit
+/// (`TaskDetailController.edit`), never a blocked Save button.
 struct TaskFieldEditorSheet: View {
     let edit: TaskFieldEdit
     let taskId: String

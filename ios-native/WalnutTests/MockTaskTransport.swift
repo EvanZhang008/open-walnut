@@ -170,8 +170,12 @@ final class MockTaskTransport: WalnutTaskTransport, @unchecked Sendable {
         return starResult
     }
 
-    func setTaskField(id: String, field: String, content: String) async throws {
-        try await checkpoint("setTaskField", [id, field, content])
+    /// What the server says it stored (nil: a server from before versions).
+    var storedVersion: String?
+
+    func setTaskField(id: String, field: String, content: String, expectedHash: String?) async throws -> String? {
+        try await checkpoint("setTaskField", [id, field, content, expectedHash ?? "-"])
+        return storedVersion
     }
 
     func pinTask(id: String) async throws -> [String] {

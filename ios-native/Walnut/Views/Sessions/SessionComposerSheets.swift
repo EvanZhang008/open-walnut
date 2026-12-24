@@ -194,7 +194,12 @@ struct SessionNoteSheet: View {
         errorMessage = nil
         defer { loading = false }
         do {
-            let current = try await api.sessionDetail(id: sessionId).session.humanNote ?? ""
+            let detail = try await api.sessionDetail(id: sessionId)
+            guard let current = detail.knownNote else {
+                loadFailed = true
+                errorMessage = "The note can't be read while your Mac is away."
+                return
+            }
             note = current
             saved = current
         } catch let error as APIError where error.isCancelled {
@@ -211,11 +216,18 @@ struct SessionNoteSheet: View {
         errorMessage = nil
         defer { saving = false }
         do {
-            _ = try await api.setSessionNote(id: sessionId, note: note)
+            _ = try await api.setSessionNote(id: sessionId, note: note, from: saved)
             saved = note
             AppLog.info("session", "saved session note", ["sessionId": sessionId, "chars": String(note.count)])
             dismiss()
         } catch {
+            // Written elsewhere since it was opened: both texts are in the box, and Save now goes over the new one.
+            if let theirs = TextVersion.theirs(error) {
+                note = TextVersion.both(note, theirs)
+                saved = theirs
+                errorMessage = "The note was changed elsewhere while you wrote, so it is not saved yet. Both texts are below: keep what you want, then Save."
+                return
+            }
             errorMessage = "Couldn't save the note: \(SessionControlsSheet.friendlyControlError(error))"
         }
     }

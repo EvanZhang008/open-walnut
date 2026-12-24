@@ -468,6 +468,14 @@ struct SessionDetail: Codable, Equatable {
     /// with liveness asked of the host's daemon, which knows alive or dead but not
     /// whether a turn is running.
     var degraded: Bool? = nil
+    /// True when the session's host answered through the companion, not the Mac.
+    var viaHost: Bool? = nil
+
+    /// The session's note, empty when it has none; nil when the box that answered does not know it
+    /// (the Mac's own answer leaves out a note only when there is none).
+    var knownNote: String? {
+        session.humanNote ?? (degraded == true || viaHost == true ? nil : "")
+    }
 }
 
 /// POST /v1/sessions/:id/terminate → 200.

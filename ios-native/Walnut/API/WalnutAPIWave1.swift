@@ -29,12 +29,14 @@ extension WalnutAPI {
         )
     }
 
-    /// Replace the session's note (`human_note`); "" clears it.
-    func setSessionNote(id: String, note: String) async throws -> SessionPatched {
+    /// Replace the session's note (`human_note`); "" clears it. `from` is the note it was made from:
+    /// another one there now is a 409 with it (`TextVersion.theirs`).
+    func setSessionNote(id: String, note: String, from: String) async throws -> SessionPatched {
         struct Body: Encodable {
             let human_note: String
+            let expectedHash: String
         }
-        return try await send("PATCH", "/sessions/\(escape(id))", body: Body(human_note: note))
+        return try await send("PATCH", "/sessions/\(escape(id))", body: Body(human_note: note, expectedHash: TextVersion.of(from)))
     }
 
     /// Kill the CLI process (no respawn). 409 cron_owner unless force —
@@ -155,10 +157,15 @@ extension WalnutAPI {
         return result.starred
     }
 
-    /// Replace one long-text field: "note" | "description" | "summary".
-    func setTaskField(id: String, field: String, content: String) async throws {
-        struct Ack: Codable {}
-        let _: Ack = try await send("PUT", "/tasks/\(escape(id))/\(field)", body: ["content": content])
+    /// Replace one long-text field: "note" | "description" | "summary". `expectedHash` names the text
+    /// this one was made from (`TextVersion`); another one there now is a 409. Returns the version as
+    /// stored (nil from a server that does not say).
+    @discardableResult
+    func setTaskField(id: String, field: String, content: String, expectedHash: String? = nil) async throws -> String? {
+        struct Body: Encodable { let content: String; let expectedHash: String? }
+        struct Ack: Codable { let contentHash: String? }
+        let ack: Ack = try await send("PUT", "/tasks/\(escape(id))/\(field)", body: Body(content: content, expectedHash: expectedHash))
+        return ack.contentHash
     }
 
     /// Batch phase set — partial success ({ changed, failed }) by design.

@@ -418,24 +418,81 @@ final class OptimisticMutationTests: XCTestCase {
         await controller.load()
 
         // Success: text swaps instantly (synchronous), API behind.
-        controller.saveDescription("new")
+        controller.save(.description, "new", from: "old")
         XCTAssertEqual(controller.detail?.description, "new",
             "readback must show the new text before the PUT resolves")
-        // Let the background PUT settle.
-        for _ in 0..<200 where mock.callCount("setTaskField") == 0 {
-            try? await Task.sleep(nanoseconds: 10_000_000)
-        }
+        await controller.lastSave?.value
         XCTAssertEqual(controller.detail?.description, "new")
+        XCTAssertEqual(mock.lastCall("setTaskField")?.args, ["t1", "description", "new", TextVersion.of("old")])
 
-        // Failure: revert + error.
+        // Failure: revert + error, and the words open again with the next Edit.
         mock.errorsByEndpoint["setTaskField"] = boom
-        controller.saveDescription("doomed")
+        controller.save(.description, "doomed", from: "new")
         XCTAssertEqual(controller.detail?.description, "doomed") // optimistic
-        for _ in 0..<200 where controller.errorMessage == nil {
-            try? await Task.sleep(nanoseconds: 10_000_000)
-        }
+        await controller.lastSave?.value
         XCTAssertEqual(controller.detail?.description, "new", "failed save must revert")
         XCTAssertNotNil(controller.errorMessage)
+        XCTAssertEqual(controller.edit(.description).text, "doomed")
+        XCTAssertEqual(controller.edit(.description).from, "new")
+        XCTAssertEqual(controller.edit(.note).text, "", "the other field has its own words")
+    }
+
+    func testSaveOverATextChangedElsewhereKeepsBothTexts() async {
+        let mock = MockTaskTransport()
+        mock.taskDetailResult = makeDetail(note: "old")
+        let controller = TaskDetailController(taskId: "t1", transport: mock)
+        await controller.load()
+        mock.errorsByEndpoint["setTaskField"] = APIError.server(
+            status: 409, code: "conflict", message: "changed", serverHash: nil, serverContent: "from the agent")
+        controller.save(.note, "mine", from: "old")
+        await controller.lastSave?.value
+        XCTAssertEqual(controller.detail?.note, "from the agent", "the text there now is shown")
+        XCTAssertNotNil(controller.errorMessage)
+        let edit = controller.edit(.note)
+        XCTAssertEqual(edit.text, "mine\n\nfrom the agent")
+
+        // Saved from there, it goes over the text the person has now seen.
+        mock.errorsByEndpoint["setTaskField"] = nil
+        controller.save(.note, edit.text, from: edit.from)
+        await controller.lastSave?.value
+        XCTAssertEqual(mock.lastCall("setTaskField")?.args.last, TextVersion.of("from the agent"))
+        XCTAssertEqual(controller.edit(.note).text, "mine\n\nfrom the agent")
+        XCTAssertTrue(controller.unsaved.isEmpty)
+    }
+
+    func testTheNextSaveNamesTheVersionTheServerStored() async {
+        let mock = MockTaskTransport()
+        mock.taskDetailResult = makeDetail(note: "old")
+        mock.storedVersion = "stored-other" // it masked a secret: not the text that was sent
+        let controller = TaskDetailController(taskId: "t1", transport: mock)
+        await controller.load()
+        controller.save(.note, "one", from: "old")
+        controller.save(.note, "two", from: "one")
+        await controller.lastSave?.value
+        XCTAssertEqual(mock.lastCall("setTaskField")?.args, ["t1", "note", "two", "stored-other"])
+    }
+
+    func testTextVersion() {
+        // The server's computeContentHash of the same texts.
+        XCTAssertEqual(TextVersion.of(""), "e3b0c44298fc")
+        XCTAssertEqual(TextVersion.of("caf\u{e9} \u{4f60}"), "346612e0cc48")
+        XCTAssertEqual(TextVersion.both("mine\n", "theirs"), "mine\n\ntheirs")
+        XCTAssertEqual(TextVersion.both("mine", " \n"), "mine")
+        XCTAssertEqual(TextVersion.both("", "theirs"), "theirs")
+        XCTAssertNil(TextVersion.theirs(APIError.server(status: 409, code: "conflict", message: "x", serverHash: nil, serverContent: nil)))
+        XCTAssertNil(TextVersion.theirs(APIError.cancelled))
+    }
+
+    /// A note the answering box does not know is not an empty one: the note box shows a message, not a blank to type over it.
+    func testSessionNoteIsUnknownOnlyWhenTheMacDidNotAnswer() throws {
+        func note(_ record: String, _ extra: String = "") throws -> String? {
+            let json = #"{"session":{"claudeSessionId":"s1"\#(record)},"pendingPermissions":[]\#(extra)}"#
+            return try JSONDecoder().decode(SessionDetail.self, from: Data(json.utf8)).knownNote
+        }
+        XCTAssertEqual(try note(""), "")
+        XCTAssertNil(try note("", #","degraded":true"#))
+        XCTAssertNil(try note("", #","viaHost":true"#))
+        XCTAssertEqual(try note(#","human_note":"mine""#, #","viaHost":true"#), "mine")
     }
 
     // MARK: - REST refresh must not clobber an in-flight optimistic edit

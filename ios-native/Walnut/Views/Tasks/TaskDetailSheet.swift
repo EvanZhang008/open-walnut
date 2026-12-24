@@ -174,7 +174,7 @@ struct TaskDetailSheet: View {
             }
             .sheet(item: $fieldEdit) { edit in
                 TaskFieldEditorSheet(edit: edit, taskId: task.id) { content in
-                    if edit.field == .description { detailController.saveDescription(content) } else { detailController.saveNote(content) }
+                    detailController.save(edit.field, content, from: edit.from)
                 }
             }
             .sheet(item: $openedTask) { target in

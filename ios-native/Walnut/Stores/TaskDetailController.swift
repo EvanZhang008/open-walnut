@@ -10,7 +10,7 @@ import Observation
 ///
 /// Instant-first (2026-08): star and description/note writes apply to the
 /// local `detail` snapshot synchronously, call the API behind, and revert
-/// with an error line on failure — no spinner windows. `acting` still gates
+/// with an error line on failure (typed words are kept) — no spinner windows. `acting` still gates
 /// only the destructive delete ladder.
 @Observable
 @MainActor
@@ -109,31 +109,56 @@ final class TaskDetailController {
         }
     }
 
-    /// Replace the description — optimistic (readback text swaps instantly,
-    /// editor closes immediately; failure reverts + error line).
-    func saveDescription(_ content: String) {
-        saveFieldInstant(field: "description", content: content)
+    /// Words of a save that did not get to the server, and the text they were made from. They open
+    /// again with the next Edit of the field.
+    private(set) var unsaved: [TaskFieldEdit.Field: (text: String, from: String)] = [:]
+    /// The version the server gave a text of ours (it can store another one: a masked secret).
+    private var stored: [TaskFieldEdit.Field: (text: String, version: String)] = [:]
+    /// Saves go one after the other: the second is made from the first.
+    private(set) var lastSave: Task<Void, Never>?
+
+    private func text(_ field: TaskFieldEdit.Field) -> String {
+        (field == .description ? detail?.description : detail?.note) ?? ""
     }
 
-    /// Replace the whole note — same optimistic contract.
-    func saveNote(_ content: String) {
-        saveFieldInstant(field: "note", content: content)
+    private func show(_ field: TaskFieldEdit.Field, _ text: String) {
+        guard let d = detail else { return }
+        detail = field == .description ? Self.withField(d, description: text) : Self.withField(d, note: text)
     }
 
-    private func saveFieldInstant(field: String, content: String) {
-        let original = detail
-        if let d = detail {
-            detail = field == "description"
-                ? Self.withField(d, description: content)
-                : Self.withField(d, note: content)
-        }
+    /// An edit of the field as it is now. Words a failed save left are in it: alone while the task's
+    /// text is still the one they were made from, else with that text under them.
+    func edit(_ field: TaskFieldEdit.Field) -> TaskFieldEdit {
+        let now = text(field)
+        guard let kept = unsaved[field] else { return TaskFieldEdit(field: field, text: now, from: now) }
+        return TaskFieldEdit(field: field, text: kept.from == now ? kept.text : TextVersion.both(kept.text, now), from: now)
+    }
+
+    /// Replace the description or the whole note, made from the text `from`. Optimistic: the readback
+    /// text swaps instantly and the editor closes. A failure puts the text back and keeps the words;
+    /// a text changed elsewhere meanwhile is shown, never written over.
+    func save(_ field: TaskFieldEdit.Field, _ content: String, from: String) {
+        let original = text(field)
+        show(field, content)
         errorMessage = nil
-        Task {
+        unsaved[field] = nil
+        let before = lastSave
+        lastSave = Task {
+            await before?.value
+            let version = stored[field].flatMap { $0.text == from ? $0.version : nil } ?? TextVersion.of(from)
             do {
-                try await api.setTaskField(id: taskId, field: field, content: content)
+                let landed = try await api.setTaskField(id: taskId, field: field.rawValue, content: content, expectedHash: version)
+                stored[field] = landed.map { (content, $0) }
+                unsaved[field] = nil
             } catch {
-                detail = original
-                errorMessage = Self.friendlyError(error)
+                unsaved[field] = (content, from)
+                if let theirs = TextVersion.theirs(error) {
+                    show(field, theirs)
+                    errorMessage = "Not saved: the \(field.rawValue) was changed elsewhere while you wrote. Your words are kept. Edit shows both texts."
+                } else {
+                    show(field, original)
+                    errorMessage = "\(Self.friendlyError(error)) Your words are kept. Edit shows them."
+                }
             }
         }
     }
