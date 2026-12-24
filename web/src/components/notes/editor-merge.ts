@@ -7,20 +7,21 @@
 import type { Editor } from '@tiptap/core';
 import type { MergeResult } from '@open-walnut/three-way-merge';
 import { splitFrontmatter } from './frontmatter';
+import { placeIn } from './caret-place';
 import { loadsAs } from './editor-keep-source';
 import { mergeOver } from './unsaved-words';
 import { normalizeForEditor } from './notes-content-preprocess';
 import { entityRefsToMarkdownLinks } from '@/utils/markdown';
 
-/** Put `body` (Markdown, no frontmatter) in `editor` keeping the selection; nothing when it already shows that document. */
+/** Put `body` (Markdown, no frontmatter) in `editor` with the selection beside the same words; nothing when it already shows that document. */
 export function showInEditor(editor: Editor, body: string): void {
   // Saves keep the note's own bytes, so compare documents, not spellings.
   const shown = editor.storage.markdown.getMarkdown();
   if (body === shown || loadsAs(editor, body, shown)) return;
-  const { from, to } = editor.state.selection;
+  const { selection: { from, to }, doc: before } = editor.state;
   editor.commands.setContent(normalizeForEditor(entityRefsToMarkdownLinks(body)), { emitUpdate: false });
-  const max = editor.state.doc.content.size;
-  editor.commands.setTextSelection({ from: Math.min(from, max), to: Math.min(to, max) });
+  const place = placeIn(before, editor.state.doc);
+  editor.commands.setTextSelection({ from: place(from), to: place(to) });
 }
 
 export type EditorMerge =

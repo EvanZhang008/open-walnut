@@ -58,6 +58,7 @@ import type { NoteListItem } from '@/api/notes-v2';
 import type { Task } from '@open-walnut/core';
 import { openExternalLink, openInDefaultBrowser } from '@/plugins/link-handlers';
 import { loadsAs } from './editor-keep-source';
+import { placeIn } from './caret-place';
 import { focusWhenLaidOut } from '@/utils/focus-when-laid-out';
 import './notes-editor.css';
 import './editor-mic.css';
@@ -660,19 +661,16 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
       const savedScroll = scrollEl?.scrollTop ?? 0;
 
       // Save cursor position
-      const { from, to } = editor.state.selection;
+      const { selection: { from, to }, doc: before } = editor.state;
       isExternalUpdate.current = true;
       // TipTap 3.x: second arg is an options object (was a boolean emitUpdate in 2.x).
       // Normalize on the way IN (orphan-checkbox ZWSP) so the editor parses it;
       // the comparison above stays on the bare form so unchanged notes don't
       // trigger a spurious re-render (the serializer emits the bare form).
       editor.commands.setContent(normalizeForEditor(preprocessed), { emitUpdate: false });
-      // Restore cursor, clamped to new doc size
-      const maxPos = editor.state.doc.content.size;
-      editor.commands.setTextSelection({
-        from: Math.min(from, maxPos),
-        to: Math.min(to, maxPos),
-      });
+      // Restore cursor, beside the same words
+      const place = placeIn(before, editor.state.doc);
+      editor.commands.setTextSelection({ from: place(from), to: place(to) });
       isExternalUpdate.current = false;
 
       // Restore scroll after DOM update
