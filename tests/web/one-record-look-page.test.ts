@@ -62,7 +62,9 @@ describe('not pressed means not read', () => {
     expect(totals).toMatchObject({ unreadThenRead: [], leftNeedsYou: [], faults: {} })
     const why = totals.readFor as Record<string, number>
     expect(Object.keys(why).filter((k) => !(Object.values(READ_FOR) as string[]).includes(k))).toEqual([])
-    expect(Object.values(why).reduce((a, b) => a + b, 0)).toBeLessThan((totals.drawn as number) / 5)
+    // Those marked `working` are shown whole and ask nothing of him, however many.
+    const { [READ_FOR.working]: _working, ...others } = why
+    expect(Object.values(others).reduce((a, b) => a + b, 0)).toBeLessThan((totals.drawn as number) / 5)
   })
   it('a reading that turns one of them read is told, with the thread that leaves Needs you by it, and is not ready', () => {
     const files = nodes(5, 1500)
@@ -73,7 +75,7 @@ describe('not pressed means not read', () => {
         if (!x?.made) { yield x; continue }
         const drawn = new Set(drawnUnread(x.was as never, shared, MADE_UP_NOW).map((u) => line(u.text)))
         const read = (h: { replies?: Array<{ text: string; kind: string; at: string; acted?: unknown }> } | undefined) => h && ({ ...h, ...(h.replies ? { replies: h.replies.map((r) => {
-          if (r.acted || r.kind === 'ask' || !drawn.has(line(r.text))) return r
+          if (r.acted || r.kind === 'ask' || r.kind === 'working' || !drawn.has(line(r.text))) return r
           turned.add(x.was.id)
           return { ...r, acted: { at: r.at, how: 'legacy' } }
         }) } : {}) })

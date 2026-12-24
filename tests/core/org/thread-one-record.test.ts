@@ -172,9 +172,9 @@ const SHAPES: Array<{ name: string; t: object; want: Partial<OneRecordRow>; list
     want: { added: 1, joined: 0 }, list: [['answer', 'answer', FENCE, 'read'], ['answer', 'answer', HINGE, 'read']],
   },
   {
-    name: 'an answer and the summary of the same turn, filed under two of his messages, are two messages: neither is the whole of the other',
+    name: 'an answer and the summary of the same turn that holds it whole, filed under two of his messages, are one message that answers both',
     t: { ...base, messages: [his('01', 60, 'Is the gate mended?', { req: 1, round: 'A', answer: { text: HINGE, at: ago(50) }, replies: [rp('A1', 50, HINGE, { sid: 'sid-a' })] }), his('02', 55, 'Can you look at the latch too?', { req: 2, round: 'B', replies: [rp('B1', 49, both(), { from: 'summary', kind: 'update', sid: 'sid-a' })] })], reply: both(), replyAt: ago(49) },
-    want: { twice: [0, 0], joined: 0, added: 0, again: 1 }, list: [['answer', 'answer', HINGE, 'read'], ['update', 'summary', both(), 'read']],
+    want: { twice: [1, 0], joined: 1, added: 0, again: 0 }, list: [['answer', 'answer', both(), 'read']],
   },
   {
     name: 'the same words said again another day under another question are two messages, told apart',
@@ -192,14 +192,14 @@ const SHAPES: Array<{ name: string; t: object; want: Partial<OneRecordRow>; list
     want: { decisions: [0, 0], added: 0 }, list: [['update', 'ask', HINGE, 'read']],
   },
   {
-    name: '"on it" with news in it, whose thread has another message to read, is words to read too',
+    name: 'words marked working, with news in them, stay working and ask nothing of him',
     t: { ...base, messages: [his('01', 60, 'Is the gate mended?', { req: 1, round: 'A', answer: { text: FENCE, at: ago(50) }, answerFiled: 'x', replies: [rp('A1', 50, FENCE)] }), his('02', 55, 'And the latch?', { req: 2, round: 'B', replies: [rp('B1', 40, NEWS, { kind: 'working', from: 'summary' })] })], reply: NEWS, replyAt: ago(40) },
-    want: { unread: [2, 2], why: { 'on it, kept to read: question, number': 1 } }, list: [['answer', 'answer', FENCE, 'read'], ['update', 'summary', NEWS, 'read']],
+    want: { unread: [2, 1] }, list: [['answer', 'answer', FENCE, 'read'], ['working', 'summary', NEWS, 'acknowledged']],
   },
   {
-    name: 'a summary that only says "on it" had an Acknowledge on his card, so it is his to read',
+    name: 'a summary marked working had an Acknowledge on his card, and asks nothing of him now',
     t: { ...base, messages: [his('01', 60, 'Is the gate mended?', { req: 1, round: 'A', replies: [rp('A1', 40, 'On it, back shortly.', { kind: 'working', from: 'summary' })] })], reply: 'On it, back shortly.', replyAt: ago(40) },
-    want: { unread: [1, 1] }, list: [['update', 'summary', 'On it, back shortly.', 'read']],
+    want: { unread: [1, 0], gone: 0 }, list: [['working', 'summary', 'On it, back shortly.', 'acknowledged']],
   },
   {
     name: 'words written again after he acknowledged them are unread, as the card counts them',

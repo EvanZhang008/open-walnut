@@ -25,7 +25,7 @@ export const asWritten = <T>(fn: () => T): T => fn();
 
 type HeadOf = { req?: number; reqNode?: string; replies?: unknown } | undefined;
 export const replyIn = (h: HeadOf, name: string): string => `${h?.reqNode ?? ''}/${h?.req ?? ''} ${name}`;
-/** The answers the node corrected since, each by its request and name, with when the right one was written: the wrong one is no message any more, but for one said again since. Pure. */
+/** The answers the node corrected since, each by its request and name, with when the right one was written: the wrong one is a message as any, and no news. Pure. */
 export const correctedIn = (heads: readonly HeadOf[]): Map<string, string> =>
   new Map(heads.flatMap((h) => validReplies(h?.replies).flatMap((r, _i, all) => (r.replaces && !all.some((x) => x.name === r.replaces && x.at > r.at) ? [[replyIn(h, r.replaces), r.at] as const] : []))));
 
@@ -136,10 +136,8 @@ export function threadItems(thread: OrgThread): ThreadItem[] {
   const opener = thread.opener as { at: string; by?: string; replies?: ThreadReply[]; snoozed?: ReplySnooze } | undefined;
   const post = openingReply(opener);
   let standing = false;
-  const corrected = correctedIn([thread.opener as HeadOf, ...thread.messages as HeadOf[]]);
   const from = (head: HeadOf, first: boolean): void => {
     for (const r of validReplies(head?.replies)) {
-      if (r.kind !== 'ask' && corrected.has(replyIn(head, r.name))) continue;
       const snoozed = r.snoozed ?? (first && r.name === post?.name ? opener?.snoozed : undefined);
       const stands = r.kind === 'ask' && askStands(r, t as AskPlace);
       if (stands) standing = true;

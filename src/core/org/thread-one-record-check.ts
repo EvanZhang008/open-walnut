@@ -31,11 +31,13 @@ const apart = once((s) => new Set(paragraphs(s)));
 const LABEL = /\n[^\S\n]*\n\*\*(?:Earlier on this card:|\u8fd9\u5f20\u5361\u4e4b\u524d\uff1a)\*\*(?:\s+|$)/g;
 const CUT = '\u2026';
 
-/** `part` stands in `text` as whole sentences, one after another, line breaks aside. */
+/** Where each line of a text starts once all of it stands on one line, and where it would start after its bullet. */
+const lineStarts = once((s) => { const at = new Set<number>(); let n = 0; for (const l of s.split('\n').map(line).filter(Boolean)) { at.add(n); const b = /^(?:[-*+]|\d+[.)])\s/.exec(l); if (b) at.add(n + b[0].length); n += l.length + 1; } return at; });
+/** `part` stands in `text` as whole sentences or whole lines, one after another, line breaks aside. */
 const within = (text: string, part: string): boolean => {
-  const [t, p] = [line(text), line(part)];
+  const [t, p, starts] = [line(text), line(part), lineStarts(text)];
   const over = (s: string) => /[.!?\u2026\u3002\uFF01\uFF1F]["')\]*_]*$/.test(s);
-  for (let i = p ? t.indexOf(p) : -1; i >= 0; i = t.indexOf(p, i + 1)) if ((!i || (t[i - 1] === ' ' && over(t.slice(0, i - 1)))) && (i + p.length === t.length || (t[i + p.length] === ' ' && over(p)))) return true;
+  for (let i = p ? t.indexOf(p) : -1; i >= 0; i = t.indexOf(p, i + 1)) if ((starts.has(i) || (t[i - 1] === ' ' && over(t.slice(0, i - 1)))) && (i + p.length === t.length || (t[i + p.length] === ' ' && (over(p) || starts.has(i + p.length + 1))))) return true;
   return false;
 };
 /** `text` holds every paragraph of `part`, each whole: never a part of a sentence. */

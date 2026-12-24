@@ -153,31 +153,39 @@ export function rowOf(as: OrgThread, c: Converted, o: Pick<OneRecordOpts, 'node'
   const textsOf = (x: Entry): readonly string[] => [x.r.text, ...(c.texts.get(placeOf(x)) ?? [])];
   // In his sight: a message he has not read, or the decision that waits on him, says them.
   const asked = new Set(stand.flatMap((x) => (x.reply ? [named(x.reply)] : [])));
-  const seen = [...unread, ...node.filter((x) => asked.has(named(x.r)))].flatMap((x) => [...textsOf(x), x.r.ask ?? '']);
+  // Marked working, a message is drawn whole and asks nothing of him.
+  const seen = [...unread, ...node.filter((x) => asked.has(named(x.r)) || x.r.kind === 'working')].flatMap((x) => [...textsOf(x), x.r.ask ?? '']);
   // A message of its own must be unread, unless the decision that waits says its words. With none: a message in his sight says them, or he read them elsewhere.
   const asking = node.filter((x) => asked.has(named(x.r)));
   const ownOf = (u: Unread) => node.filter((x) => x.r.at === u.at && x.r.kind !== 'ask' && (u.kind !== 'description' || x.r.from === 'summary') && lineOf(x.r.text) === lineOf(u.text));
   // A question in words he acknowledged says them: he read them there, and they are only said again.
   const acked = node.filter((x) => x.r.kind === 'ask' && hisOwnAct(x.r.acted?.how));
+  const onIt = entriesOf(as).filter((x) => x.r.kind === 'working');
   const unseen = was.filter((u) => {
+    // New to him, and one copy of it says the node is on it: no news.
+    if (u.missed && onIt.some((x) => sameWords(x.r.text, u.text))) return false;
     if (acked.some((x) => [...textsOf(x), x.r.ask ?? ''].some((w) => holdsWords(w, u.text)))) return false;
     // An older note is drawn in no box of its own: what he read of it elsewhere is only said again there.
     if (u.again && !notSaid(u.text, (p) => read.some((w) => holdsWords(w, p))).length) return false;
     const own = ownOf(u);
-    if (own.length) return own.every((x) => !!x.r.acted) && !asking.some((x) => textsOf(x).some((w) => holdsWords(w, u.text)));
+    if (own.length) return own.every((x) => !!x.r.acted && x.r.kind !== 'working') && !asking.some((x) => textsOf(x).some((w) => holdsWords(w, u.text)));
     const known = [...seen, ...read, ...acked.flatMap((x) => [...textsOf(x), x.r.ask ?? '']), ...entriesOf(t).flatMap((x) => (x.r.acted || hisClose ? [x.r.text] : []))];
     // In several messages, a paragraph each: one of them at least is his to read, and of words another message says whole, one written with them.
-    return !seen.some((w) => holdsWords(w, u.text)) && !((unread.some((x) => x.r.at === u.at) || !node.some((x) => !x.his && textsOf(x).some((w) => holdsWords(w, u.text)))) && paragraphsOf(u.text)[1] && paragraphsOf(u.text).some((p) => saysDecision(p, t) || seen.some((w) => holdsWords(w, p) || standsIn(p, w))) && !notSaid(u.text, (p) => saysDecision(p, t) || known.some((w) => holdsWords(w, p))).length);
+    return !seen.some((w) => holdsWords(w, u.text) || standsIn(u.text, w)) && !((unread.some((x) => x.r.at === u.at) || !node.some((x) => !x.his && textsOf(x).some((w) => holdsWords(w, u.text)))) && paragraphsOf(u.text)[1] && paragraphsOf(u.text).some((p) => saysDecision(p, t) || seen.some((w) => holdsWords(w, p) || standsIn(p, w))) && !notSaid(u.text, (p) => saysDecision(p, t) || known.some((w) => holdsWords(w, p))).length);
   });
   const stored = new Map(entriesOf(t).map((x) => [x.r.id ?? placeOf(x), x.r]));
   const marked = node.filter((x) => x.r.acted?.how === 'legacy' && !x.his && !stored.get(x.r.id ?? placeOf(x))?.acted).length;
   const postMarks = t.opener && t.entriesRead?.opener === t.opener.at && entriesOf(t).some((x) => isOpenerCopy(x.r) && !x.r.acted) ? 1 : 0;
   const press = (u: Unread) => (ownOf(u).length ? ownOf(u) : node).find((x) => readByPress(x, u));
-  const gone = unseen.filter((u) => !press(u));
+  // The first post one write stored beside the decision that waits on him: the decision says it, or the card's Description above it.
+  const posted = (u: Unread) => u.kind === 'opener' && stand.length > 0 && !notSaid(u.text, (p) => [t.title ?? '', c.thread.description ?? '', ...asks, ...stand.map((x) => x.reply?.ask ?? '')].some((w) => holdsWords(w, p) || standsIn(p, w))).length;
+  // His press on words that are a question's now: the question is over by it, and his key with it.
+  const before = entriesOf(as);
+  const gone = unseen.filter((u) => !press(u) && !posted(u) && !before.some((x) => readByPress(x, u)));
   // One that has a message of its own is no reason for another to be to read.
   const mine = (u: Unread, x: Entry) => lineOf(x.r.text) !== lineOf(u.text) && node.some((y) => y !== x && y.r.at === u.at && lineOf(y.r.text) === lineOf(u.text));
   // A closed thread has nothing to read, whatever is unread in it.
-  const back = [...(t.closed ? [] : unread).filter((x) => ![...drawn, ...drawnAsStored].some((u) => !mine(u, x) && (holdsWords(u.text, x.r.text) || textsOf(x).some((w) => holdsWords(w, u.text) || paragraphsOf(u.text).some((p) => holdsWords(w, p)))))), ...(hisClose ? node.filter((x) => !x.r.acted && x.r.kind !== 'ask' && !x.his) : [])];
+  const back = [...(t.closed ? [] : unread).filter((x) => ![...drawn, ...drawnAsStored].some((u) => !mine(u, x) && (holdsWords(u.text, x.r.text) || textsOf(x).some((w) => holdsWords(w, u.text) || paragraphsOf(u.text).some((p) => holdsWords(w, p)))))), ...(hisClose ? node.filter((x) => !x.r.acted && x.r.kind !== 'working' && x.r.kind !== 'ask' && !x.his) : [])];
   const fresh = t.closed ? 0 : unread.filter((x) => !counted.some((u) => !u.missed && textsOf(x).some((w) => holdsWords(w, u.text) || paragraphsOf(u.text).some((p) => holdsWords(w, p))))).length;
   const readAtClose = hisClose ? unreadNow(t, card).length : 0;
   const endedByReply = as.closed || as.state === 'needs' ? 0 : entriesOf(as).filter((x) => x.r.kind === 'ask' && !!x.r.keptOpen && !actSettlesDecision(x.r.acted?.how)).length;
@@ -200,7 +208,6 @@ export function rowOf(as: OrgThread, c: Converted, o: Pick<OneRecordOpts, 'node'
   for (const [a, b] of again) because('again', told(b.r), [told(a.r)]);
   for (const u of unseen) { const x = press(u); if (x) add(`read by his own ${x.r.acted!.how} after it was written, though the card counts it: ${told(x.r).what}`); }
   if (c.opening.joined) add(`joined, one opening write, ${t.closed ? 'closed' : 'open'}${c.opening.unread ? ', its first post unread' : ''}`);
-  for (const x of c.opened) add(`on it, kept to read: ${x}`);
   const numbered = threadItems(c.numbered);
   const messages: [number, number] = [numbered.length, list.length];
   if (messages[0] + c.added - c.joined !== messages[1]) {

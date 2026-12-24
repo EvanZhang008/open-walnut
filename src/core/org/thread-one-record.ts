@@ -35,6 +35,8 @@ type Opener = NonNullable<OrgThread['opener']> & { replies?: ThreadReply[] };
 const keep = (r: ThreadReply, at: string): ThreadReply => ({ ...r, acted: { at, how: 'legacy' } });
 /** Words this short say the same thing twice without being one message ("Done."). */
 export const SAME_WORDS_MIN = 40;
+/** A read mark this soon after the words is the write's own, never his reading of them (2026-12-24). */
+const WRITE_MS = 2000;
 
 const NESTED_HEAD = new RegExp(`\\n[^\\S\\n]+\\n(${Object.values(EARLIER_LABEL).map((w) => w.replace(/[*:]/g, '\\$&')).join('|')})`, 'g');
 /**
@@ -85,7 +87,9 @@ export function unreadNow(t: OrgThread, card: Card): Unread[] {
     const box = r && !r.acted ? t.messages.slice(i + 1).find((x) => x.answer?.text.trim()) : undefined;
     return r && !r.acted && (among || all.some((e) => e.exchange?.messages.some((x) => x.id === box?.id)) || (r.from === 'summary' && !!newest && r.at <= newest)) ? [r] : [];
   });
-  const missed = [...headsOf(t).flatMap((h) => validReplies(h?.replies).filter((r) => neverSeen(r) && !fixed.has(replyIn(h, r.name)))), ...beside].filter((r, i, of) => of.indexOf(r) === i && !drawn.some((u) => lineOf(u.text) === lineOf(newWords(r.text).head)));
+  // The answer under his message, with his own mark on it: read, whatever its stored reply says. A mark of the moment it was written is the write's.
+  const marked = (h: Head, r: ThreadReply): boolean => { const { answer: a, readAt } = (h ?? {}) as { answer?: { at: string }; readAt?: string }; return a?.at === r.at && !!readAt && Date.parse(readAt) - Date.parse(r.at) > WRITE_MS; };
+  const missed = [...headsOf(t).flatMap((h) => validReplies(h?.replies).filter((r) => neverSeen(r) && !fixed.has(replyIn(h, r.name)) && !marked(h, r))), ...beside].filter((r, i, of) => of.indexOf(r) === i && !drawn.some((u) => lineOf(u.text) === lineOf(newWords(r.text).head)));
   return [...drawn, ...missed.flatMap((r) => of('exchange', r.text, r.at, { missed: true }))];
 }
 /** The words of the node he read, by today's card (his own first words are none). */
@@ -177,20 +181,8 @@ export const sameWords = (a: string, b: string): boolean => lineOf(a) === lineOf
 /** The starts of a text and of each of its paragraphs. One that says another (`holdsWords`), or is it cut short, has one of the other's two first (`startsOf(other, 1)`). */
 const startOf = (text: string): string => lineOf(text).slice(0, SAME_WORDS_MIN);
 const startsOf = (text: string, most?: number): string[] => [text, ...paragraphsOf(text).slice(0, most)].map(startOf);
-/** `r` as words he has not read: no act on it, and progress or a question that is over is an update. */
-const toRead = ({ acted: _acted, ...r }: ThreadReply): ThreadReply => (r.kind === 'working' || r.kind === 'ask' ? { ...r, kind: 'update' } : r);
-/** What the count of the reading says of words kept for him to read that hold no signal. */
-const NO_SIGNAL = 'a few words';
-/** What in holding words may be news for him, in fixed words alone; none: they only say the node is on it. */
-export function signalsIn(raw: string): string[] {
-  const has: Array<[string, boolean]> = [
-    ['longer than on it', answerKind({ interim: true, text: raw }) !== 'working'], ['over 200', flat(raw).length > 200], ['question', /[?\uFF1F]/.test(raw)], ['link or path', /\w:\/\/|\w\/\w|(^|\s)[~.]?\/\w|`/.test(raw)],
-    ['number', /\d/.test(raw)], ['list or table', /^\s*([-*\u2022]|\d+[.)])\s|^\s*\|/m.test(raw)], ['paragraphs', /\n\s*\n/.test(raw.trim())],
-  ];
-  return has.flatMap(([name, is]) => (is ? [name] : []));
-}
-/** The same few words, written once as "on it" and once as an update: they ask nothing of him still. */
-const onlyOnIt = (a: ThreadReply, b: ThreadReply): boolean => [a, b].some((r) => r.kind === 'working') && [a, b].every((r) => (r.kind === 'working' || r.kind === 'update') && !signalsIn(r.text).length);
+/** `r` as words he has not read: no act on it, and a question that is over is an update. */
+const toRead = ({ acted: _acted, ...r }: ThreadReply): ThreadReply => (r.kind === 'ask' ? { ...r, kind: 'update' } : r);
 /** Words he read by a press of his own, and when. */
 export interface Pressed { text: string; at: string }
 const pressedOf = (r: ThreadReply): Pressed[] => (!!r.acted && hisOwnAct(r.acted.how) && r.acted.at >= r.at ? [{ text: r.text, at: r.acted.at }] : []);
@@ -203,11 +195,13 @@ export const readByPress = (x: Pick<Entry, 'pressed'>, u: Unread): boolean => x.
  * marked filed: a slot no message says is filed here (`converted`), never over the reply before it. Pure.
  */
 function prepared(t: OrgThread): OrgThread {
+  // The question the thread waits on him with stands, whatever was answered after it.
+  const waits = (r: ThreadReply): boolean => t.state === 'needs' && (r.askId && t.askId ? r.askId === t.askId : !!t.ask?.trim() && r.ask === t.ask);
   const mark = (rs: ThreadReply[] | undefined) => rs?.map(({ keptOpen, ...r }, i) => {
     if (r.kind !== 'ask' || actSettlesDecision(r.acted?.how)) return r;
     // His reply ended it, whatever it says: the thread left needs (a release before kept it open with a mark, `keptOpen`).
     // One taken up before (OrgThread.listed) has its questions marked by today's rule, but for one that release wrote on since.
-    const over = (!!keptOpen && t.state !== 'needs') || t.listed === undefined && (!!t.closed || t.state !== 'needs' || (!!r.askId && !!t.askId && r.askId !== t.askId) || rs.slice(i + 1).some((x) => x.kind === 'ask' || x.kind === 'answer'));
+    const over = (!!keptOpen && t.state !== 'needs') || t.listed === undefined && (!!t.closed || t.state !== 'needs' || (!!r.askId && !!t.askId && r.askId !== t.askId) || rs.slice(i + 1).some((x) => x.kind === 'ask' || (x.kind === 'answer' && !waits(r))));
     if (over) return keep(r, r.acted?.at ?? t.updatedAt);
     return !('choices' in r) && t.options?.length ? { ...r, choices: t.options } : r;
   });
@@ -224,9 +218,7 @@ export interface Converted { numbered: OrgThread; thread: OrgThread; joined: num
   /** The first post and the reply its write stored were two: whether they were joined, and whether the post was unread. */
   opening: { joined: boolean; unread: boolean };
   /** Every text each message stands for, by its place. */
-  texts: ReadonlyMap<string, readonly string[]>;
-  /** For each "on it" made words to read: what in it may be news. */
-  opened: readonly string[] }
+  texts: ReadonlyMap<string, readonly string[]> }
 
 /** Words one field of the thread kept: what a message of the list must say. `key`: the request they are under. `on`: his message they answer, when they are its answer. */
 interface Kept { field: string; key: string | null; on?: number; text: string; at: string; file: (round: string) => Omit<ThreadReply, 'name'> }
@@ -265,7 +257,7 @@ export function oneThing(a: Entry, b: Entry): boolean {
   if ((isOpenerCopy(a.r) || isOpenerCopy(b.r)) && (lineOf(a.r.text) !== lineOf(b.r.text) || a.r.kind === 'ask' || b.r.kind === 'ask')) return false;
   // A few words ("Done.") said again later, or to another question of his, are said again.
   const may = (oneWrite(a, b) && (a.key === b.key || a.r.at === b.r.at || a.r.text.length >= SAME_WORDS_MIN)) || (a.r.text.length >= SAME_WORDS_MIN && (a.key === b.key || a.r.from === 'summary' || b.r.from === 'summary'));
-  return (may && sameWords(a.r.text, b.r.text)) || partWhole(a, b) || storedInTwo(a, b);
+  return (may && sameWords(a.r.text, b.r.text)) || partWhole(a, b) || oneMoment(a, b) || storedInTwo(a, b);
 }
 
 const plain = (r: ThreadReply): boolean => r.kind !== 'ask' && r.kind !== 'working' && !isOpenerCopy(r);
@@ -277,6 +269,16 @@ const byOne = (a: ThreadReply, b: ThreadReply): boolean => plain(a) && plain(b) 
  */
 const partWhole = ({ on, r: a }: Entry, { on: at, r: b }: Entry): boolean =>
   on === at && byOne(a, b) && !a.acted && !b.acted && (standsIn(a.text, b.text) || standsIn(b.text, a.text));
+
+/**
+ * One write stored twice, under one message or once as the summary (which is under none), one text whole in the
+ * other: the fuller one is the message. He may have acted on the shorter alone: then they stay two, or his act is lost.
+ */
+const oneMoment = (a: Entry, b: Entry): boolean => {
+  if (!oneWrite(a, b) || !(a.on === b.on || a.r.from === 'summary' || b.r.from === 'summary')) return false;
+  const [whole, part] = a.r.text.length >= b.r.text.length ? [a.r, b.r] : [b.r, a.r];
+  return standsIn(part.text, whole.text) && (hisOwnAct(whole.acted?.how) || !hisOwnAct(part.acted?.how));
+};
 
 /**
  * One reply an older release stored in two, whole under one message of his and in part under another, by one
@@ -340,18 +342,13 @@ export function keptIn(t: OrgThread, under: (m: OrgThread['messages'][number]) =
  *   for it: that message is unread, and every other one is read, as is all that stood on a thread when
  *   he closed it with Acknowledge. Only his own press after the words
  *   were written stands over it, and words he read under his message stay read when a summary repeats
- *   them. Words whose only record is "on it" or a question that ended become words to read.
+ *   them. Words whose only record is a question that ended become words to read; one marked `working` stays that.
  */
 function* converted(t: OrgThread, was: OrgThread, card: Card, more: readonly Unread[]): Generator<undefined, Converted> {
   const e = new Edit(t);
   const heads = headsOf(t);
   // The note under a message's own words is filed as the message it was.
-  const fixed = correctedIn(heads);
-  const all = entriesOf(t).map((x): Entry => { const { head, notes } = newWords(x.r.text); return head !== x.r.text ? { ...x, r: { ...x.r, text: head }, texts: [head], pressed: x.pressed.flatMap((p) => [head, ...notes].map((text) => ({ ...p, text }))) } : x; });
-  // One the node corrected stays stored where it is, and is no message: what the thread says is asked of the others.
-  const fixedAt = (x: Entry): string | undefined => (x.r.kind === 'ask' ? undefined : fixed.get(replyIn(heads[x.on + 1], x.r.name)));
-  const wrong = all.filter((x) => fixedAt(x) !== undefined);
-  const list = all.filter((x) => !wrong.includes(x));
+  const list = entriesOf(t).map((x): Entry => { const { head, notes } = newWords(x.r.text); return head !== x.r.text ? { ...x, r: { ...x.r, text: head }, texts: [head], pressed: x.pressed.flatMap((p) => [head, ...notes].map((text) => ({ ...p, text }))) } : x; });
   const o = t.opener as Opener | undefined;
   const first = keyOf(o as Head);
   let description = t.description;
@@ -366,7 +363,6 @@ function* converted(t: OrgThread, was: OrgThread, card: Card, more: readonly Unr
   const unread = was.closed?.by === 'human' ? [] : [...now, ...more.filter((u) => !now.some((x) => x.at === u.at && x.kind === u.kind && x.text === u.text))];
   const unreadBy = new Map<string, Unread[]>();
   for (const u of unread) unreadBy.set(startOf(u.text), [...(unreadBy.get(startOf(u.text)) ?? []), u]);
-  const opened: string[] = [];
   // Taken up again after a release before wrote it: the messages its list holds stand as they are, and only what that release added is judged.
   const stood = new Set(t.listed === undefined ? [] : list);
   // The messages by how their texts start, so words are looked for in those that may hold them, not in each of hundreds.
@@ -404,6 +400,8 @@ function* converted(t: OrgThread, was: OrgThread, card: Card, more: readonly Unr
   // A question's own words are on the card while it stands; one that ended is not drawn.
   const asks = (): string[] => (t.closed || t.state !== 'needs' ? [] : [t.ask ?? '', ...list.flatMap((x) => (x.r.ask && x.r.kind === 'ask' && askStands(x.r, t) ? [x.r.ask] : []))]).filter((w) => w.trim());
 
+  /** The same words, once marked `working` and once an update. */
+  const onIt = new Set<Entry>();
   // Two records of one thing are one message.
   const join = (into: Entry, from: Entry): void => {
     const [a, b] = [into.r, from.r];
@@ -427,12 +425,16 @@ function* converted(t: OrgThread, was: OrgThread, card: Card, more: readonly Unr
     const same = stood.has(into) && !longer;
     if (!same) stood.delete(into);
     const act = same ? a.acted : base.kind === 'ask' ? (actSettlesDecision(base.acted?.how) ? (base.acted!.how === 'legacy' && pressAt ? { at: pressAt, how: press && actSettlesDecision(press.how) ? press.how : 'legacy', ...(press?.word ? { word: press.word } : {}) } : base.acted) : (base.acted && press) || base.acted) : press ?? (a.acted && b.acted ? a.acted : undefined);
-    into.r = { ...more, ...(snoozed && base.kind !== 'ask' ? { snoozed } : {}), ...rest, name: a.name, ...(a.id ? { id: a.id } : {}), at: base.kind === 'ask' ? base.at : a.at, filedAt: base.kind === 'ask' ? base.filedAt : a.filedAt, text: longer ? b.text : a.text, kind: base.kind === 'ask' ? 'ask' : onlyOnIt(a, b) ? 'working' : higherKind(a.kind, b.kind), ...(answers.length ? { for: answers } : {}), ...(replaces && replaces !== a.name && replaces !== b.name ? { replaces } : {}), ...(handedTo.length ? { handedTo } : {}), ...(act ? { acted: act } : {}) };
+    into.r = { ...more, ...(snoozed && base.kind !== 'ask' ? { snoozed } : {}), ...rest, name: a.name, ...(a.id ? { id: a.id } : {}), at: base.kind === 'ask' ? base.at : a.at, filedAt: base.kind === 'ask' ? base.filedAt : a.filedAt, text: longer ? b.text : a.text, kind: base.kind === 'ask' ? 'ask' : higherKind(a.kind, b.kind), ...(answers.length ? { for: answers } : {}), ...(replaces && replaces !== a.name && replaces !== b.name ? { replaces } : {}), ...(handedTo.length ? { handedTo } : {}), ...(act ? { acted: act } : {}) };
     if (base === b && base.kind === 'ask') into.ms = from.ms;
     // Stored under two messages of one request, it answers both: it stands under the later one, never leaving that one with no answer.
-    if (into.key && into.key === from.key) into.on = Math.max(into.on, from.on);
+    // The summary was filed under the newest, not for it: where the answer stands is where it was said.
+    const copy = (r: ThreadReply): boolean => r.from === 'summary';
+    if (into.key && into.key === from.key) into.on = sameWords(a.text, b.text) || copy(a) === copy(b) ? Math.max(into.on, from.on) : copy(a) ? from.on : into.on;
     into.texts.push(...from.texts);
     into.pressed.push(...from.pressed);
+    if (from.r.kind === 'working' && !guessed.has(from)) guessed.delete(into);
+    if (onIt.has(from) || (sameWords(a.text, b.text) && [a.kind, b.kind].sort().join() === 'update,working')) onIt.add(into);
     drop(from);
     joined++;
   };
@@ -478,7 +480,7 @@ function* converted(t: OrgThread, was: OrgThread, card: Card, more: readonly Unr
   }
   const kept = keptIn(was, (m) => byId.get(m.id) ?? null, first, e.latest());
   const last = new Map<string | null, number>();
-  for (const x of all) last.set(x.key, Math.max(last.get(x.key) ?? 0, replyPlace(x.r.name)));
+  for (const x of list) last.set(x.key, Math.max(last.get(x.key) ?? 0, replyPlace(x.r.name)));
   const unsaidOf = (k: Kept): string[] => notSaid(k.text, (text) => said({ ...k, text }, k));
   // An answer kept under this message of his too, and stored only under another: that one reply answers both (ThreadReply.for).
   const answersToo = (k: Kept): void => {
@@ -490,9 +492,9 @@ function* converted(t: OrgThread, was: OrgThread, card: Card, more: readonly Unr
     const x = there.find((y) => y.r.at === k.at) ?? there.at(-1);
     if (x) x.r = { ...x.r, for: [...(x.r.for ?? []), own.req].sort((a, b) => a - b) };
   };
+  /** Filed from a field of the thread, their kind only guessed. */
+  const guessed = new Set<Entry>();
   const file = (k: Kept): void => {
-    // The wrong words where a field still holds them from before they were put right. Said again since, they are the node's newest; and what his card drew unread is his to read.
-    if (!unread.some((u) => u.at === k.at && sameWords(u.text, k.text)) && wrong.some((x) => (k.field === 'earlier' || k.at <= fixedAt(x)!) && holdsWords(x.r.text, k.text))) return;
     if (k.field === 'opener' ? postSaysDecision(k.text) : k.field === 'summary' && saysDecision(k.text, t)) return;
     if (k.field === 'opener' && !postOf()) { const beside = besideOf(); if (beside && (beside.texts.includes(k.text) || withPost(beside, k.text))) return; }
     if (said(k)) { answersToo(k); return; }
@@ -510,6 +512,7 @@ function* converted(t: OrgThread, was: OrgThread, card: Card, more: readonly Unr
     const on = key === first ? -1 : t.messages.findIndex((m) => keyOf(m as Head) === key);
     const x: Entry = { on: (k.key ? k.on : undefined) ?? list.find((x) => x.key === key)?.on ?? on, key, r: { ...made, ...(text === k.text ? {} : { text }), name: `${round}${place}`, ...(k.field === 'opener' && postOf() ? { from: 'summary' } : {}) } as ThreadReply, ms: Date.parse(k.at), texts: [text], pressed: [], ...(k.field === 'earlier' ? { note: true as const } : {}), ...(k.on !== undefined && t.messages[k.on]?.answer?.clipped ? { cut: true as const } : {}) };
     list.push(x);
+    guessed.add(x);
     if (starts) enter(x, starts);
     added++;
   };
@@ -543,7 +546,9 @@ function* converted(t: OrgThread, was: OrgThread, card: Card, more: readonly Unr
   // The older notes last, against the words of the messages that stay: one is left out only when those hold it, word for word up to where it was cut.
   const notes = kept.filter((k) => k.field === 'earlier');
   // A join puts a whole text in the place of its cut, so what a note was left out for is asked again until nothing is missing.
-  for (let had = -1; notes.length && added !== had;) { had = added; notes.forEach(file); yield; joinAll(); yield; }
+  // One filed is said from then on: a join keeps all its words, if not as a paragraph of their own.
+  const filed = new Set<Kept>();
+  for (let had = -1; notes.length && added !== had;) { had = added; for (const k of notes) { const n = added; if (!filed.has(k)) file(k); if (added > n) filed.add(k); } yield; joinAll(); yield; }
 
   // 3. Unread as today's card counts it, each of its texts once.
   const known = unread.some((u) => u.again) ? readNow(was) : [];
@@ -579,12 +584,10 @@ function* converted(t: OrgThread, was: OrgThread, card: Card, more: readonly Unr
     if (u.again && x.r.from !== 'summary' && known.some((w) => holdsWords(w, u.text))) continue;
     // Of words in several messages, one read before is only said again, when another of them is his to read.
     if (u.of && x.r.acted && !x.note) { again.push({ u, x }); continue; }
-    if (x.r.kind === 'working' && !open.has(x)) {
-      // His card drew these words with a key, so they are his to read, however few. No card drew them: only what says more than "on it".
-      const news = signalsIn(u.of ?? u.text);
-      if (!news.length && u.missed) continue;
-      opened.push(news.length ? news.join(', ') : NO_SIGNAL);
-    }
+    // New to him, and one copy of it says the node is on it: no news.
+    if (u.missed && onIt.has(x)) continue;
+    // Marked `working`: drawn as it is, and never asked of him (2026-12-24, the user: the mark decides only that). One filed just now has no mark, only words his card gave a key.
+    if (x.r.kind === 'working') { if (!guessed.has(x)) continue; x.r = { ...x.r, kind: 'update' }; }
     open.add(x);
     if (u.of) told.add(u.of);
   }
@@ -594,7 +597,7 @@ function* converted(t: OrgThread, was: OrgThread, card: Card, more: readonly Unr
     if (standing.has(x) || stood.has(x)) continue;
     if (open.has(x)) {
       x.r = toRead(r);
-    } else if (!r.acted && r.kind !== 'ask') x.r = postPress?.on === x ? { ...r, acted: postPress.acted } : keep(r, r.filedAt ?? r.at);
+    } else if (!r.acted && r.kind !== 'ask' && r.kind !== 'working') x.r = postPress?.on === x ? { ...r, acted: postPress.acted } : keep(r, r.filedAt ?? r.at);
   }
 
   // One that is to read again may be a part of another that is, or hold it.
@@ -603,17 +606,19 @@ function* converted(t: OrgThread, was: OrgThread, card: Card, more: readonly Unr
     if (!y) continue;
     const [into, from] = list.indexOf(x) < list.indexOf(y) ? [x, y] : [y, x];
     join(into, from);
-    if (!standing.has(y)) into.r = toRead(into.r);
+    if (standing.has(y)) standing.add(into); else into.r = toRead(into.r);
   }
   yield;
   // Last, asked of every text the thread held: one no message says any more, now all are joined (as whole sentences too, as a join takes them), is a message of its own, read.
   const joinedAll = list.length;
   for (const k of kept) if (!said(k) && !unsaidOf(k).every((p) => list.some((x) => !x.his && standsIn(p, x.r.text)))) file(k);
-  for (const x of list.slice(joinedAll)) if (!x.r.acted && x.r.kind !== 'ask') x.r = keep(x.r, x.r.filedAt ?? x.r.at);
+  for (const x of list.slice(joinedAll)) if (!x.r.acted && x.r.kind !== 'ask' && x.r.kind !== 'working') x.r = keep(x.r, x.r.filedAt ?? x.r.at);
+  // Two old fields held it: filed twice, it is one.
+  if (list.length > joinedAll + 1) joinAll();
 
   heads.forEach((h, i) => {
     // One filed just now stands where it was written: a question is ended by an answer after it. An older note, before the words that carry it.
-    const now = [...list, ...wrong].filter((x) => x.on === i - 1).sort((a, b) => a.ms - b.ms || Number(!!b.note) - Number(!!a.note)).map((x) => x.r);
+    const now = list.filter((x) => x.on === i - 1).sort((a, b) => a.ms - b.ms || Number(!!b.note) - Number(!!a.note)).map((x) => x.r);
     const before = validReplies(h?.replies);
     if (now.length === before.length && now.every((r, k) => r === before[k])) return;
     if (i === 0) e.setOpener({ replies: now }); else e.setMessage(i - 1, { replies: now });
@@ -622,7 +627,7 @@ function* converted(t: OrgThread, was: OrgThread, card: Card, more: readonly Unr
   // The release before draws the first post by its own mark: read, as a decision's old words are (thread-one-body.ts askedAgain).
   // One that only says the decision is no message either: the fields an older app reads must not call it unread once he answered.
   if (o && (opening.joined || postSaysDecision(o.text ?? ''))) e.setThread({ entriesRead: { ...t.entriesRead, opener: o.at } });
-  return { numbered: t, thread: e.changed ? e.t : t, joined, joinedUnread, added, handedKept, inTwo, moved, unnamed, opening, texts: new Map(list.map((x) => [placeOf(x), x.texts])), opened };
+  return { numbered: t, thread: e.changed ? e.t : t, joined, joinedUnread, added, handedKept, inTwo, moved, unnamed, opening, texts: new Map(list.map((x) => [placeOf(x), x.texts])) };
 }
 
 /** A question this release's own write files keeps the words of its choices alone: the thread's, whole, on it. */

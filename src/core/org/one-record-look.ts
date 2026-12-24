@@ -10,7 +10,8 @@ import { listed, oneRecordSteps } from './thread-one-record.js';
 import { notable as rowNotable, rowOf, totalsOf, type OneRecordRow } from './thread-one-record-count.js';
 import { checkNode, checkThread, type Checked } from './thread-one-record-check.js';
 import { comparing, itemStatus, lineOf, paragraphsOf, threadItems, validReplies } from './one-record-look-parts.js';
-import { drawnUnread, LEFT_NEEDS_YOU, READ_FOR, readSince, UNREAD_THEN_READ } from './one-record-look-page.js';
+import { answeredPostUnread, corrected, drawnUnread, inNoBox, LEFT_NEEDS_YOU, READ_FOR, readAfter, readAtWrite, UNREAD_THEN_READ, type ReadAfter } from './one-record-look-page.js';
+import { status5Of, type Status5Thread } from './thread-status5.js';
 import { threadGroupWhy, type GroupedThread, type ThreadGroup } from './thread-groups.js';
 import { hisOwnAct } from './thread-requests.js';
 import type { NumberMarks } from './thread-requests-write.js';
@@ -32,6 +33,19 @@ export interface LookRow extends OneRecordRow {
   /** Words his card draws unread today, and how many of them are read in the thread as it is read now, each by its reason (one-record-look-page.ts READ_FOR). */
   drawn?: number;
   readFor?: Record<string, number>;
+  /** Of those his own press read, and those with no reason known: the box, his press, and when. */
+  readBy?: ReadAfter[];
+  /** By the status his card's head says (thread-status5.ts), when it changes: Needs you is `decide` and `read`. */
+  status?: [string, string];
+  /** Replies the node corrected since: today's page draws none of them, and each is a message of its own after, read. */
+  putRight?: number;
+  /** Stored words of the node in no box of today's card, and those no message says after (`hiddenFromHim`). */
+  hidden?: [number, number];
+  /** Texts with a read mark of the moment they were written, by kind. */
+  readAtWrite?: Record<string, number>;
+  open?: true;
+  /** Its first post is a question he answered, and his card still draws it unread. */
+  answeredPost?: true;
   /** It stood under Needs you with nothing unread on its card and no decision, so with no key to press, and stands there no more. */
   nothingToPress?: true;
   /** Unread messages under one of his, of one session, that stand whole in another there: read as two for now. */
@@ -70,6 +84,7 @@ const insideAnother = (t: OrgThread): number => [t.opener, ...t.messages].reduce
   return n + rs.filter((r) => rs.some((o) => o !== r && o.sid === r.sid && standsInside(r.text, o.text))).length;
 }, 0);
 
+const NEEDS_HIM: ReadonlySet<string> = new Set(['decide', 'read']);
 const NEEDS_YOU: ReadonlySet<ThreadGroup> = new Set(['needs', 'read']);
 /** A decision on it that he answered himself. */
 const settledByHim = (t: OrgThread): boolean => threadItems(t).some((x) => x.reply?.kind === 'ask' && hisOwnAct(x.reply.acted?.how));
@@ -106,7 +121,18 @@ export function* lookAtNode(file: ThreadsFile, marks: NumberMarks, at: string, s
     if (!made) { yield Object.keys(faults).length ? { ...rowOfNode(file.taskId), thread: was.id, faults } : null; continue; }
     yield 'check';
     const row: LookRow = comparing(() => rowOf(was, { ...made, thread }, { node: file.taskId, at, shared }));
-    const readFor = comparing(() => readSince(drawn, thread));
+    const read = comparing(() => readAfter(drawn, thread, was));
+    const readFor: Record<string, number> = {};
+    for (const x of read) readFor[x.why] = (readFor[x.why] ?? 0) + 1;
+    const told = read.filter((x) => x.why === READ_FOR.pressed || x.why === UNREAD_THEN_READ);
+    if (told.length) row.readBy = told;
+    const hidden: [number, number] = [comparing(() => inNoBox(was, shared, now)), row.lost];
+    const putRight = corrected(thread);
+    if (putRight) row.putRight = putRight;
+    if (hidden[0] || hidden[1]) row.hidden = hidden;
+    if (answeredPostUnread(was, drawn)) row.answeredPost = true;
+    const atWrite = readAtWrite(was);
+    if (Object.keys(atWrite).length) row.readAtWrite = atWrite;
     if (drawn.length) row.drawn = drawn.length;
     if (readFor[UNREAD_THEN_READ]) faults[UNREAD_THEN_READ] = readFor[UNREAD_THEN_READ];
     if (Object.keys(readFor).length) row.readFor = readFor;
@@ -116,6 +142,10 @@ export function* lookAtNode(file: ThreadsFile, marks: NumberMarks, at: string, s
     const inside = comparing(() => insideAnother(thread));
     if (inside) row.inside = inside;
     if (!was.closed) {
+      row.open = true;
+      const [from, all] = [status5Of(was as unknown as Status5Thread, now).thread as string, threadItems(thread).map((x) => itemStatus(x, now))];
+      const to = all.includes('decide') ? 'decide' : all.includes('read') ? 'read' : NEEDS_HIM.has(from) ? 'other' : from;
+      if (from !== to) row.status = [from, to];
       const now5 = threadGroupWhy(was as unknown as GroupedThread, shownToHim(was, shared, now), now, undefined, file.taskId, shared) as { group: ThreadGroup; why?: string };
       const after = groupAfter(thread, now, file.taskId);
       if (now5.group !== after) {
@@ -123,7 +153,7 @@ export function* lookAtNode(file: ThreadsFile, marks: NumberMarks, at: string, s
         // By the others alone it would have stayed where it was.
         if (row.byChoice && after === 'read' && now5.group !== 'needs' && row.byChoice.replies >= row.unread[1]) row.byChoice.newUnder = true;
         // Out of what waits on him, only by what he did himself or put aside. With nothing unread on its card and no decision, or one held in a letter or a Board choice that is over, it stood there with no key to press: told apart, by id.
-        if (NEEDS_YOU.has(now5.group) && !NEEDS_YOU.has(after) && !readFor[READ_FOR.pressed] && !putAside(thread, now) && !settledByHim(thread)) {
+        if (NEEDS_YOU.has(now5.group) && !NEEDS_YOU.has(after) && !readFor[READ_FOR.pressed] && !readFor[READ_FOR.working] && !putAside(thread, now) && !settledByHim(thread)) {
           if ((now5.group === 'read' || heldOver(was)) && !drawn.length) row.nothingToPress = true; else faults[LEFT_NEEDS_YOU] = 1;
         }
         row.movedWhy = `${now5.group}${now5.why ? ` (${now5.why})` : ''} > ${after}: ${after !== 'read' ? 'nothing to read' : row.fresh < row.unread[1] ? 'his card shows it unread today' : 'new to him: no card shows it today'}${putAside(thread, now) ? ', and one message is snoozed' : ''}`;
@@ -157,6 +187,14 @@ export function lookTotals(rows: readonly LookRow[]): Record<string, unknown> {
     // What his cards draw unread today, and of that what is read after, by its reason.
     drawn: rows.reduce((n, r) => n + (r.drawn ?? 0), 0), readFor: add((r) => r.readFor),
     unreadThenRead: rows.filter((r) => r.faults?.[UNREAD_THEN_READ]).map((r) => r.thread), leftNeedsYou: rows.filter((r) => r.faults?.[LEFT_NEEDS_YOU]).map((r) => r.thread),
+    leftByMark: rows.filter((r) => r.moved && NEEDS_YOU.has(r.moved[0]) && !NEEDS_YOU.has(r.moved[1]) && r.readFor?.[READ_FOR.working]).map((r) => r.thread),
+    leftByPress: rows.filter((r) => r.moved && NEEDS_YOU.has(r.moved[0]) && !NEEDS_YOU.has(r.moved[1]) && r.readFor?.[READ_FOR.pressed]).map((r) => r.thread),
+    // The same by the word his card's head says, which his List groups by: what comes under Needs you and what leaves it, of his open threads.
+    byStatus: { open: rows.filter((r) => r.open).length, in: rows.filter((r) => r.status && !NEEDS_HIM.has(r.status[0]) && NEEDS_HIM.has(r.status[1])).length, out: rows.filter((r) => r.status && NEEDS_HIM.has(r.status[0]) && !NEEDS_HIM.has(r.status[1])).length },
+    hiddenFromHim: [0, 1].map((i) => rows.reduce((n, r) => n + (r.hidden?.[i] ?? 0), 0)), hiddenAfter: rows.filter((r) => r.hidden?.[1]).map((r) => r.thread),
+    answeredPost: rows.filter((r) => r.answeredPost).map((r) => r.thread),
+    putRight: { replies: rows.reduce((n, r) => n + (r.putRight ?? 0), 0), threads: rows.filter((r) => r.putRight).length },
+    readAtWrite: { ...add((r) => r.readAtWrite), threads: rows.filter((r) => r.readAtWrite).length, openThreads: rows.filter((r) => r.readAtWrite && r.open).length },
     nothingToPress: rows.filter((r) => r.nothingToPress).map((r) => r.thread),
     inside: rows.reduce((n, r) => n + (r.inside ?? 0), 0),
     toRead: { count: rows.filter((r) => r.moved?.[1] === 'read').length, threads: rows.filter((r) => r.moved?.[1] === 'read').map((r) => r.thread) },
