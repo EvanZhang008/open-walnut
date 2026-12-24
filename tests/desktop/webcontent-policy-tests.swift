@@ -55,23 +55,34 @@ struct WebContentPolicyTests {
         // And for a memory swap that waits for the window: covering or hiding it lets the swap go
         // within pauseCheckInterval, not at the next minute's sample.
         precondition(policy.wantsPauseCheck(.suppressed(.footprint, why: "swap_waits_hidden")))
-        precondition(!policy.wantsPauseCheck(.suppressed(.staleBundle, why: "user_active")),
-                     "a newer bundle waits for a real break, not a pause")
         precondition(!policy.wantsPauseCheck(.suppressed(.footprint, why: "rate_limited")))
         precondition(!policy.wantsPauseCheck(.hold))
         precondition(!policy.wantsPauseCheck(.recycle(.footprint)))
 
-        // A newer server bundle waits for a real break, not a pause.
-        precondition(policy.verdict(for: sample(900, idle: 120, stale: true), state: state, now: now)
-                     == .suppressed(.staleBundle, why: "user_active"))
-        precondition(policy.verdict(for: sample(900, idle: 400, stale: true), state: state, now: now)
-                     == .recycle(.staleBundle))
-        // Memory outranks staleness in the reported reason, off screen.
+        // A newer server bundle alone never loads the page again (a reload loses the reader's
+        // place; the page says a newer build is there): under the recycle threshold the page is
+        // held at every idle time, on screen and off it, at any age and with the swap budget spent.
+        for mbValue in [300, 900, 1_600, 2_199] as [UInt64] {
+            for idle in [0, 120, 400, 3_600, 86_400] as [TimeInterval] {
+                for visible in [true, false] {
+                    for age in [30, 3_600, 86_400] as [TimeInterval] {
+                        for spent in [0, 3] {
+                            var s = WebContentWatchdogState()
+                            s.noteSample(at: now.addingTimeInterval(-60), wakeGap: policy.wakeGap)
+                            for i in 0..<spent { s.recordRecycle(at: now.addingTimeInterval(TimeInterval(-60 * (i + 1)))) }
+                            precondition(policy.verdict(for: sample(mbValue, age: age, idle: idle, visible: visible, stale: true), state: s, now: now) == .hold,
+                                         "a newer bundle loaded the page again: \(mbValue)MB idle \(idle) visible \(visible) age \(age) spent \(spent)")
+                        }
+                    }
+                }
+            }
+        }
+        // Memory rules are the same with a newer bundle: off screen the page gets its new process
+        // (which runs the new bundle), on screen it waits for the window.
         precondition(policy.verdict(for: sample(2_300, idle: 400, visible: false, stale: true), state: state, now: now)
                      == .recycle(.footprint))
-        // On screen, while the swap waits for the window, a newer bundle loads in place at its own break.
         precondition(policy.verdict(for: sample(2_300, idle: 400, stale: true), state: state, now: now)
-                     == .recycle(.staleBundle))
+                     == .suppressed(.footprint, why: "swap_waits_hidden"))
 
         // Rate limit: three swaps an hour, then hold even when everything else says go.
         for i in 0..<3 { state.recordRecycle(at: now.addingTimeInterval(TimeInterval(-600 * (i + 1)))) }
@@ -112,7 +123,7 @@ struct WebContentPolicyTests {
         precondition(!notice.update(level: .critical, verdict: held, now: now.addingTimeInterval(60)))
         precondition(notice.update(level: .critical, verdict: held, now: now.addingTimeInterval(MemoryNoticeState.quietWindow)),
                      "a pause that never came: the notice, once")
-        precondition(notice.update(level: .high, verdict: .suppressed(.staleBundle, why: "user_active"), now: now.addingTimeInterval(MemoryNoticeState.quietWindow + 60)),
+        precondition(notice.update(level: .high, verdict: .hold, now: now.addingTimeInterval(MemoryNoticeState.quietWindow + 60)),
                      "a dip under the threshold keeps the notice")
         notice.dismiss(at: now)
         for minutes in [1, 10, 11, 60, 600] as [TimeInterval] {
@@ -159,7 +170,7 @@ struct WebContentPolicyTests {
             precondition(!spiky.spent, "spikes alone never spend the notice")
         }
 
-        // Once per page process: a reload in place (a newer bundle, a server found again) does not
+        // Once per page process: a reload in place (a server found again) does not
         // bring back a notice already shown; only a new process starts over (2026-11-29, "this keep showing").
         do {
             let held = WatchdogVerdict.suppressed(.footprint, why: "unsaved_work")
@@ -256,26 +267,21 @@ struct WebContentPolicyTests {
                         for spent in [0, 3] {
                             for unsaved in [false, true] {
                                 for stale in [false, true] {
-                                  for deployReload in [false, true] {
+                                  for reloaded in [false, true] {
                                     var budget = WebContentWatchdogState()
-                                    // A deploy's reload long ago changes nothing: memory still swaps.
-                                    if deployReload { budget.recordReload(at: now.addingTimeInterval(-7_200)) }
+                                    // The page loaded again in its process long ago changes nothing: memory still swaps.
+                                    if reloaded { budget.recordReload(at: now.addingTimeInterval(-7_200)) }
                                     budget.noteSample(at: now.addingTimeInterval(-60), wakeGap: policy.wakeGap)
                                     for i in 0..<spent { budget.recordRecycle(at: now.addingTimeInterval(TimeInterval(-60 * (i + 1)))) }
                                     let s = sample(mbValue, age: age, idle: idle, visible: visible, stale: stale)
                                     precondition(policy.level(for: s.footprintBytes) == .critical)
                                     var verdict = policy.verdict(for: s, state: budget, now: now)
-                                    let label = "\(mbValue)MB idle \(idle) visible \(visible) age \(age) spent \(spent) unsaved \(unsaved) stale \(stale) deployReload \(deployReload)"
+                                    let label = "\(mbValue)MB idle \(idle) visible \(visible) age \(age) spent \(spent) unsaved \(unsaved) stale \(stale) reloaded \(reloaded)"
                                     let waitsOffScreen = visible && mbValue < 3_500
-                                    if case let .recycle(reason) = verdict {
-                                        if reason == .staleBundle {
-                                            // Only while the swap waits off screen does a newer bundle load in place.
-                                            precondition(waitsOffScreen && stale && idle >= policy.idleForStaleBundle, "memory outranks a newer bundle: \(label)")
-                                        } else {
-                                            precondition(policy.replacesProcess(reason), "a memory recycle is a new process: \(label)")
-                                        }
-                                        if unsaved { verdict = .suppressed(reason, why: "unsaved_work") }
-                                    }
+                                    // A newer bundle changes no verdict of a critical page.
+                                    precondition(verdict == policy.verdict(for: sample(mbValue, age: age, idle: idle, visible: visible, stale: !stale), state: budget, now: now),
+                                                 "a newer bundle changed a memory verdict: \(label)")
+                                    if case let .recycle(reason) = verdict, unsaved { verdict = .suppressed(reason, why: "unsaved_work") }
                                     var n = MemoryNoticeState()
                                     precondition(!n.update(level: .critical, verdict: verdict, now: now), "one critical sample shows no notice")
                                     let shown = n.update(level: .critical, verdict: verdict, now: now.addingTimeInterval(MemoryNoticeState.spikeWindow))
@@ -318,8 +324,7 @@ struct WebContentPolicyTests {
             let fresh = WebContentWatchdogState()
             let v = policy.verdict(for: sample(mbValue, age: 9_000, idle: 0, visible: false), state: fresh, now: now)
             let reason: RecycleReason = mbValue >= 3_500 ? .footprintForced : .footprint
-            precondition(v == .recycle(reason) && policy.replacesProcess(reason),
-                         "a hidden window's first crossing swaps at once: \(mbValue)MB -> \(v)")
+            precondition(v == .recycle(reason), "a hidden window's first crossing swaps at once: \(mbValue)MB -> \(v)")
         }
 
         // What holds the memory: the category table of `footprint -p`, largest first.
@@ -427,19 +432,15 @@ struct WebContentPolicyTests {
         precondition(calls == 2, "WebContentWatchdog.swift has \(calls) evaluateJavaScript calls: a new one goes through askPage")
         precondition(source.contains("private func askPage("), "askPage is the one way to ask the page")
 
-        // A deploy reloads the page in its own process; memory pressure always swaps it, the first
-        // time too (2026-12-03 and 12-09: a reload in place stopped freeing the page's memory).
-        precondition(!policy.replacesProcess(.staleBundle), "a deploy only reloads")
-        precondition(policy.replacesProcess(.footprint), "the first memory recycle is a new process")
-        precondition(policy.replacesProcess(.footprintForced), "a freezing page gets a new process")
-        // The page loaded again for a deploy is as young as a new process: no verdict while it boots.
+        // The page the app loaded again in its process (a server found again) is as young as a new
+        // process: no verdict while it boots.
         var reloads = WebContentWatchdogState()
         reloads.recordReload(at: now)
         precondition(policy.verdict(for: sample(2_300, age: 7_200, idle: 999, visible: false), state: reloads, now: now.addingTimeInterval(60))
                      == .suppressed(.footprint, why: "process_too_young"))
         reloads.noteSample(at: now.addingTimeInterval(policy.minProcessAge - 60), wakeGap: policy.wakeGap)
         precondition(policy.verdict(for: sample(2_300, age: 7_200, idle: 999, visible: false), state: reloads, now: now.addingTimeInterval(policy.minProcessAge))
-                     == .recycle(.footprint), "then it swaps, the deploy's reload notwithstanding")
+                     == .recycle(.footprint), "then it swaps, that reload notwithstanding")
 
         // The 2026-12-09 sequence (page pid 76122): critical at 2379 MB on screen, the user paused
         // 8 s, and the page was reloaded in place; 30 s later it read 2994 MB. Now that first
@@ -460,9 +461,10 @@ struct WebContentPolicyTests {
                                            now: t0.addingTimeInterval(Double(m) * 60)), "no notice while the swap waits for the window")
             }
             let v = policy.verdict(for: sample(2_379, age: 28_200, idle: 0, visible: false), state: seq, now: t0)
-            precondition(v == .recycle(.footprint) && policy.replacesProcess(.footprint), "off screen, at once, a new process")
-            // A newer bundle still loads in place at its own break while the swap waits.
-            precondition(policy.verdict(for: sample(2_379, age: 28_200, idle: policy.idleForStaleBundle, stale: true), state: seq, now: t0) == .recycle(.staleBundle))
+            precondition(v == .recycle(.footprint), "off screen, at once, a new process")
+            // A newer bundle loads nothing while the swap waits, however long nobody touched the Mac.
+            precondition(policy.verdict(for: sample(2_379, age: 28_200, idle: 3_600, stale: true), state: seq, now: t0)
+                         == .suppressed(.footprint, why: "swap_waits_hidden"))
             // A page large enough to freeze gets its new process on screen too, at a short pause
             // (2026-12-08 19:35Z: 3719 MB to about 1.1 GB).
             precondition(policy.verdict(for: sample(3_719, age: 28_200, idle: policy.pauseForForce), state: seq, now: t0) == .recycle(.footprintForced))
@@ -527,21 +529,24 @@ struct WebContentPolicyTests {
                          "a full quiet window after the recycle, with no pause: the notice")
         }
 
-        // The hourly budget holds only process swaps: every memory recycle, never a deploy's reload.
+        // The hourly budget holds every recycle, the first one too; a newer bundle is held whatever it says.
         var spentBudget = WebContentWatchdogState()
         for i in 0..<policy.maxRecyclesPerHour { spentBudget.recordRecycle(at: now.addingTimeInterval(TimeInterval(-60 * (i + 1)))) }
         spentBudget.noteSample(at: now.addingTimeInterval(-60), wakeGap: policy.wakeGap)
-        precondition(policy.verdict(for: sample(1_000, idle: 9_999, stale: true), state: spentBudget, now: now) == .recycle(.staleBundle),
-                     "a deploy's reload is not held by the swap budget")
+        precondition(policy.verdict(for: sample(1_000, idle: 9_999, stale: true), state: spentBudget, now: now) == .hold)
         precondition(policy.verdict(for: sample(2_300, idle: 60, visible: false), state: spentBudget, now: now) == .suppressed(.footprint, why: "rate_limited"),
                      "a first memory swap is")
         precondition(policy.verdict(for: sample(3_600, idle: 60), state: spentBudget, now: now) == .suppressed(.footprintForced, why: "rate_limited"))
 
-        // The watchdog asks the policy, once, for both the swap and its log; a watchdog swap spends
-        // the budget; a deploy's reload that hangs past its deadline gets the new process.
-        precondition(source.contains("let newProcess = policy.replacesProcess(reason)"))
-        precondition(source.contains("if newProcess { self.swapProcess(reason, sample, spendsBudget: origin == \"watchdog\") } else { self.reloadInPlace(reason, sample, webView) }"),
-                     "the watchdog swaps the process only when the policy says so, and its swaps spend the budget")
+        // Every recycle is a process swap, and a watchdog's swap spends the budget. Nothing in the
+        // watchdog loads the page again in its own process but the reload after a crash: there is
+        // no reload for a newer bundle.
+        precondition(source.contains("self.swapProcess(reason, sample, spendsBudget: origin == \"watchdog\")"),
+                     "a recycle swaps the process, and the watchdog's swaps spend the budget")
+        precondition(!source.contains("reloadFromOrigin") && source.components(separatedBy: ".reload()").count - 1 == 1,
+                     "the watchdog reloads a page only after its process ended (pageProcessDidTerminate)")
+        precondition(!policySource.contains("staleBundle") && !policySource.contains("idleForStaleBundle"),
+                     "a newer bundle is no reason to load the page again")
         // A swap the app did not start (a sheet up, no server) spends no budget and frees the next try.
         if let body = source.range(of: "private func swapProcess(")
             .flatMap({ r in source.range(of: "\n    }\n", range: r.upperBound..<source.endIndex).map { source[r.upperBound..<$0.lowerBound] } }) {
@@ -555,19 +560,6 @@ struct WebContentPolicyTests {
                      "visibility is read again right before a memory swap")
         precondition(source.contains("state.forgetReloads()"), "a new process forgets the page's last reload")
         precondition(source.contains("state.noteSample(at: now, wakeGap: policy.wakeGap)"), "every sample is noted, so a wake is seen")
-        if let body = source.range(of: "private func reloadInPlace(")
-            .flatMap({ r in source.range(of: "\n    }\n", range: r.upperBound..<source.endIndex).map { source[r.upperBound..<$0.lowerBound] } }) {
-            let sheet = body.range(of: "window.attachedSheet == nil")
-            let record = body.range(of: "state.recordReload(at:")
-            let load = body.range(of: "webView.reloadFromOrigin()")
-            precondition(sheet != nil && record != nil && load != nil, "reloadInPlace checks the sheet, records and reloads")
-            precondition(sheet!.lowerBound < record!.lowerBound && record!.lowerBound < load!.lowerBound,
-                         "a reload is recorded only once it is sure to happen")
-            precondition(body.contains("webView.isLoading") && body.contains("self.swapProcess(reason, sample, spendsBudget: true)"),
-                         "a reload still loading after its deadline gets a new process")
-        } else {
-            preconditionFailure("reloadInPlace not found")
-        }
 
         print("WebContent policy tests passed")
     }

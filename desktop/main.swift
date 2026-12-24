@@ -1749,9 +1749,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// 2026-12-12: after a wake the server's event loop stalled for seconds and every start waited
     /// on it; the hashed chunks are immutable in the cache, so a cached index.html starts with no
     /// answer at all. After a deploy that copy is the build before: the page runs it (the server
-    /// keeps older builds' chunks, src/web/static-mirror.ts), and the watchdog's bundle check
-    /// (WebContentWatchdog, every sample) loads the new build in place once the window is hidden or
-    /// the user is idle (WebContentPolicy idleForStaleBundle), as for a window left open across a deploy.
+    /// keeps older builds' chunks, src/web/static-mirror.ts) and nothing loads the new build by
+    /// itself, as for a window left open across a deploy: the page finds the newer build at its own
+    /// check and says so (web/src/utils/stale-assets.ts), and the reload is the reader's press.
     func loadConsole(_ page: WKWebView, url: URL) {
         cachedStart?.cancel()
         consoleCommitted = false

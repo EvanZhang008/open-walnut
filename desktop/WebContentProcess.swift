@@ -94,7 +94,7 @@ enum WebContentProcess {
     /// 2026-11-23: on the person's Mac it did not help. The page's graphics were mapped by the app
     /// process, so the blank page gave back none of them (2.6 GB before and after) and the swap still
     /// left them to kernel_task. Since 2026-12-09 every memory recycle swaps anyway
-    /// (WebContentPolicy.replacesProcess), under forceBytes only with the window off screen,
+    /// (WebContentPolicy.verdict), under forceBytes only with the window off screen,
     /// because a reload in place stopped freeing them too.
     static func emptyInPlace(_ view: WKWebView, background: NSColor? = nil, then: @escaping () -> Void) {
         let process = pid(view)

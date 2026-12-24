@@ -119,13 +119,13 @@ describe('a page process is ended only by a deliberate swap', () => {
   // 2026-11-21: every page process the app ended while it ran left the graphics it held charged to
   // kernel_task until the app quit, even closed and released first; a page loaded again in its own
   // process was measured flat. So the app swaps processes only where a new process is the point
-  // (memory, since a reload stopped freeing it: 2026-12-03, 12-09), and everything else (a deploy,
-  // a server found again after a restart) loads the page again in the process it has.
+  // (memory, since a reload stopped freeing it: 2026-12-03, 12-09), and a server found again after
+  // a restart loads the page again in the process it has. A newer build alone loads nothing.
   const stripped = (file: string) => fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
   /** Functions that end a live page process, each with why a new process is the point. */
   const SWAPS: Record<string, string> = {
     'desktop/main.swift:loadWebUI': 'the swap itself, reached with newProcess: true (recycleWebContent) or for a page built for another port',
-    'desktop/main.swift:replacePopout': 'a popout window\'s watchdog swap (recyclePopout), asked by WebContentPolicy.replacesProcess like the main window\'s',
+    'desktop/main.swift:replacePopout': 'a popout window\'s watchdog swap (recyclePopout), a new process like the main window\'s',
     'desktop/DemoApp.swift:run': 'the separate demo app starting or resetting its demo: a new demo server, never a deploy of the person\'s',
     'desktop/DemoApp.swift:webView': 'the demo app\'s page whose demo server is gone (failed provisional navigation)',
     'desktop/main.swift:windowWillClose': 'a popout window the person closed: its page goes with it',

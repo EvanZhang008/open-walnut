@@ -55,7 +55,7 @@ struct UnsavedHold {
     /// The verdict with the page's last answer applied: a recycle the page held back stays held
     /// until the next ask. A page back under the recycle threshold breaks an unanswered run.
     mutating func gate(_ verdict: WatchdogVerdict, now: Date) -> WatchdogVerdict {
-        if !verdict.isForMemory { unansweredSince = nil; lastUnansweredAt = nil }
+        if verdict == .hold { unansweredSince = nil; lastUnansweredAt = nil }
         guard case let .recycle(reason) = verdict, let until, let why, now < until else { return verdict }
         return .suppressed(reason, why: why)
     }
@@ -118,7 +118,7 @@ struct UnsavedHold {
 /// answer, the hourly budget spent) or has waited `quietWindow` for a pause that
 /// never came, and at most ONCE per tier (WebContentPolicy.noticeTier) in a page
 /// process: Later means not again until a new process, or until the page has grown
-/// past another forceBytes. A deploy's reload in place keeps that (`pageLoadedAgain`).
+/// past another forceBytes. The page loaded again in its process keeps that (`pageLoadedAgain`).
 struct MemoryNoticeState {
     /// How long a critical page may wait for the quiet swap before the notice shows.
     static let quietWindow: TimeInterval = 300
@@ -196,7 +196,7 @@ struct MemoryNoticeState {
     /// A new page process: nothing it was told about the old one applies.
     mutating func reset() { self = MemoryNoticeState() }
 
-    /// The page loaded again in its own process (a newer bundle, a server found again). The
+    /// The app loaded the page again in its own process (a server found again). The
     /// process and its memory are the same, so a notice already shown in it is not shown again
     /// at that tier (2026-11-29, the user: "this keep showing"): only a new process, or a page
     /// grown past another forceBytes, makes it news again.

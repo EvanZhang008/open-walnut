@@ -268,8 +268,8 @@ struct WebContentHoldsTests {
         precondition(source.contains("self.unsavedHold.answered(answer, reason: reason, now: now, interval: policy.sampleInterval)"))
         precondition(source.contains("self.unsavedHold.lateAnswer(late)"), "a late unsaved reply reaches the hold")
         precondition(!source.contains("unsavedHoldUntil"), "one hold, not two")
-        // Every new page load forgets the old page's answers: a new process, a reload by the app, a reload in place.
-        precondition(source.components(separatedBy: "        unsavedHold = UnsavedHold()\n").count - 1 == 3, "each page load resets the hold")
+        // Every new page load forgets the old page's answers: a new process, and the app loading the page again in its own.
+        precondition(source.components(separatedBy: "        unsavedHold = UnsavedHold()\n").count - 1 == 2, "each page load resets the hold")
         precondition(!source.contains("?? true)"), "no answer is unknown, never read as \"unsaved\" by a fallback")
         let tiers = source.components(separatedBy: "tier: policy.noticeTier(for: sample.footprintBytes)").count - 1
         let updates = source.components(separatedBy: "updateNotice(level:").count - 1

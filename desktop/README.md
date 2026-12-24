@@ -293,8 +293,10 @@ samples the window's WebKit page process once a minute. Past the recycle
 threshold (2.2 GB) it replaces the process with a new one once the window is off
 screen (a swap on screen leaves the page's graphics charged to kernel_task), and
 past 3.5 GB on screen too, at the user's next 3 s pause in input; both moments
-are looked for every 2 s. A memory recycle is always a new process, since reloading the page in
-its own process stopped freeing its memory, while a deploy only reloads it. A
+are looked for every 2 s. A recycle is always a new process, since reloading the page in
+its own process stopped freeing its memory. A newer build on the server never loads the
+page again by itself (a reload loses the reader's place): the page says one is there, the
+reload is the reader's press, and the watchdog only logs it. A
 swap keeps the page's URL and the drafts the page stores, and never runs over
 text a reload would lose. A native notice over the page with **Reload Page** is
 the last resort: it shows only when the swap needs the person (unsaved text, a
