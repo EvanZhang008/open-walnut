@@ -9,6 +9,8 @@ import { computeContentHash } from '../utils/file-ops.js';
 
 /** The text is not the one the save was made from. Carries it, so the writer can merge. */
 export class TextMovedError extends Error {
+  readonly status = 409;
+  readonly code = 'conflict';
   constructor(readonly current: string) {
     super('The text was changed elsewhere since it was read; nothing was written.');
     this.name = 'TextMovedError';

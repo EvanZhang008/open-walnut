@@ -555,6 +555,7 @@ const UNREAD_ARGS = new Map<string, { args: string[]; reason: string }>([
   ['src/core/session-snapshot-apply.ts > applySnapshot', { args: ['updatesasParameters<typeofupdateSessionRecordConditionally>[1]'], reason: 'the snapshot\'s patch, built before the write: a value, run by nothing' }],
   ['src/core/sessions/instruction-notice.ts > recordTold', { args: ['patch'], reason: 'the patch its predicate fills (CHANGES_OUTSIDE): a value, run by nothing' }],
   ['src/core/sessions/place-notice.ts > recordTold', { args: ['patch'], reason: 'the patch its predicate fills (CHANGES_OUTSIDE): a value, run by nothing' }],
+  ['src/core/sessions/session-lifecycle.ts > patchSession', { args: ['updates'], reason: 'the fields the client sent, checked and built before the write: a value, run by nothing' }],
 ])
 
 /** Every function the guard reads at a conditional write in src/ today; one more or fewer changes it. */

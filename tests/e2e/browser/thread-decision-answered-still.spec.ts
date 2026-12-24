@@ -19,7 +19,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
-import { afterRest } from './thread-close-motion-helpers'
+import { afterRest, framesDrawn } from './thread-close-motion-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { PROD } from './thread-leave-stay-helpers'
@@ -246,7 +246,7 @@ for (const width of WIDTHS) for (const k of CARDS) for (const act of k === 'own'
     // Under the decision on a card of its own; a task below keeps its answered thread itself, and its card here stays as he left it.
     const answer = c.getByText(ANSWER).first()
     if (k === 'own') await expect(answer).toBeVisible({ timeout: 30_000 }); else await expect.poll(async () => JSON.stringify(await stored(request, task.below, id)).includes(ANSWER), { timeout: 30_000 }).toBe(true)
-    await page.waitForTimeout(2500)
+    await framesDrawn(page, 150)
     await shot('2-answered')
     expect(await moved(), 'from his press to its answer and after').toEqual([])
     if (k === 'own') expect(await answer.evaluate((el) => el.getBoundingClientRect().top), 'the answer is under the decision').toBeGreaterThan(await decision.evaluate((el) => el.getBoundingClientRect().bottom))
@@ -317,7 +317,7 @@ for (const width of WIDTHS) for (const [n, place] of PLACES.entries()) {
     const moved = await watchCard(page, id), top = () => field.evaluate((el) => el.getBoundingClientRect().top), was = await top()
     await page.keyboard.press('Enter')
     await expect(c.getByText('And the lamp by the gate?').first()).toBeVisible()
-    await page.waitForTimeout(4000)
+    await framesDrawn(page, 240)
     await page.screenshot({ path: `${STILLS}/${width}-field-${place}.png` })
     expect(await moved()).toEqual([])
     // His message comes in between what he reads and the field, so the field gives it room: down, never up, and in sight where it is kept there.

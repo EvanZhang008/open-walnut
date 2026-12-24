@@ -21,6 +21,7 @@
  */
 import { test, expect, type APIRequestContext, type Page, type Route } from '@playwright/test'
 import { TABS_KEY, notePath, editor, tabLabels, readNote, ownPrefs, watchNote, openApp, slowableScheduler, NEGATIVE_WAIT_MS, uniqueStamp, notesTestHooks } from './notes-gone-helpers'
+import { framesDrawn } from './thread-close-motion-helpers'
 
 test.setTimeout(120_000)
 
@@ -323,7 +324,7 @@ test('a save still out when the person moves to another tab keeps its text once 
   expect((await request.delete(notePath(target))).ok()).toBe(true)
   await expect(treeRow(page, target)).toHaveCount(0, { timeout: 20_000 })
   // The tree said so, and the check that closes a deleted note's tab ran: this one stays.
-  await page.waitForTimeout(NEGATIVE_WAIT_MS)
+  await framesDrawn(page, 30)
   await expect(tab(page, `Out ${stamp}`), 'the tab of a note with a save out stays').toHaveCount(1)
   release()
   // On a slow machine the held save passes the client's own 15 s and is sent again: refused as well.
