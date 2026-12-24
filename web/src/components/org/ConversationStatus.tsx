@@ -11,7 +11,7 @@ import { pointInTime } from '@/utils/time';
 import { boxStatusOf, cardHeadStatus, conversationsOf, headBadgeOf, heldHeadStatus, STATUS_LOOK, withSnoozesOf, type HeadStatus, type ServedStatus5, type ThreadConversations } from './conversation-status';
 import { placeOnly } from './ack-stay-place';
 import { headLeft } from './stay-head-part';
-import type { AckStays } from './ack-stay';
+import { DECISION_BOX, type AckStays } from './ack-stay';
 import { useAckStaysOf } from './ack-stay-store';
 import type { ThreadBadge } from './thread-badge';
 import { boxesOfCard, type CardBoxes } from './thread-card-boxes-model';
@@ -75,6 +75,13 @@ function doneOn(m: AckStays, id: string): string {
   return (s.pending ? OUT : '') + [...s.boxes].map((b) => `${b}@${s.seen?.get(b) ?? ''}`).join(' ');
 }
 
+/**
+ * Only messages he read are greyed on the card (doneOn), no answer of his to its decision: the rest of the card is live, so
+ * its head says what is left on it on either design (threads_keys_below or not). 2026-12-24: the agent asked a decision on
+ * a card with one greyed message; its box said Need you to decide and the head went on saying Need you to read. Pure.
+ */
+export const readsOnly = (done: string): boolean => !!done && !isWhole(done) && !done.split(' ').some((b) => b.startsWith(`${DECISION_BOX}@`));
+
 /** The thread's conversations as they are now (useConversations holds them through his stay). */
 function useConversationsNow(t: OrgThread | undefined): ThreadConversations | null {
   const on = useExperimental('threads_conversation_status');
@@ -106,7 +113,7 @@ export function useHeadStatus(t: OrgThread | undefined, boxes: Pick<CardBoxes, '
   const pressed = useMemo(() => (done && !whole ? done.slice(out ? OUT.length : 0).split(' ') : null), [done, whole, out]);
   // What his presses leave on it, from the one status list (stay-head-part.ts): the head says it from his press on, his
   // Acknowledge of the last message or of the whole card too, before the server has answered.
-  const left = useMemo(() => (t && c?.of && below ? headLeft(t, done === WHOLE.card ? 'card' : done === WHOLE.acks ? 'acks' : pressed) : null), [t, c, below, done, pressed]);
+  const left = useMemo(() => (t && c?.of && (below || readsOnly(done)) ? headLeft(t, done === WHOLE.card ? 'card' : done === WHOLE.acks ? 'acks' : pressed) : null), [t, c, below, done, pressed]);
   const now = useMemo(() => {
     if (!(c && below && c.of && boxes)) return c?.status ?? null;
     // Read by his press, the served word still asks him to read till the server has filed it: what is left stands for it.

@@ -25,10 +25,11 @@ import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => id === 'threads_conversation_status', experimentalOn: () => false }))
 
-const { ConversationWord, useConversations, useHeadBadge, useStayHeld, useStayLive } = await import('../../web/src/components/org/ConversationStatus')
+const { ConversationWord, useConversations, useHeadBadge, useHeadStatus, useStayHeld, useStayLive } = await import('../../web/src/components/org/ConversationStatus')
 const { liveHeadOf } = await import('../../web/src/components/org/card-live-thread')
 const { boxStatusOf } = await import('../../web/src/components/org/conversation-status')
-const { NO_STAYS, placeAfterUndo, placeOf, stayAcked, stayChose } = await import('../../web/src/components/org/ack-stay')
+const { status5Of } = await import('../../src/core/org/thread-status5')
+const { NO_STAYS, placeAfterUndo, placeOf, stayAcked, stayBoxes, stayChose } = await import('../../web/src/components/org/ack-stay')
 const { AckStaysStoreContext } = await import('../../web/src/components/org/ack-stay-store')
 type Thread = import('../../web/src/api/org-threads').OrgThread
 type AckStays = import('../../web/src/components/org/ack-stay').AckStays
@@ -162,6 +163,37 @@ describe('his press holds every status word of the card for its stay', () => {
       root!.render(h(AckStaysStoreContext.Provider, { value: list.store }, h(Card, { t: thread([{ ...before[0], req: 1, round: 'A', replies: [reply('A1', -30, 'answer', 'Two inches.', read(1))] }], { tno: 2, state: 'answered' }) })))
     })
     expect(words()).toEqual(atPress)
+  })
+})
+
+describe('the head of a card with only read messages greyed (threads_keys_below off: this file\'s switches)', () => {
+  const answered = [{ ...before[0], req: 1, round: 'A', replies: [{ ...reply('A1', -30, 'answer', 'Two inches.'), id: 'rp-beans00000a' }, { ...reply('A2', -25, 'answer', 'Rows a foot apart.'), id: 'rp-beans00000b' }] }]
+  const NOW5 = Date.parse(iso(5))
+  const served = (t: Thread): Thread => ({ ...t, status5: status5Of(t as never, NOW5) }) as unknown as Thread
+  const Head = ({ t }: { t: Thread }) => h('span', { 'data-testid': 'head-word' }, useHeadStatus(t, null)?.status ?? '')
+  const show = async (t: Thread) => { await act(async () => { root!.render(h(AckStaysStoreContext.Provider, { value: list.store }, h(Head, { t }))) }) }
+  const word = () => doc.querySelector('[data-testid="head-word"]')?.textContent
+
+  // 2026-12-24, thread-leave-stay.spec.ts walk 2: the box under it said Need you to decide.
+  it('a decision asked since his press is said at once: the rest of the card is live', async () => {
+    const t = served(thread(answered, { state: 'answered', tno: 2, reply: 'Rows a foot apart.', replyAt: iso(-25) }))
+    await show(t)
+    expect(word()).toBe('read')
+    await setStays(stayBoxes(NO_STAYS, t, ['description'], T0, false, { description: iso(-25) }))
+    expect(word(), 'another message is still his').toBe('read')
+    const ask = { ...reply('A3', 4, 'ask', 'Bamboo canes or hazel poles?', { options: ['Bamboo', 'Hazel'] } as Partial<ThreadReply>), id: 'rp-beans00000c' }
+    const asks = served(thread([{ ...answered[0]!, replies: [...answered[0]!.replies, ask] }], { state: 'needs', tno: 2, reply: 'Bamboo canes or hazel poles?', replyAt: iso(4), options: [{ id: 'o-1', label: 'Bamboo' }, { id: 'o-2', label: 'Hazel' }] }))
+    await show(asks)
+    expect(word()).toBe('decide')
+  })
+
+  it('a decision he answered keeps the word it had at his press', async () => {
+    const t = served(thread(answered, { state: 'needs', tno: 2, options: [{ id: 'o-1', label: 'Bamboo' }, { id: 'o-2', label: 'Hazel' }], heldAsk: { id: 'ask-1' } }))
+    await show(t)
+    expect(word()).toBe('decide')
+    await setStays(stayChose(NO_STAYS, t, T0, 'Replied', true, 'Bamboo'))
+    await show(served(thread(answered, { state: 'working', tno: 2 })))
+    expect(word()).toBe('decide')
   })
 })
 
