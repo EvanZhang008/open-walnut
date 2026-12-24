@@ -65,7 +65,7 @@ export function FileSearchBar({
     >
       <input
         ref={inputRef}
-        className="fv-search-input"
+        className="fv-search-input is-sm"
         data-no-draft="search"
         // Nothing found (and nothing still coming): the field says so in colour.
         data-empty={query && count === 0 && !searching && !incomplete ? 'true' : undefined}

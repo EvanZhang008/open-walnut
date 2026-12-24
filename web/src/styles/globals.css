@@ -13926,16 +13926,11 @@ html .task-kebab-section-label.wn-menu-heading {
 }
 .fmp-breadcrumb:hover { color: var(--fg); }
 
+/* The path being typed: the family's small field (`is-sm`, 28 px, as tall as the toolbar's
+   Select folder key), its words in mono. */
 .fmp-breadcrumb-input {
   flex: 1;
   font-family: 'SF Mono', Menlo, monospace;
-  font-size: var(--font-size-sm);
-  color: var(--fg);
-  background: var(--bg);
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-sm);
-  padding: 2px 6px;
-  outline: none;
 }
 
 .file-mention-body {
@@ -19444,28 +19439,21 @@ a.file-link:hover {
    pins is flex-SHRINK: when the diff body overflows the column, an unpinned
    bar gets crushed and its input clipped. */
 .session-diff-view > .fv-search-bar { flex: 0 0 auto; }
+/* The find field is the family's small field (input-box.css, `is-sm`: 28 px, the family's
+   corner, words and focus edge). Only its room is set here, and what a field has on a grey
+   ground, which the bar is: the card's white and the shared edge. */
 .fv-search-input {
   flex: 0 1 260px;
   min-width: 120px;
-  padding: 3px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg);
-  color: var(--fg);
-  font-size: var(--font-size-sm);
-  outline: none;
+  --input-fill: var(--input-fill-on-ground);
+  border-color: var(--input-edge-shown);
 }
-.fv-search-input:focus { border-color: var(--input-focus-edge, var(--border-strong)); }
 /* Nothing found: a quiet warm edge, not an error's red (it is an answer, not a fault). */
 .fv-search-input[data-empty="true"] {
   border-color: color-mix(in srgb, var(--error) 30%, var(--border));
 }
 /* Match case (Aa, on or off), the arrows and the close are the family's 24 px icon keys
-   (buttons.css); the row is as tall as its field (about 23 px), so a 1 px negative block margin
-   keeps it from growing. */
-.fv-search-case,
-.fv-search-nav,
-.fv-search-close { margin-block: -1px; }
+   (buttons.css), centred beside the 28 px field. */
 .fv-search-count {
   font-size: var(--font-size-xs);
   color: var(--fg-muted);

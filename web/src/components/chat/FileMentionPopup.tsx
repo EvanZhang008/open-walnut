@@ -423,7 +423,7 @@ export const FileMentionPopup = forwardRef<FileMentionHandle, FileMentionPopupPr
           >{ICON_ARROW_UP}</button>
           {editingPath ? (
             <input
-              className="fmp-breadcrumb-input"
+              className="fmp-breadcrumb-input is-sm"
               data-no-draft="picker"
               defaultValue={browseDir}
               autoFocus

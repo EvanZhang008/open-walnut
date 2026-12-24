@@ -359,6 +359,11 @@ placeholder). Its look is in the same file, `web/src/styles/input-box.css` ("Fie
   words to a size of their own (`fieldText`: the Passwords lock screen read 14 px and Calendar's
   filter 12 px beside 13 px elsewhere); a one-line message box (`is-line`) holds 13 px wherever it sits. A
   rule that takes a field's look away (`border: 0` for the words inside a `wn-field`) is fine.
+  A field whose tag the ratchet's reader cuts short (a comment with an apostrophe inside the tag)
+  is held by `tests/web/field-look-unseen-guard.test.ts`: the find bar's field had a fill, edge,
+  corner and padding of its own with 12 px words, and the file popup's path field an accent edge
+  at rest, 12 px words and 26 px beside a 28 px key (2026-12-24); both are the small field
+  (`is-sm`) now, the find field with the white fill and shared edge of a field on a grey ground.
 - A focused field, `wn-field` box or message box shows only its edge turning `--input-focus-edge`
   (`--border-strong`), on a click and from the keys alike, and its caret: no outline, ring, glow,
   or blue or accent edge, in any file (2026-11-23, the user, of a 2 px accent ring round the quick
