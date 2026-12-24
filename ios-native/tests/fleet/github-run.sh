@@ -8,13 +8,13 @@
 #   github-run.sh <run-dir> <sha> <unit|ui|build|run> [--video] [--stub] [--server FIXTURE]
 #                 [--runner macos-26|macos-26-intel|xcode-27] [-- ARGS...]
 #
-# The run goes to an Apple silicon runner (macos-26). While GitHub has given it none after
-# IOS_FLEET_GH_SECOND_AFTER s (120), the same tests are sent to xcode-27 too, GitHub's Xcode 27 image on
-# Apple silicon (macOS 27): the first of the two to get a runner is the run, the other is cancelled at
-# once. A run in line holds none of the account's five macOS places. Measured on 2026-12-24, the same
-# tests sent to both, four times over six hours: macos-26 got a runner once in four, after 7 min (GitHub
-# gave up on the others after 20 to 35 min), xcode-27 each time, after 3 to 30 min; none got one within
-# 2 min, so a run a free runner takes at once is never doubled. Where both ran, the results were the same.
+# The same tests go to two Apple silicon runners at once, macos-26 (Xcode 26) and xcode-27 (GitHub's Xcode
+# 27 image, macOS 27): the first of the two to get a runner is the run, the other is cancelled at once
+# (IOS_FLEET_GH_SECOND_AFTER, 0: the seconds the second one waits). A run in line holds none of the
+# account's five macOS places. Measured on 2026-12-24 over 15 pairs sent 120 s apart: 11 got a runner, after
+# 8 min in the middle and 25 at most, and each of the two won about half; the same UI tests gave the same
+# results on both. GitHub gives up on a run that got no runner after 15 to 60 min; when it gave up on
+# both, they are sent again while IOS_FLEET_GH_AGAIN_SECS (2700) have not passed.
 # --runner names the one runner it may use, so no second is sent: macos-26, xcode-27, or macos-26-intel,
 # which is slow (2026-12-23: it built the app in 54 min against 20 and ran the same tests 4 to 7 times
 # slower, so neither a unit nor a ui run ended within the workflow's 75 min). All three are standard
@@ -187,7 +187,10 @@ POLL=${IOS_FLEET_GH_POLL_SECS:-30}
 FIND_SECS=${IOS_FLEET_GH_FIND_SECS:-300}
 FIND_POLL=${IOS_FLEET_GH_FIND_POLL_SECS:-3}
 MAX_SECS=${IOS_FLEET_GH_MAX_SECS:-6600}
-SECOND_AFTER=${IOS_FLEET_GH_SECOND_AFTER:-120}
+SECOND_AFTER=${IOS_FLEET_GH_SECOND_AFTER:-0}
+AGAIN_SECS=${IOS_FLEET_GH_AGAIN_SECS:-2700}   # later than this, too little of MAX_SECS is left for a run
+ROUND=0   # how many races were started
+GAVE_UP_SECS=${IOS_FLEET_GH_GAVE_UP_SECS:-600}   # a run over sooner failed for another reason: not sent again
 # The run's name on GitHub: the task and this run's folder (<UTC time>-<pid>), so no other run has it.
 NAME=$(printf '%s' "$RUN_DIR" | sed -nE 's|.*/tasks/([^/]+)/ios-fleet/([^/]+)/?$|\1-\2|p')
 [ -n "$NAME" ] || NAME=$(basename "$RUN_DIR")
@@ -432,9 +435,21 @@ settle() {
   unlock_dispatch
 }
 
+# Run $1 waited in GitHub's line as long as GitHub waits before it gives up: by the run's own times, so
+# two callers of it, one of which came late, answer the same.
+waited_long() {
+  "$GH" run view "$1" -R "$REPO" --json createdAt,updatedAt 2>/dev/null | python3 -c 'import datetime, json, sys
+at = lambda t: datetime.datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ")
+try: d = json.load(sys.stdin); waited = (at(d["updatedAt"]) - at(d["createdAt"])).total_seconds()
+except (ValueError, KeyError, TypeError): waited = 0
+sys.exit(waited < float(sys.argv[1]))' "$GAVE_UP_SECS"
+}
+
 # The first run of a race: one GitHub holds on the first runner, else on the second (GitHub gave up on
 # the first runner's run, or a caller that named the second one asked for it), else a new one.
 start_race() {
+  # A later race's runs have names of their own: an older gh finds a run by its name alone.
+  ROUND=$((ROUND + 1)); [ "$ROUND" = 1 ] || NAME="$(printf '%s' "$NAME" | sed -E 's/-r[0-9]+$//' | cut -c1-84)-r$ROUND"
   RACE_AT=$(date +%s); SECOND=$NEXT_RUNNER; W=-1; N=0; NONE=""
   if [ -n "$NEXT_RUNNER" ] && [ "${IOS_FLEET_GH_FOLLOW:-1}" != 0 ]; then
     ! take_run "$DEFAULT_RUNNER" held || return 0
@@ -490,10 +505,14 @@ while :; do
       start_race
     fi
   elif [ -n "$SECOND" ] && { [ "$left" = 0 ] || [ $(( $(date +%s) - RACE_AT )) -ge "$SECOND_AFTER" ]; }; then
-    say "no ${RUNNERS[0]} runner yet; sending the same tests to $SECOND too, and the first to get a runner runs them"
+    say "sending the same tests to $SECOND too: the first of the two to get a runner runs them"
     # A second run GitHub does not take leaves the first in line.
     take_run "$SECOND" || { say "$WHY"; [ "$left" != 0 ] || { URL="https://github.com/$REPO/actions/runs/${IDS[0]}"; fail 1 "$WHY"; }; }
     SECOND=""; continue
+  elif [ "$left" = 0 ] && [ -n "$NEXT_RUNNER" ] && [ $(( $(date +%s) - T0 )) -lt "$AGAIN_SECS" ] \
+      && [ $(( $(date +%s) - T0 )) -lt $(( MAX_SECS / 2 )) ] && waited_long "${IDS[$((N - 1))]}"; then
+    say "GitHub had no runner for either ($NONE); sending them again"
+    start_race; continue
   elif [ "$left" = 0 ]; then
     URL="https://github.com/$REPO/actions/runs/${IDS[$((N - 1))]}"; RUNNER=${RUNNERS[$((N - 1))]}
     fail 1 "GitHub gave these tests no macOS runner, their job never started: $NONE"

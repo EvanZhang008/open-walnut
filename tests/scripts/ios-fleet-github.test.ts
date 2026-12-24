@@ -116,6 +116,7 @@ const ghEnv = (gh: string, env: Record<string, string> = {}) => ({
   IOS_FLEET_GITHUB_REPO: 'o/r', IOS_FLEET_GH_POLL_SECS: '0', IOS_FLEET_GH_FIND_POLL_SECS: '0',
   IOS_FLEET_GH_ADOPT_SECS: '0', // a stopped run waiting for a runner is cancelled at once, except where a test says
   IOS_FLEET_GH_ADOPT_POLL_SECS: '0.2',
+  IOS_FLEET_GH_SECOND_AFTER: '120', // one run at a time, except where a test is about both
   ...env,
 })
 
@@ -255,7 +256,12 @@ fs.appendFileSync(path.join(dir, 'gh-calls.jsonl'), JSON.stringify(a) + '\\n')
 const runs = () => (has('runs') ? read('runs').split('\\n') : []).map((l, i) => ({ databaseId: 100 + i, runner: l.split(' ')[0], createdAt: l.split(' ')[1], title: 'iOS fleet run' + (has('named') ? ' ' + l.split(' ')[2] : '') }))
 const STATES = { queued: ['queued', ''], none: ['completed', 'failure'], starting: ['in_progress', ''], running: ['in_progress', ''], done: ['completed', 'success'] }
 const named = (r) => has('state-' + r.runner) ? read('state-' + r.runner) : 'queued'
-const state = (r) => has('gone-' + r.databaseId) ? ['completed', 'cancelled'] : STATES[named(r)]
+const state = (r) => {
+  if (has('gone-' + r.databaseId)) return ['completed', 'cancelled']
+  // A run GitHub gave up on stays failed, whatever its runner does next.
+  if (named(r) === 'none') fs.writeFileSync(path.join(dir, 'spent-' + r.databaseId), '')
+  return has('spent-' + r.databaseId) ? STATES.none : STATES[named(r)]
+}
 if (a[0] === 'workflow') {
   const f = a.find((x) => x.startsWith('runner='))
   // GitHub takes 2 s over the second dispatch, so the other caller looks for a run before it is there.
@@ -268,7 +274,7 @@ else if (a[1] === 'view') {
   const run = runs().find((r) => String(r.databaseId) === a[2])
   const [status, conclusion] = state(run)
   const steps = status === 'queued' || conclusion === 'failure' || named(run) === 'starting' ? [] : [{ name: 'Set up job', status: 'completed' }]
-  process.stdout.write(JSON.stringify({ status, conclusion, displayTitle: run.title, jobs: [{ status, conclusion, steps }] }))
+  process.stdout.write(JSON.stringify({ status, conclusion, displayTitle: run.title, createdAt: '2026-12-07T17:00:00Z', updatedAt: has('failed-at-once') ? '2026-12-07T17:00:09Z' : '2026-12-07T17:15:03Z', jobs: [{ status, conclusion, steps }] }))
 } else if (a[1] === 'cancel') { if (has('cancel-fails')) process.exit(1); fs.writeFileSync(path.join(dir, 'gone-' + a[2]), '') }
 else if (a[1] === 'download') {
   const d = a[a.indexOf('-D') + 1]
@@ -311,6 +317,31 @@ else if (a[1] === 'download') {
     expect(gh.sent()).toEqual(['macos-26', 'xcode-27'])
     expect(gh.cancelled()).toEqual(['100'])
     for (const c of [first, second]) expect(c.out).toMatch(/actions\/runs\/101","runner":"xcode-27"/)
+  }, 300_000)
+
+  it('sends to both runners at once by default, and to both again when GitHub had a runner for neither', async () => {
+    const gh = raceGh()
+    const c = gh.start('20261207T170000Z-1', [], { IOS_FLEET_GH_SECOND_AFTER: '' })
+    await said(c, `${RUN}101`)
+    expect(gh.sent()).toEqual(['macos-26', 'xcode-27'])
+    for (const r of ['macos-26', 'xcode-27']) gh.setRunner(r, 'none')
+    await said(c, 'GitHub had no runner for either')
+    for (const r of ['macos-26', 'xcode-27']) gh.setRunner(r, 'queued')
+    await said(c, `${RUN}102`)
+    gh.setRunner('macos-26', 'done')
+    expect(await c.code, c.err).toBe(0)
+    expect(gh.sent().slice(0, 3)).toEqual(['macos-26', 'xcode-27', 'macos-26'])
+    const names = fs.readFileSync(path.join(dir, 'runs'), 'utf8').trim().split('\n').map((l) => l.split(' ')[2])
+    expect(new Set(names).size, 'each run has a name of its own').toBe(names.length)
+  }, 300_000)
+
+  it('runs that failed with no job and no wait in line are not sent again', async () => {
+    const gh = raceGh()
+    fs.writeFileSync(path.join(dir, 'failed-at-once'), '')
+    for (const r of ['macos-26', 'xcode-27']) gh.setRunner(r, 'none')
+    const c = gh.start('20261207T170000Z-1', [], { IOS_FLEET_GH_SECOND_AFTER: '' })
+    expect(await c.code).toBe(1)
+    expect(gh.sent()).toEqual(['macos-26', 'xcode-27'])
   }, 300_000)
 
   it('the first runner may still win: the second run is cancelled, and the result is the first one\'s', async () => {
