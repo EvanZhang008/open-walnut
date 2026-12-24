@@ -247,7 +247,9 @@ test('cards: two parts, the words between, heads with title, parent and state; A
   // Only the answered part carries its box's Acknowledge: the Threads list's filled primary key. The
   // compost part is a light card (it only says the work goes on): it asks nothing of him, so no Acknowledge at all.
   await expect(tomato.getByTestId('chat-thread-card-ack')).toBeVisible()
-  await expect(tomato.getByTestId('chat-thread-card-ack')).toHaveClass(/\bbtn-primary\b/)
+  // Its keys as a Threads card's message has them: Reply, then Acknowledge at the row's end, one look (keys-below.ts MESSAGE_KEYS).
+  await expect(tomato.getByTestId('chat-thread-card-ack')).toHaveClass('btn btn-sm org-thread-entry-ack')
+  expect(await tomato.evaluate((c) => { const x = (id: string) => c.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect(); return x('chat-thread-card-reply').right <= x('chat-thread-card-ack').left })).toBe(true)
   await expect(tomato.getByTestId('chat-thread-card-ack')).toHaveClass(/\bbtn-sm\b/)
   await expect(cardOf(hist, T.compost)).toHaveAttribute('data-light', 'true')
   await expect(cardOf(hist, T.compost).getByTestId('chat-thread-card-ack')).toHaveCount(0)

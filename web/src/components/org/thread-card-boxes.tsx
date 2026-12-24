@@ -87,7 +87,7 @@ import { CardFieldSlotContext } from './card-field-slot';
 import { boxFootOf, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, doneLineOf, readsWithOf, earlierName, earlierNew, earlierNewTitle, loadEarlierName, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { useBoxesInSight } from './thread-card-boxes-sight';
-import { useKeysBelow, useKeysFoot } from './keys-below';
+import { MESSAGE_KEYS, useKeysBelow, useKeysFoot } from './keys-below';
 import { firstDrawn, useDrawnOpen, type FirstDrawn } from './drawn-open';
 import { CardWriteFailure } from './thread-write-failure';
 import { ackAnswersPatch } from './thread-card-ack';
@@ -241,7 +241,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
           {reply.key}
           {stay.label}
           {ack && live && <LiveRoom ack>Acknowledge</LiveRoom>}
-          {ack && !live && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch(ackAnswersPatch([ack]), ack.id)}>Acknowledge</button>}
+          {ack && !live && <button type="button" className={MESSAGE_KEYS.ack} data-testid="org-thread-entry-ack" onClick={() => void leave.patch(ackAnswersPatch([ack]), ack.id)}>Acknowledge</button>}
           {!b.history && !b.part && (beside || splits.length > 0) && <CardBoxMenu label={his ? 'More for this message' : 'More for this update'} onShow={beside ? () => show(his) : null} splits={splits} />}
         </span>
       </div>

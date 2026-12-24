@@ -20,6 +20,13 @@ import { frameLater } from '@/utils/frame-later';
  * node's own card and one of a task below read alike there (OrgThreads.tsx ThreadItem gives it, for both).
  */
 export const KeysBelowPlace = createContext(true);
+/**
+ * The look of a message's two keys, the same on every card that draws one message (a Threads card's box,
+ * the chat's card), Reply first and Acknowledge at the row's end: one answer stood in both at once, each
+ * with its own look and order (2026-12-23). A new look goes here, for both.
+ */
+export const MESSAGE_KEYS = { reply: 'btn btn-sm btn-ghost', ack: 'btn btn-sm org-thread-entry-ack' } as const;
+
 /** Inside a decision's box: his choice is said in the box's own last row, so its field says it no second time (thread-decision-box.tsx, stay-said.tsx). */
 export const StayInRow = createContext(false);
 export const useKeysBelow = (): boolean => {

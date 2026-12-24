@@ -5,8 +5,8 @@
  * the card's title is: "Updated · Latest reply" when newer words replaced these, the thread's state
  * word when its box is on the card with no key, "Not on the card · Open thread" when no box holds them.
  * While the card is white, its Acknowledge (the card's seen mark: chat-thread-card-grey.ts SEEN_BY)
- * stands in the keys' slot before the Reply key; once greyed, the label stands there instead, one key
- * tall. That seat keeps from the start the room its widest label takes ("Acknowledged" with its Undo:
+ * stands after the Reply key, as in the Threads list; once greyed, the label stands there instead, one key
+ * tall. The keys' seat keeps from the start the room its widest label takes ("Acknowledged" with its Undo:
  * SeatRoom), so a press moves nothing at any width of the chat (at 337 px the label once wrapped the
  * line and moved every card below by 22 px), and the line's words and link stay where they were.
  *
@@ -22,6 +22,8 @@ import { LATEST_WORDS, OPEN_WORDS, type FootLook } from './chat-thread-card-mode
 import { STAY_LIVE } from '@/utils/stay-live';
 import { ICON_CHECK } from '@/components/common/Icons';
 import { ACK_WORD, UNDO_WORD } from '@/components/org/stay-words';
+import { MESSAGE_KEYS } from '@/components/org/keys-below';
+import { REPLY_WORDS } from './chat-card-reply-model';
 
 /** Every chat thread card, as the card marks its frame. */
 export const CHAT_CARD_ROWS = '[data-testid="chat-thread-card"]';
@@ -56,7 +58,7 @@ export function LatestLink({ threadId, onOpen, quiet }: { threadId: string; onOp
   return <button type="button" className={`btn btn-link btn-link-inline${quiet ? ' btn-link-quiet' : ''}`} data-testid="chat-thread-card-line-link" onClick={onLatest} {...STAY_LIVE}>{LATEST_WORDS}</button>;
 }
 
-export function FootLine({ look, state, threadId, onOpen, stay, ack, seat = false, failure, children }: {
+export function FootLine({ look, status, state, threadId, onOpen, stay, ack, seat = false, failure, children }: {
   look: Extract<FootLook, { kind: 'line' }>;
   /** The thread's state word as the card's head says it (the `kept` line). */
   state: string | null;
@@ -72,13 +74,16 @@ export function FootLine({ look, state, threadId, onOpen, stay, ack, seat = fals
   seat?: boolean;
   /** A write of his on this line that did not go, and why, before its keys (thread-write-failure.tsx). */
   failure?: ReactNode;
-  /** The keys right of the line (the card's Reply). */
+  /** The message's own status, first on the line, where the card's head does not say it. */
+  status?: ReactNode;
+  /** The card's Reply, before its Acknowledge. */
   children?: ReactNode;
 }) {
   const words = look.words ?? state;
   const onOpenClick = (e: MouseEvent<HTMLButtonElement>) => { e.stopPropagation(); onOpen(); };
   return (
     <div className="org-thread-entry-meta chat-thread-card-foot" data-testid="chat-thread-card-foot-line">
+      {status}
       <span className="org-thread-entry-by chat-thread-card-foot-words">
         {words && <span data-testid="chat-thread-card-line">{words}</span>}
         {look.link && (
@@ -94,10 +99,10 @@ export function FootLine({ look, state, threadId, onOpen, stay, ack, seat = fals
       {(stay || ack || seat || failure || children) && (
         <span className="org-thread-box-end">
           {failure}
+          {/* Reply first, then its Acknowledge or the label in its place, as a Threads card's message has them (keys-below.ts MESSAGE_KEYS). */}
           {seat
-            ? <span className="chat-thread-card-seat" data-testid="chat-thread-card-seat"><SeatRoom />{stay ? <StaySeat>{stay}</StaySeat> : ack}</span>
-            : stay ? <StaySeat>{stay}</StaySeat> : ack}
-          {children}
+            ? <span className="chat-thread-card-seat" data-testid="chat-thread-card-seat"><SeatRoom reply={!!children} /><span className="chat-thread-card-seat-keys">{children}{stay ? <StaySeat>{stay}</StaySeat> : ack}</span></span>
+            : <>{children}{stay ? <StaySeat>{stay}</StaySeat> : ack}</>}
         </span>
       )}
     </div>
@@ -105,12 +110,12 @@ export function FootLine({ look, state, threadId, onOpen, stay, ack, seat = fals
 }
 
 /**
- * The room the seat of a line's Acknowledge keeps: the widest label that stands there ("Acknowledged"
+ * The room the seat of a line's keys keeps: its Reply and the widest label that stands beside it ("Acknowledged"
  * with its Undo, as stay-label.tsx draws it at a row's end), drawn hidden under the key or the label
  * (chat-thread-card.css .chat-thread-card-seat), never read or pressed.
  */
-function SeatRoom() {
-  return <span className="chat-thread-card-seat-room" aria-hidden="true"><span className="btn btn-sm">{UNDO_WORD}</span><span className="chat-thread-card-seat-word">{ICON_CHECK}{ACK_WORD}</span></span>;
+function SeatRoom({ reply }: { reply: boolean }) {
+  return <span className="chat-thread-card-seat-room" aria-hidden="true">{reply && <span className={MESSAGE_KEYS.reply}>{REPLY_WORDS}</span>}<span className="btn btn-sm">{UNDO_WORD}</span><span className="chat-thread-card-seat-word">{ICON_CHECK}{ACK_WORD}</span></span>;
 }
 
 /**

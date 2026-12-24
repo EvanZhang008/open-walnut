@@ -259,8 +259,10 @@ describe('one row per message: its own status on every box, no empty box, an Ack
     it(`the chat card: a reply that is ${name} says so`, async () => {
       turnOn()
       const el = await drawChat(served(t), SAID)
-      const said = Array.from(el.querySelectorAll('[data-testid="chat-thread-card-conversation"]')).flatMap(wordsIn)
-      expect(said, el.textContent ?? '').toEqual([expect.stringMatching(word)])
+      // One message, one status: in the head where the thread's says that very word, else in the row of its keys, or on the label of one he greyed.
+      const said = Array.from(el.querySelectorAll('[data-testid="org-thread-state"], [data-testid="chat-thread-card-conversation"], [data-testid="thread-ack-stay-label"]')).map((e) => (e.textContent ?? '').trim())
+      // A read the store records with no press of his says "Read" on the greyed card (chat-thread-card-grey.ts).
+      expect(said.filter((w) => word.test(w) || (name === 'acknowledged' && w === 'Read')), said.join(' | ')).toHaveLength(1)
     })
   }
 

@@ -14,7 +14,8 @@ import { attachPicks } from '@/components/tasks/adopt-candidates';
 import { useStoreTask } from '@/contexts/TasksContext';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import type { OverlayCloseReason } from '@/hooks/useOverlayLayer';
-import { useTaskLabel } from '@/hooks/useEntityLabels';
+import { useLabelReader, useTaskLabel } from '@/hooks/useEntityLabels';
+import { renderMarkdownWithRefs } from '@/utils/markdown';
 import { log } from '@/utils/log';
 import { STAY_LIVE } from '@/utils/stay-live';
 import type { OrgThreadsState } from './org-threads-state';
@@ -48,12 +49,23 @@ export function TaskChip({ id, task: given, fallback }: { id: string; task: Task
 export const NO_CHIPS: readonly string[] = [];
 
 /**
+ * The tasks `words` name as pills (the renderer resolves them from the task labels, so it is read again when
+ * one arrives): a card that draws those words gives them no second chip, on every surface that draws it.
+ */
+export function useTasksNamed(words: string | null | undefined): ReadonlySet<string> {
+  const labels = useLabelReader();
+  return useMemo(() => new Set(words ? [...labels.read(() => renderMarkdownWithRefs(words)).matchAll(/data-task-id="([^"]+)"/g)].map((m) => m[1]!) : []), [words, labels]);
+}
+
+/**
  * The row on every full card of a thread (the Threads list's, a task below's, the chat's): "+ Task", then
- * the tasks attached to it. `ids`: only these, when the card names the others elsewhere. `node`: whose list
+ * the tasks attached to it. `ids`: only these, when the card names the others elsewhere; else `words`, the
+ * card's words as drawn: a task they name is not said again. `node`: whose list
  * it is drawn in, never offered on its own thread.
  */
-export const TaskChips = memo(function TaskChips({ t, state, node, ids }: ChipsProps) {
-  const shown = ids ?? (t.tasks ?? []).filter((id) => id !== t.owner?.task_id);
+export const TaskChips = memo(function TaskChips({ t, state, node, ids, words }: ChipsProps) {
+  const named = useTasksNamed(ids ? null : words);
+  const shown = ids ?? (t.tasks ?? []).filter((id) => id !== t.owner?.task_id && !named.has(id));
   return (
     <div className="org-thread-tasks" data-testid="org-thread-tasks" {...(shown.length ? {} : { 'data-none': '' })}>
       <AttachTask t={t} state={state} node={node} />
@@ -62,12 +74,12 @@ export const TaskChips = memo(function TaskChips({ t, state, node, ids }: ChipsP
   );
 }, sameChips);
 
-interface ChipsProps { t: OrgThread; state: Pick<OrgThreadsState, 'update'>; node?: string | undefined; ids?: readonly string[] }
+interface ChipsProps { t: OrgThread; state: Pick<OrgThreadsState, 'update'>; node?: string | undefined; ids?: readonly string[]; words?: string }
 
 /** All the row reads of its props: a card drawn again for its words or its status draws none of it (each chip reads its own task). */
 function sameChips(a: ChipsProps, b: ChipsProps): boolean {
   const list = (x: readonly string[] | undefined, y: readonly string[] | undefined) => x === y || (x?.length ?? 0) === (y?.length ?? 0) && (x ?? []).every((id, i) => id === y![i]);
-  return a.t.id === b.t.id && a.t.owner?.task_id === b.t.owner?.task_id && list(a.t.tasks, b.t.tasks) && list(a.ids, b.ids) && a.node === b.node && a.state.update === b.state.update;
+  return a.t.id === b.t.id && a.t.owner?.task_id === b.t.owner?.task_id && list(a.t.tasks, b.t.tasks) && list(a.ids, b.ids) && a.words === b.words && a.node === b.node && a.state.update === b.state.update;
 }
 
 /**

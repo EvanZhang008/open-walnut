@@ -1,7 +1,7 @@
 /**
  * A chat thread card's Reply (experiment threads_chat_cards; 2026-12-12, the user, paraphrased: every
  * card gets a Reply key, a key first, he clicks it, then types). The key sits in the card's foot,
- * right of its Acknowledge, its greyed label or its quiet line (useCardReply's `key`); nothing else
+ * left of its Acknowledge or its greyed label, as in the Threads list (useCardReply's `key`); nothing else
  * changes until he presses it. Its press opens one row under the foot, inside the card (`row`): the
  * field the panel hosting the chat gives (ReplyThreadHost.replyField, chat-card-reply-row.tsx). Escape,
  * Cancel or his Enter closes it and puts the focus back on the key; the send settling later moves
@@ -21,6 +21,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyn
 import type { OrgThread } from '@/api/org-threads';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { jumpTo } from '@/hooks/scroll-jump';
+import { MESSAGE_KEYS } from '@/components/org/keys-below';
 import { Bubble } from '@/components/org/thread-bubble';
 import { deliveryNote } from '@/components/org/ThreadSentWords';
 import { SENDING_WORD } from '@/components/org/stay-words-sent';
@@ -97,7 +98,7 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
   const sent = <SentReplies t={t} replies={replies} going={going} cardKey={cardKey} />;
   const Field = field;
   const key = (
-    <button ref={keyRef} type="button" className="btn btn-sm chat-thread-card-reply-key" data-testid="chat-thread-card-reply" data-stay-live=""
+    <button ref={keyRef} type="button" className={`${MESSAGE_KEYS.reply} chat-thread-card-reply-key`} data-testid="chat-thread-card-reply" data-stay-live=""
       aria-expanded={replying} onClick={(e) => { e.stopPropagation(); if (replying) setReplying(false); else onOpen(); }}>{REPLY_WORDS}</button>
   );
   const row = replying || held > 0

@@ -74,6 +74,7 @@ import type { BoxSays } from './thread-refs-context';
 import { TaskChips } from '@/components/org/ThreadTaskChips';
 import { useWordsEdit, WordsField, WordsPencil } from '@/components/org/thread-words-edit';
 import { CardHeadName, ConversationWord, useCardNames, useConversations, useHeadBadge, useHeadLine, useNamedStatus } from '@/components/org/ConversationStatus';
+import { MESSAGE_KEYS } from '@/components/org/keys-below';
 import { boxStatusOf, STATUS_LOOK } from '@/components/org/conversation-status';
 import { CardIdWordsOf } from '@/components/org/card-id-words';
 import { bodyWithoutHead, bodyWithoutTitle, drawnOnChatCard, sameWords } from '@/components/org/thread-tldr';
@@ -356,6 +357,11 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   if (!greyed && chose === undefined && badge && badge.label !== wordWas) setWordWas(badge.label);
   // Done asked him nothing, so his press leaves it: a longer word in its place (Closed) moved the title 8 px.
   const headBadge = badge && greyed && wordWas === STATUS_LOOK.done.word ? { ...badge, label: wordWas } : badge;
+  // The message's own status, in the row of its keys as in the list, where the head does not say that very word:
+  // the card is one message, so the same word in both was one status said twice (2026-12-23). His choice and his
+  // press say theirs in their own places.
+  const ownStatus = said && !light && !greyed && chose === undefined && (said.until || !headBadge || STATUS_LOOK[said.status].word !== headBadge.label)
+    ? <span className="chat-thread-card-status" data-testid="chat-thread-card-conversation"><ConversationWord {...said} now={now} /></span> : null;
   // The white card's Acknowledge: its box's (`ack`), else its seen mark's, on its quiet line (chat-thread-card-grey.ts SEEN_BY).
   const markAck = cardAckOf(kind, grey) === 'mark';
   // His Undo takes back his Acknowledge only (of the box, else the card's mark, while in reach); a card his Reply greyed has none (a sent reply stays sent).
@@ -408,30 +414,28 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
       </> : light ? <>{reply.sent}{reply.row}</> : <>
         {merged && <p className="org-thread-follows" data-testid="chat-thread-card-merged">Merged into this thread</p>}
         {t && threads && <ThreadParentLine t={t} all={threads} state={state} node={host?.chat} liveLink />}
-        {/* His choice stands at his press, as the head says it: never "Need you to decide" until the thread is read again. The line keeps its room. */}
-        {said && <div className="org-thread-box-label" data-testid="chat-thread-card-conversation"><ConversationWord {...(chose !== undefined && said.status === 'decide' ? { status: 'acknowledged' as const } : said)} now={now} /></div>}
         <div className="chat-thread-card-words" data-testid="chat-thread-card-words">
           {drawnWords && !boxSays && <RichMarkdown text={drawnWords} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} />}
         </div>
-        {t && host && <TaskChips t={t} state={state} node={host.chat} />}
+        {t && host && <TaskChips t={t} state={state} node={host.chat} words={drawnWords} />}
         {reply.sent}
         {decided && asksIt && t && Decision && host?.chat && <Decision viewer={host.chat} node={t.owner?.task_id ?? host.chat} id={t.id} below={!!t.owner} decisionOnly={{ said: words, ...(asked ? { asked } : {}), onSays: setBox }} />}
         {/* The Reply key has a seat on every card that takes one: this foot, the quiet line below, else this foot for it alone. */}
-        {(boxAck || grey?.seat === 'foot' || ((failed || markFailed) && !line) || (!line && replyKey)) && (
-          <div className="org-thread-entry-meta chat-thread-card-foot">
+        {(boxAck || grey?.seat === 'foot' || ((failed || markFailed) && !line) || (!line && (replyKey || ownStatus))) && (
+          <div className="org-thread-entry-meta chat-thread-card-foot" data-replies={replyKey ? '' : undefined}>
+            {!line && ownStatus}
             <span className="org-thread-box-end">
               {/* A write of his here that did not go, and why, beside the key he pressed (thread-write-failure.tsx). */}
               <CardWriteFailure failure={failed ?? markFailed} box={(failed ?? markFailed)?.box} />
+              {replyKey}
               {grey?.seat === 'foot' && stay}
-              {(boxAck || grey?.seat === 'foot') && <button type="button" className="btn btn-sm btn-primary org-thread-entry-ack" data-primary="" data-testid="chat-thread-card-ack" onClick={() => void onAck()}>Acknowledge</button>}
+              {(boxAck || grey?.seat === 'foot') && <button type="button" className={MESSAGE_KEYS.ack} data-testid="chat-thread-card-ack" onClick={() => void onAck()}>Acknowledge</button>}
             </span>
-            {/* Beside the keys' slot, never in it: the greyed label stands over that slot's end (thread-ack-stay.css), and would cover the key. */}
-            {replyKey}
           </div>
         )}
-        {line && <FootLine look={line} state={badge?.label ?? null} onOpen={() => open(at)} threadId={at.id} stay={grey?.seat === 'line' ? stay : null} seat={!away && !!kind && SEEN_BY[kind] === 'mark'}
+        {line && <FootLine look={line} status={ownStatus} state={badge?.label ?? null} onOpen={() => open(at)} threadId={at.id} stay={grey?.seat === 'line' ? stay : null} seat={!away && !!kind && SEEN_BY[kind] === 'mark'}
           failure={failed ?? markFailed ? <CardWriteFailure failure={failed ?? markFailed} box={(failed ?? markFailed)?.box} /> : null}
-          ack={markAck && asks.ack ? <button type="button" className="btn btn-sm btn-primary org-thread-entry-ack" data-primary="" data-testid="chat-thread-card-ack" data-seen-mark="" onClick={() => void onMark()}>Acknowledge</button> : null}>{replyKey}</FootLine>}
+          ack={markAck && asks.ack ? <button type="button" className={MESSAGE_KEYS.ack} data-testid="chat-thread-card-ack" data-seen-mark="" onClick={() => void onMark()}>Acknowledge</button> : null}>{replyKey}</FootLine>}
         {reply.row}
         </>}
     </section>
