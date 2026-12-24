@@ -13,6 +13,7 @@ import { docStillChanging, SETTLE_MS } from '../../../src/core/search/settle.js'
 import {
   getSearchV2Index, resetSearchV2IndexForTests, SESSION_REEMBED_MIN_INTERVAL_MS, startSearchV2Wiring, type SearchV2Wiring,
 } from '../../../src/core/search/wiring.js'
+import { useOwnEmbedWorker } from '../../helpers/own-embed-worker.js'
 import { resetUserActivityForTest } from '../../../src/core/self-update/idle-gate.js'
 import { log } from '../../../src/logging/index.js'
 import { pumpFakeTimers } from '../../helpers/fake-timer-pump.js'
@@ -53,7 +54,9 @@ describe('the wiring', () => {
   let wiring: SearchV2Wiring | null = null
   let unset: () => void = () => {}
 
+  let dropWorker: () => void = () => {}
   beforeEach(() => {
+    dropWorker = useOwnEmbedWorker()
     process.env.WALNUT_SEARCH_V2_SEMANTIC = '1'
     process.env.WALNUT_SEARCH_V2_EMBED_MODEL = 'e5-small'
     resetSearchV2IndexForTests()
@@ -75,6 +78,7 @@ describe('the wiring', () => {
     resetSearchV2IndexForTests()
     restore('WALNUT_SEARCH_V2_SEMANTIC', saved.semantic)
     restore('WALNUT_SEARCH_V2_EMBED_MODEL', saved.model)
+    dropWorker()
   })
 
   it('passes over a doc that still changes, embeds one passage docs at once, and takes the other when it has rested', async () => {
