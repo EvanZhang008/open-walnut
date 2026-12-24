@@ -250,6 +250,7 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/task-dir-builds.ts',
   'src/providers/task-dir-paths.ts',
   'src/providers/transcript-archive.ts',
+  'src/providers/transcript-archive-worker.ts',
   'src/providers/transcript-remote-retry.ts',
   'src/providers/transcript-seek-store.ts',
   'src/providers/transcript-read-through.ts',

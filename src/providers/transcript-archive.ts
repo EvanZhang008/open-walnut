@@ -68,8 +68,9 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
 import { pipeline } from 'node:stream/promises'
-import { Transform, Writable } from 'node:stream'
-import { createGunzip, createGzip } from 'node:zlib'
+import { Transform } from 'node:stream'
+import { createGunzip } from 'node:zlib'
+import { workerGone, fsyncPath, localOps, type ArchiveOps } from './transcript-archive-worker.js'
 import { clearRemoteFailure, noteRemoteFailure, recentRemoteFailure } from './transcript-remote-retry.js'
 
 import { ARCHIVE_SUFFIX, MANIFEST_SUFFIX } from './transcript-archive-names.js'
@@ -124,6 +125,8 @@ export interface ArchiveOptions {
   maxSessions?: number
   /** Count what would be archived without writing anything. */
   dryRun?: boolean
+  /** Who reads, compresses and checks the files (transcript-archive-worker.ts: a lowest-priority child); default this process. */
+  ops?: ArchiveOps
 }
 
 export interface ArchiveReport {
@@ -281,36 +284,12 @@ async function lockWait(dir: string, sid: string, waitMs: number): Promise<Held 
   }
 }
 
-function hasher(h: ReturnType<typeof createHash>) {
-  return new Transform({ transform(chunk, _enc, cb) { h.update(chunk); cb(null, chunk) } })
-}
-const sink = () => new Writable({ write(_c, _e, cb) { cb() } })
-
-async function fsyncPath(p: string): Promise<void> {
-  const fh = await fsp.open(p, 'r+')
-  try { await fh.sync() } finally { await fh.close() }
-}
-
-/** sha256 of what a gzip file decompresses to (gunzip also checks its CRC and length). */
-async function gunzipHash(p: string): Promise<{ sha256: string; size: number }> {
-  const h = createHash('sha256')
-  let size = 0
-  await pipeline(fs.createReadStream(p), createGunzip(), new Transform({
-    transform(chunk, _e, cb) { size += chunk.length; h.update(chunk); cb() },
-  }), sink())
-  return { sha256: h.digest('hex'), size }
-}
-
 /** Compress `src` to `src.gz` (verified round trip); returns its manifest entry. Keeps `src`. */
-async function compressOne(src: string, rel: string, stamp: FileStamp): Promise<ManifestFile & { gzBytes: number }> {
+async function compressOne(src: string, rel: string, stamp: FileStamp, ops: ArchiveOps): Promise<ManifestFile & { gzBytes: number }> {
   const dst = src + ARCHIVE_SUFFIX
   const tmp = tmpName(dst)
-  const h = createHash('sha256')
   try {
-    await pipeline(fs.createReadStream(src), hasher(h), createGzip({ level: 6 }), fs.createWriteStream(tmp, { mode: 0o600 }))
-    await fsyncPath(tmp)
-    const sha256 = h.digest('hex')
-    const back = await gunzipHash(tmp)
+    const { src: { sha256 }, back } = await ops.compress(src, tmp)
     if (back.sha256 !== sha256 || back.size !== stamp.size) throw new Error(`round trip differs for ${rel}`)
     await fsp.utimes(tmp, stamp.atimeMs / 1000, stamp.mtimeMs / 1000)
     await fsp.rename(tmp, dst)
@@ -356,13 +335,14 @@ async function heldHere(dir: string, f: ManifestFile): Promise<boolean> {
 }
 
 /** Do the first `f.size` bytes of `p` hash to `f.sha256`? (The file holds the recorded bytes, an append after them allowed.) */
-async function holdsRecorded(p: string, f: ManifestFile): Promise<boolean> {
+async function holdsRecorded(p: string, f: ManifestFile, ops: ArchiveOps = localOps): Promise<boolean> {
   try {
     if ((await fsp.lstat(p)).size < f.size) return false
-    const h = createHash('sha256')
-    if (f.size > 0) await pipeline(fs.createReadStream(p, { start: 0, end: f.size - 1 }), hasher(h), sink())
-    return h.digest('hex') === f.sha256
-  } catch { return false }
+    return (await ops.hashPrefix(p, f.size)).sha256 === f.sha256
+  } catch (e) {
+    if (workerGone(e)) throw e
+    return false
+  }
 }
 
 /** Decompress `gz` to `dst` after checking it against `want`, never over a file there; keeps `gz` (the caller drops it once the session is whole). */
@@ -447,12 +427,14 @@ const exists = (p: string) => fsp.lstat(p).then(() => true, () => false)
  * originals stay aside until a later pass finalizes them (finalizeAside).
  * Throws with the originals in place when anything is off before the move.
  */
-async function archiveSession(c: Candidate, h: Held, isLiveNow?: ArchiveOptions['isLiveNow']): Promise<{ files: number; before: number; after: number }> {
+async function archiveSession(c: Candidate, h: Held, ops: ArchiveOps, isLiveNow?: ArchiveOptions['isLiveNow']): Promise<{ files: number; before: number; after: number }> {
   const items = [...c.side, { rel: c.sid + '.jsonl', stamp: c.stamp }]
   const done: Array<ManifestFile & { gzBytes: number }> = []
   try {
     for (const it of items) {
-      done.push(await compressOne(path.join(c.dir, it.rel), it.rel, it.stamp))
+      // Whoever opens it waits for this lock: not for the files still to come.
+      if (openedRecently(c.sid)) throw new Error(`${c.sid} was opened while it was archived`)
+      done.push(await compressOne(path.join(c.dir, it.rel), it.rel, it.stamp, ops))
       await beat(h)
     }
     // Someone opened the session meanwhile: it stays plain.
@@ -499,7 +481,7 @@ async function archiveSession(c: Candidate, h: Held, isLiveNow?: ArchiveOptions[
  * before it set every original aside (they are put back); 'written' when a
  * writer reached the session.
  */
-async function finalizeAside(dir: string, m: Manifest, isLiveNow: ArchiveOptions['isLiveNow'], h: Held): Promise<number | null | 'undo' | 'written'> {
+async function finalizeAside(dir: string, m: Manifest, isLiveNow: ArchiveOptions['isLiveNow'], h: Held, ops: ArchiveOps): Promise<number | null | 'undo' | 'written'> {
   let freed = 0
   let undo = false
   const asides: Array<{ path: string; f: ManifestFile }> = []
@@ -521,9 +503,10 @@ async function finalizeAside(dir: string, m: Manifest, isLiveNow: ArchiveOptions
   if (undo) return 'undo'
   if (openedRecently(m.sessionId) || (await isLiveNow?.(m.sessionId)) || !(await stillHeld(h))) return null
   for (const { path: a, f } of asides) {
+    if (openedRecently(m.sessionId)) return null
     // The bytes themselves: the aside still hashes as recorded, and the archive still decompresses to them.
-    if (!(await holdsRecorded(a, f)) || (await fsp.lstat(a)).size !== f.size) return 'written'
-    const back = await gunzipHash(path.join(dir, f.rel + ARCHIVE_SUFFIX)).catch(() => null)
+    if (!(await holdsRecorded(a, f, ops)) || (await fsp.lstat(a)).size !== f.size) return 'written'
+    const back = await ops.gunzipHash(path.join(dir, f.rel + ARCHIVE_SUFFIX)).catch((e) => { if (workerGone(e)) throw e; return null })
     if (!back || back.sha256 !== f.sha256 || back.size !== f.size) return 'undo'
     await beat(h)
   }
@@ -559,6 +542,7 @@ export async function archiveTranscripts(projectsDirs: string[], opts: ArchiveOp
   const touchedCutoff = Math.max(cutoff, now - RESTORE_KEEP_MS)
   const until = Date.now() + (opts.budgetMs ?? 10 * 60_000)
   const max = opts.maxSessions ?? Infinity
+  const ops = opts.ops ?? localOps
   const r: ArchiveReport = { sessions: 0, files: 0, bytesBefore: 0, bytesAfter: 0, finalized: 0, freedBytes: 0, aside: 0, conflicts: 0, skippedLive: 0, failed: 0, errors: [], partial: false, dryRun: !!opts.dryRun }
   if (!(opts.olderThanMs > 0)) return r
   const roots = [...new Set(projectsDirs)]
@@ -596,7 +580,7 @@ export async function archiveTranscripts(projectsDirs: string[], opts: ArchiveOp
           await withBeat(h, async () => {
             const cur = await readManifest(dir, sid)
             if (!cur || cur.asideAt === undefined) return
-            const freed = await finalizeAside(dir, cur, isLiveNow, h)
+            const freed = await finalizeAside(dir, cur, isLiveNow, h, ops)
             if (freed === null) { r.aside++; r.skippedLive++ }
             else if (freed === 'undo') await restoreLocked(dir, sid)
             else if (freed === 'written') { await restoreLocked(dir, sid); r.conflicts++ }
@@ -626,7 +610,7 @@ export async function archiveTranscripts(projectsDirs: string[], opts: ArchiveOp
             let cur: Candidate | null = c
             if (await exists(manifestPath(dir, sid))) { await restoreLocked(dir, sid); cur = await candidate(dir, sid, cutoff, touchedCutoff) }
             if (!cur) return
-            const got = await archiveSession(cur, h, isLiveNow)
+            const got = await archiveSession(cur, h, ops, isLiveNow)
             r.sessions++; r.aside++; r.files += got.files; r.bytesBefore += got.before; r.bytesAfter += got.after
           })
         } catch (e) { fail(path.join(dir, name), e) }

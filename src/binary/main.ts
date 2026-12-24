@@ -75,6 +75,11 @@ if (first === '__selftest') {
   const { runWaitMatcher } = await import('../providers/host-exec-matcher.js')
   await runWaitMatcher()
   process.exit(0)
+} else if (first === '--archive-worker') {
+  // The same way: the low-priority half of a session history archive pass (transcript-archive-worker.ts).
+  const { runArchiveWorker } = await import('../providers/transcript-archive-worker.js')
+  await runArchiveWorker()
+  process.exit(0)
 } else if (first === '__daemon' || first === '--start' || first === '--stop' || first === '--status' || first === '--service' || first === '--prewarm-folds') {
   // The daemon reads its own argv (`--start`, `--stop`, `--status`, `--service`, `--prewarm-folds`, `--version`).
   // Its lifecycle flags also work bare (no CLI meaning as a first word), so the file stands in

@@ -60,6 +60,7 @@ export const PROGRAM_CHILDREN: readonly ProgramChild[] = [
     },
   },
   { id: 'program:--wait-matcher', lifetime: { kind: 'call', why: 'host_exec wait_for\'s matcher, ended with its wait (at most a run\'s 2 h) and with the server that started it' } },
+  { id: 'program:--archive-worker', lifetime: { kind: 'call', why: 'the low-priority half of one session history archive pass (at most its 10-minute budget and the session at work then), ended with the pass and with the server that started it' } },
   // ── Walnut MCP mounts a Claude Code process is started with ──
   {
     id: 'mount:hostWalnutMcpServer',

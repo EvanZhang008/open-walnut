@@ -168,6 +168,24 @@ export async function runSelftest(): Promise<number> {
       },
     },
     {
+      // A session history archive pass compresses in this file started again, at the lowest priority (main.ts).
+      name: 'archive-worker', required: true, run: async () => {
+        const { createArchiveWorker } = await import('../providers/transcript-archive-worker.js')
+        const { matcherEnv } = await import('../providers/host-exec-matcher.js')
+        const { spawn } = await import('node:child_process')
+        let own = ''
+        const worker = createArchiveWorker(() => ({ command: process.execPath, args: ['--archive-worker'], env: matcherEnv(process.env) }), spawn, (why) => { own = why })
+        try {
+          const { size } = await worker.hashPrefix(process.execPath, 1024)
+          if (own) throw new Error(own)
+          if (size !== 1024) throw new Error(`read ${size} bytes`)
+          return 'a helper process of this file read a file'
+        } finally {
+          worker.close()
+        }
+      },
+    },
+    {
       // The server's short children start on the spawn pool's thread (src/lib/spawn-off-thread.ts),
       // a Worker made from a blob: it must load in this file, and its child must answer.
       name: 'spawn-off-thread', required: true, run: async () => {

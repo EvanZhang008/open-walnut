@@ -28,6 +28,7 @@ export const LOCATE_ONLY = new Set([
   'src/providers/session-changes-core.ts',
   'src/providers/fs-find-core.ts',
   'src/providers/transcript-archive.ts',
+  'src/providers/transcript-archive-worker.ts',
   'src/core/bash-file-ops.ts',
 ]);
 

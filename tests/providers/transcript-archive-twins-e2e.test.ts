@@ -13,7 +13,7 @@
  */
 import { afterAll, describe, expect, it } from 'vitest'
 import { WebSocket } from 'ws'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -31,7 +31,8 @@ interface Daemon { proc: ChildProcess; ws: WebSocket }
 const daemons: Daemon[] = []
 let rpcId = 1
 
-async function boot(name: string, home: string): Promise<Daemon> {
+/** `hoursAhead`: this daemon's clock runs that far ahead (a file made now has a ctime of now, which nothing sets back). */
+async function boot(name: string, home: string, hoursAhead = 0): Promise<Daemon> {
   const env: Record<string, string | undefined> = {
     ...process.env,
     SHELL: '/bin/sh',
@@ -45,7 +46,9 @@ async function boot(name: string, home: string): Promise<Daemon> {
     WALNUT_SPAWN_JOURNAL: path.join(root, name, 'spawn-journal.jsonl'),
     WALNUT_DAEMON_PARENT_PID: String(process.pid),
   }
-  const proc = spawn(BUN!, [STANDALONE, '--start'], { env, stdio: ['ignore', 'pipe', 'ignore'] })
+  const ahead = path.join(root, `ahead-${hoursAhead}.ts`)
+  if (hoursAhead) fs.writeFileSync(ahead, `const real = Date.now.bind(Date); Date.now = () => real() + ${hoursAhead * 3_600_000}\n`)
+  const proc = spawn(BUN!, [...(hoursAhead ? ['--preload', ahead] : []), STANDALONE, '--start'], { env, stdio: ['ignore', 'pipe', 'ignore'] })
   const port = await new Promise<number>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('daemon spawn timeout')), 60_000)
     let out = ''
@@ -125,6 +128,40 @@ describe.skipIf(!BUN)('session history archive: standalone daemon (bun)', () => 
     const dry = await rpc(d, { cmd: 'transcript.archive', olderThanDays: 1, dryRun: true })
     expect(dry).toMatchObject({ ok: true, dryRun: true })
   }, 120_000)
+
+  it('a pass compresses and checks in a lowest-priority process of the same program, gone when the pass ends', async () => {
+    const name = slug + '-low'
+    const home = path.join(root, name, 'home')
+    const proj = path.join(home, '.claude', 'projects', '-work-marina')
+    const { main } = writeSession(proj, 'sid-a')
+    for (const sid of ['sid-b', 'sid-c', 'sid-d']) writeSession(proj, sid)
+    const helpersOf = (d: Daemon) => execFileSync('ps', ['-A', '-o', 'ppid=,nice=,args='], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+      .split('\n').map((l) => l.trim().split(/\s+/)).filter((w) => w[0] === String(d.proc.pid) && w.includes('--archive-worker'))
+    const pass = async (hoursAhead: number) => {
+      const d = await boot(name, home, hoursAhead)
+      const seen: string[][] = []
+      let over = false
+      const answer = rpc(d, { cmd: 'transcript.archive', olderThanDays: 1 }).finally(() => { over = true })
+      while (!over) { seen.push(...helpersOf(d)); await new Promise((r) => setImmediate(r)) }
+      const r = await answer
+      await expect.poll(() => helpersOf(d), { timeout: 10_000 }).toEqual([])
+      return { d, r, seen }
+    }
+    const first = await pass(72)
+    expect(first.r).toMatchObject({ ok: true, sessions: 4, files: 8, failed: 0 })
+    expect(first.seen.map((w) => w[1])).toContain('19')
+    first.d.ws.close()
+    const gone = new Promise((r) => first.d.proc.once('exit', r))
+    first.d.proc.kill('SIGTERM')
+    await gone
+    // Two hours on, the second step checks every byte again, then the originals go.
+    const second = await pass(74)
+    expect(second.r).toMatchObject({ ok: true, finalized: 4, failed: 0, conflicts: 0 })
+    expect(second.seen.length).toBeGreaterThan(0)
+    expect(fs.readdirSync(proj).filter((n) => n.endsWith('.jsonl') || n.endsWith('.walnut-orig'))).toEqual([])
+    expect(await rpc(second.d, { cmd: 'transcript.restore', sessionId: 'sid-a' })).toMatchObject({ ok: true })
+    expect(fs.readFileSync(path.join(proj, 'sid-a.jsonl'), 'utf8')).toBe(main)
+  }, 180_000)
 
   it('fs.stat, fs.read, fs.readRange, fs.ls and fs.find answer from the archive and restore nothing; transcript.restore restores', async () => {
     const home = path.join(root, slug + '-r', 'home')

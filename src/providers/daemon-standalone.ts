@@ -173,6 +173,8 @@ import { createLogAppender, type LogAppender } from './log-appender-core.js'
 import { armFilePoolDeadline } from './file-pool-deadline.js'
 import { createStateFileWriter, sweepStaleTemps } from './state-file-writer-core.js'
 import { createHostExec, runWaitMatcher } from './host-exec-core.js'
+import { matcherEnv } from './host-exec-matcher.js'
+import { createArchiveWorker, runArchiveWorker } from './transcript-archive-worker.js'
 import { ownWalnutFirst, pathWithShim } from './own-walnut-first.js'
 import { KILL_GUARD_DIRNAME, dropGuardVars, dropKillGuard, killGuardEnv, killGuardNodeEnv, killGuardThere, removeKillGuard, writeKillGuard } from './kill-guard-core.js'
 import { LAUNCH_SHIM_DIRNAME, commandOnPath, withoutSessionIdentity, writeLaunchShims } from './session-env.js'
@@ -6467,6 +6469,12 @@ async function cmdTranscriptArchive(ws: ServerWebSocket<WsData>, id: number, cmd
   if (transcriptArchiveBusy) return sendOk(ws, id, { busy: true })
   transcriptArchiveBusy = true
   setArchiveLog((msg) => logMsg('warn', 'transcript archive', { msg }))
+  // The files are read, compressed and checked by this program again, at the lowest priority.
+  const worker = createArchiveWorker(
+    () => ({ command: walnutCliArgv[0]!, args: [...walnutCliArgv.slice(1), '--archive-worker'], env: matcherEnv(daemonEnv) }),
+    (command, args, opts) => spawn(command, args, opts),
+    (why) => logMsg('warn', 'transcript archive: this pass runs in the process manager itself', { why }),
+  )
   try {
     const live = new Set<string>()
     for (const [sid, s] of sessions) if (!s.exitedAt) live.add(sid)
@@ -6492,6 +6500,7 @@ async function cmdTranscriptArchive(ws: ServerWebSocket<WsData>, id: number, cmd
       olderThanMs: days * 86_400_000,
       isLive: (sid) => live.has(sid),
       isLiveNow,
+      ops: worker,
       dryRun: cmd.dryRun === true,
       ...(Number.isFinite(budgetMs) && budgetMs > 0 ? { budgetMs } : {}),
     })
@@ -6499,7 +6508,7 @@ async function cmdTranscriptArchive(ws: ServerWebSocket<WsData>, id: number, cmd
     sendOk(ws, id, report)
   } catch (err) {
     sendError(ws, id, 'transcript.archive failed: ' + (err as Error).message)
-  } finally { transcriptArchiveBusy = false }
+  } finally { worker.close(); transcriptArchiveBusy = false }
 }
 
 /**
@@ -8567,6 +8576,11 @@ export async function runDaemonProcess(argv: string[] = process.argv): Promise<v
   // tested here, in a process the daemon can kill when a pattern runs too long on one line.
   if (action === '--wait-matcher') {
     await runWaitMatcher()
+    process.exit(0)
+  }
+  // This binary run again as the history archive's low-priority half (transcript-archive-worker.ts).
+  if (action === '--archive-worker') {
+    await runArchiveWorker()
     process.exit(0)
   }
 
