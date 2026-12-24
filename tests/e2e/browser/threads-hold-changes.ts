@@ -24,7 +24,7 @@ let n = 0
 
 export interface Node { task: string; sid: string }
 /** `targetGroup`: the target card's own word (`needs` a decision, `read` a reply to read), as both stand under Needs you. */
-export interface Ctx { page: Page; request: APIRequestContext; node: Node; target: string | null; targetGroup: string | null; box: string }
+export interface Ctx { page: Page; request: APIRequestContext; node: Node; target: string | null; targetGroup: string | null; box: string; /** The card whose field he types in. */ typesIn?: string }
 /** A card on the page: its id, and the Watching copy it is (null for the card in its own group). */
 export interface CardRef { id: string; copy: string | null }
 export interface Run {
@@ -41,8 +41,8 @@ export interface Change {
   target?: boolean
   /**
    * It acts on the card he reads itself: the card that stood right before it (else right after it;
-   * away, the one after it first) is the one judged, the place he was reading. Typing, the box he
-   * typed in goes with the card, so only the place is judged.
+   * away, the one after it first) is the one judged, the place he was reading. Typing, his card stays
+   * with the box he types in (toOtherGroup), so his focus and caret are judged too.
    */
   self?: boolean
   /** He reads a card of this group (the rail): a folded group's head only stands above an opened fold's cards. */
@@ -98,6 +98,10 @@ export const placeIn = (c: Ctx, id: string) => c.page.evaluate(({ box, s }) => {
 /**
  * The card `c.target` goes from Needs you to Waiting (what he decides and what he reads are one group,
  * so an answer moves no card out of it). Folded or open, Waiting's head counts it.
+ *
+ * The card he types in stays where it is, the news drawn on it, and goes to Waiting only once he left its
+ * field (since 2026-12-24, da0bd12b5e, web/src/components/org/thread-reply-held.ts: the field went with the card, and
+ * the next keys were lost).
  */
 export async function toOtherGroup(c: Ctx): Promise<Run> {
   const inGroup = (g: string) => c.page.locator(`${c.box} [data-testid="org-thread-group"][data-group="${g}"]`)
@@ -106,8 +110,15 @@ export async function toOtherGroup(c: Ctx): Promise<Run> {
   expect(await cardOf('needs').count(), 'the card stands in Needs you before it moves').toBe(1)
   const was = await waiting()
   await patchThread(c, c.target!, { state: 'pending' })
+  const moved = async () => (await cardOf('needs').count()) === 0 && (await waiting()) === was + 1
   return {
-    done: async () => (await cardOf('needs').count()) === 0 && (await waiting()) === was + 1,
+    ...(c.typesIn === c.target ? {
+      done: async () => (await inGroup('needs').locator(`[data-thread-id="${c.target}"][data-state="pending"]:not([data-copy])`).count()) === 1,
+      leave: async () => {
+        await expect.poll(moved, { timeout: 15_000, message: 'he left its field: the card goes to Waiting' }).toBe(true)
+        return null
+      },
+    } : { done: moved }),
     cleanup: () => restore(c, c.target!),
   }
 }

@@ -108,7 +108,7 @@ async function runCell(page: Page, request: APIRequestContext, surface: 'pane' |
   await setPosition(page, box, pos)
   const r = await pickReading(page, { box, presence, group: ch.readIn ?? (surface === 'rail' ? 'needs' : null), scope: null })
   if (!r || (ch.target && !r.above) || (ch.self && !r.stand)) return { ...cell, note: 'no card to read here with a card above it' }
-  const ctx: Ctx = ch.self ? { page, request, node, target: r.id, targetGroup: r.kind, box } : { page, request, node, target: r.above, targetGroup: r.aboveKind, box }
+  const ctx: Ctx = { page, request, node, box, ...(ch.self ? { target: r.id, targetGroup: r.kind } : { target: r.above, targetGroup: r.aboveKind }), ...(presence === 'typing' ? { typesIn: r.id } : {}) }
   const card = page.locator(sel(box, r.id))
   // The card judged: the one he reads, or, when that one moves away, the place he read it.
   const judgedCard = ch.self ? page.locator(selRef(box, r.stand!)) : card
@@ -145,8 +145,7 @@ async function runCell(page: Page, request: APIRequestContext, surface: 'pane' |
   await page.waitForTimeout(600)
   const ys = await stopSampling(page)
   const yEnd = (await judgedCard.boundingBox())?.y ?? NaN
-  // His own card gone, the box he typed in went with it: only the place is judged (the focus goes to its group's head).
-  const after = presence === 'typing' && !ch.self ? await typingState(page, input) : null
+  const after = presence === 'typing' ? await typingState(page, input) : null
   const endTop = await page.evaluate((b) => document.querySelector<HTMLElement>(b)!.scrollTop, box)
   const devs = [...ys, yEnd].map((y) => (Number.isNaN(y) ? Infinity : y - y0))
   const worst = devs.reduce((m, d) => (Math.abs(d) > Math.abs(m) ? d : m), 0)
@@ -169,8 +168,8 @@ async function runCell(page: Page, request: APIRequestContext, surface: 'pane' |
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.())
     await page.waitForTimeout(500)
     const wrong = await run.leave({ pos, y0: y1 })
-    // Begun elsewhere, his leaving moves nothing on screen.
-    const moved = pos === 'top' ? null : Math.abs(((await card.boundingBox())?.y ?? NaN) - y1)
+    // Begun elsewhere, his leaving moves nothing on screen (his own card, waiting for it, goes then).
+    const moved = pos === 'top' || ch.self ? null : Math.abs(((await card.boundingBox())?.y ?? NaN) - y1)
     const fail = wrong ?? (moved !== null && !(moved < 1) ? `the card moved ${Math.round(moved)}px when he left` : null)
     if (fail) { cell.verdict = 'FAIL'; cell.note = fail }
   }
