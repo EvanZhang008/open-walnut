@@ -36,6 +36,12 @@ export function readCardTurn(messages: ReadonlyArray<string | undefined>, opts: 
 export const pieceOf = (c: Pick<CardTag, 'part'>): string => (c.part ?? '').trim();
 
 /**
+ * A line that closes its thread on his own words (state done with words): the close thread_update makes with user_words.
+ * It files no part, so it is the one line of a thread the turn's other words cannot join. Pure.
+ */
+export const closesNow = (c: Pick<CardTag, 'state' | 'words' | 'merge'>): boolean => c.state === 'done' && !!c.words && !c.merge;
+
+/**
  * Each message's line for `thread` with words, oldest first (a merge line speaks for none). A merge
  * into the thread between them changes nothing here: the card shows what the turn said on it, and each
  * of his questions keeps the words of the messages that answered it (core/org/reply-part-answers.ts

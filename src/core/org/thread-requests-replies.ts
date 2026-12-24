@@ -100,6 +100,9 @@ function mergedKindOf(r: { kind: ReplyKind; said?: true }, ev: { kind: ReplyKind
  *    Two doors of one write in other words are one reply too, the longer and what only the other says.
  *  - A write that names no message and begins with an unread reply of its session is that reply grown:
  *    it grows where it stands, whatever message that is.
+ *  - The decision the thread waits on now is one of these replies: words it stands in whole are its asking
+ *    given in full, so it takes them and stays the ask, with its question and choices (2026-12-24: a
+ *    decision stored while its reply was held, then the turn's earlier words filed with it, stood twice).
  *  - A reply he acted on never grows: a fuller text is a new one he has not read.
  *  - Anything else is a reply of its own. Nothing the node wrote is lost: what goes stands in what stays.
  */
@@ -244,7 +247,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     const post = e.opener?.req !== undefined && requestKey(e.opener.req, e.opener.reqNode) === key ? e.opener : undefined;
     if (head) for (const words of notes.get(key) ?? []) fileOlder(e, key, words, evs[0]!.at, at, were);
     if (head) for (const ev of coalesce(evs)) {
-      fileOne(e.head(key)!, e.round(key, FIRST_ROUND), ev, at, saidOn, post);
+      fileOne(e.head(key)!, e.round(key, FIRST_ROUND), ev, at, saidOn, post, (r) => t.state === 'needs' && !t.closed && asksNow(t, r));
       if (ev.kind === 'ask') askedHere(e, key, ev, at);
     }
   }
@@ -386,8 +389,10 @@ export function wasAsked({ keptOpen: _open, ...r }: ThreadReply, at: string): Th
 /** A reply on the thread keeps the decision it asks now (by its id, or an unanswered ask when it has none). */
 function holdsAsk(e: Edit): boolean {
   const all = e.keys().flatMap((k) => e.head(k)?.replies() ?? []);
-  return all.some((r) => r.kind === 'ask' && (e.t.askId ? r.askId === e.t.askId : !actSettlesDecision(r.acted?.how)));
+  return all.some((r) => asksNow(e.t, r));
 }
+/** The reply that asks the thread's decision. */
+const asksNow = (t: OrgThread, r: ThreadReply): boolean => r.kind === 'ask' && (t.askId ? r.askId === t.askId : !actSettlesDecision(r.acted?.how));
 
 const optionsSig = (t: OrgThread) => (t.options ?? []).map((x) => x.label).join('\u0001');
 function askOf(t: OrgThread, kind: ReplyKind): Partial<ReplyEvent> {
@@ -459,9 +464,9 @@ function findLast<T>(xs: readonly T[], f: (x: T) => boolean): number { for (let 
 /**
  * `saidOn`: threads_reply_said is on (the caller reads the switch). A stored reply's `said` mark acts
  * only then; with it off the mark is kept and ignored, so every kind follows today's rule. `post`: the
- * thread's first post, when this is its request.
+ * thread's first post, when this is its request. `waits`: the reply asks the decision the thread waits on now.
  */
-function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidOn: boolean, post?: { text: string; at: string }): void {
+function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidOn: boolean, post?: { text: string; at: string }, waits: (r: ThreadReply) => boolean = () => false): void {
   const mergedKind = (r: { kind: ReplyKind; said?: true }, ev: { kind: ReplyKind; said?: true }): ReplyKind => mergedKindOf(saidOn ? r : { kind: r.kind }, ev);
   const { now, to, ...whole } = filing;
   // Capped like an answer slot (the chat keeps the whole reply).
@@ -529,7 +534,10 @@ function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidO
         : to === undefined ? sameSession(r, ev) && grewFrom(r.text, ev.text) : sameWrite(r, ev) && partOf(r.text, ev.text));
       let i = findLast(replies, (r) => open(r) && part(r));
       if (i < 0) i = findLast(replies, (r) => open(r) && here(r) && sameWrite(r, ev) && !rewordsPost(r) && !heldBeside(r, ev) && fits(r, ev));
+      // The decision he is asked, given in full: its words grow, all else of it stays.
+      const ask = i < 0 ? findLast(replies, (r) => !r.acted && waits(r) && here(r) && (sameSession(r, ev) || sameWrite(r, ev)) && standsIn(r.text, ev.text)) : -1;
       if (i >= 0) merge(i);
+      else if (ask >= 0) { replies[ask] = { ...replies[ask]!, text: ev.text }; move(replies[ask]!); }
       else append();
     }
   }

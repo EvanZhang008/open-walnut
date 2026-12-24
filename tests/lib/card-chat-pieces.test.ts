@@ -243,10 +243,12 @@ describe('one card per thread a reply stands on', () => {
     expect(cards(drawn(once))).toEqual([expect.objectContaining({ thread: A, text: 'Beds are dug.\n\nSeeds are ordered.', joined: [B] })]);
   });
 
-  // Review onecard r1 m4: the turn's end files a merge line's words on no card when the target's kept line is a close.
-  it('a merge line\'s part meeting the target\'s close line reads as words, as the store files it on no card', () => {
-    const raw = ['Moved the note.', merge(B, A), 'All done.', end(A, 'done')].join('\n');
+  // Review onecard r1 m4: the turn's end files a merge line's words on no card when the target's kept line closes it on his words.
+  it('a merge line\'s part meeting the target\'s close on his words reads as words, as the store files it on no card; a plain done line takes it', () => {
+    const raw = ['Moved the note.', merge(B, A), 'All done.', `<walnut-card thread="${A}" state="done" words="that is all, thanks"/>`].join('\n');
     expect(drawn(raw)).toEqual([{ kind: 'words', text: 'Moved the note.' }, expect.objectContaining({ kind: 'card', thread: A, text: 'All done.' })]);
+    // 2026-12-24: the store joins them there, as onto an answered line (reply-card-merged.ts withCarriers).
+    expect(cards(drawn(['Moved the note.', merge(B, A), 'All done.', end(A, 'done')].join('\n')))).toEqual([expect.objectContaining({ thread: A, text: 'Moved the note.\n\nAll done.', joined: [B] })]);
   });
 
   // Review onecard r1 m5: a fold made every card a new object on every threads reload, so each card drew again.
@@ -271,17 +273,19 @@ describe('one card per thread a reply stands on', () => {
     expect(drawn(alone)).toEqual([expect.objectContaining({ kind: 'card', thread: B, tag: { thread: B, state: 'answered', latest: 'Seeds are in' } })]);
   });
 
-  // Review onecard r2 leftover (b): the store drops a moved state line's words where the target keeps a line of its own
-  // (core/org/reply-card-merged.ts linesAfterMerges `dropped`), yet the chat drew them inside the target's card.
-  it('a moved state line\'s part meeting the target\'s own line reads as words, as the store files it on no card', () => {
+  // Review onecard r2 leftover (b): the chat draws a moved state line's words where the store files them. Since 2026-12-24
+  // that is the target's own line (core/org/reply-card-merged.ts linesAfterMerges), unless it closes it on his words.
+  it('a moved state line\'s part joins the target\'s own line, as the store files it; one that meets a close on his words reads as words', () => {
     const before = ['Paths are swept.', end(B), merge(B, A), 'Beds are dug.', end(A)].join('\n');
     expect(replyMerges(before)).toEqual(new Map([[B, A]]));
-    expect(drawn(before)).toEqual([{ kind: 'words', text: 'Paths are swept.' }, expect.objectContaining({ kind: 'card', thread: A, text: 'Beds are dug.' })]);
+    expect(drawn(before)).toEqual([expect.objectContaining({ kind: 'card', thread: A, text: 'Paths are swept.\n\nBeds are dug.', joined: [B] })]);
+    const close = ['Paths are swept.', end(B), merge(B, A), 'Beds are dug.', `<walnut-card thread="${A}" state="done" words="that is all, thanks"/>`].join('\n');
+    expect(drawn(close)).toEqual([{ kind: 'words', text: 'Paths are swept.' }, expect.objectContaining({ kind: 'card', thread: A, text: 'Beds are dug.' })]);
     const after = ['Beds are dug.', end(A), 'Paths are swept.', end(B), merge(B, A)].join('\n');
-    expect(drawn(after)).toEqual([expect.objectContaining({ kind: 'card', thread: A, text: 'Beds are dug.' }), { kind: 'words', text: 'Paths are swept.' }]);
-    // Two moved lines and no line of the target's own: the first moved is the target's kept line, the second's words drop.
+    expect(drawn(after)).toEqual([expect.objectContaining({ kind: 'card', thread: A, text: 'Beds are dug.\n\nPaths are swept.', joined: [B] })]);
+    // Two moved lines and no line of the target's own: the first moved is the target's kept line, the second's words join it.
     const moved = ['Paths are swept.', end(B), merge(B, A), 'Seeds are ordered.', end(OWN), merge(OWN, A)].join('\n');
-    expect(drawn(moved)).toEqual([expect.objectContaining({ kind: 'card', thread: B, text: 'Paths are swept.' }), { kind: 'words', text: 'Seeds are ordered.' }]);
+    expect(drawn(moved)).toEqual([expect.objectContaining({ kind: 'card', thread: B, text: 'Paths are swept.\n\nSeeds are ordered.', joined: [OWN] })]);
     // A moved line with no line of the target: it becomes the target's line, its card stays.
     const only = ['Paths are swept.', end(B), merge(B, A)].join('\n');
     expect(drawn(only)).toEqual([expect.objectContaining({ kind: 'card', thread: B, text: 'Paths are swept.' })]);

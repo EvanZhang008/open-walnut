@@ -35,6 +35,7 @@
  * its thread (one line per thread: card-merge-line.ts plainLineRead). Pure, shared with the web client.
  */
 import { CARD_TAG_NAME, cardSpans, partRanges, readCardTags, type CardReadOptions, type CardSpan, type CardTag } from './card-tag.js';
+import { closesNow } from './card-turn.js';
 import { cardPairs, emptyCarry, openingOf } from './card-pairs.js';
 import { openingsAlone } from './card-open-inline.js';
 import { plainStateLine } from './card-merge-line.js';
@@ -253,8 +254,8 @@ export function chatCards(raw: string, streaming = false): ChatCards | null {
  * part of that thread is among them, with that thread's kept line (review onecard r2 M1: a merge part written first kept
  * the card on the merged thread, whose box is not at the row when the store refused the merge), the other threads
  * `joined`; else on the first part's thread and line. What the turn's end files on no card reads as words in place
- * (linesAfterMerges `dropped`, withCarriers `dropped`): a merge line's part meeting a target whose kept line is a close or
- * a decision, and a moved state line's part meeting a line the target keeps already.
+ * (linesAfterMerges `dropped`, withCarriers `dropped`): the part of a merge line or a moved state line meeting a
+ * target whose kept line closes it on his words.
  * `tail`: the piece that holds the last piece given, the one still written while the reply streams. A piece nothing
  * joins is given back as it is. Pure, shared with the web client.
  */
@@ -269,11 +270,9 @@ export function foldCardPieces(pieces: readonly ChatPiece[], merges: ReadonlyMap
   for (const p of cardsGiven) if (!p.tag?.merge && landsOn(p.thread) === p.thread && !own.has(p.thread)) own.set(p.thread, p);
   const kept = new Map(own);
   for (const p of cardsGiven) if (moves(p) && !kept.has(landsOn(p.thread))) kept.set(landsOn(p.thread), p);
-  // A merge line's words join no close or decision kept on the target (withCarriers `dropped`).
-  const takesNoWords = (k: string) => { const t = kept.get(k)?.tag; return !!t?.state && !plainStateLine(t); };
-  // A moved state line meeting a line the target keeps already (one still written will have one): its words file nowhere.
-  const dropsMoved = (p: CardPiece, k: string) => { const at = kept.get(k); return !!at && at !== p && (!!at.tag || !at.closed); };
-  const onWords = (p: CardPiece, k: string) => k !== p.thread && ((!!p.tag?.merge && takesNoWords(k)) || (moves(p) && dropsMoved(p, k)));
+  // A merge line's or a moved state line's words join no close on his words kept on the target (withCarriers `dropped`).
+  const takesNoWords = (k: string) => { const t = kept.get(k)?.tag; return !!t && closesNow(t); };
+  const onWords = (p: CardPiece, k: string) => k !== p.thread && (!!p.tag?.merge || moves(p)) && takesNoWords(k);
   const out: ChatPiece[] = [];
   const made = new Set<ChatPiece>();
   let tail: ChatPiece | undefined;

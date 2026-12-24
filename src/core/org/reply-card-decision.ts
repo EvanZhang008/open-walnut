@@ -251,8 +251,7 @@ export function upAlready(threads: readonly OrgThread[], c: CardTag): boolean {
   return c.decision === 'new' && threads.some((t) => askedAlready(t, c));
 }
 
-/** A line that closes its thread on his own words (state done with words): the close thread_update makes with user_words. */
-export const closesNow = (c: Pick<CardTag, 'state' | 'words' | 'merge'>): boolean => c.state === 'done' && !!c.words && !c.merge;
+export { closesNow } from '../../lib/card-turn.js';
 
 /** One close line as its own words: the same line again is the same write. */
 export const closeKey = (c: CardTag): string => JSON.stringify(['close', c.thread, c.words ?? '', c.summary ?? '']);
