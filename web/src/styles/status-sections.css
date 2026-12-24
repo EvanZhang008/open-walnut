@@ -195,6 +195,6 @@
    lifts over its neighbours. */
 .status-section-card.status-card-draggable.is-dragging {
   background: var(--bg);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+  box-shadow: var(--drag-shadow);
   cursor: grabbing;
 }

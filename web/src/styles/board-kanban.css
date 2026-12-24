@@ -220,7 +220,7 @@
 }
 .kanban-drag-overlay { cursor: grabbing; }
 .kanban-drag-overlay.is-tilted { transform: rotate(1.5deg); }
-.kanban-drag-overlay .kanban-card { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18); cursor: grabbing; }
+.kanban-drag-overlay .kanban-card { box-shadow: var(--drag-shadow); cursor: grabbing; }
 
 .kanban-card-title { font-size: 14px; font-weight: 600; line-height: 19px; }
 /* The title and summary wrap whole (`wn-title`); in the card's column they keep their height and never take its free room. */

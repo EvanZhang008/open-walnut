@@ -30,6 +30,8 @@
   --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
   /* iOS shadow softness: low alpha, large blur. */
   --card-shadow-hover: 0 8px 24px rgba(0, 0, 0, 0.08), 0 2px 8px rgba(0, 0, 0, 0.04);
+  /* What is lifted while it is dragged (a row, a card, a calendar event, a chip): one shadow. */
+  --drag-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
   /* A page made of cards (Apps, Settings, Agents, Commands, Routines: standard "Page grounds"):
      a grey ground, white cards with a faint edge, and a muted grey that passes AA on both. */
   --page-ground: var(--bg-secondary);
@@ -9285,7 +9287,7 @@ body.walnut-dragging {
   width: max-content;
   max-width: 260px;
   background: var(--bg);
-  box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+  box-shadow: var(--drag-shadow);
   border: 1px solid var(--accent);
   border-radius: var(--radius-sm);
   padding: 4px 10px;
@@ -9305,7 +9307,7 @@ body.walnut-dragging {
    group + up to 3 members so the cursor always carries a visible payload. */
 .todo-pinned-group-drag-preview {
   background: var(--bg);
-  box-shadow: 0 6px 18px rgba(0,0,0,0.22);
+  box-shadow: var(--drag-shadow);
   border: 1px solid var(--accent);
   border-radius: var(--radius-sm);
   padding: 6px 8px;
@@ -11955,7 +11957,7 @@ body.walnut-dragging {
 /* Drag overlay (floating copy while dragging) */
 .drag-overlay-item {
   background: var(--card-bg);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+  box-shadow: var(--drag-shadow);
   border-radius: var(--radius-sm);
   border: 1px solid var(--accent);
 }
@@ -11974,7 +11976,7 @@ body.walnut-dragging {
   align-items: center;
   gap: 6px;
   background: var(--card-bg);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18), 0 2px 8px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--drag-shadow);
   border-radius: var(--radius-sm);
   border: 1.5px solid var(--accent);
   padding: 8px 14px;
@@ -23766,7 +23768,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
 }
 
 .cal-rail-chip-overlay {
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+  box-shadow: var(--drag-shadow);
   background: var(--card-bg);
   cursor: grabbing;
 }
@@ -24993,7 +24995,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   border: none;
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--cal-chip-tint) 32%, var(--card-bg));
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  box-shadow: var(--drag-shadow);
   padding: 2px 6px;
   overflow: hidden;
 }
@@ -25019,7 +25021,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   padding: 3px 8px;
   border-radius: var(--radius-xs); /* shape: the drag preview of a calendar event block, matches the block */
   background: color-mix(in srgb, var(--cal-chip-tint) 28%, var(--card-bg));
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  box-shadow: var(--drag-shadow);
   font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--fg);
