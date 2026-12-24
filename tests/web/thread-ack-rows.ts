@@ -158,6 +158,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     CardBoxMenu: card('a box\'s "...": by the chat beside and what splits out, never by an acknowledge (its menu is a portal, not a row)'),
     ThreadDescriptionRow: card('the thread\'s Description row above the stack (threads_conversation_status, thread-description.ts): the summary he read, taken out of Earlier; his Acknowledge of the summary\'s own box puts it here instead of behind Earlier, one folded line in his answer\'s card, held as the Earlier row is'),
     'org-thread-earlier-answers': card('the compact card\'s one line that opens it whole ("N earlier answers", or "Earlier · N" while Earlier holds an unread update; compactLineOf): changes or goes as the open boxes drop to one and his Acknowledge reads that update, in his answer\'s card'),
+    RequestAsked: card('his messages the decision answers, under their Request\'s name (threads_request_response): by the decision, never by an acknowledge'),
     BoxLine: card('a box, whole or as its one line: his own one leaves with its close (ENTRY_ROWS); one drawn or taken away meanwhile in its card waits'),
     ThreadCompactBox: card('several unread replies as one box in the place of the newest of them (threads_compact, ThreadCompactBox.tsx): a box like the others, with their data-entry and data-ack-id, so his Acknowledge of its replies takes it away with its close; one drawn or taken away meanwhile in its card waits'),
     'div.org-thread-boxes-earlier-row': card('"Earlier · N": drawn when his acknowledge puts the first box behind it; its count is a row per number, so a new count is a row drawn and the old one taken away, both held in his answer\'s card'),
@@ -165,6 +166,22 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-thread-entry-unread': card('the unread dot on the head line of that earlier update inside the opened Earlier: his Acknowledge of its summary takes it away, in his answer\'s card, held'),
     'org-thread-earlier-boxes': card('the boxes behind Earlier, opened by his click: the box he acknowledged joins them there, in his answer\'s card, held'),
     ConversationWord: card('a box\'s conversation status word in its head row (threads_conversation_status, ConversationStatus.tsx): drawn with the switch on and request data stored, by the box, never by an acknowledge; his Acknowledge of its answer can change its word (For your information to Done) in place, inside the box his press greys, in his answer\'s card, held'),
+  },
+  // One Request with its Responses (threads_request_response): the boxes of one question as one box, his Acknowledge of it greying it in place.
+  'web/src/components/org/RequestCard.tsx': {
+    Asked: card('one time he asked, with its Response: by the boxes of the Request, all of them in one card, which greys in place'),
+    RequestLine: card('the Request\'s head line, where it starts: by his messages'),
+    'org-request-asks': card('what he asks, in the agent\'s plain line: by the message\'s stored words'),
+    'span.org-request-meta': card('how often he asked, or the Request it builds on: by his messages'),
+    'org-request-follows': card('the link to the Request it builds on: by the message\'s stored word'),
+    'org-request-response': card('the Response of that time: by its answer, never by an acknowledge'),
+    'span.org-request-when': card('when it was answered: by the answer'),
+    'span.org-request-none': card('"No response yet": while that time has no answer'),
+    'div.org-thread-box-handed': card('who has a question handed on, under its answer'),
+    LiveRoom: card('the room of its Acknowledge while the Response is written: by the stream'),
+    CardWriteFailure: card('the line saying his write was refused: by the refusal, never by an acknowledge going through'),
+    'org-thread-entry-ack': card('the Request\'s one Acknowledge: gone only on a card that still waits for an answer, whose row keeps its height'),
+    CardBoxMenu: card('its "...": by the chat beside and what splits out, never by an acknowledge'),
   },
   // Several unread replies drawn as one box (threads_compact): a box of the boxed card, in the place of the newest of its replies.
   'web/src/components/org/ThreadCompactBox.tsx': {

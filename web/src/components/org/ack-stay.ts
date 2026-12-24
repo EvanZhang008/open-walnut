@@ -344,10 +344,12 @@ export function stayBoxes(m: AckStays, row: OrgThread, ackIds: readonly string[]
  * guess from the list as drawn: the server may read nothing of it, its entry filed anew since he saw it
  * (2026-12-08 review R1: a one-box card greyed whole, then put back live with no word). Pure.
  */
-export function stayLastBox(m: AckStays, row: OrgThread, ackId: string, now: number, at?: Readonly<Record<string, string>>): AckStays {
-  const next = stayBoxes(m, row, [ackId], now, false, at);
+export function stayLastBox(m: AckStays, row: OrgThread, ackId: string | readonly string[], now: number, at?: Readonly<Record<string, string>>): AckStays {
+  // One key may read several boxes (a Request's Responses, RequestCard.tsx): they grey as one, named by the last.
+  const ids = typeof ackId === 'string' ? [ackId] : ackId;
+  const next = stayBoxes(m, row, ids, now, false, at);
   const s = next.stays.get(row.id)!;
-  return { ...next, stays: new Map(next.stays).set(row.id, { ...s, kept: true, pending: { row, kept: !!m.stays.get(row.id)?.kept, box: ackId } }) };
+  return { ...next, stays: new Map(next.stays).set(row.id, { ...s, kept: true, pending: { row, kept: !!m.stays.get(row.id)?.kept, box: ids[ids.length - 1]! } }) };
 }
 
 /**

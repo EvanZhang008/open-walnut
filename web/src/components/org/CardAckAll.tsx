@@ -13,7 +13,7 @@
  */
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import { boxGreyed } from './ack-stay';
-import { ackAllNow, ackAnswersPatch, boxesAckAll, ackRepliesLabel } from './thread-card-ack';
+import { ACK_ALL_MIN, ackAllNow, ackAnswersPatch, boxesAckAll, ackRepliesLabel, ackRequestsLabel } from './thread-card-ack';
 import type { CardLeave } from './useLeaveCard';
 import type { CardBoxes } from './thread-card-boxes-model';
 import { useAckStaysFor } from './ack-stay-store';
@@ -22,6 +22,9 @@ import { quietBox } from './conversation-status';
 import { useConversations } from './ConversationStatus';
 import { useKeysBelow } from './keys-below';
 import { carriedShown } from './thread-card-boxes-model';
+import { useExperimental } from '@/hooks/useExperimental';
+import { drawnRun } from './drawn-open';
+import { headOfBox, requestHeads, runOfBox } from './request-runs';
 
 /**
  * His "Acknowledge n replies" on a card that waits on his decision (threads_keys_below): each answer as
@@ -51,6 +54,14 @@ export function CardAckAll({ t, boxes: card, compact, decides, onAck }: {
   const greyed = (a: { id: string; at: string }) => boxGreyed(m, t.id, a.id, a.at);
   const conv = useConversations(t);
   const boxes = below ? cardKeyBoxes(conv, card, greyed) : card;
+  // threads_request_response: a Request is one card with one Acknowledge, however many Responses it reads, so it counts once.
+  const asRequests = useExperimental('threads_request_response') && below && !compact;
+  const heads = asRequests ? requestHeads(t) : null;
+  const keys = ({ left, written }: { left: boolean; written?: boolean }) => {
+    const read = [...(boxes.decision ? [boxes.decision] : []), ...boxes.open].filter((b) => b.ack && !(left && greyed(b.ack)) && !(written && b.live));
+    return { n: new Set(read.map((b) => drawnRun(t.id, b.key) ?? runOfBox(heads, b))).size, requests: read.every((b) => !!headOfBox(heads, b)) };
+  };
+  if (heads && keys({ left: false }).n < ACK_ALL_MIN) return null;
   // The card has the button: two or more boxes with their own Acknowledge, before his presses.
   if (!boxesAckAll(t, boxes, opts)) return null;
   // Those he has not greyed: the count follows his presses one by one, down to one.
@@ -61,12 +72,15 @@ export function CardAckAll({ t, boxes: card, compact, decides, onAck }: {
   const all = ackAllNow(t, boxes, opts, greyed);
   // Only answers still written are left: the button's room, counted, not the sticky row's key
   // (org-threads.css reads .org-thread-ack-all), so it never covers the words being written.
-  if (!all) return <LiveRoom primary all>{ackRepliesLabel(left.n)}</LiveRoom>;
-  // An earlier update on screen that the newest one carries is read with it (thread-card-boxes.tsx `readsWith`): one more message this key reads.
-  const n = all.n + (below ? carriedShown(boxes, greyed) : 0);
+  const own = heads ? keys({ left: true, written: !!all }) : { n: left.n, requests: false };
+  const label = own.requests ? ackRequestsLabel : ackRepliesLabel;
+  if (!all) return <LiveRoom primary all>{label(own.n)}</LiveRoom>;
+  // An earlier update on screen that the newest one carries is read with it (thread-card-boxes.tsx `readsWith`): one more message
+  // this key reads. It has no Acknowledge of its own, so where the key counts those (Requests) it adds none.
+  const n = heads ? own.n : all.n + (below ? carriedShown(boxes, greyed) : 0);
   return (
     <button type="button" className="btn btn-sm btn-primary org-thread-ack-all" data-primary="" data-testid="org-thread-ack-all" data-n={n} onClick={() => onAck(all.patch)}>
-      {ackRepliesLabel(n)}
+      {label(n)}
     </button>
   );
 }

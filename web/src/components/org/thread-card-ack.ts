@@ -68,6 +68,8 @@ export function cardAckPatch<M extends ViewMessage>(card: CardView<M>, g: Pick<C
 /** The fewest open boxes with an Acknowledge of their own for which a card drawn as boxes adds its own button (one: that box's is the card's only one). */
 export const ACK_ALL_MIN = 2;
 
+/** The same key where each question of his is one card (threads_request_response): it counts the Requests. */
+export const ackRequestsLabel = (n: number): string => `Acknowledge ${n} ${n === 1 ? 'request' : 'requests'}`;
 /** The words of that button, for `n` replies: the one place they are written (one left, as his presses one by one leave it). */
 export const ackRepliesLabel = (n: number): string => `Acknowledge ${n} ${n === 1 ? 'reply' : 'replies'}`;
 

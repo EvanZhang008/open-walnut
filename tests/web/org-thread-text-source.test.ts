@@ -113,8 +113,9 @@ describe('guard: every text block of a card drawn as boxes (thread-card-boxes.ts
     // here with its writer.
     // A box's answer goes through RowWords (card-live-words.tsx), which draws the words being written with their session's answer as writer.
     const desc = [...elements('ThreadReplyDescription'), ...elements('RowWords')]
-    expect(desc).toHaveLength(3)
-    expect(desc.filter((a) => /source=\{sourceOfBox\(b, t\)\}/.test(a))).toHaveLength(1)
+    // Four: the decision's words, a box's, a combined box's, and a Request's Response (RequestCard.tsx `words`).
+    expect(desc).toHaveLength(4)
+    expect(desc.filter((a) => /source=\{sourceOfBox\(b, t\)\}/.test(a))).toHaveLength(2)
     // The combined box (threads_compact, ThreadCompactBox.tsx) draws its combined words and each reply behind its fold through the same RowWords, each with the writer of the box it stands for.
     expect(desc.filter((a) => /source=\{sourceOfBox\(x, t\)\}/.test(a))).toHaveLength(1)
     // The decision box's words: the card's (its held ask's description, the node's summary), else the box's own writer.

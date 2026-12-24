@@ -20,6 +20,7 @@ import { ICON_CLOSE, ICON_EYE_OFF } from '@/components/common/Icons';
 import { ChatBeside } from '@/components/org/thread-chat-beside';
 import { ThreadsSearchHost, ThreadsSearchKey, ThreadsSearchRow } from '@/components/org/ThreadsViewSearch';
 import { useThreadsViewSearch } from '@/components/org/useThreadsViewSearch';
+import { useExperimental } from '@/hooks/useExperimental';
 import '@/styles/session-threads.css';
 
 export function SessionThreadsPane({ task, sessionId, barRightSlot, onClose }: {
@@ -35,6 +36,7 @@ export function SessionThreadsPane({ task, sessionId, barRightSlot, onClose }: {
   const { send } = useSessionSend(sessionId, { sendOnly: true });
   const store = useTaskStoreActions();
   const [failed, setFailed] = useState(false);
+  const asRequests = useExperimental('threads_request_response');
   const barRef = useHeaderFit();
   // Search inside this view (threads_search): its field under the bar (on a phone, behind the bar's key), its hits over the list.
   const search = useThreadsViewSearch(task.id, threads.threads);
@@ -49,7 +51,7 @@ export function SessionThreadsPane({ task, sessionId, barRightSlot, onClose }: {
     <div className="session-threads-pane" data-testid="session-threads-pane" data-threads-node={task.id}>
       <div className="session-threads-bar" ref={barRef} data-fit-header="">
         <span className="split-bar-title session-threads-bar-title" data-fit-title="">Threads</span>
-        <span className="session-threads-bar-sub" data-fit-sub="">Your requests to this task, one per subject</span>
+        <span className="session-threads-bar-sub" data-fit-sub="">{asRequests ? 'One thread per subject' : 'Your requests to this task, one per subject'}</span>
         <div className="session-threads-bar-right" data-fit-actions="">
           {failed && <span className="session-threads-error" role="alert">Did not save. Try again.</span>}
           <ThreadsSearchKey search={search} />

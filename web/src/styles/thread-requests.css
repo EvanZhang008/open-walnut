@@ -1,0 +1,51 @@
+/* One Request of a thread as one white card (components/org/RequestCard.tsx; experiment threads_request_response):
+
+     Request 1   What he asks, in one plain line           9:10 AM ( his own words )
+                 Asked twice
+     Response 9:14 AM   what was answered that time
+
+   The left column names the part, the words start on one line down the card. Narrow (the list, never the window),
+   the plain line takes a row of its own, his time stands at the end of the first row, and an answer runs round its label. */
+.org-thread-box.is-request { --request-label: 128px; }
+.org-request-asked { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.org-request-asked + .org-request-asked { margin-top: 6px; }
+.org-request-top { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 16px; min-width: 0; }
+.org-request-line { display: grid; grid-template-columns: var(--request-label) minmax(0, 1fr); align-items: baseline; flex: 1 1 300px; min-width: 0; }
+.org-request-name { font-size: var(--font-size-sm); line-height: 20px; font-weight: 500; color: var(--fg-muted); white-space: nowrap; }
+.org-request-asks { margin: 0; font-size: var(--font-size-lg); line-height: 20px; font-weight: 650; color: var(--fg); overflow-wrap: anywhere; }
+.org-request-meta { grid-column: 2; font-size: var(--font-size-sm); line-height: 18px; color: var(--fg-muted); }
+.org-request-meta .btn-link { font-size: inherit; color: inherit; }
+.org-request-meta .btn-link:hover { color: var(--fg); }
+.org-request-when, .org-request-none { font-size: var(--font-size-sm); line-height: 20px; font-weight: 400; color: var(--fg-muted); white-space: nowrap; }
+/* "Response" and when: a time with its day ("Dec 20, 9:14 AM") goes under the word, never over the answer beside it. */
+.org-request-response > .org-request-name { display: flex; flex-wrap: wrap; column-gap: 6px; }
+.org-request-said { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; min-width: 0; max-width: 55%; }
+/* The bubble is as wide as its words, up to the room his side has, so the time stands beside it. */
+.org-thread-box.is-request .org-request-said .session-msg-user { max-width: 100%; }
+.org-request-said > .org-thread-q { min-width: 0; }
+.org-request-response { display: grid; grid-template-columns: var(--request-label) minmax(0, 1fr); align-items: baseline; }
+.org-request-words { min-width: 0; }
+.org-request-words .org-thread-desc { margin: 0; padding: 0; }
+/* The earlier times he asked: a step lighter, whole. */
+.org-request-asked:is(.is-old, .is-read) :is(.org-thread-q, .org-request-words) { --fg: var(--fg-muted); }
+/* Read in this visit, on a card that still waits for an answer: this part alone takes the grey of his press. */
+.org-request-asked.is-read { background: var(--ack-stay-ground); box-shadow: 0 0 0 6px var(--ack-stay-ground); border-radius: var(--radius-xs); }
+/* A press on "Follow-up to Request 1" brings that card clear of the pinned name. */
+.org-thread.is-keys-below .org-thread-box.is-request { scroll-margin-top: 96px; }
+
+@container thread-cards (max-width: 640px) {
+  .org-request-asked, .org-request-top { gap: 4px; position: relative; }
+  .org-request-line { display: flex; flex-wrap: wrap; column-gap: 8px; flex-basis: 100%; }
+  .org-request-asks { order: 1; flex: 1 0 100%; }
+  .org-request-meta { order: 2; }
+  .org-request-said { width: 100%; max-width: 100%; flex-direction: column; align-items: flex-end; gap: 2px; }
+  .org-request-line + .org-request-said > .org-request-when { position: absolute; top: 0; right: 0; }
+  .org-request-response { display: flow-root; }
+  .org-request-response > .org-request-name { float: left; margin-right: 8px; }
+  .org-request-words, .org-request-words :is(.org-thread-desc, .org-thread-summary) { display: block; }
+}
+
+/* A finger's link (buttons.css: 44 px tall there) takes no room of its own between the plain line and his words. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  :is(.app-shell-navigation, .is-phone-layer) .org-request-meta .btn-link { margin-block: -12px; }
+}

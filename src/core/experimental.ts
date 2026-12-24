@@ -1145,8 +1145,8 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_request_response',
     name: 'Requests and responses in a thread',
-    description: 'Each question you ask on a thread is a Request, and the reply to it is its Response. The agent that answers says, on the line it ends its reply with, what you asked in one plain line, whether you ask an earlier question again, or whether you go on from one. Only the agent decides it, Walnut never guesses it from your words, and your own words stay as you typed them. For now it is only written down with your message; the cards do not show it yet. Needs the agent\'s word on its reply (threads_reply_said). "Every experiment on" does not turn this on: it changes how a card reads, so it keeps its own switch. Off: nothing of it is asked or stored, as before.',
-    summary: 'The agent notes what each message of yours asks, and which earlier one it repeats or follows.',
+    description: 'Each question you ask on a thread is a Request, and the reply to it is its Response. The agent that answers says, on the line it ends its reply with, what you asked in one plain line, whether you ask an earlier question again, or whether you go on from one. Only the agent decides it, Walnut never guesses it from your words, and your own words stay as you typed them. The thread\'s card then draws each Request as one white card: the plain line, each time you asked it in your own words, and under each the Response of that time. A question asked before joins its card the next time the card is drawn, never while you look. Needs the agent\'s word on its reply (threads_reply_said) and the keys at the bottom of each message (threads_keys_below). "Every experiment on" does not turn this on: it changes how a card reads, so it keeps its own switch. Off: nothing of it is asked or stored, as before.',
+    summary: 'Each question of yours on a thread is one card: what you ask in a plain line, your words, and the response.',
     default: false,
     inThreadsSet: false,
     ownSwitchOnly: true,

@@ -131,7 +131,9 @@ describe('every group count', () => {
  * out: one more (a new write of his read) fails here until it is classed again.
  */
 const PARTS: Record<string, { kind: 'greys' | 'moves nothing'; uses: number; why: string }> = {
-  'web/src/components/org/thread-card-boxes.tsx': { kind: 'greys', uses: 2, why: 'a box\'s own Acknowledge (two unread answers on one card); its quiet seen write is no press of his and moves nothing (useAckStay update: quiet)' },
+  'web/src/components/org/thread-card-boxes.tsx': { kind: 'greys', uses: 1, why: 'a box\'s own Acknowledge (two unread answers on one card)' },
+  'web/src/components/org/thread-box-seen.ts': { kind: 'moves nothing', uses: 1, why: 'holding words seen on his screen: a quiet write, no press of his (useAckStay update: quiet)' },
+  'web/src/components/org/RequestCard.tsx': { kind: 'greys', uses: 1, why: 'one Request\'s own Acknowledge (threads_request_response): it reads every Response on that card he had not read, and the card greys in place' },
   'web/src/components/org/OrgThreads.tsx': { kind: 'moves nothing', uses: 1, why: 'ThreadCard\'s key with threads_ack_every_card (everyCardAckSeen): the unread words a card without boxes draws with no key of their own, read in one press through the list\'s stay (the card greys whole when it leaves its group, else the rows of thread-reply-entries.tsx grey); it draws no row of its own' },
   'web/src/components/org/ThreadCompactBox.tsx': { kind: 'greys', uses: 2, why: 'several unread replies drawn as one box (threads_compact): its own "Acknowledge n replies" reads exactly its replies through the card\'s leave path, and it asks what the card\'s own key reads so the two never say the same words; the box greys in place by its newest reply\'s stay' },
   'web/src/components/org/CardAckAll.tsx': { kind: 'moves nothing', uses: 2, why: 'the card\'s "Acknowledge n replies" beside an open decision (ackEachBox, threads_keys_below): it presses each message\'s own Acknowledge, so each greys in its own row (thread-card-boxes.tsx) and the decision stays' },

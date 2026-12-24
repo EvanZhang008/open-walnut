@@ -1,0 +1,71 @@
+/** Which boxes of a thread card make one Request, and what its head says (web/src/components/org/request-runs.ts). */
+import { describe, expect, it } from 'vitest'
+import type { OrgThread } from '../../web/src/api/org-threads'
+import { firstDrawn } from '../../web/src/components/org/drawn-open'
+import { askedWord, headOfBox, requestHeads, runOfBox, runsOf, withStoredReplies } from '../../web/src/components/org/request-runs'
+import type { CardBox, CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
+
+type Box = CardBox<OrgThread['messages'][number]>
+const m = (id: string, req: number | undefined, more: Record<string, unknown> = {}) => ({ id, at: `2026-12-23T09:${String(10 + Number(id.slice(1))).padStart(2, '0')}:00.000Z`, text: `words ${id}`, via: 'chat', ...(req !== undefined ? { req, round: 'A' } : {}), ...more })
+const thread = (messages: unknown[]) => ({ id: 'th-1', title: 'Heater', state: 'working', messages }) as unknown as OrgThread
+const box = (id: string, t: OrgThread, more: Partial<Box> = {}): Box => ({ key: id, ackId: id, kind: 'answer', messages: t.messages.filter((x) => x.id === id), text: `answer ${id}`, at: '2026-12-23T10:00:00.000Z', ack: null, ...more })
+
+describe('the Requests of a thread', () => {
+  const t = thread([
+    m('m1', 57, { asks: 'Why does the heater stop?' }), m('m2', 58, { asks: 'Can the pump start later?', followsTo: 'm1' }),
+    m('m3', 59, { asks: 'Why, again?', sameAs: 'm1' }), m('m4', 60, { reactsTo: { req: 58 } }), m('m5', 61),
+  ])
+  const heads = requestHeads(t)
+
+  it('one question asked twice is one Request, by the line of the first; the others are numbered by when they were asked', () => {
+    expect(heads.get('m3')).toBe(heads.get('m1'))
+    expect(heads.get('m1')).toMatchObject({ id: 'm1', n: 1, times: 2, title: 'Why does the heater stop?' })
+    expect(heads.get('m2')).toMatchObject({ n: 2, times: 1, follows: { id: 'm1', n: 1 } })
+    expect(heads.get('m5')).toEqual({ id: 'm5', n: 3, times: 1 })
+  })
+  it('his thanks asks nothing, so it is no Request', () => {
+    expect(heads.get('m4')).toBeUndefined()
+    expect(headOfBox(heads, box('m4', t))).toBeUndefined()
+  })
+  it('says how often he asked', () => {
+    expect(askedWord({ id: 'a', n: 1, times: 1 }, true)).toBeNull()
+    expect(askedWord({ id: 'a', n: 1, times: 2 }, true)).toBe('Asked twice')
+    expect(askedWord({ id: 'a', n: 1, times: 4 }, true)).toBe('Asked 4 times')
+    expect(askedWord({ id: 'a', n: 1, times: 4 }, false)).toBe('Asked again')
+  })
+  it('a Request stands where its first box stands; a decision keeps its own box', () => {
+    const line = ['m1', 'm2', 'm3', 'm5'].map((id) => ({ b: box(id, t) }))
+    expect(runsOf(line, (b) => runOfBox(heads, b as Box)).map((r) => r.map((x) => x.b.key))).toEqual([['m1', 'm3'], ['m2'], ['m5']])
+    expect(runOfBox(heads, box('m3', t, { kind: 'decision' }))).toBe('m3')
+  })
+  it('words on their way to the thread are a Request of their own', () => {
+    expect(requestHeads(thread([m('m1', 57), m('m2', undefined)])).get('m2')).toMatchObject({ n: 2 })
+  })
+})
+
+describe('what he has in front of him keeps its place', () => {
+  it('a question the agent says he asked before joins its Request only as the card is drawn anew', () => {
+    const before = thread([m('m1', 57), m('m2', 58)])
+    const after = thread([m('m1', 57), m('m2', 58), m('m3', 59, { sameAs: 'm1' })])
+    const draw = (t: OrgThread, id = 'th-still') => firstDrawn(id, { open: t.messages.map((x) => box(x.id, t)), earlier: [] }, () => false, () => [], (b) => runOfBox(requestHeads(t), b)).runs
+    draw(before)
+    expect(draw(after).get('m3')).not.toBe('m1')
+    expect(draw(after, 'th-anew').get('m3')).toBe('m1')
+  })
+})
+
+describe('a read message whose answer the thread keeps only as a reply', () => {
+  const t = thread([m('m1', 57, { replies: [{ name: 'A1', at: '2026-12-23T09:20:00.000Z', filedAt: 'x', kind: 'working', text: 'On it', from: 'answer' }, { name: 'A2', at: '2026-12-23T09:30:00.000Z', filedAt: 'x', kind: 'answer', text: 'On Saturday.', from: 'summary' }] })])
+  const card = (earlier: Box[]): CardBoxes<OrgThread['messages'][number]> => ({ decision: null, open: [], earlier })
+  it('has it as its Response, said once', () => {
+    const his = box('m1', t, { kind: 'waiting', text: undefined, waits: false })
+    const update: Box = { key: 'description', ackId: 'description', kind: 'update', messages: [], text: 'On  Saturday.', at: '2026-12-23T09:30:00.000Z', ack: null }
+    const out = withStoredReplies(card([his, update]), t)
+    expect(out.earlier).toHaveLength(1)
+    expect(out.earlier[0]).toMatchObject({ key: 'm1', kind: 'answer', text: 'On Saturday.', at: '2026-12-23T09:30:00.000Z' })
+  })
+  it('an answer it has already stays', () => {
+    const c = card([box('m1', t)])
+    expect(withStoredReplies(c, t)).toBe(c)
+  })
+})

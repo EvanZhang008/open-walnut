@@ -35,6 +35,8 @@ const read = (p: string) => fs.readFileSync(join(ROOT, p), 'utf8')
 const KEPT: Record<string, string> = {
   'web/src/components/sessions/QuotePinSelectionBar.tsx quote-pin-ask-group':
     'a split key: the caret is the second part of "Ask here", joined to it by a negative margin. The family has no split key, so the caret stays the small icon key: its hover fill is 24 px against the 28 px of "Ask here"',
+  'web/src/components/org/RequestCard.tsx org-thread-box-end':
+    'the same last row as a box\'s (below), for one Request',
   'web/src/components/org/thread-card-boxes.tsx org-thread-box-end':
     "a box's Acknowledge is the cards' one Acknowledge key, 28 px wherever a card draws it (a box's end, an entry's own line, its room while a reply is written); dense here alone would give the cards two Acknowledge sizes. The More beside it is a quiet 24 px key with no fill at rest",
 }

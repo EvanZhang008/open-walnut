@@ -12,9 +12,12 @@
 import { useEffect } from 'react';
 import { releasedAt, releasedBoxAt } from './ack-stay-release';
 
-/** A card's messages as first drawn: the ones that started as a line, and those behind Load earlier. */
-export interface FirstDrawn { lines: Set<string>; past: Set<string> }
+/** A card's messages as first drawn: the ones that started as a line, those behind Load earlier, and the Request each stands in (request-runs.ts). */
+export interface FirstDrawn { lines: Set<string>; past: Set<string>; runs: Map<string, string> }
 interface Drawn { cards: number; open: boolean; first: FirstDrawn | null }
+
+/** Marks the run of a box that stands apart from its Request while he looks. */
+const APART = 'apart:';
 
 const drawn = new Map<string, Drawn>();
 const of = (id: string): Drawn => drawn.get(id) ?? drawn.set(id, { cards: 0, open: false, first: null }).get(id)!;
@@ -39,14 +42,25 @@ export function cardFolds(id: string, folds: boolean, own: boolean): boolean {
   return folds;
 }
 
-/** What each box of card `id` was as first drawn: `isQuiet` one with nothing for him, `past` the keys behind Load earlier by the rule now. */
-export function firstDrawn<B extends { key: string; ackId?: string }>(id: string, { open, earlier }: { open: readonly B[]; earlier: readonly B[] }, isQuiet: (b: B, earlier: boolean) => boolean, past: readonly string[]): FirstDrawn {
+/** The Request box `key` of card `id` stands in as it is drawn; none before the card was drawn. */
+export const drawnRun = (id: string, key: string): string | undefined => drawn.get(id)?.first?.runs.get(key);
+
+/**
+ * What each box of card `id` was as first drawn: `isQuiet` one with nothing for him, `past` the keys behind Load earlier
+ * by the rule now (read once the boxes have their Requests), `runOf` the Request a box belongs to. A box that joins later,
+ * or whose Request the agent says later, stays a card of its own where it stands: it goes into its Request the next time
+ * the card is drawn anew.
+ */
+export function firstDrawn<B extends { key: string; ackId?: string }>(id: string, { open, earlier }: { open: readonly B[]; earlier: readonly B[] }, isQuiet: (b: B, earlier: boolean) => boolean, past: () => readonly string[], runOf: (b: B) => string = (b) => b.key): FirstDrawn {
   const d = of(id);
   const boxes = [...open, ...earlier];
   const quiet = new Set([...open.filter((b) => isQuiet(b, false)), ...earlier.filter((b) => isQuiet(b, true))].map((b) => b.key));
   if (!d.first || releasedAt([id]) !== null || boxes.some((b) => !!b.ackId && releasedBoxAt(id, b.ackId) !== null)) {
-    d.first = { lines: quiet, past: new Set(past) };
+    d.first = { lines: quiet, past: new Set(), runs: new Map(boxes.map((b) => [b.key, runOf(b)])) };
+    d.first.past = new Set(past());
   } else {
+    const { runs } = d.first;
+    for (const b of boxes) if (!runs.has(b.key)) runs.set(b.key, [...runs.values()].includes(runOf(b)) ? `${APART}${b.key}` : runOf(b));
     // One with something for him again is drawn whole, and stays so.
     for (const k of d.first.lines) if (!quiet.has(k)) { d.first.lines.delete(k); d.first.past.delete(k); }
   }

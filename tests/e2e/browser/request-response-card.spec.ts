@@ -1,0 +1,207 @@
+/**
+ * Each question of his on a thread is one white card, a Request with its Responses (experiment
+ * threads_request_response; the design page he picked on 2026-12-23: web/src/components/org/RequestCard.tsx,
+ * request-runs.ts), on a node's Threads-only view at 1280 and 390 px, the switches as production has them plus
+ * this one. Real server, his real clicks, invented greenhouse threads:
+ *
+ *  1. A question he asked twice is one card with both times he asked, each with its own Response; one that builds on
+ *     it is a card of its own whose link goes to it; one with no answer says so; the card's key counts the cards.
+ *  2. One Acknowledge reads a card, its Undo gives it back, and nothing moves.
+ *  3. The page drawn anew: what he read is behind Load earlier, and opened from there each of his messages has its
+ *     Response under it, an answer the thread keeps only as a reply included.
+ *  4. The switch off: one box per message, as before.
+ *
+ * Stills of each step: test-results/request-response/<step>-<width>.png.
+ */
+import fs from 'node:fs'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { loadHome, seedColumns } from './draft-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
+import { pinPageFlags } from './page-flags'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
+import { PROD } from './thread-leave-stay-helpers'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const PROJECT = `Greenhouse requests ${STAMP}`
+const STILLS = process.env.REQUEST_STILLS ?? 'test-results/request-response'
+const SWITCH = 'threads_request_response'
+const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once', 'threads_keys_below']
+const SERVER_ON = { threads_kept_by_walnut: true, threads_card_stream: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_box_input: true, threads_card_boxes: true, threads_conversation_status: true, threads_requests: true, threads_holding_ack: true, threads_ack_stays: true, threads_reply_said: true, threads_request_response: true }
+const WIDTHS = [1280, 390] as const
+type Width = (typeof WIDTHS)[number]
+const TAG: Record<Width, string> = { 1280: 'a', 390: 'b' }
+const HEATER = 1
+const threadId = (w: Width, n: number) => `th-0000000e${TAG[w]}0${n}0`
+const msg = (w: Width, card: number, n: number) => `tm-0000000e${TAG[w]}${card}0${n}`
+
+const now = Date.now()
+const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
+const made: string[] = []
+const lead = { task: '', sid: '' }
+let releaseServer: RestoreServerFlags | undefined
+
+/** One message of his and the answer to it, stored as the store writes it; `only`: the answer kept as a reply alone. */
+function asked(id: string, req: number, minAgo: number, text: string, answer: string | null, more: Record<string, unknown> = {}, { read = false, only = false } = {}) {
+  const when = at(minAgo - 4)
+  const acted = read ? { acted: { how: 'ack', at: at(minAgo - 5) } } : {}
+  return {
+    id, at: at(minAgo), text, via: 'chat', req, round: 'A', readsNothing: true, ...(read ? { readAt: at(minAgo - 5) } : {}),
+    ...(answer ? { ...(only ? {} : { answer: { text: answer, at: when, part: true } }), replies: [{ name: 'A1', id: id.replace('tm-', 'rp-'), at: when, filedAt: when, kind: 'answer', text: answer, from: only ? 'summary' : 'answer', placed: true, ...acted }] } : {}), ...more,
+  }
+}
+const heater = (w: Width) => ({
+  id: threadId(w, HEATER), title: `The greenhouse heater stops at night ${STAMP}`, titled: true, state: 'working', createdAt: at(90), updatedAt: at(5),
+  latest: 'Cause found, the pump now starts ten minutes later',
+  messages: [
+    asked(msg(w, 1, 1), 1, 80, 'that heater went off again in the middle of the night, what is going on', 'At 2 AM the pump and the heater start together, draw more than the switch allows, and it cuts out.', { asks: 'Why does the heater stop at night?' }, { read: true }),
+    asked(msg(w, 1, 2), 2, 70, 'so can the pump come on a bit later then, not together with it', 'Yes. The pump now starts at 2:10, so the two never start together.', { asks: 'Can the pump start later?', followsTo: msg(w, 1, 1) }),
+    asked(msg(w, 1, 3), 3, 58, 'it was off for so long last night, did the flowers freeze', 'No. The coldest it got was 9 degrees, and these are hurt only below 5.', { asks: 'Did the flowers freeze?' }),
+    asked(msg(w, 1, 4), 4, 25, 'wait I did not get that, so why does it stop', 'One switch carries 3000 watts. The heater takes 2000 and the pump 1500 as it starts: 3500 together, so it cuts out.', { asks: 'Why does the heater stop?', sameAs: msg(w, 1, 1) }),
+    asked(msg(w, 1, 5), 5, 10, 'should we just swap in a bigger switch', null, { asks: 'Should we fit a bigger switch?' }),
+  ],
+})
+/** His card of 2026-12-24: messages he acknowledged whose answers the thread keeps only as replies, and one still to read. */
+const OLD = 2
+const seedlings = (w: Width) => ({
+  id: threadId(w, OLD), title: `Moving the seedlings ${STAMP}`, titled: true, state: 'answered', createdAt: at(6000), updatedAt: at(20), latest: 'They go out on Saturday',
+  messages: [
+    asked(msg(w, 2, 1), 1, 6000, `Moving the seedlings ${STAMP}`, 'On Saturday morning, after the last cold night.', {}, { read: true, only: true }),
+    asked(msg(w, 2, 2), 2, 150, 'and the peppers', 'A week later, they want warmer soil.', {}, { read: true }),
+    asked(msg(w, 2, 3), 3, 40, 'who carries the trays', 'Two of us, twelve trays each.', {}),
+  ],
+})
+
+test.describe.configure({ mode: 'serial' })
+test.setTimeout(240_000)
+
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(300_000)
+  if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
+  const { walnutHome, fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
+  releaseServer = await holdServerFlags(request, walnutHome, SERVER_ON)
+  made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Greenhouse ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
+  lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
+  made.push(lead.task)
+  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [heater(w), seedlings(w)]))
+  await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead.task })
+  await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
+  await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
+})
+test.afterAll(async ({ request }) => {
+  await releaseServer?.(request)
+  for (const id of [...made].reverse()) await removeTask(request, id)
+})
+
+async function openCard(page: Page, width: Width, id: string, on = true): Promise<Locator> {
+  await page.setViewportSize({ width, height: 1000 })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, on ? [...PAGE_ON, SWITCH] : PAGE_ON, on ? [] : [SWITCH])
+  await seedColumns(page, [lead.sid])
+  await loadHome(page)
+  const view = page.locator(`.main-page-session-column .session-panel[data-session-id="${lead.sid}"]`).getByTestId('threads-only-view')
+  await expect(view.locator('[data-testid="org-thread"]').first()).toBeVisible({ timeout: 30_000 })
+  const card = view.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
+  for (let i = 0; i < 6 && !(await card.count()); i++) {
+    const shut = view.locator('[data-testid="org-thread-group-head"][aria-expanded="false"]')
+    if (!(await shut.count())) break
+    await shut.first().click()
+    // Its cards draw after the press: looked for first, or the next group is pressed too.
+    await card.first().waitFor({ timeout: 2_000 }).catch(() => undefined)
+  }
+  await expect(card).toHaveCount(1, { timeout: 15_000 })
+  const show = card.getByTestId('org-thread-show')
+  if (await show.count()) await show.first().click()
+  await expect(card.getByTestId('org-thread-boxes')).toBeVisible()
+  await card.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  return card
+}
+const cardN = (card: Locator, n: number) => card.locator(`[data-request][data-n="${n}"]`)
+async function still(page: Page, card: Locator, name: string, width: Width): Promise<void> {
+  fs.mkdirSync(STILLS, { recursive: true })
+  const b = (await card.boundingBox())!
+  const view = page.viewportSize()!
+  const x = Math.max(0, b.x - 8), y = Math.max(0, b.y - 8)
+  await page.screenshot({ path: `${STILLS}/${name}-${width}.png`, clip: { x, y, width: Math.min(1280, view.width - x, b.width + 16), height: Math.max(1, Math.min(view.height, b.y + b.height + 8) - y) }, animations: 'disabled' })
+}
+/** Every part of a card's requests that runs past its edge or lies on another. */
+const faults = (card: Locator) => card.evaluate((el) => {
+  const out: string[] = []
+  for (const box of Array.from(el.querySelectorAll('[data-request]'))) {
+    const b = box.getBoundingClientRect()
+    const parts = Array.from(box.querySelectorAll('.org-request-name, .org-request-asks, .org-request-meta, .org-request-said > .org-request-when, .org-thread-bubble, .org-request-words'))
+      // Narrow, an answer runs round its label on purpose.
+      .filter((x) => !(x.matches('.org-request-words') && getComputedStyle(x.parentElement!).display === 'flow-root'))
+    const said = (x: Element) => (x.textContent ?? '').slice(0, 30)
+    for (const p of parts) { const r = p.getBoundingClientRect(); if (r.left < b.left || r.right > b.right) out.push(`"${said(p)}" is outside its card`) }
+    for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) {
+      const p = parts[i]!.getBoundingClientRect(), q = parts[j]!.getBoundingClientRect()
+      if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1) out.push(`"${said(parts[i]!)}" lies on "${said(parts[j]!)}"`)
+    }
+  }
+  return out
+})
+
+for (const w of WIDTHS) {
+  test(`each question is one card with its responses (${w})`, async ({ page }) => {
+    const card = await openCard(page, w, threadId(w, HEATER))
+    await expect(card.locator('[data-request]')).toHaveCount(4)
+    const first = cardN(card, 1)
+    await expect(first.getByTestId('org-request-asks')).toHaveText('Why does the heater stop at night?')
+    await expect(first).toContainText('Asked twice')
+    await expect(first.getByTestId('org-request-asked')).toHaveCount(2)
+    await expect(first.getByTestId('org-request-asked').nth(0)).toContainText('At 2 AM the pump')
+    await expect(first.getByTestId('org-request-asked').nth(1)).toContainText('One switch carries 3000 watts')
+    await expect(first.getByTestId('org-thread-entry-ack')).toHaveCount(1)
+    await expect(cardN(card, 4)).toContainText('No response yet')
+    await expect(cardN(card, 4)).not.toHaveAttribute('data-grey', '')
+    await expect(card.getByTestId('org-thread-ack-all')).toHaveText('Acknowledge 3 requests')
+    await expect(card.locator('.is-card-field textarea')).toHaveAttribute('placeholder', 'New request in this thread')
+    expect(await faults(card)).toEqual([])
+    await still(page, card, '1-card', w)
+    await cardN(card, 2).getByTestId('org-request-follows').click()
+    await expect(first.getByTestId('org-request-asks')).toBeInViewport()
+
+    // A press inside the list may scroll it first: where the cards stand is read from the first one's top.
+    // One press reads the card; its Undo gives it back; nothing moves.
+    const top = async () => (await cardN(card, 2).evaluate((el) => el.getBoundingClientRect().top)) - (await first.evaluate((el) => el.getBoundingClientRect().top))
+    const before = await top()
+    await first.getByTestId('org-thread-entry-ack').click()
+    await expect(first).toHaveAttribute('data-ack-stay-box', '')
+    await expect(card.getByTestId('org-thread-ack-all')).toHaveText('Acknowledge 2 requests')
+    expect(Math.abs((await top()) - before)).toBeLessThan(1)
+    await still(page, card, '2-acknowledged', w)
+    await first.getByRole('button', { name: /undo/i }).click()
+    await expect(card.getByTestId('org-thread-ack-all')).toHaveText('Acknowledge 3 requests')
+    await card.getByTestId('org-thread-ack-all').click()
+    await expect(cardN(card, 3).getByTestId('org-thread-entry-ack')).toBeHidden()
+    await still(page, card, '3-all-acknowledged', w)
+  })
+
+  test(`opened from Load earlier, each of his messages has its response (${w})`, async ({ page }) => {
+    const card = await openCard(page, w, threadId(w, OLD))
+    await expect(card.locator('[data-request]')).toHaveCount(1)
+    await card.getByTestId('org-thread-history').click()
+    await expect(card.locator('[data-request]')).toHaveCount(3)
+    await expect(cardN(card, 1)).toContainText('On Saturday morning')
+    await expect(cardN(card, 2)).toContainText('they want warmer soil')
+    expect(await faults(card)).toEqual([])
+    await cardN(card, 1).evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await still(page, card, '4-earlier', w)
+    // Everything read and drawn anew: the first Request keeps its head and his words, though they are the thread's title.
+    await cardN(card, 3).getByTestId('org-thread-entry-ack').click()
+    await expect(cardN(card, 3)).toHaveAttribute('data-ack-stay-box', '')
+    const anew = await openCard(page, w, threadId(w, OLD))
+    if (!(await cardN(anew, 1).count())) await anew.getByTestId('org-thread-history').click()
+    await expect(cardN(anew, 1).getByTestId('org-request-line')).toHaveText(/^Request 1/)
+    await expect(cardN(anew, 1)).toContainText(`Moving the seedlings ${STAMP}`)
+  })
+}
+
+test('the switch off: one box per message, no Request', async ({ page }) => {
+  const card = await openCard(page, 1280, threadId(1280, HEATER), false)
+  await expect(card.locator('[data-request]')).toHaveCount(0)
+  await expect(card).not.toContainText('Request 1')
+})

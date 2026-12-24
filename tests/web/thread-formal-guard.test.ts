@@ -255,7 +255,7 @@ describe('every surface draws the formal thread', () => {
     expect(row).toMatch(/\{\(open \|\| edit\.editing\) && \(\s*<div id=\{id\} className="org-thread-description"/)
     const boxes = read('web/src/components/org/thread-card-boxes.tsx')
     expect(boxes).toContain('const formal = useCardNames() && !compact;')
-    expect(boxes).toContain('formal ? withDescription(given, described)')
+    expect(boxes).toContain('formal ? withDescription(all, described)')
     // Decided once per card and handed to its head and its boxes (review r1, P3).
     const node = read('web/src/components/org/OrgThreads.tsx')
     expect(node).toContain('cardDescriptionOf(t)')
@@ -292,13 +292,13 @@ describe('every surface draws the formal thread', () => {
     expect(boxes).toContain('setEarlierOpen(!earlierOpen);\n  };')
     // Its press either way holds the open boxes where they were.
     expect(boxes).toMatch(/keep\.current = \{ el, top: el\?\.getBoundingClientRect\(\)\.top \?\? 0 \};/)
-    expect(boxes).toMatch(/if \(k\?\.el\?\.isConnected\) keepAt\(k\.el, k\.top\);\n\s*\}, \[earlierOpen\]\);/)
+    expect(boxes).toMatch(/if \(k\?\.el\?\.isConnected\) keepAt\(k\.el, k\.top\);\n(?:.*\n){3}\s*\}, \[earlierOpen\]\);/)
     // keepAt scrolls the list by the drift, the keepers told first and the write marked.
     expect(read('web/src/hooks/scroll-jump.ts')).toMatch(/export function keepAt\([^\n]*\n[^}]*if \(!box \|\| Math\.abs\(drift\) < 0\.5\) return;\s*tellKeepers\(box\);\s*markProgrammaticScroll\(box\);\s*box\.scrollTop \+= drift;\s*\}/)
     // ONE time line: Load earlier holds only its prefix, the rest drawn in time order (P1).
     expect(boxes).toContain('formal ? timeLineOf(drawn, boxes.earlier)')
-    expect(ground).toContain('{above.map((b) => row(b, true))}')
-    expect(ground).toContain('{inLine.map(({ b, earlier }) => row(b, earlier))}')
+    expect(ground).toContain('{rows(above.map((b) => ({ b, earlier: true })))}')
+    expect(ground).toContain('{rows(inLine)}')
     // The control stays, so his focus stays on it: nothing moves it to a box loaded (P2 held by the control itself).
     const press = boxes.slice(boxes.indexOf('const keep = useRef'), boxes.indexOf('}, [earlierOpen]);'))
     expect(press).toContain('const foldEarlier = ')

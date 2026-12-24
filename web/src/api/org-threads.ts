@@ -59,6 +59,10 @@ export interface OrgThreadMessage {
   };
   /** The ask it answers; `stale`: the thread asked something else by then. */
   answers?: { ask_id: string; stale?: boolean };
+  /** threads_request_response: what it asks in the agent's one plain line, and the messages it asks again (`sameAs`) or builds on (`followsTo`). */
+  asks?: string;
+  sameAs?: string;
+  followsTo?: string;
 }
 
 export interface OrgThreadMove {

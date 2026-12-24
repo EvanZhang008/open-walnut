@@ -266,7 +266,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     // whole once the server says it read it (stayLastBox, boxPressAnswered; 2026-12-08 review R1).
     const box = opts?.box;
     const whole = how === 'ack' && box === undefined;
-    const last = how === 'ack' && box !== undefined && seen.length === 1;
+    const last = how === 'ack' && box !== undefined && seen.length > 0;
     const boxes = row && (how === null || last) && !opts?.quiet && seen.length ? seen.map((a) => a.id) : undefined;
     const at = Object.fromEntries(seen.map((a) => [a.id, a.at]));
     // His Snooze on a list that holds every press: the card greys "Snoozed" in place (staySnoozed), never taken away.
@@ -283,7 +283,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
       focusOnward(threadId, whole ? CARD_ROWS : ENTRY_ROWS, onward, !whole);
       if (boxes) boxSeen.current.set(threadId, all);
       else boxSeen.current.delete(threadId);
-      setHeld((h) => ({ key: h.key, m: whole ? stayAcked(h.m, row!, Date.now()) : last ? stayLastBox(h.m, row!, boxes![0]!, Date.now(), at) : stayBoxes(h.m, row!, boxes!, Date.now(), false, at) }));
+      setHeld((h) => ({ key: h.key, m: whole ? stayAcked(h.m, row!, Date.now()) : last ? stayLastBox(h.m, row!, boxes!, Date.now(), at) : stayBoxes(h.m, row!, boxes!, Date.now(), false, at) }));
     }
     let none = false;
     // A press on boxes of a card staying for him whose read the server files as taking the card from

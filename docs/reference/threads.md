@@ -394,6 +394,14 @@ yet. "Every experiment on" turns it on.
   place; one in a form nothing can read is left out, and the line stands. `same-question.ts` headsOf is
   the one reading of `sameAs` (a pointer to a message not on the thread, or in a circle, joins nothing),
   for the card's drawing alone: every status, count and Acknowledge goes by each stored request.
+  The card (`RequestCard.tsx`, which boxes: `request-runs.ts`; with `threads_keys_below`, never the one box above
+  a chat) draws one white card per Request, in the place of its first box: "Request 2" (its place by when it was
+  first asked, not the `#57`), the plain line, "Asked twice" or a link "Follow-up to Request 1", then each time he
+  asked with its Response under it, and one last row whose Acknowledge reads every Response there in one write.
+  The card's own key counts Requests. A Request hides behind Load earlier whole or not at all, and opened from
+  there it shows its Responses, one stored only as a reply under his message included. What he has in front of him
+  never regroups: a box that joins later stays apart until the card is drawn anew (`drawn-open.ts` `runs`). His
+  "ok, thanks" and a decision keep their own box; words with no `asks` (older threads) show "Request 2" alone.
 - **What agents are taught** (stage 3d, 2026-12-10), only while it is in force with numbered
   requests on: `update` among the card rules' states and one sentence right after them
   (`thread-rules.ts` `SAID_STATES`, `SAID_RULE`, `session-context.ts` `withSaid`; 204 bytes, on top

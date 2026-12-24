@@ -92,6 +92,8 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
 }) {
   // Not sent: true, or the words that say why (thread-follow-up-send.ts FollowUpRefused).
   const [failed, setFailed] = useState<boolean | string>(false);
+  // Each question of his is a Request of the thread: what he types in the card's own field starts one.
+  const asRequests = useExperimental('threads_request_response');
   const goesTo = otherOwner(cardOwner, owner);
   const [sentTo, setSentTo] = useState<string | false>(false);
   const typedOn = useRef(false);
@@ -105,7 +107,7 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
   return (
     <div className={`org-thread-follow${box ? ' org-thread-box-follow' : ''}${filesUnder ? ' is-card-field' : ''}`} data-testid={box ? 'org-thread-box-follow' : 'org-thread-follow'} aria-label={named} role="group" {...(filesUnder ? { 'data-files-under': filesUnder } : {})} {...(stayLive ? STAY_LIVE : {})}>
       <ReplyComposer
-        placeholder={placeholder ?? (box ? 'Follow up\u2026' : 'Follow up on this request')}
+        placeholder={placeholder ?? (box ? 'Follow up\u2026' : asRequests ? 'New request in this thread' : 'Follow up on this request')}
         draftKey={draft ?? (box ? boxDraftKey(threadId, box.key) : cardDraftKey(threadId))}
         sessionId={sessionId}
         {...(owner ? { taskId: owner.id } : {})}

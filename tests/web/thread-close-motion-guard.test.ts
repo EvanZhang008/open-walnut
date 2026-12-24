@@ -327,7 +327,8 @@ describe('every surface that draws thread cards runs the shared close motion', (
     for (const f of GREYS_IN_PLACE) expect(threadElements(codeOf(f)), f).toEqual([])
     expect(codeOf('web/src/components/sessions/chat-thread-card.tsx')).not.toMatch(/\buseLeaveMotion\(/)
     // The card's "Acknowledge n replies" beside an open decision (ackEachBox) presses each box's own: the rows are the boxes'.
-    const PRESSES_BOXES = ['web/src/components/org/CardAckAll.tsx']
+    // Holding words seen on his screen (thread-box-seen.ts) is no press of his: a quiet write, no row of its own.
+    const PRESSES_BOXES = ['web/src/components/org/CardAckAll.tsx', 'web/src/components/org/thread-box-seen.ts']
     for (const f of PRESSES_BOXES) expect(threadElements(codeOf(f)).filter((e) => /^org-thread-entry/.test(e.testid)), f).toEqual([])
     const listed = /\backAnswersPatch\(\[/
     const files = FILES.filter((f) => listed.test(codeOf(f)) && !PREDICT_ONLY.includes(f) && !GREYS_IN_PLACE.includes(f) && !PRESSES_BOXES.includes(f))
@@ -414,6 +415,7 @@ describe('what his own acknowledge draws below its copy waits until the copy lea
       'web/src/components/org/OrgThreads.tsx',
       'web/src/components/org/OrgThreadsByState.tsx',
       'web/src/components/org/OrgThreadsFlat.tsx',
+      'web/src/components/org/RequestCard.tsx',
       'web/src/components/org/ThreadCompactBox.tsx',
       'web/src/components/org/ThreadGroupHead.tsx',
       'web/src/components/org/ThreadTriageGroup.tsx',
