@@ -9,7 +9,6 @@ import { describe, expect, it } from 'vitest'
 import { THREAD_GROUP_LABELS, threadGroupOf } from '../../src/core/org/thread-groups.js'
 import { listedForHim } from '../../src/core/org/thread-view.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { doneKind } from '../../src/core/org/thread-done-kind.js'
 import { STATUS5_WORDS } from '../../src/core/org/thread-status5.js'
 import { threadBadge } from '../../web/src/components/org/thread-badge'
 
@@ -38,14 +37,6 @@ describe('a card that owes him an answer never reads finished', () => {
   it('after it (the store set working): the working word, from the state alone', () => {
     const t = card(true, 'working', true)
     expect(badge(t)).toMatchObject({ group: 'working', label: THREAD_GROUP_LABELS.working })
-  })
-
-  it('a decision his question set aside (Not decided yet): never "Done", nor when the node said done on it', () => {
-    for (const doneAt of [undefined, at(13)]) {
-      const t = { ...card(false), askAfterAnswer: { patch: { state: 'needs', ask: 'Which hinge?' }, by: 'task:garden', at: at(12), for: 'tm-c00002' }, ...(doneAt ? { doneAt } : {}) } as unknown as OrgThread
-      expect(doneKind(t)).toBe(false)
-      expect(badge(t)).toMatchObject({ group: 'read', label: STATUS5_WORDS.read })
-    }
   })
 
   it('a card that owes nothing is his to read the same', () => {

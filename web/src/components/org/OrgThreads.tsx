@@ -93,7 +93,7 @@ import { askThreadFocus, useFocusedThread } from './thread-focus';
 import { AskCard } from '@/components/actions/ActionNeeded';
 import { AskCardFrame } from '@/components/actions/AskCard';
 import { NoticeClose } from '@/components/common/NoticeClose';
-import { THREAD_CLOSE_LABEL, ThreadFoldedItem, UNDECIDED_TITLE, undecided, useThreadFold } from './thread-fold';
+import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fold';
 import { useTurnGroups } from './turn-groups';
 import type { FoldPlace } from './thread-fold-default';
 import { closedReason, type Writers } from './closed-reason';
@@ -511,7 +511,6 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           </>)}
           {/* Where it came from, on every card: this task's own (his message, or its agent opened it), or a task below (thread-origin.ts). */}
           {!movedLine && <><span className="org-thread-from" data-testid="org-thread-from" data-origin={origin.from} title={origin.hover}>{origin.words}</span>{META_DOT}</>}
-          {undecided(t) && <span className="org-thread-undecided" data-testid="org-thread-undecided" title={UNDECIDED_TITLE}>Not decided yet{META_DOT}</span>}
           {back && <span className="org-thread-back" data-testid="org-thread-back-from-known" title="You acknowledged it while its work ran; it came back with something new">New since you acknowledged{META_DOT}</span>}
           {writer && <span className="org-thread-writer" data-testid="org-thread-writer" title={`${writer} wrote on this thread last`}><span className="org-thread-writer-lead">Updated </span>by {writer}</span>}{writer && META_DOT}
           {known

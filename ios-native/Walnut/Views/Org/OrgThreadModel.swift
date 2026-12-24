@@ -153,11 +153,6 @@ enum OrgThreadModel {
     /// On his Watching list now (server thread-view.ts watchedNow): open and watched.
     static func watchedNow(_ t: OrgThread) -> Bool { watch(t) != nil && t.closed == nil }
 
-    /// His question set its decision aside: the card says so until he decides or asks for the choices
-    /// (web thread-fold.tsx `undecided`; tests/web/ios-thread-undecided-parity.test.ts).
-    static func undecided(_ t: OrgThread) -> Bool { t.askAfterAnswer != nil && t.state != "needs" && t.closed == nil }
-    static let undecidedLabel = "Not decided yet"
-
     /// Its watch, the older `pinned` of an older server read as one.
     static func watch(_ t: OrgThread) -> OrgThread.Watched? { t.watched ?? t.pinned }
 

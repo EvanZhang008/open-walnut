@@ -48,6 +48,8 @@
  */
 import type { Task } from '../types.js';
 import type { OrgThread } from './threads-model.js';
+import { answerBeforeAskNow } from './answer-before-ask-switch.js';
+import { wroteSinceNeeds } from './thread-return.js';
 import { log } from '../../logging/index.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { rethrowFrozenWrite } from './frozen-read.js';
@@ -104,6 +106,8 @@ export function takenAskHeld(task: TakenTask, threads: readonly OrgThread[], tak
   const by = replacedBy(card, threads);
   if (by && ((asksHim(by) && !asideNotByHim(by)) || closedOnHisWord(by))) return 'replaced';
   if (card && closedOnHisWord(card) && !card.movedTo) return 'his_close';
+  // His reply on that card ended the decision (threads_answer_before_ask): nothing puts it back by itself, only the task asking anew.
+  if (card && answerBeforeAskNow() && !asksHim(card) && wroteSinceNeeds(card)) return 'his_word';
   // The only decision the task asked since: any word of his on a card of the task, as before.
   const alone = all.length === 1 && !taken.next_at;
   if (alone ? threads.some((t) => t.messages.some((m) => hisOwnMessage(m) && Date.parse(m.at) >= since)) : hisWordOn(taken, all, threads, card, since)) return 'his_word';

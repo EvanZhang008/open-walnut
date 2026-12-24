@@ -5,7 +5,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { decidesInWords } from '../../src/core/org/thread-decision-words.js'
+import { picksChoice } from '../../src/core/org/thread-return.js'
 import { optionWithWords, pressOption, withOption, type AnswerFields, type WordsSend } from '../../web/src/components/org/answer-fields'
 
 const taken = async () => true
@@ -44,9 +44,10 @@ describe('an option and his words', () => {
 
   it('decides, even when the words ask something', () => {
     const options = [{ label: 'After the rain' }, { label: 'No' }]
-    expect(decidesInWords(optionWithWords('After the rain', 'Why is Sunday not possible?'), options)).toBe(true)
-    expect(decidesInWords(optionWithWords('No', 'can you explain it again?'), options)).toBe(true)
-    expect(decidesInWords('Why is Sunday not possible?', options)).toBe(false)
+    const card = { options: options.map((o, i) => ({ id: `o${i + 1}`, ...o })) }
+    expect(picksChoice(card, optionWithWords('After the rain', 'Why is Sunday not possible?'))).toBe(true)
+    expect(picksChoice(card, optionWithWords('No', 'can you explain it again?'))).toBe(true)
+    expect(picksChoice(card, 'Why is Sunday not possible?')).toBe(false)
   })
 })
 

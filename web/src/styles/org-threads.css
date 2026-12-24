@@ -307,7 +307,6 @@
 .org-thread-known-what { color: var(--fg-secondary); }
 .org-thread-known-ends { font-size: var(--font-size-xs); color: var(--fg-muted); }
 .org-thread-back { color: var(--accent); }
-.org-thread-undecided { color: var(--fg-secondary); }
 
 /* A card of a task below says its group on its title line (ThreadState, thread-badge.ts), the
    group's dot and word as the node's own cards: its question has no dot of its own. */

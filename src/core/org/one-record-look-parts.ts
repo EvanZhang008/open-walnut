@@ -19,10 +19,10 @@ export type OrgThread = StoredThread & { listed?: string };
 export type ThreadReply = Stored & { choices?: AskOption[]; handedTo?: string[]; placed?: true; snoozed?: ReplySnooze };
 export const validReplies = valid as (rs: unknown) => ThreadReply[];
 
-type AskPlace = { state?: string; closed?: unknown; askedIn?: { answered?: unknown }; askAfterAnswer?: unknown; foldedUnder?: unknown };
+type AskPlace = { state?: string; closed?: unknown; askedIn?: { answered?: unknown }; foldedUnder?: unknown };
 /** A question of the node still waits on him: until he answers it, or the task that asked settles it. Pure. */
 export function askStands(r: ThreadReply, t: AskPlace): boolean {
-  const aside = (!!t.askedIn && !t.askedIn.answered) || (t.state !== 'needs' && (!!t.askAfterAnswer || !!t.foldedUnder));
+  const aside = (!!t.askedIn && !t.askedIn.answered) || (t.state !== 'needs' && !!t.foldedUnder);
   return r.kind === 'ask' && !t.closed && !t.askedIn?.answered && !actSettlesDecision(r.acted?.how) && !aside;
 }
 

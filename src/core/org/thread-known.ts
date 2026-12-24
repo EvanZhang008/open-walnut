@@ -17,7 +17,7 @@
  *
  * Pure and web-safe: the web and the server group by the same rule (thread-groups.ts).
  */
-import { neverReadsDone } from './thread-done-kind.js';
+import { owesAnswer } from './thread-done-kind.js';
 import { hasThreadNews, lineWordsSinceAck, readsAsReaction, snoozedNow, watchedNow, type AckPlace, type AckPlaced, type ViewThread } from './thread-view.js';
 
 /**
@@ -36,8 +36,6 @@ export interface AckWaits {
   replies: boolean;
   /** A decision letter it holds still waits. */
   letter: boolean;
-  /** A decision set aside while he asked about it (thread-held-ask.ts): he has not made it. */
-  undecided?: boolean;
 }
 
 type AckShape = Pick<ViewThread, 'closed' | 'ackedAt' | 'messages' | 'ackPlaced'> & { state: string };
@@ -67,10 +65,10 @@ export const saidMoreSinceAck = (t: ViewThread): boolean => !!t.ackedAt && !!t.r
  * Its result is his and he owes nothing on it: over for him, Done at once (2026-12-23, the user: "if
  * already acked, why still show?"). The node said its result is in (answered) or he acknowledged that
  * result, and the node has not moved it since; it still can (`place`, or its next words). One that
- * still owes him an answer, or a decision his question set aside, is not over (neverReadsDone). Whether every word on it is read is the caller's to ask. Pure.
+ * still owes him an answer is not over (owesAnswer). Whether every word on it is read is the caller's to ask. Pure.
  */
 export function resultOver(t: ViewThread & { state: string }): boolean {
-  if (t.closed || neverReadsDone(t)) return false;
+  if (t.closed || owesAnswer(t)) return false;
   if (t.state === 'answered') return true;
   return isKnown(t) && t.ackedResult !== false && placedSinceAck(t)?.by !== 'node' && !saidMoreSinceAck(t);
 }

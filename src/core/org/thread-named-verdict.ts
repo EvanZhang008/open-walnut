@@ -3,7 +3,6 @@
  * without that module: the merge's refusal names a supersedes write only where this verdict is
  * replace (thread-merge-way.ts). Pure.
  */
-import { staysAside } from './thread-held-ask.js';
 import type { OrgThread, ThreadWriter } from './threads-model.js';
 import { heldWhy, type HeldWhy } from './thread-ended.js';
 
@@ -12,8 +11,8 @@ export function writerTask(by: ThreadWriter): string | null {
   return by.startsWith('task:') ? by.slice(5) : null;
 }
 
-/** Why a named thread is not taken off: he asked about it and has not said he wants to decide (`aside`: thread-held-ask.ts), or something of his is on it. */
-export type NamedRefusedWhy = 'aside' | HeldWhy;
+/** Why a named thread is not taken off: something of his is on it. */
+export type NamedRefusedWhy = HeldWhy;
 
 /** What a thread named in `supersedes`, beyond the writer's own asks, comes to (namedVerdict). */
 export type NamedVerdict = { verdict: 'replace' | 'nothing' } | { verdict: 'refuse'; why: NamedRefusedWhy };
@@ -44,9 +43,7 @@ export function namedHeldWhy(t: OrgThread, writer: string, now: number): HeldWhy
 export function namedVerdict(t: OrgThread, writer: string, now: number = Date.now()): NamedVerdict {
   if (t.closed || t.movedTo) return { verdict: 'nothing' };
   const showsAsk = !!t.reportAsk || !!(t as { heldAsk?: unknown }).heldAsk;
-  if (t.state !== 'needs' && !t.askAfterAnswer && !showsAsk) return { verdict: 'nothing' };
-  // He asked about it and has not said he wants to decide: another card never puts it before him (thread-held-ask.ts).
-  if (staysAside(t)) return { verdict: 'refuse', why: 'aside' };
+  if (t.state !== 'needs' && !showsAsk) return { verdict: 'nothing' };
   const held = namedHeldWhy(t, writer, now);
   return held ? { verdict: 'refuse', why: held } : { verdict: 'replace' };
 }

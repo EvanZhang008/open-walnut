@@ -26,11 +26,12 @@
  * that waits on him: on any other write it is refused, never ignored.
  */
 import { pointsElsewhere, type DecisionWords } from '../ask-decision.js';
-import { asItAsks, sameDecisionExactly, threadWords } from './ask-alike.js';
-import { staysAside } from './thread-held-ask.js';
+import { sameDecisionExactly, threadWords } from './ask-alike.js';
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
 import { movedAway, setReply, ThreadError } from './threads-model.js';
 import { answerUnread, heldWhy, holdsHim, replacedLine, type HeldWhy } from './thread-ended.js';
+import { answerFirstWords, endedUnanswered } from './thread-return.js';
+import { oneDecision } from '../ask-decision.js';
 import { namedHeldWhy, namedVerdict, writerTask, type NamedRefusedWhy } from './thread-named-verdict.js';
 
 // The verdict on a named card lives where the merge's refusal reads it too (thread-merge-way.ts), outside this module's cycle.
@@ -40,11 +41,10 @@ import { clause } from '../../utils/format.js';
 export const SEPARATE_REASON_MIN = 10;
 
 /** A card's question and choices, and its words (what they point at). */
-export interface AskedOn extends DecisionWords { about?: string }
-const askedOn = (t: OrgThread): AskedOn => ({ ...threadWords(t), ask: threadWords(t).ask ?? t.title, about: [t.title, t.ask, t.reply].filter(Boolean).join('\n') });
+export interface AskedOn extends DecisionWords { about?: string; /** The card's summary, which states the decision when the write names no `ask`. */ summary?: string; /** Its title: the open route takes no `ask`, so a new card's question is often there. */ title?: string }
+const askedOn = (t: OrgThread): AskedOn => ({ ...threadWords(t), ask: threadWords(t).ask ?? t.title, title: t.title, ...(t.reply ? { summary: t.reply } : {}), about: [t.title, t.ask, t.reply].filter(Boolean).join('\n') });
 
-export interface OpenAsk { id: string; kind: 'thread' | 'letter'; title: string; /** Its question and choices, to tell one decision from another. */ asks?: AskedOn; /** Set aside while he asks about it (thread-held-ask.ts). */ aside?: true }
-
+export interface OpenAsk { id: string; kind: 'thread' | 'letter'; title: string; /** Its question and choices, to tell one decision from another. */ asks?: AskedOn; /** His reply ended it there and has no answer yet (thread-return.ts endedUnanswered): asked on no other card first. */ ended?: true }
 
 /**
  * The writer task's threads waiting on him in this file, or holding a letter of its own whose buttons
@@ -64,9 +64,9 @@ export function ownNeedsThreads(file: ThreadsFile, taskId: string, except?: stri
   return file.threads
     .filter((t: OrgThread) => t.id !== except && !t.closed && !t.movedTo && !otherItem(t, ref)
       && (((t.opener?.by === by || t.letter?.task === taskId)
-        && (t.state === 'needs' || !!t.askAfterAnswer || (!!t.letter && t.letter.task === taskId && t.state !== 'pending' && !!openLetters?.has(t.letter.id))))
-        || sameTask(t)))
-    .map((t) => ({ id: t.id, kind: 'thread' as const, title: t.title, asks: askedOn(asItAsks(t)), ...(staysAside(t) ? { aside: true as const } : {}) }));
+        && (t.state === 'needs' || (!!t.letter && t.letter.task === taskId && t.state !== 'pending' && !!openLetters?.has(t.letter.id))))
+        || sameTask(t) || ((t.opener?.by === by || taskId === file.taskId) && endedUnanswered(t, true))))
+    .map((t) => ({ id: t.id, kind: 'thread' as const, title: t.title, asks: askedOn(t), ...(endedUnanswered(t, true) ? { ended: true as const } : {}) }));
 }
 
 /** The tasks an ask names: its own input's, and on an update the thread's (`except`) too. */
@@ -96,14 +96,15 @@ function sameDecision(o: OpenAsk, asks: AskedOn): boolean {
 /** Why the write is refused, or null. `others`: the writer's other open asks; `asks`: what the write asks him. Pure. */
 export function otherAsksRefusal(others: readonly OpenAsk[], input: { supersedes?: unknown; separate_reason?: unknown }, asks: AskedOn): string | null {
   if (!others.length) return null;
+  // Its choices left the card with his reply, so the question alone is compared; naming it as replaced does not let it past: he is answered first. A reason why it is another decision does.
+  const apart = typeof input.separate_reason === 'string' && input.separate_reason.trim().length >= SEPARATE_REASON_MIN;
+  const ended = !apart && others.find((o) => o.ended && ([asks.ask, asks.title].some((ask) => oneDecision({ ask: o.asks?.ask }, { ask })) || oneDecision({ ask: o.asks?.summary }, { ask: asks.summary })));
+  if (ended) return `Not handed to the user: on ${ended.id} ("${ended.title.slice(0, 80)}") ${answerFirstWords()} Answer him there; a decision still needed then goes on that card.`;
   const named = new Set(Array.isArray(input.supersedes) ? input.supersedes.filter((x): x is string => typeof x === 'string') : []);
-  const left = others.filter((o) => !named.has(o.id) && sameDecision(o, asks));
+  const left = others.filter((o) => !o.ended && !named.has(o.id) && sameDecision(o, asks));
   if (!left.length) return null;
-  if (typeof input.separate_reason === 'string' && input.separate_reason.trim().length >= SEPARATE_REASON_MIN) return null;
+  if (apart) return null;
   const list = left.map((o) => `${o.id} (${o.kind}: "${o.title.slice(0, 80)}")`).join('; ');
-  const aside = left.find((o) => o.aside);
-  if (aside) return `Not handed to the user: he asked about ${aside.id} ("${aside.title.slice(0, 80)}") and that card still holds it. The same decision is never asked on another card: answer him there, and ask it again on that card with his answer. `
-    + `Another decision: pass separate_reason (${SEPARATE_REASON_MIN}+ characters) saying how it differs.`;
   return `Not handed to the user: your task still asks them ${left.length === 1 ? 'this' : 'these'} too: ${list}. One matter is asked `
     + 'in one place. Pass supersedes with the ids this one replaces (they leave the user\'s Needs you), or separate_reason '
     + `(${SEPARATE_REASON_MIN}+ characters) saying why they are other decisions. (Not in your tool list? walnut tools call thread_create with "supersedes":["${left[0]!.id}"].)`;
@@ -112,7 +113,7 @@ export function otherAsksRefusal(others: readonly OpenAsk[], input: { supersedes
 /** The ids `supersedes` names that are the writer's own open asks (anything else is ignored). */
 export function supersededAsks(others: readonly OpenAsk[], supersedes: unknown): OpenAsk[] {
   const named = new Set(Array.isArray(supersedes) ? supersedes.filter((x): x is string => typeof x === 'string') : []);
-  return others.filter((o) => named.has(o.id));
+  return others.filter((o) => !o.ended && named.has(o.id));
 }
 
 /** The writer task's other open asks: its needs threads here and its decision letters he has not answered. */
@@ -138,30 +139,22 @@ export async function refuseOtherOpenAsks(nodeTaskId: string, by: ThreadWriter, 
   const others = await otherOpenAsks(nodeTaskId, by, except, typeof input.ref === 'string' ? input.ref : undefined, input);
   const why = otherAsksRefusal(others, input, card ? askedOn(card) : {});
   if (why) throw new ThreadError('other_open_asks', 409, why);
-  return namedAsks(others, input.supersedes);
-}
-
-/** The writer's own asks `supersedes` names; one set aside while he asks about it is refused by name. */
-function namedAsks(others: readonly OpenAsk[], supersedes: unknown): OpenAsk[] {
-  const named = supersededAsks(others, supersedes);
-  const aside = named.find((o) => o.aside);
-  if (aside) throw new ThreadError('bad_input', 409, namedRefusal(aside.id, 'aside'));
-  return named;
+  return supersededAsks(others, input.supersedes);
 }
 
 /** The same for a card that waits on him already. */
 export async function ownSuperseded(nodeTaskId: string, by: ThreadWriter, input: { supersedes?: unknown; ref?: unknown; tasks?: unknown; add_tasks?: unknown }, id: string): Promise<OpenAsk[]> {
-  return namedAsks(await otherOpenAsks(nodeTaskId, by, id, typeof input.ref === 'string' ? input.ref : undefined, input), input.supersedes);
+  return supersededAsks(await otherOpenAsks(nodeTaskId, by, id, typeof input.ref === 'string' ? input.ref : undefined, input), input.supersedes);
 }
 
 /** What the answer of a write that put card `id` before him says of the writer's other open asks. Pure. */
 export function otherAsksWords(id: string, others: readonly OpenAsk[]): string | null {
-  if (!others.length) return null;
-  // One set aside is never taken off by another card (namedAsks), so no call that would be refused is named.
-  const free = others.find((o) => !o.aside);
-  const list = others.slice(0, 5).map((o) => `${o.id} "${o.title.slice(0, 80)}"${o.aside ? ' (set aside while he asks about it)' : ''}`).join('; ');
-  return `Your task still asks him ${others.length === 1 ? 'this' : 'these'} too: ${list}${others.length > 5 ? `; and ${others.length - 5} more` : ''}.`
-    + (free ? ` If ${id} replaces one, take it off: thread_update {"id":"${id}","supersedes":["${free.id}"]}.` : '');
+  // One his reply ended asks him nothing any more.
+  const asks = others.filter((o) => !o.ended);
+  if (!asks.length) return null;
+  const list = asks.slice(0, 5).map((o) => `${o.id} "${o.title.slice(0, 80)}"`).join('; ');
+  return `Your task still asks him ${asks.length === 1 ? 'this' : 'these'} too: ${list}${asks.length > 5 ? `; and ${asks.length - 5} more` : ''}.`
+    + ` If ${id} replaces one, take it off: thread_update {"id":"${id}","supersedes":["${asks[0]!.id}"]}.`;
 }
 
 /** otherAsksWords for a card just written, or null: not waiting on him, his own write, or nothing else asked. Never throws. */
@@ -202,7 +195,6 @@ export function namedRefusal(id: string, why: 'unknown' | 'letter' | 'no_ask' | 
     return `${head}is no open thread of any task: nothing would leave the user's `
       + 'Needs you. Check the id (thread_list, with task for another node), or leave it out.';
   }
-  if (why === 'aside') return `${head}he asked about and has not said he wants to decide: no other card puts it before him. Answer him on ${id}; ask it again there, with his answer.`;
   const place = `waits on the user on "${at?.nodeTitle ?? at?.node}" (${at?.node})${at?.title ? ` as "${at.title.slice(0, 80)}"` : ''}`;
   const ask = `Ask that node (task_send ${at?.node})`;
   return `${head}${place}, and ${HELD_WORDS[why]}: taking it off now would hide that from him. ${ask} to settle that first, or leave it out of supersedes.`;
@@ -289,8 +281,8 @@ export function setAsideNamed(file: ThreadsFile, id: string, line: string, by: T
   if (!t || t.closed || t.movedTo) return { file, out: 'gone' };
   const why = namedHeldWhy(t, writerTask(by) ?? '', Date.parse(at));
   if (why) return { file, out: 'held', why };
-  if (t.state !== 'needs' && !t.askAfterAnswer) return { file, out: 'gone' };
-  const { snoozed: _s, options: _o, reply_sid: _sid, reply_host: _host, askOwner: _owner, askAfterAnswer: _aside, ...rest } = t;
+  if (t.state !== 'needs') return { file, out: 'gone' };
+  const { snoozed: _s, options: _o, reply_sid: _sid, reply_host: _host, askOwner: _owner, ...rest } = t;
   const base: OrgThread = { ...rest, replyAt: at, updatedAt: at };
   // The store's one writer of `reply`: it drops what was kept beside the words it replaces.
   setReply(base, line, by, undefined);
@@ -346,12 +338,11 @@ export async function applySupersedes(nodeTaskId: string, asks: readonly OpenAsk
     const t = file.threads.find((x) => x.id === a.id);
     if (t?.letter && !t.letter.done && t.letter.task === taskId) await settle(t.letter.id);
     // A thread whose answer is his to read keeps it: only one still waiting on him steps aside.
-    // One set aside while he asked about it is on him still (thread-held-ask.ts): what it held goes with the new card.
-    if (t?.state !== 'needs' && !t?.askAfterAnswer) continue;
+    if (t?.state !== 'needs') continue;
     // Judged again inside the lock: a reply of his may have come while the letter was settled (review 2026-11-24).
     const ownLetter = !!t.letter && t.letter.task === taskId;
     const done = await writeThreadsFor(nodeTaskId, (cur) => closeReplaced(cur, a.id, line, by, new Date().toISOString(), ownLetter)).catch(() => 'held' as const);
-    if (done === 'held') await patchThread(nodeTaskId, a.id, { state: 'pending', reply: line, ...(t.askAfterAnswer ? { ask: '' } : {}) }, by).catch(() => null);
+    if (done === 'held') await patchThread(nodeTaskId, a.id, { state: 'pending', reply: line }, by).catch(() => null);
   }
 }
 
@@ -365,9 +356,9 @@ export async function applySupersedes(nodeTaskId: string, asks: readonly OpenAsk
  */
 export function closeReplaced(file: ThreadsFile, id: string, line: string, by: ThreadWriter, at: string, letterSettled = false): { file: ThreadsFile; out: 'closed' | 'held' | 'gone'; changed?: { kind: 'updated'; threadId: string } } {
   const t = file.threads.find((x) => x.id === id);
-  if (!t || t.closed || t.movedTo || (t.state !== 'needs' && !t.askAfterAnswer)) return { file, out: 'gone' };
+  if (!t || t.closed || t.movedTo || t.state !== 'needs') return { file, out: 'gone' };
   if (holdsHim(t, Date.parse(at), letterSettled ? 'letter' : undefined) || answerUnread(t)) return { file, out: 'held' };
-  const { snoozed: _s, options: _o, reply_sid: _sid, reply_host: _host, askAfterAnswer: _aside, ...rest } = t;
+  const { snoozed: _s, options: _o, reply_sid: _sid, reply_host: _host, ...rest } = t;
   const next: OrgThread = { ...rest, replyAt: at, updatedAt: at, closed: { how: 'dropped', at, by, told: true } };
   setReply(next, line, by, undefined);
   return { file: { ...file, threads: file.threads.map((x) => (x.id === id ? next : x)) }, out: 'closed', changed: { kind: 'updated', threadId: id } };

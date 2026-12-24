@@ -32,9 +32,9 @@ enum OrgThreadTriage {
         if g == .read, let word = t.stands, let stands = OrgThreadModel.Group(rawValue: word),
            stands == .working || stands == .waiting { return stands.label }
         if g == .working, awaits(t, now: now) { return label }
-        // A card that still owes him an answer, or a decision he has not made, never reads finished: with an answer for him to read it
-        // is the to-review kind, whatever Done's word is now (web thread-badge.ts neverReadsDone).
-        if g == .read, OrgThreadDoneKind.neverReadsDone(t) { return OrgThreadDoneKind.toReadLabel }
+        // A card that still owes him an answer never reads finished: with an answer for him to read it
+        // is the to-review kind, whatever Done's word is now (server thread-done-kind.ts owesAnswer).
+        if g == .read, OrgThreadDoneKind.owesAnswer(t) { return OrgThreadDoneKind.toReadLabel }
         return OrgThreadModel.stateLabel(t, inView: inView, now: now, doneKinds: doneKinds)
     }
     /// A `forNow` mark older than this is one no turn end cleared (web FOR_NOW_MAX_MS).

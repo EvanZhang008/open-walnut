@@ -129,8 +129,6 @@ export interface OrgThread {
   opener?: { text: string; at: string; from: string; ref?: string; by: string; sid?: string; host?: string };
   /** Put aside until `until` (core/org/thread-view.ts snoozedNow says whether it still is). */
   snoozed?: { until: string; at: string; by: string };
-  /** His question set its decision aside (threads_answer_before_ask): not decided yet, asked again when he wants the choices. */
-  askAfterAnswer?: { at: string; for: string };
   /** On his Watching list, whatever its state, and in its own group too (core/org/thread-view.ts watchingOf). */
   watched?: { at: string; by: string };
   /** When it entered its group, stamped by the server (core/org/thread-entered.ts): the order of a group with threads_feed_stable on. */

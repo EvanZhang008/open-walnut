@@ -57,8 +57,8 @@ import type { ThreadVia } from './thread-row-words.js';
 import { mergedTurnWrites, normalizeTurnWrites } from './turn-write-mark.js';
 import { userKindVerdict, type UserKindInput } from './user-kind.js';
 import { askClarityRefusal, choiceLabels, choiceShapes, needsCardRefusal, questionOfCard, showsDesign, type CardShown } from './ask-clarity.js';
-import { returnRefusal, returnedReply, wroteSinceNeeds } from './thread-return.js';
-import { answerBeforeAskNow, askWaitsOn, setAside, sinceAnswered, staysAside, splitDecision, type HeldAsk } from './thread-held-ask.js';
+import { asksThere, endedReportAsk, picksChoice, returnRefusal, returnedReply, wroteSinceNeeds } from './thread-return.js';
+import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { cardCheckNow, earlierResultOf, forNowMark, joinRefusal, waitsOnHisDecision, withEarlierOf, withoutEarlier } from './thread-one-matter.js';
 import type { AskOption } from '../user-status.js';
 import { AskOptionsError, checkNeedsOptions, threadOptionsOf } from './thread-options.js';
@@ -123,7 +123,7 @@ import { answeredReadable, nothingToReadText } from './thread-answered-readable.
 import { replyEarlierOf, replyWithEarlier } from './reply-earlier.js';
 import { THREAD_REPLY_MAX, clipTo as clip } from './thread-answer-max.js';
 import { closeWhyOf, finishedCloseRefusal, FINISHED_DOOR, nodeClosesNow } from './thread-node-close.js';
-import { decisionRefusal, questionRefusal } from './thread-owed.js';
+import { questionRefusal } from './thread-owed.js';
 
 export { isPlainReaction };
 
@@ -447,6 +447,7 @@ function normalizeMessage(m: unknown): ThreadMessage | null {
   if (next.notLive !== undefined && next.notLive !== true) delete next.notLive;
   if (next.inBox !== undefined && next.inBox !== true) delete next.inBox;
   if (next.chose !== undefined && next.chose !== true) delete next.chose;
+  if (next.picked !== undefined && next.picked !== true) delete next.picked;
   if (next.act !== undefined && next.act !== true) delete next.act;
   if (next.delivery?.earlierRows !== undefined && !(Array.isArray(next.delivery.earlierRows) && next.delivery.earlierRows.every(isStr))) {
     const { earlierRows: _bad, ...delivery } = next.delivery;
@@ -584,16 +585,8 @@ function normalizeThread(t: unknown): OrgThread | null {
     const kept = r && typeof r === 'object' ? Object.fromEntries((['opener', 'description'] as const).filter((k) => isStr(r[k])).map((k) => [k, r[k] as string])) : {};
     if (Object.keys(kept).length) next.entriesRead = kept; else delete next.entriesRead;
   }
+  delete (next as { askAfterAnswer?: unknown }).askAfterAnswer; // A build of 2026-12-22 set a decision aside here; his reply ends it now (thread-return.ts).
   if (next.needsAt !== undefined && !(isStr(next.needsAt) && Number.isFinite(Date.parse(next.needsAt)))) delete next.needsAt;
-  // A held decision (thread-held-ask.ts) as written: a node's patch, its time and the message it waits on; anything else goes.
-  if (next.askAfterAnswer !== undefined) {
-    const h = next.askAfterAnswer as unknown as Record<string, unknown> | null;
-    const ok = !!h && typeof h === 'object' && !!h.patch && typeof h.patch === 'object' && !Array.isArray(h.patch)
-      && isStr(h.by) && (h.by.startsWith('task:') || h.by === 'agent') && isStr(h.at) && Number.isFinite(Date.parse(h.at)) && isStr(h.for)
-      && (h.source === undefined || (typeof h.source === 'object' && h.source !== null)) && (h.line === undefined || h.line === true) && (h.author === undefined || h.author === true) && (h.own === undefined || h.own === true)
-      && (h.failedAt === undefined || isStr(h.failedAt));
-    if (!ok) delete next.askAfterAnswer;
-  }
   if (!validMove(next.movedTo)) delete next.movedTo;
   if (next.mergedInto !== undefined && !(next.closed && validMerged(next.mergedInto))) delete next.mergedInto;
   if (next.was !== undefined) {
@@ -1056,6 +1049,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   // decision's own box alone (not sent live, only one written before he sent); never a box message, a chat message, a reopen.
   const chose = !notHis && choiceReadsNow() && input.via === 'follow-up' && !inBox && !!named && named === target && isOpen(named) && !reopened && named.state === 'needs';
   if (chose) { message.chose = true; message.notLive = true; message.readsNothing = true; }
+  if (answerBeforeAskNow() && named && isOpen(named) && asksThere(named) && picksChoice(named, text)) message.picked = true;
   // A Follow up filed after the fact, or stated not live, may answer an older card than this thread now (ThreadMessage.notLive).
   if (input.via === 'follow-up' && (input.notLive || input.filedLate)) message.notLive = true;
   if (target && (isOpen(target) || reopened)) {
@@ -1112,9 +1106,8 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     const choiceSeen = chose ? decisionBoxSeen(target, sharedAnswers(file.threads), sentAt) : null;
     // Live from his card, it reads every entry the card showed at his press too (choice-reads-seen.ts).
     const read = chose ? choiceSeenReadOn(rest, choiceSeen, [...repeatsSeen(target, sharedAnswers(file.threads), sentAt), ...(live ? input.cardSeen ?? [] : [])], input.at, sharedAnswers(file.threads)) : readsNothingOnItsThread(message) ? rest : reacted(rest);
-    // threads_answer_before_ask: his question takes the decision off the card until he asks for the choices (thread-held-ask.ts).
-    const aside = !notHis && target.state === 'needs' && !keepsDecision && !reopened ? setAside(target, message) : null;
-    const added: OrgThread = { ...read, messages: [...read.messages, message], updatedAt: input.at, by: writer, ...(aside ? { askAfterAnswer: aside } : {}) };
+    // Words of his on the task's own question, shown on this card, end it as they end the card's own (thread-return.ts).
+    const added: OrgThread = { ...read, ...(named && !notHis && !keepsDecision && !(inBox && !answers) ? endedReportAsk(target) : {}), messages: [...read.messages, message], updatedAt: input.at, by: writer };
     // From one box (its box kept, or refused on a card that takes box fields no more or never named
     // it): that box read when kept, and the node's turn only once no unread box is left
     // (thread-box-follow-up.ts). His answer to a decision, or words that open a card again, move it as before;
@@ -1561,75 +1554,16 @@ export function patchRewordsAsk(cur: Pick<OrgThread, 'state' | 'closed' | 'ask' 
     || (patch.options !== undefined && JSON.stringify(choiceShapes(patch.options)) !== JSON.stringify(choiceShapes(cur.options)));
 }
 
-/** updateThread's options. `asSent`: the write as sent, never held for his answer (thread-held-ask.ts): a dry run of the card it makes, or Walnut's own write of a decision it held. */
-export interface UpdateOpts {
-  line?: boolean; nodeCloses?: boolean; author?: boolean; readTo?: string; asSent?: boolean;
-  /**
-   * The write comes with his question's answer: Walnut's write of a decision it held once the answer is
-   * in, or a card line at a turn's end, whose reply part is filed under his message (reply-card-decision.ts).
-   * Never held, and no line on his message is asked (thread-return.ts).
-   */
-  answered?: boolean;
-  /** Set aside with the checks of the decision it asks failed (threads-store.ts patchThread): the one set aside before it stays. */
-  keepAside?: boolean;
-}
-
-/** A decision set aside as it goes to another card or node: its fields alone, put back by Walnut (`own`), never the old writer's write run again. */
-function asideCarried(h: HeldAsk): HeldAsk {
-  const { ask, reply, latest, options } = h.patch;
-  const choices = options ? optionsOf(options) : [];
-  return { patch: { state: 'needs', ...(ask ? { ask } : {}), reply: reply ?? '', ...(latest ? { latest } : {}), ...(choices.length ? { options: choices } : {}) }, by: h.by, at: h.at, for: h.for, own: true };
-}
-
-/** The thread answered with the words of a decision write set aside, or with no summary when they read only as the question. */
-function answeredWith(file: ThreadsFile, id: string, patch: ThreadPatch, by: ThreadWriter, at: string, source: ThreadTextSource | undefined, opts: UpdateOpts): { file: ThreadsFile; thread: OrgThread } {
-  try {
-    return updateThread(file, id, { state: 'answered', ...(isStr(patch.reply) && patch.reply_is === 'reply' ? { reply: patch.reply, reply_is: 'reply' as const } : {}), ...(patch.latest !== undefined ? { latest: patch.latest } : {}) }, by, at, source, { ...opts, asSent: true });
-  } catch (err) {
-    if (!(err instanceof ThreadError)) throw err;
-    const { lineState: _l, ...rest } = find(file, id);
-    const next: OrgThread = { ...rest, state: 'answered', updatedAt: at, by };
-    return { file: replace(file, next, at), thread: next };
-  }
-}
-
-/**
- * A decision set aside for his question (thread-held-ask.ts): the whole write is checked as sent, so every
- * refusal a needs write meets still reaches the node now; then only what is not the decision lands,
- * and the decision is kept on the thread (`askAfterAnswer`, the newest held one replacing an older).
- */
-function holdAsk(file: ThreadsFile, id: string, patch: ThreadPatch, by: ThreadWriter, at: string, source: ThreadTextSource | undefined, opts: UpdateOpts, forId: string): { file: ThreadsFile; thread: OrgThread } {
-  const was = find(file, id);
-  const had = was.askAfterAnswer;
-  const given = patch;
-  // Asked again on the same card: this decision, whatever the write says of it (thread-return.ts).
-  patch = { ...patch, decision: patch.decision ?? 'same' };
-  let newer = !opts.keepAside;
-  // One is set aside already, so a rewording the checks refuse is not sent back to be fixed: he does not see it now.
-  try { if (newer) updateThread(file, id, patch, by, at, source, { ...opts, asSent: true }); } catch (err) { if (!had || !(err instanceof ThreadError)) throw err; newer = false; }
-  const { decision, rest } = splitDecision(patch);
-  const landed = Object.values(rest).some((v) => v !== undefined) ? updateThread(file, id, rest, by, at, source, { ...opts, asSent: true }) : { file, thread: find(file, id) };
-  // The write came with his answer (a card line's words): the card shows it, as an answered line would.
-  const answered = opts.answered && landed.thread.state !== 'answered' ? answeredWith(landed.file, id, patch, by, at, source, opts) : landed;
-  if (had && !newer) return answered;
-  // What the write leaves unsaid stays as the decision was set aside; a reply's own words are his answer, never its description.
-  const { reply_is: said, ...asks } = decision;
-  // Nor does an ask with no words of its own (a card line with no summary) take its description off.
-  if (had?.patch.reply !== undefined && (said === 'reply' || !asks.reply?.trim())) delete asks.reply;
-  const before = had?.patch;
-  // New choices kept aside never wait under the question of the ones before.
-  if (withoutOldQuestion({ ...was, ...(before ? { ask: before.ask, options: before.options as OrgThread['options'] } : {}) }, given, by).ask === '') asks.ask = '';
-  const whole: ThreadPatch = { ...(before ? { ask: before.ask, reply: before.reply, latest: before.latest, options: before.options } : {}), ...asks, ...(said && asks.reply ? { reply_is: said } : {}) };
-  for (const k of Object.keys(whole) as Array<keyof ThreadPatch>) if (whole[k] === undefined) delete whole[k];
-  const next: OrgThread = { ...answered.thread, askAfterAnswer: { patch: whole, by, at, for: forId, ...(source ? { source } : {}), ...(opts.line ? { line: true as const } : {}), ...(opts.author ? { author: true as const } : {}) }, updatedAt: at, by };
-  return { file: replace(answered.file, next, at), thread: next };
-}
+/** updateThread's options. `answered`: the write comes with the answer to his words, a card line whose reply part is filed under them at the turn's end (reply-card-decision.ts). */
+export interface UpdateOpts { line?: boolean; nodeCloses?: boolean; author?: boolean; readTo?: string; answered?: boolean }
 
 /** New choices under new words and no `ask`: the question of the choices before goes with them, or he would answer it by the new buttons. Pure. */
 function withoutOldQuestion(t: OrgThread, patch: ThreadPatch, by: ThreadWriter): ThreadPatch {
   if (by === 'human' || !t.ask || patch.ask !== undefined || patch.decision === 'same' || !isStr(patch.reply) || !patch.reply.trim()) return patch;
   const was = choiceLabels(t.options);
   const now = choiceLabels(patch.options);
+  // His reply took the choices off with the decision it ended: new ones are a new question too.
+  if (answerBeforeAskNow() && now.length && t.state !== 'needs' && wroteSinceNeeds(t)) return { ...patch, ask: '' };
   return !was.length || !now.length || was.join('\n') === now.join('\n') ? patch : { ...patch, ask: '' };
 }
 
@@ -1638,13 +1572,6 @@ function withoutOldQuestion(t: OrgThread, patch: ThreadPatch, by: ThreadWriter):
  * and for a caller Walnut could not place, whose summary then reads as written by an unknown session.
  */
 export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, by: ThreadWriter, at: string, source?: ThreadTextSource, opts: UpdateOpts = {}): { file: ThreadsFile; thread: OrgThread } {
-  // threads_answer_before_ask: a decision asked again after his question there is set aside until he asks
-  // for the choices (thread-held-ask.ts); Walnut puts it back then (thread-held-ask-release.ts).
-  if (!opts.asSent) {
-    const was = file.threads.find((t) => t.id === id);
-    const waits = was ? askWaitsOn(was, patch, by, patchHandsToUser(was, patch), opts.answered) : null;
-    if (waits) return holdAsk(file, id, patch, by, at, source, opts, waits.id);
-  }
   checkPatch(patch);
   patch = withoutOldQuestion(find(file, id), patch, by);
   // A node's summary must say something on its own: his card shows only it (org/thread-summary-content.ts),
@@ -1656,8 +1583,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     const empty = summaryPointsElsewhere(patch.reply, { needs: (patch.state ?? was.state) === 'needs', holdsChoices: holdsChoices(patch.options ?? was.options) }) ?? (patch.reply_is === 'reply' ? null : summaryRepeatsHim(patch.reply, was.messages.map((m) => m.text)));
     if (empty) throw new ThreadError('bad_input', 422, empty);
     // A decision of his asked from a thread out of his Needs you reads as a result with no buttons.
-    // One set aside for his question waits on him still, and the answer says so (thread-held-ask.ts).
-    if ((patch.state ?? was.state) !== 'needs' && !was.askAfterAnswer && asksHimNow(patch.reply)) throw new ThreadError('bad_input', 422, ASKS_OUTSIDE_NEEDS);
+    if ((patch.state ?? was.state) !== 'needs' && asksHimNow(patch.reply)) throw new ThreadError('bad_input', 422, ASKS_OUTSIDE_NEEDS);
   }
   file = stampLegacyReplyAt(file);
   const cur = find(file, id);
@@ -1743,12 +1669,12 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   }
   // Another decision on a card that asked him before is its own card (thread-return.ts).
   const handing = patchHandsToUser(cur, patch);
-  const back = returnRefusal(cur, patch, by, handing);
+  const back = returnRefusal(cur, patch, by, handing, opts.answered);
   if (back) throw new ThreadError('returned_ask', 409, back);
   // The summary the decision stands on, before what was done since his words goes under it: that
   // note is no background for the question, so the card's checks below read the summary without it.
   const decisionSummary = isStr(patch.reply) ? patch.reply : cur.reply ?? '';
-  if (handing && by !== 'human' && !opts.answered && !sinceAnswered(cur, patch, by, handing) && wroteSinceNeeds(cur) && isStr(patch.since_you_wrote) && patch.since_you_wrote.trim()) {
+  if (handing && by !== 'human' && !answerBeforeAskNow() && wroteSinceNeeds(cur) && isStr(patch.since_you_wrote) && patch.since_you_wrote.trim()) {
     patch = { ...patch, reply: returnedReply(cur, patch.since_you_wrote, decisionSummary) };
   }
   // One matter, one card (threads_card_check): a decision asked on a card that held a result keeps
@@ -1796,11 +1722,6 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   }
   if (patch.watch === false && cur.watched) checkHisWatch(cur, by, 'unwatched');
   if (patch.close && !cur.closed) checkHisWatch(cur, by, 'closed');
-  // A decision set aside for his question waits on him still (thread-held-ask.ts): his thanks for the answer closes nothing.
-  if (patch.close && !cur.closed && by.startsWith('task:') && cur.askAfterAnswer && !closeAskOf(cur, patch.user_words)) {
-    const owed = decisionRefusal(cur, 'closed')!;
-    throw new ThreadError(owed.code, owed.status, owed.message);
-  }
   // His reply from a card above has not reached the task yet: it is not done with it (thread-reply.ts).
   const unread = threadsPopUpNow() && by !== 'human' && !cur.closed && (patch.close || patch.state === 'answered') ? cur.messages.find(replyUnread) : undefined;
   if (unread) {
@@ -1876,7 +1797,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   const owedTo = !part && by !== 'human' && !opts.line && opts.readTo && source?.sid && next.state === 'answered' && !!next.reply && next.reply !== cur.reply && fullAnswer({ text: next.reply }) ? opts.readTo : undefined;
   const owedIds = new Set(owedTo ? owedBefore(cur, { after: owedTo, upTo: owedTo }, () => true).map((m) => m.id) : []);
   const owed = (m: ThreadMessage) => owedIds.has(m.id);
-  // threads_answer_before_ask: a decision's summary is never the answer to his question (thread-held-ask.ts).
+  // threads_answer_before_ask: a decision's summary is never the answer to his words (thread-return.ts).
   if (!part && by !== 'human' && next.reply && next.reply !== cur.reply && (next.state === 'answered' || (next.state === 'needs' && !answerBeforeAskNow())) && next.messages.some((m) => heldOpen(cur, m) || owed(m))) {
     const said: ThreadAnswer = { text: descriptionOf(next) ?? next.reply, at, part: true, ...(verifiedSource(source) ?? {}) };
     const t0 = next;
@@ -1912,8 +1833,6 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     if (options.length && next.state !== 'needs') throw new ThreadError('bad_input', 400, 'options go with state needs: he picks one while it waits on him.');
     if (options.length) next.options = options; else delete next.options;
   }
-  // The node ends a decision set aside (he decided it in words, or it is no longer needed): it takes the ask off and says why.
-  if (next.askAfterAnswer && by !== 'human' && patch.ask !== undefined && !patch.ask.trim() && isStr(patch.reply) && patch.reply.trim()) delete next.askAfterAnswer;
   // Its options are its needs: a thread that leaves needs keeps none.
   if (next.state !== 'needs') delete next.options;
   // A needs write whose summary lists choices in words carries them as options (his own request,
@@ -2176,8 +2095,7 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
     throw refuse('join', carryJoin(new ThreadError('bad_input', 409, words), { from: fromId, into: intoId, by, ...(opts.replyTurn ? { turn: opts.replyTurn } : {}) }));
   }
   // The decision `from` waits on him for goes onto the card that stays: its needs and the task's own question.
-  // Not onto one he asked about instead of deciding (thread-held-ask.ts): it keeps the decision set aside, with no buttons.
-  into = carriedDecision(into, staysAside(into) && from.state === 'needs' ? { ...from, state: 'answered', options: undefined } : from, { certain: stated || shareDecisionId(from, into), stated });
+  into = carriedDecision(into, from, { certain: stated || shareDecisionId(from, into), stated });
   // The words the kept card carries (thread-merge-carry.ts). A moving card the node opened means both
   // were (refused above otherwise): those always carry, as since 2026-11-23. His words are always kept (messages).
   const hisOwn = by === 'human' || !!opts.userWords;
@@ -2222,8 +2140,6 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
     ...turn,
   };
   if (carry && carried) applyCarry(next, from, into, carry, carried);
-  // A decision set aside for his question goes with his words, on a card that asks him none (thread-held-ask.ts).
-  if (from.askAfterAnswer && !next.askAfterAnswer && next.state !== 'needs') Object.assign(next, { askAfterAnswer: asideCarried(from.askAfterAnswer), ...(from.needsAt ? { needsAt: from.needsAt } : {}) });
   // The kept card's combined replies (thread-compact.ts) stand only while their parts do: one that
   // names the summary this merge just rewrote goes, so its words are never read for the new summary.
   // The moving card's own record never comes along (mergedRecord keeps none).
@@ -2358,9 +2274,7 @@ export function moveThreadIn(file: ThreadsFile, thread: OrgThread, from: MoveEnd
   // Its parent goes with it (branchOf): this node's list shows it under that parent's name too (thread-layers.ts, rule 3).
   // A mark of a quoted hand-off (handQuoted) is the old holder's to settle: it never moves; nor its
   // settle's keep (quoteKept): the move is something new that handed it on.
-  const { closed, movedTo: _t, recheck: _r, unseenTold: _n, handQuoted: _q, quoteKept: _k, ackUndo: _u, askAfterAnswer: aside, ...kept } = thread;
-  // A decision set aside for his question is still his to make, whoever holds the card (thread-held-ask.ts).
-  const rest = { ...kept, ...(aside ? { askAfterAnswer: asideCarried(aside) } : {}) };
+  const { closed, movedTo: _t, recheck: _r, unseenTold: _n, handQuoted: _q, quoteKept: _k, ackUndo: _u, ...rest } = thread;
   const movedFrom: ThreadMove = {
     task: from.task, title: from.title, at, by, kind,
     ...(why ? { why: clip(why, THREAD_ASK_MAX) } : {}),

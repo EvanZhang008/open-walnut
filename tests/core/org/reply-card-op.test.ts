@@ -89,6 +89,11 @@ describe('member 1: the turn\'s bound survives a restart', () => {
     const bounded = cardLines(f, answeredLine(id), ALL, { sid: SID, since: at(8) }).refused[0]
     expect(await refusalText(bounded)).toBe(yieldedText(id))
     expect(bounded.key).toBe(out.refused[0].key)
+    // His words after that op: the line answers them, so nothing older stands over it (2026-12-23: an answer with its decision lost). An agent's words are not his.
+    const wrote = (more: object) => ({ ...f.threads[0], messages: [...f.threads[0].messages, { id: 'tm-bbbbbb09', at: at(12), text: 'How deep is the bed?', via: 'follow-up' as const, ...more }] })
+    expect(opWroteThisTurn(wrote({}), { sid: SID })).toBe(false)
+    expect(opWroteThisTurn(wrote({}), { sid: SID, since: at(8) })).toBe(true)
+    expect(opWroteThisTurn(wrote({ delivery: { state: 'delivered', at: at(12), by: 'task:shed' } }), { sid: SID })).toBe(true)
     // Another session's line, or a caller that reads no turn at all, is not held to it.
     expect(opWroteThisTurn(f.threads[0], { sid: 'another-session' })).toBe(false)
     expect(opWroteThisTurn(f.threads[0], undefined)).toBe(false)

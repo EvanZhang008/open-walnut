@@ -20,7 +20,6 @@ import { ACK_PLACES, PLACE_WHY_MAX } from '../core/org/thread-view.js'
 import { ACK_REPLIES_MAX } from '../core/org/thread-requests.js'
 import { type StandingThread } from '../core/org/thread-reply-standing.js'
 import { owedQuestions, type OwedThread } from '../core/org/thread-owed.js'
-import { heldAskWords } from '../core/org/thread-held-ask.js'
 import { USER_KINDS, USER_KIND_WHY_MIN } from '../core/org/user-kind.js'
 import { OwnRefusalError, badInput } from './own-refusal.js'
 import { CLOSE_WHY_FIELD, closeWhyOf, nodeClosesOn } from '../core/org/thread-node-close.js'
@@ -311,7 +310,7 @@ const UPDATE_INPUT = {
   // threads_explicit_open: the thread's own one line and description (core/org/thread-explicit-open.ts); tldr is stored as `latest`.
   tldr: z.string().max(LATEST_MAX * 4).optional().describe(`The thread in one short line (${LATEST_MAX} characters): what it is, where it stands`),
   description: z.string().max(THREAD_DESCRIPTION_MAX).optional().describe(DESCRIPTION_FIELD),
-  since_you_wrote: z.string().max(600).optional().describe('Back to needs after he wrote here: one line on what you did about his message'),
+  since_you_wrote: z.string().max(600).optional().describe('Back to needs after he wrote here: one line on what you did about his message, never in place of the answer he is owed'),
   decision: z.enum(['same', 'new']).optional().describe('Only over live buttons of a letter or Board choice: "same" asks it again, "new" is refused (thread_create it). With merge_into, "same": both cards ask him one decision'),
   supersedes: SUPERSEDES_ARG,
   separate_reason: SEPARATE_REASON_ARG,
@@ -401,10 +400,7 @@ defineOp({
     const why = patch.close && typeof patch.close_why === 'string' && await nodeClosesOn().catch(() => false) ? closeWhyOf(patch.close_why) : null
     const was = typeof why === 'string' && body.thread?.closed && body.thread.closed.why !== why ? body.thread.closed : null
     if (was) body = { ...body, closed_already: true }
-    // threads_answer_before_ask: a decision asked again after his question is set aside (core/org/thread-held-ask.ts).
-    const kept = (body.thread as { askAfterAnswer?: { for?: unknown } } | undefined)?.askAfterAnswer
-    const held = patch.state === 'needs' && body.thread && body.thread.state !== 'needs' && typeof kept?.for === 'string' ? heldAskWords(body.thread.id, kept.for) : null
-    const long = [held, skippedNote(body), cardNext(body, await summaryLengthHint(typeof patch.reply === 'string' ? patch.reply : undefined))].filter(Boolean).join(' ') || null
+    const long = [skippedNote(body), cardNext(body, await summaryLengthHint(typeof patch.reply === 'string' ? patch.reply : undefined))].filter(Boolean).join(' ') || null
     return withOutcome(
       body,
       body.merged ? `Thread ${body.merged} is now under ${body.thread.id} "${body.thread.title}"${body.merged_on ? ` on ${body.merged_on.title}'s Threads (${body.merged_on.task}; yours closed as moved)` : ''} (${body.thread.messages?.length ?? 0} messages).`

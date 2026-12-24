@@ -32,14 +32,12 @@ export const doneKindCounts = (): boolean => read().counts;
 /** A result he has read, and a close by its node as finished, are drawn in the folded Done group. */
 export const doneGroupShown = (): boolean => read().counts && read().group;
 
-type DoneShape = Pick<ViewThread, 'messages' | 'replyAt' | 'doneAt'> & Undecided & { state: string; closed?: unknown };
-/** His question set its decision aside (thread-held-ask.ts): still his to make, so the card is never finished. */
-type Undecided = { askAfterAnswer?: unknown };
+type DoneShape = Pick<ViewThread, 'messages' | 'replyAt' | 'doneAt'> & { state: string; closed?: unknown };
 
-/** The node said done on it, and nothing came since (no word of his, no newer summary), no question of his is held, and no decision of his is set aside. Pure. */
+/** The node said done on it, and nothing came since (no word of his, no newer summary), and no question of his is held. Pure. */
 export function doneKind(t: DoneShape): boolean {
   const at = t.doneAt;
-  if (!at || t.closed || t.state !== 'answered' || t.askAfterAnswer) return false;
+  if (!at || t.closed || t.state !== 'answered') return false;
   // A question of his on holding words is still owed (threads_reply_is_card, heldOpen): never finished.
   return !t.messages.some((m) => m.at > at || heldOpen(t, m)) && !(t.replyAt && t.replyAt > at);
 }
@@ -52,9 +50,6 @@ export function doneKind(t: DoneShape): boolean {
 export function owesAnswer(t: Parameters<typeof heldOpen>[0] & { messages: ReadonlyArray<{ answer?: { interim?: boolean } }> }): boolean {
   return t.messages.some((m) => heldOpen(t, m));
 }
-
-/** Something on the card is still open, an answer to him or a decision of his: its word is never Done (thread-badge.ts threadBadge). Pure. */
-export const neverReadsDone = (t: Parameters<typeof owesAnswer>[0] & Undecided): boolean => !!t.askAfterAnswer || owesAnswer(t);
 
 /** Its newest answer: an answer under his message, its summary, or the done line itself. Pure. */
 export function newestAnswerOf(t: DoneShape): string {

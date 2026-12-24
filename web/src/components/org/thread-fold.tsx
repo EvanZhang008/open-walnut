@@ -311,10 +311,6 @@ function useLineAtStart(latest: boolean, kept: boolean, now: boolean, shown: boo
 
 export const THREAD_CLOSE_LABEL = 'Fold it to one line in this list: the thread stays as it is';
 
-/** His question set its decision aside (threads_answer_before_ask): the card says so until he decides or asks for the choices. */
-export const undecided = (t: Pick<OrgThread, 'askAfterAnswer' | 'state' | 'closed'>): boolean => !!t.askAfterAnswer && t.state !== 'needs' && !t.closed;
-export const UNDECIDED_TITLE = 'You asked about it before deciding. Ask to see the options again, or say what you decide.';
-
 /**
  * Drawn again only when what it says changes: its card draws at every step of a press being filed.
  * `latest` (experiment threads_reply_is_card): the row reads "subject \u00b7 latest", the subject
@@ -380,7 +376,6 @@ export const ThreadFoldedItem = memo(function ThreadFoldedItem({ t, badge, onSho
         mark={held ? <></> : <ThreadState badge={badge} threadId={t.id} unread={unread} />} words={words}
         {...(held ? { live: STAY_LIVE } : {})}
         extra={held ? <FoldedStayLabel threadId={t.id} /> : (<>
-          {undecided(t) && <span className="org-thread-undecided" data-testid="org-thread-undecided" title={UNDECIDED_TITLE}>Not decided yet</span>}
           {writing && <span className="session-working-label org-thread-folded-writing" data-testid="org-thread-folded-writing">Writing</span>}
           {unread && <span className="org-thread-folded-unread" data-testid="org-thread-folded-unread">{UNREAD_REPLY_WORDS}</span>}
           <FoldedTime t={t} />

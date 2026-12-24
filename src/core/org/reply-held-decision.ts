@@ -5,7 +5,7 @@
  * end does not see (reply-card-stop.ts `waits`): once the turn is sent on, the words he already reads in the chat
  * are the reply, so the line is written here from them, through the turn end's own write. The turn's end then
  * knows it is up (reply-card-held.ts noteAskedEarly). A reply taken back to be written again is never read here
- * (web/routes/api-v1.ts); a line refused or set aside is left for the turn's end, which writes it and tells it as before.
+ * (web/routes/api-v1.ts); a line refused is left for the turn's end, which writes it and tells it as before.
  */
 import { readCardTags, type CardTag } from '../../lib/card-tag.js';
 import { log } from '../../logging/index.js';
@@ -24,10 +24,10 @@ import { writtenByTurn } from './turn-wrote.js';
 
 /**
  * Whether he settled what `t` asked since `at`, in words `unread` says the reply never saw. A question of his about
- * it settles nothing: the store sets the decision aside until it has its answer (thread-held-ask.ts). Pure.
+ * it settles nothing: the store refuses the line until it has its answer (thread-return.ts), and the session is told. Pure.
  */
 function settledSince(t: OrgThread, at: string | undefined, unread: (m: ThreadMessage) => boolean = () => true): boolean {
-  if (!at || t.state === 'needs' || t.askAfterAnswer) return false;
+  if (!at || t.state === 'needs') return false;
   const his = t.messages.filter((m) => m.at > at && unread(m));
   return his.length > 0 && !his.some((m) => asksAboutDecision(m.text));
 }
@@ -76,7 +76,7 @@ export function askHeldDecisions(input: { sid: string; reply: string | undefined
         if (upAlready(file.threads, c)) continue;
         const saidOut = note.said;
         const put = await writtenByTurn({ sid, at }, () => applyNeedsCard(taskId, sid, c, bound, saidOut));
-        if (put.aside || put.yielded) { note.undo(); continue; }
+        if (put.yielded) { note.undo(); continue; }
         log.task.info('reply card lines: a held reply\'s decision is stored before its turn ends', { taskId, sessionId: sid, thread: c.thread });
       } catch (err) {
         note?.undo();

@@ -2030,8 +2030,8 @@ async function experimentSwitched(): Promise<boolean> {
   await syncHoldingAck(holdingAck, config, flags, holdWas, isFallbackConfig(config));
   // A join that waited on his decision (org/thread-join-due.ts): read by every threads write and the refusal's words.
   oneMatter.setJoinLater(experimentalEnabled(flags, 'threads_join_later'));
-  // A decision asked again before his question on its card has its answer waits for it (org/thread-held-ask.ts): read by every threads write.
-  // Only from a real config: off writes every held decision, so a config that could not be read is no reading.
+  // His reply on a decision card ends the decision and is answered before another is asked (org/thread-return.ts): read by every threads write.
+  // Only from a real config: one that could not be read is no reading, and would let the old push through.
   if (!isFallbackConfig(config)) (await import('./org/answer-before-ask-switch.js')).setAnswerBeforeAsk(experimentalEnabled(flags, 'threads_answer_before_ask'));
   // A new decision on an answered card's matter shows as one card (org/thread-decision-fold.ts): read by
   // every threads write. Off undoes every fold, so only a real config sets it (a fallback one is no reading).

@@ -14,15 +14,15 @@
 import { cutEnd } from '../text-cut.js';
 import type { CardRead, CardTag } from '../../lib/card-tag.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
-import { lastHisMessage, returnLack, wroteSinceNeeds } from './thread-return.js';
-import { answerBeforeAskNow } from './answer-before-ask-switch.js';
-import { askWaitsOn } from './thread-held-ask.js';
+import { answerFirstWords, lastHisMessage, owedSinceAsk, returnLack, wroteSinceNeeds } from './thread-return.js';
 import { onlyHoldsWork } from './thread-summary-content.js';
 import { linesNow, patchHandsToUser, THREAD_ASK_MAX, THREAD_TITLE_MAX, threadIdNow, ThreadError, type OrgThread, type ThreadPatch, type ThreadsFile } from './threads-model.js';
 import { closedByHim, opensForLine } from './thread-closed-by.js';
 import { noteLineWrote, opWroteThisTurn, type TurnBound } from './reply-card-op.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { replyPartText } from './reply-part.js';
+import { answerBeforeAskNow } from './answer-before-ask-switch.js';
+import { queuedLines, queuedUnread } from './reply-queued.js';
 import { slotsAmong } from '../../lib/card-merge-line.js';
 import { saidLinesNow } from './reply-said.js';
 import { requestThreadOf, saidNumbers, type SaidRefusal } from './thread-requests-said.js';
@@ -247,6 +247,19 @@ export async function applyCloseCard(taskId: string, sessionId: string, card: Ca
   await store.patchThread(taskId, card.thread, { close: 'acked', user_words: card.words, ...(card.summary?.trim() ? { reply: card.summary } : {}) }, `task:${taskId}`, source, said ? { said, ...(saidOut ? { saidOut } : {}) } : {});
 }
 
+/** The decision was asked before his words on the card had their answer (threads_answer_before_ask): the session is asked for that answer, not for the line alone. */
+export class AnswerFirst extends ThreadError {
+  constructor() { super('returned_ask', 409, answerFirstWords()); }
+}
+
+/** The session has read every message of his this reply would answer: none still waits in its queue (reply-queued.ts). */
+async function readAllSinceAsk(t: OrgThread, sessionId: string): Promise<boolean> {
+  const owed = owedSinceAsk(t);
+  if (!owed.length) return true;
+  const queued = await queuedLines(sessionId);
+  return !owed.some((m) => queuedUnread(t, queued, m));
+}
+
 /**
  * Write one decision line the way thread_update does; a new decision opens its own thread. Throws
  * the store's own refusal (ThreadError). Answers the
@@ -255,7 +268,7 @@ export async function applyCloseCard(taskId: string, sessionId: string, card: Ca
  * decision line of the same turn would replace the op's summary, and its choices with their detail
  * lines); the same decision again never reaches here (upAlready). Both callers pass it. `saidOut`: as applyCloseCard's.
  */
-export async function applyNeedsCard(taskId: string, sessionId: string, card: CardTag, op?: TurnBound, saidOut?: SaidRefusal[]): Promise<{ opened?: string; yielded?: true; aside?: string }> {
+export async function applyNeedsCard(taskId: string, sessionId: string, card: CardTag, op?: TurnBound, saidOut?: SaidRefusal[]): Promise<{ opened?: string; yielded?: true }> {
   const store = await import('./threads-store.js');
   const file = await store.readThreads(taskId);
   const why = notOpenReason(file, card.thread);
@@ -267,23 +280,21 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   const report = (await (await import('../task-manager.js')).getTask(taskId).catch(() => null))?.status_report;
   const by = `task:${taskId}` as const;
   const patch = needsPatch(before, card);
-  // threads_answer_before_ask: the reply's words above the line are filed under his message this turn, so they say what
-  // was done. After his question the decision itself is set aside all the same (thread-held-ask.ts), and lacks nothing.
-  const words = replyPartText(card.part);
-  const withAnswer = answerBeforeAskNow() && !!words && !onlyHoldsWork(words);
-  const waits = askWaitsOn(before, patch, by, patchHandsToUser(before, patch), withAnswer);
-  const isNew = !waits && returnLack(before, patch, by, patchHandsToUser(before, patch)) === 'new';
+  // threads_answer_before_ask: the reply's words above the line answer his message in the same turn, unless this session has not read it yet.
+  const words = answerBeforeAskNow() ? replyPartText(card.part) : '';
+  const withAnswer = !!words && !onlyHoldsWork(words) && await readAllSinceAsk(before, sessionId);
+  const lack = returnLack(before, patch, by, patchHandsToUser(before, patch), withAnswer);
+  if (lack === 'answer') throw new AnswerFirst();
   const [asks, cards] = await Promise.all([import('./thread-report-ask.js'), import('./card-decision.js')]);
   let target = card.thread;
   let opened: string | undefined;
-  if (isNew) {
+  if (lack === 'new') {
     opened = await openNewDecision(taskId, before, card, patch, source, saidOut);
     target = opened;
   } else {
     // A line's write, never an op's for the next line (reply-card-op.ts noteLineWrote).
     const said = saidLinesNow([card]);
-    const wrote = noteLineWrote([await store.patchThread(taskId, card.thread, patch, by, source, { author: true, ...(withAnswer ? { withAnswer: true } : {}), ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) })])[0]!;
-    if (wrote.askAfterAnswer && wrote.state !== 'needs') { noteLineAsks(taskId, [], [card.thread]); await asks.askNowOnThread(taskId); return { aside: wrote.askAfterAnswer.for }; }
+    noteLineWrote([await store.patchThread(taskId, card.thread, patch, by, source, { author: true, ...(withAnswer ? { withAnswer: true } : {}), ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) })]);
   }
   // Written: a mark left by an earlier refusal of this thread's decision goes (status-thread-asked.ts).
   noteLineAsks(taskId, [], [card.thread, ...(opened ? [opened] : [])]);

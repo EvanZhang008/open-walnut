@@ -197,7 +197,7 @@ for (const WIDTH of WIDTHS) for (const kind of WALKS.filter((w) => w !== 'clear'
     // 2. He asks about it instead of deciding.
     const gate = await GATES.make(walk)
     await typeAndSend(card, `${sayDirective(ANSWER, gate)} Wait, does the big pot fit on the sill, and how heavy is it with soil?`, typed)
-    await expect.poll(async () => !!(await threadOf(request, w.lead, w.pot))?.askAfterAnswer, { timeout: 30_000 }).toBe(true)
+    await expect.poll(async () => (await threadOf(request, w.lead, w.pot))?.state, { timeout: 30_000 }).not.toBe('needs')
     await still(page, w.pot, 2, (seen) => seen.sillN > 0)
     const asked = await say('2 asked')
     await shot(page, `${kind}-${WIDTH}-2-asked`)

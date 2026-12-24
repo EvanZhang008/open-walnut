@@ -472,6 +472,7 @@ const MASKERS: Record<string, string> = {
   'src/core/sessions/status-push.ts': 'exit: status words a follower hears',
   'src/core/task-deliverable.ts': 'exit: an agent readback',
   'src/core/org/recent-work.ts': 'exit: a team digest',
+  'src/core/org/thread-return.ts': 'exit: his words quoted in a refusal the session reads, cut as it is written',
   'src/core/org/team-asks.ts': 'exit: a team digest',
   'src/core/org/thread-went-words.ts': "exit: a closed record's head line words, cut on each list read; the last ones kept in memory only",
   'src/core/sessions/last-words.ts': 'exit: a session list line',

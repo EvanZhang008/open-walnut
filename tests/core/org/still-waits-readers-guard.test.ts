@@ -86,7 +86,7 @@ const RECORD: Record<string, string> = {
   'src/core/org/thread-ended.ts': 'the sweep that settles an ended thread: a state move',
   'src/core/org/thread-handed-on.ts': 'a writer: which messages a hand-off row is filed under',
   'src/core/org/thread-handed-result.ts': 'a writer: which hand-off rows a result settles',
-  'src/core/org/thread-held-ask.ts': 'whether a decision asked again waits for his answer (threads_answer_before_ask): a write check on what the record still owes, never what he is told',
+  'src/core/org/thread-return.ts': 'a write check: whether his words since a decision have their answer, before the node may ask there again (owedSinceAsk)',
   'src/core/org/thread-owed.ts': 'what a thread owes him (the read\'s count and every close\'s refusal): whether a node may close a card moves it to Done, so a question the record still holds refuses it',
   'src/core/org/thread-question.ts': 'a writer: the state a card takes when another joins it (mergedState)',
   'src/core/org/thread-recheck.ts': 'the node\'s reminder: it makes the node do what the record still owes, a question held while another was answered too (review round 3, M3), never a thread it answered after his last message (heldOwed, owesNothingSince)',

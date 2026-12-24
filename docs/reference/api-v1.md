@@ -2143,9 +2143,8 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   from the node only, on a thread the user acknowledged and has not written in since; `400` or
   `409 bad_input` otherwise), or Walnut's own rule ten minutes after the ack when the node has not
   decided. `ackDone` marks when nothing holds one Walnut placed any more. Each such thread also
-  carries `awaits`: `{ tasks: [{ id, title, what?, waitingOn?, until? }], replies, letter, undecided? }`,
-  what holds it (`what`: what that task is to finish; `undecided`, additive 2026-12-22: a decision his
-  question set aside, below), empty lists once nothing does. An older client
+  carries `awaits`: `{ tasks: [{ id, title, what?, waitingOn?, until? }], replies, letter }`, what
+  holds it (`what`: what that task is to finish), empty lists once nothing does. An older client
   reads it as a pending thread.
   Additive, 2026-12-10 (experiment `threads_node_closes_finished`): a closed thread's `closed` may
   carry `why`, the node's one line saying why it is over, when the node closed its own thread as
@@ -2169,11 +2168,6 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   absent. A new description, or a new state, with no `latest` of its own removes the old one. A
   read with `answer_max` (the phone's) leaves `replyWhole` out of every row it lists. An older
   client ignores all of them and shows `reply` as the summary it always was.
-  Additive, 2026-12-22 (experiment `threads_answer_before_ask`): a thread may carry `askAfterAnswer`,
-  a decision his question took off the card (or one the node asked again meanwhile), kept aside until
-  he asks for the choices or decides in his own words. While it is there, the thread is open and its
-  `state` is not `needs`, a client says "Not decided yet" and offers no choices; only its presence is
-  to be read. An older client ignores it and shows the answered card.
   Additive, 2026-12-05: a thread whose summary is one of its answers (the same words, or the part
   of a reply that answer holds; any exchange, not only the newest) carries `reply_of`, the id of
   the first message of that exchange, judged on the whole texts (`src/core/org/thread-reply-view.ts`

@@ -214,7 +214,6 @@ describe('beyond the table', () => {
     expect(threadStatus(thread(read, placed('working', 'node')), NOW)).toBe('wip')
     expect(threadStatus(thread(read, placed('waiting', 'node')), NOW)).toBe('wait')
     expect(threadStatus(thread(read, { ...acked, ackedResult: false }), NOW)).toBe('wip')
-    expect(threadStatus(thread(read, { ...acked, askAfterAnswer: { ask: 'Which compost?' } } as unknown as Partial<OrgThread>), NOW), 'his question set the decision aside').not.toBe('done')
     expect(threadStatus(thread([his([reply('answer')])], acked), NOW), 'a reply since is his to read').toBe('read')
     expect(threadStatus(thread(read, { ...acked, snoozed: { until: at(70), at: at(10), by: 'human' } }), NOW), 'put aside').toBe('wait')
     expect(threadStatus(thread(read, { ...acked, askedIn: { task: 'task-shed', answered: false } } as unknown as Partial<OrgThread>), NOW), 'its question is asked in a task').toBe('wait')

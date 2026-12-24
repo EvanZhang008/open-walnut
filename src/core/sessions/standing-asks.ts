@@ -53,7 +53,6 @@ import { askKey, sameAskReworded, sameAskText, type TreeAsk } from '../same-ask.
 import type { Task } from '../types.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { decisionReply, personsReply } from '../org/thread-answer-facts.js';
-import { staysAside } from '../org/thread-held-ask.js';
 import { threadAskText } from '../org/thread-view.js';
 import { holdsDecisionId, shownAskId } from '../org/ask-id-words.js';
 import { askTakenOf } from '../org/ask-taken-report.js';
@@ -384,13 +383,13 @@ export function endedHow(m: StandingAsk, place: PlaceNow, open: readonly HisAnsw
     if (card.movedTo || card.mergedInto) return null;
     // A card that only points at a task's own ask (askOwner) asks him nothing: the decision shows there.
     if (!card.closed && card.askOwner) return ends({ how: 'gone' });
-    if (!card.closed && (card.state === 'needs' || staysAside(card))) {
+    if (!card.closed && card.state === 'needs') {
       const asked = threadAskText(card)?.trim() || card.title;
       // The same decision by its id, in whatever words; with no id on either side, by the words.
       if ((m.decision && holdsDecisionId(card, m.decision)) || sameWords(m, asked)) return null;
       return m.decision && !shownAskId(card) ? null : ends({ how: 'changed', now: asked });
     }
-    // Closed, or settled by its task: over. Working or set aside for his question back: not known yet.
+    // Closed, or settled by its task: over. Working: not known yet.
     return card.closed || card.state === 'answered' ? ends({ how: 'gone' }) : null;
   }
   // A task's own question.

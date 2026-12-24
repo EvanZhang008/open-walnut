@@ -1757,10 +1757,8 @@ struct OrgThreadCard: View {
 
     /// A folded row's second line: when a snoozed thread comes back, else its state and age.
     private var rowLine: String {
-        if snoozed, let sn = t.snoozed {
-            return OrgThreadCardLayout.metaLine(timeAgo: "Snoozed until \(OrgThreadModel.backAt(sn.until, now: now))", openedBy: nil, undecided: OrgThreadModel.undecided(t))
-        }
-        return "\(watched ? "Watching · " : "")\(OrgThreadTriage.tagLabel(t, inView: inView, now: now, doneKinds: doneKinds)) · \(OrgThreadCardLayout.metaLine(timeAgo: timeAgo, openedBy: nil, undecided: OrgThreadModel.undecided(t)))"
+        if snoozed, let sn = t.snoozed { return "Snoozed until \(OrgThreadModel.backAt(sn.until, now: now))" }
+        return "\(watched ? "Watching · " : "")\(OrgThreadTriage.tagLabel(t, inView: inView, now: now, doneKinds: doneKinds)) · \(timeAgo)"
     }
 
     private var compactRow: some View {
@@ -2037,9 +2035,6 @@ struct OrgThreadCard: View {
                 }
             }
             if let latest = latestLine { latestText(latest) }
-            if OrgThreadModel.undecided(t) {
-                Text(OrgThreadModel.undecidedLabel).font(.caption).foregroundStyle(Theme.secondaryOnCard)
-            }
             if let parent { parentLine(parent) }
         }
         .padding(.horizontal, 4)
@@ -2179,7 +2174,7 @@ struct OrgThreadCard: View {
 
     /// When, and who opened it: "18m ago · Opened by Growth VP".
     private var meta: String {
-        OrgThreadCardLayout.metaLine(timeAgo: timeAgo, openedBy: t.opener.map { $0.isHis ? "you" : name }, undecided: OrgThreadModel.undecided(t))
+        OrgThreadCardLayout.metaLine(timeAgo: timeAgo, openedBy: t.opener.map { $0.isHis ? "you" : name })
     }
 
     /// The same mark folded or open: a check once closed, else its state's colour.

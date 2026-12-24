@@ -113,7 +113,7 @@ beforeAll(async () => {
   server = await startServer({ port: 0, dev: true })
   port = (server.address() as { port: number }).port
   // The user's switches that reach this: threads pop up, letters as threads, one card, Threads by state, the top.
-  const flags = { threads_pop_up: true, letters_as_threads: true, threads_one_card: true, brief_off: true, top_thread: true, threads_answer_before_ask: false }
+  const flags = { threads_pop_up: true, letters_as_threads: true, threads_one_card: true, brief_off: true, top_thread: true }
   expect((await api('PUT', '/api/config', { experimental: flags })).status).toBe(200)
   await vi.waitFor(() => expect(threadsPopUpNow() && lettersAsThreadsNow()).toBe(true), { timeout: 5000 })
   ids.main = (await ensureMainTask()).id

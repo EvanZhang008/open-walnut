@@ -65,7 +65,6 @@ const WRITERS: Record<string, string> = {
   'setThreadAnswers src/core/org/thread-answers.ts': 'the transcript\'s answers: answersFromRows, through answerOfRow, which refuses a turn that opened cards',
   'setThreadAnswers src/core/org/thread-handed-settle.ts': 'settleHandedHolds: the answer already standing under his later message on that card, filed again under the handed question it answers; never words read from a chat',
   'setAnswers src/core/org/threads-store.ts': 'setThreadAnswers itself: writes what its callers above give it',
-  'setAnswers src/core/org/thread-held-ask-release.ts': 'releaseOne: the card\'s own summary, already on it as the answer, filed under his question there; never words read from a chat',
   'fileAnswer src/core/org/thread-answer-write.ts': 'setAnswers itself: one answer per message as given',
   'fileAnswer src/core/org/threads-model.ts': 'updateThread: a thread\'s own summary (a line\'s part or thread_update reply) fills his holding words; never a reply\'s text',
 }

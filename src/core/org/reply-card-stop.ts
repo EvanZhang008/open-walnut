@@ -58,10 +58,10 @@ import { asksThreads } from '../sessions/status-threads.js';
 import { clause } from '../../utils/format.js';
 import { log } from '../../logging/index.js';
 import { holdCards, noteStopCheck, readBefore, replyTurnOf, noteStopWrite, stopCheckLive } from './reply-card.js';
+import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { fenceTurn, queuedLines, queuedUnread } from './reply-queued.js';
 import { writtenByTurn } from './turn-wrote.js';
-import { heldAskWords } from './thread-held-ask.js';
-import { applyCloseCard, applyNeedsCard, cardsNow, turnLinesNow, closeKey, closesNow, needsKey, notOpenReason, upAlready } from './reply-card-decision.js';
+import { AnswerFirst, applyCloseCard, applyNeedsCard, cardsNow, turnLinesNow, closeKey, closesNow, needsKey, notOpenReason, upAlready } from './reply-card-decision.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { replyTagOn } from './reply-card-switch.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
@@ -202,17 +202,18 @@ export const CARD_STOP_NO_HOLD: readonly CardStopKind[] = ['gone', 'unnamed'];
 
 /**
  * How every reason ends: the lines and nothing else, since anything else the session adds is a chat
- * message to him.
+ * message to him. `answers`: one of them asks for the answer his words are owed, in words (AnswerFirst).
  */
-export function cardStopEnd(count: number): string {
+export function cardStopEnd(count: number, answers = false): string {
+  if (answers) return `Write only that answer and the ${count === 1 ? 'line' : 'lines'} asked for now: anything else you add is shown to him as chat.`;
   return count === 1
     ? 'Write only this line now, and no other words about it: anything else you add is shown to him as chat.'
     : 'Write only these lines now, each on a line of its own, and no other words about them: anything else you add is shown to him as chat.';
 }
 
 /** The block reason for these things, one plain line each, ending with what to write. Pure. */
-export function cardStopReason(lines: readonly string[]): string {
-  const end = cardStopEnd(lines.length);
+export function cardStopReason(lines: readonly string[], answers = false): string {
+  const end = cardStopEnd(lines.length, answers);
   return lines.length === 1 ? `Walnut: ${lines[0]} ${end}` : `Walnut, on the card lines of your reply:\n${lines.map((l) => `- ${l}`).join('\n')}\n${end}`;
 }
 
@@ -280,7 +281,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   // lines was sent back as unclosed.
   const cut = new Set(read.unclosed ?? []);
   noteUnreadDecisions(taskId, file, read.unread.filter((u) => !u.unclosed));
-  const things: Array<{ key: string; kind: CardStopKind; line: string; thread?: string }> = read.errors.filter((e) => !cut.has(e)).map((e) => ({ key: `unread:${e}`, kind: 'unread', line: CARD_STOP_LINES.unread(e) }));
+  const things: Array<{ key: string; kind: CardStopKind; line: string; thread?: string; /** It asks for the answer his words are owed, in words (cardStopEnd). */ answers?: true }> = read.errors.filter((e) => !cut.has(e)).map((e) => ({ key: `unread:${e}`, kind: 'unread', line: CARD_STOP_LINES.unread(e) }));
   for (const value of new Set(read.unnamed)) things.push({ key: `unnamed:${value}`, kind: 'unnamed', line: CARD_STOP_LINES.unnamed(value) });
   const good: CardTag[] = [];
   const asked: string[] = [];
@@ -370,14 +371,12 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
         // The session's own op of this turn stands: nothing is written, and the turn's end tells the line (reply-card-op.ts).
         // reply_turn_threads: the decision it puts up is linked to this turn's reply (turn-wrote.ts), at the check's own time.
         const put = await writtenByTurn({ sid, at: new Date(nowMs).toISOString() }, () => applyNeedsCard(taskId, sid, c, turnBound(sid, prevEnd), saidOut));
-        // Set aside for his question (thread-held-ask.ts): the turn's end tells it once, as its own write of it would.
-        if (put.aside) refusedNeeds.set(needsKey(c), refusal.thin(c.thread, heldAskWords(c.thread, put.aside)));
-        else if (!put.yielded) asked.push(needsKey(c));
+        if (!put.yielded) asked.push(needsKey(c));
       } catch (err) {
         // Named by the next status question too, until a line for it is written.
         noteLineAsks(taskId, [c.thread], []);
         refusedNeeds.set(needsKey(c), refusal.needs(c, err));
-        things.push({ key: `needs:${needsKey(c)}`, kind: 'needs', thread: c.thread, line: CARD_STOP_LINES.needs(c.thread, errorText(err)) });
+        things.push({ key: `needs:${needsKey(c)}`, kind: 'needs', thread: c.thread, line: CARD_STOP_LINES.needs(c.thread, errorText(err)), ...(err instanceof AnswerFirst ? { answers: true as const } : {}) });
         continue;
       } finally { noteStopWrite(sid, turn, needsKey(c), false); }
     }
@@ -421,7 +420,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   // A long-running server: forget the oldest names.
   while (nudged.size > 2000) nudged.delete(nudged.keys().next().value as string);
   const waiting = waits.filter((c) => !things.some((x) => x.thread === c.thread)).map(({ part: _p, ...c }) => c);
-  return { reason: due.length ? cardStopReason(due.map((x) => x.line)) : null, threads: [...new Set(due.flatMap((x) => (x.thread ? [x.thread] : [])))], ...(waiting.length ? { waits: { taskId, cards: waiting, ...(prevEnd ? { prevEndedAt: prevEnd } : {}) } } : {}) };
+  return { reason: due.length ? cardStopReason(due.map((x) => x.line), due.some((x) => x.answers)) : null, threads: [...new Set(due.flatMap((x) => (x.thread ? [x.thread] : [])))], ...(waiting.length ? { waits: { taskId, cards: waiting, ...(prevEnd ? { prevEndedAt: prevEnd } : {}) } } : {}) };
 }
 
 /**

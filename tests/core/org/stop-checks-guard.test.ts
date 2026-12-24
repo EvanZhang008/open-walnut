@@ -124,12 +124,14 @@ describe('the card line check sends back only lines to write', () => {
 
   it('the reason is built in one place, which ends it with the words that ask for lines alone', () => {
     expect([...src.matchAll(/\breason: (?!string\b)/g)]).toHaveLength(1)
-    expect(src).toContain('reason: due.length ? cardStopReason(due.map((x) => x.line)) : null')
+    expect(src).toContain('reason: due.length ? cardStopReason(due.map((x) => x.line), due.some((x) => x.answers)) : null')
     for (const n of [1, 2, 5]) {
       const lines = Array.from({ length: n }, (_, i) => `line ${i + 1}.`)
       expect(cardStopReason(lines).endsWith(cardStopEnd(n)), `${n} lines`).toBe(true)
       expect(cardStopEnd(n)).toMatch(/^Write only (?:this line|these lines) now, .*no other words about (?:it|them): anything else you add is shown to him as chat\.$/)
     }
+    // His words are owed an answer: the end asks for it, or a session that obeyed it would lose its decision.
+    expect(cardStopReason(['line 1.'], true)).toMatch(/Write only that answer and the line asked for now: anything else you add is shown to him as chat\.$/)
   })
 
   it('no text of the table names a thread write: each names the line', () => {

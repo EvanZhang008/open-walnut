@@ -11,7 +11,7 @@ import type { ThreadEnteredFields } from './thread-entered.js';
 import type { ThreadFoldedUnder } from './thread-fold-mark.js';
 import type { ThreadBranchOf } from './thread-layers-view.js';
 import type {
-  AckUndo, CompleteCloseFields, HeldAsk, ThreadBranchRefused, ThreadChoice, ThreadFullTold, ThreadJoinAfter,
+  AckUndo, CompleteCloseFields, ThreadBranchRefused, ThreadChoice, ThreadFullTold, ThreadJoinAfter,
   ThreadLetter, ThreadMerged, ThreadOpened,
 } from './thread-mark-types.js';
 import type { ReplyItemFields } from './thread-message-fields.js';
@@ -328,8 +328,6 @@ export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, R
   quoteKept?: QuoteKept;
   /** When a node last put it in needs (thread-return.ts: his words after it bring it back only with an answer first). */
   needsAt?: string;
-  /** threads_answer_before_ask: a decision a node asked again before his question here had its answer, written once it has one (thread-held-ask.ts). An older version keeps it unread. */
-  askAfterAnswer?: HeldAsk;
   /** Walnut woke the node about the overdue stretch that began at `since` (thread-recheck.ts): once per stretch. */
   recheck?: ThreadRecheck;
   /** Walnut asked the node how the batch of unread replies whose newest is `batch` is shown (thread-unseen-ask.ts): once per batch. An older version keeps it unread. */
@@ -409,6 +407,8 @@ export interface ThreadReportAsk {
   at: string;
   /** The question when it was placed, for the record (the read shows the task's words now). */
   ask?: string;
+  /** Its choices when it was placed: his press on one of them is told from a question of his (thread-return.ts picksChoice). Added 2026-12-23. */
+  options?: string[];
 }
 
 /**

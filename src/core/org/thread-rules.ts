@@ -355,8 +355,8 @@ export const THREADS_OPTIONS_RULE =
   + 'each a short label and a line of detail, the recommended one first with recommended: true). With his one-card setting on '
   + '(threads_one_card) his card shows them as buttons, his click is his answer, filed in the thread, and Walnut refuses a needs write '
   + 'whose words list choices (A:, B:, 1., 2.) without options. '
-  + 'When he types instead: words naming an option, or a clear yes ("ok", "K") to the recommended one, are that option; only unclear words '
-  + 'get one specific question back as the summary, never the same question and options again.';
+  + 'When he types instead: words naming an option, or a clear yes ("ok", "K") to the recommended one, are that option. Anything else (a question, '
+  + 'another idea) is answered first; ask with choices again only if a decision is still needed after it: the same ones back read as his words ignored.';
 
 /**
  * His Threads view shows only what has something for him (2026-11-01, the user: "if a task is just

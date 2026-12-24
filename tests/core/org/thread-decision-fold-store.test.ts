@@ -23,7 +23,7 @@ import * as store from '../../../src/core/org/threads-store.js'
 import { applyNeedsCard } from '../../../src/core/org/reply-card-decision.js'
 import { threadIdNow, type OrgThread } from '../../../src/core/org/threads-model.js'
 import { shownToHim } from '../../../src/core/org/thread-view.js'
-import { _forgetAnswerBeforeAskForTesting, setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
+import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
 import { forgetDecisionOneCard, setDecisionOneCard, setJoinLater } from '../../../src/core/org/thread-one-matter.js'
 import type { CardTag } from '../../../src/lib/card-tag.js'
 
@@ -183,9 +183,9 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a n
   })
 })
 
-describe('he asks about a decision set aside (threads_answer_before_ask)', () => {
+describe('his question ended a decision and has no answer yet (threads_answer_before_ask)', () => {
   beforeEach(() => setAnswerBeforeAsk(true))
-  afterEach(() => _forgetAnswerBeforeAskForTesting())
+  afterEach(() => setAnswerBeforeAsk(false))
 
   it('the same decision is not opened as another card, a different one is', async () => {
     const old = await asked('How much more do the small ones cost?')

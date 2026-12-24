@@ -1,8 +1,7 @@
 /**
  * A question with its choices, written on a thread, is on his card with its buttons: no word on whether the thread
  * asked before, and none on another decision, drops it. Only his own question with no answer yet comes first
- * (2026-12-23, src/core/org/thread-return.ts returnLack, thread-supersede.ts refuseOtherOpenAsks, thread-held-ask.ts
- * askWaitsOn).
+ * (2026-12-23, src/core/org/thread-return.ts returnLack, thread-supersede.ts refuseOtherOpenAsks).
  *
  * The case, with invented garden data: he picked "Looks right, publish" on a change's card, then wrote "wait, what
  * does this mean?". The session answered and asked the decision again on that card, with its choices and kind. It was
@@ -22,7 +21,6 @@ import { fileThreadMessage, openNodeThread, patchThread, readThreads } from '../
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
 import { otherAsksRefusal } from '../../../src/core/org/thread-supersede.js'
 import { setThreadsPopUp } from '../../../src/core/org/thread-popup-rules.js'
-import { heldAskWords } from '../../../src/core/org/thread-held-ask.js'
 import type { ThreadPatch } from '../../../src/core/org/threads-model.js'
 
 const NODE = 'garden-7'
@@ -60,7 +58,7 @@ describe('a decision asked again on its own card', () => {
   it('his question answered in the same message: before him with its choices, whatever another card of the task holds', async () => {
     const other = await open('Publish the pruning change?', 'Publish the pruning change? I recommend it: it only renames two beds.')
     await later(); await says(other.id, 'What does the pruning change do to the old beds?')
-    expect((await card(other.id)).askAfterAnswer).toBeDefined()
+    expect((await card(other.id)).state).not.toBe('needs')
     const t = await open('Publish the watering change?', 'Publish the watering change? I recommend it: it runs in the simulator only.')
     await later(); await says(t.id, OPTIONS[0]!.label)
     await later(); await says(t.id, 'Wait, what does watering through the pipe mean? Is it the real pipe?')
@@ -68,15 +66,12 @@ describe('a decision asked again on its own card', () => {
     expect(await card(t.id)).toMatchObject({ state: 'needs', options: [{ label: OPTIONS[0]!.label }, { label: OPTIONS[1]!.label }] })
   })
 
-  it('his question with no answer yet comes first: the decision is kept aside, never refused', async () => {
+  it('his question with no answer yet comes first: the write is refused, told to answer him in the reply that asks', async () => {
     const t = await open('Publish the watering change?', 'Publish the watering change? I recommend it: it runs in the simulator only.')
     await later(); await says(t.id, OPTIONS[0]!.label)
     await later(); await says(t.id, 'Wait, what does watering through the pipe mean? Is it the real pipe?')
-    await later(); await patchThread(NODE, t.id, AGAIN, BY)
-    const now = await card(t.id)
-    expect(now.state).not.toBe('needs')
-    expect(now.askAfterAnswer?.patch.options).toBeDefined()
-    expect(heldAskWords(t.id, 'tm-bbbbbbbbbbbb')).toContain('answer him in your chat reply')
+    await later(); await expect(patchThread(NODE, t.id, AGAIN, BY)).rejects.toMatchObject({ code: 'returned_ask', message: expect.stringContaining('In your chat reply, answer him') })
+    expect(await card(t.id)).toMatchObject({ state: 'working', messages: { length: 2 } })
   })
 
   it('another question while one waits takes its place: one set of buttons, an id of its own', async () => {
@@ -98,28 +93,14 @@ describe('a decision asked again on its own card', () => {
     expect((await card(t.id)).ask ?? '').not.toContain('watering')
   })
 
-  it.each([undefined, 'same', 'new'] as const)('decision %s: buttons with his answer, kept aside before it or while he puts it off', async (decision) => {
+  it.each([undefined, 'same', 'new'] as const)('decision %s: buttons with his answer on this card, never before it', async (decision) => {
     const again = { ...AGAIN, ...(decision ? { decision } : {}), since_you_wrote: 'Looking into what the pipe means now' }
     const t = await open('Publish the watering change?', 'Publish the watering change? I recommend it: it runs in the simulator only.')
     await later(); await says(t.id, 'What does watering through the pipe mean? Is it the real pipe?')
-    await later(); await patchThread(NODE, t.id, again, BY)
-    expect((await card(t.id)).state).not.toBe('needs')
-    await later(); await says(t.id, 'Let me think about it')
-    await later(); await patchThread(NODE, t.id, again, BY, undefined, { author: true, withAnswer: true })
-    expect((await card(t.id)).state).not.toBe('needs')
-    await later(); await says(t.id, 'And does it use more water than before?')
+    await later(); await expect(patchThread(NODE, t.id, again, BY)).rejects.toMatchObject({ code: 'returned_ask' })
     await later(); await patchThread(NODE, t.id, again, BY, undefined, { author: true, withAnswer: true })
     expect(await card(t.id)).toMatchObject({ state: 'needs', options: [{ label: OPTIONS[0]!.label }, { label: OPTIONS[1]!.label }] })
-  })
-
-  it('new choices kept aside behind his question come back without the old one', async () => {
-    const t = await open('Publish the watering change?', 'Publish the watering change? I recommend it: it runs in the simulator only.')
-    await later(); await patchThread(NODE, t.id, AGAIN, BY)
-    await later(); await says(t.id, 'What does watering through the pipe mean? Is it the real pipe?')
-    await later(); await patchThread(NODE, t.id, { state: 'needs', reply: '**Which bed gets the new hose first?** I recommend the roses: they dry out first. Once you pick, I fit the hose there today.', options: [{ label: 'Roses', recommended: true }, { label: 'Herbs' }], since_you_wrote: 'Looking into what the pipe means now', ...KIND }, BY)
-    const held = (await card(t.id)).askAfterAnswer
-    expect(held?.patch.options).toMatchObject([{ label: 'Roses' }, { label: 'Herbs' }])
-    expect(held?.patch.ask ?? '').not.toContain('watering')
+    expect((await readThreads(NODE)).threads).toHaveLength(1)
   })
 
   it('a "Not yet" button he pressed is his answer, never words that put it off', async () => {
@@ -149,8 +130,7 @@ describe('a decision asked again on its own card', () => {
   })
 
   it('a second card asking the same decision is still refused; one asking another is not', async () => {
-    const other = await open('Publish the pruning change?', 'Publish the pruning change? I recommend it: it only renames two beds.')
-    await later(); await says(other.id, 'What does the pruning change do to the old beds?')
+    await open('Publish the pruning change?', 'Publish the pruning change? I recommend it: it only renames two beds.')
     const fresh = await openNodeThread(NODE, { title: 'Pruning, in short', text: 'It renames two beds.', reply: 'It renames two beds.', from: 'node', state: 'answered' } as never, BY)
     await expect(patchThread(NODE, fresh.id, { ...AGAIN, ask: 'Publish the pruning change?' }, BY)).rejects.toMatchObject({ code: 'other_open_asks' })
     await patchThread(NODE, fresh.id, AGAIN, BY)

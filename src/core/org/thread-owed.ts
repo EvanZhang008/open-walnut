@@ -115,17 +115,16 @@ const clip = (s: string, n: number): string => {
 /** The call that answers an owed question of thread `id`: a summary written after it is its reply. */
 export const answerCall = (id: string, reply = '<its answer>'): string => `thread_update {"id":"${id}","reply":"${reply}","state":"answered"}`;
 
-type DecisionThread = Pick<OrgThread, 'id' | 'state' | 'options' | 'letter' | 'choice'> & Partial<Pick<OrgThread, 'askAfterAnswer'>> & { closed?: unknown };
+type DecisionThread = Pick<OrgThread, 'id' | 'state' | 'options' | 'letter' | 'choice'> & { closed?: unknown };
 
 /** His decision waits on `t` (the rule above): open, in needs or with its choices. Pure. */
 export function decisionWaits(t: Omit<DecisionThread, 'id'>): boolean {
-  // Set aside for his question (thread-held-ask.ts), it waits on him still: his silence is no yes.
-  return !t.closed && (t.state === 'needs' || !!t.options?.length || !!t.askAfterAnswer);
+  return !t.closed && (t.state === 'needs' || !!t.options?.length);
 }
 
 /** What holds his decision on `t`, in the refusal's words: its live letter or Board choice, else its state. */
 const heldBy = (t: DecisionThread): string =>
-  holdsHeld(t, 'letter') ? 'its decision letter' : holdsHeld(t, 'choice') ? 'its Board choice' : t.state === 'needs' ? 'state needs' : t.options?.length ? 'its options' : 'he asked about it';
+  holdsHeld(t, 'letter') ? 'its decision letter' : holdsHeld(t, 'choice') ? 'its Board choice' : t.state === 'needs' ? 'state needs' : 'its options';
 
 /** Why `what` ("closed") of thread `t` is refused for his decision, or null. Pure. */
 export function decisionRefusal(t: DecisionThread, what: string): OwedRefusal | null {
@@ -133,7 +132,7 @@ export function decisionRefusal(t: DecisionThread, what: string): OwedRefusal | 
   const held = heldBy(t);
   // A letter or Board choice is settled by its own answer; a plain decision the node may take off its card.
   const item = liveHeld(t, 'letter') || liveHeld(t, 'choice');
-  const off = item ? '' : t.askAfterAnswer && t.state !== 'needs' ? `; or end it, saying why: thread_update {"id":"${t.id}","ask":"","reply":"<why>","state":"answered"}` : `; a decision no longer wanted: ${answerCall(t.id, '<what changed>')} first`;
+  const off = item ? '' : `; a decision no longer wanted: ${answerCall(t.id, '<what changed>')} first`;
   return { code: 'not_reacted', status: 409, message: `Not ${what}: thread ${t.id} ${HIS_DECISION_WORDS} (${held}). His answer, or his words asking to close it (user_words), settles it${off}.` };
 }
 

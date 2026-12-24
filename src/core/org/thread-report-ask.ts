@@ -38,6 +38,7 @@ import type { OrgThread, ThreadReportAsk, ThreadsFile } from './threads-model.js
 import { isDecisionId, readDeclared, sameOwnDecision, stampSaidDecision, type DecisionWords } from '../ask-decision.js';
 import { declaresTaskDecision, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
 import { asksHim, asksOwn, needsThreadOf, openTaskAsk, putUpByTask, reportWords } from './card-decision.js';
+import { endedUnanswered } from './thread-return.js';
 import { ownItemOf } from '../action-needed.js';
 import { answerContextOf, answerFor, answersOf } from '../same-ask.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
@@ -175,6 +176,9 @@ export async function markThreadDecision(taskId: string, threadId: string, id: s
   }
 }
 
+/** The task's question may be put on it: never on a card where his words ended a decision and have no answer yet, whatever the question says (thread-return.ts). */
+const takesAsk = (t: OrgThread): boolean => openNotWaiting(t) && !endedUnanswered(t);
+
 /**
  * The thread an ask goes on, or null: the one named (if it can take it), else the open thread his
  * newest message was filed to, else the only open thread. `since` (when the decision began to be
@@ -189,7 +193,7 @@ export async function markThreadDecision(taskId: string, threadId: string, id: s
 export function askThreadFor(threads: readonly OrgThread[], named?: string, since?: string, decision?: DecisionWords): string | null {
   const began = since ? Date.parse(since) : NaN;
   const before = (at: string) => !Number.isFinite(began) || Date.parse(at) <= began;
-  const open = threads.filter((t) => openNotWaiting(t) && !(decision && askThreadOfAnother(t, decision)));
+  const open = threads.filter((t) => takesAsk(t) && !(decision && askThreadOfAnother(t, decision)));
   if (named && open.some((t) => t.id === named)) return named;
   let newest: { id: string; at: string } | null = null;
   for (const t of threads) {
@@ -213,10 +217,10 @@ export function placeAsk(file: ThreadsFile, ask: TaskAsk | null, at: string, nam
   const words = ask ? taskAskWords(ask) : null;
   // A thread Walnut opened for another decision never takes this one, the experiment on or off.
   const other = (t: OrgThread) => !!words && askThreadOfAnother(t, words);
-  const held = ask ? file.threads.find((t) => t.reportAsk?.id === ask.id && !other(t)) : undefined;
-  const namedOk = !!ask && !!named && file.threads.some((t) => t.id === named && openNotWaiting(t) && !other(t));
+  const held = ask ? file.threads.find((t) => t.reportAsk?.id === ask.id && !other(t) && !endedUnanswered(t)) : undefined;
+  const namedOk = !!ask && !!named && file.threads.some((t) => t.id === named && takesAsk(t) && !other(t));
   const target = !ask ? null : namedOk ? named! : held ? held.id : askThreadFor(file.threads, undefined, ask.since, words!);
-  const stale = file.threads.some((t) => t.reportAsk && (t.reportAsk.id !== ask?.id || other(t)));
+  const stale = file.threads.some((t) => t.reportAsk && (t.reportAsk.id !== ask?.id || other(t) || endedUnanswered(t)));
   if (!stale && (!target || held?.id === target)) return file;
   if (!ask) return { ...file, threads: file.threads.map(withoutPlace) };
   return {
@@ -224,7 +228,7 @@ export function placeAsk(file: ThreadsFile, ask: TaskAsk | null, at: string, nam
     threads: file.threads.map((t) => {
       if (t.id === target) return held?.id === target ? t : { ...t, reportAsk: askPlaceOf(ask, at) };
       // A thread that holds it and cannot be moved from (no other one takes it) keeps it.
-      if (!target && t.reportAsk?.id === ask.id && !other(t)) return t;
+      if (!target && t.reportAsk?.id === ask.id && !other(t) && !endedUnanswered(t)) return t;
       return withoutPlace(t);
     }),
   };
@@ -340,7 +344,8 @@ export function askPlaceWords(ask: TaskAsk): string {
 /** The place of `ask` on a thread: its decision id, when it was put there, and its words then (for the record). Every place is written here. Pure. */
 export function askPlaceOf(ask: TaskAsk, at: string): ThreadReportAsk {
   const words = askPlaceWords(ask);
-  return { id: ask.id, at, ...(words ? { ask: words } : {}) };
+  const options = taskAskWords(ask).options;
+  return { id: ask.id, at, ...(words ? { ask: words } : {}), ...(options?.length ? { options: [...options] } : {}) };
 }
 
 /**

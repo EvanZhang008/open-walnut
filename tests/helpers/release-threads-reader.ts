@@ -25,7 +25,8 @@ export function releaseThreadsReader(lacks: string): string | null {
  * build here, or it already knows `lacks`). `ref`: the build, the newest release tag by default; a
  * ref such as refs/trunk/main reads the build production ran before the change (absent in a clone
  * without it: null). `siblings`: modules of the same folder it imports that are read from that build
- * too (a rule list the reader checks against), the rest pointed at today's.
+ * too (a rule list the reader checks against), the rest pointed at today's. A module that build
+ * imports and today's tree no longer has comes from that build as well, with what it imports.
  */
 export function releaseModule(file: string, lacks: string, ref?: string, siblings: readonly string[] = []): string | null {
   let at = ref
@@ -44,8 +45,18 @@ export function releaseModule(file: string, lacks: string, ref?: string, sibling
   const core = path.join(ROOT, 'src/core/')
   const kept = new Set(siblings.map((f) => path.basename(f).replace(/\.ts$/, '.js')))
   const point = (text: string): string => text
-    .replace(/from '\.\/([^']+)'/g, (m, p: string) => (kept.has(p) ? m : `from '${org}${p}'`))
+    .replace(/from '\.\/([^']+)'/g, (m, p: string) => (kept.has(p) || gone(p) ? m : `from '${org}${p}'`))
     .replace(/from '\.\.\/([^']+)'/g, (_m, p: string) => `from '${core}${p}'`)
+  // A module deleted since that build: written beside the reader once, its own imports pointed the same way.
+  function gone(p: string): boolean {
+    const name = p.replace(/\.js$/, '.ts')
+    if (fs.existsSync(path.join(org, name))) return false
+    const text = show(`src/core/org/${name}`)
+    if (!text) return false
+    kept.add(p)
+    fs.writeFileSync(path.join(dir, name), point(text))
+    return true
+  }
   for (const f of siblings) {
     // A sibling that build did not have yet: it imports none.
     const text = show(f)

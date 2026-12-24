@@ -134,7 +134,7 @@ describe('his press holds every status word of the card for its stay', () => {
     expect(words()).toEqual(['Needs you', 'tm-beans00002 needs'])
     const greyed = stayChose(NO_STAYS, asks, T0, 'Replied', false)
     await setStays(greyed)
-    // His question on the decision, answered: its decision no longer stands (thread-held-ask.ts), the answer is news.
+    // His question on the decision, answered: its decision no longer stands (thread-return.ts), the answer is news.
     const answered = thread([
       asks.messages[0],
       { id: 'tm-beans00003', at: iso(1), text: 'Why eight?', via: 'follow-up', req: 2, round: 'B', replies: [reply('B1', 2, 'answer', 'They grow past seven.')], answer: { text: 'They grow past seven.', at: iso(2) } },

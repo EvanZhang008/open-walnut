@@ -55,8 +55,7 @@ describe('a decision line after his words on its thread', () => {
   const POT_LINE = (more = '') => `<walnut-card thread="${basil}" state="needs" ask="${POT}" summary="${PRICED}" options="One big pot (recommended); Three small pots" ${KIND}${more}/>`
 
   it('the first decision goes up on its thread', async () => {
-    // The since line's rules, as they read with threads_answer_before_ask off (tests/e2e/reply-card-held-ask.test.ts: on).
-    await setTag(true, { threads_one_card: true, threads_answer_before_ask: false })
+    await setTag(true, { threads_one_card: true })
     await say('Terracotta trough or self-watering planter for the basil? Put it to me as a decision.')
     const rows = await cliTakes()
     basil = await cardOf(rows[0])

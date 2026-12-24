@@ -40,7 +40,7 @@ final class AnswerFields {
     }
 
     /// What an answer in words says when it is an option and his own words with it: the server reads the
-    /// option from the first line (thread-decision-words.ts, with the web's own answer-fields). Pure.
+    /// option from the first line (thread-return.ts picksChoice, with the web's own answer-fields). Pure.
     nonisolated static func optionWithWords(_ label: String, _ words: String, joined: String = "\n\n") -> String {
         let own = words.trimmingCharacters(in: .whitespacesAndNewlines)
         return own.isEmpty ? label : label + joined + own

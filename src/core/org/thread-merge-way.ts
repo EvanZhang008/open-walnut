@@ -131,8 +131,7 @@ const askOnHisRequest = (t: OrgThread): boolean => askPlaceOn(t) === 'his_reques
 /** The decisions `t` waits on him for. Pure. */
 export function waitingOn(t: OrgThread): Waiting[] {
   const out: Waiting[] = [];
-  // One set aside for his question waits on him as one in needs does (thread-held-ask.ts).
-  if (t.state === 'needs' || (t.askAfterAnswer && !t.closed)) {
+  if (t.state === 'needs') {
     // An id given by likeness of words is no key (ask-id-words.ts): its words still pick a refusal's sentence.
     out.push({ kind: 'needs', key: decisionKey('askId', certainAskId(t)), words: needsWordsOf(t) });
     // The node said its ask is the decision a task asks (thread-task-ask.ts): that decision's id too.
@@ -144,10 +143,9 @@ export function waitingOn(t: OrgThread): Waiting[] {
   return out;
 }
 
-const optionsAsked = (t: OrgThread): ReadonlyArray<{ label: string }> | undefined => t.options ?? (t.askAfterAnswer?.patch.options as ReadonlyArray<{ label: string }> | undefined);
 /** The needs `t` stores, as decisions are compared: its decision id, words and choices. */
 const needsWordsOf = (t: OrgThread): DecisionWords => ({
-  ...(t.askId ? { id: t.askId } : {}), ask: t.ask || t.title, ...(optionsAsked(t)?.length ? { options: optionsAsked(t)!.map((o) => o.label) } : {}),
+  ...(t.askId ? { id: t.askId } : {}), ask: t.ask || t.title, ...(t.options?.length ? { options: t.options.map((o) => o.label) } : {}),
 });
 
 /** Some decision of `a` is one of `b`'s by its id, of a kind and scope that may match: certain, no guess. Pure. */

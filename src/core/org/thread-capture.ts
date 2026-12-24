@@ -35,6 +35,8 @@ import type { SeenRef } from './box-ref.js';
 import { boxInputOn } from './box-input-switch.js';
 import { saidNoteOf, type SaidNote } from './thread-capture-said.js';
 import { mergedAway } from './thread-merged-record.js';
+import { answerBeforeAskNow } from './answer-before-ask-switch.js';
+import { asksThere } from './thread-return.js';
 
 // His own words in a message: thread-row-words.ts (pure, shared with the web's chat match).
 export { userWordsOf, type UserWords } from './thread-row-words.js';
@@ -69,6 +71,8 @@ export interface ThreadHintState {
   switched?: ThreadsWordSwitch;
   /** Its session ends its reply with a card line for this thread (threads_reply_tag, reply-card.ts). */
   card?: boolean;
+  /** His words ended the decision that waited on him there (threads_answer_before_ask, thread-return.ts). */
+  endedAsk?: true;
   /** With `card`: the thread has no title of its own yet, so the line it asks for carries one. */
   untitled?: boolean;
   /** With `card`, threads_reply_said in force: the line may say update, and his message's number (thread-capture-said.ts). */
@@ -330,6 +334,7 @@ export async function prepareThreadCapture(input: {
     ...(planned.created && planned.thread.chatOnly ? { chatNote: true } : {}),
     ...(waits ? { waits: waits.id } : {}),
     ...(about ? { box: about } : {}),
+    ...(answerBeforeAskNow() && planned.thread.state !== 'needs' && (planned.message.chose || asksThere(boxThread)) && !planned.message.picked ? { endedAsk: true as const } : {}),
     ...(branched ? { branchedOut: { id: branched.id, title: branched.title } } : {}),
   };
   return {
@@ -405,6 +410,9 @@ function windowMs(name: string, fallback: number): number {
   return Number.isFinite(n) && n >= 0 ? n * 1000 : fallback;
 }
 
+/** For a reply of his on a card in needs: with why, for a session that put the same question back first read as ignoring him (2026-12-22). */
+export const ENDED_ASK_WORDS = 'It ended the decision that waited there. Answer what he says first; ask a new decision only with that answer, and only if one is still needed: the same question again reads as his words being ignored. Only what he said yes to is a yes.';
+
 /**
  * What the `threads` hint tells the node about this message: where it was filed, and for a new
  * thread the open ones it might belong to. Only the facts of this message; the rules for keeping
@@ -451,6 +459,7 @@ export function threadHintText(s: ThreadHintState): string {
       ? ` Open: ${open}. ${threadsLayersNow() ? `Serves its work: thread_update merge_into; ${followUpJoinsNow() ? 'a separate piece of work of one: branch_of with separate_reason' : 'a separate question of one: branch_of'}` : 'Same subject as one: thread_update merge_into'}${kept ? '' : '; else give it a short title'}.`
       : kept ? '' : ' Give it a short title (thread_update).';
   } else text = `filed under thread ${s.threadId} ${q(s.title)}${n}.`;
+  if (s.endedAsk) text += ` ${ENDED_ASK_WORDS}`;
   if (s.closed.length) text += ` Closed since: ${s.closed.map((t) => `${t.id}${t.by === 'human' ? ' (by him)' : ''}`).join(', ')}.`;
   // threads_reply_tag: the line his reply ends with, its thread filled in (the rule is in the prompt); none for a chat-only note.
   if (s.card && !(s.created && s.chatNote)) text += cardLineWords(s);

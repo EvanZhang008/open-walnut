@@ -5,7 +5,7 @@
  * in his own words ("approved, I will click it in the review page").
  */
 import { describe, expect, it } from 'vitest'
-import { asksAboutDecision, asksForChoices, decidesInWords, putsOff } from '../../../src/core/org/thread-decision-words.js'
+import { asksAboutDecision, asksForChoices, decidesInWords } from '../../../src/core/org/thread-decision-words.js'
 
 const ASKS = [
   "Damn so confusing, so he acutally see my quesiton of ask for explination, but he still don't abnswer and put it back, I don't get it why this make no sens,e even if walnut show answer first",
@@ -142,21 +142,6 @@ const NOT_DECIDES = [
   'let me think about it',
   'change the first draft to plain words',
 ]
-const LATER = [
-  'let me think about it',
-  'not now',
-  'later',
-  '\u6211\u518d\u60f3\u60f3',
-  '\u665a\u70b9\u518d\u8bf4',
-  '\u7b49\u4e00\u4e0b',
-  '\u5148\u4e0d\u6025',
-]
-const NOT_LATER = [
-  'wait, why is it three pots?',
-  '\u7b49\u4e00\u4e0b\uff0c\u4e3a\u4ec0\u4e48',
-  'approve',
-  '\u518d\u7ed9\u6211\u770b\u9009\u9879',
-]
 const OPTIONS = [{ label: 'Larch' }, { label: 'Oak' }]
 
 /** He decides and asks something else in one message: the opening words decide. */
@@ -170,11 +155,9 @@ describe('his words on a decision card', () => {
     for (const w of ['yes I read it', 'no idea yet', 'no rush']) expect(decidesInWords(w, yesNo), w).toBe(false)
   })
   it.each(DECIDES_AND_ASKS)('decides it, and asks: %s', (w) => { expect(decidesInWords(w, OPTIONS)).toBe(true) })
-  it.each(ASKS)('asks about it: %s', (w) => { expect([asksAboutDecision(w), asksForChoices(w), decidesInWords(w, OPTIONS), putsOff(w)]).toEqual([true, false, false, false]) })
-  it.each(CHOICES)('asks for the choices: %s', (w) => { expect([asksForChoices(w), decidesInWords(w, OPTIONS), putsOff(w)]).toEqual([true, false, false]) })
+  it.each(ASKS)('asks about it: %s', (w) => { expect([asksAboutDecision(w), asksForChoices(w), decidesInWords(w, OPTIONS)]).toEqual([true, false, false]) })
+  it.each(CHOICES)('asks for the choices: %s', (w) => { expect([asksForChoices(w), decidesInWords(w, OPTIONS)]).toEqual([true, false]) })
   it.each(NOT_CHOICES)('does not ask for them: %s', (w) => { expect(asksForChoices(w)).toBe(false) })
   it.each(DECIDES)('decides it: %s', (w) => { expect([decidesInWords(w, OPTIONS), asksForChoices(w), asksAboutDecision(w)]).toEqual([true, false, false]) })
   it.each(NOT_DECIDES)('is no decision: %s', (w) => { expect(decidesInWords(w, OPTIONS)).toBe(false) })
-  it.each(LATER)('puts it off: %s', (w) => { expect(putsOff(w)).toBe(true) })
-  it.each(NOT_LATER)('does not put it off: %s', (w) => { expect(putsOff(w)).toBe(false) })
 })

@@ -84,8 +84,6 @@ const EXITS: Record<string, { threads: () => OrgThread[]; held: TakenHeld | null
   'replaced, stepped aside pending': { threads: () => [card({ state: 'pending', reply: replacedLine(NEW_CARD) }), newCard()], held: 'replaced' },
   'replaced, the new card closed by him': { threads: () => [replacedCard(), newCard({ closed: { how: 'dropped', at: LATER, by: 'human' } as never })], held: 'replaced' },
   'replaced, the new card set aside by an agent': { threads: () => [replacedCard(), newCard({ state: 'pending' })], held: null },
-  // Set aside for his question (thread-held-ask.ts): the card still holds the decision, so the task never asks it beside it.
-  'set aside while he asks about it': { threads: () => [card({ state: 'answered', askAfterAnswer: { patch: { state: 'needs' }, by: `task:${TASK}`, at: LATER, for: 'tm-c0ffee01', own: true } })], held: 'carried' },
   'askOwner': { threads: () => [card({ askOwner: { task: 'task-other', at: LATER } as never })], held: 'carried' },
   'his message after the ask': { threads: () => [card({ state: 'working', messages: [{ id: 'tm-c0ffee01', at: LATER, text: 'South bed', via: 'follow-up' } as never] })], held: 'his_word' },
 }
@@ -94,7 +92,7 @@ const EXITS: Record<string, { threads: () => OrgThread[]; held: TakenHeld | null
 const CLOSE_FIELDS = ['reacted', 'how', 'at', 'by', 'told', 'settled', 'onHisWord', 'quoted', 'why', 'pressedBy']
 /** Fields of a thread the predicates read that say a card still asks: each has an exit case. */
 const PREDICATE_READS: Record<string, string> = {
-  closed: 'closed.*', movedTo: 'movedTo:carried there', state: 'state:*', askOwner: 'askOwner', snoozed: 'snoozed.by:*', askAfterAnswer: 'set aside while he asks about it',
+  closed: 'closed.*', movedTo: 'movedTo:carried there', state: 'state:*', askOwner: 'askOwner', snoozed: 'snoozed.by:*',
 }
 
 /**

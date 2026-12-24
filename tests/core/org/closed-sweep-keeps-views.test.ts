@@ -30,7 +30,6 @@ import { _resetThreadsBackendForTesting, useThreadsDb } from '../../../src/core/
 import { _forgetThreadsSyncForTesting, _setThreadsExportEveryForTesting } from '../../../src/core/org/threads-sync.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import { nodeThreadsView, nodeViewStats } from '../../../src/core/org/node-view.js'
-import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
 import { setDecisionOneCard, setJoinLater } from '../../../src/core/org/thread-one-matter.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
@@ -65,7 +64,6 @@ afterAll(async () => {
   bus.unsubscribe('test-closed-sweep')
   setDecisionOneCard(false)
   setJoinLater(false)
-  setAnswerBeforeAsk(false)
   _resetThreadsBackendForTesting(undefined)
   _setThreadsExportEveryForTesting(undefined)
   _setRacyMsForTest(null)
@@ -201,16 +199,6 @@ describe.each([['the JSON files', false, 'json'], ['the database', true, 'db']] 
       expect((await one(n, 'th-old')).joinAfter).toBeTruthy()
       await store.sweepClosedThreads()
       expect((await one(n, 'th-old')).mergedInto?.id).toBe('th-into')
-    })
-
-    it('puts back a decision set aside once the switch is off (askAfterAnswer alone)', async () => {
-      setAnswerBeforeAsk(false)
-      const n = node('ask')
-      await seed(n, [card('th-old', { by: `task:${n}`, askAfterAnswer: { patch: { ask: 'Rail or sill for the basil?', reply: 'Both were measured.' }, by: `task:${n}`, at: ago(1), for: 'tm-th-old', own: true } })])
-      expect((await one(n, 'th-old')).askAfterAnswer).toBeTruthy()
-      await store.sweepClosedThreads()
-      expect(await one(n, 'th-old')).toMatchObject({ state: 'needs', ask: 'Rail or sill for the basil?' })
-      expect((await one(n, 'th-old')).askAfterAnswer).toBeUndefined()
     })
   })
 })

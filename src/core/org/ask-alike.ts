@@ -32,12 +32,6 @@ export const asksHim = (t: OrgThread): boolean => !t.closed && !t.movedTo && t.s
 /** The decision a thread waits on him for, as a line or the task's own ask is compared with it. */
 export const threadWords = (t: OrgThread): DecisionWords => ({ ask: threadAskText(t), ...(t.options?.length ? { options: t.options.map((o) => o.label) } : {}) });
 
-/**
- * `t` as it asks him: the decision his question set aside (thread-held-ask.ts) read as back on it, with its own
- * choices and none left on the card. Only for a comparison of what is asked: nothing stores it. Pure.
- */
-export const asItAsks = (t: OrgThread): OrgThread => (t.askAfterAnswer ? { ...t, state: 'needs', options: undefined, ...t.askAfterAnswer.patch } as OrgThread : t);
-
 /** The line asks again the decision its card `t` waits on him for (card-decision.ts cardDecision keeps that card's id by it). Pure. */
 export function asksItsOwnAgain(t: OrgThread, c: DecisionLine): boolean {
   return asksHim(t) && sameOwnDecision(lineWords(c), threadWords(t));

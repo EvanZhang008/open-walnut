@@ -37,7 +37,6 @@ const FULL: Record<string, string> = {
 const NOT_FULL: Record<string, string> = {
   'src/core/org/threads-store.ts:setThreadAnswers': 'the store\'s wrapper of setAnswers: whatever its callers hand it',
   'src/core/org/thread-answers.ts:resolveOnce': 'a whole reply read from the chat may be one reply to several threads (answerShareable): it covers only the messages it was read for',
-  'src/core/org/thread-held-ask-release.ts:releaseOne': 'the summary already on the card, under his questions since the last ask only (the write that gave it, updateThread, filled the earlier ones)',
   'src/core/org/thread-handed-settle.ts:settleHandedHolds': 'a hand-off\'s result filed under the questions handed with it (resultOfHandOff)',
 }
 

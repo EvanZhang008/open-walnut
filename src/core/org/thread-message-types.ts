@@ -112,6 +112,12 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
    */
   chose?: true;
   /**
+   * Its first line is one of the choices the decision showed him (a press, thread-return.ts
+   * picksChoice), written with threads_answer_before_ask on: the choices leave the card with his
+   * reply, so nothing later could tell his pick from a question. Added 2026-12-23; the release before ignores it.
+   */
+  picked?: true;
+  /**
    * His act on an answered card, decided once when it was filed (fileMessage, actOnAnswered, with
    * threads_settle_seen_own on): a thanks or a receipt, never a new request. Every reader of the act
    * reads this mark (actMarked), never his words again (tests/core/org/settle-seen-act-guard.test.ts).

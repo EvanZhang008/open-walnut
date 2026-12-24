@@ -245,9 +245,9 @@ describe('each reader of his messages on a thread says which "he reacted" it mea
    * setAnswers under src/ is listed here; each passes `filedAt`.
    */
   it('every writer of answers stamps the leader\'s time, and the time rule reads it', () => {
-    const SET_ANSWERS = ['src/core/org/thread-held-ask-release.ts > releaseOne', 'src/core/org/threads-store.ts > setThreadAnswers']
+    const SET_ANSWERS = ['src/core/org/threads-store.ts > setThreadAnswers']
     expect(calls('setAnswers').filter((c) => c.startsWith('src/'))).toEqual(SET_ANSWERS)
-    for (const f of ['src/core/org/threads-store.ts', 'src/core/org/thread-held-ask-release.ts']) {
+    for (const f of ['src/core/org/threads-store.ts']) {
       for (const m of code(f).matchAll(/setAnswers\(([^\n]*)/g)) expect(m[1]).toMatch(/filedAt/)
     }
     // Each write stamps this leader's time; only the check's verdict on the same reply keeps its first stamp.

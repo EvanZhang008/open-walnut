@@ -53,16 +53,6 @@ describe('the finished kind', () => {
     const back = updateThread(w.file, t.id, { state: 'answered', reply: 'The trays came with a cracked lid: check it?' }, `task:${TASK}`, at(4), undefined, { line: true })
     expect(back.thread.doneAt).toBeUndefined()
   })
-
-  it('a decision of his set aside is never the finished kind: a done line writes no mark, ends an older one, and the same words again write nothing', () => {
-    setSettle(true)
-    const askAfterAnswer = { patch: { state: 'needs' as const, ask: 'Order the lids too?' }, by: `task:${TASK}` as const, at: at(2), for: 'tm-aaaaaa', own: true as const }
-    const line = (t: OrgThread) => patchForLine(t, { id: t.id, state: 'done', progress: 'Ordered: twelve trays arrive Friday.' } as never)
-    const marked = done({ askAfterAnswer }).t
-    expect(doneKind(marked)).toBe(false)
-    expect(line(marked)).toEqual({ line_done: false })
-    expect(line(done({ askAfterAnswer, doneAt: undefined }).t)).toBeNull()
-  })
 })
 
 describe('the server decides the kind by meaning, not by the word', () => {

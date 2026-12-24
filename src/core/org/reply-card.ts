@@ -34,7 +34,6 @@ import { readCardTurn, turnJoinsRow, turnPairsRow, turnReplyTexts, withTurnParts
 import { unpairedOf } from './turn-unpaired.js';
 import { cutEnd } from '../text-cut.js';
 import type { Task } from '../types.js';
-import { heldAskWords } from './thread-held-ask.js';
 import { applyCloseCard, applyNeedsCard, ASK_UP, cardsNow, cardsNowRead, closeKey, closesNow, droppedWhy, lineSlot, needsKey, notOpenReason, sameAskNewWords, upAlready, turnLinesNow } from './reply-card-decision.js';
 import type { StatusReport } from '../user-status.js';
 import {
@@ -356,8 +355,8 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean) 
       // Built as the Stop check builds the same refusal (its key), so it is told once, like every other.
       const atStop = mine.refused.get(needsKey(c)) ?? (stillWriting.has(needsKey(c)) ? refusal.needs(c, new Error(`the decision on ${c.thread} was still being written by the check before the turn's end: it is not written twice`)) : null);
       if (atStop) {
-        refuse(atStop); // `thin`: set aside for his question, told once
-        if (atStop.kind === 'thin') applied.push(c.thread); else noteLineAsks(task.id, [c.thread], []);
+        refuse(atStop);
+        noteLineAsks(task.id, [c.thread], []);
         continue;
       }
       if (mine.asked.has(needsKey(c)) || upAlready(current, c)) {
@@ -370,7 +369,6 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean) 
       }
       try {
         const r = await applyNeedsCard(task.id, sessionId, c, bound, saidOut);
-        if (r.aside) refuse(refusal.thin(c.thread, heldAskWords(c.thread, r.aside)));
         if (r.yielded) { refuse(refusal.yielded(c, !bound.since)); yielded.push(c.thread); continue; }
         applied.push(c.thread);
         if (replyIsCardNow()) refuse(...latestOver(c));

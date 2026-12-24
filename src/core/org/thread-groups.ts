@@ -216,7 +216,7 @@ function stateGroupWhy(t: GroupedThread, listed: boolean, now: number, working?:
   if (t.state === 'needs') return decidesHere(t) ? only('needs') : waits('done_task_needs');
   // The finished kind waits on nothing of his (thread-done-kind.ts): never counted.
   if (t.state === 'answered') return !listed ? (live ? works('task_working') : waits('result_read')) : (doneKindCounts() && doneKind(t) ? only('finished') : reads('result_in'));
-  // Read while its work goes on: still the node's move. One that owes him something (neverReadsDone) waits.
+  // Read while its work goes on: still the node's move. One that owes him something (owesAnswer) waits.
   if (inAcknowledged(t)) return t.ackedResult === false ? works('own_word') : waits('pending');
   if (isKnown(t)) {
     const to = placedSinceAck(t)?.to;

@@ -78,26 +78,6 @@ export interface CompleteCloseFields {
   completeClosed?: string;
 }
 
-// thread-held-ask.ts
-
-/** A decision set aside for his question: the card's own (`own`), or the one a node's write asked again meanwhile. */
-export interface HeldAsk {
-  /** The decision: the card's own fields (setAside), or the decision part of the node's write as it sent it (DECISION_KEYS). */
-  patch: ThreadPatch;
-  by: ThreadWriter;
-  at: string;
-  /** His question it was set aside for. */
-  for: string;
-  /** The writing session as Walnut verified it, and the door's options, for the write Walnut makes for it. */
-  source?: ThreadTextSource;
-  line?: true;
-  author?: true;
-  /** Taken off the card by his question (setAside), not a node's write: put back field by field. */
-  own?: true;
-  /** Its write was refused at a release (thread-held-ask-release.ts): logged once, tried again on later writes. */
-  failedAt?: string;
-}
-
 // thread-question.ts
 
 /**

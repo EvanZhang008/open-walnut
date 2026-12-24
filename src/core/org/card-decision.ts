@@ -30,13 +30,14 @@ import type { StatusReport } from '../user-status.js';
 import type { Task } from '../types.js';
 import type { OrgThread } from './threads-model.js';
 import { ASK_MEMORY_MS, isDecisionId, memoryOf, mintAskId, oneDecision, type AskMemory, type DecisionWords } from '../ask-decision.js';
-import { asItAsks, asksHim, asksItsOwnAgain, declaresTaskDecision, lineAlike, lineExactly, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
+import { asksHim, asksItsOwnAgain, declaresTaskDecision, lineAlike, lineExactly, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
 import { askThreadsServed } from './ask-threads.js';
 import { replyTagNow } from './reply-card-switch.js';
 import { snoozedNow } from './thread-view.js';
 import { threadAskText } from './thread-task-ask.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
+import { endedUnanswered } from './thread-return.js';
 import type { ThreadDecision } from './thread-held-decision.js';
 import { askIdByWords, askIdHow, holdsDecisionId, shownAskId, wordsOnlyAskId, type AskIdHow } from './ask-id-words.js';
 
@@ -54,9 +55,6 @@ export const putUpByTask = (t: Pick<OrgThread, 'reply_by' | 'by'>, taskId: strin
  */
 export const asideNotByHim = (t: OrgThread, now: number = Date.now()): boolean => !!t.snoozed && t.snoozed.by !== 'human' && snoozedNow(t, now);
 
-/** The decision set aside on `t` for his question, as an ask is compared with it. */
-const heldWords = (t: OrgThread): DecisionWords => threadWords(asItAsks(t));
-
 /**
  * The open thread that already carries this decision in needs, or null (threads_reply_tag on
  * only): the one holding its id for certain (holdsDecisionId), or asking the same question with the
@@ -69,9 +67,8 @@ export function needsThreadOf(threads: readonly OrgThread[], ask: DecisionWords 
   const now = Date.now();
   return threads.find((t) => asksHim(t) && !asideNotByHim(t, now) && holdsDecisionId(t, ask.id))
     ?? threads.find((t) => asksHim(t) && !asideNotByHim(t, now) && sameDecisionExactly(threadWords(t), ask))
-    // Set aside for his question (thread-held-ask.ts): that card's still, by its id or the same content words, so the
-    // task's own ask never brings it back to him while he has not said he wants to decide.
-    ?? threads.find((t) => !!t.askAfterAnswer && !t.closed && !t.movedTo && (holdsDecisionId(t, ask.id) || sameDecisionExactly(heldWords(t), ask) || oneDecision({ ask: heldWords(t).ask }, { ask: ask.ask }))) ?? null;
+    // His reply there ended this decision and has no answer yet: the task's own question never puts it back first (its choices left with it, so the question alone is compared).
+    ?? threads.find((t) => endedUnanswered(t, true) && (holdsDecisionId(t, ask.id) || oneDecision({ ask: threadAskText(t) }, { ask: ask.ask }))) ?? null;
 }
 
 /**
@@ -154,13 +151,10 @@ export function askedOnThreads(task: Pick<Task, 'org_role' | 'threads_on'> | nul
   return threadDecisionsOf(task, threads).filter((d) => d.open).map((d) => ({ ask: d.ask, thread: d.thread, ...(d.id ? { id: d.id } : {}), ...(d.byWords ? { byWords: d.byWords } : {}) }));
 }
 
-/** The decisions set aside on the task's threads for his question (thread-held-ask.ts), for the same status question (asidePart): named so it asks none of them again. Pure. */
-export function asideOnThreads(task: Pick<Task, 'org_role' | 'threads_on'> | null | undefined, threads: readonly OrgThread[]): Array<{ ask: string; id?: string; thread: string }> {
+/** The decisions his reply ended on the task's threads with no answer to it yet, for the same status question (status-thread-asked.ts endedPart). Pure. */
+export function endedOnThreads(task: Pick<Task, 'org_role' | 'threads_on'> | null | undefined, threads: readonly OrgThread[]): string[] {
   if (!replyTagNow() || !placesAskOnThread(task)) return [];
-  return askThreadsServed(task, threads).filter((t) => t.askAfterAnswer && !t.closed && !t.movedTo && t.state !== 'needs').map((t) => {
-    const id = shownAskId(t);
-    return { ask: heldWords(t).ask?.trim() || t.title, thread: t.id, ...(isDecisionId(id) ? { id } : {}) };
-  });
+  return askThreadsServed(task, threads).filter((t) => endedUnanswered(t)).map((t) => threadAskText(t)?.trim() || t.title);
 }
 
 /** Whether a report asks him a decision of the task's own (never one it folded under another task's). */

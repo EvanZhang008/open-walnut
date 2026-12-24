@@ -14,7 +14,7 @@ import { heldAsChat } from '../org/thread-agent-files-switch.js';
 import { joinedToAsk } from './status-thread-split.js';
 import { heldTitleOf, nearAll } from './status-thread-title.js';
 import { cardWords } from './status-thread-card.js';
-import { asidePart, decisionsUpPart, linesThatAsked, markAsks, refusedRowsFor } from './status-thread-asked.js';
+import { decisionsUpPart, endedPart, linesThatAsked, markAsks, refusedRowsFor } from './status-thread-asked.js';
 import { byNeed, lastListed, noteListed } from './status-thread-pick.js';
 import { cardedNow, cardsWritten } from './status-thread-carded.js';
 import { opWroteThisTurn, type TurnBound } from '../org/reply-card-op.js';
@@ -134,8 +134,8 @@ export async function threadQuestionFor(task: Pick<Task, 'id' | 'org_role' | 'th
     if (opWrote.size) log.session.info('status question: threads the session\'s own op wrote that turn are left out', { taskId: task.id, sessionId: at.sessionId, leftOut: [...opWrote], ...(at.bound?.since ? {} : { bound: 'none known' }) });
     noteListed(task.id, [...out.refs.values()].map((r) => r.id), readAt);
     // The decisions its threads already carry in needs are said once, on their cards (org/thread-report-ask.ts).
-    const { askedOnThreads, asideOnThreads } = await import('../org/card-decision.js');
-    return { block: out.block + decisionsUpPart(askedOnThreads(task, file.threads)) + asidePart(asideOnThreads(task, file.threads)), refs: out.refs, toldRows };
+    const { askedOnThreads, endedOnThreads } = await import('../org/card-decision.js');
+    return { block: out.block + decisionsUpPart(askedOnThreads(task, file.threads)) + endedPart(endedOnThreads(task, file.threads)), refs: out.refs, toldRows };
   } catch {
     return { block: '', refs: new Map(), toldRows: [] };
   }

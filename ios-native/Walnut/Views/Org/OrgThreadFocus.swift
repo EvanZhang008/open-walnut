@@ -266,10 +266,9 @@ enum OrgThreadCardLayout {
     static let actionLabelLines = 1
     static let actionLabelMinScale: CGFloat = 0.8
 
-    /// The header's second part: "18m ago · Opened by Growth VP", with "Not decided yet" first on a
-    /// card whose decision his question set aside (`OrgThreadModel.undecided`).
-    static func metaLine(timeAgo: String, openedBy: String?, undecided: Bool = false) -> String {
-        var parts: [String] = undecided ? [OrgThreadModel.undecidedLabel] : []
+    /// The header's second part: "18m ago · Opened by Growth VP".
+    static func metaLine(timeAgo: String, openedBy: String?) -> String {
+        var parts: [String] = []
         if !timeAgo.isEmpty { parts.append(timeAgo) }
         if let openedBy, !openedBy.isEmpty { parts.append("Opened by \(openedBy)") }
         return parts.joined(separator: " \u{00B7} ")

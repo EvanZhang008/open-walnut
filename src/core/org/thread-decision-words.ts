@@ -1,8 +1,8 @@
 /**
- * What his words on a decision card mean for the decision (experiment threads_answer_before_ask,
- * thread-held-ask.ts): they ask about it (it is set aside), ask for its choices (it goes back), decide
- * it (it ends), or put it off. By form, in English and Chinese, no model. A miss costs little on
- * purpose: words read as nothing leave the node to act on them as before. Pure.
+ * What his words on a decision card mean for the decision, with threads_answer_before_ask off: they
+ * decide it, or ask about it or for its choices, which decides nothing. With it on nothing reads his
+ * words: any reply of his ends the decision (thread-return.ts). By form, in English and Chinese, no
+ * model. A miss costs little on purpose: the node acts on his words all the same. Pure.
  * Guard: tests/core/org/thread-decision-words.test.ts.
  */
 import { asksQuestion } from './thread-question.js';
@@ -41,14 +41,6 @@ const ZH_CHOICES = new RegExp(`${ZH_SHOW}.{0,8}${ZH_THING}${ZH_TAIL}|${ZH_THING}
 /** He asks to see the choices again (or says he will pick now): the one thing that brings a decision back. A complaint that they came back is not. */
 export function asksForChoices(text: string): boolean {
   return clauses(text.replace(/\bwhy (?:not|don't you)\b/gi, ' ')).some((c) => (EN_CHOICES.test(c) && !EN_NOT.test(c)) || (ZH_CHOICES.test(c) && !ZH_NOT.test(c)));
-}
-
-/** Later, not now (xiang xiang, kao lv, deng, bu ji, zai shuo, hui tou, wan dian). */
-const LATER = new RegExp(String.raw`^(?:(?:ok|okay|hmm+|well)\s+)?(?:let me think|i(?:'ll| will| need to| want to) think|i(?:'ll| will) (?:decide|get back)|not now|not yet|later|hold on|wait|give me (?:a|some))\b`
-  + '|^(?:\u55ef|\u597d|\u90a3)?(?:\u6211|\u8ba9\u6211)?(?:\u518d|\u5148)?(?:\u60f3\u60f3|\u60f3\u4e00\u4e0b|\u8003\u8651|\u7b49(?!\u4e8e)|\u4e0d\u6025|\u56de\u5934|\u665a\u70b9|\u7a0d\u540e)', 'i');
-/** He puts the decision off, asking nothing: it stays set aside, as he left it. */
-export function putsOff(text: string): boolean {
-  return LATER.test(clean(text)) && !asksForChoices(text) && !asksAboutDecision(text);
 }
 
 /** pi zhun, tong yi, jiu xuan/yong/an, xuan with what (never xuan xiang, xuan ze, or xuan alone), an/zhao ni/tui jian, jiu zhe yang, ju jue, bu pi, suan le, bu zuo le, qu zuo ba, ding le. */

@@ -136,6 +136,7 @@ const QUEUED_READERS: Record<string, Record<string, string>> = {
     'src/core/org/reply-card.ts > applyReplyCards': 'what the turn\'s end saw: its lines, its parts and its read mark',
     'src/core/sessions/status-thread-question.ts > threadQuestionFor': 'the status question\'s fence for each thread',
     'src/core/org/turn-queued.ts > queuedOnThreads': 'the live card\'s list of his messages still waiting per session, which the web skips (answeredByLive)',
+    'src/core/org/reply-card-decision.ts > readAllSinceAsk': 'a reply answers his words since the decision only when none of them is still queued for the session',
     'src/core/org/reply-queued.ts > waitingRowIds': 'the rows not read yet, by id, for a thread_create for his chat (thread-explicit-open.ts): a host\'s held rows through it, and the queue\'s own rows whatever their hint names',
   },
   fenceTurn: {
@@ -149,6 +150,7 @@ const QUEUED_READERS: Record<string, Record<string, string>> = {
   },
   queuedUnread: {
     'src/core/org/reply-card-stop.ts > check': 'owedMessage skips his queued lines',
+    'src/core/org/reply-card-decision.ts > readAllSinceAsk': 'the same reading, per owed message',
     'src/core/org/reply-card.ts > sawMessage': 'the one predicate every card-line pairing reads',
     'src/core/org/reply-queued.ts > fenceTurn': 'the turn\'s fence names the messages it says, inside the turn\'s window',
     'src/core/sessions/status-thread-question.ts > listForQuestion': 'the newest message the session read, per message',
