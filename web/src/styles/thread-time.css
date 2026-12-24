@@ -12,6 +12,19 @@
 
 /* What an item has room for is read from this list, as a card's is from its own (thread-keys-below.css). */
 .org-threads .thread-time-list { container: thread-cards thread-list / inline-size; }
+/* A wide row has room for both switches in one line. */
+@container thread-list-bar (min-width: 640px) {
+  .thread-list-bar-line { grid-column: 1; grid-row: 1; justify-self: end; min-height: 28px; align-items: center; }
+}
+/* On a phone each line of the row is a finger tall, and the count stands in its middle: so does the switch beside it. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .thread-list-bar-line { min-height: 44px; align-items: center; }
+}
+/* The dot at the top lies over the words he reads: a round key of its own ground keeps it apart from them. */
+.is-by-time .thread-feed-dot.is-top > .btn { border: 1px solid var(--border); background: var(--bg); }
+.is-by-time .thread-feed-dot.is-top > .btn:hover { background: linear-gradient(var(--bg-hover), var(--bg-hover)), var(--bg); }
+.thread-feed-dot.is-top .task-unread-dot.is-read { background: var(--fg-muted); }
+
 .thread-time-list { display: flex; flex-direction: column; gap: 8px; }
 .thread-time-item { scroll-margin-block: calc(var(--list-bar, 0px) + 8px) 12px; list-style: none; min-width: 0; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); }
 .thread-time-item.is-line { padding: 0; border-color: transparent; background: none; }
@@ -66,8 +79,14 @@
 .thread-time-line { width: 100%; min-height: 32px; padding: 0 14px 0 6px; border-radius: var(--radius-md); color: var(--fg-muted); }
 .thread-time-line:hover { background: var(--bg-hover); }
 .thread-time-line .wn-disclosure-label { flex: 1 1 0; display: flex; gap: 8px; min-width: 0; overflow: hidden; text-align: start; }
-.thread-time-line-name { flex: 0 1 auto; max-width: 65%; font-weight: 500; }
+.thread-time-line-name { flex: 0 1 auto; font-weight: 500; }
 .thread-time-line-words { flex: 1 1 0; }
+/* A narrow line has no room for both: what he said goes under the name, and neither is cut to a few letters. */
+@container thread-cards (max-width: 520px) {
+  .thread-time-line .wn-disclosure-label { flex-direction: column; gap: 0; padding-block: 4px; }
+  .thread-time-line-name, .thread-time-line-words { flex: none; max-width: 100%; }
+  .thread-time-line-words { font-size: var(--font-size-xs); }
+}
 .thread-time-line-name, .thread-time-line-words { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 .thread-time-end { margin: 4px 0; }

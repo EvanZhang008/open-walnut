@@ -386,6 +386,10 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
     await framesDrawn(page, 10)
     await shot(page, at(page, 'org-threads').first(), `${tag}-by-thread-new`)
     expect(Math.abs((await card.boundingBox())!.y - stands), 'by thread, its reply came: his card stands still').toBeLessThan(2)
+    // It went in above the view: the dot says so until he has it in view.
+    if (!phone) await expect(at(page, 'thread-feed-top-dot'), 'by thread, what came is said at the top').toBeVisible()
+    await setScroll(page, 0)
+    await expect(at(page, 'thread-feed-top-dot')).toHaveCount(0)
 
     // By conversation: each question with its reply is one item, a thread's two are two, the read one a line.
     await at(page, 'org-threads-time-conversation').click()

@@ -5,7 +5,7 @@
  */
 import { createContext, useContext } from 'react';
 import type { OrgThread } from '@/api/org-threads';
-import { changedForHimAt } from '@open-walnut/thread-view';
+import { wordsAt } from './thread-time-model';
 import { fullTime, timeAgo } from '@/utils/time';
 
 /** Now (ms) in the Time view; null in every other view, whose lines say no time. */
@@ -14,6 +14,6 @@ export const ByTimeContext = createContext<number | null>(null);
 export function FoldedTime({ t }: { t: OrgThread }) {
   const now = useContext(ByTimeContext);
   if (now === null) return null;
-  const at = changedForHimAt(t) || t.updatedAt;
+  const at = wordsAt(t);
   return <span className="thread-time-when" title={fullTime(at)} data-testid="org-thread-folded-time">{timeAgo(at, { now })}</span>;
 }

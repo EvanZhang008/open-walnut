@@ -3,15 +3,14 @@
  * view, I think more like tweeter, like just time based", then both ways of it: "time by thread, time
  * by conversation"). No groups, newest first, in one of two ways:
  *
- *   thread        one card per thread, in the order of its newest content (orderedForHim, the one
- *                 sort every list of threads uses)
+ *   thread        one card per thread, in the order of its newest words (wordsAt)
  *   conversation  one item per conversation: what he said and its reply, or words an agent wrote on
  *                 its own. A thread shows as often as it has conversations, each at its own time
  *
  * A conversation is a box of the thread's card (thread-card-boxes.ts boxesOfCard), never a second
  * reading of the messages: the two ways and the List can not say different things. Pure.
  */
-import { cardView, changedForHimAt, orderedForHim, snoozedNow } from '@open-walnut/thread-view';
+import { cardView, changedForHimAt, snoozedNow } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { oneAnswerJoined } from './request-one-answer';
 import { everyBoxAck } from './thread-card-ack';
@@ -44,17 +43,33 @@ const byNewest = (a: { at: string; id: string }, b: { at: string; id: string }):
 export const inTime = (threads: readonly OrgThread[], now: number): OrgThread[] =>
   threads.filter((t) => !snoozedNow(t, now) && !(t.closed && (t.mergedInto || t.movedTo)));
 
-/** By thread: newest content first, whatever its state. */
-export const threadsByTime = (threads: readonly OrgThread[], now: number): OrgThread[] => orderedForHim(inTime(threads, now));
+/**
+ * When the newest words on a thread came, his or the node's: what By thread goes by and every row there says. A
+ * close says nothing new (2026-12-24: a thread Walnut closed ten minutes after his Acknowledge stood on top as
+ * "just now", its words three hours old), so its time is left out.
+ */
+export const wordsAt = (t: OrgThread): string => changedForHimAt({ ...t, closed: undefined });
+
+/** When the node's newest words on a thread came: its summary, its decision, its first post, an answer. '' for none. */
+export const newsAt = (t: OrgThread): string => latest(t.replyAt, t.needsAt, t.opener?.by === 'human' ? undefined : t.opener?.at, ...t.messages.map((m) => m.answer?.at));
+
+/** By thread: newest words first, whatever its state. */
+export const threadsByTime = (threads: readonly OrgThread[], now: number): OrgThread[] => {
+  const at = new Map(threads.map((t) => [t, wordsAt(t)] as const));
+  return inTime(threads, now).sort((a, b) => at.get(b)!.localeCompare(at.get(a)!));
+};
 
 /** What the page knows of a card that this model does not: its decision (ThreadDecisionOnly.tsx decisionOf, decidesAs), and whether every unread box has its Acknowledge. */
 export interface CardFacts { decision: (t: OrgThread) => { stored: OrgThread; decides: boolean | 'after' }; everyAck: boolean; /** threads_request_response: one answer to several of his messages is one conversation. */ once?: boolean }
+
+/** Boxes of the node's own words: one with no Acknowledge, where every unread one has its own, has nothing for him (a question he answered in his own words). */
+const NODE_WORDS: ReadonlySet<string> = new Set(['update', 'opener']);
 
 /** A thread's conversations, in no order. */
 export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: number, facts: CardFacts): Conversation[] {
   const key = `${t.owner?.task_id ?? ''}/${t.id}`;
   // A thread of a task below is here for what it asks him: its card is one thing, as in the List.
-  if (t.owner) return [{ id: `${key}/card`, t, b: null, at: changedForHimAt(t), said: latest(t.replyAt, t.needsAt, t.opener?.at, ...t.messages.map((m) => m.answer?.at)), read: false, his: false }];
+  if (t.owner) return [{ id: `${key}/card`, t, b: null, at: wordsAt(t), said: newsAt(t), read: false, his: false }];
   const { stored, decides } = facts.decision(t);
   const made = boxesOfCard(stored, cardView(stored, shared, { reply: true }), shared, decides, now);
   const card = facts.everyAck ? everyBoxAck(made) : made;
@@ -67,7 +82,7 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
       id: `${key}/${b.key}`, t, b: ack === b.ack ? b : { ...b, ack },
       at: latest(b.at, b.asked, b.messages[b.messages.length - 1]?.at) || b.before || t.createdAt,
       said: b.kind === 'waiting' ? '' : b.at,
-      read: earlier && !b.unread,
+      read: earlier ? !b.unread : facts.everyAck && NODE_WORDS.has(b.kind) && !ack && !b.live && !b.seen,
       his: b.kind === 'waiting',
     };
   };

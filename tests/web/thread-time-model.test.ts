@@ -1,7 +1,7 @@
 /** The Time view of a Threads list (web/src/components/org/thread-time-model.ts): made-up threads only. */
 import { describe, expect, it } from 'vitest';
 import type { OrgThread } from '@/api/org-threads';
-import { byConversation, placed, threadsByTime, type CardFacts, type Conversation } from '@/components/org/thread-time-model';
+import { byConversation, placed, threadsByTime, wordsAt, type CardFacts, type Conversation } from '@/components/org/thread-time-model';
 
 const NOW = Date.parse('2026-12-23T12:00:00.000Z');
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
@@ -145,6 +145,18 @@ describe('by conversation', () => {
 
 it('by thread shows each thread once, the newest content first', () => {
   expect(threadsByTime([quote, heat, water], NOW).map((t) => t.id)).toEqual(['heat', 'water', 'quote']);
+});
+
+it('by thread a close is no news: a done thread stands at the time of its words', () => {
+  const done = { ...heat, id: 'done', messages: [said('m1', 180, 'Is it on?', 'It is on.', true)], closed: { how: 'acked', at: ago(1), by: 'agent' } } as unknown as OrgThread;
+  expect(threadsByTime([done, quote], NOW).map((t) => t.id)).toEqual(['quote', 'done']);
+  expect(wordsAt(done)).toBe(ago(179));
+});
+
+it('a question the agent opened, answered in his own words, has nothing left for him: read, as after a pick', () => {
+  const cutter = thread('cutter', [said('m1', 5, 'Battery, the quiet one')], { state: 'working', by: 'agent', opener: { by: 'agent', text: 'Which hedge cutter do I order?', at: ago(60) }, ask: 'Which hedge cutter do I order?', needsAt: ago(60) });
+  const items = byConversation([cutter], NONE, NOW, FACTS);
+  expect(items.map((c) => [c.b?.kind, c.read])).toEqual([['waiting', false], ['opener', true]]);
 });
 
 describe('where a conversation is drawn', () => {

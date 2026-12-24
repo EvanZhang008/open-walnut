@@ -51,11 +51,11 @@ function usePlaced(ref: RefObject<HTMLElement | null>, watch: () => Element | nu
   }, []);
 }
 
-function DotButton({ label, testId, ids, onClick }: { label: string; testId: string; ids: string; onClick: () => void }) {
+function DotButton({ label, testId, ids, onClick, grey }: { label: string; testId: string; ids: string; onClick: () => void; grey?: boolean }) {
   useEffect(installHoverTip, []);
   return (
     <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label={label} data-hover-tip={label} data-testid={testId} data-ids={ids} onClick={onClick}>
-      <i className="task-unread-dot" aria-hidden="true" />
+      <i className={`task-unread-dot${grey ? ' is-read' : ''}`} aria-hidden="true" />
     </button>
   );
 }
@@ -117,8 +117,8 @@ function DotInLayer({ root, sections, place, ids, onLand }: { root: RefObject<HT
   return <div ref={ref} className="thread-feed-dot"><DotButton label={feedDotLabel(ids.length)} testId="thread-feed-dot" ids={ids.join(',')} onClick={onLand} /></div>;
 }
 
-/** The dot at the top edge of the view, kept there while he scrolls (one write a frame). `onGo`: where its press goes (the Time view's: its very top); else to the card `id`. */
-export function TopDot({ root, id, onSeen, onGo }: { root: RefObject<HTMLElement | null>; id: string; onSeen?: (id: string) => void; onGo?: () => void }) {
+/** The dot at the top edge of the view, kept there while he scrolls (one write a frame). `onGo`: where its press goes (the Time view's: its very top); else to the card `id`. `decides` false: what is new asks him nothing, so the dot is the grey of words to read. */
+export function TopDot({ root, id, onSeen, onGo, decides = true }: { root: RefObject<HTMLElement | null>; id: string; onSeen?: (id: string) => void; onGo?: () => void; decides?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const at = () => (root.current ? viewOf(root.current).top + DOT_BOX / 2 : null);
   usePlaced(ref, () => root.current, at);
@@ -132,11 +132,12 @@ export function TopDot({ root, id, onSeen, onGo }: { root: RefObject<HTMLElement
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one box per mount
   }, []);
   const go = () => { if (onGo) { onGo(); return; } if (root.current) scrollCardToTop(root.current, id); onSeen?.(id); };
-  return <div ref={ref} className="thread-feed-dot is-top"><DotButton label={FEED_TOP_LABEL} testId="thread-feed-top-dot" ids={id} onClick={go} /></div>;
+  return <div ref={ref} className="thread-feed-dot is-top"><DotButton label={FEED_TOP_LABEL} testId="thread-feed-top-dot" ids={id} onClick={go} grey={!decides} /></div>;
 }
 
 /** The root's layer: the top dot, and the dots of sections with no card drawn yet. */
-export function FeedLayer({ root, feed, sections }: { root: RefObject<HTMLElement | null>; feed: FeedHold | null; sections: FeedSections | null }) {
+export function FeedLayer({ root, feed: held, sections, noTop }: { root: RefObject<HTMLElement | null>; feed: FeedHold | null; sections: FeedSections | null; /** The list says what is new above with a dot of its own (the Time view: thread-news.tsx). */ noTop?: boolean }) {
+  const feed = held && noTop && held.above ? { ...held, above: null } : held;
   if (!feed || !sections) return null;
   const lone = feed.dots.filter((d) => !d.place.after && !d.place.before);
   if (!lone.length && !feed.above) return null;
