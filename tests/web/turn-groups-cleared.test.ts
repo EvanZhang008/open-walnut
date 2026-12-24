@@ -1,0 +1,146 @@
+/**
+ * A card a stay held and let go, by his Clear all, goes where its row puts it at once: no turn holds it a
+ * second time (web/src/components/org/turn-groups.ts freedByStay; 2026-12-24, QA on the live build: the node
+ * moved a card he looked at to Working while it wrote on it, the card stayed greyed in Needs you, and his Clear
+ * all, pressed on the card's own key, did not take it: the press was inside the card, which keeps a card past
+ * its turn, so it stood drawn live in Needs you while the other greyed card of the list went). A card past its
+ * turn that no stay held keeps its place at a press inside it, as before. Invented garden data.
+ */
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { parseHTML } from 'linkedom'
+import { createElement as h, act } from '../../web/node_modules/react/index.js'
+import { createRoot } from '../../web/node_modules/react-dom/client.js'
+
+const page = vi.hoisted(() => ({ live: '' }))
+vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: () => true, experimentalOn: () => false }))
+vi.mock('../../web/src/hooks/useSessionStatus', () => ({ useSessionStatusOf: (_sid: unknown, select: (s: unknown) => unknown) => select(null) }))
+vi.mock('../../web/src/components/org/card-stream', async (original) => ({ ...(await original<Record<string, unknown>>()), useLiveForKey: () => page.live, useCardStreamSession: () => undefined }))
+
+const { useTurnGroups, freedByStay } = await import('../../web/src/components/org/turn-groups')
+type Thread = import('../../web/src/api/org-threads').OrgThread
+
+const T0 = Date.parse('2026-12-24T09:00:00.000Z')
+const iso = (min: number) => new Date(T0 + min * 60_000).toISOString()
+/** A decision that waits on him, and the same once its node took the ask back and works on. */
+const ASKS = { id: 'th-mulch0000001', title: 'mulch for the roses', state: 'needs', createdAt: iso(-60), updatedAt: iso(-10), messages: [] } as unknown as Thread
+const WORKS = { ...ASKS, state: 'working', by: 'task:plot-1', updatedAt: iso(1) } as unknown as Thread
+const CHIVES = { ...ASKS, id: 'th-chive0000001', title: 'chives by the door' } as unknown as Thread
+const CHIVES_WORKS = { ...CHIVES, state: 'working', by: 'task:plot-1', updatedAt: iso(1) } as unknown as Thread
+
+const frames: Array<() => void> = []
+const flush = () => { for (const f of frames.splice(0)) f() }
+const run = async (f: () => void) => { await act(async () => { f() }) }
+
+let shown: Record<string, string[]> = {}
+function List({ rows, placed }: { rows: Thread[]; placed: ReadonlySet<string> }) {
+  const groups = { needs: rows.filter((t) => t.state === 'needs'), read: [], working: rows.filter((t) => t.state === 'working'), waiting: [], known: [], finished: [], done: [], archived: [] }
+  const kept = useTurnGroups(groups as never, rows, placed) as unknown as Record<string, Thread[]>
+  shown = Object.fromEntries(Object.entries(kept).filter(([, l]) => l.length).map(([k, l]) => [k, l.map((t) => t.id)]))
+  return null
+}
+let root: { render: (n: unknown) => void; unmount: () => void } | null = null
+async function draw(rows: Thread[], placed: ReadonlySet<string>, live = ''): Promise<Record<string, string[]>> {
+  page.live = live
+  await act(async () => { root!.render(h(List, { rows, placed })) })
+  return shown
+}
+/** A Threads list with a card per id, each with a key: his presses land there. */
+function cardsOf(...ids: string[]): Record<string, HTMLElement> {
+  const l = document.createElement('div'); l.setAttribute('data-testid', 'org-threads')
+  const keys: Record<string, HTMLElement> = {}
+  for (const id of ids) { const li = document.createElement('li'); li.setAttribute('data-testid', 'org-thread'); li.setAttribute('data-thread-id', id); const b = document.createElement('button'); li.appendChild(b); l.appendChild(li); keys[id] = b }
+  document.body.appendChild(l)
+  return keys
+}
+const fire = (el: Element, type: string) => run(() => { const W = el.ownerDocument.defaultView as unknown as { Event: typeof Event }; el.dispatchEvent(new W.Event(type, { bubbles: true })) })
+const pressOn = async (el: Element) => { await fire(el, 'pointerdown'); await fire(el, 'pointerup'); await run(flush) }
+
+beforeAll(() => {
+  const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
+  const g = globalThis as unknown as Record<string, unknown>
+  g.window = dom.window
+  g.document = dom.document
+  g.Node = dom.window.Node
+  g.IS_REACT_ACT_ENVIRONMENT = true
+  g.requestAnimationFrame = (f: () => void) => frames.push(f)
+  g.cancelAnimationFrame = (n: number) => { if (n > 0) frames[n - 1] = () => {} }
+})
+beforeEach(() => {
+  frames.length = 0
+  const host = document.createElement('div')
+  document.body.appendChild(host)
+  root = createRoot(host)
+})
+afterEach(async () => {
+  if (root) { await act(async () => { root!.unmount() }); root = null }
+  document.body.innerHTML = ''
+})
+
+const NONE: ReadonlySet<string> = new Set()
+const BOTH_IN_NEEDS = { needs: [ASKS.id, CHIVES.id] }
+
+describe('his Clear all on a card the node moved while it wrote on it', () => {
+  /** Both cards written to Working in a turn of the node while he looks, each greyed in its place by a stay. */
+  async function movedInTurn(): Promise<ReadonlySet<string>> {
+    expect(await draw([ASKS, CHIVES], NONE)).toEqual(BOTH_IN_NEEDS)
+    const live = `${ASKS.id} ${CHIVES.id}`
+    expect(await draw([ASKS, CHIVES], NONE, live)).toEqual(BOTH_IN_NEEDS)
+    const stays = new Set([ASKS.id, CHIVES.id])
+    expect(await draw([WORKS, CHIVES_WORKS], stays, live), 'greyed where they stood').toEqual(BOTH_IN_NEEDS)
+    return stays
+  }
+
+  it('the turn over, his press on the key of one card: both leave Needs you at once, the one he pressed in too', async () => {
+    const stays = await movedInTurn()
+    expect(await draw([WORKS, CHIVES_WORKS], stays), 'the turn ended: still in their places').toEqual(BOTH_IN_NEEDS)
+    const keys = cardsOf(ASKS.id, CHIVES.id)
+    // His Clear all: the press is inside the first card, and the list's stays let both go in the same frame.
+    await fire(keys[ASKS.id]!, 'pointerdown')
+    await fire(keys[ASKS.id]!, 'pointerup')
+    expect(await draw([WORKS, CHIVES_WORKS], NONE)).toEqual({ working: [ASKS.id, CHIVES.id] })
+    await run(flush)
+    expect(await draw([WORKS, CHIVES_WORKS], NONE), 'and the frame after his press').toEqual({ working: [ASKS.id, CHIVES.id] })
+  })
+
+  it('the node still writing on them: both leave at his Clear all all the same', async () => {
+    const stays = await movedInTurn()
+    const live = `${ASKS.id} ${CHIVES.id}`
+    expect(stays.size).toBe(2)
+    expect(await draw([WORKS, CHIVES_WORKS], NONE, live)).toEqual({ working: [ASKS.id, CHIVES.id] })
+    expect(await draw([WORKS, CHIVES_WORKS], NONE), 'and when the turn ends').toEqual({ working: [ASKS.id, CHIVES.id] })
+  })
+
+  it('a card past its turn that no stay held keeps its group at a press inside it, and goes at a press in another card', async () => {
+    expect(await draw([ASKS, CHIVES], NONE)).toEqual(BOTH_IN_NEEDS)
+    expect(await draw([ASKS, CHIVES], NONE, ASKS.id)).toEqual(BOTH_IN_NEEDS)
+    expect(await draw([WORKS, CHIVES], NONE, ASKS.id), 'written to Working in its turn').toEqual(BOTH_IN_NEEDS)
+    expect(await draw([WORKS, CHIVES], NONE), 'the turn over').toEqual(BOTH_IN_NEEDS)
+    const keys = cardsOf(ASKS.id, CHIVES.id)
+    await pressOn(keys[ASKS.id]!)
+    expect(await draw([WORKS, CHIVES], NONE), 'his press inside it').toEqual(BOTH_IN_NEEDS)
+    await pressOn(keys[CHIVES.id]!)
+    expect(await draw([WORKS, CHIVES], NONE), 'his press in another card').toEqual({ needs: [CHIVES.id], working: [ASKS.id] })
+  })
+})
+
+describe('freedByStay', () => {
+  const A = 'th-a', B = 'th-b'
+  it('a card the stays held and hold no more is freed; one still held is not', () => {
+    expect([...freedByStay(NONE, new Set([A, B]), new Set([B]), new Set([A]), new Map())]).toEqual([A])
+  })
+  it('it is forgotten once its turn is over and nothing keeps it, and when a stay holds it again', () => {
+    const placed = new Set<string>()
+    const freed = new Set([A])
+    expect(freedByStay(freed, placed, placed, new Set([A]), new Map()), 'still in its turn').toBe(freed)
+    expect(freedByStay(freed, placed, placed, NONE, new Map([[A, '']])), 'still kept past it').toBe(freed)
+    expect(freedByStay(freed, placed, placed, NONE, new Map()).size).toBe(0)
+    expect(freedByStay(freed, placed, new Set([A]), new Set([A]), new Map()).size).toBe(0)
+  })
+  it('a new set of the same cards at each render frees none', () => {
+    expect(freedByStay(NONE, new Set([A]), new Set([A]), new Set([A]), new Map())).toBe(NONE)
+  })
+  it('nothing changed: the same set', () => {
+    const placed = new Set([A])
+    expect(freedByStay(NONE, placed, placed, new Set([A]), new Map())).toBe(NONE)
+  })
+})
