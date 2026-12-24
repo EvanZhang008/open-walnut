@@ -32,6 +32,19 @@ describe('an answer the node wrote on the thread', () => {
     expect(itemsOf(thread('lock', [asked('m7', 30, 'Is the lock mended?', [])], { state: 'working' })).map((c) => c.id)).toEqual(list.map((c) => c.id));
   });
 
+  it('one whose foot says Acknowledged is read, and one whose foot says Needs you is not: the dot and the word are one', () => {
+    // Two questions with one answer: the first holds only words on how the work went, which ask nothing of him.
+    const all = { text: 'All the codes are on the lids.', at: ago(5), part: true };
+    const ask = (n: number, r: Record<string, unknown>) => ({ ...asked(`tm-${n}`, 60 - n, `Which code is on lid ${n}?`, [r]), answer: all, req: n, round: 'AB'[n - 1] });
+    const labels = thread('labels', [
+      ask(1, { ...reply('rp-0000000001', 49, 'Looking at lid 1.', 'update'), told: true, acted: { at: ago(49), how: 'told' } }),
+      ask(2, reply('rp-0000000002', 5, all.text)),
+    ], { reply: all.text, replyAt: ago(5), status5: { thread: 'read', messages: { 'rp-0000000001': 'acknowledged', 'rp-0000000002': 'read' }, boxes: {} } });
+    const read = (status: boolean) => byConversation([labels], NONE, NOW, { ...FACTS, once: true, status }).map((c) => [c.b?.messages[0]?.id, c.read]).sort();
+    expect(read(true)).toEqual([['tm-1', true], ['tm-2', false]]);
+    expect(read(false), 'with no status said, by its marks as before').toEqual([['tm-1', false], ['tm-2', false]]);
+  });
+
   it('what he asked after it waits in an item of its own, whether he has read the answer or not', () => {
     const one = asked('m7', 30, 'Is the lock mended?', [reply('A1', 20, 'It sticks.')]);
     const two = said('m9', 5, 'Then call someone');

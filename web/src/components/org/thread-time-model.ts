@@ -12,6 +12,7 @@
  */
 import { cardView, changedForHimAt, snoozedNow } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import { conversationsOf, readByStatus } from './conversation-status';
 import { withMoreAnswers } from './request-more-answers';
 import { withDecidedQuestions } from './request-decided';
 import { oneAnswerOnce } from './request-one-answer';
@@ -62,7 +63,7 @@ export const threadsByTime = (threads: readonly OrgThread[], now: number): OrgTh
 };
 
 /** What the page knows of a card that this model does not: its decision (ThreadDecisionOnly.tsx decisionOf, decidesAs), and whether every unread box has its Acknowledge. */
-export interface CardFacts { decision: (t: OrgThread) => { stored: OrgThread; decides: boolean | 'after' }; everyAck: boolean; /** threads_request_response: one answer to several of his messages is one conversation. */ once?: boolean }
+export interface CardFacts { decision: (t: OrgThread) => { stored: OrgThread; decides: boolean | 'after' }; everyAck: boolean; /** threads_conversation_status: each says its status at its foot. */ status?: boolean; /** threads_request_response: one answer to several of his messages is one conversation. */ once?: boolean }
 
 /** Boxes of the node's own words: one with no Acknowledge, where every unread one has its own, has nothing for him (a question he answered in his own words). */
 const NODE_WORDS: ReadonlySet<string> = new Set(['update', 'opener']);
@@ -77,14 +78,16 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
   const card = facts.everyAck ? everyBoxAck(made) : made;
   const each = withStoredReplies(withUpdatesUnder(facts.once ? withOwnAnswers(card, t) : card, t, { requests: facts.once }), t, storedAlone(!!card.decision, facts.once));
   const boxes = facts.once ? withDecidedQuestions(oneAnswerOnce(withMoreAnswers(each, t)), t) : each;
+  const conv = facts.status ? conversationsOf(t) : null;
   const of = (b: CardBox<OrgThreadMessage>, earlier: boolean): Conversation => {
     // The earlier note its newest words carry is read with them (one Acknowledge for both): the card's update, before it is drawn in a question's item.
     const ack = b.ack ?? (b.readBy ? null : readsWithOf(card, b)) ?? null;
+    const box = ack === b.ack ? b : { ...b, ack };
     return {
-      id: `${key}/${b.key}`, t, b: ack === b.ack ? b : { ...b, ack },
+      id: `${key}/${b.key}`, t, b: box,
       at: latest(b.at, b.asked, b.messages[b.messages.length - 1]?.at) || b.before || t.createdAt,
       said: b.kind === 'waiting' ? '' : b.at,
-      read: earlier ? !b.unread : facts.everyAck && NODE_WORDS.has(b.kind) && !ack && !b.live && !b.seen,
+      read: (b.kind === 'decision' ? null : readByStatus(conv, box)) ?? (earlier ? !b.unread : facts.everyAck && NODE_WORDS.has(b.kind) && !ack && !b.live && !b.seen),
       his: b.kind === 'waiting',
     };
   };

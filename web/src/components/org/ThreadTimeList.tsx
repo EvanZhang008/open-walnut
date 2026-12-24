@@ -175,7 +175,7 @@ function firstsOf(list: readonly Conversation[], done: ReadonlySet<string>, on: 
 export interface TimeListHandle { /** Brings a thread's newest conversation for him into view; false: it has none here. */ show: (threadId: string) => boolean }
 
 /** What the model asks of a card here. */
-const factsOf = (a: Parameters<typeof decisionOf>[1], everyAck: boolean, once: boolean): CardFacts => ({ everyAck, once, decision: (t) => { const d = decisionOf(t, a); return { stored: d.stored, decides: decidesAs(d.kind) }; } });
+const factsOf = (a: Parameters<typeof decisionOf>[1], everyAck: boolean, once: boolean, status: boolean): CardFacts => ({ everyAck, once, status, decision: (t) => { const d = decisionOf(t, a); return { stored: d.stored, decides: decidesAs(d.kind) }; } });
 
 export function ConversationList({ threads, root, handle, from, name, ...item }: Omit<ItemProps, 'c' | 'open' | 'kept' | 'onOpen' | 'onWrote'> & {
   threads: readonly OrgThread[]; root: RefObject<HTMLElement | null>; handle: Ref<TimeListHandle>; /** The conversation he read as he left this view: drawn to at once when he is back. */ from?: string; /** Which list this is: its node, and what of it he picked to see. */ name: string; whole: (t: OrgThread) => ReactNode;
@@ -189,8 +189,9 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
   const oneCard = useExperimental('threads_one_card');
   const askThreads = useExperimental('ask_threads');
   const everyAck = useExperimental('threads_ack_every_card');
+  const status = useExperimental('threads_conversation_status');
   const once = useExperimental('threads_request_response');
-  const facts = useMemo(() => factsOf({ owner, shared, oneCard, askThreads }, everyAck, once), [everyAck, once, owner, shared, oneCard, askThreads]);
+  const facts = useMemo(() => factsOf({ owner, shared, oneCard, askThreads }, everyAck, once, status), [everyAck, once, status, owner, shared, oneCard, askThreads]);
   const made = useMemo(() => new WeakMap<OrgThread, Conversation[]>(), [facts]); // eslint-disable-line react-hooks/exhaustive-deps -- the facts they were made with
   const staysNow = useAckStaysNow();
   // Those he answered here stay where he answered them while the list holds his press; `holds`: which presses those are, so his Clear all takes them at once.

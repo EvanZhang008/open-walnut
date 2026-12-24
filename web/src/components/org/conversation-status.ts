@@ -225,6 +225,16 @@ export function doneBox(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision
 export const greyBox = quietBox;
 
 /**
+ * Whether he has read box `b`, drawn alone (an item of the Time view), by the status the server serves, which is the word at
+ * its foot: its dot and that word say one thing. null: the status says neither (at work, no message of its own, none served). Pure.
+ */
+export function readByStatus(c: ThreadConversations | null, b: CardBoxes['open'][number]): boolean | null {
+  const alone = { decision: null, open: [b] };
+  const s = c?.of ? cardBoxStatus(c, alone, b, { earlier: false, below: true }) : null;
+  return s && ASKS_HIM.has(s.status) ? false : c?.of && quietBox(c, alone, b) ? true : null;
+}
+
+/**
  * The head's status of a card drawn with its keys below: read exactly when one of its
  * messages says so (cardBoxStatus), its decision's question in words among them, or `cardKey`: the card
  * draws an Acknowledge of its own for words no box shows (cardAckKept), which keeps a served read. The
