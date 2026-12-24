@@ -694,8 +694,7 @@ struct OrgThreadsView: View {
         let brought = focused || highlight?.threadId == t.id
         return OrgWindowed(window: cardWindow, key: feedKey ?? t.id, thread: t.id, shows: t, held: brought || leaving, identifier: "org.thread.\(t.id)") {
             // Drawn again only when what it shows changed (`OrgThreadCardEquality.swift`).
-            drawnCard.equatable()
-                .environment(\.orgCardID, t.id)
+            drawnCard.equatable().environment(\.orgCardID, t.id)
                 .environment(\.orgFeedRow, feedKey ?? t.id)
         }
         .onChange(of: brought, initial: true) { _, on in if on { cardWindow.keep(t.id) } }

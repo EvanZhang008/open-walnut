@@ -436,8 +436,6 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertTrue(poll { last.exists && last.label.contains(Self.fence) }, "the first push did not land")
         shot(app, "1-page-up")
         XCUIDevice.shared.system.open(URL(string: "walnut://debug-thread-push?task=\(Self.taskID)&thread=\(Self.garden)&n=\(UUID().uuidString)")!)
-        let open = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"]
-        if open.waitForExistence(timeout: 1) { open.tap() }
         XCTAssertTrue(poll { last.label.contains(Self.garden) }, "the push did nothing")
         shot(app, "2-at-its-thread")
     }
@@ -483,7 +481,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertTrue(waitForValue(input, "but only the front side"), "his words are not in the field")
         // He is told before he presses, over the keyboard and the chat's box on it, not under them.
         let line = element(app, "org.thread.fieldLine"), chat = element(app, "chat.composer")
-        let end = min(app.keyboards.element.frame.minY, chat.exists ? chat.frame.minY : .infinity)
+        let end = min(keyboardTop(app) ?? .infinity, chat.exists ? chat.frame.minY : .infinity)
         XCTAssertTrue(poll { line.exists && line.frame.maxY <= end }, "the line is at \(line.frame), what he sees ends at \(end)")
         shot(app, "1-words-typed")
         let option = element(app, "org.thread.option.o2")
