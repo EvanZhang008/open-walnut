@@ -89,9 +89,36 @@ const ROWS: Array<[pid: number, ppid: number, pgid: number, args: string, env?: 
   [P(85), P(84), P(85), '/bin/bash /h/open-walnut/tasks/task-mine/x.sh'],
   [P(86), 1, P(86), '/bin/bash /h/open-walnut/tasks/task-other/run.sh'],
   [P(87), P(86), P(86), '/bin/bash /h/open-walnut/tasks/task-mine/tool.sh'],
+  // Walnut servers started with an environment that names nobody (PLACES says on what data): trial ones
+  // of my folder's code, one of them a program of its own name, with what runs below them; and the rest.
+  [P(210), 1, P(210), 'bun /h/open-walnut/tasks/task-mine/wt/src/providers/daemon-standalone.ts --start'],
+  [P(211), P(210), P(211), 'sleep 5'],
+  [P(212), 1, P(212), '/h/open-walnut/tasks/task-mine/wt/dist/daemon --service'],
+  [P(213), P(212), P(213), 'node its-worker.js'],
+  [P(214), 1, P(214), 'bun /h/open-walnut/tasks/task-mine/wt/dist/cli.js web --port 4000'],
+  [P(215), P(214), P(215), 'node its-worker.js', 'other'],
+  [P(216), P(214), P(216), '/h/.local/share/open-walnut/daemon/versions/a/daemon --service'],
+  [P(217), P(214), P(217), 'claude -p --input-format stream-json'],
+  [P(220), 1, P(220), '/h/.local/share/open-walnut/daemon/versions/a/daemon --service'],
+  [P(221), 1, P(221), 'bun /h/open-walnut/tasks/task-mine/wt/src/providers/daemon-standalone.ts --start'],
+  [P(222), 1, P(222), 'bun /h/open-walnut/tasks/task-mine/wt/src/providers/daemon-standalone.ts --start'],
+  [P(223), 1, P(223), 'bun /h/open-walnut/tasks/task-mine/wt/src/providers/daemon-standalone.ts --start'],
+  [P(224), 1, P(224), 'bun /h/open-walnut/tasks/task-mine/wt/src/providers/daemon-standalone.ts --start', 'other'],
+  [P(225), 1, P(225), 'bun /h/open-walnut/tasks/task-other/wt/src/providers/daemon-standalone.ts --start'],
+  [P(226), 1, P(226), '/h/.local/share/open-walnut/daemon/versions/a/daemon --service'],
+  [P(227), 1, P(227), 'bun /h/open-walnut/tasks/task-mine/wt/dist/cli.js web --port 4000'],
   ...Array.from({ length: 200 }, (_, i): [number, number, number, string] => [P(1000 + i), 1, P(1000 + i), `svc-${i}`]),
 ]
 const ALL = ROWS.map((r) => r[0])
+const TRIAL = '/tmp/rcl-a/home'
+/** HOME, OPEN_WALNUT_HOME and WALNUT_DAEMON_DIR of those whose environment can be read. */
+const PLACES: Record<number, [home: string, data?: string, run?: string]> = {
+  210: [TRIAL, undefined, '/tmp/rcl-a/run'], 211: [TRIAL], 212: [TRIAL], 213: [TRIAL],
+  214: ['/h', '/tmp/rcl-b/data', '/tmp/rcl-b/run'], 215: ['/h', '/tmp/rcl-b/data', '/tmp/rcl-b/run'], 217: ['/h', '/tmp/rcl-b/data', '/tmp/rcl-b/run'],
+  216: ['/h', undefined, '/tmp/open-walnut'], 220: ['/h', undefined, '/tmp/open-walnut'], // the host's own server
+  221: ['/h'], 222: [TRIAL, undefined, '/tmp/open-walnut'], // 223: cannot be read
+  224: [TRIAL], 225: [TRIAL], 226: [TRIAL], 227: ['/h', undefined, '/tmp/rcl-b/run'],
+}
 
 /** The repo's scripts an agent runs that stop a process they did not start, each after its own check. */
 const KILL_TOOLS = ['scripts/deploy-committed.sh', 'scripts/dev-prod.sh', 'scripts/pw-cleanup.sh', 'scripts/walnut-sandbox.sh', 'scripts/onboarding-cleanroom.sh', 'scripts/leader-switch/real/cleanup.sh', 'scripts/leader-switch/real/mac/cleanup-recorded.sh']
@@ -105,14 +132,15 @@ beforeAll(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'kill-guard-'))
   bin = path.join(root, 'bin')
   fs.mkdirSync(bin)
-  const table = path.join(root, 'table'), env = path.join(root, 'env'), args = path.join(root, 'args'), owner = path.join(root, 'owner')
+  const table = path.join(root, 'table'), env = path.join(root, 'env'), args = path.join(root, 'args'), owner = path.join(root, 'owner'), places = path.join(root, 'places')
+  fs.writeFileSync(places, Object.entries(PLACES).flatMap(([n, v]) => ['HOME', 'OPEN_WALNUT_HOME', 'WALNUT_DAEMON_DIR'].flatMap((k, i) => v[i] ? [`${P(Number(n))} ${k}=${v[i]}`] : [])).join('\n') + '\n')
   fs.writeFileSync(owner, ROWS.filter((r) => r[4] && r[4] !== 'gone').map((r) => `${r[0]} task-${r[4]}`).join('\n') + '\n')
   fs.writeFileSync(table, `    1     0     1 init\n${ROWS.map(([p, pp, pg, a]) => `${p} ${pp} ${pg} ${a.split(' ')[0]}`).join('\n')}\n`)
   fs.writeFileSync(env, ROWS.filter((r) => r[4] === 'mine').map((r) => r[0]).join('\n') + '\n')
   fs.writeFileSync(args, ROWS.filter((r) => r[4] !== 'gone').map(([p, , , a]) => `${p} ${a}`).join('\n') + '\n')
   const pick = (file: string) => `wk_pick '${file}'`
   guard = path.join(root, KILL_GUARD_SCRIPT)
-  fs.writeFileSync(guard, killGuardScript({ table: `cat '${table}'`, envOf: pick(env), argsOf: pick(args), ownerOf: pick(owner), liveOf: 'wk_tlive', ceilOf: 'true', send: 'echo SENT', quick: false, graceSeconds: 0 })
+  fs.writeFileSync(guard, killGuardScript({ table: `cat '${table}'`, envOf: pick(env), argsOf: pick(args), ownerOf: pick(owner), placesOf: pick(places), liveOf: 'wk_tlive', ceilOf: 'true', send: 'echo SENT', quick: false, graceSeconds: 0 })
     .replace('export wk_key wk_id\n', `export wk_key wk_id\nwk_pick() { wk_from=$1; shift; for wk_x; do grep "^$wk_x\\( \\|$\\)" "$wk_from"; done; }\nwk_tlive() { [ -n "$WK_NO_PS" ] && return; wk_pick '${args}' "$@" | cut -d' ' -f1; echo "$$$$"; }\n`))
   shellFile = path.join(root, 'shell.sh')
   fs.writeFileSync(shellFile, killGuardShellFile(root, { send: 'echo SENT' }))
@@ -267,6 +295,55 @@ describe('what a kill may reach', () => {
     expect(ask(mac, P(70), P(50))).toBe(KILL_REFUSED_EXIT)
     // Where every environment can be read, one that names nobody is nobody's.
     for (const n of [70, 71, 72]) expect(ask(linux, P(n)), `linux P(${n})`).toBe(KILL_REFUSED_EXIT)
+  })
+  it.each(['linux', 'macOS'])('%s: a trial server of its own folder may be stopped with what is below it, a real one never', (os) => {
+    const file = path.join(root, `servers-${os}.sh`)
+    const text = fs.readFileSync(guard, 'utf8')
+    fs.writeFileSync(file, os === 'linux' ? text.replace('else wk_near=1; fi', 'else wk_near=; fi') : text.replace('then wk_near=; else', 'then wk_near=1; else'))
+    const run = (mode: string[], n: number, env: Record<string, string> = {}) => spawnSync('/bin/sh', [file, ...mode, String(P(n))], { env: taskEnv({ WALNUT_TASK_DIR: '/h/open-walnut/tasks/task-mine', ...env }), encoding: 'utf8' })
+    const check = (n: number, env?: Record<string, string>) => run(['check', String(P(21)), '-TERM', '--'], n, env)
+    for (const n of [210, 211, 212, 213, 214]) expect(check(n).status, `P(${n}) ${check(n).stderr}`).toBe(0)
+    const tree = run([STOP_TREE], 210)
+    expect(tree.stdout.match(/SENT -TERM -- (.*)/)?.[1].trim().split(' ').sort(), tree.stderr).toEqual([String(P(210)), String(P(211))])
+    // The host's own server, wherever it stands, and whatever its caller says.
+    const reason = { WALNUT_KILL_REASON: 'I started this one myself' }
+    for (const n of [216, 220, 226]) for (const env of [{}, reason]) expect(check(n, env), `P(${n})`).toMatchObject({ status: KILL_REFUSED_EXIT, stderr: expect.stringContaining('is a Walnut server') })
+    // My folder's code on real data, on data nobody can read, or started by another task; its code; another's below mine.
+    const wrong = os === 'linux' ? [221, 222, 223, 224, 225, 227, 215] : [224, 225, 215]
+    for (const n of wrong) expect(check(n).status, `P(${n})`).toBe(KILL_REFUSED_EXIT)
+    expect(check(217).stderr).toContain('an engine\'s session')
+    expect(run([STOP_TREE], 214)).toMatchObject({ status: KILL_REFUSED_EXIT, stdout: expect.not.stringContaining('SENT') })
+  })
+  it('reads on what data a process runs from its environment', async () => {
+    // Real processes, read and never signalled: each ends when its stdin closes.
+    const text = killGuardScript()
+    const lib = text.slice(text.indexOf('if [ -n "${WALNUT_TASK_DIR-}" ]'), text.indexOf('wk_log() {'))
+    const cases: Array<[says: string, env: Record<string, string>]> = [
+      ['trial', { HOME: '/tmp/rcl-a/home' }],
+      ['trial', { HOME: '/private/tmp/rcl-a/home', WALNUT_DAEMON_DIR: '/tmp/rcl-a/run' }],
+      ['trial', { HOME: '/var/folders/ab/cdef/T/lab-1/home' }],
+      ['trial', { HOME: '/home/me/.local/state/open-walnut/tasks/T-1/box/home' }],
+      ['trial', { HOME: '/home/me', OPEN_WALNUT_HOME: '/tmp/e-1/data', WALNUT_DAEMON_DIR: '/tmp/e-1/run' }],
+      ['trial', { HOME: '/tmp/rcl-a/home', WALNUT_TASK_ID: 'T-1' }],
+      ['real', { HOME: '/home/me' }],
+      ['real', { HOME: '/home/me', WALNUT_DAEMON_DIR: '/tmp/open-walnut' }],
+      ['real', { HOME: '/home/me', OPEN_WALNUT_HOME: '/home/me/.open-walnut-host/walnuts/a/data', WALNUT_DAEMON_DIR: '/home/me/.open-walnut-host/walnuts/a/run' }],
+      ['real', { HOME: '/home/me', OPEN_WALNUT_HOME: '/tmp/e-1/data' }],
+      ['real', { HOME: '/tmp/rcl-a/home', WALNUT_DAEMON_DIR: '/tmp/open-walnut' }],
+      ['real', { HOME: '/tmp/rcl-a/home', WALNUT_DAEMON_DIR: '/tmp//open-walnut/' }],
+      ['real', { HOME: '/tmp/rcl-a/home', WALNUT_DAEMON_DIR: '/var/folders/ab/cdef/T/open-walnut' }],
+      ['real', { HOME: '/tmp/rcl-a/home', OPEN_WALNUT_HOME: '/home/me/.open-walnut' }],
+      ['real', { HOME: '/tmp/../home/me' }],
+      ['real', { HOME: '/tmp' }],
+      ['other', { HOME: '/tmp/rcl-a/home', WALNUT_TASK_ID: 'T-2' }],
+    ]
+    const kids = cases.map(([, env]) => spawn(process.execPath, ['-e', 'process.stdin.resume().on("end", () => process.exit())'], { env: { PATH: guardedPath([]), ...env }, stdio: ['pipe', 'ignore', 'ignore'] }))
+    try {
+      await Promise.all(kids.map((k) => new Promise((ok, bad) => { k.once('spawn', ok); k.once('error', bad) })))
+      const r = spawnSync('/bin/sh', ['-c', `${lib}\nwk_data_of ${kids.map((k) => k.pid).join(' ')}`], { env: { PATH: guardedPath([]), WALNUT_TASK_DIR: '/home/me/.local/state/open-walnut/tasks/T-1' }, encoding: 'utf8' })
+      const said = new Map(r.stdout.trim().split('\n').map((l) => l.split(' ') as [string, string]))
+      expect(cases.map(([, env], i) => [said.get(String(kids[i].pid)), env]), r.stderr).toEqual(cases)
+    } finally { for (const k of kids) k.stdin!.end() }
   })
   it('says what to do about a process nobody is named for, and about another task\'s', () => {
     const ask = (n: number, reason?: string) => spawnSync('/bin/sh', [guard, 'check', String(P(21)), '-TERM', '--', String(P(n))], { env: taskEnv(reason ? { WALNUT_KILL_REASON: reason } : {}), encoding: 'utf8' })
