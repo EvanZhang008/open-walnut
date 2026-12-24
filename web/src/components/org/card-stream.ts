@@ -25,8 +25,8 @@
  *
  * Nothing is written to the thread store and no route is polled: every read is of this page's own
  * stream cache. The stored card takes the live words' place, in the same render, once their end line
- * came and the stored thread holds a write made since the turn began (its start on the server's
- * clock, LiveStore.turnAt), or the server says the turn's lines are written and gave this thread
+ * came and the stored thread holds their write, made since the turn began (its start on the server's
+ * clock, LiveStore.turnAt; the answer under his message where they answer one), or the server says the turn's lines are written and gave this thread
  * nothing (storedTookOver: by the stored thread as it is now and the thread's `cards_read`, never by
  * comparing words or by what the card held when first drawn); words the server never spoke for go
  * END_WAIT_MS (the server's own bound) after the turn ended; an error turn, and a
@@ -141,7 +141,7 @@ export function useLiveFor(t: OrgThread): LiveFor | null {
   }, [slice]);
   if (!live || !store) return null;
   const read = cardsReadOf(t, sid);
-  return storedTookOver(live, t, store.turnAt, store.readAtStart(read), read) ? null : live;
+  return storedTookOver(live, t, store.turnAt, store.readAtStart(read), read, sid) ? null : live;
 }
 
 /**
@@ -154,7 +154,7 @@ export function useLiveSwapped(t: OrgThread): boolean {
   return useSyncExternalStore(store?.subscribe ?? noSub, () => {
     const c = cardOf(store, t);
     const read = cardsReadOf(t, sid);
-    return !!c && !!store && storedTookOver(c, t, store.turnAt, store.readAtStart(read), read);
+    return !!c && !!store && storedTookOver(c, t, store.turnAt, store.readAtStart(read), read, sid);
   });
 }
 
@@ -174,7 +174,7 @@ export function useLiveForKey(all: readonly OrgThread[] | null): string {
   return useSyncExternalStore(store?.subscribe ?? noSub, () => (store && all ? all.filter((t) => {
     const c = cardOf(store, t);
     const read = cardsReadOf(t, sid);
-    return !!c && !storedTookOver(c, t, store.turnAt, store.readAtStart(read), read);
+    return !!c && !storedTookOver(c, t, store.turnAt, store.readAtStart(read), read, sid);
   }).map((t) => t.id).join(' ') : ''));
 }
 

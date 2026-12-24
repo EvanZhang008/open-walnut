@@ -26,7 +26,7 @@ vi.mock('../../../src/core/org/thread-capture.js', async (orig) => ({
 }))
 
 import { prepareHintedSend } from '../../../src/core/hints/hint-send.js'
-import { FILING_WAIT_MS, fileAfterSend, filingsSettled, pendingFilings } from '../../../src/core/org/thread-filings.js'
+import { FILING_WAIT_MS, fileAfterSend, filingsSettled, pendingFilings, writtenAsOne } from '../../../src/core/org/thread-filings.js'
 
 describe('a send answers before its Threads filing', () => {
   it('commit() resolves while the filing is still held, and the filing lands after', async () => {
@@ -74,6 +74,63 @@ describe('a send answers before its Threads filing', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('several writes made as one: a reader of the node never reads between them, and the caller gets their result or error', async () => {
+    const store: string[] = []
+    // The test above leaves a filing that never ends.
+    const others = pendingFilings()
+    let answers: () => void = () => {}
+    const written = writtenAsOne('node-one', async () => {
+      store.push('lines')
+      // Its own reads never wait for it, nor does a write of the same kind inside it.
+      expect(filingsSettled('node-one')).toBeUndefined()
+      await writtenAsOne('node-one', async () => { await new Promise<void>((r) => { answers = r }); store.push('answers') })
+      return store.length
+    })
+    let seen: string[] | undefined
+    const reader = (async () => { await filingsSettled('node-one'); seen = [...store] })()
+    for (let i = 0; i < 20; i++) await Promise.resolve()
+    expect(store).toEqual(['lines'])
+    expect(seen).toBeUndefined()
+    // No filing: a finder of threads reads no node more for it (thread-holder-find.ts), one filed behind it counts.
+    expect(pendingFilings()).toBe(others)
+    const behind = fileAfterSend('node-one', async () => {})
+    expect(pendingFilings()).toBe(others + 1)
+    answers()
+    await behind
+    expect(pendingFilings()).toBe(others)
+    await reader
+    expect(seen).toEqual(['lines', 'answers'])
+    expect(await written).toBe(2)
+    await expect(writtenAsOne('node-one', async () => { throw new Error('store locked') })).rejects.toThrow('store locked')
+    await filingsSettled('node-one')
+    expect(filingsSettled('node-one')).toBeUndefined()
+  })
+
+  it('several writes made as one that never end hold his next message\'s filing FILING_WAIT_MS at most, and work they left running waits as any reader', async () => {
+    vi.useFakeTimers()
+    try {
+      void writtenAsOne('node-stuck', () => new Promise<void>(() => {}))
+      const order: string[] = []
+      void fileAfterSend('node-stuck', async () => { order.push('his message') })
+      await vi.advanceTimersByTimeAsync(FILING_WAIT_MS - 1)
+      expect(order).toEqual([])
+      await vi.advanceTimersByTimeAsync(2)
+      expect(order).toEqual(['his message'])
+    } finally {
+      vi.useRealTimers()
+    }
+    const soon = () => new Promise<void>((r) => { setTimeout(r, 5) })
+    let left: Promise<boolean> | undefined
+    await writtenAsOne('node-left', async () => {
+      left = (async () => {
+        await soon()
+        void fileAfterSend('node-left', soon)
+        return filingsSettled('node-left') !== undefined
+      })()
+    })
+    expect(await left).toBe(true)
   })
 
   it('a filing failure is caught: the chain goes on', async () => {

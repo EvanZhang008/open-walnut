@@ -26,7 +26,7 @@ afterEach(async () => {
 })
 
 /** A server holding his message as chat; its open answers `opens` in turn. */
-async function walnut(opens: Array<{ status: number; body: unknown }>) {
+async function walnut(opens: Array<{ status: number; body: unknown }>, stages: string[] = []) {
   const posts: Array<{ path?: string; caller?: unknown; body: Record<string, unknown> }> = []
   server = http.createServer((req, res) => {
     let text = ''
@@ -34,7 +34,8 @@ async function walnut(opens: Array<{ status: number; body: unknown }>) {
     req.on('end', () => {
       const send = (status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)) }
       if (req.method === 'POST') { posts.push({ path: req.url, caller: req.headers['x-walnut-caller-sid'], body: JSON.parse(text) as Record<string, unknown> }); const o = opens.shift()!; send(o.status, o.body) }
-      else if (req.url?.endsWith('/threads')) send(200, { threads: [{ id: 'th-held', chatOnly: 'x', messages: [{ text: 'How deep is the bed?', req: 7 }] }] })
+      else if (req.url?.endsWith('/threads')) send(200, { threads: [{ id: 'th-held', chatOnly: 'x', messages: [{ text: 'How deep is the bed?', ...(stages.length ? { key: 'qm-1' } : { req: 7 }) }] }] })
+      else if (req.url?.endsWith('/queue')) send(200, { messages: [{ id: 'qm-1', stage: stages.length > 1 ? stages.shift() : stages[0] }] })
       else send(200, { session: { task_id: 'garden' } })
     })
   })
@@ -52,6 +53,14 @@ describe('the thread a stand-in session writes on', () => {
     expect(posts).toHaveLength(2)
     expect(posts[1]).toMatchObject({ path: '/api/v1/tasks/garden/threads/open', caller: SID, body: { from: 'chat', title: 'Bed soil', messages: ['#7'] } })
     expect(lines).toContain('mcp__walnut__thread_create')
+  })
+
+  it('his line still in the queue: no call until the CLI took it, as Walnut reads it (2026-12-23: a create 1 ms too early took nothing)', async () => {
+    const stages = ['waiting', 'written', 'taken']
+    const posts = await walnut([{ status: 201, body: { thread: { id: ID }, took: [{ id: 'tm-1' }] } }], stages)
+    expect((await say('How deep is the bed?')).said).toBe(WORDS.replaceAll('{thread}', ID))
+    expect(posts).toHaveLength(1)
+    expect(stages).toEqual(['taken'])
   })
 
   it('typed on a card: the thread his hint names, no call', async () => {

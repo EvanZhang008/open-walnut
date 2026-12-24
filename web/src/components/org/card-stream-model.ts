@@ -8,6 +8,7 @@ import { fullAnswer } from '../../../../src/core/org/thread-answer-earlier';
 import { TURN_CARDS_WRITTEN_MS } from '../../../../src/core/org/reply-card-wait';
 import type { StreamState } from '@/cache/session-cache';
 import type { OrgThread } from '@/api/org-threads';
+import { liveAnswers } from './card-live-thread';
 
 /**
  * One thread's words of the session's reply: `writing` while its end line has not come; `at`, when
@@ -109,12 +110,17 @@ const NO_ENDS: ReadonlySet<string> = new Set();
  * Whether thread `t` as stored holds a write made at or after `since` (an ISO time on the server's
  * clock: the turn's start, LiveStore.turnAt): an answer under a message of his, its description, or
  * its latest line. His own new message is no write of the turn, and the latest line it takes off as
- * the thread goes to work (latestFollowsState) leaves no time. Pure.
+ * the thread goes to work (latestFollowsState) leaves no time. What the thread was opened with is none
+ * either: a session opens it in the turn, before the words it then writes there. Pure.
  */
-export function wroteSince(t: Pick<OrgThread, 'messages' | 'replyAt' | 'latest_at'>, since: string): boolean {
+export function wroteSince(t: Pick<OrgThread, 'messages' | 'replyAt' | 'latest_at'> & { createdAt?: string }, since: string): boolean {
   if (!since) return false;
-  return (t.replyAt ?? '') >= since || (t.latest_at ?? '') >= since || t.messages.some((m) => (m.answer?.at ?? '') >= since);
+  const wrote = (at: string | undefined) => (at ?? '') >= since && (at ?? '') > (t.createdAt ?? '');
+  return wrote(t.replyAt) || wrote(t.latest_at) || answeredSince(t, since);
 }
+
+/** Whether a message of his on `t` got an answer at or after `since`. Pure. */
+const answeredSince = (t: Pick<OrgThread, 'messages'>, since: string): boolean => t.messages.some((m) => (m.answer?.at ?? '') >= since);
 
 /**
  * Whether the stored card has taken the live words' place: their end line came (they are no longer
@@ -124,11 +130,22 @@ export function wroteSince(t: Pick<OrgThread, 'messages' | 'replyAt' | 'latest_a
  * from it, so its stored card stands. It reads only the stored thread as it is now, never what the
  * card looked like when it was first drawn: a card first drawn after the write (a new thread that
  * came with its answer, a page that read the stream late) never draws the words at all. Either way
- * the stored card is what the same render draws. Pure.
+ * the stored card is what the same render draws.
+ *
+ * While a message of his the words answer (card-live-thread.ts liveAnswers, the store's own rule) has no
+ * answer stored, a new description or latest line is not their write yet: the session's own call in the
+ * turn wrote it (thread_create gives the thread it opens for his chat a TLDR; 2026-12-23,
+ * card-stream-org.spec.ts: the words were on no card for 0.7 s, from their end line to the store's
+ * write), and the words stay until their answer is there or `readNow` moves. Pure.
  */
-export function storedTookOver(live: { writing: boolean }, t: Pick<OrgThread, 'messages' | 'replyAt' | 'latest_at'>, turnAt: string, readAtStart = 0, readNow = 0): boolean {
-  return !live.writing && (wroteSince(t, turnAt) || readNow !== readAtStart);
+export function storedTookOver(live: { writing: boolean; at?: string; ends?: boolean }, t: StoredForSwap, turnAt: string, readAtStart = 0, readNow = 0, sid?: string): boolean {
+  if (live.writing) return false;
+  if (readNow !== readAtStart || (!!turnAt && answeredSince(t, turnAt))) return true;
+  return wroteSince(t, turnAt) && !liveAnswers(t, sid, live.at || undefined, !!live.ends).length;
 }
+
+/** What the swap reads of a stored thread. */
+type StoredForSwap = Parameters<typeof liveAnswers>[0] & Pick<OrgThread, 'latest_at'> & { createdAt?: string };
 
 /** A thread's count of written turn ends for session `sid` (cards_read), 0 when none is known. Pure. */
 export function cardsReadOf(t: Pick<OrgThread, 'cards_read'>, sid: string | undefined): number {

@@ -109,7 +109,8 @@ const hisWaits = (t: object, m: { via?: string }): boolean =>
  * useLiveForKey, the list's groups), or the session runs a turn (`running`) while a message of his on the card
  * waits for its answer: filed before the first words come, it turns the stored card Working. His
  * message waiting with no turn running is not: his Follow up then keeps its own rule (the "Followed
- * up" stay, then the card leaves the cards for him; task-threads-groups.spec.ts). Pure.
+ * up" stay, then the card leaves the cards for him, at his next input in a list: turn-groups.ts
+ * freshAsks; task-threads-groups.spec.ts). Pure.
  */
 export function inTurn(t: { closed?: unknown; state?: string; messages: ReadonlyArray<{ via?: string; answer?: unknown }> }, live: boolean, running = false): boolean {
   if (t.closed) return false;

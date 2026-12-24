@@ -34,8 +34,21 @@ let waitMs = FILING_WAIT_MS;
 export function setFilingWaitForTests(ms: number = FILING_WAIT_MS): void { waitMs = ms; }
 
 const pending = new Map<string, Promise<void>>();
-/** The node whose filing this async context runs (its reads of that node do not wait for it). */
-const filingOf = new AsyncLocalStorage<string>();
+/** The node whose filing this async context runs (its reads of that node do not wait for it), until it ends: work it left running then waits as any reader. */
+const filingOf = new AsyncLocalStorage<{ taskId: string; open: boolean }>();
+const inFiling = (taskId: string): boolean => { const f = filingOf.getStore(); return !!f?.open && f.taskId === taskId; };
+function asFiling<R>(taskId: string, write: () => Promise<R>): Promise<R> {
+  const f = { taskId, open: true };
+  return filingOf.run(f, write).finally(() => { f.open = false; });
+}
+
+/** Filings (a message still to be written) not done yet, the writes of `writtenAsOne` left out. */
+let filings = 0;
+function counted(p: Promise<void>): Promise<void> {
+  filings++;
+  void p.then(() => { filings--; });
+  return p;
+}
 
 /** Put `p` last on `taskId`'s chain; it leaves the chain once it ends, unless a later one followed. */
 function chain(taskId: string, p: Promise<void>): Promise<void> {
@@ -45,7 +58,7 @@ function chain(taskId: string, p: Promise<void>): Promise<void> {
 }
 
 function filed(taskId: string, write: () => Promise<void>): Promise<void> {
-  return filingOf.run(taskId, write).catch((err: unknown) => {
+  return asFiling(taskId, write).catch((err: unknown) => {
     log.session.warn('org threads: message not filed after its send', { taskId, error: err instanceof Error ? err.message : String(err) });
   });
 }
@@ -53,7 +66,7 @@ function filed(taskId: string, write: () => Promise<void>): Promise<void> {
 /** Run `write` after the filings already pending on `taskId`; answers at once. Never rejects. */
 export function fileAfterSend(taskId: string, write: () => Promise<void>): Promise<void> {
   const prev = pending.get(taskId);
-  return chain(taskId, prev ? prev.then(() => filed(taskId, write)) : filed(taskId, write));
+  return counted(chain(taskId, prev ? prev.then(() => filed(taskId, write)) : filed(taskId, write)));
 }
 
 /** A filing taken before its message is queued: `file` is the commit's filing, in this place of the chain. */
@@ -82,7 +95,7 @@ export function reserveFiling(taskId: string): FilingReservation {
     fill(null);
   }, waitMs);
   timer.unref?.();
-  const p = chain(taskId, (prev ?? Promise.resolve()).then(() => slot).then((write) => (write ? filed(taskId, write) : undefined)));
+  const p = counted(chain(taskId, (prev ?? Promise.resolve()).then(() => slot).then((write) => (write ? filed(taskId, write) : undefined))));
   return {
     file(write) {
       if (!open) return fileAfterSend(taskId, write);
@@ -94,6 +107,23 @@ export function reserveFiling(taskId: string): FilingReservation {
   };
 }
 
+/**
+ * Several writes of node `taskId` that its readers see as one: every read and write of that node's threads
+ * made by others meanwhile waits for them all (at most FILING_WAIT_MS), as for a filing. A turn's end
+ * writes a thread's state and latest line, then the answer under his message, and a page that read
+ * between the two drew the reply as the node's own update for a frame (2026-12-23: the words moved
+ * 256 px up and back, the card's height 4 px; card-stream-org.spec.ts, card-stream-stays-open.spec.ts).
+ * Unlike a filing it gives `write`'s own result, or its error, and never holds up a filing behind it, or
+ * waits for one before it, longer than a reader would. Inside a filing of the node: just `write`. Write
+ * no other node inside it: two turn ends that write each other's node would wait for each other.
+ */
+export function writtenAsOne<R>(taskId: string, write: () => Promise<R>): Promise<R> {
+  if (inFiling(taskId)) return write();
+  const run = (filingsSettled(taskId) ?? Promise.resolve()).then(() => asFiling(taskId, write));
+  void chain(taskId, atMost(run.then(() => {}, () => {})));
+  return run;
+}
+
 /** How many reservations ended unused: for tests (a send that waited on its own reservation shows here). */
 export function unusedFilingReservations(): number {
   return unusedReservations;
@@ -101,9 +131,13 @@ export function unusedFilingReservations(): number {
 
 /** Wait (at most FILING_WAIT_MS) for the filings pending on `taskId`; none, or inside its own filing: no wait. */
 export function filingsSettled(taskId: string): Promise<void> | undefined {
-  if (filingOf.getStore() === taskId) return undefined;
+  if (inFiling(taskId)) return undefined;
   const p = pending.get(taskId);
-  if (!p) return undefined;
+  return p ? atMost(p) : undefined;
+}
+
+/** `p`, or FILING_WAIT_MS, whichever ends first. */
+function atMost(p: Promise<void>): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const cap = new Promise<void>((resolve) => { timer = setTimeout(resolve, waitMs); });
   return Promise.race([p, cap]).finally(() => clearTimeout(timer));
@@ -114,7 +148,7 @@ export async function allFilingsSettled(): Promise<void> {
   await Promise.all([...pending.values()]);
 }
 
-/** Nodes with a filing still pending (thread-holder-find.ts reads every node while one is). */
+/** Filings still pending (thread-holder-find.ts reads every node while one is). A turn's end write (writtenAsOne) brings no id a finder misses, so it is none. */
 export function pendingFilings(): number {
-  return pending.size;
+  return filings;
 }

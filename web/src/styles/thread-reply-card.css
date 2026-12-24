@@ -65,16 +65,18 @@
 .top-thread-list > .org-thread > .org-thread-desc { flex: 0 1 auto; min-height: 1.25em; overflow-y: auto; overscroll-behavior: contain; }
 
 /* The folded row: "subject \00b7 latest", the subject whole (it wraps), the latest line giving way with
-   an ellipsis; when less than a few words of it fit beside the subject it takes the next line. */
+   an ellipsis; when less than a few words of it fit beside the subject it takes the next line. Its basis is
+   never wider than its own words: a short one took the next line with the row's room free, and the cards under
+   it moved 18 px (2026-12-23). */
 .top-thread-line > .org-thread-folded-words { display: flex; align-items: baseline; flex-wrap: wrap; min-width: 0; flex: 0 1 auto; }
 .org-thread-folded-subject { flex: 0 1 auto; min-width: 0; font-weight: 500; overflow-wrap: break-word; white-space: normal; }
-.org-thread-folded-latest { flex: 1 1 10em; min-width: 0; color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.org-thread-folded-latest { flex: 1 1 10em; min-width: 0; max-width: max-content; color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* threads_keys_below: one line on every row, the latest line giving way first, then the subject, each with an
    ellipsis; its words take the row, so Show stands at the same place on every row. */
 .org-thread-folded.is-one-line .org-thread-folded-words { flex: 1 1 0; flex-wrap: nowrap; }
 .org-thread-folded.is-one-line .ask-fold-show { margin-left: auto; }
 .org-thread-folded.is-one-line .org-thread-folded-subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.org-thread-folded.is-one-line .org-thread-folded-latest { flex: 1 9999 0; }
+.org-thread-folded.is-one-line .org-thread-folded-latest { flex: 1 9999 0; max-width: none; }
 .org-thread-folded-sep { white-space: pre; }
 /* That a reply waits unread is said by the row's one dot, its state mark, red then (ThreadState `unread`); these words say it once to a screen reader, out of sight and out of the line's flow. */
 .org-thread-folded-unread { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

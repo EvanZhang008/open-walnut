@@ -333,7 +333,7 @@ async function fileWhereTheyLive(x: Parameters<typeof filePartAnswers>[0], skips
     if (hit && hit.node !== x.taskId) nodes.set(hit.node, [...(nodes.get(hit.node) ?? []), { ...c, thread: hit.thread.id }]);
   }
   // The lines' word goes with them (x.said): a place is read by thread id, so it applies only to a line that names one there.
-  for (const [node, cards] of nodes) await filePartAnswers({ ...x, taskId: node, file: await store.readThreads(node), cards, blocks: [], ...(x.said ? { said: x.said, ...(x.saidOut ? { saidOut: x.saidOut } : {}) } : {}) });
+  for (const [node, cards] of nodes) await filePartAnswers({ ...x, elsewhere: undefined, taskId: node, file: await store.readThreads(node), cards, blocks: [], ...(x.said ? { said: x.said, ...(x.saidOut ? { saidOut: x.saidOut } : {}) } : {}) });
 }
 
 export async function filePartAnswers(x: {
@@ -345,6 +345,8 @@ export async function filePartAnswers(x: {
   /** The lines' word on their replies (reply-said.ts), handed to the store's write; `saidOut` gets the places it refused. */
   said?: readonly SaidLine[];
   saidOut?: SaidRefusal[];
+  /** Given: takes the write of the words whose thread lives on another node, for after the caller's one write of this node (thread-filings.ts writtenAsOne). */
+  elsewhere?: (write: () => Promise<void>) => void;
 }): Promise<void> {
   const { taskId, sessionId, turn, again, own } = x;
   const skips: PartSkip[] = [];
@@ -353,7 +355,9 @@ export async function filePartAnswers(x: {
   const held = cardStreamNow() ? heldBackAnswers(x.file, x.cards, new Set(parts.map((p) => p.thread)), x.queued, turn, turn.upTo) : [];
   if (held.length) log.task.info('reply card lines: words of threads read as still queued, filed under his message', { taskId, sessionId, threads: held.map((p) => p.thread) });
   const all = [...parts, ...held];
-  await fileWhereTheyLive(x, skips);
+  const elsewhere = (): Promise<void> => fileWhereTheyLive(x, skips);
+  if (x.elsewhere) x.elsewhere(elsewhere);
+  else await elsewhere();
   if (!all.length) return;
   const source = await (await import('./thread-answers.js')).transcriptSource(sessionId);
   const continued = new Set(all.flatMap((p) => p.continued ?? []));

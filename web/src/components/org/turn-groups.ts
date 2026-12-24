@@ -10,6 +10,10 @@
  *
  *   each commit: every card not in a turn --> where it is drawn (group, index), kept
  *   a card in a turn whose group moved   --> back in the group it was drawn in, at its index
+ *   his message filed on it, its session --> the same: the read that files it and "running" come by two channels,
+ *   not running yet                          and a slow host starts later still (2026-12-23: the read came 150 ms
+ *                                            first, the card went into the folded Working group and was gone for
+ *                                            the whole write). No turn comes: kept as past one, below
  *   the turn ends (its stored card took   --> still where it was drawn, until his next input in a
  *   over, useLiveForKey as the fold reads)     Threads list outside that card (useLetGoOnInput) or the
  *                                             node's next change of it (nodeChanged: a close after its
@@ -71,7 +75,8 @@ const NO_IDS: ReadonlySet<string> = new Set();
  */
 export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly OrgThread[] | null, placed: ReadonlySet<string> = NO_IDS): Groups<OrgThread> | null {
   const liveKey = useLiveForKey(all);
-  const running = useSessionRunning(useCardStreamSession());
+  const sid = useCardStreamSession();
+  const running = useSessionRunning(sid);
   const now = useMemo(() => {
     const live = new Set(liveKey ? liveKey.split(' ') : []);
     return new Set((all ?? []).filter((t) => inTurn(t, live.has(t.id), running)).map((t) => t.id));
@@ -79,11 +84,16 @@ export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly Or
   // Every card in a turn since his last input in a list: one whose turn ended stays held until then,
   // or until the node changes it.
   const [past, setPast] = useState<Past>(NO_PAST);
-  const held = useMemo(() => heldPast(past, now, all), [past, now, all]);
+  const [was, setWas] = useState<ReadonlyMap<string, DrawnAt>>(() => new Map());
+  // The cards a message of his waits on, as last drawn: one not among them is one he just wrote on.
+  const [asked, setAsked] = useState('');
+  const asks = useMemo(() => (all ?? []).filter((t) => inTurn(t, false, true)).map((t) => t.id).join(' '), [all]);
+  useEffect(() => { if (asks !== asked) setAsked(asks); }, [asks, asked]);
+  const fresh = useMemo(() => (sid ? freshAsks(asks, asked, was) : NO_IDS), [sid, asks, asked, was]);
+  const held = useMemo(() => heldPast(past, now, all, fresh), [past, now, all, fresh]);
   useEffect(() => { if (held !== past) setPast(held); }, [held, past]);
   useLetGoOnInput(past.size > 0, (inside) => setPast((p) => (p.size ? new Map([...p].filter(([id]) => inside.has(id))) : p)));
   const turn = useMemo(() => (held.size || placed.size ? new Set([...now, ...held.keys(), ...placed]) : now), [now, held, placed]);
-  const [was, setWas] = useState<ReadonlyMap<string, DrawnAt>>(() => new Map());
   const kept = useMemo(() => (groups ? keepTurnGroups(groups, was, turn, placed) : null), [groups, was, turn, placed]);
   // After each commit: where every card not in a turn is drawn; a card in a turn keeps where it was.
   useEffect(() => {
@@ -95,13 +105,22 @@ export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly Or
   return kept;
 }
 
+/** The cards of `asks` (ids a message of his waits on) not among `asked` (the same, as last drawn) that were drawn (`was`): he wrote on them since. Pure. */
+export function freshAsks(asks: string, asked: string, was: ReadonlyMap<string, DrawnAt>): ReadonlySet<string> {
+  if (!asks || asks === asked) return NO_IDS;
+  const before = new Set(asked.split(' '));
+  const ids = asks.split(' ').filter((id) => !before.has(id) && was.has(id));
+  return ids.length ? new Set(ids) : NO_IDS;
+}
+
 /**
  * `past` one step on: every card in a turn now is held (''), one whose turn ended keeps its
- * keptMarkOf as it ended (keptStep), and one the node changed since (or gone from `all`) is let go. `past`
- * itself when nothing moved. Pure.
+ * keptMarkOf as it ended (keptStep), one he just wrote on (`fresh`: freshAsks) is kept the same way before
+ * its turn, and one the node changed since (or gone from `all`) is let go. `past` itself when nothing
+ * moved. Pure.
  */
-export function heldPast(past: Past, now: ReadonlySet<string>, all: readonly OrgThread[] | null): Past {
-  if (!past.size && !now.size) return past;
+export function heldPast(past: Past, now: ReadonlySet<string>, all: readonly OrgThread[] | null, fresh: ReadonlySet<string> = NO_IDS): Past {
+  if (!past.size && !now.size && !fresh.size) return past;
   const byId = new Map((all ?? []).map((t) => [t.id, t]));
   const out = new Map<string, string>();
   for (const id of now) out.set(id, '');
@@ -112,6 +131,7 @@ export function heldPast(past: Past, now: ReadonlySet<string>, all: readonly Org
     const next = mark === '' ? keptMarkOf(t) : keptStep(mark, t);
     if (next !== null) out.set(id, next);
   }
+  for (const id of fresh) { const t = byId.get(id); if (t && !out.has(id)) out.set(id, keptMarkOf(t)); }
   return out.size === past.size && [...out].every(([id, m]) => past.get(id) === m) ? past : out;
 }
 

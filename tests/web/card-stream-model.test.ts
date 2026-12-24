@@ -113,6 +113,28 @@ describe('the stored card takes their place once it holds the turn\'s write (202
     expect(storedTookOver({ writing: false }, atWork, TURN)).toBe(false)
   })
 
+  it('while his message the words answer has no answer, a TLDR or a description written in the turn is not their write (2026-12-23: the words were on no card for 0.7 s)', () => {
+    // thread_create for his chat, called in the turn: the thread takes his message and the call's own TLDR.
+    const opened = thread(A, { latest: 'Bed soil: not answered yet.', latest_at: at(6) })
+    expect(wroteSince(opened, TURN)).toBe(true)
+    expect(storedTookOver({ writing: false }, opened, TURN)).toBe(false)
+    // So with the turn's own line stored before its answer.
+    expect(storedTookOver({ writing: false }, thread(A, { state: 'answered', latest: 'Forty cm', latest_at: at(6) }), TURN)).toBe(false)
+    // The answer, or the server's word that the turn's lines are written, ends the wait.
+    const stored = { ...answered(7), latest: 'Forty cm', latest_at: at(6) } as typeof opened
+    expect(storedTookOver({ writing: false }, stored, TURN)).toBe(true)
+    expect(storedTookOver({ writing: false }, opened, TURN, 4, 5)).toBe(true)
+    // A second message of his that waits behind the answered one never holds the words back.
+    const next = { ...stored, messages: [...stored.messages, { id: 'tm-2', at: at(8), text: 'And the width?', via: 'chat' as const }] } as typeof opened
+    expect(storedTookOver({ writing: false }, next, TURN)).toBe(true)
+  })
+
+  it('with no message of his, what the thread was opened with in the turn is not the words\' write; a later description is', () => {
+    const own = (extra: Record<string, unknown>) => thread(A, { messages: [], createdAt: at(6), ...extra })
+    expect(storedTookOver({ writing: false }, own({ latest: 'Pea net: going up.', latest_at: at(6) }), TURN)).toBe(false)
+    expect(storedTookOver({ writing: false }, own({ latest: 'Pea net: going up.', latest_at: at(6), replyAt: at(7) }), TURN)).toBe(true)
+  })
+
   it('no turn start known: nothing is its write', () => {
     expect(wroteSince(answered(6), '')).toBe(false)
   })

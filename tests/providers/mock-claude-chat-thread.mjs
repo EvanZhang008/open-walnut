@@ -8,6 +8,9 @@
  * The one place a stand-in session opens a card: a spec says `{thread}` and never expects Walnut to
  * have made one. A call that fails, or takes none of his messages, is said in the reply in place of
  * the words, so the spec that waits for a card shows why there is none.
+ * The call waits until Walnut's queue says the CLI took his line, as a real session's thinking time does:
+ * a create before that takes none of his messages and answers 201 all the same (2026-12-23,
+ * card-stream-stays-open.spec.ts: made 1 ms before Walnut read the `started` line, in 5 runs of 17).
  */
 import { randomUUID } from 'node:crypto';
 
@@ -41,6 +44,13 @@ async function call(base, sid, method, path, body) {
   return { status: res.status, text, json: res.ok ? JSON.parse(text) : undefined };
 }
 
+/** Whether his message's queue row (`key`) is one the CLI has not taken yet, as Walnut's queue says (`stage`). */
+async function waitsInQueue(base, sid, key) {
+  if (!key) return false;
+  const rows = (await call(base, sid, 'GET', `/api/v1/sessions/${sid}/queue`)).json?.messages ?? [];
+  return rows.some((r) => r.id === key && r.stage !== 'taken');
+}
+
 /** thread_create {from: "chat"} for the held message `message` carries. Throws with the server's words. */
 async function openForChat(said, message, sid) {
   const base = process.env.OPEN_WALNUT_API_URL?.replace(/\/+$/, '');
@@ -55,7 +65,8 @@ async function openForChat(said, message, sid) {
     const list = (await call(base, sid, 'GET', `/api/v1/tasks/${task}/threads`)).json?.threads ?? [];
     const held = list.filter((t) => t.chatOnly).flatMap((t) => t.messages ?? []).filter((m) => m.text && message.includes(m.text.trim())).at(-1);
     let why = 'Walnut holds no message of his with these words';
-    if (held) {
+    if (held && await waitsInQueue(base, sid, held.key)) why = `his message ${held.key} still waits in the session's queue`;
+    else if (held) {
       const r = await call(base, sid, 'POST', `/api/v1/tasks/${task}/threads/open`, { from: 'chat', ...openInput(said), ...(held.req !== undefined ? { messages: [`#${held.req}`] } : {}) });
       if (r.status === 201 && r.json.took?.length) return r.json;
       why = r.status === 201 ? `it took none of his messages: ${r.text.slice(0, 300)}` : `${r.status} ${r.text.slice(0, 300)}`;

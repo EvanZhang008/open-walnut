@@ -385,7 +385,8 @@ describe('the head\'s latest line keeps its room past the turn, until his next i
     await w.writing()
     expect((await at(WORKING, true, asked)).room).toBe(true)
     await w.done()
-    expect((await at(WORKING, false, linesFirst)).room).toBe(true)
+    // The live words stand while his message has no answer (card-stream-model.ts storedTookOver).
+    expect((await at(WORKING, true, linesFirst)).room).toBe(true)
     expect((await at(WORKING, false, filedAfter)).room).toBe(true)
     expect((await at(WORKING, false, filedAfter)).room).toBe(true)
     expect((await at(WORKING, false, nodeNews)).room).toBe(false)
@@ -725,6 +726,39 @@ describe('useTurnGroups: the same live input as the fold, and a card let go of o
     await turn()
     await wheel()
     expect(await draw({ read: [peas], done: [beans(filedAfter)] }, [peas, beans(filedAfter)])).toEqual({ read: ['peas'], done: ['beans'] })
+  })
+
+  it('live cards off (no session named): his message waiting holds no card, the list draws the stored groups', async () => {
+    ctx = {}
+    await draw({ read: [peas, beans(card)] }, [peas, beans(card)])
+    expect(await draw({ read: [peas], working: [beans(asked)] }, [peas, beans(asked)])).toEqual({ read: ['peas'], working: ['beans'] })
+  })
+
+  it('his message filed before his session is seen running keeps the card where it was drawn, through the turn (2026-12-23: it went into the folded Working group, gone for the whole write)', async () => {
+    ctx = { sid: 's-1' }
+    await draw({ read: [peas, beans(card)] }, [peas, beans(card)])
+    // The read that files his message comes first, "running" 150 ms later.
+    expect(await draw({ read: [peas], working: [beans(asked)] }, [peas, beans(asked)])).toEqual({ read: ['peas', 'beans'] })
+    expect(await draw({ read: [peas], working: [beans(asked)] }, [peas, beans(asked)])).toEqual({ read: ['peas', 'beans'] })
+    page.running = true
+    expect(await draw({ read: [peas], working: [beans(asked)] }, [peas, beans(asked)])).toEqual({ read: ['peas', 'beans'] })
+    page.running = false
+    expect(await draw({ read: [peas, beans(answered)] }, [peas, beans(answered)])).toEqual({ read: ['peas', 'beans'] })
+  })
+
+  it('no turn comes (its session is stopped): his next input in a list lets the card go to Working, and it stays there', async () => {
+    ctx = { sid: 's-1' }
+    await draw({ read: [peas, beans(card)] }, [peas, beans(card)])
+    expect(await draw({ read: [peas], working: [beans(asked)] }, [peas, beans(asked)])).toEqual({ read: ['peas', 'beans'] })
+    await wheel()
+    for (let i = 0; i < 2; i++) expect(await draw({ read: [peas], working: [beans(asked)] }, [peas, beans(asked)])).toEqual({ read: ['peas'], working: ['beans'] })
+  })
+
+  it('a card first drawn with his message waiting is held nowhere: a page opened then draws the stored groups', async () => {
+    ctx = { sid: 's-1' }
+    expect(await draw({ working: [beans(asked)] }, [beans(asked)])).toEqual({ working: ['beans'] })
+    const parked = { ...asked, state: 'waiting' } as unknown as Thread
+    expect(await draw({ waiting: [beans(parked)] }, [beans(parked)])).toEqual({ waiting: ['beans'] })
   })
 
   it('a merged thread is in its turn by the live words of the thread it was (`was`), as the fold reads them', async () => {
