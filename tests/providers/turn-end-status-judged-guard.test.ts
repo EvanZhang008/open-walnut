@@ -238,6 +238,10 @@ const repoScan = scanner(readRepo, scanOptions)
  * (the named functions around it) and the callee as written.
  */
 const READ_ONLY_CALLS = new Map<string, string>([
+  ['src/utils/file-ops.ts > computeContentHash > crypto.createHash', 'node:crypto: a new hash object, fed the text and read at once'],
+  ['src/utils/file-ops.ts > computeContentHash > crypto.createHash(\'sha256\').update', 'the new hash object\'s own update'],
+  ['src/utils/file-ops.ts > computeContentHash > crypto.createHash(\'sha256\').update(content).digest', 'the new hash object\'s own digest'],
+  ['src/utils/file-ops.ts > computeContentHash > crypto.createHash(\'sha256\').update(content).digest(\'hex\').slice', 'a method of a string (the digest)'],
   ['src/core/routines/run-start-deps.ts > defaultRunStartDeps > failSession > reason.slice', 'a method of a string (failSession\'s reason)'],
   ['src/core/session-error-kind.ts > classifySessionError > text.includes', 'a method of a string (the row\'s error message, lower-cased)'],
   ['src/core/session-prompts.ts > isBlankText > text.charCodeAt', 'a method of a string (the prompt text it judges)'],
@@ -512,6 +516,8 @@ describe('a session\'s status writes judge a row a person ended', () => {
  * an earlier one's), except where the reason says otherwise.
  */
 const CHANGES_OUTSIDE = new Map<string, { writes: string[]; reason: string }>([
+  ['src/core/sessions/session-lifecycle.ts > patchSession', { writes: ['refused=textMoved(current.human_note,human_noteasstring,expectedHash)'],
+    reason: 'set on every pass the predicate judges, so the pass that answered decides: a refusal answers null at once, and a pass that writes cleared it' }],
   ['src/core/sessions/instruction-notice.ts > recordTold', { writes: ['patch.taskRoutingNoted=next'],
     reason: 'the predicate fills the patch from the whole row (its prompt texts: the updates function gets only stubs), on every pass that passes; recordTold says told from the write\'s answer, null when a pass refuses' }],
   ['src/core/sessions/place-notice.ts > recordTold', { writes: ['patch.placeNoted={...stated,...statementBoundary(current),...(prior?{prior}:{})}'],
@@ -552,7 +558,7 @@ const UNREAD_ARGS = new Map<string, { args: string[]; reason: string }>([
 ])
 
 /** Every function the guard reads at a conditional write in src/ today; one more or fewer changes it. */
-const CHECKED = 90
+const CHECKED = 91
 
 /** An argument as written, through `x as T`, `x satisfies T` and parentheses. */
 const unwrap = (e: ts.Expression): ts.Expression => {

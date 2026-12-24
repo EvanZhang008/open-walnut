@@ -19,6 +19,7 @@
 import fs from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
+import { withCssColor } from './css-color'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
@@ -222,9 +223,9 @@ for (const w of WIDTHS) {
     // The one still waiting for its Response is not greyed with them: it is white and says so.
     await expect(cardN(card, 4)).toHaveAttribute('data-waits', '')
     await expect(cardN(card, 4).locator('.org-conversation-status')).toBeVisible()
-    const ground = (n: number) => cardN(card, n).evaluate((el) => { let b: Element | null = el; while (b && /rgba\(0, 0, 0, 0\)|transparent/.test(getComputedStyle(b).backgroundColor)) b = b.parentElement; return b ? getComputedStyle(b).backgroundColor : '' })
-    expect(await ground(4)).toBe('rgb(255, 255, 255)')
-    expect(await ground(3)).not.toBe('rgb(255, 255, 255)')
+    const ground = (n: number) => cardN(card, n).evaluate(withCssColor((toRgba) => (el: Element) => { let b: Element | null = el; while (b && toRgba(getComputedStyle(b).backgroundColor)[3] === 0) b = b.parentElement; return b ? toRgba(getComputedStyle(b).backgroundColor) : [] }))
+    expect(await ground(4)).toEqual([255, 255, 255, 1])
+    expect(await ground(3)).not.toEqual([255, 255, 255, 1])
     await still(page, card, '3-all-acknowledged', w)
   })
 

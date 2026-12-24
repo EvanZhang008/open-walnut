@@ -4,6 +4,9 @@
  * vectors with no model here, and a doc nobody may read is passed over, then looked at again by the
  * next pass, not by the hourly full one.
  */
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { EventBus } from '../../src/core/event-bus.js'
 import { applyPressureReading, _resetMemoryPressureForTest } from '../../src/core/memory-pressure.js'
@@ -18,12 +21,20 @@ import { pumpFakeTimers } from '../helpers/fake-timer-pump.js'
 const MINUTE = 60_000
 const DIMS = 384
 const vecOf = (text: string): Int8Array => new Int8Array(DIMS).map((_, i) => ((text.charCodeAt(i % text.length) * (i + 7)) % 120) + 1)
-const saved = { semantic: process.env.WALNUT_SEARCH_V2_SEMANTIC, model: process.env.WALNUT_SEARCH_V2_EMBED_MODEL }
+const saved = { semantic: process.env.WALNUT_SEARCH_V2_SEMANTIC, model: process.env.WALNUT_SEARCH_V2_EMBED_MODEL, argv1: process.argv[1] }
 const restore = (key: string, value: string | undefined) => { if (value === undefined) delete process.env[key]; else process.env[key] = value }
 
 let wiring: SearchV2Wiring | null = null
 let unset: () => void = () => {}
+let dir = ''
 beforeEach(() => {
+  // The worker the wiring looks for beside the entry (wiring.ts embedWorkerCandidates): a tree with no
+  // dist build has none, and the index then takes no vectors at all. No model runs here, so it is never asked.
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-embed-elsewhere-'))
+  const worker = path.join(dir, 'lib', 'hybrid-search', 'embed-worker.js')
+  fs.mkdirSync(path.dirname(worker), { recursive: true })
+  fs.copyFileSync(new URL('../lib/fixtures/busy-embed-worker.cjs', import.meta.url).pathname, worker)
+  process.argv[1] = path.join(dir, 'cli.js')
   process.env.WALNUT_SEARCH_V2_SEMANTIC = '1'
   process.env.WALNUT_SEARCH_V2_EMBED_MODEL = 'e5-small'
   resetSearchV2IndexForTests()
@@ -44,6 +55,8 @@ afterEach(async () => {
   resetSearchV2IndexForTests()
   restore('WALNUT_SEARCH_V2_SEMANTIC', saved.semantic)
   restore('WALNUT_SEARCH_V2_EMBED_MODEL', saved.model)
+  process.argv[1] = saved.argv1!
+  fs.rmSync(dir, { recursive: true, force: true })
 })
 
 it('new docs get vectors from the follower, and one it may not read waits for the pass after it may', async () => {
