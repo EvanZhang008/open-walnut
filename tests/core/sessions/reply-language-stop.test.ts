@@ -19,6 +19,7 @@ import { STOP_MIN_WORDS, replyCountsOf, replyLanguageStopReason, replyMissesScri
 import { HIDDEN_FROM_CHAT_MARK, hiddenFromChat } from '../../../src/lib/hidden-from-chat.js'
 import { countReplyWords, turnFinalReply } from '../../../src/core/sessions/reply-language-count.js'
 import { getOp } from '../../../src/ops/registry.js'
+import { parseOpArgs } from '../../../src/ops/executor.js'
 
 // Test data in another script, as escapes: "This was fixed and is live, please take a look."
 const ZH = '\u8fd9\u4e2a\u95ee\u9898\u5df2\u7ecf\u4fee\u597d\u5e76\u4e0a\u7ebf\uff0c\u8bf7\u770b\u4e00\u4e0b\u3002'
@@ -203,5 +204,15 @@ describe('open_items at the turn end', () => {
     expect(map({ body: { stop: { reason, again: true } }, args: { hook: 'stop', again: true } })).toMatchObject({ decision: 'block' })
     // An older server ignores the field and runs every check: its hold is never printed.
     expect(map({ body: { stop: { reason: 'Walnut: a request waits for your reply.' } }, args: { hook: 'stop', again: true } })).toEqual({})
+  })
+
+  it('takes the temp paths an older session\'s Stop hook still sends, and answers as without them', async () => {
+    // A session keeps the hook commands it started with until it is respawned: refusing the field would drop its hold.
+    await import('../../../src/ops/index.js')
+    const parsed = parseOpArgs(getOp('open_items')!, { hook: 'stop', tmp_paths: '/tmp/plan.md' })
+    expect(parsed).toMatchObject({ ok: true })
+    const map = getOp('open_items')!.mapResult!
+    expect(map({ body: { stop: { reason: 'Walnut: a request waits for your reply.' } }, args: { hook: 'stop', tmp_paths: '/tmp/plan.md' } }))
+      .toEqual({ decision: 'block', reason: 'Walnut: a request waits for your reply.' })
   })
 })

@@ -74,7 +74,6 @@ import { agentReadsFramed, frameOpAnswer } from './outside-answer.js'
 import { FULL_ALIAS, FULL_ARG, agentAnswer, answerFit, answersWhole, cutTextRefusal, takeFullArg, type AnswerFit, type AnswerSurface } from './answer.js'
 import { COLLECTION_MAX, oversizedCollection } from '../lib/zod-rules.js'
 import { capOverCounts, countCapNote } from './count-cap.js'
-import { TASK_DIR_VAR, opTmpPathNote } from '../lib/tmp-draft-path.js'
 import { opLinkNotes } from '../lib/missing-links.js'
 import { GATE_SETTING_PATH, REPLY_LANGUAGE_CODE, gateSettingFor, replyLanguageRefusal } from './reply-language-gate.js'
 import { API_ERROR_OPENING, LOCAL_ONLY_CODE, OwnRefusalError, SHORTENED_TEXT_CODE, SIGN_IN_REQUIRED, ownRefusal } from './own-refusal.js'
@@ -811,9 +810,8 @@ export async function executeOp(
   // A refusal after a key was read under its right name says so too, or the caller cannot tell what it was told about.
   if (!outcome.ok && moved) return { ...outcome, message: `${outcome.message} (${moved})` }
   const notes = [...(moved ? [moved] : []), ...(parsed.capNote ? [parsed.capNote] : [])]
-  // Text a session hands on gets one line back when it names a draft in a temp dir (tmp-draft-path.ts)
-  // or, for the user, an id with no link to open it (missing-links.ts).
-  if (!human && !pluginId) notes.push(...await handedTextNotes(op.name, args, outcome, origin, explicitSid))
+  // Text a session hands to the user gets one line back when it names an id with no link to open it (missing-links.ts).
+  if (!human && !pluginId) notes.push(...await handedTextNotes(op.name, args, outcome, explicitSid))
   // Outside text (a plugin's data) reaches a model framed, before the cap: a cut inside the envelope
   // leaves it whole (outside-answer.ts). A person and a program (a plugin's own code, a check script)
   // read the data as it is; a plugin id alone is attribution, never the reader (agentReadsFramed).
@@ -831,34 +829,16 @@ export async function executeOp(
 }
 
 /**
- * The notes for a session's successful op whose arguments hand on text that needs one more step,
- * for its result's `walnut_note`:
- *  - a draft, plan or evidence path in a temp dir: move the file into the task directory and send
- *    the new path (tmp-draft-path.ts; WALNUT_TMP_WRITE_NOTE=0 turns it off);
- *  - words for the user (a thread summary, a letter, a Needs you ask) naming a code review, ticket or
- *    pull request with no link: add its full URL; a GitHub commit link GitHub does not have: take
- *    it out, the user wants no commit links (missing-links.ts; WALNUT_LINK_NOTE=0).
- * In the session's own process (WALNUT_TASK_DIR set: its MCP server, its CLI) and on the server
- * answering a session (a gateway call); never for a person or a plugin.
+ * The notes for a session's successful op, for its result's `walnut_note`: words for the user (a thread
+ * summary, a letter, a Needs you ask) naming a code review, ticket or pull request with no link: add its
+ * full URL; a GitHub commit link GitHub does not have: take it out, the user wants no commit links
+ * (missing-links.ts; WALNUT_LINK_NOTE=0). In the session's own process (WALNUT_TASK_DIR set: its MCP
+ * server, its CLI) and on the server answering a session (a gateway call); never for a person or a plugin.
  */
-async function handedTextNotes(name: string, args: Record<string, unknown>, outcome: OpOutcome, origin: string, sid: string | undefined): Promise<string[]> {
+async function handedTextNotes(name: string, args: Record<string, unknown>, outcome: OpOutcome, sid: string | undefined): Promise<string[]> {
   if (!outcome.ok || !isPlainObject(outcome.result)) return []
-  // This process is the calling session's own (its MCP server, its CLI) only when it runs under
-  // that session's id: a server started from a task's shell inherits a task directory too.
-  const self = process.env.WALNUT_SESSION_ID?.trim()
-  const own = !sid || sid === self ? process.env.WALNUT_TASK_DIR?.trim() : undefined
-  if (!own && !sid) return []
-  const notes: string[] = []
-  try {
-    const tmp = process.env.WALNUT_TMP_WRITE_NOTE === '0' ? null : opTmpPathNote(name, args, {
-      taskDir: own || TASK_DIR_VAR,
-      ...(own && process.env.TMPDIR ? { tmpdir: process.env.TMPDIR } : {}),
-      checkDisk: !!own || !isRemoteHostOrigin(origin),
-    })
-    if (tmp) notes.push(tmp)
-  } catch { /* a note never fails the call */ }
-  if (process.env.WALNUT_LINK_NOTE !== '0') notes.push(...await opLinkNotes(name, args))
-  return notes
+  if (!sid && !process.env.WALNUT_TASK_DIR?.trim()) return []
+  return process.env.WALNUT_LINK_NOTE === '0' ? [] : opLinkNotes(name, args)
 }
 
 /** `note` added to a successful object answer's `walnut_note`, after any note it already has. */

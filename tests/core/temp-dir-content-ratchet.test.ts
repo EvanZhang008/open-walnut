@@ -102,7 +102,6 @@ const ALLOWED: Record<string, [number, string]> = {
   'src/lib/daemon-dir.ts': [12, WHY.PLACES],
   'src/lib/demo-terminal-dir.ts': [1, WHY.PLACES],
   'src/lib/github-commit-check.ts': [1, WHY.CACHE],
-  'src/lib/tmp-draft-path.ts': [2, WHY.RECOGNISES],
   'src/lib/tool-answer-fit.ts': [2, WHY.CACHE],
   'src/logging/logger.ts': [10, "the server's own logger: today's day log and the links to the kept day logs are in the scratch log dir, and older days are moved into the kept log dir (kept-logs.ts)"],
   'src/logging/terminal-sink.ts': [1, WHY.THROWAWAY],
