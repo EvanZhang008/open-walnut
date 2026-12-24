@@ -22,7 +22,7 @@
 import type { Task } from './types.js';
 import type { OrgThread } from './org/threads-model.js';
 import type { HisAnswer } from './ask-repeat.js';
-import { threadAskText } from './org/thread-view.js';
+import { snoozedNow, threadAskText } from './org/thread-view.js';
 import { SAME_ASK_MIN_WORDS, askKey, askWords, sameAskReworded, sameAskText } from './same-ask.js';
 
 /** The id an open ask is known by in the lookup: it has no answered decision yet. */
@@ -44,6 +44,7 @@ export function openOn(node: string, threads: readonly OrgThread[]): HisAnswer[]
       at: t.needsAt ?? t.createdAt, tasks: [...new Set([node, ...(t.tasks ?? [])])],
       ...(asked ? {} : { byTitle: true as const }),
       ...(t.reply?.trim() ? { more: t.reply } : {}),
+      ...(snoozedNow(t) ? { snoozed: true as const } : {}),
     });
   }
   return out;

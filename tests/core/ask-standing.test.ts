@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { HisAnswer } from '../../src/core/ask-repeat.js'
-import { keepersFor, placeKey, retells, standingOrder } from '../../src/core/ask-standing.js'
+import { keepersFor, pairKey, placeKey, retells, sameTaskKeepers, standingOrder } from '../../src/core/ask-standing.js'
 import { standingBody } from '../../src/core/sessions/standing-asks.js'
 import type { Task } from '../../src/core/types.js'
 
@@ -118,6 +118,44 @@ describe('the places an ask would give way to', () => {
 
   it('a writer gone from the store gives way to nothing', () => {
     expect(keepersFor(later, order, ctx(task('a1')))).toEqual([])
+  })
+})
+
+describe('two cards of one task (found for the log alone)', () => {
+  const one = open('a1', { threadId: 'th-000001', at: ago(9) })
+  const two = open('a1', { threadId: 'th-000002', at: ago(1) })
+  const c = ctx(task('a1'), task('b2'))
+  const of = (gives: HisAnswer, ...all: HisAnswer[]) => sameTaskKeepers(gives, standingOrder(all), c)
+
+  it('the later card is read against the one before it, never the other way, and never against another task\'s', () => {
+    const other = open('b2', { at: ago(20) })
+    expect(of(two, one, two, other)).toEqual([one])
+    expect(of(one, one, two, other)).toEqual([])
+    expect(of(other, one, two, other)).toEqual([])
+  })
+
+  it('never the task\'s own status question, nor a card he snoozed, on either side', () => {
+    const status = open('a1', { threadId: '', at: ago(9) })
+    expect(of(two, status, two)).toEqual([])
+    expect(of({ ...status, at: ago(0) }, one, status)).toEqual([])
+    const put = { ...one, snoozed: true as const }
+    expect(of(two, put, two)).toEqual([])
+    const late = { ...two, snoozed: true as const }
+    expect(of(late, one, late)).toEqual([])
+  })
+
+  it('never a private task\'s cards, nor a card that lists one', () => {
+    const held = { sync_hold: { reason: 'private', at: ago(1) } } as Partial<Task>
+    expect(sameTaskKeepers(two, standingOrder([one, two]), ctx(task('a1', held)))).toEqual([])
+    const lists = { ...one, tasks: ['a1', 'sub'] }
+    expect(sameTaskKeepers(two, standingOrder([lists, two]), ctx(task('a1'), task('sub', held)))).toEqual([])
+  })
+
+  it('a pair of one task is one key either way round; a pair of two tasks keeps who gives way', () => {
+    expect(pairKey(one, two)).toBe(pairKey(two, one))
+    const other = open('b2')
+    expect(pairKey(one, other)).toBe(`${placeKey(one)}|${placeKey(other)}`)
+    expect(pairKey(other, one)).not.toBe(pairKey(one, other))
   })
 })
 

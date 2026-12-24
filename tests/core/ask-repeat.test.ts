@@ -134,6 +134,9 @@ describe('a decision waiting on him now in another team', () => {
     // Since it began to ask, else since it was made: a later change of the card never makes it the later asker.
     expect(openOn('node-a', [waiting({ needsAt: undefined, createdAt: ago(9), updatedAt: ago(1) })])[0]?.at).toBe(ago(9))
     expect(openOn('node-a', [waiting({ snoozed: { until: new Date(NOW + 3600_000).toISOString(), at: ago(1) } } as Partial<OrgThread>)])).toHaveLength(1)
+    // Put aside now, it says so (ask-standing.ts sameTaskKeepers); a snooze that ran out says nothing.
+    const until = (ms: number) => openOn('node-a', [waiting({ snoozed: { until: new Date(Date.now() + ms).toISOString(), at: new Date(Date.now() - 60_000).toISOString() } } as Partial<OrgThread>)])[0]?.snoozed
+    expect([until(3600_000), until(-1000)]).toEqual([true, undefined])
   })
 
   it.each([

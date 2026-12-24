@@ -16,6 +16,11 @@
  * Telling is its own switch (experiment asks_standing_tell). Off, a pair found is only written to the
  * log, ids alone, once per process: no mark, no note, so turning it on tells them then.
  *
+ * Two cards on ONE task's Threads that ask him one decision in other words are found by the same read,
+ * after the pairs of two tasks and with what is left of the pass's calls (sameTaskPairs). Since
+ * 2026-12-24 these are only written to the log, ids alone, whatever the switch says: no mark, no note,
+ * no change to a card. Telling comes later, once a person has read the pairs it finds.
+ *
  * The place it left the decision to is then followed (2026-12-22: one task asked him to end a
  * program, took that back twenty minutes later, then asked another thing, while other tasks still
  * pointed him at the first ask). A mark names the place and what it asked: written by the note above
@@ -49,7 +54,7 @@ import { snoozedUntil } from '../snooze.js';
 import { registerMemoryHolder } from '../observability/memory-ledger.js';
 import { experimentCache } from '../experimental-cache.js';
 import { meaningCandidates, privacyAllows, repeatLevel, type HisAnswer, type RepeatLevel } from '../ask-repeat.js';
-import { keepersFor, placeKey, retells, standingOrder } from '../ask-standing.js';
+import { keepersFor, pairKey, placeKey, retells, sameTaskKeepers, standingOrder } from '../ask-standing.js';
 import { askKey, sameAskReworded, sameAskText, type TreeAsk } from '../same-ask.js';
 import type { Task } from '../types.js';
 import type { OrgThread } from '../org/threads-model.js';
@@ -128,7 +133,7 @@ function markJudged(key: string, now: number): void {
 /** Pairs the model called one decision, read twice, in this process: kept so a pair found while telling is off is told once it is on. */
 const same = new Map<string, number>();
 registerMemoryHolder({ name: 'standing-asks.same', budgetBytes: JUDGED_MAX * (JUDGED_KEY_CHARS * 2 + 16), read: () => ({ entries: same.size, chars: same.size * JUDGED_KEY_CHARS }) });
-/** Pairs found while telling is off, logged once per process. */
+/** Pairs found and only logged (telling is off, or two cards of one task), once per process. */
 const seenOff = new Set<string>();
 registerMemoryHolder({ name: 'standing-asks.seenOff', budgetBytes: JUDGED_MAX * (JUDGED_KEY_CHARS * 2 + 16), read: () => ({ entries: seenOff.size, chars: seenOff.size * JUDGED_KEY_CHARS }) });
 /** Tests: forget what the model read and what was logged. */
@@ -182,7 +187,7 @@ async function sameAmong(
     if (level && (!byWords || (level === 'words' && byWords.level !== 'words'))) byWords = { keeps: k, level };
   }
   if (byWords) return byWords;
-  const pair = (k: HisAnswer) => `${placeKey(gives)}|${placeKey(k)}`;
+  const pair = (k: HisAnswer) => pairKey(gives, k);
   // A pair the model called one decision in this process is that still: found while telling was off,
   // it is told once telling is on, with no second model call.
   const known = fresh.find((k) => same.has(pair(k)));
@@ -225,6 +230,27 @@ async function sameAmong(
   return { keeps: listed[at]!, level: 'meaning' };
 }
 
+/**
+ * The pairs of one task's own cards (ask-standing.ts sameTaskKeepers), read once the pairs of two tasks
+ * had their turn at the pass's calls. Log only (2026-12-24, the file's comment): one row per pair, ids
+ * alone. A pair written down is left out of the next read, so a third card is still read against both.
+ */
+async function sameTaskPairs(places: readonly HisAnswer[], keepers: (a: HisAnswer) => HisAnswer[], titleOf: (id: string) => string, nowMs: number, budget: { calls: number }): Promise<number> {
+  let found = 0;
+  for (const a of places) {
+    if (seenOff.size >= JUDGED_MAX) break;
+    const fresh = keepers(a).filter((k) => !seenOff.has(pairKey(a, k)));
+    const hit = fresh.length ? await sameAmong(a, fresh, titleOf, nowMs, budget) : null;
+    if (!hit) continue;
+    seenOff.add(pairKey(a, hit.keeps));
+    found += 1;
+    log.task.info('standing asks: two cards of one task ask him one decision, found and not told (log only)', {
+      taskId: a.node, threadId: a.threadId, keeperThread: hit.keeps.threadId, level: hit.level,
+    });
+  }
+  return found;
+}
+
 let inPass = false;
 
 /** One pass: a note to each task whose ask of the user is asked by another place it gives way to. Never two at once. */
@@ -258,12 +284,13 @@ async function standingPass(nowMs: number): Promise<string[]> {
     // Each pass starts JUDGED_PER_PASS places further down the list: a restart every pass (the pairs
     // read are kept in memory only) still reads every place once in order.length / JUDGED_PER_PASS passes.
     const from = (Math.floor(nowMs / PASS_STEP_MS) * JUDGED_PER_PASS) % order.length;
-    for (const gives of [...order.slice(from), ...order.slice(0, from)]) {
+    const places = [...order.slice(from), ...order.slice(0, from)];
+    // A snoozed task is not reminded before its date (snooze.ts), like the re-checks on this clock.
+    const leftAlone = (t: Task) => t.plugin_only || quieted.has(t.id) || (orgOff && isOrgNode(t)) || !!snoozedUntil(t, now.byId, nowMs);
+    for (const gives of places) {
       if (woken.length >= TOLD_PER_PASS) break;
       const task = now.byId.get(gives.node);
-      if (!task || woken.includes(task.id) || task.plugin_only || quieted.has(task.id) || (orgOff && isOrgNode(task))) continue;
-      // A snoozed task is not reminded before its date (snooze.ts), like the re-checks on this clock.
-      if (snoozedUntil(task, now.byId, nowMs)) continue;
+      if (!task || woken.includes(task.id) || leftAlone(task)) continue;
       const mine = placeKey(gives);
       const kept = task.standing_asks ?? [];
       // Told already, and the place it was pointed at still asks: one pointer a place, never a second one at another place.
@@ -277,7 +304,7 @@ async function standingPass(nowMs: number): Promise<string[]> {
       if (!found) continue;
       if (!tell) {
         // Telling is off: the pair is written down once, ids alone, and nothing else happens.
-        const pair = `${mine}|${placeKey(found.keeps)}`;
+        const pair = pairKey(gives, found.keeps);
         if (!seenOff.has(pair) && seenOff.size < JUDGED_MAX) {
           seenOff.add(pair);
           foundOff += 1;
@@ -310,7 +337,12 @@ async function standingPass(nowMs: number): Promise<string[]> {
         log.task.warn('standing asks: note not delivered', { taskId: task.id, error: err instanceof Error ? err.message : String(err) });
       }
     }
-    if (budget.calls || woken.length || foundOff) log.task.info('standing asks: pass', { open: now.open.length, calls: budget.calls, told: woken.length, found: foundOff, tell });
+    const crossCalls = budget.calls;
+    const readable = places.filter((a) => { const t = now.byId.get(a.node); return !!t && !leftAlone(t); });
+    const foundSame = await sameTaskPairs(readable, (a) => sameTaskKeepers(a, order, now), titleOf, nowMs, budget);
+    if (budget.calls || woken.length || foundOff || foundSame) {
+      log.task.info('standing asks: pass', { open: now.open.length, calls: budget.calls, told: woken.length, found: foundOff, tell, sameTask: foundSame, sameTaskCalls: budget.calls - crossCalls });
+    }
   } catch (err) {
     log.task.warn('standing asks pass failed', { error: err instanceof Error ? err.message : String(err) });
   }

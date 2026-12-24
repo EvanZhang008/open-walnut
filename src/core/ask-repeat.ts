@@ -130,6 +130,8 @@ export interface HisAnswer {
   statusId?: string;
   /** An open place's detail as he reads it under the question (a report's ask_more, a card's reply): it names what the question is about when the question does not. Read by the model only (sessions/standing-asks.ts). */
   more?: string;
+  /** An open card he put aside for now (thread-view.ts snoozedNow): it still holds its decision against another task's ask, and is no second card of its own task in front of him (ask-standing.ts sameTaskKeepers). */
+  snoozed?: true;
 }
 
 export type RepeatLevel = 'id' | 'words' | 'alike' | 'meaning';
