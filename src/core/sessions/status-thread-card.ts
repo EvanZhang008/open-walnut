@@ -27,7 +27,7 @@ import { cutEnd } from '../text-cut.js';
 export const CARD_SHOWN_MAX = 80;
 
 /** The rule beside the line format (2026-11-24, Opus on his VP's question: worded as a leave-out alone, it left out the working and waiting lines too). */
-export const CARD_KEEPS_LINE = 'One exception to a line per thread: an answered thread whose card (quoted above) still holds takes no line while it stays answered; a changed state or result takes one (a corrected result: answered with the new result), and so does done. Every working and waiting thread still takes its line.';
+export const CARD_KEEPS_LINE = 'One exception to a line per thread: a done thread whose card (quoted above) still holds takes no line while it stays done; a changed state or result takes one (a corrected result: done with the new result), and so does one with nothing left for him. Every wip and snoozed thread still takes its line.';
 
 const NONE: ReadonlySet<string> = new Set();
 

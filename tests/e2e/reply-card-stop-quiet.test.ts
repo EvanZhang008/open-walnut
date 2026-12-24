@@ -118,7 +118,7 @@ describe('his message on a new subject after answered threads: no turn is sent b
     const held = await stopHook('x\n\nx')
     expect(held.decision).toBe('block')
     // The whole reason: one line to write. No other check added a word about threads.
-    expect(held.reason).toBe(`Walnut: your reply holds no card line for thread ${size} "And how big a barrel?", where his message went: ${cardTagLine(size)}, with its state (working, waiting, answered or done). ${cardStopEnd(1)}`)
+    expect(held.reason).toBe(`Walnut: your reply holds no card line for thread ${size} "And how big a barrel?", where his message went: ${cardTagLine(size)}, with its state (wip, snoozed or done). ${cardStopEnd(1)}`)
     expect(held.reason).not.toMatch(THREAD_WRITE)
     flow.statusAnswer = WORKING
     const endedAt = await turnEnds(rows, `Two hundred litres.\n\n<walnut-card thread="${size}" state="answered" title="Barrel size"/>`)
@@ -156,7 +156,7 @@ describe('his message on a new subject after answered threads: no turn is sent b
     expect(held.reason).not.toContain('card line')
     expect(held.reason).toContain('Walnut: before this turn ends, his last message on each of these Threads has no reply on it:')
     expect(held.reason).toContain(`- ${prune} "Last one: when do we prune the apple trees?": his message `)
-    expect(held.reason).toContain('Answer each on its thread now (thread_update reply, with its state), or set pending for one that only went to a team.')
+    expect(held.reason).toContain('Answer each on its thread now (thread_update reply, with its state), or state snoozed for one that only went to a team.')
     // The answers he wrote after are the status question's to ask, never the hook's.
     for (const id of [seeds, gate]) expect(held.reason).not.toContain(id)
     flow.statusAnswer = WORKING

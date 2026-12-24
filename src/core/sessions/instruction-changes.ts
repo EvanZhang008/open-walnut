@@ -42,4 +42,24 @@ export const WHY_MAX_BYTES = 120;
 
 export const INSTRUCTION_CHANGES: readonly InstructionChange[] = [
   { on: '2026-12-24', meaning: '3f44d2b9a661', why: 'the user, of a line without it: be specific, "you asked: ...", so that I am clear' },
+  // The card line's state in the three words he sees, and needs= (lib/card-line-words.ts).
+  { on: '2026-12-24', meaning: '1236e8096a97', why: 'wip, snoozed and done are the words he sees; the older ones are still taken' },
+  { on: '2026-12-24', meaning: 'f02c4d2f5847', why: 'done alone now asks him to read; before, it said there was nothing for him' },
+  { on: '2026-12-24', meaning: '098ae9f78d3c', why: 'a result written as plain wip was counted as read and he never saw it' },
+  { on: '2026-12-24', wording: ['4185954a25eb', '54ceeb0d5625'] },
+  { on: '2026-12-24', wording: ['4913feb5fad3', '55ee51f81188'] },
+  { on: '2026-12-24', meaning: '7885455b6246', why: 'under one sentence of his stood 8 progress replies in a row' },
+  { on: '2026-12-24', meaning: '7ea05d1316c1', why: 'wip, snoozed and done are the words he sees; the older ones are still taken' },
+  { on: '2026-12-24', meaning: '2a4e188b80b6', why: 'a result written as plain wip was counted as read and he never saw it' },
+  { on: '2026-12-24', wording: ['09f83b4c94e7', 'c00efafcdce4'] },
+  { on: '2026-12-24', meaning: '0bec86e89b55', why: 'written on a card of its own too, the same decision stands before him twice' },
+  { on: '2026-12-24', wording: ['1dd4902c737a', 'c949d8b924a4'] },
+  { on: '2026-12-24', wording: ['e30ac962572a', '641e504281f3'] },
+  { on: '2026-12-24', wording: ['3b41240df3c5', 'f72ca7031f04'] },
+  { on: '2026-12-24', meaning: '2ef2a6b95452', why: 'wip, snoozed and done are the words he sees; the older ones are still taken' },
+  { on: '2026-12-24', wording: ['693f31fba859', '9af48e4c99e2'] },
+  { on: '2026-12-24', meaning: 'af01ac9fe04b', why: 'under one sentence of his stood 8 progress replies in a row' },
+  { on: '2026-12-24', wording: ['eeb2b616b3c5', '300c38ba9916'] },
+  { on: '2026-12-24', meaning: 'ed12fb2ae59f', why: 'wip, snoozed and done are the words he sees; the older ones are still taken' },
+  { on: '2026-12-24', wording: ['8d65799c6cf6', '57c7878db790'] },
 ];

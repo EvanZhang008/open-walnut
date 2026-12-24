@@ -19,9 +19,9 @@ const RIDES = { reply: true, mergeRides: true } as const
 
 describe('the forms a card line takes', () => {
   it('writes the line a session is told to write', () => {
-    expect(cardTagLine(FENCE)).toBe(`<walnut-card thread="${FENCE}" state="answered"/>`)
-    expect(cardTagLine(FENCE, 'working')).toBe(`<walnut-card thread="${FENCE}" state="working"/>`)
-    expect(CARD_TAG_FORM).toBe('<walnut-card thread="th-..." state="answered"/>')
+    expect(cardTagLine(FENCE)).toBe(`<walnut-card thread="${FENCE}" state="done"/>`)
+    expect(cardTagLine(FENCE, 'working')).toBe(`<walnut-card thread="${FENCE}" state="wip"/>`)
+    expect(CARD_TAG_FORM).toBe('<walnut-card thread="th-..." state="done"/>')
   })
 
   it.each(['working', 'waiting', 'answered', 'done'] as const)('a state alone: %s', (state) => {
@@ -60,13 +60,13 @@ describe('the forms a card line takes', () => {
     expect(readCardTags(`It holds.\n<walnut-card thread="${SEEDS}" state="answered" merge="${FENCE}"/>`).cards).toEqual([{ thread: SEEDS, merge: FENCE }])
     expect(readCardTags(`It holds.\n<walnut-card thread="${SEEDS}" merge="${FENCE}" state="answered" words="put them together"/>`).cards)
       .toEqual([{ thread: SEEDS, merge: FENCE, words: 'put them together' }])
-    for (const state of ['working', 'waiting', 'done', 'needs']) {
+    for (const state of ['working', 'waiting', 'done" needs="nothing', 'needs']) {
       expect(readCardTags(`<walnut-card thread="${SEEDS}" merge="${FENCE}" state="${state}"/>`).errors[0], state).toMatch(/merge goes alone/)
     }
     expect(readCardTags(`<walnut-card thread="${SEEDS}" merge="${FENCE}" state="answered" summary="Holds."/>`).errors[0]).toMatch(/merge goes alone/)
     // With mergeRides (the server's readers) a decision may ride it (below); one with no ask is refused as a decision line
     // is, its error naming the line's own thread, the one the session wrote (review r23a r1, A L5).
-    expect(readCardTags(`<walnut-card thread="${SEEDS}" merge="${FENCE}" state="needs" options="Wire; Wood"/>`, RIDES).errors[0]).toMatch(new RegExp(`^${SEEDS} \\(the decision on ${FENCE} its merge line carries\\): state="needs" takes ask`))
+    expect(readCardTags(`<walnut-card thread="${SEEDS}" merge="${FENCE}" state="needs" options="Wire; Wood"/>`, RIDES).errors[0]).toMatch(new RegExp(`^${SEEDS} \\(the decision on ${FENCE} its merge line carries\\): a decision takes latest=`))
   })
 
   // QA r23 (2026-12-12): every real session that joined a follow-up wrote its thread's state line with merge= on it, the
@@ -220,7 +220,7 @@ describe('the forms a card line takes', () => {
       const read = readCardTags(`${WORDS}\n\n${tail}`, { ...RIDES, mergeCloses: true })
       expect(read.cards, tail).toEqual([])
       expect(read.errors, tail).toHaveLength(1)
-      expect(read.errors[0], tail).toMatch(new RegExp(`^\\d card lines name ${SEEDS}: one line per thread \\(one merge line into ${FENCE} says state="answered", another carries a decision on it: give one; neither, nor the decision, was read\\); the words above them went on no card`))
+      expect(read.errors[0], tail).toMatch(new RegExp(`^\\d card lines name ${SEEDS}: one line per thread \\(one merge line into ${FENCE} says state="done", another carries a decision on it: give one; neither, nor the decision, was read\\); the words above them went on no card`))
       expect(read.unread.map((u) => [u.thread, u.needs]).sort(), tail).toEqual([[SEEDS, false], [FENCE, true]])
       expect(read.notes ?? [], 'no note of a latest that nothing reads').toEqual([])
     }
@@ -267,7 +267,7 @@ describe('a wrong line is not read, and says why in one line', () => {
   }
   it.each([
     ['an unknown attribute', `<walnut-card thread="${FENCE}" state="answered" colour="red"/>`, /"colour" is no attribute/],
-    ['a state that is none', `<walnut-card thread="${FENCE}" state="finished"/>`, /state is working, waiting, answered, done, needs, not "finished"/],
+    ['a state that is none', `<walnut-card thread="${FENCE}" state="finished"/>`, /state is wip, snoozed, done, not "finished"/],
     ['no state', `<walnut-card thread="${FENCE}"/>`, /state is .* not ""/],
     ['a decision with no thread id: it would be lost', '<walnut-card thread="none" state="needs" ask="Larch or oak?" options="Larch; Oak" kind="user_own" why="his fence"/>', /a decision line names its thread by id .* not "none": find the thread's id with thread_list, .* thread_create/],
     ['a decision with no thread id and a wrong state: still a decision', '<walnut-card thread="none" state="need" ask="Larch or oak?" options="Larch; Oak"/>', /a decision line names its thread by id/],
@@ -278,9 +278,9 @@ describe('a wrong line is not read, and says why in one line', () => {
     ['a quote inside a value', `<walnut-card thread="${FENCE}" state="answered" summary="he said "ok" to it"/>`, /could not be read from .*&quot;/],
     ['a value in single quotes', `<walnut-card thread='${FENCE}' state='answered'/>`, /could not be read/],
     ['seen with another word', `<walnut-card thread="${FENCE}" state="answered" seen="no"/>`, /seen is "yes" or left out/],
-    ['a decision with nothing to decide', `<walnut-card thread="${FENCE}" state="needs" options="Larch; Oak"/>`, /state="needs" takes ask=/],
-    ['choices on a line that asks nothing', `<walnut-card thread="${FENCE}" state="answered" options="Larch; Oak" kind="spending"/>`, /options, kind go with state="needs" only/],
-    ['a merge with more beside it', `<walnut-card thread="${SEEDS}" merge="${FENCE}" state="done"/>`, /merge goes alone/],
+    ['a decision with nothing to decide', `<walnut-card thread="${FENCE}" state="needs" options="Larch; Oak"/>`, /a decision takes latest=/],
+    ['choices on a line that asks nothing', `<walnut-card thread="${FENCE}" state="answered" options="Larch; Oak" kind="spending"/>`, /options, kind go with needs="you" only/],
+    ['a merge with more beside it', `<walnut-card thread="${SEEDS}" merge="${FENCE}" state="done" needs="nothing"/>`, /merge goes alone/],
     ['a merge into itself', `<walnut-card thread="${FENCE}" merge="${FENCE}"/>`, /merge names another open thread/],
     ['a merge into no thread', `<walnut-card thread="${FENCE}" merge="the fence one"/>`, /merge names another open thread/],
   ])('%s', (_label, line, reason) => {
@@ -384,8 +384,8 @@ describe('a decision line carries what a write after his words needs', () => {
     ['kind and user_kind both', `<walnut-card thread="${FENCE}" state="needs" ask="Which wood?" kind="spending" user_kind="spending"/>`, /names kind once/],
     ['a decision that is neither', `<walnut-card ${NEEDS} decision="maybe"/>`, /decision is "same", "new" or the task's decision id \(ask-\.\.\.\), not "maybe"/],
     ['a decision id of no report\'s kind', `<walnut-card ${NEEDS} decision="ak-0123456789"/>`, /decision is "same", "new" or the task's decision id/],
-    ['since on a line that asks nothing', `<walnut-card thread="${FENCE}" state="answered" since="Checked."/>`, /since go with state="needs" only/],
-    ['decision on a line that asks nothing', `<walnut-card thread="${FENCE}" state="working" decision="same"/>`, /decision go with state="needs" only/],
+    ['since on a line that asks nothing', `<walnut-card thread="${FENCE}" state="answered" since="Checked."/>`, /since go with needs="you" only/],
+    ['decision on a line that asks nothing', `<walnut-card thread="${FENCE}" state="working" decision="same"/>`, /decision go with needs="you" only/],
     ['an alias beside a merge', `<walnut-card thread="${FENCE}" merge="${SEEDS}" since_you_wrote="Checked."/>`, /merge goes alone/],
     ['a field of the op a line does not carry', `<walnut-card ${NEEDS} supersedes="${SEEDS}"/>`, /"supersedes" is no attribute/],
   ])('%s is refused', (_label, line, reason) => {

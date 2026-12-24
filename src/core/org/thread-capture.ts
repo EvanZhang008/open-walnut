@@ -500,11 +500,10 @@ export function boxWords(b: NonNullable<ThreadHintState['box']>): string {
  * The words that ask for the reply's card line. A thread with no title of its own yet gets its
  * title in that line; a new thread beside open ones may be one of them, which is the line's merge.
  */
-function cardLineWords(s: Pick<ThreadHintState, 'threadId' | 'created' | 'untitled' | 'open' | 'said'>): string {
+function cardLineWords(s: Pick<ThreadHintState, 'threadId' | 'created' | 'untitled' | 'open'>): string {
   const line = cardTagLine(s.threadId);
   // The state is the node's word on this reply, never the thread's status to him (thread-rules.ts cardRest says why, once).
-  // threads_reply_said: news while the work goes on is its own state (thread-rules.ts SAID_STATES).
-  const states = s.said ? 'reply state: working, update, waiting, answered, done' : 'reply state: working, waiting, answered, done';
+  const states = 'reply state: wip, snoozed, done';
   // A thread just opened has none, whatever the mark says.
   if (!s.untitled && !s.created) return ` End your reply with: ${line} (${states}).`;
   const merge = s.created && s.open.length ? ` Same subject as an open one: ${joinWords(s.threadId)} instead.${threadsLayersNow() ? ' A separate question of one: add under="th-...".' : ''}` : '';

@@ -49,7 +49,7 @@ const PER_LINE_UNREAD: Trip = {
 };
 const NAMED_TWICE: Trip = {
   why: 'one thread named by two lines', opts: CARD_STREAM_READ, error: /one line per thread/,
-  raw: ['The hedge is trimmed.', end(A), 'The path is swept.', end(A, 'done'), 'The gate is oiled.', end(C)].join('\n'), threads: [A, A, C],
+  raw: ['The hedge is trimmed.', end(A), 'The path is swept.', tag(`thread="${A}" state="done" needs="nothing"`), 'The gate is oiled.', end(C)].join('\n'), threads: [A, A, C],
 };
 const many = Array.from({ length: CARD_MAX + 1 }, (_v, n) => `th-${n}${n}aabbccddee`);
 const OVER_CAP: Trip = {
@@ -101,6 +101,8 @@ type Attr = (typeof CARD_ATTRIBUTES)[number];
 const END_LINES: Record<Attr, string> = {
   thread: end(A),
   state: end(A, 'working'),
+  needs: tag(`thread="${A}" state="wip" needs="you"`),
+  until: tag(`thread="${A}" state="snoozed" until="4h"`),
   title: tag(`thread="${A}" state="answered" title="Herb bed"`),
   summary: tag(`thread="${A}" state="answered" summary="Basil is in."`),
   merge: tag(`thread="${A}" merge="${B}"`),

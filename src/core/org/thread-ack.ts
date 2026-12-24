@@ -135,7 +135,7 @@ export function ackPlace(t: OrgThread, to: AckPlace, by: 'node' | 'walnut', why:
 /** What the node hears once when nothing is open any more on a thread he acknowledged. */
 export function ackDoneLine(t: Pick<OrgThread, 'id' | 'title'>): string {
   return `- Thread ${t.id} ${q(t.title)}, which he acknowledged while its work ran: nothing on it is open now. If the outcome holds something `
-    + `he has not seen, write it with thread_update (state answered and the outcome) once; otherwise close it. Left as it is, Walnut closes it in ${CLOSE_MIN} minutes.`;
+    + `he has not seen, write it with thread_update (state done and the outcome) once; otherwise close it. Left as it is, Walnut closes it in ${CLOSE_MIN} minutes.`;
 }
 
 export async function ackMeansKnownOn(): Promise<boolean> {

@@ -187,7 +187,7 @@ const HELD_WORDS: Record<HeldWhy, string> = {
 export function namedRefusal(id: string, why: 'unknown' | 'letter' | 'no_ask' | NamedRefusedWhy, at?: { node: string; nodeTitle?: string; title?: string }): string {
   const head = `Not written: supersedes names ${id}, which `;
   if (why === 'no_ask') {
-    return 'Not written: supersedes names the asks this thread replaces, so it goes only with a thread that waits on the user (state needs). '
+    return 'Not written: supersedes names the asks this thread replaces, so it goes only with a thread that waits on the user (needs you). '
       + `For a result on the subject of ${id}, write it on that thread, or leave supersedes out.`;
   }
   if (why === 'letter') return `${head}is no decision letter of your task. Name only letters your task sent, or leave it out.`;

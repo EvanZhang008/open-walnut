@@ -131,7 +131,7 @@ export const CARD_STOP_LINES = {
   /** A line that could not be read (lib/card-tag.ts readCardTags names what is wrong). */
   unread: (error: string) => `a card line of your reply was not read: ${period(error)} Its form: ${CARD_TAG_FORM}`,
   /** His message went to a thread the reply gave no line. */
-  missing: (t: Pick<OrgThread, 'id' | 'title'>) => `your reply holds no card line for thread ${t.id} ${JSON.stringify(t.title)}, where his message went: ${cardTagLine(t.id)}, with its state (working, waiting, answered or done).`,
+  missing: (t: Pick<OrgThread, 'id' | 'title'>) => `your reply holds no card line for thread ${t.id} ${JSON.stringify(t.title)}, where his message went: ${cardTagLine(t.id)}, with its state (wip, snoozed or done).`,
 } as const;
 
 /** How every reason ends: the lines and nothing else, since anything else the session adds is a chat message to him. */

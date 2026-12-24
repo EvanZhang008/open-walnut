@@ -15,6 +15,7 @@
  *                 itself (withoutRestated): writes that put new words on more than CARDS_RESTATED_MAX
  *                 cards that hold say the list again, none of those words is written (2026-11-26)
  */
+import { listedState } from '../../../src/lib/card-line-words.js'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -126,7 +127,7 @@ describe('the question with the cards', () => {
       const both = fileMessage(summed().f, { text: 'order the seeds for spring', via: 'chat', at: at(30) }).file
       for (const org of [false, true]) {
         const { block } = threadQuestionBlock(listedOf(both), undefined, { org })
-        expect(block).toMatch(/"Orchard fence" \(answered[^;]*; card: "Two metres keeps the deer out; the gate latch is new\."\)/)
+        expect(block).toMatch(/"Orchard fence" \(done[^;]*; card: "Two metres keeps the deer out; the gate latch is new\."\)/)
         expect(block).toMatch(/"order the seeds for spring" \(new[^;)]*\)/)
         expect(block).toContain(CARD_KEEPS_LINE)
       }
@@ -143,8 +144,8 @@ describe('the question with the cards', () => {
       for (const org of [false, true]) {
         const { block } = threadQuestionBlock(open, 'English', { org })
         expect(block).toContain(CARD_KEEPS_LINE)
-        expect(block).toContain('"Row 4" (answered; card: "Row 4 holds.")')
-        for (const t of open.filter((x) => !x.card)) expect(block).toMatch(new RegExp(`"${t.title}" \\(${t.state}[^;)]*\\)`))
+        expect(block).toContain('"Row 4" (done; card: "Row 4 holds.")')
+        for (const t of open.filter((x) => !x.card)) expect(block).toMatch(new RegExp(`"${t.title}" \\(${listedState(t.state)}[^;)]*\\)`))
       }
     }
   })
@@ -158,14 +159,14 @@ describe('the question with the cards', () => {
       { id: 'th-card00011', title: 'Row B', state: 'working' },
     ])
     const answer = mock.sideQuestionAnswer(`FOR_USER_STATE: <state>\n${block}`)
-    expect(answer).toContain('FOR_USER_THREAD: t2 | working |')
+    expect(answer).toContain('FOR_USER_THREAD: t2 | wip |')
     expect(answer).not.toContain('FOR_USER_THREAD: t1')
   })
 
   it('no card on a thread whose result he acknowledged: a line there only closes it', () => {
     const { block } = threadQuestionBlock([{ id: 'th-card00009', title: 'Hose fixed', state: 'pending', acked: true, card: 'The hose is fixed.' }])
     expect(block).not.toContain('card: "The hose is fixed."')
-    expect(block).toContain('a line only closes it (done)')
+    expect(block).toContain('a line only closes it (done, nothing for him)')
   })
 })
 

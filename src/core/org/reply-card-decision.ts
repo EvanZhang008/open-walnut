@@ -70,7 +70,7 @@ export function cardsNowRead(file: ThreadsFile, cards: readonly CardTag[]): { ca
 export function droppedWhy(d: { thread: string; under: string; crossed?: true }): string {
   const named = d.thread === d.under ? `${d.thread} has` : `${d.thread} is under ${d.under} now, which has`;
   return d.crossed
-    ? `${named} a merge line and a decision or close line (or two state lines) in this turn, and a merge line stands beside one plain state line of its thread only (working, waiting or answered); one line per thread, the other was not written`
+    ? `${named} a merge line and a decision or close line (or two state lines) in this turn, and a merge line stands beside one plain state line of its thread only (wip, snoozed or done); one line per thread, the other was not written`
     : `${d.thread} is under ${d.under} now, which another line of the reply names: one line per thread`;
 }
 

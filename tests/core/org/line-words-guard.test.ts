@@ -238,9 +238,9 @@ describe('a line\'s unwritten words are told once while the reason stands', () =
     const full = await refusalText(refusal.unwritten(T, 'kept_result', undefined, 0))
     // No room at all: the session writes the whole card itself, never waits for him (review 2026-12-02).
     expect(full).toContain('no room for words above it (0 characters)')
-    expect(full).toContain(`thread_update {"id":"${T}","state":"answered"`)
+    expect(full).toContain(`thread_update {"id":"${T}","state":"done"`)
     expect(full).not.toMatch(/once he has read/)
-    expect(await refusalText(refusal.unwritten(T, 'acked'))).toContain('A done line closes it')
+    expect(await refusalText(refusal.unwritten(T, 'acked'))).toContain('needs="nothing" closes it')
     for (const why of TOLD) expect(unwrittenText(T, why as never)).toMatch(new RegExp(`^${T}: the words of this card line were not written: `))
     expect(await refusalText(refusal.unwritten(T, 'picture_lost'))).toMatch(new RegExp(`^${T}: its line's state and words were written, .*no longer on the card.*thread_update \\{"id":"${T}","reply":`))
   })

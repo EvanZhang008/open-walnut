@@ -71,13 +71,13 @@ describe('every place a node reads it carries it', () => {
     for (const s of [hint, { ...hint, created: false, followUp: true }, { ...hint, open: [] }]) expect(threadHintText(s)).not.toContain('walnut-card')
     // A thread that has its title: today's words, then the line.
     const follow = { ...hint, created: false, followUp: true }
-    expect(threadHintText({ ...follow, card: true })).toBe(`${threadHintText(follow)} End your reply with: ${cardTagLine(follow.threadId)} (reply state: working, waiting, answered, done).`)
+    expect(threadHintText({ ...follow, card: true })).toBe(`${threadHintText(follow)} End your reply with: ${cardTagLine(follow.threadId)} (reply state: wip, snoozed, done).`)
     // A new thread: its title is the line's, so the title is never asked by thread_update beside it
     // (2026-11-25: the hint asked for the title by thread_update and for the line, in one breath).
     // A merge into an open one is the one thread_update call (thread-agent-files-switch.ts joinWords), never a merge line.
     for (const s of [hint, { ...hint, open: [] }]) {
       const asked = threadHintText({ ...s, card: true })
-      expect(asked).toContain(`End your reply with: ${cardTagLine(s.threadId).replace('/>', ' title="..."/>')} (reply state: working, waiting, answered, done; title: a short one of your own).`)
+      expect(asked).toContain(`End your reply with: ${cardTagLine(s.threadId).replace('/>', ' title="..."/>')} (reply state: wip, snoozed, done; title: a short one of your own).`)
       expect(asked).not.toMatch(/give it a short title/i)
       expect(asked).not.toContain('merge="th-...')
       const mergeOffer = ` Same subject as an open one: thread_update {"id":"${s.threadId}","merge_into":"th-..."} instead.`

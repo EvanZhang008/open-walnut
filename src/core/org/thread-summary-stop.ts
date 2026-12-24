@@ -38,7 +38,7 @@ export function unrepliedReason(threads: readonly OrgThread[]): string {
   const lines = threads.map((t) => `- ${t.id} ${JSON.stringify(t.title)}: his message ${hisLastAt(t)}`);
   return 'Walnut: before this turn ends, his last message on each of these Threads has no reply on it:\n'
     + `${lines.join('\n')}\n`
-    + 'Answer each on its thread now (thread_update reply, with its state), or set pending for one that only went to a team.';
+    + 'Answer each on its thread now (thread_update reply, with its state), or state snoozed for one that only went to a team.';
 }
 
 export async function unrepliedAtStop(callerSid: string | undefined, nowMs = Date.now()): Promise<{ reason: string; threads: string[] } | null> {

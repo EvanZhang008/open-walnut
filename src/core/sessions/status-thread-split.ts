@@ -20,6 +20,7 @@ import { ThreadError, withoutJoin } from '../org/threads-model.js';
 import { splitOutRun, splitRun } from '../org/thread-join-check.js';
 import { JOIN_CHECK_MS } from '../org/thread-view.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
+import { STATUS_LINE_WORDS } from '../../lib/card-line-words.js';
 import { markerRe } from './status-marker.js';
 import type { StatusThreadLine, ThreadLineState } from './status-threads.js';
 import type { JoinMark, StatusThreadSplit } from './status-thread-types.js';
@@ -52,7 +53,7 @@ export function splitQuestionPart(asked: ReadonlyArray<{ ref: string; joined: Jo
   if (!asked.length) return '';
   const items = asked.map(({ ref, joined }) => `${ref} "${clean(joined.text, TEXT_SHOWN_MAX)}" (right after "${clean(joined.before, BEFORE_SHOWN_MAX)}")`);
   return `His messages filed into a thread only for coming right after his last one there: ${items.join('; ')}.`
-    + ` Each that is another subject gets a thread of its own, with the messages right after it: FOR_USER_THREAD_SPLIT: <ref> | <title> | <working | waiting | answered | done> | <where it stands for him>${words}.`
+    + ` Each that is another subject gets a thread of its own, with the messages right after it: FOR_USER_THREAD_SPLIT: <ref> | <title> | <${STATUS_LINE_WORDS}> | <where it stands for him>${words}.`
     + ' Walnut splits it out first, so that ref\'s own line is about what is left of its first subject. The same subject: leave the line out.';
 }
 

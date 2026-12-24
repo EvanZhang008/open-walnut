@@ -35,7 +35,7 @@ const VALUE: Record<string, string> = { thread: BEDS, merge: SOIL, under: SOIL, 
 const valueOf = (attr: string) => VALUE[attr] ?? 'The tomato beds are dug'
 
 /** The attributes, aliases and forms the shapes below were written for: a new one fails here until a shape covers it. */
-const COVERED_ATTRIBUTES = ['thread', 'state', 'title', 'summary', 'merge', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'words', 'apart', 'under', 'latest', 'continues', 'replaces', 'same', 'follows', 'asks']
+const COVERED_ATTRIBUTES = ['thread', 'state', 'needs', 'until', 'title', 'summary', 'merge', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'words', 'apart', 'under', 'latest', 'continues', 'replaces', 'same', 'follows', 'asks']
 const COVERED_ALIASES = ['since_you_wrote', 'user_kind', 'user_kind_why', 'user_words']
 const COVERED_FORMS = ['CARD_OPEN_FORM', 'CARD_TAG_FORM']
 

@@ -99,7 +99,7 @@ function q(s: string): string { return JSON.stringify(s); }
 const HELD_WORDS_MAX = 160;
 const HELD_LISTED = 3;
 /** How a held question gets its answer: the same words for every state. */
-const HELD_ANSWER_HOW = 'the reply with its line, answered with the result (waiting if a team has it).';
+const HELD_ANSWER_HOW = 'the reply with its line, done with the result (snoozed if a team has it).';
 const cutWords = (s: string, max: number): string => (s.length > max ? `${s.slice(0, cutEnd(s, max - 1))}\u2026` : s);
 /**
  * Where a thread's line is written: in the status question when Walnut keeps the threads from its
@@ -232,13 +232,13 @@ export function threadRecheckBody(due: readonly DueThread[], nowMs: number, extr
       // On an answered thread the node's result is another question's answer (answered-since.ts): never
       // "give him the answer" bare (2026-12-12: a node sent the same answer four times).
       const how = t.state === 'answered'
-        ? `If an answer you already gave him covers it, do not send that answer again: rewrite the thread's summary in new words that cover this question too, with thread_update (state answered); the same words change nothing and this reminder comes back. Else give him its answer now: ${HELD_ANSWER_HOW}`
+        ? `If an answer you already gave him covers it, do not send that answer again: rewrite the thread's summary in new words that cover this question too, with thread_update (state done); the same words change nothing and this reminder comes back. Else give him its answer now: ${HELD_ANSWER_HOW}`
         : `Give him the answer to it now: ${HELD_ANSWER_HOW}`;
       return `- ${t.id} ${q(t.title)}: ${asked} only your holding words so far (state ${t.state}, nothing new since ${ago}). ${how}`;
     }
     return threadsKeptNow()
-      ? `- ${t.id} ${q(t.title)}: his last message (${hisAgo}) has no reply on this thread (state ${t.state}). Answer it now; its line (${lineWhere(true)}) sets its summary and state (waiting if a team has it); a decision for him is thread_update into needs.`
-      : `- ${t.id} ${q(t.title)}: his last message (${hisAgo}) has no reply on this thread (state ${t.state}). Answer it now: thread_update with the summary and answered or needs, or pending if it only went to a team.`;
+      ? `- ${t.id} ${q(t.title)}: his last message (${hisAgo}) has no reply on this thread (state ${t.state}). Answer it now; its line (${lineWhere(true)}) sets its summary and state (snoozed if a team has it); a decision for him is thread_update with needs you.`
+      : `- ${t.id} ${q(t.title)}: his last message (${hisAgo}) has no reply on this thread (state ${t.state}). Answer it now: thread_update with the summary and done, needs you for a decision, or snoozed if it only went to a team.`;
   });
   // Each reason's head once, then the overdue lines' own; with no line of another reason, the head it always was.
   const heads = [...new Set(extra.map((l) => l.reason))].map((name) => reasonOf(name).head);

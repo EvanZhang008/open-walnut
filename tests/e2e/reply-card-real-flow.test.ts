@@ -67,7 +67,7 @@ describe('a real turn end on an isolated server: the line is written before the 
     const rows = await cliTakes()
     fence = await cardOf(rows[0])
     // One instruction for the title, in the line: never a thread_update beside it.
-    expect(hintOf(rows[0])).toBe(`filed as new thread ${fence}. End your reply with: <walnut-card thread="${fence}" state="answered" title="..."/> (reply state: working, waiting, answered, done; title: a short one of your own).`)
+    expect(hintOf(rows[0])).toBe(`filed as new thread ${fence}. End your reply with: <walnut-card thread="${fence}" state="done" title="..."/> (reply state: wip, snoozed, done; title: a short one of your own).`)
     expect(of((await readThreads(taskId)).threads, fence)?.titled).toBeFalsy()
 
     const endedAt = await turnEnds(rows, `Two metres keeps the deer out.\n\n<walnut-card thread="${fence}" state="answered" title="Orchard fence height" summary="Two metres; posts go in Monday."/>`)
@@ -108,7 +108,7 @@ describe('a real turn end on an isolated server: the line is written before the 
     seeds = await cardOf(rows[1])
     expect(seeds).not.toBe(fence)
     // A thread that has its title is asked for none.
-    expect(hintOf(rows[0])).toContain(`End your reply with: <walnut-card thread="${fence}" state="answered"/> (reply state: working, waiting, answered, done).`)
+    expect(hintOf(rows[0])).toContain(`End your reply with: <walnut-card thread="${fence}" state="done"/> (reply state: wip, snoozed, done).`)
 
     const endedAt = await turnEnds(rows, `Larch: it lasts longer in wet ground. I will look at seed suppliers next.\n\n<walnut-card thread="${fence}" state="answered" summary="Larch posts, two metres."/>`)
     const q = await questionAfter(endedAt)
@@ -199,7 +199,7 @@ describe('a real turn end on an isolated server: the line is written before the 
     rows = await cliTakes()
     const butt = await cardOf(rows[0])
     expect(butt).not.toBe(shed)
-    endedAt = await turnEnds(rows, `By the shed downpipe.\n\n<walnut-card thread="${shed}" state="done" seen="yes"/>\n<walnut-card thread="${butt}" state="answered" title="Water butt place"/>`)
+    endedAt = await turnEnds(rows, `By the shed downpipe.\n\n<walnut-card thread="${shed}" state="done" needs="nothing" seen="yes"/>\n<walnut-card thread="${butt}" state="answered" title="Water butt place"/>`)
     const q = await questionAfter(endedAt)
     expect(of(q.threads, shed)?.known).toBeTruthy()
     expect(of(q.threads, shed)?.closed?.how).toBe('acked')

@@ -12,7 +12,7 @@ import type { ThreadCaller } from './thread-caller.js';
 import type { OrgThread } from './threads-model.js';
 
 /** The one sentence a holder only's other opens answer (409). */
-export const ASK_THREAD_ONLY = 'Threads are off for this task: it can open a thread only for a decision the user must make (state needs, with user_kind and user_kind_why), which becomes its question to him. Tell him anything else in the chat.';
+export const ASK_THREAD_ONLY = 'Threads are off for this task: it can open a thread only for a decision the user must make (needs you, with user_kind and user_kind_why), which becomes its question to him. Tell him anything else in the chat.';
 
 /** What thread_create carries that the report door reads. */
 export interface AskThreadOpenInput {

@@ -47,6 +47,16 @@ export const THREADS_KEPT_RULE = 'Walnut keeps your Threads from your chat' + KE
 export const THREADS_KEPT_RULE_ONE = 'Walnut keeps your Threads from your chat' + KEPT_BODY;
 
 /**
+ * The two facts of a card line, in the words of his page (lib/card-line-words.ts; 2026-12-24, the user: the few words),
+ * each with its why; then the sentence SAID_RULE goes before. Before, six states each said both facts at once. A done
+ * line asks him to read when it says nothing else: a forgotten word costs him a press, never an answer he does not see.
+ * 2026-12-23: what he picked, carried out, came back as a card to read, so he acknowledged his own choice. 2026-12-24:
+ * a card read finished for six days while what he had chosen was done by nobody.
+ */
+export const LINE_FACTS = 'state: where it stands: wip, snoozed (on others or a time) or done; only started or waiting on him is not done: he would think it over. '
+  + 'A done line asks him to read, so no answer goes unseen; needs="nothing" on it only for what he knows: what he picked, done as he picked, or a result he acknowledged. '
+  + 'Plain wip or snoozed counts as handled once written, he never sees it: a result there says needs="you". ';
+/**
  * The same with threads_reply_tag on too (reply-card-switch.ts; 2026-11-25, the user, translated: "in
  * what it returns, it adds this tag. Then it is both its reply to me and its reply to the thread"):
  * the thread's line is one hidden line at the end of the chat reply (lib/card-tag.ts), which Walnut
@@ -63,8 +73,7 @@ const TAG_LEGACY = ', in place of the earlier rules that had you write each thre
   + 'summary, state and known mark with thread_update every turn, or give its line only when asked (those no longer apply)';
 const TAG_FORM = ': '
   + `answer him in the chat, and end that reply with one hidden line of its own for each thread it speaks for, ${CARD_TAG_FORM} `
-  + '(state working: you are on it now; waiting: a team or something outside has it; answered: the result he asked for is in; '
-  + 'done: finished). ';
+  + '(' + LINE_FACTS.trim() + '). ';
 const TAG_ID = 'The thread id is one Walnut gave you (the note on his message, thread_create, thread_list): with none '
   + 'at hand, write no line, never a made-up id. Walnut takes the line off before he reads the reply and writes the thread\'s card from it: one line per '
   + 'thread, at most 6, after your words. ';
@@ -75,7 +84,7 @@ const TAG_BODY = 'Your reply holds no other list of threads and no word of what 
   + `${GOES_ON}. thread="th-..." `
   + 'merge="th-..." alone joins a thread to that open one (words="his words" too when he asked to combine them). When he '
   + 'asks you to close a thread or says it is done or no longer wanted, its line is state="done" words="his words, exactly". '
-  + 'A decision he must make is state="needs" ask="what he decides" '
+  + 'A decision he must make is needs="you" ask="what he decides" '
   + 'summary="..." options="Larch; Oak" (1 to 5, your pick '
   + 'first) kind="<its user_kind>" why="<what makes it that kind>". A quote '
   + 'inside a value is &quot;. A card line shown as an example goes in backticks or a code block. A line Walnut cannot '
@@ -137,7 +146,7 @@ export const ONE_MATTER_OP_RULE_JOINS = oneMatterRule('thread_update merge_into'
  * writes earlier ones from says it to that model (thread-describe.ts).
  */
 export const DESCRIPTION_RULE = 'description, as a task\'s: a line on what is to be done or chosen, on which product, and why; a line on what done looks like. He reads it alone weeks later: say what code names are, "you asked" only for his own ask; '
-  + 'progress goes in tldr and replies. Rewrite it when the matter changes. ';
+  + 'progress goes in tldr. Rewrite it when the matter changes. ';
 /**
  * His chat is chat until a thread takes it (thread-chat-first.ts; once threads_chat_first and
  * threads_explicit_open, thread-explicit-open.ts): a new matter is opened by one call that answers its
@@ -184,9 +193,7 @@ export const ONE_TAG_HEAD_NOTE = 'a note on each of his messages names its threa
  */
 const ONE_TAG_HEAD = (where: string): string => `Your Threads (${where}) are the user's requests to you, one per subject; `
   + ONE_TAG_HEAD_NOTE;
-/** The states, each the node's word on the reply that carries it, then the sentence SAID_RULE goes before, and the rest every form of the card rules says alike. */
-const CARD_STATES = 'this reply\'s state: working (you are on it), waiting (on others), answered (the result he asked for is in) or done (finished). ';
-/** Right after the states, in every card form and nowhere else in any Threads rules (SAID_AT). */
+/** Right after the line's facts, in every card form and nowhere else in any Threads rules (SAID_AT). */
 const CARD_ID = 'Use only a thread id Walnut gave you. ';
 // Its criteria stay: a seen mark marks his answer known and closes a done card, and no check reads it by default.
 const CARD_SEEN = `seen="yes" for your last answer there only where his words ${GOES_ON}. `;
@@ -194,19 +201,21 @@ const CARD_SEEN = `seen="yes" for your last answer there only where his words ${
 const CARD_READ_WORDS = 'Write to him as "you", others by role. ';
 const cardRest = (decision: string): string => CARD_ID + CARD_SEEN
   // Its kind, why and 1 to 5 options are said, not left to the refusal, which comes only after the turn.
-  + `A decision he must make: state="needs" ask="<what he decides>"${decision} options="Larch; Oak" (1 to 5, your pick first) kind="<its user_kind>" why="<what makes it that kind>". `
+  + `A decision he must make, no state: needs="you"${decision} options="Larch; Oak" (1 to 5, your pick first) kind="<its user_kind>" why="<what makes it that kind>". `
+  // 2026-12-24, the user: a decision is one message with options. Its words were written, and said again in ask= or on a card of their own.
+  + 'Your words above are its words, said once, on the card with the choices. '
   // 2026-12-23: asked and answered, he was asked again. Said with its why, never enforced by a refusal. "Never ask again"
   // alone let the trial's session buy at a price he had not agreed to (10 of 10), so changed terms go back to him.
   + 'It replaces the last one. Ask again what he picked only when its terms changed: else his answer looks lost. '
-  + 'When he asks to close one or calls it done: state="done" words="<his words, exactly>". '
+  + 'When he asks to close one or calls it done (it closes): state="done" words="<his words, exactly>". '
   // 2026-12-24: he asked why a thread was "answered" when he had acknowledged nothing: the node had read its own state back
   // to him as the thread's status. thread_get's status5 is that status in the words his page shows (thread-status5.ts STATUS5_WORDS).
-  + 'Never tell him what you did to a thread; its status only in his page\'s words: they count what he read, "answered" sounds over. '
+  + 'Never tell him what you did to a thread; its status only in his page\'s words: they count what he read. '
   + 'Write each line bare. '
   + 'thread_update: split, move or tidy. ';
 const ONE_TAG_CARD = `End your chat reply with one hidden line per thread it speaks for, e.g. ${CARD_TAG_FORM.replace('/>', ' summary="..."/>')}; `
   + 'summary: his card (where it stands, latest first, the proof\'s path or URL). '
-  + CARD_READ_WORDS + CARD_STATES + cardRest(' summary="..."');
+  + CARD_READ_WORDS + LINE_FACTS + cardRest(' summary="..."');
 /**
  * With threads_card_stream on too (org/card-stream-switch.ts; 2026-12-04, the user: a tag at the
  * start says which thread the text is in, so the thread page can stream it): each thread's words open
@@ -232,7 +241,7 @@ const EACH_WORDS_STREAM = `Open each thread's words with ${CARD_OPEN_FORM}, end 
  */
 export const SAY_ONCE = 'Say a thing once, in your reply, on one card: thread_update adds no words, only ends asks his words void elsewhere; '
   + 'a handed task writes it. Twice hides what\'s new. '
-  + 'Answers, decisions read alone (what each thing named is, the proof\'s path or URL); progress only news. ';
+  + 'Answers, decisions read alone (what each thing named is, the proof\'s path or URL); progress only news: nothing new from him and no new result, write only the tldr, for each reply hides the last and is one more to read. ';
 /**
  * ONE_TAG_CARD with threads_reply_is_card on (reply-is-card-switch.ts; reply-part.ts writes it): the
  * reply itself is its thread's card, whole, so it is written to be read alone; said one way (review
@@ -243,13 +252,12 @@ export const SAY_ONCE = 'Say a thing once, in your reply, on one card: thread_up
  */
 const cardReply = (stream: boolean): string => SAY_ONCE
   + `${stream ? EACH_WORDS_STREAM : EACH_WORDS}every line carries latest, e.g. ${CARD_TAG_FORM.replace('/>', ' latest="..."/>')}. `
-  + CARD_READ_WORDS + CARD_STATES + cardRest('');
+  + CARD_READ_WORDS + LINE_FACTS + cardRest('');
 const ONE_TAG_CARD_REPLY = cardReply(false);
 const ONE_TAG_CARD_STREAM = cardReply(true);
 /**
  * The line's own word on its reply (experiment threads_reply_said, reply-said.ts; stage 3 plan,
- * "Prompt bytes"): what the reply is, as one of the states (SAID_STATES: update is news while the
- * work goes on, a working line has none for him and shows him nothing) and, for an earlier request
+ * "Prompt bytes"): what the reply is, in the line's facts (LINE_FACTS) and, for an earlier request
  * than his newest (a late result of work too), which one it continues or whose wrong answer it fixes,
  * by the number the note on his message gives (thread-capture.ts). No reply names: a replaces names
  * the request, and Walnut takes the node's newest answer there. Said in the card rules just before
@@ -278,11 +286,6 @@ export const SAID_RULE = SAID_MARK + ' continues="#57"; '
  */
 export const REQUEST_RULE = 'Head each question of his with one plain line repeating it, opening "You asked:" (a thing to do: "You want:") in his language, its answers under it: long after, his own words no longer tell him what he asked, and he must see the line is his. Write it for his newest there: '
   + 'asks="<his question, no quote marks>"; same="#57" too if it asks #57 again, follows="#57" if it builds on your answer to #57 (same="" or follows="" undoes). ';
-/** The card rules' states, and the same with update one of them (session-context.ts withSaid). */
-export const SAID_STATES = {
-  from: 'state: working (you are on it), waiting',
-  to: 'state: working (on it, no news for him), update (news for him, work goes on), waiting',
-} as const;
 /**
  * The sentence of the card rules SAID_RULE goes before: right after the states, once in every form of
  * the card rules and in no other Threads rules (tests/core/org/thread-one-tag-size.test.ts), so withSaid
@@ -366,7 +369,7 @@ export const THREAD_ONE_PLACE_KEPT_RULE =
  * prompt (its budget, prompt-blocks-guard.test.ts): the thread ops carry it, and the refusal teaches it.
  */
 export const THREADS_OPTIONS_RULE =
-  'A thread in needs carries his answers as options (1 to 5, each a short label and a line of detail, your pick with '
+  'A decision carries his answers as options (1 to 5, each a short label and a line of detail, your pick with '
   + 'recommended: true); only a fact he has to type (user_kind user_info) goes without. With his one-card setting on '
   + '(threads_one_card) they are buttons on his card and his click is his answer. '
   + 'When he types instead: words naming an option, or a clear yes ("ok", "K") to your pick, are that option. Anything else (a question, '

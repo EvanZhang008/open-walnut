@@ -300,7 +300,7 @@ export function askOwnerOf(taskId: string, node: AreaScoped, task: AskTask | und
   if (!ask && asksOnThread(task)) {
     const th = task.user_status?.threads;
     throw new Error(`Task ${taskId} asks the user on a thread of its own${th?.id ? ` (${th.id}${th.title ? ` "${th.title.slice(0, 80)}"` : ''})` : ''}, and ask_owner follows only a `
-      + 'question in a task\'s status. When that card asks this decision, take this thread off his Needs you instead: thread_update with state pending '
+      + 'question in a task\'s status. When that card asks this decision, take this thread off his Needs you instead: thread_update with state snoozed '
       + 'and a summary of this thread\'s own result (or have that task write its card with supersedes naming this thread).');
   }
   if (!ask) throw new Error(`Task ${taskId} asks the user nothing now: the thread stays his own ask.`);

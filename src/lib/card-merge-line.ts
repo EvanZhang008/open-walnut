@@ -47,7 +47,7 @@ export function mergeLine(thread: string, merge: string, got: ReadonlyMap<string
   // state="answered" may ride it: the reply answers his question and merges its thread in one line (the merge's own result).
   const rides = new Set<string>(['thread', 'merge', 'words', 'state', ...(opts.mergeRides ? MERGE_DETAILS : []), ...(needs ? needsOnly : [])]);
   if ((state !== undefined && state !== 'answered' && !needs) || [...got.keys()].some((a) => !rides.has(a))) {
-    return { error: `${thread}: merge goes alone, as <walnut-card thread="${thread}" merge="${merge}"/> (the thread is closed into it; words="..." only when he asked to combine them, state="answered" only when this reply answers it${opts.mergeRides ? `, state="needs" with its ask and options for his decision on ${merge}` : ''})` };
+    return { error: `${thread}: merge goes alone, as <walnut-card thread="${thread}" merge="${merge}"/> (the thread is closed into it; words="..." only when he asked to combine them, state="done" only when this reply answers it${opts.mergeRides ? `, needs="you" with its ask and options for his decision on ${merge}` : ''})` };
   }
   const card: CardTag = { thread, merge, ...(asked ? { words: asked } : {}) };
   if (!needs) {
@@ -257,7 +257,7 @@ export function namedTwice(read: readonly TailLine[], lostEnd: string): { errors
     // A merge said answered and the same merge carrying a decision (addTailLines keeps them apart): the reply says both.
     const clash = of.find((e) => e.said === 'needs' && of.some((o) => o.said === 'answered' && o.card.merge === e.card.merge));
     const also = clash
-      ? ` (one merge line into ${clash.card.merge} says state="answered", another carries a decision on it: give one; neither, nor the decision, was read)`
+      ? ` (one merge line into ${clash.card.merge} says state="done", another carries a decision on it: give one; neither, nor the decision, was read)`
       : halves.map((h) => (h.card.merge ? ` (one is the decision on ${id} the merge line of ${h.card.thread} carries: that merge was not read either)` : ` (one carries the decision on ${h.card.thread}: it was not read either)`))[0] ?? '';
     const lost = [...of, ...halves].some((e) => !!e.card.part?.trim());
     const error = `${n} card lines name ${id}: one line per thread${also}${lost ? lostEnd : ''}`;

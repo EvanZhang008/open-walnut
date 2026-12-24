@@ -27,6 +27,8 @@ type Attr = (typeof CARD_ATTRIBUTES)[number]
 const ON_PLAIN: Record<Attr, string | { never: string }> = {
   thread: '',
   state: '',
+  needs: ' needs="you"',
+  until: ' until="4h"',
   title: ' title="Herb bed"',
   summary: ' summary="Basil is in."',
   seen: ' seen="yes"',
@@ -164,7 +166,7 @@ describe('two plain state lines of one thread: the first is read, only the later
 describe('a merge or a decision among them keeps today\'s rule: every line of the slot is refused', () => {
   const merge = (to: string) => tag(`thread="${A}" merge="${to}"`)
   const needs = tag(`thread="${A}" state="needs" ask="Which bed gets the mint?" options="North (recommended);South" kind="choice" why="Only you know the shade"`)
-  const done = tag(`thread="${A}" state="done"`)
+  const done = tag(`thread="${A}" state="done" needs="nothing"`)
   const plain = tag(`thread="${A}" state="working"`)
   const decisionMerge = tag(`thread="${A}" merge="${B}" state="needs" ask="Wire or wood?" options="Wire (recommended);Wood" kind="choice" why="He picks the fence"`)
   it.each([

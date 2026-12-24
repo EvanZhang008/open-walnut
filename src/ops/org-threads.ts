@@ -14,6 +14,7 @@ import { CONTENT_MAX_CHARS } from './answer.js'
 import type { OpCall } from './core.js'
 import { THREADS_OPTIONS_RULE, THREADS_MOVE_RULE } from '../core/org/thread-rules.js'
 import { ASK_OPTIONS_MAX } from '../core/user-status.js'
+import { LINE_STATES, NEEDS_WORDS, olderState } from '../lib/card-line-words.js'
 import { THREAD_DESCRIPTION_MAX, THREAD_STATES, THREAD_TITLE_MAX } from '../core/org/threads-model-facts.js'
 import { LATEST_MAX } from '../lib/thread-latest.js'
 import { ACK_PLACES, PLACE_WHY_MAX } from '../core/org/thread-view.js'
@@ -71,7 +72,7 @@ const OPTION_ARG = z.object({
   detail: z.string().max(200).optional().describe('One line of what it leads to'),
   recommended: z.boolean().optional().describe('Your pick (shown first)'),
 })
-const OPTIONS_WHY = 'With needs: his answers as buttons, required (409 needs_options) unless user_kind is user_info; [] takes them off'
+const OPTIONS_WHY = 'For a decision: his answers as buttons, required (409 needs_options) unless user_kind is user_info; [] takes them off'
 
 const TASK_ARG = z.string().min(1).optional().describe('Main, a lead or a task with Threads on (id or unique prefix); default: your own task')
 
@@ -119,6 +120,18 @@ function threadWriteReceipt(result: unknown, extra: Record<string, unknown> = {}
 
 /** The keys of a thread op, for a refusal that names them (thread-corrected-call.ts withCorrectedCall). */
 const keysOf = (input: Record<string, unknown>): string[] => Object.keys(input)
+
+/** The older words stay taken, unsaid: a session of before writes them (lib/card-line-words.ts). */
+const stateArg = (older: readonly string[]) => z.enum([...new Set([...LINE_STATES, ...older])] as [string, ...string[]]).optional()
+const NEEDS_ARG = z.enum(NEEDS_WORDS).optional().describe('"you": he reads or chooses; "nothing", on done: what he picked, or acknowledged')
+/** The two facts as the one state the store takes, in the one mapping a card line has. */
+function olderStateIn(patch: Record<string, unknown>): void {
+  if (patch.state === undefined && patch.needs === undefined) return
+  const r = olderState({ state: String(patch.state ?? ''), needs: patch.needs as string | undefined, asks: patch.ask !== undefined || patch.options !== undefined, ends: patch.user_words !== undefined }, false)
+  if ('error' in r) throw new OwnRefusalError('bad_state', r.error, { status: 400 })
+  delete patch.needs
+  patch.state = r.state
+}
 
 /** Thread_list's answer to an agent: as many of the page's short rows (threadRow) as fit, the next page named. */
 function threadListAnswer(result: unknown, args: Record<string, unknown>, cap: number): unknown {
@@ -283,7 +296,8 @@ const UPDATE_INPUT = {
   ask: z.string().max(400).optional().describe('One line: what he wants ("" clears it)'),
   // `waiting` is the status question's word for pending (2026-11-23: agents told the line states sent it here and were refused).
   // One enum, not a union: a union's schema costs every load (tests/core/org/thread-op-size.test.ts).
-  state: z.enum([...THREAD_STATES, 'waiting', 'done']).optional().describe('working (you are on it), needs (waits on him), answered (his to read), done (what he picked, done so: nothing to read; never an answer, failure or news) or pending (or waiting: handed off, hidden); a reply with no state sets answered'),
+  needs: NEEDS_ARG,
+  state: stateArg([...THREAD_STATES, 'waiting', 'done']).describe('wip, snoozed (on others or a time, hidden) or done (his to read)'),
   ...ASK_INPUT,
   ask_owner: z.string().max(128).optional().describe('A team task already asking him this decision: pending (askedIn) until that task stops asking; "" takes it off'),
   reply: z.string().max(2000).optional().describe('Words for his card, never what your chat reply says: he would read it twice. With needs: what he decides; Markdown ("" clears it)'),
@@ -329,8 +343,8 @@ defineOp({
   name: 'thread_update',
   title: 'Update a Thread',
   description: 'Change one of your Threads. The common calls: '
-    + 'words your chat reply does not say: {"id":"th-...","reply":"<words>","state":"answered"}; '
-    + 'ask him: {"id":"th-...","state":"needs","reply":"<summary>","user_kind":"<kind>","user_kind_why":"<why>","options":[{"label":"<pick>","recommended":true},{"label":"<other>"}]}; '
+    + 'words your chat reply does not say: {"id":"th-...","reply":"<words>","state":"done"}; '
+    + 'ask him: {"id":"th-...","needs":"you","reply":"<summary>","user_kind":"<kind>","user_kind_why":"<why>","options":[{"label":"<pick>","recommended":true},{"label":"<other>"}]}; '
     + 'after he reacted: known "<tm-id>" or "all", or close "acked" or "dropped" (user_words quoting him when he asked for it); '
     + 'the same subject as another open thread: {"id":"th-...","merge_into":"th-...","left_open":"..."}. '
     + `A refusal names the call that goes through. Answers a receipt; thread_get reads the thread. ${RULES_IN_PROMPT} ${THREADS_OPTIONS_RULE}`,
@@ -344,6 +358,7 @@ defineOp({
     const id = await ownTask(args, call)
     const { task: _t, id: threadId, ...patch } = args as Record<string, unknown>
     if (patch.known === true) patch.known = 'all'
+    olderStateIn(patch)
     if (patch.state === 'waiting') patch.state = 'pending'
     // The thread's one line is stored as its latest line (core/org/thread-latest-write.ts applyLatest).
     if (patch.tldr !== undefined) { patch.latest = patch.tldr; delete patch.tldr }
@@ -415,7 +430,8 @@ const CREATE_INPUT = {
   tldr: z.string().max(LATEST_MAX * 4).optional().describe(`The thread in one short line (${LATEST_MAX} characters): what it is, where it stands, no cause the replies did not give`),
   description: z.string().max(THREAD_DESCRIPTION_MAX).optional().describe(DESCRIPTION_FIELD),
   ref: z.string().max(120).optional().describe('What it points at: a task id, a letter id (lt-...), a mail subject'),
-  state: z.enum(['needs', 'answered', 'working', 'pending']).optional().describe('Default needs (it waits on him)'),
+  needs: NEEDS_ARG,
+  state: stateArg(['needs', 'answered', 'working', 'pending']).describe('wip, snoozed or done, as thread_update; left out, it asks him to decide'),
   options: z.array(OPTION_ARG).max(ASK_OPTIONS_MAX).optional().describe(OPTIONS_WHY),
   ...ASK_INPUT,
   supersedes: SUPERSEDES_ARG,
@@ -433,7 +449,7 @@ defineOp({
   description: 'Opens one of your Threads, for something that reached you the user must act on or asked to follow (a mail he must answer, '
     + 'a team\'s question only he can settle, news he asked to hear about), never as a progress feed: shown as opened by you and where from; his reply is filed under it. '
     + 'It waits on him (needs, the default), so it names user_kind and user_kind_why: {"title":"<a few words>","tldr":"<one line>","description":"<his ask and why, then what done looks like>","from":"mail","reply":"<summary>",'
-    + `"user_kind":"<kind>","user_kind_why":"<why>","options":[...]}; state answered when it only tells him a result. `
+    + `"user_kind":"<kind>","user_kind_why":"<why>","options":[...]}; state done when it only tells him a result. `
     + 'For his chat: {"from":"chat","title":"...","tldr":"...","description":"..."} takes every message of his still held this turn, or the ones messages names. '
     + `${RULES_IN_PROMPT} ${THREADS_OPTIONS_RULE}`,
   // 2026-11-23: the card's summary is reply, as thread_update reads it.
@@ -444,6 +460,9 @@ defineOp({
   handler: async (args, call) => {
     const id = await ownTask(args, call)
     const { task: _t, ...open } = args as Record<string, unknown>
+    olderStateIn(open)
+    if (open.state === 'waiting') open.state = 'pending'
+    else if (open.state === 'done') open.state = 'answered'
     let body: { thread: ThreadView; open_threads?: string[]; same_matter?: string; joined?: { into: string; object: string; words: string } } & CardRead
     try {
       body = await call('POST', `/tasks/${encodeURIComponent(id)}/threads/open`, open) as typeof body

@@ -58,7 +58,7 @@ describe('the shapes the read called answered and the close refused', () => {
     expect(both(t)).toEqual({ read: { state: 'answered', unanswered: 1 }, refused: 'no_answer' });
     const r = questionRefusal(t, 'closed')!;
     expect(r.message).toContain('tm-0c0c0c000005');
-    expect(r.message).toContain('thread_update {"id":"th-0c0c0c0c0c01","reply":"<its answer>","state":"answered"}');
+    expect(r.message).toContain('thread_update {"id":"th-0c0c0c0c0c01","reply":"<its answer>","state":"done"}');
   });
 });
 

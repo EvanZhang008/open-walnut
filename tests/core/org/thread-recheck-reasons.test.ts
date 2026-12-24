@@ -75,7 +75,7 @@ describe('every reason of the note', () => {
 describe('the note', () => {
   const water = unanswered('th-water00001', 'Water the seedlings')
   const overdue = () => threadsDueRecheck([water], NOW)
-  const OVERDUE_LINE = '- th-water00001 "Water the seedlings": his last message (4 hours ago) has no reply on this thread (state new). Answer it now: thread_update with the summary and answered or needs, or pending if it only went to a team.'
+  const OVERDUE_LINE = '- th-water00001 "Water the seedlings": his last message (4 hours ago) has no reply on this thread (state new). Answer it now: thread_update with the summary and done, needs you for a decision, or snoozed if it only went to a team.'
   const OVERDUE_HEAD = 'These threads hold a message of his with no reply.'
   const line = (n: number): NoteLine => ({ thread: answered(n), reason: 'unseen', fact: {}, text: `- th-trellis0${n} unseen` })
 
@@ -91,7 +91,7 @@ describe('the note', () => {
 
   it('with Walnut keeping the threads, the overdue line says the status question', () => {
     setThreadsKept(true)
-    expect(threadRecheckBody(overdue(), NOW)).toContain('(state new). Answer it now; its line (in Walnut\'s status question) sets its summary and state (waiting if a team has it); a decision for him is thread_update into needs.')
+    expect(threadRecheckBody(overdue(), NOW)).toContain('(state new). Answer it now; its line (in Walnut\'s status question) sets its summary and state (snoozed if a team has it); a decision for him is thread_update with needs you.')
   })
 
   it('a thread that owes him an answer keeps its overdue line in the note: another reason\'s line on it waits, unmarked', () => {

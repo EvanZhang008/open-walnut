@@ -168,7 +168,7 @@ describe('the card lines at a turn\'s end', () => {
     const held = await stop('x\n\nx')
     expect(held.decision).toBe('block')
     // The line to write, and nothing else: whatever else the session adds is a chat message to him.
-    expect(held.reason).toBe(`Walnut: your reply holds no card line for thread ${FENCE} "Orchard fence", where his message went: ${cardTagLine(FENCE)}, with its state (working, waiting, answered or done). ${cardStopEnd(1)}`)
+    expect(held.reason).toBe(`Walnut: your reply holds no card line for thread ${FENCE} "Orchard fence", where his message went: ${cardTagLine(FENCE)}, with its state (wip, snoozed or done). ${cardStopEnd(1)}`)
     expect(cardStopEnd(1)).toBe('Write only this line now, and no other words about it: anything else you add is shown to him as chat.')
     // The threads with nothing of his unanswered are not asked for.
     expect(held.reason).not.toContain(SEEDS)
@@ -215,7 +215,7 @@ describe('the card lines at a turn\'s end', () => {
     fresh()
     const held = await stop(`x\n<walnut-card thread="${FENCE}" state="finished"/>`)
     expect(held.decision).toBe('block')
-    expect(held.reason).toBe(`Walnut: a card line of your reply was not read: ${FENCE}: state is working, waiting, answered, done, needs, not "finished". Its form: ${CARD_TAG_FORM} ${cardStopEnd(1)}`)
+    expect(held.reason).toBe(`Walnut: a card line of your reply was not read: ${FENCE}: state is wip, snoozed, done, not "finished". Its form: ${CARD_TAG_FORM} ${cardStopEnd(1)}`)
     expect(held.reason).not.toContain('holds no card line')
   })
 
@@ -337,7 +337,7 @@ describe('the card lines at a turn\'s end', () => {
     expect(q).not.toContain('"Spring seed order"')
     // The bench thread got no line this turn: it is still asked. (The fence thread, spoken for too,
     // is named only as a subject that untitled thread may belong to.)
-    expect(q).toContain('t1 "Also: paint the bench." (working, he wrote in')
+    expect(q).toContain('t1 "Also: paint the bench." (wip, he wrote in')
     expect(q).not.toMatch(/t1 "Orchard fence"/)
     // Switch off: every open thread is asked again.
     await settleStatusQuestion(SID, 10_000)

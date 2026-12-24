@@ -95,8 +95,8 @@ export function askGap(what: string): string { return `asks him: ${what.replace(
 export function askNote(thread: string, what: string, reply = false, kind?: AskKind): string {
   const head = `${thread} is written as a result, so it is not in his Needs you, yet its own words ask him: ${what.replace(/[.\s]+$/, '')}. `;
   const needs = reply
-    ? 'its decision line (state="needs" with ask and options, user_kind and user_kind_why)'
-    : `thread_update {"id":"${thread}","state":"needs","ask":"...","options":[...],"user_kind":"...","user_kind_why":"..."} with no reply, for its words are on his card`;
+    ? 'its decision line (needs="you" with options, kind and why)'
+    : `thread_update {"id":"${thread}","needs":"you","ask":"...","options":[...],"user_kind":"...","user_kind_why":"..."} with no reply, for its words are on his card`;
   const chose = reply ? 'say in your next reply for it what you chose' : `say on the card what you chose (thread_update {"id":"${thread}","reply":"..."})`;
   if (kind === 'INPUT') {
     return `${head}If only he can give it (user_kind user_info, or another of his own kinds: ${USER_KINDS.filter((k) => k !== 'user_info').join(', ')}), put it before him with ${needs}: what he gives, the options, the kind and why. If you can get it another way, do that and ${chose.replace('what you chose', 'how you got it')}.`;

@@ -111,7 +111,7 @@ const clip = (s: string, n: number): string => {
 };
 
 /** The call that answers an owed question of thread `id`: a summary written after it is its reply. */
-export const answerCall = (id: string, reply = '<its answer>'): string => `thread_update {"id":"${id}","reply":"${reply}","state":"answered"}`;
+export const answerCall = (id: string, reply = '<its answer>'): string => `thread_update {"id":"${id}","reply":"${reply}","state":"done"}`;
 
 type DecisionThread = Pick<OrgThread, 'id' | 'state' | 'options' | 'letter' | 'choice'> & { closed?: unknown };
 

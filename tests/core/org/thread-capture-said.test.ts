@@ -37,7 +37,7 @@ describe('the note says his number and update only with the contract in force', 
     ['a new thread he branched out', { ...base, created: true, branchedOut: { id: 'th-aaaaaa01', title: 'Bulbs' } }],
   ]
 
-  it.each(shapes)('%s: today\'s words with no said; the number right after where it went, and update, with it', (_name, s) => {
+  it.each(shapes)('%s: today\'s words with no said; the number right after where it went, with it', (_name, s) => {
     const today = threadHintText(s)
     expect(threadHintText({ ...s, said: undefined })).toBe(today)
     const on = threadHintText({ ...s, said: { req: 58 } })
@@ -45,15 +45,15 @@ describe('the note says his number and update only with the contract in force', 
     const said = s.created ? ' (#58)' : ' as #58'
     expect(on.split(said).length).toBe(2)
     expect(on).not.toMatch(/ as [^.]* as #58/)
-    expect(on.replace(said, '').replace('working, update, waiting', 'working, waiting')).toBe(today)
-    // " as #58" (or " (#58)") and ", update": the per-message cost of the contract.
+    expect(on.replace(said, '')).toBe(today)
+    // " as #58" (or " (#58)"): the per-message cost of the contract.
     expect(bytes(on) - bytes(today)).toBeLessThanOrEqual(15)
   })
 
-  it('a message that is no request (a reaction, a choice): no number, update still among the states', () => {
+  it('a message that is no request (a reaction, a choice): no number, the same states', () => {
     const on = threadHintText({ ...base, joined: 'reaction', said: {} })
     expect(on).not.toMatch(/#\d/)
-    expect(on).toContain('reply state: working, update, waiting, answered, done')
+    expect(on).toContain('reply state: wip, snoozed, done')
   })
 
   it('the place of the number reads as the note reads: right after where it went', () => {

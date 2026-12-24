@@ -6,6 +6,7 @@
  * list stops at THREAD_LIST_MAX, by need first (status-thread-pick.ts). Main and the leads keep their own thread rules and
  * get no block; a task that keeps no Threads gets none either.
  */
+import { listedState } from '../../../src/lib/card-line-words.js'
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -64,10 +65,10 @@ describe('the status question lists the task\'s threads', () => {
       const ref = [...refs.entries()].find(([, v]) => v.id === t.id)?.[0]
       expect(ref, `${t.id} is listed`).toBeDefined()
       // Its state first; one he already has says so after it (status-threads-after-ack.test.ts).
-      expect(block).toContain(`${ref} "${t.title}" (${t.state}`)
+      expect(block).toContain(`${ref} "${t.title}" (${listedState(t.state)}`)
     }
     expect(block).not.toContain('Orchard subject 7')
-    expect(block).toContain('FOR_USER_THREAD: <ref> | <working | waiting | answered | done>')
+    expect(block).toContain('FOR_USER_THREAD: <ref> | <wip | snoozed | done | done, nothing for him>')
     // No new subject is asked of the status answer: thread_create alone opens a thread (threads_explicit_open, everyone's since 2026-12-19).
     expect(block).not.toContain('FOR_USER_THREAD_NEW:')
     expect(block).toContain('stays on FOR_USER_ASK')

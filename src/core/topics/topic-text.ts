@@ -107,7 +107,7 @@ export function topicRules(topic: Topic, member: TopicMember, closing: boolean):
   // Words posted here reach people outside Walnut by mail: say so while one is in the topic.
   if (topic.members.some((m) => m.status === 'active' && m.ref.kind === 'person')) rules.push(`${rules.length + 1}. ${MAIL_READERS_RULE}`);
   // Closing: the host's thread ends with the topic's conclusion, so Threads shows him the result.
-  if (member.role === 'host' && topic.thread && closing) rules.push(`${rules.length + 1}. You host this topic: set its thread ${topic.thread.threadId} to answered with the topic's conclusion now (thread_update: state answered, the conclusion as its summary).`);
+  if (member.role === 'host' && topic.thread && closing) rules.push(`${rules.length + 1}. You host this topic: set its thread ${topic.thread.threadId} to answered with the topic's conclusion now (thread_update: state done, the conclusion as its summary).`);
   else if (member.role === 'host' && topic.thread) rules.push(`${rules.length + 1}. You host this topic: keep its thread ${topic.thread.threadId} current with thread_update (summary, state).`);
   else if (member.role === 'host') rules.push(`${rules.length + 1}. You host this topic: keep it moving and say when it is settled.`);
   return rules;

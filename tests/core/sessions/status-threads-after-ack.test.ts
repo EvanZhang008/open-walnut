@@ -231,8 +231,8 @@ describe('the status question says which threads he acknowledged', () => {
     const listed = [...listForQuestion(acked.f, acked.f.threads).listed, ...listForQuestion(a.f, a.f.threads).listed]
     expect(listed.map((t) => !!t.acked)).toEqual([true, false])
     const { block } = threadQuestionBlock(listed)
-    expect(block).toContain('(pending, he acknowledged its result: a line only closes it (done); news for him is your thread_update)')
-    expect(block).toContain(' (answered; card: ')
+    expect(block).toContain('(snoozed, he acknowledged its result: a line only closes it (done, nothing for him); news for him is your thread_update)')
+    expect(block).toContain(' (done; card: ')
   })
 })
 

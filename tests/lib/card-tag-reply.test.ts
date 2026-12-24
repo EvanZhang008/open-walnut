@@ -40,7 +40,7 @@ describe('reading a reply as its cards', () => {
     expect(readCardTags(up).errors).toEqual([`the card line for ${A} is not among the reply's last lines: move it to the end`])
     const latest = readCardTags(`Done.\n<walnut-card thread="${A}" state="answered" latest="Result"/>`)
     expect(latest.cards).toEqual([])
-    expect(latest.errors[0]).toMatch(/^"latest" is no attribute of a card line \(thread, state, title, summary, merge, seen, ask, options, kind, why, since, decision, words, apart\)$/)
+    expect(latest.errors[0]).toMatch(/^"latest" is no attribute of a card line \(thread, state, needs, until, title, summary, merge, seen, ask, options, kind, why, since, decision, words, apart\)$/)
     expect(readCardTags(`Done.\n<walnut-card thread="${A}" state="answered"/>`).cards).toEqual([{ thread: A, state: 'answered' }])
   })
 

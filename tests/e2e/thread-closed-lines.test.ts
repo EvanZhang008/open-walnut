@@ -168,7 +168,7 @@ const CASES: Record<string, Case> = {
   thread_create: { door: (p) => asSession('thread_create', { title: 'Seed shop order', text: 'The seed shop wrote that the order is ready.', from: 'mail', state: 'answered', reply: 'The order is ready to collect at the shop.', branch_of: p }), walnut: (_joins, keeps) => subCard(keeps) },
 }
 /** The attributes that only ride on a kind above (a title, words, a decision's parts): no case of their own. */
-const RIDES_ON_A_KIND = ['thread', 'state', 'title', 'summary', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'words', 'latest', 'same', 'follows', 'asks']
+const RIDES_ON_A_KIND = ['needs', 'until', 'thread', 'state', 'title', 'summary', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'words', 'latest', 'same', 'follows', 'asks']
 
 beforeAll(async () => {
   _resetOrgEnabledForTesting(true)

@@ -42,7 +42,7 @@ describe('what a turn\'s reads tell (readRefusals)', () => {
   const lines = (...l: string[]) => l.join('\n')
   it('an earlier message\'s words on no card are told once; its other errors are not', () => {
     // A working line and a close of one thread refuse both (two plain state lines no longer do: the first is read).
-    const lost = lines(open, 'The fence is up.', `<walnut-card thread="${FENCE}" state="working"/>`, `<walnut-card thread="${FENCE}" state="done"/>`)
+    const lost = lines(open, 'The fence is up.', `<walnut-card thread="${FENCE}" state="working"/>`, `<walnut-card thread="${FENCE}" state="done" needs="nothing"/>`)
     const reads = readCardTurn([lost, lost.replace(FENCE, SHED).replace(FENCE, SHED).replace(FENCE, SHED), 'More.'], { reply: true, mergeCloses: true })
     const told = readRefusals(reads)
     expect(told.map((r) => [r.kind, r.thread])).toEqual([['unread', FENCE], ['unread', SHED]])
@@ -187,7 +187,7 @@ describe('the row of the status question', () => {
     const marked = markAsks(listed, new Set(), new Map([[FENCE, why]]))
     expect(marked[0]).toMatchObject({ asked: true, refused: why })
     const { block } = threadQuestionBlock(marked, undefined, { org: true })
-    expect(block).toContain(`t1 "Orchard fence" (working, ${refusedMark(why)}`)
+    expect(block).toContain(`t1 "Orchard fence" (wip, ${refusedMark(why)}`)
     expect(block.split(REFUSED_RULE)).toHaveLength(2)
     // Not the rule for a line that asked him to decide.
     expect(block).not.toContain('No line here puts a decision to him')

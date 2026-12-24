@@ -96,7 +96,7 @@ describe('the status from the thread lines', () => {
   }
 
   it('the motivating case: needs-you with no ask while only the rollout runs outside reads Waiting on it', () => {
-    const { report, status } = derived('FOR_USER_STATE: needs-you\nFOR_USER_NOW: The new version rolls out.\nFOR_USER_THREAD: t1 | waiting | The rollout is at half the regions.\nFOR_USER_THREAD: t2 | done | Auto-push is on, as you set it.')
+    const { report, status } = derived('FOR_USER_STATE: needs-you\nFOR_USER_NOW: The new version rolls out.\nFOR_USER_THREAD: t1 | waiting | The rollout is at half the regions.\nFOR_USER_THREAD: t2 | done, nothing for him | Auto-push is on, as you set it.')
     expect(report).toMatchObject({ state: 'waiting', waiting_kind: 'outside', waiting_on: 'Seed tray rollout', from_threads: true })
     expect(status).toMatchObject({ state: 'waiting', kind: 'outside', waitingOn: 'Seed tray rollout' })
   })

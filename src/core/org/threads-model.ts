@@ -1846,7 +1846,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   }
   if (patch.options !== undefined) {
     const options = optionsOf(patch.options);
-    if (options.length && next.state !== 'needs') throw new ThreadError('bad_input', 400, 'options go with state needs: he picks one while it waits on him.');
+    if (options.length && next.state !== 'needs') throw new ThreadError('bad_input', 400, 'options go with needs you: he picks one while it waits on him.');
     if (options.length) next.options = options; else delete next.options;
   }
   // Its options are its needs: a thread that leaves needs keeps none.
@@ -2528,7 +2528,7 @@ export function openThread(file: ThreadsFile, input: OpenThreadInput, by: Thread
   if (!quiet && waitsOnUser(input.state ?? 'needs')) {
     checkHandedToUser(by, input, { askWords: [input.title, input.ask, input.text].filter(isStr).join('\n'), summary: input.reply, opener: input.text, options });
   }
-  if (options.length && !waitsOnUser(input.state ?? 'needs')) throw new ThreadError('bad_input', 400, 'options go with state needs: he picks one while it waits on him.');
+  if (options.length && !waitsOnUser(input.state ?? 'needs')) throw new ThreadError('bad_input', 400, 'options go with needs you: he picks one while it waits on him.');
   const tasks = taskList(input.tasks ?? []);
   // The first post's writer: its verified session (never one the input names), none for the user.
   const s = by === 'human' ? undefined : verifiedSource(source);

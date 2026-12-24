@@ -102,7 +102,7 @@ import { CLI_VALUE_RE } from '../../providers/host-start-core.js'
 import { AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS } from './agent-memory-limits.js'
 import { askThreadsNow, keepsThreads, threadsOnNow, threadsOnlyFor } from '../org/keeps-threads.js'
 import { withNodeCloses } from '../org/thread-node-close.js'
-import { PROOF_IN_PLACE_RULE, proofInPlaceRule, THREAD_ONE_PLACE_RULE, THREAD_ONE_PLACE_KEPT_RULE, THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, THREADS_MOVE_RULE, THREADS_TAG_RULE, THREADS_KEPT_RULE_ONE, ONE_MATTER_OP_RULE, oneMatterHead, threadsOneTagRules, ONE_TAG_ORG_LAST, ONE_TAG_TASK_LAST, THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE, ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER, ONE_MATTER_OP_RULE_UNDER, ONE_MATTER_TAG_RULE_JOINS, ONE_MATTER_OP_RULE_JOINS, AGENT_OPENS_TAG_RULE, ONE_TAG_HEAD_NOTE, SAID_AT, SAID_RULE, SAID_STATES, REQUEST_RULE, withCardRead, type ReplyRule } from '../org/thread-rules.js'
+import { PROOF_IN_PLACE_RULE, proofInPlaceRule, THREAD_ONE_PLACE_RULE, THREAD_ONE_PLACE_KEPT_RULE, THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, THREADS_MOVE_RULE, THREADS_TAG_RULE, THREADS_KEPT_RULE_ONE, ONE_MATTER_OP_RULE, oneMatterHead, threadsOneTagRules, ONE_TAG_ORG_LAST, ONE_TAG_TASK_LAST, THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE, ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER, ONE_MATTER_OP_RULE_UNDER, ONE_MATTER_TAG_RULE_JOINS, ONE_MATTER_OP_RULE_JOINS, AGENT_OPENS_TAG_RULE, ONE_TAG_HEAD_NOTE, SAID_AT, SAID_RULE, REQUEST_RULE, withCardRead, type ReplyRule } from '../org/thread-rules.js'
 import { cardFullNow } from '../org/card-full-switch.js'
 import { followUpJoinsNow, threadsLayersNow } from '../org/thread-layers-switch.js'
 import { STATUS_QUESTION } from '../../lib/internal-lines.js'
@@ -410,7 +410,7 @@ const TASK_LINES_STREAM = { lines: taskLinesOf(false, false, 'stream'), kinds: t
 function threadsOffLine(asks: boolean): string {
   const rules = 'Threads are off for this task: the user turned them off for it. Work as a plain '
     + 'Claude Code session: answer him in the chat, write no <walnut-card> lines and call no thread tools (they answer '
-    + `409 threads_off${asks ? '; only thread_create with state needs, for a decision only he can make, becomes your question to him' : ''}). His earlier threads are kept, not deleted, and come back when he turns Threads on.`
+    + `409 threads_off${asks ? '; only thread_create with needs you, for a decision only he can make, becomes your question to him' : ''}). His earlier threads are kept, not deleted, and come back when he turns Threads on.`
   const version = `v${createHash('sha1').update(rules).digest('hex').slice(0, 8)}`
   return versionedBlock(`Threads, the user's setting for your task (${version}): he turned Threads off for it.`, version, rules)
 }
@@ -691,15 +691,14 @@ export const withAgentFiles = (text: string): string => {
 
 /**
  * The line's own word on its reply (experiment threads_reply_said, in force only with the reply as the
- * card, and with numbered requests on, which the store needs: threads-store.ts mutateThreads): update
- * one of the card rules' states (thread-rules.ts SAID_STATES) and one sentence (SAID_RULE) right after
- * them, and REQUEST_RULE after it with threads_request_response, only while both are on; byte for byte the text when off. A form of the rules with no card
- * states takes none.
+ * card, and with numbered requests on, which the store needs: threads-store.ts mutateThreads): one sentence
+ * (SAID_RULE) right after the line's facts (thread-rules.ts LINE_FACTS), and REQUEST_RULE after it with threads_request_response, only while both are on; byte for byte the text when off. A form of the rules with no such
+ * facts takes none.
  */
 export const withSaid = (text: string): string =>
   // split/join, never a replacement string: a `$` in a rule's words would be read as a pattern.
   replySaidNow() && threadsRequestsNow() && text.includes(SAID_AT)
-    ? text.split(SAID_AT).join(SAID_RULE + (requestResponseNow() ? REQUEST_RULE : '') + SAID_AT).split(SAID_STATES.from).join(SAID_STATES.to)
+    ? text.split(SAID_AT).join(SAID_RULE + (requestResponseNow() ? REQUEST_RULE : '') + SAID_AT)
     : text
 
 /**

@@ -1070,7 +1070,7 @@ A session the status question asks about its threads (`asksThreads`: a task with
 and every lead where Walnut keeps their threads) ends its chat reply with one hidden line per thread
 it speaks for:
 
-    <walnut-card thread="th-1a2b3c4d5e6f" state="answered"/>
+    <walnut-card thread="th-1a2b3c4d5e6f" state="done"/>
 
 A tag may run over several lines (a summary holding a draft, attributes on lines of their own): it
 ends at the first line where its quotes are even and the line ends with `>`, within 60 lines, and is
@@ -1078,15 +1078,19 @@ read as one line; its `summary` keeps its line breaks, every other value is one 
 never closes is a line that cannot be read: hidden, and sent back with its reason (`cardSpans`, the
 one rule every reader goes through; 2026-12-01, the row under Known problems).
 
-`state` is working, waiting, answered or done, and means what a line of the status question means;
+`state` is where the thread stands: `wip`, `snoozed` (on others or a time) or `done`. `needs="you"` says the reply
+wants him: with `ask` and `options` he chooses, without them he reads it. Left out, a done line asks him to read it, a
+wip or snoozed one nothing; `needs="nothing"` on a done line is for what he picked, carried out as he picked. The older
+words (working, waiting, update, answered, needs, and done with `words`) are still taken and mapped in one place,
+`src/lib/card-line-words.ts`; the status question uses the same words;
 `summary` (240 characters), `title` (an untitled thread) and `seen="yes"` (he reacted to the earlier
 answer) ride it under the same conditions that question's lines have. `merge="th-..."` alone joins
-the thread to that open one; `state="answered"` may ride it when the reply answers his question
+the thread to that open one; `state="done"` may ride it when the reply answers his question
 there, with the same result (the reply that carries the line is that question's answer: below). `words="..."` quotes him: with `state="done"` he asked to close the
 thread (or said it is done or no longer wanted) and it closes now; with `merge` he asked to combine
 the two. They are `thread_update`'s `user_words`, read against what he wrote by the same store rule,
 so neither needs a call (2026-11-29, the user, on a turn that showed both a thread_update block and a
-card line: why two ways when the line can update). `state="needs"` with `ask`, `summary` (what the
+card line: why two ways when the line can update). `needs="you"` with `ask`, `summary` (what the
 decision is about: a line with none keeps the summary of a thread that already waits on him, or of
 a decision he wrote on that is asked again with no summary written since his words, and on any other
 thread carries none, so an earlier result never stands under a new question; what was done since his

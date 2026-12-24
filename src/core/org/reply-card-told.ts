@@ -156,10 +156,10 @@ export function unwrittenText(thread: string, why: LineUnwrittenReason | undefin
   switch (why) {
     // The numbers make it followable: a whole over the card's size is clipped, cutting the result's tail.
     case 'kept_result': return room !== undefined && room < 1
-      ? `${head}: the result he has not read fills its card by itself, with no room for words above it (0 characters). Write the whole card yourself with thread_update {"id":"${thread}","state":"answered","reply":"<your new words and what of the result still holds, within ${THREAD_REPLY_MAX.toLocaleString('en-US')} characters>"}.`
+      ? `${head}: the result he has not read fills its card by itself, with no room for words above it (0 characters). Write the whole card yourself with thread_update {"id":"${thread}","state":"done","reply":"<your new words and what of the result still holds, within ${THREAD_REPLY_MAX.toLocaleString('en-US')} characters>"}.`
       : `${head}: its card holds a result he has not read, and your words with that whole result do not fit on it. Give its line again with words of at most ${room ?? 'a few hundred'} characters: Walnut keeps the result under them itself, whole and unshortened.`;
-    case 'acked': return `${head}: he acknowledged its result. A done line closes it; real news for him goes on with thread_update {"id":"${thread}","state":"answered","reply":"..."}.`;
-    case 'nothing_to_read': return `${head}: it gave no words of its own (none, or words the Done check read as only handing the work on), and its card holds nothing for him to read (no summary, no answer under a message of his), so it was not marked answered and keeps its state. Give the line again with what he should read, readable on its own.`;
+    case 'acked': return `${head}: he acknowledged its result. A line with state="done" needs="nothing" closes it; real news for him goes on with thread_update {"id":"${thread}","state":"done","reply":"..."}.`;
+    case 'nothing_to_read': return `${head}: it gave no words of its own (none, or words the Done check read as only handing the work on), and its card holds nothing for him to read (no summary, no answer under a message of his), so it keeps its state. Give the line again with what he should read, readable on its own.`;
     case 'answer_in_reply': return `${thread}: this status line did not mark it answered: his newest message there still waits, and no part of your reply answered it. The answer goes in your chat reply, above this thread's card line.`;
     // A reopen or a needs a line never makes: giving the line again would be dropped the same way.
     case 'store_refused': return store?.code === 'hands_to_user'
@@ -175,7 +175,7 @@ export const lostPictureText = (thread: string): string =>
 
 /** A line whose words the Done check read as only handing the work on: they are on no card, and what to give instead. */
 export const nothingText = (thread: string, undone: boolean): string =>
-  `the words of the line for ${thread} only say the work was passed on or is under way, so ${undone ? 'they were taken off the card again, and it holds what it held before that line' : 'they were not written on the card'}. If nothing is in for him yet, its line with state="waiting" (a team or something outside has it) or state="working"; ${underNow() ? `if it serves the work of another open thread, ${joinWords(thread)}; if a separate question of it, add under="th-..."` : `if it is the same matter as another open thread, ${joinWords(thread)}`}; if the result is in, ${replyIsCardNow() ? 'say it in the reply above the same line' : 'the same line again with summary="<the result>"'}.`;
+  `the words of the line for ${thread} only say the work was passed on or is under way, so ${undone ? 'they were taken off the card again, and it holds what it held before that line' : 'they were not written on the card'}. If nothing is in for him yet, its line with state="snoozed" (others or a time have it) or state="wip"; ${underNow() ? `if it serves the work of another open thread, ${joinWords(thread)}; if a separate question of it, add under="th-..."` : `if it is the same matter as another open thread, ${joinWords(thread)}`}; if the result is in, ${replyIsCardNow() ? 'say it in the reply above the same line' : 'the same line again with summary="<the result>"'}.`;
 
 const period = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
 

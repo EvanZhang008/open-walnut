@@ -100,8 +100,8 @@ describe('the status question keeps the threads', () => {
       'FOR_USER_NOW: The new app version rolls out region by region.',
       'FOR_USER_NEXT: I tell you when it is out everywhere.',
       `FOR_USER_THREAD: ${refOf(q, 'Seed tray app rollout')} | waiting | Half the regions have the new version.`,
-      `FOR_USER_THREAD: ${refOf(q, 'Nightly greenhouse auto-push')} | done | The nightly push runs.`,
-      `FOR_USER_THREAD: ${refOf(q, 'Turn on the watering alerts')} | done | The watering alerts are on.`,
+      `FOR_USER_THREAD: ${refOf(q, 'Nightly greenhouse auto-push')} | done, nothing for him | The nightly push runs.`,
+      `FOR_USER_THREAD: ${refOf(q, 'Turn on the watering alerts')} | done, nothing for him | The watering alerts are on.`,
       'FOR_USER_THREAD: t9 | working | No such thread.',
       'FOR_USER_THREAD_NEW: waiting | Compost delivery | The truck comes on Tuesday.',
     ].join('\n'))
@@ -148,7 +148,7 @@ describe('the status question keeps the threads', () => {
       'FOR_USER_STATE: waiting',
       'FOR_USER_WAITING_ON: outside: the rollout',
       `FOR_USER_THREAD: ${refOf(q, 'Seed tray app rollout')} | waiting | Half the regions have the new version.`,
-      `FOR_USER_THREAD: ${refOf(q, 'Turn on the watering alerts')} | done | The watering alerts are on.`,
+      `FOR_USER_THREAD: ${refOf(q, 'Turn on the watering alerts')} | done, nothing for him | The watering alerts are on.`,
     ].join('\n'))
     await settleStatusQuestion(SID, 10_000)
     expect(await askStatus(taskId, SID, Date.now())).toBe(true)
@@ -187,7 +187,7 @@ describe('an answer that says its cards again', () => {
     expect(await askStatus(node, SID, Date.now())).toBe(true)
     // The question quoted each card as one that holds: the rule was there, and the answer ignored it.
     const prompt = fake.askSideQuestion.mock.calls[0][0] as string
-    for (const bed of BEDS) expect(prompt).toMatch(new RegExp(`"${bed}" \\(answered[^)]*card: "`))
+    for (const bed of BEDS) expect(prompt).toMatch(new RegExp(`"${bed}" \\(done[^)]*card: "`))
 
     const after = new Map((await readThreads(node)).threads.map((t) => [t.id, t]))
     for (let i = 0; i < BEDS.length; i++) {

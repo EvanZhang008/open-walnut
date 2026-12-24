@@ -9,7 +9,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { THREADS_RULE_VARIANTS, THREADS_RULE_VARIANTS_ONLY, THREADS_RULE_VARIANTS_REPLY, THREADS_RULE_VARIANTS_STREAM, withSaid } from '../../../src/core/sessions/session-context.js'
-import { CARD_READ_SWAPS, ONE_MATTER_TAG_RULE, SAID_AT, SAID_RULE, SAID_STATES, SAY_ONCE, REQUEST_RULE, THREADS_TAG_RULE, withCardRead } from '../../../src/core/org/thread-rules.js'
+import { CARD_READ_SWAPS, ONE_MATTER_TAG_RULE, SAID_AT, SAID_RULE, LINE_FACTS, SAY_ONCE, REQUEST_RULE, THREADS_TAG_RULE, withCardRead } from '../../../src/core/org/thread-rules.js'
 import { setCardFull } from '../../../src/core/org/card-full-switch.js'
 import { setReplySaid } from '../../../src/core/org/reply-said-switch.js'
 import { setRequestResponse } from '../../../src/core/org/request-response-switch.js'
@@ -39,9 +39,11 @@ const bytes = (s: string) => Buffer.byteLength(s, 'utf8')
  * and 1 to 5 options, 63 bytes; a thread id only Walnut gave, 59) and, while the card read is off, the
  * sentences it catches (141): task 1,988, Main and a lead 1,919 and 1,902 (1,847, 1,778 and 1,761 with the
  * card read on), plus about 20. 2026-12-24: the sentences the ops and the card read say were cut: task 1,933, Main
- * and a lead 1,838 and 1,821.
+ * and a lead 1,838 and 1,821. The same day the three words he sees and needs= (LINE_FACTS): what threads_close_settled
+ * added before is in every form now, so this form with it off is 2,253, 2,158 and 2,141; the block a session reads with
+ * every switch on went from 2,680 to 2,771: when to write no reply but the tldr, and that plain wip counts as handled.
  */
-const CAPS = { task: { tag: 1_933 + 20 }, org: { tagOn: 1_838 + 20, tagOff: 1_821 + 20 } } as const
+const CAPS = { task: { tag: 2_253 + 20 }, org: { tagOn: 2_158 + 20, tagOff: 2_141 + 20 } } as const
 
 afterEach(() => { setOneMatter(false); setReplyIsCard(false); setReplyTag(false); setThreadsKept(false); setReplySaid(false); setThreadsRequests(false); setCardFull(false) })
 
@@ -62,14 +64,14 @@ describe('the one-matter card-line block stays short', () => {
       for (const kind of Object.keys(CAPS[who])) {
         const text = (THREADS_RULE_VARIANTS[who].one as Record<string, string>)[kind]
         expect(text, `${who}.${kind}`).toContain(ONE_MATTER_TAG_RULE)
-        expect(text).toContain('<walnut-card thread="th-..." state="answered" summary="..."/>')
-        expect(text).toMatch(/working \(.*waiting \(.*answered \(.*done \(/)
-        expect(text).toMatch(/state="needs" ask="[^"]*".*options="Larch; Oak" \(1 to 5, your pick first\) kind="<its user_kind>" why="<what makes it that kind>"/)
+        expect(text).toContain('<walnut-card thread="th-..." state="done" summary="..."/>')
+        expect(text).toContain(LINE_FACTS)
+        expect(text).toMatch(/no state: needs="you" .*options="Larch; Oak" \(1 to 5, your pick first\) kind="<its user_kind>" why="<what makes it that kind>"/)
         expect(text).toContain('Use only a thread id Walnut gave you.')
         expect(text).toContain('proof\'s path or URL')
         expect(text).toContain('Never tell him what you did to a thread')
         // 2026-12-24: a thread's own state read back to him as its status ("answered") told him it was over. Said once, with its why.
-        expect(text.split('its status only in his page\'s words: they count what he read, "answered" sounds over').length).toBe(2)
+        expect(text.split('its status only in his page\'s words: they count what he read').length).toBe(2)
         // 2026-11-30 replay: a rule worded "show a line only in backticks" made sessions wrap their real lines in them.
         expect(text).toContain('Write each line bare.')
         expect(text).not.toContain('backticks')
@@ -162,10 +164,11 @@ describe('with the reply as the card, the block says so in no more bytes', () =>
   // 2026-12-22: the lead's last line says a thread handed on stays put (ONE_TAG_ORG_LAST), 27 bytes shorter.
   // 2026-12-23: what a new question does to the one before, and when not to ask again, 57 and 61 bytes.
   // 2026-12-24: a thread's status in his page's words, 4 bytes more: the other words of the card rules paid for it.
-  const TODAY = { task: { tag: 1_933 }, org: { tagOn: 1_838, tagOff: 1_821 } } as const
+  const TODAY = { task: { tag: 2_253 }, org: { tagOn: 2_158, tagOff: 2_141 } } as const
   // The reply form alone says where words go and why (SAY_ONCE): the rest of a session's Threads rules paid for it
   // (docs/reference/threads.md, "Said once": 2,393 to 2,382 bytes with every switch on).
-  const SAY_ONCE_MORE = 165
+  // 2026-12-24: when to write no reply but the tldr, with its why, 119 more.
+  const SAY_ONCE_MORE = 290
   const read = (text: string) => bytes(withCardRead(text, true))
   it('off: today\'s bytes exactly', () => {
     expect(bytes(THREADS_RULE_VARIANTS.task.one.tag)).toBe(TODAY.task.tag)
@@ -193,11 +196,11 @@ describe('with the reply as the card, the block says so in no more bytes', () =>
       // Said one way (review round 1, S5): each thread's words, then its line; every line carries latest.
       expect(text).toContain('Each thread\'s words, then its line; every line carries latest')
       expect(text).not.toContain('each under its own part')
-      expect(text).toContain('<walnut-card thread="th-..." state="answered" latest="..."/>')
+      expect(text).toContain('<walnut-card thread="th-..." state="done" latest="..."/>')
       expect(text).not.toContain('summary=')
       expect(text).not.toContain('for a fuller summary')
-      expect(text).toMatch(/working \(.*waiting \(.*answered \(.*done \(/)
-      expect(text).toMatch(/state="needs" ask="[^"]*".*options="Larch; Oak"/)
+      expect(text).toContain(LINE_FACTS)
+      expect(text).toMatch(/no state: needs="you" options="Larch; Oak"/)
       for (const kept of ['proof\'s path or URL', 'Never tell him what you did to a thread', 'Write each line bare.', 'state="done" words="<his words, exactly>"']) expect(text).toContain(kept)
     }
     expect(THREADS_RULE_VARIANTS_REPLY.taskOnly.one.tag).toContain('then your reply whole')
@@ -210,14 +213,14 @@ describe('with the reply as the card, the block says so in no more bytes', () =>
     for (const k of off) { expect(k.text, k.name).toContain('summary="..."/>'); expect(k.text, k.name).not.toContain('latest="..."/>') }
     setReplyIsCard(true)
     for (const k of keeperPrompts().filter((x) => x.keeps)) {
-      expect(k.text, k.name).toContain('<walnut-card thread="th-..." state="answered" latest="..."/>')
+      expect(k.text, k.name).toContain('<walnut-card thread="th-..." state="done" latest="..."/>')
       expect(bytes(k.text), k.name).toBeLessThanOrEqual(bytes(off.find((x) => x.name === k.name)!.text) + SAY_ONCE_MORE)
     }
   })
 })
 
 /**
- * threads_reply_said (stage 3d; thread-rules.ts SAID_STATES and SAID_RULE through session-context.ts
+ * threads_reply_said (stage 3d; thread-rules.ts SAID_RULE through session-context.ts
  * withSaid): update one of the states and one sentence after them, only while the contract is in force
  * (the reply as the card, numbered requests on). Measured 2026-12-10 on top of the lead's close rule
  * (thread-node-close.ts NODE_CLOSE_SWAPS, which costs these blocks no byte): 204 bytes (46 for update
@@ -229,8 +232,8 @@ describe('with the reply as the card, the block says so in no more bytes', () =>
  */
 describe('with the agent\'s word on its reply, the block grows by its states and its one sentence only', () => {
   const SAID_MAX = 221
-  const said = () => bytes(SAID_RULE) + bytes(SAID_STATES.to) - bytes(SAID_STATES.from)
-  const TODAY = { task: { tag: 2_106 }, org: { tagOn: 2_011, tagOff: 1_994 } } as const
+  const said = () => bytes(SAID_RULE)
+  const TODAY = { task: { tag: 2_542 }, org: { tagOn: 2_447, tagOff: 2_430 } } as const
   const variants = (): Array<[string, string]> => [
     ...(['task', 'org'] as const).flatMap((who) => Object.keys(TODAY[who]).flatMap((kind) => [
       [`${who}.${kind}`, (THREADS_RULE_VARIANTS_REPLY[who].one as Record<string, string>)[kind]],
@@ -251,19 +254,17 @@ describe('with the agent\'s word on its reply, the block grows by its states and
     expect(bytes(THREADS_RULE_VARIANTS_REPLY.task.one.tag)).toBe(TODAY.task.tag)
   })
 
-  it('on: update among the states and the sentence once right after them, and no other byte, on top of the lead\'s close rule', () => {
+  it('on: the sentence once right after the states, and no other byte, on top of the lead\'s close rule', () => {
     expect(said()).toBeLessThanOrEqual(SAID_MAX)
     inForce()
     for (const [name, text] of variants()) {
       for (const closes of [false, true]) {
         const base = withNodeCloses(text, closes)
         const on = withSaid(base)
-        expect(base.split(SAID_STATES.from).length, name).toBe(2)
         expect(bytes(on) - bytes(base), name).toBe(said())
         expect(on.split(SAID_RULE).length, name).toBe(2)
-        expect(on.split(SAID_STATES.to).length, name).toBe(2)
-        expect(on, name).toMatch(/update \(news for him, work goes on\), waiting \([^)]*\), answered \([^)]*\) or done \([^)]*\)\. A reply or late result for an earlier request/)
-        expect(on.replace(SAID_RULE, '').replace(SAID_STATES.to, SAID_STATES.from), name).toBe(base)
+        expect(on, name).toContain(`${LINE_FACTS}A reply or late result for an earlier request`)
+        expect(on.replace(SAID_RULE, ''), name).toBe(base)
       }
     }
     for (const who of ['task', 'org'] as const) {
@@ -275,16 +276,11 @@ describe('with the agent\'s word on its reply, the block grows by its states and
     }
   })
 
-  it('says each new word the way the reader takes it: update, continues and replaces by number, from the note', () => {
-    // update is a value of state, listed with the others (the trial: in a sentence of its own after them, no session wrote it).
-    expect(SAID_STATES.to.startsWith('state: working (')).toBe(true)
-    expect(SAID_STATES.to).toMatch(/^state: working \([^)]*\), update \([^)]*\), waiting$/)
-    // Never a bare `update:`, which the rules' `latest:` and `summary:` would make read as an attribute.
-    for (const s of [SAID_RULE, SAID_STATES.to]) expect(s).not.toMatch(/(^|[^"])update:/)
+  it('says each new word the way the reader takes it: continues and replaces by number, from the note', () => {
     expect(SAID_RULE).toContain('continues="#57"')
     expect(SAID_RULE).toContain('replaces="#57"')
     expect(SAID_AT.endsWith(' ')).toBe(true)
-    const line = '<walnut-card thread="th-aaaaaaaaaaaa" state="update" latest="Bed 3 planted" continues="#57"/>'
+    const line = '<walnut-card thread="th-aaaaaaaaaaaa" state="wip" needs="you" latest="Bed 3 planted" continues="#57"/>'
     expect(readCardTags(`Bed 3 planted.\n${line}`, { reply: true, said: true })).toMatchObject({ errors: [], cards: [{ state: 'working', update: true, continues: [57] }] })
     expect(readCardTags(`Plant 15 cm, not 10.\n<walnut-card thread="th-aaaaaaaaaaaa" state="answered" latest="15 cm" replaces="#57"/>`, { reply: true, said: true }).errors).toEqual([])
   })
@@ -311,11 +307,11 @@ describe('with the agent\'s word on its reply, the block grows by its states and
   it('every keeper\'s prompt carries it once with the contract in force, and none with it off', () => {
     setOneMatter(true); setReplyTag(true); setThreadsKept(true); setReplyIsCard(true); setThreadsRequests(true)
     const off = keeperPrompts().filter((k) => k.keeps)
-    for (const k of off) { expect(k.text, k.name).not.toContain(SAID_RULE); expect(k.text, k.name).not.toContain(SAID_STATES.to) }
+    for (const k of off) { expect(k.text, k.name).not.toContain(SAID_RULE) }
     setReplySaid(true)
     for (const k of keeperPrompts().filter((x) => x.keeps)) {
       expect(k.text.split(SAID_RULE).length, k.name).toBe(2)
-      expect(k.text.split(SAID_STATES.to).length, k.name).toBe(2)
+      expect(k.text.split(LINE_FACTS).length, k.name).toBe(2)
       expect(bytes(k.text) - bytes(off.find((x) => x.name === k.name)!.text), k.name).toBe(said())
     }
   })
@@ -331,7 +327,7 @@ describe('what left the block is taught by the refusal that fires', () => {
     expect(read(['<walnut-card thread="th-aaaaaaaaaaaa" state="answered" summary="he said "yes" today"/>'])).toMatch(/a quote inside a value is &quot;/)
     expect(read(['<walnut-card thread="th-aaaaaaaaaaaa" merge="th-bbbbbbbbbbbb" state="working"/>'])).toMatch(/merge goes alone/)
     // What goes back carries the line's form with the reason.
-    expect(CARD_STOP_LINES.unread('x')).toContain('<walnut-card thread="th-..." state="answered"/>')
+    expect(CARD_STOP_LINES.unread('x')).toContain('<walnut-card thread="th-..." state="done"/>')
   })
 
   it('a decision\'s kind, why and options, and a merge\'s words, are named as the line\'s attributes', () => {
@@ -356,6 +352,7 @@ describe('a running session hears the change', () => {
     expect(due).not.toBeNull()
     const told = renderDue(due!)
     expect(told).toContain(ONE_MATTER_TAG_RULE)
-    expect(bytes(told)).toBeLessThanOrEqual(bytes(THREADS_RULE_VARIANTS.task.one.tag) + 300)
+    // Each changed sentence is told with its why (instruction-changes.ts).
+    expect(bytes(told)).toBeLessThanOrEqual(bytes(THREADS_RULE_VARIANTS.task.one.tag) + 500)
   })
 })

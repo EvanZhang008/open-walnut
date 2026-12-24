@@ -40,7 +40,7 @@ const FLAGS = { threads_kept_by_walnut: true, threads_one_matter: true, threads_
 /** The kinds of line a reply may carry: each state, the said state, the opening line, and each attribute that makes a line another kind. */
 export const KIND_ATTRIBUTES = ['merge', 'under', 'apart'] as const
 /** The attributes that only add to a line of a kind above (its words, its subject, its decision's parts, its said place). */
-export const DETAIL_ATTRIBUTES = ['thread', 'state', 'title', 'summary', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'words', 'latest', 'continues', 'replaces', 'same', 'follows', 'asks']
+export const DETAIL_ATTRIBUTES = ['needs', 'until', 'thread', 'state', 'title', 'summary', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'words', 'latest', 'continues', 'replaces', 'same', 'follows', 'asks']
 export const KINDS = [...CARD_STATES, SAID_STATE, 'open', ...KIND_ATTRIBUTES, 'none'] as const
 type Kind = (typeof KINDS)[number]
 

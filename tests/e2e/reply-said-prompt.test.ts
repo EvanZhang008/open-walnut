@@ -1,7 +1,7 @@
 /**
  * What an agent is taught to say about its reply (experiment threads_reply_said, slice 3d), on a real
  * server with only the CLI faked: with the contract in force, the task's prompt carries update among
- * the states and the one sentence (thread-rules.ts SAID_STATES, SAID_RULE, session-context.ts
+ * the one sentence (thread-rules.ts SAID_RULE, session-context.ts
  * withSaid) and the note on each message of
  * his gives its number (thread-capture.ts, " as #n") and the update state; the number the note gave
  * is the one the store filed his message under, so a line that names it (continues) puts its reply
@@ -22,7 +22,7 @@ import { requestsOf } from '../../src/core/org/thread-requests.js'
 import { replySaidNow } from '../../src/core/org/reply-said-switch.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
-import { SAID_RULE, SAID_STATES } from '../../src/core/org/thread-rules.js'
+import { LINE_FACTS, SAID_RULE } from '../../src/core/org/thread-rules.js'
 import { buildSessionContext } from '../../src/core/sessions/session-context.js'
 import { cardOf, cliTakes, flow, hintOf, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
@@ -49,7 +49,7 @@ describe('the prompt and the note teach the line\'s word on its reply', () => {
     await setTag(true, { ...SWITCHES, threads_reply_said: true })
     await vi.waitFor(() => { expect(threadsRequestsNow() && replySaidNow() && replyIsCardNow()).toBe(true) }, { timeout: 5000 })
     expect((await prompt()).split(SAID_RULE.trim()).length).toBe(2)
-    expect((await prompt()).split(SAID_STATES.to).length).toBe(2)
+    expect((await prompt()).split(LINE_FACTS).length).toBe(2)
 
     await say('How deep do the tulip bulbs go?')
     const first = await cliTakes()
@@ -63,7 +63,7 @@ describe('the prompt and the note teach the line\'s word on its reply', () => {
     const second = await cliTakes()
     const compost = numberIn(hintOf(second[0]))
     expect(hintOf(second[0])).toContain(`filed there as #${compost}. End your reply with: `)
-    expect(hintOf(second[0])).toContain('(reply state: working, update, waiting, answered, done')
+    expect(hintOf(second[0])).toContain('(reply state: wip, snoozed, done')
     // The notes' numbers are the store's.
     expect((await bed(id)).messages.map((m) => (m as { req?: number }).req)).toEqual([bulbs, compost])
     expect(compost).toBeGreaterThan(bulbs)
@@ -71,7 +71,7 @@ describe('the prompt and the note teach the line\'s word on its reply', () => {
     // The session names the earlier request by the note's number: its result is that request's reply.
     await questionAfter(await turnEnds(second, `${DEPTH}\n\n<walnut-card thread="${id}" state="answered" continues="#${bulbs}"/>`))
     await vi.waitFor(async () => { expect((await shape(id))[0]!.replies).toContain('A2 answer') }, { timeout: 10_000, interval: 200 })
-    expect(await shape(id)).toEqual([{ no: bulbs, replies: ['A1 working', 'A2 answer'] }, { no: compost, replies: [] }])
+    expect(await shape(id)).toEqual([{ no: bulbs, replies: ['A1 update', 'A2 answer'] }, { no: compost, replies: [] }])
   }, 90_000)
 
   it('off: no sentence, no number, no update', async () => {
@@ -79,7 +79,6 @@ describe('the prompt and the note teach the line\'s word on its reply', () => {
     await vi.waitFor(() => { expect(replySaidNow()).toBe(false) }, { timeout: 5000 })
     const text = await prompt()
     expect(text).not.toContain(SAID_RULE.trim())
-    expect(text).not.toContain(SAID_STATES.to)
     expect(text).not.toContain('continues=')
 
     await say('When do they flower?', id)
@@ -87,7 +86,7 @@ describe('the prompt and the note teach the line\'s word on its reply', () => {
     const hint = hintOf(rows[0])
     expect(hint).toContain(`a follow-up in thread ${id} `)
     expect(hint).not.toMatch(/ as #\d/)
-    expect(hint).toContain('(reply state: working, waiting, answered, done')
+    expect(hint).toContain('(reply state: wip, snoozed, done')
     await questionAfter(await turnEnds(rows, `In April, about three weeks after the daffodils.\n\n<walnut-card thread="${id}" state="answered"/>`))
   }, 90_000)
 })

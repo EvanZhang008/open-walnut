@@ -31,7 +31,7 @@ describe('with the switch on', () => {
   })
 
   it('continues rides every state, a decision too', () => {
-    for (const state of ['working', 'waiting', 'answered', 'done'] as const) expect(on(`state="${state}" continues="#3"`).cards[0]).toMatchObject({ state, continues: [3] })
+    for (const state of ['working', 'waiting', 'answered', 'done'] as const) expect(on(`state="${state}" continues="#3"`).cards[0]).toMatchObject({ state: state === 'done' ? 'answered' : state, continues: [3] })
     expect(on('state="needs" ask="Plant them now?" continues="#3"').cards[0]).toMatchObject({ state: 'needs', continues: [3] })
   })
 
@@ -56,7 +56,7 @@ describe('with the switch on', () => {
   it.each(['working', 'waiting'] as const)('replaces never goes with %s: holding words correct nothing', (state) => {
     const read = on(`state="${state}" replaces="#57"`)
     expect(read.cards).toEqual([])
-    expect(read.errors[0]).toBe(`${BED}: replaces goes with state="answered", "done" or "update" (the reply it corrects), not "${state}"`)
+    expect(read.errors[0]).toBe(`${BED}: replaces corrects a reply: give state="done", or needs="you" when the work goes on`)
   })
 
   it('replaces never goes with a decision: a decision is asked again with decision="same|new"', () => {
@@ -75,12 +75,12 @@ describe('with the switch on', () => {
   })
 
   it('state="update" keeps working\'s rules: no decision fields, no words of his', () => {
-    expect(on('state="update" ask="Plant now?"').errors[0]).toBe(`${BED}: ask go with state="needs" only`)
+    expect(on('state="update" ask="Plant now?"').errors[0]).toBe(`${BED}: ask go with needs="you" only`)
     expect(on('state="update" words="close it"').errors[0]).toContain('words="..." quotes him asking to close the thread')
   })
 
   it('a state that is none names update among the states there are', () => {
-    expect(on('state="planted"').errors).toEqual([`${BED}: state is working, waiting, answered, done, needs, update, not "planted"`])
+    expect(on('state="planted"').errors).toEqual([`${BED}: state is wip, snoozed, done, not "planted"`])
   })
 
   it('a merge goes alone: continues beside it is refused as any other attribute is', () => {
@@ -141,7 +141,7 @@ describe('with the switch off (C11)', () => {
 
   it('state="update" is refused in the words of before the switch, and the status question asks', () => {
     const read = readCardTags(line('state="update"'))
-    expect(read.errors).toEqual([`${BED}: state is working, waiting, answered, done, needs, not "update"`])
+    expect(read.errors).toEqual([`${BED}: state is wip, snoozed, done, not "update"`])
     expect(read.cards).toEqual([])
     expect(read.unread).toEqual([{ thread: BED, needs: false, error: read.errors[0] }])
     // Under every other switch too: only `said` reads it.
@@ -150,6 +150,6 @@ describe('with the switch off (C11)', () => {
 
   it('the list of attributes a refusal names is the one of before the switch', () => {
     const err = readCardTags(line('state="answered" mulch="deep"')).errors[0]!
-    expect(err).toBe('"mulch" is no attribute of a card line (thread, state, title, summary, merge, seen, ask, options, kind, why, since, decision, words, apart)')
+    expect(err).toBe('"mulch" is no attribute of a card line (thread, state, needs, until, title, summary, merge, seen, ask, options, kind, why, since, decision, words, apart)')
   })
 })

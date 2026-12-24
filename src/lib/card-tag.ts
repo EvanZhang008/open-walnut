@@ -23,6 +23,8 @@
  * (core/org/reply-card-stop.ts) and never half applied. Attributes are name="value"; a quote inside
  * a value is &quot;.
  *
+ *   state, needs   wip | snoozed | done and you | nothing, the words he sees: read as the older words here (card-line-words.ts)
+ *   until    with snoozed, when the wait ends: "4h", "3d", a date or an ISO time; read and kept, nothing acts on it yet
  *   state    working | waiting | answered | done, as a line of the status question means them, or
  *            needs (he must decide: with ask, options, kind, why); with CardReadOptions `said`
  *            (threads_reply_said) also update: news for him while the work goes on, read as working
@@ -82,6 +84,7 @@ import { memoByText } from './bounded-cache.js';
 import { outsideFence } from '../core/org/message-about.js';
 import { openingOf, cardPairs, carryActive } from './card-pairs.js';
 import { openingStartsAt, openingsAlone } from './card-open-inline.js';
+import { fewWords, LINE_STATES, olderState } from './card-line-words.js';
 import { CONTINUES_MAX, requestPlaces, saidPlaces } from './card-said-places.js';
 import { addTailLines, mergeLine, namedTwice, onePerThread, plainRefused, setParts, type LineRead, type TailLine } from './card-merge-line.js';
 import type { CardFault, CardRead, CardReadOptions, CardTag, CardUnread } from './card-tag-types.js';
@@ -116,7 +119,9 @@ const CARD_OPEN = /^ {0,3}<walnut-card(?:\s+[a-z_]+="|\s*$)/u;
 const CARD_CLOSE = />\s*$/u;
 const ATTRIBUTE = /\s+([a-z_]+)="([^"]*)"/uy;
 const THREAD_ID = /^th-[0-9a-f]{6,32}$/u;
-const ATTRIBUTES = ['thread', 'state', 'title', 'summary', 'merge', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'words', 'apart', 'under', 'latest', 'continues', 'replaces', 'same', 'follows', 'asks'] as const;
+/** A wait's end as a line writes it, the forms the store reads (threads-model.ts parseSnoozeUntil): "4h", a date, an ISO time. */
+const UNTIL = /^(?:\d+(?:\.\d+)?\s*[mhd]|\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}\S*)?)$/i;
+const ATTRIBUTES = ['thread', 'state', 'needs', 'until', 'title', 'summary', 'merge', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'words', 'apart', 'under', 'latest', 'continues', 'replaces', 'same', 'follows', 'asks'] as const;
 type Attribute = (typeof ATTRIBUTES)[number];
 /** Every attribute a card line may carry (guards that need a case per kind read them: tests/e2e/thread-closed-lines.test.ts, reply-answer-once-guard.test.ts). */
 export const CARD_ATTRIBUTES: readonly Attribute[] = ATTRIBUTES;
@@ -136,18 +141,20 @@ export const CARD_SHOW_READ: Readonly<CardReadOptions> = { under: true, said: tr
 export const CARD_ALIASES: Readonly<Record<string, Attribute>> = { since_you_wrote: 'since', user_kind: 'kind', user_kind_why: 'why', user_words: 'words' };
 /** What only a decision carries. */
 const NEEDS_ONLY: readonly Attribute[] = ['ask', 'options', 'kind', 'why', 'since', 'decision'];
+/** What makes a line a decision in the words he sees: a question, or choices. */
+const ASKS: readonly Attribute[] = ['ask', 'options'];
 export const CARD_DECISIONS = ['same', 'new'] as const;
 /** A task's decision id as a line's decision names it (core/ask-decision.ts isDecisionId). */
 const DECISION_ID = /^ask-[a-z0-9]{4,12}$/i;
 
 
-/** The line as a session writes it. */
+/** The line as a session is told to write it, in the words he sees (card-line-words.ts). */
 export function cardTagLine(thread: string, state: CardState = 'answered'): string {
-  return `${HEAD} thread="${thread}" state="${state}"/>`;
+  return `${HEAD} thread="${thread}" ${fewWords(state)}/>`;
 }
 
 /** The line's form with no thread named, for a rule or a reason. */
-export const CARD_TAG_FORM = cardTagLine('th-...');
+export const CARD_TAG_FORM = `${HEAD} thread="th-..." state="done"/>`;
 
 /** The opening line: before a thread's words, naming only the thread. */
 export function cardOpenLine(thread: string): string {
@@ -162,7 +169,7 @@ const oneLine = (v: string) => decoded(v).replace(/\s+/gu, ' ').trim();
 /** A summary keeps its line breaks (a draft he must approve reads as written): each line one line, at most one blank line in a row. */
 const keptLines = (v: string) => decoded(v).split('\n').map((l) => l.replace(/\s+/gu, ' ').trim()).join('\n').replace(/\n{3,}/gu, '\n\n').trim();
 const NAMED_THREAD = /\sthread="(th-[0-9a-f]{6,32})"/u;
-const ASKS_HIM = /\sstate="needs"/u;
+const ASKS_HIM = /\s(?:state="needs"|ask=")/u;
 
 /** What a line that was not read still says: the thread it names and whether it asked him to decide, or null. Pure. */
 function unreadOf(raw: string, error: string): CardUnread | null {
@@ -190,6 +197,14 @@ function parseCardLine(raw: string, opts: CardReadOptions = {}): LineRead {
   }
   const rest = body.slice(at).trim();
   if (rest) return { error: `the card line could not be read from "${rest.replace(/\s+/gu, ' ').slice(0, 40)}": each attribute is name="value", and a quote inside a value is &quot;` };
+  // Its state in the words he sees, or in the older ones: every rule below reads the older (card-line-words.ts).
+  const older = olderState({ state: got.get('state') ?? '', needs: got.get('needs'), asks: ASKS.some((x) => got.has(x)), ends: got.has('words') }, !!opts.said);
+  if ('error' in older) return { error: `${got.get('thread') ?? 'a card line'}: ${older.error}` };
+  got.delete('needs');
+  const until = got.get('until');
+  if (until !== undefined && (older.state === 'needs' || !['snoozed', 'waiting'].includes(got.get('state') ?? ''))) return { error: `${got.get('thread') ?? 'a card line'}: until (when the wait ends) goes with state="snoozed" only` };
+  if (until !== undefined && !UNTIL.test(until)) return { error: `${got.get('thread') ?? 'a card line'}: until is a duration ("4h", "3d"), a date or an ISO time, not "${until}"` };
+  if (older.state) got.set('state', older.state);
   const thread = got.get('thread') ?? '';
   if (!THREAD_ID.test(thread)) {
     // A decision must reach him (a line that carries what only a decision does is one, whatever its state says):
@@ -212,7 +227,7 @@ function parseCardLine(raw: string, opts: CardReadOptions = {}): LineRead {
 function stateLine(thread: string, got: ReadonlyMap<Attribute, string>, opts: CardReadOptions): { card: CardTag } | { error: string } {
   const said = got.get('state') ?? '';
   const states: readonly string[] = opts.said ? [...CARD_STATES, SAID_STATE] : CARD_STATES;
-  if (!states.includes(said)) return { error: `${thread}: state is ${states.join(', ')}, not "${said}"` };
+  if (!states.includes(said)) return { error: `${thread}: state is ${LINE_STATES.join(', ')}, not "${said}"` };
   // state="update" is working to every rule below and to every reader; only `update` keeps the word.
   const update = said === SAID_STATE;
   const state = update ? 'working' : said;
@@ -221,8 +236,10 @@ function stateLine(thread: string, got: ReadonlyMap<Attribute, string>, opts: Ca
   const needs = state === 'needs';
   if (got.has('words') && state !== 'done') return { error: `${thread}: words="..." quotes him asking to close the thread, with state="done" (or to combine two, with merge)` };
   const stray = NEEDS_ONLY.filter((a) => got.has(a));
-  if (!needs && stray.length) return { error: `${thread}: ${stray.join(', ')} go with state="needs" only` };
-  if (needs && !got.get('ask')) return { error: `${thread}: state="needs" takes ask="what he decides"` };
+  if (!needs && stray.length) return { error: `${thread}: ${stray.join(', ')} go with needs="you" only` };
+  // Its words stand above the line, said once: with no ask= of its own the question is its one line of what is newest.
+  const asked = got.get('ask') || (needs ? got.get('latest') || got.get('title') : undefined);
+  if (needs && !asked) return { error: `${thread}: a decision takes latest="what he decides, in one line"` };
   const decision = got.get('decision');
   const decisionId = decision !== undefined && DECISION_ID.test(decision) ? decision : undefined;
   if (decision !== undefined && !decisionId && !(CARD_DECISIONS as readonly string[]).includes(decision)) return { error: `${thread}: decision is "same", "new" or the task's decision id (ask-...), not "${decision}"` };
@@ -241,8 +258,8 @@ function stateLine(thread: string, got: ReadonlyMap<Attribute, string>, opts: Ca
   if ('error' in places) return places;
   const request = requestPlaces(got.get('same'), got.get('follows'), got.get('asks'));
   const card: CardTag = { thread, state: state as CardState, ...(update ? { update: true as const } : {}), ...places.card, ...request };
-  for (const name of ['title', 'summary', 'ask', 'kind', 'why', 'since', 'words', 'apart', 'under', 'latest'] as const) {
-    const v = got.get(name);
+  for (const name of ['title', 'summary', 'ask', 'kind', 'why', 'since', 'words', 'apart', 'under', 'latest', 'until'] as const) {
+    const v = name === 'ask' ? asked : got.get(name);
     if (v) card[name] = v;
   }
   if (decisionId) { card.decision = 'same'; card.decisionId = decisionId; } else if (decision) card.decision = decision as CardTag['decision'];

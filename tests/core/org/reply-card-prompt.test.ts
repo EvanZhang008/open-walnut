@@ -23,7 +23,8 @@ import {
   orgRoleLine, defaultInstructions, TASK_THREADS_KEPT_LINE, TASK_THREADS_LINE, TASK_THREADS_TAG_LINE, THREADS_KEPT_LINE, THREADS_TAG_LINE, THREADS_TAG_OFF_LINE,
 } from '../../../src/core/sessions/session-context.js'
 import { THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, THREADS_TAG_RULE, THREAD_ONE_PLACE_RULE } from '../../../src/core/org/thread-rules.js'
-import { CARD_MAX, CARD_STATES, CARD_TAG_FORM, cardTagLine, readCardTags } from '../../../src/lib/card-tag.js'
+import { LINE_STATES } from '../../../src/lib/card-line-words.js'
+import { CARD_MAX, CARD_TAG_FORM, cardTagLine, readCardTags } from '../../../src/lib/card-tag.js'
 import { STATUS_QUESTION } from '../../../src/lib/internal-lines.js'
 import { dueChanges, parseInstructions, renderDue } from '../../../src/core/sessions/instruction-diff.js'
 import { PROMPT_BUDGETS, promptBlock } from '../../../src/core/sessions/prompt-blocks.js'
@@ -101,7 +102,7 @@ describe('on: the rule says the line for a thread is the card line that ends the
 
   it('the rule gives the form, each state, what the line may add, and what still needs thread_update', () => {
     expect(THREADS_TAG_RULE).toContain(CARD_TAG_FORM)
-    for (const state of CARD_STATES) expect(THREADS_TAG_RULE, state).toContain(state)
+    for (const state of LINE_STATES) expect(THREADS_TAG_RULE, state).toContain(state)
     for (const attribute of ['summary=', 'title=', 'seen="yes"', 'merge=', 'ask=', 'options=', 'kind=', 'why=']) expect(THREADS_TAG_RULE, attribute).toContain(attribute)
     expect(THREADS_TAG_RULE).toContain(`at most ${CARD_MAX}`)
     expect(THREADS_TAG_RULE).toContain('&quot;')
@@ -134,7 +135,7 @@ describe('on: the rule says the line for a thread is the card line that ends the
 
   it('the example decision in the rule is a line Walnut reads', () => {
     const line = '<walnut-card thread="th-0a1b2c3d4e5f" state="needs" ask="what he decides" options="Larch; Oak" kind="spending" why="oak is twice the budget"/>'
-    for (const part of ['state="needs"', 'ask="what he decides"', 'options="Larch; Oak"']) expect(THREADS_TAG_RULE).toContain(part)
+    for (const part of ['needs="you"', 'ask="what he decides"', 'options="Larch; Oak"']) expect(THREADS_TAG_RULE).toContain(part)
     expect(readCardTags(`Pick one.\n${line}`)).toMatchObject({ errors: [], cards: [{ state: 'needs', options: ['Larch', 'Oak'] }] })
   })
 
@@ -143,7 +144,7 @@ describe('on: the rule says the line for a thread is the card line that ends the
     setThreadsKept(true)
     const today = threadHintText(s)
     const asked = threadHintText({ ...s, card: true })
-    expect(asked).toBe(`${today} End your reply with: ${cardTagLine('th-aaaaaa02')} (reply state: working, waiting, answered, done).`)
+    expect(asked).toBe(`${today} End your reply with: ${cardTagLine('th-aaaaaa02')} (reply state: wip, snoozed, done).`)
     // The line it gives is one Walnut reads.
     expect(readCardTags(`Done.\n${cardTagLine('th-aaaaaa02')}`).cards).toEqual([{ thread: 'th-aaaaaa02', state: 'answered' }])
     expect(asked.length - today.length).toBeLessThan(130)
@@ -159,7 +160,7 @@ describe('on: the rule says the line for a thread is the card line that ends the
     it.each([[false], [true]])('a new thread, threads kept by Walnut %s: one instruction, in the line', (kept) => {
       setThreadsKept(kept)
       const text = threadHintText(fresh)
-      expect(text).toBe('filed as new thread th-aaaaaa02. End your reply with: <walnut-card thread="th-aaaaaa02" state="answered" title="..."/> (reply state: working, waiting, answered, done; title: a short one of your own).')
+      expect(text).toBe('filed as new thread th-aaaaaa02. End your reply with: <walnut-card thread="th-aaaaaa02" state="done" title="..."/> (reply state: wip, snoozed, done; title: a short one of your own).')
       expect(text).not.toMatch(/thread_update|Give it a short title/)
       // Filled in, it is a line Walnut reads, title and all.
       expect(readCardTags('Done.\n<walnut-card thread="th-aaaaaa02" state="working" title="Spring seed order"/>')).toMatchObject({ errors: [], cards: [{ thread: 'th-aaaaaa02', state: 'working', title: 'Spring seed order' }] })
@@ -173,7 +174,7 @@ describe('on: the rule says the line for a thread is the card line that ends the
       setThreadsKept(kept)
       const text = threadHintText({ ...fresh, open })
       expect(text).toBe('filed as new thread th-aaaaaa02. Open: th-aaaaaa01 "Orchard fence"; th-aaaaaa03 "Shed colour". '
-        + 'End your reply with: <walnut-card thread="th-aaaaaa02" state="answered" title="..."/> (reply state: working, waiting, answered, done; title: a short one of your own). '
+        + 'End your reply with: <walnut-card thread="th-aaaaaa02" state="done" title="..."/> (reply state: wip, snoozed, done; title: a short one of your own). '
         + 'Same subject as an open one: thread_update {"id":"th-aaaaaa02","merge_into":"th-..."} instead.')
       expect(text).not.toMatch(/give it a short title/i)
       expect(text.match(/thread_update/g)).toHaveLength(1)
@@ -184,7 +185,7 @@ describe('on: the rule says the line for a thread is the card line that ends the
     it('a follow-up in a thread that still has none asks for it the same way, and one that has a title does not', () => {
       setThreadsKept(true)
       const follow = { ...fresh, created: false, followUp: true }
-      expect(threadHintText(follow)).toBe('a follow-up in thread th-aaaaaa02 "ok, now order the seeds", filed there. End your reply with: <walnut-card thread="th-aaaaaa02" state="answered" title="..."/> (reply state: working, waiting, answered, done; title: a short one of your own).')
+      expect(threadHintText(follow)).toBe('a follow-up in thread th-aaaaaa02 "ok, now order the seeds", filed there. End your reply with: <walnut-card thread="th-aaaaaa02" state="done" title="..."/> (reply state: wip, snoozed, done; title: a short one of your own).')
       const { untitled: _, ...titled } = follow
       expect(threadHintText(titled)).not.toContain('title=')
     })
@@ -246,7 +247,8 @@ describe('the always-loaded prompt stays within its caps with the rule in it', (
     expect(grown).toBe(THREADS_TAG_RULE.length - THREADS_KEPT_RULE.length)
     // 2026-11-29: the decision line names its summary (a line with none showed him the question twice), about 70
     // characters; the line closes or combines on his words (no thread_update for either), about 90 more: 1047 now.
-    expect(grown).toBeLessThan(1080)
+    // 2026-12-24: the three words he sees and needs=, with their why, which this form had only with threads_close_settled on.
+    expect(grown).toBeLessThan(1250)
   })
 
   it('the lines of the two views differ only by where the Threads are shown', () => {

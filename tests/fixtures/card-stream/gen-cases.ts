@@ -89,6 +89,24 @@ const plainTwiceInputs: Array<{ label: string; texts: string[] }> = [
   { label: 'a message with no opening: two plain lines of one thread, each with words: the first is read, and its working words give way to the later pair', texts: [lines(HOSE, cardTagLine(A, 'working'), WORDS, end(A)), lines(cardOpenLine(A), MORE, end(A))] },
 ]
 
+/**
+ * A line in the words he sees (src/lib/card-line-words.ts), each state with and without needs=, choices and until, and
+ * the older words with needs=: alone, before a plain line of its thread and beside its merge line, where a plain line, a
+ * close, a decision and a line that is refused each give other parts. So the phone and the server never read one two ways.
+ */
+const STATE_WORDS = ['wip', 'snoozed', 'done', 'working', 'waiting', 'answered', 'needs', 'update', '']
+const NEEDS_FORMS = ['', ' needs="you"', ' needs="nothing"', ' needs="him"']
+const RIDERS = ['', ' options="Loam; Clay" kind="user_own" why="his garden"', ' ask="Which soil?"', ' until="4h"', ' until="later"', ' words="close it"', ' replaces="#57"']
+const fewWordsInputs = STATE_WORDS.flatMap((s) => NEEDS_FORMS.flatMap((n) => RIDERS.flatMap((r) => {
+  const line = `<walnut-card thread="${A}"${s && ` state="${s}"`}${n}${r} latest="Bed depth set"/>`
+  const label = `the line${s && ` state ${s}`}${n}${r}`
+  return [
+    { label: `${label}, alone`, texts: [lines(cardOpenLine(A), WORDS, line)] },
+    { label: `${label}, before a plain line of its thread`, texts: [lines(cardOpenLine(A), WORDS, line, MORE, cardTagLine(A, 'working'))] },
+    { label: `${label}, beside its merge line`, texts: [lines(cardOpenLine(A), WORDS, line, `<walnut-card thread="${A}" merge="${B}"/>`)] },
+  ]
+})))
+
 const inputs: Array<{ label: string; texts: string[] }> = [
   { label: 'no tags at all', texts: [WORDS] },
   { label: 'an end line with no opening streams no card', texts: [lines(WORDS, cardTagLine(A))] },
@@ -151,7 +169,7 @@ const inputs: Array<{ label: string; texts: string[] }> = [
   { label: 'an answered line and two merge lines of its thread', texts: [lines(cardOpenLine(A), WORDS, end(A), `<walnut-card thread="${A}" merge="${B}"/>`, `<walnut-card thread="${A}" merge="${C}"/>`)] },
   { label: 'an answered line and a merge line saying answered', texts: [lines(cardOpenLine(A), WORDS, end(A), `<walnut-card thread="${A}" merge="${B}" state="answered"/>`)] },
   { label: 'a decision and a merge line of its thread', texts: [lines(cardOpenLine(A), WORDS, `<walnut-card thread="${A}" state="needs" latest="Pick a soil" ask="Which soil" options="Loam; Clay" kind="user_own" why="his own garden"/>`, `<walnut-card thread="${A}" merge="${B}"/>`)] },
-  { label: 'a close and a merge line of its thread', texts: [lines(cardOpenLine(A), WORDS, `<walnut-card thread="${A}" state="done" latest="Bed built"/>`, `<walnut-card thread="${A}" merge="${B}"/>`)] },
+  { label: 'a close and a merge line of its thread', texts: [lines(cardOpenLine(A), WORDS, `<walnut-card thread="${A}" state="done" needs="nothing" latest="Bed built"/>`, `<walnut-card thread="${A}" merge="${B}"/>`)] },
   { label: 'two state lines and a merge line of their thread', texts: [lines(cardOpenLine(A), WORDS, end(A), `<walnut-card thread="${A}" state="working" latest="Measuring"/>`, `<walnut-card thread="${A}" merge="${B}"/>`)] },
   { label: 'an answered line and a merge line of another thread into it', texts: [lines(cardOpenLine(A), WORDS, end(A), `<walnut-card thread="${B}" merge="${A}"/>`)] },
   { label: 'a tag quoted in a code fence', texts: [lines(cardOpenLine(A), 'Write it so:', '```', cardOpenLine(B), end(B), '```', end(A))] },
@@ -252,6 +270,7 @@ const inputs: Array<{ label: string; texts: string[] }> = [
   ...prefixes('streaming one pair with CJK', lines('Checking.', cardOpenLine(A), CJK, end(A, 'Set'))),
   ...prefixes('streaming an inline opening with emoji', lines(`${cardOpenLine(B)}${EMOJI}`, `<walnut-card thread="${B}"`, ' state="answered"/>')),
   ...plainTwiceInputs,
+  ...fewWordsInputs,
   ...prefixes('streaming a message with no opening, a working line right below another thread\'s', lines(HOSE, cardTagLine(B, 'working'), cardTagLine(A, 'working'), WORDS, end(A))),
   ...randomTurns(300),
 ]

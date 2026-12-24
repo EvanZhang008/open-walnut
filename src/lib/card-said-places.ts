@@ -73,7 +73,7 @@ export function saidPlaces(thread: string, state: string, continues: string | un
     const req = REQUEST_NO.exec(no ?? '')?.[1];
     if (!req || more.length || (name !== undefined && !REPLY_NAME.test(name))) return { error: `${thread}: replaces names one request, and the reply there when not the newest, as "#57" or "#57 A2", not "${replaces}"` };
     // A correction is of a result or news; holding words have none, and a decision is asked again with decision="same|new".
-    if (state === 'working' || state === 'waiting' || state === 'needs') return { error: `${thread}: replaces goes with state="answered", "done" or "update" (the reply it corrects), not "${state}"` };
+    if (state === 'working' || state === 'waiting' || state === 'needs') return { error: `${thread}: replaces corrects a reply: give state="done", or needs="you" when the work goes on` };
     card.replaces = { req: Number(req), ...(name ? { name } : {}) };
   }
   return { card };

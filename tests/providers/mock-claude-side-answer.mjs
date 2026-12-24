@@ -25,16 +25,16 @@ export function noteUserMessage(content) {
   if (/\breword-threads\b/.test(text)) rewordThreads = true;
 }
 
-const LINE_STATE = { new: 'working', working: 'working', pending: 'waiting', answered: 'answered' };
+const LINE_STATE = { new: 'wip', wip: 'wip', snoozed: 'snoozed', done: 'done' };
 
 function rewordedThreadLines(q) {
   if (!rewordThreads || !q.includes("This task's open threads")) return '';
   rewordCount += 1;
   const lines = [];
-  const keeps = q.includes('takes no line while it stays answered');
+  const keeps = q.includes('takes no line while it stays done');
   for (const m of q.matchAll(/\b(t\d+) "([^"]*)" \(([a-z]+)([^;)]*; card: "|)/g)) {
     if (keeps && m[4]) continue;
-    const state = LINE_STATE[m[3]] ?? 'working';
+    const state = LINE_STATE[m[3]] ?? 'wip';
     lines.push(`FOR_USER_THREAD: ${m[1]} | ${state} | ${m[2]}: check ${rewordCount} says it still stands as before.`);
   }
   return lines.join('\n');

@@ -113,7 +113,7 @@ describe('Walnut keeps a lead\'s Threads', () => {
     const fake = fakeSession((q) => [
       'FOR_USER_STATE: working',
       'FOR_USER_NOW: Comparing seed suppliers.',
-      `FOR_USER_THREAD: ${refOf(q, 'Orchard fence')} | done | Two metres; the posts are set.`,
+      `FOR_USER_THREAD: ${refOf(q, 'Orchard fence')} | done, nothing for him | Two metres; the posts are set.`,
       `FOR_USER_THREAD: ${refOf(q, 'ok, now order the seeds for spring')} | working | Comparing two seed suppliers on price and delivery.`,
       `FOR_USER_THREAD_TITLE: ${refOf(q, 'ok, now order the seeds for spring')} | Spring seed order`,
       `FOR_USER_THREAD_SEEN: ${refOf(q, 'Orchard fence')}, ${refOf(q, 'ok, now order the seeds for spring')}`,
@@ -121,7 +121,7 @@ describe('Walnut keeps a lead\'s Threads', () => {
     expect(await askStatus(taskId, SID, Date.now())).toBe(true)
     const q = fake.askSideQuestion.mock.calls[0][0] as string
     // An answered card is quoted beside its state, so the node can tell whether it still holds (status-thread-card.ts cardPart).
-    expect(q).toContain('"Orchard fence" (answered, he wrote elsewhere since your answer here; card: "Two metres keeps the deer out.")')
+    expect(q).toContain('"Orchard fence" (done, he wrote elsewhere since your answer here; card: "Two metres keeps the deer out.")')
     expect(q).toContain('His messages since, newest first:')
     // The thread he wrote in just before it is named beside it, to merge back if it was that subject (status-thread-title.ts nearThreads).
     expect(q).toContain(`"ok, now order the seeds for spring" (new, he wrote in ${refOf(q, 'Orchard fence')} just before it: merge it into one only if it is that subject, untitled)`)
@@ -147,11 +147,11 @@ describe('Walnut keeps a lead\'s Threads', () => {
     await settleStatusQuestion(SID, 10_000)
     const fake = fakeSession((q) => [
       'FOR_USER_STATE: working',
-      `FOR_USER_THREAD: ${refOf(q, 'Greenhouse vents')} | done | The vents open at 26 degrees.`,
+      `FOR_USER_THREAD: ${refOf(q, 'Greenhouse vents')} | done, nothing for him | The vents open at 26 degrees.`,
       `FOR_USER_THREAD_SEEN: ${refOf(q, 'Greenhouse vents')}`,
     ].join('\n'))
     expect(await askStatus(taskId, SID, Date.now())).toBe(true)
-    expect(fake.askSideQuestion.mock.calls[0][0] as string).toContain('"Greenhouse vents" (answered; card: "The vents open at 26 degrees.")')
+    expect(fake.askSideQuestion.mock.calls[0][0] as string).toContain('"Greenhouse vents" (done; card: "The vents open at 26 degrees.")')
     const vents = (await readThreads(taskId)).threads.find((t) => t.id === OTHER)!
     expect(vents.closed).toBeUndefined()
     expect(vents.known).toBeUndefined()

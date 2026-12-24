@@ -76,9 +76,9 @@ export function sameMatterWords(c: NamedCard, why: string, decision: boolean, un
   const task = c.taskId ? `"task":"${c.taskId}",` : '';
   const where = c.taskId ? ` on ${c.taskTitle ? quoted(c.taskTitle) : 'task'} (${c.taskId})` : '';
   const call = decision
-    ? `thread_update {${task}"id":"${c.id}","state":"needs","ask":"...","reply":"<what he decides and your pick>","options":[...],"user_kind":"...","user_kind_why":"..."} `
+    ? `thread_update {${task}"id":"${c.id}","needs":"you","ask":"...","reply":"<what he decides and your pick>","options":[...],"user_kind":"...","user_kind_why":"..."} `
       + '(its earlier result stays under the new question)'
-    : `thread_update {${task}"id":"${c.id}","state":"answered","reply":"<the result, latest first>"} (a result there he has not read stays under yours)`;
+    : `thread_update {${task}"id":"${c.id}","state":"done","reply":"<the result, latest first>"} (a result there he has not read stays under yours)`;
   // threads_layers (`under`): another question of that card's matter hangs under it, on this node only (a branch is node-local).
   const branch = under && !c.taskId ? ` If it is a separate question of it (a second decision or piece of work), send it again with branch_of "${c.id}" and separate_reason saying which question.` : '';
   return `Not opened: ${c.id} ${quoted(c.title)}${where} is already the card of this matter (Walnut's check: ${why || CHECK_NO_REASON}). `

@@ -81,9 +81,9 @@ describe('the question and its answer', () => {
   it('on: each thread says what it lacks, and only what is marked is asked', () => {
     setThreadsKept(true)
     const { block } = threadQuestionBlock(open, undefined, { org: true })
-    expect(block).toContain('t1 "Orchard fence" (answered, he wrote elsewhere since your answer here)')
+    expect(block).toContain('t1 "Orchard fence" (done, he wrote elsewhere since your answer here)')
     expect(block).toContain('t2 "ok, now order the seeds" (new, untitled)')
-    expect(block).toContain('t3 "Greenhouse vents" (working)')
+    expect(block).toContain('t3 "Greenhouse vents" (wip)')
     expect(block).toContain('FOR_USER_THREAD_TITLE: <ref> | <title>')
     expect(block).toContain('FOR_USER_THREAD_SEEN: <ref>, <ref>')
     // Main and a lead open no subject from a line, and ask him in needs.
@@ -101,7 +101,7 @@ describe('the question and its answer', () => {
     const answer = [
       'FOR_USER_STATE: working',
       'FOR_USER_NOW: The seeds are picked.',
-      'FOR_USER_THREAD: t1 | done | Two metres, posts are set.',
+      'FOR_USER_THREAD: t1 | done, nothing for him | Two metres, posts are set.',
       'FOR_USER_THREAD: t2 | working | Comparing two seed suppliers.',
       'FOR_USER_THREAD_TITLE: t2 | Spring seed order',
       'FOR_USER_THREAD_TITLE: t3 | Greenhouse vent fix',

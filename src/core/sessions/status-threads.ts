@@ -29,8 +29,8 @@ import { holdsAskThreads, keepsThreads } from '../org/keeps-threads.js';
 import { THREAD_TITLE_MAX, type OrgThread, type ThreadsFile } from '../org/threads-model.js';
 import type { AskScope } from '../org/ask-threads.js';
 import { exchangesOf } from '../org/thread-view.js';
-import { settleNow } from '../org/thread-settle.js';
-import { withDoneKinds } from '../org/thread-done-kind.js';
+import { DONE_KINDS_CLAUSE } from '../org/thread-done-kind.js';
+import { listedState, statusLineState, STATUS_LINE_WORDS } from '../../lib/card-line-words.js';
 import { linesNow, reactedSince } from '../org/threads-model.js';
 import { oneCardNow } from '../org/one-card.js';
 import { linesAreCards, threadsKeptNow } from '../org/threads-kept.js';
@@ -79,7 +79,7 @@ export function takeThreadFields(report: StatusReport): { lines: Pick<StatusRepo
 export interface HisWords { threadId: string; text: string }
 
 /** What the question says of a thread whose result he acknowledged (org/thread-known.ts lineMay): what a line still does there. */
-const ACKED_WORDS = 'he acknowledged its result: a line only closes it (done); news for him is your thread_update';
+const ACKED_WORDS = 'he acknowledged its result: a line only closes it (done, nothing for him); news for him is your thread_update';
 
 /** Threads listed at most (newest change first): the block costs every status question. */
 export const THREAD_LIST_MAX = 12;
@@ -110,7 +110,7 @@ export function tagsReplies(task: Pick<Task, 'org_role' | 'threads_on'> | null |
  * (status-thread-line.ts stateOnlyLine; QA 2026-12-18: reasons the reply never gave, one line on 12 threads).
  */
 const TLDR_LINE_FORMAT = 'One line per thread, of which Walnut writes the state alone (its TL;DR under the subject and its words are yours, by thread_update or your reply\'s own lines): '
-  + 'FOR_USER_THREAD: <ref> | <working | waiting | answered | done>'
+  + `FOR_USER_THREAD: <ref> | <${STATUS_LINE_WORDS}>`
 
 /** A thread in needs is listed only for its join check, or as an untitled thread's possible subject: no line is asked for it. */
 export const NEEDS_NO_LINE = 'waits on him: no line for it';
@@ -158,7 +158,7 @@ export function threadQuestionBlock(open: readonly ListedThread[], langName?: st
     const title = t.title.replace(/\s+/g, ' ').trim();
     // The threads listed beside an untitled one as its possible subject (status-thread-title.ts nearThreads).
     const near = marks.untitled ? (t.near ?? []).map((id) => refById.get(id)).filter((r): r is string => !!r) : [];
-    const said = [t.state, ...(t.state === 'needs' ? [joined ? NEEDS_JOIN_WORDS : NEEDS_NO_LINE] : []), ...(near.length ? [`he wrote in ${near.join(', ')} just before it: merge it into one only if it is that subject`] : []), ...(t.acked ? [ACKED_WORDS] : []), ...(marks.untitled ? ['untitled'] : []), ...(marks.wrote ? ['he wrote elsewhere since your answer here'] : []), ...(t.refused ? [refusedMark(t.refused)] : t.asked ? [ASKED_MARK] : [])].join(', ');
+    const said = [listedState(t.state), ...(t.state === 'needs' ? [joined ? NEEDS_JOIN_WORDS : NEEDS_NO_LINE] : []), ...(near.length ? [`he wrote in ${near.join(', ')} just before it: merge it into one only if it is that subject`] : []), ...(t.acked ? [ACKED_WORDS] : []), ...(marks.untitled ? ['untitled'] : []), ...(marks.wrote ? ['he wrote elsewhere since your answer here'] : []), ...(t.refused ? [refusedMark(t.refused)] : t.asked ? [ASKED_MARK] : [])].join(', ');
     return `${ref} "${title.slice(0, cutEnd(title, TITLE_SHOWN_MAX))}" (${said}${t.acked ? '' : cardPart(t.card)})`;
   });
   const words = langName ? ` (titles and progress in ${langName})` : '';
@@ -172,7 +172,7 @@ export function threadQuestionBlock(open: readonly ListedThread[], langName?: st
   const askLine = oneCardNow() ? ' With a FOR_USER_ASK, the thread it is about: FOR_USER_ASK_THREAD: <ref>.' : '';
   const head = listed.length ? `\nThis task's open threads (one per subject the user follows here): ${listed.join('; ')}.` : '';
   const block = head
-    ? `${head}\nOne line per thread: FOR_USER_THREAD: <ref> | <working | waiting | answered | done> | <one line on where it stands>${words}. ${CARD_KEEPS_LINE} ${rule}${askLine}`
+    ? `${head}\nOne line per thread: FOR_USER_THREAD: <ref> | <${STATUS_LINE_WORDS}> | <one line on where it stands>${words}. ${CARD_KEEPS_LINE} ${rule}${askLine}`
     : '';
   return { block: block + asked + refused + split, refs };
 }
@@ -189,8 +189,8 @@ function keptBlock(listed: readonly string[], byRef: ReadonlyMap<string, ThreadR
   const parts = [
     `This task's open threads (one per subject the user follows here): ${listed.join('; ')}.`,
     ...(said ? [said] : []),
-    (replyIsCardNow() ? TLDR_LINE_FORMAT : `One line per thread, which Walnut writes as its state and the summary on his card: FOR_USER_THREAD: <ref> | <working | waiting | answered | done> | <where it stands for him, latest first; a proof's path or URL when there is one>`) + `${words}.`
-      + withDoneKinds(` working: you are on it now; waiting: a team or something outside has it (both hidden from him); answered: the result he asked for is in (shown to him); done: finished, or nothing left for him. ${CARD_KEEPS_LINE}`, settleNow()),
+    (replyIsCardNow() ? TLDR_LINE_FORMAT : `One line per thread, which Walnut writes as its state and the summary on his card: FOR_USER_THREAD: <ref> | <${STATUS_LINE_WORDS}> | <where it stands for him, latest first; a proof's path or URL when there is one>`) + `${words}.`
+      + ` wip: you are on it now; snoozed: others or a time have it (both hidden from him); done: ${DONE_KINDS_CLAUSE.answered}; done, nothing for him: ${DONE_KINDS_CLAUSE.nothing}. ${CARD_KEEPS_LINE}`,
   ];
   if (refs.some((r) => r.untitled)) parts.push(`Each untitled thread gets a short title: FOR_USER_THREAD_TITLE: <ref> | <title>.${refs.length > 1 && refs.some((r) => r.untitled) ? ` ${MERGE_UNTITLED_LINE}` : ''}`);
   if (refs.some((r) => r.wrote)) {
@@ -229,11 +229,7 @@ function oneLine(s: string, max: number): string {
   return t.slice(0, cutEnd(t, max));
 }
 
-function stateWord(raw: string): ThreadLineState | null {
-  const w = raw.trim().toLowerCase().replace(/^[*_`"']+|[*_`"'.]+$/g, '');
-  return w.startsWith('working') ? 'working' : w.startsWith('waiting') ? 'waiting'
-    : w.startsWith('answered') ? 'answered' : w.startsWith('done') ? 'done' : null;
-}
+const stateWord = (raw: string): ThreadLineState | null => statusLineState(raw) ?? null;
 
 /** A new thread's or a split's summary that lost its end to `max` (card-full.ts lineSummaryMax): its title, and its length. */
 export interface LineCut { name: string; length: number }

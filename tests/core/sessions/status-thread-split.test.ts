@@ -274,7 +274,7 @@ describe('writing the answer', () => {
     expect(r.file.threads.find((t) => t.id === src.id)!.messages.at(-1)!.joined).toBe('recent')
     await seed(r.file)
     const { refs } = ask(r.file)
-    await applyThreadLines(TASK, readThreadLines('FOR_USER_THREAD: t1 | done | Sent the draft to the landlord.\nFOR_USER_THREAD_SPLIT: t1 | Piano tuner | working | Booking the tuner for Friday.', refs))
+    await applyThreadLines(TASK, readThreadLines('FOR_USER_THREAD: t1 | done, nothing for him | Sent the draft to the landlord.\nFOR_USER_THREAD_SPLIT: t1 | Piano tuner | working | Booking the tuner for Friday.', refs))
     const threads = await get()
     const left = threads.find((t) => t.id === src.id)!
     const tuner = threads.find((t) => t.id !== src.id)!

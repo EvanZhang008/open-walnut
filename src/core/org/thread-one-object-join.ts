@@ -28,7 +28,7 @@ export function joinedWords(j: JoinedOnObject): string {
 
 /** Why a decision about an object an open thread is about opens nothing, and what to do instead. */
 export function decisionWords(hit: { thread: OrgThread; object: string }): string {
-  return `Thread ${hit.thread.id} ("${hit.thread.title}") is already about ${hit.object.replace(/^[a-z]+:/, '')}: one matter is one thread. Ask this decision on it with thread_update (state needs; its answer tells you what else that write needs). Only if it is a separate decision from that thread's matter, open it again with separate_reason saying why.`;
+  return `Thread ${hit.thread.id} ("${hit.thread.title}") is already about ${hit.object.replace(/^[a-z]+:/, '')}: one matter is one thread. Ask this decision on it with thread_update (needs you; its answer tells you what else that write needs). Only if it is a separate decision from that thread's matter, open it again with separate_reason saying why.`;
 }
 
 /** The patch that writes an open's words on the thread it joins. */

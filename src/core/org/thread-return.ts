@@ -157,14 +157,14 @@ export function answerFirstWords(cur?: OrgThread): string {
 /** Why a node's write that puts the thread before him again is refused, or null (returnLack, in the op's words). */
 export function returnRefusal(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter, handsToUser: boolean, answered = false): string | null {
   const lack = returnLack(cur, patch, by, handsToUser, answered);
-  if (lack === 'answer') return `Not handed to the user: ${answerFirstWords(cur)} In your chat reply, answer him in words, then the card line of ${cur.id} with state="needs" when a decision is still needed (by thread_update: state "answered" with the answer in reply, then the decision).`;
+  if (lack === 'answer') return `Not handed to the user: ${answerFirstWords(cur)} In your chat reply, answer him in words, then the card line of ${cur.id} with needs="you" and its options when a decision is still needed (by thread_update: state "done" with the answer in reply, then the decision).`;
   if (lack === 'decision') {
     return `Not written: this card holds the live buttons of ${liveHeld(cur, 'letter') ? `its letter (${cur.letter!.id})` : 'its Board choice'}, and its words or choices changed. `
       + 'Say decision "same" when it still asks that decision, or "new" when it is another one, so what they press answers what they read.';
   }
   if (lack === 'new' && liveButtons(cur)) {
     return 'Not handed to the user: a new decision is its own card, never a rewrite of this one. Answer their message here '
-      + '(state answered, with since_you_wrote or the answer in your summary), then open the new decision with thread_create '
+      + '(state done, with since_you_wrote or the answer in your summary), then open the new decision with thread_create '
       + `naming this thread in supersedes ("${cur.id}") when it replaces what this one asked${cur.letter ? ` and its letter (${cur.letter.id})` : ''}.`;
   }
   return null;

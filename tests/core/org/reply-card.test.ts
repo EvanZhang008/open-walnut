@@ -100,13 +100,13 @@ describe('a card line is the status question\'s line, written in the reply', () 
     const f = twoThreads()
     const [fence, seeds] = f.threads
     const asked = viaStatusQuestion(f, (ref) => [
-      `FOR_USER_THREAD: ${ref(fence.id)} | done | Two metres, posts are set.`,
+      `FOR_USER_THREAD: ${ref(fence.id)} | done, nothing for him | Two metres, posts are set.`,
       `FOR_USER_THREAD: ${ref(seeds.id)} | working | Comparing two suppliers.`,
       `FOR_USER_THREAD_TITLE: ${ref(seeds.id)} | Spring seed order`,
       `FOR_USER_THREAD_SEEN: ${ref(fence.id)}`,
     ])
     const tagged = viaReply(f, [
-      `<walnut-card thread="${fence.id}" state="done" summary="Two metres, posts are set." seen="yes"/>`,
+      `<walnut-card thread="${fence.id}" state="done" needs="nothing" summary="Two metres, posts are set." seen="yes"/>`,
       `<walnut-card thread="${seeds.id}" state="working" summary="Comparing two suppliers." title="Spring seed order"/>`,
     ])
     expect(tagged.fields).toEqual(asked)
@@ -145,7 +145,7 @@ describe('what a line may not write', () => {
     const seeds = f.threads[1].id
     f = updateThread(f, seeds, { state: 'needs', ask: 'Which supplier?', reply: 'Two suppliers, one decision. Once you pick, I order the seeds today.', options: [{ label: 'Larch Seeds', recommended: true }, { label: 'Oak Seeds' }], user_kind: 'spending', user_kind_why: 'the dearer one is twice the budget' }, 'task:lead-1', at(6)).file
     for (const state of ['working', 'answered', 'done']) {
-      const tagged = viaReply(f, [`<walnut-card thread="${seeds}" state="${state}" summary="Ordered from Larch Seeds."/>`])
+      const tagged = viaReply(f, [`<walnut-card thread="${seeds}" state="${state}"${state === 'done' ? ' needs="nothing"' : ''} summary="Ordered from Larch Seeds."/>`])
       expect(tagged.refused, state).toEqual([])
       expect(tagged.fields.threads?.map((l) => [l.id, l.state]), state).toEqual([[seeds, state]])
     }

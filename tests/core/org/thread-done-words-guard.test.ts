@@ -13,6 +13,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { STATUS_LINE_WORDS } from '../../../src/lib/card-line-words.js'
 import { DONE_KINDS_CLAUSE, withDoneKinds } from '../../../src/core/org/thread-done-kind.js'
 import { THREADS_RULE_VARIANTS, THREADS_RULE_VARIANTS_KINDS } from '../../../src/core/sessions/session-context.js'
 import { listForQuestion, threadQuestionBlock } from '../../../src/core/sessions/status-threads.js'
@@ -26,7 +27,7 @@ const DEFINES_DONE = /done(?::| \()\s*finished/g
 const ROUTED = ['src/core/org/thread-rules.ts', 'src/core/sessions/status-threads.ts', 'src/core/org/thread-done-kind.ts']
 // Words for the user, never a node's prompt: the switch's own description in Settings.
 const FOR_HIM = ['src/core/experimental.ts']
-const OLD = /done: finished\)|done: finished, or nothing left for him|done \(finished\)|answered: the result he asked for is in;|answered \(the result he asked for is in\)/
+const OLD = /done: finished\)|done \(finished\)|answered: the result he asked for is in;|answered \(the result he asked for is in\)/
 
 function sources(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -77,17 +78,15 @@ describe('a text naming the done state to a node says the two kinds with the swi
     }
   })
 
-  it('the status question\'s own line rules say both kinds with the switch on', () => {
+  it('the status question says both kinds, in the words of the card line', () => {
     setThreadsKept(true)
     const one = fileMessage(emptyThreads('garden-lead'), { text: 'When do the tulips go in?', via: 'chat', at: '2026-11-30T08:00:00.000Z' })
     const t: OrgThread = { ...one.thread, state: 'working' }
     const file = { ...one.file, threads: [t] }
     const listed = listForQuestion(file, file.threads).listed
-    const off = threadQuestionBlock(listed).block
-    expect(off).toContain('done: finished, or nothing left for him')
-    setSettle(true)
-    const on = threadQuestionBlock(listed).block
-    expect(both(on)).toBe(true)
-    expect(on).not.toMatch(OLD)
+    const text = threadQuestionBlock(listed).block
+    expect(text).toContain(`<${STATUS_LINE_WORDS}>`)
+    expect(text).toContain(`done: ${DONE_KINDS_CLAUSE.answered}; done, nothing for him: ${DONE_KINDS_CLAUSE.nothing}`)
+    expect(text).not.toMatch(/working|waiting|answered:/)
   })
 })
