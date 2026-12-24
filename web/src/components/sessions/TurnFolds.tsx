@@ -48,6 +48,11 @@ export function carryTurnFold(from: string, to: string): void {
   if (from !== to && opened.has(from)) opened.add(to);
 }
 
+/** The fold takes in a live row he had open (opened-live-rows.ts): called during the timeline's render, as carryTurnFold is. */
+export function openTurnFoldAsDrawn(key: string): void {
+  opened.add(key);
+}
+
 /** Test seam. */
 export function _clearTurnFolds(): void {
   opened.clear();

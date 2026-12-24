@@ -122,8 +122,9 @@ import { countFoldFailures, isNarration, joinsQuiet, liveStepAfterRow, MSG_KIND_
 import { chunkByKind, EMPTY_STEP_GROUP, foldsAsOne, leadingStepGroup, settleWords, stepGroups, type StepGroup, type StepKind } from './stream-step-groups';
 import { GROUPABLE_TOOLS, isOutboundSendCall } from '@/stream/tool-merge';
 import { isEnvelopeOnly, parseSessionEnvelopes, type EnvelopeSegment } from '@open-walnut/history-session-envelope';
-import { NoActionMark, ProcessFoldRow, ReaderOpenedFolds, carryTurnFold, drawnFoldBody, openTurnFold, turnFoldKey, wordsFoldKey } from './TurnFolds';
-import { RowDisclosureScope, disclosureIds, rowsOpened } from './row-disclosure';
+import { NoActionMark, ProcessFoldRow, ReaderOpenedFolds, carryTurnFold, drawnFoldBody, foldIsOpen, openTurnFold, openTurnFoldAsDrawn, turnFoldKey, wordsFoldKey } from './TurnFolds';
+import { RowDisclosureScope, disclosureIds, rowIsOpen, rowsOpened } from './row-disclosure';
+import { noteLiveRow, takesOpenedRow, type LiveRows } from './opened-live-rows';
 import { WrittenRepliesProvider, useWrittenReplies } from './written-replies';
 import { noteGrowthDrawn, noteGrowthStep, noteSessionRowsSettled } from '@/utils/session-open-latency';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -5983,6 +5984,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const committedFoldRows = useRef<ReadonlyMap<string, ReadonlySet<SessionHistoryMessage>>>(new Map());
   const committedRows = useRef<{ messages: readonly SessionHistoryMessage[]; from: number; blocks: readonly StreamingBlock[] }>({ messages: [], from: 0, blocks: [] });
   const committedAbsorbed = useRef(0);
+  // The live rows drawn outside a fold: one he opened opens the fold that takes it (opened-live-rows.ts).
+  const committedLiveRows = useRef<LiveRows>(new Map());
+  const liveRowsNow: LiveRows = new Map();
   // Folds opened for this panel's reader (TurnFolds ReaderOpenedFolds).
   const readerOpened = useMemo(() => new Set<string>(), [sessionId]);
   // The calls an open prompt holds: their rows say they wait for approval.
@@ -6062,6 +6066,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       for (const m of rowsOf(part)) rows.add(m);
     }
     foldRowsNow.set(key, rows);
+    if (takesOpenedRow([...rows], committedLiveRows.current)) openTurnFoldAsDrawn(key);
     const joined = joinedRows(rows, committedFoldRows.current.get(key));
     if (joined.length === 0 || isAtBottom.current) return;
     // Rows last commit did not hold at all (an older page just loaded) were not
@@ -6443,6 +6448,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const hold = readerHold.at;
   useLayoutEffect(() => {
     committedFoldRows.current = foldRowsNow;
+    committedLiveRows.current = liveRowsNow;
     committedRows.current = { messages, from: hiddenCount, blocks };
     committedAbsorbed.current = absorbedNow;
     const box = containerRef.current;
@@ -6991,6 +6997,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const key = first.kind === 'user' ? (first.msg.msgId ?? first.msg.walnutMessageId ?? first.msg.queueId)
       : runRowKey(first.kind === 'block' ? [first.block as StreamRunMember] : [], group.members[0]);
     const live = isThinkingTail(stepIdx[stepIdx.length - 1] ?? -1);
+    noteLiveRow(liveRowsNow, members, () => foldIsOpen(turnFoldKey(key), null));
     return [...liftedSteps([], key, streamToolsOf(members)), (
       <div key={`turn-${key}`} className="session-msg-bare" data-testid="session-step-group-row">
         <ProcessFoldRow foldId={key} foldKey={turnFoldKey(key)} testId="step-group-fold" failed={{ calls: streamFailedOf(members), errors: streamErrorLinesOf(group) }}
@@ -7123,6 +7130,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       // The one thinking row (SessionThinking), keyed by the stretch, so a
       // reader who opened the reasoning keeps it open.
       const thinkingIds = thinkingIdx.map((k) => { const t = timeline[k]; return t.kind === 'block' && t.block.type === 'thinking' ? t.block.msgId : undefined; });
+      noteLiveRow(liveRowsNow, runMembersOf(thinkingIdx), () => rowIsOpen(sessionId, disclosureIds.thinking(thinkingIds.find(Boolean))));
       return (
         <div key={`run-${item.index}`} className="session-msg-bare" data-row-keys={rowKeysAttr([], thinkingIds)}>
           <SessionThinking text={content} live={isThinkingTail(thinkingIdx[thinkingIdx.length - 1])} disclosureId={disclosureIds.thinking(thinkingIds.find(Boolean))} />
@@ -7140,9 +7148,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       // A running call is inside the closed run, so the row breathes for it.
       const running = thinkingLive || (isStreaming && streamRunHasCallingTool(members));
       const rowKeys = rowKeysAttr(members.map((m) => (m.type === 'tool_call' ? m.toolUseId : undefined)));
+      const runId = disclosureIds.run(members[0]?.type === 'tool_call' ? { toolUseId: members[0].toolUseId } : { msgId: members[0]?.msgId });
+      noteLiveRow(liveRowsNow, members, () => rowIsOpen(sessionId, runId));
       return (
         <div key={`run-${item.index}`} className="session-msg-bare" data-row-keys={rowKeys}>
-          <ToolRunShell phrase={phrase} calls={calls} failCount={failCount} running={running} count={members.filter((m) => m.type === 'tool_call').length} disclosureId={disclosureIds.run(members[0]?.type === 'tool_call' ? { toolUseId: members[0].toolUseId } : { msgId: members[0]?.msgId })}>
+          <ToolRunShell phrase={phrase} calls={calls} failCount={failCount} running={running} count={members.filter((m) => m.type === 'tool_call').length} disclosureId={runId}>
             <StreamRunMembers
               members={members}
               live={thinkingLive}

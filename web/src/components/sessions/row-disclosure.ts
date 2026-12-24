@@ -112,6 +112,9 @@ export function useRowDisclosure(id: string | undefined, initial: boolean, opts?
   return [current, set];
 }
 
+/** Whether the disclosure `id` of `scope`'s rows is one the reader opened. */
+export const rowIsOpen = (scope: string, id: string | undefined): boolean => !!id && scopes.get(scope)?.get(id) === true;
+
 /** A `<details>` kept the same way: spread onto the element. */
 export function useDetailsDisclosure(id: string | undefined): { open: boolean; onToggle: (e: SyntheticEvent<HTMLDetailsElement>) => void } {
   const [open, setOpen] = useRowDisclosure(id, false);

@@ -23,16 +23,13 @@ test.beforeAll(async () => {
   await fs.mkdir(SCREENSHOT_DIR, { recursive: true })
 })
 
+const toolCard = (surface: Locator) => surface.locator('.chat-tool-block').filter({ hasText: TOOL_NAME })
+
+/** The words, the opened tool and the answer, in the order they came. */
 async function expectOrderedTranscript(surface: Locator): Promise<void> {
   const before = surface.getByText(BEFORE_TOOL, { exact: true })
   const after = surface.getByText(AFTER_TOOL, { exact: true })
-
-  // Persisted generic tools render collapsed into a muted run row
-  // ("Used a tool ›") — expand it to reach the tool card.
-  const runRow = surface.locator('.tool-run-row')
-  await expect(runRow).toHaveCount(1)
-  await runRow.locator('.tool-run-toggle').click()
-  const tool = surface.locator('.chat-tool-block').filter({ hasText: TOOL_NAME })
+  const tool = toolCard(surface)
 
   await expect(before).toHaveCount(1)
   await expect(tool).toHaveCount(1)
@@ -46,9 +43,6 @@ async function expectOrderedTranscript(surface: Locator): Promise<void> {
   expect(afterBox).not.toBeNull()
   expect(beforeBox!.y).toBeLessThan(toolBox!.y)
   expect(toolBox!.y).toBeLessThan(afterBox!.y)
-
-  await tool.locator('.chat-tool-block-header').click()
-  await expect(tool.getByText(TOOL_RESULT, { exact: true })).toBeVisible()
 }
 
 async function expectSurfaceGeometry(
@@ -90,13 +84,29 @@ test('keeps mixed tool/text order on the Homepage at 1024x768', async ({ page })
   await expect(homeInput).toBeVisible()
   await homeInput.click()
   await expect(homeInput).toBeFocused()
+  // The turn's saved rows come once he opened the live row: on a busy machine they do (main CI, 2026-12-24).
+  let saved = () => {}
+  const opened = new Promise<void>((resolve) => { saved = resolve })
+  await page.route(`**/api/sessions/${SESSION_ID}/history**`, async (route) => { await opened; await route.continue().catch(() => {}) })
   await page.keyboard.type(PROMPT)
   await page.keyboard.press('Enter')
 
   await expect(homePanel.getByText(PROMPT, { exact: true })).toHaveCount(1)
   await expect(homePanel.getByText(AFTER_TOOL, { exact: true }))
     .toHaveCount(1, { timeout: 20_000 })
+  // The live tool is a muted run row ("Ran 1 tool ›"): he opens it.
+  const runRow = homePanel.locator('.tool-run-row')
+  await expect(runRow).toHaveCount(1)
+  await expect(homePanel.getByTestId('turn-fold')).toHaveCount(0)
+  await runRow.locator('.tool-run-toggle').click()
   await expectOrderedTranscript(homePanel)
+
+  // Saved, the turn's steps go into its one fold: it opens with the row he had open, nothing closes under his eyes.
+  saved()
+  await expect(homePanel.getByTestId('turn-fold')).toHaveCount(1, { timeout: 20_000 })
+  await expectOrderedTranscript(homePanel)
+  await toolCard(homePanel).locator('.chat-tool-block-header').click()
+  await expect(toolCard(homePanel).getByText(TOOL_RESULT, { exact: true })).toBeVisible()
   await expectSurfaceGeometry(page, homePanel, homeInput)
   await page.screenshot({
     path: `${SCREENSHOT_DIR}/order-parity-home-1024x768.png`,
