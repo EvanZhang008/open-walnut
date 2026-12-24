@@ -32,14 +32,13 @@
  * (standingAskId places it under its report's decision).
  */
 import type { OrgThread, ThreadsFile } from './threads-model.js';
-import { deliveryOpen } from './threads-model.js';
 import { experimentCache } from '../experimental-cache.js';
 import { reportDecision } from '../ask-decision.js';
 import type { StatusReport, UserStatus } from '../user-status.js';
 import { log } from '../../logging/index.js';
 import { askThreadsNow, holdsAskThreads, keepsThreads, setAskThreads, type ThreadKeeper } from './keeps-threads.js';
 import { openNotWaiting, snoozedNow, watchedNow } from './thread-view.js';
-import { waitsForAnswer } from './thread-answer-facts.js';
+import { deliveryOpen, waitsForAnswer } from './thread-answer-facts.js';
 import { typedInBox } from './reads-nothing.js';
 import { isAskThread } from './ask-thread-mark.js';
 export { isAskThread };

@@ -69,6 +69,9 @@ describe('a merged thread\'s id names the thread it is under, at every way in', 
     // The developer fold under a reply draws its card lines: it writes nothing, and finds the thread
     // a merged id is under now from the chat's own threads (threadNow, their `was`).
     'web/src/components/sessions/hidden-card-lines-model.ts': 'shows them',
+    // Which replies of one turn hold its newest card of a thread, so the turn's fold leaves them out: ids of
+    // the same turn are compared with each other, and no thread is looked up by one.
+    'web/src/components/sessions/kept-cards.ts': 'asks only whether',
     // The chat's thread cards (threads_chat_cards): the reply cut into its threads' parts, by the id
     // each line wrote; the card that draws a part finds the thread that id is under now (threadNow).
     'src/lib/card-chat-pieces.ts': 'cuts them for the chat',

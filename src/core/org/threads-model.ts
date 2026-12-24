@@ -105,13 +105,13 @@ import { carryAnswer, normalizedAnswerOff, takeAnswerOff } from './thread-answer
 import { fileAnswer, letterAnswerMissing, THREAD_ANSWER_MAX, verifiedSource, withSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
 import { normalizeRequestFields, numberedHolds, stillHis, validTno } from './thread-requests.js';
 import { HANDED_TO_MAX } from './thread-handed-on.js';
-import { actMarked, heldForHisAct, heldOpen, mayFillHeld, personsReply, resultOfHandOff, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
+import { actMarked, deliveryOpen, heldForHisAct, heldOpen, mayFillHeld, personsReply, resultOfHandOff, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
 import { fullAnswer } from './thread-answer-earlier.js';
 import { owedBefore } from './reply-part.js';
 import { lastReactionAt, reactedSince } from './thread-reacted.js';
 export { fileAnswer, letterAnswerMissing, setAnswers, THREAD_ANSWER_MAX, verifiedSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
-// A reply he wrote himself: one rule, kept with the answer facts (thread-answer-facts.ts personsReply).
-export { answerShareable, personsReply } from './thread-answer-facts.js';
+// A reply he wrote himself, and one still on its way: one rule each, kept with the answer facts (thread-answer-facts.ts personsReply, deliveryOpen).
+export { answerShareable, deliveryOpen, personsReply } from './thread-answer-facts.js';
 import { cardAsksHim, closeSettles, namingOpenSubCards, reopenSettled, settledByWalnut } from './thread-settle.js';
 import { endedInHisWords } from './held-thread-model.js';
 import { closedByHim, closeStillOpens, opensForLine, reopened, reopenedState, settledUpdate } from './thread-closed-by.js';
@@ -177,11 +177,6 @@ export const CLOSED_KEEP_MS = 7 * 24 * 3600_000;
 
 export const THREAD_ID_RE = /^th-[a-f0-9]{6,32}$/;
 export const THREAD_MESSAGE_ID_RE = /^tm-[a-f0-9]{6,32}$/;
-
-/** His reply has not reached the owner's session yet. */
-export function deliveryOpen(m: Pick<ThreadMessage, 'delivery'>): boolean {
-  return m.delivery?.state === 'pending' || m.delivery?.state === 'claimed';
-}
 
 /**
  * The thread holds a reply of his not in its owner's session yet: whatever closed it, it is kept

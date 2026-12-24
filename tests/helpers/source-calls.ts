@@ -31,6 +31,18 @@ export function ifsOn(source: string, callee: string, file = 'source.ts'): strin
   return out
 }
 
+/** What each variable `name` is set to where it is declared, whole, without its comments. */
+export function variablesOf(source: string, name: string, file = 'source.ts'): string[] {
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
+  const out: string[] = []
+  const walk = (n: ts.Node): void => {
+    if (ts.isVariableDeclaration(n) && n.initializer && n.name.getText(sf) === name) out.push(printer.printNode(ts.EmitHint.Unspecified, n.initializer, sf))
+    ts.forEachChild(n, walk)
+  }
+  walk(sf)
+  return out
+}
+
 /** What each property `name:` of an object is set to, whole, without its comments. */
 export function propertiesOf(source: string, name: string, file = 'source.ts'): string[] {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)

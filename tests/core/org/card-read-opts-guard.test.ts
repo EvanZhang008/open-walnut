@@ -34,9 +34,10 @@ const STREAM_FILE = 'src/lib/card-stream.ts'
 /**
  * The modules that read as the live card does: it, and the chat's thread cards (threads_chat_cards,
  * src/lib/card-chat-pieces.ts), which cut a reply into the parts the live card would show: only web/src
- * imports either (tests/web/chat-cards-reader-guard.test.ts for the second).
+ * imports either (tests/web/chat-cards-reader-guard.test.ts for the second). So does the turn's fold, which keeps
+ * out the replies that hold a card: from the lines alone it must name the cards those parts would (kept-cards.ts).
  */
-const PAGE_READERS = [STREAM_FILE, 'src/lib/card-chat-pieces.ts']
+const PAGE_READERS = [STREAM_FILE, 'src/lib/card-chat-pieces.ts', 'web/src/components/sessions/kept-cards.ts']
 /** Calls that read no attribute a switch allows, or pass their caller's options on, and why. Keyed by file and the call's text. */
 const EXEMPT: Readonly<Record<string, string>> = {
   'src/lib/card-tag.ts readCardTags(text).tagged': 'hasCardLine: only whether a tag is there, read or not',

@@ -112,6 +112,8 @@ const WRITERS: Record<string, string[]> = {
   'src/core/org/thread-ack.ts': ['state:answered', 'state:pending', 'state:working', 'closed.reacted'],
   'src/core/org/thread-answer-ack.ts': ['state:working'],
   'src/core/org/thread-box-follow-up.ts': ['his message after the ask'],
+  // An explicit reopen of a thread Walnut closed that says no state and no words: it is open again as pending (settledUpdate).
+  'src/core/org/thread-closed-by.ts': ['state:pending'],
   'src/core/org/thread-complete-close.ts': ['closed.by:agent'],
   'src/core/org/thread-decision-fold.ts': ['state:answered', 'state:pending'],
   'src/core/org/thread-ended.ts': ['closed.by:agent'],

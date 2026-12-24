@@ -361,6 +361,7 @@ const EVENT_GATES: Record<string, string> = {
   'src/core/org/thread-benchmark.ts': 'a Threads benchmark pass in flight (counts only, no model), checked before each node and before its one write of rows; a run-now checks before it counts and before it writes; its clock itself is stopped by stopServer',
   'src/web/routes/org-threads-sweep-v1.ts': 'the sweep\'s "Acknowledge all before" in flight writes one node after another (read marks only): asked before each node\'s write, and the answer says what is left',
   'src/core/org/thread-compact-run.ts': 'a compact of a node\'s threads in flight (one model read a thread): asked after each read, before that thread\'s record is written',
+  'src/core/org/thread-describe.ts': 'a run that writes older threads\' descriptions in flight (one model read a thread): asked after each read, before that thread\'s record is written',
   'src/core/org/organize/close.action.ts': 'the Organize key\'s close of a node\'s seen threads in flight (a model read per batch of cards): asked after the reads, before the closes are written',
   'src/core/org/organize/merge.action.ts': 'the Organize key\'s merge proposals in flight (one model read): asked after the read, before the proposals are stored',
   'src/core/org/organize/stale.action.ts': 'the Organize key\'s request to the agents of stale cards in flight: asked before each send',

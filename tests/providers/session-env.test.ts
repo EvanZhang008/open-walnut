@@ -274,6 +274,17 @@ const OSASCRIPT_NO_APP = new Set([
   'src/providers/host-fix-core.ts', // the keychain's lock status through Security.framework
 ])
 
+/**
+ * A function defined at `def` that takes `'open'` as a word, no command: its parameter is typed as a set
+ * of words, one of them no launcher (`(state: 'open' | 'closed') =>`), and its body names no spawn or exec.
+ */
+function takesAWord(src: string, def: RegExpMatchArray): boolean {
+  const words = /^\s*(?:async\s*)?\(?\s*\w+\s*:\s*((?:'[^'\n]*'\s*\|\s*)+'[^'\n]*')/.exec(src.slice(def.index! + def[0].length))?.[1]
+  if (!words) return false
+  const launcher = new RegExp(`^'${LAUNCHER}'$`)
+  return words.split('|').some((w) => !launcher.test(w.trim())) && !/spawn|exec/i.test(src.slice(def.index!, def.index! + 800))
+}
+
 /** Every launch of an app in `src`: a spawn of `open`/`xdg-open` (by literal or by a const holding one), or a local wrapper called with one. */
 function appLaunches(file: string, src: string): Array<{ where: string; ok: boolean }> {
   const out: Array<{ where: string; ok: boolean }> = []
@@ -291,8 +302,11 @@ function appLaunches(file: string, src: string): Array<{ where: string; ok: bool
     if (SPAWNERS.has(callee) || callee === 'execImpl') { out.push({ where, ok: text.includes('appLaunchEnv(') || OSASCRIPT_NO_APP.has(where.replace(/:\d+$/, '')) }); continue }
     // A wrapper of this file (`function run(`, `const run = ... (`): its body must pass the env.
     // A name this file does not define is no launcher (an event name, a mode).
-    const def = new RegExp(String.raw`(?:function\s+${callee}\s*\(|(?:const|let)\s+${callee}\s*=)`).exec(src)
+    const defs = [...src.matchAll(new RegExp(String.raw`(?:function\s+${callee}\s*\(|(?:const|let)\s+${callee}\s*=)`, 'g'))]
+    // Two functions of a file may each hold one of that name: the nearest above the call is the one it calls.
+    const def = defs.filter((d) => d.index! < m.index!).at(-1) ?? defs[0]
     if (!def) continue
+    if (takesAWord(src, def)) continue
     out.push({ where, ok: src.slice(def.index, def.index + 800).includes('appLaunchEnv(') || OSASCRIPT_NO_APP.has(where.replace(/:\d+$/, '')) })
   }
   return out
@@ -315,6 +329,12 @@ describe('class guard: every app Walnut opens gets appLaunchEnv', () => {
       expect(src, f).toMatch(/osascript/)
       expect(src, f).not.toMatch(/\bApplication\(|tell application/i)
     }
+  })
+
+  it('the scanner passes over a function that takes the word open, never one that starts it', () => {
+    expect(appLaunches('/x.ts', "const n = (state: 'open' | 'closed') => rows.filter((r) => r.state === state).length\nn('open')")).toEqual([])
+    expect(appLaunches('/x.ts', "const run = (cmd: 'open' | 'pbcopy') => spawn(cmd, [])\nrun('open')").map((l) => l.ok)).toEqual([false])
+    expect(appLaunches('/x.ts', "const run = (cmd: 'open' | 'xdg-open') => start(cmd)\nrun('open')").map((l) => l.ok)).toEqual([false])
   })
 
   it('the scanner itself flags a launch without it', () => {

@@ -375,6 +375,14 @@ export function personsReply(m: { delivery?: { by?: string } }): boolean {
 }
 
 /**
+ * His reply has not reached the owner's session yet. Here, not in threads-model.ts (which re-exports
+ * it), so ask-threads.ts reads it without an import cycle through the model. Pure.
+ */
+export function deliveryOpen(m: { delivery?: { state?: string } }): boolean {
+  return m.delivery?.state === 'pending' || m.delivery?.state === 'claimed';
+}
+
+/**
  * His own words on a thread: a message he wrote himself (personsReply), never one a session filed
  * as his (`via: 'import'`, which keeps no author) nor a reply of his that never went. The one
  * reading of "his own words only": the decisions a task's threads carry read when he last wrote by

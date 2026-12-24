@@ -245,7 +245,8 @@ const seconds = Object.fromEntries((report.testResults ?? [])
   .map((f) => [fileKey(f.name), Math.round((f.endTime - f.startTime) / 1000)])
   .filter(([, s]) => Number.isFinite(s))
   .sort((a, b) => b[1] - a[1]));
-console.log(`Slowest files: ${Object.entries(seconds).slice(0, 8).map(([f, s]) => `${f} ${s}s`).join(', ')}`);
+const slowest = Object.entries(seconds).filter(([, s]) => s > 0).slice(0, 8);
+if (slowest.length) console.log(`Slowest files: ${slowest.map(([f, s]) => `${f} ${s}s`).join(', ')}`);
 
 // A collection error or a crashed worker pool can produce a valid report that
 // is missing files, which would otherwise read as "no new failures" and pass

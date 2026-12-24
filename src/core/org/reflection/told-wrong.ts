@@ -8,6 +8,7 @@
  * the chat and on his Threads, and names each fact it had told him that was wrong when it said it. Each stands on words
  * copied from the reply that takes it back, looked up there; the day's record lists them with where they stand.
  */
+import { hasWordsBeyondControl } from '../../../lib/walnut-control-text.js';
 import { log } from '../../../logging/index.js';
 import type { Task } from '../../types.js';
 import { answerObject } from './answer-json.js';
@@ -89,8 +90,8 @@ export async function toldSince(node: Task, from: string, deps: Pick<CandidateDe
   const sids = new Set([await sessionNowOf(node, deps), ...then, ...(await deps.readMessages(node.id)).filter((m) => m.at > from).map((m) => m.sid), ...cards.map((c) => c.sid)].filter((s): s is string => !!s));
   const read1 = await Promise.all([...sids].map((sid) => saidIn(sid, from, deps.readTranscript)));
   const chat = read1.flatMap((s) => s.told)
-    // The line between agents, alone, is hidden from him (lib/turn-end-marker.ts).
-    .filter((t) => t.text.replace(/<walnut-turn\b[^>]*>/g, '').trim());
+    // A reply of Walnut's own lines alone (the line between agents) is hidden from him.
+    .filter((t) => hasWordsBeyondControl(t.text));
   const said = chat.map((t) => normalizeForQuote(t.text)).join('\n');
   const seen = new Set<string>();
   const own = cards.filter((c) => { const k = normalizeForQuote(c.text); return !!k && !seen.has(k) && !!seen.add(k) && !said.includes(k); });

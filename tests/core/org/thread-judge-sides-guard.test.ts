@@ -18,6 +18,8 @@ const READS: Record<string, string> = {
   propose: 'meaningInput', whole: 'wholeInput', confirm: 'confirmInput', ask: 'askInput',
   // Compact's words for one thread's unread replies (thread-compact-run.ts): one card, no pair.
   compact: 'compactInput',
+  // A thread's description (thread-describe.ts) and whether its matter was finished (thread-unfinished.ts): one thread each, no pair.
+  describe: 'describeInput', unfinished: 'unfinishedInput',
 }
 const PAIR_BUILDERS = new Set(['judgeInput'])
 
@@ -25,6 +27,19 @@ function walk(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : e.name.endsWith('.ts') ? [path.join(dir, e.name)] : []))
 }
 const files = walk(SRC).map((f) => ({ rel: path.relative(ROOT, f), text: fs.readFileSync(f, 'utf8') }))
+
+/**
+ * The reads whose input was built a few lines above (`const input = <builder>(...)`, then `{ system, input, ... }`),
+ * each with that builder; one built in another function, or by no named builder, is not seen, and so fails below.
+ */
+function builtAbove(text: string): Array<{ read: string; builder: string }> {
+  return [...text.matchAll(/\bauditRead\('(\w+)',\s*\{(?:[^}]*?,)?\s*input,/g)].flatMap((m) => {
+    const above = text.slice(text.lastIndexOf('\n}\n', m.index) + 1, m.index)
+    const builder = [...above.matchAll(/\bconst input = ([^\n]*)/g)].at(-1)?.[1]
+    const name = builder && /^(\w+)\(/.exec(builder)?.[1]
+    return name ? [{ read: m[1]!, builder: name }] : []
+  })
+}
 
 describe('pair prompts keep each card on its side', () => {
   it('only pairRows writes the "<n>. A: ... B: ..." rows', () => {
@@ -39,7 +54,10 @@ describe('pair prompts keep each card on its side', () => {
     expect(body(merge, 'mergeInput')).toContain('pairRows(')
   })
   it('every shared read is listed with its builder, and a pair read takes a pair builder', () => {
-    const calls = files.flatMap((f) => [...f.text.matchAll(/auditRead\('(\w+)',\s*\{[^}]*?input:\s*(\w+)\(/g)].map((m) => ({ file: f.rel, read: m[1]!, builder: m[2]! })))
+    const calls = files.flatMap((f) => [
+      ...[...f.text.matchAll(/auditRead\('(\w+)',\s*\{[^}]*?input:\s*(\w+)\(/g)].map((m) => ({ read: m[1]!, builder: m[2]! })),
+      ...builtAbove(f.text),
+    ].map((c) => ({ file: f.rel, ...c })))
     const all = files.flatMap((f) => [...f.text.matchAll(/\bauditRead\('(\w+)'/g)].map((m) => `${f.rel} ${m[1]}`))
     // Every call site was read (an input the pattern above cannot see is a new shape: name it here).
     expect(calls.map((c) => `${c.file} ${c.read}`).sort()).toEqual(all.sort())

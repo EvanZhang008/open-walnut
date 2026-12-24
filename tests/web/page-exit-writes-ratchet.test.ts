@@ -46,6 +46,8 @@ const KNOWN: Record<string, 'client' | 'raw' | 'local'> = {
   'popout/useHomeSnapshots.ts': 'local', // the first page's snapshot goes to the parent frame by postMessage
   'components/common/FileContentView.tsx': 'local', // the unsaved text goes to localStorage and the IndexedDB draft store
   'components/sessions/useReadingPlace.ts': 'local', // the reading place it still owed goes to localStorage (reading-place.ts flushPlaces)
+  // Where each Threads list was read, still owed to this tab's sessionStorage: nothing goes to the server.
+  'components/org/thread-place-store.ts': 'local',
   // The folds' last action goes into localStorage; its server copy rides ui-prefs-sync's keepalive
   // flush, which carries it because the same write runs at visibilitychange to hidden, before pagehide.
   'components/tasks/useFoldStore.ts': 'local',

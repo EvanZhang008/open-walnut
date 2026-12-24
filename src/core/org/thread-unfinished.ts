@@ -21,6 +21,7 @@ import path from 'node:path';
 import { WALNUT_HOME } from '../../constants.js';
 import { log } from '../../logging/index.js';
 import { withoutCredentials } from '../credential-text.js';
+import { noteDiskAppend } from '../observability/disk-writes.js';
 import { auditRead, newMarker } from './thread-audit-call.js';
 import { closedBy } from './thread-closed-by.js';
 import { sortedThreads, type OrgThread, type ThreadMessage } from './threads-model.js';
@@ -124,6 +125,10 @@ export function unfinishedCases(node: string, threads: readonly OrgThread[]): { 
   return { cases, closedByHim, mergedUntitled };
 }
 
+/** The model's input for one thread: its parts that hold words, between marker lines. Pure. */
+const unfinishedInput = (parts: ReadonlyArray<[string, string]>, marker: string): string =>
+  [marker, ...parts.filter(([, text]) => text).map(([name, text]) => `${name}: ${text}`), marker].join('\n');
+
 /** The model's answer read, or null when it is not one. Pure. */
 export function readUnfinished(text: string | null): { state: 'finished' } | Pick<UnfinishedRow, 'state' | 'kind' | 'left'> | null {
   const json = text?.match(/\{[\s\S]*\}/)?.[0];
@@ -174,9 +179,7 @@ async function count(out: UnfinishedCount): Promise<void> {
   const copies = new Map<OrgThread, UnfinishedRow[]>();
   const lane = async (): Promise<void> => {
     for (let x = todo.shift(); x !== undefined; x = todo.shift()) {
-      const marker = newMarker();
-      const input = [marker, ...x.parts.filter(([, text]) => text).map(([name, text]) => `${name}: ${text}`), marker].join('\n');
-      const a = readUnfinished((await auditRead('unfinished', { system: UNFINISHED_PROMPT, input, taskId: x.c.node, maxTokens: READ_TOKENS, directMs: READ_MS })).text);
+      const a = readUnfinished((await auditRead('unfinished', { system: UNFINISHED_PROMPT, input: unfinishedInput(x.parts, newMarker()), taskId: x.c.node, maxTokens: READ_TOKENS, directMs: READ_MS })).text);
       if (!a) { out.unread++; continue; }
       out.read++;
       out.counts[x.c.how][a.state]++;
@@ -191,7 +194,11 @@ async function count(out: UnfinishedCount): Promise<void> {
     const file = path.join(WALNUT_HOME, 'org', 'threads-backup', 'unfinished', `${out.startedAt.replace(/[:.]/g, '-')}.jsonl`);
     await fsp.mkdir(path.dirname(file), { recursive: true });
     // One line per thread, so no write holds the loop for all of them.
-    for (const [thread, rows] of copies) await fsp.appendFile(file, `${JSON.stringify({ rows, thread })}\n`, { mode: 0o600 });
+    for (const [thread, rows] of copies) {
+      const line = `${JSON.stringify({ rows, thread })}\n`;
+      await fsp.appendFile(file, line, { mode: 0o600 });
+      noteDiskAppend(file, Buffer.byteLength(line));
+    }
     out.file = file;
   }
   log.task.info('unfinished threads: counted', { total: out.total, read: out.read, unread: out.unread, counts: out.counts, file: out.file });

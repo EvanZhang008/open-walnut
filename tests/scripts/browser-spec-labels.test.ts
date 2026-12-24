@@ -35,6 +35,8 @@ const BUILT_NAMES: Record<string, string> = {
   'Open in Team Chat': 'Open in <link handler title> (web/src/plugins/LinkCaptureHost.tsx), the handler link-capture.spec.ts installs',
   'View prompt: Compact replies': 'View prompt: <action name> (web/src/components/org/thread-organize-model.ts menuRows promptLabel), for the Organize key\'s Compact action',
   'View prompt: Close threads you have seen': 'View prompt: <action name> (web/src/components/org/thread-organize-model.ts menuRows promptLabel), for the Organize key\'s Close action',
+  'Make a separate request: "does the hose leak"': 'Make a separate request: "<his first words>" (web/src/components/org/RequestCard.tsx regroups), for the question request-response-card.spec.ts seeds',
+  'Put back into Request 2': 'Put back into Request <its number> (web/src/components/org/RequestCard.tsx regroups), for the Request that question was taken out of',
 }
 
 // `getByRole('menuitem', { name: ... })`: the name expression, up to the object's end.

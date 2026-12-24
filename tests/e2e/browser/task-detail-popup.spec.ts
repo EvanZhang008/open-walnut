@@ -277,8 +277,9 @@ test('the document survives resizing and a refused save, then opens its session 
     await expect(editor).toHaveAttribute('data-layout-identity', 'kept')
     await page.setViewportSize({ width: 1280, height: 860 })
     await expect(editor).toHaveAttribute('data-layout-identity', 'kept')
+    // Refused by the server (a 4xx): a 5xx is a server on its way back, and its save is sent again (keep-saving.ts).
     await page.route(`**/api/tasks/${TASK}/description`, (route) => route.request().method() === 'PUT'
-      ? route.fulfill({ status: 503, json: { error: 'Save refusal fixture' } })
+      ? route.fulfill({ status: 422, json: { error: 'Save refusal fixture' } })
       : route.continue())
     await editor.click()
     await page.keyboard.press('ControlOrMeta+End')

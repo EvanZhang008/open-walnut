@@ -90,7 +90,8 @@ describe('a thread card is compared by everything it shows', () => {
     const after = card.slice(at, card.indexOf('\n    }\n', at))
     // Drawn in one place, through the gate (`OrgWindowed` builds it only near his screen).
     expect(after.match(/\bdrawnCard\b/g)).toHaveLength(2)
-    expect(after).toMatch(/\n\s*drawnCard\.equatable\(\)\n/)
+    // Outside the gate only the card's own id for its fields (ReplyBox): a string, the same on every draw.
+    expect(after).toMatch(/\n\s*drawnCard\.equatable\(\)\.environment\(\\\.orgCardID, t\.id\)\n/)
   })
 })
 

@@ -37,6 +37,7 @@ const OWN_503_CODES: Record<string, string> = {
   storage_unavailable: 'the voice archive storage is not set up',
   plugin_starting: 'a plugin on its way up after a restart, or its server closing for the next one (plugin-boot-wait.ts)',
   server_restarting: 'this server began its own stop and cut a host call short: it says nothing about the host (host-exec-target.ts)',
+  stopping: 'this server is in its own stop for a leader switch and writes no more leader data: nothing was changed (homeWritesStopped)',
   exec_grants_unreadable: "Walnut's own grants file cannot be read whole",
   not_permitted: "this machine's door refused the call before anything was sent",
   held_notes_unavailable: "the held-notes store's own state: never opened here, its file unread, or its list past its deadline",

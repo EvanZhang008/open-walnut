@@ -73,12 +73,13 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(status5Of(await read(id), Date.now()).boxes[mine]).toBe('wip')
   })
 
-  it('his question on it settles nothing: WIP until the node answers and asks it again, then the same decision, with its choices', async () => {
+  it('his question on it ends it with nothing chosen: WIP until the node answers and asks it again, then the same decision, with its choices', async () => {
     const id = await decision()
     const q = await says(id, 'Why not one long trough?')
     expect((await reads(id)).head).toBe('read')
     expect(status5Of(await read(id), Date.now()).boxes[q]).toBe('wip')
-    expect((await asks(id)).every((r) => !r.acted)).toBe(true)
+    // Over, as any reply of his ends it: its asking is history (read, 'legacy'), and no choice was taken from his words.
+    expect(new Set((await asks(id)).map((r) => r.acted?.how))).toEqual(new Set(['legacy']))
     await answers(q, 'A trough does not fit the sill.')
     await write(id, { ...ASK, decision: 'same' })
     const t = await read(id)
