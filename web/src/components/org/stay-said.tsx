@@ -22,7 +22,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { StayInRow } from './message-keys';
 import { AnswerPlaceholder } from './OrgInlineAnswer';
 import { useChoiceHeld } from './useAckStay';
-import { cardGreyed } from './ack-stay';
+import { DECISION_BOX, boxGreyed, cardGreyed } from './ack-stay';
 import { useAckStaysFor } from './ack-stay-store';
 import { DecisionStayLabel, UndoneWord, undoneLive } from './stay-label';
 import { ownWords, sentOf, typedOf } from './stay-sent';
@@ -90,10 +90,11 @@ export function HeldField({ threadId, field, live = false }: { threadId: string;
   const m = useAckStaysFor(threadId);
   const sent = sentOf(m, threadId);
   const choiceHeld = useChoiceHeld(threadId);
-  // His words stand where he sent them from while the card stays greyed whole: the list's own record of them goes once the thread has them.
-  // Greyed alone, the decision's box says the stay's word and the field takes his next words.
+  // His words stand where he sent them from while the card stays greyed whole, or its decision alone by those words (another
+  // part of the card still unread by him): the list's own record of them goes once the thread has them.
+  // Greyed alone by a click, the decision's box says the stay's word and the field takes his next words.
   const [last, setLast] = useState<typeof sent>();
-  const typed = cardGreyed(m, threadId) ? typedOf(m, threadId) ?? (live && !sent && choiceHeld ? last : undefined) : undefined;
+  const typed = cardGreyed(m, threadId) || boxGreyed(m, threadId, DECISION_BOX) ? typedOf(m, threadId) ?? (live && !sent && choiceHeld ? last : undefined) : undefined;
   if (live && last !== typed) setLast(typed);
   const words = typed ?? null;
   const held = choiceHeld && !(live && !words);
