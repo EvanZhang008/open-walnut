@@ -254,10 +254,10 @@ describe('a reply that opens its threads', () => {
       await questionAfter(await resultEnds(rows, last))
       await vi.waitFor(async () => {
         const t = of((await readThreads(flow.taskId)).threads, glass)!
-        expect(t.messages.map((m) => m.answer?.text)).toEqual([FINAL])
+        expect(t.messages.map((m) => m.answer?.text)).toEqual([`${INTERIM}\n\n${FINAL}`])
       }, { timeout: 10_000, interval: 200 })
       const t = of((await readThreads(flow.taskId)).threads, glass)!
-      expect(JSON.stringify(t)).not.toContain(INTERIM)
+      expect(t.reply).toBe(`${INTERIM}\n\n${FINAL}`)
       expect(t.messages[0]!.answer?.interim).toBeUndefined()
       expect(t.state).toBe('answered')
       expect(t.latest).toBe('14 degrees at night: warm enough')
@@ -283,10 +283,10 @@ describe('a reply that opens its threads', () => {
     await streamPieces(piecesOf(last))
     await questionAfter(await resultEnds(rows, last))
     await vi.waitFor(async () => {
-      expect(of((await readThreads(flow.taskId)).threads, heap)!.messages.map((m) => m.answer?.text)).toEqual([FINAL])
+      expect(of((await readThreads(flow.taskId)).threads, heap)!.messages.map((m) => m.answer?.text)).toEqual([`${INTERIM}\n\n${FINAL}`])
     }, { timeout: 10_000, interval: 200 })
     const t = of((await readThreads(flow.taskId)).threads, heap)!
-    expect(JSON.stringify(t)).not.toContain(INTERIM)
+    expect(t.reply).toBe(`${INTERIM}\n\n${FINAL}`)
     expect(t.state).toBe('answered')
     expect(ridingKeys(SID).filter((k) => k.startsWith(`card-line:${heap}`))).toEqual([])
   }, 60_000)

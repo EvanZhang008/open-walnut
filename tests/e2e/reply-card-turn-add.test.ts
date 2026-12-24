@@ -73,7 +73,7 @@ describe('a turn of two messages for one thread, a Stop hook between them', () =
     await vi.waitFor(async () => { expect((await stored(id)).messages[0]?.answer?.text).toBe(`${first}\n\n${more}`) }, { timeout: 15_000, interval: 200 })
   }, 60_000)
 
-  it('holding words first: the later answer replaces them', async () => {
+  it('holding words first: they stay, once, and the later answer is added below them', async () => {
     await say('And how far apart do the lettuces go?')
     const rows = await cliTakes()
     const id = await cardOf(rows[0]!)
@@ -82,7 +82,7 @@ describe('a turn of two messages for one thread, a Stop hook between them', () =
     await stopHookContinues('Finish the answer.')
     await streamMessage([answer, '', line(id, 'thirty centimetres apart')].join('\n'))
     await resultEnds(rows, [answer, '', line(id, 'thirty centimetres apart')].join('\n'))
-    await vi.waitFor(async () => { expect((await stored(id)).messages[0]?.answer?.text).toBe(answer) }, { timeout: 15_000, interval: 200 })
+    await vi.waitFor(async () => { expect((await stored(id)).messages[0]?.answer?.text).toBe(`${HOLD}\n\n${answer}`) }, { timeout: 15_000, interval: 200 })
   }, 60_000)
 
   it('the later words repeat the answer whole and add to it: only the later words stay', async () => {
