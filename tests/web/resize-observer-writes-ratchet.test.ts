@@ -9,7 +9,8 @@
  * the glass composer's padding variable (useHeightVar); 2026-12-01, three more as Home folded away
  * for an app page, when the chat top's --sp-top-h (useTopFloat) and a dozen others still wrote inside
  * their callbacks. This reads each callback's source (an inline function, or the nearest function of
- * that name before it in the same file), leaves out what it hands to requestAnimationFrame, frameLater
+ * that name before it in the same file), leaves out what it hands to requestAnimationFrame, frameLater,
+ * a timer (setTimeout: its work never runs inside the delivery)
  * or a same-file helper that waits a frame, adds the same-file functions it calls (two calls deep),
  * and fails on a new one that writes a style, a CSS variable, a class, an attribute or `hidden`. It
  * does not follow imports or functions passed in as arguments (the one writer known to hide there, the
@@ -82,7 +83,7 @@ const WRITE = /\.style\.cssText\s*=|Object\.assign\(\s*[\w.]+\.style|\.style\[[^
 
 /** Whether a same-file function waits a frame before running what it is given (plugin-bounds' `frame`). */
 function defersLocally(src: string, name: string, before: number): boolean {
-  if (name === 'requestAnimationFrame' || name === 'frameLater') return true
+  if (name === 'requestAnimationFrame' || name === 'frameLater' || name === 'setTimeout') return true
   const def = definition(src, name, before)
   return !!def && /^[^=]*=\s*(?:\([^)]*\)|[\w$]+)\s*(?::[^=]*)?=>[\s\S]*requestAnimationFrame\(/.test(def) && /\bfn\b|\bcb\b|\bwork\b|\bthen\b/.test(def.slice(0, def.indexOf('=>')))
 }
@@ -91,7 +92,7 @@ function defersLocally(src: string, name: string, before: number): boolean {
 function undeferred(src: string, body: string, before: number): string {
   let out = ''
   let i = 0
-  const re = /(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(/g
+  const re = /(?<![\w$.])(?:window\.)?([A-Za-z_$][\w$]*)\s*\(/g
   let m: RegExpExecArray | null
   while ((m = re.exec(body))) {
     if (!defersLocally(src, m[1], before)) continue
@@ -256,6 +257,8 @@ describe('ResizeObserver callbacks that write layout wait a frame', () => {
     expect(writersIn("const ro = new ResizeObserver(() => setWide(el.clientWidth > 300))")).toBe(0)
     // A write beside an animation frame still counts; only what the frame holds waits.
     expect(writersIn("const ro = new ResizeObserver(() => { el.style.width = '1px'; requestAnimationFrame(() => {}) })")).toBe(1)
+    expect(writersIn("const place = () => { el.style.bottom = '1px' }\nconst soon = () => { t = window.setTimeout(() => place(), 200) }\nconst ro = new ResizeObserver(soon)")).toBe(0)
+    expect(writersIn("const ro = new ResizeObserver(() => { el.style.bottom = '1px'; setTimeout(() => {}, 0) })")).toBe(1)
     expect(writersIn("const ro = new ResizeObserver(() => { for (const p of parts) p.hidden = true })")).toBe(1)
     // Each hook's own `read`: the one before the observer, not the file's first.
     expect(writersIn("const read = () => { el.style.height = '1px' }\nconst later = frameLater(read)\nconst ro = new ResizeObserver(later)\nconst read = () => setOpen(true)\nconst ro2 = new ResizeObserver(read)")).toBe(0)

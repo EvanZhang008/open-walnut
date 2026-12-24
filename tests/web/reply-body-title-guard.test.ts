@@ -74,7 +74,7 @@ const SURFACES: { surface: string; file: string; wired: RegExp[] }[] = [
   { surface: 'the popped card, its summary', file: 'web/src/components/org/PoppedThreadCard.tsx',
     wired: [/const detailShown = detail \? bodyWithoutTitle\(detail, t\.title\) : detail;/, /const detailDrawn = detailShown \? bodyWithoutHead\(detailShown, headLine\) : detailShown;/, /text=\{detailDrawn \?\? ''\} shortLinks testId="org-thread-popped-summary"/] },
   { surface: 'the chat card, its words full, folded and light', file: 'web/src/components/sessions/chat-thread-card.tsx',
-    wired: [/const shown = bodyWithoutTitle\(words, title\);/, /const drawnWords = useMemo\(\(\) => bodyWithoutHead\(shown, headLine\), \[shown, headLine\]\);/, /<LightRowTail words=\{drawnWords\}/] },
+    wired: [/const shown = bodyWithoutTitle\(\w+, title\);/, /const drawnWords = useMemo\(\(\) => bodyWithoutHead\(shown, headLine\), \[shown, headLine\]\);/, /<LightRowTail words=\{drawnWords\}/] },
 ]
 
 describe('the rule: a reply body never says its title again', () => {

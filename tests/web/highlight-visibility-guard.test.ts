@@ -159,7 +159,7 @@ const HEADER = 'a header or bar: no painter marks its words';
 /** Hides nothing a painter marks (thread marks, pins, comments, find), with why. */
 const NO_PAINTED_WORDS: Record<string, string> = {
   // The status a greyed card or message had (ConversationStatus.tsx ConversationWord: a dot and a word of Walnut's own), its room kept.
-  'web/src/styles/thread-ack-stay.css :: :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-conversation-status': CONTROL,
+  'web/src/styles/thread-ack-stay.css :: :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-conversation-status:not(:where([data-waits] *))': CONTROL,
   // The same on a card in the chat, in the row of its keys.
   'web/src/styles/chat-thread-card.css :: .chat-thread-card-status[aria-hidden="true"]': CONTROL,
   // The status in the head of a card greyed whole, the same.

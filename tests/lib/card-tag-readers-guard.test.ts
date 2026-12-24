@@ -289,7 +289,6 @@ describe('3. a place with its own pattern for the tasks line or the agent-ack li
     },
     'src/core/history-parse.ts': { how: 'asks only whether to read the tasks line, off rows already split (part 2)' },
     'src/core/sessions/session-request-notify.ts': { how: 'tells an ack-only turn apart; the words it quotes go through the envelope kit\'s clip' },
-    'src/core/org/reflection/told-wrong.ts': { how: 'asks only whether a turn is more than the ack line, for a daily count: the words it hands on stay as he read them' },
     'src/lib/card-lines-out.ts': { how: 'asks only whether the reply as written may hold a tasks line to hold back from the developer\'s fold (withoutHeldLines)' },
   }
   const found = [...walk('src', /\.ts$/), ...walk('web/src', /\.tsx?$/)]
