@@ -16,8 +16,11 @@
  *
  * Bounded: at most BOOT_WINDOW_MAX_EVENTS kept, and streaming deltas (`*-delta`) apart, at most
  * BOOT_WINDOW_MAX_DELTAS, so a stream never pushes out a lifecycle event (a session:result). The oldest
- * of a kind goes first, said in the log once, and a replay counts what it lost. The window closes by
- * itself BOOT_WINDOW_MAX_MS after it opened if the boot never says it is done.
+ * of a kind goes first, said in the log once. What a subscriber lost is only what was addressed to it: a
+ * stream's deltas go to one subscriber, and a boot that dropped some of them cost the others nothing
+ * (2026-12-23: seven were warned about on every restart), so of a dropped event its address is kept, a
+ * small record bounded only by the window's time. The window closes by itself BOOT_WINDOW_MAX_MS after it
+ * opened if the boot never says it is done.
  */
 import type { BusEvent } from './event-bus.js'
 import { log } from '../logging/index.js'
@@ -29,6 +32,17 @@ export const BOOT_WINDOW_MAX_MS = 300_000
 const isDelta = (event: BusEvent) => event.name.endsWith('-delta')
 
 interface Kept { seq: number; event: BusEvent; delta: boolean }
+
+/** What is kept of a dropped event: whom it was for, not what it said. */
+export type EventAddress = Pick<BusEvent, 'name' | 'destinations' | 'reemit'>
+
+/** How a subscriber takes part in its replay. */
+export interface ReplayTaker {
+  /** Hand it one event; says whether it took it. */
+  hand: (event: BusEvent) => boolean
+  /** Whether an event with this address is for it (its own filter apart: that one reads the data). */
+  addressed: (event: EventAddress) => boolean
+}
 
 export class BootWindow {
   private open = false
@@ -43,6 +57,8 @@ export class BootWindow {
   /** Subscribers catching up: the next sequence number each is handed. */
   private cursors = new Map<string, number>()
   private dropped = { events: 0, deltas: 0 }
+  /** The dropped events' addresses, by sequence number: what a replay reads to count what it lost. */
+  private gone = new Map<number, EventAddress>()
   private timer: ReturnType<typeof setTimeout> | null = null
   /** The subscribers there when the last window closed (null while one is open, or before the first). */
   private closedWith: Set<string> | null = null
@@ -97,20 +113,22 @@ export class BootWindow {
   private dropOldest(delta: boolean): void {
     const i = this.kept.findIndex((k) => k.delta === delta)
     if (i < 0) return
-    this.kept.splice(i, 1)
+    const [{ seq, event }] = this.kept.splice(i, 1) as [Kept]
+    this.gone.set(seq, { name: event.name, destinations: event.destinations, ...(event.reemit ? { reemit: true } : {}) })
     if (delta) this.deltas--
     const first = delta ? this.dropped.deltas++ === 0 : this.dropped.events++ === 0
-    if (first) log.bus.warn('the boot window holds its most events of a kind: the oldest dropped', { kind: delta ? 'delta' : 'event', max: delta ? BOOT_WINDOW_MAX_DELTAS : BOOT_WINDOW_MAX_EVENTS })
+    // Deltas over their cap are the design (a busy boot streams thousands); a lifecycle event dropped is not.
+    if (first) log.bus[delta ? 'info' : 'warn']('the boot window holds its most events of a kind: the oldest dropped', { kind: delta ? 'delta' : 'event', max: delta ? BOOT_WINDOW_MAX_DELTAS : BOOT_WINDOW_MAX_EVENTS })
   }
 
-  /** A boot subscriber came that was not there: offer it what it missed, after its own setup (`hand` says whether it took one). */
-  joined(name: string, hand: (event: BusEvent) => boolean): void {
+  /** A boot subscriber came that was not there: offer it what it missed, after its own setup. */
+  joined(name: string, taker: ReplayTaker): void {
     if (!this.open) return
     const from = this.leftAt.get(name) ?? this.startSeq
     this.leftAt.delete(name)
     if (from >= this.nextSeq) return
     this.cursors.set(name, from)
-    setImmediate(() => this.drain(name, hand))
+    setImmediate(() => this.drain(name, taker))
   }
 
   /** A subscriber left: if it comes back during the window, it is handed what it missed from here. */
@@ -132,12 +150,13 @@ export class BootWindow {
     return lo
   }
 
-  private drain(name: string, hand: (event: BusEvent) => boolean): void {
+  private drain(name: string, { hand, addressed }: ReplayTaker): void {
     let next = this.cursors.get(name)
     if (next === undefined) return
     let handed = 0
     let offered = 0
     let lost = 0
+    const lostNames = new Set<string>()
     const names = new Set<string>()
     // Events its handlers emit meanwhile are kept and handed in this same loop, after the earlier ones;
     // one dropped meanwhile (a full window) is skipped, each read finds the next one kept.
@@ -146,7 +165,12 @@ export class BootWindow {
       const i = this.at(next)
       const entry = this.kept[i]
       if (!entry) break
-      lost += entry.seq - next
+      for (let seq = next; seq < entry.seq; seq++) {
+        const address = this.gone.get(seq)
+        if (!address || !addressed(address)) continue
+        lost++
+        if (lostNames.size < 30) lostNames.add(address.name)
+      }
       next = entry.seq + 1
       this.cursors.set(name, next)
       offered++
@@ -161,7 +185,7 @@ export class BootWindow {
     const bounded = offered >= 2 * (BOOT_WINDOW_MAX_EVENTS + BOOT_WINDOW_MAX_DELTAS)
     if (bounded) log.bus.warn('a replay stopped at its bound: a handler kept emitting what it is handed', { subscriber: name, offered, left: this.kept.length - this.at(next) })
     this.cursors.delete(name)
-    if (lost) log.bus.warn('a subscriber that came late missed boot events the window had dropped', { subscriber: name, lost })
+    if (lost) log.bus.warn('a subscriber that came late missed boot events the window had dropped', { subscriber: name, lost, names: [...lostNames] })
     // `names`: the kinds it took (its own routing rule picks among what was kept).
     if (handed) log.bus.info('boot events handed to a subscriber that came late', { subscriber: name, events: handed, names: [...names] })
     if (!this.open && this.cursors.size === 0) this.reset()
@@ -169,6 +193,7 @@ export class BootWindow {
 
   private reset(): void {
     this.kept = []
+    this.gone.clear()
     this.deltas = 0
     this.nextSeq = 0
     this.startSeq = 0

@@ -5,7 +5,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { BootWindow } from './event-bus-boot-window.js';
+import { BootWindow, type EventAddress } from './event-bus-boot-window.js';
 import { log } from '../logging/index.js';
 import type { EventPayloadMap } from './event-types.js';
 import { endHandlerMark, runMeasured, startHandlerMark, type HandlerMark } from './observability/bus-handler-memory.js';
@@ -478,11 +478,17 @@ export class EventBus {
     if (!bootReplay || had) return;
     // A boot subscriber that came during the boot: what it missed first, in order (event-bus-boot-window.ts).
     if (this.boot.isOpen()) {
-      this.boot.joined(name, (event) => {
-        const subscriber = this.subscribers.get(name);
-        if (!subscriber || !this.routes(subscriber, event)) return false;
-        this.invoke(subscriber, event, null);
-        return true;
+      this.boot.joined(name, {
+        hand: (event) => {
+          const subscriber = this.subscribers.get(name);
+          if (!subscriber || !this.routes(subscriber, event)) return false;
+          this.invoke(subscriber, event, null);
+          return true;
+        },
+        addressed: (event) => {
+          const subscriber = this.subscribers.get(name);
+          return !!subscriber && this.addressed(subscriber, event);
+        },
       });
     } else if (this.boot.cameAfterClose(name)) {
       // The boot should wait for it before it says it is done (tests/web/runners-held-at-boot-guard.test.ts).
@@ -500,6 +506,12 @@ export class EventBus {
 
   /** Whether `subscriber` gets `event` (the one routing rule, for an emit and a boot replay alike). */
   private routes(subscriber: Subscriber, event: BusEvent): boolean {
+    // Apply subscriber filter if present
+    return this.addressed(subscriber, event) && (!subscriber.filter || subscriber.filter(event));
+  }
+
+  /** The part of the rule that reads only the event's address (all that is left of one the boot window dropped). */
+  private addressed(subscriber: Subscriber, event: EventAddress): boolean {
     // Global subscribers skip re-emitted events (they already saw the original)
     if (subscriber.global && event.reemit) return false;
     // Global subscribers receive all events regardless of destinations
@@ -512,9 +524,7 @@ export class EventBus {
     // Guard on `global`: a non-global subscriber is already gated by destinations
     // above, and interest is only ever set via the options-object path, but the
     // explicit check keeps the intent clear and prevents future misuse.
-    if (subscriber.global && subscriber.interest && !subscriber.interest.some(p => event.name.startsWith(p))) return false;
-    // Apply subscriber filter if present
-    return !subscriber.filter || subscriber.filter(event);
+    return !(subscriber.global && subscriber.interest && !subscriber.interest.some(p => event.name.startsWith(p)));
   }
 
   /**

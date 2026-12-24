@@ -606,4 +606,34 @@ describe('the boot window', () => {
     expect(got[0]).toBe(EventNames.SESSION_RESULT);
     b.endBootWindow();
   });
+
+  it('only a subscriber the dropped events were for is said to have lost them', async () => {
+    const { BOOT_WINDOW_MAX_DELTAS, BOOT_WINDOW_MAX_EVENTS } = await import('../../src/core/event-bus-boot-window.js');
+    const { log } = await import('../../src/logging/index.js');
+    const warn = vi.spyOn(log.bus, 'warn');
+    try {
+      const b = new EventBus();
+      b.beginBootWindow();
+      // Both caps passed: 3 deltas and 2 lifecycle events go, each for main-ai alone.
+      for (let i = 0; i < BOOT_WINDOW_MAX_DELTAS + 3; i++) b.emit(EventNames.SESSION_TEXT_DELTA, {} as never, ['main-ai']);
+      expect(warn).not.toHaveBeenCalled();
+      for (let i = 0; i < BOOT_WINDOW_MAX_EVENTS + 1; i++) b.emit('x:fill', {}, ['main-ai']);
+      b.emit(EventNames.CONFIG_CHANGED, {} as never, ['*']);
+      const got: string[] = [];
+      const take = (name: string) => () => { got.push(name); };
+      b.subscribe('named-other', take('named-other'), BOOT);
+      b.subscribe('global-other', take('global-other'), { global: true, interest: ['config:'], bootReplay: true });
+      b.subscribe('global-stream', take('global-stream'), { global: true, interest: ['session:text'], bootReplay: true });
+      b.subscribe('main-ai', take('main-ai'), BOOT);
+      await vi.waitFor(() => expect(got.filter((n) => n === 'main-ai').length).toBe(BOOT_WINDOW_MAX_DELTAS + BOOT_WINDOW_MAX_EVENTS));
+      expect(got).toContain('named-other');
+      expect(got).toContain('global-other');
+      const lost = warn.mock.calls.filter(([m]) => String(m).includes('missed boot events')).map(([, d]) => d);
+      expect(lost).toEqual([
+        { subscriber: 'global-stream', lost: 3, names: [EventNames.SESSION_TEXT_DELTA] },
+        { subscriber: 'main-ai', lost: 5, names: [EventNames.SESSION_TEXT_DELTA, 'x:fill'] },
+      ]);
+      b.endBootWindow();
+    } finally { warn.mockRestore(); }
+  });
 });
