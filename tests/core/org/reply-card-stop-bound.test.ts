@@ -52,7 +52,6 @@ const CHECK_IMPORTS: Record<string, () => Promise<unknown>> = {
   './reply-card-apart.js': () => import('../../../src/core/org/reply-card-apart.js'),
   './reply-card-named.js': () => import('../../../src/core/org/reply-card-named.js'),
   './card-line-below.js': () => import('../../../src/core/org/card-line-below.js'),
-  './card-decision.js': () => import('../../../src/core/org/card-decision.js'),
 }
 
 describe('the Stop check\'s bound', () => {
