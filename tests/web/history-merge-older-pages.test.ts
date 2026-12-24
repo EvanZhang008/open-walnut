@@ -9,7 +9,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
-import { stitchHeldOlder, prependOlderPage, foldFullPayload, planDeltaMerge, mergeHistoryBackfill, cacheBehindScreen, copyBeatsScreen, heldForkPrefixIsStale, boundaryAfterFold, bindHeldStart, heldStartFor } from '../../web/src/hooks/history-merge';
+import { stitchHeldOlder, prependOlderPage, foldFullPayload, planDeltaMerge, mergeHistoryBackfill, cacheBehindScreen, copyBeatsScreen, heldForkPrefixIsStale, boundaryAfterFold, boundaryAfterDelta, bindHeldStart, heldStartFor } from '../../web/src/hooks/history-merge';
 
 interface Row { msgId?: string; timestamp?: string; role?: string; text?: string }
 
@@ -279,6 +279,20 @@ describe('a windowed fork\'s refresh (2026-11-17)', () => {
     expect(boundaryAfterFold(undefined, 40, 12)).toBe(12);
     expect(boundaryAfterFold(undefined, 10, 12)).toBeUndefined();
     expect(boundaryAfterFold(5, 40, 12)).toBe(45);
+  });
+
+  it('a delta\'s boundary counts the server\'s whole list; the held rows may start elsewhere', () => {
+    // All 8 rows held: the same index.
+    expect(boundaryAfterDelta({ forkBoundaryIndex: 6, total: 8, cursor: 8 }, 8, 6)).toBe(6);
+    // 100 rows left out above the 40 held (a lazy tail).
+    expect(boundaryAfterDelta({ forkBoundaryIndex: 110, total: 140, cursor: 140 }, 40, 10)).toBe(10);
+    // The fork starts among the rows left out: no held row carries its divider.
+    expect(boundaryAfterDelta({ forkBoundaryIndex: 60, total: 140, cursor: 140 }, 40, undefined)).toBeUndefined();
+    // 20 older rows held above the server's window: the cursor counts them, the server's list does not.
+    expect(boundaryAfterDelta({ forkBoundaryIndex: 5, total: 30, cursor: 50 }, 50, 25)).toBe(25);
+    // Silent on it: rows are only added below, so the held one stands.
+    expect(boundaryAfterDelta({ total: 9, cursor: 9 }, 9, 6)).toBe(6);
+    expect(boundaryAfterDelta({ total: 9, cursor: 9 }, 9, undefined)).toBeUndefined();
   });
 });
 

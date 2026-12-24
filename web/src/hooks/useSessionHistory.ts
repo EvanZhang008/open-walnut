@@ -17,7 +17,7 @@ import {
 } from '@/cache/session-cache';
 import { idbGetHistory } from '@/cache/history-idb';
 import { computeHistoryAnchor, collectUnsettledIds } from './history-anchor';
-import { planDeltaMerge, foldFullPayload, shiftedForkBoundary, prependOlderPage, mergeHistoryBackfill, sourceCountOf, cacheBehindScreen, copyBeatsScreen, heldForkPrefixIsStale, boundaryAfterFold, bindHeldStart, heldStartFor, type HeldFileStart } from './history-merge';
+import { planDeltaMerge, foldFullPayload, shiftedForkBoundary, prependOlderPage, mergeHistoryBackfill, sourceCountOf, cacheBehindScreen, copyBeatsScreen, heldForkPrefixIsStale, boundaryAfterFold, boundaryAfterDelta, bindHeldStart, heldStartFor, type HeldFileStart } from './history-merge';
 import { fillGap, gapIndex, liveGaps, type HistoryGap } from './history-gap';
 import { isPageHidden, visibleInterval } from '@/utils/page-visibility';
 import { personHasPressed } from '@/utils/press-served';
@@ -392,7 +392,6 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     setError(null);
     setStale(null);
     setLoadingFrom(null);
-    setForkBoundaryIndex(undefined);
     // Paging state belongs to one session; a version bump (turn boundary) keeps it.
     if (pagedSessionRef.current !== sessionId) {
       pagedSessionRef.current = sessionId;
@@ -466,7 +465,8 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
             if (full.stale) { setStale(full.staleReason ?? 'live read failed'); return; }
             setStale(null);
             const heldLen = messagesRef.current.length;
-            const folded = foldFullPayload(heldFor(full), full, foldOpts());
+            // The rows held here came from this chat's own reads: none are dropped (heldFor is for an open).
+            const folded = foldFullPayload(messagesRef.current, full, foldOpts());
             setMessages(folded.messages);
             setForkBoundaryIndex(foldedBoundary(full, folded));
             adoptInitialUserText(full.initialUserText);
@@ -537,10 +537,12 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
               return;
             }
             if (plan.kind === 'merged') {
+              const boundary = boundaryAfterDelta(result, plan.messages.length, forkBoundaryRef.current);
               setMessages(plan.messages);
+              setForkBoundaryIndex(boundary);
               setHistoryCache(sessionId, {
                 messages: plan.messages,
-                forkBoundaryIndex: result.forkBoundaryIndex ?? forkBoundaryIndex,
+                forkBoundaryIndex: boundary,
                 msgCount: plan.cursor,
                 baseOffset: baseOffsetRef.current,
                 initialUserText: initialUserTextRef.current,
@@ -553,7 +555,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
             // Server rebuilt (since out of range) → full replace (tail-sliced).
             diagnoseOrdering('refetch-full', sid, result.messages);
             const heldLen = messagesRef.current.length;
-            const folded = foldFullPayload(heldFor(result), result, foldOpts());
+            const folded = foldFullPayload(messagesRef.current, result, foldOpts());
             setMessages(folded.messages);
             setForkBoundaryIndex(foldedBoundary(result, folded));
             adoptInitialUserText(result.initialUserText);
@@ -595,6 +597,10 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
         });
       return () => { cancelled = true; controller.abort(); };
     }
+
+    // A first load says where the fork starts. A turn's delta keeps the held boundary: cleared at every
+    // turn's end, the fork divider left the chat until a reload (2026-12-23).
+    setForkBoundaryIndex(undefined);
 
     const stage = sessionOpenStageRecorder(sessionId);
     // Each full read speaks for the open waiting when it is SENT (a read held until Home shows goes

@@ -1,7 +1,8 @@
 /**
  * A fork boundary is counted from the payload's first row; a fold that keeps older held rows above
- * a windowed payload moves it down by them. Every site of web/src/hooks/useSessionHistory.ts that
- * stores a folded payload's boundary goes through shiftedForkBoundary (2026-11-08: Phase 1's kept
+ * a windowed payload moves it down by them. Every site of web/src/hooks/useSessionHistory.ts and of
+ * its twin web/src/cache/session-cache.ts that stores a payload's boundary goes through
+ * shiftedForkBoundary or a helper over it, a delta's through boundaryAfterDelta (2026-11-08: Phase 1's kept
  * view now sits under every windowed refresh of a remote session, so an unshifted boundary drew the
  * fork divider rows too early on every open).
  */
@@ -23,14 +24,14 @@ describe('fork boundary after a fold', () => {
     expect(shiftedForkBoundary(undefined, 2)).toBeUndefined();
   });
 
-  it('every boundary stored after a fold or backfill in the hook is shifted', () => {
-    const src = fs.readFileSync(path.join(__dirname, '../../web/src/hooks/useSessionHistory.ts'), 'utf8').split('\n');
+  it.each(['hooks/useSessionHistory.ts', 'cache/session-cache.ts'])('every boundary stored after a fold, a delta or a backfill in %s is shifted', (file) => {
+    const src = fs.readFileSync(path.join(__dirname, '../../web/src', file), 'utf8').split('\n');
     const bad: string[] = [];
     src.forEach((line, i) => {
-      if (!/foldFullPayload\(|mergeHistoryBackfill\(/.test(line)) return;
+      if (!/foldFullPayload\(|mergeHistoryBackfill\(|planDeltaMerge\(/.test(line)) return;
       for (let j = i + 1; j < Math.min(src.length, i + 30); j++) {
         if (/foldFullPayload\(|mergeHistoryBackfill\(/.test(src[j]!)) break;
-        if (/forkBoundaryIndex/.test(src[j]!) && /\.forkBoundaryIndex\b/.test(src[j]!) && !/shiftedForkBoundary\(/.test(src[j]!)) {
+        if (/forkBoundaryIndex/.test(src[j]!) && /\.forkBoundaryIndex\b/.test(src[j]!) && !/(?:shiftedForkBoundary|boundaryAfterFold|boundaryAfterDelta)\(/.test(src[j]!)) {
           bad.push(`${j + 1}: ${src[j]!.trim()}`);
         }
       }

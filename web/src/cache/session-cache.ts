@@ -45,7 +45,7 @@ import { promoteCompletedBlocks, buildIdOnlyEvidence, type DeltaEvidence } from 
 import { getFinishedAgentIds } from './finished-agents-store';
 import { noteSentBack } from '@/stream/sent-back';
 import { computeHistoryAnchor, collectUnsettledIds } from '@/hooks/history-anchor';
-import { planDeltaMerge, foldFullPayload } from '@/hooks/history-merge';
+import { planDeltaMerge, foldFullPayload, boundaryAfterFold, boundaryAfterDelta } from '@/hooks/history-merge';
 import type { HistoryGap } from '@/hooks/history-gap';
 import { recordFlight, trimStreamEvent } from '@/stream/flight-recorder';
 import { tracePhase } from '@/utils/main-thread-tracer';
@@ -666,7 +666,7 @@ function registerGlobalListeners(): void {
                 const folded = foldFullPayload(now.messages, full, { acrossGap: true, gaps: now.gaps });
                 historyCacheSet(sid, {
                   messages: folded.messages,
-                  forkBoundaryIndex: full.forkBoundaryIndex,
+                  forkBoundaryIndex: boundaryAfterFold(full.forkBoundaryIndex, folded.kept, now.forkBoundaryIndex),
                   msgCount: folded.cursor,
                   baseOffset: Math.max(0, folded.cursor - folded.messages.length),
                   initialUserText: full.initialUserText ?? cached?.initialUserText,
@@ -677,7 +677,7 @@ function registerGlobalListeners(): void {
           } else if (plan.kind === 'merged') {
             historyCacheSet(sid, {
               messages: plan.messages,
-              forkBoundaryIndex: r.forkBoundaryIndex ?? cached.forkBoundaryIndex,
+              forkBoundaryIndex: boundaryAfterDelta(r, plan.messages.length, cached.forkBoundaryIndex),
               msgCount: plan.cursor,
               baseOffset: cached.baseOffset ?? 0,
               initialUserText: cached.initialUserText,
@@ -695,7 +695,7 @@ function registerGlobalListeners(): void {
           const folded = foldFullPayload(now?.messages ?? [], r, { acrossGap: true, gaps: now?.gaps });
           historyCacheSet(sid, {
             messages: folded.messages,
-            forkBoundaryIndex: r.forkBoundaryIndex,
+            forkBoundaryIndex: boundaryAfterFold(r.forkBoundaryIndex, folded.kept, now?.forkBoundaryIndex),
             msgCount: folded.cursor,
             baseOffset: Math.max(0, folded.cursor - folded.messages.length),
             initialUserText: r.initialUserText ?? cached?.initialUserText,

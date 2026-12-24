@@ -7,6 +7,8 @@
  * empty column sent no delta at its turn's end (web/src/hooks/turn-end-read.ts). Review of the
  * fix: in the render where a chat moves from A to B, the bump still read B as a delta with A's
  * cursor (`cursor.at > 0`), a request aborted at once.
+ * And a fork keeps where it starts through a turn's end (2026-12-23: the bump cleared it and a delta
+ * never set it back, so the fork divider left the chat until a reload).
  * Rendered the way tests/web/home-away-chat-history-still.test.ts renders the hook.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -18,6 +20,13 @@ type Ask = { sessionId: string; since?: number; source?: string }
 const fake = vi.hoisted(() => ({
   asks: [] as Ask[],
   rows: {} as Record<string, unknown[]>,
+  /** Where a fork starts in its rows, as the server counts it: from the first row it has. */
+  forkAt: {} as Record<string, number>,
+  /** Rows an open leaves out above what it answers (the lazy tail). */
+  leftOut: {} as Record<string, number>,
+  /** What the page last kept of each session, for its next open. */
+  kept: {} as Record<string, { messages: unknown[]; forkBoundaryIndex?: number }>,
+  hold: null as Promise<void> | null,
 }))
 vi.mock('@/api/sessions', () => ({
   HISTORY_TAIL_LIMIT: 400,
@@ -26,15 +35,21 @@ vi.mock('@/api/sessions', () => ({
   fetchSessionHistory: async (sessionId: string, opts: { since?: number; source?: string } = {}) => {
     fake.asks.push({ sessionId, since: opts.since, source: opts.source })
     const rows = fake.rows[sessionId] ?? []
-    if (opts.since !== undefined) return { messages: rows.slice(opts.since), cursor: rows.length, delta: true }
-    return { messages: rows, cursor: rows.length, delta: false }
+    const forkAt = fake.forkAt[sessionId]
+    const at = (above: number) => (forkAt === undefined || forkAt < above ? {} : { forkBoundaryIndex: forkAt - above })
+    if (opts.since !== undefined) {
+      await fake.hold
+      return { messages: rows.slice(opts.since), cursor: rows.length, total: rows.length, delta: true, ...at(0) }
+    }
+    const above = fake.leftOut[sessionId] ?? 0
+    return { messages: rows.slice(above), cursor: rows.length, total: rows.length, delta: false, ...at(above) }
   },
   fetchSessionHistoryBefore: async () => ({ messages: [] }),
 }))
 vi.mock('@/cache/session-cache', () => ({
   trackSession: () => {},
   getHistoryCache: () => undefined,
-  setHistoryCache: () => {},
+  setHistoryCache: (sid: string, entry: { messages: unknown[]; forkBoundaryIndex?: number }) => { fake.kept[sid] = entry },
 }))
 vi.mock('@/cache/history-idb', () => ({ idbGetHistory: async () => null }))
 vi.mock('@/api/session-open-prime', () => ({ takeSessionOpenHistory: () => null }))
@@ -57,7 +72,7 @@ beforeAll(() => {
 let root: ReturnType<typeof createRoot> | undefined
 beforeEach(() => {
   fake.asks = []
-  fake.rows = {}
+  Object.assign(fake, { rows: {}, forkAt: {}, leftOut: {}, kept: {}, hold: null })
   vi.useFakeTimers()
   vi.stubGlobal('requestAnimationFrame', (cb: (t: number) => void) => setTimeout(() => cb(performance.now()), 16))
   vi.stubGlobal('cancelAnimationFrame', (id: ReturnType<typeof setTimeout>) => clearTimeout(id))
@@ -70,8 +85,10 @@ afterEach(async () => {
 })
 const frames = async (ms = 50) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
 
+let shown: { ids: unknown[]; forkAt?: number } = { ids: [] }
 function Chat({ sid, version }: { sid: string; version: number }) {
-  useSessionHistory(sid, version, true)
+  const { messages, forkBoundaryIndex } = useSessionHistory(sid, version, true)
+  shown = { ids: messages.map((m) => m.msgId), forkAt: forkBoundaryIndex }
   return null
 }
 const show = async (sid: string, version: number) => {
@@ -104,5 +121,52 @@ describe('useSessionHistory at a bump', () => {
     await show('s-b', 1)
     expect(deltas('s-b'), 'no delta of s-b with s-a\'s cursor').toEqual([])
     expect(fake.asks.some((a) => a.sessionId === 's-b'), 's-b is read by its first load').toBe(true)
+  })
+})
+
+describe('a fork through its turns\' ends', () => {
+  const row = (role: string, id: string) => ({ role, text: id, msgId: id })
+  const parent = [row('user', 'p-1'), row('assistant', 'p-2'), row('user', 'p-3'), row('assistant', 'p-4')]
+  const turn = (n: number) => [row('user', `f-${n}`), row('assistant', `f-${n}-answer`)]
+
+  it('its first turn, then the next: the boundary stays at its first message, while the read is out too', async () => {
+    fake.rows['s-fork'] = parent
+    fake.forkAt['s-fork'] = 4
+    await show('s-fork', 0)
+    expect(shown.forkAt).toBe(4)
+    for (const n of [1, 2]) {
+      let arrive = () => {}
+      fake.hold = new Promise((r) => { arrive = r })
+      fake.rows['s-fork'] = [...fake.rows['s-fork']!, ...turn(n)]
+      await show('s-fork', n)
+      expect(shown.forkAt, `turn ${n}, its read still out`).toBe(4)
+      arrive()
+      await frames()
+      expect(shown.ids.at(-1)).toBe(`f-${n}-answer`)
+      expect(shown.ids[shown.forkAt!]).toBe('f-1')
+    }
+  })
+
+  it('with rows left out above, the boundary shown and kept is the one of the rows held', async () => {
+    fake.rows['s-tail'] = [...parent, ...turn(1)]
+    fake.forkAt['s-tail'] = 4
+    fake.leftOut['s-tail'] = 3
+    await show('s-tail', 0)
+    fake.rows['s-tail'] = [...fake.rows['s-tail']!, ...turn(2)]
+    await show('s-tail', 1)
+    expect(shown.ids).toEqual(['p-4', 'f-1', 'f-1-answer', 'f-2', 'f-2-answer'])
+    expect(shown.forkAt).toBe(1)
+    expect(fake.kept['s-tail']!.messages).toHaveLength(5)
+    expect(fake.kept['s-tail']!.forkBoundaryIndex).toBe(1)
+  })
+
+  it('a chat moved to a session that is no fork keeps no boundary of the last one', async () => {
+    fake.rows['s-fork'] = [...parent, ...turn(1)]
+    fake.forkAt['s-fork'] = 4
+    fake.rows['s-plain'] = parent
+    await show('s-fork', 1)
+    expect(shown.forkAt).toBe(4)
+    await show('s-plain', 1)
+    expect(shown).toEqual({ ids: parent.map((m) => m.msgId), forkAt: undefined })
   })
 })

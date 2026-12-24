@@ -316,3 +316,18 @@ export function boundaryAfterFold(payloadBoundary: number | undefined, kept: num
   if (payloadBoundary != null) return shiftedForkBoundary(payloadBoundary, kept);
   return heldBoundary != null && heldBoundary < kept ? heldBoundary : undefined;
 }
+
+/**
+ * The fork boundary after a delta, in the `rows` held once it is in. A delta's own boundary counts
+ * the server's WHOLE list, while rows can be left out above the held ones (a lazy tail) or older
+ * pages held above the server's window; the two lists end on the same row, so it is counted from
+ * there. A fork that starts above the held rows has none in them. A delta that says nothing leaves
+ * the held one: rows are only added below it.
+ */
+export function boundaryAfterDelta(
+  result: { forkBoundaryIndex?: number; total?: number; cursor?: number }, rows: number, heldBoundary: number | undefined,
+): number | undefined {
+  if (result.forkBoundaryIndex == null) return heldBoundary;
+  const at = result.forkBoundaryIndex - ((result.total ?? result.cursor ?? rows) - rows);
+  return at >= 0 ? at : undefined;
+}

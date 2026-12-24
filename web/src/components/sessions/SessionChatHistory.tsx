@@ -610,6 +610,14 @@ type HistoryPart = { kind: 'msg'; m: SessionHistoryMessage; globalIndex: number;
       /** Pre-mapped stable array for the memoized SystemGroupRun (same reason). */
       systemMembers: SystemGroupMember[] };
 
+function ForkDivider() {
+  return (
+    <div className="session-fork-divider">
+      <span className="session-fork-divider-label">Forked session starts here</span>
+    </div>
+  );
+}
+
 function isTransparentStreamItem(item: TimelineItem): boolean {
   if (item.kind !== 'block') return false;
   const block = item.block;
@@ -5589,9 +5597,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
           {...threadWrapperProps(first.m.msgId ?? first.m.walnutMessageId, 'session-msg-bare')}
         >
           {!part.seeded && forkBoundaryIndex != null && first.globalIndex === forkBoundaryIndex && (
-            <div className="session-fork-divider">
-              <span className="session-fork-divider-label">Forked session starts here</span>
-            </div>
+            <ForkDivider />
           )}
           {!part.seeded && gapDivider(first.globalIndex)}
           {writtenReplies && <HiddenAsides ids={asideIdsOf(part)} />}
@@ -5648,9 +5654,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         {...threadWrapperProps(rowId)}
       >
         {!part.toolsAfter && forkBoundaryIndex != null && globalIndex === forkBoundaryIndex && (
-          <div className="session-fork-divider">
-            <span className="session-fork-divider-label">Forked session starts here</span>
-          </div>
+          <ForkDivider />
         )}
         {!part.toolsAfter && gapDivider(globalIndex)}
         {/* Hidden parts shown: what stands before this row, a reply sent back for its language first. */}
@@ -6966,9 +6970,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       )}
     >
       {!boundaryHistoryRun.seeded && forkBoundaryIndex != null && boundaryHistoryRun.members[0].globalIndex === forkBoundaryIndex && (
-        <div className="session-fork-divider">
-          <span className="session-fork-divider-label">Forked session starts here</span>
-        </div>
+        <ForkDivider />
       )}
       {!boundaryHistoryRun.seeded && gapDivider(boundaryHistoryRun.members[0].globalIndex)}
       {writtenReplies && <HiddenAsides ids={asideIdsOf(boundaryHistoryRun)} />}
@@ -7273,9 +7275,15 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // another parent, which would build it again and fold an open tool card shut
   // (2026-11-01, the user: "no flash, no change of format").
   const streamRows: React.ReactNode[] = [];
+  // The fork's first message is drawn here until history holds it, and its divider with it.
+  let forkDividerDue = boundaryHasForkDivider;
   streamNodes.forEach((node, i) => {
     if (node == null || node === false) return;
     const item = timeline[i];
+    if (forkDividerDue && item.kind !== 'indicator') {
+      forkDividerDue = false;
+      streamRows.push(<ForkDivider key="fork-divider" />);
+    }
     if (streamTopLevel.has(i) && item.kind === 'block') { streamRows.push(node); return; }
     const key = isValidElement(node) && node.key != null ? node.key : `at${i}`;
     streamRows.push(<div key={`live:${key}`} className={LIVE_ROW_CLASS}>{node}</div>);
