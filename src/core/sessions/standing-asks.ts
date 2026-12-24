@@ -43,6 +43,7 @@
  * task's ask off him until the place ends (standing-pointer.ts); the end note above is its one wake.
  */
 import { withoutCredentials } from '../credential-text.js';
+import { STATUS_QUESTION } from '../../lib/internal-lines.js';
 import { log } from '../../logging/index.js';
 import { snoozedUntil } from '../snooze.js';
 import { registerMemoryHolder } from '../observability/memory-ledger.js';
@@ -152,7 +153,7 @@ export function standingBody(gives: HisAnswer, keeps: HisAnswer, level: RepeatLe
     : `on the Needs you of ${flat(keeperTitle, 40)} (${keeps.node})`;
   const off = gives.threadId
     ? `close your card or move it out of needs (thread_update ${gives.threadId}) with one line naming that ${keeps.threadId ? 'card' : 'task'}`
-    : `report needs with same_as ${keeps.node} (turn end: FOR_USER_ASK_SAME)`;
+    : `report needs with same_as ${keeps.node} (task_report_set, or name it as the same decision in ${STATUS_QUESTION} after your turn)`;
   return [
     `You ask the user ${mine}: "${flat(gives.ask, ASK_MAX)}".`,
     // Another team's words quoted here: never a code or a password (credential-text.ts).

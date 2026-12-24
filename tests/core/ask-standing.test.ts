@@ -146,7 +146,7 @@ describe('the note', () => {
     expect(body).not.toContain('first (thread_get')
     expect(body).toContain('That place asked first')
     // The one way that takes it off him: needs, naming the place (standing-pointer.ts).
-    expect(body).toContain('report needs with same_as a1 (turn end: FOR_USER_ASK_SAME)')
+    expect(body).toContain('report needs with same_as a1 (task_report_set, or name it as the same decision in Walnut\'s status question after your turn)')
     expect(body).toContain('Walnut tells you his answer')
   })
 

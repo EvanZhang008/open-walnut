@@ -161,7 +161,8 @@ describe('a decision line later than the status answer\'s read', () => {
       ask_more: 'The garden plan needs one compost bin before the autumn leaves. I recommend wood: it lasts longer, but it costs twice the budget he set. Nobody else is touched.',
       user_kind: 'spending', user_kind_why: 'the wooden bin costs twice the budget he set',
     }, { taskId: mate, title: 'Compost helper' })
-    expect((await getTask(mate))!.status_report?.decision_owner).toEqual({ taskId: flow.taskId, decisionId: th.askId, askKey: askKey(ASK_BIN) })
+    // The pointer names the card too, with when it bound (decision-owner.ts): the card's answer is what the teammate is told.
+    expect((await getTask(mate))!.status_report?.decision_owner).toMatchObject({ taskId: flow.taskId, decisionId: th.askId, askKey: askKey(ASK_BIN), thread: th.id })
     // One card: the holder's thread; the teammate waits on it.
     await vi.waitFor(async () => {
       const [holder, other] = [(await getTask(flow.taskId))!, (await getTask(mate))!]
