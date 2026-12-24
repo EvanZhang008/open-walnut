@@ -210,7 +210,9 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   }, [tillInput]);
   // News ended a card's grey and it holds only its place: his next input in a Threads list outside it
   // lets it go where its state puts it, the frame after his press ends (let-go-input.ts, letPlacesGo).
-  useLetGoOnInput(tillInput && placedIds(m).length > 0, (inside) => {
+  // Never where he has the Clear all key (threads_ack_clear): there only his Clear all and his Undo end a stay
+  // (the user, 2026-12-23: "my page must stay static"), so a click or a key elsewhere moves no card he pressed.
+  useLetGoOnInput(tillInput && !clearOn && placedIds(m).length > 0, (inside) => {
     const go = letPlacesGo(latest.current, inside);
     if (!go.ids.length) return;
     noteReleased(go.ids);
