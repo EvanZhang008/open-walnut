@@ -852,44 +852,49 @@ describe('WS: session:batch-completed', () => {
 
   // 2026-12-24: a full answer that could not read a fork's sources (their host away) is the fork's own
   // rows alone, and it replaced the kept copy: the next open showed the fork with nothing it inherited.
-  it('a full answer that could not read a fork\'s sources leaves a kept copy that holds what the fork inherited', async () => {
+  // The first rule against that left the copy as it was, so the fork's new turns were in no copy.
+  it('a full answer that could not read a fork\'s sources adds the fork\'s new rows to a kept copy that holds what the fork inherited', async () => {
     const row = (msgId: string) => ({ role: 'assistant', text: msgId, msgId, timestamp: '' });
-    const ids = () => getHistoryCache('sid')!.messages.map((m) => m.msgId);
+    const ids = (sid = 'sid') => getHistoryCache(sid)!.messages.map((m) => m.msgId);
+    const unread = (...rows: string[]) => ({ messages: rows.map(row), delta: false, cursor: rows.length, total: rows.length, initialUserText: '', earlierNotReadable: 'Reconnecting to devbox' });
+    /** A turn ends, and the cache asks: again until the ask before it is over. */
+    const turnEnds = async (asks: number) => {
+      await vi.waitFor(() => {
+        fireEvent('session:batch-completed', { sessionId: 'sid' });
+        expect(mockFetchHistory).toHaveBeenCalledTimes(asks);
+      });
+    };
     trackSession('sid');
     setHistoryCache('sid', { messages: [row('p-1'), row('p-2'), row('f-1')], forkBoundaryIndex: 2, msgCount: 3, initialUserText: 'p-1' });
-    const unread = { messages: [row('f-1'), row('f-2')], delta: false, cursor: 2, total: 2, initialUserText: '', earlierNotReadable: 'Reconnecting to devbox' };
     mockFetchHistory
       // The delta cannot be placed (its cursor disagrees), so the whole list is read again...
       .mockResolvedValueOnce({ messages: [row('f-2')], delta: true, cursor: 9 })
-      // ...and that read could not reach the sources.
-      .mockResolvedValueOnce(unread);
+      // ...and that read could not reach the sources: the fork's own rows, one of them new.
+      .mockResolvedValueOnce(unread('f-1', 'f-2'));
     fireEvent('session:batch-completed', { sessionId: 'sid' });
-    await vi.waitFor(() => expect(mockFetchHistory).toHaveBeenCalledTimes(2));
-    // The cache took its answer before this line goes on: it asked for it first.
-    await mockFetchHistory.mock.results[1]!.value;
-    expect(ids()).toEqual(['p-1', 'p-2', 'f-1']);
-    expect(getHistoryCache('sid')).toMatchObject({ forkBoundaryIndex: 2, msgCount: 3, initialUserText: 'p-1' });
-
-    // The same answer in place of a delta: kept too. The read after it is asked from the kept cursor.
-    mockFetchHistory.mockResolvedValueOnce(unread);
-    fireEvent('session:batch-completed', { sessionId: 'sid' });
-    await vi.waitFor(() => expect(mockFetchHistory).toHaveBeenCalledTimes(3));
-    await mockFetchHistory.mock.results[2]!.value;
-    mockFetchHistory.mockResolvedValueOnce({ messages: [row('f-2')], delta: true, cursor: 4, total: 4, forkBoundaryIndex: 2 });
-    await vi.waitFor(() => {
-      fireEvent('session:batch-completed', { sessionId: 'sid' });
-      expect(mockFetchHistory).toHaveBeenCalledTimes(4);
-    });
-    expect(mockFetchHistory).toHaveBeenLastCalledWith('sid', expect.objectContaining({ since: 3 }));
     await vi.waitFor(() => expect(ids()).toEqual(['p-1', 'p-2', 'f-1', 'f-2']));
+    expect(mockFetchHistory).toHaveBeenCalledTimes(2);
+    expect(getHistoryCache('sid')).toMatchObject({ forkBoundaryIndex: 2, msgCount: 4, initialUserText: 'p-1' });
+
+    // Such an answer in place of a delta: its new row joins too, and nothing held goes.
+    mockFetchHistory.mockResolvedValueOnce(unread('f-1', 'f-2', 'f-3'));
+    await turnEnds(3);
+    await vi.waitFor(() => expect(ids()).toEqual(['p-1', 'p-2', 'f-1', 'f-2', 'f-3']));
+    expect(getHistoryCache('sid')).toMatchObject({ forkBoundaryIndex: 2, msgCount: 5, initialUserText: 'p-1' });
+
+    // The sources can be read again: the next delta is asked from the cursor kept, and placed.
+    mockFetchHistory.mockResolvedValueOnce({ messages: [row('f-4')], delta: true, cursor: 6, total: 6, forkBoundaryIndex: 2 });
+    await turnEnds(4);
+    expect(mockFetchHistory).toHaveBeenLastCalledWith('sid', expect.objectContaining({ since: 5 }));
+    await vi.waitFor(() => expect(ids()).toEqual(['p-1', 'p-2', 'f-1', 'f-2', 'f-3', 'f-4']));
     expect(getHistoryCache('sid')!.forkBoundaryIndex).toBe(2);
 
     // A copy that holds only the fork's own rows is replaced by such an answer, as by any other.
     setHistoryCache('own', { messages: [row('f-1')], msgCount: 1, initialUserText: '' });
     trackSession('own');
-    mockFetchHistory.mockResolvedValueOnce(unread);
+    mockFetchHistory.mockResolvedValueOnce(unread('f-1', 'f-2'));
     fireEvent('session:batch-completed', { sessionId: 'own' });
-    await vi.waitFor(() => expect(getHistoryCache('own')!.messages.map((m) => m.msgId)).toEqual(['f-1', 'f-2']));
+    await vi.waitFor(() => expect(ids('own')).toEqual(['f-1', 'f-2']));
   });
 
   it('ignores untracked sessions', () => {

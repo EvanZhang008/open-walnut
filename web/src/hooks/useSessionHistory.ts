@@ -185,6 +185,17 @@ function keepHeldStart(sessionId: string, bound: HeldFileStart | null): void {
 }
 
 /**
+ * Two reasons a fork's sources could not be read are one reason when they say the same sentence of
+ * the history storage: the raw detail after it can differ at every try, and a reason that only
+ * words itself anew must not start the early retries again (each is a full read).
+ */
+const sameUnreadReason = (a: string | null | undefined, b: string | null | undefined): boolean => {
+  if ((a ?? null) === (b ?? null)) return true;
+  const said = a ? storedHistoryFailure(a)?.words : undefined;
+  return !!said && !!b && said === storedHistoryFailure(b)?.words;
+};
+
+/**
  * The fork's source that holds what is above the rows held, from each session's last answer that
  * named one (history-merge.ts HeldOlderSource). Kept for the tab as `heldStarts` is, and used only
  * while the row it is bound to is still the oldest held.
@@ -352,28 +363,44 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   };
   // What every full-payload fold passes: hold on across a gap, and the gaps held.
   const foldOpts = () => ({ acrossGap: true, gaps: gapsRef.current, heldBoundary: forkBoundaryRef.current });
+  // Why a fork's sources could not be read for an answer, or that they could. The words held stay
+  // while an answer says the same sentence (sameUnreadReason).
+  const adoptEarlierNotReadable = (result: { earlierNotReadable?: string }) => {
+    const next = result.earlierNotReadable ?? null;
+    if (!sameUnreadReason(next, earlierNotReadableRef.current)) setEarlierNotReadable(next);
+  };
   // A full answer that became the top of the rows held says which transcript holds what is above them
   // (`olderFrom`), or that none but the session's own does. Rows kept above it keep what was said of them.
   // It also says whether the fork's sources could be read for it (`earlierNotReadable`): the next one
   // that could ends the line.
   const noteOlderSource = (result: SessionHistoryResult, folded: { messages: SessionHistoryMessage[]; kept: number }) => {
     const sid = sessionIdRef.current;
-    if (sid && folded.kept === 0) keepOlderSource(sid, bindOlderSource(folded.messages, result));
-    setEarlierNotReadable(result.earlierNotReadable ?? null);
+    if (sid && folded.kept === 0) {
+      keepOlderSource(sid, bindOlderSource(folded.messages, result));
+    } else if (sid && result.olderFrom && !olderSourceFor(folded.messages, olderSources.get(sid) ?? null)) {
+      // Rows kept above an answer that begins in a fork's source are older rows of that source's line.
+      // When nothing is known of them (a reload: what the tab knew is gone), the page above them is
+      // asked of the source the answer names, never of the fork's own transcript, whose start is
+      // joined with rows newer than they are.
+      keepOlderSource(sid, bindOlderSource(folded.messages, { messages: folded.messages, olderFrom: result.olderFrom }));
+    }
+    adoptEarlierNotReadable(result);
   };
   // Every full answer goes through here before it is folded in: one that could not read a fork's
-  // sources never replaces rows of an answer that did (history-merge.ts keptOverUnreadSources).
+  // sources never replaces rows of an answer that did, it only adds the fork's new rows below them
+  // (history-merge.ts keptOverUnreadSources; `whole`: for the reader that takes the whole list).
   // Applied as the first line of the answer's own handler, never as a `.then` of its own: that runs
   // the handler one step later, and a read that starts in between asks again for the rows this
   // answer brought (tests/web/history-read-before-render.test.ts).
-  const keptOverUnread = (result: SessionHistoryResult): SessionHistoryResult => keptOverUnreadSources(result, {
+  const keptOverUnread = (result: SessionHistoryResult, whole = false): SessionHistoryResult => keptOverUnreadSources(result, {
+    messages: messagesRef.current,
     forkBoundaryIndex: forkBoundaryRef.current,
     earlierInSource: earlierInSourceRef.current,
     initialUserText: initialUserTextRef.current,
-  });
+  }, whole);
   // The fork's sources still cannot be read, for the same reason, and its own rows are the ones held.
   const unreadAsHeld = (result: SessionHistoryResult): boolean => !!result.earlierNotReadable
-    && result.earlierNotReadable === earlierNotReadableRef.current
+    && sameUnreadReason(result.earlierNotReadable, earlierNotReadableRef.current)
     && keepEqual(messagesRef.current, result.messages) === messagesRef.current;
   // Held rows of an older server's [ancestors][window] fork answer never stay above a fresh one.
   const heldFor = (result: SessionHistoryResult): SessionHistoryMessage[] => {
@@ -1275,7 +1302,8 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     const heldAtStart = messagesRef.current;
     fetchSessionHistory(sessionId)
       .then((result) => {
-        result = keptOverUnread(result);
+        // The whole list is not to be had while the fork's sources cannot be read: the rows held stay.
+        result = keptOverUnread(result, true);
         if (sessionIdRef.current !== sessionId || result.stale) return;
         const current = messagesRef.current;
         const merged = current !== heldAtStart
@@ -1288,7 +1316,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
         setGaps(mergedGaps);
         // The whole list: its first row is the first held, and what is above it is where the answer says.
         keepOlderSource(sessionId, bindOlderSource(merged, result));
-        setEarlierNotReadable(result.earlierNotReadable ?? null);
+        adoptEarlierNotReadable(result);
         setForkBoundaryIndex(shiftedForkBoundary(result.forkBoundaryIndex, merged.length - result.messages.length));
         setEarlierInSource(!!result.earlierInSource);
         adoptInitialUserText(result);

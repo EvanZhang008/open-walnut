@@ -57,6 +57,17 @@ describe('the line at the top of a fork\'s rows', () => {
     expect(chat.match(/what="earlier"/g)).toHaveLength(1)
     expect(src('SessionPanel.tsx')).toContain('forkSourceId={session?.forkedFromSessionId}')
   })
+
+  // 2026-12-24 review: a fork with no row of its own yet, opened while its sources could not be read,
+  // drew "No messages yet. Send a message below to start this conversation." beside the line that
+  // says its earlier messages cannot be loaded right now.
+  it('a fork with no row yet does not say "No messages yet" beside the line that its sources cannot be read', () => {
+    const chat = readFileSync(join(__dirname, '../../web/src/components/sessions/SessionChatHistory.tsx'), 'utf8')
+    expect(chat).toContain("const showsEmpty = nothingToShow && earlierLine !== 'not-readable';")
+    // The empty state is drawn by that one name, and the word that the history is shown does not wait for it.
+    expect(chat.match(/\{showsEmpty && \(/g)).toHaveLength(1)
+    expect(chat).toMatch(/: nothingToShow \|\| !!error \? false/)
+  })
 })
 
 it('a fork that says so has no first message of its conversation to pin: the panel leaves its own first row out', () => {

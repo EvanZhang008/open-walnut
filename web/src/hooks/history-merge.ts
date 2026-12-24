@@ -440,8 +440,8 @@ export function earlierAfterOlderPage(page: { earlierInSource?: boolean }, held:
   return page.earlierInSource ?? (held && added === 0);
 }
 
-/** What a reader holds beside its rows that only an answer which read the fork's sources says. */
-export interface HeldForkAnswer { forkBoundaryIndex?: number; earlierInSource?: boolean; initialUserText?: string }
+/** A fork's rows as a reader holds them, and what only an answer which read the fork's sources says beside them. */
+export interface HeldForkAnswer { messages?: readonly RowIdentity[]; forkBoundaryIndex?: number; earlierInSource?: boolean; initialUserText?: string }
 
 /**
  * Whether what a reader holds came from an answer that read the fork's sources. Such an answer
@@ -453,18 +453,56 @@ export function holdsSourcesRead(held: HeldForkAnswer): boolean {
   return (held.forkBoundaryIndex ?? 0) > 0 || !!held.earlierInSource || !!held.initialUserText;
 }
 
+/** A full history answer as keptOverUnreadSources reads it. */
+type FullAnswer = {
+  messages: RowIdentity[]; stale?: boolean; staleReason?: string; earlierNotReadable?: string;
+  windowed?: boolean; cursor?: number; forkBoundaryIndex?: number; earlierInSource?: boolean; initialUserText?: string;
+};
+
 /**
  * A full answer whose fork's sources could not be read now is the fork's own rows alone. A reader
- * that holds an answer which read them keeps what it holds: the answer becomes a read that failed
- * (stale, no rows, its words the reason), which every reader of a full answer keeps its rows
- * through and asks again after. Only a reader that holds no such answer takes the rows, and shows
- * above them why nothing earlier is there.
+ * that holds an answer which read them keeps what it holds above the last row of the answer it
+ * holds too, and takes the answer from that row on: the answer becomes a later stretch of the
+ * list (`windowed`), which every reader of a full answer lays below the rows it holds
+ * (foldFullPayload), the fork's place and its first message as held. So the fork's new turns show
+ * while its sources are away, and what it inherited stays on screen.
+ *   - A reader told that the fork's earlier part is in its source holds the fork's own rows as
+ *     this answer does: it takes them, and keeps that line.
+ *   - `whole`: a reader that takes the answer for the whole list ("Load earlier" of a lazy tail)
+ *     has no use for a stretch of it. For it the answer is a read that failed, and its rows stay.
+ *   - The answer stands as it is, the fork's own rows under the line that says why nothing earlier
+ *     is there, when the two share no row, and when a row held below the shared one is further up
+ *     in the answer: a line the fork queued above its copy, which only the server's join places.
+ * A reader that holds no such answer takes the rows as they are, under that line.
  * 2026-12-24: such an answer replaced the rows held, so an open fork lost what it inherited and
- * its divider while its source's host was away, and got them back at the next good read.
+ * its divider while its source's host was away. The first rule against that kept the rows held
+ * and took nothing: a fork showed no new turn until its sources could be read again.
  */
-export function keptOverUnreadSources<R extends { messages: unknown[]; stale?: boolean; staleReason?: string; earlierNotReadable?: string }>(
-  result: R, held: HeldForkAnswer | undefined,
-): R {
+export function keptOverUnreadSources<R extends FullAnswer>(result: R, held: HeldForkAnswer | undefined, whole = false): R {
   if (!result.earlierNotReadable || result.stale || !held || !holdsSourcesRead(held)) return result;
-  return { ...result, messages: [], stale: true, staleReason: result.earlierNotReadable, earlierNotReadable: undefined };
+  if (whole) return { ...result, messages: [], stale: true, staleReason: result.earlierNotReadable, earlierNotReadable: undefined };
+  // Of the fork's sources the answer knows nothing: what the reader holds of them stands.
+  const asHeld = { initialUserText: undefined, earlierNotReadable: undefined };
+  if (held.earlierInSource) return { ...result, ...asHeld, earlierInSource: true };
+  const rows = held.messages ?? [];
+  const heldAt = new Map<string, number>();
+  rows.forEach((m, i) => { const k = rowKey(m); if (k && !heldAt.has(k)) heldAt.set(k, i); });
+  const placeOf = (m: RowIdentity): number => { const k = rowKey(m); return (k ? heldAt.get(k) : undefined) ?? -1; };
+  let from = result.messages.length - 1;
+  while (from >= 0 && placeOf(result.messages[from]!) < 0) from--;
+  if (from < 0) return result;
+  const at = placeOf(result.messages[from]!);
+  const furtherUp = new Set(result.messages.slice(0, from).map(rowKey));
+  if (rows.slice(at + 1).some((m) => furtherUp.has(rowKey(m) ?? ''))) return result;
+  // The fork's place: the held one while it is above the shared row (boundaryAfterFold keeps it),
+  // else counted from that row, the first of the stretch: the row itself, or the one after it
+  // when it is the last row the fork copied.
+  const boundary = held.forkBoundaryIndex;
+  return {
+    ...result, ...asHeld,
+    messages: result.messages.slice(from),
+    windowed: true,
+    cursor: undefined,
+    forkBoundaryIndex: boundary == null || boundary < at ? undefined : boundary === at ? 0 : 1,
+  };
 }

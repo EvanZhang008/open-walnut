@@ -662,8 +662,9 @@ function registerGlobalListeners(): void {
                 if (full.stale) return;
                 // A windowed tail must not drop the older pages the cache already holds.
                 const now = historyCache.get(sid) ?? cached;
-                // Nor an answer that could not read a fork's sources a copy that holds what it inherited.
-                if (keptOverUnreadSources(full, now).stale) return;
+                // Nor an answer that could not read a fork's sources a copy that holds what it inherited:
+                // such an answer only adds the fork's new rows below it.
+                full = keptOverUnreadSources(full, now);
                 const folded = foldFullPayload(now.messages, full, { acrossGap: true, gaps: now.gaps, heldBoundary: now.forkBoundaryIndex });
                 historyCacheSet(sid, {
                   messages: folded.messages,
@@ -695,8 +696,9 @@ function registerGlobalListeners(): void {
           // Full payload (no cache yet, or since out of range → rebuild).
           // May be tail-sliced: cursor counts the messages we did NOT receive.
           const now = historyCache.get(sid) ?? cached;
-          // The copy kept stays when it holds what a fork inherited and this answer could not read its sources.
-          if (keptOverUnreadSources(r, now).stale) return;
+          // The copy kept stays when it holds what a fork inherited and this answer could not read its
+          // sources: such an answer only adds the fork's new rows below it.
+          r = keptOverUnreadSources(r, now);
           const folded = foldFullPayload(now?.messages ?? [], r, { acrossGap: true, gaps: now?.gaps, heldBoundary: now?.forkBoundaryIndex });
           historyCacheSet(sid, {
             messages: folded.messages,

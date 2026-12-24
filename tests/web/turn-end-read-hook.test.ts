@@ -332,6 +332,24 @@ describe('a fork whose source is read at the fork point', () => {
     expect(fake.pageAsks).toEqual([{ sessionId: 's-own', before: at(10), beforeId: 'f-1', from: 's-own' }])
   })
 
+  // 2026-12-24 review: after a reload the tab no longer knows which transcript holds what is above the
+  // rows it kept (older pages of the source, read in before). The answer's rows went below them, the
+  // source it named was bound to no row, and the next older page was asked of the fork's own
+  // transcript, whose start is joined with rows newer than the ones held.
+  it('a copy kept with older rows of the source above the answer: the page above them is asked of the source the answer names', async () => {
+    fake.held['s-kept'] = { messages: [...olderPage, ...inherited, ...own], forkBoundaryIndex: 4, msgCount: 6 }
+    fake.rows['s-kept'] = [...inherited, ...own]
+    fake.forkAt['s-kept'] = 2
+    fake.olderFrom['s-kept'] = 'src-1'
+    fake.pages['src-1'] = { messages: [row('user', 'p-0', 0)], reachedStart: true }
+    await show('s-kept', 0)
+    expect(shown).toEqual({ ids: ['p-1', 'p-2', 'p-3', 'p-4', 'f-1', 'f-1-answer'], forkAt: 4, earlier: false })
+    await act(async () => { more.loadEarlier() })
+    await frames()
+    expect(fake.pageAsks).toEqual([{ sessionId: 's-kept', before: at(1), beforeId: 'p-1', from: 'src-1' }])
+    expect(shown.ids[0]).toBe('p-0')
+  })
+
   // 2026-12-24: the page kept, from an older answer, the fork's own first row as the conversation's first
   // message (a line it queued, a compaction summary), and an answer that named none left it there.
   it('takes the first message its answer names, an empty one too, over the one it kept', async () => {

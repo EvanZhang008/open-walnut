@@ -4,11 +4,13 @@
  * tests/web/routes/sessions-history-fork-unread.test.ts). The page shows the line "Earlier
  * messages can't be loaded right now" above them, asks again by itself on the retry it already
  * has for a failed read, and what the fork inherited takes the line's place with no reload.
- * A page that holds an answer which read the sources keeps it through the failed read.
+ * A page that holds an answer which read the sources keeps what it holds through the failed read,
+ * and takes from it only the fork's rows that follow the last row both hold.
  *
  * 2026-12-24: such an answer replaced the rows held, so an open fork lost what it inherited and
  * its divider while its source's host was away; a fork opened meanwhile showed its own rows with
- * nothing to say that an earlier part exists.
+ * nothing to say that an earlier part exists. The first rule against that kept the rows held and
+ * took nothing of the answer: a fork showed no new turn until its sources could be read again.
  *
  * The real useSessionHistory, rendered the way tests/web/turn-end-read-hook.test.ts renders it.
  * Mocked: the history API (answers as the server gives them) and the page's kept copies.
@@ -19,7 +21,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
-import { holdsSourcesRead, keptOverUnreadSources } from '../../web/src/hooks/history-merge'
+import { boundaryAfterFold, foldFullPayload, holdsSourcesRead, keptOverUnreadSources } from '../../web/src/hooks/history-merge'
+import { HISTORY_STORAGE_UNREADABLE } from '../../src/core/history-remote/stored-history-words'
 
 type Row = { msgId: string; role: string; text: string; timestamp: string }
 type Kept = { messages: Row[]; forkBoundaryIndex?: number; earlierInSource?: boolean; msgCount: number; baseOffset?: number; initialUserText?: string }
@@ -31,6 +34,8 @@ const fake = vi.hoisted(() => ({
   own: [] as Row[],
   /** Why the fork's sources cannot be read now; null when they can. */
   unread: null as string | null,
+  /** Each answer words that reason anew: the same sentence, then a raw detail of its own. */
+  rewords: false,
   /** The sources can be read, but not at the fork point: the earlier part is in the source. */
   inSource: false,
   /** Why the fork's own transcript cannot be read now either (the answer is the copy the server kept); null when it can. */
@@ -57,7 +62,7 @@ vi.mock('@/api/sessions', () => ({
       return { messages: fresh(whole.slice(opts.since)), cursor: whole.length, total: whole.length, delta: true, forkBoundaryIndex: fake.inherited.length }
     }
     const ownOnly = { messages: fresh(fake.own), cursor: fake.own.length, total: fake.own.length, delta: false, initialUserText: '' }
-    if (fake.unread) return { ...ownOnly, earlierNotReadable: fake.unread }
+    if (fake.unread) return { ...ownOnly, earlierNotReadable: fake.rewords ? `${fake.unread} request ${fake.asks.length}` : fake.unread }
     if (fake.inSource) return { ...ownOnly, earlierInSource: true }
     return { messages: fresh(whole), cursor: whole.length, total: whole.length, delta: false, forkBoundaryIndex: fake.inherited.length, initialUserText: 'the first message' }
   },
@@ -96,7 +101,7 @@ beforeAll(() => {
 
 let root: ReturnType<typeof createRoot> | undefined
 beforeEach(() => {
-  Object.assign(fake, { asks: [], inherited: [...inherited], own: [...own], unread: null, inSource: false, whole: null, held: undefined, kept: [] })
+  Object.assign(fake, { asks: [], inherited: [...inherited], own: [...own], unread: null, rewords: false, inSource: false, whole: null, held: undefined, kept: [] })
   vi.useFakeTimers()
   vi.stubGlobal('requestAnimationFrame', (cb: (t: number) => void) => setTimeout(() => cb(performance.now()), 16))
   vi.stubGlobal('cancelAnimationFrame', (id: ReturnType<typeof setTimeout>) => clearTimeout(id))
@@ -108,12 +113,12 @@ afterEach(async () => {
   vi.useRealTimers()
 })
 
-/** What the hook shows: the rows, where the fork begins, which line stands above them, and the banner of a read that failed. */
-let shown: { ids: string[]; forkAt?: number; inSource: boolean; unread: string | null; first?: string; stale: string | null } = { ids: [], inSource: false, unread: null, stale: null }
+/** What the hook shows: the rows, where the fork begins, which line stands above them, the banner of a read that failed, and whether "Load earlier" is offered. */
+let shown: { ids: string[]; forkAt?: number; inSource: boolean; unread: string | null; first?: string; stale: string | null; older: boolean } = { ids: [], inSource: false, unread: null, stale: null, older: false }
 let tryAgain: () => void = () => {}
 function Chat({ version }: { version: number }) {
   const h = useSessionHistory(SID, version, true)
-  shown = { ids: h.messages.map((m) => m.msgId!), forkAt: h.forkBoundaryIndex, inSource: h.earlierInSource, unread: h.earlierNotReadable, first: h.initialUserText, stale: h.stale }
+  shown = { ids: h.messages.map((m) => m.msgId!), forkAt: h.forkBoundaryIndex, inSource: h.earlierInSource, unread: h.earlierNotReadable, first: h.initialUserText, stale: h.stale, older: h.olderHidden > 0 || h.olderWindowed }
   tryAgain = h.retryEarlier
   return null
 }
@@ -152,6 +157,24 @@ describe('a fork opened while its sources cannot be read', () => {
     const done = fullReads()
     await pass(30_000)
     expect(fullReads()).toBe(done)
+  })
+
+  // 2026-12-24 review: the reason was compared whole, raw detail included. A storage that words its
+  // detail anew at every try (a request id) restarted the early retries each time: a full read
+  // every 1.5 s for as long as the page was open.
+  it('a reason that only words its detail anew is the same reason: the tries slow down, and the words shown stay', async () => {
+    fake.unread = HISTORY_STORAGE_UNREADABLE
+    fake.rewords = true
+    await show(0)
+    const first = shown.unread
+    expect(first).toContain(HISTORY_STORAGE_UNREADABLE)
+    // The early tries (five in the first 8 s), then one every 10 s.
+    await pass(8_000)
+    const early = fullReads()
+    await pass(30_000)
+    expect(fullReads() - early).toBeLessThanOrEqual(4)
+    expect(fullReads() - early).toBeGreaterThanOrEqual(2)
+    expect(shown).toMatchObject({ ids: idsOf(own), unread: first })
   })
 
   it('"Try again" asks at once, and the rows come as soon as the sources can be read', async () => {
@@ -204,49 +227,74 @@ describe('a fork opened while its sources cannot be read', () => {
 })
 
 describe('a page that holds what the fork inherited', () => {
-  it('keeps it through a failed read of the sources at a turn\'s end, with no line, and catches up when they can be read', async () => {
+  it('keeps it through a failed read of the sources at a turn\'s end and shows the turn below it, with no line; the next delta is placed when they can be read', async () => {
     await show(0)
     expect(shown).toMatchObject({ ids: ALL, forkAt: 2, unread: null })
-    const good = fake.kept.length
 
     fake.unread = AWAY
     fake.own = [...own, row('f12', 12)]
     await show(1)
     const asked = fullReads()
     await pass(1_600)
-    // The retry's full read came back as the fork's own rows alone: nothing of it is taken.
+    // The delta was refused (503) and the retry's full read came back as the fork's own rows alone:
+    // the new row joins below the rows held, which stay, with the fork's place and its first message.
     expect(fullReads()).toBeGreaterThan(asked)
-    expect(shown).toMatchObject({ ids: ALL, forkAt: 2, unread: null })
-    expect(fake.kept.length).toBe(good)
+    expect(shown).toMatchObject({ ids: [...ALL, 'f12'], forkAt: 2, unread: null, stale: null, first: 'the first message' })
+    expect(idsOf(fake.kept.at(-1)!.messages)).toEqual([...ALL, 'f12'])
+    expect(fake.kept.at(-1)).toMatchObject({ forkBoundaryIndex: 2, initialUserText: 'the first message' })
 
+    // Nothing is left to ask for while nothing happens.
+    const done = fullReads()
+    await pass(30_000)
+    expect(fullReads()).toBe(done)
+
+    // The sources can be read again: the next turn's delta is placed below what is held.
     fake.unread = null
+    fake.own = [...fake.own, row('f13', 13)]
+    await show(2)
     await pass(1_600)
-    expect(shown).toMatchObject({ ids: [...ALL, 'f12'], forkAt: 2, unread: null })
+    expect(shown).toMatchObject({ ids: [...ALL, 'f12', 'f13'], forkAt: 2, unread: null, stale: null })
   })
 
-  it('a copy kept from an earlier open stays on screen when the open\'s own read cannot read the sources', async () => {
+  it('a turn the fork took back meanwhile leaves the rows held: only what the answer still holds stays below the row both hold', async () => {
+    fake.own = [...own, row('f12', 12), row('f13', 13)]
+    await show(0)
+    expect(shown.ids).toEqual([...ALL, 'f12', 'f13'])
+
+    // A rewind in the fork took f12 and f13 back, and a new message followed, while the sources are away.
+    fake.unread = AWAY
+    fake.own = [...own, row('f14', 14)]
+    await show(1)
+    await pass(1_600)
+    expect(shown).toMatchObject({ ids: [...ALL, 'f14'], forkAt: 2, unread: null })
+  })
+
+  it('a copy kept from an earlier open stays on screen when the open\'s own read cannot read the sources, and a row written since joins it', async () => {
     fake.held = { messages: [...inherited, ...own], forkBoundaryIndex: 2, msgCount: 4, initialUserText: 'the first message' }
     fake.unread = AWAY
+    fake.own = [...own, row('f12', 12)]
     await show(0)
     expect(fullReads()).toBe(1)
-    expect(shown).toMatchObject({ ids: ALL, forkAt: 2, unread: null })
-    expect(fake.kept).toEqual([])
+    expect(shown).toMatchObject({ ids: [...ALL, 'f12'], forkAt: 2, unread: null, first: 'the first message' })
+    expect(idsOf(fake.kept.at(-1)!.messages)).toEqual([...ALL, 'f12'])
+    expect(fake.kept.at(-1)).toMatchObject({ forkBoundaryIndex: 2, initialUserText: 'the first message' })
   })
 
-  it('a kept tail that begins below the fork\'s start still names the first message the server gave: kept as well', async () => {
+  it('a kept tail that begins below the fork\'s start still names the first message the server gave: kept as well, and earlier rows stay one "Load earlier" away', async () => {
     // The last rows of a long fork: the boundary is above them, the first message rides beside them.
     fake.held = { messages: [...own], msgCount: 40, baseOffset: 38, initialUserText: 'the first message' }
     fake.unread = AWAY
     await show(0)
-    expect(shown).toMatchObject({ ids: idsOf(own), unread: null, first: 'the first message' })
-    expect(fake.kept).toEqual([])
+    expect(shown).toMatchObject({ ids: idsOf(own), unread: null, first: 'the first message', older: true })
+    expect(fake.kept.at(-1)).toMatchObject({ initialUserText: 'the first message' })
   })
 
-  it('a copy that says its earlier part is in the source keeps that line: no flip to the other and back', async () => {
+  it('a copy that says its earlier part is in the source keeps that line, and takes the fork\'s rows: no flip to the other line and back', async () => {
     fake.held = { messages: [...own], earlierInSource: true, msgCount: 2, initialUserText: '' }
     fake.unread = AWAY
+    fake.own = [...own, row('f12', 12)]
     await show(0)
-    expect(shown).toMatchObject({ ids: idsOf(own), inSource: true, unread: null })
+    expect(shown).toMatchObject({ ids: [...idsOf(own), 'f12'], inSource: true, unread: null })
   })
 
   it('a copy of the fork\'s own rows alone, kept from a read that could not read them either, gives way to the answer and its line', async () => {
@@ -259,28 +307,76 @@ describe('a page that holds what the fork inherited', () => {
 })
 
 describe('keptOverUnreadSources', () => {
-  const failed = { messages: [row('f10', 10)], cursor: 1, delta: false, initialUserText: '', earlierNotReadable: AWAY }
+  const p1 = row('p1', 1), p2 = row('p2', 2), f10 = row('f10', 10), f11 = row('f11', 11), f12 = row('f12', 12)
+  const unread = (...rows: Row[]) => ({ messages: rows, cursor: rows.length, delta: false, initialUserText: '', earlierNotReadable: AWAY })
+  /** What a reader shows once it folded the answer in, as every reader of a full answer does. */
+  const folded = (held: { messages: Row[]; forkBoundaryIndex?: number; initialUserText?: string }, answer: ReturnType<typeof unread>) => {
+    const kept = keptOverUnreadSources(answer, held)
+    const fold = foldFullPayload(held.messages, kept, { acrossGap: true, heldBoundary: held.forkBoundaryIndex })
+    return { ids: idsOf(fold.messages), forkAt: boundaryAfterFold(kept.forkBoundaryIndex, fold.kept, held.forkBoundaryIndex), unread: kept.earlierNotReadable, first: kept.initialUserText }
+  }
 
-  it('a reader that holds an answer which read the sources keeps it: the answer becomes a read that failed, with its words', () => {
-    for (const held of [{ forkBoundaryIndex: 2 }, { earlierInSource: true }, { initialUserText: 'the first message' }]) {
-      expect(holdsSourcesRead(held)).toBe(true)
-      const kept = keptOverUnreadSources(failed, held)
-      expect(kept).toMatchObject({ messages: [], stale: true, staleReason: AWAY })
-      expect(kept.earlierNotReadable).toBeUndefined()
-    }
+  it('a reader that holds an answer which read the sources keeps its rows and takes the answer from the last row both hold', () => {
+    const held = { messages: [p1, p2, f10, f11], forkBoundaryIndex: 2, initialUserText: 'the first message' }
+    expect(holdsSourcesRead(held)).toBe(true)
+    const kept = keptOverUnreadSources(unread(f10, f11, f12), held)
+    expect(kept).toMatchObject({ windowed: true })
+    expect(idsOf(kept.messages)).toEqual(['f11', 'f12'])
+    // It says nothing of the sources: no line, no first message of its own, no cursor of another list.
+    expect(kept.earlierNotReadable).toBeUndefined()
+    expect(kept.initialUserText).toBeUndefined()
+    expect(kept.cursor).toBeUndefined()
+    expect(folded(held, unread(f10, f11, f12))).toEqual({ ids: ['p1', 'p2', 'f10', 'f11', 'f12'], forkAt: 2, unread: undefined, first: undefined })
+    // Nothing new: the rows held, as they are.
+    expect(folded(held, unread(f10, f11))).toMatchObject({ ids: ['p1', 'p2', 'f10', 'f11'], forkAt: 2 })
+    // Rows the fork no longer holds below the shared one go (a rewind), what follows it comes.
+    expect(folded(held, unread(f10, f12))).toMatchObject({ ids: ['p1', 'p2', 'f10', 'f12'], forkAt: 2 })
+  })
+
+  it('the fork\'s place stays where it is held, whether the shared row is below it, on it or above it', () => {
+    // On it: the fork's first own row is the last one both hold.
+    expect(folded({ messages: [p1, p2, f10], forkBoundaryIndex: 2 }, unread(f10, f11))).toMatchObject({ ids: ['p1', 'p2', 'f10', 'f11'], forkAt: 2 })
+    // Above it: the fork had no row of its own yet, and its copy ends with p2.
+    expect(folded({ messages: [p1, p2], forkBoundaryIndex: 2 }, unread(p2, f10))).toMatchObject({ ids: ['p1', 'p2', 'f10'], forkAt: 2 })
+    // A tail held from below the fork's start says no place, and gets none.
+    expect(folded({ messages: [f10, f11], initialUserText: 'the first message' }, unread(f10, f11, f12))).toMatchObject({ ids: ['f10', 'f11', 'f12'], forkAt: undefined })
+  })
+
+  it('a reader told that the earlier part is in the source takes the fork\'s rows and keeps that line', () => {
+    const kept = keptOverUnreadSources(unread(f10, f11, f12), { messages: [f10, f11], earlierInSource: true })
+    expect(kept).toMatchObject({ earlierInSource: true, cursor: 3 })
+    expect(idsOf(kept.messages)).toEqual(['f10', 'f11', 'f12'])
+    expect(kept.windowed).toBeUndefined()
+    expect(kept.earlierNotReadable).toBeUndefined()
+  })
+
+  it('the answer stands as it is when the two share no row, or when a row held below the shared one is further up in the answer', () => {
+    const answer = unread(f11, f12)
+    expect(keptOverUnreadSources(answer, { messages: [p1, p2, f10], forkBoundaryIndex: 2 })).toBe(answer)
+    // A line the fork queued above its copy: first in its transcript, and placed below the copy by the server's join.
+    const queued = row('q1', 20)
+    const above = unread(queued, p2, f10)
+    expect(keptOverUnreadSources(above, { messages: [p1, p2, queued], forkBoundaryIndex: 2 })).toBe(above)
+  })
+
+  it('the reader that takes the answer for the whole list gets a read that failed, with its words', () => {
+    const kept = keptOverUnreadSources(unread(f10, f11, f12), { messages: [f11], initialUserText: 'the first message' }, true)
+    expect(kept).toMatchObject({ messages: [], stale: true, staleReason: AWAY })
+    expect(kept.earlierNotReadable).toBeUndefined()
   })
 
   it('a reader that holds none takes the rows: nothing held, a first screen, a copy of an answer that could not read them', () => {
-    for (const held of [undefined, {}, { forkBoundaryIndex: 0 }, { forkBoundaryIndex: undefined, earlierInSource: false, initialUserText: '' }]) {
+    const failed = unread(f10)
+    for (const held of [undefined, {}, { messages: [f10], forkBoundaryIndex: 0 }, { messages: [f10], forkBoundaryIndex: undefined, earlierInSource: false, initialUserText: '' }]) {
       if (held) expect(holdsSourcesRead(held)).toBe(false)
       expect(keptOverUnreadSources(failed, held)).toBe(failed)
     }
   })
 
   it('any other answer passes as it is: one that read the sources, a delta, one that is stale already', () => {
-    const held = { forkBoundaryIndex: 2 }
-    const good = { messages: [row('p1', 1), row('f10', 10)], forkBoundaryIndex: 1 }
-    const delta = { messages: [row('f11', 11)], delta: true, cursor: 3 }
+    const held = { messages: [p1, f10], forkBoundaryIndex: 1 }
+    const good = { messages: [p1, f10, f11], forkBoundaryIndex: 1 }
+    const delta = { messages: [f11], delta: true, cursor: 3 }
     const stale = { messages: [], stale: true, staleReason: 'Reconnecting to devbox', earlierNotReadable: AWAY }
     for (const answer of [good, delta, stale]) expect(keptOverUnreadSources(answer, held)).toBe(answer)
   })

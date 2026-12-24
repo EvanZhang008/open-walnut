@@ -4952,10 +4952,14 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const earlierLine = !onQuestionPage && forkSourceId
     ? earlierLineOf({ notReadable: earlierNotReadable, earlierInSource, undrawnRows: hiddenOnPage, olderHidden, olderWindowed, olderUnavailable })
     : null;
-  // The one empty state below ("No conversation history found" or the caller's words).
-  const showsEmpty = !error && !notReadable && !hasContent && !loading && !phase2Pending && !loadingFrom && chatEarlier.length === 0 && !earlierSessionsTaskId;
+  // Nothing to show, and the read is over.
+  const nothingToShow = !error && !notReadable && !hasContent && !loading && !phase2Pending && !loadingFrom && chatEarlier.length === 0 && !earlierSessionsTaskId;
+  // The one empty state below ("No conversation history found" or the caller's words). Not for a fork
+  // that has no row of its own yet while its sources cannot be read: the line that says so stands
+  // there, and "No messages yet" beside it would say the conversation is empty.
+  const showsEmpty = nothingToShow && earlierLine !== 'not-readable';
   const shownContent: boolean | null = hasContent || chatEarlier.length > 0 || !!earlierSessionsTaskId ? true
-    : showsEmpty || !!error ? false
+    : nothingToShow || !!error ? false
       : null;
   const onHistoryShownRef = useRef(onHistoryShown);
   onHistoryShownRef.current = onHistoryShown;
