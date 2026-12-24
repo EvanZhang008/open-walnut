@@ -43,7 +43,7 @@
 /* The board's keys are the button family (styles/buttons.css); its text actions are .btn-link. */
 .kanban-chip:focus-visible,
 .kanban-text-btn:focus-visible, .kanban-icon-btn:focus-visible,
-.kanban-lane-strip-item:focus-visible, .kanban-menu-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.kanban-lane-strip-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* ── Header: rollup, chips, search, lane strip (fixed above the lanes) ── */
 .kanban-header {
@@ -157,7 +157,7 @@
   display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: none; padding: 5px 8px;
   font: inherit; color: inherit; text-align: left; cursor: pointer;
 }
-.kanban-menu-row:hover:not([aria-disabled="true"]), .kanban-changes-row:hover, .kanban-changes-row:focus-visible { background: var(--bg-hover); }
+.kanban-menu-row:hover:not([aria-disabled="true"]), .kanban-changes-row:hover { background: var(--bg-hover); }
 .kanban-menu-row[aria-disabled="true"] { color: var(--btn-off-text); cursor: default; }
 .kanban-menu-row.is-danger:not([aria-disabled="true"]) { color: var(--kc-red); }
 .kanban-menu-sep { height: 1px; margin: 4px 6px; background: var(--border); }

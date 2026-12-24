@@ -96,10 +96,8 @@ html .trigger-picker-section-title.wn-menu-heading {
   font: inherit;
 }
 
-.trigger-picker-row:hover,
-.trigger-picker-row:focus-visible {
+.trigger-picker-row:hover {
   background: var(--bg-hover);
-  outline: none;
 }
 
 .trigger-picker-row-plugin {

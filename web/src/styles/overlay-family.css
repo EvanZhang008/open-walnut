@@ -177,6 +177,29 @@ html .wn-menu:is(.notes-context-menu, .cal-ctx-menu) > button {
   box-sizing: border-box;
 }
 
+/* The keyboard's row: a row that holds the keyboard's focus is the pointer's light grey with the
+   family's 2 px accent ring drawn inside it, the same in every menu (2026-12-24, the UI audit: a
+   focused row was the browser's own thin dark ring in 24 menus, the grey alone in three, an accent
+   ring with no grey in four, two of them outside the row, where a menu clips it, and the text
+   colour's ring in the model and mode menus). The list is the row list above with the two rows of
+   two lines, and without the shared context menu's row: that menu's highlight is a class its keys
+   and its pointer both move (.focused, the same grey and ring), and the row the browser focused
+   there is not the one Enter runs. tests/web/menu-row-family.test.ts keeps the list class for class. */
+html :is(
+  .task-kebab-item, .task-kebab-project-opt, .chat-plus-menu-item, .chat-send-menu-item,
+  .composer-overflow-item, .agent-menu-item, .cmd-menu-item, .model-picker-row, .pw-menu-item,
+  .mic-history-menu-item, .mic-retry-item, .thread-menu-item, .trigger-picker-option,
+  .trigger-picker-row, .notes-chat-switcher-item, .notes-format-block-item, .notes-tag-item,
+  .tag-autocomplete-item, .sfe-path-suggest-item, .sdc-item, .session-taskbar-more-row,
+  .draft-v6-wm-row, .leader-sub-row, .tp-pri-opt, .tp-cols-opt, .fb-item, .dm-row, .cal-cal-option,
+  .cal-cals-row, .kanban-menu-row, .kanban-changes-row, .mail-rules-picker-option, .dm-view,
+  .machine-pick-row, .session-control-option, .adopt-worker-row
+):focus-visible {
+  background: var(--bg-hover);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 /* A plain action menu (a list of things to do, no pickers or trees) also has one side padding, so its
    words start at the same place in every such menu (the 2026-11-23 review: the agent and command
    card menus sat 14 px in, the passwords New menu 10 px, the task menu 12 px). */

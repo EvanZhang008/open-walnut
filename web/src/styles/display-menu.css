@@ -94,9 +94,10 @@
 /* The View page: the bar's tabs above, the rest below a hairline (F12). */
 .dm-flyout-sep { flex: none; height: 1px; margin: 4px 2px; background: var(--border); }
 
-/* One focus ring, both themes (spec 5.9), inset like the filter rows'. */
-.dm-view:focus-visible,
+/* One focus ring, both themes (spec 5.9), inset like the filter rows', on the pointer's grey: the
+   family's keyboard row (.dm-view by the family's own rule, overlay-family.css). */
 .dm-action:focus-visible {
+  background: var(--bg-hover);
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }

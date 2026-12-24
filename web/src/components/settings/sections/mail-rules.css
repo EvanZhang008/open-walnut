@@ -63,7 +63,6 @@
 .mail-rule-toggle-wrap { display: inline-flex; }
 
 .mail-rules-move { display: inline-flex; gap: 2px; flex-shrink: 0; }
-.mail-rules-picker-option:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .mail-rules-moved { min-width: 44px; font-size: var(--font-size-sm); color: var(--accent-text); flex-shrink: 0; }
 
 /* The inline editor. */

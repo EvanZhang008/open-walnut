@@ -25,9 +25,7 @@
   text-align: left;
   cursor: pointer;
 }
-.machine-pick-row:hover:not([aria-disabled='true']),
-.machine-pick-row:focus-visible { background: var(--bg-hover); }
-.machine-pick-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.machine-pick-row:hover:not([aria-disabled='true']) { background: var(--bg-hover); }
 
 /* The dot sits at the row's middle, between its name and its line (the design, 1c). */
 .machine-pick-dot { display: flex; align-items: center; align-self: center; }

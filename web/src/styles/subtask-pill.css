@@ -45,10 +45,8 @@
   cursor: pointer;
 }
 
-.leader-sub-row:hover,
-.leader-sub-row:focus-visible {
+.leader-sub-row:hover {
   background: var(--bg-hover);
-  outline: none;
 }
 
 /* A row and its unlink icon (TeamUnlinkButton.tsx: the family's small icon key). The icon is shown
@@ -138,11 +136,8 @@
   cursor: pointer;
 }
 
-/* The row the arrows are on is the shared keyboard highlight (.wn-pick-row[data-active], pick-and-nav.css). */
-.adopt-worker-row:focus-visible {
-  background: var(--bg-hover);
-  outline: none;
-}
+/* The row the arrows are on is the shared keyboard highlight (.wn-pick-row[data-active], pick-and-nav.css);
+   a row that holds the focus is the family's keyboard row (overlay-family.css). */
 
 /* The title wraps in full (`.wn-title`); the project line under it stays one line (`.wn-meta`). */
 .adopt-worker-row-title,

@@ -25,11 +25,10 @@ import { WEB_SRC } from './ui-standard-scan'
 const RING = '2px solid var(--accent)'
 const SAME_RING = [RING, 'none', '0', '2px solid var(--walnut-accent)', '2px solid var(--walnut-accent, var(--accent))']
 
-/** `file: selector` of a rule with a ring of its own, and why. */
-const OWN: Record<string, string> = {
-  'styles/composer-controls.css: .model-picker-row:focus-visible': 'a picked row here is filled with the accent tint: the ring is the text colour, so the keyboard\'s row is not read as the picked one',
-  'styles/composer-controls.css: .session-control-option:focus-visible': 'a picked row here is filled with the accent tint: the ring is the text colour, so the keyboard\'s row is not read as the picked one',
-}
+/** `file: selector` of a rule with a ring of its own, and why. None today: the model and mode menus'
+ *  rows drew the text colour's ring until 2026-12-24 and are the family's keyboard row now
+ *  (tests/web/menu-row-family.test.ts). */
+const OWN: Record<string, string> = {}
 
 export function otherRings(): { key: string; value: string }[] {
   const out: { key: string; value: string }[] = []
@@ -57,7 +56,8 @@ describe('the keyboard\'s ring is 2 px of the accent', () => {
     expect(found.filter((f) => !(f.key in OWN)).map((f) => `${f.key} { outline: ${f.value} }`), `Draw ${RING}`).toEqual([])
   })
 
-  it.each(Object.keys(OWN))('%s still draws a ring of its own', (key) => {
-    expect(found.map((f) => f.key), `${key} draws the family's ring now, or is gone: take it off the list`).toContain(key)
+  it('every listed ring of its own is still drawn', () => {
+    const keys = found.map((f) => f.key)
+    expect(Object.keys(OWN).filter((key) => !keys.includes(key)), 'it draws the family\'s ring now, or is gone: take it off the list').toEqual([])
   })
 })

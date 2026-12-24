@@ -640,7 +640,9 @@ menu, a long right-click menu) has one shape (`web/src/utils/menu-shape.ts`):
    the pointer and under the keyboard's highlight: the same light grey in every menu, the user's pick,
    2026-12-15, with blue left to the current value, the Picked row's name;
    `tests/web/menu-row-family.test.ts`; the shared context menu also rings the row a key moved its
-   highlight to, never the pointer's). Its height and words size come from the family (`--overlay-row-height`,
+   highlight to, never the pointer's; a row that holds the keyboard's focus is that grey with the
+   2 px `--accent` ring inside the row, by the family's one rule in `overlay-family.css`, never the
+   browser's own ring, the text colour's or a ring outside the row, which a menu clips). Its height and words size come from the family (`--overlay-row-height`,
    `--overlay-row-font`), the same in every menu: 30 px, and 44 px for a finger on a phone, never a
    menu's own (2026-11-26: at 390 wide the ⋮ menus' rows were 44 px and the others 30 px, and the
    Display, mode and model menus drew 13 px words; `tests/web/menu-row-family.test.ts`). **Every row is one drawn icon and one line of words** (the user, 2026-11-23, on the +

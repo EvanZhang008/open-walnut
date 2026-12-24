@@ -21,6 +21,11 @@
  *      class for class. 2026-12-23, a sweep of the session panel's menus: the corner was given to
  *      role'd rows and to direct children only, so the task menu's group toggles and the rows a group
  *      opens (plain buttons inside the group) answered the pointer with a square fill.
+ *   6. A row that holds the keyboard's focus is that grey with the family's 2 px accent ring inside
+ *      it, by one rule of the family. 2026-12-24, the UI audit: a focused row was the browser's own
+ *      thin dark ring in 24 menus, the grey alone in three, an accent ring with no grey in four (two of
+ *      them outside the row, where a menu clips it) and the text colour's ring in the model and mode
+ *      menus. No sheet draws a focused row another way.
  * The drawn height of the big menus' rows is checked in tests/e2e/browser/big-menu-shape.spec.ts.
  */
 import { describe, expect, it } from 'vitest';
@@ -286,6 +291,64 @@ describe('a menu trigger is on while its menu is open', () => {
       }
     }
     expect(off).toEqual([]);
+  });
+});
+
+/** What the family's keyboard row declares (overlay-family.css). */
+const KEYBOARD_ROW: Record<string, string> = { background: 'var(--bg-hover)', outline: '2px solid var(--accent)', 'outline-offset': '-2px' };
+/** Rows the focus rule names beside the row list: two lines by design, so the height rule leaves them out. */
+const FOCUS_ROWS_MORE = ['adopt-worker-row', 'session-control-option'];
+/** The row it leaves out: the shared context menu's highlight is a class its keys and pointer both move
+ *  (`.focused`, the same grey and ring), and the row the browser focused there is not the one Enter runs. */
+const FOCUS_ROWS_LESS = ['wn-context-menu-item'];
+/** `file | selector` of a focused row drawn another way, each with why. */
+const OWN_KEYBOARD_ROW: Record<string, string> = {
+  'styles/thread-stack-chrome.css | .thread-menu-item:focus-visible': "the same grey and ring, the ring drawn as an inset shadow by the thread menu's own sheet",
+};
+
+/** `file | selector` of every rule that draws a menu row holding the focus another way than the family's. */
+export function ownKeyboardRows(sheets: [string, string][], rows: Set<string>): string[] {
+  const out = new Set<string>();
+  for (const [file, text] of sheets) {
+    for (const d of scanCss(file, text)) {
+      const prop = d.prop === 'background-color' ? 'background' : d.prop;
+      if (!(prop in KEYBOARD_ROW) && prop !== 'box-shadow') continue;
+      if (d.value.replace(/\s+/g, ' ').trim() === KEYBOARD_ROW[prop]) continue;
+      for (const sel of d.selectors) {
+        const last = lastCompound(sel);
+        if (!/:focus(?:-visible)?(?![\w-])/.test(last)) continue;
+        if ([...last.matchAll(/\.([\w-]+)/g)].some((m) => rows.has(m[1]))) out.add(`${file} | ${sel}`);
+      }
+    }
+  }
+  return [...out];
+}
+
+describe('one keyboard row for every menu', () => {
+  const focusRows = () => new Set([...familyRows()].filter((r) => !FOCUS_ROWS_LESS.includes(r)).concat(FOCUS_ROWS_MORE));
+
+  it('the focus rule names the row list class for class and draws the grey with the ring inside', () => {
+    const m = FAMILY_CSS.match(/html :is\(([^)]*)\):focus-visible\s*\{([^}]*)\}/);
+    expect(m, 'overlay-family.css has no rule for a row that holds the focus').not.toBeNull();
+    expect([...m![1].matchAll(/\.([\w-]+)/g)].map((x) => x[1]).sort()).toEqual([...focusRows()].sort());
+    for (const [prop, value] of Object.entries(KEYBOARD_ROW)) expect(m![2]).toContain(`${prop}: ${value};`);
+  });
+
+  it('finds a ring of its own, a ring outside the row and a fill with no ring, and passes the family\'s', () => {
+    const rows = new Set(['menu-row']);
+    expect(ownKeyboardRows([['a.css', '.menu-row:focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; }']], rows)).toEqual(['a.css | .menu-row:focus-visible']);
+    expect(ownKeyboardRows([['a.css', '.key:focus-visible, .menu-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }']], rows)).toEqual(['a.css | .menu-row:focus-visible']);
+    expect(ownKeyboardRows([['a.css', '.menu-row:hover, .menu-row:focus-visible { background: var(--bg-hover); outline: none; }']], rows)).toEqual(['a.css | .menu-row:focus-visible']);
+    expect(ownKeyboardRows([['a.css', '.box[data-keyed] :is(.menu-row, .other):focus { background: var(--accent-subtle); }']], rows)).toEqual(['a.css | .box[data-keyed] :is(.menu-row, .other):focus']);
+    // The family's own values, a row with the focus inside it, a row under the pointer, another class.
+    expect(ownKeyboardRows([['a.css', '.box[data-keyed] .menu-row:focus { background: var(--bg-hover); outline: 2px solid var(--accent); outline-offset: -2px; }\n.menu-row:focus-within { background: var(--bg); }\n.menu-row:hover { background: var(--bg-secondary); }\n.key:focus-visible { outline: 2px solid var(--fg); }']], rows)).toEqual([]);
+  });
+
+  it('no stylesheet draws a focused menu row another way', () => {
+    const sheets = walk(WEB_SRC, ['.css']).sort().map((f) => [rel(f), fs.readFileSync(f, 'utf8')] as [string, string]);
+    const found = ownKeyboardRows(sheets, focusRows());
+    expect(found.filter((g) => !(g in OWN_KEYBOARD_ROW)), 'A menu row that holds the focus is drawn by the family (overlay-family.css): the grey with the 2 px accent ring inside. Remove the rule, write the same values, or list it in OWN_KEYBOARD_ROW with why.').toEqual([]);
+    expect(Object.keys(OWN_KEYBOARD_ROW).filter((k) => !found.includes(k)), 'a listed rule no longer exists: remove its line').toEqual([]);
   });
 });
 

@@ -186,13 +186,6 @@
   color: var(--priority-important-text);
 }
 
-/* Keyboard focus is a ring, never the selected colour. */
-.model-picker-row:focus-visible,
-.session-control-option:focus-visible {
-  outline: 2px solid var(--fg);
-  outline-offset: -2px;
-}
-
 /* A row with an icon keeps a column for it; a plain row is its name alone. */
 .session-control-option:has(.session-control-option-icon) {
   grid-template-columns: 24px minmax(0, 1fr);
