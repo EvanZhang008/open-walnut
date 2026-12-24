@@ -137,7 +137,7 @@ async function draw(which: (typeof CARDS)[number], row: Row) {
   await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
 }
 const boxes = () => Array.from(host.querySelectorAll<HTMLElement>('[data-testid="org-thread-entry"]'))
-const statusOf = (box: Element) => box.querySelector('[data-testid="org-conversation-status"]')!.getAttribute('data-status')
+const statusOf = (box: Element) => box.querySelector('[data-testid="org-conversation-status"]')?.getAttribute('data-status')
 const headWord = () => host.querySelector('[data-testid="org-thread-state"]')?.textContent?.trim()
 /** The head asks him to read exactly when a message of the card does, or the card's own Acknowledge does; his decision and a snooze come from the thread. */
 const headAgrees = () => {
@@ -172,13 +172,15 @@ describe('the card with its keys at the bottom', () => {
       const rows = box.querySelectorAll('.org-thread-entry-meta')
       expect(rows.length, box.outerHTML).toBe(1)
       const said = Array.from(box.querySelectorAll('[data-testid="org-conversation-status"]'))
-      expect(said.length, box.outerHTML).toBe(1)
-      expect(rows[0]!.contains(said[0]!), 'its status is in its last row').toBe(true)
+      // None where the work goes on: WIP is the word of its Request or its thread, never of one message.
+      expect(said.length, box.outerHTML).toBeLessThanOrEqual(1)
+      expect(said.map((w) => w.getAttribute('data-status'))).not.toContain('wip')
+      if (said[0]) expect(rows[0]!.contains(said[0]), 'its status is in its last row').toBe(true)
       expect(box.querySelectorAll('[data-testid="org-thread-box-reply"]').length).toBe(1)
       const keys = Array.from(box.querySelectorAll('button')).filter((b) => /^(Acknowledge|Snooze|Reply)/.test(b.textContent ?? ''))
       for (const key of keys) expect(rows[0]!.contains(key), key.outerHTML).toBe(true)
       // It asks to be read exactly when it has the key that reads it (one he snoozed keeps its key).
-      const status = said[0]!.getAttribute('data-status')
+      const status = said[0]?.getAttribute('data-status')
       if (status !== 'wait') expect(keys.some((k) => k.textContent === 'Acknowledge'), box.outerHTML).toBe(status === 'read')
     }
     // The foot: one field for the card.
@@ -223,7 +225,7 @@ describe('the card with its keys at the bottom', () => {
     if (load) await act(async () => { load.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
     const note = host.querySelector<HTMLElement>('[data-entry="earlier-note"]')
     expect(note, host.innerHTML).toBeTruthy()
-    const asks = boxes().filter((b) => b.querySelector('[data-testid="org-conversation-status"]')!.getAttribute('data-status') === 'read')
+    const asks = boxes().filter((b) => b.querySelector('[data-testid="org-conversation-status"]')?.getAttribute('data-status') === 'read')
     expect(asks).toContain(note)
     for (const b of asks) expect(b.querySelector('[data-testid="org-thread-entry-ack"]'), b.outerHTML).toBeTruthy()
     expect(host.querySelector('[data-testid="org-thread-ack-all"]')?.textContent).toBe(`Acknowledge ${asks.length} replies`)
@@ -231,7 +233,7 @@ describe('the card with its keys at the bottom', () => {
 
   it.each(CARDS)('%s card: a closed thread asks for nothing, so no message of it says to read it', async (which) => {
     await draw(which, { ...STATUSES.read, id: 'th-0b1c2d3e5c0c', closed: { at: at(1), how: 'acked' } })
-    for (const b of boxes()) expect(b.querySelector('[data-testid="org-conversation-status"]')!.getAttribute('data-status'), b.outerHTML).not.toBe('read')
+    for (const b of boxes()) expect(b.querySelector('[data-testid="org-conversation-status"]')?.getAttribute('data-status'), b.outerHTML).not.toBe('read')
   })
 
   it('with the switch off no part of the new card is drawn', async () => {
