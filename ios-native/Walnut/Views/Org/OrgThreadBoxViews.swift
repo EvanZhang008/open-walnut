@@ -412,7 +412,7 @@ struct OrgThreadBoxRow: View {
 
     private var foot: String {
         if let live { return live.writing ? "Writing\u{2026}" : "" }
-        return OrgThreadBoxes.foot(box, earlier: earlier, state: thread.state) { orgBoxClock($0, now: now) }
+        return OrgThreadBoxes.foot(box, earlier: earlier, state: thread.state, word: below != nil) { orgBoxClock($0, now: now) }
     }
 
     var body: some View {

@@ -2137,7 +2137,9 @@ window of it; no mark reads as the record, so an older server or the phone befor
 keeps today's words. What is TOLD reads the mark: a box's time line (`boxFootOf`, through
 `CardBox.waits`), the holding row of a card without boxes ("Still waiting for its answer") and the
 card's top line (`overdueLine` through `toldOverdue`: "Your question still waits" only while one does,
-and a thread due only by such a question carries no line). The record's reading (`waitsForAnswer`,
+and a thread due only by such a question carries no line; nor does one where the node wrote anything but
+holding words after each question that still waits, `node_wrote_since`, `nodeWroteSince`, 2026-12-24: the
+question says WIP on itself). A holding box that draws its status word shows its time alone beside it. The record's reading (`waitsForAnswer`,
 `heldOpen`, `holdReplaced`) stays for every writer, for what lists a card and so its group
 (`threadOverdue`, `overdueShown`, the status line's picks), for the node: its reminder
 (`thread-recheck.ts`: it still makes the node answer a question held while another was answered, review

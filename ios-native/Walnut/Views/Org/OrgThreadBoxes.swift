@@ -187,16 +187,17 @@ enum OrgThreadBoxes {
     /// any words of the node or a hand-off: there "Still working" or "Still waiting" (the card waits,
     /// `state` pending, or the row handed it on to no known task) with their time, and the time alone
     /// under a hand-off's "Waiting for the result from" line (`handedTo`). A box of his that no longer
-    /// waits (`waits` false: the server marked it answered past) says none of these: its time alone.
+    /// waits (`waits` false: the server marked it answered past) says none of these: its time alone,
+    /// and so does one with words of the node that draws its status word (`word`).
     /// Every other box: its time, else "before" the summary it sits under. Pure but for the switch.
     static let noAnswerWords = "No answer yet"
 
-    static func foot(_ b: Box, earlier: Bool, state: String?, clock: (String) -> String) -> String {
+    static func foot(_ b: Box, earlier: Bool, state: String?, word: Bool = false, clock: (String) -> String) -> String {
         let waits = !earlier && (b.kind == .waiting || b.kind == .holding) && b.waits
         // In force: "No answer yet" only where no words of the node are (web boxFootOf hasNodeWords).
         if waits, b.kind == .holding, let held = b.answer, OrgHoldingAck.inForce,
            OrgThreadEntries.hasNodeWords(held.text) || !(b.handedTo ?? []).isEmpty {
-            if !(b.handedTo ?? []).isEmpty { return clock(b.at) }
+            if word || !(b.handedTo ?? []).isEmpty { return clock(b.at) }
             return "\(state == "pending" || held.handedTo != nil ? "Still waiting" : "Still working") \u{00B7} \(clock(b.at))"
         }
         if waits { return "\(noAnswerWords) \u{00B7} \(clock(b.asked ?? b.at))" }

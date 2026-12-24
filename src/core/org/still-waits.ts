@@ -12,7 +12,8 @@
  * the web bundles it.
  */
 import { hasOwnAnswer, waitsForAnswer, type HoldAnswer, type HoldThread } from './thread-answer-facts.js';
-import { reachedAt } from './thread-reply-standing.js';
+import { reachedAt, summaryReplyAt } from './thread-reply-standing.js';
+import { flat, splitEarlier } from './thread-reply-view.js';
 import { ownResult } from './thread-words-over.js';
 
 interface Message { at?: string; arrivedAt?: string; answer?: HoldAnswer }
@@ -55,13 +56,34 @@ export function resultSinceIds(t: Marked): ReadonlySet<string> {
 }
 
 /**
- * `t` with each of those messages marked `result_since: true`, judged on `whole`, the whole thread `t`
- * may be a cut of (the route sends it so). Server only. Pure.
+ * The node wrote on the card after his message `m`: an answer of its own under any message, or a summary.
+ * Holding words are no word of the node's here, nor is a summary that only repeats them. It says nothing
+ * about whether `m` is answered (most such words are about something else): `m` keeps its own status, and
+ * only the card's top line reads this (thread-view.ts toldOverdue), since "your question still waits" over
+ * newer words of the node reads as a contradiction (2026-12-24). Server only. Pure.
+ */
+export function nodeWroteSince(t: HoldThread, m: Message): boolean {
+  if (!m.at) return false;
+  const since = reachedAt({ at: m.at, arrivedAt: m.arrivedAt });
+  const messages = t.messages ?? [];
+  if (messages.some((o) => hasOwnAnswer(o) && !!o.answer?.at && o.answer.at > since)) return true;
+  const wrote = summaryReplyAt(t);
+  if (!wrote || wrote <= since) return false;
+  const words = flat(splitEarlier(t.reply ?? '').head);
+  return !messages.some((o) => o.answer?.interim === true && flat(o.answer.text ?? '') === words);
+}
+
+/**
+ * `t` with what he is told of each message of his the record holds waiting, judged on `whole`, the whole
+ * thread `t` may be a cut of (the route sends it so): `result_since: true` where the node answered past it
+ * (stillWaits), `node_wrote_since: true` where the node wrote anything after it (nodeWroteSince). Server only. Pure.
  */
 export function withResultSince<T extends Marked>(t: T, whole: Marked = t): T {
-  const ids = resultSinceIds(whole);
-  if (!ids.size) return t;
-  return { ...t, messages: t.messages.map((m) => (ids.has(m.id) ? { ...m, result_since: true as const } : m)) };
+  const past = resultSinceIds(whole);
+  const wrote = new Set(whole.messages.filter((m) => waitsForAnswer(whole, m) && nodeWroteSince(whole, m)).map((m) => m.id));
+  if (!past.size && !wrote.size) return t;
+  return { ...t, messages: t.messages.map((m) => (past.has(m.id) || wrote.has(m.id)
+    ? { ...m, ...(past.has(m.id) ? { result_since: true as const } : {}), ...(wrote.has(m.id) ? { node_wrote_since: true as const } : {}) } : m)) };
 }
 
 /**

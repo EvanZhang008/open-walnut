@@ -2224,6 +2224,10 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   waiting", "No answer yet": its time alone. It changes nothing else: which boxes are drawn, what is
   read, the card's group and its count stay as the record says. An older client ignores it and draws
   the message waiting, as before.
+  Additive, 2026-12-24: a message of his the record still holds waiting carries `node_wrote_since: true`
+  once the node wrote anything but holding words on the card after it (an answer under any message, or a
+  summary). It never says the message is answered: a client drops only its line over the whole card that
+  says the question still waits.
   2026-12-06, the same experiment, a change of meaning (not only a new field): a client's read (no
   `x-walnut-caller-sid`, and no `x-walnut-caller-kind` other than `person`) of these routes sends
   `reply` without the earlier note a write carried into its end ("**Earlier on this card:** ...")

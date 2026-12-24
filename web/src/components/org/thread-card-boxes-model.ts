@@ -50,14 +50,16 @@ export * from '../../../../src/core/org/thread-card-boxes';
  * their time, and the time alone under a hand-off's "Waiting for the result from" line (its tasks,
  * `handedTo`), a hand-off recorded with no words too. A box of his that no longer waits (`waits`
  * false: the server marked it answered past, toldWaits) says none of these: its time
- * alone. Every other box: its time, else "before" the summary it sits under. Pure but for the switch.
+ * alone, and so does one with words of the node that draws its status word (`word`): the word says
+ * where it stands, and a second one beside it ("Need you to read · Still waiting") contradicts it.
+ * Every other box: its time, else "before" the summary it sits under. Pure but for the switch.
  */
-export function boxFootOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'kind' | 'at' | 'asked' | 'before' | 'handedTo' | 'exchange' | 'waits'>, opts: { earlier: boolean; state?: string }, clock: (at: string) => string): string | null {
+export function boxFootOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'kind' | 'at' | 'asked' | 'before' | 'handedTo' | 'exchange' | 'waits'>, opts: { earlier: boolean; state?: string; word?: boolean }, clock: (at: string) => string): string | null {
   const waits = !opts.earlier && (b.kind === 'waiting' || b.kind === 'holding') && b.waits !== false;
   const held = b.kind === 'holding' ? b.exchange?.answer : undefined;
   // With threads_holding_ack in force: "No answer yet" only where no words of the node are (hasNodeWords).
   if (waits && held && holdingAckRead() && (hasNodeWords(held.text) || !!b.handedTo?.length)) {
-    if (b.handedTo?.length) return clock(b.at);
+    if (b.handedTo?.length || opts.word) return clock(b.at);
     return `${opts.state === 'pending' || held.handedTo !== undefined ? STILL_WAITING : STILL_WORKING} · ${clock(b.at)}`;
   }
   if (waits) return `${NO_ANSWER_YET} · ${clock(b.asked ?? b.at)}`; // empty-state-ok: a box's own line (his message waits for its answer), not an empty list

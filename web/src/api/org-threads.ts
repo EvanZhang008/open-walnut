@@ -39,6 +39,8 @@ export interface OrgThreadMessage {
   notLive?: true;
   /** The server's mark: the node answered past it on the whole thread, so it no longer waits as he is told (src/core/org/still-waits.ts toldWaits). */
   result_since?: true;
+  /** The server's mark: the node wrote on the card after it, so the card's top line says nothing of it (src/core/org/still-waits.ts nodeWroteSince). */
+  node_wrote_since?: true;
   /** Typed in one box of the card (threads_box_input): that box's ack id; it read that box alone (src/core/org/thread-box-follow-up.ts). */
   re?: string;
   /** Typed in one box, kept when that box is gone and `re` with it (src/core/org/reads-nothing.ts typedInBox). */

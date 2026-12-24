@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { cardView, heldOpen, overdueLine, setHoldingAckRead, threadOverdue, toldOverdue, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view'
 import { waitsForAnswer } from '../../../src/core/org/thread-answer-facts'
 import { stillWaits, toldWaits, withResultSince } from '../../../src/core/org/still-waits'
+import { status5Of } from '../../../src/core/org/thread-status5'
 import { setReadsNothingRead } from '../../../src/core/org/reads-nothing'
 import { threadRecheckBody, threadsDueRecheck } from '../../../src/core/org/thread-recheck'
 import type { OrgThread } from '../../../src/core/org/threads-model'
@@ -143,15 +144,15 @@ describe('a result filed for an earlier message never ends the wait of a newer o
     ask('tm-q2', iso('11:00:30'), 'and the peas?'),
   ], 'working', extra)
 
-  it('message 2 still waits, still says "No answer yet", and is still told overdue', () => {
+  it('message 2 still waits and still says "No answer yet"; only the line over the card goes, as the node wrote after it', () => {
     const t = queued()
     expect(stillWaits(t, t.messages[1]!)).toBe(true)
     expect(withResultSince(t).messages.map((m) => m.result_since ?? false)).toEqual([false, false])
     expect(foot(boxesOf(t).open.find((b) => b.kind === 'waiting')!, t)).toBe(`${NO_ANSWER_YET} · at 11:00`)
-    // Told overdue exactly as the record schedules it: the earlier answer moved neither.
-    expect(toldOverdue(told(t), LATER)).toMatchObject({ why: 'reply' })
-    expect(toldOverdue(told(t), LATER)).toEqual(threadOverdue(t, LATER))
-    expect(overdueLine(told(t), NAME, LATER)).not.toBeNull()
+    // The record's schedule stands, so the node is reminded; the line over the card would contradict the newer answer on it (2026-12-24).
+    expect(threadOverdue(t, LATER)).toMatchObject({ why: 'reply' })
+    expect(told(t).messages.map((m) => m.node_wrote_since ?? false)).toEqual([false, true])
+    expect(overdueLine(told(t), NAME, LATER)).toBeNull()
   })
 
   it('the opposite: a result filed under message 2 or a later message of his ends it', () => {
@@ -241,7 +242,7 @@ describe('the card\'s top line reads the same fact', () => {
   it('the opposite: a hand-off not settled keeps the reply clock by its own fact', () => {
     const t = card([
       { ...ask('tm-a1', at(DAY, '10:00')), answer: hold(at(DAY, '10:01'), { handedTo: ['task-pump'], handedAsks: [RQ] }) },
-      { ...ask('tm-a2', at(DAY, '10:05')), answer: { text: RESULT, at: at(TODAY, '11:00'), part: true } },
+      { ...ask('tm-a2', at(DAY, '09:55')), answer: { text: RESULT, at: at(DAY, '09:59'), part: true } },
     ], 'answered')
     expect(toldOverdue(told(t), LATER, undefined, () => undefined)?.holding).toBe(true)
   })
@@ -277,5 +278,67 @@ describe('the node reads the record: its reminder and thread_get name the same h
     expect(interim(t)).not.toContain('tm-pump001')
     expect(threadRecheckBody(threadsDueRecheck([asOrg(t)], LATER), LATER)).not.toContain('is the pond pump worn?')
     expect(interim(heldAlone())).toEqual(['tm-a1'])
+  })
+})
+
+describe('the card says a question waits in one place: its top line goes once the node wrote anything after it (node_wrote_since)', () => {
+  const lineOf = (t: T) => overdueLine(told(t), NAME, LATER + 3 * 24 * 60 * 60_000)
+  const wroteOf = (t: T) => told(t).messages.map((m) => m.node_wrote_since ?? false)
+  const summary = (when: string, text = 'The trellis is up along the south fence.'): Partial<T> => ({ reply: text, replyAt: when, reply_by: 'task:garden' } as Partial<T>)
+
+  it('a question with no answer at all, then an update of the summary: no line, and the question still waits', () => {
+    const q = [ask('tm-a1', at(DAY, '10:00'))]
+    expect(lineOf(card(q, 'working'))).toMatch(/^No reply from the garden node/)
+    const t = card(q, 'working', summary(at(DAY, '10:30')))
+    expect(wroteOf(t)).toEqual([true])
+    expect(lineOf(t)).toBeNull()
+    expect(toldWaits(told(t), told(t).messages[0]!)).toBe(true)
+    // The one place that still says so: the question's own box, by the status the server serves for it.
+    const drawn = [...boxesOf(t).open, ...boxesOf(t).earlier].filter((b) => b.messages.some((m) => m.id === 'tm-a1'))
+    expect(drawn).toHaveLength(1)
+    expect(status5Of(told(t) as never, LATER).boxes['tm-a1']).toBe('wip')
+    // The reminder to the node reads the record, so it goes on.
+    expect(threadOverdue(t, LATER + 3 * 24 * 60 * 60_000)).not.toBeNull()
+  })
+
+  it('a question on holding words, then an update of the summary: no line', () => {
+    const held = [{ ...ask('tm-a1', at(DAY, '10:00')), answer: hold(at(DAY, '10:01')) }]
+    expect(lineOf(card(held, 'working'))).toMatch(/^Your question still waits/)
+    expect(lineOf(card(held, 'working', summary(at(DAY, '10:30'))))).toBeNull()
+  })
+
+  it('a question handed on, then an update of the summary: no line', () => {
+    const handed = [{ ...ask('tm-a1', at(DAY, '10:00')), answer: hold(at(DAY, '10:01'), { text: 'The pump question went to the pump task.', handedTo: ['task-pump'] }) }]
+    expect(lineOf(card(handed, 'working'))).not.toBeNull()
+    const t = card(handed, 'working', summary(at(DAY, '10:30')))
+    expect(wroteOf(t)).toEqual([true])
+    expect(lineOf(t)).toBeNull()
+  })
+
+  it('holding words only: the line stays, also when the summary only repeats them or is older than the question', () => {
+    const held = [{ ...ask('tm-a1', at(DAY, '10:00')), answer: hold(at(DAY, '10:01')) }]
+    for (const t of [card(held, 'working'), card(held, 'working', summary(at(DAY, '10:02'), LONG)), card(held, 'working', summary(at(DAY, '09:00')))]) {
+      expect(wroteOf(t)).toEqual([false])
+      expect(lineOf(t)).toMatch(/^Your question still waits/)
+    }
+  })
+
+  it('a newer question with nothing after it keeps the line; an answer to an earlier one written after it takes it away', () => {
+    const first = { ...ask('tm-a1', at(DAY, '10:00')), answer: hold(at(DAY, '10:01')) }
+    const t = card([first, ask('tm-a2', at(DAY, '11:00'), 'and the gate?')], 'working', summary(at(DAY, '10:30')))
+    expect(wroteOf(t)).toEqual([true, false])
+    expect(lineOf(t)).not.toBeNull()
+    const since = card([{ ...ask('tm-a1', at(DAY, '10:00')), answer: { text: RESULT, at: at(DAY, '11:05'), part: true } }, ask('tm-a2', at(DAY, '11:00'), 'and the gate?')], 'working')
+    expect(wroteOf(since)).toEqual([false, true])
+    expect(lineOf(since)).toBeNull()
+  })
+
+  it('a holding box that draws its status word shows its time alone beside it', () => {
+    for (const state of ['working', 'pending']) {
+      const t = heldAlone(state, TODAY)
+      const b = boxesOf(t).open.find((x) => x.kind === 'holding')!
+      expect(boxFootOf(b, { earlier: false, state, word: true }, clock)).toBe('at 10:01')
+      expect(foot(b, t)).toMatch(WAIT_WORDS)
+    }
   })
 })

@@ -70,7 +70,7 @@ export interface ReplyStanding {
 }
 
 /** The node's summary as a reply: its own time, written by the node (not him), stamped since `replyAt` existed. */
-function summaryReplyAt(t: Pick<StandingThread, 'reply' | 'replyAt' | 'reply_by'>): string | undefined {
+export function summaryReplyAt(t: Pick<StandingThread, 'reply' | 'replyAt' | 'reply_by'>): string | undefined {
   return t.reply?.trim() && t.replyAt && t.reply_by !== 'human' ? t.replyAt : undefined;
 }
 
