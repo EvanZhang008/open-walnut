@@ -299,6 +299,8 @@ export interface FoldContext {
   declared?: (taskId: string) => Pick<StatusReport, 'same_as' | 'ask_distinct' | 'decision_owner'> | null | undefined;
   /** Explicit owner reference after team and open-decision validation. */
   decisionOwner?: RelativeAsk;
+  /** The task its report left the decision to asks him in other words, or at another place, than it named (decision-owner.ts `follow`): it stays behind that ask, unless the pointed one was answered. */
+  ownerNow?: RelativeAsk;
   /** The report points at a card and that card was read: it alone says whether the fold holds. */
   cardPointer?: boolean;
   /** When a person last wrote to that task's sessions (ISO): the evidence an answer went there. */
@@ -416,19 +418,21 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
   };
   const picked = pick();
   let fold: SameAskFold | null = null;
-  if (picked) {
-    const { hit } = picked;
+  const under = ({ hit, team }: { hit: RolledAsk; team?: true }): SameAskFold => {
     const kept = prev && prev.id === hit.id && prev.key === key;
     const at = kept && prev.at ? prev.at : (ctx.nowIso ?? new Date().toISOString());
     const decision = ctx.foldsDecision ? hit.decision?.id ?? (kept ? prev.decision : undefined) : undefined;
-    fold = {
+    return {
       id: hit.id, title: hit.title, ask: hit.ask, key, stamp, at,
-      ...(picked.team ? { team: true as const } : {}), ...((hit as RelativeAsk).answered ? { answered: true as const } : {}),
+      ...(team ? { team: true as const } : {}), ...((hit as RelativeAsk).answered ? { answered: true as const } : {}),
       ...((hit as RelativeAsk).matter ? { matter: (hit as RelativeAsk).matter } : {}),
       ...((hit as RelativeAsk).elsewhere ? { elsewhere: true as const } : {}),
       ...((hit as RelativeAsk).letter ? { letter: true as const } : {}),
       ...(decision ? { decision } : {}),
     };
+  };
+  if (picked) {
+    fold = under(picked);
   } else if (!ctx.cardPointer && !prev?.elsewhere && (!prev || draftStillLocal(prev.ask))) {
     // An answer given there for the user that was taken back since the fold (sessions/ask-withdraw.ts):
     // only what reached that task after it counts (2026-11-09 review: a teammate read the withdrawn
@@ -446,6 +450,7 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
       if ((prev.answered && !takenBack) || ctx.answeredThere?.(prev.id) || reached.some((t) => t >= since)) fold = { ...prev, answered: true };
     }
   }
+  if (!fold && ctx.ownerNow) fold = under({ hit: ctx.ownerNow, team: true });
   if (!fold) return derived;
   const out: UserStatus = {
     state: 'waiting', kind: 'task', waitingOn: foldWords(fold), sameAsk: fold,

@@ -1,0 +1,164 @@
+/**
+ * A task that left its decision to another task (`same_as`, decision-owner.ts), whose ask then changed.
+ *
+ * 2026-12-24: one task asked him to sign in again, and two others stopped by the same thing waited on
+ * it. Hours later its turn ended asking the same in other words, on a card of its own. The two pointers
+ * named the ask by its old id, so within a second all three asked him.
+ *
+ * While the owner asks him anything, the task stays behind it (decision-owner.ts `follow`). Whether the
+ * ask of now is still its decision is read here, on the clock of the standing pass and with its reader
+ * (standing-asks.ts), never on the path that computes a status:
+ *  - the same: the pointer names the ask of now, and nobody is told;
+ *  - another decision, or no verdict in UNREAD_MAX passes: the pointer is marked `apart`, so the task's
+ *    own ask is his again, and the task is told once, never in the middle of its turn.
+ * An owner that asks nothing any more is no matter of this file, but for one note: that he answered
+ * there reaches a task that named it whether or not its session runs, as with a card (card-answered.ts).
+ */
+import { log } from '../../logging/index.js';
+import { privacyAllows, type HisAnswer, type OpenNow } from '../ask-repeat.js';
+import { placeKey } from '../ask-standing.js';
+import { isTaskPointer, movedOwner, followedPointer, type MovedOwner } from '../decision-owner.js';
+import { registerMemoryHolder } from '../observability/memory-ledger.js';
+import type { DecisionPointer, PointedAsk } from '../org/card-pointer.js';
+import { askKey } from '../same-ask.js';
+import type { Task } from '../types.js';
+import { sendPointerNote, sessionToTell } from './card-answered.js';
+import { quoted } from './card-end.js';
+import { movePointer } from './report-set.js';
+
+/** Passes that may end with no verdict (no model, a timeout, words it may not read) before the task is told. */
+export const UNREAD_MAX = 3;
+/** How much of the owner's ask a note quotes. */
+const ASK_MAX = 200;
+
+/** What the standing pass says of the asks of `places` and the one of `gives`: the place that asks the same, `other` when each was read as another decision, null when it could not say. */
+export type ReadSame = (gives: HisAnswer, places: readonly HisAnswer[]) => Promise<HisAnswer | 'other' | null>;
+
+/** Passes without a verdict, by task and what was asked. */
+const unread = new Map<string, number>();
+const UNREAD_KEPT = 500;
+const UNREAD_KEY_CHARS = 300;
+registerMemoryHolder({ name: 'owner-reask.unread', budgetBytes: UNREAD_KEPT * (UNREAD_KEY_CHARS * 2 + 16), read: () => ({ entries: unread.size, chars: [...unread.keys()].reduce((n, k) => n + k.length, 0) }) });
+/** Tests: forget the passes counted. */
+export function __resetOwnerReask(): void { unread.clear(); }
+
+const finished = (t: Task): boolean => t.phase === 'COMPLETE' || t.status === 'done';
+
+/** One ask as the pass reads it. Its place is the ask itself, a card's too: the owner may ask another thing on the same card. */
+const placeOf = (task: Task, ask: string, id: string, more: string | undefined, nowMs: number): HisAnswer => ({
+  node: task.id, threadId: '', title: task.title, ask, decision: 'open', certain: false, chose: '', open: true, at: new Date(nowMs).toISOString(), tasks: [task.id],
+  statusId: id, ...(more?.trim() ? { more } : {}),
+});
+
+/** The note that the owner asks another decision now. `ask`: its words, only where they may be told. Pure. */
+export function apartNote(owner: Pick<Task, 'id' | 'title'>, o: { ask?: string; named: boolean; read: boolean }): { from: string; note: string; body: string } {
+  const who = o.named ? `"${quoted(owner.title, 80)}" (${owner.id})` : `task ${owner.id}`;
+  const words = o.ask ? `: "${quoted(o.ask, ASK_MAX)}"` : '';
+  return {
+    from: 'Walnut: the task you left your decision to asks something else', note: 'your own ask is before him again',
+    body: [
+      `You left your decision to ${who}. ${o.read ? 'It asks him another decision now' : 'It asks him in other words now, and it could not be read whether that is still yours'}${words}.`,
+      `So that he is still asked yours, your own ask is before him again. If that task does ask your decision, report needs with same_as ${owner.id} once more; else keep yours only if you still need it.`,
+    ].join('\n'),
+  };
+}
+
+/** Why its own ask is on him, for a task whose pointer to another task holds no more and that was not told (card-end.ts pointerEndLine). Pure. */
+export function ownerEndLine(ref: DecisionPointer, owner: Pick<Task, 'id' | 'title' | 'user_status'> | undefined): string {
+  const who = owner ? `"${quoted(owner.title, 80)}" (${owner.id})` : `task ${ref.taskId}, which is gone`;
+  // Not followed while the pass is off (decision-owner.ts): it may well ask him the same in other words.
+  const asks = ref.apart ? 'asks him another decision now' : owner?.user_status?.state === 'needs' ? 'asks him in other words, or something else, now' : 'asks him nothing now';
+  return `You had left this decision to ${who}. That task ${asks}, so your own ask is before him again: keep it only if you still need it.`;
+}
+
+/** Tell `task`, whose pointer `ref` is apart, once: marked before the send, taken back when it fails. */
+async function tellApart(task: Task, ref: DecisionPointer, now: OpenNow, read: boolean, asks: readonly PointedAsk[]): Promise<boolean> {
+  const owner = now.byId.get(ref.taskId);
+  const to = await sessionToTell(task, now.everything);
+  if (!owner || !to || to.inTurn) return false;
+  const told = { ...ref, told_at: new Date().toISOString() };
+  if (!(await movePointer(task.id, ref, told))) return false;
+  const may = privacyAllows(task, { tasks: [...new Set([owner.id, ...asks.map((a) => a.id)])] }, now.byId, now.projects);
+  if (await sendPointerNote(task, to.sid, apartNote(owner, { named: may, read, ...(may && asks[0] ? { ask: asks[0].ask } : {}) }), { holder: owner.id, end: 'apart', read })) return true;
+  await movePointer(task.id, told, ref);
+  return false;
+}
+
+/** What the pass does with one task whose owner's ask moved. True: it was told. */
+async function readMoved(task: Task, ref: DecisionPointer, moved: MovedOwner, now: OpenNow, nowMs: number, same: ReadSame): Promise<boolean> {
+  const { owner, asks } = moved;
+  const may = privacyAllows(task, { tasks: asks.map((a) => a.id) }, now.byId, now.projects) && privacyAllows(owner, { tasks: [task.id] }, now.byId, now.projects);
+  const r = task.status_report!;
+  const mine = placeOf(task, r.ask!, r.ask_id ?? askKey(r.ask), r.ask_more, nowMs);
+  const places = asks.map((a) => placeOf(now.byId.get(a.id) ?? owner, a.ask, `${a.card ?? ''}${a.decision?.id ?? askKey(a.ask)}`, a.more, nowMs));
+  const found = may ? await same(mine, places) : null;
+  if (found && found !== 'other') {
+    const { told_at: _told, ...next } = followedPointer(asks[places.indexOf(found)]!, now.everything) as DecisionPointer;
+    if (await movePointer(task.id, ref, next)) log.task.info('owner asks again: the same decision, the pointer follows it', { taskId: task.id, owner: owner.id, threadId: asks[places.indexOf(found)]!.card ?? null });
+    return false;
+  }
+  if (!found) {
+    const key = [task.id, ...places.map(placeKey)].join('|');
+    const passes = (unread.get(key) ?? 0) + 1;
+    unread.set(key, passes);
+    while (unread.size > UNREAD_KEPT) unread.delete(unread.keys().next().value as string);
+    if (passes < UNREAD_MAX) return false;
+  }
+  // In a turn it writes its next report soon, which may name the owner again: the next pass sees.
+  if ((await sessionToTell(task, now.everything))?.inTurn) return false;
+  const apart: DecisionPointer = { ...ref, apart: true };
+  // Its ask is his from here on, whether or not a session is there to hear why.
+  if (!(await movePointer(task.id, ref, apart))) return false;
+  log.task.info('owner asks again: not known to be the same decision, the task asks him itself', { taskId: task.id, owner: owner.id, read: !!found });
+  return tellApart(task, apart, now, !!found, asks);
+}
+
+/** The pass's step: every task that left its decision to a task whose ask changed since. The tasks told now. `leftAlone`: not woken by a clock now. */
+export async function readMovedOwners(now: OpenNow, nowMs: number, same: ReadSame, leftAlone: (t: Task) => boolean, max: number): Promise<string[]> {
+  const told: string[] = [];
+  for (const task of now.everything) {
+    if (told.length >= max) break;
+    const r = task.status_report;
+    const ref = r?.state === 'needs' && r.ask?.trim() ? r.decision_owner : undefined;
+    if (!ref || ref.standing || ref.letter || finished(task) || leftAlone(task)) continue;
+    try {
+      if (ref.apart) {
+        if (!ref.told_at && await tellApart(task, ref, now, true, [])) told.push(task.id);
+        continue;
+      }
+      const moved = await movedOwner(task, now.everything);
+      // In its turn the owner may be putting it another way right now: what its turn's end says is read.
+      const owner = moved?.owner.user_status;
+      if (!moved || ((owner?.state === 'working' || owner?.transient) && !moved.asks.some((a) => a.card))) continue;
+      if (await readMoved(task, ref, moved, now, nowMs, same)) told.push(task.id);
+    } catch (err) {
+      log.task.warn('owner asks again: one task was not read', { taskId: task.id, owner: ref.taskId, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+  return told;
+}
+
+/** He answered there: `task`, which named that task, is told once, its session stopped or not (ask-answer.ts tellFoldAnswered writes the words). */
+export async function tellOwnerAnswered(task: Task, ref: DecisionPointer, all: readonly Task[], body: string): Promise<boolean> {
+  if (ref.told_at || finished(task) || task.plugin_only) return false;
+  const to = await sessionToTell(task, all);
+  if (!to) return false;
+  const told = { ...ref, told_at: new Date().toISOString() };
+  if (!(await movePointer(task.id, ref, told))) return false;
+  if (await sendPointerNote(task, to.sid, { from: 'Walnut', note: 'your ask was answered in a teammate', body }, { holder: ref.taskId, end: 'answered' })) return true;
+  await movePointer(task.id, told, ref);
+  return false;
+}
+
+/** The clock's pass of the same, for a send that failed, a session that was not there or a restart. A pointer with no time (an older Walnut set it) was told then, or not: never again. */
+export async function runOwnerAnswers(): Promise<string[]> {
+  const { taskStoreSnapshot } = await import('../task-manager.js');
+  const { tellFoldAnswered } = await import('./ask-answer.js');
+  const told: string[] = [];
+  for (const t of await taskStoreSnapshot()) {
+    const ref = t.status_report?.decision_owner;
+    const fold = t.user_status?.sameAsk;
+    if (isTaskPointer(ref) && ref.at && !ref.told_at && fold?.answered && await tellFoldAnswered(t, fold)) told.push(t.id);
+  }
+  return told;
+}

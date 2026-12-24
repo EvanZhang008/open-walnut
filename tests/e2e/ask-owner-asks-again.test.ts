@@ -1,0 +1,482 @@
+/**
+ * A task that left its decision to another task stays behind it while that task still asks him
+ * (src/core/decision-owner.ts, src/core/sessions/owner-reask.ts).
+ *
+ * The incident of 2026-12-24, on invented garden data: one task asked him to renew the water permit of
+ * two plots. Two others, stopped by the same thing, named it as the place that asks. Hours later the
+ * first task ended another turn, asking the same in other words and once on a card of its own, and
+ * within a second all three asked him.
+ *
+ *   Allotment lead -> keeper: asks him
+ *                  -> follower: "the same decision as keeper's" (same_as)
+ *
+ * What's real: server, task store, threads store, inbox, the report route, the store of a turn-end
+ * answer, the status sync, the pass of the re-check clock. Mocked: constants, the Claude CLI (no session
+ * runs), the send into a session (kept, to read the notes), and the fast model (its verdict is set).
+ */
+import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach, vi } from 'vitest'
+import fs from 'node:fs/promises'
+import type { AddressInfo } from 'node:net'
+import { createMockConstants } from '../helpers/mock-constants.js'
+import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-ask-owner-asks-again-e2e'))
+vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+const sent: Array<{ sid: string; text: string }> = []
+/** The next send into this session fails once. */
+const failFor = { sid: '' }
+vi.mock('../../src/core/session-message-queue.js', async (orig) => ({
+  ...(await orig() as object),
+  sendMessageToSession: vi.fn(async (sid: string, text: string) => {
+    if (sid === failFor.sid) { failFor.sid = ''; throw new Error('store busy') }
+    sent.push({ sid, text })
+    return { queued: true }
+  }),
+}))
+
+import { WALNUT_HOME } from '../../src/constants.js'
+import { startServer, stopServer } from '../../src/web/server.js'
+import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
+import { sessionRunner } from '../../src/providers/claude-code-session.js'
+import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { writeThreadsFor } from '../../src/core/org/threads-store.js'
+import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { ensureProjectLead } from '../../src/core/org/org-store.js'
+import { SessionHealthMonitor } from '../../src/core/session-health-monitor.js'
+import { asksOnceOn, openAsksNow } from '../../src/core/ask-repeat.js'
+import { meaningCheckOn, setMeaningJudgeOverride } from '../../src/core/same-ask-meaning.js'
+import { readStatusReport } from '../../src/core/session-hooks/builtins.js'
+import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
+import { __resetStandingAsks, runStandingAsks, standingTellOn } from '../../src/core/sessions/standing-asks.js'
+import { runCardAnswers } from '../../src/core/sessions/card-answered.js'
+import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
+import { sendLetter } from '../../src/core/human-inbox/store.js'
+import type { NewLetter } from '../../src/core/human-inbox/types.js'
+import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
+import { ENGINE_SWITCHED_PREFIX } from '../../src/core/sessions/engine-switch-marker.js'
+import { setBoardHtml } from '../../src/core/boards/board-store.js'
+import { askKey } from '../../src/core/same-ask.js'
+import { sameAskQuestionFor } from '../../src/core/same-ask-tree.js'
+import { log } from '../../src/logging/index.js'
+
+/** Modules and names of this change, by a path the build does not follow, so the file still loads on a tree without them. */
+const added = <T>(p: string): Promise<Partial<T>> => (import(/* @vite-ignore */ p) as Promise<T>).catch(() => ({}))
+
+const PROJECT = 'Allotment'
+const WHY = 'Only he can sign for the plots'
+const FIRST = 'Renew the water permit for the north plot and the south plot, please.'
+/** The same thing asked in other words: another decision id, since the words share too little. */
+const AGAIN = 'Both beds stand dry until you sign: could you do that at the parish office today?'
+const MINE = 'The seedlings cannot be watered before you renew the permit.'
+
+let base = ''
+let n = 0
+let lead = ''
+const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+
+async function call(method: string, p: string, body: unknown, sid?: string): Promise<{ status: number; text: string }> {
+  const res = await fetch(`${base}${p}`, { method, headers: { 'content-type': 'application/json', ...(sid ? { 'x-walnut-caller-sid': sid } : {}) }, body: JSON.stringify(body) })
+  return { status: res.status, text: await res.text() }
+}
+const setSwitches = async (flags: Record<string, boolean>) => expect((await call('PUT', '/api/config', { experimental: flags })).status).toBe(200)
+
+interface Worker { id: string; sid: string; title: string }
+async function newSession(taskId: string, old?: string): Promise<string> {
+  n += 1
+  if (old) await updateSessionRecord(old, { archived: true, archive_reason: `${ENGINE_SWITCHED_PREFIX}test`, process_status: 'stopped' } as never)
+  const sid = `${String(n).padStart(8, '0')}-aaaa-4bbb-8ccc-dddddddddddd`
+  await createSessionRecord(sid, taskId, PROJECT, WALNUT_HOME)
+  await updateSessionRecord(sid, { process_status: 'idle' } as never)
+  await updateTaskRaw(taskId, { session_id: sid } as never, { source: 'test' })
+  return sid
+}
+/** The tasks of the running test: finished after it, so no ask of one test meets the same words in the next. */
+const made: string[] = []
+async function worker(title: string): Promise<Worker> {
+  const id = (await addTask({ title, project: PROJECT, parent_task_id: lead } as never)).task.id
+  await updateTaskRaw(id, { phase: 'IN_PROGRESS', threads_on: true } as never, { source: 'test' })
+  made.push(id)
+  return { id, sid: await newSession(id), title }
+}
+
+/** The turn-end status answer of `t`, stored the way a real one is. */
+async function turnEnd(t: { id: string; sid: string }, ask: string, o: { same?: string; askId?: string; more?: string } = {}): Promise<void> {
+  const answer = readStatusReport([
+    'FOR_USER_STATE: needs-you', `FOR_USER_ASK: ${ask}`, `FOR_USER_ASK_OWN: irreversible: ${WHY}`, 'FOR_USER_ASK_NEW:',
+    ...(o.askId ? [`FOR_USER_ASK_ID: ${o.askId}`] : []), ...(o.same ? [`FOR_USER_ASK_SAME: ${o.same}`] : []), 'FOR_USER_NOW: the beds are ready',
+  ].join('\n'))!
+  await new Promise((r) => setTimeout(r, 5))
+  expect(await applyStatusAnswer(t.id, t.sid, answer, Date.now())).toBe(true)
+  await settle()
+}
+/** The task asks him nothing in its report any more: it works on, or (`needs-you`) has something to read. */
+async function asksNothing(t: Worker, state = 'working'): Promise<void> {
+  const answer = readStatusReport(`FOR_USER_STATE: ${state}\nFOR_USER_NOW: digging the next bed`)!
+  await new Promise((r) => setTimeout(r, 5))
+  expect(await applyStatusAnswer(t.id, t.sid, answer, Date.now())).toBe(true)
+  await settle()
+}
+const card = (owner: string, id: string, ask: string): OrgThread => ({
+  id, title: ask.slice(0, 40), titled: true, ask, state: 'needs', askId: `ask-${id.slice(3)}`, needsAt: ago(1), createdAt: ago(2), updatedAt: ago(1), by: `task:${owner}`,
+  reply: 'The office is open until five.', replyAt: ago(1), reply_by: `task:${owner}`,
+  opener: { text: 'The permits have run out.', at: ago(2), from: 'node', by: `task:${owner}` }, messages: [],
+} as OrgThread)
+const putCard = (owner: string, c: OrgThread) => writeThreadsFor(owner, (cur) => ({ file: { ...cur, threads: [...cur.threads.filter((t) => t.id !== c.id), c] }, out: null, changed: { kind: 'updated', threadId: c.id } }))
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 4; i++) await syncUserStatuses(null, Date.now() + 60_000)
+  await settleUserStatusSync()
+  // A note is sent after the pass, not inside it.
+  await new Promise((r) => setTimeout(r, 300))
+}
+const sentTo = (t: { sid: string }) => sent.filter((m) => m.sid === t.sid).map((m) => m.text)
+
+/** Every task the sync put on his Needs you, in order (its own log line, ids only). */
+const cameUp: string[] = []
+/** It waits on `owner`: nothing of its own on him, no button, and it was not on him for a moment either. */
+async function behind(t: Worker, owner: string, since = 0): Promise<void> {
+  const s = (await getTask(t.id)).user_status
+  expect(s).toMatchObject({ state: 'waiting', sameAsk: { id: owner } })
+  expect(s?.ask).toBeUndefined()
+  expect((s?.actions ?? []).filter((a) => a.kind === 'ask')).toEqual([])
+  expect((await openAsksNow())!.open.filter((a) => a.node === t.id)).toEqual([])
+  expect(cameUp.slice(since)).not.toContain(t.id)
+}
+async function onHim(t: Worker, ask = MINE): Promise<void> {
+  expect((await getTask(t.id)).user_status).toMatchObject({ state: 'needs', ask })
+  expect((await getTask(t.id)).user_status?.sameAsk).toBeUndefined()
+}
+
+/** A keeper that asks him, and a follower that left its decision to it. */
+async function pair(name: string): Promise<{ keeper: Worker; follower: Worker; since: number }> {
+  const keeper = await worker(`${name} permit`)
+  await turnEnd(keeper, FIRST)
+  const follower = await worker(`${name} seedlings`)
+  await turnEnd(follower, MINE, { same: keeper.id })
+  expect((await getTask(follower.id)).status_report?.decision_owner).toMatchObject({ taskId: keeper.id })
+  await behind(follower, keeper.id, cameUp.length)
+  return { keeper, follower, since: cameUp.length }
+}
+
+beforeAll(async () => {
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+  vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
+  // The sessions here have no process: a tick of the monitor marks them failed in the middle of a test.
+  vi.spyOn(SessionHealthMonitor.prototype, 'start').mockImplementation(() => {})
+  const info = log.task.info.bind(log.task)
+  vi.spyOn(log.task, 'info').mockImplementation(((msg: string, data?: Record<string, unknown>) => {
+    if (msg === 'user-status: now needs you') cameUp.push(String(data?.taskId))
+    return info(msg, data)
+  }) as never)
+  const server = await startServer({ port: 0, dev: true })
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  lead = (await ensureProjectLead(PROJECT)).id
+  await setSwitches({ ask_threads: true, threads_reply_tag: true, asks_once_across_org: true, asks_standing_tell: true, asks_same_by_meaning: true })
+  await vi.waitFor(async () => expect(replyTagNow() && await asksOnceOn() && await standingTellOn() && await meaningCheckOn()).toBe(true), { timeout: 5000 })
+}, 120_000)
+
+afterAll(async () => {
+  setMeaningJudgeOverride(null)
+  await stopServer()
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+})
+
+afterEach(async () => {
+  for (const id of made.splice(0)) await updateTaskRaw(id, { phase: 'COMPLETE', status: 'done' } as never, { source: 'test' })
+  await settle()
+})
+beforeEach(async () => { sent.length = 0; failFor.sid = ''; __resetStandingAsks(); (await added<{ __resetOwnerReask(): void }>('../../src/core/sessions/owner-reask.js')).__resetOwnerReask?.(); setMeaningJudgeOverride(async () => 'NONE') })
+
+/** The place an ask waits on him: the source of a status that shows it, or another task the owner points at. */
+type Place = 'session' | 'thread' | 'letter' | 'choice' | 'another task'
+/**
+ * Every way the ask of the owner gets another id or another place while it still asks him. `now`: the
+ * task the follower waits on then, when that is not the keeper. A place with no row fails below.
+ */
+const MOVES: Record<string, { place: Place; move: (keeper: Worker) => Promise<{ now?: string } | void> }> = {
+  'its report, in other words': { place: 'session', move: (k) => turnEnd(k, AGAIN) },
+  'its report, the same words under a new id': { place: 'session', move: (k) => turnEnd(k, FIRST, { askId: 'new' }) },
+  'its report, written by the session that replaced its own': { place: 'session', move: async (k) => { k.sid = await newSession(k.id, k.sid); await turnEnd(k, AGAIN) } },
+  'a card of its own': { place: 'thread', move: async (k) => { await putCard(k.id, card(k.id, 'th-90170001', AGAIN)); await turnEnd(k, AGAIN) } },
+  'a card of its own, while it works on': { place: 'thread', move: async (k) => { await putCard(k.id, card(k.id, 'th-90170002', AGAIN)); await asksNothing(k) } },
+  'a letter': { place: 'letter', move: async (k) => {
+    await sendLetter({ subject: AGAIN, type: 'action_required', markdown: 'The office is open until five.', sender: { sessionId: k.sid, host: 'local', taskId: k.id, taskTitle: k.title }, actions: [{ id: 'yes', label: 'I will sign' }, { id: 'no', label: 'Not today' }] } as NewLetter)
+    await asksNothing(k)
+  } },
+  'a choice on its Board': { place: 'choice', move: async (k) => {
+    const before = new Date().toISOString()
+    await new Promise((r) => setTimeout(r, 5))
+    await setBoardHtml(k.id, `<html><body><walnut-choice id="sign" title="${AGAIN}" options="now:Today,later:Tomorrow"></walnut-choice></body></html>`, { by: `task:${k.id}` })
+    await updateTaskRaw(k.id, { status_report: { state: 'needs', at: before, rule: 2, now: 'the choice is on the Board' } } as never, { source: 'test' })
+  } },
+  'another task it points at itself': { place: 'another task', move: async (k) => {
+    const root = await worker(`Root of ${k.title}`)
+    await turnEnd(root, 'Sign the parish form for every bed?')
+    await turnEnd(k, AGAIN, { same: root.id })
+    return { now: root.id }
+  } },
+}
+
+describe('the owner asks the same again, elsewhere or in other words', () => {
+  it('every place an ask can be shown has a row here', async () => {
+    const { DECISION_SOURCES } = await added<{ DECISION_SOURCES: Record<string, boolean> }>('../../src/core/decision-owner.js')
+    const shown = Object.entries(DECISION_SOURCES ?? {}).filter(([, asks]) => asks).map(([source]) => source)
+    expect([...new Set(Object.values(MOVES).map((m) => m.place))].sort()).toEqual([...shown, 'another task'].sort())
+  })
+
+  for (const [where, { place, move }] of Object.entries(MOVES)) {
+    it(`${where}: the follower stays behind it, with nothing of its own on him`, async () => {
+      const { keeper, follower, since } = await pair(where.slice(0, 24))
+      const { now } = (await move(keeper)) ?? {}
+      await settle()
+      const k = (await getTask(keeper.id)).user_status
+      if (now) expect(k).toMatchObject({ state: 'waiting', sameAsk: { id: now } })
+      else if (k?.state === 'needs') expect(k.source).toBe(place)
+      // On a card its status does not name while it works on.
+      else expect((await openAsksNow())!.open.some((a) => a.node === keeper.id && a.threadId), JSON.stringify(k)).toBe(true)
+      await behind(follower, now ?? keeper.id, since)
+      expect(sentTo(follower)).toEqual([])
+    })
+  }
+
+  it('back from a card to its report: a pointer that named the card stays behind the task', async () => {
+    const keeper = await worker('Card permit')
+    await putCard(keeper.id, card(keeper.id, 'th-90170003', FIRST))
+    await asksNothing(keeper, 'needs-you')
+    expect((await getTask(keeper.id)).user_status).toMatchObject({ state: 'needs', source: 'thread' })
+    const follower = await worker('Card seedlings')
+    await turnEnd(follower, MINE, { same: 'th-90170003' })
+    expect((await getTask(follower.id)).status_report?.decision_owner).toMatchObject({ taskId: keeper.id, thread: 'th-90170003' })
+    const since = cameUp.length
+    await turnEnd(keeper, AGAIN)
+    await putCard(keeper.id, { ...card(keeper.id, 'th-90170003', FIRST), state: 'answered', closed: { how: 'acked', at: new Date().toISOString(), by: `task:${keeper.id}` } } as OrgThread)
+    await settle()
+    await behind(follower, keeper.id, since)
+    expect(await sameAskQuestionFor(follower.id)).not.toContain('your own ask is before him again')
+  })
+
+  it('with the pass that reads it off, nothing is hidden on an ask nobody will read: as before', async () => {
+    await setSwitches({ asks_standing_tell: false })
+    try {
+      const { keeper, follower } = await pair('Off')
+      await turnEnd(keeper, AGAIN)
+      await onHim(follower)
+      expect(await sameAskQuestionFor(follower.id)).toContain('asks him in other words, or something else, now, so your own ask is before him again')
+    } finally {
+      await setSwitches({ asks_standing_tell: true })
+      await vi.waitFor(async () => expect(await standingTellOn()).toBe(true), { timeout: 5000 })
+    }
+  })
+})
+
+/** A pair whose keeper asked again in other words, and the pointer as it was. */
+async function moved(name: string) {
+  const p = await pair(name)
+  await turnEnd(p.keeper, AGAIN)
+  await behind(p.follower, p.keeper.id, p.since)
+  return { ...p, pointer: (await getTask(p.follower.id)).status_report!.decision_owner! }
+}
+const pass = async () => { const told = await runStandingAsks(); await settle(); return told }
+const pointerOf = async (t: Worker) => (await getTask(t.id)).status_report?.decision_owner
+
+describe('whether it is still the same decision is read by the pass', () => {
+  it('the same: the pointer names the ask of now, once, and nobody is told', async () => {
+    const { keeper, follower, since, pointer } = await moved('Same')
+    const inputs: string[] = []
+    setMeaningJudgeOverride(async (input) => { inputs.push(input); return 'SAME: 1' })
+    expect(await pass()).toEqual([])
+    // Not one word in common, and read all the same: its session named that task.
+    expect(inputs.some((x) => x.includes(MINE) && x.includes(AGAIN))).toBe(true)
+    const next = await pointerOf(follower)
+    expect(next).toMatchObject({ taskId: keeper.id, decisionId: (await getTask(keeper.id)).status_report!.ask_id, askKey: askKey(AGAIN) })
+    expect(next!.decisionId).not.toBe(pointer.decisionId)
+    expect(next!.thread).toBeUndefined()
+    inputs.length = 0
+    expect(await pass()).toEqual([])
+    expect(inputs).toEqual([])
+    expect(await pointerOf(follower)).toEqual(next)
+    await behind(follower, keeper.id, since)
+    expect(sentTo(follower)).toEqual([])
+  })
+
+  it('of two asks of the owner, the pointer names the one that was read as the same', async () => {
+    const { keeper, follower, since } = await pair('Two')
+    await turnEnd(keeper, 'Shall the old shed roof be tarred before the frost?')
+    await putCard(keeper.id, card(keeper.id, 'th-90170004', AGAIN))
+    await settle()
+    setMeaningJudgeOverride(async (input) => { const line = input.split('\n').find((x) => x.includes(AGAIN) && /^\d+\. /.test(x)); return line ? `SAME: ${line.split('.')[0]}` : 'NONE' })
+    expect(await pass()).toEqual([])
+    expect(await pointerOf(follower)).toMatchObject({ taskId: keeper.id, decisionId: 'ask-90170004' })
+    await behind(follower, keeper.id, since)
+  })
+
+  it('another decision: its own ask is his again and it is told once; naming the task again puts it back', async () => {
+    const { keeper, follower } = await moved('Other')
+    expect(await pass()).toEqual([follower.id])
+    await onHim(follower)
+    const notes = sentTo(follower)
+    expect(notes).toHaveLength(1)
+    expect(notes[0]).toContain(`You left your decision to "${keeper.title}" (${keeper.id}). It asks him another decision now: "${AGAIN}".`)
+    expect(notes[0]).toContain(`If that task does ask your decision, report needs with same_as ${keeper.id} once more; else keep yours only if you still need it.`)
+    expect(await pass()).toEqual([])
+    // The owner says it in yet other words: its own ask stays his, with no second note.
+    await turnEnd(keeper, 'Who signs for water when the parish clerk is on leave next week?')
+    expect(await pass()).toEqual([])
+    await onHim(follower)
+    expect(sentTo(follower)).toHaveLength(1)
+    // Its turn ends with its own ask, naming nobody: still his, and nothing is said about the old pointer.
+    await turnEnd(follower, MINE)
+    await onHim(follower)
+    expect(await pointerOf(follower)).toBeUndefined()
+    await turnEnd(follower, MINE, { same: keeper.id })
+    await behind(follower, keeper.id, cameUp.length)
+    expect(sentTo(follower)).toHaveLength(1)
+  })
+
+  it('no verdict: it stays behind for three passes, then asks him itself and is told that nobody could say', async () => {
+    const { keeper, follower, since } = await moved('Unread')
+    setMeaningJudgeOverride(async () => { throw new Error('no model') })
+    for (let i = 0; i < 2; i++) {
+      expect(await pass()).toEqual([])
+      await behind(follower, keeper.id, since)
+    }
+    expect(await pass()).toEqual([follower.id])
+    await onHim(follower)
+    expect(sentTo(follower)).toHaveLength(1)
+    expect(sentTo(follower)[0]).toContain(`It asks him in other words now, and it could not be read whether that is still yours: "${AGAIN}".`)
+    expect(await pass()).toEqual([])
+  })
+
+  it('a note that did not go is sent by the next pass, once; its own ask is his meanwhile', async () => {
+    const { follower } = await moved('Lost note')
+    failFor.sid = follower.sid
+    expect(await pass()).toEqual([])
+    await onHim(follower)
+    expect(await pointerOf(follower)).toMatchObject({ apart: true })
+    expect((await pointerOf(follower))!.told_at).toBeUndefined()
+    // Until then its next turn's status question says why.
+    expect(await sameAskQuestionFor(follower.id)).toContain('asks him another decision now, so your own ask is before him again')
+    expect(await pass()).toEqual([follower.id])
+    expect(await pass()).toEqual([])
+    expect(sentTo(follower)).toHaveLength(1)
+  })
+
+  it('in the middle of its turn it is told nothing, and its pointer stays as it is', async () => {
+    const { follower, pointer } = await moved('In a turn')
+    await updateSessionRecord(follower.sid, { process_status: 'running' } as never)
+    expect(await pass()).toEqual([])
+    expect(await pointerOf(follower)).toEqual(pointer)
+    await updateSessionRecord(follower.sid, { process_status: 'idle' } as never)
+    expect(await pass()).toEqual([follower.id])
+  })
+
+  it('its own ask carried over a turn end that names no place never moves the pointer unread', async () => {
+    const keeper = await worker('Carried permit')
+    await turnEnd(keeper, FIRST)
+    const follower = await worker('Carried seedlings')
+    const r = await call('PUT', `/api/v1/tasks/${follower.id}/report`, { state: 'needs', ask: MINE, same_as: keeper.id, ask_more: 'They stand in the frame. I water them as soon as the permit is there; without it they dry out by Sunday.', user_kind: 'irreversible', user_kind_why: WHY }, follower.sid)
+    expect(r.status, r.text).toBe(200)
+    await settle()
+    const pointer = await pointerOf(follower)
+    // It wrote that in an earlier turn: each turn end below is a later one's.
+    const later = async () => {
+      const wrote = (await getTask(follower.id)).status_report!
+      await updateTaskRaw(follower.id, { status_report: { ...wrote, at: ago(10), turn_ended_at: ago(10), own_write_at: ago(10) } } as never, { source: 'test' })
+      await updateSessionRecord(follower.sid, { turnEnds: { prev: ago(9), last: new Date().toISOString() } } as never)
+      await turnEnd(follower, MINE)
+    }
+    await turnEnd(keeper, AGAIN)
+    await later()
+    expect(await pointerOf(follower)).toEqual(pointer)
+    await behind(follower, keeper.id, cameUp.length)
+    // Told it is another decision, the same turn end leaves its own ask his.
+    expect(await pass()).toEqual([follower.id])
+    await later()
+    await onHim(follower)
+    expect(await pointerOf(follower)).toBeUndefined()
+  })
+})
+
+describe('the owner asks no more', () => {
+  const answered = async (keeper: Worker, ask: string) => {
+    const a = { key: askKey(ask), ask, text: 'Signed this morning', by: 'human', byTitle: 'The user', at: new Date(Date.now() + 120_000).toISOString() }
+    await updateTaskRaw(keeper.id, { ask_answered: a, asks_answered: [a] } as never, { source: 'test' })
+    await asksNothing(keeper)
+  }
+
+  it('answered there, in its new words: the follower is told once, though its session is stopped', async () => {
+    const { keeper, follower, since } = await moved('Answered')
+    await updateSessionRecord(follower.sid, { process_status: 'stopped' } as never)
+    failFor.sid = follower.sid
+    await answered(keeper, AGAIN)
+    expect((await getTask(follower.id)).user_status).toMatchObject({ state: 'waiting', sameAsk: { id: keeper.id, answered: true } })
+    expect(sentTo(follower)).toEqual([])
+    // That send failed: the clock sends it, once.
+    expect(await runCardAnswers()).toEqual([follower.id])
+    expect(await runCardAnswers()).toEqual([])
+    await pass()
+    expect(sentTo(follower)).toHaveLength(1)
+    expect(sentTo(follower)[0]).toContain('The user answered it for the user: "Signed this morning".')
+    expect(cameUp.slice(since)).not.toContain(follower.id)
+  })
+
+  it('taken back without a word of his: its own ask is his again, no note, and its next question says why', async () => {
+    const { keeper, follower } = await moved('Taken back')
+    await asksNothing(keeper)
+    await onHim(follower)
+    await pass()
+    expect(sentTo(follower)).toEqual([])
+    expect(await sameAskQuestionFor(follower.id)).toContain(`You had left this decision to "${keeper.title}" (${keeper.id}). That task asks him nothing now, so your own ask is before him again: keep it only if you still need it.`)
+  })
+
+  it('complete without a word of his: its own ask is his again', async () => {
+    const { keeper, follower } = await moved('Complete')
+    await updateTaskRaw(keeper.id, { phase: 'COMPLETE', status: 'done' } as never, { source: 'test' })
+    await settle()
+    await onHim(follower)
+  })
+})
+
+describe('chains and older records', () => {
+  it('a chain to a card of the lead: the middle one asks again in other words, and the last stays behind', async () => {
+    await putCard(lead, card(lead, 'th-90170005', 'Renew every permit of the allotment for next year?'))
+    const middle = await worker('Chain permit')
+    await turnEnd(middle, FIRST, { same: 'th-90170005' })
+    const last = await worker('Chain seedlings')
+    await turnEnd(last, MINE, { same: middle.id })
+    const since = cameUp.length
+    await updateTaskRaw(last.id, { status_report: { ...(await getTask(last.id)).status_report, same_as: middle.id, decision_owner: { taskId: middle.id, decisionId: (await getTask(middle.id)).status_report!.ask_id, askKey: askKey(FIRST) } } } as never, { source: 'test' })
+    await settle()
+    await behind(last, lead, since)
+    await turnEnd(middle, AGAIN, { same: 'th-90170005' })
+    await behind(middle, lead, since)
+    await behind(last, lead, since)
+    await putCard(lead, { ...card(lead, 'th-90170005', 'Renew every permit of the allotment for next year?'), state: 'answered', closed: { how: 'acked', at: new Date().toISOString(), by: `task:${lead}` } } as OrgThread)
+  })
+
+  it('a middle task found apart asks him itself, and the one behind it waits on it', async () => {
+    const { keeper, follower: middle } = await pair('Middle')
+    const last = await worker('Middle nets')
+    await turnEnd(last, 'The nets go up only once the beds are wet.', { same: middle.id })
+    // Named at the middle one, as a pointer bound before that one gave way to the keeper.
+    await updateTaskRaw(last.id, { status_report: { ...(await getTask(last.id)).status_report, same_as: middle.id, decision_owner: { taskId: middle.id, decisionId: (await getTask(middle.id)).status_report!.ask_id, askKey: askKey(MINE) } } } as never, { source: 'test' })
+    await turnEnd(keeper, AGAIN)
+    await behind(last, keeper.id, cameUp.length)
+    expect(await pass()).toEqual([middle.id])
+    await onHim(middle)
+    await behind(last, middle.id, cameUp.length)
+  })
+
+  it('a pointer an older Walnut stored, with no id and no time, reads and follows', async () => {
+    const { keeper, follower, since } = await pair('Older')
+    const r = (await getTask(follower.id)).status_report!
+    await updateTaskRaw(follower.id, { status_report: { ...r, decision_owner: { taskId: keeper.id, askKey: askKey(FIRST) } } } as never, { source: 'test' })
+    await settle()
+    await behind(follower, keeper.id, since)
+    await turnEnd(keeper, AGAIN)
+    await behind(follower, keeper.id, since)
+    setMeaningJudgeOverride(async () => 'SAME: 1')
+    await pass()
+    expect(await pointerOf(follower)).toMatchObject({ taskId: keeper.id, askKey: askKey(AGAIN) })
+  })
+})

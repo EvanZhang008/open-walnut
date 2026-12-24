@@ -227,8 +227,10 @@ export interface StatusReport {
    *  `standing`: the mark of the standing pass it gives way by (sessions/standing-pointer.ts), another
    *  team's place; `quiet` when that place's title may not be told.
    *  `letter`: the open letter it points at (sessions/letter-pointer.ts), its id in `taskId` too, so an
-   *  older Walnut finds no such task and shows the ask; `machine`: the one whose sign-in it waits for. */
-  decision_owner?: { taskId: string; decisionId?: string; askKey: string; thread?: string; at?: string; told_at?: string; standing?: string; quiet?: true; letter?: string; machine?: string };
+   *  older Walnut finds no such task and shows the ask; `machine`: the one whose sign-in it waits for.
+   *  `apart`: the task it names asks him another decision by now, so the pointer holds no more
+   *  (sessions/owner-reask.ts; an older Walnut reads such a pointer as one that does not hold too). */
+  decision_owner?: { taskId: string; decisionId?: string; askKey: string; thread?: string; at?: string; told_at?: string; standing?: string; quiet?: true; letter?: string; machine?: string; apart?: true };
   /** needs: the place this ask named that was no pointer, once its session was told so (sessions/status-question.ts). */
   same_as_unbound?: string;
   /** needs: the decision this ask is (ask-decision.ts): kept by the task across rewordings, a new one

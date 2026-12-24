@@ -9,6 +9,7 @@
  * there is no bare Needs you.
  */
 import type { Task } from '../types.js';
+import type { DecisionPointer } from '../org/card-pointer.js';
 import { userKindVerdict } from '../org/user-kind.js';
 import { choiceShapes } from '../org/ask-card.js';
 import { ASK_KINDS, ASK_MORE_MAX, ASK_OPTIONS_MAX, ASK_OPTIONS_MIN, choiceCountHolds, type AskKind, type AskOption, type StatusLineBy, type StatusReport, type WaitKind } from '../user-status.js';
@@ -220,6 +221,21 @@ export async function markCardAnswerTold(taskId: string, place: string, toldAt: 
     return { status_report: { ...r, decision_owner: { ...pointer, ...(undo ? {} : { told_at: toldAt }) } } };
   }, { push: false, source: 'card-answered' });
   return marked.changed;
+}
+
+/**
+ * Put `to` where the report's pointer stands as `from` (sessions/owner-reask.ts), under the task's lock.
+ * False when it is another pointer by now. Read by the status sync: it may take the task's own ask off him, or put it back.
+ */
+export async function movePointer(taskId: string, from: DecisionPointer, to: DecisionPointer): Promise<boolean> {
+  const { updateTaskRaw } = await import('../task-manager.js');
+  const was = JSON.stringify(from);
+  if (was === JSON.stringify(to)) return false;
+  const moved = await updateTaskRaw(taskId, (cur) => {
+    const r = cur.status_report;
+    return r?.decision_owner && JSON.stringify(r.decision_owner) === was ? { status_report: { ...r, same_as: to.taskId, decision_owner: to } } : null;
+  }, { push: false, emitEvent: true, source: 'card-answered' });
+  return moved.changed;
 }
 
 /** A report whose ask a call set (this file), not a person and not a turn end's own words: the card its door read. Pure. */

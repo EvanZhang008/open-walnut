@@ -26,7 +26,7 @@ export const namesFollowed = (task: Pick<Task, 'standing_asks'>, named: string):
 /** Whether the place of `m` asks him that decision now (a snoozed one does), by its own record. */
 function asksThere(m: StandingAsk, keeper: Task, threads: readonly OrgThread[] | undefined): boolean {
   if (endedHow(m, { task: keeper, ...(threads ? { threads } : {}) }, []) !== null) return false;
-  if (!m.threadId) return keeper.status_report?.state === 'needs' && !keeper.status_report.decision_owner;
+  if (!m.threadId) return keeper.status_report?.state === 'needs' && (!keeper.status_report.decision_owner || !!keeper.status_report.decision_owner.apart);
   const card = threads?.find((t) => t.id === m.threadId);
   return !!card && asksHim(card);
 }

@@ -292,5 +292,7 @@ export async function runCardAnswers(): Promise<string[]> {
   const told: string[] = [];
   for (const task of due) if (await tellCardAnswered(task.id)) told.push(task.id);
   told.push(...await tellFollowers(() => true));
+  // And those that named a task, not a card, that he answered (owner-reask.ts).
+  told.push(...await (await import('./owner-reask.js')).runOwnerAnswers());
   return told;
 }

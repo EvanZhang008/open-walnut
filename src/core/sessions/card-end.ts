@@ -163,7 +163,15 @@ export async function pointedCard(
 export async function pointerEndLine(task: Task | null | undefined): Promise<string> {
   const ref = task?.status_report?.state === 'needs' ? task.status_report.decision_owner : undefined;
   if (task && ref?.letter && !ref.told_at) return (await import('./letter-answered.js')).letterEndLine(task, ref, await (await import('../task-manager.js')).taskStoreSnapshot());
-  if (!task || !ref?.thread || ref.told_at) return '';
+  if (!task || !ref || ref.told_at) return '';
+  // Behind the task's ask as it is now, on no card or another (decision-owner.ts): nothing of its own is before him.
+  if (task.user_status?.sameAsk && !task.user_status.sameAsk.answered) return '';
+  if (!ref.standing && (!ref.thread || ref.apart)) {
+    if (task.user_status?.state !== 'needs') return '';
+    const owner = (await (await import('../task-manager.js')).taskStoreSnapshot()).find((t) => t.id === ref.taskId);
+    return (await import('./owner-reask.js')).ownerEndLine(ref, owner);
+  }
+  if (!ref.thread) return '';
   const [{ taskStoreSnapshot }, { readThreads }, { goneOn }] = await Promise.all([import('../task-manager.js'), import('../org/threads-store.js'), import('../org/card-pointer.js')]);
   const all = await taskStoreSnapshot();
   const read = await pointedCard(task, { node: ref.taskId, threadId: ref.thread }, all, threadsReader(readThreads), (card) => goneOn(card, ref));

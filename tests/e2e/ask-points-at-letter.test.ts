@@ -664,7 +664,7 @@ describe('every kind of place a pointer can name has an end that reaches the tas
     const src = await fs.readFile(path.resolve(__dirname, '../../src/core/user-status.ts'), 'utf8')
     const fields = [.../decision_owner\?: \{([^}]*)\}/.exec(src)![1]!.matchAll(/(\w+)\??:/g)].map((m) => m[1]!)
     // What else a pointer keeps, naming no place of its own. A new field is one of these or a new kind.
-    const about = ['taskId', 'decisionId', 'askKey', 'at', 'told_at', 'quiet', 'machine']
+    const about = ['taskId', 'decisionId', 'askKey', 'at', 'told_at', 'quiet', 'machine', 'apart']
     expect(['task', ...fields.filter((f) => !about.includes(f))].sort()).toEqual([...POINTER_KINDS].sort())
     expect(Object.keys(PLACES).sort()).toEqual([...POINTER_KINDS].sort())
   })

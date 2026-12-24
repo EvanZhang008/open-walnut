@@ -180,6 +180,8 @@ export function standingBody(gives: HisAnswer, keeps: HisAnswer, level: RepeatLe
  */
 async function sameAmong(
   gives: HisAnswer, fresh: readonly HisAnswer[], titleOf: (id: string) => string, nowMs: number, budget: { calls: number },
+  /** Its session named these places itself: read whether or not they share a word with it. */
+  named = false,
 ): Promise<{ keeps: HisAnswer; level: RepeatLevel } | null> {
   // By the words: the same words before alike ones, then the first in the order (the place the others give way to too).
   // A card known only by its title is the model's to read (ask-open.ts openWordsCount).
@@ -199,7 +201,7 @@ async function sameAmong(
   const { sameAskByMeaningJudged, MEANING_LIST_MAX, MEANING_DETAIL_FULL_MAX } = await import('../same-ask-meaning.js');
   const words = gives.threadId && !gives.byTitle ? `${gives.title}\n${gives.ask}` : gives.ask;
   // Those that share a word with it, at most MEANING_LIST_MAX a call: the rest are listed by a later pass, once these were judged.
-  const listed = meaningCandidates([{ text: words }], unread, MEANING_LIST_MAX, nowMs, true);
+  const listed = named ? unread.slice(0, MEANING_LIST_MAX) : meaningCandidates([{ text: words }], unread, MEANING_LIST_MAX, nowMs, true);
   if (!listed.length) return null;
   const list: TreeAsk[] = listed.map((a) => ({
     taskId: a.node, title: titleOf(a.node), ask: a.ask, ...(a.threadId ? { where: 'thread' as const, threadId: a.threadId, threadTitle: a.title } : { where: 'status' as const }), at: a.at, relation: 'elsewhere',
@@ -211,7 +213,7 @@ async function sameAmong(
   budget.calls += 1;
   const read = await sameAskByMeaningJudged(gives.node, words, list, { detail: gives.more });
   if (!read.judged) return null;
-  const at = read.hit ? listed.findIndex((a) => a.node === read.hit!.taskId && (a.threadId || undefined) === read.hit!.threadId) : -1;
+  const at = read.hit ? listed.findIndex((a) => a.node === read.hit!.taskId && (a.threadId || undefined) === read.hit!.threadId && a.ask === read.hit!.ask) : -1;
   if (at < 0) {
     for (const k of listed) markJudged(pair(k), nowMs);
     return null;
@@ -267,7 +269,7 @@ async function standingPass(nowMs: number): Promise<string[]> {
   try {
     const { openAsksNow } = await import('../ask-repeat.js');
     const now = await openAsksNow(nowMs);
-    if (!now || now.open.length < 2) return woken;
+    if (!now) return woken;
     const { updateTaskRaw } = await import('../task-manager.js');
     const { getSessionsForTask } = await import('../session-tracker.js');
     const { pickDeliverySession } = await import('../routines/session-target.js');
@@ -276,19 +278,25 @@ async function standingPass(nowMs: number): Promise<string[]> {
     const orgOff = !(await isOrgEnabled());
     const quieted = new Set(now.everything.flatMap((t) => (t.team_stop?.members ?? []).map((m) => m.id)));
     const titleOf = (id: string) => now.byId.get(id)?.title ?? id;
+    const budget = { calls: 0 };
+    const tell = await standingTellOn();
+    // A snoozed task is not reminded before its date (snooze.ts), like the re-checks on this clock.
+    const leftAlone = (t: Task) => !!t.plugin_only || quieted.has(t.id) || (orgOff && isOrgNode(t)) || !!snoozedUntil(t, now.byId, nowMs);
+    // The tasks that left their decision to one whose ask changed (owner-reask.ts), first: their own ask
+    // is hidden meanwhile. Telling off, none is hidden (standingPassKnownOff).
+    const samePlace = async (gives: HisAnswer, places: readonly HisAnswer[]) => (await sameAmong(gives, places, titleOf, nowMs, budget, true))?.keeps
+      ?? (places.length && places.every((k) => judged.has(pairKey(gives, k))) ? 'other' as const : null);
+    if (tell) woken.push(...await (await import('./owner-reask.js')).readMovedOwners(now, nowMs, samePlace, leftAlone, TOLD_PER_PASS));
+    if (now.open.length < 2) return woken;
     const order = standingOrder(now.open);
     const asking = new Set(order.map(placeKey));
     // A place already told to give way keeps nothing: no other place is pointed at it.
     const gaveWay = new Set(now.everything.flatMap((t) => (t.standing_asks ?? []).map((m) => m.ask).filter(Boolean)));
-    const budget = { calls: 0 };
-    const tell = await standingTellOn();
     let foundOff = 0;
     // Each pass starts JUDGED_PER_PASS places further down the list: a restart every pass (the pairs
     // read are kept in memory only) still reads every place once in order.length / JUDGED_PER_PASS passes.
     const from = (Math.floor(nowMs / PASS_STEP_MS) * JUDGED_PER_PASS) % order.length;
     const places = [...order.slice(from), ...order.slice(0, from)];
-    // A snoozed task is not reminded before its date (snooze.ts), like the re-checks on this clock.
-    const leftAlone = (t: Task) => t.plugin_only || quieted.has(t.id) || (orgOff && isOrgNode(t)) || !!snoozedUntil(t, now.byId, nowMs);
     for (const gives of places) {
       if (woken.length >= TOLD_PER_PASS) break;
       const task = now.byId.get(gives.node);

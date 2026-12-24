@@ -33,6 +33,7 @@ vi.mock('../../src/core/org/threads-store.js', async (importOriginal) => ({
 import { _dropNodeThreadsForTesting, childrenByParent, completeStatusFacts, readFoldEvidence, statusOf, type StatusFacts } from '../../src/core/user-status-sync.js'
 import { askKey, FOLDABLE_SOURCES } from '../../src/core/same-ask.js'
 import { setReplyTag } from '../../src/core/org/reply-card-switch.js'
+import { noteStandingSwitches } from '../../src/core/sessions/standing-asks.js'
 import { bindDecisionOwnerNow } from '../../src/core/decision-owner.js'
 import { cardDecisionId } from '../../src/core/org/card-decision.js'
 import { keepThreadDecisions } from '../../src/core/org/thread-popup-rules.js'
@@ -133,7 +134,7 @@ async function foldedFirst(name: string, s: Subject): Promise<Task[]> {
   return tasks
 }
 
-afterEach(() => { setReplyTag(false); world.threads.clear() })
+afterEach(() => { setReplyTag(false); noteStandingSwitches(true); world.threads.clear() })
 
 describe('a fold under a decision its holder carries on a needs thread', () => {
   it('every foldable source has a case here', () => {
@@ -202,6 +203,8 @@ describe('a fold under a decision its holder carries on a needs thread', () => {
     for (const [first, second] of PAIRS) {
       it(`${name}: B2, the thread asks another decision of the subject (${JSON.stringify(second).slice(0, 40)}): the teammate's ask is not folded under it`, async () => {
         setReplyTag(true)
+        // Nobody reads by meaning whether it is another decision (the pass is off): not hidden, by any of the ways it folds.
+        noteStandingSwitches(false)
         let tasks = await foldedFirst(name, { ask: first, onThread: first, other: second })
         tasks = swap(tasks, (t) => moved(t, first))
         // The card line's id for it: a new decision, never the report's (cardDecisionId).
@@ -216,6 +219,17 @@ describe('a fold under a decision its holder carries on a needs thread', () => {
       })
     }
   }
+
+  it('B2 with the pass on: a teammate that named the holder itself stays behind it until the pass reads the two asks (tests/e2e/ask-owner-asks-again.test.ts); one folded by its words does not', async () => {
+    setReplyTag(true)
+    for (const [name, state] of [['session (decision_owner)', 'waiting'], ['session (its words)', 'needs']] as const) {
+      let tasks = await foldedFirst(name, EN)
+      tasks = swap(tasks, (t) => moved(t, EN.ask))
+      holderThreads(thread(TH, { state: 'needs', ask: EN.other, askId: 'ask-fe4ce0d1' }))
+      tasks = await settle(tasks, NOW + 60_000)
+      expect(of(tasks, 'mate').user_status, name).toMatchObject({ state })
+    }
+  })
 
   it('B2: the same question with no id on the thread (an older build wrote it) still folds by the strict rule (the same content words)', async () => {
     setReplyTag(true)

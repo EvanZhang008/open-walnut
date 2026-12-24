@@ -364,23 +364,28 @@ async function asAnswerError<T>(run: () => Promise<T>): Promise<T> {
  * answered there, is told once (2026-11-04 review: it sat Waiting with nothing to wake it): which
  * task held it, and the answer when one was recorded. A Walnut note, as the re-check sends it.
  */
-export async function tellFoldAnswered(task: Pick<Task, 'id' | 'title'>, fold: SameAskFold): Promise<void> {
+export async function tellFoldAnswered(task: Pick<Task, 'id' | 'title'>, fold: SameAskFold): Promise<boolean> {
   // A task that gave way to another team's place is told once by the standing pass (standing-asks.ts).
-  if (fold.elsewhere) return;
+  if (fold.elsewhere) return false;
   const { listTasks } = await import('../task-manager.js');
   const all = await listTasks();
   const holder = all.find((t) => t.id === fold.id);
   const answer = holder?.ask_answered?.key && holder.ask_answered.key === askKey(fold.ask) ? holder.ask_answered : null;
   const self = all.find((t) => t.id === task.id);
-  if (!self) return;
+  if (!self) return false;
   const body = [
     `Your ask of the user ("${fold.ask.replace(/\s+/g, ' ').slice(0, 200)}") was the same as the one of "${fold.title}" (${fold.id}), beside you in your team, and it was answered there.`,
     answer ? `${answer.byTitle} answered it for the user: "${answer.text.replace(/\s+/g, ' ').slice(0, 400)}".` : 'The user answered it in that task: read its answer there (task_history, or task_send it).',
     'Carry on with that answer, and do not ask the user again.',
   ].join('\n');
+  // It left the decision there itself, so it waits for this: told stopped or not, and tried again (owner-reask.ts).
+  const ref = self.status_report?.decision_owner;
+  if ((await import('../decision-owner.js')).isTaskPointer(ref)) return (await import('./owner-reask.js')).tellOwnerAnswered(self, ref!, all, body);
   // Told only while it runs: a stopped session is never resumed for it, it reads the fold in its
   // status when it is next started.
-  if (await noteToLiveSession(self, 'your ask was answered in a teammate', body)) log.task.info('same-ask: a teammate told its folded ask was answered', { taskId: task.id, holder: fold.id });
+  const told = await noteToLiveSession(self, 'your ask was answered in a teammate', body);
+  if (told) log.task.info('same-ask: a teammate told its folded ask was answered', { taskId: task.id, holder: fold.id });
+  return told;
 }
 
 /**

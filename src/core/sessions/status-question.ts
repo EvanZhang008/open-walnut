@@ -136,6 +136,8 @@ async function turnEndReport(
   report = keepOwnAskWrite(report, prev, sessionId, rec?.humanInputAt);
   // Naming the place the standing pass told it to leave the decision to, or a letter, gives way that earlier ask too.
   if (settled.same_as && !report.same_as && ((await import('./letter-pointer.js')).letterIdOf(settled.same_as) || (await import('./standing-pointer.js')).namesFollowed(current, settled.same_as))) report = { ...report, same_as: settled.same_as };
+  // Named anew at this turn's end, a task is bound by its ask of now (decision-owner.ts), never by the pointer carried over.
+  if (settled.same_as && settled.same_as.toLowerCase() === report.same_as?.toLowerCase() && (report.decision_owner?.apart || (await import('../decision-owner.js')).isTaskPointer(report.decision_owner))) report = { ...report, decision_owner: undefined };
   // An ask it said it handed a node above it (FOR_USER_ASK_SAME: rq-…) is a wait on that node, which
   // has it before the user, never a second ask on his Needs you (handed-asks.ts).
   if (report.same_as_request) {
@@ -174,7 +176,7 @@ async function turnEndReport(
     // Kept on the report with the ask, so the same ask naming the same place again is not told again.
     const same_as_unbound = `${named} ${local.ask_id ?? ''}`;
     // An end its pointer's own note told already is no news.
-    if (!owner?.told_at && prev?.same_as_unbound !== same_as_unbound) o.unbound = `- You named ${named!.slice(0, 40)} as the place that already asks the user your decision, and it does not hold: ${why} Your own ask is before him now.`;
+    if (!owner?.told_at && !owner?.apart && prev?.same_as_unbound !== same_as_unbound) o.unbound = `- You named ${named!.slice(0, 40)} as the place that already asks the user your decision, and it does not hold: ${why} Your own ask is before him now.`;
     report = { ...local, same_as_unbound };
   }
   return report;

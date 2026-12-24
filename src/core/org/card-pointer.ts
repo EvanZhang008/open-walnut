@@ -44,11 +44,11 @@ export function cardAsk(owner: Task, card: OrgThread): PointedAsk {
   return { id: owner.id, title: owner.title, ask: cardWords(card), card: card.id, ...(id ? { decision: { id, key: id } } : {}) };
 }
 
-/** The pointer stored for a resolved ask; `at`: when it was set, so his words since then are his reply to it. */
+/** The pointer stored for a resolved ask; `at`: when it was set, so his words since then are his reply to it (a pointer to a task from before 2026-12-24 has none). */
 export function pointerTo(owner: PointedAsk, at: string = new Date().toISOString()): DecisionPointer {
   return {
     taskId: owner.id, ...(owner.decision?.id ? { decisionId: owner.decision.id } : {}), askKey: askKey(owner.ask),
-    ...(owner.card ? { thread: owner.card, at } : {}),
+    ...(owner.card ? { thread: owner.card } : {}), at,
   };
 }
 
