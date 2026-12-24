@@ -408,6 +408,43 @@ describe('telling the human when the tab cannot be healed quietly', () => {
     }
   });
 
+  it('a page that starts on an older build is told without a reconnect', async () => {
+    const served = vi.fn(() => Promise.resolve('NEW' as string | null));
+    // As shipped (no reload of a hidden tab), and hidden: the start's check asks anyway.
+    const t = harness({ served, reloadWhenHidden: undefined });
+    try {
+      t.state.hidden = true;
+      expect(t.timers.countAt(SETTLE_MS), 'one check waits for the start to settle').toBe(1);
+      t.timers.fire(SETTLE_MS);
+      await flush();
+      expect(served).toHaveBeenCalledTimes(1);
+      expect(getStaleBuild(), 'the usual wait before the notice').toBeNull();
+      expect(t.timers.countAt(HIDDEN_GRACE_MS), 'nothing is armed to reload').toBe(0);
+      t.timers.fire(PROMPT_MS);
+      expect(getStaleBuild()).toEqual({ running: 'OLD', served: 'NEW' });
+      expect(t.reload).not.toHaveBeenCalled();
+    } finally {
+      t.teardown();
+    }
+  });
+
+  it('a reconnect while the start settles makes one check, and a page on the current build is told nothing', async () => {
+    const served = vi.fn(() => Promise.resolve('OLD' as string | null));
+    const t = harness({ served, reloadWhenHidden: undefined });
+    try {
+      t.reconnect();
+      expect(t.timers.countAt(SETTLE_MS)).toBe(1);
+      t.timers.fire(SETTLE_MS);
+      await flush();
+      expect(served).toHaveBeenCalledTimes(1);
+      expect(t.timers.countAt(PROMPT_MS)).toBe(0);
+      expect(getStaleBuild()).toBeNull();
+      expect(t.reload).not.toHaveBeenCalled();
+    } finally {
+      t.teardown();
+    }
+  });
+
   it('asks the server at most once a minute, and defers the ask it skipped', async () => {
     const served = vi.fn(() => Promise.resolve('NEW' as string | null));
     const t = harness({ served });

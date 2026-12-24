@@ -302,11 +302,10 @@ function bootApp(start: BootStart): void {
   // once the global stylesheets are in, before shellReady resolves: code blocks reserve
   // their horizontal track up front and subtract it from their bottom padding.
   // A deploy replaces the build this tab runs. The server keeps the old build's
-  // chunks servable so nothing breaks under a click; this pair moves the tab onto
-  // the new build at a quiet moment (hidden tab after the reconnect a deploy
-  // causes) and, as the backstop, reloads if a chunk is genuinely gone — never
-  // on top of unsaved text either way. (The backstop, initStaleAssetRecovery, starts with the
-  // module, next to the sign-in gate.)
+  // chunks servable so nothing breaks under a click; this pair tells the reader a
+  // newer build is there (the reload is the reader's press) and, as the backstop,
+  // reloads if a chunk is genuinely gone, never on top of unsaved text.
+  // (The backstop, initStaleAssetRecovery, starts with the module, next to the sign-in gate.)
   initStaleBuildUpgrade();
   // The Mac app shell asks this before it swaps the page process for a fresh one
   // (its memory watchdog), so it applies the same unsaved-text rule.

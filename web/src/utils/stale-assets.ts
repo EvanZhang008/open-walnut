@@ -28,26 +28,23 @@
  * That reload is the BACKSTOP, not the plan. It fired under the user's click
  * (2026-09-03, Mac app: "clicking a path flashes the page and opens nothing" —
  * the Files panel's grammar chunk 404ed, the page reloaded on top of it, and
- * the second click worked because it ran on the new build). Two things now keep
- * it rare:
- *  - the server keeps previous builds' hashed chunks servable (static-mirror.ts),
- *    so a stale tab loads its own build's chunks instead of failing;
- *  - `initStaleBuildUpgrade` moves a stale tab onto the current build at a
- *    moment nobody is looking: a deploy restarts the server, every tab
- *    reconnects its WebSocket, and a tab whose bundle no longer matches the
- *    server's reloads only while HIDDEN (and with no unsaved text). A visible
- *    tab waits for the next time it is hidden. The Mac app's shells load nothing
- *    for a newer build (desktop/WebContentPolicy.swift, desktop/electron/src/page-rules.ts).
+ * the second click worked because it ran on the new build). The server now
+ * keeps previous builds' hashed chunks servable (static-mirror.ts), so a stale
+ * tab loads its own build's chunks instead of failing, and the reload is left
+ * for a tab older than what the server keeps.
  *
- * Waiting for a hidden moment is not enough on its own. The Mac app's window
- * stays VISIBLE for hours, so "wait until nobody is looking" can mean "never":
- * on 2026-09-09 a window ran a bundle from six deploys earlier all evening
- * (`server serves a newer build than this tab runs … hidden:false`, repeated for
- * hours) and rendered new wire formats wrong. The reload rules stay as they are
- * (never under the user, never over unsaved text) — so when the drift persists,
- * we stop waiting silently and TELL the human: `subscribeStaleBuild` publishes
- * the drift, `StaleBuildPill` shows a "Walnut updated · Reload", and
- * `reloadForUpgrade()` is the reload they asked for.
+ * A newer build alone never reloads the page: a reload loses the reader's place
+ * in a long list, so the build is only told. `initStaleBuildUpgrade` compares
+ * the bundle this tab runs with the one the server serves (after the start,
+ * after a reconnect or the server's `web:bundle` push, and every ten minutes
+ * while visible). When they still differ three minutes later,
+ * `subscribeStaleBuild` publishes the drift, `StaleBuildPill` shows "Walnut
+ * updated · Reload", and `reloadForUpgrade()` is the reload the reader asked
+ * for. Saying nothing was a bug of its own: on 2026-09-09 a window ran a bundle
+ * from six deploys earlier all evening and rendered new wire formats wrong. The
+ * reload of a hidden tab this file once made is off (RELOAD_HIDDEN_TAB), and
+ * the Mac app's shells load nothing for a newer build either
+ * (desktop/WebContentPolicy.swift, desktop/electron/src/page-rules.ts).
  */
 import { runningBundleId } from './running-bundle';
 import { bootGuard } from './boot-guard';
@@ -62,9 +59,9 @@ const RELOAD_WINDOW_MS = 5 * 60_000;
 /** How often a deferred reload re-checks for a safe moment. */
 const RETRY_MS = 10_000;
 /**
- * After a reconnect, how long to wait before asking which bundle the server
- * serves: the server is seconds old and every tab is hammering it with its
- * own boot fetches.
+ * After the start or a reconnect, how long to wait before asking which bundle
+ * the server serves: the page or the server is seconds old, and every tab is
+ * hammering it with its own boot fetches.
  */
 const RECONNECT_SETTLE_MS = 5_000;
 /**
@@ -281,7 +278,7 @@ export function initStaleAssetRecovery(deps?: Partial<StaleAssetDeps>): () => vo
   };
 }
 
-// ── Stale-tab upgrade (bundle drift, reload only while hidden) ──
+// ── Stale-tab upgrade (bundle drift: told, and reloaded by the reader's press) ──
 
 export { runningBundleId };
 
@@ -410,22 +407,22 @@ function subscribeReconnect(cb: () => void): () => void {
  * Wire the upgrade. Pure sequencing over injected deps so the rule is
  * unit-testable without a DOM or a server:
  *
- *   reconnect → settle ─┐
- *   every 10 min ───────┴→ bundles differ?
+ *   start, reconnect → settle ─┐
+ *   every 10 min ──────────────┴→ bundles differ?
  *     no  → disarm everything, retract the prompt
- *     yes → hidden now? reload (unsaved-gated, rate-limited)
- *           visible?   wait for the tab to be hidden HIDDEN_GRACE_MS, then the same
- *           either way: if the drift is still there 3 min later, tell the human
+ *     yes → if the drift is still there 3 min later, tell the human
+ *           only with `reloadWhenHidden` (off, RELOAD_HIDDEN_TAB):
+ *             hidden now? reload (unsaved-gated, rate-limited)
+ *             visible?   wait for the tab to be hidden HIDDEN_GRACE_MS, then the same
  *
  * Any unknown (either bundle null) means "change nothing": a reload on a guess
  * is exactly the bug this file exists to prevent, and a transient fetch failure
  * must not cancel an upgrade that was already armed.
  *
- * The prompt is armed whatever the visibility, because the hidden path is the
- * one that takes the timer with it (it reloads, and the page goes away long
- * before 3 min). What survives to fire the prompt is a tab that could NOT be
- * healed silently: visible for hours, or hidden with unsaved text, or past its
- * reload budget. Every one of those is a case where the human has to be told.
+ * The prompt is armed whatever the visibility. Where the hidden reload is on, it
+ * takes the timer with it (the page goes away long before 3 min), and what
+ * survives to fire the prompt is a tab that could not be healed silently:
+ * visible for hours, or hidden with unsaved text, or past its reload budget.
  */
 export function initStaleBuildUpgrade(deps?: Partial<StaleBuildUpgradeDeps>): () => void {
   const d = resolveUpgradeDeps(deps);
@@ -544,10 +541,15 @@ export function initStaleBuildUpgrade(deps?: Partial<StaleBuildUpgradeDeps>): ()
     }, PERIODIC_CHECK_MS);
   };
 
-  const offReconnect = d.onReconnect(() => {
+  const settleThenCheck = () => {
     if (settleTimer != null) d.clearTimeout(settleTimer);
     settleTimer = d.setTimeout(() => { settleTimer = null; void check(); }, RECONNECT_SETTLE_MS);
-  });
+  };
+  const offReconnect = d.onReconnect(settleThenCheck);
+  // The start is checked like a reconnect, hidden or not: a page can start on an older build (the
+  // Mac app shows the page it kept when the server is slow to answer) and no reconnect follows to
+  // say so. It shares the reconnect's one timer, so a reconnect during the start makes one check.
+  settleThenCheck();
   schedulePeriodic();
 
   return () => {
