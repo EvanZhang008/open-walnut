@@ -110,9 +110,10 @@ describe('every gone-folder refusal is recorded', () => {
     expect(end.match(/\breturn\b/g)).toHaveLength(1)
     expect(end.match(/\bcontinue\b/g)).toHaveLength(1)
     const gone = read('src/core/sessions/folder-gone.ts')
-    const note = gone.slice(gone.indexOf('async function noteFolderGoneNow('))
+    // Its code lines only, so the two blocks are read next to each other whatever is said between them.
+    const note = gone.slice(gone.indexOf('async function noteFolderGoneNow(')).split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('//')).join('\n')
     // The remake's end (remake: false) reaches the move too, not only a first refusal.
-    expect(note).toMatch(/if \(record\.taskId && opts\.remake !== false\) \{[\s\S]{0,400}kickRemake\([^\n]*\n\s*\}\s*if \(record\.taskId\) \{[\s\S]{0,900}bringBackOwnTaskDir\(/)
+    expect(note).toMatch(/if \(record\.taskId && opts\.remake !== false\) \{\n[^\n]*\nif \(await kickRemake\([^\n]*return null\n\}\nif \(record\.taskId\) \{\n[^\n]*\nback = await bringBackOwnTaskDir\(/)
     // The delivery clock asks in the same order after a restart.
     expect(read('src/core/sessions/folder-wait.ts')).toMatch(/export async function folderIsBackFor[\s\S]*?kickRemake\([\s\S]*?bringBackOwnTaskDir\(/)
     // Moved by itself: the task's own directory and its workspace, nothing else.

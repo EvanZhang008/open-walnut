@@ -202,7 +202,7 @@ export async function gaveUpWorkspace(taskId: string, cwd: string, host: string 
   if (!covers(ws, cwd, host) || !(await madeHere(ws)) || ws.state === 'requested' || ws.state === 'creating' || ws.state === 'removing' || setupHoldsLaunch(ws)) return null
   const detail = isLaunchReady(ws) && strip(ws.root!) !== strip(cwd) && await folderState(ws.root!, host) === 'present'
     ? `The workspace itself is still there: ${ws.root}; read and edit its files by their absolute paths.`
-    : `Walnut could not make the workspace again: ${maskCredentialsUntold(ws.error ?? 'its host did not take the request').slice(0, 900)} It was made from ${ws.anchor}.`
+    : `Walnut could not make the workspace again: ${maskCredentialsUntold(ws.error ?? 'its host did not take the request').slice(0, 900).replace(/[.\s]+$/, '')}. It was made from ${ws.anchor}.`
   return { detail, pressed: ws.remade?.pressed ?? [] }
 }
 
