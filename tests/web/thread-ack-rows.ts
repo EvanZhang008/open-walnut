@@ -170,7 +170,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'div.org-thread-box-handed': card('who has a question handed on, under its answer'),
     DecisionRow: card('the decision\'s one box (thread-decision-box.tsx), among the boxes by when it was asked: drawn while the card waits on his decision, by its state, never by an acknowledge (it has none)'),
     'org-thread-entry-ack': card('a box\'s own Acknowledge: his own box leaves whole with its close; the other boxes keep theirs, so it is drawn or taken away by an acknowledge only in his answer\'s card, held there'),
-    'i.org-thread-box-last': card('the mark at the end of a box\'s words (threads_keys_below): with the switch, never by an acknowledge'),
+    BoxLast: card('the mark at the end of a box\'s words (threads_keys_below): with the switch, never by an acknowledge'),
     CardBoxMenu: card('a box\'s "...": by the chat beside, what splits out and, with threads_keys_below, whether its message can be snoozed: his Acknowledge of his own box takes that away in his answer\'s card, held there (its menu is a portal, not a row)'),
     ThreadDescriptionRow: card('the thread\'s Description row above the stack (threads_conversation_status, thread-description.ts): the summary he read, taken out of Earlier; his Acknowledge of the summary\'s own box puts it here instead of behind Earlier, one folded line in his answer\'s card, held as the Earlier row is'),
     'org-thread-earlier-answers': card('the compact card\'s one line that opens it whole ("N earlier answers", or "Earlier · N" while Earlier holds an unread update; compactLineOf): changes or goes as the open boxes drop to one and his Acknowledge reads that update, in his answer\'s card'),
@@ -201,7 +201,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
   },
   // Several unread replies drawn as one box (threads_compact): a box of the boxed card, in the place of the newest of its replies.
   'web/src/components/org/ThreadCompactBox.tsx': {
-    'i.org-thread-box-last': card('the mark at the end of its words (threads_keys_below): with the switch, never by an acknowledge'),
+    BoxLast: card('the mark at the end of its words (threads_keys_below): with the switch, never by an acknowledge'),
     Bubble: card('his messages those replies answered, once above the combined words, and a later reply\'s own question inside the opened fold: by the replies drawn in the box'),
     'org-thread-entry-head': card('its own status word in the head row every box has (threads_conversation_status): drawn when the server serves the five-status, by the box, never by an acknowledge; its word is held through his stay (useConversations)'),
     'org-thread-compact-parts': card('the replies inside the fold, opened by his click: never drawn by an acknowledge'),

@@ -5,7 +5,7 @@
  * below (2026-12-24). `--answer-from` on the box says how far down that answer starts (thread-keys-below.css holds
  * the row under it); the box keeps its height whatever it says.
  */
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 
 /** The words of an answer: not his own bubbles, and not a Response he has read already. */
 const ANSWERS = '[data-testid="org-thread-reply"], [data-testid="org-thread-live"]';
@@ -26,11 +26,12 @@ const watch = (box: HTMLElement): (() => void) => {
   return () => on.unobserve(box);
 };
 
-export function BoxLast() {
+/** It takes nothing from its card, so no write on the card draws it again. */
+export const BoxLast = memo(function BoxLast() {
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
     const box = ref.current?.closest<HTMLElement>('.org-thread-box');
     return box ? watch(box) : undefined;
   }, []);
   return <i ref={ref} className="org-thread-box-last" aria-hidden="true" />;
-}
+});

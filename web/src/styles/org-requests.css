@@ -7,6 +7,7 @@
 /* A sub-thread: one step in for each level it is down, with the rule a tree draws beside its branches. The steps share
    the room a row has past its longest state, its Show and a title of 140 px (338 px), so in a narrow pane or on a phone a title
    keeps that room at any depth and each level still stands further in than the one above it. */
+@property --tree-level { syntax: '*'; inherits: false; }
 .org-threads-tree .org-thread-folded.is-branch { margin-left: calc(var(--tree-level, 1) * min(12px, max(12px, 100% - 338px) / var(--tree-deepest, 1))); padding-left: 8px; border-left: 1px solid var(--border); }
 /* A named parent (a name sessions gave sibling threads, no card of its own): a quiet heading over them, it opens nothing. */
 .org-thread-tree-name { list-style: none; padding: 4px 12px 0; font-size: var(--font-size-xs); font-weight: 600; color: var(--fg-muted); overflow-wrap: anywhere; }

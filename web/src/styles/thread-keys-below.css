@@ -90,6 +90,7 @@
 /* Its last row: the status it has, when, and what he can do; it stands on the card's own last row while the
    message is longer than the list, once 120 px of it and two lines of its answer are in view (the row's own top
    margin, given back by the mark before it, holds it under them; box-last.tsx says where the answer starts). */
+@property --answer-from { syntax: '*'; inherits: false; }
 .org-thread.is-keys-below .org-thread-box { --foot-under: max(120px, calc(var(--answer-from, 0px) + 48px)); }
 .org-thread.is-keys-below .org-thread-box > .org-thread-box-last { margin: 0 0 calc(-6px - var(--foot-under)); }
 .org-thread.is-keys-below .org-thread-box > .org-thread-entry-meta {
