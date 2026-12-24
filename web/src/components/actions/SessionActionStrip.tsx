@@ -381,7 +381,7 @@ function useTopFloat(ref: RefObject<HTMLDivElement | null>, on: boolean, leaves:
     const drop = () => {
       if (floats.get(body) !== el) return;
       floats.delete(body);
-      body.style.removeProperty('--sp-top-h');
+      rowsStay(body, () => body.style.removeProperty('--sp-top-h'));
     };
     const apply = () => {
       if (body.firstElementChild !== el || el.getClientRects().length === 0) {
@@ -392,7 +392,7 @@ function useTopFloat(ref: RefObject<HTMLDivElement | null>, on: boolean, leaves:
       el.dataset.float = '';
       floats.set(body, el);
       const next = `${el.offsetHeight}px`;
-      if (body.style.getPropertyValue('--sp-top-h') !== next) body.style.setProperty('--sp-top-h', next);
+      if (body.style.getPropertyValue('--sp-top-h') !== next) rowsStay(body, () => body.style.setProperty('--sp-top-h', next));
     };
     apply();
     const later = frameLater(apply);
@@ -409,6 +409,24 @@ function useTopFloat(ref: RefObject<HTMLDivElement | null>, on: boolean, leaves:
       drop();
     };
   }, [ref, on, leaves]);
+}
+
+/**
+ * Changes the room the timeline keeps under the top (`write`) with its rows where they stood on the
+ * screen (2026-12-23, QA: he chose on a card in the chat, the top's row went, and the card jumped up by
+ * its 44 px under his eyes; one that comes pushed the chat down). A chat at its end stays there by itself,
+ * and one that shows its first row has nothing above to scroll to.
+ */
+function rowsStay(body: HTMLElement, write: () => void): void {
+  const box = body.querySelector<HTMLElement>('.session-history');
+  const edge = box?.getBoundingClientRect();
+  const row = box && edge && edge.height > 0 && box.scrollTop > 0
+    ? [...box.querySelectorAll<HTMLElement>('[data-msg-index], [data-turn-fold-index]')].find((r) => r.getBoundingClientRect().bottom > edge.top) : undefined;
+  const was = row?.getBoundingClientRect().top;
+  write();
+  if (!box || !row || was === undefined) return;
+  const moved = row.getBoundingClientRect().top - was;
+  if (Math.abs(moved) >= 1) box.scrollTop += moved;
 }
 
 /** The top that owns each body's --sp-top-h: a top that goes never drops the variable a new one set. */
