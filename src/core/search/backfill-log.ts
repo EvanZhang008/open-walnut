@@ -29,7 +29,8 @@ export function crossedProgressMilestone(
 }
 
 export interface BatchLogContext {
-  phase: 'light' | 'all';
+  /** `rested`: the second walk of a long pass (rested-walk.ts). */
+  phase: 'light' | 'all' | 'rested';
   /** Docs embedded so far in this pass, this batch included. */
   passEmbedded: number;
   fullPass: boolean;

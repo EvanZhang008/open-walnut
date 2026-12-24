@@ -21,7 +21,7 @@ const HOUR_MS = 60 * 60_000;
 
 /**
  * True: pass the doc over now. A doc that never rests is let through in one hour of each day, its own
- * by its id, so it is not left out for ever and a day's busy docs do not all come at once. A time in
+ * by its id (rested-walk.ts goes past it again within that hour), so it is not left out for ever and a day's busy docs do not all come at once. A time in
  * the future (a clock that ran ahead) never rests either, so it does not wait.
  */
 export function docStillChanging(doc: { id: number; updatedAt: number }, now: number): boolean {

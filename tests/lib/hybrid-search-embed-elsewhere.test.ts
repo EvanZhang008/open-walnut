@@ -124,6 +124,20 @@ describe('a machine that gave its model back', () => {
 });
 
 describe('a machine whose model may load', () => {
+  it('does not run it when told not to: what the other may not read waits, and so does all of it once the other is gone', async () => {
+    const other = fake();
+    const take = other.passages;
+    other.passages = async (texts, doc, space) => (doc.ref === 'cat' ? 'kept' : take(texts, doc, space));
+    const index = make(other, { worker: TEXT_WORKER });
+    seed(index);
+    expect(await index.backfillVectors({ notHere: true })).toMatchObject({ embedded: 1, passagesBy: { other: { passages: 1 } }, waiting: { docs: 1, lowestUpdatedAt: 1_000 } });
+    other.passages = async () => null;
+    expect(await index.backfillVectors({ notHere: true })).toMatchObject({ embedded: 0, drained: false, yielded: 'busy' });
+    expect(index.embedShortTexts.running().passage).toBe(false);
+    expect(localTexts()).toBe(0);
+    expect(await index.backfillVectors({})).toMatchObject({ embedded: 1, passagesBy: { local: { passages: 1 } } });
+  });
+
   it('waits no longer than its caller for a slow answer, loads nothing meanwhile, and keeps the answer', async () => {
     let answer: (v: { vec: Int8Array; by: string }) => void = () => {};
     const other = fake({ query: () => new Promise((resolve) => { answer = resolve; }) });

@@ -1,36 +1,37 @@
 /**
- * The vector backfill makes room for the person while he works in Walnut (wiring.ts drives the
+ * The vector backfill leaves the machine to the person while he works in Walnut (wiring.ts drives the
  * batches, thread-index.ts the thread batches at the end of a pass).
  *
- * He is at work when he used Walnut within VEC_PERSON_ACTIVE_MS (self-update/idle-gate.ts
+ * He is at work until VEC_PERSON_AWAY_MS after he last used Walnut (self-update/idle-gate.ts
  * lastUserActivity: the signal a live update waits on, fed by the page's and the phone's attention
- * heartbeats and by a message he sends). Then a backfill call starts at least
- * VEC_PERSON_ACTIVE_GAP_MS after the last call that ran inference.
+ * heartbeats and by a message he sends). Until then no batch starts, and the passage worker is stopped
+ * (wiring.ts personWaitMs), so its 1 to 2 GB are his. Once he is away the batches run back to back.
+ * A doc changed meanwhile waits for its vectors; keyword search finds it at once.
  *
- * Why (2026-12-19): the passage worker holds more than a core inside a batch, and the busiest CPU
- * tier (wiring.ts vecBatchPauseMs) still ran a 15 s batch with 10 s between, 60 % of the time,
- * while he worked; that was the server's own load on his machine. At work it runs 15 s in each
- * 135 s. A doc changed meanwhile waits that much longer for its vectors (keyword search finds it at
- * once). The gap stays under the passage worker's 5 min idle stop (embedder.ts
- * PASSAGE_IDLE_KILL_MS), so no batch pays a model load for him.
+ * Why not a slow walk beside him (2026-12-19 to 12-24: a 15 s batch every 135 s): the gap was under the
+ * worker's 5 min idle stop, so the worker stayed for it. On the maintainer's Mac that kept it up for
+ * 8.8 h of 2026-12-23, and those batches embedded 215 of the day's 2,821 passages; the rest came from
+ * 3.4 h of runs while he was away. With two minutes the same day has 2.8 h of runs and 37 model loads
+ * of about 20 s, and 2,258 of the passages; with five minutes 1.4 h and 982.
+ *
+ * Someone who never leaves still gets a batch every VEC_PERSON_MAX_HOLD_MS.
  */
 
-export const VEC_PERSON_ACTIVE_MS = 60_000;
-export const VEC_PERSON_ACTIVE_GAP_MS = 120_000;
+export const VEC_PERSON_AWAY_MS = 2 * 60_000;
+export const VEC_PERSON_MAX_HOLD_MS = 3 * 60 * 60_000;
 
 /**
- * How long the next backfill call must still wait for the person (0: it may run now). Pure.
+ * How long the next backfill call must still wait for the person (0: it may run now): until he counts
+ * as away, when the caller looks again. `lastInferenceAt`: when the last call that ran inference
+ * ended (before the first one: when the walk started). Pure.
  *
- * Never more than what is left of the gap, and never past the moment he stops counting as at work
- * (the caller looks again then, and waits again if he is still there). A clock that went back
- * (an activity or a batch "in the future") neither counts him as at work nor holds the walk longer
- * than one gap.
+ * A clock that went back (an activity or a batch "in the future") neither counts him as at work nor
+ * holds the walk longer than one hold.
  */
-export function personActiveWaitMs(now: number, lastActivity: number | null, lastInferenceAt: number | null): number {
-  if (lastActivity === null || lastInferenceAt === null) return 0;
+export function personActiveWaitMs(now: number, lastActivity: number | null, lastInferenceAt: number): number {
+  if (lastActivity === null) return 0;
   const since = now - lastActivity;
-  if (since < 0 || since > VEC_PERSON_ACTIVE_MS) return 0;
-  const gapLeft = Math.min(VEC_PERSON_ACTIVE_GAP_MS, lastInferenceAt + VEC_PERSON_ACTIVE_GAP_MS - now);
-  const hereLeft = VEC_PERSON_ACTIVE_MS - since + 1;
-  return Math.max(0, Math.min(gapLeft, hereLeft));
+  if (since < 0 || since > VEC_PERSON_AWAY_MS) return 0;
+  const holdLeft = Math.min(VEC_PERSON_MAX_HOLD_MS, lastInferenceAt + VEC_PERSON_MAX_HOLD_MS - now);
+  return Math.max(0, Math.min(holdLeft, VEC_PERSON_AWAY_MS - since + 1));
 }

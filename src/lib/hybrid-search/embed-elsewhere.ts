@@ -35,6 +35,8 @@ export interface PassageSource {
   ref: string;
   /** Told who embedded how many of its passages, and how long that took. */
   embedded?: (by: string, passages: number, ms: number) => void;
+  /** This machine's own model must not run for it now (the person is at work on it). */
+  notHere?: boolean;
 }
 
 /**

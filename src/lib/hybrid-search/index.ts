@@ -303,6 +303,9 @@ export interface BackfillVectorsOptions {
    * awaits: the inference itself runs in the worker process. Omitted: no limit.
    */
   budgetMs?: number;
+  /** Only other machines may embed (EmbedderConfig.elsewhere): a doc none of them may read is passed
+   *  over (BackfillVectorsResult.waiting), and this machine's worker is not started. */
+  notHere?: boolean;
   /** Whether a doc is changing too fast to embed now: of more than one passage, it is passed over
    *  (BackfillVectorsResult.settling). A doc of one passage is not asked about. */
   stillChanging?: (doc: { id: number; kind: string; ref: string; updatedAt: number }) => boolean;
@@ -1409,6 +1412,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       let settling: BackfillVectorsResult['settling'];
       const sourceOf = (doc: { kind: string; ref: string }): PassageSource => ({
         kind: doc.kind, ref: doc.ref,
+        ...(backfillOptions.notHere ? { notHere: true } : {}),
         embedded: (who, passages, ms) => {
           const c = (by[who] ??= { passages: 0, ms: 0 });
           c.passages += passages;

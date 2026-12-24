@@ -61,6 +61,7 @@ import { backfillBatchLogFields, crossedProgressMilestone } from './backfill-log
 import { startThreadIndexing } from './thread-index.js';
 import { lendSharedSearchIndex } from './thread-search-index.js';
 import { setSearchFirstPassPending } from './first-pass.js';
+import { createRestedWalk } from './rested-walk.js';
 import { docStillChanging } from './settle.js';
 import { searchEmbedElsewhere } from './embed-elsewhere.js';
 import { SEARCH_WORKER_WARM_AFTER_MS, searchLaneOn, type SearchLaneOptions, type SearchV2Hit } from './search-lane.js';
@@ -554,7 +555,7 @@ export interface VectorPassPlanner {
    *  the floor behind us. */
   requireFullPass(): void;
   /** Test/telemetry view. `fullWhy`: why the pass in flight walks the whole table (null: it has a floor). */
-  state(): { floor: number | null; full: boolean; lastFullPassAt: number; fullWhy: FullPassReason | null };
+  state(): { floor: number | null; full: boolean; startedAt: number; lastFullPassAt: number; fullWhy: FullPassReason | null };
   /** What the next process needs to skip the full walk: the floor the last
    *  drained pass earned, when the last full pass ran, and the lowest doc
    *  timestamp written since (which the floor may be above). Null while no floor
@@ -664,7 +665,7 @@ export function createVectorPassPlanner(
       carriedLow = null;
       inFlight = null;
     },
-    state() { return { floor, full, lastFullPassAt, fullWhy }; },
+    state() { return { floor, full, startedAt: passStartedAt, lastFullPassAt, fullWhy }; },
     snapshot() {
       if (forceFull) return null;
       const low = lowerOf(pendingLow, carriedLow);
@@ -1377,22 +1378,31 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
     lastCpuSample = now;
     return total > 0 ? busy / total : 0;
   };
-  /** When the last backfill call that ran inference ended, the thread batches' included. */
-  let lastInferenceAt: number | null = null;
-  /** How long the next call still waits for the person at work (backfill-pacing.ts). Memory
-   *  pressure keeps its own minute: the call goes on, holds, and its pause is that minute. */
+  /** When the last backfill call that ran inference ended, the thread batches' included (none yet: the start). */
+  let lastInferenceAt = Date.now();
+  /** The passage worker may be up: a call ran inference here since it was last given back. */
+  let passageWorkerUp = false;
+  /** How long the next call still waits for the person at work (backfill-pacing.ts); the passage
+   *  worker is given back for that time. Memory pressure keeps its own minute: the call goes on,
+   *  holds, and its pause is that minute. */
   const personWaitMs = (): number => {
     if (memoryPressureShedding()) return 0;
     const now = Date.now();
     // A clock that went back: the gap counts from now, never from a batch "in the future".
-    if (lastInferenceAt !== null && lastInferenceAt > now) lastInferenceAt = now;
-    return personActiveWaitMs(now, lastUserActivity(), lastInferenceAt);
+    if (lastInferenceAt > now) lastInferenceAt = now;
+    const wait = personActiveWaitMs(now, lastUserActivity(), lastInferenceAt);
+    if (wait > 0 && passageWorkerUp) {
+      passageWorkerUp = false;
+      log.memory.info('search-v2 vector backfill waits: the person is at work', { passEmbedded: vecTotal });
+      void index.releasePassageWorker().catch(() => { /* already gone */ });
+    }
+    return wait;
   };
   /** The thread batches' pacing (thread-index.ts ThreadBackfillPace): the walk's own pause, and the
    *  person's gap counts their inference as the walk's. */
   const threadPace = (last: BackfillVectorsResult | null): number => {
     if (last === null) return personWaitMs();
-    if (ranHere(last)) lastInferenceAt = Date.now();
+    if (ranHere(last)) { lastInferenceAt = Date.now(); passageWorkerUp = true; }
     return vecBatchPauseMs(last);
   };
   /** `last`: the batch before the pause (none: before the first). */
@@ -1440,9 +1450,12 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
   /** A pass is in flight. Tracked on its own: a yielded batch hands back a
    *  null cursor in the light phase too, and that is not a new pass. */
   let vecPassOpen = false;
+  /** Docs that rested since the pass went past them, between its batches. */
+  const restedWalk = createRestedWalk();
   // The full pass the last process was walking: this one walks on from its cursor.
   if (resumed?.pass) {
     vectorPass.resumePass(resumed.pass);
+    restedWalk.passBegan(Date.now(), true);
     vecPassOpen = true;
     vecPhase = resumed.pass.phase;
     vecCursor = resumed.pass.cursor;
@@ -1468,30 +1481,39 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
     vecTimer = setTimeout(() => {
       void (async () => {
         try {
-          // The person is at work: no call within the gap after the last one that ran inference.
+          // The person is at work: no call until he is away.
           const forPerson = personWaitMs();
-          if (forPerson > 0) {
+          // A follower that embeds for this machine is no load on it: the walk goes on with its help
+          // alone, past the docs it may not read (`waiting`).
+          const notHere = forPerson > 0 && index.elsewhere().passages;
+          if (forPerson > 0 && !notHere) {
             scheduleVectorBackfill(forPerson);
             return;
           }
           if (!vecPassOpen) {
             vecFloor = vectorPass.beginPass();
+            restedWalk.passBegan(Date.now());
             vecScanned = 0;
             vecSettling.clear();
             vecPassOpen = true;
           }
           const batchStartedAt = performance.now();
+          const rested = restedWalk.next(Date.now(), vectorPass.state().startedAt);
+          // It goes past every doc that still changes again, and counts them anew.
+          if (rested?.opened) vecSettling.clear();
           const result = await index.backfillVectors({
-            batchDocs: 16, cursor: vecCursor,
-            maxNoteChars: vecPhase === 'light' ? LIGHT_PHASE_MAX_NOTE_CHARS : undefined,
-            minUpdatedAt: vecFloor ?? undefined,
+            batchDocs: 16, cursor: rested ? rested.cursor : vecCursor,
+            maxNoteChars: !rested && vecPhase === 'light' ? LIGHT_PHASE_MAX_NOTE_CHARS : undefined,
+            minUpdatedAt: (rested ? rested.floor : vecFloor) ?? undefined,
             scanLimit: MISSING_VEC_SCAN_LIMIT,
             budgetMs: VEC_BATCH_BUDGET_MS,
+            ...(notHere ? { notHere } : {}),
             stillChanging: (doc) => docStillChanging(doc, Date.now()),
           });
           const { embedded, drained, cursor, scanned } = result;
+          const tookMs = performance.now() - batchStartedAt;
           // Only an inference on this machine is felt by the person at work on it.
-          if (ranHere(result)) lastInferenceAt = Date.now();
+          if (ranHere(result)) { lastInferenceAt = Date.now(); passageWorkerUp = true; }
           // Docs passed over (no machine that embeds now may read them): the next pass reaches down to them.
           if (result.waiting) {
             vectorPass.observeUpsert(result.waiting.lowestUpdatedAt);
@@ -1503,14 +1525,19 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
             for (const id of result.settling.ids) vecSettling.add(id);
           }
           const totalBefore = vecTotal;
-          vecCursor = cursor;
-          // Where a stop now would hand the walk on from (the light phase drained: the whole phase).
-          if (drained && vecPhase === 'light') vectorPass.passProgress('all', null);
-          else if (!drained) vectorPass.passProgress(vecPhase, cursor);
+          if (rested) {
+            restedWalk.went(Date.now(), drained, cursor, tookMs);
+          } else {
+            restedWalk.passRan(tookMs);
+            vecCursor = cursor;
+            // Where a stop now would hand the walk on from (the light phase drained: the whole phase).
+            if (drained && vecPhase === 'light') vectorPass.passProgress('all', null);
+            else if (!drained) vectorPass.passProgress(vecPhase, cursor);
+          }
           vecTotal += embedded;
           vecScanned += scanned ?? 0;
-          const batchLine = backfillBatchLogFields(result, performance.now() - batchStartedAt, {
-            phase: vecPhase, passEmbedded: vecTotal, fullPass: vecFloor === null, fullWhy: vectorPass.state().fullWhy,
+          const batchLine = backfillBatchLogFields(result, tookMs, {
+            phase: rested ? 'rested' : vecPhase, passEmbedded: vecTotal, fullPass: vecFloor === null, fullWhy: vectorPass.state().fullWhy,
             settling: vecSettling.size,
           });
           if (batchLine) {
@@ -1525,7 +1552,7 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
             abortPass();
             return;
           }
-          if (drained) {
+          if (drained && !rested) {
             if (vecPhase === 'light') {
               // Short bodies done — move straight on to the whales.
               vecPhase = 'all';
@@ -1551,7 +1578,8 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
             // Threads (an index of their own, borrowing this model) take the end of the pass, at
             // this walk's pacing, so the passage worker is released once for both.
             try {
-              const t = await threads.backfill(threadPace);
+              // They are embedded here only: beside the person they wait for a later pass.
+              const t = notHere ? { embedded: 0 } : await threads.backfill(threadPace);
               if (t.embedded) log.memory.info('search-v2 thread vector backfill', { ...t });
             } catch (err) {
               log.memory.warn('search-v2 thread vector backfill failed', { error: err instanceof Error ? err.message : String(err) });

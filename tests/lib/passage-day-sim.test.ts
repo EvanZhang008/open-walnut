@@ -25,6 +25,17 @@ describe('one made-up day of the vector backfill', () => {
     expect(now.drains).toBeGreaterThan(1.3 * before.drains);
   });
 
+  it('on an index with a backlog and the older vectors, a doc at rest waits less, and the backlog gets its share', () => {
+    // A backlog no day of this one ends.
+    const index = { split: 'anchors', settleMs: SETTLE_MS, backlog: 20_000 * SHARE, upgraded: true } as const;
+    const pass = { ...index, away: 0, passagesPerHour: 700 * SHARE };
+    const alone = runDay(day, pass);
+    const now = runDay(day, { ...pass, rested: true });
+    expect(alone.waitP50).toBeGreaterThan(4);
+    expect(now.waitP50).toBeLessThan(0.8 * alone.waitP50);
+    expect(now.leftOld).toBeLessThan(0.5 * 20_000 * SHARE);
+  });
+
   it('the day has the shape it was made for', () => {
     const { session, task } = before.upserts;
     expect(session.passages / session.n).toBeGreaterThan(20);

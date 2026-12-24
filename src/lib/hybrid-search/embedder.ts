@@ -949,7 +949,8 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
       // Only this doc waits (its model is away, or not installed): the docs after it may go elsewhere.
       const away = () => (kept ? embedError('no model here now, and no other machine may read this doc', 'kept') : embedError('embed worker unavailable', 'unavailable'));
       const prefixed = texts.map((t) => (config.passagePrefix ?? '') + t.slice(0, MAX_EMBED_CHARS));
-      const job = kept && suspended ? null : passageLane.submit({ texts: prefixed });
+      if (doc?.notHere && !kept) throw embedError('no other machine took it, and this one may not run the model now', 'busy');
+      const job = kept && (suspended || doc?.notHere) ? null : passageLane.submit({ texts: prefixed });
       if (!job) throw away();
       try {
         const { rows } = embedReply(await job.promise, prefixed.length);

@@ -47,6 +47,8 @@ export interface SimOptions {
   /** Share of the time the model is away. */
   away?: number;
   passagesPerHour?: number;
+  /** Every ten minutes of a pass, the docs that rested since it went past them (rested-walk.ts). */
+  rested?: boolean;
   /** Passages of old docs still to embed at the start. */
   backlog?: number;
   /** The index holds the vectors of the splitter before: every doc is laid out anew at its first change. */
@@ -60,8 +62,13 @@ export interface SimResult {
   ofTasks: number;
   /** Passes that reached their end. */
   drains: number;
-  /** Passages still missing at the end. */
+  /** Passages still missing at the end, and those of the old docs nobody touches. */
   left: number;
+  leftOld: number;
+  /** Hours from a doc's last change of the last day (of more than one passage, eight hours or more before its end) to
+   *  its vectors, the middle one and the slowest tenth; one never done counts to the end. */
+  waitP50: number;
+  waitP90: number;
   /** Hours the passage worker was up: a pass with something to embed was open, and the model there. */
   workerHours: number;
   upserts: Record<'session' | 'task', { n: number; passages: number; same: number; held: number }>;
@@ -250,7 +257,7 @@ export function runDay(day: MadeUpDay, o: SimOptions): SimResult {
     state.push({ keys: Array.from({ length: 20 }, (_, k) => `old-${i}-${k}`), have: new Set(), missing: 20, updatedAt: -DAY - i, short: false, past: false });
   }
   const out: SimResult = {
-    embedded: 0, ofTasks: 0, drains: 0, left: 0, workerHours: 0,
+    embedded: 0, ofTasks: 0, drains: 0, left: 0, leftOld: 0, waitP50: 0, waitP90: 0, workerHours: 0,
     upserts: { session: { n: 0, passages: 0, same: 0, held: 0 }, task: { n: 0, passages: 0, same: 0, held: 0 } },
   };
   let next = 0;
@@ -282,24 +289,41 @@ export function runDay(day: MadeUpDay, o: SimOptions): SimResult {
   const cycle = 2 * HOUR;
   const away = awayShare * cycle;
   const isAway = (t: number): boolean => t % cycle < away;
+  const changing = (s: State, i: number, now: number): boolean =>
+    o.settleMs > 0 && s.keys.length > 1 && now - s.updatedAt < o.settleMs && Math.floor(now / HOUR) % 24 !== i % 24;
+  const doneAt = new Map<number, number>();
+  type At = [number, number];
+  const top = (): At => [Infinity, Infinity];
   let now = 0;
   while (now < end) {
     // One pass, newest first: short docs, then all.
     let ran = false;
+    const beganAt = now;
+    let restedDue = now + 10 * MIN;
+    let restedAt = 0;
+    let rested: At | null = null;
     for (const phase of ['short', 'all'] as const) {
-      let cursor: [number, number] = [Infinity, Infinity];
+      let cursor = top();
       while (now < end) {
         if (isAway(now)) { now += away - (now % cycle); advance(now); }
+        if (o.rested && !rested && now >= restedDue) { rested = top(); restedAt = now; }
+        const from: At = rested ?? cursor;
         let pick = -1;
         for (let i = 0; i < state.length; i++) {
           const s = state[i]!;
-          if (s.missing === 0 || (phase === 'short' && !s.short)) continue;
-          if (!(s.updatedAt < cursor[0] || (s.updatedAt === cursor[0] && i < cursor[1]))) continue;
+          if (s.missing === 0 || (!rested && phase === 'short' && !s.short)) continue;
+          if (rested && s.updatedAt < beganAt - o.settleMs) continue;
+          if (!(s.updatedAt < from[0] || (s.updatedAt === from[0] && i < from[1]))) continue;
           if (pick >= 0 && s.updatedAt <= state[pick]!.updatedAt) continue;
-          if (o.settleMs > 0 && s.keys.length > 1 && now - s.updatedAt < o.settleMs && Math.floor(now / HOUR) % 24 !== i % 24) continue;
+          if (changing(s, i, now)) continue;
           pick = i;
         }
-        if (pick < 0) break;
+        if (pick < 0) {
+          if (!rested) break;
+          rested = null;
+          restedDue = now + Math.max(10 * MIN, now - restedAt);
+          continue;
+        }
         const s = state[pick]!;
         const { keys, updatedAt } = s;
         for (const k of keys) {
@@ -312,10 +336,10 @@ export function runDay(day: MadeUpDay, o: SimOptions): SimResult {
           advance(now);
         }
         s.missing = s.keys.filter((k) => !s.have.has(k)).length;
-        if (s.missing === 0 && !s.past) s.have = new Set(s.keys);
-        // Changed meanwhile: its new text is above the walk, the next pass takes it. The model gone
+        if (s.missing === 0) { doneAt.set(pick, now); if (!s.past) s.have = new Set(s.keys); }
+        // Changed meanwhile: its new text is above the walk, the next one takes it. The model gone
         // in the middle: on from here.
-        if (s.keys !== keys || s.missing === 0) cursor = [updatedAt, pick];
+        if (s.keys !== keys || s.missing === 0) { if (rested) rested = [updatedAt, pick]; else cursor = [updatedAt, pick]; }
       }
     }
     if (now >= end) break;
@@ -323,7 +347,18 @@ export function runDay(day: MadeUpDay, o: SimOptions): SimResult {
     now += 10 * MIN;
     advance(now);
   }
+  advance(end);
   out.left = state.reduce((n, s) => n + s.missing, 0);
+  out.leftOld = state.slice(day.first.length).reduce((n, s) => n + s.missing, 0);
+  const waits: number[] = [];
+  state.slice(0, day.first.length).forEach((s, i) => {
+    if (s.updatedAt < lastDay || s.updatedAt > end - 8 * HOUR || s.keys.length < 2) return;
+    if (s.missing > 0) waits.push((end - s.updatedAt) / HOUR);
+    else if ((doneAt.get(i) ?? 0) > s.updatedAt) waits.push((doneAt.get(i)! - s.updatedAt) / HOUR);
+  });
+  waits.sort((x, y) => x - y);
+  out.waitP50 = waits[Math.floor(waits.length * 0.5)] ?? 0;
+  out.waitP90 = waits[Math.floor(waits.length * 0.9)] ?? 0;
   return out;
 }
 
@@ -332,6 +367,8 @@ export function lengthsLine(lengths: readonly number[]): string {
   const at = (q: number): number => l[Math.min(l.length - 1, Math.floor(q * l.length))]!;
   return `mean ${Math.round(l.reduce((a, b) => a + b, 0) / l.length)}, p5 ${at(0.05)}, p25 ${at(0.25)}, p50 ${at(0.5)}, p75 ${at(0.75)}, under 350: ${(100 * l.filter((n) => n < 350).length / l.length).toFixed(1)} %`;
 }
+
+const BACKLOG = 20_000;
 
 /** The table (the header comment). */
 function main(): void {
@@ -342,17 +379,21 @@ function main(): void {
     ['anchors, 30 min', { split: 'anchors', settleMs: 30 * MIN }],
     ['anchors, 60 min', { split: 'anchors', settleMs: 60 * MIN }],
     ['anchors, 180 min', { split: 'anchors', settleMs: 180 * MIN }],
+    // The index as it is on the day of the change: the older splitter's vectors, and old docs still to do.
+    ['before, backlog', { split: 'from-start', settleMs: 0, backlog: BACKLOG }],
+    ['new, backlog', { split: 'anchors', settleMs: 60 * MIN, backlog: BACKLOG, upgraded: true }],
+    ['new and rested walk, backlog', { split: 'anchors', settleMs: 60 * MIN, backlog: BACKLOG, upgraded: true, rested: true }],
   ];
   const line = (cells: unknown[]): void => { process.stdout.write(`| ${cells.join(' | ')} |\n`); };
-  line(['turns', 'rule', 'model away', 'embedded', 'passes ended', 'left', 'worker up, h', 'same, sessions', 'same, tasks']);
-  line(Array.from({ length: 9 }, () => '---'));
+  line(['turns', 'rule', 'model away', 'embedded', 'passes ended', 'left', 'left, old', 'wait p50, h', 'wait p90, h', 'worker up, h', 'same, sessions', 'same, tasks']);
+  line(Array.from({ length: 12 }, () => '---'));
   for (const turnScale of (process.argv[2] ?? '0.2,0.5,1').split(',').map(Number)) {
     const day = makeUpDay({ turnScale });
     for (const away of [0.6, 0]) {
       for (const [name, o] of rows) {
         const r = runDay(day, { ...o, away });
         const same = (k: 'session' | 'task'): string => `${(100 * r.upserts[k].same / r.upserts[k].passages).toFixed(0)} % of ${(r.upserts[k].passages / r.upserts[k].n).toFixed(0)}`;
-        line([turnScale, name, `${away * 100} %`, r.embedded, r.drains, r.left, r.workerHours.toFixed(1), same('session'), same('task')]);
+        line([turnScale, name, `${away * 100} %`, r.embedded, r.drains, r.left, r.leftOld, r.waitP50.toFixed(1), r.waitP90.toFixed(1), r.workerHours.toFixed(1), same('session'), same('task')]);
       }
     }
     for (const name of ['from-start', 'anchors'] as const) process.stdout.write(`turns ${turnScale}, ${name}: ${lengthsLine(day.shape[name].lengths)}\n`);
