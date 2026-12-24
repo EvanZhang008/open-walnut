@@ -567,7 +567,16 @@ export function pressGone(m: AckStays, id: string, press: FiledPress): AckStays 
  */
 export function refuseChoice(m: AckStays, id: string, was: Stay | undefined, owed: boolean): AckStays {
   const s = m.stays.get(id);
-  if (!was || !s?.said) return refusePress(m, id, owed ? [DECISION_BOX] : undefined);
+  if (!was || !s?.said) {
+    const back = refusePress(m, id, owed ? [DECISION_BOX] : undefined);
+    const left = back.stays.get(id);
+    if (was || !s?.said || !left) return back;
+    // His choice was the first press of the stay and he pressed another box since: only that box stays greyed, and nothing of
+    // the choice does (its word, what he sent, the hold of the card as at it: the card went on being drawn as answered).
+    const { said: _s, word: _w, sent: _t, kept: _k, pressWords, ...rest } = left;
+    const words = pressWords?.slice(1);
+    return { ...back, stays: new Map(back.stays).set(id, { ...rest, ...(words?.length ? { pressWords: words } : {}) }) };
+  }
   const boxes = new Set([...was.boxes, ...[...s.boxes].filter((b) => b !== DECISION_BOX)]);
   const presses = new Map(m.presses);
   presses.delete(pressKey(id, owed ? [DECISION_BOX] : undefined));

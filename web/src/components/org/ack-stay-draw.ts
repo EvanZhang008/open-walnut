@@ -10,7 +10,7 @@ import type { OrgThread } from '@/api/org-threads';
 import type { StayHold } from './thread-moves';
 import { REPLIED_WORD } from './stay-words';
 import { leftOnPress } from './thread-pressed';
-import { DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, greyedAgain, greyedOn, hisDoing, newerForHim, placeAfterUndo, placeOf, placeOnly, readBase, readOf, rowOf, undoAnswered, undoAtOnce, undoRefused, undoStay, withSummaryOf, type AckStays, type FiledPress, type Stay } from './ack-stay';
+import { DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, greyedAgain, greyedOn, hisDoing, newerForHim, placeAfterUndo, placeOf, placeOnly, readBase, refuseChoice, readOf, rowOf, undoAnswered, undoAtOnce, undoRefused, undoStay, withSummaryOf, type AckStays, type FiledPress, type Stay } from './ack-stay';
 
 /** `id` is no longer greyed, its card and its boxes: news on it. The timer goes on for the others, and ends with the last. Pure. */
 export function dropStay(m: AckStays, id: string): AckStays {
@@ -54,6 +54,8 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     const his = !!row.closed || row.snoozed?.by === 'human';
     if (s.undone && s.ownClose && !his) { const { ownClose: _o, ...rest } = s; edit().set(id, rest); continue; }
     if (s.undone && !s.ownClose && placeOnly(s) && row.snoozed?.by === 'human') { edit().set(id, { ...s, ownClose: true }); continue; }
+    // He took his choice back before anything read it (Discard on a message that did not go): the decision is his again.
+    if (choiceTakenBack(s, row)) { const back = choiceBack(row, s, every && !!needs); if (back) edit().set(id, back); else edit().delete(id); continue; }
     // His own act on the card since (his question from the chat, his reply on it) ends its stay at once,
     // its place too: the card is filed where the list now holds it (the lead, 2026-12-10). Only news
     // that is not his ends nothing more than the grey. A stay his own words made reads them below.
@@ -105,6 +107,28 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
   if (!next) return m;
   const stays: Map<string, Stay> = next;
   return stays.size ? { ...m, stays } : NO_STAYS;
+}
+
+/**
+ * The words of his that ended the decision of `now` were taken back (src/core/org/thread-take-back.ts: `delivery.withdrawn` on
+ * the message whose `took` names what it ended), and it asks him again: his choice this stay holds is no choice any more.
+ * One taken back before this press is on the stay's own row and says nothing of it. Pure.
+ */
+function choiceTakenBack(s: Stay, now: OrgThread): boolean {
+  if (!s.said || now.state !== 'needs' || now.closed) return false;
+  const last = now.messages.filter((x) => x.took).at(-1);
+  return !!last?.delivery?.withdrawn && !s.row.messages.some((x) => x.id === last.id);
+}
+
+/**
+ * The stay `s` once he took its choice back: undone as a choice the server refused (refuseChoice), the boxes he greyed beside
+ * it kept. With none, on a list that holds every press (`holds`), its place alone, drawn live: his Discard moves no card. Null: no stay is left. Pure.
+ */
+function choiceBack(row: OrgThread, s: Stay, holds: boolean): Stay | null {
+  const left = refuseChoice({ ...NO_STAYS, stays: new Map([[row.id, s]]) }, row.id, undefined, !s.whole).stays.get(row.id);
+  // The words taken back stand on the thread: they were that press, no news and never an act of his after it (hisActSince).
+  if (left) return withHisWords({ ...left, base: readBase(row), filed: false, done: false, ...(holds ? { kept: true as const } : {}) }, row);
+  return holds ? placeOf(row, { ...s, word: undefined }) : null;
 }
 
 const NO_IDS: ReadonlySet<string> = new Set();
