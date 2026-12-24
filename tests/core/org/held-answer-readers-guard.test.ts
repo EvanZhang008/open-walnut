@@ -140,7 +140,6 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/threads-model.ts > withoutErrorAnswer': 'an engine error kept as an answer comes off',
   'src/core/org/turn-queued.ts > queuedOnThreads': 'a message with any answer, holding words included, was taken by the CLI: never one its queue holds back nor one he took back unanswered',
   'src/core/org/turn-queued.ts > hasOpenAsk': 'whether a queue can hold one of the thread\'s messages back: one with any answer, holding words included, was taken by the CLI',
-  'src/core/sessions/status-thread-line.ts > doneNothingToSee': 'what the card shows, for whether a done line leaves him anything to see',
   'src/core/sessions/status-threads.ts > answersHeWroteAfter': 'answers he could have read: holding words are words he could read',
   'web/src/components/org/ack-stay-draw.ts > withoutHisWords': 'asks only whether his words filed by his press (a Follow up, his choice) have any answer yet: one that has words on it, holding words included, is news for him, drawn',
   'web/src/components/org/ack-stay-draw.ts > hisActSince': 'asks only whether a message new on the card since the stay has any answer yet: his words with nothing under them are his own act, which ends the stay; any words of the node under them, holding words too, are news read by the rules below',
