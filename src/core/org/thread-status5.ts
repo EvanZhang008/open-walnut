@@ -29,7 +29,8 @@ import { isOpenerCopy, type ReplySnooze } from './thread-message-fields.js';
 import { atWork, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
 import { isKnown, placedSinceAck, resultOver } from './thread-known.js';
 import { statusReads } from './reads-nothing.js';
-import { hisOpener, keptReading, setHisByActs, snoozedNow } from './thread-view.js';
+import { descriptionOf, flat, splitEarlier } from './thread-reply-view.js';
+import { hisOpener, keptReading, setHisByActs, snoozedNow, summaryUnread } from './thread-view.js';
 import { reachedAt } from './thread-reply-standing.js';
 import { isGroupThread, layerTree, standsHere, type LayerTree, type ThreadBranchOf } from './thread-layers-view.js';
 
@@ -180,7 +181,7 @@ const NO_PLACES: ReturnType<typeof placesOf> = { answers: () => false, drawnIn: 
 
 /** Every message of `t`. `boxes` false: for the thread's own status alone, which no box changes, and which every list asks of every thread. Pure. */
 export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { boxes?: boolean } = {}): Served5[] {
-  if (isPointerThread(t)) return [];
+  if (isPointer(t)) return [];
   const out: Served5[] = [];
   if (withBoxes) for (const m of t.messages) out.push({ key: m.id, item: { author: 'him' } });
   const opener = t.opener as (Status5Thread['opener'] & { id?: string; snoozed?: ReplySnooze }) | undefined;
@@ -228,7 +229,16 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
     const over = requests.some((v) => v.replies.some((r) => r.kind === 'ask' && r.askId === t.askId && (hisOwnAct(r.acted?.how) || actSettlesDecision(r.acted?.how)) && r.acted!.at >= ((t as { needsAt?: string }).needsAt ?? '')));
     if (!over) out.push({ key: DECISION_KEY, item: { author: 'node', kind: 'ask', decision: true }, boxes: [DECISION_KEY] });
   }
+  // A summary no reply records has no act to go by: the old marks say whether he read it, as its box on the card does.
+  if (unreadUnrecorded(t, requests)) out.push({ item: { author: 'node', kind: 'update' }, boxes: ['description'] });
   return out;
+}
+
+/** The open thread's summary says words none of its replies says (an older writer's, or one on a thread with no message to file it under), and he has not read it. Pure. */
+function unreadUnrecorded(t: Status5Thread, requests: ReturnType<typeof requestsOf>): boolean {
+  const own = (text: string): string => flat(splitEarlier(text).head || text);
+  const words = t.closed ? '' : own(descriptionOf(t as Parameters<typeof descriptionOf>[0]) ?? '');
+  return !!words && !requests.some((v) => v.replies.some((r) => own(r.text) === words)) && summaryUnread(t as never);
 }
 
 /**
@@ -281,7 +291,7 @@ function nodeStands(t: Status5Thread, { working, backing }: Work5): ThreadStatus
 /** The messages a thread's own status is of (statusItemsOf without boxes), kept per thread: the list, its groups and its counts each ask it. No time is in them. */
 const OWN_ITEMS = { of: (t: Status5Thread): readonly StatusItem[] => statusItemsOf(t, { boxes: false }).map((x) => x.item), kept: new WeakMap<object, { switches: string; out: readonly StatusItem[] }>() };
 
-const isPointer = (t: Status5Thread): boolean => isPointerThread(t) || !!t.movedTo || !!t.mergedInto;
+const isPointer = (t: Status5Thread): boolean => !!t.movedTo || !!t.mergedInto || (isPointerThread(t) && !unreadUnrecorded(t, []));
 
 /** Where the node says `t` stands (`s`) with what its messages and what is below it say. */
 function withAll(t: Status5Thread, s: ThreadStatus5, messages: readonly MessageStatus5[], now: number, children: readonly ThreadStatus5[]): ThreadStatus5 {

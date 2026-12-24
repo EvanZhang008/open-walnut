@@ -12,7 +12,7 @@
  */
 import { cardView, changedForHimAt, snoozedNow } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
-import { conversationsOf, readByStatus } from './conversation-status';
+import { asksByStatus, conversationsOf } from './conversation-status';
 import { withMoreAnswers } from './request-more-answers';
 import { withDecidedQuestions } from './request-decided';
 import { withUnreadInView } from './request-unread-in-view';
@@ -36,7 +36,7 @@ export interface Conversation {
   said: string;
   /** Nothing on it for him: one grey line until he opens it. */
   read: boolean;
-  /** His words with no answer yet. */
+  /** His words with no answer yet, "on it" said under them or not: nothing to read, so no dot. */
   his: boolean;
 }
 
@@ -85,12 +85,14 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
     // The earlier note its newest words carry is read with them (one Acknowledge for both): the card's update, before it is drawn in a question's item.
     const ack = b.ack ?? (b.readBy ? null : readsWithOf(card, b)) ?? null;
     const box = ack === b.ack ? b : { ...b, ack };
+    const by = b.kind === 'decision' ? null : asksByStatus(conv, box);
+    const read = by === 'asks' ? false : by === 'through' || (earlier ? !b.unread : facts.everyAck && NODE_WORDS.has(b.kind) && !ack && !b.live && !b.seen);
     return {
       id: `${key}/${b.key}`, t, b: box,
       at: latest(b.at, b.asked, b.messages[b.messages.length - 1]?.at) || b.before || t.createdAt,
       said: b.kind === 'waiting' ? '' : b.at,
-      read: (b.kind === 'decision' ? null : readByStatus(conv, box)) ?? (earlier ? !b.unread : facts.everyAck && NODE_WORDS.has(b.kind) && !ack && !b.live && !b.seen),
-      his: b.kind === 'waiting',
+      read,
+      his: b.kind === 'waiting' || (by === 'works' && !read),
     };
   };
   return [...(boxes.decision ? [of(boxes.decision, false)] : []), ...boxes.open.map((b) => of(b, false)), ...boxes.earlier.map((b) => of(b, true))];

@@ -51,7 +51,7 @@ const thread = (messages: Array<{ replies: Said[] }>, extra: object = {}) => {
 }
 
 /** The items of `raw` in the Time view by conversation. */
-const inTime = (raw: ReturnType<typeof thread>) => itemsOfThread({ ...raw, status5: status5Of(raw as never, NOW) } as never, NONE, NOW, { decision: (x) => ({ stored: x, decides: false }), everyAck: true, once: true })
+const inTime = (raw: ReturnType<typeof thread>) => itemsOfThread({ ...raw, status5: status5Of(raw as never, NOW) } as never, NONE, NOW, { decision: (x) => ({ stored: x, decides: false }), everyAck: true, once: true, status: true })
 
 /** What the page draws of `raw`: the thread's group and head, and each box and Request with its word and key. */
 function drawn(raw: ReturnType<typeof thread>) {
@@ -153,6 +153,20 @@ describe('right after he picks a choice', () => {
   })
 })
 
+describe('a summary no reply records', () => {
+  it('goes by the old marks, the same on the server and on the page, and unread wins', () => {
+    const words = 'Both beds have beans.'
+    const acked = his('beans', 1, 1, [said('answer', 3, WARM, ['ack', 5])])
+    for (const messages of [[], [acked]]) {
+      const t = thread(messages, { state: 'answered', reply: words, replyAt: at(20) })
+      const d = drawn(t)
+      expect(d, `${messages.length} messages`).toMatchObject({ group: 'Needs you', head: 'Needs you' })
+      expect(d.boxes.filter((x) => x.b.text === words).map((x) => [x.says, x.open, !!x.b.ack])).toEqual([['read', true, true]])
+      expect(drawn({ ...t, ackedAt: at(22), reactedAt: at(22), ackedResult: true, entriesRead: { description: at(20) } } as never), `${messages.length} messages, read`).toMatchObject({ group: 'Done', head: 'Done' })
+    }
+  })
+})
+
 describe('any thread', () => {
   // A small fixed generator: the same threads on every run.
   let seed = 7
@@ -194,6 +208,12 @@ describe('any thread', () => {
       for (const x of d.boxes) if (x.says !== 'wait' && (x.says === 'read') !== !!(x.b.ack || x.b.readBy)) wrong.set(`says ${x.says}, key ${!!x.b.ack}`, t)
       // The Time view asks for nothing the card does not.
       if (!d.unread.length && t.state !== 'needs') for (const x of inTime(t)) if (x.b?.ack && !d.boxes.some((y) => y.says === 'wait')) wrong.set('an item of the Time view with a key, and nothing unread', t)
+      // Its dot, its key and the word at its foot are one: unread exactly while it asks for a press.
+      for (const x of inTime(t)) {
+        const says = cardBoxStatus(conversationsOf(x.t)!, { decision: null, open: [x.b!] }, x.b!, { earlier: false, below: true })?.status
+        const key = !!(x.b?.ack || x.b?.readBy)
+        if (says !== 'wait' && (!x.read && !x.his) !== key) wrong.set(`an item of the Time view, ${x.b?.kind} that says ${says}: dot ${!x.read && !x.his}, key ${key}`, t)
+      }
       for (const m of t.messages) for (const r of m.replies) {
         if (!d.unread.includes(r.id)) continue
         const at = d.boxes.filter((x) => [x.b.text, ...(x.b.more ?? []).map((y) => y.text)].some((y) => y?.includes(r.text)))

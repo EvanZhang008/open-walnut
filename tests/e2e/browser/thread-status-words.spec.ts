@@ -44,7 +44,7 @@ function card(which: Card, title: string, minAgo: number, ask: string, say: { ki
   }
 }
 /** Unread words an old read mark or the thread's state said were read: his act alone says so (2026-12-24, QA on his threads: 41 heads that said another word than their group). `told`: words that only tell ask nothing. */
-const UNREAD = { news: 'th-0000000f0060', later: 'th-0000000f0070', told: 'th-0000000f0080' } as const
+const UNREAD = { news: 'th-0000000f0060', later: 'th-0000000f0070', told: 'th-0000000f0080', both: 'th-0000000f0090' } as const
 function unread(which: keyof typeof UNREAD, title: string, minAgo: number, says: Array<{ kind: 'told' | 'update' | 'answer'; text: string; acted?: true }>, more: Record<string, unknown>) {
   const n = UNREAD[which].slice(-4)
   const replies = says.map((r, i) => {
@@ -56,7 +56,14 @@ function unread(which: keyof typeof UNREAD, title: string, minAgo: number, says:
   return { id: UNREAD[which], title: `${title} ${STAMP}`, titled: true, createdAt: at(minAgo), updatedAt: last.at, reply: last.text, replyAt: last.at, latest: last.text, ...more,
     messages: [{ id: `tm-0000000f${n}`, at: at(minAgo), text: title, asks: title, via: 'chat', req: Number(n), round: 'A', readsNothing: true, replies, ...(answer ? { readAt: at(1), answer: { text: answer.text, at: answer.at, part: true } } : {}) }] }
 }
+/** A decision he is asked, with news beside it he has not read. */
+function both() {
+  const t = unread('both', 'Plant the hedge', 22, [{ kind: 'update', text: 'The trench along the lane is ready.' }], { state: 'needs', ask: 'Which hedge do we plant?', askId: 'ak-0000000f09', needsAt: at(15), options: choiceOptions('Hornbeam', 'Holly'), latest: 'Two hedges, one to pick' })
+  const asks = { name: 'A2', id: 'rp-0000000f0092', at: at(15), filedAt: at(15), kind: 'ask', text: 'Both stand in pots at the nursery.', from: 'ask', placed: true, ask: 'Which hedge do we plant?', askId: 'ak-0000000f09', options: ['Hornbeam', 'Holly'] }
+  return { ...t, messages: t.messages.map((m) => ({ ...m, replies: [...m.replies, asks] })) }
+}
 const threads = () => [
+  both(),
   unread('news', 'Dig the new beds', 24, [{ kind: 'told', text: 'On it.' }, { kind: 'update', text: 'The first bed is dug; the clay is deep.' }], { state: 'working' }),
   unread('later', 'Move the beehive', 26, [{ kind: 'answer', text: 'It can move in March.', acted: true }, { kind: 'update', text: 'The keeper says February is safer.' }], { state: 'pending' }),
   unread('told', 'Repair the greenhouse roof', 28, [{ kind: 'answer', text: 'Two panes are cracked.', acted: true }, { kind: 'told', text: 'Both panes are in and the roof holds the rain.' }], { state: 'answered' }),
@@ -137,4 +144,43 @@ test('the four words, on the cards and on the heads of their groups; one red dot
   fs.mkdirSync(STILLS, { recursive: true })
   await page.mouse.move(0, 0)
   await view.screenshot({ path: `${STILLS}/list-1440.png`, animations: 'disabled' })
+})
+
+test('in Time by conversation, news has its key till he presses it and is a line when he comes back; an option picked beside news leaves the news his', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, PAGE_ON)
+  await seedColumns(page, [sid])
+  await loadHome(page)
+  const view = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
+  const time = async () => { await view.getByTestId('org-threads-view-time').click(); await view.getByTestId('org-threads-time-conversation').click() }
+  await expect(view.getByTestId('org-thread').first()).toBeVisible({ timeout: 30_000 })
+  await time()
+  const itemOf = (which: keyof typeof UNREAD, words: string) => view.locator(`[data-testid="thread-time-item"][data-thread-id="${UNREAD[which]}"]`).filter({ hasText: words })
+  const key = (it: Locator) => it.getByRole('button', { name: 'Acknowledge', exact: true })
+  const dot = (it: Locator) => it.getByTestId('thread-time-unread')
+  fs.mkdirSync(STILLS, { recursive: true })
+
+  const picked = itemOf('both', 'Hornbeam'), beside = itemOf('both', 'The trench along the lane')
+  await expect(key(beside)).toBeVisible()
+  await picked.getByTestId('org-answer-option').first().click()
+  await expect(picked).toHaveClass(/is-greyed|is-line/)
+  const stillHis = async () => { await expect(beside).not.toHaveClass(/is-greyed|is-line/); await expect(dot(beside)).toBeVisible(); await expect(key(beside)).toBeVisible() }
+  await stillHis()
+  await beside.scrollIntoViewIfNeeded()
+  await view.screenshot({ path: `${STILLS}/time-choice-1440.png`, animations: 'disabled' })
+
+  const news = itemOf('news', 'The first bed is dug')
+  await news.scrollIntoViewIfNeeded()
+  await expect(dot(news)).toBeVisible()
+  await expect(key(news)).toBeVisible()
+  await key(news).click()
+  await expect(key(news)).toHaveCount(0)
+  await expect(dot(news)).toHaveCount(0)
+  await view.screenshot({ path: `${STILLS}/time-news-1440.png`, animations: 'disabled' })
+
+  // Read again from the server: the news he pressed is a line, the news beside his choice is still his.
+  await expect.poll(async () => { await page.reload(); await time(); await expect(view.getByTestId('thread-time-item').first()).toBeVisible(); return itemOf('news', 'Dig the new beds').first().getAttribute('class') }, { timeout: 60_000 }).toContain('is-line')
+  await stillHis()
 })

@@ -225,13 +225,13 @@ export function doneBox(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision
 export const greyBox = quietBox;
 
 /**
- * Whether he has read box `b`, drawn alone (an item of the Time view), by the status the server serves, which is the word at
- * its foot: its dot and that word say one thing. null: the status says neither (at work, no message of its own, none served). Pure.
+ * What box `b`, drawn alone (an item of the Time view), is to him by the status the server serves, which is the word at its
+ * foot: its dot, its key and that word say one thing. `asks`: his to read or decide; `works`: his words with no answer to
+ * them yet, only "on it" at most; `through`: he is done with it. null: no status of its own, or none served. Pure.
  */
-export function readByStatus(c: ThreadConversations | null, b: CardBoxes['open'][number]): boolean | null {
-  const alone = { decision: null, open: [b] };
-  const s = c?.of ? cardBoxStatus(c, alone, b, { earlier: false, below: true }) : null;
-  return s && ASKS_HIM.has(s.status) ? false : c?.of && quietBox(c, alone, b) ? true : null;
+export function asksByStatus(c: ThreadConversations | null, b: CardBoxes['open'][number]): 'asks' | 'works' | 'through' | null {
+  const s = c?.of ? cardBoxStatus(c, { decision: null, open: [b] }, b, { earlier: false, below: true }) : null;
+  return !s ? null : ASKS_HIM.has(s.status) ? 'asks' : AT_WORK.has(s.status) ? 'works' : b.live ? null : 'through';
 }
 
 /**
