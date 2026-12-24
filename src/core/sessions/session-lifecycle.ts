@@ -14,6 +14,7 @@
  * cycle (same convention as session-controls.ts).
  */
 
+import { storedHistoryText } from '../history-remote/stored-history-words.js';
 import { randomUUID } from 'node:crypto';
 import { SessionControlError } from './session-controls.js';
 import { normalizeThreadMeta, writeThreadFieldsAsClient } from './thread-meta.js';
@@ -2051,12 +2052,13 @@ export async function readSessionRichHistory(sessionId: string, tail?: number): 
     // A read that did not happen (HistoryReadFailedError) keeps the frozen contract:
     // 200 with the last good copy, else empty with historyUnavailable, never a 502.
     const { HistoryReadFailedError, getCachedSessionHistory } = await import('../session-history.js');
-    if (!(err instanceof HistoryReadFailedError)) {
+    const stored = storedHistoryText(err);
+    if (!(err instanceof HistoryReadFailedError) && !stored) {
       throw new SessionControlError(err instanceof Error ? err.message : String(err), 502);
     }
     const kept = getCachedSessionHistory(sessionId, record.host)
       ?? (await (await import('../history-disk-cache.js')).readHistoryCache(sessionId))?.messages;
-    if (!kept?.length) return { messages: [], total: 0, historyUnavailable: err.message };
+    if (!kept?.length) return { messages: [], total: 0, historyUnavailable: stored ?? (err as Error).message };
     messages = kept;
     sourceAvailable = true;
   }

@@ -1,3 +1,4 @@
+import { storedHistoryFailure } from '../../../src/core/history-remote/stored-history-words';
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { useShownSignal, whileShown, type ShownSource } from '@/contexts/RouteShownContext';
 import { fetchSessionHistory, fetchSessionHistoryBefore, HISTORY_LOADING_JOIN_BUDGET_MS, HISTORY_LOADING_JOIN_GAP_MS, HISTORY_TAIL_LIMIT } from '@/api/sessions';
@@ -1075,7 +1076,14 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           (from) => { if (!cancelled) setLoadingFrom(from); }, () => cancelled)
           .then((result) => {
             if (!cancelled) setLoadingFrom(null);
-            if (cancelled || result.stale) return; // still down — keep the banner, retry next tick
+            if (cancelled) return;
+            // Still down: keep the banner, retry next tick. Only another cause of a storage failure is
+            // another sentence: a reason that merely words itself anew would restart the early retries.
+            if (result.stale) {
+              const now = result.staleReason ?? 'live read failed';
+              if (storedHistoryFailure(now)?.words !== storedHistoryFailure(stale)?.words) setStale(now);
+              return;
+            }
             // Live read recovered → adopt the fresh parse and drop the banner.
             setStale(null);
             const heldLen = messagesRef.current.length;
@@ -1097,7 +1105,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
               gaps: folded.gaps,
             });
           })
-          .catch(() => { /* transient: keep the banner, retry next tick */ })
+          .catch(() => { if (!cancelled) setLoadingFrom(null); /* transient: keep the banner, retry next tick */ })
           .finally(() => { busy = false; });
       };
       // The first seconds of a failing read are most often a server restart or a
@@ -1302,5 +1310,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     loadFullHistory();
   }, [phase2Pending, loadFullHistory]);
 
-  return { messages, loading, phase2Pending, firstCheckPending, olderLoading, error, stale: staleBanner, forkBoundaryIndex, earlierInSource, olderHidden, olderWindowed, olderUnavailable, olderUnavailableWhy, olderPageSeq, loadFullHistory, initialUserText, gaps: shownGaps, gapStatus, fillHistoryGap, loadingFrom };
+  // The storage said why it cannot be read: no blip to wait out, so its words show at once.
+  const storedNow = stale && storedHistoryFailure(stale) ? stale : null;
+  return { messages, loading, phase2Pending, firstCheckPending, olderLoading, error, stale: storedNow ?? staleBanner, forkBoundaryIndex, earlierInSource, olderHidden, olderWindowed, olderUnavailable, olderUnavailableWhy, olderPageSeq, loadFullHistory, initialUserText, gaps: shownGaps, gapStatus, fillHistoryGap, loadingFrom };
 }

@@ -16,6 +16,7 @@
  * (MAX_PENDING_AGE_MS) for the shapes we haven't.
  */
 
+import { storedHistoryText } from '../core/history-remote/stored-history-words.js';
 import { CwdMissingError } from './cwd-check.js';
 import { AcpSessionNotNativeError } from './acp-native-guard.js';
 import { isSessionStopSuperseded } from '../core/sessions/session-stop.js';
@@ -109,7 +110,8 @@ export function classifyDeliveryFailure(err: unknown): DeliveryFailureVerdict {
   if (err instanceof CwdMissingError) return { kind: 'permanent', code: 'cwd_missing', reason };
   if (CWD_MISSING.test(message)) return { kind: 'permanent', code: 'cwd_missing', reason };
   if (SESSION_MISSING.test(message)) return { kind: 'permanent', code: 'session_missing', reason };
-  if (HISTORY_UNAVAILABLE.test(message)) return { kind: 'permanent', code: 'history_unavailable', reason: message.trim().slice(0, HELD_REASON_MAX) };
+  // The storage's own sentence when it says why (signed out, no answer): the page shows it as it does on opening the session.
+  if (HISTORY_UNAVAILABLE.test(message)) return { kind: 'permanent', code: 'history_unavailable', reason: storedHistoryText(message) ?? message.trim().slice(0, HELD_REASON_MAX) };
   // Over the frame cap of the host's daemon: refused before a byte went, the same on every retry.
   if (err instanceof DaemonFrameTooLargeError || FRAME_TOO_LARGE.test(message)) {
     return { kind: 'permanent', code: 'too_large', reason: `Not sent: ${clause(reason)}. Send it in smaller parts.` };

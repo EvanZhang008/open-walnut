@@ -11,6 +11,7 @@
 import { expect, type Page } from '@playwright/test'
 import fs from 'node:fs/promises'
 import { FAILED_SESSION, mainPage, openThreadsSession, resetThreadsFixture, test } from './threads-helpers'
+import { HISTORY_STORAGE_SIGNED_OUT } from '../../../src/core/history-remote/stored-history-words'
 import { FAILED_PASSAGES, PARKED_FOLLOW_UP } from './threads-fixture'
 
 const FAILED_TASK = 'pw-task-threads-failed'
@@ -19,8 +20,8 @@ const READ_PAST = 'Not acknowledged: Claude Code read past this message and Waln
   + 'The message is kept: if Claude Code runs it later, it shows then. Retry sends it again without making a second copy.'
 const SHOTS = `${process.env.WALNUT_TASK_DIR ?? '/tmp'}/shots`
 
-/** Rewrite the queue reads of the fixture's parked row as a row the clock tries again at `at`. */
-async function serverRetriesIt(page: Page, at: string): Promise<void> {
+/** Rewrite the queue reads of the fixture's parked row. */
+async function serverSays(page: Page, row: { parkedReason: string; autoRetryAt?: string }): Promise<void> {
   await page.routeWebSocket(/\/ws(?:\?|$)/, (ws) => {
     const server = ws.connectToServer()
     const queueReads = new Set<string>()
@@ -35,7 +36,7 @@ async function serverRetriesIt(page: Page, at: string): Promise<void> {
       try {
         const f = JSON.parse(message.toString()) as { type?: string; id?: string; payload?: { messages?: Array<Record<string, unknown>> } }
         if (f.id && queueReads.has(f.id) && Array.isArray(f.payload?.messages)) {
-          for (const m of f.payload.messages) if (m.id === PARKED_ID) Object.assign(m, { parkedReason: READ_PAST, autoRetryAt: at })
+          for (const m of f.payload.messages) if (m.id === PARKED_ID) Object.assign(m, row)
           ws.send(JSON.stringify(f))
           return
         }
@@ -63,7 +64,7 @@ test.beforeEach(async ({ request }) => { await resetThreadsFixture(request, FAIL
 
 test('a parked row the server tries again says so, and when; never that retrying stopped', async ({ page }) => {
   const at = new Date(Date.now() + 25 * 60_000).toISOString()
-  await serverRetriesIt(page, at)
+  await serverSays(page, { parkedReason: READ_PAST, autoRetryAt: at })
   const panel = await openParked(page)
   const badge = panel.locator('.session-msg-failed-badge')
   await expect(badge).toContainText('Not delivered yet: Walnut tries it again by itself. Next try at')
@@ -92,4 +93,17 @@ test('a parked row nothing retries (a Stop) asks for Retry, and says nothing of 
   await expect(badge).not.toContainText(/stopped trying|auto-retry stopped/i)
   await badge.scrollIntoViewIfNeeded()
   await page.screenshot({ path: `${SHOTS}/parked-retry-needed.png`, clip: (await panel.boundingBox()) ?? undefined })
+})
+
+test('a message that waits to continue a conversation whose history storage is signed out says so, in the look opening it has', async ({ page }) => {
+  await serverSays(page, { parkedReason: HISTORY_STORAGE_SIGNED_OUT, autoRetryAt: new Date(Date.now() + 25 * 60_000).toISOString() })
+  const panel = await openParked(page)
+  const waits = panel.getByTestId('history-not-readable-message')
+  await expect(waits).toContainText("Not sent yet: this conversation can't be loaded right now")
+  await expect(waits).toContainText(`${HISTORY_STORAGE_SIGNED_OUT} Your message is kept, and Walnut tries it again by itself. Next try at`)
+  await expect(waits.getByTestId('history-not-readable-retry')).toHaveText('Send again')
+  await expect(waits.locator('button', { hasText: 'Discard message' })).toHaveCount(1)
+  await expect(panel.locator('.session-msg-failed-badge')).toHaveCount(0)
+  await waits.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: `${SHOTS}/continue-signed-out.png` })
 })

@@ -31,6 +31,8 @@ const failingSids = new Set<string>();
 const cacheBySid = new Map<string, unknown[]>();
 const loadingSids = new Set<string>();
 const reconnectingSids = new Set<string>();
+const signedOutSids = new Set<string>();
+const damagedSids = new Set<string>();
 vi.mock('../../../src/core/session-history.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/core/session-history.js')>();
   const { HostReconnectingError, HostStillLoadingError } = await import('../../../src/core/hosts/remote-read-bound.js');
@@ -39,6 +41,8 @@ vi.mock('../../../src/core/session-history.js', async (importOriginal) => {
     readSessionHistory: async (sessionId: string) => {
       if (loadingSids.has(sessionId)) throw new HostStillLoadingError('clouddev', 'Dev box');
       if (reconnectingSids.has(sessionId)) throw new HostReconnectingError('clouddev', 'Dev box');
+      if (damagedSids.has(sessionId)) throw new Error('Remote read failed (clouddev): h/k.gz in remote storage does not match what was uploaded');
+      if (signedOutSids.has(sessionId)) throw new Error('Remote read failed (clouddev): could not read h/k.gz from remote storage: Remote history storage could not get its credentials: cookie is invalid or expired');
       if (failingSids.has(sessionId)) throw new Error('Remote read failed (clouddev): Session file read timeout (30s)');
       return historyBySid.get(sessionId) ?? [];
     },
@@ -46,6 +50,7 @@ vi.mock('../../../src/core/session-history.js', async (importOriginal) => {
   };
 });
 
+import { HISTORY_STORAGE_SIGNED_OUT } from '../../../src/core/history-remote/stored-history-words.js';
 import express from 'express';
 import request from 'supertest';
 import { sessionsRouter } from '../../../src/web/routes/sessions.js';
@@ -72,6 +77,8 @@ beforeEach(async () => {
   cacheBySid.clear();
   loadingSids.clear();
   reconnectingSids.clear();
+  signedOutSids.clear();
+  damagedSids.clear();
 });
 
 afterEach(async () => {
@@ -171,6 +178,31 @@ describe('GET /:sessionId/history — degraded mode on live-read failure', () =>
     const loading = await request(app).get('/api/sessions/sid-delta-staleok-loading/history?since=1&staleOk=1');
     expect(loading.status).toBe(503);
     expect(loading.body.loading).toEqual({ from: 'Dev box' });
+  });
+
+  it('history storage signed out: 200 stale with its one sentence, with and without a copy, so the page asks again by itself', async () => {
+    await seedRemoteSession('sid-signed-out');
+    signedOutSids.add('sid-signed-out');
+    const app = createApp();
+
+    const empty = await request(app).get('/api/sessions/sid-signed-out/history');
+    expect(empty.status).toBe(200);
+    expect(empty.body).toMatchObject({ messages: [], stale: true, staleReason: HISTORY_STORAGE_SIGNED_OUT });
+    expect((await request(app).get('/api/sessions/sid-signed-out/history?since=1&staleOk=1')).body)
+      .toEqual({ messages: [], delta: true, stale: true, staleReason: HISTORY_STORAGE_SIGNED_OUT });
+    cacheBySid.set('sid-signed-out', [msg('cached-1')]);
+    const kept = await request(app).get('/api/sessions/sid-signed-out/history');
+    expect(kept.body).toMatchObject({ stale: true, staleReason: HISTORY_STORAGE_SIGNED_OUT });
+    expect(kept.body.messages).toHaveLength(1);
+  });
+
+  it('any other failure of the storage says so with its reason, never an error page or an empty chat', async () => {
+    await seedRemoteSession('sid-damaged');
+    damagedSids.add('sid-damaged');
+    const res = await request(createApp()).get('/api/sessions/sid-damaged/history');
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ messages: [], stale: true });
+    expect(res.body.staleReason).toMatch(/^Walnut could not read this from your history storage\. .*does not match/);
   });
 
   it('healthy read never reports stale', async () => {

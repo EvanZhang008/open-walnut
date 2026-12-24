@@ -199,6 +199,7 @@ SOURCES=(
   src/providers/transcript-archive.ts
   src/providers/transcript-archive-worker.ts
   src/providers/transcript-remote-retry.ts
+  src/core/history-remote/credential-failure.ts
   src/providers/transcript-seek-store.ts
   src/providers/transcript-read-through.ts
   src/providers/transcript-archive-names.ts

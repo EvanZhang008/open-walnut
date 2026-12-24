@@ -10,6 +10,7 @@
  * SessionFileReader (session-file-reader.ts).
  */
 
+import { storedHistoryText } from './history-remote/stored-history-words.js';
 import { log } from '../logging/index.js';
 import {
   encodeProjectPath,
@@ -2249,7 +2250,7 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
       sessionId, host: host ?? '__local__', fileSize,
       ...(tailError !== undefined ? { error: tailError instanceof Error ? tailError.message : String(tailError) } : {}),
     });
-    throw new HistoryReadFailedError('This conversation could not be read right now.');
+    throw new HistoryReadFailedError(storedHistoryText(tailError) ?? 'This conversation could not be read right now.');
   };
   // The stat already says the whole read would be refused: go straight to the
   // tail instead of spending a round trip on a read that cannot complete.

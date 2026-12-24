@@ -59,6 +59,8 @@ const CORE_HELPERS = new Set([
   // The locked-note format (a stub and an envelope, parsing only): the replica and the offline host copy answer its stub.
   'src/core/notes/locked-note.ts',
   'src/core/notes/locked-note-format.ts',
+  // The words a failed sign-in to the history storage starts with (no imports): how long a read takes that failure as its answer.
+  'src/core/history-remote/credential-failure.ts',
   'src/core/bash-file-ops.ts',
   // The places macOS guards (a path test, node:path only): the daemon never opens one on its loop.
   'src/core/hosts/mac-places.ts',

@@ -1,6 +1,7 @@
 /** The cached-history line is one clean sentence (N2-22). */
 import { describe, it, expect } from 'vitest'
 import { staleBannerText } from '../../web/src/components/sessions/stale-banner-text'
+import { HISTORY_STORAGE_SIGNED_OUT } from '../../src/core/history-remote/stored-history-words'
 
 describe('staleBannerText', () => {
   it('does not say Reconnecting twice', () => {
@@ -13,6 +14,9 @@ describe('staleBannerText', () => {
   it('never says Reconnecting for a host whose link is up (it did not answer in time)', () => {
     expect(staleBannerText('Garden box did not answer in time')).toBe('Showing cached history. Garden box did not answer in time. Trying again…')
     expect(staleBannerText('Garden box is not answering')).toBe('Showing cached history. Garden box is not answering. Trying again…')
+  })
+  it('says the history storage is signed out, with nothing reconnecting', () => {
+    expect(staleBannerText(HISTORY_STORAGE_SIGNED_OUT)).toBe(`Showing the last copy Walnut kept. ${HISTORY_STORAGE_SIGNED_OUT}`)
   })
   it('has no brackets and no doubled punctuation', () => {
     for (const r of ['Reconnecting to X.', 'Timed out.', '', 'X did not answer in time.']) {

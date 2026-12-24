@@ -25,7 +25,7 @@ import { allHeavySessions, HEAVY_JSONL_LEAD_MS } from './heavy-page-fixture'
 import { kanbanSeedTasks } from './board-kanban-seed'
 import { chatEarlierSessionRecords, writeChatEarlierFiles } from './chat-earlier-fixture'
 import { archivedHistoryRecord, archivedHistoryTask, writeArchivedHistory } from './archived-history-fixture'
-import { REMOTE_IDS, remoteHistorySetting, writeRemoteHistory } from './remote-history-fixture'
+import { REMOTE_IDS, SIGNED_OUT_IDS, remoteHistorySetting, writeRemoteHistory } from './remote-history-fixture'
 import { startFakeS3 } from '../../helpers/fake-s3'
 import { GIT_GLANCE_SESSION, gitGlanceDemoIdPair, gitGlanceJsonl, gitGlanceRecord, gitGlanceTask, writeGitGlanceDemo, writeGitGlanceRepo } from './git-glance-fixture'
 // Transcript past the full read's byte ceiling (whale-history.spec.ts).
@@ -1511,6 +1511,7 @@ await fs.writeFile(
       gitGlanceTask(new Date().toISOString()),
       archivedHistoryTask(new Date().toISOString()),
       archivedHistoryTask(new Date().toISOString(), REMOTE_IDS),
+      archivedHistoryTask(new Date().toISOString(), SIGNED_OUT_IDS),
       ...gitGlanceDemo.map((d) => d.task),
       ...gitGlanceDemoIdPair(new Date().toISOString()),
       {
@@ -4656,6 +4657,7 @@ await fs.writeFile(
       gitGlanceRecord(sessionFixtureNow, gitGlanceRoot),
       archivedHistoryRecord(tmpBase),
       archivedHistoryRecord(tmpBase, REMOTE_IDS),
+      archivedHistoryRecord(tmpBase, SIGNED_OUT_IDS),
       ...gitGlanceDemo.map((d) => d.record),
       {
         claudeSessionId: 'pw-changed-session',

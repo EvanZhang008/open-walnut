@@ -75,6 +75,8 @@ import { useLateDrawHold } from './late-draw-hold';
 import { LIVE_ROW_CLASS, useReaderAnchor } from './reader-anchor';
 import { pinBottomWhileLoading } from './load-bottom-pin';
 import { historyTurnWindowLimit, INITIAL_HISTORY_TURNS, EARLIER_HISTORY_TURNS, isHistorySentRow, isHistoryUserTurn, isQuestionTurnRow, questionTurnIds, type HistoryRowIds } from '@open-walnut/history-turn-window';
+import { HistoryNotReadable } from './HistoryNotReadable';
+import { storedHistoryFailure } from '../../../../src/core/history-remote/stored-history-words';
 import { parseHistoryUnavailable, visibleHistoryUnavailable } from './history-unavailable';
 import { shouldRefetchForTurnPrompt, turnPromptMissing, PROMPT_REFETCH_RETRY_DELAYS_MS } from './turn-prompt-refetch';
 import { computeRenderFilter, allBlocksAbsorbed, buildHistoryEvidence, withFirstCheckHold, turnQuestionShown, firstCheckHeldBelow, withNeverRead, withAlso } from '@/stream/render-filter';
@@ -4930,8 +4932,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // The chat's earlier part is content too: a warm session that never ran a turn
   // has no transcript file, and "History unavailable" over a readable chat is false.
   const historyUnavailable = visibleHistoryUnavailable(error, hasContent || chatEarlier.length > 0);
+  // Kept in the history storage, which cannot be read now, and no copy to show: said in place of the rows
+  // (above a message that waits to continue it, which is no copy of them).
+  const notReadable = !error && !loadingFrom && messages.length === 0 && !isStreaming && chatEarlier.length === 0 && storedHistoryFailure(stale) ? stale : null;
   // The one empty state below ("No conversation history found" or the caller's words).
-  const showsEmpty = !error && !hasContent && !loading && !phase2Pending && !loadingFrom && chatEarlier.length === 0 && !earlierSessionsTaskId;
+  const showsEmpty = !error && !notReadable && !hasContent && !loading && !phase2Pending && !loadingFrom && chatEarlier.length === 0 && !earlierSessionsTaskId;
   const shownContent: boolean | null = hasContent || chatEarlier.length > 0 || !!earlierSessionsTaskId ? true
     : showsEmpty || !!error ? false
       : null;
@@ -6573,6 +6578,15 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       onRetry={() => onRetryFailed?.(m.queueId)}
       onDiscard={() => onDeleteQueued?.(m.queueId)}
     />
+  ) : storedHistoryFailure(m.failedError) ? (
+    // What it continues is in the history storage, which cannot be read now: the words the page has on opening it.
+    <HistoryNotReadable
+      what="message"
+      reason={m.failedError!}
+      nextTry={m.parked && m.autoRetryAt ? nextTryLabel(m.autoRetryAt) : undefined}
+      onRetry={() => onRetryFailed?.(m.queueId)}
+      onDiscard={() => (m.parked ? onDeleteQueued : onDismissFailed)?.(m.queueId)}
+    />
   ) : m.waitsForConnection ? (
     // Only the connection was down: it goes out by itself once it is back (hooks/send-auto-retry.ts).
     <>
@@ -7599,6 +7613,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
             onRetry={() => bumpHistory()}
           />
         )}
+        {notReadable && <HistoryNotReadable what="conversation" className="session-history-empty" reason={notReadable} onRetry={() => bumpHistory()} />}
         {/* Degraded connectivity: content below is the last-good parse; the
             live read (SSH/daemon) is failing. Auto-clears on next healthy fetch. */}
         {/* The host is still sending this history (slow, but answering): what
@@ -7608,7 +7623,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         )}
         {/* Its × hides it until its sentence changes; a healthy read (stale null) forgets it. */}
         <ClosableNotice scope={`session-history-stale:${sessionId}`} signature={stale ? staleBannerText(stale) : loading ? undefined : null}>
-          {(close) => stale && !error && !loadingFrom && (
+          {(close) => stale && !error && !loadingFrom && !notReadable && (
             <div className="session-history-stale-banner" role="status">
               <NoticeClose onClose={close} label="Hide this banner until it says something new" testId="session-history-stale-close" className="session-history-stale-close" />
               <span className="session-history-stale-text">{staleBannerText(stale)}</span>

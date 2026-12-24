@@ -3,6 +3,7 @@
  */
 
 import { withoutCredentials } from '../../core/credential-text.js'
+import { HISTORY_STORAGE_UNREADABLE, storedHistoryText } from '../../core/history-remote/stored-history-words.js'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { log } from '../../logging/index.js'
 import { isFollower, role } from '../../core/server-role.js'
@@ -99,6 +100,9 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * text still goes to the server log; the UI only needs the cause in one line.
  */
 function condenseStaleReason(msg: string): string {
+  // Before every other rule: a sign-in to the storage that expired is no SSH sign-in, and its sentence stays whole.
+  const stored = storedHistoryText(msg)
+  if (stored) return stored
   // eslint-disable-next-line no-control-regex
   const clean = msg.replace(/\x1b\[[0-9;]*m/g, '').replace(/\s+/g, ' ').trim()
   const host = /^Remote read failed \(([^)]+)\)/.exec(clean)?.[1]
@@ -2084,9 +2088,10 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       // never left): answered as "Reconnecting to <host>" below, never a 502 (2026-12-09).
       const away = await hostAwayAnswer(err, record?.host)
       // A session kept in remote storage that could not come back: say where it is, not an errno.
-      const msg = fromRemote && fromRemote.remote && !(err instanceof HostStillLoadingError)
-        ? 'This conversation is kept in remote storage and could not be brought back now (the storage or its credentials did not answer). Nothing was lost; try again.'
-        : away?.message ?? raw
+      // Its sentence by cause (stored-history-words.ts), and the page asks again by itself.
+      const stored = err instanceof HostStillLoadingError ? null
+        : storedHistoryText(raw) ?? (fromRemote?.remote && !away ? `${HISTORY_STORAGE_UNREADABLE} ${raw}` : null)
+      const msg = stored ?? away?.message ?? raw
       // Still arriving, on a link that answers: the client keeps what it shows
       // and asks again at once, joining the read (boundSharedHostRead).
       const loading = err instanceof HostStillLoadingError ? { loading: { from: err.from } } : {}
@@ -2135,9 +2140,9 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
           })
           return
         }
-        // Nothing cached and the host is still connecting: an empty stale
-        // answer, so the client shows "Reconnecting" and retries on its own.
-        if (away) {
+        // Nothing cached and the host is still connecting, or the storage that keeps it cannot be
+        // read now: an empty stale answer, so the client says so and retries on its own.
+        if (away || stored) {
           res.json({ messages: [], total: 0, stale: true, staleReason: msg, ...loading })
           return
         }
@@ -2153,7 +2158,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       // read was cut on purpose, not failed. Six such 503s on 2026-12-03 and 12-04, each right
       // after clouddev's link came back (a daemon swap, a dead link closed, a network change).
       const loadingTaken = !loading.loading || req.query.loadingDeltaOk === '1'
-      if (req.query.since !== undefined && req.query.staleOk === '1' && away && loadingTaken) {
+      if (req.query.since !== undefined && req.query.staleOk === '1' && (away || stored) && loadingTaken) {
         res.json({ messages: [], delta: true, stale: true, staleReason: condenseStaleReason(msg), ...loading })
         return
       }
