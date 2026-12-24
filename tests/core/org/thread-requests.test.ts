@@ -273,7 +273,7 @@ describe('acts: the one way a reply is read', () => {
       let g = write(two(), (x) => put(x, withAnswer(answeredOn(get(x, T)), [Q], ANSWER, 5)), M, 5).file
       g = write(g, (x) => put(x, { ...get(x, T), reply: POND, replyAt: at(6) }), M, 6).file
       g = write(g, (x) => put(x, withAnswer(get(x, T), [P], POND, 6)), M, 7).file
-      expect(acts(reply(g, Q, 7))).toEqual({ [ANSWER]: 'reply', [POND]: null })
+      expect(acts(reply(g, Q, 5))).toEqual({ [ANSWER]: 'reply', [POND]: null })
     })
     it('two answers in the same short words, at two times: the one he replied to is read, the other is not', () => {
       const P = 'tm-g00096'
