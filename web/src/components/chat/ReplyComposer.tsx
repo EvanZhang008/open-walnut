@@ -122,23 +122,24 @@ export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId
   // were lost (2026-12-24). Safari gives a clicked key no focus and blurs the field instead; the same answer keeps
   // it. So the pointer going down on the key moves no focus at all, and nothing has to be put back later.
   const onSendKey = (target: EventTarget | null) => target instanceof Element && !!target.closest(`[data-testid="${sendTestId}"]`);
-  const keepField = (e: { target: EventTarget | null; preventDefault: () => void }) => { if (onSendKey(e.target)) e.preventDefault(); };
-  // A send that starts with the focus on the key itself (Enter or Space on it, an engine that focused it
-  // all the same) or on nothing (the field blurred by the press): into the field, before the send starts.
-  // A focus he put anywhere else stays his.
-  const intoField = () => {
-    const el = box.current;
-    const active = document.activeElement;
-    if (!el || (active && active !== document.body && !onSendKey(active))) return;
-    const field = el.querySelector<HTMLTextAreaElement>('textarea');
-    if (field && canTakeCaret(field)) field.focus({ preventScroll: true });
+  // Words still being composed (an input method's) are taken by the field as it loses the focus: that press keeps the browser's own way.
+  const composing = useRef(false);
+  const keepField = (e: { target: EventTarget | null; preventDefault: () => void }) => { if (onSendKey(e.target) && !composing.current) e.preventDefault(); };
+  // His own press on the key starts the send from the field, wherever the focus was: on the key itself
+  // (Enter or Space on it, an engine that focused it all the same), on nothing (the field blurred by the
+  // press), or in another card's field he was in before. A press made for him (an option that sends this
+  // field's words with it, answer-fields.tsx) moves no focus: his is on what he pressed.
+  const intoField = (own: boolean) => {
+    const field = box.current?.querySelector<HTMLTextAreaElement>('textarea');
+    if (own && field && document.activeElement !== field && canTakeCaret(field)) field.focus({ preventScroll: true });
   };
   return (
     <div ref={box} className="org-answer-words reply-composer" data-testid="reply-composer" {...(stayLive ? STAY_LIVE : {})} style={styled ? { minHeight: styled } : undefined}
       onKeyDownCapture={(e) => { if (e.key === 'Enter') { answerField.sends(); pin(); } }}
       onInputCapture={answerField.typed}
       onMouseDownCapture={keepField}
-      onClickCapture={(e) => { if (onSendKey(e.target)) { intoField(); pin(); } }}
+      onClickCapture={(e) => { if (onSendKey(e.target)) { intoField(e.nativeEvent.isTrusted); pin(); } }}
+      onCompositionStartCapture={() => { composing.current = true; }} onCompositionEndCapture={() => { composing.current = false; }}
       onPointerDownCapture={() => { answerField.sends(); notePress(); }} onFocusCapture={focused}>
       <ChatInput
         light

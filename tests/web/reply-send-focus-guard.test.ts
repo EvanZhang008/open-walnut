@@ -46,9 +46,9 @@ describe('a clicked Send leaves the focus in the field he writes in', () => {
   const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '')
   it('the composer of a card moves no focus as the pointer goes down on its Send, and starts a send from its field', () => {
     const s = strip(fs.readFileSync(path.join(ROOT, 'chat/ReplyComposer.tsx'), 'utf8'))
-    expect(s).toMatch(/const keepField = [^\n]*onSendKey\(e\.target\)\) e\.preventDefault\(\)/)
+    expect(s).toMatch(/const keepField = [^\n]*onSendKey\(e\.target\)[^\n]*e\.preventDefault\(\)/)
     expect(s).toMatch(/onMouseDownCapture=\{keepField\}/)
-    expect(s).toMatch(/onClickCapture=\{[^\n]*intoField\(\); pin\(\)/)
+    expect(s).toMatch(/onClickCapture=\{[^\n]*intoField\(e\.nativeEvent\.isTrusted\); pin\(\)/)
   })
   it('every field of a card, a letter or a decision is that composer, never the chat input drawn bare', () => {
     const bare = ['org', 'inbox', 'actions'].flatMap((d) => sources(path.join(ROOT, d)))

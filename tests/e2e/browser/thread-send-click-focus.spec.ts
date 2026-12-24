@@ -6,9 +6,10 @@
  * send emptied the field and so disabled the key that held the focus, and the focus fell to the page:
  * for 32 to 932 ms in Chromium, for good in WebKit at 1440 wide, where every key typed after was lost.
  *
- * Each walk: a Done card and a card he has yet to read, with one and two cards above it, 1440 x 900
- * and 390 x 844. He types a line, clicks Send, types a word at once and another once the send is on
- * the card. The focus is read at every animation frame for a second after the click.
+ * Each walk: a card that reads Done (greyed in place by his Acknowledge, its field still his to write
+ * in) and a card he has yet to read, with one and two cards above it, 1440 x 900 and 390 x 844. He
+ * types a line, clicks Send, types a word at once and another once the send is on the card. The focus
+ * is read at every animation frame for a second after the click, and every time the field loses it.
  *
  * Invented garden threads of a lead, every write to the real test server. Never production. Each walk
  * writes what it measured to SEND_FOCUS_OUT/<label>-<walk>.json.
@@ -35,6 +36,7 @@ const WALKS = KINDS.flatMap((kind) => [1, 2].flatMap((above) => [1440, 390].map(
 const CARDS = '[data-testid="org-thread"]:not([data-copy])'
 const FIELD = 'textarea[data-testid="org-thread-follow-input"], [data-testid="org-thread-follow-input"] textarea'
 const SEND = '[data-testid="org-thread-follow-send"]'
+const ACK = '[data-testid="org-thread-ack"], [data-testid="org-thread-ack-every"], [data-testid="org-thread-entry-ack"]'
 const LINE = 'Is the bed ready for sowing'
 const AT_ONCE = 'now'
 const LATER = ' and then'
@@ -69,10 +71,10 @@ test.beforeAll(async ({ request }) => {
       const tid = `th-${`0e${i.toString(16)}c${n.toString(16)}`.padStart(12, '0')}`
       const minAgo = 10 + n
       return {
-        id: tid, title: `${walk.kind === 'done' ? 'Read' : 'Single'} ${BEDS[n]} bed ${STAMP}`, titled: true, state: 'answered', createdAt: at(300 + n), updatedAt: at(minAgo),
+        id: tid, title: `Single ${BEDS[n]} bed ${STAMP}`, titled: true, state: 'answered', createdAt: at(300 + n), updatedAt: at(minAgo),
         messages: [{
           id: `tm-${tid.slice(3, 13)}1`.padEnd(15, '0'), at: at(minAgo + 30), text: `How is the ${BEDS[n]} bed?`, via: 'chat', readsNothing: true,
-          delivery: { state: 'delivered', at: at(minAgo + 30), via: lead, seen: at(minAgo + 29) }, ...(walk.kind === 'done' ? { readAt: at(1) } : {}),
+          delivery: { state: 'delivered', at: at(minAgo + 30), via: lead, seen: at(minAgo + 29) },
           answer: { text: `The ${BEDS[n]} bed is weeded and mulched; nothing else is needed there this week.`, at: at(minAgo), part: true },
         }],
       }
@@ -132,8 +134,8 @@ async function watchFocus(page: Page, id: string): Promise<void> {
       if (!a || a === document.body) return 'page'
       return a === field() ? 'field' : `${a.tagName.toLowerCase()}[${a.dataset.testid ?? a.className.toString().split(' ')[0] ?? ''}]`
     }
-    const w = window as unknown as { __sf: { frames: Array<{ ms: number; at: string }>; keys: Array<{ key: string; at: string; ms: number }>; done: boolean; pressedAt: number } }
-    const sf = (w.__sf = { frames: [], keys: [], done: false, pressedAt: 0 })
+    const w = window as unknown as { __sf: { frames: Array<{ ms: number; at: string }>; keys: Array<{ key: string; at: string; ms: number }>; left: Array<{ ms: number; to: string }>; done: boolean; pressedAt: number } }
+    const sf = (w.__sf = { frames: [], keys: [], left: [], done: false, pressedAt: 0 })
     const key = card.querySelector<HTMLElement>(SEND!)!
     const tick = () => {
       const ms = performance.now() - sf.pressedAt
@@ -142,17 +144,25 @@ async function watchFocus(page: Page, id: string): Promise<void> {
     }
     // His press: the pointer going down on the key, before any focus moves.
     key.addEventListener('pointerdown', () => { if (sf.pressedAt) return; sf.pressedAt = performance.now(); sf.frames.push({ ms: 0, at: where() }); requestAnimationFrame(tick) }, { capture: true, once: true })
+    // The field losing the focus, however briefly: no frame has to fall inside the gap to see it.
+    document.addEventListener('focusout', (e) => { if (sf.pressedAt && (e.target as Element | null)?.matches?.('textarea')) sf.left.push({ ms: Math.round(performance.now() - sf.pressedAt), to: (e.relatedTarget as HTMLElement | null)?.dataset?.testid ?? 'nothing' }) }, true)
     document.addEventListener('keydown', (e) => { if (sf.pressedAt && e.key.length === 1) sf.keys.push({ key: e.key, at: where(), ms: Math.round(performance.now() - sf.pressedAt) }) }, true)
   }, [id, CARDS, FIELD, SEND] as const)
 }
 
 for (const walk of WALKS) {
-  test(`${walk.name}: a clicked Send leaves the focus in the card's field and every key he types on goes there`, async ({ page }) => {
+  test(`${walk.name}: a clicked Send leaves the focus in the card's field and every key he types on goes there`, async ({ page }, info) => {
     await open(page, walk.name, walk.width)
     const id = walks.get(walk.name)!.ids.at(-1)!
     const card = page.locator(`${CARDS}[data-thread-id="${id}"]`).first()
     const field = card.locator(FIELD).first()
     await card.evaluate((c) => c.scrollIntoView({ block: 'center' }))
+    if (walk.kind === 'done') {
+      // His Acknowledge greys the card in place, read; its field stays his to write in.
+      await card.locator(ACK).first().click()
+      await expect(card).toHaveAttribute('data-ack-stay', /.*/, { timeout: 15_000 })
+      await expect(field).toBeVisible()
+    }
     await field.click()
     await page.keyboard.type(LINE)
     await expect(field).toHaveValue(LINE)
@@ -166,18 +176,20 @@ for (const walk of WALKS) {
     // His line is on its way or on the card: the field holds only what he typed since.
     await expect.poll(() => card.evaluate((c, line) => (c.textContent ?? '').includes(line), LINE), { message: 'his line is drawn on the card', timeout: 20_000 }).toBe(true).catch(() => {})
     await page.keyboard.type(LATER)
-    const seen = await page.evaluate(() => (window as unknown as { __sf: { frames: Array<{ ms: number; at: string }>; keys: Array<{ key: string; at: string; ms: number }> } }).__sf)
+    const seen = await page.evaluate(() => (window as unknown as { __sf: { frames: Array<{ ms: number; at: string }>; keys: Array<{ key: string; at: string; ms: number }>; left: Array<{ ms: number; to: string }> } }).__sf)
     const value = await card.locator(FIELD).first().inputValue()
     const off = seen.frames.filter((f) => f.at !== 'field')
     const onPage = seen.frames.filter((f) => f.at === 'page')
     const lostKeys = seen.keys.filter((k) => k.at !== 'field')
     const now = await page.evaluate(() => { const a = document.activeElement as HTMLElement | null; return !a || a === document.body ? 'page' : `${a.tagName.toLowerCase()}[${a.dataset.testid ?? ''}]` })
-    fs.writeFileSync(`${OUT}/${LABEL}-${walk.name.replace(/[^a-z0-9]+/gi, '-')}.json`, JSON.stringify({
-      walk: walk.name, frames: seen.frames.length, framesOnPage: onPage.length, framesOffField: off.length,
+    fs.writeFileSync(`${OUT}/${LABEL}-${info.project.name}-${walk.name.replace(/[^a-z0-9]+/gi, '-')}.json`, JSON.stringify({
+      walk: walk.name, engine: info.project.name, fieldLeft: seen.left, frames: seen.frames.length, framesOnPage: onPage.length, framesOffField: off.length,
       offFieldFrom: off[0]?.ms ?? null, offFieldTo: off.at(-1)?.ms ?? null, offFieldAt: Array.from(new Set(off.map((f) => f.at))),
       keys: seen.keys, lostKeys: lostKeys.length, value, focusAtEnd: now,
     }, null, 1))
-    expect.soft(seen.frames.length, 'frames were read for a second after his press').toBeGreaterThan(5)
+    // A loaded host draws few frames in a second: the field's own focus events hold what falls between them.
+    expect.soft(seen.frames.length, 'frames were read after his press').toBeGreaterThan(1)
+    expect.soft(seen.left, 'the field never loses the focus after his click').toEqual([])
     expect.soft(onPage.length, `the focus is never on the page after his click (it was from ${onPage[0]?.ms} to ${onPage.at(-1)?.ms} ms)`).toBe(0)
     expect.soft(off.length, `the focus is in the card's field at every frame after his click (it was on ${Array.from(new Set(off.map((f) => f.at))).join(', ')} from ${off[0]?.ms} to ${off.at(-1)?.ms} ms)`).toBe(0)
     expect.soft(lostKeys.map((k) => `${k.key}@${k.at}`), 'every key he typed after his click went to the card\'s field').toEqual([])

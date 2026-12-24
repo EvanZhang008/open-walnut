@@ -399,6 +399,8 @@ export function focusAfterWords(threadId: string, press?: BoxPress | null): void
     : !a || a === document.body || a === typed || a.matches(GROUP_HEAD) || ownHead(a) || !!a.closest('[data-ack-stay-box], [data-ack-stay], [inert]'));
   let frame = 0;
   let stopped = false;
+  // How many times the field would not take the focus: tried again for a few frames, never without end.
+  let refused = 0;
   const place = () => {
     frame = 0;
     if (stopped) return;
@@ -416,7 +418,7 @@ export function focusAfterWords(threadId: string, press?: BoxPress | null): void
       // anew, under a cover that goes) is tried again at the next frame: read as placed, the focus found
       // elsewhere at the next pass was taken for his own move, and this stopped for good.
       if (document.activeElement === target) { mine = target; mineDrawn = isLocalWords({ id: keyOf(target) }); }
-      else if (!frame) frame = requestAnimationFrame(place);
+      else if (!frame && ++refused <= OWN_LABEL_FRAMES) frame = requestAnimationFrame(place);
     // No field takes it: off a key a second Enter would press, never off the card's head, the list's home for it.
     } else if (active instanceof HTMLElement && active !== document.body && card?.contains(active) && !ownHead(active)) active.blur();
   };
