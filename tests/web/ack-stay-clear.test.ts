@@ -142,8 +142,10 @@ describe('the hook: Clear all in one list', () => {
     expect(offered('node-beds'), 'none greyed is left there').toBeNull()
     expect(offered('node-orchard')?.n).toBe(1)
     expect(drawn('node-beds'), 'the list draws its own rows again, none held').toEqual([BEANS, SHED, GATE])
-    // The other list's timer runs on: its card leaves at its own end.
+    // No clock takes the other list's card away: it leaves at its own Clear all.
     await act(async () => { vi.advanceTimersByTime(ACK_STAY_MS + 50) })
+    expect(offered('node-orchard')?.n).toBe(1)
+    await act(async () => { offered('node-orchard')!.run() })
     expect(offered('node-orchard')).toBeNull()
   })
 

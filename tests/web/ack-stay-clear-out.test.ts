@@ -217,7 +217,10 @@ describe('the hook: Clear all while a write is out', () => {
     expect(releasedAt([PEAS.id])).toBeNull()
     expect(cardGreyed(list.greyed, PEAS.id), 'his newer press keeps its stay').toBe(true)
     expect(list.greyed.deadline, 'and its timer').toBe(T0 + ACK_STAY_MS)
+    // No clock takes it away where he has the key: it leaves at his next Clear all.
     await act(async () => { vi.advanceTimersByTime(ACK_STAY_MS + 50) })
+    expect(cardGreyed(list.greyed, PEAS.id)).toBe(true)
+    await act(async () => { list.clear!.run() })
     expect(list.greyed).toBe(NO_STAYS)
   })
 })

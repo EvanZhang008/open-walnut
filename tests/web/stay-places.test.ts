@@ -58,10 +58,12 @@ describe('settleStays: his own act on a card ends its stay at once; news that is
     const listed = new Set(['th-bean'])
     // His Snooze and his fold say a word but file none of his (the old list, 2026-12-10: his question left a snoozed card greyed).
     for (const m of [stayAcked(NO_STAYS, t as never, 1_000), stayBoxes(NO_STAYS, t as never, ['tm-bean1'], 1_000), staySnoozed(NO_STAYS, t as never, 1_000), stayFolded(NO_STAYS, t as never, 1_000)]) {
-      expect(settleStays(m, live, listed, true).stays.has('th-bean')).toBe(false)
+      expect(settleStays(m, live, listed, true, undefined, null).stays.has('th-bean'), 'no Clear all key: his act ends the stay').toBe(false)
+      // With the key his act from elsewhere is one more press on the same stay: greyed where it stands (ack-stay-one-stay.test.ts).
+      expect(settleStays(m, live, listed, true).stays.get('th-bean')?.whole).toBe(true)
     }
     const placed = { ...NO_STAYS, stays: new Map([['th-bean', placeOf(t as never, stayAcked(NO_STAYS, t as never, 1_000).stays.get('th-bean')!)]]) }
-    expect(settleStays(placed, live, listed, true).stays.has('th-bean'), 'his act ends a held place too').toBe(false)
+    expect(settleStays(placed, live, listed, true, undefined, null).stays.has('th-bean'), 'his act ends a held place too').toBe(false)
   })
   it('news that is not his on a card greyed whole ends its grey only; his own words of the press that greyed it end nothing', async () => {
     const { NO_STAYS, stayAcked, stayChose, placeOnly } = await import('../../web/src/components/org/ack-stay')

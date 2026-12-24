@@ -141,7 +141,16 @@ describe('the answer to his reply never moves the card', () => {
     expect(await draw([OWN_ANSWERED, CHIVES, PEAS])).toEqual(SAME)
   })
 
-  it('the card does not need him: it stays greyed where it stands, the answer drawn on it', async () => {
+  it('the card does not need him and he has no Clear all key: nothing would end a grey, so it ends, the card live in its place, the answer on it', async () => {
+    expect(await answeredInList(ASKS, ANSWERED)).toEqual(SAME)
+    expect(cardGreyed(out!.greyed, ASKS.id), 'not greyed: his next input elsewhere lets its place go').toBe(false)
+    expect(out!.greyed.stays.has(ASKS.id), 'its place still held').toBe(true)
+    expect(answerOn(ASKS.id), 'the answer is readable').toBe(true)
+    expect(await draw([ANSWERED, CHIVES, PEAS])).toEqual(SAME)
+  })
+
+  it('the card does not need him, with the Clear all key: it stays greyed where it stands, the answer drawn on it', async () => {
+    page.clear = true
     expect(await answeredInList(ASKS, ANSWERED)).toEqual(SAME)
     expect(cardGreyed(out!.greyed, ASKS.id), 'still greyed').toBe(true)
     expect(answerOn(ASKS.id), 'the answer is readable').toBe(true)
