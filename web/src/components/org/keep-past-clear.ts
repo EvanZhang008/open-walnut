@@ -6,6 +6,7 @@
  */
 import { holdInBox, scrollerOf } from '@/hooks/scroll-jump';
 import { CARD_ROWS } from './leave-motion-parts';
+import { listBarOf } from './thread-focus';
 
 /** In the Time view one he answered or read before folds with this clear too, though no press of his greys it any more (ThreadTimeList.tsx useKept). */
 const GREYED = '[data-ack-stay], [data-ack-stay-box], .thread-time-item.is-greyed';
@@ -25,6 +26,14 @@ function firstLeftInView(list: Element, leaving: ReadonlySet<string>): Element |
 /** Just before his Clear all is drawn. `from`: the key he pressed; `leaving`: the cards it lets go. */
 export function holdPastClear(from: Element | undefined, leaving: ReadonlySet<string>): void {
   const list = from && scrollerOf(from);
-  const stays = list ? firstLeftInView(list, leaving) : undefined;
+  // An item of the Time view stays, as its line, where he pressed, its head in view below the bar. The one before it, when it
+  // stays as it is, holds for both: a line stands closer under a line, and all above would come down by that much.
+  const line = list && from.closest('.thread-time-item');
+  const root = line?.closest('.org-threads'), bar = root && listBarOf(root);
+  const top = list ? (bar ?? list).getBoundingClientRect()[bar ? 'bottom' : 'top'] : 0;
+  const before = line?.previousElementSibling;
+  const stays = line && line.getBoundingClientRect().top >= top
+    ? (before && !before.matches(GREYED) && !leaving.has((before as HTMLElement).dataset.threadId ?? '') && before.getBoundingClientRect().bottom > top ? before : line)
+    : list ? firstLeftInView(list, leaving) : undefined;
   if (list && stays) holdInBox(list, { el: stays });
 }

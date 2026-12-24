@@ -13,6 +13,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef,
 import type { OrgThreadMessage } from '@/api/org-threads';
 import type { WordsSend } from './answer-fields';
 import type { SentInPlace } from './sent-in-place';
+import type { StaySent } from './stay-sent';
 import type { CardBox } from './thread-card-boxes-model';
 import type { OpenDecision } from './card-field-target';
 import { wordsBackFrom } from './thread-box-draft';
@@ -51,6 +52,8 @@ export const CardFieldSlotContext = createContext<CardFieldSlot | null>(null);
 
 /** Around the choices of a decision he answered that the thread is past (thread-decided.ts): the one he picked, null for words of his own. */
 export const DecidedPick = createContext<string | null | undefined>(undefined);
+/** The same decision's words of his own, typed in its field. */
+export const DecidedTyped = createContext<StaySent | undefined>(undefined);
 
 /** A thread's decision drawn as an item of its own beside the List (the Time view by conversation): the words he began for it on its card come along, once, as it is drawn. Null: nowhere else. */
 export const DecisionAloneContext = createContext<{ id: string; decision: OpenDecision } | null>(null);

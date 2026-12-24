@@ -40,7 +40,9 @@ export const BAR_NARROW_PX = 640;
  * How far the row's own growth or shrinking may carry it past that share before it changes over: a
  * line that comes under its count or leaves while he reads (the row's height follows its lines, never
  * its keys or their words: thread-list-bar.css) never sends the row and the key he is about to press
- * out of his view (or back) in the same moment. A new view size or row width decides afresh.
+ * out of his view (or back) in the same moment. A new view size or row width decides afresh: in a
+ * narrow list, the Tree and Time too, as if kept (ThreadListBar.tsx), so up to its share and the band. By the bare share the same
+ * two lines were kept after a reload and scrolled away once he opened the list whole (2026-12-24, 390 px wide).
  */
 export const BAR_KEPT_BAND = 0.05;
 

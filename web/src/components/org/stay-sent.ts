@@ -18,6 +18,8 @@ export interface StaySent { text: string; pictures: number; pick?: true; words?:
 
 /** The words of his own in what he sent: none after a click alone. Pure. */
 export const ownWords = (s: StaySent): string => (s.pick ? s.words ?? '' : s.text);
+/** It holds something he typed: words or pictures. Pure. */
+export const typedIn = (s: StaySent): StaySent | undefined => (ownWords(s) || s.pictures ? s : undefined);
 
 /** The stay of `id` remembers what he sent; `m` itself when it holds no stay of it. Pure. */
 export function withSent(m: AckStays, id: string, sent: StaySent): AckStays {
@@ -50,5 +52,5 @@ export function pickedOf(m: AckStays, id: string): string | undefined {
  */
 export function typedOf(m: AckStays, id: string): StaySent | undefined {
   const s = sentOf(m, id);
-  return s && (ownWords(s) || s.pictures) ? s : undefined;
+  return s && typedIn(s);
 }

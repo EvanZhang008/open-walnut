@@ -68,7 +68,7 @@ async function oneEdge(page: Page): Promise<void> {
   expect(edges.names, 'names start at one place').toHaveLength(1)
 }
 
-test('a decision answered in his own words: greyed where it stands, his words in it', async ({ page }) => {
+test('a decision answered in his own words: greyed where it stands, his words in it, also once it is answered', async ({ page, request }) => {
   await preparePage(page, { width: 1440, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
   await openLead(page, look!.project, NEAR_TOP)
   await at(page, 'org-threads-view-time').click()
@@ -87,11 +87,9 @@ test('a decision answered in his own words: greyed where it stands, his words in
     await expect(said).toHaveText('Take the brick, with a gravel edge')
     await page.waitForTimeout(when === 'sent' ? 500 : 5_000)
     await shot(page, at(page, 'org-threads').first(), `decision-${when}`)
-    const box = (await held.boundingBox())!, words = (await said.boundingBox())!, sent = (await held.getByTestId('thread-stay-sent').boundingBox())!, now = (await path.boundingBox())!
-    for (const [part, r] of [['his words', words], ['"Sent"', sent]] as const) {
-      expect(r.x >= box.x && r.x + r.width <= box.x + box.width + 1 && r.y >= box.y - 1 && r.y + r.height <= box.y + box.height + 1, `${part} inside the held box (${when})`).toBe(true)
-    }
-    expect(await held.locator('.thread-stay-foot').evaluate((el) => el.clientWidth), '"Sent" has its room').toBeGreaterThan(20)
+    const box = (await held.boundingBox())!, words = (await said.boundingBox())!, now = (await path.boundingBox())!
+    expect(words.x >= box.x && words.x + words.width <= box.x + box.width + 1 && words.y >= box.y - 1 && words.y + words.height <= box.y + box.height + 1, `his words inside the room the field had (${when})`).toBe(true)
+    expect(await held.locator('.thread-stay-said').evaluate((el) => getComputedStyle(el).backgroundColor), 'a bubble, as every word of his').not.toBe('rgba(0, 0, 0, 0)')
     expect(Math.abs(now.y - was.y) + Math.abs(now.height - was.height), 'the item stands where it was').toBeLessThan(2)
     // As a picked one: its foot says what he did with his Clear all, and what he chose among are keys that are off.
     await expect(path.getByTestId('thread-ack-stay-clear')).toBeVisible()
@@ -100,6 +98,29 @@ test('a decision answered in his own words: greyed where it stands, his words in
     // The field his words lie over is not seen through them.
     expect(await path.locator('textarea').first().evaluate((el) => { let seen = 1; for (let e: Element | null = el; e; e = e.parentElement) seen *= Number(getComputedStyle(e).opacity); return seen }), 'no field under his words').toBe(0)
   }
+  await nodeSays(request, look!.lead, PATH_THREAD, { reply: 'The bricks come on Tuesday.', state: 'answered' })
+  await expect(items(page).filter({ hasText: 'The bricks come on Tuesday.' })).toHaveCount(1, { timeout: 30_000 })
+  await framesDrawn(page, 10)
+  await shot(page, at(page, 'org-threads').first(), 'decision-answered')
+  await expect(said, 'his words stay where he wrote them').toHaveText('Take the brick, with a gravel edge')
+  // The node asks another thing: the question is drawn whole, with a field for his words, and no blank where his answer was.
+  await nodeSays(request, look!.lead, PATH_THREAD, { reply: 'Two edges are in stock. My pick is slate. Once you pick, I order it.', state: 'needs', ask: 'Slate or oak for the edge?', options: [{ id: 'o1', label: 'Slate edge', recommended: true }, { id: 'o2', label: 'Oak edge' }], user_kind: 'user_own', user_kind_why: 'It is his path.' })
+  const asks = items(page).filter({ has: page.getByText('Slate or oak for the edge?') })
+  await expect(asks, 'the new question is one item, not drawn again in the one he answered').toHaveCount(1, { timeout: 30_000 })
+  await framesDrawn(page, 10)
+  await shot(page, at(page, 'org-threads').first(), 'decision-asked-again')
+  await expect(asks.locator('.org-answer-options .btn').first()).toBeVisible()
+  await expect(asks.locator('textarea').first()).toBeEditable()
+  await expect(asks, 'only what he answered is grey').not.toHaveClass(/is-greyed/)
+  await expect(asks.getByTestId('thread-time-unread')).toBeAttached()
+  // Two items of one thread now, the new one above.
+  const answered = items(page).and(page.locator(`[data-thread-id="${PATH_THREAD}"]`)).filter({ has: page.getByTestId('thread-stay-said-words') })
+  await expect(answered, 'the one he answered stays as he left it').toHaveClass(/is-greyed/)
+  await expect(answered.getByTestId('thread-stay-said-words')).toHaveText('Take the brick, with a gravel edge')
+  await expect(answered.locator('.org-answer-options')).toHaveCount(1)
+  await setScroll(page, 0)
+  await framesDrawn(page, 10)
+  await shot(page, at(page, 'org-threads').first(), 'decision-new-question')
 })
 
 test('a thread at work with an update he has not read is open; one with nothing for him is a line', async ({ page }) => {
@@ -225,11 +246,11 @@ test('words begun on a decision wait there; Clear all leaves one line; what he o
   await deep.getByRole('button', { name: 'Reply', exact: true }).click()
   await page.keyboard.type('Plant it a week later')
   await page.keyboard.press('Enter')
-  // The server's copy is its own item under it. His words are in sight at once, and once that item is, the place he wrote them in says so.
+  // The server's copy is its own item under it. His words are in sight at once, and stay where he wrote them.
   await expect(items(page).and(page.locator(`[data-thread-id="${T.beds[20]!}"]`))).toHaveCount(2, { timeout: 30_000 })
   expect(await inView(page, 'Plant it a week later'), 'his words are in sight').toBe(true)
   await deep.evaluate((el) => el.scrollIntoView({ block: 'center' }))
-  await expect(deep.getByText('Sent, see below')).toBeVisible()
+  await expect(deep.getByTestId('org-thread-box-reply-sent')).toHaveText('Plant it a week later')
   await framesDrawn(page, 8)
   const top = () => scroller(page).evaluate((box) => { const edge = box.querySelector('[data-thread-list-bar]')!.getBoundingClientRect().bottom; const el = [...box.querySelectorAll<HTMLElement>('[data-group].thread-time-item')].find((e) => e.getBoundingClientRect().bottom > edge + 1)!; return { id: el.dataset.group!, y: Math.round(el.getBoundingClientRect().top) } })
   const read = await top()
@@ -501,11 +522,11 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
     expect(await inView(page, `Check it again ${tag}`), 'his words are in sight').toBe(true)
     // The server's copy and the reply come: they stay where he sent them.
     await expect(items(page).and(page.locator(`[data-thread-id="${T.pond}"]`))).toHaveCount(2)
-    await expect.poll(() => items(page).filter({ hasText: `Check it again ${tag}` }).first().getAttribute('data-group'), { timeout: 30_000 }).toMatch(/\/tm-/)
+    await expect.poll(() => items(page).filter({ hasText: `Check it again ${tag}` }).last().getAttribute('data-group'), { timeout: 30_000 }).toMatch(/\/tm-/)
     await framesDrawn(page, 10)
     await shot(page, at(page, 'org-threads').first(), `${tag}-sent-later`)
     const said = pond.first().locator('.org-thread-box-sent-words')
-    if (await said.count() && (await said.innerText()) !== 'Sent, see below') expect(await said.evaluate((el) => getComputedStyle(el).backgroundColor), 'his words are a bubble where he wrote them').not.toBe('rgba(0, 0, 0, 0)')
+    expect(await said.evaluate((el) => getComputedStyle(el).backgroundColor), 'his words are a bubble where he wrote them').not.toBe('rgba(0, 0, 0, 0)')
     expect(Math.abs((await pond.first().boundingBox())!.y - wrote), 'the one he wrote from stands where it stood').toBeLessThan(2)
     expect(await inView(page, `Check it again ${tag}`), 'his words are still in sight').toBe(true)
 
@@ -516,7 +537,7 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
     await shut.first().getByRole('button', { name: 'Reply', exact: true }).click()
     await page.keyboard.type(`Turn it once more ${tag}`)
     await page.keyboard.press('Enter')
-    await expect.poll(() => items(page).filter({ hasText: `Turn it once more ${tag}` }).first().getAttribute('data-group'), { timeout: 30_000 }).toMatch(/\/tm-/)
+    await expect.poll(() => items(page).filter({ hasText: `Turn it once more ${tag}` }).last().getAttribute('data-group'), { timeout: 30_000 }).toMatch(/\/tm-/)
     await framesDrawn(page, 10)
     await shot(page, at(page, 'org-threads').first(), `${tag}-closed-replied`)
     await expect.poll(() => inView(page, `Turn it once more ${tag}`), { message: 'his words on the closed thread are in sight' }).toBe(true)
@@ -594,6 +615,13 @@ test('the decisions key goes to a decision, its number key chooses; words he beg
   await shot(page, at(page, 'org-threads').first(), 'number-keys')
   await page.keyboard.press('2')
   await expect(fence).toHaveClass(/is-greyed/)
+  // On a phone too the foot of the decision says what he chose in words, never a bare tick.
+  await page.setViewportSize({ width: 390, height: 844 })
+  await fence.scrollIntoViewIfNeeded()
+  await framesDrawn(page, 10)
+  await shot(page, at(page, 'org-threads').first(), 'phone-chose')
+  expect(await fence.locator('.thread-ack-stay-said').first().evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThan(40)
+  await page.setViewportSize({ width: 1440, height: 900 })
 
   // One above it folds while he is away; the one he writes in is where it was.
   const bed = items(page).and(page.locator(`[data-thread-id="${T.beds[36]!}"]`)).first()
@@ -627,8 +655,16 @@ test('Clear all right under one he replied in: what he pressed it on stands wher
   await page.keyboard.type('Move it to Friday please')
   await page.keyboard.press('Enter')
   await expect(wrote).toHaveCount(2, { timeout: 30_000 })
+  // He reads on in the next one, the focus still on the key he used: the answer moves nothing under his pointer.
+  await bed.hover({ position: { x: 60, y: 20 } })
+  const reads = (await bed.boundingBox())!.y
   await nodeSays(request, look!.lead, T.beds[25]!, { reply: 'Moved to Friday. The seeds are ready.', state: 'answered' })
   await expect(wrote.filter({ hasText: 'Moved to Friday' })).toHaveCount(1, { timeout: 30_000 })
+  await framesDrawn(page, 10)
+  await shot(page, at(page, 'org-threads').first(), 'replied-answered')
+  expect(Math.abs((await bed.boundingBox())!.y - reads), 'what he points at stands still as the answer comes').toBeLessThan(2)
+  await expect(wrote.first().getByTestId('org-thread-box-reply-sent'), 'his words stay where he wrote them').toHaveText('Move it to Friday please')
+  await expect(wrote.first().getByTestId('thread-time-fold'), 'and it folds by its own key').toBeVisible()
   // The one he wrote in: just gone under the bar.
   const old = wrote.first()
   const under = await barBottom(page)
@@ -643,6 +679,18 @@ test('Clear all right under one he replied in: what he pressed it on stands wher
   await framesDrawn(page, 40)
   await shot(page, at(page, 'org-threads').first(), 'cleared-under-reply')
   expect(Math.abs((await bed.boundingBox())!.y - stood), 'it stands where he pressed').toBeLessThan(2)
+
+  // Two greyed, one right under the other: the one he presses it on is the one that stands.
+  const [upper, lower] = [T.beds[23]!, T.beds[22]!].map((id) => items(page).and(page.locator(`[data-thread-id="${id}"]`)).first()) as [typeof bed, typeof bed]
+  await lower.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await framesDrawn(page, 6)
+  for (const l of [upper, lower]) { await l.getByRole('button', { name: 'Acknowledge', exact: true }).click(); await expect(l).toHaveClass(/is-greyed/) }
+  await framesDrawn(page, 8)
+  const two = (await lower.boundingBox())!.y
+  await lower.getByRole('button', { name: /^Clear all/ }).click()
+  await expect(lower).toHaveClass(/is-line/)
+  await framesDrawn(page, 40)
+  expect(Math.abs((await lower.boundingBox())!.y - two), 'the lower of two stands where he pressed').toBeLessThan(2)
 })
 
 test('a newer one of the thread he is on takes no focus; Enter does his, and the sweep then goes to the newer', async ({ page, request }) => {

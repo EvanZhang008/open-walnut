@@ -12,7 +12,8 @@
  */
 import { useContext, type ReactNode } from 'react';
 import { AnswerPlaceholder } from './OrgInlineAnswer';
-import { DecidedPick } from './card-field-slot';
+import { DecidedPick, DecidedTyped } from './card-field-slot';
+import type { StaySent } from './stay-sent';
 import { DECISION_FIELD } from './thread-decision-words';
 import { DECISION_BOX } from './ack-stay';
 import { AtPressRoot, DECISION_ROWS } from './stay-label';
@@ -56,7 +57,7 @@ export const THIS_DECISION = "This thread's decision";
 /** What a decision he answered is to all that looks for one to answer. */
 const PAST: Record<`data-${string}`, string> = { 'data-kind': 'decided', 'data-entry': 'decided' };
 /** `past`: one he answered, the thread past it (thread-decided.ts), and the choice he picked, null for his own words: no decision to answer, to him or to what looks for one. */
-export function DecisionBox({ parts, description, lead, label, stay, status, reply, menu, when, past }: { past?: { pick: string | null }; parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay; status?: ReactNode; when?: string; reply?: { key: ReactNode; field: ReactNode }; menu?: ReactNode }) {
+export function DecisionBox({ parts, description, lead, label, stay, status, reply, menu, when, past }: { past?: { pick: string | null; typed?: StaySent }; parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay; status?: ReactNode; when?: string; reply?: { key: ReactNode; field: ReactNode }; menu?: ReactNode }) {
   const { controls } = parts;
   const below = useKeysBelow();
   // The box has a last row, and with the keys below what he chose is said there; with no such row, where it was before.
@@ -78,7 +79,7 @@ export function DecisionBox({ parts, description, lead, label, stay, status, rep
           {lead}
           {question && <div className="org-thread-decision-question" data-testid="org-thread-decision-question">{question}</div>}
           {description && <div className="org-thread-decision-words">{description}</div>}
-          {controls && <div className="ask-card-answer org-thread-box-choices" data-testid="org-thread-decision-answer">{!inRow && !parts.stayInField && stay?.label}<StayInRow.Provider value={inRow}><DecidedPick.Provider value={past?.pick}>{controls}</DecidedPick.Provider></StayInRow.Provider></div>}
+          {controls && <div className="ask-card-answer org-thread-box-choices" data-testid="org-thread-decision-answer">{!inRow && !parts.stayInField && stay?.label}<StayInRow.Provider value={inRow}><DecidedPick.Provider value={past?.pick}><DecidedTyped.Provider value={past?.typed}>{controls}</DecidedTyped.Provider></DecidedPick.Provider></StayInRow.Provider></div>}
           {parts.status}
         </AnswerPlaceholder.Provider>
       {/* threads_keys_below: its status and time in its last row, beside its Reply, as every message's. */}

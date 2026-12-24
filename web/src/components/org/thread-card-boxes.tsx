@@ -199,7 +199,7 @@ function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow
   const hadMenu = useStayHeld(t.id, !!snooze) && below;
   const stay = { attrs: decided ? STAY_GREYED : { ...greyAttr(grey), ...attrs }, label: <DecisionLabel threadId={t.id} past={decided} place={place} /> };
   // One tree, answered or not: his words in its Reply and his focus in them outlive the moment the thread moves on.
-  return <DecisionBox reply={taken} menu={snooze || hadMenu ? <CardBoxMenu label="More for this decision" onShow={null} splits={[]} snooze={snooze} off={!snooze} /> : null} parts={stayInField && (gone || decided) ? open : parts} description={description} lead={answers ? <>{lead}{answers}</> : lead} label={says ? null : DECISION_HEAD} when={b.asked ?? b.at ? clock((b.asked ?? b.at)!, now) : undefined} status={status} stay={stay} past={decided && { pick: decided.pick ?? null }} />;
+  return <DecisionBox reply={taken} menu={snooze || hadMenu ? <CardBoxMenu label="More for this decision" onShow={null} splits={[]} snooze={snooze} off={!snooze} /> : null} parts={stayInField && (gone || decided) ? open : parts} description={description} lead={answers ? <>{lead}{answers}</> : lead} label={says ? null : DECISION_HEAD} when={b.asked ?? b.at ? clock((b.asked ?? b.at)!, now) : undefined} status={status} stay={stay} past={decided && { pick: decided.pick ?? null, typed: decided.typed }} />;
 }
 
 
@@ -233,7 +233,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
   };
   const his = b.messages[b.messages.length - 1];
   // His messages it draws (bubblesOf): its Split menu lists only these, never one not drawn.
-  const bubbles = bubblesOf(b.messages, t, !!b.text?.trim() || live);
+  const bubbles = bubblesOf(reply.stands ? b.messages.filter((m) => m !== reply.stands) : b.messages, t, !!b.text?.trim() || live);
   const own = ownWords(b);
   const { before, after } = besideOwn(b);
   const otherWords = (x: Box) => <RowWords t={t} text={x.text!} source={sourceOfBox(x, t)} decided={x.decided} />;

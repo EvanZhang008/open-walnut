@@ -126,8 +126,8 @@ export interface Placed {
   added: number;
 }
 
-/** Words he sent from a conversation here: the one he wrote in, its thread, the words, when (ms), the item that shows them once one does, and whether he has had it in view. */
-export interface Sent { under: string; thread: string; text: string; at: number; id?: string; seen?: true }
+/** Words he sent from a conversation here: the one he wrote in, its thread, the words, when (ms) and the item that shows them once one does. */
+export interface Sent { under: string; thread: string; text: string; at: number; id?: string }
 
 /** How far two clocks may differ, and how long a copy of his words may take to show under other words than he typed (ms). */
 const CLOCKS = 30_000;

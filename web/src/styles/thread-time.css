@@ -74,9 +74,19 @@
 .thread-time-item .org-thread-box.is-decision > .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label) > .org-conversation-status { display: none; }
 /* The red dot before its name says it is not read: said again at its foot it ran into the keys at 320 px. */
 .thread-time-item .org-thread-entry-meta > .org-conversation-status[data-status='read'] { display: none; }
+/* Neither has room there beside his keys: the check mark says it, its words read aloud. */
 @container time-foot (max-width: 309.98px) {
-  .thread-time-item .thread-ack-stay-label .thread-ack-stay-said { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+  .thread-time-item .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label) > .org-conversation-status { display: none; }
+  .thread-time-item:not([data-kind='decision']) .thread-ack-stay-label .thread-ack-stay-said { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }
 }
+/* A decision's foot has no Reply and no Undo: what he chose is said in words there, cut with an ellipsis where they are longer. */
+.thread-time-item[data-kind='decision'] :is(.org-thread-box-end, .thread-ack-stay-label.is-slot.is-end, .thread-ack-stay-label.is-slot.is-end > .thread-ack-stay-label) { flex: 0 1 auto; min-width: 0; }
+.thread-time-item[data-kind='decision'] .thread-ack-stay-label.is-slot.is-end .thread-ack-stay-said { position: static; width: auto; height: auto; margin: 0; min-width: 0; clip: auto; overflow: hidden; text-overflow: ellipsis; }
+/* A dot says one thing here, that he has not read it, and stands before the name: the status at the foot is its words alone. */
+.thread-time-item .org-conversation-status .wn-dot { display: none; }
+/* One he replied in has no Acknowledge to come back: as "Followed up" goes its Reply stands at the end, as on every read one. (Read
+   by another act, the room stays: no key moves by itself.) */
+.thread-time-item.is-read .org-thread-box:has(> .org-thread-box-sent) .org-thread-entry-ack[data-live-room] { display: none; }
 /* By thread: the order goes by the time, so a narrow card's head says it too, under its status (thread-keys-below.css keeps that place for who wrote). */
 @container thread-cards (max-width: 640px) {
   .is-by-time .org-thread.is-keys-below > .org-thread-head > .org-thread-meta.org-thread-meta { display: block; width: auto; text-align: end; font-size: var(--font-size-xs); line-height: 20px; }
@@ -117,6 +127,11 @@
 .is-by-time .org-thread-box-sent > .org-thread-box-sent-words { box-sizing: border-box; max-height: 100%; overflow-y: auto; }
 .is-by-time .org-thread-box-sent:not([data-said]) > .org-thread-box-sent-words { width: fit-content; max-width: 85%; margin-left: auto; padding: 8px 14px; border-radius: var(--radius-lg); background: var(--ack-stay-line) !important; white-space: pre-wrap; overflow-wrap: anywhere; }
 
+/* His typed answer to a decision too, over its field's room (stay-said.tsx HeldField, which lays it as the field had it). */
+.thread-time-item .thread-stay-over.is-bubble { display: flex; justify-content: flex-end; }
+.thread-time-item .thread-stay-over.is-bubble > .thread-stay-said { position: static !important; flex: none; align-self: flex-start; width: fit-content !important; height: auto !important; max-width: 85%; max-height: 100%; padding: 6px 14px !important; border-radius: var(--radius-lg); background: var(--ack-stay-line) !important; overflow-y: auto !important; line-height: 20px !important; }
+.thread-time-item .thread-stay-over.is-bubble > .thread-stay-foot { display: none; }
+
 /* The one line of a task below's card starts its name where every other does; its dot says what its state's word would. */
 .thread-time-list > .org-thread-folded .org-thread-state { width: 10px; overflow: hidden; white-space: nowrap; }
 /* A card's one line among them: its time at the same right edge as every other. */
@@ -131,4 +146,7 @@
 
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   .thread-time-item > .thread-time-line { min-height: 44px; }
+  /* A finger's room about the chevron, out over the item's edge and up to the name. */
+  .thread-time-head > .thread-time-fold { position: relative; }
+  .thread-time-head > .thread-time-fold::after { content: ''; position: absolute; inset: 50% auto auto -24px; width: 44px; height: 44px; transform: translateY(-50%); }
 }

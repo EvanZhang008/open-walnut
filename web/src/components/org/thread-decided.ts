@@ -17,6 +17,7 @@
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { DECISION_BOX, type Stay } from './ack-stay';
 import type { AckStaysStore } from './ack-stay-store';
+import { typedIn, type StaySent } from './stay-sent';
 import type { CardBox } from './thread-card-boxes-model';
 import type { DecisionParts } from './thread-decision-box';
 
@@ -34,6 +35,8 @@ export interface Decided {
   above: ReadonlySet<string>;
   /** What the stay says he did, and the option he picked (none: his own words). */
   word?: string; pick?: string;
+  /** What he typed for it, kept once the thread has it too. */
+  typed?: StaySent;
 }
 /** A box as the card draws it, by its place; `decided`: the picture of one he answered, `live` while his answer still holds the card. */
 export interface Placed { place: string; b: Box; decided?: Decided; live?: boolean }
@@ -48,6 +51,9 @@ const KEPT = new WeakMap<AckStaysStore, Map<string, Decided[]>>();
 
 /** The question a thread asks, told from every other one it asks. */
 const questionOf = (t: OrgThread): string => JSON.stringify([t.askId ?? null, t.ask_id ?? null, t.heldAsk?.id ?? null, t.needsAt ?? null, t.ask ?? null]);
+
+/** The thread asks him another question than the one `s` answers. Pure. */
+export const asksAnew = (s: Stay | undefined, t: OrgThread): boolean => answersDecision(s) && t.state === 'needs' && !t.closed && questionOf(t) !== questionOf(s!.row);
 
 /** A decision he answered stands on the drawn card `card` of the list `store`: words he left in its Reply are still in sight there. */
 export const decidedStands = (store: AckStaysStore, card: string | undefined): boolean => !!card && !!KEPT.get(store)?.get(card)?.length;
@@ -71,7 +77,10 @@ export function placeDecided(store: AckStaysStore, card: string, t: OrgThread, s
     }
   }
   const now = said ? kept.find((d) => questionOf(d.row) === questionOf(stay.row)) : undefined;
-  if (now) { now.word = stay!.word; now.pick = stay!.sent?.pick && stay!.sent.text; }
+  if (now) {
+    now.word = stay!.word; now.pick = stay!.sent?.pick && stay!.sent.text;
+    if (stay!.sent) now.typed = typedIn(stay!.sent);
+  }
   // Refused: the thread asks him that same question, and nothing of his answers it.
   const asks = !said && t.state === 'needs' && !t.closed ? questionOf(t) : null;
   const shown = kept.filter((d) => questionOf(d.row) !== asks);

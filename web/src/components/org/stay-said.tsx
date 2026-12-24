@@ -22,6 +22,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { StayInRow } from './message-keys';
 import { AnswerPlaceholder } from './OrgInlineAnswer';
 import { useChoiceHeld } from './useAckStay';
+import { DecidedTyped, DecisionAloneContext } from './card-field-slot';
 import { DECISION_BOX, boxGreyed, cardGreyed } from './ack-stay';
 import { useAckStaysFor } from './ack-stay-store';
 import { DecisionStayLabel, UndoneWord, undoneLive } from './stay-label';
@@ -96,8 +97,11 @@ export function HeldField({ threadId, field, live = false }: { threadId: string;
   const [last, setLast] = useState<typeof sent>();
   const typed = cardGreyed(m, threadId) || boxGreyed(m, threadId, DECISION_BOX) ? typedOf(m, threadId) ?? (live && !sent && choiceHeld ? last : undefined) : undefined;
   if (live && last !== typed) setLast(typed);
-  const words = typed ?? null;
-  const held = choiceHeld && !(live && !words);
+  // Drawn alone (the Time view's item): nothing else of this card says them, so they stay once the thread is past the question too.
+  const alone = useContext(DecisionAloneContext), decided = useContext(DecidedTyped);
+  const past = alone ? decided : undefined;
+  const words = typed ?? past ?? null;
+  const held = (choiceHeld || !!past) && !(live && !words);
   const box = useRef<HTMLDivElement>(null);
   const said = useRef<HTMLDivElement>(null);
   // His textarea as it stood at his press: read at the press itself (the send empties it before the stay is drawn).
@@ -114,7 +118,7 @@ export function HeldField({ threadId, field, live = false }: { threadId: string;
   return (
     <div ref={box} className="thread-stay-field" data-testid="thread-stay-field" data-held="">
       <div className="thread-stay-under" aria-hidden="true" inert>{field}</div>
-      <div className="thread-stay-over wn-input is-line" data-testid="thread-stay-box">
+      <div className={`thread-stay-over ${alone && words && ownWords(words) ? 'is-bubble' : 'wn-input is-line'}`} data-testid="thread-stay-box">
         <div ref={said} className="thread-stay-said" data-testid={words ? 'thread-stay-said' : undefined} {...(place ? { style: place.said, 'data-placed': place.scrolled !== undefined ? 'press' : '' } : {})}>
           {/* He picked: the field stays the field, greyed, its own word in it, never an empty frame (2026-12-23, QA). */}
           {!words && inRow && <span className="thread-stay-said-pictures" aria-hidden="true">{hint}</span>}

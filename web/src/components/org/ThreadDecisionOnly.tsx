@@ -45,9 +45,11 @@ export function decisionOf(t: OrgThread, a: { owner: Task | undefined; shared: R
 /** How boxesOfCard takes a decision of this kind. */
 export const decidesAs = (kind: DecisionKind | null): boolean | 'after' => (kind ? (kind === 'needs' ? true : 'after') : false);
 
-export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, now, tasks, said, asked, onSays }: {
+export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, now, tasks, said, asked, onSays, answered }: {
   t: OrgThread; owner: Task | undefined; shared: ReadonlySet<string>; state: OrgThreadsState; onFollowUp: OnFollowUp;
   now: number; tasks: readonly Task[];
+  /** This is the one he answered: what the thread asks since has a place of its own, and is not drawn in this one too. */
+  answered?: boolean;
 } & DecisionOnly) {
   const stay = useAckStaysFor(live.id).stays.get(live.id);
   // What he chose on stands as it asked him then: a list draws a greyed card's newest words, and a chat card is one
@@ -56,7 +58,8 @@ export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, 
   const leave = useLeaveCard(state, t.id);
   const oneCard = useExperimental('threads_one_card');
   const askThreads = useExperimental('ask_threads');
-  const { kind, held, heldItem, words, stored } = useMemo(() => decisionOf(t, { owner, shared, oneCard, askThreads }), [t, owner, shared, oneCard, askThreads]);
+  const { kind: asksNow, held, heldItem, words, stored } = useMemo(() => decisionOf(t, { owner, shared, oneCard, askThreads }), [t, owner, shared, oneCard, askThreads]);
+  const kind = answered && t === live ? null : asksNow;
   const heldWords = useMemo(() => (words && flat(words.detail) === flat(said) ? { ...words, detail: '' } : words), [words, said]);
   const view = useMemo(() => cardView(stored, shared, { reply: true }), [stored, shared]);
   const all = useCardBoxes(stored, view, shared, decidesAs(kind), now);

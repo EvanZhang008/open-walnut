@@ -197,7 +197,7 @@ describe('something of the list where he is (the keeper may make room at the top
     const src = fs.readFileSync(`${process.cwd()}/web/src/components/org/useThreadsHold.ts`, 'utf8')
     expect(src).toContain("const DROP_ON = ['wheel', 'touchmove', 'keydown'] as const;")
     expect(src).toContain("const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']);")
-    expect(src).toMatch(/const drop = \(e: Event\) => \{ if \(e\.type !== 'keydown' \|\| SCROLL_KEYS\.has\(\(e as KeyboardEvent\)\.key\)\) hit\.current = null; \};\s*for \(const t of DROP_ON\) window\.addEventListener\(t, drop, \{ capture: true, passive: true \}\);/)
+    expect(src).toMatch(/const drop = \(e: Event\) => \{\s+if \(e\.type !== 'keydown' \|\| SCROLL_KEYS\.has\(\(e as KeyboardEvent\)\.key\)\) hit\.current = null;[\s\S]{0,500}?\};\s*for \(const t of DROP_ON\) window\.addEventListener\(t, drop, \{ capture: true, passive: true \}\);/)
     // Only a move of his (pointAt: a pointer move or entering the list, threads-hold-still-enter.test.ts) writes
     // it, and every scroll input above is one of the keeper's.
     expect(src.match(/hit\.current = e\.target instanceof Element \? e\.target : null;/g)).toHaveLength(1)
@@ -451,7 +451,7 @@ describe('the hold-still matrix covers everything that can stand above a card', 
 
   it('the Threads list tells the anchor which card he reads, and that a card drawn again under its thread id is the same card', () => {
     const src = fs.readFileSync(`${root}/web/src/components/org/useThreadsHold.ts`, 'utf8')
-    expect(src).toContain("useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current), stable, THREAD_CARD_PARTS, topFree, stable ? THREAD_GROUP_HEADS : undefined)")
+    expect(src).toContain("useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current, document, moved.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current), stable, THREAD_CARD_PARTS, topFree, stable ? THREAD_GROUP_HEADS : undefined)")
     // Both forms of a card (open, and folded to its line by its ×) carry the key.
     const fold = fs.readFileSync(`${root}/web/src/components/org/thread-fold.tsx`, 'utf8')
     expect(fold).toContain('data-thread-id={t.id}')

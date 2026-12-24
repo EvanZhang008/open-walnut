@@ -128,11 +128,14 @@ export function readFocus(root: HTMLElement, doc: Pick<Document, 'activeElement'
  * skipped. The list itself only with no card at all: he is still at it, with nothing to hold. Null
  * only when he is at neither: the anchor reads that as his leaving the list (useScrollAnchor's room
  * at the top goes, and the top comes back).
+ * `moved`: he moved the pointer since the focus came or he last pressed a key. A key's focus then says only what he pressed
+ * before (2026-12-24: he sent a reply, pointed at the next one to read it, and the answer moved that one 64 px); a field he
+ * types in keeps it.
  */
-export function readCard(root: HTMLElement | null, pointer: { x: number; y: number } | null, doc: Pick<Document, 'activeElement' | 'body' | 'elementFromPoint'> = document): Element | null {
+export function readCard(root: HTMLElement | null, pointer: { x: number; y: number } | null, doc: Pick<Document, 'activeElement' | 'body' | 'elementFromPoint'> = document, moved = false): Element | null {
   if (!root) return null;
   const focus = readFocus(root, doc);
-  if (focus) return focus.closest(THREAD_CARD_ROWS) ?? focus;
+  if (focus && !(moved && pointer && !isTypingField(focus))) return focus.closest(THREAD_CARD_ROWS) ?? focus;
   if (!pointer) return null;
   const hit = doc.elementFromPoint(pointer.x, pointer.y);
   const card = hit && root.contains(hit) ? hit.closest(THREAD_CARD_ROWS) : null;
@@ -211,6 +214,7 @@ export function hisMove(was: { x: number; y: number } | null, e: { clientX: numb
 
 /** The inputs that scroll the rows under a still pointer (somethingUnder's `last` goes with them), and the keys among them. */
 const DROP_ON = ['wheel', 'touchmove', 'keydown'] as const;
+const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta']);
 const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']);
 
 /** The feed's hold runs: threads_feed_stable in force (`stable`) and the list drawn as cards, not as rows (`rows`: the Tree). Pure. */
@@ -292,6 +296,8 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
     boxRef.current = scrollBoxOf(rootRef.current);
   });
   const over = useRef<Element | null>(null);
+  // He moved the pointer since the focus came or his last key (readCard): picked again at each change.
+  const moved = useRef(false);
   // What was under the pointer at his last move (somethingUnder's `last`).
   const hit = useRef<Element | null>(null);
   const repick = () => boxRef.current?.dispatchEvent(new Event(SCROLL_REPICK_EVENT));
@@ -299,7 +305,11 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
   // send no move after it (2026-12-05 review: WebKit not shown either way): what was under it at his
   // last move says nothing then, so the layout answers until his next move.
   useEffect(() => {
-    const drop = (e: Event) => { if (e.type !== 'keydown' || SCROLL_KEYS.has((e as KeyboardEvent).key)) hit.current = null; };
+    const drop = (e: Event) => {
+      if (e.type !== 'keydown' || SCROLL_KEYS.has((e as KeyboardEvent).key)) hit.current = null;
+      // By the keyboard again: what has the focus is where he is, before what this key does is drawn.
+      if (e.type === 'keydown' && moved.current && !MODIFIERS.has((e as KeyboardEvent).key) && rootRef.current?.contains(document.activeElement)) { moved.current = false; repick(); }
+    };
     for (const t of DROP_ON) window.addEventListener(t, drop, { capture: true, passive: true });
     return () => { for (const t of DROP_ON) window.removeEventListener(t, drop, true); };
   }, []);
@@ -309,7 +319,7 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
   // whether a card that entered above the row it holds is let in: the rule answers no, so it holds
   // through every change above, a card entering as a change of size.
   const topFree = feedOf?.never ? undefined : top.free;
-  useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current), stable, THREAD_CARD_PARTS, topFree, stable ? THREAD_GROUP_HEADS : undefined);
+  useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current, document, moved.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current), stable, THREAD_CARD_PARTS, topFree, stable ? THREAD_GROUP_HEADS : undefined);
   useHeldInWindow(boxRef, useKeysBelow());
   // A focus that dropped to the page (its card left: no blur is sent) holds the order no longer.
   useLayoutEffect(() => {
@@ -320,6 +330,7 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
   const pointAt = (e: PointerEvent<HTMLElement>): boolean => {
     if (!hisMove(pointer.current, e)) return false;
     pointer.current = { x: e.clientX, y: e.clientY };
+    if (!moved.current) { moved.current = true; repick(); }
     hit.current = e.target instanceof Element ? e.target : null;
     return true;
   };
@@ -331,7 +342,7 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
       if (card !== over.current) { over.current = card; repick(); }
     },
     onPointerLeave: (e) => { pointer.current = null; over.current = null; hit.current = null; hold.onPointerLeave(e); repick(); },
-    onFocus: (e) => { if (!focusReads(e.target instanceof Element ? e.target : null)) return; hold.onFocus(); repick(); },
+    onFocus: (e) => { moved.current = false; if (!focusReads(e.target instanceof Element ? e.target : null)) return; hold.onFocus(); repick(); },
     // The focus went to a key of the list he clicked, which says nothing of where he reads: the card he
     // typed in is let go for the one under his pointer, or what grew under his press moved that one
     // (2026-12-23: he typed in one card, pressed Reply in the card above it, and it went up by the field's

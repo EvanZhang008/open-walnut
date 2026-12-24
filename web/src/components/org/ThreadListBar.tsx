@@ -54,7 +54,8 @@ export function ThreadListBar({ sweep, children, three, line }: ThreadListBarPro
   // Kept at the top of the list's view only while it takes no more than its share of it (barKeptAtTop):
   // in a short pane it is the list's first row and scrolls away with the cards. Read as the row and
   // the view change size; sticky or not, the row stands in the same place, so the reading moves nothing.
-  // Only the row's own change of height keeps to the band (barKeptAtTop `was`); a new view size or row width decides afresh.
+  // Only the row's own change of height keeps to the band (barKeptAtTop `was`); a new view size or row width decides afresh: in a
+  // narrow list as if kept, for there the row is one line until the threads load, and it stood by how the list came to its size.
   const [atTop, setAtTop] = useState(true);
   const keysBelow = useKeysBelow();
   useLayoutEffect(() => {
@@ -69,7 +70,8 @@ export function ThreadListBar({ sweep, children, three, line }: ThreadListBarPro
     const read = () => {
       const h = view.clientHeight;
       const w = el.offsetWidth;
-      const kept = barKeptAtTop(el.offsetHeight, h, h === seen.view && w === seen.width ? seen.kept : undefined, keysBelow && w <= BAR_NARROW_PX ? BAR_KEPT_SHARE_NARROW : BAR_KEPT_SHARE);
+      const narrow = keysBelow && w <= BAR_NARROW_PX;
+      const kept = barKeptAtTop(el.offsetHeight, h, h === seen.view && w === seen.width ? seen.kept : narrow || undefined, narrow ? BAR_KEPT_SHARE_NARROW : BAR_KEPT_SHARE);
       seen = { view: h, width: w, kept };
       setAtTop(kept);
     };

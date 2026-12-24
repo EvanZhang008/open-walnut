@@ -61,8 +61,8 @@ export interface BoxReplyTo {
   answer?: WordsSend;
   /** The words sent from a Reply that a box of the card says now (sent-in-place.ts). Left out: boxes drawn apart, each message its own item, so filed words are said there. */
   said?: ReadonlySet<SentInPlace>;
-  /** The item that says what he sent is out of his view (the Time view): the words stand where he wrote them. */
-  away?: boolean;
+  /** The words stay where he wrote them for as long as the box is drawn, also once an item of their own says them (the Time view: "see below" left a blank the field's height). */
+  stays?: true;
 }
 
 /**
@@ -131,7 +131,7 @@ function takeCardWords(t: OrgThread, into: string, card: Element | null | undefi
 }
 
 /** Box `b`'s Reply: its key, for the box's foot, and its field, under that foot while open. Neither with nothing to take the words, nor on new words alone of a box held above (`part`: that box has them). */
-export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefined): { key: ReactNode; field: ReactNode } {
+export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefined): { key: ReactNode; field: ReactNode; stands?: OrgThreadMessage } {
   const draft = boxReplyDraftKey(t.id, b.key);
   const [open, setOpen] = useState(() => !!shownDraft(draft).trim());
   // Each press that opens it puts the focus in it, once it is drawn; a card drawn with words kept takes no focus.
@@ -150,7 +150,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   const below = useKeysBelow();
   const [sent, setSent] = useState<SentInPlace | null>(null);
   // The card is told what stands here, and says whether a box of its own says the words now (sent-in-place.ts).
-  const elsewhere = !!sent && !to?.away && (to?.said ? to.said.has(sent) : t.messages.some((m) => filedAs(sent, m)));
+  const elsewhere = !!sent && !to?.stays && (to?.said ? to.said.has(sent) : t.messages.some((m) => filedAs(sent, m)));
   useLayoutEffect(() => {
     if (!slot || !sent) return undefined;
     slot.sent(sent, true);
@@ -187,7 +187,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   const answersIt = () => { const was = begun(); return !was || sameLock(was, lockOf(decisionOf(t))); };
   const send = async (text: string, images?: ImageAttachment[]): Promise<boolean> => {
     // Its exact height: a rounded one moved what is under it by a pixel (390 px wide).
-    if ((below || to.away !== undefined) && root.current) setSent(sentNow(t, text, root.current.getBoundingClientRect().height, !!images?.length));
+    if ((below || to.stays) && root.current) setSent(sentNow(t, text, root.current.getBoundingClientRect().height, !!images?.length));
     // What he types on at once is a new Reply to this box: its field again, opened if it has closed since.
     parkAfterSend(keyRef.current, () => {
       flushSync(() => { setSent(null); setOpen(true); });
@@ -211,6 +211,8 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   // Over the field from his Send on, while the server is asked (it keeps the field, for his words if they do not go), then in its place.
   const said = sent && <div className="org-thread-box-sent" data-testid="org-thread-box-reply-sent" data-said={elsewhere ? 'below' : undefined} style={open ? undefined : { height: sent.height }}><div className="org-thread-box-sent-words">{elsewhere ? SENT_BELOW : sent.words || (open ? 'Sending picture' : 'Picture sent')}</div></div>;
   return {
+    // His message this box has now, whose words stand under it where he wrote them: drawn once.
+    stands: sent && to.stays ? b.messages.find((m) => filedAs(sent, m)) : undefined,
     key: <button ref={keyRef} type="button" className={`${MESSAGE_KEYS.reply} org-thread-box-reply-key`} data-testid="org-thread-box-reply" aria-expanded={open} data-on={open ? 'true' : undefined} {...STAY_LIVE} onClick={press}>Reply</button>,
     field: open ? (
       <div ref={root} className="org-thread-box-reply" data-testid="org-thread-box-reply-field" data-sent={sent ? '' : undefined} style={sent ? { minHeight: sent.height } : undefined} {...STAY_LIVE}
