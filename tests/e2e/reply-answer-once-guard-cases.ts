@@ -164,10 +164,10 @@ export const CASES: Case[] = [
   { name: 'two messages: target opened, words, merge, a waiting line of his thread, then more words (QA round 4, split)', kinds: ['open', 'merge', 'waiting', 'none'], told: 'went on no card', msgs: (x, h, w) => [`${tag(`open="${h}"`)}\n${w}\n${line('merge', x, h)}\n${line('waiting', x, h)}`, 'More soon.'] },
   { name: 'one message: target opened, words, a merge line with an unknown attribute', kinds: ['open', 'merge'], told: 'went on no card', msgs: (x, h, w) => [`${tag(`open="${h}"`)}\n${w}\n${tag(`thread="${x}" merge="${h}" colour="red"`)}`] },
   // Review answer-once r2, M2: interim words with the merge line before the tool calls, then the target opened again with its
-  // answer: the interim words are replaced, as without the merge line (card-pairs.ts held).
+  // answer: each message's words stay, once: an update and the result of one turn are both read (thread-requests-replies.ts).
   { name: 'two messages: target opened, interim words, merge; then target opened again, words, its answered line', kinds: ['open', 'merge', 'answered'], merges: true, interim: 'Looking into it now.', msgs: (x, h, w) => [`${tag(`open="${h}"`)}\nLooking into it now.\n${line('merge', x, h)}`, `${tag(`open="${h}"`)}\n${w}\n${tag(`thread="${h}" state="answered"`)}`] },
-  // Review answer-once r3, minor: the same, the reopened target ending with its decision or close line: the interim words are
-  // dropped as on main, and no notice says they were lost (they were interim).
+  // Review answer-once r3, minor: the same, the reopened target ending with its decision or close line: the interim words
+  // stay too, and no notice says any were lost.
   ...(['needs', 'done'] as Kind[]).map((k): Case => ({ name: `two messages: target opened, interim words, merge; then target opened again, words, its ${k} line`, kinds: ['open', 'merge', k], merges: true, ownHome: true, interim: 'Looking into it now.', notTold: 'one line per thread', msgs: (x, h, w) => [`${tag(`open="${h}"`)}\nLooking into it now.\n${line('merge', x, h)}`, `${tag(`open="${h}"`)}\n${w}\n${line(k, h, h)}`] })),
   // Review answer-once r3, M1: a merge line's words in an earlier message and the target's own words in a later one: one answer,
   // on the card in the order written (reply-card-merged.ts withCarriers, by place in the turn), merged now or before the turn's end.
@@ -257,13 +257,14 @@ async function runCase(c: Case, home: string): Promise<void> {
   if (c.kinds.length === 1 && c.kinds[0] === 'none') expect(m.answer?.part, `${c.name}: the whole reply, filed by the chat's read`).toBeFalsy()
   const req = requestsOf(t).find((r) => r.no === (m as { req?: number }).req)
   const shape = JSON.stringify(req?.replies.map((r) => ({ name: r.name, kind: r.kind, from: r.from })))
-  expect(req?.replies.length, `${c.name}: one reply on his request, got ${shape}`).toBe(1)
+  // Words from before the tool calls are a reply of their own or stand at the start of the answer's, on his request either way.
+  if (c.interim) expect(req?.replies.filter((r) => r.text.includes(c.interim!)).length, `${c.name}: the first message's words stay, once, got ${shape}`).toBe(1)
+  if (!c.interim) expect(req?.replies.length, `${c.name}: one reply on his request, got ${shape}`).toBe(1)
+  else expect(req?.replies.length, `${c.name}: a reply for each message at most, got ${shape}`).toBeLessThanOrEqual(c.msgs('', '', '', '').length)
   // A decision's reply is its ask; every other reply holds the words, all of them.
   const needs = c.kinds.includes('needs')
-  if (!needs) for (const mark of marks) expect(req!.replies[0].text, `${c.name}: the reply holds the words`).toContain(mark)
-  if (c.interim) expect(req!.replies[0].text, `${c.name}: the interim words were replaced`).not.toContain(c.interim)
-  // The card he reads (its description, the thread's reply): the answer, never the interim words, the words in turn order.
-  if (c.interim) expect(t.reply ?? '', `${c.name}: the card's description holds no interim words`).not.toContain(c.interim)
+  if (!needs) for (const mark of marks) expect(req!.replies.map((r) => r.text), `${c.name}: a reply holds the words`).toContainEqual(expect.stringContaining(mark))
+  // The card he reads (its description, the thread's reply): the answer, the words in turn order.
   if (c.interim && !needs) expect(t.reply ?? '', `${c.name}: the card's description holds the answer`).toContain(marks[0])
   if (c.inOrder) expect((t.reply ?? '').indexOf(marks[0]), `${c.name}: the card's description in turn order, got ${JSON.stringify(t.reply)}`).toBeLessThan((t.reply ?? '').indexOf(marks[1]!))
   if (c.inOrder) expect((t.reply ?? '').indexOf(marks[0]), `${c.name}: the card's description holds the first words`).toBeGreaterThanOrEqual(0)
