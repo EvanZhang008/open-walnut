@@ -19,6 +19,8 @@ const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf
 
 /** Where a message's pictures are drawn: the chats, the thread cards, the letters. */
 const FOLDERS = ['web/src/components/sessions', 'web/src/components/chat', 'web/src/components/org', 'web/src/components/inbox']
+/** The picture of an attachment not sent yet, drawn in every one of them. */
+const SHARED = ['web/src/components/common/ComposerPicture.tsx']
 
 /**
  * <img> elements that need no end of their own: each by its `src` as written in the source, and
@@ -27,7 +29,6 @@ const FOLDERS = ['web/src/components/sessions', 'web/src/components/chat', 'web/
  */
 const EXEMPT: Record<string, { srcs: string[]; why: string }> = {
   'web/src/components/chat/ChatMessage.tsx': { srcs: ['{b64Src}', '{b64Src}', '{b64Src}'], why: 'pictures held in the page as data: addresses' },
-  'web/src/components/chat/ComposerAttachmentStrip.tsx': { srcs: ['{a.image.data ? `data:${a.image.mediaType};base64,${a.image.data}` : a.image.url}'], why: 'a picture being attached: its bytes, or the upload this page just made' },
   'web/src/components/chat/camera/CameraDock.tsx': { srcs: ['{heldCover}'], why: 'the cover of a video the page holds' },
   'web/src/components/org/OrgAvatar.tsx': { srcs: ['{pick.src}'], why: 'an avatar drawn from a data: address' },
   'web/src/components/org/OrgAvatarDialog.tsx': { srcs: ['{shown}', '{svgDataUri(presetSvg(id)!)}', '{svgDataUri(svg)}'], why: 'avatars drawn from data: addresses' },
@@ -87,7 +88,7 @@ function bareImgs(src: string): Array<{ line: number; src: string }> {
 describe('a picture that does not load never draws broken', () => {
   it('every <img> where a message\'s pictures are drawn has an onError, a box that says so, or a stated reason', () => {
     const found: Record<string, Array<{ line: number; src: string }>> = {}
-    for (const file of FOLDERS.flatMap(tsxFiles)) {
+    for (const file of [...FOLDERS.flatMap(tsxFiles), ...SHARED]) {
       const bare = bareImgs(read(file))
       if (bare.length) found[file] = bare
     }

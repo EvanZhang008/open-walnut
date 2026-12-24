@@ -4,15 +4,15 @@
  * in every box that takes pictures, with nothing for the box's owner to wire. No `data-lightbox-src`:
  * a chat's own click handler would open a second one over it.
  */
-import { useState } from 'react';
+import { useLightbox } from '@/hooks/useLightbox';
 import { Lightbox } from './Lightbox';
 
 export function ComposerPicture({ src, name }: { src: string; name: string }) {
-  const [open, setOpen] = useState(false);
+  const { lightboxSrc, openLightbox, closeLightbox } = useLightbox();
   return (
     <>
-      <img className="composer-picture" src={src} alt={name} onClick={(e) => { e.stopPropagation(); setOpen(true); }} />
-      {open && <Lightbox src={src} alt={name} onClose={() => setOpen(false)} />}
+      <span className="picture-item picture-item-bare"><img className="composer-picture" src={src} alt={name} onClick={(e) => { e.stopPropagation(); openLightbox(src); }} /></span>
+      {lightboxSrc && <Lightbox src={lightboxSrc} alt={name} onClose={closeLightbox} />}
     </>
   );
 }

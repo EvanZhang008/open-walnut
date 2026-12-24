@@ -44,11 +44,19 @@ extension LetterReplyUITests {
         photos.tap()
         let cell = app.images.matching(NSPredicate(format: "identifier == 'PXGGridLayout-Info'")).firstMatch
         XCTAssertTrue(cell.waitForExistence(timeout: 30), "the photo picker shows no picture")
+        waitStill(cell)
         cell.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         // By its identifier: the composer's own `+`, behind the picker, is labelled "Add" too.
         let done = app.buttons.matching(identifier: "Add").firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 10), "no Add in the photo picker")
-        done.tap()
+        // The picker is another process's page: one press of it was lost on CI (2026-12-24), so by its
+        // place once it holds still, and again while the picker stays up.
+        for _ in 0..<4 where done.exists {
+            waitStill(done)
+            done.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            if done.waitForNonExistence(timeout: 6) { break }
+        }
+        XCTAssertFalse(done.exists, "the photo picker never closed")
         try await opensAndCloses(app, stub, thumbnail: element(app, "chat.image"), "chat") {
             (field.value as? String) == words
         }
