@@ -444,6 +444,9 @@ export class FactLog {
 
   private async compactNow(): Promise<void> {
     const { records, raw } = await readRecords(this.file, true)
+    // The read's last slice, the merge and the first piece are turns of their own when the slice is
+    // spent: together they held one turn 26.6 ms on a CI runner (2026-12-24, host-start-loop.test.ts).
+    if (startLoopBudget.over()) await startLoopBudget.yieldTurn()
     const kept = compactRecords(records.filter((r) => r.seq > this.state.acked))
     const tmp = `${this.file}.tmp`
     const fh = await fsp.open(tmp, 'w', 0o600)
@@ -456,6 +459,7 @@ export class FactLog {
       // made again was the most of a compaction's loop (2026-12-16, c81-live.log).
       const nl = Buffer.from('\n')
       for (let i = 0; i < kept.length;) {
+        if (startLoopBudget.over()) await startLoopBudget.yieldTurn()
         const parts: Buffer[] = []
         let bytes = 0
         for (; i < kept.length && (bytes === 0 || bytes <= FACT_WRITE_BYTES); i++) {
