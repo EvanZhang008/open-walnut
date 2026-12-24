@@ -13,6 +13,8 @@ import { localDate, readReflectionState, updateReflectionState } from './state.j
 import crypto from 'node:crypto';
 import { painsFileOf, painsNightlyText, painsReport } from './pains.js';
 import { readGuardRun, readPainsFile } from './pains-store.js';
+import { settlePainRules } from './pain-rule.js';
+import { log } from '../../../logging/index.js';
 import { clause } from '../../../utils/format.js';
 
 /** Minutes after local midnight: before the VPs' 20:00 reflection routines. */
@@ -117,6 +119,7 @@ export async function nightlyNote(node: Task, nodeName: string, nowMs: number, s
   await updateReflectionState(node.id, (s) => { s.nightly = date; }, nowMs);
   // The registry's part goes out when it changed since the last note that carried it: an unchanged
   // list is never sent again (every note wakes the node's session).
+  await settlePainRules(node, nodeName, nowMs).catch((err) => log.task.warn('reflection: pains not given their rules', { nodeId: node.id, error: err instanceof Error ? err.message : String(err) }));
   const painsNow = await painsNightly(node.id, nowMs).catch(() => '');
   const painsHash = painsNow ? hashOf(painsNow) : '';
   const pains = painsNow && painsHash !== (await readReflectionState(node.id, nowMs)).painsNote ? painsNow : '';

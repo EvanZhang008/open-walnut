@@ -163,6 +163,9 @@ export interface ReflectionState {
   setAside?: Array<{ at: string; text: string; /** One of the user's own lines or words: never dropped by a mark. */ his?: boolean }>;
   /** Rules the node dropped on purpose, with its reason (guidance-dropped.ts): never put back, named or taught again. */
   droppedOnPurpose?: Array<{ at: string; /** The rules still dropped. */ text: string; why: string; /** The line as marked, once guidance.md says one of its rules again. */ line?: string }>;
+  /** Facts told to him and taken back later, counted once a day (told-wrong.ts): `from`..`to` read, `unread` replies the calls did not reach, `cut` older ones no page held, `failed` a day not counted. */
+  toldWrong?: Array<{ date: string; from: string; to: string; replies: number; items: Array<{ at: string; where: string; words: string; was: string }>; unread?: number; cut?: true; failed?: true }>;
+  toldWrongFailed?: { date: string; n: number };
   /** Guidance lines (normalized) the user himself deleted in Walnut's editor (guidance-user-edit.ts): never put back. */
   userRemoved?: string[];
 }
@@ -355,6 +358,8 @@ function normalize(raw: unknown, nowMs: number): ReflectionState {
     ...(Array.isArray(r.limitsRestored) ? { limitsRestored: r.limitsRestored.filter((x): x is string => typeof x === 'string').slice(-500) } : {}),
     ...(Array.isArray(r.setAside) ? { setAside: r.setAside.filter((x: unknown): x is { at: string; text: string } => !!x && typeof (x as { at?: unknown }).at === 'string' && typeof (x as { text?: unknown }).text === 'string').slice(-SET_ASIDE_MAX) } : {}),
     ...(Array.isArray(r.droppedOnPurpose) ? { droppedOnPurpose: r.droppedOnPurpose.filter((x: unknown): x is { at: string; text: string; why: string; line?: string } => !!x && ['at', 'text', 'why'].every((k) => typeof (x as Record<string, unknown>)[k] === 'string')) } : {}),
+    ...(Array.isArray(r.toldWrong) ? { toldWrong: r.toldWrong.filter((x: unknown): x is NonNullable<ReflectionState['toldWrong']>[number] => !!x && ['date', 'from', 'to'].every((k) => typeof (x as Record<string, unknown>)[k] === 'string') && Array.isArray((x as { items?: unknown }).items)) } : {}),
+    ...(r.toldWrongFailed && typeof r.toldWrongFailed.date === 'string' && Number.isFinite(r.toldWrongFailed.n) ? { toldWrongFailed: r.toldWrongFailed } : {}),
     ...(Array.isArray(r.userRemoved) ? { userRemoved: r.userRemoved.filter((x): x is string => typeof x === 'string').slice(-500) } : {}),
     ...(r.judgedFindings && typeof r.judgedFindings === 'object' ? { judgedFindings: Object.fromEntries(Object.entries(r.judgedFindings).filter(([, v]) => !!v && typeof v === 'object' && typeof (v as JudgedFinding).finding?.guidance === 'string' && typeof (v as JudgedFinding).task?.id === 'string')) as Record<string, JudgedFinding> } : {}),
     day: r.day?.date === today && Number.isFinite(r.day.calls) ? r.day : { date: today, calls: 0 },

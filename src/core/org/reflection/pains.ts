@@ -58,6 +58,8 @@ export interface PainEntry {
   rootCause?: string;
   /** The rule that covers it: where it is written (a file, a guidance line, a skill) and its words. */
   rule?: { where: string; text: string };
+  /** The lesson of the complaint that opened it, while that waits for a place in the guidance (pain-rule.ts). */
+  lesson?: string;
   /** The test that fails when it comes back. */
   test?: { file: string; name: string };
   owner?: { taskId: string; title: string };
@@ -120,7 +122,7 @@ export function guardOf(raw: unknown): PainGuard | undefined {
 }
 
 /** The fields this release reads; any other field of an entry is kept as written (pains-store.ts). */
-export const PAIN_KNOWN_KEYS: ReadonlySet<string> = new Set(['id', 'title', 'kind', 'scope', 'scopeWhy', 'firstAt', 'lastAt', 'count', 'quotes', 'rootCause', 'rule', 'test', 'owner', 'guard', 'status', 'note', 'changedBy']);
+export const PAIN_KNOWN_KEYS: ReadonlySet<string> = new Set(['id', 'title', 'kind', 'scope', 'scopeWhy', 'firstAt', 'lastAt', 'count', 'quotes', 'rootCause', 'rule', 'lesson', 'test', 'owner', 'guard', 'status', 'note', 'changedBy']);
 
 
 /** One entry read back, hand-edited ones included: what is malformed is left out. Pure. */
@@ -144,6 +146,7 @@ export function normalizePain(raw: unknown): PainEntry | null {
     firstAt, lastAt: str(e.lastAt) ? e.lastAt : firstAt, count: Number.isInteger(e.count) && (e.count as number) > 0 ? e.count as number : Math.max(1, quotes.length),
     quotes, ...(str(e.rootCause) ? { rootCause: e.rootCause } : {}),
     ...(rule && str(rule.where) ? { rule: { where: rule.where, text: str(rule.text) ? rule.text : '' } } : {}),
+    ...(str(e.lesson) ? { lesson: e.lesson } : {}),
     ...(test && str(test.file) && str(test.name) ? { test: { file: test.file, name: test.name } } : {}),
     ...(owner && str(owner.taskId) ? { owner: { taskId: owner.taskId, title: str(owner.title) ? owner.title : '' } } : {}),
     ...(guardOf(e.guard) ? { guard: guardOf(e.guard) } : {}),
@@ -235,6 +238,8 @@ export interface PainReport {
   quote: PainQuote;
   rootCause: string;
   rule?: { where: string; text: string };
+  /** Its lesson, when no rule holds it yet. */
+  lesson?: string;
   owner: { taskId: string; title: string };
 }
 
@@ -248,7 +253,8 @@ export function addComplaint(entries: readonly PainEntry[], r: PainReport): { en
     const next: PainEntry = {
       ...hit, count: hit.count + 1, lastAt: quote.at > hit.lastAt ? quote.at : hit.lastAt,
       quotes: [...hit.quotes, quote].sort((a, b) => a.at.localeCompare(b.at)).slice(-PAIN_QUOTES_MAX),
-      ...(!hit.rule && r.rule ? { rule: r.rule } : {}), ...(!hit.rootCause && r.rootCause ? { rootCause: r.rootCause } : {}),
+      // Its own lesson waits for a place: this complaint's rule may be about another point (pain-rule.ts).
+      ...(!hit.rule && !hit.lesson && r.rule ? { rule: r.rule } : {}), ...(!hit.rootCause && r.rootCause ? { rootCause: r.rootCause } : {}),
     };
     return { entries: entries.map((e) => (e.id === hit.id ? next : e)), id: hit.id, isNew: false };
   }
@@ -256,7 +262,7 @@ export function addComplaint(entries: readonly PainEntry[], r: PainReport): { en
   while (entries.some((e) => e.id === id)) id = painId(`${id}|again`);
   const entry: PainEntry = {
     id, title: r.title.slice(0, 160), kind: r.kind, scope: r.scope, firstAt: quote.at, lastAt: quote.at, count: 1, quotes: [quote],
-    ...(r.rootCause ? { rootCause: r.rootCause } : {}), ...(r.rule ? { rule: r.rule } : {}), owner: r.owner, status: 'unowned',
+    ...(r.rootCause ? { rootCause: r.rootCause } : {}), ...(r.rule ? { rule: r.rule } : r.lesson ? { lesson: r.lesson } : {}), owner: r.owner, status: 'unowned',
   };
   return { entries: [...entries, entry], id, isNew: true };
 }

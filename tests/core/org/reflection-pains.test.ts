@@ -22,9 +22,10 @@ import { readPains, updatePains, writeGuardRun, readGuardRun } from '../../../sr
 import { importPains, painsPendingOf } from '../../../src/core/org/reflection/pain-record.js'
 import { reflectForNode, type ReflectDeps } from '../../../src/core/org/reflection/pipeline.js'
 import { cardText, collectCandidates, type ReflectionThread } from '../../../src/core/org/reflection/candidates.js'
-import { verifyFinding } from '../../../src/core/org/reflection/judge.js'
+import { normalizeForQuote, verifyFinding } from '../../../src/core/org/reflection/judge.js'
+import { lessonStands, settlePainRules } from '../../../src/core/org/reflection/pain-rule.js'
 import { nightlyNote } from '../../../src/core/org/reflection/nightly.js'
-import { readDayEntries } from '../../../src/core/org/reflection/records.js'
+import { appendDayEntry, guidanceFileOf, readDayEntries, renderGuidance } from '../../../src/core/org/reflection/records.js'
 import { localDate, updateReflectionState } from '../../../src/core/org/reflection/state.js'
 import { threadsFromRecords } from '../../../src/core/org/reflection/inputs.js'
 
@@ -207,6 +208,66 @@ describe('the nightly report of the registry', () => {
     // The next night, the same list is not sent again.
     const next = evening.getTime() + 24 * 3600_000
     expect(await nightlyNote(node, 'Marina VP', next, async (_n, text) => { sent.push(text); return true })).toBe('none')
+  })
+
+  it('a pain whose own lesson waited takes no other complaint\'s rule, and gets the line that lesson became', async () => {
+    // The complaint that opened it found the guidance full; the next one filed under it had a lesson on another point.
+    const lesson = 'Fold a new note into an old one; never only add.'
+    const other = { where: 'guidance.md', text: 'Check how a thing works before you say it.' }
+    const first = addComplaint([], report({ lesson }))
+    const second = addComplaint(first.entries, report({ sameAs: first.id, quote: { at: iso(5), text: 'it only grows' }, rule: other }))
+    expect(second.entries[0]!.rule).toBeUndefined()
+    // One from before the lesson was kept took that rule: the day's record still holds the lesson.
+    const old = { ...second.entries[0]!, id: 'pn-old', lesson: undefined, rule: other } as PainEntry
+    const byHand = { ...old, id: 'pn-hand', changedBy: 'human' }
+    await updatePains(vp.id, vp.title, () => [second.entries[0]!, old, byHand], NOW)
+    for (const id of ['pn-old', 'pn-hand']) await appendDayEntry(vp.id, vp.title, localDate(NOW), { at: iso(30), signal: 'frustration', task: { id: worker.id, title: worker.title }, finding: { guidance: lesson, user_quote: '' }, rule: { kind: 'none', text: `not added (file_full): ${lesson}` }, pain: { id, title: 'x', isNew: true } } as never, NOW)
+    const evening = new Date(NOW); evening.setHours(21, 0, 0, 0)
+    const quiet = async () => true
+    await nightlyNote(vp, 'Marina VP', evening.getTime(), quiet)
+    expect((await readPains(vp.id)).map((e) => e.rule)).toEqual([undefined, other, other])
+    // The lesson is merged into a line, and the line is written anew later: the pain names it as it reads now.
+    for (const [day, line] of [[1, 'Notes stay short: fold a new one into an old one.'], [2, 'Notes stay short and layered.']] as const) {
+      await fs.writeFile(guidanceFileOf(vp.id), renderGuidance('Marina VP', [{ text: line, from: 'x', date: '2026-11-19' }]))
+      await updateReflectionState(vp.id, (s) => { s.mergedLessons = [{ lesson: normalizeForQuote(lesson), line: normalizeForQuote(line) }] }, NOW)
+      await nightlyNote(vp, 'Marina VP', evening.getTime() + day * 24 * 3600_000, quiet)
+      const now = await readPains(vp.id)
+      expect(now.map((e) => e.rule)).toEqual([{ where: 'guidance.md', text: day === 1 ? line : expect.any(String) }, { where: 'guidance.md', text: line }, other])
+      expect(now[0]!.lesson).toBeUndefined()
+    }
+  })
+
+  it('a lesson stands where it was added, asked first, covered, or where the one it repeats does', () => {
+    const lines = ['Paint the pier in June.', 'Count the ropes; name each one.']
+    expect(lessonStands('paint the pier in June.', {}, lines)?.text).toBe(lines[0])
+    expect(lessonStands('Paint now', { askFirst: { 'paint now': lines[0]! } }, lines)?.text).toBe(lines[0])
+    expect(lessonStands('Ropes', { coveredBy: { ropes: 'name each one' } }, lines)).toEqual({ where: 'guidance.md', text: lines[1] })
+    const his = [{ where: 'USER.md', text: 'Keep a rule of his own in mind.' }]
+    expect(lessonStands('Ropes', { coveredBy: { ropes: 'a rule of his own' } }, lines, his)).toEqual({ where: 'USER.md', text: 'a rule of his own' })
+    // What said it left the guidance since: it stands nowhere.
+    expect(lessonStands('Ropes', { coveredBy: { ropes: 'a line that is gone' } }, lines, his)).toBeUndefined()
+    // Placed less a rule dropped on purpose.
+    expect(lessonStands('Hold it with a counter; paint the pier in June.', { droppedOnPurpose: [{ at: '', text: 'Hold it with a counter', why: '' }] }, lines)?.text).toBe(lines[0])
+    expect(lessonStands('Ropes', { coveredBy: { ropes: 'same:lines', lines: 'same:ropes' } }, lines)).toBeUndefined()
+    expect(lessonStands('Ropes', { coveredBy: { ropes: 'same:lines', lines: 'name each one' } }, lines)?.text).toBe(lines[1])
+    expect(lessonStands('Something else', {}, lines)).toBeUndefined()
+  })
+
+  it('a pain whose lesson no pass will place lets the next complaint fill its rule; a rule written elsewhere by hand stays', async () => {
+    const lesson = 'Never paint at night.'
+    const waits = addComplaint([], report({ lesson })).entries[0]!
+    const hand = { ...waits, id: 'pn-hand', rule: { where: 'docs/pier.md', text: 'Paint by day.' } }
+    await updatePains(vp.id, vp.title, () => [waits, hand], NOW)
+    await fs.writeFile(guidanceFileOf(vp.id), renderGuidance('Marina VP', [{ text: lesson, from: 'x', date: '2026-11-19' }]))
+    expect(await settlePainRules(vp, vp.title, NOW)).toBe(2)
+    expect((await readPains(vp.id)).map((e) => [e.rule, e.lesson])).toEqual([[{ where: 'guidance.md', text: lesson }, undefined], [hand.rule, undefined]])
+    await fs.writeFile(guidanceFileOf(vp.id), renderGuidance('Marina VP', []))
+    await updatePains(vp.id, vp.title, () => [waits], NOW)
+    expect(await settlePainRules(vp, vp.title, NOW)).toBe(0)
+    await updateReflectionState(vp.id, (s) => { s.removed = [normalizeForQuote(lesson)] }, NOW)
+    expect(await settlePainRules(vp, vp.title, NOW)).toBe(1)
+    const free = await readPains(vp.id)
+    expect(addComplaint(free, report({ sameAs: waits.id, quote: { at: iso(1), text: 'again' }, rule: hand.rule })).entries[0]!.rule).toEqual(hand.rule)
   })
 
   it('a note that failed to go out carries the same list again the next night', async () => {

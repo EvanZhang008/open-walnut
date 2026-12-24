@@ -43,6 +43,8 @@ export async function reflectionPass(): Promise<number> {
         log.task.warn('reflection: pass failed for a node', { nodeId: node.id, error: err instanceof Error ? err.message : String(err) });
       }
     }
+    // Once a night, how often each told him a wrong fact first. Not waited for: every node had its pass and its note.
+    void import('./told-wrong.js').then((m) => m.countAllToldWrong(nodes, orgDisplayTitle, deps)).catch((err) => log.task.warn('reflection: what was told wrong was not counted', { error: err instanceof Error ? err.message : String(err) }));
     return findings;
   } finally {
     running = false;

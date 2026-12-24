@@ -114,7 +114,7 @@ export async function recordPain(node: Task, nodeName: string, c: Candidate, f: 
   if (!pain || !m) return undefined;
   const report = (quote: PainQuote): PainReport => ({
     sameAs: pain.same_as, title: pain.title, scope: pain.scope, kind: f.kind, quote,
-    rootCause: f.what_went_wrong, rule: ruleWhere(rule), owner: { taskId: c.task.id, title: c.task.title },
+    rootCause: f.what_went_wrong, rule: ruleWhere(rule), ...(rule.kind === 'none' && f.guidance && !rule.text.startsWith('not added (removed)') ? { lesson: f.guidance } : {}), owner: { taskId: c.task.id, title: c.task.title },
   });
   const quote: PainQuote = {
     at: m.at, text: parseCardAnswer(m.text)?.words ?? m.text, taskId: c.task.id, ...(c.thread ? { threadId: c.thread.id } : {}),
