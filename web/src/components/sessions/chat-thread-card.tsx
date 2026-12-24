@@ -366,7 +366,12 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   const headDrawn = drawnOnChatCard({ words: wordsDrawn, description: !folded && !light ? description?.text : null });
   const lineNow = useHeadLine(t, { drawn: headDrawn, desc: headDesc });
   const lineThen = names && piece.tag?.latest && !sameWords(piece.tag.latest, shown) ? piece.tag.latest : null;
-  const ownLine = past || going ? lineThen : lineNow;
+  // One he chose on keeps the line it had at his press, whatever its thread says since.
+  const lineAsked = useRef<string | null | undefined>(undefined);
+  const over = chose !== undefined || chosen;
+  const lineLive = past || going ? lineThen : lineNow;
+  if (!over) lineAsked.current = lineLive;
+  const ownLine = over ? (lineAsked.current === undefined ? lineThen : lineAsked.current) : lineLive;
   // The question its decision box asks right below is not its head's line too.
   const askedBelow = decided && asksIt && sameWords(ownLine, t?.heldAsk?.ask ?? t?.ask);
   const headLine = askedBelow ? null : ownLine;

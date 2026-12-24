@@ -146,11 +146,16 @@ test('he chooses while the turn still goes on: the card says what he chose, and 
     expect(await page.locator('[data-testid="chat-thread-card"]').filter({ hasText: 'Chose 1 November' }).filter({ visible: true }).count(), 'the card he chose on stays').toBe(1)
   }, 5_000)
   // A newer card of the thread below takes nothing off the one he chose on: that one is his answer of then.
+  const chosen = cards.filter({ hasText: 'Chose 1 November' }).filter({ visible: true })
+  const asked = async () => [await chosen.getByTestId('chat-thread-card-words').innerText(), await chosen.locator('.org-thread-tldr').first().innerText(), await chosen.locator('[data-decision-box]').innerText()]
+  const was = await asked()
+  expect(was[0]).toContain('Once you pick, I plant them that morning.')
   await say([`<walnut-card open="${id}"/>`, BED, `<walnut-card thread="${id}" state="answered" latest="First bulbs are in"/>`], await open('p3'), 'did they go in?')
   await expect(cards.last()).toContainText('First bulbs are in', { timeout: 90_000 })
   await expect(cards.last()).toHaveAttribute('data-foot', 'ack', { timeout: 60_000 })
   await holdsStill(page, async () => {
     expect(await cards.filter({ hasText: 'Chose 1 November' }).filter({ visible: true }).count(), 'what he chose stays').toBe(1)
+    expect(await asked(), 'its question, its words and its line stay as they were at his press').toEqual(was)
     expect(await cards.last().textContent(), 'said on its own card alone').not.toContain('Chose')
   }, 3_000)
 })

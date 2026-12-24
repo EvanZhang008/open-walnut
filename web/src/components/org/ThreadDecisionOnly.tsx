@@ -44,10 +44,14 @@ export function decisionOf(t: OrgThread, a: { owner: Task | undefined; shared: R
 /** How boxesOfCard takes a decision of this kind. */
 export const decidesAs = (kind: DecisionKind | null): boolean | 'after' => (kind ? (kind === 'needs' ? true : 'after') : false);
 
-export function ThreadDecisionOnly({ t, owner, shared, state, onFollowUp, now, tasks, said, asked, onSays }: {
+export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, now, tasks, said, asked, onSays }: {
   t: OrgThread; owner: Task | undefined; shared: ReadonlySet<string>; state: OrgThreadsState; onFollowUp: OnFollowUp;
   now: number; tasks: readonly Task[];
 } & DecisionOnly) {
+  const stay = useAckStaysFor(live.id).stays.get(live.id);
+  // What he chose on stands as it asked him then: a list draws a greyed card's newest words, and a chat card is one
+  // message, so a later one of its thread put its own words under the old question (2026-12-24).
+  const t = stay?.whole && stay.said ? stay.row : live;
   const leave = useLeaveCard(state, t.id);
   const oneCard = useExperimental('threads_one_card');
   const askThreads = useExperimental('ask_threads');
@@ -62,7 +66,6 @@ export function ThreadDecisionOnly({ t, owner, shared, state, onFollowUp, now, t
     return { decision: { ...rest, messages: [], ...(text && flat(text) !== flat(said) ? { text } : {}) }, open: [], earlier: [] };
   }, [all, said]);
   // Greyed where it stands after his choice, as a card is (useAckStay.tsx).
-  const stay = useAckStaysFor(t.id).stays.get(t.id);
   const greyed = !!stay?.whole;
   const chose = stay?.said ? stay.word : undefined;
   // The card's words asked this, and the thread says it in words written since (thread_update): once, as it stands now
