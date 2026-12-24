@@ -1,6 +1,6 @@
 /**
  * The sign-ins a host's checks read through (trigger-sign-in-core.ts, routines/trigger-sign-ins.ts):
- * which checks read through one (their run line and the script files it calls, two levels), when it
+ * which checks read through one (their run line and the script files it calls, three levels), when it
  * counts as out (the probe exits 1; anything else is unknown and changes nothing), how often the
  * probe runs, and what the server sends with each def.
  *
@@ -78,15 +78,52 @@ describe('which checks read through a sign-in', () => {
     expect(await watch.signedOut({ check: { run: '/home/u/bin/blob --once' }, signIns: [SIGN_IN] })).toBeUndefined()
   })
 
-  it('reads a check that names the tool two files down, and none that does not', async () => {
+  it('reads a check that names the tool up to three files down, and none that does not', async () => {
     const { io } = fakeIo({
       '/home/u/t/check.sh': 'exec python3 /home/u/t/check.py\n',
       '/home/u/t/check.py': 'subprocess.run(["planted-tool", "read"])\n',
     }, { 'probe-work': 1 })
     const watch = createSignInWatch(io)
     expect(await watch.signedOut({ check: { run: 'bash /home/u/t/check.sh' }, signIns: [SIGN_IN] })).toEqual(SIGN_IN)
+    const deep = fakeIo({ '/s/wrap.py': 'run("/s/check.py")', '/s/check.py': 'run("/s/read.py")', '/s/read.py': 'planted-tool' }, { 'probe-work': 1 })
+    expect(await createSignInWatch(deep.io).signedOut({ check: { run: 'python3 /s/wrap.py own' }, signIns: [SIGN_IN] })).toEqual(SIGN_IN)
     expect(await watch.signedOut({ check: { run: 'df -h /' }, signIns: [SIGN_IN] })).toBeUndefined()
     expect(await watch.signedOut({ check: { run: 'bash /home/u/missing.sh' }, signIns: [SIGN_IN] })).toBeUndefined()
+  })
+
+  it('follows a script named beside its wrapper, however the wrapper finds its own folder', async () => {
+    const wrappers = {
+      'dirname $0': 'exec python3 "$(dirname "$0")/check.py"\n',
+      'quoted dirname': 'exec python3 "$(dirname "$0")"/check.py\n',
+      'BASH_SOURCE': 'exec python3 "$(dirname "${BASH_SOURCE[0]}")/check.py"\n',
+      'a folder variable': 'here=$(cd "$(dirname "$0")" && pwd)\nexec python3 "$here/check.py"\n',
+      'a braced variable': 'exec python3 "${DIR}/check.py"\n',
+      'a joined name': '#!/usr/bin/env python3\nrun([sys.executable, os.path.join(HERE, "check.py")])\n',
+      'a name joined to a nested folder': '#!/usr/bin/env python3\nrun([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), \'check.py\')])\n',
+      'cd and pwd': 'exec python3 "$(cd "$(dirname "$0")" && pwd)/check.py"\n',
+      'readlink': 'exec python3 "$(dirname "$(readlink -f "$0")")/check.py"\n',
+      'a trimmed $0': 'exec python3 "${0%/*}/check.py"\n',
+      'cd then ./': 'cd "$(dirname "$0")" && exec ./check.py\n',
+      'an f-string': '#!/usr/bin/env python3\nrun([sys.executable, f"{HERE}/check.py"])\n',
+      'a pathlib name': '#!/usr/bin/env python3\nrun([sys.executable, str(HERE / "check.py")])\n',
+    }
+    for (const [how, text] of Object.entries(wrappers)) {
+      const { io } = fakeIo({ '/home/u/t/check.sh': text, '/home/u/t/check.py': 'run(["planted-tool", "read"])\n' }, { 'probe-work': 1 })
+      expect(await createSignInWatch(io).signedOut({ check: { run: 'bash ~/t/check.sh' }, signIns: [SIGN_IN] }), how).toEqual(SIGN_IN)
+    }
+    // A name it only mentions is another check's file, never followed.
+    for (const text of ['PEERS = ["check.py", "disk.py"]\n', '# replaces the old "check.py"\n', 'pgrep -f "check.py"\n']) {
+      const { io } = fakeIo({ '/home/u/t/disk.py': text, '/home/u/t/check.py': 'planted-tool\n' }, { 'probe-work': 1 })
+      expect(await createSignInWatch(io).signedOut({ check: { run: 'python3 ~/t/disk.py' }, signIns: [SIGN_IN] }), text).toBeUndefined()
+    }
+    // Text with no closing bracket stays cheap to read.
+    const t0 = performance.now()
+    scriptPathsOf('$(dirname '.repeat(50_000) + 'join(a'.repeat(20_000), { home: '/home/u', cwd: '/w', dir: '/s' })
+    expect(performance.now() - t0).toBeLessThan(1_000)
+    // Only a file that is there counts toward the cap: names that are no file never push the real one out.
+    const noise = Array.from({ length: 30 }, (_, i) => `curl "https://x.test" "/api/v${i}/items"`).join('\n')
+    const { io } = fakeIo({ '/home/u/t/check.sh': `${noise}\nexec python3 "$(dirname "$0")/check.py"\n`, '/home/u/t/check.py': 'planted-tool\n' }, { 'probe-work': 1 })
+    expect(await createSignInWatch(io).signedOut({ check: { run: 'bash ~/t/check.sh' }, signIns: [SIGN_IN] })).toEqual(SIGN_IN)
   })
 
   it(`reads at most ${SCRIPT_FILES_MAX} files of one check, each once while unchanged`, async () => {

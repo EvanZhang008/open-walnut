@@ -18,6 +18,8 @@
  * SCRIPT_READ_MAX, cached by mtime and size. Validation and matching are pure; the I/O is handed in.
  */
 
+import { posix } from 'node:path';
+
 /** One sign-in as the server sends it with a def. */
 export interface TriggerSignIn {
   /** What the user calls it ("the work sign-in"): the reason a run reports names it. */
@@ -42,6 +44,8 @@ export const SIGN_IN_FRESH_MS = 2 * 60_000;
 export const SIGN_IN_PROBE_TIMEOUT_S = 20;
 /** The most script files of one check read for its words (the run line's, then theirs). */
 export const SCRIPT_FILES_MAX = 8;
+/** The most paths of one check looked for: a script may name many that are no file (a URL's path). */
+const PATHS_LOOKED_MAX = 64;
 /** The most of one script file read. */
 export const SCRIPT_READ_MAX = 512 * 1024;
 /** The most script files the watch keeps read. */
@@ -92,13 +96,22 @@ export function signedOutReason(name: string, failed?: string): string {
 const SCRIPT_EXT = /\.(?:sh|bash|zsh|py|js|mjs|cjs|ts|rb|pl)$/i;
 // A path in a shell line or a script: ~/..., $HOME/..., /abs/..., ./rel or ../rel.
 const PATH_RE = /(?:^|[\s'"=;|&(`:,[])((?:~|\$HOME|\$\{HOME\})?\/[^\s'"`;|&()<>,\]]+|\.\.?\/[^\s'"`;|&()<>,\]]+)/g;
+// A script beside the one that names it: a path after an expansion ($(dirname "$0")/x.py, "$HERE/x.py", ${0%/*}/x.py,
+// f"{HERE}/x.py"), a ./x.py after a cd to its folder, or a name joined to its folder (join(HERE, "x.py"), HERE / "x.py").
+const BESIDE_RES = [
+  /(?:\)|(?<!\$\{HOME)\}|\$(?!HOME\b)[A-Za-z_]\w*)["']?\/((?:[\w.-]+\/)*[\w.-]+)/g,
+  /(?:^|[\s'"=;|&(])\.\/((?:[\w.-]+\/)*[\w.-]+)/g,
+  /(?:\bjoin\([^\n]{0,200}?,|[\w)] ?\/) ?['"]([\w-][\w.-]*)['"]/g,
+];
 
 /**
  * The files a text names that may be scripts, as absolute paths: a name with a script's extension,
- * or one with no extension at all (read as a script only when it starts with `#!`). Pure.
+ * or one with no extension at all (read as a script only when it starts with `#!`). `dir`: the folder
+ * of the script the text is, for the ones it names beside itself (2026-12-24: a `check.sh` that only
+ * runs `$(dirname "$0")/check.py` hid what the check reads through). Pure.
  */
-export function scriptPathsOf(text: string, ctx: { home: string; cwd: string }): string[] {
-  const out: string[] = [];
+export function scriptPathsOf(text: string, ctx: { home: string; cwd: string; dir?: string }): string[] {
+  const out = new Set<string>();
   for (const m of text.matchAll(PATH_RE)) {
     let p = m[1]!;
     const base = p.slice(p.lastIndexOf('/') + 1);
@@ -108,9 +121,14 @@ export function scriptPathsOf(text: string, ctx: { home: string; cwd: string }):
     else if (p.startsWith('${HOME}/')) p = `${ctx.home}${p.slice(7)}`;
     else if (p.startsWith('./') || p.startsWith('../')) p = `${ctx.cwd.replace(/\/$/, '')}/${p}`;
     else if (!p.startsWith('/')) continue;
-    if (!out.includes(p)) out.push(p);
+    out.add(p);
   }
-  return out;
+  if (ctx.dir !== undefined) {
+    for (const re of BESIDE_RES) {
+      for (const m of text.matchAll(re)) if (SCRIPT_EXT.test(m[1]!)) out.add(posix.join(ctx.dir, m[1]!));
+    }
+  }
+  return [...out];
 }
 
 const WORDS = new Map<string, RegExp>();
@@ -188,7 +206,7 @@ export function createSignInWatch(io: SignInWatchIo) {
     // A name with no extension is a script only with a `#!` line (else a binary or data: nothing kept).
     const script = SCRIPT_EXT.test(path) || text.startsWith('#!');
     const entry: ReadFile = script
-      ? { mtimeMs: st.mtimeMs, size: st.size, lower: text.toLowerCase(), paths: scriptPathsOf(text, ctx) }
+      ? { mtimeMs: st.mtimeMs, size: st.size, lower: text.toLowerCase(), paths: scriptPathsOf(text, { ...ctx, dir: posix.dirname(path) }) }
       : { mtimeMs: st.mtimeMs, size: st.size, lower: '', paths: [] };
     files.delete(path);
     files.set(path, entry);
@@ -196,19 +214,22 @@ export function createSignInWatch(io: SignInWatchIo) {
     return entry;
   }
 
-  /** The run line and the script files it names, then the ones those name (two levels, SCRIPT_FILES_MAX), in lower case. */
+  /** The run line and the script files it names, then the ones those name (three levels: a wrapper, its check, the check's reader; SCRIPT_FILES_MAX), in lower case. */
   async function textsOf(check: { run: string; cwd?: string }): Promise<string[]> {
     const ctx = { home: io.home, cwd: check.cwd || io.home };
     const texts = [check.run.toLowerCase()];
     const seen = new Set<string>();
+    let read = 0;
     let next = scriptPathsOf(check.run, ctx);
-    for (let depth = 0; depth < 2 && next.length; depth++) {
+    for (let depth = 0; depth < 3 && next.length; depth++) {
       const found: string[] = [];
       for (const p of next) {
-        if (seen.has(p) || seen.size >= SCRIPT_FILES_MAX) continue;
+        if (seen.has(p) || read >= SCRIPT_FILES_MAX || seen.size >= PATHS_LOOKED_MAX) continue;
         seen.add(p);
         const file = await fileOf(p, ctx);
-        if (!file || !file.lower) continue;
+        if (!file) continue;
+        read++;
+        if (!file.lower) continue;
         texts.push(file.lower);
         found.push(...file.paths);
       }
