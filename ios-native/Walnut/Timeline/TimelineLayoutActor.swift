@@ -91,6 +91,10 @@ actor TimelineLayoutActor {
     /// The id of the last history row while the turn streamed: at its end, the
     /// rows after it are the reply the store painted, and nothing before them is.
     private var liveLastRowID: String?
+    /// The streaming turn's last build ended on its activity row. That row leaves with the turn, and
+    /// everything a reader at the end was looking at fell by its height (2026-12-24, the web's
+    /// working line did the same): its place stays, empty, until the next turn's row takes it.
+    private var activityRoomHeld = false
 
     /// Submit the newest input. `onSnapshot` is invoked (on the actor) for
     /// every COMPLETED build — the caller hops to the main queue itself.
@@ -173,6 +177,7 @@ actor TimelineLayoutActor {
             settledTurnKinds = [:]
             liveTailKey = nil
             liveLastRowID = nil
+            activityRoomHeld = false
             cacheScope = input.scope
         }
         if !ahead { applyRichHeightChanges() }
@@ -466,6 +471,7 @@ actor TimelineLayoutActor {
             )
             headCache = live.headCache
             rows.append(contentsOf: live.rows)
+            if case .activity? = live.rows.last?.content { activityRoomHeld = true } else { activityRoomHeld = false }
         } else {
             headCache = nil
             // The reasoning row OUTLIVES the turn, on purpose: the stores clear
@@ -481,6 +487,10 @@ actor TimelineLayoutActor {
                 rows.append(contentsOf: builder.loneLiveThinkingRows(
                     liveThinking: input.liveThinking, width: input.width, scope: input.scope,
                     expandedRowIDs: input.expandedRowIDs, running: false))
+            }
+            if activityRoomHeld {
+                rows.append(TimelineRow(id: TimelineScope.namespace(input.scope, "live-activity"), revision: 0,
+                                        content: .activityRoom, height: TimelineMetrics.activityHeight))
             }
         }
         rows.append(contentsOf: afterLiveRows)

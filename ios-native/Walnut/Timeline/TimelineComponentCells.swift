@@ -200,6 +200,8 @@ enum TimelineHostedCell {
             ThinkingRow(activity: activity)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
+        case .activityRoom:
+            Color.clear.accessibilityHidden(true)
         case .failedNotice(let notice):
             // Waiting (an automatic retry is pending) reads as amber + a
             // progress spinner: the message is genuinely not delivered, but

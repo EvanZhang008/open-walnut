@@ -273,6 +273,8 @@ enum TimelineRowContent {
     case truncationChip
     /// Shimmering activity row while the agent thinks / runs tools.
     case activity(String?)
+    /// The activity row's place once its turn is over: as high, empty (the web's LineRoom).
+    case activityRoom
     /// "Load earlier messages" button above the oldest row held (the Personal
     /// AI chat, and a session transcript the server pages).
     case loadEarlier(TimelineLoadEarlierState)
@@ -333,6 +335,7 @@ extension TimelineRowContent {
         case .richIsland: return "richIsland"
         case .truncationChip: return "truncationChip"
         case .activity: return "activity"
+        case .activityRoom: return "activityRoom"
         case .loadEarlier: return "loadEarlier"
         }
     }
@@ -449,7 +452,7 @@ extension TimelineRowContent {
         case .richIsland(_, let key, let complete):
             hasher.combine(key)
             hasher.combine(complete)
-        case .truncationChip:
+        case .truncationChip, .activityRoom:
             break // constant content
         case .loadEarlier(let state):
             hasher.combine(state)

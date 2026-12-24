@@ -229,6 +229,30 @@ final class TimelineIdentityTests: XCTestCase {
         XCTAssertTrue(snapshot.rows.contains { TimelineScope.stripScope($0.id) == "live-activity" })
     }
 
+    /// A turn's end takes the activity row away; its place stays, once, until the next turn's row
+    /// takes it, so nothing above it moves. A conversation opened at rest never had one.
+    func testATurnsEndKeepsTheActivityRowsPlace() async {
+        func ends(_ snapshot: TimelineSnapshot) -> [String] {
+            snapshot.rows.filter { TimelineScope.stripScope($0.id) == "live-activity" }.map(\.content.reuseKind)
+        }
+        let engine = TimelineLayoutActor()
+        let messages = positional(user: "alpha question one", assistant: "alpha answer one")
+        let atRest = await engine.buildSnapshot(input(messages, scope: "conv-p"))
+        XCTAssertEqual(ends(atRest), [])
+        for _ in 0..<3 {
+            var live = input(messages, scope: "conv-p")
+            live.streaming = true
+            live.liveText = "streaming this answer now"
+            let running = await engine.buildSnapshot(live)
+            XCTAssertEqual(ends(running), ["activity"])
+            let over = await engine.buildSnapshot(input(messages, scope: "conv-p"))
+            XCTAssertEqual(ends(over), ["activityRoom"])
+            XCTAssertEqual(over.rows.last?.height, running.rows.last?.height)
+        }
+        let other = await engine.buildSnapshot(input(messages, scope: "conv-q"))
+        XCTAssertEqual(ends(other), [], "the place belongs to the conversation that had the row")
+    }
+
     /// Scoping must not break the row-id → message-id mapping every row ACTION
     /// goes through (retry / discard / copy): a scoped id that still carried its
     /// prefix would never match a store message and the retry would no-op.
