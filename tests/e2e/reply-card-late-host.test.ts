@@ -335,6 +335,6 @@ describe('S4: his message elsewhere between a late end and its hearing is no sig
     expect(m.answer?.text).toContain('About three months')
     expect(Date.parse(m.answer!.filedAt!)).toBeGreaterThan(Date.parse(file.threads.find((x) => x.id === other.thread)!.messages[0]!.at))
     expect(exchangesOf(t).at(-1)?.known).toBe(false)
-    expect(settleVerdict(t, file, { now: Date.now() })).toEqual({ closes: false, why: 'not_seen_since' })
+    expect(settleVerdict(t, file, { now: Date.now() })).toEqual({ closes: false, why: 'not_seen_on_card' })
   }, 120_000)
 })

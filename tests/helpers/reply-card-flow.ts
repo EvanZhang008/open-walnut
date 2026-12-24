@@ -77,13 +77,14 @@ export async function startFlow(opts: { sid: string; title: string; project: str
 
 /**
  * The leader restarts on the same data: its server stops, `forget` drops what only its memory held
- * (as a new process starts with none), and a new server starts on the same home and session.
+ * (as a new process starts with none; it may write what changed on disk while the server was down),
+ * and a new server starts on the same home and session.
  */
-export async function restartFlow(forget: () => void): Promise<void> {
+export async function restartFlow(forget: () => void | Promise<void>): Promise<void> {
   await settleStatusQuestion(flow.sid, 10_000)
   const fake = (sessionRunner as unknown as { sessions: Map<string, unknown> }).sessions.get(flow.sid)
   await stopServer()
-  forget()
+  await forget()
   const server = await startServer({ port: 0, dev: true })
   flow.base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   if (fake) (sessionRunner as unknown as { sessions: Map<string, unknown> }).sessions.set(flow.sid, fake)
