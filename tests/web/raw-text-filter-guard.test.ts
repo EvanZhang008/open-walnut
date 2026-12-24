@@ -81,6 +81,7 @@ describe('only the raw view\'s read serves an assistant row\'s raw text', () => 
     'src/core/session-hooks/builtins.ts': 'IN: a hook reads a reply\'s text',
     'src/core/session-projection.ts': 'IN: builds the phone\'s rows field by field, copies no raw field',
     'src/core/sessions/context-full-recovery.ts': 'IN: reads the turn\'s words',
+    'src/core/sessions/copy-source.ts': 'IN: a door that makes a copy reads the id of the last row its source shows, hands out no row',
     'src/core/sessions/engine-switch-context.ts': 'IN: renders the carried context from `text`',
     'src/core/sessions/engine-switch-io.ts': 'IN: reads rows for a switch',
     'src/core/sessions/fork-prefix.ts': 'IN: a fork\'s ancestors; joins into the rows of readSessionRichHistory, which strips',
