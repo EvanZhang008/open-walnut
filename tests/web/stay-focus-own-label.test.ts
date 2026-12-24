@@ -73,12 +73,13 @@ describe('focusOwnLabel: the label of the box he pressed', () => {
     expect(d.document.activeElement, 'the held approval\'s own label, never the page').toBe(d.$('label-ap'))
   })
 
-  it('a card press: its own label, else nothing of a box greyed before', () => {
+  it('a card press: its own label, else the card itself, nothing of a box greyed before', () => {
     const d = drawn()
     d.set(null)
     focusOwnLabel(d.card)
     for (let i = 0; i < 25; i++) frame()
-    expect(d.document.activeElement, 'never A\'s Undo').toBe(d.document.body)
+    // 2026-12-24: with no label of its own the card takes the focus, never the page (the list then gave it to another card).
+    expect(d.document.activeElement, 'never A\'s Undo, never the page').toBe(d.card)
   })
 
   it('a field he moved to is his: neither the label nor the Undo after it takes the focus from it (r2 m7a)', () => {

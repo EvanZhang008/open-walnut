@@ -27,9 +27,12 @@ const GREYS: Readonly<Record<string, (typeof RULES)[number]>> = {
 }
 
 /** The hook's callbacks, each from its `useLeanCallback(` to the next one. */
-const callbacks = HOOK.split(/\n\s*const \w+ = useLeanCallback\(/).slice(1)
+const END = HOOK.indexOf('\nconst holdsChoice')
+const callbacks = HOOK.slice(0, END).split(/\n\s*const \w+ = useLeanCallback\(/).slice(1)
 
 describe('every key that greys a card has a focus rule', () => {
+  it('the hook is read up to its end', () => { expect(END).toBeGreaterThan(0); expect(callbacks.length).toBeGreaterThan(8) })
+
   it('every greying function of the model is in the list', () => {
     const exported = [...MODEL.matchAll(/^export function (stay[A-Z]\w*|boxPressMoved)\(/gm)].map((m) => m[1]!)
     const used = [...new Set([...HOOK.matchAll(/\b(stay[A-Z]\w*|boxPressMoved)\(h\.m/g)].map((m) => m[1]!))]
