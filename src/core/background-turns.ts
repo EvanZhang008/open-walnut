@@ -79,7 +79,7 @@ export const TURN_ORDER = [
   'change-watch', 'pr-watch', 'budget-letters', 'history-ready', 'title-reconciler', 'host-learning', 'pin-retirement',
 ] as const
 /** Nobody reads what these do: the collectors, then the prunes of month-old rows, then work done ahead of its first use. */
-export const TURN_LAST = ['usage-collect', 'workspace-merge-recheck', 'applied-ops-prune', 'handed-lines-prune', 'thread-benchmark', 'plugin-packages'] as const
+export const TURN_LAST = ['usage-collect', 'workspace-merge-recheck', 'applied-ops-prune', 'handed-lines-prune', 'thread-benchmark', 'mirror-evict', 'plugin-packages'] as const
 
 export type ReleaseTurn = () => void
 

@@ -58,6 +58,9 @@ export const DELAYED_STARTUP_STEPS: Record<string, DelayedStep> = {
     timers: 1, writes: 'tasks', why: 'unpins the completed tasks finished more than the retirement days ago',
     run: async () => (await import('../../../src/core/task-pin-retirement.js')).sweepPinRetirement(),
   },
+  'section:Static files (production only)': {
+    timers: 1, writes: 'none', why: 'the web-asset mirror\'s first eviction pass, five minutes after the start: deletes old builds under cache/web-static, no row',
+  },
   'section:Init SubagentRunner + SessionRunner': {
     timers: 1, writes: 'none', why: 'a test-only wait (WALNUT_TEST_RUNNER_INIT_DELAY_MS) before the runners start',
   },

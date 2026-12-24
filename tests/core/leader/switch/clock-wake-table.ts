@@ -185,7 +185,7 @@ export const WAKE_CLOCKS: Record<string, Wake[]> = {
   'src/web/routes/browser-tab-tidy.ts': [UNREAD],
   'src/web/routes/chat-turn-relay.ts': [UNREAD],
   'src/web/routes/session-chat.ts': [UNREAD],
-  'src/web/server.ts': [UNREAD, UNREAD, UNREAD, ['turn', 'runPeriodic(\'pin-retirement\')'], ['turn', 'runPeriodic(\'budget-letters\')'], ['turn', 'runPeriodic(\'usage-collect\'), last in the order'], UNREAD, UNREAD],
+  'src/web/server.ts': [['turn', 'runPeriodic(\'mirror-evict\'), with the prunes at the end of the order'], UNREAD, UNREAD, UNREAD, ['turn', 'runPeriodic(\'pin-retirement\')'], ['turn', 'runPeriodic(\'budget-letters\')'], ['turn', 'runPeriodic(\'usage-collect\'), last in the order'], UNREAD, UNREAD],
   'src/web/session-stream-buffer.ts': [UNREAD],
   'src/web/sse-channels.ts': [UNREAD, UNREAD],
   'src/web/v1-forward/proxy.ts': [UNREAD],

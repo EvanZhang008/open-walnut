@@ -209,7 +209,7 @@ describe('the sweeps over many files and a start\'s marker make no sync fs call'
   // 2026-12-14: synchronous, the mirror's copy, size walk and eviction held a host server's start
   // 1,853 ms (src/web/static-mirror.ts; tests/web/static-mirror-start-loop.test.ts holds the start).
   it('the web-asset mirror\'s refresh (copy in, size walk, eviction) reads the disk off the loop', async () => {
-    const { refreshStaticMirror } = await import('../../src/web/static-mirror.js')
+    const { refreshStaticMirror, evictStaticMirror, RECONNECT_GRACE_MS } = await import('../../src/web/static-mirror.js')
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sync-fs-ratchet-mirror-'))
     try {
       const staticDir = path.join(tmp, 'static')
@@ -240,9 +240,10 @@ describe('the sweeps over many files and a start\'s marker make no sync fs call'
           return orig.apply(this, a)
         } as never)
       }
-      const r = await refreshStaticMirror({ staticDir, mirrorDir, maxGenerations: 6 })
+      const copy = await refreshStaticMirror({ staticDir, mirrorDir })
+      const r = await evictStaticMirror({ staticDir, mirrorDir, maxGenerations: 6, windows: () => new Map(), sinceStartMs: () => RECONNECT_GRACE_MS })
       vi.restoreAllMocks()
-      expect(r.copied).toBe(true)
+      expect(copy.copied).toBe(true)
       expect(r.evicted).toBe(2)
       expect(fs.readdirSync(path.join(mirrorDir, 'gens')).sort()).toEqual(['NEW', 'OLD2', 'OLD3', 'OLD4', 'OLD5', 'legacy-LEGACY'])
       expect(calls, 'a sync fs call in the mirror\'s refresh holds the server loop for the whole tree').toEqual([])

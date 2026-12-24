@@ -116,8 +116,8 @@ describe('the web-asset mirror in a server start', () => {
       await startServer({ port: 0, dev: false })
       await _startStepsSettledForTesting()
       // The server's own pass comes RECONNECT_GRACE_MS after the start: the same call, now.
-      const { evictStaticMirror } = await import('../../src/web/static-mirror.js')
-      await evictStaticMirror({ staticDir, mirrorDir, windows: () => new Map() })
+      const { evictStaticMirror, RECONNECT_GRACE_MS } = await import('../../src/web/static-mirror.js')
+      await evictStaticMirror({ staticDir, mirrorDir, windows: () => new Map(), sinceStartMs: () => RECONNECT_GRACE_MS })
       tick()
     } finally {
       clearInterval(probe)
@@ -132,13 +132,13 @@ describe('the web-asset mirror in a server start', () => {
     const byId = new Map(profile.nodes.map((n) => [n.id, n]))
     const parent = new Map<number, number>()
     for (const n of profile.nodes) for (const c of n.children ?? []) parent.set(c, n.id)
-    // 'mirror': a frame of static-mirror.ts on the stack; 'other': another module's code; 'none': no
+    // 'mirror': a frame of static-mirror.ts or one of its two modules (-generations, -eviction) on the stack; 'other': another module's code; 'none': no
     // frame with a source (the collector, the runtime's own work), which neither ends nor extends a run.
     const kindOf = (id: number): 'mirror' | 'other' | 'none' => {
       let code = false
       for (let at: number | undefined = id; at !== undefined; at = parent.get(at)) {
         const url = byId.get(at)!.callFrame.url
-        if (url.endsWith('src/web/static-mirror.ts')) return 'mirror'
+        if (/src\/web\/static-mirror(-[a-z]+)?\.ts$/.test(url)) return 'mirror'
         if (url) code = true
       }
       return code ? 'other' : 'none'

@@ -311,7 +311,7 @@ export const SLOW_GUARD_SOURCES: Readonly<Record<string, readonly string[]>> = {
     'src/core/org/thread-follow.ts', 'src/core/org/thread-answers.ts', 'src/core/org/thread-reply.ts', 'src/core/org/node-view.ts',
     'src/core/boards/choice-threads.ts', 'src/core/human-inbox/letter-threads.ts', 'src/core/search/thread-index.ts', 'src/core/user-status-sync.ts',
   ],
-  'tests/web/static-mirror-start-loop.test.ts': ['src/web/static-mirror.ts', 'src/web/static-mirror-eviction.ts', 'src/web/server.ts'],
+  'tests/web/static-mirror-start-loop.test.ts': ['src/web/static-mirror.ts', 'src/web/static-mirror-eviction.ts', 'src/web/static-mirror-generations.ts', 'src/web/server.ts'],
   'tests/core/notes-index-loop-budget.test.ts': [
     'src/core/notes-index.ts', 'src/core/notes-indexer.ts', 'src/core/attachment-text.ts', 'src/web/routes/notes-v2.ts',
     'src/core/mention-sources/notes-source.ts', 'src/core/mention-sources/run.ts', 'src/lib/sqlite-read-worker.ts',

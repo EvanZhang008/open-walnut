@@ -667,15 +667,17 @@ gone from the server (the recovery above, never over unsaved text), one whose pr
 that holds too much memory. One exception stands: the Mac app on WebKit loads the console's root again
 in its open page when a server it owns restarts, without asking about unsaved text
 (`desktop/main.swift` `loadWebUI`); the Mac app on Chromium leaves the page to connect again. A name no build ever had still 404s: the client's reload recovery needs that to stay
-loud. **A build an open window runs is never evicted** (`src/web/static-mirror-eviction.ts`
+loud. **A build a connected window runs is not evicted** (`src/web/static-mirror-eviction.ts`
 `planEviction`, 2026-12-24): the windows are `webWindowBundles()`, each socket's `?bundle=`, forgotten
-when the socket closes or misses a 30 s ping; the count, age and size rules below judge only the builds
-no window runs, oldest stamp first (a build's stamp is when it went live or when a pass last saw a
-window on it). The whole mirror is capped at 2 GiB (`MAX_MIRROR_BYTES`); over it a build in use goes
-last, logged at warn with its id. The start only copies the build in: the server evicts 5 minutes
-later, once its windows have connected again (`RECONNECT_GRACE_MS`), then every 30 minutes, and
-`scripts/web-swap.mjs`, which cannot see the windows, never evicts. Two traps the mirror's shape encodes: eviction counts BUILDS (keep the newest 32, floor 2, then
-72h / 256MB, which is reached first at about 16 builds, a file two builds share being one hard link counted once), never file mtimes, because `cpSync` stamps copy time and an mtime clock deletes a
+when the socket closes or misses a 30 s ping. A window that is not connected (a lid closed, a phone in
+the background) pins nothing: its build is kept like any build no window runs, for 72 hours after the
+last pass that saw the window, within 80 builds and 1,280 MB (72 hours of 25 deploys a day at 16 MB
+each). One exception: the whole mirror is capped at 2 GiB (`MAX_MIRROR_BYTES`); over it the builds no
+window runs go first and a build in use last, logged at warn with its id. `refreshStaticMirror` (the
+start, `scripts/web-swap.mjs`) only copies the build in; `evictStaticMirror` must be given the windows
+and the time since the start, and the server runs it 5 minutes after its start, once its windows have
+connected again (`RECONNECT_GRACE_MS`), then every 30 minutes. Two traps the mirror's shape encodes: eviction counts BUILDS (of those no window runs: keep the newest 80, floor 2, then
+72h / 1,280MB, a file two builds share being one hard link counted once), never file mtimes, because `cpSync` stamps copy time and an mtime clock deletes a
 build's chunks in the very refresh that makes them previous; and eviction NEVER consults the primary,
 because the failure this mirror exists for (a deploy stage swept from under a live server) removes
 FILES while the directory still lists, and a pruner diffing against that would delete almost

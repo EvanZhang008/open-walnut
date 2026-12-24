@@ -732,8 +732,9 @@ let leaderChannelsStop: Promise<(() => void) | null> | null = null
 let startHeal: Promise<unknown> | null = null
 /** The web-asset mirror's refresh the start began (static-mirror.ts): it goes on after the start. */
 let staticMirrorRefresh: Promise<void> | null = null
-/** The mirror's eviction passes (static-mirror-eviction.ts): the first one after the start, then the repeating one. */
-let staticMirrorEvictTimers: Array<ReturnType<typeof setTimeout>> = []
+/** The mirror's eviction passes (static-mirror-eviction.ts), and the timer of the first one after the start. */
+let staticMirrorEvictHandle: import('../core/periodic-task.js').PeriodicHandle | null = null
+let staticMirrorFirstPass: ReturnType<typeof setTimeout> | null = null
 /**
  * Tests: once the start's later steps have settled: its heal chain, the leader side of the session
  * channels, what that side's start set going without waiting (leader-boot.ts), and the web-asset
@@ -4046,28 +4047,25 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         })
       }
     }
-    // The start copies the build in and evicts nothing: no window has connected again yet, so the
-    // server would evict the build one of them runs. The eviction is the passes below.
-    const refresh = refreshStaticMirror({ staticDir, mirrorDir, evict: false, onRoots })
+    // The start copies the build in. It evicts nothing: no window has connected again yet, so the
+    // server would evict the build one of them runs. The eviction is the passes below: the first
+    // once the windows had time to connect again, then one every EVICT_EVERY_MS.
+    const refresh = refreshStaticMirror({ staticDir, mirrorDir, onRoots })
     staticMirrorRefresh = refresh.then(reportMirror)
     const mirrorStartedAt = Date.now()
-    const evictPass = (): void => {
-      // The mirror is under the home: not in a leader switch's stop.
+    const { runPeriodic } = await import('../core/periodic-task.js')
+    staticMirrorEvictHandle = runPeriodic('mirror-evict', EVICT_EVERY_MS, 60_000, async () => {
+      // The mirror is under the home: not in a leader switch's stop (asked once the turn is granted).
       if (homeWritesStopped()) return
       const pass = evictStaticMirror({
         staticDir, mirrorDir, onRoots, windows: webWindowBundles, sinceStartMs: () => Date.now() - mirrorStartedAt,
       }).then(reportMirror)
       // A stop in the process waits for the pass under way, as for the start's refresh.
       staticMirrorRefresh = Promise.all([staticMirrorRefresh, pass]).then(() => {})
-    }
-    const firstPass = setTimeout(() => {
-      evictPass()
-      const later = setInterval(evictPass, EVICT_EVERY_MS)
-      later.unref()
-      staticMirrorEvictTimers.push(later)
-    }, RECONNECT_GRACE_MS + 1_000)
-    firstPass.unref()
-    staticMirrorEvictTimers.push(firstPass)
+      await pass
+    })
+    staticMirrorFirstPass = setTimeout(() => staticMirrorEvictHandle?.kick(), RECONNECT_GRACE_MS + 1_000)
+    staticMirrorFirstPass.unref()
     await Promise.race([firstListing, refresh])
     const mirrorReady = () => mirrorRoots.length > 0
 
@@ -9066,8 +9064,10 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   // ahead of the user's data below, and a refresh cut short is safe (no generation is named before its
   // rename, and the next one sweeps what it left). A stop in the process waits for it (in a test, nothing
   // of this server writes the mirror after its stop), as the next start's refresh would anyway.
-  for (const timer of staticMirrorEvictTimers) clearTimeout(timer)
-  staticMirrorEvictTimers = []
+  if (staticMirrorFirstPass) clearTimeout(staticMirrorFirstPass)
+  staticMirrorFirstPass = null
+  staticMirrorEvictHandle?.stop()
+  staticMirrorEvictHandle = null
   if (!opts.endsProcess) await shutdownStep('web-asset mirror refresh', () => staticMirrorRefresh ?? Promise.resolve(), { budgetMs: 5_000 })
   staticMirrorRefresh = null
   // A person's message a send filed under Threads after it answered (core/org/thread-filings.ts): written before the stop.

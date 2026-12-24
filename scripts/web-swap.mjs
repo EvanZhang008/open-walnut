@@ -180,8 +180,8 @@ async function main() {
   if (now.mirrorDir) {
     try {
       const { refreshStaticMirror } = await import('../src/web/static-mirror.ts')
-      // The copy only: this process cannot see which builds open windows run, the server evicts.
-      const r = await refreshStaticMirror({ staticDir: now.staticDir, mirrorDir: now.mirrorDir, evict: false })
+      // A copy: refreshStaticMirror evicts nothing (only the server, which sees the open windows, does).
+      const r = await refreshStaticMirror({ staticDir: now.staticDir, mirrorDir: now.mirrorDir })
       for (const w of r.warnings ?? []) console.error(`static mirror: ${w}`)
     } catch (err) {
       console.error(`Could not add the build to the static mirror (${err?.message ?? err}); its chunks go with this stage.`)

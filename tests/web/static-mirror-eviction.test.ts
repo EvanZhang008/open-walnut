@@ -15,10 +15,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import {
-  planEviction, MAX_MIRROR_BYTES, MAX_PREVIOUS_BYTES, RECONNECT_GRACE_MS, RETENTION_MS,
-  type PlannedGeneration,
+  planEviction, MAX_GENERATIONS, MAX_MIRROR_BYTES, MAX_PREVIOUS_BYTES, RECONNECT_GRACE_MS, RETENTION_MS,
+  type EvictionRule, type PlannedGeneration,
 } from '../../src/web/static-mirror-eviction'
-import { refreshStaticMirror, evictStaticMirror } from '../../src/web/static-mirror'
+import { refreshStaticMirror, evictStaticMirror, type MirrorEvictOptions } from '../../src/web/static-mirror'
 
 const MIN = 60 * 1000
 const HOUR = 60 * MIN
@@ -30,50 +30,60 @@ const chain = (names: string[], bytes = 16 * MB): PlannedGeneration[] =>
   names.map((id, i) => ({ id, stampedAt: NOW - i * HOUR, bytes }))
 const ids = (plan: Array<{ id: string }>) => plan.map((e) => e.id)
 const windowsOn = (...builds: string[]) => new Map(builds.map((b) => [b, 1]))
+/** The rule on a server whose windows had time to connect again, unless the case says otherwise. */
+const plan = (rule: Omit<EvictionRule, 'sinceStartMs'> & { sinceStartMs?: number }) => planEviction({ sinceStartMs: RECONNECT_GRACE_MS, ...rule })
 
 describe('planEviction', () => {
   it('keeps a build a window runs, whatever its age and however many builds came after it', () => {
-    const names = ['CUR', ...Array.from({ length: 40 }, (_, i) => `B${i}`), 'ANCIENT']
-    const generations = chain(names, 1 * MB)
+    const names = ['CUR', ...Array.from({ length: 90 }, (_, i) => `B${i}`), 'ANCIENT']
+    const generations = chain(names, 1 * MB).map((g, i) => ({ ...g, stampedAt: NOW - i * MIN }))
     generations[generations.length - 1]!.stampedAt = NOW - 30 * 24 * HOUR
-    const plan = planEviction({ generations, windows: windowsOn('ANCIENT', 'B39'), now: NOW })
-    expect(ids(plan)).not.toContain('ANCIENT')
-    expect(ids(plan)).not.toContain('B39')
-    // The builds no window runs are still held to the count: 32 with the current one.
-    expect(plan.every((e) => !e.inUse && e.why === 'count')).toBe(true)
-    expect(40 - 1 - plan.length).toBe(31)
+    const evicted = plan({ generations, windows: windowsOn('ANCIENT', 'B89'), now: NOW })
+    expect(ids(evicted)).not.toContain('ANCIENT')
+    expect(ids(evicted)).not.toContain('B89')
+    // The 89 builds no window runs are still held to the count, the current one with them.
+    expect(evicted.every((e) => !e.inUse && e.why === 'count')).toBe(true)
+    expect(1 + 89 - evicted.length).toBe(MAX_GENERATIONS)
   })
 
   it('evicts the builds no window runs oldest first, by count, age and size', () => {
     const generations = chain(['CUR', 'A', 'B', 'C', 'D'])
-    expect(planEviction({ generations, windows: new Map(), now: NOW, maxGenerations: 3 }))
+    expect(plan({ generations, windows: new Map(), now: NOW, maxGenerations: 3 }))
       .toEqual([{ id: 'D', inUse: false, why: 'count' }, { id: 'C', inUse: false, why: 'count' }])
-    expect(planEviction({ generations, windows: new Map(), now: NOW, retentionMs: 2.5 * HOUR }))
+    expect(plan({ generations, windows: new Map(), now: NOW, retentionMs: 2.5 * HOUR }))
       .toEqual([{ id: 'D', inUse: false, why: 'age' }, { id: 'C', inUse: false, why: 'age' }])
-    expect(planEviction({ generations, windows: new Map(), now: NOW, maxPreviousBytes: 40 * MB }))
+    expect(plan({ generations, windows: new Map(), now: NOW, maxPreviousBytes: 40 * MB }))
       .toEqual([{ id: 'D', inUse: false, why: 'size' }, { id: 'C', inUse: false, why: 'size' }])
   })
 
   it('never evicts the current build or the one before it for age or size', () => {
     const generations = chain(['CUR', 'PREV'], 400 * MB).map((g) => ({ ...g, stampedAt: NOW - 30 * 24 * HOUR }))
-    expect(planEviction({ generations, windows: new Map(), now: NOW })).toEqual([])
+    expect(plan({ generations, windows: new Map(), now: NOW })).toEqual([])
   })
 
   it('does not count a build in use against the builds no window runs', () => {
-    // 19 older builds of 16 MB: 304 MB, over the 256 MB. With four of them in use, the other
-    // fifteen hold 240 MB and all stay.
-    const generations = chain(['CUR', ...Array.from({ length: 19 }, (_, i) => `B${i}`)])
-    expect(ids(planEviction({ generations, windows: new Map(), now: NOW }))).toEqual(['B18', 'B17', 'B16'])
-    expect(planEviction({ generations, windows: windowsOn('B0', 'B5', 'B10', 'B18'), now: NOW })).toEqual([])
-    expect(MAX_PREVIOUS_BYTES).toBe(256 * MB)
+    // 19 older builds of 100 MB: 1,900 MB, over the 1,280 MB, so seven go. With four of them in use
+    // the other fifteen hold 1,500 MB and three go: never one a window runs.
+    const generations = chain(['CUR', ...Array.from({ length: 19 }, (_, i) => `B${i}`)], 100 * MB)
+    expect(ids(plan({ generations, windows: new Map(), now: NOW }))).toEqual(['B18', 'B17', 'B16', 'B15', 'B14', 'B13', 'B12'])
+    expect(plan({ generations, windows: windowsOn('B0', 'B5', 'B10', 'B18'), now: NOW }).map((e) => `${e.id}:${e.why}`))
+      .toEqual(['B17:size', 'B16:size', 'B15:size'])
+    expect(MAX_PREVIOUS_BYTES).toBe(1280 * MB)
+  })
+
+  it('keeps the build of a window that was away for a night: 72 hours of a busy day fit the count and the size', () => {
+    // 25 deploys a day for 72 hours: 75 builds of 16 MB, the oldest just under 72 hours old.
+    const names = ['CUR', ...Array.from({ length: 75 }, (_, i) => `B${i}`)]
+    const generations = names.map((id, i) => ({ id, stampedAt: NOW - i * (RETENTION_MS / 76), bytes: 16 * MB }))
+    expect(plan({ generations, windows: new Map(), now: NOW })).toEqual([])
   })
 
   it('evicts nothing before the windows had time to connect again after a restart', () => {
     const generations = chain(['CUR', 'A', 'B', 'C'])
     const over = { generations, windows: new Map<string, number>(), now: NOW, maxGenerations: 2 }
-    expect(planEviction({ ...over, sinceStartMs: 0 })).toEqual([])
-    expect(planEviction({ ...over, sinceStartMs: RECONNECT_GRACE_MS - 1 })).toEqual([])
-    expect(ids(planEviction({ ...over, sinceStartMs: RECONNECT_GRACE_MS }))).toEqual(['C', 'B'])
+    expect(plan({ ...over, sinceStartMs: 0 })).toEqual([])
+    expect(plan({ ...over, sinceStartMs: RECONNECT_GRACE_MS - 1 })).toEqual([])
+    expect(ids(plan({ ...over, sinceStartMs: RECONNECT_GRACE_MS }))).toEqual(['C', 'B'])
     // A page waits at most 30 s between two tries of its socket (web/src/api/ws.ts).
     expect(RECONNECT_GRACE_MS).toBeGreaterThanOrEqual(4 * 30_000)
   })
@@ -87,22 +97,22 @@ describe('planEviction', () => {
       { id: 'FREE-OLD', stampedAt: NOW - 3 * HOUR, bytes: 40 * MB },
     ]
     const windows = windowsOn('USED')
-    expect(planEviction({ generations, windows, now: NOW, maxMirrorBytes: 130 * MB }))
+    expect(plan({ generations, windows, now: NOW, maxMirrorBytes: 130 * MB }))
       .toEqual([{ id: 'FREE-OLD', inUse: false, why: 'disk' }])
     // The floor of two yields to the disk cap before a build in use does.
-    expect(planEviction({ generations, windows, now: NOW, maxMirrorBytes: 90 * MB }))
+    expect(plan({ generations, windows, now: NOW, maxMirrorBytes: 90 * MB }))
       .toEqual([{ id: 'FREE-OLD', inUse: false, why: 'disk' }, { id: 'FREE-NEW', inUse: false, why: 'disk' }])
   })
 
   it('evicts a build in use only when nothing else gets under the disk cap, fewest windows first, never the current build', () => {
     const generations = chain(['CUR', 'TWO-WINDOWS', 'ONE-WINDOW', 'FREE'], 40 * MB)
     const windows = new Map([['TWO-WINDOWS', 2], ['ONE-WINDOW', 1], ['CUR', 3]])
-    expect(planEviction({ generations, windows, now: NOW, maxMirrorBytes: 90 * MB })).toEqual([
+    expect(plan({ generations, windows, now: NOW, maxMirrorBytes: 90 * MB })).toEqual([
       { id: 'FREE', inUse: false, why: 'disk' },
       { id: 'ONE-WINDOW', inUse: true, why: 'disk' },
     ])
     // A cap below the current build alone evicts every other build and stops there.
-    expect(ids(planEviction({ generations, windows, now: NOW, maxMirrorBytes: 1 }))).toEqual(['FREE', 'ONE-WINDOW', 'TWO-WINDOWS'])
+    expect(ids(plan({ generations, windows, now: NOW, maxMirrorBytes: 1 }))).toEqual(['FREE', 'ONE-WINDOW', 'TWO-WINDOWS'])
   })
 
   it('holds a real mirror: 46 builds in use that share nothing fit under the cap', () => {
@@ -110,19 +120,19 @@ describe('planEviction', () => {
     const BUILD = 39_317_670
     const used = Array.from({ length: 46 }, (_, i) => `USED${i}`)
     const generations = chain(['CUR', ...used], BUILD)
-    expect(planEviction({ generations, windows: windowsOn(...used), now: NOW })).toEqual([])
+    expect(plan({ generations, windows: windowsOn(...used), now: NOW })).toEqual([])
     expect(47 * BUILD).toBeLessThanOrEqual(MAX_MIRROR_BYTES)
-    // The cap is a small part of the smallest disk this runs on (26 GiB free).
-    expect(MAX_MIRROR_BYTES).toBeLessThanOrEqual(0.08 * 26 * 1024 * MB)
+    // The builds no window runs always fit under the cap beside the current build.
+    expect(BUILD + MAX_PREVIOUS_BYTES).toBeLessThan(MAX_MIRROR_BYTES)
   })
 
   it('releases a build when its last window is gone: it is judged like any other from then on', () => {
     const generations = chain(['CUR', 'A', 'B', 'WAS-USED'])
     generations[3]!.stampedAt = NOW - RETENTION_MS - HOUR
-    expect(planEviction({ generations, windows: windowsOn('WAS-USED'), now: NOW })).toEqual([])
-    expect(planEviction({ generations, windows: new Map([['WAS-USED', 0]]), now: NOW }))
+    expect(plan({ generations, windows: windowsOn('WAS-USED'), now: NOW })).toEqual([])
+    expect(plan({ generations, windows: new Map([['WAS-USED', 0]]), now: NOW }))
       .toEqual([{ id: 'WAS-USED', inUse: false, why: 'age' }])
-    expect(planEviction({ generations, windows: new Map(), now: NOW }))
+    expect(plan({ generations, windows: new Map(), now: NOW }))
       .toEqual([{ id: 'WAS-USED', inUse: false, why: 'age' }])
   })
 })
@@ -148,14 +158,18 @@ describe('the mirror under the rule', () => {
     const t = new Date(Date.now() - msAgo)
     fs.utimesSync(path.join(mirrorDir, 'gens', id), t, t)
   }
-  /** Builds `names` land one after the other, each copied in as a server's start does: no eviction. */
+  /** Builds `names` land one after the other, each copied in as a server's start does. */
   const land = async (names: string[], bytes = 1000) => {
     for (const [i, name] of names.entries()) {
       writeBuild(name, bytes)
-      await refreshStaticMirror({ staticDir, mirrorDir, evict: false })
+      await refreshStaticMirror({ staticDir, mirrorDir })
       backdate(name, (names.length - i) * HOUR)
     }
   }
+  /** One eviction pass of a server whose windows had time to connect again: no window, unless the case says. */
+  const pass = (opts: Partial<MirrorEvictOptions> = {}) =>
+    evictStaticMirror({ staticDir, mirrorDir, windows: () => new Map(), sinceStartMs: () => RECONNECT_GRACE_MS, ...opts })
+  const workDirs = () => gens().filter((g) => g.includes('.partial-') || g.includes('.evicting-'))
 
   beforeEach(() => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-mirror-in-use-'))
@@ -165,18 +179,50 @@ describe('the mirror under the rule', () => {
   })
   afterEach(() => { fs.rmSync(tmp, { recursive: true, force: true }) })
 
-  it('a refresh told not to evict copies the build in and deletes nothing', async () => {
+  it('a refresh copies the build in and deletes nothing, however old or many the others are', async () => {
     await land(['A', 'B', 'C', 'D'])
-    const r = await refreshStaticMirror({ staticDir, mirrorDir, evict: false, maxGenerations: 2 })
+    backdate('A', 100 * 24 * HOUR)
+    writeBuild('E')
+    const r = await refreshStaticMirror({ staticDir, mirrorDir })
+    expect(r.copied).toBe(true)
     expect(r.evicted).toBe(0)
+    expect(gens()).toEqual(['A', 'B', 'C', 'D', 'E'])
+    expect(path.basename(r.indexRoot!)).toBe('E')
+    // The pass is what evicts: A is past the 72 hours.
+    expect((await pass()).evictions).toEqual([{ id: 'A', inUse: false, why: 'age' }])
+  })
+
+  it('a copy that fails leaves nothing of itself in the mirror', async () => {
+    await land(['A'])
+    writeBuild('B')
+    const unreadable = path.join(staticDir, 'assets', 'chunk-B.js')
+    fs.chmodSync(unreadable, 0o000)
+    try {
+      const r = await refreshStaticMirror({ staticDir, mirrorDir })
+      // A process that may read every file (root) copies it all the same: nothing to check then.
+      if (r.copied) return
+      expect(r.warnings.some((w) => w.startsWith('copy:'))).toBe(true)
+      expect(workDirs()).toEqual([])
+      expect(gens()).toEqual(['A'])
+    } finally { fs.chmodSync(unreadable, 0o644) }
+  })
+
+  it('does not evict a build a window connected to after the plan was made', async () => {
+    await land(['A', 'B', 'C', 'D'])
+    // The pass asks for the windows when it stamps, when it plans, and again before it removes each
+    // build. A's window connects between the plan and the removal.
+    let asked = 0
+    const windows = () => (++asked <= 2 ? new Map<string, number>() : windowsOn('A'))
+    const r = await pass({ maxGenerations: 3, windows })
+    expect(asked).toBeGreaterThanOrEqual(3)
+    expect(r.evictions).toEqual([])
     expect(gens()).toEqual(['A', 'B', 'C', 'D'])
-    expect(r.generations).toBe(4)
-    expect(path.basename(r.indexRoot!)).toBe('D')
+    expect(fs.existsSync(path.join(mirrorDir, 'gens', 'A', 'assets', 'chunk-A.js'))).toBe(true)
   })
 
   it('a pass keeps the build a window runs and evicts the ones no window runs', async () => {
     await land(['A', 'B', 'C', 'D'])
-    const r = await evictStaticMirror({ staticDir, mirrorDir, maxGenerations: 2, windows: () => windowsOn('A') })
+    const r = await pass({ maxGenerations: 2, windows: () => windowsOn('A') })
     expect(gens()).toEqual(['A', 'C', 'D'])
     expect(r.evictions).toEqual([{ id: 'B', inUse: false, why: 'count' }])
     expect(r.inUse).toBe(1)
@@ -189,7 +235,7 @@ describe('the mirror under the rule', () => {
     await land(['A', 'B', 'C'])
     const before = stampOf('A')
     const at = Date.now()
-    await evictStaticMirror({ staticDir, mirrorDir, now: () => at, windows: () => windowsOn('A') })
+    await pass({ now: () => at, windows: () => windowsOn('A') })
     expect(stampOf('A')).toBe(at - 1)
     expect(stampOf('A')).toBeGreaterThan(before)
     expect(stampOf('C')).toBe(at)
@@ -197,18 +243,18 @@ describe('the mirror under the rule', () => {
     expect(stampOf('B')).toBeLessThan(at - HOUR)
     // The next build's files link to the current build, never to the old one in use.
     writeBuild('D')
-    const r = await refreshStaticMirror({ staticDir, mirrorDir, evict: false })
+    const r = await refreshStaticMirror({ staticDir, mirrorDir })
     expect(path.basename(r.roots[0]!)).toBe('D')
     expect(path.basename(r.roots[1]!)).toBe('C')
   })
 
   it('a pass within the grace after a restart evicts nothing, the next one does', async () => {
     await land(['A', 'B', 'C', 'D'])
-    const early = await evictStaticMirror({ staticDir, mirrorDir, maxGenerations: 2, sinceStartMs: () => 30_000 })
+    const early = await pass({ maxGenerations: 2, sinceStartMs: () => 30_000 })
     expect(early.evicted).toBe(0)
     expect(gens()).toEqual(['A', 'B', 'C', 'D'])
     // The windows have connected again by the pass after the grace: one of them runs B.
-    const late = await evictStaticMirror({ staticDir, mirrorDir, maxGenerations: 2, sinceStartMs: () => RECONNECT_GRACE_MS, windows: () => windowsOn('B') })
+    const late = await pass({ maxGenerations: 2, sinceStartMs: () => RECONNECT_GRACE_MS, windows: () => windowsOn('B') })
     expect(late.evictions.map((e) => e.id)).toEqual(['A'])
     expect(gens()).toEqual(['B', 'C', 'D'])
   })
@@ -216,7 +262,7 @@ describe('the mirror under the rule', () => {
   it('releases a build once its last window is gone', async () => {
     await land(['A', 'B', 'C', 'D'])
     let windows = windowsOn('A')
-    await evictStaticMirror({ staticDir, mirrorDir, maxGenerations: 2, windows: () => windows })
+    await pass({ maxGenerations: 2, windows: () => windows })
     expect(gens()).toEqual(['A', 'C', 'D'])
     // Its window closes; three hours later two more builds have landed.
     windows = new Map()
@@ -224,8 +270,8 @@ describe('the mirror under the rule', () => {
     backdate('C', 2 * HOUR)
     backdate('D', 1 * HOUR)
     writeBuild('E')
-    await refreshStaticMirror({ staticDir, mirrorDir, evict: false })
-    const r = await evictStaticMirror({ staticDir, mirrorDir, maxGenerations: 3, windows: () => windows })
+    await refreshStaticMirror({ staticDir, mirrorDir })
+    const r = await pass({ maxGenerations: 3, windows: () => windows })
     expect(r.evictions).toEqual([{ id: 'A', inUse: false, why: 'count' }])
     expect(gens()).toEqual(['C', 'D', 'E'])
   })
@@ -233,7 +279,7 @@ describe('the mirror under the rule', () => {
   it('over the disk cap, evicts a build in use last and says which', async () => {
     await land(['A', 'B', 'C'], 100_000)
     // Three builds of about 100 KB each, plus the 5 KB they share: a cap of 150 KB leaves room for one.
-    const r = await evictStaticMirror({ staticDir, mirrorDir, maxMirrorBytes: 150_000, windows: () => windowsOn('A') })
+    const r = await pass({ maxMirrorBytes: 150_000, windows: () => windowsOn('A') })
     expect(r.evictions).toEqual([{ id: 'B', inUse: false, why: 'disk' }, { id: 'A', inUse: true, why: 'disk' }])
     expect(gens()).toEqual(['C'])
     expect(r.mirrorBytes).toBeLessThanOrEqual(150_000)
@@ -246,7 +292,7 @@ describe('the mirror under the rule', () => {
     const pair = path.join('assets', 'pair-ONLY.js')
     fs.writeFileSync(path.join(mirrorDir, 'gens', 'B', pair), 'p'.repeat(50_000))
     fs.linkSync(path.join(mirrorDir, 'gens', 'B', pair), path.join(mirrorDir, 'gens', 'A', pair))
-    const r = await evictStaticMirror({ staticDir, mirrorDir, maxMirrorBytes: 300_000, windows: () => new Map([['A', 2], ['B', 1]]) })
+    const r = await pass({ maxMirrorBytes: 300_000, windows: () => new Map([['A', 2], ['B', 1]]) })
     expect(r.evictions).toEqual([{ id: 'B', inUse: true, why: 'disk' }])
     expect(gens()).toEqual(['A', 'C'])
     expect(r.mirrorBytes).toBeGreaterThan(250_000)
@@ -258,40 +304,13 @@ describe('the mirror under the rule', () => {
     const live = path.join(mirrorDir, 'gens', `Z.partial-${process.ppid}-1`)
     const dead = path.join(mirrorDir, 'gens', 'Z.partial-2147483646-1')
     const own = path.join(mirrorDir, 'gens', `Z.evicting-${process.pid}-999999`)
-    for (const dir of [live, dead, own]) fs.mkdirSync(dir, { recursive: true })
-    await evictStaticMirror({ staticDir, mirrorDir })
-    expect(fs.existsSync(live)).toBe(true)
-    expect(fs.existsSync(dead)).toBe(false)
-    expect(fs.existsSync(own)).toBe(false)
-  })
-})
-
-describe('who may evict', () => {
-  const repo = process.cwd()
-  /** Every call of the mirror's two entry points in the server's and the scripts' code. */
-  const calls = (): Array<{ file: string; call: string }> => {
-    const out: Array<{ file: string; call: string }> = []
-    const walk = (dir: string) => {
-      for (const e of fs.readdirSync(path.join(repo, dir), { withFileTypes: true })) {
-        const rel = path.join(dir, e.name)
-        if (e.isDirectory()) { if (e.name !== 'node_modules') walk(rel); continue }
-        if (!/\.(ts|mjs|js|sh)$/.test(e.name) || rel === path.join('src', 'web', 'static-mirror.ts')) continue
-        const text = fs.readFileSync(path.join(repo, rel), 'utf-8')
-        for (const m of text.matchAll(/\b(?:refresh|evict)StaticMirror\(\{[\s\S]*?\}\)/g)) out.push({ file: rel, call: m[0] })
-      }
-    }
-    walk('src')
-    walk('scripts')
-    return out
-  }
-
-  it('every caller either sees the open windows or evicts nothing', () => {
-    const found = calls()
-    // The server's start, the server's pass, and the web-only deploy's script.
-    expect(found.length).toBeGreaterThanOrEqual(3)
-    for (const { file, call } of found) {
-      const sees = /\bwindows:\s*webWindowBundles\b/.test(call) && /\bsinceStartMs:/.test(call)
-      expect(sees || /\bevict:\s*false\b/.test(call), `${file}: ${call} would evict a build an open window runs: pass evict: false, or the windows and the time since the start`).toBe(true)
+    // A refresh sweeps them as a pass does: a server's start, five minutes before its first pass.
+    for (const sweep of [() => refreshStaticMirror({ staticDir, mirrorDir }), () => pass()]) {
+      for (const dir of [live, dead, own]) fs.mkdirSync(dir, { recursive: true })
+      await sweep()
+      expect(fs.existsSync(live)).toBe(true)
+      expect(fs.existsSync(dead)).toBe(false)
+      expect(fs.existsSync(own)).toBe(false)
     }
   })
 })

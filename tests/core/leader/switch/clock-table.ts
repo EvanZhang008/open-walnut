@@ -222,6 +222,7 @@ export const CLOCKS: Record<string, Clock[]> = {
   'src/web/routes/chat-turn-relay.ts': [['none', 'Keepalive every 60 s (KEEPALIVE_INTERVAL_MS) mirrors a frame over the daemon link; the silence watchdog (300 s, re-armed per frame) emits an SSE error. Memory/network;']],
   'src/web/routes/session-chat.ts': [['none', 'Every 5 s (REMOTE_POLL_MS) re-reads a remote session\'s subagent files through the daemon (readRemoteSubagentJsonls, team-reader.ts:768) and broadcasts new events; reads and network only.']],
   'src/web/server.ts': [
+    ['gated', 'the web-asset mirror\'s eviction pass: deletes old builds under cache/web-static (rebuildable) and stamps the ones open windows run'],
     ['gated', 'the static-root check: a vanish or return of the web assets writes a recovery notice (notifications)'],
     ['gated', 'the daily history compaction check: rewrites .git when due (also refused in a quiet home)'],
     ['gated', 'the session requests sweep: session-requests.json, held notices and the session queue when something is due'],
