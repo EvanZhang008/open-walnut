@@ -10,7 +10,7 @@
  * the counts never take the `working` lookup (tests/core/org/thread-groups-working.test.ts).
  */
 import { changedForHimAt, choiceLeftUnread, decidesHere, hasUnreadReply, inOneRead, listedForHim, nodeShared, orderedForHim, snoozedNow, threadAskText, watchingOf, watchedNow, type ThreadCounts, type ViewThread } from './thread-view.js';
-import { USER_STATE_LABELS } from '../user-status.js';
+import { STATUS5_WORDS } from './status-words.js';
 import { inAcknowledged, isKnown, placedSinceAck, resultOver } from './thread-known.js';
 import { doneGroupShown, doneKind, doneKindCounts } from './thread-done-kind.js';
 import { atWork, backingNode, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
@@ -35,10 +35,10 @@ export { branchesDrawn, moveTargets, parentLines, parentTarget, threadParents, t
  *   needs     Needs you: a question or a decision for him, a thread of a task below included (one
  *             listed above only because his reply is on its way there reads by its state)
  *   read      drawn under Needs you too (headOf): the agent finished and the result waits on the card for him to read (listed for him)
- *   working   Working: the node's move (new, working), or placed in Working from Acknowledged;
+ *   working   WIP: the node's move (new, working), or placed in Working from Acknowledged;
  *             with threads_working_by_task on and the callers' `working` lookup given, also a thread
  *             one of whose tasks is working now (thread-at-work.ts)
- *   waiting   Waiting / Snoozed: on something or someone or a time that is not at work now (pending,
+ *   waiting   Snoozed: on something or someone or a time that is not at work now (pending,
  *             asked in a task, a result he already read, or placed in Waiting from Acknowledged), or
  *             he snoozed it. Every way in names what it waits on (WAIT_REASONS)
  *   known     Acknowledged: a result he has read (resultOver), only while the folded Done group is not
@@ -56,7 +56,7 @@ export { branchesDrawn, moveTargets, parentLines, parentTarget, threadParents, t
 export type ThreadGroup = 'needs' | 'read' | 'working' | 'waiting' | 'known' | 'finished' | 'done' | 'archived';
 export const THREAD_GROUPS: readonly ThreadGroup[] = ['needs', 'read', 'working', 'waiting', 'known', 'finished', 'done', 'archived'];
 export const THREAD_GROUP_LABELS: Record<ThreadGroup, string> = {
-  needs: USER_STATE_LABELS.needs, read: USER_STATE_LABELS.needs, working: USER_STATE_LABELS.working, waiting: 'Waiting', known: 'Acknowledged', finished: 'Done', done: 'Closed', archived: 'Archived',
+  needs: STATUS5_WORDS.decide, read: STATUS5_WORDS.read, working: STATUS5_WORDS.wip, waiting: STATUS5_WORDS.wait, known: STATUS5_WORDS.acknowledged, finished: STATUS5_WORDS.done, done: 'Closed', archived: 'Archived',
 };
 
 /** The word of the head a group is drawn under (THREAD_GROUP_LABELS). */
@@ -109,7 +109,7 @@ export const WAIT_REASONS = {
   below_needs: 'a thread of a task below that reads needs but is not listed for him: his reply is on its way',
   done_task_needs: 'a completed task\'s thread that reads needs: listed above only for an unread answer to his reply, never his decision there',
   result_read: 'a result he has already read, with something still owed on it, nothing at work now',
-  placed_waiting: 'the node placed it in Waiting after his Acknowledge and said what it waits on',
+  placed_waiting: 'the node put it aside after his Acknowledge and said what it waits on',
   placed_closed: 'the node placed it out of Acknowledged to close it, nothing at work now',
   pending: 'the node handed it to a team or something outside, and none of its tasks is working now',
   no_one_working: 'it says working, but none of its tasks is working now, and its node is a lead or not working itself',
@@ -124,7 +124,7 @@ export type WaitReason = keyof typeof WAIT_REASONS;
 export const WORK_REASONS = {
   task_working: 'one of the tasks it is with is working now',
   node_working: 'its node is a task that works itself and is working now, and the thread says working (a lead, Main or a VP, never backs a thread by being in a turn)',
-  placed_working: 'the node placed it in Working after his Acknowledge',
+  placed_working: 'the node took it on again after his Acknowledge',
   own_word: 'the node says working and has no task to check it against (or no task lookup was given)',
 } as const;
 export type WorkReason = keyof typeof WORK_REASONS;

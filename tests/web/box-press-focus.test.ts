@@ -202,7 +202,7 @@ describe('his clicked Send on a box: the focus goes to his new box', () => {
       active = by === 'click' ? c.send : c.field
       const press = boxPressOf(ID)
       expect(press?.said).toEqual(new Set(['tm-plums00009']))
-      // The send: box A greyed ("Followed up"), the list put the focus on the card's head, his words drawn in B.
+      // The send: box A greyed ("Replied"), the list put the focus on the card's head, his words drawn in B.
       c.field.closest('li')!.setAttribute('data-ack-stay-box', '')
       active = c.head
       const words = document.createElement('div')

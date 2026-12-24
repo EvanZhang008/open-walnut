@@ -47,11 +47,11 @@ describe('a move line is dropped only for a card whose copy stays saying where i
     expect(blankComments(fs.readFileSync('web/src/components/org/OrgThreads.tsx', 'utf8'))).toMatch(/movesStay=\{went && !keysBelow \? \(m\) => staysForMove\(m\.id, m\.from, went\) : undefined\}/)
   })
 
-  it('a copy that stays says only where it went: his press\'s word goes from every row of the card (r9 stills: "Followed up" over "Moved to")', () => {
+  it('a copy that stays says only where it went: his press\'s word goes from every row of the card (r9 stills: "Replied" over "Moved to")', () => {
     const { document, HTMLElement } = parseHTML(`<div data-testid="thread-leaving"><article data-testid="org-thread">
       <div class="org-thread-actions"><button>Snooze</button></div>
-      <div class="ask-card-answer"><span class="thread-ack-stay-label is-start">Followed up</span><button>Send</button></div>
-      <div class="org-thread-entry-meta"><span class="thread-ack-stay-label is-slot is-start"><span class="thread-ack-stay-label is-start">Followed up</span><button class="thread-ack-stay-undo">Undo</button></span></div>
+      <div class="ask-card-answer"><span class="thread-ack-stay-label is-start">Replied</span><button>Send</button></div>
+      <div class="org-thread-entry-meta"><span class="thread-ack-stay-label is-slot is-start"><span class="thread-ack-stay-label is-start">Replied</span><button class="thread-ack-stay-undo">Undo</button></span></div>
     </article></div>`)
     const el = document.querySelector('[data-testid="thread-leaving"]') as unknown as HTMLElement
     const card = document.querySelector('[data-testid="org-thread"]') as unknown as HTMLElement

@@ -19,8 +19,8 @@ const body = (() => {
 })()
 
 describe.each([
-  ['Waiting', 'waiting', 'waits', WAIT_REASONS],
-  ['Working', 'working', 'works', WORK_REASONS],
+  ['Snoozed', 'waiting', 'waits', WAIT_REASONS],
+  ['WIP', 'working', 'works', WORK_REASONS],
 ] as const)('the ways into %s', (_name, group, helper, table) => {
   it('never return the group bare: each goes through the helper with a reason', () => {
     expect(body).not.toMatch(new RegExp(`return\\s+'${group}'`))

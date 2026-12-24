@@ -167,7 +167,7 @@ test('a request becomes a thread the lead keeps; asks about one subject are one 
   const c1 = card(page, t1.id)
   await expect(c1.getByTestId('org-thread-title')).toHaveText(`Org: Threads view ${STAMP}`)
   await expect(c1).toHaveAttribute('data-state', 'working')
-  await expect(c1.getByTestId('org-thread-state')).toHaveText('Working')
+  await expect(c1.getByTestId('org-thread-state')).toHaveText('WIP')
   await expect(c1.getByTestId('org-thread-reply').locator('strong')).toHaveText('Build Threads')
   await expect(c1.locator(`[data-testid="org-thread-task"][data-task-id="${ids.work}"]`)).toContainText(`Build Threads ${STAMP}`)
   await expect(c1.locator(`[data-testid="org-thread-task"][data-task-id="${ids.work}"] i`)).toHaveCount(1)
@@ -245,7 +245,7 @@ test('Follow up files under the thread; once answered Acknowledge closes it, Reo
   // Reopened, it is where it stood before his Acknowledge: its result in, Acknowledge on it again.
   // (A reaction kept across a reopen: the next test, and the merged-record unit tests.)
   // A result he has not read is his to read: its word under the one Needs you head (main 0d5251e080), never Done.
-  await expect(c1.getByTestId('org-thread-state')).toHaveText('Need you to read')
+  await expect(c1.getByTestId('org-thread-state')).toHaveText('Needs you')
   await expect(c1.getByTestId('org-thread-ack')).toBeVisible()
   await expect.poll(async () => (await threads(request)).find((t) => t.id === t1.id)?.closed, { timeout: 15_000 }).toBeUndefined()
 
@@ -621,7 +621,7 @@ test('his view shows only threads with something for him; his reply sends one ou
   await page.getByTestId('org-threads-hidden').click()
   const quiet = page.getByTestId('org-thread-list-hidden')
   await expect(quiet.getByTestId('org-thread')).toHaveCount(3)
-  await expect(card(page, 'th-0000000000a1').getByTestId('org-thread-state')).toHaveText('Waiting')
+  await expect(card(page, 'th-0000000000a1').getByTestId('org-thread-state')).toHaveText('Snoozed')
   await page.getByTestId('org-threads-hidden').click()
   await expect(quiet).toHaveCount(0)
 

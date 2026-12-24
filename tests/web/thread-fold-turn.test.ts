@@ -31,7 +31,7 @@
  *    to leave its old group; or a place that draws the thread folded ends another place's hold
  *    (2026-12-12 review 2: findings 1 to 4);
  *  - inTurn misreads a card: its live words, or his message waiting while the session runs a turn, is
- *    a turn; his message waiting with no turn running (his Follow up keeps its Followed up stay and
+ *    a turn; his message waiting with no turn running (his Follow up keeps its Replied stay and
  *    leaves, task-threads-groups.spec.ts), a letter, an answered message or a closed card is not.
  * Mounted for real (linkedom + the web app's own React) over a stub localStorage.
  */

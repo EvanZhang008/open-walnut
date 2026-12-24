@@ -13,7 +13,7 @@
  *     this goes." (2026-12-01, the user: "why this acked is in inprgess ... good to be in triateed, and
  *     then mention it is ackoneldged"); no Acknowledge on it any more.
  *  3. The lead's AI places it (thread_update place, place_why): the card moves to Waiting,
- *     saying "Moved to Waiting: <why>" over what it waits on (the task chip, what it is to finish).
+ *     saying "Moved to Snoozed: <why>" over what it waits on (the task chip, what it is to finish).
  *  4. Acknowledge on another result card: in Pending triage too; the AI closes it, and the Closed card says why.
  *  (Walnut placing it itself after 10 minutes runs on a fake clock: tests/e2e/thread-ack-means-known.test.ts.)
  * With the Brief on (the list as before): the placed thread is in the quiet "in progress" list.
@@ -186,8 +186,8 @@ test('Acknowledge: a result he read is Done at once; placed by the AI, the card 
   const placed = card(page, 'waiting', ids.work)
   await expect(placed).toBeVisible({ timeout: 15_000 })
   await expect(card(page, 'finished', ids.work)).toHaveCount(0)
-  await expect(placed.getByTestId('org-thread-state')).toHaveText('Waiting')
-  await expect(placed.getByTestId('org-thread-ack-line')).toHaveText('Moved to Waiting: waits on the new timer board, due Friday')
+  await expect(placed.getByTestId('org-thread-state')).toHaveText('Snoozed')
+  await expect(placed.getByTestId('org-thread-ack-line')).toHaveText('Moved to Snoozed: waits on the new timer board, due Friday')
   const wait = placed.getByTestId('org-thread-known-wait')
   await expect(wait).toHaveAttribute('data-task-id', ids.running)
   await expect(wait).toContainText(`Waiting on Fix the oven timer ${STAMP}`)

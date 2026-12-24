@@ -45,7 +45,7 @@ function oracleMessage(kind: ReplyKind, acted: ReplyAct | null, snooze: typeof S
     if (stands) return waits ? 'wait' : 'decide'
     return 'acknowledged'
   }
-  // Need you to read until he acts on it; Snooze puts it aside until its time.
+  // Needs you until he acts on it; Snooze puts it aside until its time.
   if (acted) return 'acknowledged'
   return waits ? 'wait' : 'read'
 }
@@ -87,7 +87,7 @@ describe('the five and the four', () => {
   it('most urgent first, and his words for each', () => {
     expect([...THREAD_STATUSES5]).toEqual(['decide', 'read', 'wip', 'wait', 'done'])
     expect([...MESSAGE_STATUSES5]).toEqual(['decide', 'read', 'wait', 'acknowledged'])
-    expect(THREAD_STATUSES5.map((s) => STATUS5_WORDS[s])).toEqual(['Need you to decide', 'Need you to read', 'WIP', 'Wait', 'Done'])
+    expect(THREAD_STATUSES5.map((s) => STATUS5_WORDS[s])).toEqual(['Needs you', 'Needs you', 'WIP', 'Snoozed', 'Done'])
   })
   it('messageStatus reads only the item: his, holding words, a decision, an act, a snooze', () => {
     expect(messageStatus({ author: 'him' }, NOW)).toBe('acknowledged')
@@ -175,7 +175,7 @@ describe('beyond the table', () => {
     expect(rule).not.toMatch(/function newestAsk|askStands\(/)
   })
 
-  it('an open thread with words he has not acted on reads Need you to read; a closed one is Done, its message keeps its own status', () => {
+  it('an open thread with words he has not acted on reads Needs you; a closed one is Done, its message keeps its own status', () => {
     const t = (extra: Partial<OrgThread>) => status5Of(thread([his([reply('answer')])], { state: 'answered', ...extra } as Partial<OrgThread>), NOW)
     expect(t({}).thread).toBe('read')
     const closed = t({ closed: { how: 'acked', at: at(8), by: 'agent' } } as Partial<OrgThread>)

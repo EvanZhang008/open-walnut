@@ -13,7 +13,7 @@
  *   Working, Waiting              Follow up
  *   Acknowledged (AI deciding)    Follow up
  *   Needs you                     its answer row: options or box, Snooze (one card off: Acknowledge, Follow up)
- *   Need you to read (answered)              Acknowledge, Follow up
+ *   Needs you, to read (answered)             Acknowledge, Follow up
  *   Done, nothing unread on it               Follow up (thread-card-ack.ts doneAndRead)
  *   Closed                        Reopen
  *

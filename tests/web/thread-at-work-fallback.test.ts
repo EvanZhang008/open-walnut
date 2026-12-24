@@ -34,18 +34,18 @@ afterEach(() => setWorkingByTaskRead(() => false))
 
 describe('the badge of a card drawn with no list above it', () => {
   it('reads the live tasks: Working while the task works, Waiting once it parks', async () => {
-    expect(await badgeLabel()).toContain('Working')
+    expect(await badgeLabel()).toContain('WIP')
     store.tasks = [{ id: 't-1', phase: 'WAITING', user_status: { state: 'waiting' } }]
-    expect(await badgeLabel()).toContain('Waiting')
+    expect(await badgeLabel()).toContain('Snoozed')
   })
 
   it('reads Waiting with the switch off', async () => {
     store.on = false
-    expect(await badgeLabel()).toContain('Waiting')
+    expect(await badgeLabel()).toContain('Snoozed')
   })
 
   it('takes its list\'s lookup when there is one', async () => {
-    expect(await badgeLabel({ value: new Set() })).toContain('Waiting')
-    expect(await badgeLabel({ value: new Set(['t-1']) })).toContain('Working')
+    expect(await badgeLabel({ value: new Set() })).toContain('Snoozed')
+    expect(await badgeLabel({ value: new Set(['t-1']) })).toContain('WIP')
   })
 })

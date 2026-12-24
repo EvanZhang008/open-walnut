@@ -386,7 +386,7 @@ test('one answer to two questions is said once and read once; a question joined 
   await cardN(card, 3).getByTestId('org-thread-entry-ack').click()
   await expect(cardN(card, 3)).toHaveAttribute('data-ack-stay-box', '')
   await expect(cardN(card, 1)).toHaveAttribute('data-grey', '')
-  await expect(cardN(card, 1)).not.toContainText('Need you to read')
+  await expect(cardN(card, 1)).not.toContainText('Needs you')
   const anew = await openCard(page, 1280, threadId(1280, ONCE))
   await expect(anew.locator('[data-request]')).toHaveCount(1)
   await expect(cardN(anew, 2)).toBeVisible()

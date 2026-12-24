@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest'
 import { NO_STAYS, cardGreyed, placeOnly, pressWordsOn, stayChose, stayFollowedCard, type AckStays } from '../../web/src/components/org/ack-stay'
 import { clearPast, drawStays, greyedCount, heldIds, hisActSince, settleStays, stayedIn } from '../../web/src/components/org/ack-stay-draw'
-import { FOLLOWED_WORD, REPLIED_WORD } from '../../web/src/components/org/stay-words'
+import { REPLIED_WORD } from '../../web/src/components/org/stay-words'
 import { heldBy, pageSweep } from '../../web/src/components/org/thread-sweep-page-model'
 import { drawnGroups, groupThreads } from '../../src/core/org/thread-groups'
 import { listedForHim } from '../../src/core/org/thread-view'
@@ -85,11 +85,11 @@ describe('news from its node on a card his press holds', () => {
 describe('his later presses on a card a stay holds', () => {
   const live = () => read(read(replied(), WORKING, false), ANSWERED, true)
 
-  it('his words from the card field over a place held after news: one stay, greyed, "Followed up"', () => {
-    const m = stayChose(live(), ANSWERED, T0 + 6 * 60_000, FOLLOWED_WORD, false, NEXT.text)
+  it('his words from the card field over a place held after news: one stay, greyed, "Replied"', () => {
+    const m = stayChose(live(), ANSWERED, T0 + 6 * 60_000, REPLIED_WORD, false, NEXT.text)
     expect(heldIds(m)).toEqual([ASKS.id])
     expect(cardGreyed(m, ASKS.id)).toBe(true)
-    expect(m.stays.get(ASKS.id)!.word).toBe(FOLLOWED_WORD)
+    expect(m.stays.get(ASKS.id)!.word).toBe(REPLIED_WORD)
   })
 
   it('the words of an earlier press that the thread holds are that press no more: a new message of his is seen', () => {
@@ -117,9 +117,9 @@ describe('his later presses on a card a stay holds', () => {
     const after = { ...READ, state: 'working', updatedAt: iso(6), messages: [...READ.messages, NEXT] } as unknown as OrgThread
     const m = stayFollowedCard(NO_STAYS, READ, T0 + 6 * 60_000, NEXT.text)
     expect(drawStays([after], m)![0]!.messages.some((x) => x.id === NEXT.id), 'drawn').toBe(true)
-    expect(m.stays.get(READ.id)!.word).toBe(FOLLOWED_WORD)
+    expect(m.stays.get(READ.id)!.word).toBe(REPLIED_WORD)
     // From the card's own field the field's note says them (thread-sending.tsx): the row waits for the stay's end.
-    const held = stayChose(NO_STAYS, READ, T0 + 6 * 60_000, FOLLOWED_WORD, false, NEXT.text)
+    const held = stayChose(NO_STAYS, READ, T0 + 6 * 60_000, REPLIED_WORD, false, NEXT.text)
     expect(drawStays([after], held)![0]!.messages.some((x) => x.id === NEXT.id)).toBe(false)
   })
 })

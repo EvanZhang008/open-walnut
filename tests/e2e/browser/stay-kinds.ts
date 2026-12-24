@@ -17,7 +17,7 @@ export const STAY_KINDS: Record<string, StayKind> = {
   ackCard: { press: ['stayAcked'], words: ['ACK_WORD'], walk: 'his Acknowledge of a card', clear: true },
   ackBox: { press: ['stayBoxes', 'stayLastBox'], words: [], walk: 'his Acknowledge of one box', clear: true },
   ackAll: { press: [], words: [], walk: 'Acknowledge all', clear: true },
-  boxFollowUp: { press: ['stayFollowed', 'stayFollowedCard'], words: ['FOLLOWED_WORD'], left: 'not walked yet (2026-12-11 time box): a follow-up from a box field needs threads_box_input, a ninth switch for this file; thread-card-boxes.spec.ts walks it' },
+  boxFollowUp: { press: ['stayFollowed', 'stayFollowedCard'], words: ['REPLIED_WORD'], left: 'not walked yet (2026-12-11 time box): a follow-up from a box field needs threads_box_input, a ninth switch for this file; thread-card-boxes.spec.ts walks it' },
   snooze: { press: ['staySnoozed'], words: ['SNOOZED_WORD'], left: 'not walked yet (2026-12-11 time box): his Snooze greys the card whole as at his press, thread-list-every-press-stays.spec.ts', clear: true },
   approval: { press: ['stayApproved'], words: ['APPROVED_WORD', 'DENIED_WORD'], left: 'not walked yet (2026-12-11 time box): an approval on a card needs an approval fixture, thread-approval.spec.ts', clear: true },
   nodeClose: { press: [], words: ['MOVED_WORD', 'MERGED_WORD', 'CLOSED_WORD', 'GONE_WORD', 'MOVED_SHORT', 'MERGED_SHORT', 'GONE_SHORT'], left: 'no press of his: the node closed or moved the card (gone-stay.ts, leave-motion-stay.ts)' },

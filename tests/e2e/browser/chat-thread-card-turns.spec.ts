@@ -300,7 +300,7 @@ test('a choice that did not reach the agent, thrown away: the card asks him agai
   await expect(discard).toBeVisible({ timeout: 90_000 })
   await discard.click()
   await expect(card).not.toContainText('Chose', { timeout: 20_000 })
-  await expect(card).toContainText('Need you to decide')
+  await expect(card).toContainText('Needs you')
   await expect(choices).toHaveText([/1 November/, /15 November/])
   for (const i of [0, 1]) await expect(choices.nth(i)).toBeEnabled()
   expect(await stands()).toBe('needs')

@@ -1,6 +1,6 @@
 /**
  * Guard: a thread says one status, and its group is that status's (2026-12-23, the user's list: a card
- * in Waiting read WIP, one in Needs you read "Need you to read"). Every thread shape of thread-shapes.ts,
+ * in Waiting read WIP, one in Needs you read "Needs you"). Every thread shape of thread-shapes.ts,
  * with its task at work, idle, or not known, and every place an Acknowledge leaves it in, is put through
  * the status function and the group function. A thread his view lists for words he has not read is his by
  * the old read marks (threadGroupWhy `stands`), so it is asked only for the word it stands on.

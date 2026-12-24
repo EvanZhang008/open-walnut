@@ -257,7 +257,7 @@ test('on: the subtask\'s thread shows on its lead, and his reply there wakes the
   await side.getByRole('tab', { name: /^Tasks/ }).click()
   const row = page.getByRole('button', { name: new RegExp(`^Task status foundation ${STAMP}`) }).first()
   // Its turn on his words has ended, so it may sit in the folded Waiting group.
-  if (!(await row.isVisible())) await page.getByRole('button', { name: /^Waiting\b/ }).last().click()
+  if (!(await row.isVisible())) await page.getByRole('button', { name: /^Snoozed\b/ }).last().click()
   await row.click()
   const chat = page.locator('.main-page-session-column, .session-panel').filter({ hasText: REPLY }).first()
   await expect(chat).toBeVisible({ timeout: 30_000 })
@@ -401,13 +401,13 @@ test('on, Threads by state: his reply moves the card out of Needs you to Working
     await expect(card).toHaveAttribute('data-group', 'working')
     await expect(card.getByTestId('org-thread-popped-input')).toHaveAttribute('placeholder', `Follow up with Task status foundation ${STAMP}`)
     const state = card.getByTestId('org-thread-state')
-    await expect(state).toHaveText('Working')
+    await expect(state).toHaveText('WIP')
     const dot = await state.locator('i').evaluate((el) => getComputedStyle(el).backgroundColor)
     const workingDot = await page.evaluate(() => { const b = document.createElement('b'); b.style.color = 'var(--success, #34C759)'; document.body.append(b); const c = getComputedStyle(b).color; b.remove(); return c })
     expect(dot).toBe(workingDot)
     // Its question keeps no dot of its own beside the state's.
     expect(await card.locator('.ask-card-question').evaluate((el) => getComputedStyle(el, '::before').content)).toBe('none')
-    await expect(group('needs').locator(`[data-testid="org-thread-move-note"][data-moved-id="${id}"]`)).toContainText('Moved to Working')
+    await expect(group('needs').locator(`[data-testid="org-thread-move-note"][data-moved-id="${id}"]`)).toContainText('Moved to WIP')
     await expect(card.getByTestId('org-thread-popped-sent-words')).toHaveText(WORDS)
     await expect(card.getByTestId('org-thread-unread-by-task')).toHaveText(`Sent: Task status foundation ${STAMP} has not read it yet.`)
     expect(await mostSaid(), 'his one reply drawn more than once at a time').toBe(1)
@@ -451,7 +451,7 @@ test('on, Threads by state: a card below snoozed says until when, and its Unsnoo
     await page.keyboard.type(WORDS, { delay: 10 })
     await inGroup('needs').getByTestId('org-thread-popped-send').click()
     // It left Needs you for Working: a line says so; Show opens Working.
-    await expect(line).toContainText('Moved to Working')
+    await expect(line).toContainText('Moved to WIP')
     await line.getByTestId('org-thread-move-show').click()
     await expect(group('working')).toHaveAttribute('data-open', 'true')
     await expect(inGroup('working')).toBeVisible()
@@ -462,7 +462,7 @@ test('on, Threads by state: a card below snoozed says until when, and its Unsnoo
     await menu.getByRole('button', { name: '2h', exact: true }).focus()
     await page.keyboard.press('Enter')
     await expect(inGroup('working')).toHaveCount(0)
-    await expect(line).toContainText('Moved to Waiting')
+    await expect(line).toContainText('Moved to Snoozed')
     await expect.poll(focused).toBe('org-thread-move-show')
     await shot(page, '7-snoozed-line')
     // Show: Waiting opens, the card saying until when, Snoozed and Unsnooze on it.
@@ -480,7 +480,7 @@ test('on, Threads by state: a card below snoozed says until when, and its Unsnoo
     await shot(page, '8-snoozed-menu')
     await menu.getByTestId('org-thread-snooze-clear').click()
     await expect(card).toHaveCount(0)
-    await expect(line).toContainText('Moved to Working')
+    await expect(line).toContainText('Moved to WIP')
     await expect.poll(async () => {
       const file = await (await request.get(`/api/v1/tasks/${ids.owner}/threads`)).json() as { threads: Array<{ id: string; snoozed?: unknown }> }
       return file.threads.find((t) => t.id === id)?.snoozed ?? null

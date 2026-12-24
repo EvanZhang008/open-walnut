@@ -7,9 +7,9 @@
  * one In progress (no answer yet). Invented garden data.
  *
  *  1. The old Threads list at 1440 px: each box says its own conversation's status (the Done one behind
- *     Earlier), the card's head says the thread's, the most urgent: Need you to read.
- *  2. The chat cards of two replies: one he has not read says the thread's status in its head, Need you
- *     to read, once; one read by his later message is greyed, and its head asks nothing of him: Done.
+ *     Earlier), the card's head says the thread's, the most urgent: Needs you.
+ *  2. The chat cards of two replies: one he has not read says the thread's status in its head, Needs
+ *     you, once; one read by his later message is greyed, and its head asks nothing of him: Done.
  *  3. The switch off: no conversation word, and the head reads today's word again.
  *  Amendment 1: on both, the head shows the thread's title and one TLDR line, its summary's first
  *  sentence (thread-tldr.ts headTldrOf): the thread has no description of its own, so the Threads card
@@ -138,7 +138,7 @@ test('the old Threads list: each conversation its own status, the head the threa
   if (!(await card.isVisible()) && (await hidden.getAttribute('aria-expanded')) !== 'true') await hidden.click()
   await expect(card).toBeVisible({ timeout: 30_000 })
   // The head: the thread's status, the most urgent of its conversations.
-  await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-state')).toHaveText('Need you to read')
+  await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-state')).toHaveText('Needs you')
   // Amendment 1: the head names its thread, its title and one TLDR line under it. The formal card
   // draws no Description row for it: the thread has no description of its own, and a summary is never one
   // (2026-12-19, thread-description.ts). Nothing else of the thread's own is left (no latest, no ask; his
@@ -149,13 +149,13 @@ test('the old Threads list: each conversation its own status, the head the threa
   await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-tldr')).not.toHaveText(OPENED)
   // Each box its own conversation's status. The old view reads an answer as read once a later message of
   // his came after it (thread-view.ts exchangesOf `later`, switch off too): M.fyi's answer is behind Earlier
-  // while its stored reply is still unacted (Need you to read). Open Earlier first (convstatus/left.md).
+  // while its stored reply is still unacted (Needs you). Open Earlier first (convstatus/left.md).
   const box = (id: string) => card.locator(`[data-testid="org-thread-entry"][data-entry="${id}"]`)
   await card.getByTestId('org-thread-history').click()
   await expect(word(box(M.fyi))).toHaveAttribute('data-status', 'fyi')
-  await expect(word(box(M.fyi))).toHaveText('Need you to read')
+  await expect(word(box(M.fyi))).toHaveText('Needs you')
   await expect(word(box(M.working))).toHaveAttribute('data-status', 'working')
-  await expect(word(box(M.working))).toHaveText('In progress')
+  await expect(word(box(M.working)), 'work under way is the thread\'s word, never a message\'s').toHaveCount(0)
   // The Done one is behind Earlier too: it says Done.
   await expect(word(box(M.done))).toHaveAttribute('data-status', 'done')
   await expect(word(box(M.done))).toHaveText('Done')
@@ -173,11 +173,11 @@ test('the old Threads list: each conversation its own status, the head the threa
   await expect(card.getByTestId('org-conversation-status')).toHaveCount(0, { timeout: 15_000 })
   await expect(card.getByTestId('org-thread-tldr')).toHaveCount(0)
   await expect(card.getByTestId('org-thread-title')).toHaveText(`Tulip bed ${STAMP}`)
-  await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-state')).not.toHaveText('Need you to read')
+  await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-state')).not.toHaveText('Needs you')
   expect(errors).toEqual([])
 })
 
-test('the chat cards: the head of one he has not read says Need you to read, once; of one read by his later message, Done', async ({ page }) => {
+test('the chat cards: the head of one he has not read says Needs you, once; of one read by his later message, Done', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -198,13 +198,13 @@ test('the chat cards: the head of one he has not read says Need you to read, onc
   // His to read: the head says so, the card's own status says it no second time, and its Acknowledge is there.
   const unread = cardOf(T2)
   await expect(unread).toBeVisible({ timeout: 30_000 })
-  await expect(unread.getByTestId('org-thread-state')).toHaveText('Need you to read')
+  await expect(unread.getByTestId('org-thread-state')).toHaveText('Needs you')
   await expect(unread.getByTestId('chat-thread-card-conversation')).toHaveCount(0)
   await expect(unread.getByTestId('chat-thread-card-ack')).toBeVisible()
   await expect(unread.getByTestId('chat-thread-card-words')).toContainText('by the end of September')
   // Read by his later message on the thread (the test above: exchangesOf `later`): the card is greyed and says
   // Read, and since 2026-12-23 (e1b9145ede, chat-thread-card-grey.ts greyedHead) the head of a greyed card asks
-  // nothing he has done. The thread is not Done: its card in the list says Need you to read (the test above).
+  // nothing he has done. The thread is not Done: its card in the list says Needs you (the test above).
   const card = cardOf(T)
   await expect(card).toBeVisible({ timeout: 30_000 })
   await expect(card).toHaveAttribute('data-ack-stay-box', '')

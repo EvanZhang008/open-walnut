@@ -129,7 +129,7 @@ export function unseenAt(t: SweepThread, now: number, shared: ReadonlySet<string
   return newestAt(sweepUnseen(t, now, shared));
 }
 
-/** The served status of a thread that waits on his decision (thread-status5.ts THREAD_STATUSES5: Need you to decide). */
+/** The served status of a thread that waits on his decision (thread-status5.ts THREAD_STATUSES5). */
 export const SWEEP_DECIDE = 'decide';
 
 /** One card as the list draws it: the thread, the group it is drawn in, whether the server shows it to him; `shared` as sweepUnseen. */

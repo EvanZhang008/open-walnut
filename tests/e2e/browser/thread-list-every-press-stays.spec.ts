@@ -256,14 +256,14 @@ async function watchPlace(page: Page, card: string, next: string, ms: number, ke
 }
 /**
  * During the stay the greyed card's reply field is his to use and its label stands clear of it (2026-12-18
- * review r2, finding 1: at 390 px "Followed up" with Clear all lay on the field's mic and Send): the field's
+ * review r2, finding 1: at 390 px "Replied" with Clear all lay on the field's mic and Send): the field's
  * Send, and each key of the label (Undo, Clear all), is what a press at its centre reaches. Read where it
  * stands, nothing scrolled (the key he pressed is in his view).
  */
 async function expectFieldReached(page: Page, id: string, keyed = true): Promise<void> {
   const card = page.locator(cardSel(id))
   await expect(card.getByTestId('org-thread-follow-send')).toBeVisible()
-  // With a key beside its words the label is a slot; "Followed up" with no key at all (no Clear all key) is the plain label.
+  // With a key beside its words the label is a slot; "Replied" with no key at all (no Clear all key) is the plain label.
   await expect(card.getByTestId(keyed ? 'thread-ack-stay-slot' : 'thread-ack-stay-label').first()).toBeVisible()
   const hits = await card.evaluate((c) => {
     const reach = (el: Element) => { const r = el.getBoundingClientRect(); const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!at && (at === el || el.contains(at)) }
@@ -429,7 +429,7 @@ for (const width of WIDTHS) {
       // The server filed it: every frame, the card holds its place and height, and the card below it stays.
       await page.waitForTimeout(4_200)
       expect(await driftOf(page), 'its place and height, and the card below it (px, every frame for 4 s)').toEqual({ card: 0, height: 0, next: 0, gone: 0, view: 0 })
-      await expect(card.getByTestId('thread-ack-stay-label')).toContainText(wrote ? 'Followed up' : 'Snoozed')
+      await expect(card.getByTestId('thread-ack-stay-label')).toContainText(wrote ? 'Replied' : 'Snoozed')
       // Filed on the server as he pressed it.
       const row = async () => ((await (await request.get(`/api/v1/tasks/${lead}/threads`)).json()) as { threads: Array<{ id: string; snoozed?: unknown; messages: Array<{ text: string }> }> }).threads.find((t) => t.id === pressed)
       if (how === 'snooze') await expect.poll(async () => !!(await row())?.snoozed, { timeout: 10_000 }).toBe(true)
@@ -462,7 +462,7 @@ for (const width of WIDTHS) {
       }
       await expect(inFrom, key ? 'it leaves its group at his Clear all' : 'it leaves its group once the stay ends').toHaveCount(0, { timeout: 10_000 })
       // No line where it stood (main b46159a8a1, the task owner's rule of 2026-12-11: the greyed card said
-      // what he did while it stood): no "Moved to", "Followed up, now in" or "Snoozed until", and once its
+      // what he did while it stood): no "Moved to", "Replied, now in" or "Snoozed until", and once its
       // leave is over nothing below moves again for a line's time (the line's own leave was that second move).
       const line = page.getByTestId('org-rail').locator(`[data-testid="org-thread-move-note"][data-moved-id="${pressed}"]`)
       expect(await line.count(), 'no line where it stood').toBe(0)
@@ -641,7 +641,7 @@ for (const width of WIDTHS) {
     await watchPlace(page, pressed, next, 3_000, card.getByTestId('org-thread-follow-send'))
     await card.getByTestId('org-thread-follow-send').click()
     await expect(card, 'his Follow up greys it in place').toHaveAttribute('data-ack-stay', '', { timeout: 5_000 })
-    await expect(card.getByTestId('thread-ack-stay-label').filter({ hasText: 'Followed up' }).first()).toBeVisible()
+    await expect(card.getByTestId('thread-ack-stay-label').filter({ hasText: 'Replied' }).first()).toBeVisible()
     await page.waitForTimeout(3_200)
     expect(await driftOf(page), 'its place and height, and the card below it (px, every frame for 3 s)').toEqual({ card: 0, height: 0, next: 0, gone: 0, view: 0 })
     expect(answers, 'the approval answered once').toBe(1)
@@ -815,7 +815,7 @@ for (const width of WIDTHS) {
     }, 4_000)
     const typed = await field.elementHandle()
     await own.getByTestId('org-thread-follow-send').click()
-    await expect(filed.locator('[data-testid="thread-ack-stay-label"]').filter({ hasText: 'Followed up' }).first(), 'the box it filed under says so').toBeVisible({ timeout: 5_000 })
+    await expect(filed.locator('[data-testid="thread-ack-stay-label"]').filter({ hasText: 'Replied' }).first(), 'the box it filed under says so').toBeVisible({ timeout: 5_000 })
     // His words a new box at the card's end, at once, the focus kept in the card's one field, the same element, after it.
     const mine = card.locator('[data-testid="org-thread-entry"]').last()
     await expect(mine.getByTestId('org-thread-bubble').last(), 'his words a new box at the card\'s end at once').toHaveText(words, { timeout: 5_000 })
@@ -842,7 +842,7 @@ for (const width of WIDTHS) {
     const card = await openCard(page, pressed)
     const own = card.locator('.org-thread-follow.is-card-field')
     const field = own.getByTestId('org-thread-follow-input')
-    // `answered`: the box it files under is an answer, which greys "Followed up"; his own question still waiting is not greyed.
+    // `answered`: the box it files under is an answer, which greys "Replied"; his own question still waiting is not greyed.
     const sendFrom = async (words: string, by: 'click' | 'enter', answered = false) => {
       const box = card.locator(`[data-testid="org-thread-entry"][data-entry="${await own.getAttribute('data-files-under')}"]`)
       await expect(field).toBeVisible({ timeout: 15_000 })
@@ -850,7 +850,7 @@ for (const width of WIDTHS) {
       await field.pressSequentially(words)
       if (by === 'enter') await page.keyboard.press('Enter')
       else await own.getByTestId('org-thread-follow-send').click()
-      if (answered) await expect(box.locator('[data-testid="thread-ack-stay-label"]').filter({ hasText: 'Followed up' }).first()).toBeVisible({ timeout: 5_000 })
+      if (answered) await expect(box.locator('[data-testid="thread-ack-stay-label"]').filter({ hasText: 'Replied' }).first()).toBeVisible({ timeout: 5_000 })
     }
     // His first words: a new box at the card's end, waiting for an answer, the focus kept in the card's field (main's rule).
     const first = `Seal the pear cuts too ${STAMP}`
@@ -1008,7 +1008,7 @@ test('800 px: a change on the card during his Follow up\'s stay is drawn into th
   await send(request, 'patch', `/api/v1/tasks/${lead}/threads/${pressed}`, { title })
   await expect(greyed.getByTestId('org-thread-title'), 'the live title, in the greyed card').toHaveText(title, { timeout: 10_000 })
   await expect(greyed, 'still greyed: a new title is no news for him').toHaveAttribute('data-ack-stay', '')
-  await expect(greyed.getByTestId('thread-ack-stay-label')).toContainText('Followed up')
+  await expect(greyed.getByTestId('thread-ack-stay-label')).toContainText('Replied')
   expect(Math.abs((await top()) - y0), 'the card he pressed stays where it stood (px)').toBeLessThanOrEqual(2)
   await still(page, '800-rename-live-title')
 })

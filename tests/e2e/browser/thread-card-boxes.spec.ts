@@ -342,7 +342,7 @@ for (const width of [1440, 800]) {
         if (tall > 700) await page.setViewportSize({ width, height: 900 })
       }
       // J asks nothing of him (its part went to a task): it is in the folded Working group, opened as he would.
-      await view.getByRole('button', { name: /^Working \d+$/ }).click()
+      await view.getByRole('button', { name: /^WIP \d+$/ }).click()
       for (const [letter, id] of [['A', T.a], ['B', T.b], ['C', T.c], ['D', T.d], ['E', T.c], ['G', T.g], ['J', T.h]] as const) {
         await expect(boxesOf(cardIn(view, id)).first()).toBeVisible()
         await still(cardIn(view, id), letter)
@@ -740,7 +740,7 @@ test('Follow up typed in the box below comes back as a new box with his words', 
   await page.keyboard.type('Bring the long ladder to the barn')
   await page.keyboard.press('Enter')
   // His Follow up read what the card showed (its one unread answer): it goes back to work, in the folded Working group.
-  const working = view.getByRole('button', { name: /^Working \d+$/ })
+  const working = view.getByRole('button', { name: /^WIP \d+$/ })
   await expect(c).toHaveCount(0, { timeout: 30_000 })
   await working.click()
   await expect(c.getByTestId('org-thread-bubble').filter({ hasText: 'Bring the long ladder to the barn' })).toBeVisible({ timeout: 30_000 })

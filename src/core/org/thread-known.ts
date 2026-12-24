@@ -17,6 +17,7 @@
  *
  * Pure and web-safe: the web and the server group by the same rule (thread-groups.ts).
  */
+import { STATUS5_WORDS } from './status-words.js';
 import { owesAnswer } from './thread-done-kind.js';
 import { hasThreadNews, lineWordsSinceAck, readsAsReaction, snoozedNow, watchedNow, type AckPlace, type AckPlaced, type ViewThread } from './thread-view.js';
 
@@ -73,12 +74,12 @@ export function resultOver(t: ViewThread & { state: string }): boolean {
   return isKnown(t) && t.ackedResult !== false && placedSinceAck(t)?.by !== 'node' && !saidMoreSinceAck(t);
 }
 
-/** Short names of the places, as the card's line says them ("Moved to Waiting: ..."). */
-export const ACK_PLACE_WORDS: Record<AckPlace, string> = { working: 'Working', waiting: 'Waiting', closed: 'Closed' };
+/** Short names of the places, as the card's line says them ("Moved to Snoozed: ..."). */
+export const ACK_PLACE_WORDS: Record<AckPlace, string> = { working: STATUS5_WORDS.wip, waiting: STATUS5_WORDS.wait, closed: 'Closed' };
 
 /**
  * The one line his card carries about his Acknowledge once it was placed:
- * where it went and why ("Moved to Waiting: waits on the simulator until 22:00"; Walnut's own
+ * where it went and why ("Moved to Snoozed: waits on the simulator until 22:00"; Walnut's own
  * placement says so); null on any other card (he wrote in it since, or it reopened). Pure.
  */
 export function ackCardLine(t: Parameters<typeof resultOver>[0]): string | null {

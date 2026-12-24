@@ -225,7 +225,7 @@ describe('his Acknowledge means he knows', () => {
     expect(t.ackPlaced).toMatchObject({ to: 'waiting', by: 'node', why: 'waits on the new thermostat, due Friday' })
     expect(t.state).toBe('pending')
     expect(threadGroupOf(t, false)).toBe('waiting')
-    expect(ackCardLine(t)).toBe('Moved to Waiting: waits on the new thermostat, due Friday')
+    expect(ackCardLine(t)).toBe('Moved to Snoozed: waits on the new thermostat, due Friday')
     // Past the deadline, and long after: the node's decision stands (its task still works, the rule would say Working).
     await runThreadFollowPass({ now: pastDeadline() })
     await runThreadFollowPass({ now: pastDeadline() + 6 * KNOWN_CLOSE_MS })
@@ -301,7 +301,7 @@ describe('his Acknowledge means he knows', () => {
       const r = rule.get(id)!
       expect(t.ackPlaced, id).toMatchObject({ to: r.outcome, by: 'walnut', why: ackWhy(r) })
       expect(threadGroupOf(t, false), id).toBe(r.outcome)
-      expect(ackCardLine(t), id).toBe(`Moved to ${r.outcome === 'working' ? 'Working' : 'Waiting'} by Walnut: ${ackWhy(r)}`)
+      expect(ackCardLine(t), id).toBe(`Moved to ${r.outcome === 'working' ? 'WIP' : 'Snoozed'} by Walnut: ${ackWhy(r)}`)
     }
     const waiting = await threadOf(ids.waiting)
     expect(waiting.ackPlaced).toMatchObject({ to: 'waiting', by: 'walnut', why: 'waits on \u201cCool the rye loaves\u201d' })

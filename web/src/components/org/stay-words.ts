@@ -3,11 +3,10 @@
  * what he did on it, or where the node took it. English UI text; a group's name is read from
  * core/org/thread-groups.ts groupLabel, a thread's title is its own.
  */
+import { STATUS5_WORDS } from '../../../../src/core/org/thread-status5';
 
 /** His Acknowledge of the card or the box. */
-export const ACK_WORD = 'Acknowledged';
-/** A box his Follow up from its own field read (threads_box_input). */
-export const FOLLOWED_WORD = 'Followed up';
+export const ACK_WORD = STATUS5_WORDS.acknowledged;
 /** The node moved the card to another group: "Moved to <group>". */
 export const MOVED_WORD = 'Moved to';
 /** The node merged the thread into another: "Merged into <title>". */
@@ -16,14 +15,14 @@ export const MERGED_WORD = 'Merged into';
 export const CLOSED_WORD = 'Closed';
 /** A choice he clicked on a decision, or words he typed in its field: "Chose <the option's label>", else "Replied". */
 export const CHOSE_WORD = 'Chose';
-/** His words typed in a decision's own field. */
+/** His words typed in a decision's own field, or in a box's (threads_box_input). */
 export const REPLIED_WORD = 'Replied';
 /** His Approve of an approval on the card (a list that holds every press keeps the card in place, greyed: useAckStay `every`). */
 export const APPROVED_WORD = 'Approved';
 /** His Deny of an approval on the card. */
 export const DENIED_WORD = 'Denied';
 /** His Snooze of the thread (a list that holds every press keeps the card in place, greyed, till the stay ends). */
-export const SNOOZED_WORD = 'Snoozed';
+export const SNOOZED_WORD = STATUS5_WORDS.wait;
 /** A card his × folds to one line, greyed in place till the stay ends. */
 export const FOLDED_WORD = 'Folded';
 /** The key beside the word of a card or box his Acknowledge greyed: it takes that press back. */

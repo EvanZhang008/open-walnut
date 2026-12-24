@@ -380,7 +380,7 @@ test('pane: Acknowledge greys the card where it stands, then it leaves its group
   await field.click()
   await page.keyboard.type('Which shelf are they on?')
   await page.keyboard.press('Enter')
-  await expect(potatoes.getByTestId('thread-ack-stay-label').first()).toHaveText('Followed up')
+  await expect(potatoes.getByTestId('thread-ack-stay-label').first()).toHaveText('Replied')
   await expect.poll(async () => {
     const list = (await (await request.get(`/api/v1/tasks/${ids.task}/threads`)).json()) as { threads: Array<{ id: string; messages: Array<{ text: string }> }> }
     return list.threads.find((t) => t.id === T.read1)?.messages.some((m) => m.text === 'Which shelf are they on?') ?? false

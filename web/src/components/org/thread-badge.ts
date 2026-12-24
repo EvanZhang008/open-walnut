@@ -11,13 +11,12 @@ import { groupLabel, threadGroupWhy, type GroupedThread, type StandsGroup, type 
 import './done-kind-switch';
 import './at-work-switch';
 import { TRIAGE_LABEL, awaitsTriage } from './thread-triage';
-import { STATUS5_WORDS } from '../../../../src/core/org/thread-status5';
 import { wentWord } from './went-word';
 
-/** Each group's dot. Only Needs you is a colour that asks for him; Working is the agent's move. */
+/** Each group's dot, one for one word: only Needs you, to decide or to read, is a colour that asks for him; WIP is the agent's move. */
 export const GROUP_DOT: Record<ThreadGroup, string> = {
   needs: 'var(--error, #FF3B30)',
-  read: 'var(--fg-muted, #86868B)',
+  read: 'var(--error, #FF3B30)',
   working: 'var(--success, #34C759)',
   waiting: 'var(--fg-muted, #86868B)',
   known: 'var(--fg-muted, #86868B)',
@@ -39,8 +38,6 @@ export function threadBadge(t: GroupedThread & { forNow?: string }, listed: bool
   if (why.stands) return { group, label: groupLabel(why.stands), dot: GROUP_DOT[why.stands], stands: why.stands };
   // Drawn under Pending triage (thread-triage.ts): that group's word, a quiet dot; still the agent's move (Working) for every count.
   if (group === 'working' && awaitsTriage(t, now)) return { group, label: TRIAGE_LABEL, dot: 'var(--fg-muted, #86868B)' };
-  // Under Needs you beside his decisions (headOf): its own word says this one is his to read.
-  if (group === 'read') return { group, label: STATUS5_WORDS.read, dot: GROUP_DOT[group] };
   // Closed here because it lives on elsewhere: Done would say its work ended (2026-12-23, two raters).
   const went = group === 'done' ? wentWord(t) : null;
   if (went) return { group, label: went, dot: GROUP_DOT[group], went: true };

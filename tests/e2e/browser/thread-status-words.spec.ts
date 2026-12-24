@@ -1,0 +1,111 @@
+/**
+ * The four words of a thread's status, as he listed them on 2026-12-24 (src/core/org/status-words.ts): Needs you,
+ * WIP, Snoozed and Done, on the cards and on the heads of the groups they stand under, at 1440 in the light theme.
+ * What he decides and what he reads have one word and one red dot; the buttons say which it is. Real server,
+ * invented orchard threads, the switches as production has them. Still: test-results/status-words/list-1440.png.
+ */
+import fs from 'node:fs'
+import { expect, test, type Locator } from '@playwright/test'
+import { STATUS5_WORDS } from '../../../src/core/org/status-words'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { loadHome, seedColumns } from './draft-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
+import { pinPageFlags } from './page-flags'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
+import { PROD } from './thread-leave-stay-helpers'
+import { choiceOptions } from '../../helpers/choice-card'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const STILLS = process.env.STATUS_WORDS_STILLS ?? 'test-results/status-words'
+const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once', 'threads_keys_below', 'threads_time_view', 'threads_choice_reads_box', 'threads_request_response', 'threads_done_group']
+const SERVER_ON = { threads_kept_by_walnut: true, threads_card_stream: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_box_input: true, threads_card_boxes: true, threads_conversation_status: true, threads_requests: true, threads_holding_ack: true, threads_ack_stays: true, threads_reply_said: true, threads_request_response: true, threads_done_group: true, threads_node_closes_finished: true }
+
+const now = Date.now()
+const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
+const made: string[] = []
+let sid = ''
+let releaseServer: RestoreServerFlags | undefined
+
+const ID = { decide: 'th-0000000f0010', read: 'th-0000000f0020', wip: 'th-0000000f0030', wait: 'th-0000000f0040', done: 'th-0000000f0050' } as const
+type Card = keyof typeof ID
+/** A thread of one question of his; `kind`: what the agent wrote under it, `acted`: he acknowledged it. */
+function card(which: Card, title: string, minAgo: number, ask: string, say: { kind: 'working' | 'answer' | 'ask'; text: string; acted?: true }, more: Record<string, unknown>) {
+  const n = ID[which].slice(-4), when = at(minAgo - 3)
+  const acted = say.acted ? { acted: { how: 'ack', at: at(minAgo - 5) } } : {}
+  return {
+    id: ID[which], title: `${title} ${STAMP}`, titled: true, createdAt: at(minAgo), updatedAt: when, ...more,
+    messages: [{
+      id: `tm-0000000f${n}`, at: at(minAgo), text: ask, asks: ask, via: 'chat', req: Number(n), round: 'A', readsNothing: true, ...(say.acted ? { readAt: at(minAgo - 5) } : {}),
+      ...(say.kind === 'ask' ? {} : { answer: { text: say.text, at: when, part: true, ...(say.kind === 'working' ? { interim: true } : {}) } }),
+      replies: [{ name: 'A1', id: `rp-0000000f${n}`, at: when, filedAt: when, kind: say.kind, text: say.text, from: say.kind === 'ask' ? 'ask' : 'answer', placed: true, ...(say.kind === 'ask' ? { ask: more.ask, options: (more.options as Array<{ label: string }>).map((o) => o.label), askId: more.askId } : {}), ...acted }],
+    }],
+  }
+}
+const threads = () => [
+  card('decide', 'Prune the pear trees', 20, 'When do we prune the pears?', { kind: 'ask', text: 'Both weekends are dry; the first is colder.' },
+    { state: 'needs', ask: 'Which weekend do we prune?', askId: 'ak-0000000f01', needsAt: at(17), options: choiceOptions('The first weekend', 'The second weekend'), latest: 'Two dry weekends, one to pick' }),
+  card('read', 'Labels for the rows', 30, 'Are the row labels up?', { kind: 'answer', text: 'All twelve are up, on the north side of each post.' }, { state: 'answered', latest: 'All twelve labels are up' }),
+  card('wip', 'Fix the orchard gate', 40, 'Can you fix the gate?', { kind: 'working', text: 'On it.' }, { state: 'working', latest: 'The hinge is off' }),
+  card('wait', 'Order the ladders', 50, 'Order two ladders', { kind: 'working', text: 'Asked the shop, they answer tomorrow.', acted: true }, { state: 'pending', latest: 'The shop answers tomorrow' }),
+  card('done', 'Count the apple crates', 60, 'How many crates are left?', { kind: 'answer', text: 'Forty.', acted: true }, { state: 'answered', latest: 'Forty crates' }),
+]
+
+test.setTimeout(240_000)
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(300_000)
+  if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
+  const { walnutHome, fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
+  releaseServer = await holdServerFlags(request, walnutHome, SERVER_ON)
+  const project = `Orchard words ${STAMP}`
+  made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Orchard ${STAMP}`, project, source: 'local' })).task.id)
+  const lead = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
+  made.push(lead)
+  writeLeadThreads(walnutHome, lead, threads())
+  await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead })
+  await expect.poll(async () => (sid = (await (await request.get(`/api/tasks/${lead}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
+  await send(request, 'patch', `/api/tasks/${lead}`, { threads_only: true })
+})
+test.afterAll(async ({ request }) => {
+  await releaseServer?.(request)
+  for (const id of [...made].reverse()) await removeTask(request, id)
+})
+
+test('the four words, on the cards and on the heads of their groups; one red dot for Needs you', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, PAGE_ON)
+  await seedColumns(page, [sid])
+  await loadHome(page)
+  const view = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).getByTestId('threads-only-view')
+  await expect(view.getByTestId('org-thread').first()).toBeVisible({ timeout: 30_000 })
+  const cardOf = (which: Card): Locator => view.locator(`[data-thread-id="${ID[which]}"]:not([data-copy])`).first()
+  for (let i = 0; i < 6; i++) {
+    const shut = view.locator('[data-testid="org-thread-group-head"][aria-expanded="false"]')
+    const n = await shut.count()
+    if (!n) break
+    await shut.first().click()
+    await expect(shut).toHaveCount(n - 1)
+  }
+  const dot = (which: Card) => cardOf(which).getByTestId('org-thread-state').first().locator('> i').evaluate((el) => getComputedStyle(el).backgroundColor)
+  for (const which of Object.keys(ID) as Card[]) {
+    await expect(cardOf(which).getByTestId('org-thread-state').first(), which).toHaveText(STATUS5_WORDS[which])
+    const group = view.locator('[data-testid="org-thread-group"]').filter({ has: page.locator(`[data-thread-id="${ID[which]}"]`) })
+    await expect(group.locator('.org-thread-group-label'), `${which}: its group`).toHaveText(STATUS5_WORDS[which])
+  }
+  const red = await dot('decide')
+  expect(await dot('read'), 'one dot for one word').toBe(red)
+  for (const which of ['wip', 'wait', 'done'] as const) expect(await dot(which), which).not.toBe(red)
+  await expect(view).not.toContainText(/Need you to|\bWait\b|\bWaiting\b|\bWorking\b/)
+  // Folded to their lines, all five stand in one picture.
+  for (const which of Object.keys(ID) as Card[]) {
+    const close = cardOf(which).getByTestId('org-thread-close')
+    if (await close.count()) await close.first().click()
+  }
+  await view.evaluate((el) => el.scrollTo(0, 0))
+  fs.mkdirSync(STILLS, { recursive: true })
+  await page.mouse.move(0, 0)
+  await view.screenshot({ path: `${STILLS}/list-1440.png`, animations: 'disabled' })
+})

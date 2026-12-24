@@ -382,7 +382,7 @@ describe('his words from a box\'s own field (threads_box_input)', () => {
   const greyed = () => (out as unknown as { greyed: import('../../web/src/components/org/ack-stay').AckStays }).greyed
   const words = async () => { await act(async () => { out!.state.heard(PLOT.id, undefined, 'Is the mint up too?', BOX2) }) }
 
-  it('from the last unread box: never greyed whole; its box greys "Followed up", the card in its place drawn live, and the timer lets it go', async () => {
+  it('from the last unread box: never greyed whole; its box greys "Replied", the card in its place drawn live, and the timer lets it go', async () => {
     await draw([read1])
     await words()
     expect(heard).toHaveBeenCalledWith(PLOT.id, undefined, 'Is the mint up too?', BOX2)
@@ -403,7 +403,7 @@ describe('his words from a box\'s own field (threads_box_input)', () => {
     expect(releasedAt([PLOT.id]), 'the close motion is told the card leaves its place').not.toBeNull()
     expect(releasedBoxAt(PLOT.id, 'tm-plot0000002')).not.toBeNull()
   })
-  it('from the last box with the other greyed by its Acknowledge a moment before: that one stays "Acknowledged", this one "Followed up", the card not greyed whole', async () => {
+  it('from the last box with the other greyed by its Acknowledge a moment before: that one stays "Acknowledged", this one "Replied", the card not greyed whole', async () => {
     await draw([PLOT])
     await act(async () => { await out!.state.update(PLOT.id, { ack_answers: [{ id: 'tm-plot0000001', at: iso(-8) }] }, 'card-1') })
     await words()

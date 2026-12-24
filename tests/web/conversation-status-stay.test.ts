@@ -106,7 +106,7 @@ describe('his press holds every status word of the card for its stay', () => {
     expect(words(), 'during the stay: the words as before his press').toEqual(atPress)
     // The stay ends: the card is drawn from its stored row, its words with it.
     await setStays(NO_STAYS)
-    expect(words(), 'after the stay: the thread\'s own words').toEqual(['In progress', 'tm-beans00001 done', 'tm-beans00002 working', 'tm-beans00003 working'])
+    expect(words(), 'after the stay: the thread\'s own words').toEqual(['WIP', 'tm-beans00001 done', 'tm-beans00002 working', 'tm-beans00003 working'])
   })
 
   it('a numbered thread: his Acknowledge marks its answer read; no word changes while the stay holds', async () => {
@@ -125,7 +125,7 @@ describe('his press holds every status word of the card for its stay', () => {
     ], { tno: 3, state: 'working' }))
     expect(words(), 'during the stay').toEqual(atPress)
     await setStays(NO_STAYS)
-    expect(words(), 'after the stay').toEqual(['In progress', 'tm-beans00001 done', 'tm-beans00002 working'])
+    expect(words(), 'after the stay').toEqual(['WIP', 'tm-beans00001 done', 'tm-beans00002 working'])
   })
 
   it('an answer that ends the grey ends the hold, though the card keeps its place: never "Needs you" for a decision set aside', async () => {
@@ -142,7 +142,7 @@ describe('his press holds every status word of the card for its stay', () => {
     const place = { ...greyed, stays: new Map([[asks.id, placeOf(answered, greyed.stays.get(asks.id)!)]]) }
     await setStays(place)
     await draw(answered)
-    expect(words(), 'live again, its place held').toEqual(['Need you to read', 'tm-beans00002 working', 'tm-beans00003 fyi'])
+    expect(words(), 'live again, its place held').toEqual(['Needs you', 'tm-beans00002 working', 'tm-beans00003 fyi'])
     // After his Undo the card stands as it was before his press.
     await setStays(NO_STAYS)
     await draw(asks)
@@ -156,7 +156,7 @@ describe('his press holds every status word of the card for its stay', () => {
     const asks = thread([{ ...before[0], req: 1, round: 'A', replies: [reply('A1', -30, 'answer', 'Two inches.')] }], { tno: 2, state: 'answered' })
     await draw(asks)
     const atPress = words()
-    expect(atPress).toEqual(['Need you to read', 'tm-beans00001 fyi'])
+    expect(atPress).toEqual(['Needs you', 'tm-beans00001 fyi'])
     await act(async () => {
       list.set(stayAcked(NO_STAYS, asks, T0))
       root!.render(h(AckStaysStoreContext.Provider, { value: list.store }, h(Card, { t: thread([{ ...before[0], req: 1, round: 'A', replies: [reply('A1', -30, 'answer', 'Two inches.', read(1))] }], { tno: 2, state: 'answered' }) })))

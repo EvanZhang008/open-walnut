@@ -2,7 +2,7 @@
  * The greyed line of a card another's write moved names the group its list draws it in
  * (web/src/components/org/gone-stay.ts movedGroup, goneWords): read with the list's working tasks and the node
  * that may back its own threads. A thread with tasks that says working is in Waiting while neither a task of it
- * nor its node works (src/core/org/thread-groups.ts), and the line read without them said "Moved to Working"
+ * nor its node works (src/core/org/thread-groups.ts), and the line read without them said "Moved to WIP"
  * over a card that the list then drew in Waiting. Invented garden data.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -33,10 +33,10 @@ const listGroup = (working: ReadonlySet<string>, node: string | undefined) =>
 
 describe('the moved line names the group the list draws the card in', () => {
   it.each([
-    ['no task of it and not its node works: Waiting, not Working', new Set<string>(), NODE, 'waiting', 'Moved to Waiting by Garden plot'],
-    ['its node works: Working', new Set([NODE]), NODE, 'working', 'Moved to Working by Garden plot'],
-    ['a task of it works: Working', new Set([TASK]), NODE, 'working', 'Moved to Working by Garden plot'],
-    ['an org lead never backs its own thread: Waiting while only the lead works', new Set([NODE]), undefined, 'waiting', 'Moved to Waiting by Garden plot'],
+    ['no task of it and not its node works: Waiting, not Working', new Set<string>(), NODE, 'waiting', 'Moved to Snoozed by Garden plot'],
+    ['its node works: Working', new Set([NODE]), NODE, 'working', 'Moved to WIP by Garden plot'],
+    ['a task of it works: Working', new Set([TASK]), NODE, 'working', 'Moved to WIP by Garden plot'],
+    ['an org lead never backs its own thread: Waiting while only the lead works', new Set([NODE]), undefined, 'waiting', 'Moved to Snoozed by Garden plot'],
   ] as const)('%s', (_name, working, node, group, words) => {
     expect(listGroup(working, node), 'the list').toBe(group)
     expect(movedGroup(WORKS, at, { working, node })).toBe(group)

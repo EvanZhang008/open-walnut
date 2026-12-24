@@ -133,7 +133,7 @@ describe('a thread for his chat is opened by one call', () => {
     const r = await create(kitchen)
     expect(r.status, JSON.stringify(r.json)).toBe(201)
     expect(r.json.listed).toBeUndefined()
-    expect(r.json.open_threads).toContain(`${compost} [Need you to read] "Compost": Weekly; one metre wide is fine.`)
+    expect(r.json.open_threads).toContain(`${compost} [Needs you] "Compost": Weekly; one metre wide is fine.`)
     for (const id of waiting) expect(JSON.stringify(r.json.open_threads)).not.toContain(id)
     expect(JSON.stringify(r.json.open_threads)).not.toContain(r.json.thread.id)
     expect(r.json.words).toContain(`thread_update {"id":"${r.json.thread.id}","merge_into":"<its id>"}`)

@@ -267,7 +267,7 @@ describe.each([['any reply of his ends a decision', true], ['only a choice, clic
   })
   const asked = (text: string, minute: number) => ({ messages: [{ id: M1, at: at(1), text: 'Which pot?', via: 'chat', readsNothing: true, answer: { text, at: at(minute) } }] })
   const statusOf = (t: OrgThread) => status5Of(t as never, Date.parse(at(60)))
-  /** The node's words on `t` that still say "Need you to read". */
+  /** The node's words on `t` that still say "Needs you". */
   const unread = (t: OrgThread) => {
     const s = statusOf(t).messages
     const heads = [t.opener, ...t.messages] as Array<{ id?: string; replies?: ThreadReply[] } | undefined>

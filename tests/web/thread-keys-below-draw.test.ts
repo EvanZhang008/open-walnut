@@ -138,16 +138,18 @@ async function draw(which: (typeof CARDS)[number], row: Row) {
 }
 const boxes = () => Array.from(host.querySelectorAll<HTMLElement>('[data-testid="org-thread-entry"]'))
 const statusOf = (box: Element) => box.querySelector('[data-testid="org-conversation-status"]')?.getAttribute('data-status')
+/** A decision and words to read are one word to him: a card with a decision box asks by it. */
+const headDecides = () => headWord() === 'Needs you' && boxes().some((b) => statusOf(b) === 'decide')
 const headWord = () => host.querySelector('[data-testid="org-thread-state"]')?.textContent?.trim()
 /** The head asks him to read exactly when a message of the card does, or the card's own Acknowledge does; his decision and a snooze come from the thread. */
 const headAgrees = () => {
   const head = headWord()
-  const asks = boxes().some((b) => statusOf(b) === 'read') || (head === 'Need you to read' && !!host.querySelector('[data-testid="org-thread-ack"]'))
+  const asks = boxes().some((b) => statusOf(b) === 'read') || (head === 'Needs you' && !!host.querySelector('[data-testid="org-thread-ack"]'))
   expect(head, host.innerHTML).toBeTruthy()
-  if (head === 'Need you to decide') return
+  if (headDecides()) return
   // Put aside whole, it waits whatever its messages say; one snoozed message never hides one to read.
-  if (head === 'Wait' && host.querySelector('[data-snoozed="true"]')) return
-  expect(head === 'Need you to read', `head "${head}" over [${boxes().map(statusOf).join(', ')}]`).toBe(asks)
+  if (head === 'Snoozed' && host.querySelector('[data-snoozed="true"]')) return
+  expect(head === 'Needs you', `head "${head}" over [${boxes().map(statusOf).join(', ')}]`).toBe(asks)
 }
 const openEarlier = async () => {
   const load = Array.from(host.querySelectorAll<HTMLElement>('[data-testid="org-thread-history"]')).find((b) => b.getAttribute('aria-expanded') !== 'true')
@@ -194,9 +196,9 @@ describe('the card with its keys at the bottom', () => {
   const APART: Record<string, [Row, { own?: string; below?: string }]> = {
     'closed over words he never opened': [{ ...STATUSES.read, id: 'th-0b1c2d3e5c10', closed: { at: at(1), how: 'acked', by: 'agent' } }, { own: 'Done', below: 'Done' }],
     'open, read by the old mark, no act on the reply': [card('11', { ackedAt: at(2), reactedAt: at(2), messages: [asked(2, 30, 'How thick a layer?', { readAt: at(2), answer: { text: LONG, at: at(25), part: true }, replies: [reply(25, LONG)] })] }), { below: 'WIP' }],
-    'a note filed under no request': [card('12', { reply: 'The bed is dug.', replyAt: at(5), replyIs: 'reply', messages: [asked(2, 30, 'How thick a layer?', { readAt: at(20), answer: { text: 'Five.', at: at(25), part: true }, replies: [reply(25, 'Five.', { acted: { how: 'ack', at: at(20) } })] })] }), { own: 'Need you to read', below: 'Need you to read' }],
-    'a question in words, all else read': [card('14', { ...DECIDE, options: undefined, askId: undefined, messages: [old, asked(2, 12, 'Do we mulch today?', { readAt: at(8), answer: { text: 'Now, or after the rain?', at: at(10), part: true }, replies: [reply(10, 'Now, or after the rain?', { kind: 'ask' })] })] }), { own: 'Need you to decide', below: 'Need you to decide' }],
-    'a first post that only says its title': [card('15', { messages: [], opener: { id: 'rp-0b1c2d3e5afe', from: 'node', at: at(50), text: 'Mulch for the roses' } }), { own: 'Need you to read' }],
+    'a note filed under no request': [card('12', { reply: 'The bed is dug.', replyAt: at(5), replyIs: 'reply', messages: [asked(2, 30, 'How thick a layer?', { readAt: at(20), answer: { text: 'Five.', at: at(25), part: true }, replies: [reply(25, 'Five.', { acted: { how: 'ack', at: at(20) } })] })] }), { own: 'Needs you', below: 'Needs you' }],
+    'a question in words, all else read': [card('14', { ...DECIDE, options: undefined, askId: undefined, messages: [old, asked(2, 12, 'Do we mulch today?', { readAt: at(8), answer: { text: 'Now, or after the rain?', at: at(10), part: true }, replies: [reply(10, 'Now, or after the rain?', { kind: 'ask' })] })] }), { own: 'Needs you', below: 'Needs you' }],
+    'a first post that only says its title': [card('15', { messages: [], opener: { id: 'rp-0b1c2d3e5afe', from: 'node', at: at(50), text: 'Mulch for the roses' } }), { own: 'Needs you' }],
     'closed with one message snoozed': [card('16', { closed: { at: at(1), how: 'acked', by: 'agent' }, messages: [old, answered(2, 30, 'How thick a layer?', LONG, { snoozed: { until: later(10), at: at(1) } }), answered(3, 20, 'And for the hedge?', 'Three.')] }), { own: 'Done', below: 'Done' }],
     'his decision on a closed thread': [{ ...STATUSES.decide, id: 'th-0b1c2d3e5c13', closed: { at: at(1), how: 'acked', by: 'agent' } }, { own: 'Done', below: 'Done' }],
   }

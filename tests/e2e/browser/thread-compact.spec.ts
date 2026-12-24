@@ -450,7 +450,7 @@ test('a Compact call the server fails: the card says so in plain words, the line
   menu = await openMenu(page, card)
   const row = menu.getByRole('menuitem', { name: COMPACT_WORDS })
   await expect(row).toBeDisabled()
-  await expect(row).toContainText('Working')
+  await expect(row).toContainText('WIP')
   // The failure comes while the menu is open: the card says it on its own line, in plain words.
   await fail()
   await expect(line).toHaveText(COMPACT_FAILED_WORDS)
@@ -465,7 +465,7 @@ test('a Compact call the server fails: the card says so in plain words, the line
   await expect(menu).toBeVisible()
   await expect(line).toHaveText(COMPACT_FAILED_WORDS)
   await expect(row).toBeEnabled()
-  await expect(row).not.toContainText('Working')
+  await expect(row).not.toContainText('WIP')
   await expect(card.getByTestId('org-thread-layer-menu-btn')).not.toHaveAttribute('aria-busy', 'true')
   // The line and the open menu together (1280 px, light).
   await card.evaluate((el) => el.scrollIntoView({ block: 'center' }))
@@ -681,7 +681,7 @@ test('his Follow up in the card\'s field, filed under the combined box, reads th
     const newest = card.locator(`[data-testid="org-thread-boxes"] > ol:not(.is-earlier) > [data-testid="org-thread-entry"][data-ack-id="${mid(K.follow, 3)}"]`)
     await expect(newest).toHaveAttribute('data-ack-stay-box', '', { timeout: 30_000 })
     await expect(newest).not.toHaveAttribute('data-combined')
-    await expect(newest.getByTestId('thread-ack-stay-label')).toHaveText('Followed up')
+    await expect(newest.getByTestId('thread-ack-stay-label')).toHaveText('Replied')
     await expect(newest).toContainText(SAID[2]!)
     // The card is drawn without the record: no combined box, no words of it.
     await expect(combinedOf(card)).toHaveCount(0)

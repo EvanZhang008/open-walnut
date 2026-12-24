@@ -67,7 +67,7 @@ describe('recentWorkText', () => {
       replies: [{ id: `rp-00000000000${acted ? 1 : 2}`, name: 'A1', kind: 'answer', from: 'summary', text: 'In late winter.', at: iso(2), filedAt: iso(2), ...(acted ? { acted: { how: 'ack', at: iso(1) } } : {}) }] }] as unknown as OrgThread['messages']
     const said = { reply: 'In late winter.', replyAt: iso(2) }
     const text = recentWorkText(recentWorkLines([thread({ title: 'Unread', ...said, messages: answer(false) }), thread({ title: 'Read', ...said, messages: answer(true) })], NOW), NOW)
-    expect(text).toContain('"Unread" (Need you to read)')
+    expect(text).toContain('"Unread" (Needs you)')
     expect(text).toContain('"Read" (Done)')
     expect(text).not.toMatch(/\(answered\)/)
   })

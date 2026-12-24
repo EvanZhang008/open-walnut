@@ -53,7 +53,7 @@ describe('a card says the group it is drawn in', () => {
       const badge = threadBadge(t, listed, NOW)
       expect(badge.group, name).toBe(g)
       expect(badge.label, name).toBe(wordOf(g))
-      expect(badge.dot === GROUP_DOT.needs, name).toBe(g === 'needs')
+      expect(badge.dot === GROUP_DOT.needs, name).toBe(g === 'needs' || g === 'read')
       seen.add(g)
     }
     // The shapes reach every group, so the check covers every word; `finished` only with

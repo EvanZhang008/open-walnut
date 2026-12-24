@@ -75,8 +75,8 @@ describe('a thread that repeats an open one, word for word', () => {
     second = body.thread.id
     expect(second).not.toBe(first)
     expect(body.open_threads).toEqual(expect.arrayContaining([
-      `${first} [Need you to read] "${TITLE}"`,
-      `${workerThread} [Need you to read] "Gamma auto failover switch for the west orchard" on task ${workerId}`,
+      `${first} [Needs you] "${TITLE}"`,
+      `${workerThread} [Needs you] "Gamma auto failover switch for the west orchard" on task ${workerId}`,
     ]))
     expect(body.open_threads.some((l) => l.startsWith(second))).toBe(false)
     expect(body.same_matter).toBe(`If the new thread is the same matter as one of these open threads, join them: thread_update {"id":"${second}","merge_into":"<that id>","left_open":"..."}.`)
@@ -88,7 +88,7 @@ describe('a thread that repeats an open one, word for word', () => {
     expect(op.ok, JSON.stringify(op)).toBe(true)
     const text = JSON.stringify(op)
     expect(text).toContain('open_threads')
-    expect(text).toContain(`${first} [Need you to read]`)
+    expect(text).toContain(`${first} [Needs you]`)
     expect(text).toContain('Your other open threads are listed in open_threads. If the new thread is the same matter')
     expect(text.length).toBeLessThan(4_000)
   })

@@ -73,7 +73,7 @@ describe('settleStays: his own act on a card ends its stay at once; news that is
     const after = settleStays(stayAcked(NO_STAYS, t as never, 1_000), answered, new Set(['th-bean']), true).stays.get('th-bean')
     expect(after && placeOnly(after), 'its place held till the stay ends').toBe(true)
     // The words his Follow up sent (useAckStay hold): the message they file is the press itself.
-    const said = stayChose(NO_STAYS, t as never, 1_000, 'Followed up', false, mine.text)
+    const said = stayChose(NO_STAYS, t as never, 1_000, 'Replied', false, mine.text)
     const filed = [row({ messages: [...t.messages, mine], state: 'working' })] as never
     expect(settleStays(said, filed, new Set(['th-bean']), true).stays.get('th-bean')?.whole, 'his Follow up\'s own words').toBe(true)
   })
@@ -89,7 +89,7 @@ describe('the stay\'s end of his Follow up leaves no line where the card stood (
     const pear = { id: 'th-pear', title: 'The pear tree', state: 'waiting', createdAt: '2026-12-10T08:00:00.000Z', updatedAt: '2026-12-10T08:00:00.000Z', messages: [] }
     // The store's row once his Follow up is out: the node's turn, his mark on it (thread-left.ts).
     const live = { ...pear, state: 'working', left: { how: 'follow-up', at: '2026-12-10T09:00:00.000Z' } }
-    const m = stayChose(NO_STAYS, pear as never, Date.parse('2026-12-10T09:00:00.000Z'), 'Followed up', false)
+    const m = stayChose(NO_STAYS, pear as never, Date.parse('2026-12-10T09:00:00.000Z'), 'Replied', false)
     const held = drawStays([live as never], m)![0]!
     expect(held.state, 'drawn as at his press').toBe('waiting')
     expect(held.left).toEqual(live.left)

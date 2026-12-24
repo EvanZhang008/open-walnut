@@ -144,7 +144,7 @@ test('a watched thread is in Watching and in its own group; drag orders Watching
   await expect.poll(() => cardsIn(page, 'watching'), { timeout: 15_000 }).toEqual([T.old, T.done, T.working])
   await expect(group(page, 'working')).toHaveAttribute('data-open', 'false')
   await expect(group(page, 'working').getByTestId('org-thread-group-count')).toHaveText('1')
-  await expect(group(page, 'watching').locator(`[data-thread-id="${T.working}"] [data-testid="org-thread-state"]`)).toContainText('Working')
+  await expect(group(page, 'watching').locator(`[data-thread-id="${T.working}"] [data-testid="org-thread-state"]`)).toContainText('WIP')
   await shot(page, 'three')
 
   // 4. Drag the last one (Working) to the top by its grip.

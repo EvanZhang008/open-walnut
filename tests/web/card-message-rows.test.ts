@@ -176,8 +176,8 @@ const UNREAD: Record<string, number> = { answerRepeatsTitle: 1, updateRepeatsDes
 const ON = ['threads_reply_is_card', 'threads_one_card', 'threads_ack_stays', 'threads_holding_ack', 'threads_fold_by_state', 'threads_card_boxes', 'threads_conversation_status', 'threads_box_input', 'threads_ack_every_card', 'ask_threads', 'threads_chat_cards', 'threads_choice_reads_box']
 
 /** A message's own status, in his words, never WIP (its Request's or thread's word, 2026-12-24); and main's four, on a thread served without the five-status. */
-const FIVE = new RegExp(`^(${STATUS5_WORDS.decide}|${STATUS5_WORDS.read}|${STATUS5_WORDS.wait}(, snoozed until .+)?|${STATUS5_WORDS.acknowledged})$`)
-const FOUR = new RegExp(`^(${Object.values(REQUEST_GROUP_LABEL).join('|')})$`)
+const FIVE = new RegExp(`^(${STATUS5_WORDS.decide}|${STATUS5_WORDS.read}|${STATUS5_WORDS.wait}( until .+)?|${STATUS5_WORDS.acknowledged})$`)
+const FOUR = new RegExp(`^(${Object.entries(REQUEST_GROUP_LABEL).filter(([s]) => s !== 'working').map(([, w]) => w).join('|')})$`)
 const wordsIn = (el: Element) => Array.from(el.querySelectorAll('[data-testid="org-conversation-status"]')).map((x) => (x.textContent ?? '').trim())
 /** What is wrong with one drawn card, in words. */
 function wrongOf(card: Element, name: string, way: string, t: Record<string, unknown>): string[] {
@@ -187,10 +187,10 @@ function wrongOf(card: Element, name: string, way: string, t: Record<string, unk
   for (const b of boxes) {
     const at = `${name} box ${b.getAttribute('data-entry')}`
     const said = wordsIn(b)
-    // Served the five-status, a box says one, or none while its work runs; without it, a thread with request data keeps main's words (the box that
-    // holds all its unread replies said none), and one with none says none.
+    // Served the five-status, a box says one, or none while its work runs; without it, a thread with request data keeps main's words,
+    // WIP among them no more, and one with none says none.
     const older = conversationsOf(t as never) && !b.classList.contains('is-combined')
-    if (t.status5 ? said.length > 1 || said.some((w) => !FIVE.test(w)) : older ? said.length !== 1 || !FOUR.test(said[0]!) : said.length) out.push(`${at}: says ${JSON.stringify(said)} for its status`)
+    if (t.status5 ? said.length > 1 || said.some((w) => !FIVE.test(w)) : older ? said.length > 1 || said.some((w) => !FOUR.test(w)) : said.length) out.push(`${at}: says ${JSON.stringify(said)} for its status`)
     const ai = !!b.querySelector('[data-testid="org-thread-reply"], [data-testid="org-thread-live"]')
     const his = !!b.querySelector('[data-testid="org-thread-bubble"]')
     // A decision speaks by its question and its choices (it asks him to decide).
@@ -234,9 +234,9 @@ describe('one row per message: its own status on every box, no empty box, an Ack
   const asked = (replies: unknown[], more: Record<string, unknown> = {}, answer?: Record<string, unknown>) =>
     threadOf({ messages: [numbered('tm-0c1d2e3f5c0e', 1, 30, 'How thick a layer?', undefined, { replies, ...(answer ? { answer: { text: SAID, at: at(27), ...answer } } : {}) })], ...more })
   const STATUSES: Array<[string, Record<string, unknown>, RegExp | null]> = [
-    ['decide', asked([reply('A1', 27, 'ask', SAID, { id: 'rp-1', from: 'ask', options: ['Now', 'After'] })], { state: 'needs', ask: SAID, options: [{ id: 'now', label: 'Now' }, { id: 'after', label: 'After' }] }), /^Need you to decide$/],
-    ['read', asked([reply('A1', 27, 'answer', SAID, { id: 'rp-1' })], {}, {}), /^Need you to read$/],
-    ['wait', asked([reply('A1', 27, 'answer', SAID, { id: 'rp-1', snoozed: { until: UNTIL, by: 'person', at: at(5) } })], {}, {}), /^Wait, snoozed until \S/],
+    ['decide', asked([reply('A1', 27, 'ask', SAID, { id: 'rp-1', from: 'ask', options: ['Now', 'After'] })], { state: 'needs', ask: SAID, options: [{ id: 'now', label: 'Now' }, { id: 'after', label: 'After' }] }), /^Needs you$/],
+    ['read', asked([reply('A1', 27, 'answer', SAID, { id: 'rp-1' })], {}, {}), /^Needs you$/],
+    ['wait', asked([reply('A1', 27, 'answer', SAID, { id: 'rp-1', snoozed: { until: UNTIL, by: 'person', at: at(5) } })], {}, {}), /^Snoozed until \S/],
     ['acknowledged', asked([reply('A1', 27, 'answer', SAID, { id: 'rp-1', acted: { at: at(5), how: 'ack' } })], { messages: [{ ...numbered('tm-0c1d2e3f5c0e', 1, 30, 'How thick a layer?', SAID, done), replies: [reply('A1', 27, 'answer', SAID, { id: 'rp-1', acted: { at: at(5), how: 'ack' } })] }] }), /^Acknowledged$/],
     ['wip', asked([], { state: 'working' }), null],
     ['wip on a holding reply', asked([reply('A1', 27, 'working', SAID, { id: 'rp-1' })], { state: 'working' }, { interim: true }), null],
@@ -252,7 +252,7 @@ describe('one row per message: its own status on every box, no empty box, an Ack
       if (!word) { expect(said).toEqual([]); return }
       expect(said.length, 'a drawn status').toBeGreaterThan(0)
       // The open decision stands in a box of its own: one box alone asks him, and his question it was filed under says nothing.
-      if (name === 'decide') { expect(said.map((w) => w.trim())).toEqual(['Need you to decide']); return }
+      if (name === 'decide') { expect(said.map((w) => w.trim())).toEqual(['Needs you']); return }
       for (const w of said) expect(w).toMatch(word)
     })
   }

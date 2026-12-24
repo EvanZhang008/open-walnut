@@ -88,7 +88,7 @@ describe('a pointer event where the pointer already rests', () => {
       // event on it at the same point.
       triage.remove()
       expect(kept.onRow!(), 'what he pointed at left the page').toBe(false)
-      const working = head('Working')
+      const working = head('WIP')
       handlers![kind]({ clientX: 20, clientY: 300, target: working })
       expect(kept.onRow!(), 'the row that came under the pointer is not his').toBe(false)
       // His own move onto it makes it his.
@@ -99,7 +99,7 @@ describe('a pointer event where the pointer already rests', () => {
   }
 
   it('an enter after he left is his, at the same point too', () => {
-    const working = head('Working')
+    const working = head('WIP')
     handlers!.onPointerEnter({ clientX: 20, clientY: 300, target: working })
     handlers!.onPointerLeave({ currentTarget: list })
     expect(kept.onRow!(), 'he left').toBe(false)

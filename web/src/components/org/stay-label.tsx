@@ -5,7 +5,7 @@
  */
 import { Fragment, createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { ICON_CHECK } from '@/components/common/Icons';
-import { ACK_WORD, CHOSE_WORD, CLEAR_ALL_PARTS, FOLDED_WORD, FOLLOWED_WORD, NO_UNDO_WORDS, UNDONE_WORD, UNDO_WORD, clearAllName } from './stay-words';
+import { ACK_WORD, CHOSE_WORD, CLEAR_ALL_PARTS, FOLDED_WORD, REPLIED_WORD, NO_UNDO_WORDS, UNDONE_WORD, UNDO_WORD, clearAllName } from './stay-words';
 import { DECISION_BOX, boxFollowed, boxGreyed, cardGreyed, cardLabelBox, choseWordOf, foldHeld, pressFinal, snoozeHeld, takenBy, undoOf, type AckStays } from './ack-stay';
 import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
 import { AckTakeBackContext, AckUndoContext, StayWritersContext, useStayClear } from './useAckStay';
@@ -45,7 +45,7 @@ export function useBoxStay(threadId: string, ackId: string | undefined, at?: str
   const on = boxGreyed(m, threadId, ackId, at);
   // Read by his Follow up from its own field, not its Acknowledge: it says so.
   const followed = boxFollowed(m, threadId, ackId);
-  const word = choseWordOf(m, threadId, ackId) ?? (followed ? FOLLOWED_WORD : ACK_WORD);
+  const word = choseWordOf(m, threadId, ackId) ?? (followed ? REPLIED_WORD : ACK_WORD);
   const undo = useContext(AckUndoContext);
   const can = on && !!undo && !!undoOf(m, threadId, ackId);
   if (alone && cardGreyed(m, threadId)) {

@@ -223,7 +223,7 @@ for (const width of WIDTHS) for (const k of CARDS) for (const act of k === 'own'
       await inMiddle(page, decision.getByTestId('org-thread-box-more'))
       await decision.getByTestId('org-thread-box-more').click()
       await page.getByTestId('org-thread-box-menu').getByText('Snooze 10 min').click()
-      await expect(decision.getByTestId('org-conversation-status')).toHaveText(/^Wait, snoozed until/)
+      await expect(decision.getByTestId('org-conversation-status')).toHaveText(/^Snoozed until/)
       await expect(page.getByTestId('org-thread-box-menu')).toHaveCount(0)
     }
     await inMiddle(page, picks ? pick : field)

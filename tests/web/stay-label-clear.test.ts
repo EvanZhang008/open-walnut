@@ -3,7 +3,7 @@
  * (web/src/components/org/stay-label-clear.ts clearPlace; 2026-12-18 review r2, finding 1). The numbers are
  * the ones drawn at 390 px on the every-press list (thread-list-every-press-stays.spec.ts): a boxed card's
  * field, 63 px wide with its mic and Send stacked, shares its line with the hidden Acknowledge and Snooze, and
- * "Followed up" with Clear all (178 by 42 px) was drawn at the row's start, over that field. Pure.
+ * "Replied" with Clear all (178 by 42 px) was drawn at the row's start, over that field. Pure.
  */
 import { describe, expect, it } from 'vitest'
 import { clearPlace, seenPart } from '../../web/src/components/org/stay-label-clear'

@@ -173,8 +173,8 @@ for (const w of WIDTHS) {
     }
     const state = (word: string) => async (it: Locator) => { await expect(it.locator('> .org-thread-head').getByTestId('org-thread-state').filter({ visible: true })).toHaveText(word, { timeout: 15_000 }) }
     await step('close', () => write(request, w, 'close', { close: 'acked', close_why: 'The tap is in and holds water.' }), state('Done'))
-    await step('snooze', () => write(request, w, 'snooze', { snooze: '3d' }), state('Wait'))
-    await step('decide', () => write(request, w, 'decide', { snooze: '3d' }), state('Wait'))
+    await step('snooze', () => write(request, w, 'snooze', { snooze: '3d' }), state('Snoozed'))
+    await step('decide', () => write(request, w, 'decide', { snooze: '3d' }), state('Snoozed'))
     await step('move', () => write(request, w, 'move', { to: BESIDE, why: 'It is about the glass house' }, '/move'), state('Moved'))
     await step('merge', () => write(request, w, 'merge', { merge_into: threadId(w, 'into'), left_open: 'none' }), state('Merged'))
     // A decision's one-line summary alone: the head names the task that wrote it.
@@ -182,7 +182,7 @@ for (const w of WIDTHS) {
       await expect(it.getByTestId('org-thread-writer').filter({ visible: true })).toHaveText(`${w.width > 640 ? 'Updated ' : ''}by ${WRITER}`, { useInnerText: true, timeout: 15_000 })
     })
     // A decision taken back to work on: its box is drawn anew as words to read; with none, the card is of the folded Working group now.
-    const decided = async (it: Locator) => { await expect(it.locator('> .org-thread-head').getByTestId('org-thread-state')).not.toHaveText('Need you to decide', { timeout: 15_000 }) }
+    const decided = async (it: Locator) => { await expect(it.locator('> .org-thread-head').getByTestId('org-thread-state')).not.toHaveText('Needs you', { timeout: 15_000 }) }
     await step('back', () => write(request, w, 'back', { state: 'working' }), decided)
     await step('work', () => write(request, w, 'work', { state: 'working' }), decided)
     await step('split', () => write(request, w, 'split', { message: msgId(w, 'split', 2) }, '/split'), async (it) => { await expect(it.getByText('And who can help?')).toHaveCount(0, { timeout: 15_000 }) })

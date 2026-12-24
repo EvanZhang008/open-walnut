@@ -101,9 +101,6 @@
 .org-thread.is-keys-below .org-thread-box:not(.is-decision) > .org-thread-entry-meta::before { content: ''; position: absolute; inset: auto 0 100%; height: 10px; background: linear-gradient(transparent, var(--card-bg)); pointer-events: none; }
 .org-thread.is-keys-below .org-thread-entry-meta .org-conversation-status { margin: 0; font-weight: 600; }
 .org-thread.is-keys-below .org-thread-box-end { gap: 6px; }
-/* Words to read are ink, a decision is red; every status that asks nothing of him is grey (his words, 2026-12-14). */
-.org-thread.is-keys-below .org-thread-entry-meta .org-conversation-status[data-status='read'] .wn-notice-status { color: var(--fg); }
-.org-thread.is-keys-below .org-thread-entry-meta .org-conversation-status[data-status='read'] .wn-dot { background: var(--fg); }
 .org-thread.is-keys-below :is(.org-thread-box-reply, .org-thread-box-sent) { margin: -6px 0 12px; }
 /* What he sent, greyed where he wrote it, at the field's height (thread-box-reply.tsx): words longer than that scroll in it, as they did in the field. */
 .org-thread.is-keys-below .org-thread-box-sent { box-sizing: border-box; overflow-y: auto; padding: 8px 12px; border-radius: var(--radius-lg); background: color-mix(in srgb, var(--fg) 5%, transparent); color: var(--fg-muted); white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -1,7 +1,7 @@
 /**
  * The five statuses through a real server (experiment threads_conversation_status; stage 2 of his
  * thread design, src/core/org/thread-status5.ts): his message on a lead's Threads is WIP and his own
- * message Acknowledged; the lead's reply is Need you to read on the thread GET, the list GET and
+ * message Acknowledged; the lead's reply is Needs you on the thread GET, the list GET and
  * thread_get's view; his Snooze of that reply on the ack route (`snooze_replies: [{ id, for: '10m' }]`)
  * stores the reply's `snoozed` and reads Wait until then, `for: null` takes it off; the lead reading
  * the thread whole (a seen mark) changes nothing; his Acknowledge makes it Acknowledged and the thread
@@ -90,7 +90,7 @@ afterAll(async () => {
 })
 
 describe('the five statuses, served', () => {
-  it('WIP, then Need you to read; his Snooze reads Wait and comes off; seeing changes nothing; Acknowledge, then close: Done', async () => {
+  it('WIP, then Needs you; his Snooze reads Snoozed and comes off; seeing changes nothing; Acknowledge, then close: Done', async () => {
     const posted = await api<{ thread: OrgThread; message: { id: string } }>('POST', `/api/v1/tasks/${lead}/threads`, { text: 'Should the apple tree be pruned now?' })
     expect(posted.status, JSON.stringify(posted.json)).toBe(201)
     const id = posted.json.thread.id
@@ -104,8 +104,8 @@ describe('the five statuses, served', () => {
     expect(t.status5).toMatchObject({ thread: 'read', messages: { [mid]: 'acknowledged', [r.id!]: 'read' } })
     expect((await listed(id)).status5, 'the list read says the same').toEqual(t.status5)
     const view = threadRead(t)
-    expect(view.status5, 'thread_get says it in the page\'s words').toBe('Need you to read')
-    expect((view.messages_shown as Array<{ replies?: Array<{ id?: string; status5?: string }> }>)[0]!.replies!.find((x) => x.id === r.id)!.status5).toBe('Need you to read')
+    expect(view.status5, 'thread_get says it in the page\'s words').toBe('Needs you')
+    expect((view.messages_shown as Array<{ replies?: Array<{ id?: string; status5?: string }> }>)[0]!.replies!.find((x) => x.id === r.id)!.status5).toBe('Needs you')
 
     const before = Date.now()
     const snoozed = await patch(id, { snooze_replies: [{ id: r.id, for: '10m' }] })
@@ -120,7 +120,7 @@ describe('the five statuses, served', () => {
     expect(until).toBeGreaterThanOrEqual(before + 10 * 60_000)
     expect(until).toBeLessThanOrEqual(after + 10 * 60_000)
     expect(t.status5!.messages[r.id!]).toBe('wait')
-    expect(threadRead(t).status5).toBe('Wait')
+    expect(threadRead(t).status5).toBe('Snoozed')
 
     // The lead's session reads the thread whole (its seen marks): nothing moves.
     expect((await getThread(id, asLead)).status5).toEqual(t.status5)

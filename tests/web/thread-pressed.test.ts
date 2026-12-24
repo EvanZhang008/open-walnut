@@ -49,7 +49,7 @@ describe('what his presses leave on a card', () => {
     }
   })
 
-  it('his choice with answers unread leaves them his: the head says "Need you to read", never the decision he answered', () => {
+  it('his choice with answers unread leaves them his: the head says "Needs you", never the decision he answered', () => {
     expect(leftOnPress(STORED, [{ id: DECISION }], T0)).toEqual({ status: 'read', his: true })
     expect(leftOnPress(STORED, [{ id: DECISION }, { id: PRUNED }], T0)).toEqual({ status: 'read', his: true })
   })
@@ -124,7 +124,7 @@ describe('the head of a held card says what is left at his press', () => {
     expect(heldHeadStatus('decide', 'read', 'wip'), 'after a choice, once the server answered').toBe('read')
   })
 
-  it('an Acknowledge of one answer keeps "Need you to read" while another is unread; a decision that stands stays', () => {
+  it('an Acknowledge of one answer keeps "Needs you" while another is unread; a decision that stands stays', () => {
     expect(heldHeadStatus('read', 'read', 'read')).toBe('read')
     expect(heldHeadStatus('decide', 'decide', 'decide')).toBe('decide')
   })

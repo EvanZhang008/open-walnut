@@ -74,16 +74,17 @@ describe('cardGreyOf', () => {
 })
 
 describe('greyedHead: a greyed card asks for nothing he has done', () => {
-  const badge = (label: string) => ({ label, dot: 'x', group: 'read' })
+  const badge = (label: string, group = 'read') => ({ label, dot: 'x', group })
   const grey = (more: object) => cardGreyOf('ack', { ...none, ...more })
-  it('says no "Need you to read" over his Acknowledge or his Reply, whatever else its thread holds unread', () => {
-    expect(greyedHead(badge('Need you to read'), grey({ pressed: true }))).toMatchObject({ label: 'Done', group: 'read' })
-    expect(greyedHead(badge('Need you to read'), grey({ replied: true })).label).toBe('WIP')
+  it('says no "Needs you" over his Acknowledge or his Reply, whatever else its thread holds unread', () => {
+    expect(greyedHead(badge('Needs you'), grey({ pressed: true }))).toMatchObject({ label: 'Done', group: 'read' })
+    expect(greyedHead(badge('Needs you'), grey({ replied: true })).label).toBe('WIP')
   })
   it('leaves a white card, a light card and any other word as they are', () => {
-    expect(greyedHead(badge('Need you to read'), null).label).toBe('Need you to read')
-    expect(greyedHead(badge('Need you to read'), cardGreyOf('light', none)).label).toBe('Need you to read')
+    expect(greyedHead(badge('Needs you'), null).label).toBe('Needs you')
+    expect(greyedHead(badge('Needs you'), cardGreyOf('light', none)).label).toBe('Needs you')
     expect(greyedHead(badge('WIP'), grey({ pressed: true })).label).toBe('WIP')
+    expect(greyedHead(badge('Needs you', 'needs'), grey({ pressed: true })), 'a decision on it still stands').toEqual(badge('Needs you', 'needs'))
   })
 })
 

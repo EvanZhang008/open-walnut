@@ -369,7 +369,7 @@ yet. "Every experiment on" turns it on.
 - **Going back**: rehearsed against the published 0.6.46 on a temp home (this build writes, 0.6.46
   writes over it, this build writes again): 0.6.46 keeps every new field through its rewrites, and
   the next write here numbers what 0.6.46 added, after the marks.
-- **The one status rule**: `requestStatus` (Needs you, Need you to read, In progress, Done) in
+- **The one status rule**: `requestStatus` (Needs you, WIP, Done) in
   `src/core/org/thread-requests.ts`, browser-safe; a thread's own figure is only `requestCounts`.
 - **The five statuses** (stage 2 of his thread design, `threads_conversation_status`):
   `src/core/org/thread-status5.ts`, browser-safe. A message is decide (the node's decision with
@@ -378,7 +378,8 @@ yet. "Every experiment on" turns it on.
   on), wait (a reply's `snoozed` until its time) or acknowledged (acted on; his own messages and holding
   words start here). A thread is the most urgent of its messages and where the node
   says it stands (nodeStands): Done (closed, or its result is in and he read it: resultOver, whatever still
-  runs beside it), Wait (handed on, or its decision asked in a task), else WIP: decide > read > WIP > wait > Done. A closed
+  runs beside it), Wait (handed on, or its decision asked in a task), else WIP: decide > read > WIP > wait > Done. He reads
+  decide and read as Needs you and wait as Snoozed (`STATUS5_WORDS`, the one table; `tests/core/org/status-words-guard.test.ts`). A closed
   thread is Done whatever in it he has not read (its messages keep their own status); a snoozed thread (`snoozedNow`) reads no more urgent than Wait. Only acts count: no seen or read
   mark (`readAt`, `known`, `entriesRead`, card seen marks) is read
   (`tests/core/org/thread-status5-seen-guard.test.ts`). Served as an additive `status5: { thread,
@@ -387,7 +388,7 @@ yet. "Every experiment on" turns it on.
   carries a thread, by one serializer (`thread-status5-served.ts` withStatus5Answer, applied in `org-threads-v1.ts` shapeAnswer inside `route()`), shown by
   thread_get and thread_list; the web card's head word reads it first (`conversation-status.ts`
   threadStatusOf; with `threads_keys_below` it says read exactly when a message of the card has a key
-  to read it with, cardHeadStatus), each box reads its message's (`boxStatusOf`: WIP for his ask with no answer yet, Wait with its end time), and the list reads again at the soonest
+  to read it with, cardHeadStatus), each box reads its message's (`boxStatusOf`: WIP for his ask with no answer yet, Snoozed with its end time), and the list reads again at the soonest
   reply snooze end too (`thread-drawn-now.ts` nextSnoozeEnd). A message of his stops saying WIP without an
   answer of its own (`coveredIn`, in `boxes`, which the web asks too) when he acted on the newest words under it, or when an
   answer elsewhere covers it: a reply naming its number (`for`), or, once the node handed the thread back, the
@@ -572,11 +573,11 @@ and replies are `threads_requests`'s.
   still open never puts its request into Done only because it waits on someone else, and nothing
   the old list showed by default is hidden by default. Old group (reason) to new group:
   - Needs you: Needs you (a decision that stands, or the node says it waits on him with no decision
-    stored: Needs you even when he read its words), Need you to read while a reply is unread,
+    stored: Needs you even when he read its words), Needs you while a reply is unread,
     unless a decision is held on it (choices, or a task's held ask read onto it; not its request
     line alone): Needs you then.
     When an older request holds the decision, a follow-up after it keeps its own status: one Needs you.
-  - Results (`read`: unread reply, result in): Need you to read while a reply is
+  - Results (`read`: unread reply, result in): Needs you while a reply is
     unread; In progress when its only new words are holding words of up to 120 characters (no card
     by the new model) or a summary line the old list read as news; a thread of a task below or one
     an approval waits on: the old cards' section.
@@ -589,8 +590,8 @@ and replies are `threads_requests`'s.
   - Waiting, handed to a team or something outside (`pending`), placed in Waiting after his
     Acknowledge, none of its tasks working: In progress, never Done; the node's first post or a
     summary line is no news there (as the old list read it), so only unread words under his own
-    message (a result, or interim words over 120 characters) read Need you to read.
-    Before this rule a result he read read Done there, and an unread update Need you to read.
+    message (a result, or interim words over 120 characters) read Needs you.
+    Before this rule a result he read read Done there, and an unread update Needs you.
   - Waiting, its decision asked in a task: In progress (the task has it), Needs you while the
     decision stands here.
   - Waiting, a result he has already read, or placed to close after his Acknowledge: Done (the
@@ -599,7 +600,7 @@ and replies are `threads_requests`'s.
     listed for an unread answer to his reply too, never as his decision): the old cards' section.
   - Acknowledged (the node deciding): Done (his Acknowledge read it; it moves to In progress if the
     node places it in Waiting or Working).
-  - Done (finished kind): Done once read, else Need you to read. Closed and Archived: Done.
+  - Done (finished kind): Done once read, else Needs you. Closed and Archived: Done.
 - **A follow-up on a request** is that request's box naming the reply name `A0`, which no reply holds:
   the box is kept whatever `threads_box_input` says (a named box always is, `thread-capture.ts boxFields`) and reads nothing, so his words are a new request that
   says "Follow-up to #n" and no reply or decision of #n is read or answered, on both layers.

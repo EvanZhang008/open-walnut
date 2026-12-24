@@ -11,7 +11,7 @@
  *     and once the reads go the new words are a live box of their own; no failure line anywhere;
  *  2. the node then asks him on the thread while it is on screen (to read becomes to decide): what he
  *     reads and what he decides are one group, Needs you (main 0d5251e080), so the card keeps its place
- *     and its group, live, its word "Need you to decide", the card above still; no greyed copy and no
+ *     and its group, live, its word "Needs you", the card above still; no greyed copy and no
  *     "Moved to" line;
  *  3. a whole card's "Acknowledge all" whose entries were both rewritten behind the page (no boxed
  *     card has one: drawn with threads_card_boxes off on the page) is refused for real (409): the
@@ -206,7 +206,7 @@ async function nodeMoves(page: Page, request: APIRequestContext, id: string, vid
   const aboveInSight = !!aboveCard && (await aboveCard.boundingBox())!.y + (await aboveCard.boundingBox())!.height > view.top
   await toNeeds(request, id)
   // The page drew the node's write: the card's own word asks him to decide.
-  await expect(card.getByTestId('org-thread-state').first()).toHaveText('Need you to decide', { timeout: 15_000 })
+  await expect(card.getByTestId('org-thread-state').first()).toHaveText('Needs you', { timeout: 15_000 })
   await framesDrawn(page, 10)
   // One group for what he reads and what he decides: the card is where it was, live, and nothing says it moved.
   await expect(card, 'the card is still drawn').toHaveCount(1)

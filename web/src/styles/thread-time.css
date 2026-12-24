@@ -58,8 +58,6 @@
 .thread-time-head { --fit-key: 22px; gap: 12px; margin-bottom: 6px; line-height: 22px; }
 .thread-time-head > .task-unread-dot { flex: none; margin: 8px -4px 0 1px; }
 .thread-time-head > .task-unread-dot.is-gone { visibility: hidden; }
-/* Words to read: the grey of "Need you to read"; red is a decision. */
-.thread-time-head > .task-unread-dot.is-read { background: var(--fg-muted); }
 .thread-time-name { flex: 1 1 0; min-width: 0; font-size: var(--font-size-lg); font-weight: 600; }
 /* Its chevron where the dot stands, so a name starts at one place, read or not, open or a line. (Two classes: the shared disclosure's sheet may load after this one.) */
 .thread-time-head > .thread-time-fold { flex: none; width: 24px; margin: 0 -16px 0 -4px; padding-inline: 4px; }

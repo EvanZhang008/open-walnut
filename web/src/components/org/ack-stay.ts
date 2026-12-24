@@ -50,7 +50,7 @@
 import { changedForHimAt, typedInBox, waitsForAnswer, snoozedNow } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import type { LeaveHow } from './thread-left';
-import { FOLLOWED_WORD, REPLIED_WORD, choseWord } from './stay-words';
+import { REPLIED_WORD, choseWord } from './stay-words';
 import type { StaySent } from './stay-sent';
 
 // The stays that hold a press without a grey of their own, or the card's place alone: ack-stay-place.ts.
@@ -293,7 +293,7 @@ export function choiceWord(row: OrgThread, how: LeaveHow, words?: string): strin
   const said = words?.trim() ?? '';
   if (how === 'choice') return choseWord(said);
   // His Follow up on a card says so, never "Replied" (QA review 2026-12-10 r3).
-  if (how === 'follow-up') return FOLLOWED_WORD;
+  if (how === 'follow-up') return REPLIED_WORD;
   const labels = [...(row.options ?? []).map((o) => o.label), ...(row.choice?.options ?? []).map((o) => o.label)];
   return how === 'answer' && said && labels.includes(said) ? choseWord(said) : REPLIED_WORD;
 }
@@ -457,7 +457,7 @@ export function stayFollowed(m: AckStays, row: OrgThread, ackId: string, now: nu
  * his words are drawn on it as they are filed (`drawn`): the box's field closed at his send and shows none. Pure.
  */
 export function stayFollowedCard(m: AckStays, row: OrgThread, now: number, words?: string): AckStays {
-  const next = stayChose(m, row, now, FOLLOWED_WORD, false, words);
+  const next = stayChose(m, row, now, REPLIED_WORD, false, words);
   return { ...next, stays: new Map(next.stays).set(row.id, { ...next.stays.get(row.id)!, drawn: true }) };
 }
 

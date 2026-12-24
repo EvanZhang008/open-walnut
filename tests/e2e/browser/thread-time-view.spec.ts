@@ -111,7 +111,7 @@ test('a thread at work with an update he has not read is open; one with nothing 
   await row(AT_WORK.news).scrollIntoViewIfNeeded()
   await framesDrawn(page, 8)
   await shot(page, at(page, 'org-threads').first(), 'at-work')
-  await expect(row(AT_WORK.news).getByText('Need you to read').first()).toBeVisible()
+  await expect(row(AT_WORK.news).getByText('Needs you').first()).toBeVisible()
   await expect(row(AT_WORK.news)).not.toHaveClass(/org-thread-folded/)
   await expect(row(AT_WORK.news).getByText('The pump came and runs.').first()).toBeVisible()
   await expect(row(AT_WORK.quiet)).toHaveClass(/org-thread-folded/)

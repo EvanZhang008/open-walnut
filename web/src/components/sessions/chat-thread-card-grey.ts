@@ -170,10 +170,10 @@ export function chosenOn(options: readonly string[] | undefined, messages: reado
 
 /**
  * The head of a greyed card never asks for what he has done on it. The thread may hold another message he
- * has not read, and says so on that message's own card (2026-12-23: "Need you to read" over "Acknowledged"). Pure.
+ * has not read, and says so on that message's own card (2026-12-23). A decision still on it (its group) stands. Pure.
  */
-export function greyedHead<B extends { label: string; dot: string }>(badge: B, grey: Pick<CardGrey, 'replied' | 'labelled'> | null): B {
-  if (!grey?.labelled || badge.label !== STATUS_LOOK.read.word) return badge;
+export function greyedHead<B extends { label: string; dot: string; group: string }>(badge: B, grey: Pick<CardGrey, 'replied' | 'labelled'> | null): B {
+  if (!grey?.labelled || badge.label !== STATUS_LOOK.read.word || badge.group === 'needs') return badge;
   const { word, dot } = STATUS_LOOK[grey.replied ? 'wip' : 'done'];
   return { ...badge, label: word, dot };
 }

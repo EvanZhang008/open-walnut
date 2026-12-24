@@ -15,13 +15,13 @@ afterEach(() => setWorkingByTaskRead(() => false))
 describe('the card badge of a thread handed to a task', () => {
   it('reads Working while the task works and Waiting otherwise, with the switch on', () => {
     setWorkingByTaskRead(() => true)
-    expect(threadBadge(handed, false, NOW, new Set(['t-1'])).label).toBe('Working')
-    expect(threadBadge(handed, false, NOW, new Set()).label).toBe('Waiting')
-    expect(threadBadge(handed, false, NOW).label).toBe('Waiting')
+    expect(threadBadge(handed, false, NOW, new Set(['t-1'])).label).toBe('WIP')
+    expect(threadBadge(handed, false, NOW, new Set()).label).toBe('Snoozed')
+    expect(threadBadge(handed, false, NOW).label).toBe('Snoozed')
   })
 
   it('reads Waiting with the switch off', () => {
     setWorkingByTaskRead(() => false)
-    expect(threadBadge(handed, false, NOW, new Set(['t-1'])).label).toBe('Waiting')
+    expect(threadBadge(handed, false, NOW, new Set(['t-1'])).label).toBe('Snoozed')
   })
 })

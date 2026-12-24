@@ -56,7 +56,7 @@ describe('which cards stay', () => {
     expect(goneBetween([BEANS], [{ ...works, ackedAt: iso(1) } as OrgThread], () => true, at), 'his Acknowledge from elsewhere').toEqual([])
     expect(goneBetween([works], [{ ...works }], () => true, at)).toEqual([])
     // What it says, greyed in its place: where it went and who moved it; one word on a narrow row.
-    expect(goneWords(works, W, at, BEANS)).toBe('Moved to Working by Garden lead')
+    expect(goneWords(works, W, at, BEANS)).toBe('Moved to WIP by Garden lead')
     expect(goneShort(works, at, BEANS)).toBe('Moved')
     expect(goneKey(works, at), 'nothing to take back: the card offers Clear all itself (stay-label.tsx GoneLabel)').toBeNull()
     // With no row saying where it went (the row before stands for it), the plain words.
@@ -192,12 +192,12 @@ describe('its words, its state and its key', () => {
     expect(goneState(BEANS, BEANS, now)).toBe('')
     // The thread's one status, as the server serves it.
     const served = (t: OrgThread, thread: string) => ({ ...t, status5: { thread, messages: {} } }) as unknown as OrgThread
-    expect(goneState(BEANS, served(snoozedBy(BEANS), 'wait'), now)).toBe('Wait')
+    expect(goneState(BEANS, served(snoozedBy(BEANS), 'wait'), now)).toBe('Snoozed')
     // None served: its group's word.
     setDoneKindRead(() => ({ counts: true, group: true }))
     expect(goneState(BEANS, nodeClosed(BEANS, 'Up.'), now)).toBe('Done')
     expect(goneState(BEANS, served(nodeClosed(BEANS, 'Up.'), 'read'), now), 'closed, whatever it left unread').toBe('Done')
-    expect(goneState(BEANS, snoozedBy(BEANS), now)).toBe('Waiting')
+    expect(goneState(BEANS, snoozedBy(BEANS), now)).toBe('Snoozed')
     expect(goneWords(BEANS, W, now)).toBe('No longer in this list')
     expect(goneKey(BEANS, now)).toBeNull()
   })

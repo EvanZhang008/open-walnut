@@ -347,12 +347,12 @@ test.describe('at 1440 wide', () => {
     expect(listIds.length, 'the made-up threads are all drawn').toBeGreaterThanOrEqual(24)
     expect(list[0]!.group).toBe('needs')
     const needs = list[0]!.rows.map((r) => r.id)
-    // What he decides and what he reads stand in that one group; each card says which it is.
-    const decides = list[0]!.rows.filter((r) => r.word === 'Need you to decide').map((r) => r.id)
+    // What he decides and what he reads stand in that one group under one word and one red dot.
+    const decides = list[0]!.rows.filter((r) => r.word === 'Needs you').map((r) => r.id)
     const atWorkWithFamily = [CATALOGUE]
     expect(decides.length, 'at least five need his decision').toBeGreaterThanOrEqual(5)
     for (const id of [...NEEDS_OWN, ...BELOW]) expect(decides, id).toContain(id)
-    for (const r of list[0]!.rows.filter((x) => !decides.includes(x.id) && !atWorkWithFamily.includes(x.id))) expect(r.word, `${r.id} is his to decide or to read`).toBe('Need you to read')
+    for (const r of list[0]!.rows.filter((x) => !decides.includes(x.id) && !atWorkWithFamily.includes(x.id))) expect(r.word, `${r.id} is his to decide or to read`).toBe('Needs you')
 
     // The Tree: the same groups, the folds he opened still open.
     await treeKey(page).click()
@@ -392,7 +392,7 @@ test.describe('at 1440 wide', () => {
     expect(rr > 150 && rr > gg + 60 && rr > bb + 60, `Needs you is marked red (${red})`).toBe(true)
     for (const id of decides) {
       expect(rows[0]!.rows.find((r) => r.id === id)!.dot, `${id} carries the red dot`).toBe(red)
-      expect(rows[0]!.rows.find((r) => r.id === id)!.word, `${id} says it is his to decide`).toBe('Need you to decide')
+      expect(rows[0]!.rows.find((r) => r.id === id)!.word, `${id} says it needs him`).toBe('Needs you')
     }
     const other = rows.flatMap((g) => g.rows).find((r) => !needs.includes(r.id) && r.id === `th-00000000e101`)!
     expect(other.dot, 'a thread at work is not red').not.toBe(red)

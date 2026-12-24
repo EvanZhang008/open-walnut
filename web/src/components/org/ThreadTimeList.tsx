@@ -98,8 +98,8 @@ function OpenItem({ c, onOpen, owner, shared, state, onFollowUp: send, tasks, no
   const folds = (c.read || greyed) && !kept;
   return (<>
     <div className="thread-time-head" data-fit-header="" data-fit-top="">
-      {!c.read && !c.his && !greyed ? <i className={`task-unread-dot${b.kind === 'decision' ? '' : ' is-read'}`} aria-hidden="true" title="Not read yet" data-testid="thread-time-unread" />
-        // Red for a decision, grey for words to read, as the status under it says (ThreadState.tsx). Its room stays, also where he waits for words: every name starts at one place, and one that lost its dot takes no other line than before.
+      {!c.read && !c.his && !greyed ? <i className="task-unread-dot" aria-hidden="true" title="Not read yet" data-testid="thread-time-unread" />
+        // Red, as the status under it says (ThreadState.tsx). Its room stays, also where he waits for words: every name starts at one place, and one that lost its dot takes no other line than before.
         : !folds && <i className="task-unread-dot is-gone" aria-hidden="true" />}
       {folds && <DisclosureButton expanded className="thread-time-fold" data-testid="thread-time-fold" aria-label="Show less" title="Show less" onClick={() => onOpen(c.id, false)} />}
       <span className="thread-time-name wn-title" data-fit-title=""><button type="button" className="btn btn-link btn-link-title" data-testid="thread-time-card" title="Go to its card in the list" onClick={() => toCard(t)}>{t.title}</button></span>

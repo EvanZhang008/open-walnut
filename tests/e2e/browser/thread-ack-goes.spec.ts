@@ -150,7 +150,7 @@ test('his Acknowledge takes the card away with no line; the node\'s move still l
   await call(request, 'patch', `/api/v1/tasks/${ids.lead}/threads/${moved}`, { state: 'pending' }, ids.leadSid)
   const line = page.locator(`[data-testid="org-thread-move-note"][data-moved-id="${moved}"]`)
   await expect(line).toBeVisible({ timeout: 15_000 })
-  await expect(line).toContainText('Moved to Waiting')
+  await expect(line).toContainText('Moved to Snoozed')
   await video.caption('A move the agent makes still leaves its line')
   await video.hold(2000)
   await video.stop('thread-ack-goes')

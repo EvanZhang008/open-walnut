@@ -136,8 +136,8 @@ const tldrAsk = (rows: readonly HeldRow[]): string => {
   return (n ? `${stale} ${n} of yours ${n === 1 ? 'has' : 'have'} no TL;DR: write each now in your own words, never a reply's sentence nor a cause no reply gave, thread_update {"id":"<id>","tldr":"<what it is and where it stands>"}.` : `${stale} Rewrite one by thread_update {"id":"<id>","tldr":"..."}.`);
 };
 
-/** The list's groups: the page's own words, most urgent first. Done here is one he read whose thread is still open. */
-const GROUPS = THREAD_STATUSES5.map((status) => ({ status, head: status === 'done' ? `${STATUS5_WORDS.done} (still open)` : STATUS5_WORDS[status] }));
+/** The list's groups, one per word of the page, most urgent first. Done here is one he read whose thread is still open. */
+const GROUPS = [...new Set(THREAD_STATUSES5.map((status) => STATUS5_WORDS[status]))].map((word) => ({ of: THREAD_STATUSES5.filter((s) => STATUS5_WORDS[s] === word), head: word === STATUS5_WORDS.done ? `${word} (still open)` : word }));
 
 /** The node's own rows, below rows and counts from its threads file and the threads shown on it from below. Pure. */
 export function heldStateOf(node: string, threads: readonly OrgThread[], below: ReadonlyArray<OrgThread & { owner?: { task_id: string; title: string } }>, now: number, tidy = false, held: (t: OrgThread) => boolean = heldAsChat, work: Work5 = {}): ThreadsHeldState {
@@ -176,12 +176,13 @@ export function threadsHeldText(s: ThreadsHeldState): string | null {
   const all = [...s.own, ...s.below];
   if (!all.length) return null;
   const maxBytes = THREADS_HELD_MAX_BYTES;
-  const counts = GROUPS.map((g) => ({ ...g, n: all.filter((r) => r.status === g.status).length })).filter((g) => g.n);
+  const counts = GROUPS.map((g) => ({ ...g, n: all.filter((r) => g.of.includes(r.status)).length })).filter((g) => g.n);
   const head = `Your ${all.length} open threads by the status his page shows (thread_get reads one): ${counts.map((g) => `${g.n} ${g.head}`).join(', ')}`
     + `${s.below.length ? ` (${s.below.length} held by other tasks, each marked with its task: ${BELOW_WRITES})` : ''}; ${s.closedDay} closed in the last 24 hours. Check a new subject against them.${tldrAsk(s.own)}`;
   const pile = s.stale?.() ?? null;
   const lines = GROUPS.flatMap((g) => {
-    const rows = all.filter((r) => r.status === g.status).sort(newestFirst);
+    // A decision before what he only reads, under the one word.
+    const rows = g.of.flatMap((s) => all.filter((r) => r.status === s).sort(newestFirst));
     return rows.length ? [{ head: `${g.head}:` }, ...rows.map((r) => ({ row: r }))] : [];
   });
   // An own thread whose label lacks a piece: the first LABEL_MARKS_MAX shown are marked, the ask's line counts all.

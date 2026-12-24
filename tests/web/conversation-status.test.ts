@@ -43,15 +43,15 @@ describe('the one table', () => {
   });
 
   it('reads the words he knows, red only for Needs you', () => {
-    expect(REQUEST_STATUSES.map((s) => STATUS_LOOK[s].word)).toEqual(['Needs you', 'Need you to read', 'In progress', 'Done']);
-    expect(REQUEST_STATUSES.filter((s) => STATUS_LOOK[s].tone === 'error')).toEqual(['needs']);
+    expect(REQUEST_STATUSES.map((s) => STATUS_LOOK[s].word)).toEqual(['Needs you', 'Needs you', 'WIP', 'Done']);
+    expect(REQUEST_STATUSES.filter((s) => STATUS_LOOK[s].tone === 'error')).toEqual(['needs', 'fyi']);
   });
 
-  it('reads his design\'s five words for the served status, red only for Need you to decide, Done said one way', () => {
-    expect(THREAD_STATUSES5.map((s) => STATUS_LOOK[s].word)).toEqual(['Need you to decide', 'Need you to read', 'WIP', 'Wait', 'Done']);
+  it('reads his design\'s five words for the served status, red only for what needs him, Done said one way', () => {
+    expect(THREAD_STATUSES5.map((s) => STATUS_LOOK[s].word)).toEqual(['Needs you', 'Needs you', 'WIP', 'Snoozed', 'Done']);
     expect(THREAD_STATUSES5.map((s) => STATUS_LOOK[s].word)).toEqual(THREAD_STATUSES5.map((s) => STATUS5_WORDS[s]));
-    expect(THREAD_STATUSES5.filter((s) => STATUS_LOOK[s].tone === 'error')).toEqual(['decide']);
-    expect(MESSAGE_STATUSES5.map((s) => STATUS_LOOK[s].word)).toEqual(['Need you to decide', 'Need you to read', 'Wait', 'Acknowledged']);
+    expect(THREAD_STATUSES5.filter((s) => STATUS_LOOK[s].tone === 'error')).toEqual(['decide', 'read']);
+    expect(MESSAGE_STATUSES5.map((s) => STATUS_LOOK[s].word)).toEqual(['Needs you', 'Needs you', 'Snoozed', 'Acknowledged']);
     expect(MESSAGE_STATUSES5.map((s) => STATUS_LOOK[s].word)).toEqual(MESSAGE_STATUSES5.map((s) => STATUS5_WORDS[s]));
   });
 });
@@ -80,7 +80,7 @@ describe('the thread status from its conversations', () => {
     const c = conversationsOf(old)!;
     expect(c).toEqual({ requests: c.requests, status: 'read', of: old });
     expect(boxStatusOf(c, { key: 'tm-1', kind: 'answer', messages: [{ id: 'tm-1' }], text: 'Watered.', ack: {} })).toEqual({ status: 'read' });
-    expect(headBadgeOf({ group: 'read', label: 'Done', dot: 'x' }, c)).toEqual({ group: 'read', label: 'Need you to read', dot: STATUS_LOOK.read.dot });
+    expect(headBadgeOf({ group: 'read', label: 'Done', dot: 'x' }, c)).toEqual({ group: 'read', label: 'Needs you', dot: STATUS_LOOK.read.dot });
   });
 
   it('the head says the served status', () => {
@@ -89,7 +89,7 @@ describe('the thread status from its conversations', () => {
     ], { state: 'answered', tno: 7, status5: { thread: 'wait', messages: { 'tm-1': 'acknowledged' } } });
     const c = conversationsOf(t)!;
     expect(c.status).toBe('wait');
-    expect(headBadgeOf({ group: 'read', label: 'Done', dot: 'x' }, c)).toEqual({ group: 'read', label: 'Wait', dot: STATUS_LOOK.wait.dot });
+    expect(headBadgeOf({ group: 'read', label: 'Done', dot: 'x' }, c)).toEqual({ group: 'read', label: 'Snoozed', dot: STATUS_LOOK.wait.dot });
   });
 
   it('a thread with three conversations in three statuses: each its own, the thread the most urgent', () => {
@@ -123,8 +123,8 @@ describe('the thread status from its conversations', () => {
 
   it('the head takes the thread\'s word and dot, its group stays the list\'s', () => {
     const t = thread('th-mint', [msg('tm-1', 60, 'Cut back the mint?', { req: 3, round: 'A', replies: [reply('A1', 50, 'working', 'On it.')] })], { state: 'working' });
-    const head = headBadgeOf({ group: 'working', label: 'Working', dot: 'x' }, conversationsOf(t));
-    expect(head).toEqual({ group: 'working', label: 'In progress', dot: STATUS_LOOK.working.dot });
+    const head = headBadgeOf({ group: 'working', label: 'WIP', dot: 'x' }, conversationsOf(t));
+    expect(head).toEqual({ group: 'working', label: 'WIP', dot: STATUS_LOOK.working.dot });
   });
 });
 
@@ -280,7 +280,7 @@ describe('a message his press greys keeps its own status word', () => {
     const boxes = { decision: null, open: [box], earlier: [] } as unknown as Parameters<typeof cardBoxStatus>[1]
     return cardBoxStatus(conversationsOf(of)!, boxes, boxes.open[0]!, { earlier: false, below: true, ...(greyed ? { greyed: (a: { id: string }) => a.id === key.id } : {}) })?.status
   }
-  it('with its key live it asks to be read; greyed by his press it says what the server says of it, never "Need you to read"', () => {
+  it('with its key live it asks to be read; greyed by his press it says what the server says of it, never "Needs you"', () => {
     expect(word('read', false)).toBe('read')
     expect(word('acknowledged', false), 'drawn as at his press, key and all').toBe('read')
     expect(word('acknowledged', true), 'his Acknowledge filed').toBe('acknowledged')

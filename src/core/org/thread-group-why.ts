@@ -33,13 +33,13 @@ const REASON_WORDS: Record<WaitReason | WorkReason, string> = {
   below_needs: 'his reply goes to a task below',
   done_task_needs: 'task done: his answer to read',
   result_read: 'result read, nothing at work',
-  placed_waiting: 'he placed it in Waiting',
+  placed_waiting: 'he placed it in Snoozed',
   placed_closed: 'acknowledged, to close',
   pending: 'handed on, no task working',
   no_one_working: 'says working, nothing works',
   task_working: 'a task of it is working',
   node_working: 'its node works on it',
-  placed_working: 'he placed it in Working',
+  placed_working: 'he placed it in WIP',
   own_word: 'the node says working',
 };
 

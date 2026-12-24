@@ -6,7 +6,7 @@
  *  - every CSS rule that styles a greyed card or box (`[data-ack-stay]`, `[data-ack-stay-box]`) sets
  *    only colour, ground, outline colour, visibility and pointer properties (its controls hidden with
  *    their room kept), never one that lays out a box (display, a size, a space, a font);
- *  - its label ("Acknowledged", "Followed up", "Moved to ...") is drawn out of the flow
+ *  - its label ("Acknowledged", "Replied", "Moved to ...") is drawn out of the flow
  *    (`position: absolute`) in the room of the controls it stands in for, never as a new row. One
  *    exception, written under the label's own name so it is not a rule on the greyed box: in a box's
  *    foot of a list's card the label takes the place of the Acknowledge and menu in the foot's flow

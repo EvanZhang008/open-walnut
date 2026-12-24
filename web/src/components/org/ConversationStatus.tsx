@@ -152,7 +152,7 @@ export function useHeadBadge<B extends ThreadBadge | null>(badge: B, c: { status
 }
 
 type BoxStatus = NonNullable<ReturnType<typeof boxStatusOf>>;
-const boxWord = ({ status, until }: BoxStatus, now: number): string => (until ? `${STATUS_LOOK[status].word}, snoozed until ${pointInTime(until, { now })}` : STATUS_LOOK[status].word);
+const boxWord = ({ status, until }: BoxStatus, now: number): string => (until ? `${STATUS_LOOK[status].word} until ${pointInTime(until, { now })}` : STATUS_LOOK[status].word);
 
 /** A box's own status: its dot and word, a snoozed one with the time it comes back. The one element every card's box draws it with. `was`: the word whose room it takes. */
 export function ConversationWord({ now, was, ...s }: BoxStatus & { now: number; was?: BoxStatus }) {

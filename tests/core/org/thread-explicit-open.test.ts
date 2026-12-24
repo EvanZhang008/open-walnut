@@ -228,7 +228,7 @@ describe('a chat open on a node with open threads lists them first', () => {
   // Review 2026-12-20 B7: a card waiting on his decision takes no chat of his by `into`, and the list says so.
   it('a card waiting on his decision is marked as no place for into', () => {
     const [line] = chatChoiceLines([open(9, { state: 'needs', title: 'Pick a mulch', ask: 'Which mulch?', options: choiceOptions('Straw', 'Bark') } as Partial<OrgThread>)])
-    expect(line).toBe('th-000009 [Need you to decide] (his decision waits: not for into) "Pick a mulch": Bed 9 is dug.')
+    expect(line).toBe('th-000009 [Needs you] (his decision waits: not for into) "Pick a mulch": Bed 9 is dug.')
   })
   it('the receipt\'s words name the merge, never a call again; only a reason that says something is kept as apart', () => {
     expect(chatChoiceWords(2, 'th-000042')).toContain('thread_update {"id":"th-000042","merge_into":"<its id>"}')

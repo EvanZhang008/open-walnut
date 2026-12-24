@@ -607,9 +607,9 @@ for (const width of WIDTHS) {
     const card = await openCard(page, width, threadId(width, HEAD))
     const head = card.getByTestId('org-thread-state').first()
     const parts = ['short', 'long', 'mine'] as const
-    await expect(head).toHaveText('Need you to read')
+    await expect(head).toHaveText('Needs you')
     for (const part of parts) {
-      await expect(head, `before his Acknowledge of ${part}`).toHaveText('Need you to read')
+      await expect(head, `before his Acknowledge of ${part}`).toHaveText('Needs you')
       const box = boxOf(card, msg(width, HEAD, part))
       await bring(box)
       await box.getByTestId('org-thread-entry-ack').click()
@@ -617,23 +617,23 @@ for (const width of WIDTHS) {
     }
     // Every one acknowledged, one snoozed: the greyed card still stands there, and its head says it waits.
     await expect(card).toBeVisible()
-    await expect(head).toHaveText('Wait')
+    await expect(head).toHaveText('Snoozed')
     await still(page, card, '5c-head-all-read', width)
     // His Undo of one brings its ask back at once, and his Acknowledge of it ends it again.
     const last = boxOf(card, msg(width, HEAD, 'mine'))
     await last.getByTestId('thread-ack-stay-undo').click()
-    await expect(head, 'after his Undo').toHaveText('Need you to read')
+    await expect(head, 'after his Undo').toHaveText('Needs you')
     await last.getByTestId('org-thread-entry-ack').click()
-    await expect(head).toHaveText('Wait')
+    await expect(head).toHaveText('Snoozed')
     // The same after the List was drawn anew: to the Tree and back.
     const way = (to: 'tree' | 'list') => page.locator('.main-page-session-column').getByTestId(`org-threads-view-${to}`).click()
     await way('tree')
     await expect(page.locator('.main-page-session-column').getByTestId('org-threads-tree')).toBeVisible()
     await way('list')
-    await expect(head).toHaveText('Wait')
+    await expect(head).toHaveText('Snoozed')
     await bring(last)
     await last.getByTestId('thread-ack-stay-undo').click()
-    await expect(head, 'after his Undo in a List drawn anew').toHaveText('Need you to read')
+    await expect(head, 'after his Undo in a List drawn anew').toHaveText('Needs you')
   })
 
   test(`${width}: Reply on every status opens there, keeps his words through another Acknowledge, and is filed under that message`, async ({ page, request }) => {

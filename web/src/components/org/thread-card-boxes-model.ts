@@ -51,7 +51,7 @@ export * from '../../../../src/core/org/thread-card-boxes';
  * `handedTo`), a hand-off recorded with no words too. A box of his that no longer waits (`waits`
  * false: the server marked it answered past, toldWaits) says none of these: its time
  * alone, and so does one with words of the node that draws its status word (`word`): the word says
- * where it stands, and a second one beside it ("Need you to read · Still waiting") contradicts it.
+ * where it stands, and a second one beside it ("Needs you · Still waiting") contradicts it.
  * Every other box: its time, else "before" the summary it sits under. Pure but for the switch.
  */
 export function boxFootOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'kind' | 'at' | 'asked' | 'before' | 'handedTo' | 'exchange' | 'waits'>, opts: { earlier: boolean; state?: string; word?: boolean }, clock: (at: string) => string): string | null {

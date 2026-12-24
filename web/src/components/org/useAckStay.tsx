@@ -26,7 +26,7 @@ import { onlyRowOwner } from '@/api/thread-owner';
 import type { HeardBox, LeaveSettle, OrgThreadsState, WriteOpts } from './useOrgThreads';
 import { cardMoves, patchLeaves, type AckSeen, type LeaveHow } from './thread-left';
 import { ackAnswersPatch } from './thread-card-ack';
-import { APPROVED_WORD, DENIED_WORD, FOLLOWED_WORD, REPLIED_WORD } from './stay-words';
+import { APPROVED_WORD, DENIED_WORD, REPLIED_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
 import { DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFolds, placeOnly, pressWordsOn, stayFolded, approvalNews, elseWaits, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayFollowedCard, stayLastBox, staySnoozed, stayApproved, undoOf, undoWaits, unreadAnswerLeft, type AckStays, type FiledPress, rowOf } from './ack-stay';
 import { pressRecordOf } from './ack-stay-place';
@@ -372,7 +372,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
       // every press. The card greys whole "Followed up" where it stands, as from its own field (hold); with something
       // else on it still his, the words are only told to the stay it has, which they must not end (hisActSince).
       const owed = elseWaits(latest.current, threadId, drawnAcks.current.get(threadId), row);
-      setHeld((h) => ({ key: h.key, m: owed ? pressWordsOn(h.m, threadId, words ?? '') : sentInBox ? stayChose(h.m, row, Date.now(), FOLLOWED_WORD, false, words ?? '') : stayFollowedCard(h.m, row, Date.now(), words ?? '') }));
+      setHeld((h) => ({ key: h.key, m: owed ? pressWordsOn(h.m, threadId, words ?? '') : sentInBox ? stayChose(h.m, row, Date.now(), REPLIED_WORD, false, words ?? '') : stayFollowedCard(h.m, row, Date.now(), words ?? '') }));
     }
     given.heard(threadId, saved, words, box);
   }, [given.heard, live, every, sentInBox]);

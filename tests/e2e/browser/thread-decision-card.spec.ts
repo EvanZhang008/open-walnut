@@ -63,7 +63,7 @@ const PRODUCTION = ['every_experiment', 'sessions_attach_read_on', 'threads_ack_
 const FLAGS: Record<string, boolean> = { ...Object.fromEntries(PRODUCTION.map((f) => [f, true])), threads_sqlite: false, threads_decision_boxes: PART2 }
 const START = 'snapshot-clean-turn:Started.'
 /** The head's word while his choice is waited on: every experiment is on here, threads_conversation_status with it (thread-status5.ts STATUS5_WORDS). */
-const DECIDE_WORD = 'Need you to decide'
+const DECIDE_WORD = 'Needs you'
 
 const X_TITLE = `Should the compost go on the vegetable beds this week, or wait ${STAMP}?`
 const X_ASK = `Spread the compost on the vegetable beds this week, or wait ${STAMP}?`
@@ -610,7 +610,7 @@ test('a question typed in the decision\'s own field is his reply: greyed in plac
   const stillPut = async (when: string) => {
     expect(await groupOf(), `${when}: the group it was drawn in at his press`).toBe(drawnIn)
     await unmoved(when)
-    await expect(card.getByTestId('org-thread-state').first()).toHaveText(/Working/)
+    await expect(card.getByTestId('org-thread-state').first()).toHaveText(/WIP/)
     await expect(cardIn(inGroup('working'), cards.y.id)).toHaveCount(0)
     await expect(card.getByTestId('org-answer-option')).toHaveCount(0)
     await expect(card.getByTestId('org-thread-bubble').filter({ hasText: asked })).toHaveCount(1)

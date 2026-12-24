@@ -37,7 +37,7 @@ const op = (name: string, args: Record<string, unknown>) => executeOp(name, args
 /** The rows under "Waiting on him" in the task's thread list, as its session is told it. */
 const waitingOnHim = async (): Promise<string> => {
   const text = threadsHeldText((await threadsHeldFor(await getTask(flow.taskId)))!) ?? ''
-  return /^Need you to decide[^\n]*\n((?:- [^\n]*\n?)*)/m.exec(text)?.[1] ?? ''
+  return /^Needs you[^\n]*\n((?:- [^\n]*\n?)*)/m.exec(text)?.[1] ?? ''
 }
 
 beforeAll(async () => {

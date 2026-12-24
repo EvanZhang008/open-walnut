@@ -142,7 +142,7 @@ async function openCard(page: Page, width: Width, id: string, { on = [SWITCH], o
 const boxOf = (it: Locator, entry: string) => it.locator(`[data-testid="org-thread-entry"][data-entry="${entry}"]`)
 const word = (box: Locator) => box.getByTestId('org-conversation-status')
 const headWord = (it: Locator) => it.getByTestId('org-thread-state').first()
-const READ = 'Need you to read', AWAY = /^Wait, snoozed until \S/
+const READ = 'Needs you', AWAY = /^Snoozed until \S/
 
 async function openMenu(page: Page, box: Locator): Promise<Locator> {
   await box.getByTestId('org-thread-box-more').click()
@@ -300,7 +300,7 @@ for (const [width, view] of [[1280, 1440], [390, 390]] as const) {
     const it = await openCard(page, width, threadId(width, DECIDE))
     const box = it.locator('[data-testid="org-thread-entry"][data-kind="decision"]')
     const stored = async () => Object.values(await storedStatus(request, lead.task, threadId(width, DECIDE)))
-    await expect(headWord(it)).toHaveText('Need you to decide')
+    await expect(headWord(it)).toHaveText('Needs you')
     await box.evaluate((el) => el.scrollIntoView({ block: 'center' }))
     const was = await placesAtRest(page, it)
     const named = await press(page, box, 'Snooze 10 min')
@@ -312,7 +312,7 @@ for (const [width, view] of [[1280, 1440], [390, 390]] as const) {
     await expect(headWord(it), 'the other message asks him').toHaveText(READ)
     expect(await stored()).toContain('wait')
     await press(page, box, 'End snooze')
-    await expect(headWord(it)).toHaveText('Need you to decide')
+    await expect(headWord(it)).toHaveText('Needs you')
     expect(await places(it)).toEqual(was)
     await press(page, box, 'Snooze 10 min')
     await expect(word(box)).toHaveText(AWAY)

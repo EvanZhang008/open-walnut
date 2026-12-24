@@ -175,8 +175,8 @@ describe('what the node hears', () => {
     const { f, id } = running()
     const t = ackKnown(f, id, at(4)).thread
     expect(ackCardLine(t)).toBeNull()
-    expect(ackCardLine(ackPlace(t, 'waiting', 'node', 'waits on the Mac simulator until 22:00', at(6)))).toBe('Moved to Waiting: waits on the Mac simulator until 22:00')
-    expect(ackCardLine(ackPlace(t, 'working', 'walnut', '"Oven timer" still at work on it', at(14)))).toBe('Moved to Working by Walnut: "Oven timer" still at work on it')
+    expect(ackCardLine(ackPlace(t, 'waiting', 'node', 'waits on the Mac simulator until 22:00', at(6)))).toBe('Moved to Snoozed: waits on the Mac simulator until 22:00')
+    expect(ackCardLine(ackPlace(t, 'working', 'walnut', '"Oven timer" still at work on it', at(14)))).toBe('Moved to WIP by Walnut: "Oven timer" still at work on it')
     const shut = ackPlace(t, 'closed', 'node', 'the timer is fixed and he saw it', at(6))
     expect(shut.closed).toMatchObject({ how: 'acked', by: 'agent', reacted: true })
     expect(ackCardLine(shut)).toBe('Moved to Closed: the timer is fixed and he saw it')

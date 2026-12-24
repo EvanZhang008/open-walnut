@@ -8,7 +8,7 @@
  *  1. Both switches off: the list and its counts as today: the done threads sit in Done with the
  *     answered one, and count.
  *  2. Group switch on: the done threads leave it for their own Done group, folded and counted, above
- *     Closed; the answered one stays in Needs you, its tag Need you to read; nothing done counts on the node.
+ *     Closed; the answered one stays in Needs you, its tag Needs you; nothing done counts on the node.
  *  3. Opened, the group shows both, and it stays open across a reload.
  *  4. Closed rows name why Walnut closed them: answered in the chat, and done a day after.
  *  5. An opened done card asks nothing of him: its Acknowledge is the quiet (secondary) button.
@@ -145,7 +145,7 @@ test('both switches off: done threads are his to read with the answered one, and
   await expect(forHim.getByTestId('org-thread-group-head')).toContainText('Needs you')
   await expect(forHim.getByTestId('org-thread')).toHaveCount(4)
   await expect(group(page, 'finished')).toHaveCount(0)
-  await expect(cardOf(page, 3).getByTestId('org-thread-state')).toHaveText('Need you to read')
+  await expect(cardOf(page, 3).getByTestId('org-thread-state')).toHaveText('Needs you')
   await expect(group(page, 'working').getByTestId('org-thread-group-count')).toHaveText('1')
   await expect(group(page, 'done').getByTestId('org-thread-group-count')).toHaveText('2')
   // The Needs you card is a decision with its two choices.
@@ -165,7 +165,7 @@ test('group switch on: done threads fold into their own group above Closed, Need
   const forHim = group(page, 'needs')
   await expect(forHim.getByTestId('org-thread-group-head')).toContainText('Needs you', { timeout: 15_000 })
   await expect(forHim.getByTestId('org-thread')).toHaveCount(2)
-  await expect(cardOf(page, 2).getByTestId('org-thread-state')).toHaveText('Need you to read')
+  await expect(cardOf(page, 2).getByTestId('org-thread-state')).toHaveText('Needs you')
   const finished = group(page, 'finished')
   await expect(finished).toHaveAttribute('data-open', 'false')
   await expect(finished.getByTestId('org-thread-group-head')).toContainText('Done')

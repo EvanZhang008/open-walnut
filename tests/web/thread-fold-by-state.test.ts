@@ -65,8 +65,8 @@ describe('each word a card shows starts open or folded', () => {
   })
 
   it('a card drawn for him for an unread reply reads its work\'s word and starts folded, its choice kept under that word', () => {
-    const waiting = badge('read', { label: 'Waiting', stands: 'waiting' })
-    const working = badge('read', { label: 'Working', stands: 'working' })
+    const waiting = badge('read', { label: 'Snoozed', stands: 'waiting' })
+    const working = badge('read', { label: 'WIP', stands: 'working' })
     expect(cardWord(waiting)).toBe('waiting-unread')
     expect(cardWord(working)).toBe('working-unread')
     expect(cardStartsFolded(waiting)).toBe(true)
@@ -102,9 +102,9 @@ describe('each word a card shows starts open or folded', () => {
     const src = read('web/src/components/org/thread-badge.ts')
     const body = src.slice(src.indexOf('export function threadBadge('))
     const returns = [...body.slice(0, body.indexOf('\n}\n')).matchAll(/return \{([^}]*)\}/g)].map((m) => m[1])
-    expect(returns.map((r) => (/stands/.test(r) ? 'stands' : /TRIAGE_LABEL/.test(r) ? 'triage' : /STATUS5_WORDS\.read/.test(r) ? 'to-read' : /groupLabel\(group\)/.test(r) ? 'group' : /label: went,/.test(r) ? 'went' : `unknown: ${r}`)))
+    expect(returns.map((r) => (/stands/.test(r) ? 'stands' : /TRIAGE_LABEL/.test(r) ? 'triage' : /groupLabel\(group\)/.test(r) ? 'group' : /label: went,/.test(r) ? 'went' : `unknown: ${r}`)))
       // Merged or Moved in place of Done: it starts as its group does.
-      .toEqual(['stands', 'triage', 'to-read', 'went', 'group'])
+      .toEqual(['stands', 'triage', 'went', 'group'])
     expect(cardWord({ group: 'done', label: 'Merged', dot: 'is-done', went: true })).toBe('done')
     // No other word: every CARD_STARTS key is a group, a `-unread` of a stands group, or triage.
     expect(Object.keys(CARD_STARTS).sort()).toEqual([...THREAD_GROUPS, ...stands.map((s) => `${s}-unread`), 'triage'].sort())
@@ -273,7 +273,7 @@ describe('useThreadFold', () => {
   let got: TF
   const Probe = ({ b, focused, place, on = true }: { b: ThreadBadge; focused?: boolean; place?: { triage?: boolean; approval?: boolean }; on?: boolean }) => { got = useThreadFold(t, b, on, { focused, place }); return null }
   const at = async (b: ThreadBadge, more: { focused?: boolean; place?: { triage?: boolean; approval?: boolean }; on?: boolean } = {}): Promise<TF> => { await act(async () => { root!.render(h(Probe, { b, ...more })) }); return got }
-  const waitingUnread = badge('read', { label: 'Waiting', stands: 'waiting' })
+  const waitingUnread = badge('read', { label: 'Snoozed', stands: 'waiting' })
 
   it('off: every card starts open and the signature is its group, as before', async () => {
     expect((await at(waitingUnread)).folded).toBe(false)

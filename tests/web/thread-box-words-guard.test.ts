@@ -9,7 +9,7 @@
  *     the same send, words that join a box's waiting question name a box that drew no Acknowledge;
  *     each reaches the list through `state.heard(..., box)` (useLeaveCard.ts boxWords) alone, so a
  *     new caller of either fails here until it is listed;
- *  2. the list's hold of them (useAckStay.tsx heard) greys the box with "Followed up"
+ *  2. the list's hold of them (useAckStay.tsx heard) greys the box with "Replied"
  *     (ack-stay.ts stayFollowed) and never the card whole, from its last box too;
  *  3. every surface that draws a card with box fields says how his box words show there: a list
  *     (the groups and the flat list of OrgThreads) through useAckStay; one card (the card above a
@@ -115,7 +115,7 @@ describe('every way a box is read by his words goes one path', () => {
   })
 })
 
-describe('the list\'s hold greys the box "Followed up", never the card whole', () => {
+describe('the list\'s hold greys the box "Replied", never the card whole', () => {
   const hook = codeAlone(read('web/src/components/org/useAckStay.tsx'))
   const heard = bodyAfter(hook, /const heard = useLeanCallback\(/)
   it('its heard greys through stayFollowed alone', () => {
@@ -149,7 +149,7 @@ describe('the list\'s hold greys the box "Followed up", never the card whole', (
 
 /** Every file that draws a thread card with its box fields (ThreadItem, or ThreadCardBoxes with `follow`): how his box words show there. */
 const SURFACES: Record<string, string> = {
-  'web/src/components/org/OrgThreads.tsx': 'the lists (in groups and flat): through useAckStay, the box greyed "Followed up" in place',
+  'web/src/components/org/OrgThreads.tsx': 'the lists (in groups and flat): through useAckStay, the box greyed "Replied" in place',
   'web/src/components/org/TopThread.tsx': 'the card above a chat, one card: no greyed cards; the box leaves in the plain close motion (no grey box)',
   'web/src/components/org/ThreadAskCard.tsx': 'a task row\'s card, one card: as the card above a chat',
   'web/src/components/org/ThreadRefCard.tsx': 'a reference card in a chat or floating (threads_ref_cards), one card that stays: as the card above a chat',

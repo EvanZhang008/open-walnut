@@ -526,7 +526,7 @@ test('a holding part is no answer: its question still waits on a card at work an
   await shot2(card, 'holding-part-working')
 
   // The node calls it answered (review round 3, M3): the held question still waits beside the
-  // answered one, the card is no finished one (its word is Need you to read, never Done), and its
+  // answered one, the card is no finished one (its word is Needs you, never Done), and its
   // Acknowledge reads the answer and puts it back to working: the node owes him.
   const done = cardIn(rail, T.heldDone)
   await expect(done).toBeVisible()
@@ -537,7 +537,7 @@ test('a holding part is no answer: its question still waits on a card at work an
   await expect(held.getByTestId('org-thread-message')).toContainText('How long are the hinge pins?')
   await expect(held.getByTestId('org-thread-reply')).toHaveText(HOLD)
   await expect(done.getByTestId('org-thread-state')).toHaveAttribute('data-group', 'read')
-  await expect(done.getByTestId('org-thread-state')).toContainText('Need you to read')
+  await expect(done.getByTestId('org-thread-state')).toContainText('Needs you')
   await expect(done.getByTestId('org-thread-state')).not.toContainText('Done')
   await expect(done.getByTestId('org-thread-ack')).toHaveText('Acknowledge')
   await done.scrollIntoViewIfNeeded()
@@ -561,7 +561,7 @@ test('after the proof: every unread answer reads on its own, the node is named o
   // A card at work with answers he has not read is in his sight, never in the folded "in progress"
   // line, and its word stays Working (the unread-reply rule: thread-view.ts hasUnreadReply).
   await expect(work).toBeVisible({ timeout: 30_000 })
-  await expect(work.getByTestId('org-thread-state')).toContainText('Working')
+  await expect(work.getByTestId('org-thread-state')).toContainText('WIP')
   await expect(entriesOf(work)).toHaveCount(2)
   await expect(work.getByTestId('org-thread-entry-ack')).toHaveCount(2)
   await expect(work.getByTestId('org-thread-ack')).toHaveCount(0)
@@ -617,12 +617,12 @@ test('after the proof: every unread answer reads on its own, the node is named o
 })
 
 /** The held row's footer and its Acknowledge, as he reads them (review r1, U1 and U2). */
-async function heldRowReads(card: Locator, word: 'Waiting' | 'Working') {
+async function heldRowReads(card: Locator, word: 'Snoozed' | 'WIP') {
   await expect(card.getByTestId('org-thread-state')).toContainText(word)
   const held = card.getByTestId('org-thread-entry-holding')
   await expect(held.getByTestId('org-thread-entry-waits')).toHaveText('Still waiting for its answer')
   // The footer never says something the card's word does not: "working on it" only on a card at work.
-  if (word === 'Waiting') await expect(held.locator('.org-thread-entry-by')).not.toContainText('working on it')
+  if (word === 'Snoozed') await expect(held.locator('.org-thread-entry-by')).not.toContainText('working on it')
   else await expect(held.locator('.org-thread-entry-by')).toContainText('working on it')
   // The card has no Acknowledge of its own (a card at work or waiting), so the row's is the primary one, with its title.
   await expect(card.getByTestId('org-thread-ack')).toHaveCount(0)
@@ -649,7 +649,7 @@ test('a reply with words for him under a waiting line: in his sight, its word Wa
   await expect(card).toBeVisible({ timeout: 30_000 })
   const held = card.getByTestId('org-thread-entry-holding')
   await expect(held.getByTestId('org-thread-reply')).toHaveText(ASKED)
-  await heldRowReads(card, 'Waiting')
+  await heldRowReads(card, 'Snoozed')
   await card.scrollIntoViewIfNeeded()
   await shotUi(card, 'waiting-words-for-him')
   await shotR1(card, 'waiting-card')
@@ -676,7 +676,7 @@ test('words for him under a working line: in his sight, its word Working, the fo
   const card = cardIn(rail, T.workWords)
   await expect(card).toBeVisible({ timeout: 30_000 })
   await expect(card.getByTestId('org-thread-entry-holding').getByTestId('org-thread-reply')).toHaveText(SHED)
-  await heldRowReads(card, 'Working')
+  await heldRowReads(card, 'WIP')
   await card.scrollIntoViewIfNeeded()
   await shotR1(card, 'working-card')
 })
@@ -688,7 +688,7 @@ test('a reply after his Acknowledge of the card: drawn with its row and the row\
   await expect(card.getByTestId('org-thread-state')).not.toContainText('Acknowledged')
   await expect(card.getByTestId('org-thread-ack-line')).toHaveCount(0)
   await expect(card.getByTestId('org-thread-entry-holding').getByTestId('org-thread-reply')).toHaveText(ASKED)
-  await heldRowReads(card, 'Waiting')
+  await heldRowReads(card, 'Snoozed')
   await card.scrollIntoViewIfNeeded()
   await shotR1(card, 'acknowledged-then-reply-card')
 })

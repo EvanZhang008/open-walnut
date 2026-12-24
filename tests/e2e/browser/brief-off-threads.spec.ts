@@ -133,7 +133,7 @@ test('a lead\'s Org page: no Brief tab, its Threads by state, and the Board\'s c
   // Beside it the lead's answered thread, its result waiting on the card.
   const read = needs.locator('[data-testid="org-thread"]', { hasText: READ_TITLE })
   await expect(read.getByTestId('org-thread-title')).toHaveText(READ_TITLE)
-  await expect(read.getByTestId('org-thread-state')).toHaveText('Need you to read')
+  await expect(read.getByTestId('org-thread-state')).toHaveText('Needs you')
   const working = group(page, 'working')
   await expect(working.getByTestId('org-thread-group-count')).toHaveText('1')
   await expect(working).toHaveAttribute('data-open', 'false')

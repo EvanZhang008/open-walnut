@@ -352,16 +352,14 @@ test('a row of a task below gives its title the room, and every row has one dot,
       if (!isPhone(w)) expect(fit.from, `${what}: the label is drawn where there is room`).not.toBeNull()
       expect(fit.show, `${what}: Show is on screen and takes the press`).toMatchObject({ inWindow: true, takesPress: true })
     }
-    // 5. One dot a row, its state mark's: red when the row asks him to decide, or a reply waits unread beside a word that
-    // does not say so. Beside Need you to read the dot is that word's grey since 2026-12-24 (e6775feb4c: red beside a word
-    // that asks him is a decision, in the List, the Tree and Time alike).
+    // 5. One dot a row, its state mark's: red when the row needs him, to decide or to read, or a reply waits unread.
     await openTreeGroups(page)
     const dotsOf = async (id: string) => (await fitOf(page, id)).dots
     for (const id of T.below) expect(await dotsOf(id), `a row that asks him to decide at ${w.width} px`).toEqual({ state: 1, red: true, other: 0 })
-    for (const [ids, word, red] of [[[T.first, ...T.under, T.waitUnread], 'Need you to read', false], [[T.asideUnread], 'Wait', true]] as const) for (const id of ids) {
+    for (const [ids, word] of [[[T.first, ...T.under, T.waitUnread], 'Needs you'], [[T.asideUnread], 'Snoozed']] as const) for (const id of ids) {
       await expect(rowOf(page, id), 'the fixture row holds a reply he has not read').toHaveAttribute('data-unread', 'true')
       await expect(rowOf(page, id).getByTestId('org-thread-state')).toHaveText(word)
-      expect(await dotsOf(id), `the row of ${id} at ${w.width} px, a reply unread, "${word}": one dot, ${red ? 'red' : 'quiet'}`).toEqual({ state: 1, red, other: 0 })
+      expect(await dotsOf(id), `the row of ${id} at ${w.width} px, a reply unread, "${word}": one red dot`).toEqual({ state: 1, red: true, other: 0 })
       await expect(rowOf(page, id).getByTestId('org-thread-folded-unread'), 'said once for a screen reader').toHaveText('A reply you have not read')
     }
     for (const id of [T.seen, T.wait]) {

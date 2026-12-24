@@ -5,7 +5,7 @@
  * the built page on a node's Threads-only view, on invented bakery content:
  *
  *  1. a two-box card draws one field, the card's, after its boxes, and none in a box; it files under the
- *     newest box; his words typed there and sent: that box greys in place with "Followed up"
+ *     newest box; his words typed there and sent: that box greys in place with "Replied"
  *     (threads_ack_stays), the first keeps its Acknowledge, a third box comes last with his words, the same
  *     field files under it now and keeps the focus, and nothing above it moved (0 px); the server filed the
  *     message with that box (`re`) and read that box alone;
@@ -22,7 +22,7 @@
  *     last box, inside the card;
  *  6. a card waiting on his decision drawn with threads_one_card off: one field, the card's, none in a box;
  *  7. his words from a card's LAST unread box (2026-12-07, found by the phone port): that box greys
- *     "Followed up", the card is never greyed whole nor says "Acknowledged", his question is a new live box
+ *     "Replied", the card is never greyed whole nor says "Acknowledged", his question is a new live box
  *     within a second, the focus still in the field, the card's top and group do not change; at the one
  *     timer's end it goes to the group its state puts it in (the node's turn: Working).
  * Stills of each state into BOXINPUT_STILLS. Condition waits only.
@@ -147,7 +147,7 @@ async function topsAbove(view: Locator, card: Locator): Promise<Record<string, n
   return out
 }
 
-test('a two-box card: one field, the card\'s after its boxes, none in a box; a send from it greys the newest box "Followed up", the first keeps its Acknowledge, his words come last, the same field keeps the focus, nothing above moved', async ({ page, request }) => {
+test('a two-box card: one field, the card\'s after its boxes, none in a box; a send from it greys the newest box "Replied", the first keeps its Acknowledge, his words come last, the same field keeps the focus, nothing above moved', async ({ page, request }) => {
   const view = await openThreadsOnly(page, request, 1440)
   const a = cardIn(view, T.a)
   await a.scrollIntoViewIfNeeded()
@@ -186,9 +186,9 @@ test('a two-box card: one field, the card\'s after its boxes, none in a box; a s
   const field = await fieldOf(a).elementHandle()
   const before = await topsAbove(view, a)
   await page.keyboard.press('Enter')
-  // The box it filed under greys in place, "Followed up" where its Acknowledge was; the first keeps its Acknowledge.
+  // The box it filed under greys in place, "Replied" where its Acknowledge was; the first keeps its Acknowledge.
   await expect(second).toHaveAttribute('data-ack-stay-box', '')
-  await expect(second.getByTestId('thread-ack-stay-label')).toHaveText('Followed up')
+  await expect(second.getByTestId('thread-ack-stay-label')).toHaveText('Replied')
   await expect(first).not.toHaveAttribute('data-ack-stay-box', '')
   await expect(first.getByTestId('org-thread-entry-ack')).toBeVisible()
   // His words, a third box at the bottom, waiting: the newest now, the one field files under it.
@@ -414,7 +414,7 @@ async function endTimer(page: Page): Promise<void> {
   }, await untils(page))
 }
 
-test('his words filed under the card\'s last unread box: that box "Followed up", never the card greyed whole; his question live at once, the focus still in the field; the card keeps its place, then goes where its state puts it', async ({ page, request }) => {
+test('his words filed under the card\'s last unread box: that box "Replied", never the card greyed whole; his question live at once, the focus still in the field; the card keeps its place, then goes where its state puts it', async ({ page, request }) => {
   const view = await openThreadsOnly(page, request, 1440)
   const f = cardIn(view, T.f)
   await f.scrollIntoViewIfNeeded()
@@ -452,9 +452,9 @@ test('his words filed under the card\'s last unread box: that box "Followed up",
   }, T.f)
   const sentAt = await anchorSend(page)
   await page.keyboard.press('Enter')
-  // The box he typed in greys with "Followed up"; the card is not greyed whole and says no "Acknowledged".
+  // The box he typed in greys with "Replied"; the card is not greyed whole and says no "Acknowledged".
   await expect(last).toHaveAttribute('data-ack-stay-box', '')
-  await expect(last.getByTestId('thread-ack-stay-label')).toHaveText('Followed up')
+  await expect(last.getByTestId('thread-ack-stay-label')).toHaveText('Replied')
   await expect(f).not.toHaveAttribute('data-ack-stay', '')
   await expect(f.getByTestId('thread-ack-stay-label')).toHaveCount(1)
   // His question: a new live box at the card's bottom within a second, the focus still in the card's field.

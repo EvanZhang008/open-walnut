@@ -138,7 +138,7 @@ function judgedAt(t: OrgThread & ServedStatus5, now: number): OrgThread {
 
 /**
  * The rows with every message whose snooze ended by the page's clock back in its own status: the read at
- * that moment (nextSnoozeEnd) may be answered by a server whose clock is a little behind, still Wait.
+ * that moment (nextSnoozeEnd) may be answered by a server whose clock is a little behind, still Snoozed.
  * `rows` itself when none ended. Pure.
  */
 export function waitsEnded(rows: OrgThread[], now: number): OrgThread[] {
@@ -164,7 +164,7 @@ export function keptOpen(t: OrgThread, saved: OrgThread): OrgThread {
 /**
  * The soonest snooze still to end (ms), so the view reads again when it ends: a thread's (it comes
  * back), or a message's of the node (threads_conversation_status: its status, and the card head's,
- * reads Wait until then: thread-status5.ts nextWaitEnd), on a closed thread too.
+ * reads Snoozed until then: thread-status5.ts nextWaitEnd), on a closed thread too.
  */
 export function nextSnoozeEnd(list: readonly OrgThread[] | null, now: number): number | null {
   let soonest: number | null = null;

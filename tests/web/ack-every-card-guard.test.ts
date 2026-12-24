@@ -228,8 +228,8 @@ describe('threads_ack_every_card: the unit rules', () => {
   })
   it('a card in For your information starts open with the switch on; a Working card out of it still starts folded', () => {
     setHoldingAckRead(() => undefined)
-    const fyi = { group: 'read', stands: 'working', label: 'Working' } as never
-    const work = { group: 'working', label: 'Working' } as never
+    const fyi = { group: 'read', stands: 'working', label: 'WIP' } as never
+    const work = { group: 'working', label: 'WIP' } as never
     setAckEveryCard(() => false)
     expect(cardStartsFolded(fyi)).toBe(true)
     setAckEveryCard(() => true)

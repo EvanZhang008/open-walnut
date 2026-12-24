@@ -1,7 +1,7 @@
 /**
  * A press on one part of a card greys that part alone. A card under "Needs you" with two answers he has not read:
  * his Reply from the first answer's own key greys that answer's box, the other keeps its Acknowledge and stays his
- * to read, the card's head keeps its status word and dot ("Need you to read") and the card stands where it was. The
+ * to read, the card's head keeps its status word and dot ("Needs you") and the card stands where it was. The
  * card greys whole only once nothing on it is unread; its head still says its status then. Clear all puts away what
  * is greyed. Walked in the List and in the Time view by thread, at a desk's width and a phone's, on made-up garden
  * threads (thread-look-helpers.ts), every write to the real test server. Never production.
@@ -157,13 +157,13 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: his Reply to 
   expect.soft(server.messages.find((m) => m.id === w.second)?.answer?.readAt ?? server.messages.find((m) => m.id === w.second)?.readAt, 'the server holds the second answer unread').toBeUndefined()
   expect.soft(replied.greyed, 'never the card whole').toBe(false)
   expect.soft(replied.boxStays, 'the answer he replied to greys, alone').toEqual([w.first])
-  expect.soft(replied.labels.join(' '), 'the greyed box says what he did').toMatch(/Replied|Followed up/)
+  expect.soft(replied.labels.join(' '), 'the greyed box says what he did').toMatch(/Replied/)
   expect.soft(replied.acks, 'the other answer keeps its Acknowledge').toEqual([w.second])
   expect.soft(await card.evaluate((el, words) => (el as HTMLElement).innerText.split(words).length - 1, WORDS), 'his words are drawn once').toBe(1)
-  expect.soft(replied.state, 'the head keeps its status word').toMatch(/Need you to read/)
+  expect.soft(replied.state, 'the head keeps its status word').toMatch(/Needs you/)
   expect.soft(replied.dot, 'and its dot').toBe(start.dot)
   expect.soft(Math.abs(replied.top - typed.top) + Math.abs((await groupsTop(page)) - scrolled), 'the card stands where it stood').toBeLessThanOrEqual(1)
-  // Greyed, the message he sent his words from still says its own status, left of its time: the server's word of it, never "Need you to read".
+  // Greyed, the message he sent his words from still says its own status, left of its time: the server's word of it, never "Needs you".
   expect.soft(wordOf(replied, w.first).word ?? '', `the greyed message keeps its status word in sight: ${JSON.stringify(replied.words)}`).toMatch(/\S/)
   expect.soft(wordOf(replied, w.first).status, 'and it asks him nothing any more').not.toBe('read')
   expect.soft(wordOf(replied, w.first).said, 'the same word is not said twice in its row').not.toBe(wordOf(replied, w.first).word)
@@ -182,7 +182,7 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: his Reply to 
   expect.soft(elsewhere.greyed, 'still never the card whole').toBe(false)
   expect.soft(elsewhere.boxStays, 'the answer he replied to is still the one greyed part').toEqual([w.first])
   expect.soft(elsewhere.acks, 'the other answer still has its Acknowledge').toEqual([w.second])
-  expect.soft(elsewhere.state, 'the head still says what is left for him').toMatch(/Need you to read/)
+  expect.soft(elsewhere.state, 'the head still says what is left for him').toMatch(/Needs you/)
   expect.soft(Math.abs(elsewhere.top - replied.top), 'the card stands where it stood').toBeLessThanOrEqual(1)
 
   // 3. He acknowledges the other answer: nothing on the card is unread now, so it may grey whole. Its head still says a status.
@@ -225,7 +225,7 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: his Reply to 
   expect.soft(news.acks.length, `only the new answer has an Acknowledge: ${news.acks.join(' ')}`).toBe(1)
   expect.soft([w.first, w.second], 'and it is neither of the two he acted on').not.toContain(third)
   await expect.soft(boxOf(card, third), 'it is the box that says the answer').toContainText(MULCHED)
-  expect.soft(news.state, 'the head asks him to read again').toMatch(/Need you to read/)
+  expect.soft(news.state, 'the head asks him to read again').toMatch(/Needs you/)
   expect.soft(Math.abs(news.top - quiet.card.top), 'the card stands where it stood when the answer came').toBeLessThanOrEqual(1)
   // He reads it: nothing is unread now.
   await boxOf(card, third).getByTestId('org-thread-entry-ack').scrollIntoViewIfNeeded()
@@ -297,7 +297,7 @@ async function settled(page: Page, id: string, ready: (p: Place) => boolean = ()
 }
 
 for (const width of WIDTHS) test(`a Done card at ${width} px: his words from its foot field put WIP in its head at his send, drawn once, nothing moves`, async ({ page, request }) => {
-  // NOT RUNNING YET: the seed below is served "Need you to read" (its done reply is stored unread), so the walk has no Done card
+  // NOT RUNNING YET: the seed below is served "Needs you" (its done reply is stored unread), so the walk has no Done card
   // to start from. It needs a reply stored as the node's done line stores it (src/core/org/thread-done-marks.ts: acted.how "done"),
   // or a thread_update with state done before the page opens. The fix it is for has its unit test: tests/web/stay-head-words-out.test.ts.
   test.fixme(true, "the seed is not a Done card yet: its done reply is served unread")

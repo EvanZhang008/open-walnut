@@ -1,12 +1,11 @@
 /**
  * A thread's requests as the cards' Tree and status lines read them, from the stored requests and
  * replies (experiment threads_requests, src/core/org/thread-requests.ts): each request has one status
- * (requestStatus): Needs you, Need you to read, In progress, Done. Pure and browser-safe.
+ * (requestStatus): Needs you, WIP, Done. Pure and browser-safe.
  */
 import { requestKey, requestsOf, type RequestStatus, type RequestThread, type ThreadRequestView } from '../../../../src/core/org/thread-requests';
 import type { OrgThread } from '@/api/org-threads';
 import { isLocalWords } from './thread-drawn-now';
-import { THREAD_GROUP_LABELS } from '@open-walnut/thread-groups';
 import { STATUS5_WORDS } from '../../../../src/core/org/thread-status5';
 
 /** Where the Threads list keeps its List / Tree choice and the Tree's Closed fold (view-memory.ts). */
@@ -15,12 +14,12 @@ export const REQUEST_VIEW_PAGE = 'threads-requests';
 /** The statuses, in the order a count line says them. */
 export const REQUEST_GROUPS: readonly RequestStatus[] = ['needs', 'fyi', 'working', 'done'];
 
-/** The groups' words: the thread groups' own (thread-groups.ts) and a message's (thread-status5.ts), so a word lives in one place; a finished request reads the finished group's Done. */
+/** The groups' words, from the one table (thread-status5.ts). */
 export const REQUEST_GROUP_LABEL: Record<RequestStatus, string> = {
-  needs: THREAD_GROUP_LABELS.needs,
+  needs: STATUS5_WORDS.decide,
   fyi: STATUS5_WORDS.read,
-  working: 'In progress',
-  done: THREAD_GROUP_LABELS.finished,
+  working: STATUS5_WORDS.wip,
+  done: STATUS5_WORDS.done,
 };
 
 /** One request of one thread, with its key (the thread and its number, or its place). */
@@ -60,12 +59,12 @@ export function entriesOf(t: OrgThread): RequestEntry[] {
   return requestsOf(asFiled(t) as unknown as RequestThread).map((r, i) => ({ t, r, i, key: entryKey(t, r, i) }));
 }
 
-/** "1 needs you · 2 need you to read": a thread's own figure is only its requests' counts (the Tree's rows). */
+/** "3 needs you · 1 WIP": a thread's own figure is only its requests' counts (the Tree's rows). */
 export function pageCounts(entries: readonly RequestEntry[]): string {
   const parts: string[] = [];
-  for (const g of REQUEST_GROUPS) {
-    const n = entries.filter((e) => e.r.status === g).length;
-    if (n) parts.push(`${n} ${REQUEST_GROUP_LABEL[g].toLowerCase()}`);
+  for (const word of new Set(REQUEST_GROUPS.map((g) => REQUEST_GROUP_LABEL[g]))) {
+    const n = entries.filter((e) => REQUEST_GROUP_LABEL[e.r.status] === word).length;
+    if (n) parts.push(`${n} ${word === STATUS5_WORDS.wip ? word : word.toLowerCase()}`);
   }
   return parts.join(' · ') || 'No requests'; // empty-state-ok: the words of a count line, never a state of its own
 }

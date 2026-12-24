@@ -101,7 +101,7 @@ describe('Pending triage (2026-12-01, the user: "put it first in pending triage 
   })
   it('placed, decided, closed or stale, it is in its own group again', () => {
     expect(awaitsTriage(base, now)).toBe(false)
-    expect(threadBadge(base as never, false, now).label).toBe('Working')
+    expect(threadBadge(base as never, false, now).label).toBe('WIP')
     expect(awaitsTriage({ ...base, forNow: '2026-12-01T09:59:00Z', state: 'needs' }, now)).toBe(false)
     expect(awaitsTriage({ ...base, forNow: '2026-12-01T09:59:00Z', closed: { at: '2026-12-01T09:59:30Z' } }, now)).toBe(false)
     // Answered by the agent: the turn placed it, even before the mark's clearing arrives.

@@ -4,7 +4,7 @@
  * under (the newest live box that takes words, never one behind Earlier; the open decision before any box),
  * what that send names, where his words wait (ONE key per card; words an earlier version left under a
  * box's or the decision's own key gathered into it once), how the card is drawn the moment the send went
- * (useOrgThreads.ts heardOn: the server's own rule), and the box's "Followed up" grey under the one stay
+ * (useOrgThreads.ts heardOn: the server's own rule), and the box's "Replied" grey under the one stay
  * timer (ack-stay.ts), also from the card's last unread box: never the card greyed whole, his new question
  * live, the card in its place until the timer. Invented baking data.
  */
@@ -192,7 +192,7 @@ describe('the card the moment his box\'s send went (heardOn with the box)', () =
   })
 })
 
-describe('a box his Follow up read greys with "Followed up", under the one timer', () => {
+describe('a box his Follow up read greys with "Replied", under the one timer', () => {
   it('greyed in place, followed; another press of an Acknowledge on the card is an Acknowledge', () => {
     let m = stayBoxes(NO_STAYS, BREAD, ['tm-aaaaaaaaaaa1'], T0, true)
     expect(boxGreyed(m, BREAD.id, 'tm-aaaaaaaaaaa1')).toBe(true)
@@ -230,7 +230,7 @@ describe('his words from the card\'s last unread box', () => {
     expect(placeOf([ONE])).toBe('read')
     expect(placeOf([filed])).not.toBe('read')
   })
-  it('never greys the card whole: the box he typed in greys "Followed up", as on a card with other unread boxes', () => {
+  it('never greys the card whole: the box he typed in greys "Replied", as on a card with other unread boxes', () => {
     const m = kept()
     expect(cardGreyed(m, BREAD.id)).toBe(false)
     expect(boxGreyed(m, BREAD.id, 'tm-aaaaaaaaaaa2')).toBe(true)

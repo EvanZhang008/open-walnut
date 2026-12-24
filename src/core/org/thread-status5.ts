@@ -40,15 +40,7 @@ export type MessageStatus5 = typeof MESSAGE_STATUSES5[number];
 export const THREAD_STATUSES5 = ['decide', 'read', 'wip', 'wait', 'done'] as const;
 export type ThreadStatus5 = typeof THREAD_STATUSES5[number];
 
-/** The words the user reads for each (his design's words). */
-export const STATUS5_WORDS: Record<ThreadStatus5 | MessageStatus5, string> = {
-  decide: 'Need you to decide',
-  read: 'Need you to read',
-  wip: 'WIP',
-  wait: 'Wait',
-  done: 'Done',
-  acknowledged: 'Acknowledged',
-};
+export { STATUS5_WORDS } from './status-words.js';
 
 /** The key a thread's own decision (one stored on the thread, with no reply of its own) is served under: the card's decision box. */
 export const DECISION_KEY = 'decision';

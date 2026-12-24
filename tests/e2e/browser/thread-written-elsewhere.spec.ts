@@ -219,21 +219,21 @@ for (const w of WALKS) {
     await expect(it.getByTestId('org-thread-entry-head').filter({ hasText: 'Update from' })).toHaveText(`Update from ${WRITER}`)
     await write(request, w, 'read', { state: 'working' })
     // One status: what he has to read, whatever state the task set.
-    await expect(it.getByTestId('org-thread-state')).toHaveText('Need you to read')
+    await expect(it.getByTestId('org-thread-state')).toHaveText('Needs you')
     await still(view, 'written')
 
     // 2. A decision whose choices do not say what follows a pick takes a title alone, and stays as open as it was.
     it = await lookAt(page, view, w, 'decide')
     await write(request, w, 'decide', { title: 'Tulip planting day' })
     await expect(it.locator('.org-thread-title').first()).toHaveText('Tulip planting day')
-    await expect(it.getByTestId('org-thread-state')).toHaveText('Need you to decide')
+    await expect(it.getByTestId('org-thread-state')).toHaveText('Needs you')
     await expect(it.getByTestId('org-answer-option').first()).toBeEnabled()
     await still(view, 'decide')
 
     // 3. Each way out of the list: the card stays where it is. A press where its Acknowledge was reaches no other card.
     const ways: Array<{ c: Card; data: Record<string, unknown>; tail?: string; words: RegExp; state: string; key: string }> = [
-      { c: 'snooze', data: { snooze: '3d' }, words: plain(`Snoozed until <when> by ${by}`), state: 'Wait', key: 'Unsnooze' },
-      { c: 'decide', data: { snooze: '3d' }, words: plain(`Snoozed until <when> by ${by}`), state: 'Wait', key: 'Unsnooze' },
+      { c: 'snooze', data: { snooze: '3d' }, words: plain(`Snoozed until <when> by ${by}`), state: 'Snoozed', key: 'Unsnooze' },
+      { c: 'decide', data: { snooze: '3d' }, words: plain(`Snoozed until <when> by ${by}`), state: 'Snoozed', key: 'Unsnooze' },
       { c: 'move', data: { to: BESIDE, why: 'It is about the glass house' }, tail: '/move', words: plain(`Moved to <when> by ${by}`), state: 'Moved', key: 'Show' },
       { c: 'close', data: { close: 'acked', close_why: 'The tap is in and holds water; nothing is left to do here before spring.' }, words: plain(`Closed by ${by}: The tap is in and holds water; nothing is left to do here before spring. Moved to Done`), state: 'Done', key: 'Reopen' },
       { c: 'split', data: { message: msgId(w, 'split', 2) }, tail: '/split', words: plain(`Split by ${by}. Moved to Closed`), state: 'Done', key: 'Reopen' },
@@ -265,7 +265,7 @@ for (const w of WALKS) {
       it = card(view, w, c)
       await it.getByTestId('thread-stay-gone-key').click()
       await expect(it).not.toHaveAttribute('data-ack-stay', '', { timeout: 15_000 })
-      await expect(it.getByTestId('org-thread-state')).toHaveText(c === 'decide' ? 'Need you to decide' : 'Need you to read')
+      await expect(it.getByTestId('org-thread-state')).toHaveText(c === 'decide' ? 'Needs you' : 'Needs you')
     }
     await still(view, 'back')
     // Taken a second time, it is greyed a second time.
@@ -297,7 +297,7 @@ test('a decision of a task below that another task snoozes leaves the lead\'s li
   const res = await request.patch(`/api/v1/tasks/${lead.below}/threads/${BELOW}`, { data: { snooze: '3d' }, headers: { 'x-walnut-caller-sid': other.sid } })
   expect(res.ok(), await res.text()).toBe(true)
   await expect(it.getByTestId('thread-ack-stay-label')).toHaveText(plain(`Snoozed until <when> by ${WRITER}`), { timeout: 15_000 })
-  await expect(it.getByTestId('org-thread-state')).toHaveText('Wait')
+  await expect(it.getByTestId('org-thread-state')).toHaveText('Snoozed')
   await expect(it.getByTestId('org-thread-box-reply').filter({ visible: true }), 'no Reply that looks pressable').toHaveCount(0)
   const after = (await it.boundingBox())!
   expect([Math.abs(after.y - before.y) <= 1, Math.abs(after.height - before.height) <= 1], `its place and height: ${JSON.stringify({ before, after })}`).toEqual([true, true])
@@ -305,7 +305,7 @@ test('a decision of a task below that another task snoozes leaves the lead\'s li
   await shot(view, 'below-snooze-1440-light')
   await it.getByTestId('thread-stay-gone-key').click()
   await expect(it).not.toHaveAttribute('data-ack-stay', '', { timeout: 15_000 })
-  await expect(it.getByTestId('org-thread-state')).toHaveText('Need you to decide')
+  await expect(it.getByTestId('org-thread-state')).toHaveText('Needs you')
 })
 
 for (const w of TOPS) {

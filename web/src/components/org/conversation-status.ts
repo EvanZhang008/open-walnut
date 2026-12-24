@@ -7,11 +7,11 @@
  * its replies, or the first post an agent opened the thread with. Its status is the ONE rule there
  * (requestStatus, read through requestsOf as the retired request view reads it: request-view-model.ts
  * entriesOf). A thread is the level above, like a task over its subtasks: its status is the most urgent
- * of its conversations (Needs you > Need you to read > In progress > Done), never anything else (a
+ * of its conversations (Needs you > WIP > Done), never anything else (a
  * linked task still working changes nothing: the conversations say where it stands).
  *
  * The thread's own word is the server's five-status when it serves one (`status5`, stage 2 of his
- * design: src/core/org/thread-status5.ts, Need you to decide > Need you to read > WIP > Wait > Done);
+ * design: src/core/org/thread-status5.ts, decide > read > WIP > wait > done, its words in STATUS5_WORDS);
  * a thread served without it reads today's rule above. Each box keeps its conversation's word.
  *
  * A thread with no request data (written before the numbers, or the store switch off: every request
@@ -44,11 +44,11 @@ export type BoxStatus = MessageStatus5 | 'wip' | RequestStatus;
  */
 export const STATUS_LOOK: Record<HeadStatus | BoxStatus, StatusLook> = {
   needs: { word: REQUEST_GROUP_LABEL.needs, tone: 'error', dot: GROUP_DOT.needs },
-  fyi: { word: REQUEST_GROUP_LABEL.fyi, tone: 'muted', dot: GROUP_DOT.read },
+  fyi: { word: REQUEST_GROUP_LABEL.fyi, tone: 'error', dot: GROUP_DOT.read },
   working: { word: REQUEST_GROUP_LABEL.working, tone: 'ok', dot: GROUP_DOT.working },
   done: { word: REQUEST_GROUP_LABEL.done, tone: 'muted', dot: GROUP_DOT.finished },
   decide: { word: STATUS5_WORDS.decide, tone: 'error', dot: GROUP_DOT.needs },
-  read: { word: STATUS5_WORDS.read, tone: 'muted', dot: GROUP_DOT.read },
+  read: { word: STATUS5_WORDS.read, tone: 'error', dot: GROUP_DOT.read },
   // Grey, dot and word (the user, 2026-12-14: "working on it ... gray"): a colour says whether he has to look.
   wip: { word: STATUS5_WORDS.wip, tone: 'muted', dot: GROUP_DOT.waiting },
   wait: { word: STATUS5_WORDS.wait, tone: 'muted', dot: GROUP_DOT.waiting },
@@ -125,7 +125,7 @@ export function boxStatusOf(c: ThreadConversations, b: BoxRef): { status: BoxSta
  * message; one with no answer says "No response yet" in its Response. Only the thread's head says WIP, until an agent
  * opens a Request itself and gives it a state of its own. Pure.
  */
-export const onMessage = <S extends { status: BoxStatus }>(s: S | null | undefined): S | null => (s && s.status !== 'wip' ? s : null);
+export const onMessage = <S extends { status: BoxStatus }>(s: S | null | undefined): S | null => (s && !AT_WORK.has(s.status) ? s : null);
 
 /**
  * What a box of the card `boxes` says (boxStatusOf). `below` (threads_keys_below): it asks to be read
@@ -209,7 +209,7 @@ export function doneBox(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision
 export const greyBox = quietBox;
 
 /**
- * The head's status of a card drawn with its keys below: "Need you to read" exactly when one of its
+ * The head's status of a card drawn with its keys below: read exactly when one of its
  * messages says so (cardBoxStatus), its decision's question in words among them, or `cardKey`: the card
  * draws an Acknowledge of its own for words no box shows (cardAckKept), which keeps a served read. The
  * served status goes by acts per reply, the keys by the old read marks, and the two differ on a reply a
@@ -336,7 +336,7 @@ function requestBoxStatus(c: ThreadConversations, b: BoxRef): RequestStatus | nu
   return held[held.length - 1]?.status ?? newest;
 }
 
-/** WIP or Wait is who works now, which moves with no write on the thread: the group the page's live tasks put the card in says which. Pure. */
+/** WIP or Snoozed is who works now, which moves with no write on the thread: the group the page's live tasks put the card in says which. Pure. */
 const standsNow = (status: HeadStatus, group: ThreadBadge['group']): HeadStatus =>
   (status !== 'wip' && status !== 'wait' ? status : group === 'working' ? 'wip' : group === 'waiting' ? 'wait' : status);
 

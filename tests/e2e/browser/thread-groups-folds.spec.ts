@@ -142,7 +142,7 @@ test.afterAll(async ({ request }) => {
   for (const id of made) await removeTask(request, id)
 })
 
-const labels: Record<string, string> = { needs: 'Needs you', read: 'Done', working: 'Working', waiting: 'Waiting', known: 'Acknowledged', done: 'Closed', archived: 'Archived' }
+const labels: Record<string, string> = { needs: 'Needs you', read: 'Done', working: 'WIP', waiting: 'Snoozed', known: 'Acknowledged', done: 'Closed', archived: 'Archived' }
 
 test('by default Needs you shows its cards, to decide and to read, and every other group is one folded line', async ({ page, request }) => {
   const pageErrors: string[] = []
@@ -287,7 +287,7 @@ test('a card that leaves Needs you for a fold leaves a line; Show opens that gro
   await page.keyboard.press('Enter')
   await expect(menu).toHaveCount(0)
   await expect(read).toHaveCount(0)
-  await expect(note(page, ids.read)).toContainText('Moved to Waiting')
+  await expect(note(page, ids.read)).toContainText('Moved to Snoozed')
   await expect.poll(() => focusAt(page)).toEqual({ testId: 'org-thread-move-show', moved: ids.read, group: null })
   // Enter on Show: Waiting opens, the card marked, the focus on that group's head.
   await page.keyboard.press('Enter')
@@ -343,7 +343,7 @@ test('a card that moved while the Threads were away leaves no line when they ope
   // While he looks, the same card moves again (snoozed) out of the open Working: its line shows.
   await send(request, 'patch', `/api/v1/tasks/${ids.lead}/threads/${away}`, { snooze: new Date(Date.now() + 86_400_000).toISOString() })
   await expect(note(page, away)).toBeVisible({ timeout: 20_000 })
-  await expect(note(page, away)).toContainText('Moved to Waiting')
+  await expect(note(page, away)).toContainText('Moved to Snoozed')
   expect(pageErrors).toEqual([])
 })
 

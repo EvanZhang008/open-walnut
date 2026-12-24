@@ -151,7 +151,7 @@ test('quiet cards start folded, his Show and x win and are kept, a card that nee
   await expect(folded(wait)).toBeVisible({ timeout: 20_000 })
   await expect(wait).toHaveAttribute('data-fold-default', 'true')
   await expect(wait).toHaveAttribute('data-unread', 'true')
-  await expect(wait.getByTestId('org-thread-state')).toHaveText('Waiting')
+  await expect(wait.getByTestId('org-thread-state')).toHaveText('Snoozed')
   await expect(wait.getByTestId('org-thread-latest')).toHaveText(LATEST_WAIT)
   await expect(wait.getByTestId('org-thread-folded-unread')).toHaveText('A reply you have not read')
   await expect(head(wait)).toHaveCount(0)

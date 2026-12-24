@@ -76,7 +76,7 @@ describe('D1: a card his choice greyed whole grows by nothing his choice wrote',
 
 describe('D2: the moved copy is a one-line placeholder', () => {
   it('holds the live title and "Moved to <group>" with its link, and none of the old content', () => {
-    const { document, HTMLElement } = parseHTML('<li class="org-thread"><span class="org-thread-title">The bean poles</span><p class="org-thread-msg">Six poles, tied at the top.</p><div class="org-thread-actions"><span class="thread-ack-stay-label">Followed up</span><button>Acknowledge</button></div></li>')
+    const { document, HTMLElement } = parseHTML('<li class="org-thread"><span class="org-thread-title">The bean poles</span><p class="org-thread-msg">Six poles, tied at the top.</p><div class="org-thread-actions"><span class="thread-ack-stay-label">Replied</span><button>Acknowledge</button></div></li>')
     const el = document.querySelector('li') as unknown as HTMLElement
     vi.stubGlobal('HTMLElement', HTMLElement)
     const { stop } = (() => { try { return holdInStay(el, el, { word: 'Moved to', name: 'Needs you', show: () => {}, until: 120_000, title: 'The bean poles, now eight' }, () => {}, 1_000) } finally { vi.unstubAllGlobals() } })()
@@ -84,7 +84,7 @@ describe('D2: the moved copy is a one-line placeholder', () => {
     expect(el.textContent).toBe('The bean poles, now eightMoved to Needs you')
     expect(el.querySelector('.thread-stay-went-link')?.className).toBe('btn btn-link thread-stay-went-link')
     expect(el.textContent, 'no old content').not.toContain('Six poles')
-    expect(el.textContent, 'no word of his press').not.toContain('Followed up')
+    expect(el.textContent, 'no word of his press').not.toContain('Replied')
     expect(el.classList.contains('is-went-line')).toBe(true)
     stop()
   })
