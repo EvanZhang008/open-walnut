@@ -91,12 +91,16 @@ import { FollowUpRefused, replyBelow, type ThreadBox } from './thread-follow-up-
 import { replyFromBox, useDecisionWordsBack, type BoxReplyTo } from './thread-box-reply';
 import { AnswerFieldsContext, optionWithWords, useAnswerFields, withOption, type WordsSend } from './answer-fields';
 import { CardFieldSlotContext, useCardFieldSlot } from './card-field-slot';
+import { randomId } from '@/utils/random-id';
 import { boxesBesideSent, filedAs } from './sent-in-place';
 
 /** A thread of a task below shares no reply with this node's threads (thread-view.ts sharedAnswers). */
 const NO_SHARED: ReadonlySet<string> = new Set();
 
 const ALWAYS = () => true;
+
+/** A reply of his this card sent: `m` as the server filed it, or his words while they are on their way (`sending`). */
+interface SentHere { m: OrgThreadMessage; sending?: true; whole?: true }
 
 export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, snoozed, listed, foldable = true, approvals, foldPlace, focused = false, readWhole }: {
   node: string;
@@ -184,11 +188,12 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const footKey = cardAckKept(boxed, boxes) && !!carriedAck && saysToHim(built, rowWords);
   const headStatus = useHeadStatus(t, boxed ? boxes : null, footKey);
   const badge = useHeadBadge(listBadge, headStatus);
-  // His reply this card sent, from the server's answer: shown at once, until the thread's record
-  // holds it; then forgotten, so a message split or moved away later never comes back from here.
-  const [sent, setSent] = useState<OrgThreadMessage | null>(null);
-  const recorded = !!sent && t.messages.some((m) => m.id === sent.id);
-  useEffect(() => { if (recorded) setSent(null); }, [recorded]);
+  // His replies this card sent, each shown from his press until the thread's record holds it; then forgotten, so a message
+  // split or moved away later never comes back from here. `whole`: sent with the press that greyed the card whole, whose field says it.
+  const [sent, setSent] = useState<readonly SentHere[]>([]);
+  const recorded = sent.some((x) => t.messages.some((m) => m.id === x.m.id));
+  useEffect(() => { if (recorded) setSent((was) => was.filter((x) => !t.messages.some((m) => m.id === x.m.id))); }, [recorded, t.messages]);
+  const wholeNow = useRef(false);
   // His words (typed, or a choice's label clicked) go to the task that owns the thread, with the
   // pictures he put with them in the same request (2026-11-25, the user: "why can't I send
   // pictures for this thread?"). A retry of the same words and pictures keeps its key; anything
@@ -201,9 +206,14 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const seenNow = useSeenAtPress(t.id);
   // `box`: typed in that box (thread-box-reply.tsx), so it names the box, and neither the decision nor what the card showed. The why it was not sent, thrown.
   const post = async (text: string, images: ImageAttachment[] | undefined, from: { seen?: ReturnType<typeof seenNow>; box?: ThreadBox }): Promise<OrgThread> => {
-    const back = await replyBelow({ viewer: node, owner: owner.task_id, threadId: t.id, askId: t.ask_id }, keys.current, text, images, from);
-    if (back.message) setSent(back.message);
-    return back.thread;
+    const out: SentHere | null = from.box ? null : { m: { id: `sending-${randomId()}`, at: new Date().toISOString(), text }, sending: true };
+    if (out) setSent((was) => [...was, out]);
+    const settled = (m?: OrgThreadMessage) => setSent((was) => [...was.filter((x) => x !== out), ...(m ? [{ m, ...(wholeNow.current ? { whole: true as const } : {}) }] : [])]);
+    try {
+      const back = await replyBelow({ viewer: node, owner: owner.task_id, threadId: t.id, askId: t.ask_id }, keys.current, text, images, from);
+      settled(back.message);
+      return back.thread;
+    } catch (err) { settled(); throw err; }
   };
   const reply = (how: 'reply' | 'choice' | 'follow-up', text: string, images?: ImageAttachment[], pick?: string, draft?: string): Promise<boolean> => { const seen = seenNow(draft); return leave.words(how, pick ?? text, async () => {
     setFailed(null);
@@ -265,6 +275,9 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // Greyed whole after his reply: its field keeps its height at the send, so nothing below it moves, and says his words. The
   // decision greyed alone (something came as he typed it): the field is free, so his words are said as sent (ThreadSentWords).
   const cardHeld = useCardGreyed(t.id);
+  wholeNow.current = cardHeld;
+  // One on its way is said only where nothing else says it: its decision greyed alone.
+  const justSent = sent.filter((x) => (x.sending ? choiceHeld && !cardHeld : !(cardHeld && x.whole)) && !saidThere(x.m)).map((x) => (x.sending ? { ...x.m, sending: true as const } : x.m));
   const mayHold = useHoldsPresses();
   // Where his words go: that task's session, not this node's (both of the card's boxes say it). Beside the
   // decision's held field, never in it: the field keeps only its own room (stay-said.tsx HeldField).
@@ -341,7 +354,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           {t.can_answer_now === false && <p className="org-thread-stand-in-note" data-testid="org-thread-not-now">{below.found ? below.title : 'The task below'} is not running now: your reply is kept and goes to it when it is back.</p>}
           <TaskChips t={t} state={state} words={t.reply} />
           {approvals}
-          <ThreadSentWords t={notThere} owner={below.title} justSent={cardHeld || (sent && saidThere(sent)) ? null : sent} />
+          <ThreadSentWords t={notThere} owner={below.title} justSent={justSent} />
           {shownFailure && <p className="org-thread-error" role="alert" data-testid="org-thread-popped-failed">{shownFailure}</p>}
           {/* Inside the card, above its answer row, where the node's own card has it. */}
           <ThreadSweepFoot on={sweepOn} />

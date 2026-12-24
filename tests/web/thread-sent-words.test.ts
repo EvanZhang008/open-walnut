@@ -49,9 +49,9 @@ describe('his words on a card, from the record', () => {
   it('a reply just sent shows once: from the server answer until the record holds it', () => {
     const sent: OrgThreadMessage = { id: 'tm-555555555555', at: '2026-11-20T10:20:00.000Z', text: 'Green', via: 'follow-up', delivery: { state: 'pending', at: '2026-11-20T10:20:00.000Z' } }
     const before = base({ reply: 'Green or white?', replyAt: '2026-11-20T10:10:00.000Z', messages: [answered] })
-    expect(wordsNotAnswered(before, sent).map((m) => m.id)).toEqual([sent.id])
+    expect(wordsNotAnswered(before, [sent]).map((m) => m.id)).toEqual([sent.id])
     const after = { ...before, messages: [answered, { ...sent, delivery: { state: 'claimed' as const, at: '2026-11-20T10:20:01.000Z' } }] }
-    expect(wordsNotAnswered(after, sent).map((m) => m.delivery?.state)).toEqual(['claimed'])
+    expect(wordsNotAnswered(after, [sent]).map((m) => m.delivery?.state)).toEqual(['claimed'])
   })
 
   it('every reply still on its way shows; only the ones the task already has are capped', () => {
@@ -73,7 +73,7 @@ describe('his words on a card, from the record', () => {
     const src = fs.readFileSync(path.join(__dirname, '../../web/src/components/org/PoppedThreadCard.tsx'), 'utf8')
     expect(src).toContain('<ThreadSentWords ')
     // The reply it sent is forgotten once the record holds it (a split or move never brings it back).
-    expect(src).toMatch(/if \(recorded\) setSent\(null\)/)
+    expect(src).toMatch(/if \(recorded\) setSent\(\(was\) => was\.filter\(/)
     expect(src).not.toMatch(/org-thread-popped-sent-words|org-thread-unread-by-task/)
   })
 })
@@ -95,13 +95,13 @@ describe('his one reply draws once, whatever came first', () => {
 
   it('the guess and the server answer for the same press, before the record holds it: only the answer', () => {
     const t = base({ ...asked, messages: [answered, guess] })
-    expect(wordsNotAnswered(t, filed).map((m) => m.id)).toEqual([filed.id])
+    expect(wordsNotAnswered(t, [filed]).map((m) => m.id)).toEqual([filed.id])
   })
 
   it('a message listed twice (a read and an event): once, as its later copy', () => {
     const read = { ...filed, delivery: { state: 'delivered' as const, at: '2026-11-20T10:20:09.000Z' } }
     const t = base({ ...asked, messages: [answered, filed, read] })
-    expect(wordsNotAnswered(t, filed).map((m) => [m.id, m.delivery?.state])).toEqual([[filed.id, 'delivered']])
+    expect(wordsNotAnswered(t, [filed]).map((m) => [m.id, m.delivery?.state])).toEqual([[filed.id, 'delivered']])
   })
 
   it('the same words an agent sent for him do not hide his own guess', () => {

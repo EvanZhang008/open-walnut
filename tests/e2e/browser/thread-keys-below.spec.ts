@@ -994,6 +994,8 @@ for (const width of WIDTHS) {
     await expect(cardField(card)).toHaveValue('And bring tea.')
     await page.keyboard.press('Enter')
     await expect.poll(async () => (await stored(request, task, id)).messages.some((m) => m.text === 'And bring tea.'), { timeout: 30_000 }).toBe(true)
+    await afterRest(page)
+    for (const said of [words, 'And bring tea.']) await expect(card.getByText(said, { exact: true }).filter({ visible: true }), `"${said}" is on the card, once`).toHaveCount(1)
   })
   // 2026-12-23, QA: Clear all pressed at the end of a long greyed answer took the next one, in view, 2200 px up.
   test(`${width}: Clear all folds a long greyed message, and the next one stays where he reads it`, async ({ page }) => {

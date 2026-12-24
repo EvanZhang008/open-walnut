@@ -193,7 +193,7 @@
 /* What stands between the messages and that row (its tasks, an approval, his words on their way, why a send did not go, snoozed until)
    stays under the messages: the room given back above is not its. Every part a card draws there is named, or the last message lies
    over it (2026-12-24: his typed answer; thread-keys-below.spec.ts betweenFaults). */
-.org-thread.is-keys-below > .org-thread-boxes-ground ~ :is(.org-thread-tasks, .thread-approvals, .org-thread-error, .thread-sweep-keys),
+.org-thread.is-keys-below > .org-thread-boxes-ground ~ :is(.org-thread-entries, .org-thread-tasks, .thread-approvals, .org-thread-error, .thread-sweep-keys),
 .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-detail ~ :is(.ask-card-more, .org-thread-snoozed, .org-thread-follows, .org-thread-tasks, .thread-approvals, .org-thread-sent, .org-thread-error, .thread-sweep-keys) { position: relative; top: var(--pin-room, 0px); }
 /* Clear of the row's fade. */
 .org-thread.is-keys-below > .org-thread-boxes-ground ~ :is(.org-thread-tasks, .thread-approvals, .org-thread-error),

@@ -15,6 +15,7 @@ import { cardView, summaryAt } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { hisWords } from './thread-card-text';
 import { guessFiled } from './thread-drawn-now';
+import { SENDING_WORD } from './stay-words-sent';
 
 /** At most this many of his newest words the task already has; every reply still on its way shows. */
 const SETTLED_MAX = 3;
@@ -22,16 +23,16 @@ const SETTLED_MAX = 3;
 const onItsWay = (m: Pick<OrgThreadMessage, 'delivery'>) => m.delivery?.state === 'pending' || m.delivery?.state === 'claimed';
 
 /** His words the task has not answered yet, oldest first. Pure. */
-export function wordsNotAnswered(t: OrgThread, justSent?: OrgThreadMessage | null): OrgThreadMessage[] {
+export function wordsNotAnswered(t: OrgThread, justSent: readonly OrgThreadMessage[] = []): OrgThreadMessage[] {
   const said = summaryAt(t);
   const waiting = new Set(cardView(t).waiting.flatMap((x) => x.messages.map((m) => m.id)));
-  const sent = justSent && !t.messages.some((m) => m.id === justSent.id) ? justSent : null;
-  const filed = sent ? [...t.messages, sent] : t.messages;
+  const sent = justSent.filter((x) => !t.messages.some((m) => m.id === x.id));
+  const filed = [...t.messages, ...sent];
   // A message listed twice is drawn once, as its later copy.
   const last = new Map(t.messages.map((m, i) => [m.id, i]));
   const once = (m: OrgThreadMessage, i: number): boolean => last.get(m.id) === i && !guessFiled(m, filed);
   const out = t.messages.filter((m, i) => once(m, i) && (onItsWay(m) || (waiting.has(m.id) && (!said || m.at > said))));
-  if (sent) out.push(sent);
+  out.push(...sent);
   const settled = new Set(out.filter((m) => !onItsWay(m)).slice(-SETTLED_MAX));
   return out.filter((m) => onItsWay(m) || settled.has(m));
 }
@@ -65,7 +66,10 @@ function SentPictures({ paths }: { paths: readonly string[] }) {
   );
 }
 
-export function ThreadSentWords({ t, owner, justSent }: { t: OrgThread; owner: string; justSent?: OrgThreadMessage | null }) {
+/** What the card just sent, `sending` until the server has it. */
+export type SentMessage = OrgThreadMessage & { sending?: true };
+
+export function ThreadSentWords({ t, owner, justSent }: { t: OrgThread; owner: string; justSent?: readonly SentMessage[] }) {
   const words = wordsNotAnswered(t, justSent);
   if (!words.length) return null;
   return (<>
@@ -73,7 +77,7 @@ export function ThreadSentWords({ t, owner, justSent }: { t: OrgThread; owner: s
       <div key={m.id} className="org-thread-sent" data-testid="org-thread-popped-sent" data-message-id={m.id} data-delivery={m.delivery?.state ?? 'none'} data-by={m.delivery?.by && m.delivery.by !== 'human' ? 'agent' : 'him'}>
         {m.text && <p className="org-thread-sent-words" data-testid="org-thread-popped-sent-words">{hisWords(m, t)}</p>}
         {!!m.images?.length && <SentPictures paths={m.images} />}
-        <p className="org-thread-stand-in-note" data-testid="org-thread-unread-by-task">{note(m, owner)}</p>
+        <p className="org-thread-stand-in-note" data-testid="org-thread-unread-by-task">{(m as SentMessage).sending ? SENDING_WORD : note(m, owner)}</p>
       </div>
     ))}
   </>);
