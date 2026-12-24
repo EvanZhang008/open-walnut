@@ -15,6 +15,9 @@
  * while the window grew. A bound that leaves the window where it is is not a
  * bound.
  *
+ * One failure leaves the window where it is: Walnut away for a restart
+ * (isAwayDraftFailure). That wait ends at the byte cap below, like any other.
+ *
  * The cost of advancing without uploading is preview quality, plus a span whose
  * text the segment assembly no longer has — the caller is told exactly which
  * span so it can compensate (useSpeechToText falls back to a whole-clip pass on

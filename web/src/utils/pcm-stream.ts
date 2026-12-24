@@ -20,8 +20,9 @@ const TARGET_SAMPLE_RATE = 16000;
 /** ~85ms at 48kHz: fine enough silence resolution, few enough blocks. */
 const PROCESSOR_BUFFER = 4096;
 /**
- * Audio the side capture keeps, newest last. The draft never reads more than its
- * open window (DRAFT_MAX_WINDOW_MS, 20 s, in useSpeechToText.ts) and committed audio
+ * Audio the side capture keeps, newest last. The draft reads its open window
+ * (DRAFT_MAX_WINDOW_MS, 20 s, in useSpeechToText.ts), and more only while the server is
+ * away: past this minute the live text misses the oldest words. Committed audio
  * is never sliced again, so older blocks go. It used to keep every block of the
  * take at the context's rate (48 kHz Float32: 690 MB an hour): on 2026-11-30 a take
  * the Mac app's page never stopped held 9.5 GB of it after 13 hours.

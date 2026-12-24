@@ -5,7 +5,7 @@
 import { apiGet, apiPost, apiDelete } from './client';
 import { asDeadlineError } from '../utils/request-failure';
 import { deadlineSignal } from '../utils/deadline-signal';
-import { UploadAttemptError, withUploadRetry } from './upload-retry';
+import { UploadAttemptError, isTransientUploadError, withUploadRetry } from './upload-retry';
 
 /** How long a clip waits for a Walnut that does not answer (a deploy's restart takes seconds) before it fails. */
 export const CLIP_RESEND_BUDGET_MS = 60_000;
@@ -255,6 +255,14 @@ export class SttDraftError extends Error {
  */
 export function isRetryableDraftFailure(err: unknown): boolean {
   return !(err instanceof SttDraftError) || err.retryable;
+}
+
+/**
+ * Walnut was away: nobody answered, or a proxy said so while it restarts. The same audio is worth
+ * sending again; an engine that failed on it (a 500) is not away.
+ */
+export function isAwayDraftFailure(err: unknown): boolean {
+  return err instanceof SttDraftError ? RESTARTING_STATUS.has(err.status) : isTransientUploadError(err);
 }
 
 /**

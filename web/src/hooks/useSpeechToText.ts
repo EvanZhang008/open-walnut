@@ -11,7 +11,7 @@ import { blobToBase64 } from '@/utils/blob-base64';
 import { useState, useRef, useCallback, useEffect } from 'react';
 import {
   transcribeAudio, draftTranscribe, saveRecording, retranscribeRecording, warmupStt,
-  isRetryableDraftFailure, sttFailureMessage, SttTranscribeError,
+  isAwayDraftFailure, isRetryableDraftFailure, sttFailureMessage, SttTranscribeError,
 } from '@/api/stt';
 import { setVoiceStatus } from '@/utils/voice-status';
 import { joinSegments } from '@/utils/stt-segments';
@@ -898,6 +898,11 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
               // Our own abort (stop/discard) leaves the window alone: onstop is
               // about to transcribe from exactly here.
               if (abort.signal.aborted || mediaRecorderRef.current !== recorder) return;
+              // Walnut is away (a restart): the segment waits, and the next tick asks for it and what
+              // was said since in one request. Moving on lost its words from the live text for the
+              // rest of the take. DRAFT_MAX_BYTES bounds the wait: past it decideDraftTick gives up
+              // the audio so far (about 98 s), as it does for any segment too large to send.
+              if (isAwayDraftFailure(err)) return;
               const msg = err instanceof Error ? err.message : String(err);
               // The boundary is a POSITION, not a result. It advances even
               // though this segment's text was lost, because leaving it behind
