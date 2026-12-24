@@ -7,7 +7,7 @@
  *   └─ Prune the apple trees (Threads on)
  *
  * The lead sends with `thread`: the card stays on the lead and lists the task; the task's message
- * names the card and where its updates go; the task's held list shows the card, marked with the lead;
+ * names the card and what goes there: the result or a decision, progress as its tldr only; the task's held list shows the card, marked with the lead;
  * the task's card line for it lands on the lead's card and opens no card of the task's own; the
  * lead's own list shows the update; and a thread_create of the task lists the handed card beside the
  * new one, so the task can merge it itself (nothing refuses the second card).
@@ -117,8 +117,10 @@ describe('a lead hands its card to a task of its team', () => {
     expect(card.closed).toBeUndefined()
     const handed = (queued.get(CHILD_SID) ?? []).find((m) => m.includes('apple trees to be pruned')) ?? ''
     expect(handed).toContain(`This work is thread ${CARD}`)
-    expect(handed).toContain('on my Threads: write your updates')
-    expect(handed).toContain('not on a new one')
+    expect(handed).toContain('on my Threads, never on a new one')
+    // Its result or a decision is a reply there; progress is the one line only, so the card holds one reply to read.
+    expect(handed).toContain('only its result, once and whole')
+    expect(handed).toContain('Progress: only its tldr')
   })
 
   it('the task\'s own held list shows the card, marked with the lead', async () => {

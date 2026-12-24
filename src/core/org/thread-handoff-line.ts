@@ -32,11 +32,17 @@ const q = (s: string) => JSON.stringify(s);
  * The line the task that gets the work reads, at the end of the handing message (2026-12-22, the user:
  * a thread is like a task anyone can look up; the node hands it over and the task updates THAT one,
  * else it never knows which). Said in the sender's voice, since its message carries it: the thread
- * stays on the sender's Threads, whichever team the task works in. Pure.
+ * stays on the sender's Threads, whichever team the task works in.
+ *
+ * 2026-12-24: it said "write your updates for it on that thread", and tasks wrote each step there: every
+ * one was one more reply for him to read, and took the place of the whole table the sender had just
+ * written. So it says what goes there as a reply (the result, a decision) and what only as the thread's
+ * one line (progress), with why. Trial counts: docs/reference/threads.md, "Progress is one line". Pure.
  */
 export function handedTaskLine(t: { id: string; title: string }): string {
-  return `This work is thread ${t.id} ${q(t.title)}, on my Threads: write your updates for it on that thread `
-    + `(your line with thread="${t.id}", or thread_update {"id":"${t.id}"}), not on a new one.`;
+  return `This work is thread ${t.id} ${q(t.title)}, on my Threads, never on a new one. Write there `
+    + `(your line with thread="${t.id}", or thread_update {"id":"${t.id}"}) only its result, once and whole with what he has not read there yet, or a decision. Progress: only its tldr `
+    + '(thread_update, no reply, no line): what he can use or see now and when the rest comes, no merge, deploy or queue; details to me. Each reply is one more for him to read and hides the last.';
 }
 
 /** handedTaskLine for each thread a create handed on by name (its start's message carries them). A thread only guessed or quoted: none. Pure. */

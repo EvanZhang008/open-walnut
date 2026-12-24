@@ -17,6 +17,11 @@ import { emptyThreads, fileMessage, updateThread } from '../../../src/core/org/t
 import { _forgetThreadHoldersForTesting } from '../../../src/core/org/thread-holder-find.js'
 import type { CardTag } from '../../../src/lib/card-tag-types.js'
 import { holderToldWords } from '../../../src/core/org/thread-holder-told.js'
+import { updateConfig } from '../../../src/core/config-manager.js'
+import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
+import { setReplySaid } from '../../../src/core/org/reply-said-switch.js'
+import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
+import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { closedWhy } from '../../../src/core/org/reply-card-decision.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
@@ -61,6 +66,33 @@ describe('a line for a thread another node holds', () => {
     expect(t.reply).toBe('Pump runs; filter cleaned.')
     expect(t.latest).toBe('Pond pump runs since the filter clean')
     expect((await holderOf(LEAD, id))?.node).toBe(CHILD)
+  })
+
+  // 2026-12-24: a task handed a thread wrote each step above its working line, and each one took the
+  // place of the whole table the holder had just written, unread, as one more reply for him to read.
+  it('a reply whose line says working is no news: the holder\'s words stay, only the TL;DR moves; an update or a result is written', async () => {
+    const inForce = async (on: boolean) => {
+      // Through the config too: a write reads the switches from it.
+      await updateConfig({ experimental: { threads_one_matter: on, threads_reply_tag: on, threads_reply_is_card: on, threads_reply_said: on } } as never)
+      setOneMatter(on); setReplyTag(on); setReplyIsCard(on); setReplySaid(on)
+    }
+    await inForce(true)
+    try {
+      const table = 'All four ponds: two run, one is dry, one waits for its pump on Friday.'
+      const id = await childThread({ state: 'answered', reply: table })
+      const step = 'Two of the four pumps are checked, the third is open on the bench, and the last one follows after lunch; nothing has gone wrong so far and nothing is needed.'
+      const line = (more: Record<string, unknown>) => linesForBelow({ id: LEAD }, 'sid-lead', [{ thread: id, part: step, latest: 'Pond pumps: two of four checked', ...more } as CardTag], () => {}, { at: at(9) })
+      for (const state of ['working', 'waiting']) {
+        await line({ state })
+        const t = await threadOf(CHILD, id)
+        expect(t.reply, state).toBe(table)
+        expect(t.latest).toBe('Pond pumps: two of four checked')
+      }
+      await line({ state: 'working', update: true })
+      expect((await threadOf(CHILD, id)).reply).toContain(step)
+      await line({ state: 'answered', part: 'All four pumps run.' })
+      expect((await threadOf(CHILD, id)).reply).toContain('All four pumps run.')
+    } finally { await inForce(false) }
   })
 
   it('a close and a merge on his words, which he wrote in the writer\'s chat, are written on the holder with his words carried there', async () => {

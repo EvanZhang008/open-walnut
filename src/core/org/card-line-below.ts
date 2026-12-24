@@ -18,6 +18,8 @@
  */
 import { writtenByTurn } from './turn-wrote.js';
 import { replyPartText } from './reply-part.js';
+import { replySaidNow, saidLinesNow } from './reply-said.js';
+import { type SaidRefusal } from './thread-requests-said.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import { movedAway, threadIdNow, type OrgThread, type ThreadPatch, type ThreadsFile } from './threads-model.js';
@@ -29,11 +31,19 @@ import { descriptionOf } from './thread-reply-view.js';
 import { carrierOf } from './turn-words.js';
 import type { Task } from '../types.js';
 
-/** What a state line writes on another node's thread: its state as a thread's, its words, its TL;DR. Null for a line that is not this kind. */
+/**
+ * What a state line writes on another node's thread: its state as a thread's, its words, its TL;DR. Null
+ * for a line that is not this kind. A reply whose line says working or waiting says it is no news for him
+ * (threads_reply_said: news is `update`): its words stay in the writer's chat, only the state and the TL;DR
+ * are written. Written there, a progress note was one more reply for him to read and took the place of the
+ * whole one the holder had just written (2026-12-24).
+ */
 export function belowPatch(c: CardTag): ThreadPatch | null {
   if (c.merge || !c.state || c.state === 'needs' || c.words) return null;
   const state = c.state === 'waiting' ? 'pending' : c.state === 'done' ? 'answered' : c.state;
-  const words = replyPartText(c.part) || c.summary?.trim() || '';
+  const part = replyPartText(c.part);
+  const noNews = !!part && !c.update && (c.state === 'working' || c.state === 'waiting') && replySaidNow();
+  const words = noNews ? '' : part || c.summary?.trim() || '';
   return { state, ...(words ? { reply: words } : {}), ...(c.latest ? { latest: c.latest } : {}) } as ThreadPatch;
 }
 
@@ -118,6 +128,8 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
     // Each write is this task's, as its thread_update on that thread would be, and its turn wrote it.
     try {
       const hisWords = c.words ? await elsewhere.hisWordsOn(task.id, c.words) : undefined;
+      // What the line says of its reply goes with the write, as on a thread of its own: without it the store guessed news from the length.
+      const said = saidLinesNow([line]), saidOut: SaidRefusal[] = [];
       if (c.merge) {
         const file = await store.readThreads(node);
         const intoId = threadIdNow(file, c.merge);
@@ -131,14 +143,15 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
         }
         carried(c);
       } else if (closesNow(c)) {
-        const after = await writtenByTurn(mark, () => store.patchThread(node, t.id, { close: 'acked', user_words: c.words, ...closeReply(c) }, by, source, hisWords ? { hisWords } : {}));
+        const after = await writtenByTurn(mark, () => store.patchThread(node, t.id, { close: 'acked', user_words: c.words, ...closeReply(c) }, by, source, { ...(hisWords ? { hisWords } : {}), ...(said ? { said, saidOut } : {}) }));
         await tellHolder(node, task.id, t, after);
       } else {
         const patch = belowPatchOn(t, line, now);
         if (!patch || !Object.keys(patch).length) continue;
-        const after = await writtenByTurn(mark, () => store.patchThread(node, t.id, patch, by, source, { author: true }));
+        const after = await writtenByTurn(mark, () => store.patchThread(node, t.id, patch, by, source, { author: true, ...(said ? { said, saidOut } : {}) }));
         await tellHolder(node, task.id, t, after);
       }
+      refuse(...saidOut.map(refusal.said));
     } catch (err) {
       if (c.merge) refuse(refusal.merge(c, err));
       else if (closesNow(c)) refuse(refusal.close(c, err));

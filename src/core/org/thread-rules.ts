@@ -313,7 +313,7 @@ export function withCardRead(text: string, on: boolean): string {
 export const ONE_TAG_TASK_LAST = 'Hand his ask to a task with its thread (thread on task_create, task_send, task_start).';
 /** The end for Main and a lead: THREADS_MOVE_RULE in fewer words (thread_move carries it whole). */
 export const ONE_TAG_ORG_LAST = 'Hand his ask on with its thread (task_send, org_send, task_start, task_create naming thread): '
-  + 'it stays yours; only the task writes its news.';
+  + 'it stays yours; the task writes its result.';
 /**
  * How the reply is read: `false`, a summary line apart (ONE_TAG_CARD); `true`, threads_reply_is_card
  * (ONE_TAG_CARD_REPLY); `'stream'`, threads_card_stream too (ONE_TAG_CARD_STREAM).
@@ -435,7 +435,7 @@ export const PROOF_IN_PLACE_RULE = proofInPlaceRule(true);
  */
 export const THREADS_MOVE_RULE =
   'Hand his ask on with its thread (task_send, org_send, task_start or task_create naming thread): it stays on yours, lists that '
-  + 'task, and the task writes its updates there. Walnut moves no thread by itself; thread_move moves one by choice.';
+  + 'task, and the task writes its result there. Walnut moves no thread by itself; thread_move moves one by choice.';
 
 /**
  * Threads under a parent (experiment threads_layers, thread-layers.ts; 2026-12-02, the user: threads
