@@ -370,7 +370,7 @@ async function openAsAgent(request: APIRequestContext, words: { title: string; t
   return ((await res.json()) as { thread: { id: string } }).thread.id
 }
 
-test('pane: Acknowledge greys the card where it stands, then it leaves its group; a Follow up from a box; a new answer enters Needs you first and nothing in view moves', async ({ page, request }) => {
+test('pane: Acknowledge greys the card where it stands, then it leaves its group at his Clear all; a Follow up from a box; a new answer enters Needs you first and nothing in view moves', async ({ page, request }) => {
   const { root } = await open(page, request, 'pane')
   await expect.poll(async () => (await drawn(root)).map((g) => g.group), { timeout: 30_000 }).toEqual(ORDER)
   // A Follow up from the card's one field of a card he has to read, filed under its newest box: the box says so, the server files his words under it.
@@ -396,8 +396,15 @@ test('pane: Acknowledge greys the card where it stands, then it leaves its group
   const greyed = await topsInView(root)
   for (const [id, y] of Object.entries(tops)) if (id in greyed) expect(Math.abs(greyed[id]! - y), `${id} keeps its place`).toBeLessThanOrEqual(2)
   expect((await cardRuns(root)).find((c) => c.id === T.read2)?.in).toBe('needs')
+  // He has the Clear all key (threads_ack_clear, on with every experiment): no clock lets a greyed card go.
+  // The page's clock past the stay's old end, the card is greyed where it stood, and so is the one he followed up on.
   await endAckTimer(page)
-  await endAckTimer(page)
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  await expect(key).toHaveAttribute('data-ack-stay', '')
+  await expect(potatoes).toHaveCount(1)
+  // His Clear all lets every greyed card of the list go; a card under his pointer keeps its section, so the pointer leaves it.
+  await key.getByTestId('thread-ack-stay-clear').first().click()
+  await page.mouse.move(5, 5)
   await expect(cardIn(root, T.read2)).toHaveCount(0, { timeout: 15_000 })
   resultRead = true
   await expect(cardIn(root, T.read1)).toHaveCount(0, { timeout: 15_000 })
