@@ -100,6 +100,9 @@ export function createQueryElsewhere(deps: QueryElsewhereDeps) {
       if (!answer) {
         answer = (async (): Promise<QueryEmbedding | null> => {
           const known = deps.cachedVec(prefixed);
+          // The matrix is read while the vector is on its way, so a cold read costs the caller's wait
+          // only what outlasts the way there and back (any vector reads it).
+          if (!known && recallK && deps.reads) void deps.reads.recall(new Int8Array(deps.space.dims).fill(1), 1, RECALL_READ_MS);
           const got = known ? { vec: known, by: undefined } : await vecOf(text, prefixed);
           if (!got) return null;
           // The vector first: a caller whose wait ends during the recall's read still rescores with it.

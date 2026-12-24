@@ -475,6 +475,14 @@ leader answers).
   Off closes it and stops its model. A follower with another model keeps it
   off. While the kernel reports memory pressure, the model is released
   and the copy ranks by keyword.
+- **It embeds for the leader** (step `embed`, `search-embed-wire.ts`; `search-embed-leader.ts`
+  asks, `search-embed-follower.ts` answers). While the leader's query model is cold or given back
+  for memory pressure, a query gets its vector from the companion, never from a host; passages go
+  to the fastest follower whose copy may hold that doc (`search-copy-filter.ts`, the rounds' own
+  rule), one batch at a time, while the leader sheds memory too. The follower's own user goes
+  first, a small box asks for a rest as long as each batch, and a follower's vectors are compared
+  with a few the index already has (cosine 0.999) before its first ones are stored. An older
+  follower answers `unknown_op` and is left alone for 30 minutes, for this step only.
 - **The copy** lives in `cache/search-replica.sqlite` (machine-local, like the
   model cache) and survives a restart: it is opened at boot, before any round,
   and the first round finds it level. The model loads once after the first
