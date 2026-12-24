@@ -14,7 +14,8 @@
  * he had sent words from left 2.1 s after his Clear all, which read as the agent's move, and "Moved to
  * Working" stood in its place (2026-12-24). So does a send that takes the card away itself
  * (threads_leave_at_once): the card went in the frame of his Enter, was drawn back for these 2 s in the next one
- * and left again (2026-12-24). Every list of cards he replies in uses it: the
+ * and left again (2026-12-24). And so does his answer to a decision once it was taken (useOrgThreads.ts heard): the
+ * user, 2026-11-20, "why this even keep showing after I replied?". Every list of cards he replies in uses it: the
  * Threads list, grouped or plain (OrgThreads.tsx), and the card above a chat (useReplyOnShow).
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';

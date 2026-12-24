@@ -20,6 +20,7 @@ import { afterPaint } from '@/utils/after-paint';
 import { sameJson } from '@/utils/same-json';
 import { keepEqual } from '@/utils/keep-equal';
 import { pageNow, isAfter } from './page-clock';
+import { letGoOf } from './ack-stay-release';
 import { LEFT_HOLD_MS, drawLeft, leftHolds, leftMark, overtaken, patchLeaves, type LeaveHow, type LeftMark } from './thread-left';
 import { readEnded, readGoesOut, readsShown, type ReadsInFlight } from './reads-in-flight';
 import { heardOn, keptOpen, nextSnoozeEnd, optimistic, waitsEnded, withQueued, type HeardBox } from './thread-drawn-now';
@@ -628,6 +629,9 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     node.seq++;
     const shared = box && node.read ? sharedAnswers(node.read) : undefined;
     if (node.read) node.read = node.read.map((t) => (t.id === threadId ? heardOn(t, saved, words, undefined, box, shared) : t));
+    // His answer moves the card now: the hold of the field he typed it in (thread-reply-held.ts) kept it where it was for 2 s more
+    // (2026-12-24). From a box's own Reply the hold stays: he may type on there, and the card is still his to read.
+    if (!box) letGoOf([threadId]);
     redraw(taskId);
     void load('write');
   }, [taskId, load]);

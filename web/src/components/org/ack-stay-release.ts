@@ -34,13 +34,17 @@ export function onReleased(fn: (ids: readonly string[]) => void): () => void {
   heard.add(fn);
   return () => { heard.delete(fn); };
 }
+/** His own act took these threads' cards to their next place: nothing else keeps them where they were. */
+export function letGoOf(ids: readonly string[]): void {
+  if (ids.length) for (const fn of heard) fn(ids);
+}
 
 /** The list's timer ran out: these threads' cards, and these boxes (`[thread id, ack id]`) of cards that stay, leave in the next commit. */
 export function noteReleased(ids: readonly string[], boxes: ReadonlyArray<readonly [string, string]> = [], now: number = performance.now()): void {
   prune(now);
   for (const id of ids) released.set(id, now);
   for (const [id, ack] of boxes) released.set(boxKey(id, ack), now);
-  if (ids.length) for (const fn of heard) fn(ids);
+  letGoOf(ids);
 }
 
 /** When the timer let this box of a card go lately, else null. */
