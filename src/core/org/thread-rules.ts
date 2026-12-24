@@ -356,7 +356,7 @@ export const THREADS_OPTIONS_RULE =
   + '(threads_one_card) his card shows them as buttons, his click is his answer, filed in the thread, and Walnut refuses a needs write '
   + 'whose words list choices (A:, B:, 1., 2.) without options. '
   + 'When he types instead: words naming an option, or a clear yes ("ok", "K") to the recommended one, are that option. Anything else (a question, '
-  + 'another idea) is answered first; ask with choices again only if a decision is still needed after it: the same ones back read as his words ignored.';
+  + 'another idea) is answered first; when the matter still waits on him after it, the same reply asks again with choices fitted to his words, else nobody raises it again.';
 
 /**
  * His Threads view shows only what has something for him (2026-11-01, the user: "if a task is just

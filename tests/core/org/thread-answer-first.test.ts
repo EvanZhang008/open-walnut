@@ -111,7 +111,11 @@ describe('threads_answer_before_ask on', () => {
     const base = { threadId: 'th-000001', title: 'Planting drafts', created: false, followUp: true, duplicate: false, open: [], closed: [] }
     expect(threadHintText({ ...base, endedAsk: true })).toContain(ENDED_ASK_WORDS)
     expect(threadHintText(base)).not.toContain('ended the decision')
-    expect(ENDED_ASK_WORDS.length).toBeLessThan(320)
+    // Both halves: answered first, and a matter he left open is asked again in that reply (2026-12-24: it stopped at the answer).
+    expect(ENDED_ASK_WORDS).toMatch(/Answer each thing he says first\. If the matter still waits on him then .* end that same reply with the decision asked again/)
+    expect(ENDED_ASK_WORDS).toContain('If his words settled or dropped it, ask nothing.')
+    // Sent only with a reply of his that ended a decision, never with every message.
+    expect(ENDED_ASK_WORDS.length).toBeLessThan(460)
   })
 })
 

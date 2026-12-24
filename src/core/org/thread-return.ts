@@ -151,7 +151,7 @@ export function answerFirstWords(cur?: OrgThread): string {
   const his = cur ? lastHisMessage(cur) : null;
   const quoted = his ? `"${withoutCredentials(his.text).replace(/\s+/g, ' ').slice(0, 80)}"` : '';
   return `his reply${quoted ? ` (${quoted})` : ''} ended the decision that was there, and it has no answer yet. Asked again first, it reads to him as his words being ignored. `
-    + 'Answer him; only if a decision is still needed after that, ask one that takes in what he said, never the same one again. Only what he said yes to is a yes: the rest stays stopped.';
+    + 'Answer him, and when the matter still waits on him after that, end the same reply with the decision asked again, fitted to what he said: else nobody raises it again. Only what he said yes to is a yes: the rest stays stopped.';
 }
 
 /** Why a node's write that puts the thread before him again is refused, or null (returnLack, in the op's words). */

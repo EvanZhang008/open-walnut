@@ -410,8 +410,14 @@ function windowMs(name: string, fallback: number): number {
   return Number.isFinite(n) && n >= 0 ? n * 1000 : fallback;
 }
 
-/** For a reply of his on a card in needs: with why, for a session that put the same question back first read as ignoring him (2026-12-22). */
-export const ENDED_ASK_WORDS = 'It ended the decision that waited there. Answer what he says first; ask a new decision only with that answer, and only if one is still needed: the same question again reads as his words being ignored. Only what he said yes to is a yes.';
+/**
+ * For a reply of his on a card in needs, with why. Two failures, one rule: the same question put back
+ * first read as ignoring him (2026-12-22), and an answer that dropped the open question left it with
+ * nobody: he had written that he wanted to understand first, and no one raised it again for two days
+ * (2026-12-24). Told only "ask again only if one is still needed", the models answered and stopped.
+ */
+const ENDED_ASK_RULE = 'Answer each thing he says first. If the matter still waits on him then (a question, "let me understand first", "not yet"), end that same reply with the decision asked again, fitted to his words: else the card reads finished and nobody raises it again. If his words settled or dropped it, ask nothing. The question back with no answer reads as his words being ignored. Only what he said yes to is a yes.';
+export const ENDED_ASK_WORDS = `It ended the decision that waited there. ${ENDED_ASK_RULE}`;
 
 /**
  * What the `threads` hint tells the node about this message: where it was filed, and for a new
