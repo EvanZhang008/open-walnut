@@ -14,7 +14,12 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import type { APIRequestContext } from '@playwright/test'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { withRunExperiments } from '../../src/core/config-manager.js'
+import { writeConfigSection } from '../../src/core/config-section-write.js'
+import { experimentalEnabled, withoutRunMark, type ExperimentalFlags } from '../../src/core/experimental.js'
+import { holdServerFlags, setServerFlags } from '../e2e/browser/server-flags'
 
 const DIR = path.resolve(__dirname, '../../tests/e2e/browser')
 
@@ -31,6 +36,48 @@ function offenders(file: string, text: string): string[] {
   const reads = READS_FLAGS.test(text)
   return text.split('\n').flatMap((line, i) => (WRONG_LEVEL.test(line) || (reads && MAP_WRITE.test(line)) ? [`${file}:${i + 1}: ${line.trim()}`] : []))
 }
+
+/** The fixture server's config: Threads on by the run where the file chose nothing, a write merged as the server merges it. */
+function fixtureConfig(chosen: ExperimentalFlags = {}) {
+  const at = { stored: chosen }
+  const answer = (body: unknown) => ({ ok: () => true, status: () => 200, text: async () => JSON.stringify(body), json: async () => structuredClone(body) })
+  const read = () => withRunExperiments(at.stored)!
+  const request = {
+    get: async () => answer({ config: { experimental: read() } }),
+    put: async (_url: string, { data }: { data: { experimental: ExperimentalFlags } }) => {
+      at.stored = writeConfigSection('experimental', at.stored, withoutRunMark(data.experimental)) as ExperimentalFlags
+      return answer({ ok: true })
+    },
+  } as unknown as APIRequestContext
+  return { at, read, request }
+}
+
+describe('a spec that sets the switch `threads` itself', () => {
+  afterEach(() => { vi.unstubAllEnvs() })
+
+  // The run turns Threads on where nobody chose them and marks it so. Put back as a choice, `threads:
+  // true` stood in the file with no mark, and every part of the set was on for each spec after it.
+  it.each([
+    ['holdServerFlags', async (r: APIRequestContext, home: string) => holdServerFlags(r, home, { threads: true, threads_card_boxes: true })],
+    ['setServerFlags', async (r: APIRequestContext) => setServerFlags(r, { threads: true, threads_card_boxes: true })],
+  ])('%s leaves the server as it found it: Threads on by the run alone', async (_name, take) => {
+    vi.stubEnv('WALNUT_EXPERIMENTS_ON', 'threads')
+    const { at, read, request } = fixtureConfig()
+    const before = read()
+    const home = `/nowhere/server-flags-${process.pid}-${Math.random().toString(36).slice(2)}`
+    await (await take(request, home))(request)
+    expect(at.stored).toEqual({})
+    expect(read()).toEqual(before)
+    expect(experimentalEnabled(read(), 'threads_card_boxes')).toBe(false)
+  })
+
+  it('puts a choice the config did make back', async () => {
+    vi.stubEnv('WALNUT_EXPERIMENTS_ON', 'threads')
+    const { at, request } = fixtureConfig({ threads: true })
+    await (await setServerFlags(request, { threads: false }))(request)
+    expect(at.stored).toEqual({ threads: true })
+  })
+})
 
 describe('server experimental flags in browser specs', () => {
   it('no spec reads them off the top level of the GET /api/config answer, or puts back a map it read', () => {

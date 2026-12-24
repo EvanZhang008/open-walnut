@@ -1531,6 +1531,21 @@ export function threadsExperimentOn(flags: ExperimentalFlags | undefined): boole
  */
 export const THREADS_BY_RUN = 'threads_by_test_run';
 
+/**
+ * What a write keeps of flags read through config-manager.ts withRunExperiments: never the run's mark, nor the
+ * `threads: true` the mark says the run supplied (a Settings page sends back the whole map it read,
+ * a browser spec puts back what it read: tests/e2e/browser/server-flags.ts).
+ * Only what the run itself supplied is dropped: a choice of Threads made with no mark is kept.
+ */
+export function withoutRunMark<T>(flags: T): T {
+  if (!flags || typeof flags !== 'object' || Array.isArray(flags)) return flags;
+  const sent = flags as Record<string, unknown>;
+  if (!(THREADS_BY_RUN in sent)) return flags;
+  const { [THREADS_BY_RUN]: mark, ...rest } = sent;
+  if (mark === true && rest[THREADS_EXPERIMENT] === true) delete rest[THREADS_EXPERIMENT];
+  return rest as T;
+}
+
 /** Threads are on and nobody chose them but a test run's default (THREADS_BY_RUN): the old rule for their parts. */
 const threadsByRunOnly = (flags: ExperimentalFlags | undefined): boolean => flags?.[THREADS_BY_RUN] === true;
 

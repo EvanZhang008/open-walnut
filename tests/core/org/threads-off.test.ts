@@ -11,12 +11,12 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import {
   EXPERIMENTAL_FEATURES, EVERY_EXPERIMENT, RETIRED_THREADS_EXPERIMENTS, THREADS_EXPERIMENT, effectiveExperimentalFlags, experimentalEnabled,
-  needsThreads, THREADS_BY_RUN, threadsExperimentOn, type ExperimentalFeatureId,
+  needsThreads, THREADS_BY_RUN, threadsExperimentOn, withoutRunMark, type ExperimentalFeatureId,
 } from '../../../src/core/experimental.js'
 import {
   hearsAway, holdsAskThreads, keepsThreads, leaderThreadsOff, setThreadsOn, threadsLeader, threadsOnNow, threadsOnlyFor, threadsSwitchable,
 } from '../../../src/core/org/keeps-threads.js'
-import { withoutRunMark, withRunExperiments } from '../../../src/core/config-manager.js'
+import { withRunExperiments } from '../../../src/core/config-manager.js'
 
 const FAMILY = EXPERIMENTAL_FEATURES.map((f) => f.id).filter(needsThreads)
 

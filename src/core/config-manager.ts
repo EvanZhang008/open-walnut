@@ -24,7 +24,7 @@ import { dropCopyOnlyConfigKeys, isCopyOnlyConfigKey } from './replication/copy-
 import { noteLeaderMachine } from './replication/needs-leader.js';
 import { setExperimentConfigReader } from './experimental-cache.js';
 import { readingConfigKept, withConfigReadKept } from './config-memory.js';
-import { runExperimentIds, THREADS_BY_RUN, THREADS_EXPERIMENT } from './experimental.js';
+import { runExperimentIds, THREADS_BY_RUN, THREADS_EXPERIMENT, withoutRunMark } from './experimental.js';
 import {
   dumpConfig,
   modifyConfigDoc,
@@ -278,20 +278,6 @@ export function withRunExperiments<T extends Config['experimental'] | undefined>
   // Threads on by the run alone: their parts keep the rule from before the one set (THREADS_BY_RUN).
   const byRun = unset.includes(THREADS_EXPERIMENT) ? { [THREADS_BY_RUN]: true } : {};
   return { ...flags, ...Object.fromEntries(unset.map((id) => [id, true])), ...byRun } as T;
-}
-
-/**
- * What a write keeps of flags read through withRunExperiments: never the run's mark, nor the
- * `threads: true` the mark says the run supplied (a Settings page sends back the whole map it read).
- * Only what the run itself supplied is dropped: a choice of Threads made with no mark is kept.
- */
-export function withoutRunMark<T>(flags: T): T {
-  if (!flags || typeof flags !== 'object' || Array.isArray(flags)) return flags;
-  const sent = flags as Record<string, unknown>;
-  if (!(THREADS_BY_RUN in sent)) return flags;
-  const { [THREADS_BY_RUN]: mark, ...rest } = sent;
-  if (mark === true && rest[THREADS_EXPERIMENT] === true) delete rest[THREADS_EXPERIMENT];
-  return rest as T;
 }
 
 /** Configs getConfig made up because config.yaml could not be read. */
