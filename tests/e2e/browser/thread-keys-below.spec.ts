@@ -837,8 +837,9 @@ for (const width of WIDTHS) {
         const c = document.querySelector(`.main-page-session-column [data-testid="org-thread"][data-thread-id="${of}"]`)
         let list = c?.parentElement
         while (list && !(/(auto|scroll)/.test(getComputedStyle(list).overflowY) && list.scrollHeight > list.clientHeight)) list = list.parentElement
-        // The card, and the message under the one he replied to: the field he wrote in keeps its place.
-        const y = [c, c?.querySelector(`[data-entry="${keys[1]}"]`)].map((el) => el?.getBoundingClientRect().top ?? NaN)
+        // The card, the message under the one he replied to, and the card's end: the field he wrote in keeps its place,
+        // and the card's own field does not come back under his Send (it grew the card 76 px, 2026-12-24).
+        const y = [c?.getBoundingClientRect().top, c?.querySelector(`[data-entry="${keys[1]}"]`)?.getBoundingClientRect().top, c?.getBoundingClientRect().bottom].map((n) => n ?? NaN)
         // By the part of a pixel, not the whole ones: a place of 492.49 that reads 492.51 moved nothing he sees.
         const far = Math.max(...y.map((n, i) => Math.abs(n - (last ?? y)[i]!)))
         const w = window as never as { farthest: number }
