@@ -11,12 +11,12 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
-import { createElement, act } from '../../web/node_modules/react/index.js'
+import { createElement, act, useContext, useEffect } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
-vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => id === 'threads_ack_stays', experimentalOn: () => false }))
+vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => id === 'threads_ack_stays' || id === 'threads_answer_before_ask', experimentalOn: () => false }))
 
-const { AckStayDrawnOfContext, useAckStay } = await import('../../web/src/components/org/useAckStay')
+const { AckStayDrawnContext, AckStayDrawnOfContext, useAckStay } = await import('../../web/src/components/org/useAckStay')
 // A card's parts read the list's store of its greyed set (ack-stay-store.tsx), here one fixed set.
 const { AckStaysStoreContext } = await import('../../web/src/components/org/ack-stay-store')
 const { ThreadState } = await import('../../web/src/components/org/ThreadState')
@@ -248,6 +248,20 @@ describe('the list after his choice', () => {
     expect(out!.greyed.stays.has(t.id), 'the stay goes on').toBe(true)
     expect(choseWordOf(out!.greyed, t.id, DECISION_BOX), 'the box keeps his word').toBe(WORD)
     expect(s, 'drawn as at his choice, from the live row').toEqual(t)
+  })
+
+  // 2026-12-24: the letter's own words counted as a box left for him, so the choices alone greyed and the head went on asking.
+  it.each([['only the letter\'s own words', false], ['an answer beside them', true]] as const)('his words to a letter grey its whole card unless something else on it waits: %s', async (_name, other) => {
+    const base = decision('th-basil0000115')
+    const sent = iso(-60)
+    const t = { ...base, options: undefined, needsAt: undefined, letter: { id: 'lt-basil-3', task: 'task-basil', options: [] }, opener: { text: 'Both beds are dug.', at: sent, from: 'letter' }, reply: 'Both beds are dug.', replyAt: sent, messages: other ? base.messages : [] } as unknown as Thread
+    const acks = [{ id: 'opener', at: sent }, { id: 'description', at: sent }, ...(other ? [boxOf(t)] : [])]
+    const Card = () => { const note = useContext(AckStayDrawnContext); useEffect(() => { note?.(t.id, acks) }, [note]); return null }
+    const List = ({ given }: { given: State }) => { const list = useAckStay(given, 'node-garden'); out = list; return (list as unknown as { provide: (n: unknown) => never }).provide(createElement(Card)) }
+    const given = { threads: [t], error: null, update: async () => true, split: async () => true, heard: vi.fn() } as unknown as State
+    await act(async () => { root!.render(createElement(List, { given })) })
+    await act(async () => { out!.state.hold!(t.id, 'answer', 'Which bed is warmer?') })
+    expect([cardGreyed(out!.greyed, t.id), boxGreyed(out!.greyed, t.id, DECISION_BOX)]).toEqual([!other, other])
   })
 
   it('M3: a refused choice after a box press leaves that box greyed and nothing saying "Chose"', async () => {

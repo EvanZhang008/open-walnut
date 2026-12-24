@@ -16,6 +16,7 @@
  */
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { listedForHim, snoozedNow } from '@open-walnut/thread-view';
+import { heldAskSeen } from '../../../../src/core/org/held-marks';
 import { FOR_HIM_GROUPS, threadGroupOf } from '@open-walnut/thread-groups';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -158,6 +159,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   const drawnOnly = !!opts?.drawnOnly;
   const on = useExperimental('threads_ack_stays');
   const clearOn = useExperimental('threads_ack_clear');
+  const replyEnds = useExperimental('threads_answer_before_ask');
   // threads_keys_below: a box's own Reply keeps what he sent drawn where he wrote it (thread-box-reply.tsx), so the stay need not draw it.
   const sentInBox = useKeysBelow();
   const [held, setHeld] = useState<{ key: string; m: AckStays; left?: OrgThread[] | null }>(() => ({ key, m: (opts?.keep && keptStays.get(opts.keep)) || NO_STAYS }));
@@ -391,7 +393,11 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     // Acknowledge (2026-12-11 review M1; the whole-card rule there waits for `seen` on those paths).
     // So with something that came on the card while he typed his answer (not in `saw`): he has not read it. What he saw
     // greys with the decision, as the server reads it (2026-12-24).
-    const still = (drawnAcks.current.get(threadId) ?? []).filter((d) => !boxGreyed(latest.current, threadId, d.id, d.at));
+    // The words of the letter or Board choice he answers are what he answers, no other box of the card: the server reads
+    // them with his answer (heldAskSeen), so the card greys whole (2026-12-24: its head went on asking him to decide).
+    const asked = how === 'answer' && replyEnds ? heldAskSeen(row) : [];
+    const acks = asked.length ? drawnAcks.current.get(threadId)?.filter((d) => !asked.some((a) => a.id === d.id && a.at === d.at)) : drawnAcks.current.get(threadId);
+    const still = (acks ?? []).filter((d) => !boxGreyed(latest.current, threadId, d.id, d.at));
     const had = (d: AckSeen) => !!saw?.some((s) => s.id === d.id && s.at === d.at);
     const came = !!saw && still.some((d) => !had(d));
     const read = came ? still.filter(had) : [];
@@ -399,7 +405,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     // choice, his typed reply, an answer): while another box still waits for him the decision's box greys alone, the
     // rest stays live, each box with its own Acknowledge, and his press reads none of them (stay-seen.ts).
     // His Follow up from the card's own field is no press on a box: the server reads the card with it, so it greys whole as before.
-    const owed = !followUp && (came || elseWaits(latest.current, threadId, drawnAcks.current.get(threadId), row));
+    const owed = !followUp && (came || elseWaits(latest.current, threadId, acks, row));
     // His words from the card's field keep the focus in a text field (he goes on typing in the card he writes in); a key goes on as his Acknowledge's does.
     const typed = how === 'follow-up' || how === 'reply' ? wordsPressOf(threadId) : null;
     if (typed) focusAfterWords(threadId, typed); else focusOnward(threadId, owed ? ENTRY_ROWS : CARD_ROWS, onward, owed);
