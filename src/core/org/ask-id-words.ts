@@ -109,6 +109,7 @@ export const ASK_ID_WRITERS: Readonly<Record<string, { how: 'words' | 'certain' 
   'thread-merge-way.ts#heldAsTaskAsk': { how: 'clears', why: 'a needs held as the task\'s ask holds no id of its own' },
   'threads-store.ts#patchThread': { how: 'certain', why: 'askOwner: the caller named the task (ask_owner); or taken off' },
   'thread-supersede.ts#setAsideNamed': { how: 'clears', why: 'a superseded card points at no task\'s ask' },
+  'thread-return.ts#endedReportAsk': { how: 'certain', why: 'he wrote back on a card that showed its task\'s own question: the card keeps that question\'s id, the one it showed him, so it is known which decision his words ended' },
 };
 
 /**

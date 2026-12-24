@@ -26,6 +26,7 @@
 import type { OrgThread, ThreadPatch, ThreadWriter } from './threads-model.js';
 import { withoutCredentials } from '../credential-text.js';
 import { oneDecision } from '../ask-decision.js';
+import { isAskThread } from './ask-threads.js';
 import { liveHeld } from './held-marks.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { summaryAnswers } from './thread-owed.js';
@@ -94,7 +95,7 @@ export function picksChoice(t: Pick<OrgThread, 'options' | 'letter' | 'reportAsk
  * placed there (reportAsk). Not on a thread Walnut opened for that question alone (askThread): its
  * own rules end it. Pure.
  */
-export const asksThere = (t: Pick<OrgThread, 'state' | 'reportAsk' | 'askThread'>): boolean => t.state === 'needs' || (!!t.reportAsk && !t.askThread);
+export const asksThere = (t: Pick<OrgThread, 'state' | 'reportAsk' | 'askThread'>): boolean => t.state === 'needs' || (!!t.reportAsk && !isAskThread(t));
 
 /** What a thread keeps of the task's question its card showed when he wrote back on it: when it asked and its words, as a decision of its own leaves them, so endedUnanswered reads both alike. Pure. */
 export function endedReportAsk(t: OrgThread): Partial<OrgThread> {

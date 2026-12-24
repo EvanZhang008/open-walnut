@@ -115,12 +115,17 @@ describe('the pure rules', () => {
   })
 
   it('a decision gets an ask id when it enters needs, keeps it while reworded, and a new one when it comes back', () => {
-    const { file, id } = needsFile()
+    const { file: opened, id } = needsFile()
+    const file = updateThread(opened, id, { ask: 'Buy the 72-cell trays?' }, 'task:owner-1', AT).file
     const a = stampAskIds(emptyThreads('owner-1'), file)
     const askA = a.threads[0].askId
     expect(askA).toMatch(/^ak-[a-f0-9]{10}$/)
     const reworded = stampAskIds(a, updateThread(a, id, { ask: 'Should we buy the 72-cell trays?' }, 'task:owner-1', AT).file)
     expect(reworded.threads[0].askId).toBe(askA)
+    // Another question in its place is another decision: his press under the old one never answers it (thread-popup-rules.ts asksAnother, 2026-12-24).
+    const another = stampAskIds(reworded, updateThread(reworded, id, { ask: 'Which shelf do the trays go on?' }, 'task:owner-1', AT).file)
+    expect(another.threads[0].askId).toMatch(/^ak-/)
+    expect(another.threads[0].askId).not.toBe(askA)
     const out = stampAskIds(reworded, updateThread(reworded, id, { state: 'working' }, 'task:owner-1', AT).file)
     const back = stampAskIds(out, updateThread(out, id, { state: 'needs', reply: 'The budget covers one size; the 72-cell trays fit the shelf.', options: [{ label: 'Buy the 72-cell trays', recommended: true }, { label: 'Wait for the next budget' }], ...KIND }, 'task:owner-1', AT).file)
     expect(back.threads[0].askId).not.toBe(askA)
