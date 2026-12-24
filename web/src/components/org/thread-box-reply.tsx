@@ -61,6 +61,8 @@ export interface BoxReplyTo {
   answer?: WordsSend;
   /** The words sent from a Reply that a box of the card says now (sent-in-place.ts). Left out: boxes drawn apart, each message its own item, so filed words are said there. */
   said?: ReadonlySet<SentInPlace>;
+  /** The item that says what he sent is out of his view (the Time view): the words stand where he wrote them. */
+  away?: boolean;
 }
 
 /**
@@ -148,7 +150,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   const below = useKeysBelow();
   const [sent, setSent] = useState<SentInPlace | null>(null);
   // The card is told what stands here, and says whether a box of its own says the words now (sent-in-place.ts).
-  const elsewhere = !!sent && (to?.said ? to.said.has(sent) : t.messages.some((m) => filedAs(sent, m)));
+  const elsewhere = !!sent && !to?.away && (to?.said ? to.said.has(sent) : t.messages.some((m) => filedAs(sent, m)));
   useLayoutEffect(() => {
     if (!slot || !sent) return undefined;
     slot.sent(sent, true);
@@ -183,7 +185,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   const answersIt = () => { const was = begun(); return !was || sameLock(was, lockOf(decisionOf(t))); };
   const send = async (text: string, images?: ImageAttachment[]): Promise<boolean> => {
     // Its exact height: a rounded one moved what is under it by a pixel (390 px wide).
-    if (below && root.current) setSent(sentNow(t, text, root.current.getBoundingClientRect().height, !!images?.length));
+    if ((below || to.away !== undefined) && root.current) setSent(sentNow(t, text, root.current.getBoundingClientRect().height, !!images?.length));
     // What he types on at once is a new Reply to this box: its field again, opened if it has closed since.
     parkAfterSend(keyRef.current, () => {
       flushSync(() => { setSent(null); setOpen(true); });
@@ -214,7 +216,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
         {gone && <span className="org-answer-note">{GONE}</span>}
       </div>
     ) : sent ? (
-      <div className="org-thread-box-sent" data-testid="org-thread-box-reply-sent" data-said={elsewhere ? 'below' : undefined} style={{ height: sent.height }}>{elsewhere ? SENT_BELOW : sent.words}</div>
+      <div className="org-thread-box-sent" data-testid="org-thread-box-reply-sent" data-said={elsewhere ? 'below' : undefined} style={{ height: sent.height }}>{elsewhere ? SENT_BELOW : sent.words || 'Picture sent'}</div>
     ) : null,
   };
 }

@@ -21,9 +21,9 @@
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   .thread-list-bar-line { min-height: 44px; align-items: center; }
 }
-/* The dot at the top stands at the list's left edge, between the pane's and the words' (16 px of the list's own room, 15 px in a card), so it
-   covers no word he reads; a round key of its own ground, over the card's edge there. */
-.is-by-time .thread-feed-dot.is-top { left: 2px; transform: none; border-radius: var(--radius-full); background: var(--bg); box-shadow: 0 0 0 1px var(--border); }
+/* The dot at the top stands in the list's own room at its left (16 px), ring and all, so it covers no word and no key. */
+.is-by-time .thread-feed-dot.is-top { left: -4px; transform: none; }
+.is-by-time .thread-feed-dot.is-top .task-unread-dot { box-shadow: 0 0 0 3px var(--bg), 0 0 0 4px var(--border); }
 .thread-feed-dot.is-top .task-unread-dot.is-read { background: var(--fg-muted); }
 
 .thread-time-list { display: flex; flex-direction: column; gap: 8px; }
@@ -33,8 +33,8 @@
 .thread-time-item.is-read { color: var(--fg-muted); }
 /* Seen is grey, his words and the node's alike: opened again, greyed at his press, and past the stay (thread-ack-stay.css greys
    only the box whose key he pressed, and lets it go with the stay). */
-.thread-time-item.is-read .org-thread-words { color: var(--fg-muted); }
-.thread-time-item.is-greyed .org-thread-words { color: var(--ack-stay-words); }
+.thread-time-item.is-read :is(.org-thread-words, .org-thread-summary) { color: var(--fg-muted); }
+.thread-time-item.is-greyed :is(.org-thread-words, .org-thread-summary) { color: var(--ack-stay-words); }
 .thread-time-item.is-greyed .org-thread-bubble { background-color: var(--ack-stay-line); }
 /* Greyed at his press: the whole item, never a grey block inside a white one. */
 .thread-time-item.is-greyed { background: var(--ack-stay-ground); border-color: transparent; color: var(--ack-stay-words); }
@@ -93,7 +93,17 @@
   .thread-time-line-words { font-size: var(--font-size-xs); }
 }
 .thread-time-line-name, .thread-time-line-words { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* There a name shows whole, both ways: names often differ only at their end. */
+@container thread-cards (max-width: 520px) {
+  .thread-time-line .thread-time-line-name, .is-by-time .org-thread-folded > .top-thread-line > .top-thread-line-title { white-space: normal; overflow-wrap: anywhere; }
+}
 
+/* What he sent, where he wrote it: his words are a bubble, in the room its field had, so nothing under it moves. */
+.thread-time-item .org-thread-box-sent { box-sizing: border-box; padding: 0; overflow-y: auto; overflow-wrap: anywhere; background: none; color: inherit; }
+.is-by-time .org-thread-box-sent.org-thread-box-sent:not([data-said]) { width: fit-content; max-width: 85%; margin-left: auto; padding: 8px 14px; border-radius: var(--radius-lg); background: var(--ack-stay-line); white-space: pre-wrap; }
+
+/* The one line of a task below's card starts its name where every other does; its dot says what its state's word would. */
+.thread-time-list > .org-thread-folded .org-thread-state { width: 10px; overflow: hidden; white-space: nowrap; }
 /* A card's one line among them: its time at the same right edge as every other. */
 .is-by-time .org-thread-folded > .top-thread-line { padding-inline: 14px; }
 .is-by-time .org-thread-folded > .top-thread-line > .thread-time-when { order: 1; }

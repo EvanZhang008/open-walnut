@@ -125,8 +125,8 @@ export interface Placed {
   added: number;
 }
 
-/** Words he sent from a conversation here: the one he wrote in, its thread, the words, when (ms), and the item that shows them once one does. */
-export interface Sent { under: string; thread: string; text: string; at: number; id?: string }
+/** Words he sent from a conversation here: the one he wrote in, its thread, the words, when (ms), the item that shows them once one does, and whether he has had it in view. */
+export interface Sent { under: string; thread: string; text: string; at: number; id?: string; seen?: true }
 
 /** How far two clocks may differ, and how long a copy of his words may take to show under other words than he typed (ms). */
 const CLOCKS = 30_000;
@@ -149,8 +149,7 @@ function itemOfSent(s: Sent, list: readonly Conversation[], known: (id: string) 
  * time. After that nothing he has moves among the others, wherever he is in the list (2026-12-23, the
  * user: "you can add above, but this page must stay fixed"): a new one goes in by its time, so on top,
  * and the list's keeper holds what he looks at (useThreadsHold.ts `never`). One whose reply came stays
- * where it is. The words he sent from a conversation here (`sent`) go right under it: its field was at
- * its foot, so that is in sight; they keep that place when the server's copy takes the place of his
+ * where it is. The words he sent from a conversation here (`sent`) go right under it; they keep that place when the server's copy takes the place of his
  * own (another id) and when their reply comes. `shown`: the item of each of `sent`, in its order.
  */
 export function placed(was: Placed | null, list: readonly Conversation[], sent: readonly Sent[] = []): Placed & { shown: Array<string | undefined> } {

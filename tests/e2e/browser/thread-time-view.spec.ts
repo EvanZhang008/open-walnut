@@ -56,7 +56,7 @@ const inView = (page: Page, words: string) => scroller(page).evaluate((box, word
 async function oneEdge(page: Page): Promise<void> {
   const edges = await at(page, 'thread-time-list').evaluate((list) => {
     const seen = (sel: string) => [...list.querySelectorAll<HTMLElement>(sel)].filter((el) => el.getClientRects().length).map((el) => el.getBoundingClientRect())
-    return { times: [...new Set(seen('.thread-time-when').map((r) => Math.round(r.right)))], names: [...new Set(seen('.thread-time-name, .thread-time-line-name').map((r) => Math.round(r.left)))] }
+    return { times: [...new Set(seen('.thread-time-when').map((r) => Math.round(r.right)))], names: [...new Set(seen('.thread-time-name, .thread-time-line-name, .top-thread-line-title').map((r) => Math.round(r.left)))] }
   })
   expect(edges.times, 'times end at one edge').toHaveLength(1)
   expect(edges.names, 'names start at one place').toHaveLength(1)
@@ -217,8 +217,11 @@ test('words begun on a decision wait there; Clear all leaves one line; what he o
   await deep.getByRole('button', { name: 'Reply', exact: true }).click()
   await page.keyboard.type('Plant it a week later')
   await page.keyboard.press('Enter')
-  // The server's copy is its own item, and the words he sent say where they are.
-  await expect(deep.getByText('Sent, see below')).toBeVisible({ timeout: 30_000 })
+  // The server's copy is its own item under it. His words are in sight at once, and once that item is, the place he wrote them in says so.
+  await expect(items(page).and(page.locator(`[data-thread-id="${T.beds[20]!}"]`))).toHaveCount(2, { timeout: 30_000 })
+  expect(await inView(page, 'Plant it a week later'), 'his words are in sight').toBe(true)
+  await deep.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await expect(deep.getByText('Sent, see below')).toBeVisible()
   await framesDrawn(page, 8)
   const top = () => scroller(page).evaluate((box) => { const edge = box.querySelector('[data-thread-list-bar]')!.getBoundingClientRect().bottom; const el = [...box.querySelectorAll<HTMLElement>('[data-group].thread-time-item')].find((e) => e.getBoundingClientRect().bottom > edge + 1)!; return { id: el.dataset.group!, y: Math.round(el.getBoundingClientRect().top) } })
   const read = await top()
@@ -242,6 +245,8 @@ test('words begun on a decision wait there; Clear all leaves one line; what he o
   await one.getByTestId('thread-time-line').click()
   await framesDrawn(page, 10)
   expect(Math.abs((await one.boundingBox())!.y - y), 'opened where it stood').toBeLessThan(2)
+  const colours = await one.evaluate((el) => ['.thread-time-name button', '.org-thread-words', '.org-thread-summary'].map((k) => getComputedStyle(el.querySelector(k)!).color))
+  expect(new Set(colours).size, `seen is grey to the last word: ${colours.join(' ')}`).toBe(1)
   await one.getByTestId('thread-time-fold').click()
   await framesDrawn(page, 10)
   expect(Math.abs((await one.boundingBox())!.y - y), 'folded where it stood').toBeLessThan(2)
@@ -471,6 +476,7 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
     await pond.first().getByRole('button', { name: 'Reply', exact: true }).click()
     await page.keyboard.type(`Check it again ${tag}`)
     await shot(page, at(page, 'org-threads').first(), `${tag}-typing`)
+    const wrote = (await pond.first().boundingBox())!.y
     await page.keyboard.press('Enter')
     await expect(at(page, 'org-threads').getByText(`Check it again ${tag}`, { exact: true }).first()).toBeVisible({ timeout: 10_000 })
     await framesDrawn(page, 4)
@@ -481,6 +487,7 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
     await expect.poll(() => items(page).filter({ hasText: `Check it again ${tag}` }).first().getAttribute('data-group'), { timeout: 30_000 }).toMatch(/\/tm-/)
     await framesDrawn(page, 10)
     await shot(page, at(page, 'org-threads').first(), `${tag}-sent-later`)
+    expect(Math.abs((await pond.first().boundingBox())!.y - wrote), 'the one he wrote from stands where it stood').toBeLessThan(2)
     expect(await inView(page, `Check it again ${tag}`), 'his words are still in sight').toBe(true)
 
     // A closed thread's conversation is a line; opened, he can reply there too, and his words show at once, in sight.
@@ -520,3 +527,35 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
     expect(errors).toEqual([])
   })
 }
+
+test('Clear all far below a decision he just answered in words: what he reads stands where it stood', async ({ page }) => {
+  await preparePage(page, { width: 1440, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
+  await openLead(page, look!.project, NEAR_TOP)
+  await at(page, 'org-threads-view-time').click()
+  await at(page, 'org-threads-time-conversation').click()
+  const gate = items(page).and(page.locator(`[data-thread-id="${GATE_THREAD}"]`)).first()
+  await gate.scrollIntoViewIfNeeded({ timeout: 20_000 })
+  await gate.locator('textarea').first().click()
+  await page.keyboard.type('Oak, left untreated')
+  await page.keyboard.press('Enter')
+  await expect(gate).toHaveClass(/is-greyed/)
+  const bed = items(page).and(page.locator(`[data-thread-id="${T.beds[28]!}"]`)).first()
+  const next = items(page).and(page.locator(`[data-thread-id="${T.beds[27]!}"]`)).first()
+  // The words he sent come in as the clear lets the decision go: within the moment they are brought into sight for.
+  // Drawn as the end of what is drawn comes near: how far down it is goes by what the tests before wrote.
+  await expect(async () => { await setScroll(page, 1e6); await expect(bed).toBeAttached({ timeout: 500 }) }).toPass({ timeout: 20_000 })
+  await bed.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await framesDrawn(page, 4)
+  await bed.getByRole('button', { name: 'Acknowledge', exact: true }).click()
+  await expect(bed).toHaveClass(/is-greyed/)
+  const y = async (l: typeof next) => Math.round((await l.boundingBox())!.y)
+  const above = items(page).and(page.locator(`[data-thread-id="${T.beds[29]!}"]`)).first()
+  const stood = await y(above)
+  await bed.getByRole('button', { name: /^Clear all/ }).click()
+  await expect(bed).toHaveClass(/is-line/)
+  await expect(items(page).filter({ hasText: 'Oak, left untreated' }).first(), 'his words came in above').toBeAttached({ timeout: 30_000 })
+  await framesDrawn(page, 12)
+  await shot(page, at(page, 'org-threads').first(), 'cleared-below')
+  expect(Math.abs(await y(above) - stood), 'what he reads stands where it stood').toBeLessThan(2)
+  await expect(next).toBeInViewport()
+})
