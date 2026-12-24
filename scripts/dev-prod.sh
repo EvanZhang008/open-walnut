@@ -1818,6 +1818,12 @@ wait_for_full_wake
 # using it since (during the build or any wait above) defers the restart (exit 76, :$PORT untouched),
 # at most one restart per in-use gap while it is in use (dq_hold_in_use).
 if [[ "${WALNUT_DEVPROD_FORCE:-0}" != "1" ]] && declare -F dq_hold_in_use >/dev/null; then dq_hold_in_use; fi
+# It waited minutes for the rest of that gap: a move or a freeze may have begun, or the Mac slept, meanwhile.
+if [[ "${DQ_USE_HELD:-0}" == "1" ]]; then
+  dq_hold_moves
+  if declare -F dq_hold_freeze >/dev/null; then dq_hold_freeze; fi
+  wait_for_full_wake
+fi
 unset WALNUT_DEPLOY_IN_USE_UNTIL
 # Then the stop waits for a pause: nobody typing, clicking or dictating in Walnut for about a minute, three minutes
 # at most, or until 15 minutes after the last restart when that is later

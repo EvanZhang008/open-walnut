@@ -161,6 +161,11 @@ dq_wait_quiet() {
   local s=$SECONDS
   DQ_QUIET_TARGET="${WALNUT_DEPLOY_TARGET:-${DQ_QUIET_TARGET-}}"; unset WALNUT_DEPLOY_TARGET
   dq_wait_quiet_for "$(dq_quiet_left "${1:-$DQ_QUIET_MAX}")" "${1:+again}"
+  if dq_use_back; then
+    dq_use_wait "${1:+again}"
+    dq_wait_quiet_for "$(dq_quiet_left "$DQ_QUIET_MAX")" "${1:+again}"
+    DQ_QUIET_HELD=1
+  fi
   # A pause that came after the cap over every wait: a dictation he paused for, and the load, have it whole.
   # None came: the cap stays used up, or a dictation still running would hold the stop a second cap.
   if (( DQ_QUIET_PAUSED == 1 )) && [[ -n "${DQ_STOP_BY-}" ]] && (( DQ_STOP_BY < $(date +%s) + DQ_STOP_MAX )); then DQ_STOP_BY=$(( $(date +%s) + DQ_STOP_MAX )); fi
@@ -227,10 +232,11 @@ dq_quiet_seen() {
   [[ "$age" =~ ^[0-9]+$ ]] && (( age < DQ_QUIET )) || return 1
   DQ_QUIET_BACK="$age $src"
 }
-dq_quiet_back() { dq_quiet_seen && (( $(dq_quiet_left "$(( DQ_QUIET_MAX - ${DQ_QUIET_WAITED:-0} ))") > 0 )); }
+dq_quiet_back() { dq_use_back || { dq_quiet_seen && (( $(dq_quiet_left "$(( DQ_QUIET_MAX - ${DQ_QUIET_WAITED:-0} ))") > 0 )); }; }
 dq_quiet_recheck() {
   local age src left
   DQ_QUIET_HELD=0
+  if dq_use_back; then dq_use_wait again; dq_wait_quiet "$DQ_QUIET_MAX"; DQ_QUIET_HELD=1; return 0; fi
   dq_quiet_seen || return 0
   read -r age src <<< "$DQ_QUIET_BACK"
   left="$(dq_quiet_left "$(( DQ_QUIET_MAX - ${DQ_QUIET_WAITED:-0} ))")"
@@ -253,13 +259,49 @@ dq_urgent() {
 # (WALNUT_DEPLOY_IN_USE_UNTIL, the in-use gap's end): someone who began using it since defers the
 # restart with exit 76, production keeps serving, and the runner builds again, with the newest commit
 # then, once nobody has used it for DQ_USE_IDLE or the in-use gap is over. The setting never reaches
-# the server dev-prod.sh starts.
+# the server dev-prod.sh starts. With DQ_USE_KEEP or less of the gap left the ready build waits for its
+# end instead: a new one, about 5 minutes, would only go later (2026-12-24, when the gap of an idle
+# Walnut became half of this one). Read again after the wait for a pause and right before the switch
+# (dq_wait_quiet, dq_quiet_recheck): who comes back during those has the whole gap too.
+DQ_USE_KEEP="${WALNUT_DEPLOY_IN_USE_KEEP_SECS:-300}"
+[[ "$DQ_USE_KEEP" =~ ^[0-9]+$ ]] && DQ_USE_KEEP=$(( 10#$DQ_USE_KEEP )) || DQ_USE_KEEP=300
+# 0 while someone uses Walnut (DQ_USE_WHO) before DQ_USE_UNTIL, the in-use gap's end for a build begun
+# with nobody there (0: no such build). A start of the server since moves that end (dq_last_start).
+dq_use_back() {
+  local now last
+  (( ${DQ_USE_UNTIL:-0} > 0 )) || return 1
+  dq_gap_pick 0   # a crash's restart counts for the whole gap (dq_last_start), not the shorter one
+  now="$(date +%s)"; last="$(dq_last_start "$now")"
+  (( last == 0 || last + DQ_USE_GAP <= DQ_USE_UNTIL )) || DQ_USE_UNTIL=$(( last + DQ_USE_GAP ))
+  (( DQ_USE_UNTIL > now )) || return 1
+  DQ_USE_WHO="$(dq_in_use)"
+  [[ -n "$DQ_USE_WHO" ]]
+}
+# Waits that end out. $1 = again: right before the switch, where an urgent commit lets this restart go
+# at once (before it, the queue builds again with that commit: exit 76).
+dq_use_wait() {
+  local start=$SECONDS target="${WALNUT_DEPLOY_TARGET:-${DQ_QUIET_TARGET-}}" fix poll="${WALNUT_DEPLOY_GAP_POLL_SECS:-5}"
+  [[ "$poll" =~ ^[0-9]+$ ]] && (( 10#$poll > 0 )) || poll=5
+  DQ_USE_HELD=1
+  echo "Walnut came into use while it built ($DQ_USE_WHO): the restart waits until $(dq_clock "$DQ_USE_UNTIL"), $(( DQ_USE_GAP / 60 )) min after the last one; the running server keeps serving." >&2
+  dq_hold_set "for the gap of a Walnut in use to end at $(dq_utc "$DQ_USE_UNTIL") (at most one restart per $(( DQ_USE_GAP / 60 )) min while Walnut is in use)"
+  while (( SECONDS - start < DQ_USE_GAP )) && dq_use_back; do
+    if [[ -n "$target" ]] && fix="$(dq_urgent "$target" HEAD)" && [[ -n "$fix" ]]; then
+      dq_hold_clear
+      if [[ -n "${1-}" ]]; then DQ_USE_UNTIL=0; echo "An urgent commit waits (${fix}): the restart goes now." >&2; return 0; fi
+      echo "Deploy deferred: an urgent commit landed while the restart waited for the gap (${fix}); the queue builds again with it now." >&2
+      exit 76
+    fi
+    sleep "$poll"
+  done
+  dq_hold_clear; dq_stop_clock
+}
 dq_hold_in_use() {
-  local use_until="${WALNUT_DEPLOY_IN_USE_UNTIL:-0}" use
+  DQ_USE_UNTIL="${WALNUT_DEPLOY_IN_USE_UNTIL:-0}"; DQ_USE_HELD=0
   unset WALNUT_DEPLOY_IN_USE_UNTIL
-  [[ "$use_until" =~ ^[0-9]+$ ]] && (( use_until > $(date +%s) )) || return 0
-  use="$(dq_in_use)"
-  [[ -n "$use" ]] || return 0
-  echo "Deploy deferred: Walnut came into use while it built ($use). While it is in use production restarts at most once per $(( DQ_USE_GAP / 60 )) min, so it keeps serving; the queue builds again, with the newest commit then, once nobody has used it for $(( DQ_USE_IDLE / 60 )) min, at $(dq_clock "$use_until") at the latest." >&2
+  [[ "$DQ_USE_UNTIL" =~ ^[0-9]+$ ]] || DQ_USE_UNTIL=0
+  dq_use_back || return 0
+  if (( DQ_USE_UNTIL - $(date +%s) <= DQ_USE_KEEP )); then dq_use_wait; return 0; fi
+  echo "Deploy deferred: Walnut came into use while it built ($DQ_USE_WHO). While it is in use production restarts at most once per $(( DQ_USE_GAP / 60 )) min, so it keeps serving; the queue builds again, with the newest commit then, once nobody has used it for $(( DQ_USE_IDLE / 60 )) min, at $(dq_clock "$DQ_USE_UNTIL") at the latest." >&2
   exit 76
 }

@@ -101,16 +101,19 @@ describe('Walnut in use holds restarts apart', () => {
     expect(urgent('', 'HEAD')).toBe('')
   })
 
-  it('defaults: one restart per 10 minutes, in use or not, 10 minutes without input is out of use; dev-prod.sh checks again right before its stop (2026-12-11)', () => {
+  it('defaults: one restart per 10 minutes, 5 once nobody uses Walnut, 10 minutes without input is out of use; dev-prod.sh checks again right before its stop (2026-12-11)', () => {
     const src = fs.readFileSync(path.join(SCRIPTS, 'lib', 'deploy-in-use.sh'), 'utf8')
     expect(src).toMatch(/^DQ_USE_GAP="\$\{WALNUT_DEPLOY_IN_USE_GAP_SECS:-600\}"$/m)
     expect(src).toMatch(/\|\| DQ_USE_GAP=600$/m)
     expect(src).toMatch(/^DQ_USE_IDLE="\$\{WALNUT_DEPLOY_IN_USE_IDLE_SECS:-600\}"$/m)
     expect(src).toMatch(/\|\| DQ_USE_IDLE=600$/m)
-    const out = spawnSync('bash', ['-c', `source "${LIB}"; echo "$DQ_USE_GAP $DQ_USE_IDLE $DQ_GAP $DQ_USE_FLOOR $DQ_USE_MAX"`], {
+    const out = spawnSync('bash', ['-c', `source "${LIB}"; echo "$DQ_USE_GAP $DQ_USE_IDLE $DQ_GAP $DQ_USE_FLOOR $DQ_USE_MAX"; dq_gap_pick 1; dq_prebuild_fit; echo "$DQ_GAP $DQ_PREBUILD $DQ_BUSY_GAP"; dq_gap_pick 0; dq_prebuild_fit; echo "$DQ_GAP $DQ_PREBUILD $DQ_BUSY_GAP"`], {
       encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: os.tmpdir() },
     })
-    const [gap, idle, base, floor, max] = out.stdout.trim().split(' ').map(Number)
+    const [first, away, back] = out.stdout.trim().split('\n')
+    const [gap, idle, base, floor, max] = first!.split(' ').map(Number)
+    // The shorter gap: a build begins once dev-prod.sh's cooldown is over, and a busy Mac still holds it 55 s.
+    expect([away, back]).toEqual(['300 175 180', '600 475 180'])
     expect([gap, idle, floor, max]).toEqual([600, 600, 0, 600])
     expect(gap).toBeGreaterThanOrEqual(base)
     // Right after the gap's hold and before the server is stopped, never on a forced deploy.
@@ -125,6 +128,50 @@ describe('Walnut in use holds restarts apart', () => {
     expect(dp.match(/dq_hold_in_use; fi/g)).toHaveLength(1)
     expect(dp.slice(lastWait, useAt + 80)).toMatch(/if \[\[ "\$\{WALNUT_DEVPROD_FORCE:-0\}" != "1" \]\] && declare -F dq_hold_in_use/)
   })
+  it('a build begun with nobody there stops at the shorter gap, and whoever comes back before the switch, or a restart since, gets the whole one (2026-12-24)', () => {
+    const h = home()
+    const q = path.join(h, 'queue')
+    fs.mkdirSync(q); fs.mkdirSync(path.join(h, 'local'), { recursive: true })
+    const use = path.join(h, 'use')
+    const now = () => Math.floor(Date.now() / 1000)
+    // The last deploy's own restart is on record, as in production: it must not ask for the whole gap again.
+    const restarted = (at: number) => fs.writeFileSync(path.join(h, 'local', 'last-planned-stop.json'), JSON.stringify({ reason: 'deploy', pid: 0, takenAt: at * 1000 }))
+    const sh = (body: string, env: Record<string, string> = {}) => {
+      const t = Date.now()
+      const r = spawnSync('bash', ['-c', `source "${LIB}"; set -euo pipefail; ${body}`], {
+        encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: h, WALNUT_DEPLOY_DATA_DIR_TEST: h, WALNUT_DEPLOY_QUEUE_DIR: q, SERVE_ROOT: h,
+          WALNUT_DEPLOY_IN_USE_TEST: use, WALNUT_DEPLOY_GAP_POLL_SECS: '1', WALNUT_DEPLOY_QUIET_POLL_SECS: '1', WALNUT_DEPLOY_QUIET_SETTLE_SECS: '1', WALNUT_DEPLOY_QUIET_SECS: '1', WALNUT_DEPLOY_QUIET_GAP_SECS: '0', WALNUT_DEPLOY_QUIET_MAX_SECS: '1',
+          WALNUT_DEPLOY_MIN_GAP_SECS: '20', WALNUT_DEPLOY_AWAY_GAP_SECS: '5', WALNUT_DEPLOY_IN_USE_GAP_SECS: '20', ...env },
+      })
+      return { code: r.status, out: r.stdout + r.stderr, secs: (Date.now() - t) / 1000 }
+    }
+    fs.writeFileSync(use, 'idle')
+    let last = now(); restarted(last)
+    fs.writeFileSync(path.join(q, 'stop-at'), String(last + 5)); fs.writeFileSync(path.join(q, 'stop-away'), '1')
+    const gap = sh('dq_hold_gap; echo gone')
+    expect(gap.out).toContain('gone')
+    expect(gap.secs).toBeLessThan(15)
+    // Back during the wait for a pause, after the one look before it.
+    last = now() - 12; restarted(last)
+    const back = sh(`dq_hold_in_use; echo '0 input' > "${use}"; dq_wait_quiet; echo "$DQ_USE_HELD $(( $(date +%s) - ${last} ))"`, { WALNUT_DEPLOY_IN_USE_UNTIL: String(last + 20) })
+    expect(back.code, back.out).toBe(0)
+    expect(back.out).toMatch(/Walnut came into use while it built/)
+    const [held, at] = back.out.match(/^(\d) (\d+)$/m)!.slice(1).map(Number)
+    expect(held).toBe(1); expect(at).toBeGreaterThanOrEqual(20)
+    // Back right before the switch.
+    last = now() - 12; restarted(last); fs.writeFileSync(use, 'idle')
+    const late = sh(`dq_hold_in_use; dq_wait_quiet; echo '0 input' > "${use}"; dq_quiet_back && echo waits; dq_quiet_recheck; echo "$DQ_QUIET_HELD $(( $(date +%s) - ${last} ))"`, { WALNUT_DEPLOY_IN_USE_UNTIL: String(last + 20) })
+    expect(late.out).toContain('waits')
+    expect(Number(late.out.match(/^1 (\d+)$/m)?.[1])).toBeGreaterThanOrEqual(20)
+    // The server started again meanwhile (a crash, an app update): the gap counts from that.
+    last = now(); restarted(last); fs.writeFileSync(use, '0 input')
+    const again = sh(`DQ_USE_UNTIL=$(( ${last} + 5 )); dq_use_back; echo "$(( DQ_USE_UNTIL - ${last} ))"`)
+    expect(again.out.trim()).toBe('20')
+    // Also once dq_hold_gap picked the shorter gap: a crash's restart older than that still counts.
+    expect(sh(`dq_gap_pick 1; DQ_USE_UNTIL=$(( ${last} + 5 )); dq_server_started() { echo $(( $(date +%s) - 8 )); }; dq_last_planned_stop() { echo 0; }; dq_use_back; echo "$(( DQ_USE_UNTIL - $(date +%s) ))"`).out.trim()).toMatch(/^1[12]$/)
+    // A build with no such end (someone used Walnut as it began, or an urgent commit) waits for none.
+    expect(sh('dq_hold_in_use; echo "$DQ_USE_HELD"').out.trim()).toBe('0')
+  }, 120_000)
   it('the age of the newest input reads in seconds, with where it came from (dq_input_age)', () => {
     const h = home()
     const now = Date.now()
