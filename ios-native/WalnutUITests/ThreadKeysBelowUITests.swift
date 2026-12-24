@@ -289,10 +289,13 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertTrue(field.exists, "the card's one field")
         XCTAssertLessThan(field.frame.minY, all.frame.minY, "the key is under the field")
         shot(app, "2-card-keys")
+        let card = element(app, "org.thread.\(Self.hose)")
+        let height = card.frame.height
         all.tap()
         XCTAssertTrue(poll { Set(self.state.allAcked) == ["tm-f10101", "tm-f10202"] }, "it read \(state.allAcked)")
         XCTAssertTrue(poll { self.labels(app, Self.hose, "org.thread.acked") == ["Acknowledged", "Acknowledged"] },
                       "the two are not greyed in place: \(labels(app, Self.hose, "org.thread.acked"))")
+        XCTAssertEqual(card.frame.height, height, accuracy: 2, "his press pulled up what is under the card")
         shot(app, "3-both-acknowledged")
         XCTAssertEqual(labels(app, Self.hose, "org.thread.box.line"), [], "his press folded one")
         XCTAssertEqual(labels(app, Self.hose, "org.thread.boxes.earlier"), [], "his press put one away")
@@ -568,8 +571,11 @@ final class ThreadKeysBelowUITests: XCTestCase {
         let ack = card.buttons["org.thread.box.ack"].firstMatch
         XCTAssertTrue(bringIntoSight(app, ack), "Acknowledge is not in sight")
         let was = card.frame
+        let reply = card.buttons["org.thread.box.reply"].firstMatch
+        let replyWas = reply.frame
         ack.tap()
         XCTAssertTrue(poll { !self.labels(app, Self.garden, "org.thread.acked").isEmpty }, "it does not say he acknowledged it")
+        XCTAssertEqual(reply.frame.minX, replyWas.minX, accuracy: 2, "Reply slid to where he pressed")
         let line = card.buttons["org.thread.row"].firstMatch
         XCTAssertFalse(line.waitForExistence(timeout: 3), "his press folded the card")
         XCTAssertFalse(labels(app, Self.garden, "org.thread.acked").isEmpty, "the clock took the greyed card")

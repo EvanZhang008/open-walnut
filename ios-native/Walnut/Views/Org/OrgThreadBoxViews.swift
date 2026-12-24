@@ -588,15 +588,23 @@ struct OrgThreadBoxRow: View {
                     .accessibilityLabel(OrgThreadBoxes.replyLabel(box))
                     .accessibilityIdentifier("org.thread.box.reply")
             }
-            if boxStayed, !boxFollowed, let id = box.ack?.id, let undo, undoBoxes.contains(id) {
-                OrgAckUndoKey { undo(id) }
-            } else if live == nil, let ack = readable {
+            // Pressed, it keeps its room for the visit (its Undo stands there once filed), so Reply never
+            // slides to where he just pressed.
+            if live == nil, let ack = earlier ? carried : box.ack {
                 Button { OrgThreadsPerf.tapped(); onEdit(.ackAnswers([ack])) } label: { Text("Acknowledge").lineLimit(1) }
                     .buttonStyle(.walnut(.secondary, size: .small))
                     .disabled(busy)
                     .accessibilityLabel(box.messages.isEmpty ? "Acknowledge this update" : "Acknowledge this answer")
                     .accessibilityIdentifier("org.thread.box.ack")
                     .modifier(OrgAckFocus(focus: focus, key: box.key))
+                    .opacity(readable == nil ? 0 : 1)
+                    .allowsHitTesting(readable != nil)
+                    .accessibilityHidden(readable == nil)
+                    .overlay(alignment: .trailing) {
+                        if boxStayed, !boxFollowed, let id = box.ack?.id, let undo, undoBoxes.contains(id) {
+                            OrgAckUndoKey { undo(id) }.fixedSize()
+                        }
+                    }
             }
         }
         // Never over the choices of a decision: they are pressed one by one.

@@ -1638,6 +1638,8 @@ struct OrgThreadCard: View {
     @State private var sentLine: String?
     /// The height of the line under the field, kept over the keyboard with it.
     @State private var lineHeight: CGFloat = 0
+    /// The tallest its last row was this visit (`lastRow`).
+    @State private var lastRowKept: CGFloat = 0
     /// Why a box's last send was not sent, in the server's words, by box key.
     @State private var boxRefusals: [String: String] = [:]
     /// The keys at the bottom (`OrgKeysBelow`): the conversation the card's own field files his words
@@ -2045,7 +2047,8 @@ struct OrgThreadCard: View {
         HStack(spacing: 8) {
             OrgAckStayPill(compact: compact)
             if ackUndoCard { OrgAckUndoKey { onAckUndo(nil) } }
-            if let onClearAll { OrgAckClearKey(action: onClearAll) }
+            // At the far edge: his Undo comes once the press is filed, and must not push it aside.
+            if let onClearAll { Spacer(minLength: 0); OrgAckClearKey(action: onClearAll) }
         }
     }
 
@@ -2485,6 +2488,9 @@ struct OrgThreadCard: View {
                 HStack(spacing: 8) { cardKeys(wide: false).fixedSize(); tools }
                 VStack(alignment: .leading, spacing: 4) { cardKeys(wide: false); tools }
             }
+            // "2 replies" can take two lines where "1 reply" takes one: a press never pulls up what is under it.
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { lastRowKept = max(lastRowKept, $0) }
+            .frame(minHeight: lastRowKept, alignment: .top)
         }
     }
 
