@@ -35,6 +35,7 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { cardsOf, MOVE_NOTE_MS, useThreadMoves, type ThreadMove } from './thread-moves';
 import { AckStayContext } from './useAckStay';
 import { stayHold } from './ack-stay-draw';
+import { focusBackIn } from './ack-stay-focus';
 import { GroupCount, ThreadGroupHead } from './ThreadGroupHead';
 import { needsAmong } from './thread-needs-him';
 import { countedIn } from './thread-cards-tree-model';
@@ -70,6 +71,10 @@ function placeOf(el: Element, groups: Record<ThreadGroup, OrgThread[]>): FocusPl
   return { id, group, index: Math.max(0, groups[group].findIndex((t) => t.id === id)) };
 }
 
+/** The card `id` still drawn in these Threads (never a copy of it, nor one under a cover). */
+const cardStill = (root: HTMLElement, id: string): HTMLElement | null =>
+  Array.from(root.querySelectorAll<HTMLElement>(`[data-testid="org-thread"][data-thread-id="${CSS.escape(id)}"]:not([data-copy])`)).find((c) => !c.closest('[inert]')) ?? null;
+
 /**
  * The focus dropped to the page because the card it was in left (a move, his Acknowledge, a read
  * from another screen): the line the card left takes it (its Show; its group's head when he was
@@ -79,6 +84,11 @@ function placeOf(el: Element, groups: Record<ThreadGroup, OrgThread[]>): FocusPl
 function keepFocusHome(root: HTMLElement | null, at: FocusPlace | null, groups: Record<ThreadGroup, OrgThread[]>, typing: boolean, stillOurs: () => boolean): void {
   const active = document.activeElement;
   if (!root || !stillOurs() || (active && active !== document.body)) return;
+  // The card did not leave: it greyed in place and took its key (his Acknowledge, his ×), or the key he
+  // pressed was disabled. The focus goes back into that same card, never on to another one or a head
+  // (2026-12-24: Enter on a card's × left the focus on the group's head).
+  const same = at ? cardStill(root, at.id) : null;
+  if (same) { focusBackIn(same); return; }
   const line = at
     ? root.querySelector<HTMLElement>(`[data-testid="org-thread-move-note"][data-moved-id="${CSS.escape(at.id)}"]`)
     : [...root.querySelectorAll<HTMLElement>('[data-testid="org-thread-move-note"]')].at(-1) ?? null;

@@ -1,7 +1,7 @@
 /**
- * Where the focus goes when a list greys or lets go what he pressed (useAckStay.tsx): on past the card
- * or box he greyed, and past every card his Clear all lets go. Never to a greyed key (a second Enter
- * would act on what he did not see), never a scroll.
+ * Where the focus goes when a list greys or lets go what he pressed (useAckStay.tsx): it stays in the
+ * card he greyed (focusOnwardFrom), and goes past every card his Clear all lets go. Never to the page,
+ * never to another card at his press, never a scroll.
  */
 import { CARD_ROWS, wholeIn } from './leave-motion-parts';
 import { isLocalWords } from './thread-drawn-now';
@@ -9,9 +9,8 @@ import { viewOf } from '@/utils/clip-ancestors';
 
 /**
  * The focus in the card or box he greys (its Acknowledge is hidden, which would drop the focus to the
- * page) goes on as his eyes do: from a box, to the next Acknowledge of a box still live in the same
- * card (else the one before it); else to the head of the next card he can act on in the list, else
- * the last one before it. Never scrolls. `rows`: what he greys. `o`: the list's own way on (useAckStay
+ * page) stays in that card (focusOnwardFrom): from a box, on the next Acknowledge of a box still live
+ * in the same card (else the one before it); else on the label of what he greyed. Never scrolls. `rows`: what he greys. `o`: the list's own way on (useAckStay
  * `onward`), the Threads list's (LIST_ONWARD) when it gives none. A click that gave no key the focus
  * (WebKit) is read from the key he pressed when the list keeps it (`o.pressedIn`). `stays`: the card
  * stays his after this press (a box greyed while its decision or another part still waits on him): the
@@ -59,8 +58,8 @@ export function clearFocusOf(card: HTMLElement, list: HTMLElement, leaving: Read
 const GROUP_HEAD = '[data-testid="org-thread-group-head"]';
 
 /**
- * Where focusOnwardFrom looks: the keys inside a card, the list around it, its cards and the head each card
- * is entered by. `seen`: only a key or head in his view takes it, else `home` (the card he greyed) does.
+ * Where focusOnwardFrom looks: the keys inside a card (`list`, `cards` and `head` name the list around it for
+ * his Clear all, clearFocusOf). `seen`: only a key in his view takes it, else `home` (the card he greyed) does.
  * `pressedIn`: the part of a card his last press was in, kept by the list (focusOnward).
  */
 export interface FocusOnward { keys: string; list: string; cards: string; head: string; seen?: boolean; home?: (card: HTMLElement, at?: HomeFrom) => void; pressedIn?: (threadId: string, rows: string) => HTMLElement | null }
@@ -69,32 +68,28 @@ export interface FocusOnward { keys: string; list: string; cards: string; head: 
 export interface HomeFrom { pressed?: HTMLElement; from?: Element | null }
 
 /**
- * The focus's way on from `pressed` (a box or a whole card he greyed, inside `card`), the one rule of
- * every list that greys what he pressed: the
- * next live key in the same card, else the head of the next card he can act on, else the last before.
- * A card that stays his after the press (`stays`: its decision or another part still waits on him) is
- * never left: with no other live key in it, its own label of what he greyed (its Undo) takes the focus.
- * Wherever no key or head takes it (the next card is one with no head: a folded row, a card of a task
- * below), `home` does (the Threads list's: the card's own label), never the page (2026-12-20 QA: a box's
- * Acknowledge on a decision card of a task below, its next card a task's card, left the focus on the
- * page); a focus on what he pressed itself (the sweep's frame, the card he greyed whole) stays there,
- * so a second Enter never lands on its Undo. Never to a greyed key (a second Enter would act on what he
- * did not see), never a scroll.
+ * Where the focus goes when his press greyed what held his key (`pressed`: a box or the whole card,
+ * inside `card`), the one rule of every key that greys (useAckStay: Acknowledge, Acknowledge of several
+ * replies, a choice, an approval, Snooze, the card's ×): it stays in that same card, never on another
+ * card and never on the page. From a box: the next live key of the same card (else the one before it).
+ * Else `home` (the Threads list's: the label of what he greyed, its Undo; the card itself where it draws
+ * none, focusOwnLabel). A focus on what he pressed itself (the sweep's frame, the card he greyed whole)
+ * stays there. Never a scroll.
+ *
+ * Until 2026-12-24 a card greyed whole sent the focus on to the head of the next card he could act on,
+ * wherever in the list that was: his second Enter opened a card far below and took the view there
+ * (2845 px at 1440 wide, 4592 px at 390). The page stays still: so does the focus.
+ * `stays` (the card stays his after this press) is kept for the callers; every press stays in its card now.
  */
-export function focusOnwardFrom(pressed: HTMLElement, card: HTMLElement, o: FocusOnward, stays = false): void {
+export function focusOnwardFrom(pressed: HTMLElement, card: HTMLElement, o: FocusOnward, _stays = false): void {
   const seen = (el: HTMLElement | null | undefined): el is HTMLElement => !!el && wholeIn(el.getBoundingClientRect(), viewOf(el));
-  const home = () => { const from = document.activeElement; if (from !== pressed) o.home?.(card, { ...(pressed !== card ? { pressed } : {}), from }); };
   if (pressed !== card) {
     const keys = Array.from(card.querySelectorAll<HTMLElement>(o.keys)).filter((k) => !pressed.contains(k) && !k.closest('[data-ack-stay-box]') && (!o.seen || seen(k)));
     const key = keys.find((k) => pressed.compareDocumentPosition(k) & Node.DOCUMENT_POSITION_FOLLOWING) ?? keys.at(-1);
     if (key) { key.focus({ preventScroll: true }); return; }
-    if (stays) { home(); return; }
   }
-  // Main's rule on the Threads list: the next card not greyed, whatever it draws; one with no head (a folded row) sends it home.
-  const live = Array.from(card.closest(o.list)?.querySelectorAll<HTMLElement>(o.cards) ?? []).filter((c) => c !== card && !card.contains(c) && !c.hasAttribute('data-ack-stay') && (!o.seen || seen(c.querySelector<HTMLElement>(o.head))));
-  const next = live.find((c) => card.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) ?? live.at(-1);
-  const head = next?.querySelector<HTMLElement>(o.head);
-  if (head) head.focus({ preventScroll: true }); else home();
+  const from = document.activeElement;
+  if (from !== pressed) (o.home ?? focusOwnLabel)(card, { ...(pressed !== card ? { pressed } : {}), from });
 }
 
 /** What on a greyed card's own label takes the focus: its Undo or Reopen key, else the label, else "Undone" once his Undo took. */
@@ -152,10 +147,28 @@ export function focusOwnLabel(card: HTMLElement, at: HomeFrom = {}): void {
     const a = document.activeElement;
     if (!(!a || a === document.body || a === at.from || (card.contains(a) && !!a.closest(OWN_ANY)))) return;
     const label = ownLabelOf(card, part());
-    if (!label) { requestAnimationFrame(tick); return; }
-    if (a !== label) focusLabel(label);
+    if (label) { if (a !== label) focusLabel(label); return; }
+    // No label came (the card draws none for this press): the card itself, never the page.
+    if (frames === OWN_LABEL_FRAMES) { if (!card.contains(a)) focusCard(card); return; }
+    requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
+}
+
+/** The focus on the card itself, where nothing in it takes it: a group named by its title, never a Tab stop, never a scroll. */
+export function focusCard(card: HTMLElement): void {
+  if (!card.hasAttribute('tabindex')) card.setAttribute('tabindex', '-1');
+  card.focus({ preventScroll: true });
+}
+
+/**
+ * The focus fell to the page from a key of `card` that went or was disabled at his press, and the card is
+ * still drawn (it greyed in place, or only its key changed): back into that card, by the same rule as
+ * his press (focusOwnLabel: its own label, else the card). For a list that finds the focus on the page
+ * (OrgThreadsByState keepFocusHome); a focus he moved meanwhile is left alone.
+ */
+export function focusBackIn(card: HTMLElement): void {
+  focusOwnLabel(card, { from: null });
 }
 /** The key a part of a card is found by once drawn anew: a box's `data-entry`, else an approval's `data-approval-id`. */
 function partKey(el: HTMLElement | undefined): [string, string] | null {
