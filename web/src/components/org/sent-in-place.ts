@@ -1,28 +1,40 @@
 /**
  * What he sent from a message's Reply, standing greyed in the field's place (thread-box-reply.tsx, threads_keys_below).
- * One rule for both draws of the same words, so they stand once and nothing under them moves (2026-12-24: filed, they
- * were drawn as a new box at the card's end while the line left its place, and the message under it went 98 px up):
- * while the message they were filed as waits for its answer the line stands and the card leaves that message out; the
- * answer come, the card draws his words with it and the line is over. Pure.
+ * His words stand once and nothing on the card moves (2026-12-24: once filed they were drawn as a new box at the
+ * card's end too; taken from their place then, the message under them went 98 px up). The place stays; who says the
+ * words is the card's to decide, from the boxes it draws: the place says them while nothing came on them, and their box
+ * is left out; the moment that box has more to say (an answer, one being written, "on it", a picture) it is drawn, and
+ * the place only says they were sent.
  */
-import { waitsForAnswer } from '@open-walnut/thread-view';
-import type { OrgThread } from '@/api/org-threads';
+import { createContext } from 'react';
+import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import type { CardBox, CardBoxes } from './thread-card-boxes-model';
 
 /** The words, and the messages the thread had as he sent them: the same words of his from before are another message. */
-export interface SentInPlace { words: string; had: ReadonlySet<string>; height: number }
+export interface SentInPlace { words: string; had: ReadonlySet<string>; height: number; pictures: boolean }
 
-export const sentNow = (t: OrgThread, words: string, height: number): SentInPlace => ({ words, had: new Set(t.messages.map((m) => m.id)), height });
+export const sentNow = (t: OrgThread, words: string, height: number, pictures: boolean): SentInPlace => ({ words, had: new Set(t.messages.map((m) => m.id)), height, pictures });
 
-const filedAs = (t: OrgThread, s: SentInPlace) => t.messages.find((m) => !s.had.has(m.id) && m.text.trim() === s.words.trim());
+/** The server keeps very long words clipped: their start tells them. */
+const startOf = (words: string) => words.trim().slice(0, 1000);
+/** `m` is what `s` was filed as. Pure. */
+export const filedAs = (s: SentInPlace, m: OrgThreadMessage): boolean => !s.had.has(m.id) && startOf(m.text) === startOf(s.words);
 
-/** The line stands: his words are not filed yet, or filed and still waiting. */
-export function stillSent(t: OrgThread, s: SentInPlace): boolean {
-  const m = filedAs(t, s);
-  return !m || waitsForAnswer(t, m);
+/** Nothing but his words in it, waiting. */
+const onlyWords = (b: CardBox<OrgThreadMessage>) => b.messages.length === 1 && !b.text && !b.live && !b.handedTo?.length && b.waits !== false;
+
+/** The boxes a card draws with `sent` standing on it, and those of `sent` a box says. `boxes` itself with none left out. Pure. */
+export function boxesBesideSent(boxes: CardBoxes<OrgThreadMessage>, sent: readonly SentInPlace[]): { boxes: CardBoxes<OrgThreadMessage>; said: ReadonlySet<SentInPlace> } {
+  if (!sent.length) return { boxes, said: NONE_SAID };
+  const said = new Set<SentInPlace>(), out = new Set<CardBox<OrgThreadMessage>>();
+  for (const b of [...boxes.open, ...boxes.earlier]) {
+    const s = sent.find((x) => b.messages.some((m) => filedAs(x, m)));
+    if (!s) continue;
+    if (!s.pictures && onlyWords(b)) out.add(b); else said.add(s);
+  }
+  return { said, boxes: out.size ? { ...boxes, open: boxes.open.filter((b) => !out.has(b)), earlier: boxes.earlier.filter((b) => !out.has(b)) } : boxes };
 }
+export const NONE_SAID: ReadonlySet<SentInPlace> = new Set();
 
-/** `drawn`, the card's rows of `t`, without the messages lines standing on the card say. `drawn` itself with none. */
-export function withoutSent(drawn: OrgThread, t: OrgThread, sent: readonly SentInPlace[]): OrgThread {
-  const said = new Set(sent.filter((s) => stillSent(t, s)).map((s) => filedAs(t, s)?.id));
-  return drawn.messages.some((m) => said.has(m.id)) ? { ...drawn, messages: drawn.messages.filter((m) => !said.has(m.id)) } : drawn;
-}
+/** The sent words a box of this card says (boxesBesideSent). None provided: boxes drawn apart, each message its own item, so filed words are said there. */
+export const SentSaidContext = createContext<ReadonlySet<SentInPlace> | null>(null);

@@ -971,6 +971,8 @@ for (const width of WIDTHS) {
       await holdsStill(page, async () => { expect(await page.evaluate(() => (window as never as { steps: string[] }).steps), `sent from the ${from}`).toEqual([]) }, 3_000)
       await page.screenshot({ path: `${STILLS}/answer-${from}-${width}.png` })
       expect.soft(await card.getByText(answer).count(), 'the answer stands once').toBe(1)
+      expect.soft(await card.getByText('stream-partial-sayfile').count(), 'and so does what he asked').toBe(1)
+      if (from === 'message') await expect.soft(box.getByTestId('org-thread-box-reply-sent'), 'its place stays, and says where it is').toHaveText('Sent, see below')
     }
   })
   test(`${width}: words of his in a message's Reply stay as the card is read whole, and nothing moves`, async ({ page }) => {

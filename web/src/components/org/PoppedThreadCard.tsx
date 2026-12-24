@@ -90,7 +90,7 @@ import { FollowUpRefused, replyBelow, type ThreadBox } from './thread-follow-up-
 import { replyFromBox, useDecisionWordsBack, type BoxReplyTo } from './thread-box-reply';
 import { AnswerFieldsContext, optionWithWords, useAnswerFields, withOption } from './answer-fields';
 import { CardFieldSlotContext, useCardFieldSlot } from './card-field-slot';
-import { withoutSent } from './sent-in-place';
+import { SentSaidContext, boxesBesideSent, filedAs } from './sent-in-place';
 
 /** A thread of a task below shares no reply with this node's threads (thread-view.ts sharedAnswers). */
 const NO_SHARED: ReadonlySet<string> = new Set();
@@ -156,9 +156,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const card = useMemo(() => (replyCard && !t.heldAsk ? cardView(t, NO_SHARED, { reply: true }) : null), [t, replyCard]);
   // Holding its task's ask, its boxes are the thread's as stored, the ask the question above them:
   // turning into a decision changes no box, and its summary is never drawn flat (2026-12-07).
-  const { slot, away, sent: inPlace } = useCardFieldSlot();
-  const boxThread = useMemo(() => { const drawn = withoutSent(t, t, inPlace); return t.heldAsk ? storedOfHeld(drawn, heldWords?.boxReply ?? null) : drawn; }, [t, inPlace, heldWords?.boxReply]);
-  const boxCard = useMemo(() => (replyCard && boxThread !== t ? cardView(boxThread, NO_SHARED, { reply: true }) : card), [t, replyCard, boxThread, card]);
+  const boxThread = useMemo(() => (t.heldAsk ? storedOfHeld(t, heldWords?.boxReply ?? null) : t), [t, heldWords?.boxReply]);
+  const boxCard = useMemo(() => (replyCard && t.heldAsk ? cardView(boxThread, NO_SHARED, { reply: true }) : card), [t.heldAsk, replyCard, boxThread, card]);
   // A stack of boxes, one per follow-up of his (threads_card_boxes): the body the node's own cards draw; its choices stay in its answer row.
   const boxed = useExperimental('threads_card_boxes') && !!boxCard;
   // Its messages' keys at their bottom, and its field at the card's end, a decision's too (keys-below.ts).
@@ -228,6 +227,11 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
     // The Reply under its open decision answers it, as its field at the card's end does; a letter's own words send is in the slot below.
     ...(letter ? {} : { answer: decisionSend }),
   } : null;
+  const { slot, away, sent: inPlace } = useCardFieldSlot();
+  // What he just sent from a Reply is said there, or by its box: never both, nor again as sent words (sent-in-place.ts).
+  const beside = useMemo(() => boxesBesideSent(boxes, inPlace), [boxes, inPlace]);
+  const saidThere = (m: OrgThreadMessage) => inPlace.some((s) => !beside.said.has(s) && filedAs(s, m));
+  const notThere = t.messages.some(saidThere) ? { ...t, messages: t.messages.filter((m) => !saidThere(m)) } : t;
   const decisionSlot = useMemo(() => ({ ...slot, own: true as const }), [slot]);
   useDecisionWordsBack(t.id, boxes.decision);
   // A box's own refusal is said in that box (thread-write-failure.tsx); every other one here, on the card.
@@ -308,7 +312,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
         // Else its decision says its question in its own box (boxed), or the card's question line.
         {...(names ? { question: <><CardHeadName t={t} title={readWhole ? true : state} {...(t.heldAsk?.ask ? { ask: t.heldAsk.ask } : {})} drawn={headDrawn} desc={desc} line={headLine} />{askRow && !decision ? <AgentText compact inline {...threadSummarySource(t)} text={askRow} shortLinks testId="org-thread-popped-ask" /> : null}</> } : decision ? {} : { question: <AgentText compact inline {...threadSummarySource(t)} text={askRow || t.title} shortLinks testId="org-thread-popped-ask" /> })}
         detail={boxed
-          ? <ThreadCardBoxes t={t} boxes={boxes} description={description} decides={decides && !keysBelow} now={now} state={state} leave={leave} node={node} reply={boxReply} {...(tasks ? { tasks } : {})} {...(decision ? { decision } : {})} />
+          ? <SentSaidContext.Provider value={beside.said}><ThreadCardBoxes t={t} boxes={beside.boxes} description={description} decides={decides && !keysBelow} now={now} state={state} leave={leave} node={node} reply={boxReply} {...(tasks ? { tasks } : {})} {...(decision ? { decision } : {})} /></SentSaidContext.Provider>
           : replyCard && replyBody && card
           ? <ThreadReplyBody t={t} entries={card.entries ?? []} holding={card.waiting.filter(isInterim)} desc={card.summary.whole ? card.summary : null} name={below.title} now={now} state={state} leave={leave} ackEach={unreadReplyAbove(t, now)} cardAck={carriedAck} decision={decidesHere(t)} tasks={tasks} />
           : detailShown?.trim() ? <AgentText compact pictures {...threadSummarySource(t)} text={detailDrawn ?? ''} shortLinks testId="org-thread-popped-summary" /> : undefined}
@@ -319,7 +323,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           {t.can_answer_now === false && <p className="org-thread-stand-in-note" data-testid="org-thread-not-now">{below.found ? below.title : 'The task below'} is not running now: your reply is kept and goes to it when it is back.</p>}
           <TaskChips t={t} state={state} />
           {approvals}
-          <ThreadSentWords t={t} owner={below.title} justSent={choiceHeld ? null : sent} />
+          <ThreadSentWords t={notThere} owner={below.title} justSent={choiceHeld || (sent && saidThere(sent)) ? null : sent} />
           {shownFailure && <p className="org-thread-error" role="alert" data-testid="org-thread-popped-failed">{shownFailure}</p>}
           {/* Inside the card, above its answer row, where the node's own card has it. */}
           <ThreadSweepFoot on={sweepOn} />

@@ -38,7 +38,7 @@ export interface CardFieldSlot {
   decision: () => DecisionSend | null;
   /** A Reply opened under a message is where he writes now (thread-box-reply.tsx): the card's own field, while it holds nothing, is not drawn beside it. Each open one says so, and takes it back. */
   replying: (on: boolean, card: Element | null) => void;
-  /** What he sent from a Reply stands in its place (sent-in-place.ts): the card leaves the message it was filed as out meanwhile. */
+  /** What he sent from a Reply stands in its place (sent-in-place.ts). */
   sent: (s: SentInPlace, on: boolean) => void;
   /** The card draws each decision's own field too (a card of a task below): the send is registered, its field stays. */
   own?: true;
@@ -123,7 +123,7 @@ function makeSlot(entry: { current: Entry | null }, setSaid: (f: (p: Said) => Sa
 }
 
 /** The card's side: its slot, the decision registered now (read at his send), and whether one is open, with its words while empty and its id. */
-export function useCardFieldSlot(): { slot: CardFieldSlot; decision: () => DecisionSend | null; /** The class of a card whose own field gives way to a message's Reply (thread-keys-below.css). */ away: string; /** What stands sent on the card now (sent-in-place.ts withoutSent). */ sent: readonly SentInPlace[] } & Said {
+export function useCardFieldSlot(): { slot: CardFieldSlot; decision: () => DecisionSend | null; /** The class of a card whose own field gives way to a message's Reply (thread-keys-below.css). */ away: string; /** What stands sent on the card now (sent-in-place.ts boxesBesideSent). */ sent: readonly SentInPlace[] } & Said {
   const entry = useRef<Entry | null>(null);
   const [said, setSaid] = useState<Said>({ open: false, placeholder: null, id: null });
   const [replying, setReplying] = useState<Replying>({ n: 0, card: null });
