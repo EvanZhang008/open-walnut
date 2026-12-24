@@ -361,7 +361,7 @@ describe('his message on a card is his words, never the frame', () => {
       [`${ORG}/thread-exchange.tsx quoteOf`]: 'the quote above an answer: a picture alone when he wrote no words, else hisWords',
       [`${ORG}/ThreadSentWords.tsx ThreadSentWords`]: 'his words the task below has not answered: drawn when he wrote any, through hisWords',
       [`${ORG}/thread-sending.tsx newsOf`]: 'no draw: what the card\'s thread says now, compared to end the line of his reply on its way at the card\'s first update',
-      [`${ORG}/thread-sending.tsx stored`]: 'no draw: whether the thread holds the words he just sent when the send is taken, so no line is drawn (it draws what he typed)',
+      [`${ORG}/thread-sending.tsx holdsWords`]: 'no draw: whether the thread holds the words he just sent when the send is taken, so no line is drawn (it draws what he typed)',
       [`${ORG}/undelivered-answers.tsx undeliveredOf`]: 'no draw: the queue row\'s own text, handed to the card, which says it through hisWords (TopThread.tsx missed)',
     }
     const seen: string[] = []

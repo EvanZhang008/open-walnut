@@ -29,7 +29,7 @@ import { useBoxSeen } from './thread-box-seen';
 import { ackAnswersPatch } from './thread-card-ack';
 import { CardBoxMenu, type BoxSnooze } from './thread-card-box-menu';
 import { opening, splitItemsOf, type CardBox } from './thread-card-boxes-model';
-import { clock } from './thread-card-text';
+import { clock, hisWords } from './thread-card-text';
 import { useChatBeside } from './thread-chat-beside';
 import { HandedTo } from './thread-handed-to';
 import { CardWriteFailure } from './thread-write-failure';
@@ -127,7 +127,7 @@ export function RequestCard({ run, heads, t, now, state, leave, tasks, status, g
   // The agent says which of his messages ask one thing; where it was wrong he takes the later one out here, and puts it back.
   const keysWith = (m: OrgThreadMessage) => run.filter(({ b }) => b.messages.some((x) => x.id === m.id || (reqOf(m) !== undefined && reqOf(x) === reqOf(m)))).map(({ b }) => b.key);
   const regroups = t.closed ? [] : run.flatMap(({ b }) => b.messages.flatMap((m) => {
-    if (m.sameAs) return [{ key: m.id, label: `Make a separate request: "${opening(m.text)}"`, onSelect: () => void state.regroup(t.id, m.id, 'apart', () => keysWith(m).forEach((k) => regroupDrawn(t.id, k))) }];
+    if (m.sameAs) return [{ key: m.id, label: `Make a separate request: "${opening(hisWords(m, t))}"`, onSelect: () => void state.regroup(t.id, m.id, 'apart', () => keysWith(m).forEach((k) => regroupDrawn(t.id, k))) }];
     const was = m.apartFrom ? heads.get(m.apartFrom) : undefined;
     return was ? [{ key: m.id, label: `Put back into Request ${was.n}`, onSelect: () => void state.regroup(t.id, m.id, 'back', () => keysWith(m).forEach((k) => regroupDrawn(t.id, k, was.id))) }] : [];
   }));
