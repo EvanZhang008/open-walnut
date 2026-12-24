@@ -410,6 +410,13 @@ source="trigger check" trust="untrusted">` block, since they hold what the watch
 source wrote (a sender, a comment); only the prompt above it is an instruction, so
 put every instruction in the prompt, never in `input`.
 
+A session gets the whole prompt with the first fire. While its conversation
+still holds that text, later fires carry one line in its place ("Same
+instruction as this trigger's earlier fire ...") and then the new items as
+usual. The prompt comes whole again after a compaction, when you change it, in
+another session, and every 10th repeat. To read it at any time:
+`trigger_list {"name":"<trigger id>","full":true}`.
+
 When the user asked to be told ("tell me when X", "let me know if"), say so in
 the prompt: "send the user a letter (human_inbox_send with user_asked: true)
 saying X happened". That letter is one they asked for; without user_asked, a

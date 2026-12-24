@@ -9,7 +9,7 @@
 import { randomUUID } from 'node:crypto';
 import { noteLineCarries } from '../providers/batch-uuid.js';
 import { log } from '../logging/index.js';
-import { CANCELLED_UNRUN_REASON, fateOf, isPhoneMessageId, noteDelivered, setFate, STOP_PARKED_REASON } from './relay-fates.js';
+import { CANCELLED_UNRUN_REASON, fateOf, isPhoneMessageId, isTriggerFireMessageId, noteDelivered, setFate, STOP_PARKED_REASON } from './relay-fates.js';
 
 /** Parks a cancelled line sets its rows aside under (a Stop's, or a cancel that was no Stop): kept, never removed with the line. */
 const setAsideByCancel = (reason: string | undefined): boolean => reason === STOP_PARKED_REASON || reason === CANCELLED_UNRUN_REASON;
@@ -73,6 +73,8 @@ export async function removeTaken(sessionId: string, ids: string[], opts?: { ran
   }, !ran, !ran);
   if (found === false) return [];
   log.session.debug('taken messages removed from queue', { sessionId, count: found.length });
+  // A cancelled fire was never read: a trigger's prompt only it carried is said whole again.
+  if (!ran) for (const m of found) if (isTriggerFireMessageId(m.id)) await (await import('./routines/trigger-fire-text.js')).forgetFireRow(sessionId, m.id);
   // The CLI took a line led by the instruction notice: the session has now been told its lines.
   const messages = ran ? found.map((m) => m.message) : [];
   if (messages.some(carriesNotice)) {

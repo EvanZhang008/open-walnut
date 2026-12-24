@@ -26,6 +26,7 @@ import type { CronJob, ExecutorRunContext } from '../../cron/types.js';
 import { routineRunIdsOf, triggerRunSessionIds } from '../routine-run-ids.js';
 import { parseWalnutMessage, sessionHandle } from '../../peers/walnut-message-tag.js';
 import { buildScheduledSessionMessage } from '../trigger-envelope.js';
+import { chooseFireText } from '../trigger-fire-text.js';
 import {
   isLiveSessionStatus, pickDeliverySession, type DeliveryPickOptions, type DeliverySessionCandidate,
 } from '../session-target.js';
@@ -55,10 +56,11 @@ export interface SessionDelivery {
   }>>;
   /**
    * `messageId`: the run's one message id (one per routine and slot), so a run of the same slot
-   * again meets the row still queued. `onStored`: called the moment the row is stored. `onceById`:
+   * again meets the row still queued. `onStored`: called the moment the row is stored, with that row
+   * (without one when the queue took the id before and stored nothing now). `onceById`:
    * the queue takes the id once, ever (session-message-queue.ts enqueueMessage), not only while queued.
    */
-  sendToSession(sessionId: string, message: string, taskId: string, opts?: { messageId?: string; onStored?: () => void; stillWanted?: () => boolean; onceById?: true }): Promise<void>;
+  sendToSession(sessionId: string, message: string, taskId: string, opts?: { messageId?: string; onStored?: (row?: StoredRow) => void; stillWanted?: () => boolean; onceById?: true }): Promise<void>;
   getTask(taskId: string): Promise<{ id: string; cwd?: string; cwd_place?: import('../../sessions/folder-record.js').FolderPlace; phase?: string; transferred_to?: string; org_role?: string; start_queue?: { routine_session_id?: string } | null } | null>;
   /**
    * When `id` is a session id rather than a task id: its task ('' = a session
@@ -90,6 +92,8 @@ export interface SessionDelivery {
   notify(input: { title: string; body?: string; dedupKey: string; taskId?: string; userRoutine?: boolean }): Promise<void>;
 }
 
+type StoredRow = Pick<import('../../session-message-queue.js').QueuedMessage, 'id' | 'sessionId' | 'message'>;
+
 export interface SessionExecutorDeps {
   delivery?: SessionDelivery;
   /** How long a launch that reported no id may take to show its session record. */
@@ -120,11 +124,12 @@ function defaultDelivery(): SessionDelivery {
       return await getSessionsForTask(taskId).catch(() => []);
     },
     async sendToSession(sessionId, message, taskId, opts) {
-      const { sendMessageToSession } = await import('../../session-message-queue.js');
+      const { sendMessageToSession, tookIdBefore } = await import('../../session-message-queue.js');
+      const onStored = opts?.onStored;
       await sendMessageToSession(sessionId, message, {
         source: 'routine-trigger', taskId,
         ...(opts?.messageId ? { messageId: opts.messageId } : {}),
-        ...(opts?.onStored ? { onStored: opts.onStored } : {}),
+        ...(onStored ? { onStored: (row) => onStored(tookIdBefore(row) ? undefined : row) } : {}),
         ...(opts?.stillWanted ? { stillWanted: opts.stillWanted } : {}),
         ...(opts?.onceById ? { onceById: true as const } : {}),
       });
@@ -396,19 +401,29 @@ export function createSessionExecutor(deps: SessionExecutorDeps = {}): ExecutorD
       // returned without storing a row (a notice held in memory) marks nothing. A scheduled run's
       // message has one id per slot, so a run of that slot again collapses onto the row while it
       // is still queued.
-      const onStored = () => { void ctx?.markSent?.({ sessionId: target.claudeSessionId, summary }); };
+      const kept: { row?: StoredRow } = {};
+      const onStored = (row?: StoredRow) => { if (row) kept.row = row; void ctx?.markSent?.({ sessionId: target.claudeSessionId, summary }); };
       // A trigger fire names its own id (the same on every try); a scheduled run is keyed by its slot.
       const messageId = ctx?.messageId ?? (ctx?.slotMs !== undefined ? routineRunIdsOf(job.id, ctx.slotMs).messageId : undefined);
-      await delivery.sendToSession(target.claudeSessionId, envelope, taskId, {
-        ...(messageId ? { messageId } : {}), onStored, ...(ctx?.stillWanted ? { stillWanted: ctx.stillWanted } : {}),
-        ...(ctx?.onceById && messageId ? { onceById: true as const } : {}),
-      });
+      // A fire of a trigger this conversation already heard says so in one line (trigger-fire-text.ts).
+      const chosen = ctx?.fire ? await chooseFireText(target.claudeSessionId, ctx.fire) : undefined;
+      const text = chosen?.text ?? envelope;
+      try {
+        await delivery.sendToSession(target.claudeSessionId, text, taskId, {
+          ...(messageId ? { messageId } : {}), onStored, ...(ctx?.stillWanted ? { stillWanted: ctx.stillWanted } : {}),
+          ...(ctx?.onceById && messageId ? { onceById: true as const } : {}),
+        });
+      } finally {
+        // Told once its row is stored, whatever failed after that; a send that stored nothing told nothing.
+        // Awaited, so the next fire into this task reads it.
+        if (kept.row) await chosen?.stored(kept.row);
+      }
       return {
         status: 'ok',
         summary,
         // The audit trail's answer to "what got injected, and where":
         // the exact envelope, and the session that received it.
-        delivered: { sessionId: target.claudeSessionId, text: envelope },
+        delivered: { sessionId: target.claudeSessionId, text },
       };
     }
 

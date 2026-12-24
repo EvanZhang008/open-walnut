@@ -65,6 +65,16 @@ describe('execute-compact on a live session', () => {
     expect(live.interrupt).not.toHaveBeenCalled()
   })
 
+  it('the injected boundary forgets the trigger prompts the session was told, before the plan is sent', async () => {
+    const { updateSessionRecord } = await import('../../../src/core/session-tracker.js')
+    vi.mocked(updateSessionRecord).mockImplementation((async () => { steps.push('record'); return {} }) as never)
+    vi.spyOn(sessionRunner, 'findByClaudeId').mockReturnValue(undefined as never)
+    await executeCompactSession('plan-session', {})
+    const patch = vi.mocked(updateSessionRecord).mock.calls.at(-1)![1] as Record<string, unknown>
+    expect('triggerPromptsTold' in patch && patch.triggerPromptsTold === undefined).toBe(true)
+    expect(steps).toEqual(['inject', 'record', 'send'])
+  })
+
   it('a failed stop leaves the transcript untouched', async () => {
     const live = { stopProcess: vi.fn(async () => { throw new Error('Daemon did not confirm the stop') }) }
     vi.spyOn(sessionRunner, 'findByClaudeId').mockReturnValue(live as unknown as ClaudeCodeSession)

@@ -229,7 +229,8 @@ describe('guards: every way watched items reach a session goes through the frame
 
   it('every place that delivers a fire builds it with buildTriggerMessage', () => {
     const deliverers = FILES.filter((f) => /\bbuildTriggerMessage\(/.test(f.text) && f.rel !== 'src/providers/trigger-envelope-core.ts').map((f) => f.rel).sort()
-    expect(deliverers).toEqual(['src/core/routines/trigger-events.ts', 'src/providers/daemon-trigger-runs.ts'])
+    // trigger-fire-text.ts builds every delivery of the server's; trigger-events.ts only the record of a host's own.
+    expect(deliverers).toEqual(['src/core/routines/trigger-events.ts', 'src/core/routines/trigger-fire-text.ts', 'src/providers/daemon-trigger-runs.ts'])
     // The standalone daemon delivers through the same builder (imported, never a copy).
     const standalone = FILES.find((f) => f.rel === 'src/providers/daemon-standalone.ts')!.text
     expect(standalone).toMatch(/import \{[^}]*buildTriggerMessage[^}]*\} from '\.\/trigger-envelope-core\.js'/)

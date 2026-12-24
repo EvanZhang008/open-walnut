@@ -3703,6 +3703,8 @@ export async function renameSessionId(
       initializeStatusVersion(session);
       const beforeStatus = canonicalStatusProjection(session);
       session.claudeSessionId = newClaudeSessionId;
+      // A new conversation: it holds no trigger's prompt (routines/trigger-fire-text.ts).
+      delete session.triggerPromptsTold;
       // NOTE: this bypasses the consumedOffset monotonic arbitration that
       // applyUpdateToSession() enforces (NaN/negative/regression/MAX_SAFE_INTEGER
       // rejection) — `updates` is applied directly via Object.assign, with no
@@ -3794,6 +3796,8 @@ export async function stageAcpSessionIdMigration(
       const now = new Date().toISOString();
       const replacement: SessionRecord = {
         ...oldRecord,
+        // A new thread: it holds no trigger's prompt (routines/trigger-fire-text.ts).
+        triggerPromptsTold: undefined,
         ...withoutStatusVersionOverrides(updates ?? {}),
         claudeSessionId: newClaudeSessionId,
         archived: false,

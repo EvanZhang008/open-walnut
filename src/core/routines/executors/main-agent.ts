@@ -56,6 +56,7 @@ export function createMainAgentExecutor(deps: MainAgentExecutorDeps): ExecutorDe
         // stores nothing, and a replay of a fire that may have landed is the same row, never a second one.
         const res = await deps.runMainAgentWithPrompt(message, job.name, job, ctx && {
           slotMs: ctx.slotMs, messageId: ctx.messageId, markSent: ctx.markSent, stillWanted: ctx.stillWanted,
+          ...(ctx.fire ? { fire: ctx.fire } : {}),
           ...(ctx.onceById ? { onceById: true as const } : {}), ...(ctx.inDoubt ? { inDoubt: true as const } : {}),
         });
         if (res?.setAside) return { status: 'ok', setAside: true, summary: 'set aside: the Main task took nothing (the org is off)' };

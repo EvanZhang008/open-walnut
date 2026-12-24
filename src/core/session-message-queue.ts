@@ -261,6 +261,8 @@ export async function enqueueMessage(
 
 /** Rows enqueueMessage returned without storing: an `onceById` id this queue took once already (sendMessageToSession). */
 const ranAlreadyRows = new WeakSet<QueuedMessage>();
+/** Whether a send's row is such a one: its id was taken before, so this send stored nothing. */
+export function tookIdBefore(row: QueuedMessage): boolean { return ranAlreadyRows.has(row); }
 
 type EnqueueOutcome = { queueDepth: number; existing: QueuedMessage | null; refused?: true; ranAlready?: true; spooled?: true };
 
@@ -1098,6 +1100,8 @@ export async function editMessage(
   }
   // A command goes to the CLI raw: the brief that rode the row is owed again (sessions/app-brief.ts).
   if (ok && droppedBrief) forgetBriefsTold(sessionId);
+  // Its words may not hold the trigger's prompt any more: the next fire says it whole.
+  if (ok && isTriggerFireMessageId(messageId)) await (await import('./routines/trigger-fire-text.js')).forgetFireRow(sessionId, messageId);
   // The "Prompt is too long" recovery resends a row as it reaches the session: the edited words.
   if (ok && stored !== undefined) {
     const text = stored;
@@ -1170,6 +1174,8 @@ export async function deleteMessage(sessionId: string, messageId: string, opts?:
   if (deleted && discarded && opts?.discarded) forgetPairing(discarded);
   // The brief that rode the removed row never reached the model: the next message carries it again.
   if (deleted && droppedBrief) forgetBriefsTold(sessionId);
+  // Nor did a trigger's prompt a fire's row carried: its next fire says it whole again.
+  if (deleted && isTriggerFireMessageId(messageId)) await (await import('./routines/trigger-fire-text.js')).forgetFireRow(sessionId, messageId);
   if (keptEarly && (!deleted || !keep)) await dropKeptSwitchContext(sessionId);
   return deleted;
 }

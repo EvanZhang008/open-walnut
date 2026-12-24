@@ -461,6 +461,22 @@ export interface SessionAskSent {
   at: string;
 }
 
+/** A trigger's prompt, as a session was last told it whole by a fire (routines/trigger-fire-text.ts). */
+export interface TriggerPromptTold {
+  /** Of the prompt's text. */
+  hash: string;
+  at: string;
+  /** Fires since that carried one line in its place. */
+  repeats: number;
+  /** The queue row that carried it. */
+  row: string;
+  /** That row was found read (the delivery ledger), so it is not looked up again. */
+  ran?: true;
+  /** The conversation it went into: `lastCompactUuid` and how many in-place rewinds, then. */
+  compact?: string;
+  rewinds?: number;
+}
+
 export interface SessionHintState {
   /** Messages that went through the hint pipeline. */
   sends: number;
@@ -4387,6 +4403,8 @@ export interface SessionRecord {
   output_mode_injected?: SessionOutputMode;
   /** What this session's model was told by each message hint (src/core/hints/). */
   hintState?: SessionHintState;
+  /** The triggers whose prompt this session's model was told, by trigger id (routines/trigger-fire-text.ts; at most 50). */
+  triggerPromptsTold?: Record<string, TriggerPromptTold>;
   /** When the post-compaction hook last restated the rich instruction. A boundary
    *  read right after it keeps `output_mode_injected`, since the hook already told
    *  the model about that compaction. */

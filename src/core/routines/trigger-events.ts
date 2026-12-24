@@ -41,9 +41,10 @@ import type {
 } from '../../providers/trigger-check-core.js';
 import { log } from '../../logging/index.js';
 import { WALNUT_HOME } from '../../constants.js';
-import type { CronJob } from '../cron/types.js';
+import type { CronJob, TriggerFireText } from '../cron/types.js';
 import type { DeliverAt, DeliverResult } from '../cron/trigger-apply.js';
 import { buildScheduledMessage, buildTriggerMessage } from './trigger-envelope.js';
+import { fireTextOf, mapFireText } from './trigger-fire-text.js';
 import { ACK_STREAK_LINE, ackRun, ackStreakDue, ackStreakNoteText, fireWasNoted, noteFireRow } from './trigger-answers.js';
 import { experimentCache } from '../experimental-cache.js';
 import { findTriggerDaemon } from './trigger-daemon.js';
@@ -111,16 +112,16 @@ export function fireBudgetNoticeBody(cap: number, everyMs?: number, id = '<id>')
  * so a noisy trigger is seen either way. `noted`: this fire's message carries the line.
  */
 const ackStreakNoteFlag = experimentCache('trigger_ack_streak_note');
-async function withAckStreakNote(job: CronJob, text: string): Promise<{ text: string; noted: boolean }> {
+async function withAckStreakNote(job: CronJob, fire: TriggerFireText): Promise<{ fire: TriggerFireText; noted: boolean }> {
   const run = ackRun(job.state?.fireLog, { sinceMs: job.updatedAtMs, noted: fireWasNoted(job.id) });
-  if (!ackStreakDue(run)) return { text, noted: false };
+  if (!ackStreakDue(run)) return { fire, noted: false };
   const on = await ackStreakNoteFlag.on();
   // With the line off, no fire is marked as having said it: logged once, where the run reaches the line.
   if (on || run.streak === ACK_STREAK_LINE) log.cron.warn('trigger fires keep ending on the ack line alone', { jobId: job.id, streak: run.streak, note: on });
-  if (!on) return { text, noted: false };
+  if (!on) return { fire, noted: false };
   const note = ackStreakNoteText(run.streak, job.id);
   const { addToEnvelopeBody, buildWalnutNote } = await import('../peers/walnut-message-tag.js');
-  return { text: addToEnvelopeBody(text, note) ?? `${text}\n\n${buildWalnutNote(note)}`, noted: true };
+  return { fire: mapFireText(fire, (text) => addToEnvelopeBody(text, note) ?? `${text}\n\n${buildWalnutNote(note)}`), noted: true };
 }
 
 /**
@@ -291,6 +292,7 @@ async function recordHostDelivery(host: string, group: TriggerFiredEvent[]): Pro
       ? promptOf(job)
       : head.clock
         ? scheduledText(job, fresh, h.atMs)
+        // The record of what the host sent, which is always whole; a server's own delivery is fireTextOf (fireDelivery).
         : buildTriggerMessage(job, fresh, promptOf(job), { deliveredAtMs: h.atMs });
     if (!h.started) {
       // Its turn's answer lands on this fire's History row (trigger-answers.ts), as a server's own delivery's does.
@@ -560,9 +562,10 @@ function fireDelivery(host: string, head: TriggerFiredEvent) {
     await endInterruptedWait(job);
     // A clock routine's run is the routine's own run: the session executor gets
     // its scheduled envelope, any other executor its instructions, as from the timer.
-    const fire = head.clock ? null : await withAckStreakNote(job, buildTriggerMessage(job, fresh, promptOf(job), { deliveredAtMs: at.startedAtMs }));
+    const fire = head.clock ? null : await withAckStreakNote(job, fireTextOf(job, fresh, promptOf(job), { deliveredAtMs: at.startedAtMs }));
+    // Whole for every executor; the session one asks what the conversation it picked already holds.
     const message = fire
-      ? fire.text
+      ? fire.fire.full
       : (job.executor.type === 'session' ? scheduledText(job, fresh, at.startedAtMs) : promptOf(job));
     // The host may have started this slot itself and lost only its mark (a daemon
     // death between the journal and the mark): its run is here, adopted from the
@@ -594,6 +597,7 @@ function fireDelivery(host: string, head: TriggerFiredEvent) {
     // The delivery's gate rides along (cron/trigger-apply.ts): a fire its deadline calls timed out stores nothing.
     const ctx = {
       messageId,
+      ...(fire ? { fire: fire.fire } : {}),
       ...(at.stillWanted ? { stillWanted: at.stillWanted } : {}),
       ...(at.markSent ? { markSent: at.markSent } : {}),
       ...(at.onceById ? { onceById: true as const } : {}),

@@ -207,7 +207,11 @@ export async function discardOnHost(sessionId: string, messageId: string): Promi
   if (!host) return null
   try {
     const removed = (await askHost(sessionId, 'discardQueuedRow', [messageId], HOST_ACT_MS)) === true
-    if (removed) forgetRow(sessionId, messageId)
+    if (removed) {
+      forgetRow(sessionId, messageId)
+      // A trigger's prompt that only this row carried was never read.
+      await (await import('../routines/trigger-fire-text.js')).forgetFireRow(sessionId, messageId)
+    }
     return removed
   } catch (err) {
     if (olderHost(err)) return null

@@ -267,6 +267,21 @@ export interface ExecutorRunContext {
    * calls timed out never lands too (cron/trigger-apply.ts, lib/send-deadline.ts).
    */
   stillWanted?: () => boolean;
+  /**
+   * A trigger fire's two forms (routines/trigger-fire-text.ts). The run's `message` is the whole one;
+   * an executor that sends into a conversation asks `chooseFireText` which of them goes there.
+   */
+  fire?: TriggerFireText;
+}
+
+/** One delivery of a trigger's fires, as it reads whole and as a repeat. */
+export interface TriggerFireText {
+  triggerId: string;
+  promptHash: string;
+  /** The envelope with the trigger's whole prompt. */
+  full: string;
+  /** The same envelope with one line in the prompt's place; null when the prompt is no longer than that line. */
+  repeat: string | null;
 }
 
 /** What an executor knows when its work went out. */

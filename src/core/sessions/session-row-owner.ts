@@ -53,6 +53,8 @@ export const SESSION_FIELD_OWNER = {
   // The leader's: set by a person (any screen) or by the leader's own hooks.
   // The hints a send carries are planned where the send is made, on the leader (hints/hint-send.ts).
   output_mode_injected: L, hintState: L,
+  // And so is what a trigger's fire says of its prompt (routines/trigger-fire-text.ts).
+  triggerPromptsTold: L,
   // The leader's own copies of a host's told records (told-copies.ts): what the leader told that session.
   taskRoutingNotedByLeader: L, placeNotedByLeader: L, outputModeHookAtByLeader: L, workspaceToldByLeader: L,
   restartToldByLeader: L, ownFolderMoveToldByLeader: L,
