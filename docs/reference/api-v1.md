@@ -1559,9 +1559,11 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   without one, `409 counts_moved` when a node nothing wrote on counts otherwise). The report: `nodes` `{ all, to_write,
   written, done_before, refused, skipped }`; `before` and `after`, each `{ threads, messages, characters, unread, decisions, unanswered,
   requests_wip, working }`; `not_adding_up` (`{ node, thread?, what, before?, after? }`: that
-  node is not written; every number but `working` must be as it was), `no_reader` (threads no reader takes, left as stored) and `skipped` (nodes that dry run did not count, so not
-  written), each `{ count, first, more }` with at most 50 ids. Only those messages are put anew: all else is written as it was stored. Each node is copied as it is stored to
-  `org/threads-before-wip/` first. `{ restore: "all" | [ids] }`, first with `dry_run`, then with its `at` as `dry_run_at`, takes it back: a message that still reads as the
+  node is not written; every number but `working` must be as it was, less what `joined` says), `joined` (`{ node, thread, reply, gone }`: the words
+  of a turn and the decision it put, now one message), `joined_unread` (those whose words he had not read: the decision that waits says them), `stay_two`
+  (the ones left two, with `why`, and a count for each), `no_reader` (threads no reader takes, left as stored) and `skipped` (nodes that dry run did not count, so not
+  written), each `{ count, first, more }` with at most 50 ids. `said_twice`: the characters two joined texts both said, kept once. Only those messages are put anew: all else is written as it was stored. Each node is copied as it is stored to
+  `org/threads-before-wip/` first. `{ restore: "all" | [ids], step? }`, first with `dry_run`, then with its `at` as `dry_run_at`, takes the last step back (`step`: that one and those after it; the answer names it): a message that still reads as the
   change left it is what it was, everything written since stays. `202 { running: true }` past 8 s; `GET` answers `{ running,
   report }` of the last run. Ids and numbers only. 503 `primary_only` on a replica.
 - Thread reminder count (additive, 2026-12-17): `GET /api/v1/thread-note-count[?every=1][&totals=1][&at=<ISO time>]` answers

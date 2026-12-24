@@ -37,7 +37,7 @@ import { optionNamedBy } from '../ask-options.js';
 import { answerMark, answerReply, actSettlesDecision, askStands, isPointerThread, normalizeRequestFields, openerReply, requestKey, roundLetter, standingAsk, validTno, actedOn, type ReplyAct, type RequestFields, type ThreadReply } from './thread-requests.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
-import { fileReplies, wasAsked, type AskedBy } from './thread-requests-replies.js';
+import { fileReplies, wasAsked, withoutAsking, type AskedBy } from './thread-requests-replies.js';
 import { wroteSinceNeeds } from './thread-return.js';
 import type { TurnWrite } from './turn-write-mark.js';
 import { saidFor, type SaidLine } from './reply-said.js';
@@ -240,7 +240,7 @@ function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void
       if (takenOff) {
         // It asks nothing any more, so it is no longer his to read either (2026-12-24, the user's own card: a
         // question the node had taken back, its choices gone, still read "Need you to read" above the words that took it back).
-        if (history && !r.acted && !r.keptOpen && askStands(r, before)) { changed = true; return wasAsked(r, at); }
+        if (history && !r.acted && !r.keptOpen && askStands(r, before)) { changed = true; return his ? wasAsked(r, at) : withoutAsking(r, at); }
         if (!r.keptOpen) return r;
         changed = true;
         const { keptOpen: _taken, ...rest } = r;

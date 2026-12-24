@@ -61,7 +61,7 @@ export interface ThreadReply extends ReplyItemFields {
   /** The node's words, whole (capped like an answer). */
   text: string;
   from: ReplySource;
-  /** A decision: what he decides, his choices, the decision's id (OrgThread.askId). */
+  /** A decision: what he decides, his choices, the decision's id (OrgThread.askId). One taken back keeps them as an `answer`: history of what it asked. */
   ask?: string;
   options?: string[];
   askId?: string;
@@ -128,6 +128,9 @@ export interface ThreadReply extends ReplyItemFields {
  * (2026-12-24). A decision he acted on is what was said then. Pure.
  */
 export const isAnswerToHim = (r: Pick<ThreadReply, 'kind' | 'from' | 'acted'>): boolean => (r.kind === 'ask' ? !!r.acted : r.kind === 'answer' || r.from === 'answer');
+
+/** A decision that came with words to him: one message, which carries the choices (2026-12-24, the user: "it is just one message plus decision"). Pure. */
+export const carriesWords = (r: Pick<ThreadReply, 'kind' | 'from'>): boolean => r.kind === 'ask' && r.from === 'answer';
 
 /** Added to ThreadMessage and ThreadOpener (a message's number and the rest: thread-message-numbers.ts). */
 export interface RequestFields extends ItemFields {

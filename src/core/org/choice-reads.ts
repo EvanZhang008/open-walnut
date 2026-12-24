@@ -19,6 +19,8 @@ import { ackAnswersOn, type AckSeen } from './thread-answer-ack.js';
 import { holdsHeld } from './held-marks.js';
 import { cardView, joinedNoteUnread, seenFrom, summaryAt, type CardEntry, type CardView, type ViewMessage, type ViewThread } from './thread-view.js';
 import { descriptionOf, flat, splitEarlier, type Described } from './thread-reply-view.js';
+import { requestsOf, standingAsk, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { standsIn } from './thread-text-stands.js';
 
 /**
  * The thread asked his decision after its summary was written (`needsAt` after `replyAt`): the
@@ -51,6 +53,27 @@ export interface DecisionShape {
 export function decisionApart(t: DecisionShape): boolean {
   return askedAfterSummary(t) || !!t.heldAsk || !!t.reportAsk || holdsHeld(t, 'letter') || holdsHeld(t, 'choice');
 }
+
+/** A decision's message with the messages of his in its Request (`under`), and what else the node says there (`beside`). */
+export interface DecisionSaid { reply: ThreadReply; under: readonly string[]; beside: readonly string[] }
+/** Each message of `t` that put a decision to him, one the node took back too. The words it came with and its choices are one. Pure. */
+export function decisionsSaid(t: { messages: readonly unknown[] }): DecisionSaid[] {
+  const heads = t.messages as ReadonlyArray<{ id: string; req?: number; reqNode?: string; replies?: readonly ThreadReply[] }>;
+  return heads.flatMap((m) => (m.replies ?? []).filter((r) => (r.kind === 'ask' || !!r.ask) && !!r.text.trim()).map((reply) => {
+    const own = heads.filter((x) => x === m || (m.req !== undefined && x.req === m.req && x.reqNode === m.reqNode));
+    return { reply, under: own.map((x) => x.id), beside: own.flatMap((x) => x.replies ?? []).filter((r) => r !== reply).map((r) => flat(r.text)) };
+  }));
+}
+/** The decision `t` asks him now. None for one a task's ask, a letter or a Board choice holds, which is drawn from that. Pure. */
+export function decisionMessage(t: DecisionShape & { messages?: readonly unknown[] }): DecisionSaid | null {
+  if (t.closed || t.state !== 'needs' || t.heldAsk || t.reportAsk || holdsHeld(t, 'letter') || holdsHeld(t, 'choice')) return null;
+  const x = t as unknown as RequestThread;
+  const a = requestsOf(x).map((v) => standingAsk(v.replies, x)).find((r) => !!r);
+  return (a && decisionsSaid(x).find(({ reply: r }) => r.name === a.name && r.at === a.at && r.askId === a.askId)) ?? null;
+}
+/** Words drawn under these messages of his (none: the card's summary) are a decision's own: they stand in its message, and no other message of its Request says them. Pure. */
+export const inDecision = (text: string | undefined, under: ReadonlyArray<{ id: string }>, a: DecisionSaid): boolean =>
+  !!text?.trim() && (!under.length || under.some((m) => a.under.includes(m.id))) && standsIn(text, a.reply.text) && !a.beside.includes(flat(text));
 
 /** The decision's own words when no unread entry holds them: the stored description, else the card's whole summary, and when written. Pure. */
 export function decisionWordsOf<M extends ViewMessage>(t: ViewThread<M> & Described, card: Pick<CardView<M>, 'summary'>): { text: string; at?: string } | null {
@@ -86,10 +109,14 @@ export function decisionEntryOf<M extends ViewMessage>(entries: readonly CardEnt
  * The ONE pick "what the decision of `t` is drawn from", for the server's read of his choice
  * (decisionBoxSeen) and for the sweep, which never counts the decision's own box as words to
  * acknowledge (thread-sweep.ts decisionOwn): the entry of `card` the box is (decisionEntryOf over the
- * decision's words, decisionWordsOf), with those words. Null when the decision is a box of its own
- * (decisionApart), drawn from no entry. Pure.
+ * decision's words, decisionWordsOf), with those words. An entry whose words the decision's own message
+ * holds is it first (decisionMessage); else null when the decision is a box of its own (decisionApart),
+ * drawn from no entry. Pure.
  */
 export function decisionPick<M extends ViewMessage>(t: ViewThread<M> & Described & DecisionShape, card: Pick<CardView<M>, 'summary' | 'entries'>): { entry: CardEntry<M> | null; words: string | undefined } | null {
+  const one = decisionMessage(t);
+  const its = one && (card.entries ?? []).find((e) => e.kind === 'exchange' && !!e.exchange?.messages.length && inDecision(e.text, e.exchange.messages, one));
+  if (its) return { entry: its, words: one.reply.text.trim() };
   if (decisionApart(t)) return null;
   const words = decisionWordsOf(t, card)?.text.trim();
   return { entry: decisionEntryOf(card.entries ?? [], words), words };
@@ -112,7 +139,6 @@ export function entrySeen<M extends ViewMessage>(e: CardEntry<M>): AckSeen | nul
  * nothing, as the card he saw is not known. Pure.
  */
 export function decisionBoxSeen<M extends ViewMessage>(t: ViewThread<M> & Described & DecisionShape, shared: ReadonlySet<string>, sentAt?: string): AckSeen | null {
-  if (decisionApart(t)) return null;
   if (sentAt !== undefined && !!t.needsAt && t.needsAt > sentAt) return null;
   const e = decisionPick(t, cardView(t, shared, { reply: true }))?.entry;
   if (!e) return null;

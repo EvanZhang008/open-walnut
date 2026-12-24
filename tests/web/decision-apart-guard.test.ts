@@ -86,7 +86,10 @@ describe('the page\'s decision kinds and the one rule', () => {
     const model = fs.readFileSync(path.join(ROOT, 'src/core/org/thread-card-boxes.ts'), 'utf8')
     const core = fs.readFileSync(path.join(ROOT, 'src/core/org/choice-reads.ts'), 'utf8')
     expect(/export function boxesOfCard[\s\S]*?decisionApart\(t\)/.test(model)).toBe(true)
-    expect(/export function decisionBoxSeen[\s\S]*?decisionApart\(t\)/.test(core)).toBe(true)
+    // The server's read asks it in the one pick, after the message that holds the decision and its words.
+    const body = (name: string) => core.split(/^(?=export )/m).find((f) => f.startsWith(`export function ${name}`)) ?? ''
+    expect(body('decisionPick')).toMatch(/if \(decisionApart\(t\)\) return null;/)
+    expect(body('decisionBoxSeen')).toMatch(/const e = decisionPick\(t, /)
   })
 })
 

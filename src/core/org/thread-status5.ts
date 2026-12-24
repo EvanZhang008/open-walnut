@@ -24,7 +24,7 @@
  * and keeps a thread's own status apart from the most urgent of everything below it. Browser-safe and pure.
  */
 import { liveHeld, type HeldKind, type HeldMark } from './held-marks.js';
-import { actSettlesDecision, hisOwnAct, isPointerThread, isTold, requestKey, requestsOf, standingAsk, validReplies, type ReplyKind, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { actSettlesDecision, carriesWords, hisOwnAct, isPointerThread, isTold, requestKey, requestsOf, standingAsk, validReplies, type ReplyKind, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { isOpenerCopy, type ReplySnooze } from './thread-message-fields.js';
 import { atWork, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
 import { isKnown, placedSinceAck, resultOver } from './thread-known.js';
@@ -153,7 +153,7 @@ function coveredIn(t: Status5Thread, requests: readonly RequestView[], onItsWay:
     naming.set(key, [...(naming.get(key) ?? []), r]);
   }
   const back = t.state === 'answered' || t.state === 'pending';
-  const fullAnswers = back ? t.messages.flatMap((m) => validReplies((m as { replies?: unknown }).replies).filter((r) => r.kind === 'answer').map((r) => ({ r, asked: m.at }))).sort((a, b) => a.r.at.localeCompare(b.r.at)) : [];
+  const fullAnswers = back ? t.messages.flatMap((m) => validReplies((m as { replies?: unknown }).replies).filter((r) => r.kind === 'answer' || carriesWords(r)).map((r) => ({ r, asked: m.at }))).sort((a, b) => a.r.at.localeCompare(b.r.at)) : [];
   const under = (r: ThreadReply, id: string) => also.set(r, [...(also.get(r) ?? []), id]);
   for (const v of requests) {
     if (!v.messageIds.length) continue;

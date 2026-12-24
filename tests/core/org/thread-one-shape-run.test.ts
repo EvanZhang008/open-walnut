@@ -74,7 +74,8 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
       _dropThreadsCacheForTesting(n)
     }
   }
-  const undo = async (): Promise<BackReport> => takeOneShapeBack('all', { dryRunAt: (await takeOneShapeBack('all', { dryRun: true })).at })
+  /** Taken back: every step, or `step` and those after it; null, the last one. */
+  const undo = async (step: 'told' | 'words_and_decision' | null = 'told'): Promise<BackReport> => { const o = step ? { step } : {}; return takeOneShapeBack('all', { ...o, dryRunAt: (await takeOneShapeBack('all', { ...o, dryRun: true })).at }) }
   const both = async (o: Parameters<typeof runOneShape>[0] = {}): Promise<{ dry: ShapeReport; wrote: ShapeReport }> => { const dry = await runOneShape({ ...o, dryRun: true }); return { dry, wrote: await runOneShape({ ...o, dryRunAt: dry.at }) } }
 
   beforeEach(async () => {
@@ -170,12 +171,12 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     await store.patchThread('bed-a', mine.id, { ack_replies: [{ req: 900, name: 'A2' }] }, 'human')
     const { message } = await store.fileThreadMessage('bed-b', { text: 'Tie the second one too.', via: 'chat', at: new Date().toISOString(), threadId: other.id })
     const now = await stored()
-    const plan = await takeOneShapeBack('all', { dryRun: true })
+    const plan = await takeOneShapeBack('all', { step: 'told', dryRun: true })
     expect(await stored()).toEqual(now)
     expect(plan.messages).toEqual({ back: dry.before.working - 1, kept_as_now: 1 })
     await expect(takeOneShapeBack('all')).rejects.toMatchObject({ code: 'dry_run_first' })
     expect(await stored()).toEqual(now)
-    const did = await takeOneShapeBack('all', { dryRunAt: plan.at })
+    const did = await takeOneShapeBack('all', { step: 'told', dryRunAt: plan.at })
     expect({ ...did, at: '', ms: 0, dry_run: true }).toEqual({ ...plan, at: '', ms: 0 })
     const replies = async (n: string, id: string) => (await store.readThreads(n)).threads.find((t) => t.id === id)!.messages.flatMap((m) => (m as Raw).replies ?? []).map((r: Raw) => [r.name, !!r.told, r.acted?.how])
     expect(await replies('bed-a', mine.id)).toEqual([['A1', true, 'told'], ['A2', true, 'ack']])
@@ -237,6 +238,78 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     const { wrote } = await both().finally(() => { oneMore.id = '' })
     expect(wrote).toMatchObject({ nodes: { written: 3, refused: 1 }, not_adding_up: { count: 1, first: [{ node: 'bed-c', thread: t.id, what: 'unread' }] } })
     expect((await stored())['bed-c']).toEqual(old['bed-c'])
+  })
+
+  it('a step added later is made on the nodes the first is done on, and both are taken back', async () => {
+    const nodes = made(14), row = { write: 'row-1', msgId: 'row-1' }, said = 'The straw is dry.', ways = 'Bark or straw now?'
+    const pair = {
+      id: 'th-00000000beda', title: 'The bed', state: 'needs', by: 'agent', createdAt: ago(9), updatedAt: ago(7), tno: 901, needsAt: ago(7), ask: 'Bark?', askId: 'ask-00000000beda', options: [{ label: 'Bark' }, { label: 'Straw' }],
+      messages: [{ id: 'tm-00000000beda', at: ago(9), text: 'What goes on the bed?', via: 'chat', n: 1, req: 901, round: 'A', replies: [
+        { name: 'A1', id: 'rp-00000000bed1', n: 2, at: ago(8), filedAt: ago(8), kind: 'answer', from: 'answer', text: said, ...row },
+        { name: 'A2', id: 'rp-00000000bed2', n: 3, at: ago(7), filedAt: ago(7), kind: 'ask', from: 'ask', text: ways, ask: 'Bark?', options: ['Bark', 'Straw'], askId: 'ask-00000000beda', ...row },
+      ] }],
+    }
+    nodes['bed-a'].threads.push(pair)
+    await lay(nodes)
+    const old = await stored()
+    await both({ steps: ['told'] })
+    const first = await stored()
+    expect(working(first)).toBe(0)
+    const { dry, wrote } = await both()
+    const ref = { node: 'bed-a', thread: pair.id, reply: 'rp-00000000bed2' }
+    expect(wrote).toMatchObject({ steps: ['told', 'words_and_decision'], nodes: { written: 1, refused: 0, done_before: 0 }, before: dry.before, after: dry.after, not_adding_up: { count: 0 }, joined: { count: 1, first: [{ ...ref, gone: 'rp-00000000bed1' }] }, joined_unread: { count: 1, first: [ref] } })
+    expect(dry.after).toEqual({ ...dry.before, messages: dry.before.messages - 1, unread: dry.before.unread - 1, characters: dry.before.characters - dry.said_twice, requests_wip: dry.after.requests_wip })
+    const now = await stored(), t = now['bed-a'].threads.find((x: Raw) => x.id === pair.id)
+    expect(t.messages[0].replies.map((r: Raw) => [r.id, r.kind, r.text])).toEqual([['rp-00000000bed2', 'ask', `${said}\n\n${ways}`]])
+    expect((await both()).wrote).toMatchObject({ nodes: { done_before: 4, written: 0 } })
+    // The last step alone goes back: what stood before it, the first step's work with it, and it can be made again.
+    const back = await undo(null)
+    expect(back).toMatchObject({ step: 'words_and_decision', messages: { back: 2, kept_as_now: 0 }, before: wrote.after, after: wrote.before })
+    expect(await stored()).toEqual(first)
+    expect((await both()).wrote).toMatchObject({ nodes: { written: 1, refused: 0 }, joined: { count: 1 } })
+    expect(await stored()).toEqual(now)
+    await undo(null)
+    // Then the first one, by the same words; and a plan of one step allows no other.
+    const plan = await takeOneShapeBack('all', { dryRun: true })
+    expect(plan.step).toBe('told')
+    await expect(takeOneShapeBack('all', { step: 'words_and_decision', dryRunAt: plan.at })).rejects.toMatchObject({ code: 'dry_run_first' })
+    expect((await takeOneShapeBack('all', { dryRunAt: plan.at })).messages.kept_as_now).toBe(0)
+    expect(await stored()).toEqual(old)
+    // Both steps made at once are two steps to take back, and both go by the name of the first.
+    await both()
+    expect(await stored()).toEqual(now)
+    await undo(null)
+    expect(await stored()).toEqual(first)
+    await both()
+    expect((await undo('told')).messages.kept_as_now).toBe(0)
+    expect(await stored()).toEqual(old)
+  })
+
+  it('the marks of the first live run, which named no step beside a copy, keep their way back', async () => {
+    const nodes = made(16)
+    await lay(nodes)
+    const old = await stored()
+    await both({ steps: ['told'] })
+    const first = await stored(), marks = path.join(WALNUT_HOME, BEFORE_DIR, 'run.json'), kept = JSON.parse(await fsp.readFile(marks, 'utf8'))
+    for (const d of Object.values<Raw>(kept.nodes)) delete d.made
+    await fsp.writeFile(marks, JSON.stringify(kept))
+    await both()
+    expect((await undo('words_and_decision')).messages.kept_as_now).toBe(0)
+    expect(await stored()).toEqual(first)
+    expect((await undo(null)).step).toBe('told')
+    expect(await stored()).toEqual(old)
+  })
+
+  it.skipIf(onDb)('an empty place in the list and an id that stands twice stay as they are', async () => {
+    const nodes = made(15), twin = structuredClone(lastWords('bed-b'))
+    twin.title = 'The other gate'
+    nodes['bed-b'].threads.push(null, twin)
+    await lay(nodes)
+    const old = await stored(), { wrote } = await both()
+    expect(wrote).toMatchObject({ nodes: { written: 4, refused: 0 }, not_adding_up: { count: 0 } })
+    expect((await stored())['bed-b'].threads.slice(-2).map((t: Raw | null) => t?.title)).toEqual([undefined, 'The other gate'])
+    await undo()
+    expect(await stored()).toEqual(old)
   })
 
   it('writes only the nodes its dry run counted, and names the others', async () => {
