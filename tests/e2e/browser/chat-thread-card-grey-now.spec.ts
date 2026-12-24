@@ -278,10 +278,10 @@ test('his Reply greys the card at his Enter; nothing moves at the server\'s acce
   await expect(drip.getByTestId('thread-ack-stay-label')).toHaveText(REPLIED_WORD)
   await expect(drip.getByTestId('chat-thread-card-ack')).toBeHidden()
   await expect(drip.getByTestId('chat-thread-card-sending')).toBeVisible()
-  // His words stand in the chat already, once, never on the card too (hooks/chat-row-sends.ts).
+  // His words stand once from his Enter: on the card, as this chat shows another session than the one they go to.
   const saidOnce = async () => {
-    await expect(hist.locator('.session-msg-user').filter({ hasText: 'GN_REPLY' })).toHaveCount(1)
-    await expect(drip.getByTestId('org-thread-bubble')).toHaveCount(0)
+    await expect(hist.locator('.session-msg-user:not(.org-thread-bubble)').filter({ hasText: 'GN_REPLY' })).toHaveCount(0)
+    await expect(drip.getByTestId('org-thread-bubble')).toHaveCount(1)
   }
   await saidOnce()
   await page.waitForTimeout(400)

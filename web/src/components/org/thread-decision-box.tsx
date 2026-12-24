@@ -10,14 +10,14 @@
  * foot. It sits among the card's boxes by when the decision was asked (boxesInTimeOrder).
  * Guard: tests/web/thread-decision-body-guard.test.ts.
  */
-import type { ReactNode } from 'react';
+import { useContext, type ReactNode } from 'react';
 import { AnswerPlaceholder } from './OrgInlineAnswer';
 import { DECISION_FIELD } from './thread-decision-words';
 import { DECISION_BOX } from './ack-stay';
 import { AtPressRoot, DECISION_ROWS } from './stay-label';
 import { useCardIds } from './card-ids';
 import { useKeysBelow } from './keys-below';
-import { StayInRow } from './message-keys';
+import { CardReplyKey, StayInRow } from './message-keys';
 
 /**
  * His choice held greyed for the stay (useAckStay.tsx): the box's marks when only it is greyed, and
@@ -55,7 +55,8 @@ export function DecisionBox({ parts, description, lead, label, stay, status, rep
   const { controls } = parts;
   const below = useKeysBelow();
   // The box has a last row, and with the keys below what he chose is said there; with no such row, where it was before.
-  const lastRow = !!reply?.key || (below && !!status);
+  const cardKey = useContext(CardReplyKey);
+  const lastRow = !!reply?.key || !!cardKey || (below && !!status);
   const inRow = below && lastRow;
   // Its ids out before it is asked whether it says anything: a question that was only an id still has its line (review r2, L6).
   const ids = useCardIds();
@@ -75,7 +76,7 @@ export function DecisionBox({ parts, description, lead, label, stay, status, rep
         </AnswerPlaceholder.Provider>
       {/* threads_keys_below: its status and time in its last row, beside its Reply, as every message's. */}
       {below && <i className="org-thread-box-last" aria-hidden="true" />}
-      {lastRow && <div className="org-thread-entry-meta" data-replies={reply?.key ? '' : undefined}>{below && status}{below && when && <span className="org-thread-entry-by">{when}</span>}<span className="org-thread-box-end">{reply?.key}{inRow && stay?.label}</span></div>}
+      {lastRow && <div className="org-thread-entry-meta" data-replies={reply?.key ? '' : undefined}>{below && status}{below && when && <span className="org-thread-entry-by">{when}</span>}{cardKey && <span className="org-thread-box-card-key">{cardKey}</span>}<span className="org-thread-box-end">{reply?.key}{inRow && stay?.label}</span></div>}
       {reply?.field}
       </AtPressRoot>
     </li>

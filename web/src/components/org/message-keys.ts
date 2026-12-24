@@ -2,7 +2,7 @@
  * What the parts of a message share about its keys, for every card that draws one (a Threads card's
  * box, the chat's card). No observer and no element here (keys-below.ts has those).
  */
-import { createContext } from 'react';
+import { createContext, type ReactNode } from 'react';
 
 /**
  * The look of a message's two keys, the same on every card that draws one message (a Threads card's box,
@@ -13,3 +13,6 @@ export const MESSAGE_KEYS = { reply: 'btn btn-sm btn-ghost', ack: 'btn btn-sm or
 
 /** Inside a decision's box: his choice is said in the box's own last row, so its field says it no second time (thread-decision-box.tsx, stay-said.tsx). */
 export const StayInRow = createContext(false);
+
+/** The Reply key of the chat card a decision stands on, for its last row once he chose (thread-decision-box.tsx); null: the card's own foot has it. */
+export const CardReplyKey = createContext<ReactNode>(null);

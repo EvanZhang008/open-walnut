@@ -135,10 +135,14 @@ async function openChat(page: Page, rows: Array<Record<string, unknown>> = ROWS,
 }
 
 const cardOf = (hist: Locator, id: string) => hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${id}"]`)
-/** His words stand once: a row of his own in the chat (hooks/chat-row-sends.ts), and never on the card he sent them from. */
+/**
+ * His words stand once: a row of his own in the chat, or, as here his Reply goes to the task's live session and this
+ * chat shows another, on the card he sent them from (hooks/chat-row-sends.ts; the same session: chat-thread-card-turns.spec.ts).
+ */
 async function saidOnce(hist: Locator, card: Locator, words: string, timeout = 20_000): Promise<void> {
-  await expect(hist.locator('.session-msg-user').filter({ hasText: words })).toHaveCount(1, { timeout })
-  await expect(card.getByTestId('org-thread-bubble').filter({ hasText: words })).toHaveCount(0)
+  const rows = hist.locator('.session-msg-user:not(.org-thread-bubble)').filter({ hasText: words })
+  const onCard = card.getByTestId('org-thread-bubble').filter({ hasText: words })
+  await expect.poll(async () => (await rows.count()) + (await onCard.count()), { timeout }).toBe(1)
 }
 const fieldOf = (card: Locator) => card.getByTestId('org-thread-box-follow-input')
 
@@ -398,7 +402,7 @@ test('a Reply row opened and closed at the live end gives following back: the ne
   expect(errors).toEqual([])
 })
 
-test('a Reply on a card of an earlier page: the chat stays where he reads, that page and the card in place, through the queue read and the delivered message', async ({ page }) => {
+test('a Reply on a card of an earlier page: the chat stays where he reads, that page and the card in place, through the queue read and the delivered message', async ({ page, request }) => {
   // A chat long enough to page: the cards' row, then 24 more turns.
   const rows: Array<Record<string, unknown>> = [...ROWS]
   for (let i = 0; i < 24; i++) {

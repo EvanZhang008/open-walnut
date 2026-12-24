@@ -35,7 +35,7 @@
   }
 
   .app-shell-navigation .session-panel.is-phone-layer .session-panel-body .session-history {
-    padding-top: 8px;
+    padding-top: calc(8px + var(--sp-top-room, 0px));
   }
 
   /* The kebab in the top bar: a 44 px target, its rows finger sized. */

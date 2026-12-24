@@ -78,9 +78,9 @@ describe('a card that is not its thread\'s newest asks nothing (guard)', () => {
 
   it('the card draws its state head, its Reply and its box Acknowledge only through what it asks (cardAsksOf)', () => {
     const src = read('chat-thread-card.tsx')
-    // The Reply key is read once, through asks; everywhere else the card draws `replyKey`.
+    // The Reply key is read once, through asks; everywhere else the card draws `cardReply`, in its foot or its decision's last row.
     expect(src.match(/reply\.key/g)?.length).toBe(1)
-    expect(src).toMatch(/const replyKey = asks\.reply \? reply\.key : null;/)
+    expect(src).toMatch(/const cardReply = asks\.reply \? reply\.key : null;/)
     // The state head (its word and dot) is drawn only where the card asks.
     for (const line of src.split('\n').filter((l) => l.includes('<ThreadState'))) expect(line, line.trim()).toMatch(/asks\.head &&/)
     // The box's Acknowledge is read once, through asks; the line's Acknowledge (its seen mark) too.

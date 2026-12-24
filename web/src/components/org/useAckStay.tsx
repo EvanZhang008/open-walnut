@@ -131,9 +131,13 @@ export interface AckStayList {
  * it, it leaves with the rest at the timer.
  * `liveUndo` (the old cards only): his Undo of the card's own press ends its grey at once (undoAtOnce); on the Threads
  * list it stays greyed till the server answers, through a Clear all too (thread-list-stay-every-guard.test.ts).
+ * `keep`: a name the greyed set is kept under while the page lives, for a card drawn anew under his eyes (a chat's row as its turn ends).
  * `onward`: where the focus goes on past what he greyed (ack-stay-focus.ts focusOnward), the Threads list's rule when none.
  */
-export interface AckStayOpts { every?: boolean; folds?: boolean; drawnOnly?: boolean; writers?: Writers; node?: string; placeTillInput?: boolean; liveUndo?: boolean; onward?: FocusOnward }
+export interface AckStayOpts { every?: boolean; folds?: boolean; drawnOnly?: boolean; writers?: Writers; node?: string; placeTillInput?: boolean; liveUndo?: boolean; keep?: string; onward?: FocusOnward }
+
+/** The greyed sets kept by name (AckStayOpts.keep): one that ends leaves nothing. */
+const keptStays = new Map<string, AckStays>();
 
 /** `key`: what the list shows (a node); another one shown starts with none greyed. */
 export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOpts): AckStayList {
@@ -154,7 +158,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   const clearOn = useExperimental('threads_ack_clear');
   // threads_keys_below: a box's own Reply keeps what he sent drawn where he wrote it (thread-box-reply.tsx), so the stay need not draw it.
   const sentInBox = useKeysBelow();
-  const [held, setHeld] = useState<{ key: string; m: AckStays; left?: OrgThread[] | null }>({ key, m: NO_STAYS });
+  const [held, setHeld] = useState<{ key: string; m: AckStays; left?: OrgThread[] | null }>(() => ({ key, m: (opts?.keep && keptStays.get(opts.keep)) || NO_STAYS }));
   if (held.key !== key) setHeld({ key, m: NO_STAYS });
   // His answers the server did not take, by thread, in order: what a list that moved on after one goes back to (top-onward.tsx).
   const [refused, setRefused] = useState<readonly string[]>([]);
@@ -181,7 +185,11 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   if (m !== base) setHeld({ key, m, left: given.threads });
   useLayoutEffect(() => { lastRead.current = { key, rows: given.threads }; });
   const latest = useRef(m);
-  useLayoutEffect(() => { latest.current = m; });
+  const keep = opts?.keep;
+  useLayoutEffect(() => {
+    latest.current = m;
+    if (keep) { if (m.stays.size) keptStays.set(keep, m); else keptStays.delete(keep); }
+  });
   // His Snooze writes still out, by card (its Undo waits for one).
   const snoozing = useRef(new Map<string, Promise<boolean>>());
   // What each box press named, by card: read only for the boxes still greyed there.

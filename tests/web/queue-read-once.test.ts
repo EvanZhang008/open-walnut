@@ -117,7 +117,7 @@ describe('a send made on a card of the chat (chat-row-sends.ts)', () => {
     await wait(50)
     await act(async () => { await hooks.card!.send('s1', 'Said in the Threads list', undefined, { threadId: 'th-1' }) })
     expect(rows(hooks.panel)).toEqual([])
-    await act(async () => { await hooks.card!.send('s1', 'Is the hose long enough?', undefined, { threadId: 'th-1', chatRow: true }) })
+    await act(async () => { await hooks.card!.send('s1', 'Is the hose long enough?', undefined, { threadId: 'th-1', chatRow: () => {} }) })
     expect(rows(hooks.panel)).toEqual([['Is the hose long enough?', 'qm-2', 'received', true]])
     await m.unmount()
   })
@@ -129,7 +129,7 @@ describe('a send made on a card of the chat (chat-row-sends.ts)', () => {
     await wait(50)
     server.refuse = true
     let ok = true
-    await act(async () => { ok = await hooks.card!.send('s1', 'Is the hose long enough?', undefined, { threadId: 'th-1', chatRow: true }) })
+    await act(async () => { ok = await hooks.card!.send('s1', 'Is the hose long enough?', undefined, { threadId: 'th-1', chatRow: () => {} }) })
     server.refuse = false
     expect(ok).toBe(false)
     expect(rows(hooks.panel)).toEqual([])

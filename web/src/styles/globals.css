@@ -23368,6 +23368,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   --sp-header-h: initial;
   --sp-composer-h: initial;
   --sp-top-h: initial;
+  --sp-top-room: initial;
   --sp-cover: initial;
   --sp-first-flow-top: initial;
   --sp-split-first-flow-top: initial;

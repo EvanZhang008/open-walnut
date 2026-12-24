@@ -124,7 +124,7 @@ import { WrittenRepliesProvider, useWrittenReplies } from './written-replies';
 import { noteSessionRowsSettled } from '@/utils/session-open-latency';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { ChatCardHoldContext, ChatCardTimesContext, ChatOwnWordsContext } from './chat-card-reply';
-import { cardTimesKept, ownWordsKept } from './chat-card-reply-model';
+import { cardTimesKept, ownWordsKept, type OwnWords } from './chat-card-reply-model';
 import { DrawnCardsContext, TurnRunningContext, drawnCardsStore } from './chat-card-fold';
 import { useChatCardsOn } from './chat-cards-mode';
 import { keptCardKeys } from './kept-cards';
@@ -4729,6 +4729,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     if (last && settledShapes.current.get(keyOf(last)) !== last.kind) shapes[li] = { ...last, kind: 'open', answer: -1 };
     return { shapes, running: rows.flatMap((i) => messages[i].msgId ?? []).join('\n') };
   }, [messages, isStreaming, noActionSet, threadTree, rowThreadKey]);
+  // The rows that hold their turn's newest card of a thread (kept-cards.ts).
+  const cardRows = useMemo(() => new Set(!chatCardsOn ? [] : turnShapes.flatMap((t) => [...keptCardKeys([...turnRows(t)].flatMap((g) => {
+    const m = messages[g];
+    return m?.role === 'assistant' && m.hidden ? [[g, { words: m.text ?? '', lines: m.hidden, written: m.msgId ? writtenReplies?.byId.get(m.msgId) ?? writtenReplies?.remembered(m.msgId) : undefined }] as const] : [];
+  }))])), [chatCardsOn, turnShapes, messages, writtenReplies]);
   // processToolsOf's per-part answers; a new map whenever what they read changes.
   const processToolsCache = useMemo(
     () => new WeakMap<HistoryPart, SessionHistoryTool[] | null>(),
@@ -6229,11 +6234,6 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       if (t && !personAt.has(t)) personAt.set(t, g);
     }
   }
-  // The rows that hold their turn's newest card of a thread (kept-cards.ts).
-  const cardRows = new Set(!chatCardsOn ? [] : turnShapes.flatMap((t) => [...keptCardKeys([...turnRows(t)].flatMap((g) => {
-    const m = messages[g];
-    return m?.role === 'assistant' && m.hidden ? [[g, { words: m.text ?? '', lines: m.hidden }] as const] : [];
-  }))]));
   // The turn running now holds the newest row (questions' turns interleave, so it may
   // not be the last one listed).
   const newestTurn = turnShapes.find((t) => (t.rows ? t.rows[t.rows.length - 1] === messages.length - 1 : t.end === messages.length))
@@ -6281,6 +6281,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     while (messages[i]?.role === 'system') i--;
     return isKept(messages[i]);
   };
+  /** Its words alone: a run of steps beside them shares the row's index, and folds as any. */
+  const holdsCard = (part: HistoryPart): boolean => part.kind === 'msg' && !part.toolsAfter && cardRows.has(part.globalIndex);
   const place = (item: Item) => {
     const g = headOf(item.part).globalIndex;
     const t = turnOfIndex.get(g);
@@ -6289,7 +6291,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       role: rowRoleOf(item),
       opening: isOpeningPart(item.part),
       labelled: isLabelledRow(item.part),
-      card: rowsOf(item.part).some((_, k) => cardRows.has(g + k)),
+      card: holdsCard(item.part),
       narration: isWordsPart(item.part) && !isKept(rowsOf(item.part)[0]) && isNarration((item.part as Extract<HistoryPart, { kind: 'msg' }>).m.text ?? ''),
       forcedOpen: !!t && (askedTurns.has(t) || answerGoesOn(t)),
       personAt: t ? personAt.get(t) : undefined,
@@ -6989,7 +6991,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const cardTimesRef = useRef<ReadonlyMap<string, readonly number[]> | null>(null);
   const cardTimes = useMemo(() => (cardTimesRef.current = cardTimesKept(cardTimesRef.current, messages)), [messages]);
   // His words in rows of this chat, kept the same way: a card's Reply is said here once.
-  const ownWordsRef = useRef<ReadonlySet<string> | null>(null);
+  const ownWordsRef = useRef<readonly OwnWords[] | null>(null);
   const ownWords = useMemo(() => (ownWordsRef.current = ownWordsKept(ownWordsRef.current, messages, optimisticMessages)), [messages, optimisticMessages]);
   // The cards this chat draws, one store per chat: an older card folds under its thread's newer one (chat-card-fold.ts).
   const drawnCards = useMemo(() => drawnCardsStore(), [sessionId]);

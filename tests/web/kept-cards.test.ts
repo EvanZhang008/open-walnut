@@ -23,6 +23,20 @@ describe('the turn\'s fold leaves its cards', () => {
   it('a card the turn writes again below: the newest one, each thread its own', () => {
     expect(kept(reply(BULBS, 'answered', 'Plant them Saturday.'), reply(HOSE, 'answered', 'The hose is mended.'), reply(BULBS, 'answered', 'Plant them on Saturday morning.'))).toEqual([1, 2])
   })
+  it('a later line with no words of its own is no card: the card above it stays', () => {
+    const done = `<walnut-card thread="${BULBS}" state="done" latest="Planted"/>`
+    const card = reply(BULBS, 'answered', 'Plant them on Saturday.'), hose = reply(HOSE, 'answered', 'The hose is mended.')
+    const lines = `${hose.lines}\n${done}`
+    expect(kept(card, { words: hose.words, lines })).toEqual([0, 1])
+    expect(kept(card, { words: hose.words, lines, written: `${cardOpenLine(HOSE)}\n${hose.words}\n<walnut-card thread="${HOSE}" state="answered" latest="Garden news"/>\n${done}` })).toEqual([0, 1])
+  })
+  it('two bare parts in one reply fold as one does, read as written or by its lines', () => {
+    const part = (id: string, words: string) => `${cardOpenLine(id)}\n${words}\n<walnut-card thread="${id}" state="working" latest="Garden news"/>`
+    const lines = [BULBS, HOSE].map((id) => `${cardOpenLine(id)}\n<walnut-card thread="${id}" state="working" latest="Garden news"/>`).join('\n')
+    const words = 'On it.\n\nOn it too.'
+    expect(kept({ words, lines })).toEqual([])
+    expect(kept({ words, lines, written: `${part(BULBS, 'On it.')}\n\n${part(HOSE, 'On it too.')}` })).toEqual([])
+  })
   it('a reply with no card line is no card', () => { expect(kept({ words: 'The hose is mended.', lines: '' })).toEqual([]) })
   it('no kind of turn folds a card row', () => {
     for (const turn of ['hidden', 'answered', 'open'] as const) for (const narration of [true, false]) for (const beforeAnswer of [true, false]) {

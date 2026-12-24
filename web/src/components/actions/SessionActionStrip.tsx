@@ -418,15 +418,81 @@ function useTopFloat(ref: RefObject<HTMLDivElement | null>, on: boolean, leaves:
  * and one that shows its first row has nothing above to scroll to.
  */
 function rowsStay(body: HTMLElement, write: () => void): void {
+  const back = rowPlace(body);
+  write();
+  back?.();
+}
+
+/**
+ * Where the first row in sight of the timeline stands now; the answer scrolls it back there. What a chat too near its
+ * first row cannot scroll back stays as room above that row (keepRoom). One that shows its first row makes way for a top that comes.
+ */
+function rowPlace(body: HTMLElement): (() => void) | null {
   const box = body.querySelector<HTMLElement>('.session-history');
   const edge = box?.getBoundingClientRect();
-  const row = box && edge && edge.height > 0 && box.scrollTop > 0
-    ? [...box.querySelectorAll<HTMLElement>('[data-msg-index], [data-turn-fold-index]')].find((r) => r.getBoundingClientRect().bottom > edge.top) : undefined;
-  const was = row?.getBoundingClientRect().top;
-  write();
-  if (!box || !row || was === undefined) return;
-  const moved = row.getBoundingClientRect().top - was;
-  if (Math.abs(moved) >= 1) box.scrollTop += moved;
+  if (!box || !edge || edge.height <= 0) return null;
+  const row = [...box.querySelectorAll<HTMLElement>('[data-msg-index], [data-turn-fold-index]')].find((r) => r.getBoundingClientRect().bottom > edge.top);
+  if (!row) return null;
+  const atTop = box.scrollTop <= 0;
+  const was = row.getBoundingClientRect().top;
+  return () => {
+    const moved = row.isConnected ? row.getBoundingClientRect().top - was : 0;
+    if (Math.abs(moved) < 1 || (atTop && moved > 0)) return;
+    box.scrollTop += moved;
+    const short = was - row.getBoundingClientRect().top;
+    if (short >= 1 && !floats.has(body)) keepRoom(body, box, roomOf(body) + Math.round(short));
+  };
+}
+
+/** The room kept above a chat's first row (px), and its watch of the scroll. */
+const rooms = new WeakMap<HTMLElement, { px: number; end: () => void }>();
+/** The px kept there now: none once a floating top, or another chat in the body, wrote the variable. */
+const roomOf = (body: HTMLElement): number => {
+  const kept = rooms.get(body);
+  return kept && !floats.has(body) && body.style.getPropertyValue('--sp-top-h') === `${kept.px}px` ? kept.px : 0;
+};
+/** How long the chat stands still before the room goes: written during a smooth scroll it would stop that. */
+const ROOM_GOES_MS = 150;
+
+/** `px` of the room the top left, kept above the first row until he has scrolled past it: it goes then, and nothing he sees moves. */
+function keepRoom(body: HTMLElement, box: HTMLElement, px: number): void {
+  rooms.get(body)?.end();
+  // A phone's timeline pads for no top (it stands in the flow there): the room has a name of its own for it (phone-session.css).
+  const drop = () => { body.style.removeProperty('--sp-top-room'); body.style.removeProperty('--sp-top-h'); };
+  if (px < 1) { drop(); return; }
+  for (const name of ['--sp-top-h', '--sp-top-room']) body.style.setProperty(name, `${px}px`);
+  let still = 0;
+  const go = () => {
+    if (roomOf(body) !== px) { end(); body.style.removeProperty('--sp-top-room'); return; }
+    if (box.scrollTop < px) return;
+    end();
+    const at = box.scrollTop;
+    drop();
+    box.scrollTop = at - px;
+  };
+  const onScroll = () => { window.clearTimeout(still); still = window.setTimeout(go, ROOM_GOES_MS); };
+  const end = () => { window.clearTimeout(still); box.removeEventListener('scroll', onScroll); rooms.delete(body); };
+  rooms.set(body, { px, end });
+  box.addEventListener('scroll', onScroll, { passive: true });
+}
+
+/**
+ * A top that stands in the flow above the timeline (a phone: it does not float) takes the timeline up with it
+ * as it goes: its rows are read while it is still there, in the render that drops it, and put back before the paint.
+ * One that comes takes the room an earlier one left.
+ */
+function useRowsStayAsItGoes(ref: RefObject<HTMLDivElement | null>, shown: boolean): void {
+  const back = useRef<(() => void) | null>(null);
+  const body = !shown && ref.current?.isConnected ? ref.current.parentElement : null;
+  if (body) back.current = rowPlace(body);
+  useLayoutEffect(() => { const put = back.current; back.current = null; put?.(); });
+  useLayoutEffect(() => {
+    const el = ref.current, parent = el?.parentElement, box = parent?.querySelector<HTMLElement>('.session-history');
+    const kept = shown && parent ? roomOf(parent) : 0;
+    if (!kept || !el || !parent || !box) return;
+    const css = getComputedStyle(el);
+    keepRoom(parent, box, Math.round(kept - el.offsetHeight - (parseFloat(css.marginTop) || 0) - (parseFloat(css.marginBottom) || 0)));
+  }, [ref, shown]);
 }
 
 /** The top that owns each body's --sp-top-h: a top that goes never drops the variable a new one set. */
@@ -455,6 +521,7 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float, undelivered 
   const shown = items.length > 0 || topShown;
   const [hidden, setHidden] = useTopHidden();
   const room = useTopRoom(shown, float, useExperimental('threads_close_motion'));
+  useRowsStayAsItGoes(room, shown);
   // Paging changes the card and nothing under it: the top keeps the height it had (top-held-height.ts).
   const moves: TopCursor = { ...paged, step: (to) => { if (room.current) holdHeight(room.current); paged.step(to); } };
   const { note, clear } = useOnwardOnceAnswered(list, moves, greyed, refused);

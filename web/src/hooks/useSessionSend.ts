@@ -71,8 +71,8 @@ export interface SessionSendOptions {
    * message's `key`: core/hints/hint-send.ts rowId). A card's Branch out finds what this send made by it.
    */
   onAnswer?: (messageId: string) => void;
-  /** Sent outside the composer, yet a message of this session's chat: the panels drawing it show it from now on (chat-row-sends.ts). */
-  chatRow?: boolean;
+  /** Sent outside the composer, yet a message of this session's chat: the panels drawing it show it from now on (chat-row-sends.ts). Called once they were told. */
+  chatRow?: () => void;
   /** The composer draft the words came from. Kept on the bubble: a Retry accepted after a failed
    *  send settles that draft (utils/drafts.ts settleRetriedDraft). Only its `dictation` (ids and box text) is sent. */
   draftOrigin?: DraftOrigin;
@@ -388,15 +388,16 @@ export function useSessionSend(activeSessionId: string | null, options?: {
   const { touch, retire, hold, release, request: requestQueueRead } = sync;
 
   /** The bubble `clientId` after its accepted answer (a lost answer's stand-in included: api/session-send.ts). */
-  const adoptAnswer = useCallback((clientId: string, res: SendAck) => {
+  const adoptAnswer = useCallback((clientId: string, res: SendAck, mine = true) => {
     const adopted = statusOnAdopt(res.messageId, deliveredEarlyRef.current);
     touch([res.messageId]);
-    setOptimisticMsgs((prev) => adoptSendAnswer(prev, clientId, res, adopted));
+    // `mine` false: a panel opened since the send holds the queue's row and no bubble to take its place.
+    setOptimisticMsgs((prev) => (mine || prev.some((m) => m.queueId === clientId) ? adoptSendAnswer(prev, clientId, res, adopted) : prev));
   }, [touch]);
 
   // A send made on a card of this chat (chat-row-sends.ts): its bubble here, settled by its own answer.
   useEffect(() => (activeSessionId && !sendOnly ? onChatRow(activeSessionId, (news) => {
-    if (news.kind === 'took') adoptAnswer(news.clientId, news.res);
+    if (news.kind === 'took') adoptAnswer(news.clientId, news.res, false);
     else if (news.kind === 'sent') setOptimisticMsgs((prev) => [...prev, { ...news.bubble, adopted: true }]);
     else setOptimisticMsgs((prev) => prev.filter((m) => m.queueId !== news.clientId));
   }) : undefined), [activeSessionId, sendOnly, adoptAnswer]);
@@ -525,6 +526,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
     setOptimisticMsgs((prev) => [...prev, optimistic]);
     const chatRow = (news: ChatRowNews) => { if (opts?.chatRow) tellChatRow(sessionId, news); };
     chatRow({ kind: 'sent', bubble: optimistic });
+    opts?.chatRow?.();
     // A saved message's send that failed leaves no bubble: nothing may resend it by itself or offer
     // a second copy, and the saved one stays (useSavedMessages releases it).
     const dropFailedSaved = (savedId: string, err: Error): false => {

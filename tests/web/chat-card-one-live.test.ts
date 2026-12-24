@@ -239,7 +239,7 @@ describe('guard: in one chat, only a card he acknowledged folds, and only under 
     expect(src('SessionChatHistory.tsx')).toMatch(/<DrawnCardsContext\.Provider value=\{drawnCards\}>/)
     const card = src('chat-thread-card.tsx')
     expect(card).toMatch(/const boxAck = asks\.ack && !bare \? ack : null;/)
-    expect(card).toMatch(/const replyKey = asks\.reply \? reply\.key : null;/)
+    expect(card).toMatch(/const cardReply = asks\.reply \? reply\.key : null;/)
   })
 })
 

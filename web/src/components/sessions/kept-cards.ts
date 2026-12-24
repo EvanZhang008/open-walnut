@@ -8,25 +8,37 @@
 import { memoByText } from '../../../../src/lib/bounded-cache';
 import { CARD_STREAM_READ } from '../../../../src/lib/card-stream';
 import { hasCardLine, readCardTags } from '../../../../src/lib/card-tag';
+import { chatCardsWhileWritten } from './chat-cards-held';
 import { lightPartOf } from './chat-thread-card-model';
 
-/** The threads the card lines in `lines` write a card of, those of bare holding words left out; joined by a space. */
-const threadsOf = memoByText((key): string => {
+/** A reply: its words as shown, the lines Walnut left out of them, and the reply as written where the chat holds it. */
+export interface CardReply { words: string; lines: string; written?: string | undefined }
+
+/** The threads a reply as written draws a full card of: the chat's own pieces (chat-cards.tsx). */
+const drawnIn = memoByText((written): string => ids((chatCardsWhileWritten(written, false)?.pieces ?? []).flatMap((p) => (p.kind === 'card' && !lightPartOf(p, p.text) ? [p.thread] : []))));
+
+/**
+ * The same from its lines alone, before the chat has read the reply as written: each part opened here (a reply that opens
+ * none is its lines' own words), those of bare holding words left out, line by line. A line with no words of its own is no card.
+ */
+const openedIn = memoByText((key): string => {
   const at = key.indexOf('\u0000');
-  const words = key.slice(0, at);
-  const lines = key.slice(at + 1);
-  if (!hasCardLine(lines)) return '';
-  return [...new Set(readCardTags(lines, CARD_STREAM_READ).cards.filter((c) => !lightPartOf({ closed: true, tag: c }, words)).map((c) => c.thread))].join(' ');
+  const said = key.slice(0, at).split('\n').filter((l) => l.trim()), lines = key.slice(at + 1);
+  if (!said.length || !hasCardLine(lines)) return '';
+  const { cards } = readCardTags(lines, CARD_STREAM_READ);
+  const opened = [...lines.matchAll(/ open="([^"]+)"/g)].map((m) => m[1]!);
+  const light = (id: string) => { const tag = cards.find((c) => c.thread === id); return !!tag && said.every((l) => lightPartOf({ closed: true, tag }, l)); };
+  return ids((opened.length ? opened : cards.map((c) => c.thread)).filter((id) => !light(id)));
 });
 
-/** A reply: its words as shown and the lines Walnut left out of them (a streaming one's text holds both). */
-export interface CardReply { words: string; lines: string }
+const ids = (threads: readonly string[]): string => [...new Set(threads)].join(' ');
+const threadsOf = (r: CardReply): string => (r.written ? drawnIn(r.written) : openedIn(`${r.words}\u0000${r.lines}`));
 
 /**
  * Of a turn's replies in order, the ones that hold the turn's newest card of some thread (their keys). Pure.
  */
 export function keptCardKeys<K>(replies: Iterable<readonly [K, CardReply]>): ReadonlySet<K> {
   const newest = new Map<string, K>();
-  for (const [key, r] of replies) for (const id of threadsOf(`${r.words}\u0000${r.lines}`).split(' ')) if (id) newest.set(id, key);
+  for (const [key, r] of replies) for (const id of threadsOf(r).split(' ')) if (id) newest.set(id, key);
   return new Set(newest.values());
 }

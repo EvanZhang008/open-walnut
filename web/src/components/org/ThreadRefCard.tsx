@@ -51,7 +51,7 @@ export function ThreadRefCard(props: ThreadRefCardProps) {
 
 /** His choice greys it where it stands, saying what he chose, as in a list (useAckStay); then it is gone, and the chat card is the one it was. */
 function DecisionCard({ viewer, node, id, below, only }: ThreadRefCardProps & { only: DecisionOnly }) {
-  const { state, provide, greyed } = useAckStay(useOrgThreads(node, true), `ref:${node}:${id}`, { node });
+  const { state, provide, greyed } = useAckStay(useOrgThreads(node, true), `ref:${node}:${id}`, { node, ...(only.keep ? { keep: only.keep } : {}) });
   const all = state.threads;
   const t = all?.find((x) => x.id === id && !x.owner);
   const { owner, now, shared, tasks, followUp } = useRefParts({ viewer, node, below, all, t });

@@ -142,11 +142,13 @@ export function cardTimesKept(prev: ReadonlyMap<string, readonly number[]> | nul
   return prev && sameCardTimes(prev, next) ? prev : next;
 }
 
-/** His words as one line: how a card finds them among the chat's rows. */
-export const flatWords = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim();
+/** Words as one line, however a row wraps them. */
+const flatWords = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim();
 
-/** A row of his as the card reads it: a history row filed on a thread (`thread`), or a send the page holds until its row comes. */
-interface OwnRow { role?: string | undefined; text?: string | undefined; thread?: { id: string } | undefined }
+/** A row of his as the card reads it: a history row filed on a thread (`thread`), or a send the page holds until its row comes (`threadId`: the thread it named). */
+interface OwnRow { role?: string | undefined; text?: string | undefined; timestamp?: string | undefined; thread?: { id: string } | undefined; threadId?: string | undefined }
+/** What he said on thread `thread` in a row of this chat, as one line, and when. */
+export interface OwnWords { thread: string; words: string; at: number }
 
 /**
  * What he said on a thread and this chat shows in rows of its own (`rows`: the history; `sends`: his sends
@@ -154,12 +156,29 @@ interface OwnRow { role?: string | undefined; text?: string | undefined; thread?
  * they stand (2026-12-23, his page: a dozen lines in the greyed card, and the same dozen right under it).
  * `prev` itself while it says the same (cardTimesKept). Pure.
  */
-export function ownWordsKept(prev: ReadonlySet<string> | null, rows: readonly OwnRow[], sends: readonly OwnRow[] = []): ReadonlySet<string> {
-  const next = new Set<string>();
-  for (const r of rows) if (r.role === 'user' && r.thread) next.add(flatWords(r.text));
-  for (const r of sends) next.add(flatWords(r.text));
-  next.delete('');
-  return prev && prev.size === next.size && [...next].every((w) => prev.has(w)) ? prev : next;
+export function ownWordsKept(prev: readonly OwnWords[] | null, rows: readonly OwnRow[], sends: readonly OwnRow[] = []): readonly OwnWords[] {
+  const next: OwnWords[] = [];
+  const add = (r: OwnRow, thread: string | undefined) => { const words = flatWords(r.text); if (thread && words) next.push({ thread, words, at: ms(r.timestamp) }); };
+  for (const r of rows) if (r.role === 'user') add(r, r.thread?.id);
+  for (const r of sends) add(r, r.threadId ?? r.thread?.id);
+  return prev && prev.length === next.length && next.every((n, i) => { const p = prev[i]!; return p.thread === n.thread && p.words === n.words && Object.is(p.at, n.at); }) ? prev : next;
+}
+
+/** The store keeps a long message's start only: what of it a row is asked for. */
+const WORDS_ASKED = 200;
+/** How much earlier than its filing a send's row may read: two machines' clocks. */
+const ROW_EARLY_MS = 120_000;
+
+/**
+ * Whether a row of this chat says `text`, his on one of `threads` at `at`. Never the whole row's text: its row may
+ * say more, as Walnut puts what a picture is above his words and its notes under them, and Claude Code takes
+ * several sends as one line. Pure.
+ */
+export function saidInChat(own: readonly OwnWords[] | null, threads: readonly (string | undefined)[], text: string, at: string): boolean {
+  const words = flatWords(text).slice(0, WORDS_ASKED).trim();
+  if (!own || !words) return false;
+  const from = ms(at) - ROW_EARLY_MS;
+  return own.some((o) => threads.includes(o.thread) && !(o.at < from) && o.words.includes(words));
 }
 
 /** The time of the first row after `rowAt` with a card of any of `ids` (the thread now, the thread the part named); undefined: none. Pure. */
@@ -240,9 +259,9 @@ export function sentRepliesOf(t: OrgThread, row: ReplyRow, cardKey: string, send
  * own (hooks/chat-row-sends.ts); the card says "Sending" (stay-words-sent.ts) until the server took them (`id`, its
  * answer: then they wait for an answer as any Reply). A send that failed takes them away: the field
  * has them back with its "Not sent" line (2026-12-13: while the session's answer to the send was slow,
- * his words were nowhere for 20 s).
+ * his words were nowhere for 20 s). `left`: the chat was told of its row, and has drawn it if it shows that session.
  */
-export interface PendingReply { text: string; at: string; id?: string }
+export interface PendingReply { text: string; at: string; id?: string; left?: true }
 
 /**
  * How long a Reply the server has not answered holds its card's next one back. A send whose answer
@@ -290,6 +309,8 @@ export const chatReplies = {
   pendingAll(): ReadonlyMap<string, PendingReply> { return pending; },
   /** His Enter on card `key`: his words, on their way. */
   sending(key: string, text: string, at: string): void { pending = new Map([...pending, [key, { text, at }]]); tell(); },
+  /** The chat was told of the row of the words on their way from card `key`, and has drawn since: showing none now, it has none coming. */
+  left(key: string): void { const p = pending.get(key); if (p && !p.left) { pending = new Map([...pending, [key, { ...p, left: true as const }]]); tell(); } },
   /** The send from card `key` (the one `sending` took at `at`, when named) did not go: its words are back in the field. */
   failed(key: string, at?: string): void {
     const p = pending.get(key);

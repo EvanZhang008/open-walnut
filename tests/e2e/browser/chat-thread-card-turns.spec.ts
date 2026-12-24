@@ -106,14 +106,17 @@ test('a decision in a reply the stop check held offers its choices while the tur
 
 test('he chooses while the turn still goes on: the card says what he chose, and its end does not ask him again', async ({ page }) => {
   test.setTimeout(300_000)
-  const { card, choices, end, id, taskId } = await heldDecision(page, 'Planting', 'p')
+  const { card, cards, choices, end, id, taskId } = await heldDecision(page, 'Planting', 'p')
   // Every frame from his press on: the card never says what he chose and still that he is to decide.
   await card.evaluate((el) => {
-    const w = window as unknown as { __torn: string[] }
+    const w = window as unknown as { __torn: string[]; __tall: number[] }
     w.__torn = []
+    w.__tall = []
     const look = () => {
       const said = el.querySelector('[data-testid="chat-thread-card-conversation"]')?.textContent ?? ''
       if (el.querySelector('[data-testid="chat-thread-card-chose"]') && said.includes('decide')) w.__torn.push(said)
+      const h = Math.round(el.getBoundingClientRect().height)
+      if (el.isConnected && w.__tall.at(-1) !== h) w.__tall.push(h)
       requestAnimationFrame(look)
     }
     look()
@@ -127,15 +130,45 @@ test('he chooses while the turn still goes on: the card says what he chose, and 
   // Longer than a card waits before it says its reply is still being worked on.
   await holdsStill(page, async () => expect(await card.textContent(), 'what he chose stays').toContain('Chose 1 November'), 6_000)
   expect(await page.evaluate(() => (window as unknown as { __torn: string[] }).__torn), 'chosen, and still to decide').toEqual([])
+  const tall = await page.evaluate(() => (window as unknown as { __tall: number[] }).__tall)
+  expect(Math.max(...tall) - Math.min(...tall), `his press changes no height: ${tall.join(' ')}`).toBeLessThanOrEqual(1)
   end()
   // The turn's end puts his question on the thread and writes the reply's lines; only then is "not asked again" said of
   // anything. The mock session keeps no row of what he sent, so its next turn's reply and this one are one turn to the
   // chat, as his choice taken in the middle of a turn is: its fold leaves the card (kept-cards.ts).
   const now = async () => (await api<{ threads: Array<{ id: string; state: string; messages: Array<{ text: string }> }> }>('GET', `/api/v1/tasks/${taskId}/threads`)).threads.find((t) => t.id === id)
   await expect.poll(async () => (await now())?.messages.some((m) => m.text.endsWith('when do we plant them?')), { timeout: 60_000 }).toBe(true)
+  // Once the turn has ended the card takes a Reply, in the row that says what he chose: no row of its own.
+  await expect(cards.last().locator('[data-decision-box]').getByTestId('chat-thread-card-reply')).toHaveCount(1, { timeout: 30_000 })
   await holdsStill(page, async () => {
     expect((await now())?.state, 'he is not asked again').not.toBe('needs')
     expect(await page.locator('[data-testid="org-answer-option"]:enabled').count(), 'nothing to choose').toBe(0)
     expect(await page.locator('[data-testid="chat-thread-card"]').filter({ hasText: 'Chose 1 November' }).filter({ visible: true }).count(), 'the card he chose on stays').toBe(1)
   }, 5_000)
+})
+
+test('his Reply from a card stands in the chat once, from his Enter on, and never on the card too', async ({ page }) => {
+  test.setTimeout(300_000)
+  const { cards, open, say } = await gardenChat(page, 'Rain')
+  await say(['<walnut-card open="{thread}"/>', HOSE, '<walnut-card thread="{thread}" state="answered" title="Garden hose" latest="Hose mended"/>'], await open('r'), 'is the hose mended?')
+  const card = cards.first()
+  await expect(card).toHaveAttribute('data-foot', 'ack', { timeout: 90_000 })
+  await card.getByTestId('chat-thread-card-reply').click()
+  const words = 'And the far tap, does it drip?'
+  await card.getByTestId('org-thread-box-follow-input').fill(words)
+  await page.evaluate((said) => {
+    const w = window as unknown as { __said: string[] }
+    w.__said = []
+    const look = () => {
+      const all = [...document.querySelectorAll<HTMLElement>('.session-history .session-msg-user')].filter((e) => e.textContent?.includes(said))
+      const now = `chat ${all.filter((e) => !e.matches('.org-thread-bubble')).length}, card ${all.filter((e) => e.matches('.org-thread-bubble')).length}`
+      if (w.__said.at(-1) !== now) w.__said.push(now)
+      requestAnimationFrame(look)
+    }
+    look()
+  }, words)
+  await card.getByTestId('org-thread-box-follow-input').press('Enter')
+  await expect(card.getByTestId('chat-thread-card-waits').or(card.getByTestId('chat-thread-card-answered'))).toBeVisible({ timeout: 30_000 })
+  await page.waitForTimeout(4_000)
+  expect(await page.evaluate(() => (window as unknown as { __said: string[] }).__said)).toEqual(['chat 0, card 0', 'chat 1, card 0'])
 })

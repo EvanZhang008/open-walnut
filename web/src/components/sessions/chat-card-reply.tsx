@@ -26,18 +26,18 @@ import { MESSAGE_KEYS } from '@/components/org/message-keys';
 import { Bubble } from '@/components/org/thread-bubble';
 import { deliveryNote } from '@/components/org/ThreadSentWords';
 import { SENDING_WORD } from '@/components/org/stay-words-sent';
-import { ANSWERED_WORDS, REPLY_WORDS, UNDELIVERED_OWNER, WAITING_WORDS, chatReplies, flatWords, nextCardAtOf, pendingShown, sentRepliesOf, type ChatCardReplyFieldProps, type PendingReply, type ReplyTarget, type SentReply } from './chat-card-reply-model';
+import { ANSWERED_WORDS, REPLY_WORDS, UNDELIVERED_OWNER, WAITING_WORDS, chatReplies, nextCardAtOf, pendingShown, saidInChat, sentRepliesOf, type ChatCardReplyFieldProps, type OwnWords, type PendingReply, type ReplyTarget, type SentReply } from './chat-card-reply-model';
 import { repliedOn } from './chat-thread-card-grey';
 
 /** Each thread's card rows in the chat, oldest first (cardTimesOf), given by the chat history: a card's Reply span ends at its thread's next card. */
 export const ChatCardTimesContext = createContext<ReadonlyMap<string, readonly number[]> | null>(null);
 /** What he said on a thread in this chat's own rows (chat-card-reply-model.ts ownWordsKept), given by the chat history. */
-export const ChatOwnWordsContext = createContext<ReadonlySet<string> | null>(null);
+export const ChatOwnWordsContext = createContext<readonly OwnWords[] | null>(null);
 /** The chat history's hold on following its end while he acts on a card (SessionChatHistory holdAtCard): the row opens under the card and never moves it. */
 export const ChatCardHoldContext = createContext<(() => () => void) | null>(null);
 
 /** The card's Reply: its key (for the foot), his words sent from it (`sent`, above the foot), the row while open (`row`, under the foot), whether his words from it count (`replied`), whether the last of them still waits for an answer (`waits`) and his Enter's time while they are on their way (`goingAt`: chat-card-fold.ts useReplyStay). */
-export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, box, cardKey, partThread }: {
+export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, box, cardKey, partThread, chose = false }: {
   /** The thread the card is of now (undefined: one the chat cannot read here, no Reply). */
   t: OrgThread | undefined; chat: string | undefined;
   /** The chat's threads: a Reply on a closed card is filed as a thread that follows it, and is read from there. */
@@ -52,6 +52,8 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
   cardKey: string;
   /** The thread the part named (the card's thread may be another now, merged into it): its next card bounds the span too. */
   partThread: string;
+  /** The card says what he chose on its decision: that message of his is said there, never again as a reply under it. */
+  chose?: boolean;
 }) {
   const times = useContext(ChatCardTimesContext);
   const holdAtCard = useContext(ChatCardHoldContext);
@@ -63,7 +65,7 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
   // refused one comes back with his words (2026-12-15 review: the row stayed open under the hood, so
   // the key said expanded, its press closed a row he could not see, and the accept closed the next one).
   const [held, setHeld] = useState(0);
-  const { replies, going, went } = useSentReplies(t, threads, { at: rowAt, turnAt, box, nextAt }, cardKey);
+  const { replies, fromHere, going, went } = useSentReplies(t, threads, { at: rowAt, turnAt, box, nextAt }, cardKey);
   const keyRef = useRef<HTMLButtonElement>(null);
   // The hold's release (holdAtCard): given back once the row is gone (shut, nothing on its way from it),
   // the next frame, so a chat still near its end follows it again.
@@ -96,10 +98,13 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
     }));
   }, [holdAtCard]);
   const onReopen = useLeanCallback(() => { flushSync(onOpen); }, [onOpen]);
+  // Those under the card before he chose stay there; what he chose is no reply under it.
+  const beforeChoice = useRef<ReadonlySet<string>>(new Set());
+  if (!chose) beforeChoice.current = new Set(replies.map((r) => r.m.id));
   // No Reply here: none of his words drawn, and none grey the card (it greys only where they show).
   if (!t || !chat || !field || !target) return { key: null, sent: null, row: null, replied: false, waits: false, goingAt: null };
   const last = replies[replies.length - 1];
-  const sent = <SentReplies t={t} replies={replies} going={going} />;
+  const sent = <SentReplies t={t} replies={chose ? replies.filter((r) => fromHere.has(r.m.id) || beforeChoice.current.has(r.m.id)) : replies} going={going} />;
   const Field = field;
   const key = (
     <button ref={keyRef} type="button" className={`${MESSAGE_KEYS.reply} chat-thread-card-reply-key`} data-testid="chat-thread-card-reply" data-stay-live=""
@@ -113,15 +118,16 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
 }
 
 /** His words sent from the card `cardKey`, read from the stored threads, and the one on its way until they hold it. */
-function useSentReplies(t: OrgThread | undefined, threads: readonly OrgThread[] | null | undefined, row: { at: string; turnAt: string | undefined; box: string | null; nextAt: string | undefined }, cardKey: string): { replies: SentReply[]; going: PendingReply | null; went: boolean } {
+function useSentReplies(t: OrgThread | undefined, threads: readonly OrgThread[] | null | undefined, row: { at: string; turnAt: string | undefined; box: string | null; nextAt: string | undefined }, cardKey: string): { replies: SentReply[]; fromHere: ReadonlySet<string>; going: PendingReply | null; went: boolean } {
   const sends = useSyncExternalStore(chatReplies.subscribe, chatReplies.all);
   const { at, turnAt, box, nextAt } = row;
   const replies = useMemo(() => (t ? sentRepliesOf(t, { at, turnAt, box, nextAt }, cardKey, sends, threads ?? undefined) : []), [t, threads, at, turnAt, box, nextAt, cardKey, sends]);
+  const fromHere = useMemo(() => new Set(replies.filter((r) => (sends.get(r.m.id) ?? (r.m.key ? sends.get(r.m.key) : undefined)) === cardKey).map((r) => r.m.id)), [replies, sends, cardKey]);
   // His words on their way from this card, until the stored thread holds them (chatReplies.sending).
   const p = useSyncExternalStore(chatReplies.subscribe, () => chatReplies.pendingAll().get(cardKey));
   // A Reply that went with nothing to match it by (chatReplies.went): the card keeps the grey his Enter gave it.
   const went = useSyncExternalStore(chatReplies.subscribe, () => chatReplies.wentAll().has(cardKey));
-  return { replies, going: pendingShown(p, replies) ? p : null, went };
+  return { replies, fromHere, going: pendingShown(p, replies) ? p : null, went };
 }
 
 /**
@@ -133,10 +139,12 @@ function SentReplies({ t, replies, going }: { t: OrgThread; replies: readonly Se
   const own = useContext(ChatOwnWordsContext);
   if (!replies.length && !going) return null;
   const last = replies[replies.length - 1];
-  const inChat = (r: SentReply) => !r.undelivered && !!own?.has(flatWords(r.m.text));
+  const inChat = (r: SentReply) => !r.undelivered && saidInChat(own, [t.id, r.t.id, r.m.mergedFrom], r.m.text, r.m.at);
   return (
     <div className="chat-thread-card-sent" data-testid="chat-thread-card-sent">
       {replies.filter((r) => !inChat(r)).map((r) => <Bubble key={r.m.id} m={r.m} t={r.t} onShow={null} />)}
+      {/* A chat that shows an older session of the task has no row of it: his words are never nowhere (2026-12-13). */}
+      {going?.left && going.text.trim() && !saidInChat(own, [t.id], going.text, going.at) && <Bubble m={{ id: 'going', at: going.at, text: going.text, via: 'follow-up' }} t={t} onShow={null} />}
       {/* On its way: the held field's word until the server took it, then the wait as any Reply. */}
       {going ? <p className="org-thread-entry-by chat-thread-card-waits" data-testid={going.id ? 'chat-thread-card-waits' : 'chat-thread-card-sending'}>{going.id ? WAITING_WORDS : SENDING_WORD}</p>
       /* Its way ended for good: said as the Threads list says it (ThreadSentWords), never "Waiting for an answer". */
