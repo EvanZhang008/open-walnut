@@ -93,7 +93,7 @@ import { AWAY_FOOTS, GONE_TITLE, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewher
 import { CHAT_CARD_ROWS, FootLine } from './chat-thread-card-foot';
 import { LightRowTail } from './chat-thread-card-light';
 import { replyTargetOf } from './chat-card-reply-model';
-import { useCardReply } from './chat-card-reply';
+import { ChatCardHoldContext, useCardReply } from './chat-card-reply';
 import { SEEN_BY, cardAckOf, cardGreyOf, chosenOn, greyedHead } from './chat-thread-card-grey';
 import { markCardSeenHere, unmarkCardSeenHere, useCardSeenMarks, useCardSeenSince } from './chat-card-seen';
 import { HUMAN_BY, SEEN_UNDO_MS, seenMarkOf, type CardRef } from '../../../../src/core/org/card-seen';
@@ -349,7 +349,9 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   // An end line that does not read says no state: only the same question opening both tells then (same-ask.ts).
   const asked = piece.tag && piece.tag.state !== 'needs' ? null : piece.tag && at.id === piece.thread ? { at: turnAt ?? rowAt } : {};
   useLayoutEffect(() => { if (decides) askedHere.add(askKey); }, [decides, askKey]);
-  useLayoutEffect(() => { if (chose !== undefined) chosenHere.add(askKey); }, [chose, askKey]);
+  // His choice holds the chat where it stands, as his Reply from a card does: his words, a new row at its end, moved the card he pressed on.
+  const holdAtCard = useContext(ChatCardHoldContext);
+  useLayoutEffect(() => { if (chose === undefined || chosenHere.has(askKey)) return; holdAtCard?.(); chosenHere.add(askKey); }, [chose, askKey, holdAtCard]);
   // Nor under a light row of its thread while it asks, or says what he chose.
   // Nor while his words sent from it wait for an answer: what he asked stays in sight till it is answered (2026-12-23).
   // One that asked or was held whole on this page stays whole there: the end of the hold never folds it under his eyes.

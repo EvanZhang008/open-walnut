@@ -107,15 +107,19 @@ test('a decision in a reply the stop check held offers its choices while the tur
 test('he chooses while the turn still goes on: the card says what he chose, and its end does not ask him again', async ({ page }) => {
   test.setTimeout(300_000)
   const { card, cards, choices, end, id, taskId, open, say } = await heldDecision(page, 'Planting', 'p')
+  await choices.first().scrollIntoViewIfNeeded()
   // Every frame from his press on: the card never says what he chose and still that he is to decide.
   await card.evaluate((el) => {
-    const w = window as unknown as { __torn: string[]; __tall: number[] }
+    const w = window as unknown as { __torn: string[]; __tall: number[]; __top: number[] }
     w.__torn = []
     w.__tall = []
+    w.__top = []
     const look = () => {
       const said = el.querySelector('[data-testid="chat-thread-card-conversation"]')?.textContent ?? ''
       if (el.querySelector('[data-testid="chat-thread-card-chose"]') && said.includes('decide')) w.__torn.push(said)
       const h = Math.round(el.getBoundingClientRect().height)
+      const top = Math.round(el.getBoundingClientRect().top)
+      if (el.isConnected && w.__top.at(-1) !== top) w.__top.push(top)
       if (el.isConnected && w.__tall.at(-1) !== h) w.__tall.push(h)
       requestAnimationFrame(look)
     }
@@ -132,6 +136,9 @@ test('he chooses while the turn still goes on: the card says what he chose, and 
   expect(await page.evaluate(() => (window as unknown as { __torn: string[] }).__torn), 'chosen, and still to decide').toEqual([])
   const tall = await page.evaluate(() => (window as unknown as { __tall: number[] }).__tall)
   expect(Math.max(...tall) - Math.min(...tall), `his press changes no height: ${tall.join(' ')}`).toBeLessThanOrEqual(1)
+  // Nor where it stands: not by the top above the chat, whose thread his press answers, nor by his words, a new row at the chat's end.
+  const top = await page.evaluate(() => (window as unknown as { __top: number[] }).__top)
+  expect(Math.max(...top) - Math.min(...top), `his press moves the card nowhere: ${top.join(' ')}`).toBeLessThanOrEqual(1)
   end()
   // The turn's end puts his question on the thread and writes the reply's lines; only then is "not asked again" said of
   // anything. The mock session keeps no row of what he sent, so its next turn's reply and this one are one turn to the

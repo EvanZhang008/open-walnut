@@ -10,6 +10,7 @@ import { answersReadOn, type AckSeen } from './thread-left';
 import { boxFollowUpOn } from '../../../../src/core/org/thread-box-follow-up';
 import { withRecord } from './thread-row-merge';
 import { ackAnswerOn } from '../../../../src/core/org/thread-answer-ack';
+import { choiceReadsRead } from '../../../../src/core/org/reads-nothing';
 
 /**
  * The box of the card his words were typed in (threads_box_input): its ack id, what its Acknowledge
@@ -56,7 +57,11 @@ export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: str
   if (t.closed) return saved ? withRecord(t, saved) : t;
   const { heldAsk: _h, ...rest } = t;
   // His words from one box read nothing else on the card (reads-nothing.ts typedOnItsCard).
-  const local = { id: `${LOCAL_WORDS}${at}`, at, text: words ?? '', via: 'follow-up' as const, ...(box ? { re: box.re, readsNothing: true as const } : {}) };
+  // So does his answer to the decision it waits on, as the server files it (threads-model.ts fileMessage `chose`): read as
+  // the whole card, an older answer he had not read was greyed and its thread off the top of the chat until the
+  // server answered, and both came back (2026-12-24, QA: the card he chose on jumped 29 to 79 px).
+  const pick = !box && t.state === 'needs' && choiceReadsRead();
+  const local = { id: `${LOCAL_WORDS}${at}`, at, text: words ?? '', via: 'follow-up' as const, ...(box ? { re: box.re, readsNothing: true as const } : pick ? { chose: true as const, notLive: true as const, readsNothing: true as const } : {}) };
   // The record the server answered with is the owner's own: what the list adds (its owner, can_answer_now) stays (thread-row-merge.ts).
   const merged = saved ? withRecord(rest, saved)
     : words?.trim() && !filedFor(rest.messages, words, at) ? { ...rest, messages: [...rest.messages, local] } : rest;

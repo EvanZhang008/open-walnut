@@ -11,6 +11,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { heardOn } from '../../web/src/components/org/useOrgThreads'
 import type { OrgThread } from '../../web/src/api/org-threads'
+import { choiceReadsRead, setChoiceReadsRead } from '../../src/core/org/reads-nothing'
 
 const base = { id: 'th-1', title: 'Store switch', messages: [], createdAt: '2026-11-20T00:00:00.000Z', updatedAt: '2026-11-20T00:00:00.000Z' } as unknown as OrgThread
 
@@ -21,6 +22,17 @@ describe('heardOn', () => {
     expect(out.state).toBe('working')
     expect((out as { heldAsk?: unknown }).heldAsk).toBeUndefined()
     expect(out.messages.map((m) => m.text)).toEqual(['Now please'])
+  })
+  it('his answer to a decision reads the decision alone, as the server files it, with threads_choice_reads_box on', () => {
+    const was = choiceReadsRead()
+    try {
+      const t = { ...base, state: 'needs' } as unknown as OrgThread
+      setChoiceReadsRead(() => true)
+      expect(heardOn(t, undefined, '1 November', '2026-11-20T01:00:00.000Z').messages[0]).toMatchObject({ chose: true, notLive: true, readsNothing: true })
+      expect(heardOn({ ...t, state: 'answered' }, undefined, 'Thanks', '2026-11-20T01:00:00.000Z').messages[0]).not.toHaveProperty('chose')
+      setChoiceReadsRead(() => false)
+      expect(heardOn(t, undefined, '1 November', '2026-11-20T01:00:00.000Z').messages[0]).not.toHaveProperty('chose')
+    } finally { setChoiceReadsRead(() => was) }
   })
   it('takes the record the server answered with, keeping what the list adds', () => {
     const t = { ...base, state: 'needs', owner: { task_id: 'tk-1', title: 'Owner' } } as unknown as OrgThread

@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest'
 import { SENDING_HOLD_MS, cardTimesOf, chatReplies, nextCardAtOf, ownWordsKept, pendingShown, replyTargetOf, saidInChat, sendingFrom, sentRepliesOf } from '../../web/src/components/sessions/chat-card-reply-model'
 import { partStandingOf } from '../../web/src/components/sessions/chat-thread-card-model'
 import { threadNow } from '../../web/src/components/sessions/hidden-card-lines-model'
+import { heardOn } from '../../web/src/components/org/thread-drawn-now'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { emptyThreads, fileMessage, updateThread } from '../../src/core/org/threads-model'
 
@@ -114,6 +115,11 @@ describe('what the card shows after his Reply', () => {
     expect(shown(thread(T_ID, [ASKED, pick]))).toEqual([])
   })
 
+  it('the page\'s guess of words on their way: under no card (it may be his pick on a decision), his own Reply being drawn from his Enter', () => {
+    const guess = heardOn({ ...thread(T_ID, [ASKED]), state: 'needs' }, undefined, '1 November', at(10))
+    expect(guess.messages.at(-1)?.text).toBe('1 November')
+    expect(shown(guess)).toEqual([])
+  })
   it('a Follow up filed with no box (threads_box_input off, a card opened again by it): his words all the same, as stored', () => {
     const plain = { ...MINE, re: undefined }
     const t = thread(T_ID, [ASKED, plain])

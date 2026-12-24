@@ -27,6 +27,7 @@
 import { cardView } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { boxesOfCard } from '@/components/org/thread-card-boxes-model';
+import { isLocalWords } from '@/components/org/thread-drawn-now';
 import { namesBoxOf, takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
 import { toldWaits } from '../../../../src/core/org/still-waits';
 
@@ -229,8 +230,12 @@ function replySpanOf(t: OrgThread, row: ReplyRow): { from: number; to: number } 
   return { from, to: Math.min(next, ...wrote) };
 }
 
-/** His words typed on a card of their thread (a Follow up), not his pick on a decision: the decision card shows that itself. Pure. */
-const typedOnCard = (m: OrgThreadMessage): boolean => m.via === 'follow-up' && !m.chose;
+/**
+ * His words typed on a card of their thread (a Follow up), not his pick on a decision: the decision card shows that itself.
+ * The page's guess of words on their way (heardOn) says neither which card they came from nor that they are a pick: a pick
+ * stood under an older card of its thread, greyed as replied on, until the server answered (2026-12-24, QA). Pure.
+ */
+const typedOnCard = (m: OrgThreadMessage): boolean => m.via === 'follow-up' && !m.chose && !isLocalWords(m);
 
 /**
  * His messages shown under the card `cardKey` of `t` in reply row `row`, oldest first: those of `t`,
