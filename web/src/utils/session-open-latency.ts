@@ -43,8 +43,11 @@ interface OpenWait {
   landedMs?: number; drawnMs?: number; change?: OpenCurrentChange;
   /** The frame its chat's rows stopped changing (noteSessionRowsSettled), when they were still changing at its draw. */
   settledMs?: number;
+  growth?: OpenGrowth;
   timer?: ReturnType<typeof setTimeout>;
 }
+/** The steps an open's chat drew its older rows in (noteGrowthStep, noteGrowthDrawn), on performance.now(). */
+interface OpenGrowth { owed: number; steps: number; first: number; drawn?: number; waited: number }
 const waits = new Map<string, OpenWait>();
 /**
  * Whether a chat's rows have stopped changing, as each of its history views last said
@@ -75,7 +78,8 @@ const MAX_OPEN_WAIT_MS = 30_000;
  *  page), not when its handler ran; the `current` row is bound to the open its read was sent for,
  *  and is written when the chat's rows stop changing, with drawnMs, settledMs and where the read's
  *  time went (sentMs, fetchStartMs, responseEndMs); `left` and `not current` rows are new; every
- *  open ends in exactly one of them. */
+ *  open ends in exactly one of them. The growth fields (2026-12-24, growthTimes) came with no field
+ *  before them changed, so it is still 3. */
 const MEASUREMENT_VERSION = 3;
 /** What a person does to open a chat: the handler runs inside one of these. */
 const OPENING_EVENTS: ReadonlySet<string> = new Set(['click', 'auxclick', 'keydown', 'keyup', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchend']);
@@ -225,7 +229,7 @@ function viewsSettled(wait: OpenWait): boolean {
 /** Its history is current: the full read drawn after the first content and the rows still, or none needed. */
 function endCurrent(wait: OpenWait): void {
   const ms = Math.max(wait.firstMs ?? 0, wait.drawnMs ?? 0, wait.settledMs ?? 0);
-  endWait(wait, 'current', wait.landedMs ?? ms, { currentMs: Math.round(ms), ...(wait.settledMs !== undefined ? { settledMs: wait.settledMs } : {}), ...readTimes(wait), ...(wait.change ?? {}), ...(wait.noRead ? { noRead: true } : {}), ...(wait.messagesOff ? { messagesOff: true } : {}) },
+  endWait(wait, 'current', wait.landedMs ?? ms, { currentMs: Math.round(ms), ...(wait.settledMs !== undefined ? { settledMs: wait.settledMs } : {}), ...readTimes(wait), ...growthTimes(wait), ...(wait.change ?? {}), ...(wait.noRead ? { noRead: true } : {}), ...(wait.messagesOff ? { messagesOff: true } : {}) },
     [[isPersonsOpen(wait.entry) ? 'chatCurrent' : 'chatCurrentMount', ms]], notCounted(wait));
 }
 
@@ -245,6 +249,47 @@ export function noteSessionRowsSettled(sessionId: string, view: object, settled:
     wait.settledMs = Math.round(at - wait.at);
     tryCurrent(wait);
   });
+}
+
+/**
+ * A chat's window begins to draw one more step of the rows it owes above (SessionChatHistory, a turn
+ * of growth-turns.ts): `owed` rows still to open, asked for at `askedAt`. `el`: where it draws; a
+ * chat in another panel than the open's is no part of it. Kept only while an open waits.
+ */
+export function noteGrowthStep(sessionId: string, el: Element | null, owed: number, askedAt: number): void {
+  const wait = growingFor(sessionId, el);
+  if (!wait) return;
+  const now = performance.now();
+  // Before the first step nothing grows yet: its own wait is not in the time from it on.
+  if (!wait.growth) { wait.growth = { owed, steps: 1, first: now, waited: 0 }; return; }
+  wait.growth.steps++;
+  wait.growth.waited += Math.max(0, now - Math.max(askedAt, wait.growth.first));
+}
+
+/** The step's rows are in the page (its commit). */
+export function noteGrowthDrawn(sessionId: string, el: Element | null): void {
+  const growth = growingFor(sessionId, el)?.growth;
+  if (growth) growth.drawn = performance.now();
+}
+
+function growingFor(sessionId: string, el: Element | null): OpenWait | undefined {
+  const wait = waits.get(sessionId);
+  if (!wait || wait.done) return undefined;
+  const { panel } = wait.attempt;
+  return !panel || typeof panel.contains !== 'function' || !el || panel.contains(el) ? wait : undefined;
+}
+
+/**
+ * How the open's chat drew the rows above its first ones, absent when it owed none: the rows owed at
+ * the first step (growthOwedRows; more may come in later), the steps (growthSteps), from the first
+ * one's start to the last one's rows in the page (growthMs), and how much of that no step of this
+ * chat was being drawn (growthWaitMs: the wait for the next frame, for the page's other chats, whose
+ * steps take turns with it, and for a press or a scroll).
+ */
+function growthTimes(wait: OpenWait): Record<string, number> {
+  const g = wait.growth;
+  if (!g) return {};
+  return { growthOwedRows: g.owed, growthSteps: g.steps, growthMs: Math.round((g.drawn ?? g.first) - g.first), growthWaitMs: Math.round(g.waited) };
 }
 
 /** The page's full reads of a chat, as the browser timed them (Resource Timing): kept a few per chat. */

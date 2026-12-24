@@ -121,7 +121,7 @@ import { isEnvelopeOnly, parseSessionEnvelopes, type EnvelopeSegment } from '@op
 import { NoActionMark, ProcessFoldRow, ReaderOpenedFolds, carryTurnFold, drawnFoldBody, openTurnFold, turnFoldKey, wordsFoldKey } from './TurnFolds';
 import { RowDisclosureScope, disclosureIds, rowsOpened } from './row-disclosure';
 import { WrittenRepliesProvider, useWrittenReplies } from './written-replies';
-import { noteSessionRowsSettled } from '@/utils/session-open-latency';
+import { noteGrowthDrawn, noteGrowthStep, noteSessionRowsSettled } from '@/utils/session-open-latency';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { ChatCardHoldContext, ChatCardTimesContext, ChatOwnWordsContext } from './chat-card-reply';
 import { cardTimesKept, ownWordsKept, type OwnWords } from './chat-card-reply-model';
@@ -950,6 +950,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const lastScrollAt = useRef(0);
   // This chat in the page's queue of growth steps (growth-turns.ts): one object for its life.
   const growthOwner = useRef({}).current;
+  // When the step now due was first asked for (the open's row says how long its steps waited).
+  const growthAsk = useRef({ key: '', at: 0 });
   // What the window drew, for the session it drew it in (render-window.ts `drawn`).
   const renderWindowDrawn = useRef<{ sid: string; rows: number; tailId?: string } | null>(null);
   // Monotonic render-window start: once computed, only ratchets DOWN (older)
@@ -4002,6 +4004,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const frame = requestAnimationFrame(() => { trimCheckWanted.current = false; setTrimCheck((n) => n + 1); });
     return () => cancelAnimationFrame(frame);
   });
+  useLayoutEffect(() => { if (windowGrowth > 0) noteGrowthDrawn(sessionId, containerRef.current); }, [sessionId, windowGrowth]);
   // The window owes rows above what it drew: the next step after this frame paints, so a key or
   // a click goes between steps, holding the reader's distance from the bottom (the restore above).
   // A step is a transition, drawn in slices: the step that reaches a turn's own first row draws
@@ -4021,6 +4024,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     return whileShown(shownSignal, () => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const key = `${sessionId}:${windowGrowth}`;
+      if (growthAsk.current.key !== key) growthAsk.current = { key, at: performance.now() };
       const step = (): boolean => {
         const since = Date.now() - lastScrollAt.current;
         if (pendingJump.current || since < STEP_SCROLL_QUIET_MS) {
@@ -4029,6 +4033,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         }
         const el = containerRef.current;
         if (el) stepPlace.current = { sid: sessionId, ...takePlace(el, windowBoundOn), step: windowGrowth + 1, growth: true };
+        noteGrowthStep(sessionId, el, heldRows, growthAsk.current.at);
         startTransition(() => setWindowGrowth((n) => n + 1));
         return true;
       };

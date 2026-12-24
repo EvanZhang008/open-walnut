@@ -20,7 +20,7 @@ const lastWords = vi.hoisted(() => [] as Array<() => void>);
 vi.mock('../../web/src/utils/client-budgets', async (orig) => ({ ...(await orig<Record<string, unknown>>()), beforeLastReport: (then: () => void) => { lastWords.push(then); },
   clientBudgets: () => ({ record: budgetRecord,
     afterPaint: (then: (at: number) => void) => { const run = () => then(performance.now()); if (paints.queue) paints.queue.push(run); else run(); } }) }));
-import { beginSessionOpen, noteSessionOpenSource, noteSessionReadHeld, observeSessionOpen, hasVisibleSessionContent, hasReadableOpenRows, sessionOpenStageRecorder, noteFullReadCut, sessionOpenCurrentRecorder, rowsChange, noteSessionRowsSettled } from '../../web/src/utils/session-open-latency';
+import { beginSessionOpen, noteSessionOpenSource, noteSessionReadHeld, observeSessionOpen, hasVisibleSessionContent, hasReadableOpenRows, sessionOpenStageRecorder, noteFullReadCut, sessionOpenCurrentRecorder, rowsChange, noteGrowthDrawn, noteGrowthStep, noteSessionRowsSettled } from '../../web/src/utils/session-open-latency';
 
 const stops: Array<() => void> = [];
 // A panel's cleanup ends its open in a microtask (a left row): it runs before the globals go.
@@ -675,6 +675,50 @@ describe('the chat-current budgets', () => {
     expect(samples('chatCurrent')).toEqual([2_016]);
     expect(rows('current')).toEqual([expect.objectContaining({ ms: 800, drawnMs: 816, settledMs: 2_016, currentMs: 2_016 })]);
     noteSessionRowsSettled('cur-rows', view, null);
+  });
+
+  it('the current row says how the chat drew its older rows: owed at the first step, steps, their time and the wait in it', () => {
+    const h = harness();
+    paints.queue = [];
+    const flush = () => paints.queue!.splice(0).forEach(run => run());
+    beginSessionOpen('cur-grow', 'home-column');
+    stops.push(observeSessionOpen(h.panel, 'cur-grow', () => 'claude'));
+    const view = {};
+    noteSessionRowsSettled('cur-grow', view, false);
+    const read = sessionOpenCurrentRecorder('cur-grow');
+    h.show(); h.paint(100); h.paint(116);
+    read(change); h.paint(132); flush();
+    const at = (ms: number, run: () => void) => { h.paint(ms); run(); };
+    // Asked for at 116, but nothing grows before the first step: its wait is not counted.
+    at(200, () => noteGrowthStep('cur-grow', null, 30, 116));
+    at(240, () => noteGrowthDrawn('cur-grow', null));
+    at(300, () => noteGrowthStep('cur-grow', null, 18, 240));
+    at(330, () => noteGrowthDrawn('cur-grow', null));
+    at(430, () => noteGrowthStep('cur-grow', null, 6, 330));
+    at(450, () => noteGrowthDrawn('cur-grow', null));
+    noteSessionRowsSettled('cur-grow', view, true);
+    h.paint(466); flush();
+    expect(rows('current')).toEqual([expect.objectContaining({ settledMs: 466, currentMs: 466, growthOwedRows: 30, growthSteps: 3, growthMs: 250, growthWaitMs: 160, measurementVersion: 3 })]);
+    // After its end, and for a chat no open waits on, nothing is kept.
+    noteGrowthStep('cur-grow', null, 12, 460);
+    noteGrowthDrawn('no-open', null);
+    expect(rows('current')).toHaveLength(1);
+    noteSessionRowsSettled('cur-grow', view, null);
+  });
+
+  it('an open whose chat owed no rows says nothing of growth, nor of a chat in another panel', () => {
+    const h = harness();
+    beginSessionOpen('cur-grow-none', 'home-column');
+    stops.push(observeSessionOpen(h.panel, 'cur-grow-none', () => 'claude'));
+    const read = sessionOpenCurrentRecorder('cur-grow-none');
+    Object.assign(h.panel, { contains: () => false });
+    const elsewhere = {} as Element;
+    noteGrowthStep('cur-grow-none', elsewhere, 360, 0);
+    noteGrowthDrawn('cur-grow-none', elsewhere);
+    h.show(); h.paint(100); h.paint(116);
+    h.paint(700); read(change); h.paint(716);
+    expect(rows('current')).toHaveLength(1);
+    expect(Object.keys(rows('current')[0] as object).filter((k) => k.startsWith('growth'))).toEqual([]);
   });
 
   it('rows already still at the full read: current at its draw', () => {
