@@ -14,8 +14,9 @@
  *
  * A change with no entry counts as a change of meaning: a forgotten entry costs a notice, never a rule.
  *
- * Nobody computes a hash by hand: tests/core/sessions/instruction-changes-guard.test.ts fails on every
- * changed sentence and prints both entries ready to paste; then `bun scripts/instruction-changes.ts --write`.
+ * Nobody computes a hash by hand: `bun scripts/instruction-changes.ts` (and the test
+ * tests/core/sessions/instruction-changes-guard.test.ts, as a printed hint that never fails for a
+ * missing entry) prints both entries ready to paste for every changed sentence; then `bun scripts/instruction-changes.ts --write`.
  * An entry may stand anywhere, best beside the ones for the same block: only entries that name one same
  * sentence must be in order of time (a wording that changed twice is two entries, applied one after the
  * other). So when two authors add entries at once, a merge that keeps both sides is right in either
