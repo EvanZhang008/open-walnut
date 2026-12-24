@@ -132,11 +132,11 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   })
 
   it.each([
-    ['its box', (first: string) => ({ re: first, reAt: ago(6) })],
-    ['one card of it (a Reply on A1)', (first: string) => ({ re: first, reAt: ago(6), reReplies: ['A1'] })],
+    ['its box', (first: string, reAt: string) => ({ re: first, reAt })],
+    ['one card of it (a Reply on A1)', (first: string, reAt: string) => ({ re: first, reAt, reReplies: ['A1'] })],
   ])('"Yes" typed in #1\'s box (%s) never answers #2\'s decision [Yes, No] (round 3, N1)', async (_way, box) => {
     const { t, first } = await twoRequests(['Yes', 'No'])
-    await store.fileThreadMessage(NODE, { text: 'Yes', via: 'follow-up', at: ago(5), threadId: t.id, ...box(first) })
+    await store.fileThreadMessage(NODE, { text: 'Yes', via: 'follow-up', at: ago(5), threadId: t.id, ...box(first, t.messages.find((m) => m.id === first)!.answer!.at) })
     const after = await read(t.id)
     const reqs = requestsOf(after)
     expect(reqs.find((r) => r.no === 2)!.status).toBe('needs')

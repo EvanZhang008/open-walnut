@@ -122,7 +122,7 @@ describe('4. his later "ok, thanks" and such held replies', () => {
 
   it('typed in their box: his act on that box', () => {
     // The box is read up to the time he saw, as the page sends it (thread-box-follow-up.ts).
-    const f = write(answered(), (x) => file(boxFollowUpOn(get(thanks({ re: 'tm-bed000000031' } as Partial<ThreadMessage>)(x)), { id: 'tm-bed000000031', at: at(6) }, at(9), new Set())), 9)
+    const f = write(answered(), (x) => file(boxFollowUpOn(get(thanks({ re: 'tm-bed000000031' } as Partial<ThreadMessage>)(x)), { id: 'tm-bed000000031', at: at(5) }, at(9), new Set())), 9)
     expect(requestsOf(get(f))[0]!.replies[0]!.acted).toEqual({ at: at(9), how: 'reaction' })
   })
 })
