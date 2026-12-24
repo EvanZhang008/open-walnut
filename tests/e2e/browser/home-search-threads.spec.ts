@@ -259,13 +259,18 @@ for (const width of [1440, 800]) {
     const inc = page.getByTestId('fb-include-completed')
     await expect(threads).toHaveText('Threads (1)', { timeout: 20_000 })
     await expect(inc).toBeVisible()
-    const look = async (key: typeof inc) => key.evaluate((el) => {
-      const s = getComputedStyle(el)
-      const r = el.getBoundingClientRect()
-      return { cls: el.className, bg: s.backgroundColor, border: s.borderTopColor, weight: s.fontWeight, size: s.fontSize, pad: s.paddingLeft, h: Math.round(r.height), top: Math.round(r.top), w: Math.round(r.width) }
+    // Both keys in one read, once the search has settled: read one after the other while the row was still taking its place,
+    // the same row gave two tops (144 and 46, 2026-12-24).
+    await expect(page.getByTestId('todo-search-pending')).toHaveCount(0, { timeout: 20_000 })
+    const { a, b } = await page.evaluate(() => {
+      const look = (id: string) => {
+        const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!
+        const s = getComputedStyle(el)
+        const r = el.getBoundingClientRect()
+        return { cls: el.className, bg: s.backgroundColor, border: s.borderTopColor, weight: s.fontWeight, size: s.fontSize, pad: s.paddingLeft, h: Math.round(r.height), top: Math.round(r.top), w: Math.round(r.width) }
+      }
+      return { a: look('fb-include-completed'), b: look('fb-threads-toggle') }
     })
-    const a = await look(inc)
-    const b = await look(threads)
     const row = await page.locator('.fb-row-chips').evaluate((el) => Math.round(el.getBoundingClientRect().width))
     const column = await page.locator('.todo-panel').first().evaluate((el) => Math.round(el.getBoundingClientRect().width))
     const leadEl = page.locator('.fb-row-lead')
