@@ -194,8 +194,11 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       const q = await asked()
       await store.patchThread(NODE, q.thread.id, { state: 'answered', done: true, reply: SENT }, by())
       expect((await status(q.thread.id)).thread).toBe('done')
-      await new Promise((r) => { setTimeout(r, 5) })
-      await store.patchThread(NODE, q.thread.id, { state: 'answered', reply: `${SENT} It costs 40 more.` }, by())
+      // A minute later by the clock: the store orders replies by their times.
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 60_000 })
+      try {
+        await store.patchThread(NODE, q.thread.id, { state: 'answered', reply: `${SENT} It costs 40 more.` }, by())
+      } finally { vi.useRealTimers() }
       expect((await status(q.thread.id)).thread).toBe('read')
     })
 
