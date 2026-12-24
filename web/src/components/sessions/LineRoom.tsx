@@ -9,6 +9,7 @@
  * a chat opened at rest looks as it always did. Give it a `key` where a view shows another session.
  */
 import { Children, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { frameLater } from '@/utils/frame-later';
 import '@/styles/session-working.css';
 
 export function LineRoom({ children }: { children?: ReactNode }) {
@@ -22,6 +23,8 @@ export function LineRoom({ children }: { children?: ReactNode }) {
     if (!el || typeof ResizeObserver === 'undefined') return;
     let width = 0;
     let height = 0;
+    // On the next frame: the chat watches the row this place is in, and a lower place inside the delivery changes that row's size.
+    const keep = frameLater(() => { if (place.current) place.current.style.minHeight = `${height}px`; });
     const read = new ResizeObserver(([entry]) => {
       const box = entry?.borderBoxSize?.[0];
       // No line now, or a hidden column: the place keeps the height it has.
@@ -29,10 +32,10 @@ export function LineRoom({ children }: { children?: ReactNode }) {
       // Another width wraps the line another way: its height there counts from now.
       height = Math.abs(box.inlineSize - width) > 1 ? box.blockSize : Math.max(height, box.blockSize);
       width = box.inlineSize;
-      if (place.current) place.current.style.minHeight = `${height}px`;
+      keep();
     });
     read.observe(el);
-    return () => read.disconnect();
+    return () => { read.disconnect(); keep.cancel(); };
   }, [drawn]);
   if (!drawn && !line) return null;
   return (
