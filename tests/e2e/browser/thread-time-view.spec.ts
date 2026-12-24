@@ -14,7 +14,7 @@ import { send } from './thread-reply-card-helpers'
 import { FLAGS as LOOK_FLAGS, T, barBottom, cleanLook, scroller, seedLook, setScroll, shot, type Look } from './thread-look-helpers'
 
 /** With what a card of today is drawn by, beside the helper's own list: every message's keys at its foot, each card its Acknowledge. */
-const FLAGS = [...LOOK_FLAGS, 'threads_keys_below', 'threads_ack_every_card', 'threads_holding_ack', 'ask_threads', 'threads_card_reasons', 'threads_reply_said', 'threads_compact_ask', 'threads_explicit_open', 'threads_followup_joins', 'threads_apart_own_card']
+const FLAGS = [...LOOK_FLAGS, 'threads_keys_below', 'threads_ack_every_card', 'threads_holding_ack', 'ask_threads', 'threads_card_reasons', 'threads_reply_said', 'threads_compact_ask', 'threads_explicit_open', 'threads_followup_joins', 'threads_apart_own_card', 'threads_requests', 'threads_leave_at_once']
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 /** The one decision of the lead's own, with choices. */
 const PATH_THREAD = 'th-0ff500000000'
@@ -24,6 +24,8 @@ const GATE_THREAD = 'th-0ffa00000000'
 const CLOSED = ['th-0ff600000000', 'th-0ff700000000']
 /** At work, with an update he has not read, and one at work with nothing for him. */
 const AT_WORK = { news: 'th-0ff800000000', quiet: 'th-0ff900000000' }
+/** The server's switches as they are for someone with every experiment on: each reply is kept under the question it answers, and each thread's status is served. */
+const SERVER_ON = Object.fromEntries(['threads_ack_stays', 'threads_conversation_status', 'threads_requests', 'threads_reply_said', 'threads_kept_by_walnut', 'threads_card_stream', 'threads_one_matter', 'threads_box_input', 'threads_holding_ack', 'threads_followup_joins', 'threads_explicit_open', 'threads_join_later', 'threads_line_words_current', 'threads_ask_is_needs', 'threads_done_has_result', 'threads_apart_own_card', 'threads_ack_every_card', 'ack_means_known'].map((id) => [id, true]))
 let look: Look | undefined
 test.setTimeout(240_000)
 let release: RestoreServerFlags | undefined
@@ -34,7 +36,7 @@ test.beforeAll(async ({ request }) => {
     { ...thread(AT_WORK.quiet, 'Tool shed', [q(171, 'Is the shed painted?', 'One coat is on.', true)], 41), state: 'working' },
     ...CLOSED.map((id, i) => ({ ...thread(id, `Compost bin ${i + 1}`, [q(240 - i, `Is bin ${i + 1} turned?`, `Bin ${i + 1} is turned.`, true)], 120), closed: { how: 'acked', at: new Date(Date.now() - 100 * 60_000).toISOString(), by: 'user' } }))])
   // The server keeps what an Acknowledge changed, so his Undo can name it; and serves each thread's status, which the cards go by.
-  release = await holdServerFlags(request, (await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))).walnutHome, { threads_ack_stays: true, threads_conversation_status: true })
+  release = await holdServerFlags(request, (await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))).walnutHome, SERVER_ON)
 })
 test.afterAll(async ({ request }) => { await release?.(request); await cleanLook(request, look) })
 
@@ -227,6 +229,41 @@ test('words begun on a decision wait there; Clear all leaves one line; what he o
   await one.getByTestId('thread-time-fold').click()
   await framesDrawn(page, 10)
   expect(Math.abs((await one.boundingBox())!.y - y), 'folded where it stood').toBeLessThan(2)
+})
+
+test('an answer written on the thread is in the question it answers; what he looks at stands still as more comes', async ({ page, request }) => {
+  await preparePage(page, { width: 1440, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
+  await openLead(page, look!.project, T.pond)
+  await at(page, 'org-threads-view-time').click()
+  await at(page, 'org-threads-time-conversation').click()
+  const base = `/api/v1/tasks/${look!.lead}/threads`
+  const { thread } = await send<{ thread: { id: string } }>(request, 'post', base, { text: 'Is the lock mended?' })
+  const lock = items(page).and(page.locator(`[data-thread-id="${thread.id}"]`))
+  await expect(lock.first()).toBeAttached({ timeout: 30_000 })
+  const say = async (reply: string, state: string) => {
+    await send(request, 'patch', `${base}/${thread.id}`, { reply, state })
+    await expect(lock.filter({ hasText: reply })).toHaveCount(1, { timeout: 30_000 })
+    await framesDrawn(page, 10)
+  }
+  await say('It sticks, a locksmith is asked.', 'working')
+  await expect(lock, 'the question and its answer are one item').toHaveCount(1)
+  // He reads further down: longer words there move nothing he looks at, and the dot at the top says so.
+  const bed = items(page).and(page.locator(`[data-thread-id="${T.beds[30]!}"]`)).first()
+  await bed.scrollIntoViewIfNeeded()
+  await bed.hover()
+  await expect(at(page, 'thread-feed-top-dot')).toHaveCount(0)
+  const y = (await bed.boundingBox())!.y
+  await say('A locksmith comes at three. He brings a new cylinder. It takes half an hour, and the old keys do not fit after that. Keep the spare key at hand until he is done.', 'answered')
+  await expect(lock).toHaveCount(1)
+  expect(Math.abs((await bed.boundingBox())!.y - y), 'what he reads stands still').toBeLessThan(2)
+  await expect(at(page, 'thread-feed-top-dot'), 'newer words in one he had are said at the top').toBeVisible()
+  await setScroll(page, 0)
+  await framesDrawn(page, 8)
+  await shot(page, at(page, 'org-threads').first(), 'answer-in-its-question')
+  await expect(lock.first()).toContainText('Is the lock mended?')
+  await lock.first().getByRole('button', { name: 'Acknowledge', exact: true }).click()
+  await expect(lock.first()).toHaveClass(/is-greyed/)
+  await expect(lock.first().getByRole('button', { name: 'Undo', exact: true })).toBeVisible()
 })
 
 for (const width of [1440, 390, 320]) {

@@ -17,6 +17,27 @@ const heat = thread('heat', [said('m1', 1500, 'Why the alarm?', 'Still looking i
 const quote = thread('quote', [said('m3', 60, 'Are the quotes in?', 'Both are in.')]);
 const water = thread('water', [said('m4', 20, 'Move the watering to six')], { state: 'working' });
 
+describe('an answer the node wrote on the thread', () => {
+  const reply = (id: string, min: number, text: string, kind = 'answer') => ({ id, name: id, at: ago(min), filedAt: ago(min), text, kind, from: 'summary', placed: true });
+  const asked = (id: string, min: number, text: string, replies: unknown[]) => ({ ...said(id, min, text), replies });
+  const itemsOf = (t: OrgThread) => byConversation([t], NONE, NOW, FACTS);
+
+  it('is in the item of the question it answers, once, with its Acknowledge; not a second item over a question with no answer', () => {
+    const lock = thread('lock', [asked('m7', 30, 'Is the lock mended?', [reply('A1', 20, 'It sticks.', 'working'), reply('A2', 5, 'A locksmith comes at three.')])], { reply: 'A locksmith comes at three.', replyAt: ago(5) });
+    const list = itemsOf(lock);
+    expect(list.map((c) => [c.b?.messages.map((m) => m.text), c.b?.text, c.his, c.read])).toEqual([[['Is the lock mended?'], 'A locksmith comes at three.', false, false]]);
+    expect(list[0]!.at).toBe(ago(5));
+    expect(list[0]!.b?.ack).toBeTruthy();
+    // The same item as before its answer came: it stays where he has it.
+    expect(itemsOf(thread('lock', [asked('m7', 30, 'Is the lock mended?', [])], { state: 'working' })).map((c) => c.id)).toEqual(list.map((c) => c.id));
+  });
+
+  it('under a question that has its answer it is more news: an item of its own', () => {
+    const bed = thread('bed', [{ ...said('m8', 90, 'When is it planted?', 'Next week.', true), replies: [reply('A1', 89, 'Next week.'), reply('A2', 5, 'The frame is wet.')] }], { reply: 'The frame is wet.', replyAt: ago(5) });
+    expect(itemsOf(bed).map((c) => c.b?.text)).toEqual(['The frame is wet.', 'Next week.']);
+  });
+});
+
 describe('by conversation', () => {
   const list = byConversation([quote, heat, water], NONE, NOW, FACTS);
 

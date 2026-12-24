@@ -159,8 +159,8 @@ function useKept(whole: RefObject<Map<string, string | undefined>>): (c: Convers
   };
 }
 
-/** Each list as last drawn, for as long as the page lives (thread-cards-tree-model.ts keeps his place the same way): its order, what he sent from it, which were his own words, and which he has not had in view. */
-interface Left { place: Placed; sent: Sent[]; his: ReadonlyMap<string, boolean>; unseen: ReadonlySet<string> }
+/** Each list as last drawn, for as long as the page lives (thread-cards-tree-model.ts keeps his place the same way): its order, what he sent from it, when each one's words for him came, and which he has not had in view. */
+interface Left { place: Placed; sent: Sent[]; news: ReadonlyMap<string, string>; unseen: ReadonlySet<string> }
 const leftIn = new Map<string, Left>();
 const keepLeft = (list: string, left: Left): void => {
   leftIn.delete(list);
@@ -204,13 +204,13 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
   const byId = useMemo(() => new Map(list.map((c) => [c.id, c])), [list]);
   const drawn = place.order.slice(0, count + place.added).map((id) => byId.get(id)!);
   const more = place.order.length > drawn.length;
-  // What is new to him since the order was made (a conversation that came in, a reply to words of his), until he has had it in view.
-  const seen = useRef<ReadonlyMap<string, boolean> | null>(left?.his ?? null);
+  // What is new to him since the order was made (a conversation that came in, a reply to words of his, newer words in one he had), until he has had it in view.
+  const seen = useRef<ReadonlyMap<string, string> | null>(left?.news ?? null);
   const [unseen, unseenNow, setUnseen] = useHeldState<ReadonlySet<string>>(() => left?.unseen ?? new Set<string>(), (held, next) => (held.size === next.size && [...next].every((id) => held.has(id)) ? held : next));
   useLayoutEffect(() => {
     const before = seen.current;
-    seen.current = new Map(list.map((c) => [c.id, c.his]));
-    const news = before ? list.filter((c) => !c.read && !c.his && before.get(c.id) !== false).map((c) => c.id) : [];
+    seen.current = new Map(list.map((c) => [c.id, c.his ? '' : c.at]));
+    const news = before ? list.filter((c) => !c.read && !c.his && before.get(c.id) !== c.at).map((c) => c.id) : [];
     setUnseen(new Set([...unseenNow.current, ...news]));
   }, [list]);
   const whole = useRef(new Map<string, string | undefined>());
@@ -229,7 +229,7 @@ export function ConversationList({ threads, root, handle, from, name, ...item }:
     if (el) jumpTo(el, { block: 'nearest' });
     sent.current = sent.current.map((s, i) => ({ ...s, ...(place.shown[i] ? { id: place.shown[i] } : {}) }));
   });
-  useLayoutEffect(() => keepLeft(name, { place, sent: sent.current, his: seen.current ?? new Map(), unseen: unseenNow.current }));
+  useLayoutEffect(() => keepLeft(name, { place, sent: sent.current, news: seen.current ?? new Map(), unseen: unseenNow.current }));
   // Each time he comes back to the page (Home stays mounted behind the others) the read ones are lines again.
   const shown = useContext(RouteShownSignalContext);
   useEffect(() => shown?.watch((on) => {

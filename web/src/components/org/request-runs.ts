@@ -91,6 +91,28 @@ function storedUnder(m: Msg): ThreadReply | undefined {
 }
 
 /**
+ * A question with no answer of its own and the node's update stored under it, as one box: the question's, with
+ * the update's words, its time and its Acknowledge, where the update stood. For a view whose every box stands
+ * alone (the Time view: 2026-12-24, a question read "WIP" under the update that answered it). An update under a
+ * question that has its answer is more news, and stays a box of its own. Pure.
+ */
+export function withUpdatesUnder(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): CardBoxes<OrgThreadMessage> {
+  const byId = new Map((t.messages as readonly Msg[]).map((m) => [m.id, m]));
+  const all = [...boxes.open, ...boxes.earlier];
+  const under = new Map<Box, Box>();
+  for (const u of all) {
+    if (u.kind !== 'update' || !u.text?.trim()) continue;
+    const words = flat(u.text);
+    const q = all.find((b) => b.messages.length > 0 && !b.text?.trim() && !b.live && b.messages.some((m) => (byId.get(m.id)?.replies ?? []).some((r) => flat(r.text) === words)));
+    if (q && !under.has(q)) under.set(q, u);
+  }
+  if (!under.size) return boxes;
+  const asked = new Map([...under].map(([q, u]) => [u, q]));
+  const put = (list: readonly Box[]): Box[] => list.filter((b) => !under.has(b)).map((u) => { const q = asked.get(u); return q ? { ...u, key: q.key, kind: 'answer', messages: q.messages, ...(q.asked ? { asked: q.asked } : {}) } : u; });
+  return { ...boxes, open: put(boxes.open), earlier: put(boxes.earlier) };
+}
+
+/**
  * The read boxes with the Response each of his messages got (2026-12-23, the user's card: three of his messages opened
  * from Load earlier, none with what was answered). An answer the thread stores only as a reply under his message is that
  * message's Response, and the read update that says the same words is not drawn a second time. Pure.

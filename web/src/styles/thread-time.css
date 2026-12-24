@@ -15,12 +15,12 @@
 .thread-time-item.is-line { padding: 0; border-color: transparent; background: none; }
 .thread-time-item.is-line + .thread-time-item.is-line { margin-top: -8px; }
 .thread-time-item.is-read { color: var(--fg-muted); }
-/* Greyed at his press: the whole item, never a grey block inside a white one. */
-/* Its time is in its head: beside the label's keys it was cut to a digit, and at 320 px they ran out of the list. */
-.thread-time-item.is-greyed:not(.is-kept) .org-thread-entry-by { display: none; }
+/* Its time is in its head, once (the whole of it on hover): at its foot too, it was cut to a digit beside the label's keys. */
+.thread-time-item .org-thread-entry-by { display: none; }
 /* Past the stay it keeps the stay's look (thread-ack-stay.css), so nothing on it changes but its keys. */
 .thread-time-item.is-kept .org-thread-words { color: var(--ack-stay-words); }
 .thread-time-item.is-kept .org-thread-bubble { background-color: var(--ack-stay-line); }
+/* Greyed at his press: the whole item, never a grey block inside a white one. */
 .thread-time-item.is-greyed { background: var(--ack-stay-ground); border-color: transparent; color: var(--ack-stay-words); }
 /* The mark a jump leaves a moment, as a card has it (org-threads.css .org-thread.is-focused): grey is what he read. */
 .thread-time-item.is-focused { box-shadow: 0 0 0 2px var(--accent); }
@@ -34,7 +34,7 @@
 .thread-time-name { flex: 1 1 0; min-width: 0; font-size: var(--font-size-lg); font-weight: 600; }
 .thread-time-fold { flex: none; margin: 0 -10px 0 -8px; }
 .thread-time-item:not(.is-read, .is-greyed) .thread-time-name { color: var(--fg); }
-.thread-time-when { color: var(--fg-muted); font-size: var(--font-size-xs); white-space: nowrap; }
+.thread-time-when { min-width: 52px; text-align: end; color: var(--fg-muted); font-size: var(--font-size-xs); white-space: nowrap; }
 
 /* Never cut to give the name room (header-fit.css cuts a subtitle): it is what this view goes by. */
 .thread-time-head > .thread-time-when[data-fit-sub] { flex: none; max-width: none; overflow: visible; }
@@ -66,7 +66,7 @@
 .thread-time-line { width: 100%; min-height: 32px; padding: 0 14px 0 6px; border-radius: var(--radius-md); color: var(--fg-muted); }
 .thread-time-line:hover { background: var(--bg-hover); }
 .thread-time-line .wn-disclosure-label { flex: 1 1 0; display: flex; gap: 8px; min-width: 0; overflow: hidden; text-align: start; }
-.thread-time-line-name { flex: 0 1 auto; max-width: 45%; font-weight: 500; }
+.thread-time-line-name { flex: 0 1 auto; max-width: 65%; font-weight: 500; }
 .thread-time-line-words { flex: 1 1 0; }
 .thread-time-line-name, .thread-time-line-words { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
