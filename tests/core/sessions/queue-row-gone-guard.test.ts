@@ -36,6 +36,7 @@ const SITES: Record<string, { treats: Treats; how: string }> = {
   'src/core/sessions/send-now.ts deliveryWaitOf': { treats: 'no-resend', how: 'a status read: a row the host holds reads as no longer queued here (null)' },
   'src/providers/daemon-connection.ts relayedRowOvertakenByStop': { treats: 'no-resend', how: 'answers the companion "not stopped" for a row not here' },
   'src/core/sessions/host-lifecycle.ts queuedRowOf': { treats: 'no-resend', how: 'the host\'s answer to its leader of where one row is (the reply sweep asks it a day on)' },
+  'src/core/routines/trigger-fire-text.ts rowWasRead': { treats: 'no-resend', how: 'a read only: a row not here counts as read only when the delivery ledger says so; a row a host holds reads as unread, so the next fire is whole; nothing is sent again' },
   'src/web/routes/quick-input-v1.ts wentInSince': { treats: 'no-resend', how: 'answers a repeat of the quick bar "already delivered"; sends nothing again' },
 }
 
