@@ -111,7 +111,7 @@ dq_in_use() {
 # which is that long or up to a minute more after the last key or click (each one earns a minute),
 # held for WALNUT_DEPLOY_QUIET_SETTLE_SECS (90, as the runner's DQ_USE_SETTLE: a late post or a day file
 # folded past 1 MB reads idle until the next post) so a reading between two posts is not taken for a pause. It waits at most WALNUT_DEPLOY_QUIET_MAX_SECS (1200) and then restarts
-# anyway, saying so. A Deploy-Urgent commit (WALNUT_DEPLOY_URGENT, set by the runner) and a forced
+# anyway, saying so (a dictation may hold it longer: dq_take_holds). A Deploy-Urgent commit (WALNUT_DEPLOY_URGENT, set by the runner) and a forced
 # deploy never wait. Production keeps serving the whole time. A wait that held sets DQ_QUIET_HELD=1, and
 # dev-prod.sh then reads its holds before it again (a move, a freeze, a full wake: the Mac may have
 # slept meanwhile). Right before the switch, dq_quiet_recheck reads the input once more and waits again
@@ -144,6 +144,24 @@ dq_quiet_left() {
   if (( last > 0 && last + DQ_QUIET_GAP - now > left )); then left=$(( last + DQ_QUIET_GAP - now )); fi
   printf '%s' "$left"
 }
+# A dictation holds the stop past both of those: until it ends, and DQ_QUIET more for its last words to
+# land (2026-12-24, Walnut VP: 4 of 5 restarts that hit his input cut a dictation; nobody can pause in the
+# middle of a sentence). At the longest until WALNUT_DEPLOY_TAKE_GAP_SECS (1800; 0: as typing) after the
+# last restart; when that is over as this deploy first waits for one, half of it from then (a last restart
+# hours ago would leave it no time at all).
+DQ_TAKE_GAP="${WALNUT_DEPLOY_TAKE_GAP_SECS:-1800}"; [[ "$DQ_TAKE_GAP" =~ ^[0-9]+$ ]] || DQ_TAKE_GAP=1800; DQ_TAKE_GAP=$(( 10#$DQ_TAKE_GAP ))
+# 0 while a dictation may hold the stop longer than typing. Sets DQ_TAKE_UNTIL, that wait's end. Never in $( ).
+dq_take_holds() {
+  local now last
+  (( DQ_TAKE_GAP > 0 )) || return 1
+  if [[ -n "$(dq_moving take)" ]]; then DQ_TAKE_SEEN=$SECONDS
+  elif [[ -z "${DQ_TAKE_SEEN-}" ]] || (( SECONDS - DQ_TAKE_SEEN >= DQ_QUIET )); then return 1; fi
+  now="$(date +%s)"; last="$(dq_last_restart "$now")"
+  [[ -n "${DQ_TAKE_FIRST-}" ]] || DQ_TAKE_FIRST=$now
+  DQ_TAKE_UNTIL=$(( last + DQ_TAKE_GAP ))
+  (( DQ_TAKE_UNTIL > DQ_TAKE_FIRST )) || DQ_TAKE_UNTIL=$(( DQ_TAKE_FIRST + DQ_TAKE_GAP / 2 ))
+  (( now < DQ_TAKE_UNTIL ))
+}
 dq_span() { if (( $1 >= 60 )); then printf '%d min' $(( $1 / 60 )); else printf '%d s' "$1"; fi; }
 # The gap before the restart (dq_hold_gap) reads the input too in its last minute, so a pause that already
 # holds as it ends is not timed again from there: with nobody at it every deploy waited 40 s more after its
@@ -172,7 +190,7 @@ dq_wait_quiet() {
   DQ_QUIET_WAITED=$(( ${DQ_QUIET_WAITED:-0} + SECONDS - s ))
 }
 dq_wait_quiet_for() {
-  local urgent="${WALNUT_DEPLOY_URGENT-}" start=$SECONDS quiet_since="" r age src held=0 poll fix max="$1"
+  local urgent="${WALNUT_DEPLOY_URGENT-}" start=$SECONDS quiet_since="" r age src held=0 poll fix max="$1" take=0
   unset WALNUT_DEPLOY_URGENT
   DQ_QUIET_HELD=0; DQ_QUIET_PAUSED=0
   if [[ -n "${DQ_QUIET_SINCE-}" ]] && (( SECONDS - ${DQ_QUIET_SEEN:-0} <= 20 )); then quiet_since=$DQ_QUIET_SINCE; fi
@@ -206,8 +224,19 @@ dq_wait_quiet_for() {
       echo "Deploy deferred: an urgent commit landed while the restart waited for a pause (${fix}); the queue builds again with it now." >&2
       exit 76
     fi
-    if (( SECONDS - start >= max )); then
+    if (( SECONDS - start >= max )) && dq_take_holds; then
+      if (( take == 0 )); then
+        take=1; held=1; DQ_QUIET_HELD=1
+        echo "A dictation is running: the restart waits for it to end, until $(dq_clock "$DQ_TAKE_UNTIL") at the latest; the running server keeps serving." >&2
+        dq_hold_set "for a dictation to end, until $(dq_utc "$DQ_TAKE_UNTIL") at the latest; the running server keeps serving"
+      fi
+    elif (( SECONDS - start >= max )); then
       dq_hold_clear
+      if (( take == 1 )); then
+        if [[ -n "$(dq_moving take)" ]]; then echo "The dictation still runs after $(dq_span "$(( SECONDS - start ))"), as long as one may hold a restart: it goes now." >&2
+        else echo "The dictation ended: the restart goes on, after $(dq_span "$(( SECONDS - start ))")." >&2; fi
+        return 0
+      fi
       echo "No pause of $(dq_span "$DQ_QUIET") in the input came in $(dq_span "$max") of waiting: the restart goes now." >&2
       return 0
     fi
@@ -232,7 +261,7 @@ dq_quiet_seen() {
   [[ "$age" =~ ^[0-9]+$ ]] && (( age < DQ_QUIET )) || return 1
   DQ_QUIET_BACK="$age $src"
 }
-dq_quiet_back() { dq_use_back || { dq_quiet_seen && (( $(dq_quiet_left "$(( DQ_QUIET_MAX - ${DQ_QUIET_WAITED:-0} ))") > 0 )); }; }
+dq_quiet_back() { dq_use_back || { dq_quiet_seen && { (( $(dq_quiet_left "$(( DQ_QUIET_MAX - ${DQ_QUIET_WAITED:-0} ))") > 0 )) || dq_take_holds; }; }; }
 dq_quiet_recheck() {
   local age src left
   DQ_QUIET_HELD=0
@@ -240,11 +269,12 @@ dq_quiet_recheck() {
   dq_quiet_seen || return 0
   read -r age src <<< "$DQ_QUIET_BACK"
   left="$(dq_quiet_left "$(( DQ_QUIET_MAX - ${DQ_QUIET_WAITED:-0} ))")"
-  if (( left <= 0 )); then
+  if (( left <= 0 )) && ! dq_take_holds; then
     echo "Someone is using Walnut again ($(dq_input_where "$src"), ${age} s ago), but the restart has waited as long as it may already: it goes now." >&2
     return 0
   fi
-  echo "Someone came back to Walnut ($(dq_input_where "$src"), ${age} s ago) just before the restart: it waits for a pause again, $(dq_span "$left") at most." >&2
+  if (( left <= 0 )); then left=0
+  else echo "Someone came back to Walnut ($(dq_input_where "$src"), ${age} s ago) just before the restart: it waits for a pause again, $(dq_span "$left") at most." >&2; fi
   dq_wait_quiet "$left"
 }
 

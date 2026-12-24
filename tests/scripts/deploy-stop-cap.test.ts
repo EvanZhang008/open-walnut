@@ -27,6 +27,8 @@ function run(body: string, holds: ReadonlyArray<readonly [string, string]> = [DI
         PATH: process.env.PATH, HOME: dir, TMPDIR: dir, WALNUT_DEPLOY_QUEUE_DIR: path.join(dir, 'q'), WALNUT_DEPLOY_MOVES_DIR_TEST: path.join(dir, 'moves'),
         WALNUT_DEPLOY_STOP_MAX_SECS: '4', WALNUT_DEPLOY_STOP_BUSY_SECS: '900', WALNUT_DEPLOY_IN_USE_TEST: '0 web', WALNUT_DEPLOY_LOAD_TEST: '9999',
         WALNUT_DEPLOY_QUIET_POLL_SECS: '1', WALNUT_DEPLOY_STOP_BUSY_POLL_SECS: '1', WALNUT_DEPLOY_MOVE_POLL_SECS: '1',
+        // 0: a dictation holds as typing does; its own longer hold has its own test below.
+        WALNUT_DEPLOY_TAKE_GAP_SECS: '0',
         ...extra,
       },
     })
@@ -89,6 +91,35 @@ describe('one cap over every wait before the stop', () => {
     expect(run(`${restarted}; dq_quiet_back && echo HELD`, [DICTATION], { ...env, WALNUT_DEPLOY_QUIET_GAP_SECS: '600' }).out).toContain('HELD')
     expect(run(`${restarted}; dq_stop_clock; WALNUT_DEPLOY_URGENT=leak; dq_wait_quiet; echo STOPS`, [DICTATION], { ...env, WALNUT_DEPLOY_QUIET_GAP_SECS: '600' }).secs).toBeLessThan(5)
   })
+
+  // 2026-12-24: 4 of 5 restarts that hit his input cut a dictation, one that had run past the 15 minutes typing gets.
+  it('a dictation holds the restart past what typing may: until it ends, or half an hour after the last restart', () => {
+    const ago = (s: number) => `mkdir -p "$(dq_dir)"; echo $(( $(date +%s) - ${s} )) > "$(dq_dir)/last-restart"`
+    const end = (s: number) => `{ sleep ${s}; rm "$WALNUT_DEPLOY_MOVES_DIR_TEST/stt-take-1"; } & `
+    const waits = 'dq_stop_clock; dq_hold_moves; dq_wait_quiet; [[ "$DQ_QUIET_HELD" == 0 ]] || dq_hold_moves; dq_quiet_recheck; [[ -e "$WALNUT_DEPLOY_MOVES_DIR_TEST/stt-take-1" ]] && echo CUT; echo STOPS'
+    const env = { WALNUT_DEPLOY_IN_USE_TEST: 'idle', WALNUT_DEPLOY_STOP_MAX_SECS: '1', WALNUT_DEPLOY_QUIET_SECS: '2', WALNUT_DEPLOY_QUIET_SETTLE_SECS: '5', WALNUT_DEPLOY_QUIET_GAP_SECS: '1', WALNUT_DEPLOY_TAKE_GAP_SECS: '1800' }
+    const ends = run(`${ago(1000)}; ${end(6)}${waits}`, [DICTATION], env)
+    expect(ends.out).toContain('A dictation is running: the restart waits for it to end')
+    expect(ends.out).toMatch(/The dictation ended: the restart goes on, after \d+ s\.\n(.*\n)*STOPS/)
+    expect(ends.out).not.toContain('CUT')
+    expect(ends.secs).toBeGreaterThanOrEqual(7)   // its last words get WALNUT_DEPLOY_QUIET_SECS more
+    // Its own end: counted from the last restart, or from the first wait for it when that restart is long ago.
+    const over = run(`${ago(10)}; ${waits}`, [DICTATION], { ...env, WALNUT_DEPLOY_TAKE_GAP_SECS: '14' })
+    expect(over.out).toMatch(/The dictation still runs after \d+ s, as long as one may hold a restart: it goes now\.\n(.*\n)*CUT\nSTOPS/)
+    expect(over.secs).toBeGreaterThanOrEqual(3)
+    expect(over.secs).toBeLessThan(13)   // one bound over every look, never a second one right before the switch
+    expect(run(`${ago(5000)}; dq_take_holds; echo "LEFT=$(( DQ_TAKE_UNTIL - $(date +%s) ))"`, [DICTATION], env).out).toMatch(/LEFT=(900|899)/)
+    expect(run(`${ago(1200)}; dq_take_holds; echo "LEFT=$(( DQ_TAKE_UNTIL - $(date +%s) ))"`, [DICTATION], env).out).toMatch(/LEFT=(600|599)/)
+    expect(run(`${ago(600)}; dq_take_holds; echo "LEFT=$(( DQ_TAKE_UNTIL - $(date +%s) ))"`, [DICTATION], env).out).toMatch(/LEFT=(1200|1199)/)
+    // Typing gets no more than before, and a dictation begun right before the switch holds it with that cap used up.
+    expect(run(`${ago(1000)}; ${waits}`, [], { ...env, WALNUT_DEPLOY_IN_USE_TEST: '0 web' }).secs).toBeLessThan(7)
+    const late = run(`${ago(1000)}; DQ_STOP_BY=1; DQ_QUIET_WAITED=500; dq_quiet_back && echo HELD; ${end(3)}dq_quiet_recheck; echo "AGAIN=$DQ_QUIET_HELD"`, [DICTATION], env)
+    expect(late.out).toMatch(/HELD\n(.*\n)*The dictation ended(.*\n)*AGAIN=1/)
+    // An urgent fix waits for none, in any of the looks.
+    expect(run(`${ago(1000)}; WALNUT_DEPLOY_URGENT=leak; dq_stop_clock; ${waits.replace('dq_stop_clock; ', '')}`, [DICTATION], { ...env, WALNUT_DEPLOY_STOP_MAX_SECS: '30' }).secs).toBeLessThan(4)
+    // The Mac slept, or a freeze held the stop, in the middle: a dictation after it has its time again.
+    expect(run(`${ago(5000)}; DQ_TAKE_FIRST=$(( $(date +%s) - 4000 )); dq_take_holds || echo OVER; dq_stop_clock; dq_take_holds && echo AGAIN`, [DICTATION], env).out).toMatch(/OVER\nAGAIN/)
+  }, 90_000)
 
   it('a sleeping Mac or a freeze that held the stop starts the cap again, the wait for a pause included; one that did not hold does not', () => {
     const dev = fs.readFileSync(path.join(ROOT, 'scripts/dev-prod.sh'), 'utf8')

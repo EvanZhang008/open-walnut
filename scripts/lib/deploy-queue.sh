@@ -195,7 +195,7 @@ DQ_STOP_MAX="${WALNUT_DEPLOY_STOP_MAX_SECS:-180}"
 [[ "$DQ_STOP_MAX" =~ ^[0-9]+$ ]] && DQ_STOP_MAX=$(( 10#$DQ_STOP_MAX )) || DQ_STOP_MAX=180
 DQ_STOP_BY=""
 # Started again after a freeze or a sleeping Mac held the stop: the waits before it count no more.
-dq_stop_clock() { DQ_STOP_BY=$(( $(date +%s) + DQ_STOP_MAX )); DQ_QUIET_WAITED=0; }
+dq_stop_clock() { DQ_STOP_BY=$(( $(date +%s) + DQ_STOP_MAX )); DQ_QUIET_WAITED=0; DQ_TAKE_FIRST=""; DQ_TAKE_SEEN=""; }
 # How long a wait with a bound of its own of $1 s may still last: all of it before dq_stop_clock ran.
 dq_stop_left() {
   local left by="$DQ_STOP_BY" wake
@@ -379,9 +379,11 @@ dq_hold_moves() {
   while :; do
     kind=move; by=$(( start + DQ_MOVE_HOLD ))
     if dq_is_take "$moving"; then kind=take; by=$(( now + $(dq_stop_left "$(( by - now ))") )); fi
+    # An urgent commit waits for no dictation (dq_wait_quiet_for).
+    if [[ "$kind" == take && -n "${WALNUT_DEPLOY_URGENT-}${DQ_QUIET_URGENT-}" ]]; then dq_log "Deploy-Urgent: the restart does not wait for $moving"; dq_hold_clear; return 0; fi
     if (( now >= by )); then
       # A dictation's longer wait is the one for a pause (dq_wait_quiet, dq_quiet_recheck), which reads it too.
-      if [[ "$kind" == take ]]; then dq_log "a dictation still runs ($moving) and the $(( DQ_STOP_MAX / 60 )) min for it are used up: only the wait for a pause may hold the restart longer"
+      if [[ "$kind" == take ]]; then dq_log "a dictation still runs ($moving) and the $(( DQ_STOP_MAX / 60 )) min for it are used up: only the wait for a pause and for its end may hold the restart longer"
       elif [[ -z "$said" ]]; then dq_log "production runs a move ($moving), but the restart has waited $(( DQ_STOP_MAX / 60 )) min already: production stops, and the move runs again after the restart"
       else dq_log "the move ($moving) still runs at the end of its $(( by - start ))s hold: production stops, and the move runs again after the restart"; fi
       dq_hold_clear; return 0
