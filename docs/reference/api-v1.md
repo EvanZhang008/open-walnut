@@ -1506,8 +1506,9 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   as sent), as long as a numbered reply on the card holds them; else they stay under it, their only copy.
   `400` for a time later than the newest reply there. `409 thread_changed` when an unread result came after that time: nothing is written, and the message
   names the time to send. The summary's own words sent again with `covers` take off a note an earlier
-  write left there and change no time. It marks nothing read; the op `thread_update` calls `keep-one`
-  after it when `user_words` came with it.
+  write left there and change no time. The replies up to that time are no longer his to read: each reads
+  `acted: { how: "done", in: <time of the reply that holds it> }`. Alone (no `reply`, additive) it says the
+  reply that stands holds them: no words, no time change; `409 thread_closed` on a closed thread.
   `POST .../undo { batch }` answers `{ cards, answers, gone, reopened, by, threads }` (`threads`: the ids of the batch's cards): every mark of that batch
   goes back where it still stands as the batch left it. A card of the batch that Walnut closed as
   settled since is opened again first and comes back unread with the rest: it is in `cards`, and

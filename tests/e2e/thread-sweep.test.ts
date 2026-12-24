@@ -306,7 +306,7 @@ describe('one reply left on his word (keep-one)', () => {
   const put = (t: OrgThread) => store.writeThreadsFor(allotment, (cur) => ({ file: { ...cur, threads: [...cur.threads, t] }, out: null }))
   const HOLDS = 'Every pole is up: half on Monday, the rest on Friday, all tied at the top.'
 
-  it('thread_update with covers writes the one reply alone, and reads the older ones only on his words', async () => {
+  it('thread_update with covers writes the one reply alone, and the older ones are no longer his to read', async () => {
     await experiments({ threads_card_check: true, threads_requests: true })
     await vi.waitFor(async () => {
       const id = `th-0000b5f${Date.now().toString(16).slice(-5)}`
@@ -317,29 +317,34 @@ describe('one reply left on his word (keep-one)', () => {
     }, { timeout: 10_000, interval: 500 })
     const plain = 'th-0000b5e0f8', his = 'th-0000b5e0f9'
     await put(summary(plain, 'The rest of the poles go up on Friday.'))
-    await put(summary(his, 'The rest of the poles go up on Friday.'))
     // A time before the newest unread one: nothing is written.
     await expect(update({ id: plain, reply: HOLDS, state: 'answered', covers: at(5) })).rejects.toThrow(/thread_changed: Not written/)
     expect((await one(allotment, plain)).reply).toBe('The rest of the poles go up on Friday.')
-    // Words he never wrote: nothing is written either.
-    await expect(update({ id: his, reply: HOLDS, state: 'answered', covers: at(8), user_words: 'He said to read the bean poles for him.' })).rejects.toThrow(/user_words/)
-    expect((await one(allotment, his)).reply).toBe('The rest of the poles go up on Friday.')
     // A card he closed is not rewritten by it.
     const shut = 'th-0000b5e0fb'
     await put({ ...summary(shut, 'The rest of the poles go up on Friday.'), closed: { at: at(9), how: 'acked', by: 'human' } } as never)
     await expect(update({ id: shut, reply: HOLDS, covers: at(8) })).rejects.toThrow(/thread_closed/)
-    // Without his words: alone on the card, and the older answer stays his to read.
-    expect((await update({ id: plain, reply: HOLDS, state: 'answered', covers: at(8) })).older_read).toBeUndefined()
-    expect((await one(allotment, plain)).reply).toBe(HOLDS)
-    // The words it replaced are still on the card, as a reply of their own he has not read.
-    expect(JSON.stringify(await one(allotment, plain))).toContain('The rest of the poles go up on Friday.')
-    expect(unseenIds(await one(allotment, plain))).toHaveLength(2)
-    // On his words: one left, on both records.
-    const out = await update({ id: his, reply: HOLDS, state: 'answered', covers: at(8), user_words: words })
-    expect(out.older_read).toMatchObject({ count: expect.any(Number), batch: expect.stringMatching(/^sb-/) })
-    const t = await one(allotment, his)
+    // Alone on the card, and the one thing left for him to read: the older ones are said again in it.
+    await update({ id: plain, reply: HOLDS, state: 'answered', covers: at(8) })
+    const t = await one(allotment, plain)
     expect(t.reply).toBe(HOLDS)
     expect(unseenIds(t)).toEqual(['description'])
+    // Their words are still on the card, each with the reply that holds it.
+    expect(JSON.stringify(t)).toContain('The rest of the poles go up on Friday.')
+    const replies = (x: OrgThread) => x.messages.flatMap((m) => ((m as { replies?: Array<{ text: string; at: string; acted?: { how: string; in?: string } }> }).replies ?? []))
+    const holder = replies(t).find((r) => r.text === HOLDS)!
+    expect(holder.acted).toBeUndefined()
+    expect(replies(t).filter((r) => r !== holder).map((r) => r.acted?.in)).toEqual(replies(t).filter((r) => r !== holder).map(() => holder.at))
+    // Written with no covers first: naming it after does the same, and the thread keeps its time.
+    await put(summary(his, 'The rest of the poles go up on Friday.'))
+    await update({ id: his, reply: HOLDS, state: 'answered' })
+    const was = await one(allotment, his)
+    expect(unseenIds(was).length).toBeGreaterThan(1)
+    await update({ id: his, covers: at(8) })
+    const now = await one(allotment, his)
+    expect(unseenIds(now)).toEqual(['description'])
+    expect(now.updatedAt).toBe(was.updatedAt)
+    await expect(update({ id: his, covers: now.replyAt })).rejects.toThrow(/before the newest one/)
   })
 
   it('takes off a note an earlier write left, and nothing reads as new', async () => {
@@ -351,7 +356,12 @@ describe('one reply left on his word (keep-one)', () => {
     await update({ id, reply: HOLDS, covers: was.replyAt })
     const now = await one(allotment, id)
     expect(now.reply).toBe(HOLDS)
-    expect({ ...face(now), at: now.updatedAt, replyAt: now.replyAt, unseen: unseenIds(now) }).toEqual({ ...face(was), reply: HOLDS, at: was.updatedAt, replyAt: was.replyAt, unseen: unseenIds(was) })
-    expect(JSON.stringify(now.messages.map((m) => (m as { replies?: unknown[] }).replies))).toBe(JSON.stringify(was.messages.map((m) => (m as { replies?: unknown[] }).replies)))
+    // The read mark of the older one is the only thing beside its words that changed.
+    expect({ ...face(now), marks: null, at: now.updatedAt, replyAt: now.replyAt }).toEqual({ ...face(was), marks: null, reply: HOLDS, at: was.updatedAt, replyAt: was.replyAt })
+    expect(face(now).marks).toEqual([expect.any(String)])
+    // What it holds is said once: the older one is no longer his to read, and no word of either changed.
+    expect(unseenIds(now)).toEqual(['description'])
+    const words = (t: OrgThread) => t.messages.flatMap((m) => ((m as { replies?: Array<{ text: string; at: string }> }).replies ?? []).map((r) => [r.at, r.text]))
+    expect(words(now)).toEqual(words(was))
   })
 })

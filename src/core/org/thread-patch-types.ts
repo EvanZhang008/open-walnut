@@ -17,7 +17,8 @@ export interface ThreadPatch {
   since_you_wrote?: string;
   /**
    * With `reply`: the writer says it holds everything the unread replies here say, up to this time
-   * (thread-keep-one.ts coversRefusal). Then no earlier words are kept under it. Never stored.
+   * (thread-keep-one.ts coversRefusal). Then no earlier words are kept under it, and those replies
+   * are no longer his to read (thread-covered.ts). Alone: the reply that stands holds them.
    */
   covers?: string;
   /** Back to needs, or new choices while in needs, on a thread that asked before: the same decision or a new one. */

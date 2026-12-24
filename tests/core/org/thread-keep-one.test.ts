@@ -12,6 +12,8 @@ import { requestsOf, validReplies, type ThreadReply } from '../../../src/core/or
 import { FIRST_MARKS, withRequests } from '../../../src/core/org/thread-requests-write'
 import { sweepUnseen } from '../../../src/core/org/thread-sweep'
 import { undoOlderIn } from '../../../src/core/org/thread-sweep-batch'
+import { withCovered } from '../../../src/core/org/thread-covered'
+import { withQuietRead } from '../../../src/core/org/thread-done-marks'
 import { coversRefusal, keepOneIn, parseKeepOne } from '../../../src/core/org/thread-keep-one'
 
 const NOW = Date.parse('2026-12-14T12:00:00.000Z')
@@ -60,6 +62,41 @@ describe('coversRefusal', () => {
   })
   it('refuses a time that is no reply here: later than the newest, or no full time', () => {
     for (const bad of ['yes', '2030', '2099-01-01T00:00:00.000Z', AT]) expect(no(bad), bad).toMatchObject({ stale: false })
+  })
+})
+
+describe('withCovered', () => {
+  const ALL = 'All of it: turned on Monday, and ready on Friday.'
+  const over = (more: Partial<OrgThread> = {}) => filed(three({ reply: ALL, replyAt: day(5), ...more }))
+  const cover = (f: ThreadsFile, upTo = day(4, 5)) => withQuietRead(f, withCovered(f, { thread: T, upTo }, AT), AT).threads[0]!
+  const edit = (f: ThreadsFile, fn: (r: ThreadReply, m: Msg) => ThreadReply): ThreadsFile =>
+    ({ ...f, threads: f.threads.map((t) => ({ ...t, messages: t.messages.map((m) => ({ ...m, replies: validReplies((m as { replies?: unknown }).replies).map((r) => fn(r, m)) }) as Msg) })) })
+
+  it('leaves the reply that holds the others as the one thing to read, on both records, every word kept', () => {
+    const f = over()
+    expect(unread(f.threads[0]!)).toHaveLength(4)
+    const t = cover(f)
+    expect(unread(t)).toEqual([ALL])
+    expect(unseen(t)).toEqual(['description'])
+    expect(replies(t).map((r) => r.text)).toEqual(replies(f.threads[0]!).map((r) => r.text))
+    expect(replies(t).filter((r) => r.text !== ALL).map((r) => r.acted)).toEqual([1, 2, 3].map(() => ({ at: AT, how: 'done', in: day(5) })))
+    expect(t.updatedAt).toBe(f.threads[0]!.updatedAt)
+  })
+  it('never marks the reply that holds them, filed into an older one with its time, while an "on it" line came later', () => {
+    const f = edit(over(), (r, m) => (r.text === ALL ? { ...r, at: day(3, 6) } : m.id === M3 ? { ...r, kind: 'update', told: true, acted: { at: day(4, 6), how: 'told' }, at: day(4, 6) } as ThreadReply : r))
+    expect(unread(cover(f, day(3, 6)))).toEqual([ALL])
+  })
+  it('reads the first post of a thread the node opened', () => {
+    const f = filed(thread([], { opener: { text: 'The bin is full.', at: day(2), from: 'node', by: `task:${NODE}` } as never, reply: 'The bin is full, and a second one is on its way.', replyAt: day(5) }))
+    expect(unseen(f.threads[0]!)).toContain('opener')
+    expect(unseen(cover(f, day(2)))).toEqual(['description'])
+  })
+  it('leaves one he put aside until later, his decisions, what came after, and a closed thread', () => {
+    const aside = edit(over(), (r, m) => (m.id === M1 ? { ...r, snoozed: { until: day(20), at: day(6) } } as ThreadReply : r))
+    expect(unread(cover(aside))).toEqual(['Not yet, two more weeks.', ALL])
+    expect(unread(cover(over(), day(3, 5)))).toEqual(['The whole story: turned, and ready on Friday.', ALL])
+    const shut = over({ closed: { how: 'dropped', at: day(6), by: `task:${NODE}` } } as never)
+    expect(withCovered(shut, { thread: T, upTo: day(4, 5) }, AT)).toBe(shut)
   })
 })
 

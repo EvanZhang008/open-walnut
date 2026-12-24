@@ -59,7 +59,9 @@ export function withMoreAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread
     return { answers: replies.filter(answers), notes: replies.filter((r) => !answers(r)) };
   };
   // His own act on it, or on a later one under the same message: never a read the store wrote by itself (`done`, `legacy`, the message's readAt).
-  const readOf = (id: string, r: ThreadReply): boolean => ((id === 'opener' ? opener : byId.get(id))?.replies ?? []).some((x) => hisOwnAct(x.acted?.how) && x.at >= r.at);
+  // One a later reply says again (`in`, src/core/org/thread-covered.ts) is no longer his to read either: that one alone.
+  const readOf = (id: string, r: ThreadReply): boolean => ((id === 'opener' ? opener : byId.get(id))?.replies ?? [])
+    .some((x) => (x.acted?.in ? x.name === r.name && x.at === r.at : hisOwnAct(x.acted?.how) && x.at >= r.at));
   const idsOf = (b: Box): string[] => [...(b === first ? ['opener'] : []), ...b.messages.map((m) => m.id)];
   const holders = [...answered, ...(first && !answered.includes(first) ? [first] : [])].sort((x, y) => (y.asked ?? y.at).localeCompare(x.asked ?? x.at));
   const every = holders.flatMap((b) => idsOf(b).flatMap((id) => keptOf(id).answers));

@@ -18,8 +18,10 @@ import { exchangesOf, summaryUnread } from './thread-view.js';
 
 /** The words on `t` its node said are not for him to read. */
 function quietWords(t: OrgThread): string[] {
-  return [t.opener, ...t.messages].flatMap((h) => validReplies((h as { replies?: unknown } | undefined)?.replies))
-    .filter((r) => r.acted?.how === 'done' || (t.state === 'pending' && isTold(r) && !!r.said))
+  const all = [t.opener, ...t.messages].flatMap((h) => validReplies((h as { replies?: unknown } | undefined)?.replies));
+  // One said again later (`in`) whose words are also the later reply's own: those are his to read.
+  const news = all.filter((r) => !r.acted);
+  return all.filter((r) => (r.acted?.how === 'done' && !(r.acted.in && news.some((n) => says(n.text, r.text)))) || (t.state === 'pending' && isTold(r) && !!r.said))
     .map((r) => r.text);
 }
 
