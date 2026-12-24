@@ -8,6 +8,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { byMessage, partAnswers } from '../../../src/core/org/reply-part-answers.js'
+import { linesByMessage } from '../../../src/core/org/turn-words.js'
 import { readCardTags, type CardTag } from '../../../src/lib/card-tag.js'
 import { emptyThreads, fileMessage, mergeThreads, setAnswers, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 
@@ -28,7 +29,7 @@ function merged(): { f: ThreadsFile; bed: string; hose: string } {
 }
 const lines = (text: string): CardTag[] => readCardTags(text, { reply: true }).cards
 const file = (f: ThreadsFile, cards: CardTag[], blocks?: CardTag[][]) =>
-  setAnswers(f, byMessage(partAnswers(f, cards, SAW, TURN, TURN.upTo, blocks), { sid: 'lead-session' })).file
+  setAnswers(f, byMessage(partAnswers(f, cards, SAW, TURN, TURN.upTo, blocks && linesByMessage(blocks)), { sid: 'lead-session' })).file
 const answers = (f: ThreadsFile, id: string) => f.threads.find((t) => t.id === id)!.messages.map((m) => m.answer?.text)
 
 describe('a turn of several messages: each question of his takes the part that answered it', () => {

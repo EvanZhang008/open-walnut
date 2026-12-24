@@ -8,7 +8,8 @@
 import { describe, it, expect } from 'vitest'
 import { byMessage, heldBackAnswers, partAnswers } from '../../../src/core/org/reply-part-answers.js'
 import { queueFateOf, type QueuedLine, type QueuedLines } from '../../../src/core/org/reply-queued.js'
-import { cardOpenLine, cardTagLine, readCardTags } from '../../../src/lib/card-tag.js'
+import { cardOpenLine, cardTagLine, readCardTags, type CardTag } from '../../../src/lib/card-tag.js'
+import { linesByMessage } from '../../../src/core/org/turn-words.js'
 import { answerShareable, emptyThreads, fileMessage, normalizeThreads, setAnswers, updateThread, THREAD_ANSWER_MAX, type ThreadAnswer, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { SHORT_ANSWER, type TurnOwn } from '../../../src/core/org/thread-answer-write.js'
 import { waitsOnHim } from '../../../src/core/org/thread-settle.js'
@@ -141,8 +142,8 @@ describe('a later turn\'s part never replaces an earlier turn\'s answer', () => 
   const A1: ThreadAnswer = { text: 'Two metres, welded mesh, the posts set in concrete.', at: at(2), sid: 'lead-session', msgId: 'msg-turn1' }
   const line = (id: string, words: string) => `${words}\n<walnut-card thread="${id}" state="answered"/>`
   /** The parts of `reply` filed as the turn's end files them, with that turn's own messages. */
-  const filed = (f: ThreadsFile, reply: string, own: TurnOwn, blocks?: Parameters<typeof partAnswers>[5]) =>
-    setAnswers(f, byMessage(partAnswers(f, cardsOf(reply), SAW, WIDE, WIDE.upTo, blocks, undefined, own), { sid: 'lead-session', host: '__local__' }), { upTo: WIDE.upTo, own }).file
+  const filed = (f: ThreadsFile, reply: string, own: TurnOwn, blocks?: CardTag[][]) =>
+    setAnswers(f, byMessage(partAnswers(f, cardsOf(reply), SAW, WIDE, WIDE.upTo, blocks && linesByMessage(blocks), undefined, own), { sid: 'lead-session', host: '__local__' }), { upTo: WIDE.upTo, own }).file
 
   it('the read between turns filed q1\'s own reply: the next turn\'s part leaves it and goes under no message of an earlier turn', () => {
     const { f, id, q1 } = oneQuestion()

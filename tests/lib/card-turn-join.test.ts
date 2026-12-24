@@ -11,7 +11,7 @@
  * port reads the same bytes: the phone's live card (ios-native/Walnut/Timeline/CardTurnJoin.swift,
  * with CardStream.swift and CardPairs.swift) runs them in ios-native/WalnutTests/CardTurnJoinTests.swift,
  * so a change of the rule here fails there until the port follows. Each case runs
- * through the turn-end write's reading (readCardTurn, then turnWordsOf and withTurnParts) and, for a
+ * through the turn-end write's reading (readCardTurn, then turnWordsOf) and, for a
  * turn with opening lines, through the live card (cardStreamParts), which must end on the same words.
  * Invented garden data.
  */
@@ -19,10 +19,13 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { cardOpenLine, cardTagLine } from '../../src/lib/card-tag.js'
-import { joinTurnWords, readCardTurn, rewrites, turnJoinsRow, turnWordsOf, unitKey, unitsOf, unitsRepeated, withTurnParts, type TurnJoin } from '../../src/lib/card-turn.js'
+import { joinTurnWords, readCardTurn, rewrites, turnJoinsRow, turnWordsOf, unitKey, unitsOf, unitsRepeated, type TurnJoin } from '../../src/lib/card-turn.js'
 import { cardStreamParts } from '../../src/lib/card-stream.js'
 import { turnLinesNow } from '../../src/core/org/reply-card-decision.js'
 import type { ThreadsFile } from '../../src/core/org/threads-model.js'
+import { cardsWithWords, turnLines } from '../../src/core/org/turn-words.js'
+
+const NO_THREADS = { version: 1, taskId: 'garden-1', threads: [] } as unknown as ThreadsFile
 
 // `was`: a thread now and the ids merged into it before the turn (the lines name them as written).
 interface Case { label: string; messages: string[]; words: Record<string, string>; joins: Record<string, TurnJoin[]>; was?: Record<string, string[]> }
@@ -52,9 +55,10 @@ describe('the shared cases', () => {
       const reads = c.was ? turnLinesNow(fileOf(c.was), read) : read
       for (const [thread, words] of Object.entries(c.words)) {
         expect(turnWordsOf(reads, thread), thread).toEqual({ words, joins: c.joins[thread] })
-        // The turn-end write: the newest line's card carries the turn's words for its thread.
+        // The turn-end write: the newest line's card carries the turn's words for its thread (turn-words.ts).
+        const file = c.was ? fileOf(c.was) : NO_THREADS
         const newest = [...reads].reverse().flatMap((r) => r.cards).find((x) => x.thread === thread)!
-        expect(withTurnParts([newest], reads)[0]!.part?.trim() || words, thread).toBe(words)
+        expect(cardsWithWords(file, [newest], turnLines(file, read)).cards[0]!.part?.trim() || words, thread).toBe(words)
       }
       // The live card ends on the words the card keeps (a turn with opening lines streams).
       if (c.was) return // the live card has no threads file; the stored card is what names the thread now
@@ -137,10 +141,10 @@ describe('over the cap', () => {
   it('under the cap nothing is cut and no total is told', () => {
     expect(joinTurnWords(['Bed 1.', add], { max: 16000 }).total).toBeUndefined()
   })
-  it('a card cut to the cap says the turn\'s total (withTurnParts turnTotal)', () => {
+  it('a card cut to the cap says the turn\'s total (turn-words.ts joined, turnTotal)', () => {
     const A = 'th-0a1b2c3d4e5f'
     const reads = readCardTurn([`${first}\n${cardTagLine(A)}`, `${add}\n${cardTagLine(A)}`], { reply: true })
-    const card = withTurnParts(reads[1]!.cards, reads, { max: 16000 })[0]!
+    const card = cardsWithWords(NO_THREADS, reads[1]!.cards, turnLines(NO_THREADS, reads)).cards[0]!
     expect(card.turnTotal).toBe(first.length + 2 + add.length)
     expect(card.part!.endsWith(add)).toBe(true)
   })

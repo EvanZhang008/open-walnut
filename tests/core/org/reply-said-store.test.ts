@@ -34,7 +34,8 @@ import { cardView, hasThreadNews } from '../../../src/core/org/thread-view.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { saidOfLines, type SaidLine } from '../../../src/core/org/reply-said.js'
 import { readCardTags } from '../../../src/lib/card-tag.js'
-import { withTurnParts } from '../../../src/lib/card-turn.js'
+import { cardsWithWords, linesByMessage } from '../../../src/core/org/turn-words.js'
+import type { ThreadsFile } from '../../../src/core/org/threads-model.js'
 
 let NODE = 'node-said'
 let n = 0
@@ -213,8 +214,9 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     it('two messages of one turn, a result then done: the card is his to read', () => {
       const line = (state: string) => readCardTags(`${state === 'done' ? 'The drain is cleared.' : 'Bed 3 has rust: the cause is the drain.'}\n<walnut-card thread="th-aaaaaaaaaaaa" state="${state}"/>`, { said: true, reply: true })
       const [first, last] = [line('answered'), line('done')]
-      expect(withTurnParts(last.cards, [first, last]).map((c) => c.state)).toEqual(['answered'])
-      expect(withTurnParts(last.cards, [line('working'), last]).map((c) => c.state)).toEqual(['done'])
+      const states = (...msgs: Array<typeof last>) => cardsWithWords({ threads: [] } as unknown as ThreadsFile, msgs.at(-1)!.cards, linesByMessage(msgs.map((m) => m.cards))).cards.map((c) => c.state)
+      expect(states(first, last)).toEqual(['answered'])
+      expect(states(line('working'), last)).toEqual(['done'])
     })
 
     it('pending never hides an update he has not read, also when it says its words again', async () => {

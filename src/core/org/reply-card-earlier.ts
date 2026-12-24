@@ -74,7 +74,7 @@ export function partsFromTurn(cards: readonly CardTag[], messages: readonly stri
     if (lastWhole) { wholeTaken = true; return { ...c, part: lastWhole }; }
     return below && left.size === 1 ? { ...c, part: below } : c;
   });
-  // A merge line takes no thread's words (its thread's state line does: lib/card-turn.ts withTurnParts), only a
+  // A merge line takes no thread's words (its thread's state line does: turn-words.ts), only a
   // message of words with no line at all that no other line took (review answer-once r1, A m2: never on two), which
   // then lands where reply-card-merged.ts mergeWordsLand says.
   return out.map((c) => {
@@ -88,7 +88,7 @@ export function partsFromTurn(cards: readonly CardTag[], messages: readonly stri
  * The turn's lines (`cards`) and its messages' own (`reads`), a merge line with no words given the turn's message of words
  * no other line takes (partsFromTurn). Such a line merges nothing more (it is refused, or the session's call merged its
  * thread already), but it still says which thread the turn answered: its words land there (reply-card-merged.ts
- * withDoneMerges, mergesAsked), and the chat's read leaves them to it (thread-answer-rows.ts turnNamesThreads). Every other
+ * turnWordsNow), and the chat's read leaves them to it (thread-answer-rows.ts turnNamesThreads). Every other
  * line stays as given. Pure but for the switch.
  */
 export function withMergeWords<R extends { cards: CardTag[] }>(cards: CardTag[], reads: R[], replies: readonly string[], file?: ThreadsFile): { cards: CardTag[]; reads: R[] } {

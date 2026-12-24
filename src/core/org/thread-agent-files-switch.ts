@@ -25,7 +25,7 @@ export function notOnHeldChat<T extends { id: string }>(threads: ReadonlyArray<{
  * names a join says it through this (tests/core/org/explicit-open-no-merge-line-guard.test.ts).
  */
 export const joinWords = (id: string, into = 'th-...'): string => `thread_update {"id":"${id}","merge_into":"${into}"}`;
-/** A card line's merge= with no words of his merges nothing (reply-card-merged.ts mergesAsked). Pure. */
+/** A card line's merge= with no words of his merges nothing (reply-card-merged.ts turnWordsNow). Pure. */
 export const mergeLineRefused = (c: { merge?: string; words?: string }): boolean => !!c.merge && !c.words;
 /** What the session is told of such a line: nothing merged, and the one way that does. */
 export const mergeLineRefusal = (id: string, into: string): string =>

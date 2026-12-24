@@ -81,12 +81,12 @@ export interface CardTag {
    */
   part?: string;
   /**
-   * Set by card-turn.ts withTurnParts only: the turn's words for this thread, joined across its
+   * Set by core/org/turn-words.ts joined only: the turn's words for this thread, joined across its
    * messages, were this many characters and `part` holds them cut to the card's cap (the newest whole).
    */
   turnTotal?: number;
   /**
-   * Set by reply-card-merged.ts carrierOf only: the state of the close or decision line (done, needs) whose words
+   * Set by core/org/turn-words.ts cardsWithWords only: the state of the close or decision line (done, needs) whose words
    * this line with no state carries to the thread his message is on after its thread's merge. Those words keep
    * that line's reading (a result, or a question to him), never a hand-off's holding words. Absent for a merge line's words.
    */

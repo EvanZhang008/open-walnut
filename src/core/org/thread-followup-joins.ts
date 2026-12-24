@@ -96,9 +96,9 @@ export const namesSeparateWork = (reason: unknown): boolean => typeof reason ===
 
 /**
  * Door 1, (g): the reply has its own line with words for `target` (or one a join moved there first,
- * `movedWords`), while `c` has words too: joined, c's words would be dropped (linesAfterMerges keeps
- * one line per thread). A target line that is no plain state line (a decision, a close) keeps its own
- * words alone, so it counts too. Pure.
+ * `movedWords`), while `c` has words too: the reply answers two threads apart, so each keeps its answer
+ * on its own card (joined, both would stand in one: turn-words.ts cardsWithWords). A target line that is
+ * no plain state line (a decision, a close) counts too. Pure.
  */
 export function targetHasOwnWords(file: Pick<ThreadsFile, 'threads'>, lines: readonly CardTag[], c: CardTag, target: string, movedWords: ReadonlySet<string>): boolean {
   if (!worded(c)) return false;
@@ -108,7 +108,7 @@ export function targetHasOwnWords(file: Pick<ThreadsFile, 'threads'>, lines: rea
 
 /** What the session reads when (g) kept its branch, once. Pure. */
 export function keptUnderWords(threadId: string, target: string): string {
-  return `Walnut left ${threadId} under ${target} as your line asked, not joined into it: your reply also gives ${target} its own words, and one line per thread would drop the answer on the ${threadId} line. `
+  return `Walnut left ${threadId} under ${target} as your line asked, not joined into it: your reply also gives ${target} its own words, so each answer stays on its own card. `
     + `If it is his follow-up on ${target}'s matter, merge it next turn (thread_update merge_into); its answer stays filed on ${threadId}.`;
 }
 

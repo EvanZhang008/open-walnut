@@ -26,7 +26,7 @@ import { closedWhy, closesNow, needsPatch, notOpenReason } from './reply-card-de
 import { mergeLineRefused, mergeLineRefusal } from './thread-agent-files-switch.js';
 import { closedByHim, opensForLine } from './thread-closed-by.js';
 import { descriptionOf } from './thread-reply-view.js';
-import { carrierOf } from './reply-card-merged.js';
+import { carrierOf } from './turn-words.js';
 import type { Task } from '../types.js';
 
 /** What a state line writes on another node's thread: its state as a thread's, its words, its TL;DR. Null for a line that is not this kind. */

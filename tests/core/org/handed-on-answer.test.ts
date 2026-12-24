@@ -11,7 +11,7 @@ import { emptyThreads, fileAnswer, fileMessage, mergeThreads, moveThreadIn, move
 import { byMessage, heldBackAnswers, partAnswers } from '../../../src/core/org/reply-part-answers.js'
 import { handedByWrite, handedOnFor, handOffHold, holdsHandOff, noteHandedOn, resetHandedOn } from '../../../src/core/org/thread-handed-on.js'
 import { cardLines } from '../../../src/core/org/reply-card.js'
-import { carrierOf, withCarriers } from '../../../src/core/org/reply-card-merged.js'
+import { cardsWithWords, linesInOrder } from '../../../src/core/org/turn-words.js'
 import { cardRefusal } from '../../../src/core/org/thread-audit-merge.js'
 import { cardView, overdueLine, REPLY_DUE_MS, threadOverdue } from '../../../src/core/org/thread-view.js'
 import { handedWorkOf } from '../../../src/core/org/thread-at-work.js'
@@ -431,7 +431,9 @@ describe('a part whose line says no state (a merge line\'s words, review handed-
       handOff(f, id, 2)
       const needs = { thread: 'th-0000000b0b0b', state: 'needs' as const, ask: 'Which latch?', options: ['Brass', 'Steel'], part: 'Two latches are in stock.' }
       const kept = { thread: id, state: 'working' as const, ...(own ? { part: own } : {}) }
-      const { cards } = withCarriers([{ c: kept, at: 0 }], [{ c: carrierOf(needs, id), at: 1, from: needs.thread }])
+      // The decision's own thread is merged into the target.
+      const now = { ...f, threads: f.threads.map((t) => (t.id === id ? { ...t, was: [needs.thread] } : t)) }
+      const { cards } = cardsWithWords(now, [kept], linesInOrder([kept, needs]))
       expect(parts(f, cards)[0]?.answer, own || 'no words').toMatchObject({ interim: true, handedTo: [WORKER] })
       resetHandedOn()
     }

@@ -16,7 +16,7 @@
  *  - a later line with no words changes no words (review r5, F2); across turns nothing joins;
  *  - over the card's cap (`max`), the newest words stay whole and the oldest lose their end (F3).
  * The one rule for every reader of a turn's words for a card: the turn-end write (turnWordsOf, via
- * withTurnParts in core/org/reply-card.ts and reply-card-earlier.ts, over lines named as the threads
+ * core/org/turn-words.ts, and reply-card-earlier.ts, over lines named as the threads
  * are now: reply-card-decision.ts turnLinesNow), the per-question split after a merge
  * (reply-part-answers.ts), with or without opening lines (card-pairs.ts gives each message's pair its
  * own words), and the live card (card-stream.ts), so the words a card shows while the later message

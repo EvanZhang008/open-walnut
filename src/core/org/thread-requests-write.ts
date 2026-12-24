@@ -37,7 +37,7 @@ import { optionNamedBy } from '../ask-options.js';
 import { answerMark, answerReply, actSettlesDecision, askStands, isPointerThread, normalizeRequestFields, openerReply, requestKey, roundLetter, standingAsk, validTno, type ReplyAct, type RequestFields, type ThreadReply } from './thread-requests.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
-import { fileReplies, wasAsked } from './thread-requests-replies.js';
+import { fileReplies, wasAsked, type AskedBy } from './thread-requests-replies.js';
 import { wroteSinceNeeds } from './thread-return.js';
 import type { TurnWrite } from './turn-write-mark.js';
 import { saidFor, type SaidLine } from './reply-said.js';
@@ -78,6 +78,8 @@ export interface WithRequestsOpts {
   move?: { from?: string } | null;
   /** What the card lines of the turn this write is for said of their replies, one per thread (threads_reply_said; the caller reads the switch). */
   said?: readonly SaidLine[] | null;
+  /** Whose turn ends with this write, and since when a decision it asked is that turn's (thread-requests-replies.ts AskedBy). */
+  asked?: AskedBy | null;
   /** What a door sets by id on one thread (thread-message-numbers.ts ItemStamps: a reply's TL;DR, reply-to or snooze, the artifacts). */
   items?: ItemStamps | null;
   /** The session turn this write is for (turn-wrote.ts turnWritingNow), when known: its two doors are one reply. */
@@ -180,7 +182,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
       const line = saidFor(o.said, e.t.id);
       const checked = line ? validateSaid(e, line, before, homesNow) : null;
       if (checked) refused.push(...checked.refused);
-      fileReplies(e, before && !isPointerThread(before) ? before : undefined, madeHere, o.at, reshaped.get(e) ?? null, line, o.said != null, checked?.place ?? null, o.turn ?? null, curThreads);
+      fileReplies(e, before && !isPointerThread(before) ? before : undefined, madeHere, o.at, reshaped.get(e) ?? null, line, o.said != null, checked?.place ?? null, o.turn ?? null, curThreads, o.asked ?? null);
     }
     for (const e of live) if (acting(e)) boxReplies(e, curMsgs, shared);
     if (o.acts) {

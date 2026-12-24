@@ -31,9 +31,9 @@
  * Only open threads that are here: a merge line moves its thread, a close line closes it, and a
  * closed thread is never opened again by an answer filed late.
  *
- * A turn of several messages (`blocks`, oldest first, the last one the reply): a message of his a
- * message's merge line brought into the thread takes the part of that message or a later one, and one
- * that was there before takes the part of the last message before that merge (partByMessage). With no
+ * A turn of several messages (`lines`, by message): a message of his a message's merge line brought
+ * into the thread takes the words of that message or a later one, and one that was there before those
+ * before that merge (partByMessage). With no
  * merge into the thread in the turn, every message takes the thread's line, the turn's newest, as
  * before (2026-12-03: a turn answered his first question in one message, then a second one, which
  * reached it during the turn in a thread of its own, in another that merged that thread in; the
@@ -50,7 +50,6 @@
  */
 import { doneHeldLine } from './done-turn-end.js';
 import type { CardTag } from '../../lib/card-tag.js';
-import { joinTurnWords, pieceOf } from '../../lib/card-turn.js';
 import { cutEnd } from '../text-cut.js';
 import { actMarked, threadIdNow, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadsFile, type ThreadTextSource } from './threads-model.js';
 import { waitsForAnswer } from './thread-answer-facts.js';
@@ -59,13 +58,14 @@ import { onlyHoldsWork } from './thread-summary-content.js';
 import { earlierTurnAnswer, type TurnOwn } from './thread-answer-write.js';
 import { endsMatter, heldFills, owedBefore, partMessageIds, REPLY_PART_MAX, replyPartText, turnMessages } from './reply-part.js';
 import { asksOwnAnswer, fullAnswer, lastFullAt, owedPlain } from './thread-answer-earlier.js';
-import { closesNow, turnLinesNow } from './reply-card-decision.js';
-import { mergeWordsLand } from './reply-card-merged.js';
+import { closesNow } from './reply-card-decision.js';
+import { joined, turnPieces, type TurnLine, type TurnPiece } from './turn-words.js';
 import { HANDED_TO_MAX, handedAsksOf, handedByStatelessLine, handedThisTurn } from './thread-handed-on.js';
 import { cardStreamNow } from './card-stream-switch.js';
 import { queueFateOf, queuedThreadIn, type QueuedLines } from './reply-queued.js';
 import { log } from '../../logging/index.js';
 import type { SaidLine } from './reply-said.js';
+import type { AskedBy } from './thread-requests-replies.js';
 import type { SaidRefusal } from './thread-requests-said.js';
 
 /** A line in these states holds the work: its part is a holding answer (ThreadAnswer.interim), not the result. */
@@ -96,50 +96,35 @@ function continuedOf(t: OrgThread, c: PartLine, turn: { after?: string; upTo: st
 }
 
 /**
- * Which message of the turn answered each of `ids` (messages of `t`), where a message of the turn
- * merged a thread into `t`; null when none did (then the thread's line speaks for all of them).
- * A message moved in by the merge line of message i (its `mergedFrom`) is answered by the lines of its
- * own thread before i, then the messages from i on, before the next merge into `t`, that hold a line
- * for `t` with words, joined by the turn's rule (lib/card-turn.ts joinTurnWords: a later one added
- * below a result), the newest line's state; one that was there already, by those before the first
- * merge, never by a line of a thread before that thread merged in. None there: the thread's line.
- * `blocks`: each message's lines as read, oldest first. Pure.
+ * The words that answer each of `ids` (messages of `t`), where a message of the turn merged a thread into `t`;
+ * null when none did (then the thread's line speaks for all of them). They are the pieces the card has (turn-words.ts
+ * turnPieces), so with one question to answer both hold one text. With several, each piece goes with one of them:
+ * a thread's own words before its merge with the question it brought; any other with the questions that were there
+ * by its message, the newest arrivals; and one from before them all with the first, so no piece is left out
+ * (2026-12-24: interim words on the thread's line before the merge were on the card alone, and the answer stood
+ * twice). A question none goes with: the thread's line. The newest piece's line gives the state. Pure.
  */
-function partByMessage(file: ThreadsFile, t: OrgThread, blocks: readonly (readonly CardTag[])[], ids: readonly string[]): Map<string, PartLine> | null {
-  // Only a merge that happened (its thread is on `t` now): a refused one moved no message of his (review answer-once r1, A M2).
-  const merges = blocks.map((b) => new Set(b.filter((c) => c.merge && threadIdNow(file, c.merge) === t.id && threadIdNow(file, c.thread) === t.id).map((c) => c.thread)));
-  const at = merges.flatMap((m, i) => (m.size ? [i] : []));
-  if (!at.length) return null;
-  // A message with no worded line for `t` but a worded merge line whose words land on it (reply-card-merged.ts mergeWordsLand): those words speak for `t`.
-  const carried = (b: readonly CardTag[]): CardTag | undefined => {
-    const m = b.find((c) => { const land = c.merge ? mergeWordsLand(file, c, []) : null; return !!land && 'to' in land && land.to === t.id; });
-    return m ? { thread: t.id, part: m.part! } : undefined;
-  };
-  // The message whose merge line moved each thread into `t`: before it, that thread's lines spoke for its own messages, not for `t`'s.
+function partByMessage(file: ThreadsFile, t: OrgThread, lines: readonly TurnLine[], cards: readonly CardTag[], ids: readonly string[]): Map<string, PartLine> | null {
+  // The message whose merge line brought each thread into `t`: only a merge that happened (its thread is on `t` now; review answer-once r1, A M2).
   const mergedAt = new Map<string, number>();
-  merges.forEach((m, i) => { for (const th of m) if (!mergedAt.has(th)) mergedAt.set(th, i); });
-  const before = (c: CardTag, i: number): boolean => i < (mergedAt.get(c.thread) ?? -1);
-  const speaks = turnLinesNow(file, blocks.map((b, i) => ({ cards: b.filter((c) => !c.merge && !before(c, i)) }))).map((b, i) => b.cards.find((c) => c.thread === t.id && replyPartText(c.part)) ?? carried(blocks[i]));
-  const out = new Map<string, PartLine>();
-  // One line per window, so the messages of one window share one answer (partAnswers groups by line).
-  const byWindow = new Map<string, PartLine>();
-  for (const id of ids) {
-    const from = t.messages.find((m) => m.id === id)?.mergedFrom;
-    const opened = from ? Math.max(0, merges.findIndex((m) => m.has(from))) : 0;
-    const close = at.find((i) => i > opened) ?? blocks.length;
-    // A message moved in: the words its own thread's lines gave it before the merge come first (2026-12-11 r1: an
-    // answered line, then more words with the merge in a later message, filed two different replies).
-    const own = from ? blocks.slice(0, opened).map((b, i) => b.find((c) => !c.merge && c.thread === from && before(c, i) && replyPartText(c.part))) : [];
-    const lines = [...own, ...speaks.slice(opened, close)].filter((s): s is CardTag => !!s);
-    const newest = lines[lines.length - 1];
-    if (!newest) continue;
-    // The window's words by the turn's one rule (lib/card-turn.ts joinTurnWords), the newest line's state.
-    const key = `${opened}:${close}`;
-    const line = byWindow.get(key) ?? { ...newest, thread: t.id, part: joinTurnWords(lines.map(pieceOf), { max: REPLY_PART_MAX }).words };
-    byWindow.set(key, line);
-    out.set(id, line);
+  for (const { c, msg } of lines) if (c.merge && threadIdNow(file, c.merge) === t.id && threadIdNow(file, c.thread) === t.id && !mergedAt.has(c.thread)) mergedAt.set(c.thread, msg);
+  if (!mergedAt.size) return null;
+  const since = new Map(ids.map((id) => [id, mergedAt.get(t.messages.find((m) => m.id === id)?.mergedFrom ?? '') ?? 0]));
+  const starts = [...new Set(since.values())].sort((a, b) => a - b);
+  const groups = new Map<number, TurnPiece[]>();
+  for (const p of turnPieces(file, lines, cards)) {
+    if (p.to !== t.id) continue;
+    const from = p.c.merge ? undefined : mergedAt.get(p.c.named ?? p.c.thread);
+    const by = Math.max(p.msg, from ?? 0);
+    const start = [...starts].reverse().find((x) => x <= by) ?? starts[0]!;
+    groups.set(start, [...(groups.get(start) ?? []), p]);
   }
-  return out;
+  // One line per group, so the messages of one group share one answer (partAnswers groups by line).
+  const line = new Map([...groups].map(([start, ps]): [number, PartLine] => {
+    const { c } = ps[ps.length - 1]!;
+    return [start, { ...(c.merge ? {} : c), thread: t.id, ...joined(ps) }];
+  }));
+  return new Map([...since].flatMap(([id, start]) => (line.has(start) ? [[id, line.get(start)!] as const] : [])));
 }
 
 /** The hand-off a part's words are the row of: with whom (`to`), and the reply requests it made (`asks`). */
@@ -196,16 +181,16 @@ function partAnswer(s: Pick<PartLine, 'state' | 'carriedState'>, kept: string, w
 /**
  * The parts of this turn's lines as answers. `saw`: the reply saw that message of his (reply-card.ts
  * sawMessage); `turn`: the turn that ends (thread-question.ts ReplyTurn); `at`: when it ended. A
- * thread spoken for by two lines takes the first line's words. `blocks`: the lines of each message
- * of the turn, oldest first (see the header). `again`: this read is other words of a turn an earlier
+ * thread spoken for by two lines takes the first line's words. `lines`: the turn's lines by
+ * message (turn-words.ts turnLines; see the header). `again`: this read is other words of a turn an earlier
  * end read, which filed its parts at that time: a message holding one is this turn's too (the caller
  * files these in their place). `own`: this turn's own chat messages; a message an earlier turn answered
  * keeps its answer, and gets no part (thread-answer-write.ts earlierTurnAnswer). Pure.
  */
 export function partAnswers(
-  file: ThreadsFile, cards: readonly PartLine[],
+  file: ThreadsFile, cards: readonly CardTag[],
   saw: (t: OrgThread, m: ThreadMessage) => boolean, turn: { after?: string; upTo: string } | undefined, at: string,
-  blocks?: readonly (readonly CardTag[])[], again?: string, own?: TurnOwn, skips?: PartSkip[],
+  lines?: readonly TurnLine[], again?: string, own?: TurnOwn, skips?: PartSkip[],
 ): PartAnswer[] {
   const out: PartAnswer[] = [];
   const done = new Set<string>();
@@ -237,7 +222,7 @@ export function partAnswers(
     // is the normal case (review r1, m3).
     if (!messages.length) { const fullAt = lastFullAt(t); if (t.messages.some((m) => owedPlain(t, m, fullAt))) skips?.push({ thread: t.id, why: 'no_message' }); continue; }
     done.add(t.id);
-    const by = blocks && blocks.length > 1 ? partByMessage(file, t, blocks, messages) : null;
+    const by = lines && new Set(lines.map((l) => l.msg)).size > 1 ? partByMessage(file, t, lines, cards, messages) : null;
     const groups = new Map<PartLine, string[]>();
     for (const id of messages) { const s = (owed.has(id) && !his.some((m) => m.id === id) ? undefined : by?.get(id)) ?? c; groups.set(s, [...(groups.get(s) ?? []), id]); }
     for (const [s, all] of groups) {
@@ -333,13 +318,15 @@ async function fileWhereTheyLive(x: Parameters<typeof filePartAnswers>[0], skips
     if (hit && hit.node !== x.taskId) nodes.set(hit.node, [...(nodes.get(hit.node) ?? []), { ...c, thread: hit.thread.id }]);
   }
   // The lines' word goes with them (x.said): a place is read by thread id, so it applies only to a line that names one there.
-  for (const [node, cards] of nodes) await filePartAnswers({ ...x, elsewhere: undefined, taskId: node, file: await store.readThreads(node), cards, blocks: [], ...(x.said ? { said: x.said, ...(x.saidOut ? { saidOut: x.saidOut } : {}) } : {}) });
+  for (const [node, cards] of nodes) await filePartAnswers({ ...x, elsewhere: undefined, taskId: node, file: await store.readThreads(node), cards, lines: [], ...(x.said ? { said: x.said, ...(x.saidOut ? { saidOut: x.saidOut } : {}) } : {}) });
 }
 
 export async function filePartAnswers(x: {
   taskId: string; sessionId: string; file: ThreadsFile; cards: readonly CardTag[];
   saw: (t: OrgThread, m: ThreadMessage) => boolean; queued: QueuedLines;
-  turn: { after?: string; upTo: string }; blocks: readonly (readonly CardTag[])[]; again?: string; own: TurnOwn;
+  turn: { after?: string; upTo: string }; lines: readonly TurnLine[]; again?: string; own: TurnOwn;
+  /** The session, and since when a decision it asked is this turn's (thread-requests-replies.ts AskedBy). */
+  asked?: AskedBy;
   /** When the session's turn before this one ended: a hand-off request settled since is this turn's (thread-handed-result.ts). */
   since?: string;
   /** The lines' word on their replies (reply-said.ts), handed to the store's write; `saidOut` gets the places it refused. */
@@ -350,7 +337,7 @@ export async function filePartAnswers(x: {
 }): Promise<void> {
   const { taskId, sessionId, turn, again, own } = x;
   const skips: PartSkip[] = [];
-  const parts = partAnswers(x.file, x.cards, x.saw, turn, turn.upTo, x.blocks, again, own, skips);
+  const parts = partAnswers(x.file, x.cards, x.saw, turn, turn.upTo, x.lines, again, own, skips);
   if (skips.length) log.task.info('reply card lines: words filed under no message of his', { taskId, sessionId, skips });
   const held = cardStreamNow() ? heldBackAnswers(x.file, x.cards, new Set(parts.map((p) => p.thread)), x.queued, turn, turn.upTo) : [];
   if (held.length) log.task.info('reply card lines: words of threads read as still queued, filed under his message', { taskId, sessionId, threads: held.map((p) => p.thread) });
@@ -361,7 +348,7 @@ export async function filePartAnswers(x: {
   if (!all.length) return;
   const source = await (await import('./thread-answers.js')).transcriptSource(sessionId);
   const continued = new Set(all.flatMap((p) => p.continued ?? []));
-  const kept = await (await import('./threads-store.js')).setThreadAnswers(taskId, byMessage(all, source), { upTo: turn.upTo, own, ...(continued.size ? { continued } : {}), ...(again ? { again } : {}), ...(x.since ? { since: x.since } : {}), ...(x.said ? { said: x.said, ...(x.saidOut ? { saidOut: x.saidOut } : {}) } : {}) });
+  const kept = await (await import('./threads-store.js')).setThreadAnswers(taskId, byMessage(all, source), { upTo: turn.upTo, own, ...(continued.size ? { continued } : {}), ...(again ? { again } : {}), ...(x.since ? { since: x.since } : {}), ...(x.asked ? { asked: x.asked } : {}), ...(x.said ? { said: x.said, ...(x.saidOut ? { saidOut: x.saidOut } : {}) } : {}) });
   log.task.info('reply card lines: parts filed as answers', { taskId, sessionId, threads: all.map((p) => p.thread), kept });
   // threads_settle_seen_own: a card whose act just got a reply that adds nothing new (forAct) settles now, its turn
   // over: the settle pass of the turn's end held it while that reply was not filed yet (thread-settle.ts actAwaitsReply).

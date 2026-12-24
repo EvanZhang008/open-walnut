@@ -7,7 +7,7 @@
  *
  * So no text Walnut gives a session asks for a merge= line (each says the call, through joinWords);
  * the turn end files such a line's words on its own thread and tells the session
- * (reply-card-merged.ts mergesAsked). Every source file that
+ * (reply-card-merged.ts turnWordsNow). Every source file that
  * writes the literal merge=" is listed in SITES with why it is no ask, so a new one is looked at.
  * Made-up garden data.
  */
@@ -19,7 +19,7 @@ import { proposalWords } from '../../../src/core/org/thread-for-now-propose.js'
 import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
 import { createdAnswer, heldStateOf, threadsHeldText } from '../../../src/core/org/threads-held.js'
 import { threadHintText, type ThreadHintState } from '../../../src/core/org/thread-capture.js'
-import { mergesAsked, onTarget } from '../../../src/core/org/reply-card-merged.js'
+import { onTarget, turnWordsNow } from '../../../src/core/org/reply-card-merged.js'
 import type { CardTag } from '../../../src/lib/card-tag.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
@@ -61,18 +61,20 @@ describe('a join is a call and a merge= line merges nothing', () => {
     const told: string[] = []
     const refuse = (...rs: Array<{ reason?: string }>) => { told.push(...rs.map((r) => r.reason ?? '')) }
     const line: CardTag = { thread: LEAVES, merge: MULCH, part: 'Yes, rake them on as mulch.', latest: 'Leaves: rake them on.' } as CardTag
-    const out = mergesAsked([line], refuse as never)
+    const file = { version: 1, taskId: 'task-1', threads: [thread(MULCH, 'Mulch'), thread(LEAVES, 'Leaves')] } as never
+    const now = (cards: CardTag[]) => turnWordsNow(file, cards, [{ cards }], refuse as never)
+    const out = now([line])
     expect(out.map((c) => [c.thread, c.merge, c.part])).toEqual([[LEAVES, undefined, 'Yes, rake them on as mulch.']])
     expect(told.join()).toContain('merges nothing')
     expect(told.join()).toContain(`filed as ${LEAVES}'s answer`)
     expect(told.join(), 'its latest= is told as not written').toContain('its latest= was not written')
     // Beside the thread's own wordless line: the words join that line, one line for the thread.
     const own: CardTag = { thread: LEAVES, state: 'answered' } as CardTag
-    expect(mergesAsked([own, line], refuse as never).map((c) => [c.thread, c.state, c.part])).toEqual([[LEAVES, 'answered', 'Yes, rake them on as mulch.']])
+    expect(now([own, line]).map((c) => [c.thread, c.state, c.part])).toEqual([[LEAVES, 'answered', 'Yes, rake them on as mulch.']])
     // His words: a merge he asked for goes through.
     const asked = { ...line, words: 'put them together' } as CardTag
     expect(mergeLineRefused(asked)).toBe(false)
-    expect(mergesAsked([asked], refuse as never)).toEqual([asked])
+    expect(now([asked])).toEqual([asked])
   })
   it('a line moved onto the thread its own went into carries no latest= there (the target\'s TL;DR is its own)', () => {
     // Review 1d3df3e9c4: a merge he asked for moved the merged thread's line, its latest= with it, onto the parent.

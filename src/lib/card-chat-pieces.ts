@@ -35,7 +35,7 @@
  * its thread (one line per thread: card-merge-line.ts plainLineRead). Pure, shared with the web client.
  */
 import { CARD_TAG_NAME, cardSpans, partRanges, readCardTags, type CardReadOptions, type CardSpan, type CardTag } from './card-tag.js';
-import { closesNow } from './card-turn.js';
+import { takesTurnWords } from './card-turn.js';
 import { cardPairs, emptyCarry, openingOf } from './card-pairs.js';
 import { openingsAlone } from './card-open-inline.js';
 import { plainStateLine } from './card-merge-line.js';
@@ -245,7 +245,7 @@ export function chatCards(raw: string, streaming = false): ChatCards | null {
  * X beside X's answer draw a second card of X). Parts fold by what the reply itself wrote (the owner, 2026-12-14),
  * never by where the threads stand now: two parts of the same thread, or a part whose thread the reply's own merge
  * lines (`merges`: replyMerges) take into another one's, as the turn's end joins a merge line's words into the line it
- * keeps for the target (core/org/reply-card-merged.ts withCarriers). A later merge or split never folds an old reply
+ * keeps for the target (core/org/turn-words.ts cardsWithWords). A later merge or split never folds an old reply
  * again, so each card stays matched to the one box its words were filed in.
  *
  * A later part joins the first card of its thread, and the words written between them go inside the card with it, in
@@ -254,8 +254,8 @@ export function chatCards(raw: string, streaming = false): ChatCards | null {
  * part of that thread is among them, with that thread's kept line (review onecard r2 M1: a merge part written first kept
  * the card on the merged thread, whose box is not at the row when the store refused the merge), the other threads
  * `joined`; else on the first part's thread and line. What the turn's end files on no card reads as words in place
- * (linesAfterMerges `dropped`, withCarriers `dropped`): the part of a merge line or a moved state line meeting a
- * target whose kept line closes it on his words.
+ * (turn-words.ts cardsWithWords `dropped`), and so does what no line of the target takes: the part of a merge line or a
+ * moved state line meeting a close on his words, or a decision with no words of its own.
  * `tail`: the piece that holds the last piece given, the one still written while the reply streams. A piece nothing
  * joins is given back as it is. Pure, shared with the web client.
  */
@@ -270,8 +270,8 @@ export function foldCardPieces(pieces: readonly ChatPiece[], merges: ReadonlyMap
   for (const p of cardsGiven) if (!p.tag?.merge && landsOn(p.thread) === p.thread && !own.has(p.thread)) own.set(p.thread, p);
   const kept = new Map(own);
   for (const p of cardsGiven) if (moves(p) && !kept.has(landsOn(p.thread))) kept.set(landsOn(p.thread), p);
-  // A merge line's or a moved state line's words join no close on his words kept on the target (withCarriers `dropped`).
-  const takesNoWords = (k: string) => { const t = kept.get(k)?.tag; return !!t && closesNow(t); };
+  // A merge line's or a moved state line's words join every line kept on the target that takes them (card-turn.ts takesTurnWords, the store's rule).
+  const takesNoWords = (k: string) => { const at = kept.get(k); return !!at?.tag && !takesTurnWords({ ...at.tag, part: at.text }); };
   const onWords = (p: CardPiece, k: string) => k !== p.thread && (!!p.tag?.merge || moves(p)) && takesNoWords(k);
   const out: ChatPiece[] = [];
   const made = new Set<ChatPiece>();

@@ -145,7 +145,7 @@ export function holdsHandOff(t: Pick<OrgThread, 'state' | 'lineState'>, m: Pick<
 
 /**
  * The tasks his message `m` on `t` was handed to, when words filed under it by a line that says no state of its own
- * (a merge line's words on the thread his message is on now: reply-card-merged.ts carrierOf) are that hand-off's
+ * (a merge line's words on the thread his message is on now: turn-words.ts cardsWithWords) are that hand-off's
  * holding words; undefined when they are his answer. Such words read as the whole reply does (handOffHold), message
  * by message: the hand-offs noted under `m` by `upTo` (handedOnFor), unless the node set a result state on `t`
  * (holdsHandOff). So a later worded merge while the task still works stays holding words (2026-12-12: a reply whose

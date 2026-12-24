@@ -45,6 +45,7 @@ import { threadsRequestsNow } from './thread-requests-switch.js';
 import { replySaidNow } from './reply-said-switch.js';
 import { withQuietRead } from './thread-done-marks.js';
 import { saidOfPatch, type SaidLine } from './reply-said.js';
+import type { AskedBy } from './thread-requests-replies.js';
 import type { SaidRefusal } from './thread-requests-said.js';
 import { threadsReadableNow } from './thread-readable-switch.js';
 import { requestWords, wordsMark, type ReadableVersion } from './thread-readable.js';
@@ -225,6 +226,8 @@ interface WriteOpts {
   move?: { from?: string } | null;
   /** What the turn's card lines said of their replies (reply-said.ts): read only with threads_reply_said on. */
   said?: readonly SaidLine[] | null;
+  /** Whose turn ends with this write (thread-requests-replies.ts AskedBy). */
+  asked?: AskedBy;
   /** What a door sets by id on one thread (thread-message-numbers.ts): set by the requests layer, so nothing with the switch off. */
   items?: ItemStamps | null;
   /** Gets the places of those words the write refused (thread-requests-said.ts), once it is down: the turn's end tells them. */
@@ -349,7 +352,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   const stepRequests = (read: ThreadsFile): ThreadsFile => {
     const made = stepCore(read);
     if (!requests) return made;
-    const r = withRequests(read, made, { node: taskId, marks: numberMarksNow(taskId), at: reqAt, acts: opts.acts ?? null, move: opts.move ?? null, said, items: opts.items ?? null, turn });
+    const r = withRequests(read, made, { node: taskId, marks: numberMarksNow(taskId), at: reqAt, acts: opts.acts ?? null, move: opts.move ?? null, said, asked: opts.asked ?? null, items: opts.items ?? null, turn });
     advanceNumberMarks(taskId, r.marks);
     saidRefused = r.refused;
     // The write's answer is the thread as stored, its numbers and replies on it. A door that needs
@@ -1637,9 +1640,9 @@ export async function noteThreadsUnseenTold(taskId: string, marks: ReadonlyMap<s
  * whose requests were all settled before is read the same way (thread-handed-settle.ts readSettles).
  * `continued`: setAnswers' (the messages a line's continues named).
  */
-export async function setThreadAnswers(taskId: string, answers: ReadonlyMap<string, ThreadAnswer>, opts: { upTo?: string; again?: string; own?: TurnOwn; since?: string; continued?: ReadonlySet<string>; said?: readonly SaidLine[]; saidOut?: SaidRefusal[] } = {}): Promise<number> {
+export async function setThreadAnswers(taskId: string, answers: ReadonlyMap<string, ThreadAnswer>, opts: { upTo?: string; again?: string; own?: TurnOwn; since?: string; continued?: ReadonlySet<string>; said?: readonly SaidLine[]; saidOut?: SaidRefusal[]; asked?: AskedBy } = {}): Promise<number> {
   if (!answers.size || isFollower()) return 0;
-  const { said, saidOut, ...answerOpts } = opts;
+  const { said, saidOut, asked, ...answerOpts } = opts;
   let skipped: AnswerSkip[] = [];
   const before = await readThreads(taskId);
   const links = opts.since && opts.upTo ? await (await import('./thread-handed-result.js')).handOffLinks(before, new Set(answers.keys())).catch(() => undefined) : undefined;
@@ -1652,7 +1655,7 @@ export async function setThreadAnswers(taskId: string, answers: ReadonlyMap<stri
     const r = setAnswers(settle.withSettles(cur, settles), answers, { ...answerOpts, filedAt: now, ...(links ? { links } : {}) });
     skipped = r.skipped.filter((k) => k.why !== 'kept_own');
     return { file: r.file, out: r.changed };
-  }, { keepsChatOnly: true, ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) });
+  }, { keepsChatOnly: true, ...(asked ? { asked } : {}), ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) });
   // An answer that went under none of the messages it was given for, and why (ids only): the next such case is seen.
   if (skipped.length) log.task.info('org threads: answers not filed', { taskId, skipped: skipped.slice(0, 40) });
   // One change for the whole read: a client reads the node's threads once, not once per thread.

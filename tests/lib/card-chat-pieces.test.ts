@@ -251,6 +251,12 @@ describe('one card per thread a reply stands on', () => {
     expect(cards(drawn(['Moved the note.', merge(B, A), 'All done.', end(A, 'done')].join('\n')))).toEqual([expect.objectContaining({ thread: A, text: 'Moved the note.\n\nAll done.', joined: [B] })]);
   });
 
+  it('a merge line\'s part meeting a decision with no words of its own stays apart from it; one with words takes it, as the store files them', () => {
+    const asks = `<walnut-card thread="${A}" state="needs" ask="Open bed or frame?" options="Frame (recommended); Open bed"/>`;
+    expect(drawn([cardOpenLine(B), 'Joined the note.', merge(B, A), cardOpenLine(A), asks].join('\n'))).toEqual([expect.objectContaining({ kind: 'card', thread: B, text: 'Joined the note.', tag: { thread: B, merge: A } })]);
+    expect(cards(drawn([cardOpenLine(B), 'Joined the note.', merge(B, A), cardOpenLine(A), 'Once you pick, I sow.', asks].join('\n')))).toEqual([expect.objectContaining({ thread: A, text: 'Joined the note.\n\nOnce you pick, I sow.' })]);
+  });
+
   // Review onecard r1 m5: a fold made every card a new object on every threads reload, so each card drew again.
   it('a piece nothing joins is given back as the same object', () => {
     const pieces = chatCardPieces(['Beds are dug.', end(A), 'Then:', 'Seeds are ordered.', end(B)].join('\n'))!;

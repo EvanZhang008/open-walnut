@@ -102,7 +102,7 @@ export function cardsNow(file: ThreadsFile, cards: readonly CardTag[]): CardTag[
 
 /**
  * A turn's lines, each message's named as the threads are now (cardsNow): the one naming every reader
- * joins a thread's words over (lib/card-turn.ts withTurnParts), so a line naming an id a merge put
+ * joins a thread's words over (turn-words.ts), so a line naming an id a merge put
  * under another thread joins that one, in every reader alike (review 1206 r1, M1: one reader joined by
  * the ids as written and lost the earlier message's answer). Pure.
  */

@@ -37,9 +37,17 @@ export const pieceOf = (c: Pick<CardTag, 'part'>): string => (c.part ?? '').trim
 
 /**
  * A line that closes its thread on his own words (state done with words): the close thread_update makes with user_words.
- * It files no part, so it is the one line of a thread the turn's other words cannot join. Pure.
+ * It files no part, so the turn's other words cannot join it. Pure.
  */
 export const closesNow = (c: Pick<CardTag, 'state' | 'words' | 'merge'>): boolean => c.state === 'done' && !!c.words && !c.merge;
+
+/**
+ * Whether a thread's line (`part`: its own words) takes the turn's other words for that thread: every line but a close
+ * on his words, and a decision with no words of its own, which keeps the description it has (2026-12-24: "Joined this
+ * with the bed question." became one, and the store refused the decision). One rule for what is stored
+ * (core/org/turn-words.ts) and what the chat draws (card-chat-pieces.ts). Pure.
+ */
+export const takesTurnWords = (c: Pick<CardTag, 'state' | 'words' | 'merge' | 'part'>): boolean => !closesNow(c) && (c.state !== 'needs' || !!c.part?.trim());
 
 /**
  * Each message's line for `thread` with words, oldest first (a merge line speaks for none). A merge
@@ -74,24 +82,6 @@ export function turnJoinsRow(reads: readonly Pick<CardRead, 'cards'>[]): { joine
     return [{ pieces: pieces.length, joins: joinTurnWords(pieces).joins, units: most.map((r) => r.units), equal: most.map((r) => r.equal) }];
   });
   return joined.length ? { joined } : {};
-}
-
-/**
- * `cards` with each part the turn's words for its thread (turnWordsOf over `reads`, the turn's lines
- * named as `cards` name them): a thread two messages speak for keeps both, a card with none of its own
- * the turn's. Cut to `max`, a card says how long they were whole (`turnTotal`). A merge line keeps its
- * own (it speaks for no words). Pure.
- */
-export function withTurnParts(cards: readonly CardTag[], reads: readonly Pick<CardRead, 'cards'>[], opts: { max?: number } = {}): CardTag[] {
-  if (reads.length < 2) return [...cards];
-  return cards.map((c) => {
-    if (c.merge) return c;
-    const { words, total } = turnWordsOf(reads, c.thread, opts);
-    if (!words || (words === (c.part ?? '').trim() && total === undefined)) return c;
-    // Words of an earlier message of the turn that were news for him are in this part: the card is his to read, whatever the last line says.
-    const news = c.state === 'done' && !c.words && reads.some((r) => r.cards.some((x) => x.thread === c.thread && !x.merge && !!pieceOf(x) && (x.state === 'answered' || !!x.update)));
-    return { ...c, ...(news ? { state: 'answered' as const } : {}), part: words, ...(total !== undefined ? { turnTotal: total } : {}) };
-  });
 }
 
 /** Whether any message of the turn holds an opening line: then no reader files the whole reply on a card. Pure. */

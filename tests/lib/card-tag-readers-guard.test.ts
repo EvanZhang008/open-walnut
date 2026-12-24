@@ -144,7 +144,6 @@ const NOT_A_READER: Record<string, string> = {
   'card-turn.ts turnJoinsRow': 'gives counts of lines already read',
   'card-turn.ts turnPiecesOf': 'picks the parts of lines already read',
   'card-turn.ts turnWordsOf': 'joins the parts of lines already read (joinTurnWords)',
-  'card-turn.ts withTurnParts': 'puts the joined parts on lines already read (joinTurnWords)',
   'card-turn.ts turnTextOutsidePairs':'gives the text outside every part for the answered check, never a screen; card lines off (tests/lib/card-tag-open.test.ts)',
   'card-turn.ts textAfterLastLine': 'gives the words after a message\'s last card line (cardSpans), never a screen: no line in it',
   'card-turn.ts readNamesThread': 'answers yes or no',

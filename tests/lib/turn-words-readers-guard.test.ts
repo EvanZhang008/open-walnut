@@ -7,7 +7,7 @@
  * let a new reader pass in a file that already named the rule). A reader is a function, in the server
  * or the web client, that calls readCardTurn or takes a turn's lines by message (a parameter typed
  * `CardRead[]`, `(readonly CardTag[])[]`, `CardTag[][]`, `Pick<CardRead, ...>[]` or `{ cards: CardTag[] }[]`).
- * Each one calls the rule itself (withTurnParts, turnWordsOf, turnPiecesOf or joinTurnWords), or is
+ * Each one calls the rule itself (turn-words.ts cardsWithWords or joined, turnWordsOf, turnPiecesOf or joinTurnWords), or is
  * listed below with why it needs none; one that only hands the lines on names the function it hands
  * them to, which must be a reader that joins or hands on in turn. A new reader fails here.
  */
@@ -18,8 +18,8 @@ import ts from 'typescript'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
 const DIRS = ['src', 'web/src']
-const RULE = new Set(['withTurnParts', 'turnWordsOf', 'turnPiecesOf', 'joinTurnWords'])
-const TURN_TYPE = /\bCardRead\s*\[\]|Array<\s*(?:CardRead\b|Pick<\s*CardRead\b|\{\s*cards:|(?:readonly\s+)?CardTag\[\])|\(\s*readonly\s+CardTag\[\]\s*\)\s*\[\]|CardTag\[\]\s*\[\]|Pick<\s*CardRead\b[^>]*>\s*\[\]|\{\s*cards:\s*(?:readonly\s+)?CardTag\[\]\s*\}\s*\[\]/u
+const RULE = new Set(['cardsWithWords', 'joined', 'turnWordsOf', 'turnPiecesOf', 'joinTurnWords'])
+const TURN_TYPE = /\bTurnLine\s*\[\]|\bTurnPiece\s*\[\]|\bCardRead\s*\[\]|Array<\s*(?:CardRead\b|Pick<\s*CardRead\b|\{\s*cards:|(?:readonly\s+)?CardTag\[\])|\(\s*readonly\s+CardTag\[\]\s*\)\s*\[\]|CardTag\[\]\s*\[\]|Pick<\s*CardRead\b[^>]*>\s*\[\]|\{\s*cards:\s*(?:readonly\s+)?CardTag\[\]\s*\}\s*\[\]/u
 
 type Why = { why: string } | { handsTo: string; why: string }
 /** Readers that join no words themselves, each with why (`file:function`). */
@@ -30,10 +30,14 @@ const LISTED: Record<string, Why> = {
   'src/lib/card-turn.ts:turnTextOutsidePairs': { why: 'the text outside every pair, the words of no thread\'s card' },
   'src/lib/card-stream.ts:endLines': { why: 'the live card\'s ends: each thread\'s newest line state in the turn (answered or done; a merge or close line files none), never its words, which come joined from cardStreamParts' },
   'src/core/org/reply-card-decision.ts:turnLinesNow': { why: 'names each message\'s lines as the threads are now, before every reader joins them' },
-  'src/core/org/reply-card-earlier.ts:earlierLines': { why: 'the state and latest of the newest line per thread; its caller joins the words (reply-card.ts applyReplyCards: joined(earlierLines(...)))' },
+  'src/core/org/reply-card-earlier.ts:earlierLines': { why: 'the state and latest of the newest line per thread; its caller joins the words (reply-card-merged.ts turnWordsNow)' },
   'src/core/org/reply-card-apart.ts:apartFirst': { why: 'renames the thread each message\'s lines speak for after his tangent left for its own card (threads_apart_own_card); reads no words' },
-  'src/core/org/reply-card-merged.ts:turnPlaces': { why: 'reads each message\'s lines for their place in the turn (message, line), no words' },
-  'src/core/org/reply-card-merged.ts:withDoneMerges': { why: 'reads each message\'s merge lines done before the turn\'s end for their place; their words join lines that come joined (withTurnParts) through withCarriers, by joinTurnWords' },
+  'src/core/org/turn-words.ts:withGivenWords': { why: 'adds a message of words with no line of its own as one more line; the readers of the lines join them' },
+  'src/core/org/turn-words.ts:linesByMessage': { why: 'gives each line its place in the turn, its words as read' },
+  'src/core/org/turn-words.ts:turnPieces': { why: 'the join\'s own input: each line\'s words and the thread they land on, which joined joins' },
+  'src/core/org/reply-card.ts:applyReplyCards': { handsTo: 'src/core/org/reply-card-merged.ts:turnWordsNow', why: 'its lines come back with the turn\'s words (turn-words.ts cardsWithWords)' },
+  'src/core/org/reply-card-merged.ts:afterMerges': { handsTo: 'src/core/org/reply-card-merged.ts:linesAfterMerges', why: 'its lines come back with the turn\'s words once the merges are written' },
+  'src/core/org/turn-words.ts:turnLines': { why: 'gives each line its place in the turn, its words as read; the readers of the lines join them' },
   'src/core/org/reply-card-told.ts:readRefusals': { why: 'reads each message\'s read errors to tell them, no thread\'s words' },
   'src/core/org/reply-card-stop.ts:turnLinesSoFar': { why: 'the Stop check\'s lines of the turn so far, for the threads they place or name (decision B): thread ids and placing attributes, never words' },
   'src/core/org/thread-chat-first.ts:placementLines': { why: 'names each message\'s lines as the threads are now for where his chat-only messages go (threads_chat_first): thread ids and placing attributes, never words' },
@@ -41,7 +45,7 @@ const LISTED: Record<string, Why> = {
   'src/core/org/thread-chat-first.ts:settleChatFirst': { why: 'places his chat-only messages by which threads the turn\'s lines write (placeTurn): thread ids only, never a card\'s words' },
   'src/core/org/thread-for-now.ts:settleForNow': { why: 'places his messages\' threads Walnut opened by the turn\'s lines, read as the turn end\'s write reads them (merge, apart, under and which threads they write): thread ids and placing attributes, never a card\'s words' },
   'src/core/org/turn-unpaired.ts:unpairedOf': { why: 'the text outside every pair (ReplyTurn.unpaired), the words of no thread\'s card' },
-  'src/core/org/reply-card.ts:writeCards': { handsTo: 'src/core/org/reply-part-answers.ts:filePartAnswers', why: 'hands the turn\'s lines to the per-question split; the cards it writes come joined (withTurnParts)' },
+  'src/core/org/reply-card.ts:writeCards': { handsTo: 'src/core/org/reply-part-answers.ts:filePartAnswers', why: 'hands the turn\'s lines to the per-question split; the cards it writes come joined (turn-words.ts)' },
   'src/core/org/reply-part-answers.ts:filePartAnswers': { handsTo: 'src/core/org/reply-part-answers.ts:partAnswers', why: 'files what partAnswers gives' },
   'src/core/org/reply-part-answers.ts:partAnswers': { handsTo: 'src/core/org/reply-part-answers.ts:partByMessage', why: 'its lines come joined; after a merge each question\'s words come from partByMessage' },
 }
@@ -108,11 +112,11 @@ const readers = scan(sources)
 describe('the readers of a turn\'s words for a card', () => {
   it('are found where they are known to be (the scan works)', () => {
     const ids = readers.map((r) => r.id)
-    for (const known of ['src/lib/card-stream.ts:cardStreamParts', 'src/core/org/reply-card.ts:applyReplyCards', 'src/core/org/reply-card-earlier.ts:partsFromTurn', 'src/core/org/reply-part-answers.ts:partByMessage', 'src/lib/card-turn.ts:withTurnParts']) expect(ids).toContain(known)
+    for (const known of ['src/lib/card-stream.ts:cardStreamParts', 'src/core/org/reply-card.ts:applyReplyCards', 'src/core/org/reply-card-earlier.ts:partsFromTurn', 'src/core/org/reply-part-answers.ts:partByMessage', 'src/core/org/turn-words.ts:cardsWithWords']) expect(ids).toContain(known)
   })
 
   it('each joins a thread\'s words by the turn\'s rule, or is listed with why not', () => {
-    expect(lost(readers), 'a reader that picks one message\'s words by itself: join them with lib/card-turn.ts withTurnParts or turnWordsOf, or list it with why').toEqual([])
+    expect(lost(readers), 'a reader that picks one message\'s words by itself: join them with core/org/turn-words.ts or lib/card-turn.ts turnWordsOf, or list it with why').toEqual([])
   })
 
   it('lists no function that is no reader any more', () => {
