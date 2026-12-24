@@ -210,6 +210,13 @@ describe('the leader', () => {
     }
   })
 
+  it('measures each follower once, the biggest first, and then sends to the fastest', async () => {
+    const taking = (ms: number) => async (): Promise<CloudReplicaReply> => { clock += ms; return { ok: true, reply: { ok: true, vectors: [Buffer.alloc(4, 1).toString('base64')] } } }
+    const l = leader([target('companion', taking(900)), target('host:busy', taking(20_000))], { statusOf: (t) => ({ cpus: t.id === 'companion' ? 2 : 48 }) })
+    for (let i = 0; i < 4; i++) await l.passages(['x'], doc(PUBLIC), SPACE)
+    expect(sent.map((s) => s.to)).toEqual(['host:busy', 'companion', 'companion', 'companion'])
+  })
+
   it('has one batch in flight, and waits out the rest a small box asked for', async () => {
     const l = leader([target('companion', async () => ({ ok: true, reply: { ok: true, vectors: [Buffer.alloc(4, 1).toString('base64')], restMs: 5_000 } }))])
     const first = l.passages(['a'], doc(PUBLIC), SPACE)

@@ -132,9 +132,24 @@ describe('a machine whose model may load', () => {
     expect(states).toEqual(['timeout']);
     expect(index.embedShortTexts.running().query).toBe(false);
     answer({ vec: vecOf('feline'), by: 'other' });
-    const late = await index.searchSemantic('sleeping feline', { semanticDeadlineMs: 20_000 });
+    const late = await index.searchSemantic('sleeping feline', { semanticDeadlineMs: 20_000, onSemantic: (s) => states.push(s) });
+    expect(states).toEqual(['timeout', 'ok']);
     expect(late[0]?.ref).toBe('cat');
     expect(index.embedShortTexts.running().query).toBe(false);
+  });
+
+  it('does not call an answer whole while its recall is still being read', async () => {
+    // The vector is there at once; no time at all is left for the recall behind it.
+    const index = make(fake(), { worker: TEXT_WORKER });
+    seed(index);
+    await drainBackfill(index);
+    const states: string[] = [];
+    const search = (ms: number) => index.searchSemantic('sleeping feline', { semanticDeadlineMs: ms, onSemantic: (s) => states.push(s) });
+    // 1 ms: its first read waits for the vector worker's start, which no machine does in that time.
+    expect(await search(1)).toEqual([]);
+    expect(states).toEqual(['timeout']);
+    expect((await search(20_000))[0]?.ref).toBe('cat');
+    expect(states).toEqual(['timeout', 'ok']);
   });
 
   it('embeds here when the other machine refuses, query and passages, as with no other machine', async () => {

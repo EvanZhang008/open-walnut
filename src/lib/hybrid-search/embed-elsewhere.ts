@@ -108,7 +108,7 @@ export function createQueryElsewhere(deps: QueryElsewhereDeps) {
           // A recall that could not be read is not kept as "no neighbours": the vector is, and the
           // next search reads the recall again.
           deps.remember(key, { vec: got.vec, recall: recall ?? [], at: recall ? Date.now() : 0 });
-          return { vec: got.vec, recall: recall ?? [], source: known ? 'cache' : 'elsewhere', ...(got.by ? { by: got.by } : {}) };
+          return { vec: got.vec, recall: recall ?? [], source: known ? 'cache' : 'elsewhere', ...(got.by ? { by: got.by } : {}), ...(recall ? {} : { recallMissing: true }) };
         })().catch(() => null).finally(() => { answering.delete(key); });
         answering.set(key, answer);
       }

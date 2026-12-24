@@ -7,7 +7,7 @@
  *  - A query goes to the companion alone, never to a host's server.
  *  - A doc's passages go to a follower whose copy may hold that doc (search-copy-filter.ts, the copy
  *    rounds' own answer, asked again for every batch). `passages` takes the doc, not a verdict, so no
- *    caller can skip it. The biggest box first, one batch at a time, and the rest it asks for kept.
+ *    caller can skip it. The fastest box first (`ready`), one batch at a time, and the rest it asks for kept.
  *  - Before a follower's first passages are kept, it embeds a few this index already has vectors for,
  *    and they must agree: int8 inference rounds differently on different CPU families, and vectors of
  *    another space beside this index's would rank wrong without a word.
@@ -46,6 +46,8 @@ export const PROOF_MIN_COSINE = 0.999
 const DIFFERENT_REST_MS = 24 * 60 * 60_000
 /** Nothing to compare with yet (a new index): looked again after this. */
 const UNPROVEN_FOR_MS = 10 * 60_000
+/** A follower's measured speed counts this long; then it is measured again. */
+const MEASURED_FOR_MS = 30 * 60_000
 /** A batch waits at most this long for the rest a follower asked for; a longer one is `busy`. */
 const PACE_WAIT_MAX_MS = 12_000
 
@@ -77,6 +79,9 @@ interface Follower {
   provenUntil: number
   /** The rest it asked for after its last batch ends then. */
   paceUntil: number
+  /** How long a passage took there, its rest included (a moving mean); 0: not measured, or not lately. */
+  passageMs: number
+  measuredAt: number
 }
 
 type StepOutcome = { ok: true; vectors: Int8Array[]; reply: Record<string, unknown> } | { ok: false; busy: boolean }
@@ -92,18 +97,21 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
 
   const stateOf = (id: string): Follower => {
     let f = followers.get(id)
-    if (!f) followers.set(id, f = { restUntil: { query: 0, passage: 0 }, failures: 0, resting: null, times: [], timedAt: 0, provenUntil: 0, paceUntil: 0 })
+    if (!f) followers.set(id, f = { restUntil: { query: 0, passage: 0 }, failures: 0, resting: null, times: [], timedAt: 0, provenUntil: 0, paceUntil: 0, passageMs: 0, measuredAt: 0 })
     return f
   }
 
-  /** The followers whose copy is on and who do not rest from `role`, the biggest box first. */
+  /** The followers whose copy is on and who do not rest from `role`: one whose speed is not known yet
+   *  before the others, the biggest box first; then the fastest. A big box others keep busy is slower
+   *  than a small idle one (measured: 20 s a passage on 48 CPUs under a load of 170). */
   function ready(role: EmbedRole): ReplicaTarget[] {
     const on = new Map(deps.statuses().filter((s) => s.state === 'ready' || s.state === 'syncing').map((s) => [s.id, s]))
     if (on.size === 0) return []
     const size = (t: ReplicaTarget) => (on.get(t.id)?.cpus ?? 0) * 1_000_000 + (on.get(t.id)?.totalMb ?? 0)
+    const speed = (t: ReplicaTarget) => { const f = stateOf(t.id); return now() - f.measuredAt < MEASURED_FOR_MS ? f.passageMs : 0 }
     return deps.targets()
       .filter((t) => on.has(t.id) && (role === 'passage' || t.kind === 'companion') && now() >= stateOf(t.id).restUntil[role])
-      .sort((a, b) => size(b) - size(a))
+      .sort((a, b) => speed(a) - speed(b) || size(b) - size(a))
   }
 
   function rest(target: ReplicaTarget, roles: readonly EmbedRole[], ms: number, why: string): void {
@@ -210,8 +218,18 @@ export function createSearchEmbedLeader(deps: SearchEmbedLeaderDeps): EmbedElsew
       const proof = await proven(target, mayRead, space)
       if (proof === 'busy') return 'busy'
       if (proof === 'no') continue
+      const since = now()
       const r = await step(target, 'passage', texts.slice(0, EMBED_MAX_TEXTS), space)
-      if (r.ok) { pace(f, r.reply); return { rows: r.vectors, by: target.id } }
+      if (r.ok) {
+        pace(f, r.reply)
+        // A cold one is its model's load, not its speed.
+        if (r.reply.cold !== true) {
+          const each = (now() - since + Math.max(0, f.paceUntil - now())) / r.vectors.length
+          f.passageMs = f.passageMs > 0 && now() - f.measuredAt < MEASURED_FOR_MS ? f.passageMs * 0.7 + each * 0.3 : each
+          f.measuredAt = now()
+        }
+        return { rows: r.vectors, by: target.id }
+      }
       if (r.busy) return 'busy'
     }
     return kept ? 'kept' : null

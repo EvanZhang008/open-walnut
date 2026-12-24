@@ -1108,6 +1108,12 @@ const FOLLOWER_WARM_WAIT_MS = 20_000;
 export const SESSION_REEMBED_MIN_INTERVAL_MS = 30 * 60_000;
 const DEBOUNCE_MS = 2_000;
 
+/** This machine ran an inference for the batch: not every passage was a follower's. */
+function ranHere(r: BackfillVectorsResult): boolean {
+  const elsewhere = Object.entries(r.passagesBy ?? {}).reduce((n, [who, c]) => (who === 'local' ? n : n + c.passages), 0);
+  return (r.passages ?? 0) > elsewhere;
+}
+
 export interface SearchV2Wiring {
   stop(): Promise<void>;
   /** Run the first pass now, once: a second call, or its timer after it, gets the same run. */
@@ -1383,7 +1389,7 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
    *  person's gap counts their inference as the walk's. */
   const threadPace = (last: BackfillVectorsResult | null): number => {
     if (last === null) return personWaitMs();
-    if (last.passagesBy?.local) lastInferenceAt = Date.now();
+    if (ranHere(last)) lastInferenceAt = Date.now();
     return vecBatchPauseMs(last);
   };
   /** `last`: the batch before the pause (none: before the first). */
@@ -1392,7 +1398,7 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
     // writes, so neither its memory nor its CPU holds the walk; the follower's own pace does
     // (search-embed-leader.ts). A batch this machine ran part of (docs kept off the followers, the
     // threads) is paced as before.
-    if (index.elsewhere().passages && !last?.passagesBy?.local) return last?.yielded === 'busy' ? ELSEWHERE_BUSY_PAUSE_MS : ELSEWHERE_BATCH_PAUSE_MS;
+    if (index.elsewhere().passages && !(last && ranHere(last))) return last?.yielded === 'busy' ? ELSEWHERE_BUSY_PAUSE_MS : ELSEWHERE_BATCH_PAUSE_MS;
     // Memory pressure: the model is released (below) and the walk holds its
     // place; look again in a minute instead of spinning on a suspended worker.
     if (memoryPressureShedding()) return 60_000;
@@ -1477,7 +1483,7 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
           });
           const { embedded, drained, cursor, scanned } = result;
           // Only an inference on this machine is felt by the person at work on it.
-          if (result.passagesBy?.local) lastInferenceAt = Date.now();
+          if (ranHere(result)) lastInferenceAt = Date.now();
           // Docs passed over (no machine that embeds now may read them): the next pass reaches down to them.
           if (result.waiting) {
             vectorPass.observeUpsert(result.waiting.lowestUpdatedAt);

@@ -1233,9 +1233,12 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
         }
       }
       seg.recallAdded = recallDocIds.size;
+      /** What a rescored answer says of itself: a recall not read in time leaves out docs that share no
+       *  word with the query, so the caller must not keep this answer as the whole one. */
+      const whole = reply.recallMissing && !scoped ? 'timeout' : 'ok';
       if (pool.length === 0) {
         seg.rescoreMs = performance.now() - tRescore;
-        return publish('ok', [] as ScoredHit[]);
+        return publish(whole, [] as ScoredHit[]);
       }
       // Max cosine over a doc's chunk vectors: the best-matching passage
       // speaks for the doc. The query worker reads them when it can open the
@@ -1341,7 +1344,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
         final.push(pending.splice(pick, 1)[0].out);
       }
       seg.rescoreMs = performance.now() - tRescore;
-      return publish('ok', final);
+      return publish(whole, final);
     },
     backfillVectors: async (backfillOptions = {}) => {
       if (!embedder || closed) return { embedded: 0, drained: true, cursor: null };

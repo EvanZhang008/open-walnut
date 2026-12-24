@@ -73,6 +73,9 @@ export interface QueryEmbedding {
    *  'elsewhere' = another machine made the vector (embed-elsewhere.ts), `by` names it. */
   source?: 'worker' | 'cache' | 'cache-vec' | 'elsewhere';
   by?: string;
+  /** Asked for and not read in time (a vector made elsewhere, whose recall is read here): `recall` is
+   *  empty for that, not because no doc is near. The same search again finds it read. */
+  recallMissing?: boolean;
   /** The recall stopped at its time before reading every doc (a borrower's, borrowed-embedder.ts). */
   recallPartial?: boolean;
 }
@@ -859,7 +862,7 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
         // Late: its answer lands in the cache for the next lane or search; no model is loaded here for it.
         if (!answered) {
           const vec = (queryCache.get(cacheKey) ?? cached)?.vec;
-          return vec ? { vec, recall: [], source: 'cache-vec' } : null;
+          return vec ? { vec, recall: [], source: 'cache-vec', ...(wantRecall ? { recallMissing: true } : {}) } : null;
         }
         // Refused: this machine's own worker, as when nobody else embeds, in the time left.
         deadlineMs = Math.max(0, until - Date.now());
