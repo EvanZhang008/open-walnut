@@ -22,7 +22,8 @@
  *  - a card with two boxes, each with its own Acknowledge (threads_card_boxes, as on production): his
  *    press on one greys that box in place, no card on screen moves and the card keeps its height
  *    until the timer, which lets the box go in the one close; his press on the other later starts
- *    the timer again and greys the card as one; a message of his on the card ends the box's grey;
+ *    the timer again and greys the card as one; a message of his from elsewhere greys the card whole
+ *    till his Clear all where he has that key, and ends the grey at once where he has not;
  *    a fresh load shows the card without that box, read on the server; stills of a greyed box; a
  *    link in a greyed box's words takes the pointer, the keyboard and the click (it opens, the box
  *    stays greyed in place, nothing is written), its other keys that act stay quiet;
@@ -41,13 +42,13 @@
  * into each node's file before its first read.
  */
 import fs from 'node:fs'
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags, type PageFlags } from './page-flags'
 import { holdServerFlags } from './server-flags'
-import { CLEAR_ALL_WORD, clearAllName } from '../../../web/src/components/org/stay-words'
+import { CLEAR_ALL_WORD, REPLIED_WORD, clearAllName } from '../../../web/src/components/org/stay-words'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { ONE_FRAME_MS, startSpread, stopCopies, watchCopies, type CopiesSeen } from './thread-close-copies'
@@ -97,6 +98,7 @@ const CASES: Case[] = [
   { name: 'box-hold', width: 1440, height: 900, theme: 'light', flags: BOXED, twoBoxes: true },
   { name: 'box-both', width: 1440, height: 900, theme: 'light', flags: BOXED, twoBoxes: true },
   { name: 'box-news', width: 1440, height: 900, theme: 'light', flags: BOXED, twoBoxes: true },
+  { name: 'box-news-key', width: 1440, height: 900, theme: 'light', flags: [...BOXED, 'threads_ack_clear'], twoBoxes: true },
   { name: 'box-load', width: 1440, height: 900, theme: 'light', flags: BOXED, twoBoxes: true },
   { name: 'box-resize', width: 1440, height: 900, theme: 'light', flags: BOXED, twoBoxes: true },
   { name: 'box-link', width: 1440, height: 900, theme: 'light', flags: BOXED, twoBoxes: true, link: true },
@@ -692,8 +694,8 @@ test('his press on the other box later starts the timer again and greys the card
   expect(copies.most, 'the card left in one close').toBe(1)
 })
 
-test('news on another part of the card is drawn at once and keeps the greyed box; his reply on the card reads it all and greys the card where it stands till its stay ends', async ({ page, request }) => {
-  const c = caseOf('box-news')
+/** One box of the card greyed, then news on another part of it: drawn at once, the greyed box stays, the other box is live. */
+async function newsBesideGreyedBox(page: Page, request: APIRequestContext, c: Case): Promise<{ rail: Locator; id: string; card: Locator; group: string | null; top: number }> {
   const { rail, id, card, boxes } = await twoBoxCard(page, c)
   await acknowledgeBox(page, id, boxes[0]!)
   await expect(card.locator('[data-ack-stay-box]')).toHaveCount(1)
@@ -702,31 +704,58 @@ test('news on another part of the card is drawn at once and keeps the greyed box
   await expect(card.getByText(`The tomato beds ${STAMP}`).first(), 'the new title is drawn').toBeVisible({ timeout: 30_000 })
   await expect(card.locator(`[data-ack-id="${boxes[0]}"]`), 'the box stays greyed').toHaveAttribute('data-ack-stay-box', '')
   await expect(card.locator(`[data-ack-id="${boxes[1]}"] [data-testid="org-thread-entry-ack"]`), 'the other box is live').toBeVisible()
-  const groupNow = () => card.evaluate((el) => el.closest<HTMLElement>('[data-testid="org-thread-group"]')?.dataset.group ?? null)
-  const was = { group: await groupNow(), top: (await card.boundingBox())!.y }
-  await send(request, 'post', `/api/v1/tasks/${nodes.get(c.name)!.lead}/threads`, { text: 'And the mulch, is it spread?', thread: id })
-  // His question, from wherever he asked it, is one more press of his on the card his Acknowledge holds: it greys
-  // whole where it stands, saying so, his words drawn on it; nothing takes it to Working under him (2026-12-23, the
-  // user: "what I clicked is clicked, grey it out"; before, the stay ended here and the card moved at once).
-  await expect(card.getByText('And the mulch, is it spread?', { exact: false }).first(), 'his question is drawn on the card').toBeVisible({ timeout: 30_000 })
-  await expect(card, 'the card is greyed whole').toHaveAttribute('data-ack-stay', '')
-  await expect(card.getByTestId('thread-ack-stay-label').first()).toContainText('Replied')
-  expect(await groupNow(), 'in the group it was drawn in').toBe(was.group)
-  expect(Math.abs((await card.boundingBox())!.y - was.top), 'where it stood').toBeLessThan(1)
-  await expect(groupOf(rail, 'working'), 'not filed in Working while its stay holds it').toHaveCount(0)
-  // The stay ends: his question put the card at work, so it is filed in Working (folded there by its state).
-  await endTimer(page)
+  return { rail, id, card, group: await drawnGroup(card), top: (await card.boundingBox())!.y }
+}
+/** The group a card is drawn in now. */
+const drawnGroup = (card: Locator) => card.evaluate((el) => el.closest<HTMLElement>('[data-testid="org-thread-group"]')?.dataset.group ?? null)
+/** His question on the card's thread, asked from elsewhere (the chat, another screen). */
+const MULCH = 'And the mulch, is it spread?'
+const asksElsewhere = (request: APIRequestContext, c: Case, id: string) => send(request, 'post', `/api/v1/tasks/${nodes.get(c.name)!.lead}/threads`, { text: MULCH, thread: id })
+/** The card filed in Working, folded there by its state: opened, it shows his question, and what he had read is history with nothing greyed. */
+async function filedInWorking(rail: Locator, card: Locator): Promise<void> {
   const working = groupOf(rail, 'working')
   await expect(working, 'the card is filed as the list now holds it').toHaveCount(1, { timeout: 30_000 })
   if ((await working.getAttribute('data-open')) !== 'true') await working.getByTestId('org-thread-group-head').click()
   await expect(card).toHaveCount(1)
+  expect(await drawnGroup(card), 'filed in Working').toBe('working')
   if (await card.getByTestId('org-thread-folded').count()) await card.getByTestId('org-thread-show').click()
-  await expect(card.getByText('And the mulch, is it spread?', { exact: false }).first(), 'the news is drawn on the card').toBeVisible({ timeout: 30_000 })
+  await expect(card.getByText(MULCH, { exact: false }).first(), 'the news is drawn on the card').toBeVisible({ timeout: 30_000 })
   // His reply read every answer on it: they are Earlier now, history with no Acknowledge, nothing greyed.
   await card.getByTestId('org-thread-history').click()
   await expect(card.getByText('a spade deep', { exact: false }).first()).toBeVisible()
   await expect(card.locator('[data-testid="org-thread-entry-ack"]')).toHaveCount(0)
   await expect(card.locator('[data-ack-stay-box]')).toHaveCount(0)
+  await expect(card).not.toHaveAttribute('data-ack-stay', '')
+}
+
+// The two ways out of a stay his act from elsewhere meets (ack-stay-draw.ts settleStays `needs`): with the
+// Clear all key it is one more press on the same stay; without it nothing but the clock would let such a grey
+// go, so his act ends the stay.
+test('news on another part of the card is drawn at once and keeps the greyed box; with the Clear all key, his reply from elsewhere reads it all and greys the card where it stands until his Clear all', async ({ page, request }) => {
+  const c = caseOf('box-news-key')
+  const { rail, id, card, group, top } = await newsBesideGreyedBox(page, request, c)
+  await asksElsewhere(request, c, id)
+  await expect(card.getByText(MULCH, { exact: false }).first(), 'his question is drawn on the card').toBeVisible({ timeout: 30_000 })
+  await expect(card, 'the card is greyed whole').toHaveAttribute('data-ack-stay', '')
+  await expect(card.getByTestId('thread-ack-stay-label').first()).toContainText(REPLIED_WORD)
+  expect(await drawnGroup(card), 'in the group it was drawn in').toBe(group)
+  expect(Math.abs((await card.boundingBox())!.y - top), 'where it stood').toBeLessThan(1)
+  await expect(groupOf(rail, 'working'), 'not filed in Working while its stay holds it').toHaveCount(0)
+  // No clock takes it away: only his Clear all does, and then it is filed where the list now holds it.
+  await endTimer(page)
+  await framesDrawn(page, 10)
+  await expect(card, 'greyed past its clock').toHaveAttribute('data-ack-stay', '')
+  await card.getByTestId('thread-ack-stay-clear').click()
+  await filedInWorking(rail, card)
+})
+
+test('without the Clear all key, news on another part of the card keeps the greyed box, and his reply from elsewhere ends the stay: the card is filed in Working at once', async ({ page, request }) => {
+  const c = caseOf('box-news')
+  const { rail, id, card } = await newsBesideGreyedBox(page, request, c)
+  await asksElsewhere(request, c, id)
+  // No clock is run here: the act itself ends the stay.
+  await filedInWorking(rail, card)
+  await expect(rail.locator('[data-ack-stay], [data-ack-stay-box]'), 'nothing greyed is left on the list').toHaveCount(0)
 })
 
 test('a greyed box keeps its Acknowledged label inside its foot, clear of the time, when the window narrows', async ({ page }) => {
