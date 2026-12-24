@@ -31,7 +31,7 @@
 .sheet-width-edge--right::after { left: 1px; }
 .sheet-width-edge:hover::after,
 .sheet-width-edge:focus-visible::after,
-.sheet-width-edge.is-dragging::after { opacity: 0.7; }
+.sheet-width-edge.is-dragging::after { opacity: 0.5; }
 /* A dragged width (data-sheet-width) places the sheet, a split beside the chat (Drawing, Files,
    Changed: .is-changed-open) included. `body` and the extra class outweigh the review column's
    rule in fullscreen-tab.css (html + two classes + an attribute), whose grow the drag inset

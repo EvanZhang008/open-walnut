@@ -197,7 +197,7 @@ html .notes-slash-group.wn-menu-heading {
   cursor: col-resize;
   opacity: 0;
 }
-.notes-editor .tiptap table:hover .column-resize-handle { opacity: 0.6; }
+.notes-editor .tiptap table:hover .column-resize-handle { opacity: 0.5; }
 /* prosemirror-tables sets this class on the editor while hovering a column edge. */
 .notes-editor .tiptap.resize-cursor { cursor: col-resize; }
 /* Wide tables scroll horizontally inside the prose column instead of breaking

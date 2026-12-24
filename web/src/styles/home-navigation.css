@@ -465,10 +465,8 @@
 .main-content-row { flex: 1; display: flex; min-width: 0; min-height: 0; position: relative; }
 /* Each side bar's resize handle on its right edge, the unified resize gutter (globals.css): no
    layout width, a +-3px grab zone on the border line, a 3px accent bar while hovered or dragged. */
-.side-bar-pane-resize { position: absolute; top: 0; bottom: 0; right: 0; width: 0; z-index: 5; cursor: col-resize; touch-action: none; }
+.side-bar-pane-resize { position: absolute; top: 0; bottom: 0; right: 0; width: 0; z-index: 5; cursor: col-resize; touch-action: none; --seam-line-left: -2px; }
 .side-bar-pane-resize::before { content: ''; position: absolute; top: 0; bottom: 0; left: -3px; right: -3px; cursor: col-resize; }
-.side-bar-pane-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: -2px; width: 3px; background: var(--accent); opacity: 0; transition: opacity .15s; pointer-events: none; }
-.side-bar-pane-resize:hover::after, .side-bar-pane-resize.resizing::after, .side-bar-pane-resize:focus-visible::after { opacity: .5; }
 .side-bar-pane-resize:focus-visible { outline: none; }
 /* A side bar full screen (HomeCompanionPanel: the agenda's Full screen key) is a sheet like a session's:
    no resize handle on it, and no side bar border inside its rounded box. */

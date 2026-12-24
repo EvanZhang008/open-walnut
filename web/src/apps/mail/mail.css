@@ -73,24 +73,11 @@
   cursor: col-resize;
   touch-action: none;
   outline: none;
+  /* The column's edge is 4 px into this strip: the seam's line (globals.css) is drawn on it. */
+  --seam-line-left: 3px;
 }
 .mail-console > .mail-pane-splitter-accounts { left: var(--mail-accounts-col); }
 .mail-console > .mail-pane-splitter-list { left: calc(var(--mail-accounts-col) + var(--mail-list-col)); }
-.mail-pane-splitter::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 3px;
-  width: 3px;
-  background: var(--accent);
-  opacity: 0;
-  transition: opacity 0.12s;
-  pointer-events: none;
-}
-.mail-pane-splitter:hover::after,
-.mail-pane-splitter.dragging::after,
-.mail-pane-splitter:focus-visible::after { opacity: 0.55; }
 
 .mail-console > * {
   min-width: 0;

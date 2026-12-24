@@ -50,10 +50,8 @@
   height: 100%;
   cursor: col-resize;
   z-index: 2;
-}
-.tp-rail-resizer:hover,
-.tp-rail-resizer.active {
-  background: color-mix(in srgb, var(--accent) 35%, transparent);
+  /* The rail's border is 3 px into this strip: the seam's line (globals.css) is drawn over it. */
+  --seam-line-left: 2px;
 }
 
 .tp-rail-item.dragging { opacity: 0.4; }

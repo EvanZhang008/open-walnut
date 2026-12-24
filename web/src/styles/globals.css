@@ -7709,17 +7709,30 @@ img[data-lightbox-src],
   right: -3px;
   cursor: col-resize;
 }
+/* The seam's line: what every handle between two panes side by side draws while pointed at, focused
+   or dragged, and nothing else (no band, no full-strength line, no grip pill): 3 px of the accent at
+   half strength down the seam. A handle that is not a zero-width box on the seam says where the
+   seam is in it with --seam-line-left. A new handle joins both lists
+   (tests/web/seam-line-guard.test.ts). */
 .todo-resize-handle::after,
 .session-resize-handle::after,
 .memory-resize-handle::after,
 .notes-resize-handle::after,
 .session-col-resize-handle::after,
-.cal-side-resize-handle::after {
+.cal-side-resize-handle::after,
+.session-panel-chat-resize::after,
+.session-diff-tree-resize::after,
+.notes-chat-divider::after,
+.sfe-divider::after,
+.tp-rail-resizer::after,
+.org-pane-handle::after,
+.side-bar-pane-resize::after,
+.mail-pane-splitter::after {
   content: '';
   position: absolute;
   top: 0;
   bottom: 0;
-  left: -1px;
+  left: var(--seam-line-left, -1px);
   width: 3px;
   background: var(--accent);
   opacity: 0;
@@ -7731,7 +7744,24 @@ img[data-lightbox-src],
 .memory-resize-handle:hover::after,
 .notes-resize-handle:hover::after,
 .session-col-resize-handle:hover::after,
-.cal-side-resize-handle:hover::after {
+.cal-side-resize-handle:hover::after,
+.session-panel-chat-resize:hover::after,
+.session-diff-tree-resize:hover::after,
+.notes-chat-divider:hover::after,
+.sfe-divider:hover::after,
+.sfe-divider:active::after,
+.tp-rail-resizer:hover::after,
+.tp-rail-resizer.active::after,
+.org-pane-handle:hover::after,
+.org-pane-handle:focus-visible::after,
+.org-pane-handle.resizing::after,
+.org-detail-split.resizing .org-rail-handle::after,
+.side-bar-pane-resize:hover::after,
+.side-bar-pane-resize.resizing::after,
+.side-bar-pane-resize:focus-visible::after,
+.mail-pane-splitter:hover::after,
+.mail-pane-splitter.dragging::after,
+.mail-pane-splitter:focus-visible::after {
   opacity: 0.5;
 }
 
@@ -16157,16 +16187,13 @@ td.usage-share-col {
 /* Draggable divider between tree and preview */
 .sfe-divider {
   flex-shrink: 0;
+  position: relative;
   width: 5px;
   cursor: col-resize;
   background: var(--border);
   background-clip: content-box;
   padding: 0 2px;
-}
-.sfe-divider:hover,
-.sfe-divider:active {
-  background: var(--accent);
-  background-clip: content-box;
+  --seam-line-left: 1px;
 }
 
 .session-file-explorer-preview {
@@ -18249,7 +18276,7 @@ a.tag-chip:hover .tag-chip-value,
   position: relative;
   z-index: 5;
 }
-.notes-chat-divider::after {
+.notes-chat-divider::before {
   content: '';
   position: absolute;
   top: 0;
@@ -18257,7 +18284,6 @@ a.tag-chip:hover .tag-chip-value,
   left: -3px;
   right: -3px;
 }
-.notes-chat-divider:hover { background: var(--accent); }
 .notes-chat-pane {
   /* Width driven inline (drag-persisted); these are fallbacks. */
   flex: 0 0 420px;
@@ -21015,7 +21041,6 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   position: relative;
   z-index: 5;
   background: var(--border);
-  transition: background 0.15s;
 }
 .session-panel-chat-resize::before {
   content: '';
@@ -21026,22 +21051,6 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   right: -3px;
   cursor: col-resize;
 }
-.session-panel-chat-resize:hover { background: color-mix(in srgb, var(--accent) 45%, var(--border)); }
-
-.session-panel-chat-resize::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 3px;
-  height: 32px;
-  border-radius: 2px;
-  background: var(--accent);
-  opacity: 0;
-  transition: opacity 0.15s;
-}
-.session-panel-chat-resize:hover::after { opacity: 0.6; }
 
 /* ── The chat's segment of the full-width bar ──
    The left view's toolbar and this strip sit on the same row, split by the
@@ -21580,12 +21589,12 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
 .session-diff-tree.resizing { user-select: none; }
 .session-diff-tree-resize {
   flex: 0 0 5px;
+  position: relative;
   cursor: col-resize;
-  background: var(--border);
-  opacity: 0.5;
-  transition: opacity 0.15s, background 0.15s;
+  /* The band at half strength (it was `opacity: 0.5`, which would fade the seam's line too). */
+  background: color-mix(in srgb, var(--border) 50%, transparent);
+  --seam-line-left: 1px;
 }
-.session-diff-tree-resize:hover { opacity: 1; background: var(--accent); }
 
 .session-diff-partial-note {
   display: flex;

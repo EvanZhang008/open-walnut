@@ -815,6 +815,15 @@ room; Org names were cut at every tree level while right-edge counts stayed.
   Web view's port strip, the Changed view's comparison row) starts at the bar's own left inset,
   12 px.
   Guard: `tests/web/split-bar-guard.test.ts`; in the browser `tests/e2e/browser/split-bar.ts`.
+- **A seam between two panes draws one line under the pointer.** The handle that resizes two panes
+  side by side draws nothing of its own at rest (the panes' hairline stays); pointed at, focused or
+  dragged it draws 3 px of the accent at half strength down the seam, and nothing else: never a
+  band, a line at full strength or a grip pill. The line is one rule in `globals.css`; a handle
+  joins it and, when it is not a box of no width on the seam, says where the seam is in it with
+  `--seam-line-left`. A full-screen sheet's edge and the notes table's column handle draw the same
+  line themselves; a dialog's edge keeps the 2 px of the outline it draws while dragged. The handles
+  that resize up and down are a bar with a grip, another look.
+  Guard: `tests/web/seam-line-guard.test.ts`.
 
 ## Page grounds
 
