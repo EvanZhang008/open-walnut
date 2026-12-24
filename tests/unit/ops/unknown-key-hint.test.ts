@@ -605,9 +605,8 @@ describe('a value of the wrong kind names what its key takes', () => {
     expect(msg).not.toContain('ids is:')
   })
 
-  it('memory_read asked to search is sent to search, never to "doc"', () => {
-    const msg = refusal(op('memory_read'), { query: 'companion deploy' })
-    expect(msg).toContain('use search "q"')
-    expect(msg).not.toContain('did you mean "doc"')
+  it('memory_read asked to search finds the words, never reads them as its "doc"', () => {
+    const r = parseOpArgs(op('memory_read'), { query: 'companion deploy' })
+    expect(r).toMatchObject({ ok: true, args: { q: 'companion deploy' } })
   })
 })

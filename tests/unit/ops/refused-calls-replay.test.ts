@@ -26,7 +26,8 @@ const CASES: Case[] = [
   { op: 'host_copy', args: { host: 'clouddev', src: '/a/b', dest: '/c/d' }, told: /"from_host" is the sending host and "to_host" the receiving one/ },
   { op: 'task_note_write', args: { id: 't-1', section: 'Summary', content: 'x' }, told: /put a heading in content/ },
   { op: 'human_inbox_list', args: { q: 'sign-in' }, told: /the inbox has no word search/ },
-  { op: 'memory_read', args: { query: 'companion deploy' }, told: /to search memory and past work, use search "q" \(notes: note_search "q"\)/ },
+  // Sent again as `q` on 2026-12-24, so memory_read finds words now, and with no doc it reads both.
+  { op: 'memory_read', args: { query: 'companion deploy' }, read: { q: 'companion deploy' } },
   // 2026-11-29, after the hints above went live (the same audit, a day on).
   { op: 'task_history', args: { id: 't-1', q: 'tag release', limit: 6 }, told: /"q" is no key here: this has no word search; search "q" finds/ },
   { op: 'thread_create', args: { title: 'x', state: 'needs', user_kind: 'user_own', user_kind_why: 'his own pick here', ask: 'Which one?' }, told: /"ask" is no key here: what the user decides goes in "text"/ },

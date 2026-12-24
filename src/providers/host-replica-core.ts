@@ -20,7 +20,8 @@
  * (locked-note.ts is pure text parsing: a locked note reads as its stub here as on the Mac.)
  */
 import { noteForReader, readableNoteText } from '../core/notes/locked-note.js'
-import { memoryDocName } from '../lib/memory-doc-name.js'
+import { memoryAcrossText, memoryDocName, type MemoryTexts } from '../lib/memory-doc-name.js'
+import { readKeysAsExecutor } from '../ops/close-call.js'
 
 export type ReplicaKind = 'notes' | 'memory' | 'skills'
 
@@ -138,7 +139,7 @@ export function createHostReplica(deps: HostReplicaDeps) {
   const OPS: Array<{ kind: ReplicaKind; name: string; title: string; description: string; readonly: boolean; signature: string }> = [
     { kind: 'notes', name: 'note_read', title: 'Read a note (copy on this host)', description: 'From the notes this host keeps; attachments stay on the Walnut server.', readonly: true, signature: 'path|id' },
     { kind: 'notes', name: 'note_search', title: 'Search notes (copy on this host)', description: 'Keyword search of the notes this host keeps (the server\'s semantic ranking needs the server).', readonly: true, signature: 'q [limit]' },
-    { kind: 'memory', name: 'memory_read', title: 'Read Walnut memory (copy on this host)', description: 'MEMORY.md or USER.md as this host last received them.', readonly: true, signature: 'doc' },
+    { kind: 'memory', name: 'memory_read', title: 'Read Walnut memory (copy on this host)', description: 'MEMORY.md and USER.md as this host last received them; q: only the lines with those words.', readonly: true, signature: '[doc] [q]' },
     { kind: 'skills', name: 'skill_read', title: 'Read a Walnut skill (copy on this host)', description: 'A skill as this host last received it.', readonly: true, signature: 'dirName' },
   ]
 
@@ -726,12 +727,25 @@ export function createHostReplica(deps: HostReplicaDeps) {
     try { return JSON.parse(body) } catch { return undefined }
   }
 
-  function memoryRead(home: string, args: Record<string, unknown>, why: string): GatewayResult {
-    const doc = str(memoryDocName(args.doc ?? args.path ?? args.file))
-    if (doc !== 'global' && doc !== 'user') return fail('bad_request', 'doc must be "global" or "user"')
-    const memory = jsonEntry(home, 'memory', doc)
-    if (memory === undefined) return fail('not_found', `${doc === 'global' ? 'MEMORY.md' : 'USER.md'} is not in this host's copy`)
-    return ok({ memory, offline: true, as_of: ageOf(home, 'memory'), outcome: `Read from this host's copy of the memory (as of ${ageOf(home, 'memory')}); its text is memory.content, and memory_write edits change a few lines. ${why}` })
+  /** memory_read's keys, as ops/core.ts declares them (tests/providers/host-replica-core.test.ts holds the two alike). */
+  const MEMORY_READ_KEYS = { keys: ['doc', 'q', 'offset', 'section', 'limit'], renamedInput: [{ from: 'path', to: 'doc' }, { from: 'file', to: 'doc' }] }
+
+  function memoryRead(home: string, given: Record<string, unknown>, why: string): GatewayResult {
+    const args = readKeysAsExecutor('memory_read', MEMORY_READ_KEYS, given)
+    if (!args) return fail('bad_request', `memory_read takes: ${MEMORY_READ_KEYS.keys.join(', ')}`)
+    const doc = memoryDocName(args.doc)
+    if (doc !== undefined && doc !== 'global' && doc !== 'user') return fail('bad_request', 'doc must be "global" or "user"')
+    const q = str(args.q)?.trim() || undefined
+    const copy = `this host's copy of the memory (as of ${ageOf(home, 'memory')})`
+    const found: Record<string, unknown> = {}
+    for (const d of doc ? [doc] : ['user', 'global']) {
+      const memory = jsonEntry(home, 'memory', d)
+      if (memory !== undefined) found[d] = memory
+    }
+    if (!Object.keys(found).length) return fail('not_found', `${doc === 'global' ? 'MEMORY.md' : doc ? 'USER.md' : 'The memory'} is not in this host's copy`)
+    if (doc && !q) return ok({ memory: found[doc], offline: true, as_of: ageOf(home, 'memory'), outcome: `Read from ${copy}; its text is memory.content, and memory_write edits change a few lines. ${why}` })
+    const texts = Object.fromEntries(Object.entries(found).map(([d, m]) => [d, (m as { content?: unknown }).content])) as MemoryTexts
+    return ok({ memory: { content: memoryAcrossText(texts, q).content }, offline: true, as_of: ageOf(home, 'memory'), outcome: `Read from ${copy}${q ? `, the lines with "${q}"` : ''}; its text is memory.content. ${why}` })
   }
 
   /** MEMORY.md and USER.md of this host's copy, for the offline `search` (offline-search-core.ts). */

@@ -3,6 +3,8 @@
  * manifest diff, hash-checked bodies, removal, and the reads answered from it.
  * Real fs in a temp dir, real sha256: the same deps the daemon twins pass.
  */
+import { MEMORY_PART_NOTE } from '../../src/lib/memory-doc-name.js'
+import { getOp } from '../../src/ops/index.js'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -200,6 +202,18 @@ describe('reads from the copy', () => {
     expect(r.answer(HOME, 'memory_read', { path: 'memory/MEMORY.md' }, '')).toMatchObject({ ok: true, result: { memory: global } })
     expect(r.answer(HOME, 'memory_read', { file: 'memory/MEMORY.md' }, '')).toMatchObject({ ok: true, result: { memory: global } })
     expect(r.answer(HOME, 'memory_read', { doc: 'user' }, '')).toMatchObject({ ok: false, error: { code: 'not_found' } })
+    // No doc named, or words to find: whatever of the two is kept here answers.
+    expect(r.answer(HOME, 'memory_read', {}, '')).toMatchObject({ ok: true, result: { memory: { content: `[memory/MEMORY.md]\n\n# Memory\n- deploy with the script\n\n${MEMORY_PART_NOTE}\n` } } })
+    for (const key of ['q', 'query', 'search', 'keyword']) {
+      expect(r.answer(HOME, 'memory_read', { [key]: 'Deploy' }, ''), key).toMatchObject({ ok: true, result: { memory: { content: `[memory/MEMORY.md]\n\n- deploy with the script\n\n${MEMORY_PART_NOTE}\n` } } })
+    }
+    // Read as the op reads it: a spelling is the key, an unknown key is refused, a named file not kept is said so.
+    expect(r.answer(HOME, 'memory_read', { Doc: 'global' }, '')).toMatchObject({ ok: true, result: { memory: global } })
+    expect(r.answer(HOME, 'memory_read', { board: 'x' }, '')).toMatchObject({ ok: false, error: { code: 'bad_request' } })
+    expect(r.answer(HOME, 'memory_read', { doc: 'user', q: 'tea' }, '')).toMatchObject({ ok: false, error: { code: 'not_found' } })
+    const op = getOp('memory_read')!
+    expect(Object.keys(op.input).sort()).toEqual(['doc', 'limit', 'offset', 'q', 'section'])
+    expect(op.renamedInput).toEqual([{ from: 'path', to: 'doc' }, { from: 'file', to: 'doc' }])
     expect(r.answer(HOME, 'memory_read', { doc: 'other' }, '')).toMatchObject({ ok: false, error: { code: 'bad_request' } })
     expect(r.answer(HOME, 'skill_read', { dirName: 'walnut-board' }, '')).toMatchObject({ ok: true, result: { skill } })
     expect(r.answer(HOME, 'skill_read', { dirName: '../x' }, '')).toMatchObject({ ok: false, error: { code: 'bad_request' } })

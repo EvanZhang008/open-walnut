@@ -232,13 +232,6 @@ export const KEY_NOTES: readonly { keys: readonly string[]; declared?: string; a
     note: (key) => `"${key}" is no key here: the board's task is "task" (default: your team's board)`,
   },
   {
-    // 2026-11-27: memory_read called with a search; it reads one whole file.
-    ops: ['memory_read'],
-    keys: ['query', 'q', 'search', 'keyword', 'keywords', 'term', 'text'],
-    note: (key) => `"${key}" is no key here: memory_read reads one whole memory file ("doc": global or user); `
-      + 'to search memory and past work, use search "q" (notes: note_search "q")',
-  },
-  {
     ops: ['host_load'],
     keys: ['host', 'hosts'],
     note: (key) => `"${key}" is no key here: host_load reads every host; host_get "host" reads one`,

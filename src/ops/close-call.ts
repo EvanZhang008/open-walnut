@@ -101,7 +101,20 @@ const isRef = (v: unknown): v is string => typeof v === 'string' && v !== ''
  */
 export function readAsExecutor(name: string, raw: unknown): Record<string, unknown> | null {
   const spec = (CLOSE_OP_INPUTS as Readonly<Record<string, CloseInput>>)[name]
-  if (!spec || !isPlain(raw)) return null
+  const input = spec ? readKeysAsExecutor(name, spec, raw) : null
+  if (!spec || !input) return null
+  if (spec.items) {
+    const itemKeys = new Set(spec.items.keys)
+    const list = input[spec.items.list]
+    // A list item with a key it does not take: the strict item schema refuses the call whole.
+    if (Array.isArray(list) && list.some((u) => !isPlain(u) || Object.keys(u).some((k) => !itemKeys.has(k)))) return null
+  }
+  return input
+}
+
+/** A core op's arguments under the keys it declares, read as the executor reads them; null when it would refuse a key. */
+export function readKeysAsExecutor(name: string, spec: OwnNames & { readonly keys: readonly string[] }, raw: unknown): Record<string, unknown> | null {
+  if (!isPlain(raw)) return null
   const given: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(raw)) if (!CALL_META_KEYS.includes(k)) given[k] = v
   let input = dropRetiredInput(spec, given).input
@@ -117,12 +130,6 @@ export function readAsExecutor(name: string, raw: unknown): Record<string, unkno
     }
   }
   if (Object.keys(input).some((k) => !declared.has(k))) return null
-  if (spec.items) {
-    const itemKeys = new Set(spec.items.keys)
-    const list = input[spec.items.list]
-    // A list item with a key it does not take: the strict item schema refuses the call whole.
-    if (Array.isArray(list) && list.some((u) => !isPlain(u) || Object.keys(u).some((k) => !itemKeys.has(k)))) return null
-  }
   return input
 }
 

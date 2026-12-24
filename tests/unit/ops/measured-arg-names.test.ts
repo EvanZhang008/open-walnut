@@ -70,10 +70,10 @@ describe('a name agents really sent is read as the declared one', () => {
     for (const args of [{ file: 'MEMORY.md' }, { path: 'memory/MEMORY.md' }, { doc: 'MEMORY.md' }, { doc: 'memory/USER.md' }]) {
       expect(parseOpArgs(getOp('memory_write')!, { ...args, content: 'x' }).ok, JSON.stringify(args)).toBe(false)
     }
-    // The catalog still shows the two choices, and that one is needed.
+    // The catalog shows the two choices; left out, both are read (2026-12-24).
     const schema = opInputJsonSchema(op) as { properties: { doc: { enum?: string[] } }; required?: string[] }
     expect(schema.properties.doc.enum).toEqual(['global', 'user'])
-    expect(schema.required).toContain('doc')
+    expect(schema.required ?? []).not.toContain('doc')
   })
 
   it('a call that names both with the same value reads once; with different values it is refused', () => {

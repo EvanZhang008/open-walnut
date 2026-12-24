@@ -19,10 +19,10 @@ import { sessionHandle } from '../core/peers/walnut-message-tag.js'
 import { defineOp } from './registry.js'
 import { hisRowsOwn } from './task-history-shape.js'
 import { withTaskRouting } from './task-routing-rows.js'
-import { DOC_ANSWER_MAX_CHARS, DOC_PART_INPUT, askedPart, clipText, pageOnce, pagedResult } from './doc-page.js'
-import { cutTextPath } from './answer.js'
+import { DOC_ANSWER_MAX_CHARS, DOC_PART_INPUT, askedPart, clipText, pageOf, pageOnce, pagedResult } from './doc-page.js'
+import { cutTextPath, type AnswerFit } from './answer.js'
 import { agentReadsFramed, frameApiAnswer } from './outside-api-routes.js'
-import { memoryDocName } from '../lib/memory-doc-name.js'
+import { memoryAcrossText, memoryDocName, type MemoryTexts } from '../lib/memory-doc-name.js'
 import { OwnRefusalError, SHORTENED_TEXT_CODE, badInput } from './own-refusal.js'
 
 /** How long an agent's search waits for the meaning lane's query embedding. */
@@ -333,8 +333,8 @@ defineOp({
 // ── Curated additions: memory ────────────────────────────────────────────────
 
 // Read by its file name too (memory-doc-name.ts); any other file is refused and told the tool that reads it.
-const MEMORY_DOC_READ = z.preprocess(memoryDocName, z.enum(['global', 'user']))
-  .describe('"user" = memory/USER.md, "global" = memory/MEMORY.md. No other file: a vault note is note_read, your own memory folder agent_memory_read')
+const MEMORY_DOC_READ = z.preprocess(memoryDocName, z.enum(['global', 'user']).optional())
+  .describe('"user" = memory/USER.md, "global" = memory/MEMORY.md; left out, both. No other file: a vault note is note_read, your own memory folder agent_memory_read')
 
 defineOp({
   name: 'memory_read',
@@ -343,29 +343,83 @@ defineOp({
     'Read one of the user\'s standing memory documents: "global" = MEMORY.md (project/world ' +
     'knowledge index), "user" = USER.md (who the user is). Returns { memory: { content, contentHash, ' +
     'updatedAt, ... } }: the text is memory.content, not a top-level field. To change a few lines, ' +
-    'pass memory_write edits instead of rewriting the file from a script. A long one comes in pages (`page` says how to read on).',
+    'pass memory_write edits instead of rewriting the file from a script. A long one comes in pages (`page` says how to read on). ' +
+    'With no doc, both as one text; with q, only the lines that hold those words.',
   input: {
     doc: MEMORY_DOC_READ,
+    q: z.string().trim().min(1).max(200).optional().describe('Only the lines that hold all these words, any case. Past work and notes: search'),
     ...DOC_PART_INPUT,
   },
   // 2026-12-23: `{"path":"memory/USER.md"}` and `{"file":"USER.md"}`, 19 of 53 calls in a day.
   renamedInput: [{ from: 'path', to: 'doc' }, { from: 'file', to: 'doc' }],
-  bind: { method: 'GET', path: '/memory/:doc' },
-  // Asked for a part: every caller gets that part (the route ignores offset and section).
-  mapResult: ({ body, args, answer }) => {
-    const read = memoryReadResult(body, args)
-    return askedPart(args) ? pagedResult(read, 'memory.content', args, memoryAgain(args), { ...MEMORY_PAGE, fit: answer }) : read
+  handler: async (args, call, caller) => {
+    const read = acrossMemory(args) ? await memoryAcross(args, call) : memoryReadResult(await call('GET', `/memory/${String(args.doc)}`), args)
+    // Asked for a part: every caller gets that part (the route ignores offset and section).
+    return askedPart(args) ? memoryPage(read, args, caller?.answer) : read
   },
   // A memory document is read to work from: pages up to the document cap (doc-page.ts).
   answer: {
     kind: 'content', max: DOC_ANSWER_MAX_CHARS,
-    shape: ({ result, args, max, surface }) => pageOnce(result, () => pagedResult(result, 'memory.content', args, memoryAgain(args), { ...MEMORY_PAGE, fit: { max, surface } })),
+    shape: ({ result, args, max, surface }) => memoryPage(result, args, { max, surface }),
   },
   tags: { readonly: true, remote: 'allow' },
 })
 
-const MEMORY_PAGE = { changeWith: 'memory_write edits' }
-const memoryAgain = (args: Record<string, unknown>) => (more: Record<string, unknown>) => `memory_read ${JSON.stringify({ doc: args.doc, ...more })}`
+/** A read that is not one whole document: both, or the lines that hold words. */
+const acrossMemory = (args: Record<string, unknown>): boolean => !args.doc || typeof args.q === 'string'
+
+/** One page of a memory read. A text put together from the documents took its `section` from each already (memoryAcross). */
+function memoryPage(result: unknown, args: Record<string, unknown>, fit?: AnswerFit): unknown {
+  const across = acrossMemory(args)
+  const again = (more: Record<string, unknown>) =>
+    `memory_read ${JSON.stringify({ doc: args.doc, q: args.q, ...(across ? { section: args.section } : {}), ...more })}`
+  return pageOnce(result, () => pagedResult(result, 'memory.content', across ? { ...args, section: undefined } : args, again, { changeWith: 'memory_write edits', fit }))
+}
+
+/**
+ * memory_read with no `doc`, or for words: both documents (or the one named) as one text. The op has
+ * only these two, so a caller that did not say which is answered, not refused (2026-12-24: `{}`, and
+ * `{"q":"discard"}`, also sent on 2026-11-27). The text is no file: it carries no contentHash, and a
+ * note that keeps it from being written back (memory-doc-name.ts).
+ */
+async function memoryAcross(args: Record<string, unknown>, call: (method: 'GET', path: string) => Promise<unknown>): Promise<unknown> {
+  const q = typeof args.q === 'string' ? args.q : undefined
+  let missing: unknown
+  const docs: MemoryTexts = {}
+  await Promise.all((args.doc ? [args.doc as 'user' | 'global'] : ['user', 'global'] as const).map(async (doc) => {
+    try {
+      const text = ((await call('GET', `/memory/${doc}`)) as { memory?: { content?: unknown } } | undefined)?.memory?.content
+      if (typeof text === 'string') docs[doc] = text
+    } catch (err) {
+      // A document never written: the other one still answers.
+      if ((err as { status?: unknown })?.status !== 404) throw err
+      missing = err
+    }
+  }))
+  if (docs.user === undefined && docs.global === undefined && missing) throw missing
+  const files = (['user', 'global'] as const).filter((doc) => docs[doc] !== undefined).map((doc) => memoryFileName({ doc })).join(' and ')
+  let from = docs
+  if (typeof args.section === 'string') {
+    const section = args.section
+    from = {}
+    for (const doc of ['user', 'global'] as const) {
+      const part = docs[doc] === undefined ? undefined : pageOf(docs[doc], { section, max: Infinity })
+      if (part && !('error' in part)) from[doc] = part.text
+    }
+    // In neither: the page's own answer names the sections there are.
+    if (from.user === undefined && from.global === undefined) {
+      return pagedResult({ memory: { path: files, content: memoryAcrossText(docs).content } }, 'memory.content', { section }, () => 'memory_read')
+    }
+  }
+  const { content, lines } = memoryAcrossText(from, q)
+  const memory = { path: files, content }
+  if (q === undefined) {
+    return withOutcome({ memory }, `${files}. The text is memory.content.`,
+      'One whole file: memory_read {"doc":"user"} or {"doc":"global"}. To change a few lines: memory_write with its doc and edits.')
+  }
+  return withOutcome({ memory }, `${lines === 1 ? '1 line' : `${lines} lines`} of ${files} with "${q}".`,
+    `Only these files are read here. Past work, tasks and notes: search ${JSON.stringify({ q })}.`)
+}
 
 defineOp({
   name: 'memory_write',

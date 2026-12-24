@@ -340,7 +340,8 @@ describe('a document comes in pages', () => {
 
   it('memory_read pages a long MEMORY.md, and memory_write refuses a page sent back whole', async () => {
     const body = { memory: { content, contentHash: 'm1', updatedAt: '2026-11-21T00:00:00Z' } }
-    const raw = mapped('memory_read', body, { doc: 'global' })
+    const ran = (args: Record<string, unknown>) => op('memory_read').handler!(args, async () => body)
+    const raw = await ran({ doc: 'global' })
     const a = answerOf('memory_read', { doc: 'global' }, raw)
     expect(size(a)).toBeLessThanOrEqual(answerPolicy(op('memory_read')).max)
     expect(String((a.page as { next: string }).next)).toMatch(/^memory_read \{"doc":"global","offset":\d+\}$/)
@@ -348,7 +349,7 @@ describe('a document comes in pages', () => {
     expect(a.memory).not.toHaveProperty('contentHash')
     expect(cutTextRefusal(op('memory_write'), { doc: 'global', content: part })).toMatch(/^memory_write refused/)
     // A read of a part, asked for: every caller gets that part.
-    const asked = mapped('memory_read', body, { doc: 'global', section: 'Section 3' }) as { memory: { content: string } }
+    const asked = await ran({ doc: 'global', section: 'Section 3' }) as { memory: { content: string } }
     expect(asked.memory.content.startsWith('## Section 3\n')).toBe(true)
   })
 
