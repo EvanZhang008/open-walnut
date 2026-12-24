@@ -358,18 +358,28 @@ function withoutHisWords(drawn: OrgThread, s: Stay): OrgThread {
   return messages.length === drawn.messages.length ? drawn : { ...drawn, messages };
 }
 
+type Snoozable = { id?: string; snoozed?: unknown; replies?: Snoozable[] };
+/** `picture` with each stored message of the node put aside, or not, as on `live`: its status says when it comes back. */
+function withSnoozedAs(picture: OrgThread, live: OrgThread): OrgThread {
+  const all = (t: OrgThread) => [...(t.messages as Snoozable[]), ...(t.opener ? [t.opener as Snoozable] : [])].flatMap((m) => [m, ...(m.replies ?? [])]);
+  const until = new Map(all(live).map((r) => [r.id, r.snoozed]));
+  if (all(picture).every((r) => !r.id || !until.has(r.id) || until.get(r.id) === r.snoozed)) return picture;
+  const as = <T extends Snoozable>(r: T): T => ({ ...r, ...(r.id && until.has(r.id) ? { snoozed: until.get(r.id) } : {}), ...(r.replies ? { replies: r.replies.map(as) } : {}) });
+  return { ...picture, messages: (picture.messages as Snoozable[]).map(as), ...(picture.opener ? { opener: as(picture.opener as Snoozable) } : {}) } as unknown as OrgThread;
+}
+
 /**
  * The picture of a card drawn as at his press, with the store's mark of his press on the live row
  * (`left`, thread-left.ts), so the mark does not come only when the stay lets the card go: the lists
  * read a mark that comes as his own leave and draw no line where the card stood (thread-moves.ts
  * ackedBetween), and the stay's end is no leave of his (QA 2026-12-10: no line after a Follow up's
  * stay, where a Snooze left one); and with the status the server says of it now, which its head reads
- * (ConversationStatus.tsx useHeadStatus holds it by its own rule). Pure.
+ * (ConversationStatus.tsx useHeadStatus holds it by its own rule), a message put aside with its time. Pure.
  */
 function withLeft(picture: OrgThread, live: OrgThread): OrgThread {
   const status5 = (t: OrgThread) => (t as { status5?: unknown }).status5;
   if (live.left === picture.left && status5(live) === status5(picture)) return picture;
-  const out = { ...picture, ...(status5(live) ? { status5: status5(live) } : {}) } as OrgThread;
+  const out = { ...withSnoozedAs(picture, live), ...(status5(live) ? { status5: status5(live) } : {}) } as OrgThread;
   if (live.left) out.left = live.left; else delete out.left;
   return out;
 }

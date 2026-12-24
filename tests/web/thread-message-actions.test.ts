@@ -14,6 +14,8 @@ import { BOX_KINDS, boxesOfCard, type CardBox } from '../../web/src/components/o
 import { boxMenuItems } from '../../web/src/components/org/thread-card-box-menu';
 import { optimistic, waitsEnded } from '../../web/src/components/org/thread-drawn-now';
 import { boxSnoozeOf, cardBoxStatus, conversationsOf, withSnoozesOf } from '../../web/src/components/org/conversation-status';
+import type { Stay } from '../../web/src/components/org/ack-stay';
+import { greyedLive } from '../../web/src/components/org/ack-stay-draw';
 import { oneAnswerOnce } from '../../web/src/components/org/request-one-answer';
 import { readEnded, readGoesOut, type ReadsInFlight } from '../../web/src/components/org/reads-in-flight';
 import { ackAnswersPatch } from '../../web/src/components/org/thread-card-ack';
@@ -160,6 +162,15 @@ describe('his press', () => {
     // Taken back under the same hold.
     expect(withSnoozesOf(conversationsOf(now), held)!.of!.status5.messages[A1]).toBe('read');
     expect(withSnoozesOf(held, conversationsOf(two())), 'nothing put aside: the held one itself').toBe(held);
+  });
+
+  it('on a held card the picture says when each message comes back as it is now, put aside again too', () => {
+    const away = (min: number) => served({ ...two(), messages: two().messages.map((m, i) => (i ? m : { ...m, replies: m.replies!.map((r) => ({ ...r, snoozed: { until: at(min), at: at(0), by: 'human' } })) })) } as never) as Row;
+    // The card as at his press, drawn from the row as it is now.
+    const drawnAt = (press: Row, now: Row) => greyedLive({ ...now, closed: true } as unknown as OrgThread, { row: press } as unknown as Stay) as Row;
+    const first = (press: Row, now: Row, t = drawnAt(press, now)) => cardBoxStatus(withSnoozesOf(conversationsOf(press)!, conversationsOf(t))!, boxesOf(t), boxesOf(t).open[0]!, { earlier: false, below: true });
+    expect(first(two(), away(10)), 'drawn as at his press, before any snooze').toEqual({ status: 'wait', until: at(10) });
+    expect(first(away(5), away(10)), 'and put aside again').toEqual({ status: 'wait', until: at(10) });
   });
 
   it('names each message with its words as drawn, which the server holds the press to', () => {

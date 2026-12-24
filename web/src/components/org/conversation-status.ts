@@ -183,9 +183,12 @@ export function boxSnoozeSoon(c: ThreadConversations, boxes: Pick<CardBoxes, 'de
 export function withSnoozesOf(held: ThreadConversations | null, now: ThreadConversations | null): ThreadConversations | null {
   if (!held?.of || !now?.of || held === now) return held;
   const was = held.of.status5.messages, is = now.of.status5.messages;
-  const moved = Object.keys(is).filter((id) => is[id] !== was[id] && (is[id] === 'wait' ? ASKS_HIM.has(was[id]!) : was[id] === 'wait' && ASKS_HIM.has(is[id]!)));
+  const untilOf = (c: ThreadConversations) => new Map(c.requests.flatMap((r) => r.replies).map((r) => [r.id, r.snoozed]));
+  const fresh = untilOf(now), before = untilOf(held);
+  // Put aside again within one hold: the same word, with its new time.
+  const again = (id: string) => is[id] === 'wait' && was[id] === 'wait' && fresh.get(id)?.until !== before.get(id)?.until;
+  const moved = Object.keys(is).filter((id) => again(id) || (is[id] !== was[id] && (is[id] === 'wait' ? ASKS_HIM.has(was[id]!) : was[id] === 'wait' && ASKS_HIM.has(is[id]!))));
   if (!moved.length) return held;
-  const fresh = new Map(now.requests.flatMap((r) => r.replies).map((r) => [r.id, r.snoozed]));
   const requests = held.requests.map((r) => ({ ...r, replies: r.replies.map((x) => (x.id && moved.includes(x.id) ? { ...x, snoozed: fresh.get(x.id) } : x)) }));
   const { opener } = now.of;
   return { ...held, requests, of: { ...held.of, ...(opener ? { opener } : {}), status5: { ...held.of.status5, messages: { ...was, ...Object.fromEntries(moved.map((id) => [id, is[id]!])) } } } };

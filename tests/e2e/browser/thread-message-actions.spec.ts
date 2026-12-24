@@ -222,7 +222,7 @@ for (const width of WIDTHS) {
     await expect.poll(async () => (await storedStatus(request, lead.task, threadId(width, HELD)))[rp(msg(width, HELD, 1))]).toBe('acknowledged')
     const was = await places(it)
     await press(page, box, 'Snooze 10 min')
-    await expect(word(box)).toHaveText(/^Wait/)
+    await expect(word(box)).toHaveText(AWAY)
     await still(page, it, 'held', width)
     await holdsStill(page, async () => { expect(await places(it), 'nothing moved').toEqual(was) }, 1_000)
     await expect(headWord(it), 'the third one asks him').toHaveText(READ)
