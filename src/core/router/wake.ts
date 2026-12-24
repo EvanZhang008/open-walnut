@@ -26,9 +26,11 @@ export const ROUTER_WAKE_INPUT = 'Confirmed incoming items await this area route
 export const ROUTER_WAKE_INSTRUCTIONS = 'Read each listed item with router_context and record its route with router_route.';
 /**
  * Rides each wake message: a router session started by an older build still holds its old prompt,
- * which told it to create tasks (2026-11-14: the router is the triage and creates none).
+ * which told it to create tasks (2026-11-14: the router is the triage and creates none) and not that
+ * Walnut settles what waits. No task may write into a router, so this is the only way such a session
+ * learns that the list it copies into every answer is over (2026-12-24).
  */
-export const ROUTER_WAKE_OWNER_NOTE = `You are the triage. ${ROUTER_OWNER_NOTE} new_task_title is refused.`;
+export const ROUTER_WAKE_OWNER_NOTE = `You are the triage. ${ROUTER_OWNER_NOTE} new_task_title is refused. Report only the items below: drop any list of earlier ones you call waiting or unreadable. They are settled, or Walnut settles them without telling you, so the list only goes stale.`;
 export const ROUTER_WAKE_BATCH = 50;
 export const ROUTER_WAKE_EVERY_MS = 5 * 60_000;
 const LOOKUP_BATCH = 200;
