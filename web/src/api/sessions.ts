@@ -229,6 +229,9 @@ export interface SessionHistoryResult {
    *  true: an earlier part is in the source and cannot be read from here (EarlierInSourceLine);
    *  false: there is none, the fork holds the whole conversation; absent: not such an answer. */
   earlierInSource?: boolean;
+  /** A fork's source whose transcript holds what is above the first of these rows: the next older
+   *  page is asked of it (fetchSessionHistoryBefore `from`). Only on a whole list, never a tail of one. */
+  olderFrom?: string;
   /** The session this one was forked from (its rows come first in a whole read). */
   forkedFromSessionId?: string;
   /** Orphan finished-agent toolUseIds (inc-1786496042099): nested background
@@ -405,6 +408,9 @@ async function fetchSessionHistoryOnce(
   // This client takes a read still arriving as `loading` (a full read joins it, a delta's 503
   // `loading` rebuilds in full): the server answers it by its request ceiling instead of holding it.
   if (!opts?.source) params.loadingOk = '1';
+  // This client pages on into a fork's source (`olderFrom`, then `from`): the server reads a source too
+  // long to read whole at the fork point for it. A page that does not say so keeps the older answer.
+  if (!opts?.source) params.olderFromOk = '1';
   if (opts?.copyOk && !opts.source && opts.since === undefined) params.copyOk = '1';
 
   const epoch = `${historyEpochAll}.${historyEpochs.get(sessionId) ?? 0}`;
@@ -453,6 +459,7 @@ async function fetchSessionHistoryRaw(
     rowLinesFrom?: string;
     forkBoundaryIndex?: number;
     earlierInSource?: boolean;
+    olderFrom?: unknown;
     finishedAgentIds?: string[];
     cursor?: number;
     delta?: boolean;
@@ -495,6 +502,7 @@ async function fetchSessionHistoryRaw(
     ...(res.rowLinesFrom ? { rowLinesFrom: res.rowLinesFrom } : {}),
     forkBoundaryIndex: res.forkBoundaryIndex,
     ...(res.earlierInSource !== undefined ? { earlierInSource: res.earlierInSource } : {}),
+    ...(typeof res.olderFrom === 'string' && res.olderFrom ? { olderFrom: res.olderFrom } : {}),
     finishedAgentIds: res.finishedAgentIds,
     cursor: res.cursor,
     delta: res.delta,
@@ -530,6 +538,9 @@ export interface SessionHistoryPage {
   /** That page begins where the fork does with nothing of its source above it: the three values of
    *  SessionHistoryResult's. */
   earlierInSource?: boolean;
+  /** The source whose transcript holds what is above this page's first row (SessionHistoryResult's):
+   *  the next older page is asked of it. Absent: the session's own transcript, or nothing. */
+  olderFrom?: string;
 }
 
 /** A page's windowStart as a server answered it: a whole byte, and the file's epoch. */
@@ -549,13 +560,17 @@ const OLDER_PAGE_TIMEOUT_MS = 90_000;
  *  assistant rows also carry `rawText`, the reply as written (the chat's written replies,
  *  components/sessions/written-replies.tsx, read the rows an older page brought this way).
  *  `held`: where the rows held from that row on begin in the file (the windowStart of the page
- *  that brought it, heldStartFor): the server reads only before it. An older server ignores it. */
+ *  that brought it, heldStartFor): the server reads only before it. An older server ignores it.
+ *  `from`: the session whose transcript the page is read from: this one, or the source of a fork
+ *  that the answer holding that row named (`olderFrom`). Sent by "Load earlier" alone: with it the
+ *  server reads a fork's sources at the fork point and says where the page above is; without it
+ *  the page is of this session's own transcript, answered as before. */
 export async function fetchSessionHistoryBefore(
   sessionId: string,
   before: string,
   beforeId?: string,
   signal?: AbortSignal,
-  opts?: { raw?: boolean; deadlineMs?: number; held?: HistoryFileStart },
+  opts?: { raw?: boolean; deadlineMs?: number; held?: HistoryFileStart; from?: string },
 ): Promise<SessionHistoryPage> {
   // `loadingOk`: a page still arriving from its host answers `loading` within a few seconds and the
   // read goes on there; asking again joins it, until the page's own 90 s (or `deadlineMs`) are up.
@@ -567,6 +582,7 @@ export async function fetchSessionHistoryBefore(
       `/api/sessions/${sessionId}/history`, {
         before, ...(beforeId ? { beforeId } : {}), turns: '20', loadingOk: '1', ...(opts?.raw ? { raw: '1' } : {}),
         ...(opts?.held ? { heldByte: String(opts.held.byte), heldEpoch: opts.held.epoch } : {}),
+        ...(opts?.from ? { from: opts.from } : {}),
       },
       { signal, timeoutMs: Math.max(5_000, deadline - (Date.now() - startedAt)) },
     );
@@ -580,6 +596,7 @@ export async function fetchSessionHistoryBefore(
     return {
       messages: res.messages ?? [], reachedStart: !!res.reachedStart, unavailable: res.unavailable, forkBoundaryIndex: res.forkBoundaryIndex,
       ...(res.earlierInSource !== undefined ? { earlierInSource: res.earlierInSource } : {}),
+      ...(typeof res.olderFrom === 'string' && res.olderFrom ? { olderFrom: res.olderFrom } : {}),
       ...(validFileStart(res.windowStart) ? { windowStart: res.windowStart } : {}),
     };
   }

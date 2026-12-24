@@ -17,8 +17,11 @@ describe('fork boundary after a fold', () => {
   it('moves down by the rows the fold kept above a windowed payload', () => {
     const held = ['a', 'b', 'c', 'd'].map(row);
     const payload = { messages: ['c', 'd', 'e'].map(row), cursor: 3, windowed: true, forkBoundaryIndex: 1 };
-    const folded = foldFullPayload(held, payload);
+    // The held list puts the fork's start at the same row (d): its rows above the payload's first stay.
+    const folded = foldFullPayload(held, payload, { heldBoundary: 3 });
     expect(folded.kept).toBe(2);
+    // One that names no such place is not a list the payload's rows continue: it gives way whole.
+    expect(foldFullPayload(held, payload).kept).toBe(0);
     const at = shiftedForkBoundary(payload.forkBoundaryIndex, folded.kept)!;
     expect(folded.messages[at]?.msgId).toBe(payload.messages[payload.forkBoundaryIndex]!.msgId);
     expect(shiftedForkBoundary(undefined, 2)).toBeUndefined();

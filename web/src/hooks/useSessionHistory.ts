@@ -17,7 +17,7 @@ import {
 } from '@/cache/session-cache';
 import { idbGetHistory } from '@/cache/history-idb';
 import { computeHistoryAnchor, collectUnsettledIds } from './history-anchor';
-import { planDeltaMerge, foldFullPayload, shiftedForkBoundary, prependOlderPage, mergeHistoryBackfill, sourceCountOf, cacheBehindScreen, copyBeatsScreen, heldForkPrefixIsStale, boundaryAfterFold, boundaryAfterDelta, earlierAfterFold, earlierAfterOlderPage, earlierAfterDelta, initialTextAfter, bindHeldStart, heldStartFor, type HeldFileStart } from './history-merge';
+import { planDeltaMerge, foldFullPayload, shiftedForkBoundary, prependOlderPage, mergeHistoryBackfill, sourceCountOf, cacheBehindScreen, copyBeatsScreen, heldForkPrefixIsStale, boundaryAfterFold, boundaryAfterDelta, earlierAfterFold, earlierAfterOlderPage, earlierAfterDelta, initialTextAfter, bindHeldStart, heldStartFor, bindOlderSource, olderSourceFor, type HeldFileStart, type HeldOlderSource } from './history-merge';
 import { fillGap, gapIndex, liveGaps, type HistoryGap } from './history-gap';
 import { isPageHidden, visibleInterval } from '@/utils/page-visibility';
 import { personHasPressed } from '@/utils/press-served';
@@ -178,6 +178,19 @@ function keepHeldStart(sessionId: string, bound: HeldFileStart | null): void {
 }
 
 /**
+ * The fork's source that holds what is above the rows held, from each session's last answer that
+ * named one (history-merge.ts HeldOlderSource). Kept for the tab as `heldStarts` is, and used only
+ * while the row it is bound to is still the oldest held.
+ */
+const olderSources = new Map<string, HeldOlderSource>();
+function keepOlderSource(sessionId: string, bound: HeldOlderSource | null): void {
+  olderSources.delete(sessionId);
+  if (!bound) return;
+  olderSources.set(sessionId, bound);
+  if (olderSources.size > 32) olderSources.delete(olderSources.keys().next().value!);
+}
+
+/**
  * Two-phase session history loading:
  * Phase 1: Read local streams file (~1ms) — instant display
  * Phase 2: Async fetch source of truth (may SSH, 3-5s) — silent update
@@ -326,7 +339,13 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     setOlderWindowed(!!windowed && !(keptOlder > 0 && !!sid && pagedToStart.has(sid)));
   };
   // What every full-payload fold passes: hold on across a gap, and the gaps held.
-  const foldOpts = () => ({ acrossGap: true, gaps: gapsRef.current });
+  const foldOpts = () => ({ acrossGap: true, gaps: gapsRef.current, heldBoundary: forkBoundaryRef.current });
+  // A full answer that became the top of the rows held says which transcript holds what is above them
+  // (`olderFrom`), or that none but the session's own does. Rows kept above it keep what was said of them.
+  const noteOlderSource = (result: SessionHistoryResult, folded: { messages: SessionHistoryMessage[]; kept: number }) => {
+    const sid = sessionIdRef.current;
+    if (sid && folded.kept === 0) keepOlderSource(sid, bindOlderSource(folded.messages, result));
+  };
   // Held rows of an older server's [ancestors][window] fork answer never stay above a fresh one.
   const heldFor = (result: SessionHistoryResult): SessionHistoryMessage[] => {
     const sid = sessionIdRef.current;
@@ -475,6 +494,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
             const heldLen = messagesRef.current.length;
             // The rows held here came from this chat's own reads: none are dropped (heldFor is for an open).
             const folded = foldFullPayload(messagesRef.current, full, foldOpts());
+            noteOlderSource(full, folded);
             setMessages(folded.messages);
             setForkBoundaryIndex(foldedBoundary(full, folded));
             setEarlierInSource(foldedEarlier(full, folded));
@@ -540,7 +560,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
             // drift apart again (drifted guards are how the sliding-window bug
             // survived undetected; inc-1785993576822).
             const plan = planDeltaMerge(messagesRef.current, result, cursorRef.current,
-              { baseOffset: baseOffsetRef.current, forkBoundary: forkBoundaryRef.current });
+              { baseOffset: baseOffsetRef.current });
             if (plan.kind === 'rebuild') {
               log.warn('session-history', `delta merge inconsistent — rebuilding (${plan.reason}, had=${messagesRef.current.length} +delta=${result.messages.length})`, { sessionId });
               rebuildFull();
@@ -570,6 +590,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
             diagnoseOrdering('refetch-full', sid, result.messages);
             const heldLen = messagesRef.current.length;
             const folded = foldFullPayload(messagesRef.current, result, foldOpts());
+            noteOlderSource(result, folded);
             setMessages(folded.messages);
             setForkBoundaryIndex(foldedBoundary(result, folded));
             setEarlierInSource(foldedEarlier(result, folded));
@@ -700,6 +721,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           adoptInitialUserText(result);
           const heldLen = messagesRef.current.length;
           const folded = foldFullPayload(heldFor(result), result, foldOpts());
+          noteOlderSource(result, folded);
           const readable = noteReady(folded.messages);
           setHistoryCache(sessionId, {
             messages: folded.messages,
@@ -876,7 +898,8 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
                 // Held here is Phase 1's streams-file parse, not the transcript's:
                 // never lay a window after it across a gap.
                 const before = messagesRef.current;
-                const folded = foldFullPayload(heldFor(result), result);
+                const folded = foldFullPayload(heldFor(result), result, { heldBoundary: forkBoundaryRef.current });
+                noteOlderSource(result, folded);
                 const readable = noteReady(folded.messages, 'network');
                 setMessages(folded.messages);
                 current(rowsChange(before, folded.messages, 'current'), afterRowsCommit);
@@ -1088,6 +1111,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
             setStale(null);
             const heldLen = messagesRef.current.length;
             const folded = foldFullPayload(heldFor(result), result, foldOpts());
+            noteOlderSource(result, folded);
             setMessages(folded.messages);
             setForkBoundaryIndex(foldedBoundary(result, folded));
             setEarlierInSource(foldedEarlier(result, folded));
@@ -1144,7 +1168,11 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
       const headRow = messagesRef.current.find((m) => m.timestamp);
       const head = headRow?.timestamp;
       if (!head) { settle(); return; }
-      fetchSessionHistoryBefore(sessionId, head, headRow?.msgId, undefined, { held: heldStartFor(messagesRef.current, heldStarts.get(sessionId) ?? null) })
+      // Asked of the transcript that holds what is above the row: the source an answer named for it
+      // (`olderFrom`), else the session's own. Named either way: the server then reads a fork's sources
+      // at the fork point when the page reaches a transcript's start.
+      const from = olderSourceFor(messagesRef.current, olderSources.get(sessionId) ?? null) ?? sessionId;
+      fetchSessionHistoryBefore(sessionId, head, headRow?.msgId, undefined, { held: heldStartFor(messagesRef.current, heldStarts.get(sessionId) ?? null), from })
         .then((page) => {
           if (sessionIdRef.current !== sessionId) return;
           if (page.unavailable) {
@@ -1160,15 +1188,20 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           // longer touches its head, and placing it anyway would leave a hole.
           if (held.find((m) => m.timestamp)?.timestamp !== head) return;
           const merged = prependOlderPage(held, page.messages);
+          const added = merged.length - held.length;
           keepHeldStart(sessionId, bindHeldStart(merged, page));
-          const cursor = cursorRef.current + (merged.length - held.length);
+          // The page names the transcript that holds what is above its own first row, or none.
+          keepOlderSource(sessionId, bindOlderSource(merged, page));
+          const cursor = cursorRef.current + added;
           adoptCursor(cursor);
           setMessages(merged);
           // A fork's page that reached its start carries the ancestors: mark where the fork begins.
+          // A page of rows the fork inherited (its source's) moves the place held down by its rows.
           const forkRow = page.forkBoundaryIndex != null ? page.messages[page.forkBoundaryIndex] : undefined;
           const forkAt = forkRow ? merged.indexOf(forkRow) : -1;
-          if (forkAt >= 0) setForkBoundaryIndex(forkAt);
-          const earlier = earlierAfterOlderPage(page, earlierInSourceRef.current, { boundary: forkAt >= 0 ? forkAt : undefined, heldBoundary: forkBoundaryRef.current });
+          const boundary = forkAt >= 0 ? forkAt : shiftedForkBoundary(forkBoundaryRef.current, added);
+          setForkBoundaryIndex(boundary);
+          const earlier = earlierAfterOlderPage(page, earlierInSourceRef.current, added);
           setEarlierInSource(earlier);
           adoptInitialUserText({ earlierInSource: earlier });
           if (page.reachedStart) pagedToStart.add(sessionId); else pagedToStart.delete(sessionId);
@@ -1176,7 +1209,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           setOlderPageSeq(olderPageSeqRef.current + 1);
           setHistoryCache(sessionId, {
             messages: merged,
-            forkBoundaryIndex: forkAt >= 0 ? forkAt : undefined,
+            forkBoundaryIndex: boundary,
             earlierInSource: earlier,
             msgCount: cursor,
             baseOffset: 0,
@@ -1205,6 +1238,8 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
         setOlderPageSeq(olderPageSeqRef.current + 1);
         const mergedGaps = merged === result.messages ? [] : liveGaps(merged, gapsRef.current);
         setGaps(mergedGaps);
+        // The whole list: its first row is the first held, and what is above it is where the answer says.
+        keepOlderSource(sessionId, bindOlderSource(merged, result));
         setForkBoundaryIndex(shiftedForkBoundary(result.forkBoundaryIndex, merged.length - result.messages.length));
         setEarlierInSource(!!result.earlierInSource);
         adoptInitialUserText(result);

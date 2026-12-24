@@ -640,7 +640,7 @@ function registerGlobalListeners(): void {
         // Fold via the SHARED merge planner (history-merge.ts) — same function
         // as useSessionHistory, so the two mirrors can't drift apart again.
         const plan = r.delta && cached
-          ? planDeltaMerge(cached.messages, r, cached.msgCount, { baseOffset: cached.baseOffset ?? 0, forkBoundary: cached.forkBoundaryIndex })
+          ? planDeltaMerge(cached.messages, r, cached.msgCount, { baseOffset: cached.baseOffset ?? 0 })
           : undefined;
 
         // GC streaming blocks proven present in history (memory bound for
@@ -662,7 +662,7 @@ function registerGlobalListeners(): void {
                 if (full.stale) return;
                 // A windowed tail must not drop the older pages the cache already holds.
                 const now = historyCache.get(sid) ?? cached;
-                const folded = foldFullPayload(now.messages, full, { acrossGap: true, gaps: now.gaps });
+                const folded = foldFullPayload(now.messages, full, { acrossGap: true, gaps: now.gaps, heldBoundary: now.forkBoundaryIndex });
                 historyCacheSet(sid, {
                   messages: folded.messages,
                   forkBoundaryIndex: boundaryAfterFold(full.forkBoundaryIndex, folded.kept, now.forkBoundaryIndex),
@@ -693,7 +693,7 @@ function registerGlobalListeners(): void {
           // Full payload (no cache yet, or since out of range → rebuild).
           // May be tail-sliced: cursor counts the messages we did NOT receive.
           const now = historyCache.get(sid) ?? cached;
-          const folded = foldFullPayload(now?.messages ?? [], r, { acrossGap: true, gaps: now?.gaps });
+          const folded = foldFullPayload(now?.messages ?? [], r, { acrossGap: true, gaps: now?.gaps, heldBoundary: now?.forkBoundaryIndex });
           historyCacheSet(sid, {
             messages: folded.messages,
             forkBoundaryIndex: boundaryAfterFold(r.forkBoundaryIndex, folded.kept, now?.forkBoundaryIndex),

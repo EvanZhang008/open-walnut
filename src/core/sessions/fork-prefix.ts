@@ -1,7 +1,7 @@
 /**
  * A fork's history is its ancestors' transcript followed by its own. Read here for every reader
- * that joins them: the web full read, its older page that reaches the fork's own start, and the
- * /api/v1 rich history.
+ * that joins them: the web full read, its older page that reaches the fork's own start or the
+ * start of a source it pages (olderPageSource), and the /api/v1 rich history.
  *
  * The ancestors are joined only to a read of the fork's own transcript that holds its start.
  * 2026-11-17: two forks past the byte ceiling were served as [parent][4 MB tail of the fork],
@@ -13,16 +13,42 @@ import { getSessionByClaudeId } from '../session-tracker.js'
 import { readSessionHistoryRange, rewriteHistoryRemoteImages, type SessionHistoryMessage } from '../session-history.js'
 import type { SessionRecord } from '../types.js'
 import { joinParsedRows } from '../history-parse.js'
-import { joinFork, type ForkJoin } from './fork-join.js'
+import { BudgetLru } from '../budget-lru.js'
+import { registerMemoryHolder } from '../observability/memory-ledger.js'
+import { stringCharsOf } from '../observability/memory-shape.js'
+import { joinFork, forkReadPoints, type ForkJoin } from './fork-join.js'
 
 export interface ForkPrefix {
   messages: SessionHistoryMessage[]
   /** An ancestor was itself read as a window: the joined history is windowed too. */
   windowed: boolean
   finishedAgentIds: string[]
+  /**
+   * The rows begin inside this ancestor's transcript: it is too long to read whole and was read
+   * at the point the session below it began (ForkReadAt), or as a window that holds rows that
+   * session copied. What is older than the first row here is on its older pages (the history
+   * route's `from`), and its own sources are not among the rows: they come when those pages reach
+   * its start.
+   */
+  older?: { sid: string }
+}
+
+/**
+ * The rows a fork's sources are read for, when a source too long to read whole is to be read at
+ * the fork point: the fork's own rows as read (whole, or with `page` an older page of them that
+ * reached its start, whose reader holds a row stamped `nextTime` next).
+ */
+export interface ForkReadAt {
+  rows: readonly SessionHistoryMessage[]
+  page?: boolean
+  nextTime?: string
+  /** The session whose panel draws the rows, when that is not the fork (a page of its source that reached that source's start). */
+  shownBy?: { sessionId: string; host: string | undefined }
 }
 
 const MAX_FORK_DEPTH = 5 // backstop against pathological/cyclic chains
+/** How far an older page's `from` is looked for up a fork's line: each page moves one source up, so further than a prefix read goes. */
+const MAX_PAGED_FORK_DEPTH = 40
 
 type Queued = ForkJoin<SessionHistoryMessage>['queued']
 
@@ -30,11 +56,12 @@ type Queued = ForkJoin<SessionHistoryMessage>['queued']
 export async function forkAncestorsOf(
   record: Pick<SessionRecord, 'forkedFromSessionId'>, sessionId: string,
   getSession: (sessionId: string) => Promise<SessionRecord | null | undefined> = getSessionByClaudeId,
+  depth = MAX_FORK_DEPTH,
 ): Promise<SessionRecord[]> {
   const ancestors: SessionRecord[] = []
   const visited = new Set<string>([sessionId])
   let next = record.forkedFromSessionId
-  while (next && !visited.has(next) && ancestors.length < MAX_FORK_DEPTH) {
+  while (next && !visited.has(next) && ancestors.length < depth) {
     visited.add(next)
     const source = await getSession(next)
     if (!source) break
@@ -125,31 +152,228 @@ async function ancestorPlaces(record: SessionRecord, ancestor: SessionRecord): P
 }
 
 /**
+ * The transcript an older page of a fork is read from when its reader names one (`from`: the
+ * session itself, or the source an earlier answer named as `olderFrom`): the session it belongs
+ * to, and where it is read, in order. Null when `from` is neither the session nor one it descends
+ * from: a page reaches no other session's transcript, as the prefix read reaches none.
+ */
+export async function olderPageSource(record: SessionRecord, sessionId: string, from: string): Promise<{ target: SessionRecord; places: SessionRecord[] } | null> {
+  if (from === sessionId) return { target: record, places: [record] }
+  const line = [record, ...await forkAncestorsOf(record, sessionId, getSessionByClaudeId, MAX_PAGED_FORK_DEPTH)]
+  const at = line.findIndex((r, i) => i > 0 && r.claudeSessionId === from)
+  if (at < 0) return null
+  // Placed as the session made from it reads it (readForkPrefix of that session).
+  const { here, own } = await ancestorPlaces(line[at - 1]!, line[at]!)
+  return { target: line[at]!, places: here ? [here, own] : [own] }
+}
+
+/** The session whose panel draws a fork's inherited rows, and the machine it runs on (`''`: this one). */
+type ShownBy = { sessionId: string; host: string }
+
+async function shownByOf(by: { sessionId: string; host: string | undefined }): Promise<ShownBy> {
+  const { normalizeHost } = await import('../transfer/planner.js')
+  return { sessionId: by.sessionId, host: normalizeHost(by.host) === normalizeHost(undefined) ? '' : by.host! }
+}
+
+/**
+ * A source's rows as the fork's panel draws them: its browser asks for their pictures on the
+ * fork's machine and by the fork's id, and those requests are answered from the source's host.
+ */
+async function shownRows(rows: SessionHistoryMessage[], place: SessionRecord, shownBy: ShownBy): Promise<SessionHistoryMessage[]> {
+  return place.host ? rewriteHistoryRemoteImages(rows, place.host, place.claudeSessionId, place.cwd, { shownBy }) : rows
+}
+
+/** An older page of a source's transcript (read at `place`), as the panel of the fork that pages it (`by`) draws it. */
+export async function sourcePageShownBy(rows: SessionHistoryMessage[], place: SessionRecord, by: { sessionId: string; host: string | undefined }): Promise<SessionHistoryMessage[]> {
+  return shownRows(rows, place, await shownByOf(by))
+}
+
+/** One source of a fork as read: where it was read, and its rows. */
+interface SourceRead extends ChainRead {
+  record: SessionRecord
+  place: SessionRecord
+  windowed: boolean
+  finishedAgentIds: string[]
+}
+
+/**
  * The history a fork inherits, read from its ancestors' transcripts. The pointer walk is serial
  * (a local lookup); the transcripts are read in parallel (the expensive host part).
+ *
+ * With `at` (the fork's own rows), a source too long to read whole is read at the fork point
+ * (sourcesAtForkPoint) and `older` names the transcript the rest is paged from. Without it every
+ * source is read as before, whole or as its end: a reader that cannot page on into a source (a
+ * page open since before 2026-12-24, which sends no `from`) keeps the answer it knows.
+ * 2026-12-24: such a source was only ever read as its last 4 MB, which a fork made before that
+ * stretch shares no row with: the fork showed none of what it inherited, and no page had it.
  */
-export async function readForkPrefix(record: SessionRecord, sessionId: string): Promise<ForkPrefix> {
+export async function readForkPrefix(record: SessionRecord, sessionId: string, at?: ForkReadAt): Promise<ForkPrefix> {
   // Lazy: session-lifecycle reads forks through this module.
   const { readProviderSessionHistory } = await import('./session-lifecycle.js')
   const chain = (await forkAncestorsOf(record, sessionId)).reverse()
-  const { normalizeHost } = await import('../transfer/planner.js')
-  const fetched = await Promise.all(chain.map(async (ancestor) => {
+  const shownBy = await shownByOf(at?.shownBy ?? { sessionId, host: record.host })
+  const fetched: SourceRead[] = await Promise.all(chain.map(async (ancestor) => {
     const { here } = await ancestorPlaces(record, ancestor)
     const hereSrc = here ? await readProviderSessionHistory(here.claudeSessionId, here, here.host).catch(() => null) : null
-    const sourceRecord = here && hereSrc?.messages.length ? here : ancestor
-    const src = sourceRecord === here && hereSrc ? hereSrc : await readProviderSessionHistory(ancestor.claudeSessionId, ancestor, ancestor.host)
-    const messages = sourceRecord.host
-      // The fork's panel draws these rows: its browser asks for their pictures on the fork's
-      // machine and by the fork's id, and those requests are answered from the ancestor's host.
-      ? await rewriteHistoryRemoteImages(src.messages, sourceRecord.host, sourceRecord.claudeSessionId, sourceRecord.cwd, { shownBy: { sessionId, host: normalizeHost(record.host) === normalizeHost(undefined) ? '' : record.host! } })
-      : src.messages
-    return { record: ancestor, messages, windowed: !!src.windowed, finishedAgentIds: src.finishedAgentIds ?? [] }
+    const place = here && hereSrc?.messages.length ? here : ancestor
+    const src = place === here && hereSrc ? hereSrc : await readProviderSessionHistory(ancestor.claudeSessionId, ancestor, ancestor.host)
+    return { record: ancestor, place, messages: await shownRows(src.messages, place, shownBy), windowed: !!src.windowed, finishedAgentIds: src.finishedAgentIds ?? [] }
   }))
+  const read: { from: number; older?: { sid: string } } = at ? await sourcesAtForkPoint(fetched, at, shownBy) : { from: 0 }
+  const kept = fetched.slice(read.from)
   return {
-    messages: await inheritedRows(fetched, record),
-    windowed: fetched.some((f) => f.windowed),
-    finishedAgentIds: fetched.flatMap((f) => f.finishedAgentIds),
+    messages: await inheritedRows(kept, record),
+    windowed: kept.some((f) => f.windowed),
+    finishedAgentIds: kept.flatMap((f) => f.finishedAgentIds),
+    ...(read.older ? { older: read.older } : {}),
   }
+}
+
+/** Whether two runs of rows hold a row with the same id. */
+function sharesRow(a: readonly SessionHistoryMessage[], b: readonly SessionHistoryMessage[]): boolean {
+  if (a.length === 0 || b.length === 0) return false
+  const ids = new Set<string>()
+  for (const m of b) if (m.msgId !== undefined) ids.add(m.msgId)
+  return a.some((m) => m.msgId !== undefined && ids.has(m.msgId))
+}
+
+/**
+ * Read at the fork point the sources that came back as a window, from the fork's side up
+ * (`fetched` is root first, and is changed in place). Answers where the rows now begin: the first
+ * source kept (`from`), and that source (`older`) when what is above its rows is on its older pages.
+ *
+ * A source read whole joins by its ids, as ever. One read as a window:
+ *   - that holds a row the session below it copied joins by those ids as it is;
+ *   - else is read again up to the point that session began (fork-join.ts forkReadPoints), as one
+ *     older page of it is read (session-history-pages.ts readSessionHistoryBefore): bounded in
+ *     windows and in time, through the host reads an older page makes, so a host too old to
+ *     answer those degrades as its own older pages do;
+ *   - and when it cannot be read so at all (it went back in place, a journal), or is kept only
+ *     in remote storage (onlyInRemoteStorage), or the fork has no row to read a point from (a
+ *     copy nobody used: its content is its source's end), every source stays as it was read: the
+ *     join's clock then leaves out what the source wrote after the fork and says where the
+ *     earlier part is (fork-join.ts `earlierInSource`).
+ * A read that FAILS (its host away, its storage not answering) is no such case: it throws, as a
+ * failed read of a source does, and the reader that asked answers for it.
+ * Sources older than one that still begins inside its transcript are left out: they stood above
+ * a stretch they do not touch, months missing between the two, with what the first wrote after
+ * the second was made. They come when the pages of that one reach its start.
+ */
+async function sourcesAtForkPoint(fetched: SourceRead[], at: ForkReadAt, shownBy: ShownBy): Promise<{ from: number; older?: { sid: string } }> {
+  /** The rows of the nearest session below the source looked at that has any. */
+  let below: Pick<ForkReadAt, 'rows' | 'page' | 'nextTime'> = at
+  for (let i = fetched.length - 1; i >= 0; i--) {
+    const source = fetched[i]!
+    if (source.windowed && await onlyInRemoteStorage(source.place)) return { from: 0 }
+    if (source.windowed && !sharesRow(source.messages, below.rows)) {
+      const part = await sourcePartAt(source.place, forkReadPoints(below.rows, below), below.rows, shownBy)
+      if (!part) return { from: 0 }
+      source.messages = part.rows
+      source.windowed = !part.reachedStart
+    }
+    if (source.windowed) return { from: i, older: { sid: source.record.claudeSessionId } }
+    if (source.messages.length > 0) below = { rows: source.messages }
+  }
+  return { from: 0 }
+}
+
+/**
+ * Whether a source's transcript is kept only in remote storage on this machine: one compressed
+ * object, which answers a range by being read from its start (providers/transcript-read-through.ts).
+ * A read at a fork point looks at several places of the file, each such a read of up to the whole
+ * object (35 to 272 MB among the sources of real forks, 2026-12-24), and neither that read nor
+ * its older pages are worth that inside a history request: such a source stays as it was read,
+ * and the fork says where its earlier part is. Its own chat loads it as a whole, with its notice.
+ */
+async function onlyInRemoteStorage(place: SessionRecord): Promise<boolean> {
+  if (place.host) return false
+  const { remoteOnlyHere } = await import('../history-remote/loading.js')
+  return remoteOnlyHere(place.claudeSessionId, place.cwd)
+}
+
+/** A source's rows up to a fork point (as read, or as the session that shows them draws them), and whether they begin with its first row. */
+interface SourcePart { rows: SessionHistoryMessage[]; reachedStart: boolean }
+
+/** What one read at a fork point takes: a page's worth of rows, from at most two windows. */
+const SOURCE_PART_ROWS = 400
+const SOURCE_PART_WINDOWS = 2
+/** Most characters of a part that is kept. */
+const SOURCE_PART_CHARS = 1024 * 1024
+const SOURCE_PARTS_MAX = 8
+const SOURCE_PARTS_IDLE_MS = 30 * 60_000
+
+/**
+ * The parts read at a fork point, as read, by the session that shows them, the transcript read and
+ * the points. A fork's sources are joined again at every turn's end (the history route's delta),
+ * and a part is the same each time: a transcript only grows at its end, and the part ends at a
+ * fixed time. So it crosses to its host once, not at every turn.
+ * Bounded: at most SOURCE_PARTS_MAX parts, each its newest SOURCE_PART_ROWS rows within
+ * SOURCE_PART_CHARS characters (about 2 MB a part, 16 MB in all), and a part nobody read for
+ * SOURCE_PARTS_IDLE_MS goes. One that is gone, or too large to keep, costs its read again.
+ */
+const sourceParts = new BudgetLru<SourcePart>({ maxEntries: SOURCE_PARTS_MAX })
+registerMemoryHolder({
+  name: 'fork-prefix.source-parts',
+  budgetBytes: SOURCE_PARTS_MAX * SOURCE_PART_CHARS * 2,
+  read: () => ({ entries: sourceParts.size, chars: sourceParts.chars }),
+})
+
+/** Test seam: forget every part read at a fork point. */
+export function _resetSourcePartsForTests(): void {
+  sourceParts.clear()
+}
+
+/**
+ * `place`'s transcript up to the first of `points` whose rows the session below (`below`) shares
+ * one with, else up to the last: its newest rows, as the session that shows them draws them. Null
+ * when it cannot be read so at all; a read that fails throws (and is not kept: the next one asks again).
+ */
+async function sourcePartAt(place: SessionRecord, points: readonly string[], below: readonly SessionHistoryMessage[], shownBy: ShownBy): Promise<SourcePart | null> {
+  if (points.length === 0) return null
+  const key = [shownBy.sessionId, shownBy.host, place.host ?? '', place.claudeSessionId, ...points].join('\u0000')
+  const part = sourceParts.get(key) ?? await readSourcePart(place, points, below, key)
+  // A kept part is the rows as read: their pictures are planned at every read of the fork, as
+  // those of a source read whole are (a plan that left comes back; the host is not asked here).
+  return part && { rows: await shownRows(part.rows, place, shownBy), reachedStart: part.reachedStart }
+}
+
+/** That part as read from the transcript's host, kept under `key` when it is small enough. */
+async function readSourcePart(place: SessionRecord, points: readonly string[], below: readonly SessionHistoryMessage[], key: string): Promise<SourcePart | null> {
+  const { readSessionHistoryBefore } = await import('../session-history-pages.js')
+  const want = {
+    minMessages: SOURCE_PART_ROWS, minText: 0, maxWindows: SOURCE_PART_WINDOWS,
+    isText: (m: SessionHistoryMessage) => m.text.trim() !== '',
+  }
+  let page: Awaited<ReturnType<typeof readSessionHistoryBefore>> = null
+  for (const point of points) {
+    page = await readSessionHistoryBefore(place.claudeSessionId, place.cwd, place.host, point, want)
+    // Not readable in windows (it went back in place, a journal), or nothing read though rows are left.
+    if (!page || (page.messages.length === 0 && !page.reachedStart)) return null
+    if (sharesRow(page.messages, below)) break
+  }
+  const rows = page!.messages
+  // Its newest rows: they hold what the session below copied last, and the rest is a page away.
+  let chars = 0
+  let from = rows.length
+  while (from > 0 && rows.length - from < SOURCE_PART_ROWS) {
+    const more = stringCharsOf(rows[from - 1])
+    if (from < rows.length && chars + more > SOURCE_PART_CHARS) break
+    chars += more
+    from--
+  }
+  const part: SourcePart = { rows: from > 0 ? rows.slice(from) : rows, reachedStart: page!.reachedStart && from === 0 }
+  if (chars <= SOURCE_PART_CHARS) {
+    sourceParts.set(key, part, chars)
+    sourceParts.fit(SOURCE_PARTS_MAX * SOURCE_PART_CHARS)
+    sourceParts.dropIdle(() => SOURCE_PARTS_IDLE_MS)
+  }
+  return part
+}
+
+/** Whether the rows a fork shows begin with one it inherited (`prefix`), not with one of its own transcript. */
+export function beginsInherited(rows: readonly SessionHistoryMessage[], prefix: readonly SessionHistoryMessage[]): boolean {
+  const top = rows[0]?.msgId
+  return top !== undefined && prefix.some((m) => m.msgId === top)
 }
 
 /** How much of a source's transcript answers whether it holds anything older than a fork. */

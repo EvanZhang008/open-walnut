@@ -355,11 +355,14 @@ describe('guard: the drop sites stay closed', () => {
     for (const f of ['src/core/sessions/session-lifecycle.ts', 'src/core/sessions/fork-prefix.ts', 'src/core/sessions/session-extras.ts', 'src/core/subagent-ready-view.ts', 'src/core/history-ready-view.ts', 'src/web/routes/sessions.ts']) {
       expect(code(f), f).not.toMatch(/awaitPendingMirror|hasPendingMirror|settledWithin|[sS]essionMirrorPath|REMOTE_IMAGES_DIR|remote-image-mirror/);
     }
-    // A fork's ancestors are read one way by every caller.
+    // A fork's ancestors are read one way by every caller. Beside the fork, a caller names only the
+    // rows its sources are read for (fork-prefix.ts ForkReadAt: where a source too long to read
+    // whole is read, and whose panel draws a page of one): never a wait, never a way to name a picture.
     const forkReads = sourceFiles('src').flatMap((f) => (code(f).match(/\breadForkPrefix\([^\n]*/g) ?? []).map((call) => `${f}: ${call}`)).filter((l) => !/readForkPrefix\(record: SessionRecord/.test(l));
-    expect(forkReads.every((l) => /readForkPrefix\(record, sessionId\)/.test(l)), forkReads.join('\n')).toBe(true);
+    expect(forkReads.every((l) => /readForkPrefix\((?:record, sessionId, (?:\{ rows: messages \}|atForkPoint \? \{ rows: own \} : undefined)|paged, pagedId, readAt)\)/.test(l)), forkReads.join('\n')).toBe(true);
     expect(forkReads).toHaveLength(3);
-    expect(code('src/core/sessions/fork-prefix.ts')).toMatch(/export async function readForkPrefix\(record: SessionRecord, sessionId: string\): Promise<ForkPrefix> \{/);
+    expect(code('src/core/sessions/fork-prefix.ts')).toMatch(/export async function readForkPrefix\(record: SessionRecord, sessionId: string, at\?: ForkReadAt\): Promise<ForkPrefix> \{/);
+    expect(code('src/core/sessions/fork-prefix.ts')).toMatch(/export interface ForkReadAt \{\s+rows: readonly SessionHistoryMessage\[\]\s+page\?: boolean\s+nextTime\?: string\s+(?:\/\*\*[^\n]*\*\/\s+)?shownBy\?: \{ sessionId: string; host: string \| undefined \}\s+\}/);
     // The mechanism that replaced a row once its picture came is gone, and stays gone.
     for (const f of sourceFiles('src')) expect(code(f), f).not.toMatch(/imagesPending|history:revised|HISTORY_REVISED/);
 
@@ -374,7 +377,7 @@ describe('guard: the drop sites stay closed', () => {
       { file: 'src/web/routes/sessions.ts', what: 'the first paint from the disk copy, the first paint\'s preview, the full read', call: /rewriteHistoryRemoteImages\((?:rows|messages), record\.host!?, sessionId, record\.cwd\)/g, times: 3 },
       { file: 'src/web/routes/sessions.ts', what: 'an older page of a long session', call: /rewriteHistoryRemoteImages\(page\.messages, record\.host, sessionId, record\.cwd\)/g, times: 1 },
       { file: 'src/web/routes/sessions.ts', what: 'a delta that reaches back past the window, and the rows it revises', call: /rewriteHistoryRemoteImages\((?:slice|revised), record\.host, sessionId, record\.cwd\)/g, times: 2 },
-      { file: 'src/core/sessions/fork-prefix.ts', what: 'a fork\'s ancestors', call: /rewriteHistoryRemoteImages\(src\.messages, sourceRecord\.host, sourceRecord\.claudeSessionId, sourceRecord\.cwd, \{ shownBy: \{ sessionId, host: normalizeHost\(record\.host\) === normalizeHost\(undefined\) \? '' : record\.host! \} \}\)/g, times: 1 },
+      { file: 'src/core/sessions/fork-prefix.ts', what: 'a fork\'s ancestors: as read, the part of one read at the fork point, an older page of one (SOURCE_READERS below)', call: /rewriteHistoryRemoteImages\(rows, place\.host, place\.claudeSessionId, place\.cwd, \{ shownBy \}\)/g, times: 1 },
       { file: 'src/core/sessions/session-extras.ts', what: 'a subagent\'s rows, read whole', call: /rewriteHistoryRemoteImages\(messages, record\.host, sessionId, record\.cwd\)/g, times: 1 },
       { file: 'src/core/subagent-ready-view.ts', what: 'a subagent\'s rows, from its kept view', call: /d\.rewriteImages\(messages, record\.host, record\.claudeSessionId, record\.cwd\)/g, times: 1 },
       { file: 'src/core/history-ready-view.ts', what: 'the kept view of a session\'s history (what an open paints first, and its refresher)', call: /deps\.rewriteImages\(messages, record\.host, sessionId, record\.cwd\)/g, times: 1 },
@@ -416,6 +419,25 @@ describe('guard: the drop sites stay closed', () => {
       listed[path.normalize(reader.file)] = (listed[path.normalize(reader.file)] ?? 0) + reader.times;
     }
     expect(calls).toEqual(listed);
+
+    // A fork's ancestors reach the rewrite through one function (fork-prefix.ts shownRows: the rows
+    // of a source, asked for by the session whose panel draws them, on that session's machine).
+    // Its readers are listed as the rewrite's own are: a new one turns this red until it is here.
+    const prefixSrc = code('src/core/sessions/fork-prefix.ts');
+    const SOURCE_READERS: Array<{ what: string; call: RegExp }> = [
+      { what: 'its ancestors as read, whole or as a window', call: /messages: await shownRows\(src\.messages, place, shownBy\)/g },
+      // At every read of the fork, a part kept from an earlier one included: its pictures stay planned.
+      { what: 'the part of one read at the fork point', call: /const part = sourceParts\.get\(key\) \?\? await readSourcePart\(place, points, below, key\)\s+return part && \{ rows: await shownRows\(part\.rows, place, shownBy\), reachedStart: part\.reachedStart \}/g },
+      { what: 'an older page of one, for the history route (sourcePageShownBy)', call: /return shownRows\(rows, place, await shownByOf\(by\)\)/g },
+    ];
+    for (const reader of SOURCE_READERS) expect(prefixSrc.match(reader.call) ?? [], reader.what).toHaveLength(1);
+    // (Its declaration, and those three.)
+    expect(prefixSrc.match(/\bshownRows\(/g) ?? []).toHaveLength(SOURCE_READERS.length + 1);
+    expect(sourceFiles('src').filter((f) => f !== path.normalize('src/core/sessions/fork-prefix.ts') && /\bshownRows\(/.test(code(f)))).toEqual([]);
+    expect(prefixSrc).toMatch(/return \{ sessionId: by\.sessionId, host: normalizeHost\(by\.host\) === normalizeHost\(undefined\) \? '' : by\.host! \}/);
+    const pageReaders = sourceFiles('src').flatMap((f) => (code(f).match(/\bsourcePageShownBy\([^\n]*/g) ?? []).map((call) => `${f}: ${call}`)).filter((l) => !/sourcePageShownBy\(rows: SessionHistoryMessage/.test(l));
+    expect(pageReaders, pageReaders.join('\n')).toHaveLength(1);
+    expect(pageReaders[0]).toContain(`${path.normalize('src/web/routes/sessions.ts')}: sourcePageShownBy(page.messages, place, { sessionId, host: record.host })`);
 
     // The plan: made for every picture the replay and the stream see, a whole path and a bare
     // name (found by the session too: two sessions in one folder can mean two files by one name).

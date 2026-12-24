@@ -679,12 +679,13 @@ describe('the caches that grow with the user\'s data are on the ledger', () => {
       import('../../../src/core/org/thread-answer-row-cache.js'),
       import('../../../src/core/org/node-view.js'),
       import('../../../src/providers/claude-code-session-census.js'),
+      import('../../../src/core/sessions/fork-prefix.js'),
     ]);
     expect(memoryHolderNames()).toEqual(expect.arrayContaining([
       'history-tail-window', 'instruction-diff.texts',
       'session-history.parsed', 'session-changes.diffs', 'acp-history.folds', 'threads.texts',
       'session-tracker.store', 'task-manager.store', 'threads-held.below', 'sync-exit-mask.exitCache',
-      'thread-answer.rows', 'node-view.kept', 'claude-code-session.instances',
+      'thread-answer.rows', 'node-view.kept', 'claude-code-session.instances', 'fork-prefix.source-parts',
     ]));
     // Raising a cache's cap past this total is a decision, made here, not a side effect.
     // 1100 since 2026-11-30: the tail windows (192 MB, held all along) joined the ledger, and the
@@ -707,13 +708,16 @@ describe('the caches that grow with the user\'s data are on the ledger', () => {
     // 1911 the same day: the holders that register only once their module runs count here too, by their
     // budgets: the kept op calls (op-calls.calls, 128 MB, at the first call) and the in-process process
     // manager's four (216 MB, when it starts in this process).
+    // 1927 on 2026-12-24: the parts of a fork's sources read at the fork point (fork-prefix.ts, 16 MB:
+    // at most 8 parts of 1M characters) joined it. They replaced asking the source's host for the same
+    // part at every turn's end of a fork whose source is too long to read whole.
     const { OP_CALLS_BUDGET_BYTES } = await import('../../../src/ops/op-calls.js');
     const { BUDGETS: DAEMON_BUDGETS } = await import('../../../src/providers/in-process-daemon-memory.js');
     const late = new Map<string, number>([['op-calls.calls', OP_CALLS_BUDGET_BYTES], ...Object.entries(DAEMON_BUDGETS)]);
     const held = readMemoryHolders().filter((r) => !r.name.startsWith('test.'));
     const total = held.filter((r) => !late.has(r.name)).reduce((n, r) => n + r.budgetBytes, 0)
       + [...late.values()].reduce((n, b) => n + b, 0);
-    expect(total / 1048576).toBeLessThanOrEqual(1911);
+    expect(total / 1048576).toBeLessThanOrEqual(1927);
   });
 });
 

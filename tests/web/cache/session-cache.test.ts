@@ -822,23 +822,31 @@ describe('WS: session:batch-completed', () => {
     expect((mockFetchHistory.mock.calls[1][1] as { since?: number }).since).toBeUndefined();
   });
 
-  it('a fork whose list the server now begins at the fork: the longer kept one is read whole, and what the server said is kept', async () => {
+  // 2026-12-24: a delta that said so while a place for the fork was kept made this refresh read the whole
+  // list again. A page that had read the fork's start in kept such a place for good: a whole read at every
+  // turn's end. The longer list goes at the next full answer instead (foldFullPayload).
+  it('a fork whose list the server now begins at the fork: a delta is taken as it is, and a full answer replaces the longer kept list', async () => {
     const row = (msgId: string) => ({ role: 'assistant', text: msgId, msgId, timestamp: '' });
     trackSession('sid');
     // Kept from before 2026-12-24: a row the source wrote after the fork, above the fork.
     setHistoryCache('sid', { messages: [row('source-later'), row('f-1')], forkBoundaryIndex: 1, msgCount: 2 });
-    mockFetchHistory
-      .mockResolvedValueOnce({ messages: [row('f-2')], delta: true, cursor: 3, total: 2, earlierInSource: true })
-      .mockResolvedValueOnce({ messages: [row('f-1'), row('f-2')], delta: false, cursor: 2, total: 2, earlierInSource: true });
-    fireEvent('session:batch-completed', { sessionId: 'sid' });
-    await vi.waitFor(() => expect(getHistoryCache('sid')!.earlierInSource).toBe(true));
-    expect(getHistoryCache('sid')!.messages.map((m) => m.msgId)).toEqual(['f-1', 'f-2']);
-    expect(getHistoryCache('sid')!.forkBoundaryIndex).toBeUndefined();
-
-    // A delta that says nothing of the fork's start leaves it.
-    mockFetchHistory.mockResolvedValueOnce({ messages: [row('f-3')], delta: true, cursor: 3, total: 3 });
+    mockFetchHistory.mockResolvedValueOnce({ messages: [row('f-2')], delta: true, cursor: 3, total: 2, earlierInSource: true });
     fireEvent('session:batch-completed', { sessionId: 'sid' });
     await vi.waitFor(() => expect(getHistoryCache('sid')!.messages).toHaveLength(3));
+    expect(mockFetchHistory, 'no whole read behind the delta').toHaveBeenCalledTimes(1);
+    expect(getHistoryCache('sid')!.earlierInSource).toBe(true);
+
+    // The server answers whole (it could not place the delta): its list is the fork's own rows.
+    mockFetchHistory.mockResolvedValueOnce({ messages: [row('f-1'), row('f-2'), row('f-3')], delta: false, cursor: 3, total: 3, earlierInSource: true });
+    fireEvent('session:batch-completed', { sessionId: 'sid' });
+    await vi.waitFor(() => expect(getHistoryCache('sid')!.messages.map((m) => m.msgId)).toEqual(['f-1', 'f-2', 'f-3']));
+    expect(getHistoryCache('sid')!.forkBoundaryIndex).toBeUndefined();
+    expect(getHistoryCache('sid')!.earlierInSource).toBe(true);
+
+    // A delta that says nothing of the fork's start leaves it.
+    mockFetchHistory.mockResolvedValueOnce({ messages: [row('f-4')], delta: true, cursor: 4, total: 4 });
+    fireEvent('session:batch-completed', { sessionId: 'sid' });
+    await vi.waitFor(() => expect(getHistoryCache('sid')!.messages).toHaveLength(4));
     expect(getHistoryCache('sid')!.earlierInSource).toBe(true);
   });
 

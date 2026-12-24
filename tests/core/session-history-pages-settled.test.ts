@@ -53,6 +53,7 @@ describe('an older page is served settled', () => {
       'src/core/session-history-pages.ts': 'builds the page: its one answer is settledRows(collected)',
       'src/web/routes/sessions.ts': 'serves it: the page as built, the tail backfill and the phone route take the builder\'s settled rows; the fork join is settled again',
       'src/core/session-projection.ts': 'takes the builder\'s settled rows',
+      'src/core/sessions/fork-prefix.ts': 'takes the builder\'s settled rows for the part of a fork\'s source read at the fork point; they stand above the fork\'s own rows, and the join marks only the newest turn\'s reply of the whole (joinParsedRows)',
     }
     const readers = sourceFiles('src').filter((f) => /\breadSessionHistoryBefore\b/.test(read(f))).sort()
     expect(readers).toEqual(Object.keys(READERS).sort())

@@ -5,8 +5,10 @@
  *
  * `claude --resume <source> --fork-session` copies the conversation the CLI holds into the fork's
  * transcript, ids kept, when the fork takes its first line. So a fork that ran holds, in file
- * order: the lines it queued before the copy was written, the copy, its own turns. The copy is
- * not what the source's panel shows:
+ * order: its first sends, written before the copy was, the copy, its own turns. Such a send is
+ * mostly the line the CLI queued it on (a `queue-…` row), and in some forks the message itself, a
+ * user line under an id of its own; either way it is newer than the copy below it, and is called
+ * a line the fork queued above its copy here. The copy is not what the source's panel shows:
  *   - it starts at the source's last compaction, not at its first row;
  *   - it leaves out what the CLI's own chain leaves out and the panel shows: a message taken
  *     mid-turn (shown at its queue line, which is not copied) and replies the chain dropped;
@@ -58,9 +60,16 @@
  *     those lines next: its clock is when that line was sent, not when the copy below it begins,
  *     so a fork that holds its whole conversation can be told its earlier part is in its source
  *     (fork-prefix.ts sourceHoldsEarlier) until the next full read or delta says otherwise;
- *   - rows shown that are not the fork's: in a fork of a fork whose middle one is read as a later
- *     stretch, the clock reads that stretch's first row, not when the middle one began, so what the
- *     first source wrote between the two still stands above it (fork-prefix.ts inheritedRows).
+ *   - a source too long to read whole is read at the fork point for a reader that pages on into it
+ *     (forkReadPoints, fork-prefix.ts): a row of it the fork did not copy that lies further up the
+ *     copy than that read reaches is not shown, and a fork with no line queued above its copy (or
+ *     one whose own start came on an older page) has its source read up to where the copy begins,
+ *     so its divider and the lines it queued stand above the copy;
+ *   - rows shown that are not the fork's, for a reader that does not read at the fork point (a page
+ *     open since before 2026-12-24, the find) or a source that cannot be read there: in a fork of
+ *     a fork whose middle one is read as a later stretch, the clock reads that stretch's first
+ *     row, not when the middle one began, so what the first source wrote between the two still
+ *     stands above it (fork-prefix.ts inheritedRows).
  *
  * 2026-12-23: three cases stood here (the copy found by the sources' last three rows, else by
  * their first three, else the two laid end to end), and a fourth for a source read as a window. A
@@ -126,14 +135,21 @@ export interface ForkJoin<T> {
 
 /** A user row shown at the line that queued it: history-parse.ts names it so, and a copy holds no such line. */
 const queueLine = (m: ForkRow): boolean => m.role === 'user' && !!m.msgId?.startsWith('queue-')
+/**
+ * A message somebody sent, as it can stand above a fork's copy: on the line that queued it, or as
+ * the user line itself under an id of its own. Never a line the CLI wrote for itself (a summary).
+ * 2026-12-24: only a queue line counted. A real fork begins with its first send as a plain user
+ * line, then its copy: its clock read that send's time, and the send stood above the copy.
+ */
+const sendLine = (m: ForkRow): boolean => m.role === 'user' && !m.injected
 const timeOf = (m: ForkRow | undefined): number => (m?.timestamp ? Date.parse(m.timestamp) : NaN)
 const wordsOf = (m: ForkRow): string | undefined => (m.role === 'user' && m.text ? m.text.trim() : undefined)
 
 /**
- * A line a fork queued before its copy was written: a queue line above a row of the copy and
+ * A line a fork queued before its copy was written: a send (sendLine) above a row of the copy and
  * newer than it. In a transcript that is no fork's, no line is newer than one below it.
  */
-export const queuedAboveCopy = (line: ForkRow, below: ForkRow): boolean => queueLine(line) && timeOf(line) > timeOf(below)
+export const queuedAboveCopy = (line: ForkRow, below: ForkRow): boolean => sendLine(line) && timeOf(line) > timeOf(below)
 
 /** Messages by their words, each with its time: one put in answers once, for a line no newer than it. */
 function byWords(): { add: (words: string | undefined, at: number) => void; take: (words: string | undefined, since: number) => boolean } {
@@ -172,14 +188,28 @@ function undelivered(lines: readonly string[], firsts: readonly string[]): numbe
 }
 
 /**
+ * How many of a fork's first rows are lines it queued above its copy: its leading sends, up to the
+ * first row older than the send above it, where the copy begins (`belowAt`: the time of the row
+ * below them when the rows end with them). 0 when the first rows stand in the order they were
+ * written: a copy can begin with a message of the user's too, and nothing above it is older.
+ */
+function linesAboveCopy(own: readonly ForkRow[], belowAt = NaN): number {
+  let n = 0
+  while (n < own.length && sendLine(own[n]!)) {
+    n++
+    if ((n < own.length ? timeOf(own[n]) : belowAt) < timeOf(own[n - 1])) return n
+  }
+  return 0
+}
+
+/**
  * The fork's first row, as an index into its own rows: past the lines it queued above an older
  * copy (their time is when they were sent; the copy below them begins long before) and past a row
  * that says no time. -1 when no row says. Where its conversation begins when nothing is inherited:
  * the lines above it are the fork's first sends, not the conversation's first message.
  */
 export function forkFirstRow(own: readonly ForkRow[]): number {
-  let lines = 0
-  while (lines < own.length && queueLine(own[lines]!)) lines++
+  const lines = linesAboveCopy(own)
   const below = timeOf(own[lines])
   for (let i = 0; i < own.length; i++) {
     const t = timeOf(own[i])
@@ -200,6 +230,34 @@ export function forkBeganAt(own: readonly ForkRow[], o: Pick<ForkJoinOptions<nev
   if (first >= 0) return timeOf(own[first])
   const held = o.page && o.nextTime ? Date.parse(o.nextTime) : NaN
   return Number.isNaN(held) ? undefined : held
+}
+
+/**
+ * Where a source too long to read whole is read for the fork (fork-prefix.ts): times as the fork's
+ * transcript wrote them, in the order they are tried. The source is read up to one of them.
+ *   - when the fork was made: the time of the first line it queued above its copy. The copy ends
+ *     at the fork point, so a read of the source that ends here holds the rows the fork copied
+ *     last, and rule 2 joins the two by their ids. It can end a little late (the source went on
+ *     before the fork's first send, or its host's clock runs ahead): rule 2 leaves out what the
+ *     source holds after the last row copied;
+ *   - where the copy begins (forkBeganAt): for a fork with no such line, and when the first read
+ *     shares no row with the fork. A read that ends here holds none of the copy: rule 1.
+ * An older page (`page`) has only the second: it may hold the start of a long copy and none of its
+ * end. A page with no row, or only lines the fork queued, reads the row its reader holds next.
+ * 2026-12-24: forkBeganAt alone was the plan, and a read ending there shares no id with the copy,
+ * which begins at the source's last compaction and not where the fork was made.
+ */
+export function forkReadPoints(own: readonly ForkRow[], o: Pick<ForkJoinOptions<never>, 'page' | 'nextTime'> = {}): string[] {
+  const first = forkFirstRow(own)
+  if (o.page) {
+    const onlyQueued = linesAboveCopy(own, o.nextTime ? Date.parse(o.nextTime) : NaN) === own.length
+    const at = onlyQueued ? o.nextTime : own[first]?.timestamp
+    return at ? [at] : []
+  }
+  if (first < 0) return []
+  const began = own[first]!.timestamp!
+  const made = own.slice(0, first).find((m) => queuedAboveCopy(m, own[first]!))?.timestamp
+  return made && made !== began ? [made, began] : [began]
 }
 
 export function joinFork<T extends ForkRow>(inherited: readonly T[], own: T[], o: ForkJoinOptions<T>): ForkJoin<T> {
@@ -235,9 +293,9 @@ export function joinFork<T extends ForkRow>(inherited: readonly T[], own: T[], o
     return mine.length === 0 ? { messages: own, earlierInSource: true } : { messages: o.join(mine, own), forkBoundaryIndex: mine.length }
   }
 
-  // The lines the fork queued before the CLI wrote its copy: queue lines above it, newer than all of it.
+  // The lines the fork queued before the CLI wrote its copy: sends above it, newer than all of it.
   const queued: number[] = []
-  for (let i = 0; i < first; i++) if (queueLine(own[i]!) && timeOf(own[i]) > newest) queued.push(i)
+  for (let i = 0; i < first; i++) if (sendLine(own[i]!) && timeOf(own[i]) > newest) queued.push(i)
   const queuedAt = queued.length > 0 ? timeOf(own[queued[0]!]) : NaN
   // An older page whose reader holds a copied row next: the copy goes on past the page, and
   // that row is the copy's too (a send drained into it is held by it).

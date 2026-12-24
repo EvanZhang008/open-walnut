@@ -43,6 +43,14 @@ it('a fork that says so has no first message of its conversation to pin: the pan
   expect(panel).toMatch(/historyInitialUserText\s*\?\? \([^?]*&& !historyEarlierInSource\s*\?/)
 })
 
+// 2026-12-24: with no first message named (its source's host away, a degraded answer), the panel took
+// a fork's own first row: a line it queued, or the summary its copy begins with.
+it('a fork never has its own first row pinned as the conversation\'s first message: only the server names one', () => {
+  const panel = readFileSync(join(__dirname, '../../web/src/components/sessions/SessionPanel.tsx'), 'utf8')
+  expect(panel).toContain('const forkedSession = !!session?.forkedFromSessionId;')
+  expect(panel).toMatch(/historyInitialUserText\s*\?\? \(!forkedSession && /)
+})
+
 describe('what the line opens', () => {
   beforeAll(() => {
     const dom = parseHTML('<html><body></body></html>')

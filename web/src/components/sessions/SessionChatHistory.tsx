@@ -7737,6 +7737,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
             {olderUnavailableText(olderUnavailableWhy)}
           </div>
         )}
+        {/* The top of a fork's list that holds nothing it inherited. One line at most stands here: this one
+            when the earlier part is in a source this chat cannot show, and, in its place, the one for
+            sources that could not be read just now (the history route's `forkLoadFailed`). */}
         {!onQuestionPage && forkSourceId && showsEarlierInSource({ earlierInSource, undrawnRows: hiddenOnPage, olderHidden, olderWindowed, olderUnavailable }) && (
           <EarlierInSourceLine sourceId={forkSourceId} onSessionClick={onSessionClick} />
         )}

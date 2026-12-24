@@ -1,13 +1,11 @@
 /**
- * The line at the top of a fork whose earlier part this chat cannot show: its source is too long to
- * read back to where the fork left it (src/core/sessions/fork-join.ts, `earlierInSource`), so it is
- * one click away in the source's own chat.
+ * The line at the top of a fork whose earlier part this chat cannot show (`earlierInSource`,
+ * src/core/sessions/fork-join.ts), so it is one click away in the source's own chat.
  *
- * Temporary: once the server reads a source at the fork point there is always an earlier part to
- * show. Then this file goes, with its one use in SessionChatHistory.tsx, its rule in globals.css
- * (`.session-fork-earlier`), sourceHoldsEarlier (src/core/sessions/fork-prefix.ts) and every use of
- * `earlierInSource`: the join, the history route, the kept view (history-view-snapshot.ts), the
- * page's cache, its merge rules, its history hook and SessionPanel's initial prompt.
+ * A source too long to read whole is read at the fork point and paged on from there
+ * (src/core/sessions/fork-prefix.ts, the answers' `olderFrom`), so this line is left for a source
+ * that cannot be read there at all: one that went back in place or keeps a journal, or whose
+ * host is away. The person must not take what is in the source for lost.
  */
 import { keepPress } from '@/components/controls/press-keeps-target';
 import { useStableNavigate } from '@/hooks/useStableNavigate';

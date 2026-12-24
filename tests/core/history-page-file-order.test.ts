@@ -159,6 +159,11 @@ describe('every caller of readSessionHistoryBefore names where its page ends', (
     'src/core/session-projection.ts': 'v1 clients send only a timestamp',
     // Find walks back by stamps and keeps its reads by stamp (session-find.ts pageOlder).
     'src/web/routes/sessions.ts#find': 'find searches by stamp ranges',
+    // A fork's source is read up to a time the fork's own transcript says (when the fork was made,
+    // where its copy begins): the reader holds no row of the source to name. The rows the fork
+    // copied are then matched by their ids (fork-join.ts rule 2), so a row out of time order at
+    // the cut is at most one the fork did not copy.
+    'src/core/sessions/fork-prefix.ts': 'a fork names a time of its own transcript, not a row of its source',
   };
 
   it('no call cuts by stamp alone unless listed', () => {

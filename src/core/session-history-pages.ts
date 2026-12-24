@@ -163,6 +163,12 @@ export async function readSessionHistoryBefore(
     /** The msgId of the row the caller holds first (stamped `before`): the page ends at its
      *  place in the file, so a row before it with a later stamp is still older. */
     beforeId?: string;
+    /** With `beforeId`: that row is looked for in at most this many windows from where its stamp
+     *  points, then the stamp decides. For a caller whose row may not be in this file at all (a
+     *  fork's reader pages on into the fork's source and names a row of the fork's own
+     *  transcript): looked for without it, a row that is not there costs a read of every window
+     *  up to the file's end. */
+    scanWindows?: number;
     /** The caller needs no row older than the start of the turn at or before this time: the page
      *  stops once it holds it (holdsTurnStartBy), however few rows that is (in place of `minMessages`
      *  and `minText`; the window cap and the budget still hold), or once it holds `maxMessages`. */
@@ -319,7 +325,8 @@ async function pageBefore(
   // the search by stamp lands before that window and the rows between would be lost. Read on
   // toward the newer windows until one holds it (-1: none, the file lost it, the stamp decides).
   const scanFrom = async (from: number): Promise<number | null> => {
-    for (let j = from; j * WINDOW_BYTES < stopAt; j++) {
+    const end = want.scanWindows === undefined ? Infinity : from + Math.max(1, want.scanWindows);
+    for (let j = from; j * WINDOW_BYTES < stopAt && j < end; j++) {
       const messages = await read(j);
       if (!messages) return null;
       if (rowPlace(messages, want.beforeId!, before) >= 0) return j;

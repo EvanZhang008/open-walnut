@@ -898,8 +898,11 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // mid-conversation (the collapse-mode bubble used to show a recent message as
   // the "Initial Prompt"). Fall back to the window head ONLY when we provably
   // hold the full history (nothing hidden before messages[0], none of it in a fork's source, fetch settled).
+  // Never for a fork: its rows begin with a line it queued or with its copy, so only the server's answer
+  // names its conversation's first message, and an empty text there means it has none to name.
+  const forkedSession = !!session?.forkedFromSessionId;
   const initialPromptText = historyInitialUserText
-    ?? (!historyPhase2Pending && historyOlderHidden === 0 && !historyOlderWindowed && !historyEarlierInSource
+    ?? (!forkedSession && !historyPhase2Pending && historyOlderHidden === 0 && !historyOlderWindowed && !historyEarlierInSource
       ? historyMessages.find(m => m.role === 'user')?.text
       : undefined);
 

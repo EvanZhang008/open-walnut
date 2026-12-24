@@ -1631,12 +1631,13 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
     // A fork whose sources, as read, hold nothing older than it: `true` when the older part is in a source out of
     // the read's reach, `false` when there is none (the fork holds its conversation from the first message). Asked
     // of the sources' heads (fork-prefix.ts sourceHoldsEarlier); not known counts as true.
-    const earlierPartInSource = async (fork: SessionRecord, began: number | undefined): Promise<boolean> => {
+    // `sid`: the fork asked about, when it is a source this session's older page reached the start of.
+    const earlierPartInSource = async (fork: SessionRecord, began: number | undefined, sid = sessionId): Promise<boolean> => {
       const { sourceHoldsEarlier } = await import('../../core/sessions/fork-prefix.js')
       try {
-        return await boundSharedHostRead(fork.host, `fork-earlier\u0000${sessionId}\u0000${began ?? ''}`, () => sourceHoldsEarlier(fork, sessionId, began), ceiling())
+        return await boundSharedHostRead(fork.host, `fork-earlier\u0000${sid}\u0000${began ?? ''}`, () => sourceHoldsEarlier(fork, sid, began), ceiling())
       } catch (err) {
-        log.web.debug('fork: whether its source holds an earlier part is not known', { sessionId, error: err instanceof Error ? err.message : String(err) })
+        log.web.debug('fork: whether its source holds an earlier part is not known', { sessionId: sid, error: err instanceof Error ? err.message : String(err) })
         return true
       }
     }
@@ -1887,8 +1888,27 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         res.json({ messages: [], reachedStart: false, ...(unavailable ? { unavailable } : {}) })
         return
       }
+      // The transcript the page is read from, when its reader names one (`from`): the session's own, or a
+      // source of a fork that an earlier answer named (`olderFrom`), and no other session's. A reader that
+      // names none (a page open since before 2026-12-24) pages the session's own and gets the answers it knows.
+      const from = typeof req.query.from === 'string' && req.query.from ? req.query.from : undefined
+      const src = from === undefined ? { target: record, places: [record] }
+        : await (await import('../../core/sessions/fork-prefix.js')).olderPageSource(record, sessionId, from)
+      if (!src) {
+        res.status(400).json({ error: 'from must be this session or a session it was forked from' })
+        return
+      }
+      /** The session whose transcript is paged. */
+      const paged = src.target
+      const self = paged.claudeSessionId === sessionId
+      if (!self && engineCaps(paged.engine).historySource === 'acp-journal') {
+        res.json({ messages: [], reachedStart: false, unavailable: 'journal' })
+        return
+      }
       // This request's own read (a page it took from a read ahead counts that one's).
       const own = newPageTally()
+      /** Where the page is read: the session's own place, or a source's (in the fork's folder, else on its own host). */
+      let at = src.places[0]!
       try {
         // The held first row's id: the page ends at its place in the file, not at its stamp.
         const beforeId = typeof req.query.beforeId === 'string' && req.query.beforeId ? req.query.beforeId : undefined
@@ -1896,9 +1916,24 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         // first row): the page reads only before it. Absent (an older console, the phone): as before.
         const held = heldStartOf(req.query.heldByte, req.query.heldEpoch)
         const { readSessionHistoryBefore } = await import('../../core/session-history-pages.js')
-        const readPage = () => talliedPage('click', () => readSessionHistoryBefore(sessionId, record.cwd, record.host, beforeRaw, { ...olderPageWant(turnCount), beforeId }, held), own)
-        // A page still arriving is answered by the request's ceiling (`loadingOk=1`) and asked again.
-        const page = await boundSharedHostRead(record.host, olderPageKey(beforeRaw, beforeId, turnCount), readPage, ceiling())
+        // A source's page can be asked before a row of the fork's own transcript (the first of its copy):
+        // looked for near where its stamp points, then cut by that stamp.
+        const scan = self ? {} : { scanWindows: 2 }
+        let found: Awaited<ReturnType<typeof readSessionHistoryBefore>> = null
+        for (const place of src.places) {
+          at = place
+          const readPage = () => talliedPage('click', () => readSessionHistoryBefore(place.claudeSessionId, place.cwd, place.host, beforeRaw, { ...olderPageWant(turnCount), beforeId, ...scan }, held), own)
+          const key = self ? olderPageKey(beforeRaw, beforeId, turnCount) : `${olderPageKey(beforeRaw, beforeId, turnCount)}\u0000from\u0000${place.claudeSessionId}`
+          try {
+            // A page still arriving is answered by the request's ceiling (`loadingOk=1`) and asked again.
+            found = await boundSharedHostRead(place.host, key, readPage, ceiling())
+          } catch (err) {
+            // A place that failed leaves the next one its chance; one still sending is asked again.
+            if (place === src.places[src.places.length - 1] || err instanceof HostStillLoadingError) throw err
+          }
+          if (found) break
+        }
+        const page = found
         if (!page) {
           res.json({ messages: [], reachedStart: false, unavailable: 'unreadable' })
           logOlderPage('unreadable', own)
@@ -1907,24 +1942,39 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         const assemblyAt = Date.now()
         // This request's own picture work (a joined read's rows may be planned here for the first time).
         const images = newPageTally()
-        let rows = await runWithPageTally(images, async () => record.host
-          ? await rewriteHistoryRemoteImages(page.messages, record.host, sessionId, record.cwd)
-          : page.messages)
+        const place = at
+        let rows = await runWithPageTally(images, async () => {
+          // A source's rows are drawn by this session's panel: its pictures are asked for by this session's id.
+          if (!self) return (await import('../../core/sessions/fork-prefix.js')).sourcePageShownBy(page.messages, place, { sessionId, host: record.host })
+          return record.host ? rewriteHistoryRemoteImages(page.messages, record.host, sessionId, record.cwd) : page.messages
+        })
         let forkBoundary: number | undefined
         let earlierInSource: boolean | undefined
-        if (page.reachedStart && record.forkedFromSessionId) {
+        // The transcript that holds what is above the page's first row, when it is not this session's own:
+        // the source paged, until its start is reached; then the source of that one, when it has more.
+        let olderFrom = !self && !page.reachedStart ? paged.claudeSessionId : undefined
+        if (page.reachedStart && paged.forkedFromSessionId) {
           // An ancestor read as a window joins as that window: its older part is the oldest of
           // all, above the rows shown. Ancestors that cannot be read leave the fork's own page.
           try {
-            const { readForkPrefix, joinForkPrefix } = await import('../../core/sessions/fork-prefix.js')
+            const { readForkPrefix, joinForkPrefix, beginsInherited } = await import('../../core/sessions/fork-prefix.js')
             const { forkBeganAt } = await import('../../core/sessions/fork-join.js')
+            const pagedId = paged.claudeSessionId
+            // For a reader that pages on into a source, a source too long to read whole is read at the
+            // point `paged` began (fork-prefix.ts ForkReadAt); for any other, as before.
+            const readAt = from === undefined ? undefined
+              : { rows, page: true, nextTime: beforeRaw, ...(self ? {} : { shownBy: { sessionId, host: record.host } }) }
+            const prefixKey = from === undefined ? `fork-prefix\u0000${sessionId}`
+              : `fork-prefix\u0000${pagedId}\u0000page\u0000${beforeRaw}\u0000${beforeId ?? ''}\u0000${turnCount}\u0000${sessionId}`
             // Shared, under the request's ceiling: the page asked again joins the ancestors' read.
-            const prefix = await boundSharedHostRead(record.host, `fork-prefix\u0000${sessionId}`, () => readForkPrefix(record, sessionId), ceiling())
+            const prefix = await boundSharedHostRead(record.host, prefixKey, () => readForkPrefix(paged, pagedId, readAt), ceiling())
             const began = forkBeganAt(rows, { page: true, nextTime: beforeRaw })
             const joined = joinForkPrefix(prefix.messages, rows, { page: true, nextTime: beforeRaw, ...(beforeId ? { next: beforeId } : {}) })
             rows = joined.messages
-            forkBoundary = joined.forkBoundaryIndex
-            if (joined.earlierInSource) earlierInSource = await earlierPartInSource(record, began)
+            // Where the session shown begins: the start of a source it pages is no boundary of its own.
+            if (self) forkBoundary = joined.forkBoundaryIndex
+            if (joined.earlierInSource) earlierInSource = await earlierPartInSource(paged, began, pagedId)
+            else if (prefix.older && (beginsInherited(rows, prefix.messages) || await earlierPartInSource(paged, began, pagedId))) olderFrom = prefix.older.sid
           } catch (err) {
             // Still arriving: the page says so and is asked again (its own read is kept), never served without its ancestors.
             if (err instanceof HostStillLoadingError && req.query.loadingOk === '1') {
@@ -1940,9 +1990,14 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         // The join with a fork's ancestors marks the newest reply of the joined rows again: an older
         // page is never the transcript's end, so nothing in it is served unsettled (settledRows).
         const { settledRows } = await import('../../core/history-parse.js')
-        res.json({ messages: settledRows(rows), reachedStart: page.reachedStart, ...(forkBoundary != null ? { forkBoundaryIndex: forkBoundary } : {}), ...(earlierInSource !== undefined ? { earlierInSource } : {}), ...(page.windowStart ? { windowStart: page.windowStart } : {}) })
+        // `reachedStart` is the start of everything: a source whose own source has more above it is not that.
+        res.json({ messages: settledRows(rows), reachedStart: page.reachedStart && olderFrom === undefined,
+          ...(forkBoundary != null ? { forkBoundaryIndex: forkBoundary } : {}), ...(earlierInSource !== undefined ? { earlierInSource } : {}),
+          ...(page.windowStart ? { windowStart: page.windowStart } : {}), ...(olderFrom !== undefined ? { olderFrom } : {}),
+        })
         logOlderPage('page', own, { page, rows: rows.length, assemblyAt, images })
-        if (!page.reachedStart) {
+        // The read ahead and the kept probe are this session's own transcript's: a source's page starts neither.
+        if (!page.reachedStart && self) {
           readAhead(page.messages, turnCount, page.windowStart)
           // While its reader pages back, the session's size probe is kept fresh, so the next click after a
           // minute of reading finds its windows' final copies usable with no ask (host-history-probe-keep.ts).
@@ -1957,10 +2012,10 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         }
         logOlderPage('failed', own)
         // The host away (whatever the error's class): the designed "Reconnecting" answer, never a 502.
-        const away = await hostAwayAnswer(err, record.host)
+        const away = await hostAwayAnswer(err, at.host)
         if (away) { sendControlError(res, away); return }
         const msg = err instanceof Error ? err.message : String(err)
-        log.web.warn('session history older page failed', { sessionId, host: record.host, before: beforeRaw, error: msg })
+        log.web.warn('session history older page failed', { sessionId, host: at.host, before: beforeRaw, ...(self ? {} : { from: paged.claudeSessionId }), error: msg })
         res.status(502).json({ error: condenseStaleReason(msg) })
       }
       return
@@ -2248,16 +2303,28 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
     let firstMessageFrom = 0
     const firstMessageRows = () => (firstMessageFrom > 0 ? messages.slice(firstMessageFrom) : messages)
     let forkLoadFailed = false
+    // A fork whose sources gave it no row: its own first row is a line it queued or the start of its copy,
+    // which cannot be told from the conversation's first message.
+    let nothingInherited = false
+    // The source whose transcript holds what is above the answer's first row: the page sends it back as
+    // `from` with its older page. Only for a page that says it pages so (`olderFromOk=1`).
+    let olderFrom: string | undefined
     // The ancestors' read failed because their host is away: a delta says so in the designed shape.
     let forkLoadAway: HostReconnectingError | null = null
     if (record?.forkedFromSessionId) {
       forkedFromSessionId = record.forkedFromSessionId
       if (!historyWindowed) {
         try {
-          const { readForkPrefix, joinForkPrefix } = await import('../../core/sessions/fork-prefix.js')
-          const { forkBeganAt, forkFirstRow } = await import('../../core/sessions/fork-join.js')
+          const { readForkPrefix, joinForkPrefix, beginsInherited } = await import('../../core/sessions/fork-prefix.js')
+          const { forkBeganAt, forkFirstRow, forkReadPoints } = await import('../../core/sessions/fork-join.js')
+          // For a page that pages on into a fork's source, a source too long to read whole is read at the
+          // fork point (fork-prefix.ts ForkReadAt). Any other page gets it as before, as its end: it could
+          // not ask for what is above the rows of such an answer, and keeps what it holds by the old rules.
+          const own = messages
+          const atForkPoint = req.query.olderFromOk === '1'
+          const prefixKey = atForkPoint ? `fork-prefix\u0000${sessionId}\u0000at\u0000${forkReadPoints(own).join('\u0000')}` : `fork-prefix\u0000${sessionId}`
           // Shared, under the request's ceiling: the client's next ask joins the ancestors' read.
-          const prefix = await boundSharedHostRead(record.host, `fork-prefix\u0000${sessionId}`, () => readForkPrefix(record, sessionId), ceiling())
+          const prefix = await boundSharedHostRead(record.host, prefixKey, () => readForkPrefix(record, sessionId, atForkPoint ? { rows: own } : undefined), ceiling())
           // A fork inherits the parent's lane blocks via replayed streams: their absorption
           // proof survives the join.
           for (const id of prefix.finishedAgentIds) finishedAgentIdSet.add(id)
@@ -2266,13 +2333,22 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
           const joined = joinForkPrefix(prefix.messages, messages)
           messages = joined.messages
           forkBoundaryIndex = joined.forkBoundaryIndex
+          nothingInherited = prefix.messages.length === 0
           if (joined.earlierInSource) earlierInSource = await earlierPartInSource(record, began)
           // The fork holds its conversation whole: these are its own rows as they are, queued lines first.
           if (earlierInSource === false && ownFirst > 0) firstMessageFrom = ownFirst
+          if (prefix.older) {
+            // The rows begin inside a source's transcript, or with the fork's copy while a source holds what
+            // came before it: the rest is on that source's older pages. A fork that holds its conversation
+            // from the first message is whole, and says nothing.
+            if (earlierInSource === undefined && (beginsInherited(messages, prefix.messages) || await earlierPartInSource(record, began))) {
+              olderFrom = prefix.older.sid
+              historyWindowed = true
+            }
           // A windowed ANCESTOR shifts the combined cursor space under the client too. With none of
           // its rows in the answer nothing shifts: these are the fork's own rows, whole, and no
           // older page has more ("Load earlier" would bring nothing).
-          if (prefix.windowed && earlierInSource === undefined) historyWindowed = true
+          } else if (prefix.windowed && earlierInSource === undefined) historyWindowed = true
         } catch (err) {
           // Still arriving: a loading answer the client asks again (a delta's 503 `loading` rebuilds in
           // full), never the fork's rows alone in another cursor space.
@@ -2284,6 +2360,9 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
             }
             return
           }
+          // The sources could not be read NOW (a host away, a storage that does not answer, a read at the
+          // fork point that failed): the answer is the fork's own rows, as before. This is where it is
+          // known; what the reader is told of it ("can't be loaded right now") is said from here.
           forkLoadFailed = true
           forkLoadAway = await hostAwayAnswer(err, record.host)
           log.web[hostReadFailureLevel(forkLoadAway ?? err)]('failed to load fork source history', {
@@ -2334,6 +2413,11 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
     // Rides OUTSIDE the messages array on BOTH delta and full responses so the
     // cursor space never changes.
     const finishedAgentIds = finishedAgentIdSet.size > 0 ? [...finishedAgentIdSet].sort() : undefined
+    // The conversation's first message (fork prefix included), read from the whole list: a tail slice is
+    // exactly what drops it. None when the head held is not the real head: a windowed read, a fork whose
+    // prefix failed, whose earlier part is in its source, or that inherited no row.
+    const firstMessageText = (): string | undefined =>
+      (historyWindowed || forkLoadFailed || earlierInSource || nothingInherited ? undefined : initialUserTextOf(firstMessageRows()))
 
     // ── Delta mode (?since=<N>) — the turn-boundary incremental path ──
     // The client sends the count it holds PLUS the identity (`anchorMsgId`) of its
@@ -2438,7 +2522,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
               saveHistoryView(sessionId, {
                 messages: markUnsettled(kept.messages), total, windowed: historyWindowed, forkedFromSessionId,
                 forkBoundaryIndex: kept.forkBoundaryIndex, earlierInSource,
-                initialUserText: historyWindowed || earlierInSource ? undefined : initialUserTextOf(firstMessageRows()), finishedAgentIds,
+                initialUserText: firstMessageText(), finishedAgentIds,
               }, viewRead)
             }
             // reply_turn_threads: a delta that brings rows, or one asking for the held rows' lines (`lines=1`,
@@ -2459,6 +2543,9 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
               ...(forkedFromSessionId ? { forkedFromSessionId } : {}),
               ...(forkBoundaryIndex != null ? { forkBoundaryIndex } : {}),
               ...(earlierInSource !== undefined ? { earlierInSource } : {}),
+              // A fork that holds its conversation whole says its first message here too: a page that
+              // dropped it on an answer that said the earlier part was in the source gets it back.
+              ...(earlierInSource === false ? { initialUserText: firstMessageText() ?? '' } : {}),
               // NOT static: a nested agent finishing mid-session adds an id, and
               // its lane blocks may already sit in the client — ship on every delta.
               ...(finishedAgentIds ? { finishedAgentIds } : {}),
@@ -2487,10 +2574,12 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
     const adjustedForkBoundary = forkBoundaryIndex != null
       ? (forkBoundaryIndex >= dropped ? forkBoundaryIndex - dropped : undefined)
       : forkBoundaryIndex
-    // True initial prompt of the conversation (fork prefix included) — computed
-    // BEFORE the tail slice, because the slice is exactly what drops it. Windowed
-    // read / failed fork prefix / earlier part in the source: the head we hold isn't the real head — omit.
-    const initialUserText = historyWindowed || forkLoadFailed || earlierInSource ? undefined : initialUserTextOf(firstMessageRows())
+    // True initial prompt of the conversation (firstMessageText). A fork always says it, an empty text
+    // when it has none to say: the page takes the answer's word, so a text it kept from an answer that
+    // named a row of the fork's own (a line it queued, a compaction summary) goes. Any other session
+    // says it only when it has one, and a windowed one keeps the text its page stored while it was short.
+    const firstText = firstMessageText()
+    const initialUserText = forkedFromSessionId ? firstText ?? '' : firstText
     // The session's next open paints this at once (the source=streams branch above). Only
     // a view at least as long as an open asks for: a small-tail caller must not shrink it.
     if (record && !forkLoadFailed && viewRead !== undefined && (!tail || tail >= HISTORY_VIEW_MIN_TAIL)) {
@@ -2508,7 +2597,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       total,
       cursor: total,
       delta: false,
-      ...(initialUserText ? { initialUserText } : {}),
+      ...(initialUserText || forkedFromSessionId ? { initialUserText: initialUserText ?? '' } : {}),
       // Windowed parse: `total` is the WINDOW length, not the file's message
       // count — the client can't compute a real olderHidden from it. The flag
       // lets it show an uncounted "Load earlier messages" affordance instead of
@@ -2518,6 +2607,8 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       ...(forkedFromSessionId ? { forkedFromSessionId } : {}),
       ...(adjustedForkBoundary != null ? { forkBoundaryIndex: adjustedForkBoundary } : {}),
       ...(earlierInSource !== undefined ? { earlierInSource } : {}),
+      // Said of the list's first row: a tail slice does not begin with it, and its reader asks for the whole list first.
+      ...(olderFrom !== undefined && dropped === 0 ? { olderFrom } : {}),
       ...(finishedAgentIds ? { finishedAgentIds } : {}),
     })
     // The console's open of a windowed history: its first "Load earlier" page, read ahead (on another host).
@@ -2525,7 +2616,8 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
     // while (two rounds): a reader who reads this page for a minute and then clicks "Load earlier" gets
     // the page read ahead from its copies with no ask (2026-12-12: 1460 ms and 4 asks after a 70 s
     // pause, 14 ms with none right after the open). Host-history-probe-keep.ts has the caps.
-    if (historyWindowed && turnCount > 0) {
+    // Not when the older page comes from a source's transcript (`olderFrom`): this read ahead is of the session's own.
+    if (historyWindowed && turnCount > 0 && olderFrom === undefined) {
       readAhead(sliced, OLDER_PAGE_TURNS)
       if (record && isRemoteHost(record.host) && !record.inPlaceRewinds?.length) keepProbeFresh(sessionId, record.cwd, record.host, { newest: true })
     }

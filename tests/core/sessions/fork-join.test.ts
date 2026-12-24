@@ -10,7 +10,7 @@
  * copied row left out, nothing of after it shown, the fork's rows in their order.
  */
 import { describe, expect, it } from 'vitest'
-import { forkBeganAt, forkFirstRow, joinFork, type ForkRow } from '../../../src/core/sessions/fork-join.js'
+import { forkBeganAt, forkFirstRow, forkReadPoints, joinFork, type ForkRow } from '../../../src/core/sessions/fork-join.js'
 import { inheritedRows, joinForkPrefix, type ChainRead } from '../../../src/core/sessions/fork-prefix.js'
 import { lastRowKeptByRewind, REWIND_KEEPS_NO_ROW } from '../../../src/core/sessions/session-rewind.js'
 import { parseSessionMessages } from '../../../src/core/history-parse.js'
@@ -87,6 +87,21 @@ describe('a fork with nothing of its sources in its own rows', () => {
     expect(joined(stretch, [row('queue-first', 105), row('queue-second', 106), row('u1', 1), row('u9', 110)]).ids).toEqual(['queue-first', 'queue-second', 'u1', 'u9'])
     // A queue line that is the fork's oldest row is its clock (no copy below it).
     expect(joined(stretch, [row('queue-first', 105), row('queue-second', 106)])).toEqual({ ids: ['x3', 'queue-first', 'queue-second'], boundary: 1 })
+  })
+
+  it('a copy that begins with messages of the user\'s is the copy still: only the sends above the first older row were queued above it', () => {
+    // 2026-12-24: every leading message of the user's counted as a line queued above the copy, so a copy
+    // that began with one (the source's first prompt, a message taken mid-turn) lent its place to the
+    // row after it, and the clock read the queued line's time: a row the source wrote later was shown.
+    const stretch = [row('x3', 4.7), row('u5', 200)]
+    const taken = row('d3', 4.5, { role: 'user', said: 'taken mid-turn' })
+    expect(joined(stretch, [row('queue-first', 105), taken, row('a9', 110)])).toEqual({ ids: ['queue-first', 'd3', 'a9'], boundary: undefined, earlier: true })
+    expect(joined(stretch, [row('queue-first', 105), taken, row('u4', 4.6), row('a9', 110)])).toEqual({ ids: ['queue-first', 'd3', 'u4', 'a9'], boundary: undefined, earlier: true })
+    // The same for a first send under an id of its own.
+    expect(joined(stretch, [row('u9', 105), taken, row('u4', 4.6), row('a9', 110)])).toEqual({ ids: ['u9', 'd3', 'u4', 'a9'], boundary: undefined, earlier: true })
+    // No line above it: the copy's first message is the fork's first row.
+    expect(joined(stretch, [taken, row('u4', 4.6), row('a9', 110)])).toEqual({ ids: ['d3', 'u4', 'a9'], boundary: undefined, earlier: true })
+    expect(joined([row('x1', 4.4), ...stretch], [taken, row('u4', 4.6), row('a9', 110)])).toEqual({ ids: ['x1', 'd3', 'u4', 'a9'], boundary: 1 })
   })
 
   it('an older page that holds no row of the fork takes its clock from the row its reader holds next', () => {
@@ -289,6 +304,111 @@ describe('the fork\'s first message, queued before the CLI writes the copy', () 
   })
 })
 
+describe('a source too long to read whole, read at the fork point', () => {
+  // A long source: forty rows (u100, a101, ... a139), compacted at row 20, and it went on long after the
+  // fork was made (second 105).
+  const long = Array.from({ length: 40 }, (_, i) => row(i % 2 === 0 ? `u${100 + i}` : `a${100 + i}`, i + 1))
+  const wentOn = [row('u200', 200), row('a200', 201), row('u300', 300)]
+  /** The fork's transcript: the line it queued, its copy (from the source's last compaction on), its own turn. */
+  const copy = long.slice(20)
+  const own = [row('queue-9', 105, { said: 'now try it my way' }), ...copy, row('u9', 106, { said: 'now try it my way' }), row('a9', 111)]
+  /** What a read of the source up to `point` answers: its rows stamped before it, the newest `keep` of them. */
+  const readUpTo = (rows: readonly ForkRow[], point: string, keep = 12): ForkRow[] => rows.filter((m) => m.timestamp! < point).slice(-keep)
+
+  it('is read up to when the fork was made, the time of the line it queued above its copy; else up to where its copy begins', () => {
+    expect(forkReadPoints(own)).toEqual([at(105), at(21)])
+    // No line queued above the copy: only where the copy begins.
+    expect(forkReadPoints(own.slice(1))).toEqual([at(21)])
+    // Only the line it queued so far (the CLI has not written the copy yet).
+    expect(forkReadPoints([own[0]!])).toEqual([at(105)])
+    // A copy nobody used has no row to read a time from: its source is read as before.
+    expect(forkReadPoints([])).toEqual([])
+    // A queue line that the clocks do not put after the copy is no such line.
+    expect(forkReadPoints([row('queue-9', 3), ...copy])).toEqual([at(3)])
+    // A copy that begins with two messages of the user's: the copy begins at the first of them.
+    expect(forkReadPoints([own[0]!, row('u118', 19), row('u119', 20), ...copy])).toEqual([at(105), at(19)])
+  })
+
+  it('an older page that reached the fork\'s start reads up to where the copy begins, or to the row its reader holds next', () => {
+    expect(forkReadPoints(own.slice(0, 6), { page: true, nextTime: at(26) })).toEqual([at(21)])
+    // Only the line it queued, or no row at all: the reader's next row says.
+    expect(forkReadPoints([own[0]!], { page: true, nextTime: at(21) })).toEqual([at(21)])
+    expect(forkReadPoints([], { page: true, nextTime: at(21) })).toEqual([at(21)])
+    expect(forkReadPoints([], { page: true })).toEqual([])
+  })
+
+  it('the source\'s last rows before the fork was made share their ids with the copy: the first message once, below the divider', () => {
+    // 2026-12-24: read as its end, the source shared no row, and the fork showed its own rows in file
+    // order: the queued line, the copy, the same message again, with no divider anywhere.
+    const part = readUpTo([...long, ...wentOn], forkReadPoints(own)[0]!)
+    expect(ids(part)).toEqual(ids(long.slice(28)))
+    const out = joined(part, own)
+    expect(out.ids).toEqual([...ids(copy), 'u9', 'a9'])
+    expect(out.boundary, 'where the fork\'s own part begins').toBe(copy.length)
+    expect(out.ids.filter((id) => id === 'queue-9' || id === 'u9')).toEqual(['u9'])
+    expect('earlier' in out, 'rows were inherited: no earlier part to name').toBe(false)
+    // The list begins with a row of the copy, which the source holds too: the page above it is the source's.
+    expect(out.ids[0]).toBe('u120')
+    expect(long.some((m) => m.msgId === out.ids[0])).toBe(true)
+  })
+
+  it('a row the source wrote after the last one copied and before the fork\'s first send is not shown', () => {
+    // The source went on for a moment before the fork queued its line (or its host's clock runs ahead):
+    // the read ends at that line's time and holds these rows too.
+    const between = [row('u41', 104.2), row('a41', 104.6)]
+    const part = readUpTo([...long, ...between, ...wentOn], forkReadPoints(own)[0]!)
+    expect(ids(part).slice(-2)).toEqual(['u41', 'a41'])
+    const out = joined(part, own)
+    expect(out.ids).toEqual([...ids(copy), 'u9', 'a9'])
+    expect(out.boundary).toBe(copy.length)
+  })
+
+  it('a read that reaches above the copy shows those rows first, and still nothing of after the fork', () => {
+    const part = readUpTo([...long, ...wentOn], forkReadPoints(own)[0]!, 30)
+    expect(ids(part)).toEqual(ids(long.slice(10)))
+    const out = joined(part, own)
+    expect(out.ids).toEqual([...ids(long.slice(10, 20)), ...ids(copy), 'u9', 'a9'])
+    expect(out.boundary).toBe(10 + copy.length)
+  })
+
+  it('a fork with no line queued above its copy: its source up to where the copy begins, then its rows as they are', () => {
+    const plain = own.slice(1)
+    const part = readUpTo([...long, ...wentOn], forkReadPoints(plain)[0]!)
+    expect(ids(part)).toEqual(ids(long.slice(8, 20)))
+    expect(joined(part, plain)).toEqual({ ids: [...ids(long.slice(8, 20)), ...ids(plain)], boundary: 12 })
+  })
+
+  it('a fork whose first send stands above its copy as a plain user line reads as one that queued it', () => {
+    // 2026-12-24: one real fork begins with its first message as a user line under an id of its own,
+    // then its copy. Only a queue line counted: its clock read that send's time, and the send stood
+    // above the copy, where "Load earlier" then asked for the rows before a row no source holds.
+    const sent = [row('u9', 105, { said: 'now try it my way' }), ...copy, row('a9', 111)]
+    expect(forkFirstRow(sent), 'the copy\'s first row').toBe(1)
+    expect(forkBeganAt(sent)).toBe(Date.parse(at(21)))
+    expect(forkReadPoints(sent)).toEqual([at(105), at(21)])
+    const out = joined(readUpTo([...long, ...wentOn], forkReadPoints(sent)[0]!), sent)
+    expect(out.ids).toEqual([...ids(copy), 'u9', 'a9'])
+    expect(out.boundary).toBe(copy.length)
+    // Delivered again below its copy: one row.
+    const twice = [row('u8', 105, { said: 'now try it my way' }), ...copy, row('u9', 106, { said: 'now try it my way' }), row('a9', 111)]
+    expect(joined(readUpTo([...long, ...wentOn], forkReadPoints(twice)[0]!), twice)).toEqual({ ids: [...ids(copy), 'u9', 'a9'], boundary: copy.length })
+    // With a source read whole: under everything the source holds before the copy.
+    expect(joined([...long, ...wentOn], sent)).toEqual({ ids: [...ids(long), 'u9', 'a9'], boundary: long.length })
+    // An older page that holds only that send reads the row its reader holds next, as for a queued line.
+    expect(forkReadPoints([sent[0]!], { page: true, nextTime: at(21) })).toEqual([at(21)])
+    // A line the CLI wrote for itself (a summary) is no send, and a first message older than the row below it stands where it is.
+    expect(forkFirstRow([row('u9', 105, { injected: true }), ...copy])).toBe(0)
+    expect(forkFirstRow([row('u9', 20.5), ...copy])).toBe(0)
+  })
+
+  it('an older page of a long fork that reached its start: the source up to where the copy begins stands above it', () => {
+    const page = own.slice(0, 6)
+    const part = readUpTo([...long, ...wentOn], forkReadPoints(page, { page: true, nextTime: at(26) })[0]!)
+    // Known gap: on a page the line the fork queued stays where its transcript has it, above the copy.
+    expect(joined(part, page, { page: true, nextTime: at(26), next: 'a125' })).toEqual({ ids: [...ids(long.slice(8, 20)), ...ids(page)], boundary: 12 })
+  })
+})
+
 describe('a source read as a later stretch of its transcript', () => {
   it('rows of the copy above the first shared row stay where they are', () => {
     // 2026-12-23: a fork whose first turn came long after it was made holds copied rows newer
@@ -476,6 +596,11 @@ describe('when a fork began (forkBeganAt), as the join and the question about it
     expect(forkFirstRow([row('queue-1', 120, { said: 'go' }), row('queue-2', 121, { said: 'on' }), row('u5', 60), row('a5', 61)])).toBe(2)
     // A queue line of a session that is no fork is its first row: nothing below it is older.
     expect(forkFirstRow([row('queue-1', 50, { said: 'go' }), row('u5', 60)])).toBe(0)
+    // The copy begins at the first row older than the send above it, whatever follows: a copy can
+    // begin with messages of the user's (2026-12-24: those were counted as lines above it too).
+    expect(forkFirstRow([row('queue-1', 120, { said: 'go' }), row('u5', 60), row('u6', 61), row('a6', 62)])).toBe(1)
+    expect(forkFirstRow([row('u9', 120, { said: 'go' }), row('u5', 60), row('u6', 61)])).toBe(1)
+    expect(forkFirstRow([row('u5', 60), row('u6', 61), row('a6', 62)])).toBe(0)
     expect(forkFirstRow([{ msgId: 'x', role: 'user', text: 'no time' }, row('u5', 60)])).toBe(1)
     expect(forkFirstRow([])).toBe(-1)
   })
@@ -524,9 +649,10 @@ describe('every shape a fork can have', () => {
       }
       if (chain.length === 0) continue
       // The CLI copies its chain from the last compaction on: the line that says so first, then
-      // the rows it kept, which the source shows before that line.
+      // the rows it kept, which the source shows before that line. That line is the CLI's own (a
+      // summary), never a message somebody sent: a send above an older row is a line the fork queued.
       const copy = chain.slice(pick(chain.length))
-      if (copy.length > 2 && pick(3) === 0) copy.unshift(...copy.splice(1 + pick(copy.length - 1), 1))
+      if (copy.length > 2 && pick(3) === 0) copy.unshift(...copy.splice(1 + pick(copy.length - 1), 1).map((m) => (m.role === 'user' ? { ...m, injected: true } : m)))
       // A fork that went back in place holds only the start of its copy.
       const held = pick(4) === 0 ? copy.slice(0, 1 + pick(copy.length)) : copy
       const later = Array.from({ length: pick(5) }, (_, i) => row(`later${i}`, 200 + i))

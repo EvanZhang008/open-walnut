@@ -39,8 +39,6 @@ export interface DeltaResultLike {
   /** The first held row whose turn the delta placed whole: from it on, a row no line names has no `wrote`. */
   rowLinesFrom?: string;
   cursor?: number;
-  /** The server's list begins with the fork's own first row (api/sessions.ts). */
-  earlierInSource?: boolean;
 }
 
 export type DeltaMergeOutcome =
@@ -60,16 +58,9 @@ export function planDeltaMerge(
      *  would make the guard tautological, which is exactly how the sliding-
      *  window bug stayed invisible (inc-1785993576822). */
     baseOffset?: number;
-    /** Where the fork's own turns start in `base`. The rows above are what it inherits: its copy of
-     *  them, and what its source alone shows. */
-    forkBoundary?: number;
   },
 ): DeltaMergeOutcome {
   const baseOffset = opts?.baseOffset ?? 0;
-  // The server's list begins where the fork does (`earlierInSource` true or false) and `base` holds
-  // rows above that: a copy kept from before
-  // 2026-12-24 (rows the source wrote after the fork). A delta only adds below, so read it whole.
-  if (result.earlierInSource !== undefined && opts?.forkBoundary) return { kind: 'rebuild', reason: `fork-prefix:${opts.forkBoundary}` };
   // Revised prefix rows replace BY IDENTITY first, so the append below builds
   // on the corrected array (a late bgTaskFinished / tool result — the frozen-
   // prefix bug, inc-1785965937858).
@@ -219,6 +210,37 @@ export function bindHeldStart<T extends RowIdentity>(merged: readonly T[], page:
 }
 
 /**
+ * The fork's source whose transcript holds what is above the rows held (an answer's `olderFrom`,
+ * api/sessions.ts), bound to the oldest stamped row held as a HeldFileStart is: the next older page
+ * is asked of it only while that row is still the oldest held. Rows that begin elsewhere (a fresh
+ * open, a rebuild, a page of another transcript) are asked of the session's own transcript again,
+ * and its answer names the source anew.
+ */
+export interface HeldOlderSource { key: string; from: string }
+
+/** The source to ask the next older page of, while the oldest stamped row held is the one it is bound to. */
+export function olderSourceFor(held: readonly RowIdentity[], bound: HeldOlderSource | null): string | undefined {
+  if (!bound) return undefined;
+  const head = oldestStamped(held);
+  return head && rowKey(head) === bound.key ? bound.from : undefined;
+}
+
+/**
+ * Bind an answer's `olderFrom` to the rows held once it is in (a full list, or an older page put
+ * above them). None when it names no source, or when the oldest stamped row held is not the
+ * answer's own oldest one: what it says of its first row is then not said of the rows held.
+ */
+export function bindOlderSource<T extends RowIdentity>(merged: readonly T[], answer: { messages: readonly T[]; olderFrom?: string }): HeldOlderSource | null {
+  if (!answer.olderFrom) return null;
+  const head = oldestStamped(merged);
+  const key = head && rowKey(head);
+  if (!key) return null;
+  const own = oldestStamped(answer.messages);
+  if (own && rowKey(own) !== key) return null;
+  return { key, from: answer.olderFrom };
+}
+
+/**
  * How many messages the source holds, from a payload's own numbers: its `cursor`
  * (the count the next delta extends) when it has one, else its `total`. Phase 1
  * (the streams read) carries only `total` on the Mac, where nothing changes; a
@@ -255,24 +277,46 @@ export function shiftedForkBoundary(boundary: number | undefined, kept: number):
 
 /**
  * Whether held rows may stay above a windowed payload. Not when the payload begins where the fork
- * does (`earlierInSource` given, true or false), and not when it brings rows of the source above the fork and none of
- * them is held: what is held up there is then another stretch of the source, which can be what the
- * source wrote after the fork (a list kept from before 2026-12-24).
+ * does (`earlierInSource` given, true or false). A payload that says where the fork begins brings,
+ * above that place, what the fork inherited (rows of its source, and the fork's copy of them), and
+ * the held rows stay above it only when they agree with it on that place:
+ *   - a held list that says no such place is the fork's own rows as its transcript holds them (the
+ *     lines it queued first, then its copy), as a first screen and a list kept from 2026-12-24
+ *     are: its top is not above the payload's;
+ *   - one that holds a row the payload shows as inherited at or below its own place put the
+ *     fork's start further up: what it holds above is another stretch of the source, which can be
+ *     what the source wrote after the fork (a list kept from before 2026-12-24);
+ *   - and one that holds none of those rows holds another stretch of the source too.
  */
-function mayStayAbove(held: readonly RowIdentity[], result: { messages: readonly RowIdentity[]; forkBoundaryIndex?: number; earlierInSource?: boolean }): boolean {
+function mayStayAbove(
+  held: readonly RowIdentity[],
+  result: { messages: readonly RowIdentity[]; forkBoundaryIndex?: number; earlierInSource?: boolean },
+  heldBoundary: number | undefined,
+): boolean {
   if (result.earlierInSource !== undefined) return false;
   if (!result.forkBoundaryIndex) return true;
-  const have = new Set(held.map(rowKey));
-  return result.messages.slice(0, result.forkBoundaryIndex).some((m) => { const k = rowKey(m); return !!k && have.has(k); });
+  if (heldBoundary == null) return false;
+  const heldAt = new Map<string, number>();
+  held.forEach((m, i) => { const k = rowKey(m); if (k) heldAt.set(k, i); });
+  let shared = false;
+  for (const m of result.messages.slice(0, result.forkBoundaryIndex)) {
+    const k = rowKey(m);
+    const at = k ? heldAt.get(k) : undefined;
+    if (at === undefined) continue;
+    if (at >= heldBoundary) return false;
+    shared = true;
+  }
+  return shared;
 }
 
 export function foldFullPayload<T extends RowIdentity>(
   held: readonly T[],
   result: { messages: T[]; cursor?: number; windowed?: boolean; forkBoundaryIndex?: number; earlierInSource?: boolean },
-  opts?: { acrossGap?: boolean; gaps?: readonly HistoryGap[] },
+  /** `heldBoundary`: where the fork begins in `held` (the boundary stored with it), when it says. */
+  opts?: { acrossGap?: boolean; gaps?: readonly HistoryGap[]; heldBoundary?: number },
 ): { messages: T[]; cursor: number; kept: number; gaps: HistoryGap[] } {
   const cursor = result.cursor ?? result.messages.length;
-  if (!result.windowed || !mayStayAbove(held, result)) return { messages: result.messages, cursor, kept: 0, gaps: [] };
+  if (!result.windowed || !mayStayAbove(held, result, opts?.heldBoundary)) return { messages: result.messages, cursor, kept: 0, gaps: [] };
   const messages = stitchHeldOlder(held, result.messages);
   const kept = messages.length - result.messages.length;
   if (kept > 0) {
@@ -360,37 +404,38 @@ export function boundaryAfterDelta(
 }
 
 /**
- * `earlierInSource` (api/sessions.ts) after a fold, by the rule of the boundary above it: the
- * payload's own when it gives one (`false` clears a held `true`), else the held one while the held
- * top rows stayed above a payload that does not reach the fork's start. What is held is true only
- * when the line is to be shown.
+ * `earlierInSource` (api/sessions.ts) after a fold. It is said of the first row held: an earlier
+ * part lies above it, in a source that cannot be read from here. The payload's own when it gives
+ * one (`false` clears a held `true`), else the held one while the held top rows stayed above the
+ * payload. What is held is true only when the line is to be shown.
  */
-export function earlierAfterFold(result: { earlierInSource?: boolean; forkBoundaryIndex?: number }, kept: number, held: boolean): boolean {
-  return result.earlierInSource ?? (held && kept > 0 && result.forkBoundaryIndex == null);
+export function earlierAfterFold(result: { earlierInSource?: boolean }, kept: number, held: boolean): boolean {
+  return result.earlierInSource ?? (held && kept > 0);
 }
 
 /** `earlierInSource` after a delta: what it says of the fork's start, else the held one (rows are only added below). */
-export function earlierAfterDelta(result: { earlierInSource?: boolean; forkBoundaryIndex?: number }, held: boolean): boolean {
-  return result.earlierInSource ?? (held && result.forkBoundaryIndex == null);
+export function earlierAfterDelta(result: { earlierInSource?: boolean }, held: boolean): boolean {
+  return result.earlierInSource ?? held;
 }
 
 /**
  * The conversation's first message after an answer: the answer's own, else the one held (a delta
- * and a degraded answer carry none). None when the answer says the fork's earlier part is in its
- * source: no row held is the conversation's first then, and a text kept from before goes.
+ * and a degraded answer carry none). A fork's full answer always says it, an empty text when it
+ * has none to say (its earlier part is in its source or on an older page, or it inherited no
+ * row): the answer's word is taken, so the empty text replaces one kept from before, draws no
+ * card, and is no reason to look for a first message among the rows held. None when the answer
+ * says the fork's earlier part is in its source: no row held is the conversation's first then.
  */
 export function initialTextAfter(result: { initialUserText?: string; earlierInSource?: boolean }, held: string | undefined): string | undefined {
-  return result.earlierInSource === true ? undefined : (result.initialUserText || held);
+  return result.earlierInSource === true ? undefined : (result.initialUserText ?? held);
 }
 
 /**
- * `earlierInSource` after an older page. `boundary`: the fork's place in the list with the page put
- * in, when the page brought it; `heldBoundary`: the one held before. Never while rows of the source
- * are held above the fork: its earlier part is in view then.
+ * `earlierInSource` after an older page. What the page says of its own first row, now the first
+ * held (a page that reached the start of a transcript whose source cannot be read at the fork
+ * point); a page that says nothing and put `added` rows on top ends a held one, which was said of
+ * the row that is no longer first.
  */
-export function earlierAfterOlderPage(
-  page: { earlierInSource?: boolean }, held: boolean, at: { boundary?: number; heldBoundary?: number },
-): boolean {
-  if (at.boundary != null || at.heldBoundary) return false;
-  return page.earlierInSource ?? held;
+export function earlierAfterOlderPage(page: { earlierInSource?: boolean }, held: boolean, added: number): boolean {
+  return page.earlierInSource ?? (held && added === 0);
 }

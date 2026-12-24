@@ -2103,7 +2103,10 @@ export async function readSessionRichHistory(sessionId: string, tail?: number): 
     if (!historyWindowed) {
       try {
         const { readForkPrefix, joinForkPrefix } = await import('./fork-prefix.js');
-        const prefix = await readForkPrefix(record, sessionId);
+        // A source too long to read whole is read at the fork point (fork-prefix.ts ForkReadAt): the rows
+        // the fork inherited last, never what its source wrote after it. This read has no older pages,
+        // so what is above them stays out of its reach, as the rest of a windowed history does.
+        const prefix = await readForkPrefix(record, sessionId, { rows: messages });
         if (prefix.windowed) historyWindowed = true;
         const joined = joinForkPrefix(prefix.messages, messages);
         messages = joined.messages;
