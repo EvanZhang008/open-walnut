@@ -75,6 +75,31 @@ final class OrgThreadFeedHold {
     func dictates(_ box: AnyObject, _ on: Bool) {
         if on { dictating.insert(ObjectIdentifier(box)) } else if dictating.remove(ObjectIdentifier(box)) != nil { freed.send() }
     }
+    /// The cards he wrote or spoke in this visit: each stands where it stood then, whatever the server says
+    /// of its thread, till he puts it away (Clear all, Snooze), comes back to the app, or opens the page anew.
+    /// Words a card kept from another visit are none of this: he is not in its field.
+    private var wrote: Set<String> = []
+    /// The last of them.
+    private var wroteLast: String?
+    /// The sections as last drawn.
+    private var last: OrgThreadModel.Sections?
+    /// The card he is in now.
+    private var writingIn: String? { typing ? wroteLast : nil }
+    /// The keyboard, or his voice, is in card `id`.
+    func writes(in id: String) { wrote.insert(id); wroteLast = id }
+    /// `s` with the cards he wrote in where they stood (`OrgThreadFeed.keep`); one that is gone from `s`
+    /// goes once he is out of it.
+    func keep(_ s: OrgThreadModel.Sections, now: Date) -> OrgThreadModel.Sections {
+        guard !wrote.isEmpty, let last else { last = s; return s }
+        let there = Set(OrgThreadFeed.parts.flatMap { s[keyPath: $0] }.map(\.id))
+        let here = writingIn
+        let kept = OrgThreadFeed.keep(wrote.filter { there.contains($0) || $0 == here }, in: s, as: last, now: now)
+        self.last = kept
+        return kept
+    }
+    /// These go to their own groups now, never the one he is in.
+    func letGo(where goes: (String) -> Bool) { let here = writingIn; wrote = wrote.filter { $0 == here || !goes($0) } }
+
     /// The list should draw again: it shows new cards now, and does not yet.
     var isDue: Bool { showsNew && (behind || !waiting.isEmpty) }
 
@@ -268,7 +293,9 @@ final class OrgThreadFeedHold {
         away = false
         guard !typing else { return false }
         backUntil = Date().addingTimeInterval(Self.backSeconds)
-        guard behind || !waiting.isEmpty else { return false }
+        let stood = !wrote.isEmpty
+        wrote = []
+        guard behind || stood || !waiting.isEmpty else { return false }
         startOver()
         return true
     }

@@ -276,11 +276,14 @@ struct OrgThreadsView: View {
         // Each greyed card as it stood at his press, in its group and place (`OrgAckStay`).
         let all = ackStaysOn ? ackStays.drawn(store.threads ?? []) : store.threads ?? []
         let shared = OrgThreadModel.sharedAnswers(all)
-        let byServer = OrgThreadModel.sections(all, now: now, doneKinds: doneKinds, shared: shared)
+        let grouped = OrgThreadModel.sections(all, now: now, doneKinds: doneKinds, shared: shared)
+        // The card he writes in stays where it stands, whatever its thread became meanwhile.
+        let byServer = feedOn ? feed.keep(grouped, now: now) : grouped
         // What the read brought, waiting cards included (threads_feed_stable holds some back from the draw).
         let broughtNone = OrgThreadRevealModel.broughtNone(
-            threads: store.threads, sections: byServer, serverCount: store.shownCount, nodeCount: nodeShown)
+            threads: store.threads, sections: grouped, serverCount: store.shownCount, nodeCount: nodeShown)
         let key = revealKey(byServer, broughtNone: broughtNone)
+        let forHimNone = grouped.open.isEmpty && byServer.open.isEmpty && byServer.triage.isEmpty && pending.isEmpty
         let parents = layersOn ? OrgThreadLayers.parentLines(all, walnutOn: layersAutoOn) : [:]
         // A view opened for a thread keeps its cards out of sight until it can show that thread,
         // so it does not show other cards first and then jump (2026-11-06 gate). A read that
@@ -344,9 +347,9 @@ struct OrgThreadsView: View {
                                 .frame(maxWidth: .infinity)
                                 .padding(.top, 40)
                         }
-                    } else if byServer.open.isEmpty, byServer.triage.isEmpty, pending.isEmpty, let expected = OrgThreadModel.unreadCount(serverCount: store.shownCount, nodeCount: nodeShown, read: byServer.open.count) {
+                    } else if forHimNone, let expected = OrgThreadModel.unreadCount(serverCount: store.shownCount, nodeCount: nodeShown, read: byServer.open.count) {
                         unreadable(expected)
-                    } else if byServer.open.isEmpty, byServer.triage.isEmpty, pending.isEmpty {
+                    } else if forHimNone {
                         emptyText(sections, waiting: folded.count)
                     }
                     // The groups in the page's one order (`OrgThreadGroupFolds.drawOrder`). The switch on:
@@ -691,7 +694,7 @@ struct OrgThreadsView: View {
         let brought = focused || highlight?.threadId == t.id
         return OrgWindowed(window: cardWindow, key: feedKey ?? t.id, thread: t.id, shows: t, held: brought || leaving, identifier: "org.thread.\(t.id)") {
             // Drawn again only when what it shows changed (`OrgThreadCardEquality.swift`).
-            drawnCard.equatable()
+            drawnCard.equatable().environment(\.orgCardID, t.id)
         }
         .onChange(of: brought, initial: true) { _, on in if on { cardWindow.keep(t.id) } }
         // Fading as the timer ends (greyed, its controls take no touch: `OrgAckStayHidden`).
@@ -753,6 +756,9 @@ struct OrgThreadsView: View {
     private func sendEdit(_ t: OrgThread, _ edit: OrgThreadEdit, card: Bool, leaving: Bool, stayed: Bool) {
         guard !leaving, !stayed else { return }
         noteAct(t.id, edit)
+        // It goes where his press sends it; one that greys where it stands goes with its grey.
+        let sent = if case .snooze = edit { true } else { !ackStaysOn && OrgAckStay.isAcknowledge(edit) }
+        if sent { feed.letGo { $0 == t.id } }
         // The server gets it at once; the card greys where it stands when his press takes it from
         // its group, else the boxes it read grey in it (`OrgAckStay`).
         let press = ackStaysOn && OrgAckStay.isAcknowledge(edit) ? pressStay(t, edit, card: card) : nil
@@ -1259,6 +1265,7 @@ struct OrgThreadsView: View {
             ackQuietBoxes = boxes
             ackStays.release(ids)
             if clears { drawnOpen.clear(ids) }
+            feed.letGo { clears ? !kept.contains($0) : ids.contains($0) }
             ackFading = []
             ackFadingBoxes = []
         }

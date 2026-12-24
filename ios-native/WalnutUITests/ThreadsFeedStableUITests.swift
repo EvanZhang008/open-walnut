@@ -24,6 +24,8 @@ final class ThreadsFeedStableUITests: XCTestCase {
     /// The newest of the older cards.
     private static let lamp = "th-f0000b01"
     private static let working = "th-f0000a05"
+    /// The first card's thread goes on: the server has it in Working from the next read.
+    private static let goesOn = "first goes on"
 
     /// One clock for the whole run: a card's `changedAt` never changes between reads, as the server's
     /// never does while it has nothing new.
@@ -54,7 +56,8 @@ final class ThreadsFeedStableUITests: XCTestCase {
         // The first has the newest words, though the second was written to last (his Acknowledge, a rename).
         var out = [answered(Self.second, "Shed roof", changed: state.has(Self.second) ? -1 : 40, updated: 5,
                             words: state.has(Self.second) ? "settled again" : "settled"),
-                   answered(Self.first, "Gate hinge", changed: 30, updated: 30)]
+                   answered(Self.first, "Gate hinge", changed: 30, updated: 30)
+                       .merging(state.has(Self.goesOn) ? ["state": "working", "shown": false, "counted": false] : [:]) { $1 }]
         // Older cards under them, so the list is longer than the screen.
         for (i, title) in ["Porch lamp", "Gutter guard", "Mail box", "Back step"].enumerated() {
             out.append(answered("th-f0000b0\(i + 1)", title, changed: 60 + Double(i), updated: 60 + Double(i)))
@@ -124,11 +127,11 @@ final class ThreadsFeedStableUITests: XCTestCase {
         fixture = server
     }
 
-    private func launchPaired() throws -> XCUIApplication {
+    private func launchPaired(_ extra: [String] = []) throws -> XCUIApplication {
         let server = try XCTUnwrap(fixture).url
         let token = "chat-place-fixture"
         let app = UITestLaunch.launch(["-walnut.serverUrl", server, "-walnut.deviceToken", token,
-                                       "-walnut.debugThreadPush", "\(Self.taskID) \(Self.first)"])
+                                       "-walnut.debugThreadPush", "\(Self.taskID) \(Self.first)"] + extra)
         let tokenField = app.secureTextFields["setup.token"]
         if tokenField.waitForExistence(timeout: 5) {
             tokenField.tap()
@@ -332,5 +335,69 @@ final class ThreadsFeedStableUITests: XCTestCase {
         XCTAssertTrue(poll { card.exists && card.isHittable }, "the top dot did not take him to the new card")
         XCTAssertTrue(poll { !top.exists }, "the top dot stayed once the card was in view")
         shot(app, "6-at-new-card")
+    }
+
+    // MARK: - The card he writes in
+
+    /// The first card's field, once he pressed `id` on that card.
+    private func writing(_ app: XCUIApplication, in id: String) throws -> XCUIElement {
+        let card = app.descendants(matching: .any)["org.thread.\(Self.first)"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 45), "no card for the gate hinge")
+        let input = card.descendants(matching: .any)["org.thread.followUp.\(Self.first).input"].firstMatch
+        XCTAssertTrue(revealInList(app, input), "its field is not in sight")
+        let press = card.descendants(matching: .any)[id].firstMatch
+        XCTAssertTrue(press.exists, "no \(id) on the card")
+        press.tap()
+        return input
+    }
+
+    /// The server moves his card to Working while a new card comes: read once the new one waits.
+    private func serverMovesHisCard() {
+        state.add(Self.goesOn)
+        state.add(Self.entering)
+        XCTAssertTrue(tellUntil { self.waits() }, "the news was not read")
+    }
+    private func waits() -> Bool {
+        guard let m = try? moment() else { return false }
+        return m.has("org.threads.feedDot") || m.has("org.threads.feedTopDot") || m.has("org.thread.\(Self.entering)")
+    }
+
+    /// "I was typing and suddenly it was gone" (2026-12-23): his card's thread changed group, so it was
+    /// drawn anew there and the keyboard went with the old one.
+    func testTheCardHeTypesInStaysWhenItsThreadGoesToAnotherGroup() throws {
+        try startFixture()
+        let app = try launchPaired()
+        self.app = app
+        let input = try writing(app, in: "org.thread.followUp.\(Self.first).input")
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 8), "the field got no keyboard")
+        input.typeText("Oil it ")
+        let held = try XCTUnwrap(settledTop(Self.first), "his card never came to rest")
+        shot(app, "w1-typing")
+        serverMovesHisCard()
+        XCTAssertEqual(try XCTUnwrap(settledTop(Self.first), "his card is gone"), held, accuracy: 1, "his card moved while he typed")
+        XCTAssertTrue(app.keyboards.element.exists, "the keyboard went away while he typed")
+        // Typed to the app, never to the field: a tap of the test's own would hide a lost cursor.
+        app.typeText("tonight")
+        XCTAssertTrue(poll { input.value as? String == "Oil it tonight" }, "his words read \(input.value ?? "nothing")")
+        shot(app, "w2-still-typing")
+    }
+
+    /// The same with his voice in it: the take goes on, and its words land in the field he spoke into.
+    func testTheCardHeSpeaksIntoStaysWhenItsThreadGoesToAnotherGroup() throws {
+        try startFixture()
+        let app = try launchPaired(["-walnut.debug.dictationText", "Oil it tonight"])
+        self.app = app
+        let input = try writing(app, in: "voice-mic.thread-follow-up")
+        let stop = app.descendants(matching: .any)["voice.thread-follow-up.voiceStop"].firstMatch
+        XCTAssertTrue(stop.waitForExistence(timeout: 10), "no take started")
+        let held = try XCTUnwrap(settledTop(Self.first), "his card never came to rest")
+        serverMovesHisCard()
+        XCTAssertTrue(stop.exists, "his take was cut")
+        XCTAssertEqual(try XCTUnwrap(settledTop(Self.first), "his card is gone"), held, accuracy: 1, "his card moved while he spoke")
+        shot(app, "w3-still-speaking")
+        stop.tap()
+        XCTAssertTrue(poll { (input.value as? String ?? "").contains("Oil it tonight") }, "his words read \(input.value ?? "nothing")")
+        XCTAssertEqual(try XCTUnwrap(settledTop(Self.first), "his card is gone"), held, accuracy: 60, "his card left once his words were in")
+        shot(app, "w4-words-in")
     }
 }

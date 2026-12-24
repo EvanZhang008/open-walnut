@@ -48,6 +48,8 @@ enum OrgThreadModel {
         /// becomes the other (2026-12-23, the user: whatever needs him, a read too, is Needs you).
         /// Off while the finished kind has no group of its own: then Done holds cards that ask nothing.
         var oneForHim = false
+        /// The cards he writes in that stand under Needs you or Done as they stood (`OrgThreadFeed.keep`).
+        var stands: [String: Group] = [:]
     }
 
     // MARK: - Exchanges
@@ -451,11 +453,12 @@ enum OrgThreadModel {
         let open = s.open
         if s.oneForHim { return g == .needs ? open : [] }
         // The finished kind is under Done here when it has no fold of its own (`sections` takes it out otherwise).
-        switch g {
-        case .needs: return open.filter { group($0, inView: true, now: now) == .needs }
-        case .read: return open.filter { group($0, inView: true, now: now) != .needs }
-        default: return []
-        }
+        return openGroups.contains(g) ? open.filter { openGroup($0, in: s, now: now) == g } : []
+    }
+
+    /// The one of the two open groups `t` is drawn under.
+    static func openGroup(_ t: OrgThread, in s: Sections, now: Date) -> Group {
+        s.stands[t.id] ?? (group(t, inView: true, now: now) == .needs ? .needs : .read)
     }
 
     /// Whether the page says where a thread went after this action. His own Acknowledge says

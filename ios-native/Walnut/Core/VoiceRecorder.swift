@@ -227,8 +227,14 @@ final class VoiceRecorder: NSObject {
         ensureObservers()
         errorMessage = nil
         // Asked first in a silent run too: the permission is TCC only and opens no audio
-        // hardware, so a denied microphone reads the same as on a phone.
-        guard await Self.requestPermission() else {
+        // hardware, so a denied microphone reads the same as on a phone. A take whose words a test
+        // gave asks nobody: there is nothing to listen to.
+        #if DEBUG && targetEnvironment(simulator)
+        let granted = if hasUITestWords { true } else { await Self.requestPermission() }
+        #else
+        let granted = await Self.requestPermission()
+        #endif
+        guard granted else {
             errorMessage = Self.microphoneDeniedMessage
             return false
         }

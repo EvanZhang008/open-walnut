@@ -58,6 +58,31 @@ enum OrgThreadFeed {
     /// very top and types or dictates in no card's field. Scrolled down or typing, nothing he sees moves (web's same rule). Pure.
     static func showsNewAtTop(atTop: Bool, typing: Bool) -> Bool { atTop && !typing }
 
+    // MARK: - The card he writes in
+
+    /// Every section a card stands in once (Watching repeats some of theirs, so it is none of them).
+    static let parts: [WritableKeyPath<OrgThreadModel.Sections, [OrgThread]>] =
+        [\.triage, \.open, \.snoozed, \.working, \.waiting, \.known, \.finished, \.closed, \.archived]
+
+    /// `s` with each card of `ids` in the group and at the place `last` drew it: a card drawn in another
+    /// group is another view, so the keyboard and his voice in it were cut mid-word (2026-12-23, the
+    /// user). It is drawn as it is now; one closed or gone meanwhile as it stood, with its field. Pure.
+    static func keep(_ ids: Set<String>, in s: OrgThreadModel.Sections, as last: OrgThreadModel.Sections, now: Date) -> OrgThreadModel.Sections {
+        var out = s
+        for part in parts {
+            for (i, was) in last[keyPath: part].enumerated() where ids.contains(was.id) {
+                let live = parts.lazy.flatMap { s[keyPath: $0] }.first { $0.id == was.id }
+                // Needs you and Done draw one part between them: which of the two is part of its place.
+                if part == \.open, !s.oneForHim { out.stands[was.id] = OrgThreadModel.openGroup(was, in: last, now: now) }
+                guard live == nil || !s[keyPath: part].contains(where: { $0.id == was.id }) else { continue }
+                for p in parts { out[keyPath: p].removeAll { $0.id == was.id } }
+                let row = live.flatMap { $0.closed != nil && was.closed == nil ? nil : $0 } ?? was
+                out[keyPath: part].insert(row, at: min(i, out[keyPath: part].count))
+            }
+        }
+        return out
+    }
+
     // MARK: - Where an entering card lands
 
     enum Landing: Equatable {

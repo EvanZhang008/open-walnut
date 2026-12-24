@@ -69,6 +69,7 @@ struct ReplyBox: View {
     @State private var drafts = ComposerDrafts.shared
     @State private var gate = DictationSendGate()
     @Environment(\.orgFeedHold) private var list
+    @Environment(\.orgCardID) private var card
     @State private var focused = false
     @State private var sending = false
     @State private var failed = false
@@ -186,6 +187,10 @@ struct ReplyBox: View {
             if gate.isDictating { list?.dictates(gate, true) }
         }
         .onDisappear { answers?.remove(draftKey, owner: gate); list?.dictates(gate, false) }
+        // Its card stays where it stands (`OrgThreadFeedHold.wrote`).
+        .onChange(of: focused || gate.isDictating || gate.isWaiting, initial: true) { _, on in
+            if on, let card { list?.writes(in: card) }
+        }
         // Speaking into it is typing in it: a Threads list keeps still around it.
         .onChange(of: gate.isDictating) { _, on in
             guard !on else { list?.dictates(gate, true); return }

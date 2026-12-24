@@ -412,4 +412,82 @@ final class OrgThreadFeedTests: XCTestCase {
         _ = hold.scrolled(offset: 2, view: 2...600)
         XCTAssertEqual(arrange(hold, [("read", [one, new])], open: ["read"], focus: "th-fffff3")["read"]?.count, 2)
     }
+
+    /// A thread the server sends as nothing for him now: it went on, or waits on something.
+    private func elsewhere(_ id: String, _ at: String, _ state: String) throws -> OrgThread {
+        var t = try thread(id, updated: at, changed: at, state: state)
+        t.shown = false; t.counted = false
+        return t
+    }
+
+    /// "I was typing and suddenly it was gone" (2026-12-23): the card he writes in stays in its group and
+    /// place, whatever its thread became: it goes on, is put aside, is closed, or is gone.
+    func testTheCardHeWritesInKeepsItsPlace() throws {
+        let at = "2026-12-04T09:00:00.000Z", clock = WalnutTask.parseISO("2026-12-04T10:00:00.000Z")!
+        func list(_ state: String?, closed: Bool = false) throws -> OrgThreadModel.Sections {
+            var ts = [try thread("th-aaaaa1", updated: at, changed: "2026-12-04T09:00:00.000Z"), try thread("th-aaaaa3", updated: at, changed: "2026-12-02T09:00:00.000Z")]
+            if let state {
+                var t = state == "answered" ? try thread("th-aaaaa2", updated: at, changed: "2026-12-03T09:00:00.000Z") : try elsewhere("th-aaaaa2", "2026-12-03T09:00:00.000Z", state)
+                if closed { t.closed = .init(how: "node", at: at, by: "node") }
+                ts.append(t)
+            }
+            return OrgThreadModel.sections(ts, now: clock)
+        }
+        let before = try list("answered"), order = ["th-aaaaa1", "th-aaaaa2", "th-aaaaa3"]
+        XCTAssertEqual(before.open.map(\.id), order)
+        for (now, live) in [(try list("working"), "working"), (try list("pending"), "pending"), (try list("answered", closed: true), "answered"), (try list(nil), "answered")] {
+            XCTAssertEqual(now.open.map(\.id), ["th-aaaaa1", "th-aaaaa3"], "the server has it elsewhere")
+            let held = OrgThreadFeed.keep(["th-aaaaa2"], in: now, as: before, now: clock)
+            XCTAssertEqual(held.open.map(\.id), order)
+            XCTAssertEqual(held.open[1].state, live, "it is not drawn as it is now")
+            XCTAssertNil(held.open[1].closed, "a closed card has no field to go on in")
+            XCTAssertEqual(OrgThreadFeed.parts.flatMap { held[keyPath: $0] }.filter { $0.id == "th-aaaaa2" }.count, 1, "it is drawn twice")
+            XCTAssertEqual(OrgThreadFeed.keep([], in: now, as: before, now: clock).open, now.open, "a card he does not write in goes where the server has it")
+        }
+    }
+
+    /// Needs you and Done are one part of the sections drawn as two groups (the older flags): the card
+    /// he writes in stays under the one it stood under.
+    func testTheCardHeWritesInStaysUnderNeedsYouWhenItsDecisionBecomesAResult() throws {
+        let at = "2026-12-04T09:00:00.000Z", clock = WalnutTask.parseISO("2026-12-04T10:00:00.000Z")!
+        func list(_ state: String) throws -> OrgThreadModel.Sections { OrgThreadModel.sections([try thread("th-aaaaa1", updated: at, changed: at, state: state)], now: clock) }
+        let before = try list("needs"), now = try list("answered")
+        XCTAssertFalse(now.oneForHim)
+        XCTAssertEqual(OrgThreadModel.openCards(.read, in: now, now: clock).count, 1, "the server has it under Done")
+        var held = OrgThreadFeed.keep(["th-aaaaa1"], in: now, as: before, now: clock)
+        for _ in 0..<2 {
+            XCTAssertEqual(OrgThreadModel.openCards(.needs, in: held, now: clock).count, 1)
+            XCTAssertTrue(OrgThreadModel.openCards(.read, in: held, now: clock).isEmpty)
+            held = OrgThreadFeed.keep(["th-aaaaa1"], in: now, as: held, now: clock)
+        }
+    }
+
+    /// Once he wrote in it a card stands for the visit: it does not leave as he puts the keyboard away. Back
+    /// in the app, by his Snooze or his Clear all, it goes; and one he never wrote in goes at once.
+    func testACardHeWroteInStandsUntilHePutsItAway() throws {
+        let at = "2026-12-04T09:00:00.000Z"
+        let before = OrgThreadModel.sections([try thread("th-aaaaa1", updated: at, changed: at)], now: now)
+        let after = OrgThreadModel.sections([try elsewhere("th-aaaaa1", at, "working")], now: now)
+        func feed(_ wrote: Bool) -> OrgThreadFeedHold {
+            let feed = OrgThreadFeedHold()
+            XCTAssertEqual(feed.keep(before, now: now).open.count, 1)
+            if wrote { feed.writes(in: "th-aaaaa1") }
+            XCTAssertEqual(feed.keep(after, now: now).open.count, wrote ? 1 : 0)
+            XCTAssertEqual(feed.keep(after, now: now).open.count, wrote ? 1 : 0, "the next read moved it")
+            return feed
+        }
+        _ = feed(false)
+        let back = feed(true)
+        back.left()
+        XCTAssertTrue(back.returned(), "the list does not draw again")
+        XCTAssertEqual(back.keep(after, now: now).working.count, 1, "it still stands where he left it")
+        let cleared = feed(true)
+        cleared.letGo { $0 == "th-aaaaa1" }
+        XCTAssertEqual(cleared.keep(after, now: now).working.count, 1, "he put it away and it stands")
+        // He is in it as it is put away for another reason (a grey's time ran out): it stays under him.
+        let speaking = feed(true), box = NSObject()
+        speaking.dictates(box, true)
+        speaking.letGo { _ in true }
+        XCTAssertEqual(speaking.keep(after, now: now).open.count, 1, "his take was cut")
+    }
 }

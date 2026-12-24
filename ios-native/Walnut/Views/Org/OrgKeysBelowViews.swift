@@ -195,6 +195,8 @@ struct OrgFoldedConversation<Status: View>: View {
 extension EnvironmentValues {
     /// The list's scroll keeper (threads_feed_stable). Nil: none.
     @Entry var orgFeedHold: OrgThreadFeedHold? = nil
+    /// The card of that list this view is on.
+    @Entry var orgCardID: String? = nil
 }
 
 /// His words head their conversation as its title, never a bubble inside a card.
