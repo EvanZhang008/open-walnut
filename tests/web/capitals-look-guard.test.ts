@@ -43,7 +43,6 @@ const OWN: Record<string, string> = {
   'styles/globals.css: .todo-pinned-label': "--fg-secondary: the head of a folding section on Home, a rank above the list's separators",
   'styles/globals.css: .global-notes-label:not(.pane-title)': "--fg-secondary: the head of a folding section on Home, as the pinned one",
   'styles/trigger-state.css: .trigger-jobs-state': "--fg-secondary with a dashed box of the same colour: a state's tag (paused), red when stopped",
-  'styles/globals.css: .session-msg-received-badge': 'the accent says the message was received',
   'components/notes/notes-editor.css: .notes-backlink-ambiguous': 'the warning colour says the link is ambiguous',
   'components/notes/notes-editor.css: .notes-callout::before': "no colour: the callout's kind gives it",
   'styles/globals.css: .chat-message-role': "no colour: the message's role gives it",

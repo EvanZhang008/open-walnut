@@ -210,13 +210,14 @@ export function NotesSessionChat({ taskId, sessionId: knownSessionId, onResolved
              turn is sent: the CLI spawns + inits (MCP/skills) and idles. */
           <div className="session-history notes-session-chat-pending">
             {localQueue.map((m) => (
-              <div key={m.id} className="session-msg session-msg-user">
-                <div className="session-msg-header">
-                  <span className="session-msg-queued-badge">Queued</span>
+              /* As the session chat draws a queued message: the bubble, then its state line under it. */
+              <div key={m.id} className="session-msg-received">
+                <div className="session-msg session-msg-user">
+                  <div className="session-msg-content">
+                    <div className="markdown-body">{m.text}</div>
+                  </div>
                 </div>
-                <div className="session-msg-content">
-                  <div className="markdown-body">{m.text}</div>
-                </div>
+                <div className="session-msg-received-badge">Queued</div>
               </div>
             ))}
             <div className="notes-session-chat-starting-row">

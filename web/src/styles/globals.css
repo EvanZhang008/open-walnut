@@ -15746,26 +15746,23 @@ td.usage-share-col {
   position: relative;
 }
 
-.session-msg-received-badge {
-  font-size: var(--font-size-xs);
-  color: var(--accent);
-  padding-right: 4px;
+/* The line under a sent message that says its state (Queued, Delivered, not sent yet, failed) is
+   one caption, the one the notes beside it use (.thread-queue-note) and the phone's delivery line
+   (.session-delivery-meta): --font-size-sm, sentence case, right-aligned to the bubble's edge,
+   2 px under it, muted; a send that failed is red (tests/web/message-state-line-guard.test.ts). */
+.session-msg-received-badge,
+.session-msg-delivered-badge,
+.session-msg-failed-badge,
+.session-msg-waiting-badge {
   margin-top: 2px;
-  letter-spacing: 0.04em;
+  font-size: var(--font-size-sm);
+  color: var(--fg-muted);
   text-align: right;
-  text-transform: uppercase;
-  font-weight: 600;
 }
 
 /* Delivered: confirmed sent to CLI — subtle confirmation badge */
 .session-msg-delivered {
   position: relative;
-}
-.session-msg-delivered-badge {
-  font-size: var(--font-size-xs);
-  color: var(--fg-muted);
-  padding: 2px 8px 4px 16px;
-  text-align: right;
 }
 
 /* Pending: RPC not returned yet — grey/dimmed */
@@ -15799,19 +15796,10 @@ td.usage-share-col {
 .session-msg-failed {
   position: relative;
 }
+/* A send waiting for the connection is not a failure: it stays muted, as the family draws it. */
 .session-msg-failed-badge {
-  font-size: var(--font-size-xs);
+  font-weight: 500;
   color: var(--error);
-  padding-right: 4px;
-  font-weight: 600;
-  text-align: right;
-}
-/* A send waiting for the connection: not a failure, so muted, not red. */
-.session-msg-waiting-badge {
-  font-size: var(--font-size-xs);
-  color: var(--fg-muted);
-  padding-right: 4px;
-  text-align: right;
 }
 .session-msg-queued-actions .btn { align-self: center; }
 /* "Send now" beside a message the host did not take in time (it is retried by itself): the

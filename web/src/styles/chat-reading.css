@@ -5,8 +5,8 @@
    the turn line and the cut-row cue live with the rows (step-rows.css).
    tests/e2e/browser/chat-reading.spec.ts measures it. */
 
-/* A send that did not go out says so in a quiet caption (--font-size-sm, the standard's secondary size). */
-:root .session-history .session-msg-failed-badge { font-size: var(--font-size-sm); font-weight: 500; color: var(--error); }
+/* A send that did not go out says so in the caption every state line under a message uses
+   (globals.css, .session-msg-failed-badge): nothing here sets it. */
 
 /* ── One type scale: titles are --font-size-lg, a smaller heading is the chat text in bold ── */
 :root .session-history .session-msg-assistant .markdown-body :is(h1, h2, h3, h4, h5, h6) {

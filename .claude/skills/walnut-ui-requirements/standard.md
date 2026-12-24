@@ -565,8 +565,10 @@ view draws a toast of its own (the Sort view's inverted pill was removed). Ratch
   "change the margin right now"). A change to how wide the chat reads is his to pick first. A long code line scrolls in its block.
 - **Chat text keeps the chat's own size (14 px today, the one size the scale has yet to name)**;
   h1 and h2 are `--font-size-lg` (h1 700, h2 600), a smaller heading is the chat text in bold;
-  paragraphs and lists 8 px apart, list items 4 px. The reply's time and a failed-send line are
-  `--font-size-sm`.
+  paragraphs and lists 8 px apart, list items 4 px. The reply's time is `--font-size-sm`, and so
+  is the line under a sent message that says its state (Queued, Delivered, not sent yet, a failed
+  send): one caption, sentence case, muted, right-aligned to the bubble's edge, 2 px under it; only
+  a failed send is red (`tests/web/message-state-line-guard.test.ts`).
 - **A row is one line or two** (the user, 2026-11-11); a message card, a thought row or a tool call whose
   words are cut shows its chevron at rest (`components/sessions/cut-cue.ts`), a row that shows all of them only on hover. The
   turn's "Worked for" line is `--font-size-md` secondary grey with a 16 px chevron in `--fg` and a hover fill,
