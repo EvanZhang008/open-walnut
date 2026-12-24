@@ -23,6 +23,7 @@ import { askLinksHooks } from './ask-links-hook.js'
 import { replyLanguageHooks } from './reply-language-hook.js'
 import { transcriptReadGuardHooks } from './transcript-read-guard-hook.js'
 import { userDataExportGuardHooks } from './user-data-export-guard-hook.js'
+import { groupBashGuards, type HookGroup } from './guard-group.js'
 import { createHash } from 'node:crypto'
 import { OWN_READBACK_MARK } from '../core/sessions/own-readback-mark.js'
 import type { OrgRole } from '../core/types.js'
@@ -49,6 +50,8 @@ export function sessionSettingsHooks(env: NodeJS.ProcessEnv = process.env, opts:
   for (const part of [own ? compactOpenItemsHooks(env) : null, compactSummaryHooks(env), gitTmpGuardHooks(env), approvalsGuardHooks(env), tmpWriteNoteHooks(env), cloneIdentityHooks(env), shellDollarGuardHooks(env), patternSignalGuardHooks(env), soundGuardHooks(env), typecheckGuardHooks(env), codexProviderGuardHooks(env, opts.codexProvider), own ? stopUnansweredHooks(env) : null, subagentWaitHooks(env), askLinksHooks(env), replyLanguageHooks(env, opts.outward ?? null), orgWorkGuardHooks(opts.orgRole === 'router' ? undefined : opts.orgRole ?? (opts.pureLeader ? 'leader' : undefined), env), ownReadbackHooks(opts.orgRole, opts.prompt ?? '', env), transcriptReadGuardHooks(env), userDataExportGuardHooks(env)]) {
     for (const [event, groups] of Object.entries(part ?? {})) hooks[event] = [...(hooks[event] ?? []), ...(groups as unknown[])]
   }
+  // The guards of a Bash call share one shell: a program each was 25 processes before every command.
+  if (hooks.PreToolUse) hooks.PreToolUse = groupBashGuards(hooks.PreToolUse as HookGroup[])
   return Object.keys(hooks).length > 0 ? hooks : null
 }
 

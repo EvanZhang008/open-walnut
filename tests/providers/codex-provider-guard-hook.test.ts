@@ -276,7 +276,7 @@ describe('codexProviderGuardHooks', () => {
   })
 
   it('rides a Claude Code session\'s settings, and a host\'s spawn template, only when on', () => {
-    const commands = (hooks: unknown) => (hooks as { PreToolUse: Array<{ hooks: Array<{ command: string }> }> }).PreToolUse.flatMap((g) => g.hooks.map((h) => h.command))
+    const commands = (hooks: unknown) => (hooks as { PreToolUse: Array<{ hooks: Array<{ command: string }> }> }).PreToolUse.flatMap((g) => g.hooks.map((h) => h.command)).join('\n') // it shares a shell with other guards (guard-group.ts)
     expect(commands(sessionSettingsHooks({}))).not.toContain(CODEX_PROVIDER_GUARD_COMMAND)
     expect(commands(sessionSettingsHooks({}, { codexProvider: true }))).toContain(CODEX_PROVIDER_GUARD_COMMAND)
     const template = (codexProviderGuard?: boolean) => {

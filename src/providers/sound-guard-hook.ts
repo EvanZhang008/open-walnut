@@ -631,6 +631,9 @@ const TRIGGERS = [...INPUT_PROGRAMS, ...INPUT_MODULES, ...Object.keys(INPUT_VERB
 const LOWER = [...new Set(TRIGGERS.map((t) => t.toLowerCase()))]
 const BAIL_OUT = LOWER.filter((t) => !LOWER.some((u) => u !== t && t.includes(u)))
 
+/** A lowercase text as a shell pattern that matches it in any case, with no program started to lower the command. */
+const anyCase = (t: string): string => t.replace(/[a-z]/g, (c) => `[${c.toUpperCase()}${c}]`)
+
 /** The awk program as the hook runs it: comment lines and indentation left out. */
 export const SOUND_AWK_PROGRAM = SOUND_AWK.replace(/^[ \t]*#.*\n/gm, '').replace(/^[ \t]+/gm, '')
 
@@ -657,8 +660,8 @@ export function soundGuardCommand(gate: ScreenGateOptions | null = {}): string {
   return [
     '# Walnut sound guard: src/providers/sound-guard-hook.ts',
     'in=$(cat 2>/dev/null)',
-    // Lowercased: a package runner's program is read lowercase (`uvx PyNput`), so the bail-out must not miss one.
-    `case $(printf '%s' "$in" | tr A-Z a-z) in ${BAIL_OUT.map((t) => `*${t}*`).join('|')}) ;; *) exit 0 ;; esac`,
+    // In any case: a package runner's program is read lowercase (`uvx PyNput`), so the bail-out must not miss one.
+    `case $in in ${BAIL_OUT.map((t) => `*${anyCase(t)}*`).join('|')}) ;; *) exit 0 ;; esac`,
     'if [ ${#in} -gt 100000 ]; then',
     `  printf '%s' "$in" | grep -Eiq '(^|[^A-Za-z0-9_-]|\\\\[nt])(${LONG_NAMES.join('|')})([^A-Za-z0-9_-]|$)|set volume' || exit 0`,
     "  msg='Walnut refused this command: it is too long to check and names a program that makes sound or sends input. Write long text with the Write tool.'",
