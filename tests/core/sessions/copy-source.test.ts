@@ -414,7 +414,7 @@ describe('a host that answers the look for a transcript and then says nothing mo
     expect(answer).toBeUndefined()
     // By the look's clock (5 s), not by an error that also reads as "not known".
     expect(waited).toBeGreaterThanOrEqual(5_000)
-    expect(waited).toBeLessThanOrEqual(10_000)
+    expect(waited).toBeLessThanOrEqual(10_000) // wall-clock-ok: counted from the fake clock the loop moves; no clock is read.
   })
 
   it('a host that never answers: the door waits for all its looks together no longer than its own clock, and copies the session as it is', async () => {
@@ -434,7 +434,7 @@ describe('a host that answers the look for a transcript and then says nothing mo
     }
     expect(answer).toMatchObject({ from: COPY, row: { claudeSessionId: COPY } })
     expect(waited).toBeGreaterThanOrEqual(25_000)
-    expect(waited).toBeLessThanOrEqual(30_000)
+    expect(waited).toBeLessThanOrEqual(30_000) // wall-clock-ok: counted from the fake clock the loop moves; no clock is read.
   })
 })
 
