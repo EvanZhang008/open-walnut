@@ -9,6 +9,7 @@
  *   - ios-native/tests/fleet/screen-out.py: what of a run's out/ may go public as its artifact.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ownGroups } from '../helpers/own-process-group.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -83,12 +84,16 @@ if (a[0] === 'run' && a[1] === 'list') {
   out([{ databaseId: 6, displayTitle: 'iOS fleet run another-task-run' }, ...ours])
 }
 if (a[0] === 'run' && a[1] === 'view') {
+  if (a.includes('displayTitle')) sc.views = [{ status: 'queued' }]
   const seq = sc.views || [{ status: 'queued' }, { status: 'in_progress', step: 'Run' }, { status: 'in_progress', step: 'Run' }, { status: 'completed', conclusion: 'success' }]
-  const v = seq[Math.min(turn('view'), seq.length - 1)]
+  const v = seq[Math.min(a.includes('displayTitle') ? 0 : turn('view'), seq.length - 1)]
   // A job that got no runner, as GitHub answered for run 51386762849: the run failed, its job was cancelled, no step.
   const job = v.idle ? { status: 'completed', conclusion: 'cancelled', steps: [] }
     : { status: v.status, conclusion: v.conclusion || '', steps: [{ name: 'Set up job', status: 'completed' }, ...(v.step ? [{ name: v.step, status: 'in_progress' }] : [])] }
-  out({ status: v.status, conclusion: v.conclusion || '', jobs: [job] })
+  const names = fs.existsSync(path.join(dir, 'dispatched-names')) ? fs.readFileSync(path.join(dir, 'dispatched-names'), 'utf8').split('\\n').filter(Boolean) : []
+  const twin = (sc.twins || []).find((t) => String(t.databaseId) === a[2])
+  const displayTitle = twin ? twin.displayTitle : 'iOS fleet run ' + (a[2] === '9' ? names[names.length - 1] : names[0])
+  out({ status: v.status, conclusion: v.conclusion || '', displayTitle, jobs: [job] })
 }
 if (a[0] === 'run' && a[1] === 'download') {
   if (sc.noArtifact) { process.stderr.write('no artifact matches any of the names or patterns provided\\n'); process.exit(1) }
@@ -206,7 +211,7 @@ describe('github-run.sh', () => {
     expect(refused.stderr).toContain('GitHub did not take the dispatch of ios-fleet.yml')
   })
 
-  it('a run GitHub gives no macos-26 runner runs once more on xcode-27, under a name of its own', () => {
+  it('a run GitHub gives no macos-26 runner goes to xcode-27 at once, under a name of its own', () => {
     // 2026-12-23: "The job was not acquired by Runner of type hosted"; GitHub fails the job after 15 to 35 min, no step run.
     const r = ghRun([SHA, 'unit'], fakeGh({ views: [{ status: 'queued' }, { status: 'completed', conclusion: 'failure', idle: true },
       { status: 'queued' }, { status: 'in_progress', step: 'Run' }, { status: 'completed', conclusion: 'success' }] }))
@@ -217,7 +222,7 @@ describe('github-run.sh', () => {
     expect(dispatches[0]!.some((x) => x.startsWith('runner='))).toBe(false)
     expect(dispatches[1]).toContain('runner=xcode-27')
     expect(dispatches[1]).toContain(`name=task-1-20261207T170000Z-123-k${key([], { runner: 'xcode-27' })}`)
-    expect(r.stderr).toContain('GitHub gave https://github.com/o/r/actions/runs/7 no macos-26 runner (its job never started); running it on xcode-27 instead')
+    expect(r.stderr).toContain('GitHub gave the macos-26 run no runner: its job never started')
     expect(r.calls.filter((c) => c[1] === 'download')).toEqual([['run', 'download', '9', '-R', 'o/r', '-n', 'ios-fleet-out', '-D', path.join(runDir, 'art')]])
     expect(r.result).toMatchObject({ exit: 0, state: 'passed', url: 'https://github.com/o/r/actions/runs/9', runner: 'xcode-27' })
     expect(r.calls.some((c) => c[1] === 'cancel')).toBe(false)
@@ -232,46 +237,299 @@ describe('github-run.sh', () => {
     expect(fs.readFileSync(path.join(dir, '.cache/ios-fleet-gh/follow', `key-${key([], { runner: 'xcode-27' })}`), 'utf8').trim()).toBe('11')
   })
 
-  it('two callers that shared a run with no runner share the next one too, though GitHub lists it without its name', async () => {
-    // Runs 100, 101...: a macos-26 one waits until `no-runner` exists, then fails with no step run;
-    // an xcode-27 one runs until `done` exists. Both are listed under the bare workflow name.
+  /**
+   * A GitHub that holds many runs, 100, 101..., each listed under the bare workflow name, as it lists
+   * one in line. A runner's runs are in the state its file names (setRunner): queued, none (no runner:
+   * the run fails with no step run), running or done. A cancelled run is over. A dispatch prints the
+   * run's address, as gh 2.87 and later do, unless `noId`. While `cancel-fails` exists, no cancel is
+   * taken; once `named` exists, runs are listed by their names; while `slow-answer` does, a dispatch is
+   * taken at once and answered 5 s later.
+   */
+  function raceGh(o: { noId?: boolean } = {}) {
     const gh = fakeGh()
+    const groups = ownGroups(dir)
     fs.writeFileSync(gh, `#!/usr/bin/env node
 const fs = require('fs'), path = require('path')
-const dir = ${JSON.stringify(dir)}, has = (f) => fs.existsSync(path.join(dir, f)), a = process.argv.slice(2)
-const runs = () => (has('runs') ? fs.readFileSync(path.join(dir, 'runs'), 'utf8').trim().split('\\n') : []).map((l, i) => ({ databaseId: 100 + i, runner: l.split(' ')[0], createdAt: l.split(' ')[1] }))
-const state = (r) => r.runner === 'xcode-27' ? (has('done') ? ['completed', 'success'] : ['in_progress', '']) : (has('no-runner') ? ['completed', 'failure'] : ['queued', ''])
+const dir = ${JSON.stringify(dir)}, has = (f) => fs.existsSync(path.join(dir, f)), read = (f) => fs.readFileSync(path.join(dir, f), 'utf8').trim(), a = process.argv.slice(2)
+fs.appendFileSync(path.join(dir, 'gh-calls.jsonl'), JSON.stringify(a) + '\\n')
+const runs = () => (has('runs') ? read('runs').split('\\n') : []).map((l, i) => ({ databaseId: 100 + i, runner: l.split(' ')[0], createdAt: l.split(' ')[1], title: 'iOS fleet run' + (has('named') ? ' ' + l.split(' ')[2] : '') }))
+const STATES = { queued: ['queued', ''], none: ['completed', 'failure'], running: ['in_progress', ''], done: ['completed', 'success'] }
+const state = (r) => has('gone-' + r.databaseId) ? ['completed', 'cancelled'] : STATES[has('state-' + r.runner) ? read('state-' + r.runner) : 'queued']
 if (a[0] === 'workflow') {
   const f = a.find((x) => x.startsWith('runner='))
   // GitHub takes 2 s over the second dispatch, so the other caller looks for a run before it is there.
   if (f) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000)
-  fs.appendFileSync(path.join(dir, 'runs'), (f ? f.slice(7) : 'macos-26') + ' ' + new Date().toISOString().slice(0, 19) + 'Z\\n')
-} else if (a[1] === 'list') process.stdout.write(JSON.stringify(runs().map((r) => ({ databaseId: r.databaseId, displayTitle: 'iOS fleet run', createdAt: r.createdAt, status: state(r)[0] }))))
+  fs.appendFileSync(path.join(dir, 'runs'), (f ? f.slice(7) : 'macos-26') + ' ' + new Date().toISOString().slice(0, 19) + 'Z ' + a.find((x) => x.startsWith('name=')).slice(5) + '\\n')
+  if (f && has('slow-answer')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000)
+  if (!${!!o.noId}) console.log('https://github.com/o/r/actions/runs/' + runs().at(-1).databaseId)
+} else if (a[1] === 'list') process.stdout.write(JSON.stringify(runs().map((r) => ({ databaseId: r.databaseId, displayTitle: r.title, createdAt: r.createdAt, status: state(r)[0] }))))
 else if (a[1] === 'view') {
-  const [status, conclusion] = state(runs().find((r) => String(r.databaseId) === a[2]))
-  process.stdout.write(JSON.stringify({ status, conclusion, jobs: [{ status, conclusion, steps: conclusion === 'failure' ? [] : [{ name: 'Set up job', status: 'completed' }] }] }))
-} else if (a[1] === 'download') {
+  const run = runs().find((r) => String(r.databaseId) === a[2])
+  const [status, conclusion] = state(run)
+  const steps = status === 'queued' || conclusion === 'failure' ? [] : [{ name: 'Set up job', status: 'completed' }]
+  process.stdout.write(JSON.stringify({ status, conclusion, displayTitle: run.title, jobs: [{ status, conclusion, steps }] }))
+} else if (a[1] === 'cancel') { if (has('cancel-fails')) process.exit(1); fs.writeFileSync(path.join(dir, 'gone-' + a[2]), '') }
+else if (a[1] === 'download') {
   const d = a[a.indexOf('-D') + 1]
   fs.mkdirSync(path.join(d, 'out'), { recursive: true })
   fs.writeFileSync(path.join(d, 'result.json'), JSON.stringify({ exit: 0, state: 'passed' }))
 }
 `, { mode: 0o755 })
-    const start = (name: string) => {
-      const p = spawn('bash', [GH_RUN, path.join(path.dirname(runDir), name), SHA, 'unit'], { env: ghEnv(gh, { IOS_FLEET_GH_POLL_SECS: '0.2', IOS_FLEET_GH_FIND_POLL_SECS: '0.2' }) })
-      const c = { err: '', out: '', code: new Promise<number | null>((resolve) => p.on('exit', resolve)) }
-      p.stderr.on('data', (b) => { c.err += String(b) }); p.stdout.on('data', (b) => { c.out += String(b) })
-      return c
+    const calls = () => fs.readFileSync(path.join(dir, 'gh-calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as string[])
+    return {
+      setRunner: (runner: string, state: 'queued' | 'none' | 'running' | 'done') => fs.writeFileSync(path.join(dir, `state-${runner}`), state),
+      sent: () => fs.readFileSync(path.join(dir, 'runs'), 'utf8').trim().split('\n').map((l) => l.split(' ')[0]),
+      asked: () => calls().length,
+      cancelled: () => calls().filter((c) => c[1] === 'cancel').map((c) => c[2]),
+      start: (name: string, args: string[] = [], env: Record<string, string> = {}) => {
+        // Its own process group, as host_exec starts it: a stop signals the whole group (stopGroup).
+        const p = groups.spawn('bash', [GH_RUN, path.join(path.dirname(runDir), name), SHA, 'unit', ...args],
+          { detached: true, env: ghEnv(gh, { IOS_FLEET_GH_POLL_SECS: '0.2', IOS_FLEET_GH_FIND_POLL_SECS: '0.2', IOS_FLEET_GH_SECOND_AFTER: '1', ...env }) })
+        const c = { err: '', out: '', kill: () => p.kill('SIGTERM'), stopGroup: () => groups.signal(p.pid!, 'SIGTERM'), code: new Promise<number | null>((resolve) => p.on('exit', resolve)) }
+        p.stderr!.on('data', (b) => { c.err += String(b) }); p.stdout!.on('data', (b) => { c.out += String(b) })
+        return c
+      },
     }
-    const first = start('20261207T170000Z-1')
-    await vi.waitFor(() => expect(first.err).toContain('run https://github.com/o/r/actions/runs/100'), { timeout: 60_000 })
-    const second = start('20261207T170001Z-2')
-    await vi.waitFor(() => expect(second.err).toContain('following https://github.com/o/r/actions/runs/100'), { timeout: 60_000 })
-    fs.writeFileSync(path.join(dir, 'no-runner'), '')
-    for (const c of [first, second]) await vi.waitFor(() => expect(c.err).toContain('run https://github.com/o/r/actions/runs/101'), { timeout: 60_000 })
-    fs.writeFileSync(path.join(dir, 'done'), '')
+  }
+  const said = (c: { err: string }, words: string) => vi.waitFor(() => expect(c.err).toContain(words), { timeout: 60_000 })
+  const RUN = 'run https://github.com/o/r/actions/runs/'
+
+  it('sends the tests to xcode-27 too while macos-26 gives no runner: callers share both runs, and the loser is cancelled once', async () => {
+    const gh = raceGh()
+    const first = gh.start('20261207T170000Z-1')
+    await said(first, `${RUN}100`)
+    const second = gh.start('20261207T170001Z-2')
+    await said(second, 'following https://github.com/o/r/actions/runs/100')
+    for (const c of [first, second]) await said(c, `${RUN}101`)
+    expect(gh.cancelled()).toEqual([])
+    gh.setRunner('xcode-27', 'running')
+    for (const c of [first, second]) await said(c, 'xcode-27: in_progress')
+    await vi.waitFor(() => expect(gh.cancelled()).toEqual(['100']), { timeout: 60_000 })
+    gh.setRunner('xcode-27', 'done')
     expect([await first.code, await second.code], first.err + second.err).toEqual([0, 0])
-    expect(fs.readFileSync(path.join(dir, 'runs'), 'utf8').trim().split('\n').map((l) => l.split(' ')[0])).toEqual(['macos-26', 'xcode-27'])
+    expect(gh.sent()).toEqual(['macos-26', 'xcode-27'])
+    expect(gh.cancelled()).toEqual(['100'])
+    for (const c of [first, second]) expect(c.out).toMatch(/actions\/runs\/101","runner":"xcode-27"/)
+  }, 300_000)
+
+  it('the first runner may still win: the second run is cancelled, and the result is the first one\'s', async () => {
+    const gh = raceGh()
+    const c = gh.start('20261207T170000Z-1')
+    await said(c, `${RUN}101`)
+    gh.setRunner('macos-26', 'running')
+    await said(c, 'cancelling the xcode-27 run 101')
+    gh.setRunner('macos-26', 'done')
+    expect(await c.code, c.err).toBe(0)
+    await vi.waitFor(() => expect(gh.cancelled()).toEqual(['101']), { timeout: 60_000 })
+    expect(c.out).toMatch(/actions\/runs\/100","runner":"macos-26"/)
+  }, 300_000)
+
+  it('two callers that shared a run with no runner share the next one too, though GitHub lists it without its name', async () => {
+    const gh = raceGh()
+    const wait = { IOS_FLEET_GH_SECOND_AFTER: '600' }
+    const first = gh.start('20261207T170000Z-1', [], wait)
+    await said(first, `${RUN}100`)
+    const second = gh.start('20261207T170001Z-2', [], wait)
+    await said(second, 'following https://github.com/o/r/actions/runs/100')
+    gh.setRunner('macos-26', 'none')
+    for (const c of [first, second]) await said(c, `${RUN}101`)
+    gh.setRunner('xcode-27', 'done')
+    expect([await first.code, await second.code], first.err + second.err).toEqual([0, 0])
+    expect(gh.sent()).toEqual(['macos-26', 'xcode-27'])
+    expect(gh.cancelled()).toEqual([])
     for (const c of [first, second]) expect(c.out).toContain('"runner":"xcode-27"')
+  }, 300_000)
+
+  it('the loser goes on for a caller that named its runner', async () => {
+    const gh = raceGh()
+    const named = gh.start('20261207T170000Z-1', ['--runner', 'macos-26'])
+    await said(named, `${RUN}100`)
+    const any = gh.start('20261207T170001Z-2')
+    await said(any, `${RUN}101`)
+    gh.setRunner('xcode-27', 'done')
+    expect(await any.code, any.err).toBe(0)
+    expect(any.err).toContain('the macos-26 run 100 is left to the other caller that follows it')
+    expect(gh.cancelled()).toEqual([])
+    gh.setRunner('macos-26', 'done')
+    expect(await named.code, named.err).toBe(0)
+    expect(named.out).toMatch(/actions\/runs\/100","runner":"macos-26"/)
+    expect(gh.sent()).toEqual(['macos-26', 'xcode-27'])
+  }, 300_000)
+
+  it('takes the winner another caller of the race wrote down, though both runs have a runner by now', async () => {
+    const gh = raceGh()
+    const follow = path.join(dir, '.cache/ios-fleet-gh/follow')
+    fs.mkdirSync(path.join(follow, '100'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'runs'), 'macos-26 2026-12-07T17:00:00Z\nxcode-27 2026-12-07T17:02:00Z\n')
+    fs.writeFileSync(path.join(follow, `key-${key([])}`), '100\n')
+    fs.writeFileSync(path.join(follow, '100/.lost'), '101 xcode-27\n')
+    fs.writeFileSync(path.join(follow, '100/.ours'), '')
+    gh.setRunner('macos-26', 'running'); gh.setRunner('xcode-27', 'done')
+    const c = gh.start('20261207T170000Z-1')
+    expect(await c.code, c.err).toBe(0)
+    expect(c.out).toMatch(/actions\/runs\/101","runner":"xcode-27"/)
+    expect(gh.sent()).toHaveLength(2)
+    await vi.waitFor(() => expect(gh.cancelled()).toEqual(['100']), { timeout: 60_000 })
+  }, 300_000)
+
+  it('a winner that was stopped since is no winner: callers share the run that went on, and send none', async () => {
+    const gh = raceGh()
+    const follow = path.join(dir, '.cache/ios-fleet-gh/follow')
+    fs.mkdirSync(path.join(follow, '100'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'runs'), 'macos-26 2026-12-07T17:00:00Z\nxcode-27 2026-12-07T17:02:00Z\n')
+    fs.writeFileSync(path.join(dir, 'gone-101'), '')
+    fs.writeFileSync(path.join(follow, `key-${key([])}`), '100\n')
+    fs.writeFileSync(path.join(follow, '100/.lost'), '101 xcode-27\n')
+    gh.setRunner('macos-26', 'running')
+    const callers = [gh.start('20261207T170000Z-1'), gh.start('20261207T170001Z-2')]
+    for (const c of callers) await said(c, 'in_progress')
+    gh.setRunner('macos-26', 'done')
+    for (const c of callers) { expect(await c.code, c.err).toBe(0); expect(c.out).toMatch(/actions\/runs\/100","runner":"macos-26"/) }
+    expect(gh.sent()).toHaveLength(2)
+    expect(gh.cancelled()).toEqual([])
+  }, 300_000)
+
+  it('two callers that read the same stale note both go back to the run in line, and neither calls it the winner', async () => {
+    const gh = raceGh()
+    const follow = path.join(dir, '.cache/ios-fleet-gh/follow')
+    fs.mkdirSync(path.join(follow, '100'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'runs'), 'macos-26 2026-12-07T17:00:00Z\nxcode-27 2026-12-07T17:02:00Z\n')
+    fs.writeFileSync(path.join(dir, 'gone-101'), '')
+    fs.writeFileSync(path.join(follow, `key-${key([])}`), '100\n')
+    const callers = ['20261207T170000Z-1', '20261207T170001Z-2'].map((n) => gh.start(n, [], { IOS_FLEET_GH_SECOND_AFTER: '600' }))
+    for (const c of callers) await said(c, 'queued')
+    // Hold the dispatch lock until both callers have read the note and wait for it (they ask gh nothing then).
+    const holder = spawn('python3', ['-c', 'import fcntl, sys\nf = open(sys.argv[1], "a")\nfcntl.flock(f, fcntl.LOCK_EX)\nprint("held", flush=True)\nsys.stdin.read()', path.join(follow, 'dispatch.lock')])
+    await new Promise((resolve) => holder.stdout.once('data', resolve))
+    fs.writeFileSync(path.join(follow, '100/.lost'), '101 xcode-27\n')
+    let before = -1
+    await vi.waitFor(() => { const n = gh.asked(); const same = n === before; before = n; expect(same).toBe(true) }, { timeout: 60_000, interval: 3_000 })
+    holder.stdin.end()
+    await vi.waitFor(() => expect(fs.existsSync(path.join(follow, '100/.lost'))).toBe(false), { timeout: 60_000 })
+    gh.setRunner('macos-26', 'none')
+    for (const c of callers) await said(c, `${RUN}102`)
+    gh.setRunner('xcode-27', 'done')
+    for (const c of callers) { expect(await c.code, c.err).toBe(0); expect(c.out).toMatch(/actions\/runs\/102","runner":"xcode-27"/) }
+    expect(gh.sent()).toHaveLength(3)
+  }, 300_000)
+
+  it('a caller that joins late follows both runs at once, so a stop of the first caller costs it neither', async () => {
+    const gh = raceGh()
+    const first = gh.start('20261207T170000Z-1')
+    await said(first, `${RUN}101`)
+    const late = gh.start('20261207T170001Z-2', [], { IOS_FLEET_GH_SECOND_AFTER: '600' })
+    for (const id of ['100', '101']) await said(late, `following https://github.com/o/r/actions/runs/${id}`)
+    first.kill()
+    expect(await first.code).toBe(143)
+    gh.setRunner('xcode-27', 'done')
+    expect(await late.code, late.err).toBe(0)
+    expect(late.out).toMatch(/actions\/runs\/101","runner":"xcode-27"/)
+    expect(gh.sent()).toEqual(['macos-26', 'xcode-27'])
+    await vi.waitFor(() => expect(gh.cancelled()).toEqual(['100']), { timeout: 60_000 })
+  }, 300_000)
+
+  it('a caller that comes once macos-26 gave up joins the run on xcode-27, and sends no third', async () => {
+    const gh = raceGh()
+    const first = gh.start('20261207T170000Z-1')
+    await said(first, `${RUN}101`)
+    gh.setRunner('macos-26', 'none')
+    await said(first, 'GitHub gave the macos-26 run no runner')
+    const late = gh.start('20261207T170001Z-2', [], { IOS_FLEET_GH_SECOND_AFTER: '0' })
+    await said(late, 'queued')
+    await said(first, 'queued')
+    gh.setRunner('xcode-27', 'done')
+    expect([await first.code, await late.code], first.err + late.err).toEqual([0, 0])
+    expect(gh.sent()).toEqual(['macos-26', 'xcode-27'])
+  }, 300_000)
+
+  it('a caller that comes once xcode-27 gave up stays with the run on macos-26, and sends no third', async () => {
+    const gh = raceGh()
+    const first = gh.start('20261207T170000Z-1')
+    await said(first, `${RUN}101`)
+    gh.setRunner('xcode-27', 'none')
+    await said(first, 'GitHub gave the xcode-27 run no runner')
+    const late = gh.start('20261207T170001Z-2', [], { IOS_FLEET_GH_SECOND_AFTER: '0' })
+    await said(late, 'queued')
+    gh.setRunner('macos-26', 'done')
+    expect([await first.code, await late.code], first.err + late.err).toEqual([0, 0])
+    expect(gh.sent()).toEqual(['macos-26', 'xcode-27'])
+  }, 300_000)
+
+  it('a run still in line whose winner was stopped is not taken as the winner: the race goes on', async () => {
+    const gh = raceGh()
+    const follow = path.join(dir, '.cache/ios-fleet-gh/follow')
+    fs.mkdirSync(path.join(follow, '100'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'runs'), 'macos-26 2026-12-07T17:00:00Z a\nxcode-27 2026-12-07T17:02:00Z b\n')
+    fs.writeFileSync(path.join(dir, 'gone-101'), '')
+    fs.writeFileSync(path.join(follow, `key-${key([])}`), '100\n')
+    fs.writeFileSync(path.join(follow, '100/.ours'), '')
+    fs.writeFileSync(path.join(follow, '100/.pair'), '101\n')
+    fs.writeFileSync(path.join(follow, '100/.lost'), '101 xcode-27\n')
+    const c = gh.start('20261207T170000Z-1')
+    await said(c, `${RUN}102`)
+    gh.setRunner('xcode-27', 'done')
+    expect(await c.code, c.err).toBe(0)
+    expect(c.out).toMatch(/actions\/runs\/102","runner":"xcode-27"/)
+    await vi.waitFor(() => expect(gh.cancelled()).toEqual(['100']), { timeout: 60_000 })
+  }, 300_000)
+
+  it('a stop of the whole job while GitHub answers a dispatch still cancels that run, once GitHub lists its name', async () => {
+    const gh = raceGh()
+    fs.writeFileSync(path.join(dir, 'slow-answer'), '')
+    const c = gh.start('20261207T170000Z-1')
+    await said(c, 'sending the same tests to xcode-27 too')
+    await vi.waitFor(() => expect(gh.sent()).toHaveLength(2), { timeout: 60_000 })
+    expect(c.stopGroup()).toBe(true)
+    expect(await c.code).toBe(143)
+    await vi.waitFor(() => expect(gh.cancelled()).toEqual(['100']), { timeout: 60_000 })
+    fs.writeFileSync(path.join(dir, 'named'), '')
+    await vi.waitFor(() => expect(gh.cancelled().sort()).toEqual(['100', '101']), { timeout: 60_000 })
+  }, 300_000)
+
+  it('a stop of the whole job right after a win cancels the loser too, though its canceller had no session of its own yet', async () => {
+    const gh = raceGh()
+    const real = spawnSync('bash', ['-c', 'command -v perl'], { encoding: 'utf8' }).stdout.trim()
+    fs.writeFileSync(path.join(dir, 'perl'), `#!/bin/bash\nsleep 1\nexec ${real} "$@"\n`, { mode: 0o755 })
+    const c = gh.start('20261207T170000Z-1', [], { PATH: `${dir}:${guardedPath([dir], process.env.PATH ?? '/usr/bin:/bin')}` })
+    await said(c, `${RUN}101`)
+    gh.setRunner('xcode-27', 'running')
+    await said(c, 'cancelling the macos-26 run 100')
+    expect(c.stopGroup()).toBe(true)
+    expect(await c.code).toBe(143)
+    await vi.waitFor(() => expect([...new Set(gh.cancelled())].sort()).toEqual(['100', '101']), { timeout: 60_000 })
+  }, 300_000)
+
+  it('a cancel GitHub does not take is tried again, after the caller has gone too', async () => {
+    const gh = raceGh()
+    fs.writeFileSync(path.join(dir, 'cancel-fails'), '')
+    const c = gh.start('20261207T170000Z-1')
+    await said(c, `${RUN}101`)
+    gh.setRunner('xcode-27', 'done')
+    expect(await c.code, c.err).toBe(0)
+    await vi.waitFor(() => expect(gh.cancelled()).toContain('100'), { timeout: 60_000 })
+    fs.rmSync(path.join(dir, 'cancel-fails'))
+    await vi.waitFor(() => expect(fs.existsSync(path.join(dir, 'gone-100'))).toBe(true), { timeout: 60_000 })
+    expect(new Set(gh.cancelled())).toEqual(new Set(['100']))
+  }, 300_000)
+
+  it('never cancels a run it knows only by its time, which may be another host\'s', async () => {
+    const gh = raceGh({ noId: true })
+    const c = gh.start('20261207T170000Z-1')
+    await said(c, `${RUN}101`)
+    gh.setRunner('xcode-27', 'done')
+    expect(await c.code, c.err).toBe(0)
+    expect(c.err).toContain('the macos-26 run 100 is not known to be this caller\'s')
+    expect(gh.cancelled()).toEqual([])
+  }, 300_000)
+
+  it('a stop during the race gives up both runs, by their ids', async () => {
+    const gh = raceGh()
+    const c = gh.start('20261207T170000Z-1')
+    await said(c, `${RUN}101`)
+    c.kill()
+    expect(await c.code).toBe(143)
+    expect(c.err).toContain('stopped; cancelling the run 100 and 101 on GitHub')
+    await vi.waitFor(() => expect(gh.cancelled().sort()).toEqual(['100', '101']), { timeout: 60_000 })
   }, 300_000)
 
   it('asks for Intel at once with --runner, and a run that got no runner on the one it names fails saying so', () => {
@@ -284,7 +542,7 @@ else if (a[1] === 'view') {
     const none = ghRun([SHA, 'unit', '--runner', 'macos-26'], fakeGh({ views: [{ status: 'completed', conclusion: 'failure', idle: true }] }))
     expect(none.status).toBe(1)
     expect(none.calls.filter((c) => c[0] === 'workflow')).toHaveLength(1)
-    expect(none.stderr).toContain('GitHub gave the run no macos-26 runner: its job never started (https://github.com/o/r/actions/runs/7)')
+    expect(none.stderr).toContain('GitHub gave these tests no macOS runner, their job never started: macos-26 (https://github.com/o/r/actions/runs/7)')
     expect(none.result).toMatchObject({ exit: 1, runner: 'macos-26' })
     // A run that started and failed is the tests' failure: no second run.
     for (const f of fs.readdirSync(dir)) if (f.startsWith('turn-') || f === 'gh-calls.jsonl' || f === 'dispatched-names') fs.rmSync(path.join(dir, f))
@@ -293,7 +551,7 @@ else if (a[1] === 'view') {
     expect(failed.calls.filter((c) => c[0] === 'workflow')).toHaveLength(1)
   })
 
-  it('runs once more at most: never when the caller named the runner, after a cancelled run or with too little time left', () => {
+  it('sends a second run once at most: never when the caller named the runner, or after a cancelled run', () => {
     const idle = { views: [{ status: 'completed', conclusion: 'failure', idle: true }] }
     const reset = () => { for (const f of fs.readdirSync(dir)) if (f.startsWith('turn-') || f === 'gh-calls.jsonl' || f === 'dispatched-names') fs.rmSync(path.join(dir, f)) }
     const dispatches = (r: { calls: string[][] }) => r.calls.filter((c) => c[0] === 'workflow')
@@ -303,26 +561,19 @@ else if (a[1] === 'view') {
       expect(r.status).toBe(1)
       expect(dispatches(r)).toHaveLength(1)
       expect(dispatches(r)[0]).toContain('runner=xcode-27')
-      expect(r.stderr).toContain('GitHub gave the run no xcode-27 runner: its job never started (https://github.com/o/r/actions/runs/7)')
+      expect(r.stderr).toContain('GitHub gave these tests no macOS runner, their job never started: xcode-27 (https://github.com/o/r/actions/runs/7)')
       reset()
     }
     // Neither runner had room: two runs, then it says so.
     const none = ghRun([SHA, 'unit'], fakeGh(idle))
     expect(none.status).toBe(1)
     expect(dispatches(none)).toHaveLength(2)
-    expect(none.stderr).toContain('GitHub gave the run no xcode-27 runner: its job never started (https://github.com/o/r/actions/runs/9)')
+    expect(none.stderr).toContain('their job never started: macos-26 (https://github.com/o/r/actions/runs/7), xcode-27 (https://github.com/o/r/actions/runs/9)')
     reset()
     // A run someone cancelled before it got a runner is not a run GitHub had no runner for.
     const cancelled = ghRun([SHA, 'unit'], fakeGh({ views: [{ status: 'completed', conclusion: 'cancelled', idle: true }], result: null }))
     expect(cancelled.status).toBe(1)
     expect(dispatches(cancelled)).toHaveLength(1)
-    reset()
-    // Under 60 min left of IOS_FLEET_GH_MAX_SECS: no second run nobody would follow to its end.
-    const late = ghRun([SHA, 'unit'], fakeGh(idle), { IOS_FLEET_GH_MAX_SECS: '3500' })
-    expect(late.status).toBe(1)
-    expect(dispatches(late)).toHaveLength(1)
-    expect(late.stderr).toContain('too few for a run on xcode-27')
-    expect(late.result).toMatchObject({ exit: 1, url: 'https://github.com/o/r/actions/runs/7', runner: 'macos-26' })
   })
 
   it('a second dispatch main refuses still names the first run, and says the workflow may lack the input', () => {
@@ -333,7 +584,7 @@ else if (a[1] === 'view') {
     const r = ghRun([SHA, 'unit'], gh)
     expect(r.status).toBe(1)
     expect(r.stderr).toContain("GitHub did not take the dispatch of ios-fleet.yml on xcode-27 (see gh's words above; main's ios-fleet.yml may have no runner input yet)")
-    expect(r.result).toMatchObject({ url: 'https://github.com/o/r/actions/runs/7', runner: 'xcode-27' })
+    expect(r.result).toMatchObject({ url: 'https://github.com/o/r/actions/runs/7', runner: 'macos-26' })
   })
 
   it('refuses a wrong option, and says so when gh is missing or not signed in', () => {
@@ -385,7 +636,7 @@ else if (a[1] === 'view') {
     for (const f of fs.readdirSync(dir)) if (f.startsWith('turn-') || f === 'gh-calls.jsonl' || f === 'dispatched-names') fs.rmSync(path.join(dir, f))
     const r = ghRun([SHA, 'unit'], fakeGh({ twins: [twin], views: [{ status: 'completed', conclusion: 'cancelled' }, { status: 'completed', conclusion: 'success' }] }))
     expect(r.status, r.stderr).toBe(0)
-    expect(r.stderr).toContain('the run it followed was cancelled by another caller; dispatching one of its own')
+    expect(r.stderr).toContain('the run it followed was cancelled by another caller; starting again')
     expect(r.calls.filter((c) => c[0] === 'workflow')).toHaveLength(1)
     expect(r.calls.find((c) => c[1] === 'download')).toContain('7')
   })
