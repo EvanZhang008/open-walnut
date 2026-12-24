@@ -66,6 +66,8 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-one-record.ts > listedMark': 'when an older release last wrote each answer and how long it is, holding words too: whether the thread is read again',
   'src/core/org/thread-one-record.ts > keptIn': 'the reading of an older thread: every word a field keeps, holding words too, so each is a message once',
   'src/core/org/thread-one-record.ts > unreadNow': 'the reading of an older thread: what the Acknowledge of the card reads, holding words too when that rule (cardSeenOf) names them; it decides nothing',
+  'src/core/org/thread-one-record-count.ts > rowOf': 'the count of that reading: the words an older card drew as read, holding words too, to tell none is lost; it decides nothing',
+  'web/src/components/org/ack-stay-draw.ts > withHisWords': 'his act over part of a card: a message of his with any answer filed under it, holding or not, is no words he just typed; it decides nothing about his being answered',
   'src/core/org/thread-one-record.ts > readNow': 'the reading of an older thread: the words the view says he read, whatever they are',
   'src/core/org/organize/outdated.ts > nodeWordsAt': 'when the node last wrote any words on the card, holding words too: any newer word of the node ends the Outdated flag (outdatedHolds); it decides nothing about what is owed to him',
   // The scan names the function above it: the line is ABOVE_REASONS reply_unread's `may`, written after unreadReplyLists.

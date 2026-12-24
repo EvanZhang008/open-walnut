@@ -59,7 +59,8 @@ afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false);
  * `n`: how many lines of the file read it.
  */
 const READERS: Record<string, { n: number; how: Array<'his' | 'not-his' | 'agent' | 'copy'>; note: string }> = {
-  'src/core/org/thread-one-record.ts': { n: 1, how: ['his'], note: 'the reading of an older thread: all that stood on a thread he closed with Acknowledge is read; a close by another reads nothing' },
+  'src/core/org/thread-one-record.ts': { n: 2, how: ['his'], note: 'the reading of an older thread: all that stood on a thread he closed with Acknowledge is read, asked for each of its two lists of unread words; a close by another reads nothing' },
+  'src/core/org/one-record-look-page.ts': { n: 1, how: ['his'], note: 'the look at that reading: names why words the page drew unread read as read now, the same rule' },
   'src/core/org/thread-one-record-count.ts': { n: 1, how: ['his'], note: 'the count of that reading: the same rule, told apart as read at the close' },
   'src/core/org/thread-unfinished.ts': { n: 1, how: ['agent'], note: 'the count of threads closed unfinished: his own close (closedBy) is not judged; Organize\'s, by agent, is judged and counted as closed by Walnut' },
   'src/core/org/thread-view.ts': { n: 1, how: ['his'], note: 'exchangesOf ackedByHim: every answer on a card he closed reads known' },

@@ -90,7 +90,7 @@ describe('a reply whole is read only through descriptionOf', () => {
 const CALLERS: Record<string, [number, string]> = {
   'src/core/org/thread-keep-one.ts descriptionOf': [1, 'the summary box of a card matched to the stored reply it is, word for word: the cut text of a long one would match none, and the reply he keeps would be read with the rest; compared only, never handed on'],
   'src/core/org/thread-one-body.ts descriptionOf': [3, 'the opening write\'s one message, and whether a later write asks it in other words: compared on the server and never handed on'],
-  'src/core/org/thread-one-record.ts descriptionOf': [2, 'the one conversion: which entry an older card drew as its decision, and the summary filed as the message it is'],
+  'src/core/org/thread-one-record.ts descriptionOf': [3, 'the one conversion: which entry an older card drew as its decision, the summary filed as the message it is, and the words filed with a decision that asks by its title alone'],
   'src/core/org/thread-answered-readable.ts descriptionOf': [1, 'whether a card holds something to read: never answered with nothing to read (its description whole, or an answer)'],
   'src/core/org/thread-requests.ts descriptionOf': [1, 'threads_requests: a decision from before numbers read as its ask reply, the words the card shows for it'],
   'src/core/org/thread-requests-write.ts descriptionOf': [2, 'threads_requests: the summaries of the threads a merge or split moved messages between, so a carried note is no new reply; and whether the summary he read says the answer he replied to (saidIn)'],

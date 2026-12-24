@@ -78,7 +78,7 @@ import { AckStayDrawnContext, useStayClear } from './useAckStay';
 import { useAckStaysList, useAckStaysOf } from './ack-stay-store';
 import { AtPressRoot, BoxAloneContext, DecisionStayLabel, StayLabel, useBoxStay } from './stay-label';
 import { ENTRY_ROWS } from './leave-motion-names';
-import { DECISION_BOX, placeOnly } from './ack-stay';
+import { DECISION_BOX, placeOnly, type Stay } from './ack-stay';
 import { withStayPictures } from './thread-box-pictures';
 import { heldAboveOf, holdAbove } from './thread-box-held-above';
 import { shownDraft } from '@/utils/drafts';
@@ -331,6 +331,17 @@ export function useCardBoxes(t: OrgThread, card: CardView<OrgThreadMessage> | nu
   }, [t, card, shared, decision, now, cardReads]);
 }
 
+/** The open boxes with the ones his press greyed drawn as they stood at it (withStayPictures). */
+function picturedBoxes(open: CardBox<OrgThreadMessage>[], stay: Stay | undefined, decided: boolean, now: number, asRequests: boolean): CardBox<OrgThreadMessage>[] {
+  return withStayPictures(open, stay, () => {
+    const then = boxesOfCard(stay!.row, cardView(stay!.row, NO_SHARED, { reply: true }), NO_SHARED, decided, now);
+    return (asRequests ? requestBoxes(then, stay!.row) : then).open;
+  });
+}
+
+/** Whether the answer or decision `a` is greyed by his press `stay`. Built here, so it holds the stay alone, never a render of the card. */
+const greyedBy = (stay: Stay) => (a: { id: string; at: string }): boolean => (a.id === DECISION_BOX ? !!stay.said && (stay.whole || stay.boxes.has(DECISION_BOX)) : stay.whole || (stay.boxes.has(a.id) && (stay.seen?.get(a.id) ?? a.at) === a.at));
+
 interface CardBoxesProps {
   t: OrgThread;
   /** The card's boxes (useCardBoxes). */
@@ -435,10 +446,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   // A box he acknowledged, filed anew since, stays greyed as he saw it beside its new words (thread-box-pictures.ts).
   const stay = useAckStaysOf((all) => all.stays.get(t.id));
   const decided = !!boxes.decision;
-  const pictured = useMemo(() => withStayPictures(boxes.open, stay, () => {
-    const then = boxesOfCard(stay!.row, cardView(stay!.row, NO_SHARED, { reply: true }), NO_SHARED, decided, now);
-    return (asRequests ? requestBoxes(then, stay!.row) : then).open;
-  }), [boxes.open, stay, decided, now, asRequests]);
+  const pictured = useMemo(() => picturedBoxes(boxes.open, stay, decided, now, asRequests), [boxes.open, stay, decided, now, asRequests]);
   // The replies a stored compact names are one box in the place of the newest of them (threads_compact): the others are drawn inside it.
   const combined = useThreadCompact(t, pictured, { ground: groundRef, ...(node ? { node } : {}) });
   // Combined, his questions would be one card: a Request keeps its own.
@@ -470,7 +478,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const shownAt = (b: Box, earlier: boolean): Line => (b.answeredWith && !b.ack ? byKey.get(b.answeredWith) : undefined) ?? { b, earlier };
   // A message his press greyed (its box, or the card whole) keeps its own status word: the server's of it now, its greyed key no longer one to read it by.
   // The decision's box only by his own answer to it (`said`): a card greyed whole by another press leaves its decision standing.
-  const stayGreys = useMemo(() => (stay && !placeOnly(stay) ? (a: { id: string; at: string }) => (a.id === DECISION_BOX ? !!stay.said && (stay.whole || stay.boxes.has(DECISION_BOX)) : stay.whole || (stay.boxes.has(a.id) && (stay.seen?.get(a.id) ?? a.at) === a.at)) : null), [stay]);
+  const stayGreys = useMemo(() => (stay && !placeOnly(stay) ? greyedBy(stay) : null), [stay]);
   // `kept`: with no word left, the room of the one it had at his press (ConversationWordKept).
   const wordOf = (at: Box, was = false, kept = !!stay && at.kind !== 'decision'): ReactNode => {
     const { b, earlier } = shownAt(at, was);

@@ -7,7 +7,6 @@
 export interface FixedSleepAllowed { file: string; sleep: string; reason: string }
 
 export const FIXED_SLEEP_ALLOWLIST: readonly FixedSleepAllowed[] = [
-  { file: "tests/scripts/ios-fleet-github.test.ts", sleep: "await new Promise((r) => setTimeout(r, 1500))", reason: "negative: a stopped caller leaves a run another caller follows uncancelled, once the time its own cancel takes has passed" },
   { file: "tests/desktop/electron-server.test.ts", sleep: "await wait(500)", reason: "negative: the server started in place of one with an ended login session says the same, and is not replaced once the second look (200 ms) has passed" },
   { file: "tests/web/handover/handover-protocol.test.ts", sleep: "await new Promise((r) => setTimeout(r, 100))", reason: "negative: a new server that said hello and died starts no stop on the old one" },
   { file: "tests/providers/host-run-work-teardown-guard.test.ts", sleep: "await new Promise((r) => setTimeout(r, 300))", reason: "negative: a stale-build sweep armed 100 ms out and cancelled by the test's end never runs once its time has passed" },

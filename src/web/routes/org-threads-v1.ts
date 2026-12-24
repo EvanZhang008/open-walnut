@@ -1136,7 +1136,9 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   }
   if (mergeInto && leftOpen && thread) {
     const on = mergedOn?.task ?? task.id
-    const noted = await noteLeft({ node: on, into: thread.id, from: leftFrom, left: leftOpen, by, source, turn: opTurn(source, 'thread_update', req.headers['x-walnut-op-id']) })
+    const { id: into } = thread
+    // What is left is a new summary of the kept thread, so the turn that said it links that thread (core/org/turn-wrote.ts).
+    const noted = await writtenByTurn(opTurn(source, 'thread_update', req.headers['x-walnut-op-id']), () => noteLeft({ node: on, into, from: leftFrom, left: leftOpen, by, source, turn: opTurn(source, 'thread_update', req.headers['x-walnut-op-id']) }))
     thread = noted.thread ?? thread
     leftUnsaid = noted.unsaid
   }

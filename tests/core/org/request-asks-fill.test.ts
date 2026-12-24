@@ -11,6 +11,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-request-asks-fill'))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
+import { bus, EventNames } from '../../../src/core/event-bus.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
@@ -88,7 +89,12 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const before = await file()
     const his = (JSON.parse(before) as OrgThread[]).find((t) => t.id === id)!.messages
     const lines = [{ message: his[0]!.id, asks: 'When do the tulips go in?' }]
+    const told: unknown[] = []
+    bus.subscribe('test-question-lines', (e) => { if (e.name === EventNames.ORG_THREADS_CHANGED) told.push(e.data) }, { global: true })
     expect(await writeQuestionLines(NODE, id, lines)).toEqual({ thread: id, written: [his[0]!.id], left: [] })
+    bus.unsubscribe('test-question-lines')
+    // The page that shows the card draws the line at once.
+    expect(told).toEqual([expect.objectContaining({ taskId: NODE, threadId: id })])
     const after = await file()
     expect(after).not.toBe(before)
     expect(asks((JSON.parse(after) as OrgThread[]).find((t) => t.id === id)!)[0]).toBe('When do the tulips go in?')

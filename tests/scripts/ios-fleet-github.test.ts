@@ -112,7 +112,7 @@ process.stderr.write('fake gh: unknown call ' + a.join(' ')); process.exit(2)
 }
 
 const ghEnv = (gh: string, env: Record<string, string> = {}) => ({
-  HOME: dir, PATH: guardedPath([path.dirname(gh)], process.env.PATH ?? '/usr/bin:/bin'), GH: gh,
+  HOME: dir, TMPDIR: dir, PATH: guardedPath([path.dirname(gh)], process.env.PATH ?? '/usr/bin:/bin'), GH: gh,
   IOS_FLEET_GITHUB_REPO: 'o/r', IOS_FLEET_GH_POLL_SECS: '0', IOS_FLEET_GH_FIND_POLL_SECS: '0',
   IOS_FLEET_GH_ADOPT_SECS: '0', // a stopped run waiting for a runner is cancelled at once, except where a test says
   IOS_FLEET_GH_ADOPT_POLL_SECS: '0.2',
@@ -678,10 +678,11 @@ else if (a[1] === 'download') {
       const t = setInterval(() => { if (err.includes(when)) { clearInterval(t); p.kill('SIGTERM') } }, 20)
       p.on('exit', (c) => { clearInterval(t); resolve(c) })
     })
-    // The cancel runs in a session of its own, after the job is gone.
-    const callsOf = () => fs.readFileSync(path.join(dir, 'gh-calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as string[])
-    for (let i = 0; i < 100 && !callsOf().some((c) => c[1] === 'cancel'); i++) await new Promise((r) => setTimeout(r, 100))
-    return { code, err, calls: callsOf() }
+    // The cancel runs in a session of its own, after the job is gone, from a copy of the script it
+    // removes at its end: with no copy left it has cancelled the run, or left it.
+    await vi.waitUntil(() => !fs.readdirSync(dir).some((f) => f.startsWith('github-run-cancel.')), { timeout: 20_000 })
+    const calls = fs.readFileSync(path.join(dir, 'gh-calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as string[])
+    return { code, err, calls }
   }
 
   it('a stop of the job cancels the run on GitHub, at once and from outside the job', async () => {
@@ -709,7 +710,6 @@ else if (a[1] === 'download') {
     try {
       const kept = await stopWhen(fakeGh({ views: [{ status: 'in_progress', step: 'Run' }] }), 'in_progress: Run', { IOS_FLEET_GH_POLL_SECS: '30' })
       expect(kept.code).toBe(143)
-      await new Promise((r) => setTimeout(r, 1500))
       expect(kept.calls.filter((c) => c[1] === 'cancel')).toEqual([])
     } finally { other.kill() }
     // Nobody follows a queued run: it is cancelled once IOS_FLEET_GH_ADOPT_SECS pass, not before.

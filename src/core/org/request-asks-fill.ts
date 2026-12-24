@@ -62,7 +62,7 @@ export async function writeQuestionLines(taskId: string, threadId: string, lines
     if (t.closed && !undo) throw new ThreadError('thread_closed', 409, `Thread ${t.id} is closed.`);
     return t;
   };
-  await writeThreadsFor(taskId, (cur) => { at(cur); return { file: cur, out: null }; }, {
+  await writeThreadsFor(taskId, (cur) => ({ file: cur, out: null, changed: { kind: 'updated', threadId: at(cur).id } }), {
     keepsChatOnly: true,
     last: (read) => {
       const home = at(read);

@@ -179,6 +179,8 @@ const startOf = (text: string): string => lineOf(text).slice(0, SAME_WORDS_MIN);
 const startsOf = (text: string, most?: number): string[] => [text, ...paragraphsOf(text).slice(0, most)].map(startOf);
 /** `r` as words he has not read: no act on it, and progress or a question that is over is an update. */
 const toRead = ({ acted: _acted, ...r }: ThreadReply): ThreadReply => (r.kind === 'working' || r.kind === 'ask' ? { ...r, kind: 'update' } : r);
+/** What the count of the reading says of words kept for him to read that hold no signal. */
+const NO_SIGNAL = 'a few words';
 /** What in holding words may be news for him, in fixed words alone; none: they only say the node is on it. */
 export function signalsIn(raw: string): string[] {
   const has: Array<[string, boolean]> = [
@@ -581,7 +583,7 @@ function* converted(t: OrgThread, was: OrgThread, card: Card, more: readonly Unr
       // His card drew these words with a key, so they are his to read, however few. No card drew them: only what says more than "on it".
       const news = signalsIn(u.of ?? u.text);
       if (!news.length && u.missed) continue;
-      opened.push(news.join(', ') || 'a few words');
+      opened.push(news.length ? news.join(', ') : NO_SIGNAL);
     }
     open.add(x);
     if (u.of) told.add(u.of);
