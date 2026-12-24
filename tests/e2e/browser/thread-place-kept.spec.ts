@@ -8,7 +8,11 @@
  * thread, Time by conversation) the list is scrolled to its middle with the wheel, the card at the top
  * of the view and its distance from the box's top are read, he leaves and comes back, and the same card
  * is read again. At 1440 x 900 and at 390 x 844 (a phone's layout has no side bar: there he leaves by
- * the browser's own Back and Forward, and by the rail's Tasks tab).
+ * the browser's own Back and Forward, and by the rail's Tasks tab). A phone draws no Threads pane
+ * beside a chat (its cards page one at a time over the chat), so the pane is walked wide only.
+ *
+ * Home stays on the page behind every other page (web/src/utils/home-away.ts): a look at another page
+ * from a task's pane takes nothing off the page, and the list must stand as it stood all the same.
  *
  * PLACE_MEASURE=<file>: every walk is written there as one line and nothing fails (the table of a
  * build before a fix). Never production.
@@ -19,8 +23,8 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
-import { RAIL, preparePage } from './thread-leave-stay-helpers'
-import { FLAGS, T, cleanLook, openLook, seedLook, type Look } from './thread-look-helpers'
+import { RAIL, openLead, preparePage } from './thread-leave-stay-helpers'
+import { FLAGS, T, cleanLook, seedLook, type Look } from './thread-look-helpers'
 import { removeTask, send } from './thread-reply-card-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -48,6 +52,8 @@ let pane = { task: '', sid: '', title: '' }
 let aside = { task: '', sid: '', title: '' }
 
 test.setTimeout(20 * 60_000)
+// A key that is not there fails its walk, never the whole test's time.
+test.use({ actionTimeout: 20_000 })
 
 const rowKey = (project: string) => `project:${project.trim().toLowerCase()}`
 const panelOf = (sid: string) => `.main-page-session-column .session-panel[data-session-id="${sid}"]`
@@ -142,6 +148,8 @@ async function toMiddle(page: Page, scope: Scope, view: View): Promise<boolean> 
     if (Math.abs(at.top - to) < 40) break
     await page.mouse.wheel(0, to - at.top)
     await framesDrawn(page, 8)
+    // A layout that takes no wheel (a phone's): the box is scrolled as a finger's fling ends, by its own scroll.
+    if (i === 3 && Math.abs((await read(page, scope, view)).top - at.top) < 1) await page.locator(scope.box).evaluate((el, to) => { el.scrollTop = to }, to)
   }
   await expect.poll(async () => (await read(page, scope, view)).soon, { timeout: 30_000 }).toBe(0)
   // The place is read once the box rests after a scroll (scrolled-at-rest.ts).
@@ -210,21 +218,37 @@ async function leaveAndBack(page: Page, scope: Scope, walk: Walk, phone: boolean
     return 'another node in the Org list, then this one'
   }
   if (walk === 'page') {
-    await page.locator('.sidebar-nav a[href^="/calendar"]').first().click()
-    await expect(page).toHaveURL(/\/calendar/)
-    await expect(list).toBeHidden({ timeout: 15_000 })
+    // Home stays on the page behind the Org page (home-away.ts): the pane is moved out of view, not taken away.
+    await page.getByTestId('sidebar-org').click()
+    await expect(page.getByTestId('org-page')).toBeVisible({ timeout: 30_000 })
+    await framesDrawn(page, 20)
     await page.locator('.sidebar-nav a[href="/"]').first().click()
+    await expect(page.getByTestId('org-page')).toBeHidden({ timeout: 15_000 })
     await expect(list).toBeVisible({ timeout: 30_000 })
-    return 'side bar: Calendar, then Home'
+    return 'side bar: Org, then Home'
   }
-  // Another task's session in the same column, then this one again.
-  await page.locator('.todo-panel-item', { hasText: aside.title }).first().click()
-  await expect(page.locator(panelOf(aside.sid))).toBeVisible({ timeout: 30_000 })
-  await expect(list).toHaveCount(0, { timeout: 15_000 })
-  await page.locator('.todo-panel-item', { hasText: pane.title }).first().click()
-  await expect(page.locator(panelOf(pane.sid))).toBeVisible({ timeout: 30_000 })
+  // Another task's session, found the way he finds it (the task list's search), then this one again.
+  await openTask(page, aside)
+  const left = (await list.count()) === 0
+  await openTask(page, pane)
+  // The pane closed with its chat: opened again by its chip, as he would.
+  const chip = page.locator(panelOf(pane.sid)).getByTestId('session-threads-chip')
+  const closed = (await chip.getAttribute('aria-pressed')) !== 'true'
+  if (closed) await chip.click()
   await expect(list).toBeVisible({ timeout: 30_000 })
-  return 'another task in the task list, then this one'
+  return `another task from the task list's search, then this one (${left ? 'the pane left the page' : 'the pane stayed on the page'}${closed ? ', and was opened again by its chip' : ''})`
+}
+
+/** A task's chat opened from the task list's search, by its title. */
+async function openTask(page: Page, t: { task: string; sid: string; title: string }): Promise<void> {
+  const search = page.locator('.todo-search-input')
+  await search.click()
+  await page.keyboard.press('ControlOrMeta+A')
+  await page.keyboard.type(t.title, { delay: 10 })
+  const row = page.locator(`.todo-panel-item[data-task-id="${t.task}"]`)
+  await expect(row).toBeVisible({ timeout: 30_000 })
+  await row.locator('.todo-item-title').click()
+  await expect(page.locator(panelOf(t.sid))).toBeVisible({ timeout: 30_000 })
 }
 
 /** Every view and every way out and back on one list. */
@@ -233,8 +257,6 @@ async function walkAll(page: Page, scope: Scope, size: { width: number; height: 
   for (const view of VIEWS) {
     for (const walk of WALKS) {
       const blank = { surface: scope.name, size: where, view, walk, how: '', card: null, before: null, after: null, diff: null, scrollBefore: -1, scrollAfter: -1, viewAfter: '' }
-      // The pane on a phone: another task is picked in the task list, which a phone draws on another screen.
-      if (phone && scope.name === 'pane' && walk === 'other') { record({ ...blank, note: 'not walked: a phone shows the task list on another screen' }); continue }
       try {
         await pick(page, scope, view)
         if (!(await toMiddle(page, scope, view))) { record({ ...blank, note: 'not walked: this view is shorter than its box here' }); continue }
@@ -251,15 +273,30 @@ async function walkAll(page: Page, scope: Scope, size: { width: number; height: 
         }
       } catch (e) {
         if (!MEASURE) throw e
-        record({ ...blank, note: `walk failed: ${String(e instanceof Error ? e.message : e).split('\n')[0]!.slice(0, 160)}` })
+        // What the page showed as the walk failed, beside the rows.
+        const shot = `${path.dirname(MEASURE)}/failed-${scope.name}-${where}-${view}-${walk}.png`
+        await page.screenshot({ path: shot, timeout: 10_000 }).catch(() => {})
+        const seen = await read(page, scope, view).catch(() => null)
+        record({ ...blank, scrollBefore: seen?.top ?? -1, note: `walk failed: ${String(e instanceof Error ? e.message : e).replace(/\u001b\[[0-9;]*m/g, '').split('\n')[0]!.slice(0, 160)} (box range ${seen?.max ?? '?'})` })
+        // The next walk starts from the list's own page.
+        if (await page.getByTestId('org-page').isVisible().catch(() => false) && scope.name === 'pane') await page.locator('.sidebar-nav a[href="/"]').first().click().catch(() => {})
       }
     }
   }
 }
 
-/** The task's Threads pane beside its chat, open. */
-async function openPane(page: Page, v: typeof WIDE, phone: boolean): Promise<Scope> {
+/** The lead's Threads on the Org page; a phone's width is opened wide (the side bar leads to the node), then narrowed. */
+async function openRail(page: Page, v: typeof WIDE, phone: boolean): Promise<void> {
   await preparePage(page, phone ? { width: 1256, height: 775, theme: v.theme } : v, ALL_FLAGS)
+  await openLead(page, look!.project, T.pond)
+  await expect(page.locator(`${railScope.root} [data-testid="org-threads-view-time"]`)).toBeVisible({ timeout: 30_000 })
+  if (phone) await page.setViewportSize({ width: v.width, height: v.height })
+  await framesDrawn(page, 12)
+}
+
+/** The task's Threads pane beside its chat, open. */
+async function openPane(page: Page, v: typeof WIDE): Promise<Scope> {
+  await preparePage(page, v, ALL_FLAGS)
   await seedColumns(page, [pane.sid])
   await loadHome(page)
   const chip = page.locator(panelOf(pane.sid)).getByTestId('session-threads-chip')
@@ -267,28 +304,31 @@ async function openPane(page: Page, v: typeof WIDE, phone: boolean): Promise<Sco
   if ((await chip.getAttribute('aria-pressed')) !== 'true') await chip.click()
   const scope = paneScope(pane.sid)
   await expect(page.locator(`${scope.root} [data-testid="org-thread"]:not([data-copy])`).first()).toBeVisible({ timeout: 30_000 })
-  if (phone) await page.setViewportSize({ width: v.width, height: v.height })
   await framesDrawn(page, 12)
   return scope
 }
 
 test('the Org page\'s Threads of a node, 1440 x 900: every view is back at the row he read after another page, another node and a reload', async ({ page }) => {
-  await openLook(page, look!, WIDE)
-  await expect(page.locator(`${railScope.root} [data-thread-id="${T.pond}"]`).first()).toBeVisible()
+  await openRail(page, WIDE, false)
   await walkAll(page, railScope, WIDE, false)
 })
 
 test('the Org page\'s Threads at 390 x 844', async ({ page }) => {
-  await openLook(page, look!, PHONE, true)
+  await openRail(page, PHONE, true)
   await walkAll(page, railScope, PHONE, true)
 })
 
 test('a task\'s Threads pane beside its chat, 1440 x 900: every view is back at the row he read after another page, another task and a reload', async ({ page }) => {
-  const scope = await openPane(page, WIDE, false)
+  const scope = await openPane(page, WIDE)
   await walkAll(page, scope, WIDE, false)
 })
 
-test('the pane at 390 x 844', async ({ page }) => {
-  const scope = await openPane(page, PHONE, true)
-  await walkAll(page, scope, PHONE, true)
+test('a phone draws no Threads pane beside a chat: its cards page one at a time, so there is no list to come back to', async ({ page }) => {
+  await preparePage(page, { width: 1256, height: 775, theme: PHONE.theme }, ALL_FLAGS)
+  await seedColumns(page, [pane.sid])
+  await loadHome(page)
+  await expect(page.locator(panelOf(pane.sid)).getByTestId('session-threads-chip')).toBeVisible({ timeout: 30_000 })
+  await page.setViewportSize({ width: PHONE.width, height: PHONE.height })
+  await expect(page.locator(paneScope(pane.sid).root)).toBeHidden({ timeout: 15_000 })
+  for (const view of VIEWS) for (const walk of WALKS) record({ surface: 'pane', size: `${PHONE.width}x${PHONE.height}`, view, walk, how: '', card: null, before: null, after: null, diff: null, scrollBefore: -1, scrollAfter: -1, viewAfter: '', note: 'not walked: a phone draws no Threads pane beside a chat' })
 })
