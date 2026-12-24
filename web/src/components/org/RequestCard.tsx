@@ -12,6 +12,7 @@
 import { useRef, type ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import { EmptyState } from '@/components/common/EmptyState';
 import { fullTime } from '@/utils/time';
 import { boxGreyed } from './ack-stay';
 import { useAckStaysOf } from './ack-stay-store';
@@ -181,7 +182,7 @@ function Response({ b, t, now, tasks, words, within, at, onGo }: { b: Box; t: Or
     <div className="org-request-response" data-testid="org-request-response">
       <span className="org-request-name">Response{says && <span className="org-request-when" title={b.at ? fullTime(b.at) : undefined}><LiveWhen t={t} live={!!b.live}>{b.at ? clock(b.at, now) : ''}</LiveWhen></span>}</span>
       <div className="org-request-words">
-        {at ? <button type="button" className="btn btn-link btn-link-quiet btn-link-inline org-request-with" data-testid="org-request-with" onClick={() => onGo(at.id)}>Answered with Request {at.n}</button> : says ? words(b) : !b.handedTo && <span className="org-request-none">No response yet</span>}
+        {at ? <button type="button" className="btn btn-link btn-link-quiet btn-link-inline org-request-with" data-testid="org-request-with" onClick={() => onGo(at.id)}>Answered with Request {at.n}</button> : says ? words(b) : !b.handedTo && <EmptyState size="row" className="org-request-yet" role="presentation" title="No response yet" />}
         {b.handedTo && <div className="org-thread-box-handed"><HandedTo ids={b.handedTo} tasks={tasks} /></div>}
       </div>
     </div>

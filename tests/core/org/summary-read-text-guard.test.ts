@@ -81,7 +81,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/threads-model.ts > checkClose': [3, 'the node\'s word before his plain reaction (an answer or a first post), and the first post and last answer a close needs read'],
   'src/core/org/threads-model.ts > knownThrough': [1, 'each answer a known mark covers'],
   'src/core/org/threads-model.ts > updateThread': [2, 'answers a known mark reads, and the answers an acknowledge covers'],
-  'web/src/components/org/thread-card-boxes.tsx > CardBoxRow': [1, 'holding words seen on screen, not the summary'],
+  'web/src/components/org/thread-box-seen.ts > useBoxSeen': [1, 'holding words seen on screen, not the summary: a box of the card and one time he asked in a Request'],
 }
 
 /** A call that times a summary on words of its own: the reply, its note, a "summary", but not summaryReadText's. */

@@ -47,6 +47,10 @@ type Role = 'marked' | 'told' | 'held' | 'kept still' | 'own box'
 const WRITES: Record<string, { role: Role; why: string; n?: number; within?: number }> = {
   'web/src/components/org/keep-reading.tsx: if (held) keepAt(held.el, held.top);': { role: 'told', why: 'another task\'s write changed what is above the line he reads in a long card: that line stays where it was, in the same commit' },
   'web/src/components/org/thread-card-boxes.tsx: if (k?.el?.isConnected) keepAt(k.el, k.top);': { role: 'told', why: 'a formal thread\'s Load earlier: the earlier conversations open above the open ones, the list kept still by what they pushed the first open one' },
+  'web/src/components/org/thread-card-boxes.tsx: if (el) jumpTo(el, { block: \'nearest\' });': { role: 'told', why: 'his press on "Follow-up to Request 1" or "Answered with Request 3": that Request brought into view' },
+  'web/src/components/org/ThreadTimeList.tsx: if (el) jumpTo(el, { block: \'nearest\' });': { role: 'told', why: 'words he just sent from the Time view, brought into view where they show' },
+  'web/src/components/org/ThreadTimeList.tsx: if (box) { markProgrammaticScroll(box); box.scrollTop = 0; }': { role: 'told', why: 'his press on the Time view\'s red dot: the list to its very top, where what waited is drawn' },
+  'web/src/components/org/ThreadTimeList.tsx: if (el) keepAt(el, p!.top);': { role: 'told', why: 'what he opens or folds in the Time view stays where he pressed it' },
   'web/src/components/org/thread-fold.tsx: if (el) keepAt(el, k.top);': { role: 'told', why: 'his fold or Show of a card: its line, or its head, stays where the one he pressed on stood' },
   'web/src/components/tasks/FilterBar.tsx: if (el && el.scrollTop > 0) { markProgrammaticScroll(el); el.scrollTop += delta; }': { role: 'marked', why: 'the list kept still as the filter row changes height' },
   'web/src/components/tasks/HomeBoardSheet.tsx: if (titleBox.top < top || titleBox.height > bottom - top) body.scrollTop += titleBox.top - top;': { role: 'own box', why: 'the board sheet\'s body brings its title into view' },

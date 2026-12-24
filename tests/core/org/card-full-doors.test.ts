@@ -23,6 +23,7 @@ describe('every write that can put a session\'s summary in his sight is read', (
       ['core/org/card-line-below.ts: patchThread(patch)', 'a line on a thread another node holds, never while it waits on him; its TL;DR checked (thread-tldr-check.ts); no card-full read, which goes with threads_card_full'],
       ['core/org/card-line-below.ts: patchThread({ close: \'acked\', user_words: c.words, ...(c.summary?.trim())', 'closes the card on his own words: out of his sight'],
       ['core/org/organize/merge.action.ts: writeThreadsFor((cur): { file: ThreadsFile; out: SplitBack; changed?: { kind)', 'his Split back of an Organize merge: each thread gets back the summary it held before the merge, words that were on his cards already; no session writes a summary here'],
+      ['core/org/request-words-write.ts: writeThreadsFor((cur) => ...)', 'what a line says of his own message (the question in one line, the earlier question it repeats or goes on from): written on his message alone (withRequestWords), never a summary or a state; the scan reads the word in its comment, "reply-card.ts"'],
       ['core/org/reply-card-decision.ts: openNodeThread(input)', NEEDS],
       ['core/org/reply-card-decision.ts: openNodeThreadChecks(input)', NEEDS],
       ['core/org/reply-card-decision.ts: patchThread(patch)', NEEDS],

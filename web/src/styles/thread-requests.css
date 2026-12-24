@@ -16,7 +16,7 @@
 .org-request-meta { grid-column: 2; font-size: var(--font-size-sm); line-height: 18px; color: var(--fg-muted); }
 .org-request-meta .btn-link { font-size: inherit; color: inherit; }
 .org-request-meta .btn-link:hover { color: var(--fg); }
-.org-request-when, .org-request-none { font-size: var(--font-size-sm); line-height: 20px; font-weight: 400; color: var(--fg-muted); white-space: nowrap; }
+.org-request-when { font-size: var(--font-size-sm); line-height: 20px; font-weight: 400; color: var(--fg-muted); white-space: nowrap; }
 /* "Response" and when: a time with its day ("Dec 20, 9:14 AM") goes under the word, never over the answer beside it. */
 .org-request-response > .org-request-name { display: flex; flex-wrap: wrap; column-gap: 6px; }
 .org-request-said { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; min-width: 0; max-width: 55%; }
@@ -25,6 +25,8 @@
 .org-request-said > .org-thread-q { min-width: 0; }
 .org-request-response { display: grid; grid-template-columns: var(--request-label) minmax(0, 1fr); align-items: baseline; }
 .org-request-words { min-width: 0; }
+/* A row of a list has its own padding; here it stands on the line of "Response", where the words will. */
+.org-request-yet { margin: -8px -12px; }
 .org-request-words .org-thread-desc { margin: 0; padding: 0; }
 /* The earlier times he asked: a step lighter, whole. */
 .org-request-asked:is(.is-old, .is-read) :is(.org-thread-q, .org-request-words) { --fg: var(--fg-muted); }
