@@ -2,7 +2,8 @@
  * A hidden box holds the endless animations inside it, and lets each go only when no hidden box
  * holds it any more (web/src/utils/hidden-motion.ts). The browser spec for the user's page is
  * tests/e2e/browser/hidden-animations.spec.ts; this pins the rules it cannot reach one by one: a
- * box inside another, an animation that starts while hidden, one that is gone, one that ends.
+ * box inside another, an animation that starts while hidden, one that is gone, one that ends. And out
+ * of view (watchMotionInView): what the observer tells, a scroll that outruns it, an element that left.
  *
  * The hold is a mark on the element (HELD_ATTR) that styles/held-motion.css turns into a pause, and
  * never a call of an animation's own pause or play: one that script paused or played was no longer
@@ -19,8 +20,8 @@
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { HELD_ATTR, exceptMotionMarks, heldMotionCount, holdMotion, isMotionMark, resetHiddenMotionForTests } from '../../web/src/utils/hidden-motion';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { HELD_ATTR, OUT_OF_VIEW, exceptMotionMarks, heldMotionCount, heldOutOfView, holdMotion, isMotionMark, resetHiddenMotionForTests, watchMotionInView } from '../../web/src/utils/hidden-motion';
 import { scanCss, walk } from './css-scan';
 import { stripComments } from './strip-comments';
 
@@ -49,10 +50,16 @@ class FakeElement {
   own: FakeAnimation[] = [];
   parent: FakeElement | null = null;
   isConnected = true;
-  private attrs = new Set<string>();
+  private attrs = new Map<string, string>();
+  /** Where it stands in the window, top to bottom, for what reads its box. */
+  at: [number, number] = [0, 10];
+  scrollTop = 0;
+  scrollLeft = 0;
   add(child: FakeElement): FakeElement { child.parent = this; this.children.push(child); return child; }
   contains(el: FakeElement): boolean { for (let e: FakeElement | null = el; e; e = e.parent) if (e === this) return true; return false; }
-  setAttribute(name: string): void { this.attrs.add(name); }
+  setAttribute(name: string, value = ''): void { this.attrs.set(name, value); }
+  getAttribute(name: string): string | null { return this.attrs.get(name) ?? null; }
+  getBoundingClientRect() { return { top: this.at[0], bottom: this.at[1], left: 0, right: 100 }; }
   removeAttribute(name: string): void { this.attrs.delete(name); }
   hasAttribute(name: string): boolean { return this.attrs.has(name); }
   getAnimations(_opts?: { subtree?: boolean }): FakeAnimation[] { return [...this.own.filter((a) => !a.gone), ...this.children.flatMap((c) => c.getAnimations({ subtree: true }))]; }
@@ -196,6 +203,191 @@ describe('a hidden box holds its endless motion', () => {
     expect(pulse.playState).toBe('paused');
     second();
     expect(pulse.playState).toBe('running');
+  });
+});
+
+/** The view's observer: what it watches, and a way to have it tell where elements are. */
+class FakeViewObserver {
+  static made: FakeViewObserver[] = [];
+  scrollMargin = '';
+  watching = new Set<FakeElement>();
+  /** Every element it was asked about, in order: one asked again is there twice. */
+  asked: FakeElement[] = [];
+  constructor(private tell: (entries: unknown[]) => void, readonly options: { rootMargin?: string; scrollMargin?: string }) { FakeViewObserver.made.push(this); }
+  observe(el: FakeElement): void { this.watching.add(el); this.asked.push(el); }
+  unobserve(el: FakeElement): void { this.watching.delete(el); }
+  disconnect(): void { this.watching.clear(); }
+  say(isIntersecting: boolean, ...els: FakeElement[]): void { this.tell(els.filter((el) => this.watching.has(el)).map((target) => ({ target, isIntersecting }))); }
+}
+Object.defineProperty(FakeViewObserver.prototype, 'scrollMargin', { value: '', writable: true });
+
+describe('endless motion out of view is held', () => {
+  let frames: Array<() => void> = [];
+  const frame = () => { for (const run of frames.splice(0)) run(); };
+  let stop: () => void = () => {};
+  const view = () => FakeViewObserver.made.at(-1)!;
+  const watching = () => { stop = watchMotionInView(); return view(); };
+
+  beforeEach(() => {
+    frames = [];
+    FakeViewObserver.made = [];
+    vi.stubGlobal('IntersectionObserver', FakeViewObserver);
+    vi.stubGlobal('requestAnimationFrame', (fn: () => void) => frames.push(fn));
+    vi.stubGlobal('cancelAnimationFrame', () => { frames = []; });
+  });
+  afterEach(() => { stop(); vi.unstubAllGlobals(); });
+
+  it('holds what is out of view, never what is in it, and lets it go as soon as it comes in', () => {
+    const { glyph, dot } = page();
+    const io = watching();
+    const pulse = glyph.start();
+    const seen = dot.start();
+    frame();
+    io.say(true, dot);
+    io.say(false, glyph);
+    expect(pulse.playState).toBe('paused');
+    expect(glyph.getAttribute(HELD_ATTR)).toBe(OUT_OF_VIEW);
+    expect(heldOutOfView(as(glyph))).toBe(true);
+    expect(seen.playState).toBe('running');
+    io.say(true, glyph);
+    expect(pulse.playState).toBe('running');
+    expect(marked(glyph)).toBe(false);
+  });
+
+  it('the observer looks past the edge of the window and of each scroller', () => {
+    const { options } = watching();
+    expect(Number.parseInt(options.rootMargin!, 10)).toBeGreaterThan(0);
+    expect(options.scrollMargin).toBe(options.rootMargin);
+  });
+
+  it('watches no element whose animations all have an end', () => {
+    const { glyph } = page();
+    const io = watching();
+    glyph.start(1);
+    frame();
+    expect(io.watching.size).toBe(0);
+  });
+
+  it('lets go of an element whose rule ended while it was held, and of one that left the page', () => {
+    const { glyph, dot, chat } = page();
+    const io = watching();
+    const pulse = glyph.start();
+    dot.start();
+    frame();
+    io.say(false, glyph, dot);
+    glyph.end(pulse);
+    expect(marked(glyph)).toBe(false);
+    expect(io.watching.has(glyph)).toBe(false);
+    dot.isConnected = false;
+    // The next one that starts is when the ones that left are dropped: they never pile up.
+    chat.start();
+    frame();
+    expect([...io.watching]).toEqual([chat]);
+    expect(marked(dot)).toBe(false);
+  });
+
+  it('a box that hides and shows: what was in view plays in the same moment, what was out of it stays held', () => {
+    const { home, glyph, dot } = page();
+    const io = watching();
+    const out = glyph.start();
+    const seen = dot.start();
+    frame();
+    io.say(true, dot);
+    io.say(false, glyph);
+    const show = holdMotion(as(home));
+    // Held by the box now, both: the count of what is out of view is of what no box hides.
+    expect([glyph.getAttribute(HELD_ATTR), dot.getAttribute(HELD_ATTR)]).toEqual(['', '']);
+    // Home hides by moving out of the window, so the observer tells of the ones in view too.
+    io.say(false, dot);
+    const before = io.asked.length;
+    show();
+    expect(seen.playState).toBe('running');
+    expect(out.playState).toBe('paused');
+    expect(glyph.getAttribute(HELD_ATTR)).toBe(OUT_OF_VIEW);
+    // Where the one told of while hidden stands is asked again.
+    expect(io.asked.slice(before)).toEqual([dot]);
+  });
+
+  it('a scroll that jumps lets go of what comes near before the observer tells, and of nothing far', () => {
+    const { chat, dot } = page();
+    const far = chat.add(new FakeElement());
+    const io = watching();
+    const near = dot.start();
+    const away = far.start();
+    frame();
+    io.say(false, dot, far);
+    chat.at = [0, 800];
+    send('scroll', chat);
+    expect([near.playState, away.playState]).toEqual(['running', 'running']);
+    io.say(false, dot, far);
+    dot.at = [300, 310];
+    far.at = [9_000, 9_010];
+    // A turn of the wheel: the observer has the time, and no box is read.
+    chat.scrollTop = 100;
+    send('scroll', chat);
+    expect([near.playState, away.playState]).toEqual(['paused', 'paused']);
+    chat.scrollTop = 6_000;
+    send('scroll', chat);
+    expect([near.playState, away.playState]).toEqual(['running', 'paused']);
+  });
+
+  it('a jump reads every place before it takes any mark off', () => {
+    const { chat, dot } = page();
+    const other = chat.add(new FakeElement());
+    const io = watching();
+    dot.start();
+    other.start();
+    frame();
+    io.say(false, dot, other);
+    const steps: string[] = [];
+    for (const el of [dot, other]) {
+      const read = el.getBoundingClientRect.bind(el);
+      const write = el.removeAttribute.bind(el);
+      el.getBoundingClientRect = () => { steps.push('read'); return read(); };
+      el.removeAttribute = (name: string) => { steps.push('write'); write(name); };
+    }
+    chat.scrollTop = 6_000;
+    send('scroll', chat);
+    expect(steps).toEqual(['read', 'read', 'write', 'write']);
+  });
+
+  it('a jump counts as one after scrolls made while nothing was held', () => {
+    const { chat, dot } = page();
+    const io = watching();
+    const pulse = dot.start();
+    frame();
+    io.say(false, dot);
+    chat.scrollTop = 5_000;
+    send('scroll', chat);
+    // Nothing is held now: this scroll reads no place, and leaves none behind to measure the next from.
+    chat.scrollTop = 9_000;
+    send('scroll', chat);
+    io.say(false, dot);
+    chat.scrollTop = 5_100;
+    send('scroll', chat);
+    expect(pulse.playState).toBe('running');
+  });
+
+  it('holds nothing in an engine whose observer cannot look past a scroller\'s edge', () => {
+    class Older { observe(): void {} }
+    vi.stubGlobal('IntersectionObserver', Older);
+    stop = watchMotionInView();
+    const { glyph } = page();
+    glyph.start();
+    expect(frames).toEqual([]);
+    expect([...listeners.values()].every((set) => set.size === 0)).toBe(true);
+  });
+
+  it('stopped, it holds nothing and listens to nothing', () => {
+    const { glyph } = page();
+    const io = watching();
+    const pulse = glyph.start();
+    frame();
+    io.say(false, glyph);
+    stop();
+    expect(pulse.playState).toBe('running');
+    expect(io.watching.size).toBe(0);
+    expect([...listeners.values()].every((set) => set.size === 0)).toBe(true);
   });
 });
 
@@ -384,10 +576,6 @@ describe('the hold is the style\'s, read in the source', () => {
       why: 'it judges its records one by one, the ones it takes itself too (takeRecords, which a wrapped callback never sees), and the judge leaves the mark out first',
       shows: /const movesHeld = \(r: MutationRecord\): boolean => \{\s*if \(isMotionMark\(r\)\) return false;/,
     },
-    'components/layout/RailItemPill.tsx watch': {
-      why: 'it watches the rail, the aside its row sits in, and no mark is ever written there: motion is held in Home and in Home\'s task panel only (HELD below), and the rail, which the shell draws beside the page (Sidebar.tsx in AppShell.tsx), is in neither',
-      shows: /const rail = item\.closest\('aside'\);[\s\S]{0,400}?\bwatch\.observe\(rail, /,
-    },
   };
   /** What is wrong with a file's observers of every attribute, one line each; none when each leaves the mark out. */
   const unsafeObservers = (file: string, code: string): string[] => allAttributeObservers(file, code).flatMap((o) => {
@@ -405,7 +593,7 @@ describe('the hold is the style\'s, read in the source', () => {
     expect(found.map(({ key }) => key)).toEqual(expect.arrayContaining([
       'hooks/scroll-anchor-changes.ts changes', 'components/sessions/SessionHeaderMore.tsx mo', 'components/drawing/canvas-overlay.ts changes', 'components/layout/RailItemPill.tsx watch',
     ]));
-    expect(files.flatMap(({ file, code }) => unsafeObservers(file, code)), 'an observer of every attribute works at each hide and show of Home for the mark of held motion: wrap its callback in exceptMotionMarks (utils/hidden-motion.ts) or give it an attributeFilter; one that judges each record itself with isMotionMark, or that watches where no mark is ever written, is listed in UNWRAPPED with why').toEqual([]);
+    expect(files.flatMap(({ file, code }) => unsafeObservers(file, code)), 'an observer of every attribute works at each hide and show of Home for the mark of held motion: wrap its callback in exceptMotionMarks (utils/hidden-motion.ts) or give it an attributeFilter; one that judges each record itself with isMotionMark is listed in UNWRAPPED with why').toEqual([]);
     // No entry outlives its observer.
     expect(Object.keys(UNWRAPPED).filter((key) => !found.some((o) => o.key === key && !o.wrapped))).toEqual([]);
   });
@@ -448,15 +636,15 @@ describe('the hold is the style\'s, read in the source', () => {
   });
 
   /**
-   * Where a box's motion is held: the boxes a mark can be written in. The rail's observer is listed
-   * in UNWRAPPED as outside them all, so a hold taken on another box brings that question back.
+   * Where a box's motion is held while it is hidden. A mark can be written anywhere on the page since
+   * what is out of view is held too, so no observer is let off by its place any more.
    */
-  it('motion is held in Home and in its task panel only, the boxes the rail\'s unwrapped observer is outside of', () => {
+  it('a hidden box holds its motion in two places only: Home, and Home\'s task panel', () => {
     const HELD = { 'App.tsx': ['homeRef'], 'pages/MainPage.tsx': ['todoPanel.panelRef'] };
     const holds = Object.fromEntries(sourcesWith(/\buseMotionHeld\s*\(/)
       .map(({ file, code }) => [file, [...code.matchAll(/(?<!function )\buseMotionHeld\s*\(\s*([^,()]+),/g)].map((m) => m[1]!.trim())] as const)
       .filter(([, boxes]) => boxes.length > 0));
-    expect(holds, 'a box holds its motion somewhere new: read again each observer UNWRAPPED lists as watching where no mark is written (can a mark be written inside what it watches now?), then list the hold here').toEqual(HELD);
+    expect(holds, 'a box holds its motion somewhere new: list the hold here').toEqual(HELD);
     // Nothing takes a hold past that hook. The pill is the Sidebar's alone, and the Sidebar the shell's: beside the page, never in it.
     const rendering = (tag: RegExp) => sourcesWith(tag).filter(({ code }) => tag.test(code)).map(({ file }) => file);
     expect(sourcesWith(/\bholdMotion\s*\(/).filter(({ code }) => /(?<!function )\bholdMotion\s*\(/.test(code)).map(({ file }) => file)).toEqual(['hooks/useMotionHeld.ts']);

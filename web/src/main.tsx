@@ -23,6 +23,7 @@ import { initFrameTiming } from './utils/frame-timing';
 import { initTypingIntegrity } from './utils/typing-integrity';
 import { initComposerCaretKeep } from './utils/composer-caret-keep';
 import { log } from './utils/log';
+import { watchMotionInView } from './utils/hidden-motion';
 import { initPageVitals } from './utils/page-vitals';
 import { installPressServed } from './utils/press-served';
 import { installTypingWatch } from './utils/typing-now';
@@ -294,6 +295,9 @@ function bootApp(start: BootStart): void {
   // First, so a key it moves into a replaced composer reaches the typing record as that box's key.
   initComposerCaretKeep({ restored: (via, key, kept) => log.info('composer', kept ? 'caret given back to the composer that lost it' : 'caret given back to a replaced composer', { via, draftKey: key }) });
   initTypingIntegrity();
+  // Endless animations stand still while they are out of view (utils/hidden-motion.ts). Before the app
+  // mounts, so it hears each one start.
+  watchMotionInView();
   // How much the page holds, every 5 min while visible, beside the Mac app's memory lines.
   initPageVitals();
   // Cache server version/mode for crash reports (survives to server-down crashes).

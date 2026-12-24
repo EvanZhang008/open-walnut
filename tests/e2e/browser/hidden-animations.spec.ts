@@ -26,10 +26,15 @@
  * after, a start), and a seeded random walk over the task panel's key, Settings and back, a chat
  * full screen, and sessions that stop and start (PW_MOTION_WALK_SEEDS, PW_MOTION_WALK_STEPS).
  *
+ * Out of view is hidden too: with many endless animations scrolled out of their chat, Chromium's main
+ * thread stayed at work with nothing happening. So an endless animation scrolled out of what its
+ * scroller and the window show stands still soon after, and one he can see, or just past the edge, does
+ * not: not in the frame it comes in either, by the wheel or by a jump made before the frame.
+ *
  * The hold is a mark on the element (data-motion-held, web/src/utils/hidden-motion.ts) that one
  * style rule turns into a pause. Read with the rule above, every time: each marked element sits in
- * a hidden box and carries an endless animation (a mark left behind would stop what shows, or an
- * animation with an end). And in the cases that watch for it, script wrote to no CSS animation at
+ * a hidden box, or is out of view where its mark says so, and carries an endless animation (a mark
+ * left behind would stop what shows, or an animation with an end). And in the cases that watch for it, script wrote to no CSS animation at
  * all: no pause, play, end, seek or rate (the tab strip's slide seeked every running animation of
  * its strip, a Working dot in a tab too; its case puts such a dot in a real strip and moves the pick).
  */
@@ -63,11 +68,13 @@ function tasks(n: number): Array<Record<string, unknown>> {
   })
 }
 
-interface Endless { name: string; target: string; state: string; why: string; again: boolean }
+interface Endless { name: string; target: string; state: string; why: string; again: boolean; past: number; mark: string | null }
 
 /**
  * Animations of infinite iterations, running or paused: each one's target, and why it is hidden ('' if seen).
  * `again`: it ran hidden at the last look at the whole page too (the same animation, not one like it).
+ * `past`: how far its target is outside what the window and every box that clips it show, px (0: he can see some of it).
+ * `mark`: the value of the hold's mark on its target, null when it carries none.
  */
 const infiniteAnimations = (page: Page, within?: string) => page.evaluate((sel) => {
   const desc = (e: Element) => `${e.tagName.toLowerCase()}${e.id ? `#${e.id}` : ''}.${String(e.className).split(' ').filter(Boolean).slice(0, 3).join('.')}`
@@ -93,6 +100,17 @@ const infiniteAnimations = (page: Page, within?: string) => page.evaluate((sel) 
     }
     return ''
   }
+  const past = (el: Element): number => {
+    const r = el.getBoundingClientRect()
+    let far = Math.max(-r.bottom, r.top - innerHeight, -r.right, r.left - innerWidth, 0)
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      const cs = getComputedStyle(p)
+      if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue
+      const q = p.getBoundingClientRect()
+      far = Math.max(far, q.top - r.bottom, r.top - q.bottom, q.left - r.right, r.left - q.right)
+    }
+    return Math.round(far)
+  }
   const w = window as unknown as { __ranHidden?: Animation[] }
   const before = new Set(w.__ranHidden ?? [])
   const ranHidden: Animation[] = []
@@ -105,7 +123,7 @@ const infiniteAnimations = (page: Page, within?: string) => page.evaluate((sel) 
       const name = (a as CSSAnimation).animationName || a.id || a.constructor.name
       const hidden = t ? why(t) : 'no target'
       if (a.playState === 'running' && hidden) ranHidden.push(a)
-      return { name, target: t ? `${desc(t)}${effect?.pseudoElement ?? ''}` : '?', state: a.playState, why: hidden, again: before.has(a) }
+      return { name, target: t ? `${desc(t)}${effect?.pseudoElement ?? ''}` : '?', state: a.playState, why: hidden, again: before.has(a), past: t ? past(t) : 0, mark: t?.getAttribute('data-motion-held') ?? null }
     })
   if (!sel) w.__ranHidden = ranHidden
   return all
@@ -157,17 +175,23 @@ async function playingIn(page: Page, where: string): Promise<void> {
 const HIDDEN_BOXES = '.main-page-wrapper-hidden, .main-page-todo.collapsed'
 const HELD = 'data-motion-held'
 
-/** The marks that break the mark's own rule: on an element outside every hidden box, or on one that carries no endless animation (its own, its ::before's, its ::after's). */
-const strayMarks = (page: Page) => page.evaluate(({ HELD, HIDDEN_BOXES }) => {
-  const desc = (e: Element) => `${e.tagName.toLowerCase()}${e.id ? `#${e.id}` : ''}.${String(e.className).split(' ').filter(Boolean).slice(0, 3).join('.')}`
-  return Array.from(document.querySelectorAll(`[${HELD}]`)).flatMap((el) => {
-    const endless = el.getAnimations({ subtree: true }).some((a) => (a.effect as KeyframeEffect | null)?.target === el && a.effect?.getComputedTiming().iterations === Infinity)
-    return [...(el.closest(HIDDEN_BOXES) ? [] : [`${desc(el)}: marked outside a hidden box`]), ...(endless ? [] : [`${desc(el)}: marked with no endless animation`])]
-  })
-}, { HELD, HIDDEN_BOXES })
+/** The mark's value on an element held because it is out of view (hidden-motion.ts OUT_OF_VIEW); empty in a hidden box. */
+const OUT = 'view'
 
-/** How many elements carry the mark now. */
-const markCount = (page: Page) => page.evaluate((HELD) => document.querySelectorAll(`[${HELD}]`).length, HELD)
+/** The marks that break the mark's own rule: on an element outside every hidden box (one marked as out of view: on show), or on one that carries no endless animation (its own, its ::before's, its ::after's). */
+const strayMarks = async (page: Page): Promise<string[]> => [
+  ...await page.evaluate(({ HELD, HIDDEN_BOXES, OUT }) => {
+    const desc = (e: Element) => `${e.tagName.toLowerCase()}${e.id ? `#${e.id}` : ''}.${String(e.className).split(' ').filter(Boolean).slice(0, 3).join('.')}`
+    return Array.from(document.querySelectorAll(`[${HELD}]`)).flatMap((el) => {
+      const endless = el.getAnimations({ subtree: true }).some((a) => (a.effect as KeyframeEffect | null)?.target === el && a.effect?.getComputedTiming().iterations === Infinity)
+      return [...(el.closest(HIDDEN_BOXES) || el.getAttribute(HELD) === OUT ? [] : [`${desc(el)}: marked outside a hidden box`]), ...(endless ? [] : [`${desc(el)}: marked with no endless animation`])]
+    })
+  }, { HELD, HIDDEN_BOXES, OUT }),
+  ...(await infiniteAnimations(page, `[${HELD}="${OUT}"]`)).filter((a) => a.past === 0 && !a.why).map((a) => `${a.target}: marked as out of view, on show`),
+]
+
+/** How many elements carry the mark of a hidden box now. */
+const markCount = (page: Page) => page.evaluate((HELD) => document.querySelectorAll(`[${HELD}=""]`).length, HELD)
 
 /**
  * Records every write script makes to a CSS animation from the page's start: a call that changes how
@@ -239,10 +263,10 @@ async function noHiddenRunning(page: Page, where: string): Promise<void> {
   }
   const hidden: Endless[] = first.length > 0 ? all.filter((a) => a.state === 'running' && a.why && a.again) : []
   expect(hidden, `${where}: infinite animations running where nothing shows them, at two looks three frames apart (all of them at the second: ${JSON.stringify(all)})`).toEqual([])
-  const stopped: Endless[] = all.filter((a) => a.state === 'paused' && !a.why)
+  const stopped: Endless[] = all.filter((a) => a.state === 'paused' && !a.why && (a.past === 0 || a.mark !== OUT))
   expect(stopped, `${where}: infinite animations on show but stopped (all of them: ${JSON.stringify(all)})`).toEqual([])
   // The mark's own rule. An animation that ended with its rule tells the page in a frame after it: until then, a little.
-  await expect.poll(() => strayMarks(page), { timeout: 10_000, message: `${where}: marks outside a hidden box, and marks on an element with no endless animation` }).toEqual([])
+  await expect.poll(() => strayMarks(page), { timeout: 10_000, message: `${where}: marks outside a hidden box and not out of view, and marks on an element with no endless animation` }).toEqual([])
 }
 
 test('no animation without end runs inside Home\'s collapsed task panel, beside four chats', async ({ page }) => {
@@ -279,6 +303,101 @@ test('no animation without end runs in Home while it is hidden behind /org', asy
   await expect(page.locator('.main-page-wrapper:not(.main-page-wrapper-hidden) .main-page-todo .todo-panel')).toBeVisible({ timeout: 30_000 })
   await playingIn(page, '.main-page-wrapper:not(.main-page-wrapper-hidden) .main-page-todo')
   await noHiddenRunning(page, 'Home again')
+})
+
+/** Farther out than the view's observer looks (hidden-motion.ts VIEW_MARGIN_PX), px: what runs past this runs where nobody can see it. */
+const WELL_OUT = 700
+const DOT = '[data-pw-dot] .task-working-pulse'
+
+/**
+ * Puts Working dots into the first working chat as a thread's task chips draw them (ThreadTaskChips.tsx):
+ * `up` of them spread over its earlier messages, `end` in its last one; the chat stands at its end.
+ */
+async function dotsInChat(page: Page, up: number, end: number): Promise<void> {
+  const made = await page.evaluate(({ up, end, sel }) => {
+    const chat = document.querySelector<HTMLElement>(sel)!
+    const messages = [...chat.querySelectorAll('.session-msg .markdown-body')]
+    const chip = (to: Element) => {
+      const row = document.createElement('div')
+      row.className = 'org-thread-tasks'
+      row.dataset.pwDot = ''
+      row.innerHTML = '<button type="button" class="org-thread-task"><i class="wn-fixed task-working-pulse" style="background: var(--success)"></i><span class="wn-title">A task at work</span></button>'
+      to.append(row)
+    }
+    const early = messages.slice(0, Math.floor(messages.length / 2))
+    for (let i = 0; i < up; i++) chip(early[Math.floor(i * early.length / up)]!)
+    for (let i = 0; i < end; i++) chip(messages.at(-1)!)
+    chat.scrollTop = chat.scrollHeight
+    return document.querySelectorAll('[data-pw-dot]').length
+  }, { up, end, sel: CHAT })
+  expect(made, 'dots put into the chat').toBe(up + end)
+}
+const CHAT = `.session-panel[data-session-id="${WORKING_COLUMNS[0]}"] .session-history`
+
+/** From now on, at every frame's callbacks (the frame about to be drawn): the elements held as out of view that he can see. */
+const watchFrames = (page: Page) => page.evaluate(({ HELD, OUT, sel }) => {
+  const w = window as unknown as { __stoppedInView: string[]; __framesLooked: number }
+  w.__stoppedInView = []
+  w.__framesLooked = 0
+  const chat = document.querySelector(sel)!
+  const look = () => {
+    w.__framesLooked++
+    const c = chat.getBoundingClientRect()
+    for (const el of chat.querySelectorAll(`[${HELD}="${OUT}"]`)) {
+      const r = el.getBoundingClientRect()
+      if (r.bottom > Math.max(0, c.top) && r.top < Math.min(innerHeight, c.bottom)) w.__stoppedInView.push(`frame ${w.__framesLooked}, ${Math.round(r.top - c.top)} px down the chat`)
+    }
+    requestAnimationFrame(look)
+  }
+  requestAnimationFrame(look)
+}, { HELD, OUT, sel: CHAT })
+const framesSeen = (page: Page) => page.evaluate(() => { const w = window as unknown as { __stoppedInView: string[]; __framesLooked: number }; return { frames: w.__framesLooked, stopped: w.__stoppedInView } })
+
+test('no animation without end runs scrolled out of view, and none he can see stands still, whichever way the chat is scrolled', async ({ page }) => {
+  await watchAnimationWrites(page)
+  await serveProductionBundle(page)
+  await openWorkingHome(page)
+  // An engine whose observer cannot look past a scroller's edge holds nothing out of view (hidden-motion.ts watchMotionInView).
+  const holds = await page.evaluate(() => 'scrollMargin' in IntersectionObserver.prototype)
+  await dotsInChat(page, 30, 3)
+  const dots = async () => (await infiniteAnimations(page, DOT)).map(({ state, past }) => ({ state, past }))
+  const far = (all: Array<{ past: number }>) => all.filter((d) => d.past > WELL_OUT)
+  // Members: dots well out of view, and dots he can see.
+  await expect.poll(async () => { const all = await dots(); return [far(all).length > 10, all.filter((d) => d.past === 0).length > 0] }, { message: 'dots well out of view, and dots on show' }).toEqual([true, true])
+  if (!holds) {
+    await page.waitForTimeout(1_000)
+    expect((await dots()).filter((d) => d.state !== 'running'), 'an engine that cannot tell in time holds nothing').toEqual([])
+    return
+  }
+  const settled = async (where: string) => {
+    await expect.poll(async () => far(await dots()).filter((d) => d.state === 'running').length, { timeout: 15_000, message: `${where}: Working dots running more than ${WELL_OUT} px out of view` }).toBe(0)
+    expect((await dots()).filter((d) => d.past === 0 && d.state !== 'running'), `${where}: dots on show that stand still`).toEqual([])
+    await noHiddenRunning(page, where)
+  }
+  await settled('the chat at its end')
+  await watchFrames(page)
+  const box = (await page.locator(CHAT).boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  for (const [dy, turns] of [[-120, 60], [120, 30], [-400, 15]] as const) {
+    for (let i = 0; i < turns; i++) await page.mouse.wheel(0, dy)
+    await page.waitForTimeout(300)
+  }
+  await settled('after the wheel')
+  // Jumps farther in one frame than the observer looks: to the first dot, to the end, half way.
+  for (const where of ['the first dot', 'its end', 'half way'] as const) {
+    await page.evaluate(({ sel, where }) => {
+      const chat = document.querySelector<HTMLElement>(sel)!
+      if (where === 'the first dot') chat.scrollTop += chat.querySelector('[data-pw-dot]')!.getBoundingClientRect().top - chat.getBoundingClientRect().top - 100
+      else chat.scrollTop = where === 'its end' ? chat.scrollHeight : chat.scrollHeight / 2
+    }, { sel: CHAT, where })
+    await threeFrames(page)
+    await settled(`after a jump to ${where}`)
+  }
+  const { frames, stopped } = await framesSeen(page)
+  console.log(`HIDDEN-MOTION-VIEW ${JSON.stringify({ frames, stopped: stopped.slice(0, 20) })}`)
+  expect(frames, 'frames looked at').toBeGreaterThan(20)
+  expect(stopped, `dots on show that stood still, in ${frames} frames`).toEqual([])
+  expect(await animationWrites(page), 'writes script made to a CSS animation').toEqual([])
 })
 
 /** Lets a case play a pushed event on the page's own socket, as the server pushes a session's status. */

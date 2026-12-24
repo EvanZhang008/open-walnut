@@ -30,12 +30,27 @@
  * endless one, and play on when the mark comes off.
  * Only CSS animations send the start event a hold catches, and only they follow the style; the app
  * starts no endless one from script.
+ *
+ * Out of view, the same (watchMotionInView). A chat's rows are drawn whole whether he sees them or not
+ * (globals.css .session-msg says why they have no content-visibility), so a Working dot scrolled out of
+ * its chat breathed on. Chromium gives an animation nobody can see no compositor layer: it ran on the
+ * main thread, and with some of them on the page every frame built the page's list of layers again, so
+ * a page with many, most of them out of view, kept the main thread at work at rest. One
+ * IntersectionObserver watches each element that carries an endless animation and marks it while it is
+ * out of view; its mark says so (OUT_OF_VIEW).
+ * What he can see does not stand still: the observer's view reaches past the edge (VIEW_MARGIN_PX), so
+ * the mark is off before the element comes in, and a scroll that jumps further than that takes the
+ * marks off itself (onScroll), before the frame is drawn when the scroll was made before that frame.
+ * A place that changes by more than the margin with no such event (a scroll set inside a frame's
+ * callbacks, a layout change) can show an element still for a frame or two, until the observer tells.
  * Guards: tests/e2e/browser/hidden-animations.spec.ts, tests/web/hidden-motion.test.ts.
  */
 import '@/styles/held-motion.css';
 
 /** The mark on an element whose animations are held (styles/held-motion.css pauses them). */
 export const HELD_ATTR = 'data-motion-held';
+/** The mark's value on an element held because it is out of view; empty on one held in a hidden box. */
+export const OUT_OF_VIEW = 'view';
 
 /** Whether a mutation record is the mark going on an element or coming off it: nothing an observer measures or reads changed. */
 export function isMotionMark(r: MutationRecord): boolean {
@@ -49,8 +64,10 @@ export function exceptMotionMarks(fn: (records: MutationRecord[]) => void): Muta
 
 /** Each hidden box, with how many holds it has (a box shows only when its last hold lets go). */
 const hiddenBoxes = new Map<Element, number>();
-/** The elements that carry the mark. */
-const held = new Set<Element>();
+/** The elements that carry the mark, each with the mark's value. */
+const held = new Map<Element, string>();
+/** Of the elements the view's observer watches, the ones it holds. */
+const outOfView = new Set<Element>();
 
 function endless(a: Animation): boolean {
   return a.effect?.getComputedTiming().iterations === Infinity;
@@ -65,15 +82,15 @@ function insideHidden(el: Element): boolean {
   return false;
 }
 
-function mark(el: Element): void {
-  if (held.has(el)) return;
-  held.add(el);
-  el.setAttribute(HELD_ATTR, '');
-}
-
-function unmark(el: Element): void {
-  held.delete(el);
-  el.removeAttribute(HELD_ATTR);
+/** Puts the mark on `el` or takes it off, by whether a hidden box or the view holds it now. */
+function settle(el: Element): void {
+  const why = insideHidden(el) ? '' : outOfView.has(el) ? OUT_OF_VIEW : null;
+  if (why === null) {
+    if (held.delete(el)) el.removeAttribute(HELD_ATTR);
+  } else if (held.get(el) !== why) {
+    held.set(el, why);
+    el.setAttribute(HELD_ATTR, why);
+  }
 }
 
 /** Whether `el`, or its ::before or ::after, still carries an endless animation. */
@@ -81,16 +98,22 @@ function carriesEndless(el: Element): boolean {
   return el.getAnimations({ subtree: true }).some((a) => targetOf(a) === el && endless(a));
 }
 
-/** Lets go of the ones that left the page, so a long hide keeps no removed rows alive. */
-function prune(): void {
-  for (const el of held) if (!el.isConnected) unmark(el);
+function drop(el: Element): void {
+  unwatch(el);
+  if (held.delete(el)) el.removeAttribute(HELD_ATTR);
 }
 
-/** Marks each element in `el`, itself too, that carries a running endless animation. */
+/** Lets go of the ones that left the page, so a long hide keeps no removed rows alive. */
+function prune(): void {
+  for (const el of held.keys()) if (!el.isConnected) drop(el);
+  for (const el of watched) if (!el.isConnected) drop(el);
+}
+
+/** Marks each element in `el`, itself too, that carries a running endless animation, or one the view held already. */
 function holdIn(el: Element): void {
   for (const a of el.getAnimations({ subtree: true })) {
     const t = targetOf(a);
-    if (t && a.playState === 'running' && endless(a)) mark(t);
+    if (t && (a.playState === 'running' || held.has(t)) && endless(a)) settle(t);
   }
 }
 
@@ -107,7 +130,7 @@ function onAnimationStart(e: Event): void {
 function onAnimationGone(e: Event): void {
   prune();
   const el = e.target as Element | null;
-  if (el && held.has(el) && !carriesEndless(el)) unmark(el);
+  if (el && (held.has(el) || watched.has(el)) && !carriesEndless(el)) drop(el);
 }
 
 function listen(on: boolean): void {
@@ -115,13 +138,15 @@ function listen(on: boolean): void {
   if (!doc) return;
   const fn = on ? doc.addEventListener.bind(doc) : doc.removeEventListener.bind(doc);
   fn('animationstart', onAnimationStart, true);
-  fn('animationcancel', onAnimationGone, true);
+  if (on || !view) fn('animationcancel', onAnimationGone, true);
 }
 
 /** Every marked element that no hidden box holds any more loses its mark: its animations play on. */
 function release(): void {
   prune();
-  for (const el of [...held]) if (!insideHidden(el)) unmark(el);
+  for (const el of [...held.keys()]) settle(el);
+  // Where these stand was not taken down while their box was hidden: ask again.
+  for (const el of [...unsure]) if (!insideHidden(el)) ask(el);
 }
 
 /** Holds the endless motion inside `box` until the returned function is called (it shows again). */
@@ -142,6 +167,127 @@ export function holdMotion(box: Element): () => void {
   };
 }
 
+/**
+ * How far past the edge of what he sees an element still counts as in view, px. The observer tells
+ * after the frame it looked at, so an element needs two frames' scroll of room to be let go before it
+ * shows: half of this a frame, and a scroll that goes further than that in one is onScroll's. Half is
+ * 300 px a frame, room for 4,500 px a second even on a page that draws only 15 frames a second.
+ */
+const VIEW_MARGIN_PX = 600;
+
+let view: IntersectionObserver | null = null;
+/** The elements the view's observer watches: each carries an endless animation. */
+const watched = new Set<Element>();
+/** Told of while in a hidden box, where being out of view says nothing of their own place. */
+const unsure = new Set<Element>();
+/** Elements on which an animation started, read together in the frame's callbacks. */
+const started = new Set<Element>();
+let startedFrame = 0;
+/** Where each scroller last stood. */
+const stood = new WeakMap<Element, { top: number; left: number }>();
+
+/** Has the observer say again where `el` is: it tells changes only. */
+function ask(el: Element): void {
+  unsure.delete(el);
+  view?.unobserve(el);
+  view?.observe(el);
+}
+
+function unwatch(el: Element): void {
+  if (!watched.delete(el)) return;
+  outOfView.delete(el);
+  unsure.delete(el);
+  view?.unobserve(el);
+}
+
+function onView(entries: IntersectionObserverEntry[]): void {
+  for (const { target: el, isIntersecting } of entries) {
+    if (!watched.has(el)) continue;
+    if (!el.isConnected) { drop(el); continue; }
+    if (insideHidden(el)) { unsure.add(el); continue; }
+    if (isIntersecting) outOfView.delete(el); else outOfView.add(el);
+    settle(el);
+  }
+}
+
+/**
+ * A scroll that went further in one frame than the margin leaves room for (the End key, a jump to a
+ * message, a dragged scrollbar): the observer would tell a frame late, so what comes near is let go
+ * here. A scroll made before a frame starts has its event in that frame, before the drawing; one set
+ * inside the frame's own callbacks has it in the next, and what it brought in stands still for one.
+ */
+function onScroll(e: Event): void {
+  const box = e.target === document ? document.scrollingElement : e.target as Element | null;
+  if (!box) return;
+  // Nothing to let go: no place is read, and the next jump counts as one whatever its length.
+  if (outOfView.size === 0) { stood.delete(box); return; }
+  const now = { top: box.scrollTop, left: box.scrollLeft };
+  const was = stood.get(box);
+  stood.set(box, now);
+  if (was && Math.max(Math.abs(now.top - was.top), Math.abs(now.left - was.left)) < VIEW_MARGIN_PX / 2) return;
+  const edge = box.getBoundingClientRect();
+  // Every place read before any mark comes off: a mark taken off between two reads has the second compute style again.
+  const near = [...outOfView].filter((el) => {
+    if (!box.contains(el)) return false;
+    const r = el.getBoundingClientRect();
+    return r.bottom >= edge.top - VIEW_MARGIN_PX && r.top <= edge.bottom + VIEW_MARGIN_PX && r.right >= edge.left - VIEW_MARGIN_PX && r.left <= edge.right + VIEW_MARGIN_PX;
+  });
+  for (const el of near) {
+    outOfView.delete(el);
+    settle(el);
+    ask(el);
+  }
+}
+
+/** Reading the animations reads the style, which this frame computes anyway: once, for all that started in it. */
+function takeStarted(): void {
+  startedFrame = 0;
+  prune();
+  for (const el of started) {
+    if (!el.isConnected || watched.has(el) || !carriesEndless(el)) continue;
+    watched.add(el);
+    view?.observe(el);
+  }
+  started.clear();
+}
+
+function onStartedAnywhere(e: Event): void {
+  const el = e.target as Element | null;
+  if (!el || typeof el.getAnimations !== 'function') return;
+  started.add(el);
+  startedFrame ||= requestAnimationFrame(takeStarted);
+}
+
+/**
+ * Holds every endless animation of the page while it is out of view, from now on. Returns the way to
+ * stop. An engine whose observer cannot reach past a scroller's edge (no scrollMargin) would tell only
+ * once the element shows, so there nothing is held and all runs as it did.
+ */
+export function watchMotionInView(): () => void {
+  if (view || typeof IntersectionObserver === 'undefined' || !('scrollMargin' in IntersectionObserver.prototype)) return () => {};
+  const margin = `${VIEW_MARGIN_PX}px`;
+  view = new IntersectionObserver(onView, { rootMargin: margin, scrollMargin: margin } as IntersectionObserverInit);
+  document.addEventListener('animationstart', onStartedAnywhere, true);
+  document.addEventListener('animationcancel', onAnimationGone, true);
+  document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+  return () => {
+    document.removeEventListener('animationstart', onStartedAnywhere, true);
+    if (hiddenBoxes.size === 0) document.removeEventListener('animationcancel', onAnimationGone, true);
+    document.removeEventListener('scroll', onScroll, { capture: true });
+    if (startedFrame) cancelAnimationFrame(startedFrame);
+    startedFrame = 0;
+    started.clear();
+    for (const el of [...watched]) { unwatch(el); settle(el); }
+    view?.disconnect();
+    view = null;
+  };
+}
+
+/** Whether `el` is held because it is out of view. */
+export function heldOutOfView(el: Element): boolean {
+  return el.getAttribute(HELD_ATTR) === OUT_OF_VIEW;
+}
+
 /** How many elements are held now (for tests and logs). */
 export function heldMotionCount(): number {
   prune();
@@ -152,5 +298,5 @@ export function heldMotionCount(): number {
 export function resetHiddenMotionForTests(): void {
   if (hiddenBoxes.size > 0) listen(false);
   hiddenBoxes.clear();
-  for (const el of [...held]) unmark(el);
+  for (const el of [...held.keys()]) drop(el);
 }
