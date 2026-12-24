@@ -8,7 +8,7 @@
  * run reads its own layout, favorites and order back; the user's reads and files stay as they
  * were; another run sees none of it; and the user's real writes still land.
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import type { Server as HttpServer } from 'node:http'
 import fs from 'node:fs/promises'
 
@@ -59,6 +59,12 @@ describe('a test run writes its own prefs copy', () => {
   it('ui-prefs: the run reads its layout back; the user\'s file and reads keep theirs', async () => {
     // The user's own layout first: a real write, the panel shown.
     expect((await api('PUT', '/api/ui-prefs', { prefs: { 'open-walnut-home-todo-visible': { v: 'true', ts: 1000 } } })).status).toBe(200)
+    // The first read of a home recovers his Recent list and writes the file once, when its history
+    // is read: that write is the server's own, so the file is compared from after it.
+    await vi.waitFor(async () => {
+      await prefsOf()
+      expect(await readFile(UI_PREFS_FILE)).toContain('walnut-todo-recent-human-since')
+    }, { timeout: 15_000, interval: 100 })
     const before = await readFile(UI_PREFS_FILE)
     expect(before).toContain('open-walnut-home-todo-visible')
 

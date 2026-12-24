@@ -483,8 +483,14 @@ describe.each(TWINS)('writes while the Mac is away (%s twin)', (twin) => {
     expect(list.text).not.toContain('replica_sync')
     // The overlay lets go once the copies hold the Mac's rows (a manifest after each ack).
     const overlayFile = path.join(c.replicaData, 'cache', 'replica-overlay.json')
+    let held: unknown[] = []
     await waitFor(() => {
-      try { return (JSON.parse(fs.readFileSync(overlayFile, 'utf8')) as { entries: unknown[] }).entries.length === 0 ? true : null } catch { return null }
-    }, 120_000, 'every mark to go')
+      try { held = (JSON.parse(fs.readFileSync(overlayFile, 'utf8')) as { entries: unknown[] }).entries } catch { return null }
+      return held.length === 0 ? true : null
+    }, 120_000, 'every mark to go').catch((err) => {
+      // On a failure: which writes still wait for their copy, and what the replica said about its copies.
+      const says = c.logs().replica.split('\n').filter((l) => /replica overlay|copy round|manifest/.test(l)).slice(-20).map((l) => l.slice(0, 400)).join('\n')
+      throw new Error(`${String(err)}\nstill marked: ${held.map((e) => JSON.stringify(e).slice(0, 500)).join('\n')}\n${says}`)
+    })
   }, 420_000)
 })

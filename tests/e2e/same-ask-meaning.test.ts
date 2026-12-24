@@ -234,7 +234,7 @@ describe('the reverse order: the lead\'s card asks first, then a task below it a
   it('the turn-end status question lists the lead\'s card, so the session judges it too', async () => {
     const q = await sameAskQuestionFor(heater.id)
     expect(q).toContain(`[${leadId}]`)
-    expect(q).toContain('its card "Greenhouse winter" on its Threads')
+    expect(q).toMatch(/its card th-[0-9a-f]+ "Greenhouse winter" on its Threads/)
     expect(q).toContain('larger greenhouse heater')
     await setSwitch(false)
     expect(await sameAskQuestionFor(heater.id)).not.toContain('Greenhouse winter')
