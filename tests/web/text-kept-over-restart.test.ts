@@ -11,6 +11,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { parseHTML } from 'linkedom';
 import { createElement, act } from '../../web/node_modules/react/index.js';
 import { createRoot } from '../../web/node_modules/react-dom/client.js';
+import { ApiError } from '../../web/src/api/api-error';
+import { computeContentHashClient } from '../../web/src/utils/content-hash';
 
 const server = vi.hoisted(() => ({
   up: true,
@@ -21,6 +23,8 @@ const server = vi.hoisted(() => ({
   events: new Map<string, (data: unknown) => void>(),
   /** The next create lands and its answer is lost. */
   loseCreate: false,
+  /** The next save of a session note or a task's field lands and its answer is lost. */
+  loseAnswer: false,
   /** How long a read of a note takes. */
   readMs: 0,
   /** The raw view on screen, and the rendered editors, newest last. */
@@ -31,6 +35,12 @@ const server = vi.hoisted(() => ({
 const hashOf = (s: string) => `h:${s}`;
 const refused = async (status: number) => new (await import('../../web/src/api/api-error')).ApiError(status, `refused ${status}`);
 const answer = () => { if (!server.up) throw new TypeError('Failed to fetch'); };
+
+/** The server's version check of a session note and a task's field (src/core/text-version.ts); a text never written here is not judged. */
+const judge = (now: string | undefined, next: string, expected: string | undefined) => {
+  if (now === undefined || now === next || !expected || computeContentHashClient(now) === expected) return;
+  throw new ApiError(409, 'changed elsewhere', { code: 'conflict', currentHash: computeContentHashClient(now), serverContent: now });
+};
 
 vi.mock('@/api/notes-v2', () => ({
   fetchNoteContent: async (p: string) => {
@@ -67,7 +77,13 @@ vi.mock('@/api/notes', () => ({
     server.notes.set('global-notes.md', content); return { contentHash: hashOf(content) }; },
 }));
 vi.mock('@/api/sessions', () => ({
-  updateSession: async (id: string, u: { human_note: string }) => { answer(); server.sessionNotes.set(id, u.human_note); return {}; },
+  updateSession: async (id: string, u: { human_note: string; expectedHash?: string }) => {
+    answer();
+    judge(server.sessionNotes.get(id), u.human_note, u.expectedHash);
+    server.sessionNotes.set(id, u.human_note);
+    if (server.loseAnswer) { server.loseAnswer = false; throw new TypeError('Failed to fetch'); }
+    return {};
+  },
 }));
 vi.mock('@/api/chat', () => ({
   fetchChatHistory: async () => { answer(); return { messages: server.history, pagination: { hasMore: false } }; },
@@ -182,6 +198,16 @@ function mount<A extends unknown[], R>(hook: (...args: A) => R) {
   };
 }
 const editor = (md: string) => ({ md, isDestroyed: false, on: () => {} });
+/** A live editor the merge can show its text in. */
+const liveEditor = (md: string) => {
+  const ed = {
+    md, isDestroyed: false, on: () => {},
+    storage: { markdown: { getMarkdown: () => ed.md } },
+    state: { selection: { from: 0, to: 0 }, doc: { content: { size: 0 } } },
+    commands: { setContent: (text: string) => { ed.md = text; }, setTextSelection: () => {} },
+  };
+  return ed;
+};
 
 beforeAll(() => {
   const { document, window } = parseHTML('<!doctype html><html><body></body></html>');
@@ -191,7 +217,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
   vi.useFakeTimers();
-  Object.assign(server, { up: true, history: [], rpc: null, loseCreate: false, readMs: 0, raw: null, editors: [] });
+  Object.assign(server, { up: true, history: [], rpc: null, loseCreate: false, loseAnswer: false, readMs: 0, raw: null, editors: [] });
   for (const m of [server.notes, server.created, server.sessionNotes]) m.clear();
   clearNoteContentCache();
 });
@@ -818,16 +844,6 @@ describe('a note left right after typing, or changed elsewhere meanwhile', () =>
 });
 
 describe('the scratchpad, a field and a session note changed elsewhere while text in them is unsaved', () => {
-  /** A live editor the merge can show its text in. */
-  const liveEditor = (md: string) => {
-    const ed = {
-      md, isDestroyed: false, on: () => {},
-      storage: { markdown: { getMarkdown: () => ed.md } },
-      state: { selection: { from: 0, to: 0 }, doc: { content: { size: 0 } } },
-      commands: { setContent: (text: string) => { ed.md = text; }, setTextSelection: () => {} },
-    };
-    return ed;
-  };
   const G = 'global-notes.md';
   const scratchpad = async (disk: string) => {
     server.notes.set(G, disk);
@@ -1029,6 +1045,180 @@ describe('the scratchpad, a field and a session note changed elsewhere while tex
     await wait(5_000);
     expect(server.sessionNotes.get('sy')).toBe('typed');
     await again.close();
+  });
+});
+
+describe('a save already sent never goes over what another writer wrote meanwhile', () => {
+  const lines = (a: string, c: string) => `${a}\n\ntwo\n\n${c}`;
+
+  /** A task's field as TaskFieldEditor wires it: the page hears of a change only when `refresh` is called. */
+  const openTaskField = async (key: string, disk: { text: string }) => {
+    const save = async (body: string, expected?: string) => {
+      answer();
+      judge(disk.text, body, expected);
+      disk.text = body;
+      if (server.loseAnswer) { server.loseAnswer = false; throw new TypeError('Failed to fetch'); }
+      return { contentHash: computeContentHashClient(body) };
+    };
+    const field = mount((text: string) => useFieldContent(key, text, save, { contentHash: computeContentHashClient(text) }));
+    await field.show(disk.text);
+    const ed = liveEditor(disk.text);
+    return { field, ed, refresh: () => field.show(disk.text), type: async (text: string) => { ed.md = text; await act(async () => { field.out.current.onEditorUpdate(ed as never); }); } };
+  };
+
+  for (const closed of [true, false]) {
+    it(`a session note ${closed ? 'closed' : 'open'} in a restart, changed by an agent before it is sent again: both are kept`, async () => {
+      server.sessionNotes.set('v1', lines('one', 'three'));
+      const note = mount(useSessionNote);
+      await note.show('v1', lines('one', 'three'));
+      server.up = false;
+      await act(async () => { note.out.current.handleChange(lines('one', 'three, mine')); });
+      if (closed) await note.close(); else await wait(1_500);
+      server.sessionNotes.set('v1', lines('one, agent', 'three'));
+      server.up = true;
+      await wait(30_000);
+      expect(server.sessionNotes.get('v1')).toBe(lines('one, agent', 'three, mine'));
+      if (!closed) { expect(note.out.current.note).toBe(lines('one, agent', 'three, mine')); await note.close(); }
+    });
+
+    it(`a task field ${closed ? 'closed' : 'open'} in a restart, changed by an agent before it is sent again: both are kept`, async () => {
+      const disk = { text: lines('one', 'three') };
+      const { field, ed, type } = await openTaskField(`v-${closed}`, disk);
+      server.up = false;
+      await type(lines('one', 'three, mine'));
+      if (closed) await field.close(); else await wait(1_500);
+      disk.text = lines('one, agent', 'three');
+      server.up = true;
+      await wait(30_000);
+      expect(disk.text).toBe(lines('one, agent', 'three, mine'));
+      if (!closed) { expect(ed.md).toBe(disk.text); await field.close(); }
+    });
+  }
+
+  it('a session note: the same line changed by an agent: the other text goes under what is typed', async () => {
+    server.sessionNotes.set('v2', 'agent');
+    const note = mount(useSessionNote);
+    await note.show('v2', 'old');
+    await act(async () => { note.out.current.handleChange('mine'); });
+    await wait(10_000);
+    expect(server.sessionNotes.get('v2')).toBe('mine\n\nagent');
+    expect(note.out.current).toMatchObject({ note: 'mine\n\nagent', saveStatus: 'idle' });
+    await note.close();
+  });
+
+  it('a session note closed on the same line an agent changed: the agent\'s text stays, the typed one is held and offered back', async () => {
+    server.sessionNotes.set('v3', 'agent');
+    const note = mount(useSessionNote);
+    await note.show('v3', 'old');
+    await act(async () => { note.out.current.handleChange('mine'); });
+    await note.close();
+    await wait(5_000);
+    expect(server.sessionNotes.get('v3')).toBe('agent');
+    const again = mount(useSessionNote);
+    await again.show('v3', 'agent');
+    expect(again.out.current.note).toBe('mine\n\nagent');
+    await wait(5_000);
+    expect(server.sessionNotes.get('v3')).toBe('mine\n\nagent');
+    await again.close();
+  });
+
+  it('a task field: the same line changed by an agent: held with its banner, which the next key keeps and "Load latest" ends', async () => {
+    const disk = { text: 'old' };
+    const { field, ed, type, refresh } = await openTaskField('v-same', disk);
+    disk.text = 'agent';
+    await type('mine');
+    await wait(5_000);
+    expect(field.out.current.pendingExternal).toMatchObject({ kind: 'conflict' });
+    await type('mine, more'); // the page has not heard of the agent's text yet
+    await wait(5_000);
+    expect(field.out.current.pendingExternal).toMatchObject({ kind: 'conflict' });
+    expect(disk.text).toBe('agent');
+    await act(async () => { field.out.current.applyExternalChange(); });
+    expect(ed.md).toBe('agent');
+    await refresh();
+    await type('agent, and mine');
+    await wait(5_000);
+    expect(disk.text).toBe('agent, and mine');
+    await field.close();
+  });
+
+  for (const next of ['nothing', 'more']) {
+    it(`a save that landed and lost its answer is no conflict with itself (typed since: ${next})`, async () => {
+      server.sessionNotes.set('v4', 'old');
+      const disk = { text: 'old' };
+      const note = mount(useSessionNote);
+      await note.show('v4', 'old');
+      const f = await openTaskField(`v-lost-${next}`, disk);
+      server.loseAnswer = true;
+      await act(async () => { note.out.current.handleChange('typed'); });
+      await wait(1_050);
+      server.loseAnswer = true;
+      await f.type('typed');
+      await wait(550);
+      expect([server.sessionNotes.get('v4'), disk.text]).toEqual(['typed', 'typed']);
+      const want = next === 'more' ? 'typed on' : 'typed';
+      if (next === 'more') {
+        await act(async () => { note.out.current.handleChange(want); });
+        await f.type(want);
+      }
+      await note.close();
+      await f.field.close();
+      await wait(30_000);
+      expect([server.sessionNotes.get('v4'), disk.text]).toEqual([want, want]);
+      expect([heldDraft('session-note:v4'), heldDraft(`field:v-lost-${next}`)]).toEqual([undefined, undefined]);
+    });
+  }
+
+  it('a save out while the next one is typed: the older one refused after it says nothing, and never goes over it', async () => {
+    const disk = { text: 'old' };
+    const late: Array<() => void> = [];
+    let slow = true;
+    const save = async (body: string, expected?: string) => {
+      if (slow) { slow = false; await new Promise<void>((r) => { late.push(r); }); }
+      judge(disk.text, body, expected);
+      disk.text = body;
+      return { contentHash: computeContentHashClient(body) };
+    };
+    const field = mount((text: string) => useFieldContent('v-slow', text, save, { contentHash: computeContentHashClient(text) }));
+    await field.show('old');
+    const ed = liveEditor('old');
+    const type = async (t: string) => { ed.md = t; await act(async () => { field.out.current.onEditorUpdate(ed as never); }); await wait(600); };
+    await type('one');
+    await type('one two');
+    expect(disk.text).toBe('one two');
+    await act(async () => { late[0]!(); });
+    await wait(5_000);
+    expect(disk.text).toBe('one two');
+    expect(field.out.current).toMatchObject({ content: 'one two', saveStatus: 'saved', pendingExternal: null });
+    await field.close();
+  });
+
+  it('an older version read late, after the merge with it landed, takes nothing out of what is typed since', async () => {
+    const disk = { text: lines('one', 'three') };
+    const { field, type } = await openTaskField('v-late', disk);
+    const agent = lines('one, agent', 'three');
+    disk.text = agent;
+    await type(lines('one', 'three, mine'));
+    await wait(1_000);
+    expect(disk.text).toBe(lines('one, agent', 'three, mine'));
+    await type(lines('one, agent', 'three, mine, more'));
+    await field.show(agent);
+    await wait(5_000);
+    expect(disk.text).toBe(lines('one, agent', 'three, mine, more'));
+    expect(field.out.current.pendingExternal).toBeNull();
+    await field.close();
+
+    server.sessionNotes.set('v-late', agent);
+    const note = mount(useSessionNote);
+    await note.show('v-late', lines('one', 'three'));
+    await act(async () => { note.out.current.handleChange(lines('one', 'three, mine')); });
+    await wait(3_000);
+    expect(server.sessionNotes.get('v-late')).toBe(lines('one, agent', 'three, mine'));
+    await act(async () => { note.out.current.handleChange(lines('one, agent', 'three, mine, more')); });
+    await note.show('v-late', agent);
+    await wait(5_000);
+    expect(server.sessionNotes.get('v-late')).toBe(lines('one, agent', 'three, mine, more'));
+    await note.close();
   });
 });
 

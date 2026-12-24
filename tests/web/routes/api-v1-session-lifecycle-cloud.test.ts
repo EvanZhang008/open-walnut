@@ -363,6 +363,22 @@ describe('PATCH fast-accept (metadata patches survive a dead bridge)', () => {
     expect(await queuedSessionPatchCount()).toBe(0)
   })
 
+  it('the version of a note goes to the Mac that judges it, never into a patch kept for it', async () => {
+    bridgeRequestMock.mockResolvedValueOnce({ ok: true, result: { session: { claudeSessionId: SID } } })
+    await request(createApp()).patch(`/api/v1/sessions/${SID}`).send({ human_note: 'n', expectedHash: 'abc' })
+    expect(JSON.stringify(bridgeRequestMock.mock.calls)).toContain('"expectedHash":"abc"')
+    bridgeRequestMock.mockReset()
+    bridgeRequestMock.mockRejectedValue(new BridgeOfflineError('__local__'))
+    const kept = await request(createApp()).patch(`/api/v1/sessions/${SID}`).send({ human_note: 'n', expectedHash: 'abc' })
+    expect(kept.status).toBe(200)
+    expect(kept.body.session).not.toHaveProperty('expectedHash')
+    const { CONTROL_QUEUE_DIR } = await import('../../../src/constants.js')
+    const names = await fs.readdir(CONTROL_QUEUE_DIR)
+    const queued = await Promise.all(names.filter((n) => n.endsWith('.json')).map((n) => fs.readFile(`${CONTROL_QUEUE_DIR}/${n}`, 'utf8')))
+    expect(queued).toHaveLength(1)
+    expect(JSON.parse(queued[0]!).patch).toEqual({ human_note: 'n' })
+  })
+
   it('flush keeps the patch on transport failure and drops it on domain rejection', async () => {
     // Queue one patch via the route.
     bridgeRequestMock.mockRejectedValue(new BridgeOfflineError('__local__'))

@@ -63,7 +63,7 @@ describe('the last save of a text is kept until the server has it', () => {
 
   it('a kept one uses keepSaving, or a save built on it', () => {
     for (const [f, how] of Object.entries(KNOWN)) {
-      if (how === 'kept') expect(files.find((x) => x.f === f)!.src, f).toMatch(/\b(?:keepSaving|saveLeftText|flushRawNote)\(/);
+      if (how === 'kept') expect(files.find((x) => x.f === f)!.src, f).toMatch(/\b(?:keepSaving|keepSavingOver|saveLeftText|flushRawNote)\(/);
     }
     expect(files.find((x) => x.f === 'components/notes/raw-note-flush.ts')!.src).toMatch(/keepSaving\(/);
     expect(files.find((x) => x.f === 'components/notes/departed-note-save.ts')!.src).toMatch(/keepSaving\(/);
@@ -107,6 +107,33 @@ describe('the last save of a text is kept until the server has it', () => {
       const states = [...rest.matchAll(/\bsetContent\(([^;]*)\);/g)].map((m) => m[1]).filter((a) => a !== 'null').sort();
       expect(states, `${f}: pass outside text to ${show}; list only the editor's own text here`).toEqual([...own]);
     }
+  });
+
+  // A save that names no version goes over whatever another writer (an agent, another window) wrote since
+  // the text was read, and nobody is told. Every save of a person's text names the text it was made from:
+  // a hash as an argument of the save, or `expectedHash` in the body it sends.
+  it('a save of a person\'s text names the version it was made from', () => {
+    const code = files.map(({ f, src }) => ({ f, src: src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '') }));
+    const args = (src: string, from: number): string => {
+      let depth = 1;
+      let i = from;
+      for (; depth > 0 && i < src.length; i++) depth += '({['.includes(src[i]!) ? 1 : ')}]'.includes(src[i]!) ? -1 : 0;
+      return src.slice(from, i - 1);
+    };
+    const calls = (re: RegExp) => code.flatMap(({ f, src }) => [...src.matchAll(re)].map((m) => ({ f, args: args(src, m.index + m[0].length) })));
+    // The saves an editor makes, and the two hooks and the sender that carry them.
+    const saves = calls(/(?<!function |\.)\b(?:saveNoteContent|saveGlobalNotes|saveMemory|saveGlobalMemory|saveUserMemory|saveTaskText|useFieldContent|keepSavingOver)(?:<[^(]*>)?\(/g)
+      .filter(({ args: a }) => !/^\s*\w+: /.test(a)); // a declaration
+    expect(saves.length).toBeGreaterThan(12);
+    expect(saves.filter(({ args: a }) => !/hash/i.test(a)), 'pass the hash of the text the edit was made from').toEqual([]);
+    // A session's note is a field of its patch, and a new text route is a PUT or PATCH of `content`.
+    const bodies = [...calls(/\bupdateSession\(/g).filter(({ args: a }) => /\bhuman_note\b/.test(a)), ...calls(/\bapi(?:Put|Patch)(?:<[^(]*>)?\(/g).filter(({ args: a }) => /\{ content\b/.test(a))];
+    expect(bodies.length).toBeGreaterThan(4);
+    expect(bodies.filter(({ args: a }) => !/\bexpectedHash\b/.test(a)), 'send expectedHash (src/core/text-version.ts)').toEqual([]);
+    // keepSaving itself knows no version: only these use it, each with the hash in the save it is given.
+    expect([...new Set(calls(/\bkeepSaving(?:<[^(]*>)?\(/g).map(({ f }) => f))].sort(), 'use keepSavingOver').toEqual([
+      'api/keep-saving.ts', 'components/notes/departed-note-save.ts', 'components/notes/raw-note-flush.ts',
+    ]);
   });
 
   it('a kept one swallows no failure of a save', () => {

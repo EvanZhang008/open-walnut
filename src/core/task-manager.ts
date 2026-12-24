@@ -25,6 +25,7 @@ import { initDirectories } from './init.js';
 import { getConfig, updateConfig } from './config-manager.js';
 import { bus, EventNames } from './event-bus.js';
 import { appendNoteEntry, appendToSections, datedEntry, linesLeftOut, replaceKeepingEntries, splitNote } from './note-sections.js';
+import { textMoved, type TextMovedError } from './text-version.js';
 import { VALID_PRIORITIES as VALID_PRIORITIES_ARRAY, READ_MARKER_KEYS, PIN_TIER_POLICY, RETIRED_PIN_TIERS, migrateFocusTier, defaultWaitUntil, keepPluginRunMarker, withPluginRunMarker, PLUGIN_RUN_TAG, type Task, type TaskStore, type TaskStatus, type TaskPhase, type TaskPriority, type TaskSource, type DashboardData, type ProjectRecord, type TaskGroupRecord, type CustomTierRecord, type SyncHold, type TaskRawPatch, TASK_TEXT_FIELDS } from './types.js';
 import { applyPhase, deriveStatusFromPhase, phaseFromStatus, VALID_PHASES, TERMINAL_PHASES, HELD_PHASES, withCompletion, phaseWriteFields } from './phase.js';
 import { isMainAgentTask } from './org/main-stays-active.js';
@@ -7226,9 +7227,10 @@ export async function appendConversationLog(idPrefix: string, entry: string): Pr
  * stay as they were, unless `content` carries the kept header itself (note-sections.ts replaceKeepingEntries);
  * the entry lines such a content leaves out go to the memory folder's left-out file first, and a replace that
  * cannot keep them writes nothing. The entries it is judged against are the ones the write replaces: a note
- * that changed between the read and the write is read again.
+ * that changed between the read and the write is read again. `expectedHash`: the note the edit was made from
+ * (text-version.ts); another one there is a TextMovedError.
  */
-export async function updateNote(idPrefix: string, content: string, opts: { keepEntries?: boolean } = {}): Promise<{ task: Task }> {
+export async function updateNote(idPrefix: string, content: string, opts: { keepEntries?: boolean; expectedHash?: unknown } = {}): Promise<{ task: Task }> {
   // getTask resolves the prefix (and throws on none / ambiguous); the write is
   // one row. Push stays outside the lock to avoid self-deadlock.
   const target = await getTask(idPrefix);
@@ -7244,10 +7246,15 @@ export async function updateNote(idPrefix: string, content: string, opts: { keep
       }
     }
     let moved: string | undefined;
+    let refused: TextMovedError | null = null;
     ({ task: written } = await updateTaskRaw(target.id, (current) => {
+      // The stored text is the masked one: a repeat of a save finds that.
+      refused = textMoved(current.note, next, opts.expectedHash) && textMoved(current.note, maskTaskText(target.id, 'note', next), opts.expectedHash);
+      if (refused) return null;
       if (opts.keepEntries && (current.note ?? '') !== base) { moved = current.note ?? ''; return null; }
       return { note: maskTaskText(target.id, 'note', next), updated_at: new Date().toISOString() };
     }));
+    if (refused) throw refused;
     if (moved === undefined) break;
     if (attempt >= 3) throw new Error('The note kept changing while it was being replaced; nothing was written. Read it and write again.');
     base = moved;
@@ -7302,9 +7309,9 @@ export async function compareAndSetNote(
 }
 
 /**
- * Set/update the description field on a task by partial ID match.
+ * Set/update the description field on a task by partial ID match. `expectedHash`: as in updateNote.
  */
-export async function updateDescription(idPrefix: string, content: string): Promise<{ task: Task }> {
+export async function updateDescription(idPrefix: string, content: string, expectedHash?: unknown): Promise<{ task: Task }> {
   // Lock-internal: validate + persist. Push moved outside lock to avoid self-deadlock.
   const task = await withWriteLock(async () => {
     const store = await readStore();
@@ -7320,6 +7327,8 @@ export async function updateDescription(idPrefix: string, content: string): Prom
     }
 
     const t = matches[0];
+    const refused = textMoved(t.description, content, expectedHash);
+    if (refused) throw refused;
     runPluginContentValidation(t, 'description', content);
     t.description = content;
     t.updated_at = new Date().toISOString();
@@ -7337,9 +7346,9 @@ export async function updateDescription(idPrefix: string, content: string): Prom
 }
 
 /**
- * Set/update the summary field on a task by partial ID match.
+ * Set/update the summary field on a task by partial ID match. `expectedHash`: as in updateNote.
  */
-export async function updateSummary(idPrefix: string, content: string, source: { sessionId?: string } = {}): Promise<{ task: Task }> {
+export async function updateSummary(idPrefix: string, content: string, source: { sessionId?: string; expectedHash?: unknown } = {}): Promise<{ task: Task }> {
   // Lock-internal: validate + persist. Push moved outside lock to avoid self-deadlock.
   const task = await withWriteLock(async () => {
     const store = await readStore();
@@ -7358,6 +7367,8 @@ export async function updateSummary(idPrefix: string, content: string, source: {
     runPluginContentValidation(t, 'summary', content);
     // Only a real text change names a writer (or clears one): the same words keep their author.
     content = maskTaskText(t.id, 'summary', content);
+    const refused = textMoved(t.summary, content, source.expectedHash);
+    if (refused) throw refused;
     if (t.summary !== content) {
       const sid = source.sessionId?.trim();
       if (sid) t.summary_session_id = sid;

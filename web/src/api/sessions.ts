@@ -666,7 +666,7 @@ export interface WorkflowProgressSnapshot {
   }[];
 }
 
-export async function updateSession(sessionId: string, updates: { title?: string; human_note?: string; archived?: boolean; archive_reason?: string; mode?: string; output_mode?: import('@open-walnut/core').SessionOutputMode; pinned_messages?: import('@/types/session').SessionPinnedMessage[]; thread_anchors?: import('@/types/session').SessionThreadAnchor[]; thread_meta?: import('@/types/session').SessionThreadMetaPatch[]; passage_comments?: import('@/types/session').SessionPassageComment[] }): Promise<SessionRecord> {
+export async function updateSession(sessionId: string, updates: { title?: string; human_note?: string; /** The hash of the note `human_note` was made from: another one there is a 409 with it. */ expectedHash?: string; archived?: boolean; archive_reason?: string; mode?: string; output_mode?: import('@open-walnut/core').SessionOutputMode; pinned_messages?: import('@/types/session').SessionPinnedMessage[]; thread_anchors?: import('@/types/session').SessionThreadAnchor[]; thread_meta?: import('@/types/session').SessionThreadMetaPatch[]; passage_comments?: import('@/types/session').SessionPassageComment[] }): Promise<SessionRecord> {
   const res = await apiPatch<{ session: SessionRecord }>(`/api/sessions/${sessionId}`, updates);
   seedSessionStatus(res.session, 'rest:session');
   seedSessionTitle(res.session);

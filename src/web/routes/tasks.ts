@@ -54,6 +54,8 @@ import {
   type BatchTaskOutcome,
   type SlimTask,
 } from '../../core/task-manager.js'
+import { TextMovedError } from '../../core/text-version.js'
+import { computeContentHash } from '../../utils/file-ops.js'
 import { noteLeftOutOf } from '../../core/artifacts/node-memory.js'
 import {
   bulkGetFromTasks,
@@ -2050,16 +2052,25 @@ tasksRouter.post('/:id/notes', async (req: Request, res: Response, next: NextFun
   }
 })
 
+/** A save that names the text it was made from (`expectedHash`), refused: 409 with the text there now. */
+function sendTextMoved(res: Response, err: unknown): boolean {
+  if (!(err instanceof TextMovedError)) return false
+  res.status(409).json({ error: err.message, ...err.answer })
+  return true
+}
+
+// The three setters below take an optional `expectedHash` (core/text-version.ts) and answer with the
+// `contentHash` of the text as stored, which can differ from the one sent (a masked secret).
 // PUT /api/tasks/:id/note — replace entire note
 tasksRouter.put('/:id/note', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const id = param(req.params.id)
     // keep_entries: the writer is not the person editing the note (an agent's task_note_write): the kept entries stay.
-    const { content, keep_entries: keepEntries } = req.body as { content: string; keep_entries?: boolean }
-    const result = await updateNote(id, content, { keepEntries: keepEntries === true })
-    res.json({ ...result, ...(await noteLeftOutOf(result.task.id)) })
+    const { content, keep_entries: keepEntries, expectedHash } = req.body as { content: string; keep_entries?: boolean; expectedHash?: unknown }
+    const result = await updateNote(id, content, { keepEntries: keepEntries === true, expectedHash })
+    res.json({ ...result, contentHash: computeContentHash(result.task.note ?? ''), ...(await noteLeftOutOf(result.task.id)) })
   } catch (err) {
-    next(err)
+    if (!sendTextMoved(res, err)) next(err)
   }
 })
 
@@ -2067,11 +2078,11 @@ tasksRouter.put('/:id/note', async (req: Request, res: Response, next: NextFunct
 tasksRouter.put('/:id/description', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const id = param(req.params.id)
-    const { content } = req.body as { content: string }
-    const result = await updateDescription(id, content)
-    res.json(result)
+    const { content, expectedHash } = req.body as { content: string; expectedHash?: unknown }
+    const result = await updateDescription(id, content, expectedHash)
+    res.json({ ...result, contentHash: computeContentHash(result.task.description ?? '') })
   } catch (err) {
-    next(err)
+    if (!sendTextMoved(res, err)) next(err)
   }
 })
 
@@ -2079,15 +2090,15 @@ tasksRouter.put('/:id/description', async (req: Request, res: Response, next: Ne
 tasksRouter.put('/:id/summary', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const id = param(req.params.id)
-    const { content } = req.body as { content: string }
+    const { content, expectedHash } = req.body as { content: string; expectedHash?: unknown }
     const { trustedCallerSessionId } = await import('../../core/sessions/session-send-core.js')
     const raw = req.headers['x-walnut-caller-sid']
     // A resolved session caller is the writer; a person or an unresolved header leaves it unknown.
     const sessionId = await trustedCallerSessionId((Array.isArray(raw) ? raw[0] : raw)?.trim() || undefined)
-    const result = await updateSummary(id, content, { sessionId })
-    res.json(result)
+    const result = await updateSummary(id, content, { sessionId, expectedHash })
+    res.json({ ...result, contentHash: computeContentHash(result.task.summary ?? '') })
   } catch (err) {
-    next(err)
+    if (!sendTextMoved(res, err)) next(err)
   }
 })
 

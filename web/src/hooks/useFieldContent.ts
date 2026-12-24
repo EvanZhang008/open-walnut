@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { Editor } from '@tiptap/core';
 import { markdownKeepingSource } from '@/components/notes/editor-keep-source';
-import { keepSaving, stopSaving, unsavedText } from '@/api/keep-saving';
+import { keepSavingOver, movedText, stopSaving, unsavedText } from '@/api/keep-saving';
 import { WriteSuperseded } from '@/api/write-retry';
 import { forgetHeld, heldDraft, setHeld } from '@/hooks/useNoteGone';
 import type { PendingExternalChange } from '@/hooks/useNoteContent';
@@ -22,13 +22,11 @@ const saveKey = (key: string | null) => (key === null ? null : `field:${key}`);
  * Unlike useNoteContent it has NO frontmatter handling. Save is debounced
  * autosave (matches /notes), replacing the old manual Edit/Save button flow.
  *
- * OPTIMISTIC LOCK (opt-in, via `opts.contentHash`): a field that is ALSO editable
- * somewhere else — a memory .md file, reachable both from /memory and from the
- * Files panel — is not safe as last-write-wins, because the loser of the race is
- * a change this editor never showed. When the caller supplies the hash of the
- * bytes it loaded, it rides every write; the server answers 409 on a mismatch and
- * `opts.onConflict` is called so the page can re-read. Without it the last write
- * wins on the server (a task description has no hash).
+ * OPTIMISTIC LOCK (`opts.contentHash`): a field is ALSO written somewhere else (a memory .md file
+ * from the Files panel, a task's note by an agent), so last-write-wins is not safe: the loser of the
+ * race is a change this editor never showed. The hash of the text the caller loaded rides every write
+ * and the server answers 409 on a mismatch. A 409 that carries the text there now (a task's fields) is
+ * merged at once; else `opts.onConflict` is called so the page can re-read.
  *
  * CHANGED ELSEWHERE while text here is unsaved: `initial` comes in new, and the two are merged
  * three ways and saved. The same lines changed: the text stays in the editor, held
@@ -47,7 +45,7 @@ export function useFieldContent(
   initial: string,
   save: (body: string, expectedHash?: string) => Promise<{ contentHash?: string } | unknown>,
   opts: {
-    /** Lock token of `initial`. Absent ⇒ last-write-wins (unchanged behaviour). */
+    /** Lock token of `initial`. Absent ⇒ last-write-wins. */
     contentHash?: string | null;
     /** The write was refused because the file moved under us — re-read upstream. */
     onConflict?: () => void;
@@ -74,8 +72,10 @@ export function useFieldContent(
   const savedRef = useRef<string>(initial); // last value we persisted / loaded
   /** Lock token for what is on disk: the caller's on load, ours after a write. */
   const hashRef = useRef<string | undefined>(opts.contentHash ?? undefined);
-  /** Every text sent for this field: one of them coming back as `initial` is an echo, not a change. */
+  /** Every text of this editor sent for this field: what is typed now contains it, so met again it is no one else's change. */
   const sentRef = useRef(new Set<string>());
+  /** Versions this editor was already past: one that comes in as `initial` is a late read, not a change. */
+  const pastRef = useRef(new Set<string>());
   /** Counts the sends: only the newest says what the field's state is. */
   const sendSeqRef = useRef(0);
   const onConflictRef = useRef(opts.onConflict);
@@ -83,6 +83,8 @@ export function useFieldContent(
   /** The caller's newest value. */
   const latestRef = useRef({ text: initial, hash: opts.contentHash ?? undefined });
   latestRef.current = { text: initial, hash: opts.contentHash ?? undefined };
+  /** The version the banner asks about: a refused save can bring one newer than the caller's. */
+  const theirsRef = useRef<{ text: string; hash: string | undefined } | null>(null);
 
   const DEBOUNCE_MS = 500;
 
@@ -96,6 +98,13 @@ export function useFieldContent(
     const ed = editorRef.current;
     if (text !== null && ed && !ed.isDestroyed) showInEditor(ed, text);
     setContent(text);
+  };
+  /** What is typed is an edit of this version from now on. */
+  const moveTo = (text: string, hash: string | undefined) => {
+    if (hashRef.current) pastRef.current.add(hashRef.current);
+    if (hash) pastRef.current.delete(hash);
+    savedRef.current = text;
+    hashRef.current = hash;
   };
   /** The editor's text now, or null when none can say. */
   const editorText = (): string | null => {
@@ -112,8 +121,9 @@ export function useFieldContent(
     const seq = ++sendSeqRef.current;
     const sent = sentRef.current;
     sent.add(md.trim());
-    keepSaving(saveKey(field)!, md, 'a text field', () => write(md, hash))
-      .then((res) => {
+    const gone = () => goneRef.current || keyRef.current !== field;
+    keepSavingOver(saveKey(field)!, { text: md, base, hash }, 'a text field', write, { ours: (t) => sent.has(t.trim()), alone: gone })
+      .then(({ answer: res, text: landed }) => {
         // A text of this editor held meanwhile (an earlier visit's save gave up) is in the one that landed.
         const held = heldDraft(saveKey(field)!);
         if (held && sent.has(held.md.trim())) forgetHeld(saveKey(field)!);
@@ -122,8 +132,8 @@ export function useFieldContent(
         const next = (res as { contentHash?: string } | undefined)?.contentHash;
         const newest = sendSeqRef.current === seq;
         if (!newest && !next) return;
-        savedRef.current = md;
-        if (next) hashRef.current = next;
+        if (next && hashRef.current !== hash && hashRef.current !== next) return; // a newer version came in meanwhile
+        moveTo(landed, next ?? hashRef.current);
         // Typed on meanwhile: still unsaved, and its own save is out or due.
         if (!newest || timerRef.current) return;
         dirtyRef.current = false;
@@ -134,11 +144,12 @@ export function useFieldContent(
         // change consumes it), so leaving state on the pre-edit seed meant the
         // FIRST write from another surface was applied here and then swallowed by
         // the editor — stale text that the next autosave wrote back over it.
-        setContent(md);
+        if (landed === md) setContent(md);
+        else show(landed); // merged while another field was shown
       })
       .catch((err) => {
         if (err instanceof WriteSuperseded) return;
-        if (goneRef.current || keyRef.current !== field) {
+        if (gone()) {
           // No editor holds it any more: kept for when the field is opened again. A newer text of
           // it on its way looks after itself.
           if (unsavedText(saveKey(field)) !== undefined) return;
@@ -152,6 +163,9 @@ export function useFieldContent(
           if (sendSeqRef.current === seq) saveSoon();
           return;
         }
+        const theirs = movedText(err);
+        if (theirs) { reconcile(editorText() ?? md, theirs); return; }
+        if (conflict) pastRef.current.delete((err as { body?: { currentHash?: string } }).body?.currentHash ?? '');
         setSaveStatus('error');
         // 409: the bytes on disk are not the bytes we edited. The text stays unsaved, and the
         // caller's re-read (onConflict) brings the other version in to be merged. Deliberately do
@@ -162,11 +176,12 @@ export function useFieldContent(
   }, []);
 
   /** `ours`, unsaved, meets the newest version: merged and sent, or held with its banner. */
-  const reconcile = useLeanCallback((ours: string) => {
+  const reconcile = useLeanCallback((ours: string, newest = latestRef.current) => {
     const field = keyRef.current!;
-    const { text: theirs, hash } = latestRef.current;
-    const merge = threeWayMerge(savedRef.current, ours, theirs);
+    const { text: theirs, hash } = newest;
+    const merge = threeWayMerge(sentRef.current.has(theirs.trim()) ? theirs : savedRef.current, ours, theirs);
     if (!merge.ok) {
+      theirsRef.current = newest;
       stopSaving(saveKey(field)!); // a save still being tried again would write over what the banner asks about
       dirtyRef.current = false;
       setHeld(saveKey(field)!, { md: ours, base: savedRef.current, hash: hashRef.current ?? null, stillThere: true });
@@ -177,8 +192,7 @@ export function useFieldContent(
     }
     forgetHeld(saveKey(field)!);
     if (pendingRef.current) showPending(null);
-    savedRef.current = theirs;
-    hashRef.current = hash;
+    moveTo(theirs, hash);
     dirtyRef.current = merge.merged !== theirs;
     show(merge.merged);
     if (dirtyRef.current) { setSaveStatus('saving'); send(merge.merged, save); } else setSaveStatus('saved');
@@ -188,8 +202,11 @@ export function useFieldContent(
   useEffect(() => {
     const now = latestRef.current;
     if (key === keyRef.current && (dirtyRef.current || pendingRef.current)) {
-      const news = now.hash ? now.hash !== hashRef.current
-        : now.text.trim() !== savedRef.current.trim() && !sentRef.current.has(now.text.trim());
+      const own = sentRef.current.has(now.text.trim());
+      const news = now.hash ? now.hash !== hashRef.current && !pastRef.current.has(now.hash)
+        : now.text.trim() !== savedRef.current.trim() && !own;
+      // Its own save, heard of before its answer: what is typed since goes on from it.
+      if (news && own && !pendingRef.current) { moveTo(now.text, now.hash); if (!timerRef.current) saveSoon(); return; }
       const ours = editorText() ?? heldDraft(saveKey(key)!)?.md;
       if (news && ours != null) reconcile(ours);
       return;
@@ -201,6 +218,7 @@ export function useFieldContent(
     const sending = unsavedText(saveKey(key));
     sentRef.current = new Set(sending === undefined ? [] : [sending.trim()]); // shown, so what is typed contains it
     const held = key && sending === undefined ? heldDraft(saveKey(key)!) : undefined;
+    pastRef.current = new Set();
     savedRef.current = held?.base ?? initial;
     hashRef.current = held ? held.hash ?? undefined : now.hash;
     setSaveStatus('idle');
@@ -214,7 +232,7 @@ export function useFieldContent(
       timerRef.current = null;
       const md = editorText();
       if (md === null) { setSaveStatus('idle'); return; }
-      if (pendingRef.current) { reconcile(md); return; } // held: this edit may have made it merge
+      if (pendingRef.current) { reconcile(md, theirsRef.current ?? undefined); return; } // held: this edit may have made it merge
       if (md === savedRef.current) { dirtyRef.current = false; setSaveStatus('saved'); return; }
       send(md, save);
     }, DEBOUNCE_MS);
@@ -250,9 +268,10 @@ export function useFieldContent(
     forgetHeld(saveKey(keyRef.current)!);
     showPending(null);
     dirtyRef.current = false;
-    savedRef.current = latestRef.current.text;
-    hashRef.current = latestRef.current.hash;
-    show(latestRef.current.text);
+    const { text, hash } = theirsRef.current ?? latestRef.current;
+    moveTo(text, hash);
+    sentRef.current = new Set(); // the words let go of are in no text from here on
+    show(text);
     setSaveStatus('idle');
   }, []);
 

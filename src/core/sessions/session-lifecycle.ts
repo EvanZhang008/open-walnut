@@ -31,6 +31,7 @@ import { endedByPerson } from './ended-since.js';
 import { isHostAwayError } from '../hosts/remote-read-error.js';
 import { providerHistoryOptions } from './history-copy-first.js';
 import { keepStoreWork } from '../../lib/kept-work.js';
+import { textMoved, type TextMovedError } from '../text-version.js';
 
 // ── Shared helpers (moved from src/web/routes/sessions.ts) ──────────────────
 
@@ -321,6 +322,8 @@ export interface SessionPatchInput {
   title?: unknown;
   activity?: unknown;
   human_note?: unknown;
+  /** The note `human_note` was made from (text-version.ts); another one there is a 409 with it. */
+  expectedHash?: unknown;
   archived?: unknown;
   archive_reason?: unknown;
   mode?: unknown;
@@ -666,7 +669,7 @@ export function normalizeThreadAnchors(value: unknown): import('../types.js').Se
  */
 export async function patchSession(sessionId: string, input: SessionPatchInput): Promise<SessionRecord> {
   const {
-    title, activity, human_note, archived, archive_reason, mode, output_mode,
+    title, activity, human_note, expectedHash, archived, archive_reason, mode, output_mode,
     pinned_messages, thread_anchors, thread_meta, passage_comments,
   } = input;
 
@@ -695,10 +698,15 @@ export async function patchSession(sessionId: string, input: SessionPatchInput):
   if (metaPatches && mode !== undefined) {
     throw new SessionControlError('thread_meta cannot be combined with mode', 400);
   }
+  const versioned = human_note !== undefined && typeof expectedHash === 'string' && expectedHash !== '';
+  if (versioned && (mode !== undefined || thread_meta !== undefined || thread_anchors !== undefined)) {
+    // Each of those writes the row its own way, so the note could not be judged in the same write.
+    throw new SessionControlError('expectedHash cannot be combined with mode, thread_meta or thread_anchors', 400);
+  }
   // NOTE: an empty patch is tolerated (no-op update) — the web PATCH has always
   // accepted it. The v1 route layers its own at-least-one-field 400 on top.
 
-  const { getSessionByClaudeId, updateSessionRecord, emitSessionStatusChanged } = await import('../session-tracker.js');
+  const { getSessionByClaudeId, updateSessionRecord, updateSessionRecordConditionally, emitSessionStatusChanged } = await import('../session-tracker.js');
   const existingRecord = await getSessionByClaudeId(sessionId);
   if (!existingRecord) throw new SessionControlError('session not found', 404);
 
@@ -741,6 +749,15 @@ export async function patchSession(sessionId: string, input: SessionPatchInput):
     // Anchors, then the meta upsert + follow-up reopen, then prune: ONE record
     // write inside the per-session thread chain (listeners notified after it).
     updated = await writeThreadFieldsAsClient(sessionId, updates, metaPatches, (u) => updateSessionRecord(sessionId, u));
+  } else if (versioned) {
+    let refused: TextMovedError | null = null;
+    const written = await updateSessionRecordConditionally(sessionId, updates, (current) => {
+      refused = textMoved(current.human_note, human_note as string, expectedHash);
+      return !refused;
+    }, { judgeStub: true });
+    if (refused) throw new SessionControlError((refused as TextMovedError).message, 409, (refused as TextMovedError).answer);
+    if (!written) throw new SessionControlError('session not found', 404);
+    updated = written;
   } else {
     updated = await updateSessionRecord(sessionId, updates);
   }

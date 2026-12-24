@@ -1,7 +1,7 @@
-import { useCallback } from 'react';
-import type { Task } from '@open-walnut/core';
+import { useCallback, useMemo } from 'react';
 import { MarkdownEditorPanel } from '@/components/notes/MarkdownEditorPanel';
 import { useFieldContent } from '@/hooks/useFieldContent';
+import { computeContentHashClient } from '@/utils/content-hash';
 import { useNavigate } from 'react-router-dom';
 
 /**
@@ -10,7 +10,8 @@ import { useNavigate } from 'react-router-dom';
  * (no Edit/Save buttons) via useFieldContent; wikilink/#tag enabled (links into
  * the vault, though the task itself isn't reverse-indexed).
  *
- * The task field is a flat markdown string (no frontmatter, no contentHash), so
+ * A save names the version it was made from (useFieldContent), so it never goes over an
+ * agent's newer text. The field is a flat markdown string (no frontmatter), so
  * raw-mode flush isn't offered here — just the rendered editor + width toggle.
  */
 export function TaskFieldEditor({
@@ -23,15 +24,17 @@ export function TaskFieldEditor({
   taskId: string;
   field: 'description' | 'note';
   value: string;
-  save: (taskId: string, body: string) => Promise<Task>;
+  save: (taskId: string, body: string, expectedHash: string | undefined) => Promise<{ contentHash: string }>;
   placeholder?: string;
 }) {
   const navigate = useNavigate();
-  const doSave = useCallback((body: string) => save(taskId, body), [save, taskId]);
+  const doSave = useCallback((body: string, expectedHash?: string) => save(taskId, body, expectedHash), [save, taskId]);
+  const contentHash = useMemo(() => computeContentHashClient(value), [value]);
   const { content, saveStatus, onEditorUpdate, pendingExternal, applyExternalChange } = useFieldContent(
     `${taskId}:${field}`,
     value,
     doSave,
+    { contentHash },
   );
 
   return (

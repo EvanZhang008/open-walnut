@@ -307,6 +307,9 @@ sessionLifecycleV1Router.patch('/sessions/:id', async (req: Request, res: Respon
       ...(body.thread_anchors !== undefined ? { thread_anchors: body.thread_anchors } : {}),
       ...(body.thread_meta !== undefined ? { thread_meta: body.thread_meta } : {}),
     }
+    // The note's version goes to whoever writes it now, never into a patch kept for the Mac: that one is
+    // applied by arrival, and an older Mac refuses a kept patch with a field it does not know.
+    const versioned = body.expectedHash !== undefined && body.human_note !== undefined ? { ...patch, expectedHash: body.expectedHash } : patch
     // The core tolerates an empty patch; the route requires at least one field
     // so a client bug (empty body) fails loudly instead of no-opping.
     if (Object.keys(patch).length === 0) {
@@ -358,7 +361,7 @@ sessionLifecycleV1Router.patch('/sessions/:id', async (req: Request, res: Respon
         return
       }
       const { callPrimaryControl } = await import('./v1-control-relay.js')
-      const reply = await callPrimaryControl('patch', sessionId, patch, 20_000)
+      const reply = await callPrimaryControl('patch', sessionId, versioned, 20_000)
       if (reply.ok) {
         res.status(200).json(reply.result)
         return
@@ -374,7 +377,7 @@ sessionLifecycleV1Router.patch('/sessions/:id', async (req: Request, res: Respon
       return
     }
     const { patchSession } = await import('../../core/sessions/session-lifecycle.js')
-    await runLocal(res, next, 200, async () => ({ session: await patchSession(sessionId, patch) }))
+    await runLocal(res, next, 200, async () => ({ session: await patchSession(sessionId, versioned) }))
   } catch (err) {
     next(err)
   }

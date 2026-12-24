@@ -1,5 +1,6 @@
 import { ApiError, apiGet, apiPost, apiPatch, apiPut, apiDelete } from './client';
 import { forThisWindow } from './test-run';
+import { computeContentHashClient } from '@/utils/content-hash';
 import type { Task, DashboardData, QuickTaskParse } from '@open-walnut/core';
 import {
   seedTaskSessionStatuses,
@@ -421,20 +422,19 @@ export async function addNote(id: string, content: string): Promise<Task> {
   return seedTask(res.task);
 }
 
-export async function updateNote(id: string, content: string): Promise<Task> {
-  const res = await apiPut<{ task: Task }>(`/api/tasks/${id}/note`, { content });
-  return seedTask(res.task);
+/**
+ * A task's text, saved over the version the edit was made from (`expectedHash`: the content hash of that
+ * text). Another text there is a 409 with it (keep-saving.ts movedText). Answers with the hash of the text
+ * as stored; a server from before that answers none, and stored it as sent.
+ */
+async function saveTaskText(id: string, field: 'note' | 'description' | 'summary', content: string, expectedHash: string | undefined): Promise<{ contentHash: string }> {
+  const res = await apiPut<{ task: Task; contentHash?: string }>(`/api/tasks/${id}/${field}`, { content, expectedHash });
+  await seedTask(res.task);
+  return { contentHash: res.contentHash ?? computeContentHashClient(content) };
 }
-
-export async function updateDescription(id: string, content: string): Promise<Task> {
-  const res = await apiPut<{ task: Task }>(`/api/tasks/${id}/description`, { content });
-  return seedTask(res.task);
-}
-
-export async function updateSummary(id: string, content: string): Promise<Task> {
-  const res = await apiPut<{ task: Task }>(`/api/tasks/${id}/summary`, { content });
-  return seedTask(res.task);
-}
+export const updateNote = (id: string, content: string, expectedHash: string | undefined) => saveTaskText(id, 'note', content, expectedHash);
+export const updateDescription = (id: string, content: string, expectedHash: string | undefined) => saveTaskText(id, 'description', content, expectedHash);
+export const updateSummary = (id: string, content: string, expectedHash: string | undefined) => saveTaskText(id, 'summary', content, expectedHash);
 
 export async function addSubtask(id: string, title: string): Promise<Task> {
   const res = await apiPost<{ task: Task }>(`/api/tasks/${id}/subtasks`, { title });
