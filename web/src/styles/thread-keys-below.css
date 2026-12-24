@@ -115,16 +115,16 @@
 /* Greyed in place: one ground from edge to edge, and "Acknowledged" at its keys instead of the status it had. */
 /* The pinned rows keep a ground of their own, the stay's: the words scroll under them, never through them. */
 .org-thread.is-keys-below .org-thread-box:is([data-ack-stay-box], [data-grey]) > .org-thread-entry-meta,
-.org-thread.is-keys-below[data-ack-stay] .org-thread-box > .org-thread-entry-meta,
+.org-thread.is-keys-below[data-ack-stay] .org-thread-box:not(:where([data-waits])) > .org-thread-entry-meta,
 .org-thread.is-keys-below[data-ack-stay] > .org-thread-head,
 .org-thread.is-keys-below[data-ack-stay] > .ask-card > .ask-card-question { background-color: var(--ack-stay-ground) !important; }
-.org-thread.is-keys-below :is([data-ack-stay-box], [data-grey], [data-ack-stay] *) > .org-thread-entry-meta::before { background: linear-gradient(transparent, var(--ack-stay-ground)) !important; }
+.org-thread.is-keys-below :is([data-ack-stay-box], [data-grey], [data-ack-stay] :not(:where([data-waits]))) > .org-thread-entry-meta::before { background: linear-gradient(transparent, var(--ack-stay-ground)) !important; }
 /* What he did stands in the row's own flow, where the keys were, and takes the status's place too: no hole, nothing over anything. */
 :is(.org-thread.is-keys-below, .thread-decision-only) .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label) > .org-conversation-status { display: none; }
 /* The card greyed whole: a message of it that is not the pressed one has no status and no key to read it by either, and what is left takes the place; the card's black key goes, its room to the field.
    A card another's write took keeps their room instead (below): he pressed nothing, so nothing may move. */
 .org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) .org-thread-box-end > :is(.org-thread-entry-ack, .org-thread-box-menu),
-.org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) .org-thread-entry-meta > .org-conversation-status,
+.org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) .org-thread-entry-meta:not(:where([data-waits] *)) > .org-conversation-status,
 .org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) :is(.org-thread-actions, .ask-card-answer) > .org-thread-ack-all { display: none; }
 /* A decision he answered keeps its choices, the one he picked marked (thread-stay-field.css), whatever stands after them. */
 .org-thread.is-keys-below .org-thread-box-choices .org-answer-options { visibility: visible; }

@@ -255,7 +255,7 @@ describe('every surface draws the formal thread', () => {
     expect(row).toMatch(/\{\(open \|\| edit\.editing\) && \(\s*<div id=\{id\} className="org-thread-description"/)
     const boxes = read('web/src/components/org/thread-card-boxes.tsx')
     expect(boxes).toContain('const formal = useCardNames() && !compact;')
-    expect(boxes).toContain('formal ? withDescription(all, described)')
+    expect(boxes).toContain('formal ? withDescription(given, described)')
     // Decided once per card and handed to its head and its boxes (review r1, P3).
     const node = read('web/src/components/org/OrgThreads.tsx')
     expect(node).toContain('cardDescriptionOf(t)')

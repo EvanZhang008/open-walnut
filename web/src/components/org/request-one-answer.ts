@@ -7,6 +7,8 @@
  * one keeps its own key: nothing is read without his press. Pure.
  */
 import type { OrgThreadMessage } from '@/api/org-threads';
+import type { OrgThread } from '@/api/org-threads';
+import { storedOwn, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
 import { flat, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
 type Box = CardBox<OrgThreadMessage>;
@@ -19,11 +21,20 @@ function shownIn(all: readonly Box[]): Map<Box, Box> {
     const k = `${b.at}\n${flat(b.text)}`;
     same.set(k, [...(same.get(k) ?? []), b]);
   }
+  // Words stored under one message as said at work, and under the next as its answer a second or two later, are that answer.
+  const answers = [...same.values()].flat().filter((b) => b.filed !== 'work');
+  for (const [k, twins] of same) {
+    if (!twins.every((b) => b.filed === 'work')) continue;
+    const said = flat(twins[0]!.text!);
+    const as = answers.find((b) => b.at >= twins[0]!.at && flat(b.text!) === said) ?? answers.find((b) => flat(b.text!) === said);
+    if (as) { same.delete(k); const at = `${as.at}\n${said}`; same.set(at, [...same.get(at)!, ...twins]); }
+  }
   const out = new Map<Box, Box>();
   for (const twins of same.values()) {
     if (twins.length < 2) continue;
     const byAsked = [...twins].sort((a, b) => (a.asked ?? a.at).localeCompare(b.asked ?? b.at));
-    const whole = byAsked[byAsked.length - 1]!;
+    // In a box the card itself draws, before one filled from the thread's store: that one may be read and behind Load earlier.
+    const whole = [...byAsked].reverse().find((b) => !b.filed) ?? byAsked[byAsked.length - 1]!;
     for (const b of twins) if (b !== whole) out.set(b, whole);
   }
   return out;
@@ -41,6 +52,16 @@ export function oneAnswerOnce<B extends CardBoxes<OrgThreadMessage>>(boxes: B): 
     return also.has(b) ? { ...b, also: also.get(b)! } : b;
   };
   return { ...boxes, open: boxes.open.map(one), earlier: boxes.earlier.map(one) };
+}
+
+/**
+ * A card's boxes as its Requests draw them: each of his messages with the answer of its own, each update in the question it answers, each read question with the
+ * answer the thread keeps under it, and then each answer whole in one place. In this order: an answer put in after
+ * the look for twins stood there a second time, beside the update that said it (2026-12-24, QA on his threads).
+ */
+export function requestBoxes(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): CardBoxes<OrgThreadMessage> {
+  const stored = storedOwn(!!boxes.decision);
+  return oneAnswerOnce(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, t, stored), t, stored), t, stored));
 }
 
 /** The same for a list of conversations, one item each (thread-time-model.ts): his messages stand together over the one answer. */

@@ -153,7 +153,7 @@ import { useOpenerFrom, useOtherWriter } from './thread-opener-from';
 import { pressProps, ThreadTitle } from './thread-words-edit';
 import { heldRows, holdWritten, useHeldRows } from './thread-words-held';
 import { CardIdWordsOf, useRowWords, messageRowsOf, saysToHim } from './card-id-words';
-import { oneAnswerOnce } from './request-one-answer';
+import { requestBoxes } from './request-one-answer';
 import { ackAnswersPatch, cardAckDrawn, cardAckPatch, cardDrawn, everyBoxAck, everyCardAckSeen } from './thread-card-ack';
 // threads_ack_every_card: the page's flag into the card models (ack-every-card.ts).
 import './ack-every-card-switch';
@@ -376,11 +376,12 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // The card's own Acknowledge, were no row to keep a key (footAck below): what reads an unread row that only repeats its head (messageRowsOf).
   const ownKey = boxed && cardAck && showsAcknowledge(t) && !!ackPatch && saysToHim(drawnBoxes, rowWords);
   // threads_request_response: an answer filed under several of his messages is whole in one of them and read once (request-one-answer.ts).
-  const once = useExperimental('threads_request_response') && !compact;
+  const requestsOn = useExperimental('threads_request_response');
+  const once = useKeysBelow() && requestsOn && !compact;
   const boxes = useMemo(() => {
     const rowsNow = messageRowsOf(everyOn ? everyBoxAck(drawnBoxes) : drawnBoxes, rowWords, ownKey);
-    return once ? oneAnswerOnce(rowsNow) : rowsNow;
-  }, [everyOn, drawnBoxes, rowWords, ownKey, once]);
+    return once ? requestBoxes(rowsNow, t) : rowsNow;
+  }, [everyOn, drawnBoxes, rowWords, ownKey, once, t]);
   // It waits on his decision: said once, to its own "Acknowledge n replies" and to its boxes (a combined box asks whether that key is drawn).
   const decides = !!decisionKind;
   // A boxed card never loses its only Acknowledge (review round 1, M2): with no box carrying one, the

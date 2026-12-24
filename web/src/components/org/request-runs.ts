@@ -101,11 +101,15 @@ function storedUnder(m: Msg): ThreadReply | undefined {
   return (m.replies ?? []).filter((r) => r.kind !== 'working' && (r.text.trim() || r.ask?.trim())).sort((a, b) => a.at.localeCompare(b.at)).pop();
 }
 
-/** Those words where each question is an item of its own: holding words too when nothing else was said, and never a decision he has not made (`deciding`), which is a box of its own. */
-export const storedAlone = (deciding: boolean) => (m: Msg): ThreadReply | undefined => {
-  const said = (m.replies ?? []).filter((r) => !(deciding && r.kind === 'ask'));
-  return storedUnder({ ...m, replies: said }) ?? storedUnder({ ...m, replies: said.map((r) => ({ ...r, kind: 'answer' as const })) });
-};
+/** What reads a message's own answer; `atWork`: words said while at work, the only ones it has. */
+type Stored = (m: Msg) => (ThreadReply & { atWork?: true }) | undefined;
+
+/** Those words, never a decision he has not made (`deciding`), which is a box of its own. */
+export const storedOwn = (deciding: boolean): Stored => (m) => storedUnder(deciding ? { ...m, replies: (m.replies ?? []).filter((r) => r.kind !== 'ask') } : m);
+
+/** The same where each question is an item of its own: holding words too when nothing else was said. */
+export const storedAlone = (deciding: boolean): Stored => (m) => storedOwn(deciding)(m)
+  ?? storedOwn(deciding)({ ...m, replies: (m.replies ?? []).map((r) => (r.kind === 'working' ? { ...r, kind: 'answer' as const, atWork: true as const } : r)) });
 
 /** The message of his the node's words `u` are stored under, and those words whole: the reply written at their time, else the last that says the same. An earlier note keeps the head of a long one (core/org/reply-earlier-of.ts earlierLines). */
 function askedFor(u: Box, messages: readonly Msg[]): { id: string; text: string } | undefined {
@@ -114,6 +118,43 @@ function askedFor(u: Box, messages: readonly Msg[]): { id: string; text: string 
   const all = messages.flatMap((m) => (m.replies ?? []).map((r) => ({ id: m.id, at: r.at, text: r.text }))).sort((a, b) => a.at.localeCompare(b.at));
   const same = all.filter((x) => flat(x.text) === words);
   return same.find((x) => x.at === u.at) ?? same.pop() ?? (head ? all.filter((x) => flat(x.text).startsWith(head)).pop() : undefined);
+}
+
+/**
+ * An answered box of several of his messages, cut after each one but the last that has an answer of its own on the
+ * thread. The box drew the newest answer alone, and the ones before it stood nowhere (2026-12-24, QA on his threads:
+ * 68 of 673). Such a part has no words here, and withUpdatesUnder and withStoredReplies give it its own; one he has not
+ * acted on, in a box he has not read, has them at once and stays in view: it asks to be read and that box's Acknowledge
+ * reads it (`readBy`), as it does on the server. Messages with no answer of their own stay with the next one that has:
+ * he often writes two in a row, and one turn answers both. Pure.
+ */
+export function withOwnAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, stored: Stored = storedOwn(!!boxes.decision)): CardBoxes<OrgThreadMessage> {
+  const byId = new Map((t.messages as readonly Msg[]).map((m) => [m.id, m]));
+  const updates = new Set([...boxes.open, ...boxes.earlier].filter((b) => b.kind === 'update').map((b) => flat(b.text ?? '')));
+  const cut = (b: Box): Box[] => {
+    if (b.messages.length < 2 || !(b.text?.trim() || b.live) || b.part || b.kind === 'decision') return [b];
+    const its = flat(b.text ?? '');
+    const out: Box[] = [];
+    let from = 0;
+    b.messages.slice(0, -1).forEach((m, i) => {
+      const has = byId.get(m.id);
+      const own = has && stored(has);
+      const text = own && (own.text.trim() || own.ask!.trim());
+      if (!own || !text || flat(text) === its) return;
+      const messages = b.messages.slice(from, i + 1);
+      const asked = messages[0]!.at;
+      const part = { key: from ? messages[0]!.id : b.key, ackId: m.id, messages, asked, ack: null };
+      out.push(b.ack && !b.live && !own.acted && !updates.has(flat(text))
+        ? { ...part, kind: 'answer', text, at: own.at, unread: true, readBy: b.ack, filed: 'reply' }
+        : { ...part, kind: 'waiting', at: asked, waits: false });
+      from = i + 1;
+    });
+    if (!from) return [b];
+    const messages = b.messages.slice(from);
+    return [...out, { ...b, key: messages[0]!.id, messages, asked: messages[0]!.at, ...(b.exchange ? { exchange: { ...b.exchange, messages } } : {}) }];
+  };
+  const [open, earlier] = [boxes.open.flatMap(cut), boxes.earlier.flatMap(cut)];
+  return open.length === boxes.open.length && earlier.length === boxes.earlier.length ? boxes : { ...boxes, open, earlier };
 }
 
 /**
@@ -128,10 +169,11 @@ function askedFor(u: Box, messages: readonly Msg[]): { id: string; text: string 
  *                                       words alone answer nothing, so it stands where the card has it
  *   what he said after the last reply   waits, in a box of its own; words that ask nothing are read, as on the card
  *
+ * `stored`: which of its replies answers a question (storedAlone; on the card, storedOwn, where holding words leave it as it is).
  * An update under a question that has its answer is more news, and stays a box of its own; a decision he has not
  * made yet is its own box, never the answer of the question it is stored under. Pure.
  */
-export function withUpdatesUnder(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): CardBoxes<OrgThreadMessage> {
+export function withUpdatesUnder(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, stored: Stored = storedAlone(!!boxes.decision)): CardBoxes<OrgThreadMessage> {
   const byId = new Map((t.messages as readonly Msg[]).map((m) => [m.id, m]));
   const all = [...boxes.open, ...boxes.earlier];
   const bare = (b: Box): boolean => b.messages.length > 0 && b.kind !== 'decision' && !b.text?.trim() && !b.live;
@@ -141,7 +183,6 @@ export function withUpdatesUnder(boxes: CardBoxes<OrgThreadMessage>, t: OrgThrea
     const on = u.kind === 'update' && u.text?.trim() ? askedFor(u, t.messages as readonly Msg[]) : undefined;
     if (on && (under.get(on.id)?.u.at ?? '') <= u.at) under.set(on.id, { u, text: on.text });
   }
-  const stored = storedAlone(!!boxes.decision);
   const replyOf = (m: OrgThreadMessage): ThreadReply | undefined => { const x = byId.get(m.id); return x && stored(x); };
   const joined = new Map<Box, Box>();
   const inPlace = new Map<Box, Box[]>();
@@ -162,7 +203,7 @@ export function withUpdatesUnder(boxes: CardBoxes<OrgThreadMessage>, t: OrgThrea
       const last = q.messages[end - 1]!;
       const on = under.get(last.id);
       const p = part(end);
-      if (on) joined.set(on.u, { ...on.u, key: p.key, kind: 'answer', messages: p.messages, asked: p.asked, text: on.text });
+      if (on) joined.set(on.u, { ...on.u, key: p.key, kind: 'answer', fromUpdate: true, messages: p.messages, asked: p.asked, text: on.text });
       else (replyOf(last)!.kind === 'working' ? here : read).push(p);
     }
     if (from < q.messages.length) { const rest = part(q.messages.length); (rest.messages.some(asksAnswer) ? here : read).push(rest); }
@@ -178,7 +219,7 @@ export function withUpdatesUnder(boxes: CardBoxes<OrgThreadMessage>, t: OrgThrea
  * from Load earlier, none with what was answered). An answer the thread stores only as a reply under his message is that
  * message's Response, and the read update that says the same words is not drawn a second time. `stored`: which of its replies that is (storedAlone, where each is an item of its own). Pure.
  */
-export function withStoredReplies(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, stored: (m: Msg) => ThreadReply | undefined = storedUnder): CardBoxes<OrgThreadMessage> {
+export function withStoredReplies(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, stored: Stored = storedUnder): CardBoxes<OrgThreadMessage> {
   const byId = new Map((t.messages as readonly Msg[]).map((m) => [m.id, m]));
   const said = new Set<string>();
   const filled = boxes.earlier.map((b): Box => {
@@ -187,7 +228,7 @@ export function withStoredReplies(boxes: CardBoxes<OrgThreadMessage>, t: OrgThre
     if (!r) return b;
     const text = r.text.trim() || r.ask!.trim();
     said.add(flat(text));
-    return { ...b, kind: 'answer', text, at: r.at };
+    return { ...b, kind: 'answer', text, at: r.at, filed: r.atWork ? 'work' : 'reply' };
   });
   if (!said.size) return boxes;
   return { ...boxes, earlier: filled.filter((b) => !(b.kind === 'update' && !b.ack && !b.unread && !!b.text && said.has(flat(b.text)))) };

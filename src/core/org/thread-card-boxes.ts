@@ -86,6 +86,12 @@ export interface CardBox<M extends ViewMessage = ViewMessage> {
   waits?: false;
   /** Only the new words of a box held above the box he pressed in (thread-box-held-above.ts newPartOf): none of his bubbles, no field, no Acknowledge, no menu. */
   part?: true;
+  /** Its words are the reply the thread keeps under his message, no box of the card (web request-runs.ts); `work`: said while at work on it, the only ones it has. */
+  filed?: 'reply' | 'work';
+  /** Unread words with no key of their own: the Acknowledge of the box they were cut from, which reads them (web request-runs.ts withOwnAnswers). */
+  readBy?: { id: string; at: string };
+  /** The node's update, drawn as the Response of the question it is stored under (web request-runs.ts withUpdatesUnder). */
+  fromUpdate?: true;
   /** One answer to several of his messages, shown whole in the box of this key alone (web request-one-answer.ts): this box names it. */
   answeredWith?: string;
   /** On that box: the same answer as its other messages hold it, read by this box's one Acknowledge. */

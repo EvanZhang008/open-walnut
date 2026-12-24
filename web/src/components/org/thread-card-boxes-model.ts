@@ -179,11 +179,11 @@ export function doneLineOf<B extends { key: string; asked?: string; at: string; 
 }
 
 /** The Acknowledge of the update an earlier one is carried by: it reads both. Pure. */
-const carrierOf = <M extends ViewMessage>(b: Pick<CardBoxes<M>, 'open'>): CardBox<M>['ack'] | null => b.open.find((x) => x.kind === 'update' && !!x.ack)?.ack ?? null;
+const carrierOf = <M extends ViewMessage>(b: Pick<CardBoxes<M>, 'open'>): CardBox<M>['ack'] | null => b.open.find((x) => (x.kind === 'update' || x.fromUpdate) && !!x.ack)?.ack ?? null;
 /** The Acknowledge that reads the note `b`: that update's, or, where an answer of his said the summary the note sits under, that answer's. Pure. */
 const readerOf = <M extends ViewMessage>(boxes: Pick<CardBoxes<M>, 'open'>, b: CardBox<M>): CardBox<M>['ack'] | null => carrierOf(boxes) ?? [...boxes.open].reverse().find((x) => !!x.ack && x.ack.at >= (b.before ?? ''))?.ack ?? null;
 /** The Acknowledge that reads `b` with no key of its own: an earlier update he has not read, by the newest one that carries it. Pure. */
-export const readsWithOf = <M extends ViewMessage>(boxes: Pick<CardBoxes<M>, 'open'>, b: CardBox<M>): CardBox<M>['ack'] | null => (b.unread && !b.ack ? readerOf(boxes, b) : null);
+export const readsWithOf = <M extends ViewMessage>(boxes: Pick<CardBoxes<M>, 'open'>, b: CardBox<M>): CardBox<M>['ack'] | null => (b.unread && !b.ack ? b.readBy ?? readerOf(boxes, b) : null);
 /** How many earlier updates he has not read another message's Acknowledge reads, those `greyed` by his press left out: each is in sight (threads_keys_below, doneLineOf). Pure. */
 export const carriedShown = <M extends ViewMessage>(b: Pick<CardBoxes<M>, 'open' | 'earlier'>, greyed: (a: { id: string; at: string }) => boolean): number =>
   b.earlier.filter((x) => { const a = readsWithOf(b, x); return !!a && !greyed(a); }).length;

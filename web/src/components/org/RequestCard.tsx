@@ -136,7 +136,7 @@ export function RequestCard({ run, heads, t, now, state, leave, tasks, status, g
   const newest = run.reduce((n, { b }, i) => (b.text || b.live ? i : n), 0);
   const { b: his } = run[run.length - 1]!;
   return (
-    <li className={`org-thread-box is-request is-${last.kind}`} data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n} data-entry={(lead ?? last).key} data-at={last.asked ?? last.at ?? undefined} data-ack-id={lead?.ackId} {...(grey ? { 'data-grey': '' } : {})} {...(open ? {} : { ...stay.attrs })}>
+    <li className={`org-thread-box is-request is-${last.kind}`} data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n} data-entry={(lead ?? last).key} data-at={last.asked ?? last.at ?? undefined} data-ack-id={lead?.ackId} {...(grey ? { 'data-grey': '' } : {})} {...(open || (last !== lead && last.kind === 'holding' && last.waits !== false) ? { 'data-waits': '' } : {})} {...(open ? {} : { ...stay.attrs })}>
       <AtPressRoot scope={ENTRY_ROWS}>
         {fold}
         {run.map(({ b, earlier }, i) => (
@@ -147,7 +147,7 @@ export function RequestCard({ run, heads, t, now, state, leave, tasks, status, g
         ))}
         <i className="org-thread-box-last" aria-hidden="true" />
         <div className="org-thread-entry-meta" data-replies={reply.key ? '' : undefined}>
-          {readThere && !open ? null : status}
+          {readWith && !open ? null : status}
           {/* Always drawn: narrow, it keeps the status's line as his press takes the status away (thread-keys-below.css). */}
           <span className="org-thread-entry-by">{last.shared ? 'one reply to this and another thread' : ''}</span>
           <span className="org-thread-box-end">
@@ -172,17 +172,16 @@ function Asked({ b, earlier, t, state, old, read, children }: { b: Box; earlier:
   return <div ref={ref} className={`org-request-asked${old ? ' is-old' : ''}${read ? ' is-read' : ''}`} data-testid="org-request-asked" data-part={b.ackId}>{children}</div>;
 }
 
-/** What was answered that time: "Response", when, and the words; "No response yet" while it waits for them. */
+/** What was answered that time: "Response", when, and the words; "No response yet" while it waits for them, and where a later result went past it, that it has none of its own. */
 function Response({ b, t, now, tasks, words, within, at, onGo }: { b: Box; t: OrgThread; now: number; tasks: readonly Task[]; words: (b: Box) => ReactNode; within: RequestHead; at: RequestHead | undefined; onGo: (id: string) => void }) {
   const says = !!b.text || !!b.live;
   // The same answer under a later time he asked: it stands there, for both.
   if (at?.id === within.id) return null;
-  if (!says && !b.handedTo && b.waits === false) return null;
   return (
     <div className="org-request-response" data-testid="org-request-response">
       <span className="org-request-name">Response{says && <span className="org-request-when" title={b.at ? fullTime(b.at) : undefined}><LiveWhen t={t} live={!!b.live}>{b.at ? clock(b.at, now) : ''}</LiveWhen></span>}</span>
       <div className="org-request-words">
-        {at ? <button type="button" className="btn btn-link btn-link-quiet btn-link-inline org-request-with" data-testid="org-request-with" onClick={() => onGo(at.id)}>Answered with Request {at.n}</button> : says ? words(b) : !b.handedTo && <EmptyState size="row" className="org-request-yet" role="presentation" title="No response yet" />}
+        {at ? <button type="button" className="btn btn-link btn-link-quiet btn-link-inline org-request-with" data-testid="org-request-with" onClick={() => onGo(at.id)}>Answered with Request {at.n}</button> : says ? words(b) : !b.handedTo && <EmptyState size="row" className="org-request-yet" role="presentation" title={b.waits === false ? 'No response of its own' : 'No response yet'} />}
         {b.handedTo && <div className="org-thread-box-handed"><HandedTo ids={b.handedTo} tasks={tasks} /></div>}
       </div>
     </div>

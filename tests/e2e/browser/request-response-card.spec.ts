@@ -206,6 +206,12 @@ for (const w of WIDTHS) {
     await expect(card.getByTestId('org-thread-ack-all')).toHaveText('Acknowledge 3 requests')
     await card.getByTestId('org-thread-ack-all').click()
     await expect(cardN(card, 3).getByTestId('org-thread-entry-ack')).toBeHidden()
+    // The one still waiting for its Response is not greyed with them: it is white and says so.
+    await expect(cardN(card, 4)).toHaveAttribute('data-waits', '')
+    await expect(cardN(card, 4).locator('.org-conversation-status')).toBeVisible()
+    const ground = (n: number) => cardN(card, n).evaluate((el) => { let b: Element | null = el; while (b && /rgba\(0, 0, 0, 0\)|transparent/.test(getComputedStyle(b).backgroundColor)) b = b.parentElement; return b ? getComputedStyle(b).backgroundColor : '' })
+    expect(await ground(4)).toBe('rgb(255, 255, 255)')
+    expect(await ground(3)).not.toBe('rgb(255, 255, 255)')
     await still(page, card, '3-all-acknowledged', w)
   })
 

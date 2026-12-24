@@ -95,8 +95,8 @@ import { ackAnswersPatch } from './thread-card-ack';
 import { ThreadCompactBox } from './ThreadCompactBox';
 import { openWithFold } from './thread-compact-model';
 import { RequestAsked, RequestCard, type Heads } from './RequestCard';
-import { acksOf } from './request-one-answer';
-import { headOfBox, inAskedOrder, requestHeads, runOfBox, runsOf, withStoredReplies } from './request-runs';
+import { acksOf, requestBoxes } from './request-one-answer';
+import { headOfBox, inAskedOrder, requestHeads, runOfBox, runsOf } from './request-runs';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useThreadCompact } from './useThreadCompact';
 import { ConversationWord, useCardNames, useConversations, useStayHeld } from './ConversationStatus';
@@ -353,8 +353,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const below = useKeysBelow();
   const asRequests = useExperimental('threads_request_response') && below && !compact;
   const heads = useMemo(() => (asRequests ? requestHeads(t) : null), [asRequests, t]);
-  const all = useMemo(() => (asRequests ? withStoredReplies(given, t) : given), [asRequests, given, t]);
-  const { description, boxes } = useMemo(() => (formal ? withDescription(all, described) : { description: null, boxes: all }), [formal, all, described]);
+  const { description, boxes } = useMemo(() => (formal ? withDescription(given, described) : { description: null, boxes: given }), [formal, given, described]);
   // Loading earlier ones above, or folding them again, keeps what he reads where it was (WebKit has no
   // scroll anchoring, and the list's keeper holds whole cards, not a box inside one): the first open
   // box's top is read at his press, and the list's scroller moves by its drift, down as they open and
@@ -399,7 +398,10 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   // A box he acknowledged, filed anew since, stays greyed as he saw it beside its new words (thread-box-pictures.ts).
   const stay = useAckStaysOf((all) => all.stays.get(t.id));
   const decided = !!boxes.decision;
-  const pictured = useMemo(() => withStayPictures(boxes.open, stay, () => boxesOfCard(stay!.row, cardView(stay!.row, NO_SHARED, { reply: true }), NO_SHARED, decided, now).open), [boxes.open, stay, decided, now]);
+  const pictured = useMemo(() => withStayPictures(boxes.open, stay, () => {
+    const then = boxesOfCard(stay!.row, cardView(stay!.row, NO_SHARED, { reply: true }), NO_SHARED, decided, now);
+    return (asRequests ? requestBoxes(then, stay!.row) : then).open;
+  }), [boxes.open, stay, decided, now, asRequests]);
   // The replies a stored compact names are one box in the place of the newest of them (threads_compact): the others are drawn inside it.
   const combined = useThreadCompact(t, pictured, { ground: groundRef, ...(node ? { node } : {}) });
   // Combined, his questions would be one card: a Request keeps its own.
@@ -468,7 +470,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     // Grey says he has done his part: never a question that still waits for its answer (2026-12-24, "grey means I have already clicked it").
     const grey = run.every((x) => greyOf(x.b, x.earlier)) && !run.some((x) => (x.b.kind === 'waiting' || x.b.kind === 'holding') && x.b.waits !== false && !x.earlier);
     // Its answer stands in another card and is read there: this one greys with that card's press.
-    const readWith = run.some((x) => x.b.ack) ? null : run.map((x) => shownAt(x.b, x.earlier)).find((x) => !x.earlier && !!x.b.ack)?.b.ack ?? null;
+    const readWith = run.some((x) => x.b.ack) ? null : run.map((x) => shownAt(x.b, x.earlier)).find((x) => !x.earlier && !!x.b.ack)?.b.ack ?? run.map((x) => readsWith(x.b)).find(Boolean) ?? null;
     return <BoxLine key={runKey(b)} b={run[0]!.b} t={t} now={now} quiet={quiet} status={status}>{(back) => <RequestCard run={run} heads={heads!} t={t} now={now} state={state} leave={leave} tasks={tasks} status={status} grey={grey} readWith={readWith} words={words} answeredIn={(x) => (x.answeredWith ? headOfBox(heads, byKey.get(x.answeredWith)?.b ?? x) : undefined)} onShow={showHis} onGo={goTo} reply={reply} fold={back} />}</BoxLine>;
   };
   const runsIn = (line: Line[]): Line[][] => (heads ? inAskedOrder(runsOf(line, runKey)) : line.map((x) => [x]));

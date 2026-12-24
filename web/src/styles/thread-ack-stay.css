@@ -46,12 +46,12 @@
    win by order, and no list of names in it reads as a rule that paints a key (overlays-opaque.test.ts reads
    each selector's last class, split at its commas). */
 .org-thread[data-ack-stay],
-.org-thread[data-ack-stay] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *)):not(:where([data-stay-live] .chat-input-container, [data-stay-live] .chat-input-container *)),
+.org-thread[data-ack-stay] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *)):not(:where([data-stay-live] .chat-input-container, [data-stay-live] .chat-input-container *, [data-waits], [data-waits] *)),
 [data-ack-stay-box],
 [data-ack-stay-box] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *)):not(:where([data-stay-live] .chat-input-container, [data-stay-live] .chat-input-container *)) {
   color: var(--ack-stay-words) !important;
 }
-.org-thread[data-ack-stay] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *)):not(:where([data-stay-live] .chat-input-container, [data-stay-live] .chat-input-container *)),
+.org-thread[data-ack-stay] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *)):not(:where([data-stay-live] .chat-input-container, [data-stay-live] .chat-input-container *, [data-waits], [data-waits] *)),
 [data-ack-stay-box] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *)):not(:where([data-stay-live] .chat-input-container, [data-stay-live] .chat-input-container *)) {
   background-color: transparent !important;
   border-color: var(--ack-stay-line) !important;
@@ -81,11 +81,11 @@
   white-space: nowrap;
   border: 0;
 }
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-bubble { background-color: var(--ack-stay-line) !important; }
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-bubble:not(:where([data-waits] *)) { background-color: var(--ack-stay-line) !important; }
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.org-thread-state i, .task-unread-dot) { background-color: var(--ack-stay-words) !important; }
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) img { opacity: 0.55; }
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) img:not(:where([data-waits] *)) { opacity: 0.55; }
 /* What his press did is the greyed part's one status: the word it had before is not said beside it, its room kept. */
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-conversation-status { visibility: hidden; }
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-conversation-status:not(:where([data-waits] *)) { visibility: hidden; }
 /* On a card greyed whole a message whose first row is that word alone keeps it, greyed: hidden, it left a blank row of 46 px. */
 .org-thread[data-ack-stay] .org-thread-box-label > .org-conversation-status:only-child { visibility: visible; }
 /* What he could do on it is gone, its room kept: no Acknowledge, no x. */

@@ -6,7 +6,7 @@
 
    The left column names the part, the words start on one line down the card. Narrow (the list, never the window),
    the plain line takes a row of its own, his time stands at the end of the first row, and an answer starts under its label. */
-.org-thread-box.is-request { --request-label: 128px; }
+.org-thread-box.is-request { --request-label: 164px; }
 .org-request-asked { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .org-request-asked + .org-request-asked { margin-top: 6px; }
 .org-request-top { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 16px; min-width: 0; }
@@ -32,6 +32,8 @@
 .org-request-asked:is(.is-old, .is-read) :is(.org-thread-q, .org-request-words) { --fg: var(--fg-muted); }
 /* Read in this visit, on a card that still waits for an answer: this part alone takes the grey of his press. */
 .org-request-asked.is-read { background: var(--ack-stay-ground); box-shadow: 0 0 0 6px var(--ack-stay-ground); border-radius: var(--radius-xs); }
+/* The card greyed whole by his last Acknowledge: a Request that still waits for its Response stays white, its status in sight (thread-ack-stay.css leaves it out). */
+.org-thread[data-ack-stay] .org-thread-box.is-request[data-waits] { color: var(--fg); }
 /* A press on "Follow-up to Request 1" brings that card clear of the pinned name. */
 .org-thread.is-keys-below .org-thread-box.is-request { scroll-margin-top: 96px; }
 
