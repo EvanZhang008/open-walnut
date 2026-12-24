@@ -17,12 +17,12 @@
  * page's next read of the list: nothing leaves the card, nothing new is drawn on it, and its height is
  * the one it had at his press to the pixel ("no change, just grey out").
  *
- * His choice or reply reads the whole card (2026-12-11, his lead's rule: a reply or a confirmation on the
- * card means he has read it; useAckStay.tsx hold): the card greys whole, every box of it, no live
- * Acknowledge left in it, its options drawn greyed with the one he clicked marked. The server agrees in
- * the same write (the page sends what his card showed at his press: core/org/choice-reads-seen.ts), so
- * past the stay no box of it comes back unread: the card's header says the stay's word at once, and the
- * card leaves with the stay, also from the results group a card with its opening post unread was in.
+ * A press greys its own part alone (2026-12-24; useAckStay.tsx hold, ack-stay.ts elseWaits, stay-seen.ts):
+ * the card greys whole, every box of it, only when nothing else on it waits for him. While another answer
+ * (or the opening post) is unread, his choice greys the decision's box alone, says there what he chose, and
+ * reads that box alone: every other box keeps its place and its Acknowledge, unread on the server too, the
+ * card's header keeps the word it had until he read the last of them, and past the stay the card is still
+ * his to read. Before (2026-12-11), his choice read and greyed every box his card showed.
  */
 import fs from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
@@ -31,7 +31,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { STAMP } from './threads-hold-changes'
 import { framesDrawn } from './thread-close-motion-helpers'
-import { RAIL, boxOf, cardSel, endTimer, framesOfCard, heldPlace, preparePage, resting, type View } from './thread-leave-stay-helpers'
+import { RAIL, boxOf, cardSel, endTimer, framesOfCard, heldPlace, preparePage, press, resting, type View } from './thread-leave-stay-helpers'
 import { loadHome } from './draft-helpers'
 import { CHOSE_WORD, REPLIED_WORD, choseWord } from '../../../web/src/components/org/stay-words'
 
@@ -64,7 +64,7 @@ const OWN_TWO = 'e1'
 const TYPED = 'Sow them under the cloche'
 /** A card of another task below with an answer his choice leaves unread (freshCard, readsBoxOnly). */
 const B_FRESH = 'f1'
-/** The same with two such answers: the header's word after his choice, then after both boxes read. */
+/** The same with two such answers: the header's word after his choice, then after each box read. */
 const B_FRESH_TWO = 'f2'
 
 test.describe.configure({ mode: 'default' })
@@ -127,9 +127,8 @@ test.beforeAll(async ({ request }) => {
 })
 
 test.beforeEach(async ({ request }) => {
-  // His choice reads every box on the card unless threads_choice_reads_box is on; the walks that do not
-  // turn it on (readsBoxOnly) rely on that read (his press on another box then reads nothing). Held off by
-  // name: another spec holding every_experiment on the shared fixture server turns on every switch never set
+  // The walks of a card with nothing else unread hold threads_choice_reads_box off (a card with something
+  // unread turns it on, as production has it: readsBoxOnly). Held off by name: another spec holding every_experiment on the shared fixture server turns on every switch never set
   // alone, and his Undo then wrote an unack (CI, 2026-12-10: "no write for a press the server read nothing of").
   releaseServer = await holdServerFlags(request, walnutHomeOfRun, { ...Object.fromEntries(SERVER_FLAGS.map((f) => [f, true])), threads_choice_reads_box: false })
 })
@@ -240,14 +239,40 @@ async function stillOf(card: Locator, name: string): Promise<void> {
 
 /**
  * The whole card greyed by his choice (`chosen`: the option he clicked) or reply: every box of it greyed
- * with the card, none with a live Acknowledge, the options drawn greyed and out of the keyboard's way,
- * the one he clicked marked and no other.
+ * with the card, none with a live Acknowledge, its options as optionsGreyed has them.
  */
 async function greyedWhole(card: Locator, decision: Locator, chosen?: string): Promise<void> {
   await expect(card, 'greyed whole').toHaveAttribute('data-ack-stay', '')
   await expect(card.locator('[data-ack-stay-box]'), 'no box greyed on its own').toHaveCount(0)
   const acks = card.getByTestId('org-thread-entry-ack')
   for (let i = 0; i < await acks.count(); i++) await expect(acks.nth(i), `no live Acknowledge (${i + 1})`).not.toBeVisible()
+  await optionsGreyed(decision, chosen)
+}
+
+/**
+ * The decision's box alone greyed by his choice of `chosen`, saying so with no Undo, while each box of
+ * `unread` is as it was: drawn, not greyed, its own Acknowledge live. The card is not greyed, and its
+ * header keeps the word it had at his press (`head`).
+ */
+async function greyedAlone(card: Locator, decision: Locator, chosen: string, unread: readonly string[], head: string): Promise<void> {
+  await expect(decision, 'the decision\'s box greyed in place').toHaveAttribute('data-ack-stay-box', '')
+  await expect(card, 'never the card whole while something on it is unread').not.toHaveAttribute('data-ack-stay', '')
+  await expect(card.locator('[data-ack-stay-box]'), 'no other box greys').toHaveCount(1)
+  await expect(card.getByTestId('thread-ack-stay-label'), 'said once, on what he pressed').toHaveCount(1)
+  await expect(decision.getByTestId('thread-ack-stay-label'), 'what he chose').toHaveText(choseWord(chosen))
+  await expect(card.getByTestId('thread-ack-stay-undo'), 'no Undo on his choice').toHaveCount(0)
+  for (const id of unread) {
+    await expect(boxOf(card, id), `${id} still drawn, not greyed`).toHaveCount(1)
+    await expect(boxOf(card, id).getByTestId('org-thread-entry-ack'), `${id} keeps its Acknowledge`).toBeVisible()
+    await expect(boxOf(card, id).getByTestId('org-thread-entry-ack'), `${id} keeps its Acknowledge live`).toBeEnabled()
+  }
+  await expect(card.getByTestId('org-thread-state').first(), 'the header keeps its word').toHaveText(head)
+  await expect(card.getByTestId('org-thread-write-failed'), 'no refusal said on it').toHaveCount(0)
+  await optionsGreyed(decision, chosen)
+}
+
+/** The options of an answered decision: drawn greyed, out of the keyboard's way, the one he clicked marked and no other. */
+async function optionsGreyed(decision: Locator, chosen?: string): Promise<void> {
   const options = decision.getByTestId('org-answer-option')
   expect(await options.count(), 'its options drawn').toBeGreaterThan(0)
   for (let i = 0; i < await options.count(); i++) {
@@ -259,14 +284,18 @@ async function greyedWhole(card: Locator, decision: Locator, chosen?: string): P
   else await expect(marked, 'none marked after typed words').toHaveCount(0)
 }
 
+/** Each box drawn on the card, in order: which it is, and its top to the pixel. */
+const topsOfBoxes = (card: Locator) => card.getByTestId('org-thread-entry').evaluateAll((els) => els.map((el) => `${(el as HTMLElement).dataset.entry ?? ''} at ${Math.round(el.getBoundingClientRect().top)}`))
+
 type Act = { kind: 'option'; label: string } | { kind: 'typed'; words: string }
 
 /**
  * His choice (or typed answer) on the decision of card `k` (of the task below when `node` is it):
  * the card's place read before, then on every frame for two seconds once the server filed it, then
- * after the page's next read of the list. Returns the card and its decision box.
+ * after the page's next read of the list; each box of the card stands where it stood too. Returns the
+ * card, its decision box, and the word its header had at his press.
  */
-async function chooseAndHold(page: Page, request: import('@playwright/test').APIRequestContext, k: string, act: Act, node: string, stills?: string, view: View = V, flags: readonly string[] = PAGE_FLAGS): Promise<{ card: Locator; decision: Locator; before: { top: number; height: number } }> {
+async function chooseAndHold(page: Page, request: import('@playwright/test').APIRequestContext, k: string, act: Act, node: string, stills?: string, view: View = V, flags: readonly string[] = PAGE_FLAGS): Promise<{ card: Locator; decision: Locator; before: { top: number; height: number }; head: string }> {
   const id = tid(k)
   await expect.poll(async () => (await rowOf(request, id, node))?.state ?? '', { timeout: 30_000 }).toBe('needs')
   await preparePage(page, view, flags)
@@ -284,6 +313,8 @@ async function chooseAndHold(page: Page, request: import('@playwright/test').API
   }
   await framesDrawn(page, 6)
   const before = (await boxOfCard(card))!
+  const tops = await topsOfBoxes(card)
+  const head = (await card.getByTestId('org-thread-state').first().innerText()).trim()
   if (stills) await still(page, `${stills}-before`)
   const read = page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname === `/api/v1/tasks/${ids.lead}/threads` && r.ok(), { timeout: 60_000 })
   if (act.kind === 'option') await decision.getByTestId('org-answer-option').filter({ hasText: act.label }).click()
@@ -294,8 +325,9 @@ async function chooseAndHold(page: Page, request: import('@playwright/test').API
   if (stills) await still(page, `${stills}-after-2s`)
   await read
   heldPlace('after the page read the list again', before, await framesOfCard(page, sel, 500))
+  expect(await topsOfBoxes(card), 'every box of it where it stood').toEqual(tops)
   await expect(card.getByTestId('org-thread-popped-sent'), 'no Sent line drawn on it').toHaveCount(0)
-  return { card, decision, before }
+  return { card, decision, before, head }
 }
 
 test('his choice on a card of a task below greys it whole in place, and nothing on it moves through the server\'s write and the next read', async ({ page, request }) => {
@@ -315,11 +347,12 @@ test('his answer typed in the decision field of a card of a task below greys it 
   await expect(card.getByTestId('org-thread-state').first()).toHaveText(REPLIED_WORD)
 })
 
-test('on a card of a task below with three unread answers, his choice greys the whole card: no box keeps a live Acknowledge', async ({ page, request }) => {
-  const { card, decision } = await chooseAndHold(page, request, B_THREE, { kind: 'option', label: 'Canes' }, ids.below, 'below-3')
-  await greyedWhole(card, decision, 'Canes')
-  await expect(card.getByTestId('thread-ack-stay-label').first()).toHaveText(choseWord('Canes'))
-  for (let i = 1; i <= 3; i++) await expect(boxOf(card, mid(B_THREE, i)), `answer ${i} still drawn on the card, greyed with it`).toHaveCount(1)
+test('on a card of a task below with three unread answers, his choice greys the decision alone: the three keep their Acknowledge', async ({ page, request }) => {
+  await readsBoxOnly(request)
+  const three = [1, 2, 3].map((i) => mid(B_THREE, i))
+  const { card, decision, head } = await chooseAndHold(page, request, B_THREE, { kind: 'option', label: 'Canes' }, ids.below, 'below-3')
+  await greyedAlone(card, decision, 'Canes', three, head)
+  for (const m of three) expect(await readAtOf(request, ids.below, tid(B_THREE), m), `${m} unread on the server`).toBeUndefined()
 })
 
 test('on a card of a task below whose decision answers his question, nothing new is drawn on it after his choice', async ({ page, request }) => {
@@ -327,13 +360,12 @@ test('on a card of a task below whose decision answers his question, nothing new
   await expect(card).toHaveAttribute('data-ack-stay', '')
 })
 
-test('on a card of the lead\'s own with another unread answer, his choice greys the whole card and that answer with it, read on the server in the same write', async ({ page, request }) => {
-  const { card, decision } = await chooseAndHold(page, request, OWN_TWO, { kind: 'option', label: 'The far bed' }, ids.lead)
-  await greyedWhole(card, decision, 'The far bed')
-  await expect(boxOf(card, mid(OWN_TWO, 2)), 'the other answer still drawn').toHaveCount(1)
-  await expect(card.getByTestId('thread-ack-stay-undo'), 'no Undo on his choice').toHaveCount(0)
-  expect(await readAtOf(request, ids.lead, tid(OWN_TWO), mid(OWN_TWO, 2)), 'the answer his card showed is read with his choice').toBeDefined()
-  await stillOf(card, 'own-two-greyed-whole')
+test('on a card of the lead\'s own with another unread answer, his choice greys the decision alone, and that answer stays unread with its Acknowledge', async ({ page, request }) => {
+  await readsBoxOnly(request)
+  const { card, decision, head } = await chooseAndHold(page, request, OWN_TWO, { kind: 'option', label: 'The far bed' }, ids.lead)
+  await greyedAlone(card, decision, 'The far bed', [mid(OWN_TWO, 2)], head)
+  expect(await readAtOf(request, ids.lead, tid(OWN_TWO), mid(OWN_TWO, 2)), 'his choice read nothing but the decision').toBeUndefined()
+  await stillOf(card, 'own-two-decision-greyed')
 })
 
 /** A task below of its own with card `k`, its answers unread, each a box of its own; a walk on it holds readsBoxOnly so his choice leaves them unread. */
@@ -357,38 +389,47 @@ async function readAtOf(request: import('@playwright/test').APIRequestContext, n
   return stored?.messages.find((m) => m.id === msg)?.readAt
 }
 
-test('after his choice the card\'s header says the stay\'s word at once, both answers his card showed read on the server', async ({ page, request }) => {
+test('after his choice the card\'s header keeps its word while an answer is unread, and says the stay\'s word once he read the last', async ({ page, request }) => {
   await readsBoxOnly(request)
   const node = await freshCard(request, B_FRESH_TWO, 'Squash rows', ['How much sun does the fence bed get?', 'Does the shed bed drain?'])
   const id = tid(B_FRESH_TWO)
-  const { card, decision } = await chooseAndHold(page, request, B_FRESH_TWO, { kind: 'option', label: 'The fence bed' }, node, undefined, TALL)
-  await greyedWhole(card, decision, 'The fence bed')
-  // His choice read both answers his card showed, in its own write (threads_choice_reads_box on: before, the decision's box alone).
-  for (const i of [1, 2]) expect(await readAtOf(request, node, id, mid(B_FRESH_TWO, i)), `answer ${i} read with his choice`).toBeDefined()
-  await expect(card.getByTestId('org-thread-state').first(), 'no box waits: the stay\'s word').toHaveText(CHOSE_WORD)
-  await stillOf(card, 'stateword-greyed-whole')
+  const [one, two] = [mid(B_FRESH_TWO, 1), mid(B_FRESH_TWO, 2)]
+  const { card, decision, before, head } = await chooseAndHold(page, request, B_FRESH_TWO, { kind: 'option', label: 'The fence bed' }, node, undefined, TALL)
+  await greyedAlone(card, decision, 'The fence bed', [one, two], head)
+  for (const m of [one, two]) expect(await readAtOf(request, node, id, m), `${m} unread after his choice`).toBeUndefined()
+  await stillOf(card, 'stateword-1-two-unread')
+  const word = card.getByTestId('org-thread-state').first()
+  expect(head, 'the header asks him, before and after his choice').not.toBe(CHOSE_WORD)
+  expect(await press(page, boxOf(card, one).getByTestId('org-thread-entry-ack'), id), 'the server took his first Acknowledge').toBe(200)
+  await expect(boxOf(card, one), 'the first answer greys').toHaveCount(0)
+  await expect(word, 'one answer still unread: the header\'s own word').toHaveText(head)
+  await expect(boxOf(card, two).getByTestId('org-thread-entry-ack'), 'and its Acknowledge').toBeVisible()
+  heldPlace('two seconds after the first answer read', before, await framesOfCard(page, cardSel(id)))
+  expect(await press(page, boxOf(card, two).getByTestId('org-thread-entry-ack'), id), 'the server took his second Acknowledge').toBe(200)
+  await expect(word, 'nothing on it waits: the stay\'s word').toHaveText(CHOSE_WORD)
+  heldPlace('two seconds after the last answer read', before, await framesOfCard(page, cardSel(id)))
+  for (const m of [one, two]) expect(await readAtOf(request, node, id, m), `${m} read by its own Acknowledge`).toBeDefined()
+  await stillOf(card, 'stateword-2-none-unread')
 })
 
-test('after his choice the one other answer is greyed with the card, no Acknowledge or Undo of its own, and read on the server', async ({ page, request }) => {
+test('after his choice the one other answer, longer than the decision, stays unread with its Acknowledge, and no box offers an Undo', async ({ page, request }) => {
   await readsBoxOnly(request)
   const node = await freshCard(request, B_FRESH, 'Squash beds', ['How much sun does the fence bed get?'])
   const id = tid(B_FRESH)
-  const { card, decision } = await chooseAndHold(page, request, B_FRESH, { kind: 'option', label: 'The fence bed' }, node)
-  await greyedWhole(card, decision, 'The fence bed')
-  await expect(card.getByTestId('thread-ack-stay-undo'), 'no Undo: his choice is no press to take back').toHaveCount(0)
-  expect(await readAtOf(request, node, id, mid(B_FRESH, 1)), 'the other answer read with his choice').toBeDefined()
-  await expect(card.getByTestId('org-thread-write-failed'), 'no refusal said on it').toHaveCount(0)
-  await still(page, 'fresh-greyed-whole')
+  const { card, decision, head } = await chooseAndHold(page, request, B_FRESH, { kind: 'option', label: 'The fence bed' }, node)
+  await greyedAlone(card, decision, 'The fence bed', [mid(B_FRESH, 1)], head)
+  expect(await readAtOf(request, node, id, mid(B_FRESH, 1)), 'the other answer unread on the server').toBeUndefined()
+  await still(page, 'fresh-decision-greyed')
 })
 
 /**
- * His choice reads every answer his card showed (core/org/choice-reads-seen.ts, threads_choice_reads_box
- * on): on a card of a task below holding two answers to questions he asked from its card, not read,
- * beside the decision, after his choice the server holds both read, and past the stay (the page's clock
- * moved, never a real wait) the card leaves with the stay: no box of it comes back unread. Before, his
- * choice read the decision's box alone and both boxes came back with their Acknowledge.
+ * His choice reads the decision's own box alone (threads_choice_reads_box, core/org/choice-reads.ts): on a
+ * card of a task below holding two answers to questions he asked from its card, not read, beside the
+ * decision, after his choice the server holds both unread, and past the stay (the page's clock moved,
+ * never a real wait) the card is still drawn, nothing on it greyed, each answer with its Acknowledge.
+ * Before (2026-12-11), his choice read both and the card left with the stay.
  */
-test('after his choice and past the stay, no box of the card comes back unread: the card leaves with the stay', async ({ page, request }) => {
+test('after his choice and past the stay, the card\'s other unread answers are still there with their Acknowledge', async ({ page, request }) => {
   await readsBoxOnly(request)
   const k = 'd1'
   const node = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Pea rows ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: ids.lead })).task.id
@@ -403,25 +444,29 @@ test('after his choice and past the stay, no box of the card comes back unread: 
     ],
   }
   fs.writeFileSync(`${walnutHomeOfRun}/org/threads/${node}.json`, JSON.stringify({ version: 1, taskId: node, threads: [thread] }))
-  const { card, decision } = await chooseAndHold(page, request, k, { kind: 'option', label: 'Netting' }, node, undefined, TALL)
-  await greyedWhole(card, decision, 'Netting')
-  // On the server, in the write of his choice: both answers read, his choice filed.
+  const both = [mid(k, 1), mid(k, 2)]
+  const { card, decision, head } = await chooseAndHold(page, request, k, { kind: 'option', label: 'Netting' }, node, undefined, TALL)
+  await greyedAlone(card, decision, 'Netting', both, head)
+  // On the server: his choice filed, neither answer read by it.
   const stored = (((await (await request.get(`/api/v1/tasks/${node}/threads`)).json()) as { threads?: Array<{ id: string; messages: Array<{ id: string; readAt?: string; chose?: boolean }> }> }).threads ?? []).find((t) => t.id === tid(k))
-  for (const m of [mid(k, 1), mid(k, 2)]) expect(stored?.messages.find((x) => x.id === m)?.readAt, `answer ${m} read on the server`).toBeDefined()
+  expect(stored?.messages.filter((x) => both.includes(x.id) && !x.readAt).map((x) => x.id), 'both answers unread on the server').toEqual(both)
   expect(stored?.messages.some((m) => m.chose), 'his choice filed').toBe(true)
   expect(await endTimer(page)).toBeGreaterThan(0)
-  await expect(page.locator(`${RAIL} [data-testid="org-thread"][data-thread-id="${tid(k)}"] [data-testid="org-thread-entry-ack"]:visible`), 'no box back with its Acknowledge past the stay').toHaveCount(0, { timeout: 15_000 })
+  await expect(card.locator('[data-ack-stay-box]'), 'the stay ended').toHaveCount(0, { timeout: 15_000 })
+  await expect(card, 'the card is still drawn').toHaveCount(1)
+  for (const m of both) await expect(boxOf(card, m).getByTestId('org-thread-entry-ack'), `${m} keeps its Acknowledge past the stay`).toBeVisible()
+  await stillOf(card, 'past-the-stay-two-unread')
 })
 
 /**
- * Where the card is after the stay (threads_choice_reads_box on): on a card of a task below whose only
- * box besides the decision is the node's opening post, his choice reads the post with it (his card
- * showed it: core/org/choice-reads-seen.ts). Past the stay (the page's clock moved) the card is not in
- * the results group with the post unread: the server holds the post read. Before, his choice read the
- * update alone, and the card came back in the results group with the post and its Acknowledge. The
- * groups are drawn with the Brief off (brief_off); the page's switches are the eight this walk reads.
+ * Where the card is after the stay (threads_choice_reads_box, core/org/thread-view.ts choiceLeftUnread):
+ * on a card of a task below whose only box besides the decision is the node's opening post, his choice
+ * reads the decision alone. Past the stay (the page's clock moved) the card is under Needs you with the
+ * post and its Acknowledge, though the thread now says working. Before (2026-12-11), his choice read the
+ * post with it and the card left his list with the post never read. The groups are drawn with the Brief
+ * off (brief_off); the page's switches are the eight this walk reads.
  */
-test('after his choice and past the stay, a card whose opening post he could see does not come back in the results group: the post was read with his choice', async ({ page, request }) => {
+test('after his choice and past the stay, a card whose opening post is unread is under Needs you with the post\'s Acknowledge', async ({ page, request }) => {
   await readsBoxOnly(request, ['threads_card_boxes', 'brief_off'])
   const k = 'c7'
   const node = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Leek rows ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: ids.lead })).task.id
@@ -434,12 +479,16 @@ test('after his choice and past the stay, a card whose opening post he could see
   }
   fs.writeFileSync(`${walnutHomeOfRun}/org/threads/${node}.json`, JSON.stringify({ version: 1, taskId: node, threads: [thread] }))
   const flags = ['threads_ack_stays', 'threads_card_boxes', 'threads_one_card', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'brief_off', 'threads_choice_reads_box']
-  const { card, decision } = await chooseAndHold(page, request, k, { kind: 'option', label: 'Two hands' }, node, undefined, TALL, flags)
-  await greyedWhole(card, decision, 'Two hands')
-  const stored = (((await (await request.get(`/api/v1/tasks/${node}/threads`)).json()) as { threads?: Array<{ id: string; entriesRead?: Record<string, string> }> }).threads ?? []).find((t) => t.id === tid(k))
-  expect(stored?.entriesRead?.opener, 'the opening post read with his choice').toBeDefined()
+  const { card, decision, head } = await chooseAndHold(page, request, k, { kind: 'option', label: 'Two hands' }, node, undefined, TALL, flags)
+  await greyedAlone(card, decision, 'Two hands', ['opener'], head)
+  const stored = (((await (await request.get(`/api/v1/tasks/${node}/threads`)).json()) as { threads?: Array<{ id: string; state: string; entriesRead?: Record<string, string> }> }).threads ?? []).find((t) => t.id === tid(k))
+  expect(stored?.state, 'the thread says working').toBe('working')
+  expect(stored?.entriesRead?.opener, 'the opening post unread on the server').toBeUndefined()
   expect(await endTimer(page)).toBeGreaterThan(0)
-  await expect(card.locator('[data-ack-stay]'), 'the stay ended').toHaveCount(0, { timeout: 15_000 })
-  const results = `${RAIL} [data-testid="org-thread-group"][data-group="needs"]`
-  await expect(page.locator(`${cardSel(tid(k), results)} [data-testid="org-thread-entry-ack"]:visible`), 'no opening post back with its Acknowledge in the results group').toHaveCount(0, { timeout: 15_000 })
+  await expect(card.locator('[data-ack-stay-box]'), 'the stay ended').toHaveCount(0, { timeout: 15_000 })
+  const listed = page.locator(cardSel(tid(k), `${RAIL} [data-testid="org-thread-group"][data-group="needs"]`))
+  await expect(listed, 'under Needs you past the stay').toHaveCount(1, { timeout: 15_000 })
+  await expect(boxOf(listed, 'opener'), 'the opening post drawn').toContainText('pencil thick')
+  await expect(boxOf(listed, 'opener').getByTestId('org-thread-entry-ack'), 'with its own Acknowledge').toBeVisible()
+  await stillOf(listed, 'past-the-stay-post-unread')
 })
