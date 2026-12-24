@@ -51,7 +51,7 @@ beforeAll(() => {
   })
   // `stalls 0` reads the newest two log files whatever their date, from the start of time.
   fs.writeFileSync(path.join(dir, 'open-walnut-2026-10-09.log'), [
-    record('00', 9_002, NEW_HOLD, { profileHold: PROFILE_HOLD, profileAfter: PROFILE_AFTER }, 'new'),
+    record('00', 9_002, NEW_HOLD, { profileHold: PROFILE_HOLD, profileAfter: PROFILE_AFTER, holdIds: ['4242-5', '4242-6'] }, 'new'),
     record('01', 3_000, OLD_HOLD, {}, 'old'),
     // A short hold with its slice; one whose gap leaves room for a hold under 250 ms, with no file; the hour's cap line.
     JSON.stringify({ time: '2026-10-09T01:02:01.000Z', level: 'warn', subsystem: 'web', message: 'event-loop short hold flight record', ...SHORT_HOLD, slice: slicePath() }),
@@ -112,6 +112,8 @@ describe('walnut-logs.sh stalls', () => {
     const lines = out.split('\n')
     const fresh = lines.find((l) => l.includes('late=9002ms'))
     expect(fresh).toContain(' starved code=1 sampled=0.97 cpu=1500/10002ms held=1480ms after=20ms afterCode=0.75 waited=30ms pause=20001/3000ms base=0.05/5ms ')
+    // The ids its stall lines name it by.
+    expect(fresh).toMatch(/ ids=4242-5,4242-6$/)
     const old = lines.find((l) => l.includes('late=3000ms'))
     expect(old).toContain(' cpu code=- sampled=- cpu=3800/4000ms held=-ms after=-ms afterCode=- waited=-ms pause=-/-ms base=-/-ms ')
   })
@@ -136,6 +138,30 @@ describe('walnut-logs.sh stalls', () => {
     // The holds are counted without it; it has a count of its own.
     expect(out).toContain('short holds: n=3 of 250ms or more=2 maybe 150 to 250ms=1 with a slice=1 no samples but page faults=1 past the hourly cap (counted only)=5; gaps with no samples and many switches (a wait in the kernel, or starved; macOS)=1')
     expect(out).toMatch(/: 2 profiles, 1 slices /)
+  })
+})
+
+describe('walnut-logs.sh loop', () => {
+  it('counts the histogram stalls by what held the loop; a line that does not say reads as what was open', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-readers-'))
+    try {
+      const line = (maxMs: number, extra: object) => JSON.stringify({
+        time: '2026-10-09T01:00:00.000Z', level: 'warn', subsystem: 'web', message: 'event-loop stall detected (histogram)', maxMs, ...extra,
+      })
+      fs.writeFileSync(path.join(home, 'open-walnut-2026-10-09.log'), [
+        line(600, { heldBy: 'runtime fullGC askGc gc.ts:1', suspectSection: 'health' }),
+        line(500, { heldBy: 'flight record 4242-7', suspectSection: 'health' }),
+        line(400, { heldBy: 'flight record 4242-8', suspectSection: null }),
+        // Nothing named it, and a line from before the field.
+        line(300, { heldBy: null, suspectSection: 'sync' }),
+        line(300, { suspectSection: 'sync' }),
+        line(300, { suspectSection: 'sync' }),
+      ].join('\n') + '\n')
+      const out = execFileSync('bash', [path.join(ROOT, 'scripts/walnut-logs.sh'), 'loop', '0'], { env: { ...process.env, WALNUT_LOG_DIR: home }, encoding: 'utf8' })
+      expect(out).toContain([
+        'stalls (histogram): n=6 maxMs=600 offCpu=0, held by:', '  3  open: sync', '  2  a flight record (see: stalls)', '  1  runtime fullGC askGc gc.ts:1', '',
+      ].join('\n'))
+    } finally { fs.rmSync(home, { recursive: true, force: true }) }
   })
 })
 

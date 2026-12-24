@@ -23,9 +23,9 @@ import {
 import { timeRuntimeCall } from '../../src/core/runtime-calls.js'
 import { startEventLoopMonitor, stopEventLoopMonitor } from '../../src/core/event-loop-monitor.js'
 import {
-  BURST_HEAP_WALK_MB, GC_NUDGE_RSS_MB, memoryReport, nudgeGcUnderPressure, watchMemoryBurst, writeHeapSnapshot, _resetMemoryLedgerForTesting,
+  BURST_HEAP_WALK_MB, memoryReport, nudgeGcUnderPressure, watchMemoryBurst, writeHeapSnapshot, _resetMemoryLedgerForTesting,
 } from '../../src/core/observability/memory-ledger.js'
-import { _setGcPausePriorForTesting } from '../../src/core/observability/gc-nudge-gate.js'
+import { GC_NUDGE_HIGH_MB } from '../../src/core/observability/gc-nudge-gate.js'
 import { log } from '../../src/logging/index.js'
 
 const SLOW_SQL = 'WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < ?) SELECT count(*) FROM c'
@@ -198,8 +198,8 @@ describe('runtime calls', () => {
   })
 
   describe('Walnut\'s own runtime calls go through it', () => {
-    beforeEach(() => { _resetMemoryLedgerForTesting(); _setGcPausePriorForTesting(0) })
-    afterEach(() => { _setGcPausePriorForTesting(null); _resetMemoryLedgerForTesting() })
+    beforeEach(() => { _resetMemoryLedgerForTesting() })
+    afterEach(() => { _resetMemoryLedgerForTesting() })
     const runtime = (from: number, what: string) => blockingCallsWithin(from, performance.now(), 50)?.calls.find((c) => c.kind === 'runtime' && c.what === what)
 
     it('the full collection the memory ledger asks for (gc-nudge.ts)', () => {
@@ -208,8 +208,8 @@ describe('runtime calls', () => {
       vi.spyOn(log.obs, 'info').mockImplementation(() => {})
       const gc = vi.fn(() => { const t = performance.now(); while (performance.now() - t < 2) { /* the collection */ } })
       const from = performance.now()
-      nudgeGcUnderPressure(9_000_000_000, gc, GC_NUDGE_RSS_MB - 1, 10_000)
-      nudgeGcUnderPressure(9_000_000_000, gc, GC_NUDGE_RSS_MB + 500, 10_000)
+      nudgeGcUnderPressure(9_000_000_000, gc, GC_NUDGE_HIGH_MB - 1, 10_000)
+      nudgeGcUnderPressure(9_000_000_000, gc, GC_NUDGE_HIGH_MB + 500, 10_000)
       expect(gc).toHaveBeenCalledTimes(1)
       expect(runtime(from, 'fullGC')).toMatchObject({ n: 1 })
     })

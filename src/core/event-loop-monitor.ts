@@ -28,7 +28,7 @@ import { execFile } from '../lib/spawn-off-thread.js'
 import { log } from '../logging/index.js'
 import { observe } from './observability/metrics.js'
 import { lastWokeAt, noteSleepSinceLastLook, sleepIntervals } from '../lib/sleep-ledger.js'
-import { HISTOGRAM_STALL_MESSAGE, PROBE_LATE_MESSAGE, stallCauseOf, stallMetricOf } from './stall-cause.js'
+import { heldByOf, HISTOGRAM_STALL_MESSAGE, PROBE_LATE_MESSAGE, stallCauseOf, stallMetricOf } from './stall-cause.js'
 import { noteMachineStarvedHold, noteOwnHold } from './machine-starved-ledger.js'
 import { blockingCallsWithin, shortSqliteWithin } from './blocking-calls.js'
 import { readLoopCpuUs } from './stall-recorder-hold.js'
@@ -102,6 +102,8 @@ export interface StallReport {
   wallNow: number
   suspectSection: string | null
   hold?: Record<string, unknown>
+  /** The ids of the holds noted in its span (`holds` on its line): its flight record carries them. */
+  holdIds?: string[]
 }
 
 /**
@@ -126,8 +128,9 @@ export interface ProbeObserver {
  * flight record of it. `cap: 'full'`: not cut yet, and the cap is full now, so it keeps none unless
  * a slot frees before its cut (its window's rotation, up to a minute away). No `cap`: the cap took
  * nothing from it (a hold cut later past the cap is named by id in the cap's own line).
+ * `unfiled`: no profile window held it (before the first one began), so it keeps no record of its own.
  */
-export interface ShortHoldMark { id: string; gapMs: number; cap?: 'past' | 'full' }
+export interface ShortHoldMark { id: string; gapMs: number; cap?: 'past' | 'full'; unfiled?: true }
 let probeObserver: ProbeObserver | null = null
 export function setProbeObserver(next: ProbeObserver | null): void {
   probeObserver = next
@@ -284,9 +287,11 @@ export function startEventLoopMonitor(clocksOverride?: MonitorClocks): void {
     observe('eventloop.delay.max', Math.round(maxMs))
     lastWindowP99Ms = Math.round(histogram.percentile(99) / 1e6)
     if (maxMs >= STALL_THRESHOLD_MS) {
+      const evidence = { ...windowEvidence(maxMs, windowStartWall), ...shortHoldsSince(windowStartMono) }
       const payload = {
         windowMs: WINDOW_MS,
         maxMs: Math.round(maxMs),
+        heldBy: heldByOf(maxMs, evidence),
         p99Ms: Math.round(histogram.percentile(99) / 1e6),
         meanMs: Math.round(histogram.mean / 1e6),
         sinceStartS: sinceStartS(),
@@ -297,8 +302,7 @@ export function startEventLoopMonitor(clocksOverride?: MonitorClocks): void {
           const { section, detail, awaiting } = describeOpenSections()
           return { suspectSection: section, openSections: detail, sectionAwaiting: awaiting }
         })(),
-        ...windowEvidence(maxMs, windowStartWall),
-        ...shortHoldsSince(windowStartMono),
+        ...evidence,
         ...sleepMarks(windowStartWall, wallNow, sleptMs),
       }
       // Giant "stalls" (minutes) are almost always sleep artifacts the
@@ -361,15 +365,18 @@ export function startEventLoopMonitor(clocksOverride?: MonitorClocks): void {
         // The synchronous calls (SQLite, child process starts) that held the loop
         // past the probe's deadline: from that deadline to now, so a call that ran
         // in the normal second before it is not counted (blocking.ms <= lateByMs).
+        const calls = ledgerWithin(lateBy)
+        const noted = shortHoldsSince(prevProbeMono)
         const payload = {
           lateByMs: Math.round(lateBy),
+          heldBy: heldByOf(lateBy, { ...calls, ...noted }),
           sinceStartS: sinceStartS(),
           suspectSection: section,
           openSections: detail,
           sectionAwaiting: awaiting,
-          ...ledgerWithin(lateBy),
+          ...calls,
           ...(hold ? { hold } : {}),
-          ...shortHoldsSince(prevProbeMono),
+          ...noted,
           ...sleepMarks(wallNow - wallDelta, wallNow, sleptMs),
         }
         const report = (): void => {
@@ -393,6 +400,7 @@ export function startEventLoopMonitor(clocksOverride?: MonitorClocks): void {
               wallNow,
               suspectSection: section,
               hold,
+              ...(noted.holds ? { holdIds: noted.holds.map((h) => h.id) } : {}),
             })
           } catch { /* diagnostics only */ }
         }

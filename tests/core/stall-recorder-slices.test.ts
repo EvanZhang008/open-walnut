@@ -388,6 +388,17 @@ describe('the slices of short holds', () => {
     expect(records()).toHaveLength(2)
   })
 
+  it('a hold is on the line of the look that noted it, not on the next one\'s too', async () => {
+    await start()
+    const g = gap(5, 300)
+    _noteShortHoldForTest(g)
+    const seen = (since: number) => _recorderObserverForTest().shortHolds!(since).map((h) => h.gapMs)
+    // The window or probe before the hold; its timer's last run may be up to 100 ms older than that look.
+    expect(seen(g.fromMono + 100)).toEqual([300])
+    // The look that noted it reads its own clock first, so the hold's end is a moment later than it.
+    expect(seen(g.toMono - 1)).toEqual([])
+  })
+
   it('past the hourly cap a gap is still judged first: a stop is not counted with the capped holds, and its length is not their longest', async () => {
     await start({ sliceMaxPerHour: 1 })
     _noteShortHoldForTest(gap(5, 300))
@@ -514,8 +525,13 @@ describe('the slices of short holds', () => {
     await _rotateNowForTest()
     // As the probe's path does in one turn of the loop: the gap first, then the stall.
     _noteShortHoldForTest(long)
-    _recorderObserverForTest().reported({ lateByMs: 1_100, holdStartMono: long.fromMono, dueMono: long.fromMono + 100, holdEndMono: long.toMono, wallNow: Date.now(), suspectSection: null })
+    const longId = _recorderObserverForTest().shortHolds!(-Infinity).at(-1)!.id
+    _recorderObserverForTest().reported({ lateByMs: 1_100, holdStartMono: long.fromMono, dueMono: long.fromMono + 100, holdEndMono: long.toMono, wallNow: Date.now(), suspectSection: null, holdIds: [longId] })
     await vi.waitFor(() => expect(records()).toHaveLength(1), { timeout: 30_000, interval: 20 })
+    // The stall line may name the hold by its id, and the only record of it is the stall's.
+    const stallLines = warns.filter(([m]) => m === STALL_RECORD_MESSAGE || m === MACHINE_STALL_RECORD_MESSAGE).map(([, d]) => d)
+    expect(stallLines.map((d) => d.holdIds)).toEqual([[longId]])
+    expect(records().map((d) => d.holdId)).not.toContain(longId)
     const whole = fs.readdirSync(dir).filter((n) => n.startsWith('stall-') && n.endsWith('.cpuprofile'))
     expect(whole).toHaveLength(1)
     // The other hold's record names the whole file. The long hold has the window: no record of its own, no slice.

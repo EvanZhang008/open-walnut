@@ -88,6 +88,35 @@ export function stallCauseOf(hold: Record<string, unknown> | undefined): StallCa
   return 'own'
 }
 
+interface HeldEvidence {
+  blocking?: { calls?: ReadonlyArray<{ kind?: unknown; what?: unknown; label?: unknown; site?: unknown; ms?: unknown; maxMs?: unknown }> }
+  holds?: ReadonlyArray<{ id?: unknown; gapMs?: unknown; cap?: unknown; unfiled?: unknown }>
+}
+
+/** The share of the hold one blocking call (or one noted hold) must cover to be named as what held it. */
+const HELD_BY_SHARE = 0.7
+
+/**
+ * What held the loop, for both stall lines: the blocking call that covers it, else the flight record
+ * that carries the longest hold's id (written once the profile is cut, so it can only be pointed to;
+ * a stall's own record has it in `holdIds`), else null: also when that hold keeps no record.
+ * `stallMs` is the line's own length. The probe's lateness leaves out what ran before the probe was
+ * due, so a longer noted hold is the hold.
+ *
+ * The line's suspectSection is what was open meanwhile, and that is rarely what held it: of the 86
+ * lines of a second or more on 2026-12-22 to 24, 45 named a background section that was only
+ * waiting, while a forced collection or a SQLite commit held the loop.
+ */
+export function heldByOf(stallMs: number, evidence: HeldEvidence): string | null {
+  const gapOf = (h: { gapMs?: unknown } | undefined) => Number(h?.gapMs) || 0
+  const callMs = (c: { ms?: unknown; maxMs?: unknown } | undefined) => Number(c?.maxMs ?? c?.ms) || 0
+  const hold = [...(evidence.holds ?? [])].sort((a, b) => gapOf(b) - gapOf(a))[0]
+  const least = Math.max(stallMs, gapOf(hold)) * HELD_BY_SHARE
+  const top = [...(evidence.blocking?.calls ?? [])].sort((a, b) => callMs(b) - callMs(a))[0]
+  if (top && callMs(top) >= least) return [top.kind, top.what, top.label ?? top.site].filter(Boolean).join(' ').slice(0, 160)
+  return hold?.id && !hold.cap && !hold.unfiled && gapOf(hold) >= least ? `flight record ${String(hold.id)}` : null
+}
+
 export function stallMetricOf(hold: Record<string, unknown> | undefined): string {
   return stallCauseOf(hold) === 'machine' ? STALL_MACHINE_METRIC : STALL_OWN_METRIC
 }

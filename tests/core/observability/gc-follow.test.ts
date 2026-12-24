@@ -20,13 +20,13 @@ describe('memory gc after', () => {
       const readings = [1670, 1700, 2130, 2050];
       _setGcFollowReadForTesting(() => readings.shift() ?? 0);
       const gc = vi.fn(() => 1024 * 1048576);
-      nudgeGcUnderPressure(9_400_000_000, gc, 4000, 2600);
+      nudgeGcUnderPressure(9_400_000_000, gc, 5000, 2600);
       expect(gc).toHaveBeenCalledTimes(1);
       const after = () => info.mock.calls.filter(([m]) => m === 'memory gc after');
       vi.advanceTimersByTime(GC_FOLLOW_AT_MS[GC_FOLLOW_AT_MS.length - 1]! - 1);
       expect(after()).toEqual([]);
       vi.advanceTimersByTime(1);
-      expect(after()).toEqual([['memory gc after', { beforeMb: 4000, endMb: 1670, at1sMb: 1700, at2sMb: 2130, at5sMb: 2050, roseMb: 460, gcMs: expect.any(Number) }]]);
+      expect(after()).toEqual([['memory gc after', { beforeMb: 5000, endMb: 1670, at1sMb: 1700, at2sMb: 2130, at5sMb: 2050, roseMb: 460, gcMs: expect.any(Number) }]]);
     } finally { info.mockRestore(); }
   });
 
@@ -37,7 +37,7 @@ describe('memory gc after', () => {
       let slept = 0;
       __resetSleepLedgerForTest({ now: () => Date.now(), monoNow: () => Date.now() - slept });
       _setGcFollowReadForTesting(() => 1600);
-      nudgeGcUnderPressure(9_600_000_000, vi.fn(() => 1024 * 1048576), 4000, 2600);
+      nudgeGcUnderPressure(9_600_000_000, vi.fn(() => 1024 * 1048576), 5000, 2600);
       vi.advanceTimersByTime(2_000);
       slept = 60_000;
       vi.advanceTimersByTime(3_000);
@@ -48,7 +48,7 @@ describe('memory gc after', () => {
   it('takes no reading when no collection was asked', () => {
     const read = vi.fn(() => 1000);
     _setGcFollowReadForTesting(read);
-    nudgeGcUnderPressure(9_500_000_000, vi.fn(), 1000, 100);
+    nudgeGcUnderPressure(9_500_000_000, vi.fn(), 4000, 2600);
     vi.advanceTimersByTime(10_000);
     expect(read).not.toHaveBeenCalled();
   });

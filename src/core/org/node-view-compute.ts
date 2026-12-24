@@ -54,7 +54,7 @@ export interface ViewInputs {
   node?: Task | null;
   /**
    * The rows treeAround gave, when it was read: treeAroundTasks' own list, shared by every reader of
-   * that node on that task list and frozen (a kept view whose rows were swapped holds its own copy,
+   * that node on that task list and sealed (a kept view whose rows were swapped holds its own copy,
    * node-view.ts takeRows). Never sort, splice or rewrite it; copy it first.
    */
   around?: readonly Task[];
@@ -153,7 +153,7 @@ export async function computeNodeView<T extends OrgThread>(taskId: string, threa
     if (!needs) return done({ threads: withHeldAsk(node, threads, clock), carried: [] });
     // Completed tasks can still hold an answered decision: membership counts every task open
     // (allOpen); the rows are the real ones, so a completion never revives the thread's old ask.
-    // The rows alone, one frozen list per task list and node (task-tree-index.ts treeAroundTasks).
+    // The rows alone, one sealed list per task list and node (task-tree-index.ts treeAroundTasks).
     const around = treeAroundTasks(taskId, all, { allOpen: true });
     inputs.around = around;
     // His own word to a task that stopped asking is the evidence it was settled there: one read of

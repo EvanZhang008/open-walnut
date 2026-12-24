@@ -16,7 +16,7 @@ import type { Task } from './types.js';
 import type { TreeAsk } from './same-ask.js';
 import { briefTeam } from './brief-team.js';
 import { sameTaskArea } from './router/same-area.js';
-import { isFrozenList } from '../lib/frozen-list.js';
+import { isFrozenList, sealedList } from '../lib/frozen-list.js';
 
 export { tasksByIdOf } from './tasks-by-id.js';
 
@@ -401,12 +401,12 @@ export function treeAround(taskId: string, everything: readonly Task[], opts: Tr
   // every node it reads (2026-11-24: nodeView and treeAround were 10 to 20% of the server's CPU in
   // the memory bursts after a restart, the whole org walked for Main on every call).
   const read = aroundRead(taskId, everything, opts);
-  read.rows ??= Object.freeze(read.tasks.map((task, i) => Object.freeze({ task, relation: read.at[i]!.relation })));
+  read.rows ??= read.tasks.map((task, i) => Object.freeze({ task, relation: read.at[i]!.relation }));
   return read.rows.slice();
 }
 
 /**
- * treeAround's tasks alone, in its order: one frozen list per task list, node and allOpen, shared
+ * treeAround's tasks alone, in its order: one sealed list (sealedList) per task list, node and allOpen, shared
  * by every reader of them. For the readers that keep only the rows (node-view-compute.ts
  * computeNodeView, node-view.ts aroundRowsHold): treeAround makes and freezes one { task, relation }
  * per task around, and a lead's or Main's rows around are its whole team, made again on every new
@@ -428,7 +428,7 @@ function aroundRead(taskId: string, everything: readonly Task[], opts: TreeOptio
       const shape = writableShape(index, everything);
       shape.around.set(key, at = treeAroundAt(taskId, everything, shape, opts));
     }
-    index.around.set(key, read = { at, tasks: Object.freeze(at.map((r) => everything[r.at]!)) });
+    index.around.set(key, read = { at, tasks: sealedList(at.map((r) => everything[r.at]!)) });
   }
   return read;
 }

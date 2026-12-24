@@ -307,10 +307,28 @@ const polarity = (word: string) => {
  * The content words of a line as a set, for telling a rewording from another rule: filler left
  * out, and Chinese, written without spaces, one character a word.
  */
-const tokens = (word: string) => new Set((word.toLowerCase().match(/\p{Script=Han}|[\p{L}\p{N}]+/gu) ?? [])
+const wordsOf = (word: string): ReadonlySet<string> => new Set((word.toLowerCase().match(/\p{Script=Han}|[\p{L}\p{N}]+/gu) ?? [])
   .flatMap((t) => (/\p{Script=Han}/u.test(t) ? [...t] : [t])).filter((t) => !FILLER_WORDS.has(t)));
+/**
+ * wordsOf, kept for the lines in use: a comparison asks for every line beside every other one, so the
+ * same few hundred lines were split again for each pair (2026-12-24 on the Mac: in 42 loop holds in
+ * ten hours). Full, it starts over.
+ */
+const TOKENS_KEPT = 2_000;
+const tokensKept = new Map<string, ReadonlySet<string>>();
+let tokenSplits = 0;
+function tokens(word: string): ReadonlySet<string> {
+  let kept = tokensKept.get(word);
+  if (kept) return kept;
+  if (tokensKept.size >= TOKENS_KEPT) tokensKept.clear();
+  tokenSplits++;
+  tokensKept.set(word, kept = wordsOf(word));
+  return kept;
+}
+/** Tests only: how many lines were split into words so far. */
+export const tokenSplitsForTest = (): number => tokenSplits;
 /** How much two lines share: twice the common words over all words (1 the same words, 0 none). */
-function overlap(a: Set<string>, b: Set<string>): number {
+function overlap(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
   if (!a.size || !b.size) return 0;
   let common = 0;
   for (const t of a) if (b.has(t)) common++;
@@ -430,8 +448,6 @@ function wordChanges(had: string[], now: string[], inForce?: ReadonlySet<string>
   const { had: a, renamed } = underRenamedHeadings(keyed(had), b);
   const { lines: added, kept } = take(b, a);
   const { lines: removed } = take(inForce?.size ? a.filter((l) => !inForce.has(l.word)) : a, b);
-  const words = new Map<string, Set<string>>();
-  const tok = (w: string) => words.get(w) ?? words.set(w, tokens(w)).get(w)!;
   const samePart = (x: Line, y: Line) => x.author === y.author && x.section === y.section;
   const pairs = pairUp(removed, added, (r, x) => {
     if (!samePart(r, x) || opensAuthor(r.word) || opensAuthor(x.word)) return null;
@@ -442,17 +458,17 @@ function wordChanges(had: string[], now: string[], inForce?: ReadonlySet<string>
     // A long line is told as an edit, its "never" shown where it changed: a flip in one clause is no other rule.
     const long = r.word.length >= LONG_LINE_CHARS && x.word.length >= LONG_LINE_CHARS;
     if (!long && polarity(r.word) !== polarity(x.word)) return null;
-    const tr = tok(r.word);
-    const tx = tok(x.word);
+    const tr = tokens(r.word);
+    const tx = tokens(x.word);
     if (tr.size < REWORD_MIN_WORDS || tx.size < REWORD_MIN_WORDS) return null;
     const score = overlap(tr, tx);
     // A line long enough to be told as an edit that keeps its opening words is that rule reworded,
     // however much of its middle changed (a sentence of 300 characters in a line of 540).
-    const close = (k: string, kt: Set<string>) => overlap(kt, tx) >= REWORD_MIN_OVERLAP
+    const close = (k: string, kt: ReadonlySet<string>) => overlap(kt, tx) >= REWORD_MIN_OVERLAP
       || (k.length >= EDIT_MIN_CHARS && x.word.length >= EDIT_MIN_CHARS && sameStart(k, x.word));
     if (!close(r.word, tr)) return null;
     // A kept line of the same part about as close to the new one: which line it replaces is unclear.
-    if (kept.some((k) => samePart(k, x) && close(k.word, tok(k.word)))) return null;
+    if (kept.some((k) => samePart(k, x) && close(k.word, tokens(k.word)))) return null;
     return score;
   });
   const paired = new Set(pairs.map((p) => p.from));

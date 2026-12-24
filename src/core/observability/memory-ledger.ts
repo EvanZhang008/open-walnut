@@ -27,7 +27,7 @@ import { workersNow } from '../../lib/worker-census.js';
 
 // The forced collection lives in gc-nudge.ts; the health tick and the tests reach it from here.
 export {
-  nudgeGcUnderPressure, nudgeGcOnRise, GC_NUDGE_RSS_MB, GC_NUDGE_EVERY_MS, GC_NUDGE_RISE_MB, GC_NUDGE_MIN_GAP_MS, GC_NUDGE_GARBAGE_MB,
+  nudgeGcUnderPressure, nudgeGcOnRise, GC_NUDGE_EVERY_MS, GC_NUDGE_RISE_MB, GC_NUDGE_MIN_GAP_MS, GC_NUDGE_GARBAGE_MB,
 } from './gc-nudge.js';
 export { memoryReadingMb } from './footprint.js';
 // The estimators every holder uses live in memory-shape.ts (self-contained: the daemon uses them too).

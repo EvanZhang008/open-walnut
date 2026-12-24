@@ -282,10 +282,13 @@ const observer: ProbeObserver = {
     // A hold that has just ended may not be noted yet: its timer and the caller's came due inside it.
     lookForGapNow();
     let full: boolean | undefined;
-    return recentHolds.filter((h) => h.toMono >= sinceMono).map(({ id, gapMs, hold }) => {
-      if (hold?.pastCap) return { id, gapMs, cap: 'past' as const };
+    // By its middle: a hold noted inside the caller's last look ended a moment after the time that
+    // look is known by, and it was on that look's line already.
+    return recentHolds.filter((h) => h.toMono - h.gapMs / 2 >= sinceMono).map(({ id, gapMs, hold }) => {
+      if (!hold) return { id, gapMs, unfiled: true as const };
+      if (hold.pastCap) return { id, gapMs, cap: 'past' as const };
       // Not cut yet: the cap as it is now (asked once for the line).
-      if (hold && !hold.done && (full ??= running && opts.slices && sliceCapFull(opts))) return { id, gapMs, cap: 'full' as const };
+      if (!hold.done && (full ??= running && opts.slices && sliceCapFull(opts))) return { id, gapMs, cap: 'full' as const };
       return { id, gapMs };
     });
   },
@@ -685,6 +688,8 @@ async function emitRecord(
       lateByMs: s.lateByMs,
       holdStart,
       suspectSection: s.suspectSection,
+      // The ids its stall lines name it by: a hold inside a stall kept whole has no record but this one.
+      ...(s.holdIds?.length ? { holdIds: s.holdIds } : {}),
       ...(hold ? { hold } : {}),
       ...(profileHold ? { profileHold } : {}),
       ...(profileAfter ? { profileAfter } : {}),

@@ -201,13 +201,15 @@ wall clock ran a second or more past the monotonic one) is counted as `shortHold
 256 KB) or `write-failed`. When the window of a short hold is kept whole anyway (a long stall in
 the same minute), its record names that file in `profile` and no slice is written.
 
-The same id is on the stall lines of the hold's span (`holds: [{ id, gapMs, cap? }]` on `event-loop
+The same id is on the stall lines of the hold's span (`holds: [{ id, gapMs, cap?, unfiled? }]` on `event-loop
 stall detected (histogram)` and `event-loop blocked (probe late)`) and in the slice's name. An id
 on a stall line may have no record. The gap was judged no hold (unseen or starved); or it came
 past the hourly cap, or past what one window keeps (60 holds, 240 gaps), and was only counted; or
-it lies inside a stall whose whole window was kept, and that stall's record is its record; or the
-process ended before the window rotated (records are written when the window ends, up to a minute
-after the hold). `cap` says what the hourly cap did, per hold: `past`, the hold was cut and the cap
+it lies inside a stall whose whole window was kept, and that stall's record is its record (its
+`holdIds` name it); or the process ended before the window rotated (records are written when the
+window ends, up to a minute after the hold). `unfiled: true`: it was noted before the first profile
+window began, so it keeps no record of its own.
+`cap` says what the hourly cap did, per hold: `past`, the hold was cut and the cap
 kept no record of it; `full`, the hold was not cut yet when the line was written and the cap was
 full then, so it keeps no record unless a slot frees before its window rotates. No `cap` is not a
 promise of a record: a hold cut after the line was written may still go past the cap, and the cap
@@ -223,7 +225,16 @@ so their number raises no log alarm. `WALNUT_STALL_SLICES=0` turns the slices of
 `bun scripts/stall-profile-summary.mjs <slice>` reads a slice as it reads a profile.
 
 The shorter stalls (250 ms and up) are also the `event-loop stall detected (histogram)`
-lines, one per 5 s window (`src/core/event-loop-monitor.ts`). `suspectSection` is the longest-open
+lines, one per 5 s window (`src/core/event-loop-monitor.ts`). Read `heldBy` first, on this line and
+on `event-loop blocked (probe late)`: what held the loop (`heldByOf` in `src/core/stall-cause.ts`).
+It is the blocking call that covers 70% or more of the hold (`runtime fullGC`, `sqlite COMMIT
+rows.batch`), else `flight record <id>`, the longest hold's: look for the id as `holdId` on a short
+hold's record or in `holdIds` on a stall's (`stalls` prints both). `null` means nothing named it, or
+the hold keeps no record (`cap`, `unfiled`). A call is matched by its length, not its place: a
+different call nearly as long in the same window can be named. `loop` counts the lines by `heldBy`;
+one with none, or from before the field, is counted as `open: <suspectSection>`.
+
+`suspectSection` is the longest-open
 critical section, or `boot` when none is open in the first two minutes after start (`sinceStartS`);
 an open section only means the stall fell while it ran, so read `openSections` (wall vs the loop
 thread's CPU; `sectionAwaiting` when it mostly waited) and `closedSections` (those that ended inside

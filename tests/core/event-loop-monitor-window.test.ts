@@ -26,7 +26,7 @@ vi.mock('../../src/core/stall-recorder-hold.js', async (orig) => ({
   readLoopCpuUs: () => fake.loopCpuUs,
 }))
 
-import { markCriticalSection, setProbeObserver, startEventLoopMonitor, stopEventLoopMonitor, type MonitorClocks } from '../../src/core/event-loop-monitor.js'
+import { markCriticalSection, setProbeObserver, startEventLoopMonitor, stopEventLoopMonitor, type MonitorClocks, type StallReport } from '../../src/core/event-loop-monitor.js'
 import { log } from '../../src/logging/index.js'
 
 let wall = 1_000_000
@@ -107,6 +107,21 @@ describe('histogram stall line', () => {
     const [starved, busy] = histogramLines()
     expect(starved).toMatchObject({ loopCpuMs: 40, offCpu: true })
     expect(busy).toMatchObject({ loopCpuMs: 900, offCpu: false })
+  })
+
+  it('says what held the loop on both stall lines, and hands the ids to the stall\'s flight record', () => {
+    const reported: StallReport[] = []
+    setProbeObserver({ tick() {}, hold: () => undefined, reported: (r) => { reported.push(r) }, shortHolds: () => [{ id: '4242-7', gapMs: 1_450 }] })
+    fake.maxNs = 1_400e6
+    pass(4_000)
+    wall += 1_400
+    mono += 1_400
+    pass(1_000)
+    const probe = warnSpy.mock.calls.filter((c) => c[0] === 'event-loop blocked (probe late)').map((c) => c[1] as Record<string, unknown>)
+    expect(probe).toHaveLength(1)
+    expect(probe[0]).toMatchObject({ lateByMs: 1_400, heldBy: 'flight record 4242-7' })
+    expect(reported.map((r) => r.holdIds)).toEqual([['4242-7']])
+    expect(histogramLines()[0]).toMatchObject({ maxMs: 1_400, heldBy: 'flight record 4242-7' })
   })
 
   it('names the short holds the flight recorder noted in the window, by the id their slices carry', () => {

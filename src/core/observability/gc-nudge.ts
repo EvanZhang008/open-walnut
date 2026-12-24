@@ -10,20 +10,19 @@ import { memoryReadingMb } from './footprint.js';
 import { loadJsc, loadedJsc } from './jsc.js';
 import { memoryPressureLevel } from '../memory-pressure.js';
 import { timeRuntimeCall } from '../runtime-calls.js';
-import { judgeGcAsk, noteEmergencyGcPause, noteGcPause, noteGcReading, _resetGcNudgeGateForTesting, type GcEmergency, type GcVerdict } from './gc-nudge-gate.js';
+import { GC_NUDGE_HIGH_MB, judgeGcAsk, noteEmergencyGcPause, noteGcReading, _resetGcNudgeGateForTesting, type GcEmergency } from './gc-nudge-gate.js';
 
 const MB = 1048576;
 
 // ── When the nudge wants one ─────────────────────────────────────────────
 //
-// Most of what the live server holds at its peaks is garbage the engine has not
-// collected yet: big list answers, voice drafts (up to 4 MB of base64 each), history
-// tails. On a copy of the maintainer's data RSS stayed at 1.3 GB for 80 s after a burst
-// of list calls and fell to 0.85 GB once a collection ran (2026-11-20). The engine sizes
-// its next full collection from the machine's RAM, so on a 48 GB Mac it waits long. When RSS
-// is over GC_NUDGE_RSS_MB and the JS heap holds GC_NUDGE_GARBAGE_MB more than the last full
-// collection left, the health tick asks for a full collection, at most every GC_NUDGE_EVERY_MS.
-// WALNUT_GC_NUDGE=0 turns it off.
+// Most of what the live server holds at its peaks is garbage the engine has not collected yet:
+// big list answers, voice drafts (up to 4 MB of base64 each), history tails. Past
+// GC_NUDGE_HIGH_MB, with GC_NUDGE_GARBAGE_MB more in the JS heap than the last full collection
+// left, the health tick asks for a full collection at most every GC_NUDGE_EVERY_MS, and the fast
+// probe as soon as the footprint rises GC_NUDGE_RISE_MB. Whether that ask may run now, with a
+// person waiting or the machine just awake, is gc-nudge-gate.ts's; the numbers behind the line are
+// there too. Under it the engine collects by itself. WALNUT_GC_NUDGE=0 turns it off.
 //
 // A full one, from bun:jsc (fullGC): Bun.gc(false), asked until 2026-12-06, is a synchronous
 // collection of the young generation only. Measured on the Mac: 224 ms of the loop and nothing
@@ -32,34 +31,16 @@ const MB = 1048576;
 // first), while the nudges of the half hour before freed nothing. Bun.gc(true) is full too, but
 // it also throws away every compiled function, which the server then compiles again.
 //
-// A footprint still climbing a gigabyte past the last nudge's reading is asked again at the
-// next tick, without waiting out the interval (2026-11-23: a nudge at 3.4 GB, then 8.0 GB
-// half a minute later and 11.3 GB at the next allowed nudge three minutes on, 12.8 GB at the
-// peak; back to 4.2 GB once the work eased).
+// A footprint still climbing past the last nudge's reading is asked again at the next tick, without
+// waiting out the interval (2026-11-23: a nudge at 3.4 GB, then 8.0 GB half a minute later and
+// 11.3 GB at the next allowed nudge three minutes on, 12.8 GB at the peak; back to 4.2 GB once the
+// work eased).
 //
-// It never stalls a person (2026-12-15): each ask is a synchronous full collection on the loop, and
-// on the Mac from 00:00Z to 06:34Z the 65 asks (53 by the rise probe) held it 23,011 ms in all:
-// median 129 ms, 18 over 300 ms, up to 3,069 ms; on a 1.4 to 3.0 GB heap one held it 0.85 to 2.9 s,
-// and right after the 02:02:05Z wake the rise probe asked three times in a minute (2,137, 676 and
-// 507 ms). A click or a switch has 300 ms. So once the rules here want an ask, gc-nudge-gate.ts
-// decides: none while a request from the person's app or page is in flight (or in the second
-// after one), none in the 5 min after a wake, none whose predicted pause is over 300 ms (but one
-// refresh after 10 min with no request from the app, so the prediction can learn it was wrong, and one per 30 s from 4.5 GB up); except past 6 GB or at the
-// kernel's critical pressure level, where one pause beats paging, even with a request in flight.
-// Replayed on that log, 136 of 192 asks still run, 4 of them over 300 ms (gc-nudge-gate.ts,
-// GC_PAUSE_MEMORY_MS). The skips are counted on the `memory sample` line (`gcNudge`); the nudge
-// line says the predicted pause, and whether a refresh, a high footprint or an emergency asked.
-//
-// 2.5 GB since 2026-12-22 (1.5 GB before). The Mac's 227 asks of 12-19 08:00Z to 12-22 16:30Z, the
-// emergency ones aside: under 2 GB, 81 asks freed a median of -1 MB (the footprint a start settles at
-// is live objects and pages the allocator keeps); 2 to 2.5 GB, 63 asks, 81 MB; past 2.5 GB, 83 asks,
-// about 300 MB. Replayed on that log this line keeps 79 of the 227 asks and 16.7 of their 33.1 s of
-// the loop, and still takes 26 of the 41 GB they gave back. Every ask over 250 ms (39) came while no
-// page or phone had Walnut in front of the person, so a rule on their presence would have cut none.
-export const GC_NUDGE_RSS_MB = 2560;
-/** The line while the kernel reads critical: one pause beats paging, as before (gc-nudge-gate.ts emergencyOf). */
+// The skips are counted on the `memory sample` line (`gcNudge`); the nudge line says whether an
+// emergency asked.
+/** The line while the kernel reads critical: one pause beats paging (gc-nudge-gate.ts emergencyOf). */
 export const GC_NUDGE_CRITICAL_RSS_MB = 1536;
-const underLine = (rssMb: number): boolean => rssMb < (memoryPressureLevel() === 'critical' ? GC_NUDGE_CRITICAL_RSS_MB : GC_NUDGE_RSS_MB);
+const underLine = (rssMb: number): boolean => rssMb < (memoryPressureLevel() === 'critical' ? GC_NUDGE_CRITICAL_RSS_MB : GC_NUDGE_HIGH_MB);
 export const GC_NUDGE_EVERY_MS = 3 * 60_000;
 // 2026-11-24, after the caches that cut the steady footprint to 1.3 to 2.3 GB: the bursts left
 // still climbed 2 to 3 GB in 4 to 6 s (2.3 to 5.0 GB, 13:53), and one ask brought each back to
@@ -137,7 +118,7 @@ function garbageToTake(heapMb: number | undefined): boolean {
 
 /**
  * Health-tick hook (every 30 s): ask the engine for a full collection when the process is
- * over GC_NUDGE_RSS_MB with garbage to take, and log what the last one gave back at the next tick.
+ * over its line (underLine) with garbage to take, and log what the last one gave back at the next tick.
  */
 export function nudgeGcUnderPressure(now = Date.now(), gc: GcFn | null = bunGc(), rssMb = memoryReadingMb(), heapMb?: number): void {
   if (process.env.WALNUT_GC_NUDGE === '0' || !gc) return;
@@ -149,9 +130,9 @@ export function nudgeGcUnderPressure(now = Date.now(), gc: GcFn | null = bunGc()
   if (underLine(rssMb)) return;
   if (now - lastNudgeAt < GC_NUDGE_EVERY_MS && rssMb - troughMb < GC_NUDGE_RISE_MB) return;
   if (!garbageToTake(heap)) return;
-  const verdict = judgeGcAsk(now, rssMb, 'tick');
+  const verdict = judgeGcAsk(now, rssMb);
   if (!verdict.ask) return;
-  askGc(now, gc, rssMb, heap, 'tick', verdict);
+  askGc(now, gc, rssMb, heap, 'tick', verdict.emergency);
   stillAsk = false;
 }
 
@@ -176,23 +157,20 @@ export function nudgeGcOnRise(now = Date.now(), gc: GcFn | null = bunGc(), rssMb
   if (!garbage && (!heapStoodStill(rssMb) || now < stillHeldUntil)) return false;
   settleNudge(rssMb);
   if (!garbage && now < stillHeldUntil) return false;
-  const verdict = judgeGcAsk(now, rssMb, 'rise');
+  const verdict = judgeGcAsk(now, rssMb);
   if (!verdict.ask) return false;
-  askGc(now, gc, rssMb, heap, 'rise', verdict);
+  askGc(now, gc, rssMb, heap, 'rise', verdict.emergency);
   stillAsk = !garbage;
   return true;
 }
 
-function askGc(now: number, gc: GcFn, rssMb: number, heapMb: number, via: 'tick' | 'rise', verdict: GcVerdict & { ask: true }): void {
+function askGc(now: number, gc: GcFn, rssMb: number, heapMb: number, via: 'tick' | 'rise', emergency: GcEmergency | null): void {
   lastNudgeAt = now;
   troughMb = rssMb;
   nudgedFromMb = rssMb;
   nudgedVia = via;
   nudgedHeapMb = Math.round(heapMb);
-  nudgedPredictedMs = verdict.predictedMs;
-  nudgedEmergency = verdict.emergency;
-  nudgedRefresh = verdict.refresh;
-  nudgedHigh = verdict.high;
+  nudgedEmergency = emergency;
   // Timed on the monotonic clock the sleep ledger reads: it stops while the machine sleeps (Bun on
   // macOS and Linux), so a sleep inside the collection is never counted as its pause; where it does
   // not stop, the ledger sees no sleep either (lib/sleep-ledger.ts).
@@ -200,9 +178,7 @@ function askGc(now: number, gc: GcFn, rssMb: number, heapMb: number, via: 'tick'
   // Timed for the blocking-call ledger too: a stall it made is named (runtime-calls.ts).
   const left = timeRuntimeCall('fullGC', gc);
   lastGcMs = Math.round(sleepLedgerMonoNow() - t0);
-  // An emergency's pause (often paging under pressure) says nothing of a normal one.
-  if (!verdict.emergency) noteGcPause(now, rssMb, lastGcMs);
-  else noteEmergencyGcPause(lastGcMs);
+  if (emergency) noteEmergencyGcPause(lastGcMs);
   if (typeof left === 'number' && left > 0) liveAfterFullMb = left / MB;
   // The heap reading after a collection starts over from the next reading.
   heapReadingMb = null;
@@ -251,10 +227,7 @@ export function _setGcFollowReadForTesting(read: (() => number) | null): void {
 
 let nudgedVia: 'tick' | 'rise' = 'tick';
 let nudgedHeapMb = 0;
-let nudgedPredictedMs = 0;
 let nudgedEmergency: GcEmergency | null = null;
-let nudgedRefresh = false;
-let nudgedHigh = false;
 /** Log what the last ask gave back, read at the next reading after it. */
 function settleNudge(rssMb: number): void {
   if (nudgedFromMb === null) return;
@@ -264,9 +237,7 @@ function settleNudge(rssMb: number): void {
   log.obs.info('memory gc nudge', {
     beforeMb: nudgedFromMb, afterMb: rssMb, freedMb: nudgedFromMb - rssMb, ...(nudgedVia === 'rise' ? { via: 'rise' } : {}),
     ...(liveAfterFullMb > 0 ? { liveMb: Math.round(liveAfterFullMb) } : {}), ...(lastGcMs !== null ? { gcMs: lastGcMs } : {}),
-    heapMb: nudgedHeapMb, predictedMs: nudgedPredictedMs, ...(nudgedEmergency ? { emergency: nudgedEmergency } : {}),
-    ...(nudgedRefresh ? { refresh: true } : {}),
-    ...(nudgedHigh ? { high: true } : {}),
+    heapMb: nudgedHeapMb, ...(nudgedEmergency ? { emergency: nudgedEmergency } : {}),
   });
   nudgedFromMb = null;
   lastGcMs = null;
@@ -285,9 +256,6 @@ export function _resetGcNudgeForTesting(): void {
   stillHeldUntil = -Infinity;
   nudgedVia = 'tick';
   nudgedHeapMb = 0;
-  nudgedPredictedMs = 0;
   nudgedEmergency = null;
-  nudgedRefresh = false;
-  nudgedHigh = false;
   _resetGcNudgeGateForTesting();
 }

@@ -721,7 +721,7 @@ PY
     # dated logs (UTC stamps vs local filename) and prints, for the window:
     #   1. probe-late events: how often the loop was held, for how long in total,
     #      and the longest hold (a hold over 1s is what a user feels as "stuck");
-    #   2. the same for the histogram stall detector, with the named sections;
+    #   2. the same for the histogram stall detector, with what held the loop (heldBy);
     #   3. slow routes by path (count, p50, max) from the request logger;
     #   4. slow health-monitor ticks and slow plugin sync ticks;
     #   5. the store-shape counters if the server logged any;
@@ -743,7 +743,11 @@ PY
     cat $logs | grep -aF 'event-loop stall detected (histogram)' | jq -rs --arg since "$since" '
       map(select(.time >= $since)) |
       if length == 0 then "stalls (histogram): none" else
-      "stalls (histogram): n=\(length) maxMs=\(map(.maxMs) | max) offCpu=\(map(select(.offCpu == true)) | length) sections=\(map(.suspectSection // "unattributed") | group_by(.) | map("\(.[0])=\(length)") | join(" "))" end'
+      "stalls (histogram): n=\(length) maxMs=\(map(.maxMs) | max) offCpu=\(map(select(.offCpu == true)) | length), held by:",
+      # What held the loop (heldBy). A line that names nothing, or is older than the field, says only
+      # what was open meanwhile. Flight records are one kind here: `stalls` lists them by id.
+      (map(if .heldBy then (.heldBy | sub("^flight record .*"; "a flight record (see: stalls)")) else "open: \(.suspectSection // "none")" end)
+        | group_by(.) | map({ by: .[0], n: length }) | sort_by(-.n) | (.[:15][] | "  \(.n)  \(.by)"), (if length > 15 then "  and \(length - 15) more" else empty end)) end'
     echo "── slow routes (request logger, >= 500ms) ──"
     # shellcheck disable=SC2086
     cat $logs | grep -aE '"subsystem":"web".*→ [0-9]{3} \(' | jq -r --arg since "$since" '
@@ -805,7 +809,7 @@ PY
       if .holdId then
       "\(.time) \(if .reason == "unsampled-kernel-wait-or-starved" then "unsampled gap" else "short hold" end) \(.holdId) gap=\(.gapMs)ms held=\(.holdMinMs)..\(.gapMs)ms cpu=\(.threadCpuMs // "?")ms sampled=\(.sampledMs // "?")ms\(if .minorFaults != null then " faults=\(.majorFaults)major/\(.minorFaults)minor switches=\(.involuntarySwitches)inv/\(.voluntarySwitches // "?")vol load=\(.load1 // "?")" else "" end) code=\(.profileHold.codeShare // "-") section=\(.suspectSection // "-") top=\(.stacks[0].frames[0] // "-") \(.slice // (if .reason and .profile then "\(.reason) \(.profile)" else (.profile // .reason // "no slice") end))"
       else
-      "\(.time) late=\(.lateByMs)ms \(.hold.verdict // "?")\(if .hold.loadStretched then "(load-stretched)" else "" end) code=\(.profileHold.codeShare // "-") sampled=\(.profileHold.coverage // "-") cpu=\(.hold.mainCpuMs // "?")/\(.hold.windowMs // "?")ms held=\(.hold.holdCpuMs // "-")ms after=\(.hold.afterHoldCpuMs // "-")ms afterCode=\(.profileAfter.codeShare // "-") waited=\(.hold.loopIdleMs // "-")ms pause=\(.hold.afterWaitMs // "-")/\(.hold.afterHoldPauseMs // "-")ms base=\(.hold.baseCpuShare // "-")/\(.hold.baseTurnMs // "-")ms sys=\(.hold.mainSysMs // "?") gc=\(.hold.gcMs // "?")ms majflt=\(.hold.majorFaults // "?") invcsw=\(.hold.invCtxSwitches // "?") load=\(.hold.load1 // "?") rss=\(.hold.rssMb // "?")MB heap=\(.hold.heapUsedMb // "?")MB swapins=\(.system.swapins // "?") decompress=\(.system.decompressions // "?") cmprs=\(.process.compressedMb // "-")MB \(.profile // .reason // "no profile")"
+      "\(.time) late=\(.lateByMs)ms \(.hold.verdict // "?")\(if .hold.loadStretched then "(load-stretched)" else "" end) code=\(.profileHold.codeShare // "-") sampled=\(.profileHold.coverage // "-") cpu=\(.hold.mainCpuMs // "?")/\(.hold.windowMs // "?")ms held=\(.hold.holdCpuMs // "-")ms after=\(.hold.afterHoldCpuMs // "-")ms afterCode=\(.profileAfter.codeShare // "-") waited=\(.hold.loopIdleMs // "-")ms pause=\(.hold.afterWaitMs // "-")/\(.hold.afterHoldPauseMs // "-")ms base=\(.hold.baseCpuShare // "-")/\(.hold.baseTurnMs // "-")ms sys=\(.hold.mainSysMs // "?") gc=\(.hold.gcMs // "?")ms majflt=\(.hold.majorFaults // "?") invcsw=\(.hold.invCtxSwitches // "?") load=\(.hold.load1 // "?") rss=\(.hold.rssMb // "?")MB heap=\(.hold.heapUsedMb // "?")MB swapins=\(.system.swapins // "?") decompress=\(.system.decompressions // "?") cmprs=\(.process.compressedMb // "-")MB \(.profile // .reason // "no profile")\(if .holdIds then " ids=\(.holdIds | join(","))" else "" end)"
       end'
     # shellcheck disable=SC2086
     cat $logs | grep -aF 'event-loop blocked (probe late)' | jq -rs --arg since "$since" '

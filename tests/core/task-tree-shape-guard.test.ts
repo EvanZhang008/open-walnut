@@ -228,6 +228,7 @@ const TREE_CODE: Array<{ file: string; names?: string[] }> = [
 const SAFE_CALLS: Record<string, string> = {
   isInboxProject: 'reads a project name string, already a listed field',
   isFrozenList: 'whether the list itself is frozen (src/lib/frozen-list.ts): reads no row',
+  sealedList: 'marks the list itself as one nobody edits (src/lib/frozen-list.ts): reads no row',
   Set: 'a constructor', Map: 'a constructor', WeakMap: 'a constructor', Array: 'a constructor',
 }
 /** Task field names the tree code reads off something that is not a task, each with why. */
