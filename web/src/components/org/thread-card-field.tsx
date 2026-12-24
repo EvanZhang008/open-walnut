@@ -18,7 +18,7 @@
  * changed) makes them a reply, never an answer to a question he did not see when he began. In the stay
  * after his choice or reply the decision is answered: his words follow up the newest box.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Task } from '@open-walnut/core';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { clearDraft, readDraft, readDraftJson, shownDraft, subscribeDraft, writeDraft, writeDraftJson } from '@/utils/drafts';
@@ -32,6 +32,8 @@ import { useDecisionWordsBack } from './thread-box-reply';
 import { useCardGreyed, useCardStaying, useChoiceHeld, useHoldsPresses } from './useAckStay';
 import { DECISION_FIELD } from './thread-decision-words';
 import { useSending } from './thread-sending';
+import { boxesBesideSent, sentNow, withoutPlaced } from './sent-in-place';
+import { useAckStaysOf } from './ack-stay-store';
 import { useSeenAtPress } from './stay-seen';
 import { asBegun, forgetBegun, noteBegun } from './words-begun';
 
@@ -104,7 +106,11 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
   const staying = useCardStaying(t.id);
   useEffect(() => { if (!staying) setKept(null); }, [staying]);
   // His reply in that slot from his Send on (the field emptied; words he types again take it back), marked, till the card's next update or its stay's end (thread-sending.tsx); a decision's answer draws its own line.
-  const reply = useSending(t, staying);
+  // Where the list holds his presses that line is their place on the card, and their box is left out while it says nothing more (sent-in-place.ts).
+  const drawn = useMemo(() => withoutPlaced(t, slot.sent, boxesBesideSent(boxes, slot.sent).said), [t, slot.sent, boxes]);
+  const reply = useSending(drawn, staying, useAckStaysOf((m) => m.stays.has(t.id)));
+  const { places } = reply, stand = slot.slot.sent;
+  useLayoutEffect(() => { for (const s of places) stand(s, true); return () => { for (const s of places) stand(s, false); }; }, [places, stand]);
   // In a list that holds his presses his answer greys the card as it stood at his press: the decision draws no answered
   // line there, so this field's note says his words for it too, or they were nowhere (the user, 2026-12-23).
   const holds = useHoldsPresses();
@@ -167,7 +173,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
         const shown = targetLineOf(true, at.lock, at.open, to);
         const d = to.to === 'decision' ? slot.decision() : null;
         said.current = !!d?.saysFailure;
-        if (!d || holds) reply.begin(text);
+        if (!d || holds) reply.begin(text, !d && holds ? sentNow(t, text, 0, !!images?.length) : undefined);
         sending.current = true;
         during.current = false;
         let ok = false;

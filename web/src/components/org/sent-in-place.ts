@@ -1,5 +1,6 @@
 /**
- * What he sent from a message's Reply, standing greyed in the field's place (thread-box-reply.tsx, threads_keys_below).
+ * What he sent from a message's Reply, standing greyed in the field's place (thread-box-reply.tsx, threads_keys_below),
+ * or from the card's own field, standing in the line under it (thread-sending.tsx).
  * His words stand once and nothing on the card moves (2026-12-24: once filed they were drawn as a new box at the
  * card's end too; taken from their place then, the message under them went 98 px up). The place stays; who says the
  * words is the card's to decide, from the boxes it draws: the place says them while nothing came on them, and their box
@@ -34,3 +35,8 @@ export function boxesBesideSent(boxes: CardBoxes<OrgThreadMessage>, sent: readon
   return { said, boxes: out.size ? { ...boxes, open: boxes.open.filter((b) => !out.has(b)), earlier: boxes.earlier.filter((b) => !out.has(b)) } : boxes };
 }
 export const NONE_SAID: ReadonlySet<SentInPlace> = new Set();
+/** `t` as the card draws it: without the messages of his that a place says (`sent`, but for those a box says: `said`). `t` itself with none. Pure. */
+export function withoutPlaced<T extends Pick<OrgThread, 'messages'>>(t: T, sent: readonly SentInPlace[], said: ReadonlySet<SentInPlace>): T {
+  const placed = (m: OrgThreadMessage) => sent.some((s) => !said.has(s) && filedAs(s, m));
+  return t.messages.some(placed) ? { ...t, messages: t.messages.filter((m) => !placed(m)) } : t;
+}
