@@ -108,11 +108,12 @@ const standing = (t: Raw, all: readonly Reply[], strict = false): boolean => {
   const said = [t.ask, t.reply].some((w) => typeof w === 'string' && !!w.trim()) && heads(t).some((h) => h.id || h.req !== undefined);
   // A letter or a Board choice waits while it is live and offers him something to pick.
   const held = [t.letter, t.choice].some((x) => { const h = x as { done?: unknown; off?: unknown; options?: unknown[] } | undefined; return !!h && !h.done && !h.off && !!h.options?.length; });
-  return held || (asks.length ? asks.some((r) => !ended(r)) : !(strict && said) && !!((t.options as unknown[] | undefined)?.length || t.heldAsk || t.ask));
+  // One that names no question asks by its title.
+  return held || (asks.length ? asks.some((r) => !ended(r)) : !(strict && said) && (!!((t.options as unknown[] | undefined)?.length || t.heldAsk || t.ask) || (!t.letter && !t.choice)));
 };
 
 /** What is wrong with thread `a` read as `b`, and what became of each of its texts. Pure. */
-export function checkThread(a: Raw, b: Raw): Checked {
+export function checkThread(a: Raw, b: Raw, drawn: readonly string[] = []): Checked {
   for (const x of kept) x.clear();
   const faults: Record<string, number> = {}, left: Record<string, number> = {}, why: Record<string, number> = {};
   const because = (k: string) => { why[k] = (why[k] ?? 0) + 1; };
@@ -174,7 +175,8 @@ export function checkThread(a: Raw, b: Raw): Checked {
     // Only under the message whose stored answer it is: the same moment, the same whole text, one number.
     const names = (i: number) => { const ans = mine[i - 1]?.answer as Raw | undefined; return !!ans && ans.at === r.at && line(String(ans.text).split(LABEL)[0]!) === line(head); };
     const number = (i: number) => JSON.stringify([now[i - 1]?.req, now[i - 1]?.reqNode]);
-    if (it && it.on !== on && !(on > 0 && it.on > 0 && names(it.on) && !names(on) && number(on) === number(it.on))) fault('a message stands under another of his');
+    // One of two with the same words under one request stands for both.
+    if (it && it.on !== on && !(on > 0 && it.on > 0 && names(it.on) && !names(on) && number(on) === number(it.on)) && !had.some((y) => y.on === it.on && number(on) === number(it.on) && line(y.w) === line(head))) fault('a message stands under another of his');
     if (!(r.handedTo ?? []).every((id) => near.some((x) => x.r.handedTo?.includes(id)))) fault('a task a message was handed to is gone');
     // One that went to the Description with its write's reply is marked read by the old mark.
     const there = !it && r.from === 'opener' && !!(a.opener as Raw | undefined)?.at && (b.entriesRead as Raw | undefined)?.opener === (a.opener as Raw).at;
@@ -203,9 +205,11 @@ export function checkThread(a: Raw, b: Raw): Checked {
   const readOf = (m: Raw): Raw | null => { const ans = m.answer as Raw | undefined; return ans?.text && typeof m.readAt === 'string' && m.readAt >= String(ans.filedAt ?? ans.at) && !byChoice(m, ans) ? ans : null; };
   // The very same words under another line of his, not read there, are one message he has still to read.
   const again = (m: Raw, ans: Raw) => mine.some((o) => o !== m && !readOf(o) && line(String((o.answer as Raw | undefined)?.text ?? '')) === line(String(ans.text)));
+  // His card draws these words, or a paragraph of them, unread in another place: not pressed there means not read.
+  const shown = (ans: Raw) => drawn.some((w) => stands(w, String(ans.text)) || paragraphs(w).some((p) => stands(String(ans.text), p)));
   // Made one with a part of it he has not read, it is that one message, not read.
   const part = (ans: Raw) => texts.some((y) => line(y.text) !== line(String(ans.text)) && (stands(String(ans.text), y.text) || cutOf(String(ans.text), y.text)));
-  for (const m of mine) { const ans = readOf(m); if (ans && !again(m, ans) && !part(ans) && !read(ans)) fault('an answer he read is unread'); }
+  for (const m of mine) { const ans = readOf(m); if (ans && !again(m, ans) && !shown(ans) && !part(ans) && !read(ans)) fault('an answer he read is unread'); }
 
   // What waits on him.
   const was = standing(a, had.map((x) => x.r)), is = standing(b, all, true);

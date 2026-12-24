@@ -46,7 +46,7 @@ describe('what the check sees', () => {
   const HEAD = '**Earlier on this card:**'
   const reply = (n: number, text: string, more = {}) => ({ id: `rp-00000000000${n}`, name: `A${n}`, at: AT, filedAt: AT, kind: 'update', from: 'summary', text, ...more })
   const thread = (replies: object[], more = {}) => ({ id: 'th-0000000000fa', title: 'The shed', state: 'working', messages: [{ id: 'tm-0000000000fa', at: AT, text: 'How is the shed?', req: 1, replies }], reply: 'The felt came.', replyAt: AT, ...more })
-  const told = (was: object, now: object) => Object.keys(checkThread(was as Record<string, unknown>, now as Record<string, unknown>).faults)
+  const told = (was: object, now: object, drawn?: string[]) => Object.keys(checkThread(was as Record<string, unknown>, now as Record<string, unknown>, drawn).faults)
   it.each([
     ['a note the store cut in its last paragraph, its whole a message', `${FELT}\n\n${BENCH.slice(0, 50)}\u2026`, `${FELT}\n\n${BENCH}`, `${FELT}\n\n${NAILS}`],
     ['a paragraph cut short in the middle of a note, its whole a paragraph of a message; other words after the same start are not it', `${BENCH.slice(0, 50)}\u2026\n\n${FELT}`, `${FELT}\n\n${BENCH}`, `${FELT}\n\n${BENCH.slice(0, 45)} and other words follow here.`],
@@ -70,6 +70,9 @@ describe('what the check sees', () => {
     const read = { acted: { at: AT, how: 'legacy' } }
     expect(told(his(read), his(read))).toEqual([])
     expect(told(his(read), his({}))).toContain('an answer he read is unread')
+    // Drawn unread in another place too, they are his to read; other words drawn unread are no reason.
+    expect(told(his(read), his({}), [`${FELT}\n\n${BENCH}`])).not.toContain('an answer he read is unread')
+    expect(told(his(read), his({}), [NAILS])).toContain('an answer he read is unread')
   })
   it('a thread that cannot be read so is told, and the node\'s others are read', () => {
     const odd = { ...SHAPES[0]!, id: NEVER, opener: { from: 'node', at: AT, text: 5 } } as unknown as OrgThread

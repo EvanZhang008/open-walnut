@@ -114,17 +114,17 @@ const SHAPES: Array<{ name: string; t: object; want: Partial<OneRecordRow>; list
   {
     name: 'an older note whose cut alone is a message: what the cut does not say is a message too',
     t: { ...base, messages: [his('01', 60, 'Is the gate mended?', { req: 1, round: 'A', answer: { text: CUT, at: ago(50) }, answerFiled: 'x', readAt: ago(40), replies: [rp('A1', 50, CUT, { acted: { at: ago(40), how: 'legacy' } })] })], reply: `${FENCE}\n\n**Earlier on this card:** ${ROWS}`, replyAt: ago(20) },
-    want: { gone: 0, lost: 0 }, list: [['answer', 'answer', CUT, 'acknowledged'], ['update', 'summary', REST, 'read'], ['working', 'summary', FENCE, 'acknowledged']],
+    want: { gone: 0, lost: 0 }, list: [['answer', 'answer', CUT, 'acknowledged'], ['update', 'summary', REST, 'read'], ['update', 'summary', FENCE, 'read']],
   },
   {
     name: 'an older note cut to the room its card had, at no cap of the store: the message with the whole says it',
     t: { ...base, messages: [his('01', 60, 'Is the gate mended?', { req: 1, round: 'A', readAt: ago(40), replies: [rp('A1', 50, ROWS, { acted: { at: ago(40), how: 'ack' } })] })], reply: `${HINGE}\n\n**Earlier on this card:** ${clipTo(oneNote(ROWS), 530)}`, replyAt: ago(20) },
-    want: { gone: 0, lost: 0, added: 1 }, list: [['answer', 'answer', ROWS, 'acknowledged'], ['working', 'summary', HINGE, 'acknowledged']],
+    want: { gone: 0, lost: 0, added: 1 }, list: [['answer', 'answer', ROWS, 'acknowledged'], ['update', 'summary', HINGE, 'read']],
   },
   {
     name: 'an older note cut short that says more than the message it starts as: what that message does not say stays',
     t: { ...base, messages: [his('01', 60, 'Is the gate mended?', { req: 1, round: 'A', readAt: ago(40), replies: [rp('A1', 50, ROWS.split('\n\n')[0]!, { acted: { at: ago(40), how: 'ack' } })] })], reply: `${HINGE}\n\n**Earlier on this card:** ${clipTo(ROWS.split('\n\n').slice(0, 3).join(' '), 170)}`, replyAt: ago(20) },
-    want: { gone: 0, lost: 0, added: 2 }, list: [['answer', 'answer', ROWS.split('\n\n')[0], 'acknowledged'], ['update', 'summary', clipTo(ROWS.split('\n\n').slice(0, 3).join(' '), 170), 'read'], ['working', 'summary', HINGE, 'acknowledged']],
+    want: { gone: 0, lost: 0, added: 2 }, list: [['answer', 'answer', ROWS.split('\n\n')[0], 'acknowledged'], ['update', 'summary', clipTo(ROWS.split('\n\n').slice(0, 3).join(' '), 170), 'read'], ['update', 'summary', HINGE, 'read']],
   },
   {
     name: 'an older note in an older note is two messages, and neither keeps the label',
@@ -194,12 +194,12 @@ const SHAPES: Array<{ name: string; t: object; want: Partial<OneRecordRow>; list
   {
     name: '"on it" with news in it, whose thread has another message to read, is words to read too',
     t: { ...base, messages: [his('01', 60, 'Is the gate mended?', { req: 1, round: 'A', answer: { text: FENCE, at: ago(50) }, answerFiled: 'x', replies: [rp('A1', 50, FENCE)] }), his('02', 55, 'And the latch?', { req: 2, round: 'B', replies: [rp('B1', 40, NEWS, { kind: 'working', from: 'summary' })] })], reply: NEWS, replyAt: ago(40) },
-    want: { unread: [2, 2], holding: 0, why: { 'on it, kept to read: question, number': 1 } }, list: [['answer', 'answer', FENCE, 'read'], ['update', 'summary', NEWS, 'read']],
+    want: { unread: [2, 2], why: { 'on it, kept to read: question, number': 1 } }, list: [['answer', 'answer', FENCE, 'read'], ['update', 'summary', NEWS, 'read']],
   },
   {
-    name: 'words that only say "on it" are not his to read, and are told as that',
+    name: 'a summary that only says "on it" had an Acknowledge on his card, so it is his to read',
     t: { ...base, messages: [his('01', 60, 'Is the gate mended?', { req: 1, round: 'A', replies: [rp('A1', 40, 'On it, back shortly.', { kind: 'working', from: 'summary' })] })], reply: 'On it, back shortly.', replyAt: ago(40) },
-    want: { unread: [1, 0], holding: 1 }, list: [['working', 'summary', 'On it, back shortly.', 'acknowledged']],
+    want: { unread: [1, 1] }, list: [['update', 'summary', 'On it, back shortly.', 'read']],
   },
   {
     name: 'words written again after he acknowledged them are unread, as the card counts them',
@@ -398,8 +398,8 @@ describe('any stored shape', () => {
     const told = JSON.stringify(rows).toLowerCase()
     for (const w of MADE_UP_WORDS) expect(told).not.toContain(w)
     // The look saw every kind of thing it counts.
-    const sum = (k: 'holding' | 'joined' | 'added' | 'again' | 'readAtClose') => rows.reduce((n, r) => n + r[k], 0)
-    for (const k of ['holding', 'joined', 'added', 'again', 'readAtClose'] as const) expect(sum(k), k).toBeGreaterThan(20)
+    const sum = (k: 'joined' | 'added' | 'again' | 'readAtClose') => rows.reduce((n, r) => n + r[k], 0)
+    for (const k of ['joined', 'added', 'again', 'readAtClose'] as const) expect(sum(k), k).toBeGreaterThan(20)
     expect(rows.filter((r) => r.twice[0]).length).toBeGreaterThan(20)
   })
 })
@@ -729,13 +729,16 @@ describe('shapes the look found', () => {
     })
   })
 
-  it('holding words and the summary that repeats them are one message that asks nothing; only the newest update is unread', () => {
+  it('holding words and the summary that repeats them are one message: unread where his card drew them with a key (the holding switch), asking nothing where it drew none', () => {
     const HOLD = 'I am looking at the gate, the fence and the latch now, and I write here once I know which of them the wind broke.'
     const t = { ...base, id: 'th-00000000000e', title: 'The gate', state: 'working', messages: [
       his('01', 90, 'Is the gate mended?', { req: 1, round: 'A', readAt: ago(70), answer: { text: HINGE, at: ago(80) }, answerFiled: 'x', replies: [rp('A1', 80, HINGE)] }),
       his('02', 60, 'And the fence?', { req: 2, round: 'A', answer: { text: HOLD, at: ago(55), interim: true }, answerFiled: 'x', replies: [rp('A1', 55, HOLD, { kind: 'working' }), rp('A2', 50, HOLD, { kind: 'update', from: 'summary', placed: true }), rp('A3', 20, FENCE, { kind: 'update', from: 'summary', placed: true })] }),
     ], reply: FENCE, replyAt: ago(20), entriesRead: { description: ago(80) } } as unknown as OrgThread
     expect(texts(t).filter((w) => w === HOLD)).toHaveLength(1)
-    expect(threadItems(listAfter(t).made as never).filter((i) => itemStatus(i, NOW) === 'read').map((i) => i.reply!.text)).toEqual([FENCE])
+    const toRead = () => threadItems(listAfter(t).made as never).filter((i) => itemStatus(i, NOW) === 'read').map((i) => i.reply!.text)
+    expect(toRead()).toEqual([FENCE])
+    setHoldingAckRead(() => '2026-01-01T00:00:00.000Z')
+    try { expect(toRead()).toEqual([HOLD, FENCE]) } finally { setHoldingAckRead(() => undefined) }
   })
 })

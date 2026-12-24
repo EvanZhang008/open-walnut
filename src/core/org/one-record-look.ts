@@ -10,7 +10,9 @@ import { listed, oneRecordSteps } from './thread-one-record.js';
 import { notable as rowNotable, rowOf, totalsOf, type OneRecordRow } from './thread-one-record-count.js';
 import { checkNode, checkThread, type Checked } from './thread-one-record-check.js';
 import { comparing, itemStatus, lineOf, paragraphsOf, threadItems, validReplies } from './one-record-look-parts.js';
+import { drawnUnread, LEFT_NEEDS_YOU, READ_FOR, readSince, UNREAD_THEN_READ } from './one-record-look-page.js';
 import { threadGroupWhy, type GroupedThread, type ThreadGroup } from './thread-groups.js';
+import { hisOwnAct } from './thread-requests.js';
 import type { NumberMarks } from './thread-requests-write.js';
 import { sharedAnswers, shownToHim, snoozedNow } from './thread-view.js';
 import { REPLY_ID_RE } from './thread-message-fields.js';
@@ -27,6 +29,11 @@ export interface LookRow extends OneRecordRow {
   movedWhy?: string;
   /** A combined reply made before, whose parts now stand on their own (they name his messages, not the node's). */
   combinedApart?: true;
+  /** Words his card draws unread today, and how many of them are read in the thread as it is read now, each by its reason (one-record-look-page.ts READ_FOR). */
+  drawn?: number;
+  readFor?: Record<string, number>;
+  /** It stood under Needs you with nothing unread on its card and no decision, so with no key to press, and stands there no more. */
+  nothingToPress?: true;
   /** Unread messages under one of his, of one session, that stand whole in another there: read as two for now. */
   inside?: number;
 }
@@ -63,6 +70,13 @@ const insideAnother = (t: OrgThread): number => [t.opener, ...t.messages].reduce
   return n + rs.filter((r) => rs.some((o) => o !== r && o.sid === r.sid && standsInside(r.text, o.text))).length;
 }, 0);
 
+const NEEDS_YOU: ReadonlySet<ThreadGroup> = new Set(['needs', 'read']);
+/** A decision on it that he answered himself. */
+const settledByHim = (t: OrgThread): boolean => threadItems(t).some((x) => x.reply?.kind === 'ask' && hisOwnAct(x.reply.acted?.how));
+
+/** The letter or the Board choice it waits on is over. */
+const heldOver = (t: OrgThread): boolean => !t.ask && !t.options?.length && [t.letter, t.choice].some((h) => !!(h as { done?: unknown; off?: unknown } | undefined)?.done || !!(h as { off?: unknown } | undefined)?.off);
+
 /** One of its messages is snoozed now. */
 const putAside = (t: OrgThread, now: number): boolean => threadItems(t).some((x) => itemStatus(x, now) === 'wait');
 
@@ -86,11 +100,16 @@ export function* lookAtNode(file: ThreadsFile, marks: NumberMarks, at: string, s
     threads.push(thread);
     if (failed) { yield { ...rowOfNode(file.taskId), thread: was.id, faults: { 'could not be read as one record per message': 1 } }; continue; }
     if (made) yield 'reading';
-    const { faults, left, why }: Checked = thread === was ? { faults: {}, left: {}, why: {} } : checkThread(was as unknown as Record<string, unknown>, thread as unknown as Record<string, unknown>);
+    // His page's own rule beside the reading's: not pressed means not read.
+    const drawn = drawnUnread(was, shared, now);
+    const { faults, left, why }: Checked = thread === was ? { faults: {}, left: {}, why: {} } : checkThread(was as unknown as Record<string, unknown>, thread as unknown as Record<string, unknown>, drawn.map((u) => u.text));
     if (!made) { yield Object.keys(faults).length ? { ...rowOfNode(file.taskId), thread: was.id, faults } : null; continue; }
     yield 'check';
     const row: LookRow = comparing(() => rowOf(was, { ...made, thread }, { node: file.taskId, at, shared }));
-    if (Object.keys(faults).length) row.faults = faults;
+    const readFor = comparing(() => readSince(drawn, thread));
+    if (drawn.length) row.drawn = drawn.length;
+    if (readFor[UNREAD_THEN_READ]) faults[UNREAD_THEN_READ] = readFor[UNREAD_THEN_READ];
+    if (Object.keys(readFor).length) row.readFor = readFor;
     if (Object.keys(left).length) row.left = left;
     if (Object.keys(why).length) row.why = { ...row.why, ...why };
     if (partsApart(thread)) row.combinedApart = true;
@@ -103,15 +122,20 @@ export function* lookAtNode(file: ThreadsFile, marks: NumberMarks, at: string, s
         row.moved = [now5.group, after];
         // By the others alone it would have stayed where it was.
         if (row.byChoice && after === 'read' && now5.group !== 'needs' && row.byChoice.replies >= row.unread[1]) row.byChoice.newUnder = true;
+        // Out of what waits on him, only by what he did himself or put aside. With nothing unread on its card and no decision, or one held in a letter or a Board choice that is over, it stood there with no key to press: told apart, by id.
+        if (NEEDS_YOU.has(now5.group) && !NEEDS_YOU.has(after) && !readFor[READ_FOR.pressed] && !putAside(thread, now) && !settledByHim(thread)) {
+          if ((now5.group === 'read' || heldOver(was)) && !drawn.length) row.nothingToPress = true; else faults[LEFT_NEEDS_YOU] = 1;
+        }
         row.movedWhy = `${now5.group}${now5.why ? ` (${now5.why})` : ''} > ${after}: ${after !== 'read' ? 'nothing to read' : row.fresh < row.unread[1] ? 'his card shows it unread today' : 'new to him: no card shows it today'}${putAside(thread, now) ? ', and one message is snoozed' : ''}`;
       }
     }
+    if (Object.keys(faults).length) row.faults = faults;
     yield row;
   }
   const node = checkNode(file, { ...file, threads });
   if (Object.keys(node).length) yield { ...rowOfNode(file.taskId), faults: node };
 }
-const rowOfNode = (node: string): LookRow => ({ thread: '', node, messages: [0, 0], unread: [0, 0], decisions: [0, 0], gone: 0, holding: 0, back: 0, twice: [0, 0], again: 0, joined: 0, joinedUnread: 0, added: 0, readAtClose: 0, marked: 0, postMarks: 0, handedKept: 0, inTwo: 0, fresh: 0, under: 0, unnamed: 0, lost: 0, extra: 0 });
+const rowOfNode = (node: string): LookRow => ({ thread: '', node, messages: [0, 0], unread: [0, 0], decisions: [0, 0], gone: 0, back: 0, twice: [0, 0], again: 0, joined: 0, joinedUnread: 0, added: 0, readAtClose: 0, marked: 0, postMarks: 0, handedKept: 0, inTwo: 0, fresh: 0, under: 0, unnamed: 0, lost: 0, extra: 0 });
 /** The threads of a node still as an older release stored them. */
 export const oldThreads = (file: ThreadsFile): number => file.threads.filter((t) => !listed(t)).length;
 
@@ -130,6 +154,10 @@ export function lookTotals(rows: readonly LookRow[]): Record<string, unknown> {
     movedWhy: add((r) => (r.movedWhy ? { [r.movedWhy]: 1 } : undefined)),
     // Open threads that worked or waited, and stand under Needs you after, by node.
     toNeedsYou: { count: come.length, nodes: come.reduce<Record<string, number>>((n, r) => ({ ...n, [r.node]: (n[r.node] ?? 0) + 1 }), {}) },
+    // What his cards draw unread today, and of that what is read after, by its reason.
+    drawn: rows.reduce((n, r) => n + (r.drawn ?? 0), 0), readFor: add((r) => r.readFor),
+    unreadThenRead: rows.filter((r) => r.faults?.[UNREAD_THEN_READ]).map((r) => r.thread), leftNeedsYou: rows.filter((r) => r.faults?.[LEFT_NEEDS_YOU]).map((r) => r.thread),
+    nothingToPress: rows.filter((r) => r.nothingToPress).map((r) => r.thread),
     inside: rows.reduce((n, r) => n + (r.inside ?? 0), 0),
     toRead: { count: rows.filter((r) => r.moved?.[1] === 'read').length, threads: rows.filter((r) => r.moved?.[1] === 'read').map((r) => r.thread) },
     combinedApart: rows.filter((r) => r.combinedApart).length,
