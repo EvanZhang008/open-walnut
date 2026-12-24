@@ -76,20 +76,10 @@ struct TasksTabView: View {
             draftReturnsToBoard = drawer.isOpen
             draftTabBarHidden = true
             drawer.setOpen(false)
-            // Back behind the open sheet, which covers it: a push that shuts the draft and leaves
-            // this tab in one step found it still hidden, and iOS 27 kept it hidden on the Chat tab.
-            draftReturnTask = Task { @MainActor in
-                do { try await Task.sleep(for: .seconds(Self.afterPresentation)) }
-                catch { return }
-                // Already closing: a show made now is dropped, so `onDismiss` below makes it.
-                guard router.draftSeed != nil, PresentationLowering.current() != .wait else { return }
-                draftTabBarHidden = false
-            }
         }
         .sheet(item: $router.draftSeed, onDismiss: {
             let returnsToBoard = draftReturnsToBoard
             draftReturnsToBoard = false
-            draftReturnTask?.cancel()
             draftReturnTask = Task { @MainActor in
                 do { try await Task.sleep(for: .seconds(Self.afterDismissal)) }
                 catch { return }
@@ -142,7 +132,7 @@ struct TasksTabView: View {
             draftReturnTask?.cancel()
             draftTabBarHidden = false
         }
-        .toolbarVisibility(drawer.isOpen || draftTabBarHidden ? .hidden : .visible, for: .tabBar)
+        .tabBar(hidden: drawer.isOpen || draftTabBarHidden, on: .tasks, dragged: { drawer.progress > 0 })
         .task { await restore() }
     }
 
@@ -212,8 +202,6 @@ struct TasksTabView: View {
     /// dismissal swallowed the tab bar's return; kept apart by half a second or more, the
     /// bar came back on both paths (simulator experiment, 2026-10-11).
     static let afterDismissal: TimeInterval = 0.6
-    /// The same distance from the draft sheet's own slide up.
-    static let afterPresentation: TimeInterval = 0.8
 
     /// Put a session on the page and get everything else out of the way.
     private func show(_ session: WalnutSession) {

@@ -162,7 +162,7 @@ struct ChatView: View {
         // would have it hovering above its rows, undimmed by the scrim (the scrim
         // lives inside the tab, the bar does not). Driven by the same fraction as
         // everything else, so it leaves and returns with the drawer.
-        .toolbarVisibility(tabBarHidden ? .hidden : .visible, for: .tabBar)
+        .tabBar(hidden: tabBarHidden, on: .chat)
         // SIMULTANEOUS, not `gesture`/`highPriorityGesture`: the transcript under
         // this is a scroll view and a high-priority drag would swallow every
         // scroll. Running alongside it, `ChatDrawerGeometry.tracksDrag` is what

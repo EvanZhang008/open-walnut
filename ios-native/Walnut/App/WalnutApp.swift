@@ -409,6 +409,7 @@ struct MainTabView: View {
         // the AI something. `FilePreviewDockOverlay` reads the dock store itself
         // so this five-tab body is not invalidated by dock state changes.
         .overlay(alignment: .bottom) { FilePreviewDockOverlay() }
+        .task(id: selection) { await TabBarReturn.watch(selection) }
         // Talk to Walnut's words that did not reach the CEO chat, offered on return.
         .talkUnsentSheet()
         // Voice Quick Action: switch to Chat so its composer is on screen and
