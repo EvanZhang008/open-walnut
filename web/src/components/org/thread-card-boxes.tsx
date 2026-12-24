@@ -430,13 +430,13 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   useKeysFoot(groundRef, useKeysBelow());
   if (fieldSlot) fieldSlot.drawn.current = compact ? null : drawn;
   // threads_keys_below: the status word says what hides, whatever the message is (doneLineOf). His decision and words he
-  // is writing under a message stay in view; so does what he has in front of him: it goes only as the card is drawn anew
+  // is writing under a message stay in view (opened, they are in view anyway, and the control that folds them stays); so does what he has in front of him: it goes only as the card is drawn anew
   // (drawn-open.ts). An item shown alone (the Time view) hides nothing.
   // Before it: a formal thread's ONE time line (timeLineOf), only its read boxes older than every box shown behind Load
   // earlier; elsewhere every read box is behind Earlier, under the drawn ones.
   const byStatus = below && !compact;
   const quiet = (b: Box, earlier: boolean): boolean => (conv ? quietBox(conv, boxes, b, earlier) : earlier);
-  const done = (b: Box, earlier: boolean): boolean => !unfolded && b.kind !== 'decision' && (conv ? doneBox(conv, boxes, b, earlier) : earlier) && !shownDraft(boxReplyDraftKey(t.id, b.key)).trim();
+  const done = (b: Box, earlier: boolean): boolean => !unfolded && b.kind !== 'decision' && (conv ? doneBox(conv, boxes, b, earlier) : earlier) && (earlierOpen || !shownDraft(boxReplyDraftKey(t.id, b.key)).trim());
   if (folds) first = firstDrawn(t.id, { open: drawn, earlier: boxes.earlier }, quiet, doneLineOf(drawn, boxes.earlier, done).hidden.map((b) => b.key));
   const whole = byStatus ? doneLineOf(drawn, boxes.earlier, done, (b) => !!first && !first.past.has(b.key)) : null;
   const { hidden, shown } = whole ?? (formal ? timeLineOf(drawn, boxes.earlier) : { hidden: boxes.earlier, shown: drawn.map((b) => ({ b, earlier: false })) });

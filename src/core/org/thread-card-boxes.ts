@@ -358,7 +358,7 @@ export function decisionRepeats<M extends ViewMessage>(t: Asks, card: Pick<CardV
 
 /** The boxes without those of the node's words alone (an opener, an update) that only repeat what is `said` (P8). One that carries an earlier note stays: its Acknowledge is that note's only key. Pure. */
 function withoutRepeats<M extends ViewMessage>(b: CardBoxes<M>, said: { title?: string; question?: string }): CardBoxes<M> {
-  // The replaced update reads the unread note behind Earlier (carrierOf).
+  // The replaced update reads the unread note behind Earlier (readsWithOf).
   const noted = b.earlier.some((x) => x.key === NOTE_KEY && !!x.unread);
   const says = (x: CardBox<M>) => !!x.messages.length || (x.kind !== 'opener' && x.kind !== 'update') || !!x.entry?.earlier || (!!x.history && noted) || !saysAgain(x.kind, x.text, said);
   return b.open.every(says) && b.earlier.every(says) ? b : { ...b, open: b.open.filter(says), earlier: b.earlier.filter(says) };

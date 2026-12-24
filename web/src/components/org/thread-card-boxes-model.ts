@@ -156,8 +156,9 @@ export function timeLineOf<B extends { asked?: string; at: string }>(drawn: read
  * him all the same (drawn-open.ts). An earlier note has no time of its own: it goes before the words it sits under. Pure.
  */
 export function doneLineOf<B extends { key: string; asked?: string; at: string; before?: string }>(drawn: readonly B[], earlier: readonly B[], done: (b: B, earlier: boolean) => boolean, keeps: (b: B) => boolean = () => false): TimeLine<B> & { all: Array<{ b: B; earlier: boolean; done: boolean }> } {
-  const when = (b: B): string => b.asked || b.at || b.before || '';
-  const read = earlier.map((b, i) => ({ b, i })).sort((x, y) => when(x.b).localeCompare(when(y.b)) || x.i - y.i).map((x) => x.b);
+  // By the time the open ones are in order by (their answer's), so one read while he looks keeps its place.
+  const when = (b: B): string => b.at || b.before || b.asked || '';
+  const read = earlier.map((b, i) => ({ b, i })).sort((x, y) => when(x.b).localeCompare(when(y.b)) || Number(!!x.b.at) - Number(!!y.b.at) || x.i - y.i).map((x) => x.b);
   const line: Array<{ b: B; earlier: boolean }> = [];
   let i = 0;
   for (const d of drawn) {
@@ -172,14 +173,14 @@ export function doneLineOf<B extends { key: string; asked?: string; at: string; 
 }
 
 /** The Acknowledge of the update an earlier one is carried by: it reads both. Pure. */
-export const carrierOf = <M extends ViewMessage>(b: Pick<CardBoxes<M>, 'open'>): CardBox<M>['ack'] | null => b.open.find((x) => x.kind === 'update' && !!x.ack)?.ack ?? null;
+const carrierOf = <M extends ViewMessage>(b: Pick<CardBoxes<M>, 'open'>): CardBox<M>['ack'] | null => b.open.find((x) => x.kind === 'update' && !!x.ack)?.ack ?? null;
+/** The Acknowledge that reads the note `b`: that update's, or, where an answer of his said the summary the note sits under, that answer's. Pure. */
+const readerOf = <M extends ViewMessage>(boxes: Pick<CardBoxes<M>, 'open'>, b: CardBox<M>): CardBox<M>['ack'] | null => carrierOf(boxes) ?? [...boxes.open].reverse().find((x) => !!x.ack && x.ack.at >= (b.before ?? ''))?.ack ?? null;
 /** The Acknowledge that reads `b` with no key of its own: an earlier update he has not read, by the newest one that carries it. Pure. */
-export const readsWithOf = <M extends ViewMessage>(boxes: Pick<CardBoxes<M>, 'open'>, b: CardBox<M>): CardBox<M>['ack'] | null => (b.unread && !b.ack ? carrierOf(boxes) : null);
-/** How many earlier updates he has not read (the ones a newer update carries) are on screen: in the time line, or behind Earlier while it is open. Pure. */
-export function carriedShown<M extends ViewMessage>(b: Pick<CardBoxes<M>, 'decision' | 'open' | 'earlier'>, at: { inLine: boolean; open: boolean }): number {
-  const { hidden } = timeLineOf(boxesInTimeOrder(b), b.earlier);
-  return b.earlier.filter((x) => x.unread && !x.ack && (at.open || (at.inLine && !hidden.includes(x)))).length;
-}
+export const readsWithOf = <M extends ViewMessage>(boxes: Pick<CardBoxes<M>, 'open'>, b: CardBox<M>): CardBox<M>['ack'] | null => (b.unread && !b.ack ? readerOf(boxes, b) : null);
+/** How many earlier updates he has not read another message's Acknowledge reads, those `greyed` by his press left out: each is in sight (threads_keys_below, doneLineOf). Pure. */
+export const carriedShown = <M extends ViewMessage>(b: Pick<CardBoxes<M>, 'open' | 'earlier'>, greyed: (a: { id: string; at: string }) => boolean): number =>
+  b.earlier.filter((x) => { const a = readsWithOf(b, x); return !!a && !greyed(a); }).length;
 
 /** A card's boxes as drawn: the ones behind its fold, the rest in order. */
 export interface TimeLine<B> { hidden: B[]; shown: Array<{ b: B; earlier: boolean }> }

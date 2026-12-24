@@ -332,7 +332,8 @@ const greyedRowFaults = (box: Locator) => box.evaluate((el) => {
   const ground = getComputedStyle(row).backgroundColor, own = getComputedStyle(el).backgroundColor
   if (ground !== own) out.push(`its ground is ${ground}, the message's ${own}`)
   if (/transparent|, 0(\.\d+)?\)$|\/ 0/.test(ground)) out.push(`the words show through ${ground}`)
-  if (at.bottom > under.top + 1) out.push(`it ends at ${at.bottom}, the card's last row starts at ${under.top}`)
+  // The field gives way while words he sent from a Reply stand in its place: nothing of the card is under the row then.
+  if (under.height && at.bottom > under.top + 1) out.push(`it ends at ${at.bottom}, the card's last row starts at ${under.top}`)
   for (const key of Array.from(row.querySelectorAll('button'))) {
     const k = key.getBoundingClientRect()
     if (!k.width || getComputedStyle(key).visibility === 'hidden') continue

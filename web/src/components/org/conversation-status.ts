@@ -124,6 +124,10 @@ export function cardBoxStatus(c: ThreadConversations, boxes: Pick<CardBoxes, 'de
   return boxStatusOf(c, { ...b, ...(boxes.decision && b.kind !== 'decision' ? { decisionApart: true } : {}), ...(readKey !== undefined ? { readKey } : {}) });
 }
 
+/** The statuses that ask something of him, the five-status' and today's rule's, a card's or a message's; and those of an answer on its way. */
+const ASKS_HIM: ReadonlySet<HeadStatus | BoxStatus> = new Set<HeadStatus | BoxStatus>(['decide', 'read', 'needs', 'fyi']);
+const AT_WORK: ReadonlySet<BoxStatus> = new Set<BoxStatus>(['wip', 'working']);
+
 /**
  * threads_keys_below: he is done with box `b` (acknowledged, put aside), so it is one line till he opens it. A
  * question of his still waiting for its answer (WIP) is not: he looks for the answer there (2026-12-23, the user, of
@@ -131,7 +135,7 @@ export function cardBoxStatus(c: ThreadConversations, boxes: Pick<CardBoxes, 'de
  */
 export function quietBox(c: ThreadConversations | null, boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], earlier = false): boolean {
   const s = c && !b.live ? cardBoxStatus(c, boxes, b, { earlier, below: true }) : null;
-  return !!s && s.status !== 'read' && s.status !== 'decide' && s.status !== 'wip';
+  return !!s && !ASKS_HIM.has(s.status) && !AT_WORK.has(s.status);
 }
 
 /**
@@ -149,7 +153,7 @@ export function doneBox(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision
  */
 export function greyBox(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], earlier = false): boolean {
   const s = b.live ? null : cardBoxStatus(c, boxes, b, { earlier, below: true });
-  return !!s && s.status !== 'read' && s.status !== 'decide';
+  return !!s && !ASKS_HIM.has(s.status);
 }
 
 /**
@@ -178,8 +182,6 @@ export function cardHeadStatus(c: ThreadConversations, drawn: Pick<CardBoxes, 'd
   return greyed && !said.has('wip') ? c.status : 'wip';
 }
 
-/** The statuses that ask something of him, the five-status' and today's rule's. */
-const ASKS_HIM: ReadonlySet<HeadStatus> = new Set<HeadStatus>(['decide', 'read', 'needs', 'fyi']);
 /** Those his own Acknowledge ends. */
 const TO_READ: ReadonlySet<HeadStatus> = new Set<HeadStatus>(['read', 'fyi']);
 
@@ -225,7 +227,7 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   }
   const mine = requestsIn(c, b);
   const his = !!b.messages?.length || (b.kind === 'opener' && hisOpener(opener)) || mine.some((r) => r.messageIds.length > 0);
-  const works = !t.closed && (mine.length ? mine.some((r) => r.status === 'working' || r.status === 'needs') : b.kind === 'opener');
+  const works = !t.closed && (mine.length ? mine.some((r) => r.status === 'working' || r.status === 'needs') : b.kind === 'opener' && !c.requests.some((r) => r.replies.length > 0));
   const words = flat(b.text ?? '');
   const from = (mine.length ? mine : c.requests).flatMap((r) => r.replies.map((x) => read(x, r.replies)));
   const drawn = words ? from.filter((x) => flat(x.r.text) === words) : [];

@@ -11,7 +11,6 @@
  * (card-live-words.tsx LiveRoom). Drawn by OrgThreads.tsx
  * ThreadCard and PoppedThreadCard.tsx (tests/web/card-ack-all-guard.test.ts).
  */
-import { useContext } from 'react';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import { boxGreyed } from './ack-stay';
 import { ackAllNow, ackAnswersPatch, boxesAckAll, ackRepliesLabel } from './thread-card-ack';
@@ -20,10 +19,9 @@ import type { CardBoxes } from './thread-card-boxes-model';
 import { useAckStaysFor } from './ack-stay-store';
 import { LiveRoom } from './card-live-words';
 import { quietBox } from './conversation-status';
-import { useCardNames, useConversations } from './ConversationStatus';
+import { useConversations } from './ConversationStatus';
 import { useKeysBelow } from './keys-below';
-import { carriedShown, carrierOf } from './thread-card-boxes-model';
-import { CardEarlierOpen } from './thread-card-text';
+import { carriedShown } from './thread-card-boxes-model';
 
 /**
  * His "Acknowledge n replies" on a card that waits on his decision (threads_keys_below): each answer as
@@ -50,8 +48,6 @@ export function CardAckAll({ t, boxes: card, compact, decides, onAck }: {
   const m = useAckStaysFor(t.id);
   const opts = { compact, decides };
   const below = useKeysBelow();
-  const names = useCardNames();
-  const earlierOpen = !!useContext(CardEarlierOpen)?.[0];
   const greyed = (a: { id: string; at: string }) => boxGreyed(m, t.id, a.id, a.at);
   const conv = useConversations(t);
   const boxes = below ? cardKeyBoxes(conv, card, greyed) : card;
@@ -67,8 +63,7 @@ export function CardAckAll({ t, boxes: card, compact, decides, onAck }: {
   // (org-threads.css reads .org-thread-ack-all), so it never covers the words being written.
   if (!all) return <LiveRoom primary all>{ackRepliesLabel(left.n)}</LiveRoom>;
   // An earlier update on screen that the newest one carries is read with it (thread-card-boxes.tsx `readsWith`): one more message this key reads.
-  const carrier = below ? carrierOf(boxes) : null;
-  const n = all.n + (carrier && !greyed(carrier) ? carriedShown(boxes, { inLine: names, open: earlierOpen }) : 0);
+  const n = all.n + (below ? carriedShown(boxes, greyed) : 0);
   return (
     <button type="button" className="btn btn-sm btn-primary org-thread-ack-all" data-primary="" data-testid="org-thread-ack-all" data-n={n} onClick={() => onAck(all.patch)}>
       {ackRepliesLabel(n)}
