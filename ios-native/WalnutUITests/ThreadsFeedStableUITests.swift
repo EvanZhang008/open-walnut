@@ -308,7 +308,11 @@ final class ThreadsFeedStableUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["org.thread.\(Self.first)"].waitForExistence(timeout: 45), "no card for the gate hinge")
         XCTAssertNotNil(settledTop(Self.first), "the gate hinge never came to rest")
         // Past the newest card: the top of the group, where a new card goes, is above what he sees.
-        for _ in 0..<4 where inSight(app, Self.first) { app.swipeUp(velocity: .slow); _ = settledTop(Self.lamp) }
+        let lamp = app.descendants(matching: .any)["org.thread.\(Self.lamp)"].firstMatch
+        XCTAssertTrue(scrollList(app, lamp) { frame in
+            let to = listBand(app).lowerBound + 16 - frame.minY
+            return abs(to) < 12 ? 0 : to
+        }, "the second card did not come to the list's top")
         XCTAssertFalse(inSight(app, Self.first), "the list did not scroll past its newest card")
         let seen = try XCTUnwrap(([Self.lamp] + (2...4).map { "th-f0000b0\($0)" }).first { inSight(app, $0) }, "no older card in sight")
         let held = try XCTUnwrap(settledTop(seen), "the card he sees never came to rest")
