@@ -316,7 +316,8 @@ describe('every surface that draws thread cards runs the shared close motion', (
   it('every row with an Acknowledge of one answer alone carries what the motion reads to play its close', async () => {
     const { ENTRY_ROWS } = await import('../../web/src/components/org/leave-motion-parts')
     expect(ENTRY_ROWS).toBe('[data-entry][data-ack-id]')
-    // Found from the source: a control that reads one answer alone sends a list written out, built by ackAnswersPatch.
+    // Found from the source: a control that reads one answer alone sends a list written out, or its box's own
+    // (request-one-answer.ts acksOf: one answer in every place it is filed), built by ackAnswersPatch.
     // A box's own Follow up reads that box as its Acknowledge would: these hooks predict which motion
     // it plays (patchLeaves) and draw no row of their own; the box's rows are thread-card-boxes.tsx's.
     const PREDICT_ONLY = ['web/src/components/org/useAckStay.tsx', 'web/src/components/org/useLeaveCard.ts']
@@ -330,10 +331,10 @@ describe('every surface that draws thread cards runs the shared close motion', (
     // Holding words seen on his screen (thread-box-seen.ts) is no press of his: a quiet write, no row of its own.
     const PRESSES_BOXES = ['web/src/components/org/CardAckAll.tsx', 'web/src/components/org/thread-box-seen.ts']
     for (const f of PRESSES_BOXES) expect(threadElements(codeOf(f)).filter((e) => /^org-thread-entry/.test(e.testid)), f).toEqual([])
-    const listed = /\backAnswersPatch\(\[/
+    const listed = /\backAnswersPatch\((?:\[|acksOf\(|acks\))/
     const files = FILES.filter((f) => listed.test(codeOf(f)) && !PREDICT_ONLY.includes(f) && !GREYS_IN_PLACE.includes(f) && !PRESSES_BOXES.includes(f))
     expect(FILES.filter((f) => PREDICT_ONLY.includes(f) && listed.test(codeOf(f)))).toEqual(PREDICT_ONLY)
-    expect(files, 'a new file with an Acknowledge of one answer: its rows carry data-entry and data-ack-id (ENTRY_ROWS), then list it here').toEqual(['web/src/components/org/thread-card-boxes.tsx', 'web/src/components/org/thread-reply-entries.tsx'])
+    expect(files, 'a new file with an Acknowledge of one answer: its rows carry data-entry and data-ack-id (ENTRY_ROWS), then list it here').toEqual(['web/src/components/org/RequestCard.tsx', 'web/src/components/org/thread-card-boxes.tsx', 'web/src/components/org/thread-reply-entries.tsx'])
     for (const f of files) {
       const rows = threadElements(codeOf(f)).filter((e) => /^org-thread-entry(-holding)?$/.test(e.testid))
       expect(rows.length, f).toBeGreaterThan(0)

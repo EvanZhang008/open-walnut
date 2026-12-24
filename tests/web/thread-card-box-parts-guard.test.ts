@@ -72,7 +72,17 @@ const FIELDS = ['key', 'ackId', 'kind', 'messages', 'text', 'at', 'asked', 'ack'
   // A box of his the server marked answered past (toldWaits, result_since): its time line is its time alone.
   'waits',
   // The new words alone of a box held above the box he pressed in (thread-box-held-above.ts newPartOf): drawn with no bubble, field or menu.
-  'part']
+  'part',
+  // Its words come from the reply the thread keeps under his message (request-runs.ts withStoredReplies): drawn as any answer's.
+  'filed',
+  // Unread words cut from another box: no Acknowledge of its own, it greys with the one that reads them (withOwnAnswers).
+  'readBy',
+  // The node's update as the Response of the question it is stored under (withUpdatesUnder): drawn as any answer's.
+  'fromUpdate',
+  // The Request whose card shows this same answer: in place of the words, the link "Answered with Request N" (request-one-answer.ts).
+  'answeredWith',
+  // The same answer as his other messages hold it: drawn by nothing, its one Acknowledge reads them too (acksOf).
+  'also']
 
 /**
  * Every kind of box (BOX_KINDS) and where an earlier update a newer summary replaced may stand as

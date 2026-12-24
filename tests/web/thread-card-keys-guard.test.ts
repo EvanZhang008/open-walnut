@@ -94,9 +94,10 @@ describe('every Acknowledge button in the web goes through the rule', () => {
         if (file.endsWith('thread-reply-entries.tsx') && /\{holdAck && ackId && (?:!writing && )?<button/.test(line)) return
         // A box's own key (threads_card_boxes): only on what the server reads alone. Proven per kind of box,
         // enumerated (tests/web/thread-card-box-acks.test.ts runs ackAnswersOn on the id each box sends;
-        // a new kind fails there). The button is this one line, sending exactly the box's `ack`, and saying
+        // a new kind fails there). The button is this one line, sending exactly the box's `ack` (and the same answer where
+        // his other messages hold it, `also`: request-one-answer.ts acksOf), and saying
         // it is that box's control (its failure is drawn there: thread-write-failure-guard.test.ts).
-        if (file.endsWith('thread-card-boxes.tsx') && /\{ack && (?:!live && )?<button[^>]*onClick=\{\(\) => void leave\.patch\(ackAnswersPatch\(\[ack\]\), ack\.id\)\}/.test(line)) return
+        if (file.endsWith('thread-card-boxes.tsx') && /\{ack && (?:!live && )?<button[^>]*onClick=\{\(\) => void leave\.patch\(ackAnswersPatch\(acksOf\(\{ ack, also: b\.also \}\)\), ack\.id\)\}/.test(line)) return
         // One Request's key (threads_request_response): every Response on that card he has not read, each box's own `ack`, named by the newest.
         if (file.endsWith('RequestCard.tsx') && /\{lead && !live && !\(open && stay\.on\) && <button[^>]*onClick=\{\(\) => void leave\.patch\(ackAnswersPatch\(acks\), lead\.ack!\.id\)\}/.test(line)) return
         // A card inside a chat reply (threads_chat_cards): the key of the one box the store filed at that reply

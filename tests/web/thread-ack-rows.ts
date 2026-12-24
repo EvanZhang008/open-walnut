@@ -179,6 +179,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-request-follows': card('the link to the Request it builds on: by the message\'s stored word'),
     'org-request-response': card('the Response of that time: by its answer, never by an acknowledge'),
     'span.org-request-when': card('when it was answered: by the answer'),
+    'org-request-with': card('the link to the Request whose card shows this same answer whole: by where the answer is shown, which looks at no read mark (request-one-answer.ts shownIn), never by an acknowledge'),
     EmptyState: card('"No response yet": while that time has no answer'),
     'div.org-thread-box-handed': card('who has a question handed on, under its answer'),
     LiveRoom: card('the room of its Acknowledge while the Response is written: by the stream'),
