@@ -1384,13 +1384,15 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
   const threadPace = (last: BackfillVectorsResult | null): number => {
     if (last === null) return personWaitMs();
     if (last.passagesBy?.local) lastInferenceAt = Date.now();
-    return vecBatchPauseMs();
+    return vecBatchPauseMs(last);
   };
-  const vecBatchPauseMs = (): number => {
+  /** `last`: the batch before the pause (none: before the first). */
+  const vecBatchPauseMs = (last?: BackfillVectorsResult): number => {
     // A follower embeds this index's passages: a batch costs this machine a request and a few row
     // writes, so neither its memory nor its CPU holds the walk; the follower's own pace does
-    // (search-embed-leader.ts).
-    if (index.elsewhere().passages) return ELSEWHERE_BATCH_PAUSE_MS;
+    // (search-embed-leader.ts). A batch this machine ran part of (docs kept off the followers, the
+    // threads) is paced as before.
+    if (index.elsewhere().passages && !last?.passagesBy?.local) return last?.yielded === 'busy' ? ELSEWHERE_BUSY_PAUSE_MS : ELSEWHERE_BATCH_PAUSE_MS;
     // Memory pressure: the model is released (below) and the walk holds its
     // place; look again in a minute instead of spinning on a suspended worker.
     if (memoryPressureShedding()) return 60_000;
@@ -1507,7 +1509,7 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
               // Short bodies done — move straight on to the whales.
               vecPhase = 'all';
               vecCursor = null;
-              scheduleVectorBackfill(vecBatchPauseMs());
+              scheduleVectorBackfill(vecBatchPauseMs(result));
               return;
             }
             const full = vecFloor === null;
@@ -1542,7 +1544,7 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
           if (crossedProgressMilestone(totalBefore, vecTotal)) {
             log.memory.info('search-v2 vector backfill progress', { embedded: vecTotal });
           }
-          scheduleVectorBackfill(Math.max(vecBatchPauseMs(), result.yielded === 'busy' ? ELSEWHERE_BUSY_PAUSE_MS : 0));
+          scheduleVectorBackfill(vecBatchPauseMs(result));
         } catch (err) {
           log.memory.warn('search-v2 vector backfill failed — retrying next sweep interval', {
             error: err instanceof Error ? err.message : String(err),

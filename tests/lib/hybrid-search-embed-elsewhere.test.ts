@@ -36,7 +36,8 @@ function make(elsewhere: EmbedElsewhere | null, opts: { worker?: string; warning
   dir ||= makeTempDir('wn-elsewhere-');
   const index = createSearchIndex({
     dbPath: path.join(dir, `s${open.length}.sqlite`), kinds: TEXT_KINDS,
-    logger: (level, msg) => { if (level === 'warn' || level === 'error') opts.warnings?.push(msg); },
+    // Its worker's own lines alone: a loaded machine also warns of slow queries.
+    logger: (level, msg) => { if ((level === 'warn' || level === 'error') && /embed worker|quarantined/.test(msg)) opts.warnings?.push(msg); },
     embedder: {
       modelId: 'fake/text:' + JSON.stringify({ logFile: path.join(dir, 'local.log') }), dims: 4,
       workerPath: opts.worker ?? path.join(dir, 'no-such-worker.js'), elsewhere: () => elsewhere,

@@ -47,6 +47,7 @@ export interface MissingVecPage {
     /** Content hash at listing time: hand it back to the vector write. */
     hash: string;
     /** Listed only because `retryZero` asked for its zero marker to be retried. */
+    updatedAt: number;
     zeroMarker?: boolean;
   }>;
   cursor: MissingVecCursor | null;
@@ -155,7 +156,7 @@ export function createMissingVecWalk(db: SearchDb): (
     let stmt = missingBodyStmts.get(count);
     if (!stmt) {
       stmt = db.prepare(
-        `SELECT id, kind, ref, title, summary, note, hash FROM doc
+        `SELECT id, kind, ref, title, summary, note, hash, updated_at AS updatedAt FROM doc
          WHERE id IN (${Array.from({ length: count }, () => '?').join(',')})`,
       );
       missingBodyStmts.set(count, stmt);
