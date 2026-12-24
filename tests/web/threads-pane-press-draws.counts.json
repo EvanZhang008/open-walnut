@@ -18,7 +18,7 @@
         "CardHeadName": 4,
         "CardIdWordsOf": 2,
         "CardStayLabel": 4,
-        "CardStayTools": 5,
+        "CardStayTools": 4,
         "CardWords": 4,
         "CardWriteFailure": 8,
         "ChatInput": 4,
@@ -69,7 +69,6 @@
       },
       "others": {
         "AckStayLabel": 59,
-        "CardStayTools": 59,
         "FoldStayHead": 59,
         "StayLabel": 59,
         "ThreadLayerMenu": 177
@@ -118,7 +117,7 @@
         "CardHeadName": 4,
         "CardIdWordsOf": 2,
         "CardStayLabel": 4,
-        "CardStayTools": 5,
+        "CardStayTools": 4,
         "CardWords": 4,
         "CardWriteFailure": 8,
         "ChatInput": 4,
@@ -178,7 +177,7 @@
         "CardAckAll": 5,
         "CardBoxMenu": 5,
         "CardStayLabel": 5,
-        "CardStayTools": 64,
+        "CardStayTools": 5,
         "CardWords": 5,
         "CardWriteFailure": 5,
         "ClearKey": 10,
@@ -242,7 +241,7 @@
         "CardHeadName": 4,
         "CardIdWordsOf": 3,
         "CardStayLabel": 5,
-        "CardStayTools": 6,
+        "CardStayTools": 5,
         "CardWords": 15,
         "CardWriteFailure": 19,
         "ChatInput": 4,
@@ -293,7 +292,6 @@
       },
       "others": {
         "AckStayLabel": 59,
-        "CardStayTools": 59,
         "FoldStayHead": 59,
         "StayLabel": 59,
         "ThreadLayerMenu": 236
@@ -782,12 +780,6 @@
       "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
     },
     {
-      "at": "acknowledge a card's last box > card > CardStayTools",
-      "from": 4,
-      "to": 5,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
-    },
-    {
       "at": "acknowledge a card's last box > card > CardWords",
       "from": 0,
       "to": 4,
@@ -1091,12 +1083,6 @@
       "at": "acknowledge a card's last box, five cards greyed > card > CardStayLabel",
       "from": 3,
       "to": 4,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
-    },
-    {
-      "at": "acknowledge a card's last box, five cards greyed > card > CardStayTools",
-      "from": 4,
-      "to": 5,
       "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
     },
     {
@@ -1480,7 +1466,7 @@
     {
       "at": "acknowledge all of a card > card > CardStayTools",
       "from": 1,
-      "to": 6,
+      "to": 5,
       "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
     },
     {
