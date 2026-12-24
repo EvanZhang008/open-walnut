@@ -22,6 +22,9 @@
  *   2. Ask Walnut (the reported surface): the same, through the send arrow.
  *   3. A transcript that never yields the row: the message still heads the
  *      conversation, above the answer, and is never duplicated.
+ *   4. A fork: its history opens with its parent's rows, so its message stands below them, from
+ *      the click until its own row lands. (Forks showed nothing until
+ *      2026-12-24: the parent's first user row was taken for the fork's.)
  */
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import { serveProductionBundle } from './production-bundle'
@@ -264,4 +267,67 @@ test('a transcript that never yields the row: the message still heads the conver
   expect(order.u).toBeLessThan(order.a)
   await expect(panel.locator('.session-msg-delivered-badge')).toHaveCount(0)
   await page.screenshot({ path: `${SHOTS}/6-no-row-heads.png` })
+})
+
+test('a fork: the message sent with it shows at once, below what it inherited, and settles to one copy', async ({ page }) => {
+  const parentStamp = `fork-parent-${Date.now()}`
+  const stamp = `fork-probe-${Date.now()}`
+  await loadHome(page)
+  const draft = await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`, { engine: 'Claude' })
+  await draftComposer(page).fill(`${parentStamp} the first question`)
+  const source = await launch(page, () => draftSend(draft).click())
+  await expect(source.locator('.session-msg-assistant').filter({ hasText: parentStamp }).first()).toBeVisible({ timeout: 60_000 })
+  await expect(source.getByText('Claude Code is working')).toHaveCount(0, { timeout: 60_000 })
+  const parentId = await source.getAttribute('data-session-id')
+
+  // The mock CLI writes no transcript: the fork's history is the parent's two rows, as the server
+  // joins them, and the fork's own row once the CLI "wrote" it.
+  let written = false
+  const old = (s: number) => new Date(Date.now() - s * 1000).toISOString()
+  const inherited: Row[] = [
+    { role: 'user', text: `${parentStamp} the first question`, timestamp: old(600), msgId: `pw-parent-ask-${stamp}` },
+    { role: 'assistant', text: `${parentStamp} the first answer`, timestamp: old(590), msgId: `pw-parent-answer-${stamp}` },
+  ]
+  let own: Row | undefined
+  await page.route('**/api/sessions/*/history**', async (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname.includes(parentId!)) return route.continue()
+    if (written) own ??= { role: 'user', text: `New request:\n${stamp} and this?`, timestamp: new Date().toISOString(), msgId: `pw-fork-row-${stamp}` }
+    const messages = [...inherited, ...(own ? [own] : [])]
+    return route.fulfill({ json: { messages, cursor: messages.length, total: messages.length, delta: false, forkedFromSessionId: parentId, forkBoundaryIndex: 2 } })
+  })
+
+  await source.getByRole('button', { name: 'Fork session into a child task' }).click()
+  const fork = draftPanel(page)
+  await expect(fork.locator('.draft-bound-task')).toContainText('fork of:', { timeout: 10_000 })
+  await draftComposer(page).fill(`${stamp} and this?`)
+  const answered = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === `/api/sessions/${parentId}/fork`)
+  await draftSend(fork).click()
+  const { sessionId } = await (await answered).json() as { sessionId: string }
+  const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${sessionId}"]`)
+  await expect(panel).toBeVisible({ timeout: 30_000 })
+
+  // Its history (the parent's rows) and its message arrive on two roads, in either order.
+  const expectBelowInherited = () => expect(async () => {
+    const rows = await panel.locator('.session-history .session-msg').allInnerTexts()
+    const own = panel.locator('.session-msg-user').filter({ hasText: stamp })
+    const at = (words: string) => rows.findIndex((t) => t.includes(words))
+    expect(await own.count()).toBe(1)
+    expect(at('the first question')).toBe(0)
+    expect(at('the first answer')).toBeGreaterThan(0)
+    expect(at(stamp)).toBeGreaterThan(at('the first answer'))
+  }).toPass({ timeout: 15_000 })
+  await expectBelowInherited()
+  await page.screenshot({ path: `${SHOTS}/7-fork-at-once.png` })
+  // The answer streams under it, never above.
+  await expect(panel.locator('.session-msg-assistant').filter({ hasText: stamp }).first()).toBeVisible({ timeout: 60_000 })
+  await expectBelowInherited()
+
+  written = true
+  await page.reload()
+  await expect(panel).toBeVisible({ timeout: 30_000 })
+  await expectBelowInherited()
+  await page.waitForTimeout(1_500)
+  await expectBelowInherited()
+  await page.screenshot({ path: `${SHOTS}/8-fork-settled.png` })
 })

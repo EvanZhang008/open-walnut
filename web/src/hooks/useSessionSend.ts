@@ -334,6 +334,26 @@ function withOwnedUuid(sessionId: string, opts: SessionSendOptions | undefined):
   return opts?.userUuid ? opts : { ...(opts ?? {}), userUuid };
 }
 
+/**
+ * The launch prompt of a session whose queue the caller does not read (the side threads' drawer: one
+ * send hook serves every thread, so it holds no queue). [] once the server has forgotten it.
+ */
+export function useLaunchBubble(sessionId: string | null): readonly OptimisticMessage[] {
+  const [held, setHeld] = useState<{ sid: string; bubbles: readonly OptimisticMessage[] } | null>(null);
+  useEffect(() => {
+    if (!sessionId) return;
+    let stale = false;
+    wsClient.sendRpc<{ launchPrompt?: Parameters<typeof launchBubbleOf>[0] }>('session:get-queue', { sessionId }).then((res) => {
+      const bubble = res?.launchPrompt ? launchBubbleOf(res.launchPrompt) : null;
+      if (!stale) setHeld(bubble ? { sid: sessionId, bubbles: [bubble] } : null);
+    }).catch((e: Error) => { log.warn('send', 'launch prompt read failed', { sessionId, error: e.message }); });
+    return () => { stale = true; };
+  }, [sessionId]);
+  // Never the thread's that was on screen before.
+  return held && held.sid === sessionId ? held.bubbles : NO_BUBBLES;
+}
+const NO_BUBBLES: readonly OptimisticMessage[] = [];
+
 /** What a panel shows before its queue answer: the launch this tab just made. */
 function seededBubbles(sessionId: string | null): OptimisticMessage[] {
   const seed = sessionId ? launchSeedFor(sessionId) : undefined;

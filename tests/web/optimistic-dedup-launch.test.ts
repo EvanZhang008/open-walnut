@@ -117,6 +117,18 @@ describe('a fork: its history opens with the rows it inherited', () => {
     expect(left([...parent, ...own], { historyFromStart: false })).toEqual([]);
   });
 
+  it('a boundary past the last row says nothing: told by time', () => {
+    expect(left([...parent, ...own], { forkBoundaryIndex: 1000 })).toEqual([]);
+    expect(left(parent, { forkBoundaryIndex: 1000 })).toEqual(['launch-sid-1']);
+  });
+
+  it('with no boundary, what the parent was asked seconds before the fork does not stand for it', () => {
+    const justAsked: Row[] = [{ role: 'user', text: 'a parent ask', timestamp: at(-4) }];
+    expect(left(justAsked, { historyFromStart: false })).toEqual(['launch-sid-1']);
+    // Its own words on a clock a few seconds behind do.
+    expect(left([...justAsked, { role: 'user', text: 'preamble\n\nmine', timestamp: at(-3) }], { historyFromStart: false })).toEqual([]);
+  });
+
   it('a window that begins after the launch holds it no more', () => {
     const later: Row[] = [{ role: 'assistant', text: 'step 400', timestamp: at(900) }];
     expect(left(later, { historyFromStart: false })).toEqual([]);

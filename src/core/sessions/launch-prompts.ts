@@ -23,6 +23,8 @@
  */
 import { bus, eventData } from '../event-bus.js';
 import { launchNamingText } from './launch-naming.js';
+import { hasHintBlock, parseHinted } from '../hints/hint-format.js';
+import { readsAsPerson } from './send-frame.js';
 import { isSideThreadLane } from './side-thread-fork.js';
 
 export interface LaunchPrompt {
@@ -103,8 +105,20 @@ export function launchPromptOfStart(data: {
   lane?: string;
 }): { sessionId: string; text: string; fork?: true } | null {
   if (!data.preassignedSessionId || (data.lane && !isSideThreadLane(data.lane))) return null;
-  const text = launchNamingText(data.message ?? '', data.namingMessage);
+  // Words Walnut framed for the agent (another task's brief, a routine's) show as the card their row
+  // will be, never as something the person typed.
+  const message = data.message ?? '';
+  const said = hasHintBlock(message) ? parseHinted(message).text : message;
+  const text = said.trim() && !readsAsPerson(said) ? said : launchNamingText(message, data.namingMessage);
   return text.trim() ? { sessionId: data.preassignedSessionId, text, ...(data.forkedFromSessionId ? { fork: true as const } : {}) } : null;
+}
+
+/** Hold what a start sends first, if it is worth holding. Every way in calls it: the bus subscriber
+ *  below, and SessionRunner.startSession, which a task's start and a move to another host call with
+ *  no event (until 2026-12-24 those sessions showed nothing until their CLI had booted). */
+export function noteLaunchOfStart(data: Parameters<typeof launchPromptOfStart>[0]): void {
+  const hit = launchPromptOfStart(data);
+  if (hit) noteLaunchPrompt(hit.sessionId, hit.text, Date.now(), hit.fork);
 }
 
 /**
@@ -117,8 +131,7 @@ export function startLaunchPromptRegistry(): void {
   bus.subscribe('launch-prompts', (event) => {
     switch (event.name) {
       case 'session:start': {
-        const hit = launchPromptOfStart(eventData<'session:start'>(event));
-        if (hit) noteLaunchPrompt(hit.sessionId, hit.text, Date.now(), hit.fork);
+        noteLaunchOfStart(eventData<'session:start'>(event));
         return;
       }
       // By the end of the first turn the transcript holds the prompt, and the

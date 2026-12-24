@@ -49,7 +49,7 @@ import { UNDER_SHEET_ATTR, useSheetMark } from '@/hooks/useSheetMark';
 import { ThreadArchiveIcon } from './ThreadIcons';
 import { ICON_ARROW_RIGHT, ICON_CHECK, ICON_COLLAPSE, ICON_EXPAND, ICON_PLUS, ICON_TRASH, ICON_CROSS, ICON_UNDO } from '@/components/common/Icons';
 import { useEngineCatalog } from '@/hooks/useEngineCatalog';
-import { useSessionSend } from '@/hooks/useSessionSend';
+import { useLaunchBubble, useSessionSend } from '@/hooks/useSessionSend';
 import { useSessionStatus } from '@/hooks/useSessionStatus';
 import { useEvent } from '@/hooks/useWebSocket';
 import { engineCaps } from '@/utils/engine-capabilities';
@@ -258,6 +258,9 @@ function SideQuestionDrawerBody({
   // (the switched-away thread's echo lands in its transcript regardless).
   const activeThreadSid = activeThread?.threadSessionId ?? null;
   useEffect(() => { clearOptimistic(); }, [activeThreadSid, clearOptimistic]);
+  // The question that started the thread, until its CLI has written it (launch-prompts.ts).
+  const launchBubble = useLaunchBubble(activeThreadSid);
+  const threadBubbles = useMemo(() => (launchBubble.length > 0 ? [...launchBubble, ...optimisticMsgs] : optimisticMsgs), [launchBubble, optimisticMsgs]);
   // Switching threads abandons any summary still being written: its text belongs to
   // the thread the user left, and prefilling the composer with it now would overwrite
   // whatever they typed after moving on.
@@ -858,7 +861,7 @@ function SideQuestionDrawerBody({
                       engine={engine}
                       sessionCwd={cwd}
                       sessionHost={host}
-                      optimisticMessages={optimisticMsgs}
+                      optimisticMessages={threadBubbles}
                       onMessagesDelivered={handleMessagesDelivered}
                       onBatchCompleted={handleBatchCompleted}
                       onBatchFailed={handleBatchFailed}

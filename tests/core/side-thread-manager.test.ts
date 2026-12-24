@@ -53,6 +53,7 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import {
   createSessionRecord, getSessionByClaudeId, updateSessionRecord,
 } from '../../src/core/session-tracker.js'
+import { launchPromptFor } from '../../src/core/sessions/launch-prompts.js'
 import { sideThreadManager } from '../../src/core/sessions/side-thread-manager.js'
 import { RICH_OUTPUT_MODE_ON_INSTRUCTION } from '../../src/core/sessions/output-mode.js'
 import { parseHinted, renderHintBlock } from '../../src/core/hints/hint-format.js'
@@ -250,6 +251,8 @@ describe('createThread', () => {
     expect(thread.threadSessionId).toBe(standby)
     expect((await getSessionByClaudeId(standby!))?.lane)
       .toBe(`side:${PARENT}:${thread.id}`)
+    // The drawer can show the question before the standby's CLI has written it.
+    expect(launchPromptFor(standby!)).toMatchObject({ fork: true, text: 'why hasPipe?' })
     // Consuming means the ordinary send path delivers — no second spawn.
     expect(started).toHaveLength(1)
     const [sentTo, sentText, sentOpts] = mocks.sendMessageToSession.mock.calls.at(-1)!

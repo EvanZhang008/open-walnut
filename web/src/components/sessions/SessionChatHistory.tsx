@@ -6842,7 +6842,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
           </>
         )}
         {/* With its thread line on, an arrived message says nothing more: the line names where it went. */}
-        {m.status === 'delivered' && !(threadLineOn && m.thread) && (
+        {/* Nor does a fork's first message, as any session's: it started the session, nothing took it yet. */}
+        {m.status === 'delivered' && !m.launch && !(threadLineOn && m.thread) && (
           <div className="session-msg-delivered-badge">Delivered <span className="wn-text-icon" aria-hidden="true">{ICON_CHECK}</span></div>
         )}
         {failedSend(m)}
@@ -7553,8 +7554,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         )}
         {/* Loading / empty / error states rendered INSIDE the scroll container */}
         {/* Not over a launch prompt: a fresh session has nothing to load, and the
-            spinner would push the first message down, then let it jump back up. */}
-        {loading && messages.length === 0 && timeline.length === 0 && launchHead.length === 0 && (
+            spinner would push the first message down, then let it jump back up. Over a
+            fork's: what it inherited is still coming, and lands above that message. */}
+        {loading && messages.length === 0 && launchHead.length === 0 && timeline.every((t) => t.kind === 'user' && t.msg.fork) && (
           <LoadingState size="pane" className="session-history-empty" title="Loading conversation…" testId="session-history-loading" />
         )}
         {/* Gate on the RAW flag: when an unavailable answer is suppressed because
@@ -7624,7 +7626,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
           )
         )}
         {/* Phase 2 (SSH) is still fetching */}
-        {!hasContent && !loading && phase2Pending && !loadingFrom && (
+        {(!hasContent || (messages.length === 0 && timeline.length > 0 && timeline.every((t) => t.kind === 'user' && t.msg.fork))) && !loading && phase2Pending && !loadingFrom && (
           <LoadingState size="pane" className="session-history-empty" testId="session-history-loading-remote" title="Loading conversation from its machine…" />
         )}
         {!onQuestionPage && hiddenOnPage === 0 && chatEarlier.length > 0 && (

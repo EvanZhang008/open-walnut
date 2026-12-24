@@ -3,6 +3,8 @@
  * session:get-queue reads (src/core/sessions/launch-prompts.ts), driven through
  * the real event bus.
  */
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { bus, EventNames } from '../../src/core/event-bus';
 import {
@@ -65,6 +67,22 @@ describe('which starts are recorded', () => {
     const fork = { sessionId: SID, text: 'hi', fork: true };
     expect(launchPromptOfStart({ message: 'hi', preassignedSessionId: SID, forkedFromSessionId: 'parent' })).toEqual(fork);
     expect(launchPromptOfStart({ message: 'hi', preassignedSessionId: SID, forkedFromSessionId: 'parent', lane: 'side:parent:q1' })).toEqual(fork);
+  });
+
+  it('a brief from another task shows as its card, not as typed words', () => {
+    const brief = '<walnut-message kind="peer-note" from="A [1234abcd]">\nbuild it\n</walnut-message>';
+    expect(launchPromptOfStart({ message: brief, namingMessage: 'build it', preassignedSessionId: SID })?.text).toBe(brief);
+  });
+
+  it('every way into a start holds its first message: no runner entry spawns past the registry', () => {
+    // handleStart (the CLI spawn) is reached from the bus, whose subscriber holds it, and from startSession.
+    const src = fs.readFileSync(path.join(__dirname, '../../src/providers/claude-code-session.ts'), 'utf8');
+    const calls = [...src.matchAll(/this\.handleStart\(/g)].map((m) => src.slice(0, m.index).split('\n'));
+    const owners = calls.map((before) => [...before].reverse().find((l) => /^ {2}(?:private )?async \w+\(|case EventNames\.\w+:/.test(l))?.trim());
+    expect(owners).toEqual(['case EventNames.SESSION_START: {', 'async startSession(data: {']);
+    const entry = src.slice(src.indexOf('  async startSession(data: {'));
+    expect(entry.indexOf('noteLaunchOfStart(data)')).toBeGreaterThan(0);
+    expect(entry.indexOf('noteLaunchOfStart(data)')).toBeLessThan(entry.indexOf('this.handleStart('));
   });
 
   it('hands the panel the fork mark', () => {

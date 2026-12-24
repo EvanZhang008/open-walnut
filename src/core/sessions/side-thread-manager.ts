@@ -297,6 +297,10 @@ class SideThreadManager {
           const { prepareHintedSend } = await import('../hints/hint-send.js');
           const prepared = await prepareHintedSend(threadSessionId, record, message, { sentBy: 'person', threads: false, clock });
           clock.mark('hints');
+          // The standby's first message: held for the drawer as one a fork starts with is
+          // (launch-prompts.ts), since nothing of it is in the history until its CLI writes it.
+          const { noteLaunchPrompt } = await import('./launch-prompts.js');
+          noteLaunchPrompt(threadSessionId, message, Date.now(), true);
           const { sendMessageToSession } = await import('../session-message-queue.js');
           await sendMessageToSession(threadSessionId, prepared.enqueueText, { source: 'side-thread', hinted: true, clock });
           clock.mark('enqueue');

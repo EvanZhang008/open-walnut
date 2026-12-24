@@ -15761,6 +15761,9 @@ export class SessionRunner {
     // Text no caller attributed is framed as Walnut's before any engine reads it (sessions/send-frame.ts).
     data = frameStartData(data, framedBy)
     const routed = await this.assertStartRouting(data, handed)
+    // What a panel shows until the CLI has written it (sessions/launch-prompts.ts): no session:start
+    // event tells of a start made here.
+    ;(await import('../core/sessions/launch-prompts.js')).noteLaunchOfStart(data)
     // A new conversation's first message carries the hints due at its start (hints/hint-send.ts).
     const { prepareStartHints } = await sessionPort().messages.loadHintSend()
     // Its first line in the delivery ledger once the start has its id (sessions/delivery-ledger.ts).

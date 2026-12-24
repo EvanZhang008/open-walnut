@@ -207,17 +207,22 @@ export function launchRowIndex(messages: readonly PersistedLike[]): number {
  * Where a FORK's history holds its launch prompt. The rows it inherited come first, so its row is
  * the first typed one of the fork's own part (`forkBoundaryIndex`, where the server joined the two).
  * A window of the fork's own transcript has no boundary (the copy the CLI made of the parent is in
- * it): there it is the first typed row not older than the launch, minus the clock slack. The copied
- * rows keep the times they were first written.
+ * it, its rows with the times they were first written): there it is the first typed row that holds
+ * the launch's words and is not older than it (minus the clock slack), else the first one written
+ * after it. Words first: the parent may have been asked something in the seconds before the fork.
  */
-export function forkLaunchRowIndex(messages: readonly PersistedLike[], launchedAt: string | undefined, forkBoundaryIndex?: number): number {
-  const floor = tsMs(launchedAt);
-  return messages.findIndex((m, i) => {
-    if (m.role !== 'user' || m.injected || typedUserText(m.text).trim().length === 0) return false;
-    if (forkBoundaryIndex !== undefined) return i >= forkBoundaryIndex;
-    const ms = tsMs(m.timestamp);
-    return floor !== undefined && ms !== undefined && ms >= floor - BUBBLE_CLOCK_SLACK_MS;
-  });
+export function forkLaunchRowIndex(messages: readonly PersistedLike[], launch: { text: string; timestamp?: string }, forkBoundaryIndex?: number): number {
+  const typed = (m: PersistedLike) => (m.role === 'user' && !m.injected ? typedUserText(m.text).trim() : '');
+  // A boundary past the last row was not counted in these rows: it says nothing.
+  if (forkBoundaryIndex !== undefined && forkBoundaryIndex <= messages.length) {
+    return messages.findIndex((m, i) => i >= forkBoundaryIndex && typed(m).length > 0);
+  }
+  const floor = tsMs(launch.timestamp);
+  if (floor === undefined) return -1;
+  const since = (m: PersistedLike, ms: number) => (tsMs(m.timestamp) ?? -Infinity) >= ms;
+  const words = launch.text.trim();
+  const said = messages.findIndex((m) => since(m, floor - BUBBLE_CLOCK_SLACK_MS) && typed(m).includes(words));
+  return said >= 0 ? said : messages.findIndex((m) => since(m, floor) && typed(m).length > 0);
 }
 
 /** Window start for the dedup scan. Exported for direct edge-case tests. */
@@ -469,7 +474,7 @@ export function dedupeOptimisticMessages<T extends OptimisticLike>(
   // begins after the launch does, pass 5).
   const launch = launchAt >= 0 ? optimistic[launchAt] : undefined;
   const launchFound = !launch ? -1
-    : launch.fork ? forkLaunchRowIndex(messages, launch.timestamp, forkBoundaryIndex)
+    : launch.fork ? forkLaunchRowIndex(messages, launch, forkBoundaryIndex)
       : historyFromStart ? launchRowIndex(messages) : -1;
   // A row a bubble's uuid already claimed is that bubble's, never the launch's.
   const launchRow = uuidClaimed.has(launchFound) ? -1 : launchFound;
