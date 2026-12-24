@@ -101,6 +101,7 @@ const COUNT_WORDS = /with no answer yet|\bunanswered: /
 /** Code that says "unanswered" of something other than a count of his questions, each with what it is. */
 const NOT_A_COUNT: Record<string, string> = {
   'src/core/org/thread-view.ts': 'the overdue clock: his last message has its reply (thread-reply-standing.ts replyStanding)',
+  'src/core/org/thread-recheck.ts': 'the overdue clock again, for the message the card reads as open (thread-ended.ts hisOpenWords)',
   'src/core/org/thread-reply-standing.ts': 'ReplyStanding.unanswered: his last message has its reply',
   'src/core/org/thread-node-close.ts': 'a prompt\'s words about closing, no count',
 }

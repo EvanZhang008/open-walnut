@@ -16,20 +16,13 @@ import { sendLetterOnce, listLetters, getLetter, archiveAlertLetter } from '../.
 import { ALSO_MAX, LETTER_ALSO_MAX, type CredentialAsk } from '../../src/core/human-inbox/credential-ask.js'
 import { letterOpKey } from '../../src/core/human-inbox/walnut-letters/kind.js'
 import { MAC_BATTERY_LOW as macBatteryLow } from '../../src/core/human-inbox/walnut-letters/mac-battery-low.js'
+import { wipeInbox } from '../helpers/wipe-inbox.js'
 
 const ROOT = path.resolve(__dirname, '../..')
 const INDEX = () => path.join(WALNUT_HOME, 'human-inbox', 'index.json')
 
 beforeEach(async () => {
-  // A write the last test's events started (a reply's delivery) can land after the wipe and put that
-  // test's letters back: wipe until a read finds none.
-  for (let i = 0; i < 5; i++) {
-    await listLetters().catch(() => {})
-    await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
-    await fsp.mkdir(WALNUT_HOME, { recursive: true })
-    const [open, closed] = await Promise.all([listLetters(), listLetters({ archived: true })])
-    if (!open.letters.length && !closed.letters.length) break
-  }
+  await wipeInbox(WALNUT_HOME)
 })
 
 const hosts = (from: number, n: number) => Array.from({ length: n }, (_, i) => `box-${String(from + i).padStart(2, '0')}`)

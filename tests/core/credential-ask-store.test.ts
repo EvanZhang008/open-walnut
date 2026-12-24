@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import fs from 'node:fs/promises'
 import { createMockConstants } from '../helpers/mock-constants.js'
 vi.mock('../../src/constants.js', () => createMockConstants('credential-ask-store', { IS_EPHEMERAL: true }))
 import { WALNUT_HOME } from '../../src/constants.js'
@@ -7,6 +6,7 @@ import { saveConfig } from '../../src/core/config-manager.js'
 import { sendLetterOnce, listLetters, getLetter, setArchived } from '../../src/core/human-inbox/store.js'
 import { updateLetterNotification } from '../../src/core/notifications/store.js'
 import type { NewLetter } from '../../src/core/human-inbox/types.js'
+import { wipeInbox } from '../helpers/wipe-inbox.js'
 
 function input(host = '__local__', kind: 'ssh-certificate' | 'login-cookie' = 'ssh-certificate', expiresAt = 1000, sender = 'external'): NewLetter {
   return { subject: `Renew ${kind} on ${host}`, type: 'review', markdown: `Renew the ${kind} on ${host}.`,
@@ -14,11 +14,9 @@ function input(host = '__local__', kind: 'ssh-certificate' | 'login-cookie' = 's
 }
 beforeEach(async () => {
   // A write the last test's events started finishes before the wipe, or it puts that test's files
-  // back: the letters' own, then the notification each letter event writes (its lock is a queue).
-  await listLetters().catch(() => {})
+  // back: the notification each letter event writes (its lock is a queue), then the letters' own.
   await updateLetterNotification('lt-none', {})
-  await fs.rm(WALNUT_HOME, { recursive: true, force: true })
-  await fs.mkdir(WALNUT_HOME, { recursive: true })
+  await wipeInbox(WALNUT_HOME)
   await saveConfig({ ssh_login_hint: 'run acmelogin on the Mac', hosts: { cloudbox: { hostname: 'box.example.test', label: 'Cloud workstation', user: 'dev' } } } as never)
   expect((await listLetters()).letters, 'letters of the last test, back after the wipe').toEqual([])
 })

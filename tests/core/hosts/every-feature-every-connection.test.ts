@@ -206,6 +206,7 @@ const BRANCHING_FILES: Record<string, { max: number; why: string }> = {
   'src/core/hosts/host-auth-alert.ts': { max: 1, why: 'SSH sign-in alerts: nothing to sign in to on the Mac or the cloud box' },
   'src/core/hosts/host-connect-action.ts': { max: 3, why: 'a person\'s Retry on Cloud may mint a new credential: both kinds connect; a door host is refused with the door sentence, since it connects when it dials in' },
   'src/core/hosts/host-display-name.ts': { max: 1, why: 'the cloud box reads Cloud: display' },
+  'src/core/hosts/host-down-gauge.ts': { max: 1, why: 'a door host is never dialled, so the host.down alarm cannot look into its outage: that stays in Walnut Health\'s own count, so every kind\'s outage is told by one of the two' },
   'src/core/hosts/host-link-end.ts': { max: 1, why: 'ends a host\'s ssh masters: the Mac and the cloud box have none' },
   'src/core/hosts/host-readiness.ts': { max: 2, why: 'the sign-in hint names ssh only for an SSH host: wording' },
   'src/core/hosts/host-status.ts': { max: 11, why: 'the route decision itself (terminalRouteKind, hostRouteFields) and the status frame; a door host says the door sentence, and that it is connected through its door while dialed in' },

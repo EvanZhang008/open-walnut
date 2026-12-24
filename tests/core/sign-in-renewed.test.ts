@@ -17,25 +17,20 @@ vi.mock('../../src/providers/ssh-credential-evidence.js', async (importOriginal)
 }))
 import { WALNUT_HOME } from '../../src/constants.js'
 import { saveConfig } from '../../src/core/config-manager.js'
-import { sendLetterOnce, listLetters, getLetter } from '../../src/core/human-inbox/store.js'
+import { sendLetterOnce, getLetter } from '../../src/core/human-inbox/store.js'
 import { clearRenewedSignIns, reportSignInRenewed } from '../../src/core/human-inbox/sign-in-renewed.js'
 import { credentialAskLeft } from '../../src/core/human-inbox/credential-ask.js'
 import { joinedInstruction } from '../../src/core/human-inbox/joined-letter.js'
 import { handleHumanInboxRelayAction } from '../../src/core/human-inbox/relay.js'
 import { startCertExpiryAlert, runningCertExpiryAlert } from '../../src/core/hosts/ssh-cert-expiry-alert.js'
+import { wipeInbox } from '../helpers/wipe-inbox.js'
 
 const HOUR = 3_600_000
 const OLD = Date.now() - HOUR
 const NEW = Date.now() + 40 * HOUR
 
 beforeEach(async () => {
-  for (let i = 0; i < 5; i++) {
-    await listLetters().catch(() => {})
-    await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
-    await fsp.mkdir(WALNUT_HOME, { recursive: true })
-    const [open, closed] = await Promise.all([listLetters(), listLetters({ archived: true })])
-    if (!open.letters.length && !closed.letters.length) break
-  }
+  await wipeInbox(WALNUT_HOME)
   await saveConfig({ ssh_login_hint: 'run acmelogin on the Mac', hosts: { cloudbox: { hostname: 'box.example.test', label: 'Cloud workstation', user: 'dev' } } } as never)
 })
 

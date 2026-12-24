@@ -22,20 +22,13 @@ import { LETTER_LANGUAGES } from '../../src/core/human-inbox/walnut-letters/lang
 import { letterOpKey } from '../../src/core/human-inbox/walnut-letters/kind.js'
 import { kindOfOp } from '../../src/core/human-inbox/letter-fold.js'
 import { sendLetterOnce, listLetters, getLetter, archiveAlertLetter, findLetterByOp } from '../../src/core/human-inbox/store.js'
+import { wipeInbox } from '../helpers/wipe-inbox.js'
 
 const ROOT = path.resolve(__dirname, '../..')
 const read = (file: string) => fs.readFileSync(path.join(ROOT, file), 'utf-8')
 
 beforeEach(async () => {
-  // A write the last test's events started (a reply's delivery) can land after the wipe and put that
-  // test's letters back: wipe until a read finds none.
-  for (let i = 0; i < 5; i++) {
-    await listLetters().catch(() => {})
-    await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
-    await fsp.mkdir(WALNUT_HOME, { recursive: true })
-    const [open, closed] = await Promise.all([listLetters(), listLetters({ archived: true })])
-    if (!open.letters.length && !closed.letters.length) break
-  }
+  await wipeInbox(WALNUT_HOME)
 })
 
 describe('every kind of Walnut letter says what the same matter is', () => {

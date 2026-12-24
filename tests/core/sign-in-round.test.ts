@@ -5,26 +5,19 @@
  * something else; and a dev box's ask went under last night's title about the Mac, long renewed.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import fsp from 'node:fs/promises'
 import { createMockConstants } from '../helpers/mock-constants.js'
 vi.mock('../../src/constants.js', () => createMockConstants('sign-in-round', { IS_EPHEMERAL: true }))
 import { WALNUT_HOME } from '../../src/constants.js'
 import { saveConfig } from '../../src/core/config-manager.js'
-import { sendLetterOnce, listLetters, getLetter, archiveAlertLetter } from '../../src/core/human-inbox/store.js'
+import { sendLetterOnce, getLetter, archiveAlertLetter } from '../../src/core/human-inbox/store.js'
 import { inSignInRound, SIGN_IN_ROUND_MS } from '../../src/core/human-inbox/sign-in-round.js'
 import type { CredentialKind } from '../../src/core/human-inbox/credential-ask.js'
+import { wipeInbox } from '../helpers/wipe-inbox.js'
 
 const HOUR = 3_600_000
 
 beforeEach(async () => {
-  // A write the last test's events started can land after the wipe: wipe until a read finds none.
-  for (let i = 0; i < 5; i++) {
-    await listLetters().catch(() => {})
-    await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
-    await fsp.mkdir(WALNUT_HOME, { recursive: true })
-    const [open, closed] = await Promise.all([listLetters(), listLetters({ archived: true })])
-    if (!open.letters.length && !closed.letters.length) break
-  }
+  await wipeInbox(WALNUT_HOME)
   await saveConfig({ ssh_login_hint: 'run acmelogin on the Mac', hosts: { cloudbox: { hostname: 'box.example.test', label: 'Cloud workstation', user: 'dev' } } } as never)
 })
 
