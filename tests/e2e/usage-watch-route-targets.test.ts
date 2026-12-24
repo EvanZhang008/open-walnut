@@ -108,9 +108,7 @@ describe('a route watch target on the real app', () => {
   it('every route a tool calls is one the app serves, and the server counts the tool under it', () => {
     // 2026-11-29 review: a bind whose path no route serves would count its tool under no target.
     // A bind no one route serves, with why: its calls count under its op alone.
-    const UNSERVED: Record<string, string> = {
-      memory_read: 'its :doc is global or user, two literal routes (/memory/global, /memory/user): no one route holds its calls',
-    }
+    const UNSERVED: Record<string, string> = {}
     const routes = toolRoutesOf(listOps())
     expect(routes.length).toBeGreaterThan(50)
     const unserved = routes.filter((t) => servedRouteName(t.route) === null).map((t) => t.op)

@@ -243,8 +243,8 @@ describe('a server that runs already', () => {
     await until('its end', () => !alive(other.pid))
     const asked = questions()
     keeper.again()
-    // 50 ms apart at least, so twice the time one that is gone is given.
-    await until('twenty questions', () => asked.done >= 20)
+    // 50 ms apart at least, so twice the time one that is gone is given: each question has the wait's own time.
+    for (let n = 1; n <= 20; n++) await until(`question ${n} of twenty`, () => asked.done >= n)
     expect(seen.launched).toEqual([])
     await others(ports[0])
     await until('the console again', () => seen.opened.length === 2)

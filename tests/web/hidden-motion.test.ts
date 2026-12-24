@@ -237,6 +237,7 @@ describe('the hold is the style\'s, read in the source', () => {
       reads: /\.getAnimations\(\{ subtree: true \}\)\.filter\(\(a\) => isCssTransition\(a\) && /,
     },
     'utils/truncation-peek-row.ts': { writes: 2, why: 'one reverses an array of saved styles; one cancels the reveal it made with el.animate()' },
+    'pages/session-columns-motion.ts': { writes: 1, why: 'cancels the slide of a column it made with el.animate()' },
     'components/org/leave-carry.ts': { writes: 2, why: 'pauses and plays the slides of a card\'s close, made with el.animate()' },
     'components/org/leave-motion-parts.ts': { writes: 4, why: 'one cancels a row\'s slide, made with el.animate(); three reverse arrays of elements' },
     'components/org/leave-motion-run.ts': {

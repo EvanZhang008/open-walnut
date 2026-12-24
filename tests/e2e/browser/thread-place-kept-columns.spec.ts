@@ -33,6 +33,7 @@ test.use({ actionTimeout: 20_000 })
 // The panel count is one value the whole fixture shares: hold it while each test here runs.
 holdPanelCountLock('test')
 
+holdPanelCountLock('test')
 test.beforeAll(async ({ request }) => {
   test.setTimeout(600_000)
   s = await seedPlaces(request, STAMP, { third: true, only: true })

@@ -31,8 +31,8 @@ describe('a card from below whose reply is on its way', () => {
     expect(lists).toContain('open: order(forHim, { needsFirst }),')
     expect(lists).toContain('const shownSet = new Set(forHim);')
     const src = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreads.tsx`, 'utf8')
-    // The sixth argument: the cards whose words are written now stay listed (card-live-thread.ts useLiveIdsKey).
-    expect(src).toContain('useThreadLists(all, now, needsFirst, tick, useLiveIdsKey(true))')
+    // The last argument: the cards whose words are written now, and the ones he is replying on, stay listed (card-live-thread.ts useLiveIdsKey).
+    expect(src).toContain("useThreadLists(all, now, needsFirst, tick, [useLiveIdsKey(true), ...replying.map((t) => t.id)].filter(Boolean).join(' '))")
     // The chips count the cards that still need him (thread-needs-him.ts); with the sweep off, the cards drawn for him.
     expect(src).toContain('useThreadOrigin(foldNode, all, needs ?? forHimIds)')
   })

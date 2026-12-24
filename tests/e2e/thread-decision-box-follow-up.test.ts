@@ -73,8 +73,9 @@ const TOMATO = 'Spread it on the tomato beds first, two inches deep, then water 
 const BEANS = 'The bean rows can take what is left, but only after the last frost, or the young roots burn in the fresh heat of it.'
 const frame = (words: string) => `Answer to "${ASK}": ${words}`
 
-async function api<T = unknown>(method: string, url: string, body?: unknown): Promise<{ status: number; json: T }> {
-  const r = await fetch(`${base}${url}`, { method, headers: { 'content-type': 'application/json' }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) })
+/** `sid`: the session that writes; without one the words are his own, never his to read. */
+async function api<T = unknown>(method: string, url: string, body?: unknown, sid?: string): Promise<{ status: number; json: T }> {
+  const r = await fetch(`${base}${url}`, { method, headers: { 'content-type': 'application/json', ...(sid ? { 'x-walnut-caller-sid': sid } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) })
   return { status: r.status, json: (await r.json().catch(() => ({}))) as T }
 }
 
@@ -286,7 +287,7 @@ describe('a card holding its task\'s ask with two follow-ups of his', () => {
     // The node's description on the card (in review), his follow-up typed in its box, and the answer
     // whose card line puts the decision to him on the thread (as the node's thread_update would).
     const DESC = 'Deep trays hold more soil and the seedlings root better; flat trays fit the lower shelf. My pick is deep.'
-    expect((await api('PATCH', `/api/v1/tasks/${taskId}/threads/${trays}`, { reply: DESC })).status).toBe(200)
+    expect((await api('PATCH', `/api/v1/tasks/${taskId}/threads/${trays}`, { reply: DESC }, SID)).status).toBe(200)
     // As the description box's field sends it (thread-card-boxes-model.ts boxRefOf): the box and its Acknowledge's time.
     const box = boxesOfCard((await listed(trays)) as never, cardView((await listed(trays)) as never, new Set(), { reply: true }), new Set(), false, Date.now()).open.find((x) => x.ackId === 'description')
     expect(box, 'the description is a box of its own in review').toBeTruthy()

@@ -139,7 +139,7 @@ describe('every caller of a task note writer is known for what it is', () => {
       const args = argsAt(src, m.index! + m[1]!.length)
       if (m[1] === 'addNote') out.push(/walnutLine:\s*true/.test(args) ? 'walnut' : 'entry')
       else if (m[1] === 'compareAndSetNote') out.push('summary')
-      else out.push(/keepEntries:\s*(?:true|keepEntries === true)\s*\}/.test(args) ? 'keeps' : 'person')
+      else out.push(/keepEntries:\s*(?:true|keepEntries === true)\s*[,}]/.test(args) ? 'keeps' : 'person')
     }
     return out
   }
@@ -152,7 +152,7 @@ describe('every caller of a task note writer is known for what it is', () => {
   })
 
   it('the one route an agent\'s replace takes passes the flag on, and only that route takes it from the body', () => {
-    expect(code('src/web/routes/tasks.ts')).toMatch(/updateNote\(id, content, \{ keepEntries: keepEntries === true \}\)/)
+    expect(code('src/web/routes/tasks.ts')).toMatch(/updateNote\(id, content, \{ keepEntries: keepEntries === true, expectedHash \}\)/)
     expect(code('src/ops/tasks.ts')).toMatch(/keep_entries: true/)
   })
 

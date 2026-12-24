@@ -69,6 +69,7 @@ export const SESSION_SETTING_PARITY: Readonly<Record<string, ParityEntry>> = {
   title: { op: 'task_update.title', note: 'a session takes its task\'s title' },
   activity: { none: 'Written by the session runner, not chosen.' },
   human_note: { none: 'The person\'s private note on a session.' },
+  expectedHash: { none: 'Goes with human_note: which text the note was made from.' },
   archived: { none: 'Hides an ended session from the person\'s panel lists.' },
   archive_reason: { none: 'Goes with archived.' },
   pinned_messages: { none: 'The person\'s pinned messages in the panel.' },

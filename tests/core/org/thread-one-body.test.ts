@@ -81,11 +81,15 @@ describe('a thread as it opens holds one message', () => {
     expect(unreactedAnswers(read)).toBe(0)
     expect((read.opener as { replies?: Array<{ acted?: { how: string } }> }).replies!.map((r) => !!r.acted)).toEqual([true])
   })
-  it('his own first post keeps his words, and the answer beside it is his to read', async () => {
+  it('his own first post keeps his words, and words no session wrote beside it are his own, never his to read', async () => {
     const { id } = await store.openNodeThread(NODE, { title: 'Beans', text: 'How do the beans do?', from: 'node', state: 'answered', reply: DONE }, 'human')
     const t = await now(id)
     expect([t.opener!.text, t.reply, t.description]).toEqual(['How do the beans do?', DONE, undefined])
-    expect([summaryUnread(t), shownToHim(t)]).toEqual([true, true])
+    expect([summaryUnread(t), shownToHim(t)]).toEqual([false, false])
+    // The node's answer on it is.
+    await store.patchThread(NODE, id, { reply: 'The beans are up.', state: 'answered' }, BY, { sid: SID })
+    const said = await now(id)
+    expect([summaryUnread(said), shownToHim(said)]).toEqual([true, true])
   })
   it('a text alone stays the one message', async () => {
     const t = await open({ state: 'answered' })

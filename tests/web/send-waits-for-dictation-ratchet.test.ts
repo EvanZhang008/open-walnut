@@ -45,7 +45,7 @@ const MIC_COMPONENTS = new Set([
 const NO_SEND: Record<string, { mics: number; markers: string[]; why: string }> = {
   'components/sessions/SessionNotes.tsx': {
     mics: 1,
-    markers: ['onTranscribe={(text) => handleChange(', 'debounceRef.current = setTimeout(() => saveNote(value), 1000)'],
+    markers: ['onTranscribe={(text) => handleChange(', 'debounceRef.current = setTimeout(() => saveNote(value, madeFrom), 1000)'],
     why: 'the session note autosaves a second after every change; the mic appends to it and nothing submits the words',
   },
   'components/notes/NotesEditor.tsx': {

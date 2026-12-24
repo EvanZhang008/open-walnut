@@ -432,16 +432,22 @@ function ClearKey({ clear }: { clear: StayClear }) {
  */
 export function CardStayTools({ threadId }: { threadId: string }) {
   const m = useAckStaysFor(threadId);
-  const clear = useStayClear();
-  const below = useKeysBelow();
   if (!typedOf(m, threadId)) return null;
-  // His typed reply greyed the decision's box alone (something else on the card is still unread by him): its word stands
-  // here too, as on a card greyed whole: his words fill the held field, which says only "Sent" (2026-12-24). It quiets
-  // the decision's box alone (`within`): every other key of the card stays live, the unread answer's Acknowledge first.
-  // With the keys below the decision's own last row says it (thread-decision-box.tsx): said here too it stood twice on the card.
-  if (!below && !cardGreyed(m, threadId) && boxGreyed(m, threadId, DECISION_BOX)) return <StayLabel on scope={CARD_ROWS} within={DECISION_ROWS} place="tools" word={choseWordOf(m, threadId, DECISION_BOX) ?? ACK_WORD} clear={clear} final={pressFinal(m, threadId, DECISION_BOX)} />;
-  if (!cardGreyed(m, threadId)) return null;
-  return <TypedStayLabel m={m} threadId={threadId} place="tools" />;
+  // The list's Clear all is read by the labels alone: read here, each press on one card drew this row of every other card.
+  if (cardGreyed(m, threadId)) return <TypedStayLabel m={m} threadId={threadId} place="tools" />;
+  return boxGreyed(m, threadId, DECISION_BOX) ? <DecisionStayTools m={m} threadId={threadId} /> : null;
+}
+
+/**
+ * His typed reply greyed the decision's box alone (something else on the card is still unread by him): its word stands
+ * in the tools row too, as on a card greyed whole: his words fill the held field, which says only "Sent" (2026-12-24). It
+ * quiets the decision's box alone (`within`): every other key of the card stays live, the unread answer's Acknowledge first.
+ * With the keys below the decision's own last row says it (thread-decision-box.tsx): said here too it stood twice on the card.
+ */
+function DecisionStayTools({ m, threadId }: { m: AckStays; threadId: string }) {
+  const clear = useStayClear();
+  if (useKeysBelow()) return null;
+  return <StayLabel on scope={CARD_ROWS} within={DECISION_ROWS} place="tools" word={choseWordOf(m, threadId, DECISION_BOX) ?? ACK_WORD} clear={clear} final={pressFinal(m, threadId, DECISION_BOX)} />;
 }
 
 /** The label of a card held by his typed reply. */

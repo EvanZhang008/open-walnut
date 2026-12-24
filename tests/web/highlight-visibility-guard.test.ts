@@ -163,7 +163,6 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   // The same on a card in the chat, in the row of its keys.
   'web/src/styles/chat-thread-card.css :: .chat-thread-card-status[aria-hidden="true"]': CONTROL,
   // The status in the head of a card greyed whole, the same.
-  'web/src/styles/thread-keys-below.css :: .org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) > .org-thread-head .org-thread-state, .org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) > .ask-card > .ask-card-title > .org-thread-state': CONTROL,
   // A card greyed in place after his Acknowledge (threads_ack_stays): its own controls, hidden with their room kept.
   'web/src/styles/thread-ack-stay.css :: .org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer, .org-thread-box-end, .org-thread-follow, .org-thread-close, .ask-card-close)': CONTROL,
   // The reply places of a card another's write took (gone-stay.ts): Reply, the mic and send, off.
