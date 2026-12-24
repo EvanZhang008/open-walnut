@@ -15,7 +15,7 @@ import type { DecisionPointer } from '../org/card-pointer.js';
 import type { Task } from '../types.js';
 import { sendPointerNote, sessionToTell, wordsOf } from './card-answered.js';
 import { quoted } from './card-end.js';
-import { hisAnswerAt, letterAnswers, letterEnd, mayPointAt, readPointedLetters, type LetterAnswer, type LetterEnd } from './letter-pointer.js';
+import { hisAnswerAt, letterAnswers, letterEnd, mayPointAt, readPointedLetters, withdrawn, type LetterAnswer, type LetterEnd } from './letter-pointer.js';
 
 /** The letter as this task may be told of it: `plain` false: by its id alone (its words are a stranger's, or of work this task may not hear of now). */
 const named = (id: string, l: LetterRecord | null, plain: boolean): string => `letter ${id}${l && plain ? ` "${quoted(l.subject, 80)}"` : ''}`;
@@ -24,7 +24,7 @@ const named = (id: string, l: LetterRecord | null, plain: boolean): string => `l
 export function letterEndWords(l: LetterRecord | null, end: LetterEnd, plain: boolean): string {
   if (!l || end.how === 'gone') return 'is no longer there';
   if (end.how === 'other_host') return 'no longer asks for the sign-in of your machine';
-  const back = l.answered?.actionId === 'withdrawn' ? l.answered : undefined;
+  const back = withdrawn(l) ? l.answered : undefined;
   const why = plain ? (back?.freeText ?? l.settled?.reason)?.trim() : undefined;
   if (back) return `no longer asks him: its sender took it back${why ? ` ("${quoted(why, 200)}")` : ''}`;
   if (why) return `no longer asks him: it was closed ("${quoted(why, 200)}")`;
@@ -180,8 +180,9 @@ async function followLetter(taskId: string, letter: string, on: boolean): Promis
 
 async function tellHisAnswer(task: Task, id: string, all: readonly Task[]): Promise<boolean> {
   const l = finished(task) ? null : (await readPointedLetters([{ letter: id }]))(id);
-  if (l === undefined || (l && hisAnswerAt(l) === undefined)) return false;
-  if (!l || bringsItItself(task, l)) { await followLetter(task.id, id, false); return false; }
+  if (l === undefined || (l && !withdrawn(l) && hisAnswerAt(l) === undefined)) return false;
+  // Taken back by its sender after a task answered in his place: he never answered, and never will there.
+  if (!l || withdrawn(l) || bringsItItself(task, l)) { await followLetter(task.id, id, false); return false; }
   const to = await sessionToTell(task, all);
   if (!to) return false;
   const telling = await tellingOf(task, l, all);

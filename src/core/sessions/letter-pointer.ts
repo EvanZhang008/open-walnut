@@ -46,9 +46,12 @@ type Turn = LetterRecord['thread'][number];
 /** The turns that answer a letter, his own and those of a task in his place (`by`). */
 const answerTurns = (l: LetterRecord): Turn[] => l.thread.filter((t) => t.from === 'human' && t.delivery?.status !== 'failed');
 
-/** When he answered it himself: the option he picked, else his first words. Undefined: at most a task did, in his place. */
+/** The sender took its question back: stored as an answer with no `by` (store.ts WITHDRAWN_ACTION_ID), and no word of his. */
+export const withdrawn = (l: LetterRecord): boolean => l.answered?.actionId === 'withdrawn';
+
+/** When he answered it himself: the option he picked, else his first words. Undefined: at most a task did, in his place, or its sender took it back. */
 export const hisAnswerAt = (l: LetterRecord): number | undefined =>
-  (l.answered && !l.answered.by ? l.answered.at : userWroteBack(l) ? answerTurns(l).find((t) => !t.by)?.at : undefined);
+  (l.answered && !l.answered.by && !withdrawn(l) ? l.answered.at : userWroteBack(l) ? answerTurns(l).find((t) => !t.by)?.at : undefined);
 
 /** One answer on a letter: `by`: the task that gave it in his place; `picture`: it came with one. */
 export interface LetterAnswer { at: number; text: string; by?: LetterAnsweredBy; picture?: true }
@@ -69,7 +72,7 @@ export function letterAnswers(l: LetterRecord): LetterAnswer[] {
 export function letterEnd(l: LetterRecord | null, ref: DecisionPointer, proper?: LettersOf['proper']): LetterEnd | null {
   if (!l) return { how: 'gone' };
   // The sender's own withdrawal is stored as an answer (store.ts WITHDRAWN_ACTION_ID): no word of his.
-  if (l.answered?.actionId === 'withdrawn') return { how: 'closed' };
+  if (withdrawn(l)) return { how: 'closed' };
   if (decisionAnswered(l)) return { how: 'answered', at: hisAnswerAt(l) ?? letterAnswers(l)[0]?.at ?? 0 };
   if (!letterStillAsks(l)) return { how: 'closed' };
   const name = (host: string) => proper?.get(host) ?? host;
