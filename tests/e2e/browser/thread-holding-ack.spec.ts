@@ -7,14 +7,14 @@
  *  1. switch off (pinned off on the page): today's card, "No answer yet" and no Acknowledge (stills);
  *  2. on: the card whose two questions share one holding reply, the card whose reply handed the
  *     question to a task with words of its own, and the follow-up with a long reply: each in the
- *     results group, its box with an Acknowledge; "Still working" (the hand-off: its "Waiting for the
- *     result from" line and the time alone); a short holding line and a run of four hand-offs with
+ *     results group, its box with an Acknowledge, saying Need you to read and its time alone (the hand-off:
+ *     its "Waiting for the result from" line too); a short holding line and a run of four hand-offs with
  *     words (short ones too): each box its own Acknowledge, none reads "No answer yet" (one rule: a box
  *     with words of the node has its Acknowledge, 2026-12-08); his press on the short line greys it and
  *     after the stay the card is in Working; the overdue card (his message, no reply): drawn in Working
  *     where the work stands, never the results group, "No answer yet" and no Acknowledge;
  *  3. his Acknowledge of its only box: the card greys "Acknowledged" in place, and when the stay ends it is in
- *     Working, not closed, its box "Still working" with no Acknowledge;
+ *     Working, not closed, saying WIP, its box Acknowledged with no Acknowledge key;
  *  4. the final answer (the node's own write): the card is back in the results group, an Acknowledge
  *     on that box;
  *  5. a follow-up typed in the hand-off's box: the message is filed with that box, and its words are
@@ -168,6 +168,14 @@ const boxOf = (card: Locator, message: string) => boxesOf(card).and(card.locator
 /** The card's one field after its last box (thread-card-field.tsx); `data-files-under` names the box a send files under now. */
 const cardFieldOf = (card: Locator) => card.locator('.org-thread-follow.is-card-field')
 const footOf = (box: Locator) => box.locator('.org-thread-entry-meta .org-thread-entry-by')
+/**
+ * Where a box with holding words stands: its status word, and its foot the time alone. Since 2026-12-24 (7a752d20ff,
+ * boxFootOf `word`) "Still working" is no longer beside the word: "Need you to read" next to it said two things.
+ */
+async function boxSays(box: Locator, word: 'Need you to read' | 'WIP' | 'Acknowledged'): Promise<void> {
+  await expect(box.getByTestId('org-conversation-status')).toHaveText(word, { timeout: 15_000 })
+  await expect(footOf(box)).toHaveText(/^[^\u00b7]*\d:\d{2} [AP]M$/)
+}
 type Look = { width: number; theme: 'light' | 'dark' }
 const LOOKS: Look[] = [{ width: 1440, theme: 'light' }, { width: 1440, theme: 'dark' }, { width: 800, theme: 'light' }]
 
@@ -275,32 +283,30 @@ test('on: each shape with words in the results group with its Acknowledge, never
     await expect(boxesOf(shared)).toHaveCount(1)
     await expect(boxesOf(shared).first().getByTestId('org-thread-bubble')).toHaveCount(2)
     await expect(boxesOf(shared).first().getByTestId('org-thread-entry-ack')).toBeVisible()
-    await expect(footOf(boxesOf(shared).first())).toContainText('Still working')
-    await expect(footOf(boxesOf(shared).first())).not.toContainText('No answer yet')
+    await boxSays(boxesOf(shared).first(), 'Need you to read')
     await still(shared, `after-shared-${tag}`)
     // The hand-off with words: its line, the time alone, an Acknowledge.
     const handed = await openByDefault(cardIn(read, T.handed))
     const hb = boxOf(handed, M.h1)
     await expect(hb.getByTestId('org-thread-entry-handed')).toBeVisible()
     await expect(hb.getByTestId('org-thread-entry-ack')).toBeVisible()
-    await expect(footOf(hb)).not.toContainText(/No answer yet|Still working|Still waiting/)
+    await boxSays(hb, 'Need you to read')
     await still(handed, `after-handed-${tag}`)
     // The follow-up with a long reply.
     const follow = await openByDefault(cardIn(read, T.follow))
     await expect(boxOf(follow, M.f1).getByTestId('org-thread-entry-ack')).toBeVisible()
-    await expect(footOf(boxOf(follow, M.f1))).toContainText('Still working')
+    await boxSays(boxOf(follow, M.f1), 'Need you to read')
     await still(follow, `after-follow-${tag}`)
     // A short holding line: words of the node, his to read like any other.
     const bare = await openByDefault(cardIn(read, T.bare))
     await expect(boxOf(bare, M.b1).getByTestId('org-thread-entry-ack')).toBeVisible()
-    await expect(footOf(boxOf(bare, M.b1))).toContainText('Still working')
-    await expect(footOf(boxOf(bare, M.b1))).not.toContainText('No answer yet')
+    await boxSays(boxOf(bare, M.b1), 'Need you to read')
     await still(bare, `after-short-${tag}`)
     // The run of four hand-offs: each box its own Acknowledge, none "No answer yet".
     const run = await openByDefault(cardIn(read, T.run))
     for (const r of RUN) {
       await expect(boxOf(run, r.id).getByTestId('org-thread-entry-ack')).toBeVisible()
-      await expect(footOf(boxOf(run, r.id))).not.toContainText('No answer yet')
+      await boxSays(boxOf(run, r.id), 'Need you to read')
     }
     await still(run, `after-run-${tag}`)
     // The overdue card: listed where the work stands (Working), never in the results group.
@@ -416,7 +422,7 @@ test('his Acknowledge of a short holding line greys it; after the stay the card 
   await openGroup(rail, 'working')
   const working = await whole(cardIn(groupIn(rail, 'working'), T.bare))
   await expect(working.getByTestId('org-thread-entry-ack')).toHaveCount(0)
-  await expect(footOf(boxOf(working, M.b1))).toContainText('Still working')
+  await boxSays(boxOf(working, M.b1), 'WIP')
   await still(working, 'short-after-ack-1440-light')
 })
 
@@ -426,7 +432,7 @@ test('a reply that ended "still working" with real words keeps its Acknowledge p
   const box = boxOf(card, M.c1)
   await expect(box).toContainText('autumn kind')
   await expect(box.getByTestId('org-thread-entry-ack')).toBeVisible()
-  await expect(footOf(box)).toContainText('Still working')
+  await boxSays(box, 'Need you to read')
   // His later message on the card came long after the words: it reads nothing of them.
   expect((await stored(request, T.canes)).messages[0]!.readAt).toBeUndefined()
   // In front of him for longer than reading them takes (thread-view.ts readMsFor): no seen write.
@@ -452,9 +458,9 @@ test('his Acknowledge greys the box, then the card is in Working, not closed; th
   const written = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(T.shared), { timeout: 30_000 })
   await box.getByTestId('org-thread-entry-ack').click()
   expect((await written).status()).toBe(200)
-  // Its only box: the card greys whole in place, "Acknowledged", the box keeping "Still working".
+  // Its only box: the card greys whole in place, "Acknowledged", the box as at his press till the stay ends.
   await expect(card.getByTestId('thread-ack-stay-label').first()).toHaveText('Acknowledged')
-  await expect(footOf(box)).toContainText('Still working')
+  await boxSays(box, 'Need you to read')
   await still(card, 'ack-greyed-1440-light')
   const s = await stored(request, T.shared)
   expect(s.closed).toBeFalsy()
@@ -465,7 +471,9 @@ test('his Acknowledge greys the box, then the card is in Working, not closed; th
   await openGroup(rail, 'working')
   const working = await whole(cardIn(groupIn(rail, 'working'), T.shared))
   await expect(working.getByTestId('org-thread-entry-ack')).toHaveCount(0)
-  await expect(footOf(boxesOf(working).first())).toContainText('Still working')
+  // Since 2026-12-23 (30444edf34, thread-status5.ts) what he read says Acknowledged; that the work goes on, the card's head says.
+  await boxSays(boxesOf(working).first(), 'Acknowledged')
+  await expect(working.getByTestId('org-thread-state').first()).toHaveText('WIP')
   for (const look of LOOKS) {
     const p = await context.newPage()
     const r = await openOrg(p, look)
@@ -481,7 +489,7 @@ test('his Acknowledge greys the box, then the card is in Working, not closed; th
   const again = await openOrg(fresh, LOOKS[0]!)
   const back = await whole(cardIn(groupIn(again, 'needs'), T.shared))
   await expect(boxesOf(back).first().getByTestId('org-thread-entry-ack')).toBeVisible()
-  await expect(footOf(boxesOf(back).first())).not.toContainText(/No answer yet|Still working/)
+  await boxSays(boxesOf(back).first(), 'Need you to read')
   await still(back, 'final-answer-1440-light')
 })
 
@@ -564,7 +572,7 @@ test('beside the chat: a task\'s own Threads pane, the follow-up\'s card with it
   for (const [tid, mid, name] of [[id, 'tm-00000000c8e1', 'follow'], [shortId, 'tm-00000000c8h1', 'short'], [handId, 'tm-00000000c8i1', 'handed']] as const) {
     const c = await openByDefault(cardIn(small, tid))
     await expect(boxOf(c, mid).getByTestId('org-thread-entry-ack')).toBeVisible()
-    await expect(footOf(boxOf(c, mid))).not.toContainText('No answer yet')
+    await boxSays(boxOf(c, mid), 'Need you to read')
     await still(c, `pane-${name}-800-light`)
   }
   await narrow.close()
@@ -578,7 +586,7 @@ test('beside the chat: a task\'s own Threads pane, the follow-up\'s card with it
   }
   const card = await openByDefault(cardIn(pane, id))
   const box = boxOf(card, 'tm-00000000c8e1')
-  await expect(footOf(box)).toContainText('Still working')
+  await boxSays(box, 'Need you to read')
   await expect(box.getByTestId('org-thread-entry-ack')).toBeVisible()
   await still(card, 'pane-follow-1440-light')
   const listUrl = `/api/v1/tasks/${task}/threads`
