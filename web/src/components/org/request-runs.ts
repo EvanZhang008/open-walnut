@@ -12,7 +12,7 @@
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { headsOf } from '../../../../src/core/org/same-question';
 import { asksAnswer } from '../../../../src/core/org/thread-answer-facts';
-import type { ThreadReply } from '../../../../src/core/org/thread-requests';
+import { isTold, sayingNow, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import { entriesOf } from './request-view-model';
 import { splitEarlier } from '../../../../src/core/org/thread-reply-view';
 import { flat, saysNote, type CardBox, type CardBoxes } from './thread-card-boxes-model';
@@ -114,7 +114,7 @@ export const ownPart = (text: string): string => splitEarlier(text).head || text
 
 /** The node's words stored under a message of his, the last said; none for holding words. `apart`: without the older ones it carries (a card drawn as Requests says those of their own). */
 function storedUnder(m: Msg, apart = false): ThreadReply | undefined {
-  const r = (m.replies ?? []).filter((r) => r.kind !== 'working' && (r.text.trim() || r.ask?.trim())).sort((a, b) => a.at.localeCompare(b.at)).pop();
+  const r = (m.replies ?? []).filter((r) => !isTold(r) && (r.text.trim() || r.ask?.trim())).sort((a, b) => a.at.localeCompare(b.at)).pop();
   return r && apart ? { ...r, text: ownPart(r.text) } : r;
 }
 
@@ -126,13 +126,13 @@ export const storedOwn = (deciding: boolean, apart = true): Stored => (m) => sto
 
 /** The same where each question is an item of its own: holding words too when nothing else was said. */
 export const storedAlone = (deciding: boolean, apart = false): Stored => (m) => storedOwn(deciding, apart)(m)
-  ?? storedOwn(deciding, apart)({ ...m, replies: (m.replies ?? []).map((r) => (r.kind === 'working' ? { ...r, kind: 'answer' as const, atWork: true as const } : r)) });
+  ?? storedOwn(deciding, apart)({ ...m, replies: (m.replies ?? []).map((r) => (isTold(r) ? { ...sayingNow(r, { kind: 'answer' }), atWork: true as const } : r)) });
 
 /** The message of his the node's words `u` are stored under, and those words whole: the reply written at their time, else the last that says the same. An earlier note keeps the head of a long one (core/org/reply-earlier-of.ts earlierLines). */
-function askedFor(u: Box, messages: readonly Msg[], apart: boolean): { id: string; text: string; kind: ThreadReply['kind']; acted: boolean } | undefined {
+function askedFor(u: Box, messages: readonly Msg[], apart: boolean): { id: string; text: string; kind: ThreadReply['kind']; told: boolean; acted: boolean } | undefined {
   const words = flat(u.text ?? '');
   const head = u.kind === 'update' && words.endsWith('\u2026') ? words.slice(0, -1).trimEnd() : '';
-  const all = messages.flatMap((m) => (m.replies ?? []).map((r) => ({ id: m.id, at: r.at, text: apart ? ownPart(r.text) : r.text, kind: r.kind, acted: !!r.acted }))).sort((a, b) => a.at.localeCompare(b.at));
+  const all = messages.flatMap((m) => (m.replies ?? []).map((r) => ({ id: m.id, at: r.at, text: apart ? ownPart(r.text) : r.text, kind: r.kind, told: isTold(r), acted: !!r.acted }))).sort((a, b) => a.at.localeCompare(b.at));
   const same = all.filter((x) => flat(x.text) === words);
   return same.find((x) => x.at === u.at) ?? same.pop() ?? (head ? all.filter((x) => flat(x.text).startsWith(head)).pop() : undefined);
 }
@@ -215,7 +215,7 @@ export function withUpdatesUnder(boxes: CardBoxes<OrgThreadMessage>, t: OrgThrea
   const under = new Map<string, { u: Box; text: string }>();
   for (const u of all) {
     const on = u.kind === 'update' && u.text?.trim() ? askedFor(u, t.messages as readonly Msg[], !!requests) : undefined;
-    if (on && own && (on.kind === 'working' || (on.kind === 'ask' && boxes.decision && !on.acted))) continue;
+    if (on && own && (on.told || (on.kind === 'ask' && boxes.decision && !on.acted))) continue;
     if (on && (under.get(on.id)?.u.at ?? '') <= u.at) under.set(on.id, { u, text: on.text });
   }
   const replyOf = (m: OrgThreadMessage): ReturnType<Stored> => { const x = byId.get(m.id); return x && stored(x); };
@@ -253,7 +253,7 @@ export function withUpdatesUnder(boxes: CardBoxes<OrgThreadMessage>, t: OrgThrea
         const r = replyOf(last)!;
         const unread = newest && !r.acted && r.from === 'summary' && r.at <= newest.at;
         if (unread) here.push({ ...p, kind: 'answer', text: r.text.trim() || r.ask!.trim(), at: r.at, ack: null, unread: true, readBy: newest, filed: r.atWork ? 'work' : 'reply' });
-        else (r.kind === 'working' ? here : read).push(p);
+        else (isTold(r) ? here : read).push(p);
       }
     }
     if (from < q.messages.length) { const rest = part(q.messages.length); (rest.messages.some(asksAnswer) ? here : read).push(rest); }

@@ -6,7 +6,7 @@
  */
 import { newReplyId, type OrgThread as StoredThread } from './threads-model.js';
 import type { AskOption } from '../user-status.js';
-import { actSettlesDecision, isPointerThread, replyPlace, validReplies as valid, type ThreadReply as Stored } from './thread-requests.js';
+import { actSettlesDecision, isPointerThread, replyPlace, validReplies as valid, actedOn, type ThreadReply as Stored } from './thread-requests.js';
 import { decidesNow, messageStatus, type MessageStatus5, type StatusItem, type Status5Thread } from './thread-status5.js';
 import { hisOpener } from './thread-view.js';
 import { liveHeld } from './held-marks.js';

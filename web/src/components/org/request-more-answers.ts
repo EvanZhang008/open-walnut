@@ -20,7 +20,7 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { holdsWords } from '../../../../src/core/org/one-reply';
 import { sameEnd } from '../../../../src/core/org/one-reply';
 import { earlierHeadFor, notesIn, splitEarlier } from '../../../../src/core/org/thread-reply-view';
-import { askStands, isAnswerToHim, type ThreadReply } from '../../../../src/core/org/thread-requests';
+import { askStands, hisOwnAct, isAnswerToHim, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import { isOpenerCopy } from '../../../../src/core/org/thread-message-fields';
 import { ownPart, storedOwn } from './request-runs';
 import { flat, saysNote, type CardBox, type CardBoxes } from './thread-card-boxes-model';
@@ -59,7 +59,7 @@ export function withMoreAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread
     return { answers: replies.filter(answers), notes: replies.filter((r) => !answers(r)) };
   };
   // His own act on it, or on a later one under the same message: never a read the store wrote by itself (`done`, `legacy`, the message's readAt).
-  const readOf = (id: string, r: ThreadReply): boolean => ((id === 'opener' ? opener : byId.get(id))?.replies ?? []).some((x) => !!x.acted && x.acted.how !== 'done' && x.acted.how !== 'legacy' && x.at >= r.at);
+  const readOf = (id: string, r: ThreadReply): boolean => ((id === 'opener' ? opener : byId.get(id))?.replies ?? []).some((x) => hisOwnAct(x.acted?.how) && x.at >= r.at);
   const idsOf = (b: Box): string[] => [...(b === first ? ['opener'] : []), ...b.messages.map((m) => m.id)];
   const holders = [...answered, ...(first && !answered.includes(first) ? [first] : [])].sort((x, y) => (y.asked ?? y.at).localeCompare(x.asked ?? x.at));
   const every = holders.flatMap((b) => idsOf(b).flatMap((id) => keptOf(id).answers));

@@ -24,7 +24,7 @@
  * and keeps a thread's own status apart from the most urgent of everything below it. Browser-safe and pure.
  */
 import { liveHeld, type HeldKind, type HeldMark } from './held-marks.js';
-import { hisOwnAct, isPointerThread, requestKey, requestsOf, standingAsk, validReplies, type ReplyKind, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { hisOwnAct, isPointerThread, isTold, requestKey, requestsOf, standingAsk, validReplies, type ReplyKind, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { isOpenerCopy, type ReplySnooze } from './thread-message-fields.js';
 import { atWork, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
 import { isKnown, placedSinceAck, resultOver } from './thread-known.js';
@@ -60,8 +60,6 @@ export interface StatusItem {
 /** One message's status at `now` (ms). Pure. */
 export function messageStatus(item: StatusItem, now: number): MessageStatus5 {
   if (item.author === 'him') return 'acknowledged';
-  // Holding words ("OK, on it") are never for him.
-  if (item.kind === 'working') return 'acknowledged';
   const waits = !!item.snoozed && Date.parse(item.snoozed.until) > now;
   // A decision is settled only by its answer, which ends its standing: an Acknowledge never reads it.
   if (item.decision) return waits ? 'wait' : 'decide';
@@ -161,10 +159,10 @@ function coveredIn(t: Status5Thread, requests: readonly RequestView[], onItsWay:
     const { answers } = placesOf(t, v, v.messageIds);
     v.messageIds.forEach((id, i) => {
       if (onItsWay(id)) return;
-      const news = named.filter((r) => r.kind !== 'working');
+      const news = named.filter((r) => !isTold(r));
       for (const r of news) under(r, id);
       const said = [...v.replies.filter((r) => answers(r, i)), ...named];
-      if (news.length || said.some((r) => r.kind !== 'working')) return;
+      if (news.length || said.some((r) => !isTold(r))) return;
       const m = t.messages.find((x) => x.id === id)!;
       const last = said.reduce((a, r) => (r.at > a ? r.at : a), '');
       if (said.some((r) => hisOwnAct(r.acted?.how) && r.acted!.at >= last)) { heard.add(id); return; }
@@ -194,7 +192,7 @@ export function statusItemsOf(t: Status5Thread): Served5[] {
     const { answers, drawnIn } = placesOf(t, v, boxes);
     // The boxes that say what `r` says: those its words are drawn in, and those of his messages elsewhere it answers.
     const saidIn = (r: ThreadReply): readonly string[] => [...drawnIn(r), ...(also.get(r) ?? [])];
-    const news = v.replies.filter((r) => r.kind !== 'working');
+    const news = v.replies.filter((r) => !isTold(r));
     // Each box of his, before the node's words in it: he waits for an answer there until one says more than "on it", or he is through with it (coveredIn).
     boxes.forEach((b, i) => {
       const way = v.messageIds.length ? wayOf.get(b) : undefined;
@@ -215,7 +213,7 @@ export function statusItemsOf(t: Status5Thread): Served5[] {
       }
       // A first post he wrote himself is his own words: nothing to read, and its card draws no key for it.
       const author = copy && hisOpener(opener) ? 'him' : 'node';
-      out.push({ key, item: { author, kind: r.kind, acted: !!r.acted, ...(snoozed ? { snoozed } : {}) }, ...(r.kind === 'working' ? {} : { boxes: saidIn(r) }) });
+      out.push({ key, item: { author, kind: r.kind, acted: !!r.acted, ...(snoozed ? { snoozed } : {}) }, ...(isTold(r) ? {} : { boxes: saidIn(r) }) });
     }
   }
   // A decision held on the thread with no reply of its own (a task's held ask read onto it, an older

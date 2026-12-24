@@ -17,7 +17,7 @@
  * A thread with no request data (written before the numbers, or the store switch off: every request
  * only derived) gets none here, and the card keeps today's word. Pure.
  */
-import { REQUEST_STATUSES, standingAsk, type RequestStatus, type ThreadReply, type ThreadRequestView } from '../../../../src/core/org/thread-requests';
+import { isTold, REQUEST_STATUSES, standingAsk, type RequestStatus, type ThreadReply, type ThreadRequestView } from '../../../../src/core/org/thread-requests';
 import { decidesNow, DECISION_KEY, MESSAGE_STATUSES5, messageStatus, moreUrgent5, STATUS5_WORDS, THREAD_STATUSES5, type MessageStatus5, type Status5, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
 import { REPLY_ID_RE } from '../../../../src/core/org/thread-message-fields';
 import { hisOpener } from '@open-walnut/thread-view';
@@ -313,7 +313,7 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   const drawn = words ? from.filter((x) => says(x.r.text)) : [];
   // His own words, or his ask on "on it": no word of the node here is for him. The open decision filed under
   // his ask is said once, by its own box where the card draws one.
-  const answers = (b.kind === 'opener' && hisOpener(opener) ? [] : drawn.length ? drawn : mine.length ? from : []).filter((x) => !(b.decisionApart && x.stands) && (!his || x.r.kind !== 'working'));
+  const answers = (b.kind === 'opener' && hisOpener(opener) ? [] : drawn.length ? drawn : mine.length ? from : []).filter((x) => !(b.decisionApart && x.stands) && (!his || !isTold(x.r)));
   const best = b.live ? undefined : urgent(answers);
   if (best && !(b.readKey === false && best.status === 'read')) {
     // One answer filed under several of his messages is one message to him.

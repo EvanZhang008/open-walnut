@@ -54,7 +54,7 @@ const eachReply = (f: (r: Loose) => Loose | null | void) => (t: Loose) => { for 
 const eachStored = (f: (r: Loose, was: Loose) => void) => (t: Loose, was: Loose) => { const had = new Map(heads(was).flatMap((h) => h.replies ?? []).map((r: Loose) => [r.id, r])); eachReply((r) => { if (r.id && had.has(r.id)) f(r, had.get(r.id)!) })(t) }
 const drop = (...keys: string[]) => (r: Loose) => { for (const k of keys) delete r[k] }
 /** The node's own messages he may have to read: not his own first words, nor "on it". */
-const eachNews = (f: (r: Loose) => void) => (t: Loose) => eachReply((r) => { if (r.kind !== 'ask' && r.kind !== 'working' && !(r.from === 'opener' && t.opener.by === 'human')) f(r) })(t)
+const eachNews = (f: (r: Loose) => void) => (t: Loose) => eachReply((r) => { if (r.kind !== 'ask' && !r.told && !(r.from === 'opener' && t.opener.by === 'human')) f(r) })(t)
 /** One of its paragraphs at least is in no other message of the thread, nor beside them, nor the answer an old field holds under another of his. */
 const once = (t: Loose, r: Loose) => { const all = [...heads(t).flatMap((h) => h.replies ?? []).map((x: Loose) => x.text), t.title, t.ask, t.description, ...heads(t).flatMap((h) => (h.replies?.some((x: Loose) => x.at === r.at && x.text === r.text) ? [] : [h.answer?.text]))].map((w) => flat(w ?? '')); all.splice(all.indexOf(flat(r.text)), 1); if (r.text.endsWith('\u2026') && all.some((x) => x.startsWith(flat(r.text).slice(0, -1).trimEnd()))) return false; return !r.text.split(/\n\s*\n/).every((p: string) => all.some((w) => w.includes(flat(p)))) }
 /** The thread's summary says one of its paragraphs too: said again later, that is his to read again. */
@@ -76,7 +76,7 @@ export const BREAKS: Record<string, (t: Loose, was: Loose) => void> = {
   'decisions marked over': eachReply((r) => { if (r.kind === 'ask' && !r.acted) r.acted = { at: r.at, how: 'legacy' } }),
   'question words gone': eachReply((r) => { if (r.kind === 'ask' && r.ask !== r.text) delete r.ask }),
   'read marks swapped': (t) => eachNews((r) => { if ((r.acted && (saidAgain(t, r) || nothingToRead(t))) || !once(t, r)) return; if (r.acted) delete r.acted; else r.acted = { at: r.at, how: 'legacy' } })(t),
-  'his own act made a rule\'s': eachReply((r) => { if (r.acted && r.acted.how !== 'legacy') r.acted = { ...r.acted, how: 'legacy' } }),
+  'his own act made a rule\'s': eachReply((r) => { if (r.acted && !r.told && r.acted.how !== 'legacy') r.acted = { ...r.acted, how: 'legacy' } }),
   'his own act taken off': (t) => { const all = structuredClone(t); eachNews((r) => { if (r.acted && r.acted.how !== 'legacy' && once(all, r) && !saidAgain(t, r)) delete r.acted })(t) },
   'every unread reply read': (t) => eachNews((r) => { if (!r.acted && once(t, r) && !saidAgain(t, r)) r.acted = { at: r.at, how: 'legacy' } })(t),
   'long text cut': eachReply((r) => { if (r.text.length > 1000) r.text = r.text.slice(0, 1000) }),

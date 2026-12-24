@@ -24,7 +24,7 @@
  * Pure.
  */
 import { movedAway, type OrgThread } from './threads-model.js';
-import { isPointerThread, requestKey, splitRequestKey, type ThreadReply } from './thread-requests.js';
+import { isPointerThread, isTold, requestKey, splitRequestKey, type ThreadReply } from './thread-requests.js';
 import { Edit } from './thread-requests-edit.js';
 import type { SaidLine } from './reply-said.js';
 
@@ -155,7 +155,7 @@ function replacedOf(e: Edit, key: string, name: string | undefined): { name: str
   }
   for (let i = replies.length - 1; i >= 0; i--) {
     const r = replies[i]!;
-    if (ownWords(r) && (r.kind === 'answer' || r.kind === 'update')) return { name: newestOfChain(replies, r).name };
+    if (ownWords(r) && !isTold(r)) return { name: newestOfChain(replies, r).name };
   }
   const last = replies[replies.length - 1];
   if (last?.kind === 'ask') return decision(last.name);

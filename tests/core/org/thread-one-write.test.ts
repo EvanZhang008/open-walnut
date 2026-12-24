@@ -35,7 +35,7 @@ describe('one write stored twice', () => {
 describe('words marked working', () => {
   it('stay working, long or short, with no mark that he read them and none that he must', () => {
     const { replies } = read(thread([reply('A1', 10, 'working', 'I am digging the north bed now: 3 of 8 metres are done, see plan/beds.md.', 'summary')], { state: 'working', reply: 'I am digging the north bed now: 3 of 8 metres are done, see plan/beds.md.', replyAt: at(10) }))
-    expect(replies.map((r) => [r.kind, r.acted ?? null])).toEqual([['working', null]])
+    expect(replies.map((r) => [r.kind, r.told, r.acted?.how])).toEqual([['update', true, 'told']])
   })
 })
 

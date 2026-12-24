@@ -9,8 +9,8 @@ final class OrgThreadItemsTests: XCTestCase {
     private static let now = WalnutTask.parseISO("2026-12-23T10:00:00.000Z")!
     private static let stamp = "2026-12-23T10:00:00.000Z"
 
-    private func reply(_ n: String, _ name: String, _ at: String, _ text: String, kind: String = "update", from: String = "summary", read: Bool = false) -> String {
-        #"{"id":"rp-0000000000\#(n)","name":"\#(name)","at":"2026-12-23T\#(at):00.000Z","filedAt":"2026-12-23T\#(at):00.000Z","text":"\#(text)","kind":"\#(kind)","from":"\#(from)"\#(read ? #","acted":{"at":"2026-12-23T09:40:00.000Z","how":"ack"}"# : "")}"#
+    private func reply(_ n: String, _ name: String, _ at: String, _ text: String, kind: String = "update", from: String = "summary", read: Bool = false, told: Bool = false) -> String {
+        #"{"id":"rp-0000000000\#(n)","name":"\#(name)","at":"2026-12-23T\#(at):00.000Z","filedAt":"2026-12-23T\#(at):00.000Z","text":"\#(text)","kind":"\#(kind)","from":"\#(from)"\#(read ? #","acted":{"at":"2026-12-23T09:40:00.000Z","how":"ack"}"# : "")\#(told ? #","told":true,"acted":{"at":"2026-12-23T\#(at):00.000Z","how":"told"}"# : "")}"#
     }
     /// `answered`: the time and words of the answer filed under it, as the server sends it beside the replies.
     private func his(_ id: String, _ at: String, _ text: String, req: Int, answered: (at: String, text: String)? = nil, _ replies: String...) -> String {
@@ -30,7 +30,7 @@ final class OrgThreadItemsTests: XCTestCase {
             "answered", read ? "done" : "read",
             served: ["rp-000000000001": "acknowledged", "rp-000000000002": "acknowledged", "rp-000000000003": new, "rp-000000000004": new, "rp-000000000005": new],
             his("aaaa01", "09:00", "Which shelf fits?", req: 1, answered: ("09:05", "The oak one fits."),
-                reply("01", "A1", "09:01", "On it.", kind: "working"),
+                reply("01", "A1", "09:01", "On it.", told: true),
                 reply("02", "A2", "09:05", "The oak one fits.", kind: "answer", from: "answer", read: true),
                 reply("03", "A3", "09:10", "The oak one is sold out until Friday.", read: read),
                 reply("04", "A4", "09:20", "The pine one is in stock.", read: read)),

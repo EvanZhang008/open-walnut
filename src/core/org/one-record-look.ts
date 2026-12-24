@@ -13,7 +13,7 @@ import { comparing, itemStatus, lineOf, paragraphsOf, threadItems, validReplies 
 import { answeredPostUnread, corrected, drawnUnread, inNoBox, LEFT_NEEDS_YOU, READ_FOR, readAfter, readAtWrite, UNREAD_THEN_READ, type ReadAfter } from './one-record-look-page.js';
 import { status5Of, type Status5Thread } from './thread-status5.js';
 import { threadGroupWhy, type GroupedThread, type ThreadGroup } from './thread-groups.js';
-import { hisOwnAct } from './thread-requests.js';
+import { hisOwnAct, isTold, actedOn } from './thread-requests.js';
 import type { NumberMarks } from './thread-requests-write.js';
 import { sharedAnswers, shownToHim, snoozedNow } from './thread-view.js';
 import { REPLY_ID_RE } from './thread-message-fields.js';
@@ -80,7 +80,7 @@ export function standsInside(part: string, whole: string): boolean {
 }
 /** Under one message of his, of one session, both unread: how many stand whole in another. Pure. */
 const insideAnother = (t: OrgThread): number => [t.opener, ...t.messages].reduce((n, h) => {
-  const rs = validReplies((h as { replies?: unknown } | undefined)?.replies).filter((r) => !r.acted && r.kind !== 'ask' && r.kind !== 'working');
+  const rs = validReplies((h as { replies?: unknown } | undefined)?.replies).filter((r) => !actedOn(r) && r.kind !== 'ask' && !isTold(r));
   return n + rs.filter((r) => rs.some((o) => o !== r && o.sid === r.sid && standsInside(r.text, o.text))).length;
 }, 0);
 

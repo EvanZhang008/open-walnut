@@ -12,11 +12,11 @@
  *
  * Fixed words and numbers alone, NEVER a word of a thread. Pure.
  */
-import { hisOwnAct } from './thread-requests.js';
+import { hisOwnAct, isTold } from './thread-requests.js';
 import type { ThreadsFile } from './threads-model.js';
 
 type Raw = Record<string, unknown>;
-interface Reply extends Raw { name?: string; id?: string; at: string; filedAt?: string; kind?: string; text: string; from?: string; ask?: string; options?: unknown[]; choices?: Array<{ label?: string; detail?: string }>; askId?: string; handedTo?: string[]; acted?: { at: string; how: string; word?: unknown } }
+interface Reply extends Raw { name?: string; id?: string; at: string; filedAt?: string; kind?: string; told?: true; text: string; from?: string; ask?: string; options?: unknown[]; choices?: Array<{ label?: string; detail?: string }>; askId?: string; handedTo?: string[]; acted?: { at: string; how: string; word?: unknown } }
 export interface Checked { faults: Record<string, number>; left: Record<string, number>; /** The shape of what a fault is of, in fixed words and sizes. */ why: Record<string, number> }
 
 const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
@@ -202,7 +202,7 @@ export function checkThread(a: Raw, b: Raw, drawn: readonly string[] = []): Chec
   }
 
   // His marks in the old fields: the answer he read under his message, the first post.
-  const read = (ans: Raw): boolean => { const hosts = has.filter((x) => x.r.at === ans.at && says(x, String(ans.text).split(LABEL)[0]!)); return !hosts.length || hosts.some((x) => !!x.r.acted || line(x.w) !== line(String(ans.text)) || x.r.kind === 'ask' || x.r.kind === 'working'); };
+  const read = (ans: Raw): boolean => { const hosts = has.filter((x) => x.r.at === ans.at && says(x, String(ans.text).split(LABEL)[0]!)); return !hosts.length || hosts.some((x) => !!x.r.acted || line(x.w) !== line(String(ans.text)) || x.r.kind === 'ask' || isTold(x.r)); };
   const byChoice = (m: Raw, ans: Raw) => chosen.has(m.readAt) && !had.some((x) => !!x.r.acted && line(x.w) === line(String(ans.text).split(LABEL)[0]!));
   const readOf = (m: Raw): Raw | null => { const ans = m.answer as Raw | undefined; return ans?.text && typeof m.readAt === 'string' && m.readAt >= String(ans.filedAt ?? ans.at) && !byChoice(m, ans) ? ans : null; };
   // The very same words under another line of his, not read there, are one message he has still to read.
@@ -271,7 +271,7 @@ export function checkThread(a: Raw, b: Raw, drawn: readonly string[] = []): Chec
   return { faults, left, why };
 }
 /** The fields of a message of the node read by a rule of their own above, or that the reading may give anew. */
-const OWN = new Set(['name', 'id', 'at', 'filedAt', 'kind', 'text', 'from', 'ask', 'options', 'choices', 'handedTo', 'acted', 'for', 'replaces', 'corrects', 'n']);
+const OWN = new Set(['name', 'id', 'at', 'filedAt', 'kind', 'told', 'text', 'from', 'ask', 'options', 'choices', 'handedTo', 'acted', 'for', 'replaces', 'corrects', 'n']);
 
 /** What is wrong with a node read as `after`, its threads aside (checkThread). Pure. */
 export function checkNode(before: ThreadsFile, after: ThreadsFile | null): Record<string, number> {

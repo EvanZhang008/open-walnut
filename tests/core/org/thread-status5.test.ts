@@ -36,8 +36,6 @@ const RANK = (s: ThreadStatus5) => THREAD_STATUSES5.indexOf(s)
 
 /** The design's sentences, written out: what a reply of the node reads as. */
 function oracleMessage(kind: ReplyKind, acted: ReplyAct | null, snooze: typeof SNOOZES[number], state: string, closed: boolean): MessageStatus5 {
-  // His own messages and the node's holding words start Acknowledged.
-  if (kind === 'working') return 'acknowledged'
   const waits = snooze === 'future'
   if (kind === 'ask') {
     // A decision stands until his choice or a close answers it, the thread closes, or the node moves the thread out of needs.
@@ -89,9 +87,9 @@ describe('the five and the four', () => {
     expect([...MESSAGE_STATUSES5]).toEqual(['decide', 'read', 'wait', 'acknowledged'])
     expect(THREAD_STATUSES5.map((s) => STATUS5_WORDS[s])).toEqual(['Needs you', 'Needs you', 'WIP', 'Snoozed', 'Done'])
   })
-  it('messageStatus reads only the item: his, holding words, a decision, an act, a snooze', () => {
+  it('messageStatus reads only the item: his, a decision, an act, a snooze', () => {
     expect(messageStatus({ author: 'him' }, NOW)).toBe('acknowledged')
-    expect(messageStatus({ author: 'node', kind: 'working' }, NOW)).toBe('acknowledged')
+    expect(messageStatus({ author: 'node', kind: 'update', acted: true }, NOW)).toBe('acknowledged')
     expect(messageStatus({ author: 'node', kind: 'ask', decision: true, acted: true }, NOW)).toBe('decide')
     expect(messageStatus({ author: 'node', kind: 'ask', decision: true, snoozed: { until: at(70) } }, NOW)).toBe('wait')
     expect(messageStatus({ author: 'node', kind: 'answer', acted: true, snoozed: { until: at(70) } }, NOW)).toBe('acknowledged')

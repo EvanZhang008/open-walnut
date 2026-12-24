@@ -26,8 +26,8 @@ import { REPLY_NAME } from './box-ref.js';
 import { isKnown, placedSinceAck, resultOver } from './thread-known.js';
 import type { ItemFields, ItemThreadFields, ReplyItemFields } from './thread-message-fields.js';
 
-/** What a reply is: holding words, news while the work goes on, the result, or a decision for him. */
-export const REPLY_KINDS = ['working', 'update', 'answer', 'ask'] as const;
+/** What a reply is: news while the work goes on, the result, or a decision for him. One that only tells how the work goes is an `update` marked `told`. */
+export const REPLY_KINDS = ['update', 'answer', 'ask'] as const;
 export type ReplyKind = typeof REPLY_KINDS[number];
 
 /**
@@ -35,8 +35,9 @@ export type ReplyKind = typeof REPLY_KINDS[number];
  * `done`: no act of his. The node said it is finished with nothing new for him (what he picked, carried out), so it is
  * stored acknowledged (2026-12-23, the user: he picks, it is done, he never acknowledges his own choice). It reads only
  * the reply it came with and settles no decision; an older build drops it and shows that reply unread.
+ * `told`: no act of his either. The words only tell how the work goes (ThreadReply `told`), nothing for him to press.
  */
-export const REPLY_ACTS = ['ack', 'reply', 'choice', 'reaction', 'close', 'legacy', 'done'] as const;
+export const REPLY_ACTS = ['ack', 'reply', 'choice', 'reaction', 'close', 'legacy', 'done', 'told'] as const;
 export type ReplyAct = typeof REPLY_ACTS[number];
 
 /** Where a reply's words came from in the store: the slot the node's turn wrote. */
@@ -52,6 +53,11 @@ export interface ThreadReply extends ReplyItemFields {
   /** When this server stored it. */
   filedAt: string;
   kind: ReplyKind;
+  /**
+   * An update that only tells how the work goes ("OK, on it"): Acknowledged from its own time (`acted` told), never
+   * unread, no key. An act of his takes that mark's place. Stored as the kind `working` before 2026-12-24.
+   */
+  told?: true;
   /** The node's words, whole (capped like an answer). */
   text: string;
   from: ReplySource;
@@ -95,8 +101,8 @@ export interface ThreadReply extends ReplyItemFields {
   corrects?: true;
   /**
    * Its kind is the agent's own word (threads_reply_said: the card line's state, reply-said.ts), not
-   * the length guess (answerKind): a later write that only guesses never changes it between holding
-   * words and news (thread-requests-replies.ts mergedKind).
+   * the length guess (answerSays): a later write that only guesses never changes it between holding
+   * words and news (thread-requests-replies.ts mergedSays).
    */
   said?: true;
   /**
@@ -239,8 +245,26 @@ export const isPointerThread = (t: { messages: readonly unknown[]; opener?: unkn
 /** Only the acts that answer a decision read it: his choice, a close, or the rules before numbers. */
 export const actSettlesDecision = (how: ReplyAct | undefined): boolean => how === 'choice' || how === 'close' || how === 'legacy';
 
-/** An act he made himself: neither the old marks read as one, nor the node's done. */
-export const hisOwnAct = (how: string | undefined): boolean => !!how && how !== 'legacy' && how !== 'done';
+/** An act he made himself: neither the old marks read as one, nor the node's done, nor words that only tell. */
+export const hisOwnAct = (how: string | undefined): boolean => !!how && how !== 'legacy' && how !== 'done' && how !== 'told';
+
+/** What a reply says, as one word: its kind, and whether it only tells how the work goes. */
+export type ReplySays = Pick<ThreadReply, 'kind' | 'told'>;
+/** Words that only tell how the work goes: they ask nothing of him and answer nothing. */
+export const TOLD: ReplySays = { kind: 'update', told: true };
+export const isTold = (r: { told?: boolean } | undefined): boolean => r?.told === true;
+/** The act on a reply, his or the node's done: the mark of words that only tell is none, so an act may still come. */
+export const actedOn = (r: Pick<ThreadReply, 'acted'>): ThreadReply['acted'] => (r.acted?.how === 'told' ? undefined : r.acted);
+
+/** A reply that says `says` now: `told` and its mark come and go together, and an act on it stays. The same object when nothing changes. */
+export function sayingNow<T extends Pick<ThreadReply, 'kind' | 'told' | 'at' | 'acted'>>(r: T, says: ReplySays): T {
+  const told = isTold(says) && says.kind === 'update';
+  const act = actedOn(r);
+  const acted = act ?? (told ? { at: r.at, how: 'told' as const } : undefined);
+  if (r.kind === says.kind && isTold(r) === told && ('told' in r) === told && r.acted?.how === acted?.how && r.acted?.at === acted?.at) return r;
+  const { told: _told, acted: _acted, ...rest } = r;
+  return { ...rest, kind: says.kind, ...(told ? { told: true as const } : {}), ...(acted ? { acted } : {}) } as T;
+}
 
 /**
  * Something on the thread, as stored, is still his: a decision that stands, or news he has not acted on.
@@ -259,22 +283,19 @@ const isStr = (v: unknown): v is string => typeof v === 'string';
 const isTime = (v: unknown): v is string => isStr(v) && Number.isFinite(Date.parse(v));
 
 /**
- * A reply as the next build stores one that only tells how the work goes: an `update` marked `told`, its act `told`
- * and no act of his. This build says `working` for it. Read so here, that build can be taken back and nothing of it
- * comes back to him unread (2026-12-24). Pure.
+ * What a reply as kept says: THE one place an old one is read. A file, a session's host or a phone of before
+ * 2026-12-24 calls words that only tell how the work goes `working`. Pure.
  */
-function fromTold(r: Partial<ThreadReply> & { told?: unknown }): Partial<ThreadReply> {
-  if (r.told !== true) return r;
-  const { told: _told, acted, ...rest } = r;
-  return { ...rest, kind: 'working', ...(acted && (acted.how as string) !== 'told' ? { acted } : {}) };
-}
+export const saysAsKept = (r: { kind?: unknown; told?: unknown }): { kind?: unknown; told?: true } =>
+  r.kind === 'working' ? TOLD : { kind: r.kind, ...(r.told === true && r.kind === 'update' ? { told: true as const } : {}) };
 
 /** One stored reply as kept, or null (a hand edit, a bad sync): a malformed reply is dropped, never thrown on. */
 function validReply(r: unknown): ThreadReply | null {
   if (!r || typeof r !== 'object') return null;
-  const x = fromTold(r as Partial<ThreadReply>);
+  const x = r as Partial<ThreadReply>;
+  const says = saysAsKept(x);
   if (!isStr(x.name) || !isStr(x.text) || !isTime(x.at) || !isTime(x.filedAt)) return null;
-  if (!(REPLY_KINDS as readonly string[]).includes(x.kind as string) || !(REPLY_SOURCES as readonly string[]).includes(x.from as string)) return null;
+  if (!(REPLY_KINDS as readonly string[]).includes(says.kind as string) || !(REPLY_SOURCES as readonly string[]).includes(x.from as string)) return null;
   let out = x as ThreadReply;
   if (x.acted !== undefined && !(x.acted && typeof x.acted === 'object' && isTime(x.acted.at) && (REPLY_ACTS as readonly string[]).includes(x.acted.how))) { const { acted: _bad, ...rest } = out; out = rest; }
   if (x.for !== undefined && !(Array.isArray(x.for) && x.for.every((n) => Number.isSafeInteger(n) && n >= 1))) { const { for: _bad, ...rest } = out; out = rest; }
@@ -284,7 +305,7 @@ function validReply(r: unknown): ThreadReply | null {
   if (x.placed !== undefined && x.placed !== true) { const { placed: _bad, ...rest } = out; out = rest; }
   if (x.write !== undefined && !isStr(x.write)) { const { write: _bad, ...rest } = out; out = rest; }
   if (x.said !== undefined && x.said !== true) { const { said: _bad, ...rest } = out; out = rest; }
-  return out;
+  return sayingNow(out, says as ReplySays);
 }
 
 /** A head's replies as kept: the well-formed ones. Pure. */
@@ -338,8 +359,9 @@ export function normalizeRequestFields<T extends RequestFields>(x: T): T {
 /** A thread number as kept, else none. */
 export const validTno = (v: unknown): v is number => validNo(v);
 
-const KIND_RANK: Record<ReplyKind, number> = { working: 0, update: 1, answer: 2, ask: 3 };
-export const higherKind = (a: ReplyKind, b: ReplyKind): ReplyKind => (KIND_RANK[b] > KIND_RANK[a] ? b : a);
+const KIND_RANK: Record<ReplyKind, number> = { update: 1, answer: 2, ask: 3 };
+const rankOf = (s: ReplySays): number => (isTold(s) ? 0 : KIND_RANK[s.kind]);
+export const higherSays = (a: ReplySays, b: ReplySays): ReplySays => (rankOf(b) > rankOf(a) ? b : a);
 
 /**
  * A stored decision reply still waits on him: THE one rule, for the status (requestStatus) and for
@@ -520,10 +542,10 @@ function derivedOf(t: RequestThread): { opener?: ThreadRequestView; byMessage: M
   return { opener, byMessage };
 }
 
-/** The kind of an answer slot's words: holding words, or the result. */
-export function answerKind(a: { interim?: boolean; text: string }): ReplyKind {
-  if (!a.interim) return 'answer';
-  return a.text.trim().length > BARE_HOLDING_MAX ? 'update' : 'working';
+/** What an answer slot's words say: holding words, news, or the result. */
+export function answerSays(a: { interim?: boolean; text: string }): ReplySays {
+  if (!a.interim) return { kind: 'answer' };
+  return a.text.trim().length > BARE_HOLDING_MAX ? { kind: 'update' } : TOLD;
 }
 
 /**
@@ -535,11 +557,12 @@ export const BARE_HOLDING_MAX = 120;
 
 /** A reply made from an answer slot, as a request numbered now or read from before numbers holds it. */
 export function answerReply(a: { text: string; at: string; interim?: boolean; filedAt?: string; sid?: string; host?: string; msgId?: string }, round: string, read: boolean, readAt?: string, place = 1): ThreadReply {
-  return {
-    name: `${round}${place}`, at: a.at, filedAt: a.filedAt ?? a.at, kind: answerKind(a), text: a.text, from: 'answer',
+  const says = answerSays(a);
+  return sayingNow({
+    name: `${round}${place}`, at: a.at, filedAt: a.filedAt ?? a.at, kind: says.kind, text: a.text, from: 'answer',
     ...(a.sid ? { sid: a.sid } : {}), ...(a.host ? { host: a.host } : {}), ...(a.msgId ? { msgId: a.msgId } : {}),
     ...(read ? { acted: { at: readAt ?? a.at, how: 'legacy' as const } } : {}),
-  };
+  }, says);
 }
 
 /** The node's first post as the first reply of the request it opens: words for him until he acts on them. */

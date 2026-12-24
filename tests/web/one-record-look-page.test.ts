@@ -75,7 +75,7 @@ describe('not pressed means not read', () => {
         if (!x?.made) { yield x; continue }
         const drawn = new Set(drawnUnread(x.was as never, shared, MADE_UP_NOW).map((u) => line(u.text)))
         const read = (h: { replies?: Array<{ text: string; kind: string; at: string; acted?: unknown }> } | undefined) => h && ({ ...h, ...(h.replies ? { replies: h.replies.map((r) => {
-          if (r.acted || r.kind === 'ask' || r.kind === 'working' || !drawn.has(line(r.text))) return r
+          if (r.acted || r.kind === 'ask' || r.told || !drawn.has(line(r.text))) return r
           turned.add(x.was.id)
           return { ...r, acted: { at: r.at, how: 'legacy' } }
         }) } : {}) })

@@ -25,7 +25,7 @@ import * as store from '../../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
-import { requestsOf } from '../../../src/core/org/thread-requests.js'
+import { hisOwnAct, requestsOf } from '../../../src/core/org/thread-requests.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
 import { replyBoxSeen } from '../../../src/core/org/thread-requests-ack.js'
@@ -111,8 +111,8 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       await nodeWrites(t.id, { state: 'working', reply: 'Nothing to decide for now: the barrel size changes first.', replyAt: ago(1), ask: undefined, options: undefined })
       const after = await read(t.id)
       expect(unreadAsks(after)).toHaveLength(left)
-      // The words that took it back are still his to read.
-      expect(repliesOf(after).some((r) => r.kind !== 'ask' && !r.acted && r.text.startsWith('Nothing to decide'))).toBe(true)
+      // No act of his is on the words that took it back.
+      expect(repliesOf(after).some((r) => r.kind !== 'ask' && !hisOwnAct(r.acted?.how) && r.text.startsWith('Nothing to decide'))).toBe(true)
     } finally { setAnswerBeforeAsk(false) }
   })
 

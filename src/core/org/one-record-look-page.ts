@@ -13,7 +13,7 @@
 import { boxesOfCard, type CardBox } from './thread-card-boxes.js';
 import { unreadReplyOf } from './thread-answer-facts.js';
 import { cardView, type ViewMessage, type ViewThread } from './thread-view.js';
-import { hisOwnAct } from './thread-requests.js';
+import { hisOwnAct, isTold, actedOn } from './thread-requests.js';
 import { EARLIER_HEADS } from './thread-reply-view.js';
 import { correctedIn, lineOf, paragraphsOf, threadItems, validReplies, type OrgThread, type ThreadReply } from './one-record-look-parts.js';
 
@@ -24,7 +24,7 @@ type Box = CardBox<M & ViewMessage>;
 
 /** The last words of the node stored under a message of his; never holding words, nor a decision he has not made. */
 function storedUnder(m: M | undefined, deciding: boolean): ThreadReply | undefined {
-  return validReplies((m as { replies?: unknown } | undefined)?.replies).filter((r) => r.kind !== 'working' && !(deciding && r.kind === 'ask') && (r.text.trim() || r.ask?.trim())).sort((a, b) => a.at.localeCompare(b.at)).pop();
+  return validReplies((m as { replies?: unknown } | undefined)?.replies).filter((r) => !isTold(r) && !(deciding && r.kind === 'ask') && (r.text.trim() || r.ask?.trim())).sort((a, b) => a.at.localeCompare(b.at)).pop();
 }
 const wordsOf = (r: ThreadReply): string => r.text.trim() || r.ask!.trim();
 
@@ -41,13 +41,13 @@ export function drawnUnread(t: OrgThread, shared: ReadonlySet<string>, now: numb
   // Of a box of several messages: each but the last with an answer of its own he has not acted on.
   const among = open.flatMap((x) => (x.messages.length < 2 || x.live ? [] : x.messages.slice(0, -1).flatMap((m) => {
     const r = storedUnder(byId.get(m.id), !!b.decision);
-    return r && !r.acted && lineOf(wordsOf(r)) !== lineOf(x.text!) && !updates.has(lineOf(wordsOf(r))) ? [r] : [];
+    return r && !actedOn(r) && lineOf(wordsOf(r)) !== lineOf(x.text!) && !updates.has(lineOf(wordsOf(r))) ? [r] : [];
   })));
   // An older summary under the newest he has not read.
   const newest = b.open.find((x) => x.kind === 'update' && !!x.ack);
   const bare = !newest ? [] : [...b.open, ...b.earlier].filter((x) => x.messages.length > 0 && x.kind !== 'decision' && !x.text?.trim() && !x.live).flatMap((x) => x.messages.flatMap((m) => {
     const r = storedUnder(byId.get(m.id), !!b.decision);
-    return r && !r.acted && r.from === 'summary' && r.at <= newest.at ? [r] : [];
+    return r && !actedOn(r) && r.from === 'summary' && r.at <= newest.at ? [r] : [];
   }));
   return [...open.map((x) => ({ text: x.text!, at: x.at, kind: x.kind as string, ...(x.messages.length ? { on: x.messages[x.messages.length - 1]!.id } : {}) })), ...[...among, ...bare].filter((r, i, all) => all.indexOf(r) === i).map((r) => ({ text: wordsOf(r), at: r.at, kind: 'kept' }))];
 }
@@ -91,8 +91,8 @@ export function readAfter(drawn: readonly DrawnUnread[], after: OrgThread, was: 
   const items = all.filter((x) => x.reply);
   const line = (w: string): string => lineOf(w).replace(/\s*\u2026$/, '');
   const text = (xs: typeof items): string[] => xs.map((x) => lineOf(`${x.reply!.text}\n${x.reply!.ask ?? ''}`));
-  const open = text(items.filter((x) => !x.reply!.acted && !x.item.decision && x.reply!.kind !== 'working'));
-  const working = text(items.filter((x) => x.reply!.kind === 'working'));
+  const open = text(items.filter((x) => !actedOn(x.reply!) && !x.item.decision && !isTold(x.reply!)));
+  const working = text(items.filter((x) => isTold(x.reply!)));
   const decides = all.some((x) => x.item.decision);
   const asked = decides ? [...text(items.filter((x) => x.item.decision)), ...[after.ask, after.title, after.description, after.reply, (after as { heldAsk?: { ask?: string } }).heldAsk?.ask].map((w) => lineOf(w ?? ''))] : [];
   const beside = open.length ? [lineOf(after.description ?? ''), lineOf(after.title ?? '')] : [];

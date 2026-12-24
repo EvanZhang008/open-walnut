@@ -10,7 +10,7 @@
  */
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 import { ackAnswersOn, type AckSeen } from './thread-answer-ack.js';
-import { validReplies } from './thread-requests.js';
+import { validReplies, isTold } from './thread-requests.js';
 import { descriptionOf } from './thread-reply-view.js';
 import { summaryAt } from './thread-reply-standing.js';
 import { says } from './thread-text-stands.js';
@@ -19,7 +19,7 @@ import { exchangesOf, summaryUnread } from './thread-view.js';
 /** The words on `t` its node said are not for him to read. */
 function quietWords(t: OrgThread): string[] {
   return [t.opener, ...t.messages].flatMap((h) => validReplies((h as { replies?: unknown } | undefined)?.replies))
-    .filter((r) => r.acted?.how === 'done' || (t.state === 'pending' && r.kind === 'working' && !!r.said))
+    .filter((r) => r.acted?.how === 'done' || (t.state === 'pending' && isTold(r) && !!r.said))
     .map((r) => r.text);
 }
 

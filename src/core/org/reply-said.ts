@@ -1,7 +1,7 @@
 /**
  * What a card line says of its reply (experiment threads_reply_said, reply-said-switch.ts): the kind
  * the agent gave it and the requests it names, so the requests layer (thread-requests-replies.ts
- * fileReplies) takes the agent's word in place of its guess (answerKind: interim words over 120
+ * fileReplies) takes the agent's word in place of its guess (answerSays: interim words over 120
  * characters are news, under it holding words).
  *
  * Built once per line when a turn's lines are read (reply-card.ts, reply-card-decision.ts) and passed
@@ -26,14 +26,13 @@
  * card a separate summary, the chat's answer read files the whole reply where no line's place reaches.
  */
 import type { CardTag } from '../../lib/card-tag.js';
-import type { ReplyKind } from './thread-requests.js';
+import { TOLD, type ReplySays } from './thread-requests.js';
 import { replySaidNow } from './reply-said-switch.js';
 export { replySaidNow } from './reply-said-switch.js';
 
 /** One line's word on its reply. */
-export interface SaidLine {
+export interface SaidLine extends ReplySays {
   thread: string;
-  kind: ReplyKind;
   /** The requests it continues (continues="#56 #57"), as written. */
   reqs?: number[];
   /** The request whose answer it corrects, and the reply named there (replaces="#57 A2"). */
@@ -48,14 +47,14 @@ export interface SaidLine {
   done?: true;
 }
 
-/** The kind each state says: holding words (no card), the result, a decision; a working line marked `update` is news. */
-const KIND_OF_STATE: Readonly<Record<string, ReplyKind>> = { working: 'working', waiting: 'working', answered: 'answer', done: 'answer', needs: 'ask' };
+/** What each state says: words that only tell (no card), the result, a decision; a working line marked `update` is news. */
+const SAYS_OF_STATE: Readonly<Record<string, ReplySays>> = { working: TOLD, waiting: TOLD, answered: { kind: 'answer' }, done: { kind: 'answer' }, needs: { kind: 'ask' } };
 
 /** A line's word on its reply, or null for a line that says no state (a merge alone). Pure. */
 export function saidOfLine(c: CardTag): SaidLine | null {
-  const kind = c.update ? 'update' : c.state ? KIND_OF_STATE[c.state] : undefined;
-  if (!kind || c.merge) return null;
-  return { thread: c.thread, kind, ...(c.state === 'done' ? { done: true as const } : {}), ...(c.continues?.length ? { reqs: [...c.continues] } : {}), ...(c.replaces ? { replaces: { ...c.replaces } } : {}) };
+  const says: ReplySays | undefined = c.update ? { kind: 'update' } : c.state ? SAYS_OF_STATE[c.state] : undefined;
+  if (!says || c.merge) return null;
+  return { thread: c.thread, ...says, ...(c.state === 'done' ? { done: true as const } : {}), ...(c.continues?.length ? { reqs: [...c.continues] } : {}), ...(c.replaces ? { replaces: { ...c.replaces } } : {}) };
 }
 
 /** The lines' words, one per thread (the last line naming one wins). Pure. */
@@ -78,7 +77,7 @@ export function saidLinesNow(cards: readonly CardTag[], asks?: ReadonlySet<strin
  */
 export function saidOfPatch(thread: string, p: { state?: string; done?: true }): SaidLine[] | undefined {
   if (p.done) return [{ thread, kind: 'answer', done: true }];
-  return p.state === 'pending' ? [{ thread, kind: 'working' }] : undefined;
+  return p.state === 'pending' ? [{ thread, ...TOLD }] : undefined;
 }
 
 /** The word one thread's line gave, of the words a write carries. Pure. */

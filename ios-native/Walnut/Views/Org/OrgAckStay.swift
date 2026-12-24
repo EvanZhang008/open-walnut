@@ -82,7 +82,7 @@ enum OrgAckStay {
         for m in readMessages(t) {
             see(m.at)
             see(m.answer?.at)
-            for r in m.replies?.list ?? [] where r.kind != "working" { see(r.at) }
+            for r in m.replies?.list ?? [] where !r.onlyTells { see(r.at) }
         }
         return last
     }

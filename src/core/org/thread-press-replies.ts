@@ -8,7 +8,7 @@
  */
 import { ackAnswerOn, nodeEntriesOn, type AckSeen } from './thread-answer-ack.js';
 import type { ViewMessage, ViewThread } from './thread-view.js';
-import { requestsOf, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { actedOn, isTold, requestsOf, type RequestThread, type ThreadReply } from './thread-requests.js';
 
 export interface PressedReply { req: number; node?: string; name: string }
 export interface Pressed {
@@ -18,7 +18,7 @@ export interface Pressed {
   replies: PressedReply[];
 }
 
-const unread = (r: ThreadReply): boolean => !r.acted && r.kind !== 'ask';
+const unread = (r: ThreadReply): boolean => !actedOn(r) && r.kind !== 'ask';
 
 export function pressedReplies<M extends ViewMessage>(t: ViewThread<M> & { id?: string }, seen: readonly AckSeen[], shared?: ReadonlySet<string>): Pressed {
   const answers: AckSeen[] = [];
@@ -34,7 +34,7 @@ export function pressedReplies<M extends ViewMessage>(t: ViewThread<M> & { id?: 
   if (!replies.length) return { answers: [...seen], replies };
   // The last of what the thread has for him: his press names the boxes too, so it ends the card as any last Acknowledge does.
   const named = new Set(replies.map((x) => `${x.node ?? ''}#${x.req}/${x.name}`));
-  const left = requests.some((r) => r.replies.some((x) => unread(x) && x.kind !== 'working' && !named.has(`${r.node ?? ''}#${r.no}/${x.name}`)));
+  const left = requests.some((r) => r.replies.some((x) => unread(x) && !isTold(x) && !named.has(`${r.node ?? ''}#${r.no}/${x.name}`)));
   return { answers: left ? answers : [...seen], replies };
 }
 
@@ -42,8 +42,8 @@ export function pressedReplies<M extends ViewMessage>(t: ViewThread<M> & { id?: 
 export function withRepliesPressed<T extends { messages: readonly object[]; opener?: unknown }>(t: T, replies: readonly PressedReply[], at: string): T {
   type Holds = { req?: number; replies?: ThreadReply[] };
   const mark = <M extends Holds>(m: M): M => {
-    const mine = (m.replies ?? []).some((r) => !r.acted && replies.some((x) => x.req === m.req && x.name === r.name));
-    return mine ? { ...m, replies: m.replies!.map((r) => (!r.acted && replies.some((x) => x.req === m.req && x.name === r.name) ? { ...r, acted: { at, how: 'ack' as const } } : r)) } : m;
+    const mine = (m.replies ?? []).some((r) => !actedOn(r) && replies.some((x) => x.req === m.req && x.name === r.name));
+    return mine ? { ...m, replies: m.replies!.map((r) => (!actedOn(r) && replies.some((x) => x.req === m.req && x.name === r.name) ? { ...r, acted: { at, how: 'ack' as const } } : r)) } : m;
   };
   return { ...t, messages: t.messages.map((m) => mark(m as Holds)), ...(t.opener ? { opener: mark(t.opener as Holds) } : {}) };
 }

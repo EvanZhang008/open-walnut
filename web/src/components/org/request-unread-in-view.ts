@@ -13,7 +13,7 @@
  * Pure.
  */
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
-import { isAnswerToHim, type ThreadReply } from '../../../../src/core/org/thread-requests';
+import { isAnswerToHim, isTold, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import type { ThreadConversations } from './conversation-status';
 import { openerBoxOf } from './request-more-answers';
 import type { CardBox, CardBoxes } from './thread-card-boxes-model';
@@ -32,7 +32,7 @@ export function withUnreadInView(boxes: CardBoxes<OrgThreadMessage>, t: OrgThrea
     if (b.kind === 'decision' || b.live || b.part) return b;
     const under: Array<[string, ThreadReply[]]> = [...(b === post ? [['opener', (t.opener as Holds)?.replies ?? []] as [string, ThreadReply[]]] : []), ...b.messages.map((m): [string, ThreadReply[]] => [m.id, replies.get(m.id) ?? []])];
     // With no words of his drawn it waits, and a box that waits never folds.
-    const keeps = (!!b.text || !!b.more?.length) && under.some(([, rs]) => rs.some((r) => r.kind === 'working' && isAnswerToHim(r) && !rs.some((x) => x.at >= r.at && !!x.acted && HIS.has(x.acted.how))));
+    const keeps = (!!b.text || !!b.more?.length) && under.some(([, rs]) => rs.some((r) => isTold(r) && isAnswerToHim(r) && !rs.some((x) => x.at >= r.at && !!x.acted && HIS.has(x.acted.how))));
     const asks = !served || b.ack || b.readBy ? [] : under.flatMap(([id, rs]) => {
       const last = own.has(id) ? undefined : rs.filter((r) => r.kind !== 'ask' && !!r.id && served[r.id] === 'read').map((r) => r.at).sort().pop();
       return last ? [{ id, at: last }] : [];

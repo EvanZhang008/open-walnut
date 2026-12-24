@@ -34,7 +34,7 @@ import { isOpenerCopy, type ItemStamps } from './thread-message-fields.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
 import { decidesInWords } from './thread-decision-words.js';
 import { optionNamedBy } from '../ask-options.js';
-import { answerMark, answerReply, actSettlesDecision, askStands, isPointerThread, normalizeRequestFields, openerReply, requestKey, roundLetter, standingAsk, validTno, type ReplyAct, type RequestFields, type ThreadReply } from './thread-requests.js';
+import { answerMark, answerReply, actSettlesDecision, askStands, isPointerThread, normalizeRequestFields, openerReply, requestKey, roundLetter, standingAsk, validTno, actedOn, type ReplyAct, type RequestFields, type ThreadReply } from './thread-requests.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { fileReplies, wasAsked, type AskedBy } from './thread-requests-replies.js';
@@ -290,7 +290,7 @@ function readWithDecision(e: Edit, before: OrgThread | undefined, cur: ThreadsFi
     const head = e.head(key);
     const replies = head?.replies();
     if (!head || !replies?.length) continue;
-    const mine = (r: ThreadReply) => !r.acted && r.kind !== 'ask' && r.at <= acted.at &&
+    const mine = (r: ThreadReply) => !actedOn(r) && r.kind !== 'ask' && r.at <= acted.at &&
       (isOpenerCopy(r) ? repeats('opener', r.text) : r.from === 'summary' ? repeats('description', r.text) : ownKeys.includes(key) && flat(r.text) === flat(own!.text));
     if (replies.some(mine)) head.set({ replies: replies.map((r) => (mine(r) ? { ...r, acted } : r)) });
   }
@@ -745,7 +745,7 @@ function actOnNamedKey(e: Edit, key: string, names: ReadonlySet<string>, at: str
   if (!head || !replies?.length) return;
   let changed = false;
   const next = replies.map((r) => {
-    if (!names.has(r.name) || r.acted || (r.kind === 'ask' && !(asks.has(r.name) && askInWords(r, e.t)))) return r;
+    if (!names.has(r.name) || actedOn(r) || (r.kind === 'ask' && !(asks.has(r.name) && askInWords(r, e.t)))) return r;
     changed = true;
     return { ...r, acted: { at, how } };
   });
@@ -769,7 +769,7 @@ export function exchangeKeys(e: Edit, box: string): string[] {
 
 /** A reply of holding words with real words (thread-answer-facts.ts heldForHisAct), read from what the reply keeps. Pure but for the switch. */
 function heldReply(r: ThreadReply): boolean {
-  return r.from === 'answer' && heldForHisAct({ interim: r.kind === 'working' || r.kind === 'update', text: r.text, at: r.at, filedAt: r.filedAt });
+  return r.from === 'answer' && heldForHisAct({ interim: r.kind === 'update', text: r.text, at: r.at, filedAt: r.filedAt });
 }
 
 /**
@@ -790,7 +790,7 @@ function stampRequest(e: Edit, key: string, upTo: string | undefined, at: string
     if (!mine && (other.slice(0, other.lastIndexOf('#')) !== node || !replies.some((r) => r.for?.includes(no)))) continue;
     let changed = false;
     const next = replies.map((r) => {
-      if (r.acted || (upTo && r.at > upTo) || (only && !only(r)) || (!mine && !r.for?.includes(no))) return r;
+      if (actedOn(r) || (upTo && r.at > upTo) || (only && !only(r)) || (!mine && !r.for?.includes(no))) return r;
       if (r.kind === 'ask' && !actSettlesDecision(how)) return r;
       changed = true;
       return { ...r, acted: { at, how } };

@@ -31,7 +31,7 @@ import { statusItemsOf } from './thread-status5.js';
 import { descriptionOf, splitEarlier } from './thread-reply-view.js';
 import { says, standsIn } from './thread-text-stands.js';
 import { Edit } from './thread-requests-edit.js';
-import type { ThreadReply } from './thread-requests.js';
+import { actedOn, isTold, type ThreadReply } from './thread-requests.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 
 /** The most threads one call names. */
@@ -55,9 +55,9 @@ export interface KeptOne { thread: string; kept: string; keptAt: string; read: n
 type Kept = { ok: true; thread: OrgThread; kept: SweepUnseen; acks: SweepUnseen[]; read: number } | { ok: false; why: KeepOneSkip };
 
 /** The replies of `t` he has not read, as its card counts them (thread-status5.ts): the node's news, never "on it", never his decision. */
-const unreadCount = (t: OrgThread): number => statusItemsOf(t).filter((x) => x.item.author === 'node' && x.item.kind !== 'working' && !x.item.decision && !x.item.acted).length;
+const unreadCount = (t: OrgThread): number => statusItemsOf(t).filter((x) => x.item.author === 'node' && !x.item.decision && !x.item.acted).length;
 const waitsOnHim = (t: OrgThread): boolean => t.state === 'needs' || statusItemsOf(t).some((x) => x.item.author === 'node' && x.item.decision);
-const readable = (r: ThreadReply): boolean => !r.acted && r.kind !== 'ask';
+const readable = (r: ThreadReply): boolean => !actedOn(r) && r.kind !== 'ask';
 
 /** The words the box `u` shows. */
 function wordsOf(t: OrgThread, u: SweepUnseen): string {
@@ -77,7 +77,7 @@ function replyOfBox(all: readonly ThreadReply[], u: SweepUnseen, words: string):
   const exact = news.filter((r) => says(r.text, words) && says(words, r.text));
   const same = exact.length ? exact : news.filter((r) => sameWords(r.text, words));
   const from = u.id === 'opener' ? 'opener' : u.id === 'description' ? 'summary' : 'answer';
-  const rank = (r: ThreadReply): number => (r.at === u.at ? 4 : 0) + (r.kind !== 'working' ? 2 : 0) + (r.from === from ? 1 : 0);
+  const rank = (r: ThreadReply): number => (r.at === u.at ? 4 : 0) + (isTold(r) ? 0 : 2) + (r.from === from ? 1 : 0);
   const pool = same.length ? same : news.filter((r) => r.at === u.at);
   return [...pool].sort((x, y) => rank(y) - rank(x) || y.at.localeCompare(x.at))[0];
 }
@@ -107,7 +107,7 @@ export function keepOne(t: OrgThread, shared: ReadonlySet<string>, at: string, n
   if (all.some((r) => readable(r) && r.snoozed && Date.parse(r.snoozed.until) > now)) return { ok: false, why: 'snoozed' };
   const boxes = unseen.map((u) => { const words = wordsOf(t, u); return { u, words, reply: replyOfBox(all, u, words) }; });
   // The newest result; an "on it" line only when the card has nothing else.
-  const results = boxes.filter((x) => x.reply?.kind !== 'working');
+  const results = boxes.filter((x) => !isTold(x.reply));
   const from = results.length ? results : boxes;
   const newest = from.reduce((a, x) => (x.u.at > a ? x.u.at : a), '');
   // One reply can stand on the card twice (an answer and the summary, the same words at one time): either will do.
@@ -118,20 +118,20 @@ export function keepOne(t: OrgThread, shared: ReadonlySet<string>, at: string, n
   let why: KeepOneSkip = 'mixed';
   for (const kept of may) {
     const rest = boxes.filter((x) => x !== kept);
-    const holds = !!covers && Date.parse(covers) === Date.parse(kept.u.at) && kept.reply?.kind !== 'working';
+    const holds = !!covers && Date.parse(covers) === Date.parse(kept.u.at) && !isTold(kept.reply);
     // Said after his message, not the kept reply itself, and not held by it.
     const since = (saidAt: string, text: string): boolean => {
       if (!word || sameWords(text, kept.words)) return false;
       if (holds && upTo && Date.parse(saidAt) > Date.parse(upTo)) return true;
       return Date.parse(saidAt) > Date.parse(word.at) && !(holds && Date.parse(saidAt) < Date.parse(kept.u.at));
     };
-    if (rest.some((x) => x.reply?.kind !== 'working' && since(x.u.at, x.words)) || all.some((r) => readable(r) && r.kind !== 'working' && r !== kept.reply && since(r.at, r.text))) { why = 'newer'; continue; }
+    if (rest.some((x) => !isTold(x.reply) && since(x.u.at, x.words)) || all.some((r) => readable(r) && !isTold(r) && r !== kept.reply && since(r.at, r.text))) { why = 'newer'; continue; }
     const next = actAllBut(readOlder(t, rest.map((x) => x.u), at, shared), kept.reply, at, word);
     const left = sweepUnseen(next, now, shared);
     if (left.length !== 1 || left[0]!.id !== kept.u.id || left[0]!.at !== kept.u.at) continue;
     // A thread whose replies were never numbered is counted by its read marks alone (at most the one), and a kept "on it" line counts as none.
     const count = unreadCount(next);
-    if (all.length ? count !== (kept.reply?.kind === 'working' ? 0 : 1) : count > 1) continue;
+    if (all.length ? count !== (isTold(kept.reply) ? 0 : 1) : count > 1) continue;
     return { ok: true, thread: next, kept: kept.u, acks: rest.map((x) => x.u), read: Math.max(rest.length, was - 1) };
   }
   return { ok: false, why };
@@ -177,9 +177,9 @@ export function coversRefusal(t: OrgThread, shared: ReadonlySet<string>, now: nu
   const all = repliesOf(t);
   const newestHere = [...all.map((r) => r.at), ...t.messages.map((m) => m.answer?.at), t.replyAt, t.opener?.at].reduce<string>((a, x) => (x && x > a ? x : a), '');
   if (!newestHere || upTo > Date.parse(newestHere)) return { stale: false, message: `Not written: covers ${covers} is the time of no reply here${newestHere ? `, the newest is of ${newestHere}` : ''}. Read the thread (thread_get {"id":"${t.id}"}) and name the newest reply yours holds.` };
-  const boxes = sweepUnseen(t, now, shared).map((u) => { const text = wordsOf(t, u); return { at: u.at, text, kind: replyOfBox(all, u, text)?.kind }; });
+  const boxes = sweepUnseen(t, now, shared).map((u) => { const text = wordsOf(t, u); return { at: u.at, text, told: replyOfBox(all, u, text)?.told }; });
   // Its words stand in the new reply (never the other way round: a piece of a result does not hold it).
-  const news = [...boxes, ...all.filter(readable)].filter((x) => x.kind !== 'working' && Date.parse(x.at) > upTo && !standsIn(splitEarlier(x.text).head, reply));
+  const news = [...boxes, ...all.filter(readable)].filter((x) => !isTold(x) && Date.parse(x.at) > upTo && !standsIn(splitEarlier(x.text).head, reply));
   if (!news.length) return null;
   const at = news.reduce((a, x) => (x.at > a ? x.at : a), '');
   return { stale: true, message: `Not written: a reply he has not read came after ${covers}, at ${at}. Read it (thread_get {"id":"${t.id}"}), put what it says into your reply, and send it again with "covers": "${at}"; what your reply leaves out he would never see.` };

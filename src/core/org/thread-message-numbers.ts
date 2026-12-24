@@ -31,7 +31,7 @@
  * A malformed field (a hand edit, a bad sync) is dropped, never thrown on. Pure but for the ids.
  */
 import { newReplyId, type OrgThread, type ThreadsFile, type ThreadWriter } from './threads-model.js';
-import { FIRST_ROUND, type ThreadReply } from './thread-requests.js';
+import { FIRST_ROUND, actedOn, saysAsKept, type ThreadReply } from './thread-requests.js';
 import { fileCarried } from './thread-requests-replies.js';
 import { oneMessage } from './thread-one-body.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
@@ -206,7 +206,8 @@ function carryFirstPosts(edits: readonly Edit[], curThreads: ReadonlyMap<string,
     const head = kept && key ? kept.head(key) : null;
     if (!kept || !key || !head) { for (const id of gone) repoint.set(id, null); continue; }
     const id = first.id && REPLY_ID_RE.test(first.id) ? first.id : newId(`${o.node}|${kept.t.id}|${o.at}|carried|${e.t.id}`);
-    const read = (first.replies ?? []).find((r) => isOpenerCopy(r) || oneMessage(first, r))?.acted;
+    const copy = (first.replies ?? []).find((r) => isOpenerCopy(r) || oneMessage(first, r));
+    const read = copy && actedOn(copy);
     fileCarried(head, kept.round(key, FIRST_ROUND), {
       at: first.at, filedAt: o.at, kind: 'update', from: 'summary', text: first.text.slice(0, THREAD_ANSWER_MAX), id,
       ...(validN(first.n) ? { was: { thread: e.t.id, n: first.n } } : {}),
@@ -291,6 +292,8 @@ function numberThread(w: Work, was: OrgThread | undefined, seenIds: Set<string>,
   if (o.stamps && o.stamps.thread === tid) stamp(w, o.stamps, o.at);
 }
 
+/** What a reply says, to tell whether a write changed it: the old name of words that only tell is no change. */
+const saysKey = (r: { kind?: unknown; told?: unknown }): string => { const { kind, told } = saysAsKept(r); return `${String(kind)}${told ? ' told' : ''}`; };
 /**
  * The replies whose words this write changed in place (thread-requests-replies.ts fileOne: a text that
  * grew, holding words into the result too, a second door of the same write): the same message, id and
@@ -301,17 +304,17 @@ function renewedReplies(w: Work, was: OrgThread | undefined): Set<Item> {
   const out = new Set<Item>();
   if (!was) return out;
   // The file as read: a record a hand edit or a bad sync broke is skipped, never thrown on.
-  const kinds = new Map<string, string>();
+  const says = new Map<string, string>();
   const words = new Map<string, unknown>();
-  const each = (rs: unknown) => { if (Array.isArray(rs)) for (const r of rs as Array<Partial<ThreadReply> | null>) if (r && typeof r.id === 'string') { kinds.set(r.id, String(r.kind)); words.set(r.id, r.text); } };
+  const each = (rs: unknown) => { if (Array.isArray(rs)) for (const r of rs as Array<Partial<ThreadReply> | null>) if (r && typeof r.id === 'string') { says.set(r.id, saysKey(r)); words.set(r.id, r.text); } };
   each((was.opener as Opener | undefined)?.replies);
   for (const m of was.messages) if (m) each(m.replies);
-  if (!kinds.size) return out;
+  if (!says.size) return out;
   for (const it of w.items) {
     if (it.kind !== 'reply') continue;
     const x = it.get();
-    const before = x.id ? kinds.get(x.id) : undefined;
-    if (before === undefined || (before === x.kind && words.get(x.id!) === (x as { text?: unknown }).text)) continue;
+    const before = x.id ? says.get(x.id) : undefined;
+    if (before === undefined || (before === saysKey(x) && words.get(x.id!) === (x as { text?: unknown }).text)) continue;
     out.add(it);
     if (x.snoozed || x.tldr || x.by) set(it, { snoozed: undefined, tldr: undefined, by: undefined });
   }

@@ -115,7 +115,7 @@ struct OrgThreadReply: Codable, Equatable {
     var name: String? = nil
     let at: String
     let text: String
-    /// answer, update, ask, or working ("on it").
+    /// answer, update or ask; a copy saved before 2026-12-24 says working for one that only tells.
     let kind: String
     /// The first post is `opener`.
     var from: String? = nil
@@ -130,8 +130,11 @@ struct OrgThreadReply: Codable, Equatable {
     var options: [String]? = nil
     /// Put aside until a time.
     var snoozed: OrgThread.Snoozed? = nil
+    /// It only tells how the work goes ("on it"): nothing for him to read or press.
+    var told: Bool? = nil
+    var onlyTells: Bool { told == true || kind == "working" }
 
-    private enum CodingKeys: String, CodingKey { case id, name, at, text, kind, from, sid, host, answers = "for", handedTo, acted, options, snoozed }
+    private enum CodingKeys: String, CodingKey { case id, name, at, text, kind, from, sid, host, answers = "for", handedTo, acted, options, snoozed, told }
 }
 
 /// A message's `replies`, read leniently: one of another shape is dropped, never the thread.

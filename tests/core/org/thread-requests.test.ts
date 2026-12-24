@@ -12,7 +12,7 @@ import { ackAnswersOn } from '../../../src/core/org/thread-answer-ack.js'
 import { boxFollowUpOn } from '../../../src/core/org/thread-box-follow-up.js'
 import { slowerBy } from '../../helpers/wall-clock-cures.js'
 import type { OrgThread, ThreadMessage, ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { parseAckReplies, requestCounts, requestsOf, requestStatus, roundLetter, type ThreadReply } from '../../../src/core/org/thread-requests.js'
+import { actedOn, parseAckReplies, requestCounts, requestsOf, requestStatus, roundLetter, type ThreadReply } from '../../../src/core/org/thread-requests.js'
 import { FIRST_MARKS, withRequests, type NumberMarks, type RequestActs } from '../../../src/core/org/thread-requests-write.js'
 
 const NODE = 'node-garden'
@@ -140,10 +140,10 @@ describe('replies', () => {
     expect(names(requestsOf(get(f, 'th-eeeeee000001'))[0]!.replies)).toEqual(['A1'])
   })
 
-  it('"OK, understood" holding words are a working reply: no card for him, the request stays In progress', () => {
+  it('"OK, understood" holding words only tell: no card for him, the request stays In progress', () => {
     const f = write(asked(), (x) => put(x, withAnswer(get(x, 'th-eeeeee000001'), ['tm-f00001'], 'OK, looking into it.', 5, { part: true, interim: true })), M, 5).file
     const r = requestsOf(get(f, 'th-eeeeee000001'))[0]!
-    expect(r.replies[0]!.kind).toBe('working')
+    expect([r.replies[0]!.kind, r.replies[0]!.told]).toEqual(['update', true])
     expect(r.status).toBe('working')
   })
 
@@ -222,7 +222,7 @@ describe('acts: the one way a reply is read', () => {
   describe('a reply to one box leaves every other box he has not read unread', () => {
     const T = 'th-ffffff000009', Q = 'tm-g00091'
     const ANSWER = 'By the wall, where the frost comes last.', UPDATE = 'The bed by the wall is dug, and holds twelve bulbs.'
-    const acts = (f: ThreadsFile) => Object.fromEntries(requestsOf(get(f, T)).flatMap((q) => q.replies.map((r) => [r.text, r.acted?.how ?? null])))
+    const acts = (f: ThreadsFile) => Object.fromEntries(requestsOf(get(f, T)).flatMap((q) => q.replies.map((r) => [r.text, actedOn(r)?.how ?? null])))
     /** An answer under his question, then an update of the node's (its summary) that no message asked for. */
     const card = () => {
       let f = write(file([]), (x) => put(x, thread(T, 1, [msg(Q, 1, 'Where do the tulips go?')]))).file
@@ -550,12 +550,12 @@ describe('review round 3: the last fixes', () => {
   const T2 = 'th-mmmmmm000002'
   const start = () => write(file([]), (x) => put(x, thread(T, 1, [msg('tm-m00001', 1, 'How are the tomato beds?')]))).file
 
-  it('holding words replaced by their result at the same time stay, as the working reply before it (R3-1)', () => {
+  it('holding words replaced by their result at the same time stay, as the told reply before it (R3-1)', () => {
     let f = write(start(), (x) => put(x, withAnswer(get(x, T), ['tm-m00001'], 'On it.', 3, { interim: true } as never)), M, 3).file
-    expect(requestsOf(get(f, T))[0]!.replies.map((r) => [r.name, r.kind])).toEqual([['A1', 'working']])
+    expect(requestsOf(get(f, T))[0]!.replies.map((r) => [r.name, r.told])).toEqual([['A1', true]])
     f = write(f, (x) => put(x, withAnswer(get(x, T), ['tm-m00001'], 'The tomato beds are fine; two plants have blight and I pulled them.', 3)), M, 4).file
     const q = requestsOf(get(f, T))[0]!
-    expect(q.replies.map((r) => [r.name, r.kind, r.text])).toEqual([['A1', 'working', 'On it.'], ['A2', 'answer', 'The tomato beds are fine; two plants have blight and I pulled them.']])
+    expect(q.replies.map((r) => [r.name, r.told ? 'told' : r.kind, r.text])).toEqual([['A1', 'told', 'On it.'], ['A2', 'answer', 'The tomato beds are fine; two plants have blight and I pulled them.']])
     expect(q.status).toBe('fyi')
   })
 
@@ -602,7 +602,7 @@ describe('requestStatus, the one rule', () => {
   const open = { state: 'working' as const }
   it.each([
     ['no reply yet', [], open, 'working'],
-    ['holding words only', [r('working')], open, 'working'],
+    ['holding words only', [r('update', false, { told: true, acted: { at: at(1), how: 'told' } })], open, 'working'],
     ['news unread', [r('update')], open, 'fyi'],
     ['news read, result to come', [r('update', true)], open, 'working'],
     ['answer unread', [r('answer')], open, 'fyi'],

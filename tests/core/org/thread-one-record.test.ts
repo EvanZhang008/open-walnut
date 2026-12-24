@@ -87,7 +87,7 @@ describe('what it counts', () => {
 const listAfter = (t: OrgThread) => {
   const o = { node: NODE, marks: { req: 1, tno: 1 }, at: ago(0), shared: sharedAnswers([t]) }
   const made = converting(t, o).thread
-  return { made, list: threadItems(made as never).filter((x) => x.reply).map((x) => [x.reply!.kind, x.reply!.from, x.reply!.text, itemStatus(x, NOW)]) }
+  return { made, list: threadItems(made as never).filter((x) => x.reply).map((x) => [x.reply!.told ? 'told' : x.reply!.kind, x.reply!.from, x.reply!.text, itemStatus(x, NOW)]) }
 }
 const base = { state: 'working', by: 'agent', createdAt: ago(90), updatedAt: ago(10) }
 const his = (n: string, min: number, text: string, more: object = {}) => ({ id: `tm-0000000000${n}`, at: ago(min), text, ...more })
@@ -194,12 +194,12 @@ const SHAPES: Array<{ name: string; t: object; want: Partial<OneRecordRow>; list
   {
     name: 'words marked working, with news in them, stay working and ask nothing of him',
     t: { ...base, messages: [his('01', 60, 'Is the gate mended?', { req: 1, round: 'A', answer: { text: FENCE, at: ago(50) }, answerFiled: 'x', replies: [rp('A1', 50, FENCE)] }), his('02', 55, 'And the latch?', { req: 2, round: 'B', replies: [rp('B1', 40, NEWS, { kind: 'working', from: 'summary' })] })], reply: NEWS, replyAt: ago(40) },
-    want: { unread: [2, 1] }, list: [['answer', 'answer', FENCE, 'read'], ['working', 'summary', NEWS, 'acknowledged']],
+    want: { unread: [2, 1] }, list: [['answer', 'answer', FENCE, 'read'], ['told', 'summary', NEWS, 'acknowledged']],
   },
   {
     name: 'a summary marked working had an Acknowledge on his card, and asks nothing of him now',
     t: { ...base, messages: [his('01', 60, 'Is the gate mended?', { req: 1, round: 'A', replies: [rp('A1', 40, 'On it, back shortly.', { kind: 'working', from: 'summary' })] })], reply: 'On it, back shortly.', replyAt: ago(40) },
-    want: { unread: [1, 0], gone: 0 }, list: [['working', 'summary', 'On it, back shortly.', 'acknowledged']],
+    want: { unread: [1, 0], gone: 0 }, list: [['told', 'summary', 'On it, back shortly.', 'acknowledged']],
   },
   {
     name: 'words written again after he acknowledged them are unread, as the card counts them',

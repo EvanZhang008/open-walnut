@@ -120,6 +120,8 @@ export function madeUpThread(random: () => number, i: number, long = false): Org
   const numbered = structuredClone(withRequests(file, file, { node: 'orchard', marks: { req: 1, thread: 1 }, at: at(0.5) }).file.threads[0]!)
   for (const head of [numbered.opener, ...numbered.messages] as unknown as Array<Loose | undefined>) {
     for (const r of head?.replies ?? []) {
+      // As a store of before 2026-12-24 names words that only tell how the work goes.
+      if (r.told) { delete r.told; r.kind = 'working'; if (r.acted?.how === 'told') delete r.acted }
       if (r.kind === 'ask') { if (long && often(0.3)) r.acted = { at: [at(pick([1, 40])), r.at].sort().pop(), how: pick(state === 'needs' ? ['ack', 'reply'] : ['ack', 'reply', 'choice']) }; continue }
       if (often(0.2)) r.acted = { at: [at(pick([1, 40, 150, 300])), r.at].sort().pop(), how: pick(['ack', 'reply', 'legacy']) }
       else if (often(0.2)) delete r.acted

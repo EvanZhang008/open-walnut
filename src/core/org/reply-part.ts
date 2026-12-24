@@ -35,6 +35,7 @@ import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
 import { answeredUpTo, asksAnswer, bareHold, isInterim, mayFillHeld, waitsForAnswer } from './thread-answer-facts.js';
 import { asksOwnAnswer, lastFullAt, owedPlain } from './thread-answer-earlier.js';
 import type { StatusThreadLine } from '../sessions/status-thread-types.js';
+import { isTold } from './thread-requests.js';
 
 /** The most of a reply one description holds: the cap an answer under his message has. */
 export const REPLY_PART_MAX = THREAD_ANSWER_MAX;
@@ -136,12 +137,13 @@ export function partMessageIds(t: Pick<OrgThread, 'messages' | 'replyAt' | 'repl
 }
 
 /**
- * His message's newest reply is news (state="update", or working words long enough to be read as news: thread-requests.ts answerKind): the work on it goes on, and he has words to
+ * His message's newest reply is news (state="update", or working words long enough to be read as news: thread-requests.ts answerSays): the work on it goes on, and he has words to
  * read under it. With a newer message of his answered since, words that name no message are that newer one's, never
  * filed here too (2026-12-23, production: one reply stood under two of his questions). Pure.
  */
-function gaveNews(m: ThreadMessage & { replies?: ReadonlyArray<{ kind: string }> }): boolean {
-  return m.replies?.[m.replies.length - 1]?.kind === 'update';
+function gaveNews(m: ThreadMessage & { replies?: ReadonlyArray<{ kind: string; told?: boolean }> }): boolean {
+  const last = m.replies?.[m.replies.length - 1];
+  return last?.kind === 'update' && !isTold(last);
 }
 
 /**

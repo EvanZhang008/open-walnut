@@ -27,7 +27,7 @@
  *   result (finding 9), nor the answers to two of his messages each other.
  * - The kind: the agent's own word when the write carries its line's (threads_reply_said, reply-said.ts
  *   SaidLine; the reply is marked `said`), for the words this write put there (an answer slot it wrote,
- *   the summary it changed); else, and for a decision, the rule as before (answerKind). A guess never
+ *   the summary it changed); else, and for a decision, the rule as before (answerSays). A guess never
  *   moves a said reply between holding words and news, nor a said word a result or a decision down.
  * - Under which message of the number: the one the answer is on (the last, when it is on several); words
  *   on none go under the last of his the node had read (thread-requests-edit.ts), never the first of the
@@ -43,7 +43,7 @@ import type { OrgThread } from './threads-model.js';
 import { descriptionOf, EARLIER_HEADS, EARLIER_LABEL, notesIn, splitEarlier } from './thread-reply-view.js';
 import { CUT_MARK } from './thread-answer-max.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-write.js';
-import { answerKind, answerMark, actSettlesDecision, FIRST_ROUND, higherKind, replyPlace, requestKey, splitRequestKey, standingAsk, validReplies, type ReplyKind, type ThreadReply } from './thread-requests.js';
+import { actedOn, answerMark, answerSays, actSettlesDecision, FIRST_ROUND, higherSays, isTold, replyPlace, sayingNow, TOLD, requestKey, splitRequestKey, standingAsk, validReplies, type ReplyKind, type ReplySays, type ThreadReply } from './thread-requests.js';
 import type { Edit, HeadRef, Msg } from './thread-requests-edit.js';
 import type { SaidLine } from './reply-said.js';
 import type { SaidPlace } from './thread-requests-said.js';
@@ -58,7 +58,7 @@ import { isOpenerCopy } from './thread-message-fields.js';
 export const SAME_REPLY_MS = 2 * 60_000;
 
 
-interface ReplyEvent { at: string; text: string; kind: ReplyKind; from: ThreadReply['from']; ask?: string; options?: string[]; askId?: string; sid?: string; host?: string; msgId?: string; for?: number[]; replaces?: string; corrects?: true; said?: true; write?: string; acted?: ThreadReply['acted'] }
+interface ReplyEvent { at: string; text: string; kind: ReplyKind; told?: true; from: ThreadReply['from']; ask?: string; options?: string[]; askId?: string; sid?: string; host?: string; msgId?: string; for?: number[]; replaces?: string; corrects?: true; said?: true; write?: string; acted?: ThreadReply['acted'] }
 /** `now`: this write put the words there (an older slot only filed now is no door of it). `to`: the message of his they answer, when they are on one. */
 type Filing = ReplyEvent & { now?: true; to?: number };
 
@@ -69,22 +69,21 @@ type Filing = ReplyEvent & { now?: true; to?: number };
  * place (reply-part-answers.ts, fate unsure): the rule's too. A result said done holds nothing new for
  * him: stored acknowledged, at the write's time `at`. Pure.
  */
-function kindSaid(said: SaidLine | null, guess: ReplyKind, at: string, interim = false): { kind: ReplyKind; said?: true; acted?: ThreadReply['acted'] } {
-  if (!said || said.kind === 'ask' || guess === 'ask') return { kind: guess };
+function kindSaid(said: SaidLine | null, guess: ReplySays, at: string, interim = false): ReplySays & { said?: true; acted?: ThreadReply['acted'] } {
+  if (!said || said.kind === 'ask' || guess.kind === 'ask') return guess;
   // Done over words that only hold the work (the Done check read them as handed on): no news for him either way.
-  if (interim && said.kind === 'answer') return said.done ? { kind: 'working', said: true } : { kind: guess };
-  return { kind: said.kind, said: true, ...(said.done ? { acted: { at, how: 'done' as const } } : {}) };
+  if (interim && said.kind === 'answer') return said.done ? { ...TOLD, said: true } : guess;
+  return { kind: said.kind, ...(isTold(said) ? { told: true as const } : {}), said: true, ...(said.done ? { acted: { at, how: 'done' as const } } : {}) };
 }
 
-const GUESSED: ReadonlySet<ReplyKind> = new Set(['working', 'update']);
 /**
  * Two words on one reply, as one kind: a guess between holding words and news never changes the kind
  * an agent said, and a said word changes a guessed one; a result or a decision is never lowered. Pure.
  */
-function mergedKindOf(r: { kind: ReplyKind; said?: true }, ev: { kind: ReplyKind; said?: true }): ReplyKind {
-  if (ev.said && !r.said && GUESSED.has(r.kind)) return ev.kind;
-  if (r.said && !ev.said && GUESSED.has(ev.kind)) return r.kind;
-  return higherKind(r.kind, ev.kind);
+function mergedSays(r: ReplySays & { said?: true }, ev: ReplySays & { said?: true }): ReplySays {
+  if (ev.said && !r.said && r.kind === 'update') return ev;
+  if (r.said && !ev.said && ev.kind === 'update') return r;
+  return higherSays(r, ev);
 }
 
 /**
@@ -197,7 +196,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     // new reply replaces the one filed from it, found by the time the old mark keeps.
     const was = m.answerFiled ? m.answerFiled.slice(0, m.answerFiled.lastIndexOf('#')) : null;
     const replaced = was ? have.find((r) => r.from === 'answer' && r.kind !== 'ask' && r.at === was) : undefined;
-    const one = byAnswer.get(sig) ?? byAnswer.set(sig, { keys: [], at: [], ...(here ? { placed: true as const } : {}), ev: { at: a.at, text: a.text, ...kindSaid(wroteSlot(m) ? said : null, answerKind(a), at, !!a.interim), from: 'answer', ...(a.sid ? { sid: a.sid } : {}), ...(a.host ? { host: a.host } : {}), ...(a.msgId ? { msgId: a.msgId } : {}), ...(replaced ? { replaces: replaced.name } : {}), ...(wroteSlot(m) ? wrote : {}) } }).get(sig)!;
+    const one = byAnswer.get(sig) ?? byAnswer.set(sig, { keys: [], at: [], ...(here ? { placed: true as const } : {}), ev: { at: a.at, text: a.text, ...kindSaid(wroteSlot(m) ? said : null, answerSays(a), at, !!a.interim), from: 'answer', ...(a.sid ? { sid: a.sid } : {}), ...(a.host ? { host: a.host } : {}), ...(a.msgId ? { msgId: a.msgId } : {}), ...(replaced ? { replaces: replaced.name } : {}), ...(wroteSlot(m) ? wrote : {}) } }).get(sig)!;
     if (!one.keys.includes(key)) one.keys.push(key);
     one.at.push(i);
   });
@@ -224,7 +223,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     const words = descriptionOf(t);
     const prev = descriptionOf(base);
     if (words?.trim() && (t.reply !== base.reply || words !== prev) && !(carried && onlyCarried(words, carried))) {
-      const guess: ReplyKind = t.state === 'needs' ? 'ask' : t.state === 'answered' ? 'answer' : answerKind({ interim: true, text: words });
+      const guess: ReplySays = t.state === 'needs' ? { kind: 'ask' } : t.state === 'answered' ? { kind: 'answer' } : answerSays({ interim: true, text: words });
       const told = kindSaid(said, guess, at);
       const kind = told.kind;
       const ev: Filing = { at: t.replyAt ?? at, text: words, ...told, from: 'summary', ...wrote, ...(t.reply_sid ? { sid: t.reply_sid } : {}), ...(t.reply_host ? { host: t.reply_host } : {}), ...askOf(t, kind) };
@@ -338,7 +337,7 @@ export interface AskedBy { sid: string; began: string; since: string; replies: R
 function placeCardReply(e: Edit, asked: AskedBy, written: readonly Msg[], place: SaidPlace | null): void {
   const mine = asked.replies.get(e.t.id);
   if (!mine) return;
-  const its = (r: ThreadReply): boolean => (r.kind === 'ask') === mine.ask && r.from !== 'answer' && r.from !== 'opener' && (!r.acted || r.acted.how === 'done')
+  const its = (r: ThreadReply): boolean => (r.kind === 'ask') === mine.ask && r.from !== 'answer' && r.from !== 'opener' && (!actedOn(r) || r.acted?.how === 'done')
     && (!r.sid || r.sid === asked.sid) && r.filedAt >= (mine.ask ? asked.since : asked.began);
   let was: { key: string; i: number; r: ThreadReply } | undefined;
   for (const key of e.keys()) (e.head(key)?.replies() ?? []).forEach((r, i) => { if (its(r) && (!was || r.filedAt >= was.r.filedAt)) was = { key, i, r }; });
@@ -421,7 +420,7 @@ function fileOlder(e: Edit, key: string, note: string, newAt: string, at: string
     // Another card's first post is filed by the merge itself (thread-message-numbers.ts carryFirstPosts).
     if (t.id !== e.t.id && t.opener && saysNote(t.opener.text, note)) return;
     const held = [t.opener, ...t.messages].flatMap((m) => validReplies((m as Partial<Msg> | undefined)?.replies)).find((r) => saysNote(r.text, note));
-    if (held) { found = { at: held.at, kind: held.kind === 'ask' ? 'update' : held.kind, text: held.text, from: held.from === 'opener' ? 'summary' : held.from, ...withoutUndef({ sid: held.sid, host: held.host, msgId: held.msgId, write: held.write, acted: held.acted }) }; continue; }
+    if (held) { found = { at: held.at, kind: held.kind === 'ask' ? 'update' : held.kind, ...(isTold(held) ? { told: true as const } : {}), text: held.text, from: held.from === 'opener' ? 'summary' : held.from, ...withoutUndef({ sid: held.sid, host: held.host, msgId: held.msgId, write: held.write, acted: held.acted }) }; continue; }
     const said = splitEarlier(descriptionOf(t) ?? '');
     const text = saysNote(said.head, note) ? said.head : said.note && saysNote(said.note, note) ? note : null;
     if (text) {
@@ -478,7 +477,7 @@ const fits = (a: { text: string }, b: { text: string }): boolean => bothTexts(a.
 
 type FromWrite = { at: string; write?: string; msgId?: string };
 /** Holding words ("On it") beside a result: a reply of their own, which draws no card, never a tail on the result. */
-const heldBeside = (a: { kind: ReplyKind }, b: { kind: ReplyKind }): boolean => (a.kind === 'working') !== (b.kind === 'working');
+const heldBeside = (a: ReplySays, b: ReplySays): boolean => isTold(a) !== isTold(b);
 
 /** The new asking says all the old one did: its words (or stands them in more), its question, its choices. */
 const asksSame = (r: ThreadReply, ev: ReplyEvent): boolean =>
@@ -509,9 +508,12 @@ function coalesce(evs: Filing[]): Filing[] {
     if (i < 0) i = findLast(out, (o) => !!o.now && !!ev.now && here(o) && !heldBeside(o, ev) && fits(o, ev));
     const was = out[i];
     if (!was) { out.push(ev); continue; }
+    const { told: _was, ...before } = was, { told: _ev, ...after } = ev;
+    const says = mergedSays(was, ev);
     out[i] = {
-      ...was, ...ev,
-      kind: mergedKindOf(was, ev),
+      ...before, ...after,
+      kind: says.kind,
+      ...(isTold(says) ? { told: true as const } : {}),
       ...(was.said || ev.said ? { said: true as const } : {}),
       text: bothTexts(was.text, ev.text),
       from: was.from === 'answer' ? 'answer' : ev.from,
@@ -531,12 +533,12 @@ function findLast<T>(xs: readonly T[], f: (x: T) => boolean): number { for (let 
  * thread's first post, when this is its request.
  */
 function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidOn: boolean, post?: { text: string; at: string }): void {
-  const mergedKind = (r: { kind: ReplyKind; said?: true }, ev: { kind: ReplyKind; said?: true }): ReplyKind => mergedKindOf(saidOn ? r : { kind: r.kind }, ev);
+  const merged = (r: ThreadReply): ReplySays => mergedSays(saidOn ? r : { kind: r.kind, told: r.told }, ev);
   const { now, to, ...whole } = filing;
   // Capped like an answer slot (the chat keeps the whole reply).
   const ev = whole.text.length > THREAD_ANSWER_MAX ? { ...whole, text: whole.text.slice(0, THREAD_ANSWER_MAX) } : whole;
   // Done reads only its own write's reply: one of an earlier write he has not read stays unread, whatever joins it.
-  const doneReads = (r: ThreadReply): boolean => !!ev.acted && r.kind !== 'ask' && (r.kind === 'working' || sameWrite(r, ev));
+  const doneReads = (r: ThreadReply): boolean => !!ev.acted && r.kind !== 'ask' && (isTold(r) || sameWrite(r, ev));
   const replies = head.replies();
   const where = new Map<string, number>();
   const target = to ?? head.last();
@@ -545,16 +547,17 @@ function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidO
   const merge = (i: number) => {
     const r = replies[i]!;
     const text = bothTexts(r.text, ev.text);
-    replies[i] = { ...r, ...withoutUndef(ev), text, kind: ev.kind === 'working' && r.kind === 'update' && !r.acted && !sameWrite(r, ev) ? r.kind : mergedKind(r, ev), name: r.name, filedAt: r.filedAt, at: ev.from === 'answer' ? ev.at : r.at };
+    const says = isTold(ev) && r.kind === 'update' && !r.acted && !sameWrite(r, ev) ? r : merged(r);
+    replies[i] = sayingNow({ ...r, ...withoutUndef(ev), text, name: r.name, filedAt: r.filedAt, at: ev.from === 'answer' ? ev.at : r.at }, says);
     // Merged into the reply it replaces (its words grew): no reply replaces itself, and it keeps the
     // one it corrected before (a line's second door resolves its replaces to the reply its first filed).
     if (replies[i]!.replaces === r.name) { const { replaces: _self, ...rest } = replies[i]!; replies[i] = r.replaces ? { ...rest, replaces: r.replaces } : rest; }
-    if (ev.acted && !r.acted && !doneReads(r)) { const { acted: _own, ...rest } = replies[i]!; replies[i] = rest; }
+    if (ev.acted && !actedOn(r) && !doneReads(r)) { const { acted: _own, ...rest } = replies[i]!; replies[i] = sayingNow(rest, rest); }
     move(replies[i]!);
   };
   const append = (more: { replaces?: string; at?: string } = {}) => {
     const place = replies.reduce((n, r) => Math.max(n, replyPlace(r.name)), 0) + 1;
-    replies.push({ name: `${round}${place}`, filedAt: at, ...withoutUndef(ev), placed: true, ...more } as ThreadReply);
+    replies.push(sayingNow({ name: `${round}${place}`, filedAt: at, ...withoutUndef(ev), placed: true, ...more } as ThreadReply, ev));
     where.set(`${round}${place}`, target);
   };
   const rewordsPost = (r: ThreadReply): boolean => !!post && oneMessage(post, r) && !partOf(r.text, ev.text);
@@ -564,7 +567,7 @@ function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidO
     // Asked again while he has not answered it: the same question is stored once; one in other words
     // stands alone, the old asking read (history) behind it. Any other: a reply of its own.
     const open = findLast(replies, (r) => r.kind === 'ask' && !actSettlesDecision(r.acted?.how) && (!r.askId || !ev.askId || r.askId === ev.askId));
-    const first = open < 0 && post && oneMessage(post, ev) ? replies.findIndex((r) => isOpenerCopy(r) && !r.acted) : -1;
+    const first = open < 0 && post && oneMessage(post, ev) ? replies.findIndex((r) => isOpenerCopy(r) && !actedOn(r)) : -1;
     const was = replies[open];
     if (first >= 0) merge(first);
     else if (was && (asksSame(was, ev) || (!rewordsPost(was) && sameDoor(was, ev) && keepsAsk(was, ev) && fits(was, ev)))) merge(open);
@@ -579,12 +582,12 @@ function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidO
       // The same words again (a part filed twice): one reply; holding words may now be the result.
       let r = replies[again]!;
       // The node said done of them, and a later write says they are a result: his to read after all.
-      if (r.acted?.how === 'done' && now && !ev.acted && ev.kind !== 'working' && !sameWrite(r, ev)) {
+      if (r.acted?.how === 'done' && now && !ev.acted && !isTold(ev) && !sameWrite(r, ev)) {
         const { acted: _done, ...rest } = r;
-        replies[again] = r = rest;
+        replies[again] = r = sayingNow(rest, rest);
         head.set({ replies: [...replies] });
       }
-      if (r.acted || r.kind === 'ask' || (!doneReads(r) && mergedKind(r, ev) === r.kind && ((saidOn && r.said) || !ev.said))) {
+      if (actedOn(r) || r.kind === 'ask' || (!doneReads(r) && merged(r).kind === r.kind && isTold(merged(r)) === isTold(r) && ((saidOn && r.said) || !ev.said))) {
         // Said again for a later message of his: that one is answered too.
         move(r);
         if (where.size) head.set({ replies }, where);
@@ -593,7 +596,7 @@ function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidO
       merge(again);
       if (isOpenerCopy(r) && post && oneMessage(post, ev)) replies[again] = { ...replies[again]!, from: r.from };
     } else {
-      const open = (r: ThreadReply): boolean => (!r.acted || (r.acted.how === 'done' && sameWrite(r, ev))) && r.kind !== 'ask';
+      const open = (r: ThreadReply): boolean => (!actedOn(r) || (r.acted?.how === 'done' && sameWrite(r, ev))) && r.kind !== 'ask';
       const part = (r: ThreadReply): boolean => (here(r) ? partOf(r.text, ev.text) && (sameSession(r, ev) || sameWrite(r, ev))
         : to === undefined ? sameSession(r, ev) && grewFrom(r.text, ev.text) : sameWrite(r, ev) && partOf(r.text, ev.text));
       let i = findLast(replies, (r) => open(r) && part(r));

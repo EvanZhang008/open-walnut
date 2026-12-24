@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { OrgThread, ThreadMessage, ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { normalizeRequestFields, requestsOf, validReplies, type ThreadReply } from '../../../src/core/org/thread-requests.js'
+import { normalizeRequestFields, requestsOf, TOLD, validReplies, type ThreadReply } from '../../../src/core/org/thread-requests.js'
 import { withRequests, type NumberMarks } from '../../../src/core/org/thread-requests-write.js'
 import { saidOfLine, saidOfLines, type SaidLine } from '../../../src/core/org/reply-said.js'
 import { readCardTags } from '../../../src/lib/card-tag.js'
@@ -34,11 +34,11 @@ const withAnswer = (t: OrgThread, id: string, text: string, min: number, extra: 
   ({ ...t, messages: t.messages.map((m) => (m.id === id ? { ...m, answer: { text, at: at(min), ...extra } } : m)) })
 /** His question, numbered #1 on a thread of its own, and another thread beside it. */
 const asked = () => write(file([]), (f) => put(put(f, thread(T, 1, [msg('tm-f00001', 1, 'How deep do the tulip bulbs go?')])), thread(OTHER, 1, [msg('tm-f00002', 1, 'Is the mulch too thick?')])), 1)
-const replies = (f: ThreadsFile, id = T) => requestsOf(get(f, id)).flatMap((r) => r.replies.map((x) => ({ req: r.no, name: x.name, kind: x.kind, said: x.said ?? false })))
+const replies = (f: ThreadsFile, id = T) => requestsOf(get(f, id)).flatMap((r) => r.replies.map((x) => ({ req: r.no, name: x.name, kind: x.told ? 'told' : x.kind, said: x.said ?? false })))
 
 /** Holding words over the 120 characters the guess reads as news. */
 const LONG_HOLDING = 'Still on it: I measured beds 1 to 3 and the soil is heavy clay there, so I am checking whether 15 cm still holds for bulbs in clay before I say.'
-const said = (kind: SaidLine['kind'], extra: Partial<SaidLine> = {}, thread = T): SaidLine => ({ thread, kind, ...extra })
+const said = (kind: SaidLine['kind'] | 'told', extra: Partial<SaidLine> = {}, thread = T): SaidLine => ({ thread, ...(kind === 'told' ? TOLD : { kind }), ...extra })
 
 describe('a line\'s word, built from the line', () => {
   it('each state says its kind; a merge alone says none', () => {
@@ -46,8 +46,8 @@ describe('a line\'s word, built from the line', () => {
       `<walnut-card thread="${T}" state="waiting" continues="#1"/>`,
       `<walnut-card thread="${OTHER}" state="done" replaces="#2 A1"/>`,
     ].join('\n'), { said: true })
-    expect(saidOfLines(read.cards)).toEqual([{ thread: T, kind: 'working', reqs: [1] }, { thread: OTHER, kind: 'answer', done: true, replaces: { req: 2, name: 'A1' } }])
-    expect(saidOfLine({ thread: T, state: 'working' })).toEqual({ thread: T, kind: 'working' })
+    expect(saidOfLines(read.cards)).toEqual([{ thread: T, ...TOLD, reqs: [1] }, { thread: OTHER, kind: 'answer', done: true, replaces: { req: 2, name: 'A1' } }])
+    expect(saidOfLine({ thread: T, state: 'working' })).toEqual({ thread: T, ...TOLD })
     expect(saidOfLine({ thread: T, state: 'answered' })).toEqual({ thread: T, kind: 'answer' })
     expect(saidOfLine({ thread: T, state: 'needs', ask: 'Now?' })).toEqual({ thread: T, kind: 'ask' })
     expect(saidOfLine({ thread: T, merge: OTHER })).toBeNull()
@@ -69,13 +69,13 @@ describe('C1 and C2 as the layer sees them: the line, read, then the write it ma
   it('C1: 160 characters of holding words with state working are no card: #1 stays in progress (today: an update card)', () => {
     const words = 'OK, I\'ll check the soil pH in beds 1 to 3 this afternoon with the new test kit, and once the readings are in I will tell you which beds need lime.'.padEnd(160, '.')
     expect(words.length).toBe(160)
-    expect(replies(write(asked(), part(words), 5, lineSaid('working')))).toEqual([{ req: 1, name: 'A1', kind: 'working', said: true }])
+    expect(replies(write(asked(), part(words), 5, lineSaid('working')))).toEqual([{ req: 1, name: 'A1', kind: 'told', said: true }])
     expect(replies(write(asked(), part(words), 5))).toEqual([{ req: 1, name: 'A1', kind: 'update', said: false }])
   })
 
   it('C2: "Bed 3 planted." with state update is an update card (today: hidden, under 120 characters)', () => {
     expect(replies(write(asked(), part('Bed 3 planted.'), 5, lineSaid('update')))).toEqual([{ req: 1, name: 'A1', kind: 'update', said: true }])
-    expect(replies(write(asked(), part('Bed 3 planted.'), 5))).toEqual([{ req: 1, name: 'A1', kind: 'working', said: false }])
+    expect(replies(write(asked(), part('Bed 3 planted.'), 5))).toEqual([{ req: 1, name: 'A1', kind: 'told', said: false }])
   })
 
   it('C2 by the summary: an update line\'s short summary is news, the thread\'s state still working', () => {
@@ -83,26 +83,26 @@ describe('C1 and C2 as the layer sees them: the line, read, then the write it ma
     const f = write(asked(), change, 5, lineSaid('update'))
     expect(replies(f)).toEqual([{ req: 1, name: 'A1', kind: 'update', said: true }])
     expect(get(f, T).state).toBe('working')
-    expect(replies(write(asked(), change, 5))).toEqual([{ req: 1, name: 'A1', kind: 'working', said: false }])
+    expect(replies(write(asked(), change, 5))).toEqual([{ req: 1, name: 'A1', kind: 'told', said: false }])
   })
 })
 
 describe('the kind a write files (C1 as the layer sees it)', () => {
   it('long holding words the line called working are holding words, marked said; unsaid they are news, as before', () => {
     const change = (x: ThreadsFile) => put(x, withAnswer(get(x, T), 'tm-f00001', LONG_HOLDING, 5, { part: true, interim: true }))
-    expect(replies(write(asked(), change, 5, [said('working')]))).toEqual([{ req: 1, name: 'A1', kind: 'working', said: true }])
+    expect(replies(write(asked(), change, 5, [said('told')]))).toEqual([{ req: 1, name: 'A1', kind: 'told', said: true }])
     expect(replies(write(asked(), change, 5))).toEqual([{ req: 1, name: 'A1', kind: 'update', said: false }])
   })
 
   it('a summary the line wrote takes its word: a done line\'s short summary is the result', () => {
     const change = (x: ThreadsFile) => put(x, { ...get(x, T), state: 'done', reply: 'Bed 3 planted.', replyAt: at(5) } as OrgThread)
     expect(replies(write(asked(), change, 5, [said('answer')]))).toEqual([{ req: 1, name: 'A1', kind: 'answer', said: true }])
-    expect(replies(write(asked(), change, 5))).toEqual([{ req: 1, name: 'A1', kind: 'working', said: false }])
+    expect(replies(write(asked(), change, 5))).toEqual([{ req: 1, name: 'A1', kind: 'told', said: false }])
   })
 
   it('holding words a result line could not place (fate unsure) keep the rule\'s kind', () => {
     const change = (x: ThreadsFile) => put(x, withAnswer(get(x, T), 'tm-f00001', 'Maybe this was about the tulips.', 5, { part: true, interim: true }))
-    expect(replies(write(asked(), change, 5, [said('answer')]))).toEqual([{ req: 1, name: 'A1', kind: 'working', said: false }])
+    expect(replies(write(asked(), change, 5, [said('answer')]))).toEqual([{ req: 1, name: 'A1', kind: 'told', said: false }])
   })
 
   it('a decision is always the rule\'s: an ask reply with its fields, never the line\'s other word', () => {
@@ -117,22 +117,22 @@ describe('the kind a write files (C1 as the layer sees it)', () => {
     // An answer written while the layer was off (no mark), filed at the next write, which only retitles.
     const base = asked()
     const old = put(base, withAnswer(get(base, T), 'tm-f00001', LONG_HOLDING, 3, { interim: true }))
-    const f = write(old, (x) => put(x, { ...get(x, T), title: 'Tulip depth' }), 6, [said('working')])
+    const f = write(old, (x) => put(x, { ...get(x, T), title: 'Tulip depth' }), 6, [said('told')])
     expect(replies(f)).toEqual([{ req: 1, name: 'A1', kind: 'update', said: false }])
   })
 
   it('a guess never moves a said kind between holding words and news; a result still raises it', () => {
-    const one = write(asked(), (x) => put(x, withAnswer(get(x, T), 'tm-f00001', LONG_HOLDING, 5, { part: true, interim: true, sid: 'ses-garden' })), 5, [said('working')])
+    const one = write(asked(), (x) => put(x, withAnswer(get(x, T), 'tm-f00001', LONG_HOLDING, 5, { part: true, interim: true, sid: 'ses-garden' })), 5, [said('told')])
     // The same session's summary a minute later, by a write that carries no word (a thread_update op):
     // with the switch on the store hands such a write [] (threads-store.ts mutateThreads).
     const summary = (x: ThreadsFile) => put(x, { ...get(x, T), reply: `${LONG_HOLDING} Clay holds water.`, replyAt: at(6), reply_sid: 'ses-garden' } as OrgThread)
-    expect(replies(write(one, summary, 6, []))).toEqual([{ req: 1, name: 'A1', kind: 'working', said: true }])
+    expect(replies(write(one, summary, 6, []))).toEqual([{ req: 1, name: 'A1', kind: 'told', said: true }])
     const answered = (x: ThreadsFile) => put(x, { ...get(x, T), state: 'answered', reply: `${LONG_HOLDING} 15 cm, also in clay.`, replyAt: at(6), reply_sid: 'ses-garden' } as OrgThread)
     expect(replies(write(one, answered, 6, []))).toEqual([{ req: 1, name: 'A1', kind: 'answer', said: true }])
   })
 
   it('with the switch off a stored said mark is kept and ignored: the kind follows today\'s rule', () => {
-    const one = write(asked(), (x) => put(x, withAnswer(get(x, T), 'tm-f00001', LONG_HOLDING, 5, { part: true, interim: true, sid: 'ses-garden' })), 5, [said('working')])
+    const one = write(asked(), (x) => put(x, withAnswer(get(x, T), 'tm-f00001', LONG_HOLDING, 5, { part: true, interim: true, sid: 'ses-garden' })), 5, [said('told')])
     const summary = (x: ThreadsFile) => put(x, { ...get(x, T), reply: `${LONG_HOLDING} Clay holds water.`, replyAt: at(6), reply_sid: 'ses-garden' } as OrgThread)
     // Off, the store hands the layer no word at all (null): today's guess raises the holding words to news.
     expect(replies(write(one, summary, 6, null))).toEqual([{ req: 1, name: 'A1', kind: 'update', said: true }])
@@ -149,7 +149,7 @@ describe('a write with no word files as before (C10)', () => {
     const plain = write(asked(), change, 5)
     expect(write(asked(), change, 5, null)).toEqual(plain)
     expect(write(asked(), change, 5, [])).toEqual(plain)
-    expect(write(asked(), change, 5, [said('working', {}, OTHER)])).toEqual(plain)
+    expect(write(asked(), change, 5, [said('told', {}, OTHER)])).toEqual(plain)
   })
 })
 
@@ -171,16 +171,16 @@ describe('a step run twice (C18)', () => {
   it('the database may run the step again: the same read and the same word give the same file', () => {
     const before = asked()
     const next = put(before, withAnswer(get(before, T), 'tm-f00001', LONG_HOLDING, 5, { part: true, interim: true }))
-    const o = { node: NODE, marks: M, at: at(5), said: [said('working')] }
+    const o = { node: NODE, marks: M, at: at(5), said: [said('told')] }
     const a = withRequests(before, next, o)
     const b = withRequests(before, next, o)
     expect(b).toEqual(a)
-    expect(replies(b.file)).toEqual([{ req: 1, name: 'A1', kind: 'working', said: true }])
+    expect(replies(b.file)).toEqual([{ req: 1, name: 'A1', kind: 'told', said: true }])
   })
 })
 
 describe('a file with said replies, read by what an older build shares (C17)', () => {
-  const reply: ThreadReply = { name: 'A1', at: at(5), filedAt: at(5), kind: 'working', text: LONG_HOLDING, from: 'answer', said: true }
+  const reply: ThreadReply = { name: 'A1', at: at(5), filedAt: at(5), ...TOLD, text: LONG_HOLDING, from: 'answer', said: true, acted: { at: at(5), how: 'told' } }
   it('kept whole: the reply, its head and the request read the same', () => {
     expect(validReplies([reply])).toEqual([reply])
     const head = { ...msg('tm-f00001', 1, 'How deep?'), req: 1, round: 'A', replies: [reply] }

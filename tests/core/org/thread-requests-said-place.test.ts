@@ -11,7 +11,7 @@
 import { describe, expect, it } from 'vitest'
 import { clipTo } from '../../../src/core/org/thread-answer-max.js'
 import type { OrgThread, ThreadMessage, ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { requestsOf } from '../../../src/core/org/thread-requests.js'
+import { requestsOf, TOLD } from '../../../src/core/org/thread-requests.js'
 import { withRequests, type NumberMarks } from '../../../src/core/org/thread-requests-write.js'
 import type { SaidLine } from '../../../src/core/org/reply-said.js'
 import { cardsNowRead } from '../../../src/core/org/reply-card-decision.js'
@@ -38,10 +38,10 @@ const withAnswer = (t: OrgThread, id: string, text: string, min: number, extra: 
 const addMsg = (id: string, m: ThreadMessage) => (x: ThreadsFile) => put(x, { ...get(x, id), messages: [...get(x, id).messages, m] })
 const summary = (text: string, min: number, state: OrgThread['state'] = 'answered') => (x: ThreadsFile) => put(x, { ...get(x, T), state, reply: text, replyAt: at(min) } as OrgThread)
 const part = (id: string, text: string, min: number, interim = false) => (x: ThreadsFile) => put(x, withAnswer(get(x, T), id, text, min, { part: true, ...(interim ? { interim: true } : {}) }))
-const said = (kind: SaidLine['kind'], extra: Partial<SaidLine> = {}, thread = T): SaidLine => ({ thread, kind, ...extra })
+const said = (kind: SaidLine['kind'] | 'told', extra: Partial<SaidLine> = {}, thread = T): SaidLine => ({ thread, ...(kind === 'told' ? TOLD : { kind }), ...extra })
 /** Each request's number, status and replies (name, kind, for, replaces). */
 const shape = (f: ThreadsFile, id = T) => requestsOf(get(f, id)).map((r) => ({
-  no: r.no, status: r.status, replies: r.replies.map((x) => [x.name, x.kind, ...(x.for ? [`for ${x.for.join(',')}`] : []), ...(x.replaces ? [`replaces ${x.replaces}`] : [])].join(' ')),
+  no: r.no, status: r.status, replies: r.replies.map((x) => [x.name, x.told ? 'told' : x.kind, ...(x.for ? [`for ${x.for.join(',')}`] : []), ...(x.replaces ? [`replaces ${x.replaces}`] : [])].join(' ')),
 }))
 /** What the old screen draws: the answer slots, the summary and the state, without the requests' fields. */
 const oldCard = (f: ThreadsFile, id = T) => {
@@ -55,7 +55,7 @@ const oldCard = (f: ThreadsFile, id = T) => {
  */
 function garden(): ThreadsFile {
   let f = write(file([]), (x) => put(put(x, thread(T, 1, [msg('tm-f00011', 1, 'How deep do the tulip bulbs go?')])), thread(OTHER, 1, [msg('tm-f00012', 1, 'Is the mulch too thick?')])), 1)
-  f = write(f, part('tm-f00011', 'Checking the bulb depth for clay.', 2, true), 2, [said('working')])
+  f = write(f, part('tm-f00011', 'Checking the bulb depth for clay.', 2, true), 2, [said('told')])
   return write(f, addMsg(T, msg('tm-f00013', 3, 'And should the bed get compost first?')), 3)
 }
 const DEPTH = 'Plant the tulip bulbs 15 cm deep, pointed end up, even in the clay beds.'
@@ -68,13 +68,13 @@ describe('continues (C3, C8, C12)', () => {
     const placed = run(f, part('tm-f00013', DEPTH, 8), 8, [said('answer', { reqs: [1] })])
     expect(placed.refused).toEqual([])
     expect(shape(placed.file)).toEqual([
-      { no: 1, status: 'fyi', replies: ['A1 working', 'A2 answer'] },
+      { no: 1, status: 'fyi', replies: ['A1 told', 'A2 answer'] },
       { no: 3, status: 'working', replies: [] },
     ])
     // Today's rule, for the same words: under #3.
     const guessed = write(f, part('tm-f00013', DEPTH, 8), 8, [said('answer')])
     expect(shape(guessed)).toEqual([
-      { no: 1, status: 'working', replies: ['A1 working'] },
+      { no: 1, status: 'working', replies: ['A1 told'] },
       { no: 3, status: 'fyi', replies: ['B1 answer'] },
     ])
     expect(oldCard(placed.file)).toEqual(oldCard(guessed))
@@ -82,15 +82,15 @@ describe('continues (C3, C8, C12)', () => {
 
   it('C8: continues="#1 #3" is one reply under #3, the newest, naming #1', () => {
     const f = write(garden(), summary(`${DEPTH} Compost goes in first, 5 cm worked into the top.`, 8), 8, [said('answer', { reqs: [1, 3] })])
-    expect(shape(f).map((r) => r.replies)).toEqual([['A1 working'], ['B1 answer for 1']])
+    expect(shape(f).map((r) => r.replies)).toEqual([['A1 told'], ['B1 answer for 1']])
     expect(requestsOf(get(f, T))[0]!.shared).toEqual([{ no: 3, name: 'B1' }])
   })
 
   it('C12: a hand-off said waiting, then the result in a later turn with continues="#1": under #1', () => {
-    let f = write(garden(), summary('Handed to the soil task; waiting on its pH reading.', 4, 'working'), 4, [said('working')])
-    expect(shape(f)[1]!.replies).toEqual(['B1 working'])
+    let f = write(garden(), summary('Handed to the soil task; waiting on its pH reading.', 4, 'working'), 4, [said('told')])
+    expect(shape(f)[1]!.replies).toEqual(['B1 told'])
     f = write(f, summary(DEPTH, 30), 30, [said('answer', { reqs: [1] })])
-    expect(shape(f).map((r) => r.replies)).toEqual([['A1 working', 'A2 answer'], ['B1 working']])
+    expect(shape(f).map((r) => r.replies)).toEqual([['A1 told', 'A2 answer'], ['B1 told']])
   })
 
   it('the place goes with the words this write put there: a decision stays under his newest request, and a needs line\'s continues is refused and told', () => {
@@ -110,17 +110,17 @@ describe('replaces (C6)', () => {
 
   it('C6: replaces="#1" the next day folds the newest answer there: A3 replaces A2', () => {
     const f = answered()
-    expect(shape(f)[0]!.replies).toEqual(['A1 working', 'A2 answer'])
+    expect(shape(f)[0]!.replies).toEqual(['A1 told', 'A2 answer'])
     const next = run(f, summary('Correction: plant them 15 cm deep, not 10; clay keeps them cool.', 24 * 60), 24 * 60, [said('answer', { replaces: { req: 1 } })])
     expect(next.refused).toEqual([])
-    expect(shape(next.file)[0]!.replies).toEqual(['A1 working', 'A2 answer', 'A3 answer replaces A2'])
+    expect(shape(next.file)[0]!.replies).toEqual(['A1 told', 'A2 answer', 'A3 answer replaces A2'])
     expect(shape(next.file)[1]!.replies).toEqual([])
   })
 
   it('a name already replaced is the newest of its chain: replaces="#1 A2" after A3 folds A3', () => {
     let f = write(answered(), summary('Correction: 15 cm, not 10.', 24 * 60), 24 * 60, [said('answer', { replaces: { req: 1 } })])
     f = write(f, summary('Correction again: 15 cm in clay, 20 cm in the sandy bed.', 48 * 60), 48 * 60, [said('answer', { replaces: { req: 1, name: 'A2' } })])
-    expect(shape(f)[0]!.replies).toEqual(['A1 working', 'A2 answer', 'A3 answer replaces A2', 'A4 answer replaces A3'])
+    expect(shape(f)[0]!.replies).toEqual(['A1 told', 'A2 answer', 'A3 answer replaces A2', 'A4 answer replaces A3'])
   })
 
   it('two doors of one line (the summary, then the part over the summary cap): the correction keeps replaces="A2"', () => {
@@ -130,24 +130,24 @@ describe('replaces (C6)', () => {
     expect(whole.length).toBeGreaterThan(2000)
     const line = [said('answer', { replaces: { req: 1 } })]
     let f = write(answered(), summary(clipTo(whole, 2000), 24 * 60), 24 * 60, line)
-    expect(shape(f)[0]!.replies).toEqual(['A1 working', 'A2 answer', 'A3 answer replaces A2'])
+    expect(shape(f)[0]!.replies).toEqual(['A1 told', 'A2 answer', 'A3 answer replaces A2'])
     const second = run(f, part('tm-f00013', whole, 24 * 60), 24 * 60, line)
     expect(second.refused).toEqual([])
     f = second.file
-    expect(shape(f)[0]!.replies).toEqual(['A1 working', 'A2 answer', 'A3 answer replaces A2'])
+    expect(shape(f)[0]!.replies).toEqual(['A1 told', 'A2 answer', 'A3 answer replaces A2'])
     expect(requestsOf(get(f, T))[0]!.replies[2]!.text.trim()).toBe(whole.trim())
     expect(shape(f)[1]!.replies).toEqual([])
   })
 
   it('an update may correct news, and continues beside it names the other requests', () => {
     const f = write(answered(), summary('Bed 3 is planted at 15 cm; bed 4 next.', 60, 'working'), 60, [said('update', { replaces: { req: 1 }, reqs: [1, 3] })])
-    expect(shape(f)[0]!.replies).toEqual(['A1 working', 'A2 answer', 'A3 update for 3 replaces A2'])
+    expect(shape(f)[0]!.replies).toEqual(['A1 told', 'A2 answer', 'A3 update for 3 replaces A2'])
   })
 })
 
 describe('refused places: told, and the reply filed as with no place (C4, C5, C7)', () => {
   /** The same write with the line's places taken off: what today's rule files. */
-  const plain = (s: SaidLine): SaidLine => ({ thread: s.thread, kind: s.kind })
+  const plain = (s: SaidLine): SaidLine => ({ thread: s.thread, kind: s.kind, ...(s.told ? { told: true as const } : {}) })
   function refusedLike(before: ThreadsFile, change: (f: ThreadsFile) => ThreadsFile, line: SaidLine) {
     const r = run(before, change, 9, [line])
     expect(r.file).toEqual(write(before, change, 9, [plain(line)]))
@@ -209,7 +209,7 @@ describe('refused places: told, and the reply filed as with no place (C4, C5, C7
   it('a refused replaces keeps a continues that holds', () => {
     const r = run(garden(), summary(DEPTH, 9), 9, [said('answer', { reqs: [1], replaces: { req: 3 } })])
     expect(r.refused.map((x) => [x.what, x.code])).toEqual([['replaces', 'nothing']])
-    expect(shape(r.file)[0]!.replies).toEqual(['A1 working', 'A2 answer'])
+    expect(shape(r.file)[0]!.replies).toEqual(['A1 told', 'A2 answer'])
     // The words say where the reply went: under the request continues named, not by the rule.
     expect(r.refused[0]!.text).toBe(`${T}: its line's replaces="#3" was not applied (nothing of yours to replace under #3), so its reply was filed under #1.`)
   })

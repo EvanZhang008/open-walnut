@@ -44,6 +44,7 @@ import { mergedAway } from './thread-merged-record.js';
 import { ackAnswersOn } from './thread-answer-ack.js';
 import { cardView } from './thread-view.js';
 import type { AckUndoTarget, AckUndo, AckUndoField } from './thread-mark-types.js';
+import { sayingNow, type ThreadReply } from './thread-requests.js';
 export type { AckUndoTarget, AckUndo, AckUndoField } from './thread-mark-types.js';
 
 /** How long a press can be taken back (ms): longer than the web's stay (ACK_STAY_MS), so its Undo never outlives its record. */
@@ -185,7 +186,8 @@ function repliesBack(cur: unknown, was: unknown, left: unknown): unknown {
     const w = before.get(r.name);
     if (!p || json(r.acted) !== json(p.acted) || json(w?.acted) === json(p.acted)) return r;
     const { acted: _taken, ...rest } = r;
-    return w?.acted !== undefined ? { ...rest, acted: w.acted } : rest;
+    const back = (w?.acted !== undefined ? { ...rest, acted: w.acted } : rest) as unknown as ThreadReply;
+    return sayingNow(back, back);
   });
 }
 

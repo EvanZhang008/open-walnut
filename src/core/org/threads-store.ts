@@ -39,7 +39,7 @@ import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-b
 import { wordsTakenBack } from './thread-take-back.js';
 import { withRequests, type NamedReply, type RequestActs } from './thread-requests-write.js';
 import { itemsRefusal, type ItemStamps } from './thread-message-fields.js';
-import { ACK_REPLIES_MAX, replyBox } from './thread-requests.js';
+import { ACK_REPLIES_MAX, actedOn, replyBox } from './thread-requests.js';
 import { noteThreadsWritten } from './threads-written.js';
 import { advanceNumberMarks, keepNumberMarks, loadNumberMarks, numberMarksNow } from './thread-numbers.js';
 import { threadsRequestsNow } from './thread-requests-switch.js';
@@ -1288,7 +1288,7 @@ async function withNamedRepliesSeen(taskId: string, id: string, named: NonNullab
   const asksInWords = human && await (await import('./thread-status5-served.js')).conversationStatusOn();
   const reads: Array<import('./thread-requests-ack.js').NamedRead> = cur ? namedRepliesRead(cur, named, sharedAnswers(file.threads), { asksInWords }) : named.map((n) => ({ n, box: replyBox(n), code: 'no_message' as const }));
   const hisRead = (r: import('./thread-requests-ack.js').NamedRead) => !!r.reply && (r.reply.kind !== 'ask' || !!r.ask);
-  const ok = reads.filter((r) => (human ? hisRead(r) : !!r.seen && !r.held && !r.reply?.acted));
+  const ok = reads.filter((r) => (human ? hisRead(r) : !!r.seen && !r.held && !(r.reply && actedOn(r.reply))));
   const skipped: AckSkipped = reads
     .filter((r) => !ok.includes(r) && !(human && hisRead(r)))
     .map((r) => ({ id: r.box, code: !human && r.held ? 'he_has_it' : r.code ?? 'already_read' }));

@@ -39,7 +39,7 @@ enum OrgThreadItems {
                 // The first post's copy among its replies is the first post: its id is on the post.
                 guard let id = r.id ?? (r.from == "opener" ? t.opener?.id : nil), isReply(id) else { return false }
                 out.append(Item(id: id, at: r.at, reply: r, head: head, req: req, reqNode: node,
-                                status: served[id] ?? (r.acted != nil || r.kind == "working" ? "acknowledged" : "read")))
+                                status: served[id] ?? (r.acted != nil || r.onlyTells ? "acknowledged" : "read")))
             }
             return true
         }
@@ -66,12 +66,12 @@ enum OrgThreadItems {
         guard let items = of(t) else { return nil }
         let closed = t.closed != nil
         let node = items.filter { $0.message == nil }
-        let newest = node.last?.id, newestWords = node.last { $0.reply?.kind != "working" }?.id
+        let newest = node.last?.id, newestWords = node.last { $0.reply?.onlyTells != true }?.id
         var out = OrgThreadBoxes.Boxes(byReply: true)
         var his: [OrgThreadMessage] = []
         for x in items {
             if let m = x.message { his.append(m); continue }
-            let working = x.reply?.kind == "working"
+            let working = x.reply?.onlyTells == true
             // Progress says nothing for him, and his question still waits for what comes after it.
             let lines = working && x.id != newest ? [] : said(&his, before: x)
             let unread = !closed && (x.status == "read" || x.status == "wait")
@@ -132,8 +132,8 @@ enum OrgThreadItems {
     }
 
     private static func kind(_ r: OrgThreadReply?) -> OrgThreadBoxes.Kind {
+        if r?.onlyTells == true { return .holding }
         switch r?.kind {
-        case "working": return .holding
         case "answer": return r?.from == "opener" ? .opener : .answer
         default: return r?.from == "opener" ? .opener : .update
         }

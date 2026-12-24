@@ -29,7 +29,7 @@ import { cardReadNow } from '../../../src/core/org/card-read-now.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import type { SaidRefusal } from '../../../src/core/org/thread-requests-said.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
-import { actSettlesDecision, requestsOf } from '../../../src/core/org/thread-requests.js'
+import { actSettlesDecision, requestsOf, TOLD } from '../../../src/core/org/thread-requests.js'
 import { cardView, hasThreadNews } from '../../../src/core/org/thread-view.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { saidOfLines, type SaidLine } from '../../../src/core/org/reply-said.js'
@@ -41,10 +41,10 @@ let NODE = 'node-said'
 let n = 0
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 const read = async (id: string) => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
-const kinds = async (id: string) => requestsOf(await read(id)).flatMap((r) => r.replies.map((x) => [x.name, x.kind, x.said ?? false]))
+const kinds = async (id: string) => requestsOf(await read(id)).flatMap((r) => r.replies.map((x) => [x.name, x.told ? 'told' : x.kind, x.said ?? false]))
 const LONG_HOLDING = 'Still on it: beds 1 to 3 are heavy clay, so I am checking whether 15 cm still holds for tulip bulbs in clay before I give you the depth to plant at.'
 const by = () => `task:${NODE}` as const
-const working = (thread: string): SaidLine[] => [{ thread, kind: 'working' }]
+const working = (thread: string): SaidLine[] => [{ thread, ...TOLD }]
 /**
  * The reply as the card in force: it needs card lines and one matter on too (reply-is-card-switch.ts),
  * and in the config, which the store reads again as it files his message (fileThreadMessage).
@@ -78,7 +78,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   })
   const asked = () => store.fileThreadMessage(NODE, { text: 'How deep do the tulip bulbs go?', via: 'chat', at: ago(30) })
 
-  describe.each([['on', true, 'working', true], ['off', false, 'update', false]] as const)('switch %s', (_s, on, kind, marked) => {
+  describe.each([['on', true, 'told', true], ['off', false, 'update', false]] as const)('switch %s', (_s, on, kind, marked) => {
     beforeEach(() => setReplySaid(on))
 
     it('setThreadAnswers: the line\'s part', async () => {
@@ -100,7 +100,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     })
   })
 
-  it.each([['on', true, 'update', true], ['off', false, 'working', false]] as const)('C2, switch %s: short news on an update line is an update reply, the thread still working', async (_s, on, kind, marked) => {
+  it.each([['on', true, 'update', true], ['off', false, 'told', false]] as const)('C2, switch %s: short news on an update line is an update reply, the thread still working', async (_s, on, kind, marked) => {
     setReplySaid(on)
     const q = await asked()
     // The line as the turn's end reads it, and the word it hands every door (reply-card.ts saidLinesNow).
@@ -246,7 +246,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     it('pending: long words about who has it now are hidden, as a waiting line is', async () => {
       const q = await asked()
       await store.patchThread(NODE, q.thread.id, { state: 'pending', reply: LONG_HOLDING }, by())
-      expect(await kinds(q.thread.id)).toEqual([['A1', 'working', true]])
+      expect(await kinds(q.thread.id)).toEqual([['A1', 'told', true]])
       expect((await status(q.thread.id)).thread).toBe('wait')
       expect(hasThreadNews(await read(q.thread.id))).toBe(false)
     })
@@ -268,7 +268,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(readCardTags('<walnut-card thread="th-00000000c1" state="answered" continues="#1"/>', cardReadNow(false)).cards).toEqual([])
     const q = await asked()
     const saidOut: SaidRefusal[] = []
-    await store.setThreadAnswers(NODE, new Map([[q.message.id, { text: LONG_HOLDING, at: ago(29), part: true, interim: true }]]), { said: [{ thread: q.thread.id, kind: 'working', reqs: [9] }], saidOut })
+    await store.setThreadAnswers(NODE, new Map([[q.message.id, { text: LONG_HOLDING, at: ago(29), part: true, interim: true }]]), { said: [{ thread: q.thread.id, ...TOLD, reqs: [9] }], saidOut })
     expect(await kinds(q.thread.id)).toEqual([['A1', 'update', false]])
     expect(saidOut).toEqual([])
     await replyIsCard(true)

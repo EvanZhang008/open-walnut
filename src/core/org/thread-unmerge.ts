@@ -36,6 +36,7 @@ import { branchesAfterUnmerge } from './thread-layers.js';
 import { answeredEmpty } from './thread-answered-readable.js';
 import { isFiledFirstPost, type FiledReply as Reply, type FirstPost } from './thread-first-post-filed.js';
 import { fallbackTitle, ThreadError, threadIdNow, withoutMessages, type OrgThread, type ThreadMessage, type ThreadsFile, type ThreadWriter } from './threads-model.js';
+import { actedOn } from './thread-requests.js';
 
 /** `taken`: ids of replies this step took off on purpose (the merged thread's first post as the merge filed it on the kept thread, still with the first post's words). */
 export interface Unmerged { file: ThreadsFile; thread: OrgThread; messages: string[]; into: string; taken: string[] }
@@ -100,7 +101,7 @@ function threadWithoutFirstPost(t: OrgThread, post: FirstPost, took: { ids: stri
   const one = own ? (isFiledFirstPost(own, post) ? own : undefined) : all.find((r) => isFiledFirstPost(r, post));
   if (!one) return t;
   if (one.id) took.ids.push(one.id);
-  took.acted = one.acted;
+  took.acted = actedOn(one as Pick<import('./thread-requests.js').ThreadReply, 'acted'>);
   const without = (rs: Reply[] | undefined): Reply[] | undefined => (rs?.includes(one) ? rs.filter((r) => r !== one) : rs);
   const messages = t.messages.map((m) => {
     const replies = (m as unknown as WithReplies).replies;
@@ -192,8 +193,8 @@ export function unmergeThread(cur: ThreadsFile, intoRaw: string, fromId: string,
   // His act on the first post while it was a reply there (he read it, acknowledged it) is on the first post's own copy.
   const acted = took.acted;
   const opener = base.opener as (OrgThread['opener'] & WithReplies) | undefined;
-  const withAct = acted !== undefined && opener?.replies?.some((r) => r.from === 'opener' && r.acted === undefined)
-    ? { ...opener, replies: opener.replies.map((r) => (r.from === 'opener' && r.acted === undefined ? { ...r, acted } : r)) } : opener;
+  const withAct = acted !== undefined && opener?.replies?.some((r) => r.from === 'opener' && !actedOn(r))
+    ? { ...opener, replies: opener.replies.map((r) => (r.from === 'opener' && !actedOn(r) ? { ...r, acted } : r)) } : opener;
   // A reply that still holds the first post's id with other words (written into it since) keeps the id it is
   // named by: the first post takes a new one at this write (thread-message-numbers.ts), never two items one id.
   const idHeld = !!post?.id && [...held.messages, held.opener].some((x) => (x as unknown as WithReplies | undefined)?.replies?.some((r) => r.id === post.id));
