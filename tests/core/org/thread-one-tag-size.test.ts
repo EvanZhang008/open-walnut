@@ -291,7 +291,8 @@ describe('with the agent\'s word on its reply, the block grows by its states and
 
   // threads_request_response: what his newest message asks, with its why, right after SAID_RULE.
   it('with his questions headed, two sentences more, and none without its switch or the contract', () => {
-    expect(bytes(REQUEST_RULE)).toBeLessThanOrEqual(290)
+    // 290 until 2026-12-24: the line says whose question it is ("You asked:"), and why.
+    expect(bytes(REQUEST_RULE)).toBeLessThanOrEqual(430)
     inForce()
     for (const [name, text] of variants()) {
       setRequestResponse(false)

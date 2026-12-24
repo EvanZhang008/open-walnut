@@ -41,4 +41,5 @@ export type InstructionChange = { readonly on: string } & (
 export const WHY_MAX_BYTES = 120;
 
 export const INSTRUCTION_CHANGES: readonly InstructionChange[] = [
+  { on: '2026-12-24', meaning: '3f44d2b9a661', why: 'the user, of a line without it: be specific, "you asked: ...", so that I am clear' },
 ];
