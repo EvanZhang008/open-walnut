@@ -256,7 +256,7 @@ async function heldWell(page: Page, card: Locator, before: number, when: string)
 const numbers: Record<string, unknown> = {}
 
 /** Where the card stands in the list: its offset in its scroller (the nearest ancestor that scrolls) and the group section it is drawn in ('' in the flat list). */
-const placeOf = (card: Locator) => card.evaluate((el) => {
+const cardPlaceOf = (card: Locator) => card.evaluate((el) => {
   let p = el.parentElement
   while (p && !(p.scrollHeight > p.clientHeight + 1 && getComputedStyle(p).overflowY !== 'visible')) p = p.parentElement
   const offset = p ? el.getBoundingClientRect().top - p.getBoundingClientRect().top + p.scrollTop : el.getBoundingClientRect().top + window.scrollY
@@ -350,7 +350,7 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     await expect(said).toBeVisible()
     // C: the answer to his reply comes: the grey ends at once, the card in its place, his words and the answer on it.
     const top = (await card.boundingBox())!.y
-    const placeBefore = await placeOf(card)
+    const placeBefore = await cardPlaceOf(card)
     await noteBoxes(card)
     onServer(id, ANSWER2)
     await touchLead(request)
@@ -362,7 +362,7 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     const after = (await card.boundingBox())!
     expect(Math.abs(after.y - top), 'the card keeps its place').toBeLessThanOrEqual(1)
     // Its place in the list, not only on the screen: the same offset in its scroller, the same group.
-    const placeAfter = await placeOf(card)
+    const placeAfter = await cardPlaceOf(card)
     expect(placeAfter.group, 'the group it was drawn in').toBe(placeBefore.group)
     expect(Math.abs(placeAfter.offset - placeBefore.offset), `its offset in its scroller (${placeBefore.offset} px, now ${placeAfter.offset} px)`).toBeLessThanOrEqual(1)
     if (lines.includes(GROUPED)) expect(placeBefore.group, 'drawn in Needs you under the grouped list').toBe('needs')
@@ -380,7 +380,7 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     // Its word is To read, its group Needs you; its place is where the list's own order puts it, as for every placed card
     // once its stay lets go (not asserted; the distance it moved is written with the numbers).
     await expect(card, 'drawn as To read').toHaveAttribute('data-group', 'read')
-    const released = await placeOf(card)
+    const released = await cardPlaceOf(card)
     if (lines.includes(GROUPED)) expect(released.group, 'in Needs you under the grouped list').toBe('needs')
     const letGoMoved = Math.round(released.offset - placeAfter.offset)
     await shot(card, `${shotName}-4-let-go`)
