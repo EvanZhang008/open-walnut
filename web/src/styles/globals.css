@@ -1460,7 +1460,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 }
 
 .form-group label {
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-xs);
   font-weight: 600;
   color: var(--fg-muted);
   text-transform: uppercase;
@@ -1549,15 +1549,6 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   display: flex;
   flex-direction: column;
   gap: 16px;
-}
-
-.search-group-title {
-  font-size: var(--font-size-md);
-  font-weight: 600;
-  color: var(--fg-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  margin-bottom: 8px;
 }
 
 .search-result-item {
@@ -4071,7 +4062,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   padding: 6px 12px;
   background: none;
   border: none;
-  color: var(--fg-secondary);
+  color: var(--fg-muted);
   font-size: var(--font-size-xs);
   font-weight: 600;
   text-transform: uppercase;
@@ -12836,9 +12827,9 @@ html .task-kebab-section-label.wn-menu-heading {
 }
 
 .context-skills-category-name {
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-xs);
   font-weight: 600;
-  color: var(--fg);
+  color: var(--fg-muted);
   text-transform: uppercase;
   letter-spacing: 0.04em;
   padding: 4px 0;
@@ -15503,14 +15494,6 @@ html .model-picker-col-title.wn-menu-heading {
   color: var(--accent);
 }
 
-.usage-card-label {
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  color: var(--fg-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
 .usage-card-value {
   font-size: 24px;
   font-weight: 600;
@@ -15583,7 +15566,7 @@ html .model-picker-col-title.wn-menu-heading {
   font-weight: 600;
   color: var(--fg-muted);
   border-bottom: 1px solid var(--border);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-xs);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
@@ -18046,7 +18029,7 @@ a.tag-chip:hover .tag-chip-value,
 
 .repo-detail-section h4 {
   margin: 0 0 8px;
-  font-size: var(--font-size-md);
+  font-size: var(--font-size-xs);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -23707,7 +23690,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
 }
 
 .cal-rail-title {
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-xs);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;

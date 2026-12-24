@@ -162,15 +162,6 @@
   min-height: 46px;
 }
 
-.mail-pane-title {
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--fg-muted);
-  flex: 1;
-}
-
 /* Icon keys are the family's .btn-icon. .mail-round-btn stays as the reader toolbar's hook (the
    phone shows each one's name under its icon, phone-fixes-r4.css). */
 .mail-round-btn { flex: 0 0 auto; }

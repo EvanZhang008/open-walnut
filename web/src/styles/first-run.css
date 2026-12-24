@@ -10,7 +10,7 @@
 /* Focus starts on the dialog itself (FirstRunDialog): no ring on the box. */
 .fr-modal:focus { outline: none; }
 .fr-head { display: flex; align-items: center; gap: 12px; }
-.fr-head .app-modal-title { flex: 1; color: var(--fg-muted); font-size: var(--font-size-sm); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+.fr-head .app-modal-title { flex: 1; color: var(--fg-muted); font-size: var(--font-size-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
 .fr-dots { display: flex; gap: 6px; }
 .fr-dot-step { width: 6px; height: 6px; border-radius: 50%; background: var(--border); }
 .fr-dot-step.on { background: var(--accent); }

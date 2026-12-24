@@ -784,7 +784,7 @@
   cursor: pointer;
 }
 
-/* A form's field-title rule (`.form-group label`: 12 px, bold, muted, all caps) must not reach a
+/* A form's field-title rule (`.form-group label`: 11 px, bold, muted, all caps) must not reach a
    box's words: they stay a sentence wherever the row sits. */
 .wn-check-row.wn-check-row {
   color: var(--fg);

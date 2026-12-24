@@ -969,12 +969,16 @@ chips" and "org_send". `tests/web/ui-words-ratchet.test.ts` counts what breaks t
    one word both ways ("Checking" 36 and 25 times) and both on one screen, a session's
    "Loading..." badge over a history's "Loading…". `tests/web/trailing-dots-guard.test.ts` holds
    the line between the two areas.
-10. **Words in capitals are weighted and tracked one way**: weight 600, letter spacing 0.04em,
-   declared by the rule that sets the capitals (a section's label, a rail's title, a table's head,
-   a field's key, a small tag). Why: the 2026-12-24 audit counted 82 such rules drawn 38 ways,
-   with twelve trackings (0.02em to 0.08em, 0.3px to 0.8px) and four weights; on Home the task
-   panel's tier separator, its pinned sub-label and the sidebar's captions were three of them.
-   Most are 11 px in `--fg-muted`; a title's size and a state's colour stay its own. A menu's
+10. **Words in capitals are drawn one way**: 11 px (`--font-size-xs`), weight 600, letter spacing
+   0.04em, in `--fg-muted`, declared by the rule that sets the capitals (a section's label, a
+   rail's title, a table's head, a form's field title, a small tag). Why: the 2026-12-24 audit
+   counted 82 such rules drawn 38 ways, with twelve trackings (0.02em to 0.08em, 0.3px to 0.8px)
+   and four weights; on Home the task panel's tier separator, its pinned sub-label and the
+   sidebar's captions were three of them. Nine were 12 or 13 px and seven a darker grey with
+   nothing they said by it (a form's field title 12 px beside a draft's field key at 11). A
+   colour that says a state stays (the accent of a received message, a warning), and so does a
+   label that takes the colour of what it stands in (a chat message's role); Home's two folding
+   heads (Recent, Notes) are `--fg-secondary`, a rank above the list's separators. A menu's
    heading is not in capitals at all (Big menus). `tests/web/capitals-look-guard.test.ts`.
 
 ## Tokens (from `globals.css` `:root`)
