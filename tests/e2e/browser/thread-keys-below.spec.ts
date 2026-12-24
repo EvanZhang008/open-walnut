@@ -877,8 +877,8 @@ for (const width of WIDTHS) {
     await page.screenshot({ path: `${STILLS}/reply-then-ack-${width}.png` })
     await card.getByTestId('thread-ack-stay-clear').first().click()
     await expect(other, 'Clear all folds it').toHaveCount(0)
-    // The line folded with its message, the card draws what he sent as its own message, not acknowledged.
-    await expect(card.locator('[data-testid="org-thread-entry"]', { hasText: words }), 'what he sent is not acknowledged').toContainText(/WIP/)
+    // Everything else read, the thread waits on the answer to what he sent: his keys acknowledged none of it.
+    await expect.poll(async () => (await stored(request, lead.task, id) as unknown as { status5?: { thread: string } }).status5?.thread, { timeout: 30_000 }).toBe('wip')
     await page.screenshot({ path: `${STILLS}/reply-cleared-${width}.png` })
   })
   // 2026-12-23, QA: Clear all pressed at the end of a long greyed answer took the next one, in view, 2200 px up.
