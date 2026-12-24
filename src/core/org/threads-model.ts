@@ -1646,7 +1646,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // A thread Walnut closed by itself (thread-closed-by.ts): a card line comes reopened by its own rule
   // (status-thread-line.ts lineOutcome); a thread_update meets the same rule there (settledUpdate): news
   // within the day opens it, a state alone or a short progress update is its latest line only, the
-  // answer he read kept, and past the day it is refused as the line is. One he closed, or one dropped, keeps its close and the checks below.
+  // answer he read kept, and past the day only an explicit reopen opens it. One he closed, or one dropped, keeps its close and the checks below.
   if (by !== 'human' && opts.line && !patch.close && !patch.reopen && opensForLine(cur, Date.parse(at)) && (patch.state !== undefined || (isStr(patch.reply) && patch.reply !== cur.reply))) patch = { ...patch, reopen: true };
   // A session's own write (by task, or `author`: its door's, threads-store.ts ThreadDoor, which a session Walnut
   // cannot place writes as 'agent' too): Walnut's own writes ('agent', no door) on its closed threads stay as they were.
@@ -1685,7 +1685,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     throw new ThreadError('thread_closed', 409, `Thread ${id} is closed: the user closed it himself, so it stays closed and nothing more is written on it. Something new about it is a new thread (thread_create); his own Follow up on it opens it again.`);
   }
   // A thread merged into another lives on there: its words would be on no card (thread-closed-by.ts `gone`).
-  if (by !== 'human' && writesCard && cur.mergedInto && !cur.movedTo) {
+  if (by !== 'human' && (patch.reopen || writesCard) && cur.mergedInto && !cur.movedTo) {
     throw new ThreadError('thread_closed', 409, `Thread ${id} was merged into ${cur.mergedInto.id} (${cur.mergedInto.title}): write there.`);
   }
   // Another decision on a card that asked him before is its own card (thread-return.ts).

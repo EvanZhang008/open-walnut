@@ -141,7 +141,17 @@ describe("a node's thread_update on a card Walnut closed: the card line's rule (
   it('past the window it is refused as the card line is; a close, his own write and Walnut\'s own are not this rule\'s', () => {
     const old = at + REOPEN_WINDOW_MS + 60_000
     expect(settledUpdate(t, { reply: 'Later news.' }, old)).toMatchObject({ refused: expect.stringMatching(/over a day ago/) })
-    expect(settledUpdate(t, { reopen: true }, old)).toMatchObject({ refused: expect.any(String) })
+    // The refusal names the way for a matter that is not finished, and that way works at any age.
+    expect(settledUpdate(t, { reply: 'Later news.' }, old)).toMatchObject({ refused: expect.stringMatching(/reopen: true/) })
+    expect(settledUpdate(t, { reopen: true, state: 'pending', latest: 'The lime is not ordered yet.' }, old)).toMatchObject({ patch: { reopen: true, state: 'pending' } })
+    // With no state and no new words it waits: left answered, it would settle again at that turn's end.
+    const bare = updateThread(file(), 'th-g1g1g1', { reopen: true }, 'task:garden', new Date(old).toISOString()).thread
+    expect(bare).toMatchObject({ state: 'pending', reply: 'Two spades.' })
+    expect(bare.closed).toBeUndefined()
+    // A merged thread lives on in the other one: not even a bare reopen opens its emptied record.
+    const merged = file()
+    merged.threads = merged.threads.map((x) => (x.id === 'th-g1g1g1' ? { ...x, closed: SESSION, mergedInto: { id: 'th-b2b2b2', title: 'Herb bed', at: AT } } : x))
+    expect(codeOf(() => updateThread(merged, 'th-g1g1g1', { reopen: true }, 'task:garden', new Date(old).toISOString()))).toBe('thread_closed')
     expect(codeOf(() => updateThread(file(), 'th-g1g1g1', { reply: 'Later news.' }, 'task:garden', new Date(old).toISOString()))).toBe('thread_closed')
     expect(settledUpdate(t, { close: 'dropped', reply: 'Gone.' }, old)).toBeNull()
     expect(settledUpdate(t, { title: 'Bed g1 rows' }, old)).toBeNull()

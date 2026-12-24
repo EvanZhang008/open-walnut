@@ -293,6 +293,18 @@ describe('a line aimed at a closed thread', () => {
     expect(P.reply ?? '').toBe(before.reply ?? '')
   }, 120_000)
 
+  it('closed by Walnut longer ago than the window, its matter not finished: an explicit reopen opens it, with its words', async () => {
+    await switches(false)
+    const { id: p } = await closedThread('walnut', 'Bed of leeks', Math.ceil(REOPEN_WINDOW_MS / 60_000) + 60)
+    const LEFT = 'The leeks are not planted out yet: 40 seedlings wait in the cold frame.'
+    const title = (await thread(p)).title
+    const { op } = await turn(p, own, () => asSession('thread_update', { id: p, reopen: true, state: 'pending', reply: LEFT }))
+    expect(op!.ok, op!.message).toBe(true)
+    const P = await thread(p)
+    expect(P.closed).toBeUndefined()
+    expect(P).toMatchObject({ title, state: 'pending', reply: LEFT })
+  }, 120_000)
+
   it('closed by Walnut longer ago than the window: a state line is told and writes nothing', async () => {
     const old = Math.ceil(REOPEN_WINDOW_MS / 60_000) + 60
     await switches(false)

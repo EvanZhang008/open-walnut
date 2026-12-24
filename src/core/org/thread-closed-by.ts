@@ -18,7 +18,7 @@
  *            question and options. A bare or short progress line (working, waiting with holding words
  *            only) never opens it: its words go on as the card's latest line only, the answer he read
  *            kept. A thread_update follows the same rule (settledUpdate), and past the window it is
- *            refused as the line is. A session's thread put under it within that window opens it
+ *            refused as the line is, unless it says `reopen`: that opens it while its record is kept. A session's thread put under it within that window opens it
  *            again with the sub-card under it (thread-layers.ts openedForBranch); past it, the branch
  *            stands and it stays closed.
  *   him      he closed it himself (`by` human, not `reacted`), or a node's close rests on his word
@@ -119,7 +119,8 @@ const HOLDING: ReadonlySet<OrgThread['state']> = new Set(['new', 'working', 'pen
  * REOPEN_WINDOW_MS, a decision (needs), an explicit `reopen` or words he has not read open it again;
  * a state alone, the card's own words again, or a short progress update (bareHold, in a holding
  * state) leave it closed, their words its latest line only, the answer he read kept. Past the
- * window it is refused (`refused`, the reason after the thread id), as its card line is told. Null:
+ * window only an explicit `reopen` opens it; anything else is refused (`refused`, the reason after the
+ * thread id), as its card line is told. Null:
  * not this rule's (another closer, a close, or nothing written on the card). Pure.
  */
 export function settledUpdate(t: Closable & Pick<OrgThread, 'reply'>, patch: ThreadPatch, now: number): { patch: ThreadPatch } | { refused: string } | null {
@@ -127,7 +128,11 @@ export function settledUpdate(t: Closable & Pick<OrgThread, 'reply'>, patch: Thr
   const reply = typeof patch.reply === 'string' ? patch.reply : undefined;
   const words = reply !== undefined && flat(reply) !== '' && flat(reply) !== flat(t.reply ?? '');
   if (!(patch.reopen || patch.state !== undefined || words || typeof patch.latest === 'string' || patch.ask !== undefined || patch.options !== undefined)) return null;
-  if (!opensForLine(t, now)) return { refused: 'is closed: Walnut closed it as settled over a day ago, so nothing more is written on it. Something new about it is a new thread (thread_create); his own Follow up on it opens it again.' };
+  // An explicit `reopen` is the session's own decision that the matter is not finished: its age refuses nothing while the record is kept (2026-12-24:
+  // unfinished threads Walnut had closed could be opened by nobody but him, and he no longer knew they were there).
+  if (!patch.reopen && !opensForLine(t, now)) return { refused: 'is closed: Walnut closed it as settled over a day ago, so nothing more is written on it. If its own matter is not finished, pass reopen: true with its state and what is left, so he finds it again under the title he knows; something new about it is a new thread (thread_create). His own Follow up on it opens it again.' };
+  // One opened with nothing new for him waits: left `answered`, every answer known, it settles again at that turn's end (thread-settle.ts).
+  if (patch.reopen && !words && patch.state === undefined) return { patch: { ...patch, state: 'pending' } };
   if (patch.reopen || patch.state === 'needs' || (words && !(patch.state !== undefined && HOLDING.has(patch.state) && bareHold(reply)))) return { patch: { ...patch, reopen: true } };
   const { state: _s, reply: _r, reply_is: _i, ...kept } = patch;
   return { patch: words && kept.latest === undefined ? { ...kept, latest: reply } : kept };
