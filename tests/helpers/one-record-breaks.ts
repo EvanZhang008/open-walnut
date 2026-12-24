@@ -55,8 +55,8 @@ const eachStored = (f: (r: Loose, was: Loose) => void) => (t: Loose, was: Loose)
 const drop = (...keys: string[]) => (r: Loose) => { for (const k of keys) delete r[k] }
 /** The node's own messages he may have to read: not his own first words, nor "on it". */
 const eachNews = (f: (r: Loose) => void) => (t: Loose) => eachReply((r) => { if (r.kind !== 'ask' && r.kind !== 'working' && !(r.from === 'opener' && t.opener.by === 'human')) f(r) })(t)
-/** One of its paragraphs at least is in no other message of the thread, nor beside them. */
-const once = (t: Loose, r: Loose) => { const all = [...heads(t).flatMap((h) => h.replies ?? []).map((x: Loose) => x.text), t.title, t.ask, t.description].map((w) => flat(w ?? '')); all.splice(all.indexOf(flat(r.text)), 1); if (r.text.endsWith('\u2026') && all.some((x) => x.startsWith(flat(r.text).slice(0, -1).trimEnd()))) return false; return !r.text.split(/\n\s*\n/).every((p: string) => all.some((w) => w.includes(flat(p)))) }
+/** One of its paragraphs at least is in no other message of the thread, nor beside them, nor the answer an old field holds under another of his. */
+const once = (t: Loose, r: Loose) => { const all = [...heads(t).flatMap((h) => h.replies ?? []).map((x: Loose) => x.text), t.title, t.ask, t.description, ...heads(t).flatMap((h) => (h.replies?.some((x: Loose) => x.at === r.at && x.text === r.text) ? [] : [h.answer?.text]))].map((w) => flat(w ?? '')); all.splice(all.indexOf(flat(r.text)), 1); if (r.text.endsWith('\u2026') && all.some((x) => x.startsWith(flat(r.text).slice(0, -1).trimEnd()))) return false; return !r.text.split(/\n\s*\n/).every((p: string) => all.some((w) => w.includes(flat(p)))) }
 /** The thread's summary says one of its paragraphs too: said again later, that is his to read again. */
 const saidAgain = (t: Loose, r: Loose) => { const w = flat(t.reply ?? ''); return !!w && (flat(r.text).includes(w) || r.text.split(/\n\s*\n/).some((p: string) => w.includes(flat(p)))) }
 const flat = (s: string) => s.replace(/\s+/g, ' ').trim()

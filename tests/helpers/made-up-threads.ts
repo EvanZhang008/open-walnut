@@ -4,7 +4,9 @@
  * replies numbered once and then pressed, reworded or snoozed. For tests of what reads the store as a
  * whole: `madeUpThread(random, i)` is one thread, the same for the same seed.
  */
+import { replyWithEarlier } from '../../src/core/org/reply-earlier.js'
 import { clipTo, oneNote } from '../../src/core/org/thread-answer-max.js'
+import { replyKeyOf } from '../../src/core/org/thread-reply-view.js'
 import { withRequests } from '../../src/core/org/thread-requests-write.js'
 import type { OrgThread, ThreadsFile } from '../../src/core/org/threads-model.js'
 
@@ -96,7 +98,22 @@ export function madeUpThread(random: () => number, i: number, long = false): Org
     ...(often(0.15) ? { reactedAt: at(pick([2, 50, 100, 180])) } : {}), ...(often(0.08) ? { closed: { at: at(1), ...pick([{ how: 'done', by: 'node' }, { how: 'acked', by: 'human' }]) } } : {}),
     ...(last && often(0.1) ? { known: { through: last.id, at: at(30) } } : {}),
   } as unknown as OrgThread
-  if (often(0.5)) return t
+  // A chat reply kept whole beside `reply`, with the result it came over: `reply` holds its head and a cut of that result (reply-earlier.ts).
+  if (long && t.reply && often(0.25)) {
+    const [part, earlier] = [say(), often(0.8) ? say() : undefined]
+    const reply = replyWithEarlier(part, earlier, 2000)
+    Object.assign(t, { reply, replyKey: replyKeyOf(reply), ...(often(0.7) || part.length > 2000 ? { replyWhole: part } : {}) }, { replyEarlier: earlier })
+  }
+  // His choice on a decision once wrote its own time as the read time of every other answer his card showed.
+  const chosen = <T extends OrgThread>(x: T): T => {
+    const pressed = x.messages.at(-1) as unknown as Loose | undefined
+    if (!long || !pressed || !often(0.15)) return x
+    pressed.chose = true
+    pressed.readsNothing = true
+    for (const m of x.messages as unknown as Array<{ at: string; readAt?: string; answer?: { at: string } }>) if (m.answer && m.answer.at <= pressed.at && (!m.readAt || often(0.5))) m.readAt = pressed.at as string
+    return x
+  }
+  if (often(0.5)) return chosen(t)
 
   // Numbered by the release before, then changed since.
   const file = { version: 1, taskId: 'orchard', threads: [t] } as ThreadsFile
@@ -112,5 +129,5 @@ export function madeUpThread(random: () => number, i: number, long = false): Org
       if (often(0.05)) r.snoozed = { until: at(-60), at: at(5), by: 'human' }
     }
   }
-  return often(0.2) ? { ...numbered, reply: say(), replyAt: at(1) } : numbered
+  return chosen(often(0.2) ? { ...numbered, reply: say(), replyAt: at(1) } : numbered)
 }

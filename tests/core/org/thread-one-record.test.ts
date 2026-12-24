@@ -6,8 +6,10 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { converting, listedMark, oneRecord } from '../../../src/core/org/thread-one-record.js'
 import { notable, rowOf, totalsOf, wordsLostAndExtra, type OneRecordRow } from '../../../src/core/org/thread-one-record-count.js'
+import { lookAtNode, type LookRow } from '../../../src/core/org/one-record-look.js'
 import { itemStatus, threadItems } from '../../../src/core/org/one-record-look-parts.js'
 import { setHoldingAckRead, sharedAnswers } from '../../../src/core/org/thread-view.js'
+import { replyKeyOf } from '../../../src/core/org/thread-reply-view.js'
 import { clipTo, oneNote, THREAD_REPLY_MAX } from '../../../src/core/org/thread-answer-max.js'
 import { MADE_UP_NOW, MADE_UP_WORDS, madeUpThread, seeded } from '../../helpers/made-up-threads.js'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
@@ -130,9 +132,9 @@ const SHAPES: Array<{ name: string; t: object; want: Partial<OneRecordRow>; list
     want: { gone: 0, lost: 0 }, list: [['update', 'summary', FENCE, 'read'], ['update', 'summary', LATCH, 'read'], ['answer', 'summary', HINGE, 'read']],
   },
   {
-    name: 'words he read when he closed the thread stay read when a later summary says them again',
+    name: 'on a thread he closed nothing is to read, a later summary neither',
     t: { ...base, closed: { how: 'acked', by: 'human', at: ago(50) }, messages: [his('01', 60, 'Is the gate mended?', { req: 1, round: 'A', replies: [rp('A1', 50, HINGE, { from: 'summary' })] })], reply: `${HINGE}\n\n${FENCE}`, replyAt: ago(49) },
-    want: { gone: 0, back: 0, lost: 0 }, list: [['answer', 'summary', HINGE, 'acknowledged'], ['update', 'summary', FENCE, 'read']],
+    want: { gone: 0, back: 0, lost: 0 }, list: [['answer', 'summary', HINGE, 'acknowledged'], ['update', 'summary', FENCE, 'acknowledged']],
   },
   {
     name: 'an unread text whose start he read: the message with the rest is his to read, not the one that is its cut',
@@ -533,5 +535,83 @@ describe('an older note', () => {
     expect(looked(t([]))).toMatchObject({ added: 2, lost: 0, extra: 0, gone: 0, back: 0 })
     const apart = t([rp('A1', 58, FENCE), rp('A2', 57, LATCH)])
     expect(listAfter(apart).list.map((x) => (x as unknown[])[2])).toEqual([FENCE, LATCH, HINGE])
+  })
+})
+
+describe('shapes the look found', () => {
+  const beds = (n: number, from = 0) => Array.from({ length: n }, (_, i) => `Bed ${from + i} is dug over, raked level and covered with straw from the barn.`)
+  const texts = (t: OrgThread) => listAfter(t).list.map((x) => (x as unknown[])[2] as string)
+
+  it('a summary kept whole beside `reply` leaves the older note that only `reply` holds in no field unread by the reading', () => {
+    const older = `${beds(9, 20).join(' ')}`
+    const reply = `Done.\n\n**Earlier on this card:** ${older.slice(0, 380)}\u2026`
+    const t = { ...base, id: 'th-00000000000e', title: 'The long beds', state: 'answered', messages: [his('01', 60, 'Are the beds dug?', { req: 1, round: 'A' })], reply, replyAt: ago(40), replyWhole: 'Done.', replyKey: replyKeyOf(reply) } as unknown as OrgThread
+    expect(texts(t)).toEqual([`${older.slice(0, 380)}\u2026`, 'Done.'])
+    expect(looked(t)).toMatchObject({ lost: 0, extra: 0, gone: 0, back: 0 })
+  })
+
+  it('a note cut short is left out when a message says it up to its cut, from any paragraph on, and never as its last few words alone', () => {
+    const [first, ...rest] = beds(4)
+    const note = `${first}\n\n${rest[0]}\n\n${rest[1]!.slice(0, 9)}\u2026`
+    const t = { ...base, id: 'th-00000000000e', title: 'The long beds', state: 'answered', messages: [his('01', 60, 'Are the beds dug?', { req: 1, round: 'A', replies: [rp('A1', 58, first!), rp('A2', 57, rest.join('\n\n'))] })], reply: `${HINGE}\n\n**Earlier on this card:** ${note}`, replyAt: ago(40) } as unknown as OrgThread
+    expect(texts(t)).toEqual([first, rest.join('\n\n'), HINGE])
+  })
+
+  it('a thread he closed has nothing left to read, whatever was written in that minute', () => {
+    const t = { ...base, id: 'th-00000000000e', title: 'The gate', state: 'answered', closed: { how: 'acked', by: 'human', at: ago(30) }, messages: [his('01', 60, 'Is the gate mended?', { req: 1, round: 'A', replies: [rp('A1', 50, HINGE), rp('A2', 29, LATCH)] })], reply: LATCH, replyAt: ago(29) } as unknown as OrgThread
+    expect(looked(t)).toMatchObject({ unread: [0, 0], back: 0, gone: 0 })
+    expect(listAfter(t).made.messages.flatMap((m) => m.replies ?? []).filter((r) => !r.acted)).toEqual([])
+  })
+
+  it('a decision he answered in his own words, in its box, is over once the thread went on; one he wrote about elsewhere stands', () => {
+    const asked = { ask: 'Which bed?', options: ['North', 'South'], askId: 'ask-1' }
+    const t = (his2: object, state = 'working') => ({ ...base, id: 'th-00000000000e', title: 'The bed', state, ask: 'Which bed?', askId: 'ask-1', needsAt: ago(50), messages: [
+      his('01', 60, 'Where do they go?', { req: 1, round: 'A', answer: { text: PICK, at: ago(50) }, answerFiled: 'x', replies: [rp('A1', 50, PICK, { ...asked, askId: 'ak-2', kind: 'ask', acted: { at: ago(50), how: 'legacy' } }), rp('A2', 50, PICK, { ...asked, kind: 'ask', from: 'ask', keptOpen: ago(5) })] }),
+      his('02', 5, 'North it is', { req: 2, round: 'A', answer: { text: 'On it.', at: ago(4), interim: true }, ...his2 }),
+    ] }) as unknown as OrgThread
+    const decides = (x: OrgThread) => threadItems(listAfter(x).made as never).filter((i) => itemStatus(i, NOW) === 'decide').length
+    expect(decides(t({ inBox: true, re: 'tm-000000000001' }))).toBe(0)
+    expect(decides(t({}))).toBe(1)
+    expect(decides(t({ inBox: true, re: 'tm-000000000001' }, 'needs'))).toBe(1)
+    // One decision filed twice by one write is one message.
+    expect(texts(t({})).filter((w) => w === PICK)).toHaveLength(1)
+  })
+
+  describe('an answer only his choice on a decision marked read', () => {
+    const PICK = 'Oak lasts longer in the wet ground by the gate, so I would take oak for both posts.'
+    const at = ago(40)
+    const chose = (o: { mine?: object; hinge?: object; thread?: object; later?: object[] } = {}) => ({ ...base, id: 'th-00000000000e', title: 'The gate', state: 'working', updatedAt: ago(40), messages: [
+      his('01', 90, 'Is the gate mended?', { req: 1, round: 'A', readAt: at, answer: { text: HINGE, at: ago(80) }, answerFiled: 'x', replies: [rp('A1', 80, HINGE, o.hinge)], ...o.mine }),
+      his('02', 85, 'Which wood for the posts?', { req: 2, round: 'A', readAt: at, answer: { text: PICK, at: ago(55) }, answerFiled: 'x', replies: [rp('A2', 55, PICK, { kind: 'ask', ask: 'Oak or pine?', askId: 'ak-1', choices: [{ id: 'o', label: 'Oak' }], acted: { at, how: 'choice' } })] }),
+      his('03', 40, 'Oak', { chose: true, readsNothing: true, reactsTo: { req: 2 } }), ...o.later ?? [],
+    ], ...o.thread }) as unknown as OrgThread
+    const unread = (t: OrgThread) => threadItems(listAfter(t).made as never).filter((i) => itemStatus(i, NOW) === 'read').map((i) => i.reply!.text)
+    const row = (t: OrgThread) => [...lookAtNode({ version: 1, taskId: NODE, threads: [t] } as ThreadsFile, { req: 1, thread: 1 }, ago(0))].find((r) => typeof r === 'object' && !!r) as LookRow
+    it('is his to read, the decision itself is not, and the look counts it apart', () => {
+      expect(unread(chose())).toEqual([HINGE])
+      expect(row(chose())).toMatchObject({ byChoice: { replies: 1, newUnder: true }, unread: [0, 1], back: 0, gone: 0, lost: 0 })
+      expect(row(chose()).faults).toBeUndefined()
+    })
+    it.each<[string, Parameters<typeof chose>[0]]>([
+      ['he acknowledged it later', { hinge: { acted: { at: ago(30), how: 'ack' } } }],
+      ['its message was read at another time', { mine: { readAt: ago(39) } }],
+      ['a later message of his read what came before it', { later: [his('04', 30, 'And the latch?', { req: 3, round: 'A' })] }],
+      ['he closed the thread', { thread: { state: 'answered', closed: { how: 'acked', by: 'human', at: ago(20) } } }],
+    ])('stays read when %s', (_, o) => {
+      expect(unread(chose(o))).toEqual([])
+      expect(row(chose(o))).toMatchObject({ back: 0, gone: 0, lost: 0 })
+      expect(row(chose(o)).byChoice).toBeUndefined()
+      expect(row(chose(o)).faults).toBeUndefined()
+    })
+  })
+
+  it('holding words and the summary that repeats them are one message that asks nothing; only the newest update is unread', () => {
+    const HOLD = 'I am looking at the gate, the fence and the latch now, and I write here once I know which of them the wind broke.'
+    const t = { ...base, id: 'th-00000000000e', title: 'The gate', state: 'working', messages: [
+      his('01', 90, 'Is the gate mended?', { req: 1, round: 'A', readAt: ago(70), answer: { text: HINGE, at: ago(80) }, answerFiled: 'x', replies: [rp('A1', 80, HINGE)] }),
+      his('02', 60, 'And the fence?', { req: 2, round: 'A', answer: { text: HOLD, at: ago(55), interim: true }, answerFiled: 'x', replies: [rp('A1', 55, HOLD, { kind: 'working' }), rp('A2', 50, HOLD, { kind: 'update', from: 'summary', placed: true }), rp('A3', 20, FENCE, { kind: 'update', from: 'summary', placed: true })] }),
+    ], reply: FENCE, replyAt: ago(20), entriesRead: { description: ago(80) } } as unknown as OrgThread
+    expect(texts(t).filter((w) => w === HOLD)).toHaveLength(1)
+    expect(threadItems(listAfter(t).made as never).filter((i) => itemStatus(i, NOW) === 'read').map((i) => i.reply!.text)).toEqual([FENCE])
   })
 })

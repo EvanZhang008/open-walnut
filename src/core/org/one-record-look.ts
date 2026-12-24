@@ -101,6 +101,8 @@ export function* lookAtNode(file: ThreadsFile, marks: NumberMarks, at: string, s
       const after = groupAfter(thread, now, file.taskId);
       if (now5.group !== after) {
         row.moved = [now5.group, after];
+        // By the others alone it would have stayed where it was.
+        if (row.byChoice && after === 'read' && now5.group !== 'needs' && row.byChoice.replies >= row.unread[1]) row.byChoice.newUnder = true;
         row.movedWhy = `${now5.group}${now5.why ? ` (${now5.why})` : ''} > ${after}: ${after !== 'read' ? 'nothing to read' : row.fresh < row.unread[1] ? 'his card shows it unread today' : 'new to him: no card shows it today'}${putAside(thread, now) ? ', and one message is snoozed' : ''}`;
       }
     }

@@ -39,14 +39,14 @@ const within = (text: string, part: string): boolean => {
 };
 /** `text` holds every paragraph of `part`, each whole: never a part of a sentence. */
 const stands = (text: string, part: string): boolean => { const held = apart(text); return line(text) === line(part) || paragraphs(part).every((p) => held.has(p) || within(text, p)); };
-/** `part` is `text` cut short: it ends with the store's cut mark, and `text` starts with it and goes on. */
-const cutOf = (text: string, part: string): boolean => {
-  const p = line(part), t = line(text);
+/** `part` is `text` cut short: it ends with the store's cut mark, and `text` starts with all before it; `from`: read from a place in `text`. */
+const cutOf = (text: string, part: string, from = 0): boolean => {
+  const p = line(part);
   const head = p.endsWith(CUT) ? p.slice(0, -1).trimEnd() : '';
-  return head.length >= 40 && t.length > p.length - 1 && t.startsWith(head);
+  return head.length >= 40 && line(text).startsWith(head, from);
 };
-/** A paragraph cut short: `text`, or a paragraph of it, starts with it and goes on. */
-const cutIn = (text: string, part: string): boolean => cutOf(text, part) || paragraphs(text).some((p) => cutOf(p, part));
+/** Cut short from the start of one of `text`'s paragraphs on. */
+const cutIn = (text: string, part: string): boolean => { let at = 0; return paragraphs(text).some((p) => { const from = at; at += p.length + 1; return cutOf(text, part, from); }); };
 
 const SIZES = [40, 200, 400, 1000, 2000, 8000, 16_000];
 const size = (w: string): string => { const i = SIZES.findIndex((n) => w.length <= n); return i < 0 ? 'over 16000' : `to ${SIZES[i]}`; };
@@ -95,7 +95,8 @@ function textsOf(t: Raw): Text[] {
   for (const h of heads(t)) for (const r of repliesOf(h)) say('message', r.text, r.at);
   const [reply, whole] = [t.reply, t.replyWhole].map((x) => (typeof x === 'string' ? x : ''));
   // A whole kept beside a summary the thread no longer has is no word of its card.
-  say('summary', whole && (line(whole!) === line(reply!) || cutOf(whole!, reply!)) ? whole : reply, t.replyAt ?? t.updatedAt);
+  const [own, ...older] = reply!.split(LABEL);
+  say('summary', whole && cutOf(whole, own!) ? [whole, ...older].join('\n\n**Earlier on this card:** ') : reply, t.replyAt ?? t.updatedAt);
   return out;
 }
 
@@ -121,7 +122,9 @@ export function checkThread(a: Raw, b: Raw): Checked {
   for (const k of changed('thread', a, b)) fault(`thread field changed: ${k}`);
   const [mine, now] = [(a.messages ?? []) as Raw[], (b.messages ?? []) as Raw[]];
   if (mine.length !== now.length) fault('his messages: not as many', Math.abs(mine.length - now.length));
-  mine.forEach((m, i) => { for (const k of changed('message', m, now[i] ?? {})) fault(`his message changed: ${k}`); });
+  // A read time that is his choice's own is no read of another answer: only an act on that answer is.
+  const chosen = new Set(a.closed ? [] : mine.flatMap((m) => (m.chose === true ? [m.at] : [])));
+  mine.forEach((m, i) => { for (const k of changed('message', m, now[i] ?? {})) if (k !== 'readAt' || now[i]?.readAt || !chosen.has(m.readAt)) fault(`his message changed: ${k}`); });
   if (a.opener) for (const k of changed('opener', a.opener as Raw, (b.opener ?? {}) as Raw)) fault(`first post changed: ${k}`);
   for (const [k, v] of Object.entries((a.entriesRead ?? {}) as Raw)) if (!((b.entriesRead ?? {}) as Raw)[k] || (k !== 'opener' && !same(v, ((b.entriesRead ?? {}) as Raw)[k]))) fault('a read mark of his is gone');
 
@@ -175,7 +178,7 @@ export function checkThread(a: Raw, b: Raw): Checked {
     }
     // A press of his stands, unless its message is unread now because fuller words stand in its place, those words or a part of them were said again after it, or the message is the decision that waits. (A first post that went to the Description with its write's reply is read there.)
     const stood = !HIS(r) || near.some((x) => same(x.r.acted, r.acted) || (HIS(x.r) && x.r.acted!.at >= r.acted!.at) || (x.r.kind === 'ask' && !x.r.acted));
-    if (near.length && !stood && !said && !there && !(near.some((x) => !x.r.acted) && texts.some((x) => ((stands(x.text, head) || cutOf(x.text, head)) && (x.at > r.acted!.at || line(x.text) !== line(head))) || (x.at > r.acted!.at && (stands(head, x.text) || cutOf(head, x.text)))))) {
+    if (near.length && !stood && !said && !there && !(near.some((x) => !x.r.acted) && [...texts, { text: typeof a.replyEarlier === 'string' ? a.replyEarlier : '', at: '' }].some((x) => ((stands(x.text, head) || cutOf(x.text, head)) && (x.at > r.acted!.at || line(x.text) !== line(head))) || (x.at > r.acted!.at && (stands(head, x.text) || cutOf(head, x.text)))))) {
       fault('a press of his is gone');
       because(`press gone: ${told(r)}, ${a.closed ? 'closed' : 'open'}, ${it ? 'it is' : 'one with'} ${near.map((x) => `${told(x.r)}${line(x.w) === line(head) ? '' : ', other words'}`).join(' and ')}; ${beside(head, near.map((x) => [told(x.r), x.w]))}`);
     }
@@ -183,7 +186,8 @@ export function checkThread(a: Raw, b: Raw): Checked {
 
   // His marks in the old fields: the answer he read under his message, the first post.
   const read = (ans: Raw): boolean => { const hosts = has.filter((x) => x.r.at === ans.at && says(x, String(ans.text).split(LABEL)[0]!)); return !hosts.length || hosts.some((x) => !!x.r.acted || line(x.w) !== line(String(ans.text)) || x.r.kind === 'ask' || x.r.kind === 'working'); };
-  const readOf = (m: Raw): Raw | null => { const ans = m.answer as Raw | undefined; return ans?.text && typeof m.readAt === 'string' && m.readAt >= String(ans.filedAt ?? ans.at) ? ans : null; };
+  const byChoice = (m: Raw, ans: Raw) => chosen.has(m.readAt) && !had.some((x) => !!x.r.acted && line(x.w) === line(String(ans.text).split(LABEL)[0]!));
+  const readOf = (m: Raw): Raw | null => { const ans = m.answer as Raw | undefined; return ans?.text && typeof m.readAt === 'string' && m.readAt >= String(ans.filedAt ?? ans.at) && !byChoice(m, ans) ? ans : null; };
   // The very same words under another line of his, not read there, are one message he has still to read.
   const again = (m: Raw, ans: Raw) => mine.some((o) => o !== m && !readOf(o) && line(String((o.answer as Raw | undefined)?.text ?? '')) === line(String(ans.text)));
   // Made one with a part of it he has not read, it is that one message, not read.
@@ -193,8 +197,11 @@ export function checkThread(a: Raw, b: Raw): Checked {
   // What waits on him.
   const was = standing(a, had.map((x) => x.r)), is = standing(b, all, true);
   // One it holds beside a question of its own that waits too: the question waits still.
-  const asks = (t: Raw, rs: readonly Reply[]) => rs.some((r) => r.kind === 'ask' && !ended(r) && (!t.askId || !r.askId || r.askId === t.askId));
-  if (was && (!is || (asks(a, had.map((x) => x.r)) && !asks(b, all)))) fault('a decision no longer waits');
+  const its = (t: Raw, rs: readonly Reply[]) => rs.filter((r) => r.kind === 'ask' && (!t.askId || !r.askId || r.askId === t.askId));
+  const asks = (t: Raw, rs: readonly Reply[]) => its(t, rs).some((r) => !ended(r));
+  // Asked in the thread's own words and in no message yet, it is a message now.
+  const asked = asks(a, had.map((x) => x.r)) || (!!line(String(a.ask ?? '')) && !its(a, had.map((x) => x.r)).length);
+  if (was && (!is || (asked && !asks(b, all)))) fault('a decision no longer waits');
   if (!was && is) fault('a decision waits that did not');
   if (was && is) {
     // It is asked by a message, whole; or the thread asks with no words of the node (a letter, a Board choice).
@@ -225,13 +232,16 @@ export function checkThread(a: Raw, b: Raw): Checked {
     if (as.length) { gone(`${x.from}: the same words are another message`); continue; }
     if (theirs.some((y) => stands(y.w, x.text))) { gone(`${x.from}: whole inside a longer message`); continue; }
     if (theirs.some((y) => cutOf(y.w, x.text))) { gone(`${x.from}: cut short, its whole is a message`); continue; }
-    const elsewhere = (p: string) => (described && (stands(described, p) || cutIn(described, p)) ? 'said by the Description' : stands(description, p) || cutIn(description, p) ? 'moved to the Description' : stands(title, p) || cutOf(title, p) ? 'said by the title' : question.some((q) => stands(q, p) || cutOf(q, p)) ? 'said by the question' : null);
+    const elsewhere = (p: string) => (described && (stands(described, p) || cutIn(described, p)) ? 'said by the Description' : stands(description, p) || cutIn(description, p) ? 'moved to the Description' : stands(title, p) || cutIn(title, p) ? 'said by the title' : question.some((q) => stands(q, p) || cutIn(q, p)) ? 'said by the question' : null);
     const whole = elsewhere(x.text);
     if (whole) { gone(`${x.from}: ${whole}`); continue; }
     // The very words of another text, which is judged itself.
     if (x.from === 'earlier note' && texts.some((y) => y.from !== 'earlier note' && line(y.text) === w)) { gone(`${x.from}: the same words as another text`); continue; }
-    for (const p of paragraphs(x.text)) {
-      const where = theirs.some((y) => stands(y.w, p) || cutIn(y.w, p)) ? 'said by a message' : elsewhere(p);
+    const parts = paragraphs(x.text);
+    for (const [at, p] of parts.entries()) {
+      // The last one, cut short, is told by the paragraphs before it too.
+      const ends = at === parts.length - 1 && p.endsWith(CUT) ? parts.map((_, i) => parts.slice(i).join('\n\n')) : [p];
+      const where = theirs.some((y) => stands(y.w, p) || ends.some((w) => cutIn(y.w, w))) ? 'said by a message' : ends.map(elsewhere).find(Boolean);
       if (where) { gone(`${x.from}: a paragraph ${where}`); continue; }
       fault('words left out, not found word for word');
       const all = paragraphs(x.text), i = all.indexOf(p);

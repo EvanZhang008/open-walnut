@@ -7,7 +7,7 @@ import { isOpenerCopy } from './thread-message-fields.js';
 import { cardView } from './thread-view.js';
 import { standsIn } from './thread-text-stands.js';
 import { itemStatus, lineOf, paragraphsOf, saysDecision, threadItems, validReplies, type OrgThread, type ThreadReply } from './one-record-look-parts.js';
-import { entriesOf, headsOf, holdsWords, keptIn, oneThing, placeOf, readByPress, readNow, SAME_WORDS_MIN, sameWords, signalsIn, unreadNow, type Card, type Converted, type Entry, type OneRecordOpts, type Unread } from './thread-one-record.js';
+import { entriesOf, headsOf, holdsWords, notSaid, keptIn, oneThing, placeOf, readByPress, readNow, SAME_WORDS_MIN, sameWords, signalsIn, unchosen, unreadNow, type Card, type Converted, type Entry, type OneRecordOpts, type Unread } from './thread-one-record.js';
 
 /** One thread's numbers, before and after. */
 export interface OneRecordRow {
@@ -20,6 +20,8 @@ export interface OneRecordRow {
   gone: number;
   /** Unread before, and only "on it" (`signalsIn` finds nothing in it): no news for him, so never his to read after. */
   holding: number;
+  /** Read before by the mark his choice on a decision left alone, and his to read after: how many, and whether it brings the thread under Needs you. */
+  byChoice?: { replies: number; newUnder?: true };
   /** Read before and unread after: must be none. */
   back: number;
   /** Two records of one thing in its list, before and after: after, none. */
@@ -79,7 +81,7 @@ export function wordsLostAndExtra<T extends { text: string; parts?: readonly str
   const holds = (xs: readonly { text: string }[], w: string) => xs.some((x) => holdsWords(x.text, w)) || xs.some((x) => x.text.length > w.length && standsIn(w, x.text));
   const found = (w: string) => holds(after.messages, w) || after.beside.some((b) => holdsWords(b, w));
   return {
-    lost: before.filter((x) => !found(x.text) && !(x.parts?.length && x.parts.every(found))),
+    lost: before.filter((x) => !found(x.text) && !(x.parts?.length && !notSaid(x.text, found).length)),
     extra: after.messages.filter((x) => x.text && !holds(before, x.text)),
   };
 }
@@ -105,8 +107,10 @@ function movedIn(before: readonly string[], after: readonly string[]): string {
 }
 
 /** One thread's numbers, before and after `c`, what the conversion made of it. Pure. */
-export function rowOf(t: OrgThread, c: Converted, o: Pick<OneRecordOpts, 'node' | 'shared'> & { /** Now. */ at: string }): OneRecordRow {
+export function rowOf(as: OrgThread, c: Converted, o: Pick<OneRecordOpts, 'node' | 'shared'> & { /** Now. */ at: string }): OneRecordRow {
   const now = Date.parse(o.at);
+  // What only a choice marked read was not read: the counts below ask of it as of any unread answer.
+  const t = unchosen(as);
   const list = threadItems(c.thread);
   const card = cardView(t, o.shared, { reply: true }) as Card;
   const his = list.flatMap((x): Told[] => (x.message ? [{ what: 'message', text: x.message.text, at: x.at }] : []));
@@ -117,11 +121,15 @@ export function rowOf(t: OrgThread, c: Converted, o: Pick<OneRecordOpts, 'node' 
   const words = wordsLostAndExtra(said, { messages: after, beside: [t.title ?? '', c.thread.description ?? '', ...node.flatMap((x) => (x.r.ask ? [x.r.ask] : [])), t.ask ?? ''] });
   // The decision's own words are his to decide on, never to read.
   // What stood on a thread he closed with Acknowledge is read.
-  const closedAt = t.closed?.how === 'acked' && t.closed.by === 'human' ? t.closed.at : '';
-  const was = unreadNow(t, card).filter((u) => !((u.asks && stand.length) || (u.kind !== 'exchange' && saysDecision(u.text, t))) && u.at > closedAt);
+  // A thread he closed has nothing left to read.
+  const hisClose = t.closed?.by === 'human';
+  const was = hisClose ? [] : unreadNow(t, card).filter((u) => !((u.asks && stand.length) || (u.kind !== 'exchange' && saysDecision(u.text, t))));
+  const counted = t === as ? was : unreadNow(as, cardView(as, o.shared, { reply: true }) as Card).filter((u) => !((u.asks && stand.length) || (u.kind !== 'exchange' && saysDecision(u.text, t))));
+  const chosen = was.filter((u) => u.kind === 'exchange' && !counted.some((x) => x.kind === u.kind && x.at === u.at));
   const named = (r: ThreadReply) => `${r.name} ${r.at}`;
   const waits = new Set(list.flatMap((x) => (x.reply && x.item.kind !== 'ask' && itemStatus(x, now) !== 'acknowledged' ? [named(x.reply)] : [])));
   const unread = node.filter((x) => waits.has(named(x.r)));
+  const byChoice = unread.filter((x) => chosen.some((u) => holdsWords(x.r.text, u.text) || holdsWords(u.text, x.r.text))).length;
   const read = readNow(t);
   const textsOf = (x: Entry): readonly string[] => [x.r.text, ...(c.texts.get(placeOf(x)) ?? [])];
   // In his sight: a message he has not read, or the decision that waits on him, says them.
@@ -136,8 +144,8 @@ export function rowOf(t: OrgThread, c: Converted, o: Pick<OneRecordOpts, 'node' 
     if (acked.some((x) => [...textsOf(x), x.r.ask ?? ''].some((w) => holdsWords(w, u.text)))) return false;
     const own = ownOf(u);
     if (own.length) return own.every((x) => !!x.r.acted) && !asking.some((x) => textsOf(x).some((w) => holdsWords(w, u.text)));
-    const known = [...seen, ...read, ...entriesOf(t).flatMap((x) => (x.r.acted || x.r.at <= closedAt ? [x.r.text] : []))];
-    return ![...seen, ...read].some((w) => holdsWords(w, u.text)) && !(paragraphsOf(u.text)[1] && paragraphsOf(u.text).every((p) => saysDecision(p, t) || known.some((w) => holdsWords(w, p))));
+    const known = [...seen, ...read, ...acked.flatMap((x) => [...textsOf(x), x.r.ask ?? '']), ...entriesOf(t).flatMap((x) => (x.r.acted || hisClose ? [x.r.text] : []))];
+    return ![...seen, ...read].some((w) => holdsWords(w, u.text)) && !(paragraphsOf(u.text)[1] && !notSaid(u.text, (p) => saysDecision(p, t) || known.some((w) => holdsWords(w, p))).length);
   });
   const stored = new Map(entriesOf(t).map((x) => [x.r.id ?? placeOf(x), x.r]));
   const marked = node.filter((x) => x.r.acted?.how === 'legacy' && !x.his && !stored.get(x.r.id ?? placeOf(x))?.acted).length;
@@ -146,11 +154,11 @@ export function rowOf(t: OrgThread, c: Converted, o: Pick<OneRecordOpts, 'node' 
   const missing = unseen.filter((u) => !press(u));
   const onIt = (u: Unread) => !signalsIn(u.text).length && (ownOf(u).length ? ownOf(u) : node).some((x) => x.r.kind === 'working' && holdsWords(x.r.text, u.text));
   const gone = missing.filter((u) => !onIt(u));
-  // One that has a message of its own to read is no reason for another to be.
-  const mine = (u: Unread, x: Entry) => lineOf(x.r.text) !== lineOf(u.text) && unread.some((y) => y !== x && y.r.at === u.at && lineOf(y.r.text) === lineOf(u.text));
-  const back = [...unread.filter((x) => !was.some((u) => !mine(u, x) && (holdsWords(u.text, x.r.text) || textsOf(x).some((w) => holdsWords(w, u.text) || paragraphsOf(u.text).some((p) => holdsWords(w, p)))))), ...(closedAt ? node.filter((x) => !x.r.acted && x.r.kind !== 'ask' && !x.his && x.r.at <= closedAt) : [])];
-  const fresh = t.closed ? 0 : unread.filter((x) => !was.some((u) => !u.missed && textsOf(x).some((w) => holdsWords(w, u.text) || paragraphsOf(u.text).some((p) => holdsWords(w, p))))).length;
-  const readAtClose = closedAt ? unreadNow(t, card).filter((u) => u.at <= closedAt).length : 0;
+  // One that has a message of its own is no reason for another to be to read.
+  const mine = (u: Unread, x: Entry) => lineOf(x.r.text) !== lineOf(u.text) && node.some((y) => y !== x && y.r.at === u.at && lineOf(y.r.text) === lineOf(u.text));
+  const back = [...unread.filter((x) => !was.some((u) => !mine(u, x) && (holdsWords(u.text, x.r.text) || textsOf(x).some((w) => holdsWords(w, u.text) || paragraphsOf(u.text).some((p) => holdsWords(w, p)))))), ...(hisClose ? node.filter((x) => !x.r.acted && x.r.kind !== 'ask' && !x.his) : [])];
+  const fresh = t.closed ? 0 : unread.filter((x) => !counted.some((u) => !u.missed && textsOf(x).some((w) => holdsWords(w, u.text) || paragraphsOf(u.text).some((p) => holdsWords(w, p))))).length;
+  const readAtClose = hisClose ? unreadNow(t, card).length : 0;
   const pairs = (xs: readonly Entry[], f: (a: Entry, b: Entry) => boolean) => xs.flatMap((b, i) => { const a = xs.slice(0, i).find((x) => f(x, b)); return a ? [[a, b] as const] : []; });
   const again = pairs(node, (a, b) => a.r.text.length >= SAME_WORDS_MIN && (sameWords(a.r.text, b.r.text) || holdsWords(a.r.text, b.r.text) || holdsWords(b.r.text, a.r.text)) && !oneThing(a, b));
   const twice = pairs(node, oneThing);
@@ -176,7 +184,7 @@ export function rowOf(t: OrgThread, c: Converted, o: Pick<OneRecordOpts, 'node' 
   const summaryOnly = !!summary && !saysDecision(summary.text, t) && !entriesOf(t).some((x) => holdsWords(x.r.text, summary.text));
   return {
     thread: t.id, node: o.node, messages,
-    unread: t.closed ? [0, 0] : [was.length, unread.length],
+    unread: t.closed ? [0, 0] : [counted.length, unread.length], ...(byChoice ? { byChoice: { replies: byChoice } } : {}),
     decisions: [numbered.some((x) => x.item.kind === 'ask' && itemStatus(x, now) !== 'acknowledged') ? 1 : 0, !t.closed && stand.length ? 1 : 0],
     gone: gone.length, holding: missing.length - gone.length, back: back.length,
     twice: [pairs(entriesOf(c.numbered), oneThing).length, twice.length], again: again.length,
@@ -195,5 +203,6 @@ export function totalsOf(rows: readonly OneRecordRow[]): Record<string, unknown>
   const sum = (k: 'joined' | 'joinedUnread' | 'added' | 'readAtClose' | 'marked' | 'postMarks' | 'handedKept' | 'inTwo' | 'fresh' | 'under' | 'unnamed' | 'gone' | 'holding' | 'back' | 'again' | 'lost' | 'extra'): number => rows.reduce((n, x) => n + x[k], 0);
   const why: Record<string, number> = {};
   for (const x of rows) for (const [k, n] of Object.entries(x.why ?? {})) why[k] = (why[k] ?? 0) + n;
-  return { threads: rows.length, messages: pair('messages'), unread: pair('unread'), decisions: pair('decisions'), twice: pair('twice'), again: sum('again'), gone: sum('gone'), holding: sum('holding'), back: sum('back'), joined: sum('joined'), joinedUnread: sum('joinedUnread'), added: sum('added'), readAtClose: sum('readAtClose'), marked: sum('marked'), postMarks: sum('postMarks'), handedKept: sum('handedKept'), inTwo: sum('inTwo'), fresh: sum('fresh'), summaryOnly: { open: rows.filter((x) => x.summaryOnly === 'open').length, closed: rows.filter((x) => x.summaryOnly === 'closed').length }, under: sum('under'), unnamed: sum('unnamed'), lost: sum('lost'), extra: sum('extra'), notable: rows.filter(notable).length, why: Object.fromEntries(Object.entries(why).sort((a, b) => b[1] - a[1])) };
+  const chosen = rows.filter((r) => r.byChoice);
+  return { threads: rows.length, byChoice: { replies: chosen.reduce((n, r) => n + r.byChoice!.replies, 0), threads: chosen.length, newUnder: chosen.filter((r) => r.byChoice!.newUnder).length }, messages: pair('messages'), unread: pair('unread'), decisions: pair('decisions'), twice: pair('twice'), again: sum('again'), gone: sum('gone'), holding: sum('holding'), back: sum('back'), joined: sum('joined'), joinedUnread: sum('joinedUnread'), added: sum('added'), readAtClose: sum('readAtClose'), marked: sum('marked'), postMarks: sum('postMarks'), handedKept: sum('handedKept'), inTwo: sum('inTwo'), fresh: sum('fresh'), summaryOnly: { open: rows.filter((x) => x.summaryOnly === 'open').length, closed: rows.filter((x) => x.summaryOnly === 'closed').length }, under: sum('under'), unnamed: sum('unnamed'), lost: sum('lost'), extra: sum('extra'), notable: rows.filter(notable).length, why: Object.fromEntries(Object.entries(why).sort((a, b) => b[1] - a[1])) };
 }

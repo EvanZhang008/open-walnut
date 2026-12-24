@@ -40,10 +40,12 @@ const wordsOf = (text: string): Words => {
   kept?.set(text, now);
   return now;
 };
+/** The texts one comparison has made ready, for the next part of the same work. */
+export type WordsKept = Map<string, Words>;
 /** `f`, with each text it compares made ready once: a thread of a hundred messages is compared pair by pair. */
-export function comparing<T>(f: () => T): T {
+export function comparing<T>(f: () => T, words: WordsKept = new Map()): T {
   if (kept) return f();
-  kept = new Map();
+  kept = words;
   try { return f(); } finally { kept = null; }
 }
 export const lineOf = (text: string): string => wordsOf(text).line;
