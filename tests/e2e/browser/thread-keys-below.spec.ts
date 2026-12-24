@@ -123,8 +123,8 @@ const HEAD = 20
 const ON = 23
 /** An update he replies to, in its own Reply and in the card's field, and which changes as he types. */
 const CHANGES = [24, 25] as const
-/** A decision he answers in words while the session's answer to another question of his comes on the card. */
-const ANSWERED = 26
+/** A decision he answers in words, and a card with an answer that is merged into it as he types. */
+const ANSWERED = 26, JOINS = 27
 const headCard = (w: Width) => ({
   ...base(threadId(w, HEAD), `Bean poles ${w}`), state: 'answered',
   messages: [
@@ -175,7 +175,7 @@ test.beforeAll(async ({ request }) => {
   made.push(lead.task)
   lead.below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Prune the pears ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: lead.task })).task.id
   made.push(lead.below)
-  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [nodeCard(w, WALK, `Planting day ${w}`), nodeCard(w, ANSWERED, `Digging day ${w}`), nodeCard(w, REPLY, `Watering plan ${w}`), asideCard(w), headCard(w), doneCard(w), readCard(w, ANEW, 'Gate hinge', 2), readCard(w, ONE, 'Pond net'), readCard(w, TWO, 'Pond pump', 2), readCard(w, KEPT, 'Pond fence', 2), tallCard(w), readCard(w, WORDS, 'Pond heater', 2), readCard(w, LAST, 'Pond light', 2), readCard(w, SENT, 'Pond cover', 2), readCard(w, ON, 'Pond steps', 2), ...CHANGES.map((n) => ({ ...readCard(w, n, `Pond path ${n}`), reply: 'The path is raked.', replyIs: 'reply', replyAt: at(5) })), ...[ALL, ASKED, CLEARED].map((n) => ({ ...tallCard(w), ...base(threadId(w, n), `Bulb rows ${n} ${w}`), messages: tallCard(w).messages.map((m, i) => ({ ...m, id: msg(w, n, i ? 'long' : 'short') })) })), readCard(w, SHORT, 'Pond gate', 2), ...ASKS.map((n) => { const c = readCard(w, n, `Pond pipe ${n}`, 2); return { ...c, messages: [message(msg(w, n, 'short'), 1, 30, 'Is the pond net in place?', LONG), c.messages[1]!] } }), { ...tallCard(w), ...base(threadId(w, WHOLE), `Bulb order whole ${w}`), messages: [message(msg(w, WHOLE, 'short'), 1, 30, 'How do the rows go by the wall?', LONG)] }]).concat(PAIR.map(pairCard)))
+  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [nodeCard(w, WALK, `Planting day ${w}`), nodeCard(w, ANSWERED, `Digging day ${w}`), readCard(w, JOINS, 'Watering can'), nodeCard(w, REPLY, `Watering plan ${w}`), asideCard(w), headCard(w), doneCard(w), readCard(w, ANEW, 'Gate hinge', 2), readCard(w, ONE, 'Pond net'), readCard(w, TWO, 'Pond pump', 2), readCard(w, KEPT, 'Pond fence', 2), tallCard(w), readCard(w, WORDS, 'Pond heater', 2), readCard(w, LAST, 'Pond light', 2), readCard(w, SENT, 'Pond cover', 2), readCard(w, ON, 'Pond steps', 2), ...CHANGES.map((n) => ({ ...readCard(w, n, `Pond path ${n}`), reply: 'The path is raked.', replyIs: 'reply', replyAt: at(5) })), ...[ALL, ASKED, CLEARED].map((n) => ({ ...tallCard(w), ...base(threadId(w, n), `Bulb rows ${n} ${w}`), messages: tallCard(w).messages.map((m, i) => ({ ...m, id: msg(w, n, i ? 'long' : 'short') })) })), readCard(w, SHORT, 'Pond gate', 2), ...ASKS.map((n) => { const c = readCard(w, n, `Pond pipe ${n}`, 2); return { ...c, messages: [message(msg(w, n, 'short'), 1, 30, 'Is the pond net in place?', LONG), c.messages[1]!] } }), { ...tallCard(w), ...base(threadId(w, WHOLE), `Bulb order whole ${w}`), messages: [message(msg(w, WHOLE, 'short'), 1, 30, 'How do the rows go by the wall?', LONG)] }]).concat(PAIR.map(pairCard)))
   writeLeadThreads(walnutHome, lead.below, WIDTHS.map(belowCard))
   await send(request, 'patch', `/api/tasks/${lead.below}`, { threads_on: true })
   // The lead's own session, on the stand-in CLI: where his replies go.
@@ -948,24 +948,14 @@ for (const width of WIDTHS) {
     await expect(ackKey(box), 'greyed: its room kept, no key').toBeHidden()
     await expect.poll(async () => ((await stored(request, lead.task, id)) as unknown as typeof t).entriesRead?.description, { timeout: 30_000 }).toBe(t.replyAt)
   })
-  test(`${width}: an answer that comes as he types his decision in words stays unread, beside the decision he answered`, async ({ page, request }) => {
-    const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
-    const id = threadId(width, ANSWERED), card = await openCard(page, width, id), mine = msg(width, ANSWERED, 'mine')
-    const said = `${fixtureRoot}/can-${width}-${STAMP}.txt`, answer = 'The neighbour brings the can at nine.', words = 'Saturday, if it stays dry.'
-    fs.writeFileSync(said, [`<walnut-card open="${id}"/>`, answer, `<walnut-card thread="${id}" state="update" latest="The can is coming"/>`].join('\n'))
-    await bring(boxOf(card, mine), 'end')
-    await replyKey(boxOf(card, mine)).click()
-    await replyField(boxOf(card, mine)).fill(`chunk-delay:300 stream-partial-sayfile:${said}`)
-    await page.keyboard.press('Enter')
-    await expect(replyField(boxOf(card, mine))).toHaveCount(0, { timeout: 30_000 })
-    const decision = decisionBox(card)
+  test(`${width}: an answer that comes on the card as he types his decision stays unread, beside the decision he answered`, async ({ page, request }) => {
+    const id = threadId(width, ANSWERED), card = await openCard(page, width, id), words = 'Saturday, if it stays dry.'
+    const decision = decisionBox(card), came = boxOf(card, msg(width, JOINS, 'short'))
     await bring(decision, 'end')
     await replyKey(decision).click()
     await replyField(decision).pressSequentially('Saturday')
-    await expect.poll(async () => JSON.stringify(await stored(request, lead.task, id)).includes(answer), { timeout: 60_000 }).toBe(true)
-    await expect(card.getByText(answer).first()).toBeAttached({ timeout: 30_000 })
-    const came = card.locator('[data-testid="org-thread-entry"]').filter({ hasText: answer }).first()
-    await expect(ackKey(came), 'to read before he sends').toBeVisible({ timeout: 30_000 })
+    await send(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${threadId(width, JOINS)}`, { merge_into: id })
+    await expect(ackKey(came), 'on the card, to read, before he sends').toBeVisible({ timeout: 30_000 })
     await replyField(decision).focus()
     await page.keyboard.press('End')
     await page.keyboard.type(words.slice('Saturday'.length))
@@ -973,9 +963,10 @@ for (const width of WIDTHS) {
     await answered(request, lead.task, id, words)
     await afterRest(page)
     await still(page, card, 'came-as-he-decided', width)
-    await expect(ackKey(came), 'he had not seen it when he began: his to acknowledge').toBeVisible()
-    const m = (await stored(request, lead.task, id)).messages.find((x) => JSON.stringify(x).includes(answer))!
-    expect(m.readAt, 'and unread in the store').toBeUndefined()
+    await expect(ackKey(came), 'it was not there as he began: his to acknowledge').toBeVisible()
+    const t = await stored(request, lead.task, id)
+    expect(t.messages.find((x) => x.id === msg(width, JOINS, 'short'))!.readAt, 'unread in the store').toBeUndefined()
+    expect(t.messages.find((x) => x.id === msg(width, ANSWERED, 'short'))!.readAt, 'and what stood there is read').toBeDefined()
   })
   // 2026-12-23, QA: Clear all pressed at the end of a long greyed answer took the next one, in view, 2200 px up.
   test(`${width}: Clear all folds a long greyed message, and the next one stays where he reads it`, async ({ page }) => {
