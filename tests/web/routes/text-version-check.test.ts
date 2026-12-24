@@ -16,6 +16,8 @@ import request from 'supertest';
 import { tasksRouter } from '../../../src/web/routes/tasks.js';
 import { sessionsRouter } from '../../../src/web/routes/sessions.js';
 import { sessionLifecycleV1Router } from '../../../src/web/routes/session-lifecycle-v1.js';
+import { taskV1Router } from '../../../src/web/routes/task-v1.js';
+import { apiV1Router } from '../../../src/web/routes/api-v1.js';
 import { errorHandler } from '../../../src/web/middleware/error-handler.js';
 import { addTask, getTask, updateNote, _resetForTesting } from '../../../src/core/task-manager.js';
 import { closeDb } from '../../../src/core/task-db.js';
@@ -31,6 +33,8 @@ app.use(express.json());
 app.use('/api/tasks', tasksRouter);
 app.use('/api/sessions', sessionsRouter);
 app.use('/api/v1', sessionLifecycleV1Router);
+app.use('/api/v1', taskV1Router);
+app.use('/api/v1', apiV1Router);
 app.use(errorHandler);
 
 const reset = async () => {
@@ -47,22 +51,29 @@ afterEach(reset);
 const SID = 'text-version-session';
 /** One text of each kind: how it is saved, and how it is read back. */
 interface Kind { save: (text: string, expectedHash?: string) => Promise<{ status: number; body: Record<string, unknown> }>; now: () => Promise<string> }
-const KINDS: Record<string, () => Promise<Kind>> = {
-  ...Object.fromEntries((['note', 'description', 'summary'] as const).map((field) => [`a task's ${field}`, async () => {
+const KINDS: Record<string, () => Promise<Kind>> = Object.fromEntries((['/api', '/api/v1'] as const).flatMap((api) => [
+  ...(['note', 'description', 'summary'] as const).map((field) => [`a task's ${field} through PUT ${api}`, async () => {
     const { task } = await addTask({ title: 'A task' });
     return {
-      save: async (content: string, expectedHash?: string) => request(app).put(`/api/tasks/${task.id}/${field}`).send({ content, expectedHash }),
+      save: async (content: string, expectedHash?: string) => request(app).put(`${api}/tasks/${task.id}/${field}`).send({ content, expectedHash }),
       now: async () => (await getTask(task.id))[field] ?? '',
     };
-  }])),
-  'a session note': async () => {
+  }] as const),
+  [`a session note through ${api}`, async () => {
     await createSessionRecord(SID, (await addTask({ title: 'A task' })).task.id, 'P');
     return {
-      save: async (human_note, expectedHash) => request(app).patch(`/api/sessions/${SID}`).send({ human_note, expectedHash }),
+      save: async (human_note: string, expectedHash?: string) => request(app).patch(`${api}/sessions/${SID}`).send({ human_note, expectedHash }),
       now: async () => (await getSessionByClaudeId(SID))?.human_note ?? '',
     };
-  },
-};
+  }] as const,
+  ...(api === '/api/v1' ? [['a task\'s description through PATCH /api/v1', async () => {
+    const { task } = await addTask({ title: 'A task' });
+    return {
+      save: async (description: string, expectedHash?: string) => request(app).patch(`/api/v1/tasks/${task.id}`).send({ description, expectedHash }),
+      now: async () => (await getTask(task.id)).description ?? '',
+    };
+  }] as const] : []),
+]));
 
 describe.each(Object.keys(KINDS))('%s', (name) => {
   let kind: Kind;
@@ -79,11 +90,13 @@ describe.each(Object.keys(KINDS))('%s', (name) => {
     await kind.save('from the agent');
     const res = await kind.save('mine', computeContentHash('old'));
     expect(res.status).toBe(409);
-    expect(res.body).toMatchObject({ code: 'conflict', currentHash: computeContentHash('from the agent'), serverContent: 'from the agent' });
+    // /api/v1 keeps its own error shape: the code inside `error`, the rest beside it.
+    expect(typeof res.body.error === 'string' ? res.body.code : (res.body.error as { code?: string }).code).toBe('conflict');
+    expect(res.body).toMatchObject({ currentHash: computeContentHash('from the agent'), serverContent: 'from the agent' });
     expect(await kind.now()).toBe('from the agent');
   });
 
-  it('is written as before when it names no version', async () => {
+  it('is written as before when it names no version, as an app from before versions saves it', async () => {
     await kind.save('old');
     expect((await kind.save('mine')).status).toBe(200);
     expect((await kind.save('mine again', '')).status).toBe(200);
@@ -107,12 +120,24 @@ describe.each(Object.keys(KINDS))('%s', (name) => {
   });
 });
 
-it('a task\'s save answers with the hash of the text as stored', async () => {
+it.each(['/api', '/api/v1'])('a task\'s save through %s answers with the hash of the text as stored', async (api) => {
   const { task } = await addTask({ title: 'A task' });
   for (const field of ['note', 'description', 'summary'] as const) {
-    const res = await request(app).put(`/api/tasks/${task.id}/${field}`).send({ content: `${field}\n` });
+    const res = await request(app).put(`${api}/tasks/${task.id}/${field}`).send({ content: `${field}\n` });
+    expect(res.body.task.id).toBe(task.id);
     expect(res.body.contentHash).toBe(computeContentHash((await getTask(task.id))[field]!));
   }
+});
+
+it('a v1 PATCH refused for its description writes none of its fields; without a description it answers no hash', async () => {
+  const { task } = await addTask({ title: 'A task' });
+  await request(app).put(`/api/tasks/${task.id}/description`).send({ content: 'from the agent' });
+  const patch = (body: Record<string, unknown>) => request(app).patch(`/api/v1/tasks/${task.id}`).send(body);
+  expect((await patch({ title: 'Renamed', description: 'mine', expectedHash: computeContentHash('old') })).status).toBe(409);
+  expect(await getTask(task.id)).toMatchObject({ title: 'A task', description: 'from the agent' });
+  const ok = await patch({ description: 'mine', expectedHash: computeContentHash('from the agent') });
+  expect(ok.body.contentHash).toBe(computeContentHash('mine'));
+  expect((await patch({ priority: 'important' })).body).not.toHaveProperty('contentHash');
 });
 
 it('a note written by an agent between the read and the save is not taken out', async () => {
@@ -167,14 +192,5 @@ describe('a session patch', () => {
     const res = await request(app).patch(`/api/sessions/${SID}`).send({ human_note: 'mine', thread_anchors: [], expectedHash: computeContentHash('from the agent') });
     expect(res.status).toBe(400);
     expect((await getSessionByClaudeId(SID))?.human_note).toBe('from the agent');
-  });
-
-  it('through /api/v1 takes the version too, in its own error shape; without one it writes as before', async () => {
-    const refused = await request(app).patch(`/api/v1/sessions/${SID}`).send({ human_note: 'mine', expectedHash: computeContentHash('old') });
-    expect(refused.status).toBe(409);
-    expect(refused.body.error).toMatchObject({ code: 'conflict' });
-    const plain = await request(app).patch(`/api/v1/sessions/${SID}`).send({ human_note: 'mine' });
-    expect(plain.status).toBe(200);
-    expect((await getSessionByClaudeId(SID))?.human_note).toBe('mine');
   });
 });

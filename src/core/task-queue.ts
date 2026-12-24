@@ -52,7 +52,7 @@ import type { TaskOp } from './task-outbox.js';
 import { personWrote, type TaskWriter } from './user-ask-park.js';
 import { QUEUEABLE_TASK_FIELDS } from '../providers/offline-host-core.js';
 import type { CarriedReport } from './offline-merge/carried-report.js';
-import { _clearCompanionBasesForTesting, companionBaseOf, forgetCompanionBases, putCompanionBases } from './companion-bases.js';
+import { _clearCompanionBasesForTesting, companionBaseOf, forgetCompanionBases, putCompanionBases, wholeBaseRow, writtenBaseRow } from './companion-bases.js';
 import { COMPANION_TASK_FIELDS } from './offline-merge/companion-task-fields.js';
 import { macMergesCompanionFields } from './companion-journal.js';
 
@@ -197,7 +197,7 @@ function releaseLive(id: string): void {
  */
 export function noteKnownTaskRows(rows: readonly Task[], skipped: readonly string[] = []): void {
   const held = new Set(skipped);
-  putCompanionBases(rows.filter((t) => t && typeof t.id === 'string' && !held.has(t.id) && !liveInFlight.has(t.id)).map((t) => ({ id: t.id, row: baseRowOf(t) })));
+  putCompanionBases(rows.filter((t) => t && typeof t.id === 'string' && !held.has(t.id) && !liveInFlight.has(t.id)).map((t) => ({ id: t.id, row: wholeBaseRow(baseRowOf(t)) })));
 }
 
 /** These tasks are gone here: their bases go with them (not one whose live op is on its way). */
@@ -236,7 +236,7 @@ export function companionFieldWrites(task: Task, touched: readonly string[] | un
     }
     return out;
   } finally {
-    putCompanionBases([{ id: task.id, row: baseRowOf(task) }]);
+    putCompanionBases([{ id: task.id, row: writtenBaseRow(baseRowOf(task), touched ?? [], known) }]);
   }
 }
 

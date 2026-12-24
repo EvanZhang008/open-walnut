@@ -103,6 +103,38 @@ export function companionBaseOf(id: string): Record<string, unknown> | undefined
   }
 }
 
+const TEXTS = ['description', 'note', 'summary'] as const
+/** In a base row: its texts known in full, from the leader's own row or written here. */
+const WHOLE = '_whole'
+
+/** A base row as the leader's copy has it: every text in full. */
+export function wholeBaseRow(row: Record<string, unknown>): Record<string, unknown> {
+  return { ...row, [WHOLE]: [...TEXTS] }
+}
+
+/** A base row after a write here to `written`: those texts are in full, and the ones `known` had that did not change. */
+export function writtenBaseRow(row: Record<string, unknown>, written: readonly string[], known: Record<string, unknown> | undefined): Record<string, unknown> {
+  return { ...row, [WHOLE]: TEXTS.filter((f) => written.includes(f) || isWhole(known, f, row[f])) }
+}
+
+function isWhole(base: Record<string, unknown> | undefined, field: string, now: unknown): boolean {
+  const whole = base?.[WHOLE]
+  return Array.isArray(whole) && whole.includes(field) && (base?.[field] ?? '') === (now ?? '')
+}
+
+/**
+ * The version a save of a task's text names (text-version.ts), when this box can judge it: a replica only on
+ * a text it knows in full, from the leader's copy or a write of that very field here. A row from an older
+ * leader's list can hold a text cut short or none, which is no other writer's (and another field written
+ * here makes it no fuller): such a save is taken as one that names no version.
+ */
+export async function versionJudgedHere(idRef: string, field: (typeof TEXTS)[number], expectedHash: unknown): Promise<unknown> {
+  if (expectedHash === undefined || !(await import('./server-role.js')).isFollower()) return expectedHash
+  const task = await (await import('./task-manager.js')).getTask(idRef)
+  if (isWhole(companionBaseOf(task.id), field, task[field])) return expectedHash
+  return await (await import('./replication/task-replica-store.js')).taskReplicaHoldsRow(task.id) ? expectedHash : undefined
+}
+
 /** The tasks are gone here (deleted, or removed by the copy): no base kept for them. */
 export function forgetCompanionBases(ids: readonly string[]): void {
   if (ids.length === 0) return

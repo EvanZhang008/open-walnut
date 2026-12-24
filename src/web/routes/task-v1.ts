@@ -40,6 +40,9 @@
 
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { sendV1Error as sendError } from './v1-control-relay.js'
+import { TextMovedError } from '../../core/text-version.js'
+import { computeContentHash } from '../../utils/file-ops.js'
+import { versionJudgedHere } from '../../core/companion-bases.js'
 import { markRuleRefusal } from '../middleware/rule-refusal.js'
 import { log } from '../../logging/index.js'
 import { matchParentRef, refNamesId } from '../../lib/id-ref.js'
@@ -79,6 +82,12 @@ function paramStr(v: string | string[] | undefined): string {
  */
 function sendTaskManagerError(res: Response, err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err)
+  // A save that names the text it was made from (`expectedHash`), refused: with the text there now.
+  if (err instanceof TextMovedError) {
+    const { code, ...now } = err.answer
+    sendError(res, 409, code, msg, now)
+    return true
+  }
   if (/No task found matching/i.test(msg) || /^Task not found/i.test(msg)) {
     sendError(res, 404, 'not_found', msg)
     return true
@@ -815,6 +824,9 @@ taskV1Router.post('/tasks/:id/notes', async (req: Request, res: Response, next: 
   }
 })
 
+// The three setters below take an optional `expectedHash` (core/text-version.ts), as the /api ones do: a
+// save made from another text than the one there now is a 409 with that one. An app from before it names
+// none and is written as before. Each answers with the `contentHash` of the text as stored.
 // PUT /api/v1/tasks/:id/note — replace the entire note.
 taskV1Router.put('/tasks/:id/note', async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -823,7 +835,8 @@ taskV1Router.put('/tasks/:id/note', async (req: Request, res: Response, next: Ne
     if (content === null) return
     const { updateNote } = await import('../../core/task-manager.js')
     try {
-      res.json(await updateNote(id, content))
+      const result = await updateNote(id, content, { expectedHash: await versionJudgedHere(id, 'note', req.body.expectedHash) })
+      res.json({ ...result, contentHash: computeContentHash(result.task.note ?? '') })
     } catch (err) {
       if (sendTaskManagerError(res, err)) return
       throw err
@@ -841,7 +854,8 @@ taskV1Router.put('/tasks/:id/description', async (req: Request, res: Response, n
     if (content === null) return
     const { updateDescription } = await import('../../core/task-manager.js')
     try {
-      res.json(await updateDescription(id, content))
+      const result = await updateDescription(id, content, await versionJudgedHere(id, 'description', req.body.expectedHash))
+      res.json({ ...result, contentHash: computeContentHash(result.task.description ?? '') })
     } catch (err) {
       if (sendTaskManagerError(res, err)) return
       throw err
@@ -863,7 +877,8 @@ taskV1Router.put('/tasks/:id/summary', async (req: Request, res: Response, next:
     // A resolved session caller is the writer; a person or an unresolved header leaves it unknown.
     const sessionId = await trustedCallerSessionId((Array.isArray(raw) ? raw[0] : raw)?.trim() || undefined)
     try {
-      res.json(await updateSummary(id, content, { sessionId }))
+      const result = await updateSummary(id, content, { sessionId, expectedHash: await versionJudgedHere(id, 'summary', req.body.expectedHash) })
+      res.json({ ...result, contentHash: computeContentHash(result.task.summary ?? '') })
     } catch (err) {
       if (sendTaskManagerError(res, err)) return
       throw err

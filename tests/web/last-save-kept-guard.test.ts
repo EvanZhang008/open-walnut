@@ -136,6 +136,25 @@ describe('the last save of a text is kept until the server has it', () => {
     ]);
   });
 
+  // The server's side of the same class: an app names the version, so every route that saves one of these
+  // texts hands it on. 2026-12-24: the /api/v1 routes the phone uses took none, and wrote over an agent's text.
+  it('every route that saves one of these texts takes the version', () => {
+    const dir = path.resolve(ROOT, '../../src/web/routes');
+    const saves = fs.readdirSync(dir).filter((f) => f.endsWith('.ts')).flatMap((f) => {
+      const src = fs.readFileSync(path.join(dir, f), 'utf8').replace(/^\s*(?:\/\/|\*).*$/gm, '');
+      return [...src.matchAll(/\b(updateNote|updateDescription|updateSummary|patchSession|compareAndSetNote)\((?!\))(.*)$/gm)].map((m) => ({ f, call: m[1]!, args: m[2]! }));
+    });
+    expect(saves.length).toBeGreaterThan(8);
+    // A session patch goes whole (its body, or the patch with its version), and the core judges it.
+    const unversioned = saves.filter(({ args }) => !/\bexpectedHash\b|\bversioned\b|\breq\.body\b/.test(args));
+    expect(unversioned, 'pass expectedHash (src/core/text-version.ts) and answer its 409 with serverContent').toEqual([]);
+    // A patch kept for the Mac names the note it was made from (src/core/sessions/kept-session-patch.ts).
+    const kept = ['../routes/session-lifecycle-v1.ts', '../../core/session-channel/companion-host-ops.ts']
+      .flatMap((f) => [...fs.readFileSync(path.resolve(dir, f), 'utf8').matchAll(/\bkeepSessionPatch\((.*)$/gm)].map((m) => m[1]!));
+    expect(kept.length).toBe(2);
+    expect(kept.filter((a) => !/\bexpectedHash\b/.test(a))).toEqual([]);
+  });
+
   it('a kept one swallows no failure of a save', () => {
     for (const [f, how] of Object.entries(KNOWN)) {
       if (how !== 'kept') continue;

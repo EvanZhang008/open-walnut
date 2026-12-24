@@ -2542,7 +2542,18 @@ prefix → `400 bad_request`, unknown → `404 not_found`.
   below the note's `## Kept Entries` header (added the first time), the part
   of a note the turn-end summary never rewrites.
 - `PUT /api/v1/tasks/:id/note` | `/description` | `/summary` body
-  `{ "content" }` → `200 { "task" }` — replaces that field.
+  `{ "content", "expectedHash"? }` → `200 { "task", "contentHash" }` — replaces
+  that field.
+  - `expectedHash` (optional, additive, 2026-12): the text the edit was made
+    from, as the first 12 hex digits of its sha256 (UTF-8; `""` for no text).
+    Another text there now → `409 conflict` with `currentHash` and
+    `serverContent` beside `error`, and nothing is written: merge, then save
+    again with `currentHash`. Without it the save replaces whatever is there.
+  - `contentHash` (additive, 2026-12): the hash of the text as stored, which
+    can differ from the one sent (a masked secret). Use it for the next save.
+  - `PATCH /api/v1/tasks/:id` with `description` takes the same `expectedHash`
+    and answers the same `contentHash` or 409; refused, none of its fields is
+    written.
 - `PUT /api/v1/tasks/:id/depends-on` body `{ "depends_on": [ids] }` →
   `200 { "task" }`; a cycle → `409 conflict` + `task_id`/`dep_id`.
 - `PATCH /api/v1/tasks/reorder` body `{ "project", "taskIds" }` →
@@ -4610,6 +4621,12 @@ an id outside `[A-Za-z0-9_-]`.
   required. Archiving clears the owning task's session slots; archiving a
   terminal-state session is tolerated; a live mode switch that the CLI rejects
   → `409 conflict`.
+  - Optional (additive, 2026-12): `"expectedHash"` with `"human_note"`, the note
+    it was made from (as on `PUT /tasks/:id/note`). Another note there now →
+    `409 conflict` with `currentHash` and `serverContent` beside `error`. Not
+    together with `mode`, `thread_anchors` or `thread_meta` (`400`). While the
+    Mac is away the companion takes the patch (`queued: true`), and the Mac
+    later keeps both writers' words in the note.
   - Optional (additive, 2026-09): `"thread_anchors"` (the whole anchor list,
     same rules as `PATCH /api/sessions/:id`) and `"thread_meta"`, a list of
     per-question entries `{ "headId", "status"?, "title"?, "titleSource"?,

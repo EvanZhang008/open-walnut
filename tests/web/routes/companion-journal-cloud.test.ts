@@ -442,4 +442,14 @@ describe('a restart', () => {
     expect(recordsFor(B)).toHaveLength(1)
     expect(recordsFor(B)[0].fields).toMatchObject({ title: { base: 'Acme beta, edited away', value: 'Acme beta, edited again' } })
   })
+
+  it('a task text saved with the version it was made from is judged here, and goes to the Mac with that text', async () => {
+    const save = (content: string, from: string) => call(`/api/v1/tasks/${B}/description`, { method: 'PUT', body: JSON.stringify({ content, expectedHash: sha(from).slice(0, 12) }) })
+    expect(await save('Ask for a quote', '')).toMatchObject({ status: 200, body: { contentHash: sha('Ask for a quote').slice(0, 12) } })
+    const rec = await waitFor(() => recordsFor(B).find((r) => (r.fields as Record<string, unknown>).description), 'the description of B in the journal')
+    expect(rec.fields).toMatchObject({ description: { base: '', value: 'Ask for a quote' } })
+    expect(await save('mine', 'an older text')).toMatchObject({
+      status: 409, body: { error: { code: 'conflict' }, currentHash: sha('Ask for a quote').slice(0, 12), serverContent: 'Ask for a quote' },
+    })
+  })
 })

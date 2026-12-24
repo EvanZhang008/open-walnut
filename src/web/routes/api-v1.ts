@@ -3247,7 +3247,8 @@ apiV1Router.post('/tasks', async (req: Request, res: Response, next: NextFunctio
 
 // PATCH /api/v1/tasks/:id — update task fields from mobile (additive).
 // Allowed fields: { status?, phase?, wait_until?, priority?, due_date?, start_date?, end_date?,
-// project?, title?, description?, tags?, unread? }.
+// project?, title?, description?, tags?, unread? }. `expectedHash?`: the description this one was made
+// from; another one there now is a 409 with it, and nothing of the PATCH is written (core/text-version.ts).
 // Same core path as the web PATCH (updateTask with source 'api' + asyncPush) so
 // hooks/emits/terminal-phase-guard semantics are identical — updateTask emits
 // TASK_UPDATED internally, which on a REPLICA also feeds the task outbox (the
@@ -3269,7 +3270,7 @@ apiV1Router.patch('/tasks/:id', async (req: Request, res: Response, next: NextFu
     const { status, phase, wait_until: waitUntilRaw, priority, due_date: dueDate, start_date: startDate, end_date: endDateRaw,
       project, title, description, tags,
       unread, parent_task_id: parentTaskId, watched_at: watchedAt, background_at: backgroundAt, threads_on: threadsOn,
-      threads_only: threadsOnly, director: directorRaw } = (req.body ?? {}) as {
+      threads_only: threadsOnly, director: directorRaw, expectedHash } = (req.body ?? {}) as {
       status?: unknown
       phase?: unknown
       wait_until?: unknown
@@ -3288,6 +3289,7 @@ apiV1Router.patch('/tasks/:id', async (req: Request, res: Response, next: NextFu
       threads_on?: unknown
       threads_only?: unknown
       director?: unknown
+      expectedHash?: unknown
     }
     // Reassignable: clearing start_date cascades an end_date clear (below).
     let endDate = endDateRaw
@@ -3689,7 +3691,8 @@ apiV1Router.patch('/tasks/:id', async (req: Request, res: Response, next: NextFu
       if (description !== undefined) {
         // description is not an UpdateTaskInput field — it has its own setter
         // (plugin content validation + push + TASK_UPDATED emit).
-        const result = await tm.updateDescription(id, description as string)
+        const { versionJudgedHere } = await import('../../core/companion-bases.js')
+        const result = await tm.updateDescription(id, description as string, await versionJudgedHere(id, 'description', expectedHash))
         updated = result.task
       }
       if (Object.keys(patch).length > 0) {
@@ -3769,6 +3772,7 @@ apiV1Router.patch('/tasks/:id', async (req: Request, res: Response, next: NextFu
       // `title_shortened_from` (additive): the long title the session sent.
       res.json({
         task: projectTask(updated),
+        ...(description !== undefined ? { contentHash: computeContentHash(updated.description ?? '') } : {}),
         ...(userSaid ? { userSaid } : {}),
         ...(titleShortenedFrom ? { title_shortened_from: titleShortenedFrom } : {}),
         ...(placement ? { placement } : {}),
@@ -3776,6 +3780,12 @@ apiV1Router.patch('/tasks/:id', async (req: Request, res: Response, next: NextFu
       })
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
+      const { TextMovedError } = await import('../../core/text-version.js')
+      if (err instanceof TextMovedError) {
+        const { code, ...now } = err.answer
+        sendError(res, 409, code, msg, now)
+        return
+      }
       // The leader link, when it changed between the check above and the write.
       if (/^Parent task not found/.test(msg)) {
         sendError(res, 404, 'parent_not_found', msg)

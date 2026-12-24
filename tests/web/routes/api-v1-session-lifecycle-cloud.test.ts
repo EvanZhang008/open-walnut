@@ -388,6 +388,15 @@ describe('PATCH fast-accept (metadata patches survive a dead bridge)', () => {
     expect(JSON.parse(queued[0]!).patch).toEqual({ human_note: 'n' })
   })
 
+  it('a note the Mac refused over the relay is answered with the note there now', async () => {
+    bridgeRequestMock
+      .mockResolvedValueOnce({ ok: false, error: 'The text was changed elsewhere', errorKind: 'conflict', errorCode: 'conflict' })
+      .mockResolvedValueOnce({ ok: true, result: { session: { claudeSessionId: SID, human_note: 'from the Mac' } } })
+    const res = await request(createApp()).patch(`/api/v1/sessions/${SID}`).send({ human_note: 'mine', expectedHash: 'abc' })
+    expect(res.status).toBe(409)
+    expect(res.body).toEqual({ error: { code: 'conflict', message: 'The text was changed elsewhere' }, currentHash: expect.stringMatching(/^[0-9a-f]{12}$/), serverContent: 'from the Mac' })
+  })
+
   it('a kept note goes to the Mac with the note it was made from: the one this box shows, its own kept edit first', async () => {
     sessionCopy = [{ claudeSessionId: SID, human_note: 'old' }]
     bridgeRequestMock.mockRejectedValue(new BridgeOfflineError('__local__'))

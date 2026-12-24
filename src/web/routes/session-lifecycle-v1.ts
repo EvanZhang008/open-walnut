@@ -36,6 +36,7 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import { CLOUD_MODE } from '../../constants.js'
 import { isCompanion } from '../../core/server-role.js'
 import { log } from '../../logging/index.js'
+import { computeContentHash } from '../../utils/file-ops.js'
 import { relayControlAction, sendV1Error as sendError, v1ErrorCode } from './v1-control-relay.js'
 import { isImageAttachError } from './images.js'
 import { markHandledFailure } from '../middleware/handled-failure.js'
@@ -65,7 +66,9 @@ async function sendLocalError(res: Response, next: NextFunction, err: unknown): 
     // A host that is not answering now is the designed degraded answer
     // (core/hosts/remote-read-bound.ts), never an endpoint incident card.
     if (code === 'host_reconnecting') markHandledFailure(res)
-    sendError(res, err.statusCode, code, err.message)
+    // A note made from another one than the one there now: the writer needs that one to keep both.
+    const { currentHash, serverContent } = err.extra ?? {}
+    sendError(res, err.statusCode, code, err.message, typeof serverContent === 'string' ? { currentHash, serverContent } : undefined)
     return
   }
   next(err)
@@ -161,6 +164,19 @@ const RESERVED_SESSION_SUBPATHS = new Set(['list-dirs', 'recent', 'summaries'])
 async function noteHere(sessionId: string): Promise<{ human_note?: string }> {
   const note = await (await import('../../core/control-queue.js')).sessionNoteHere(sessionId)
   return note === undefined ? {} : { human_note: note }
+}
+
+/**
+ * The note there now, for a 409 the Mac gave over the relay: the relay carries a refusal's code and words
+ * only, so the note is read after it. Nothing when it cannot be read: the 409 stands without it.
+ */
+async function noteOnMac(sessionId: string): Promise<{ currentHash: string; serverContent: string } | undefined> {
+  const { callPrimaryControl } = await import('./v1-control-relay.js')
+  const reply = await callPrimaryControl('detail', sessionId, undefined, 10_000)
+  if (!reply.ok) return undefined
+  const note = (reply.result.session as { human_note?: unknown } | undefined)?.human_note
+  const serverContent = typeof note === 'string' ? note : ''
+  return { currentHash: computeContentHash(serverContent), serverContent }
 }
 
 /**
@@ -390,7 +406,8 @@ sessionLifecycleV1Router.patch('/sessions/:id', async (req: Request, res: Respon
         return
       }
       // Domain error: the primary RAN the patch and refused — verbatim passthrough.
-      sendError(res, reply.failure.status, reply.failure.code, reply.failure.message)
+      sendError(res, reply.failure.status, reply.failure.code, reply.failure.message,
+        versioned !== patch && reply.failure.status === 409 && reply.failure.code === 'conflict' ? await noteOnMac(sessionId) : undefined)
       return
     }
     const { patchSession } = await import('../../core/sessions/session-lifecycle.js')

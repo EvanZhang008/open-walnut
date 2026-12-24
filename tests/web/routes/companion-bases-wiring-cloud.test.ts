@@ -37,7 +37,7 @@ import { startServer, stopServer } from '../../../src/web/server.js'
 import { _resetDeviceAuthForTesting } from '../../../src/core/device-auth.js'
 import { postToCloudReplica } from '../../../src/core/cloud-ingest.js'
 import { syncTaskReplica } from '../../../src/core/replication/task-replica.js'
-import { _closeCompanionBasesForTesting } from '../../../src/core/companion-bases.js'
+import { _clearCompanionBasesForTesting, _closeCompanionBasesForTesting } from '../../../src/core/companion-bases.js'
 import * as tm from '../../../src/core/task-manager.js'
 import type { TaskOp } from '../../../src/core/task-outbox.js'
 import type { Task } from '../../../src/core/types.js'
@@ -136,5 +136,18 @@ describe('the bases of the companion\'s queued writes, through the real wiring (
     expect(edit.status).toBe(200)
     const op = await queuedUpdate(id, 'title')
     expect(op.fields?.title).toMatchObject({ base: 'Acme launch checklist', value: 'Acme launch checklist v2' })
+  })
+
+  it('a text\'s version is judged on the copied text or one written here, never on a row another field was written to', async () => {
+    const save = (content: string, from: string) => phone('/api/v1/tasks/mbase01-aaaa/description', { method: 'PUT', body: { content, expectedHash: sha(from).slice(0, 12) } })
+    // Copied from the Mac, then its title written here (the first test): the description is still the Mac's.
+    expect((await save('mine', 'an older text')).status).toBe(409)
+    // A row from an older Mac's list holds it cut short; a title written here makes it no fuller.
+    _clearCompanionBasesForTesting()
+    expect((await phone('/api/tasks/mbase01-aaaa', { method: 'PATCH', body: { title: 'Marina harbour plan, phase three' } })).status).toBe(200)
+    await queued((o): o is UpdateOp => o.type === 'update' && o.fields?.title?.value === 'Marina harbour plan, phase three', 'the second title')
+    expect((await save('From the Mac, and mine.', 'From the Mac. The part the list cut off.')).status).toBe(200)
+    await queuedUpdate('mbase01-aaaa', 'description')
+    expect(await save('over it', 'an older text')).toMatchObject({ status: 409, json: { serverContent: 'From the Mac, and mine.' } })
   })
 })
