@@ -11,7 +11,13 @@
  *    fold came apart.
  *  - B2: a thread asking ANOTHER decision of the same subject holds nothing: the teammate's ask
  *    stays visible. Shared words were enough before ("two metres tall or three" and "the gate green
- *    or brown").
+ *    or brown"). Since 2026-12-24 one kind of teammate is the exception, and only while the standing
+ *    pass and its telling are on: one that NAMED the holder (decision_owner) stays behind it until the
+ *    pass has read the two asks by meaning. That day the holder asked its one decision again in other
+ *    words, on a card, and the two that had named it asked him too: he was asked one thing three times.
+ *    The bound is the pass: every ten minutes, and after three passes with no verdict its own ask is
+ *    his again (sessions/owner-reask.ts). With the pass off nobody would read them, so the old rule
+ *    holds for a pointer too (the B2 rows below run with it off).
  *  - C5: his message on another thread of the holder is no answer to it.
  *
  * The real statusOf runs pass after pass as the sync does, and the real readFoldEvidence reads the

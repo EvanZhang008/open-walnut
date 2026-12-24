@@ -337,7 +337,9 @@ describe('endedHow, pure', () => {
   it('I the same decision id in other words is the same place asking (placeKey says so)', () => {
     const m = { ask: '', with: 'n1:status:ak-1', at, node: 'n1', decision: 'ak-1', said: 'Restart the greenhouse computer tonight?' }
     expect(endedHow(m, asking('OK to reboot that machine now, while nobody is watering?', 'ak-1'), [])).toBeNull()
-    expect(endedHow(m, asking('Order a second heater for the greenhouse?', 'ak-2'), [])).toMatchObject({ how: 'changed' })
+    // Another id in other words is no end yet: it may be the same decision said anew (2026-12-24), and the pass reads that first.
+    expect(endedHow(m, asking('Order a second heater for the greenhouse?', 'ak-2'), [])).toEqual({ how: 'reasked', now: 'Order a second heater for the greenhouse?', id: 'ak-2' })
+    expect(endedHow({ ...m, apart: 'other' }, asking('Order a second heater for the greenhouse?', 'ak-2'), [])).toMatchObject({ how: 'changed' })
   })
   it('J Chinese, the same decision reworded under one id', () => {
     const m = { ask: '', with: 'n1:status:ak-1', at, node: 'n1', decision: 'ak-1', said: '\u4eca\u665a\u8981\u4e0d\u8981\u91cd\u542f\u6e29\u5ba4\u7684\u7535\u8111\uff1f' }
@@ -365,14 +367,21 @@ describe('endedHow, pure', () => {
     }
     expect(endedBody(m, endedHow(m, card(I_DO), [])!, 'Greenhouse heating', false)).not.toContain('Restart it tonight')
   })
-  it('another decision at the place is told with its words when they may be told, and without them when not', () => {
-    const m = { ask: '', with: 'n1:status:ak-1', at, node: 'n1', decision: 'ak-1', said: 'Restart the greenhouse computer tonight?' }
+  it('another decision at the place, once it was read as one, is told with its words when they may be told, and without them when not', () => {
+    const m = { ask: '', with: 'n1:status:ak-1', at, node: 'n1', decision: 'ak-1', said: 'Restart the greenhouse computer tonight?', apart: 'other' as const }
     const ended = endedHow(m, asking('Order a second heater for the greenhouse?', 'ak-2'), [])!
     expect(ended).toEqual({ how: 'changed', now: 'Order a second heater for the greenhouse?' })
     const told = endedBody(m, ended as never, 'Greenhouse heating', true)
     expect(told).toContain('asks him another decision now: "Order a second heater for the greenhouse?"')
     expect(told).toContain('say plainly that it is off')
     expect(endedBody(m, ended as never, 'Greenhouse heating', false)).not.toContain('second heater')
+    // Nobody could read it: told as that, never as another decision or as off.
+    const unread = endedBody({ ...m, apart: 'unread' }, ended as never, 'Greenhouse heating', true)
+    expect(unread).toContain('could not be read whether that is still the decision you left to it: "Order a second heater for the greenhouse?"')
+    expect(unread).toContain('task_get n1')
+    expect(unread).not.toContain('another decision')
+    expect(unread).not.toContain('it is off')
+    expect(endedBody({ ...m, apart: 'unread' }, ended as never, 'Greenhouse heating', false)).not.toContain('second heater')
     // The same decision asked at another place by now: not over, nothing to tell, and the mark is left as it is.
     const there = { node: 'n2', threadId: 'th-0b0b0b0b', title: 't', ask: 'Restart the greenhouse computer tonight?', decision: 'open', certain: false, chose: '', open: true as const, at, tasks: ['n2'] }
     expect(endedHow(m, asking('Order a second heater for the greenhouse?', 'ak-2'), [there])).toBeNull()

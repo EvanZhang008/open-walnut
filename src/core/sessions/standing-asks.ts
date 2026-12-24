@@ -27,15 +27,17 @@
  * and by the write check when it tells a writer its decision waits on him elsewhere (ask-repeat.ts
  * followPlace). On the same clock (runStandingEnded), a followed place that ended brings ONE more
  * note, the mark closed first: he answered it there (with his choice), it asks another decision now
- * (the instruction changed), or it was closed or taken back. The task then corrects whatever of its
+ * (the instruction changed; read as one), or it was closed or taken back. The task then corrects whatever of its
  * own still points him at the old ask. Within one tick of the clock, never at the instant of the
  * change; under the same switch (off: the place's end is only written to the log, and the mark stays
  * open).
  *
  * An end is only what the place's own record SHOWS (endedHow): his answer filed there, the card
- * closed or settled by its task, another decision id there, a card that only points at a task's ask,
- * the task complete. A card that moved or was merged is read where it is now (standing-follow.ts),
- * and an end note whose send fails opens the mark again. A place that could not be read, whose
+ * closed or settled by its task, a card that only points at a task's ask, the task complete. Another
+ * decision id in other words is no end by itself (`reasked`, 2026-12-24: a card filed again with a
+ * shorter question read as another decision): the mark stays until the pass read it as another
+ * decision, or could not in its tries (standing-reask.ts, `apart`). A card that moved or was merged
+ * is read where it is now (standing-follow.ts), and an end note whose send fails opens the mark again. A place that could not be read, whose
  * session runs a turn, that he snoozed or asked a question back on, or that says the same decision
  * in other words, has not ended: the mark stays. A card missing from a Threads list that came back
  * empty is not known either (a failed read can come back empty). While the same decision waits on
@@ -284,12 +286,25 @@ async function standingPass(nowMs: number): Promise<string[]> {
     const leftAlone = (t: Task) => !!t.plugin_only || quieted.has(t.id) || (orgOff && isOrgNode(t)) || !!snoozedUntil(t, now.byId, nowMs);
     // The tasks that left their decision to one whose ask changed (owner-reask.ts), first: their own ask
     // is hidden meanwhile. Telling off, none is hidden (standingPassKnownOff).
-    const samePlace = async (gives: HisAnswer, places: readonly HisAnswer[]) => (await sameAmong(gives, places, titleOf, nowMs, budget, true))?.keeps
-      ?? (places.length && places.every((k) => judged.has(pairKey(gives, k))) ? 'other' as const : null);
-    if (tell) woken.push(...await (await import('./owner-reask.js')).readMovedOwners(now, nowMs, samePlace, leftAlone, TOLD_PER_PASS));
+    const samePlace = async (gives: HisAnswer, places: readonly HisAnswer[]) => {
+      // A SAME takes two calls: with room for fewer, no verdict is no try of that ask.
+      const room = budget.calls + 1 < JUDGED_PER_PASS;
+      const hit = await sameAmong(gives, places, titleOf, nowMs, budget, true);
+      if (hit) return hit.keeps;
+      if (places.length && places.every((k) => judged.has(pairKey(gives, k)))) return 'other' as const;
+      return room ? null : 'later' as const;
+    };
+    if (tell) {
+      woken.push(...await (await import('./owner-reask.js')).readMovedOwners(now, nowMs, samePlace, leftAlone, TOLD_PER_PASS));
+      // And the followed places of other teams that ask in other words: runStandingEnded tells those.
+      await (await import('./standing-reask.js')).readMovedMarks(now, nowMs, samePlace, leftAlone);
+    }
     if (now.open.length < 2) return woken;
     const order = standingOrder(now.open);
     const asking = new Set(order.map(placeKey));
+    // The place of an open mark that asks under another id by now: still one place (a status place is keyed by its decision).
+    const askingAt = new Set(order.map((a) => `${a.node}|${a.threadId}`));
+    const stillThere = (s: StandingAsk) => asking.has(s.with) || (!s.ended && askingAt.has(`${s.node}|${s.threadId ?? ''}`));
     // A place already told to give way keeps nothing: no other place is pointed at it.
     const gaveWay = new Set(now.everything.flatMap((t) => (t.standing_asks ?? []).map((m) => m.ask).filter(Boolean)));
     let foundOff = 0;
@@ -304,7 +319,7 @@ async function standingPass(nowMs: number): Promise<string[]> {
       const mine = placeKey(gives);
       const kept = task.standing_asks ?? [];
       // Told already, and the place it was pointed at still asks: one pointer a place, never a second one at another place.
-      if (kept.some((s) => s.ask === mine && asking.has(s.with))) continue;
+      if (kept.some((s) => s.ask === mine && stillThere(s))) continue;
       const fresh = keepersFor(gives, order, now).filter((k) => !gaveWay.has(placeKey(k)) && !kept.some((s) => s.ask === mine && s.with === placeKey(k)));
       if (!fresh.length) continue;
       // Before the model is asked: a task with no session to tell is read again once it has one.
@@ -381,13 +396,16 @@ export type Ended =
   | { how: 'spoke'; at: string; chat?: true }
   | { how: 'changed'; now?: string }
   | { how: 'gone' };
+/** No end: it asks him under another id in other words (`more`: what he reads under them), and the pass has not read yet whether that is still the decision (standing-reask.ts). */
+export interface Reasked { how: 'reasked'; now: string; id?: string; more?: string }
 
 /**
  * Whether the place a mark follows ended, by what its own record shows, or null: it still asks, the
  * same decision waits on him at another place, or nothing certain is known (see the file's comment).
+ * `reasked`: it asks him, in words only a read by meaning can tell.
  * `open`: every decision waiting on him now. Pure.
  */
-export function endedHow(m: StandingAsk, place: PlaceNow, open: readonly HisAnswer[]): Ended | null {
+export function endedHow(m: StandingAsk, place: PlaceNow, open: readonly HisAnswer[]): Ended | Reasked | null {
   if (!m.node || m.ended) return null;
   const here = (a: HisAnswer) => a.node === m.node && (a.threadId || '') === (m.threadId ?? '');
   // The same decision waits on him at another place (the same id on its own node, else the same words
@@ -435,7 +453,10 @@ export function endedHow(m: StandingAsk, place: PlaceNow, open: readonly HisAnsw
       const asked = threadAskText(card)?.trim() || card.title;
       // The same decision by its id, in whatever words; with no id on either side, by the words.
       if ((m.decision && holdsDecisionId(card, m.decision)) || sameWords(m, asked)) return null;
-      return m.decision && !shownAskId(card) ? null : ends({ how: 'changed', now: asked });
+      const id = shownAskId(card);
+      if (m.decision && !id) return null;
+      if (m.apart) return ends({ how: 'changed', now: asked });
+      return answered() ?? (elsewhere && !spoke ? null : { how: 'reasked', now: asked, ...(id ? { id } : {}), ...(card.reply?.trim() ? { more: card.reply } : {}) });
     }
     // Closed, or settled by its task: over. Working: not known yet.
     return card.closed || card.state === 'answered' ? ends({ how: 'gone' }) : null;
@@ -447,7 +468,9 @@ export function endedHow(m: StandingAsk, place: PlaceNow, open: readonly HisAnsw
   const r = t.status_report;
   if (r?.state === 'needs' && r.ask?.trim()) {
     if ((m.decision && r.ask_id ? m.decision === r.ask_id : false) || sameWords(m, r.ask)) return null;
-    return m.decision && !r.ask_id ? null : over({ how: 'changed', now: r.ask });
+    if (m.decision && !r.ask_id) return null;
+    if (m.apart) return over({ how: 'changed', now: r.ask });
+    return elsewhere ? null : { how: 'reasked', now: r.ask, ...(r.ask_id ? { id: r.ask_id } : {}), ...(r.ask_more?.trim() ? { more: r.ask_more } : {}) };
   }
   // A card took the ask off the report: not known yet. Its session is in a turn: not known yet either,
   // unless he wrote in its chat since the mark (his words are there to read).
@@ -480,6 +503,13 @@ export function endedBody(m: StandingAsk, ended: Ended, keeperTitle: string, tel
       'Ask him yourself only for what his words there leave open.',
     ].join('\n');
   }
+  if (ended.how === 'changed' && m.apart === 'unread') {
+    return [
+      first,
+      `That place asks him in other words now, and it could not be read whether that is still the decision you left to it${tell && ended.now ? `: "${withoutCredentials(ended.now).replace(/\s+/g, ' ').trim().slice(0, ASK_MAX)}"` : ''}.`,
+      `Read it there (${read}). If it still asks your decision, take your own ask off him and ask that task for his answer (task_send); else ask yours yourself. You are told this once.`,
+    ].join('\n');
+  }
   return [
     first,
     ended.how === 'changed'
@@ -488,6 +518,19 @@ export function endedBody(m: StandingAsk, ended: Ended, keeperTitle: string, tel
     'If a card, a status or a reply of yours still tells him to do it, or waits for his answer to it, correct that in this turn: say plainly that it is off.',
     'If your work still needs that decision, ask it yourself: the write check tells you if another place asks it by then.',
   ].join('\n');
+}
+
+/**
+ * `task` follows the place of `m` no more: it asks the decision itself by now, at another place than
+ * the one it was told to give way at (it said how its own differs, or asked again); or its pointer is
+ * this very card, whose own note is its one note (card-answered.ts). Its ask that the note was about,
+ * still open, is a task that has not acted on the note yet, and one that is before him again since the
+ * mark is `apart` waits for its note: both keep following. Pure.
+ */
+export function followsNothing(task: Task, m: StandingAsk, now: { open: readonly HisAnswer[] }): boolean {
+  const pointed = task.status_report?.decision_owner;
+  if (m.threadId && pointed?.thread === m.threadId && pointed.taskId === m.node) return true;
+  return !m.apart && now.open.some((a) => a.node === task.id && placeKey(a) !== m.ask && sameWords(m, a.ask));
 }
 
 /** Ends found while telling is off, logged once per process. */
@@ -531,14 +574,7 @@ async function endedPass(nowMs: number): Promise<string[]> {
       if (quieted.has(task.id) || (orgOff && isOrgNode(task)) || snoozedUntil(task, now.byId, nowMs)) continue;
       for (const m of kept) {
         if (!m.node || m.ended) continue;
-        // It asks the decision itself by now, at another place than the one it was told to give way
-        // at (it said how its own differs, or asked again): it follows nothing. Its ask that the note
-        // was about, still open, is a task that has not acted on the note yet: it keeps following.
-        // One whose pointer is this very card follows it no more either: the card pointer's note is its
-        // one note (card-answered.ts).
-        const pointed = task.status_report?.decision_owner;
-        const onCard = !!m.threadId && pointed?.thread === m.threadId && pointed.taskId === m.node;
-        if (onCard || now.open.some((a) => a.node === task.id && placeKey(a) !== m.ask && sameWords(m, a.ask))) {
+        if (followsNothing(task, m, now)) {
           await write(task.id, (list) => list.map((k) => (samePlace(k, m) ? { ...k, ended: at } : k)));
           continue;
         }
@@ -547,11 +583,16 @@ async function endedPass(nowMs: number): Promise<string[]> {
         const node = there.node!;
         const keeper = now.byId.get(node);
         const place: PlaceNow = { task: keeper, ...(threads ? { threads } : {}) };
-        let ended = endedHow(there, place, now.open);
+        // Its own ask, before him again since the mark is `apart`, is not that place's decision waiting elsewhere.
+        const open = m.apart ? now.open.filter((a) => a.node !== task.id) : now.open;
+        const at0 = endedHow(there, place, open);
+        // It asks him in other words: whether that is an end is read first (standing-reask.ts).
+        if (at0?.how === 'reasked') continue;
+        let ended: Ended | null = at0;
         // Before "no answer of his is there", and for a task's own question its report no longer asks:
         // whether he wrote in that task's chat since (read only then).
         const lookChat = !!keeper && (ended ? ended.how === 'gone' || ended.how === 'changed' : !m.threadId && keeper.status_report?.state !== 'needs');
-        if (lookChat) ended = endedHow(there, { ...place, personAt: await personInputAtOf(keeper!) }, now.open);
+        if (lookChat) ended = endedHow(there, { ...place, personAt: await personInputAtOf(keeper!) }, open) as Ended | null;
         if (!ended) continue;
         if (!tell) {
           // Telling is off: the end is written down once, ids alone, and the mark stays open.
@@ -581,7 +622,7 @@ async function endedPass(nowMs: number): Promise<string[]> {
         try {
           await sendMessageToSession(target.claudeSessionId, buildWalnutMessage({
             kind: 'trigger',
-            attrs: { from: 'Walnut: the ask you left a decision to has ended', note: ended.how === 'answered' ? 'it was answered there' : ended.how === 'spoke' ? 'he wrote there' : 'it no longer asks the user that' },
+            attrs: { from: 'Walnut: the ask you left a decision to has ended', note: ended.how === 'answered' ? 'it was answered there' : ended.how === 'spoke' ? 'he wrote there' : ended.how === 'changed' && m.apart === 'unread' ? 'it asks the user in other words now' : 'it no longer asks the user that' },
             body: endedBody(there, ended, keeper?.title ?? node, words, gone ? endWords(gone) : undefined),
           }), { source: WAIT_UNTIL_SEND_SOURCE, taskId: task.id });
           woken.push(task.id);

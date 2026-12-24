@@ -10,6 +10,17 @@
  *   Allotment lead -> keeper: asks him
  *                  -> follower: "the same decision as keeper's" (same_as)
  *
+ * And the same for a place of another team, which the standing pass told a task to leave its decision to
+ * (`task.standing_asks`, standing-asks.ts, standing-reask.ts): its card filed again with another
+ * question and another id was told as ended within a minute, while it still asked him that decision.
+ *
+ *   Orchard lead -> keeper: asks him on a card, or in its status
+ *   Allotment lead -> follower: asked the same, was told by the pass, and gave way to that place
+ *
+ * Known gap, older than this file: he writes anything in the owner's chat, which is no answer to its ask,
+ * and the owner then asks in other words. The pointing task reads "answered there" and is told so once,
+ * though the owner still asks him.
+ *
  * What's real: server, task store, threads store, inbox, the report route, the store of a turn-end
  * answer, the status sync, the pass of the re-check clock. Mocked: constants, the Claude CLI (no session
  * runs), the send into a session (kept, to read the notes), and the fast model (its verdict is set).
@@ -39,7 +50,8 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
-import { writeThreadsFor } from '../../src/core/org/threads-store.js'
+import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
+import { replyOnThread } from '../../src/core/org/thread-reply.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { SessionHealthMonitor } from '../../src/core/session-health-monitor.js'
@@ -47,7 +59,7 @@ import { asksOnceOn, openAsksNow } from '../../src/core/ask-repeat.js'
 import { meaningCheckOn, setMeaningJudgeOverride } from '../../src/core/same-ask-meaning.js'
 import { readStatusReport } from '../../src/core/session-hooks/builtins.js'
 import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
-import { __resetStandingAsks, runStandingAsks, standingTellOn } from '../../src/core/sessions/standing-asks.js'
+import { __resetStandingAsks, runStandingAsks, runStandingEnded, standingTellOn } from '../../src/core/sessions/standing-asks.js'
 import { runCardAnswers } from '../../src/core/sessions/card-answered.js'
 import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
 import { sendLetter } from '../../src/core/human-inbox/store.js'
@@ -72,6 +84,7 @@ const MINE = 'The seedlings cannot be watered before you renew the permit.'
 let base = ''
 let n = 0
 let lead = ''
+let orchard = ''
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 
 async function call(method: string, p: string, body: unknown, sid?: string): Promise<{ status: number; text: string }> {
@@ -92,8 +105,8 @@ async function newSession(taskId: string, old?: string): Promise<string> {
 }
 /** The tasks of the running test: finished after it, so no ask of one test meets the same words in the next. */
 const made: string[] = []
-async function worker(title: string): Promise<Worker> {
-  const id = (await addTask({ title, project: PROJECT, parent_task_id: lead } as never)).task.id
+async function worker(title: string, team = { project: PROJECT, parent: lead }): Promise<Worker> {
+  const id = (await addTask({ title, project: team.project, parent_task_id: team.parent } as never)).task.id
   await updateTaskRaw(id, { phase: 'IN_PROGRESS', threads_on: true } as never, { source: 'test' })
   made.push(id)
   return { id, sid: await newSession(id), title }
@@ -171,6 +184,8 @@ beforeAll(async () => {
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   lead = (await ensureProjectLead(PROJECT)).id
+  orchard = (await addTask({ title: 'Orchard lead', project: 'Orchard' })).task.id
+  await updateTaskRaw(orchard, { threads_on: true, phase: 'IN_PROGRESS' } as never, { source: 'test' })
   await setSwitches({ ask_threads: true, threads_reply_tag: true, asks_once_across_org: true, asks_standing_tell: true, asks_same_by_meaning: true })
   await vi.waitFor(async () => expect(replyTagNow() && await asksOnceOn() && await standingTellOn() && await meaningCheckOn()).toBe(true), { timeout: 5000 })
 }, 120_000)
@@ -277,6 +292,8 @@ async function moved(name: string) {
   return { ...p, pointer: (await getTask(p.follower.id)).status_report!.decision_owner! }
 }
 const pass = async () => { const told = await runStandingAsks(); await settle(); return told }
+/** One tick of the re-check clock: the pass that reads, then the one that tells an end (needs-recheck.ts). */
+const tick = async () => { const told = [...await runStandingAsks(), ...await runStandingEnded()]; await settle(); return told }
 const pointerOf = async (t: Worker) => (await getTask(t.id)).status_report?.decision_owner
 
 describe('whether it is still the same decision is read by the pass', () => {
@@ -332,6 +349,42 @@ describe('whether it is still the same decision is read by the pass', () => {
     await behind(follower, keeper.id, cameUp.length)
     expect(sentTo(follower)).toHaveLength(1)
   })
+
+  it('its own ask, his again before its next turn, is on his Needs you with its buttons, though it gets no card of its own', async () => {
+    const keeper = await worker('Buttons permit')
+    await turnEnd(keeper, FIRST)
+    const follower = await worker('Buttons seedlings')
+    const r = await call('PUT', `/api/v1/tasks/${follower.id}/report`, {
+      state: 'needs', ask: MINE, same_as: keeper.id, ask_more: 'They stand in the frame. I water them as soon as you have picked; without it they dry out by Sunday.', user_kind: 'irreversible', user_kind_why: WHY,
+      ask_kind: 'single', ask_options: [{ label: 'Renew it today', recommended: true, detail: 'They are watered tonight' }, { label: 'Give the seedlings away', detail: 'The frame stays empty' }],
+    }, follower.sid)
+    expect(r.status, r.text).toBe(200)
+    await settle()
+    await behind(follower, keeper.id, cameUp.length)
+    await turnEnd(keeper, AGAIN)
+    expect(await pass()).toEqual([follower.id])
+    await onHim(follower)
+    const items = ((await getTask(follower.id)).user_status?.actions ?? []).filter((a) => a.kind === 'ask')
+    expect(items).toHaveLength(1)
+    expect(items[0]).toMatchObject({ summary: MINE, options: [{ label: 'Renew it today' }, { label: 'Give the seedlings away' }] })
+    expect((await openAsksNow())!.open.filter((a) => a.node === follower.id)).toHaveLength(1)
+  })
+
+  it('more changed asks than the calls of a pass: one that was not read yet is no try of it', async () => {
+    const { keeper, follower } = await pair('Queue')
+    const waiting = [follower]
+    for (const ask of ['Shall the bean poles stay up over winter?', 'Which leeks go to the kitchen first?', 'Do the onions hang in the barn or the loft?', 'Who takes the turnip seed home?']) {
+      const f = await worker(ask.slice(0, 20))
+      await turnEnd(f, ask, { same: keeper.id })
+      waiting.push(f)
+    }
+    await turnEnd(keeper, AGAIN)
+    setMeaningJudgeOverride(async () => { throw new Error('no model') })
+    for (let i = 0; i < 4; i++) await pass()
+    const apart = await Promise.all(waiting.map(async (f) => !!(await pointerOf(f))?.apart))
+    // Three of them had their three tries by now; the other two had one at most.
+    expect(apart.filter(Boolean)).toHaveLength(3)
+  }, 120_000)
 
   it('no verdict: it stays behind for three passes, then asks him itself and is told that nobody could say', async () => {
     const { keeper, follower, since } = await moved('Unread')
@@ -394,6 +447,135 @@ describe('whether it is still the same decision is read by the pass', () => {
     await later()
     await onHim(follower)
     expect(await pointerOf(follower)).toBeUndefined()
+  })
+})
+
+/** Every kind of place a mark of the pass names (StandingAsk: a card, or with no card a task's status), and how it asks him again. */
+const MARKED: Record<string, { card?: string; ask: (k: Worker) => Promise<unknown>; again: (k: Worker) => Promise<unknown> }> = {
+  'a card': {
+    card: 'th-90170101',
+    ask: (k) => putCard(k.id, card(k.id, 'th-90170101', FIRST)),
+    // Filed again while it asks: another question, new facts, a new id.
+    again: (k) => putCard(k.id, { ...card(k.id, 'th-90170101', AGAIN), askId: 'ask-90170199', reply: 'The office closes early this week.' } as OrgThread),
+  },
+  'a task\'s status ask': { ask: (k) => turnEnd(k, FIRST), again: (k) => turnEnd(k, AGAIN) },
+}
+
+/** A keeper of the Orchard that asks him, and a follower of the Allotment that the pass told to leave it there, and did. */
+async function marked(where: string) {
+  const place = MARKED[where]!
+  const keeper = await worker('Parish form', { project: 'Orchard', parent: orchard })
+  await place.ask(keeper)
+  await settle()
+  const follower = await worker('Watering')
+  await turnEnd(follower, FIRST)
+  expect(await tick()).toEqual([follower.id])
+  await turnEnd(follower, FIRST, { same: keeper.id })
+  expect((await getTask(follower.id)).status_report?.decision_owner).toMatchObject({ taskId: keeper.id, standing: expect.any(String) })
+  sent.length = 0
+  const since = cameUp.length
+  await behind(follower, keeper.id, since)
+  return { place, keeper, follower, since }
+}
+const markOf = async (t: Worker) => (await getTask(t.id)).standing_asks!.at(-1)!
+const noModel = async () => { throw new Error('no model') }
+
+describe('a place of another team the pass told it to leave the decision to, asking again', () => {
+  for (const where of Object.keys(MARKED)) {
+    it(`${where}, other words and a new id: not told as ended before it was read; another decision, and it is told once and asks him itself`, async () => {
+      const { place, keeper, follower, since } = await marked(where)
+      setMeaningJudgeOverride(noModel)
+      await place.again(keeper)
+      await settle()
+      expect(await tick()).toEqual([])
+      expect(sentTo(follower)).toEqual([])
+      expect((await markOf(follower)).ended).toBeUndefined()
+      await behind(follower, keeper.id, since)
+
+      setMeaningJudgeOverride(async () => 'NONE')
+      expect(await tick()).toEqual([follower.id])
+      expect(sentTo(follower)).toHaveLength(1)
+      expect(sentTo(follower)[0]).toContain(`That place asks him another decision now: "${AGAIN}".`)
+      expect((await markOf(follower)).ended).toBeTruthy()
+      await onHim(follower, FIRST)
+      expect(await tick()).toEqual([])
+      expect(sentTo(follower)).toHaveLength(1)
+    })
+
+    it(`${where}: the same decision, so nobody is told, the mark holds the ask of now, and his answer to it reaches the task once`, async () => {
+      const { place, keeper, follower, since } = await marked(where)
+      await place.again(keeper)
+      await settle()
+      const inputs: string[] = []
+      setMeaningJudgeOverride(async (input) => { inputs.push(input); return 'SAME: 1' })
+      expect(await tick()).toEqual([])
+      // What that place asked then against what it asks now, and not a word of the follower's.
+      expect(inputs.some((x) => x.includes(FIRST) && x.includes(AGAIN))).toBe(true)
+      expect(await markOf(follower)).toMatchObject({ said: FIRST, key: askKey(AGAIN) })
+      inputs.length = 0
+      expect(await tick()).toEqual([])
+      expect(inputs).toEqual([])
+      await behind(follower, keeper.id, since)
+      expect(sentTo(follower)).toEqual([])
+
+      if (place.card) {
+        await replyOnThread({ viewer: keeper.id, node: keeper.id, threadId: place.card, text: 'Signed this morning', askId: 'ask-90170199', by: 'human', at: new Date().toISOString() })
+      } else {
+        const a = { key: askKey(AGAIN), ask: AGAIN, text: 'Signed this morning', by: 'human', byTitle: 'The user', at: new Date().toISOString() }
+        await updateTaskRaw(keeper.id, { ask_answered: a, asks_answered: [a] } as never, { source: 'test' })
+        await asksNothing(keeper)
+      }
+      await tick()
+      await tick()
+      expect(sentTo(follower)).toHaveLength(1)
+      expect(sentTo(follower)[0]).toContain('Signed this morning')
+      expect(cameUp.slice(since)).not.toContain(follower.id)
+    })
+
+    it(`${where}: no verdict in three passes, so it is told that nobody could say and asks him itself`, async () => {
+      const { place, keeper, follower, since } = await marked(where)
+      setMeaningJudgeOverride(noModel)
+      await place.again(keeper)
+      await settle()
+      for (let i = 0; i < 2; i++) {
+        expect(await tick()).toEqual([])
+        await behind(follower, keeper.id, since)
+      }
+      expect(await tick()).toEqual([follower.id])
+      expect(sentTo(follower)).toHaveLength(1)
+      expect(sentTo(follower)[0]).toContain(`That place asks him in other words now, and it could not be read whether that is still the decision you left to it: "${AGAIN}".`)
+      expect(sentTo(follower)[0]).not.toContain('another decision')
+      await onHim(follower, FIRST)
+      expect(await tick()).toEqual([])
+    })
+  }
+
+  it('the end note did not go: its own ask is his meanwhile, and the next pass sends it, once', async () => {
+    const { place, keeper, follower } = await marked('a card')
+    await place.again(keeper)
+    failFor.sid = follower.sid
+    expect(await tick()).toEqual([])
+    await onHim(follower, FIRST)
+    expect((await markOf(follower)).ended).toBeUndefined()
+    expect(await tick()).toEqual([follower.id])
+    expect(await tick()).toEqual([])
+    expect(sentTo(follower)).toHaveLength(1)
+  })
+
+  it('he wrote on the card before it was filed again: read first, and only when it asks another decision is the task sent to his words', async () => {
+    const { place, keeper, follower, since } = await marked('a card')
+    const r = await call('POST', `/api/v1/tasks/${keeper.id}/threads`, { text: 'Does the office need my passport for this?', thread: place.card })
+    expect(r.status, r.text).toBeLessThan(300)
+    const said = (await readThreads(keeper.id)).threads.find((t) => t.id === place.card)!.messages
+    expect(said.length).toBeGreaterThan(0)
+    await putCard(keeper.id, { ...card(keeper.id, place.card!, AGAIN), askId: 'ask-90170199', messages: said } as OrgThread)
+    await settle()
+    setMeaningJudgeOverride(noModel)
+    expect(await tick()).toEqual([])
+    await behind(follower, keeper.id, since)
+    setMeaningJudgeOverride(async () => 'NONE')
+    expect(await tick()).toEqual([follower.id])
+    expect(sentTo(follower)[0]).toContain('he wrote on that card')
   })
 })
 

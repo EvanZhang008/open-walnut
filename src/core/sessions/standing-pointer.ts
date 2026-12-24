@@ -25,7 +25,9 @@ export const namesFollowed = (task: Pick<Task, 'standing_asks'>, named: string):
 
 /** Whether the place of `m` asks him that decision now (a snoozed one does), by its own record. */
 function asksThere(m: StandingAsk, keeper: Task, threads: readonly OrgThread[] | undefined): boolean {
-  if (endedHow(m, { task: keeper, ...(threads ? { threads } : {}) }, []) !== null) return false;
+  const ended = endedHow(m, { task: keeper, ...(threads ? { threads } : {}) }, []);
+  // In other words by now it asks him still: the pass reads whether that is the same decision.
+  if (ended && ended.how !== 'reasked') return false;
   if (!m.threadId) return keeper.status_report?.state === 'needs' && (!keeper.status_report.decision_owner || !!keeper.status_report.decision_owner.apart);
   const card = threads?.find((t) => t.id === m.threadId);
   return !!card && asksHim(card);
@@ -73,11 +75,11 @@ export async function standingPlaceFor(task: Task, named: string, ask: string, a
 
 /**
  * Where a standing pointer of `task` stands, by its mark `with`: held while the mark is open, answered
- * once the place ended with his words there, else (closed, another decision, or the pass or its
+ * once the place ended with his words there, else (closed, read as another decision, or the pass or its
  * telling off, so no end is ever told) not at all, and the task's own ask is on him again.
  */
 export function standingHeld(task: Pick<Task, 'standing_asks'>, withPlace: string): { answered?: true } | null {
   const m = (task.standing_asks ?? []).filter((k) => k.ask && k.with === withPlace).at(-1);
-  if (!m || standingPassKnownOff() || (m.ended && !m.how)) return null;
+  if (!m || standingPassKnownOff() || (m.ended ? !m.how : m.apart)) return null;
   return m.ended ? { answered: true } : {};
 }

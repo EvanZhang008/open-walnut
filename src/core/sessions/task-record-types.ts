@@ -118,6 +118,8 @@ export interface StandingAsk {
   chose?: string;
   /** The place's words and title may not be told to this task (the privacy rule, when it ended). */
   quiet?: true;
+  /** The place asks in other words under another id, read as another decision or, in the pass's tries, not at all: the mark holds the task's ask back no more (standing-reask.ts). */
+  apart?: 'other' | 'unread';
   /** The task asked that decision again after the end and was refused once (ask-repeat.ts refuseRepeat). */
   again?: string;
 }
