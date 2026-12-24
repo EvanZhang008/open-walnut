@@ -1,5 +1,5 @@
 /**
- * A task that pointed its decision at a card (org/card-pointer.ts) is told when he answered there:
+ * A task that pointed its decision at a card (org/card-pointer.ts) is told when he replied there:
  * his words reach only the card's own task (thread-reply.ts), and the pointing task has no clock of
  * its own. One note per pointer, to its session stopped or not (a wait's clock resumes one too),
  * marked on its report before the send and unmarked when the send fails. Tried when its status
@@ -41,10 +41,11 @@ export async function tellCardAnswered(taskId: string): Promise<boolean> {
   if (!(await markCardAnswerTold(taskId, ref.thread, toldAt))) return false;
   const holder = all.find((t) => t.id === ref.taskId);
   const body = [
-    `He answered on card ${card.id} "${q(card.title, 80)}" of "${q(holder?.title ?? ref.taskId, 80)}" (${ref.taskId}), which you said asks your decision.`,
+    `He replied on card ${card.id} "${q(card.title, 80)}" of "${q(holder?.title ?? ref.taskId, 80)}" (${ref.taskId}), which you said asks your decision.`,
     // Masked before the cut, so no part of a value survives it.
     `He wrote there: "${q(withoutCredentials(words.join(' / ')), WORDS_MAX)}"`,
-    'If that decides it, act on it and do not ask him again. The task that holds the card may write to you too.',
+    // Why a new ask: any reply of his ends the decision a card asked (his words, 2026-12-23).
+    'His reply ended that decision there. If it decides yours, act on it and do not ask him again; if you still need him after the card\'s task answered him, ask it as a new decision.',
   ].join('\n');
   const { buildWalnutMessage } = await import('../peers/walnut-message-tag.js');
   const { sendMessageToSession } = await import('../session-message-queue.js');

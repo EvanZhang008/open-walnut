@@ -284,10 +284,14 @@ describe('where a pointer to a card stands (pure)', () => {
   const ref = { taskId: 'lead', thread: asked.id, decisionId: 'ask-pure0001', askKey: askKey(asked.ask), at: ago(10) }
   const his = { id: 'tm-ca0d0001', at: ago(5), text: 'What does bark cost?', via: 'chat' as const }
 
-  it('held while he asked a question back and the card set the decision aside', () => {
-    const aside = { ...asked, state: 'working', askAfterAnswer: { patch: {}, at: ago(5) }, messages: [his] } as unknown as OrgThread
-    expect(cardPointed(owner, [aside], ref)).toMatchObject({ id: 'lead', card: asked.id })
-    expect(cardPointed(owner, [aside], ref)?.answered).toBeUndefined()
+  it('his question back is his reply: the pointer reads answered, whether the card still asks or went on', () => {
+    for (const state of ['needs', 'working'] as const) {
+      const replied = { ...asked, state, messages: [his] } as unknown as OrgThread
+      expect(cardPointed(owner, [replied], ref), state).toMatchObject({ id: 'lead', card: asked.id, answered: true })
+    }
+    // With no word of his the card still asks, and the pointer holds.
+    expect(cardPointed(owner, [asked], ref)?.answered).toBeUndefined()
+    expect(cardPointed(owner, [asked], ref)).toMatchObject({ id: 'lead', card: asked.id })
   })
 
   it('words from before the pointer are no answer; a finished lead\'s card still reads his later words', () => {
@@ -301,15 +305,10 @@ describe('where a pointer to a card stands (pure)', () => {
   const said = (t: OrgThread, text: string, askId: string) =>
     fileMessage(file([t]), { text, via: 'follow-up', threadId: t.id, at: ago(5), answers: { ask_id: askId } } as never).thread
 
-  for (const on of [false, true]) it(`a question back or "tell me first" is no answer (answer before ask ${on ? 'on' : 'off'})`, () => {
-    const was = answerBeforeAskNow()
-    setAnswerBeforeAsk(on)
-    try {
-      for (const text of ['What does bark cost?', 'Tell me the price of both first']) {
-        expect(cardPointed(owner, [said(asked, text, 'ask-pure0001')], ref)?.answered, text).toBeUndefined()
-      }
-      expect(cardPointed(owner, [said(asked, 'Bark.', 'ask-pure0001')], ref)).toMatchObject({ answered: true })
-    } finally { setAnswerBeforeAsk(was) }
+  it('any reply of his that names the pointed decision reads answered: a question, a "first", a choice in words', () => {
+    for (const text of ['What does bark cost?', 'Tell me the price of both first', 'Bark.']) {
+      expect(cardPointed(owner, [said(asked, text, 'ask-pure0001')], ref), text).toMatchObject({ answered: true })
+    }
   })
 
   it('a choice he pressed is his answer, though its label reads like putting off and the card dropped its choices', () => {
@@ -350,15 +349,17 @@ describe('only his answer to the pointed decision tells the subtask', () => {
     expect((await getTask(s.id)).user_status?.state).toBe('needs')
   })
 
-  it('a question back tells it nothing; the words that decide later do, alone', async () => {
+  it('a question back is his reply: the subtask is told once with it, and not again for his next words', async () => {
     const s = await pointing('Path bark', 'th-ca0d0031', 'ask-bark0001', 'Cover the path with bark or with gravel?')
     await answers('th-ca0d0031', 'ask-bark0001', 'What does bark cost?')
     await settle()
-    await noteless(s)
+    await vi.waitFor(() => expect(sentTo(s.sid)).toHaveLength(1), { timeout: 5000 })
+    expect(sentTo(s.sid)[0]!.text).toContain('He wrote there: "What does bark cost?"')
+    expect(sentTo(s.sid)[0]!.text).toContain('ask it as a new decision')
     await answers('th-ca0d0031', 'ask-bark0001', 'Bark then.')
     await settle()
+    await catchUp()
     expect(sentTo(s.sid)).toHaveLength(1)
-    expect(sentTo(s.sid)[0]!.text).toContain('He wrote there: "Bark then."')
   })
 
   it('the lead\'s only open card is not taken for being the only one: refused with the card ids', async () => {
@@ -411,32 +412,5 @@ describe('only his answer to the pointed decision tells the subtask', () => {
     expect(sentTo(s.sid)).toHaveLength(1)
     expect(sentTo(s.sid)[0]!.text).toContain('Keypad.')
     expect(sentTo(s.sid)[0]!.text).not.toContain('hunter2')
-  })
-
-  it('while the card is set aside for his question, another turn keeps the pointer and shows no second ask', async () => {
-    await setSwitches({ threads_answer_before_ask: true })
-    await vi.waitFor(() => expect(answerBeforeAskNow()).toBe(true), { timeout: 5000 })
-    try {
-      const s = await pointing('Compost bay', 'th-ca0d0038', 'ask-comp0001', 'Turn the compost now or in spring?')
-      const set = (await getTask(s.id)).status_report!.decision_owner!
-      await answers('th-ca0d0038', 'ask-comp0001', 'What happens if we wait until spring?')
-      await settle()
-      const t = await getTask(s.id)
-      const { decision_owner: _o, ...turn } = t.status_report!
-      const bound = await bindDecisionOwnerNow(t, { ...turn, same_as: 'th-ca0d0038' }, await listTasks())
-      expect(bound?.decision_owner).toEqual(set)
-      // Named by the lead's id too: the card that names the subtask still asks.
-      expect((await bindDecisionOwnerNow(t, { ...turn, same_as: lead }, await listTasks()))?.decision_owner).toMatchObject({ thread: 'th-ca0d0038' })
-      const again = await pointAt(s, 'th-ca0d0038')
-      expect(again.status, again.text).toBe(200)
-      await pointsAt(s, 'th-ca0d0038')
-      expect((await getTask(s.id)).user_status?.ask).toBeUndefined()
-      expect(sentTo(s.sid)).toEqual([])
-      await answers('th-ca0d0038', 'ask-comp0001', 'Turn it now.')
-      await settle()
-      expect(sentTo(s.sid)).toHaveLength(1)
-    } finally {
-      await setSwitches({ threads_answer_before_ask: false })
-    }
   })
 })

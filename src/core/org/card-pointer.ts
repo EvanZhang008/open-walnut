@@ -13,19 +13,17 @@ import { asksHim } from './ask-alike.js';
 import { shownAskId } from './ask-id-words.js';
 import { askThreadsServed } from './ask-threads.js';
 import { decisionReply } from './thread-answer-facts.js';
-import { mayAnswerDecision } from './thread-decision-words.js';
-import { decidedSince } from './thread-held-ask.js';
 import { threadAskText } from './thread-view.js';
 
 export type DecisionPointer = NonNullable<StatusReport['decision_owner']>;
-/** A resolved pointer's ask; `card`: the card it is, which the stored pointer keeps, with `choices`, its options then. */
-export type PointedAsk = RelativeAsk & { card?: string; choices?: string[] };
+/** A resolved pointer's ask; `card`: the card it is, which the stored pointer keeps. */
+export type PointedAsk = RelativeAsk & { card?: string };
 
 const cardWords = (t: OrgThread): string => threadAskText(t)?.trim() || t.title;
 const cardDecisionIdOf = (t: OrgThread): string | undefined => { const id = shownAskId(t); return isDecisionId(id) ? id : undefined; };
 
-/** The card asks him: now, or set aside for his question and not decided since. A pointer may be bound to it. */
-export const cardStillAsks = (card: OrgThread): boolean => asksHim(card) || (!card.closed && !card.movedTo && !!card.askAfterAnswer && !decidedSince(card));
+/** The card asks him now: a pointer may be bound to it. Once he replied there, that decision is over (2026-12-23, his words: a reply ends it, a new ask is a new one). */
+export const cardStillAsks = (card: OrgThread): boolean => asksHim(card);
 
 /** The cards of `owner` that wait on him (never one of its threads he does not see). */
 export function openCardsOf(owner: Task, rows: readonly OrgThread[]): OrgThread[] {
@@ -40,24 +38,17 @@ export function cardsFor(cards: readonly OrgThread[], asker: string, hint: strin
   };
 }
 
-/** The labels of the choices the card asks with now, set aside ones too. */
-const choicesOf = (card: OrgThread): string[] => {
-  const options = card.options ?? (card.askAfterAnswer?.patch.options as Array<{ label: string }> | undefined);
-  return options?.map((o) => o.label) ?? [];
-};
-
 /** A card as the fold reads a shown ask. */
 export function cardAsk(owner: Task, card: OrgThread): PointedAsk {
   const id = cardDecisionIdOf(card);
-  const choices = choicesOf(card);
-  return { id: owner.id, title: owner.title, ask: cardWords(card), card: card.id, ...(id ? { decision: { id, key: id } } : {}), ...(choices.length ? { choices } : {}) };
+  return { id: owner.id, title: owner.title, ask: cardWords(card), card: card.id, ...(id ? { decision: { id, key: id } } : {}) };
 }
 
-/** The pointer stored for a resolved ask; `at`: when it was set, so his words since then are its answer. */
+/** The pointer stored for a resolved ask; `at`: when it was set, so his words since then are his reply to it. */
 export function pointerTo(owner: PointedAsk, at: string = new Date().toISOString()): DecisionPointer {
   return {
     taskId: owner.id, ...(owner.decision?.id ? { decisionId: owner.decision.id } : {}), askKey: askKey(owner.ask),
-    ...(owner.card ? { thread: owner.card, at, ...(owner.choices ? { choices: owner.choices } : {}) } : {}),
+    ...(owner.card ? { thread: owner.card, at } : {}),
   };
 }
 
@@ -68,36 +59,34 @@ function sameAsPointed(card: OrgThread, ref: DecisionPointer): boolean {
 }
 
 /**
- * His words on the card since the pointer was set that answer the pointed decision, oldest first:
- * never ones that name another decision the card asked, never a question back or a "later". A
- * pointer with no decision id cannot be named by one, so a decision id counts only while the card
- * still asks the pointed words.
+ * His words on the card since the pointer was set, to the pointed decision, oldest first: a choice,
+ * an answer in words, a question back or a "later" alike, since any reply of his ends that decision
+ * (the pointing task reads them and judges what they decide); never ones that name another decision
+ * the card asked. A pointer with no decision id cannot be named by one, so a decision id counts only
+ * while the card still asks the pointed words.
  */
 export function hisAnswersSince(card: OrgThread, ref: DecisionPointer): string[] {
-  const options = [...(ref.choices ?? []), ...choicesOf(card)].map((label) => ({ label }));
   const same = sameAsPointed(card, ref);
   const names = (id: string | undefined): boolean => !id
     || (ref.decisionId ? id.toLowerCase() === ref.decisionId.toLowerCase() : same || !isDecisionId(id));
   return card.messages
-    .filter((m) => decisionReply(m) && (!ref.at || m.at >= ref.at) && names(m.answers?.ask_id) && mayAnswerDecision(m.text, options))
+    .filter((m) => decisionReply(m) && (!ref.at || m.at >= ref.at) && names(m.answers?.ask_id))
     .map((m) => m.text.replace(/\s+/g, ' ').trim());
 }
 
 /**
- * Where a pointer to a card stands: the card still asks that decision (also while he asked a
- * question back and it is set aside for it); else answered, when he answered it there since the
- * pointer was set (hisAnswersSince), whatever it asks now or whether it was closed; else nothing,
- * and the writer's own ask comes back.
+ * Where a pointer to a card stands: the card still asks that decision; else answered, when he
+ * replied to it there since the pointer was set (hisAnswersSince), whatever it asks now or whether
+ * it was closed; else nothing, and the writer's own ask comes back.
  */
 export function cardPointed(owner: Task, rows: readonly OrgThread[], ref: DecisionPointer): PointedAsk | undefined {
   const card = askThreadsServed(owner, rows).find((t) => t.id === ref.thread);
   if (!card) return undefined;
   const now = cardAsk(owner, card);
-  const live = owner.phase !== 'COMPLETE' && owner.status !== 'done' && !card.closed && !card.movedTo;
-  if (live && sameAsPointed(card, ref) && asksHim(card)) return now;
-  const answers = hisAnswersSince(card, ref);
-  if (live && !!card.askAfterAnswer && !answers.length) return now;
-  if (!answers.length) return undefined;
+  if (!hisAnswersSince(card, ref).length) {
+    const live = owner.phase !== 'COMPLETE' && owner.status !== 'done' && !card.closed && !card.movedTo;
+    return live && sameAsPointed(card, ref) && asksHim(card) ? now : undefined;
+  }
   // The decision the pointer was set on, never the card's next one.
   const { decision: _next, ...rest } = now;
   return { ...rest, ...(ref.decisionId ? { decision: { id: ref.decisionId, key: ref.decisionId } } : {}), answered: true };

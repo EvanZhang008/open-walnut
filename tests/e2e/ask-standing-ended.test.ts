@@ -462,8 +462,10 @@ describe('what the review of 2026-12-23 found: the mark outlives the first note,
     await updateTaskRaw(k.id, { ask_answered: a, asks_answered: [a], status_report: { ...(await getTask(k.id)).status_report, state: 'working', ask: undefined } } as never, { source: 'test' })
     await statusOfNow(k.id)
     expect(await pass()).toEqual([w.id])
-    expect(sent[0]!.text).toContain('Wait for the sale')
-    expect(sent[0]!.text).not.toContain('ask it yourself')
+    // The note is the one sent to the follower: a choice pressed in an earlier test may still be on its way to another session.
+    const note = sent.find((m) => m.sid === w.sid)!.text
+    expect(note).toContain('Wait for the sale')
+    expect(note).not.toContain('ask it yourself')
     const again = await asksItself(w, ASK)
     expect(again.status, again.text).toBe(409)
     expect(again.text).toContain('Wait for the sale')
