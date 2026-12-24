@@ -44,6 +44,7 @@ function laneHit(over: Record<string, unknown>) {
     title: '',
     text: '',
     score: 0.5,
+    kindWeight: 1,
     components: { coverage: 1, cosine: 0 },
     semantic: 'off',
     ...over,
@@ -356,6 +357,25 @@ describe('GET /api/search structured references', () => {
       'implementation discussion',
       { kinds: ['session'], limit: HYBRID_CANDIDATE_FLOOR, onSemantic: expect.any(Function), signal: expect.any(AbortSignal) },
     );
+  });
+
+  // The index holds no probe (isLedgerJunk) but the title lanes read the stores: on production two
+  // "echo test" probes and their sessions took places 3 to 6 of a two-word search (2026-12-24).
+  it('sinks a probe the title lane found below what covers the query, and keeps it in the answer', async () => {
+    const { task: probe } = await addTask({ title: 'Red crane echo test', project: 'Inbox', source: 'local', _skipPluginOps: true });
+    listSessionsMock.mockResolvedValue([{ claudeSessionId: 'probe-session', title: 'Red crane echo test' }]);
+    searchLaneMock.mockImplementation(async (_q: string, o: { kinds: string[] }) =>
+      (o.kinds[0] === 'note' || o.kinds.includes('note')
+        ? [laneHit({ kind: 'note', ref: '/notes/plan.md', title: 'Crane test plan', text: 'crane test', score: 0.3 })]
+        : []));
+
+    const res = await request(server).get('/api/search').query({ q: 'crane test' });
+    const order = res.body.results.map((r: { taskId?: string; sessionId?: string; path?: string }) => r.path ?? r.sessionId ?? r.taskId);
+    expect(order[0]).toBe('/notes/plan.md');
+    expect(order).toEqual(expect.arrayContaining([probe.id, 'probe-session']));
+
+    const named = await request(server).get('/api/search').query({ q: 'red crane echo test' });
+    expect(named.body.results.map((r: { path?: string }) => r.path)[0]).not.toBe('/notes/plan.md');
   });
 
   it('surfaces a total index failure instead of returning an authoritative empty set', async () => {

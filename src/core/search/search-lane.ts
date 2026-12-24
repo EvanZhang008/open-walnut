@@ -23,6 +23,8 @@ export interface SearchLaneOptions {
   kinds?: string[];
   /** Only docs whose ref starts with one of these (the thread index: one node's threads). */
   refPrefixes?: string[];
+  /** Every kind this answer is merged with, its own included (query.ts KeywordSearchOptions.scaleKinds). */
+  scaleKinds?: string[];
   limit?: number;
   semanticDeadlineMs?: number;
   onSemantic?: (state: string) => void;
@@ -36,6 +38,7 @@ export async function searchLaneOn(index: SearchIndex, query: string, options: S
   const hits = await index.searchSemantic(query, {
     kinds: options.kinds,
     ...(options.refPrefixes ? { refPrefixes: options.refPrefixes } : {}),
+    ...(options.scaleKinds ? { scaleKinds: options.scaleKinds } : {}),
     limit: options.limit,
     semanticDeadlineMs: options.semanticDeadlineMs,
     onSemantic: options.onSemantic,

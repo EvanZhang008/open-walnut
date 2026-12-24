@@ -14,6 +14,11 @@
  *                     corpus; live queries need --index-db (a search.sqlite
  *                     built by src/core/search/build.ts — never production's)
  *
+ * The two rank differently, so each has a baseline of its own and --check never crosses them: `http`
+ * is what a person and an agent get (three lanes merged, his recent tasks, finished ones sunk), `v2`
+ * is one pass of the engine. 2026-12-24: a `v2` baseline read against an `http` run called 8 cases
+ * regressions that the http search had never answered.
+ *
  * Usage:
  *   bun scripts/search-eval.mjs                      run all, print report
  *   bun scripts/search-eval.mjs --dump               print top-10 per query
@@ -22,6 +27,7 @@
  *   bun scripts/search-eval.mjs --write-baseline     write tests/search-golden-baseline.json
  *   bun scripts/search-eval.mjs --check              exit 1 if metrics regress vs baseline
  *   bun scripts/search-eval.mjs --server http://localhost:3456
+ *   bun scripts/search-eval.mjs --param semanticWaitMs=2500     http: added to each request (repeatable)
  *
  * The baseline file contains ONLY query ids + numbers (no query text), so the
  * local file's internal terms can never leak into the repo through it.
@@ -50,7 +56,6 @@ const LOCAL_GOLDEN_CANDIDATES = [
 ];
 const LOCAL_GOLDEN = LOCAL_GOLDEN_CANDIDATES.find((p) => fs.existsSync(p))
   ?? LOCAL_GOLDEN_CANDIDATES[0];
-const BASELINE_PATH = path.join(ROOT, 'tests', 'search-golden-baseline.json');
 
 // Regression tolerances for --check (absolute for rates, relative for latency).
 const TOLERANCE = { recall10: 0.05, mrr: 0.05, top1: 0.05, p90LatencyRatio: 1.5 };
@@ -65,6 +70,17 @@ function opt(name, dflt) {
 const BACKEND = opt('--backend', 'http');
 const SERVER = opt('--server', 'http://localhost:3456');
 const INDEX_DB = opt('--index-db', '/tmp/walnut-search-v2/search.sqlite');
+const BASELINE_PATH = path.join(ROOT, 'tests', BACKEND === 'http' ? 'search-golden-baseline-http.json' : 'search-golden-baseline.json');
+/** `--param k=v`, each added to every http request. */
+const PARAMS = args.flatMap((a, i) => {
+  if (a !== '--param') return [];
+  const [, key, value] = /^([^=]+)=(.*)$/.exec(args[i + 1] ?? '') ?? [];
+  if (!key) {
+    console.error(`--param wants key=value, got "${args[i + 1] ?? ''}"`);
+    process.exit(2);
+  }
+  return [[key, value]];
+});
 const LIMIT = parseInt(opt('--limit', '10'), 10);
 const EXPLAIN_ID = opt('--explain', null);
 const FAMILY = opt('--family', null);
@@ -238,20 +254,19 @@ async function runV2(index, query) {
 }
 
 async function runLiveHttp(query) {
-  const url = `${SERVER}/api/search?q=${encodeURIComponent(query.query)}&limit=${LIMIT}`;
+  const url = `${SERVER}/api/search?${new URLSearchParams([['q', query.query], ['limit', String(LIMIT)], ...PARAMS])}`;
   const t0 = performance.now();
   const res = await fetch(url, { signal: AbortSignal.timeout(30_000) });
   const ms = performance.now() - t0;
   if (!res.ok) throw new Error(`GET /api/search → ${res.status}`);
   const body = await res.json();
-  const terms = query.query.trim().split(/\s+/).length;
   const hits = (body.results ?? []).map((r) => ({
-    ref: `${r.type}:${r.taskId ?? r.sessionId ?? r.path ?? ''}`,
+    // A session row names its task too, so the row's own id is read by its type.
+    ref: `${r.type}:${(r.type === 'session' ? r.sessionId : r.taskId) ?? r.path ?? ''}`,
     title: r.title ?? '',
     score: r.score,
-    coverage: typeof r.coveredTermHits === 'number' && terms > 0
-      ? r.coveredTermHits / terms
-      : undefined,
+    // The coverage tier the merge sorted by, of 4 (src/core/search.ts).
+    coverage: typeof r.coveredTermHits === 'number' ? r.coveredTermHits / 4 : undefined,
   }));
   return { hits, ms };
 }
@@ -366,10 +381,14 @@ const top1Q = ran.filter((r) => r.query.top1 || r.query.top1_kind);
 const top1Pass = top1Q.filter((r) => !r.failures.some((f) => f.startsWith('top1')));
 const latencies = ran.map((r) => r.ms).sort((a, b) => a - b);
 const passed = ran.filter((r) => r.failures.length === 0);
+/** Right answers, however slow: the machine's load is no ranking regression. */
+const isRight = (r) => r.failures.every((f) => f.startsWith('latency'));
+const right = ran.filter(isRight);
 
 const aggregate = {
   queries: ran.length,
   passed: passed.length,
+  right: right.length,
   recall10: recallQ.length ? recallHits.length / recallQ.length : null,
   mrr: recallQ.length ? Number(mrr.toFixed(4)) : null,
   top1: top1Q.length ? top1Pass.length / top1Q.length : null,
@@ -387,7 +406,7 @@ for (const r of ran) {
 
 console.log(`\n═══ search-eval  backend=${BACKEND}  server=${SERVER} ═══`);
 console.log(`ran ${ran.length} live queries (${skipped} fixture queries skipped, ${errored.length} errored)`);
-console.log(`pass ${passed.length}/${ran.length}   recall@${LIMIT} ${aggregate.recall10 !== null ? (aggregate.recall10 * 100).toFixed(0) + '%' : '—'}   MRR ${aggregate.mrr ?? '—'}   top1 ${aggregate.top1 !== null ? (aggregate.top1 * 100).toFixed(0) + '%' : '—'}   p50 ${aggregate.p50LatencyMs}ms   p90 ${aggregate.p90LatencyMs}ms`);
+console.log(`pass ${passed.length}/${ran.length}   right ${right.length}/${ran.length} (latency aside)   recall@${LIMIT} ${aggregate.recall10 !== null ? (aggregate.recall10 * 100).toFixed(0) + '%' : '—'}   MRR ${aggregate.mrr ?? '—'}   top1 ${aggregate.top1 !== null ? (aggregate.top1 * 100).toFixed(0) + '%' : '—'}   p50 ${aggregate.p50LatencyMs}ms   p90 ${aggregate.p90LatencyMs}ms`);
 for (const [fam, s] of Object.entries(byFamily).sort()) {
   console.log(`  ${fam.padEnd(14)} ${s.passed}/${s.total}`);
 }
@@ -400,10 +419,12 @@ for (const r of errored) console.log(`  ⚠ ${r.query.id}: ${r.error}`);
 if (WRITE_BASELINE) {
   const baseline = {
     backend: BACKEND,
+    params: PARAMS,
     generatedAt: new Date().toISOString(),
     aggregate,
     perQuery: Object.fromEntries(ran.map((r) => [r.query.id, {
       pass: r.failures.length === 0,
+      right: isRight(r),
       rank: r.bestRank,
       ms: Math.round(r.ms),
     }])),
@@ -418,6 +439,11 @@ if (CHECK) {
     process.exit(2);
   }
   const base = JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8'));
+  // Another parameter is another ranking: its numbers say nothing about this one.
+  if (JSON.stringify(base.params ?? []) !== JSON.stringify(PARAMS)) {
+    console.error(`the baseline was written with --param ${JSON.stringify(base.params ?? [])}, this run has ${JSON.stringify(PARAMS)}`);
+    process.exit(2);
+  }
   const regressions = [];
   for (const key of ['recall10', 'mrr', 'top1']) {
     const was = base.aggregate[key];

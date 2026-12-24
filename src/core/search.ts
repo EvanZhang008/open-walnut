@@ -9,12 +9,13 @@ import { taskStoreSnapshot } from './task-manager.js';
 import { sessionRowsWhere, isLaneSession } from './session-tracker.js';
 import { matchIdQuery, parseIdQuery } from './search/id-lookup.js';
 import { isMainAgentTask } from './org/main-stays-active.js';
-import { isSearchArtifact } from './task-junk.js';
+import { isLedgerJunk, isSearchArtifact } from './task-junk.js';
 import type { SessionRecord, Task } from './types.js';
 import type { QuerySegments } from '../lib/hybrid-search/index.js';
 import { foldWidth } from '../lib/hybrid-search/tokenizer.js';
 import { refNamesId } from '../lib/id-ref.js';
 import { mergedSnippet, threadHitOf, threadScopePrefixes, type ThreadHit } from './search/thread-docs.js';
+import { mergedLanes, type ScoreScale } from './search/merged-lanes.js';
 import { onThreadIndexWritten } from './search/thread-index-written.js';
 
 import type { SearchType } from './search-types.js';
@@ -63,6 +64,8 @@ export interface SearchOptions {
    * worker leaves its queue, and the search rejects with the signal's reason (no fallback runs).
    */
   signal?: AbortSignal;
+  /** Whether the lanes' scores are put on one scale before they are merged (search/merged-lanes.ts). */
+  scoreScale?: ScoreScale;
 }
 
 /** The values of the lines around content[start, end), for maskValuesIn: a label may sit just outside the cut. */
@@ -787,11 +790,13 @@ export function searchResultCacheKey(
   types: ReadonlyArray<string>,
   limit: number,
   threadsWithin?: ReadonlyArray<string>,
+  scoreScale?: ScoreScale,
 ): string {
   // A thread scope rides the first field, only when given: `<limit> within <scope>`. The limit alone
   // is a number (never a space), and a scope item holds no NUL (thread-docs.ts SCOPE_ITEM), so no
   // query, whatever it holds, makes an unscoped key equal to a scoped one; every other key reads as it did.
-  const head = threadsWithin ? `${limit} within ${[...threadsWithin].sort().join(',')}` : `${limit}`;
+  const asked = scoreScale ? `${limit} scale ${scoreScale}` : `${limit}`;
+  const head = threadsWithin ? `${asked} within ${[...threadsWithin].sort().join(',')}` : asked;
   return `${head}\u0000${[...types].sort().join(',')}\u0000${query.trim().replace(/\s+/g, ' ')}`;
 }
 
@@ -828,7 +833,7 @@ export async function search(
     // Memo INSIDE the timer: a cache hit is still an /api/search latency, and
     // hiding it would make search.global look better than the app feels.
     const memoable = resultCacheEnabled() && query.trim().length > 0;
-    const key = memoable ? searchResultCacheKey(query, types, limit, options.threadsWithin) : '';
+    const key = memoable ? searchResultCacheKey(query, types, limit, options.threadsWithin, options.scoreScale) : '';
     if (memoable) {
       const hit = resultCache.get(key);
       if (hit) {
@@ -1014,14 +1019,15 @@ async function searchInner(
   /** The index's search worker did not answer a lane in time (or cannot start): the lanes after it
    *  in this request take their fallback at once rather than wait a deadline each. */
   let workerMissed: unknown;
-  const hybridLane = async (kinds: string[]) => {
+  const oneLane = async (kinds: readonly string[], scaleKinds?: readonly string[]) => {
     if (dropped()) throw options.signal!.reason;
     if (workerMissed) throw workerMissed;
     const searchV2Lane = await loadSearchV2Lane();
     try {
       return await searchV2Lane(normalizedQuery, {
         ...(options.signal ? { signal: options.signal } : {}),
-        kinds,
+        kinds: [...kinds],
+        ...(scaleKinds ? { scaleKinds: [...scaleKinds] } : {}),
         // The merge reorders the lane's rows (coverage tiers, his own words, his Recent touches),
         // so it reads the same candidates whatever the caller's limit and cuts after: with the lane
         // cut at limit 3, the task he wrote in never reached the merge that ranks it first, while
@@ -1190,6 +1196,18 @@ async function searchInner(
     if (exactSessions.length > 0) return exactSessions.slice(0, limit);
   }
 
+  const hybridLane = await mergedLanes(searchEnabled ? types : [], oneLane, options.scoreScale);
+
+  // The index holds no probe's row (isLedgerJunk, serializers.ts), but the title lanes read the stores,
+  // so "Red crane echo test" took the page of "crane test". A real task can wear such a title
+  // too ("fix the deploy smoke test") and the title lane is then all that finds it: these rows sink
+  // below what covers the query as well, never out of the answer, unless the query is their title.
+  const probeRows = new Set<SearchResult>();
+  const titleRow = (row: SearchResult, project: string | undefined): SearchResult => {
+    if (row.score < 1 && isLedgerJunk({ project: project ?? '', title: row.title })) probeRows.add(row);
+    return row;
+  };
+
   // Task search: deterministic references take precedence over the hybrid
   // index's ranking. The index carries human-readable task content, not opaque
   // IDs, so an identifier hit should not trigger semantic noise.
@@ -1230,7 +1248,7 @@ async function searchInner(
       .sort((a, b) => b.score - a.score)
       .slice(0, TITLE_LANE_MAX_ROWS);
     for (const h of titleHits) {
-      appendTaskResult({
+      appendTaskResult(titleRow({
         type: 'task',
         title: h.task.title,
         snippet: extractSnippet(h.task.title, normalizedQuery),
@@ -1238,7 +1256,7 @@ async function searchInner(
         parentTaskId: h.task.parent_task_id,
         score: h.score,
         matchField: 'title',
-      });
+      }, h.task.project));
     }
 
     // Exact references returned above. Partial references remain pinned first,
@@ -1248,7 +1266,7 @@ async function searchInner(
         appendTaskResult(result);
       }
     } else try {
-      for (const hit of await hybridLane(['task'])) {
+      for (const hit of hybridLane('task')) {
         appendTaskResult({
           type: 'task',
           title: hit.title,
@@ -1299,7 +1317,7 @@ async function searchInner(
       .sort((a, b) => b.score - a.score)
       .slice(0, TITLE_LANE_MAX_ROWS);
     for (const h of sessionTitleHits) {
-      results.push({
+      results.push(titleRow({
         type: 'session',
         title: h.s.title || h.s.claudeSessionId,
         snippet: extractSnippet(h.s.title ?? '', normalizedQuery),
@@ -1307,7 +1325,7 @@ async function searchInner(
         ...(h.s.taskId ? { taskId: h.s.taskId } : {}),
         score: h.score,
         matchField: 'title',
-      });
+      }, h.s.project));
     }
     // Dedup set for the lanes below: reference hits AND title-lane hits.
     const seenSessionIds = new Set(
@@ -1336,7 +1354,7 @@ async function searchInner(
       const keptSessionRows = new Map(
         results.filter((r) => r.type === 'session' && r.sessionId).map((r) => [r.sessionId!, r]),
       );
-      for (const hit of await hybridLane(['session'])) {
+      for (const hit of hybridLane('session')) {
         if (seenSessionIds.has(hit.ref)) {
           const kept = keptSessionRows.get(hit.ref);
           if (kept) {
@@ -1379,7 +1397,7 @@ async function searchInner(
   // to score, so the lane simply contributes nothing.
   if (types.includes('memory') && searchEnabled) {
     try {
-      for (const hit of await hybridLane(['memory', 'note', 'skill'])) {
+      for (const hit of hybridLane('memory')) {
         results.push({
           type: 'memory',
           title: hit.title,
@@ -1513,7 +1531,7 @@ async function searchInner(
   ]);
   const effectiveCoverage = (r: SearchResult): number => {
     const c = coverage.get(r) ?? 0;
-    return GRAB_BAG_SOURCES.has(r.matchField) ? Math.floor(c / 2) : c;
+    return GRAB_BAG_SOURCES.has(r.matchField) || probeRows.has(r) ? Math.floor(c / 2) : c;
   };
 
   // Among equally covering matches of a query of several words, the task he touched lately

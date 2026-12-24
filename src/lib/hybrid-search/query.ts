@@ -215,6 +215,13 @@ export interface KeywordSearchOptions {
    * it before tasks whose 30KB notes happen to hold every word (2026-10-28).
    */
   noteOnlyCoverage?: Record<string, number>;
+  /**
+   * The kinds whose best doc a bm25 score is a share of (default: the kinds asked for). A caller that
+   * searches kind by kind and merges the answers names all of them each time: on their own scales the
+   * best note of a query and the best task of it both score full, however much better the task matches
+   * (2026-12-24: a task that was first among tasks came 63rd in the merged page).
+   */
+  scaleKinds?: string[];
   /** Injected clock for deterministic tests. */
   now?: number;
 }
@@ -948,6 +955,9 @@ function searchKeyword(
       `SELECT rowid, bm25(doc_fts, ${BM25_WEIGHTS}) AS s
      FROM doc_fts WHERE doc_fts MATCH ? ORDER BY s LIMIT ?`,
     );
+  // The kinds a score is a share of the best of (scaleKinds): read off each lane before the kind filter.
+  const scaleIds = options.scaleKinds ? allowedDocIds(db, options.scaleKinds) : allowedIds;
+  const laneBest = new Map<LaneRow[], number>();
   const runLane = (expr: string): LaneRow[] => {
     let rows: LaneRow[];
     try {
@@ -957,8 +967,12 @@ function searchKeyword(
       // this lane", never to a thrown 500.
       return [];
     }
+    // Rows come best first.
+    const best = (scaleIds ? rows.find((r) => scaleIds.has(r.rowid)) : rows[0])?.s ?? 0;
     if (allowedIds) rows = rows.filter((r) => allowedIds.has(r.rowid));
-    return rows.slice(0, candidateLimit);
+    const kept = rows.slice(0, candidateLimit);
+    laneBest.set(kept, best);
+    return kept;
   };
 
   // ── document frequency gate (R1): bounded count per term ──
@@ -1146,10 +1160,11 @@ function searchKeyword(
     if (!candidates.has(docId)) candidates.set(docId, {});
   }
   if (candidates.size === 0) return { hits: [] };
-  const bestStrict = Math.min(...strictRows.map((r) => r.s), 0);
-  const bestRelaxed = Math.min(...relaxedRows.map((r) => r.s), 0);
-  const bestWidened = Math.min(...widenedRows.map((r) => r.s), 0);
-  const bestCore = Math.min(...coreRows.map((r) => r.s), 0);
+  const bestOf = (rows: LaneRow[]): number => Math.min(laneBest.get(rows) ?? 0, 0);
+  const bestStrict = bestOf(strictRows);
+  const bestRelaxed = bestOf(relaxedRows);
+  const bestWidened = bestOf(widenedRows);
+  const bestCore = bestOf(coreRows);
   const norm = (s: number | undefined, best: number): number =>
     s === undefined || best === 0 ? 0 : Math.max(0, Math.min(1, s / best));
 

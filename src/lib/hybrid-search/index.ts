@@ -65,6 +65,7 @@ import {
   W_RECENCY,
   type KeywordHit,
 } from './query.js';
+import { cosineBlend } from './cosine-blend.js';
 import { forgetSpellingCorrections, saveConfirmedSpelling, spellingCorrections, spellingRowsSaved } from './stored-typos.js';
 import { keptReader, readFallback, ReaderClosedError } from '../sqlite-read-worker.js';
 import { searchReader as createSearchReader, SearchWorkerError } from './search-reader.js';
@@ -215,6 +216,10 @@ export interface SearchOptions {
    *  scope (query.ts SCOPED_LANE_MAX_IDS) and the recall by meaning reads the scope's own vectors
    *  (scoped-recall.ts). The same scoring. Absent: every doc, and none of this runs. */
   refPrefixes?: string[];
+  /** The kinds whose best doc the bm25 scores are a share of (query.ts KeywordSearchOptions.scaleKinds):
+   *  every kind of the merge, for an answer merged with other kinds' answers. Their cosines
+   *  shareCosineScale then puts on one scale too. */
+  scaleKinds?: string[];
   limit?: number;
   /** Budget for the semantic rescore; on expiry keyword results return as-is.
    *  Default 150ms when an embedder is configured; 0 disables the rescore. */
@@ -319,6 +324,8 @@ export interface ScoredHit {
   ref: string;
   title: string;
   score: number;
+  /** The weight of its kind, a factor of the whole score. */
+  kindWeight: number;
   components: {
     bm25Strict: number;
     bm25Relaxed: number;
@@ -328,6 +335,8 @@ export interface ScoredHit {
     selfIdent: number;
     recency: number;
     cosine?: number;
+    /** What the cosine added to the score, before the kind weight (cosine-blend.ts). */
+    cosineAdded?: number;
   };
   updatedAt: number;
   /** State of the semantic blend: 'ok' (rescored), 'cold' (no candidate had
@@ -868,6 +877,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       dfThreshold: options.dfThreshold ?? DEFAULT_DF_THRESHOLD,
       kindWeights,
       noteOnlyCoverage,
+      scaleKinds: searchOptions.scaleKinds,
       now: searchOptions.now,
     };
   }
@@ -986,14 +996,13 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       ref: hit.ref,
       title: hit.title,
       score: hit.score,
+      kindWeight: kindWeights[hit.kind] ?? 1,
       components: hit.components,
       updatedAt: hit.updatedAt,
       semantic,
     };
   }
 
-  /** Cosine blend weight — same additive stack as the keyword components. */
-  const W_COSINE = 0.20;
   /** Doc-level KNN neighbours requested from the worker per query. */
   const RECALL_K = 30;
   /** Neighbours requested when the caller restricts kinds. The worker's KNN
@@ -1017,11 +1026,6 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
    *  coverage). When the keyword pool runs out the cap lifts — a
    *  cross-lingual query with zero term overlap still fills its page. */
   const RECALL_SLOT_SHARE = 4;
-  /** Pool cosine span at which the rescore earns its full weight. Below this
-   *  the candidates are semantically indistinguishable and the min-max
-   *  stretch would amplify noise (measured: Qwen3 spans run 0.15-0.4 on
-   *  mixed pools, well under 0.1 on same-topic near-duplicate pools). */
-  const SPAN_REF = 0.15;
 
 
   // Slow-query warn throttle (see SLOW_QUERY_LOG_MIN_GAP_MS). Per index handle,
@@ -1296,34 +1300,13 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
         seg.rescoreMs = performance.now() - tRescore;
         return publish('cold', pool.slice(0, limit).map((h) => toScored(h, 'cold')));
       }
-      // e5-family cosines live in a compressed band (~0.7-0.95), so the raw
-      // value barely discriminates. Normalize within the candidate set, like
-      // the bm25 components — relative order among THESE candidates is the
-      // only thing a rescore needs.
-      let min = Infinity;
-      let max = -Infinity;
-      for (const cos of bestCos.values()) {
-        if (cos < min) min = cos;
-        if (cos > max) max = cos;
-      }
-      const span = max - min;
-      // Min-max normalization amplifies WHATEVER span the pool has to the
-      // full blend weight — on a pool of near-duplicates (an exact-identifier
-      // query where every candidate is about the same component) that
-      // stretches semantic noise into ±W_COSINE and overrides recency, the
-      // only signal that actually ranks such a pool. Scale the blend by how
-      // much cosine information the pool really contains.
-      const confidence = Math.min(1, span / SPAN_REF);
+      const cosineAmount = cosineBlend(bestCos.values());
       const scored = pool.map((h, kwRank) => {
         const cos = bestCos.get(h.docId);
-        // A missing vector means UNKNOWN similarity, not zero: a doc whose
-        // vectors were just dropped by an upsert (i.e. the freshest doc in
-        // the pool) must not be scored as maximally irrelevant. Neutral 0.5,
-        // also used when every cosine ties (span 0 carries no information).
-        const cosNorm = cos === undefined || span <= 0 ? 0.5 : (cos - min) / span;
+        const cosineAdded = cosineAmount(cos);
         const out = toScored(h, 'ok');
-        out.components = { ...h.components, cosine: cos };
-        out.score = h.score + (kindWeights[h.kind] ?? 1) * W_COSINE * confidence * cosNorm;
+        out.components = { ...h.components, cosine: cos, cosineAdded };
+        out.score = h.score + out.kindWeight * cosineAdded;
         // A recall entry has NO keyword rank — its pool position is just the
         // append/SELECT order. Infinity keeps the demotion cap from ever
         // "protecting" one into the page ahead of scored keyword evidence.
