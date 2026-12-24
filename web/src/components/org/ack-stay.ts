@@ -96,8 +96,9 @@ export const ACK_STAY_MS = 300_000;
  * settleStays): once it needs him no more it greys again where it stands (ack-stay-place.ts greyedAgain).
  * `drawn`: the words that greyed it whole went from a box's own field (stayFollowedCard): no field of the card
  * shows them, so they are drawn as the thread files them, a new box at the card's end (ack-stay-draw.ts greyedLive).
+ * `back`: his Undo of a Clear all brought it back, so it stands where it stood before (turn-groups.ts placesLeft).
  */
-export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean; box: string }; lastBox?: string; word?: string; said?: true; taken?: readonly FiledPress[]; snoozed?: { was: string }; folded?: true; place?: true; answered?: ReadonlyMap<string, string>; gone?: OrgThread; sent?: StaySent; pressWords?: readonly string[]; ownClose?: true; undone?: true; undoOut?: true; undoing?: true; news?: true; drawn?: true }
+export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean; box: string }; lastBox?: string; word?: string; said?: true; taken?: readonly FiledPress[]; snoozed?: { was: string }; folded?: true; place?: true; answered?: ReadonlyMap<string, string>; gone?: OrgThread; sent?: StaySent; pressWords?: readonly string[]; ownClose?: true; undone?: true; undoOut?: true; undoing?: true; news?: true; drawn?: true; back?: true }
 
 /**
  * One press of his as the server filed it (OrgThread.ackUndo): its time and the boxes it named.

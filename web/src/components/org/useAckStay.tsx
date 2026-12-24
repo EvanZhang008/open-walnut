@@ -31,12 +31,12 @@ import { armDeadline } from './stay-clock';
 import { DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFolds, placeOnly, pressWordsOn, stayFolded, approvalNews, elseWaits, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayFollowedCard, stayLastBox, staySnoozed, stayApproved, undoOf, undoWaits, unreadAnswerLeft, type AckStays, type FiledPress, rowOf } from './ack-stay';
 import { pressRecordOf } from './ack-stay-place';
 export { pressRecordOf };
-import { cameSince, clearPast, dropStay, drawStays, greyedCount, letPlacesGo, placedIds, releaseAtTimer, settleStays, undoStillOut, undoSteps } from './ack-stay-draw';
+import { cameSince, dropStay, drawStays, letPlacesGo, placedIds, releaseAtTimer, settleStays, undoStillOut, undoSteps } from './ack-stay-draw';
 import { cardsWriting, useWritingHold } from './stay-writing';
 import { useKeysBelow } from './keys-below';
 import { useLetGoOnInput } from './let-go-input';
 import { noteReleased, type StayClear } from './ack-stay-release';
-import { holdPastClear } from './keep-past-clear';
+import { ListClearContext, useClearAll } from './stay-clear-all';
 import { sentAccepted, withSent } from './stay-sent';
 import { useStayRows } from './stay-row-read';
 import { AckStaysStoreContext, stayAttrsOf, useAckStaysOf, useAckStaysStore, type StayAttrs } from './ack-stay-store';
@@ -44,7 +44,7 @@ import type { Writers } from './closed-reason';
 import { goneBetween, goneKey, stayGone } from './gone-stay';
 import { undoGone } from './thread-write-failure';
 import { CARD_ROWS, ENTRY_ROWS, heldNoLeave } from './leave-motion-parts';
-import { boxPressOf, focusAfterUndo, focusAfterWords, focusHomeAgain, focusOnward, focusPastClear, wordsPressOf, type BoxPress, type FocusOnward } from './ack-stay-focus';
+import { boxPressOf, focusAfterUndo, focusAfterWords, focusHomeAgain, focusOnward, wordsPressOf, type BoxPress, type FocusOnward } from './ack-stay-focus';
 import type { ApprovalPress } from '@/components/approvals/ApprovalPrompts';
 import '@/styles/thread-ack-stay.css';
 
@@ -245,19 +245,10 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   // His writes still on their way to the server, by card (his press, his choice, his Undo, his Reopen):
   // Clear all keeps their stays, so none leaves and comes back when the answer is in (clearPast).
   const out = useRef(new Map<string, number>());
-  // His Clear all (threads_ack_clear), read from the model as it stands now: what still waits on the
-  // server stays. The focus goes on first to a card that stays (the key he pressed may leave). A stay
-  // drawn anew since the model he saw (a press made in the same frame) is his newer act: it stays too.
-  const clearNow = useLeanCallback((from?: HTMLElement): void => {
-    const seen = latest.current;
-    const c = clearPast(seen, new Set(out.current.keys()));
-    focusPastClear(from, new Set(c.ids));
-    noteReleased(c.ids, c.boxes);
-    holdPastClear(from, new Set(c.ids));
-    setHeld((h) => ({ key: h.key, m: clearPast(h.m, new Set([...h.m.stays].filter(([id, s]) => seen.stays.get(id) !== s || c.next.stays.has(id)).map(([id]) => id))).next }));
-  }, []);
-  const clearCount = on && clearOn ? greyedCount(m) : 0;
-  const clear = useMemo(() => clearOf(clearCount, clearNow), [clearCount, clearNow]);
+  // His Clear all, and the Undo of it (stay-clear-all.ts): the list's one, for its cards' keys and for the Organize menu.
+  const listClear = useClearAll({ on: on && clearOn, listKey: key, m, latest, out, setModel: (f) => setHeld((h) => ({ key: h.key, m: f(h.m) })) });
+  const clearCount = listClear?.n ?? 0, clearNow = listClear?.run;
+  const clear = useMemo(() => (clearNow ? clearOf(clearCount, clearNow) : null), [clearCount, clearNow]);
 
   // His Undo, Reopen or Snooze undo of a greyed card of a task below names its task, so it reaches that record, never the node's own by the id (api/thread-owner.ts onlyRowOwner).
   const rowOwner = (threadId: string): Pick<WriteOpts, 'owner'> => { const owner = onlyRowOwner(drawStays(live, latest.current), threadId, ''); return owner ? { owner } : {}; };
@@ -545,7 +536,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   const store = useAckStaysStore(m);
   const { name, node: writer, backing, tasks } = opts?.writers ?? { name: 'its node' };
   const writers = useMemo((): Writers => ({ name, node: writer, backing, tasks }), [name, writer, backing, tasks]);
-  const provide = (tree: ReactNode): ReactNode => (on ? <CardOpenContext.Provider value={cardOpen}><StayWritersContext.Provider value={writers}><AckStaysStoreContext.Provider value={store}><AckStayContext.Provider value={m}><AckStayDrawnContext.Provider value={noteDrawn}><AckStayDrawnOfContext.Provider value={drawnOf}><AckUndoContext.Provider value={undoKey}><AckTakeBackContext.Provider value={takeBack}><AckClearContext.Provider value={clear}><AckFoldContext.Provider value={folds ? fold : null}>{tree}</AckFoldContext.Provider></AckClearContext.Provider></AckTakeBackContext.Provider></AckUndoContext.Provider></AckStayDrawnOfContext.Provider></AckStayDrawnContext.Provider></AckStayContext.Provider></AckStaysStoreContext.Provider></StayWritersContext.Provider></CardOpenContext.Provider> : tree);
+  const provide = (tree: ReactNode): ReactNode => (on ? <CardOpenContext.Provider value={cardOpen}><StayWritersContext.Provider value={writers}><AckStaysStoreContext.Provider value={store}><AckStayContext.Provider value={m}><AckStayDrawnContext.Provider value={noteDrawn}><AckStayDrawnOfContext.Provider value={drawnOf}><AckUndoContext.Provider value={undoKey}><AckTakeBackContext.Provider value={takeBack}><ListClearContext.Provider value={listClear}><AckClearContext.Provider value={clear}><AckFoldContext.Provider value={folds ? fold : null}>{tree}</AckFoldContext.Provider></AckClearContext.Provider></ListClearContext.Provider></AckTakeBackContext.Provider></AckUndoContext.Provider></AckStayDrawnOfContext.Provider></AckStayDrawnContext.Provider></AckStayContext.Provider></AckStaysStoreContext.Provider></StayWritersContext.Provider></CardOpenContext.Provider> : tree);
   return { state, provide, greyed: m, refused };
 }
 

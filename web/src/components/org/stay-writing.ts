@@ -67,15 +67,25 @@ export function useWritingHold(deadline: number | null, latest: { readonly curre
 
 const NONE: ReadonlySet<string> = new Set();
 
+/** The threads among `ids` whose card on the page holds words of his not sent yet, or a mic that takes them down: what his own Clear all leaves (an empty field with the focus is no words). None outside a page. */
+export function cardsWithWords(ids: Iterable<string>, doc: Document | null = typeof document === 'undefined' ? null : document): Set<string> {
+  return cardsWhere(ids, doc, (c) => writingIn(c, null) || !!c.querySelector(MIC_AT_WORK));
+}
+/** A mic that records or writes down what it heard (MicButton.tsx). */
+const MIC_AT_WORK = '.mic-recording, .mic-starting, .mic-transcribing';
+
 /** The threads among `ids` whose card on the page holds a field he is writing in (writingIn). None outside a page. */
 export function cardsWriting(ids: Iterable<string>, doc: Document | null = typeof document === 'undefined' ? null : document): Set<string> {
+  return cardsWhere(ids, doc, (c) => writingIn(c, doc!.activeElement));
+}
+
+function cardsWhere(ids: Iterable<string>, doc: Document | null, is: (card: Element) => boolean): Set<string> {
   const out = new Set<string>();
   if (!doc) return out;
-  const active = doc.activeElement;
   for (const id of ids) {
     // The card as drawn, never the close motion's copy of it.
     const cards = doc.querySelectorAll(`${CARD_ROWS}[data-thread-id="${quoted(id)}"]:not([data-copy])`);
-    if (Array.from(cards).some((c) => writingIn(c, active))) out.add(id);
+    if (Array.from(cards).some(is)) out.add(id);
   }
   return out;
 }

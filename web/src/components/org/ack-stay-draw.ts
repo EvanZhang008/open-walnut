@@ -482,6 +482,21 @@ export function clearPast(m: AckStays, out: ReadonlySet<string>): { ids: string[
   return { ...told, next: { stays, deadline: m.deadline, presses } };
 }
 
+/** The held cards his Undo of a Clear all brought back: each stands where it did (turn-groups.ts placesLeft). Pure. */
+export const backIds = (m: AckStays): string[] => [...m.stays].filter(([, s]) => s.back).map(([id]) => id);
+
+/**
+ * The model with what a Clear all took (`went`) greyed again: his Undo of it. A card with a stay of its
+ * own by now keeps that one, his newer act. A card that only held its place is live already. Pure.
+ */
+export function putBack(m: AckStays, went: AckStays): AckStays {
+  const stays = new Map(m.stays);
+  for (const [id, s] of went.stays) if (!stays.has(id) && !placeOnly(s)) stays.set(id, { ...s, back: true });
+  if (stays.size === m.stays.size) return m;
+  const back = (key: string) => { const id = key.split('\n')[0]!; return !m.stays.has(id) && stays.has(id); };
+  return { stays, deadline: m.deadline ?? went.deadline, presses: new Map([...m.presses, ...[...went.presses].filter(([key]) => back(key))]) };
+}
+
 /**
  * How many cards of `m` stand greyed, whole or in a box: what his Clear all names. A card that only
  * holds its place (news or his Undo ended its grey: placeOf) is drawn live and is not counted, though

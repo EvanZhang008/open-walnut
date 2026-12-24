@@ -20,6 +20,7 @@
  *
  * The box is the menu family's (wn-overlay wn-menu), placed by useMenuPlacement against the key, so
  * it never leaves the view; Escape and a press outside are the overlay layer's (useOverlayLayer).
+ * Over the rows stands "Clear all" (OrganizeClear.tsx), the page's own act: it waits for no read.
  * Only the rows are inside `role="menu"`: the loading line, the failure with its Retry and the foot
  * are lines of the box around it, which the box and the menu name as their description (a menu
  * holds menu items only, as ContextMenu's info row says).
@@ -34,6 +35,8 @@ import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { log } from '@/utils/log';
 import { LoadingState } from '../common/EmptyState';
 import { ICON_FILE } from '../common/Icons';
+import { Act } from './OrganizeAct';
+import { OrganizeClear } from './OrganizeClear';
 import { MERGES_ROW_LINE, MERGES_ROW_NAME, NONE_SEEN_WORDS, ORGANIZE_MENU_HEADING, PARTIAL_NOTE, RUN_ALL_LINE, VIEW_PROMPT_WORDS, menuRows, mergesRowWords, nothingAtAll, runAllWords, type MenuKnows } from './thread-organize-model';
 import '@/styles/thread-organize.css';
 
@@ -46,17 +49,6 @@ export const MENU_BUSY_WORDS = 'A run is on its way. Its steps are in the panel 
 
 /** The box's controls a key can land on, in the order they are drawn. A row with nothing to do is one of them: it is read, and does nothing. */
 const stops = (menu: HTMLElement): HTMLElement[] => Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"], [data-menu-stop]'));
-
-/** A row's own control: its name, with what it holds at the right; its one line is its hover title, read with the name and not drawn. `off`: dimmed, read, and a press does nothing. */
-function Act({ name, line, count, off, testId, action, onPress }: { name: string; line: string; count?: string; off: boolean; testId: string; action?: string; onPress: () => void }) {
-  return (
-    <button type="button" role="menuitem" className="org-organize-act" title={line} aria-disabled={off || undefined} data-testid={testId} data-action={action} onClick={() => { if (!off) onPress(); }}>
-      <span className="org-organize-act-name">{name}</span>
-      <span className="org-organize-act-line">{line}</span>
-      {count !== undefined && <span className="org-organize-act-count" data-testid="thread-organize-count">{count}</span>}
-    </button>
-  );
-}
 
 export function ThreadOrganizeMenu({ node, keyRef, busy, knows, onRun, onRunAll, onMerges, onPrompt, onClose }: {
   node: string;
@@ -157,6 +149,7 @@ export function ThreadOrganizeMenu({ node, keyRef, busy, knows, onRun, onRunAll,
       onKeyDown={onKeys}
     >
       <div className="wn-menu-heading" role="presentation" id={headId}>{ORGANIZE_MENU_HEADING}</div>
+      <OrganizeClear keyRef={keyRef} labelledBy={headId} />
       {/* The shared loading line. The box says it as its description (the wrapper's id), so the line itself is no second live region. */}
       {!loaded && <div className="org-organize-menu-loading" id={noteId} data-testid="thread-organize-loading"><LoadingState size="row" role="presentation" /></div>}
       {failure && (

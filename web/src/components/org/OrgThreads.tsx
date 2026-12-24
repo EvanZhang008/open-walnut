@@ -138,7 +138,7 @@ import { useThreadsHold } from './useThreadsHold';
 import { useLeaveMotion } from './useLeaveMotion';
 import { useAckStay, useCardOpen } from './useAckStay';
 import { newsShows } from './ack-stay';
-import { heldIds } from './ack-stay-draw';
+import { backIds, heldIds } from './ack-stay-draw';
 import { AtPressRoot, CardStayLabel, FoldStayHead, GoneStayLabel } from './stay-label';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { CARD_ROWS } from './leave-motion-names';
@@ -792,6 +792,8 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // Every card a stay holds, greyed or live after news: kept in the group and at the place it was drawn in, whatever its row says (turn-groups.ts).
   const placedKey = heldIds(greyed).join('\n');
   const placed = useMemo(() => new Set(placedKey ? placedKey.split('\n') : []), [placedKey]);
+  const backKey = backIds(greyed).join('\n');
+  const back = useMemo(() => new Set(backKey ? backKey.split('\n') : []), [backKey]);
   // Bumped when a merged record's minute in Pending triage ends (below), so the lists are made again.
   const [tick, setTick] = useState(0);
   const shared = useMemo(() => sharedAnswers(all ?? []), [all]);
@@ -811,7 +813,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // What he decides and what he reads under one head, Needs you (drawnGroups).
   // A card a stay holds keeps the group and place it was drawn in till the stay ends (stay-places.ts).
   const drawnPlaces = useRef<DrawnPlaces | null>(null);
-  const allGroups = useTurnGroups(useMemo(() => (byState ? holdWritten(holdStayPlaces(drawnGroups(groupThreads((all ?? []).filter((t) => !triageIds.has(t.id)), clock, working, backing)), drawnPlaces.current, greyed.stays), drawnPlaces.current, writing) : null), [byState, all, clock, triageIds, doneKinds.counts, doneKinds.group, working, backing, greyed.stays, writing]), all, placed);
+  const allGroups = useTurnGroups(useMemo(() => (byState ? holdWritten(holdStayPlaces(drawnGroups(groupThreads((all ?? []).filter((t) => !triageIds.has(t.id)), clock, working, backing)), drawnPlaces.current, greyed.stays), drawnPlaces.current, writing) : null), [byState, all, clock, triageIds, doneKinds.counts, doneKinds.group, working, backing, greyed.stays, writing]), all, placed, back);
   useLayoutEffect(() => { drawnPlaces.current = allGroups ? placesIn(allGroups) : null; }, [allGroups]);
   // The cards that still need him: the one number the filter's chips, the group heads and the tab read.
   const needs = useNeedsHim({ node: owner?.id, place, rows: given.threads, groups: allGroups, stays: greyed.stays, listed: listedIds, triage: triageIds, shared, now: clock });

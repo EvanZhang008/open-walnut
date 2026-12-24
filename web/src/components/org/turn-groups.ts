@@ -56,6 +56,8 @@ export function keepTurnGroups<T extends { id: string }>(groups: Groups<T>, was:
   const now = drawnAt(groups);
   const moved = [...turn].filter((id) => { const a = was.get(id), b = now.get(id); return !!a && !!b && (a.group !== b.group || (exact.has(id) && a.index !== b.index)); });
   if (!moved.length) return groups;
+  // Lowest place first, so one put back moves no other past its own place.
+  moved.sort((a, b) => was.get(a)!.index - was.get(b)!.index);
   const out = { ...groups } as Groups<T>;
   for (const id of moved) {
     const from = now.get(id)!.group, to = was.get(id)!;
@@ -98,7 +100,7 @@ const samePast = (a: Past, b: Past): boolean => a === b || (a.size === b.size &&
  * drawn before the news, till his next input lets it go (useAckStay.tsx letPlacesGo; 2026-12-12: the
  * answer to his reply took the card from Needs you to the end of the list, 7,870 px under him).
  */
-export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly OrgThread[] | null, placed: ReadonlySet<string> = NO_IDS): Groups<OrgThread> | null {
+export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly OrgThread[] | null, placed: ReadonlySet<string> = NO_IDS, back: ReadonlySet<string> = NO_IDS): Groups<OrgThread> | null {
   const liveKey = useLiveForKey(all);
   const sid = useCardStreamSession();
   const running = useSessionRunning(sid);
@@ -116,7 +118,7 @@ export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly Or
   useEffect(() => { if (asks !== asked) setAsked(asks); }, [asks, asked]);
   const fresh = useMemo(() => (sid ? freshAsks(asks, asked, was) : NO_IDS), [sid, asks, asked, was]);
   // A card a stay held and let go is in no turn here: it goes where its row puts it (freedByStay).
-  const [stays, setStays] = useState<{ seen: ReadonlySet<string>; freed: ReadonlySet<string> }>({ seen: placed, freed: NO_IDS });
+  const [stays, setStays] = useState<StaysRead>({ seen: placed, freed: NO_IDS, left: new Map() });
   // Only where he has the Clear all key (threads_ack_clear): there a stay ends by his Clear all alone. Without it a stay
   // also ends at his input elsewhere (letPlacesGo), which must not take a card its session still writes on.
   const clearOn = useExperimental('threads_ack_clear');
@@ -124,7 +126,11 @@ export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly Or
   const wanted = useMemo(() => heldPast(past, now, all, fresh), [past, now, all, fresh]);
   const freed = useMemo(() => (clearOn ? freedByStay(stays.freed, stays.seen, placed, wanted) : NO_IDS), [clearOn, stays, placed, wanted]);
   // By what they hold, not by the set: a caller may hand a new set of the same cards at each render.
-  if (stays.freed !== freed || stays.seen.size !== placed.size || [...placed].some((id) => !stays.seen.has(id))) setStays({ seen: placed, freed });
+  if (stays.freed !== freed || stays.seen.size !== placed.size || [...placed].some((id) => !stays.seen.has(id))) {
+    const next = placesLeft(stays, placed, back, was);
+    setStays({ seen: placed, freed, left: next.left });
+    if (next.was !== was) setWas(next.was);
+  }
   const held = useMemo(() => heldBut(wanted, freed, past), [wanted, freed, past]);
   useEffect(() => { if (held !== past) setPast(held); }, [held, past]);
   useLetGoOnInput(past.size > 0, (inside) => setPast((p) => (p.size ? new Map([...p].filter(([id]) => inside.has(id))) : p)));
@@ -138,6 +144,24 @@ export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly Or
     if (!sameDrawn(next, was)) setWas(next);
   }, [kept, turn, was]);
   return kept;
+}
+
+/** The stays at the last read: the cards they held (`seen`), those let go (`freed`), and where each let go was drawn then (`left`). */
+interface StaysRead { seen: ReadonlySet<string>; freed: ReadonlySet<string>; left: ReadonlyMap<string, DrawnAt> }
+
+/**
+ * Where the cards a stay lets go now were drawn, kept for his Undo of that Clear all; and `was` with every
+ * card that Undo brings back (`back`) at that place again, whatever group its row was drawn in meanwhile. A
+ * card he presses anew is none of `back`: it stays where it is drawn. `was` itself when none came back. Pure.
+ */
+export function placesLeft(at: Pick<StaysRead, 'seen' | 'left'>, placed: ReadonlySet<string>, back: ReadonlySet<string>, was: ReadonlyMap<string, DrawnAt>): { left: ReadonlyMap<string, DrawnAt>; was: ReadonlyMap<string, DrawnAt> } {
+  const left = new Map(at.left);
+  for (const id of at.seen) { const drawn = was.get(id); if (!placed.has(id) && drawn) left.set(id, drawn); }
+  const came = [...placed].filter((id) => !at.seen.has(id));
+  const again = came.filter((id) => back.has(id) && left.has(id));
+  const next = again.length ? new Map([...was, ...again.map((id) => [id, left.get(id)!] as const)]) : was;
+  for (const id of came) left.delete(id);
+  return { left, was: next };
 }
 
 /** The cards of `asks` (ids a message of his waits on) not among `asked` (the same, as last drawn) that were drawn (`was`): he wrote on them since. Pure. */

@@ -16,7 +16,7 @@ vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: ()
 vi.mock('../../web/src/hooks/useSessionStatus', () => ({ useSessionStatusOf: (_sid: unknown, select: (s: unknown) => unknown) => select(null) }))
 vi.mock('../../web/src/components/org/card-stream', async (original) => ({ ...(await original<Record<string, unknown>>()), useLiveForKey: () => page.live, useCardStreamSession: () => page.sid }))
 
-const { useTurnGroups, freedByStay } = await import('../../web/src/components/org/turn-groups')
+const { useTurnGroups, freedByStay, placesLeft } = await import('../../web/src/components/org/turn-groups')
 type Thread = import('../../web/src/api/org-threads').OrgThread
 
 const T0 = Date.parse('2026-12-24T09:00:00.000Z')
@@ -194,5 +194,30 @@ describe('freedByStay', () => {
   it('nothing changed: the same set', () => {
     const placed = new Set([A])
     expect(freedByStay(NONE, placed, placed, new Set([A]))).toBe(NONE)
+  })
+})
+
+describe('his Undo of a Clear all', () => {
+  const NONE: ReadonlySet<string> = new Set()
+  const at = (group: string, index: number) => ({ group, index }) as never
+  const was = new Map([['a', at('needs', 0)], ['b', at('needs', 1)], ['c', at('known', 0)]])
+
+  it('a card brought back stands where it stood before the clear, whatever group its row was drawn in meanwhile', () => {
+    const cleared = placesLeft({ seen: new Set(['a', 'b']), left: new Map() }, NONE, NONE, was)
+    expect(cleared.was, 'a clear moves no place').toBe(was)
+    expect(cleared.left.get('a')).toEqual({ group: 'needs', index: 0 })
+    const since = new Map([['a', at('known', 0)], ['b', at('known', 1)], ['c', at('known', 2)]])
+    const back = placesLeft({ seen: NONE, left: cleared.left }, new Set(['a', 'b']), new Set(['a', 'b']), since)
+    expect(back.was.get('a')).toEqual({ group: 'needs', index: 0 })
+    expect(back.was.get('b')).toEqual({ group: 'needs', index: 1 })
+    expect(back.was.get('c')).toEqual({ group: 'known', index: 2 })
+    expect(back.left.size).toBe(0)
+  })
+
+  it('a card he presses anew after the clear stays where it is drawn now', () => {
+    const since = new Map([['a', at('known', 0)]])
+    const next = placesLeft({ seen: NONE, left: new Map([['a', at('needs', 0)]]) }, new Set(['a']), NONE, since)
+    expect(next.was).toBe(since)
+    expect(next.left.size).toBe(0)
   })
 })

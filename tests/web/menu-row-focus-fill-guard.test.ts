@@ -27,6 +27,7 @@ const TAG = /<(?:button|a|div|li)\b(?:[^<>]|=>|\{[^{}]*\})*?>/gs
  */
 const LINK_STOPS: Record<string, { sheet: string; why: string }> = {
   'org-organize-prompt-key': { sheet: 'styles/thread-organize.css', why: 'View prompt at the end of an Organize row opens a dialog: the family\'s icon key beside the row\'s action, not a row' },
+  'org-organize-undo-key': { sheet: 'styles/thread-organize.css', why: 'Undo at the end of Organize\'s Clear all row, beside the row\'s action: it takes that act back' },
 }
 
 describe('menu rows drawn by the button family', () => {

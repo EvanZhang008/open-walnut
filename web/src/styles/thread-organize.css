@@ -60,6 +60,9 @@
 .org-organize-rows { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .org-organize-row { position: relative; display: flex; align-items: center; min-width: 0; }
 .org-organize-row.is-all { margin-top: 2px; padding-top: 4px; border-top: 1px solid var(--border); }
+/* "Clear all" over the rows: a line under it, as over "Run all". With its Undo at the row's end, the row keeps that word's room. */
+.org-organize-rows.is-clear { flex-shrink: 0; margin-bottom: 4px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+.org-organize-row[data-undo] .org-organize-act { padding-right: 76px; }
 .org-organize-act {
   flex: 1; min-width: 0;
   display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: baseline;
@@ -69,7 +72,7 @@
 }
 /* Lit where the pointer or the keyboard is, with the menu row's own grey as every menu row (buttons.css; a row with nothing to do is read, never lit). */
 .org-organize-act:is(:hover, :focus):not([aria-disabled='true']) { background: var(--bg-hover); }
-.org-organize-act:focus-visible, .org-organize-prompt-key:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.org-organize-act:focus-visible, .org-organize-prompt-key:focus-visible, .org-organize-undo-key:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .org-organize-act-name { grid-column: 1; font-weight: 500; overflow-wrap: anywhere; }
 /* Read, not drawn: a row's one line (its hover title says it), the icon key's words, and the foot, which the menu says with its name. */
 .org-organize-act-line, .org-organize-prompt-words, .org-organize-menu-foot {
