@@ -175,8 +175,10 @@ const footOf = (box: Locator) => box.locator('.org-thread-entry-meta .org-thread
  * Where a box with holding words stands: its status word, and its foot the time alone. Since 2026-12-24 (7a752d20ff,
  * boxFootOf `word`) "Still working" is no longer beside the word: "Need you to read" next to it said two things.
  */
-async function boxSays(box: Locator, word: 'Need you to read' | 'WIP' | 'Acknowledged'): Promise<void> {
-  await expect(box.getByTestId('org-conversation-status')).toHaveText(word, { timeout: 15_000 })
+async function boxSays(box: Locator, word: 'Need you to read' | 'Acknowledged' | null): Promise<void> {
+  const said = box.getByTestId('org-conversation-status')
+  if (word) await expect(said).toHaveText(word, { timeout: 15_000 })
+  else await expect(said, 'one message never says WIP').toHaveCount(0)
   await expect(footOf(box)).toHaveText(/^[^\u00b7]*\d:\d{2} [AP]M$/)
 }
 type Look = { width: number; theme: 'light' | 'dark' }
@@ -425,7 +427,7 @@ test('his Acknowledge of a short holding line greys it; after the stay the card 
   await openGroup(rail, 'working')
   const working = await whole(cardIn(groupIn(rail, 'working'), T.bare))
   await expect(working.getByTestId('org-thread-entry-ack')).toHaveCount(0)
-  await boxSays(boxOf(working, M.b1), 'WIP')
+  await boxSays(boxOf(working, M.b1), null)
   await still(working, 'short-after-ack-1440-light')
 })
 

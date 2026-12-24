@@ -120,6 +120,12 @@ export function boxStatusOf(c: ThreadConversations, b: BoxRef): { status: BoxSta
 }
 
 /**
+ * What a single message may say of `s`: never WIP, which is its Request's or its thread's (2026-12-24, the user: "every
+ * message is one you read or decide; working progress is the thread's, and the request's"). Pure.
+ */
+export const onMessage = <S extends { status: BoxStatus }>(s: S | null | undefined): S | null => (s && s.status !== 'wip' ? s : null);
+
+/**
  * What a box of the card `boxes` says (boxStatusOf). `below` (threads_keys_below): it asks to be read
  * exactly when it has a key: its own Acknowledge, or the newest update's that reads this earlier one too
  * (readsWithOf). `earlier`: drawn as a read one, with no key of its own. `greyed`: his press in this visit

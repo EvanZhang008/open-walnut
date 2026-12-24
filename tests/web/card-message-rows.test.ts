@@ -175,8 +175,8 @@ const HIS = ['hisOpener', 'hisOnly', 'hisCarried']
 const UNREAD: Record<string, number> = { answerRepeatsTitle: 1, updateRepeatsDescription: 2 }
 const ON = ['threads_reply_is_card', 'threads_one_card', 'threads_ack_stays', 'threads_holding_ack', 'threads_fold_by_state', 'threads_card_boxes', 'threads_conversation_status', 'threads_box_input', 'threads_ack_every_card', 'ask_threads', 'threads_chat_cards', 'threads_choice_reads_box']
 
-/** A message's own status, in his words; and main's four, on a thread served without the five-status. */
-const FIVE = new RegExp(`^(${STATUS5_WORDS.decide}|${STATUS5_WORDS.read}|${STATUS5_WORDS.wip}|${STATUS5_WORDS.wait}(, snoozed until .+)?|${STATUS5_WORDS.acknowledged})$`)
+/** A message's own status, in his words, never WIP (its Request's or thread's word, 2026-12-24); and main's four, on a thread served without the five-status. */
+const FIVE = new RegExp(`^(${STATUS5_WORDS.decide}|${STATUS5_WORDS.read}|${STATUS5_WORDS.wait}(, snoozed until .+)?|${STATUS5_WORDS.acknowledged})$`)
 const FOUR = new RegExp(`^(${Object.values(REQUEST_GROUP_LABEL).join('|')})$`)
 const wordsIn = (el: Element) => Array.from(el.querySelectorAll('[data-testid="org-conversation-status"]')).map((x) => (x.textContent ?? '').trim())
 /** What is wrong with one drawn card, in words. */
@@ -187,10 +187,10 @@ function wrongOf(card: Element, name: string, way: string, t: Record<string, unk
   for (const b of boxes) {
     const at = `${name} box ${b.getAttribute('data-entry')}`
     const said = wordsIn(b)
-    // Served the five-status, every box says one; without it, a thread with request data keeps main's words (the box that
+    // Served the five-status, a box says one, or none while its work runs; without it, a thread with request data keeps main's words (the box that
     // holds all its unread replies said none), and one with none says none.
     const older = conversationsOf(t as never) && !b.classList.contains('is-combined')
-    if (t.status5 ? said.length !== 1 || !FIVE.test(said[0]!) : older ? said.length !== 1 || !FOUR.test(said[0]!) : said.length) out.push(`${at}: says ${JSON.stringify(said)} for its status`)
+    if (t.status5 ? said.length > 1 || said.some((w) => !FIVE.test(w)) : older ? said.length !== 1 || !FOUR.test(said[0]!) : said.length) out.push(`${at}: says ${JSON.stringify(said)} for its status`)
     const ai = !!b.querySelector('[data-testid="org-thread-reply"], [data-testid="org-thread-live"]')
     const his = !!b.querySelector('[data-testid="org-thread-bubble"]')
     // A decision speaks by its question and its choices (it asks him to decide).
@@ -233,34 +233,36 @@ describe('one row per message: its own status on every box, no empty box, an Ack
   const SAID = 'Five centimetres, clear of the stems.'
   const asked = (replies: unknown[], more: Record<string, unknown> = {}, answer?: Record<string, unknown>) =>
     threadOf({ messages: [numbered('tm-0c1d2e3f5c0e', 1, 30, 'How thick a layer?', undefined, { replies, ...(answer ? { answer: { text: SAID, at: at(27), ...answer } } : {}) })], ...more })
-  const STATUSES: Array<[string, Record<string, unknown>, RegExp]> = [
+  const STATUSES: Array<[string, Record<string, unknown>, RegExp | null]> = [
     ['decide', asked([reply('A1', 27, 'ask', SAID, { id: 'rp-1', from: 'ask', options: ['Now', 'After'] })], { state: 'needs', ask: SAID, options: [{ id: 'now', label: 'Now' }, { id: 'after', label: 'After' }] }), /^Need you to decide$/],
     ['read', asked([reply('A1', 27, 'answer', SAID, { id: 'rp-1' })], {}, {}), /^Need you to read$/],
     ['wait', asked([reply('A1', 27, 'answer', SAID, { id: 'rp-1', snoozed: { until: UNTIL, by: 'person', at: at(5) } })], {}, {}), /^Wait, snoozed until \S/],
     ['acknowledged', asked([reply('A1', 27, 'answer', SAID, { id: 'rp-1', acted: { at: at(5), how: 'ack' } })], { messages: [{ ...numbered('tm-0c1d2e3f5c0e', 1, 30, 'How thick a layer?', SAID, done), replies: [reply('A1', 27, 'answer', SAID, { id: 'rp-1', acted: { at: at(5), how: 'ack' } })] }] }), /^Acknowledged$/],
-    ['wip', asked([], { state: 'working' }), /^WIP$/],
-    ['wip on a holding reply', asked([reply('A1', 27, 'working', SAID, { id: 'rp-1' })], { state: 'working' }, { interim: true }), /^WIP$/],
+    ['wip', asked([], { state: 'working' }), null],
+    ['wip on a holding reply', asked([reply('A1', 27, 'working', SAID, { id: 'rp-1' })], { state: 'working' }, { interim: true }), null],
   ]
   for (const way of ['list', 'below'] as const) for (const [name, t, word] of STATUSES) {
-    it(`${way}: a box whose message is ${name} says so`, async () => {
+    it(`${way}: a box whose message is ${name} says ${word ? 'so' : 'nothing: WIP is its Request\'s or its thread\'s'}`, async () => {
       turnOn()
       const card = await draw(served(t), way)
       // One he has read is behind Earlier: opened as he opens it.
       const earlier = card.querySelector('[data-testid="org-thread-history"]')
       if (earlier && earlier.getAttribute('aria-expanded') !== 'true') await act(async () => { earlier.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
       const said = wordsIn(card)
+      if (!word) { expect(said).toEqual([]); return }
       expect(said.length, 'a drawn status').toBeGreaterThan(0)
-      // The open decision stands in a box of its own: his question it was filed under is still being worked on, and one box alone asks him.
-      if (name === 'decide') { expect(said.map((w) => w.trim())).toEqual(['WIP', 'Need you to decide']); return }
+      // The open decision stands in a box of its own: one box alone asks him, and his question it was filed under says nothing.
+      if (name === 'decide') { expect(said.map((w) => w.trim())).toEqual(['Need you to decide']); return }
       for (const w of said) expect(w).toMatch(word)
     })
   }
   for (const [name, t, word] of STATUSES.filter(([n]) => n !== 'wip')) {
-    it(`the chat card: a reply that is ${name} says so`, async () => {
+    it(`the chat card: a reply that is ${name} says ${word ? 'so' : 'no WIP of its own'}`, async () => {
       turnOn()
       const el = await drawChat(served(t), SAID)
       // One message, one status: in the head where the thread's says that very word, else in the row of its keys, or on the label of one he greyed.
       const said = Array.from(el.querySelectorAll('[data-testid="org-thread-state"], [data-testid="chat-thread-card-conversation"], [data-testid="thread-ack-stay-label"]')).map((e) => (e.textContent ?? '').trim())
+      if (!word) { expect(el.querySelector('[data-testid="chat-thread-card-conversation"]')?.textContent ?? '').not.toMatch(/WIP/); return }
       // A read the store records with no press of his says "Read" on the greyed card (chat-thread-card-grey.ts).
       expect(said.filter((w) => word.test(w) || (name === 'acknowledged' && w === 'Read')), said.join(' | ')).toHaveLength(1)
     })

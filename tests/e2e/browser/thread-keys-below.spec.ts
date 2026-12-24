@@ -44,8 +44,8 @@ const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', '
 const SERVER_ON = { threads_kept_by_walnut: true, threads_card_stream: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_box_input: true, threads_card_boxes: true, threads_conversation_status: true, threads_requests: true, threads_pop_up: true, threads_ack_stays: true, threads_choice_reads_box: true }
 const WIDTHS = [1280, 390] as const
 type Width = (typeof WIDTHS)[number]
-// His newest ask is WIP though the store files the open decision under it: the decision's own message asks him.
-const STATUS = { old: /^acknowledged$/, short: /^read$/, snoozed: /^wait$/, long: /^read$/, mine: /^wip$/ } as const
+// His newest ask says nothing (WIP is its Request's or thread's) though the store files the open decision under it: the decision's own message asks him.
+const STATUS = { old: /^acknowledged$/, short: /^read$/, snoozed: /^wait$/, long: /^read$/, mine: null } as const
 type Part = keyof typeof STATUS
 const PARTS = Object.keys(STATUS) as Part[]
 const CHOICES = ['Saturday morning', 'Sunday morning', 'After the rain']
@@ -515,7 +515,10 @@ for (const width of WIDTHS) {
     for (const part of PARTS) {
       const box = boxOf(card, msg(width, WALK, part))
       await bring(box, 'end')
-      await expect(footOf(box).getByTestId('org-conversation-status'), part).toHaveAttribute('data-status', STATUS[part])
+      const word = footOf(box).getByTestId('org-conversation-status')
+      const says = STATUS[part]
+      if (says) await expect(word, part).toHaveAttribute('data-status', says)
+      else await expect(word, part).toHaveCount(0)
       expect(await messageFaults(box), part).toEqual([])
     }
     const decide = decisionBox(card)

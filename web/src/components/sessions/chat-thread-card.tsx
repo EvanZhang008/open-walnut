@@ -75,7 +75,7 @@ import { TaskChips } from '@/components/org/ThreadTaskChips';
 import { useWordsEdit, WordsField, WordsPencil } from '@/components/org/thread-words-edit';
 import { CardHeadName, ConversationWord, useCardNames, useConversations, useHeadBadge, useHeadLine, useNamedStatus } from '@/components/org/ConversationStatus';
 import { CardHeadStatus, CardReplyKey, MESSAGE_KEYS } from '@/components/org/message-keys';
-import { boxStatusOf, STATUS_LOOK } from '@/components/org/conversation-status';
+import { boxStatusOf, onMessage, STATUS_LOOK } from '@/components/org/conversation-status';
 import { CardIdWordsOf } from '@/components/org/card-id-words';
 import { bodyWithoutHead, bodyWithoutTitle, drawnOnChatCard, sameWords } from '@/components/org/thread-tldr';
 import { ChatCardDescription, useChatCardDescription } from '@/components/org/thread-description-row';
@@ -249,7 +249,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   const going = !!t && inTurn && !bare && !standing?.foot && !askStored && !decided;
   const goingLong = useAfter(GOING_AFTER_MS, going && piece.closed && !!running);
   const badge = (past || going) && !bare ? null : badgeNow;
-  const said = conv && (answer || conv.of) ? boxStatusOf(conv, answer ? { key: answer.box, text: words, ack: answer.ack } : { key: '', text: words }) : null;
+  const said = conv && (answer || conv.of) ? onMessage(boxStatusOf(conv, answer ? { key: answer.box, text: words, ack: answer.ack } : { key: '', text: words })) : null;
 
   // The card's seen mark (card-seen.ts): by ids, the thread the card names (as the reply named it, so two
   // cards of one row stay two after a later merge) and this reply row (its message id; its time when it has none).
