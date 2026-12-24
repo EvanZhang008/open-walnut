@@ -162,7 +162,8 @@ const rows: Row[] = []
 function record(row: Row): void {
   rows.push(row)
   console.log(`[place] ${JSON.stringify(row)}`)
-  if (MEASURE) { fs.mkdirSync(path.dirname(MEASURE), { recursive: true }); fs.appendFileSync(MEASURE, `${JSON.stringify(row)}\n`) }
+  // A file that cannot be written loses no row: each one is in the run's own output above.
+  if (MEASURE) { try { fs.mkdirSync(path.dirname(MEASURE), { recursive: true }); fs.appendFileSync(MEASURE, `${JSON.stringify(row)}\n`) } catch (e) { console.log(`[place] not written to ${MEASURE}: ${String(e).split('\n')[0]}`) } }
 }
 
 /** The row `was.id` read again once the list is back: its distance from where it stood (null: it is not drawn). */
