@@ -90,11 +90,12 @@ export function jumpStays(el: Element, how: ScrollIntoViewOptions): boolean {
   if (!box) return false;
   // The top of the box's view, and where a row's top stands once scrolled to (its scroll-padding).
   const top = box.getBoundingClientRect().top + (box.clientTop || 0);
-  const edge = top + (parseFloat(getComputedStyle(box).scrollPaddingTop) || 0);
-  const margin = parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
+  const pads = getComputedStyle(box), room = getComputedStyle(el);
+  const edge = top + (parseFloat(pads.scrollPaddingTop) || 0), end = top + box.clientHeight - (parseFloat(pads.scrollPaddingBottom) || 0);
+  const margin = parseFloat(room.scrollMarginTop) || 0;
   const r = el.getBoundingClientRect();
   const block = how.block ?? 'start';
-  if (block === 'nearest') return r.top - margin >= edge - 0.5 && r.bottom <= top + box.clientHeight + 0.5;
+  if (block === 'nearest') return r.top - margin >= edge - 0.5 && r.bottom + (parseFloat(room.scrollMarginBottom) || 0) <= end + 0.5;
   if (block !== 'start') return false;
   const to = Math.max(0, Math.min(box.scrollHeight - box.clientHeight, box.scrollTop + r.top - margin - edge));
   return Math.abs(to - box.scrollTop) < 0.5;

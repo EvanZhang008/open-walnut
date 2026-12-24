@@ -14,10 +14,10 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
 import { jumpEndsAt, SCROLL_JUMP_EVENT, stepJump } from '../../web/src/hooks/scroll-anchor'
-import { jumpTo } from '../../web/src/hooks/scroll-jump'
+import { jumpStays, jumpTo } from '../../web/src/hooks/scroll-jump'
 
 const ROOT = process.cwd()
 const WRITE = /scrollIntoView\??\.?\(|\.scrollTo\(|\.scrollBy\(|\.scroll\(|\.scrollTop\s*(\+|-)?=[^=]/
@@ -189,6 +189,24 @@ describe('every scroll write in the Threads list\'s code', () => {
     expect(src).toMatch(/export function tellKeepersMoved\(box: Element\): void \{\s*const Ev = box\.ownerDocument\?\.defaultView\?\.Event \?\? Event;\s*box\.dispatchEvent\(new Ev\(SCROLL_RELAID_EVENT\)\);/)
     expect(hook).toMatch(/box\.addEventListener\(SCROLL_RELAID_EVENT, onRelaid\)/)
   })
+})
+
+describe('jumpStays counts the room an element keeps on each side', () => {
+  // A field over the rows pinned at a card's foot: in the list's view, yet inside the room those rows take. The engine
+  // scrolls it out of there; taken as no scroll, the keepers were not told and put it back under them (2026-12-24).
+  const scrolls = (at: { top: number; bottom: number }, room: Record<string, string>, pads: Record<string, string> = {}) => {
+    const box = { clientTop: 0, clientHeight: 600, scrollHeight: 2000, scrollTop: 300, parentElement: null, getBoundingClientRect: () => ({ top: 0, bottom: 600 }) }
+    const el = { parentElement: box, getBoundingClientRect: () => at }
+    vi.stubGlobal('getComputedStyle', (x: unknown) => (x === box ? { overflowY: 'auto', ...pads } : { overflowY: 'visible', ...room }))
+    try { return !jumpStays(el as unknown as Element, { block: 'nearest' }) } finally { vi.unstubAllGlobals() }
+  }
+  it.each([
+    ['in view, clear of everything', { top: 200, bottom: 240 }, {}, {}, false],
+    ['in view, in the room it keeps below', { top: 550, bottom: 590 }, { scrollMarginBottom: '118px' }, {}, true],
+    ['in view, in the room it keeps above', { top: 40, bottom: 80 }, { scrollMarginTop: '96px' }, {}, true],
+    ['in view, in the room the list keeps at its end', { top: 550, bottom: 590 }, {}, { scrollPaddingBottom: '60px' }, true],
+    ['in view, in the room the list keeps at its top', { top: 40, bottom: 80 }, {}, { scrollPaddingTop: '60px' }, true],
+  ] as const)('%s', (_name, at, room, pads, moves) => { expect(scrolls(at, room, pads)).toBe(moves) })
 })
 
 describe('jumpTo on an element of another window', () => {
