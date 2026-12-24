@@ -2,11 +2,16 @@
 # speech engine of a Walnut that has one, and kept with its words, so a run can be looked at later.
 # POST /draft {"audio": "<base64 wav>", "format": "wav"} -> {"text": "...", "durationMs": n}
 # Every clip is kept in <out>/clip-<n>.wav with its words in <out>/log.jsonl.
-# usage: python3 stt-stand-in.py <port> <out folder> <Walnut url>
+# POST /draft?preflight: the same, marked `preflight` in the log (run.sh's clip before the first take, which is of no take).
+# usage: python3 stt-stand-in.py <port> <out folder> <Walnut url | defer>
+# `defer`: for a machine that reaches no speech engine. No clip is read: each is kept, with when it came
+# and the fields the page sent with it, and answered at once as a sound with no words, so the page
+# never stops for a stop word. read-deferred.mjs reads the kept clips afterwards, where an engine is.
 import base64, json, os, sys, time, urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 PORT = int(sys.argv[1]); OUT = sys.argv[2]; WALNUT = sys.argv[3].rstrip('/')
+DEFER = WALNUT == 'defer'
 os.makedirs(OUT, exist_ok=True)
 count = 0
 
@@ -16,7 +21,10 @@ def read(asked):
     headers = {'Content-Type': 'application/json', 'x-walnut-test-run': 'voice-real-page'}
     req = urllib.request.Request(WALNUT + '/api/v1/stt/draft', data=body, headers=headers)
     # Long, because the engine may have to load its model for the first clip.
-    with urllib.request.urlopen(req, timeout=240) as r: return (json.load(r).get('text') or '').strip()
+    with urllib.request.urlopen(req, timeout=240) as r: text = json.load(r).get('text')
+    # An answer with no text in it is no reading, and never "nothing was said".
+    if not isinstance(text, str): raise ValueError('the engine answered with no text')
+    return text.strip()
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -29,12 +37,18 @@ class H(BaseHTTPRequestHandler):
         t = time.time()
         # A clip nobody read is an error, never an empty text: that would count as "nothing was said".
         text, error = '', None
-        try: text = read(body)
-        except Exception as e: error = str(e)
+        if not DEFER:
+            try: text = read(body)
+            except Exception as e: error = str(e)
         ms = round((time.time() - t) * 1000)
+        # `asked`: what the page sent beside the sound, for the one who reads the clip later to send again.
+        entry = {'n': count, 'at': time.time(), 'atMs': round(t * 1000), 'text': None if DEFER else text, 'ms': ms, 'error': error, 'asked': {k: v for k, v in body.items() if k != 'audio'}}
+        if DEFER: entry['deferred'] = True
+        if 'preflight' in self.path: entry['preflight'] = True
         with open(os.path.join(OUT, 'log.jsonl'), 'a') as f:
-            f.write(json.dumps({'n': count, 'at': time.time(), 'text': text, 'ms': ms, 'error': error}, ensure_ascii=False) + '\n')
-        out = json.dumps({'error': error} if error else {'text': text, 'durationMs': ms}).encode()
+            f.write(json.dumps(entry, ensure_ascii=False) + '\n')
+        # `n`: the clip's number here, so a take can name the clips that were its own.
+        out = json.dumps({'error': error} if error else {'text': text, 'durationMs': ms, 'n': count}).encode()
         try:
             self.send_response(502 if error else 200)
             self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(out))); self.end_headers()

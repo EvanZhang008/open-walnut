@@ -9,6 +9,8 @@
 #   --sets <list>       off,on: the experiment voice_answer_dip. Default off
 #   --reps <n>          takes per scenario that names none. Default 2
 #   --stt <url>         a Walnut with a speech engine of its own: turns voice_stop_word on, and its clips are read there
+#   --stt defer         no engine is reached from here: the stop word is on, its clips are kept and read afterwards
+#                       (read-deferred.mjs), and the page never stops for one (README.md)
 #   --runs <file>       write what was heard, for record-heard.ts; needs --commit
 #   --commit <hash>     the commit the isolated Walnut was built from
 #   --work <folder>     speech, profiles and results. Default $TMPDIR/walnut-voice-real-page
@@ -20,6 +22,8 @@
 #   --video <file.mp4>  the page of a take as a video (needs ffmpeg)
 #   --walk              no scenarios: one whole round of voice mode, step by step (README.md)
 #   --delay-jump <ms>@<s>  the Linux loop's delay grows by <ms>, <s> seconds into each take's answer (README.md)
+#   --dump-streams      with --stt, a look inside: each take's microphone and played sound as the stop word's listener gets
+#                       them; such a take is never counted (README.md)
 #   --calibrate         measure the loop device's delay again (after a change of device)
 set -u
 D="$(cd "$(dirname "$0")" && pwd -P)"
@@ -34,7 +38,7 @@ MORE=("--a=$A_PORT" "--b=$B_PORT" "--stt-port=$STT_PORT")
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) sed -n '2,/^set -u/p' "$0" | sed -e '/^set -u/d' -e 's/^# \{0,1\}//'; exit 0 ;;
-    --muted|--bed|--collect|--calibrate|--walk) K="${1#--}"; V=1; shift ;;
+    --muted|--bed|--collect|--calibrate|--walk|--dump-streams) K="${1#--}"; V=1; shift ;;
     --*=*) K="${1%%=*}"; K="${K#--}"; V="${1#*=}"; shift ;;
     --*) [ $# -ge 2 ] || refuse "$1 needs a value (or is unknown: see --help)"; K="${1#--}"; V="$2"; shift 2 ;;
     *) refuse "unknown argument $1 (see --help)" ;;
@@ -45,7 +49,7 @@ while [ $# -gt 0 ]; do
     work) WORK="$V" ;;
     out) OUT="$V" ;;
     calibrate) CALIBRATE=1 ;;
-    scenarios|sets|reps|runs|commit|muted|gain|bed|collect|video|walk|delay-jump) MORE+=("--$K=$V") ;;
+    scenarios|sets|reps|runs|commit|muted|gain|bed|collect|video|walk|delay-jump|dump-streams) MORE+=("--$K=$V") ;;
     *) refuse "unknown argument --$K (see --help)" ;;
   esac
 done
@@ -58,6 +62,7 @@ WORK="$(bun -e 'console.log(require("path").resolve(process.argv[1]))' "$WORK")"
 case "$WORK/" in "$REPO"/*) refuse "--work $WORK is inside the repo: sound files and profiles stay out of it" ;; esac
 [ -f "$WORK/www/audio/person-rms-p2.wav" ] || refuse "no speech in $WORK: run make-speech.sh --work \"$WORK\" first"
 [ -n "$STT" ] && MORE+=("--stop-word")
+[ "$STT" = defer ] && MORE+=("--stt-defer")
 # What the harness would refuse, before anything is started.
 bun "$D/harness.mjs" --check --work="$WORK" --walnut="$WALNUT" "${MORE[@]}" || exit 2
 # A port in use may be somebody else's browser: this run would drive it and then close it.
@@ -87,10 +92,13 @@ harness() { # log file, then the harness's switches
 if [ -n "$STT" ]; then
   python3 -u "$D/stt-stand-in.py" $STT_PORT "$R/clips" "$STT" > "$R/stt.log" 2>&1 & STT_PID=$!
   # One clip before the first take: the engine may have to load, and one that cannot be reached ends the run here.
-  bun run - "$WORK/www/audio/person-rms-stop.wav" "http://127.0.0.1:$STT_PORT/draft" << 'JS' || { note "the speech engine at $STT read no clip"; exit 5; }
+  # (With `defer` it is only kept, as clip 1: the stand-in answers, and that it runs is all this shows.)
+  # `?preflight`: the stand-in marks it in its log, so nobody counts it as a clip of a take.
+  bun run - "$WORK/www/audio/person-rms-stop.wav" "http://127.0.0.1:$STT_PORT/draft?preflight" << 'JS' || { note "the speech engine at $STT read no clip"; exit 5; }
 import fs from 'node:fs'
 const [file, url] = process.argv.slice(2)
-const body = JSON.stringify({ audio: fs.readFileSync(file).toString('base64'), format: 'wav' })
+// Asked as the page asks for a stop word's clip: with the engine's vocabulary as context it reads a lone word as nothing.
+const body = JSON.stringify({ audio: fs.readFileSync(file).toString('base64'), format: 'wav', configuredLanguage: true, noContext: true })
 let res = null
 for (let i = 0; i < 25 && !res; i++) res = await fetch(url, { method: 'POST', body, signal: AbortSignal.timeout(250_000) }).catch(async () => { await new Promise((r) => setTimeout(r, 200)); return null })
 const got = await res?.json()
@@ -116,5 +124,5 @@ fi
 harness "$R/harness.log" --walnut="$WALNUT" --out="$OUT" "${MORE[@]}"; RC=$?
 echo "HARNESS_RC $RC"
 tail -30 "$R/harness.log" | cut -c1-300
-[ -n "$STT" ] && { echo "clips read: $(wc -l < "$R/clips/log.jsonl")"; cut -c1-200 "$R/clips/log.jsonl" | tail -40; }
+[ -n "$STT" ] && { echo "clips $([ "$STT" = defer ] && echo "kept, to be read afterwards" || echo read): $(wc -l < "$R/clips/log.jsonl")"; [ "$STT" = defer ] || cut -c1-200 "$R/clips/log.jsonl" | tail -40; }
 exit $RC

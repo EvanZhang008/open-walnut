@@ -79,8 +79,14 @@ bash scripts/voice/real-page/linux-loop.sh measure $L   # the delay and the leve
 bash scripts/voice/real-page/linux-loop.sh stop $L
 ```
 
-Source `env.sh` in a subshell, as above: it sets `PULSE_SERVER` and `XDG_RUNTIME_DIR`, and they would
-stay set in your shell after `stop`, pointing every sound program at a server that is gone. `install`
+On a machine with nothing installed (no PulseAudio, no desktop libraries) `install` also unpacks what
+PulseAudio needs beneath it, and `env.sh` then names the unpacked client library for the browser.
+
+Source `env.sh` in a subshell, as above: it sets `PULSE_SERVER`, `PULSE_COOKIE` and `XDG_RUNTIME_DIR`
+(and `LD_LIBRARY_PATH`, where `install` unpacked the client library), and they would stay set in your
+shell after `stop`, pointing every sound program at a server that is gone. The loop writes nothing
+outside its folder: its server keeps no cookie, and `PULSE_COOKIE` keeps the browser's in the folder
+(without it every PulseAudio client makes `~/.config/pulse/cookie`). `install`
 needs `dpkg` and reads the package list of this machine's release from `https://deb.debian.org/debian`;
 `VOICE_LOOP_MIRROR` names another Debian mirror. Each package is checked against the list's sha256.
 It was run on Debian 12 only: on any other Linux install `pulseaudio` your own way and skip `install`.
@@ -122,6 +128,90 @@ away (`back`). The take's result has `delayJump` (when it came, in ms into the a
 A run whose delay cannot jump ends at that take (a loop started with delay 0 has no delayed path), and
 `--delay-jump` is refused with `--runs`: the record has no place for it.
 
+### A machine that reaches no speech engine
+
+`--stt defer` turns the stop word on with no engine: the listener, its delay search, the subtraction
+and the clip cutting all run, each clip is kept (`<out>/clips/clip-<n>.wav`, with when it came and the
+fields the page sent in `log.jsonl`) and answered at once as a sound with no words. So the page never
+stops for a stop word in such a run, a take's result says `sttDeferred`, and the walk's lone "Stop."
+step only says whether the listener cut a clip of it. Afterwards, on a machine that reaches an engine:
+
+```bash
+bun scripts/voice/real-page/read-deferred.mjs --clips <work>/out/<name>/clips --walnut <url of a Walnut with a speech engine>
+```
+
+It reads the clips one at a time through that Walnut's draft route, as the page would have sent them,
+and writes `read.jsonl` beside them: each clip's words, and whether the app's own rule takes them for
+a stop phrase. A take's own clips are `stopClips[].n` in its result. The page sends a clip cut two
+ways while the first got no words, so both are there. The clip `run.sh` sends before the first take
+is of no take: it is marked `preflight`, read and named, and not counted. An answer with no text in
+it is no reading: the clip is asked for three times, then it is an error and the reader ends with 1.
+What this cannot show is the page stopping.
+
+### A machine that does not keep up
+
+Every take and the walk say how far the audio fell behind the clock while the answer played
+(`audioLostMs`), beside the machine's load when the take began (`load`, the 1, 5 and 15 minute
+averages). The number is read from outside the page (`audio-clock.mjs`): about twenty times a second
+the harness reads, through the debugger, the clock of each of the page's sound contexts against the
+page's own clock. A context's clock counts the sound it has rendered, so one that falls behind the
+wall clock and never makes it good has skipped sound or rendered it late, and that moves the echo's
+delay under the stop word's filter just before the word it has to find. A wait that is made good (a
+clock that moves in steps, a reading that came late) counts nothing. `audioLostMs` is the most any
+context of the page fell behind; `audioClock` has each context's number. The harness's own microphone
+meters are sound contexts too, and are not among them.
+
+What is judged (`audioClock.span`): in a take with a voice, the answer from its start to that voice.
+In a control, which has no such moment, the whole answer, by the 6 s of it that lost the most
+(`audioClock.window`), so `a`, `n-keys` and `n-cough` are judged alike and as long as the longest
+wait for a lone "Stop.".
+
+A span the clock was not read over is not a clean one. `audioClock.read` says where the samples began
+against the span's start and where they ended against its end (ms; under 0 is before). Where they do
+not reach over the whole of it, or no context of the page was read in it, `audioLostMs` is null and
+the take is `spoiled: "the audio clock was not read"`.
+
+What the clock costs the page: a script that runs before the page's own keeps two lists, the sound
+contexts the page makes and the microphone tracks it is given, and each reading is one short call on
+the page's thread. Nothing those objects do is changed and no sound takes another way. The lists are
+there because the debugger's own search for such objects is not free: it holds the page's thread for
+as long as it looks through the page's memory, 0.8 s a time on an idle machine and 2.4 s and more on
+a busy one, and it would have to look while the answer is read.
+
+The capture side is read where the browser counts it: `captureLostMs` is the sound the microphone had
+and never delivered in the same span (a track's `stats`), null in a browser that gives no such numbers.
+What happens between the microphone and the listener beyond that cannot be read without sending the
+listener's sound through the page, which only `--dump-streams` does.
+
+A take with 20 ms or more on either side is `spoiled: "the audio fell behind the clock by N ms"`: it
+is left out of the counts, like a take the canceller or the speech engine spoiled, and named with its
+reason in the take's line, in `results.jsonl` and in the lines that end the run. That is the machine,
+not the page. One thing is never left out: a control whose answer stopped is counted and named, however
+spoiled the take, because a false stop must not vanish with its take. The lines that end the run also
+say when the takes left out leave a scenario under the three a run of the record needs. The walk
+reads the numbers before its lone "Stop." the same way (`audioLostMs` and `captureLostMs` in
+`walk.json`; `audioLostTalkOverMs` is the same under the first answer and spoils nothing;
+`audioLostWalkMs` and `audioFalls` are for all of the walk that was read).
+
+To see what the stop word's listener worked on, sample for sample:
+
+```bash
+bash scripts/voice/real-page/run.sh --walnut http://localhost:<port> --stt <url> --sets on --scenarios b-stop6:8 --out lag --dump-streams
+bun scripts/voice/real-page/stream-delay.mjs <work>/out/lag
+```
+
+`--dump-streams` keeps, per take, the unprocessed microphone and the played sound exactly as the audio
+thread hands them to the listener's worker: `<out>/streams/<take>-mic.wav` and `-played.wav` (32-bit
+float at the context's rate, in step sample for sample) and `-chunks.json` (when each chunk came). For
+that the chunks pass through the page's own thread on their way to the listener, the same samples in
+the same order, perhaps later: the app never does that, so a take made with `--dump-streams` is a look
+inside and is never counted (`spoiled`; `--walk` and `--runs` are refused with it). The take's result has `streams` (chunks whose two streams differ in length, and how far
+the audio fell behind the clock for good: a block the audio thread skipped is never caught up) and
+`contexts` (the latencies the browser states for the page's sound contexts, read once at the take's end).
+`stream-delay.mjs` then gives, second by second, the delay the played sound really had in the
+microphone beside the listener's `lagMs`, and says for each take whether the listener's delay was
+within its filter's reach of the real one. It plays nothing.
+
 ## One whole round, as a video
 
 `--walk` runs no scenarios. It walks one round, step by step (`walk.mjs`): the person says a sentence
@@ -131,7 +221,10 @@ second acknowledgement, a later answer, then a lone "Stop." (it stops, nothing i
 `--stt`). Each step, with its time and the page's own log lines, is in `<work>/out/<name>/walk.json`;
 a step that did not work is named there, and the run ends with 3. So does a walk no take would count
 (`spoiled`: sound that missed the loop device, a clip the speech engine did not read, a text with no
-speech file). With `--muted --bed` the person wears headphones in it.
+speech file, audio that fell behind the clock before the lone "Stop." or a clock nobody read there:
+"A machine that does not keep up", above). `stepsOk` says
+whether every step did what it should, spoiled or not. With `--muted --bed` the person wears
+headphones in it.
 
 The two acknowledgements are spoken from files like the answer. A work folder made before they were
 added has none: run `make-speech.sh --work <folder>` once more, or the walk ends with "no speech file".
@@ -170,8 +263,11 @@ The rest of the list is `SCENARIOS` in `harness.mjs`. Ids with a number of takes
 ## Files
 
 `run.sh` starts and ends everything. `harness.mjs` drives the takes (`cdp.mjs` talks to Chrome) and
-`heard-runs.mjs` counts them; `walk.mjs` is the whole round and `video.mjs` the recording;
-`stop-probe.mjs` reads the stop word's listener from outside the app. `app-init.js` is the guard inside
+`heard-runs.mjs` counts them; `page-scripts.mjs` has what the page under test runs before its own
+scripts; `walk.mjs` is the whole round and `video.mjs` the recording;
+`audio-clock.mjs` reads how far the page's audio fell behind the clock, `stop-probe.mjs` reads the
+stop word's listener from outside the app, `stream-delay.mjs` reads the streams it kept and
+`read-deferred.mjs` the clips of a run with `--stt defer`. `app-init.js` is the guard inside
 the page under test, `room.html` the page of the room. `chrome.sh`, `end.mjs`, `serve.mjs` and
 `stt-stand-in.py` are the helpers, `make-speech.sh` and `speech-texts.json` the made-up speech,
 `linux-loop.sh` and `linux-loop-delay.py` the loop device for Linux and `loop-jump.mjs` the harness's

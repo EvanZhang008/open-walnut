@@ -11,6 +11,7 @@
 //     --sets=off,on          the experiment voice_answer_dip off, on, or both
 //     --stop-word            the experiment voice_stop_word on; its clips are read through stt-stand-in.py
 //     --stt-port=<port>      the stand-in's port (default 4393)
+//     --stt-defer            the stand-in only keeps the clips (stt-stand-in.py defer): they are read afterwards, and no take counts a stop word
 //     --check                only say what is wrong with these switches: no browser is touched
 //     --runs=<file>          write what was heard in the form record-heard.ts keeps; needs --commit=<hash>
 //     --scenarios=c:6,b:3    a number of takes per scenario (else --reps for each)
@@ -23,15 +24,18 @@
 //     --video=<file.mp4>     the page of a take as a video (video.mjs); with more takes than one, each its own file
 //     --walk                 no scenarios: one whole round, step by step (walk.mjs), into <out>/walk.json
 //     --delay-jump=<ms>@<s>  the Linux loop's delay grows by <ms>, <s> seconds into each take's answer (loop-jump.mjs)
+//     --dump-streams         with --stop-word: each take's two streams as the listener gets them, in <out>/streams; never counted (stop-probe.mjs)
 //   scenarios `r-<file stem>` play <work>/www/audio/<file stem>.wav (the person's voice as a room gives it) 3 s into the answer
 //   bun harness.mjs --calibrate --files=a.wav,b.wav   the same measurement for other files, into out/onset-room.json
 // --collect: a text with no file in tts-cache/ is answered with half a second of silence and its
 // text is written to tts-cache/texts.json (to make the real files from). Without it such a text ends the run.
 import { connect } from './cdp.mjs'
-import { heardRuns, recordable } from './heard-runs.mjs'
+import { RECORD_TAKES, heardRuns, recordable, spoiledWhy, summary } from './heard-runs.mjs'
 import { delayJump, loopEvents } from './loop-jump.mjs'
+import { duckScript, micScript, mockWsScript, sendScript } from './page-scripts.mjs'
 import { guardBroken, pageTools } from './page-tools.mjs'
-import { listenerScript, loopGain } from './stop-probe.mjs'
+import { audioClock, clockScript } from './audio-clock.mjs'
+import { dumpSwitchScript, listenerScript, loopGain, saveStreams, soundContexts } from './stop-probe.mjs'
 import { endRecordings, ffmpegFound, recordPage } from './video.mjs'
 import { walk } from './walk.mjs'
 import crypto from 'node:crypto'
@@ -68,7 +72,14 @@ const MUTED = !!args.muted
 const MUTED_SCRIPT = 'window.__loopSpeakerMuted = true'
 /** The experiment voice_stop_word on, and where its clips are read (stt-stand-in.py's port). */
 const STOP_WORD = !!args['stop-word']
+/** Each take's unprocessed microphone and played sound, as the stop word's listener gets them, are kept as files. */
+const DUMP = !!args['dump-streams']
+if (DUMP && !STOP_WORD) refuse('--dump-streams keeps what the stop word listens to: it needs --stop-word')
 const STT_PORT = Number(args['stt-port'] ?? 4393)
+/** The stop word's clips are kept and read afterwards (read-deferred.mjs): the page gets no words for them. */
+const DEFER = !!args['stt-defer']
+if (DEFER && !STOP_WORD) refuse('--stt-defer keeps the stop word\'s clips: it needs --stop-word')
+if (DEFER && args.runs) refuse('--runs with --stt-defer: the record counts what the page heard, and here the clips are read afterwards')
 /** The answer quieter from its start: the factor on every sample of the speech handed to the page. */
 const ANSWER_GAIN = args.gain === undefined ? 1 : Number(args.gain)
 if (!(ANSWER_GAIN > 0 && ANSWER_GAIN <= 1)) throw new Error(`--gain=${args.gain}: a factor over 0 and at most 1`)
@@ -82,6 +93,8 @@ if (args.video && !FFMPEG) refuse('--video needs ffmpeg, and none is installed')
 const SOUND = FFMPEG?.pulse ? process.env.VOICE_LOOP_SOURCE || null : null
 if (args.video && process.env.VOICE_LOOP_SOURCE && !SOUND) console.log('this ffmpeg has no PulseAudio input: the video gets no sound')
 const film = (page, file) => recordPage(page, file, { sound: SOUND })
+/** A control has no moment a voice comes at: its audio is judged on the 6 s of its answer that lost the most, as long as the longest wait for a lone "Stop.". */
+const CONTROL_WINDOW_MS = 6000
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const load = () => os.loadavg().map((x) => Math.round(x))
 
@@ -110,6 +123,8 @@ if (!args.calibrate) {
   APP = walnut.origin
   if (JUMP && args.runs) refuse('--runs with --delay-jump: the record would not say that the delay jumped')
   if (JUMP && args.walk) refuse('--walk with --delay-jump: the walk moves no delay')
+  if (DUMP && args.walk) refuse('--walk with --dump-streams: the walk keeps no streams, and its listener would take the detour unmarked')
+  if (DUMP && args.runs) refuse('--runs with --dump-streams: a take made with the detour is never counted')
   if (args.runs) {
     if (!/^[0-9a-f]{7,40}$/.test(args.commit ?? '')) refuse('--runs needs --commit=<hash>: the commit the isolated Walnut was built from')
     if (args.collect) refuse('--runs with --collect: a collecting run plays silence, so it hears nothing')
@@ -312,104 +327,6 @@ const SCENARIOS = [
   { id: 'a-2nd', leak: 1, voice: 'none', what: 'answer', second: true },
 ]
 
-// ---------- scripts the page runs before its own (after app-init.js) ----------
-const micScript = (set) => `((set) => {
-  const w = window
-  w.__phases = []
-  w.__mic = []
-  w.__micRms = []
-  const md = navigator.mediaDevices
-  if (!md) return
-  // The getUserMedia app-init.js installed (the loop device only), wrapped to note what it gave.
-  const orig = md.getUserMedia.bind(md)
-  md.getUserMedia = async (c) => {
-    const asked = c?.audio
-    if (set && c?.audio) c = { ...c, audio: { ...(typeof c.audio === 'object' ? c.audio : {}), ...set } }
-    const s = await orig(c)
-    const given = s.getAudioTracks()[0]?.getSettings()
-    w.__mic.push({ asked, given, label: s.getAudioTracks()[0]?.label })
-    const which = w.__mic.length - 1
-    // What this mic reads, every 50 ms, through a context with no output device (it plays nothing).
-    try {
-      const ctx = new AudioContext({ sinkId: { type: 'none' } })
-      const an = ctx.createAnalyser()
-      an.fftSize = 1024
-      ctx.createMediaStreamSource(s).connect(an)
-      const buf = new Float32Array(an.fftSize)
-      setInterval(() => {
-        an.getFloatTimeDomainData(buf)
-        let q = 0
-        for (let i = 0; i < buf.length; i++) q += buf[i] * buf[i]
-        w.__micRms.push([Math.round(performance.timeOrigin + performance.now()), Math.round(Math.sqrt(q / buf.length) * 10000) / 10000, which])
-      }, 50)
-    } catch { /* no sampler: the run still counts */ }
-    return s
-  }
-  const stamp = () => {
-    const p = document.querySelector('[data-testid="voice-bar"]')?.getAttribute('data-phase') ?? null
-    const last = w.__phases[w.__phases.length - 1]
-    if (!last || last.phase !== p) w.__phases.push({ t: Math.round(performance.timeOrigin + performance.now()), phase: p })
-  }
-  new MutationObserver(stamp).observe(document, { attributes: true, childList: true, subtree: true, attributeFilter: ['data-phase'] })
-})(${JSON.stringify(set)})`
-const duckScript = (set) => `window.__voiceDuckTune = ${JSON.stringify(set)}`
-// The session:send RPC is answered here, so the message is "accepted" with no server session.
-const sendScript = `(() => {
-  const send = WebSocket.prototype.send
-  WebSocket.prototype.send = function (data) {
-    try {
-      const parsed = JSON.parse(String(data))
-      if (parsed.type === 'req' && parsed.method === 'session:send') {
-        const w = window
-        w.__voiceSends = [...(w.__voiceSends ?? []), parsed.payload ?? parsed.params ?? parsed.data]
-        const messageId = 'm-' + Date.now()
-        w.__voiceSendIds = [...(w.__voiceSendIds ?? []), messageId]
-        setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'res', id: parsed.id, ok: true, payload: { messageId } }) })), 20)
-        return
-      }
-    } catch { /* not JSON */ }
-    return send.call(this, data)
-  }
-})()`
-// The init script of mockSession in tests/e2e/browser/mock-session-harness.ts.
-const mockWsScript = `(({ stream, rpcs }) => {
-  const OrigWebSocket = window.WebSocket
-  window.WebSocket = class PatchedWebSocket extends OrigWebSocket {
-    constructor(url, protocols) {
-      super(url, protocols)
-      const socketUrl = new URL(String(url), window.location.href)
-      if (socketUrl.pathname === '/ws' && !window.__capturedWs) {
-        window.__capturedWs = this
-        const origSend = this.send.bind(this)
-        this.send = (data) => {
-          try {
-            const parsed = JSON.parse(data)
-            if (parsed.type === 'req' && parsed.method === 'session:stream-subscribe') {
-              setTimeout(() => {
-                window.__mockStreamSubscribed = (window.__mockStreamSubscribed ?? 0) + 1
-                this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'res', id: parsed.id, ok: true, payload: window.__mockStreamNow ?? stream }) }))
-              }, 10)
-              return
-            }
-            const live = window.__mockRpcs
-            const answers = live && Object.prototype.hasOwnProperty.call(live, parsed.method) ? live : rpcs
-            if (parsed.type === 'req' && Object.prototype.hasOwnProperty.call(answers, parsed.method)) {
-              setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'res', id: parsed.id, ok: true, payload: answers[parsed.method] }) })), 10)
-              return
-            }
-          } catch { /* non-JSON */ }
-          origSend(data)
-        }
-      }
-    }
-  }
-  for (const key of Object.getOwnPropertyNames(OrigWebSocket)) {
-    if (key !== 'prototype' && key !== 'length' && key !== 'name') {
-      try { window.WebSocket[key] = OrigWebSocket[key] } catch { /* read-only */ }
-    }
-  }
-})(${JSON.stringify({ stream: { blocks: [], isStreaming: false }, rpcs: {} })})`
-
 const FETCH_PATTERNS = ['*/api/config*', '*/api/stt/transcribe*', '*/api/stt/draft*', '*/api/v1/stt/draft*', '*/api/v1/voice/status*', '*/api/v1/voice/warmup*', '*/api/v1/voice/ack*', '*/api/v1/voice/speak*', '*/api/v1/sessions/*/voice/cut*', `*/api/sessions/${MOCK_SESSION_ID}*`]
 
 /** A page of the app with the guard, the mock session and the answered routes. */
@@ -424,7 +341,10 @@ async function setup(mic, noWords, duck, stt = null) {
   if (MUTED) await s('Page.addScriptToEvaluateOnNewDocument', { source: MUTED_SCRIPT })
   await s('Page.addScriptToEvaluateOnNewDocument', { source: APP_INIT })
   await s('Page.addScriptToEvaluateOnNewDocument', { source: micScript(MIC_SETS[mic]) })
+  // After the harness's own meter, so only what the page makes is on the clock's lists.
+  await s('Page.addScriptToEvaluateOnNewDocument', { source: clockScript })
   if (duck) await s('Page.addScriptToEvaluateOnNewDocument', { source: duckScript(duck) })
+  if (DUMP) await s('Page.addScriptToEvaluateOnNewDocument', { source: dumpSwitchScript })
   if (STOP_WORD) await s('Page.addScriptToEvaluateOnNewDocument', { source: listenerScript })
   await s('Page.addScriptToEvaluateOnNewDocument', { source: sendScript })
   await s('Page.addScriptToEvaluateOnNewDocument', { source: mockWsScript })
@@ -456,7 +376,7 @@ async function setup(mic, noWords, duck, stt = null) {
         const got = await fetch(`http://127.0.0.1:${STT_PORT}/draft`, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(20_000) })
           .then(async (res) => { if (!res.ok) throw new Error(`the clip was not read (${res.status})`); return await res.json() })
           .catch((e) => { run.unreadClips++; throw e })
-        run.stopClips.push({ at: t, ms: Date.now() - t, text: got.text })
+        run.stopClips.push({ at: t, ms: Date.now() - t, text: DEFER ? null : got.text, n: got.n ?? null })
         return await json(got)
       }
       if (at.startsWith('/api/stt/draft')) return await json({ text: run.say?.draft ?? (noWords && run.firstSent ? '' : stt && run.firstSent ? stt.draft : 'What is on'), durationMs: 300 })
@@ -523,6 +443,7 @@ async function takeOne(mic, set, sc, rep) {
   const bed = BED ? await bedStart() : null
   const run = await setup(mic, !!sc.noWords, duckSet(set), sc.stt ?? null)
   const page = run.page
+  const clock = audioClock(page)
   const filmed = args.video ? await film(page, takeCount === 1 ? args.video : args.video.replace(/(\.mp4)?$/, () => `-${sc.id}-${set}-${rep}.mp4`)) : null
   const { ev, until, phase: phaseNow, reach, leave, phases, event: injectEvent } = pageTools(page)
   const sendsNow = async () => (await ev('window.__voiceSends?.length ?? 0')) ?? 0
@@ -584,13 +505,34 @@ async function takeOne(mic, set, sc, rep) {
     // Not in a take that broke off on a text with no speech file: `speech()` would throw here again.
     if (STOP_WORD && answerAt !== null && !run.fatal) result.rawMicAnswer = loopGain(series, answerAt, run.speaks.filter((x) => x.t >= answerAt - 50).map((x) => ({ ms: x.ms, wav: speech(x.text).wav })))
     result.listenerClips = ((await ev('window.__listenerClips')) ?? []).map((c) => ({ at: c.t - t0, lagMs: c.lagMs, ms: c.ms }))
+    // How far the audio fell behind the clock under the answer: up to the voice that is said over it; in a
+    // control, which has none (or only a noise), over the whole answer, by the 6 s of it that lost the most.
+    await clock.stop()
+    if (answerAt !== null) {
+      const end = all.filter((p, i) => p.t > answerAt && all[i - 1]?.phase === 'speaking').at(-1)?.t ?? Date.now()
+      const control = sc.voice === 'none' || !!sc.noWords
+      const to = control ? end : personAt ?? end
+      const how = control ? { windowMs: CONTROL_WINDOW_MS } : {}
+      const lost = clock.lost(answerAt, to, how), capture = clock.capture(answerAt, to, how)
+      result.audioLostMs = lost.ms
+      result.audioFalls = lost.falls.map((f) => ({ at: f.at - t0, ms: f.ms }))
+      result.captureLostMs = capture?.droppedMs ?? null
+      // `span`: what was judged (ms of the take); `read`: where the clock's samples began against its start and
+      // ended against its end (under 0 is before); `window`: in a control, the 6 s that lost the most.
+      result.audioClock = { samples: lost.samples, span: [answerAt - t0, to - t0], read: lost.read, window: lost.window?.map((t) => t - t0) ?? null, contexts: lost.contexts, capture }
+    }
+    if (DUMP) result.streams = await saveStreams(ev, path.join(OUT, 'streams', `${sc.id}-${set}-${rep}`), t0).catch((e) => ({ error: String(e) }))
+    if (STOP_WORD) result.contexts = await soundContexts(page)
     // The Linux loop: the delay moved on purpose (--delay-jump), and what its delayed path did by itself in this take.
     if (jumped) result.delayJump = { ...jumped, at: jumped.at === null ? null : jumped.at - t0, intoAnswerMs: jumped.at === null || answerAt === null ? null : jumped.at - answerAt }
     result.loopEvents = loopEvents(t0, Date.now())?.map((e) => ({ ...e, at: e.at - t0 })) ?? null
     result.voiceError = voices.map((v) => v.error).filter(Boolean)
     result.guard = await ev('window.__loopGuard')
     result.transcribed = run.transcribed
-    result.stopClips = run.stopClips.map((c) => ({ at: c.at - t0, ms: c.ms, text: c.text }))
+    result.stopClips = run.stopClips.map((c) => ({ at: c.at - t0, ms: c.ms, text: c.text, n: c.n }))
+    // For the one who reads the kept clips afterwards: the take's own start, and that the page got no words for them.
+    result.t0 = t0
+    if (DEFER) result.sttDeferred = true
     result.unreadClips = run.unreadClips
     result.stopWordLogs = run.logs.filter((l) => /stop word/.test(l.text)).map((l) => ({ at: l.t - t0, text: l.text, data: l.data ?? null }))
     result.cuts = run.cuts
@@ -599,6 +541,7 @@ async function takeOne(mic, set, sc, rep) {
     result.answerAtMs = answerAt === null ? null : answerAt - t0
     result.speaks = run.speaks.map((x) => ({ at: x.t - t0, ms: x.ms, hash: x.hash }))
     result.loadAfter = load()
+    result.spoiled = spoiledWhy(result, { stopWord: STOP_WORD })
     fs.appendFileSync(path.join(OUT, 'held.txt'), [`${mic} ${set} ${sc.id} #${rep}: ${outcome}; heardAfterMs ${more.heardAfterMs ?? null}; residual ${result.answerResidual}; early ${JSON.stringify(result.early)}`,
       ...held.map((h) => `  held ${h.ms} ms -> ${h.to}${h.then ? ` (${h.thenMs} ms) -> ${h.then}` : ''}; samples ${h.samples}, over 0.012: ${h.over12} (longest run ${h.run12}), over 0.006: ${h.over6}, max ${h.max}; x1000: ${h.rows.join(' ')}`)].join('\n') + '\n')
     fs.writeFileSync(path.join(OUT, `series-${mic}-${set}-${sc.id}-${rep}.json`), JSON.stringify({ t0, speaks: run.speaks.map((x) => ({ at: x.t - t0, ms: x.ms })), rows: series.map((r) => [r[0] - t0, r[1]]) }))
@@ -616,6 +559,7 @@ async function takeOne(mic, set, sc, rep) {
     if (!(await until(`${ENTRY} && !${ENTRY}.disabled`, 30_000))) return await save('setup: no voice entry button')
     await page.evaluate(`${ENTRY}.click()`)
     if (!(await reach('listening', 30_000))) return await save(`setup: voice mode did not open (${await phaseNow()})`)
+    clock.start()
 
     /** The person says something and stops: it is sent, and the session works (phase `waiting`). */
     const firstRound = async () => {
@@ -707,6 +651,7 @@ async function takeOne(mic, set, sc, rep) {
   } finally {
     // Not in the next take: the jump of a take that ended before its time.
     clearTimeout(jumpTimer)
+    await clock.stop()
     if (filmed) console.log(`video: ${JSON.stringify(await filmed.stop().catch((e) => ({ error: String(e) })))}`)
     run.off()
     result.fatal = run.fatal ?? (jumped?.error ? `--delay-jump: ${jumped.error}` : null)
@@ -721,8 +666,8 @@ async function takeOne(mic, set, sc, rep) {
 const reps = Number(args.reps ?? 2)
 const sets = (args.sets ?? 'off').split(',')
 if (args.walk) {
-  const done = await walk({ setup: () => setup('fix', false, duckSet(sets[0]), null), voice, film: (page) => (args.video ? film(page, args.video) : null), sleep, airQuiet, bed: BED ? { start: bedStart, stop: bedStop } : null, app: APP, session: MOCK_SESSION_ID, answer: ANSWER, out: OUT, stopWord: STOP_WORD, muted: MUTED })
-  console.log(`the walk ${done.ok ? 'went through' : 'did NOT go through'}${done.spoiled ? ` (${done.spoiled})` : ''}: ${path.join(OUT, 'walk.json')}${done.video ? `; video ${JSON.stringify(done.video)}` : ''}; guard ${JSON.stringify(done.guard)}`)
+  const done = await walk({ setup: () => setup('fix', false, duckSet(sets[0]), null), voice, film: (page) => (args.video ? film(page, args.video) : null), sleep, airQuiet, bed: BED ? { start: bedStart, stop: bedStop } : null, app: APP, session: MOCK_SESSION_ID, answer: ANSWER, out: OUT, stopWord: STOP_WORD, deferred: DEFER, muted: MUTED, load, clock: audioClock })
+  console.log(`the walk ${done.ok ? 'went through' : 'did NOT go through'}${done.spoiled ? ` (${done.spoiled})` : ''}: ${path.join(OUT, 'walk.json')}${done.video ? `; video ${JSON.stringify(done.video)}` : ''}; load ${done.load}; audio lost before the lone stop ${done.audioLostMs ?? null} ms; guard ${JSON.stringify(done.guard)}`)
   await finish(done.ok ? 0 : 3)
 }
 /** Scenario id -> its number of takes (`id:n`, else --reps). */
@@ -757,13 +702,14 @@ outer: for (let rep = 0; rep < maxReps; rep++) for (const sc of SCENARIOS.filter
     // With the stop word on, the mic series is the second, unprocessed stream: always high, and no sign of the canceller.
     const aecFailed = !STOP_WORD && typeof r.answerResidual === 'number' && r.answerResidual > 0.01
     const setupFailed = /^(setup|harness)/.test(r.outcome ?? '')
-    console.log(`${new Date().toISOString().slice(11, 19)} ${set} ${sc.id} #${label}: ${r.outcome}; heardAfterMs ${r.heardAfterMs ?? null}; sent ${r.sent ?? null}; residual ${r.answerResidual ?? null}${aecFailed ? ' (CANCELLER DID NOT WORK)' : ''}; pieces ${r.pieces ?? null}; load ${r.load}; guard ${JSON.stringify(g ? { onLoop: g.onLoop, failed: g.failed, refusedMics: g.refusedMics, speech: g.speech, mics: g.mics } : null)}; ${Math.round((Date.now() - t) / 1000)} s${r.errors?.length ? `; errors ${JSON.stringify(r.errors).slice(0, 300)}` : ''}`)
+    const spoiled = spoiledWhy(r, { stopWord: STOP_WORD })
+    console.log(`${new Date().toISOString().slice(11, 19)} ${set} ${sc.id} #${label}: ${r.outcome}; heardAfterMs ${r.heardAfterMs ?? null}; sent ${r.sent ?? null}; residual ${r.answerResidual ?? null}${aecFailed ? ' (CANCELLER DID NOT WORK)' : ''}; pieces ${r.pieces ?? null}; load ${r.load}; audio lost ${r.audioLostMs ?? null} ms (capture ${r.captureLostMs ?? null}); guard ${JSON.stringify(g ? { onLoop: g.onLoop, failed: g.failed, refusedMics: g.refusedMics, speech: g.speech, mics: g.mics } : null)}; ${Math.round((Date.now() - t) / 1000)} s${r.errors?.length ? `; errors ${JSON.stringify(r.errors).slice(0, 300)}` : ''}${spoiled ? `; LEFT OUT: ${spoiled}` : ''}`)
     if (r.hung) { stop = 'a take hung'; break outer }
     if (r.fatal) { stop = r.fatal; break outer }
     // A take that never got to its page has no guard to read; any other is judged by it.
     const broke = g || !setupFailed ? guardBroken(g, { muted: MUTED, pieces: r.pieces ?? 0 }) : null
     if (broke) { guardBroke = true; stop = broke; break outer }
-    taken.push({ ...r, spoiled: setupFailed ? 'the page was not ready or the take broke off' : aecFailed ? 'the browser had not cancelled the answer in its microphone' : r.unreadClips ? 'the speech engine did not read every clip' : null })
+    taken.push({ ...r, spoiled })
     if (!(aecFailed || setupFailed) || COLLECT) break
     const key = `${sc.id}/${set}`
     if ((extra.get(key) ?? 0) >= 2) break
@@ -776,8 +722,9 @@ else if (args.runs) {
   const record = heardRuns(taken, { commit: args.commit, date: new Date().toISOString().slice(0, 10), stopWord: STOP_WORD, muted: MUTED, gain: ANSWER_GAIN, bed: BED, endedEarly: !!stop })
   fs.mkdirSync(path.dirname(path.resolve(args.runs)), { recursive: true })
   fs.writeFileSync(args.runs, `${JSON.stringify(record, null, 2)}\n`)
-  for (const run of record.runs) console.log(`${run.said ? 'said' : 'control'}: ${run.heard} of ${run.takes}: ${run.what}${run.takes < 3 ? ' (the record needs 3 takes)' : ''}`)
+  for (const run of record.runs) console.log(`${run.said ? 'said' : 'control'}: ${run.heard} of ${run.takes}: ${run.what}${run.takes < RECORD_TAKES ? ` (the record needs ${RECORD_TAKES} takes)` : ''}`)
   console.log(`runs written to ${args.runs}`)
 }
+for (const line of summary(taken)) console.log(line)
 console.log(`done; load ${load()}`)
 await finish(stop ? 3 : 0)

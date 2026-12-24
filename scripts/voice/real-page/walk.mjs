@@ -8,6 +8,7 @@
 // a take is transcribed to (the true words of the file played), the answer's voice (files), and the
 // acknowledgement's sentence (ACKS: the server writes it with a model, which a test machine has not).
 import { guardBroken, pageTools } from './page-tools.mjs'
+import { clockSpoiled } from './audio-clock.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -19,19 +20,24 @@ export const ACKS = ['Okay, let me look at which file came first.', 'Let me look
 /** How far into an answer the person talks over it, and says the lone "Stop.". */
 const OVER_AT_MS = 8000
 const STOP_AT_MS = 6000
+/** A clip that comes within this long after the word began is a clip of the word. */
+const STOP_READ_MS = 3500
 
 /**
  * `h`: what harness.mjs lends: `setup()` (a page of the app with its stand-ins), `voice(level, phrase, file)`
  * (the room), `film(page)` (null with no --video), `bed` (the room's noise, null without --bed), `sleep`, `airQuiet`,
- * and `app`, `session`, `answer`, `out`, `stopWord`, `muted` (headphones).
+ * `load()` (the machine's load averages), `clock(page)` (audio-clock.mjs), and `app`, `session`, `answer`, `out`, `stopWord`, `deferred` (its clips are
+ * only kept, to be read afterwards), `muted` (headphones).
  */
 export async function walk(h) {
   await h.airQuiet()
+  const load = h.load()
   // The room's noise (--bed) starts before the page, and so its microphone, exists.
   if (h.bed) await h.bed.start()
   const run = await h.setup()
   const page = run.page
   const p = pageTools(page)
+  const clock = h.clock(page)
   let round = 0
   run.ack = () => ({ kind: 'work', say: { text: ACKS[round], language: 'en', truncated: false, chunks: [ACKS[round]] } })
   const film = await h.film(page)
@@ -76,6 +82,8 @@ export async function walk(h) {
   }
 
   let ok = false
+  /** From an answer's start to the person's sound over it: the time in which audio that falls behind the clock spoils what follows. */
+  const spans = { over: null, stop: null }
   const go = async () => {
     await page.goto(`${h.app}/sessions?id=${h.session}`)
     const entry = `document.querySelector('.session-panel[data-session-id="${h.session}"] [data-testid="voice-talk-entry"]')`
@@ -85,6 +93,7 @@ export async function walk(h) {
     await h.sleep(500)
     if (ready) await page.evaluate(`${entry}.click()`)
     if (!step('voice mode opens and listens', ready && (await p.reach('listening', 30_000)), { mic: (await p.ev('window.__mic?.[0]?.given')) ?? null })) return
+    clock.start()
     await h.sleep(2000)
 
     // 1. The person says a sentence: transcribed and sent.
@@ -108,6 +117,7 @@ export async function walk(h) {
     round = 1
     v = h.voice('near', 'halt', OVER.file)
     await v.done
+    spans.over = [answerAt, v.startEpoch]
     // By the talk-over rules, or by the stop word's listener when it reads the sentence's "stop" first.
     const held = await logLine((l) => left(l) && ['barge-in', 'stop-word'].includes(l.data?.event), began(v), 10_000)
     step('the person talks over the answer: the reading stops', !!held, held ? { stoppedAfterVoiceStartMs: held.t - v.startEpoch, by: held.data?.event, intoAnswerMs: v.startEpoch - answerAt, echo: held.data?.echo ?? null } : { phase: await p.phase(), voiceError: v.error })
@@ -130,6 +140,15 @@ export async function walk(h) {
     run.say = STOP
     v = h.voice('near', 'stop', STOP.file)
     await v.done
+    spans.stop = [laterAt, v.startEpoch]
+    if (h.deferred) {
+      // No engine reads here, so the page stops for nothing: what the listener cut around the word is kept, and read afterwards.
+      await h.sleep(5000)
+      const mine = run.stopClips.filter((c) => c.at >= v.startEpoch && c.at <= v.startEpoch + STOP_READ_MS)
+      step('a lone "Stop." over it: the listener cuts a clip of it, to be read afterwards', mine.length > 0, { clips: mine.map((c) => c.n), afterVoiceStartMs: mine.map((c) => c.at - v.startEpoch), lagMs: ((await p.ev('window.__listenerClips')) ?? []).at(-1)?.lagMs ?? null, voiceError: v.error })
+      ok = step('nothing is sent', (await p.sends()).length === 2, { sent: (await p.sends()).length, phase: await p.phase() })
+      return
+    }
     const heard = await logLine((l) => /a stop word was heard/.test(l.text), began(v), 20_000)
     // The reading stops by the stop word itself, or (headphones: the talk-over rule hears the word first) was held by its
     // sound and is let go by it. An answer that only came to its end did not stop.
@@ -148,15 +167,37 @@ export async function walk(h) {
   const startedAt = film?.startedAt ?? t0
   // What also voids a take: a text with no speech file, sound that missed the loop device, a clip nobody read.
   const guard = await p.ev('window.__loopGuard')
+  // How far the audio fell behind the clock under each answer before the person's sound, and over the whole walk.
+  await clock.stop()
+  const lost = (span) => (span?.[1] ? clock.lost(span[0], span[1]) : null)
+  const lostOver = lost(spans.over)?.ms ?? null, stopRead = lost(spans.stop), lostStop = stopRead?.ms ?? null
+  const captureStop = spans.stop?.[1] ? clock.capture(spans.stop[0], spans.stop[1]) : null
+  const whole = clock.lost()
+  for (const s of steps) {
+    if (s.step.startsWith('the person talks over the answer')) s.audioLostMs = lostOver
+    if (s.step.startsWith('a lone "Stop." over it:')) s.audioLostMs = lostStop
+  }
+  // The clock's rule is the one of a take (audio-clock.mjs), for the later answer up to the lone "Stop."; a walk that never said it has no such span.
   const spoiled = run.fatal ?? guardBroken(guard, { muted: h.muted, pieces: run.speaks.length }) ?? (run.unreadClips ? `the speech engine did not read ${run.unreadClips} of the clips` : null)
+    ?? (spans.stop?.[1] ? clockSpoiled(lostStop, captureStop) : null)
+  const stepsOk = ok && steps.every((s) => s.ok)
   const out = {
-    ok: ok && !spoiled && steps.every((s) => s.ok), spoiled, at: new Date(t0).toISOString(), stopWord: h.stopWord, headphones: h.muted, video,
+    // `stepsOk`: every step did what it should; `ok`: that, in a walk that is a test at all (`spoiled` says why one is not).
+    ok: stepsOk && !spoiled, stepsOk, spoiled, at: new Date(t0).toISOString(), load, loadAfter: h.load(), stopWord: h.stopWord, sttDeferred: !!h.deferred, headphones: h.muted, video,
+    // When the lone "Stop." began (ms as the steps' times), for the one who reads the kept clips afterwards.
+    loneStopAtMs: spans.stop?.[1] ? spans.stop[1] - startedAt : null,
+    // Under the later answer before the lone "Stop." (what `spoiled` reads), and under the first before the person talked over it.
+    audioLostMs: lostStop, audioLostTalkOverMs: lostOver, captureLostMs: captureStop?.droppedMs ?? null,
+    // Over the whole walk, with each fall as [ms from the video's start, ms fallen]: one between two answers leaves the listener a stale delay.
+    audioLostWalkMs: whole.ms, audioFalls: whole.falls.map((f) => [f.at - startedAt, f.ms]),
+    // `span`: the later answer up to the lone "Stop." (ms as the steps' times); `read`: where the clock's samples began against its start and ended against its end.
+    audioClock: { samples: whole.samples, span: spans.stop?.[1] ? spans.stop.map((t) => t - startedAt) : null, read: stopRead?.read ?? null, contexts: stopRead?.contexts ?? whole.contexts, capture: captureStop },
     // Times are milliseconds from the video's first frame (from the walk's start with no video).
     steps: steps.map((s) => ({ ...s, atMs: s.atMs + t0 - startedAt })),
     phases: ((await p.ev('window.__phases')) ?? []).map((x) => `${x.t - startedAt}:${x.phase}`),
     spoken: run.speaks.map((s) => ({ atMs: s.t - startedAt, ms: s.ms, text: s.text })),
     logs: all.map((l) => ({ atMs: l.t - startedAt, text: l.text, data: l.data })),
-    sent: await p.sends(), cuts: run.cuts, transcribed: run.transcribed, stopClips: run.stopClips.map((c) => ({ atMs: c.at - startedAt, ms: c.ms, text: c.text })),
+    sent: await p.sends(), cuts: run.cuts, transcribed: run.transcribed, stopClips: run.stopClips.map((c) => ({ atMs: c.at - startedAt, ms: c.ms, text: c.text, n: c.n })),
     // The clips the stop word's listener cut, with the delay it worked on (stop-probe.mjs).
     listenerClips: ((await p.ev('window.__listenerClips')) ?? []).map((c) => ({ atMs: c.t - startedAt, lagMs: c.lagMs, ms: c.ms })),
     guard, unreadClips: run.unreadClips, errors: run.errors, fatal: run.fatal ?? null,

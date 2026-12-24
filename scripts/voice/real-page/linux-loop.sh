@@ -66,9 +66,9 @@ install() {
     dpkg -x "$deb" "$ROOT" && echo "unpacked $(basename "$file")"
   }
   fetch pulseaudio; fetch pulseaudio-utils; libs
-  # The libraries the machine lacks, by the name the loader misses; three rounds, as one may need another.
+  # The libraries the machine lacks, by the name the loader misses; four rounds, as one may need another.
   local round lib pkg mods; mods="$(mods)"
-  for round in 1 2 3; do
+  for round in 1 2 3 4; do
     for lib in $(ldd "$ROOT/usr/bin/pulseaudio" "$ROOT/usr/bin/pactl" "$ROOT/usr/bin/pacat" $mods/module-{native-protocol-unix,null-sink,loopback,remap-source}.so 2> /dev/null | awk '/not found/ { print $1 }' | sort -u); do
       case "$lib" in
         libpulsecore-*|libpulsecommon-*|libpulse.so.*|libpulse-simple.so.*) pkg=libpulse0 ;;
@@ -79,6 +79,12 @@ install() {
         libasyncns.so.*) pkg=libasyncns0 ;; libdbus-1.so.*) pkg=libdbus-1-3 ;; libcap.so.*) pkg=libcap2 ;;
         libwrap.so.*) pkg=libwrap0 ;; libnsl.so.*) pkg=libnsl2 ;; libtirpc.so.*) pkg=libtirpc3 ;;
         libasound.so.*) pkg=libasound2 ;; libsystemd.so.*) pkg=libsystemd0 ;; libapparmor.so.*) pkg=libapparmor1 ;;
+        # What libsndfile reads other formats with; libFLAC's package carries its version in its name.
+        libFLAC.so.*) pkg="libflac${lib##*.so.}" ;; libvorbis.so.*) pkg=libvorbis0a ;; libvorbisenc.so.*) pkg=libvorbisenc2 ;;
+        libogg.so.*) pkg=libogg0 ;; libopus.so.*) pkg=libopus0 ;; libmpg123.so.*) pkg=libmpg123-0 ;; libmp3lame.so.*) pkg=libmp3lame0 ;;
+        # And what a machine with no desktop at all lacks beneath those.
+        libgomp.so.*) pkg=libgomp1 ;; libX11.so.*) pkg=libx11-6 ;; libxcb.so.*) pkg=libxcb1 ;; libXau.so.*) pkg=libxau6 ;; libXdmcp.so.*) pkg=libxdmcp6 ;;
+        libXext.so.*) pkg=libxext6 ;; libXi.so.*) pkg=libxi6 ;; libbsd.so.*) pkg=libbsd0 ;; libmd.so.*) pkg=libmd0 ;; libuuid.so.*) pkg=libuuid1 ;;
         *) refuse "$lib is missing and this script knows no package for it" ;;
       esac
       fetch "$pkg"; libs
@@ -102,7 +108,8 @@ start() {
   rm -f "$DIR/pulse.log" "$DIR/second" "$RUN/pulse/pid"
   local null="rate=48000 channels=1 channel_map=mono format=float32le"
   {
-    echo "load-module module-native-protocol-unix auth-anonymous=1 socket=$SOCKET"
+    # No cookie: anyone on this socket may talk to it anyway, and with one the server writes ~/.config/pulse/cookie.
+    echo "load-module module-native-protocol-unix auth-anonymous=1 auth-cookie-enabled=0 socket=$SOCKET"
     echo "load-module module-cli-protocol-unix"
     # The default device is a sink nobody listens to: a sound not put on the loop by name is lost.
     echo "load-module module-null-sink sink_name=nowhere $null sink_properties=device.description=Nowhere"
@@ -128,12 +135,15 @@ start() {
   pactl list short modules | awk '$2 == "module-loopback" { print $1 }' > "$DIR/first"
   {
     echo "# Written by linux-loop.sh start: the loop's own sound server and the names of its inputs and outputs."
-    echo "export PULSE_SERVER='unix:$SOCKET' XDG_RUNTIME_DIR='$RUN'"
+    # PULSE_COOKIE: a client with none named makes one in ~/.config/pulse; this keeps the browser's and ffmpeg's in this folder.
+    echo "export PULSE_SERVER='unix:$SOCKET' XDG_RUNTIME_DIR='$RUN' PULSE_COOKIE='$DIR/state/cookie'"
     echo "export VOICE_LOOP_DEVICE=VoiceLoopPage VOICE_LOOP_ROOM_DEVICE=$([ "$delay" -gt 0 ] && echo VoiceLoopRoom || echo VoiceLoopPage)"
     # The microphone as this sound server names it: a video of a take (--video) gets what it heard as its sound.
     echo "export VOICE_LOOP_SOURCE=mic"
     # The folder of this loop: a run reads the server's log there, and moves the delay with --delay-jump.
     echo "export VOICE_LOOP_FOLDER='$DIR'"
+    # On a machine with no PulseAudio of its own, the browser finds the client library where `install` unpacked it.
+    [ -e "$ROOT/usr/lib/$MULTI/libpulse.so.0" ] && echo "export LD_LIBRARY_PATH='$ROOT/usr/lib/$MULTI:$ROOT/usr/lib/$MULTI/pulseaudio:$ROOT/lib/$MULTI'\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
   } > "$DIR/env.sh"
   echo "the loop runs (pid $(cat "$DIR/pulse.pid"), asked delay $delay ms${tune:+, steady}); next: . $DIR/env.sh"
 }
