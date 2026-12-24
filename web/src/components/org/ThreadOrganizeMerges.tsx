@@ -34,7 +34,8 @@ function Merge({ row, onUndo }: { row: MergeRow; onUndo: () => void }) {
 
 /** `m`: the node's merges, read by the panel that draws this (one read for the result's counts and this list). */
 export function ThreadOrganizeMerges({ m }: { m: OrganizeMergesHandle }) {
-  const reading = m.loading && !m.rows.length;
+  // The read after his Undo of the last one never puts "Loading" in place of what the list says.
+  const reading = m.loading && !m.rows.length && !m.undone.length;
   return (
     <section className="org-organize-merges" aria-label="Merges" aria-busy={reading || undefined} data-testid="thread-organize-merges">
       <p className="org-organize-result-head"><strong>{mergesHeadWords(m.rows.length)}</strong></p>
@@ -45,7 +46,7 @@ export function ThreadOrganizeMerges({ m }: { m: OrganizeMergesHandle }) {
           <button type="button" className="btn btn-sm" onClick={m.load}>Retry</button>
         </div>
       )}
-      {!m.loading && !m.error && !m.rows.length && <EmptyState size="row" className="org-organize-merges-said" title="No merge is left to undo." testId="thread-organize-merges-none" />}
+      {!reading && !m.error && !m.rows.length && <EmptyState size="row" className="org-organize-merges-said" title="No merge is left to undo." testId="thread-organize-merges-none" />}
       {m.rows.length > 0 && (
         <ul className="org-organize-pairs">
           {m.rows.map((row) => { const key = pairKey(row.pair); return <Merge key={key} row={row} onUndo={() => m.undo(key)} />; })}
