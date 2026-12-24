@@ -6,7 +6,7 @@
  * (it asks nothing of him) is always greyed, labelled only by his Reply, else its quiet word.
  */
 import { describe, expect, it } from 'vitest'
-import { NOTHING_WORD, cardGreyOf, repliedOn } from '../../web/src/components/sessions/chat-thread-card-grey'
+import { NOTHING_WORD, cardGreyOf, chosenOn, greyedHead, repliedOn } from '../../web/src/components/sessions/chat-thread-card-grey'
 import { sentRepliesOf } from '../../web/src/components/sessions/chat-card-reply-model'
 import { READ_WORD } from '../../web/src/components/sessions/chat-thread-card-model'
 import type { OrgThread } from '../../web/src/api/org-threads'
@@ -70,5 +70,35 @@ describe('cardGreyOf', () => {
   })
   it('a quiet foot line keeps its words: the label stands beside them', () => {
     for (const k of ['replaced', 'updated', 'kept', 'missing'] as const) expect(cardGreyOf(k, { ...none, replied: true })?.seat).toBe('line')
+  })
+})
+
+describe('greyedHead: a greyed card asks for nothing he has done', () => {
+  const badge = (label: string) => ({ label, dot: 'x', group: 'read' })
+  const grey = (more: object) => cardGreyOf('ack', { ...none, ...more })
+  it('says no "Need you to read" over his Acknowledge or his Reply, whatever else its thread holds unread', () => {
+    expect(greyedHead(badge('Need you to read'), grey({ pressed: true }))).toMatchObject({ label: 'Done', group: 'read' })
+    expect(greyedHead(badge('Need you to read'), grey({ replied: true })).label).toBe('WIP')
+  })
+  it('leaves a white card, a light card and any other word as they are', () => {
+    expect(greyedHead(badge('Need you to read'), null).label).toBe('Need you to read')
+    expect(greyedHead(badge('Need you to read'), cardGreyOf('light', none)).label).toBe('Need you to read')
+    expect(greyedHead(badge('WIP'), grey({ pressed: true })).label).toBe('WIP')
+  })
+})
+
+describe('chosenOn: what he chose is said after a reload too', () => {
+  const T = Date.parse('2026-12-23T10:00:00Z')
+  const said = (text: string, min: number, chose?: true) => ({ text, at: new Date(T + min * 60_000).toISOString(), ...(chose ? { chose } : {}) })
+  it('his first choice among its options from its row on', () => {
+    expect(chosenOn(['White', 'Green'], [said('Green', 1, true), said('White', 9, true)], T)).toBe('Chose Green')
+    expect(chosenOn(['White', 'Green'], [said('White', -1, true)], T), 'chosen while the row was still written').toBe('Chose White')
+  })
+  it('never typed words, another card\'s choice, or one of another list', () => {
+    expect(chosenOn(['White', 'Green'], [said('White', 1)], T)).toBeUndefined()
+    expect(chosenOn(['White', 'Green'], [said('White', -60, true)], T)).toBeUndefined()
+    expect(chosenOn(['White', 'Green'], [said('White', 9, true)], T, T + 5 * 60_000)).toBeUndefined()
+    expect(chosenOn(['White', 'Green'], [said('Blue', 1, true)], T)).toBeUndefined()
+    expect(chosenOn(undefined, [said('White', 1, true)], T)).toBeUndefined()
   })
 })

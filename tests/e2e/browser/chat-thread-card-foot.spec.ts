@@ -385,6 +385,8 @@ test(HELD_TEST, async ({ page, request }) => {
   await key.click()
   await expect(quince.getByTestId('thread-ack-stay-label')).toContainText('Acknowledged')
   await expect(quince).toHaveAttribute('data-ack-stay-box', '')
+  // What he has done on it is asked of him no more, whatever else its thread holds.
+  await expect(quince.getByTestId('org-thread-state')).not.toContainText('Need you')
   // Its last answer read closes the thread there (threads-store.ts ackLastIsClose), as the key in its own task does.
   await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${made[0]}/threads/${T.quince}`)).json()) as { thread: { closed?: { how?: string; by?: string } } }).thread.closed ?? null, { timeout: 15_000 }).toMatchObject({ how: 'acked', by: 'human' })
   expect(Math.abs(await quince.evaluate((c) => c.getBoundingClientRect().height) - stood)).toBeLessThanOrEqual(1)
@@ -393,6 +395,10 @@ test(HELD_TEST, async ({ page, request }) => {
   await expect(pear.getByTestId('org-thread-state')).toHaveText(/decide|Needs you/i)
   await expect(pear.getByTestId('org-answer-option').filter({ visible: true })).toHaveCount(2)
   await expect(pear.getByTestId('chat-thread-card-ack')).toHaveCount(0)
+  // One status, said once: the head's word is not its decision box's too.
+  const word = (await pear.getByTestId('org-thread-state').innerText()).trim()
+  expect((await pear.innerText()).split(word), word).toHaveLength(2)
+  const asked = await pear.evaluate((c) => c.getBoundingClientRect().height)
   await expect(moss).toHaveAttribute('data-foot', 'gone')
   await expect(moss.getByTestId('chat-thread-card-title')).toHaveText(GONE_TITLE)
   await expect(moss.getByTestId('chat-thread-card-title')).toBeDisabled()
@@ -409,6 +415,12 @@ test(HELD_TEST, async ({ page, request }) => {
   await expect(here.getByTestId('thread-ref-card')).toContainText(QUINCE_TITLE, { timeout: 20_000 })
   expect(page.url()).toBe(url)
   await page.screenshot({ path: `${SHOTS}/held-opened.png` })
+  // What he chose is said on the card at his press, which moves nothing.
+  const option = pear.getByTestId('org-answer-option').filter({ visible: true }).first()
+  const label = (await option.innerText()).split('\n')[0]!.trim()
+  await option.click()
+  await expect(pear).toContainText(`Chose ${label}`, { timeout: 20_000 })
+  expect(Math.abs(await pear.evaluate((c) => c.getBoundingClientRect().height) - asked), 'his choice changes no height').toBeLessThanOrEqual(1)
   expect(errors).toEqual([])
 })
 

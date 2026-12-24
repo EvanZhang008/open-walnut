@@ -17,7 +17,7 @@ import { DECISION_BOX } from './ack-stay';
 import { AtPressRoot, DECISION_ROWS } from './stay-label';
 import { useCardIds } from './card-ids';
 import { useKeysBelow } from './keys-below';
-import { CardReplyKey, StayInRow } from './message-keys';
+import { CardHeadStatus, CardReplyKey, StayInRow } from './message-keys';
 
 /**
  * His choice held greyed for the stay (useAckStay.tsx): the box's marks when only it is greyed, and
@@ -56,7 +56,9 @@ export function DecisionBox({ parts, description, lead, label, stay, status, rep
   const below = useKeysBelow();
   // The box has a last row, and with the keys below what he chose is said there; with no such row, where it was before.
   const cardKey = useContext(CardReplyKey);
-  const lastRow = !!reply?.key || !!cardKey || (below && !!status);
+  // On a chat card whose head says the status, its time still stands there: the row his choice is said in is the card's from the start.
+  const headSays = useContext(CardHeadStatus) !== undefined;
+  const lastRow = !!reply?.key || !!cardKey || (below && (!!status || (headSays && !!when)));
   const inRow = below && lastRow;
   // Its ids out before it is asked whether it says anything: a question that was only an id still has its line (review r2, L6).
   const ids = useCardIds();

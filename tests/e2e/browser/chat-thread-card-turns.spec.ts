@@ -142,7 +142,7 @@ test('he chooses while the turn still goes on: the card says what he chose, and 
   await expect(cards.last().locator('[data-decision-box]').getByTestId('chat-thread-card-reply')).toHaveCount(1, { timeout: 30_000 })
   await holdsStill(page, async () => {
     expect((await now())?.state, 'he is not asked again').not.toBe('needs')
-    expect(await page.locator('[data-testid="org-answer-option"]:enabled').count(), 'nothing to choose').toBe(0)
+    expect(await page.locator('[data-testid="org-answer-option"]:not([data-ack-stay-box] *)').filter({ visible: true }).count(), 'nothing to choose').toBe(0)
     expect(await page.locator('[data-testid="chat-thread-card"]').filter({ hasText: 'Chose 1 November' }).filter({ visible: true }).count(), 'the card he chose on stays').toBe(1)
   }, 5_000)
   // A newer card of the thread below takes nothing off the one he chose on: that one is his answer of then.

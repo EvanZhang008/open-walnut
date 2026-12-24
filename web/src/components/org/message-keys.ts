@@ -16,3 +16,6 @@ export const StayInRow = createContext(false);
 
 /** The Reply key of the chat card a decision stands on, for its last row once he chose (thread-decision-box.tsx); null: the card's own foot has it. */
 export const CardReplyKey = createContext<ReactNode>(null);
+
+/** The status word the head of the chat card a decision stands on says: its box says that word no second time (thread-card-boxes.tsx). */
+export const CardHeadStatus = createContext<string | undefined>(undefined);

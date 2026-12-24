@@ -74,7 +74,7 @@ import type { BoxSays } from './thread-refs-context';
 import { TaskChips } from '@/components/org/ThreadTaskChips';
 import { useWordsEdit, WordsField, WordsPencil } from '@/components/org/thread-words-edit';
 import { CardHeadName, ConversationWord, useCardNames, useConversations, useHeadBadge, useHeadLine, useNamedStatus } from '@/components/org/ConversationStatus';
-import { CardReplyKey, MESSAGE_KEYS } from '@/components/org/message-keys';
+import { CardHeadStatus, CardReplyKey, MESSAGE_KEYS } from '@/components/org/message-keys';
 import { boxStatusOf, STATUS_LOOK } from '@/components/org/conversation-status';
 import { CardIdWordsOf } from '@/components/org/card-id-words';
 import { bodyWithoutHead, bodyWithoutTitle, drawnOnChatCard, sameWords } from '@/components/org/thread-tldr';
@@ -94,7 +94,7 @@ import { CHAT_CARD_ROWS, FootLine } from './chat-thread-card-foot';
 import { LightRowTail } from './chat-thread-card-light';
 import { replyTargetOf } from './chat-card-reply-model';
 import { useCardReply } from './chat-card-reply';
-import { SEEN_BY, cardAckOf, cardGreyOf } from './chat-thread-card-grey';
+import { SEEN_BY, cardAckOf, cardGreyOf, chosenOn, greyedHead } from './chat-thread-card-grey';
 import { markCardSeenHere, unmarkCardSeenHere, useCardSeenMarks, useCardSeenSince } from './chat-card-seen';
 import { HUMAN_BY, SEEN_UNDO_MS, seenMarkOf, type CardRef } from '../../../../src/core/org/card-seen';
 import { STAY_GREYED } from '@/utils/stay-live';
@@ -384,7 +384,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   const [wordWas, setWordWas] = useState<string>();
   if (!greyed && chose === undefined && badge && badge.label !== wordWas) setWordWas(badge.label);
   // Done asked him nothing, so his press leaves it: a longer word in its place (Closed) moved the title 8 px.
-  const headBadge = badge && greyed && wordWas === STATUS_LOOK.done.word ? { ...badge, label: wordWas } : badge;
+  const headBadge = badge && greyed && wordWas === STATUS_LOOK.done.word ? { ...badge, label: wordWas } : badge && greyedHead(badge, grey);
   // The message's own status, in the row of its keys as in the list, where the head does not say that very word:
   // the card is one message, so the same word in both was one status said twice (2026-12-23). His choice and his
   // press say theirs in their own places.
@@ -398,11 +398,14 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
     : saidWas.current && <span className="chat-thread-card-status" aria-hidden="true"><ConversationWord {...saidWas.current} now={now} /></span>;
   // The white card's Acknowledge: its box's (`ack`), else its seen mark's, on its quiet line (chat-thread-card-grey.ts SEEN_BY).
   const markAck = cardAckOf(kind, grey) === 'mark';
+  // What he chose on it, as his thread keeps it: said after a reload too.
+  const kept = greyed && !grey.replied && piece.tag?.state === 'needs' && t ? chosenOn(piece.tag.options, t.messages, drawnAt, cardsDrawn.newer[0]?.at) : undefined;
+  const greyWord = kept ?? grey?.word;
   // His Undo takes back his Acknowledge only (of the box, else the card's mark, while in reach); a card his Reply greyed has none (a sent reply stays sent).
   const markUndo = !!grey?.byMark && !!mark && !press && now - Date.parse(mark.at) < SEEN_UNDO_MS;
   const undo = grey?.replied ? null : pressUndo ? onUndo : markUndo ? onUnmark : null;
   // After his choice the decision's own row says it: no second word ("Replied", "Read") at the card's foot (2026-12-23, QA: it flashed there and the card grew and shrank).
-  const stay = chose !== undefined ? null : <StayLabel on={greyed} scope={CHAT_CARD_ROWS} place="end" clear={null} {...(grey?.word ? { word: grey.word } : {})} {...(undo ? { undo: () => void undo() } : {})} />;
+  const stay = chose !== undefined ? null : <StayLabel on={greyed} scope={CHAT_CARD_ROWS} place="end" clear={null} {...(greyWord ? { word: greyWord } : {})} {...(undo ? { undo: () => void undo() } : {})} />;
   // Nothing to press and nothing read: the standing's quiet line (PART_FOOTS), unless the grey's label stands in the foot.
   const look = standing?.foot ? PART_FOOTS[standing.foot] : null;
   // A thread the chat does not read here (moved, another task's, held by none): whose it is, as a quiet line too.
@@ -461,7 +464,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
         </div>
         {here && host && <TaskChips t={here} state={state} node={holder} words={drawnWords} />}
         {reply.sent}
-        {decided && asksIt && t && Decision && host?.chat && <CardReplyKey.Provider value={keyInBox ? cardReply : null}><Decision viewer={host.chat} node={t.owner?.task_id ?? holder!} id={t.id} below={!!t.owner || below} decisionOnly={{ said: words, keep: askKey, ...(past ? { past } : {}), ...(asked ? { asked } : {}), onSays: setBox }} /></CardReplyKey.Provider>}
+        {decided && asksIt && t && Decision && host?.chat && <CardHeadStatus.Provider value={wordWas ?? headBadge?.label}><CardReplyKey.Provider value={keyInBox ? cardReply : null}><Decision viewer={host.chat} node={t.owner?.task_id ?? holder!} id={t.id} below={!!t.owner || below} decisionOnly={{ said: words, keep: askKey, ...(past ? { past } : {}), ...(asked ? { asked } : {}), onSays: setBox }} /></CardReplyKey.Provider></CardHeadStatus.Provider>}
         {/* The Reply key has a seat on every card that takes one: this foot, the quiet line below, else this foot for it alone. */}
         {!inLine && (footAck || ((failed || markFailed) && !line) || (!line && (replyKey || ownStatus))) && (
           <div className="org-thread-entry-meta chat-thread-card-foot" data-replies={replyKey ? '' : undefined}>
@@ -476,7 +479,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
           </div>
         )}
         {line && <FootLine look={line} status={ownStatus} state={badge?.label ?? null} onOpen={() => open(at)} threadId={at.id} stay={grey?.seat === 'line' || (inLine && grey?.seat === 'foot') ? stay : null}
-          seat={!!kind && (SEEN_BY[kind] === 'mark' || (inLine && (kind === 'ack' || kind === 'read')))}
+          seat={!!kind && chose === undefined && (SEEN_BY[kind] === 'mark' || (inLine && (kind === 'ack' || kind === 'read')))}
           failure={failed ?? markFailed ? <CardWriteFailure failure={failed ?? markFailed} box={(failed ?? markFailed)?.box} /> : null}
           ack={markKey ?? (inLine ? footAck : null)}>{replyKey}</FootLine>}
         {reply.row}

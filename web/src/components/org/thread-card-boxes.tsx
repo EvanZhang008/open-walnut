@@ -88,7 +88,7 @@ import { boxFootOf, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineO
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { useBoxesInSight } from './thread-card-boxes-sight';
 import { useKeysBelow, useKeysFoot } from './keys-below';
-import { MESSAGE_KEYS } from './message-keys';
+import { CardHeadStatus, MESSAGE_KEYS } from './message-keys';
 import { drawnRun, firstDrawn, useDrawnOpen, type FirstDrawn } from './drawn-open';
 import { CardWriteFailure } from './thread-write-failure';
 import { ackAnswersPatch } from './thread-card-ack';
@@ -99,7 +99,7 @@ import { headOfBox, requestHeads, runOfBox, runsOf, withStoredReplies } from './
 import { useExperimental } from '@/hooks/useExperimental';
 import { useThreadCompact } from './useThreadCompact';
 import { ConversationWord, useCardNames, useConversations, useStayHeld } from './ConversationStatus';
-import { cardBoxStatus, doneBox, greyBox, quietBox } from './conversation-status';
+import { STATUS_LOOK, cardBoxStatus, doneBox, greyBox, quietBox } from './conversation-status';
 import { keepsTitle } from './thread-message-rows';
 import { ownDescriptionOf, withDescription, type ThreadDescription } from './thread-description';
 import { ThreadDescriptionRow } from './thread-description-row';
@@ -413,9 +413,10 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   // Each box's own status (cardBoxStatus): none with the switch off, or on a thread with no request data the server served no status for.
   const conv = useConversations(t);
   const readsWith = (b: Box) => (below ? readsWithOf(boxes, b) ?? undefined : undefined);
+  const headSays = useContext(CardHeadStatus);
   const wordOf = (b: Box, earlier = false): ReactNode => {
     const s = conv && cardBoxStatus(conv, boxes, b, { earlier, below });
-    return s ? <ConversationWord {...s} now={now} /> : null;
+    return s && (s.until || STATUS_LOOK[s.status].word !== headSays) ? <ConversationWord {...s} now={now} /> : null;
   };
   const folds = below && !compact && !unfolded;
   useDrawnOpen(folds ? t.id : '');

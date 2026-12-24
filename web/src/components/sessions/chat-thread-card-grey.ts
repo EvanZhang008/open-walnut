@@ -22,7 +22,8 @@
 import type { PartFoot } from './chat-thread-card-model';
 import { READ_WORD } from './chat-thread-card-model';
 import type { SentReply } from './chat-card-reply-model';
-import { CHOSE_WORD, REPLIED_WORD } from '@/components/org/stay-words';
+import { CHOSE_WORD, REPLIED_WORD, choseWord } from '@/components/org/stay-words';
+import { STATUS_LOOK } from '@/components/org/conversation-status';
 import { hisOwnMessage } from '../../../../src/core/org/thread-answer-facts';
 import { cardSeen, replySeen, type Seen } from '../../../../src/core/org/card-seen';
 
@@ -151,4 +152,28 @@ export function cardGreyOf(kind: ChatCardKind | null, s: CardGreyState): CardGre
   if (!seen) return null;
   const byMark = seen === 'acknowledged' && !read && SEEN_BY[kind] === 'mark';
   return { seat: REPLIED_SEATS[kind], word: SEEN_WORDS[seen], replied: seen === 'replied', labelled: seen !== 'nothing', byMark };
+}
+
+/** How far before its row's time a choice made while that row was still written may stand. */
+const CHOSE_BEFORE_MS = 2 * 60_000;
+
+/**
+ * What he chose on the card of a reply that asked him with `options`, as his thread keeps it, so a card
+ * drawn after a reload says it too and never only "Read" (2026-12-23): his first choice among them from
+ * the reply's row on (`from`), before the thread's next card (`until`). Undefined: none kept. Pure.
+ */
+export function chosenOn(options: readonly string[] | undefined, messages: readonly { text: string; at: string; chose?: true | undefined }[], from: number, until = Number.POSITIVE_INFINITY): string | undefined {
+  if (!options?.length || !Number.isFinite(from)) return undefined;
+  const m = messages.find((x) => x.chose && options.some((o) => o.trim() === x.text.trim()) && Date.parse(x.at) >= from - CHOSE_BEFORE_MS && Date.parse(x.at) < until);
+  return m && choseWord(m.text);
+}
+
+/**
+ * The head of a greyed card never asks for what he has done on it. The thread may hold another message he
+ * has not read, and says so on that message's own card (2026-12-23: "Need you to read" over "Acknowledged"). Pure.
+ */
+export function greyedHead<B extends { label: string; dot: string }>(badge: B, grey: Pick<CardGrey, 'replied' | 'labelled'> | null): B {
+  if (!grey?.labelled || badge.label !== STATUS_LOOK.read.word) return badge;
+  const { word, dot } = STATUS_LOOK[grey.replied ? 'wip' : 'done'];
+  return { ...badge, label: word, dot };
 }
